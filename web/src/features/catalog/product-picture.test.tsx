@@ -27,13 +27,16 @@ const refused = (status: number, code: string, message: string, rest = {}): Repl
 const otherPicture = refused(409, 'picture_changed', 'รูปสินค้าไม่ใช่รูปที่เห็นอยู่แล้ว')
 const forbidden = refused(403, 'forbidden', 'คุณไม่มีสิทธิ์ทำรายการนี้')
 
-function answer(path: string, body: unknown): Reply {
+function answer(path: string, body: unknown, version: number): Reply {
   if (path === '/api/products') return { status: 200, body: { products: [{ ...product.details, id: 1, storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: true, pictureId: product.pictureId }] } }
   if (path === '/api/product-choices') return { status: 200, body: { dosageForms: [], routes: [], legalClasses: [], strengthUnits: [] } }
   if (path.startsWith('/api/files/')) return { status: 200, body: 'made up' }
   if (path === `${api}/units`) return { status: 200, body: { version: product.version, units: [{ id: 1, name: 'เม็ด', factor: 1, isBase: true, barcodes: [] }] } }
-  if (path === toChange) product = { ...product, pictureId: (product.pictureId ?? 7) + 1, pictureToCheck: false }
-  else if (path === toRemove) product = { ...product, pictureId: null, pictureToCheck: false }
+  if (path === toChange) {
+    product = { ...product, pictureId: (product.pictureId ?? 7) + 1, pictureToCheck: version !== product.version }
+    return { status: 200, body: { pictureId: product.pictureId, pictureToCheck: product.pictureToCheck } }
+  }
+  if (path === toRemove) product = { ...product, pictureId: null, pictureToCheck: false }
   else if (path === toKeep) product = { ...product, pictureToCheck: false }
   else if (body) product = { ...product, version: product.version + 1, details: (body as { details: ProductDetails }).details, pictureToCheck: product.pictureId !== null }
   else return mayEdit ? { status: 200, body: product } : forbidden
@@ -57,7 +60,7 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({ fillRect: () => {}, drawImage: () => {} }) as unknown as GPUCanvasContext)
   vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, done, type) { done(new Blob([`${this.width}x${this.height}`], { type })) })
   vi.stubGlobal('fetch', async (url: string, { method, headers, body, signal }: RequestInit) => {
-    const [path = ''] = url.split('?')
+    const { pathname: path, searchParams } = new URL(url, 'http://shop.test')
     const typed: unknown = typeof body === 'string' ? JSON.parse(body) : body instanceof Blob ? await body.text() : undefined
     if (method === 'POST') {
       sent.push({ path: url, type: new Headers(headers).get('Content-Type') ?? undefined, body: typed })
@@ -65,7 +68,7 @@ beforeEach(() => {
     }
     if (path.startsWith('/api/files/')) await late
     meanwhile[path]?.()
-    const reply = replies[path] ?? answer(path, typed)
+    const reply = replies[path] ?? answer(path, typed, Number(searchParams.get('version')))
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
   })
@@ -126,7 +129,7 @@ test('PRD-01/S63 a picture is made small and seen first, and goes with the pictu
   expect(sent).toEqual([])
   await push(send)
   await sees('เปลี่ยนรูปสินค้าแล้ว')
-  expect(sent).toEqual([{ path: `${toChange}?replaces=0`, type: 'image/jpeg', body: '300x400' }])
+  expect(sent).toEqual([{ path: `${toChange}?replaces=0&version=3`, type: 'image/jpeg', body: '300x400' }])
   await shows(now)
 })
 
@@ -172,7 +175,7 @@ test('PRD-01/S66 another picture came first: it is shown, and replaced only afte
   meanwhile = {}
   await push(send)
   await sees('เปลี่ยนรูปสินค้าแล้ว')
-  expect(sent.map(({ path }) => path)).toEqual([`${toChange}?replaces=7`, `${toChange}?replaces=20`])
+  expect(sent.map(({ path }) => path)).toEqual([`${toChange}?replaces=7&version=3`, `${toChange}?replaces=20&version=3`])
 })
 
 test('PRD-01/S66 what is loaded while the picture waits to be sent does not count as seen', async () => {
@@ -184,7 +187,7 @@ test('PRD-01/S66 what is loaded while the picture waits to be sent does not coun
   replies[toChange] = otherPicture
   await push(send)
   await sees('รูปสินค้าเปลี่ยนไปก่อนแล้ว')
-  expect(sent.map(({ path }) => path)).toEqual([`${toChange}?replaces=7`])
+  expect(sent.map(({ path }) => path)).toEqual([`${toChange}?replaces=7&version=3`])
 })
 
 test('PRD-01/S66 no answer: nobody knows, and the picture is still there to send', async () => {
@@ -290,4 +293,29 @@ test('PRD-01/S68 another picture ends the question too', async () => {
   await sees('เปลี่ยนรูปสินค้าแล้ว')
   await until(() => expect(document.body.textContent).not.toMatch(warning))
   await shows(now)
+})
+
+test('PRD-01/S68 somebody saved another strength while the picture waited: it goes with what was seen, and the page asks about what is there now', async () => {
+  await open()
+  await choosePicture()
+  product = { ...product, version: 9, details: { ...details, strengthText: '20 mg' } }
+  await act(async () => { await client.invalidateQueries() })
+  await shows('Sommut 20 mg', preview)
+  await push(send)
+  await sees('เปลี่ยนรูปสินค้าแล้ว')
+  await sees(warning)
+  // Only a person says that it fits.
+  expect(sent.map(({ path }) => path)).toEqual([`${toChange}?replaces=7&version=3`])
+  await push(keep)
+  await until(() => expect(document.body.textContent).not.toMatch(warning))
+  expect(sent.at(-1)?.body).toEqual({ pictureId: 8, version: 9 })
+})
+
+test('PRD-01/S68 nobody loaded the other strength yet: after sending, the page shows it and asks', async () => {
+  await open()
+  await choosePicture()
+  product = { ...product, version: 9, details: { ...details, strengthText: '20 mg' } }
+  await push(send)
+  await shows('Sommut 20 mg')
+  await sees(warning)
 })

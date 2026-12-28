@@ -827,6 +827,13 @@ paths:
           required: true
           description: The pictureId that the page shows, or 0 when there is none
           schema: { type: integer, format: int64 }
+        - name: version
+          in: query
+          required: true
+          description: >-
+            Of Product: the name and strength that the page shows. When it is another one now the picture is saved all the same,
+            and pictureToCheck is true until somebody who read the product again says that it fits, with picture/keep
+          schema: { type: integer, format: int32 }
       requestBody:
         required: true
         content:
@@ -834,8 +841,11 @@ paths:
           image/png: { schema: { type: string, format: binary } }
           image/webp: { schema: { type: string, format: binary } }
       responses:
-        "204":
+        "200":
           description: Saved. 409 picture_changed when the product has another picture now, which can be the one of an earlier try
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PictureSaved" }
         default:
           $ref: "#/components/responses/Problem"
   /api/products/{id}/picture/remove:
@@ -2787,6 +2797,12 @@ components:
         shop:
           description: What this shop does with it. Null when it does not sell it
           oneOf: [{ $ref: "#/components/schemas/ProductInShop" }, { type: "null" }]
+    PictureSaved:
+      type: object
+      required: [pictureId, pictureToCheck]
+      properties:
+        pictureId: { type: integer, format: int64, description: The number of the picture that was sent }
+        pictureToCheck: { type: boolean, description: "true: somebody saved the product after the page read it. Read it again, and ask whether the picture shows it" }
     PictureSeen:
       type: object
       required: [pictureId]

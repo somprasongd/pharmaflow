@@ -1427,6 +1427,13 @@ export interface Product {
   shop: ProductInShop | null;
 }
 
+export interface PictureSaved {
+  /** The number of the picture that was sent */
+  pictureId: number;
+  /** true: somebody saved the product after the page read it. Read it again, and ask whether the picture shows it */
+  pictureToCheck: boolean;
+}
+
 export interface PictureSeen {
   /** The picture that the page shows */
   pictureId: number;
@@ -2964,6 +2971,8 @@ export type ListProductsToReceiveParams = {
 export type ChangeProductPictureParams = {
   /** The pictureId that the page shows, or 0 when there is none */
   replaces: number;
+  /** Of Product: the name and strength that the page shows. When it is another one now the picture is saved all the same, and pictureToCheck is true until somebody who read the product again says that it fits, with picture/keep */
+  version: number;
 };
 
 export type ListPriceChangesParams = {

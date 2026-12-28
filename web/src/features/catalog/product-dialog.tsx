@@ -217,7 +217,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
       productId={row.id}
       name={productName(product?.details ?? row)}
       pictureId={pictureId}
-      mayChange={!!product}
+      version={product?.version}
       onStart={startPicture}
       onNoRight={() => setOutcome({ isUnsure: false, noRight: true, verb: 'บันทึก', title: 'รูปสินค้ายังไม่เปลี่ยน สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนไปก่อน' })}
       onReload={async () => { const seen = await look(); return seen && (seen.pictureId ?? 0) }}

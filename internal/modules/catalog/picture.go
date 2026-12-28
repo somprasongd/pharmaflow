@@ -18,10 +18,18 @@ const mostPictures = 10_000
 
 var errPictureChanged = problem.New(problem.Conflict, "picture_changed", "รูปสินค้าไม่ใช่รูปที่เห็นอยู่แล้ว อาจมีคนเปลี่ยนไปก่อน หรือครั้งก่อนของคุณบันทึกแล้ว โหลดใหม่แล้วดูรูปตอนนี้")
 
+// SavedPicture is what the page hears of a picture that it sent.
+type SavedPicture struct {
+	ID      int64 `json:"pictureId"`
+	ToCheck bool  `json:"pictureToCheck"`
+}
+
 // ChangePicture gives a product another picture in place of the file seen, 0 for none. As with the logo of a shop, no
 // transaction is open while the picture comes in, so it looks before, to store nothing in vain, and again when it saves.
-func (s *Service) ChangePicture(ctx context.Context, who db.Actor, shelf *files.Shelf, id, seen int64, picture io.Reader) error {
-	err := s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+// version is that of the product which the sender saw. With another one now the picture is saved, because it may well fit, but
+// somebody has to look at it: it may show the strength of before.
+func (s *Service) ChangePicture(ctx context.Context, who db.Actor, shelf *files.Shelf, id, seen int64, version int32, picture io.Reader) (saved SavedPicture, err error) {
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		if now, err := pictureOf(ctx, r, id); err != nil {
 			return err
 		} else if now.File != seen {
@@ -36,22 +44,28 @@ func (s *Service) ChangePicture(ctx context.Context, who db.Actor, shelf *files.
 		return err
 	})
 	if err != nil {
-		return err
+		return SavedPicture{}, err
 	}
 	if picture, err = files.Picture(picture); err == nil {
-		_, err = shelf.Add(ctx, who, files.ProductPicture, picture, pictureChanged, "", func(ctx context.Context, tx *db.Tx, file int64) error {
-			if now, err := lockPicture(ctx, tx, id); err != nil {
+		saved.ID, err = shelf.Add(ctx, who, files.ProductPicture, picture, pictureChanged, "", func(ctx context.Context, tx *db.Tx, file int64) error {
+			now, err := lockPicture(ctx, tx, id)
+			if err != nil {
 				return err
-			} else if now.File != seen {
+			}
+			if now.File != seen {
 				return errPictureChanged
 			}
-			return savePicture(ctx, tx, id, seen, file)
+			saved.ToCheck = now.Version != version
+			return savePicture(ctx, tx, id, seen, file, saved.ToCheck)
 		})
 	}
 	if why := files.Refused(err); why != nil {
-		return problem.Wrong(problem.Field{Name: "picture", Message: why.Error()})
+		err = problem.Wrong(problem.Field{Name: "picture", Message: why.Error()})
 	}
-	return err
+	if err != nil {
+		return SavedPicture{}, err
+	}
+	return saved, nil
 }
 
 func (s *Service) removePicture(ctx context.Context, who db.Actor, id, seen int64) error {
@@ -66,7 +80,7 @@ func (s *Service) removePicture(ctx context.Context, who db.Actor, id, seen int6
 		if err := audit.Do(ctx, tx, pictureRemoved, ""); err != nil {
 			return err
 		}
-		return savePicture(ctx, tx, id, seen, 0)
+		return savePicture(ctx, tx, id, seen, 0, false)
 	})
 }
 
@@ -89,7 +103,7 @@ func (s *Service) keepPicture(ctx context.Context, who db.Actor, id, seen int64,
 		if err := audit.Do(ctx, tx, pictureKept, ""); err != nil {
 			return err
 		}
-		return savePicture(ctx, tx, id, seen, seen)
+		return savePicture(ctx, tx, id, seen, seen, false)
 	})
 }
 
@@ -112,8 +126,8 @@ func pictureOf(ctx context.Context, r db.Reader, id int64) (now catalogdb.ReadPi
 }
 
 // savePicture lets the old file go only after nothing refers to it.
-func savePicture(ctx context.Context, tx *db.Tx, id, old, file int64) error {
-	if err := catalogdb.New(tx).SavePicture(ctx, catalogdb.SavePictureParams{ID: id, File: file}); err != nil || old == 0 || old == file {
+func savePicture(ctx context.Context, tx *db.Tx, id, old, file int64, toCheck bool) error {
+	if err := catalogdb.New(tx).SavePicture(ctx, catalogdb.SavePictureParams{ID: id, File: file, ToCheck: toCheck}); err != nil || old == 0 || old == file {
 		return err
 	}
 	return files.Drop(ctx, tx, old)

@@ -14,7 +14,8 @@ type ProductPictureProps = {
   name: string
   /** 0 for none. */
   pictureId: number
-  mayChange: boolean
+  /** Of the product as the page shows it. Without it nobody may change the picture. */
+  version?: number
   /** Before something is sent. */
   onStart: () => void
   /** The server says that the right went. */
@@ -27,7 +28,7 @@ type ProductPictureProps = {
 }
 
 /** It goes by itself and not with the form of the product: it changes neither the version of the product nor who confirmed it. */
-export function ProductPicture({ productId, name, pictureId, mayChange, onStart, onNoRight, onReload, onKeep, isKeeping }: ProductPictureProps) {
+export function ProductPicture({ productId, name, pictureId, version, onStart, onNoRight, onReload, onKeep, isKeeping }: ProductPictureProps) {
   async function send<Answer extends { status: number }>(request: () => Promise<Answer>) {
     onStart()
     const answer = await request()
@@ -41,13 +42,13 @@ export function ProductPicture({ productId, name, pictureId, mayChange, onStart,
         id={pictureId}
         words={name}
         stored={(id) => storedFile('product_picture', id)}
-        mayChange={mayChange}
+        mayChange={version !== undefined}
         hint="รูป JPEG, PNG หรือ WebP ย่อให้ก่อนส่ง ทุกสาขาในเครือเห็นรูปเดียวกัน"
         hasCamera
         height={400}
         className="max-h-50 max-w-full self-start"
         prepare={shrink}
-        change={(picture, replaces, signal) => send(() => changeProductPicture(productId, picture, { replaces }, { headers: { 'Content-Type': picture.type }, signal }))}
+        change={(picture, replaces, signal) => send(() => changeProductPicture(productId, picture, { replaces, version: version ?? 0 }, { headers: { 'Content-Type': picture.type }, signal }))}
         remove={(id) => send(() => removeProductPicture(productId, { pictureId: id }, { signal: inTime() }))}
         removal="ทุกสาขาในเครือจะไม่เห็นรูปนี้อีก ถ้าจะใช้ใหม่ต้องส่งรูปขึ้นอีกครั้ง"
         onReload={onReload}

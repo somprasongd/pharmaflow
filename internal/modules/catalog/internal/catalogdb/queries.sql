@@ -47,9 +47,9 @@ where p.id = sqlc.arg(id);
 select coalesce(p.picture_file_id, 0)::bigint as file, p.picture_to_check, p.version from catalog.product p where p.id = sqlc.arg(id);
 
 -- name: SavePicture :exec
--- 0: none. Whoever saves it has seen what the product is called now. The version stays, so a form that is open can still be saved. So does
+-- 0: none. to_check: who saves it has not seen what the product is called now. The version stays, so a form that is open can still be saved. So does
 -- updated_at: PricedUnits takes it for a change of what was sold, and a bill that comes in late would lose its reasons. The audit log says who and when.
-update catalog.product p set picture_file_id = nullif(sqlc.arg(file)::bigint, 0), picture_to_check = false
+update catalog.product p set picture_file_id = nullif(sqlc.arg(file)::bigint, 0), picture_to_check = sqlc.arg(to_check)::boolean
 where p.id = sqlc.arg(id);
 
 -- name: RemoveIngredients :exec
