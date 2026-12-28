@@ -8,6 +8,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
 	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 	"github.com/somprasongd/pharmaflow/internal/server"
 )
 
@@ -20,7 +21,7 @@ func TestFilesAreCompared(t *testing.T) {
 		stop()
 		t.Fatal("files/S40", err)
 	}
-	defer func() { stop(); <-queue.Stopped() }()
+	defer func() { stop(); soon.From(t, "the end of the queue", queue.Stopped()) }()
 	got := ""
 	for end := time.Now().Add(time.Minute); got != "good" && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		if err := d.Owner.QueryRow(t.Context(), "select coalesce(outcome, '') from platform.file_check").Scan(&got); err != nil {

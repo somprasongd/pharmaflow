@@ -21,6 +21,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
+	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 	"github.com/somprasongd/pharmaflow/internal/server"
 )
 
@@ -164,7 +165,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 			t.Fatal(err)
 		}
 		go func() { _ = app.Listener(listener, fiber.ListenConfig{DisableStartupMessage: true}) }()
-		defer func() { _ = app.Shutdown() }()
+		defer soon.Ended(t, "the server", func() { _ = app.Shutdown() })
 		path := "/" + url.PathEscape(everything)
 		for _, c := range []struct {
 			text   string
@@ -183,6 +184,7 @@ func TestLogKeepsCustomersOut(t *testing.T) {
 			_, _ = io.WriteString(conn, c.text)
 			res, err := http.ReadResponse(bufio.NewReader(conn), nil)
 			if err != nil {
+				_ = conn.Close() // or the server waits for it
 				t.Fatal(err)
 			}
 			body, _ := io.ReadAll(res.Body)
