@@ -67,6 +67,9 @@ function MainMenu({ groups, path, onOpen, note, look }: MenuProps & { look: keyo
   )
 }
 
+/** To the page, or to the field in it that somebody opens it for. The name of that field says which page it is. */
+const focusPage = (main: HTMLElement | null) => (main?.querySelector<HTMLElement>('[data-page-focus]') ?? main)?.focus({ preventScroll: true })
+
 function MenuDrawer({ groups, path, main, note, onClose }: MenuProps & { main: RefObject<HTMLElement | null>; onClose: () => void }) {
   // Closed without a choice, the focus goes back to the button. After a choice, or when the browser
   // went to another page, it goes to the page.
@@ -79,7 +82,7 @@ function MenuDrawer({ groups, path, main, note, onClose }: MenuProps & { main: R
   function focusAfter() {
     if (!chosen.current && path === openedOn.current) return true
     // Not left to the sheet: it would take the first link or button in the page, and nobody hears which page it is.
-    queueMicrotask(() => main.current?.focus({ preventScroll: true }))
+    queueMicrotask(() => focusPage(main.current))
     return false
   }
   return (
@@ -111,7 +114,7 @@ export function Shell({ groups, path, person, tasks, note, children }: ShellProp
     shown.current = path
     setOpen(false)
     main.current?.scrollTo(0, 0)
-    main.current?.focus({ preventScroll: true })
+    focusPage(main.current)
   }, [path])
 
   const onSale = path === '/sale'

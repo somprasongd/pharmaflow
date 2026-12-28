@@ -89,7 +89,7 @@ export function useScanField({ onEnter, isWords, start = '' }: { onEnter?: (code
     setTyped(text)
     setScanned(keys.current.text.trim().length >= 6 ? text : '')
   }
-  function onKeyDown({ nativeEvent: event, currentTarget: input }: KeyPressed<HTMLInputElement>) {
+  function onKeyDown({ nativeEvent: event, currentTarget: input }: Pick<KeyPressed<HTMLInputElement>, 'nativeEvent' | 'currentTarget'>) {
     const last = keys.current
     keys.current = keysWith(last, event)
     if (event.key !== 'Enter') return
