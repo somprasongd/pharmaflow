@@ -103,12 +103,12 @@ export function PayDialog({ bill, noBill, busy, isRefused, pay, back }: PayDialo
           <IconButton label="ปิด" busy={!!busy} onClick={back}><X className="size-5" /></IconButton>
         </DialogHeader>
         <form ref={form} className="flex min-h-0 flex-col" onSubmit={submit}>
-          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
+          <div className="flex min-h-0 scroll-py-20 flex-col gap-4 overflow-y-auto px-5 py-4">
             {isRefused && <NotInBill />}
             {noBill && <Notice kind={noBill.kind} title={noBill.title}>{noBill.text}</Notice>}
             {busy === 'long' && <Notice kind="unknown" title="ยังไม่รู้ผล กำลังรอที่เก็บข้อมูลในเครื่อง">อย่าเพิ่งรับหรือคืนเงิน ถ้ายังไม่เสร็จ ให้ปิดแท็บอื่นของโปรแกรมนี้</Notice>}
             {cash && (typed.length > 0 || cash.roundingSatang !== 0) && <dl className={rows}><dt>ยอดบิล</dt><dd>{bahtOf(total)}</dd>{cash.roundingSatang !== 0 && <Rounded satang={cash.roundingSatang} />}</dl>}
-            <DialogDescription className="flex items-end justify-between gap-3">
+            <DialogDescription className="sticky -top-4 z-10 flex bg-popover pt-1 items-end justify-between gap-3">
               <span>{!cash || (!typed.length && !cash.roundingSatang) ? 'ต้องชำระ' : typed.length ? 'เหลือรับเป็นเงินสด' : 'รับเป็นเงินสด'}</span>
               <span className="font-display text-amount font-semibold text-link tabular-nums">{bahtOf(cash ? cash.cashSatang : total)}</span>
             </DialogDescription>
@@ -123,6 +123,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, pay, back }: PayDialo
                 {needsReference && !reference.trim() && <StatusBadge kind="warn">ยังไม่ได้ใส่เลขอ้างอิง รับเงินได้</StatusBadge>}
               </div>
             ))}
+            {typed.length > 0 && <p className="text-sm">ดูว่าเงินเข้าจริงแล้วก่อนกดรับเงิน บิลจะบันทึกว่าคุณเป็นคนยืนยัน</p>}
             {cash && <>
               <TextField data-cash label="เงินที่รับ (บาท)" inputMode="decimal" autoComplete="off" readOnly={!!busy} value={given ?? bahtOf(cash.cashSatang)} onChange={(its) => setGiven(its === bahtOf(cash.cashSatang) ? null : its)} onFocus={(event) => event.target.select()} />
               <div role="group" aria-label="จำนวนที่ใช้บ่อย" className="grid grid-cols-3 gap-2">
@@ -131,11 +132,10 @@ export function PayDialog({ bill, noBill, busy, isRefused, pay, back }: PayDialo
             </>}
             {total > 0 && payChannels.length > 0 && (
               <div role="group" aria-label="จ่ายวิธีอื่น" className="flex flex-wrap gap-2">
-                {payChannels.map((channel, i) => <Button key={channel.name} variant="outline" className="h-auto! min-h-control flex-1 py-1.5 whitespace-normal! wrap-anywhere" shortcut={i < 9 ? `Alt+${i + 1}` : undefined} busy={!!busy} onClick={() => payBy(channel)}>{channel.name}</Button>)}
+                {payChannels.map((channel, i) => <Button key={channel.name} variant="outline" className="h-auto! min-h-control max-w-full grow py-1.5 whitespace-normal!" shortcut={i < 9 ? `Alt+${i + 1}` : undefined} busy={!!busy} onClick={() => payBy(channel)}><span className="min-w-0 wrap-anywhere">{channel.name}</span></Button>)}
               </div>
             )}
-            {typed.length > 0 && <p className="text-sm">ดูว่าเงินเข้าจริงแล้วก่อนกดรับเงิน บิลจะบันทึกว่าคุณเป็นคนยืนยัน</p>}
-            <p role="status" className="flex min-h-13 items-end justify-between gap-3">
+            <p role="status" className="sticky -bottom-4 z-10 flex bg-popover pb-1 min-h-13 items-end justify-between gap-3">
               {wrong ? <span className="text-lg font-semibold">{wrong}</span> : cash ? <><span>เงินทอน</span><span className="font-display text-amount font-semibold tabular-nums">{bahtOf(tendered - cash.cashSatang)}</span></> : <span>ครบยอดแล้ว ไม่มีเงินสด</span>}
             </p>
           </div>
