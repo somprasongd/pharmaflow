@@ -44,7 +44,7 @@ export function receiptOf(bill: KeptBill, staffName: (id: number) => string | nu
   return {
     shop: words(shop.name) ?? `ชื่อร้าน${UNKNOWN}`,
     about: about.flatMap(([name, value]) => { const its = words(value); return its ? [name + its] : [] }),
-    facts: [['เลขที่', bill.no], ['วันที่', formatDateTime(words(soldAt))], ['ผู้ขาย', isWhole(seller, 1) ? words(staffName(seller)) ?? `คนเลข ${seller} ชื่อ${UNKNOWN}` : UNKNOWN]],
+    facts: [['เลขที่', bill.no], ['วันที่', formatDateTime(words(soldAt))], ['ผู้ขาย', isWhole(seller, 1) ? words(staffName(seller)) ?? `เลข ${seller}` : UNKNOWN]],
     lines: lines.map((l) => {
       const [its, qty] = [amount(l.total), isWhole(l.qty, 1) ? l.qty : null]
       return {

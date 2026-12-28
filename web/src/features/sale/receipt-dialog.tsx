@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Notice } from '@/ui/notice'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { receiptOf, type NoReceipt, type Receipt } from './receipt-words'
+import { useStray } from './use-scans'
 
 // The receipt of a bill that is still on this device, on the screen and on paper, through the page to print on of the browser (test/scenarios/BIL-02.md).
 
@@ -43,10 +44,11 @@ export function ReceiptDialog({ of, staffName, focusAfter, onClose, children }: 
     void (typeof asked === 'string' ? its.find(asked) : its.last(asked)).then((what) => { if (store.current === its) setFound(what) })
     return () => { store.current = undefined; opened.db.close() }
   }, [asked])
+  const isStray = useStray()
   const receipt = found?.is === 'found' ? receiptOf(found.bill, staffName) : found?.is
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent startAtTop className="sm:max-w-[36rem]!" finalFocus={focusAfter}>
+      <DialogContent startAtTop className="sm:max-w-[36rem]!" finalFocus={focusAfter} onKeyDown={(event) => { if (isStray(event) && (event.key === 'Enter' || event.key === ' ')) event.preventDefault() }}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">ใบเสร็จ</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
@@ -62,7 +64,11 @@ export function ReceiptDialog({ of, staffName, focusAfter, onClose, children }: 
 /** The rule for the length of the roll. The server tells browsers to refuse a style in the page, and this is none. */
 let roll: CSSStyleSheet | undefined
 function setRoll(width: number, height: number) {
-  if (!roll) { roll = new CSSStyleSheet(); document.adoptedStyleSheets = [...document.adoptedStyleSheets, roll] }
+  if (!roll) {
+    const sheet = new CSSStyleSheet()
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+    roll = sheet
+  }
   // In px of the screen, 96 to the inch. Never wider than high, or it would be printed on its side.
   const mm = Math.max(width + 1, Math.ceil((height * 25.4) / 96) + 2)
   roll.replaceSync(`@page receipt { size: ${width}mm ${mm}mm; margin: 0 }`)
@@ -72,26 +78,32 @@ function setRoll(width: number, height: number) {
 function Printing({ bill, receipt, isFirst, children }: { bill: KeptBill; receipt: Receipt; isFirst: (id: string) => Promise<boolean | undefined>; children: ReactNode }) {
   const [size, setSize] = useState(keptPaper)
   const [isCopy, setCopy] = useState(bill.hasReceipt !== undefined)
-  /** What goes on paper now. Without it whoever prints from the menu of the browser would get one more without the word for a copy. */
+  /** Whether the paper has the receipt. Before the first one whoever prints from the menu of the browser would get one that is not kept. After it, it has the copy. */
   const [isOut, setOut] = useState(false)
   const [isBusy, setBusy] = useState(false)
+  const [isUnsized, setUnsized] = useState(false)
   const [told, setTold] = useState<'opened' | 'refused'>()
   const sheet = useRef<HTMLDivElement>(null)
   const { name, width, side, text } = sizes[size]
+  /** False when the browser refuses the rule, as an old one may. It prints all the same. */
+  function fit() {
+    try { if (size !== 'a4') setRoll(width, sheet.current!.offsetHeight); return true } catch { return false }
+  }
   async function print() {
     setBusy(true)
     setTold(undefined)
     const first = await isFirst(bill.id)
     if (first === undefined) return
     flushSync(() => { setCopy(!first); setOut(true) })
-    if (size !== 'a4') setRoll(width, sheet.current!.offsetHeight)
+    const hasSize = fit()
+    flushSync(() => setUnsized(!hasSize))
     let isOpened = false
     const onPrint = () => { isOpened = true }
     addEventListener('beforeprint', onPrint)
-    // A browser may refuse, and nothing of the bill or of the page may fail with that. Those that come back at once took the paper as it was by then.
+    // A browser may refuse, and nothing of the bill or of the page may fail with that. One that comes back at once, as on a phone, may read the paper only later, so the receipt stays there, as a copy: too much of that word is safe.
     try { window.print() } catch { /* Told as refused. */ } finally { removeEventListener('beforeprint', onPrint) }
-    setOut(false)
-    setCopy(true)
+    flushSync(() => setCopy(true))
+    fit()
     setTold(isOpened ? 'opened' : 'refused')
     setBusy(false)
   }
@@ -101,8 +113,9 @@ function Printing({ bill, receipt, isFirst, children }: { bill: KeptBill; receip
       <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">
         {children}
         {told === 'refused' && <Notice kind="warn" title="เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์">บิลยังอยู่และขายต่อได้ กดพิมพ์อีกครั้ง หรือโหลดหน้าใหม่แล้วเปิดใบเสร็จล่าสุด</Notice>}
-        <DialogDescription className="text-sm text-muted-foreground">{isCopy ? 'เคยเปิดหน้าต่างพิมพ์ของบิลนี้ ใบต่อไปจึงมีคำว่าสำเนา' : 'ใบแรกของบิลนี้ ใบต่อไปจะมีคำว่าสำเนา'}</DialogDescription>
-        <RadioGroup aria-label="ขนาดกระดาษ" value={size} disabled={isBusy} onValueChange={(to) => { setSize(to as PaperSize); keepPaper(to as PaperSize) }}>
+        {isUnsized && <Notice kind="warn" title="โปรแกรมตั้งขนาดกระดาษให้ไม่ได้">เลือกกระดาษ {name} ในหน้าต่างพิมพ์เอง</Notice>}
+        <DialogDescription className="text-sm text-muted-foreground">{isCopy ? 'บิลนี้อาจเคยมีใบเสร็จแล้ว ใบต่อไปจึงมีคำว่าสำเนา' : 'ใบแรกของบิลนี้ ใบต่อไปจะมีคำว่าสำเนา'}</DialogDescription>
+        <RadioGroup aria-label="ขนาดกระดาษ" value={size} disabled={isBusy} onValueChange={(to) => { setSize(to as PaperSize); setOut(false); setUnsized(false); keepPaper(to as PaperSize) }}>
           {Object.entries(sizes).map(([its, { name: words }]) => <RadioGroupItem key={its} value={its}>{words}</RadioGroupItem>)}
         </RadioGroup>
         <div tabIndex={0} role="region" aria-label={`ตัวอย่างใบเสร็จ ${name}`} className="max-h-[50dvh] min-h-40 overflow-auto rounded-md border border-border bg-muted p-3">

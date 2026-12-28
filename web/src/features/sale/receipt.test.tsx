@@ -10,6 +10,7 @@ import { formKey } from '@/local/sale-data'
 import { openStore } from '@/local/store'
 import { codeOf, people, setOf, staffName } from '@/samples/sale'
 import { click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
+import { ReceiptDialog } from './receipt-dialog'
 import { ourDay, TillPage } from './till-page'
 
 // The page to sell on and the store as they are, with a server and a page to print on that are made up. So is every name, price and number.
@@ -73,7 +74,7 @@ test('BIL-02/S1 BIL-02/S2 the receipt is one more button: Enter still begins the
   await receipt()
   expect(preview()).toContain('ใบเสร็จรับเงิน')
   await scan(codeOf(1))
-  await shows(() => expect(dialog()).toContain('ยังไม่ได้ใส่สินค้าที่ยิง'))
+  await shows(() => expect(dialog()).toContain('ของที่ยิงขณะดูใบเสร็จไม่อยู่ในบิล'))
   expect([print.mock.calls.length, !!preview()]).toEqual([0, true])
   await press('Escape')
   await pass(20)
@@ -119,6 +120,7 @@ test('BIL-02/S3 the last bill is of the last series and of this very device, and
   expect(dialog()).toContain('เครื่องนี้ยังไม่มีบิล')
   await press('Escape')
   await sell()
+  await press('Enter')
   const [bill] = await kept()
   const period = bill!.no.slice(0, 10)
   const add = (series: string, n: number, more: object = {}) => { const no = `${period}-${series}-${`${n}`.padStart(6, '0')}`; return db.table('bills').add({ ...bill, id: `${no}${JSON.stringify(more)}`, series, seq: n, no, content: { ...bill!.content, no }, ...more }) }
@@ -130,6 +132,8 @@ test('BIL-02/S3 the last bill is of the last series and of this very device, and
   expect(await last({ ...till, installation: 'this' })).toMatchObject({ is: 'found', bill: { no: `${period}-A10-000002` } })
   await add('A12', 1, { content: null })
   expect(await last(till)).toEqual({ is: 'unread' })
+  await receipt('ใบเสร็จล่าสุด')
+  expect([dialog().includes('อ่านบิลในเครื่องนี้ไม่ได้'), button('พิมพ์')]).toEqual([true, undefined])
 })
 
 test('BIL-02/S5 what cannot be kept is printed as a copy, and so is a bill that is not here any more', async () => {
@@ -157,19 +161,20 @@ test.each([['does nothing', () => {}], ['refuses', () => { throw new Error('made
   print.mockImplementation(happens)
   await printed(1)
   expect(dialog()).toContain('เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์')
+  expect(dialog()).not.toContain('เคยเปิดหน้าต่าง')
   await press('Escape')
   await press('Enter')
   await sell()
   expect((await kept()).map(({ content }) => content.total)).toEqual([4_500, 4_500])
 })
 
-test('BIL-02/S7 the menu of the browser prints no receipt, and nothing is printed for somebody who is gone', async () => {
+test('BIL-02/S7 the menu of the browser prints no receipt before the first and a copy after it, as does a phone that reads the paper late, and nothing is printed for somebody who is gone', async () => {
   const { close } = await open()
   await sell()
   await receipt()
   expect(paper()).toContain('ยังไม่ใช่ใบเสร็จ')
   await printed(1)
-  expect([paper().includes('ยังไม่ใช่ใบเสร็จ'), paper().includes('ร้านสมมติ')]).toEqual([true, false])
+  expect(paper()).toMatch(/ร้านสมมติ.*สำเนา/)
   await act(async () => { button('พิมพ์').click() })
   await close()
   await settled()
@@ -197,4 +202,44 @@ test('BIL-02/S14 80 mm at first, and then what somebody chose on this device, al
   await choose('A4')
   await printed(1)
   expect([chosen(), out.length]).toEqual(['A4', 1])
+})
+
+test('BIL-02/S1 BIL-02/S2 Enter at the button of the receipt opens it, and that of a slow scanner does not print, also without the page to sell on', async () => {
+  const { close, kept } = await open()
+  await sell()
+  button('ใบเสร็จ').focus()
+  await press('Enter')
+  await shows(() => expect(preview()).toContain('ใบเสร็จรับเงิน'))
+  const [{ id } = { id: '' }] = await kept()
+  await close()
+  await mount(<ReceiptDialog of={id} staffName={staffName} focusAfter={() => null} onClose={() => {}} />)
+  await shows(() => expect(preview()).toContain('ใบเสร็จรับเงิน'))
+  button('พิมพ์').focus()
+  for (const key of ['9', '0', 'Enter']) await press(key, { after: 80 })
+  await settled()
+  expect(print).not.toHaveBeenCalled()
+  await press('Enter', { after: 600 })
+  await shows(() => expect(print).toHaveBeenCalledOnce())
+})
+
+test('BIL-02/S10 the page says that the bill does not add up, and there is nothing to print', async () => {
+  const { db } = await open()
+  await sell()
+  await db.table<KeptBill>('bills').toCollection().modify((bill) => { bill.content.total++ })
+  await receipt()
+  expect([dialog().includes('ยอดในบิลที่เก็บไว้รวมกันไม่ตรง'), button('พิมพ์')]).toEqual([true, undefined])
+})
+
+test('BIL-02/S14 a browser that refuses the size of the paper prints all the same, and it is told to choose the size there', async () => {
+  vi.stubGlobal('CSSStyleSheet', vi.fn(function () { throw new TypeError('made up') }))
+  // Another test may have made the rule before.
+  vi.resetModules()
+  const { ReceiptDialog: Fresh } = await import('./receipt-dialog')
+  const { kept } = await open()
+  await sell()
+  const [{ id } = { id: '' }] = await kept()
+  await mount(<Fresh of={id} staffName={staffName} focusAfter={() => null} onClose={() => {}} />)
+  await shows(() => expect(preview()).toContain('ร้านสมมติ'))
+  await printed(1)
+  expect(dialog()).toContain('เลือกกระดาษ 80 มม. ในหน้าต่างพิมพ์เอง')
 })

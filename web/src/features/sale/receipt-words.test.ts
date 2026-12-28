@@ -37,7 +37,7 @@ test('BIL-02/S10 there is no receipt of what does not add up', () => {
 test('BIL-02/S11 what nobody knows is said to be unknown, and is never 0', () => {
   const its = read({ soldAt: 'no time', lines: [line({ total: null, name: '', unitName: null, qty: 0 }), line({ discount: 'x' })], total: 1000, rounding: undefined, payments: [pay('card', '', null), { method: 'cash' }] }, null)
   expect([...its.facts.slice(1), ...its.sums.map(({ name, value }) => [name, value])]).toEqual([
-    ['วันที่', 'ไม่ทราบ'], ['ผู้ขาย', 'คนเลข 1 ชื่อไม่ทราบ'], ['รวมรายการ', 'ไม่ทราบ'], ['ส่วนลด', 'ไม่ทราบ'], ['ยอดรวม', '10.00'], ['ปัดเศษ', 'ไม่ทราบ'], ['ยอดที่ชำระ', 'ไม่ทราบ'],
+    ['วันที่', 'ไม่ทราบ'], ['ผู้ขาย', 'เลข 1'], ['รวมรายการ', 'ไม่ทราบ'], ['ส่วนลด', 'ไม่ทราบ'], ['ยอดรวม', '10.00'], ['ปัดเศษ', 'ไม่ทราบ'], ['ยอดที่ชำระ', 'ไม่ทราบ'],
     ['ช่องทางไม่ทราบ', 'ไม่ทราบ'], ['เงินสด', 'ไม่ทราบ'], ['รับมา', 'ไม่ทราบ'], ['เงินทอน', 'ไม่ทราบ'],
   ])
   expect(its.lines[0]).toEqual({ name: 'ชื่อสินค้าไม่ทราบ', qty: 'จำนวนไม่ทราบ หน่วยไม่ทราบ', price: 'ไม่ทราบ', amount: 'ไม่ทราบ' })

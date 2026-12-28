@@ -16,7 +16,7 @@ import { isLikeCard, likelyAmounts, moneyOf, readPaid, waysOf, type NoBill, type
 import { ReceiptDialog } from './receipt-dialog'
 import { personKeys } from './use-keys'
 import type { ToPay } from './use-sale'
-import { afterStray } from './use-scans'
+import { useStray } from './use-scans'
 
 /** In milliseconds. Two presses that somebody meant as one are closer. Whoever presses Enter twice on purpose is slower, or nearly. */
 const rest = 300
@@ -225,21 +225,21 @@ const titles: Record<JustSold['how'], string> = { sold: 'ขายแล้ว',
 
 const knownBaht = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf(satang))
 
-/** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it. */
+/** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it but at the receipt. */
 export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, staffName, onSeen, focusAfter }: { sold: JustSold; isRefused: boolean; staffName: (id: number) => string | null; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
   const [isReceipt, setReceipt] = useState(false)
+  /** What somebody was doing when they scanned. Without it: paying. */
+  const [during, setDuring] = useState<string>()
   const next = useRef<HTMLButtonElement>(null)
   const { isRested } = useRested()
   const described = useId()
   const { no, content: { total, lines } } = bill
   const { tendered, change } = moneyOf(bill)
   const { others, hasCash, rounding } = waysOf(bill)
-  /** When a letter or a digit last came. The page to sell on, which keeps slow scanners away, may not be shown yet. */
-  const stray = useRef(-Infinity)
+  const isStray = useStray()
   function onKeyDown(event: KeyboardEvent) {
-    if (event.key.length === 1 && event.key !== ' ') stray.current = event.timeStamp
+    const isMeant = !isStray(event)
     if (event.key !== 'Enter' || event.defaultPrevented) return
-    const isMeant = event.timeStamp - stray.current >= afterStray
     // It presses the button that somebody went to.
     if (isMeant && event.target instanceof Element && event.target.closest('[data-receipt]')) return
     event.preventDefault()
@@ -251,7 +251,7 @@ export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, sta
       <DialogContent aria-describedby={described} finalFocus={focusAfter} onKeyDown={onKeyDown}>
         <DialogHeader><DialogTitle className="text-lg font-semibold">{titles[how]}</DialogTitle></DialogHeader>
         <div id={described} className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
-          {isRefused && <NotInBill />}
+          {isRefused && <NotInBill during={during} />}
           {how === 'again' && <Notice kind="warn" title="ไม่ได้ขายซ้ำ">บิลที่เก็บจริงจ่ายตามข้างล่าง ซึ่งเป็นของครั้งก่อน ไม่ใช่ที่เพิ่งกด อย่าเพิ่งทอนหรือรับเงินเพิ่ม ดูก่อนว่าลูกค้าจ่ายอย่างไร และจ่ายซ้ำหรือไม่</Notice>}
           {how === 'left' && <Notice kind="warn" title="หน้าขายปิดไปก่อนบอกผล">ไม่ต้องขายของข้างล่างซ้ำ ดูว่ารับเงินและทอนเงินแล้วหรือยัง</Notice>}
           {how === 'otherwise' && <Notice kind="block" title="อย่าเพิ่งรับเงินของในตะกร้า">ข้างล่างเป็นบิลเดิมที่ขายไปแล้ว กลับไปเอาของที่อยู่ในบิลเดิมออกจากตะกร้า แล้วรับเงินส่วนที่เหลือเป็นบิลใหม่</Notice>}
@@ -270,12 +270,12 @@ export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, sta
           {(how === 'otherwise' || how === 'left' || isMore || isLess) && <ul aria-label="ของในบิลนี้" className="list-disc pl-5 wrap-anywhere">{lines.map((l, i) => <li key={i}>{l.name} {l.qty.toLocaleString('en-US')} {l.unitName}</li>)}</ul>}
         </div>
         <DialogFooter>
-          <Button data-receipt variant="outline" size="lg" onClick={() => { if (isRested()) setReceipt(true) }}>ใบเสร็จ</Button>
+          <Button data-receipt variant="outline" size="lg" onClick={() => { if (!isRested()) return; if (!isRefused) setDuring('ดูใบเสร็จ'); setReceipt(true) }}>ใบเสร็จ</Button>
           <Button ref={next} variant="action" onClick={go}>{how === 'otherwise' ? 'กลับไปที่ตะกร้า' : 'เริ่มบิลใหม่'}</Button>
         </DialogFooter>
       </DialogContent>
       {/* Not in the one above, or its Enter would begin the next bill. */}
-      {isReceipt && <ReceiptDialog of={bill.id} staffName={staffName} focusAfter={() => next.current} onClose={() => setReceipt(false)}>{isRefused && <NotInBill />}</ReceiptDialog>}
+      {isReceipt && <ReceiptDialog of={bill.id} staffName={staffName} focusAfter={() => next.current} onClose={() => { if (!isRefused) setDuring(undefined); setReceipt(false) }}>{isRefused && <NotInBill during={during} />}</ReceiptDialog>}
     </Dialog>
   )
 }
