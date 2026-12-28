@@ -24,9 +24,11 @@ const said = (more = {}) => new Response(JSON.stringify({ ...file.set, serverTim
 const dearer = () => file.set.products.map((each) => ({ ...each, units: each.units.map((unit) => ({ ...unit, prices: unit.prices.map((price) => ({ ...price, satang: price.satang && price.satang * 2 })) })) }))
 const down = async () => { throw new TypeError('net') }
 const refuses = (its: string) => async () => new Response(JSON.stringify({ code: its }), { status: 401 })
-const server = { says: vi.fn<typeof fetch>(), series: vi.fn<() => Promise<Response>>(), drugs: vi.fn<() => Promise<Response>>(), time: () => Date.now() }
+const server = { says: vi.fn<typeof fetch>(), series: vi.fn<() => Promise<Response>>(), drugs: vi.fn<() => Promise<Response>>(), time: () => start }
 
-/** The clock of this device is this much ahead of the real one. */
+/** The time stands still in all that the page shows and the tests expect, or a minute could pass between the two. Not near the end of a minute, as the page counts on by itself. */
+const start = Date.UTC(2026, 11, 24, 7, 5, 10)
+/** The clock of this device is this much ahead of the server. */
 let ahead = 0
 beforeEach(() => {
   localStorage.clear()
@@ -41,10 +43,8 @@ beforeEach(() => {
   // With numbers for bills, or nothing can be sold on.
   server.series.mockReset().mockImplementation(async () => new Response(JSON.stringify({ shopId: 1, deviceId: file.set.deviceId, series: 'A', isLast: true })))
   server.drugs.mockReset().mockImplementation(async () => new Response(JSON.stringify(drugSet({ deviceId: file.set.deviceId }))))
-  const real = Date.now
   ahead = 0
-  vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead)
-  server.time = real
+  vi.spyOn(Date, 'now').mockImplementation(() => start + ahead)
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })

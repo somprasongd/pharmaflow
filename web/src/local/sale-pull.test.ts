@@ -210,6 +210,8 @@ test('OFF-01/S55 half a set is not given, and all of it comes back', async () =>
   const say = waiting()
   const its = tab()
   await until(() => expect(its.told.at(-1)).toEqual({ set: null, store: { is: 'broken' }, pull: null, isLasting: false }))
+  // It reads what is kept and asks the server at the same time, so either may be first.
+  await until(() => expect(server).toHaveBeenCalledTimes(2))
   say(answer(sent(5)))
   await its.see(5, saved)
   expect(its.told.at(-1)!.store).toBeNull()
