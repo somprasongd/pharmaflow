@@ -2873,10 +2873,10 @@ components:
         name: { type: string }
         roles:
           type: array
-          items: { $ref: "#/components/schemas/StaffRole" }
+          items: { $ref: "#/components/schemas/OfflineRole" }
         rights:
           type: array
-          description: What this person may do in this shop now, and until when
+          description: What this person may do in this shop now
           items: { $ref: "#/components/schemas/OfflineRight" }
         idleSeconds: { type: integer, format: int32, description: As in Me }
         pinCheck:
@@ -2884,12 +2884,21 @@ components:
           oneOf:
             - { $ref: "#/components/schemas/PinCheck" }
             - { type: "null" }
+    OfflineRole:
+      type: object
+      required: [role, validUntil]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+        validUntil: { $ref: "#/components/schemas/OfflineLastDay" }
     OfflineRight:
       type: object
       required: [right, validUntil]
       properties:
         right: { type: string, description: A name from GET /api/rights }
-        validUntil: { type: [string, "null"], description: "The last day, in Thai time: 2026-12-31. Null: no end" }
+        validUntil: { $ref: "#/components/schemas/OfflineLastDay" }
+    OfflineLastDay:
+      type: [string, "null"]
+      description: "The last day, in Thai time: 2026-12-31. The device stops when that day is over. Null: it does not end before expiresAt. A later end is not said, because whoever unlocked the device may read this"
     PinCheck:
       type: object
       description: Finds a typing mistake. One wrong PIN in 256 fits too, so only the server knows whether a PIN is right

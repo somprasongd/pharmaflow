@@ -45,9 +45,13 @@ create function org.pin_key_secret(id uuid) returns bytea language sql stable se
   where k.id = $1 and k.legal_entity_id = org.legal_entity() and (k.replaced_at is null or k.replaced_at > now() - interval '60 days')
 $$;
 
--- Removes the secret halves that nobody may use any more, of every legal entity.
+-- Removes the secret halves that nobody may use any more, of every legal entity. With a clock that is right, none is replaced more than
+-- 90 days from now, even when the clock went back before. So one that is, was made or replaced by a clock that ran ahead, and goes when
+-- the key of now is 60 days old: it was replaced before that.
 create function org.forget_pin_keys() returns void language sql security definer set search_path = '' as $$
-  update org.pin_key k set private_key = null where k.private_key is not null and k.replaced_at <= now() - interval '60 days'
+  update org.pin_key k set private_key = null where k.private_key is not null and (k.replaced_at <= now() - interval '60 days'
+    or k.replaced_at > now() + interval '90 days' and exists (select from org.pin_key n
+      where n.legal_entity_id = k.legal_entity_id and n.replaced_at is null and n.created_at <= now() - interval '60 days'))
 $$;
 
 -- What finds a typing mistake, for everybody who works in the shop of this transaction today: of the PIN of now, never of one from

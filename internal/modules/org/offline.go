@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/hpke"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"regexp"
@@ -92,19 +93,33 @@ const (
 
 // SealedFor is the one thing that a sealed PIN is good for.
 type SealedFor struct {
-	Kind   SealKind
-	Device int64
-	Event  string // event_id, a UUID in small letters
-	Seq    *int64 // device_seq. Nil for an approval: its bill gets one later
+	Kind    SealKind
+	Device  int64
+	Event   string // event_id, a UUID in small letters
+	Seq     *int64 // device_seq. Nil for an approval: its bill gets one later
+	Content []byte // only for an approval, which is worth nothing without it: SHA-256 of the very bytes that were approved
 }
 
-// bound is what the seal holds besides the PIN. No part can have a line break: OpenPIN looks at the event.
+// whole reports whether f says everything that a PIN of its kind is sealed for.
+func (f SealedFor) whole() bool {
+	size := 0
+	if f.Kind == SealApprove {
+		size = sha256.Size
+	}
+	return uuidForm.MatchString(f.Event) && len(f.Content) == size
+}
+
+// bound is what the seal holds besides the PIN. No part can have a line break: OpenPIN asks whole first.
 func (f SealedFor) bound() []byte {
 	seq := ""
 	if f.Seq != nil {
 		seq = fmt.Sprint(*f.Seq)
 	}
-	return fmt.Appendf(nil, "%s\n%d\n%s\n%s", f.Kind, f.Device, f.Event, seq)
+	out := fmt.Appendf(nil, "%s\n%d\n%s\n%s", f.Kind, f.Device, f.Event, seq)
+	if f.Kind == SealApprove {
+		out = fmt.Appendf(out, "\n%x", f.Content)
+	}
+	return out
 }
 
 // SealResult is how opening a sealed PIN ended.
@@ -119,9 +134,10 @@ const (
 var uuidForm = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
 // OpenPIN opens a PIN that a device sealed without a server, with a key of the legal entity of the transaction. Never keep the PIN or
-// write it to a log. The error is only for a database that does not answer: whatever a device sends has a result.
+// write it to a log. Whatever a device sends has a result. The error is for a database that does not answer, and for a key that is
+// damaged in it: then asking again does not help.
 func OpenPIN(ctx context.Context, r db.Reader, key string, sealed []byte, f SealedFor) (pin string, how SealResult, err error) {
-	if !uuidForm.MatchString(key) || !uuidForm.MatchString(f.Event) || len(sealed) <= sealPoint {
+	if !uuidForm.MatchString(key) || !f.whole() || len(sealed) <= sealPoint {
 		return "", SealWrong, nil
 	}
 	secret, err := orgdb.New(r).PinKeySecret(ctx, key)
@@ -150,9 +166,9 @@ func openSeal(private hpke.PrivateKey, sealed []byte, f SealedFor) (string, Seal
 	return string(pin), SealOpened
 }
 
-// orNone is the last day for an answer, nil when there is no end.
-func (l lastDay) orNone() *string {
-	if l == forever {
+// within is the last day when it is not after another day, and nil for a later one, also for no end.
+func (l lastDay) within(day lastDay) *string {
+	if l > day {
 		return nil
 	}
 	return new(string(l))
@@ -160,17 +176,20 @@ func (l lastDay) orNone() *string {
 
 func (o offlineUnlock) answer(device int64) orgapi.OfflineUnlock {
 	at := o.key.At.Time
-	out := orgapi.OfflineUnlock{DeviceId: device, IssuedAt: at, ExpiresAt: at.Add(offlineDays * 24 * time.Hour),
+	expires := at.Add(offlineDays * 24 * time.Hour)
+	// Everybody at the till may read this, and the list of staff needs a right. So nobody learns of an end that the till does not need.
+	last := lastDay(expires.In(time.FixedZone("", 7*60*60)).Format(time.DateOnly))
+	out := orgapi.OfflineUnlock{DeviceId: device, IssuedAt: at, ExpiresAt: expires,
 		Key: orgapi.PinKey{Id: o.key.ID, PublicKey: o.key.PublicKey}, People: []orgapi.OfflinePerson{}}
 	for _, row := range o.people {
 		p := personOf(orgdb.WorkingRow{Licensed: row.Licensed, Roles: row.Roles, LastDays: row.LastDays, Given: row.Given, Taken: row.Taken})
-		one := orgapi.OfflinePerson{Id: row.ID, Name: row.Name, IdleSeconds: row.IdleSeconds, Roles: []orgapi.StaffRole{}, Rights: []orgapi.OfflineRight{}}
+		one := orgapi.OfflinePerson{Id: row.ID, Name: row.Name, IdleSeconds: row.IdleSeconds, Roles: []orgapi.OfflineRole{}, Rights: []orgapi.OfflineRight{}}
 		for _, r := range p.roles {
-			one.Roles = append(one.Roles, orgapi.StaffRole{Role: orgapi.Role(r.role), ValidUntil: r.validUntil})
+			one.Roles = append(one.Roles, orgapi.OfflineRole{Role: orgapi.Role(r.role), ValidUntil: lastDayOf(r.validUntil).within(last)})
 		}
 		held := p.rights()
 		for _, r := range slices.Sorted(maps.Keys(held)) {
-			one.Rights = append(one.Rights, orgapi.OfflineRight{Right: string(r), ValidUntil: held[r].orNone()})
+			one.Rights = append(one.Rights, orgapi.OfflineRight{Right: string(r), ValidUntil: held[r].within(last)})
 		}
 		if row.HintSalt != nil {
 			one.PinCheck = &orgapi.PinCheck{Salt: row.HintSalt, Value: int32(row.Hint)}

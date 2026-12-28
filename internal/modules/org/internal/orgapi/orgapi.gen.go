@@ -396,6 +396,9 @@ type Me struct {
 // Nothing Always {}. Without a body the page sends no Content-Type, and the server takes only JSON
 type Nothing = map[string]any
 
+// OfflineLastDay The last day, in Thai time: 2026-12-31. The device stops when that day is over. Null: it does not end before expiresAt. A later end is not said, because whoever unlocked the device may read this
+type OfflineLastDay = string
+
 // OfflinePerson defines model for OfflinePerson.
 type OfflinePerson struct {
 	Id int64 `json:"id"`
@@ -407,9 +410,9 @@ type OfflinePerson struct {
 	// PinCheck Null: this person has not set a PIN, and cannot unlock
 	PinCheck *PinCheck `json:"pinCheck"`
 
-	// Rights What this person may do in this shop now, and until when
+	// Rights What this person may do in this shop now
 	Rights []OfflineRight `json:"rights"`
-	Roles  []StaffRole    `json:"roles"`
+	Roles  []OfflineRole  `json:"roles"`
 }
 
 // OfflineRight defines model for OfflineRight.
@@ -417,8 +420,16 @@ type OfflineRight struct {
 	// Right A name from GET /api/rights
 	Right string `json:"right"`
 
-	// ValidUntil The last day, in Thai time: 2026-12-31. Null: no end
-	ValidUntil *string `json:"validUntil"`
+	// ValidUntil The last day, in Thai time: 2026-12-31. The device stops when that day is over. Null: it does not end before expiresAt. A later end is not said, because whoever unlocked the device may read this
+	ValidUntil *OfflineLastDay `json:"validUntil"`
+}
+
+// OfflineRole defines model for OfflineRole.
+type OfflineRole struct {
+	Role Role `json:"role"`
+
+	// ValidUntil The last day, in Thai time: 2026-12-31. The device stops when that day is over. Null: it does not end before expiresAt. A later end is not said, because whoever unlocked the device may read this
+	ValidUntil *OfflineLastDay `json:"validUntil"`
 }
 
 // OfflineUnlock defines model for OfflineUnlock.

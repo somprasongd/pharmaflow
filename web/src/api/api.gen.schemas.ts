@@ -1271,14 +1271,21 @@ export interface PinKey {
   publicKey: string;
 }
 
+/**
+ * The last day, in Thai time: 2026-12-31. The device stops when that day is over. Null: it does not end before expiresAt. A later end is not said, because whoever unlocked the device may read this
+ * @nullable
+ */
+export type OfflineLastDay = string | null;
+
+export interface OfflineRole {
+  role: Role;
+  validUntil: OfflineLastDay | null;
+}
+
 export interface OfflineRight {
   /** A name from GET /api/rights */
   right: string;
-  /**
-     * The last day, in Thai time: 2026-12-31. Null: no end
-     * @nullable
-     */
-  validUntil: string | null;
+  validUntil: OfflineLastDay | null;
 }
 
 /**
@@ -1293,8 +1300,8 @@ export interface PinCheck {
 export interface OfflinePerson {
   id: number;
   name: string;
-  roles: StaffRole[];
-  /** What this person may do in this shop now, and until when */
+  roles: OfflineRole[];
+  /** What this person may do in this shop now */
   rights: OfflineRight[];
   /** As in Me */
   idleSeconds: number;

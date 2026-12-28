@@ -15,7 +15,11 @@ export async function mayBePin(check: PinCheck, pin: string) {
 }
 
 /** The one thing that a sealed PIN is good for. deviceSeq is null for an approval: its bill gets one later. */
-export type SealedFor = { kind: 'unlock' | 'approve' | 'duty' | 'clock'; deviceId: number; eventId: string; deviceSeq: number | null }
+export type SealedFor = { deviceId: number; eventId: string; deviceSeq: number | null } & (
+  | { kind: 'unlock' | 'duty' | 'clock'; contentHash?: undefined }
+  /** contentHash is SHA-256 of the very bytes that were approved. With other bytes the seal does not open. */
+  | { kind: 'approve'; contentHash: Bytes }
+)
 
 // HPKE (RFC 9180) in base mode for one message, with these three: DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM.
 const KEM = [0, 0x10]
@@ -37,6 +41,7 @@ const expand = async (suite: Bytes, key: Bytes, label: string, info: Bytes, size
 
 /** Gives base64: the key made for this one seal, and then the PIN, which only the server can read and only for this. */
 export async function sealPin(key: PinKey, use: SealedFor, pin: string) {
+  if ((use.contentHash?.length ?? 0) !== (use.kind === 'approve' ? 32 : 0)) throw new Error('pin: an approval needs the hash of what is approved, and nothing else has one')
   const theirs = bytes(key.publicKey)
   const to = await crypto.subtle.importKey('raw', theirs, P256, false, [])
   const mine = await crypto.subtle.generateKey(P256, false, ['deriveBits'])
@@ -48,7 +53,9 @@ export async function sealPin(key: PinKey, use: SealedFor, pin: string) {
   const secret = await extract(forAll, shared, 'secret', nothing)
   const lock = await crypto.subtle.importKey('raw', await expand(forAll, secret, 'key', about, 32), 'AES-GCM', false, ['encrypt'])
   const iv = await expand(forAll, secret, 'base_nonce', about, 12)
-  const additionalData = text([use.kind, use.deviceId, use.eventId, use.deviceSeq ?? ''].join('\n'))
+  const boundTo = [use.kind, use.deviceId, use.eventId, use.deviceSeq ?? '']
+  if (use.contentHash) boundTo.push(Array.from(use.contentHash, (b) => b.toString(16).padStart(2, '0')).join(''))
+  const additionalData = text(boundTo.join('\n'))
   const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, lock, text(pin)))
   return btoa(String.fromCharCode(...point, ...sealed))
 }

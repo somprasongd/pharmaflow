@@ -14,15 +14,22 @@ async function madeFrom(phrase: string, sealed: string) {
   return { privateKey: await importKey({ ...open, d }, ['deriveBits']), publicKey: await importKey(open, []) }
 }
 
-test.each(file.seals)('OFF-01/S177 the seal of $use.kind is the one that the server opens', async ({ use, pin, madeFrom: phrase, sealed }) => {
+test.each(file.seals)('OFF-01/S177 the seal of $use.kind is the one that the server opens', async ({ use, approved, pin, madeFrom: phrase, sealed }) => {
   const made = await madeFrom(phrase, sealed)
   vi.spyOn(crypto.subtle, 'generateKey').mockResolvedValue(made as never)
-  expect(await sealPin(file.key, use as SealedFor, pin)).toBe(sealed)
+  const contentHash = approved === undefined ? undefined : new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(approved)))
+  expect(await sealPin(file.key, { ...use, contentHash } as SealedFor, pin)).toBe(sealed)
 })
 
 test('OFF-01/S177 no two seals are the same', async () => {
   const { use, pin } = file.seals[0]!
   expect(await sealPin(file.key, use as SealedFor, pin)).not.toBe(await sealPin(file.key, use as SealedFor, pin))
+})
+
+test.each([
+  ['approve', undefined], ['approve', new Uint8Array(0)], ['approve', new Uint8Array(31)], ['unlock', new Uint8Array(32)],
+])('OFF-01/S175 no seal of %s with the hash %s', async (kind, contentHash) => {
+  await expect(sealPin(file.key, { ...file.seals[0]!.use, kind, contentHash } as SealedFor, '271604')).rejects.toThrow('hash of what is approved')
 })
 
 test.each(file.checks)('OFF-01/S177 whether $pin may be the PIN: $fits', async ({ salt, value, pin, fits }) => {

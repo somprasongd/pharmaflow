@@ -62,8 +62,9 @@ func text(t *testing.T, o orgapi.OfflineUnlock, staff int64) string {
 
 func TestWhatUnlocksWithoutAServer(t *testing.T) {
 	s, owner, at, _ := tills(t)
-	exec(t, owner, "update org.staff_shop set valid_until = '2099-12-31' where staff_id = 3; update org.staff_shop set valid_until = org.today() - 1 where staff_id = 6 and shop_id = 1; update org.staff set active = false where id = 8")
-	o := offline(t, s, at[1])
+	exec(t, owner, "update org.staff_shop set valid_until = org.today() + 7 where staff_id = 3; update org.staff_shop set valid_until = org.today() + 8 where staff_id = 2; update org.staff_shop set valid_until = org.today() - 1 where staff_id = 6 and shop_id = 1; update org.staff set active = false where id = 8")
+	lastDay := rows(t, owner, "select (org.today() + 7)::text")
+	o := offline(t, s, db.Actor{Shop: 1, Staff: helper, Device: at[1].Device}) // who may not read the list of staff
 	if o.DeviceId != at[1].Device || time.Since(o.IssuedAt).Abs() > time.Minute || o.ExpiresAt.Sub(o.IssuedAt) != 7*24*time.Hour || len(o.Key.PublicKey) != 65 || len(o.People) != 5 {
 		t.Errorf("OFF-01/S168 %+v", o)
 	}
@@ -73,9 +74,10 @@ func TestWhatUnlocksWithoutAServer(t *testing.T) {
 		}
 	}
 	for id, want := range map[int64][]string{
-		helper: {`"name":"สมมติ ผู้ช่วย"`, `"roles":[{"role":"assistant","validUntil":"2099-12-31"}]`, `{"right":"sell","validUntil":"2099-12-31"}`, `"idleSeconds":600`, `"salt":"`},
-		pharm:  {`"roles":[{"role":"pharmacist","validUntil":null}]`, `{"right":"dispense-controlled","validUntil":null}`, `"idleSeconds":120`},
-		books:  {`"role":"accountant"`, `"pinCheck":null`},
+		helper: {`"name":"สมมติ ผู้ช่วย"`, `"roles":[{"role":"assistant","validUntil":"` + lastDay + `"}]`, `{"right":"sell","validUntil":"` + lastDay + `"}`, `"idleSeconds":600`, `"salt":"`},
+		// The day after is not said: the till has nothing to do with it.
+		pharm: {`"roles":[{"role":"pharmacist","validUntil":null}]`, `{"right":"dispense-controlled","validUntil":null}`, `"idleSeconds":120`},
+		books: {`"role":"accountant"`, `"pinCheck":null`},
 	} {
 		for _, part := range want {
 			if got := text(t, o, id); !strings.Contains(got, part) {
@@ -131,8 +133,9 @@ func TestWhoGetsWhatUnlocks(t *testing.T) {
 
 func TestChangesReachTheNextAnswer(t *testing.T) {
 	s, owner, at, _ := tills(t)
+	lastDay := rows(t, owner, "select (org.today() + 7)::text")
 	for _, one := range []struct{ how, sql, want string }{
-		{"a role", "insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 3, 'accountant', '2099-12-31')", `{"role":"accountant","validUntil":"2099-12-31"}`},
+		{"a role", "insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 3, 'accountant', '" + lastDay + "')", `{"role":"accountant","validUntil":"` + lastDay + `"}`},
 		{"a right", "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 3, 'refund', true)", `{"right":"refund","validUntil":null}`},
 		{"a lock time", "insert into org.shop_setting (shop_id, key, value, updated_by) values (1, 'other_lock_minutes', '4', 1)", `"idleSeconds":240`},
 	} {
@@ -167,7 +170,7 @@ func opens(t *testing.T, s *Service, who db.Actor, key orgapi.PinKey) SealResult
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := SealedFor{SealApprove, who.Device, "00000000-0000-4000-8000-000000000001", nil}
+	f := SealedFor{Kind: SealUnlock, Device: who.Device, Event: "00000000-0000-4000-8000-000000000001"}
 	_, how := opened(t, s, who, key.Id, sealed(t, public, f, goodPIN), f)
 	return how
 }
@@ -266,6 +269,26 @@ func TestClockMovesKeys(t *testing.T) {
 	}
 }
 
+// The clock ran 543 years ahead, as with a Thai year in it, and is right again.
+func TestKeysOfAClockThatRanAhead(t *testing.T) {
+	s, owner, at, _ := tills(t)
+	first := offline(t, s, at[1]).Key
+	exec(t, owner, "update org.pin_key set replaced_at = now() + interval '543 years'")
+	ahead := rows(t, owner, "insert into org.pin_key (legal_entity_id, public_key, private_key, created_at) select 1, public_key, private_key, now() + interval '543 years' from org.pin_key returning id::text")
+	if now := offline(t, s, at[1]).Key.Id; now == first.Id || now == ahead {
+		t.Fatal("OFF-01/S173 no new key")
+	}
+	for _, one := range [][2]string{{"59 days", "3"}, {"1 day", "1"}} {
+		aged(t, owner, one[0])
+		if err := s.ForgetPINKeys(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := rows(t, owner, "select count(private_key)::text from org.pin_key"); got != one[1] {
+			t.Errorf("OFF-01/S173 %s later: %s secret halves, want %s", one[0], got, one[1])
+		}
+	}
+}
+
 func TestSecretOfAKeyStays(t *testing.T) {
 	s, owner, at, _ := tills(t)
 	key := offline(t, s, at[1]).Key
@@ -298,7 +321,7 @@ func TestSecretOfAKeyStays(t *testing.T) {
 	}
 	exec(t, owner, "update org.pin_key set private_key = decode(repeat('00', 32), 'hex')") // no key of P-256
 	if err := dbtest.Read(t, s.db, at[1], func(ctx context.Context, r db.Reader) error {
-		_, _, err := OpenPIN(ctx, r, key.Id, make([]byte, 87), SealedFor{SealUnlock, 1, key.Id, nil})
+		_, _, err := OpenPIN(ctx, r, key.Id, make([]byte, 87), SealedFor{Kind: SealUnlock, Device: 1, Event: key.Id})
 		return err
 	}); err == nil || !strings.HasSuffix(err.Error(), "for PINs is damaged") {
 		t.Errorf("OFF-01/S174 a damaged key: %v", err)
@@ -314,7 +337,7 @@ func TestSealIsForOneThing(t *testing.T) {
 	}
 	const event = "00000000-0000-4000-8000-000000000001"
 	seven, eight := int64(7), int64(8)
-	f := SealedFor{SealUnlock, 1, event, &seven}
+	f := SealedFor{SealUnlock, 1, event, &seven, nil}
 	good := sealed(t, public, f, goodPIN)
 	if pin, how := opened(t, s, at[1], key.Id, good, f); pin != goodPIN || how != SealOpened {
 		t.Errorf("OFF-01/S175 for what it was sealed: %d", how)
@@ -327,14 +350,14 @@ func TestSealIsForOneThing(t *testing.T) {
 		f      SealedFor
 		want   SealResult
 	}{
-		"OFF-01/S175 another kind":           {key.Id, good, SealedFor{SealDuty, 1, event, &seven}, SealWrong},
-		"OFF-01/S175 another device":         {key.Id, good, SealedFor{SealUnlock, 2, event, &seven}, SealWrong},
-		"OFF-01/S175 another event":          {key.Id, good, SealedFor{SealUnlock, 1, strings.Replace(event, "1", "2", 1), &seven}, SealWrong},
-		"OFF-01/S175 another number":         {key.Id, good, SealedFor{SealUnlock, 1, event, &eight}, SealWrong},
-		"OFF-01/S175 no number":              {key.Id, good, SealedFor{SealUnlock, 1, event, nil}, SealWrong},
+		"OFF-01/S175 another kind":           {key.Id, good, SealedFor{SealDuty, 1, event, &seven, nil}, SealWrong},
+		"OFF-01/S175 another device":         {key.Id, good, SealedFor{SealUnlock, 2, event, &seven, nil}, SealWrong},
+		"OFF-01/S175 another event":          {key.Id, good, SealedFor{SealUnlock, 1, strings.Replace(event, "1", "2", 1), &seven, nil}, SealWrong},
+		"OFF-01/S175 another number":         {key.Id, good, SealedFor{SealUnlock, 1, event, &eight, nil}, SealWrong},
+		"OFF-01/S175 no number":              {key.Id, good, SealedFor{SealUnlock, 1, event, nil, nil}, SealWrong},
 		"OFF-01/S176 a key that never was":   {event, good, f, SealNoKey},
 		"OFF-01/S176 no number of a key":     {"' or true", good, f, SealWrong},
-		"OFF-01/S176 no event":               {key.Id, good, SealedFor{SealUnlock, 1, event + "\n7", nil}, SealWrong},
+		"OFF-01/S176 no event":               {key.Id, good, SealedFor{SealUnlock, 1, event + "\n7", nil, nil}, SealWrong},
 		"OFF-01/S176 nothing":                {key.Id, nil, f, SealWrong},
 		"OFF-01/S176 only the point":         {key.Id, good[:65], f, SealWrong},
 		"OFF-01/S176 too short":              {key.Id, good[:70], f, SealWrong},
@@ -345,6 +368,35 @@ func TestSealIsForOneThing(t *testing.T) {
 	} {
 		if pin, how := opened(t, s, at[1], one.key, one.sealed, one.f); pin != "" || how != one.want {
 			t.Errorf("%s: %d, want %d", name, how, one.want)
+		}
+	}
+}
+
+func TestSealOfAnApproval(t *testing.T) {
+	s, _, at, _ := tills(t)
+	key := offline(t, s, at[1]).Key
+	public, err := sealKEM.NewPublicKey(key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approval := func(content []byte) SealedFor {
+		return SealedFor{Kind: SealApprove, Device: 1, Event: "00000000-0000-4000-8000-000000000001", Content: content}
+	}
+	good := approval(digest("ชุดที่อนุมัติ"))
+	unlock := good
+	unlock.Kind = SealUnlock
+	for name, one := range map[string]struct {
+		sealed, f SealedFor
+		want      SealResult
+	}{
+		"what was approved":    {good, good, SealOpened},
+		"something else":       {good, approval(digest("ชุดที่อนุมัติ แก้แล้ว")), SealWrong},
+		"no hash":              {approval(nil), approval(nil), SealWrong},
+		"half a hash":          {approval(good.Content[:16]), approval(good.Content[:16]), SealWrong},
+		"a hash for unlocking": {unlock, unlock, SealWrong},
+	} {
+		if _, how := opened(t, s, at[1], key.Id, sealed(t, public, one.sealed, goodPIN), one.f); how != one.want {
+			t.Errorf("OFF-01/S175 %s: %d, want %d", name, how, one.want)
 		}
 	}
 }
@@ -366,8 +418,8 @@ func TestSealedByAPage(t *testing.T) {
 				EventID   string
 				DeviceSeq *int64
 			}
-			PIN    string
-			Sealed []byte
+			Approved, PIN string
+			Sealed        []byte
 		}
 		Checks []struct {
 			Salt  []byte
@@ -384,7 +436,11 @@ func TestSealedByAPage(t *testing.T) {
 		t.Fatalf("OFF-01/S177 the two halves of the key: %v", err)
 	}
 	for _, one := range file.Seals {
-		if pin, how := openSeal(private, one.Sealed, SealedFor{one.Use.Kind, one.Use.DeviceID, one.Use.EventID, one.Use.DeviceSeq}); pin != one.PIN || how != SealOpened {
+		f := SealedFor{one.Use.Kind, one.Use.DeviceID, one.Use.EventID, one.Use.DeviceSeq, nil}
+		if one.Approved != "" {
+			f.Content = digest(one.Approved)
+		}
+		if pin, how := openSeal(private, one.Sealed, f); pin != one.PIN || how != SealOpened {
 			t.Errorf("OFF-01/S177 %s: %q, %d", one.Use.Kind, pin, how)
 		}
 	}
