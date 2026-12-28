@@ -2,6 +2,7 @@ package sale
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -90,6 +91,38 @@ func readClosings(ctx context.Context, r db.Reader, ids ...int64) (map[int64]*cl
 	return all, err
 }
 
+// partiesIn is who sold, gave the discount or set a price, as these texts say. isAll: each of them says who. It is read here, as in glance.
+func partiesIn(contents [][]byte) (all []int64, isAll bool) {
+	isAll = true
+	add := func(sent json.RawMessage) {
+		if id := whole(sent); id != nil {
+			all = append(all, *id)
+		} else {
+			isAll = false
+		}
+	}
+	isSaid := func(sent json.RawMessage) bool { return sent != nil && string(sent) != "null" }
+	for _, content := range contents {
+		var bill, discount map[string]json.RawMessage
+		var lines []map[string]json.RawMessage
+		_ = json.Unmarshal(content, &bill) // then it has no seller either
+		add(bill["seller"])
+		if isSaid(bill["discount"]) {
+			_ = json.Unmarshal(bill["discount"], &discount)
+			add(discount["by"])
+		}
+		if json.Unmarshal(bill["lines"], &lines) != nil {
+			isAll = false // and the lines that can be read still count
+		}
+		for _, l := range lines {
+			if isSaid(l["override"]) || isSaid(l["overrideBy"]) {
+				add(l["overrideBy"])
+			}
+		}
+	}
+	return all, isAll
+}
+
 // mayClose: whether me, who has the right, may close what waits about a bill of these parties (docs/design/06-offline-printing.md
 // section 2). isParty: only because nobody else could. onlyCosts: nothing else waits, so it has to be somebody who may see costs.
 func mayClose(everyone map[int64]org.Caller, me int64, parties []int64, onlyCosts bool) (may, isParty bool) {
@@ -144,43 +177,56 @@ func (s *Service) closeEntry(ctx context.Context, who db.Actor, ref, typed strin
 		} else if len(things) == 0 {
 			return errNoEntry
 		}
-		now, last, onlyCosts, open := seen{saw.entry, things[0].Bill, int64(len(things))}, int64(0), true, saledb.AddClosedParams{}
+		now, closings, onlyCosts, open := seen{saw.entry, things[0].Bill, int64(len(things))}, []int64{}, true, saledb.AddClosedParams{}
 		for _, one := range things {
-			if last = max(last, one.Closing); one.Closing == 0 {
+			if closings = append(closings, one.Closing); one.Closing == 0 {
 				open.Checks, open.Others, open.Sents = append(open.Checks, one.CheckID), append(open.Others, one.OtherID), append(open.Sents, one.SentID)
 				onlyCosts = onlyCosts && one.Why == BelowCost
 			}
 		}
-		if len(open.Checks) == 0 {
-			was, err := readClosings(ctx, tx, last)
-			if err != nil {
-				return err
-			}
-			if one := was[last]; one.CreatedBy != who.Staff || one.Reason != *reason || now != saw {
-				by := "คนอื่น"
-				if one.name != nil {
-					by = *one.name
+		was, err := readClosings(ctx, tx, closings...)
+		if err != nil {
+			return err
+		}
+		for id, one := range was { // the same request again gets its answer, whatever came or was closed after it
+			done := int64(0)
+			for _, closing := range closings {
+				if closing > 0 && closing <= id {
+					done++
 				}
-				return problem.New(problem.Conflict, "entry_closed", "รายการนี้ถูกปิดไปแล้วโดย "+by)
 			}
-			out = was[last].answer()
-			return nil
+			if one.CreatedBy == who.Staff && one.Reason == *reason && done == saw.things {
+				out = one.answer()
+				return nil
+			}
+		}
+		if len(open.Checks) == 0 {
+			by := "คนอื่น"
+			if last := was[slices.Max(closings)]; last.name != nil {
+				by = *last.name
+			}
+			return problem.New(problem.Conflict, "entry_closed", "รายการนี้ถูกปิดไปแล้วโดย "+by)
 		}
 		if now != saw {
 			return errEntryChanged
 		}
-		parties, err := q.PartiesOf(ctx, saledb.PartiesOfParams{Shop: who.Shop, Bill: now.bill})
+		contents, err := q.EntryContents(ctx, saledb.EntryContentsParams{Shop: who.Shop, Bill: now.bill, Entry: saw.entry})
 		if err != nil {
 			return err
 		}
-		may, isParty := mayClose(everyone, who.Staff, slices.Concat(parties...), onlyCosts)
+		parties, isAll := partiesIn(contents)
+		may, isParty := mayClose(everyone, who.Staff, parties, onlyCosts)
 		if !may {
 			return errOwnBill
+		}
+		label := &isParty
+		if !isParty && !isAll {
+			label = nil // not known
 		}
 		if err := audit.Do(ctx, tx, queueClosed, ""); err != nil { // the closing has the reason
 			return err
 		}
-		if open.Closing, err = q.AddClosing(ctx, saledb.AddClosingParams{Entry: saw.entry, Reason: *reason, IsByParty: isParty}); err != nil {
+		if open.Closing, err = q.AddClosing(ctx, saledb.AddClosingParams{Entry: saw.entry, Reason: *reason, IsByParty: label}); err != nil {
 			return err
 		}
 		if err := q.AddClosed(ctx, open); err != nil {

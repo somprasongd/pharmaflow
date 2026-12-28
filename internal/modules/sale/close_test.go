@@ -17,7 +17,8 @@ import (
 // Beside the owner (1), who sold every bill here: 3 may do the same, 4 does not see costs, 5 sees only their own bills, and 6 may not refund.
 const closers = `insert into org.staff (organization_id, name, sales_scope) values (1, 'สมมติ สาม', 'all'), (1, 'สมมติ สี่', 'all'), (1, 'สมมติ ห้า', 'own'), (1, 'สมมติ หก', 'all');
 	insert into org.staff_shop (shop_id, staff_id, role) values (1, 3, 'owner'), (1, 4, 'owner'), (1, 5, 'owner'), (1, 6, 'assistant');
-	insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 4, 'view-cost', false)`
+	insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 4, 'view-cost', false);
+	insert into org.staff_pin (organization_id, staff_id, hash, hint_salt, hint) select 1, n, '$argon2id$made-up', decode(repeat('00', 16), 'hex'), 0 from unnest(array[1, 3, 4, 5, 6]) n`
 
 const why = "สมมติ ดูแล้ว"
 
@@ -50,7 +51,10 @@ func (s shop) closes(t *testing.T, staff int64, ref, reason string) (out string)
 	err := dbtest.Within(t, "the answer for who closes", func(ctx context.Context) error {
 		is, err := s.closeEntry(ctx, of(staff).Actor, ref, reason)
 		if err == nil {
-			out = fmt.Sprint(*is.By, " ", is.IsByParty)
+			out = *is.By + " unknown"
+			if is.IsByParty != nil {
+				out = fmt.Sprint(*is.By, " ", *is.IsByParty)
+			}
 		}
 		return err
 	})
@@ -130,7 +134,8 @@ func TestCloseAnEntry(t *testing.T) {
 	if was := all[0].LastClosing; was == nil || *was.By != "สมมติ สาม" || !was.At.Before(all[0].Since) || all[1].LastClosing != nil {
 		t.Errorf("BIL-01/S56 when it was closed: %s", body(all))
 	}
-	equal(t, "BIL-01/S53 what was seen before the closing", s.closes(t, 3, ref, why), "entry_changed")
+	equal(t, "BIL-01/S53 what was seen before the closing", s.closes(t, 3, ref, "สมมติ อื่น")+" "+s.closes(t, 4, ref, why), "entry_changed entry_changed")
+	equal(t, "BIL-01/S54 sent again after more came", s.closes(t, 3, ref, why)+"|"+s.rows(t, closings)+"|"+s.entries(t, of(3)), "สมมติ สาม false|1 3 f "+why+"|1 +other_content, -1 +event_wrong")
 
 	for _, sql := range []string{"update sale.queue_closing set reason = 'x'", "delete from sale.queue_closing", "update sale.queue_closed set closing_id = 1", "delete from sale.queue_closed"} {
 		if err := dbtest.Exec(t, s.pool, sql); db.Violated(err) != "sale_stays" {
@@ -189,7 +194,12 @@ func TestCloseOnlyWhatWasSeen(t *testing.T) {
 	ref = s.ref(t, 3)
 	s.closes(t, 3, ref, why)
 	s.send(t, 1, event(4), "4", "y")
-	equal(t, "BIL-01/S53 one was closed, and one waits again", s.closes(t, 3, ref, why), "entry_changed")
+	equal(t, "BIL-01/S53 one was closed, and one waits again", s.closes(t, 3, ref, "สมมติ อื่น"), "entry_changed")
+	s.send(t, 1, event(5), "5", "x")
+	ref = s.ref(t, 3)
+	was := s.closes(t, 3, ref, why)
+	s.send(t, 1, event(5), "5", body(bill(5, soaps(1, 1000))))
+	equal(t, "BIL-01/S54 sent again when it is a bill", was+", "+s.closes(t, 3, ref, why), "สมมติ สาม unknown, สมมติ สาม unknown")
 	equal(t, "BIL-01/S53 none like that", s.closes(t, 3, event(99)+".0.1", why), "not_found")
 }
 
@@ -266,4 +276,53 @@ func TestWhoIsPartOfABill(t *testing.T) {
 	equal(t, "BIL-01/S57 4 can close the reason that is not about costs", s.closes(t, 1, s.ref(t, 1), why)+" "+s.closes(t, 4, s.ref(t, 4), why), "own_bill สมมติ สี่ false")
 	equal(t, "BIL-01/S57 and nobody else sees the other", s.closes(t, 1, s.ref(t, 1), why)+"|"+s.entries(t, of(1)), "สมมติ เจ้าของ true|")
 	equal(t, "BIL-01/S57 it is kept", s.rows(t, closings), "1 4 f "+why+", 2 1 t "+why)
+}
+
+func TestPartyOfWhatIsNoBill(t *testing.T) {
+	s := withClosers(t)
+	by := func(seller int64) Bill { return with(bill(1, soaps(1, 1000)), func(b *Bill) { b.Seller = &seller }) }
+	closed := func(what string, staff int64, want string) {
+		t.Helper()
+		equal(t, "BIL-01/S57 "+what, s.closes(t, staff, s.ref(t, staff), why), want)
+	}
+	s.send(t, 1, "none", "1", body(by(3)))
+	closed("what never was a bill names its seller", 3, "own_bill")
+	closed("and somebody else", 4, "สมมติ สี่ false")
+
+	s.send(t, 1, event(1), "2", body(by(1)))
+	s.send(t, 1, event(1), "2", body(by(3)))
+	closed("the seller in the other content", 3, "own_bill")
+	closed("neither of the two", 4, "สมมติ สี่ false")
+	s.send(t, 1, event(1), "3", "x")
+	closed("the seller in what was closed before", 3, "own_bill")
+	closed("neither, and one cannot be read", 4, "สมมติ สี่ unknown")
+
+	s.send(t, 1, event(2), "4", body(by(1)))
+	s.send(t, 1, event(2), "4", strings.Replace(body(by(1)), `"seller":1`, `"seller":4,"more":1`, 1))
+	closed("the seller where there is more than a bill has", 4, "own_bill")
+	closed("the seller of the bill, of which nothing waits", 1, "own_bill")
+	s.send(t, 1, event(2), "4", body(by(3)))
+	s.send(t, 1, event(2), "4", "x")
+	closed("all who could are parties, also when one cannot be read", 4, "สมมติ สี่ true")
+
+	for i, one := range []struct{ sent, want string }{
+		{"x", "สมมติ สาม unknown"}, {"null", "สมมติ สาม unknown"}, {`{"seller":"1","lines":[]}`, "สมมติ สาม unknown"}, {`{"seller":null,"lines":[]}`, "สมมติ สาม unknown"},
+		{`{"seller":1}`, "สมมติ สาม unknown"}, {`{"seller":1,"lines":[]}`, "สมมติ สาม false"}, {`{"seller":1,"discount":{"satang":1},"lines":[]}`, "สมมติ สาม unknown"},
+		{`{"seller":1,"discount":{"by":3},"lines":[]}`, "own_bill"}, {`{"seller":1,"lines":[7,{"override":1,"overrideBy":3}]}`, "own_bill"}, {`{"seller":1,"lines":[{"override":1}]}`, "สมมติ สาม unknown"},
+	} {
+		s.send(t, 1, event(i+10), "9", one.sent)
+		closed(one.sent, 3, one.want)
+	}
+	equal(t, "BIL-01/S57 it is kept as not known", s.rows(t, "select count(*) from sale.queue_closing where is_by_party is null"), "8")
+}
+
+func TestOnlyWhoCanUnlockCanClose(t *testing.T) {
+	s := setup(t)
+	s.run(t, closers)
+	s.run(t, "truncate org.staff_pin")
+	s.send(t, 1, event(1), "1", body(wrong(1, soaps(1, 1000))))
+	s.send(t, 1, event(2), "2", body(wrong(2, soaps(1, 1000))))
+	equal(t, "BIL-01/S57 nobody else has a PIN", s.closes(t, 1, s.ref(t, 1), why), "สมมติ เจ้าของ true")
+	s.run(t, "insert into org.staff_pin (organization_id, staff_id, hash, hint_salt, hint) values (1, 3, '$argon2id$made-up', decode(repeat('00', 16), 'hex'), 0)")
+	equal(t, "BIL-01/S57 one of them has", s.closes(t, 1, s.ref(t, 1), why), "own_bill")
 }

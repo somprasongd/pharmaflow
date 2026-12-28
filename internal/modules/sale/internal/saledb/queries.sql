@@ -162,12 +162,14 @@ select pg_advisory_xact_lock(hashtextextended('sale.queue ' || sqlc.arg(shop)::b
 select coalesce(t.bill_id, 0)::bigint as bill, t.why, coalesce(t.check_id, 0)::bigint as check_id, coalesce(t.other_id, 0)::bigint as other_id, coalesce(t.sent_id, 0)::bigint as sent_id, coalesce(t.closing_id, 0)::bigint as closing
 from sale.queue_thing t where t.shop_id = sqlc.arg(shop)::bigint and t.entry = sqlc.arg(entry) and t.why <> all (sqlc.arg(hidden)::text[]);
 
--- name: PartiesOf :many
--- Of a bill. No row: there is none.
-select sale.parties(s.seller_id, s.content)::bigint[] as parties from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(bill);
+-- name: EntryContents :many
+-- Every text that the server has of one entry, closed or not. bill: 0 when there is none.
+select convert_to(s.content::text, 'UTF8')::bytea as content from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(bill)
+union all select convert_to(o.content::text, 'UTF8') from sale.sale_other o where o.shop_id = sqlc.arg(shop)::bigint and o.sale_id = sqlc.arg(bill)
+union all select t.body from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and coalesce(t.event_id::text, t.id::text) = sqlc.arg(entry)::text and t.body is not null;
 
 -- name: AddClosing :one
-insert into sale.queue_closing (entry, reason, is_by_party) values (sqlc.arg(entry), sqlc.arg(reason), sqlc.arg(is_by_party)) returning id;
+insert into sale.queue_closing (entry, reason, is_by_party) values (sqlc.arg(entry), sqlc.arg(reason), sqlc.narg(is_by_party)) returning id;
 
 -- name: AddClosed :exec
 -- Three lists of one length, and of each place one is not 0.
