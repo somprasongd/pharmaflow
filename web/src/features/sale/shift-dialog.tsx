@@ -178,7 +178,7 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
   </>
   return (
     <ConfirmDialog title="รอบขาย" confirm={done || !seen ? undefined : seen.is === 'unread' ? 'เริ่มรอบใหม่' : isSummed ? 'ปิดรอบ' : words[kind].save} cancel="กลับไปขายต่อ" onConfirm={save} onCancel={onClose} focusAfter={focusAfter}>
-      <div ref={box} tabIndex={-1} className="flex flex-col gap-4">
+      <div ref={box} tabIndex={-1} className="flex scroll-mt-5 flex-col gap-4 rounded-md">
         {isRefused && <NotInBill during="เปิดหน้าต่างนี้" />}
         {failed && <Notice kind="warn" title="อ่านรอบขายไม่ได้ตอนนี้" actions={failed.because !== 'newer_page' && <Button variant="outline" onClick={() => { keepFocus(); look() }}>ลองใหม่</Button>}>{view && 'ที่เห็นข้างล่างอาจไม่ล่าสุด ที่พิมพ์ไว้ยังอยู่ · '}{failures[failed.because].title} {failures[failed.because].text}</Notice>}
         {told && !done && <Notice kind={told.kind} title={told.title}>{told.text}</Notice>}
