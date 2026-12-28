@@ -63,7 +63,7 @@ func (s *sums) add(line int, total, share int64) {
 
 // lookAgain says what the server finds when it prices the bill again as of at, when it was sold. It only reads and takes no
 // lock, and asks the database as often for one line as for a thousand. When it fails the bill stays, with CheckFailed: an
-// error is only that the transaction is lost. others: people who have the number of somebody else now.
+// error is only that the transaction is lost. others: see strangers.
 func lookAgain(ctx context.Context, tx *db.Tx, at time.Time, b Bill, units []catalog.Unit, others []int64, costs []string) (all found, err error) {
 	failed, err := tx.Try(ctx, func() (err error) {
 		all, err = look(ctx, tx, at, b, units, others, costs)

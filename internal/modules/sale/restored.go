@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
@@ -17,7 +18,8 @@ type SoldWith struct{ Epoch, SetAt string }
 // before is until when the numbers were given that a bill can name, when it was sold before the server was restored. Nil: it was sold with
 // the database of now, or does not say. It compares no name, as somebody may have changed one, and no clock of the device. The device had
 // every number from a set, so each was given before the time of that set. The backup may not have had it yet, and then the database gave
-// it to something else, after the server was restored, which was later still. What the device says can only make this look at more.
+// it to something else, after the server was restored, which was later still. Not so when the server was restored twice, and the second time from
+// a later backup than the first: then nothing tells (docs/design/06-offline-printing.md section 2). What the device says can only make this look at more.
 func (with SoldWith) before(ctx context.Context, r db.Reader) (*time.Time, error) {
 	if with.Epoch == "" {
 		return nil, nil
@@ -67,7 +69,17 @@ func (is renumbered) known(units []catalog.Unit) []catalog.Unit {
 	})
 }
 
-// partiesBut is partiesIn without others, who have the number of somebody else now. Then not all of them are known.
+// strangers are the numbers of people in a text of a bill that are not those whom it means. Also those that nobody has yet: the next person
+// gets one, and what is kept of a bill never changes.
+func strangers(ctx context.Context, r db.Reader, before *time.Time, content []byte) ([]int64, error) {
+	if before == nil {
+		return nil, nil
+	}
+	all, _ := partiesIn(content)
+	return org.NotAddedBy(ctx, r, all, *before)
+}
+
+// partiesBut is partiesIn without others, who are strangers. Then not all of them are known.
 func partiesBut(others []int64, content []byte) (all []int64, isAll bool) {
 	all, isAll = partiesIn(content)
 	n := len(all)

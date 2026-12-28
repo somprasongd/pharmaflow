@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
-	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -45,15 +44,13 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	if err != nil {
 		return Recorded{}, err
 	}
-	var others []int64 // who have the number of somebody else now
-	if before != nil {
-		if others, err = org.AddedAfter(ctx, tx, named(b), *before); err != nil {
-			return Recorded{}, err
-		}
+	others, err := strangers(ctx, tx, before, content)
+	if err != nil {
+		return Recorded{}, err
 	}
-	seller := b.Seller
-	if seller != nil && slices.Contains(others, *seller) {
-		seller = nil // lookAgain says why
+	seller, isStranger := b.Seller, b.Seller != nil && slices.Contains(others, *b.Seller)
+	if isStranger {
+		seller = nil
 	}
 	parties, isAll := partiesBut(others, content)
 	added, err := q.AddBill(ctx, saledb.AddBillParams{Event: id, Content: content, Parties: parties, HasAllParties: isAll, BillNo: string(no[:min(len(no), longestNumber)]), SoldAt: pgtype.Timestamptz{Time: at, Valid: isMoment}, Seller: seller, Total: b.Total,
@@ -75,6 +72,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	add(added.IsNumberUsed && len(no) > 0, 0, NumberUsed)
 	add(!isMoment || at.After(now.Add(fastClock)), 0, SoldAtWrong)
 	add(b.Seller == nil, 0, SellerUnknown)
+	add(isStranger, 0, SellerNotHere) // lookAgain does not look when nobody knows when it was sold
 	add(b.Total == nil, 0, TotalUnknown)
 	add(b.Cash == nil || b.Cash.Amount == nil, 0, NotPaid)
 	add(len(b.Lines) == 0, 0, NoLines)

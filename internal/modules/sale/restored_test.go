@@ -87,6 +87,9 @@ func TestNumbersOfBeforeARestore(t *testing.T) {
 		equal(t, one.what+", what is printed and paid", s.rows(t, fmt.Sprintf("select concat_ws(' ', s.total, p.amount, string_agg(l.printed_name || l.qty || ' ' || l.total, ' ' order by l.position)) from sale.sale s join sale.sale_payment p on p.sale_id = s.id join sale.sale_line l on l.sale_id = s.id where s.event_id = '%s' group by s.id, s.total, p.id, p.amount", event(i+1))),
 			fmt.Sprintf("%d %[1]d Made-up%d %d Made-up1 1000", *b.Total, one.line.Qty, *one.line.Total))
 	}
+	many := bill(11, other(3, 4, 1), other(3, 4, 1), same, other(1, 5, 20), pieces(1, 1, 3, 1), pieces(1, 1, 3, 1), pieces(2, 1), other(3, 4, 1))
+	s.sendWith(t, with, 1, event(11), "A", "11", body(many))
+	equal(t, "BIL-01/S68 many lines, next to each other or not", s.lines(t, 11), "- - 0 goods_other, - - 0 goods_other, 1 1:-1 0, 1 - 0 goods_other, 1 - 0 goods_other, 1 - 0 goods_other, 2 2:-1 0, - - 0 goods_other")
 	entry := s.entries(t, viewer{Actor: till, seesCosts: true})
 	if !strings.Contains(entry, "goods_other") {
 		t.Error("BIL-01/S68 the queue does not say it: ", entry)
@@ -125,6 +128,34 @@ func TestPeopleOfBeforeARestore(t *testing.T) {
 	equal(t, "BIL-01/S70 who set a price", of(2, with, 1, 3), "1 {1} f {1} f 1 giver_not_here")
 	equal(t, "BIL-01/S70 the same people", of(3, with, 1, 1), "1 {1} t {1} t 1")
 	equal(t, "BIL-01/S70 sold with this server", of(4, SoldWith{}, 3, 3), "3 {3} t {3} t 3")
+
+	// Nobody has number 4 when these come, and then somebody new gets it.
+	now := SoldWith{Epoch: s.set(t, till).Epoch}
+	first := of(5, with, 4, 4)
+	equal(t, "BIL-01/S70 a number that nobody has yet", first, "- {} f {} f 4 seller_not_here")
+	equal(t, "BIL-01/S70 who set a price has a number that nobody has yet", of(6, with, 1, 4), "1 {1} f {1} f 1 giver_not_here")
+	equal(t, "BIL-01/S70 the same, sold with this server", of(7, now, 4, 4), "4 {4} t {4} t 4 seller_not_here")
+	noTime := bill(8, pieces(1, 1))
+	noTime.SoldAt, noTime.Seller, noTime.Lines[0].OverrideBy = "", new(int64(4)), new(int64(4)) // and no price that was set
+	s.sendWith(t, with, 1, event(8), "A", "8", body(noTime))
+	equal(t, "BIL-01/S70 nobody knows when it was sold", s.rows(t, "select concat_ws(' ', coalesce(s.seller_id::text, '-'), s.parties, s.has_all_parties, (select string_agg(c.why, ' ' order by c.id) from sale.sale_check c where c.sale_id = s.id)) from sale.sale s where s.event_id = '"+event(8)+"'"),
+		"- {} f sold_at_wrong seller_not_here")
+	kept := "select concat_ws(' ', parties, has_all_parties) from sale.sale_sent where why = 'event_wrong' order by id"
+	s.sendWith(t, with, 1, "none", "A", "9", body(noTime))
+	s.sendWith(t, now, 1, "none", "A", "10", body(noTime))
+	equal(t, "BIL-01/S70 what cannot be recorded", s.rows(t, kept), "{} f, {4} f")
+
+	s.run(t, "insert into org.staff (organization_id, name) values (1, 'สมมติ คนใหม่'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 4, 'owner')")
+	for _, one := range s.page(t, viewer{Actor: till, seesCosts: true}, nil).Entries {
+		if one.BillId != nil && (*one.No == bill(5).No || *one.No == bill(8).No) && (one.SellerId != nil || one.SellerName != nil) {
+			t.Errorf("BIL-01/S70 the queue says that %s was sold by %v", *one.No, one.SellerName)
+		}
+	}
+	mine := []string{}
+	for _, one := range s.page(t, viewer{Actor: db.Actor{Shop: 1, Staff: 4, Device: 1}, onlyOwn: true}, nil).Entries {
+		mine = append(mine, *one.No)
+	}
+	equal(t, "BIL-01/S70 what the new person sees as their own", strings.Join(mine, " "), bill(7).No) // that one is as before there was S70
 }
 
 func TestSentBeforeARestore(t *testing.T) {

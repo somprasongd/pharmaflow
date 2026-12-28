@@ -1046,6 +1046,36 @@ func (q *Queries) NamesOfStaff(ctx context.Context) ([]NamesOfStaffRow, error) {
 	return items, nil
 }
 
+const notAddedBy = `-- name: NotAddedBy :many
+select n::bigint as id from unnest($1::bigint[]) n where not exists (select from org.staff s where s.id = n and s.created_at <= $2::timestamptz)
+`
+
+type NotAddedByParams struct {
+	People []int64
+	At     pgtype.Timestamptz
+}
+
+// Also the numbers that nobody has yet.
+func (q *Queries) NotAddedBy(ctx context.Context, arg NotAddedByParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, notAddedBy, arg.People, arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const noteClock = `-- name: NoteClock :exec
 insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result)
 select org.organization(), $1, org.shop(), $2, 'clock', 'clock'
@@ -1078,35 +1108,6 @@ func (q *Queries) OtherShops(ctx context.Context) (OtherShopsRow, error) {
 	var i OtherShopsRow
 	err := row.Scan(&i.Shops, &i.Mine)
 	return i, err
-}
-
-const peopleAddedAfter = `-- name: PeopleAddedAfter :many
-select s.id from org.staff s where s.id = any ($1::bigint[]) and s.created_at > $2::timestamptz
-`
-
-type PeopleAddedAfterParams struct {
-	People []int64
-	At     pgtype.Timestamptz
-}
-
-func (q *Queries) PeopleAddedAfter(ctx context.Context, arg PeopleAddedAfterParams) ([]int64, error) {
-	rows, err := q.db.Query(ctx, peopleAddedAfter, arg.People, arg.At)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const peopleAt = `-- name: PeopleAt :many

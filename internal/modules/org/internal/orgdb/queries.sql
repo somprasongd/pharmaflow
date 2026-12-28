@@ -23,8 +23,9 @@ select s.id, s.active, s.licensed,
   array(select c.permission from org.staff_permission c where c.shop_id = org.shop() and c.staff_id = s.id and not c.allowed)::text[] as taken
 from org.staff s where s.id = any (sqlc.arg(people)::bigint[]) and s.created_at <= sqlc.arg(at)::timestamptz;
 
--- name: PeopleAddedAfter :many
-select s.id from org.staff s where s.id = any (sqlc.arg(people)::bigint[]) and s.created_at > sqlc.arg(at)::timestamptz;
+-- name: NotAddedBy :many
+-- Also the numbers that nobody has yet.
+select n::bigint as id from unnest(sqlc.arg(people)::bigint[]) n where not exists (select from org.staff s where s.id = n and s.created_at <= sqlc.arg(at)::timestamptz);
 
 -- name: ListStaff :many
 -- Everyone who works or worked in this shop. Somebody of another shop only is not here.

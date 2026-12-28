@@ -70,7 +70,15 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 		if err := saledb.New(tx).LockDevice(ctx, saledb.LockDeviceParams{Shop: who.Shop, Device: who.Device}); err != nil {
 			return err
 		}
-		return keep(ctx, tx, row, nil)
+		before, err := with.before(ctx, tx)
+		if err != nil {
+			return err
+		}
+		others, err := strangers(ctx, tx, before, body)
+		if err != nil {
+			return err
+		}
+		return keep(ctx, tx, row, others)
 	})
 }
 
