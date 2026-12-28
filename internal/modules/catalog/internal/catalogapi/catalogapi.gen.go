@@ -345,6 +345,21 @@ type IngredientsFound struct {
 // IngredientsKnown unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
 type IngredientsKnown string
 
+// PictureDecision defines model for PictureDecision.
+type PictureDecision struct {
+	// IsTaken false: it is declined, and its file goes
+	IsTaken bool `json:"isTaken"`
+
+	// PictureId The picture that the product has and that the page shows next to it, or 0 for none
+	PictureId int64 `json:"pictureId"`
+
+	// Version Of Product: the name and strength that the page shows
+	Version int32 `json:"version"`
+
+	// WaitingPictureId The picture that waits and that the page shows
+	WaitingPictureId int64 `json:"waitingPictureId"`
+}
+
 // PictureKept defines model for PictureKept.
 type PictureKept struct {
 	// PictureId The picture that the page shows
@@ -869,6 +884,9 @@ type RemoveProductBarcodeJSONRequestBody = ProductVersion
 // ChangeProductJSONRequestBody defines body for ChangeProduct for application/json ContentType.
 type ChangeProductJSONRequestBody = ProductChange
 
+// DecideProductPictureJSONRequestBody defines body for DecideProductPicture for application/json ContentType.
+type DecideProductPictureJSONRequestBody = PictureDecision
+
 // KeepProductPictureJSONRequestBody defines body for KeepProductPicture for application/json ContentType.
 type KeepProductPictureJSONRequestBody = PictureKept
 
@@ -934,6 +952,9 @@ type ServerInterface interface {
 	// ChangeProduct Save a product as the form shows it
 	// (POST /api/products/{id}/change)
 	ChangeProduct(c fiber.Ctx, id Id) error
+	// DecideProductPicture Take or decline the picture that waits. Taken, every shop of the group has it at once, and somebody has looked at it
+	// (POST /api/products/{id}/picture/decide)
+	DecideProductPicture(c fiber.Ctx, id Id) error
 	// KeepProductPicture Say that the picture still shows the product, after its name or strength changed
 	// (POST /api/products/{id}/picture/keep)
 	KeepProductPicture(c fiber.Ctx, id Id) error
@@ -1347,6 +1368,35 @@ func (siw *ServerInterfaceWrapper) ChangeProduct(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ChangeProduct(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// DecideProductPicture operation middleware
+func (siw *ServerInterfaceWrapper) DecideProductPicture(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.DecideProductPicture(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1834,6 +1884,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/products/:id/picture/keep", wrapper.KeepProductPicture)
 
+	router.Post(options.BaseURL+"/api/products/:id/picture/decide", wrapper.DecideProductPicture)
+
 	router.Post(options.BaseURL+"/api/products/:id/shop", wrapper.SaveProductInShop)
 
 	router.Get(options.BaseURL+"/api/products/:id/units", wrapper.ListProductUnits)
@@ -2181,6 +2233,35 @@ type ChangeProductdefaultJSONResponse struct {
 }
 
 func (response ChangeProductdefaultJSONResponse) VisitChangeProductResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type DecideProductPictureRequestObject struct {
+	Id   Id `json:"id"`
+	Body *DecideProductPictureJSONRequestBody
+}
+
+type DecideProductPictureResponseObject interface {
+	VisitDecideProductPictureResponse(ctx fiber.Ctx) error
+}
+
+type DecideProductPicture204Response struct {
+}
+
+func (response DecideProductPicture204Response) VisitDecideProductPictureResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type DecideProductPicturedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DecideProductPicturedefaultJSONResponse) VisitDecideProductPictureResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2617,6 +2698,9 @@ type StrictServerInterface interface {
 	// ChangeProduct Save a product as the form shows it
 	// (POST /api/products/{id}/change)
 	ChangeProduct(ctx context.Context, request ChangeProductRequestObject) (ChangeProductResponseObject, error)
+	// DecideProductPicture Take or decline the picture that waits. Taken, every shop of the group has it at once, and somebody has looked at it
+	// (POST /api/products/{id}/picture/decide)
+	DecideProductPicture(ctx context.Context, request DecideProductPictureRequestObject) (DecideProductPictureResponseObject, error)
 	// KeepProductPicture Say that the picture still shows the product, after its name or strength changed
 	// (POST /api/products/{id}/picture/keep)
 	KeepProductPicture(ctx context.Context, request KeepProductPictureRequestObject) (KeepProductPictureResponseObject, error)
@@ -3019,6 +3103,47 @@ func (sh *strictHandler) ChangeProduct(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(ChangeProductResponseObject); ok {
 		if err := validResponse.VisitChangeProductResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// DecideProductPicture operation middleware
+func (sh *strictHandler) DecideProductPicture(ctx fiber.Ctx, id Id) error {
+	var request DecideProductPictureRequestObject
+
+	request.Id = id
+
+	var body DecideProductPictureJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.DecideProductPicture(ctx.Context(), request.(DecideProductPictureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecideProductPicture")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(DecideProductPictureResponseObject); ok {
+		if err := validResponse.VisitDecideProductPictureResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

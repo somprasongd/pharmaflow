@@ -176,6 +176,30 @@ func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, 
 	return id, err
 }
 
+const addSentPicture = `-- name: AddSentPicture :exec
+insert into catalog.sent_picture (product_id, file_id, event_id, seen_file_id, created_by)
+values ($1, $2, $3, nullif($4::bigint, 0), $5)
+`
+
+type AddSentPictureParams struct {
+	Product int64
+	File    int64
+	Event   pgtype.UUID
+	Seen    int64
+	By      int64
+}
+
+func (q *Queries) AddSentPicture(ctx context.Context, arg AddSentPictureParams) error {
+	_, err := q.db.Exec(ctx, addSentPicture,
+		arg.Product,
+		arg.File,
+		arg.Event,
+		arg.Seen,
+		arg.By,
+	)
+	return err
+}
+
 const addUnit = `-- name: AddUnit :one
 insert into catalog.product_unit (product_id, name, factor, is_base, replaces_id, created_by, updated_by)
 values ($1, $2, $3, false, $4, $5::bigint, $5::bigint) returning id
@@ -265,6 +289,21 @@ func (q *Queries) CountPending(ctx context.Context, shop int64) (CountPendingRow
 	var i CountPendingRow
 	err := row.Scan(&i.Waiting, &i.KindUnknown, &i.Unchecked)
 	return i, err
+}
+
+const endSentPicture = `-- name: EndSentPicture :exec
+update catalog.sent_picture s set outcome = $1::text, ended_at = now(), ended_by = $2::bigint where s.id = $3
+`
+
+type EndSentPictureParams struct {
+	Outcome string
+	By      int64
+	ID      int64
+}
+
+func (q *Queries) EndSentPicture(ctx context.Context, arg EndSentPictureParams) error {
+	_, err := q.db.Exec(ctx, endSentPicture, arg.Outcome, arg.By, arg.ID)
+	return err
 }
 
 const findBarcode = `-- name: FindBarcode :one
@@ -409,6 +448,30 @@ func (q *Queries) FindCopies(ctx context.Context, central []int64) ([]FindCopies
 	return items, nil
 }
 
+const findSentPicture = `-- name: FindSentPicture :one
+select s.file_id, (s.outcome is null)::boolean as is_waiting from catalog.sent_picture s
+where s.product_id = $1 and s.created_by = $2 and s.event_id = $3
+`
+
+type FindSentPictureParams struct {
+	Product int64
+	By      int64
+	Event   pgtype.UUID
+}
+
+type FindSentPictureRow struct {
+	FileID    int64
+	IsWaiting bool
+}
+
+// The one that this person sent with this event.
+func (q *Queries) FindSentPicture(ctx context.Context, arg FindSentPictureParams) (FindSentPictureRow, error) {
+	row := q.db.QueryRow(ctx, findSentPicture, arg.Product, arg.By, arg.Event)
+	var i FindSentPictureRow
+	err := row.Scan(&i.FileID, &i.IsWaiting)
+	return i, err
+}
+
 const hasPrice = `-- name: HasPrice :one
 select catalog.has_price($1)::boolean
 `
@@ -450,6 +513,24 @@ select (catalog.gtin($1::text) is not null)::boolean
 
 func (q *Queries) IsBarcode(ctx context.Context, code string) (bool, error) {
 	row := q.db.QueryRow(ctx, isBarcode, code)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const isPictureFor = `-- name: IsPictureFor :one
+select (exists (select from catalog.product p where p.picture_file_id = $1::bigint)
+  or exists (select from catalog.sent_picture s where s.file_id = $1::bigint and s.outcome is null and s.created_by = $2::bigint))::boolean
+`
+
+type IsPictureForParams struct {
+	File int64
+	By   int64
+}
+
+// Whether somebody who may not edit products sees this file: a product has it, or it waits and they sent it.
+func (q *Queries) IsPictureFor(ctx context.Context, arg IsPictureForParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isPictureFor, arg.File, arg.By)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -1410,6 +1491,27 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 	return i, err
 }
 
+const readSentPicture = `-- name: ReadSentPicture :one
+select s.id, s.outcome from catalog.sent_picture s where s.product_id = $1 and s.file_id = $2
+`
+
+type ReadSentPictureParams struct {
+	Product int64
+	File    int64
+}
+
+type ReadSentPictureRow struct {
+	ID      int64
+	Outcome *string
+}
+
+func (q *Queries) ReadSentPicture(ctx context.Context, arg ReadSentPictureParams) (ReadSentPictureRow, error) {
+	row := q.db.QueryRow(ctx, readSentPicture, arg.Product, arg.File)
+	var i ReadSentPictureRow
+	err := row.Scan(&i.ID, &i.Outcome)
+	return i, err
+}
+
 const removeBarcodes = `-- name: RemoveBarcodes :exec
 update catalog.product_barcode b set removed_by = $1::bigint, removed_at = now(), updated_at = now(), updated_by = $1::bigint
 where (b.id = $2 or b.product_unit_id = $3) and b.removed_at is null
@@ -1466,6 +1568,33 @@ type RenameUnitParams struct {
 func (q *Queries) RenameUnit(ctx context.Context, arg RenameUnitParams) error {
 	_, err := q.db.Exec(ctx, renameUnit, arg.Name, arg.By, arg.ID)
 	return err
+}
+
+const renameWaiting = `-- name: RenameWaiting :exec
+update catalog.sent_picture s set is_renamed = true where s.product_id = $1 and s.outcome is null and not s.is_renamed
+`
+
+func (q *Queries) RenameWaiting(ctx context.Context, product int64) error {
+	_, err := q.db.Exec(ctx, renameWaiting, product)
+	return err
+}
+
+const replaceWaiting = `-- name: ReplaceWaiting :one
+update catalog.sent_picture s set outcome = 'replaced', ended_at = now(), ended_by = $1::bigint
+where s.product_id = $2 and s.outcome is null returning s.file_id
+`
+
+type ReplaceWaitingParams struct {
+	By      int64
+	Product int64
+}
+
+// The one that waits gives its place to another. No row: none waits.
+func (q *Queries) ReplaceWaiting(ctx context.Context, arg ReplaceWaitingParams) (int64, error) {
+	row := q.db.QueryRow(ctx, replaceWaiting, arg.By, arg.Product)
+	var file_id int64
+	err := row.Scan(&file_id)
+	return file_id, err
 }
 
 const retailAdded = `-- name: RetailAdded :one

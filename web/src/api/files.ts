@@ -28,8 +28,10 @@ import type {
   ChangeProductPictureParams,
   ChangeShopLogoParams,
   PictureSaved,
+  PictureSent,
   ProblemResponse,
   SendBillParams,
+  SendProductPictureParams,
   SentBill
 } from './api.gen.schemas';
 
@@ -570,6 +572,117 @@ export const useChangeProductPicture = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChangeProductPictureMutationOptions(options), queryClient);
+    }
+    export type sendProductPictureResponse200 = {
+  data: PictureSent
+  status: 200
+}
+
+export type sendProductPictureResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type sendProductPictureResponseSuccess = (sendProductPictureResponse200) & {
+  headers: Headers;
+};
+export type sendProductPictureResponseError = (sendProductPictureResponseDefault) & {
+  headers: Headers;
+};
+
+export type sendProductPictureResponse = (sendProductPictureResponseSuccess | sendProductPictureResponseError)
+
+export const getSendProductPictureUrl = (id: number,
+    params: SendProductPictureParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/products/${id}/picture/send?${stringifiedParams}` : `/api/products/${id}/picture/send`
+}
+
+/**
+ * It takes the place of the one that waited, whoever sent that. 403 without either right. The file is refused as in picture/change
+ * @summary Send a picture of a product that waits until somebody who may edit products takes it. For receive-goods or count-stock
+ */
+export const sendProductPicture = async (id: number,
+    sendProductPictureBody: Blob,
+    params: SendProductPictureParams, options?: RequestInit): Promise<sendProductPictureResponse> => {
+
+  const res = await fetch(getSendProductPictureUrl(id,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'image/jpeg' }, options?.headers),
+    body: sendProductPictureBody
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sendProductPictureResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as sendProductPictureResponse
+}
+
+
+
+
+
+export const getSendProductPictureMutationKey = () => ['sendProductPicture'] as const;
+
+export const getSendProductPictureMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendProductPicture>>, TError,SendProductPictureMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof sendProductPicture>>, TError,SendProductPictureMutationVariables, TContext> => {
+
+const mutationKey = getSendProductPictureMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendProductPicture>>, SendProductPictureMutationVariables> = (props) => {
+          const {id,data,params} = props ?? {};
+
+          return  sendProductPicture(id,data,params,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendProductPictureMutationResult = NonNullable<Awaited<ReturnType<typeof sendProductPicture>>>
+    export type SendProductPictureMutationBody = Blob
+    export type SendProductPictureMutationError = ProblemResponse
+    export type SendProductPictureMutationVariables = {id: number;data: Blob;params: SendProductPictureParams}
+
+    /**
+ * It takes the place of the one that waited, whoever sent that. 403 without either right. The file is refused as in picture/change
+ * @summary Send a picture of a product that waits until somebody who may edit products takes it. For receive-goods or count-stock
+ */
+export const useSendProductPicture = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendProductPicture>>, TError,SendProductPictureMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendProductPicture>>,
+        TError,
+        SendProductPictureMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendProductPictureMutationOptions(options), queryClient);
     }
     export type sendBillResponse200 = {
   data: SentBill

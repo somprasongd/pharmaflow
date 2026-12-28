@@ -56,6 +56,10 @@ func (h handlers) KeepProductPicture(ctx context.Context, r catalogapi.KeepProdu
 	return catalogapi.KeepProductPicture204Response{}, h.s.keepPicture(ctx, org.CallerOf(ctx).Actor, r.Id, r.Body.PictureId, r.Body.Version)
 }
 
+func (h handlers) DecideProductPicture(ctx context.Context, r catalogapi.DecideProductPictureRequestObject) (catalogapi.DecideProductPictureResponseObject, error) {
+	return catalogapi.DecideProductPicture204Response{}, h.s.decidePicture(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
+}
+
 func (h handlers) ListProducts(ctx context.Context, r catalogapi.ListProductsRequestObject) (catalogapi.ListProductsResponseObject, error) {
 	page, err := h.s.products(ctx, org.CallerOf(ctx).Actor, r.Params)
 	return catalogapi.ListProducts200JSONResponse(page), err

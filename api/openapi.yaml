@@ -886,6 +886,55 @@ paths:
             when somebody saved the product after it was read
         default:
           $ref: "#/components/responses/Problem"
+  /api/products/{id}/picture/send:
+    post:
+      tags: [files]
+      operationId: sendProductPicture
+      x-permission: person
+      summary: Send a picture of a product that waits until somebody who may edit products takes it. For receive-goods or count-stock
+      description: >-
+        It takes the place of the one that waited, whoever sent that. 403 without either right. The file is refused as in picture/change
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: event
+          in: query
+          required: true
+          description: "The page makes one for each picture that somebody picks. Sent again with the same one, also after somebody decided, it is one picture"
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: The server has it. The product still shows the picture of before
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PictureSent" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/products/{id}/picture/decide:
+    post:
+      tags: [catalog]
+      operationId: decideProductPicture
+      x-permission: edit-products
+      summary: Take or decline the picture that waits. Taken, every shop of the group has it at once, and somebody has looked at it
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PictureDecision" }
+      responses:
+        "204":
+          description: >-
+            Saved, or already so. Otherwise nothing changed: 409 waiting_picture_changed when that one does not wait any more, 409 picture_changed
+            when the product has another picture than the page shows, and 409 changed when somebody saved the product after it was read
+        default:
+          $ref: "#/components/responses/Problem"
   /api/products/{id}/shop:
     post:
       tags: [catalog]
@@ -2853,6 +2902,20 @@ components:
       properties:
         pictureId: { type: integer, format: int64, description: The number of the picture that was sent }
         pictureToCheck: { type: boolean, description: "true: somebody saved the product after the page read it. Read it again, and ask whether the picture shows it" }
+    PictureSent:
+      type: object
+      required: [pictureId, isWaiting]
+      properties:
+        pictureId: { type: integer, format: int64, description: "For GET /api/files/product_picture/{id}. While it waits only who sent it and who may edit products can open it" }
+        isWaiting: { type: boolean, description: "false: it was sent before, and somebody has taken, declined or replaced it since" }
+    PictureDecision:
+      type: object
+      required: [isTaken, waitingPictureId, pictureId, version]
+      properties:
+        isTaken: { type: boolean, description: "false: it is declined, and its file goes" }
+        waitingPictureId: { type: integer, format: int64, description: The picture that waits and that the page shows }
+        pictureId: { type: integer, format: int64, description: "The picture that the product has and that the page shows next to it, or 0 for none" }
+        version: { type: integer, format: int32, description: "Of Product: the name and strength that the page shows" }
     PictureSeen:
       type: object
       required: [pictureId]

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -25,7 +26,8 @@ var mayOpen = map[files.Kind][]org.Right{
 	files.Prescription: {org.ViewHealth, org.OpenHealth},
 	// Who sees the topics with their answers. Each file belongs to one, and the shelf gives only those of the shop.
 	files.Answer: {org.ManageShop},
-	// None: who may see the products of the shop, and that is everybody who unlocked a device of the group.
+	// None: who may see the products of the shop, and that is everybody who unlocked a device of the group. One that waits
+	// until somebody takes it is not for everybody, so get asks the module of the products too.
 	files.ProductPicture: {},
 }
 
@@ -41,6 +43,7 @@ const sending = time.Minute
 // that who has no right for a kind gets the same answer as for a file that is not there.
 type fileAPI struct {
 	shelf   *files.Shelf
+	goods   *catalog.Service
 	sending time.Duration
 }
 
@@ -52,6 +55,13 @@ func (f fileAPI) get(c fiber.Ctx) error {
 	rights, known := mayOpen[kind]
 	if err != nil || !known || len(rights) > 0 && !slices.ContainsFunc(rights, who.May) {
 		return errNotFound
+	}
+	if kind == files.ProductPicture {
+		if may, err := f.goods.MayOpenPicture(c.Context(), who, id); err != nil {
+			return err
+		} else if !may {
+			return errNotFound
+		}
 	}
 	file, err := f.shelf.Open(c.Context(), who.Actor, kind, id)
 	if errors.Is(err, files.ErrNone) {

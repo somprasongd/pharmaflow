@@ -189,6 +189,15 @@ var shown = map[string]string{
 	"catalog.product_barcode.removed_by":      "a number: who took it off",
 	"catalog.product_barcode.removed_at":      "when",
 
+	"catalog.sent_picture.product_id":   "a number",
+	"catalog.sent_picture.file_id":      "a number: the picture that somebody sent (PRD-01/S86)",
+	"catalog.sent_picture.from_shop":    "a number: where it was sent",
+	"catalog.sent_picture.seen_file_id": "a number: the picture that the product had then",
+	"catalog.sent_picture.is_renamed":   "about the product",
+	"catalog.sent_picture.outcome":      "taken, declined or replaced",
+	"catalog.sent_picture.ended_at":     "when",
+	"catalog.sent_picture.ended_by":     "a number: who took, declined or replaced it",
+
 	"catalog.product_price.product_unit_id": "a number",
 	"catalog.product_price.price_type":      "retail or member",
 	"catalog.product_price.min_qty":         "how many",
@@ -315,6 +324,8 @@ var hidden = map[string]string{
 	"org.staff_pin.valid_from":      "the row keeps it, and the server may not change it",
 
 	"catalog.product_barcode.gtin": "PostgreSQL makes it from the barcode",
+
+	"catalog.sent_picture.event_id": "machinery: tells a picture that is sent again from another one. The row keeps it, and the server may not change it",
 
 	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",
 
