@@ -64,6 +64,75 @@ func (q *Queries) AddDevice(ctx context.Context, arg AddDeviceParams) (int64, er
 	return id, err
 }
 
+const addEvent = `-- name: AddEvent :exec
+insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at)
+values ($1::text::uuid, $2, $3, $4, $5, nullif($6::bigint, 0), $7, nullif($8::text, ''),
+  $9, $10::text::uuid, $11, case when $8::text not in ('', 'waiting') then clock_timestamp() end)
+`
+
+type AddEventParams struct {
+	Event   string
+	Series  *string
+	Seq     int64
+	Kind    string
+	At      pgtype.Timestamptz
+	Staff   int64
+	Content []byte
+	Result  string
+	InPause bool
+	Key     *string
+	Sealed  []byte
+}
+
+func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
+	_, err := q.db.Exec(ctx, addEvent,
+		arg.Event,
+		arg.Series,
+		arg.Seq,
+		arg.Kind,
+		arg.At,
+		arg.Staff,
+		arg.Content,
+		arg.Result,
+		arg.InPause,
+		arg.Key,
+		arg.Sealed,
+	)
+	return err
+}
+
+const addOtherEvent = `-- name: AddOtherEvent :one
+with new as (insert into org.device_event_other (why, staff_id, content, body) select $1, nullif($2::bigint, 0), $3, $4
+  where (select count(*) from org.device_event_other o where o.shop_id = org.shop() and o.device_id = $5) < $6::integer
+  on conflict do nothing returning id)
+select (exists (select from new) or exists (select from org.device_event_other o
+  where o.shop_id = org.shop() and o.device_id = $5 and o.content = $3))::boolean as is_kept
+`
+
+type AddOtherEventParams struct {
+	Why     string
+	Staff   int64
+	Content []byte
+	Body    []byte
+	Device  int64
+	Most    int32
+}
+
+// Whether it is there, also from before. Not when the device has as many as most.
+func (q *Queries) AddOtherEvent(ctx context.Context, arg AddOtherEventParams) (bool, error) {
+	row := q.db.QueryRow(ctx, addOtherEvent,
+		arg.Why,
+		arg.Staff,
+		arg.Content,
+		arg.Body,
+		arg.Device,
+		arg.Most,
+	)
+	var is_kept bool
+	err := row.Scan(&is_kept)
+	return is_kept, err
+}
+
 const addPin = `-- name: AddPin :exec
 insert into org.staff_pin (organization_id, staff_id, pin_code_id, hash, hint_salt, hint)
 values (org.organization(), $1, nullif($2::bigint, 0), $3, $4, $5)
@@ -488,6 +557,59 @@ func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) error {
 	return err
 }
 
+const eventBefore = `-- name: EventBefore :one
+select e.content, e.kind, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
+where e.shop_id = org.shop() and e.device_id = $1 and (e.event_id = $2::text::uuid
+  or coalesce(e.series, '') = coalesce($3::text, '') and e.device_seq = $4) order by e.event_id = $2::text::uuid desc limit 1
+`
+
+type EventBeforeParams struct {
+	Device int64
+	Event  string
+	Series *string
+	Seq    int64
+}
+
+type EventBeforeRow struct {
+	Content []byte
+	Kind    string
+	Result  string
+	InPause bool
+}
+
+// What the device has already under this event_id, or else under this number of the series.
+func (q *Queries) EventBefore(ctx context.Context, arg EventBeforeParams) (EventBeforeRow, error) {
+	row := q.db.QueryRow(ctx, eventBefore,
+		arg.Device,
+		arg.Event,
+		arg.Series,
+		arg.Seq,
+	)
+	var i EventBeforeRow
+	err := row.Scan(
+		&i.Content,
+		&i.Kind,
+		&i.Result,
+		&i.InPause,
+	)
+	return i, err
+}
+
+const eventChecked = `-- name: EventChecked :exec
+update org.device_event set result = $1::text, pin_key_id = null, sealed_pin = null, checked_at = clock_timestamp()
+where shop_id = org.shop() and id = $2 and result = 'waiting'
+`
+
+type EventCheckedParams struct {
+	Result string
+	ID     int64
+}
+
+func (q *Queries) EventChecked(ctx context.Context, arg EventCheckedParams) error {
+	_, err := q.db.Exec(ctx, eventChecked, arg.Result, arg.ID)
+	return err
+}
+
 const forgetPinKeys = `-- name: ForgetPinKeys :exec
 select org.forget_pin_keys()
 `
@@ -792,6 +914,16 @@ select from org.device d where d.shop_id = org.shop() and d.id = $1 for no key u
 // Before ReadColorMode, so that two people who save it come one after the other.
 func (q *Queries) LockDevice(ctx context.Context, device int64) error {
 	_, err := q.db.Exec(ctx, lockDevice, device)
+	return err
+}
+
+const lockDeviceEvents = `-- name: LockDeviceEvents :exec
+select pg_advisory_xact_lock(hashtextextended('org.device_event ' || org.shop() || ' ' || $1::bigint, 0))
+`
+
+// One event at a time from each device, so that two with the same number see each other. Before LockPeople.
+func (q *Queries) LockDeviceEvents(ctx context.Context, device int64) error {
+	_, err := q.db.Exec(ctx, lockDeviceEvents, device)
 	return err
 }
 
@@ -1373,6 +1505,42 @@ func (q *Queries) PinsOf(ctx context.Context, staff int64) ([]PinsOfRow, error) 
 	for rows.Next() {
 		var i PinsOfRow
 		if err := rows.Scan(&i.Hash, &i.HintSalt, &i.Hint); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pinsWaiting = `-- name: PinsWaiting :many
+select w.shop_id::bigint as shop_id, w.id::bigint as id, w.device_id::bigint as device_id, w.staff_id::bigint as staff_id from org.pins_waiting() w
+`
+
+type PinsWaitingRow struct {
+	ShopID   int64
+	ID       int64
+	DeviceID int64
+	StaffID  int64
+}
+
+func (q *Queries) PinsWaiting(ctx context.Context) ([]PinsWaitingRow, error) {
+	rows, err := q.db.Query(ctx, pinsWaiting)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PinsWaitingRow
+	for rows.Next() {
+		var i PinsWaitingRow
+		if err := rows.Scan(
+			&i.ShopID,
+			&i.ID,
+			&i.DeviceID,
+			&i.StaffID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1997,6 +2165,41 @@ func (q *Queries) SaveStaff(ctx context.Context, arg SaveStaffParams) error {
 	return err
 }
 
+const screenBefore = `-- name: ScreenBefore :one
+select e.event_id::text as event, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
+where e.shop_id = org.shop() and e.device_id = $1 and coalesce(e.series, '') = coalesce($2::text, '') and e.device_seq < $3
+order by e.device_seq desc limit 1
+`
+
+type ScreenBeforeParams struct {
+	Device int64
+	Series *string
+	Seq    int64
+}
+
+type ScreenBeforeRow struct {
+	Event      string
+	Kind       string
+	Staff      int64
+	HappenedAt pgtype.Timestamptz
+	Result     string
+	InPause    bool
+}
+
+func (q *Queries) ScreenBefore(ctx context.Context, arg ScreenBeforeParams) (ScreenBeforeRow, error) {
+	row := q.db.QueryRow(ctx, screenBefore, arg.Device, arg.Series, arg.Seq)
+	var i ScreenBeforeRow
+	err := row.Scan(
+		&i.Event,
+		&i.Kind,
+		&i.Staff,
+		&i.HappenedAt,
+		&i.Result,
+		&i.InPause,
+	)
+	return i, err
+}
+
 const sessionOf = `-- name: SessionOf :one
 select s.shop_id::bigint as shop_id, s.device_id::bigint as device_id, s.session_id::bigint as session_id,
   coalesce(s.unlock_id, 0)::bigint as unlock_id, coalesce(s.staff_id, 0)::bigint as staff_id from org.session_of($1::bytea) s
@@ -2139,9 +2342,38 @@ func (q *Queries) Unlock(ctx context.Context, arg UnlockParams) error {
 	return err
 }
 
+const waitingEvent = `-- name: WaitingEvent :one
+select e.event_id::text as event, e.device_seq, e.pin_key_id::text as key, e.sealed_pin from org.device_event e
+where e.shop_id = org.shop() and e.id = $1 and e.result = 'waiting'
+`
+
+type WaitingEventRow struct {
+	Event     string
+	DeviceSeq int64
+	Key       string
+	SealedPin []byte
+}
+
+// After LockPeople. No row: it was checked meanwhile.
+func (q *Queries) WaitingEvent(ctx context.Context, id int64) (WaitingEventRow, error) {
+	row := q.db.QueryRow(ctx, waitingEvent, id)
+	var i WaitingEventRow
+	err := row.Scan(
+		&i.Event,
+		&i.DeviceSeq,
+		&i.Key,
+		&i.SealedPin,
+	)
+	return i, err
+}
+
 const whoUsedDevice = `-- name: WhoUsedDevice :many
-select s.id, s.name from org.staff s where s.active and exists (select from org.pin_attempt a
-  where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = $1 and a.result = 'right') order by s.name, s.id
+select s.id, s.name from org.staff s where s.active and (exists (select from org.pin_attempt a
+  where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = $1 and a.result = 'right')
+  or exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id) and (
+    exists (select from org.device_event e where e.shop_id = org.shop() and e.device_id = $1 and e.staff_id = s.id and (e.in_pause or e.result = 'unknown'))
+    or exists (select from org.device_event_other o where o.shop_id = org.shop() and o.device_id = $1 and o.staff_id = s.id)))
+order by s.name, s.id
 `
 
 type WhoUsedDeviceRow struct {
@@ -2149,7 +2381,9 @@ type WhoUsedDeviceRow struct {
 	Name string
 }
 
-// Whose right PIN was typed there. Also who left the shop: the PIN is the same in every shop.
+// Whose right PIN was typed there, or may have been, while it had no server. Also who left the shop: the PIN is the same in every shop.
+// org.pin_attempt has every right one, also those of org.device_event, but not of a pause. Of a pause everybody is here, right or not,
+// or this would tell which guess was right. A device says any staff_id: only people who are or were in this shop, as in ListStaff.
 func (q *Queries) WhoUsedDevice(ctx context.Context, device int64) ([]WhoUsedDeviceRow, error) {
 	rows, err := q.db.Query(ctx, whoUsedDevice, device)
 	if err != nil {

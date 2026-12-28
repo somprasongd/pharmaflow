@@ -27,6 +27,8 @@ import type {
   AfterRevoke,
   ColorModeChange,
   Device,
+  DeviceEventResults,
+  DeviceEvents,
   DeviceName,
   DeviceRevoke,
   DeviceSignIn,
@@ -3153,7 +3155,108 @@ export function useGetOfflineUnlock<TData = Awaited<ReturnType<typeof getOffline
 
 
 
-export type getMeResponse200 = {
+export type sendDeviceEventsResponse200 = {
+  data: DeviceEventResults
+  status: 200
+}
+
+export type sendDeviceEventsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type sendDeviceEventsResponseSuccess = (sendDeviceEventsResponse200) & {
+  headers: Headers;
+};
+export type sendDeviceEventsResponseError = (sendDeviceEventsResponseDefault) & {
+  headers: Headers;
+};
+
+export type sendDeviceEventsResponse = (sendDeviceEventsResponseSuccess | sendDeviceEventsResponseError)
+
+export const getSendDeviceEventsUrl = () => {
+
+
+
+
+  return `/api/device/events`
+}
+
+/**
+ * It opens nothing: whoever wants to work with the server unlocks the device again. The shop and the device are those that signed in. Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill.
+ * @summary Give the server what this device did with its screen while it had no server, also when it is locked
+ */
+export const sendDeviceEvents = async (deviceEvents: DeviceEvents, options?: RequestInit): Promise<sendDeviceEventsResponse> => {
+
+  const res = await fetch(getSendDeviceEventsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(deviceEvents)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sendDeviceEventsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as sendDeviceEventsResponse
+}
+
+
+
+
+
+export const getSendDeviceEventsMutationKey = () => ['sendDeviceEvents'] as const;
+
+export const getSendDeviceEventsMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendDeviceEvents>>, TError,SendDeviceEventsMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof sendDeviceEvents>>, TError,SendDeviceEventsMutationVariables, TContext> => {
+
+const mutationKey = getSendDeviceEventsMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendDeviceEvents>>, SendDeviceEventsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendDeviceEvents(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendDeviceEventsMutationResult = NonNullable<Awaited<ReturnType<typeof sendDeviceEvents>>>
+    export type SendDeviceEventsMutationBody = DeviceEvents
+    export type SendDeviceEventsMutationError = ProblemResponse
+    export type SendDeviceEventsMutationVariables = {data: DeviceEvents}
+
+    /**
+ * It opens nothing: whoever wants to work with the server unlocks the device again. The shop and the device are those that signed in. Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill.
+ * @summary Give the server what this device did with its screen while it had no server, also when it is locked
+ */
+export const useSendDeviceEvents = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendDeviceEvents>>, TError,SendDeviceEventsMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendDeviceEvents>>,
+        TError,
+        SendDeviceEventsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendDeviceEventsMutationOptions(options), queryClient);
+    }
+    export type getMeResponse200 = {
   data: Me
   status: 200
 }

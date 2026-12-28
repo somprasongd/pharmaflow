@@ -34,6 +34,36 @@ func (e ColorMode) Valid() bool {
 	}
 }
 
+// Defines values for DeviceEventResult.
+const (
+	CannotCheck DeviceEventResult = "cannot_check"
+	EnterPin    DeviceEventResult = "enter_pin"
+	Kept        DeviceEventResult = "kept"
+	Later       DeviceEventResult = "later"
+	NotKept     DeviceEventResult = "not_kept"
+	Ok          DeviceEventResult = "ok"
+)
+
+// Valid indicates whether the value is a known member of the DeviceEventResult enum.
+func (e DeviceEventResult) Valid() bool {
+	switch e {
+	case CannotCheck:
+		return true
+	case EnterPin:
+		return true
+	case Kept:
+		return true
+	case Later:
+		return true
+	case NotKept:
+		return true
+	case Ok:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Role.
 const (
 	Accountant Role = "accountant"
@@ -265,6 +295,20 @@ type Device struct {
 	// SignedIn A browser is signed in as this device, and its session still works
 	SignedIn bool  `json:"signedIn"`
 	Version  int32 `json:"version"`
+}
+
+// DeviceEventResult ok: the server has it, and a PIN was right. enter_pin: the PIN did not fit, so this person has to enter it again. cannot_check: nobody can tell. later: the PIN came while this person was paused, and the device never hears more about it. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After all of these the device need not send it again. not_kept: the server does not have it, so the device keeps it
+type DeviceEventResult string
+
+// DeviceEventResults defines model for DeviceEventResults.
+type DeviceEventResults struct {
+	Results []DeviceEventResult `json:"results"`
+}
+
+// DeviceEvents defines model for DeviceEvents.
+type DeviceEvents struct {
+	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills. kind: unlock or lock. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And only for unlock, staffId, keyId (PinKey.id) and sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does
+	Events []string `json:"events"`
 }
 
 // DeviceName defines model for DeviceName.
@@ -990,6 +1034,9 @@ type StayActiveJSONRequestBody = Nothing
 // ChangeColorModeJSONRequestBody defines body for ChangeColorMode for application/json ContentType.
 type ChangeColorModeJSONRequestBody = ColorModeChange
 
+// SendDeviceEventsJSONRequestBody defines body for SendDeviceEvents for application/json ContentType.
+type SendDeviceEventsJSONRequestBody = DeviceEvents
+
 // LockDeviceJSONRequestBody defines body for LockDevice for application/json ContentType.
 type LockDeviceJSONRequestBody = Nothing
 
@@ -1067,6 +1114,9 @@ type ServerInterface interface {
 	// ChangeColorMode Save the colour mode of the device that asks
 	// (POST /api/device/color-mode)
 	ChangeColorMode(c fiber.Ctx) error
+	// SendDeviceEvents Give the server what this device did with its screen while it had no server, also when it is locked
+	// (POST /api/device/events)
+	SendDeviceEvents(c fiber.Ctx) error
 	// LockDevice Lock this device
 	// (POST /api/device/lock)
 	LockDevice(c fiber.Ctx) error
@@ -1227,6 +1277,24 @@ func (siw *ServerInterfaceWrapper) ChangeColorMode(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ChangeColorMode(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// SendDeviceEvents operation middleware
+func (siw *ServerInterfaceWrapper) SendDeviceEvents(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SendDeviceEvents(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1994,6 +2062,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/device/offline", wrapper.GetOfflineUnlock)
 
+	router.Post(options.BaseURL+"/api/device/events", wrapper.SendDeviceEvents)
+
 	router.Get(options.BaseURL+"/api/me", wrapper.GetMe)
 
 	router.Post(options.BaseURL+"/api/me/pin", wrapper.ChangeMyPin)
@@ -2116,6 +2186,35 @@ type ChangeColorModedefaultJSONResponse struct {
 }
 
 func (response ChangeColorModedefaultJSONResponse) VisitChangeColorModeResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type SendDeviceEventsRequestObject struct {
+	Body *SendDeviceEventsJSONRequestBody
+}
+
+type SendDeviceEventsResponseObject interface {
+	VisitSendDeviceEventsResponse(ctx fiber.Ctx) error
+}
+
+type SendDeviceEvents200JSONResponse DeviceEventResults
+
+func (response SendDeviceEvents200JSONResponse) VisitSendDeviceEventsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type SendDeviceEventsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SendDeviceEventsdefaultJSONResponse) VisitSendDeviceEventsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2997,6 +3096,9 @@ type StrictServerInterface interface {
 	// ChangeColorMode Save the colour mode of the device that asks
 	// (POST /api/device/color-mode)
 	ChangeColorMode(ctx context.Context, request ChangeColorModeRequestObject) (ChangeColorModeResponseObject, error)
+	// SendDeviceEvents Give the server what this device did with its screen while it had no server, also when it is locked
+	// (POST /api/device/events)
+	SendDeviceEvents(ctx context.Context, request SendDeviceEventsRequestObject) (SendDeviceEventsResponseObject, error)
 	// LockDevice Lock this device
 	// (POST /api/device/lock)
 	LockDevice(ctx context.Context, request LockDeviceRequestObject) (LockDeviceResponseObject, error)
@@ -3244,6 +3346,45 @@ func (sh *strictHandler) ChangeColorMode(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(ChangeColorModeResponseObject); ok {
 		if err := validResponse.VisitChangeColorModeResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SendDeviceEvents operation middleware
+func (sh *strictHandler) SendDeviceEvents(ctx fiber.Ctx) error {
+	var request SendDeviceEventsRequestObject
+
+	var body SendDeviceEventsJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SendDeviceEvents(ctx.Context(), request.(SendDeviceEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendDeviceEvents")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SendDeviceEventsResponseObject); ok {
+		if err := validResponse.VisitSendDeviceEventsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -205,6 +205,9 @@ var (
 		69: `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, rounding) select shop_id, legal_entity_id, gen_random_uuid(), device_id, '{}', 'made up', -25 from sale.sale limit 1;
 			insert into sale.sale_payment (shop_id, sale_id, method, channel, amount, reference, confirmed_by) select 1, max(id), 'transfer', 'made up', 1, 'made up', 1 from sale.sale;`,
 		70: `insert into org.pin_key (legal_entity_id, public_key, private_key, replaced_at) values (1, decode(repeat('04', 65), 'hex'), decode(repeat('01', 32), 'hex'), now());`,
+		71: `insert into org.device_event (shop_id, device_id, event_id, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin) select 1, min(id), gen_random_uuid(), 1, 'unlock', now(), 1, sha256('x'), 'waiting', true, gen_random_uuid(), 'x' from org.device where shop_id = 1;
+			insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, checked_at) select 1, min(id), gen_random_uuid(), 'A', 1, 'unlock', now(), 1, sha256('y'), 'right', now() from org.device where shop_id = 1;
+			insert into org.device_event_other (shop_id, device_id, why, staff_id, content, body) select 1, min(id), 'unreadable', 1, sha256('x'), 'x' from org.device where shop_id = 1;`,
 	}
 )
 

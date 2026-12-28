@@ -162,9 +162,15 @@ update org.device set revoked_at = now(), revoked_by = sqlc.arg(by)::bigint, rev
 where shop_id = org.shop() and id = sqlc.arg(device);
 
 -- name: WhoUsedDevice :many
--- Whose right PIN was typed there. Also who left the shop: the PIN is the same in every shop.
-select s.id, s.name from org.staff s where s.active and exists (select from org.pin_attempt a
-  where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = sqlc.arg(device) and a.result = 'right') order by s.name, s.id;
+-- Whose right PIN was typed there, or may have been, while it had no server. Also who left the shop: the PIN is the same in every shop.
+-- org.pin_attempt has every right one, also those of org.device_event, but not of a pause. Of a pause everybody is here, right or not,
+-- or this would tell which guess was right. A device says any staff_id: only people who are or were in this shop, as in ListStaff.
+select s.id, s.name from org.staff s where s.active and (exists (select from org.pin_attempt a
+  where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = sqlc.arg(device) and a.result = 'right')
+  or exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id) and (
+    exists (select from org.device_event e where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and e.staff_id = s.id and (e.in_pause or e.result = 'unknown'))
+    or exists (select from org.device_event_other o where o.shop_id = org.shop() and o.device_id = sqlc.arg(device) and o.staff_id = s.id)))
+order by s.name, s.id;
 
 -- name: AddSession :exec
 insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (org.shop(), sqlc.arg(device), sqlc.arg(staff), sqlc.arg(token_hash));
@@ -279,6 +285,46 @@ select org.pin_key_secret(sqlc.arg(id)::text::uuid)::bytea;
 
 -- name: ForgetPinKeys :exec
 select org.forget_pin_keys();
+
+-- name: LockDeviceEvents :exec
+-- One event at a time from each device, so that two with the same number see each other. Before LockPeople.
+select pg_advisory_xact_lock(hashtextextended('org.device_event ' || org.shop() || ' ' || sqlc.arg(device)::bigint, 0));
+
+-- name: EventBefore :one
+-- What the device has already under this event_id, or else under this number of the series.
+select e.content, e.kind, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
+where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and (e.event_id = sqlc.arg(event)::text::uuid
+  or coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and e.device_seq = sqlc.arg(seq)) order by e.event_id = sqlc.arg(event)::text::uuid desc limit 1;
+
+-- name: AddEvent :exec
+insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at)
+values (sqlc.arg(event)::text::uuid, sqlc.narg(series), sqlc.arg(seq), sqlc.arg(kind), sqlc.arg(at), nullif(sqlc.arg(staff)::bigint, 0), sqlc.arg(content), nullif(sqlc.arg(result)::text, ''),
+  sqlc.arg(in_pause), sqlc.narg(key)::text::uuid, sqlc.narg(sealed), case when sqlc.arg(result)::text not in ('', 'waiting') then clock_timestamp() end);
+
+-- name: AddOtherEvent :one
+-- Whether it is there, also from before. Not when the device has as many as most.
+with new as (insert into org.device_event_other (why, staff_id, content, body) select sqlc.arg(why), nullif(sqlc.arg(staff)::bigint, 0), sqlc.arg(content), sqlc.arg(body)
+  where (select count(*) from org.device_event_other o where o.shop_id = org.shop() and o.device_id = sqlc.arg(device)) < sqlc.arg(most)::integer
+  on conflict do nothing returning id)
+select (exists (select from new) or exists (select from org.device_event_other o
+  where o.shop_id = org.shop() and o.device_id = sqlc.arg(device) and o.content = sqlc.arg(content)))::boolean as is_kept;
+
+-- name: PinsWaiting :many
+select w.shop_id::bigint as shop_id, w.id::bigint as id, w.device_id::bigint as device_id, w.staff_id::bigint as staff_id from org.pins_waiting() w;
+
+-- name: WaitingEvent :one
+-- After LockPeople. No row: it was checked meanwhile.
+select e.event_id::text as event, e.device_seq, e.pin_key_id::text as key, e.sealed_pin from org.device_event e
+where e.shop_id = org.shop() and e.id = sqlc.arg(id) and e.result = 'waiting';
+
+-- name: EventChecked :exec
+update org.device_event set result = sqlc.arg(result)::text, pin_key_id = null, sealed_pin = null, checked_at = clock_timestamp()
+where shop_id = org.shop() and id = sqlc.arg(id) and result = 'waiting';
+
+-- name: ScreenBefore :one
+select e.event_id::text as event, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
+where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and e.device_seq < sqlc.arg(seq)
+order by e.device_seq desc limit 1;
 
 -- name: PinCodeOf :one
 select c.id::bigint as id, c.hash::text as hash from org.pin_code_of(sqlc.arg(staff)::bigint) c;
