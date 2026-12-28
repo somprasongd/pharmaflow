@@ -246,38 +246,62 @@ test('gate/S25 make test and npm test keep no web code on disk either', (t) => {
   assert.deepEqual(scripts.test.split(' '), ['vitest', ...vitestRun().slice(1)])
 })
 
-test('gate/S60 the tests run in the time zone of GitHub, whatever this machine has', async (t) => {
-  const zone = process.env.TZ
-  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone })
-  process.env.TZ = 'Asia/Bangkok'
-  const inUTC = "expect([process.env.TZ, new Date(0).getHours()]).toEqual(['UTC', 0])"
-  const r = vitestRepo(t, { 'web/src/a.test.ts': `import { expect, test } from 'vitest'\ntest('a', () => { ${inUTC} })\n` })
+// A repository with the tools, and a way to run a program there as this machine or as GitHub does.
+function zones(t, files) {
+  const r = vitestRepo(t, files)
   copyTools(r.root)
-  assert.deepEqual([...(await realVitest(r.root, ['web/src/a.test.ts'])).results], [['web/src/a.test.ts', true]])
-  // syscall: Go notices when a test reads a setting through os, but not when the clock does. See S61.
-  const go = (zone) => r.write('a_test.go', `package a\n\nimport ("syscall"; "testing")\n\nfunc TestA(t *testing.T) { if tz, _ := syscall.Getenv("TZ"); tz != "${zone}" { t.Fatal("ran in " + tz) } }\n`)
-  const env = { ...process.env, ...sameForAll, TZ: 'Asia/Bangkok', PF_DEV_DATABASE_URL: 'postgres://nowhere' }
-  delete env.NODE_TEST_CONTEXT
-  const run = (file, ...args) => { const { status, stdout, stderr } = spawnSync(file, args, { cwd: r.root, encoding: 'utf8', env }); return { status, text: stdout + stderr } }
-  go('UTC')
-  const all = run(process.execPath, 'tools/test.mjs')
-  assert.ok(all.status === 0 && /Test Files +1 passed/.test(all.text), all.text)
+  const { NODE_TEST_CONTEXT, GITHUB_ACTIONS, ...rest } = process.env
+  const run = (github, file, ...args) => {
+    const env = { ...rest, ...sameForAll, TZ: 'Asia/Tokyo', PF_DEV_DATABASE_URL: 'postgres://nowhere', ...(github && { GITHUB_ACTIONS: 'true' }) }
+    const { status, stdout, stderr } = spawnSync(file, args, { cwd: r.root, encoding: 'utf8', env })
+    return { ok: status === 0, text: stdout + stderr }
+  }
+  const script = (github, text) => run(github, process.execPath, '--input-type=module', '-e', text)
+  // syscall: Go notices when a test reads a setting through os, but not when the clock does.
+  const go = (file, zone) => r.write(file, `package a\n\nimport ("syscall"; "testing")\n\nfunc TestA(t *testing.T) { if tz, _ := syscall.Getenv("TZ"); tz != "${zone}" { t.Fatal("ran in " + tz) } }\n`)
+  return { ...r, run, script, go }
+}
 
-  go('Asia/Bangkok')
-  const before = () => run('go', 'test', '-json', './...') // as make test did
-  assert.equal(before().status, 0)
+test('gate/S60 the tests run in UTC here and in Thai time on GitHub, whatever the caller has', (t) => {
+  const r = zones(t, {})
+  for (const [github, zone, hour] of [[false, 'UTC', 0], [true, 'Asia/Bangkok', 7]]) {
+    r.write('web/src/a.test.ts', `import { expect, test } from 'vitest'\ntest('a', () => { expect([process.env.TZ, new Date(0).getHours()]).toEqual(['${zone}', ${hour}]) })\n`)
+    r.write('tools/a.test.mjs', `import assert from 'node:assert/strict'\nimport { test } from 'node:test'\ntest('a', () => assert.equal(process.env.TZ, '${zone}'))\n`)
+    for (const file of ['a_test.go', 'tools/b_test.go']) r.go(file, zone)
+    const all = r.run(github, process.execPath, 'tools/test.mjs')
+    assert.ok(all.ok && /Test Files +1 passed/.test(all.text) && all.text.includes(`เขตเวลาของการทดสอบ: ${zone}\n`), all.text)
+    const steps = r.script(github, `import { checks } from './tools/steps.mjs'
+      import { realVitest } from './tools/web-tests.mjs'
+      for (const name of ['tools/a.test.mjs', 'ขอบเขตส่วนงาน']) await checks(process.cwd()).find((c) => c.name === name).run()
+      const { failure } = await realVitest(process.cwd(), ['web/src/a.test.ts'])
+      if (failure) throw failure`)
+    assert.ok(steps.ok, steps.text)
+    const dev = r.script(github, "import { together } from './tools/run.mjs'; await together([[process.execPath, ['-p', 'process.env.TZ']]])")
+    assert.equal(dev.text, 'Asia/Tokyo\n', 'what make dev starts')
+  }
+})
+
+test('gate/S61 a result of another time zone is not used', (t) => {
+  const r = zones(t, { 'web/src/a.test.ts': "import { test } from 'vitest'\ntest('a', () => {})\n" })
+  const all = (github) => r.run(github, process.execPath, 'tools/test.mjs')
+  // As make test ran them before it set a time zone.
+  const before = () => r.run(false, 'go', 'test', '-json', './...')
+  r.go('a_test.go', 'Asia/Tokyo')
+  assert.ok(before().ok)
   assert.match(before().text, /\(cached\)/)
-  const again = run(process.execPath, 'tools/test.mjs')
-  assert.ok(again.status !== 0 && /ran in UTC/.test(again.text), `gate/S61 ${again.text}`)
-
-  r.write('tools/a.test.mjs', "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\ntest('a', () => assert.equal(process.env.TZ, 'UTC'))\n")
-  r.write('tools/b_test.go', 'package a\n\nimport ("syscall"; "testing")\n\nfunc TestB(t *testing.T) { if tz, _ := syscall.Getenv("TZ"); tz != "UTC" { t.Fatal(tz) } }\n')
-  const context = process.env.NODE_TEST_CONTEXT
-  delete process.env.NODE_TEST_CONTEXT
-  try { for (const name of ['tools/a.test.mjs', 'ขอบเขตส่วนงาน']) await checks(r.root).find((c) => c.name === name).run() } finally { if (context) process.env.NODE_TEST_CONTEXT = context }
-
-  const dev = run(process.execPath, '--input-type=module', '-e', "import { together } from './tools/run.mjs'; await together([[process.execPath, ['-p', 'process.env.TZ']]])")
-  assert.equal(dev.text, 'Asia/Bangkok\n', 'what make dev starts')
+  for (const [github, zone] of [[false, 'UTC'], [true, 'Asia/Bangkok']]) assert.match(all(github).text, new RegExp(`ran in ${zone}`))
+  // Each keeps its own.
+  for (const [github, zone, other] of [[false, 'UTC', 'Asia/Bangkok'], [true, 'Asia/Bangkok', 'UTC']]) {
+    r.go('a_test.go', zone)
+    assert.ok(all(github).ok)
+    assert.match(all(github).text, /\(cached\)/)
+    const again = all(!github)
+    assert.ok(!again.ok && again.text.includes(`ran in ${other}`), again.text)
+  }
+  const key = (github) => r.script(github, "import { memory } from './tools/steps.mjs'; console.log(memory(process.cwd(), 'HEAD', '2026-01-01').key('a', () => false))").text
+  assert.match(key(false), /^[0-9a-f]{40}\n$/)
+  assert.equal(key(false), key(false))
+  assert.notEqual(key(false), key(true), 'make verify')
 })
 
 test('gate/S26 a web test file in which every test was skipped did not pass', async (t) => {

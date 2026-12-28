@@ -56,9 +56,9 @@ argument-hint: "[เลข issue]"
 - เพิ่มคำขอใน api/openapi.yaml ที่ใครก็เรียกได้ หรือใช้แค่เครื่องหรือคนที่เข้าใช้แล้ว: ลงรายการพร้อมเหตุผลใน internal/server/exceptions_test.go ที่ TestWhatIsOpen อ่าน
 - แก้ api/openapi.yaml: ค้นทุกการทดสอบที่ใช้คำขอนั้น รวม internal/server แล้วรันตัวที่เจอ
 - แก้ Go: รัน lint เฉพาะแพ็กเกจที่แก้ ทั้ง windows และ linux ด้วยคำสั่งข้างล่าง
-- เพิ่ม migration: รัน make trial DB=1 CMD='go test ./internal/platform/jobs/schema -run TestMakeTheTables' ซึ่งลองถอยกลับด้วย หรือตั้ง PF_TEST_DATABASE_URL แล้วรัน go test นั้นตรง ๆ
-- เพิ่ม migration หรือเรียกส่วนงานอื่น: รัน `go test ./tools/boundaries` ไฟล์ migration หนึ่งไฟล์แก้ได้เฉพาะของส่วนงานเดียว
-- เพิ่มตารางหรือช่องในฐานข้อมูล: รัน `go test ./internal/modules/org -run TestEveryColumnIsDecided` โดยมีฐานข้อมูลแบบเดียวกับข้อบน แล้วตัดสินว่าหน้าร่องรอยแสดงหรือไม่ ใน `traced` (trace.go) หรือ `notInTrace` (exceptions_test.go) พร้อมเหตุผล
+- เพิ่ม migration: รัน make trial DB=1 CMD='go test ./internal/platform/jobs/schema -run TestMakeTheTables' ซึ่งลองถอยกลับด้วย หรือตั้ง PF_TEST_DATABASE_URL แล้วรัน `TZ=UTC go test -count=1 ./internal/platform/jobs/schema -run TestMakeTheTables`
+- เพิ่ม migration หรือเรียกส่วนงานอื่น: รัน `TZ=UTC go test -count=1 ./tools/boundaries` ไฟล์ migration หนึ่งไฟล์แก้ได้เฉพาะของส่วนงานเดียว
+- เพิ่มตารางหรือช่องในฐานข้อมูล: รัน `TZ=UTC go test -count=1 ./internal/modules/org -run TestEveryColumnIsDecided` โดยมีฐานข้อมูลแบบเดียวกับข้อบน แล้วตัดสินว่าหน้าร่องรอยแสดงหรือไม่ ใน `traced` (trace.go) หรือ `notInTrace` (exceptions_test.go) พร้อมเหตุผล
 - เพิ่มของใน web/src/ui: เพิ่มในหน้าตัวอย่าง web/src/samples แล้วรัน src/samples กับ src/ui
 - หน้าขาย: บอกจำนวนครั้งที่กดของบิลธรรมดาก่อนและหลัง · ข้อใหม่กั้นได้เฉพาะที่ ADR 0040 ให้กั้น · ค่าที่จะแสดงต้องมีในชุดข้อมูลขายแล้ว ค้นก่อนเขียน
 - ใช้เนื้อหายา: อ่าน ADR 0037 ก่อน เนื้อหาที่ยังไม่มีคนตรวจเตือนอย่างเดียว ไม่กั้น

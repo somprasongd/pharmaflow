@@ -19,6 +19,7 @@ const elsewhere = found.filter(([, files]) => files)
 for (const [path, files] of elsewhere) console.log(`ข้าม แพ็กเกจ ${path} ที่เครื่องนี้ไม่มีไฟล์ให้รัน: ${files}`)
 const packages = !some.length ? ['./...'] : elsewhere.length ? found.filter(([, files]) => !files).map(([path]) => path) : some
 const { from, address } = testDatabase()
+if (packages.length || !name) console.log(`เขตเวลาของการทดสอบ: ${testZone.TZ}`)
 if (packages.length) console.log(`ฐานข้อมูลของการทดสอบ Go: ${from}`)
 await together([
   ...(packages.length ? [['go', ['test', '-json', `-skip=^${name ?? testZone.TZ}$`, ...packages], { env: { ...process.env, ...testZone, PF_TEST_DATABASE_URL: address() }, read: goResults }]] : []),

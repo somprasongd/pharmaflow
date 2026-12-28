@@ -6,7 +6,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { copyTools, repo } from './gate-repo.mjs'
-import { root } from './run.mjs'
+import { root, testZone } from './run.mjs'
 import { clean, inGroup, left, recordsOf, Stopped, tellLeft, trial } from './trial.mjs'
 
 // These tests may run in a trial themselves.
@@ -112,11 +112,11 @@ test('chores/S1 another version, the libraries, and Git settings of the caller',
   await assert.rejects(trial(r.root, { ...quiet, tree: '--all' }, () => assert.fail('ran')), /--all/)
 })
 
-test('gate/S60 a trial runs in the time zone of GitHub', async (t) => {
+test('gate/S60 a trial runs in the time zone of the tests', async (t) => {
   const zone = process.env.TZ
   t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone })
-  process.env.TZ = 'Asia/Bangkok'
-  await trial(repo(t).root, quiet, async ({ run }) => assert.equal((await run(process.execPath, ['-p', 'process.env.TZ'])).stdout, 'UTC\n'))
+  process.env.TZ = 'Asia/Tokyo'
+  await trial(repo(t).root, quiet, async ({ run }) => assert.equal((await run(process.execPath, ['-p', 'process.env.TZ'])).stdout, `${testZone.TZ}\n`))
 })
 
 test('chores/S1 links among the libraries lead to the copy, however they are written', async (t) => {

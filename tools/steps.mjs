@@ -93,7 +93,7 @@ export const untouched = (steps, changed) => steps.filter((s) => s.ofTools && !c
 function machine(root) {
   const { GOGCCFLAGS, ...goSettings } = JSON.parse(execFileSync('go', ['env', '-json'], { cwd: root, encoding: 'utf8' }))
   const settings = Object.entries(process.env).filter(([k]) => /^(PF_|VITE_)|^(NODE_OPTIONS|NODE_ENV|TZ)$/.test(k)).sort()
-  return [process.version, goSettings, settings]
+  return [process.version, goSettings, settings, testZone]
 }
 
 export const today = () => new Date().toLocaleDateString('sv')
