@@ -103,6 +103,8 @@ async function paying(channels: PayChannel[], mayManageShop = false) {
   }
   return { db, hear, bills: async () => (await db.table<KeptBill>('bills').toArray()).map(({ content }) => content.payments) }
 }
+/** What is there after the press to take the money: codes, not to scan again, and to go back for a new one. */
+const pressed = () => [codes(), dialog().includes('อย่าให้ลูกค้าสแกนซ้ำ'), dialog().includes('กลับไปที่บิลแล้วรับเงินใหม่')]
 const mayBePaid = 'ลูกค้าอาจจ่ายบิลนี้แล้ว'
 /** The first way takes the bill, which is kept, and the page never hears of it. */
 async function loseAnswer() {
@@ -227,12 +229,11 @@ test('PAY-02/S28 after the press to take the money nobody can scan again, while 
   await press('Enter')
   // Not to go back to the bill either: that cannot be done now, and later nobody knows whether it was sold.
   const hidden = [[], true, false]
-  const said = () => [codes(), dialog().includes('อย่าให้ลูกค้าสแกนซ้ำ'), dialog().includes('กลับไปที่บิลแล้วรับเงินใหม่')]
-  expect(said()).toEqual(hidden)
+  expect(pressed()).toEqual(hidden)
   await act(settled)
   await act(async () => fail!(new Error('made up')))
   await shows(() => expect(dialog()).toContain('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง'))
-  expect(said()).toEqual(hidden)
+  expect(pressed()).toEqual(hidden)
 })
 test('PAY-02/S28 PAY-02/S34 when it is known that nothing was sold, whoever sells hears how to get a code again, and it is there at once', async () => {
   await paying([way(first)])
