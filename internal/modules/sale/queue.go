@@ -35,9 +35,10 @@ func (h handlers) ListBillQueue(ctx context.Context, r saleapi.ListBillQueueRequ
 }
 
 const (
-	onPage   = 50
-	mostRead = 64 << 10 // bytes of one thing that is kept. A list does not look into what is larger
-	longest  = 200      // letters of a name in a list. A device can send much more
+	onPage    = 50
+	mostRead  = 64 << 10 // bytes of one thing that is kept. A list does not look into what is larger
+	mostLines = 100      // of a bill, with a reason. One may have thousands
+	longest   = 200      // letters of a name in a list. A device can send much more
 )
 
 // A page is named after the last entry before it: when the first of that came, and its event, or its number when it has none.
@@ -83,7 +84,7 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 		if err != nil {
 			return err
 		}
-		checks, err := q.QueueChecks(ctx, saledb.QueueChecksParams{Shop: who.Shop, Bills: bills, Hidden: ask.Hidden})
+		checks, err := q.QueueChecks(ctx, saledb.QueueChecksParams{Shop: who.Shop, Bills: bills, Hidden: ask.Hidden, Most: mostLines})
 		if err != nil {
 			return err
 		}
@@ -121,6 +122,7 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 		has := map[place]bool{}
 		for _, c := range checks {
 			e := entries[thing{c.SaleID, 0}]
+			e.LineCount = c.LineCount
 			e.Reasons = append(e.Reasons, saleapi.BillQueueReason{Line: c.Position, Why: c.Why})
 			if c.Position != nil && !has[place{c.SaleID, *c.Position}] {
 				has[place{c.SaleID, *c.Position}] = true

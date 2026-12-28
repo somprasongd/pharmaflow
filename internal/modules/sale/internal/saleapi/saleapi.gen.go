@@ -169,11 +169,14 @@ type BillQueueEntry struct {
 	// LastClosing The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told
 	LastClosing *BillQueueClosing `json:"lastClosing"`
 
-	// Lines Only those that a reason here is about
+	// LineCount How many lines something waits about. More than lines has: the bill is too large for a list, and what waits about the others is not here
+	LineCount int64 `json:"lineCount"`
+
+	// Lines Those that something waits about, and only the first 100 of them
 	Lines []BillQueueLine `json:"lines"`
 	No    *string         `json:"no"`
 
-	// Reasons In the order in which they were found
+	// Reasons In the order in which they were found: those of the whole bill, and those of lines
 	Reasons []BillQueueReason `json:"reasons"`
 
 	// ReceivedAt By the clock of the server
@@ -224,7 +227,7 @@ type BillQueueKept struct {
 	SoldAt      *time.Time `json:"soldAt"`
 	TotalSatang *int64     `json:"totalSatang"`
 
-	// Why other_content, other_fields, unreadable, too_much, event_wrong or failed. A later version may have more
+	// Why other_content: the amounts, goods or people of the bill are not the same. other_fields: only something that this version does not know is not. Also unreadable, too_much, event_wrong or failed. A later version may have more
 	Why string `json:"why"`
 }
 

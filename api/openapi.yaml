@@ -2100,7 +2100,7 @@ components:
     BillQueueEntry:
       type: object
       description: "Null is not known. Without a bill, what it says of one is from the newest in kept"
-      required: [ref, since, billId, no, soldAt, receivedAt, deviceId, deviceName, sellerId, sellerName, series, totalSatang, serverTotalSatang, lastClosing, reasons, lines, kept]
+      required: [ref, since, billId, no, soldAt, receivedAt, deviceId, deviceName, sellerId, sellerName, series, totalSatang, serverTotalSatang, lastClosing, reasons, lines, lineCount, kept]
       properties:
         ref: { type: string, description: "Which entry this is, with all that is in it now. It is another one when more came. It means nothing by itself" }
         since: { type: string, format: date-time, description: "When the first of it came that nobody closed. The entries are in this order" }
@@ -2120,12 +2120,13 @@ components:
         serverTotalSatang: { type: [integer, "null"], format: int64, description: "What the server made of it when it came. Null also for a bill from before the server kept this" }
         reasons:
           type: array
-          description: In the order in which they were found
+          description: "In the order in which they were found: those of the whole bill, and those of lines"
           items: { $ref: "#/components/schemas/BillQueueReason" }
         lines:
           type: array
-          description: Only those that a reason here is about
+          description: "Those that something waits about, and only the first 100 of them"
           items: { $ref: "#/components/schemas/BillQueueLine" }
+        lineCount: { type: integer, format: int64, description: "How many lines something waits about. More than lines has: the bill is too large for a list, and what waits about the others is not here" }
         kept:
           type: array
           description: What came and is not the bill, the newest first
@@ -2165,7 +2166,7 @@ components:
       type: object
       required: [why, receivedAt, deviceId, deviceName, series, seq, bytes, isReadable, no, soldAt, sellerId, sellerName, totalSatang]
       properties:
-        why: { type: string, description: "other_content, other_fields, unreadable, too_much, event_wrong or failed. A later version may have more" }
+        why: { type: string, description: "other_content: the amounts, goods or people of the bill are not the same. other_fields: only something that this version does not know is not. Also unreadable, too_much, event_wrong or failed. A later version may have more" }
         receivedAt: { type: string, format: date-time }
         deviceId: { type: integer, format: int64 }
         deviceName: { type: string }

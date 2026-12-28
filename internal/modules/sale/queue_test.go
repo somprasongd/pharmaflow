@@ -110,11 +110,11 @@ func TestWhatAnEntrySays(t *testing.T) {
 	}
 	utc := func(day int) string { return body(time.Date(2026, 11, 30+day, 0, 0, 0, 0, time.UTC).Local()) }
 	inUTC := strings.NewReplacer(utc(0), `"2026-11-30T00:00:00Z"`, utc(1), `"2026-12-01T00:00:00Z"`, utc(2), `"2026-12-02T00:00:00Z"`)
-	equal(t, "BIL-01/S46 a bill", inUTC.Replace(body(all.Entries[1])), `{"billId":1,"deviceId":1,"deviceName":"หน้าร้าน","kept":[],"lastClosing":null,"lines":[{"discountSatang":200,"line":1,"name":"Made-up","qty":2,"serverDiscountSatang":200,"serverTotalSatang":2000,"totalSatang":2000,"unitName":"ชิ้น"},{"discountSatang":90,"line":2,"name":"Made-up","qty":1,"serverDiscountSatang":90,"serverTotalSatang":900,"totalSatang":900,"unitName":"ชิ้น"}],`+
+	equal(t, "BIL-01/S46 a bill", inUTC.Replace(body(all.Entries[1])), `{"billId":1,"deviceId":1,"deviceName":"หน้าร้าน","kept":[],"lastClosing":null,"lineCount":2,"lines":[{"discountSatang":200,"line":1,"name":"Made-up","qty":2,"serverDiscountSatang":200,"serverTotalSatang":2000,"totalSatang":2000,"unitName":"ชิ้น"},{"discountSatang":90,"line":2,"name":"Made-up","qty":1,"serverDiscountSatang":90,"serverTotalSatang":900,"totalSatang":900,"unitName":"ชิ้น"}],`+
 		`"no":"RX-2569-12-A-000001","reasons":null,"receivedAt":"2026-12-01T00:00:00Z","ref":"","sellerId":2,"sellerName":null,"series":"A","serverTotalSatang":2610,"since":"2026-12-01T00:00:00Z","soldAt":"2026-11-30T00:00:00Z","totalSatang":5}`)
 	soldAt := body(all.Entries[0].SoldAt)
 	equal(t, "BIL-01/S46 what is no bill", inUTC.Replace(strings.ReplaceAll(body(all.Entries[0]), soldAt, `"then"`)), `{"billId":null,"deviceId":2,"deviceName":"หลังร้าน","kept":[{"bytes":`+fmt.Sprint(len(body(kept)))+`,"deviceId":2,"deviceName":"หลังร้าน","isReadable":true,"no":"RX-2569-12-A-000002",`+
-		`"receivedAt":"2026-12-02T00:00:00Z","sellerId":1,"sellerName":"สมมติ เจ้าของ","seq":4,"series":"B","soldAt":"then","totalSatang":77,"why":"event_wrong"}],"lastClosing":null,"lines":[],"no":"RX-2569-12-A-000002","reasons":null,"receivedAt":"2026-12-02T00:00:00Z","ref":"",`+
+		`"receivedAt":"2026-12-02T00:00:00Z","sellerId":1,"sellerName":"สมมติ เจ้าของ","seq":4,"series":"B","soldAt":"then","totalSatang":77,"why":"event_wrong"}],"lastClosing":null,"lineCount":0,"lines":[],"no":"RX-2569-12-A-000002","reasons":null,"receivedAt":"2026-12-02T00:00:00Z","ref":"",`+
 		`"sellerId":1,"sellerName":"สมมติ เจ้าของ","series":"B","serverTotalSatang":null,"since":"2026-12-02T00:00:00Z","soldAt":"then","totalSatang":77}`)
 
 	s.record(t, till, 3, Bill{}) // it says nothing, and nobody noted how it was sent
@@ -263,4 +263,55 @@ func TestQueueSaysNothingOfCosts(t *testing.T) {
 	if err := json.Unmarshal([]byte(seen), &p); err != nil || len(p.Entries) != onPage || p.Next != nil || strings.Contains(seen, "below") {
 		t.Errorf("BIL-01/S49 %d entries: %v", len(p.Entries), err)
 	}
+}
+
+func TestManyLinesOfABill(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 10000, new("2099-12-31"), nil)
+	size := func(lines int) int {
+		b := bill(lines, make([]Line, lines)...)
+		for i := range b.Lines {
+			b.Lines[i] = soaps(1, 1000)
+			if i > 0 { // the first has nothing to look at
+				b.Lines[i] = set(soaps(1, 1000), 900)
+				b.Lines[i].Total = nil // and there is another reason
+			}
+		}
+		b.Total = new(int64(1))
+		s.send(t, 1, event(lines), fmt.Sprint(lines), body(b))
+		e := s.page(t, owner, nil).Entries[0]
+		ofLines, ofBill := 0, 0
+		for _, r := range e.Reasons {
+			if r.Line == nil {
+				ofBill++
+			} else if ofLines++; *r.Line > 101 {
+				t.Errorf("BIL-01/S65 a reason of line %d", *r.Line)
+			}
+		}
+		want := min(lines-1, 100)
+		if len(e.Lines) != want || e.Lines[0].Line != 2 || int(e.Lines[want-1].Line) != want+1 || e.LineCount != int64(lines-1) || ofLines != 2*want || ofBill == 0 {
+			t.Errorf("BIL-01/S65 of %d lines there are %d, said to be %d, with %d reasons and %d of the bill", lines, len(e.Lines), e.LineCount, ofLines, ofBill)
+		}
+		return len(body(e))
+	}
+	size(100)
+	if some, many := size(102), size(400); many > some+10 {
+		t.Errorf("BIL-01/S65 the answer grows from %d to %d bytes", some, many)
+	}
+}
+
+func TestWhatIsNotTheSame(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 100, new("2099-12-31"), nil)
+	fine := body(bill(1, soaps(1, 1000)))
+	more := func(text string) string { return strings.Replace(text, "{", `{"more":1,`, 1) }
+	other := strings.Replace(fine, "1000", "7", 1)
+	s.send(t, 1, event(1), "1", fine)
+	s.send(t, 1, event(1), "1", other)
+	s.send(t, 2, event(1), "1", more(other)) // the first device has kept what a bill holds of it
+	equal(t, "BIL-01/S66 another amount", s.entries(t, owner), "1 +other_content +other_content")
+	s.send(t, 2, event(1), "1", more(fine))
+	equal(t, "BIL-01/S66 the same amounts", s.entries(t, owner), "1 +other_fields +other_content +other_content")
+	s.send(t, 1, event(1), "1", strings.Replace(more(fine), "1000", "8", 1))
+	equal(t, "BIL-01/S66 both kept by one device are one", s.entries(t, owner), "1 +other_content +other_fields +other_content +other_content")
 }

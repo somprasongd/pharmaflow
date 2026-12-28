@@ -12,9 +12,9 @@ import (
 )
 
 const addBill = `-- name: AddBill :one
-insert into sale.sale (event_id, content, bill_no, sold_at, seller_id, total, shop_name, legal_name, address_short, tax_address, phone, license_no, tax_id, tax_branch, vat_registered, vat_rate)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-  $11, $12, $13, $14, $15, $16)
+insert into sale.sale (event_id, content, parties, has_all_parties, bill_no, sold_at, seller_id, total, shop_name, legal_name, address_short, tax_address, phone, license_no, tax_id, tax_branch, vat_registered, vat_rate)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+  $13, $14, $15, $16, $17, $18)
 on conflict (shop_id, event_id) do nothing
 returning id, exists (select from sale.sale s where s.shop_id = sale.shop_id and s.device_id = sale.device_id and s.bill_no = sale.bill_no and s.id <> sale.id) as is_number_used
 `
@@ -22,6 +22,8 @@ returning id, exists (select from sale.sale s where s.shop_id = sale.shop_id and
 type AddBillParams struct {
 	Event         pgtype.UUID
 	Content       []byte
+	Parties       []int64
+	HasAllParties bool
 	BillNo        string
 	SoldAt        pgtype.Timestamptz
 	Seller        *int64
@@ -48,6 +50,8 @@ func (q *Queries) AddBill(ctx context.Context, arg AddBillParams) (AddBillRow, e
 	row := q.db.QueryRow(ctx, addBill,
 		arg.Event,
 		arg.Content,
+		arg.Parties,
+		arg.HasAllParties,
 		arg.BillNo,
 		arg.SoldAt,
 		arg.Seller,
@@ -204,16 +208,23 @@ func (q *Queries) AddLineLot(ctx context.Context, arg AddLineLotParams) error {
 }
 
 const addOther = `-- name: AddOther :exec
-insert into sale.sale_other (sale_id, content, content_hash) values ($1, $2, sha256(convert_to($2::json::text, 'UTF8'))) on conflict do nothing
+insert into sale.sale_other (sale_id, content, parties, has_all_parties, content_hash) values ($1, $2, $3, $4, sha256(convert_to($2::json::text, 'UTF8'))) on conflict do nothing
 `
 
 type AddOtherParams struct {
-	Sale    int64
-	Content []byte
+	Sale          int64
+	Content       []byte
+	Parties       []int64
+	HasAllParties bool
 }
 
 func (q *Queries) AddOther(ctx context.Context, arg AddOtherParams) error {
-	_, err := q.db.Exec(ctx, addOther, arg.Sale, arg.Content)
+	_, err := q.db.Exec(ctx, addOther,
+		arg.Sale,
+		arg.Content,
+		arg.Parties,
+		arg.HasAllParties,
+	)
 	return err
 }
 
@@ -243,15 +254,17 @@ func (q *Queries) AddPriced(ctx context.Context, arg AddPricedParams) error {
 }
 
 const addSent = `-- name: AddSent :exec
-insert into sale.sale_sent (series, device_seq, event_id, why, body) values ($1, $2, $3, $4, $5) on conflict do nothing
+insert into sale.sale_sent (series, device_seq, event_id, why, body, parties, has_all_parties) values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing
 `
 
 type AddSentParams struct {
-	Series *string
-	Seq    *int64
-	Event  pgtype.UUID
-	Why    *string
-	Body   []byte
+	Series        *string
+	Seq           *int64
+	Event         pgtype.UUID
+	Why           *string
+	Body          []byte
+	Parties       []int64
+	HasAllParties bool
 }
 
 // Sent again it is there already. With a body it is something that people have to look at.
@@ -262,6 +275,8 @@ func (q *Queries) AddSent(ctx context.Context, arg AddSentParams) error {
 		arg.Event,
 		arg.Why,
 		arg.Body,
+		arg.Parties,
+		arg.HasAllParties,
 	)
 	return err
 }
@@ -288,15 +303,22 @@ func (q *Queries) AddSeries(ctx context.Context, arg AddSeriesParams) error {
 }
 
 const countEntries = `-- name: CountEntries :many
-select e.parties::bigint[] as parties, e.only_costs, count(*) as entries from (
-  select coalesce((select sale.parties(s.seller_id, s.content) from sale.sale s where s.shop_id = $1::bigint and s.id = t.bill_id), '{}') as parties, bool_and(t.why = $2::text)::boolean as only_costs
-  from sale.queue_thing t where t.shop_id = $1::bigint and t.why <> all ($3::text[]) and t.closing_id is null group by t.bill_id, t.entry) e
+with waits as materialized (
+  select t.entry, coalesce(t.bill_id, 0) as bill, bool_and(t.why = $1::text) as only_costs
+  from sale.queue_thing t where t.shop_id = $2::bigint and t.why <> all ($3::text[]) and t.closing_id is null group by t.bill_id, t.entry),
+said as (
+  select w.entry, unnest(s.parties) as staff from waits w join sale.sale s on s.shop_id = $2::bigint and s.id = w.bill
+  union select w.entry, unnest(o.parties) from waits w join sale.sale_other o on o.shop_id = $2::bigint and o.sale_id = w.bill
+  union select w.entry, unnest(t.parties) from waits w join sale.sale_sent t on t.shop_id = $2::bigint and coalesce(t.event_id::text, t.id::text) = w.entry and t.body is not null)
+select e.parties::bigint[] as parties, e.only_costs::boolean as only_costs, count(*) as entries from (
+  select w.only_costs, coalesce(array_agg(p.staff order by p.staff) filter (where p.staff is not null), '{}') as parties
+  from waits w left join said p on p.entry = w.entry group by w.entry, w.only_costs) e
 group by e.parties, e.only_costs
 `
 
 type CountEntriesParams struct {
-	Shop   int64
 	Costs  string
+	Shop   int64
 	Hidden []string
 }
 
@@ -306,9 +328,9 @@ type CountEntriesRow struct {
 	Entries   int64
 }
 
-// How many entries of ListQueue wait, for each set of people who are parties of the bill, and whether only the reason costs waits.
+// How many entries of ListQueue wait, for each set of people who are its parties by EntryParties, and whether only the reason costs waits.
 func (q *Queries) CountEntries(ctx context.Context, arg CountEntriesParams) ([]CountEntriesRow, error) {
-	rows, err := q.db.Query(ctx, countEntries, arg.Shop, arg.Costs, arg.Hidden)
+	rows, err := q.db.Query(ctx, countEntries, arg.Costs, arg.Shop, arg.Hidden)
 	if err != nil {
 		return nil, err
 	}
@@ -348,32 +370,37 @@ func (q *Queries) CountKept(ctx context.Context, arg CountKeptParams) (int64, er
 	return kept, err
 }
 
-const entryContents = `-- name: EntryContents :many
-select convert_to(s.content::text, 'UTF8')::bytea as content from sale.sale s where s.shop_id = $1::bigint and s.id = $2
-union all select convert_to(o.content::text, 'UTF8') from sale.sale_other o where o.shop_id = $1::bigint and o.sale_id = $2
-union all select t.body from sale.sale_sent t where t.shop_id = $1::bigint and coalesce(t.event_id::text, t.id::text) = $3::text and t.body is not null
+const entryParties = `-- name: EntryParties :many
+select s.parties, s.has_all_parties from sale.sale s where s.shop_id = $1::bigint and s.id = $2
+union all select o.parties, o.has_all_parties from sale.sale_other o where o.shop_id = $1::bigint and o.sale_id = $2
+union all select t.parties, t.has_all_parties from sale.sale_sent t where t.shop_id = $1::bigint and coalesce(t.event_id::text, t.id::text) = $3::text and t.body is not null
 `
 
-type EntryContentsParams struct {
+type EntryPartiesParams struct {
 	Shop  int64
 	Bill  int64
 	Entry string
 }
 
-// Every text that the server has of one entry, closed or not. bill: 0 when there is none.
-func (q *Queries) EntryContents(ctx context.Context, arg EntryContentsParams) ([][]byte, error) {
-	rows, err := q.db.Query(ctx, entryContents, arg.Shop, arg.Bill, arg.Entry)
+type EntryPartiesRow struct {
+	Parties       []int64
+	HasAllParties bool
+}
+
+// By every text that the server has of one entry, closed or not. bill: 0 when there is none.
+func (q *Queries) EntryParties(ctx context.Context, arg EntryPartiesParams) ([]EntryPartiesRow, error) {
+	rows, err := q.db.Query(ctx, entryParties, arg.Shop, arg.Bill, arg.Entry)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items [][]byte
+	var items []EntryPartiesRow
 	for rows.Next() {
-		var content []byte
-		if err := rows.Scan(&content); err != nil {
+		var i EntryPartiesRow
+		if err := rows.Scan(&i.Parties, &i.HasAllParties); err != nil {
 			return nil, err
 		}
-		items = append(items, content)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -690,16 +717,21 @@ func (q *Queries) QueueBills(ctx context.Context, arg QueueBillsParams) ([]Queue
 }
 
 const queueChecks = `-- name: QueueChecks :many
-select c.sale_id, c.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount
-from sale.sale_check c left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
-where c.shop_id = $1::bigint and c.sale_id = any ($2::bigint[]) and c.why <> all ($3::text[])
-  and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id) order by c.id
+select x.sale_id, x.why, x.position, x.printed_name, x.unit_name, x.qty, x.total, x.discount, x.server_total, x.server_discount, x.line_count::bigint as line_count from (
+  select w.id, w.sale_id, w.why, w.position, w.printed_name, w.unit_name, w.qty, w.total, w.discount, w.server_total, w.server_discount, w.nth, coalesce(max(w.nth) filter (where w.position is not null) over (partition by w.sale_id), 0) as line_count from (
+    select c.id, c.sale_id, c.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount,
+      dense_rank() over (partition by c.sale_id, l.position is null order by l.position) as nth
+    from sale.sale_check c left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
+    where c.shop_id = $1::bigint and c.sale_id = any ($2::bigint[]) and c.why <> all ($3::text[])
+      and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)) w) x
+where x.position is null or x.nth <= $4::integer order by x.id
 `
 
 type QueueChecksParams struct {
 	Shop   int64
 	Bills  []int64
 	Hidden []string
+	Most   int32
 }
 
 type QueueChecksRow struct {
@@ -713,11 +745,18 @@ type QueueChecksRow struct {
 	Discount       *int64
 	ServerTotal    *int64
 	ServerDiscount *int64
+	LineCount      int64
 }
 
-// Each reason that nobody closed, with its line when it is about one.
+// Each reason that nobody closed, with its line when it is about one. Of each bill only the first lines that have a reason, and line_count
+// is how many have one: a bill may have thousands.
 func (q *Queries) QueueChecks(ctx context.Context, arg QueueChecksParams) ([]QueueChecksRow, error) {
-	rows, err := q.db.Query(ctx, queueChecks, arg.Shop, arg.Bills, arg.Hidden)
+	rows, err := q.db.Query(ctx, queueChecks,
+		arg.Shop,
+		arg.Bills,
+		arg.Hidden,
+		arg.Most,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -736,6 +775,7 @@ func (q *Queries) QueueChecks(ctx context.Context, arg QueueChecksParams) ([]Que
 			&i.Discount,
 			&i.ServerTotal,
 			&i.ServerDiscount,
+			&i.LineCount,
 		); err != nil {
 			return nil, err
 		}
@@ -798,7 +838,7 @@ with kept as (
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = $1::bigint and t.why <> 'unknown_fields'
     and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id)
   union all select o.sale_id, 0, 'other_content', o.created_at, o.device_id, '', null, convert_to(o.content::text, 'UTF8') from sale.sale_other o join sale.sale b on b.shop_id = o.shop_id and b.id = o.sale_id
-  where o.shop_id = $1::bigint and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id) and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why = 'other_fields'))
+  where o.shop_id = $1::bigint and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id) and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why in ('other_fields', 'other_content')))
 select k.bill::bigint as bill, k.sent::bigint as sent, k.why::text as why, k.created_at, k.device_id, k.series::text as series, k.device_seq, octet_length(k.body)::bigint as bytes,
   case when octet_length(k.body) <= $2::integer then k.body end::bytea as body
 from kept k where k.bill = any ($3::bigint[]) or k.sent = any ($4::bigint[]) order by k.created_at desc, k.bill, k.sent

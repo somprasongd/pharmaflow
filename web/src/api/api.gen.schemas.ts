@@ -402,7 +402,7 @@ export interface BillQueueLine {
 }
 
 export interface BillQueueKept {
-  /** other_content, other_fields, unreadable, too_much, event_wrong or failed. A later version may have more */
+  /** other_content: the amounts, goods or people of the bill are not the same. other_fields: only something that this version does not know is not. Also unreadable, too_much, event_wrong or failed. A later version may have more */
   why: string;
   receivedAt: string;
   deviceId: number;
@@ -481,10 +481,12 @@ export interface BillQueueEntry {
      * @nullable
      */
   serverTotalSatang: number | null;
-  /** In the order in which they were found */
+  /** In the order in which they were found: those of the whole bill, and those of lines */
   reasons: BillQueueReason[];
-  /** Only those that a reason here is about */
+  /** Those that something waits about, and only the first 100 of them */
   lines: BillQueueLine[];
+  /** How many lines something waits about. More than lines has: the bill is too large for a list, and what waits about the others is not here */
+  lineCount: number;
   /** What came and is not the bill, the newest first */
   kept: BillQueueKept[];
 }

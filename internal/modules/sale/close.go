@@ -91,9 +91,9 @@ func readClosings(ctx context.Context, r db.Reader, ids ...int64) (map[int64]*cl
 	return all, err
 }
 
-// partiesIn is who sold, gave the discount or set a price, as these texts say. isAll: each of them says who. It is read here, as in glance.
-func partiesIn(contents [][]byte) (all []int64, isAll bool) {
-	isAll = true
+// partiesIn is who sold, gave the discount or set a price, as a text of a bill says. isAll: it says each of them. It is read here, as in glance.
+func partiesIn(content []byte) (all []int64, isAll bool) {
+	all, isAll = []int64{}, true
 	add := func(sent json.RawMessage) {
 		if id := whole(sent); id != nil {
 			all = append(all, *id)
@@ -102,25 +102,27 @@ func partiesIn(contents [][]byte) (all []int64, isAll bool) {
 		}
 	}
 	isSaid := func(sent json.RawMessage) bool { return sent != nil && string(sent) != "null" }
-	for _, content := range contents {
-		var bill, discount map[string]json.RawMessage
-		var lines []map[string]json.RawMessage
-		_ = json.Unmarshal(content, &bill) // then it has no seller either
-		add(bill["seller"])
-		if isSaid(bill["discount"]) {
-			_ = json.Unmarshal(bill["discount"], &discount)
-			add(discount["by"])
-		}
-		if json.Unmarshal(bill["lines"], &lines) != nil {
-			isAll = false // and the lines that can be read still count
-		}
-		for _, l := range lines {
-			if isSaid(l["override"]) || isSaid(l["overrideBy"]) {
-				add(l["overrideBy"])
-			}
+	var bill, discount map[string]json.RawMessage
+	var lines []map[string]json.RawMessage
+	_ = json.Unmarshal(content, &bill) // then it has no seller either
+	add(bill["seller"])
+	if isSaid(bill["discount"]) {
+		_ = json.Unmarshal(bill["discount"], &discount)
+		add(discount["by"])
+	}
+	if json.Unmarshal(bill["lines"], &lines) != nil {
+		isAll = false // and the lines that can be read still count
+	}
+	for _, l := range lines {
+		var from string
+		_ = json.Unmarshal(l["from"], &from)
+		if hasPrice := isSaid(l["override"]); hasPrice || isSaid(l["overrideBy"]) || from == fromOverride {
+			add(l["overrideBy"])
+			isAll = isAll && hasPrice // or somebody set one and it did not come
 		}
 	}
-	return all, isAll
+	slices.Sort(all)
+	return slices.Compact(all), isAll
 }
 
 // mayClose: whether me, who has the right, may close what waits about a bill of these parties (docs/design/06-offline-printing.md
@@ -226,11 +228,14 @@ func (s *Service) closeEntry(ctx context.Context, who db.Actor, ref, typed strin
 		if now != saw {
 			return errEntryChanged
 		}
-		contents, err := q.EntryContents(ctx, saledb.EntryContentsParams{Shop: who.Shop, Bill: now.bill, Entry: saw.entry})
+		texts, err := q.EntryParties(ctx, saledb.EntryPartiesParams{Shop: who.Shop, Bill: now.bill, Entry: saw.entry})
 		if err != nil {
 			return err
 		}
-		parties, isAll := partiesIn(contents)
+		parties, isAll := []int64{}, true
+		for _, one := range texts {
+			parties, isAll = append(parties, one.Parties...), isAll && one.HasAllParties
+		}
 		may, isParty := mayClose(everyone, who.Staff, parties, onlyCosts)
 		if !may {
 			return errOwnBill

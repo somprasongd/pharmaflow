@@ -1722,16 +1722,12 @@ func (q *Queries) SaveLegalEntity(ctx context.Context, arg SaveLegalEntityParams
 }
 
 const saveLogo = `-- name: SaveLogo :exec
-update org.shop set logo_file_id = nullif($1::bigint, 0), updated_at = now(), updated_by = $2::bigint where id = org.shop()
+update org.shop set logo_file_id = nullif($1::bigint, 0) where id = org.shop()
 `
 
-type SaveLogoParams struct {
-	File int64
-	By   int64
-}
-
-func (q *Queries) SaveLogo(ctx context.Context, arg SaveLogoParams) error {
-	_, err := q.db.Exec(ctx, saveLogo, arg.File, arg.By)
+// Not updated_at: AtTime takes it for a change of what is printed on a bill, and one that comes in late would get a reason. The audit log says who and when.
+func (q *Queries) SaveLogo(ctx context.Context, file int64) error {
+	_, err := q.db.Exec(ctx, saveLogo, file)
 	return err
 }
 
