@@ -1,12 +1,12 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Lock } from 'lucide-react'
+import { Lock, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { WaitingPicture } from '@/api/api.gen.schemas'
 import { decideProductPicture, getGetProductQueryKey, getListProductsQueryKey, getListWaitingPicturesQueryKey, listWaitingPictures } from '@/api/catalog'
 import { getListPendingQueryKey } from '@/api/report'
-import { Button } from '@/ui/button'
+import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
-import { useScanGuard } from '@/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, useScanGuard } from '@/ui/dialog'
 import { Empty } from '@/ui/empty'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
@@ -123,7 +123,7 @@ export function WaitingPictures({ title }: { title: string }) {
   const left = waiting?.length ?? 0
   return (
     <Page title={title}>
-      <p className="text-sm text-muted-foreground">{!waiting || (!left && (isSending || error)) ? !error && 'กำลังโหลด…' : `รออยู่ ${left.toLocaleString('en-US')} รูป${hasNextPage ? ' ยังมีอีก' : ''}${skipped.size && left ? ` · ข้ามไว้ ${left - (ahead?.length ?? 0)}` : ''}`}</p>
+      <p className="text-sm text-muted-foreground">{!waiting || (!left && (isSending || error)) ? !error && 'กำลังโหลด…' : `รออยู่ ${left.toLocaleString('en-US')} รูป${hasNextPage ? ' ยังมีอีก' : ''}${skipped.size && left ? ` · ข้ามไว้ ${left - (ahead?.length ?? 0)}` : ''}${now ? ' · กดรูปเพื่อดูใหญ่' : ''}`}</p>
       {error && (
         <Notice kind={left ? 'warn' : 'unknown'} title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : look()) }}>ลองใหม่</Button>}>
           {waiting && isFetchNextPageError ? 'ยังมีรูปรออีก แต่โหลดต่อไม่ได้' : !left ? 'โหลดรายการไม่ได้ จึงไม่ทราบว่ามีรูปรอหรือไม่' : 'ที่เห็นอาจไม่ใช่ล่าสุด'}
@@ -140,6 +140,9 @@ export function WaitingPictures({ title }: { title: string }) {
   )
 }
 
+/** Of a picture by its number. True: all of it was on the screen. Away: it is there, but nobody can have looked at it. False: it does not open. */
+type Seen = boolean | 'away'
+
 type CardProps = {
   now: WaitingPicture
   isBusy: boolean
@@ -154,9 +157,8 @@ type CardProps = {
 /** The buttons are the same ones for every picture, so they keep their place and the focus. */
 function Card({ now, isBusy, isOld, said, place, onReload, onPress, onSkip }: CardProps) {
   const why = useId()
-  /** By the number of the picture: whether somebody can see it, or was told that it does not open. */
-  const [seen, setSeen] = useState<Readonly<Record<number, boolean | undefined>>>({})
-  const onSeen = useCallback((id: number, isShown?: boolean) => setSeen((all) => ({ ...all, [id]: isShown })), [])
+  const [seen, setSeen] = useState<Readonly<Record<number, Seen | undefined>>>({})
+  const onSeen = useCallback((id: number, is?: Seen) => setSeen((all) => ({ ...all, [id]: is })), [])
   const key = [now.waitingPictureId, now.pictureId, now.version].join()
   /** The one that is there for long enough. */
   const [settled, setSettled] = useState<string>()
@@ -168,38 +170,33 @@ function Card({ now, isBusy, isOld, said, place, onReload, onPress, onSkip }: Ca
   const isSeen = seen[now.waitingPictureId]
   // One that does not open is known too: nobody has to wait for it.
   const isNowKnown = !now.pictureId || seen[now.pictureId] !== undefined
-  const cannot = isSeen === false ? 'เปิดรูปที่ส่งมาไม่ได้ จึงยังกดรับไม่ได้' : isOld ? 'โหลดค่าตอนนี้ไม่ได้ จึงยังกดไม่ได้' : undefined
+  const cannot = isSeen === false ? 'เปิดรูปที่ส่งมาไม่ได้ จึงยังกดรับไม่ได้' : isOld ? 'โหลดค่าตอนนี้ไม่ได้ จึงยังกดไม่ได้' : isSeen === 'away' ? 'เลื่อนดูรูปที่ส่งมาให้ครบก่อน จึงกดรับได้' : undefined
   const changes = [now.isProductChanged && 'ชื่อหรือความแรงของสินค้าถูกแก้', now.isPictureChanged && 'รูปที่ใช้อยู่ถูกเปลี่ยน'].filter(Boolean)
   const isWaiting = isBusy || isNew || isOld
   return (
-    // No box of its own: the buttons may then stay in place also when the name and what is said need more room than is below the title.
+    // No box of its own: what stays at the bottom may then go over the title when it needs the room.
     <section aria-label="รูปที่รอกดรับ" {...useScanGuard()} className="contents">
-      <div className="flex min-h-[calc(100dvh-15rem)] flex-col gap-3 rounded-t-lg border border-b-0 border-border bg-card p-4">
-        <div>
-          <p className="text-sm text-muted-foreground wrap-anywhere">{[now.nameTh, now.genericName].filter(Boolean).join(' · ')}</p>
-          <p className="text-sm text-muted-foreground wrap-anywhere">ส่งโดย {now.sentBy ?? UNKNOWN} · {formatDateTime(now.sentAt)}</p>
-        </div>
-        <div className="grid gap-3 md:grid-cols-2">
-          <Compared key={now.waitingPictureId} what="รูปที่ส่งมา" look="h-56" id={now.waitingPictureId} onSeen={onSeen} onReload={onReload} />
-          <Compared key={`now ${now.pictureId}`} what="รูปที่ใช้อยู่" look="h-40" id={now.pictureId} onSeen={onSeen} onReload={onReload} />
-        </div>
+      <div className="rounded-t-lg border border-b-0 border-border bg-card px-3 pt-3 pb-4 md:px-4">
+        <p className="min-h-5 text-sm text-muted-foreground wrap-anywhere">{[now.nameTh, now.genericName].filter(Boolean).join(' · ')}</p>
+        <p className="text-sm text-muted-foreground wrap-anywhere">ส่งโดย {now.sentBy ?? UNKNOWN} · {formatDateTime(now.sentAt)}</p>
       </div>
       {/*
-        * Always at the bottom of the screen: the pictures above take at least the rest of it, and nothing comes below. What is said and a long
-        * name grow upwards, so nothing moves the buttons. The name is the last thing above or next to them: whoever can press sees
-        * which product it is, on the lowest screen and however far it is scrolled.
+        * Always at the bottom of the screen, and at least as high as the rest of it. From the bottom up: the buttons, the name, the pictures
+        * in what is left, and what is said. So nothing moves the buttons, and whoever can press sees what they decide about without scrolling.
         */}
-      <div className="sticky bottom-0 -mt-4 -mb-4 flex flex-col gap-2 rounded-b-lg border border-border bg-card p-4 md:-mb-6 md:flex-row-reverse md:items-end md:justify-end md:gap-4">
-        <div className="flex min-w-0 flex-col md:flex-1">
-          <h2 aria-live="polite" className="order-last text-lg font-semibold wrap-anywhere">{productName(now)}</h2>
-          <div ref={place} role="status" tabIndex={-1} className="rounded-sm not-empty:mb-2 empty:absolute">{said}</div>
-          <div id={why} className="flex flex-col gap-2 not-empty:mb-2 empty:absolute">
-            {changes.length > 0 && <Notice kind="warn" title={`หลังส่งรูปนี้ ${changes.join(' และ')} เทียบก่อนกด`} />}
-            {cannot && <Notice kind="block" title={cannot} />}
-          </div>
+      <div className="sticky bottom-0 -mt-6 -mb-4 flex min-h-[calc(100dvh-17.5rem)] flex-col gap-2 rounded-b-lg border border-t-0 border-border bg-card p-3 pt-0 md:-mb-6 md:min-h-[calc(100dvh-14rem)] md:px-4">
+        <div ref={place} role="status" tabIndex={-1} className="rounded-sm empty:absolute">{said}</div>
+        <div id={why} className="flex flex-col gap-2 empty:absolute">
+          {changes.length > 0 && <Notice kind="warn" title={`หลังส่งรูปนี้ ${changes.join(' และ')} เทียบก่อนกด`} />}
+          {cannot && <Notice kind="block" title={cannot} />}
         </div>
+        <div className="grid shrink-0 grow basis-[clamp(6rem,50dvh-10.5rem,9.5rem)] grid-cols-[3fr_2fr] grid-rows-[minmax(0,1fr)] gap-2 md:grid-cols-2 md:gap-3">
+          <Compared key={now.waitingPictureId} what="รูปที่ส่งมา" id={now.waitingPictureId} onSeen={onSeen} onReload={onReload} />
+          <Compared key={`now ${now.pictureId}`} what="รูปที่ใช้อยู่" id={now.pictureId} onSeen={onSeen} onReload={onReload} />
+        </div>
+        <h2 aria-live="polite" className="text-lg font-semibold wrap-anywhere">{productName(now)}</h2>
         <div className="flex shrink-0 flex-wrap gap-2">
-          <Button aria-describedby={why} busy={isWaiting || !isSeen || !isNowKnown} onClick={() => onPress(true)}>รับรูปนี้</Button>
+          <Button aria-describedby={why} busy={isWaiting || isSeen !== true || !isNowKnown} onClick={() => onPress(true)}>รับรูปนี้</Button>
           <Button variant="outline" aria-describedby={why} busy={isWaiting || isSeen === undefined || !isNowKnown} onClick={() => onPress(false)}>ไม่รับ</Button>
           <Button variant="outline" busy={isBusy || isNew} onClick={onSkip}>ข้ามไปก่อน</Button>
         </div>
@@ -208,14 +205,13 @@ function Card({ now, isBusy, isOld, said, place, onReload, onPress, onSkip }: Ca
   )
 }
 
-type ComparedProps = { what: string; /** Null: there is none. */ id: number | null; onSeen: (id: number, isShown?: boolean) => void; onReload: () => Promise<unknown> }
+type ComparedProps = { what: string; /** Null: there is none. */ id: number | null; onSeen: (id: number, is?: Seen) => void; onReload: () => Promise<unknown> }
 
-/** Always takes the same room, whatever comes. */
-function Compared({ what, id, look, onSeen, onReload }: ComparedProps & { look: string }) {
+function Compared({ what, id, onSeen, onReload }: ComparedProps) {
   return (
-    <figure className="flex min-w-0 flex-col gap-1">
+    <figure className="flex min-h-0 min-w-0 flex-col gap-1">
       <figcaption className="font-display text-sm font-semibold">{what}</figcaption>
-      <div className={`flex items-center justify-center overflow-hidden rounded-md bg-muted md:h-[min(25rem,38dvh)] ${look}`}>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-md bg-muted">
         {id ? <Stored what={what} id={id} onSeen={onSeen} onReload={onReload} /> : <p>ยังไม่มีรูป</p>}
       </div>
     </figure>
@@ -224,11 +220,37 @@ function Compared({ what, id, look, onSeen, onReload }: ComparedProps & { look: 
 
 function Stored({ what, id, onSeen, onReload }: ComparedProps & { id: number }) {
   const { data, error, isFetching, refetch } = useQuery(fileOf(id))
-  const tell = useCallback((isShown: boolean) => onSeen(id, isShown), [id, onSeen])
-  useEffect(() => { if (error && !data) tell(false) }, [error, data, tell])
+  const box = useRef<HTMLButtonElement>(null)
+  const [isDrawn, setIsDrawn] = useState(false)
+  const [isLarge, setIsLarge] = useState(false)
+  const tell = useCallback((isShown: boolean) => { if (isShown) setIsDrawn(true); else onSeen(id, false) }, [id, onSeen])
+  useEffect(() => { if (error && !data) onSeen(id, false) }, [error, data, id, onSeen])
+  // On a screen that is too low for everything the picture and the buttons are not there together: once is enough.
+  useEffect(() => {
+    if (!isDrawn || !box.current) return
+    const watcher = new IntersectionObserver((all) => {
+      const isAll = (all.at(-1)?.intersectionRatio ?? 0) >= 0.9
+      onSeen(id, isAll || 'away')
+      if (isAll) watcher.disconnect()
+    }, { threshold: 0.9 })
+    watcher.observe(box.current)
+    return () => watcher.disconnect()
+  }, [isDrawn, id, onSeen])
   // Shown again later, it counts only when it is there again.
   useEffect(() => () => onSeen(id), [id, onSeen])
-  if (data) return <Picture blob={data} words={what} onShown={tell} height={400} className="size-full object-contain" />
+  if (data) return (
+    <>
+      <button ref={box} type="button" aria-label={`ดู${what}ให้ใหญ่ขึ้น`} className="absolute inset-0 rounded-md -outline-offset-2" onClick={() => setIsLarge(true)}><Picture blob={data} words={what} onShown={tell} height={800} className="size-full object-contain" /></button>
+      {isLarge && (
+        <Dialog open onOpenChange={setIsLarge}>
+          <DialogContent className="sm:max-w-[46rem]">
+            <DialogHeader><DialogTitle className="flex-1 text-lg font-semibold">{what}</DialogTitle><IconButton label="ปิด" onClick={() => setIsLarge(false)}><X className="size-5" /></IconButton></DialogHeader>
+            <Picture blob={data} words={what} height={1200} className="m-3 max-h-[75dvh] max-w-[calc(100%-1.5rem)] min-h-0 self-center object-contain" />
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  )
   if (!error) return <p role="status" className="text-muted-foreground">กำลังโหลดรูป…</p>
   return <div className="flex flex-col items-center gap-2 p-3 text-center"><p>เปิดรูปไม่ได้ {error.message}</p><Button variant="outline" size="sm" busy={isFetching} onClick={() => void onReload().then(() => refetch())}>โหลดรูปใหม่</Button></div>
 }

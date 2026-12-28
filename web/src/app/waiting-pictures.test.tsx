@@ -13,6 +13,12 @@ const picture = { productId: 1, tradeName: 'Sommut', nameTh: null, genericName: 
 beforeEach(() => {
   asked = []
   isWaiting = true
+  vi.stubGlobal('IntersectionObserver', class {
+    #on: (all: { intersectionRatio: number }[]) => void
+    constructor(on: (all: { intersectionRatio: number }[]) => void) { this.#on = on }
+    observe() { this.#on([{ intersectionRatio: 1 }]) }
+    disconnect() {}
+  })
   vi.stubGlobal('createImageBitmap', async () => ({ width: 40, height: 30, close: () => {} }))
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({ fillRect: () => {}, drawImage: () => {} }) as unknown as GPUCanvasContext)
   vi.stubGlobal('fetch', async (path: string, { method }: RequestInit) => {

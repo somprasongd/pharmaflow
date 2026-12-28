@@ -17,6 +17,9 @@ let meanwhile: Record<string, () => void>
 let sent: { product: number; isTaken: boolean; waitingPictureId: number; pictureId: number; version: number }[]
 let asked: string[]
 let client: QueryClient
+/** How much of a picture is on the screen, and says so to those who watch. */
+let onScreen: number
+let watching: Set<() => void>
 
 const one = (n: number, rest: Partial<WaitingPicture> = {}): WaitingPicture => ({ productId: n, tradeName: `Sommut ${n}`, nameTh: null, genericName: null, strengthText: '10 mg', version: 3, waitingPictureId: 100 + n, pictureId: n, sentAt: '2026-12-28T03:00:00Z', sentBy: 'สมมติ ผู้ช่วย', isProductChanged: false, isPictureChanged: false, ...rest })
 const refused = (status: number, code: string, message = 'สมมติ'): Reply => ({ status, body: { code, message } })
@@ -44,6 +47,14 @@ beforeEach(() => {
   meanwhile = {}
   sent = []
   asked = []
+  onScreen = 1
+  watching = new Set()
+  vi.stubGlobal('IntersectionObserver', class {
+    #tell: () => void
+    constructor(on: (all: { intersectionRatio: number }[]) => void) { this.#tell = () => on([{ intersectionRatio: onScreen }]) }
+    observe() { watching.add(this.#tell); this.#tell() }
+    disconnect() { watching.delete(this.#tell) }
+  })
   vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
     if ((await blob.text()).includes('broken')) throw new Error('not a picture')
     return { width: 40, height: 30, close: () => {} }
@@ -138,11 +149,11 @@ test('PRD-01/S95 a double click, a held Enter and a scanner decide nothing about
   await shows(() => expect(decisions()).toEqual([[1, true], [2, true]]))
 })
 
-test('PRD-01/S94 the name with the strength is in the same bar as the buttons, which never leaves the screen', async () => {
+test('PRD-01/S94 the name with the strength and both pictures are in the same bar as the buttons, which never leaves the screen', async () => {
   await open()
   await ready(take)
   const bar = button(take)?.closest('.sticky.bottom-0')
-  expect([bar?.querySelector('h2')?.textContent, document.querySelectorAll('h2').length]).toEqual(['Sommut 1 10 mg', 1])
+  expect([bar?.querySelector('h2')?.textContent, document.querySelectorAll('h2').length, bar?.querySelectorAll('[role=img]').length]).toEqual(['Sommut 1 10 mg', 1, 2])
 })
 
 /** This path has no answer until what it gives is called. */
@@ -366,6 +377,33 @@ test('PRD-01/S99 not before it is there, and again once it opens', async () => {
   await push('โหลดรูปใหม่')
   await push(take)
   await sees('รับรูปของ Sommut 1 10 mg แล้ว')
+})
+
+test('PRD-01/S99 on a screen too low for the picture it is looked at first, each of them, and then taken with one press', async () => {
+  onScreen = 0.8
+  await open()
+  for (const n of [1, 2]) {
+    await sees('เลื่อนดูรูปที่ส่งมาให้ครบก่อน')
+    await pass(1000)
+    expect([heading(), isOff(take), isOff(decline), isOff(skip)]).toEqual([`Sommut ${n} 10 mg`, true, false, false])
+    onScreen = 0.9
+    await act(async () => { for (const tell of watching) tell() })
+    expect(text()).not.toContain('เลื่อนดูรูปที่ส่งมา')
+    onScreen = 0
+    await push(take)
+    await sees(`รับรูปของ Sommut ${n} 10 mg แล้ว`)
+  }
+  expect(decisions()).toEqual([[1, true], [2, true]])
+})
+
+test('PRD-01/S94 a press on a picture shows it large, and decides nothing', async () => {
+  await open()
+  await ready(take)
+  await click(document.querySelector('[aria-label="ดูรูปที่ส่งมาให้ใหญ่ขึ้น"]')!)
+  await shows(() => expect(document.querySelector('[role=dialog] [role=img]')?.getAttribute('aria-label')).toBe('รูปที่ส่งมา'))
+  await click(document.querySelector('[role=dialog] [aria-label="ปิด"]')!)
+  await shows(() => expect(document.querySelector('[role=dialog]')).toBeNull())
+  expect([heading(), decisions()]).toEqual(['Sommut 1 10 mg', []])
 })
 
 test('PRD-01/S99 the picture of now does not open: the one that was sent can still be taken', async () => {
