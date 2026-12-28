@@ -145,8 +145,8 @@ test('POS-02/S94 more than the seller may give is taken, and says at once who ha
   expect(dialog()).toContain('ไม่ทราบว่าคุณลดเองได้เท่าไร ต้องมีคนยืนยันก่อนรับเงินยืนยันได้:')
   expect(dialog()).not.toContain('0%')
 })
+const rights = (...ids: number[]) => ({ ...pharmacy, staff: pharmacy.staff!.map((each) => ({ ...each, mayExceedDiscount: ids.includes(each.id) })) })
 test('POS-02/S94 whoever has no right to change a price gives nothing off the bill alone, and somebody else at the device nothing at all', async () => {
-  const rights = (...ids: number[]) => ({ ...pharmacy, staff: pharmacy.staff!.map((each) => ({ ...each, mayExceedDiscount: ids.includes(each.id) })) })
   const cases = [
     [helper, rights(2), 'เกินที่คุณลดเองได้', 'เจ้าของสมมติ'], [pharmacist, rights(2), 'เกินที่คุณลดเองได้', 'เจ้าของสมมติ'], [owner, rights(3), 'เกินที่คุณลดเองได้', 'เภสัชกรสมมติ'],
     [owner, { ...rights(3), staff: rights(3).staff.filter(({ id }) => id !== 2) }, 'ไม่ทราบว่าคุณลดเองได้เท่าไร', 'เภสัชกรสมมติ'],
