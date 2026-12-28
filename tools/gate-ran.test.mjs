@@ -120,6 +120,36 @@ test('gate/S58 a Go package that takes too long says which tests took the time',
   assert.match(cut.at(-1), /^ช้า shop\/a ใช้ 20 วินาที .*: Test5 5\.0, TestCut 4\.5 \(ยังไม่จบ\), Test4 4\.0, Test3 3\.0, Test2 2\.0$/)
 })
 
+test('gate/S59 one setting is enough for the Go tests, and they say which', async (t) => {
+  const r = repo(t)
+  copyTools(r.root)
+  r.write('go.mod', 'module shop\n\ngo 1.27\n')
+  const says = (address) => r.write('good/a_test.go', `package a\n\nimport ("os"; "testing")\n\nfunc TestA(t *testing.T) { if os.Getenv("PF_TEST_DATABASE_URL") != "${address}" { t.Fatal("another database") } }\n`)
+  // With PF_TRIALS a command that would start the shared database stops instead.
+  const { NODE_TEST_CONTEXT, PF_TEST_DATABASE_URL, PF_DEV_DATABASE_URL, ...rest } = process.env
+  const run = (settings) => { const { status, stdout, stderr } = spawnSync(process.execPath, ['tools/test.mjs', 'nobody'], { cwd: r.root, encoding: 'utf8', env: { ...rest, PF_TRIALS: '1', ...settings } }); return { ok: status === 0, text: stdout + stderr } }
+  const [test, dev] = ['postgres://a:secret@localhost/tests', 'postgres://a:secret@localhost:5433/mine?sslmode=disable']
+  for (const [settings, from, address] of [
+    [{ PF_TEST_DATABASE_URL: test }, 'PF_TEST_DATABASE_URL', test],
+    [{ PF_DEV_DATABASE_URL: dev }, 'PF_DEV_DATABASE_URL', 'postgres://a:secret@localhost:5433/postgres?sslmode=disable'],
+    [{ PF_DEV_DATABASE_URL: 'postgres://a:secret@%2Frun%2Fpg' }, 'PF_DEV_DATABASE_URL', 'postgres://a:secret@%2Frun%2Fpg'],
+    [{ PF_TEST_DATABASE_URL: test, PF_DEV_DATABASE_URL: dev }, 'PF_TEST_DATABASE_URL', test],
+  ]) {
+    says(address)
+    const { ok, text } = run(settings)
+    assert.ok(ok && text.includes(`ฐานข้อมูลของการทดสอบ Go: ${from}\n`) && !text.includes('secret'), text)
+  }
+  const none = run({})
+  assert.ok(!none.ok && /DB=1/.test(none.text), none.text)
+
+  const before = { ...process.env }
+  delete process.env.PF_DEV_DATABASE_URL
+  process.env.PF_TEST_DATABASE_URL = test
+  const { text } = await verified(r).finally(() => { delete process.env.PF_TEST_DATABASE_URL; Object.assign(process.env, before) })
+  assert.match(text, /ฐานข้อมูลของการทดสอบ Go: PF_TEST_DATABASE_URL$/m)
+  assert.doesNotMatch(text, /secret/)
+})
+
 // Runs the step that make check has for one test of the tools.
 async function step(r, text) {
   r.write('tools/a.test.mjs', "import { describe, test } from 'node:test'\n" + text)

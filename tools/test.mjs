@@ -2,10 +2,9 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { goResults } from './go-results.mjs'
-import { database, root, together } from './run.mjs'
+import { root, testDatabase, together } from './run.mjs'
 import { vitestRun } from './web-tests.mjs'
 
-const env = { ...process.env, PF_TEST_DATABASE_URL: database() }
 // make verify gives a name and the packages to test, and runs only the Go tests. Go keeps results apart for each -skip, so a
 // new name starts from nothing and the same name goes on with what has not passed yet. No test has this name.
 const [name, ...some] = process.argv.slice(2)
@@ -18,8 +17,10 @@ const found = every.length ? list(`{{.ImportPath}}: ${nothingHere}`, every).map(
 const elsewhere = found.filter(([, files]) => files)
 for (const [path, files] of elsewhere) console.log(`ข้าม แพ็กเกจ ${path} ที่เครื่องนี้ไม่มีไฟล์ให้รัน: ${files}`)
 const packages = !some.length ? ['./...'] : elsewhere.length ? found.filter(([, files]) => !files).map(([path]) => path) : some
+const { from, address } = testDatabase()
+if (packages.length) console.log(`ฐานข้อมูลของการทดสอบ Go: ${from}`)
 await together([
-  ...(packages.length ? [['go', ['test', '-json', ...(name ? [`-skip=^${name}$`] : []), ...packages], { env, read: goResults }]] : []),
+  ...(packages.length ? [['go', ['test', '-json', ...(name ? [`-skip=^${name}$`] : []), ...packages], { env: { ...process.env, PF_TEST_DATABASE_URL: address() }, read: goResults }]] : []),
   ...(name ? [] : [[process.execPath, vitestRun(), { cwd: join(root, 'web') }]]),
 ])
 // go test says nothing about these, or that the package has no tests.
