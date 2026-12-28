@@ -23,6 +23,8 @@ const button = (name: string) => [...document.querySelectorAll('button')].find((
 const panel = () => document.querySelector('[role=dialog]')?.textContent ?? ''
 const digits = () => find('[aria-label^=ใส่แล้ว]').getAttribute('aria-label')
 const field = () => document.querySelector<HTMLInputElement>('[role=dialog] input')
+const chosen = () => [...document.querySelectorAll('[aria-label=เหตุผลสำเร็จรูป] button')].map((each) => each.getAttribute('aria-pressed'))
+const details = () => find<HTMLDetailsElement>('[role=dialog] details')
 const type = async (keys: string) => { for (const key of keys) await press(key); await pass(120) }
 const atPad = async (name = enter) => { await click(button(name)!); await pass(750) }
 
@@ -94,7 +96,6 @@ test('POS-02/S124 for a discount alone nobody is asked for a reason', async () =
 test('POS-02/S125 a reason that is ready takes one press, none is chosen before, and without any there is no list', async () => {
   const { onApprove } = await opened({ reasons: ['เหตุผลสมมติ ก', 'เหตุผลสมมติ ข'] })
   await atPad()
-  const chosen = () => [...document.querySelectorAll('[aria-label=เหตุผลสำเร็จรูป] button')].map((each) => each.getAttribute('aria-pressed'))
   expect([chosen(), field()!.value]).toEqual([['false', 'false'], ''])
   await click(button('เหตุผลสมมติ ก')!)
   expect([chosen(), field()!.value]).toEqual([['true', 'false'], 'เหตุผลสมมติ ก'])
@@ -121,7 +122,6 @@ test('POS-02/S126 a PIN or a part of a barcode does not stay in the reason, and 
 test('POS-02/S128 what somebody unfolded or folded is so again after the page for the PIN', async () => {
   const its = around({ isShiftOpen: null })
   await opened({}, allergic(its), its)
-  const details = () => find<HTMLDetailsElement>('[role=dialog] details')
   for (const is of [true, false]) {
     await act(async () => { details().open = is; details().dispatchEvent(new Event('toggle')) })
     await atPad()

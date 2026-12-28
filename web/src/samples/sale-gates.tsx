@@ -86,7 +86,7 @@ export function SaleGates() {
   const [isBusyShop, setIsBusyShop] = useState(false)
   const [isAsBuilt, setIsAsBuilt] = useState(false)
   const [hasReasons, setHasReasons] = useState(false)
-  const its = open && checkCart(open.cart, open.around, open.approvals)
+  const result = open && checkCart(open.cart, open.around, open.approvals)
   function show([, lines, before, now, act]: (typeof cases)[number]) {
     const person = isHelper ? 1 : 2
     const around = shopWith({ ...now, person })
@@ -103,9 +103,9 @@ export function SaleGates() {
       <CheckboxField label="ด่าน: เครื่องอื่นขายของหมดหลังเปิด 3 วินาที" checked={isBusyShop} onChange={setIsBusyShop} />
       <CheckboxField label="ด่าน: สมมติว่าทุกด่านมีกติกาแล้ว" checked={isAsBuilt} onChange={setIsAsBuilt} />
       <CheckboxField label="ด่าน: มีเหตุผลสำเร็จรูป (สมมติ)" checked={hasReasons} onChange={setHasReasons} />
-      {open && its && (
+      {open && result && (
         <GatePanel
-          person={open.around.person.id} result={isAsBuilt ? asBuilt(its) : its} approvers={isAsBuilt ? [] : approversOf(open.cart, open.around, its, open.approvals)} checkPin={demoPin} {...(hasReasons && { reasons: ['เหตุผลสมมติ ก', 'เหตุผลสมมติ ข'] })} productName={productName} staffName={staffName}
+          person={open.around.person.id} result={isAsBuilt ? asBuilt(result) : result} approvers={isAsBuilt ? [] : approversOf(open.cart, open.around, result, open.approvals)} checkPin={demoPin} {...(hasReasons && { reasons: ['เหตุผลสมมติ ก', 'เหตุผลสมมติ ข'] })} productName={productName} staffName={staffName}
           onAccept={(shown) => {
             const { cart, refused } = acceptChanges(open.cart, open.around, shown)
             setOpen({ ...open, cart })
