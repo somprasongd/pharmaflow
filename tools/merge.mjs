@@ -5,13 +5,13 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { boxesOf } from './finish.mjs'
 import { isDoc, isOrders, isTooling } from './impact.mjs'
 import { publishable } from './publish.mjs'
 import { briefed, callersIn, closedBy, closesIn, closing, issuesIn, oddLines, openIn, plain, pointLines, pointsOfIssue, reportOf, review } from './review.mjs'
 import { needsPeople, soon } from './ready.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
+import { started } from './started.mjs'
 import { takeTurn } from './turn.mjs'
 import { changeSince, passFor, receiptFor, verify } from './verify.mjs'
 
@@ -291,7 +291,7 @@ export async function merge(root, options) {
   return { ...pr, asChecked }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (started(import.meta)) {
   // The installer of GitHub's command does not always put it on the path.
   const program = ['gh', 'C:/Program Files/GitHub CLI/gh.exe'].find((p) => quietly(() => execFileSync(p, ['--version'], { stdio: 'ignore' }) ?? true))
   try {

@@ -7,6 +7,7 @@ import { join, posix, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bin, git, given, refuse, root as here } from './run.mjs'
 import { parseScenarios } from './scenarios.mjs'
+import { started } from './started.mjs'
 import { stoppable, tellLeft, trial } from './trial.mjs'
 import { treeOf } from './verify.mjs'
 import { vitestRun } from './web-tests.mjs'
@@ -218,7 +219,7 @@ export function table(breaks) {
 ${breaks.map((b) => `| ${b.scenario} | ${cell(`${b.file}:${b.line}`)} | ${what(b)} | ${results[b.result]} | ${by(b)} |`).join('\n')}`
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (started(import.meta)) {
   const { DB, WORKERS } = given
   const FILE = given.FILE || '.verify/breaks.json'
   await stoppable(async (signal) => {

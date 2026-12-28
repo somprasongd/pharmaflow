@@ -4,10 +4,10 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { closesIn, otherBoxes, plain } from './review.mjs'
 import { git, given, refuse, Refused, root as here } from './run.mjs'
 import { addedSince } from './size.mjs'
+import { started } from './started.mjs'
 import { takeTurn } from './turn.mjs'
 import { treeOf } from './verify.mjs'
 
@@ -142,7 +142,7 @@ export async function ready(root, { issue, comments = [], gh, tool, turn = () =>
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (started(import.meta)) {
   const { ISSUE, COMMENT = '' } = given
   try {
     await ready(here, {

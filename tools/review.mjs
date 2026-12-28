@@ -3,9 +3,9 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, globSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { callers, importsOf, isOrders, readGoFiles, readWebImports } from './impact.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
+import { started } from './started.mjs'
 import { changeSince, receiptFor } from './verify.mjs'
 
 const reviewers = { low: [], normal: ['code-review'], high: ['code-review', 'security-reviewer'] }
@@ -400,7 +400,7 @@ ${list(r.weakened)}
 `
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (started(import.meta)) {
   try {
     git(here, ['fetch', '--quiet', 'origin', 'main'])
   } catch { console.error('ติดต่อ GitHub ไม่ได้ เทียบกับ main ที่มีในเครื่อง') }

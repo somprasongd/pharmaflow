@@ -1,10 +1,10 @@
 // node tools/size.mjs: how many lines this job adds so far, also those that are not committed yet. It changes nothing.
 // Whoever writes runs it while there is still time to stop (docs/design/11-ai-sdlc.md section 2, test/scenarios/chores.md).
-import { lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { isGenerated } from './impact.mjs'
 import { git, root as here } from './run.mjs'
+import { started } from './started.mjs'
 
 // Lines that nobody wrote. The folder of generated Go code also holds the query and the settings it is made from.
 const isMade = (f) => (isGenerated(f) && !/\/(queries\.sql|oapi-codegen\.yaml)$/.test(f)) || /(^|\/)(go\.sum|package-lock\.json)$/.test(f)
@@ -31,4 +31,4 @@ export function sizeSoFar(root, main = 'origin/main') {
   return `เพิ่ม ${lines.toLocaleString('en')} บรรทัด รวมที่ยังไม่ commit ไม่นับไฟล์ที่สร้างอัตโนมัติ${what}`
 }
 
-if (import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? '.')).href) console.log(sizeSoFar(here))
+if (started(import.meta)) console.log(sizeSoFar(here))

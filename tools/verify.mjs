@@ -11,6 +11,7 @@ import { goPackages, impact, isGenerated, namedInGo, readGoImports, readGoPackag
 import { govulncheck } from './pinned.mjs'
 import { publishable } from './publish.mjs'
 import { git, refuse, Refused, root as here, run } from './run.mjs'
+import { started } from './started.mjs'
 import { checks, memory, reads, seenByWeb, today, untouched } from './steps.mjs'
 import { isWebTest, unstable, webTests } from './web-tests.mjs'
 
@@ -323,7 +324,7 @@ export async function verify(root, { main, does, log = console.log } = {}) {
   return result
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (started(import.meta)) {
   try { git(here, ['fetch', '--quiet', 'origin', 'main']) } catch { console.log('ติดต่อ GitHub ไม่ได้ เทียบกับ main ที่มีในเครื่อง') }
   const { ok, receipt } = await verify(here)
   if (receipt) console.log(`\nผ่าน · ใบผ่าน .verify/${receipt.tree}.json`)
