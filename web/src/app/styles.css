@@ -23,6 +23,12 @@
   body:has(> .paper) > :not(.paper) {
     display: none;
   }
+  /* What is left of the page. A browser that prints backgrounds would fill it with the colour of the program. */
+  :root:has(> body > .paper),
+  body:has(> .paper) {
+    color-scheme: light;
+    background: Canvas;
+  }
   .paper {
     display: block;
     page: paper;
