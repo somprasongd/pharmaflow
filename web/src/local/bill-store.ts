@@ -35,7 +35,7 @@ export interface Queue {
   /** Nobody can read these. otherServer: all from before the server had another database, also those that the old one had. Nobody can tell whether
    *  that was a restore, so none of them goes (origin.ts). */
   unreadable: number; otherServer: number
-  /** All that is only sure to be here, of any till and any server. For the sign-in screen. */
+  /** All that no server is known to have, of any till. For the sign-in screen. */
   unsent: number
   /** Why the last one did not get through. Null: it did, or none was sent yet. */
   because: Trouble | null
@@ -139,7 +139,7 @@ export function billStore({ db, inOne, watch }: Store) {
       const elsewhere = open.length - stuck.length - going.length
       const once = mine.filter((b) => b.state === 'stuck' && (b.why === 'not_kept' || b.why === 'server_error'))
       return {
-        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, unsent: all - known + some.length, because,
+        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, unsent: all - known + some.filter((b) => !isOnServer(b)).length, because,
         needsPeople: stuck.some((b) => !b.isSeen) || unreadable + otherServer + elsewhere > 0 || because === 'revoked',
       }
     }),
