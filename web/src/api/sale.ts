@@ -24,11 +24,13 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BillQueuePage,
   BillSeries,
   BillSeriesAsked,
   DrugSet,
   GetDrugSetParams,
   KeptSet,
+  ListBillQueueParams,
   ProblemResponse,
   SaleSet,
   SaleSetChanges
@@ -80,6 +82,153 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type listBillQueueResponse200 = {
+  data: BillQueuePage
+  status: 200
+}
+
+export type listBillQueueResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listBillQueueResponseSuccess = (listBillQueueResponse200) & {
+  headers: Headers;
+};
+export type listBillQueueResponseError = (listBillQueueResponseDefault) & {
+  headers: Headers;
+};
+
+export type listBillQueueResponse = (listBillQueueResponseSuccess | listBillQueueResponseError)
+
+export const getListBillQueueUrl = (params?: ListBillQueueParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/bill-queue?${stringifiedParams}` : `/api/bill-queue`
+}
+
+/**
+ * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+ * @summary What people have to look at about the bills of this shop, the newest first
+ */
+export const listBillQueue = async (params?: ListBillQueueParams, options?: RequestInit): Promise<listBillQueueResponse> => {
+
+  const res = await fetch(getListBillQueueUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listBillQueueResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listBillQueueResponse
+}
+
+
+
+
+
+export const getListBillQueueQueryKey = (params?: ListBillQueueParams,) => {
+    const queryKey = [
+    `/api/bill-queue`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listBillQueue>>, ProblemResponse>;
+    }
+
+
+export const getListBillQueueQueryOptions = <TData = Awaited<ReturnType<typeof listBillQueue>>, TError = ProblemResponse>(params?: ListBillQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBillQueue>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListBillQueueQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listBillQueue>>> = ({ signal }) => listBillQueue(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listBillQueue>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> }
+}
+
+export type ListBillQueueQueryResult = NonNullable<Awaited<ReturnType<typeof listBillQueue>>>
+export type ListBillQueueQueryError = ProblemResponse
+
+
+/**
+ * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+ * @summary What people have to look at about the bills of this shop, the newest first
+ */
+export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue>>, TError = ProblemResponse>(
+ params: undefined |  ListBillQueueParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBillQueue>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBillQueue>>,
+          TError,
+          Awaited<ReturnType<typeof listBillQueue>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> }
+/**
+ * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+ * @summary What people have to look at about the bills of this shop, the newest first
+ */
+export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue>>, TError = ProblemResponse>(
+ params?: ListBillQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBillQueue>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBillQueue>>,
+          TError,
+          Awaited<ReturnType<typeof listBillQueue>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> }
+/**
+ * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+ * @summary What people have to look at about the bills of this shop, the newest first
+ */
+export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue>>, TError = ProblemResponse>(
+ params?: ListBillQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBillQueue>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> }
+/**
+ * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+ * @summary What people have to look at about the bills of this shop, the newest first
+ */
+export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue>>, TError = ProblemResponse>(
+ params?: ListBillQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBillQueue>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> } {
+
+  const queryOptions = getListBillQueueQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export type getBillSeriesResponse200 = {
   data: BillSeries

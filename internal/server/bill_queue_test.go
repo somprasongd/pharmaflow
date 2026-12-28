@@ -1,0 +1,43 @@
+package server
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/somprasongd/pharmaflow/api"
+)
+
+func TestBillQueueThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	const noCosts, own, noRefund, path = 5, 6, 7, "/api/bill-queue"
+	if _, err := owner.Exec(t.Context(), `insert into org.staff (organization_id, name, sales_scope) values (1, 'สมมติ ไม่เห็นทุน', 'all'), (1, 'สมมติ เห็นบิลตัวเอง', 'own'), (1, 'สมมติ คืนเงินไม่ได้', 'all');
+		insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'owner'), (1, 6, 'owner'), (1, 7, 'owner');
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'view-cost', false), (1, 7, 'refund', false), (1, 2, 'view-cost', true);
+		insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1);
+		insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, seller_id) select 1, 1, gen_random_uuid(), 1, '{}', 'MADE-UP-' || n, n + 4 from generate_series(1, 2) n;
+		insert into sale.sale_check (shop_id, sale_id, why) values (1, 1, 'below_cost'), (1, 2, 'total_other')`); err != nil {
+		t.Fatal(err)
+	}
+	for who, one := range map[*client]struct {
+		status int
+		want   string // the numbers of the bills
+	}{
+		c.as(boss): {200, "MADE-UP-2 MADE-UP-1"}, c.as(noCosts): {200, "MADE-UP-2"}, c.as(own): {200, "MADE-UP-2"}, in(2, 4): {200, ""},
+		c.as(noRefund): {403, ""}, c.as(helper): {403, ""}, c.as(0): {401, ""}, {}: {401, ""},
+	} {
+		status, body := c.send(t, who, "GET", path, "")
+		got := []string{}
+		for _, no := range []string{"MADE-UP-2", "MADE-UP-1"} {
+			if strings.Contains(body, no) {
+				got = append(got, no)
+			}
+		}
+		if status != one.status || strings.Join(got, " ") != one.want || one.want == "MADE-UP-2" && strings.Contains(body, "below") {
+			t.Errorf("BIL-01/S49 BIL-01/S50 %+v: %d %s, want %d %s", who.who.Actor, status, body, one.status, one.want)
+		}
+	}
+	if status, body := c.send(t, c.as(boss), "GET", path+"?page=x", ""); status != http.StatusUnprocessableEntity {
+		t.Errorf("BIL-01/S47 %d %s", status, body)
+	}
+}

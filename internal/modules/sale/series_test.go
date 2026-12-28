@@ -326,6 +326,7 @@ func TestSoldBeforeAnotherSeries(t *testing.T) {
 	s, now := setup(t), time.Now()
 	s.receive(t, 1, 2, 100, new("2099-12-31"), nil)
 	s.run(t, "truncate sale.bill_series; insert into sale.bill_series (shop_id, device_id, n, name, store, created_at) select 1, d, n, concat(chr(64 + d), nullif(n, 1)), gen_random_uuid(), now() - interval '20 hours' from generate_series(1, 2) d, generate_series(1, 2) n")
+	s.run(t, "insert into sale.sale_sent (shop_id, device_id, series, device_seq, event_id, why, body) values (1, 1, 'A', 50, '"+event(9)+"', 'failed', 'x')")
 	for i, one := range []struct {
 		what, series string
 		device       int64
@@ -341,6 +342,8 @@ func TestSoldBeforeAnotherSeries(t *testing.T) {
 		{"after it", "A", 1, 3, time.Hour, ""},
 		{"a time that cannot be right", "A", 1, 4, -time.Hour, "sold_at_wrong"},
 		{"after the last one that can be right", "A2", 1, 6, 50 * time.Minute, ""},
+		{"it failed in the other series before", "A2", 1, 8, 10 * time.Minute, ""},
+		{"before that one, which is of this series", "A2", 1, 7, 30 * time.Minute, ""},
 	} {
 		b := bill(i+1, soaps(1, 1000))
 		b.No, b.SoldAt = fmt.Sprintf("RX-2569-12-%s-%06d", one.series, i+1), now.Add(-one.ago).Format(time.RFC3339)
@@ -354,5 +357,5 @@ func TestSoldBeforeAnotherSeries(t *testing.T) {
 		equal(t, "BIL-01/S44 "+one.what, first.Result+" "+s.rows(t, why), "recorded "+one.want)
 		equal(t, "BIL-01/S44 again, "+one.what, fmt.Sprint(second.Result, second.Checks), fmt.Sprint("same", first.Checks))
 	}
-	equal(t, "BIL-01/S44 the stock", s.rows(t, left), "1 92")
+	equal(t, "BIL-01/S44 the stock", s.rows(t, left), "1 90")
 }

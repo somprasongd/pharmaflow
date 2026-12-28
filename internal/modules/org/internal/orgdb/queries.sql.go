@@ -980,6 +980,36 @@ func (q *Queries) NamesOfDevices(ctx context.Context) ([]NamesOfDevicesRow, erro
 	return items, nil
 }
 
+const namesOfShop = `-- name: NamesOfShop :many
+select s.id, s.name from org.staff s where s.id = any ($1::bigint[]) and exists (select from org.staff_shop r where r.shop_id = org.shop() and r.staff_id = s.id)
+`
+
+type NamesOfShopRow struct {
+	ID   int64
+	Name string
+}
+
+// Who has a role in this shop, or had one.
+func (q *Queries) NamesOfShop(ctx context.Context, staff []int64) ([]NamesOfShopRow, error) {
+	rows, err := q.db.Query(ctx, namesOfShop, staff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NamesOfShopRow
+	for rows.Next() {
+		var i NamesOfShopRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const namesOfStaff = `-- name: NamesOfStaff :many
 select s.id, s.name from org.staff s
 `
