@@ -46,7 +46,7 @@ type approved struct {
 	BillEvent string         `json:"billEvent"`
 	Staff     int64          `json:"staff"` // who approved, as in the Approval. So is Gates
 	Gates     []int          `json:"gates"`
-	Seller    *int64         `json:"seller"`
+	Seller    *int64         `json:"seller"` // then. Somebody else may have sold it
 	Lines     []approvedLine `json:"lines"`
 	Discount  *Discount      `json:"discount"`
 	Total     *int64         `json:"total"`
@@ -180,14 +180,15 @@ func ofApprovals(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Ti
 	return all, discount, nil
 }
 
-// holds: what was approved for a gate is still so in the bill as it was sold.
+// holds: what was approved for a gate is still so in the bill as it was sold. Who sold it does not matter: a discount and a price are what
+// somebody approved, and whoever goes on with the bill needs no new PIN.
 func (of approved) holds(gate int, b Bill, products []*catalog.ToPrice) bool {
 	if gate == ofDiscount {
 		lines := make([]approvedLine, len(b.Lines))
 		for i, l := range b.Lines {
 			lines[i] = approvedLine{l.Product, l.Unit, l.Factor, l.Qty, l.Override, l.OverrideBy}
 		}
-		return reflect.DeepEqual([]any{of.Seller, of.Lines, of.Discount, of.Total}, []any{b.Seller, lines, b.Discount, b.Total})
+		return reflect.DeepEqual([]any{of.Lines, of.Discount, of.Total}, []any{lines, b.Discount, b.Total})
 	}
 	left := map[int64]int64{} // of each product, in its base unit
 	for _, l := range of.Lines {

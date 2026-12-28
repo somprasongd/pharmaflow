@@ -111,7 +111,10 @@ func TestWhatSomebodyApproved(t *testing.T) {
 		{what: "BIL-01/S172 by somebody else", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Staff = 1 }, want: "0:approval_other " + over},
 		{what: "BIL-01/S172 for another gate", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Gates = []int{ofControlled} }, want: "0:approval_other " + over},
 
-		{what: "BIL-01/S173 another seller", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Seller = new(int64(1)) }, want: "0:approval_other " + over},
+		{what: "BIL-01/S173 another seller", bill: less(100, 3, 3), staff: 4, gates: five, now: func(b *Bill) { b.Seller = new(int64(1)) }},
+		{what: "BIL-01/S173 another seller of a price", bill: at(900), staff: 4, gates: five, now: func(b *Bill) { b.Seller = new(int64(1)) }, want: "1:price_set "},
+		{what: "BIL-01/S173 another seller, and more than who approved may", bill: less(101, 1, 3), staff: 4, gates: five, now: func(b *Bill) { b.Seller = new(int64(3)) }, want: over},
+		{what: "BIL-01/S173 another seller and total", bill: less(100, 1, 3), staff: 4, gates: five, is: func(of *approved) { of.Total = nil }, now: func(b *Bill) { b.Seller = new(int64(3)) }, want: "0:approval_other " + over},
 		{what: "BIL-01/S173 another quantity", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Lines[0].Qty = 2 }, want: "0:approval_other " + over},
 		{what: "BIL-01/S173 another price", bill: at(900), staff: 4, gates: five, is: func(of *approved) { of.Lines[0].Override = new(int64(901)) }, want: "1:price_set 1:giver_no_right 0:approval_other 1:over_ceiling 0:over_ceiling "},
 		{what: "BIL-01/S173 set by another", bill: at(900), staff: 4, gates: five, is: func(of *approved) { of.Lines[0].OverrideBy = nil }, want: "1:price_set 1:giver_no_right 0:approval_other 1:over_ceiling 0:over_ceiling "},
