@@ -6,6 +6,7 @@ import { approversOf } from '@/local/approve'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import { cartOf, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
+import { itemsOf } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { reasons, wordsOf } from './gate-words'
 
@@ -39,7 +40,7 @@ test('POS-02/S52 everything that stops the bill is there at once, in words: what
   expect(under('กั้น')).toMatch(/สินค้ายังไม่ระบุประเภทDemo New Item \(สมมติ\) 1 ชิ้น.*ไม่มีเภสัชกรลงเวรที่เครื่องนี้Demo Drug A \(สมมติ\) 3 ชิ้น.*มี Lot หมดอายุDemo Drug A \(สมมติ\) 3 ชิ้น · ขาด 3 ชิ้นทางไปต่อ: ดูวันหมดอายุบนกล่อง/)
   expect(under('รอคนอนุญาต')).toMatch(/ต้องให้เภสัชกรยืนยัน.*ผู้แทนที่แจ้งแล้ว/)
   expect(under('ตรวจไม่ได้')).toMatch(/ยาที่แพ้.*ข้ามไม่ได้ ต้องแก้ตะกร้า/)
-  expect(under('เตือน')).toMatch(/ยังไม่เปิดรอบขายทั้งบิลทางไปต่อ: โปรแกรมจะเปิดรอบให้ตอนรับเงิน เงินเริ่มต้นเป็น "ไม่ทราบ" จนกว่าจะนับขายต่อได้/)
+  expect(under('เตือน')).toMatch(/ยังไม่เปิดรอบขายทั้งบิลขายต่อได้/)
   expect(under('เตือน')).toMatch(/ส่วนลดเกินเพดานของคนขายDemo Gauze \(สมมติ\) 1 ชิ้น.*ขายต่อได้ จะลงรายการให้เจ้าของดู/)
   expect(under('เตือน')).toMatch(/ของไม่พอDemo Sunscreen \(สมมติ\) 5 ชิ้น · ขาด 3 ชิ้นทางไปต่อ: ส่วนที่ขาดเป็นค้างรับเข้าขายต่อได้/)
   expect(button('ไปรับเงิน')).toBeUndefined()
@@ -148,6 +149,37 @@ test('POS-02/S55 who does not see costs sees the same panel whatever they are, a
     seen.add(find('[role=dialog]').outerHTML)
   }
   expect([seen.size, text()?.includes('ทุน')]).toEqual([1, false])
+})
+/** 1 at half of what it cost, as this person sees it. */
+async function seenBy(person: number, more: Parameters<typeof shopWith>[0]) {
+  const around = shopWith({ ...more, person })
+  const result = checkCart(setPrice(cartOf(around, [[1, 1]]), around, 1, { price: 3_500 }).cart, around)
+  const { close } = await open(result)
+  const said = text()!
+  await close()
+  return { said, because: result.checked.findings.map((f) => f.because) }
+}
+const noCosts = { goods: [1, 2, 3, 4].map((id) => ({ ...shopWith().products.get(id)!, cost: null })) }
+test('POS-02/S130 POS-02/S131 POS-02/S132 what this device cannot know of any bill is not told, and is as soon as it knows', async () => {
+  const quiet = await seenBy(2, { ...noCosts, isShiftOpen: null })
+  expect(quiet.because).toEqual(['shift_unknown', 'cost_unknown'])
+  expect(quiet.said).toContain('ไม่พบคำเตือนจากข้อมูลที่มี')
+  expect(quiet.said).not.toMatch(/ตรวจไม่ได้|เปิดรอบ|ทุน|ปลอดภัย/)
+  const closed = (await seenBy(2, { ...noCosts, isShiftOpen: false })).said
+  expect([closed.includes('เตือน 1'), closed.includes('ยังไม่เปิดรอบขาย'), closed.includes('โปรแกรมจะเปิดรอบ')]).toEqual([true, true, false])
+  expect((await seenBy(2, unknown)).said).toContain('ไม่ทราบต้นทุน')
+  expect((await seenBy(2, {})).said).toContain('ขายต่ำกว่าทุน')
+  expect((await seenBy(1, noCosts)).said).toBe((await seenBy(1, {})).said)
+})
+test('POS-02/S132 what nobody could check of a drug is all told, beside what the device cannot know', async () => {
+  const around = shopWith({ ...noCosts, isShiftOpen: null, drugs: null })
+  const result = checkCart(cartOf(around, [[1, 1], [2, 1]]), around)
+  const { findings } = result.checked
+  const told = itemsOf(result, { productName, staffName }).filter(({ finding }) => finding)
+  const ofDrug = findings.filter(({ because }) => because !== 'shift_unknown' && because !== 'cost_unknown')
+  expect([findings.length - ofDrug.length, told.reduce((n, { count }) => n + count, 0)]).toEqual([2, ofDrug.length])
+  await open(result)
+  expect([under('ตรวจไม่ได้').includes('ยาที่แพ้'), text()!.includes('ปลอดภัย')]).toEqual([true, false])
 })
 test('POS-02/S55 what somebody read about costs goes at once with the person, or with the right', async () => {
   for (const [person, seesCost] of [[1, false], [2, false]] as const) {

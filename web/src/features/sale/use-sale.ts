@@ -10,8 +10,8 @@ import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/
 import type { OpenBills } from '@/local/open-bill'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
-import { productName, UNKNOWN } from '@/ui/unknown'
-import { clearedWords, cut, refusals, wasWords, whyNot } from './sale-words'
+import { UNKNOWN } from '@/ui/unknown'
+import { clearedWords, cut, nameInSale, refusals, wasWords, whyNot } from './sale-words'
 
 /** What the page needs from whoever shows it. It asks no server and keeps nothing itself. */
 export interface SaleInput {
@@ -78,7 +78,7 @@ function settle(now: State, its: Now): State {
   const noted = isEmpty ? nothingNoted : stillNoted(now.noted, checked.seal)
   const news = next.lines.flatMap(({ productId }) => {
     const product = its.products.get(productId)
-    return product && now.names.get(productId) !== productName(product) ? [[productId, productName(product)] as const] : []
+    return product && now.names.get(productId) !== nameInSale(product) ? [[productId, nameInSale(product)] as const] : []
   })
   if (next === now.cart && approvals === now.approvals && lost === now.lost && noted === now.noted && !news.length) return now
   return { ...now, cart: next, approvals, lost, noted, names: news.length ? new Map([...now.names, ...news]) : now.names }
@@ -149,10 +149,10 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     })
   }
 
-  const nameOf = (productId: number) => { const product = around.products.get(productId); return product ? productName(product) : (names.get(productId) ?? `สินค้าเลข ${productId} ชื่อ${UNKNOWN}`) }
+  const nameOf = (productId: number) => { const product = around.products.get(productId); return product ? nameInSale(product) : (names.get(productId) ?? `สินค้าเลข ${productId} ชื่อ${UNKNOWN}`) }
 
-  function add(product: Pick<SaleProduct, 'id' | 'tradeName' | 'strengthText'>, unit: { id: number; name: string }, quantity: number, note?: string) {
-    const what = `${productName(product)} ${quantity.toLocaleString('en-US')} ${unit.name}`
+  function add(product: Pick<SaleProduct, 'id' | 'tradeName' | 'strengthText' | 'product'>, unit: { id: number; name: string }, quantity: number, note?: string) {
+    const what = `${nameInSale(product)} ${quantity.toLocaleString('en-US')} ${unit.name}`
     run(what, (its, now) => addProduct(its, now, product.id, unit.id, quantity), (did, before) => {
       const line = did.cart.lines.find((l) => l !== before.lines.find(({ key }) => key === l.key))
       return { text: `ใส่ ${what}${line && line.quantity !== quantity ? ` · ในบิลเป็น ${line.quantity.toLocaleString('en-US')} ${unit.name}` : ''}`, line: line?.key ?? null }
@@ -163,14 +163,14 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   /** Goes in the bill, or says why it does not. */
   function put({ product, unit, because }: Place, quantity: number, note = '') {
     if (!because.length) return add(product, unit, quantity, note)
-    warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${productName(product)} (${unit.name})`, text: [whyNot(product, because), note].filter(Boolean).join(' · ') })
+    warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${nameInSale(product)} (${unit.name})`, text: [whyNot(product, because), note].filter(Boolean).join(' · ') })
   }
   /** Of a number that is on several, as they are now: that may be other than when it was scanned. */
   function choose(code: string, { product, unit }: Place, quantity: number) {
     const now = catalogue.scan(code)
     const place = (now.is === 'choose' ? now.places : now.is === 'unknown' ? [] : [now.place]).find((each) => each.unit.id === unit.id)
     if (place) put(place, quantity)
-    else warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${productName(product)} (${unit.name})`, text: 'Barcode นี้ไม่ได้อยู่กับสินค้านี้แล้ว ยิงใหม่อีกครั้ง' })
+    else warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${nameInSale(product)} (${unit.name})`, text: 'Barcode นี้ไม่ได้อยู่กับสินค้านี้แล้ว ยิงใหม่อีกครั้ง' })
   }
 
   /** unused: what somebody typed before a scan, and nobody can tell what for. */

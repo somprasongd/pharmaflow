@@ -23,7 +23,7 @@ export const tillIn = (x: unknown): Till | null => (isObject(x) && isWhole(x.sho
 
 export interface UnitInShop extends SaleUnit, UnitForSale {}
 /** Also one that this shop does not sell, so that a scan can say why. That one needs no prices and no lots. */
-export interface ProductInShop extends Omit<SaleProduct, 'stock' | 'units' | 'cannotSellBecause'> {
+export interface ProductInShop extends Omit<SaleProduct, 'product' | 'stock' | 'units' | 'cannotSellBecause'> {
   /** As a newer server says it, this and the kind may be ones that this page does not know. Then onDay says needs_update, and whether it is for sale. */
   cannotSellBecause: readonly string[]
   /** Of this and its lots, as the server gave it. It goes back as it is, to ask what changed (POST /api/sale-set/changes). */
@@ -172,7 +172,7 @@ function twice(what: 'product' | 'lot', all: readonly { id: number; tradeName?: 
 }
 
 /** For the search and for the cart, both without another conversion. */
-export interface ProductOnDay extends SaleProduct, ProductForSale { units: readonly UnitInShop[]; cost: null }
+export interface ProductOnDay extends SaleProduct, ProductForSale { product: ProductToSell; units: readonly UnitInShop[]; cost: null }
 
 /** today: the Thai day of the sale, from the clock (clock.ts). Ask again when it is another day: other lots have expired then. A product that
  *  cannot be read is not there, and all others are. */

@@ -1,6 +1,6 @@
 import type { Problem } from '@/api/api.gen.schemas'
-import { getBillSeries } from '@/api/sale'
-import { unread } from './sale-pull'
+import { getGetBillSeriesUrl } from '@/api/sale'
+import { askServer, json } from './ask'
 import type { seriesStore, Taken, Who } from './series-store'
 import type { Failed } from './store'
 
@@ -67,7 +67,7 @@ export function keepSeries({ store, who, tell, within = patience }: { store: Ret
       const now = JSON.stringify([asked.till, asked.epoch, asked.store, asked.held])
       if (!(isOwed || asked.isNeeded) || (now === tried && !isDue)) return
       tried = now
-      const { status, data } = await getBillSeries({ store: asked.store, held: asked.held }, { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(within)]) }).catch(unread)
+      const { status, data } = await askServer(getGetBillSeriesUrl(), { ...json({ store: asked.store, held: asked.held }), cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(within)]) })
       if (signal.aborted) return
       if (status !== 200) {
         const its = noSeries(status, data)

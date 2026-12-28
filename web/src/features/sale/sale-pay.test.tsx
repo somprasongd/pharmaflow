@@ -127,7 +127,8 @@ const foundLine = () => find('[aria-label="ผลตรวจของบิล"
 const inPlace = new Set<string>()
 test.each<[string, Partial<Props>, words: string, inPanel: string]>([
   ['nothing', {}, 'ไม่พบคำเตือนจากข้อมูลที่มี', ''],
-  ['whether a round is open', { shop: { ...shop, isShiftOpen: null }, set: { ...setOf(), settings: { ...setOf().settings, needsShift: true } } }, 'ตรวจไม่ได้ 1', 'ไม่ทราบว่าเปิดรอบขายแล้วหรือยัง'],
+  ['nobody knowing whether a round is open', { shop: { ...shop, isShiftOpen: null }, set: { ...setOf(), settings: { ...setOf().settings, needsShift: true } } }, 'ไม่พบคำเตือนจากข้อมูลที่มี', ''],
+  ['that no round is open', { shop: { ...shop, isShiftOpen: false }, set: { ...setOf(), settings: { ...setOf().settings, needsShift: true } } }, 'เตือน 1', 'ยังไม่เปิดรอบขาย'],
   ['a lot without a day', { set: setOf([goods[0]!], [lot(1, 1, { expiresOn: null })]) }, 'เตือน 1', 'ไม่ทราบวันหมดอายุ'],
   ['a lot that is wrong', { set: setOf([goods[0]!], [lot(1, 1, { sellable: -1 })]) }, 'เตือน 1 · ตรวจไม่ได้ 1', 'ข้อมูลของ Lot ในเครื่องผิด'],
   ['gates without rules that only tell', { set: setOf([{ ...goods[0]!, product: { ...goods[0]!.product, kind: 'supplement', hasIngredient: true } }]) }, 'ตรวจไม่ได้ 4', 'คู่ยาห้ามใช้ร่วม'],

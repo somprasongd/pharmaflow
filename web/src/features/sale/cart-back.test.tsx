@@ -11,7 +11,7 @@ import { openBills, type OpenBill } from '@/local/open-bill'
 import { every } from '@/local/sale-pull'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
-import { codeOf, lot, price, setOf, thing } from '@/samples/sale'
+import { codeOf, lot, price, SaleSample, setOf, thing } from '@/samples/sale'
 import { click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { TillPage } from './till-page'
 import { broughtBack } from './till-words'
@@ -504,4 +504,125 @@ test('OFF-01/S187 a cart still comes back when somebody signs in as this very de
   bills.forget({ gone: null, but: till })
   await coming
   expect(bills.now()).toBe('open')
+})
+
+/** 1 was sold in a bill of its own, and is still in the cart with 2. Its number. */
+async function halfSold() {
+  await scan(codeOf(1))
+  await press('F4')
+  crash.when = 'lost'
+  await press('Enter')
+  await see('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง')
+  await click(button('กลับไปที่บิล'))
+  await scan(codeOf(2))
+  await press('F4')
+  await press('Enter')
+  await isOtherwise()
+  await pass(1_000)
+  await press('Enter')
+  await isKept()
+  return (await database().bills())[0]!.no
+}
+const soldBefore = 'ของบางอย่างในบิลนี้ขายไปแล้ว'
+test('OFF-01/S210 what was sold before is told beside the cart until it is out, also after the page to pay on and beside why nothing was sold', async () => {
+  const page = await open()
+  const no = await halfSold()
+  await page.close()
+  const { bills } = await open()
+  const isTold = (is = true) => expect([text().includes(soldBefore), text().includes(no)]).toEqual([is, is])
+  isTold()
+  await press('F4')
+  expect(dialog()).toContain('รับเงินสด')
+  await click(button('กลับไปที่บิล'))
+  isTold()
+  const [cart] = await database().carts.toArray()
+  await act(async () => bills.leaveWord(cart!.id, { kind: 'block', title: 'เหตุสมมติ', text: 'สมมติ' }))
+  isTold()
+  expect(text()).toContain('เหตุสมมติ')
+  await scan(codeOf(3))
+  isTold()
+  await click(find(`[aria-label^="เอา ${names[0]}"]`))
+  isTold(false)
+})
+test('OFF-01/S210 what was sold before is still told when the bill in the store cannot be read, so the cart goes on with another number', async () => {
+  const page = await open()
+  await halfSold()
+  await page.close()
+  await open()
+  const { carts, db } = database()
+  const [row] = await carts.toArray()
+  await db.table('bills').put({ id: row!.id, made: 'up' })
+  await press('F4')
+  await press('Enter')
+  await see('บิลนี้เคยเก็บไว้แล้ว แต่อ่านไม่ได้')
+  await click(button('กลับไปที่บิล'))
+  expect([text().includes(soldBefore), total()]).toEqual([true, '90.00'])
+  await isKept()
+  expect((await carts.toArray()).map(({ id }) => id === row!.id)).toEqual([false])
+})
+test('OFF-01/S211 a cart of another installation is not told what the bill of the one before sold', async () => {
+  says(set(4_500, before))
+  const page = await open()
+  await halfSold()
+  // Of a page of the new installation that is closed.
+  const { carts } = database()
+  const [row] = await carts.toArray()
+  await carts.put({ ...row!, installation: 'now', id: 'made-up', tab: 'closed', after: undefined, cart: { ...row!.cart, id: 'made-up' } } as never)
+  says(set(4_500, { installation: 'now' }))
+  await pass(every)
+  await see(unsold)
+  expect([total(), text().includes(soldBefore)]).toEqual(['90.00', false])
+  await isKept()
+  await page.close()
+  await open()
+  expect([total(), text().includes(unsold), text().includes(soldBefore)]).toEqual(['90.00', true, false])
+})
+test('OFF-01/S217 the page to pay on closes by itself when the data of another installation comes, and nothing was sold', async () => {
+  says(set(4_500, before))
+  await open()
+  await scan(codeOf(1))
+  await press('F4')
+  expect(dialog()).toContain('รับเงินสด')
+  says(set(4_500, { installation: 'now' }))
+  await pass(every)
+  await see('ของ 1 รายการในบิลเดิมยังไม่ได้ขาย')
+  await shows(() => expect([dialog(), total(), text().includes('ไม่รู้ว่าของ')]).toEqual(['', '0.00', false]))
+  expect(await database().bills()).toEqual([])
+  await scan(codeOf(2))
+  await press('F4')
+  await press('Enter')
+  await isSold()
+})
+
+const atPay = 'บิลนี้อยู่ที่หน้ารับเงิน'
+test('PAY-01/S30 nothing behind the page to pay on says that the bill is there: not when it opens, while the bill is kept, or after it', async () => {
+  await open()
+  await scan(codeOf(1))
+  await press('F4')
+  expect([dialog().includes('รับเงินสด'), text().includes(atPay)]).toEqual([true, false])
+  await click(button('กลับไปที่บิล'))
+  expect([dialog(), text().includes(atPay)]).toEqual(['', false])
+  await press('F4')
+  crash.when = 'before'
+  await press('Enter')
+  expect([dialog().includes('รับเงินสด'), text().includes(atPay)]).toEqual([true, false])
+})
+test('PAY-01/S30 nor does the page of samples', async () => {
+  await mount(<SaleSample count={0} />)
+  await scan(codeOf(11))
+  await press('F4')
+  await see('หน้ารับเงินสมมติ')
+  expect(text()).not.toContain(atPay)
+})
+test.each([[1], [2]])('PAY-01/S31 after a lock while the bill is being kept, %d sees that it is at the payment, and how to go on', async (id) => {
+  const page = await open()
+  await scan(codeOf(1))
+  await press('F4')
+  crash.when = 'before'
+  await press('Enter')
+  await page.close()
+  await open({ id, bills: page.bills })
+  expect([dialog(), text().includes(atPay)]).toEqual(['', true])
+  await click(button('ยังไม่ได้รับเงิน กลับมาขายต่อ'))
+  expect(text()).not.toContain(atPay)
 })

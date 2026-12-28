@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Sale, Sold } from '@/local/bill-store'
 import type { OpenBills, Paid } from '@/local/open-bill'
 import { whyNoBill, type NoBill, type Unsold } from './pay-words'
@@ -10,9 +10,10 @@ const [looks, between] = [8, 250]
 const long = 5_000
 
 /** Takes the money for one bill at a time. sell: of the store that the page to sell on uses. onKept: a bill is kept, so the next one needs
- *  another number. isOver: this device may not sell any more, so nothing is kept from then on. What onPay gave always ends: with sold once
+ *  another number. isOver: this device may not sell any more, so nothing is kept from then on. era: another one when the data is of another installation, and then the
+ *  bill that is being paid is not of it. What onPay gave always ends: with sold once
  *  the bill is kept, and else with back when somebody leaves, or this page goes. */
-export function usePayment({ sell, bills, onKept, isOver }: { isOver: boolean; sell: (sale: Omit<Sale, 'code'>) => Promise<Sold>; bills: OpenBills; onKept: () => void }) {
+export function usePayment({ sell, bills, onKept, isOver, era = 0 }: { isOver: boolean; era?: number; sell: (sale: Omit<Sale, 'code'>) => Promise<Sold>; bills: OpenBills; onKept: () => void }) {
   const [paying, setPaying] = useState<Payment>()
   const [noBill, setNoBill] = useState<NoBill>()
   const [busy, setBusy] = useState<'busy' | 'long'>()
@@ -30,9 +31,17 @@ export function usePayment({ sell, bills, onKept, isOver }: { isOver: boolean; s
     // While it is being kept, how that ends counts.
     return () => { its.isGone = true; if (!its.isBusy) its.end?.('back'); bills.leave() }
   }, [bills])
-  const over = useRef(isOver)
-  const close = useEffectEvent(() => { if (!now.current.isBusy) leave('back') })
-  useEffect(() => { over.current = isOver; if (isOver && paying) close() }, [isOver, paying])
+  const [begun, setBegun] = useState(era)
+  const isEnded = isOver || (!!paying && begun !== era)
+  const over = useRef(isEnded)
+  const close = useEffectEvent(() => {
+    if (now.current.isBusy) return
+    // At once: how it ended is heard only later, and until then nobody would know whether the bill was sold.
+    bills.comeBack(true)
+    leave('back')
+  })
+  // Before the page to sell on that went with the data says whether its bill was sold.
+  useLayoutEffect(() => { over.current = isEnded; if (isEnded && paying) close() }, [isEnded, paying])
 
   /** The payment before this one of the same bill, which nobody waited for, ended with a sale after all. That one shows what was sold. */
   const isSold = () => !!paying && bills.stateOf(paying.checked.bill.id) === 'sold'
@@ -43,6 +52,7 @@ export function usePayment({ sell, bills, onKept, isOver }: { isOver: boolean; s
   const onPay = (bill: Payment) => new Promise<Paid>((end) => {
     now.current.end = end
     setNoBill(undefined)
+    setBegun(era)
     setPaying(bill)
   })
 
