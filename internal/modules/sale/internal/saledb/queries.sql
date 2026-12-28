@@ -290,18 +290,24 @@ from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id
 
 -- name: ListShifts :many
 -- One page of shifts, those that began last first, or the one that has this event. id: of the first event that came, which never changes. began: when it was
--- opened, and the last time if more than once, so that one with an old clock does not hide it. Or else the time of its first number. No other event moves it to another day. By the clock of the device, or when that came if it cannot be right. closed: null for both.
+-- opened, and the last time if more than once, so that one with an old clock does not hide it. Or else the time of its first number. No other event moves it to another day. By the clock of the device, or when that came if it cannot be right: then by_clock is null. closed: null for both.
+-- is_passed: nobody closed it, and nobody can any more, as the device opened another one after it or was revoked. passed: not null for the pending work, which is those of one kind, the oldest first. total: of all pages from here on.
 with s as (
   select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') as is_closed,
-    coalesce(max(e.happened_at) filter (where e.kind = 'open' and e.happened_at <= e.created_at + interval '5 minutes'),
-      (array_agg(case when e.happened_at <= e.created_at + interval '5 minutes' then e.happened_at else e.created_at end order by e.kind = 'open' desc, e.series is not null, g.n nulls last, e.series, e.device_seq))[1])::timestamptz as began
+    max(e.happened_at) filter (where e.kind = 'open' and e.happened_at <= e.created_at + interval '5 minutes') as opened,
+    (array_agg(e.id order by e.kind = 'open' desc, e.series is not null, g.n nulls last, e.series, e.device_seq))[1] as first
   from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series where e.shop_id = sqlc.arg(shop)::bigint and e.why is null and (sqlc.narg(device)::bigint is null or e.device_id = sqlc.narg(device)::bigint)
     and (sqlc.narg(event)::bigint is null or (e.device_id, e.shift_id) = (select f.device_id, f.shift_id from sale.shift_event f where f.shop_id = sqlc.arg(shop)::bigint and f.id = sqlc.narg(event)::bigint and f.why is null))
   group by e.device_id, e.shift_id)
-select s.id, s.device_id, s.shift_id, s.began from s
-where s.began >= sqlc.arg(since)::timestamptz and s.began < sqlc.arg(until)::timestamptz and (sqlc.narg(closed)::boolean is null or s.is_closed = sqlc.narg(closed)::boolean)
-  and (sqlc.narg(before)::timestamptz is null or (s.began, s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))
-order by s.began desc, s.id desc limit sqlc.arg(most)::integer;
+select s.id, s.device_id, s.shift_id, t.by_clock, coalesce(t.by_clock, f.created_at)::timestamptz as began, p.is_passed, count(*) over () as total
+from s join sale.shift_event f on f.shop_id = sqlc.arg(shop)::bigint and f.id = s.first
+  cross join lateral (select coalesce(s.opened, case when f.happened_at <= f.created_at + interval '5 minutes' then f.happened_at end)::timestamptz as by_clock) t
+  cross join lateral (select (not s.is_closed and (s.device_id = any (sqlc.arg(revoked)::bigint[]) or exists (select from sale.shift_event o where o.shop_id = f.shop_id and o.device_id = f.device_id and o.kind = 'open' and o.why is null and o.shift_id <> f.shift_id
+    and case when o.series is not distinct from f.series then o.device_seq > f.device_seq else o.happened_at > f.happened_at end)))::boolean as is_passed) p
+where coalesce(t.by_clock, f.created_at) >= sqlc.arg(since)::timestamptz and coalesce(t.by_clock, f.created_at) < sqlc.arg(until)::timestamptz and (sqlc.narg(closed)::boolean is null or s.is_closed = sqlc.narg(closed)::boolean)
+  and (sqlc.narg(before)::timestamptz is null or (coalesce(t.by_clock, f.created_at), s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))
+  and (sqlc.narg(passed)::boolean is null or p.is_passed = sqlc.narg(passed)::boolean)
+order by case when sqlc.narg(passed)::boolean is not null then coalesce(t.by_clock, f.created_at) end, began desc, s.id desc limit sqlc.arg(most)::integer;
 
 -- name: EventsOfShifts :many
 -- By their numbers, one series after the other as the device got them, and last those that it never got. Only for an opening, of the other shifts of the device: next_seq: of the one

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { ShiftUnsureWhy } from '@/api/api.gen.schemas'
-import { keptWords, known, lookWords, unsureWords } from './shift-words'
+import { type Shift, ShiftUnsureWhy } from '@/api/api.gen.schemas'
+import { countHelps, keptWords, known, lookWords, removedWords, unsureWords } from './shift-words'
 
 const said = (name: string, rule: RegExp) => [...readFileSync(new URL(`../../../../internal/modules/sale/${name}`, import.meta.url), 'utf8').matchAll(rule)].map(([, why = '']) => why)
 
@@ -19,4 +19,14 @@ test('PAY-03/S108 how many is told where it is known, and a word from a later ve
   for (const why of known.unsure as ShiftUnsureWhy[]) expect(unsureWords({ why, count: 1234 })[0]).toContain('1,234')
   expect(unsureWords({ why: 'by_time', count: 0 })[0]).not.toMatch(/\d/)
   for (const why of ['made_up', 'constructor']) expect([lookWords(why)[0], unsureWords({ why: why as ShiftUnsureWhy, count: 1 })[0], keptWords(why)].filter((each) => !each.includes(why))).toEqual([])
+})
+
+test('PAY-03/S121 cash that was taken out: not closed yet, left empty and nothing are not the same words', () => {
+  const words = (isClosed: boolean, removedSatang: number | null) => removedWords({ isClosed, removedSatang } as Shift)
+  expect([words(false, null), words(true, null), words(true, 0), words(true, 12345)]).toEqual(['ยังไม่ปิด', 'ไม่ได้ใส่', '0.00', '123.45'])
+})
+
+test('PAY-03/S121 only one that somebody can still close is helped by a count', () => {
+  const helps = (isClosed: boolean, isPassed: boolean) => countHelps({ isClosed, isPassed } as Shift)
+  expect([helps(false, false), helps(false, true), helps(true, false)]).toEqual([true, false, false])
 })

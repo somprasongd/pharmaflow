@@ -89,7 +89,7 @@ func TestShifts(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "PAY-03/S21", strings.Join(slices.Sorted(maps.Keys(keys)), " "),
-		"beganAt checks closedAt closedById closedByName countedSatang deviceId deviceName floatSatang id isByProgram isClosed openedAt openedById openedByName removedSatang")
+		"beganAt checks closedAt closedById closedByName countedSatang deviceCode deviceId deviceName floatSatang id isByProgram isClosed isPassed openedAt openedById openedByName removedSatang")
 
 	s.run(t, `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, series, device_seq, kind, happened_at) select 1, 1, 'x', gen_random_uuid(), gen_random_uuid(), 'P', n, 'open', '2026-09-01Z'::timestamptz + n / 2 * interval '1 minute' from generate_series(1, 60) n`)
 	seen, p := map[int64]bool{}, saleapi.ListShiftsParams{From: new("2026-09-01"), To: new("2026-09-01")}
@@ -216,7 +216,7 @@ func TestOneShift(t *testing.T) {
 		}
 	}
 	said := body(page.Kept)
-	equal(t, "PAY-03/S23", regexp.MustCompile(`,"lastAt":"[^"]*"`).ReplaceAllString(said, ""), `[{"count":1,"deviceId":1,"deviceName":"หน้าร้าน","why":"other_content"},{"count":1,"deviceId":1,"deviceName":"หน้าร้าน","why":"unreadable"}]`)
+	equal(t, "PAY-03/S23", regexp.MustCompile(`,"lastAt":"[^"]*"`).ReplaceAllString(said, ""), `[{"count":1,"deviceCode":"A","deviceId":1,"deviceName":"หน้าร้าน","why":"other_content"},{"count":1,"deviceCode":"A","deviceId":1,"deviceName":"หน้าร้าน","why":"unreadable"}]`)
 	if list := body(page); strings.Contains(list, "98765") || strings.Contains(list, "ทอนเงินผิด") || strings.Contains(list, "secret") {
 		t.Errorf("PAY-03/S20 PAY-03/S23 the list tells what the device showed: %s", list)
 	}

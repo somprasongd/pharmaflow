@@ -64,7 +64,7 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, seesCash bool, now t
 		return out, err
 	}
 	out = saleapi.ShiftPage{Shifts: []saleapi.Shift{}, Kept: []saleapi.ShiftKept{}, From: first.Format(time.DateOnly), To: last.Format(time.DateOnly)}
-	ask := saledb.ListShiftsParams{Shop: who.Shop, Device: p.DeviceId, Closed: p.Closed, Most: onPage + 1,
+	ask := saledb.ListShiftsParams{Device: p.DeviceId, Closed: p.Closed, Most: onPage + 1,
 		Since: pgtype.Timestamptz{Time: first, Valid: true}, Until: pgtype.Timestamptz{Time: last.AddDate(0, 0, 1), Valid: true}}
 	if p.Page != nil {
 		at := billPages.FindStringSubmatch(*p.Page)
@@ -80,7 +80,7 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, seesCash bool, now t
 			return err
 		}
 		q := saledb.New(r)
-		rows, err := q.ListShifts(ctx, ask)
+		rows, devices, err := listShifts(ctx, r, ask)
 		if err != nil {
 			return err
 		}
@@ -88,7 +88,7 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, seesCash bool, now t
 			rows = rows[:onPage]
 			out.Next = new(fmt.Sprintf("%d.%d", rows[onPage-1].Began.Time.UnixMicro(), rows[onPage-1].ID))
 		}
-		all, err := readShifts(ctx, r, rows, seesCash)
+		all, err := readShifts(ctx, r, rows, devices, seesCash)
 		if err != nil {
 			return err
 		}
@@ -103,12 +103,9 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, seesCash bool, now t
 			out.Outside = &saleapi.ShiftOutside{BillCount: o.Bills, UnknownCount: o.Unknown, CashSatang: o.Cash}
 		}
 		kept, err := q.KeptOfShifts(ctx, saledb.KeptOfShiftsParams{Shop: who.Shop, Device: p.DeviceId})
-		if err != nil {
-			return err
-		}
-		devices, err := org.DeviceNames(ctx, r)
 		for _, k := range kept {
-			out.Kept = append(out.Kept, saleapi.ShiftKept{DeviceId: k.DeviceID, DeviceName: devices[k.DeviceID], Why: k.Why, Count: k.N, LastAt: k.Last.Time})
+			at := devices[k.DeviceID]
+			out.Kept = append(out.Kept, saleapi.ShiftKept{DeviceId: k.DeviceID, DeviceName: at.Name, DeviceCode: at.Code, Why: k.Why, Count: k.N, LastAt: k.Last.Time})
 		}
 		return err
 	})
@@ -120,13 +117,13 @@ func (s *Service) shift(ctx context.Context, who db.Actor, seesCash bool, id int
 		if err := db.PlanEachTime(ctx, r); err != nil {
 			return err
 		}
-		rows, err := saledb.New(r).ListShifts(ctx, saledb.ListShiftsParams{Shop: who.Shop, Event: &id, Since: everyDay[0], Until: everyDay[1], Most: 1})
+		rows, devices, err := listShifts(ctx, r, saledb.ListShiftsParams{Event: &id, Since: everyDay[0], Until: everyDay[1], Most: 1})
 		if err != nil {
 			return err
 		} else if len(rows) == 0 {
 			return errNoShift
 		}
-		all, err := readShifts(ctx, r, rows, seesCash)
+		all, err := readShifts(ctx, r, rows, devices, seesCash)
 		if err != nil {
 			return err
 		}
@@ -152,17 +149,29 @@ func (s *Service) shift(ctx context.Context, who db.Actor, seesCash bool, id int
 	return out, err
 }
 
+// listShifts is the query with the shop and the devices of r.
+func listShifts(ctx context.Context, r db.Reader, ask saledb.ListShiftsParams) ([]saledb.ListShiftsRow, map[int64]org.Device, error) {
+	devices, err := org.Devices(ctx, r)
+	if err != nil {
+		return nil, nil, err
+	}
+	ask.Shop, ask.Revoked = r.Actor().Shop, []int64{}
+	for id, one := range devices {
+		if one.IsRevoked {
+			ask.Revoked = append(ask.Revoked, id)
+		}
+	}
+	rows, err := saledb.New(r).ListShifts(ctx, ask)
+	return rows, devices, err
+}
+
 // readShifts makes shifts out of rows, in their order.
-func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, seesCash bool) ([]madeShift, error) {
+func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, devices map[int64]org.Device, seesCash bool) ([]madeShift, error) {
 	ids, all := make([]pgtype.UUID, len(rows)), make([]madeShift, len(rows))
 	for i, row := range rows {
 		ids[i] = row.ShiftID
 	}
 	events, err := saledb.New(r).EventsOfShifts(ctx, saledb.EventsOfShiftsParams{Shop: r.Actor().Shop, Shifts: ids})
-	if err != nil {
-		return nil, err
-	}
-	devices, err := org.DeviceNames(ctx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +184,8 @@ func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, s
 		}
 		all[i].arrange()
 		one := &all[i].out
-		one.Id, one.DeviceId, one.DeviceName, one.BeganAt = row.ID, row.DeviceID, devices[row.DeviceID], row.Began.Time
+		at := devices[row.DeviceID]
+		one.Id, one.DeviceId, one.DeviceName, one.DeviceCode, one.BeganAt, one.IsPassed = row.ID, row.DeviceID, at.Name, at.Code, when(row.ByClock), row.IsPassed
 		names[one.OpenedById], names[one.ClosedById] = &one.OpenedByName, &one.ClosedByName
 	}
 	if seesCash {

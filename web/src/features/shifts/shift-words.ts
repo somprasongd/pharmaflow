@@ -8,6 +8,8 @@ import { UNKNOWN } from '@/ui/unknown'
 
 export const count = (n: number) => n.toLocaleString('en-US')
 export const personOf = (id: number | null, name: string | null) => called(name) || (id === null ? UNKNOWN : `${UNKNOWN}ชื่อ (เลข ${id})`)
+/** Two devices may have one name when one of them was revoked. */
+export const deviceOf = ({ deviceName, deviceCode }: Pick<Shift, 'deviceName' | 'deviceCode'>) => `${called(deviceName) || `${UNKNOWN}ชื่อเครื่อง`} (${deviceCode})`
 
 type Words = [what: string, next: string]
 const askThem = 'ถามคนที่ใช้เครื่องนั้นตามเวลาที่บันทึก'
@@ -88,8 +90,8 @@ export const changedSince = ({ expectedSatang, netSatang, shownExpectedSatang, s
   ([['เงินที่ควรมี', shownExpectedSatang, expectedSatang], ['เงินสดสุทธิ', shownCashSatang, netSatang]] as const)
     .flatMap(([name, shown, now]) => (shown === null || now === null || shown === now ? [] : [`${name} ตอนปิดเครื่องแสดง ${satang(shown)} ตอนนี้คิดได้ ${satang(now)}`]))
 
-/** The server uses no count without an opening, or of another series. */
-export const countHelps = ({ isClosed, cash }: Shift) => !isClosed && !cash?.unsure.some(({ why }) => why === 'not_opened' || why === 'by_time')
+/** The server uses no count without an opening, or of another series, and nobody can count one that the device left behind. */
+export const countHelps = ({ isClosed, isPassed, cash }: Shift) => !isClosed && !isPassed && !cash?.unsure.some(({ why }) => why === 'not_opened' || why === 'by_time')
 
 const kinds: Record<string, string> = { open: 'เปิดรอบ', count: 'นับเงินระหว่างรอบ', cash_in: 'เงินเข้า', cash_out: 'เงินออก', close: 'ปิดรอบ' }
 export const kindOf = ({ kind }: ShiftEvent) => its(kinds, kind) ?? `${UNKNOWN}ว่าเป็นรายการใด (${called(kind)})`

@@ -10,9 +10,9 @@ import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
-import { called, satang } from '@/ui/said'
+import { satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
-import { atClose, changedSince, count, countHelps, differenceOf, floatWords, kindOf, looksOf, lookWords, notesOf, openerOf, openNote, personOf, removedWords, unsureWords } from './shift-words'
+import { atClose, changedSince, count, countHelps, deviceOf, differenceOf, floatWords, kindOf, looksOf, lookWords, notesOf, openerOf, openNote, personOf, removedWords, unsureWords } from './shift-words'
 
 type ShiftDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null }
 
@@ -28,7 +28,7 @@ export function ShiftDetails({ id, rights, onNoRight, onClose, focusAfter }: Shi
     <Dialog open onOpenChange={onClose}>
       <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[60rem]">
         <DialogHeader>
-          <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{data ? `รอบขายของ ${called(data.shift.deviceName) || UNKNOWN}` : 'รอบขาย'}</DialogTitle>
+          <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{data ? `รอบขายของ ${deviceOf(data.shift)}` : 'รอบขาย'}</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดรอบขาย">
@@ -67,6 +67,7 @@ function Whole({ shift, events }: Details) {
           {changed.length > 0 && <Notice kind="warn" title="ที่คิดได้ตอนนี้ไม่เท่ากับที่เครื่องแสดงตอนปิด"><ul className="list-disc pl-5">{changed.map((each) => <li key={each}>{each}</li>)}</ul><p>บิลหรือรายการที่มาถึงทีหลังทำให้ยอดเปลี่ยนได้ ไม่ได้แปลว่าคนปิดนับผิด</p></Notice>}
         </Part>
       )}
+      {shift.isPassed && <Notice kind="warn" title="ไม่มีคนปิดรอบนี้ และปิดที่เครื่องขายไม่ได้แล้ว">เครื่องเปิดรอบใหม่ไปแล้ว หรือถูกเพิกถอน จึงไม่มีเงินที่นับตอนปิดของรอบนี้</Notice>}
       {looks.length > 0 && <Notice kind="warn" title="มีเรื่องให้ดู"><Reasons all={looks.map(lookWords)} /></Notice>}
       <Part title="เหตุการณ์ในรอบ"><DataTable label="เหตุการณ์ในรอบ" columns={columns} rows={events.map((event, i) => ({ ...event, i }))} rowKey={({ i }) => `${i}`} /></Part>
     </>

@@ -727,7 +727,7 @@ export interface BillQueueClose {
 }
 
 /**
- * missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else too, from whatever device, and bills whose payments are not what they come to, or were rounded as no shop can. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+ * missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
  */
 export type ShiftUnsureWhy = typeof ShiftUnsureWhy[keyof typeof ShiftUnsureWhy];
 
@@ -749,7 +749,7 @@ export const ShiftUnsureWhy = {
 } as const;
 
 export interface ShiftUnsure {
-  /** missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else too, from whatever device, and bills whose payments are not what they come to, or were rounded as no shop can. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0 */
+  /** missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0 */
   why: ShiftUnsureWhy;
   count: number;
 }
@@ -807,15 +807,22 @@ export interface ShiftCash {
 }
 
 /**
- * Null is not known. Times are by the clock of the device, apart from beganAt
+ * Null is not known. Times are by the clock of the device
  */
 export interface Shift {
   id: number;
   deviceId: number;
   deviceName: string;
-  /** What the order and the dates go by: openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it, or when that came if its clock cannot be right */
-  beganAt: string;
+  /** Two devices may have one name when one of them was revoked, but never one code */
+  deviceCode: string;
+  /**
+     * openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it. The order and the dates go by it. Null: its clock cannot be right, and they go by when it came
+     * @nullable
+     */
+  beganAt: string | null;
   isClosed: boolean;
+  /** Nobody closed it and nobody can any more: the device opened another one after it, or was revoked */
+  isPassed: boolean;
   /** @nullable */
   openedAt: string | null;
   /** @nullable */
@@ -864,6 +871,7 @@ export interface ShiftOutside {
 export interface ShiftKept {
   deviceId: number;
   deviceName: string;
+  deviceCode: string;
   /** unreadable, or other_content: its eventId or seq was used for something else */
   why: string;
   count: number;
@@ -2166,6 +2174,20 @@ export interface ProductSuspend {
   reason: string;
 }
 
+export interface PendingItem {
+  /** What it is about */
+  title: string;
+  /** In Thai, such as who began it */
+  detail: string;
+  /**
+     * Null: not known
+     * @nullable
+     */
+  since: string | null;
+  /** As of PendingWork */
+  openAt: string;
+}
+
 export interface PendingWork {
   /** Such as product.waiting. A later version has more */
   kind: string;
@@ -2180,6 +2202,8 @@ export interface PendingWork {
   count: number | null;
   /** The page of the web app where it is done, with the filters of GET /api/products when it is the list of products. That list may show more than what is counted */
   openAt: string;
+  /** The first 20 of them, those that wait longest first. Not there: this kind is only counted */
+  items?: PendingItem[];
 }
 
 export interface ProductVersion {

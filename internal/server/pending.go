@@ -1,11 +1,16 @@
 package server
 
 import (
+	"context"
+	"fmt"
+	"time"
+
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase"
 	"github.com/somprasongd/pharmaflow/internal/modules/report"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
 // pending is every kind of pending work and who counts it. A module that has something to do adds it here.
@@ -32,4 +37,18 @@ var pending = []report.Source{
 		Needs: []org.Right{org.PriceOnReceipt}, Count: purchase.CountProposals},
 	{Kind: "bill.to_check", Title: "บิลที่รอคนตรวจ", OpenAt: "/sale/bill-queue",
 		Needs: []org.Right{org.Refund}, Count: sale.CountToClose},
+	{Kind: "shift.not_closed", Title: "รอบขายที่เปิดค้างมาตั้งแต่ก่อนวันนี้ นับเงินแล้วปิดรอบที่เครื่องขายนั้น", OpenAt: "/sale/shifts?closed=false",
+		AnyOf: []org.Right{org.Sell, org.ManageCash}, List: shifts(false)}, // either may close one
+	{Kind: "shift.passed", Title: "รอบขายเก่าที่ไม่มีคนปิด และปิดที่เครื่องขายไม่ได้แล้ว", OpenAt: "/sale/shifts?closed=false",
+		Needs: []org.Right{org.ManageCash}, List: shifts(true)},
+}
+
+func shifts(passed bool) func(context.Context, db.Reader) ([]report.Item, int64, error) {
+	return func(ctx context.Context, r db.Reader) (items []report.Item, n int64, err error) {
+		all, n, err := sale.OpenShifts(ctx, r, passed, time.Now())
+		for _, one := range all {
+			items = append(items, report.Item{Title: one.Device, Detail: one.Opener, Since: one.Since, OpenAt: fmt.Sprintf("/sale/shifts?shift=%d", one.ID)})
+		}
+		return items, n, err
+	}
 }
