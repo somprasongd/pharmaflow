@@ -166,6 +166,7 @@ export function Samples() {
           <Button variant="outline" size="sm">แก้</Button>
           <FileButton variant="outline" accept="image/png" onPick={() => {}}>เลือกไฟล์</FileButton>
           <IconButton label="พิมพ์ฉลาก"><Printer /></IconButton>
+          <IconButton label="เอาออก" shortcut="Alt+X"><X /></IconButton>
           <Button disabledReason="ยังมีบิลพักอยู่ 2 ใบ">ปิดรอบขาย</Button>
           <span className="samples-bar on-plum"><IconButton label="ปุ่มบนแถบบน" onBar><Printer /></IconButton></span>
         </section>

@@ -51,7 +51,8 @@ export function useScans(search: RefObject<HTMLInputElement | null>, isCovered: 
       if (field && !isInSearch) put(field, last.before)
       if (search.current) put(search.current, '')
       // What somebody typed there counts first. The field reads it when it loses the focus.
-      if (field && !isInSearch && !isCovered()) search.current?.focus()
+      // Out of a list too: the next arrow is for the lines of the bill, and would change it.
+      if ((field || target instanceof HTMLSelectElement) && !isInSearch && !isCovered()) search.current?.focus()
       onScan(last.text, before)
     }
     document.addEventListener('keydown', onKeyDown, true)
