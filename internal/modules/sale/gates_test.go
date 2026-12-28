@@ -1,0 +1,302 @@
+package sale
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+)
+
+// gateCases is test/cases/sale-gates.json, which the terminal has to give the same answers to. The file says what each field is. What
+// the server does not go by is only named here, so that a new field is not left out in silence.
+type gateCases struct {
+	About    []string
+	People   map[string]json.RawMessage
+	Products map[string]struct {
+		Kind, Class                                     json.RawMessage // null is an answer, and nothing is not
+		Waits, LikeDrug, Ingredient, NoPrice            *bool
+		Stock, Expired, Held, Cost, Pack, NoDay, BadDay *int64
+	}
+	Bills []gateCase
+}
+
+type gateCase struct {
+	Name  string
+	Lines []struct {
+		Product  string
+		Quantity *int32
+		Price    *int64
+		NewLot   *int
+	}
+	Discount                                             *Discount
+	Want, Left                                           []string
+	Seller, OnDuty, Shift, PinMinutes, SeesCost, Ceiling json.RawMessage
+	Receiver, Buyer, ForAnother, Answers, Approved       json.RawMessage
+}
+
+func readGateCases(file []byte) (in gateCases, err error) {
+	from := json.NewDecoder(bytes.NewReader(file))
+	from.DisallowUnknownFields()
+	if err := from.Decode(&in); err != nil {
+		return in, err
+	}
+	for name, p := range in.Products {
+		if len(p.Kind) == 0 || len(p.Class) == 0 {
+			return in, fmt.Errorf("%s does not say what it is", name)
+		}
+	}
+	for _, b := range in.Bills {
+		if len(b.Lines) == 0 || len(b.Want) == 0 {
+			return in, errors.New("no cases")
+		}
+		for _, l := range b.Lines {
+			if _, isThere := in.Products[l.Product]; !isThere || l.Quantity == nil {
+				return in, errors.New("a line of a product that is not there, or without a quantity")
+			}
+		}
+		if _, err := wanted(b.Want); err != nil {
+			return in, err
+		}
+	}
+	if len(in.Bills) == 0 {
+		return in, errors.New("no cases")
+	}
+	return in, nil
+}
+
+var (
+	// sameAs are the words of the server for what the terminal finds.
+	sameAs = map[string]string{"kind_unknown": "kind_unknown", "named_like_drug": "named_like_drug", "waits_for_pharmacist": "not_confirmed", "class_unknown": "legal_class_unknown", "class_without_rule": "class_without_rule", "no_total": NoTotal}
+	// notHere is what the server does not say, and why.
+	notHere = map[string][]string{
+		"no bill says it, so each would wait for people (S62)":  {"shift_closed", "shift_unknown", "nobody_on_duty", "nobody_in_charge_on_duty", "duty_unknown", "needs_pharmacist", "pin_too_old", "history_incomplete", "no_receiver", "no_buyer"},
+		"of the lots that were taken, in S42":                   {"short", "short_some_expired", "short_some_lot_wrong", "short_some_held", "new_lot_expired", "lot_day_unknown"},
+		"of the cost and who gave the discount, in S30 and S31": {"below_cost", "cost_unknown", "over_ceiling", "bill_over_ceiling", "normal_unknown"},
+	}
+	finding = regexp.MustCompile(`^\d+ (?:blocked|unknown|warning) (\w+)(?:, line ([\d ]+))?(.*)$`)
+)
+
+// wanted says in the words of the server what the terminal finds, each with its line, and then the gates that are not built.
+func wanted(all []string) (out []string, err error) {
+	built := "all built"
+	for _, one := range all {
+		if one == "nothing found" || strings.HasPrefix(one, "not built ") {
+			if one != "nothing found" && !strings.HasSuffix(one, ", only told") {
+				built = one
+			}
+			continue
+		}
+		its := finding.FindStringSubmatch(one)
+		if its == nil {
+			return nil, fmt.Errorf("%q says nothing that is known", one)
+		}
+		why, isSame := sameAs[its[1]]
+		isLeftOut := false
+		for _, words := range notHere {
+			isLeftOut = isLeftOut || slices.Contains(words, its[1])
+		}
+		switch {
+		case isLeftOut && !strings.Contains(its[3], "by nobody"):
+		case !isSame:
+			return nil, fmt.Errorf("%q is by nobody, or is new, and the server does not look for it", one)
+		case why == NoTotal: // the server says it of the bill, and of each line why
+			out = append(out, "0:"+why)
+		default:
+			for _, line := range strings.Fields(its[2]) {
+				out = append(out, line+":"+why)
+			}
+		}
+	}
+	slices.Sort(out)
+	return append(out, built), nil
+}
+
+// gatesIn is the same of what the server says.
+func gatesIn(reasons string) (out []string) {
+	gates := []int{}
+	for _, one := range strings.Fields(reasons) {
+		_, why, _ := strings.Cut(one, ":")
+		for _, row := range notBuilt {
+			if row.why == why {
+				gates = append(gates, row.gates...)
+			}
+		}
+		for _, its := range sameAs {
+			if its == why {
+				out = append(out, one)
+			}
+		}
+	}
+	slices.Sort(out)
+	slices.Sort(gates)
+	gates = slices.Compact(gates)
+	runs := []string{}
+	for i := 0; i < len(gates); {
+		last := i
+		for last+1 < len(gates) && gates[last+1] == gates[last]+1 {
+			last++
+		}
+		if run := fmt.Sprint(gates[i]); last > i {
+			runs = append(runs, fmt.Sprint(run, "-", gates[last]))
+		} else {
+			runs = append(runs, run)
+		}
+		i = last + 1
+	}
+	if len(runs) == 0 {
+		return append(out, "all built")
+	}
+	return append(out, "not built "+strings.Join(runs, ", "))
+}
+
+func TestGateCasesThatTheTerminalHasToo(t *testing.T) {
+	file, err := os.ReadFile("../../../test/cases/sale-gates.json") // whole, so that the gate sees that only this file is read
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := readGateCases(file)
+	if err != nil {
+		t.Fatalf("BIL-01/S60 %v", err)
+	}
+	s := setup(t)
+	// The database cannot hold two of these as they are here. "Look at the registration" is no class, and what has the name of a drug has a kind.
+	s.run(t, "alter table catalog.product drop constraint product_named_like_drug, drop constraint product_needs_class; insert into drugref.legal_class (code, name_th, rank) values ('special', 'สมมติ', 98), ('narcotic2', 'สมมติ', 99) on conflict do nothing")
+	if err := dbtest.Exec(t, s.pool, `with p as (insert into catalog.product (organization_id, trade_name, kind, kind_by, kind_at, legal_class, needs_pharmacist, named_like_drug, has_ingredient, updated_at)
+			select 1, name, is_of->>'kind', case when is_of->>'kind' is not null then 1 end, case when is_of->>'kind' is not null then timestamptz '2026-01-01Z' end, nullif(is_of->>'class', 'unknown'), coalesce((is_of->>'waits')::boolean, false),
+				coalesce((is_of->>'likeDrug')::boolean, false), (is_of->>'ingredient')::boolean, '2026-01-01Z' from jsonb_each($1::jsonb->'products') _ (name, is_of) returning id, trade_name),
+		u as (insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) select 1, id, 'ชิ้น', 1, true from p returning id, product_id),
+		here as (insert into catalog.shop_product (shop_id, product_id, created_at, updated_at) select 1, id, '2026-01-01Z', '2026-01-01Z' from p)
+		insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_at, created_by) select 1, u.id, 'retail', 1, 10000, '2026-01-01Z', '2026-01-01Z', 1
+			from u join p on p.id = u.product_id where $1::jsonb->'products'->p.trade_name->'noPrice' is null`, string(file)); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string][2]int64{}
+	if err := json.Unmarshal([]byte(s.rows(t, "select json_object_agg(p.trade_name, array[p.id, u.id])::text from catalog.product p join catalog.product_unit u on u.product_id = p.id where p.id > 2")), &ids); err != nil || len(ids) != len(all.Products) {
+		t.Fatal(err, ids)
+	}
+	for i, one := range all.Bills {
+		b := sold()
+		for _, l := range one.Lines {
+			line := Line{Product: ids[l.Product][0], Name: l.Product, Unit: ids[l.Product][1], UnitName: "ชิ้น", Factor: 1, Qty: *l.Quantity, Override: l.Price}
+			if l.Price != nil {
+				line.OverrideBy = b.Seller
+			}
+			b.Lines = append(b.Lines, line)
+		}
+		if b.Discount = one.Discount; b.Discount != nil {
+			b.Discount.By = b.Seller
+		}
+		want, _ := wanted(one.Want) // which readGateCases asked too
+		equal(t, "BIL-01/S60 BIL-01/S63 "+one.Name, strings.Join(gatesIn(s.everything(t, byte(i+1), b)), " "), strings.Join(want, " "))
+	}
+	equal(t, "BIL-01/S60 each is there", s.rows(t, "select count(*)::text from sale.sale"), fmt.Sprint(len(all.Bills)))
+}
+
+func TestGateCasesThatSayNothing(t *testing.T) {
+	const right = `{"products": {"x": {"kind": null, "class": null}}, "bills": [{"name": "x", "lines": [{"product": "x", "quantity": 1}], "want": ["2 unknown class_without_rule, line 1, by nobody", "11 warning short, line 1, by seller"]}]}`
+	if _, err := readGateCases([]byte(right)); err != nil {
+		t.Fatalf("BIL-01/S60 %v", err)
+	}
+	for _, change := range [][2]string{{right, ""}, {right, "{}"}, {`"kind": null, `, ""}, {`, "class": null`, ""}, {`"class"`, `"legalClass"`}, {`"product": "x"`, `"product": "y"`}, {`, "quantity": 1`, ""}, {`{"product": "x", "quantity": 1}`, ""}, {`"name"`, `"note"`},
+		{"class_without_rule", "made_up"}, {"warning short, line 1, by seller", "unknown short, line 1, by nobody"}, {"11 warning short, line 1, by seller", "short"}} {
+		if wrong := strings.Replace(right, change[0], change[1], 1); wrong == right {
+			t.Fatalf("BIL-01/S60 %q is not there", change[0])
+		} else if _, err := readGateCases([]byte(wrong)); err == nil {
+			t.Errorf("BIL-01/S60 %s is taken for cases", wrong)
+		}
+	}
+}
+
+func TestGatesThatNobodyBuilt(t *testing.T) {
+	code, err := os.ReadFile("../../../packages/rules/src/gates/not-built.ts") // whole, so that the gate sees that only this file is read
+	if err != nil {
+		t.Fatal(err)
+	}
+	there := []string{}
+	for _, row := range regexp.MustCompile(`(?m)^  \[\[([\d, ]+)\], \w+\],$|\bone\((\d+), \[\]\)`).FindAllSubmatch(code, -1) {
+		there = append(there, string(row[1])+string(row[2]))
+	}
+	here := []string{}
+	for _, row := range notBuilt {
+		here = append(here, strings.Trim(strings.ReplaceAll(fmt.Sprint(row.gates), " ", ", "), "[]"))
+	}
+	equal(t, "BIL-01/S63 the terminal has other gates without rules than gates.go", strings.Join(there, "; "), strings.Join(append(here, fmt.Sprint(onCredit)), "; "))
+}
+
+// everything is what reasons gives, and the gates too.
+func (s shop) everything(t *testing.T, event byte, b Bill) (all string) {
+	t.Helper()
+	var is Recorded
+	if text := s.record(t, till, event, b); json.Unmarshal([]byte(text), &is) != nil {
+		return text
+	}
+	for _, c := range is.Checks {
+		if c.Why != "short" && c.Why != NumberUsed {
+			all += fmt.Sprintf("%d:%s ", c.Line, c.Why)
+		}
+	}
+	return all
+}
+
+func TestGatesOfABill(t *testing.T) {
+	s := setup(t)
+	s.run(t, more+"; insert into drugref.legal_class (code, name_th, rank) values ('special', 'สมมติ', 98) on conflict do nothing")
+	stranger := soaps(1, 1000) // in the unit of a drug
+	stranger.Unit = 2
+	stray := pieces(1, 1) // a drug in the unit of something else
+	stray.Unit = 3
+	unknown := with(sold(box()), func(b *Bill) { b.SoldAt, b.Seller = "x", new(int64(99)) })
+	const drug, controlled = "1:history_unchecked 1:drug_rules_unchecked ", "1:history_unchecked 1:limit_unchecked 1:drug_rules_unchecked "
+	for i, one := range []struct {
+		what, sql string
+		bill      Bill
+		want      string
+	}{
+		{"BIL-01/S61 a dangerous drug", "", sold(box()), controlled},
+		{"BIL-01/S61 only its line", "", sold(box(), soaps(1, 1000)), controlled},
+		{"BIL-01/S62 nothing that may be a drug", "", sold(soaps(1, 1000)), ""},
+		{"BIL-01/S64 nobody knows when", "", unknown, "0:sold_at_wrong "},
+		{"BIL-01/S64 nobody knows the product", "", sold(pieces(9, 1)), "1:product_unknown 0:no_total "},
+		{"BIL-01/S62 a supplement", "update catalog.product set kind = 'supplement' where id = 2", sold(soaps(1, 1000)), ""},
+		{"BIL-01/S61 a supplement beside a drug", "", sold(box(), soaps(1, 1000)), "1:history_unchecked 2:history_unchecked 1:limit_unchecked 1:drug_rules_unchecked "},
+		{"BIL-01/S63 beside a drug, a supplement that has no ingredient", "update catalog.product set has_ingredient = false where id = 2", sold(box(), soaps(1, 1000)), controlled},
+		{"BIL-01/S63 beside a drug, something else that has one", "update catalog.product set kind = 'cosmetic', has_ingredient = true where id = 2", sold(box(), soaps(1, 1000)), "1:history_unchecked 2:history_unchecked 1:limit_unchecked 1:drug_rules_unchecked "},
+		{"BIL-01/S62 and that alone", "", sold(soaps(1, 1000)), ""},
+		{"BIL-01/S61 BIL-01/S64 beside what nobody knows, which may be a drug", "", sold(pieces(9, 1), soaps(1, 1000)), "1:product_unknown 0:no_total 2:history_unchecked "},
+		{"BIL-01/S61 BIL-01/S64 beside a drug that somebody saved since", "update catalog.product set updated_at = '2026-06-02Z' where id = 1", sold(box(), soaps(1, 1000)), "1:product_changed 0:no_total 2:history_unchecked "},
+		{"BIL-01/S64 that drug in the unit of something else", "", sold(stray), "1:unit_other 1:product_changed 0:no_total "},
+		{"BIL-01/S64 a drug that waits for a pharmacist, in such a unit", "update catalog.product set updated_at = '2026-01-01Z', needs_pharmacist = true where id = 1", sold(stray), "1:unit_other 1:not_confirmed 0:no_total 1:prescription_unchecked " + controlled},
+		{"BIL-01/S61 a herbal", "update catalog.product set kind = 'herbal' where id = 2; update catalog.product set needs_pharmacist = false where id = 1", sold(soaps(1, 1000)), "1:history_unchecked "},
+		{"BIL-01/S64 a herbal in the unit of a drug", "", sold(stranger), "1:unit_other 0:no_total 1:history_unchecked "},
+		{"BIL-01/S61 a specially controlled drug", "update catalog.product set legal_class = 'special' where id = 1", sold(box()), "1:prescription_unchecked " + controlled},
+		{"BIL-01/S61 a general drug", "update catalog.product set legal_class = 'general' where id = 1", sold(box()), drug},
+		{"BIL-01/S64 the shop keeps it in another place since", "update catalog.shop_product set updated_at = '2026-06-02Z' where product_id = 1", sold(box()), "1:product_changed " + drug},
+		{"BIL-01/S64 so with what waits for a pharmacist", "update catalog.product set needs_pharmacist = true where id = 1", sold(box()), "1:product_changed 1:not_confirmed 1:prescription_unchecked " + controlled},
+		{"BIL-01/S64 the shop suspended it since, or before", "update catalog.shop_product set suspended = true, suspended_reason = 'เหตุสมมติ' where product_id = 1", sold(box()), "1:product_changed 1:not_confirmed 1:prescription_unchecked " + controlled},
+		{"BIL-01/S64 somebody saved the product since", "update catalog.product set updated_at = '2026-06-02Z' where id = 1", sold(box()), "1:product_changed 0:no_total "},
+		{"BIL-01/S64 the comparison fails", "revoke select on catalog.product_price from pharmaflow_app", sold(box()), "0:check_failed "},
+	} {
+		if one.sql != "" {
+			s.run(t, one.sql)
+		}
+		equal(t, one.what, s.everything(t, byte(i+1), one.bill), one.want)
+	}
+	equal(t, "BIL-01/S61 every bill is there, and asked for its goods", s.rows(t, "select concat_ws(' ', count(distinct l.sale_id), count(*) filter (where c.why is null)) from sale.sale_line l left join sale.sale_check c on c.line_id = l.id and c.why = 'short'"), "23 2")
+}
+
+func TestGatesSayNothingOfCosts(t *testing.T) {
+	s := setup(t)
+	s.run(t, more)
+	before := s.everything(t, 1, sold(pieces(1, 1)))
+	s.receive(t, 1, 1, 5, new("2099-12-31"), new(int64(50_000)))
+	s.run(t, "update stock.lot set created_at = '2026-01-01Z'")
+	equal(t, "BIL-01/S61 the same for a drug that cost more than it brought in", s.everything(t, 2, sold(pieces(1, 1))), before)
+	equal(t, "BIL-01/S61 which is only for who may see costs", s.rows(t, "select string_agg(sale_id::text, ' ') from sale.sale_check where why = 'below_cost'"), "2")
+}

@@ -218,16 +218,13 @@ const atTime = `-- name: AtTime :one
 select h.name, h.address_short, h.tax_address, h.phone, h.license_no, h.tax_branch, e.name as legal_name, e.tax_id, e.vat_registered, e.vat_rate,
   coalesce(greatest(h.updated_at, e.updated_at) > $1::timestamptz, false)::boolean as is_shop_changed,
   array(select o.key from org.shop_option o where o.shop_id = h.id and o.enabled)::text[] as open,
-  exists (select from org.shop_option o where o.shop_id = h.id and o.key = any ($2::text[]) and o.switched_at > $1::timestamptz) as is_topic_changed,
-  array(select p.role from org.staff_shop p join org.staff s on s.id = p.staff_id where p.shop_id = h.id and s.id = $3::bigint and s.active
-    and greatest(s.updated_at, p.updated_at) <= $1::timestamptz and (p.valid_until is null or p.valid_until >= ($1::timestamptz at time zone 'Asia/Bangkok')::date))::text[] as roles
+  exists (select from org.shop_option o where o.shop_id = h.id and o.key = any ($2::text[]) and o.switched_at > $1::timestamptz) as is_topic_changed
 from org.shop h join org.legal_entity e on e.id = h.legal_entity_id where h.id = org.shop()
 `
 
 type AtTimeParams struct {
 	At     pgtype.Timestamptz
 	Topics []string
-	Staff  *int64
 }
 
 type AtTimeRow struct {
@@ -244,13 +241,12 @@ type AtTimeRow struct {
 	IsShopChanged  bool
 	Open           []string
 	IsTopicChanged bool
-	Roles          []string
 }
 
 // What this shop knows of a time that is over. Only the last change of each thing has a time: one that changed since is
-// said to be changed, and what it was is not known. roles: of one person at that time, none also when that is not known.
+// said to be changed, and what it was is not known.
 func (q *Queries) AtTime(ctx context.Context, arg AtTimeParams) (AtTimeRow, error) {
-	row := q.db.QueryRow(ctx, atTime, arg.At, arg.Topics, arg.Staff)
+	row := q.db.QueryRow(ctx, atTime, arg.At, arg.Topics)
 	var i AtTimeRow
 	err := row.Scan(
 		&i.Name,
@@ -266,7 +262,6 @@ func (q *Queries) AtTime(ctx context.Context, arg AtTimeParams) (AtTimeRow, erro
 		&i.IsShopChanged,
 		&i.Open,
 		&i.IsTopicChanged,
-		&i.Roles,
 	)
 	return i, err
 }

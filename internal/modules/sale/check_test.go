@@ -94,6 +94,9 @@ func (s shop) reasons(t *testing.T, event byte, b Bill) (all string) {
 		return text
 	}
 	for _, c := range is.Checks {
+		if slices.ContainsFunc(notBuilt, func(g gatesWithoutRules) bool { return g.why == c.Why }) {
+			continue // everything in gates_test.go has these
+		}
 		if c.Why != "short" && c.Why != NumberUsed {
 			all += fmt.Sprintf("%d:%s ", c.Line, c.Why)
 		}
