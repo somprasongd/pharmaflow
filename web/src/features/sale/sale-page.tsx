@@ -20,6 +20,8 @@ import { useScans } from './use-scans'
 export interface SalePageProps extends SaleInput {
   /** A bill of this many lines is not here any more: the page went away, or it waited in bills and was of another shop or device. */
   onGone?: (lines: number) => void
+  /** How many lines are in the cart, each time that it is another number, and 0 when this page goes. */
+  onLines?: (lines: number) => void
   /** Opens the page to pay on, over this one and under the lock: it goes with the lock, or the next person would pay as the one before.
    *  End it with sold as soon as the bill is kept, also when both pages are gone by then, and give another billId. End it with back, or let it
    *  fail, when nothing was sold, so also when the page to pay on goes away. The bill waits for that end: it is not changed and not paid
@@ -28,7 +30,7 @@ export interface SalePageProps extends SaleInput {
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onPay, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -67,6 +69,9 @@ export function SalePage({ onGone, onPay, ...props }: SalePageProps) {
     const gone = bills.keep({ shopId, deviceId }, { cart, names })
     if (gone) tellLost(gone)
   }, [bills, shopId, deviceId, cart, names])
+  const tellLines = useEffectEvent((lines: number) => onLines?.(lines))
+  const { length } = cart.lines
+  useEffect(() => { tellLines(length); return () => tellLines(0) }, [length])
   const tellGone = useEffectEvent(() => { if (cart.lines.length) onGone?.(cart.lines.length) })
   useEffect(() => () => tellGone(), [])
 

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useEffect, useEffectEvent, useReducer, useState } from 'react'
+import { useEffect, useEffectEvent, useReducer, useRef, useState } from 'react'
 import { saleClock, thaiDay } from '@/local/clock'
 import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore } from '@/local/sale-store'
@@ -7,6 +7,7 @@ import { keepSeries, type Numbers } from '@/local/series-pull'
 import { seriesStore } from '@/local/series-store'
 import { openStore } from '@/local/store'
 import { Button, IconButton } from '@/ui/button'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDate } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
@@ -39,6 +40,22 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
     return () => { stop(); stopSeries(); clearInterval(timer); clearTimeout(late); opened.db.close() }
   }, [clock, shopId, deviceCode])
   return { held, clock, isHeard, isLate, look }
+}
+
+/** With something in the cart, whoever presses is asked first, and the browser asks before it loads or closes the page for another reason. */
+function useReload(lines: number) {
+  const [isAsking, setAsking] = useState(false)
+  // Or it would open by itself with the next bill.
+  if (isAsking && !lines) setAsking(false)
+  const isSure = useRef(false)
+  useEffect(() => {
+    if (!lines) return
+    const stop = (event: Event) => { if (!isSure.current) event.preventDefault() }
+    addEventListener('beforeunload', stop)
+    return () => removeEventListener('beforeunload', stop)
+  }, [lines])
+  const dialog = isAsking && <ConfirmDialog title="โหลดหน้าใหม่แล้วของในตะกร้าจะหาย" description={`มีของ ${lines.toLocaleString('en-US')} รายการที่ยังไม่ได้ขาย จดไว้ก่อน แล้วใส่ใหม่หลังโหลดเสร็จ`} confirm="ทิ้งของในตะกร้าแล้วโหลดใหม่" cancel="กลับไปที่ตะกร้า" onConfirm={() => { isSure.current = true; location.reload() }} onCancel={() => setAsking(false)} />
+  return { reload: lines ? () => setAsking(true) : () => location.reload(), dialog }
 }
 
 const lostBill = 'บิลที่ขายค้างอยู่เริ่มใหม่'
@@ -74,24 +91,28 @@ function Till({ shopId, deviceCode, onNumbers, onAsk, onGone, ...sale }: TillPag
   const { held, clock, isHeard, isLate, look } = useSaleData(shopId, deviceCode, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
-  const notes = set ? notesOf(held, clock) : []
+  const [lines, setLines] = useState(0)
+  const { reload, dialog } = useReload(lines)
+  const mayOpen = isHeard || isSure
+  const notes = set ? notesOf(held, clock, !mayOpen) : []
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* How long it has been changes all the time, so only the titles are read out. */}
       <p role="status" className="sr-only">{notes.map(({ title }) => title).join(' · ')}</p>
-      {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} />)}</div>}
+      {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} /></div>
-          : isHeard || isSure ? <SalePage key={set.deviceId} {...sale} onGone={onGone} set={set} shop={shop} clock={clock} />
+        {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
+          : mayOpen ? <SalePage key={set.deviceId} {...sale} onGone={onGone} onLines={setLines} set={set} shop={shop} clock={clock} />
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(day) => { if (isDay(clock.peek(), day, set.serverTime)) setSure(true); else look() }} />}
       </div>
+      {dialog}
     </div>
   )
 }
 
-function ToldNotice({ told: { kind, title, text, can }, quiet, onAsk }: { told: Told; quiet?: boolean; onAsk: () => void }) {
+function ToldNotice({ told: { kind, title, text, can }, quiet, onAsk, onLoad }: { told: Told; quiet?: boolean; onAsk: () => void; onLoad: () => void }) {
   return (
-    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={can === 'load' ? () => location.reload() : onAsk}>{can === 'load' ? 'โหลดหน้าใหม่' : 'ลองใหม่'}</Button>}>
+    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={can === 'load' ? onLoad : onAsk}>{can === 'load' ? 'โหลดหน้าใหม่' : 'ลองใหม่'}</Button>}>
       <p className="wrap-anywhere">{text}</p>
     </Notice>
   )
