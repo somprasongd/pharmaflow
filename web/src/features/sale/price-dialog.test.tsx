@@ -1,0 +1,251 @@
+// @vitest-environment happy-dom
+import { act, type ComponentProps } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { clock, codeOf, demoPin, drug, goods, lot, people, pharmacy, priced, setOf, staffName, thing, withDrug } from '@/samples/sale'
+import { choose, click, find, mount, pass, press, scan } from '@/ui/testing'
+import { SalePage } from './sale-page'
+
+// Every name, price and number is made up (samples/sale.tsx). 1 costs 45.00 for one, and 11 100.00, or 80.00 from 3 on.
+// People: 1 helps and may give nothing, 2 owns the shop, 3 is a pharmacist and may give 10%.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+afterEach(() => { vi.useRealTimers() })
+
+type Props = ComponentProps<typeof SalePage>
+const all = setOf([...goods, ...priced], [...setOf().lots, lot(11, 11), lot(12, 12)])
+const [helper, owner, pharmacist] = people as [Props['person'], Props['person'], Props['person']]
+const page = (more: Partial<Props> = {}) => <SalePage set={all} shop={pharmacy} person={owner} clock={clock} billId="bill-1" staffName={staffName} {...more} />
+const opened = (settings: object, products = [drug]) => ({ ...withDrug(), products, settings: { ...withDrug().settings, ...settings } })
+
+const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent?.startsWith(name) || each.getAttribute('aria-label')?.startsWith(name))!
+const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? ''
+const field = (label: string) => [...document.querySelectorAll('label')].find((each) => each.textContent?.startsWith(label))?.control as HTMLInputElement
+const [newPrice, off] = [() => field('ราคาใหม่ต่อ'), () => field('หรือลดทั้งบรรทัด')]
+const percent = () => [...document.querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === '%')!
+const line = (i = 0) => document.querySelectorAll('ul[aria-label=ตะกร้า] > li')[i]?.textContent ?? ''
+const total = () => find('[aria-label=ต้องชำระ]').lastChild!.textContent
+const quantity = () => find<HTMLInputElement>('ul[aria-label=ตะกร้า] input')
+const text = () => document.body.textContent
+const open = async (i = 0) => { await click([...document.querySelectorAll<HTMLElement>('[aria-label^="แก้ราคาหรือส่วนลด"]')][i]!); await pass(20) }
+const use = async () => { await click(button('ใช้ราคานี้')); await pass(20) }
+/** Of a line: opens, types and uses. */
+const give = async (to: () => HTMLInputElement, typed: string, i = 0) => { await open(i); await choose(to(), typed); await use() }
+
+test('POS-02/S83 the price, the line and the bill are there before anybody takes them, and so they are after', async () => {
+  await mount(page())
+  for (const id of [1, 1, 1, 3]) await scan(codeOf(id))
+  await open()
+  expect(document.activeElement).toBe(newPrice())
+  expect(dialog()).toContain('ราคาปกติ 45.00 ต่อแผง')
+  await choose(newPrice(), '40')
+  expect(dialog()).toMatch(/ราคาปกติของบรรทัด135\.00ราคาใหม่ต่อแผง40\.00ราคาใหม่ของบรรทัด120\.00ลดไป15\.00ยอดของบิล165\.00/)
+  expect(total()).toBe('180.00')
+  await press('Enter')
+  await pass(20)
+  expect([dialog(), total(), document.activeElement]).toEqual(['', '165.00', find('[role=combobox]')])
+  expect(line()).toContain('ราคา 40.00 ต่อ 1 แผง · ราคาปกติของบรรทัด 135.00')
+  // 10.00 off 3 of them cannot be shared, so it is less, and is said.
+  await open()
+  await choose(off(), '10')
+  expect([newPrice().value, dialog().match(/ราคาใหม่ของบรรทัด.*?ลดไป[\d.]+/)?.[0]]).toEqual(['', 'ราคาใหม่ของบรรทัด125.01ลดไป9.99'])
+  await click(percent())
+  expect(dialog()).toContain('ราคาใหม่ของบรรทัด121.50ลดไป13.50ยอดของบิล166.50')
+  await use()
+  expect([line().includes('ลด 10%'), total()]).toEqual([true, '166.50'])
+  await open()
+  await choose(newPrice(), '1')
+  await press('Escape')
+  await pass(20)
+  expect([dialog(), total(), document.activeElement]).toEqual(['', '166.50', find('[role=combobox]')])
+})
+
+test('POS-02/S84 what is no price or discount is not taken, and says why', async () => {
+  await mount(page())
+  for (let n = 0; n < 3; n++) await scan(codeOf(1))
+  await open()
+  const refused = async (to: () => HTMLInputElement, typed: string, why: string) => {
+    await choose(to(), typed)
+    await use()
+    expect([dialog().includes(why), total()], `${typed} ${why}`).toEqual([true, '135.00'])
+  }
+  for (const typed of ['abc', '1.234', '-5', '1e3', '4,5']) await refused(newPrice, typed, 'ใส่เป็นตัวเลข ทศนิยมไม่เกินสองตำแหน่ง')
+  await refused(newPrice, '0', 'ต้องมากกว่า 0')
+  await refused(newPrice, '', 'ใส่ราคาใหม่ หรือส่วนลด อย่างใดอย่างหนึ่ง')
+  await refused(newPrice, '45', 'เท่ากับราคาปกติ')
+  for (const typed of ['135', '200']) await refused(off, typed, 'ต้องน้อยกว่ายอดของบรรทัด 135.00')
+  await refused(off, '0.02', 'น้อยเกินไป')
+  await click(percent())
+  await refused(off, '100', 'ร้อยละต้องน้อยกว่า 100')
+  await choose(newPrice(), '๔๐.๕')
+  await use()
+  expect(total()).toBe('121.50')
+  await give(newPrice, '1,000')
+  expect(total()).toBe('3,000.00')
+})
+test('POS-02/S84 S86 without a normal price nothing can be taken off, and a price waits for somebody', async () => {
+  await mount(page())
+  await scan(codeOf(2))
+  await open()
+  await choose(off(), '5')
+  expect(dialog()).toContain('ไม่ทราบราคาปกติ จึงคิดส่วนลดไม่ได้')
+  await choose(newPrice(), '30')
+  expect(dialog()).toContain('ไม่ทราบราคาปกติ ต้องมีคนยืนยันก่อนรับเงิน')
+  await use()
+  expect([total(), line().includes('ต้องให้เจ้าของหรือเภสัชกรยืนยัน')]).toEqual(['30.00', true])
+})
+
+test('POS-02/S85 the dialog says what whoever sells may give', async () => {
+  for (const [person, words] of [[helper, 'ไม่เกิน 0%'], [pharmacist, 'ไม่เกิน 10%'], [owner, 'ไม่จำกัด']] as const) {
+    const show = await mount(page({ person }))
+    await scan(codeOf(1))
+    await open()
+    expect(dialog()).toContain(words)
+    await show(null)
+  }
+})
+
+test('POS-02/S86 more than the seller may give is taken, and says at once who has to approve it', async () => {
+  await mount(page({ person: pharmacist, checkPin: demoPin, shop: { ...pharmacy, staff: pharmacy.staff!.map((each) => ({ ...each, mayExceedDiscount: each.id === 2 })) } }))
+  await scan(codeOf(1))
+  await give(newPrice, '40.50')
+  expect(line()).not.toContain('ยืนยัน')
+  await open()
+  await choose(newPrice(), '40.49')
+  expect(dialog()).toMatch(/เกินที่คุณลดเองได้ ต้องมีคนยืนยันก่อนรับเงินยืนยันได้: เจ้าของสมมติ(?! ·)/)
+  await use()
+  expect([total(), line().includes('ต้องให้เจ้าของหรือเภสัชกรยืนยันราคานี้ก่อนรับเงิน')]).toEqual(['40.49', true])
+  await click(button('ตรวจก่อนรับเงิน'))
+  await pass(1_000)
+  await click(button('ใส่ PIN ของ เจ้าของสมมติ'))
+  await pass(1_000)
+  for (const digit of '246810') await press(digit)
+  await pass(2_000)
+  await click(button('กลับไปแก้ตะกร้า'))
+  expect(line()).not.toContain('ยืนยัน')
+})
+test('POS-02/S86 a higher price is for whoever has the right to it', async () => {
+  const show = await mount(page())
+  await scan(codeOf(1))
+  await give(newPrice, '50')
+  expect(line()).toMatch(/แพงกว่าราคาปกติ 5\.00(?! ต้อง)/)
+  await show(null)
+  await mount(page({ person: helper }))
+  await scan(codeOf(1))
+  await open()
+  await choose(newPrice(), '50')
+  expect(dialog()).toContain('แพงขึ้น5.00')
+  expect(dialog()).toContain('แพงกว่าราคาปกติ และคุณไม่มีสิทธิ์แก้ราคา')
+  await use()
+  expect(line()).toContain('แพงกว่าราคาปกติ 5.00 ต้องให้คนที่มีสิทธิ์แก้ราคารับช่วงบิล')
+})
+
+const like = (more: object) => ({ ...drug, product: { ...drug.product, ...more } })
+const closed = 'เจ้าของเปิด "ลดราคายาทีละรายการ" ได้ที่ ตั้งค่า > ร้าน เครื่อง และระบบ > เรื่องที่ยังไม่มีคนยืนยัน'
+test.each<[string, Parameters<typeof opened>, string]>([
+  ['a drug', [{}], 'ร้านปิดการลดราคายาไว้'], ['a drug, and nobody knows of the shop', [{ drugItemDiscount: null }], 'ไม่ทราบว่าร้านเปิดให้ลดราคายาหรือไม่'],
+  ['what has no kind', [{}, [like({ kind: null })]], 'ยังไม่แน่ว่าไม่ใช่ยา'], ['what waits for a pharmacist', [{}, [like({ kind: 'cosmetic', needsPharmacist: true })]], 'ยังไม่แน่ว่าไม่ใช่ยา'],
+  ['what is named like a drug', [{}, [like({ kind: 'cosmetic', namedLikeDrug: true })]], 'ยังไม่แน่ว่าไม่ใช่ยา'],
+])('POS-02/S87 %s has no discount until the shop opens it', async (_, [settings, products], why) => {
+  const show = await mount(page({ set: opened(settings, products) }))
+  await scan(codeOf(10))
+  await open()
+  expect([off(), dialog().includes(why), dialog().includes(closed)]).toEqual([undefined, true, true])
+  await choose(newPrice(), '44.99')
+  await use()
+  expect([dialog().includes('ต่ำกว่าราคาปกติไม่ได้'), total()]).toEqual([true, '45.00'])
+  await choose(newPrice(), '46')
+  await use()
+  expect(total()).toBe('46.00')
+  await show(page({ set: opened({ drugItemDiscount: true, drugBulkPrice: true, drugBillDiscount: true }, products) }))
+  await open()
+  expect(!!off()).toBe(true)
+  await choose(off(), '45')
+  await use()
+  expect([dialog().includes('ต้องน้อยกว่ายอดของบรรทัด'), total()]).toEqual([true, '46.00'])
+  await choose(off(), '5')
+  await use()
+  expect(total()).toBe('40.00')
+})
+test.each([[true, 'นมผงทารกลดราคาไม่ได้'], [null, 'ไม่ทราบว่าเป็นนมผงทารกหรือไม่']])('POS-02/S87 formula for infants (%s) has none, whatever the shop opened', async (isInfantFormula, why) => {
+  await mount(page({ set: opened({ drugItemDiscount: true }, [thing(10, 'Demo Powder (สมมติ)', { product: { ...goods[0]!.product, kind: 'food', isInfantFormula } })]) }))
+  await scan(codeOf(10))
+  await open()
+  expect([off(), dialog().includes(why), dialog().includes('เจ้าของเปิด')]).toEqual([undefined, true, false])
+  await choose(newPrice(), '40')
+  await use()
+  expect(total()).toBe('45.00')
+})
+
+test('POS-02/S88 what a change made of a price or discount is said, and one press takes it away', async () => {
+  const show = await mount(page())
+  await scan(`${codeOf(11)}`)
+  await click(button('เพิ่ม Demo Many'))
+  await give(newPrice, '90')
+  await click(button('เพิ่ม Demo Many'))
+  expect([total(), line().includes('แพงกว่าราคาปกติ 30.00')]).toEqual(['270.00', true])
+  await click(button('ใช้ราคาปกติกับ Demo Many'))
+  expect([total(), line().includes('แพงกว่า'), document.activeElement]).toEqual(['240.00', false, find('[role=combobox]')])
+  // 90.00 off 1 for 100.00, which costs 80.00 when 2 more are scanned: they go on a line of their own.
+  for (let n = 0; n < 2; n++) await click(button('ลด Demo Many'))
+  await give(off, '90')
+  expect(total()).toBe('10.00')
+  for (let n = 0; n < 2; n++) await scan(codeOf(11))
+  expect([total(), line().includes('ส่วนลดไม่น้อยกว่ายอดของบรรทัด 80.00 แก้ส่วนลดก่อน')]).toEqual(['ไม่ทราบ', true])
+  await click(button('ตรวจก่อนรับเงิน'))
+  expect(dialog()).toContain('คิดยอดไม่ได้: ส่วนลดของบรรทัดไม่น้อยกว่ายอดของบรรทัดDemo Many')
+  expect(dialog()).not.toContain('อ่านราคาหรือข้อมูลของสินค้านี้ในเครื่องไม่ได้')
+  await click(button('กลับไปแก้ตะกร้า'))
+  await click(button('ใช้ราคาปกติกับ Demo Many'))
+  expect(total()).toBe('240.00')
+  // It became a drug while the bill was open.
+  await give(newPrice, '70')
+  await show(page({ set: { ...all, products: [{ ...priced[0]!, product: { ...priced[0]!.product, kind: 'drug', legalClass: 'general' } }] } }))
+  expect([total(), line().includes('ลดราคาไม่ได้ เพราะร้านปิดการลดราคายาไว้')]).toEqual(['ไม่ทราบ', true])
+  await click(button('ใช้ราคาปกติกับ Demo Many'))
+  expect(total()).toBe('300.00')
+})
+
+test('POS-02/S89 what went with a change says what it was, and nothing wrong about the quantity', async () => {
+  await mount(page())
+  await scan(codeOf(1))
+  await scan(codeOf(1))
+  await give(off, '10')
+  await act(async () => quantity().focus())
+  await choose(quantity(), '3')
+  await press('Enter')
+  expect([total(), quantity().value]).toEqual(['135.00', '3'])
+  expect(text()).toContain('ราคาหรือส่วนลดของบรรทัดDemo Alpha (สมมติ) 500 mg · เดิมลด 10.00 ทั้งบรรทัด')
+  expect(text()).not.toContain('ยังเป็น')
+  await give(newPrice, '40')
+  await scan(codeOf(1, 2))
+  // Into the line that has this unit already.
+  await choose(find<HTMLSelectElement>('select'), '11')
+  expect(total()).toBe('1,600.00')
+  expect(text()).toContain('Demo Alpha (สมมติ) 500 mg · เดิมราคา 40.00 ต่อ 1 หน่วยเดิม')
+  await give(newPrice, '300')
+  await click(button('เอา Demo Alpha'))
+  expect(text()).toContain('ออกแล้ว พร้อมที่แก้ไว้ (ราคา 300.00 ต่อ 1 กล่อง) ใส่ใหม่จะได้ราคาปกติ')
+  await scan(codeOf(1, 2))
+  expect(total()).toBe('400.00')
+})
+
+test('POS-02/S90 a scan over the dialog is no price, uses nothing, and is told there', async () => {
+  await mount(page())
+  await scan(codeOf(1))
+  await open()
+  const places = [[newPrice, '40'], [off, '5'], [percent, ''], [() => button('ใช้ราคานี้'), ''], [() => button('ไม่แก้'), '']] as const
+  for (const [place, typed] of places) {
+    if (typed) await choose(place() as HTMLInputElement, typed)
+    await act(async () => place().focus())
+    const [was, now] = [[newPrice().value, off().value], () => [newPrice().value, off().value]]
+    await scan(codeOf(3))
+    expect([now(), total(), quantity().value, dialog().includes('ยังไม่ได้ใส่สินค้าที่ยิง')], `${place}`).toEqual([was, '45.00', '1', true])
+  }
+  // A scanner that is as slow as a person, and a code of 8 digits, which could be an amount.
+  for (const code of [codeOf(3), '90000001']) for (const place of [newPrice, off]) {
+    await choose(place(), code)
+    await act(async () => place().focus())
+    await press('Enter')
+    await pass(20)
+    expect([dialog().includes('เหมือนเลข Barcode'), total()], code).toEqual([true, '45.00'])
+  }
+})

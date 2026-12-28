@@ -1,15 +1,16 @@
 import { priceLine, type Approval } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
 import { approveAs, approversOf, lostBy, withDuty, withPins, type Approved, type CheckPin, type Lost } from '@/local/approve'
-import { addProduct, isSeller, lotsFor, newCart, sellAs, type Around, type Cart, type Did } from '@/local/cart'
+import { addProduct, isSeller, lotsFor, newCart, sellAs, type Around, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
+import { tryPrice, whyNoDiscount } from '@/local/give'
 import type { OpenBills } from '@/local/open-bill'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
 import { productName, UNKNOWN } from '@/ui/unknown'
-import { clearedWords, cut, refusals, whyNot } from './sale-words'
+import { clearedWords, cut, refusals, wasWords, whyNot } from './sale-words'
 
 /** What the page needs from whoever shows it. It asks no server and keeps nothing itself. */
 export interface SaleInput {
@@ -131,15 +132,15 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     return { ...around, at: now.at, today: now.today }
   }
 
-  /** what: for the refusal, such as the name of the product. said: of the cart after it. adds: the product that comes in. note: to be told either way. */
-  function run(what: string, command: (cart: Cart, around: Around) => Did, said?: (did: Did, before: Cart) => Said | null, adds?: number, note = '') {
+  /** what: for the refusal, such as the name of the product. whatWent: with what it cleared, when that is something else. said: of the cart after it. adds: the product that comes in. note: to be told either way. */
+  function run(what: string, command: (cart: Cart, around: Around) => Did, said?: (did: Did, before: Cart) => Said | null, adds?: number, note = '', whatWent = what) {
     if (bills.stateOf(cart.id)) return warn({ kind: 'block', title: 'ไม่ได้เปลี่ยนตะกร้า เพราะบิลนี้อยู่ที่หน้ารับเงินหรือขายแล้ว', text: note ? `${what} · ${note}` : what })
     const its = present()
     act((before) => {
       const did = command(before.cart, withLotsOf(its, before.cart, adds === undefined ? [] : [adds]))
       if (did.refused) return tell(before, { kind: 'block', title: `ไม่ได้เปลี่ยนตะกร้า: ${refusals[did.refused]}`, text: note ? `${what} · ${note}` : what })
       const next = settle({ ...before, cart: did.cart, said: said ? said(did, before.cart) : before.said }, its, true)
-      const after = did.cleared.length ? tell(next, { kind: 'warn', title: clearedWords(did.cleared), text: what }) : next
+      const after = did.cleared.length ? tell(next, { kind: 'warn', title: clearedWords(did.cleared), text: [whatWent, wasWords(did.cleared)].filter(Boolean).join(' · ') }) : next
       return note ? tell(after, { kind: 'warn', title: `ใส่ ${what}`, text: note }) : after
     })
   }
@@ -218,6 +219,9 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const its = present()
     act((before) => settle({ ...before, cart: sellAs(before.cart, its), said: { text: 'รับช่วงบิลนี้แล้ว', line: null } }, its, true))
   }
+  /** What a price or discount would make of a line, before anybody takes it. */
+  const tryOn = (key: number, how: LineDiscount) => tryPrice(cart, forBill(around), key, how)
+  const whyNotLower = (key: number) => whyNoDiscount(cart, forBill(around), key)
   const approvers = () => approversOf(cart, forBill(around), result, approvals)
 
   /** A scan while something is open over the page. It is not in the bill, and nobody may think that it is. What came is not said: it may be a PIN. */
@@ -229,6 +233,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, checkNow, takeOver }
+  return { ...state, payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, whyNotLower, checkNow, takeOver }
 }
 export type Sale = ReturnType<typeof useSale>

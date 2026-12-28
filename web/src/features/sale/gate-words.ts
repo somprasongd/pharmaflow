@@ -82,13 +82,14 @@ export const reasons: Record<string, Words> = {
 }
 
 /** Of a reason that has more than one cause: what it is, and what helps. */
-export type Cause = NoDiscount | 'no_price' | 'line_unreadable' | 'too_large' | 'nothing_to_lower' | 'ceiling_unreadable' | 'total_too_large' | 'empty' | 'bill_unreadable' | 'day_or_lots_unreadable' | 'on_credit'
+export type Cause = NoDiscount | 'no_price' | 'line_unreadable' | 'off_too_large' | 'too_large' | 'nothing_to_lower' | 'ceiling_unreadable' | 'total_too_large' | 'empty' | 'bill_unreadable' | 'day_or_lots_unreadable' | 'on_credit'
 const causes: Record<Cause, Words> = {
   drug: ['คิดยอดไม่ได้: ร้านไม่ได้เปิดส่วนลดรายการของยา', normal],
   infant_formula: ['คิดยอดไม่ได้: นมผงทารกลดราคาไม่ได้', normal],
   infant_formula_unknown: ['คิดยอดไม่ได้: ไม่ทราบว่าเป็นนมผงทารกหรือไม่ จึงลดราคาไม่ได้', normal],
   no_price: ['คิดยอดไม่ได้: หน่วยนี้ไม่มีราคาขาย', 'เลือกหน่วยอื่นที่มีราคา หรือเอาสินค้านี้ออกจากบิล'],
   line_unreadable: ['คิดยอดไม่ได้: อ่านราคาหรือข้อมูลของสินค้านี้ในเครื่องไม่ได้', takeOut],
+  off_too_large: ['คิดยอดไม่ได้: ส่วนลดของบรรทัดไม่น้อยกว่ายอดของบรรทัด', 'แก้ส่วนลดของบรรทัดให้น้อยลง หรือใช้ราคาปกติ'],
   too_large: ['คิดยอดไม่ได้: ส่วนลดท้ายบิลมากเกินไป', 'ลดส่วนลดท้ายบิลให้ไม่เกินยอดนี้'],
   nothing_to_lower: ['คิดยอดไม่ได้: บิลนี้ไม่มีรายการที่ลดท้ายบิลได้', 'เอาส่วนลดท้ายบิลออก'],
   ceiling_unreadable: ['คิดยอดไม่ได้: อ่านเพดานส่วนลดของคนขาย หรือส่วนลดท้ายบิลไม่ได้', `เอาส่วนลดท้ายบิลออก ถ้ายังไม่หาย ${getNew}`, true],
