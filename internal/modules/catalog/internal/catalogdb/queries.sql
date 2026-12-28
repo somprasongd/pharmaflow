@@ -4,7 +4,7 @@ select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 -- name: ReadProduct :one
 -- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it.
 select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
-  p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit,
+  p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
@@ -38,6 +38,16 @@ update catalog.product p set
   dosage_form = sqlc.narg(dosage_form), route = sqlc.narg(route), is_kit = sqlc.arg(is_kit), has_ingredient = sqlc.narg(has_ingredient),
   ingredients_complete = sqlc.arg(ingredients_complete), manufacturer = sqlc.narg(manufacturer), registration_no = sqlc.narg(registration_no),
   version = p.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
+where p.id = sqlc.arg(id);
+
+-- name: ReadPicture :one
+-- 0: it has none.
+select coalesce(p.picture_file_id, 0)::bigint as file from catalog.product p where p.id = sqlc.arg(id);
+
+-- name: SavePicture :exec
+-- 0: none. The version stays, so a form that is open can still be saved. So does
+-- updated_at: PricedUnits takes it for a change of what was sold, and a bill that comes in late would lose its reasons. The audit log says who and when.
+update catalog.product p set picture_file_id = nullif(sqlc.arg(file)::bigint, 0)
 where p.id = sqlc.arg(id);
 
 -- name: RemoveIngredients :exec
@@ -86,7 +96,7 @@ where case when cardinality(sqlc.arg(words)::text[]) = 0 then true when hit.id i
 -- those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 -- after_place its place then, because a pharmacist may have confirmed it since.
 with x as not materialized (
-  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, s.id is not null as in_shop, s.suspended, s.storage_place,
+  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, p.picture_file_id, s.id is not null as in_shop, s.suspended, s.storage_place,
     catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
     sqlc.arg(has_strength)::boolean and p.id not in (select unnest(sqlc.arg(same)::bigint[])) as is_other_strength,
     case when starts_with(lower(p.trade_name), lower(sqlc.arg(typed)::text)) or starts_with(lower(p.name_th), lower(sqlc.arg(typed)::text)) then 0
@@ -95,7 +105,7 @@ with x as not materialized (
       + case when p.class_by_label is null then cardinality(sqlc.arg(strictest)::text[]) + 1 else 0 end else 0 end as place
   from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint
 )
-select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.place::integer as place, u.name as base_unit
+select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.picture_file_id, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where (sqlc.arg(typed)::text = '' or x.id in (select catalog.find_products(sqlc.arg(words)::text[]))
     or x.id in (select unnest(sqlc.arg(same)::bigint[] || sqlc.arg(maybe)::bigint[]))

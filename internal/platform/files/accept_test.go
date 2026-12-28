@@ -196,6 +196,16 @@ func TestWhereAPictureWasTaken(t *testing.T) {
 func TestWhatIsAccepted(t *testing.T) {
 	jpg, pic, webp := jpegOf(t, 8), pngOf(t), webpOf(t)
 	hugeJPEG := bytes.Replace(jpg, []byte("\x00\xf0\x01\x40"), []byte("\xff\xff\xff\xff"), 1) // 240 x 320
+	var wide bytes.Buffer
+	if err := jpeg.Encode(&wide, image.NewGray(image.Rect(0, 0, maxProductSide+1, 1)), nil); err != nil {
+		t.Fatal(err)
+	}
+	wideWebP := riff(chunkWebP("VP8X", "\x00\x00\x00\x00\x00\x00\x00\x40\x06\x00")) // 1601 high
+	for kind, content := range map[string][]byte{"JPEG": wide.Bytes(), "WebP": wideWebP} {
+		if _, _, err := acceptWithin(bytes.NewReader(content), limitsOf[ProductPicture]); !errors.Is(err, ErrProductSide) {
+			t.Errorf("PRD-01/S52 a %s of more than 1600 points: %v", kind, err)
+		}
+	}
 	hugePNG := slices.Concat([]byte(pngStart), chunkPNG("IHDR", "\x7f\xff\xff\xff\x7f\xff\xff\xff\x08\x06\x00\x00\x00"), chunkPNG("IDAT", ""), chunkPNG("IEND", ""))
 	flipped := bytes.Clone(pic)
 	flipped[len(pic)/2] ^= 1

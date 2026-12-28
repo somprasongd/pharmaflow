@@ -1,0 +1,258 @@
+package catalog
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/files"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+type pictures struct {
+	*Service
+	shelf *files.Shelf
+	owner *pgxpool.Pool
+}
+
+func withPictures(t *testing.T) pictures {
+	t.Helper()
+	s, d := setup(t)
+	return pictures{s, files.NewShelf(s.db, files.Folder(t.TempDir())), d.Owner}
+}
+
+// madeUp is a picture of nothing. Another width is another picture.
+func madeUp(t *testing.T, width int) io.Reader {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, width, 8))); err != nil {
+		t.Fatal(err)
+	}
+	return &b
+}
+
+func (p pictures) put(t *testing.T, who db.Actor, id, seen int64, width int) string {
+	t.Helper()
+	return said(p.ChangePicture(context.WithoutCancel(t.Context()), who, p.shelf, id, seen, madeUp(t, width)))
+}
+
+// now is the picture in the details, 0 for none.
+func (p pictures) now(t *testing.T, id int64) int64 {
+	t.Helper()
+	if picture := read(t, p.Service, owner, id).picture; picture != nil {
+		return *picture
+	}
+	return 0
+}
+
+func (p pictures) opens(t *testing.T, who db.Actor, kind files.Kind, id int64) bool {
+	t.Helper()
+	file, err := p.shelf.Open(t.Context(), who, kind, id)
+	if err == nil {
+		_ = file.Close()
+	} else if !errors.Is(err, files.ErrNone) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+const kept = "select count(*)::text from platform.file_object"
+
+func TestPictureOfAProduct(t *testing.T) {
+	p := withPictures(t)
+	id := add(t, p.Service, owner, false, bare(ptr("food")))
+	if got := p.put(t, owner, id, 0, 1); got != "<nil>" {
+		t.Fatal("PRD-01/S48 the first picture:", got)
+	}
+	first := p.now(t, id)
+	if got := p.put(t, branch, id, first, 2); got != "<nil>" {
+		t.Fatal("PRD-01/S48 another one, from another branch:", got)
+	}
+	second := p.now(t, id)
+	if first == 0 || second == first || p.opens(t, owner, files.ProductPicture, first) || !p.opens(t, owner, files.ProductPicture, second) || !p.opens(t, branch, files.ProductPicture, second) {
+		t.Errorf("PRD-01/S48 the pictures are %d and %d", first, second)
+	}
+	if got := rows(t, p.owner, "select concat_ws(' ', organization_id, coalesce(legal_entity_id, 0), coalesce(shop_id, 0)) from platform.file_object where deleted_at is null"); got != "1 0 0" {
+		t.Error("PRD-01/S48 the picture is of", got)
+	}
+	if read(t, p.Service, owner, id).version != 1 {
+		t.Error("PRD-01/S48 a form that is open cannot be saved any more")
+	}
+	for range 2 { // again, because the first answer was lost
+		if err := p.removePicture(t.Context(), branch, id, second); err != nil {
+			t.Error("PRD-01/S48 taken away:", err)
+		}
+	}
+	if n := p.now(t, id); n != 0 || p.opens(t, owner, files.ProductPicture, second) {
+		t.Error("PRD-01/S48 it still has the picture", n)
+	}
+	const want = `1 product.picture_changed insert platform.file_object 
+1 product.picture_changed update catalog.product {"picture_file_id": null} {"picture_file_id": 1}
+3 product.picture_changed insert platform.file_object 
+3 product.picture_changed update catalog.product {"picture_file_id": 1} {"picture_file_id": 2}
+3 product.picture_changed update platform.file_object {deleted_at}
+3 product.picture_removed update catalog.product {"picture_file_id": 2} {"picture_file_id": null}
+3 product.picture_removed update platform.file_object {deleted_at}`
+	if got := rows(t, p.owner, `select concat_ws(' ', staff_id, action, change, entity, case when change = 'update' then concat_ws(' ', before, after, other_columns) else '' end)
+		from platform.audit_log where action like 'product.picture%' order by id`); got != want {
+		t.Errorf("PRD-01/S56 got\n%s\nwant\n%s", got, want)
+	}
+	if n := rows(t, p.owner, "select count(*)::text from platform.audit_log a join platform.file_object f on strpos(a::text, f.storage_key) > 0"); n != "0" {
+		t.Error("PRD-01/S56 the name of a file is in the audit log")
+	}
+	for _, action := range []string{pictureChanged, pictureRemoved} {
+		if Sentences[action] == "" {
+			t.Error("PRD-01/S56 no sentence for", action)
+		}
+	}
+}
+
+func TestPictureOfAnotherGroup(t *testing.T) {
+	p := withPictures(t)
+	mine, theirs := add(t, p.Service, owner, false, bare(nil)), add(t, p.Service, stranger, false, bare(nil))
+	if a, b := p.put(t, owner, mine, 0, 1), p.put(t, stranger, theirs, 0, 1); a != "<nil>" || b != "<nil>" { // the same picture
+		t.Fatal(a, b)
+	}
+	picture := p.now(t, mine)
+	other := *read(t, p.Service, stranger, theirs).picture
+	for what, got := range map[string]string{
+		"sends": p.put(t, stranger, mine, picture, 2),
+		"takes": said(p.removePicture(t.Context(), stranger, mine, picture)),
+	} {
+		if got != "not_found" {
+			t.Errorf("PRD-01/S49 another group %s: %s", what, got)
+		}
+	}
+	if p.opens(t, stranger, files.ProductPicture, picture) || p.opens(t, owner, files.ProductPicture, other) {
+		t.Error("PRD-01/S49 a picture of another group opens")
+	}
+
+	// Bugs that name a wrong file, with the account of the program.
+	bug := func(do func(ctx context.Context, tx *db.Tx) error) error {
+		return dbtest.Write(t, p.db, owner, func(ctx context.Context, tx *db.Tx) error {
+			if err := audit.Do(ctx, tx, pictureChanged, ""); err != nil { // or the audit log is what refuses
+				return err
+			}
+			return do(ctx, tx)
+		})
+	}
+	if err := bug(func(ctx context.Context, tx *db.Tx) error { return savePicture(ctx, tx, mine, 0, other) }); db.Violated(err) != "product_picture_of_group" {
+		t.Error("PRD-01/S49 the product has a picture of another group:", err)
+	}
+	keep := func(who db.Actor, kind files.Kind) int64 {
+		id, err := p.shelf.Add(t.Context(), who, kind, madeUp(t, 3), "file.added", "", func(context.Context, *db.Tx, int64) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	for _, one := range []struct {
+		who  db.Actor
+		kind files.Kind
+		id   int64
+	}{
+		{owner, files.Prescription, keep(owner, files.Prescription)}, {owner, files.Answer, keep(owner, files.Answer)}, {branch, files.Prescription, keep(branch, files.Prescription)},
+		{branch, files.Logo, keep(branch, files.Logo)}, {stranger, files.ProductPicture, other},
+	} {
+		if err := bug(func(ctx context.Context, tx *db.Tx) error { return files.Drop(ctx, tx, one.id) }); err != nil || !p.opens(t, one.who, one.kind, one.id) {
+			t.Errorf("PRD-01/S57 the %s of shop %d is gone: %v", one.kind, one.who.Shop, err)
+		}
+	}
+}
+
+// slowly gives a picture, and does something before the first byte: the request was let in already.
+type slowly struct {
+	first func()
+	io.Reader
+}
+
+func (s *slowly) Read(p []byte) (int, error) {
+	if s.first != nil {
+		s.first()
+		s.first = nil
+	}
+	return s.Reader.Read(p)
+}
+
+func TestTwoChangeThePicture(t *testing.T) {
+	p := withPictures(t)
+	id := add(t, p.Service, owner, false, bare(nil))
+	if a, b := p.put(t, owner, id, 0, 1), p.put(t, owner, id, 0, 1); a != "<nil>" || b != "picture_changed" || rows(t, p.owner, kept) != "1" {
+		t.Errorf("PRD-01/S51 sent again: %s, %s, %s files", a, b, rows(t, p.owner, kept))
+	}
+	seen := p.now(t, id)
+	if got := said(p.removePicture(t.Context(), owner, id, seen+1)); got != "picture_changed" {
+		t.Errorf("PRD-01/S51 another one than the page shows: %s", got)
+	}
+	var both sync.WaitGroup
+	got := make([]string, 2)
+	for i := range got {
+		both.Go(func() { got[i] = p.put(t, []db.Actor{owner, branch}[i], id, seen, 3+i) })
+	}
+	both.Wait()
+	if all := strings.Join(got, " "); all != "<nil> picture_changed" && all != "picture_changed <nil>" {
+		t.Errorf("PRD-01/S51 two at once: %s", all)
+	}
+	// One comes in while the other is saved, so both had seen the right one when they began.
+	seen = p.now(t, id)
+	late := &slowly{func() {
+		if got := p.put(t, branch, id, seen, 5); got != "<nil>" {
+			t.Error(got)
+		}
+	}, madeUp(t, 6)}
+	if got := said(p.ChangePicture(t.Context(), owner, p.shelf, id, seen, late)); got != "picture_changed" || rows(t, p.owner, kept+" where deleted_at is null") != "1" {
+		t.Errorf("PRD-01/S51 the picture of the first is gone: %s", got)
+	}
+	seen = p.now(t, id)
+	late = &slowly{func() {
+		exec(t, p.owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'edit-products', false)")
+	}, madeUp(t, 7)}
+	if got := said(p.ChangePicture(t.Context(), owner, p.shelf, id, seen, late)); got != "forbidden" {
+		t.Errorf("PRD-01/S50 the right was taken while the picture came in: %s", got)
+	}
+	if got := said(p.removePicture(t.Context(), owner, id, seen)); got != "forbidden" {
+		t.Errorf("PRD-01/S50 without the right: %s", got)
+	}
+	if n := p.now(t, id); n != seen {
+		t.Error("PRD-01/S50 the picture is another one")
+	}
+}
+
+func TestTooManyPictures(t *testing.T) {
+	p := withPictures(t)
+	id := add(t, p.Service, owner, false, bare(nil))
+	if got := p.put(t, owner, id, 0, 1); got != "<nil>" {
+		t.Fatal(got)
+	}
+	seen := p.now(t, id)
+	exec(t, p.owner, fmt.Sprintf(`update platform.file_object set created_at = now() - interval '23 hours';
+		insert into platform.file_object (organization_id, kind, storage_key, mime, size, created_at) select 1, 'product_picture', repeat('a', 64), 'image/png', 1, now() - interval '1 hour' from generate_series(1, %d);
+		insert into platform.file_object (organization_id, kind, storage_key, mime, size, created_at) select 1, 'product_picture', repeat('a', 64), 'image/png', 1, now() - interval '25 hours' from generate_series(1, 5);
+		insert into platform.file_object (organization_id, kind, storage_key, mime, size) values (2, 'product_picture', repeat('a', 64), 'image/png', 1);
+		insert into platform.file_object (organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size) values (1, 1, 1, 'logo', repeat('a', 64), 'image/png', 1)`, mostPictures-2))
+	if got := p.put(t, owner, id, seen, 2); got != "<nil>" {
+		t.Fatal("PRD-01/S59 the last one of the day:", got)
+	}
+	seen = p.now(t, id)
+	before := rows(t, p.owner, kept)
+	err := p.ChangePicture(t.Context(), branch, p.shelf, id, seen, madeUp(t, 3))
+	if why, ok := errors.AsType[*problem.Problem](err); !ok || why.Code != "too_many_pictures" || why.Wait > time.Hour || why.Wait < 55*time.Minute || rows(t, p.owner, kept) != before {
+		t.Errorf("PRD-01/S59 one more: %+v", err)
+	}
+	if err := p.removePicture(t.Context(), owner, id, seen); err != nil {
+		t.Error("PRD-01/S59 taken away:", err)
+	}
+}
