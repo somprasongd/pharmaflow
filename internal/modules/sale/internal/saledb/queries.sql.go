@@ -178,23 +178,46 @@ func (q *Queries) AddOther(ctx context.Context, arg AddOtherParams) error {
 }
 
 const addSent = `-- name: AddSent :exec
-insert into sale.sale_sent (device_seq, event_id, why, body) values ($1, $2, $3, $4) on conflict do nothing
+insert into sale.sale_sent (series, device_seq, event_id, why, body) values ($1, $2, $3, $4, $5) on conflict do nothing
 `
 
 type AddSentParams struct {
-	Seq   *int64
-	Event pgtype.UUID
-	Why   *string
-	Body  []byte
+	Series *string
+	Seq    *int64
+	Event  pgtype.UUID
+	Why    *string
+	Body   []byte
 }
 
 // Sent again it is there already. With a body it is something that people have to look at.
 func (q *Queries) AddSent(ctx context.Context, arg AddSentParams) error {
 	_, err := q.db.Exec(ctx, addSent,
+		arg.Series,
 		arg.Seq,
 		arg.Event,
 		arg.Why,
 		arg.Body,
+	)
+	return err
+}
+
+const addSeries = `-- name: AddSeries :exec
+insert into sale.bill_series (n, name, store, epoch) values ($1, $2, $3, $4)
+`
+
+type AddSeriesParams struct {
+	N     int32
+	Name  string
+	Store pgtype.UUID
+	Epoch *string
+}
+
+func (q *Queries) AddSeries(ctx context.Context, arg AddSeriesParams) error {
+	_, err := q.db.Exec(ctx, addSeries,
+		arg.N,
+		arg.Name,
+		arg.Store,
+		arg.Epoch,
 	)
 	return err
 }
@@ -322,42 +345,102 @@ func (q *Queries) LockDevice(ctx context.Context, arg LockDeviceParams) error {
 	return err
 }
 
+const roomForSeries = `-- name: RoomForSeries :one
+with given as (
+  select g.n, g.epoch is distinct from $1::text as is_before from sale.bill_series g where g.shop_id = $2::bigint and g.device_id = $3
+  union all select 0, $4::boolean),
+far as (select max(n) + $5::integer as n from given),
+used as (
+  select n, is_before from given
+  union all select greatest(nullif(b.n, '')::integer, 1), false from (
+    select substring(s.bill_no from '^RX-[0-9]{4}-[0-9]{2}-' || $6::text || '([0-9]{0,4})-') as n from sale.sale s where s.shop_id = $2::bigint and s.device_id = $3
+    union all select substring(t.series from '^' || $6::text || '([0-9]{0,4})$') from sale.sale_sent t where t.shop_id = $2::bigint and t.device_id = $3) b
+  where b.n is not null and greatest(nullif(b.n, '')::integer, 1) <= (select n from far))
+select (exists (select from used where n = $7::integer) or $7::integer > (select n from far))::boolean as is_used,
+  (select 1 + greatest(max(n), max(n) filter (where is_before) + 10) from used)::integer as next,
+  coalesce((select ceil(extract(epoch from g.created_at + interval '24 hours' - now()) / 3600) from sale.bill_series g where g.shop_id = $2::bigint and g.device_id = $3
+    and g.created_at > now() - interval '24 hours' order by g.created_at desc offset $8::integer - 1 limit 1), 0)::integer as hours
+`
+
+type RoomForSeriesParams struct {
+	Epoch      string
+	Shop       int64
+	Device     int64
+	IsRestored bool
+	Reach      int32
+	Code       string
+	Held       int32
+	Most       int32
+}
+
+type RoomForSeriesRow struct {
+	IsUsed bool
+	Next   int32
+	Hours  int32
+}
+
+// After LockDevice. is_used: somebody has the series held, or a bill came with it, or it is over reach past all that the server gave, so it did
+// not give it. next: after all of those. What the server gave between a backup and the day that it was restored is lost, so next is also 10
+// past what it knew then. hours: until fewer than most are from the last day, or 0. Code has only letters.
+func (q *Queries) RoomForSeries(ctx context.Context, arg RoomForSeriesParams) (RoomForSeriesRow, error) {
+	row := q.db.QueryRow(ctx, roomForSeries,
+		arg.Epoch,
+		arg.Shop,
+		arg.Device,
+		arg.IsRestored,
+		arg.Reach,
+		arg.Code,
+		arg.Held,
+		arg.Most,
+	)
+	var i RoomForSeriesRow
+	err := row.Scan(&i.IsUsed, &i.Next, &i.Hours)
+	return i, err
+}
+
 const sentBefore = `-- name: SentBefore :one
 with near as not materialized (
   select t.device_seq, b.sold_at from sale.sale_sent t join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id and b.device_id = t.device_id
-  where t.shop_id = $1::bigint and t.device_id = $2 and b.id <> $3
+  where t.shop_id = $1::bigint and t.device_id = $2 and coalesce(t.series, '') = coalesce($3::text, '') and b.id <> $4
     and not exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why = 'sold_at_wrong'))
-select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq < $4::bigint order by n.device_seq desc limit 1)::timestamptz as sold_before,
-  (select n.sold_at from near n where n.device_seq > $4::bigint order by n.device_seq limit 1)::timestamptz as sold_after,
-  s.created_at = now() as is_new, exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $2 and t.device_seq = $4::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
+select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq < $5::bigint order by n.device_seq desc limit 1)::timestamptz as sold_before,
+  (select n.sold_at from near n where n.device_seq > $5::bigint order by n.device_seq limit 1)::timestamptz as sold_after,
+  exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $2 and coalesce(t.series, '') = coalesce($3::text, '') and t.device_seq = $5::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
+  (select g.created_at from sale.bill_series g where g.shop_id = s.shop_id and g.device_id = $2 and g.name = $3::text)::timestamptz as series_given,
+  exists (select from sale.bill_series g join sale.bill_series l on l.shop_id = g.shop_id and l.device_id = g.device_id and l.id > g.id
+    where g.shop_id = s.shop_id and g.device_id = $2 and g.name = $3::text) as is_series_replaced,
   (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
-from sale.sale s where s.shop_id = $1::bigint and s.id = $3
+from sale.sale s where s.shop_id = $1::bigint and s.id = $4
 `
 
 type SentBeforeParams struct {
 	Shop   int64
 	Device int64
+	Series *string
 	Sale   int64
 	Seq    *int64
 }
 
 type SentBeforeRow struct {
-	CreatedAt  pgtype.Timestamptz
-	SoldAt     pgtype.Timestamptz
-	SoldBefore pgtype.Timestamptz
-	SoldAfter  pgtype.Timestamptz
-	IsNew      bool
-	IsSeqUsed  bool
-	First      []byte
+	CreatedAt        pgtype.Timestamptz
+	SoldAt           pgtype.Timestamptz
+	SoldBefore       pgtype.Timestamptz
+	SoldAfter        pgtype.Timestamptz
+	IsSeqUsed        bool
+	SeriesGiven      pgtype.Timestamptz
+	IsSeriesReplaced bool
+	First            []byte
 }
 
-// Whether this transaction made the bill, whether the device used its number in order for something else, and all of what
+// Whether the device used its number in order for something else, and all of what
 // came first when that said more than a Bill can hold. sold_before and sold_after: when the device sold what has the next number in
-// order on each side, whatever came first, without what has a time that cannot be right (SoldAtWrong).
+// order on each side, whatever came first, without what has a time that cannot be right (SoldAtWrong). Numbers in order are of a series.
+// is_series_replaced: the device got another series after this one. Their ids are in that order, because LockDevice comes first.
 func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBeforeRow, error) {
 	row := q.db.QueryRow(ctx, sentBefore,
 		arg.Shop,
 		arg.Device,
+		arg.Series,
 		arg.Sale,
 		arg.Seq,
 	)
@@ -367,9 +450,46 @@ func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBef
 		&i.SoldAt,
 		&i.SoldBefore,
 		&i.SoldAfter,
-		&i.IsNew,
 		&i.IsSeqUsed,
+		&i.SeriesGiven,
+		&i.IsSeriesReplaced,
 		&i.First,
 	)
 	return i, err
+}
+
+const seriesOfStore = `-- name: SeriesOfStore :many
+select g.name, g.epoch from sale.bill_series g where g.shop_id = $1::bigint and g.device_id = $2 and g.store = $3 order by g.id desc
+`
+
+type SeriesOfStoreParams struct {
+	Shop   int64
+	Device int64
+	Store  pgtype.UUID
+}
+
+type SeriesOfStoreRow struct {
+	Name  string
+	Epoch *string
+}
+
+// The one that it got last comes first.
+func (q *Queries) SeriesOfStore(ctx context.Context, arg SeriesOfStoreParams) ([]SeriesOfStoreRow, error) {
+	rows, err := q.db.Query(ctx, seriesOfStore, arg.Shop, arg.Device, arg.Store)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SeriesOfStoreRow
+	for rows.Next() {
+		var i SeriesOfStoreRow
+		if err := rows.Scan(&i.Name, &i.Epoch); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
