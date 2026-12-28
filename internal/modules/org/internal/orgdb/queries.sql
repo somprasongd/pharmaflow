@@ -381,13 +381,13 @@ on conflict (shop_id, key) do update set value = excluded.value, version = s.ver
 
 -- name: ReadPayChannels :many
 -- Also those that are not in use any more. After LockShop when one is to change.
-select c.id, c.name, c.method, c.needs_reference, (c.retired_at is not null)::boolean as is_retired, c.version, c.created_by from org.pay_channel c where c.shop_id = org.shop() order by c.id;
+select c.id, c.name, c.method, c.promptpay_id, c.needs_reference, (c.retired_at is not null)::boolean as is_retired, c.version, c.created_by from org.pay_channel c where c.shop_id = org.shop() order by c.id;
 
 -- name: AddPayChannel :exec
-insert into org.pay_channel (name, method, needs_reference, created_by, updated_by) values (sqlc.arg(name), sqlc.arg(method), sqlc.arg(needs_reference), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint);
+insert into org.pay_channel (name, method, promptpay_id, needs_reference, created_by, updated_by) values (sqlc.arg(name), sqlc.arg(method), sqlc.narg(promptpay_id), sqlc.arg(needs_reference), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint);
 
 -- name: ChangePayChannel :exec
-update org.pay_channel set name = sqlc.arg(name), method = sqlc.arg(method), needs_reference = sqlc.arg(needs_reference), retired_at = case when sqlc.arg(is_retired)::boolean then coalesce(retired_at, now()) end,
+update org.pay_channel set name = sqlc.arg(name), method = sqlc.arg(method), promptpay_id = sqlc.narg(promptpay_id), needs_reference = sqlc.arg(needs_reference), retired_at = case when sqlc.arg(is_retired)::boolean then coalesce(retired_at, now()) end,
   version = version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where shop_id = org.shop() and id = sqlc.arg(id);
 
 -- name: ReadTopics :many

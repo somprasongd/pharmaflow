@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PayChannel, PayChannelToSave, PayMethod, Problem } from '@/api/api.gen.schemas'
 import { getListPayChannelsQueryKey, listPayChannels, savePayChannel } from '@/api/org'
 import { firstChannels } from '@/local/sale-data'
+import { withDigits } from '@/ui/answers'
 import { inTime } from '@/ui/attempt'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
@@ -14,7 +15,7 @@ import { Notice } from '@/ui/notice'
 import { failureOf, loaded, wrongHere, type Failure } from './shop-form'
 import { NoRight } from './shop-page'
 
-// How cash is rounded, and what the shop calls its other ways to pay (test/scenarios/PAY-05.md, from S30 on).
+// How cash is rounded, and what the shop calls its other ways to pay (test/scenarios/PAY-05.md, from S30 on, and PAY-02.md).
 
 const tillsLater = 'เครื่องขายได้ค่าใหม่เมื่อดึงข้อมูลครั้งถัดไป'
 /** Not of the ways to pay: a bill with one that the shop does not use any more is not checked again (BIL-01/S115). */
@@ -39,11 +40,16 @@ const methods: [PayMethod, string][] = [['promptpay', 'พร้อมเพย�
 const methodName = (method: string) => methods.find(([each]) => each === method)?.[1] ?? `หน้านี้ไม่รู้จัก (${method})`
 const referenceWords = (isNeeded: boolean) => (isNeeded ? 'ให้ใส่' : 'ไม่ต้องใส่')
 
-type Content = Pick<PayChannel, 'name' | 'method' | 'needsReference' | 'isRetired'>
+/** The kind of a number of PromptPay that is complete. The server says what is wrong with any other. */
+const kindOf = (digits: string) => (/^0[689]\d{8}$/.test(digits) ? 'เบอร์มือถือ' : /^\d{13}$/.test(digits) ? 'เลขผู้เสียภาษีหรือเลขประจำตัวประชาชน' : /^\d{15}$/.test(digits) ? 'เลข e-Wallet' : null)
+const digitsOf = (typed: string) => withDigits(typed).replace(/[\s\p{Pd}]/gu, '')
+
+type Content = Pick<PayChannel, 'name' | 'method' | 'needsReference' | 'isRetired'> & { promptpayId?: string | null }
 /** As the server writes it. */
 const plain = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ')
-const isSame = (a: Content, b: Content) => plain(a.name) === plain(b.name) && a.method === b.method && a.needsReference === b.needsReference && a.isRetired === b.isRetired
-const inWords = ({ name, method, needsReference, isRetired }: Content) => `“${name}” · ${methodName(method)} · ${referenceWords(needsReference)}เลขอ้างอิง${isRetired ? ' · เลิกใช้แล้ว' : ''}`
+const isSame = (a: Content, b: Content) => plain(a.name) === plain(b.name) && a.method === b.method && a.needsReference === b.needsReference && a.isRetired === b.isRetired && (a.promptpayId || null) === (b.promptpayId || null)
+/** With the whole number, as the last four of two may be the same. */
+const inWords = ({ name, method, promptpayId, needsReference, isRetired }: Content) => `“${name}” · ${methodName(method)}${method === 'promptpay' ? ` เลข ${promptpayId || '(ไม่มี)'}` : ''} · ${referenceWords(needsReference)}เลขอ้างอิง${isRetired ? ' · เลิกใช้แล้ว' : ''}`
 
 /** Undefined when that did not work. */
 type Reload = () => Promise<PayChannel[] | undefined>
@@ -52,6 +58,8 @@ type Asking = { about: About; channel?: PayChannel } | { about: 'first' }
 type Open = (next: Asking) => void
 
 const noRight: Failure = { title: 'ไม่มีสิทธิ์จัดการร้านแล้ว จึงยังไม่ได้บันทึก', lines: ['ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงานแล้วกดอีกครั้ง ที่พิมพ์ไว้ยังอยู่จนกว่าจะปิดกล่องนี้'], fields: {} }
+/** As it is sent. For PromptPay also that there is no number: the server takes a page that does not say so for an older one, and does not tell it of a number that somebody else gave. */
+const toSend = ({ promptpayId, ...its }: PayChannel): PayChannelToSave => ({ ...its, ...(its.method === 'promptpay' && { promptpayId: promptpayId ?? '' }) })
 /** What the server said to one save. isLost: nobody knows whether it did that. */
 async function send(channel: PayChannelToSave) {
   const answer = await savePayChannel(channel, inTime()).catch(() => undefined)
@@ -120,7 +128,9 @@ export function PayChannels({ isOpen, onNoRight }: { isOpen: boolean; onNoRight:
 const row = columnsOf<PayChannel>()
 const columns = (open: Open, isRetired: boolean) => row.columns([
   row.accessor('name', { header: 'ช่องทาง', cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> }),
-  row.accessor(({ method }) => methodName(method), { id: 'method', header: 'วิธี' }),
+  row.accessor(({ method }) => methodName(method), { id: 'method', header: 'วิธี', cell: ({ getValue, row: { original: { method, promptpayId } } }) => (
+    <>{getValue()}{method === 'promptpay' && <span className="block text-sm text-muted-foreground">{promptpayId ? `เลขลงท้าย ${promptpayId.slice(-4)}` : 'ยังไม่มีเลขพร้อมเพย์ จึงไม่มี QR'}</span>}</>
+  ) }),
   row.accessor(({ needsReference }) => referenceWords(needsReference), { id: 'reference', header: 'เลขอ้างอิง' }),
   row.display({ id: 'actions', header: () => <span className="sr-only">ทำอะไรได้</span>, cell: ({ row: { original: channel } }) => {
     const button = (about: About, text: string) => <Button variant="outline" size="sm" aria-label={`${text} ${channel.name}`} onClick={() => open({ about, channel })}>{text}</Button>
@@ -139,7 +149,7 @@ const words: Record<About, { title: string; confirm: string; done: string }> = {
 
 /** To bring one back is a form too: another one may have its name by now. all: what the page shows. */
 function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusAfter }: DialogProps & { about: About; channel?: PayChannel; all: PayChannel[] }) {
-  const [typed, setTyped] = useState<{ name: string; method: PayMethod | null; needsReference: boolean }>({ name: '', method: null, needsReference: false, ...channel })
+  const [typed, setTyped] = useState<{ name: string; method: PayMethod | null; needsReference: boolean; number: string }>({ name: '', method: null, needsReference: false, ...channel, number: channel?.promptpayId ?? '' })
   // What this person was told of last. Nothing newer is overwritten without a word. Undefined: a new one.
   const [seen, setSeen] = useState(channel)
   const [failure, setFailure] = useState<Failure>()
@@ -150,6 +160,8 @@ function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusA
   const isGone = useGone()
   const { title, confirm, done } = words[about]
   const isForm = about !== 'retire'
+  const digits = digitsOf(typed.number)
+  const kind = kindOf(digits)
   const isLast = !isForm && !all.some((each) => !each.isRetired && each.id !== channel?.id)
   const foundIn = (list: PayChannel[] | undefined, { id, ...sent }: PayChannelToSave) => list?.find((each) => (id ? each.id === id : !before.has(each.id) && isSame(each, sent)))
   const fail = (what: string, line: string) => setFailure({ title: what, lines: [line], fields: {} })
@@ -158,8 +170,9 @@ function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusA
     setFailure(undefined)
     const { method } = typed
     if (!method) return setFailure(wrongHere({ method: 'เลือกวิธีก่อน' }))
-    const next: PayChannelToSave = !isForm && seen ? { ...seen, isRetired: true }
-      : { ...(seen && { id: seen.id }), name: plain(typed.name), method, needsReference: typed.needsReference, version: seen?.version ?? 0, isRetired: about !== 'restore' && !!seen?.isRetired }
+    const next: PayChannelToSave = !isForm && seen ? { ...toSend(seen), isRetired: true }
+      : { ...(seen && { id: seen.id }), name: plain(typed.name), method, needsReference: typed.needsReference, version: seen?.version ?? 0, isRetired: about !== 'restore' && !!seen?.isRetired,
+        ...((seen?.promptpayId || method === 'promptpay') && { promptpayId: method === 'promptpay' ? digits : '' }) }
     const last = unsure.current
     // A new one that may be there already is changed. Under another name the server would take it for a second one.
     if (last && !last.id && !isSame(last, next)) {
@@ -178,7 +191,7 @@ function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusA
     if (isForbidden) return setFailure(noRight)
     const now = foundIn(await onReload(), next)
     if (isSaved || (isLost && now && isSame(now, next))) return onDone(`${done}: ${next.name}`)
-    const failed = failureOf(isForm ? ['name', 'method', 'needsReference'] : [], problem, last?.version === next.version)
+    const failed = failureOf(isForm ? ['name', 'method', 'needsReference', 'promptpayId'] : [], problem, last?.version === next.version)
     if (problem?.code === 'name_used' && isForm) failed.fields = { name: failed.title }
     if (isLost) {
       unsure.current = next
@@ -201,6 +214,14 @@ function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusA
         <>
           <TextField label="ชื่อที่ร้านเรียก" hint="ห้ามใส่เลขบัญชี เลขบัตร หรือเลขพร้อมเพย์ ถ้าต้องแยกบัญชี ใส่แค่ 4 ตัวท้าย" autoComplete="off" value={typed.name} error={failure?.fields.name} onChange={(name) => setTyped({ ...typed, name })} />
           <RadioField label="วิธี" options={typed.method && !methods.some(([each]) => each === typed.method) ? [...methods, [typed.method, methodName(typed.method)]] : methods} value={typed.method} error={failure?.fields.method} onChange={(method) => setTyped({ ...typed, method: method as PayMethod })} />
+          {typed.method === 'promptpay' && (
+            <>
+              <TextField label="เลขพร้อมเพย์" inputMode="numeric" autoComplete="off" value={typed.number} error={failure?.fields.promptpayId} onChange={(number) => setTyped({ ...typed, number })}
+                hint={kind ? `เป็น${kind}` : 'เบอร์มือถือ 10 หลัก เลขผู้เสียภาษีหรือเลขประจำตัวประชาชน 13 หลัก หรือ e-Wallet 15 หลัก · เว้นว่างได้ แต่จะไม่มี QR'} />
+              {digits.length === 13 && kind && <Notice kind="warn" title="ลูกค้าที่สแกน QR อ่านเลขนี้ได้">ถ้าเป็นเลขบัตรประชาชน ควรใช้เบอร์มือถือหรือเลขผู้เสียภาษีของร้านแทน</Notice>}
+            </>
+          )}
+          {seen?.promptpayId && typed.method !== 'promptpay' && <Notice kind="warn" title="เลขพร้อมเพย์ของช่องทางนี้จะหายไป">{`เมื่อบันทึก เลขที่ลงท้าย ${seen.promptpayId.slice(-4)} จะไม่อยู่ในช่องทางนี้ ถ้าเปลี่ยนกลับเป็นพร้อมเพย์ต้องใส่ใหม่`}</Notice>}
           <CheckboxField label="ให้ใส่เลขอ้างอิงตอนรับเงิน" hint="ไม่ได้ใส่ หน้ารับเงินเตือน แต่ยังรับเงินได้" checked={typed.needsReference} onChange={(needsReference) => setTyped({ ...typed, needsReference })} />
         </>
       )}
@@ -222,7 +243,7 @@ function FirstDialog({ channels, onReload, onDone, onCancel, focusAfter }: Dialo
       const its = (list: PayChannel[] | undefined) => list?.filter((each) => plain(each.name) === name && each.method === method) ?? []
       const isThere = (list: PayChannel[] | undefined) => its(list).some(({ isRetired }) => !isRetired)
       if (!isThere(channels)) {
-        const { isSaved, isLost, isForbidden, problem } = await send({ name, method: method as PayMethod, needsReference, version: 0, ...its(channels).at(-1), isRetired: false })
+        const { isSaved, isLost, isForbidden, problem } = await send({ name, method: method as PayMethod, needsReference, version: 0, ...its(channels).map(toSend).at(-1), isRetired: false })
         if (isGone()) return
         if (isForbidden || (!isSaved && !isThere(await onReload()))) {
           const left = isForbidden ? `ยังไม่ได้ตั้ง “${name}” ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงานแล้วกดอีกครั้งเพื่อตั้งที่เหลือ` : isLost ? `ไม่ทราบว่าตั้ง “${name}” แล้วหรือยัง กดอีกครั้งได้ ไม่เพิ่มซ้ำ` : `ยังไม่ได้ตั้ง “${name}” กดอีกครั้งเพื่อตั้งที่เหลือ`

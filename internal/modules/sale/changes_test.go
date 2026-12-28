@@ -104,6 +104,9 @@ func TestSaleSetChanges(t *testing.T) {
 		{"the settings and the shop", "update org.shop_option set enabled = false where shop_id = 1; update org.shop set phone = '01' where id = 1", "[] [] []"},
 		{"PAY-05/S5 to what cash is rounded", "update org.shop_setting set value = '100' where shop_id = 1", "[] [] []"},
 		{"PAY-05/S5 a channel is not in use any more", "update org.pay_channel set retired_at = now() where id = 1", "[] [] []"},
+		{"PAY-02/S8 another number", "update org.pay_channel set promptpay_id = '0000000000001' where id = 5", "[] [] []"},
+		{"PAY-02/S8 no number", "update org.pay_channel set promptpay_id = null where id = 5", "[] [] []"},
+		{"PAY-02/S8 a number", "update org.pay_channel set promptpay_id = '000000000000002' where id = 5", "[] [] []"},
 		{"a price that begins later", "insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) values (1, 4, 'retail', 1, 1300, '2098-01-01Z', 1)", "[3] [1 2 3] []"},
 	} {
 		if err := dbtest.Exec(t, s.pool, step.sql); err != nil {

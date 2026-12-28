@@ -48,7 +48,7 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 			return err
 		}
 		for _, c := range channels {
-			out.Settings.PayChannels = append(out.Settings.PayChannels, saleapi.PayChannelInSet{Name: c.Name, Method: c.Method, NeedsReference: c.NeedsReference})
+			out.Settings.PayChannels = append(out.Settings.PayChannels, saleapi.PayChannelInSet{Name: c.Name, Method: c.Method, NeedsReference: c.NeedsReference, PromptpayId: c.PromptpayID})
 		}
 		its, err := org.PrintedOf(ctx, r)
 		if err != nil {

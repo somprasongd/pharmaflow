@@ -34,6 +34,7 @@ const (
 	personField orgapi.TraceFieldType = "person" // the number of somebody. The answer has the name, as a text
 	answerField orgapi.TraceFieldType = "answer" // one of answerNames. The answer has the Thai, as a text
 	methodField orgapi.TraceFieldType = "method" // the same with methodNames
+	digitsField orgapi.TraceFieldType = "digits" // the end of a number that is not shown, and none is said as such
 )
 
 var traced = map[string]tracedTable{
@@ -46,7 +47,8 @@ var traced = map[string]tracedTable{
 	"org.shop_option_answer": {orgapi.TraceKindSettings, "คำตอบที่ร้านได้มา", "", []tracedField{
 		{"answer", "คำตอบ", answerField}, {"answered_on", "วันที่ตอบ", orgapi.FieldDay}}},
 	"org.pay_channel": {orgapi.TraceKindSettings, "ช่องทางรับเงิน", "id", []tracedField{
-		{"name", "ชื่อช่องทาง", orgapi.FieldText}, {"method", "วิธี", methodField}, {"needs_reference", "ต้องใส่เลขอ้างอิง", orgapi.FieldYesNo}, {"retired_at", "เลิกใช้เมื่อ", orgapi.FieldTime}}},
+		{"name", "ชื่อช่องทาง", orgapi.FieldText}, {"method", "วิธี", methodField}, {"promptpay_id", "เลขพร้อมเพย์", orgapi.FieldText}, {"promptpay_last4", "4 ตัวท้ายของเลขพร้อมเพย์", digitsField},
+		{"needs_reference", "ต้องใส่เลขอ้างอิง", orgapi.FieldYesNo}, {"retired_at", "เลิกใช้เมื่อ", orgapi.FieldTime}}},
 	"org.staff_shop": {orgapi.TraceKindStaff, "บทบาทในสาขานี้", "staff_id", []tracedField{
 		{"role", "บทบาท", orgapi.FieldRole}, {"valid_until", "วันสุดท้าย", orgapi.FieldDay}}},
 	"org.staff_permission": {orgapi.TraceKindStaff, "สิทธิ์ที่ตั้งให้รายคน", "staff_id", []tracedField{
@@ -218,6 +220,18 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 				if *is != nil {
 					*is = orNil(methodNames[**is])
 				}
+			}
+		}
+		if f.kind == digitsField {
+			f.kind = orgapi.FieldText
+			if before == nil && after == nil { // a new channel without a number
+				continue
+			}
+			if had && before == nil {
+				before = new("ไม่มี")
+			}
+			if has && after == nil {
+				after = new("ไม่มี")
 			}
 		}
 		out.Fields = append(out.Fields, orgapi.TraceField{Label: f.label, Type: f.kind, IsKept: had || has, Before: before, After: after})

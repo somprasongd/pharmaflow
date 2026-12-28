@@ -1993,7 +1993,8 @@ paths:
         All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say
         why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name
         of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the
-        ID card. A tax invoice has to show both, and has to be made without the server too. Null is not known. 401 device_revoked: the device
+        ID card. A tax invoice has to show both, and has to be made without the server too. It has the whole PromptPay number of each way to
+        pay that is in use, which may be that of an ID card too: the QR has to be made without the server (PAY-02/S8). Null is not known. 401 device_revoked: the device
         has to forget what it kept. A set without products is a shop without any: what fails is never 200.
       responses:
         "200":
@@ -2100,10 +2101,11 @@ components:
         payChannels: { type: array, items: { $ref: "#/components/schemas/PayChannelInSet" }, description: "Those in use. Cash is always there and is not one of them" }
     PayChannelInSet:
       type: object
-      required: [name, method, needsReference]
+      required: [name, method, needsReference, promptpayId]
       properties:
         name: { type: string, description: "For channel in the bill" }
         method: { type: string, description: "promptpay, transfer, card or other. A newer server may have more" }
+        promptpayId: { type: [string, "null"], description: "As in PayChannel, for a QR without the server. It never goes into a bill or a log" }
         needsReference: { type: boolean }
     ShopInSet:
       type: object
@@ -2883,11 +2885,12 @@ components:
       enum: [promptpay, transfer, card, other]
     PayChannel:
       type: object
-      required: [id, name, method, needsReference, isRetired, version]
+      required: [id, name, method, promptpayId, needsReference, isRetired, version]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
         method: { $ref: "#/components/schemas/PayMethod" }
+        promptpayId: { type: [string, "null"], description: "To whom the money goes, only digits: a mobile phone (10), a tax number or ID card (13) or an e-Wallet (15). Null: none, and also with every other method" }
         needsReference: { type: boolean, description: "The till reminds the seller of the reference, who may go on without" }
         isRetired: { type: boolean }
         version: { type: integer, format: int32 }
@@ -2898,6 +2901,7 @@ components:
         id: { type: integer, format: int64, description: "Without it a new one is added" }
         name: { type: string, description: "At most 50 letters, without the number of an account, a card or PromptPay. No other one in use has it" }
         method: { $ref: "#/components/schemas/PayMethod" }
+        promptpayId: { type: string, description: "Only with promptpay, and it may have spaces and dashes. Empty: none. Without it the number stays as it is, as a page from before there was one says nothing of it, and then a method that would lose the number is refused" }
         needsReference: { type: boolean }
         isRetired: { type: boolean }
         version: { type: integer, format: int32, description: "The one that came with it. 0 for a new one" }
