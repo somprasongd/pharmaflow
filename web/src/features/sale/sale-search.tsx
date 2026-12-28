@@ -2,7 +2,7 @@ import { Barcode, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useState, type KeyboardEvent, type RefObject } from 'react'
 import { readEntry, type Entry } from '@/local/entry'
 import type { Catalogue, Hit } from '@/local/products'
-import { IconButton } from '@/ui/button'
+import { IconButton, Key } from '@/ui/button'
 import { FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { StatusBadge } from '@/ui/notice'
@@ -20,6 +20,10 @@ type SaleSearchProps = Pick<Sale, 'catalogue' | 'offerOf' | 'around' | 'unread'>
   /** A barcode that somebody typed. */
   onCode: (entry: Entry) => void
   onPick: (hit: Hit, quantity: number) => void
+  /** An arrow while nothing is typed: to the line before in the bill, or to the next. */
+  onMove: (by: 1 | -1) => void
+  /** The key that leads here. */
+  shortcut: string
 }
 
 /** What is typed, as scan() of the products takes it when it is a barcode, also one with letters. */
@@ -28,7 +32,7 @@ function entryOf(catalogue: Catalogue, typed: string): Entry {
   return entry.is === 'words' && entry.words && catalogue.scan(entry.words).is !== 'unknown' ? { is: 'code', quantity: entry.quantity, code: entry.words } : entry
 }
 
-export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick }: SaleSearchProps) {
+export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onMove, shortcut }: SaleSearchProps) {
   const id = useId()
   const [typed, setTyped] = useState('')
   const [last, setLast] = useState('')
@@ -53,6 +57,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
     if (event.key === 'Escape' && typed) { event.preventDefault(); setTyped('') }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
+      if (!typed) return onMove(event.key === 'ArrowDown' ? 1 : -1)
       if (!hits.length) return
       const to = Math.max(0, Math.min(hits.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)))
       setList({ ...list, chosen: hits[to]!.product.id })
@@ -82,6 +87,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
           role="combobox" aria-autocomplete="list" aria-expanded={hits.length > 0} aria-controls={`${id}list`} aria-activedescendant={hits[at] ? `${id}${at}` : undefined} aria-describedby={`${id}status`}
           onChange={(event) => setTyped(event.target.value)} onKeyDown={onKeyDown}
         />
+        {!typed && <span className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-muted-foreground"><Key name={shortcut} /></span>}
         {typed && <div className="absolute top-1/2 right-1.5 -translate-y-1/2"><IconButton label="ล้างคำค้น" onClick={() => { setTyped(''); input.current?.focus() }}><X className="size-5" /></IconButton></div>}
       </div>
       <p id={`${id}status`} role="status" className="flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground empty:hidden">
