@@ -1,5 +1,6 @@
 // What the gates before payment read and say (docs/design/02-flows-rules.md section 1). Every fact may be missing, as the
 // data comes from a store in the browser. What nobody knows never counts as fine.
+import type { DrugFacts } from '../checks/drug-facts'
 import type { Answers, Gap, KnownCodes } from '../history/answers'
 import type { BillToTake, PickedLot } from '../lots/take-lots'
 import type { BillToPrice, LineInBill } from '../price/bill-discount'
@@ -71,12 +72,19 @@ export interface SaleFacts extends DutyFacts, Pick<BillToTake, 'lots'>, Pick<Bil
   isOnCredit: boolean | undefined
   /** Missing: this device has no data of drugs, so no code in an answer can be checked. */
   codes?: KnownCodes | null | undefined
+  /** Of the same data as codes. Missing: nobody can tell what is in a product. */
+  drugs?: DrugFacts | null | undefined
 }
 
 /** seller: whoever sells puts it right. pharmacist: one in charge of this shop, on duty here. nobody: it cannot be skipped. */
 export type ReleasedBy = 'seller' | 'pharmacist' | 'owner_or_pharmacist' | 'nobody'
 
-type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: ReleasedBy | null }
+type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: ReleasedBy | null
+  /** What a finding about a drug is about, by the data of drugs. With an allergy or a medicine it is part of an answer. */
+  ingredient?: { id: number; name: string }
+  /** false: no pharmacist checked what this goes by, and the screen has to say so (docs/adr/0037-unchecked-drug-content-is-usable.md). */
+  isChecked?: boolean
+}
 
 export interface Finding extends Told {
   /** Its number in the document. null: the document has none for it. */
@@ -95,7 +103,7 @@ export function perLine(gate: number | null, all: readonly (readonly Told[])[]):
   const found = new Map<string, Finding>()
   for (const [line, told] of all.entries()) {
     for (const one of told) {
-      const key = `${one.because} ${one.by}`
+      const key = `${one.because} ${one.by} ${one.ingredient?.id} ${one.isChecked}`
       const is = found.get(key) ?? { gate, ...one, lines: [] }
       if (is.lines.at(-1) !== line) is.lines.push(line)
       found.set(key, is)

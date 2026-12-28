@@ -136,7 +136,7 @@ insert into sale.queue_closing (entry, reason, is_by_party) values ($1, $2, $3) 
 type AddClosingParams struct {
 	Entry     string
 	Reason    string
-	IsByParty bool
+	IsByParty *bool
 }
 
 func (q *Queries) AddClosing(ctx context.Context, arg AddClosingParams) (int64, error) {
@@ -346,6 +346,39 @@ func (q *Queries) CountKept(ctx context.Context, arg CountKeptParams) (int64, er
 	var kept int64
 	err := row.Scan(&kept)
 	return kept, err
+}
+
+const entryContents = `-- name: EntryContents :many
+select convert_to(s.content::text, 'UTF8')::bytea as content from sale.sale s where s.shop_id = $1::bigint and s.id = $2
+union all select convert_to(o.content::text, 'UTF8') from sale.sale_other o where o.shop_id = $1::bigint and o.sale_id = $2
+union all select t.body from sale.sale_sent t where t.shop_id = $1::bigint and coalesce(t.event_id::text, t.id::text) = $3::text and t.body is not null
+`
+
+type EntryContentsParams struct {
+	Shop  int64
+	Bill  int64
+	Entry string
+}
+
+// Every text that the server has of one entry, closed or not. bill: 0 when there is none.
+func (q *Queries) EntryContents(ctx context.Context, arg EntryContentsParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, entryContents, arg.Shop, arg.Bill, arg.Entry)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var content []byte
+		if err := rows.Scan(&content); err != nil {
+			return nil, err
+		}
+		items = append(items, content)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const entryThings = `-- name: EntryThings :many
@@ -601,36 +634,6 @@ func (q *Queries) LockEntry(ctx context.Context, arg LockEntryParams) error {
 	return err
 }
 
-const partiesOf = `-- name: PartiesOf :many
-select sale.parties(s.seller_id, s.content)::bigint[] as parties from sale.sale s where s.shop_id = $1::bigint and s.id = $2
-`
-
-type PartiesOfParams struct {
-	Shop int64
-	Bill int64
-}
-
-// Of a bill. No row: there is none.
-func (q *Queries) PartiesOf(ctx context.Context, arg PartiesOfParams) ([][]int64, error) {
-	rows, err := q.db.Query(ctx, partiesOf, arg.Shop, arg.Bill)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items [][]int64
-	for rows.Next() {
-		var parties []int64
-		if err := rows.Scan(&parties); err != nil {
-			return nil, err
-		}
-		items = append(items, parties)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const queueBills = `-- name: QueueBills :many
 select s.id, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id, s.total, p.total as server_total,
   coalesce((select t.series from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.device_id = s.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1), '')::text as series
@@ -756,7 +759,7 @@ type QueueClosingsParams struct {
 type QueueClosingsRow struct {
 	ID        int64
 	Reason    string
-	IsByParty bool
+	IsByParty *bool
 	CreatedAt pgtype.Timestamptz
 	CreatedBy int64
 }

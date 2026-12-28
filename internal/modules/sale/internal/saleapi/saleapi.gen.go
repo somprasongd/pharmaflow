@@ -152,8 +152,8 @@ type BillQueueClosing struct {
 	At time.Time `json:"at"`
 	By *string   `json:"by"`
 
-	// IsByParty Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it
-	IsByParty bool `json:"isByParty"`
+	// IsByParty Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it. Null: not known, because something that came cannot be read or does not say who did
+	IsByParty *bool `json:"isByParty"`
 }
 
 // BillQueueEntry Null is not known. Without a bill, what it says of one is from the newest in kept
@@ -166,7 +166,7 @@ type BillQueueEntry struct {
 	// Kept What came and is not the bill, the newest first
 	Kept []BillQueueKept `json:"kept"`
 
-	// LastClosing What was here before was closed, and this is new. Null: never. The reasons of who closed it are not told
+	// LastClosing The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told
 	LastClosing *BillQueueClosing `json:"lastClosing"`
 
 	// Lines Only those that a reason here is about

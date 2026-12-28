@@ -362,8 +362,11 @@ export interface BillQueueClosing {
   at: string;
   /** @nullable */
   by: string | null;
-  /** Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it */
-  isByParty: boolean;
+  /**
+     * Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it. Null: not known, because something that came cannot be read or does not say who did
+     * @nullable
+     */
+  isByParty: boolean | null;
 }
 
 export interface BillQueueReason {
@@ -435,7 +438,7 @@ export interface BillQueueEntry {
   ref: string;
   /** When the first of it came that nobody closed. The entries are in this order */
   since: string;
-  /** What was here before was closed, and this is new. Null: never. The reasons of who closed it are not told */
+  /** The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told */
   lastClosing: BillQueueClosing | null;
   /**
      * Null: nothing was recorded, and nothing left the stock

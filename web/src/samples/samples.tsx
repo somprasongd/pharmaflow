@@ -1,6 +1,7 @@
 // Every component on one page, to try by hand while developing: test/manual/ui-keyboard.md.
 // samples.test.tsx fails when a component or a look of one is missing here.
 // make dev serves it at /samples.html. The app is built from index.html only, so shops never get it.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Printer, X } from 'lucide-react'
 import { useState } from 'react'
 import { Refused, useAttempt } from '@/ui/attempt'
@@ -15,12 +16,58 @@ import { CheckboxField, DateField, RadioField, SelectField, TextField } from '@/
 import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { List, Part } from '@/ui/part'
+import { PictureSlot } from '@/ui/picture-slot'
 import { PinPad } from '@/ui/pin-pad'
 import { RadioCard, RadioCards } from '@/ui/radio-group'
 import { Sheet, SheetContent } from '@/ui/sheet'
+import { shrink } from '@/ui/shrink'
+import { SmallPicture } from '@/ui/small-picture'
+import { Picture } from '@/ui/stored-file'
 import { Tabs } from '@/ui/tabs'
 import { UNKNOWN } from '@/ui/unknown'
 import { SaleGates } from './sale-gates'
+
+const client = new QueryClient()
+/** A box that nobody sells. */
+async function drawBox() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 400
+  canvas.height = 300
+  const pen = canvas.getContext('2d')
+  if (pen) {
+    pen.fillStyle = 'white'
+    pen.fillRect(0, 0, 400, 300)
+    pen.fillStyle = 'gray'
+    pen.font = '32px sans-serif'
+    pen.fillText('กล่องสมมติ 10 mg', 60, 160)
+  }
+  return new Promise<Blob>((done, fail) => { canvas.toBlob((blob) => (blob ? done(blob) : fail(new Error('วาดรูปไม่ได้'))), 'image/jpeg') })
+}
+
+/** Nothing goes anywhere: what is sent is kept here. */
+function PictureSample() {
+  const [pictures, setPictures] = useState<Blob[]>([])
+  const [id, setId] = useState(1)
+  return (
+    <QueryClientProvider client={client}>
+      <section>
+        <PictureSlot
+          what="รูปตัวอย่าง" id={id} words="กล่องสมมติ" mayChange hasCamera hint="รูป JPEG, PNG หรือ WebP"
+          stored={(at) => ({ queryKey: ['sample', at], queryFn: async () => pictures[at - 2] ?? drawBox() })}
+          prepare={shrink}
+          change={async (picture) => { setPictures([...pictures, picture]); setId(pictures.length + 2); return { status: 204, data: undefined } }}
+          remove={async () => { setId(0); return { status: 204, data: undefined } }}
+          removal="รูปอยู่ในหน้านี้เท่านั้น"
+          onReload={async () => id}
+        />
+        {[box, undefined].map((source, index) => <div key={index} className="flex items-center gap-3"><SmallPicture source={source} />Demo Drug {source ? 'A (สมมติ)' : 'B (สมมติ) ยังไม่มีรูป'}</div>)}
+        <Picture blob={broken} words="ไฟล์ที่ไม่ใช่รูป" />
+      </section>
+    </QueryClientProvider>
+  )
+}
+const box = { queryKey: ['sample', 1], queryFn: drawBox }
+const broken = new Blob(['ไม่ใช่รูป'])
 
 const themes = ['mangosteen', 'butterfly', 'cinnamon', 'contrast', 'graphite', 'lotus', 'navy', 'pandan', 'ruby', 'sea', 'sky'].map((theme): [string, string] => [theme, theme])
 const units: [string, string][] = [['strip', 'แผง'], ['box', 'กล่อง'], ['bottle', 'ขวด']]
@@ -131,6 +178,7 @@ export function Samples() {
           <Button variant="outline" onClick={() => setOpen('pin')}>ช่องใส่ PIN</Button>
           <output>ยืนยัน {confirmed} ครั้ง</output>
         </section>
+        <PictureSample />
         <SaleGates />
         <Tabs
           label="หมวดตัวอย่าง"

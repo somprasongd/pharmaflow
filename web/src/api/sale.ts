@@ -260,7 +260,7 @@ export const getCloseBillQueueEntryUrl = () => {
 }
 
 /**
- * It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and gets the same answer. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, gave its discount or set a price in it does not close it while somebody else in the shop can
+ * It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, gave its discount or set a price in it, by anything that came for the entry, does not close it while somebody else in the shop can
  * @summary Say that somebody looked at an entry, and why nothing more has to be done about it
  */
 export const closeBillQueueEntry = async (billQueueClose: BillQueueClose, options?: RequestInit): Promise<closeBillQueueEntryResponse> => {
@@ -320,7 +320,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type CloseBillQueueEntryMutationVariables = {data: BillQueueClose}
 
     /**
- * It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and gets the same answer. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, gave its discount or set a price in it does not close it while somebody else in the shop can
+ * It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, gave its discount or set a price in it, by anything that came for the entry, does not close it while somebody else in the shop can
  * @summary Say that somebody looked at an entry, and why nothing more has to be done about it
  */
 export const useCloseBillQueueEntry = <TError = ProblemResponse,

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { CannotSell, Product, ProductDetails, ProductInShop } from '@/api/api.gen.schemas'
-import { choose, click, find, mount, press } from '@/ui/testing'
+import { choose, click, find, mount, press, until } from '@/ui/testing'
 import { ProductsPage } from './products-page'
 import { kinds } from './words'
 
@@ -213,6 +213,49 @@ test('PRD-01/S35 only what is not checked is asked of the server with the other 
   await click(find('label input'))
   await settle()
   expect([searches().filter((each) => each === 'kind=drug').length > 0, rows().length]).toEqual([true, 3])
+})
+
+/** The list has these the next time that it is asked: the product, and the number of its picture. */
+const nextList = (...some: [number, number | null][]) => { replies['/api/products'] = [{ status: 200, body: { products: some.map(([id, pictureId]) => ({ ...rowOf(made(id)), pictureId })) } }] }
+const showsRows = (...all: [string, number | undefined][]) => until(() => expect([...document.querySelectorAll('tbody tr')].map((each) => [each.querySelector('button')?.textContent?.slice(0, 8), each.querySelector('canvas')?.width])).toEqual(all))
+test('PRD-01/S70 every row has the picture of its own product, also after a filter and after another picture came', async () => {
+  vi.stubGlobal('IntersectionObserver', class {
+    seen: (entries: { isIntersecting: boolean }[]) => void
+    constructor(seen: (entries: { isIntersecting: boolean }[]) => void) { this.seen = seen }
+    observe() { this.seen([{ isIntersecting: true }]) }
+    disconnect() {}
+  })
+  // As wide as its number says.
+  vi.stubGlobal('createImageBitmap', async (blob: Blob) => ({ width: Number(await blob.text()), height: 10, close: () => {} }))
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({ fillRect: () => {}, drawImage: () => {} }) as unknown as GPUCanvasContext)
+  for (const id of [1, 3, 4]) replies[`/api/files/product_picture/${id}`] = [{ status: 200, body: id }]
+  // Each number is also the one of another product.
+  nextList([1, 3], [2, null], [3, 1])
+  const { client } = await open()
+  await showsRows(['Sommut 1', 3], ['Sommut 2', undefined], ['Sommut 3', 1])
+  nextList([3, 1], [1, 3])
+  await choose(field('ชนิด'), 'drug')
+  await showsRows(['Sommut 3', 1], ['Sommut 1', 3])
+  nextList([3, 4], [1, 3])
+  await act(async () => { await client.invalidateQueries({ queryKey: ['/api/products'] }) })
+  await showsRows(['Sommut 3', 4], ['Sommut 1', 3])
+  expect(asked.filter((path) => path.startsWith('/api/files/')).toSorted()).toEqual([1, 3, 4].map((id) => `/api/files/product_picture/${id}`))
+})
+
+const boxes = () => [...document.querySelectorAll<HTMLInputElement>('label input[type=checkbox]')]
+test('PRD-01/S73 only what has no picture is asked with the other filters and stands in the address, and nothing found is not an empty shop', async () => {
+  products = []
+  let address = ''
+  const page = () => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} search={address} onSearch={(next) => { address = next }} /></QueryClientProvider>
+  const client = new QueryClient()
+  const show = await mount(page())
+  for (const index of [0, 1]) {
+    await click(boxes()[index] ?? document.body)
+    await show(page())
+  }
+  await settle()
+  expect([address, searches().at(-1), boxes().map((each) => each.checked)]).toEqual(['?unchecked=true&noPicture=true', 'unchecked=true&noPicture=true', [true, true]])
+  expect(text()).toMatch('ไม่พบสินค้าที่ตรงกับคำค้นหรือตัวกรอง')
 })
 
 test('PRD-01/S20 the details say what is not known, and when ingredients cannot be checked', async () => {

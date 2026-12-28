@@ -6,7 +6,7 @@ create table sale.queue_closing (
   id          bigint generated always as identity,
   entry       text not null, -- as in sale.queue_thing
   reason      text not null check (org.is_detail(reason, 200)),
-  is_by_party boolean not null, -- by who sold it, gave its discount or set a price in it, because nobody else in the shop could
+  is_by_party boolean, -- by who sold it, gave its discount or set a price in it, because nobody else in the shop could. Null: not known, as not all that came says who did
   created_at  timestamptz not null default now(),
   created_by  bigint not null default nullif(current_setting('pf.staff_id', true), '')::bigint references org.staff,
   primary key (shop_id, id)
@@ -38,12 +38,6 @@ create view sale.queue_thing with (security_invoker = true) as
   union all select t.shop_id, coalesce(t.event_id::text, t.id::text), s.id, s.seller_id, t.why, t.created_at, null, null, t.id, d.closing_id
   from sale.sale_sent t left join sale.sale s on s.shop_id = t.shop_id and s.event_id = t.event_id left join sale.queue_closed d on d.shop_id = t.shop_id and d.sent_id = t.id where t.why is not null;
 
--- Who sold a bill, gave its discount or set a price in it. The content is searched as text, because the functions for JSON refuse some.
--- The server wrote it, so it has no spaces, and a quote in what somebody typed has a \ before it.
-create function sale.parties(seller bigint, content json) returns bigint[] language sql immutable
-  return (select coalesce(array_agg(distinct x.staff), '{}') from (select seller as staff
-    union all select m[1]::bigint from regexp_matches(content::text, '"(?:by|overrideBy)":([0-9]{1,19})[,}]', 'g') m) x where x.staff is not null);
-
 create trigger keep before update or delete on sale.queue_closing for each row execute function sale.keep();
 create trigger keep before update or delete on sale.queue_closed for each row execute function sale.keep();
 -- Not the reason: it may name somebody, and the row keeps it.
@@ -57,9 +51,7 @@ create policy add on sale.queue_closed for insert with check (shop_id = org.shop
 grant select, insert (entry, reason, is_by_party) on sale.queue_closing to pharmaflow_app;
 grant select, insert (closing_id, check_id, other_id, sent_id) on sale.queue_closed to pharmaflow_app;
 grant select on sale.queue_thing to pharmaflow_app;
-grant execute on function sale.parties(bigint, json) to pharmaflow_app;
 
 -- +goose Down
-drop function sale.parties(bigint, json);
 drop view sale.queue_thing;
 drop table sale.queue_closed, sale.queue_closing;

@@ -1738,7 +1738,7 @@ paths:
       summary: Say that somebody looked at an entry, and why nothing more has to be done about it
       description: >-
         It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and
-        gets the same answer. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, gave its discount or set a price in it does not close it while somebody else in the shop can
+        gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, gave its discount or set a price in it, by anything that came for the entry, does not close it while somebody else in the shop can
       requestBody:
         required: true
         content:
@@ -2105,7 +2105,7 @@ components:
         ref: { type: string, description: "Which entry this is, with all that is in it now. It is another one when more came. It means nothing by itself" }
         since: { type: string, format: date-time, description: "When the first of it came that nobody closed. The entries are in this order" }
         lastClosing:
-          description: "What was here before was closed, and this is new. Null: never. The reasons of who closed it are not told"
+          description: "The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told"
           oneOf: [{ $ref: "#/components/schemas/BillQueueClosing" }, { type: "null" }]
         billId: { type: [integer, "null"], format: int64, description: "Null: nothing was recorded, and nothing left the stock" }
         no: { type: [string, "null"] }
@@ -2142,7 +2142,7 @@ components:
       properties:
         at: { type: string, format: date-time }
         by: { type: [string, "null"] }
-        isByParty: { type: boolean, description: "Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it" }
+        isByParty: { type: [boolean, "null"], description: "Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it. Null: not known, because something that came cannot be read or does not say who did" }
     BillQueueReason:
       type: object
       required: [why]

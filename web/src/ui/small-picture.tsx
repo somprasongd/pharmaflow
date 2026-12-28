@@ -1,0 +1,124 @@
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { problemOf } from './answers'
+import { Picture } from './stored-file'
+
+/** The server opens 8 pictures of products at once for all devices together (internal/platform/files). */
+const atOnce = 2
+/** How long to wait after each time in a row that it did not work. The last one again and again. */
+const pauses = [1_000, 2_000, 5_000, 10_000, 30_000]
+const pauseAfter = (failed: number) => pauses[Math.min(failed, pauses.length) - 1]
+/** Of the server and not of one picture, as no answer at all: every other one would get the same. */
+const forAll = ['files_busy', 'database_unavailable']
+
+const sleep = (ms: number | undefined, signal: AbortSignal) => new Promise<void>((go, stop) => {
+  signal.throwIfAborted()
+  const leave = () => { clearTimeout(timer); stop(signal.reason) }
+  const timer = setTimeout(() => { signal.removeEventListener('abort', leave); go() }, ms)
+  signal.addEventListener('abort', leave)
+})
+
+type Load = (signal: AbortSignal) => Promise<Blob>
+
+/** Pictures come one after the other, and all of them wait when the server is busy. Whoever does not look any more leaves the line. */
+function newLine() {
+  const waiting: (() => void)[] = []
+  let loading = 0
+  let failed = 0
+  let isPaused = false
+
+  function next() {
+    if (isPaused) return
+    // After a failure one goes ahead to see.
+    while (loading < (failed ? 1 : atOnce) && waiting.length) {
+      loading++
+      waiting.shift()?.()
+    }
+  }
+  const turn = (signal: AbortSignal) => new Promise<void>((go, stop) => {
+    signal.throwIfAborted()
+    const leave = () => { waiting.splice(waiting.indexOf(start), 1); stop(signal.reason) }
+    const start = () => { signal.removeEventListener('abort', leave); go() }
+    signal.addEventListener('abort', leave)
+    waiting.push(start)
+    next()
+  })
+  function pause() {
+    if (isPaused) return
+    isPaused = true
+    failed++
+    setTimeout(() => { isPaused = false; next() }, pauseAfter(failed))
+  }
+
+  return async (load: Load, signal: AbortSignal) => {
+    for (let unread = 0; ;) {
+      // Outside of the line, so the others go on.
+      if (unread) await sleep(pauseAfter(unread), signal)
+      await turn(signal)
+      try {
+        signal.throwIfAborted() // since its turn came
+        const picture = await load(signal)
+        failed = 0
+        return picture
+      } catch (error) {
+        const { code } = problemOf(error as Error)
+        if (signal.aborted) throw error
+        if (!code || forAll.includes(code)) pause()
+        // The storage could not open it. That can be this file alone, and the server was not busy.
+        else if (code === 'files_unavailable') { unread++; failed = 0 }
+        // It would come again, such as that there is no such picture.
+        else throw error
+      } finally {
+        loading--
+        next()
+      }
+    }
+  }
+}
+
+/** One for each person who unlocks the screen, as what was loaded: Round. */
+const lines = new WeakMap<QueryClient, ReturnType<typeof newLine>>()
+function lineOf(client: QueryClient) {
+  const line = lines.get(client) ?? newLine()
+  lines.set(client, line)
+  return line
+}
+
+/** Where a picture is, as storedFile says it. It can also look on this device first. */
+type Source = { queryKey: readonly unknown[]; queryFn: (asked: { signal: AbortSignal }) => Promise<Blob> }
+
+/**
+ * For a row that has the name next to it, so it only decorates. Always takes the same room, also without a picture or before it came.
+ * Loads only what somebody can see, and tries again by itself without a word.
+ */
+export function SmallPicture({ source }: { source?: Source }) {
+  const place = useRef<HTMLSpanElement>(null)
+  const [isNear, setIsNear] = useState(false)
+  const hasSource = !!source
+  useEffect(() => {
+    if (!place.current || !hasSource) return undefined
+    // A little before it is seen. The page scrolls inside of main, which rootMargin does not count.
+    const watcher = new IntersectionObserver((seen) => setIsNear(!!seen.at(-1)?.isIntersecting), { scrollMargin: '200px' } as IntersectionObserverInit)
+    watcher.observe(place.current)
+    return () => watcher.disconnect()
+  }, [hasSource])
+  return <span ref={place} aria-hidden className="block size-9 shrink-0">{source && isNear && <Loaded source={source} />}</span>
+}
+
+function Loaded({ source: { queryKey, queryFn } }: { source: Source }) {
+  const client = useQueryClient()
+  const { data } = useQuery({
+    // Not the key of the file itself: whoever opens it waits for one answer, and not for as long as it takes.
+    queryKey: ['small', ...queryKey],
+    queryFn: async ({ signal }) => {
+      const picture = client.getQueryData<Blob>(queryKey) ?? await lineOf(client)((stop) => queryFn({ signal: stop }), signal)
+      client.setQueryData(queryKey, picture)
+      return picture
+    },
+    retry: false,
+    networkMode: 'always',
+    staleTime: Infinity, // another picture has another number
+    gcTime: Infinity, // until Round is over
+  })
+  return data && <Picture blob={data} height={108} className="size-full object-contain" />
+}

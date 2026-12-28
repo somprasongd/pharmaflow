@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { approveAs, approversOf, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
 import { sellAs, setPrice, type Around, type Cart } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
+import { drugSet } from '@/local/drug-sample'
 import { clock, codeOf, people, pharmacy, staffName, withDrug } from '@/samples/sale'
 import { cartOf, shopWith, thing } from '@/samples/sale-gates'
 import { choose, click, find, mount, pass, press, scan } from '@/ui/testing'
@@ -284,4 +285,15 @@ test('POS-02/S75 what was typed goes with the panel and the person, and an answe
   }
   await confirmed(its)
   expect([logs.flatMap((each) => each.mock.calls), localStorage.length, sessionStorage.length, /not_asked/.test(document.documentElement.outerHTML)]).toEqual([[], 0, 0, false])
+})
+test('POS-02/S80 the page checks with the data of drugs that came with the set, and says when there is none', async () => {
+  const { version, centralVersion, shopId, deviceId, data } = drugSet({ data: { ...drugSet().data!, products: [{ id: 10, ingredientsKnown: 'unknown', ingredientIds: [], area: null, isChecked: false }] } })
+  const seen: boolean[][] = []
+  for (const drugs of [null, { version, centralVersion, shopId, deviceId, data: data! }]) {
+    const { close } = await selling({ set: { ...withDrug(), drugs } })
+    await click(button(open)!)
+    seen.push(['เครื่องนี้ไม่มีข้อมูลตัวยา', 'ไม่ทราบตัวยาของสินค้านี้'].map((words) => panel().includes(words)))
+    await close()
+  }
+  expect(seen).toEqual([[true, false], [false, true]])
 })

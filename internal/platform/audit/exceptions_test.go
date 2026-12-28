@@ -258,7 +258,7 @@ var shown = map[string]string{
 	"purchase.goods_receipt_void.receipt_id":         "a number",
 
 	"sale.queue_closing.entry":       "the number that a device made up for a bill, or a number of the server. It says nothing about the bill",
-	"sale.queue_closing.is_by_party": "yes or no",
+	"sale.queue_closing.is_by_party": "yes, no or not known",
 
 	"stock.lot.product_id":          "a number",
 	"stock.lot.lot_no":              "the number on a pack, not about a person",

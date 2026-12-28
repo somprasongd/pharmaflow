@@ -67,7 +67,9 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   }
 
   const items = itemsOf({ ...result, checked: { ...result.checked, findings: confirms.filter((f) => f.gate !== 3) }, stops: [...confirms], changes: [], raised: [], wrongLots: [] }, names)
-  const warnings = itemsOf(result, names).reduce((n, { group, count }) => (group === 'warning' ? n + count : n), 0)
+  // A warning that stops the bill is among the items above.
+  const others = result.checked.findings.filter((f) => !result.stops.some((s) => JSON.stringify(s) === JSON.stringify(f)))
+  const warnings = itemsOf({ ...result, checked: { ...result.checked, findings: others } }, names).reduce((n, { group, count }) => (group === 'warning' ? n + count : n), 0)
   const name = names.staffName(staffId)
   // Beside each other where there is room, so that all digits are seen without scrolling.
   return (
