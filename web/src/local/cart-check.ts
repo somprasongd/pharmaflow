@@ -40,10 +40,10 @@ export interface CheckedCart {
 
 export function checkCart(was: Cart, around: Around, approvals: readonly Approval[] = []): CheckedCart {
   const cart = withoutOldAnswers(was, around)
-  const { products: _, person: { seesCost, ceiling, sellerPinAt }, ...shop } = around
+  const { products: _, person: { seesCost, sellerPinAt }, ...shop } = around
   const isTheirs = isSeller(cart, around)
   const lots = lotsFor(around.lots, new Set(cart.lines.map((l) => l.productId)), cart.lines.flatMap((l) => l.picked?.map((p) => p.lotId) ?? []))
-  const facts: SaleFacts = { ...shop, lots, ...(isTheirs ? { seesCost: seesCost === true, ceiling, sellerPinAt } : { seesCost: false, ceiling: null, sellerPinAt: null }) }
+  const facts: SaleFacts = { ...shop, lots, ...(isTheirs ? { seesCost: seesCost === true, ceiling: ceilingNow(around), sellerPinAt } : { seesCost: false, ceiling: null, sellerPinAt: null }) }
   const bill = billOf(cart, around, facts.seesCost)
   const checked = checkSale(bill, facts)
   const stops = whatStops(bill, facts, approvals)
@@ -135,9 +135,18 @@ function wrongOf({ lots, today }: Seen) {
 }
 
 /** The right to go over the ceiling is also the one to change a price (docs/design/03-screens-permissions.md section 3). */
-function maySetPrice(who: number, { staff }: Around) {
+const maySetPrice = (who: number, around: Around) => rightToPrice(who, around) === true
+/** null: this device does not know. */
+export function rightToPrice(who: number, { staff }: Around): boolean | null {
   const these = Array.isArray(staff) ? (staff as SaleFacts['staff']).filter((s) => s?.id === who) : []
-  return these.length === 1 && these[0]!.mayExceedDiscount === true
+  const right: unknown = these.length === 1 ? these[0]!.mayExceedDiscount : null
+  return typeof right === 'boolean' ? right : null
+}
+
+/** What whoever is at the device takes off alone: nothing without that right, whatever they are. null: this device does not know, which counts as nothing. */
+export function ceilingNow(around: Around): Around['person']['ceiling'] {
+  const right = rightToPrice(around.person.id, around)
+  return right ? around.person.ceiling : right === null ? null : 0
 }
 
 /** Rounded up, so that a profit is below 0 just when gate 14 says so. It is not known while the bill has no amount. */

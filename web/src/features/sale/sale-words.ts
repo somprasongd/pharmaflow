@@ -1,8 +1,9 @@
-import type { ShopPrice } from '@pharmaflow/rules'
-import type { Cleared, Refusal } from '@/local/cart'
+import type { NoDiscount, ProductToSell, ShopPrice } from '@pharmaflow/rules'
+import type { Cart, Cleared, LineDiscount, Refusal } from '@/local/cart'
 import type { Change } from '@/local/cart-check'
 import type { Hit, Near, Place, SaleProduct } from '@/local/products'
-import { bahtOf } from '@/ui/money'
+import { isLikeBarcode, withDigits } from '@/ui/answers'
+import { bahtOf, satangOf } from '@/ui/money'
 import { dosageForms } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
 
@@ -26,6 +27,8 @@ export const nearWords = ({ nearBecause }: Hit) => `ไม่ใช่ผลต�
 
 export const refusals: Record<Refusal, string> = {
   not_the_seller: 'บิลนี้เป็นของคนอื่น',
+  no_right: 'แก้สูงกว่าราคาปกติไม่ได้ เพราะคุณไม่มีสิทธิ์แก้ราคา',
+  right_unknown: 'แก้สูงกว่าราคาปกติไม่ได้ เพราะไม่ทราบว่าคุณมีสิทธิ์แก้ราคาหรือไม่',
   not_here: 'เครื่องนี้ไม่มีสินค้าหรือหน่วยนี้แล้ว',
   no_such_line: 'บรรทัดนี้ไม่อยู่ในบิลแล้ว',
   quantity_wrong: 'จำนวนต้องเป็นเลขเต็ม 1 ถึง 9,999',
@@ -41,6 +44,39 @@ export const cut = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}�
 
 const cleared: Record<Cleared['what'], string> = { given: 'ราคาหรือส่วนลดของบรรทัด', picked: 'Lot ที่เลือกไว้', newLotExpiresOn: 'วันหมดอายุบนกล่อง', discount: 'ส่วนลดท้ายบิล' }
 export const clearedWords = (all: readonly Cleared[]) => `ถูกล้างเพราะตะกร้าเปลี่ยน: ${all.map(({ what }) => cleared[what]).join(' · ')}`
+
+/** What somebody gave, as they gave it. unit: that of the line. */
+export const howWords = (how: LineDiscount | NonNullable<Cart['discount']>['how'], unit = 'หน่วยเดิม') =>
+  ('share' in how ? `ลด ${how.share / 100}%` : 'price' in how ? `ราคา ${bahtOf(how.price)} ต่อ 1 ${unit}` : 'off' in how ? `ลด ${bahtOf(how.off)} ทั้งบรรทัด` : `ลด ${bahtOf(how.satang)}`)
+/** What a price or a discount was before it went, for whoever gives it again. */
+export const wasWords = (all: readonly Cleared[]) => all.flatMap((each) => ((each.what === 'given' || each.what === 'discount') && each.was ? [`เดิม${howWords((each.was as NonNullable<Cart['discount']>).how)}`] : [])).join(' · ')
+
+/** Of a line, or of the whole bill. */
+export type Amount = 'price' | 'off' | 'share'
+/** What somebody typed there, as the rules take it: satang, or hundredths of a percent. Nothing is guessed. wrong null: nothing was typed. */
+export function readAmount(typed: string, as: Amount): { n: number } | { wrong: string | null } {
+  if (isLikeBarcode(withDigits(typed))) return { wrong: 'เหมือนเลข Barcode จึงไม่ใช้เป็นตัวเงิน และยังไม่ได้ใส่สินค้านี้ในบิล' }
+  const n = satangOf(typed)
+  if (n === null) return { wrong: null }
+  if (n === undefined) return { wrong: 'ใส่เป็นตัวเลข ทศนิยมไม่เกินสองตำแหน่ง' }
+  return n < 1 ? { wrong: 'ต้องมากกว่า 0' } : as === 'share' && n > 9_999 ? { wrong: 'ร้อยละต้องน้อยกว่า 100' } : { n }
+}
+
+/** How much whoever sells gives alone. */
+export const ceilingWords = (ceiling: number | 'unlimited' | null | undefined) =>
+  (ceiling === 'unlimited' ? 'คุณลดได้ไม่จำกัด' : typeof ceiling === 'number' ? `คุณลดเองได้ไม่เกิน ${ceiling / 100}% เกินนั้นต้องมีคนยืนยันก่อนรับเงิน` : `${UNKNOWN}ว่าคุณลดเองได้เท่าไร ทุกส่วนลดจึงต้องมีคนยืนยันก่อนรับเงิน`)
+/** Why somebody else has to approve it. */
+export const overWords = (ceiling: number | 'unlimited' | null | undefined) => (ceiling === null || ceiling === undefined ? `${UNKNOWN}ว่าคุณลดเองได้เท่าไร` : 'เกินที่คุณลดเองได้')
+
+/** Why nobody can lower the price of a line, and who can change that where. isOpen: what the device knows of the shop. */
+export function noDiscountWords(because: NoDiscount, { kind }: Partial<ProductToSell>, isOpen: boolean | undefined): [title: string, text: string] {
+  if (because === 'infant_formula') return ['นมผงทารกลดราคาไม่ได้', 'ไม่มีใครเปิดให้ลดได้']
+  if (because === 'infant_formula_unknown') return ['ลดราคาไม่ได้ เพราะไม่ทราบว่าเป็นนมผงทารกหรือไม่', 'โปรแกรมรุ่นนี้ยังไม่มีที่ให้ระบุ จึงลดไม่ได้ไปก่อน']
+  return [
+    isOpen === false ? 'ลดราคาไม่ได้ เพราะร้านปิดการลดราคายาไว้' : 'ลดราคาไม่ได้ เพราะไม่ทราบว่าร้านเปิดให้ลดราคายาหรือไม่',
+    `${kind === 'drug' ? '' : 'สินค้านี้คิดราคาแบบยา เพราะยังไม่แน่ว่าไม่ใช่ยา · '}เจ้าของเปิด "ลดราคายาทีละรายการ" ได้ที่ ตั้งค่า > ร้าน เครื่อง และระบบ > เรื่องที่ยังไม่มีคนยืนยัน`,
+  ]
+}
 
 /** What PricedLine and the line of a bill have in common. */
 type Priced = { totalSatang: number; priceSatang: number; per: ShopPrice['minQty']; from: string } | { totalSatang: null }
