@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { setBillDiscount, type BillDiscount } from '@/local/cart'
+import { openOf } from '@/local/approve'
 import { asksForBill, type BillRoom } from '@/local/give'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
@@ -7,7 +8,7 @@ import { RadioField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { AskNotice, NotYours } from './price-dialog'
-import { ceilingWords, howWords, noShareWords, overWords, readAmount, refusals, type Amount } from './sale-words'
+import { askWords, ceilingWords, howWords, noShareWords, overWords, readAmount, refusals, type Amount } from './sale-words'
 import type { Sale } from './use-sale'
 
 interface BillDiscountProps { sale: Sale; staffName: (id: number) => string; search: () => HTMLElement | null }
@@ -15,7 +16,7 @@ interface BillDiscountProps { sale: Sale; staffName: (id: number) => string; sea
 /** The discount at the end of the bill: what it is, what is wrong with it, and the only place to change it or take it out. */
 export function BillDiscountRow({ sale, staffName, search }: BillDiscountProps) {
   const [isOpen, setOpen] = useState(false)
-  const { cart: { discount }, result: { checked: { priced }, stops, isSeller }, run } = sale
+  const { cart: { discount }, result: { checked: { priced }, isSeller }, result, run } = sale
   const off = priced && priced.totalSatang !== null ? offOf(priced.lines) : null
   return (
     <div className="flex flex-col gap-2">
@@ -25,7 +26,7 @@ export function BillDiscountRow({ sale, staffName, search }: BillDiscountProps) 
         {discount && <Button size="sm" variant="outline" aria-label="เอาส่วนลดท้ายบิลออก" onClick={() => { search()?.focus(); run('ส่วนลดท้ายบิล', (cart, now) => setBillDiscount(cart, now, null), () => ({ text: 'เอาส่วนลดท้ายบิลออกแล้ว', line: null })) }}>เอาออก</Button>}
       </div>
       {priced?.totalSatang === null && priced.why === 'discount_too_large' && <StatusBadge kind="block">{priced.mostSatang ? `ส่วนลดท้ายบิลมากเกินไป ลดได้มากสุด ${bahtOf(priced.mostSatang)}` : 'บิลนี้ไม่มีรายการที่ลดท้ายบิลได้ เอาส่วนลดออกก่อน'}</StatusBadge>}
-      {discount && isSeller && asksForBill(stops) && <StatusBadge kind="warn">ต้องให้เจ้าของหรือเภสัชกรยืนยันส่วนลดก่อนรับเงิน</StatusBadge>}
+      {discount && isSeller && asksForBill(openOf(result)) && <StatusBadge kind="warn">{`ส่วนลด: ${askWords(asksForBill(result.stops))}`}</StatusBadge>}
       {isOpen && <BillDiscountDialog {...{ sale, staffName, search }} onClose={() => setOpen(false)} />}
     </div>
   )
@@ -73,7 +74,7 @@ function BillDiscountDialog({ sale, staffName, search, onClose }: BillDiscountPr
       {!room && <Notice kind="block" title="ยังลดท้ายบิลไม่ได้ เพราะมีรายการที่คิดยอดไม่ได้" quiet>แก้หรือเอารายการนั้นออกก่อน</Notice>}
       {room && canGive && <>
         <p className="tabular-nums">ลดจากยอด {bahtOf(room.fromSatang)} · ลดได้มากสุด {bahtOf(room.mostSatang)}</p>
-        <TextField label="ส่วนลด" hint={`${ceilingWords(ceiling)}${by === 'off' ? ' · ลดจำนวนหรือเอาของออกแล้ว ส่วนลดเป็นบาทจะถูกล้าง' : ''}`} error={wrong ?? undefined} inputMode="decimal" autoComplete="off" value={typed} onChange={setTyped} onFocus={(event) => event.target.select()} />
+        <TextField label="ส่วนลด" hint={`${ceilingWords(ceiling, sale.around.blocksOverCeiling === true)}${by === 'off' ? ' · ลดจำนวนหรือเอาของออกแล้ว ส่วนลดเป็นบาทจะถูกล้าง' : ''}`} error={wrong ?? undefined} inputMode="decimal" autoComplete="off" value={typed} onChange={setTyped} onFocus={(event) => event.target.select()} />
         <RadioField label="ส่วนลดเป็น" options={[['off', 'บาท'], ['share', '%']]} value={by} onChange={(to) => setBy(to as Amount)} />
       </>}
       {room && room.without.length > 0 && <Without room={room} sale={sale} />}
@@ -84,7 +85,7 @@ function BillDiscountDialog({ sale, staffName, search, onClose }: BillDiscountPr
             <dt>ลดไป</dt><dd>{bahtOf(off)}</dd>
             <dt>ต้องชำระ</dt><dd className="font-semibold">{bahtOf(after.totalSatang)}</dd>
           </dl>
-          {tried?.refused === null && tried.approvers && <AskNotice why={overWords(ceiling)} approvers={tried.approvers} staffName={staffName} />}
+          {tried?.refused === null && tried.approvers && <AskNotice isStopped={tried.isStopped} why={overWords(ceiling)} approvers={tried.approvers} staffName={staffName} />}
         </>}
       </div>
     </ConfirmDialog>

@@ -1,6 +1,7 @@
 import { Minus, Pencil, Plus, ScanBarcode, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { isWhole, removeLine, setPrice, setQuantity, setUnit, type CartLine } from '@/local/cart'
+import { openOf } from '@/local/approve'
 import { asksFor } from '@/local/give'
 import { withDigits } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
@@ -11,7 +12,7 @@ import { bahtOf } from '@/ui/money'
 import { StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { PriceDialog } from './price-dialog'
-import { amountOf, changeWords, cut, howWords, noDiscountWords, priceWords, whyNot } from './sale-words'
+import { amountOf, askWords, changeWords, cut, howWords, noDiscountWords, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
 /** onDone: the next thing is a scan or a search again. search: where that is. */
@@ -91,7 +92,7 @@ function Line({ sale, line, i, onDone, onRemove, search, staffName }: SaleCartPr
         </div>
       )}
       {given && gave && <StatusBadge kind={gave[0]}>{gave[1]}</StatusBadge>}
-      {given && result.isSeller && asksFor(result.stops, i) && <StatusBadge kind="warn">ต้องให้เจ้าของหรือเภสัชกรยืนยันราคานี้ก่อนรับเงิน</StatusBadge>}
+      {given && result.isSeller && asksFor(openOf(result), i) && <StatusBadge kind="warn">{`ราคานี้: ${askWords(asksFor(result.stops, i))}`}</StatusBadge>}
       {isPricing && <PriceDialog {...{ sale, line, unitName, staffName }} focusAfter={search} onClose={() => setPricing(false)} />}
       {because && <StatusBadge kind="block">{`ยังรับเงินไม่ได้: ${because}`}</StatusBadge>}
       {[...new Set(changes.map(changeWords))].map((words) => <StatusBadge key={words} kind="warn">{words}</StatusBadge>)}

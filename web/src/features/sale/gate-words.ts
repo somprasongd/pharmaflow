@@ -1,4 +1,5 @@
-import type { Ask, Finding, Gap, NoDiscount, Topic } from '@pharmaflow/rules'
+import { isToSee, type Ask, type Finding, type Gap, type NoDiscount, type Topic } from '@pharmaflow/rules'
+import { askWords } from './sale-words'
 
 // What the gates before payment say, in the words of docs/design/02-flows-rules.md section 1. gate-panel.test.tsx fails when
 // the rules give a reason that is not here.
@@ -12,8 +13,9 @@ const takeOut = 'เอาสินค้านี้ออกจากบิล
 const less = 'ให้ยืนยันส่วนลดนี้ หรือลดให้น้อยลง'
 const byPharmacist = 'เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล ซึ่งหน้านี้ยังทำไม่ได้'
 const askPharmacist = 'ถามเภสัชกรก่อนส่งยา'
-const seen = 'ดูว่าตั้งใจให้ใช้ด้วยกันหรือไม่ แล้วรับทราบครั้งเดียว'
+const seen = 'ดูว่าตั้งใจให้ใช้ด้วยกันหรือไม่'
 const fillIn = 'ดูตัวยาบนกล่อง และให้เภสัชกรตรวจหรือเติมในรายการสินค้า'
+const opens = 'โปรแกรมจะเปิดรอบให้ตอนรับเงิน เงินเริ่มต้นเป็น "ไม่ทราบ" จนกว่าจะนับ'
 const [normal, getNew] = ['ใช้ราคาปกติ', 'ให้ต่อเน็ตเพื่อรับข้อมูลของสาขาใหม่']
 
 const ofAsk: Record<Ask['why'], Words> = {
@@ -26,8 +28,8 @@ export const reasons: Record<string, Words> = {
   no_total: ['คิดยอดของบิลไม่ได้', 'แก้ราคา จำนวน หรือส่วนลดในตะกร้า'],
   wrong_input: ['อ่านข้อมูลของบิลหรือ Lot ไม่ได้', 'ดูว่าในตะกร้ามีสินค้าและจำนวนครบ'],
   not_for_sale: ['ร้านระงับขาย หรือไม่มีสินค้านี้ในเครื่องแล้ว', takeOut],
-  shift_closed: ['ยังไม่เปิดรอบขาย', 'เปิดรอบขาย'],
-  shift_unknown: ['ไม่ทราบว่าเปิดรอบขายแล้วหรือยัง', 'ดูรอบขายของเครื่องนี้'],
+  shift_closed: ['ยังไม่เปิดรอบขาย', opens],
+  shift_unknown: ['ไม่ทราบว่าเปิดรอบขายแล้วหรือยัง', `ถ้ายัง ${opens}`],
   kind_not_known_here: ['โปรแกรมรุ่นนี้ไม่รู้จักชนิดของสินค้านี้', takeOut],
   kind_unknown: ['สินค้ายังไม่ระบุประเภท', 'ระบุประเภท ถ้าเลือก "ไม่ใช่ยา" จะเป็นงานค้างให้ตรวจ'],
   named_like_drug: ['อาจเป็นยา เพราะชื่อ เลขทะเบียน หรือ Barcode ตรงกับฐานยา หรือยังไม่ได้เทียบ', 'ให้เภสัชกรเลือกประเภท'],
@@ -57,7 +59,7 @@ export const reasons: Record<string, Words> = {
   below_cost: ['ขายต่ำกว่าทุน', 'ดูราคาอีกครั้งก่อนรับเงิน'],
   cost_unknown: ['ไม่ทราบต้นทุน จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
   price_unknown: ['ไม่ทราบราคาขาย จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
-  history_incomplete: ['ซักประวัติยังไม่ครบ จึงตรวจยาในบิลกับเรื่องเหล่านี้ไม่ได้', `${ask} ถ้าไม่ได้คำตอบ รับทราบครั้งเดียวแล้วขายต่อได้`],
+  history_incomplete: ['ซักประวัติยังไม่ครบ จึงตรวจยาในบิลกับเรื่องเหล่านี้ไม่ได้', `${ask} ไม่ได้คำตอบก็ขายต่อได้`],
   no_drug_data: ['เครื่องนี้ไม่มีข้อมูลตัวยา จึงตรวจแพ้ยาและยาซ้ำไม่ได้', getNew],
   not_in_drug_data: ['สินค้านี้ไม่อยู่ในข้อมูลตัวยาของเครื่องนี้ จึงตรวจแพ้ยาและยาซ้ำไม่ได้', getNew],
   ingredients_unknown: ['ไม่ทราบตัวยาของสินค้านี้ จึงตรวจแพ้ยาและยาซ้ำไม่ได้', fillIn],
@@ -65,7 +67,7 @@ export const reasons: Record<string, Words> = {
   ingredients_unchecked: ['ตัวยาของสินค้านี้ยังไม่ตรวจ จึงไม่แน่ว่าไม่มีตัวยาที่คนใช้ยาบอกว่าแพ้', fillIn],
   allergy: ['มีตัวยาที่คนใช้ยาบอกว่าแพ้', byPharmacist],
   allergy_topic: ['มีตัวยาที่ข้อมูลยาให้เลี่ยง เพราะเรื่องที่คนใช้ยาบอกว่าแพ้', byPharmacist],
-  allergy_topic_unchecked: ['ยังไม่ตรวจ: มีตัวยาที่ข้อมูลยาให้เลี่ยง เพราะเรื่องที่คนใช้ยาบอกว่าแพ้', 'ถามเภสัชกรก่อนส่งยา แล้วรับทราบครั้งเดียว'],
+  allergy_topic_unchecked: ['ยังไม่ตรวจ: มีตัวยาที่ข้อมูลยาให้เลี่ยง เพราะเรื่องที่คนใช้ยาบอกว่าแพ้', askPharmacist],
   allergy_unmatched: ['คนใช้ยาบอกว่าแพ้ยา แต่จับคู่กับตัวยาไม่ได้ จึงอาจแพ้ยาในบิลนี้', `ถามชื่อยาที่แพ้ให้ชัด ${byPharmacist}`],
   cross_allergy_unknown: ['ไม่มีข้อมูลว่าคนใช้ยาอาจแพ้ข้ามมาถึงตัวยาอื่นหรือไม่', askPharmacist],
   allergy_no_warnings: ['ยังไม่มีข้อมูลยาที่ต้องเลี่ยงของเรื่องที่คนใช้ยาบอกว่าแพ้', askPharmacist],
@@ -124,16 +126,15 @@ export type Group = 'blocked' | 'changed' | 'waits' | 'unknown' | 'warning'
 /** Those that wait for a person in the document. The rules take an approval for no others (whatStops), and do not say so themselves. */
 const approvable: unknown[] = [4, 6, 15]
 
-/** isStop: nobody approved it. An outcome that is not known here blocks. */
-export function wordsOf({ gate, outcome, because, by }: Finding, isStop: boolean, cause?: Cause): { group: Group; title: string; next: string; who: string } {
-  const isApproved = outcome === 'blocked' && !isStop
+/** isOpen: nobody approved it. An outcome that is not known here blocks. */
+export function wordsOf({ gate, outcome, because, by }: Finding, isOpen: boolean, cause?: Cause): { group: Group; title: string; next: string; who: string } {
+  const isDiscount = gate === 15 && outcome === 'warning'
+  const isApproved = (outcome === 'blocked' || isDiscount) && !isOpen
   const group = isApproved || outcome === 'warning' ? 'warning' : outcome === 'unknown' ? 'unknown' : approvable.includes(gate) ? 'waits' : 'blocked'
   const [title, next, isNotOfTheCart] = cause ? causes[cause] : because === 'kind_unknown' && by === 'pharmacist' ? [reasons.kind_unknown![0], reasons.named_like_drug![1]] : Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
-  // Of gate 8, for whoever sells to say once that it was seen.
-  const isToSee = because === 'history_incomplete' || (gate === 8 && outcome === 'warning')
-  if (isToSee && !isStop) return { group, title, next: by ? '' : because === 'history_incomplete' ? ask : next, who: by ? 'รับทราบแล้ว' : 'ไม่ต้องรับทราบ' }
   if (isApproved) return { group, title, next: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
-  if ((outcome === 'warning' && !isToSee) || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'not_built' ? '' : next, who: 'ขายต่อได้' }
+  if (isDiscount) return { group, title, next: '', who: askWords(false) }
+  if (outcome === 'warning' || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'allergy_unmatched' ? `ถามชื่อยาที่แพ้ให้ชัด และ${askPharmacist}` : because === 'not_built' ? '' : next, who: isToSee({ gate, outcome, because, by, lines: [] }) ? 'รับทราบพร้อมการรับเงิน' : 'ขายต่อได้' }
   if (isNotOfTheCart) return { group, title, next, who: 'ข้ามไม่ได้' }
   return { group, title, next, who: (gate === 2 && by === 'pharmacist' ? ofKinds : who[by]) ?? `ไม่ทราบว่าใครทำได้ (${by})` }
 }
