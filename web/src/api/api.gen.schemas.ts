@@ -3215,6 +3215,10 @@ export type SendBillParams = {
   series?: string;
   /** The number in order of the bill in its series: 1 for the first, and 1 more for each after it */
   seq: string;
+  /** epoch of the SaleSet that the bill was sold with, which stays the same after a restore. When it is not that of the server now, a line whose product, unit or lot was added after setAt takes nothing from the stock, and people have to look at it. Without it nothing of this is looked for */
+  epoch?: string;
+  /** serverTime of that SaleSet. Without it, or when it is no time, nobody can tell what a bill of another epoch means, so none of its lines takes anything */
+  setAt?: string;
 };
 
 export type ListBillQueueParams = {

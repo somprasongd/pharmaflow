@@ -343,6 +343,11 @@ select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id,
   (p.kind is null or p.kind in ('drug', 'herbal', 'medical_supply', 'supplement', 'food') or p.needs_pharmacist or p.named_like_drug)::boolean as needs_expiry
 from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base join catalog.product p on p.id = u.product_id where u.product_id = any (sqlc.arg(products)::bigint[]);
 
+-- name: AddedAfter :many
+-- Which of these products and units somebody added after a time. Of each row one number is not 0.
+select p.id::bigint as product, 0::bigint as unit from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) and p.created_at > sqlc.arg(at)::timestamptz
+union all select 0, u.id from catalog.product_unit u where u.id = any (sqlc.arg(units)::bigint[]) and u.created_at > sqlc.arg(at)::timestamptz;
+
 -- name: ListForDevice :many
 -- Every product of the group, for a device that sells without the server. is_sold: this shop sells it and has not suspended
 -- it, whatever else is in the way. in_it: the names by which catalog.find_products finds it too.

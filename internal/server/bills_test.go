@@ -84,6 +84,12 @@ func TestBillsOfADevice(t *testing.T) {
 	if got := dbtest.Rows(t, d.Owner, "select series from sale.sale_sent where event_id::text like '%8'"); got != "A" {
 		t.Errorf("OFF-01/S105 it is kept with series %q", got)
 	}
+	for event, at := range map[string]string{"0": "2020-01-01T00:00:00Z", "9": "2099-01-01T00:00:00Z"} { // before and after person 1 was added
+		asks("BIL-01/S70", token, strings.Replace(bills, "?", "?epoch=another&setAt="+at+"&", 1)+event, "application/vnd.pharmaflow.bill+json", strings.Replace(bill, "{", `{"seller":1,`, 1), 200, `"recorded"`)
+	}
+	if got := dbtest.Rows(t, d.Owner, "select string_agg(right(event_id::text, 1) || coalesce(seller_id::text, '-'), ' ' order by event_id) from sale.sale where event_id::text ~ '[09]$'"); got != "0- 91" {
+		t.Errorf("BIL-01/S70 who sold is %q", got)
+	}
 
 	held := "select concat_ws(' ', (select count(*) from sale.sale), (select count(*) from sale.sale_sent), (select count(*) from sale.bill_series))"
 	before := dbtest.Rows(t, d.Owner, held)

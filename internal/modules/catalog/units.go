@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
@@ -282,4 +285,17 @@ func UnitsOf(ctx context.Context, r db.Reader, products []int64) (all []Unit, er
 		all = append(all, Unit{u.ID, u.ProductID, u.Name, u.Factor, u.BaseUnit, u.IsRetired, u.ReplacesID, u.NeedsExpiry})
 	}
 	return all, err
+}
+
+// AddedAfter gives those of these products and units that somebody added after a time.
+func AddedAfter(ctx context.Context, r db.Reader, products, units []int64, at time.Time) (newProducts, newUnits []int64, err error) {
+	rows, err := catalogdb.New(r).AddedAfter(ctx, catalogdb.AddedAfterParams{Products: products, Units: units, At: pgtype.Timestamptz{Time: at, Valid: true}})
+	for _, row := range rows {
+		if row.Unit > 0 {
+			newUnits = append(newUnits, row.Unit)
+		} else {
+			newProducts = append(newProducts, row.Product)
+		}
+	}
+	return newProducts, newUnits, err
 }
