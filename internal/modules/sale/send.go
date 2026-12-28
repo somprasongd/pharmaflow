@@ -20,7 +20,7 @@ import (
 
 const (
 	mostBody    = 256 << 10 // bytes of a bill
-	mostParts   = 1000      // lines and lots together
+	mostParts   = 1000      // lines, lots and payments together
 	longestText = 1000      // letters
 	mostKept    = 100       // things of one device that wait for people, apart from its bills. A device cannot fill the disk with them
 	mostSeq     = 1<<53 - 1 // what a browser can count
@@ -168,9 +168,12 @@ func keep(ctx context.Context, tx *db.Tx, row saledb.AddSentParams, others []int
 
 // understand reads a bill. why is UnknownFields when it says more than a Bill can hold, and else why it is none.
 func understand(body []byte) (b Bill, why string) {
-	var count struct{ Lines []struct{ Picked []struct{} } } // first, because a Bill of very many lines takes much memory
-	_ = json.Unmarshal(body, &count)                        // what is wrong with it is wrong for a Bill too
-	parts, isShort := len(count.Lines), true
+	var count struct { // first, because a Bill of very many lines takes much memory
+		Lines    []struct{ Picked []struct{} }
+		Payments []struct{}
+	}
+	_ = json.Unmarshal(body, &count) // what is wrong with it is wrong for a Bill too
+	parts, isShort := len(count.Lines)+len(count.Payments), true
 	for _, l := range count.Lines {
 		parts += len(l.Picked)
 	}
@@ -181,7 +184,13 @@ func understand(body []byte) (b Bill, why string) {
 		return b, Unreadable
 	}
 	again, _ := json.Marshal(b) // of numbers and texts, which cannot fail
-	isAll, hasMore := compare(tree(body), tree(again), &isShort)
+	read := tree(again).(map[string]any)
+	for _, name := range []string{"payments", "rounding"} { // not there when they are null
+		if _, isThere := read[name]; !isThere {
+			read[name] = nil
+		}
+	}
+	isAll, hasMore := compare(tree(body), read, &isShort)
 	switch {
 	case !isAll:
 		return b, Unreadable

@@ -55,3 +55,17 @@ test('PAY-01/S17 what comes after the page and the device are gone is shown to n
   await says({ is: 'sold', bill, isAgain: false })
   expect([bills.justSold(), bills.now()]).toEqual([null, null])
 })
+test('PAY-01/S18 why a bill was not kept is told to nobody at another device, whether it came before or after the change', async () => {
+  const { bills, show, says } = await keeping()
+  await show(null)
+  await says({ is: 'refused', because: 'data_changed' })
+  expect(bills.wordOf(bill.id)).toBeNull()
+
+  const others = openBills()
+  others.keep(bill, { cart: { id: bill.id, lines: [{}] } as never, names: new Map() })
+  others.leaveWord(bill.id, { kind: 'block', title: 'สมมติ', text: 'สมมติ' })
+  others.forget({ gone: null, but: bill })
+  expect(others.wordOf(bill.id)?.title).toBe('สมมติ')
+  others.forget({ gone: null, but: { shopId: 2, deviceId: 5 } })
+  expect(others.wordOf(bill.id)).toBeNull()
+})

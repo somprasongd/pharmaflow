@@ -7,7 +7,7 @@ import { keysWith, noKeys, type Keys } from '@/ui/scan'
 type Run = Keys & { target: EventTarget | null; before: string }
 
 /** In milliseconds. Nobody types a code on a button and then presses it at once. */
-const afterStray = 500
+export const afterStray = 500
 
 /** As if somebody had typed it, so that React knows. */
 function put(field: HTMLInputElement, text: string) {

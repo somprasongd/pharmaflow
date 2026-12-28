@@ -1,13 +1,15 @@
 import { X } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { JustSold } from '@/local/open-bill'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
-import { likelyAmounts, readTendered, type NoBill } from './pay-words'
+import { UNKNOWN } from '@/ui/unknown'
+import { likelyAmounts, moneyOf, readTendered, type NoBill } from './pay-words'
 import type { ToPay } from './use-sale'
+import { afterStray } from './use-scans'
 
 /** In milliseconds. Two presses that somebody meant as one are closer. Whoever presses Enter twice on purpose is slower, or nearly. */
 const rest = 300
@@ -77,14 +79,26 @@ export function PayDialog({ bill, noBill, busy, isRefused, pay, back }: PayDialo
 
 const titles: Record<JustSold['how'], string> = { sold: 'ขายแล้ว', again: 'บิลนี้ขายไปแล้วก่อนหน้านี้', otherwise: 'ของในตะกร้ายังไม่ได้ขาย' }
 
+const knownBaht = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf(satang))
+
 /** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it. */
-export function SoldDialog({ sold: { bill: { no, content: { total, cash, lines } }, how, isMore }, isRefused, onSeen, focusAfter }: { sold: JustSold; isRefused: boolean; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
+export function SoldDialog({ sold: { bill, how, isMore }, isRefused, onSeen, focusAfter }: { sold: JustSold; isRefused: boolean; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
   const isRested = useRested()
   const described = useId()
+  const { no, content: { total, lines } } = bill
+  const { tendered, change } = moneyOf(bill)
+  /** When a letter or a digit last came. The page to sell on, which keeps slow scanners away, may not be shown yet. */
+  const stray = useRef(-Infinity)
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key.length === 1 && event.key !== ' ') stray.current = event.timeStamp
+    if (event.key !== 'Enter' || event.defaultPrevented) return
+    event.preventDefault()
+    if (event.timeStamp - stray.current >= afterStray) go()
+  }
   const go = () => { if (isRested()) onSeen() }
   return (
     <Dialog open onOpenChange={(_, { reason }) => { if (reason !== 'outside-press') go() }}>
-      <DialogContent aria-describedby={described} finalFocus={focusAfter} onKeyDown={(event) => { if (event.key !== 'Enter' || event.defaultPrevented) return; event.preventDefault(); go() }}>
+      <DialogContent aria-describedby={described} finalFocus={focusAfter} onKeyDown={onKeyDown}>
         <DialogHeader><DialogTitle className="text-lg font-semibold">{titles[how]}</DialogTitle></DialogHeader>
         <div id={described} className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
           {isRefused && <NotInBill />}
@@ -94,8 +108,8 @@ export function SoldDialog({ sold: { bill: { no, content: { total, cash, lines }
           <dl className="grid grid-cols-[auto_1fr] items-end gap-x-3 gap-y-1 tabular-nums *:even:text-right">
             <dt>เลขบิล</dt><dd className="font-semibold">{no}</dd>
             <dt>ยอด</dt><dd>{bahtOf(total)}</dd>
-            <dt>รับเงินสด</dt><dd>{bahtOf(cash.tendered)}</dd>
-            <dt className="font-semibold">เงินทอน</dt><dd className="font-display text-amount font-semibold text-link">{bahtOf(cash.change)}</dd>
+            <dt>รับเงินสด</dt><dd>{knownBaht(tendered)}</dd>
+            <dt className="font-semibold">เงินทอน</dt><dd className="font-display text-amount font-semibold text-link">{knownBaht(change)}</dd>
           </dl>
           {(how === 'otherwise' || isMore) && <ul aria-label="ของในบิลนี้" className="list-disc pl-5 wrap-anywhere">{lines.map((l, i) => <li key={i}>{l.name} {l.qty.toLocaleString('en-US')} {l.unitName}</li>)}</ul>}
         </div>

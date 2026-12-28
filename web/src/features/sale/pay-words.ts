@@ -1,3 +1,4 @@
+import type { KeptBill } from '@/local/bill'
 import type { Sold } from '@/local/bill-store'
 import { bahtOf, satangOf } from '@/ui/money'
 import { failures, inBrowser, type Told } from './till-words'
@@ -8,6 +9,13 @@ import { failures, inBrowser, type Told } from './till-words'
 export function likelyAmounts(total: number) {
   const all = [20, 50, 100, 500, 1000].map((baht) => Math.ceil(total / (baht * 100)) * baht * 100)
   return [...new Set(all)].filter((each) => each > total).toSorted((a, b) => a - b)
+}
+
+/** What the buyer gave in cash for a bill that is kept, and got back. Null: nobody can say, as what is kept here is damaged. */
+export function moneyOf({ content: { payments, cash } }: Pick<KeptBill, 'content'>) {
+  const all = cash ? [cash] : (payments ?? []).filter((each) => each.method === 'cash')
+  const sum = (of: 'tendered' | 'change') => (all.length ? all.reduce<number | null>((n, each) => { const its = each[of]; return n === null || typeof its !== 'number' ? null : n + its }, 0) : null)
+  return { tendered: sum('tendered'), change: sum('change') }
 }
 
 /** In satang. Nobody gives so much more than it costs. It is a code of a scanner that sends no Enter, or a digit too many. */
@@ -29,14 +37,14 @@ const no = (text: string, canRetry = true): NoBill => ({ kind: 'block', title: '
 const unknown = (text: string, canRetry = true): NoBill => ({ kind: 'unknown', title: 'ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง', text, canRetry })
 /** isUnsure: it is not known how the last payment of this bill ended (open-bill.ts). */
 export function whyNoBill(its: Unsold, isUnsure: boolean): NoBill {
-  const ask = 'อย่าเพิ่งรับหรือคืนเงิน กดลองอีกครั้งเพื่อดูผล ถ้าขายไปแล้วจะได้บิลเดิม ไม่ขายซ้ำ'
+  const ask = 'อย่าเพิ่งรับหรือคืนเงิน ลองรับเงินบิลนี้อีกครั้งเพื่อดูผล ถ้าขายไปแล้วจะได้บิลเดิม ไม่ขายซ้ำ'
   if (its === 'unsure') return unknown(ask)
   if (its.is === 'failed') {
     const { title, text, can } = failures[its.because]
     return (isUnsure ? unknown : no)([isUnsure && ask, title, text].filter(Boolean).join(' · '), can !== 'load')
   }
   switch (its.because) {
-    case 'data_changed': case 'lots_changed': return no(`${its.because === 'data_changed' ? 'ข้อมูลของสินค้าในบิลนี้เพิ่งเปลี่ยน' : 'ของในบิลนี้เพิ่งถูกบิลอื่นตัดไป'} แต่หน้าขายยังไม่ได้อ่านข้อมูลใหม่ รอสักครู่แล้วลองอีกครั้ง ถ้ายังเป็นอยู่ให้โหลดหน้าใหม่`)
+    case 'data_changed': case 'lots_changed': return no(`${its.because === 'data_changed' ? 'ข้อมูลของสินค้าในบิลนี้เพิ่งเปลี่ยน' : 'Lot ของสินค้าในบิลนี้เพิ่งเปลี่ยน อาจถูกบิลอื่นขายไป หรือถูกกัก'} แต่หน้าขายยังไม่ได้อ่านข้อมูลใหม่ รอสักครู่แล้วลองอีกครั้ง ถ้ายังเป็นอยู่ให้โหลดหน้าใหม่`)
     case 'number_unknown': return no('เครื่องนี้ยังไม่มีชุดเลขบิล โปรแกรมกำลังขอจากเซิร์ฟเวอร์ รอสักครู่แล้วลองอีกครั้ง')
     case 'other_till': return (isUnsure ? unknown : no)('เบราว์เซอร์นี้เปลี่ยนเครื่องหรือสาขา หรือเพิ่งเข้าใช้ร้านใหม่และยังไม่ได้ข้อมูลขาย กลับไปที่บิลแล้วรอข้อมูลของเครื่องนี้', false)
     case 'money_short': return no('เงินที่รับไม่พอกับยอด ใส่จำนวนใหม่')

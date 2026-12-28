@@ -17,6 +17,9 @@ export type Paid = 'sold' | 'back'
  *  and what is in the cart is not sold. isMore: something else came into the cart while nobody knew that it was sold. */
 export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise'; isMore: boolean }
 
+/** Why a payment sold nothing, or that nobody knows, in words for whoever comes after the page to pay on went away. */
+export interface Unsaid { kind: 'block' | 'warn' | 'unknown'; title: string; text: string }
+
 /** Made once, above the lock. There is one page to sell on at a device, so there is one bill. */
 export function openBills() {
   let its: (Till & OpenBill) | null = null
@@ -29,6 +32,7 @@ export function openBills() {
   /** Lines of a bill that went as somebody signed in as another device. The next page tells it. */
   const none = { lines: 0, isUnsure: false }
   let lost = none
+  let unsaid: (Unsaid & { id: string }) | null = null
   const watchers = new Set<() => void>()
   const tell = () => { for (const watcher of watchers) watcher() }
   const left = ({ cart: { id, lines } }: OpenBill) => ({ lines: lines.length, isUnsure: unsure.has(id) || paying?.id === id })
@@ -60,6 +64,7 @@ export function openBills() {
       if (its && goesWith(mark, its)) {
         forgotten.add(its.cart.id)
         if (mark.but) lost = left(its)
+        if (unsaid?.id === its.cart.id) unsaid = null
         its = null
       }
       if (last && goesWith(mark, last.bill)) last = null
@@ -72,6 +77,7 @@ export function openBills() {
     async pay(id: string, open: () => Promise<Paid>) {
       if (stateOf(id)) return
       const mine = { id }
+      unsaid = null
       paying = mine
       tell()
       try {
@@ -88,6 +94,9 @@ export function openBills() {
     /** No answer came to a payment of this bill, so it may have been sold. */
     doubt(id: string) { unsure.add(id) },
     isUnsure: (id: string) => unsure.has(id),
+    /** For a page that is gone. It stays until the bill is paid again. */
+    leaveWord(id: string, { kind, title, text }: Unsaid) { if (forgotten.has(id)) return; unsaid = { id, kind, title, text }; tell() },
+    wordOf: (id: string) => (unsaid?.id === id ? unsaid : null),
 
     /** As soon as it is kept, before the payment ends, also when no page is there. It stays until somebody saw it: they have to give the change.
      *  isHere: the page that took the money is still open. */

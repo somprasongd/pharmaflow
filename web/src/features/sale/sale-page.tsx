@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { contentOf } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
 import { newKey } from '@/local/new-key'
@@ -37,12 +38,16 @@ export interface SalePageProps extends SaleInput {
   onRefusedScan?: () => void
 }
 
+const waits = 'ยังไม่ได้เปิดหน้ารับเงิน เพราะยังไม่ได้ใช้ค่าในกล่องนี้'
+
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
 export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
   const { cart, names, said, troubles, result, around, payment } = sale
+  /** How the last payment of this bill ended, when the page to pay on was gone by then. */
+  const word = useSyncExternalStore(bills.watch, () => bills.wordOf(cart.id))
   const search = useRef<HTMLInputElement>(null)
   const keepFocus = useFocusKept(search)
   const goBack = () => search.current?.focus()
@@ -88,13 +93,33 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
     if (bill?.checked.mayPay && pays) void go(bill, true)
     return !!bill
   }
+  /** since: what is told from there on is of what was typed. A block says that it does not count, so the amount is not what somebody means. */
+  function payTyped(since: number) {
+    for (const { id, title } of troubles) if (title === waits) sale.close(id)
+    if (!troubles.some(({ id, kind }) => id >= since && kind === 'block')) void pay(result)
+  }
+  const typedNow = useRef(payTyped)
+  useEffect(() => { typedNow.current = payTyped })
+  /** Of the button and of F4. */
+  function pressPay() {
+    if (!cart.lines.length) return
+    if (isCovered()) {
+      // Of a price or a discount: it counts only once somebody takes it, and the dialog with it shows this (since).
+      const isTyping = !checking && !payment && !!document.querySelector('[role=dialog] input')
+      if (isTyping && !troubles.some(({ title }) => title === waits)) sale.warn({ kind: 'warn', title: waits, text: 'ใช้ค่านั้นหรือปิดกล่องก่อน แล้วกด F4 อีกครั้ง' })
+      return
+    }
+    // What somebody typed in a field of the cart counts when the field is left (sale-cart.tsx). The next one sees the bill after it.
+    if (document.activeElement instanceof HTMLInputElement && document.activeElement !== search.current) flushSync(goBack)
+    typedNow.current(sale.nextId)
+  }
   // Not F1, F3, F5, F11 or F12, which are of the browser.
-  const pressPay = useEffectEvent(() => { if (onPay && !whyNoPay && cart.lines.length && !isCovered()) void pay(result) })
+  const pressF4 = useEffectEvent(() => { if (onPay && !whyNoPay) pressPay() })
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (event.key !== 'F4' || event.altKey || event.ctrlKey || event.metaKey) return
       event.preventDefault()
-      if (!event.repeat) pressPay()
+      if (!event.repeat) pressF4()
     }
     addEventListener('keydown', press)
     return () => removeEventListener('keydown', press)
@@ -135,6 +160,7 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
         {payment === 'paying' && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
+        {!payment && word && <Notice kind={word.kind} title={word.title}>{word.text}</Notice>}
         {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {!payment && hasDrug && <Notice kind="block" title="บิลที่มียาหรือสมุนไพรยังขายไม่ได้">ยังตรวจยาได้ไม่ครบ เอาออกแล้วขายต่อได้</Notice>}
@@ -146,7 +172,8 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
           <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
           <span className="ml-auto font-display text-amount font-semibold text-link tabular-nums">{amountOf(total)}</span>
         </div>
-        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} shortcut={onPay && 'F4'} disabledReason={onPay && whyNoPay} onClick={() => void pay(result)}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
+        {/* The field that somebody types in keeps the focus until the click, so that pressPay hears what comes of it. */}
+        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} shortcut={onPay && 'F4'} disabledReason={onPay && whyNoPay} onMouseDown={(event) => event.preventDefault()} onClick={pressPay}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
       </section>
       {checking && (
         <GatePanel

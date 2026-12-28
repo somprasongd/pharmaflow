@@ -53,7 +53,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		seller = nil
 	}
 	parties, isAll := partiesBut(others, content)
-	added, err := q.AddBill(ctx, saledb.AddBillParams{Event: id, Content: content, Parties: parties, HasAllParties: isAll, BillNo: string(no[:min(len(no), longestNumber)]), SoldAt: pgtype.Timestamptz{Time: at, Valid: isMoment}, Seller: seller, Total: b.Total,
+	added, err := q.AddBill(ctx, saledb.AddBillParams{Event: id, Content: content, Parties: parties, HasAllParties: isAll, BillNo: string(no[:min(len(no), longestNumber)]), SoldAt: pgtype.Timestamptz{Time: at, Valid: isMoment}, Seller: seller, Total: b.Total, Rounding: b.Rounding,
 		ShopName: text(b.Shop.Name), LegalName: text(b.Shop.LegalName), AddressShort: text(b.Shop.AddressShort), TaxAddress: text(b.Shop.TaxAddress), Phone: text(b.Shop.Phone), LicenseNo: text(b.Shop.LicenseNo),
 		TaxID: text(b.Shop.TaxID), TaxBranch: text(b.Shop.TaxBranch), VatRegistered: b.Shop.VATRegistered, VatRate: b.Shop.VATRate})
 	if db.NoRow(err) {
@@ -74,10 +74,18 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	add(b.Seller == nil, 0, SellerUnknown)
 	add(isStranger, 0, SellerNotHere) // lookAgain does not look when nobody knows when it was sold
 	add(b.Total == nil, 0, TotalUnknown)
-	add(b.Cash == nil || b.Cash.Amount == nil, 0, NotPaid)
+	add(b.sum() == nil, 0, NotPaid)
 	add(len(b.Lines) == 0, 0, NoLines)
-	if b.Cash != nil {
-		if err := q.AddCash(ctx, saledb.AddCashParams{Sale: bill, Amount: b.Cash.Amount, Tendered: b.Cash.Tendered, Change: b.Cash.Change}); err != nil {
+	for _, p := range b.paid() {
+		row := p.row(bill)
+		if b.Payments == nil {
+			row.Amount = p.Amount // a bill from before is as it always was, right or wrong
+		}
+		if who := p.confirmer(); who != nil && slices.Contains(others, *who) {
+			row.ConfirmedBy = nil
+			add(!b.isSeller(*who), 0, ConfirmerNotHere) // as with the seller
+		}
+		if err := q.AddPayment(ctx, row); err != nil {
 			return Recorded{}, err
 		}
 	}

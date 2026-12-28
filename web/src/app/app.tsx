@@ -2,6 +2,7 @@ import { Construction, Lock } from 'lucide-react'
 import { useEffect, type MouseEvent, type ReactNode } from 'react'
 import { AddProducts } from '@/features/catalog/add-products'
 import { ProductsPage } from '@/features/catalog/products-page'
+import { SendPicture, UnsentPictures } from '@/features/catalog/send-picture'
 import { WaitingPictures } from '@/features/catalog/waiting-pictures'
 import { SystemStatus } from '@/features/ops/system-status'
 import { SettingsPage } from '@/features/org/settings-page'
@@ -14,6 +15,7 @@ import { PendingPage, usePending } from '@/features/report/pending-page'
 import { CorrectLot } from '@/features/stock/correct-lot'
 import { LotsPage } from '@/features/stock/lots-page'
 import type { LotEditor } from '@/features/purchase/receipt-view'
+import type { EditorProps } from '@/features/purchase/receipt-editor'
 import type { Adder } from '@/features/purchase/use-adding'
 import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
@@ -36,6 +38,9 @@ export function App(props: AppProps) {
 /** What the page that receives goods opens to add a product. */
 const adderFor = (rights: ReadonlySet<Right>): Adder => (asked) => <AddProducts {...asked} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} mayPrice={rights.has('edit-prices')} />
 
+/** What the page that receives goods shows at a product. */
+const photo: EditorProps['photo'] = ({ id, ...product }) => <SendPicture productId={id} {...product} isSmall />
+
 /** Where a link that the server sent goes, when that is a page of this program. */
 export function linkTo(address: string) {
   const url = URL.canParse(address, location.origin) ? new URL(address, location.origin) : undefined
@@ -51,20 +56,21 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
   const closed = pageAt(path)
   const page = closed && mayOpen(rights, closed) ? closed : undefined
   const pending = usePending(path)
+  const maySend = rights.has('receive-goods') || rights.has('count-stock')
   // While it is asked again after nothing but failures, nobody knows either.
   const isUnknown = !!pending.error || (!pending.data && pending.errorUpdateCount > 0)
   useEffect(() => {
     document.title = page ? `${page.title} · PharmaFlow` : 'PharmaFlow'
   }, [page])
-  return <Shell groups={groups} path={path} person={person} tasks={isUnknown ? null : pending.data?.length}>{content()}</Shell>
+  return <Shell groups={groups} path={path} person={person} tasks={isUnknown ? null : pending.data?.length}>{maySend && <UnsentPictures isHidden={path === '/sale'} />}{content()}</Shell>
 
   function content() {
     if (path === '/') return <SystemStatus />
     if (page?.path === '/sale' && selling) return <SellPage {...selling} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
-    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
+    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/catalog/waiting-pictures') return <WaitingPictures title={page.title} />
-    if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} shopId={shopId} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} maySetPrices={rights.has('price-on-receipt')} adder={adderFor(rights)} />
+    if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} shopId={shopId} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} maySetPrices={rights.has('price-on-receipt')} adder={adderFor(rights)} photo={rights.has('edit-products') ? undefined : photo} />
     if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} mayVoid={rights.has('adjust-stock')} seesCosts={rights.has('view-cost')} onDraft={(id) => navigate(`/stock/receive?draft=${id}`)} lotEditor={lotEditor} onDecide={rights.has('price-on-receipt') ? () => navigate('/stock/price-proposals') : undefined} />
     if (page?.path === '/stock/price-proposals') return <ProposalsPage title={page.title} onReceipt={rights.has('receive-goods') ? (id) => navigate(`/stock/receipts?receipt=${id}`) : undefined} />
     if (page?.path === '/stock/suppliers') return <SuppliersPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayEdit={rights.has('receive-goods')} mayPay={rights.has('pay-suppliers')} />
