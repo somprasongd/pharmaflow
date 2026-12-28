@@ -24,6 +24,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BillQueueClose,
+  BillQueueClosing,
   BillQueuePage,
   BillSeries,
   BillSeriesAsked,
@@ -118,7 +120,7 @@ export const getListBillQueueUrl = (params?: ListBillQueueParams,) => {
 }
 
 /**
- * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+ * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. What somebody closed is not here. When more comes after that, there is an entry with only what is new. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
  * @summary What people have to look at about the bills of this shop, the newest first
  */
 export const listBillQueue = async (params?: ListBillQueueParams, options?: RequestInit): Promise<listBillQueueResponse> => {
@@ -174,7 +176,7 @@ export type ListBillQueueQueryError = ProblemResponse
 
 
 /**
- * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+ * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. What somebody closed is not here. When more comes after that, there is an entry with only what is new. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
  * @summary What people have to look at about the bills of this shop, the newest first
  */
 export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue>>, TError = ProblemResponse>(
@@ -188,7 +190,7 @@ export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> }
 /**
- * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+ * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. What somebody closed is not here. When more comes after that, there is an entry with only what is new. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
  * @summary What people have to look at about the bills of this shop, the newest first
  */
 export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue>>, TError = ProblemResponse>(
@@ -202,7 +204,7 @@ export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> }
 /**
- * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+ * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. What somebody closed is not here. When more comes after that, there is an entry with only what is new. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
  * @summary What people have to look at about the bills of this shop, the newest first
  */
 export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue>>, TError = ProblemResponse>(
@@ -210,7 +212,7 @@ export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBillQueue>>, TError> }
 /**
- * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+ * One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the pages leave none out and show none twice. What somebody closed is not here. When more comes after that, there is an entry with only what is new. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
  * @summary What people have to look at about the bills of this shop, the newest first
  */
 export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue>>, TError = ProblemResponse>(
@@ -230,7 +232,108 @@ export function useListBillQueue<TData = Awaited<ReturnType<typeof listBillQueue
 
 
 
-export type getBillSeriesResponse200 = {
+export type closeBillQueueEntryResponse200 = {
+  data: BillQueueClosing
+  status: 200
+}
+
+export type closeBillQueueEntryResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type closeBillQueueEntryResponseSuccess = (closeBillQueueEntryResponse200) & {
+  headers: Headers;
+};
+export type closeBillQueueEntryResponseError = (closeBillQueueEntryResponseDefault) & {
+  headers: Headers;
+};
+
+export type closeBillQueueEntryResponse = (closeBillQueueEntryResponseSuccess | closeBillQueueEntryResponseError)
+
+export const getCloseBillQueueEntryUrl = () => {
+
+
+
+
+  return `/api/bill-queue/close`
+}
+
+/**
+ * It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, gave its discount or set a price in it, by anything that came for the entry, does not close it while somebody else in the shop can
+ * @summary Say that somebody looked at an entry, and why nothing more has to be done about it
+ */
+export const closeBillQueueEntry = async (billQueueClose: BillQueueClose, options?: RequestInit): Promise<closeBillQueueEntryResponse> => {
+
+  const res = await fetch(getCloseBillQueueEntryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(billQueueClose)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: closeBillQueueEntryResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as closeBillQueueEntryResponse
+}
+
+
+
+
+
+export const getCloseBillQueueEntryMutationKey = () => ['closeBillQueueEntry'] as const;
+
+export const getCloseBillQueueEntryMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof closeBillQueueEntry>>, TError,CloseBillQueueEntryMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof closeBillQueueEntry>>, TError,CloseBillQueueEntryMutationVariables, TContext> => {
+
+const mutationKey = getCloseBillQueueEntryMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof closeBillQueueEntry>>, CloseBillQueueEntryMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  closeBillQueueEntry(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CloseBillQueueEntryMutationResult = NonNullable<Awaited<ReturnType<typeof closeBillQueueEntry>>>
+    export type CloseBillQueueEntryMutationBody = BillQueueClose
+    export type CloseBillQueueEntryMutationError = ProblemResponse
+    export type CloseBillQueueEntryMutationVariables = {data: BillQueueClose}
+
+    /**
+ * It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, gave its discount or set a price in it, by anything that came for the entry, does not close it while somebody else in the shop can
+ * @summary Say that somebody looked at an entry, and why nothing more has to be done about it
+ */
+export const useCloseBillQueueEntry = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof closeBillQueueEntry>>, TError,CloseBillQueueEntryMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof closeBillQueueEntry>>,
+        TError,
+        CloseBillQueueEntryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCloseBillQueueEntryMutationOptions(options), queryClient);
+    }
+    export type getBillSeriesResponse200 = {
   data: BillSeries
   status: 200
 }

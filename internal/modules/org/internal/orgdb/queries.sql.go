@@ -499,6 +499,17 @@ func (q *Queries) HasDevicesFromBefore(ctx context.Context, epoch string) (bool,
 	return exists, err
 }
 
+const hasPin = `-- name: HasPin :one
+select exists (select from org.pins_of($1::bigint))::boolean
+`
+
+func (q *Queries) HasPin(ctx context.Context, staff int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPin, staff)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const idleLimits = `-- name: IdleLimits :many
 select u.id, extract(epoch from org.idle_limit(u.shop_id, u.staff_id))::integer as seconds from org.staff_unlock u
 where u.shop_id = org.shop() and u.locked_at is null and u.staff_id = coalesce($1::bigint, u.staff_id) and org.idle_limit(u.shop_id, u.staff_id) is not null

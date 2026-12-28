@@ -40,4 +40,28 @@ func TestBillQueueThroughHTTP(t *testing.T) {
 	if status, body := c.send(t, c.as(boss), "GET", path+"?page=x", ""); status != http.StatusUnprocessableEntity {
 		t.Errorf("BIL-01/S47 %d %s", status, body)
 	}
+	ref := func(staff int64) string {
+		t.Helper()
+		_, body := c.send(t, c.as(staff), "GET", path, "")
+		_, after, _ := strings.Cut(body, `"ref":"`)
+		its, _, _ := strings.Cut(after, `"`)
+		return its
+	}
+	total, cost := ref(noCosts), strings.Replace(ref(noCosts), ".2.1", ".1.1", 1) // the second has the event of another bill
+	for _, one := range []struct {
+		who    *client
+		body   string
+		status int
+		want   string
+	}{
+		{c.as(0), total, 401, "locked"}, {c.as(helper), total, 403, "forbidden"}, {c.as(noRefund), total, 403, "forbidden"}, {c.as(own), total, 403, "own_bills_only"},
+		{in(2, 4), total, 404, "not_found"}, {c.as(noCosts), cost, 409, "entry_changed"}, {c.as(noCosts), total, 200, `"by":"สมมติ ไม่เห็นทุน","isByParty":null`}, {c.as(boss), total, 409, "โดย สมมติ ไม่เห็นทุน"},
+	} {
+		if status, body := c.send(t, one.who, "POST", path+"/close", `{"ref":"`+one.body+`","reason":"สมมติ"}`); status != one.status || !strings.Contains(body, one.want) {
+			t.Errorf("BIL-01/S52 BIL-01/S54 %+v closes %s: %d %s, want %d %s", one.who.who.Actor, one.body, status, body, one.status, one.want)
+		}
+	}
+	if _, body := c.send(t, c.as(boss), "GET", path, ""); strings.Contains(body, "MADE-UP-2") || !strings.Contains(body, "MADE-UP-1") {
+		t.Errorf("BIL-01/S51 what is left: %s", body)
+	}
 }
