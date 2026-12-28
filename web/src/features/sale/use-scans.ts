@@ -6,6 +6,9 @@ import { keysWith, noKeys, type Keys } from '@/ui/scan'
 /** target and before: the field in which the first key came, and what stood there. */
 type Run = Keys & { target: EventTarget | null; before: string }
 
+/** In milliseconds. Nobody types a code on a button and then presses it at once. */
+const afterStray = 500
+
 /** As if somebody had typed it, so that React knows. */
 function put(field: HTMLInputElement, text: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
@@ -18,6 +21,8 @@ function put(field: HTMLInputElement, text: string) {
  */
 export function useScans(search: RefObject<HTMLInputElement | null>, isCovered: () => boolean, onScan: (keys: string, before: string) => void) {
   const run = useRef<Run>(undefined)
+  /** When a letter or a digit last came where nobody can type. */
+  const stray = useRef(-Infinity)
   useEffect(() => {
     // On the document, before any field or button gets the key.
     function onKeyDown(event: KeyboardEvent) {
@@ -28,6 +33,9 @@ export function useScans(search: RefObject<HTMLInputElement | null>, isCovered: 
       run.current = event.repeat || !keys.text ? undefined : { ...keys, target: last?.target ?? target, before: last?.before ?? field?.value ?? '' }
       // Nor may a space in it.
       if (key === ' ' && last && !field) event.preventDefault()
+      if (!field && key.length === 1 && key !== ' ' && keys.text) stray.current = timeStamp
+      // Of a scanner that is as slow as a person, or that sends a second Enter. One press is all that it takes to pay.
+      if (key === 'Enter' && !field && timeStamp - stray.current < afterStray) event.preventDefault()
       if (key !== 'Enter' || !last) return
       // A scanner must not press a button, whatever it read. For the fields of the page: useScanGuard.
       if (!field) event.preventDefault()

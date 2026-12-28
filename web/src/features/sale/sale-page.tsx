@@ -10,6 +10,7 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDiscountRow } from './bill-discount'
+import { countsOf, itemsOf, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
@@ -39,24 +40,21 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
   const keepFocus = useFocusKept(search)
   const goBack = () => search.current?.focus()
 
-  const [isChecking, setChecking] = useState(false)
+  /** moved: it was opened by a press to pay, and the bill was not as the page had shown it. */
+  const [checking, setChecking] = useState<'asked' | 'moved' | null>(null)
   // A dialog says so itself, also one that is not of this page.
-  const isCovered = () => isChecking || !!payment || !!document.querySelector('[role=dialog]')
+  const isCovered = () => !!checking || !!payment || !!document.querySelector('[role=dialog]')
   useScans(search, isCovered, (keys, before) => (isCovered() ? sale.refuseScan(before) : sale.takeScan(keys, before)))
-  /** With what somebody went on from the panel last. It has the name of the receiver in it. */
-  const seen = useRef<string>(undefined)
-  /** shown: what is on the screen. When it is not so any more, somebody has to see that before anybody pays. The page itself does not show
-   *  what only warns or cannot be checked, so that is seen in the panel first. */
+  /** shown: what is on the screen. When it is not so any more, somebody has to see that before anybody pays. Otherwise the panel comes only for
+   *  what stops the bill, and for a warning that whoever sells took no note of yet (docs/adr/0040-block-warn-or-review-later.md). */
   async function pay(shown: CheckedCart, isInPanel = false) {
     // At once, for two presses that come before the page is drawn again.
     if (bills.stateOf(cart.id)) return
     const bill = sale.checkNow()
-    const { mayPay, checked: { findings }, wrongLots } = bill.checked
-    const now = contentOf(bill.checked)
-    const isSeen = isInPanel || seen.current === now || !(findings.length || wrongLots.length)
-    if (!onPay || !mayPay || now !== contentOf(shown) || !isSeen) return setChecking(true)
-    if (isInPanel) seen.current = now
-    setChecking(false)
+    if (contentOf(bill.checked) !== contentOf(shown)) return setChecking('moved')
+    if (!onPay || !bill.checked.mayPay || (!isInPanel && sale.newOf(bill.checked).length)) return setChecking('asked')
+    if (isInPanel) sale.note(bill.checked)
+    setChecking(null)
     try {
       await bills.pay(cart.id, () => onPay(bill))
     } catch {
@@ -101,18 +99,30 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
         <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
         {cart.lines.length > 0 && <BillDiscountRow sale={sale} staffName={nameOfStaff} search={() => search.current} />}
+        {cart.lines.length > 0 && <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} onOpen={() => setChecking('asked')} />}
         <div className="flex flex-wrap items-end justify-between gap-x-3" role="status" aria-label="ต้องชำระ">
           <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
           <span className="ml-auto font-display text-amount font-semibold text-link tabular-nums">{amountOf(total)}</span>
         </div>
         {cart.lines.length > 0 && <Button variant="action" busy={!!payment} onClick={() => void pay(result)}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
       </section>
-      {isChecking && (
+      {checking && (
         <GatePanel
-          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
-          onAccept={sale.accept} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(false)}
+          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} isMoved={checking === 'moved'} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
+          onAccept={sale.accept} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)}
         />
       )}
+    </div>
+  )
+}
+
+/** What the panel would say, in short. As high when that is nothing, so that nothing beside it moves. */
+function FoundLine({ result, onOpen, ...names }: Names & { result: CheckedCart; onOpen: () => void }) {
+  const words = countsOf(itemsOf(result, names))
+  return (
+    <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm shrink-0 items-center justify-between gap-2 text-sm">
+      <span className="min-w-0 truncate">{words || 'ไม่พบคำเตือนจากข้อมูลที่มี'}</span>
+      {words && <Button size="sm" variant="outline" aria-label="ดูผลตรวจของบิล" onClick={onOpen}>ดู</Button>}
     </div>
   )
 }

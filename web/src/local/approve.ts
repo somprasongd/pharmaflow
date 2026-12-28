@@ -16,7 +16,7 @@ export const contentOf = ({ checked: { seal, findings }, stops, listed, changes,
 export const openOf = ({ stops, listed }: Pick<CheckedCart, 'stops' | 'listed'>) => [...stops, ...listed]
 /** Those of these gates that somebody can release. A discount without an amount is for nobody. */
 export const waiting = (stops: readonly Finding[], ...gates: number[]) => stops.filter((f) => f.by !== 'nobody' && gates.includes(f.gate ?? 0))
-const isIn = (all: readonly Finding[], f: Finding) => all.some((each) => JSON.stringify(each) === JSON.stringify(f))
+export const isIn = (all: readonly Finding[], f: Finding) => all.some((each) => JSON.stringify(each) === JSON.stringify(f))
 
 export const withDuty = <Its extends Around>(around: Its, ids: readonly number[]): Its =>
   ids.length ? { ...around, onDuty: [...new Set([...(Array.isArray(around.onDuty) ? (around.onDuty as number[]) : []), ...ids])] } : around

@@ -110,32 +110,72 @@ test.each([['a price', 3_600_000, 'เดิม 45.00 · ตอนนี้ 50.0
 })
 test('POS-01/S33 what cannot be paid opens the panel, and without a page to pay on the button only checks', async () => {
   const { onPay, paid } = paying()
-  const show = await mount(page({ onPay, shop: { ...shop, isShiftOpen: false }, set: { ...setOf(), settings: { ...setOf().settings, needsShift: true } } }))
-  await scan(codeOf(1))
+  const show = await mount(page({ onPay, shop: pharmacy, set: withDrug() }))
+  await scan(codeOf(10))
   await click(button('ไปรับเงิน'))
-  expect([paid(), panel().includes('ยังไม่เปิดรอบขาย')]).toEqual([[], true])
+  expect([paid(), panel().includes('ไม่มีเภสัชกรลงเวร')]).toEqual([[], true])
   await press('Escape')
-  await show(page())
+  await show(page({ billId: 'bill-2' }))
+  await scan(codeOf(1))
   expect(button('ไปรับเงิน')).toBeUndefined()
   await click(button('ตรวจก่อนรับเงิน'))
   expect(panel()).toContain('จึงยังขายบิลนี้ไม่ได้')
 })
 
-test('POS-01/S33 what only warns or cannot be checked is seen once before payment, and again when the bill changes', async () => {
+/** What is told of the bill beside its amount, without the button. */
+const foundLine = () => find('[aria-label="ผลตรวจของบิล"]')
+const inPlace = new Set<string>()
+test.each<[string, Partial<Props>, words: string, inPanel: string]>([
+  ['nothing', {}, 'ไม่พบคำเตือนจากข้อมูลที่มี', ''],
+  ['whether a round is open', { shop: { ...shop, isShiftOpen: null }, set: { ...setOf(), settings: { ...setOf().settings, needsShift: true } } }, 'ตรวจไม่ได้ 1', 'ไม่ทราบว่าเปิดรอบขายแล้วหรือยัง'],
+  ['a lot without a day', { set: setOf([goods[0]!], [lot(1, 1, { expiresOn: null })]) }, 'เตือน 1', 'ไม่ทราบวันหมดอายุ'],
+  ['a lot that is wrong', { set: setOf([goods[0]!], [lot(1, 1, { sellable: -1 })]) }, 'ตรวจไม่ได้ 1 · เตือน 1', 'ข้อมูลของ Lot ในเครื่องผิด'],
+  ['gates without rules that only tell', { set: setOf([{ ...goods[0]!, product: { ...goods[0]!.product, kind: 'supplement', hasIngredient: true } }]) }, 'ตรวจไม่ได้ 4', 'คู่ยาห้ามใช้ร่วม'],
+])('POS-01/S33 POS-02/S111 %s goes on with one press, and is told in a line that opens the panel', async (_, more, words, inPanel) => {
   const { onPay, paid, end } = paying()
-  await mount(page({ onPay, set: setOf([goods[0]!], [lot(1, 1, { expiresOn: null })]) }))
+  await mount(page({ onPay, ...more }))
   await scan(codeOf(1))
-  for (const n of [1, 2]) {
-    await click(button('ไปรับเงิน'))
-    expect([paid().length, panel().includes('ไม่ทราบวันหมดอายุ')], `${n}`).toEqual([n * 2 - 2, true])
-    await wait()
-    await twice(button(`ไปรับเงิน ${n * 45}.00`))
-    await end()
-    await click(button('ไปรับเงิน'))
-    expect([paid().length, panel()], `${n}`).toEqual([n * 2, ''])
-    await end()
-    await scan(codeOf(1))
-  }
+  expect(foundLine().textContent).toBe(inPanel ? `${words}ดู` : words)
+  inPlace.add(foundLine().className)
+  expect(inPlace.size, 'as high whatever it says').toBe(1)
+  await twice(button('ไปรับเงิน'))
+  expect([paid(), panel()]).toEqual([[4_500], ''])
+  await end()
+  if (!inPanel) return
+  await click(foundLine().querySelector('button')!)
+  expect([panel().includes(inPanel), panel().includes('ปลอดภัย'), find<HTMLDetailsElement>('details').open]).toEqual([true, false, true])
+  await wait()
+  await click(button('ไปรับเงิน 45.00'))
+  expect(paid()).toEqual([4_500, 4_500])
+})
+test('POS-02/S111 a discount over the ceiling goes on with one press too', async () => {
+  const { onPay, paid } = paying()
+  await lockedWith(({ lines: [line] }) => ({ lines: [{ ...line!, given: { how: { price: 4_000 }, ...by } }] }), { onPay }, [codeOf(1)])
+  expect(foundLine().textContent).toContain('เตือน 2')
+  await click(button('ไปรับเงิน'))
+  expect([paid(), panel()]).toEqual([[4_000], ''])
+})
+test('POS-02/S111 what stops the bill opens the panel, also a gate that has no rules yet', async () => {
+  const { onPay, paid } = paying()
+  const general = { ...drug, product: { ...drug.product, legalClass: 'general' as const } }
+  await mount(page({ onPay, set: setOf([general], [lot(10, 10)]) }))
+  await scan(codeOf(10))
+  await click(button('ไปรับเงิน'))
+  // Not folded: whoever sells has to see why it does not go on.
+  const open = [...document.querySelectorAll('[role=dialog] section')].filter((each) => !each.closest('details')).map((each) => each.textContent).join()
+  expect([paid(), open.includes('คู่ยาห้ามใช้ร่วม'), panel().includes('ยังรับเงินไม่ได้')]).toEqual([[], true, true])
+})
+test('POS-02/S112 the panel says that something changed at the press, until somebody looks again', async () => {
+  const [{ onPay, paid }, { clock: now, to }] = [paying(), going()]
+  const words = 'เปลี่ยนตอนที่กดไปรับเงิน'
+  await mount(page({ onPay, clock: now, set: { ...dearer(), products: [goods[0]!] } }))
+  await scan(codeOf(1))
+  to(midnight)
+  await click(button('ไปรับเงิน'))
+  expect([paid(), panel().includes(words)]).toEqual([[], true])
+  await press('Escape')
+  await click(button('ไปรับเงิน'))
+  expect([paid(), panel()]).toEqual([[4_500], ''])
 })
 
 test('POS-01/S34 the panel checks again at its press, and what differs from the screen does not go on', async () => {

@@ -137,7 +137,7 @@ test('POS-02/S85 a discount is for the owner to see when the right to it goes be
   expect(line()).not.toContain(listed)
   await show(page({ person: pharmacist, onPay, checkPin: demoPin, shop: withRights(2) }))
   expect(line()).toContain(listed)
-  await click(button('ไปรับเงิน'))
+  await click(button('ดูผลตรวจของบิล'))
   await pass(1_000)
   expect([onPay.mock.calls.length, dialog().includes('ใส่ PIN ของ เจ้าของสมมติ'), dialog().includes('จะลงรายการให้เจ้าของดู')]).toEqual([0, true, true])
   await click([...document.querySelectorAll<HTMLElement>('[role=dialog] button')].find((each) => each.textContent === 'ไปรับเงิน 44.00')!)
