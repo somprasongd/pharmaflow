@@ -325,6 +325,7 @@ var hidden = map[string]string{
 
 	"catalog.product_barcode.gtin": "PostgreSQL makes it from the barcode",
 
+	"catalog.product.named_version": "machinery: a number that follows the version. The names and the strength are in the trail themselves",
 	"catalog.sent_picture.event_id": "machinery: tells a picture that is sent again from another one. The row keeps it, and the server may not change it",
 
 	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",

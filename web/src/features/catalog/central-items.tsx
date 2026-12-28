@@ -11,7 +11,7 @@ import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { useScanField } from '@/ui/scan'
 import { useFocusKept } from '@/ui/use-focus-kept'
-import { doubtOf, factsOf, justTyped, mostAtOnce, nameOf, notBound, outlookOf, resultOfCopy, startWith, typedWords, waitsFor, type AddedProduct } from './central-copy'
+import { doubtOf, factsOf, justTyped, mostAtOnce, nameOf, notBound, outlookOf, resultOfCopy, rowOf, startWith, typedWords, waitsFor, type AddedProduct } from './central-copy'
 import { ProductDialog, type Done } from './product-dialog'
 import { ClassConflict, Condition } from './product-facts'
 import { ProductForm } from './product-form'
@@ -172,8 +172,8 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose,
   const look = (id: number) => run(async () => {
     setMessage(undefined)
     try {
-      const { details, shop, canSell, cannotSellBecause, checkedAt, pictureId } = await loaded(getProduct(id, { signal: inTime() }))
-      setOpened({ row: { ...details, id, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause, isChecked: !!checkedAt, pictureId } })
+      const product = await loaded(getProduct(id, { signal: inTime() }))
+      setOpened({ row: rowOf(product) })
     } catch (problem) {
       setMessage({ kind: 'warn', title: (problem as Error).message, lines: ['เปิดดูสินค้าไม่ได้ ลองอีกครั้ง'] })
     }

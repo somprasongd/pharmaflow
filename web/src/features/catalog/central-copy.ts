@@ -1,4 +1,4 @@
-import type { CentralItem, CopyResult, ProductDetails, ProductToSell } from '@/api/api.gen.schemas'
+import type { CentralItem, CopyResult, Product, ProductDetails, ProductToSell } from '@/api/api.gen.schemas'
 import { known } from './product-draft'
 import { kindOf, legalClassOf } from './words'
 import { UNKNOWN } from '@/ui/unknown'
@@ -64,8 +64,12 @@ export const resultOfCopy = (result: CopyResult) =>
 /** The main name of a product is in English. */
 export const startWith = (typed: string): Partial<ProductDetails> => (/[ก-๙]/.test(typed) ? { nameTh: typed } : { tradeName: typed })
 
+/** What the list says of a product. */
+export const rowOf = ({ id, version, details, shop, canSell, cannotSellBecause, checkedAt, pictureId, pictureToCheck }: Product): ProductToSell =>
+  ({ ...details, id, version, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause, isChecked: !!checkedAt, pictureId, pictureToCheck })
+
 /** One that was just typed, until the server says more. It is not in the list of this shop yet, and whether it has the name of a drug is not known here. */
-export const justTyped = (id: number, details: ProductDetails): ProductToSell => ({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', 'not_confirmed'], isChecked: false, pictureId: null })
+export const justTyped = (id: number, details: ProductDetails): ProductToSell => ({ ...details, id, storagePlace: null, canSell: false, cannotSellBecause: ['not_in_shop', 'not_confirmed'], isChecked: false, pictureId: null, pictureToCheck: false, version: 1 })
 export const typedWords = 'เพิ่มแล้ว สาขานี้ยังไม่ได้เปิดขาย'
 
 /** What another page hears of a product that was added from there. Undefined: not known. */

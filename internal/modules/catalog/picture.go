@@ -46,7 +46,7 @@ func (s *Service) ChangePicture(ctx context.Context, who db.Actor, shelf *files.
 			return err
 		}
 		if now.File != seen {
-			return errPictureChanged
+			return files.NotUsed{Why: errPictureChanged, Has: now.File}
 		}
 		saved.ToCheck = now.Version != version
 		return savePicture(ctx, tx, id, seen, file, saved.ToCheck)

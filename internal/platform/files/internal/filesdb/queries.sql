@@ -92,6 +92,9 @@ update platform.file_check set written = pg_current_xact_id(), busy_until = now(
 where started_at = sqlc.arg(started_at)::timestamptz and (written::text::numeric % 4294967296)::text = xmin::text
 returning removed::bigint as removed;
 
+-- name: SamePicture :one
+select platform.same_picture(sqlc.arg(id)::bigint, sqlc.arg(storage_key)::text)::boolean as same;
+
 -- name: DropFile :exec
 select platform.drop_file(sqlc.arg(id)::bigint);
 

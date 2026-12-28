@@ -53,7 +53,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, on
   const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }), ...(unchecked && { unchecked }), ...(noPicture && { noPicture }) }
   // What was asked is in the key, so an answer that comes late never stands under another question.
   // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
-  const { data, error, isFetching, isPlaceholderData, isFetchNextPageError, isRefetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
+  const { data, dataUpdatedAt, error, isFetching, isPlaceholderData, isFetchNextPageError, isRefetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
     queryKey: [...getListProductsQueryKey(), 'pages', asked],
     queryFn: ({ pageParam, signal }) => loaded(listProducts({ ...asked, ...(pageParam && { page: pageParam }) }, { signal: AbortSignal.any([signal, inTime()]) })),
     initialPageParam: '',
@@ -115,7 +115,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, on
         setOpen(justTyped(id, details))
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
-      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={show} onClose={() => setOpen(undefined)} />}
+      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} rowAt={openRow && dataUpdatedAt} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={show} onClose={() => setOpen(undefined)} />}
     </Page>
   )
 }

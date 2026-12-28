@@ -139,6 +139,8 @@ var doors = map[string]door{
 		"lets a logo of the shop of the scope, or the picture of a product of its group, go, so that nobody opens it, and shows nothing. No other kind, no logo of another shop, and nothing of another group (SYS-01/S23, S24, PRD-01/S57)"},
 	"platform.files_added(text)": {"617a6cd0dcf71a835e81082a23e7ab9aa1b60d9f71b1745eb9316188f10437a6",
 		"shows how many files of one kind the shop of the scope and the one who works there added in a day, and how long until there are fewer. Only numbers (SYS-01/S27)"},
+	"platform.same_picture(bigint,text)": {"b96e9e6699c72b67b449962991e2555407af2fc30f14215813bb12279df478e6",
+		"yes or no, and only about the picture of a product of the group of the transaction, also one that was let go: whether it has the content that the caller has in hand (PRD-01/S92)"},
 	"platform.pictures_added()": {"a19680c9acd49c87e41ca330b35e782d0072c9b0ecae89f97e855c5fe5bbe61e",
 		"shows how many pictures of products the group of the scope added in a day, and how long until there are fewer. Only numbers, and 0 without a scope (PRD-01/S59)"},
 	"platform.files_let_go()": {"c4de25b1d273ce35ced7ea6e56c68c666a4a0185cdb76393d316483bcec2b736",
