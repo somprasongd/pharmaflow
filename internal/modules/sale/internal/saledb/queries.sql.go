@@ -1220,7 +1220,8 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 const listShifts = `-- name: ListShifts :many
 with s as (
   select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') as is_closed,
-    ((array_agg(case when e.happened_at <= e.created_at + interval '5 minutes' then e.happened_at else e.created_at end order by e.kind = 'open' desc, e.series is not null, g.n nulls last, e.series, e.device_seq))[1])::timestamptz as began
+    coalesce(max(e.happened_at) filter (where e.kind = 'open' and e.happened_at <= e.created_at + interval '5 minutes'),
+      (array_agg(case when e.happened_at <= e.created_at + interval '5 minutes' then e.happened_at else e.created_at end order by e.kind = 'open' desc, e.series is not null, g.n nulls last, e.series, e.device_seq))[1])::timestamptz as began
   from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series where e.shop_id = $1::bigint and e.why is null and ($2::bigint is null or e.device_id = $2::bigint)
     and ($3::bigint is null or (e.device_id, e.shift_id) = (select f.device_id, f.shift_id from sale.shift_event f where f.shop_id = $1::bigint and f.id = $3::bigint and f.why is null))
   group by e.device_id, e.shift_id)
@@ -1250,7 +1251,7 @@ type ListShiftsRow struct {
 }
 
 // One page of shifts, those that began last first, or the one that has this event. id: of the first event that came, which never changes. began: when it was
-// opened, or else the time of its first number, so no other event moves it to another day. By the clock of the device, or when that came if it cannot be right. closed: null for both.
+// opened, and the last time if more than once, so that one with an old clock does not hide it. Or else the time of its first number. No other event moves it to another day. By the clock of the device, or when that came if it cannot be right. closed: null for both.
 func (q *Queries) ListShifts(ctx context.Context, arg ListShiftsParams) ([]ListShiftsRow, error) {
 	rows, err := q.db.Query(ctx, listShifts,
 		arg.Shop,

@@ -140,6 +140,8 @@ func TestWhatIsOddAboutAShift(t *testing.T) {
 		{"PAY-03/S17 money in another series than the close", []string{open(1, 1), close(1, 2), fromSeries("A2", out(1, 3))}, "10:01 1 2 order_unknown"},
 		{"PAY-03/S14 one event with an old clock", []string{open(1, 1), old(out(1, 2)), close(1, 3)}, "10:01 1 3 staff_not_here"},
 		{"PAY-03/S14 one event with an old clock, and nobody opened it", []string{close(1, 1), old(out(1, 2))}, "10:01 null 1 not_opened+staff_not_here+after_close"},
+		{"PAY-03/S14 opened again with an old clock", []string{old(open(1, 1)), open(1, 2), close(1, 3)}, "10:02 1 3 opened_again+staff_not_here"},
+		{"PAY-03/S14 opened again with a clock that is years ahead", []string{open(1, 1), strings.Replace(open(1, 2), "2026-08-01", "2399-08-01", 1), close(1, 3)}, "10:01 1 3 opened_again+time_wrong"},
 		{"PAY-03/S18 closed in another series", []string{open(1, 1), fromSeries("B", close(1, 2)), fromSeries("B", open(2, 3))}, "10:03 1 null, 10:01 1 2"},
 		{"PAY-03/S18 left open in another series", []string{open(1, 1), fromSeries("B", open(2, 2)), fromSeries("B", close(2, 3))}, "10:02 1 3 overlap, 10:01 1 null overlap"},
 	} {

@@ -833,7 +833,7 @@ type SettingsInSet struct {
 
 // Shift Null is not known. Times are by the clock of the device, apart from beganAt
 type Shift struct {
-	// BeganAt What the order and the dates go by: openedAt, or the time of its first number while nobody opened it, or when that came if its clock cannot be right
+	// BeganAt What the order and the dates go by: openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it, or when that came if its clock cannot be right
 	BeganAt time.Time `json:"beganAt"`
 
 	// Cash As the server works it out now. A bill that comes late changes it, but never what was counted or shown. Not there: this person may not see it (view-expected-cash). Null: not known

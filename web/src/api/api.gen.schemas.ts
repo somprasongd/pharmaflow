@@ -813,7 +813,7 @@ export interface Shift {
   id: number;
   deviceId: number;
   deviceName: string;
-  /** What the order and the dates go by: openedAt, or the time of its first number while nobody opened it, or when that came if its clock cannot be right */
+  /** What the order and the dates go by: openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it, or when that came if its clock cannot be right */
   beganAt: string;
   isClosed: boolean;
   /** @nullable */
