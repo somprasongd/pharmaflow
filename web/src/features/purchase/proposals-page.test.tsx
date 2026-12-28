@@ -357,7 +357,7 @@ test.each([200, 1500])('BUY-01/S119 Enter twice on declining, %i ms apart, only 
   await press('Enter')
   await soon()
   waited += after
-  await press('Enter', { after: 0 })
+  await press('Enter', { at: performance.now() })
   await settle()
   expect([sent, find('[role=dialog]').contains(document.activeElement)]).toEqual([[], true])
   for (let i = 0; i < 5 && document.activeElement !== reason(); i++) await press('Tab')

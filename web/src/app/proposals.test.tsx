@@ -66,6 +66,7 @@ const push = async (name: string) => { await shows(() => expect(button(name)).to
 
 test('BUY-01/S110 S112 the pending work opens the page, which is not in the menu, and is counted again after a decision', async () => {
   await open('/tasks', ['price-on-receipt'])
+  await shows(() => find('main li a'))
   await click(find('main li a'))
   await settle()
   await shows(() => expect([location.pathname, find('main h1').textContent, questions().length]).toEqual(['/stock/price-proposals', 'ข้อเสนอราคาขาย', 1]))
@@ -78,13 +79,13 @@ test('BUY-01/S110 S112 the pending work opens the page, which is not in the menu
 
 test('BUY-01/S110 without the right there is no page and no question', async () => {
   await open('/stock/price-proposals', ['receive-goods', 'edit-prices', 'view-cost'])
-  expect(find('main').textContent).toContain('ไม่มีสิทธิ์เปิดหน้านี้')
+  await shows(() => expect(find('main').textContent).toContain('ไม่มีสิทธิ์เปิดหน้านี้'))
   expect(questions()).toEqual([])
 })
 
 test.each([[['receive-goods', 'price-on-receipt'], true], [['receive-goods'], false]])('BUY-01/S110 with %s a receipt leads there: %s', async (held, leads) => {
   await open('/stock/receipts?receipt=1', held)
-  expect(find('main').textContent).toContain('เป็นข้อเสนอ')
+  await shows(() => expect(find('main').textContent).toContain('เป็นข้อเสนอ'))
   expect(!!button('ดูข้อเสนอราคา')).toBe(leads)
   if (leads) await push('ดูข้อเสนอราคา')
   expect(location.pathname).toBe(leads ? '/stock/price-proposals' : '/stock/receipts')

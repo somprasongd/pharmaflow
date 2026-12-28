@@ -87,6 +87,8 @@ function send(type: 'keydown' | 'keyup', key: string, time: number, { repeat = f
 /** Presses a key and lets it go. */
 export async function press(key: string, options: Key = {}) {
   const { after = 300, at, shift } = options
+  // A made-up clock goes on with the keys, or nothing that waits for the next key would ever be too early.
+  if (globalThis.setTimeout !== later) await pass(after)
   // The keys of a scanner are as far apart as they say, however long the page took for the one before.
   clock = at ?? (after < quickestPerson ? clock : Math.max(clock, performance.now())) + after
   const target = document.activeElement
