@@ -194,6 +194,15 @@ func (q *Queries) OwnerMustRun(ctx context.Context, arg OwnerMustRunParams) ([]s
 	return items, nil
 }
 
+const planEachTime = `-- name: PlanEachTime :exec
+select set_config('plan_cache_mode', 'force_custom_plan', true)
+`
+
+func (q *Queries) PlanEachTime(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, planEachTime)
+	return err
+}
+
 const readPoint = `-- name: ReadPoint :one
 select md5(concat_ws(' ', (select c.system_identifier from pg_catalog.pg_control_system() c), (select d.oid from pg_catalog.pg_database d where d.datname = current_database()),
     left(pg_walfile_name(pg_current_wal_lsn()), 8), 'public.goose_db_version'::regclass::oid))::text as epoch,

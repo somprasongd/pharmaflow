@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Sale, Sold } from '@/local/bill-store'
 import type { OpenBills, Paid } from '@/local/open-bill'
+import type { OtherPaid } from '@/local/paid'
 import { whyNoBill, type NoBill, type Unsold } from './pay-words'
 import type { Payment } from './use-sale'
 
@@ -57,24 +58,25 @@ export function usePayment({ sell, bills, onKept, isOver, era = 0 }: { isOver: b
   })
 
   /** Checked again each time, with the time of then. moved: the page to sell on says what is not as it was. */
-  async function keep(bill: Payment, tendered: number): Promise<Sold | 'moved' | 'unsure'> {
+  async function keep(bill: Payment, tendered: number, others: readonly OtherPaid[]): Promise<Sold | 'moved' | 'unsure'> {
     for (let left = looks; ; left--) {
-      const its = bill.again()
+      const its = bill.again(others)
       if (!its) return 'moved'
-      const sold = await sell({ ...its, tendered }).catch(() => 'unsure' as const)
+      const sold = await sell({ ...its, tendered, others }).catch(() => 'unsure' as const)
       const isBehind = sold !== 'unsure' && sold.is === 'refused' && (sold.because === 'data_changed' || sold.because === 'lots_changed')
       if (!isBehind || !left || over.current) return sold
       await new Promise((done) => setTimeout(done, between))
       if (now.current.isGone || over.current) return sold
     }
   }
-  async function pay(tendered: number) {
+  /** tendered: in cash, and 0 when none is needed. others: whoever presses saw that they came in. */
+  async function pay(tendered: number, others: readonly OtherPaid[] = []) {
     if (!paying || now.current.isBusy || over.current) return
     now.current.isBusy = true
     setBusy('busy')
     setNoBill(undefined)
     const timer = setTimeout(() => setBusy('long'), long)
-    const sold = await keep(paying, tendered)
+    const sold = await keep(paying, tendered, others)
     clearTimeout(timer)
     now.current.isBusy = false
     setBusy(undefined)

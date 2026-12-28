@@ -21,6 +21,7 @@ test('BIL-01/S92 what nobody looked at is not told as wrong, and an unknown reas
   const unchecked = known.filter((each) => each.endsWith('_unchecked'))
   expect([unchecked.length, unchecked.filter((each) => !isUnchecked(each) || !wordsOf(each)[0].startsWith('ยังไม่ได้ตรวจ'))]).toEqual([4, []])
   expect(wordsOf('sold_at_wrong')[0]).toContain('ยังไม่ได้ตรวจคน สินค้า ราคา และด่าน')
+  for (const why of ['sold_at_wrong', 'check_failed']) expect(wordsOf(why)[0]).toContain('ยังไม่ได้เทียบการปัดเศษ')
   expect(['made_up', 'constructor', 'made_up_unchecked'].map((each) => [wordsOf(each)[0].includes(each), isUnchecked(each)])).toEqual([[true, false], [true, false], [true, false]])
 })
 

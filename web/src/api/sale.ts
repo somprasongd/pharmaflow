@@ -24,6 +24,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BillDetails,
+  BillPage,
   BillQueueClose,
   BillQueueClosing,
   BillQueuePage,
@@ -33,6 +35,7 @@ import type {
   GetDrugSetParams,
   KeptSet,
   ListBillQueueParams,
+  ListBillsParams,
   ProblemResponse,
   SaleSet,
   SaleSetChanges
@@ -84,6 +87,293 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type listBillsResponse200 = {
+  data: BillPage
+  status: 200
+}
+
+export type listBillsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listBillsResponseSuccess = (listBillsResponse200) & {
+  headers: Headers;
+};
+export type listBillsResponseError = (listBillsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listBillsResponse = (listBillsResponseSuccess | listBillsResponseError)
+
+export const getListBillsUrl = (params?: ListBillsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/bills?${stringifiedParams}` : `/api/bills`
+}
+
+/**
+ * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
+ * @summary The bills of this shop, the newest first
+ */
+export const listBills = async (params?: ListBillsParams, options?: RequestInit): Promise<listBillsResponse> => {
+
+  const res = await fetch(getListBillsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listBillsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listBillsResponse
+}
+
+
+
+
+
+export const getListBillsQueryKey = (params?: ListBillsParams,) => {
+    const queryKey = [
+    `/api/bills`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listBills>>, ProblemResponse>;
+    }
+
+
+export const getListBillsQueryOptions = <TData = Awaited<ReturnType<typeof listBills>>, TError = ProblemResponse>(params?: ListBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBills>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListBillsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listBills>>> = ({ signal }) => listBills(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listBills>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBills>>, TError> }
+}
+
+export type ListBillsQueryResult = NonNullable<Awaited<ReturnType<typeof listBills>>>
+export type ListBillsQueryError = ProblemResponse
+
+
+/**
+ * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
+ * @summary The bills of this shop, the newest first
+ */
+export function useListBills<TData = Awaited<ReturnType<typeof listBills>>, TError = ProblemResponse>(
+ params: undefined |  ListBillsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBills>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBills>>,
+          TError,
+          Awaited<ReturnType<typeof listBills>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBills>>, TError> }
+/**
+ * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
+ * @summary The bills of this shop, the newest first
+ */
+export function useListBills<TData = Awaited<ReturnType<typeof listBills>>, TError = ProblemResponse>(
+ params?: ListBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBills>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBills>>,
+          TError,
+          Awaited<ReturnType<typeof listBills>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBills>>, TError> }
+/**
+ * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
+ * @summary The bills of this shop, the newest first
+ */
+export function useListBills<TData = Awaited<ReturnType<typeof listBills>>, TError = ProblemResponse>(
+ params?: ListBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBills>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBills>>, TError> }
+/**
+ * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
+ * @summary The bills of this shop, the newest first
+ */
+export function useListBills<TData = Awaited<ReturnType<typeof listBills>>, TError = ProblemResponse>(
+ params?: ListBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBills>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBills>>, TError> } {
+
+  const queryOptions = getListBillsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBills>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getBillResponse200 = {
+  data: BillDetails
+  status: 200
+}
+
+export type getBillResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getBillResponseSuccess = (getBillResponse200) & {
+  headers: Headers;
+};
+export type getBillResponseError = (getBillResponseDefault) & {
+  headers: Headers;
+};
+
+export type getBillResponse = (getBillResponseSuccess | getBillResponseError)
+
+export const getGetBillUrl = (id: number,) => {
+
+
+
+
+  return `/api/bills/${id}`
+}
+
+/**
+ * 404 when there is none, and the same for one of another shop or one that this person may not see. It has nothing about customers, so it does not tell the references of payments, which may name one
+ * @summary All of one bill of this shop
+ */
+export const getBill = async (id: number, options?: RequestInit): Promise<getBillResponse> => {
+
+  const res = await fetch(getGetBillUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getBillResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getBillResponse
+}
+
+
+
+
+
+export const getGetBillQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/bills/${id}`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getBill>>, ProblemResponse>;
+    }
+
+
+export const getGetBillQueryOptions = <TData = Awaited<ReturnType<typeof getBill>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBill>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBillQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBill>>> = ({ signal }) => getBill(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBill>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBill>>, TError> }
+}
+
+export type GetBillQueryResult = NonNullable<Awaited<ReturnType<typeof getBill>>>
+export type GetBillQueryError = ProblemResponse
+
+
+/**
+ * 404 when there is none, and the same for one of another shop or one that this person may not see. It has nothing about customers, so it does not tell the references of payments, which may name one
+ * @summary All of one bill of this shop
+ */
+export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBill>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBill>>,
+          TError,
+          Awaited<ReturnType<typeof getBill>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBill>>, TError> }
+/**
+ * 404 when there is none, and the same for one of another shop or one that this person may not see. It has nothing about customers, so it does not tell the references of payments, which may name one
+ * @summary All of one bill of this shop
+ */
+export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBill>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBill>>,
+          TError,
+          Awaited<ReturnType<typeof getBill>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBill>>, TError> }
+/**
+ * 404 when there is none, and the same for one of another shop or one that this person may not see. It has nothing about customers, so it does not tell the references of payments, which may name one
+ * @summary All of one bill of this shop
+ */
+export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBill>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBill>>, TError> }
+/**
+ * 404 when there is none, and the same for one of another shop or one that this person may not see. It has nothing about customers, so it does not tell the references of payments, which may name one
+ * @summary All of one bill of this shop
+ */
+export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBill>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBill>>, TError> } {
+
+  const queryOptions = getGetBillQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBill>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export type listBillQueueResponse200 = {
   data: BillQueuePage

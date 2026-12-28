@@ -6,7 +6,7 @@ import { until } from '@/ui/testing'
 import { addProduct, newCart, type Around } from './cart'
 import { checkCart } from './cart-check'
 import { catalogueOf } from './products'
-import { formKey, forms, onDay, readSet, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
+import { firstChannels, formKey, forms, onDay, readSet, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
 import { openStore, versions } from './store'
 
@@ -101,17 +101,19 @@ test('OFF-01/S28 OFF-01/S110 OFF-01/S112 only what changed goes onto the set tha
   expect(await store.read(here)).toEqual(now)
 })
 
-test('PAY-05/S5 PAY-05/S6 a set from before the shop could round cash is of use and does not round, and what the shop sets comes with the changes', async () => {
+test('PAY-05/S5 PAY-05/S6 PAY-01/S44 PAY-05/S23 a set from before the shop could round cash is of use and says that this is not known, and what the shop sets comes with the changes', async () => {
   const store = await filled()
   const rounds = async () => { const kept = await store.read(here); if (kept.is !== 'ready') return null; const now = onDay(kept, '2026-06-15'); return [now.cashRounding, now.payChannels, kept.products.length] }
-  expect(await rounds()).toEqual([0, [], 2])
+  expect(await rounds()).toEqual([null, firstChannels, 2])
   const bank = { name: 'ธนาคารสมมติ', method: 'transfer', needsReference: true }
   for (const [position, cashRounding] of [[6, 25], [7, 0], [8, 100]] as const) {
     expect(await store.change(change({ position, settings: { ...settings, cashRounding, payChannels: [bank, { ...bank, method: 'sham' }] } }))).toEqual(saved)
     expect(await rounds()).toEqual([cashRounding, [bank], 2])
   }
   // As an older server says it, or an older page in another tab keeps it.
-  expect([await store.change(change({ position: 9 })), await rounds()]).toEqual([saved, [0, [], 2]])
+  expect([await store.change(change({ position: 9 })), await rounds()]).toEqual([saved, [null, firstChannels, 2]])
+  // Of a newer server. The shop named its own ways, so those that every shop has do not come in their place.
+  expect([await store.change(change({ position: 10, settings: { ...settings, cashRounding: 10, payChannels: [{ ...bank, method: 'sham' }] } })), await rounds()]).toEqual([saved, [null, [], 2]])
   expect(readSet(set({ settings: { ...settings, cashRounding: 0.25 } })).wrong).toMatchObject([{ where: '.settings.cashRounding' }])
 })
 

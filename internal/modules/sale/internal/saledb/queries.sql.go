@@ -321,6 +321,182 @@ func (q *Queries) AddSeries(ctx context.Context, arg AddSeriesParams) error {
 	return err
 }
 
+const billLines = `-- name: BillLines :many
+select l.position, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
+from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
+where l.shop_id = $1::bigint and l.sale_id = $2 order by l.position
+`
+
+type BillLinesParams struct {
+	Shop int64
+	Sale int64
+}
+
+type BillLinesRow struct {
+	Position       int32
+	PrintedName    string
+	UnitName       string
+	Qty            int32
+	QtyBase        *int32
+	Total          *int64
+	Discount       *int64
+	ServerTotal    *int64
+	ServerDiscount *int64
+	Content        []byte
+}
+
+// content: that of the bill, with the first line only.
+func (q *Queries) BillLines(ctx context.Context, arg BillLinesParams) ([]BillLinesRow, error) {
+	rows, err := q.db.Query(ctx, billLines, arg.Shop, arg.Sale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BillLinesRow
+	for rows.Next() {
+		var i BillLinesRow
+		if err := rows.Scan(
+			&i.Position,
+			&i.PrintedName,
+			&i.UnitName,
+			&i.Qty,
+			&i.QtyBase,
+			&i.Total,
+			&i.Discount,
+			&i.ServerTotal,
+			&i.ServerDiscount,
+			&i.Content,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const billLots = `-- name: BillLots :many
+select l.position, t.lot_id, t.qty_base from sale.sale_line l join sale.sale_line_lot t on t.shop_id = l.shop_id and t.line_id = l.id
+where l.shop_id = $1::bigint and l.sale_id = $2 order by l.position, t.lot_id
+`
+
+type BillLotsParams struct {
+	Shop int64
+	Sale int64
+}
+
+type BillLotsRow struct {
+	Position int32
+	LotID    int64
+	QtyBase  int32
+}
+
+func (q *Queries) BillLots(ctx context.Context, arg BillLotsParams) ([]BillLotsRow, error) {
+	rows, err := q.db.Query(ctx, billLots, arg.Shop, arg.Sale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BillLotsRow
+	for rows.Next() {
+		var i BillLotsRow
+		if err := rows.Scan(&i.Position, &i.LotID, &i.QtyBase); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const billPayments = `-- name: BillPayments :many
+select m.method, m.channel, m.amount, m.tendered, m.change, m.confirmed_by from sale.sale_payment m where m.shop_id = $1::bigint and m.sale_id = $2 order by m.id
+`
+
+type BillPaymentsParams struct {
+	Shop int64
+	Sale int64
+}
+
+type BillPaymentsRow struct {
+	Method      *string
+	Channel     *string
+	Amount      *int64
+	Tendered    *int64
+	Change      *int64
+	ConfirmedBy *int64
+}
+
+// Without the reference, which may tell of a customer.
+func (q *Queries) BillPayments(ctx context.Context, arg BillPaymentsParams) ([]BillPaymentsRow, error) {
+	rows, err := q.db.Query(ctx, billPayments, arg.Shop, arg.Sale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BillPaymentsRow
+	for rows.Next() {
+		var i BillPaymentsRow
+		if err := rows.Scan(
+			&i.Method,
+			&i.Channel,
+			&i.Amount,
+			&i.Tendered,
+			&i.Change,
+			&i.ConfirmedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const billReasons = `-- name: BillReasons :many
+select l.position, t.why::text as why from sale.queue_thing t left join sale.sale_check c on c.shop_id = t.shop_id and c.id = t.check_id
+  left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
+where t.shop_id = $1::bigint and t.bill_id = $2::bigint and t.closing_id is null and t.why <> all ($3::text[]) group by l.position, t.why order by 1 nulls first, min(t.check_id), 2
+`
+
+type BillReasonsParams struct {
+	Shop   int64
+	Sale   int64
+	Hidden []string
+}
+
+type BillReasonsRow struct {
+	Position *int32
+	Why      string
+}
+
+// Why the bill waits, each reason once. No line: the whole bill, and first.
+func (q *Queries) BillReasons(ctx context.Context, arg BillReasonsParams) ([]BillReasonsRow, error) {
+	rows, err := q.db.Query(ctx, billReasons, arg.Shop, arg.Sale, arg.Hidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BillReasonsRow
+	for rows.Next() {
+		var i BillReasonsRow
+		if err := rows.Scan(&i.Position, &i.Why); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countEntries = `-- name: CountEntries :many
 with waits as materialized (
   select t.entry, coalesce(t.bill_id, 0) as bill, bool_and(t.why = $1::text) as only_costs
@@ -540,6 +716,111 @@ func (q *Queries) LineCosts(ctx context.Context, arg LineCostsParams) ([]string,
 			return nil, err
 		}
 		items = append(items, cost)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBills = `-- name: ListBills :many
+select s.id, s.bill_no, s.listed_at, s.sold_at, s.created_at, s.device_id, s.seller_id, s.total, p.total as server_total, s.rounding,
+  coalesce((select t.series from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.device_id = s.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1), '')::text as series,
+  (select count(*) from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id) as items,
+  array(select coalesce(m.method, '') from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id group by m.method order by min(m.id))::text[] as methods,
+  coalesce((select true from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all ($1::text[]) limit 1), false)::boolean as is_waiting -- exists would read all that came
+from sale.sale s left join sale.sale_priced p on p.shop_id = s.shop_id and p.sale_id = s.id and p.line_id is null
+where s.shop_id = $2::bigint and s.listed_at >= $3::timestamptz and s.listed_at < $4::timestamptz
+  and ($5::bigint is null or s.seller_id = $5::bigint)
+  and ($6::bigint is null or s.id = $6::bigint)
+  and ($7::bigint is null or s.seller_id = $7::bigint)
+  and ($8::bigint is null or s.device_id = $8::bigint)
+  and ($9::text is null or starts_with(s.no_key, reverse(upper($9::text))))
+  and ($10::text is null or exists (select from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id and m.method = $10::text))
+  and ($11::boolean is null or $11::boolean = exists (select from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all ($1::text[])))
+  and ($12::timestamptz is null or (s.listed_at, s.id) < ($12::timestamptz, $13::bigint))
+order by s.listed_at desc, s.id desc limit $14::integer
+`
+
+type ListBillsParams struct {
+	Hidden   []string
+	Shop     int64
+	Since    pgtype.Timestamptz
+	Until    pgtype.Timestamptz
+	OnlyOf   *int64
+	Bill     *int64
+	Seller   *int64
+	Device   *int64
+	No       *string
+	Method   *string
+	Waiting  *bool
+	Before   pgtype.Timestamptz
+	BeforeID int64
+	Most     int32
+}
+
+type ListBillsRow struct {
+	ID          int64
+	BillNo      string
+	ListedAt    pgtype.Timestamptz
+	SoldAt      pgtype.Timestamptz
+	CreatedAt   pgtype.Timestamptz
+	DeviceID    int64
+	SellerID    *int64
+	Total       *int64
+	ServerTotal *int64
+	Rounding    *int64
+	Series      string
+	Items       int64
+	Methods     []string
+	IsWaiting   bool
+}
+
+// One page of bills, the newest first, or one of them. Null: not asked. only_of: who may see no other bill than those that they sold.
+// hidden: as in ListQueue. methods: each way to pay once, in the order of the bill. An empty text: not known, as with series.
+func (q *Queries) ListBills(ctx context.Context, arg ListBillsParams) ([]ListBillsRow, error) {
+	rows, err := q.db.Query(ctx, listBills,
+		arg.Hidden,
+		arg.Shop,
+		arg.Since,
+		arg.Until,
+		arg.OnlyOf,
+		arg.Bill,
+		arg.Seller,
+		arg.Device,
+		arg.No,
+		arg.Method,
+		arg.Waiting,
+		arg.Before,
+		arg.BeforeID,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBillsRow
+	for rows.Next() {
+		var i ListBillsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BillNo,
+			&i.ListedAt,
+			&i.SoldAt,
+			&i.CreatedAt,
+			&i.DeviceID,
+			&i.SellerID,
+			&i.Total,
+			&i.ServerTotal,
+			&i.Rounding,
+			&i.Series,
+			&i.Items,
+			&i.Methods,
+			&i.IsWaiting,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
