@@ -1,0 +1,65 @@
+import type { BillInList, BillLine, BillLot, BillPayment, BillPayMethod } from '@/api/api.gen.schemas'
+import { withDigits } from '@/ui/answers'
+import { formatDate, isDay, wrongYear } from '@/ui/dates'
+import { bahtOf } from '@/ui/money'
+import { isNumber } from '@/ui/scan'
+import { UNKNOWN } from '@/ui/unknown'
+import { called, satang } from './queue-entry'
+
+// What the list of bills and one bill say (test/scenarios/BIL-01.md, from S150 on). A device can send anything, so nothing here takes a value for right.
+
+export type LookFor = 'no' | 'product' | 'barcode'
+export const lookFor: [LookFor, string][] = [['no', 'ท้ายเลขบิล'], ['product', 'ชื่อสินค้า'], ['barcode', 'บาร์โค้ด']]
+/** What somebody most likely looks for. isCode: a scanner read it, or it is all digits. The number of a bill ends with six digits, or a few more. */
+export function likely(q: string, isCode: boolean): LookFor {
+  const text = withDigits(q)
+  if (/^\d{1,7}$/.test(text) || /^[A-Z\d-]*-\d{6,}$/i.test(text)) return 'no'
+  return isCode || isNumber(text) ? 'barcode' : 'product'
+}
+
+export const methods: [BillPayMethod, string][] = [['cash', 'เงินสด'], ['promptpay', 'พร้อมเพย์'], ['transfer', 'โอน'], ['card', 'บัตร'], ['other', 'อื่น ๆ']]
+const methodOf = (method: string | null) => methods.find(([each]) => each === method)?.[1] ?? `วิธี${UNKNOWN}`
+export const paidBy = ({ methods: all }: BillInList) => all.map(methodOf).join(' + ')
+
+/** A day that is ready to be asked for: while somebody types a year, it is one from long ago. */
+export const isReady = (day: string) => isDay(day) && day >= '2000' && !wrongYear(day)
+/** Without days in the answer, every day was looked at. isDefault: nobody chose the days. */
+export const rangeWords = ({ from, to }: { from?: string; to?: string }, isDefault: boolean) => { const days = `${formatDate(from ?? null)} ถึง ${formatDate(to ?? null)}`; return !from || !to ? 'บิลทุกวัน' : isDefault ? `บิล 90 วันล่าสุด (${days})` : `บิลวันที่ ${days}` }
+
+/** With the names of GET /api/bills, and the bill that is open. What is searched is never in the address: it may be the name of a product. */
+export type Filters = { from: string; to: string; method: string; deviceId: string; sellerId: string; waiting: string; bill: string }
+/** Only what this person may ask for. Anybody can type something else there. */
+export function filtersIn(search: string, { mayRefund, mayManage }: { mayRefund: boolean; mayManage: boolean }): Filters {
+  const typed = new URLSearchParams(search)
+  const its = (name: keyof Filters, isRight: (value: string) => boolean) => { const value = typed.get(name) ?? ''; return isRight(value) ? value : '' }
+  const isId = (value: string) => /^[1-9]\d{0,14}$/.test(value)
+  return {
+    from: its('from', isReady), to: its('to', isReady), method: its('method', (value) => methods.some(([each]) => each === value)),
+    deviceId: its('deviceId', (value) => mayManage && isId(value)), sellerId: its('sellerId', (value) => mayManage && isId(value)), waiting: its('waiting', (value) => mayRefund && value === 'true'), bill: its('bill', isId),
+  }
+}
+export const searchOf = (filters: Filters) => { const its = `${new URLSearchParams(Object.entries(filters).filter(([, value]) => value))}`; return its && `?${its}` }
+
+const count = (n: number) => n.toLocaleString('en-US')
+export const unitOf = ({ unitName }: Pick<BillLine, 'unitName'>) => called(unitName) || `หน่วย${UNKNOWN}`
+/** Without a price that somebody set, the price is what the total is for the quantity. */
+export function priceOf({ setPriceSatang: set, totalSatang: total, qty, unitName }: BillLine) {
+  if (set !== null) return `${satang(set)} ตั้งเอง`
+  if (total === null) return UNKNOWN
+  return qty > 0 && total % qty === 0 ? satang(total / qty) : `${satang(total)} ต่อ ${count(qty)} ${unitOf({ unitName })}`
+}
+const lotOf = ({ lotNo, expiresOn, isCorrected, qty }: BillLot) => `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)} จำนวน ${count(qty)} หน่วยฐาน${isCorrected ? ' · มีคนแก้ Lot นี้หลังรับเข้า' : ''}`
+export function lotsOf({ lots, qtyBase }: BillLine) {
+  const left = qtyBase === null ? null : qtyBase - lots.reduce((n, { qty }) => n + qty, 0)
+  return [...lots.map(lotOf), ...(left === null ? [`${UNKNOWN}ว่าตัดครบหรือไม่`] : left > 0 ? [`ไม่ได้ตัดจาก Lot ใด ${count(left)} หน่วยฐาน`] : [])]
+}
+/** In satang as text, with up to 6 decimals. All of them are told. */
+export function costOf(text: string | null | undefined) {
+  const [, minus = '', whole, part = ''] = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text ?? '') ?? []
+  return whole === undefined ? UNKNOWN : `${minus}${bahtOf(Number(whole))}${part.replace(/0+$/, '')}`
+}
+export const payWords = ({ method, channel, amountSatang, tenderedSatang, changeSatang, confirmerId, confirmerName }: BillPayment) => [
+  `${called(channel) || methodOf(method)} ${satang(amountSatang)}`,
+  ...(method === 'cash' || tenderedSatang !== null || changeSatang !== null ? [`รับมา ${satang(tenderedSatang)}`, `เงินทอน ${satang(changeSatang)}`] : []),
+  ...(method === 'cash' ? [] : [`คนยืนยันว่าเงินเข้า ${called(confirmerName) || (confirmerId === null ? UNKNOWN : `${UNKNOWN}ชื่อ (เลข ${confirmerId})`)}`]),
+].join(' · ')
