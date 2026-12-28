@@ -1,0 +1,22 @@
+import { readFileSync } from 'node:fs'
+import { expect, test } from 'vitest'
+import { ShiftUnsureWhy } from '@/api/api.gen.schemas'
+import { keptWords, known, lookWords, unsureWords } from './shift-words'
+
+const said = (name: string, rule: RegExp) => [...readFileSync(new URL(`../../../../internal/modules/sale/${name}`, import.meta.url), 'utf8').matchAll(rule)].map(([, why = '']) => why)
+
+test('PAY-03/S108 PAY-03/S109 every reason that the server has is told in Thai, and none that it has not', () => {
+  const [ofEvents, ofShifts] = [said('shift_event.go', /^\t[A-Z]\w+ += "(\w+)"/gm), said('shifts.go', /^\t[A-Z]\w+ += "(\w+)"/gm)]
+  expect([ofEvents.length, ofShifts.length]).toEqual([8, 7])
+  expect(known.looks.toSorted()).toEqual([...ofEvents, ...ofShifts, 'unknown_fields'].toSorted())
+  expect([...known.unsure, ...ofShifts].toSorted()).toEqual(Object.values(ShiftUnsureWhy).toSorted())
+  expect(known.kept.filter((why) => !said('sale.go', /"(\w+)"/g).includes(why))).toEqual([])
+  const all = [...known.looks.flatMap(lookWords), ...Object.values(ShiftUnsureWhy).flatMap((why) => [...unsureWords({ why, count: 1234 }), ...unsureWords({ why, count: 0 })]), ...known.kept.map(keptWords)]
+  expect(all.filter((each) => !/[ก-๙]/.test(each) || /undefined|ยังไม่มีคำอธิบาย/.test(each))).toEqual([])
+})
+
+test('PAY-03/S108 how many is told where it is known, and a word from a later version is never left out', () => {
+  for (const why of known.unsure as ShiftUnsureWhy[]) expect(unsureWords({ why, count: 1234 })[0]).toContain('1,234')
+  expect(unsureWords({ why: 'by_time', count: 0 })[0]).not.toMatch(/\d/)
+  for (const why of ['made_up', 'constructor']) expect([lookWords(why)[0], unsureWords({ why: why as ShiftUnsureWhy, count: 1 })[0], keptWords(why)].filter((each) => !each.includes(why))).toEqual([])
+})

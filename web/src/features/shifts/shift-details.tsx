@@ -1,0 +1,83 @@
+import { useQuery } from '@tanstack/react-query'
+import { X } from 'lucide-react'
+import { useEffect } from 'react'
+import type { ShiftDetails as Details, ShiftEvent } from '@/api/api.gen.schemas'
+import { getGetShiftQueryKey, getShift } from '@/api/sale'
+import { inTime, loaded, problemOf } from '@/ui/answers'
+import { Button, IconButton } from '@/ui/button'
+import { columnsOf, DataTable } from '@/ui/data-table'
+import { formatDateTime } from '@/ui/dates'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
+import { Notice } from '@/ui/notice'
+import { List, Part } from '@/ui/part'
+import { called, satang } from '@/ui/said'
+import { UNKNOWN } from '@/ui/unknown'
+import { atClose, changedSince, count, differenceOf, floatWords, kindOf, looksOf, lookWords, notesOf, openerOf, openNote, personOf, unsureWords } from './shift-words'
+
+type ShiftDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null }
+
+/** All that happened in one shift, to look at. */
+export function ShiftDetails({ id, rights, onNoRight, onClose, focusAfter }: ShiftDetailsProps) {
+  const { data, error, isFetching, refetch } = useQuery({
+    queryKey: [...getGetShiftQueryKey(id), rights], queryFn: ({ signal }) => loaded(getShift(id, { signal: AbortSignal.any([signal, inTime()]) })),
+    gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
+  })
+  const { code } = problemOf(error)
+  useEffect(() => { if (code === 'forbidden') onNoRight() }, [code, onNoRight])
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[60rem]">
+        <DialogHeader>
+          <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{data ? `รอบขายของ ${called(data.shift.deviceName) || UNKNOWN}` : 'รอบขาย'}</DialogTitle>
+          <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
+        </DialogHeader>
+        <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดรอบขาย">
+          {!data && !error && <p role="status">กำลังโหลด…</p>}
+          {code === 'not_found' ? <Notice kind="warn" title="ไม่พบรอบขายนี้">ไม่มีรอบนี้ในสาขานี้</Notice>
+            : error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>โหลดรอบขายนี้ไม่ได้</Notice>}
+          {data && !error && <Whole {...data} />}
+        </div>
+        <DialogFooter><Button variant="outline" onClick={onClose}>ปิด</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const Reasons = ({ all }: { all: [string, string][] }) => <ul className="list-disc pl-5 wrap-anywhere">{all.map(([what, next]) => <li key={what}>{what} · {next}</li>)}</ul>
+
+function Whole({ shift, events }: Details) {
+  const { cash } = shift
+  const [looks, changed, note] = [looksOf(shift), cash && shift.isClosed ? changedSince(cash) : [], openNote(shift)]
+  return (
+    <>
+      <List rows={[
+        ['สถานะ', shift.isClosed ? 'ปิดแล้ว' : 'เปิดอยู่'], ['เงินเริ่มต้น', floatWords(shift)],
+        ['เปิดเมื่อ', formatDateTime(shift.openedAt)], ['คนเปิด', `${openerOf(shift)}${note ? ` · ${note}` : ''}`],
+        ['ปิดเมื่อ', shift.isClosed ? formatDateTime(shift.closedAt) : 'ยังไม่ปิด'], ['คนปิด', shift.isClosed ? personOf(shift.closedById, shift.closedByName) : 'ยังไม่ปิด'],
+        ['เงินที่นับตอนปิด', atClose(shift, shift.countedSatang)], ['เงินที่นำออกตอนปิด', atClose(shift, shift.removedSatang)],
+      ]} />
+      {cash && (
+        <Part title="ยอดที่คิดได้ตอนนี้">
+          <List rows={[
+            ['เงินสดจากบิล', `${satang(cash.billsSatang)} (${cash.billCount === null ? `${UNKNOWN}ว่ากี่ใบ` : `${count(cash.billCount)} ใบ`})`], ['เงินเข้า', satang(cash.inSatang)], ['เงินออก', satang(cash.outSatang)],
+            ['เงินสดสุทธิ', satang(cash.netSatang)], ['เงินที่ควรมี', satang(cash.expectedSatang)], ['ผลต่าง', Object.values({ ...differenceOf(shift, cash), kind: '' }).join('')],
+          ]} />
+          {cash.floatSatang === null && <Notice kind="unknown" title="ยังไม่รู้เงินเริ่มต้น">จึงบอกไม่ได้ว่าควรมีเงินเท่าใด และเงินขาดหรือเกิน{!shift.isClosed && ' · นับเงินที่เครื่องขายก่อนปิดรอบแล้วจะรู้'}</Notice>}
+          {cash.unsure.length > 0 && <Notice kind="unknown" title="ยอดยังไม่แน่"><Reasons all={cash.unsure.map(unsureWords)} /><p>ยอดและผลต่างอาจเปลี่ยนได้อีก ยังไม่ได้แปลว่าคนปิดนับผิด</p></Notice>}
+          {changed.length > 0 && <Notice kind="warn" title="ที่คิดได้ตอนนี้ไม่เท่ากับที่เครื่องแสดงตอนปิด"><ul className="list-disc pl-5">{changed.map((each) => <li key={each}>{each}</li>)}</ul><p>บิลหรือรายการที่มาถึงทีหลังทำให้ยอดเปลี่ยนได้ ไม่ได้แปลว่าคนปิดนับผิด</p></Notice>}
+        </Part>
+      )}
+      {looks.length > 0 && <Notice kind="warn" title="มีเรื่องให้ดู"><Reasons all={looks.map(lookWords)} /></Notice>}
+      <Part title="เหตุการณ์ในรอบ"><DataTable label="เหตุการณ์ในรอบ" columns={columns} rows={events.map((event, i) => ({ ...event, i }))} rowKey={({ i }) => `${i}`} /></Part>
+    </>
+  )
+}
+
+const column = columnsOf<ShiftEvent & { i: number }>()
+const columns = column.columns([
+  column.accessor(kindOf, { id: 'kind', header: 'เหตุการณ์' }),
+  column.display({ id: 'at', header: 'เวลา', cell: ({ row: { original: { at, receivedAt } } }) => (at === null ? `${UNKNOWN} ถึงเซิร์ฟเวอร์ ${formatDateTime(receivedAt)}` : formatDateTime(at)) }),
+  column.display({ id: 'who', header: 'คน', cell: ({ row: { original: { staffId, staffName } } }) => <span className="wrap-anywhere">{personOf(staffId, staffName)}</span> }),
+  column.accessor('amountSatang', { header: 'จำนวนเงิน', meta: { number: true }, cell: ({ getValue }) => satang(getValue()) }),
+  column.display({ id: 'notes', header: 'รายละเอียด', cell: ({ row: { original } }) => <span className="wrap-anywhere">{notesOf(original).map((each, i) => <span key={i} className="block">{each}</span>)}</span> }),
+])

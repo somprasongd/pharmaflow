@@ -34,3 +34,5 @@ export const formatDateTime = (value: string | null) => (value?.includes('T') ? 
 
 /** For under a field with a day: its year is not the Buddhist one, which would show as a year far away. Undefined when the year is not like that. */
 export const wrongYear = (day: string) => (day > '2400' ? 'ปีในช่องนี้เป็น ค.ศ. เช่น 2027 คือ พ.ศ. 2570' : undefined)
+/** A day that is ready to be asked for: while somebody types a year, it is one from long ago. */
+export const isReady = (day: string) => isDay(day) && day >= '2000' && !wrongYear(day)
