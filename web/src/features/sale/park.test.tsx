@@ -125,16 +125,21 @@ test('POS-08/S1 POS-08/S2 POS-08/S5 POS-08/S23 POS-08/S24 one press or key puts 
   expect((await bills()).map(({ no, content }) => [Number(no.slice(-4)), content.total]).toSorted()).toEqual([[1, 4_500], [2, 13_500]])
   await until(async () => expect(await carts.count()).toBe(1))
 })
-test('POS-08/S5 after a bill that got another number, the next customer with the same goods as in the one before gets a bill too', async () => {
-  await open()
-  await scan(codeOf(1))
-  await loseAnswer()
+test.each([['got another number', async () => {
   await scan(codeOf(2))
   for (const key of ['F4', 'Enter']) await press(key)
   await shows(() => expect(dialog()).toContain('ยังไม่ได้ขาย'))
   await press('Escape')
   await click(button('พักบิล'))
   await wait(1)
+}], ['nobody knows the end of, with all of it taken out', async () => {
+  await click(find('[aria-label^="เอา "]'))
+  expect([total(), said()]).toEqual(['0.00', expect.stringContaining('ยังไม่รู้ว่าบิลก่อนขายแล้วหรือยัง')])
+}]])('POS-08/S5 POS-08/S26 after a bill that %s, the next customer with the same goods gets a bill too', async (_, change) => {
+  await open()
+  await scan(codeOf(1))
+  await loseAnswer()
+  await change()
   await scan(codeOf(1))
   await pay()
   expect((await database().bills()).map(({ no, content }) => [Number(no.slice(-4)), content.total]).toSorted()).toEqual([[1, 4_500], [2, 4_500]])
@@ -158,14 +163,10 @@ test('POS-08/S2 a quantity that cannot be used stops it, and what waits in the s
   await scan(codeOf(3))
   expect(total()).toBe('45.00')
 })
-test('POS-08/S24 keys that were changed before there was one for this still count', () => {
-  const { park: _, ...old } = { ...firstKeys, quantity: 'Alt+S' }
+test.each([[{ quantity: 'Alt+S' }, 'Alt+H'], [{ quantity: 'Alt+H', remove: 'Alt+J' }, 'Alt+L']])('POS-08/S24 keys that were changed before there was one for this still count: %o', (own, free) => {
+  const { park: _, ...old } = { ...firstKeys, ...own }
   localStorage.setItem('pharmaflow-sale-keys', JSON.stringify({ v: 1, keys: old }))
-  expect(saleKeys()).toEqual({ ...old, park: 'Alt+H' })
-  // As somebody chose who has that key for something else, and the one after it too.
-  const own = { ...old, quantity: 'Alt+H', remove: 'Alt+J' }
-  localStorage.setItem('pharmaflow-sale-keys', JSON.stringify({ v: 1, keys: own }))
-  expect(saleKeys()).toEqual({ ...own, park: 'Alt+L' })
+  expect(saleKeys()).toEqual({ ...old, park: free })
 })
 
 test('POS-08/S3 no more than thirty wait, none of them goes for another, and one still comes back in place of the bill on the screen', async () => {
@@ -411,9 +412,8 @@ test('POS-08/S5 the number for an empty bill is another one each time, and none 
   await database().db.table('sale').toCollection().modify({ deviceId: 2 })
   await one.bringBack({ ...next, products }, broughtBack)
   await parkAs(next, having('of the page then'))
-  expect(new Set(numbers).size).toBe(3)
   one.keep(next, having(numbers[2]!))
-  expect(one.now()).toBe('open')
+  expect([new Set(numbers).size, one.now()]).toEqual([3, 'open'])
 })
 test.each([['another device', { gone: null, but: { shopId: 1, deviceId: 2 } }], ['no device any more', { gone: till, but: null }], ['another installation', null]])('POS-08/S21 when this browser is %s nothing of the bills that wait is left', async (_, mark) => {
   const [one] = await two()

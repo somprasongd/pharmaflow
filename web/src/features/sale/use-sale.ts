@@ -7,6 +7,7 @@ import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
 import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount } from '@/local/give'
 import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/noted'
+import { newKey } from '@/local/new-key'
 import type { OpenBill, OpenBills } from '@/local/open-bill'
 import type { OtherPaid } from '@/local/paid'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
@@ -129,6 +130,8 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   useEffect(() => { act((now) => settle(now, around)); bills.ageWaiting(around) }, [around, bills])
   // Its goods are not here any more, also while it waits for the number of the next one.
   if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => nextBill(now, billId, around))
+  // It may have been sold before all of it went out. What comes next is for somebody else, who has to get a bill too.
+  if (!payment && !cart.lines.length && bills.isUnsure(cart.id)) { const next = newKey(); act((now) => nextBill(now, next, around, null, 'เริ่มบิลใหม่แล้ว · ยังไม่รู้ว่าบิลก่อนขายแล้วหรือยัง')) }
   const lookAgain = useEffectEvent(() => setTime(look()))
   // A price may begin and a lot expire while nobody does anything. A browser lets the timer of a hidden page wait.
   useEffect(() => {

@@ -71,7 +71,6 @@ test('POS-08/S9 POS-08/S16 what was approved and noted counts for no other bill,
   await store.take({ ...setWith(), productCount: 8, lotCount: 8 }, (await store.asking()) as Asked)
   const { bills, asks, note, lock, show } = await selling()
   await act(() => bills.bringBack(setWith(), broughtBack))
-  const waits = (n: number) => until(async () => { await act(async () => {}); expect(bills.waiting()).toHaveLength(n) })
   // The same name and answers too: with others the rules alone would drop what was approved and noted.
   const fill = async () => {
     for (const id of [1, 21, 22]) await scan(codeOf(id))
@@ -89,7 +88,7 @@ test('POS-08/S9 POS-08/S16 what was approved and noted counts for no other bill,
   }
   await fill()
   await click(button('พักบิล'))
-  await waits(1)
+  await until(async () => { await act(async () => {}); expect(bills.waiting()).toHaveLength(1) })
   await fill()
   await approve()
   await note()

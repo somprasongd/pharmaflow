@@ -29,6 +29,8 @@ interface ParkedDialogProps {
   onClose: () => void
 }
 
+/** After one is thrown away the next one comes up to its place, so for a moment nothing there can be pressed: somebody may press twice. */
+const pause = () => new Promise<null>((done) => { setTimeout(() => done(null), 600) })
 /** The bills that wait, the last one first: one press brings one back, and two throw one away (test/scenarios/POS-08.md). */
 export function ParkedDialog({ bills, rows, products, totalOf, staffName, onBack, isOpen, children, focusAfter, onClose }: ParkedDialogProps) {
   const [asked, setAsked] = useState<string>()
@@ -44,12 +46,6 @@ export function ParkedDialog({ bills, rows, products, totalOf, staffName, onBack
     setAsked(undefined)
     setWhy(did === null ? undefined : { title, text: notMovedWords(did) })
     if (did === null) done()
-  }
-  /** The next bill comes up to where this one was, so for a moment nothing there can be pressed: somebody may press twice. */
-  async function discard(id: string) {
-    const did = await bills.discard(id)
-    if (!did) await new Promise((done) => setTimeout(done, 600))
-    return did
   }
   return (
     <Dialog open onOpenChange={onClose}>
@@ -75,7 +71,7 @@ export function ParkedDialog({ bills, rows, products, totalOf, staffName, onBack
                   </div>
                   <span className="font-semibold tabular-nums">{amountOf(open && !missing.length ? totalOf(open.cart) : null)}</span>
                   <div className="flex w-full flex-wrap items-center justify-end gap-2">
-                    {isAsked && <><span className="mr-auto text-sm font-semibold">ทิ้งบิลนี้ เรียกกลับไม่ได้อีก</span><Button size="sm" variant="outline" busy={isBusy} onClick={() => void press('ยังไม่ได้ทิ้งบิล', () => discard(row.id))}>ทิ้งเลย</Button></>}
+                    {isAsked && <><span className="mr-auto text-sm font-semibold">ทิ้งบิลนี้ เรียกกลับไม่ได้อีก</span><Button size="sm" variant="outline" busy={isBusy} onClick={() => void press('ยังไม่ได้ทิ้งบิล', async () => (await bills.discard(row.id)) ?? pause())}>ทิ้งเลย</Button></>}
                     {!isAsked && <Button size="sm" variant="secondary" busy={isBusy} aria-label={`เรียกกลับ ${name} ${open?.names.get(open.cart.lines[0]!.productId) ?? ''}`} onClick={() => void press('ยังไม่ได้เรียกบิลกลับ', () => onBack(row.id), onClose)}>เรียกกลับ</Button>}
                     {/* The same button in the same place, so that the second of two presses at once throws nothing away. */}
                     <Button key="ask" size="sm" variant="outline" busy={isBusy} onClick={() => setAsked(isAsked ? undefined : row.id)}>{isAsked ? 'ไม่ทิ้ง' : 'ทิ้ง'}</Button>
