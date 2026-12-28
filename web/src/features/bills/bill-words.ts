@@ -28,11 +28,11 @@ export const rangeWords = ({ from, to }: { from?: string; to?: string }, isDefau
 
 /** With the names of GET /api/bills, and the bill that is open. What is searched is never in the address: it may be the name of a product. */
 export type Filters = { from: string; to: string; method: string; deviceId: string; sellerId: string; waiting: string; bill: string }
+const isId = (value: string) => /^[1-9]\d{0,14}$/.test(value)
 /** Only what this person may ask for. Anybody can type something else there. */
 export function filtersIn(search: string, { mayRefund, mayManage }: { mayRefund: boolean; mayManage: boolean }): Filters {
   const typed = new URLSearchParams(search)
   const its = (name: keyof Filters, isRight: (value: string) => boolean) => { const value = typed.get(name) ?? ''; return isRight(value) ? value : '' }
-  const isId = (value: string) => /^[1-9]\d{0,14}$/.test(value)
   return {
     from: its('from', isReady), to: its('to', isReady), method: its('method', (value) => methods.some(([each]) => each === value)),
     deviceId: its('deviceId', (value) => mayManage && isId(value)), sellerId: its('sellerId', (value) => mayManage && isId(value)), waiting: its('waiting', (value) => mayRefund && value === 'true'), bill: its('bill', isId),

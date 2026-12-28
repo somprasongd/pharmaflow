@@ -88,13 +88,14 @@ export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, mayMa
   )
 }
 
+/** A choice from the address stays to be seen while its name is not known: the list is of that one. */
+const named = (all: [string, string][], value: string): [string, string][] => (!value || all.some(([id]) => id === value) ? all : [...all, [value, `${UNKNOWN}ชื่อ (เลข ${value})`]])
+const hint = (error: Error | null) => (error ? 'โหลดรายชื่อไม่ได้ จึงเลือกไม่ได้ตอนนี้' : undefined)
+
 function WhoAndWhere({ deviceId, sellerId, onChange }: { deviceId: string; sellerId: string; onChange: (change: Partial<Filters>) => void }) {
   const how = { retry: false, networkMode: 'always' as const, refetchOnWindowFocus: false }
   const devices = useQuery({ queryKey: [...getListDevicesQueryKey(), 'of bills'], queryFn: () => loaded(listDevices(within())), ...how })
   const staff = useQuery({ queryKey: [...getListStaffQueryKey(), 'of bills'], queryFn: () => loaded(listStaff(within())), ...how })
-  /** A choice from the address stays to be seen while its name is not known: the list is of that one. */
-  const named = (all: [string, string][], value: string): [string, string][] => (!value || all.some(([id]) => id === value) ? all : [...all, [value, `${UNKNOWN}ชื่อ (เลข ${value})`]])
-  const hint = (error: Error | null) => (error ? 'โหลดรายชื่อไม่ได้ จึงเลือกไม่ได้ตอนนี้' : undefined)
   return (
     <>
       <SelectField label="เครื่อง" hint={hint(devices.error)} options={[['', 'ทุกเครื่อง'], ...named((devices.data ?? []).map(({ id, name, code }) => [`${id}`, `${name} (${code})`]), deviceId)]} value={deviceId} onChange={(next) => onChange({ deviceId: next })} />
