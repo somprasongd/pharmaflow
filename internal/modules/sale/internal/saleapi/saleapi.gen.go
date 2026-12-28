@@ -152,7 +152,7 @@ type BillQueueClosing struct {
 	At time.Time `json:"at"`
 	By *string   `json:"by"`
 
-	// IsByParty Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it. Null: not known, because something that came cannot be read or does not say who did
+	// IsByParty Who closed it had sold the bill, given its discount, set a price in it or seen that its money came in, because nobody else in the shop could close it. Null: not known, because something that came cannot be read or does not say who did
 	IsByParty *bool `json:"isByParty"`
 }
 

@@ -23,12 +23,7 @@ const (
 func said(b Bill, costs []string) (all []ask) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	add(b.RulesVersion != rulesVersion, 0, RulesOther)
-	if c := b.Cash; c != nil && c.Amount != nil {
-		add(b.Total != nil && *c.Amount != *b.Total, 0, PaidOther)
-		isUnknown := c.Tendered == nil || c.Change == nil
-		add(isUnknown, 0, ChangeUnknown)
-		add(!isUnknown && (*c.Tendered < 0 || *c.Change < 0 || *c.Tendered-*c.Change != *c.Amount), 0, ChangeOther)
-	}
+	all = append(all, ofPayments(b)...)
 	for i, l := range b.Lines {
 		add(l.Override != nil, i+1, PriceSet)
 		add(l.From == catalog.FromMember, i+1, MemberPrice)
@@ -132,6 +127,9 @@ func gifts(b Bill) (lines []int, by []*int64) {
 // named are the people whom the bill names, one of them perhaps more than once.
 func named(b Bill) (all []int64) {
 	_, by := gifts(b)
+	for _, p := range b.paid() {
+		by = append(by, p.confirmer())
+	}
 	for _, one := range append(by, b.Seller) {
 		if one != nil {
 			all = append(all, *one)
@@ -150,13 +148,21 @@ func ofPeople(b Bill, people map[int64]org.Was) (all []ask) {
 		add(who.Standing == org.NobodyKnows, 0, SellerChanged)
 		add(who.Standing == org.Worked && !who.May(org.Sell), 0, SellerNoRight)
 	}
+	for _, p := range b.paid() {
+		if one := p.confirmer(); one != nil && !b.isSeller(*one) {
+			who := people[*one]
+			add(who.Standing == org.NotHere, 0, ConfirmerNotHere)
+			add(who.Standing == org.Closed, 0, ConfirmerClosed)
+			add(who.Standing == org.NobodyKnows, 0, ConfirmerChanged)
+		}
+	}
 	lines, by := gifts(b)
 	for i, line := range lines {
 		if by[i] == nil {
 			add(true, line, GiverUnknown)
 			continue
 		}
-		who, isSeller := people[*by[i]], b.Seller != nil && *b.Seller == *by[i]
+		who, isSeller := people[*by[i]], b.isSeller(*by[i])
 		add(who.Standing == org.NotHere && !isSeller, line, GiverNotHere)
 		add(who.Standing == org.Closed && !isSeller, line, GiverClosed)
 		add(who.Standing == org.NobodyKnows && !isSeller, line, GiverChanged)
