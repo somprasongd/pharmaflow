@@ -8,6 +8,7 @@ import { copyTools } from './gate-repo.mjs'
 import { work } from './merge-repo.mjs'
 import { ready } from './ready.mjs'
 import { root } from './run.mjs'
+import { sizeSoFar } from './size.mjs'
 
 const issue = {
   title: 'ขายยา', body: '## เสร็จเมื่อ\r\n\r\n- [ ] ขายได้\r\n', author: { login: 'shop' },
@@ -158,6 +159,28 @@ test('chores/S21 how many lines the job adds, and never a stop', async (t) => {
   const none = await run(w)
   assert.match(none.text, /ขนาดงาน · นับไม่ได้/)
   assert.deepEqual([none.error, none.calls], ['', ['verify', 'review']])
+})
+
+test('chores/S24 the size while writing counts what is not committed, and nothing of main', (t) => {
+  const w = work(t)
+  const add = (n) => 'x\n'.repeat(n)
+  w.write('docs/a.md', add(400))
+  w.commit('more')
+  w.write('docs/a.md', add(500))
+  w.write('docs/ยา.md', `${add(97)}x`)
+  w.write('web/src/routes.gen.ts', add(2000))
+  w.onMain({ 'docs/new.md': add(500) })
+  w.git('fetch', '--quiet', 'origin')
+  const before = w.git('status', '--porcelain')
+  assert.match(sizeSoFar(w.root), /^เพิ่ม 599 บรรทัด [^·]*$/)
+  assert.equal(w.git('status', '--porcelain'), before)
+  w.write('docs/b.md', add(1))
+  assert.match(sizeSoFar(w.root), /^เพิ่ม 600 บรรทัด.*ใกล้เต็ม/)
+  w.write('docs/b.md', add(201))
+  assert.match(sizeSoFar(w.root), /^เพิ่ม 800 บรรทัด.*ใกล้เต็ม/)
+  w.write('docs/b.md', add(202))
+  assert.match(sizeSoFar(w.root), /^เพิ่ม 801 บรรทัด.*หยุดและแบ่ง/)
+  assert.match(sizeSoFar(w.root, 'nowhere'), /^นับไม่ได้/)
 })
 
 test('chores/S22 boxes that do not count are named, and nothing stops', async (t) => {
