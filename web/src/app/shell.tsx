@@ -11,38 +11,39 @@ import type { MenuGroup, MenuPage } from './menu'
 const line = 'border-x-3 border-transparent aria-[current=page]:border-l-current'
 // Below 1180px (73.75rem) only the icons fit. The sale page keeps that width, to leave room for the basket.
 const looks = {
-  full: { group: '', heading: 'px-3 pt-3.5 pb-1', item: 'h-control px-3', text: '' },
-  icons: { group: 'not-first:mt-1.5 not-first:border-t not-first:border-bar-hover not-first:pt-1.5', heading: 'sr-only', item: `h-control justify-center ${line}`, text: 'sr-only' },
+  full: { group: '', heading: 'px-3 pt-3.5 pb-1', item: 'h-control px-3', text: '', off: 'ml-auto size-3.5' },
+  icons: { group: 'not-first:mt-1.5 not-first:border-t not-first:border-bar-hover not-first:pt-1.5', heading: 'sr-only', item: `h-control justify-center ${line}`, text: 'sr-only', off: 'absolute top-1 right-0 size-3' },
   wide: {
     group: 'max-[73.75rem]:not-first:mt-1.5 max-[73.75rem]:not-first:border-t max-[73.75rem]:not-first:border-bar-hover max-[73.75rem]:not-first:pt-1.5',
     heading: 'max-[73.75rem]:sr-only min-[73.75rem]:px-3 min-[73.75rem]:pt-3.5 min-[73.75rem]:pb-1',
     item: 'max-[73.75rem]:h-control max-[73.75rem]:justify-center max-[73.75rem]:border-x-3 max-[73.75rem]:border-transparent max-[73.75rem]:aria-[current=page]:border-l-current min-[73.75rem]:h-control-sm min-[73.75rem]:px-3',
     text: 'max-[73.75rem]:sr-only',
+    off: 'max-[73.75rem]:absolute max-[73.75rem]:top-1 max-[73.75rem]:right-0 size-3 min-[73.75rem]:ml-auto',
   },
 }
 
 /** note: why only the page to sell on can be used now. */
 type MenuProps = { groups: MenuGroup[]; path: string; onOpen?: () => void; note?: string | undefined }
 
-function PageLink({ page: { path, title, icon: Icon }, current, onOpen, className, text = title, textClass = '', isOff = false, children }: { page: MenuPage; current: string; isOff?: boolean; onOpen?: () => void; className: string; text?: string; textClass?: string; children?: ReactNode }) {
+function PageLink({ page: { path, title, icon: Icon }, current, onOpen, className, text = title, textClass = '', off, children }: { page: MenuPage; current: string; /** It needs the server, which is away: how that is shown. */ off?: string | undefined; onOpen?: () => void; className: string; text?: string; textClass?: string; children?: ReactNode }) {
   return (
     <a
       href={path}
-      title={isOff ? `${title} · ต้องใช้เซิร์ฟเวอร์` : title}
+      title={off ? `${title} · ต้องใช้เซิร์ฟเวอร์` : title}
       aria-current={path === current ? 'page' : undefined}
       onClick={(event) => { if (follow(event, path)) onOpen?.() }}
       className={`aria-[current=page]:font-semibold aria-[current=page]:text-action ${className}`}
     >
       <Icon className="size-5 shrink-0" />
       <span className={textClass}>{text}</span>
-      {isOff && <><CloudOff aria-hidden className="size-3.5 shrink-0" /><span className="sr-only"> ต้องใช้เซิร์ฟเวอร์</span></>}
+      {off && <><CloudOff aria-hidden className={`shrink-0 ${off}`} /><span className="sr-only"> ต้องใช้เซิร์ฟเวอร์</span></>}
       {children}
     </a>
   )
 }
 
 function MainMenu({ groups, path, onOpen, note, look }: MenuProps & { look: keyof typeof looks }) {
-  const { group, heading, item, text } = looks[look]
+  const { group, heading, item, text, off } = looks[look]
   const nav = useRef<HTMLElement>(null)
   useEffect(() => {
     nav.current?.querySelector(`[href="${path}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -56,7 +57,7 @@ function MainMenu({ groups, path, onOpen, note, look }: MenuProps & { look: keyo
           <ul>
             {pages.map((page) => (
               <li key={page.path}>
-                <PageLink page={page} current={path} onOpen={onOpen} isOff={!!note && page.path !== '/sale'} textClass={text} className={`flex items-center gap-3 rounded-md font-display text-md transition-colors hover:bg-bar-hover aria-[current=page]:bg-bar-hover ${item}`} />
+                <PageLink page={page} current={path} onOpen={onOpen} off={note && page.path !== '/sale' ? off : undefined} textClass={text} className={`relative flex items-center gap-3 rounded-md font-display text-md transition-colors hover:bg-bar-hover aria-[current=page]:bg-bar-hover ${item}`} />
               </li>
             ))}
           </ul>

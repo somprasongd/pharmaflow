@@ -194,7 +194,9 @@ test('OFF-01/S254 OFF-01/S259 OFF-01/S260 a page that needs the server says so, 
 test('OFF-01/S259 OFF-01/S260 who may not sell is told what can be done, and the list offers nothing that needs the server', async () => {
   await online()
   await net(false)
-  await lock()
+  await push(`บัญชีของ ${names[1]!}`)
+  await see('เปลี่ยน PIN และตั้งค่าได้เมื่อต่อเซิร์ฟเวอร์ได้')
+  await push('Lock จอ')
   await isList(1, 2, 3)
   await see('ออกจากบัญชีร้านได้เมื่อต่อเซิร์ฟเวอร์ได้')
   await push(names[3]!)
@@ -278,7 +280,9 @@ test('OFF-01/S263 a page that was opened without the server sends what waits onc
   await show(null)
   await show(program())
   await isList(1, 2, 3)
-  await net(true)
+  await pass(120_000) // by now it waits long between two tries
+  server.isUp = true // and the browser, whose own net was there all the time, says nothing
+  await pass(10_000)
   await shows(() => expect(server.events.map(({ kind }) => kind)).toEqual(['lock', 'unlock']))
   await see('เครื่อง หน้าร้าน')
 })

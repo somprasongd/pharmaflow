@@ -23,7 +23,7 @@ export function Program() {
   return (
     <NewVersion bills={bills}>
       <Gate>
-        {(me, lock, server) => <App server={server} onLock={lock} shopId={me.shopId} rights={new Set([...allRights].filter((right) => me.rights.includes(right)))} selling={{ me, bills, day, names }} person={<PersonMenu me={me} isOwn={!!server.onPin} onLock={lock} />} />}
+        {(me, lock, server) => <App server={server} onLock={lock} shopId={me.shopId} rights={new Set([...allRights].filter((right) => me.rights.includes(right)))} selling={{ me, bills, day, names }} person={<PersonMenu me={me} without={server.onPin ? 'ใส่ PIN กับเซิร์ฟเวอร์' : server.isAway ? 'ต่อเซิร์ฟเวอร์ได้' : undefined} onLock={lock} />} />}
       </Gate>
     </NewVersion>
   )

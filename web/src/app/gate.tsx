@@ -303,6 +303,12 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   useEffect(() => (shopId !== undefined && code !== undefined ? keepReady({ shopId, code }) : undefined), [shopId, code])
 
   const [{ at }, isAway] = [state, !!state.isAway]
+  const wasOff = useRef(false)
+  useEffect(() => {
+    // Whoever sends waits longer each time that nobody answers. A browser only knows of its own net, and not that the server is back.
+    if (!isAway && wasOff.current) dispatchEvent(new Event('online'))
+    wasOff.current = isAway
+  }, [isAway])
   useEffect(() => {
     if (at !== 'open' && at !== 'who' && at !== 'no-answer') return
     const timer = setInterval(() => { if (at !== 'open' || document.visibilityState === 'visible') void ask(false) }, isAway ? resendEvery : askEvery)

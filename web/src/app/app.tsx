@@ -70,7 +70,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
   const pending = usePending(path)
   /** This device let them in by itself, so no request of a page would be theirs. */
   const isOwn = !!server?.onPin
-  const maySend = !isOwn && rights.has('receive-goods') || rights.has('count-stock')
+  const maySend = !isOwn && (rights.has('receive-goods') || rights.has('count-stock'))
   // While it is asked again after nothing but failures, nobody knows either.
   const isUnknown = !!pending.error || (!pending.data && pending.errorUpdateCount > 0)
   useEffect(() => {
