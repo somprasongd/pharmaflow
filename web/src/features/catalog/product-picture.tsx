@@ -21,7 +21,7 @@ type ProductPictureProps = {
   onNoRight: () => void
   /** The picture that the product has now. Undefined when that did not work. */
   onReload: () => Promise<number | undefined>
-  /** Only when the name or the strength changed after the picture was put there: somebody says that it still shows the product. */
+  /** Only when the name or the strength changed after the picture was put there, or the product after it was picked: somebody says that it still shows the product. */
   onKeep?: () => void
   isKeeping: boolean
 }
@@ -53,7 +53,7 @@ export function ProductPicture({ productId, name, pictureId, mayChange, onStart,
         onReload={onReload}
       >
         {(isShown) => onKeep && (
-          <Notice kind="warn" title="แก้ชื่อหรือความแรงหลังใส่รูปนี้ ดูว่ารูปยังตรงกับสินค้า" actions={<Button variant="outline" busy={isKeeping} disabledReason={isShown ? undefined : 'ต้องเห็นรูปก่อน'} onClick={onKeep}>รูปยังตรง</Button>}>
+          <Notice kind="warn" title="สินค้านี้ถูกแก้หลังเลือกรูปนี้ ดูว่ารูปยังตรงกับชื่อและความแรง" actions={<Button variant="outline" busy={isKeeping} disabledReason={isShown ? undefined : 'ต้องเห็นรูปก่อน'} onClick={onKeep}>รูปยังตรง</Button>}>
             ถ้าไม่ตรง ถ่ายหรือเลือกรูปใหม่ด้านล่าง หรือเอารูปออก
           </Notice>
         )}

@@ -96,7 +96,7 @@ async function pick(file: File, field = fields().at(-1)) {
 const picture = (content = '4000x3000', type = 'image/png') => new File([content], 'สมมติ', { type })
 const [now, preview, none] = ['Sommut 10 mg', 'ตัวอย่างรูปที่เลือก ยังไม่ได้ส่ง', 'ยังไม่มีรูปสินค้า']
 const [send, stop, remove, confirm, keep] = ['ส่งขึ้นเป็นรูปสินค้า', 'หยุดส่ง', 'เอารูปสินค้าออก', 'เอาออก', 'รูปยังตรง']
-const warning = 'แก้ชื่อหรือความแรงหลังใส่รูปนี้'
+const warning = 'สินค้านี้ถูกแก้หลังเลือกรูปนี้'
 const shows = (...all: string[]) => until(() => expect(pictures()).toEqual(all))
 
 let client: QueryClient
@@ -115,7 +115,7 @@ async function choosePicture() {
   await shows(now, preview)
 }
 
-test('PRD-01/S62 a picture is made small and seen first, and goes with the picture that it replaces', async () => {
+test('PRD-01/S63 a picture is made small and seen first, and goes with the picture that it replaces', async () => {
   product.pictureId = null
   await open()
   expect([document.body.textContent.includes(none), pictures()]).toEqual([true, []])
@@ -130,7 +130,7 @@ test('PRD-01/S62 a picture is made small and seen first, and goes with the pictu
   await shows(now)
 })
 
-test('PRD-01/S62 without the right there is the picture with the name of the product, or that there is none, and no button', async () => {
+test('PRD-01/S63 without the right there is the picture with the name of the product, or that there is none, and no button', async () => {
   const leave = await open(false)
   await shows(now)
   expect([fields(), button(remove)]).toEqual([[], undefined])
@@ -140,7 +140,7 @@ test('PRD-01/S62 without the right there is the picture with the name of the pro
   expect([document.body.textContent.includes(none), fields()]).toEqual([true, []])
 })
 
-test('PRD-01/S62 the right goes before the picture arrives: why, and the old picture without a button', async () => {
+test('PRD-01/S63 the right goes before the picture arrives: why, and the old picture without a button', async () => {
   await open()
   await choosePicture()
   replies[toChange] = forbidden
@@ -150,7 +150,7 @@ test('PRD-01/S62 the right goes before the picture arrives: why, and the old pic
   await until(() => expect([pictures(), fields(), button(remove)]).toEqual([[now], [], undefined]))
 })
 
-test('PRD-01/S64 a picture that cannot be opened: why and what to do, nothing to send, until another one is picked', async () => {
+test('PRD-01/S65 a picture that cannot be opened: why and what to do, nothing to send, until another one is picked', async () => {
   await open()
   await pick(picture('broken'))
   await until(() => expect(document.activeElement?.textContent).toMatch(/เปิดรูปนี้ไม่ได้.*ถ่ายใหม่/))
@@ -159,7 +159,7 @@ test('PRD-01/S64 a picture that cannot be opened: why and what to do, nothing to
   expect([!!button(send), document.querySelector('[role=alert]')]).toEqual([true, null])
 })
 
-test('PRD-01/S65 another picture came first: it is shown, and replaced only after another press', async () => {
+test('PRD-01/S66 another picture came first: it is shown, and replaced only after another press', async () => {
   await open()
   await choosePicture()
   replies[toChange] = otherPicture
@@ -175,7 +175,7 @@ test('PRD-01/S65 another picture came first: it is shown, and replaced only afte
   expect(sent.map(({ path }) => path)).toEqual([`${toChange}?replaces=7`, `${toChange}?replaces=20`])
 })
 
-test('PRD-01/S65 what is loaded while the picture waits to be sent does not count as seen', async () => {
+test('PRD-01/S66 what is loaded while the picture waits to be sent does not count as seen', async () => {
   await open()
   await choosePicture()
   product = { ...product, pictureId: 20, version: 9, details: { ...details, tradeName: 'Sommut other' } }
@@ -187,7 +187,7 @@ test('PRD-01/S65 what is loaded while the picture waits to be sent does not coun
   expect(sent.map(({ path }) => path)).toEqual([`${toChange}?replaces=7`])
 })
 
-test('PRD-01/S65 no answer: nobody knows, and the picture is still there to send', async () => {
+test('PRD-01/S66 no answer: nobody knows, and the picture is still there to send', async () => {
   await open()
   await choosePicture()
   replies[toChange] = 'no answer'
@@ -196,7 +196,7 @@ test('PRD-01/S65 no answer: nobody knows, and the picture is still there to send
   await shows(now, preview)
 })
 
-test('PRD-01/S65 it can be stopped, and after too many it says how long to wait', async () => {
+test('PRD-01/S66 it can be stopped, and after too many it says how long to wait', async () => {
   await open()
   await choosePicture()
   hold = new Promise(() => {})
@@ -211,7 +211,7 @@ test('PRD-01/S65 it can be stopped, and after too many it says how long to wait'
   expect(button(send)?.matches(':disabled, [aria-disabled=true]')).toBe(true)
 })
 
-test('PRD-01/S66 it asks before the picture goes, and does not take away one that came since', async () => {
+test('PRD-01/S67 it asks before the picture goes, and does not take away one that came since', async () => {
   await open()
   await push(remove)
   await push('ไม่ทำ')
@@ -231,7 +231,7 @@ test('PRD-01/S66 it asks before the picture goes, and does not take away one tha
   expect(sent.map(({ body }) => body)).toEqual([{ pictureId: 7 }, { pictureId: 20 }])
 })
 
-test('PRD-01/S67 after another name the page asks whether the picture is still right, until somebody who sees it says so', async () => {
+test('PRD-01/S68 after another name the page asks whether the picture is still right, until somebody who sees it says so', async () => {
   await open()
   expect(document.body.textContent).not.toMatch(warning)
   await push('แก้ข้อมูลสินค้า')
@@ -245,7 +245,7 @@ test('PRD-01/S67 after another name the page asks whether the picture is still r
   expect(sent.at(-1)).toMatchObject({ path: toKeep, body: { pictureId: 7, version: 4 } })
 })
 
-test('PRD-01/S67 nobody says that a picture is right before it is there, or when it does not open', async () => {
+test('PRD-01/S68 nobody says that a picture is right before it is there, or when it does not open', async () => {
   product.pictureToCheck = true
   let arrive: (() => void) | undefined
   late = new Promise((ready) => { arrive = ready })
@@ -267,7 +267,7 @@ test('PRD-01/S67 nobody says that a picture is right before it is there, or when
 test.each<[string, Reply, () => void]>([
   ['the picture', otherPicture, () => { product.pictureId = 20 }],
   ['the product', refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน'), () => { product.version = 9 }],
-])('PRD-01/S67 somebody changed %s first: nothing is saved, and it still asks about what is there now', async (_, reply, does) => {
+])('PRD-01/S68 somebody changed %s first: nothing is saved, and it still asks about what is there now', async (_, reply, does) => {
   product.pictureToCheck = true
   await open()
   replies[toKeep] = reply
@@ -282,7 +282,7 @@ test.each<[string, Reply, () => void]>([
   expect(sent.at(-1)?.body).toEqual({ pictureId: product.pictureId, version: product.version })
 })
 
-test('PRD-01/S67 another picture ends the question too', async () => {
+test('PRD-01/S68 another picture ends the question too', async () => {
   product.pictureToCheck = true
   await open()
   await choosePicture()

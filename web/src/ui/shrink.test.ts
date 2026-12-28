@@ -32,7 +32,7 @@ test.each([
   ['just as long', '400x200', 400, 200],
   ['small already', '120x80', 120, 80],
   ['a line', '5000x1', 400, 1],
-])('PRD-01/S63 a picture that is %s: drawn anew as a JPEG on white, no longer than 400 points and never made larger', async (_, size, width, height) => {
+])('PRD-01/S64 a picture that is %s: drawn anew as a JPEG on white, no longer than 400 points and never made larger', async (_, size, width, height) => {
   const small = await shrink(picked(size))
   if (!(small instanceof Blob)) throw new Error(small.title)
   expect([small.type, await small.text()]).toEqual(['image/jpeg', `${width}x${height}`])
@@ -44,12 +44,12 @@ test.each<[string, File, RegExp]>([
   ['HEIC that the computer does not know', picked('40x30', '', 'IMG_1.HEIC'), /HEIC.*จับภาพหน้าจอ/],
   ['another type', picked('40x30', 'image/gif'), /ไม่ใช่รูป JPEG, PNG หรือ WebP.*เลือกไฟล์อื่น/],
   ['no picture inside', picked('broken'), /เปิดรูปนี้ไม่ได้.*ถ่ายใหม่/],
-])('PRD-01/S64 %s: why, and what to do', async (_, file, words) => {
+])('PRD-01/S65 %s: why, and what to do', async (_, file, words) => {
   expect(Object.values(await shrink(file)).join(' ')).toMatch(words)
   expect(drawn).toEqual([])
 })
 
-test('PRD-01/S64 more than 30 MB is not even opened, and a browser that cannot make the small one says so', async () => {
+test('PRD-01/S65 more than 30 MB is not even opened, and a browser that cannot make the small one says so', async () => {
   const sized = (value: number) => Object.defineProperty(picked('40x30'), 'size', { value })
   expect(await shrink(sized(maxPicked + 1))).toMatchObject({ title: 'ไฟล์รูปนี้ใหญ่เกิน 30 MB' })
   expect(drawn).toEqual([])
