@@ -144,9 +144,9 @@ test('POS-02/S85 a discount is for the owner to see when the right to it goes be
   expect(onPay.mock.calls.length).toBe(1)
 })
 
+const told = () => document.querySelector('[aria-label="ผลตรวจของบิล"]')!.textContent
 test.each([[false, true], [true, false]])('POS-02/S116 the bill says that the owner sees the discount, unless nobody has to or the shop stops it (%s)', async (blocksOverCeiling, isTold) => {
   const [onPay, words] = [vi.fn(() => new Promise<never>(() => {})), 'ส่วนลดจะลงรายการให้เจ้าของดู']
-  const told = () => document.querySelector('[aria-label="ผลตรวจของบิล"]')!.textContent
   await mount(page({ person: pharmacist, onPay, checkPin: demoPin, shop: { ...withRights(2, 3), blocksOverCeiling } }))
   await scan(codeOf(1))
   await give(newPrice, '40.50')

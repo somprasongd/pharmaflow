@@ -161,6 +161,8 @@ async function confirmed(its: Awaited<ReturnType<typeof selling>>) {
   expect(panel()).toContain(approved)
 }
 
+// 1 of 100.00 for 90.00, 2 of 4 at the normal price, and 29.00 off the bill.
+const cartIn = (around: Around) => setBillDiscount(setPrice(cartOf(around, [[1, 1], [4, 2]]), around, 1, { price: 9_000 }).cart, around, { satang: 2_900 }).cart
 test('POS-02/S117 before a PIN for a discount it says what goes off each line and the bill, and what is left', async () => {
   const show = await mount(null)
   async function at(cart: Cart, around: Around, staffId = 3) {
@@ -172,8 +174,6 @@ test('POS-02/S117 before a PIN for a discount it says what goes off each line an
     await show(null)
     return its
   }
-  // 1 of 100.00 for 90.00, 2 of 4 at the normal price, and 29.00 off the bill.
-  const cartIn = (around: Around) => setBillDiscount(setPrice(cartOf(around, [[1, 1], [4, 2]]), around, 1, { price: 9_000 }).cart, around, { satang: 2_900 }).cart
   const cheap = (satang: number) => byHelper({ goods: [{ ...thing(1), cost: { satang, baseUnits: 1 } }] })
   const [words, dear] = [await at(cartIn(cheap(1)), cheap(1), 2), await at(cartIn(cheap(9_999)), cheap(9_999), 2)]
   expect(words).toContain('เป็นเงินDemo Gauze (สมมติ): ลด 10.00 จาก 100.00ส่วนลดท้ายบิล 29.00เหลือยอด 261.00')

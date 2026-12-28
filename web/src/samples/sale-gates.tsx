@@ -65,9 +65,9 @@ const cases: [title: string, lines: [number, number][], before: Partial<Around>,
   ['ด่าน: คิดยอดไม่ได้ และหน่วยหาย', [[1, 1], [2, 1]], {}, { goods: [{ ...thing(1, { kind: 'food' }), units: [thing(1).units[1]!] }, thing(2, { kind: 'drug' })] }, (cart, before) => setPrice(cart, before, 2, { price: 5_000 }).cart],
 ]
 
+const isBuilt = (f: Finding) => f.because !== 'not_built'
 /** The day that every gate has its rules (not-built.ts): until then no bill with a drug can be paid, and nobody sees the button for a warning. */
 function asBuilt(its: CheckedCart): CheckedCart {
-  const isBuilt = (f: Finding) => f.because !== 'not_built'
   const stops = its.stops.filter(isBuilt)
   return { ...its, checked: { ...its.checked, findings: its.checked.findings.filter(isBuilt) }, stops, mayPay: its.isSeller && !stops.length && !its.changes.length && !its.raised.length }
 }
