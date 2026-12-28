@@ -2,7 +2,7 @@
 // (docs/design/11-ai-sdlc.md section 6). What must hold is in test/scenarios/briefing.md.
 import { execFileSync } from 'node:child_process'
 import { existsSync, globSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import { callers, importsOf, isOrders, readGoFiles, readWebImports } from './impact.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
 import { started } from './started.mjs'
@@ -265,6 +265,25 @@ function withMain(root, { tree, base }, now) {
   return { tree: joined, conflicts }
 }
 
+/**
+ * How to run one part of each test file that changed: by its number, which a shell reads as it is. The name of a test can
+ * hold anything. Go looks for a part by the names above it, so there it is the function that has the number.
+ */
+function testsIn(root, changed) {
+  const known = (id) => existsSync(join(root, `test/scenarios/${id.split('/')[0]}.md`))
+  const idsIn = (text) => [...new Set(text.match(/\b(?:[A-Z]{3}-\d{2}|[a-z]+)\/S\d+\b/g))].filter(known)
+  return changed.filter((f) => /(_test\.go|\.test\.(tsx?|mjs))$/.test(f) && existsSync(join(root, f))).map((file) => {
+    const text = readFileSync(join(root, file), 'utf8')
+    if (!isPlain(file)) return { file, ids: idsIn(text) }
+    if (file.endsWith('.go')) {
+      const ids = text.split(/^(?=func )/m).flatMap((f) => { const [, name] = /^func (Test\w*)\(/.exec(f) ?? []; return name ? idsIn(f).map((id) => `${id} ${name}`) : [] })
+      return { file, ids, command: `go test "./${posix.dirname(file)}" -run "^<ชื่อฟังก์ชัน>\\b"` }
+    }
+    const command = file.endsWith('.mjs') ? `node --test --test-name-pattern="<เลข>\\b" "${file}"` : `cd web && ../node_modules/.bin/vitest run "${posix.relative('web', file)}" --fsModuleCache=false -t "<เลข>\\b"`
+    return { file, ids: idsIn(text), command }
+  })
+}
+
 export function review(root, main = 'origin/main') {
   const change = changeSince(root, main)
   if (!change.changed.length) refuse('ไม่มีไฟล์ใดต่างจาก main')
@@ -286,6 +305,7 @@ export function review(root, main = 'origin/main') {
     weakened: receipt.weakened,
     rules: [...new Set([...rules, ...changed.filter(isOrders)])].map((file) => ({ file, old: inBase.has(file), judges: rules.includes(file) })),
     pictures: changed.filter(isPicture),
+    tests: testsIn(root, changed),
     scenarios: changed.filter((f) => f.startsWith('test/scenarios/')),
   }
 }
@@ -395,7 +415,11 @@ ${list([...r.screens.all.map((s) => `${s} (ครบ)`), ...r.screens.smoke.map(
 ## scenario ที่เพิ่มหรือแก้
 ${list(r.scenarios)}
 
-## อาจลดด่าน
+${r.tests.length ? `## รันการทดสอบทีละเรื่อง
+แทนที่ในวงเล็บแหลมด้วยเลขหรือชื่อฟังก์ชันที่อยู่ใต้คำสั่งเท่านั้น ห้ามใส่ชื่อการทดสอบ เพราะ shell อาจรันสิ่งที่อยู่ในชื่อ · รันในสำเนาด้วย \`make trial CMD='<คำสั่ง>'\` ใช้ฐานข้อมูลเพิ่ม \`DB=1\`
+${list(r.tests.map(({ file, ids, command }) => `${command ? `\`${command}\`` : `${file}: ชื่อไฟล์มีอักขระพิเศษ ต้องรันเอง`}\n  ${ids.join(' · ') || 'ไม่มีเลข'}`))}
+
+` : ''}## อาจลดด่าน
 ${list(r.weakened)}
 `
 }

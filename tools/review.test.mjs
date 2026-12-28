@@ -1,7 +1,7 @@
 // Tests of make review. See test/scenarios/briefing.md.
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
-import { readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -590,4 +590,32 @@ test('briefing/S6 the orders of the reviewers are part of the gate', () => {
   listed('.claude/skills/review-change/SKILL.md', [], [], true)
   for (const f of ['CLAUDE.md', 'CLAUDE.local.md', 'docs/CLAUDE.md', 'docs/claude.md', 'docs/.claude/skills/x/SKILL.md', 'docs/.claude', 'internal/REVIEW.md', 'AGENTS.md', 'docs/design/11-ai-sdlc.md',
     'test/cases/CLAUDE.md', 'test/scenarios/x/CLAUDE.md', 'test/scenarios/.claude/skills/x/SKILL.md', '.claude/hooks/a.test.mjs']) listed(f, ['# x'], [])
+})
+
+test('chores/S27 one part of a test is run by its number, whatever its name holds', (t) => {
+  const r = repo(t)
+  const name = 'pos/S1 $(touch made) `touch made` "a" \'b\''
+  r.write('test/scenarios/pos.md', 'S1 a\nS10 b\n')
+  const node = `import { test } from 'node:test'\ntest(${JSON.stringify(name)}, () => console.log('ran one'))\ntest('pos/S10 other', () => console.log('ran ten'))\n// other/S3\n`
+  r.write('tools/a.test.mjs', node)
+  r.write('web/src/a b.test.tsx', node)
+  r.write('packages/rules/src/c.test.ts', node)
+  r.write('web/src/[id].test.tsx', node)
+  r.write('internal/a/a_test.go', `package a\n\nfunc TestOne(t *testing.T) { t.Run("${name.replaceAll('"', '')}", nil) }\n\nfunc TestTen(t *testing.T) { t.Error("pos/S10") }\n`)
+  given(r)
+  const text = brief(review(r.root, 'main'))
+  assert.doesNotMatch(text, /touch/)
+  for (const line of [
+    '- `node --test --test-name-pattern="<เลข>\\b" "tools/a.test.mjs"`\n  pos/S1 · pos/S10\n',
+    '- `cd web && ../node_modules/.bin/vitest run "src/a b.test.tsx" --fsModuleCache=false -t "<เลข>\\b"`\n  pos/S1 · pos/S10\n',
+    '- `cd web && ../node_modules/.bin/vitest run "../packages/rules/src/c.test.ts" --fsModuleCache=false -t "<เลข>\\b"`\n',
+    '- `go test "./internal/a" -run "^<ชื่อฟังก์ชัน>\\b"`\n  pos/S1 TestOne · pos/S10 TestTen\n',
+    '- web/src/[id].test.tsx: ชื่อไฟล์มีอักขระพิเศษ',
+  ]) assert.ok(text.includes(line), `${line} is not in\n${text}`)
+  // As a reviewer does.
+  const command = /`(node --test [^`]*)`/.exec(text)[1].replace('<เลข>', 'pos/S1')
+  const { NODE_TEST_CONTEXT, ...env } = process.env
+  const said = execSync(command, { cwd: r.root, encoding: 'utf8', env })
+  assert.ok(/ran one/.test(said) && !/ran ten/.test(said), said)
+  assert.equal(existsSync(join(r.root, 'made')), false)
 })
