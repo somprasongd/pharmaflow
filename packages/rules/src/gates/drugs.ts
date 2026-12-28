@@ -25,8 +25,8 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   // only told (docs/adr/0040-block-warn-or-review-later.md). What does match stops as it did.
   const isUnmatched = !allergies.isAll || allergic.includes(null) || (!drugs && allergies.groups.length > 0)
   const isAllergic = !allergies.isAll || allergic.length > 0 || allergies.groups.length > 0
-  const said = [...allergies.unmatched, ...(allergies.isAll ? [null] : [])]
-  const unmatched = { ...(bill.lines.some((l) => isDrugOrHerbal(l.product)) ? say('warning', 'allergy_unmatched', 'seller') : say('unknown', 'allergy_unmatched', null)), said }
+  const words = [...allergies.unmatched, ...(allergies.isAll ? [null] : [])]
+  const unmatched = { ...(bill.lines.some((l) => isDrugOrHerbal(l.product)) ? say('warning', 'allergy_unmatched', 'seller') : say('unknown', 'allergy_unmatched', null)), said: words }
 
   const by = linesOf(bill, mayBeDrug).length ? 'seller' : null
   /** What the data say to avoid for the topics that somebody named. */

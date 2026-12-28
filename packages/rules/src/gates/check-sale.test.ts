@@ -379,20 +379,20 @@ describe('POS-02/S97 a discount over the ceiling', () => {
   })
 })
 
+const seen = (words: string) => { const { bill, facts } = theCase(words); return checkSale(bill, facts).findings.filter(isToSee).map((f) => f.because) }
 test('POS-02/S98 what whoever sells has to have seen is told apart from what may be folded', () => {
-  const seen = (words: string) => { const { bill, facts } = theCase(words); return checkSale(bill, facts).findings.filter(isToSee).map((f) => f.because) }
   expect(['S79 ตัวยาซ้ำกันในบิล', 'S77 หัวข้อแพ้ที่ให้เลี่ยง ยังไม่ตรวจ เตือน', 'S78 ข้อความแพ้ยา'].map(seen)).toEqual([['duplicate_in_bill'], ['allergy_topic_unchecked'], ['allergy_unmatched']])
   for (const folded of ['S79 ตัวยาที่เป็นชื่อกลุ่ม', 'S80 ตอบว่าไม่แพ้', 'S78 ไม่มียา', 'S34 ไม่รู้ราคาปกติ', 'S32 ขายเป็นแพ็ก', 'S4 ยาอันตรายไม่มีชื่อ', 'S1 ยาทั่วไป', 'S77 แพ้ตัวยาที่อยู่ในสินค้า รวม']) expect(seen(folded).filter((why) => why !== 'duplicate_in_bill'), folded).toEqual([])
 })
 
 test('POS-02/S99 an allergy that nobody could match comes with what was said, and with that there is more', () => {
   const { bill, facts } = theCase('S78 ข้อความแพ้ยา')
-  const said = (these: unknown, its: unknown = facts.drugs) => checkSale({ ...bill, answers: answered({ allergies: { is: 'yes', these } }) }, { ...facts, drugs: its } as SaleFacts).findings.find((f) => f.because === 'allergy_unmatched')?.said
-  expect(said([{ text: 'ยาสมมติ ก' }, { ingredientId: 1 }, { text: 'ยาสมมติ ข' }])).toEqual(['ยาสมมติ ก', 'ยาสมมติ ข'])
-  expect(said([{ text: 'ยาสมมติ ก' }, { ingredientId: 999 }, { group: 'กลุ่มที่ไม่รู้จักสมมติ' }])).toEqual(['ยาสมมติ ก', null, null])
-  expect(said(undefined)).toEqual([null])
-  expect(said([{ group: 'กลุ่มยาสมมติ' }], null)).toEqual([null])
-  expect(said([{ ingredientId: 1 }])).toBeUndefined()
+  const inWords = (these: unknown, its: unknown = facts.drugs) => checkSale({ ...bill, answers: answered({ allergies: { is: 'yes', these } }) }, { ...facts, drugs: its } as SaleFacts).findings.find((f) => f.because === 'allergy_unmatched')?.said
+  expect(inWords([{ text: 'ยาสมมติ ก' }, { ingredientId: 1 }, { text: 'ยาสมมติ ข' }])).toEqual(['ยาสมมติ ก', 'ยาสมมติ ข'])
+  expect(inWords([{ text: 'ยาสมมติ ก' }, { ingredientId: 999 }, { group: 'กลุ่มที่ไม่รู้จักสมมติ' }])).toEqual(['ยาสมมติ ก', null, null])
+  expect(inWords(undefined)).toEqual([null])
+  expect(inWords([{ group: 'กลุ่มยาสมมติ' }], null)).toEqual([null])
+  expect(inWords([{ ingredientId: 1 }])).toBeUndefined()
 })
 
 test('POS-02/S100 what the law asks for and what has no rules stops as before, whoever approves it', () => {
