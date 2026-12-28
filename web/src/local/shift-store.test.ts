@@ -554,4 +554,14 @@ test('OFF-01/S294 whoever stops watching is told nothing more, also of what was 
     await settled()
     expect([atOnce, later].map((its) => its.mock.calls.length), watch.name).toEqual([0, 0])
   }
+  // Nor that it cannot be read.
+  const [tell, unread] = [vi.fn(), vi.fn()]
+  const broken = { ...page, inOne: async () => ({ is: 'failed' as const, because: 'storage' as const, error: 'made up' }) }
+  const stop = watchQueue(broken, tell, unread)
+  await Promise.resolve()
+  stop()
+  await settled()
+  expect([tell.mock.calls.length, unread.mock.calls.length]).toEqual([0, 0])
+  stops.push(watchQueue(broken, tell, unread))
+  await until(() => expect(unread).toHaveBeenCalledTimes(1))
 })
