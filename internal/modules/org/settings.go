@@ -31,10 +31,13 @@ var shopSettings = []knownSetting{
 	{markupTimes, markupTimesChanged, wrongTimes, false},
 	{lossTimes, lossTimesChanged, wrongTimes, false},
 	{quantityTimes, quantityTimesChanged, wrongTimes, false},
+	{cashRounding, cashRoundingChanged, "เลือกไม่ปัด หรือปัดลงทีละ 0.25 0.50 หรือ 1 บาท", false},
 }
 
 const (
 	costTimes, markupTimes, lossTimes, quantityTimes = "unusual_cost_times", "unusual_markup_times", "unusual_loss_times", "unusual_quantity_times"
+
+	cashRounding = "cash_rounding"
 
 	wrongTimes = "ใส่จำนวนเต็ม 2 ถึง 20 เท่า ปิดการตรวจไม่ได้"
 )
@@ -58,6 +61,15 @@ func UnusualTimesOf(ctx context.Context, r db.Reader) (t UnusualTimes, err error
 		}
 	}
 	return t, nil
+}
+
+// CashRoundingOf is to what this shop rounds cash down, in satang. 0: not at all.
+func CashRoundingOf(ctx context.Context, r db.Reader) (int64, error) {
+	rows, err := orgdb.New(r).ReadSettings(ctx, []string{cashRounding})
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(rows[0].Value, 10, 64)
 }
 
 type (

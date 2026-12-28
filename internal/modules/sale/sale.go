@@ -151,7 +151,7 @@ const (
 	RulesOther     = "rules_other"      // other rules than those of this server priced it, older or newer
 	PaidOther      = "paid_other"       // all that pays for it is not the total that it says, with what was rounded
 	PaymentWrong   = "payment_wrong"    // a payment cannot be one, there are too many, or it says them in the old way too
-	RoundingWrong  = "rounding_wrong"   // rounded up, by a baht or more, without cash, or until nothing was left to pay
+	RoundingWrong  = "rounding_wrong"   // not down to what the shop had set, out of what was left to pay in cash, or as no shop can. The second also of a bill with SoldAtWrong
 	ChangeOther    = "change_other"     // what the buyer gave without the change is not the cash that pays for it, or one of the two is below 0
 	ChangeUnknown  = "change_unknown"   // it does not say both, so nobody can tell
 	PriceSet       = "price_set"        // somebody set a price for the line
@@ -164,6 +164,7 @@ const (
 	NoTotal        = "no_total"         // the server cannot say what the bill comes to, nor whether its discount in satang is over a ceiling. The lines say why
 	ProductChanged = "product_changed"  // somebody saved the product since, or whether this shop sells it, so nobody can tell what the line comes to or whether it could be sold
 	TopicChanged   = "topic_changed"    // the same, because the shop opened or closed a discount for drugs since
+	StepChanged    = "rounding_changed" // the shop set anew to what it rounds cash down since, so nobody can tell. Not there when no shop can round so
 	ShopOther      = "shop_other"       // the shop or its legal entity was not as the bill says
 	VATOther       = "vat_other"        // the same for VAT
 	ShopChanged    = "shop_changed"     // somebody saved one of the two since, so nobody can tell

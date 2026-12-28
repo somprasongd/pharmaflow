@@ -41,6 +41,8 @@ import type {
   OfflineUnlock,
   OwnerAccount,
   PasswordChange,
+  PayChannel,
+  PayChannelToSave,
   PinChange,
   PinCode,
   PinWithCode,
@@ -1405,6 +1407,230 @@ export const useChangeSetting = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChangeSettingMutationOptions(options), queryClient);
+    }
+    export type listPayChannelsResponse200 = {
+  data: PayChannel[]
+  status: 200
+}
+
+export type listPayChannelsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listPayChannelsResponseSuccess = (listPayChannelsResponse200) & {
+  headers: Headers;
+};
+export type listPayChannelsResponseError = (listPayChannelsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listPayChannelsResponse = (listPayChannelsResponseSuccess | listPayChannelsResponseError)
+
+export const getListPayChannelsUrl = () => {
+
+
+
+
+  return `/api/pay-channels`
+}
+
+/**
+ * @summary What this shop calls its ways to pay that are not cash
+ */
+export const listPayChannels = async ( options?: RequestInit): Promise<listPayChannelsResponse> => {
+
+  const res = await fetch(getListPayChannelsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listPayChannelsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listPayChannelsResponse
+}
+
+
+
+
+
+export const getListPayChannelsQueryKey = () => {
+    const queryKey = [
+    `/api/pay-channels`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listPayChannels>>, ProblemResponse>;
+    }
+
+
+export const getListPayChannelsQueryOptions = <TData = Awaited<ReturnType<typeof listPayChannels>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPayChannels>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPayChannelsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPayChannels>>> = ({ signal }) => listPayChannels({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPayChannels>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPayChannels>>, TError> }
+}
+
+export type ListPayChannelsQueryResult = NonNullable<Awaited<ReturnType<typeof listPayChannels>>>
+export type ListPayChannelsQueryError = ProblemResponse
+
+
+/** @summary What this shop calls its ways to pay that are not cash */
+export function useListPayChannels<TData = Awaited<ReturnType<typeof listPayChannels>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPayChannels>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPayChannels>>,
+          TError,
+          Awaited<ReturnType<typeof listPayChannels>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPayChannels>>, TError> }
+/** @summary What this shop calls its ways to pay that are not cash */
+export function useListPayChannels<TData = Awaited<ReturnType<typeof listPayChannels>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPayChannels>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPayChannels>>,
+          TError,
+          Awaited<ReturnType<typeof listPayChannels>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPayChannels>>, TError> }
+/** @summary What this shop calls its ways to pay that are not cash */
+export function useListPayChannels<TData = Awaited<ReturnType<typeof listPayChannels>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPayChannels>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPayChannels>>, TError> }
+/** @summary What this shop calls its ways to pay that are not cash */
+export function useListPayChannels<TData = Awaited<ReturnType<typeof listPayChannels>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPayChannels>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPayChannels>>, TError> } {
+
+  const queryOptions = getListPayChannelsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listPayChannels>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type savePayChannelResponse204 = {
+  data: void
+  status: 204
+}
+
+export type savePayChannelResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type savePayChannelResponseSuccess = (savePayChannelResponse204) & {
+  headers: Headers;
+};
+export type savePayChannelResponseError = (savePayChannelResponseDefault) & {
+  headers: Headers;
+};
+
+export type savePayChannelResponse = (savePayChannelResponseSuccess | savePayChannelResponseError)
+
+export const getSavePayChannelUrl = () => {
+
+
+
+
+  return `/api/pay-channels/save`
+}
+
+/**
+ * @summary Add a way to pay, change one, or take it out of use and back. None is removed, as bills have its name
+ */
+export const savePayChannel = async (payChannelToSave: PayChannelToSave, options?: RequestInit): Promise<savePayChannelResponse> => {
+
+  const res = await fetch(getSavePayChannelUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(payChannelToSave)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: savePayChannelResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as savePayChannelResponse
+}
+
+
+
+
+
+export const getSavePayChannelMutationKey = () => ['savePayChannel'] as const;
+
+export const getSavePayChannelMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePayChannel>>, TError,SavePayChannelMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof savePayChannel>>, TError,SavePayChannelMutationVariables, TContext> => {
+
+const mutationKey = getSavePayChannelMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof savePayChannel>>, SavePayChannelMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  savePayChannel(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SavePayChannelMutationResult = NonNullable<Awaited<ReturnType<typeof savePayChannel>>>
+    export type SavePayChannelMutationBody = PayChannelToSave
+    export type SavePayChannelMutationError = ProblemResponse
+    export type SavePayChannelMutationVariables = {data: PayChannelToSave}
+
+    /** @summary Add a way to pay, change one, or take it out of use and back. None is removed, as bills have its name */
+export const useSavePayChannel = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePayChannel>>, TError,SavePayChannelMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof savePayChannel>>,
+        TError,
+        SavePayChannelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSavePayChannelMutationOptions(options), queryClient);
     }
     export type listUnconfirmedResponse200 = {
   data: UnconfirmedTopic[]
