@@ -17,11 +17,12 @@ export type What =
   | ({ kind: 'count'; amountSatang: number } & Pieces)
   | ({ kind: 'close'; amountSatang: number; reason?: string | null; removedSatang?: number | null; shownExpectedSatang?: number | null; shownCashSatang?: number | null } & Pieces)
 /** text: what is sent, always the very same. sentTo: the epoch of the server that has it. After a restore that is another one, so it goes again.
+ *  isLeft: somebody was told that the server that is there now never takes it.
  *  nth: only of open, which shift of this device it is, as another series may be a lower one than that before. over: only of open, the rows that nobody could read when somebody began anew: they do not count any more. has: only of open, how many bills and events the shift has, so that one that is gone or damaged is missed. floatSatang: only of a count while the float was not
  *  known, what it was then. */
 export interface ShiftRow extends Here {
   id: string; shiftId: string; series: string; seq: number; epoch: string; at: number; staffId: number; kind: What['kind']; amountSatang: number | null; isByProgram?: true
-  text: string; sentTo?: string; nth?: number; over?: string[]; has?: number; floatSatang?: number | null
+  text: string; sentTo?: string; isLeft?: true; nth?: number; over?: string[]; has?: number; floatSatang?: number | null
 }
 /** The server keeps no longer one. In bytes. */
 const longest = 8000

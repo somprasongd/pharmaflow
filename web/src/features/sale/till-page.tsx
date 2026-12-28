@@ -12,7 +12,7 @@ import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore } from '@/local/sale-store'
 import { keepSeries, type Numbers } from '@/local/series-pull'
 import { seriesStore } from '@/local/series-store'
-import { shiftStore, watchShift, type Added, type ShiftSeen, type ShiftView, type ToAdd } from '@/local/shift-store'
+import { shiftStore, watchShift, type Added, type ShiftSeen, type ToAdd } from '@/local/shift-store'
 import { openStore } from '@/local/store'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
@@ -21,7 +21,7 @@ import { useScanGuard } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { PayDialog, SoldDialog } from './pay-dialog'
 import { SalePage, type SalePageProps } from './sale-page'
-import { asView, ShiftDialog } from './shift-dialog'
+import { ShiftDialog, type ShiftDialogProps } from './shift-dialog'
 import { TillStatus, useServer } from './till-status'
 import { broughtBack, cartNote, leftOutWords, notesOf, queueNotes, timeOf, whyNoPay, whyNothing, type Told } from './till-words'
 import { usePayment } from './use-payment'
@@ -189,11 +189,17 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
   const place = useRef<HTMLDivElement>(null)
   const toSearch = () => place.current?.querySelector<HTMLElement>('[role=combobox]') ?? null
   /** What there was of the shift when somebody opened it. Read before the dialog comes, so that it begins at its first field. */
-  const [viewed, setViewed] = useState<ShiftView>()
-  const seeShift = () => void shifts.current?.view(seesExpected).then((its) => { setRefused(false); setViewed(asView(its)) })
+  const [viewed, setViewed] = useState<ShiftDialogProps['first']>()
+  const looks = useRef(0)
+  function seeShift() {
+    const its = ++looks.current
+    // Somebody may have gone on to something else meanwhile, such as to take the money. It never comes over that.
+    void shifts.current?.view(seesExpected).then((view) => { if (its === looks.current && !document.querySelector('[role=dialog]')) { setRefused(false); setViewed(view) } })
+  }
   const mayOpen = isHeard || isSure
   /** Also: it is known whose shift it is (Queue). */
   const canSeeShift = !!set && isBrought && mayOpen && !queue?.isOut
+  if (viewed && (!canSeeShift || payment.paying)) setViewed(undefined)
   const stopped = set && whyNoPay(numbers, queue?.isOut === true)
   // The numbers are here in a moment, so nothing is said of them until then.
   const isTold = stopped && (numbers.ask || isLate || queue?.isOut)
@@ -216,7 +222,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
-          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} bills={bills} billId={billId} onPay={(bill) => { setRefused(false); return onPay(bill) }} onUnsure={lookFor} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
+          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onUnsure={lookFor} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(its) => { if (isDay(clock.peek(), its, set.serverTime)) { day.tell(true); setSure(true) } else look() }} />}
       </div>
       {dialog}

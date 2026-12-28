@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { newKey } from '@/local/new-key'
 import type { Till } from '@/local/sale-data'
 import type { What } from '@/local/shift'
 import type { Added, shiftStore, ShiftView } from '@/local/shift-store'
 import type { Failed } from '@/local/store'
+import { withDigits } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { RadioField, TextField } from '@/ui/form-fields'
@@ -19,15 +20,15 @@ import { failures, timeOf } from './till-words'
 
 type Kind = Exclude<What['kind'], 'close'>
 
-/** What cannot be read at all is as a shift that cannot be read. */
-export const asView = (its: ShiftView | Failed): ShiftView => ('is' in its ? { seen: { is: 'unread' }, isCounted: false, moved: [], isShort: false } : its)
 const signed = (satang: number) => (satang < 0 ? `-${bahtOf(-satang)}` : bahtOf(satang))
 
 /** In satang: the notes, and the coins that people pay with (test/scenarios/PAY-03.md says where that is from). */
 const values = [100_000, 50_000, 10_000, 5_000, 2_000, 1_000, 500, 200, 100, 50, 25]
 const nameOf = (value: number) => (value < 100 ? `${value} สตางค์` : `${(value / 100).toLocaleString('en-US')} บาท`)
-/** No drawer has as much, and the number of a barcode is more. */
+/** No drawer has as much. */
 const [mostSatang, mostPieces] = [999_999_999, 99_999]
+/** As long as the shortest barcode, also with a 0 before it. A scanner may be as slow as a person (PAY-03/S74). */
+const isLikeCode = (typed: string) => /\d{8}/.test(withDigits(typed).replace(/[\s,]/g, ''))
 const tooMuch = 'มากเกินไป ใส่จำนวนใหม่ ถ้าเป็นเลขที่ยิง ของนั้นยังไม่ได้ใส่ในบิล'
 
 /** pieces: how many of each somebody typed. Null: all in one amount. */
@@ -35,9 +36,10 @@ interface Typed { total: string; pieces: Readonly<Record<number, string>> | null
 type Read = { satang: number | null; pieces: { valueSatang: number; qty: number }[] | null } | { wrong: string }
 /** satang null: nothing was typed, which is never 0. A kind that was left empty is in neither. */
 function readCash({ total, pieces }: Typed): Read {
+  if ((pieces ? Object.values(pieces) : [total]).some(isLikeCode)) return { wrong: tooMuch }
   if (!pieces) {
     const satang = satangOf(total)
-    return satang === undefined ? { wrong: 'อ่านจำนวนเงินไม่ได้ ใส่เป็นตัวเลข เช่น 1250.50' } : (satang ?? 0) > mostSatang ? { wrong: tooMuch } : { satang, pieces: null }
+    return satang === undefined ? { wrong: 'อ่านจำนวนเงินไม่ได้ ใส่เป็นตัวเลข เช่น 1250.50' } : { satang, pieces: null }
   }
   const its = values.flatMap((value) => { const n = satangOf(pieces[value] ?? ''); return n === null ? [] : [{ valueSatang: value, qty: n === undefined ? NaN : n / 100 }] })
   const wrong = its.find(({ qty }) => !Number.isInteger(qty))
@@ -70,13 +72,15 @@ const anew = (at: string, kind: Kind = at === 'none' || at === 'unread' ? 'open'
 function onEnter(event: KeyboardEvent<HTMLElement>) {
   if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return
   event.preventDefault()
+  // Held down it would go past all of them, and the next press would save.
+  if (event.repeat) return
   const all = [...event.currentTarget.querySelectorAll('input')]
   const next = all[all.indexOf(event.target) + 1] ?? event.target.form?.querySelector<HTMLElement>('[type=submit]')
   next?.focus()
 }
 
-interface ShiftDialogProps {
-  first: ShiftView
+export interface ShiftDialogProps {
+  first: ShiftView | Failed
   shifts: Pick<ReturnType<typeof shiftStore>, 'view' | 'add' | 'watch'>
   till: Till
   /** Whoever is here now, and what they may do besides counting. */
@@ -89,20 +93,27 @@ interface ShiftDialogProps {
   onClose: () => void
 }
 export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExpected, now, staffName, isRefused, focusAfter, onClose }: ShiftDialogProps) {
-  const [view, setView] = useState(first)
-  useEffect(() => {
-    let last = 0
-    const stop = shifts.watch(() => { const its = ++last; void shifts.view(seesExpected).then((is) => { if (its === last) setView(asView(is)) }) })
-    return () => { last = -1; stop() }
+  // While the store cannot be read, what it said last stays, with all that is typed. That is no damaged shift.
+  const [view, setView] = useState('is' in first ? undefined : first)
+  const [failed, setFailed] = useState('is' in first ? first : undefined)
+  const last = useRef({ n: 0 })
+  const look = useCallback(() => {
+    const reads = last.current
+    const its = ++reads.n
+    void shifts.view(seesExpected).then((is) => { if (its !== reads.n) return; if ('is' in is) setFailed(is); else { setView(is); setFailed(undefined) } })
   }, [shifts, seesExpected])
-  const { seen } = view
-  const at = seen.is === 'open' ? seen.shift.id : seen.is === 'unread' ? 'unread' : 'none'
+  useEffect(() => {
+    const [reads, stop] = [last.current, shifts.watch(look)]
+    return () => { reads.n++; stop() }
+  }, [shifts, look])
+  const seen = view?.seen
+  const at = !seen ? '' : seen.is === 'open' ? seen.shift.id : seen.is === 'unread' ? 'unread' : 'none'
   const [form, setForm] = useState(() => anew(at))
   const [note, setNote] = useState<ReturnType<typeof whyNotKept>>()
   const [done, setDone] = useState<{ kind: Kind; satang: number | null; expected: number | null }>()
   const [isSaving, setSaving] = useState(false)
   // What was typed is for the shift that somebody saw, and for what they may do.
-  if (!isSaving && !done && form.at !== at) { setForm(anew(at)); setNote(changed) }
+  if (!isSaving && !done && form.at !== at) { setForm(anew(at)); if (form.at) setNote(changed) }
   else if (!mayMoveCash && form.kind.startsWith('cash')) setForm(anew(at))
   const box = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(box)
@@ -137,9 +148,10 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
   }
   const who = (id: number) => staffName(id) ?? `คนเลข ${id} ชื่อ${UNKNOWN}`
   return (
-    <ConfirmDialog title="รอบขาย" confirm={done ? undefined : seen.is === 'unread' ? 'เริ่มรอบใหม่' : words[kind].save} cancel="กลับไปขายต่อ" onConfirm={save} onCancel={onClose} focusAfter={focusAfter}>
+    <ConfirmDialog title="รอบขาย" confirm={done || !seen ? undefined : seen.is === 'unread' ? 'เริ่มรอบใหม่' : words[kind].save} cancel="กลับไปขายต่อ" onConfirm={save} onCancel={onClose} focusAfter={focusAfter}>
       <div ref={box} tabIndex={-1} className="flex flex-col gap-4">
         {isRefused && <NotInBill during="เปิดหน้าต่างนี้" />}
+        {failed && <Notice kind="warn" title="อ่านรอบขายไม่ได้ตอนนี้" actions={failed.because !== 'newer_page' && <Button variant="outline" onClick={() => { keepFocus(); look() }}>ลองใหม่</Button>}>{view && 'ที่เห็นข้างล่างอาจไม่ล่าสุด ที่พิมพ์ไว้ยังอยู่ · '}{failures[failed.because].title} {failures[failed.because].text}</Notice>}
         {note && !done && <Notice kind={note.kind} title={note.title}>{note.text}</Notice>}
         {done && (
           <div role="status" className="flex flex-col items-start gap-2">
@@ -149,11 +161,11 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
             <Button variant="outline" onClick={() => { keepFocus(); setForm(anew(at)); setDone(undefined) }}>ทำรายการอื่น</Button>
           </div>
         )}
-        {seen.is === 'unread' && <Notice kind="warn" title="อ่านรอบขายในเครื่องนี้ไม่ได้ ขายต่อได้">เริ่มรอบใหม่ได้ ของเดิมที่อ่านไม่ได้ยังเก็บไว้ โปรแกรมจะบันทึกว่า {who(staffId)} เป็นคนเริ่ม</Notice>}
-        {seen.is === 'none' && <p>ยังไม่เปิดรอบขาย ถ้าไม่เปิดเอง โปรแกรมเปิดให้ตอนรับเงินบิลแรก</p>}
-        {seen.is === 'left_out' && <p>โปรแกรมเปิดรอบให้ตอนขายบิลล่าสุดไม่ได้ เปิดเองได้ที่นี่ หรือขายต่อได้</p>}
-        {seen.is === 'open' && <Summary view={view} shift={seen.shift} seesExpected={seesExpected} who={who} />}
-        {!done && <>
+        {seen?.is === 'unread' && <Notice kind="warn" title="อ่านรอบขายในเครื่องนี้ไม่ได้ ขายต่อได้">เริ่มรอบใหม่ได้ ของเดิมที่อ่านไม่ได้ยังเก็บไว้ โปรแกรมจะบันทึกว่า {who(staffId)} เป็นคนเริ่ม</Notice>}
+        {seen?.is === 'none' && <p>ยังไม่เปิดรอบขาย ถ้าไม่เปิดเอง โปรแกรมเปิดให้ตอนรับเงินบิลแรก</p>}
+        {seen?.is === 'left_out' && <p>โปรแกรมเปิดรอบให้ตอนขายบิลล่าสุดไม่ได้ เปิดเองได้ที่นี่ หรือขายต่อได้</p>}
+        {view && seen?.is === 'open' && <Summary view={view} shift={seen.shift} seesExpected={seesExpected} who={who} />}
+        {seen && !done && <>
           {seen.is === 'open' && mayMoveCash && <RadioField label="จะทำอะไร" options={[['count', 'นับเงิน'], ['cash_in', 'เงินเข้า'], ['cash_out', 'เงินออก']]} value={kind} onChange={(to) => { setForm(anew(at, to as Kind)); setNote(undefined) }} />}
           {pieces ? (
             <div role="group" aria-label="จำนวนธนบัตรและเหรียญ" onKeyDown={onEnter} className="grid grid-cols-3 gap-x-3 gap-y-2">

@@ -1,7 +1,7 @@
 import { isBill, isLastNumber, inOrder, numberOf, type KeptBill } from './bill'
 import { isObject, isWhole } from './cart'
 import { isTime } from './clock'
-import { isSameHere, originOf, originTables, type Here } from './origin'
+import { isOfOther, isSameHere, originOf, originTables, type Here } from './origin'
 import { formKey, type SetInfo, type Till } from './sale-data'
 import { isSame, type TillRow } from './sale-store'
 import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
@@ -116,11 +116,15 @@ export function shiftStore({ db, inOne, watch }: Store) {
     /** Whenever now may say something else. */
     watch: (tell: () => void) => watch(['shifts', 'numbers', 'sale', 'server', 'bills'], tell),
 
-    /** How many no server is known to have, of any till, also once somebody has to sign in. */
+    /** How many no server is known to have, of any till, also once somebody has to sign in. left: those of another installation, which this one never takes, until somebody was told. Should the other one come back, they count again. */
     unsent: () => inOne('r', [shifts, origin.server], async () => {
       const from = await originOf(origin)
-      return shifts.filter((r) => typeof r.sentTo !== 'string' || (!!from?.epoch && isSameHere(r, from as Here) && r.sentTo !== from.epoch)).count()
+      const waiting = await shifts.filter((r) => typeof r.sentTo !== 'string' || (!!from?.epoch && isSameHere(r, from as Here) && r.sentTo !== from.epoch)).toArray()
+      const left = waiting.filter((r) => isOfOther(r, from))
+      const seen = left.filter((r) => r.isLeft).length
+      return { all: waiting.length - seen, left: left.length - seen }
     }),
+    seeLeft: () => inOne('rw', [shifts, origin.server], async () => { const from = await originOf(origin); return shifts.filter((r) => isOfOther(r, from)).modify({ isLeft: true }) }),
     /** What the server that is there now did not get yet of this very device, in the order in which it happened, and then what is damaged here: its text may not be. As bills it waits until the server said which series this device uses. */
     toSend: () => inOne('r', all, async () => {
       const here = await whose()

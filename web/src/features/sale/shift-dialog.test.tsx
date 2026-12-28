@@ -137,6 +137,7 @@ test('PAY-03/S63 notes and coins are counted one kind after the other, and a kin
   await choose(field('100 บาท'), '4')
   field('100 บาท').focus()
   await press('Enter')
+  for (let n = 0; n < 11; n++) await press('Enter', { repeat: true })
   expect([document.activeElement, (await rows()).length]).toEqual([field('50 บาท'), 1])
   await choose(field('50 บาท'), '0')
   await choose(field('25 สตางค์'), '3')
@@ -219,11 +220,60 @@ test('PAY-03/S74 a scan over the dialog is no amount and presses nothing, wherev
   await act(settled)
   expect([field('เงินที่นับได้').value, dialog().includes('ยังไม่ได้ใส่สินค้าที่ยิง'), (await rows()).length]).toEqual(['50', true, 1])
   // As slow as a person.
-  for (const slow of [code, '20000004']) {
+  for (const slow of [code, '20000004', '01234565', '00000505', '0012345678905']) {
     field('เงินที่นับได้').focus()
     for (let n = 1; n <= slow.length; n++) await choose(field('เงินที่นับได้'), slow.slice(0, n))
     await press('Enter', { after: 100 })
     expect(dialog()).toMatch(/อ่านจำนวนเงินไม่ได้|มากเกินไป/)
   }
-  expect((await rows()).length).toBe(1)
+  await click(button('นับธนบัตรและเหรียญ'))
+  await choose(field('100 บาท'), '00012345')
+  await click(button('บันทึกการนับ'))
+  expect([dialog().includes('มากเกินไป'), (await rows()).length]).toEqual([true, 1])
+  await click(button('ใส่ยอดรวมแทน'))
+  await count('0500')
+  await says('ตรงกับเงินที่ควรมี')
+})
+test('PAY-03/S76 a store that cannot be read for a while is no damaged shift: what is typed stays, and a new try shows it again', async () => {
+  const { db } = await opened(own)
+  await choose(field('เงินที่นับได้'), '700')
+  const real = IDBTransaction.prototype.objectStore
+  const breaks = () => vi.spyOn(IDBTransaction.prototype, 'objectStore').mockImplementation(function (this: IDBTransaction, name) { if (this.mode === 'readonly' && name === 'shifts') throw new DOMException('', 'UnknownError'); return real.call(this, name) })
+  const [failed, wrong] = ['อ่านรอบขายไม่ได้ตอนนี้', /เริ่มรอบใหม่|รอบขายเปลี่ยนไปแล้ว/]
+  let broken = breaks()
+  await act(async () => { await db.table('server').put({ key: 'made-up' }) })
+  await says(failed)
+  expect([field('เงินที่นับได้').value, wrong.test(dialog()), button('บันทึกการนับ').textContent]).toEqual(['700', false, 'บันทึกการนับ'])
+  broken.mockRestore()
+  await click(button('ลองใหม่'))
+  await shows(() => expect(dialog()).not.toContain(failed))
+  expect(field('เงินที่นับได้').value).toBe('700')
+  // And when it opens like that.
+  await click(button('กลับไปขายต่อ'))
+  broken = breaks()
+  await see()
+  await says(failed)
+  expect([wrong.test(dialog()), document.querySelector('[role=dialog] [type=submit]')]).toEqual([false, null])
+  broken.mockRestore()
+  await click(button('ลองใหม่'))
+  await says('เงินที่ควรมี500.00')
+  expect([dialog().includes(failed), wrong.test(dialog())]).toEqual([false, false])
+})
+test('PAY-03/S77 a dialog that comes late does not come over the page to pay on, nor after the sale', async () => {
+  const { db } = await selling(own)
+  await scan(code)
+  let isFree = false
+  const table = db.backendDB().transaction('shifts', 'readwrite').objectStore('shifts')
+  const hold = () => { if (!isFree) table.get('x').onsuccess = hold }
+  hold()
+  await click(line().querySelector('button')!)
+  await press('F4')
+  await says('เงินทอน')
+  const at = document.activeElement
+  isFree = true
+  await act(settled)
+  expect([document.querySelectorAll('[role=dialog]').length, document.activeElement === at, dialog().includes('รอบขาย')]).toEqual([1, true, false])
+  await press('Escape')
+  await act(settled)
+  expect(dialog()).toBe('')
 })

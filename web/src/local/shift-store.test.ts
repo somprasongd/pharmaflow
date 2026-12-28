@@ -461,9 +461,14 @@ test('PAY-03/S73 before this browser leaves the shop what happened to the shifts
   await page.does(10, { kind: 'count', amountSatang: 5 })
   says = () => null
   await sendLast(5_000, openStore({ name: `s${last}` }))
-  expect([sent(), await page.shifts.unsent()]).toEqual([[[1, 3]], 2])
+  expect([sent(), await page.shifts.unsent()]).toEqual([[[1, 3]], { all: 2, left: 0 }])
   says = (all) => all.map((text) => (seqOf(text) === 1 ? 'ok' : 'not_kept'))
   await sendLast(5_000, openStore({ name: `s${last}` }))
   await page.sale.noteOut()
-  expect([sent().length, await page.shifts.unsent()]).toEqual([2, 1])
+  expect([sent().length, await page.shifts.unsent()]).toEqual([2, { all: 1, left: 0 }])
+  // One more is of another installation. Once somebody was told of it only the one that may still go is counted, and both stay.
+  await page.db.table('shifts').add({ ...(await page.rows())[1]!, id: uuid(20), seq: 90, installation: 'before' })
+  expect(await page.shifts.unsent()).toEqual({ all: 2, left: 1 })
+  await page.shifts.seeLeft()
+  expect([await page.shifts.unsent(), (await page.rows()).length]).toEqual([{ all: 1, left: 0 }, 3])
 })
