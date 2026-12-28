@@ -27,8 +27,8 @@ export const nearWords = ({ nearBecause }: Hit) => `ไม่ใช่ผลต�
 
 export const refusals: Record<Refusal, string> = {
   not_the_seller: 'บิลนี้เป็นของคนอื่น',
-  no_right: 'คุณไม่มีสิทธิ์แก้ราคาหรือให้ส่วนลด',
-  right_unknown: 'ไม่ทราบว่าคุณมีสิทธิ์แก้ราคาหรือไม่',
+  no_right: 'แก้สูงกว่าราคาปกติไม่ได้ เพราะคุณไม่มีสิทธิ์แก้ราคา',
+  right_unknown: 'แก้สูงกว่าราคาปกติไม่ได้ เพราะไม่ทราบว่าคุณมีสิทธิ์แก้ราคาหรือไม่',
   not_here: 'เครื่องนี้ไม่มีสินค้าหรือหน่วยนี้แล้ว',
   no_such_line: 'บรรทัดนี้ไม่อยู่ในบิลแล้ว',
   quantity_wrong: 'จำนวนต้องเป็นเลขเต็ม 1 ถึง 9,999',
@@ -62,12 +62,6 @@ export function readAmount(typed: string, as: Amount): { n: number } | { wrong: 
   return n < 1 ? { wrong: 'ต้องมากกว่า 0' } : as === 'share' && n > 9_999 ? { wrong: 'ร้อยละต้องน้อยกว่า 100' } : { n }
 }
 
-/** Why whoever is at the device gives nothing here, and what helps. */
-export const mayNotGiveWords: Record<'not_the_seller' | 'no_right' | 'right_unknown', [title: string, text: string]> = {
-  not_the_seller: ['บิลนี้เป็นของคนอื่น จึงแก้ราคาหรือให้ส่วนลดไม่ได้', 'รับช่วงบิลก่อน'],
-  no_right: [refusals.no_right, 'ให้คนที่มีสิทธิ์แก้ราคารับช่วงบิล'],
-  right_unknown: [refusals.right_unknown, 'เครื่องนี้ไม่มีข้อมูลสิทธิ์ของคุณ จึงแก้ราคาหรือให้ส่วนลดไม่ได้'],
-}
 /** How much whoever sells gives alone. */
 export const ceilingWords = (ceiling: number | 'unlimited' | null | undefined) =>
   (ceiling === 'unlimited' ? 'คุณลดได้ไม่จำกัด' : typeof ceiling === 'number' ? `คุณลดเองได้ไม่เกิน ${ceiling / 100}% เกินนั้นต้องมีคนยืนยันก่อนรับเงิน` : `${UNKNOWN}ว่าคุณลดเองได้เท่าไร ทุกส่วนลดจึงต้องมีคนยืนยันก่อนรับเงิน`)
