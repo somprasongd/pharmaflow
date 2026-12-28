@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { setPrice, type CartLine, type LineDiscount } from '@/local/cart'
+import type { CartLine, LineDiscount } from '@/local/cart'
+import { givePrice } from '@/local/give'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { RadioField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { amountOf, howWords, noDiscountWords, priceWords, readAmount, refusals, type Amount } from './sale-words'
+import { amountOf, ceilingWords, howWords, mayNotGiveWords, noDiscountWords, overWords, priceWords, readAmount, refusals, type Amount } from './sale-words'
 import type { Sale } from './use-sale'
 
 interface PriceDialogProps {
@@ -21,8 +22,12 @@ interface PriceDialogProps {
 export function PriceDialog({ sale, line: { key, productId, quantity, given }, unitName, staffName, focusAfter, onClose }: PriceDialogProps) {
   const { around, cart, result, run, tryOn, troubles, nextId } = sale
   const how = given?.how
-  const [price, setTypedPrice] = useState(how && 'price' in how ? bahtOf(how.price) : '')
-  const [off, setTypedOff] = useState(how && 'off' in how ? bahtOf(how.off) : how && 'share' in how ? `${how.share / 100}` : '')
+  const [typed, setTyped] = useState({ price: how && 'price' in how ? bahtOf(how.price) : '', off: how && 'off' in how ? bahtOf(how.off) : how && 'share' in how ? `${how.share / 100}` : '' })
+  const { price, off } = typed
+  /** Both fields, as they were when somebody came to the one where they are. */
+  const [atFocus, setAtFocus] = useState(typed)
+  /** Only one of the two counts, so typing in one empties the other. A scan puts its own field back (use-scans.ts), and then the other one is back too. */
+  const type = (its: Partial<typeof typed>) => setTyped(Object.entries(its).every(([field, text]) => atFocus[field as keyof typeof typed] === text) ? atFocus : { price: '', off: '', ...its })
   const [by, setBy] = useState<Amount>(how && 'share' in how ? 'share' : 'off')
   const [isPressed, setPressed] = useState(false)
   /** What is told from now on, such as a scan, would be behind this. */
@@ -56,24 +61,27 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
 
   function use() {
     if (!isReady || !next) return setPressed(true)
-    run(name, (now, its) => setPrice(now, its, key, next), () => ({ text: `${name}: ${howWords(next, unitName)}`, line: key }))
+    run(name, (now, its) => givePrice(now, its, key, next), () => ({ text: `${name}: ${howWords(next, unitName)}`, line: key }))
     onClose()
   }
 
   const { ceiling } = around.person
+  const mayNot = sale.whyNotGive()
   const told = troubles.find(({ id }) => id >= since)
   const [closed, whoOpens] = because ? noDiscountWords(because, around.products.get(productId)?.product ?? {}, around.drugItemDiscount) : []
+  const its = { title: 'แก้ราคาหรือส่วนลด', description: `${name} ${quantity.toLocaleString('en-US')} ${unitName}`, focusAfter, onCancel: onClose }
+  if (mayNot) return <MayNotGive why={mayNot} {...its} />
   return (
-    <ConfirmDialog title="แก้ราคาหรือส่วนลด" description={`${name} ${quantity.toLocaleString('en-US')} ${unitName}`} confirm="ใช้ราคานี้" cancel="ไม่แก้" focusAfter={focusAfter} onConfirm={use} onCancel={onClose}>
+    <ConfirmDialog {...its} confirm="ใช้ราคานี้" cancel="ไม่แก้" onConfirm={use}>
       {told && <Notice key={told.id} kind={told.kind} title={told.title}>{told.text}</Notice>}
       <TextField
         label={`ราคาใหม่ต่อ${unitName} (บาท)`} hint={normal && `ราคาปกติ ${priceWords(normal, unitName)}`} error={(!isOff && wrong) || undefined}
-        inputMode="decimal" autoComplete="off" value={price} onChange={(typed) => { setTypedPrice(typed); setTypedOff('') }} onFocus={(event) => event.target.select()}
+        inputMode="decimal" autoComplete="off" value={price} onChange={(text) => type({ price: text })} onFocus={(event) => { setAtFocus(typed); event.target.select() }}
       />
       {closed ? <Notice kind="block" title={closed} quiet>{whoOpens}</Notice> : <>
         <TextField
-          label="หรือลดทั้งบรรทัด" hint={ceiling === 'unlimited' ? 'คุณลดได้ไม่จำกัด' : `คุณลดเองได้ไม่เกิน ${(ceiling ?? 0) / 100}% เกินนั้นต้องมีคนยืนยันก่อนรับเงิน`} error={(isOff && wrong) || undefined}
-          inputMode="decimal" autoComplete="off" value={off} onChange={(typed) => { setTypedOff(typed); setTypedPrice('') }} onFocus={(event) => event.target.select()}
+          label="หรือลดทั้งบรรทัด" hint={ceilingWords(ceiling)} error={(isOff && wrong) || undefined}
+          inputMode="decimal" autoComplete="off" value={off} onChange={(text) => type({ off: text })} onFocus={(event) => { setAtFocus(typed); event.target.select() }}
         />
         <RadioField label="ส่วนลดเป็น" options={[['off', 'บาท'], ['share', '%']]} value={by} onChange={(to) => setBy(to as Amount)} />
       </>}
@@ -86,12 +94,17 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
             <ChangeOf line={line} />
             <dt>ยอดของบิล</dt><dd className="font-semibold">{amountOf(after.checked.priced?.totalSatang)}</dd>
           </dl>
-          {tried?.refused === null && tried.approvers && <Notice kind="warn" title={line.normal.totalSatang === null ? `${UNKNOWN}ราคาปกติ ต้องมีคนยืนยันก่อนรับเงิน` : 'เกินที่คุณลดเองได้ ต้องมีคนยืนยันก่อนรับเงิน'} quiet>{tried.approvers.length ? `ยืนยันได้: ${tried.approvers.map(staffName).join(' · ')}` : 'ต้องเป็นเจ้าของหรือเภสัชกร แต่เครื่องนี้ไม่มีชื่อคนที่ยืนยันได้'}</Notice>}
-          {after.raised.includes(key) && <Notice kind="block" title="แพงกว่าราคาปกติ และคุณไม่มีสิทธิ์แก้ราคา" quiet>รับเงินไม่ได้จนคนที่มีสิทธิ์แก้ราคารับช่วงบิล</Notice>}
+          {tried?.refused === null && tried.approvers && <Notice kind="warn" title={`${line.normal.totalSatang === null ? `${UNKNOWN}ราคาปกติ` : overWords(ceiling)} ต้องมีคนยืนยันก่อนรับเงิน`} quiet>{tried.approvers.length ? `ยืนยันได้: ${tried.approvers.map(staffName).join(' · ')}` : 'ต้องเป็นเจ้าของหรือเภสัชกร แต่เครื่องนี้ไม่มีชื่อคนที่ยืนยันได้'}</Notice>}
         </>}
       </div>
     </ConfirmDialog>
   )
+}
+
+/** Instead of the fields, for whoever could not use them. */
+export function MayNotGive({ why, ...its }: { why: keyof typeof mayNotGiveWords; title: string; description?: string; focusAfter: () => HTMLElement | null; onCancel: () => void }) {
+  const [title, text] = mayNotGiveWords[why]
+  return <ConfirmDialog {...its} cancel="กลับไปขายต่อ" startAtTop onConfirm={its.onCancel}><Notice kind={why === 'right_unknown' ? 'unknown' : 'block'} title={title} quiet>{text}</Notice></ConfirmDialog>
 }
 
 /** Less or more than normal, when that is known. */
