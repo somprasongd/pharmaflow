@@ -15,6 +15,7 @@ import { Tabs } from '@/ui/tabs'
 import { card } from './card'
 import { Devices } from './devices'
 import { OwnerPassword, passwordHash } from './owner-password'
+import { PayChannels, roundingLater, RoundingField, stepName } from './pay-settings'
 import { isFound, lockTimes, modes, textIn, themes, type SettingId } from './settings-info'
 import { failureOf, loaded, type Failure } from './shop-form'
 import { ShopLogo } from './shop-logo'
@@ -34,7 +35,7 @@ const keyIn = (key: string) => (from: Settings) => from.shop?.find((each) => eac
 type TabId = 'shop' | 'sale' | 'devices' | 'device' | 'topics' | 'trace'
 const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
   { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'logo', 'theme'] },
-  { id: 'sale', title: 'การขาย', holds: ['lock'] },
+  { id: 'sale', title: 'การขาย', holds: ['rounding', 'channels', 'lock'] },
   { id: 'devices', title: 'เครื่องขาย', holds: ['devices', 'password'] },
   { id: 'device', title: 'เครื่องนี้', holds: ['mode'] },
   { id: 'topics', title: 'เรื่องที่ยังไม่มีคนยืนยัน', holds: ['topics'] },
@@ -51,7 +52,9 @@ export function SettingsPage({ title }: { title: string }) {
   const shop = settings?.shop
   const mayNot = settings && !shop
   const storedOf = (key: string) => settings && keyIn(key)(settings)
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, topics: !!shop, trace: !!shop }
+  const rounding = storedOf('cash_rounding')
+  // A server without that setting does not know the ways to pay either.
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, topics: !!shop, trace: !!shop }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
   const found = tabs.filter(({ holds }) => holds.some(shows))
@@ -72,16 +75,26 @@ export function SettingsPage({ title }: { title: string }) {
       </>
     ),
     sale: (
-      <Card title="ล็อกจอเมื่อไม่มีคนใช้" isHidden={!shows('lock')} about="ใช้กับทุกเครื่องในสาขานี้ ใส่ PIN แล้วใช้ต่อได้ ปิดการล็อกไม่ได้ ตั้งให้สั้นลงแล้ว จอที่ว่างเกินเวลาใหม่ล็อกด้วย">
-        {lockTimes.map(({ key, label, options }) => {
-          const now = storedOf(key)
-          return now && (
-            <SettingForm key={key} name={`เวลาล็อกจอ ${label}`} now={now} nameOf={(value) => textIn(options, value)} save={(change) => changeSetting({ key, ...change }, inTime())} onReload={onReload} read={keyIn(key)}>
-              {(value, onChange) => <SelectField label={label} options={options} value={value} onChange={onChange} />}
+      <>
+        {rounding && (
+          <Card title="ปัดเศษเงินสด" isHidden={!shows('rounding')} about="ใช้กับทุกเครื่องในสาขานี้ ปัดลงอย่างเดียว ลูกค้าไม่จ่ายเกินราคาที่เห็น · ปัดเฉพาะส่วนที่จ่ายเป็นเงินสด ยอดบิลไม่เปลี่ยน">
+            <SettingForm name="การปัดเศษเงินสด" now={rounding} nameOf={stepName} later={roundingLater} save={(change) => changeSetting({ key: 'cash_rounding', ...change }, inTime())} onReload={onReload} read={keyIn('cash_rounding')}>
+              {(value, onChange) => <RoundingField now={rounding.value} value={value} onChange={onChange} />}
             </SettingForm>
-          )
-        })}
-      </Card>
+          </Card>
+        )}
+        {rounding && <Card title="ช่องทางรับเงิน" isHidden={!shows('channels')} about="ปุ่มที่หน้ารับเงินของสาขานี้ นอกจากเงินสดซึ่งมีเสมอ · เลิกใช้ได้แต่ลบไม่ได้ เพราะบิลเก่าใช้ชื่อนั้น"><PayChannels isOpen={current === 'sale'} onNoRight={() => void onReload()} /></Card>}
+        <Card title="ล็อกจอเมื่อไม่มีคนใช้" isHidden={!shows('lock')} about="ใช้กับทุกเครื่องในสาขานี้ ใส่ PIN แล้วใช้ต่อได้ ปิดการล็อกไม่ได้ ตั้งให้สั้นลงแล้ว จอที่ว่างเกินเวลาใหม่ล็อกด้วย">
+          {lockTimes.map(({ key, label, options }) => {
+            const now = storedOf(key)
+            return now && (
+              <SettingForm key={key} name={`เวลาล็อกจอ ${label}`} now={now} nameOf={(value) => textIn(options, value)} save={(change) => changeSetting({ key, ...change }, inTime())} onReload={onReload} read={keyIn(key)}>
+                {(value, onChange) => <SelectField label={label} options={options} value={value} onChange={onChange} />}
+              </SettingForm>
+            )
+          })}
+        </Card>
+      </>
     ),
     devices: (
       <>
@@ -167,11 +180,13 @@ type SettingFormProps = {
   onReload: Reload
   /** This setting in what was loaded. */
   read: (settings: Settings) => Stored | undefined
+  /** What else to say once, when another value than before was saved. */
+  later?: string
   children: (value: string, onChange: (value: string) => void) => ReactNode
 }
 
 /** One setting with its own button. */
-function SettingForm({ name, now, nameOf, save, onReload, read, children }: SettingFormProps) {
+function SettingForm({ name, now, nameOf, save, onReload, read, later, children }: SettingFormProps) {
   const [chosen, setMine] = useState<Stored & { isSaved?: true }>()
   // Saved, and what the server has came later.
   const mine = chosen?.isSaved && chosen.version !== now.version ? undefined : chosen
@@ -229,7 +244,7 @@ function SettingForm({ name, now, nameOf, save, onReload, read, children }: Sett
     if (failed && !(isLost && fresh?.value === value)) setFailure(failed)
     else {
       setMine(fresh ? undefined : { value, version: shown, isSaved: true })
-      setDone('บันทึกแล้ว')
+      setDone(later && value !== now.value ? `บันทึกแล้ว · ${later}` : 'บันทึกแล้ว')
       said.current?.focus()
     }
     running.current = false
