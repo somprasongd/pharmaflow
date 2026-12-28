@@ -317,5 +317,5 @@ test('PRD-01/S68 nobody loaded the other strength yet: after sending, the page s
   product = { ...product, version: 9, details: { ...details, strengthText: '20 mg' } }
   await push(send)
   await shows('Sommut 20 mg')
-  await sees(warning)
+  await sees(/สินค้านี้ถูกแก้หลังเลือกรูปนี้.*ตอนนี้คือ Sommut 20 mg/)
 })
