@@ -18,8 +18,11 @@ export const [most, pause] = [5, 5 * 60_000]
 /** So old, and the data is asked for again. */
 export const every = 10 * 60_000
 
-/** gone: how long after issuedAt it was when it was looked at last, and clock: what the clock of this device said then. isDue: ask again now. */
-interface SetRow extends Here { key: 'set'; set: OfflineUnlock; gone: number; clock: number; isDue?: true }
+/** gone: how long after issuedAt it was when it was looked at last, and clock: what the clock of this device said then. got: another
+ *  one for each answer of the server. */
+interface SetRow extends Here { key: 'set'; set: OfflineUnlock; gone: number; clock: number; got: string }
+/** Ask for the data again now. id: of the last order to do so. */
+interface DueRow { key: 'due'; id: string }
 /** tries: how many began since the last right one. clock: when the last one did. */
 interface PersonRow extends Here { key: string; staffId: number; tries: number; clock: number }
 /** Waits for the server. id: the event_id. seq: the device_seq. text: what is to be sent, always the very same. */
@@ -35,25 +38,38 @@ const cannot = (because: Failed['because'] | 'crypto') => ({ is: 'cannot' as con
 const orCannot = <T extends { is: string }>(its: T | Failed) => ('because' in its && its.is === 'failed' ? cannot(its.because) : its as Exclude<T, Failed>)
 const hereOf = ({ shopId, deviceId, installation, deviceAddedAt }: Here): Here => ({ shopId, deviceId, installation, deviceAddedAt })
 const keyOf = (staffId: number) => `person ${staffId}`
+/** Of the page: a store that it opens later knows as well how long something has been. */
+const ofPage = elapsing()
 
-export function unlockStore({ db, inOne, watch }: Store, { device = Date.now, ticks }: { device?: () => number; ticks?: () => number } = {}) {
-  const { begin, since } = elapsing({ device, ticks })
+export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () => number; ticks: () => number }) {
+  const [device, { ago, begin, since }] = [clocks?.device ?? (() => Date.now()), clocks ? elapsing(clocks) : ofPage]
   const [origin, numbers] = [originTables(db), seriesTables(db)]
-  const [sale, rows, events] = [db.table<TillRow, string>('sale'), db.table<SetRow | PersonRow, string>('unlock'), db.table<EventRow, string>('events')]
+  const [sale, rows, events] = [db.table<TillRow, string>('sale'), db.table<SetRow | DueRow | PersonRow, string>('unlock'), db.table<EventRow, string>('events')]
   const all = [sale, origin.server, rows, events, numbers.held, numbers.numbers, origin.bills]
   const setRow = () => rows.get('set') as PromiseLike<SetRow | undefined>
+  const order = () => rows.put({ key: 'due', id: newKey() })
+  // What another tab began this one sees at once, before somebody sets the clock.
+  const stop = watch(['unlock'], () => {
+    if (db.hasBeenClosed()) stop()
+    else void inOne('r', [rows], () => rows.toArray((there) => { for (const row of there) if ('clock' in row) since(row.clock) }))
+  })
 
   /** Null: nobody knows whose browser this is now, or what is here has to go. Not async, as in origin.ts. */
   const whose = () => Promise.all([sale.get('till'), originOf(origin)]).then(([till, from]) =>
     (!till || !from || from.isOut || hasToGo(till) ? null : { ...hereOf({ ...from, ...till }), outs: from.outs }))
 
-  /** Whether this person may have the screen now. In a transaction. The time only goes on, whatever somebody sets. */
+  /** The time of the data only goes on, whatever somebody sets. With a clock that was ahead before nobody knows how old it is, so it is due. */
+  const goOn = (row: SetRow) => {
+    const isAhead = row.clock > device()
+    const now = { ...row, gone: row.gone + since(row.clock).most, clock: begin() }
+    return Promise.all([rows.put(now), isAhead && order()]).then(() => now)
+  }
+
+  /** Whether this person may have the screen now. In a transaction. */
   async function look(staffId: number) {
     const [here, row] = [await whose(), await setRow()]
     if (!here || !row || !isSameHere(row, here)) return { is: 'no_data' as const }
-    const { set } = row
-    const gone = row.gone + since(row.clock).most
-    await rows.put({ ...row, gone, clock: begin() })
+    const { set, gone } = await goOn(row)
     const at = Date.parse(set.issuedAt) + gone
     if (at >= Date.parse(set.expiresAt)) return { is: 'expired' as const }
     const its = personOn(thaiDay(at), set, staffId)
@@ -90,8 +106,12 @@ export function unlockStore({ db, inOne, watch }: Store, { device = Date.now, ti
     return cannot('no_answer')
   }
 
+  /** Nothing was wrong with the PIN. Another tab may have counted since. */
+  const giveBack = (staffId: number) => inOne('rw', [rows], () => rows.where('key').equals(keyOf(staffId)).modify((row) => { (row as PersonRow).tries-- }))
+
   return {
-    /** Of a PIN that somebody entered. It counts before it is looked at, so closing the page meanwhile gives no try back. */
+    /** Of a PIN that somebody entered. It counts before it is looked at, so closing the page meanwhile gives no try back. Only when
+     *  this device cannot do it, or does not let that person in any more, it does not count. */
     async unlock(staffId: number, pin: string): Promise<Tried> {
       if (!(globalThis.crypto as Crypto | undefined)?.subtle) return cannot('crypto')
       const begun = await inOne('rw', all, async () => {
@@ -103,7 +123,7 @@ export function unlockStore({ db, inOne, watch }: Store, { device = Date.now, ti
           const { even } = since(mine.clock)
           if (even < pause) {
             // As this page knows it, so that a page that is opened later does too, wherever the clock was set.
-            await rows.put({ ...mine, clock: device() - even })
+            await rows.put({ ...mine, clock: ago(even) })
             return { is: 'paused' as const, until: device() + pause - even }
           }
           tries = 0
@@ -118,8 +138,13 @@ export function unlockStore({ db, inOne, watch }: Store, { device = Date.now, ti
       try {
         if (!/^\d{6}$/.test(pin) || !(await mayBePin(pinCheck, pin))) return tries < most ? { is: 'wrong', left: most - tries } : { is: 'paused', until: clock + pause }
         const done = orCannot(await record(staffId, async (eventId, deviceSeq) => ({ kind: 'unlock', staffId, keyId: key.id, sealedPin: await sealPin(key, { kind: 'unlock', deviceId, eventId, deviceSeq }, pin) }), (): Promise<Looked> => look(staffId)))
-        return done.is === 'open' ? { is: 'open', person: done.person } : done
-      } catch { return cannot('crypto') } // not what it says, as nobody knows what is in it
+        if (done.is === 'open') return { is: 'open', person: done.person }
+        await giveBack(staffId)
+        return done
+      } catch { // not what it says, as nobody knows what is in it
+        await giveBack(staffId)
+        return cannot('crypto')
+      }
     },
     /** For the screen that is open: ask now and then, as a role or a right may be over. */
     async now(staffId: number): Promise<Now> {
@@ -131,23 +156,31 @@ export function unlockStore({ db, inOne, watch }: Store, { device = Date.now, ti
     /** This person just unlocked with the server, which looked at the PIN. */
     unlockedOnline: (staffId: number) => inOne('rw', all, async () => {
       const set = await setRow()
-      if (set && !set.set.people.find((p) => p.id === staffId)?.pinCheck) await rows.put({ ...set, isDue: true })
+      if (set && !set.set.people.find((p) => p.id === staffId)?.pinCheck) await order()
       await rows.delete(keyOf(staffId))
     }),
 
+    /** Somebody has another PIN now. */
+    askAnew: () => inOne('rw', [rows], order),
+
     /** Before the server is asked for the data. Null: nothing is due, or nobody knows whose browser this is. */
-    asking: () => inOne('r', all, async () => {
-      const [here, row] = [await whose(), await setRow()]
-      return here && (!row || row.isDue || !isSameHere(row, here) || row.gone + since(row.clock).most >= every) ? here : null
+    asking: () => inOne('rw', [sale, origin.server, rows], async () => {
+      const [here, kept] = [await whose(), await setRow()]
+      if (!here) return null
+      const row = kept && kept.clock > device() ? await goOn(kept) : kept
+      const due = await (rows.get('due') as PromiseLike<DueRow | undefined>)
+      return !row || due || !isSameHere(row, here) || row.gone + since(row.clock).most >= every ? { ...here, got: row?.got, due: due?.id } : null
     }),
-    /** sent: what the server answered to asked. What is here stays unless all of it is right. */
-    async take(sent: unknown, asked: Here & { outs: number }): Promise<'kept' | 'changed' | 'wrong' | Failed> {
+    /** sent: what the server answered to asked. What is here stays unless all of it is right, and when another tab got it since. An order that came
+     *  since stays too. */
+    async take(sent: unknown, asked: Here & { outs: number; got?: string | undefined; due?: string | undefined }): Promise<'kept' | 'changed' | 'wrong' | Failed> {
       const set = readUnlock(sent)
       if (!set) return 'wrong'
       return inOne('rw', all, async () => {
-        const here = await whose()
-        if (!here || !isSameHere(here, asked) || here.outs !== asked.outs || set.deviceId !== here.deviceId) return 'changed'
-        await rows.put({ ...hereOf(here), key: 'set', set, gone: 0, clock: begin() })
+        const [here, row, due] = [await whose(), await setRow(), await (rows.get('due') as PromiseLike<DueRow | undefined>)]
+        if (row?.got !== asked.got || !here || !isSameHere(here, asked) || here.outs !== asked.outs || set.deviceId !== here.deviceId) return 'changed'
+        await rows.put({ ...hereOf(here), key: 'set', set, gone: 0, clock: begin(), got: newKey() })
+        if (due?.id === asked.due) await rows.delete('due')
         return 'kept'
       })
     },

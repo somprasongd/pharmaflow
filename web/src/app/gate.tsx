@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Me, Problem } from '@/api/api.gen.schemas'
-import { getChangeColorModeUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getMe, lockDevice } from '@/api/org'
+import { getChangeColorModeUrl, getChangeMyPinUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getMe, getSetPinUrl, lockDevice } from '@/api/org'
 import { HoldSignIn } from '@/features/org/devices'
 import { SignIn } from '@/features/org/sign-in'
 import { Who, type Leaving } from '@/features/org/who'
@@ -8,7 +8,7 @@ import { UnsentBills } from '@/features/sale/unsent-bills'
 import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
 import { keepForgetting } from '@/local/forget'
-import { keepUnlockData } from '@/local/unlock-sync'
+import { keepUnlockData, newPin, unlockedOnline } from '@/local/unlock-sync'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Notice } from '@/ui/notice'
@@ -36,6 +36,8 @@ const resendEvery = 10_000
 const askEvery = 30_000
 /** What /api/me tells is not the same after one of these. */
 const changesMe: unknown[] = [getChangeShopUrl(), getChangeSettingUrl(), getChangeColorModeUrl()]
+/** Somebody has another PIN after one of these. */
+const setsPin = (url: unknown) => url === getChangeMyPinUrl() || (typeof url === 'string' && url.replace(/\d+/, '0') === getSetPinUrl(0))
 /** So long after somebody sent that they leave the shop account, the server may still be about to do it. */
 const mayLeave = 15_000
 const inTime = () => ({ signal: AbortSignal.timeout(10_000) })
@@ -135,7 +137,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     setState((now) => (isLocking(now) ? now : go(now, to, true)))
   }, [startLock])
 
-  function onChange() {
+  function onChange(unlocked?: number) {
+    if (unlocked !== undefined) void unlockedOnline(unlocked)
     write(unsure, null, 'sessionStorage')
     write(changed, `${Date.now()}`)
     return askAgain()
@@ -214,7 +217,10 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     // One place for every request of every screen: the generated functions do not throw when they are refused.
     const send = globalThis.fetch
     const watched: typeof fetch = async (...request) => {
-      const answer = await send(...request)
+      const sending = send(...request)
+      // Without a clear answer it may be another one too.
+      if (setsPin(request[0])) void sending.then(({ ok, status }) => ok || status >= 500, () => true).then((may) => (may ? newPin() : undefined))
+      const answer = await sending
       if (answer.status === 401 && request[0] !== getGetMeUrl()) void ask(false)
       if (answer.ok && changesMe.includes(request[0])) void ask(false)
       // The locked screen has its colours from here.

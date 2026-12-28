@@ -41,6 +41,8 @@ function open() {
   const events = async () => (await rows('events')).map((e) => JSON.parse(e.text as string) as Record<string, unknown>).toSorted((a, b) => (a.seq as number) - (b.seq as number))
   return { ...store, sale, db: opened.db, pull, number, ask, rows, events }
 }
+/** With the clocks that the program itself has. */
+const ofPage = () => { const its = openStore({ name: `u${last}` }); stops.push(() => its.db.close()); return unlockStore(its) }
 async function ready(more = {}) {
   const page = open()
   await page.pull()
@@ -99,6 +101,18 @@ test('OFF-01/S225 it is good for 7 days by the time of the server, and a clock t
   clock = issued - 400 * day
   expect([await page.now(1), await open().unlock(1, right)]).toEqual([{ is: 'expired' }, { is: 'expired' }])
 })
+test('OFF-01/S225 also when the clock was ahead when the data came and was set right then, and the server gives nothing new', async () => {
+  clock += 30 * day
+  await ready()
+  clock -= 30 * day
+  for (let i = 0; i < 20; i++) {
+    expect(await open().asking()).toMatchObject({ deviceId })
+    goOn(day / 3)
+  }
+  expect((await open().now(1)).is).toBe('open')
+  goOn(day / 3)
+  expect(await open().unlock(1, right)).toEqual({ is: 'expired' })
+})
 
 test('OFF-01/S226 five wrong ones of one person pause only that one, also in a new page', async () => {
   const page = await ready()
@@ -138,6 +152,41 @@ test('OFF-01/S227 a clock that is set forward ends no pause of an open page, and
   goOn(1)
   expect(await later.unlock(1, right)).toMatchObject({ is: 'open' })
 })
+test('OFF-01/S227 nor when somebody tries during the pause and sets the clock forward again and again', async () => {
+  const page = await ready()
+  // As in a browser: the clock says whole milliseconds, and the ticks do not.
+  real += 0.7
+  await miss(page, most)
+  let gone = 0
+  for (let i = 0; i < 3; i++) {
+    clock += 1500; real += 1500.4; gone += 1500.4
+    expect(await page.unlock(1, wrong)).toMatchObject({ is: 'paused' })
+    clock += pause
+    expect(await page.unlock(1, wrong)).toMatchObject({ is: 'paused' })
+  }
+  real += pause - gone - 1
+  expect(await page.unlock(1, right)).toMatchObject({ is: 'paused' })
+  real += 1.1
+  expect(await page.unlock(1, right)).toMatchObject({ is: 'open' })
+})
+test('OFF-01/S227 nor in a tab that was open and where that person did not try yet', async () => {
+  const [page, other] = [await ready(), open()]
+  await miss(page, most)
+  await settled()
+  clock += pause
+  expect(await other.unlock(1, wrong)).toMatchObject({ is: 'paused' })
+  await settled()
+  clock += pause
+  expect(await page.unlock(1, wrong)).toMatchObject({ is: 'paused' })
+})
+test('OFF-01/S227 nor in a store that the same page opens later', async () => {
+  await ready()
+  vi.useFakeTimers({ toFake: ['performance', 'Date'], now: issued })
+  const first = ofPage()
+  for (let i = 0; i < most; i++) await first.unlock(1, wrong)
+  vi.setSystemTime(issued + pause)
+  expect(await ofPage().unlock(1, wrong)).toMatchObject({ is: 'paused' })
+})
 
 test('OFF-01/S228 what cannot be kept does not unlock, and leaves no place taken', async () => {
   const page = await ready()
@@ -149,6 +198,18 @@ test('OFF-01/S228 what cannot be kept does not unlock, and leaves no place taken
   vi.spyOn(crypto.subtle, 'encrypt').mockImplementation(async (...all) => { await page.sale.belongTo(null); return encrypt(...all) })
   expect(await page.unlock(1, right)).toEqual({ is: 'no_data' })
   expect([await page.rows('events'), await page.rows('numbers')]).toEqual([[], before])
+})
+test('OFF-01/S228 a right PIN of which nothing can be kept is no wrong try, and each time says why', async () => {
+  const page = await ready()
+  await miss(page, 2)
+  const add = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(() => { throw new DOMException('', 'QuotaExceededError') })
+  for (let i = 0; i < most + 1; i++) expect(await page.unlock(1, right)).toEqual({ is: 'cannot', because: 'no_room' })
+  add.mockRestore()
+  const encrypt = vi.spyOn(crypto.subtle, 'encrypt').mockRejectedValue(new Error('made up'))
+  for (let i = 0; i < most + 1; i++) expect(await page.unlock(1, right)).toEqual({ is: 'cannot', because: 'crypto' })
+  encrypt.mockRestore()
+  expect(await page.unlock(1, wrong)).toEqual({ is: 'wrong', left: most - 3 })
+  expect(await page.unlock(1, right)).toMatchObject({ is: 'open' })
 })
 test('OFF-01/S229 tabs at once get places one after the other, each sealed for its own', async () => {
   const page = await ready()
@@ -243,6 +304,45 @@ test('OFF-01/S220 it comes by itself once there is a set, and again only when it
   vi.advanceTimersByTime(every)
   await until(() => expect(server.mock.calls.length).toBeGreaterThan(before))
 })
+test('OFF-01/S220 data that came while the clock was ahead is due once that is set right, also after another look at it', async () => {
+  clock += 30 * day
+  const page = await ready()
+  expect(await page.asking()).toBeNull()
+  clock -= 30 * day
+  await open().now(1)
+  expect(await open().asking()).toMatchObject({ deviceId })
+  expect(await page.take(data(), await page.ask())).toBe('kept')
+  expect(await open().asking()).toBeNull()
+})
+test('OFF-01/S220 an order to ask again that comes while an answer is awaited is not lost, and an older answer does not take the place of a newer one', async () => {
+  const none = { people: [person(1, { pinCheck: null })] }
+  const page = await ready(none)
+  await page.unlockedOnline(1)
+  const early = await page.ask()
+  await page.unlockedOnline(1)
+  expect(await page.take(data(none), early)).toBe('kept')
+  const [late, newer] = [await page.ask(), await page.ask()]
+  expect(await page.take(data(), newer)).toBe('kept')
+  expect(await page.take(data(none), late)).toBe('changed')
+  expect([await page.asking(), await page.unlock(1, right)]).toMatchObject([null, { is: 'open' }])
+})
+test('OFF-01/S220 nor is it when the program itself is asking, which asks once more at once', async () => {
+  byHand()
+  const none = JSON.stringify(data({ people: [person(1, { pinCheck: null })] }))
+  const held: ((answer: Response) => void)[] = []
+  server.mockImplementationOnce(() => new Promise((done) => { held.push(done) }))
+  const page = open()
+  await page.pull()
+  expect(await page.take(JSON.parse(none), await page.ask())).toBe('kept')
+  await page.unlockedOnline(1)
+  keep()
+  await asked(1)
+  await page.unlockedOnline(1)
+  await settled()
+  held[0]!(new Response(none))
+  await asked(2)
+  expect(await page.asking()).toBeNull()
+})
 test('OFF-01/S221 what is here stays when nothing right comes, and it does not ask again at once', async () => {
   const page = await ready()
   byHand()
@@ -252,7 +352,7 @@ test('OFF-01/S221 what is here stays when nothing right comes, and it does not a
   await asked(1)
   onTestFinished(() => { dispatchEvent(new Event('online')) })
   for (const [i, bad] of all.entries()) {
-    await page.db.table('unlock').toCollection().modify({ isDue: true })
+    await page.db.table('unlock').put({ key: 'due', id: `${i}` })
     server.mockReset().mockImplementation(bad)
     dispatchEvent(new Event('online'))
     await asked(1)
@@ -260,7 +360,7 @@ test('OFF-01/S221 what is here stays when nothing right comes, and it does not a
     await asked(1)
     vi.advanceTimersByTime(look)
     await asked(2)
-    expect(await page.rows('unlock'), String(i)).toMatchObject([{ set: { people: [{ id: 1 }, { id: 2, name: 'คนสมมติ 2' }] } }])
+    expect((await page.rows('unlock')).find((r) => r.key === 'set'), String(i)).toMatchObject({ set: { people: [{ id: 1 }, { id: 2, name: 'คนสมมติ 2' }] } })
   }
 })
 test('OFF-01/S237 what a page of before kept is still there, and unlocking goes on from its numbers', async () => {

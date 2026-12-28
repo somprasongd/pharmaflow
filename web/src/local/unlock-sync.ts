@@ -19,10 +19,11 @@ export function keepUnlockData({ opened = openStore(), within = patience }: { op
   const store = unlockStore(opened)
   const stopped = new AbortController()
   const { signal } = stopped
-  let isGoing = false
+  let [isGoing, isAgain] = [false, false]
   async function turn() {
+    if (isGoing) isAgain = true
     if (isGoing || signal.aborted || performance.now() - failedAt < wait) return
-    isGoing = true
+    ;[isGoing, isAgain] = [true, false]
     try {
       const asked = await store.asking()
       if (!asked || 'is' in asked || signal.aborted) return
@@ -30,10 +31,23 @@ export function keepUnlockData({ opened = openStore(), within = patience }: { op
       if (signal.aborted) return
       const taken = status === 200 ? await store.take(data, asked) : 'wrong'
       failedAt = taken === 'kept' || taken === 'changed' ? -Infinity : performance.now()
-    } finally { isGoing = false }
+    } finally {
+      isGoing = false
+      if (isAgain) void turn() // something may be due since
+    }
   }
   const stopWatching = store.watchDue(() => void turn())
   const timer = setInterval(() => void turn(), look)
   addEventListener('online', () => { failedAt = -Infinity; void turn() }, { signal })
   return () => { stopped.abort(); clearInterval(timer); stopWatching(); opened.db.close() }
 }
+
+/** For one thing. Nobody waits for it: what cannot be kept is asked for in its time. */
+async function once(act: (store: ReturnType<typeof unlockStore>) => Promise<unknown>) {
+  const opened = openStore()
+  try { await act(unlockStore(opened)) } finally { opened.db.close() }
+}
+/** This person just unlocked this device with the server. */
+export const unlockedOnline = (staffId: number) => once((store) => store.unlockedOnline(staffId))
+/** Somebody has another PIN now, or may have. The server was there, so it is asked at once. */
+export const newPin = () => { failedAt = -Infinity; return once((store) => store.askAnew()) }
