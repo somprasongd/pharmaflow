@@ -32,16 +32,16 @@ func TestBillsThroughHTTP(t *testing.T) {
 			all = append(all, no[1])
 		}
 		if strings.Join(all, " ") != want || got != status || strings.Contains(body, "below") && who.who.Staff != boss {
-			t.Errorf("BIL-01/%s %d asks %s: %d %.300s, want %d %s", scenario, who.who.Staff, path, got, body, status, want)
+			t.Errorf("%s %d asks %s: %d %.300s, want %d %s", scenario, who.who.Staff, path, got, body, status, want)
 		}
 	}
 	for _, path := range []string{days, "/api/bills/1"} {
 		for who, status := range map[*client]int{c.as(noSell): 403, c.as(accountant): 403, c.as(0): 401, {}: 401} {
-			asks("S131", who, path, status, "")
+			asks("BIL-01/S131", who, path, status, "")
 		}
 	}
 	for filter, want := range map[string]string{"": "62 61", "&no=001": "", "&no=061": "61", "&no=6": "", "&no=0": "", "&method=card": "61", "&sellerId=1": "", "&sellerId=6": "62 61", "&deviceId=1": "62 61", "&waiting=true": "62", "&waiting=false": "61"} {
-		asks("S132", c.as(own), days+filter, 200, want)
+		asks("BIL-01/S132", c.as(own), days+filter, 200, want)
 	}
 	if _, body := c.send(t, c.as(own), "GET", days, ""); strings.Contains(body, `"next"`) {
 		t.Error("BIL-01/S132 a page after the last tells that there are more bills")
@@ -49,16 +49,16 @@ func TestBillsThroughHTTP(t *testing.T) {
 	if _, body := c.send(t, c.as(boss), "GET", days, ""); !strings.Contains(body, `"next"`) || !strings.Contains(body, "MADE-UP-063") {
 		t.Errorf("BIL-01/S121 the owner has a second page: %.300s", body)
 	}
-	asks("S133", in(2, 4), days, 200, "64")
-	asks("S133", in(3, own), days, 200, "65")
-	asks("S133", c.as(boss), days+"&no=064", 200, "")
-	asks("S133", c.as(boss), days+"&no=065", 200, "")
-	asks("S134", c.as(boss), days+"&waiting=true", 200, "62 61 2 1")
-	asks("S134", c.as(noCosts), days+"&waiting=true", 200, "62 2")
-	asks("S134", c.as(noCosts), days+"&no=001", 200, "1")
-	asks("S134", c.as(noCosts), "/api/bills/1", 200, "1")
-	asks("S132", c.as(own), "/api/bills/61", 200, "61")
-	asks("S124", c.as(boss), days+"&method=x", 422, "")
+	asks("BIL-01/S133", in(2, 4), days, 200, "64")
+	asks("BIL-01/S133", in(3, own), days, 200, "65")
+	asks("BIL-01/S133", c.as(boss), days+"&no=064", 200, "")
+	asks("BIL-01/S133", c.as(boss), days+"&no=065", 200, "")
+	asks("BIL-01/S134", c.as(boss), days+"&waiting=true", 200, "62 61 2 1")
+	asks("BIL-01/S134", c.as(noCosts), days+"&waiting=true", 200, "62 2")
+	asks("BIL-01/S134", c.as(noCosts), days+"&no=001", 200, "1")
+	asks("BIL-01/S134", c.as(noCosts), "/api/bills/1", 200, "1")
+	asks("BIL-01/S132", c.as(own), "/api/bills/61", 200, "61")
+	asks("BIL-01/S124", c.as(boss), days+"&method=x", 422, "")
 
 	request := regexp.MustCompile(`"requestId":"[^"]*"`)
 	none := func(who *client, id string) string {

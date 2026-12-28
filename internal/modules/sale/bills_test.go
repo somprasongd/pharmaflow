@@ -128,26 +128,26 @@ func TestDaysOfBills(t *testing.T) {
 		(4, '2099-01-01 00:00+07', '2026-12-27 22:00+07'), (5, '2026-12-28 00:02+07', '2026-12-27 23:57+07'), (6, '2026-09-30 00:00+07', '2026-12-28 09:00+07'), (7, '2026-09-29 23:59+07', '2026-12-28 09:00+07')) as v (n, sold, came) order by n`)
 	now := time.Date(2026, 12, 28, 0, 30, 0, 0, thai).UTC() // the day before, in UTC
 	for _, one := range []struct{ scenario, from, to, want, days string }{
-		{"S122 the last day", "2026-12-28", "2026-12-28", "5 2", "2026-12-28 2026-12-28"},
-		{"S122 the day before", "2026-12-27", "2026-12-27", "1 3 4", "2026-12-27 2026-12-27"},
-		{"S122 both", "2026-12-27", "2026-12-28", "5 2 1 3 4", "2026-12-27 2026-12-28"},
-		{"S123 no days", "", "", "5 2 1 3 4 6", "2026-09-30 2026-12-28"},
-		{"S123 only the last", "", "2026-12-27", "1 3 4 6 7", "2026-09-29 2026-12-27"},
-		{"S123 only the first", "2026-12-28", "", "5 2", "2026-12-28 2026-12-28"},
-		{"S123 the most", "2025-12-28", "2026-12-28", "5 2 1 3 4 6 7", "2025-12-28 2026-12-28"},
-		{"S123 too many", "2025-12-27", "2026-12-28", "from", ""}, {"S123 backwards", "2026-12-28", "2026-12-27", "from", ""},
-		{"S123 a Buddhist year", "", "2569-12-28", "to", ""}, {"S123 no day", "2026-02-30", "", "from", ""},
+		{"BIL-01/S122 the last day", "2026-12-28", "2026-12-28", "5 2", "2026-12-28 2026-12-28"},
+		{"BIL-01/S122 the day before", "2026-12-27", "2026-12-27", "1 3 4", "2026-12-27 2026-12-27"},
+		{"BIL-01/S122 both", "2026-12-27", "2026-12-28", "5 2 1 3 4", "2026-12-27 2026-12-28"},
+		{"BIL-01/S123 no days", "", "", "5 2 1 3 4 6", "2026-09-30 2026-12-28"},
+		{"BIL-01/S123 only the last", "", "2026-12-27", "1 3 4 6 7", "2026-09-29 2026-12-27"},
+		{"BIL-01/S123 only the first", "2026-12-28", "", "5 2", "2026-12-28 2026-12-28"},
+		{"BIL-01/S123 the most", "2025-12-28", "2026-12-28", "5 2 1 3 4 6 7", "2025-12-28 2026-12-28"},
+		{"BIL-01/S123 too many", "2025-12-27", "2026-12-28", "from", ""}, {"BIL-01/S123 backwards", "2026-12-28", "2026-12-27", "from", ""},
+		{"BIL-01/S123 a Buddhist year", "", "2569-12-28", "to", ""}, {"BIL-01/S123 no day", "2026-02-30", "", "from", ""},
 	} {
 		p := saleapi.ListBillsParams{From: &one.from, To: &one.to}
 		page, err := s.billsAt(t, owner, now, p)
 		if one.days == "" {
 			if err == nil || !strings.Contains(body(err), `"`+one.want+`"`) {
-				t.Errorf("BIL-01/%s: %s", one.scenario, body(err))
+				t.Errorf("%s: %s", one.scenario, body(err))
 			}
 			continue
 		}
-		equal(t, "BIL-01/"+one.scenario, s.found(t, owner, now, p), one.want)
-		equal(t, "BIL-01/"+one.scenario+" said", page.From+" "+page.To, one.days)
+		equal(t, one.scenario, s.found(t, owner, now, p), one.want)
+		equal(t, one.scenario+" said", page.From+" "+page.To, one.days)
 	}
 }
 
@@ -193,13 +193,13 @@ func TestFindBills(t *testing.T) {
 		p        ask
 		want     string
 	}{
-		{"S124", ask{Method: method("cash")}, "2 1"}, {"S124", ask{Method: method("card")}, "2"}, {"S124", ask{Method: method("promptpay")}, ""}, {"S124", ask{DeviceId: new(int64(2))}, "4 3"}, {"S124", ask{SellerId: new(int64(1))}, "2 1"},
-		{"S124", ask{Waiting: new(true)}, "3"}, {"S124", ask{Waiting: new(false)}, "4 2 1"},
-		{"S125", ask{No: new("123")}, "3 1"}, {"S125", ask{No: new(" a-000123 ")}, "1"}, {"S125", ask{No: new("RX-2569-12-A-000124")}, "2"}, {"S125", ask{No: new("RX")}, ""}, {"S125", ask{No: new("%")}, "4"}, {"S125", ask{No: new("_9%")}, "4"}, {"S125", ask{No: new("_")}, ""},
-		{"S126", ask{No: new("123"), Method: method("transfer"), DeviceId: new(int64(2)), SellerId: new(int64(2)), Waiting: new(true)}, "3"}, {"S126", ask{No: new("123"), Method: method("card")}, ""}, {"S126", ask{No: new(" ")}, "4 3 2 1"},
-		{"S127", ask{No: new("999")}, ""}, {"S127", ask{No: new("1\x00\xff")}, ""},
+		{"BIL-01/S124", ask{Method: method("cash")}, "2 1"}, {"BIL-01/S124", ask{Method: method("card")}, "2"}, {"BIL-01/S124", ask{Method: method("promptpay")}, ""}, {"BIL-01/S124", ask{DeviceId: new(int64(2))}, "4 3"}, {"BIL-01/S124", ask{SellerId: new(int64(1))}, "2 1"},
+		{"BIL-01/S124", ask{Waiting: new(true)}, "3"}, {"BIL-01/S124", ask{Waiting: new(false)}, "4 2 1"},
+		{"BIL-01/S125", ask{No: new("123")}, "3 1"}, {"BIL-01/S125", ask{No: new(" a-000123 ")}, "1"}, {"BIL-01/S125", ask{No: new("RX-2569-12-A-000124")}, "2"}, {"BIL-01/S125", ask{No: new("RX")}, ""}, {"BIL-01/S125", ask{No: new("%")}, "4"}, {"BIL-01/S125", ask{No: new("_9%")}, "4"}, {"BIL-01/S125", ask{No: new("_")}, ""},
+		{"BIL-01/S126", ask{No: new("123"), Method: method("transfer"), DeviceId: new(int64(2)), SellerId: new(int64(2)), Waiting: new(true)}, "3"}, {"BIL-01/S126", ask{No: new("123"), Method: method("card")}, ""}, {"BIL-01/S126", ask{No: new(" ")}, "4 3 2 1"},
+		{"BIL-01/S127", ask{No: new("999")}, ""}, {"BIL-01/S127", ask{No: new("1\x00\xff")}, ""},
 	} {
-		equal(t, fmt.Sprintf("BIL-01/%s %d %s", one.scenario, i, body(one.p)), s.found(t, owner, time.Now(), one.p), one.want)
+		equal(t, fmt.Sprintf("%s %d %s", one.scenario, i, body(one.p)), s.found(t, owner, time.Now(), one.p), one.want)
 	}
 	if _, err := s.billsAt(t, owner, time.Now(), ask{Method: method("x")}); err == nil {
 		t.Error("BIL-01/S124 a way to pay that there is not")
