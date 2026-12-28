@@ -88,7 +88,7 @@ const words = new Map<string, Words>([...people, ...Object.entries({
   approval_unreadable: ['อ่านการยืนยันด้วย PIN ในบิลไม่ได้ จึงนับว่ายังไม่มีคนยืนยัน และไม่ได้เก็บเนื้อหาไว้', `${approval} และแจ้งคนที่ดูแลระบบ`],
   approval_missing: ['บิลบอกว่ามีคนยืนยันด้วย PIN แต่ยังหาไม่พบ อาจยังมาไม่ถึง หรือมาแล้วแต่อ่านไม่ได้', approval],
   approval_pin_wrong: ['PIN ของคนยืนยันผิด หรือเป็น PIN เก่า', approval],
-  approval_unchecked: ['PIN ของคนยืนยันยังไม่ได้ตรวจ หรือตรวจไม่ได้', approval],
+  approval_pin_unknown: ['PIN ของคนยืนยันยังไม่ได้ตรวจ หรือตรวจไม่ได้', approval],
   approval_in_pause: ['ยืนยันระหว่างที่ PIN ถูกพัก ให้คนดู', approval],
   approval_other: ['สิ่งที่ยืนยันด้วย PIN ไม่ตรงกับที่ขายจริง', 'เทียบกับใบเสร็จ และถามคนยืนยันว่ายืนยันอะไรไป'],
   approval_time_wrong: ['เวลาที่ยืนยันด้วย PIN ไม่เข้ากับเวลาขาย', clock],

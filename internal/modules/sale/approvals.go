@@ -38,7 +38,7 @@ const (
 var rightFor = map[int]org.Right{ofControlled: org.Dispense, ofAllergy: org.OverrideSafety, ofDiscount: org.ExceedDiscount}
 
 // byPIN are the reasons that can come or go with what the server found out about a PIN, or with whether it has it.
-var byPIN = []string{ApprovalMissing, ApprovalPINWrong, ApprovalUnchecked, ApprovalInPause, ApprovalOther, ApprovalTimeWrong, ApproverNoRight, ApproverChanged, GiverNoRight, GiverUnproven, overCeiling}
+var byPIN = []string{ApprovalMissing, ApprovalPINWrong, ApprovalPINUnknown, ApprovalInPause, ApprovalOther, ApprovalTimeWrong, ApproverNoRight, ApproverChanged, GiverNoRight, GiverUnproven, overCeiling}
 
 // approved is what Approval.Content says: the bill as it was then. It has no answer, no name and no reason of anybody, and a field that
 // is not here makes all of it unreadable.
@@ -153,7 +153,7 @@ func ofApprovals(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Ti
 		isOfThis := bytes.Equal(hash[:], it.ContentHash) && it.Staff == *a.Staff && of.Staff == *a.Staff && slices.Equal(of.Gates, a.Gates) && idOf(of.BillEvent) == event
 		isInTime := !it.At.After(at.Add(fastClock)) && !it.At.Before(at.Add(-longestApproved))
 		add(it.InPause, ApprovalInPause)
-		add(isUnchecked, ApprovalUnchecked)
+		add(isUnchecked, ApprovalPINUnknown)
 		add(!isUnchecked && it.PIN != org.PINRight, ApprovalPINWrong)
 		add(!isOfThis, ApprovalOther)
 		add(!isInTime, ApprovalTimeWrong)

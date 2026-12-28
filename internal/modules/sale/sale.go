@@ -204,16 +204,16 @@ const (
 // Why something that somebody approved with a PIN does not count (approvals.go), so what it was for is looked at as if nobody had. All but the first
 // are looked for as the people are. No device hears which, and those in byPIN are not even counted for one.
 const (
-	ApprovalUnreadable = "approval_unreadable" // it cannot be one, or says more than one may. What it said is not kept
-	ApprovalMissing    = "approval_missing"    // the server has no such event of this device. It may still come, or came and could not be read
-	ApprovalPINWrong   = "approval_pin_wrong"  // or the one of before
-	ApprovalUnchecked  = "approval_unchecked"  // nobody looked at the PIN yet, or nobody can tell
-	ApprovalInPause    = "approval_in_pause"   // it came while the PIN was paused, so people look at it, even when it was right
-	ApprovalOther      = "approval_other"      // what was approved is not what was sold, or is not of this bill, person or gate
-	ApprovalTimeWrong  = "approval_time_wrong" // after the sale, or more than a day before
-	ApproverNoRight    = "approver_no_right"   // who approved might not then, or was not here
-	ApproverChanged    = "approver_changed"    // somebody saved the person, a role or a right since, so nobody can tell
-	NeedsPharmacist    = "needs_pharmacist"    // a dangerous or specially controlled drug, who sold may not hand it over, and the bill says that no pharmacist approved it
+	ApprovalUnreadable = "approval_unreadable"  // it cannot be one, or says more than one may. What it said is not kept
+	ApprovalMissing    = "approval_missing"     // the server has no such event of this device. It may still come, or came and could not be read
+	ApprovalPINWrong   = "approval_pin_wrong"   // or the one of before
+	ApprovalPINUnknown = "approval_pin_unknown" // nobody looked at the PIN yet, or nobody can tell
+	ApprovalInPause    = "approval_in_pause"    // it came while the PIN was paused, so people look at it, even when it was right
+	ApprovalOther      = "approval_other"       // what was approved is not what was sold, or is not of this bill, person or gate
+	ApprovalTimeWrong  = "approval_time_wrong"  // after the sale, or more than a day before
+	ApproverNoRight    = "approver_no_right"    // who approved might not then, or was not here
+	ApproverChanged    = "approver_changed"     // somebody saved the person, a role or a right since, so nobody can tell
+	NeedsPharmacist    = "needs_pharmacist"     // a dangerous or specially controlled drug, who sold may not hand it over, and the bill says that no pharmacist approved it
 )
 
 // What nobody looked at, as the gates before payment for it have no rules yet (gates.go), so that a drug never passes in silence. Of a
