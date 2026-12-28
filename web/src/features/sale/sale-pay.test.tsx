@@ -341,7 +341,7 @@ test('POS-01/S39 a PIN and being on duty do not outlast the lock, also for whoev
     await show(null)
   }
   // What the owner allowed of a discount hangs on neither.
-  const { show } = await lockedWith(({ lines: [line] }) => ({ lines: [{ ...line!, given: { how: { price: 4_000 }, ...by } }] }), { checkPin: their.checkPin })
+  const { show } = await lockedWith(({ lines: [line] }) => ({ lines: [{ ...line!, given: { how: { price: 4_000 }, ...by } }] }), { checkPin: their.checkPin, shop: { ...pharmacy, blocksOverCeiling: true } })
   expect(await says()).toEqual([true, false])
   await givePin()
   expect(await says()).toEqual([false, false])

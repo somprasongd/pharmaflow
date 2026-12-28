@@ -21,7 +21,7 @@ const field = () => [...document.querySelectorAll('label')].find((each) => each.
 const percent = () => [...document.querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === '%')!
 const total = () => find('[aria-label=ต้องชำระ]').lastChild!.textContent
 const ofBill = () => find('[aria-label=ยอดของบิล]').textContent
-const asks = () => ofBill().includes('ต้องให้เจ้าของหรือเภสัชกรยืนยันส่วนลดก่อนรับเงิน')
+const asks = () => ofBill().includes('ส่วนลด: ขายต่อได้ จะลงรายการให้เจ้าของดู')
 const text = () => document.body.textContent
 const open = async (name = 'ส่วนลดท้ายบิล') => { await click(button(name)); await pass(20) }
 const use = async () => { await click(button('ใช้ส่วนลด')); await pass(20) }
@@ -132,7 +132,7 @@ test('POS-02/S94 more than the seller may give is taken, and says at once who ha
   expect(dialog()).not.toContain('ยืนยันได้:')
   // 10.01% is rounded down to 9.00, which is 10%.
   await choose(field(), '10.02')
-  expect(dialog()).toContain('เกินที่คุณลดเองได้ ต้องมีคนยืนยันก่อนรับเงินยืนยันได้: เจ้าของสมมติ')
+  expect(dialog()).toContain('เกินที่คุณลดเองได้ ขายต่อได้ จะลงรายการให้เจ้าของดูหรือให้ยืนยันก่อนรับเงิน ยืนยันได้: เจ้าของสมมติ')
   await choose(field(), '6')
   await use()
   expect(asks()).toBe(false)
@@ -162,7 +162,7 @@ test('POS-02/S94 more than the seller may give is taken, and says at once who ha
   await scanAll(1)
   await open()
   await choose(field(), '1')
-  expect(dialog()).toContain('ไม่ทราบว่าคุณลดเองได้เท่าไร ต้องมีคนยืนยันก่อนรับเงินยืนยันได้:')
+  expect(dialog()).toContain('ไม่ทราบว่าคุณลดเองได้เท่าไร ขายต่อได้ จะลงรายการให้เจ้าของดูหรือให้ยืนยันก่อนรับเงิน ยืนยันได้:')
   expect(dialog()).not.toContain('0%')
 })
 const rights = (...ids: number[]) => ({ ...pharmacy, staff: pharmacy.staff!.map((each) => ({ ...each, mayExceedDiscount: ids.includes(each.id) })) })
@@ -176,7 +176,7 @@ test('POS-02/S94 whoever has no right to change a price gives nothing off the bi
     await scanAll(1)
     await open()
     await choose(field(), '0.01')
-    expect(dialog()).toContain(`${over} ต้องมีคนยืนยันก่อนรับเงินยืนยันได้: ${who}`)
+    expect(dialog()).toContain(`${over} ขายต่อได้ จะลงรายการให้เจ้าของดูหรือให้ยืนยันก่อนรับเงิน ยืนยันได้: ${who}`)
     await use()
     expect([asks(), total()]).toEqual([true, '44.99'])
     await show(null)

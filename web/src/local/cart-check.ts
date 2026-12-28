@@ -1,4 +1,4 @@
-import { checkSale, priceLines, rulesVersion, takeLots, whatStops, type Approval, type CheckedSale, type Finding, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
+import { checkSale, leftOf, priceLines, rulesVersion, takeLots, type Approval, type CheckedSale, type Finding, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
 import { better, did, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, takenBy, toPrice, unitOf, withoutOldAnswers, type Around, type Cart, type Did, type Given, type Seen } from './cart'
 
 // What a cart costs, what it takes and what stops it, with what the device knows now (test/scenarios/POS-02.md, from S40 on).
@@ -26,6 +26,8 @@ export interface CheckedCart {
   checked: CheckedSale
   /** Gates that are not approved. */
   stops: Finding[]
+  /** Discounts over the ceiling that nobody approved. They stop nothing: the owner sees them later. */
+  listed: Finding[]
   changes: Change[]
   /** Keys of lines that cost more than normal, by somebody who may not set prices. No gate sees that (POS-02/S9). */
   raised: number[]
@@ -46,7 +48,7 @@ export function checkCart(was: Cart, around: Around, approvals: readonly Approva
   const facts: SaleFacts = { ...shop, lots, ...(isTheirs ? { seesCost: seesCost === true, ceiling: ceilingNow(around), sellerPinAt } : { seesCost: false, ceiling: null, sellerPinAt: null }) }
   const bill = billOf(cart, around, facts.seesCost)
   const checked = checkSale(bill, facts)
-  const stops = whatStops(bill, facts, approvals)
+  const { stops, listed } = leftOf(bill, facts, approvals)
   const { changes, wrongLots } = compare(cart, around)
   const raised = cart.lines.filter(({ given }, i) => {
     const its = checked.priced?.lines[i]
@@ -54,7 +56,7 @@ export function checkCart(was: Cart, around: Around, approvals: readonly Approva
     return given && isMore && ![given.by, given.okBy].some((who) => maySetPrice(who, around))
   }).map((l) => l.key)
   return {
-    cart: isTheirs ? better(cart, around) : cart, bill, checked, stops, changes, raised, wrongLots, costs: facts.seesCost ? costsOf(bill, checked) : null,
+    cart: isTheirs ? better(cart, around) : cart, bill, checked, stops, listed, changes, raised, wrongLots, costs: facts.seesCost ? costsOf(bill, checked) : null,
     isSeller: isTheirs, mayPay: isTheirs && !stops.length && !changes.length && !raised.length,
   }
 }

@@ -22,7 +22,7 @@ test('POS-02/S77 an ingredient, also by an older number, and a topic, whose warn
   expect(said([1, 8], [{ group: 'madeup_topic' }])).toEqual(['warning allergy_topic_unchecked 1 draft'])
 })
 test('POS-02/S78 words may be about every drug', () => {
-  expect(said([1, 8], [{ text: 'ยาสมมติ' }])).toEqual(['blocked allergy_unmatched 1,8'])
+  expect(said([1, 8], [{ text: 'ยาสมมติ' }])).toEqual(['warning allergy_unmatched 1,8'])
 })
 test('POS-02/S80 each reason why the data cannot tell', () => {
   expect(said([4, 5, 9])).toEqual(['unknown ingredients_unknown 4', 'unknown ingredients_partial 5', 'unknown not_in_drug_data 9'])

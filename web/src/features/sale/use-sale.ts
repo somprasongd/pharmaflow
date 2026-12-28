@@ -16,7 +16,7 @@ import { clearedWords, cut, refusals, wasWords, whyNot } from './sale-words'
 export interface SaleInput {
   /** As it was kept (sale-store.ts). Give a new one whenever something in it changed. */
   set: Pick<SaleSet, 'shopId' | 'deviceId' | 'settings' | 'products' | 'lots' | 'serverTime' | 'drugs'>
-  shop: Pick<Around, 'isShiftOpen' | 'staff' | 'onDuty' | 'posts'>
+  shop: Pick<Around, 'isShiftOpen' | 'staff' | 'onDuty' | 'posts' | 'blocksOverCeiling'>
   /** Who is at this device now, with their rights. */
   person: Around['person']
   /** One for the whole program, which hears from the server. */
@@ -205,7 +205,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const did = approveAs(cart, forBill(its), staffId, shown, approvals)
     const { goesOnDuty, approval, refused } = did
     if (!refused) act((before) => settle({
-      ...before, lost: null, pins: staffId === cart.sellerId ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval ? [...before.approvals, { ...approval, taken: shown.checked.taken }] : before.approvals,
+      ...before, lost: null, pins: staffId === cart.sellerId ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval?.gates.length ? [...before.approvals, { ...approval, taken: shown.checked.taken }] : before.approvals,
     }, its))
     return did
   }

@@ -41,6 +41,9 @@ export interface SaleBill {
   isForAnother: boolean | null
   /** Of who takes the drug. They are here for the gates and for an approval. A bill that is kept or sent must not have them (ADR 0039). */
   answers: Answers
+  /** Whoever sells says that what is in hand of these has not expired, up to so many of the base unit, whether the day was read out or not. It counts
+   *  only for who said it, on that Thai day, and while no more of it is held (quarantined or to destroy) than there was then. */
+  inDate?: { by: number; on: string; items: readonly { productId: number; quantity: number; held: number }[] } | null | undefined
   isMember: boolean
   discount: BillToPrice['discount']
   lines: readonly SaleLine[]
@@ -70,6 +73,8 @@ export interface SaleFacts extends DutyFacts, Pick<BillToTake, 'lots'>, Pick<Bil
   /** Whether whoever sees the screen may see costs. Only true counts. */
   seesCost: boolean
   isOnCredit: boolean | undefined
+  /** The shop wants somebody to approve a discount over the ceiling before payment. Only true does. The set to sell with does not say it yet (issue 392). */
+  blocksOverCeiling?: boolean | undefined
   /** Missing: this device has no data of drugs, so no code in an answer can be checked. */
   codes?: KnownCodes | null | undefined
   /** Of the same data as codes. Missing: nobody can tell what is in a product. */
@@ -84,6 +89,8 @@ type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: R
   ingredient?: { id: number; name: string }
   /** false: no pharmacist checked what this goes by, and the screen has to say so (docs/adr/0037-unchecked-drug-content-is-usable.md). */
   isChecked?: boolean
+  /** What somebody said and nobody could match, in their words. null: a code that this device does not know, or what cannot be read. */
+  said?: readonly (string | null)[]
 }
 
 export interface Finding extends Told {
@@ -95,15 +102,18 @@ export interface Finding extends Told {
   gaps?: readonly Gap[]
 }
 
+/** Whoever takes the money says with that button that these were seen (docs/adr/0040-block-warn-or-review-later.md). They stop nothing, and the others that do not stop may be folded. */
+export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 'warning' && by === 'seller' && (gate === 8 || because === 'allergy_unmatched')
+
 /** by null: it is only told. */
 export const say = (outcome: Told['outcome'], because: string, by: ReleasedBy | null): Told => ({ outcome, because, by })
 
-/** The same thing about more lines is said once. */
+/** The same thing about more lines is said once. What stops one line and only warns of another is two things. */
 export function perLine(gate: number | null, all: readonly (readonly Told[])[]): Finding[] {
   const found = new Map<string, Finding>()
   for (const [line, told] of all.entries()) {
     for (const one of told) {
-      const key = `${one.because} ${one.by} ${one.ingredient?.id} ${one.isChecked}`
+      const key = `${one.outcome} ${one.because} ${one.by} ${one.ingredient?.id} ${one.isChecked}`
       const is = found.get(key) ?? { gate, ...one, lines: [] }
       if (is.lines.at(-1) !== line) is.lines.push(line)
       found.set(key, is)
