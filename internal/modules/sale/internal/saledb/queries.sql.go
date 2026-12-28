@@ -910,6 +910,33 @@ func (q *Queries) FindBill(ctx context.Context, arg FindBillParams) (FindBillRow
 	return i, err
 }
 
+const isNumberGood = `-- name: IsNumberGood :one
+select (coalesce((select g.name from sale.bill_series g where g.shop_id = $1::bigint and g.device_id = $2 order by g.id desc limit 1) = $3::text, false)
+  and not exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.series = $3::text and t.device_seq = $4::bigint and t.event_id is distinct from $5))::boolean as is_so
+`
+
+type IsNumberGoodParams struct {
+	Shop   int64
+	Device int64
+	Series string
+	Seq    int64
+	Event  pgtype.UUID
+}
+
+// After LockDevice. Whether this is the last series that the device got, and no other thing of it has this number.
+func (q *Queries) IsNumberGood(ctx context.Context, arg IsNumberGoodParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isNumberGood,
+		arg.Shop,
+		arg.Device,
+		arg.Series,
+		arg.Seq,
+		arg.Event,
+	)
+	var is_so bool
+	err := row.Scan(&is_so)
+	return is_so, err
+}
+
 const isSeriesReplaced = `-- name: IsSeriesReplaced :one
 select exists (select from sale.bill_series g join sale.bill_series l on l.shop_id = g.shop_id and l.device_id = g.device_id and l.id > g.id
   where g.shop_id = $1::bigint and g.device_id = $2 and g.name = $3::text)
@@ -969,6 +996,38 @@ func (q *Queries) KeptOfShifts(ctx context.Context, arg KeptOfShiftsParams) ([]K
 		return nil, err
 	}
 	return items, nil
+}
+
+const lacksNumbers = `-- name: LacksNumbers :one
+select $1::bigint - $2::bigint - 1 > (select count(distinct x.n) from (
+  select t.device_seq as n from sale.sale_sent t where t.shop_id = $3::bigint and t.device_id = $4 and t.series = $5::text and t.device_seq > $2::bigint and t.device_seq < $1::bigint
+  union all select e.device_seq from sale.shift_event e where e.shop_id = $3::bigint and e.device_id = $4 and e.why is null and e.series = $5::text and e.device_seq > $2::bigint and e.device_seq < $1::bigint
+  union all select unnest($6::bigint[])) x) as is_so
+`
+
+type LacksNumbersParams struct {
+	Until  int64
+	After  int64
+	Shop   int64
+	Device int64
+	Series string
+	Others []int64
+}
+
+// Whether the server has nothing of a number between these two of a series. others: those that something else than sale used. An event of a shift that
+// nobody could read does not count: it may have been anything.
+func (q *Queries) LacksNumbers(ctx context.Context, arg LacksNumbersParams) (bool, error) {
+	row := q.db.QueryRow(ctx, lacksNumbers,
+		arg.Until,
+		arg.After,
+		arg.Shop,
+		arg.Device,
+		arg.Series,
+		arg.Others,
+	)
+	var is_so bool
+	err := row.Scan(&is_so)
+	return is_so, err
 }
 
 const lineCosts = `-- name: LineCosts :many
@@ -1315,6 +1374,34 @@ type LockEntryParams struct {
 func (q *Queries) LockEntry(ctx context.Context, arg LockEntryParams) error {
 	_, err := q.db.Exec(ctx, lockEntry, arg.Shop, arg.Entry)
 	return err
+}
+
+const numberSoldBefore = `-- name: NumberSoldBefore :one
+select coalesce((select t.device_seq from sale.sale_sent t join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id and b.device_id = t.device_id
+  where t.shop_id = $1::bigint and t.device_id = $2 and t.series = $3::text and t.device_seq < $4::bigint and b.sold_at < $5
+  order by t.device_seq desc limit 1), 0)::bigint as seq
+`
+
+type NumberSoldBeforeParams struct {
+	Shop   int64
+	Device int64
+	Series string
+	Seq    int64
+	At     pgtype.Timestamptz
+}
+
+// The number of the last bill before seq in the series that the device sold before a time, or 0.
+func (q *Queries) NumberSoldBefore(ctx context.Context, arg NumberSoldBeforeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, numberSoldBefore,
+		arg.Shop,
+		arg.Device,
+		arg.Series,
+		arg.Seq,
+		arg.At,
+	)
+	var seq int64
+	err := row.Scan(&seq)
+	return seq, err
 }
 
 const numbersOfShifts = `-- name: NumbersOfShifts :many
