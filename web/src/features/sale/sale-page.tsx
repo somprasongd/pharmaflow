@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { Pause, X } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { contentOf } from '@/local/approve'
@@ -17,10 +17,12 @@ import { BillDiscountRow } from './bill-discount'
 import { countsOf, itemsOf, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { KeysDialog } from './keys-dialog'
+import { ParkedDialog } from './parked-dialog'
 import { takenWords } from './pay-words'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
 import { amountOf, formOf, nameInSale, notPaying, whyNot } from './sale-words'
+import { doubtWords, notMovedWords, notParked } from './till-words'
 import { useKeys } from './use-keys'
 import { useSale, type Payment, type SaleInput, type ToPay, type Trouble } from './use-sale'
 import { useScans } from './use-scans'
@@ -57,6 +59,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const word = useSyncExternalStore(bills.watch, () => bills.wordOf(cart.id))
   const soldBefore = useSyncExternalStore(bills.watch, () => bills.soldBefore(cart.id))
   const taken = useSyncExternalStore(bills.watch, () => bills.takenOf(cart.id))
+  const doubts = useSyncExternalStore(bills.watch, bills.doubts)
   const takenNote = taken && takenWords(taken.all, taken.by === around.person.id)
   const keys = useSyncExternalStore(watchSaleKeys, saleKeys)
   const search = useRef<HTMLInputElement>(null)
@@ -117,7 +120,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       return null
     }
     try {
-      await bills.pay(cart.id, async () => (onPay ? onPay({ ...bill, again, renew: () => { const next = newKey(); bills.renumber(cart.id, next); sale.renew(next) } }) : 'back'))
+      await bills.pay(cart.id, async () => (onPay ? onPay({ ...bill, again, renew: () => { const next = newKey(); bills.renumber(cart.id, next); sale.renew(next) } }) : 'back'), { at: bill.around.at, total: bill.checked.checked.priced?.totalSatang ?? null })
     } catch {
       sale.warn({ kind: 'block', title: notPaying.failed, text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
     }
@@ -155,6 +158,35 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     takeTyped()
     typedNow.current(sale.nextId)
   }
+  /** Only where the bills are kept on this device. */
+  const canPark = useSyncExternalStore(bills.watch, () => bills.isBrought(set))
+  const waiting = useSyncExternalStore(bills.watch, bills.waiting)
+  /** Since which trouble the bills that wait are open: what is scanned over them is said there too. */
+  const [listing, setListing] = useState<number>()
+  async function changeBill(id: string | null) {
+    // A scan that comes while it is written is told, and that stays.
+    const since = sale.nextId
+    const why = await bills.move({ cart, names }, id, around.person.id, props.clock.now().at, set.products, props.billId)
+    if (!why) { sale.closeBefore(since); goBack() }
+    return why
+  }
+  /** Puts the bill aside at once, and with nothing in it shows those that wait. since: as for payTyped. */
+  async function park(since: number) {
+    if (!canPark) return
+    if (!cart.lines.length) return setListing(sale.nextId)
+    sale.closeOf(notParked)
+    if (troubles.some(({ id }) => id >= since)) return sale.warn({ kind: 'block', title: notParked, text: 'ดูข้อความเรื่องค่าที่พิมพ์ค้างไว้ก่อน แล้วกดพักอีกครั้ง' })
+    const why = await changeBill(null)
+    if (why) sale.warn({ kind: 'block', title: notParked, text: notMovedWords(why) })
+  }
+  const parkNow = useRef(park)
+  useEffect(() => { parkNow.current = park })
+  function pressPark() {
+    if (isCovered()) return
+    takeTyped()
+    void parkNow.current(sale.nextId)
+  }
+  const scannedOver = listing === undefined ? undefined : troubles.find(({ id }) => id >= listing)
   const [isShowingKeys, setShowingKeys] = useState(false)
   /** The line that the keys are for, and what to say of the last key. Only as long as nothing else is said of the bill, or somebody would take out another one than they think, and as the keys are those that it names.
    *  of: what was found in the bill, when the words are of that. They go with it. */
@@ -174,12 +206,13 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   /** When a key took a line out. The second of two presses that somebody meant as one comes too soon after it. */
   const removedAt = useRef(-Infinity)
   /** before: what was said when the key was pressed. inHand: the line that had the focus then. lines: how many there were. */
-  function doKey(does: SaleAction, at: number, { before, inHand, lines }: { before: typeof said; inHand: number | undefined; lines: number }) {
+  function doKey(does: SaleAction, at: number, { before, inHand, lines, since }: { before: typeof said; inHand: number | undefined; lines: number; since: number }) {
     // What was typed just now counted with this key, and nobody saw yet what came of it, such as that two lines are one.
     const news = said !== before && said?.text
     const choose = (line: number | null, text = '', of?: typeof result) => pick(line, [news, text].filter(Boolean).join(' · '), of)
     if (does === 'search') return goBack()
     if (does === 'help') return setShowingKeys(true)
+    if (does === 'park') return void park(since)
     if (!cart.lines.length) return choose(null, 'ยังไม่มีของในบิล')
     // As with the mouse, so that a key can do no more than the button does.
     const click = (where: ParentNode | null) => { const its = where?.querySelector<HTMLElement>(`[data-does=${does}]`); its?.click(); return !!its }
@@ -203,7 +236,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   useKeys((does, at) => {
     if (does === 'pay' && cart.lines.length) { if (onPay && !whyNoPay) pressPay(); return }
     if (isCovered()) return
-    const then = { before: said, inHand: lineInHand(), lines: cart.lines.length }
+    const then = { before: said, inHand: lineInHand(), lines: cart.lines.length, since: sale.nextId }
     takeTyped()
     keyNow.current(does, at, then)
   })
@@ -225,12 +258,17 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const { priced } = result.checked
   const total = cart.lines.length ? priced?.totalSatang : 0
   const hasDrug = result.stops.some(({ because }) => because === 'not_built')
+  // Over the search: beside the total they would take a line of the bill on a narrow page (POS-02/S145), and the button to pay stays where it is.
+  const parking = canPark && <>
+    {cart.lines.length > 0 && <Button size="sm" variant="outline" shortcut={keys.park} onMouseDown={(event) => event.preventDefault()} onClick={pressPark}><Pause className="size-4" />พักบิล</Button>}
+    {(!cart.lines.length || waiting?.length !== 0) && <Button size="sm" variant="outline" shortcut={cart.lines.length ? undefined : keys.park} onClick={() => { if (!isCovered()) setListing(sale.nextId) }}>ที่พัก{waiting && ` ${waiting.length}`}</Button>}
+  </>
   const serverTime = formatDateTime(new Date(props.set.serverTime).toISOString())
   return (
     <div {...useScanGuard()} className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] min-[60rem]:grid-cols-[minmax(0,1fr)_22rem] min-[60rem]:grid-rows-1">
       <section aria-label="ใส่สินค้า" className="flex min-h-0 min-w-0 flex-col gap-3 p-3 md:p-4">
         <SaleSearch
-          {...sale} input={search} shortcut={keys.search} onMove={move} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
+          {...sale} input={search} shortcut={keys.search} beside={parking} onMove={move} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
           onPick={({ product }, quantity) => {
             goBack()
             // Without a unit the cart refuses it, and says so.
@@ -240,7 +278,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} keys={keys} chosen={chosen} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} /></div>
         {/* Under the bill, so that no button of a line moves when something is told or is over (POS-02/S140). */}
         <p role="status" className="min-h-6 shrink-0 font-semibold wrap-anywhere">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
-        {troubles.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}</div>}
+        {troubles.length + doubts.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}
+          {doubts.map((doubt) => <TroubleNotice key={doubt.id} trouble={doubtWords(doubt)} onClose={() => { keepFocus(); bills.seeDoubt(doubt.id) }} />)}</div>}
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
         {payment === 'paying' && !isPayOpen && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
@@ -268,6 +307,11 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
           {cart.lines.length > 0 && <div className="flex min-w-40 flex-1 flex-col gap-2"><Button variant="action" busy={!!payment} shortcut={onPay && keys.pay} disabledReason={onPay && whyNoPay} onMouseDown={(event) => event.preventDefault()} onClick={pressPay}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button></div>}
         </div>
       </section>
+      {listing !== undefined && (
+        <ParkedDialog bills={bills} rows={waiting} products={set.products} totalOf={sale.totalOf} staffName={nameOfStaff} isOpen={cart.lines.length > 0} onBack={changeBill} focusAfter={() => search.current} onClose={() => setListing(undefined)}>
+          {scannedOver && <Notice kind={scannedOver.kind} title={scannedOver.title}>{scannedOver.text}</Notice>}
+        </ParkedDialog>
+      )}
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
@@ -303,7 +347,7 @@ function FoundLine({ result, isPaying, shortcut, onOpen, ...names }: Names & { r
 }
 
 type Place = NonNullable<Trouble['choices']>['places'][number]
-function TroubleNotice({ trouble: { kind, title, text, choices }, onClose, onPick }: { trouble: Trouble; onClose: () => void; onPick: (code: string, place: Place, quantity: number) => void }) {
+function TroubleNotice({ trouble: { kind, title, text, choices }, onClose, onPick }: { trouble: Omit<Trouble, 'id'>; onClose: () => void; onPick?: (code: string, place: Place, quantity: number) => void }) {
   return (
     <div className="flex shrink-0 items-start gap-1">
       <div className="min-w-0 flex-1"><Notice kind={kind} title={title} actions={choices && (
@@ -311,7 +355,7 @@ function TroubleNotice({ trouble: { kind, title, text, choices }, onClose, onPic
           {choices.places.map((place) => {
             const words = `${nameInSale(place.product)} · ${place.unit.name} · ${formOf(place.product)}`
             return <li key={place.unit.id} className="wrap-anywhere">{place.because.length ? <>{words}: เลือกไม่ได้ {whyNot(place.product, place.because)}</>
-              : <Button variant="outline" className="h-auto! min-h-control py-1.5 text-left whitespace-normal! wrap-anywhere" onClick={() => onPick(choices.code, place, choices.quantity)}>ใส่ {choices.quantity.toLocaleString('en-US')} {words}</Button>}</li>
+              : <Button variant="outline" className="h-auto! min-h-control py-1.5 text-left whitespace-normal! wrap-anywhere" onClick={() => onPick?.(choices.code, place, choices.quantity)}>ใส่ {choices.quantity.toLocaleString('en-US')} {words}</Button>}</li>
           })}
         </ul>
       )}>{text && <p className="wrap-anywhere">{text}</p>}</Notice></div>

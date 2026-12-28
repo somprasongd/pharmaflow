@@ -2,12 +2,12 @@
 
 export const saleActions = {
   search: 'ไปช่องค้นหา', quantity: 'แก้จำนวน', unit: 'เปลี่ยนหน่วย', price: 'แก้ราคาหรือส่วนลดของบรรทัด', remove: 'เอาบรรทัดออก',
-  billDiscount: 'ส่วนลดท้ายบิล', checks: 'ดูผลตรวจของบิล', pay: 'ไปรับเงิน', help: 'ดูคีย์ทั้งหมด',
+  billDiscount: 'ส่วนลดท้ายบิล', checks: 'ดูผลตรวจของบิล', pay: 'ไปรับเงิน', park: 'พักบิล หรือดูบิลที่พักเมื่อบิลว่าง', help: 'ดูคีย์ทั้งหมด',
 }
 export type SaleAction = keyof typeof saleActions
 export type SaleKeys = Readonly<Record<SaleAction, string>>
 export const actions = Object.keys(saleActions) as SaleAction[]
-export const firstKeys: SaleKeys = { search: 'F2', quantity: 'Alt+Q', unit: 'Alt+U', price: 'Alt+P', remove: 'Alt+X', billDiscount: 'Alt+B', checks: 'Alt+C', pay: 'F4', help: 'Alt+K' }
+export const firstKeys: SaleKeys = { search: 'F2', quantity: 'Alt+Q', unit: 'Alt+U', price: 'Alt+P', remove: 'Alt+X', billDiscount: 'Alt+B', checks: 'Alt+C', pay: 'F4', park: 'Alt+H', help: 'Alt+K' }
 
 type Pressed = Pick<KeyboardEvent, 'key' | 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>
 /** By the key itself and not by the letter that comes of it, which is another one on a Thai keyboard. */
@@ -30,7 +30,9 @@ const version = 1
 /** All of them or none: one of these and one of those might be the same key. */
 function read(text: string | null): SaleKeys {
   try {
-    const { v, keys } = JSON.parse(text ?? '') as { v: unknown; keys: SaleKeys }
+    const { v, keys: kept } = JSON.parse(text ?? '') as { v: unknown; keys: Omit<SaleKeys, 'park'> }
+    // What was kept before there was that one still counts, also when it has the first key of that one. There are more of these than other actions.
+    const keys = { park: [...'HJLGNMRTVW'].map((letter) => `Alt+${letter}`).find((name) => !Object.values(kept).includes(name))!, ...kept }
     if (v === version && actions.every((does) => typeof keys[does] === 'string' && !whyNotKey(keys[does], does, keys))) return keys
   } catch { /* Nothing was kept, or it is damaged. */ }
   return firstKeys

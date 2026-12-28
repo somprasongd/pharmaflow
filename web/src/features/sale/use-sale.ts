@@ -7,7 +7,8 @@ import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
 import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount } from '@/local/give'
 import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/noted'
-import type { OpenBills } from '@/local/open-bill'
+import { newKey } from '@/local/new-key'
+import type { OpenBill, OpenBills } from '@/local/open-bill'
 import type { OtherPaid } from '@/local/paid'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
@@ -85,8 +86,9 @@ function settle(now: State, its: Now): State {
   return { ...now, cart: next, approvals, lost, noted, names: news.length ? new Map([...now.names, ...news]) : now.names }
 }
 
-/** What the last press to pay said was of the bill before. */
-const nextBill = (now: State, id: string, its: Now) => settle({ ...now, cart: newCart(id, its), said: null, troubles: now.troubles.filter(({ title }) => title !== notPaying.typing && title !== notPaying.failed) }, its)
+const turnWords = { put: 'พักบิลแล้ว', back: 'เรียกบิลกลับมาแล้ว', swapped: 'เรียกบิลกลับมาแล้ว บิลที่อยู่บนจอพักไว้แทน' }
+/** What the last press to pay said was of the bill before, as was what people confirmed or noted. back: one that waited, in place of an empty one. */
+const nextBill = (now: State, id: string, its: Now, back: OpenBill | null = null, text = '') => settle({ ...now, cart: newCart(id, its), ...back, approvals: [], lost: noLosses, noted: nothingNoted, said: text ? { text, line: null } : null, troubles: now.troubles.filter(({ title }) => title !== notPaying.typing && title !== notPaying.failed) }, its)
 
 /** What this device knows on that day, and the products of the set that nobody can read. Those are not sold, and all others are. */
 function readDay(set: SaleInput['set'], today: string) {
@@ -104,7 +106,9 @@ function begin({ bills, set, billId }: SaleInput, its: Now): State {
 }
 
 export function useSale(input: SaleInput & { bills: OpenBills }) {
-  const { set, shop, person, clock, billId, bills } = input
+  const { set, shop, person, clock, bills } = input
+  const billId = useSyncExternalStore(bills.watch, () => bills.freeId(input.billId))
+  const turn = useSyncExternalStore(bills.watch, bills.turn)
   const look = () => ({ ...clock.now(), set })
   const [time, setTime] = useState(look)
   // New data never counts with an older time.
@@ -115,15 +119,19 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   const [state, act] = useReducer((now: State, next: (now: State) => State) => next(now), null, () => begin(input, around))
   const { cart, names, approvals, onDuty, pins } = state
   const payment = useSyncExternalStore(bills.watch, () => bills.stateOf(cart.id))
-  const [bill, setBill] = useState(billId)
-  if (bill !== billId || (payment === 'sold' && cart.id !== billId)) {
-    setBill(billId)
-    act((now) => nextBill(now, billId, around))
+  const [bill, setBill] = useState({ billId, turn })
+  if (bill.billId !== billId || bill.turn !== turn || (payment === 'sold' && cart.id !== billId)) {
+    setBill({ billId, turn })
+    const isTurn = bill.turn !== turn
+    const back = isTurn ? bills.of(set) : null
+    act((now) => nextBill(now, billId, around, back && 'cart' in back ? back : null, isTurn && turn.how ? turnWords[turn.how] : ''))
   }
 
-  useEffect(() => act((now) => settle(now, around)), [around])
+  useEffect(() => { act((now) => settle(now, around)); bills.ageWaiting(around) }, [around, bills])
   // Its goods are not here any more, also while it waits for the number of the next one.
   if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => nextBill(now, billId, around))
+  // It may have been sold before all of it went out. What comes next is for somebody else, who has to get a bill too.
+  if (!payment && !cart.lines.length && bills.isUnsure(cart.id)) { const next = newKey(); act((now) => nextBill(now, next, around, null, 'เริ่มบิลใหม่แล้ว')) }
   const lookAgain = useEffectEvent(() => setTime(look()))
   // A price may begin and a lot expire while nobody does anything. A browser lets the timer of a hidden page wait.
   useEffect(() => {
@@ -203,9 +211,13 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const troubles = now.troubles.filter(({ title, text }) => title !== gone || (still !== undefined && text === still))
     return troubles.length < now.troubles.length ? { ...now, troubles } : now
   })
+  /** What was said of the bill that was here before. */
+  const closeBefore = (since: number) => act((now) => ({ ...now, troubles: now.troubles.filter(({ id }) => id >= since) }))
   const forBill = (its: Now) => withLotsOf(withState(its, { onDuty, pins }), cart)
   const result = useMemo(() => checkCart(cart, withLotsOf(withState(around, { onDuty, pins }), cart), approvals), [cart, around, approvals, onDuty, pins])
 
+  /** What it would come to now. null: not known. */
+  const totalOf = (its: Cart) => checkCart(its, withLotsOf(around, its)).checked.priced?.totalSatang ?? null
   /** Whoever sells saw these changes. */
   function accept(shown: readonly Change[]) {
     const { refused } = acceptChanges(cart, forBill(around), shown)
@@ -268,6 +280,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, closeOf, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf }
+  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
 }
 export type Sale = ReturnType<typeof useSale>
