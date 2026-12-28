@@ -1,9 +1,9 @@
 import type { Dexie } from 'dexie'
 import type { KeptBill } from './bill'
 
-// Which database of the server the bills of this browser are of (test/scenarios/OFF-01.md, S149 and S151). Its epoch is another one after a
+// Which database of the server the bills of this browser are of (test/scenarios/OFF-01.md, from S149 on). Its epoch is another one after a
 // restore, and also after somebody installed the program anew at the same address, where the shop and the device may have the same numbers.
-// The server does not say which of them it was, so what was sold with another one is not sent.
+// The server does not say which of them it was. But one that was restored knows this browser without anybody signing in, and a new one cannot.
 
 /** outs: how often the sign-in screen came. isOut: since the last set it did, so whose browser this is, and of which server, is not known. */
 interface OriginRow { key: 'origin'; epoch: string | null; outs: number; isOut: boolean }
@@ -30,6 +30,10 @@ export const noteEpoch = (tables: Tables, epoch: string, before: string | undefi
   const known = () => troubleOf(tables).then((because) => (because === 'revoked' || because === 'signed_out' ? tables.server.delete('trouble') : undefined))
   const keep = () => tables.server.put({ key: 'origin', epoch, outs: row?.outs ?? 0, isOut }).then(known)
   if (was === undefined || was === epoch) return keep()
-  // From before bills said it.
-  return tables.bills.filter((b) => b.epoch === undefined).modify({ epoch: was }).then(keep)
+  return tables.bills.filter((b) => (b.epoch ?? was) === was).modify((b) => {
+    b.epoch = row?.isOut ? was : epoch
+    if (row?.isOut) return
+    Object.assign(b, { state: b.state === 'settled' || b.state === 'again' ? 'again' : 'waiting', sentAt: null })
+    for (const each of ['why', 'sentHere', 'tries'] as const) delete b[each]
+  }).then(keep)
 })

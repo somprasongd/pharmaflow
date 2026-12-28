@@ -160,6 +160,15 @@ export function saleStore({ db, inOne, watch }: Store) {
 
     /** The sign-in screen is there. */
     noteOut: () => inOne('rw', [origin.server], async () => noteOut(origin)),
+
+    /** Whenever something changed in the bills and the server has some that the set here may not know. Not at the beginning. */
+    watchSent(tell: () => void) {
+      let isFirst = true
+      return watch(['bills'], () => {
+        if (!isFirst) void inOne('r', [bills], () => bills.where('state').equals('sent').count()).then((n) => { if (typeof n === 'number' && n) tell() })
+        isFirst = false
+      })
+    },
   }
 }
 

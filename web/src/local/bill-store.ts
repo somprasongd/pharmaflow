@@ -44,6 +44,7 @@ export interface Queue {
 }
 
 const longest = 30 * 86_400_000
+const isOver = (then: unknown, now: number) => isWhole(then, 0) && now - then > longest
 const isEvent = (id: string) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
 const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const, because })
 
@@ -132,7 +133,7 @@ export function billStore({ db, inOne, watch }: Store) {
 
     queue: () => inOne('r', ofQueue, async (): Promise<Queue> => {
       const { till, epoch, at, mayGo } = await whose()
-      const [all, known, otherServer, because, some] = await Promise.all([bills.count(), bills.where('state').anyOf(states).count(), epoch ? bills.where('epoch').notEqual(epoch).count() : 0, troubleOf(origin), bills.where('state').anyOf(['waiting', 'stuck']).toArray()])
+      const [all, known, otherServer, because, some] = await Promise.all([bills.count(), bills.where('state').anyOf(states).count(), epoch ? bills.where('epoch').notEqual(epoch).count() : 0, troubleOf(origin), bills.where('state').anyOf(['waiting', 'again', 'stuck']).toArray()])
       const open = some.filter((b) => isBill(b) && isOf(b, epoch))
       const [mine, unreadable] = [open.filter((b) => !till || isSame(b, till)).toSorted(inOrder), all - known + some.filter((b) => !isBill(b)).length]
       const [going, stuck] = [mine.filter((b) => b.state !== 'stuck'), open.filter((b) => b.state === 'stuck')]
@@ -143,10 +144,13 @@ export function billStore({ db, inOne, watch }: Store) {
         needsPeople: stuck.some((b) => !b.isSeen) || unreadable + otherServer + elsewhere > 0 || because === 'revoked',
       }
     }),
-    /** Just before it is sent, as somebody may have signed in as another device, or the server been restored, since queue. */
-    isNext: (bill: KeptBill) => inOne('r', ofQueue, async () => {
+    /** Just before it is sent, as somebody may have signed in as another device, or the server been restored, since queue. One that goes again
+     *  is counted before it goes, as another tab may send it too, and this one may be closed before the answer. */
+    isNext: (bill: KeptBill) => inOne(bill.state === 'again' ? 'rw' : 'r', ofQueue, async () => {
       const [isOurs, now] = [isBillOf(await whose(), bill), await bills.get(bill.id)]
-      return isOurs && now?.state === bill.state && now.epoch === bill.epoch
+      const isNext = isOurs && now?.state === bill.state && now.epoch === bill.epoch
+      if (isNext && bill.state === 'again') await bills.update(bill.id, { tries: (now.tries ?? 0) + 1 })
+      return isNext
     }),
     /** Whether it may be sent once more, though the server has it. */
     isOurs: (bill: KeptBill) => inOne('r', ofQueue, async () => isBillOf(await whose(), bill)),
@@ -156,15 +160,21 @@ export function billStore({ db, inOne, watch }: Store) {
     /** Whenever queue may say something else. */
     watch: (tell: () => void) => watch(['bills', 'sale', 'series', 'server'], tell),
 
-    /** sent: the server has it. waiting: it has to be sent again, as after the server was restored. Bills that were sent more than 30 days before at go now, and no others ever do. at: by the clock of the server, as that of the
-     *  device may be wrong. epoch: when it is not of that one any more, what is told here was said by the server before. */
-    mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'stuck', at: number, { why, epoch }: { why?: Stuck; epoch?: string | undefined } = {}) => inOne('rw', [bills], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' | 'other_server' } | Failed> => {
+    /** sent: the server has it. waiting: it has to be sent again, as after the server was restored. settled: sent, and it was off the lots there
+     *  before, unless it was tried more than once since a restore, as then the server may have it only from one of those. Bills that were sent
+     *  more than 30 days before go now, and no others ever do. at: by the clock of the server. Either clock may be wrong once, so that of this
+     *  device, which nobody has to give, has to say so too. Those of another database than the one of now stay, as nobody knows whether the
+     *  server has them. epoch: when it is not of that one any more, what is told here was said by the server before.
+     *  One that is stuck again after it was not has to be told again. */
+    mark: (who: Till, id: string, state: 'waiting' | 'sent' | 'settled' | 'stuck', at: number, { why, epoch }: { why?: Stuck; epoch?: string | undefined } = {}) => inOne('rw', [bills, origin.server], async (): Promise<{ is: 'marked' } | { is: 'refused'; because: 'no_such_bill' | 'other_till' | 'other_server' } | Failed> => {
       const bill = await bills.get(id)
       if (!bill) return refused('no_such_bill')
       if (!isSame(bill, who)) return refused('other_till')
       if (epoch !== undefined && epoch !== bill.epoch) return refused('other_server')
-      if (state !== 'sent' || bill.state !== 'settled') await bills.update(id, { state, why, sentAt: state === 'sent' ? at : null })
-      await bills.where('state').equals('settled').filter(({ sentAt }) => isWhole(sentAt, 0) && at - sentAt > longest).delete()
+      const [here, from, isSent] = [Date.now(), await originOf(origin), state === 'sent' || state === 'settled']
+      const its = state === 'settled' && (bill.tries ?? 0) > 1 ? 'sent' : state
+      if (its !== 'sent' || bill.state !== 'settled') await bills.update(id, { state: its, why, sentAt: isSent ? at : null, sentHere: isSent ? here : undefined, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
+      if (from && !from.isOut) await bills.where('state').equals('settled').filter((b) => b.epoch === from.epoch && isOver(b.sentAt, at) && isOver(b.sentHere, here)).delete()
       return { is: 'marked' }
     }),
   }
