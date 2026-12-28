@@ -1,0 +1,193 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { act } from 'react'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import type { KeptBill } from '@/local/bill'
+import type { billStore } from '@/local/bill-store'
+import type { PayChannel } from '@/local/sale-data'
+import { every } from '@/local/sale-pull'
+import { openStore } from '@/local/store'
+import { codeOf, people, price, setOf, staffName, thing } from '@/samples/sale'
+import { choose, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
+import { TillPage } from './till-page'
+
+/** What the answer to the next sale waits for. When that fails, no answer comes. */
+const slow = vi.hoisted((): { after?: (() => Promise<void>) | undefined } => ({}))
+vi.mock('@/local/bill-store', async (original) => {
+  const real = await original<{ billStore: typeof billStore }>()
+  return { ...real, billStore: (opened: Parameters<typeof billStore>[0]) => {
+    const its = real.billStore(opened)
+    return { ...its, sell: async (sale: Parameters<typeof its.sell>[0]) => { const sold = await its.sell(sale); await slow.after?.(); return sold } }
+  } }
+})
+
+// The page to pay on in the page to sell on, with a server that is made up. Every name, price and number is too.
+const till = { shopId: 1, deviceId: 1 }
+const way = (promptpayId?: string | null, name = 'พร้อมเพย์หนึ่ง'): PayChannel => ({ name, method: 'promptpay', needsReference: false, promptpayId })
+const [first, second] = ['0800000000', '0800001234']
+const other = way(second, 'พร้อมเพย์สอง')
+let sent: ReturnType<typeof setOf>
+let isAway = false
+/** What the server says from now on. */
+function says(payChannels: PayChannel[], name = 'Demo Alpha (สมมติ)') {
+  const its = setOf([thing(1, name, {}, [price(4_500)])], setOf().lots.slice(0, 1))
+  sent = { ...its, serverTime: Date.now(), settings: { ...its.settings, cashRounding: 0, payChannels } }
+}
+const fetched = vi.fn(async (url: string) => {
+  if (isAway) throw new TypeError('made up')
+  return url === '/api/sale-set' ? new Response(JSON.stringify({ ...sent, productCount: 1, lotCount: 1 })) : url === '/api/bill-series' ? new Response(JSON.stringify({ ...till, series: 'A', isLast: true })) : new Response('{}', { status: url.endsWith('changes') ? 422 : 503 })
+})
+beforeEach(() => {
+  localStorage.clear()
+  slow.after = undefined
+  isAway = false
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('fetch', fetched)
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? ''
+const shows = (check: () => void | Promise<void>) => until(async () => { await act(async () => {}); await check() })
+const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find((each) => each.textContent.startsWith(name))
+const amount = (name = 'พร้อมเพย์หนึ่ง') => find<HTMLInputElement>(`[data-paid][aria-label="${name}"] input`)
+const alt = (n: number) => press(`${n}`, { alt: true, code: `Digit${n}` })
+const codes = () => [...document.querySelectorAll('svg[role=img]')]
+/** Of each code that is shown: what a screen reader says, and what an app of a bank reads. */
+const shown = () => codes().map((svg) => [svg.getAttribute('aria-label'), read(svg)])
+const said = (baht: string, name = 'พร้อมเพย์หนึ่ง') => `QR พร้อมเพย์ ${name} ${baht} บาท`
+const amountIn = (text: unknown) => /5802TH530376454\d\d(\d+\.\d\d)6304/.exec(`${text}`)?.[1]
+
+/** Reads a code from its dots as they are drawn, without repairing any. Of version 5 with correction M, which all here are: two blocks of 43 letters. */
+function read(svg: Element) {
+  const drawn = [...svg.querySelector('path')!.getAttribute('d')!.matchAll(/M(\d+) (\d+)h1v1h-1z/g)].map(([, x, y]) => [Number(x) - 4, Number(y) - 4] as const)
+  const size = Number(svg.getAttribute('viewBox')!.split(' ')[2]) - 8
+  expect([size, drawn.every((at) => at.every((n) => n >= 0 && n < size)), svg.querySelector('rect')!.getAttribute('fill'), svg.querySelector('path')!.getAttribute('fill')]).toEqual([37, true, 'white', 'black'])
+  const dots = new Set(drawn.map(([x, y]) => y * size + x))
+  const bit = (x: number, y: number) => (dots.has(y * size + x) ? 1 : 0)
+  // Next to the first corner: two bits of the correction, then three of the mask, mixed with 10101.
+  const format = [0, 1, 2, 3, 4].reduce((n, x) => n * 2 + bit(x, 8), 0) ^ 0b10101
+  expect(format >> 3).toBe(0) // M
+  const masks = [(x: number, y: number) => (x + y) % 2, (_: number, y: number) => y % 2, (x: number) => x % 3, (x: number, y: number) => (x + y) % 3, (x: number, y: number) => (Math.floor(y / 2) + Math.floor(x / 3)) % 2, (x: number, y: number) => ((x * y) % 2) + ((x * y) % 3), (x: number, y: number) => (((x * y) % 2) + ((x * y) % 3)) % 2, (x: number, y: number) => (((x + y) % 2) + ((x * y) % 3)) % 2]
+  const isFixed = (x: number, y: number) => x === 6 || y === 6 || (x < 9 && y < 9) || (x >= size - 8 && y < 9) || (x < 9 && y >= size - 8) || (Math.abs(x - size + 7) < 3 && Math.abs(y - size + 7) < 3)
+  const bits: number[] = []
+  for (let right = size - 1, isUp = true; right > 0; right -= right === 8 ? 3 : 2, isUp = !isUp) {
+    for (let i = 0; i < size; i++) for (const x of [right, right - 1]) { const y = isUp ? size - 1 - i : i; if (!isFixed(x, y)) bits.push(bit(x, y) ^ (masks[format & 7]!(x, y) ? 0 : 1)) }
+  }
+  const letters = Array.from({ length: 86 }, (_, i) => Number.parseInt(bits.slice(i * 8, i * 8 + 8).join(''), 2))
+  const all = [0, 1].flatMap((block) => letters.filter((_, i) => i % 2 === block)).map((each) => each.toString(2).padStart(8, '0')).join('')
+  expect(all.slice(0, 4)).toBe('0100') // in bytes
+  return Array.from({ length: Number.parseInt(all.slice(4, 12), 2) }, (_, i) => String.fromCharCode(Number.parseInt(all.slice(12 + i * 8, 20 + i * 8), 2))).join('')
+}
+
+/** Scans one for 45.00 and presses F4. */
+async function paying(channels: PayChannel[], mayManageShop = false) {
+  says(channels)
+  await mount(<TillPage {...till} deviceCode="A" person={people[1]!} staffName={staffName} mayManageShop={mayManageShop} />)
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  await shows(async () => { expect(await db.table('numbers').count()).toBe(1); expect(document.body.textContent).toContain('ค้นหาหรือยิง Barcode'); expect(document.body.textContent).not.toContain('ชุดเลขบิล') })
+  await scan(codeOf(1))
+  await press('F4')
+  expect(dialog()).toContain('รับเงินสด')
+  /** The server says something else, and this device has it. */
+  async function hear(next: PayChannel[], name?: string) {
+    says(next, name)
+    const { serverTime } = sent
+    await pass(every)
+    await shows(async () => expect((await db.table('sale').toArray()).some((row) => (row as { serverTime?: number }).serverTime === serverTime)).toBe(true))
+    await act(settled)
+  }
+  return { db, hear, bills: async () => (await db.table<KeptBill>('bills').toArray()).map(({ content }) => content.payments) }
+}
+const isSold = () => shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
+
+test('PAY-02/S21 PAY-02/S28 PAY-02/S29 PAY-02/S30 without the server, choosing the way shows a code that reads as the text for all of the bill, and neither text nor number is kept or logged', async () => {
+  const told = (['log', 'info', 'warn', 'error', 'debug'] as const).map((how) => vi.spyOn(console, how))
+  const { db, bills } = await paying([way(first)])
+  isAway = true
+  fetched.mockClear()
+  expect([codes(), dialog().includes('ดูว่าเงินเข้าจริง')]).toEqual([[], false])
+  await alt(1)
+  const text = '00020101021229370016A000000677010111011300668000000005802TH5303764540545.00630425EC'
+  expect(shown()).toEqual([[said('45.00'), text]])
+  expect(find('[aria-label="QR ของ พร้อมเพย์หนึ่ง"]').textContent).toBe('พร้อมเพย์หนึ่ง45.00พร้อมเพย์ลงท้าย 0000')
+  expect(find('[data-slot=dialog-footer]').textContent).toContain('ดูว่าเงินเข้าจริงแล้วก่อนกดรับเงิน')
+  expect([document.body.innerHTML.includes(first), document.body.innerHTML.includes(text), fetched.mock.calls]).toEqual([false, false, []])
+  await press('Enter')
+  await isSold()
+  expect(await bills()).toMatchObject([[{ method: 'promptpay', channel: 'พร้อมเพย์หนึ่ง', amount: 4_500, confirmedBy: 2 }]])
+  const kept = await Promise.all(db.tables.filter(({ name }) => name !== 'sale').map((each) => each.toArray()))
+  expect(JSON.stringify([kept, { ...localStorage }, told.map(({ mock }) => mock.calls.map(String))])).not.toMatch(/0800000000|66800000000|A000000677/)
+})
+test('PAY-02/S22 the code is for the part of its way and follows what is typed, and with an amount that cannot be there is none', async () => {
+  await paying([way(first)])
+  await alt(1)
+  for (const [typed, baht] of [['20', '20.00'], ['', null], ['20.5', '20.50'], ['0', null], ['7', '7.00'], ['450', null], ['45', '45.00'], ['x', null], ['0.05', '0.05']] as const) {
+    await choose(amount(), typed)
+    expect([typed, shown().map(([label, text]) => [label, amountIn(text)]), dialog().includes('ใส่ยอดของช่องทางนี้ให้ถูกก่อน')]).toEqual([typed, baht ? [[said(baht), baht]] : [], !baht])
+  }
+})
+test('PAY-02/S23 of two ways only one code is shown: of the one that was chosen last, or that somebody asks for, and a way that is no PromptPay changes nothing', async () => {
+  await paying([way(first), other, { name: 'บัตรสมมติ', method: 'card', needsReference: false }])
+  await alt(1)
+  await choose(amount(), '20')
+  await alt(2)
+  expect(shown().map(([label, text]) => [label, amountIn(text)])).toEqual([[said('25.00', other.name), '25.00']])
+  await click(button('แสดง QR ช่องทางนี้')!)
+  expect([shown().map(([label]) => label), document.activeElement === amount()]).toEqual([[said('20.00')], true])
+  await choose(amount(other.name), '5')
+  await alt(3)
+  expect(shown().map(([label]) => label)).toEqual([said('20.00')])
+})
+test.each([['no number', null, true], ['no number', null, false], ['what was kept before there was one', undefined, true], ['no such number', '12345', true]])('PAY-02/S24 with %s (%s) the way works as before without a code, and who may set it hears where: %s', async (_what, promptpayId, mayManageShop) => {
+  const { bills } = await paying([way(promptpayId)], mayManageShop)
+  await alt(1)
+  expect([codes(), dialog().includes('ตั้งได้ที่ “ร้าน เครื่อง และระบบ” หมวดการขาย'), dialog().includes('QR')]).toEqual([[], mayManageShop, mayManageShop])
+  await press('Enter')
+  await isSold()
+  expect(await bills()).toMatchObject([[{ method: 'promptpay', amount: 4_500 }]])
+})
+test('PAY-02/S25 PAY-02/S27 the number changes while the code is shown: the old code goes, and the new one comes when whoever sells asks for it. Other news changes nothing', async () => {
+  const { hear } = await paying([way(first)])
+  await alt(1)
+  const [before] = codes()
+  await hear([way(first), other], 'Demo Beta (สมมติ)')
+  expect([codes()[0] === before, dialog().includes('เพิ่งเปลี่ยน')]).toEqual([true, false])
+  await hear([way(second)])
+  expect([codes(), dialog().includes('เลขพร้อมเพย์เพิ่งเปลี่ยน'), dialog().includes('ดูว่าเงินเข้าบัญชีใด')]).toEqual([[], true, true])
+  await click(button('แสดง QR ของเลขใหม่')!)
+  expect([shown().map(([, text]) => `${text}`.includes('0066800001234')), dialog().includes('ลงท้าย 1234'), dialog().includes('เพิ่งเปลี่ยน'), document.activeElement === amount()]).toEqual([[true], true, false, true])
+  await hear([way(null)])
+  expect([codes(), dialog().includes('เลขพร้อมเพย์ถูกเอาออกแล้ว'), button('แสดง QR ของเลขใหม่')]).toEqual([[], true, undefined])
+})
+test('PAY-02/S25 the number changes before the way is chosen: nobody saw the old code, so the new one is there at once', async () => {
+  const { hear } = await paying([way(first)])
+  await hear([way(second)])
+  await alt(1)
+  expect([shown().map(([, text]) => `${text}`.includes('0066800001234')), dialog().includes('เพิ่งเปลี่ยน')]).toEqual([[true], false])
+})
+test.each([['ended', [other], false], ['got another name', [way(first, 'ชื่อใหม่สมมติ')], false], ['ended before it was chosen', [other], true]])('PAY-02/S26 the way %s: no code, whoever sells hears it, and money that came can still be taken', async (_what, next, isBefore) => {
+  const { hear, bills } = await paying([way(first)])
+  if (!isBefore) await alt(1)
+  await hear(next)
+  if (isBefore) await alt(1)
+  expect([codes(), dialog().includes('ช่องทางนี้เลิกใช้หรือเปลี่ยนชื่อแล้ว')]).toEqual([[], true])
+  await press('Enter')
+  await isSold()
+  expect(await bills()).toMatchObject([[{ channel: 'พร้อมเพย์หนึ่ง', amount: 4_500 }]])
+})
+test('PAY-02/S28 after the press to take the money nobody can scan again, while it is being kept and when no answer came', async () => {
+  await paying([way(first)])
+  await alt(1)
+  let fail = () => {}
+  slow.after = () => new Promise((_, no) => { fail = () => no(new Error('made up')) })
+  await press('Enter')
+  const hidden = [[], true]
+  expect([codes(), dialog().includes('อย่าให้ลูกค้าสแกนซ้ำ')]).toEqual(hidden)
+  await act(settled)
+  await act(async () => fail())
+  await shows(() => expect(dialog()).toContain('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง'))
+  expect([codes(), dialog().includes('อย่าให้ลูกค้าสแกนซ้ำ')]).toEqual(hidden)
+})

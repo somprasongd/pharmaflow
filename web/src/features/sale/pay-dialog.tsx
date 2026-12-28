@@ -11,6 +11,7 @@ import { TextField } from '@/ui/form-fields'
 import { bahtOf, satangOf } from '@/ui/money'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
+import { PromptPayQr } from './pay-qr'
 import { isLikeCard, likelyAmounts, moneyOf, readPaid, waysOf, type NoBill, type TypedPaid } from './pay-words'
 import { personKeys } from './use-keys'
 import type { ToPay } from './use-sale'
@@ -38,6 +39,10 @@ interface PayDialogProps {
   busy: 'busy' | 'long' | undefined
   /** Something was scanned while this is open. */
   isRefused: boolean
+  /** As this device knows them now. Those in bill are of when this was opened, and so the buttons stay where they are. */
+  channelsNow: readonly PayChannel[]
+  /** Whoever is here may set the number of PromptPay. */
+  mayManageShop: boolean
   /** What came in other ways as far as somebody typed it, each time that it is something else. */
   onTyped: (others: readonly OtherPaid[]) => void
   pay: (tendered: number, others: readonly OtherPaid[]) => Promise<void>
@@ -48,12 +53,16 @@ const Rounded = ({ satang }: { satang: number | null }) => <><dt>ปัดเศ
 const rows = 'grid grid-cols-[auto_1fr] items-end gap-x-3 gap-y-1 tabular-nums *:even:text-right'
 
 /** The money for one bill. All of it in cash stands there already, so Enter takes just that. What comes in other ways is put before it, and cash is what is left. */
-export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }: PayDialogProps) {
+export function PayDialog({ bill, noBill, busy, isRefused, channelsNow, mayManageShop, onTyped, pay, back }: PayDialogProps) {
   const [typed, setTyped] = useState<readonly TypedPaid[]>([])
   /** In the field for cash. null: just what is left, whatever that is. */
   const [given, setGiven] = useState<string | null>(null)
   const { total, others, left, cash, tendered, wrongOther, wrong } = readPaid(bill, typed, given)
   const { payChannels, cashRounding } = bill.around
+  /** Whose QR somebody asked for last, by choosing the way or with its button. */
+  const [asked, setAsked] = useState<number>()
+  const ofPromptPay = typed.filter(({ channel }) => channel.method === 'promptpay')
+  const qrOf = (ofPromptPay.find(({ key }) => key === asked) ?? ofPromptPay.at(-1))?.key
   const inCash = cash ? given ?? bahtOf(cash.cashSatang) : ''
   /** The name of the way that a person chose too soon, so that it was not taken. Nothing is paid until that person chooses a way or says how much came in cash: it would be paid as nobody meant to. */
   const [missed, setMissed] = useState<string>()
@@ -102,6 +111,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
     // The second of two presses that somebody meant as one may land on the button to pay.
     wait(channel)
     flushSync(() => {
+      if (channel.method === 'promptpay') setAsked(key)
       if (!last && isAllCash) setGiven(null)
       type([...stay, { key, channel, amount, reference: isInstead && last!.channel === channel ? last!.reference : '' }])
     })
@@ -162,7 +172,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
               <span className="font-display text-amount font-semibold text-link tabular-nums">{bahtOf(cash ? cash.cashSatang : total)}</span>
             </DialogDescription>
             {cash && cashRounding === null && cash.cashSatang % 100 > 0 && <p className="text-sm text-muted-foreground">{UNKNOWN}ว่าร้านปัดเศษเงินสดหรือไม่ จึงไม่ปัด</p>}
-            {typed.map(({ key, channel: { name, needsReference }, amount, reference }) => (
+            {typed.map(({ key, channel, channel: { name, needsReference }, amount, reference }, i) => (
               <div key={key} data-paid={key} role="group" aria-label={name} onKeyDown={onEnter} className="flex flex-col gap-2 rounded-lg border border-border p-3">
                 <div className="flex items-end gap-2">
                   <div className="min-w-0 flex-1 wrap-anywhere"><TextField label={`${name} (บาท)`} inputMode="decimal" autoComplete="off" readOnly={!!busy} value={amount} onChange={(its) => change(key, { amount: its })} onFocus={(event) => event.target.select()} /></div>
@@ -171,9 +181,9 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
                 {needsReference && <TextField data-reference label="เลขอ้างอิง" hint="ห้ามใส่เลขบัตรหรือเลขบัญชี" autoComplete="off" maxLength={longestReference} readOnly={!!busy} value={reference} onChange={(its) => change(key, { reference: its })} />}
                 {isLikeCard(reference) && <Notice kind="warn" title="เลขนี้เหมือนเลขบัตร จึงไม่เก็บ">อย่าใส่เลขบัตร ถ้าเป็นเลขอ้างอิง ใส่แค่ท้ายเลขแทนได้ เช่น 6 ตัวท้าย · รับเงินได้</Notice>}
                 {needsReference && !reference.trim() && <StatusBadge kind="warn">ยังไม่ได้ใส่เลขอ้างอิง รับเงินได้</StatusBadge>}
+                {channel.method === 'promptpay' && <PromptPayQr key={name} channel={channel} now={channelsNow} satang={left < 0 ? null : others[i]!.amount || null} isShown={key === qrOf} isPressed={!!busy || !!noBill} mayManageShop={mayManageShop} onShow={() => { setAsked(key); inputOf(key)?.focus() }} />}
               </div>
             ))}
-            {typed.length > 0 && <p className="text-sm">ดูว่าเงินเข้าจริงแล้วก่อนกดรับเงิน บิลจะบันทึกว่าคุณเป็นคนยืนยัน</p>}
             {cash && <>
               <TextField data-cash label="เงินที่รับ (บาท)" inputMode="decimal" autoComplete="off" readOnly={!!busy} value={inCash} onChange={typeCash} onFocus={(event) => event.target.select()} />
               <div role="group" aria-label="จำนวนที่ใช้บ่อย" className="grid grid-cols-3 gap-2">
@@ -190,6 +200,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
             </p>
           </div>
           <DialogFooter>
+            {typed.length > 0 && <p className="basis-full text-sm">ดูว่าเงินเข้าจริงแล้วก่อนกดรับเงิน บิลจะบันทึกว่าคุณเป็นคนยืนยัน</p>}
             <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังบันทึก…'}</p>
             <Button variant="outline" busy={!!busy} onClick={back}>กลับไปที่บิล</Button>
             {mayPay && <Button type="submit" variant="action" busy={!!busy}>{noBill ? 'ลองอีกครั้ง' : 'รับเงิน'}</Button>}
