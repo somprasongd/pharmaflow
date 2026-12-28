@@ -40,10 +40,11 @@ var (
 const (
 	fileOpened  = "file.opened"
 	fileRemoved = "file.removed" // platform.file_removed writes it
+	fileNotUsed = "file.not_used"
 )
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
-var Sentences = map[string]string{fileOpened: "เปิดดูไฟล์", fileRemoved: "ลบไฟล์ที่ไม่มีแถวใดใช้แล้ว"}
+var Sentences = map[string]string{fileOpened: "เปิดดูไฟล์", fileRemoved: "ลบไฟล์ที่ไม่มีแถวใดใช้แล้ว", fileNotUsed: "ไม่ได้ใช้รูปที่ส่งมา เพราะมีรูปอื่นบันทึกไปก่อน"}
 
 // MostOpen is how many files that are not the picture of a product are in memory at once, from before one is read until it was sent. Reading and decrypting
 // one of 10 MB takes up to some 35 MB for a moment, so all of them stay below about 140 MB.
@@ -99,7 +100,8 @@ func NewShelf(d *db.DB, s *Store) *Shelf {
 // The name is claimed first, then the file is stored, then the row takes the place of the claim. Nobody removes a file
 // with a claim or a row (docs/design/08-tech-stack.md section 11). When something fails, the file stays without a row,
 // and that does no harm: nobody can open it, because Open begins with the row, and nothing can read a prescription,
-// because its key was only here. After any error the caller sends the file again. Compare removes what stays.
+// because its key was only here. After any error the caller sends the file again. Compare removes what stays. After NotUsed
+// nothing of action is saved, but the picture counts as one that was added, and is let go at once.
 func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader, action, reason string, refer func(context.Context, *db.Tx, int64) error) (id int64, err error) {
 	secret, known := sealed[kind]
 	if !known {
@@ -138,11 +140,12 @@ func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader
 	if err != nil {
 		return 0, err
 	}
+	row := filesdb.AddFileParams{Claim: claim, Kind: string(kind), StorageKey: file.Name, Mime: file.MIME, Size: file.Size, EncryptionKey: file.key.Bytes()}
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := audit.Do(ctx, tx, action, reason); err != nil {
 			return err
 		}
-		id, err = filesdb.New(tx).AddFile(ctx, filesdb.AddFileParams{Claim: claim, Kind: string(kind), StorageKey: file.Name, Mime: file.MIME, Size: file.Size, EncryptionKey: file.key.Bytes()})
+		id, err = filesdb.New(tx).AddFile(ctx, row)
 		if err == nil && id == 0 {
 			err = &trouble{why: errLate}
 		}
@@ -151,10 +154,31 @@ func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader
 		}
 		return refer(ctx, tx, id)
 	})
+	if not, is := errors.AsType[NotUsed](err); is {
+		if failed := s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error { return notUsed(ctx, tx, row, not.Has) }); failed != nil {
+			return 0, failed
+		}
+	}
 	if err != nil {
 		return 0, err
 	}
 	return id, nil
+}
+
+// notUsed adds the row of a picture and lets it go. The same picture as the other one was not stored again, so nothing of it stays.
+func notUsed(ctx context.Context, tx *db.Tx, row filesdb.AddFileParams, has int64) error {
+	q := filesdb.New(tx)
+	if same, err := q.SamePicture(ctx, filesdb.SamePictureParams{ID: has, StorageKey: row.StorageKey}); err != nil || same {
+		return err
+	}
+	if err := audit.Do(ctx, tx, fileNotUsed, ""); err != nil {
+		return err
+	}
+	id, err := q.AddFile(ctx, row)
+	if err != nil {
+		return err
+	}
+	return q.DropFile(ctx, id) // 0 when the claim is over: there is no row
 }
 
 // keep stores a file under its claim. One that is not secret can be the file of another row too, so keep looks for it

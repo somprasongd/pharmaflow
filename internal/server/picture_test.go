@@ -185,7 +185,7 @@ func TestSentPictureThroughTheServer(t *testing.T) {
 	const event = "00000000-0000-4000-8000-00000000000"
 	send := func(from *client, event, kind, content string) (int, string) {
 		t.Helper()
-		return f.sendAs(t, from, http.MethodPost, "/api/products/1/picture/send?event="+event, kind, content)
+		return f.sendAs(t, from, http.MethodPost, "/api/products/1/picture/send?version=1&event="+event, kind, content)
 	}
 	for name, c := range map[string]struct {
 		from                 *client
@@ -224,6 +224,18 @@ func TestSentPictureThroughTheServer(t *testing.T) {
 		}
 	}
 	opens("200 200 404 ")
+	if status, text := f.sendAs(t, f.as(helper), http.MethodPost, "/api/products/1/picture/send?event="+event+"1", "image/png", small); status != http.StatusBadRequest {
+		t.Errorf("PRD-01/S89 without the version that was seen: %d %s", status, text)
+	}
+	for _, one := range []struct {
+		from   *client
+		status int
+		number int
+	}{{f.as(helper), 200, 2}, {f.as(boss), 200, 0}, {f.as(0), 401, 0}} {
+		if status, text := f.send(t, one.from, http.MethodGet, "/api/sent-pictures?productId=1", ""); status != one.status || strings.Count(text, `"pictureId":`) != one.number {
+			t.Errorf("PRD-01/S93 %d %s", status, text)
+		}
+	}
 	decide := func(from *client) (int, string) {
 		t.Helper()
 		return f.send(t, from, http.MethodPost, "/api/products/1/picture/decide", `{"isTaken":true,"waitingPictureId":2,"pictureId":0,"version":1}`)

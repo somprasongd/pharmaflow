@@ -201,6 +201,7 @@ var (
 		64: `insert into sale.sale_sent (shop_id, device_id, why, body, parties, has_all_parties) select 1, min(id), 'unreadable', 'x', '{1}', true from org.device where shop_id = 1;`,
 		65: `with picture as (insert into platform.file_object (organization_id, kind, storage_key, mime, size) values (1, 'product_picture', repeat('e', 64), 'image/png', 1) returning id)
 			insert into catalog.sent_picture (organization_id, product_id, file_id, event_id, from_shop, seen_file_id, outcome, ended_at, ended_by, created_by) select 1, p.id, picture.id, gen_random_uuid(), 1, p.picture_file_id, 'declined', now(), 1, 1 from picture, catalog.product p where p.picture_file_id is not null;`,
+		66: `update catalog.product set named_version = 2;`,
 	}
 )
 

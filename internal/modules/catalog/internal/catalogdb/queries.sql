@@ -39,12 +39,13 @@ update catalog.product p set
   dosage_form = sqlc.narg(dosage_form), route = sqlc.narg(route), is_kit = sqlc.arg(is_kit), has_ingredient = sqlc.narg(has_ingredient),
   ingredients_complete = sqlc.arg(ingredients_complete), manufacturer = sqlc.narg(manufacturer), registration_no = sqlc.narg(registration_no),
   picture_to_check = p.picture_to_check or sqlc.arg(renamed)::boolean and p.picture_file_id is not null,
+  named_version = case when sqlc.arg(renamed)::boolean then p.version + 1 else p.named_version end,
   version = p.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where p.id = sqlc.arg(id);
 
 -- name: ReadPicture :one
 -- 0: it has none.
-select coalesce(p.picture_file_id, 0)::bigint as file, p.picture_to_check, p.version from catalog.product p where p.id = sqlc.arg(id);
+select coalesce(p.picture_file_id, 0)::bigint as file, p.picture_to_check, p.version, p.named_version from catalog.product p where p.id = sqlc.arg(id);
 
 -- name: SavePicture :exec
 -- 0: none. to_check: who saves it has not seen what the product is called now. The version stays, so a form that is open can still be saved. So does
@@ -79,6 +80,28 @@ update catalog.sent_picture s set is_renamed = true where s.product_id = sqlc.ar
 -- Whether somebody who may not edit products sees this file: a product has it, or it waits and they sent it.
 select (exists (select from catalog.product p where p.picture_file_id = sqlc.arg(file)::bigint)
   or exists (select from catalog.sent_picture s where s.file_id = sqlc.arg(file)::bigint and s.outcome is null and s.created_by = sqlc.arg(by)::bigint))::boolean;
+
+-- name: ListWaitingPictures :many
+-- Those that somebody sent from this shop, and those of what it sells. The first that came is the first. after: the last of the page before.
+select s.id, s.product_id, s.file_id, s.is_renamed, s.seen_file_id is distinct from p.picture_file_id as is_picture_changed, s.created_at, s.created_by,
+  p.trade_name, p.name_th, p.generic_name, p.strength_text, p.picture_file_id, p.version
+from catalog.sent_picture s join catalog.product p on p.id = s.product_id
+where s.outcome is null and (s.from_shop = sqlc.arg(shop)::bigint or exists (select from catalog.shop_product h where h.shop_id = sqlc.arg(shop)::bigint and h.product_id = s.product_id))
+  and (sqlc.narg(after)::bigint is null or s.id > sqlc.narg(after)::bigint)
+order by s.id limit sqlc.arg(most)::integer;
+
+-- name: ListSentPictures :many
+-- What one person sent from this shop, the last one first. product: only of this one. before: the last of the page before.
+select s.id, s.product_id, s.file_id, coalesce(s.outcome, 'waiting') as outcome, s.created_at, s.ended_at, p.trade_name, p.name_th, p.generic_name, p.strength_text
+from catalog.sent_picture s join catalog.product p on p.id = s.product_id
+where s.created_by = sqlc.arg(by)::bigint and s.from_shop = sqlc.arg(shop)::bigint
+  and (sqlc.narg(product)::bigint is null or s.product_id = sqlc.narg(product)::bigint) and (sqlc.narg(before)::bigint is null or s.id < sqlc.narg(before)::bigint)
+order by s.id desc limit sqlc.arg(most)::integer;
+
+-- name: CountWaitingPictures :one
+-- As ListWaitingPictures.
+select count(*) from catalog.sent_picture s
+where s.outcome is null and (s.from_shop = sqlc.arg(shop)::bigint or exists (select from catalog.shop_product h where h.shop_id = sqlc.arg(shop)::bigint and h.product_id = s.product_id));
 
 -- name: RemoveIngredients :exec
 delete from catalog.product_ingredient i where i.product_id = sqlc.arg(product);
@@ -126,7 +149,7 @@ where case when cardinality(sqlc.arg(words)::text[]) = 0 then true when hit.id i
 -- those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 -- after_place its place then, because a pharmacist may have confirmed it since.
 with x as not materialized (
-  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, p.picture_file_id, s.id is not null as in_shop, s.suspended, s.storage_place,
+  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, p.picture_file_id, p.picture_to_check, p.version, s.id is not null as in_shop, s.suspended, s.storage_place,
     catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
     sqlc.arg(has_strength)::boolean and p.id not in (select unnest(sqlc.arg(same)::bigint[])) as is_other_strength,
     case when starts_with(lower(p.trade_name), lower(sqlc.arg(typed)::text)) or starts_with(lower(p.name_th), lower(sqlc.arg(typed)::text)) then 0
@@ -135,7 +158,7 @@ with x as not materialized (
       + case when p.class_by_label is null then cardinality(sqlc.arg(strictest)::text[]) + 1 else 0 end else 0 end as place
   from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint
 )
-select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.picture_file_id, x.place::integer as place, u.name as base_unit
+select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.picture_file_id, x.picture_to_check, x.version, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where (sqlc.arg(typed)::text = '' or x.id in (select catalog.find_products(sqlc.arg(words)::text[]))
     or x.id in (select unnest(sqlc.arg(same)::bigint[] || sqlc.arg(maybe)::bigint[]))
@@ -220,7 +243,7 @@ from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_u
 -- name: FindBarcode :one
 -- What it is on, and why this shop cannot sell the product. Only the whole number counts.
 select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
-  p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, base.name as base_unit, s.storage_place,
+  p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, p.picture_file_id, p.picture_to_check, p.version, base.name as base_unit, s.storage_place,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
 from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
   join catalog.product_unit base on base.product_id = p.id and base.is_base
@@ -307,7 +330,7 @@ where u.id = any (sqlc.arg(units)::bigint[]);
 select p.id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id for share;
 
 -- name: ListNamesOf :many
-select p.id, p.trade_name, p.strength_text from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id;
+select p.id, p.version, p.trade_name, p.strength_text from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id;
 
 -- name: ListOnShelf :many
 select p.id, p.trade_name, p.strength_text, u.name as base_unit, s.storage_place

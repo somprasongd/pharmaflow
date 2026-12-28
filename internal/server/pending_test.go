@@ -69,6 +69,16 @@ func TestPendingWorkThroughHTTP(t *testing.T) {
 			t.Errorf("SYS-07/S2 the list that %s opens: %d %s", one.Kind, status, body)
 		}
 	}
+	exec(`insert into platform.file_object (organization_id, kind, storage_key, mime, size) values (1, 'product_picture', repeat('a', 64), 'image/png', 1);
+		insert into catalog.sent_picture (organization_id, product_id, file_id, event_id, from_shop, created_by) select 1, 1, id, gen_random_uuid(), 1, 1 from platform.file_object`)
+	sees("PRD-01/S90", pharm, http.StatusOK, "product.waiting 1;product.kind_unknown 1;product.unchecked 3;product.picture_waiting 1;")
+	sees("PRD-01/S90", helper, http.StatusOK, "")
+	for staff, want := range map[int64]int{pharm: http.StatusOK, helper: http.StatusForbidden} {
+		if status, body := c.send(t, c.as(staff), "GET", "/api/waiting-pictures", ""); status != want || strings.Contains(body, `"waitingPictureId":1}`) != (want == http.StatusOK) {
+			t.Errorf("PRD-01/S88 %d gets %d %s", staff, status, body)
+		}
+	}
+	exec("update catalog.sent_picture set outcome = 'declined', ended_at = now(), ended_by = 5")
 	exec("insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'edit-products', false), (1, 1, 'enable-unverified', false)")
 	sees("SYS-07/S5", pharm, http.StatusOK, "")
 	sees("SYS-07/S5", boss, http.StatusOK, "product.kind_unknown 1;topic.needs_pharmacist 1;")
