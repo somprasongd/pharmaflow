@@ -1,6 +1,7 @@
 import { isOnServer, type Queue } from '@/local/bill-store'
 import type { saleClock } from '@/local/clock'
 import type { Held } from '@/local/sale-pull'
+import type { Numbers } from '@/local/series-pull'
 import { formatDateTime } from '@/ui/dates'
 import { UNKNOWN } from '@/ui/unknown'
 
@@ -19,7 +20,7 @@ export function howLong(ms: number) {
 }
 
 type Failure = Extract<Held['pull'] | Held['store'], { is: 'failed' }>['because']
-const failures: Record<Failure, Pick<Told, 'title' | 'text' | 'can'>> = {
+export const failures: Record<Failure, Pick<Told, 'title' | 'text' | 'can'>> = {
   no_room: { title: 'พื้นที่ของเครื่องนี้เต็ม', text: 'ลบไฟล์ที่ไม่ใช้ออกจากเครื่องนี้ อย่าล้างข้อมูลของเบราว์เซอร์', can: 'ask' },
   storage: { title: 'เบราว์เซอร์เก็บข้อมูลในเครื่องนี้ไม่ได้', text: 'ถ้าเปิดแบบไม่ระบุตัวตน ให้เปิดหน้าต่างปกติ ถ้าไม่ใช่ ให้ปิดเบราว์เซอร์แล้วเปิดใหม่', can: 'ask' },
   no_answer: { title: 'ที่เก็บข้อมูลในเครื่องไม่ตอบ', text: 'ปิดแท็บอื่นของโปรแกรมนี้', can: 'ask' },
@@ -54,14 +55,14 @@ export function whyNothing(held: Held): Told {
   return { kind: 'unknown', title: kept ?? 'กำลังดึงข้อมูลขายครั้งแรก', text: `${kept ? 'กำลังดึงข้อมูลของสาขานี้ใหม่' : 'ร้านที่มีสินค้ามากอาจใช้เวลาหลายนาที'} เสร็จแล้วหน้าขายจะเปิดเอง` }
 }
 
-/** What whoever sells should know while the page goes on. isAsked: somebody still has to say that the day is right, so nobody can sell yet. */
-export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'off' | 'moved' | 'peek' | 'bothSaid' | 'silence' | 'wentBack'>, isAsked = false): Told[] {
+/** What whoever sells should know while the page goes on. isStopped: nobody can sell now, such as before somebody said that the day is right. */
+export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'off' | 'moved' | 'peek' | 'bothSaid' | 'silence' | 'wentBack'>, isStopped = false): Told[] {
   const { store, pull, drugPull, set } = held
   const all: Told[] = []
   const warn = (title: string, text: string, can?: Told['can']) => all.push({ kind: 'warn', title, text, can })
   const failed = store?.is === 'failed' ? store : pull?.is === 'failed' ? pull : null
   const isOld = failed?.because === 'newer_page'
-  const [maySell, finish] = [isAsked || isOld ? () => '' : (words = 'ขายต่อได้') => ` ${words}`, isAsked || isOld ? '' : 'จบบิลนี้ก่อน']
+  const [maySell, finish] = [isStopped || isOld ? () => '' : (words = 'ขายต่อได้') => ` ${words}`, isStopped || isOld ? '' : 'จบบิลนี้ก่อน']
 
   const silence = clock.silence()
   const since = silence === null ? `มานานเท่าใด${UNKNOWN}` : `มา ${howLong(silence)}`
@@ -93,6 +94,25 @@ export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'o
   return all
 }
 
+/** Why no bill can be paid here now, though there is a set to sell from, and what to do. null: it can. isOut: see Queue. It asks again by itself. */
+export function whyNoPay({ series, ask }: Numbers, isOut: boolean): Told | null {
+  const why = (title: string, text: string, kind: Told['kind'] = 'block'): Told => ({ kind, title, text })
+  if (isOut) return why('ยังรับเงินไม่ได้ รอข้อมูลขายชุดแรกหลังเข้าใช้ร้าน', 'มีหน้าเข้าใช้ร้านขึ้นที่เบราว์เซอร์นี้ จึงต้องต่อกับเซิร์ฟเวอร์ก่อน เพื่อให้รู้ว่าบิลเป็นของร้านใด ได้ข้อมูลแล้วรับเงินได้เอง ของในตะกร้ายังอยู่')
+  if (series) return null
+  const none = 'ยังรับเงินไม่ได้ เครื่องนี้ยังไม่มีชุดเลขบิล'
+  switch (ask?.is) {
+    case 'failed': { const { title, text, can } = failures[ask.because]; return { ...why(`ยังรับเงินไม่ได้ ${title}`, `โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่: ${text}`), ...(can === 'load' && { can }) } }
+    case 'revoked': return why('ยังรับเงินไม่ได้ เครื่องนี้ถูกเพิกถอนแล้ว', `${inBrowser}ให้เข้าใช้ร้านที่เครื่องนี้ใหม่`)
+    case 'used_up': return why(none, ask.says)
+    case 'signed_out': return why(none, 'เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่ ให้เจ้าของเข้าใช้ร้านก่อน')
+    case 'locked': return why(none, 'เซิร์ฟเวอร์บอกว่าจอล็อกอยู่ ให้ล็อกจอแล้วใส่ PIN ใหม่')
+    case 'may_not_sell': return why(none, 'คนที่ใช้เครื่องอยู่ไม่มีสิทธิ์ขาย ให้คนที่มีสิทธิ์เปิดจอ')
+    case 'no_answer': return why(none, 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์ของร้านอยู่ โปรแกรมจะขอใหม่เอง')
+    case 'server_error': case 'refused': return why(none, 'เซิร์ฟเวอร์ตอบผิดพลาดหรือตอบไม่ตรงกับเครื่องนี้ โปรแกรมจะขอใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน')
+    default: return why('กำลังขอชุดเลขบิล', 'ได้แล้วรับเงินได้เอง', 'unknown')
+  }
+}
+
 export const inBrowser = 'อย่าล้างข้อมูลของเบราว์เซอร์ และแจ้งเจ้าของร้าน'
 /** Nobody can sign in as a device that was revoked, and this browser may not know that it was. */
 export const ifSame = 'ถ้าเครื่องที่ขายบิลยังไม่ถูกเพิกถอน ให้เจ้าของเข้าใช้เบราว์เซอร์นี้เป็นเครื่องนั้น บิลที่รออยู่จึงจะส่งได้ ถ้าถูกเพิกถอนแล้ว บิลจะไม่ถูกส่ง รวมถึงเมื่อกู้เซิร์ฟเวอร์แล้วไม่มีเครื่องนั้นอยู่'
@@ -102,17 +122,18 @@ const billsOf = (its: Queue['stuck'], all: number) => [...its.slice(0, 3).map(({
 const told = (n: number, title: string, text: string, can?: 'seen' | 'left' | 'sent'): Told[] => (n ? [{ kind: 'warn', title: `มีบิล ${count(n)} ใบ${title}`, text, ...(can && { can }) }] : [])
 
 /** Of the bills that are not on the server only those that somebody has to do something about. The others go by themselves. */
-export function queueNotes(queue: Pick<Queue, 'stuck' | 'unreadable' | 'otherServer' | 'left' | 'elsewhere' | 'sentElsewhere'> | undefined): Told[] {
+export function queueNotes(queue: Pick<Queue, 'stuck' | 'unreadable' | 'otherServer' | 'left' | 'elsewhere' | 'sentElsewhere'> | undefined, isStopped = false): Told[] {
   if (!queue) return []
+  const goesOn = isStopped ? '' : 'ขายต่อได้ '
   const { stuck, unreadable, otherServer, left, elsewhere, sentElsewhere } = queue
   const [there, here] = [stuck.filter((b) => isOnServer(b) && !b.isSeen), stuck.filter((b) => !isOnServer(b))]
   const only = here.length + unreadable
   return [
     ...told(only, 'ที่ต้องให้คนดู', `เซิร์ฟเวอร์ยังไม่ได้รับบิลนี้ บิลอยู่ในเบราว์เซอร์นี้เท่านั้น (${billsOf(here, only)}) ${inBrowser}`),
-    ...told(there.length, 'ที่เซิร์ฟเวอร์บันทึกไม่ได้', `เซิร์ฟเวอร์มีบิลนี้แล้ว และรอเจ้าของร้านตรวจ ขายต่อได้ (${billsOf(there, there.length)}) แจ้งเจ้าของร้าน แล้วกดรับทราบ`, 'seen'),
+    ...told(there.length, 'ที่เซิร์ฟเวอร์บันทึกไม่ได้', `เซิร์ฟเวอร์มีบิลนี้แล้ว และรอเจ้าของร้านตรวจ ${goesOn}(${billsOf(there, there.length)}) แจ้งเจ้าของร้าน แล้วกดรับทราบ`, 'seen'),
     ...told(elsewhere, 'ของเครื่องหรือสาขาอื่นที่ยังไม่ได้ส่ง', `บิลเหล่านี้ขายตอนที่เบราว์เซอร์นี้เป็นเครื่องอื่น ${inBrowser} · ${ifSame}`),
-    ...told(sentElsewhere, 'ของเครื่องหรือสาขาอื่นที่เคยส่งแล้วก่อนกู้เซิร์ฟเวอร์', `บางใบอาจไม่อยู่ในไฟล์สำรองที่ใช้กู้ ขายต่อได้ ${inBrowser} แล้วกดรับทราบ`, 'sent'),
+    ...told(sentElsewhere, 'ของเครื่องหรือสาขาอื่นที่เคยส่งแล้วก่อนกู้เซิร์ฟเวอร์', `บางใบอาจไม่อยู่ในไฟล์สำรองที่ใช้กู้ ${goesOn}${inBrowser} แล้วกดรับทราบ`, 'sent'),
     ...told(otherServer, 'จากฐานข้อมูลเดิมของเซิร์ฟเวอร์', `เซิร์ฟเวอร์ใช้ฐานข้อมูลอื่นแล้ว ไม่ทราบว่ากู้คืนหรือติดตั้งใหม่ จึงยังไม่ส่งบิลเหล่านี้ ${inBrowser}`),
-    ...told(left.all, 'ของระบบที่ติดตั้งไว้เดิม', `เซิร์ฟเวอร์นี้ติดตั้งใหม่ ไม่ได้กู้จากระบบเดิม จึงไม่ส่งบิลเหล่านี้เข้ามา บิลยังอยู่ในเบราว์เซอร์นี้ ในนั้นมี ${count(left.unsent)} ใบที่ระบบเดิมยังไม่ได้รับ ขายต่อได้ ${inBrowser} แล้วกดรับทราบ`, 'left'),
+    ...told(left.all, 'ของระบบที่ติดตั้งไว้เดิม', `เซิร์ฟเวอร์นี้ติดตั้งใหม่ ไม่ได้กู้จากระบบเดิม จึงไม่ส่งบิลเหล่านี้เข้ามา บิลยังอยู่ในเบราว์เซอร์นี้ ในนั้นมี ${count(left.unsent)} ใบที่ระบบเดิมยังไม่ได้รับ ${goesOn}${inBrowser} แล้วกดรับทราบ`, 'left'),
   ]
 }

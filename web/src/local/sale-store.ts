@@ -161,6 +161,15 @@ export function saleStore({ db, inOne, watch }: Store) {
     /** The sign-in screen is there. */
     noteOut: () => inOne('rw', [origin.server], async () => noteOut(origin)),
 
+    /** Whenever the sign-in screen came, as in another tab: nothing is sold until the next set. Not at the beginning. */
+    watchOut(tell: () => void) {
+      let isFirst = true
+      return watch(['server'], () => {
+        if (!isFirst) void inOne('r', [origin.server], async () => (await originOf(origin))?.isOut === true).then((isOut) => { if (isOut === true) tell() })
+        isFirst = false
+      })
+    },
+
     /** Whenever something changed in the bills and the server has some that the set here may not know. Not at the beginning. */
     watchSent(tell: () => void) {
       let isFirst = true
