@@ -22,6 +22,8 @@ type GatePanelProps = Names & {
   result: CheckedCart
   /** Somebody accepts these changes, which are the ones on the screen: acceptChanges. Returns its refusal. */
   onAccept: (shown: readonly Change[]) => Refusal | null
+  /** Where the focus goes when it closes. Without it that is where it was before. */
+  focusAfter?: () => HTMLElement | null
   /** Somebody says that what is in hand has not expired, of what is on the screen. pays: and goes on to the payment. False: it was not as it
    *  was shown, and nothing was said. */
   onInDate?: ((shown: CheckedCart, pays: boolean) => boolean) | undefined
@@ -59,7 +61,7 @@ const rest = 700
 const none: readonly Approver[] = []
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = false, isUnsure = false, checkPin, reasons = readyReasons, productName, staffName, onAccept, onInDate, onApprove, onPay, onClose }: GatePanelProps) {
+function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = false, isUnsure = false, checkPin, reasons = readyReasons, productName, staffName, onAccept, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, isMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
@@ -188,7 +190,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
     // The second of two presses that opened it may be beside it.
     <Dialog open onOpenChange={(_, { reason }) => { if (isSettled || reason !== 'outside-press') onClose() }}>
       {/* Chrome puts text that comes without key presses in the field behind that had the caret last. */}
-      <DialogContent startAtTop className="sm:max-w-[38rem]" onBeforeInput={(event) => { if (!(event.target instanceof HTMLInputElement)) event.preventDefault() }}>
+      <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[38rem]" onBeforeInput={(event) => { if (!(event.target instanceof HTMLInputElement)) event.preventDefault() }}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">ตรวจก่อนรับเงิน</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>

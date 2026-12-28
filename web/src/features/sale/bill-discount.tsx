@@ -11,10 +11,10 @@ import { AskNotice, NotYours } from './price-dialog'
 import { askWords, ceilingWords, howWords, noShareWords, overWords, readAmount, refusals, type Amount } from './sale-words'
 import type { Sale } from './use-sale'
 
-interface BillDiscountProps { sale: Sale; staffName: (id: number) => string; search: () => HTMLElement | null }
+interface BillDiscountProps { sale: Sale; shortcut?: string; staffName: (id: number) => string; search: () => HTMLElement | null }
 
 /** The discount at the end of the bill: what it is, what is wrong with it, and the only place to change it or take it out. */
-export function BillDiscountRow({ sale, staffName, search }: BillDiscountProps) {
+export function BillDiscountRow({ sale, shortcut, staffName, search }: BillDiscountProps) {
   const [isOpen, setOpen] = useState(false)
   const { cart: { discount }, result: { checked: { priced }, isSeller }, result, run } = sale
   const off = priced && priced.totalSatang !== null ? offOf(priced.lines) : null
@@ -22,7 +22,7 @@ export function BillDiscountRow({ sale, staffName, search }: BillDiscountProps) 
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {discount && <span className="mr-auto tabular-nums">ท้ายบิล {howWords(discount.how)}{'share' in discount.how && off !== null && ` · ${bahtOf(off)}`}</span>}
-        <Button size="sm" variant="outline" aria-label={discount ? 'แก้ส่วนลดท้ายบิล' : undefined} onClick={() => setOpen(true)}>{discount ? 'แก้' : 'ส่วนลดท้ายบิล'}</Button>
+        <Button size="sm" variant="outline" data-does="billDiscount" shortcut={shortcut} aria-label={discount ? 'แก้ส่วนลดท้ายบิล' : undefined} onClick={() => setOpen(true)}>{discount ? 'แก้' : 'ส่วนลดท้ายบิล'}</Button>
         {discount && <Button size="sm" variant="outline" aria-label="เอาส่วนลดท้ายบิลออก" onClick={() => { search()?.focus(); run('ส่วนลดท้ายบิล', (cart, now) => setBillDiscount(cart, now, null), () => ({ text: 'เอาส่วนลดท้ายบิลออกแล้ว', line: null })) }}>เอาออก</Button>}
       </div>
       {priced?.totalSatang === null && priced.why === 'discount_too_large' && <StatusBadge kind="block">{priced.mostSatang ? `ส่วนลดท้ายบิลมากเกินไป ลดได้มากสุด ${bahtOf(priced.mostSatang)}` : 'บิลนี้ไม่มีรายการที่ลดท้ายบิลได้ เอาส่วนลดออกก่อน'}</StatusBadge>}

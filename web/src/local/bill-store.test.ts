@@ -12,6 +12,7 @@ import { onDay, type ProductInShop, type SaleChange, type SaleSet } from './sale
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
 import { openStore, versions } from './store'
+import { unlockStore } from './unlock-store'
 
 // Every name and number here is made up.
 const day = 86_400_000
@@ -126,6 +127,22 @@ test('OFF-01/S90 what was checked before the shop changed one of these products 
   const shop = { ...file.bill.shop, phone: '000' }
   await page.take({ position: 20, shop, products: [{ ...other, cannotSellBecause: ['stopped'], units: [] }, its], lots: [lot(2, 2, 25), lot(4, 2, 5)] })
   expect(await page.bills.sell(it)).toMatchObject({ is: 'sold', isAgain: false, bill: { no: no(1), content: { total: 1200, shop } } })
+})
+
+test('OFF-01/S229 bills and locks share one order, also in two tabs at once, and no number of a bill is left out', async () => {
+  const page = await ready()
+  const { noteLock } = unlockStore(openStore({ name: page.name }))
+  expect(await noteLock()).toBe(true)
+  await soldBill(page, 1)
+  const its = await Promise.all([2, 3, 4].map((n) => ready2pay(page, n)))
+  expect((await Promise.all(its.flatMap((it) => [page.bills.sell(it), noteLock()]))).map((is) => (typeof is === 'object' ? is.is : is))).toEqual(['sold', true, 'sold', true, 'sold', true])
+  const locks = (await page.db.table<{ seq: number }>('events').toArray()).map(({ seq }) => seq)
+  expect((await numbers(page)).map(([, each]) => each)).toEqual([1, 2, 3, 4].map((n) => no(n)))
+  expect([...(await numbers(page)).map(([seq]) => seq as number), ...locks].toSorted((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+  await page.db.table('bills').clear()
+  await page.db.table('events').filter(({ seq }) => seq !== Math.max(...locks)).delete()
+  await page.db.table('numbers').toCollection().modify({ seq: 5 })
+  expect(await sell(page, 5)).toEqual({ is: 'refused', because: 'number_unknown' })
 })
 
 test('OFF-01/S91 OFF-01/S92 two tabs at once get numbers one after the other, and the same bill only one', async () => {

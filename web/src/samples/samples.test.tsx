@@ -63,6 +63,7 @@ const looks: Look[] = [
   look(Button, 'off, with the reason', (props) => !!props.disabledReason),
   look(Button, 'busy', (props) => !!props.busy),
   look(IconButton, 'on the page', (props) => !props.onBar),
+  look(IconButton, 'with a key', (props) => !!props.shortcut),
   look(IconButton, 'on the bar', (props) => !!props.onBar),
   ...all<ComponentProps<typeof Notice>['kind']>({ block: true, warn: true, unknown: true }).map((kind) => look(Notice, kind, (props) => props.kind === kind)),
   look(Notice, 'with a button', (props) => !!props.actions),
