@@ -41,8 +41,7 @@ func Prepare(ctx context.Context, url, name string) error {
 	if err != nil {
 		return err
 	}
-	rows, _ := conn.Query(ctx, others) // CollectRows gives the error
-	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	found, err := ask(ctx, conn, others)
 	if err := errors.Join(err, conn.Close(ctx)); err != nil {
 		return err
 	}
