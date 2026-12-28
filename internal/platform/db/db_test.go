@@ -195,6 +195,7 @@ var (
 			insert into sale.sale_priced (shop_id, sale_id, line_id, total, discount) select 1, sale_id, id, 1, 0 from sale.sale_line order by id desc limit 1;`,
 		61: `with picture as (insert into platform.file_object (organization_id, kind, storage_key, mime, size) values (1, 'product_picture', repeat('f', 64), 'image/png', 1) returning id)
 			update catalog.product p set picture_file_id = picture.id from picture where p.id = (select min(id) from catalog.product);`,
+		62: `update catalog.product set picture_to_check = true where picture_file_id is not null;`,
 	}
 )
 

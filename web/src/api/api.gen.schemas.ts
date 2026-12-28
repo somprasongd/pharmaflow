@@ -1421,13 +1421,29 @@ export interface Product {
      * @nullable
      */
   pictureId: number | null;
+  /** The name or the strength changed after the picture was put there, and nobody has looked since. Ask whether it still shows the product */
+  pictureToCheck: boolean;
   /** What this shop does with it. Null when it does not sell it */
   shop: ProductInShop | null;
+}
+
+export interface PictureSaved {
+  /** The number of the picture that was sent */
+  pictureId: number;
+  /** true: somebody saved the product after the page read it. Read it again, and ask whether the picture shows it */
+  pictureToCheck: boolean;
 }
 
 export interface PictureSeen {
   /** The picture that the page shows */
   pictureId: number;
+}
+
+export interface PictureKept {
+  /** The picture that the page shows */
+  pictureId: number;
+  /** Of Product: the name and strength that the page shows */
+  version: number;
 }
 
 export interface ProductInShopSave {
@@ -2930,6 +2946,8 @@ export type ListProductsParams = {
   status?: ProductStatus;
   /** true: only what no pharmacist has checked as it is now, first those whose sources differ about the legal class, and in each part the strictest first */
   unchecked?: boolean;
+  /** true: only what has no picture yet */
+  noPicture?: boolean;
   /**
    * next of the answer before, with the same filters
    * @maxLength 30
@@ -2953,6 +2971,8 @@ export type ListProductsToReceiveParams = {
 export type ChangeProductPictureParams = {
   /** The pictureId that the page shows, or 0 when there is none */
   replaces: number;
+  /** Of Product: the name and strength that the page shows. When it is another one now the picture is saved all the same, and pictureToCheck is true until somebody who read the product again says that it fits, with picture/keep */
+  version: number;
 };
 
 export type ListPriceChangesParams = {

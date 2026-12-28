@@ -45,30 +45,47 @@ const (
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
 var Sentences = map[string]string{fileOpened: "เปิดดูไฟล์", fileRemoved: "ลบไฟล์ที่ไม่มีแถวใดใช้แล้ว"}
 
-// MostOpen is how many files are in memory at once, from before one is read until it was sent. Reading and decrypting
+// MostOpen is how many files that are not the picture of a product are in memory at once, from before one is read until it was sent. Reading and decrypting
 // one of 10 MB takes up to some 35 MB for a moment, so all of them stay below about 140 MB.
 const MostOpen = 4
 
 // MostStored is how many files are being added at once, for the same reason. Each may wait minutes for a slow storage.
 const MostStored = 2
 
+// The pictures of products have places of their own, because a list loads many of them at once and that may not keep any
+// other file waiting. One is at most 1 MB (limitsOf) and takes up to some 3.5 MB, so all of these add about 35 MB.
+const (
+	MostPicturesOpen   = 8
+	MostPicturesStored = 2
+)
+
+// places says how many files may be in memory.
+type places struct {
+	open   chan struct{} // has one for each file from before it is read until it was sent
+	adding chan struct{} // and one for each that is being added
+}
+
+func placesFor(open, adding int) places {
+	return places{make(chan struct{}, open), make(chan struct{}, adding)}
+}
+
 // Shelf keeps each file together with its row. It is the only way for the program to keep or open one: nothing else
 // calls Open or OpenSecret of a Store, and only tests call Put and PutSecret, because Add needs the name before it stores.
 type Shelf struct {
-	db     *db.DB
-	store  *Store
-	open   chan struct{} // has one for each file in memory
-	adding chan struct{} // and one for each that is being added
-	wait   time.Duration // for a place in either
-	limit  time.Duration // for storing one file: 10 MB at the slowest line that section 11 allows, twice
-	check  time.Duration // for looking whether it is still there
-	going  time.Duration // for removing one, far below the hour of its claim
-	again  time.Duration // before the comparison asks again for a file that is missing or damaged
-	pause  time.Duration // for one part of the comparison
+	db       *db.DB
+	store    *Store
+	pictures places        // of products
+	others   places        // of every other kind
+	wait     time.Duration // for a place in one of them
+	limit    time.Duration // for storing one file: 10 MB at the slowest line that section 11 allows, twice
+	check    time.Duration // for looking whether it is still there
+	going    time.Duration // for removing one, far below the hour of its claim
+	again    time.Duration // before the comparison asks again for a file that is missing or damaged
+	pause    time.Duration // for one part of the comparison
 }
 
 func NewShelf(d *db.DB, s *Store) *Shelf {
-	return &Shelf{db: d, store: s, open: make(chan struct{}, MostOpen), adding: make(chan struct{}, MostStored),
+	return &Shelf{db: d, store: s, pictures: placesFor(MostPicturesOpen, MostPicturesStored), others: placesFor(MostOpen, MostStored),
 		wait: 3 * time.Second, limit: 5 * time.Minute, check: 5 * time.Second,
 		going: 10 * time.Minute, again: 10 * time.Second, pause: 45 * time.Minute}
 }
@@ -94,7 +111,7 @@ func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader
 	if err := audit.Check(action, reason); err != nil { // audit.Do would say it only after the file is stored
 		return 0, err
 	}
-	leave, err := s.enter(ctx, s.adding)
+	leave, err := s.enter(ctx, s.placesOf(kind).adding)
 	if err != nil {
 		return 0, err
 	}
@@ -193,6 +210,13 @@ func (s *Shelf) remove(ctx context.Context, name string) (removed bool, err erro
 	return err == nil, err
 }
 
+func (s *Shelf) placesOf(kind Kind) places {
+	if kind == ProductPicture {
+		return s.pictures
+	}
+	return s.others
+}
+
 // enter waits a moment for one of the places. Leave gives it back, and more than once does no harm.
 func (s *Shelf) enter(ctx context.Context, places chan struct{}) (leave func(), err error) {
 	select {
@@ -225,7 +249,7 @@ func (s *Shelf) Open(ctx context.Context, who db.Actor, kind Kind, id int64) (fi
 	if !known {
 		return nil, ErrNone
 	}
-	leave, err := s.enter(ctx, s.open)
+	leave, err := s.enter(ctx, s.placesOf(kind).open)
 	if err != nil {
 		return nil, err
 	}
