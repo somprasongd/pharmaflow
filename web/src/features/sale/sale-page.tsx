@@ -232,18 +232,23 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {!payment && hasDrug && <Notice kind="block" title="บิลที่มียาหรือสมุนไพรยังขายไม่ได้">ยังตรวจยาได้ไม่ครบ เอาออกแล้วขายต่อได้</Notice>}
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
-        <div className="flex items-center justify-between gap-2">
+        {/* On a narrow page the line over it says the same time, and the bill needs the room (POS-02/S145). */}
+        <div className={`flex items-center justify-between gap-2 ${around.products.size ? 'max-md:hidden' : ''}`}>
           <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
           <Button size="sm" variant="ghost" className="max-md:hidden pointer-coarse:hidden" shortcut={keys.help} onClick={() => setShowingKeys(true)}>คีย์ลัด</Button>
         </div>
-        {cart.lines.length > 0 && <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />}
-        {cart.lines.length > 0 && <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />}
-        <div className="flex flex-wrap items-end justify-between gap-x-3" role="status" aria-label="ต้องชำระ">
-          <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
-          <span className="ml-auto font-display text-amount font-semibold text-link tabular-nums">{amountOf(total)}</span>
+        {cart.lines.length > 0 && <div className={beside}>
+          <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />
+          <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />
+        </div>}
+        <div className={beside}>
+          <div className="flex flex-wrap items-end justify-between gap-x-3 max-[60rem]:flex-col max-[60rem]:items-start" role="status" aria-label="ต้องชำระ">
+            <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
+            <span className="font-display text-amount min-[60rem]:ml-auto font-semibold text-link tabular-nums">{amountOf(total)}</span>
+          </div>
+          {/* The field that somebody types in keeps the focus until the click, so that pressPay hears what comes of it. */}
+          {cart.lines.length > 0 && <div className="flex min-w-40 flex-1 flex-col gap-2"><Button variant="action" busy={!!payment} shortcut={onPay && keys.pay} disabledReason={onPay && whyNoPay} onMouseDown={(event) => event.preventDefault()} onClick={pressPay}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button></div>}
         </div>
-        {/* The field that somebody types in keeps the focus until the click, so that pressPay hears what comes of it. */}
-        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} shortcut={onPay && keys.pay} disabledReason={onPay && whyNoPay} onMouseDown={(event) => event.preventDefault()} onClick={pressPay}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
       </section>
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
@@ -256,6 +261,9 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   )
 }
 
+/** One beside the other as long as both fit, on a page that is narrow. */
+const beside = 'flex flex-col gap-2 max-[60rem]:flex-row max-[60rem]:flex-wrap max-[60rem]:items-end'
+
 /** What the panel would say, in short. This device does not have the ceiling of a seller who is not here, so then nothing is said of that. As high when that is nothing, so that nothing beside it moves. On a narrow page the end of it is
  *  cut off: the warnings are first, and what nobody could check is last. isPaying: nothing of the bill may change, nor be confirmed. */
 function FoundLine({ result, isPaying, shortcut, onOpen, ...names }: Names & { result: CheckedCart; isPaying: boolean; shortcut: string; onOpen: () => void }) {
@@ -263,7 +271,7 @@ function FoundLine({ result, isPaying, shortcut, onOpen, ...names }: Names & { r
   const count = (isIn: (group: Item['group']) => boolean) => countsOf(items.filter(({ group }) => isIn(group)))
   const words = [count((g) => g === 'warning'), count((g) => g !== 'warning' && g !== 'unknown'), result.isSeller && result.listed.length ? 'ส่วนลดจะลงรายการให้เจ้าของดู' : '', count((g) => g === 'unknown')].filter(Boolean).join(' · ')
   return (
-    <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm shrink-0 items-center justify-between gap-2 text-sm">
+    <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm min-w-0 shrink-0 grow items-center justify-between gap-2 text-sm max-[60rem]:shrink">
       <span className="min-w-0 truncate">{words || 'ไม่พบคำเตือนจากข้อมูลที่มี'}</span>
       {words && <Button size="sm" variant="outline" data-does="checks" shortcut={shortcut} aria-label="ดูผลตรวจของบิล" busy={isPaying} onClick={onOpen}>ดู</Button>}
     </div>

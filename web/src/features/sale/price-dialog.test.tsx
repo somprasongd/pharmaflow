@@ -371,7 +371,7 @@ test('POS-02/S134 an amount off that cannot be shared is said as what it comes t
   for (let n = 0; n < 3; n++) await scan(codeOf(1))
   await open()
   await choose(off(), '20')
-  expect(dialog()).toContain('ลดไป19.98 ไม่ครบ 20.00 เพราะหารไม่ลงตัว')
+  expect(dialog()).toContain('ลดไป19.98ไม่ครบ 20.00เพราะหารไม่ลงตัว')
   await use()
   const words = 'ลดจริง 19.98 ทั้งบรรทัด ไม่ครบ 20.00 เพราะหารไม่ลงตัว'
   expect([total(), line().includes(words), text().split(words).length, text().includes('ลด 20.00')]).toEqual(['115.02', true, 3, false])

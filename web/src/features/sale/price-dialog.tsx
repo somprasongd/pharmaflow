@@ -125,5 +125,5 @@ export function NotYours(its: { title: string; description?: string; focusAfter:
 /** Less or more than normal, when that is known. asked: what somebody wants off the line, which it may not come to. */
 function ChangeOf({ line, asked }: { asked: number | null; line: { totalSatang: number; normal: { totalSatang: number | null } } }) {
   const more = line.totalSatang - (line.normal.totalSatang ?? line.totalSatang)
-  return more === 0 ? null : <><dt>{more < 0 ? 'ลดไป' : 'แพงขึ้น'}</dt><dd>{bahtOf(Math.abs(more))}{asked !== null && asked !== -more && ` ไม่ครบ ${bahtOf(asked)} เพราะหารไม่ลงตัว`}</dd></>
+  return more === 0 ? null : <><dt>{more < 0 ? 'ลดไป' : 'แพงขึ้น'}</dt><dd>{bahtOf(Math.abs(more))}</dd>{asked !== null && asked !== -more && <><dt>ไม่ครบ {bahtOf(asked)}</dt><dd>เพราะหารไม่ลงตัว</dd></>}</>
 }
