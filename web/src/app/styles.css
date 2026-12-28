@@ -19,6 +19,12 @@
 .paper {
   display: none;
 }
+/* What goes on paper, shown on the screen before it does. */
+.paper-preview {
+  color-scheme: light;
+  background: Canvas;
+  color: CanvasText;
+}
 @media print {
   body:has(> .paper) > :not(.paper) {
     display: none;

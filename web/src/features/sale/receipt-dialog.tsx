@@ -106,7 +106,7 @@ function Printing({ bill, receipt, isFirst, children }: { bill: KeptBill; receip
           {Object.entries(sizes).map(([its, { name: words }]) => <RadioGroupItem key={its} value={its}>{words}</RadioGroupItem>)}
         </RadioGroup>
         <div tabIndex={0} role="region" aria-label={`ตัวอย่างใบเสร็จ ${name}`} className="max-h-[50dvh] min-h-40 overflow-auto rounded-md border border-border bg-muted p-3">
-          <div className={`mx-auto w-fit ${size === 'a4' ? '[zoom:.38] sm:[zoom:.6]' : ''}`}><div ref={sheet} style={inside} className="scheme-light bg-[Canvas] text-[CanvasText]"><Sheet receipt={receipt} isCopy={isCopy} /></div></div>
+          <div className={`mx-auto w-fit ${size === 'a4' ? '[zoom:.38] sm:[zoom:.6]' : ''}`}><div ref={sheet} style={inside} className="paper-preview"><Sheet receipt={receipt} isCopy={isCopy} /></div></div>
         </div>
       </div>
       <DialogFooter>
