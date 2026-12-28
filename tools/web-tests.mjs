@@ -2,7 +2,7 @@
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bin, Refused, root as here, run } from './run.mjs'
+import { bin, Refused, root as here, run, testZone } from './run.mjs'
 
 export const isWebTest = (f) => /^(web|design-system|packages)\/.*\.(test|spec)\.[cm]?[jt]sx?$/.test(f)
 export const unstable = 'เคยไม่ผ่านทั้งที่ไม่มีไฟล์ใดเปลี่ยน การทดสอบอาจไม่นิ่ง หรือตอนนั้นเครื่องไม่พร้อม'
@@ -30,7 +30,7 @@ export const vitestRun = () => [bin('vitest'), 'run', '--fsModuleCache=false']
 // Vitest looks at who runs it. Outside CI it lets test.only hide the other tests and writes a snapshot that
 // is missing, and for an AI it writes no colour. The gate runs it as on GitHub, always without colour. Its
 // setting for snapshots counts for more than CI does.
-export const sameForAll = { CI: 'true', NO_COLOR: '1', FORCE_COLOR: undefined, UPDATE_SNAPSHOT: undefined }
+export const sameForAll = { CI: 'true', NO_COLOR: '1', FORCE_COLOR: undefined, UPDATE_SNAPSHOT: undefined, ...testZone }
 
 export async function realVitest(at, tests) {
   // Vitest finds and names files by where they really are, so a link in the path would match none of them.
