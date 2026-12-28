@@ -32,6 +32,8 @@ export interface SalePageProps extends SaleInput {
    *  again. Missing: there is no such page yet, and the bill is only checked.
    *  Its buttons wait a moment (usePaused): a second press meant for this page may land on them. */
   onPay?: ((bill: Payment) => Promise<Paid>) | undefined
+  /** Looks whether a bill was sold that nobody knows of, and shows it then (tellFound in open-bill.ts). isHere: whether this page still wants to hear it. */
+  onUnsure?: (id: string, isHere: () => boolean) => Promise<void>
   /** Why nothing can be paid here now, whatever is in the bill. */
   whyNoPay?: string | undefined
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
@@ -41,7 +43,7 @@ export interface SalePageProps extends SaleInput {
 const waits = 'ยังไม่ได้เปิดหน้ารับเงิน เพราะยังไม่ได้ใช้ค่าในกล่องนี้'
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onUnsure, whyNoPay, onRefusedScan, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -54,6 +56,16 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
 
   /** moved: it was opened by a press to pay, and the bill was not as the page had shown it. */
   const [checking, setChecking] = useState<'asked' | 'moved' | null>(null)
+  const isUnsure = bills.isUnsure(cart.id)
+  // What is on the panel may be a price of after the sale.
+  const look = useEffectEvent((id: string, isHere: () => boolean) => { void onUnsure?.(id, isHere) })
+  useEffect(() => {
+    if (!checking || !isUnsure) return
+    let isHere = true
+    look(cart.id, () => isHere)
+    return () => { isHere = false }
+  }, [checking, isUnsure, cart.id])
+  if (checking && payment === 'sold') setChecking(null)
   // A dialog says so itself, also one that is not of this page.
   const isCovered = () => !!checking || !!payment || !!document.querySelector('[role=dialog]')
   function refuseScan(before?: string) { sale.refuseScan(before); onRefusedScan?.() }
@@ -124,12 +136,12 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
     addEventListener('keydown', press)
     return () => removeEventListener('keydown', press)
   }, [])
-  const tellLost = useEffectEvent((lines: number, isUnsure: boolean) => (isUnsure ? onGone?.(lines, true) : onGone?.(lines)))
-  const { shopId, deviceId } = set
+  const tellLost = useEffectEvent((lines: number, isDoubt: boolean) => (isDoubt ? onGone?.(lines, true) : onGone?.(lines)))
+  const { shopId, deviceId, installation, deviceAddedAt } = set
   useEffect(() => {
-    const gone = bills.keep({ shopId, deviceId }, { cart, names })
+    const gone = bills.keep({ shopId, deviceId, installation, deviceAddedAt }, { cart, names })
     if (gone.lines) tellLost(gone.lines, gone.isUnsure)
-  }, [bills, shopId, deviceId, cart, names])
+  }, [bills, shopId, deviceId, installation, deviceAddedAt, cart, names])
   const tellLines = useEffectEvent((lines: number) => onLines?.(lines))
   const { length } = cart.lines
   useEffect(() => { tellLines(length); return () => tellLines(0) }, [length])
@@ -177,7 +189,7 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
       </section>
       {checking && (
         <GatePanel
-          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} isMoved={checking === 'moved'} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
+          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} isMoved={checking === 'moved'} isUnsure={isUnsure} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
           onAccept={sale.accept} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)}
         />
       )}

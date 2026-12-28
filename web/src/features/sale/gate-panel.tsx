@@ -35,6 +35,8 @@ type GatePanelProps = Names & {
   fresh?: readonly Finding[]
   /** Somebody pressed to pay, and it was not as the page had shown it any more. */
   isMoved?: boolean
+  /** A payment of this bill was begun, and nobody knows how that ended. */
+  isUnsure?: boolean
   /** Missing: nobody can confirm anything here. */
   checkPin?: CheckPin | undefined
   /** The PIN of this person was right, for what is on the screen: approveAs. */
@@ -57,7 +59,7 @@ const rest = 700
 const none: readonly Approver[] = []
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = false, checkPin, reasons = readyReasons, productName, staffName, onAccept, onInDate, onApprove, onPay, onClose }: GatePanelProps) {
+function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = false, isUnsure = false, checkPin, reasons = readyReasons, productName, staffName, onAccept, onInDate, onApprove, onPay, onClose }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, isMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
@@ -154,8 +156,9 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
   /** One press says it and pays. */
   const paysInDate = shown.mayPayInDate && !!onInDate && !!onPay
   const inHand = onInDate ? inHandOf(shown, productName) : []
-  const moved = then.isMoved ? [{ title: 'ราคา Lot หรือผลตรวจเปลี่ยนตอนที่กดไปรับเงิน', text: 'บิลนี้ยังไม่ได้ขาย ดูยอดและรายการข้างล่างก่อนรับเงิน' }] : []
-  const said = asked ? [] : [...moved, ...(told && (isWaiting || mayApprove) ? [told] : before)]
+  const moved = then.isMoved ? [{ title: 'ราคา Lot หรือผลตรวจเปลี่ยนตอนที่กดไปรับเงิน', text: `${isUnsure ? '' : 'บิลนี้ยังไม่ได้ขาย '}ดูยอดและรายการข้างล่างก่อนรับเงิน` }] : []
+  const unknown = isUnsure ? [{ title: 'ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง', text: 'ดูก่อนว่ารับเงินจากลูกค้าแล้วหรือยัง ถ้ารับแล้วอย่ารับซ้ำ' }] : []
+  const said = asked ? [] : [...unknown, ...moved, ...(told && (isWaiting || mayApprove) ? [told] : before)]
   const summary = [shown.mayPay ? 'รับเงินได้' : paysInDate ? 'รับเงินได้เมื่อยืนยันของในมือ' : 'ยังรับเงินไม่ได้', ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null
 

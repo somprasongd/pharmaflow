@@ -500,6 +500,12 @@ test.each(Object.entries(goes).flatMap(([what, go]) => Object.entries(doubts).ma
   expect(text()).not.toContain('ยังไม่ได้ขาย')
 })
 test('PAY-01/S17 whoever loads an old page again is not told that the goods were not sold when nobody knows', async () => {
+  // The cart is on this page alone, so it is asked about at all.
+  const real = IDBObjectStore.prototype.put
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...its: Parameters<typeof real>) {
+    if (this.name === 'carts') throw new DOMException('', 'QuotaExceededError')
+    return real.apply(this, its)
+  })
   await doubts['no answer']()
   await act(async () => { indexedDB.open('pharmaflow', 1000); await settled() })
   await see('จบการขายที่หน้านี้ไม่ได้')
@@ -553,4 +559,40 @@ test('PAY-01/S24 F4 over a price that nobody took yet says so there, and words l
   await choose(find<HTMLInputElement>('[role=combobox]'), 'zz')
   await press('F4')
   expect([dialog().includes('รับเงินสด'), money().value, text()!.includes('ยังไม่ได้เปิดหน้ารับเงิน')]).toEqual([true, '40.00', false])
+})
+
+/** No answer came to the payment, and then everything costs more. Whoever sells presses again, on the page to pay on or after going back to the bill. */
+async function dearerSince(when: keyof typeof slow, isBack: boolean) {
+  const page = await paying()
+  slow[when] = async () => { throw new Error('made up') }
+  await press('Enter')
+  await shows(() => expect(dialog()).toContain(unknown))
+  if (isBack) await click(button('กลับไปที่บิล'))
+  await act(async () => { await page.sale.take(set(costs(price(6_000))), (await page.sale.asking()) as Asked) })
+  await shows(() => expect(total()).toBe('60.00'))
+  await (isBack ? press('F4') : click(button('ลองอีกครั้ง')))
+  return page
+}
+test.each([[false], [true]])('PAY-01/S6 a bill that was kept without an answer is shown as sold when its price changed before the next press, after going back: %s', async (isBack) => {
+  const { kept } = await dearerSince('after', isBack)
+  await isSold()
+  for (const words of ['บิลนี้ขายไปแล้วก่อนหน้านี้', 'ไม่ได้ขายซ้ำ', 'ยอด45.00']) expect(dialog()).toContain(words)
+  expect([total(), text().includes('ตรวจก่อนรับเงิน'), text().includes('ยังไม่ได้ขาย')]).toEqual(['0.00', false, false])
+  await press('Enter')
+  await scan(code)
+  await press('F4')
+  expect([(await kept()).length, dialog().includes('รับเงินสด')]).toEqual([1, true])
+})
+test.each([[false], [true]])('PAY-01/S6 one that is not there is not said to be unsold when its price changed, and is sold once, after going back: %s', async (isBack) => {
+  const { kept } = await dearerSince('before', isBack)
+  await shows(() => expect(dialog()).toContain('ตรวจก่อนรับเงิน'))
+  await act(settled)
+  expect([dialog().includes(unknown), text().includes('ยังไม่ได้ขาย'), await kept()]).toEqual([true, false, []])
+  await pass(1_000)
+  await click(button('รับทราบ 1 ข้อที่เปลี่ยน'))
+  await pass(1_000)
+  await click(button('ไปรับเงิน 60.00'))
+  await press('Enter')
+  await isSold()
+  expect((await kept()).map((b) => b.content.total)).toEqual([6_000])
 })
