@@ -447,8 +447,8 @@ test('POS-02/S137 POS-02/S138 a bill with a drug says first that no drug can be 
 })
 test('POS-02/S138 what is about a drug and about something else too is not folded with the drug', async () => {
   const result = checkCart(cartOf(shopWith(), [[2, 1], [1, 1]]), shopWith())
-  const both = { gate: 99, outcome: 'blocked', because: 'made_up', by: 'nobody', lines: [0, 1] } as unknown as CheckedCart['stops'][number]
-  await open({ ...result, checked: { ...result.checked, findings: [...result.checked.findings, both] }, stops: [...result.stops, both] })
+  const shared = { gate: 99, outcome: 'blocked', because: 'made_up', by: 'nobody', lines: [0, 1] } as unknown as CheckedCart['stops'][number]
+  await open({ ...result, checked: { ...result.checked, findings: [...result.checked.findings, shared] }, stops: [...result.stops, shared] })
   const at = [...document.querySelectorAll('section')].filter((each) => each.textContent.includes('made_up'))
   expect(at.map((each) => each.closest('details'))).toEqual([null])
 })

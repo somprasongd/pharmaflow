@@ -250,15 +250,16 @@ test('POS-10/S18 Esc gives the old unit back, Tab takes the one that is seen als
   expect([isBack(), bill(), text().includes('กับบรรทัดที่มีหน่วยนี้อยู่แล้ว')]).toEqual([true, ['Alpha 2 กล่อง', '800.00'], true])
 })
 
+/** In the first line of the bill. */
+const inFirst = (place = '[aria-label^="เพิ่ม "]') => find(`[data-line] ${place}`)
 test('POS-10/S20 a key is for the line that has the focus, in any field or button of it, and takes out no other one when it is held or pressed twice', async () => {
-  const its = (place: string) => find(`[data-line] ${place}`)
   for (const place of ['input', 'select', '[aria-label^="เพิ่ม "]', '[data-does=price]', '[data-does=remove]']) {
     const show = await mount(page())
     for (const id of [1, 3, 21]) await scan(codeOf(id))
-    await focus(its(place))
+    await focus(inFirst(place))
     await does('remove')
     // Wherever the focus is after it.
-    await focus(its(place))
+    await focus(inFirst(place))
     await does('remove', { after: 120 })
     await does('remove', { after: 400, repeat: true })
     expect([bill().map((line) => line!.split(' ')[0]), text().includes('เอา Demo Alpha')], place).toEqual([['Gamma', 'Zeta', '90.00'], true])
@@ -268,19 +269,18 @@ test('POS-10/S20 a key is for the line that has the focus, in any field or butto
 test('POS-10/S20 the other keys go by the focus too, and after a scan all are for what was scanned', async () => {
   await mount(page())
   for (const id of [1, 21]) await scan(codeOf(id))
-  const button = () => find('[data-line] [aria-label^="เพิ่ม "]')
   for (const [action, place] of [['quantity', 'input'], ['unit', 'select']] as const) {
-    await focus(button())
+    await focus(inFirst())
     await does(action)
-    expect([chosen(), document.activeElement], action).toEqual([0, find(`[data-line] ${place}`)])
+    expect([chosen(), document.activeElement], action).toEqual([0, inFirst(place)])
   }
-  await focus(button())
+  await focus(inFirst())
   await does('price')
   await pass(20)
   expect(dialog()).toContain('Demo Alpha')
   await press('Escape')
   await pass(20)
-  await focus(button())
+  await focus(inFirst())
   await scan(codeOf(3))
   expect(isBack()).toBe(true)
   await does('remove')
