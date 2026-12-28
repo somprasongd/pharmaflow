@@ -8,7 +8,7 @@ import { tillIn, type SaleSet, type Till } from './sale-data'
 import { isSame, type TillRow } from './sale-store'
 import { openStore, type Failed } from './store'
 
-// Keeps the bill that is being sold on this device, so that it is there when the page was closed (test/scenarios/OFF-01.md, from S168 on). It
+// Keeps the bill that is being sold on this device, so that it is there when the page was closed (test/scenarios/OFF-01.md, from S181 on). It
 // goes with the data to sell with (belongTo in sale-store.ts). Each row is one bill, and stays until it is over: with a bill of the
 // same id it was sold, and without one it was not.
 

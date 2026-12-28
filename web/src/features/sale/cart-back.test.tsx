@@ -70,7 +70,7 @@ const isKept = () => shows(() => expect(leaves()).toBe(true))
 const unsold = 'บิลนี้ค้างจากก่อนปิดหน้า ยังไม่ได้ขาย'
 const isSold = () => shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
 
-test('OFF-01/S168 the cart is there when the browser is opened again without the net, and is sold with the same keys', async () => {
+test('OFF-01/S181 the cart is there when the browser is opened again without the net, and is sold with the same keys', async () => {
   const page = await open()
   for (const id of [1, 1, 2]) await scan(codeOf(id))
   await isKept()
@@ -86,7 +86,7 @@ test('OFF-01/S168 the cart is there when the browser is opened again without the
   await press('Enter')
   expect([dialog(), total(), text().includes(unsold), (await database().bills()).map((b) => b.content.total)]).toEqual(['', '0.00', false, [13_500]])
 })
-test('OFF-01/S168 a price that changed while the page was closed is the one of now, and is told before anybody pays', async () => {
+test('OFF-01/S181 a price that changed while the page was closed is the one of now, and is told before anybody pays', async () => {
   const page = await open()
   await scan(codeOf(1))
   await isKept()
@@ -99,7 +99,7 @@ test('OFF-01/S168 a price that changed while the page was closed is the one of n
   expect([dialog().includes('ตรวจก่อนรับเงิน'), dialog().includes('รับเงินสด')]).toEqual([true, false])
 })
 
-test('OFF-01/S169 a page that was closed after the bill was kept tells its number and change until somebody saw it, and never has its cart', async () => {
+test('OFF-01/S182 a page that was closed after the bill was kept tells its number and change until somebody saw it, and never has its cart', async () => {
   const page = await open()
   await scan(codeOf(1))
   await isKept()
@@ -131,7 +131,7 @@ test('OFF-01/S169 a page that was closed after the bill was kept tells its numbe
   await act(settled)
   expect(dialog()).toBe('')
 })
-test('OFF-01/S170 a page that was closed before the bill was kept says that it is not sold, and it is sold once', async () => {
+test('OFF-01/S183 a page that was closed before the bill was kept says that it is not sold, and it is sold once', async () => {
   const page = await open()
   await scan(codeOf(1))
   await isKept()
@@ -147,7 +147,7 @@ test('OFF-01/S170 a page that was closed before the bill was kept says that it i
   expect([dialog().includes('บิลก่อนปิดหน้า'), (await database().bills()).length]).toEqual([false, 1])
 })
 
-test('OFF-01/S170 a bill of the cart that nobody can read is not called unsold, and is not sold again', async () => {
+test('OFF-01/S183 a bill of the cart that nobody can read is not called unsold, and is not sold again', async () => {
   const page = await open()
   await scan(codeOf(1))
   await isKept()
@@ -162,7 +162,7 @@ test('OFF-01/S170 a bill of the cart that nobody can read is not called unsold, 
   expect([dialog().includes('ขายแล้วเลขบิล'), await db.table('bills').count()]).toEqual([false, 1])
 })
 
-test('OFF-01/S171 somebody else has to take the bill over, and another device or installation neither sees it nor keeps it', async () => {
+test('OFF-01/S184 somebody else has to take the bill over, and another device or installation neither sees it nor keeps it', async () => {
   const page = await open()
   await scan(codeOf(1))
   await isKept()
@@ -189,7 +189,7 @@ test('OFF-01/S171 somebody else has to take the bill over, and another device or
   expect(await carts.count()).toBe(0)
 })
 
-test('OFF-01/S172 nothing of who takes the drug, of what they answered or of who confirmed it is on the disk, and nobody was asked when the cart is back', async () => {
+test('OFF-01/S185 nothing of who takes the drug, of what they answered or of who confirmed it is on the disk, and nobody was asked when the cart is back', async () => {
   const { bills } = await open()
   await scan(codeOf(1))
   const its = bills.of(till) as OpenBill
@@ -206,7 +206,7 @@ test('OFF-01/S172 nothing of who takes the drug, of what they answered or of who
   expect((next.of(till) as OpenBill).cart).toMatchObject({ receiver: null, buyer: null, isForAnother: null, answers: nothingAsked, inDate: null, lines: [{ quantity: 1 }] })
 })
 
-test('OFF-01/S173 two damaged lines and a product that is gone are named, and the rest of the cart is sold on', async () => {
+test('OFF-01/S186 two damaged lines and a product that is gone are named, and the rest of the cart is sold on', async () => {
   const page = await open()
   for (const id of ids) await scan(codeOf(id))
   await isKept()
@@ -228,7 +228,7 @@ test('OFF-01/S173 two damaged lines and a product that is gone are named, and th
   await press('Enter')
   await isSold()
 })
-test.each([['of another version', { version: 9 }], ['with no lines', { lines: 'x', seen: null }], ['that is none', null]])('OFF-01/S173 a cart %s says what did not come back, and a new bill is sold at once', async (_, wrong) => {
+test.each([['of another version', { version: 9 }], ['with no lines', { lines: 'x', seen: null }], ['that is none', null]])('OFF-01/S186 a cart %s says what did not come back, and a new bill is sold at once', async (_, wrong) => {
   const page = await open()
   for (const id of [1, 2]) await scan(codeOf(id))
   await isKept()
@@ -249,7 +249,7 @@ function madeLocks() {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async (name: string, whileHeld: () => Promise<void>) => { held.add(name); await whileHeld() }, query: async () => ({ held: [...held].map((name) => ({ name })) }) } })
   return { closeFirst: () => held.delete([...held].find((name) => name.startsWith('pharmaflow-cart'))!) }
 }
-test('OFF-01/S174 a second tab has a cart of its own, and one that is closed leaves its cart to the next tab', async () => {
+test('OFF-01/S187 a second tab has a cart of its own, and one that is closed leaves its cart to the next tab', async () => {
   const { closeFirst } = madeLocks()
   const words = { unsold: { kind: 'warn', title: 'x', text: '' }, unsure: { kind: 'warn', title: 'y', text: '' } } as const
   const first = await open()
@@ -270,7 +270,7 @@ test('OFF-01/S174 a second tab has a cart of its own, and one that is closed lea
   await click(find('[aria-label^="ปิดข้อความ มีบิลค้าง"]'))
   expect(text()).not.toContain('ยังมีบิลค้างอีก')
 })
-test('OFF-01/S174 without locks the tab that was opened last has the bill, the one before hears it, and it is sold once', async () => {
+test('OFF-01/S187 without locks the tab that was opened last has the bill, the one before hears it, and it is sold once', async () => {
   const first = await open()
   await scan(codeOf(1))
   await isKept()
@@ -297,7 +297,7 @@ test('OFF-01/S174 without locks the tab that was opened last has the bill, the o
   expect(await database().bills()).toHaveLength(1)
 })
 
-test('OFF-01/S175 a cart that cannot be kept is sold all the same, says that it is lost with the page, and only then the browser asks', async () => {
+test('OFF-01/S188 a cart that cannot be kept is sold all the same, says that it is lost with the page, and only then the browser asks', async () => {
   const reload = vi.spyOn(location, 'reload').mockImplementation(() => {})
   await open()
   await scan(codeOf(1))
