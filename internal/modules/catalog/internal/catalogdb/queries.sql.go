@@ -1548,20 +1548,26 @@ func (q *Queries) ProductVersion(ctx context.Context, id int64) (int32, error) {
 }
 
 const readPicture = `-- name: ReadPicture :one
-select coalesce(p.picture_file_id, 0)::bigint as file, p.picture_to_check, p.version from catalog.product p where p.id = $1
+select coalesce(p.picture_file_id, 0)::bigint as file, p.picture_to_check, p.version, p.named_version from catalog.product p where p.id = $1
 `
 
 type ReadPictureRow struct {
 	File           int64
 	PictureToCheck bool
 	Version        int32
+	NamedVersion   int32
 }
 
 // 0: it has none.
 func (q *Queries) ReadPicture(ctx context.Context, id int64) (ReadPictureRow, error) {
 	row := q.db.QueryRow(ctx, readPicture, id)
 	var i ReadPictureRow
-	err := row.Scan(&i.File, &i.PictureToCheck, &i.Version)
+	err := row.Scan(
+		&i.File,
+		&i.PictureToCheck,
+		&i.Version,
+		&i.NamedVersion,
+	)
 	return i, err
 }
 
@@ -1847,6 +1853,7 @@ update catalog.product p set
   dosage_form = $13, route = $14, is_kit = $15, has_ingredient = $16,
   ingredients_complete = $17, manufacturer = $18, registration_no = $19,
   picture_to_check = p.picture_to_check or $20::boolean and p.picture_file_id is not null,
+  named_version = case when $20::boolean then p.version + 1 else p.named_version end,
   version = p.version + 1, updated_at = now(), updated_by = $2::bigint
 where p.id = $21
 `

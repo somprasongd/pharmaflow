@@ -39,12 +39,13 @@ update catalog.product p set
   dosage_form = sqlc.narg(dosage_form), route = sqlc.narg(route), is_kit = sqlc.arg(is_kit), has_ingredient = sqlc.narg(has_ingredient),
   ingredients_complete = sqlc.arg(ingredients_complete), manufacturer = sqlc.narg(manufacturer), registration_no = sqlc.narg(registration_no),
   picture_to_check = p.picture_to_check or sqlc.arg(renamed)::boolean and p.picture_file_id is not null,
+  named_version = case when sqlc.arg(renamed)::boolean then p.version + 1 else p.named_version end,
   version = p.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint
 where p.id = sqlc.arg(id);
 
 -- name: ReadPicture :one
 -- 0: it has none.
-select coalesce(p.picture_file_id, 0)::bigint as file, p.picture_to_check, p.version from catalog.product p where p.id = sqlc.arg(id);
+select coalesce(p.picture_file_id, 0)::bigint as file, p.picture_to_check, p.version, p.named_version from catalog.product p where p.id = sqlc.arg(id);
 
 -- name: SavePicture :exec
 -- 0: none. to_check: who saves it has not seen what the product is called now. The version stays, so a form that is open can still be saved. So does

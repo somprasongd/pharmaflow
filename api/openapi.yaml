@@ -905,8 +905,8 @@ paths:
           in: query
           required: true
           description: >-
-            Of ProductToSell or ProductToReceive: the name and strength that the page showed when somebody took the picture. With another
-            one now the picture waits all the same, and isProductChanged tells who may take it
+            Of ProductToSell or ProductToReceive: the name and strength that the page showed when somebody took the picture. When
+            they changed since, the picture waits all the same, and isProductChanged tells who may take it
           schema: { type: integer, format: int32 }
       requestBody:
         required: true
@@ -2966,7 +2966,7 @@ components:
         nameTh: { type: [string, "null"] }
         genericName: { type: [string, "null"] }
         strengthText: { type: [string, "null"] }
-        pictureId: { type: integer, format: int64, description: "For GET /api/files/product_picture/{id}. Nobody can open one that was declined or replaced" }
+        pictureId: { type: integer, format: int64, description: "For GET /api/files/product_picture/{id}. 404 for one that was declined or replaced, and for one that was taken when the product has another picture or none since" }
         sentAt: { type: string, format: date-time }
         outcome: { type: string, enum: [waiting, taken, declined, replaced], description: "replaced: another one was sent for this product before anybody decided" }
         endedAt: { type: [string, "null"], format: date-time, description: "Null: it waits" }
@@ -2993,7 +2993,7 @@ components:
         pictureId: { type: [integer, "null"], format: int64, description: "The picture that everybody sees now. Null: it has none" }
         sentAt: { type: string, format: date-time }
         sentBy: { type: [string, "null"], description: "The name of who sent it. Null: not known" }
-        isProductChanged: { type: boolean, description: "The name or the strength changed while it waited, or who sent it saw another version of the product. Say so: it may show the product of before" }
+        isProductChanged: { type: boolean, description: "The name or the strength is another one than who sent it saw, or changed while it waited. Say so: it may show the product of before. Nothing else that changed counts, such as a barcode" }
         isPictureChanged: { type: boolean, description: "The product had another picture when it was sent, or none" }
     PictureDecision:
       type: object

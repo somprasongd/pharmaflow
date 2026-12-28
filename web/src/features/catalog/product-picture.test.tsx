@@ -28,7 +28,7 @@ const otherPicture = refused(409, 'picture_changed', 'รูปสินค้�
 const forbidden = refused(403, 'forbidden', 'คุณไม่มีสิทธิ์ทำรายการนี้')
 
 function answer(path: string, body: unknown, version: number): Reply {
-  if (path === '/api/products') return { status: 200, body: { products: [{ ...product.details, id: 1, storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: true, pictureId: product.pictureId, pictureToCheck: product.pictureToCheck }] } }
+  if (path === '/api/products') return { status: 200, body: { products: [{ ...product.details, id: 1, storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: true, pictureId: product.pictureId, pictureToCheck: product.pictureToCheck, version: product.version }] } }
   if (path === '/api/product-choices') return { status: 200, body: { dosageForms: [], routes: [], legalClasses: [], strengthUnits: [] } }
   if (path.startsWith('/api/files/')) return { status: 200, body: 'made up' }
   if (path === `${api}/units`) return { status: 200, body: { version: product.version, units: [{ id: 1, name: 'เม็ด', factor: 1, isBase: true, barcodes: [] }] } }
@@ -106,12 +106,14 @@ let client: QueryClient
 /** Opens the details, and waits until all of them are there. */
 async function open(isEditor = true) {
   client = new QueryClient()
-  const show = await mount(<QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={isEditor} mayClassify={false} /></QueryClientProvider>)
+  const page = (isAllowed: boolean) => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit={isAllowed} mayClassify={false} /></QueryClientProvider>
+  const show = await mount(page(isEditor))
   await until(() => find('tbody button'))
   await click(find('tbody button'))
   await sees(isEditor && mayEdit ? 'แก้ข้อมูลสินค้า' : 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้')
   await until(() => expect(document.body.textContent).not.toMatch('กำลังโหลด'))
-  return () => show(null)
+  /** Closes it, or what the page gets when the right goes. */
+  return (isEditorNow?: boolean) => show(isEditorNow === undefined ? null : page(isEditorNow))
 }
 async function choosePicture() {
   await pick(picture())
@@ -407,11 +409,43 @@ test('PRD-01/S77 who may not edit hears that the picture may be old, without a b
   await sees(mayBeOld)
   expect([pictures(), button(keep)]).toEqual([[now], undefined])
   await leave()
-  // Loaded before the right went.
-  await open()
+  // Nobody could load the list again.
+  product.pictureToCheck = false
+  const left = await open(false)
+  replies['/api/products'] = refused(500, 'broken', 'ลองใหม่')
+  await loadAgain()
+  await sees('ไม่ทราบว่ามีคนดูรูปนี้หลังแก้ชื่อหรือความแรงแล้วหรือยัง')
+  expect(pictures()).toEqual([now])
+  await left()
+})
+
+test('PRD-01/S77 the product changed after the list was loaded, and then the right went: what was known stays', async () => {
+  const mayBeOld = 'รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง'
+  replies['/api/products'] = answer('/api/products', undefined, 0) // as the list was, whenever it is asked
+  product = { ...product, version: 4, pictureToCheck: true, details: { ...details, strengthText: '20 mg' } }
+  const page = await open()
   await sees(warning)
+  await page(false)
+  await sees(mayBeOld)
+  expect([pictures(), button(keep), document.body.textContent.includes('10 mg')]).toEqual([['Sommut 20 mg'], undefined, true]) // in the list behind it
   mayEdit = false
   await loadAgain()
   await sees(mayBeOld)
-  expect(button(keep)).toBeUndefined()
+  expect([pictures(), button(keep)]).toEqual([['Sommut 20 mg'], undefined])
+})
+
+test('PRD-01/S77 of the same version, the one that was loaded last says whether somebody looked', async () => {
+  product.pictureToCheck = true
+  const page = await open()
+  await sees(warning)
+  product.pictureToCheck = false
+  mayEdit = false
+  await page(false)
+  await loadAgain()
+  await until(() => expect(document.body.textContent).not.toMatch('รูปนี้อาจไม่ตรง'))
+  expect(pictures()).toEqual([now])
+  replies['/api/products'] = refused(500, 'broken', 'ลองใหม่') // what the list said last is still newer
+  await loadAgain()
+  await sees('ไม่ทราบว่ามีคนดูรูปนี้')
+  expect(document.body.textContent).not.toMatch('รูปนี้อาจไม่ตรง')
 })

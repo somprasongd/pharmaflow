@@ -33,8 +33,9 @@ type SentPicture struct {
 
 // SendPicture keeps a picture that is not shown until somebody takes it. As ChangePicture it has no transaction open while
 // the picture comes in, so nobody who receives or counts the product waits for it. event is one for each picture that
-// somebody picks: sent again with it, the answer is about the first one. version is that of the product which the sender saw. With
-// another one now the picture is taken in all the same, because they have the box in their hand, and who decides hears it.
+// somebody picks: sent again with it, the answer is about the first one. version is that of the product which the sender saw. When
+// the name or the strength changed since, the picture is taken in all the same, because they have the box in their hand, and
+// who decides hears it.
 func (s *Service) SendPicture(ctx context.Context, who org.Caller, shelf *files.Shelf, id int64, event pgtype.UUID, version int32, picture io.Reader) (SentPicture, error) {
 	if !slices.ContainsFunc(handlesGoods, who.May) {
 		return SentPicture{}, org.ErrForbidden
@@ -48,7 +49,7 @@ func (s *Service) SendPicture(ctx context.Context, who org.Caller, shelf *files.
 			return err
 		}
 		before = SentPicture{row.FileID, row.IsWaiting}
-		return notUsed{errSentBefore, row.FileID}
+		return files.NotUsed{Why: errSentBefore, Has: row.FileID}
 	}
 	err := s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
 		if _, err := pictureOf(ctx, r, id); err != nil {
@@ -82,7 +83,7 @@ func (s *Service) SendPicture(ctx context.Context, who org.Caller, shelf *files.
 			if err := q.AddSentPicture(ctx, catalogdb.AddSentPictureParams{Product: id, File: file, Event: event, Seen: now.File, By: who.Staff}); err != nil {
 				return err
 			}
-			if now.Version != version {
+			if version < now.NamedVersion {
 				if err := q.RenameWaiting(ctx, id); err != nil {
 					return err
 				}

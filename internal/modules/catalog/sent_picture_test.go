@@ -261,6 +261,40 @@ func TestPictureThatIsNotUsed(t *testing.T) {
 		t.Error("PRD-01/S92 the same picture:", err)
 	}
 	keeps("the same picture, stored once", "5 2")
+	const trail = `select concat_ws(' ', staff_id, action, change, count(*)) from platform.audit_log where action in ('file.not_used', 'product.picture_sent', 'product.picture_changed') and entity = 'platform.file_object'
+		group by staff_id, action, change order by 1`
+	if got := rows(t, p.owner, trail); got != "1 file.not_used insert 1\n1 file.not_used update 1\n3 product.picture_changed insert 2\n3 product.picture_changed update 1\n5 file.not_used insert 1\n5 file.not_used update 1\n5 product.picture_sent insert 1" {
+		t.Error("PRD-01/S92 the trail says of the files:\n" + got)
+	}
+	// The function runs as the owner of the tables.
+	exec(t, p.owner, `insert into platform.file_object (id, organization_id, legal_entity_id, shop_id, kind, storage_key, mime, size) overriding system value
+		values (1001, 1, 1, 1, 'logo', repeat('d', 64), 'image/png', 1), (1002, 1, null, null, 'product_picture', repeat('d', 64), 'image/png', 1)`)
+	for who, want := range map[db.Actor]string{owner: "false true false", branch: "false true false", stranger: "false false false"} {
+		var got string
+		if err := dbtest.Write(t, p.db, who, func(ctx context.Context, tx *db.Tx) error {
+			return tx.QueryRow(ctx, "select concat_ws(' ', a::text, b::text, c::text) from (select platform.same_picture(1001, repeat('d', 64)) a, platform.same_picture(1002, repeat('d', 64)) b, platform.same_picture(1002, repeat('e', 64)) c) x").Scan(&got)
+		}); err != nil || got != want {
+			t.Errorf("PRD-01/S92 staff %d hears of a logo, a picture and another content: %s, %v", who.Staff, got, err)
+		}
+	}
+	exec(t, p.owner, "delete from platform.file_object where id > 1000")
+	if files.Sentences["file.not_used"] == "" {
+		t.Error("PRD-01/S92 no sentence for what was not used")
+	}
+	// Declined while the same picture was on its way again.
+	const all = "select concat_ws(' ', (select count(*) from platform.file_object), (select count(*) from platform.audit_log))"
+	before := ""
+	seen, _ = p.now(t, id)
+	late = &slowly{func() {
+		first.ID, first.Waiting = p.waits(t, receiver, id, 9), false
+		if got := p.decide(t, owner, id, false, first.ID, seen, 1); got != "<nil>" {
+			t.Error(got)
+		}
+		before = rows(t, p.owner, all)
+	}, madeUp(t, 9)}
+	if sent, why := p.offer(t, receiver, id, 9, late); why != "<nil>" || sent != first || rows(t, p.owner, all) != before {
+		t.Errorf("PRD-01/S81 declined meanwhile: %+v %s, files and entries %s, want %s", sent, why, rows(t, p.owner, all), before)
+	}
 }
 
 func TestTakeOrDeclineAPicture(t *testing.T) {
@@ -563,6 +597,22 @@ func TestPictureOfTheProductOfBefore(t *testing.T) {
 		t.Error("PRD-01/S89 from an old page:", why)
 	}
 	hears("from an old page", true)
+	version := read(t, p.Service, owner, id).version
+	if got := change(t, p.Service, owner, id, false, func(d *details) { d.Manufacturer = ptr("Made-up Maker") }); got != "<nil>" {
+		t.Fatal(got)
+	}
+	all, err := p.units(t.Context(), owner, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan(t, p.Service, id, all.Units[0].Id, "2000000000039")
+	if now := read(t, p.Service, owner, id).version; now != version+2 {
+		t.Fatal("the product is of version", now)
+	}
+	if _, why := p.offerOf(t, receiver, id, 4, version, madeUp(t, 4)); why != "<nil>" {
+		t.Error("PRD-01/S89", why)
+	}
+	hears("from before a barcode and another maker", false)
 }
 
 func TestWhatBecameOfMyPictures(t *testing.T) {

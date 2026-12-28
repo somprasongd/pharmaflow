@@ -352,6 +352,22 @@ func (q *Queries) PicturesAdded(ctx context.Context) (PicturesAddedRow, error) {
 	return i, err
 }
 
+const samePicture = `-- name: SamePicture :one
+select platform.same_picture($1::bigint, $2::text)::boolean as same
+`
+
+type SamePictureParams struct {
+	ID         int64
+	StorageKey string
+}
+
+func (q *Queries) SamePicture(ctx context.Context, arg SamePictureParams) (bool, error) {
+	row := q.db.QueryRow(ctx, samePicture, arg.ID, arg.StorageKey)
+	var same bool
+	err := row.Scan(&same)
+	return same, err
+}
+
 const saveCheck = `-- name: SaveCheck :execrows
 update platform.file_check set written = pg_current_xact_id(), busy_until = now() + $1::bigint * interval '1 second',
   finished_at = case when $2::boolean then now() end, outcome = $3::text,

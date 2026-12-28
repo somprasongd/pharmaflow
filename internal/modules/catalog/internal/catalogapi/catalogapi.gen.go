@@ -835,7 +835,7 @@ type SentPicture struct {
 	// Outcome replaced: another one was sent for this product before anybody decided
 	Outcome SentPictureOutcome `json:"outcome"`
 
-	// PictureId For GET /api/files/product_picture/{id}. Nobody can open one that was declined or replaced
+	// PictureId For GET /api/files/product_picture/{id}. 404 for one that was declined or replaced, and for one that was taken when the product has another picture or none since
 	PictureId    int64     `json:"pictureId"`
 	ProductId    int64     `json:"productId"`
 	SentAt       time.Time `json:"sentAt"`
@@ -881,7 +881,7 @@ type WaitingPicture struct {
 	// IsPictureChanged The product had another picture when it was sent, or none
 	IsPictureChanged bool `json:"isPictureChanged"`
 
-	// IsProductChanged The name or the strength changed while it waited, or who sent it saw another version of the product. Say so: it may show the product of before
+	// IsProductChanged The name or the strength is another one than who sent it saw, or changed while it waited. Say so: it may show the product of before. Nothing else that changed counts, such as a barcode
 	IsProductChanged bool    `json:"isProductChanged"`
 	NameTh           *string `json:"nameTh"`
 

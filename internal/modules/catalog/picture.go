@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"context"
-	"errors"
 	"io"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
@@ -47,7 +46,7 @@ func (s *Service) ChangePicture(ctx context.Context, who db.Actor, shelf *files.
 			return err
 		}
 		if now.File != seen {
-			return notUsed{errPictureChanged, now.File}
+			return files.NotUsed{Why: errPictureChanged, Has: now.File}
 		}
 		saved.ToCheck = now.Version != version
 		return savePicture(ctx, tx, id, seen, file, saved.ToCheck)
@@ -58,36 +57,10 @@ func (s *Service) ChangePicture(ctx context.Context, who db.Actor, shelf *files.
 	return saved, nil
 }
 
-// notUsed is why refer has no use for a picture that came in: meanwhile the product got the file has, 0 for none.
-type notUsed struct {
-	error
-	has int64
-}
-
-func (n notUsed) Unwrap() error { return n.error }
-
 // addPicture keeps the file of a picture, and refer the number of its row. What is no picture is refused in the field of the form.
-// When refer changed nothing and says notUsed, the picture counts as one of the day and is let go at once, as the one of before
-// is. The same picture as the other one was not stored again, so nothing of it stays.
 func addPicture(ctx context.Context, who db.Actor, shelf *files.Shelf, picture io.Reader, action string, refer func(context.Context, *db.Tx, int64) error) (id int64, err error) {
 	if picture, err = files.Picture(picture); err == nil {
-		var why error
-		id, err = shelf.Add(ctx, who, files.ProductPicture, picture, action, "", func(ctx context.Context, tx *db.Tx, file int64) error {
-			why = refer(ctx, tx, file)
-			var not notUsed
-			if !errors.As(why, &not) {
-				return why
-			}
-			if same, err := files.Same(ctx, tx, file, not.has); err != nil {
-				return err
-			} else if same {
-				return why
-			}
-			return files.Drop(ctx, tx, file)
-		})
-		if err == nil {
-			err = why
-		}
+		id, err = shelf.Add(ctx, who, files.ProductPicture, picture, action, "", refer)
 	}
 	if why := files.Refused(err); why != nil {
 		err = problem.Wrong(problem.Field{Name: "picture", Message: why.Error()})

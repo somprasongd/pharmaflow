@@ -1499,7 +1499,7 @@ export interface SentPicture {
   genericName: string | null;
   /** @nullable */
   strengthText: string | null;
-  /** For GET /api/files/product_picture/{id}. Nobody can open one that was declined or replaced */
+  /** For GET /api/files/product_picture/{id}. 404 for one that was declined or replaced, and for one that was taken when the product has another picture or none since */
   pictureId: number;
   sentAt: string;
   /** replaced: another one was sent for this product before anybody decided */
@@ -1542,7 +1542,7 @@ export interface WaitingPicture {
      * @nullable
      */
   sentBy: string | null;
-  /** The name or the strength changed while it waited, or who sent it saw another version of the product. Say so: it may show the product of before */
+  /** The name or the strength is another one than who sent it saw, or changed while it waited. Say so: it may show the product of before. Nothing else that changed counts, such as a barcode */
   isProductChanged: boolean;
   /** The product had another picture when it was sent, or none */
   isPictureChanged: boolean;
@@ -3115,7 +3115,7 @@ export type ChangeProductPictureParams = {
 export type SendProductPictureParams = {
   /** The page makes one for each picture that somebody picks. Sent again with the same one, also after somebody decided, it is one picture */
   event: string;
-  /** Of ProductToSell or ProductToReceive: the name and strength that the page showed when somebody took the picture. With another one now the picture waits all the same, and isProductChanged tells who may take it */
+  /** Of ProductToSell or ProductToReceive: the name and strength that the page showed when somebody took the picture. When they changed since, the picture waits all the same, and isProductChanged tells who may take it */
   version: number;
 };
 
