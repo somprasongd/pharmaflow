@@ -27,6 +27,21 @@ const anew = (): Kept => ({ server: 0, turn: Math.floor(Math.random() * 1e12), o
 /** When what is kept to sell with goes. A page that is open sees that it is not there any more, and lets go of its own too. */
 export const forgetTime = () => { try { localStorage.removeItem(key) } catch { /* Nothing is kept then. */ } }
 
+/** begin: what the clock of this device says now. since: how long ago it said then. even: since this page saw that first it goes on evenly, whatever somebody sets, but it may
+ *  stand still while the device sleeps. most: at least that, and as the clock says. For one page. */
+export function elapsing({ device = Date.now, ticks = () => performance.now() }: { device?: (() => number) | undefined; ticks?: (() => number) | undefined } = {}) {
+  const seen = new Map<number, { clock: number; tick: number }>()
+  const begin = () => { const clock = device(); seen.set(clock, { clock, tick: ticks() }); return clock }
+  const since = (then: number) => {
+    const [clock, tick] = [device(), ticks()]
+    const saw = seen.get(then) ?? { clock, tick }
+    seen.set(then, saw)
+    const even = Math.max(0, saw.clock - then) + Math.max(0, tick - saw.tick)
+    return { even, most: Math.max(even, clock - then) }
+  }
+  return { begin, since }
+}
+
 /** One for each page. All tabs share what is kept. ticks: goes on evenly while the page is open, whatever somebody sets. */
 export function saleClock({ keep, device = Date.now, ticks = () => performance.now() }: { keep?: Pick<Storage, 'getItem' | 'setItem'>; device?: () => number; ticks?: () => number } = {}) {
   let mine = anew()

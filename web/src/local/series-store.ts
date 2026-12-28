@@ -49,6 +49,10 @@ export const isAnswered = ({ held }: Tables, till: Till, epoch: string) => held.
 /** In the same transaction as the bill. */
 export const keepNumber = ({ numbers }: Tables, { shopId, deviceId }: Till, last: LastNumber) => numbers.put({ shopId, deviceId, ...last })
 
+/** In a transaction. Whether a bill or an event here (unlock-store.ts) has this place in the series, or a later one. */
+export const isGiven = (db: Dexie, { shopId, deviceId }: Till, { series, seq }: Pick<LastNumber, 'series' | 'seq'>) =>
+  Promise.all(['bills', 'events'].map((its) => db.table(its).where('[shopId+deviceId+series+seq]').between([shopId, deviceId, series, seq], [shopId, deviceId, series, Infinity]).count())).then((all) => all.some(Boolean))
+
 /** A bill has its number twice. One from before there were series was of the first, so when no number of it can be read it may be any of that. */
 function mayBeOf({ series: its, no, content }: KeptBill, series: string) {
   const read = [no, isObject(content) ? content.no : null].flatMap((each) => readNumber(each)?.series ?? [])
@@ -57,7 +61,7 @@ function mayBeOf({ series: its, no, content }: KeptBill, series: string) {
 
 export function seriesStore({ db, inOne, watch }: Store) {
   const [rows, bills, tables] = [db.table<TillRow | SetInfo, string>('sale'), db.table<KeptBill, string>('bills'), seriesTables(db)]
-  const all = [rows, bills, tables.held, tables.numbers]
+  const all = [rows, bills, tables.held, tables.numbers, db.table('events')]
 
   async function now(who: Who): Promise<AskedSeries | { is: 'none' }> {
     const [till, info] = [tillIn(await rows.get('till')), (await rows.get(formKey)) as SetInfo | undefined]
@@ -88,7 +92,7 @@ export function seriesStore({ db, inOne, watch }: Store) {
         if (is.is === 'none' || !isSame(is.till, its)) return refused('other_till')
         if (is.store !== asked.store || is.held !== asked.held || is.epoch !== asked.epoch) return refused('changed')
         const last = await tables.numbers.get([its.shopId, its.deviceId, series])
-        const isUsed = !last && (await bills.filter((b) => isSame(b, its) && mayBeOf(b, series)).count()) > 0
+        const isUsed = !last && (await bills.filter((b) => isSame(b, its) && mayBeOf(b, series)).count()) + Number(await isGiven(db, its, { series, seq: 0 })) > 0
         if (!isLast || isUsed || (last && !isLastNumber(last))) {
           await startOver(tables)
           return refused('replaced')

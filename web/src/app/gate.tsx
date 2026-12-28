@@ -8,6 +8,7 @@ import { UnsentBills } from '@/features/sale/unsent-bills'
 import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
 import { keepForgetting } from '@/local/forget'
+import { keepUnlockData } from '@/local/unlock-sync'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Notice } from '@/ui/notice'
@@ -175,6 +176,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   // Also while it is locked: the server takes bills then too.
   const isDevice = state.at !== 'sign-in' && state.at !== 'asking' && state.at !== 'no-answer'
   useEffect(() => (isDevice ? keepSending() : undefined), [isDevice])
+  const isOpen = state.at === 'open'
+  useEffect(() => (isOpen ? keepUnlockData() : undefined), [isOpen])
 
   // Who may not sell gets no numbers for bills, and without those none goes.
   const seller = state.at === 'open' && state.me.rights.includes('sell') ? state.me : undefined

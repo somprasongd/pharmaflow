@@ -18,6 +18,11 @@ export function readMark(text: string): Mark {
   try { const { gone, but } = JSON.parse(text) as Record<string, unknown>; return { gone: tillIn(gone), but: tillIn(but) } } catch { return all }
 }
 
+/** For what is read by itself: this is still here, and has to go. */
+export function hasToGo(its: Till) {
+  try { const text = localStorage.getItem(owed); return text !== null && goesWith(readMark(text), its) } catch { return false }
+}
+
 const hearers = new Set<(mark: Mark) => void>()
 /** For what a page holds in memory. It hears at once, from this tab and the others, also when clearing the store fails then. Gives what stops it. */
 export function watchForget(hear: (mark: Mark) => void) {

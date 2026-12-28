@@ -352,6 +352,17 @@ test('OFF-01/S164 after somebody signed in the bills go once a person who may se
   await act(settled)
   expect([asks(), sent.filter((path) => path.startsWith('/api/bills'))]).toEqual([1, [url(1), url(2)]]) // and then it is quiet
 })
+test('OFF-01/S220 a screen that somebody unlocked gets what unlocks it without the server, and a locked one asks for nothing', async () => {
+  await restored()
+  await open(locked)
+  await pass(60_000)
+  await act(settled)
+  expect(sent).not.toContain('/api/device/offline')
+  await openAgain(me())
+  await shows('งานของ สมมติ หนึ่ง')
+  dispatchEvent(new Event('online')) // it did not come in a test before this one
+  await until(() => expect(sent).toContain('/api/device/offline'))
+})
 test('OFF-01/S164 it finds out by itself that the server was restored, when nobody had to sign in, and asks nothing without bills', async () => {
   const db = await restored()
   await db.table('bills').toCollection().modify({ state: 'sent', sentAt: 1 })

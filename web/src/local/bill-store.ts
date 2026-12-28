@@ -5,7 +5,7 @@ import { checkCart, type CheckedCart } from './cart-check'
 import { isTime } from './clock'
 import { isOfDevice, isOfOther, originOf, originTables, troublesOf, type Trouble } from './origin'
 import { isSame, type TillRow } from './sale-store'
-import { dropSeries, isAnswered, keepNumber, lastNumberOf, seriesTables } from './series-store'
+import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
 import type { Failed, Store } from './store'
 
 // Finishes a sale on this device, without the server (test/scenarios/OFF-01.md, from S90 on). bill-send.ts sends it. Nothing here
@@ -58,8 +58,9 @@ const isOver = (then: unknown, now: number) => isWhole(then, 0) && now - then > 
 const isEvent = (id: string) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
 const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const, because })
 
+type Placed = Pick<KeptBill, 'series' | 'seq'>
 /** Whoever gets another series gets a later one. */
-const placeOf = ({ series }: KeptBill) => (series === undefined ? 0 : Number(/\d*$/.exec(series)![0]) || 1)
+const placeOf = ({ series }: Placed) => (series === undefined ? 0 : Number(/\d*$/.exec(series)![0]) || 1)
 
 /** It keeps those, and people find them there. */
 export const isOnServer = ({ why }: { why?: Stuck }) => why === 'kept' || why === 'other'
@@ -67,7 +68,7 @@ export const isOnServer = ({ why }: { why?: Stuck }) => why === 'kept' || why ==
 /** What the gates of the stock say, without that there is too little: a sale before this one may be why. */
 const ofLots = ({ checked: { findings } }: CheckedCart) => findings.flatMap(({ gate, because, outcome, lines }) => ((gate === 11 || gate === 12) && because !== 'short' ? lines.map((i) => `${gate} ${outcome} ${because} ${i}`) : []))
 
-const inOrder = (a: KeptBill, b: KeptBill) => placeOf(a) - placeOf(b) || a.seq - b.seq
+export const inOrder = (a: Placed, b: Placed) => placeOf(a) - placeOf(b) || a.seq - b.seq
 
 export function billStore({ db, inOne, watch }: Store) {
   const [tables, origin] = [seriesTables(db), originTables(db)]
@@ -102,7 +103,7 @@ export function billStore({ db, inOne, watch }: Store) {
 
   return {
     /** The number, the bill and what it takes of the lots, or nothing. */
-    sell: ({ set, code, around, checked, tendered }: Sale) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers, origin.server], async (): Promise<Sold> => {
+    sell: ({ set, code, around, checked, tendered }: Sale) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers, origin.server, db.table('events')], async (): Promise<Sold> => {
       const { id } = checked.bill
       // Before all else: what it took may be why the cart is not ready any more.
       const before = await bills.get(id)
@@ -132,10 +133,10 @@ export function billStore({ db, inOne, watch }: Store) {
 
       const last = nextNumber(given, around.at)
       const no = numberOf(last)
-      // The last number is damaged when a bill has this one or a later one. ':' comes after every digit.
-      const [place, { series, seq, period }] = [[set.shopId, set.deviceId], last]
-      const later = [bills.where('[shopId+deviceId+series+seq]').between([...place, series, seq], [...place, series, Infinity]), bills.where('[shopId+deviceId+no]').between([...place, no], [...place, `RX-${period}-${series}-:`])]
-      if ((await later[0]!.count()) + (await later[1]!.count())) {
+      // The last number is damaged when something has this place or a later one, or a bill such a number. ':' comes after every digit.
+      const [place, { series, period }] = [[set.shopId, set.deviceId], last]
+      const later = bills.where('[shopId+deviceId+no]').between([...place, no], [...place, `RX-${period}-${series}-:`])
+      if ((await isGiven(db, set, last)) || (await later.count())) {
         await dropSeries(tables, set)
         return refused('number_unknown')
       }
