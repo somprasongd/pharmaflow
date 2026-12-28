@@ -1,0 +1,25 @@
+import { readFileSync } from 'node:fs'
+import { expect, test } from 'vitest'
+import { CannotSell } from '@/api/api.gen.schemas'
+import { isUnchecked, known, wordsOf } from './queue-words'
+
+const said = (path: string, rule: RegExp) => [...readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8').matchAll(rule)].map(([, why = '']) => why)
+/** In price.go, and never why somebody has to look: a line without a total says why itself, and the rest is why a product gets no discount. */
+const others = ['override', 'line', 'infant_formula', 'drug', 'infant_formula_unknown']
+
+test('BIL-01/S92 every reason that the server has is told in Thai, and none that it has not', () => {
+  const sale = said('internal/modules/sale/sale.go', /^(?:const |\t)\w+ += "(\w+)"/gm)
+  const stock = said('internal/modules/stock/take.go', /^\t\w+ +(?:Look|Why) = "(\w+)"/gm)
+  const price = said('internal/modules/sale/price.go', /^\t\w+ += "(\w+)"/gm)
+  expect([sale.length > 60, stock.length > 10, others.filter((each) => !price.includes(each))]).toEqual([true, true, []])
+  const all = [...sale, ...stock, ...price.filter((each) => !others.includes(each)), ...said('internal/modules/catalog/line_price.go', /^\t(?:NoPrice|WrongInput) += "(\w+)"/gm), ...Object.values(CannotSell), 'class_without_rule']
+  expect(known.toSorted()).toEqual([...new Set(all)].toSorted())
+  expect(known.flatMap(wordsOf).filter((each) => !/[ก-๙]/.test(each) || /ปลอดภัย|undefined/.test(each))).toEqual([])
+})
+
+test('BIL-01/S92 what nobody looked at is not told as wrong, and an unknown reason is told', () => {
+  const unchecked = known.filter((each) => each.endsWith('_unchecked'))
+  expect([unchecked.length, unchecked.filter((each) => !isUnchecked(each) || !wordsOf(each)[0].startsWith('ยังไม่ได้ตรวจ'))]).toEqual([4, []])
+  expect(wordsOf('sold_at_wrong')[0]).toContain('ยังไม่ได้ตรวจคน สินค้า ราคา และด่าน')
+  expect(['made_up', 'constructor', 'made_up_unchecked'].map((each) => [wordsOf(each)[0].includes(each), isUnchecked(each)])).toEqual([[true, false], [true, false], [true, false]])
+})

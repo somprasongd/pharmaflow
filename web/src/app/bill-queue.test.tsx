@@ -1,0 +1,228 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { BillQueueEntry, BillQueueKept } from '@/api/api.gen.schemas'
+import { choose, click, find, mount, settled, until } from '@/ui/testing'
+import { Program } from './program'
+
+const whole = (why: string) => ({ why, lines: 0, isOfBill: true })
+const inLines = (why: string, lines: number) => ({ why, lines, isOfBill: false })
+const bill = (id: number, more: Partial<BillQueueEntry> = {}): BillQueueEntry => ({
+  ref: `made-up ${id}`, since: `2026-12-01T03:00:0${id}Z`, lastClosing: null, billId: id, no: `A1-${id}`, soldAt: '2026-12-01T03:00:00Z', receivedAt: '2026-12-01T03:01:00Z', deviceId: 1, deviceName: 'เครื่องสมมติ',
+  sellerId: 2, sellerName: 'สมมติ สอง', series: null, totalSatang: 10000, serverTotalSatang: 10000, reasonCounts: [inLines('history_unchecked', 1)], reasons: [], lines: [], lineCount: 0, kept: [], ...more,
+})
+const kept = (why: string, more: Partial<BillQueueKept> = {}): BillQueueKept => ({ why, receivedAt: '2026-12-01T03:01:00Z', deviceId: 1, deviceName: 'เครื่องสมมติ', series: null, seq: null, bytes: 1234, isReadable: false, no: null, soldAt: null, sellerId: null, sellerName: null, totalSatang: null, ...more })
+const noBill = bill(3, { billId: null, no: null, soldAt: null, totalSatang: null, serverTotalSatang: null, reasonCounts: [], kept: [kept('unreadable')] })
+const line = { line: 1, name: 'สินค้าสมมติ', unitName: 'กล่อง', qty: 2, totalSatang: 5000, discountSatang: 0, serverTotalSatang: 4000, serverDiscountSatang: 0 }
+
+let rights: string[]
+let pages: BillQueueEntry[][]
+let asked: string[]
+let sent: { ref: string; reason: string }[]
+/** What the next presses get. Undefined: the answer is lost. */
+let answers: ([number, unknown] | undefined)[]
+let isDown: number | undefined
+let waiting: number
+let ahead: number
+const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+  rights = ['refund']
+  pages = [[bill(1)]]
+  asked = []
+  sent = []
+  answers = []
+  isDown = undefined
+  waiting = 2
+  ahead = 0
+  const clock = performance.now.bind(performance)
+  vi.spyOn(performance, 'now').mockImplementation(() => clock() + ahead)
+  vi.stubGlobal('fetch', async (path: string, { body }: RequestInit = {}) => {
+    if (path === '/api/me') return answer(200, { id: 1, name: 'สมมติ หนึ่ง', roles: ['owner'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
+    if (path === '/api/pending') return answer(200, [{ kind: 'bill.to_check', title: 'บิลที่รอคนตรวจ', isUrgent: false, count: waiting, openAt: '/sale/bill-queue' }])
+    if (path === '/api/bill-queue/close') {
+      sent.push(JSON.parse(body as string))
+      const next = answers.shift()
+      if (!next) throw new TypeError('made-up')
+      return answer(...next)
+    }
+    if (!path.startsWith('/api/bill-queue')) return answer(503, { code: 'busy', message: 'ไม่ว่าง' })
+    asked.push(path)
+    if (isDown) return answer(isDown, { code: isDown === 403 ? 'forbidden' : 'busy', message: 'ไม่ว่าง' })
+    const at = Number(new URL(path, 'http://made-up').searchParams.get('page') ?? 0)
+    return answer(200, { entries: pages[at], ...(at + 1 < pages.length && { next: `${at + 1}` }) })
+  })
+})
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+const settle = () => act(settled)
+const main = () => find('main').textContent
+const dialog = () => find('[role=dialog]').textContent
+const button = (name: string) => [...document.querySelectorAll('button')].find((each) => (each.getAttribute('aria-label') ?? each.textContent) === name)
+const push = async (name: string, wait = 1000) => { ahead += wait; await until(() => expect(button(name)).toBeDefined()); await click(button(name)!); await settle() }
+async function open(path = '/sale/bill-queue') {
+  history.replaceState(null, '', path)
+  await mount(<Program />)
+  await settle()
+}
+const reason = () => find<HTMLInputElement>('[role=dialog] input')
+async function look(name: string, typed?: string) {
+  await push(`ดูรายการ บิล ${name}`)
+  if (typed) await choose(reason(), typed)
+}
+const isClosed = () => document.querySelector('[role=dialog]') === null
+const shown = () => [...document.querySelectorAll('main section')].map((each) => [...each.querySelectorAll('button')].map((one) => one.getAttribute('aria-label')?.replace('ดูรายการ บิล ', '')))
+
+test('BIL-01/S90 the pending work opens the page, which is not in the menu', async () => {
+  await open('/tasks')
+  await until(() => find('main li a'))
+  await click(find('main li a'))
+  await settle()
+  expect([location.pathname, find('main h1').textContent, asked.length]).toEqual(['/sale/bill-queue', 'คิวตรวจบิล', 1])
+  expect(document.querySelector('nav a[href="/sale/bill-queue"]')).toBeNull()
+})
+
+test('BIL-01/S90 without the right there is no page and no question', async () => {
+  rights = ['sell', 'view-cost', 'manage-shop']
+  await open()
+  expect([main().includes('ไม่มีสิทธิ์เปิดหน้านี้'), asked]).toEqual([true, []])
+})
+
+test('BIL-01/S91 S93 S96 what is wrong stands apart from what nobody looked at, and nothing unknown is told as known', async () => {
+  pages = [[bill(1), bill(2, { serverTotalSatang: -9000, reasonCounts: [inLines('history_unchecked', 1), whole('total_other')] }), noBill, bill(4, { reasonCounts: [whole('made_up_why')] }), bill(5), bill(6, { kept: [kept('made_up_kept')] })], []]
+  await open()
+  expect(shown()).toEqual([['A1-2', 'ไม่ทราบเลข', 'A1-4', 'A1-6'], ['A1-1', 'A1-5']])
+  const [, second, third] = [...document.querySelectorAll('main section li')].filter((each) => each.querySelector('button')).map((each) => each.textContent)
+  expect(main()).toContain('ยังไม่ได้แยกกลุ่ม')
+  expect(main()).toContain('ยอดของเครื่อง 100.00 · ยอดของเซิร์ฟเวอร์ -90.00')
+  expect([second, third].join()).toContain('ขายเมื่อ ไม่ทราบ · เครื่อง เครื่องสมมติ · คนขาย สมมติ สอง ตามที่เครื่องแจ้ง ยังไม่ยืนยัน · ยอดของเครื่อง ไม่ทราบ · ยอดของเซิร์ฟเวอร์ ไม่ทราบ')
+  for (const why of ['made_up_why', 'made_up_kept']) expect(main()).toContain(why)
+  await look('ไม่ทราบเลข')
+  for (const text of ['ยังไม่เป็นบิล และยังไม่ตัด Stock', 'การปิดรายการไม่ทำให้เป็นบิล', 'ขนาด 1,234 ไบต์']) expect(dialog()).toContain(text)
+})
+
+test('BIL-01/S94 the next page comes after what was loaded, also when it did not come at first', async () => {
+  pages = [[bill(1), bill(2)], [bill(3), bill(4)]]
+  await open()
+  isDown = 503
+  await push('ดูเพิ่ม')
+  expect(shown()).toEqual([[], ['A1-1', 'A1-2']])
+  isDown = undefined
+  await push('ลองใหม่')
+  expect([shown()[1], asked]).toEqual([['A1-1', 'A1-2', 'A1-3', 'A1-4'], ['/api/bill-queue', '/api/bill-queue?page=1', '/api/bill-queue?page=1']])
+  expect(main()).toContain('4 รายการ ครบแล้ว')
+})
+
+test('BIL-01/S95 before it is closed every kind of reason is told, and how many lines are not shown', async () => {
+  pages = [[bill(1, { reasonCounts: [inLines('short', 250), { why: 'below_cost', lines: 3, isOfBill: true }], reasons: [{ line: 1, why: 'short' }], lines: [line], lineCount: 252 })]]
+  await open()
+  await look('A1-1')
+  for (const text of ['250 บรรทัด', 'ขายต่ำกว่าทุนทั้งบิล และ 3 บรรทัด', 'อีก 251 บรรทัดไม่ได้แสดง และจะถูกปิดด้วย', 'สินค้าสมมติ 2 กล่อง · เครื่อง 50.00 · เซิร์ฟเวอร์ 40.00']) expect(dialog()).toContain(text)
+})
+
+test.each([[true, 'ปิดโดยคู่กรณี'], [false, 'คนปิดไม่มีส่วนในบิล'], [null, 'ไม่ทราบว่าคนปิดมีส่วนในบิลหรือไม่']])('BIL-01/S97 closed, by somebody of the bill: %s', async (isByParty, says) => {
+  pages = [[bill(1), bill(2)]]
+  await open()
+  await look('A1-1')
+  await push('ปิดรายการนี้')
+  expect([sent, dialog().includes('ใส่เหตุผลก่อน')]).toEqual([[], true])
+  await choose(reason(), ' ดูแล้ว ')
+  answers = [[200, { at: '2026-12-02T03:00:00Z', by: 'สมมติ หนึ่ง', isByParty }]]
+  isDown = 503
+  waiting = 1
+  await push('ปิดรายการนี้')
+  expect([sent, isClosed(), shown()]).toEqual([[{ ref: 'made-up 1', reason: 'ดูแล้ว' }], true, [[], ['A1-2']]])
+  expect(main()).toContain(`ปิดรายการแล้ว: บิล A1-1 · ${says}`)
+  expect(find('nav[aria-label="Menu ล่าง"] a[href="/tasks"]').textContent).toBe('งานค้าง1 เรื่อง')
+})
+
+test.each<[number, object, boolean]>([
+  [403, { code: 'own_bill', message: 'คู่กรณีสมมติ' }, true],
+  [422, { code: 'invalid', message: 'ไม่ถูก', fields: [{ field: 'reason', message: 'เหตุผลสมมติใช้ไม่ได้' }] }, true],
+  [404, { code: 'not_found', message: 'ไม่พบสมมติ' }, false],
+  [409, { code: 'entry_closed', message: 'ปิดแล้วโดยสมมติ' }, false],
+])('BIL-01/S98 refused with %i %o: it can still be closed: %s', async (status, problem, stays) => {
+  pages = [[bill(1), bill(2)]]
+  await open()
+  await look('A1-1', 'ดูแล้ว')
+  answers = [[status, problem]]
+  await push('ปิดรายการนี้')
+  expect([isClosed(), shown()[1]]).toEqual([!stays, stays ? ['A1-1', 'A1-2'] : ['A1-2']])
+  expect(document.body.textContent).toContain(/สมมติใช้ไม่ได้|คู่กรณีสมมติ|ไม่พบสมมติ|ปิดแล้วโดยสมมติ/.exec(JSON.stringify(problem))![0])
+  if (stays) expect(reason().value).toBe('ดูแล้ว')
+})
+
+const changed: [number, unknown] = [409, { code: 'entry_changed', message: 'มีของเพิ่ม' }]
+test.each([['a bill', bill(1)], ['no bill, which became one', noBill]])('BIL-01/S99 more came to %s: it is shown, and closed only by another press', async (_, was) => {
+  pages = [[bill(8), was, bill(9)]]
+  await open()
+  await look(was.no ?? 'ไม่ทราบเลข', 'ดูแล้ว')
+  pages = [[bill(8), { ...was, ref: 'made-up new', billId: 1, reasonCounts: [...was.reasonCounts, whole('paid_other')] }, bill(9)]]
+  answers = [changed, [200, { at: '2026-12-02T03:00:00Z', by: null, isByParty: false }]]
+  await push('ปิดรายการนี้')
+  await push('ปิดรายการนี้', 0)
+  expect([sent.length, reason().value]).toEqual([1, 'ดูแล้ว'])
+  expect(dialog()).toContain('ที่เพิ่มหรือเปลี่ยนคือ เงินที่รับรวมกันไม่ตรงกับยอดบิล')
+  await push('ปิดรายการนี้')
+  expect([sent.map(({ ref }) => ref), isClosed()]).toEqual([[was.ref, 'made-up new'], true])
+})
+
+test.each([[503, 'โหลดของล่าสุดไม่ได้', true], [undefined, 'หาในคิวที่โหลดใหม่ไม่พบ', false]])('BIL-01/S99 more came, and what is there now is not known (%s)', async (down, says, mayTry) => {
+  await open()
+  await look('A1-1', 'ดูแล้ว')
+  pages = [[bill(2)]]
+  isDown = down
+  answers = [changed]
+  await push('ปิดรายการนี้')
+  expect([dialog().includes(says), !!button('ปิดรายการนี้'), reason().value, sent.length]).toEqual([true, mayTry, 'ดูแล้ว', 1])
+})
+
+test('BIL-01/S100 no answer: nobody says that it is closed, and the same is sent again', async () => {
+  await open()
+  await look('A1-1', 'ดูแล้ว')
+  await push('ปิดรายการนี้')
+  expect([dialog().includes('ไม่ทราบว่าปิดแล้วหรือยัง'), reason().readOnly]).toEqual([true, true])
+  await push('ปิดรายการนี้')
+  expect(sent).toEqual([{ ref: 'made-up 1', reason: 'ดูแล้ว' }, { ref: 'made-up 1', reason: 'ดูแล้ว' }])
+  await push('ยังไม่ปิด')
+  expect([main().includes('ไม่ทราบว่าปิดรายการ บิล A1-1 แล้วหรือยัง'), main().includes('ปิดรายการแล้ว:'), shown()[1]]).toEqual([true, false, ['A1-1']])
+})
+
+test.each([[['refund', 'view-cost'], true], [['refund'], false]])('BIL-01/S101 closed before; with %s it says that some do not see all: %s', async (held, says) => {
+  rights = held
+  pages = [[bill(1, { lastClosing: { at: '2026-12-01T05:00:00Z', by: null, isByParty: null } })]]
+  await open()
+  await look('A1-1')
+  for (const text of ['โดย ไม่ทราบ', 'ไม่ทราบว่าคนปิดมีส่วนในบิลหรือไม่']) expect(dialog()).toContain(text)
+  expect(/ทุน|ไม่มีสิทธิ์เห็น/.test(document.body.textContent)).toBe(says)
+})
+
+test('BIL-01/S102 whoever sees only own bills is told so, and can only look', async () => {
+  await open()
+  expect(main()).toContain('เห็นที่นี่เฉพาะบิลที่ตัวเองขาย')
+  await look('A1-1', 'ดูแล้ว')
+  answers = [[403, { code: 'own_bills_only', message: 'ให้คนอื่นปิดแทน' }]]
+  await push('ปิดรายการนี้')
+  expect([dialog().includes('ให้คนอื่นปิดแทน'), !!button('ปิดรายการนี้'), main().includes('คุณเห็นเฉพาะบิลที่ตัวเองขาย')]).toEqual([true, false, true])
+})
+
+test('BIL-01/S103 a queue that did not come is not an empty one', async () => {
+  isDown = 503
+  await open()
+  expect([main().includes('จึงไม่ทราบว่ามีรายการหรือไม่'), main().includes('ไม่มีรายการ')]).toEqual([true, false])
+  isDown = undefined
+  await push('ลองใหม่')
+  expect(shown()[1]).toEqual(['A1-1'])
+})
+
+test.each(['loading', 'closing'])('BIL-01/S103 the right was withdrawn, found when %s: nothing stays', async (when) => {
+  pages = [[bill(1)], [bill(2)]]
+  await open()
+  if (when === 'loading') { isDown = 403; await push('ดูเพิ่ม') }
+  else { await look('A1-1', 'ดูแล้ว'); answers = [[403, { code: 'forbidden', message: 'ไม่มีสิทธิ์' }]]; await push('ปิดรายการนี้') }
+  const before = asked.length
+  await settle()
+  expect([main().includes('ไม่มีสิทธิ์คืนเงินหรือยกเลิกบิลแล้ว'), document.body.textContent.includes('A1-1'), isClosed(), asked.length]).toEqual([true, false, true, before])
+})
