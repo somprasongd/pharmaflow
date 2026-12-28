@@ -1,0 +1,282 @@
+package sale
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+)
+
+// What people approved with their PIN, compared with what was sold (docs/adr/0031-approval-proof-and-lost-devices.md, and row 9 of
+// 0040-block-warn-or-review-later.md). The PIN is not in the bill: it came to org as an event of the device, for the hash of what was approved.
+// packages/rules/src/gates/seal.ts does the same on the terminal, which sees answers and warnings too.
+
+// The gates that somebody can approve (docs/design/02-flows-rules.md section 1).
+const (
+	ofControlled = 4
+	ofAllergy    = 6
+	ofDiscount   = 15
+)
+
+const (
+	mostApprovals   = 10             // of a bill. Each asks the database who somebody was
+	longestApproved = 24 * time.Hour // before the sale. No document says how long: over it only people look at the bill
+)
+
+// rightFor is what somebody needs to approve a gate. Another gate cannot be approved.
+var rightFor = map[int]org.Right{ofControlled: org.Dispense, ofAllergy: org.OverrideSafety, ofDiscount: org.ExceedDiscount}
+
+// byPIN are the reasons that can come or go with what the server found out about a PIN, or with whether it has it.
+var byPIN = []string{ApprovalMissing, ApprovalPINWrong, ApprovalPINUnknown, ApprovalInPause, ApprovalOther, ApprovalTimeWrong, ApproverNoRight, ApproverChanged, GiverNoRight, GiverUnproven, overCeiling}
+
+// approved is what Approval.Content says: the bill as it was then. It has no answer, no name and no reason of anybody, and a field that
+// is not here makes all of it unreadable.
+type approved struct {
+	BillEvent string         `json:"billEvent"`
+	Staff     int64          `json:"staff"`  // who approved, as in the Approval
+	Gates     []int          `json:"gates"`  // at least those of the Approval
+	Seller    *int64         `json:"seller"` // then. Somebody else may have sold it
+	Lines     []approvedLine `json:"lines"`
+	Discount  *Discount      `json:"discount"`
+	Total     *int64         `json:"total"`
+}
+
+type approvedLine struct {
+	Product    int64  `json:"product"`
+	Unit       int64  `json:"unit"`
+	Factor     int32  `json:"factor"`
+	Qty        int32  `json:"qty"`
+	Override   *int64 `json:"override"`
+	OverrideBy *int64 `json:"overrideBy"`
+}
+
+func idOf(text string) (id pgtype.UUID) {
+	_ = id.Scan(text) // else it is not Valid
+	return id
+}
+
+// says reads text, and whether it has every name of into, once, and nothing else.
+func says(text []byte, into any) bool {
+	if json.Unmarshal(text, into) != nil || !hasEachOnce(json.NewDecoder(bytes.NewReader(text))) {
+		return false
+	}
+	again, _ := json.Marshal(into)
+	return reflect.DeepEqual(tree(text), tree(again))
+}
+
+// hasEachOnce reads the next value, which has to be right, and whether no object in it has a name twice: of those only the last is ever seen.
+func hasEachOnce(d *json.Decoder) bool {
+	start, _ := d.Token()
+	if start != json.Delim('{') && start != json.Delim('[') {
+		return true
+	}
+	names, isOnce := map[json.Token]bool{}, true
+	for d.More() {
+		if start == json.Delim('{') {
+			name, _ := d.Token()
+			isOnce, names[name] = isOnce && !names[name], true
+		}
+		isOnce = hasEachOnce(d) && isOnce
+	}
+	_, _ = d.Token()
+	return isOnce
+}
+
+// areGates: each can be approved, and is there once.
+func areGates(gates []int) bool {
+	for i, gate := range gates {
+		if rightFor[gate] == "" || slices.Contains(gates[:i], gate) {
+			return false
+		}
+	}
+	return len(gates) > 0
+}
+
+// read gives what was approved. Not right: some of it cannot be read, or is more than there can be.
+func (a Approval) read() (of approved, isRight bool) {
+	isRight = a.Staff != nil && idOf(a.Event).Valid && areGates(a.Gates) && says([]byte(a.Content), &of) && idOf(of.BillEvent).Valid && areGates(of.Gates)
+	return of, isRight
+}
+
+// tidy writes the approvals of a bill anew with only what an Approval holds, before anything of the bill is kept: what somebody answered must
+// never be (docs/adr/0039-ask-history-while-selling.md). Of one that cannot be read the content goes, and it has ApprovalUnreadable.
+func tidy(body []byte) []byte {
+	var bill map[string]json.RawMessage
+	if json.Unmarshal(body, &bill) != nil || bill == nil {
+		return body
+	}
+	said, d := []json.RawMessage{}, json.NewDecoder(bytes.NewReader(body))
+	_, _ = d.Token()
+	for d.More() { // and not over bill, which has only the last of a name
+		var its json.RawMessage
+		name, _ := d.Token()
+		_ = d.Decode(&its)                                                  // all of body was read above
+		if text, _ := name.(string); strings.EqualFold(text, "approvals") { // as json.Unmarshal finds it
+			said = append(said, its)
+			delete(bill, text)
+		}
+	}
+	if len(said) == 0 {
+		return body
+	}
+	var each []json.RawMessage
+	all := []Approval{}
+	if len(said) > 1 || json.Unmarshal(said[0], &each) != nil || len(each) > mostApprovals {
+		each, all = nil, []Approval{{}}
+	}
+	for _, text := range each {
+		var a Approval
+		isWhole := says(text, &a)
+		if _, isRight := a.read(); !isWhole || !isRight {
+			a.Content = ""
+		}
+		if !areGates(a.Gates) {
+			a.Gates = nil
+		}
+		if !idOf(a.Event).Valid {
+			a.Event = ""
+		}
+		all = append(all, a)
+	}
+	if string(said[0]) != "null" || len(said) > 1 {
+		bill["approvals"], _ = json.Marshal(all) // of numbers and texts, which cannot fail
+	}
+	out, _ := json.Marshal(bill)
+	return out
+}
+
+// ofApprovals says why the approvals of b do not hold. discount: the largest share that somebody approved who might. Nil: nobody did. products:
+// what each line was, as in ofGates. ApprovalUnreadable is not here, as said has it.
+func ofApprovals(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b Bill, products []*catalog.ToPrice, others []int64) (all []ask, discount *limit, err error) {
+	if len(b.Approvals) == 0 {
+		return nil, nil, nil
+	}
+	add := func(is bool, why string) { all = addTo(all, is, 0, why) }
+	events := make([]string, len(b.Approvals))
+	for i, a := range b.Approvals {
+		events[i] = idOf(a.Event).String()
+	}
+	came, err := org.Approvals(ctx, r, r.Actor().Device, events)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, a := range b.Approvals {
+		of, isRight := a.read()
+		if !isRight {
+			continue
+		}
+		it, isThere := came[events[i]]
+		if !isThere {
+			add(true, ApprovalMissing)
+			continue
+		}
+		if it.InPause { // nothing else, as then nobody may learn from a bill what became of the PIN
+			add(true, ApprovalInPause)
+			continue
+		}
+		hash, isUnchecked := sha256.Sum256([]byte(a.Content)), it.PIN == org.PINWaiting || it.PIN == org.PINUnknown
+		isOfThis := bytes.Equal(hash[:], it.ContentHash) && it.Staff == *a.Staff && of.Staff == *a.Staff && idOf(of.BillEvent) == event
+		isInTime := !it.At.After(at.Add(fastClock)) && !it.At.Before(at.Add(-longestApproved))
+		add(isUnchecked, ApprovalPINUnknown)
+		add(!isUnchecked && it.PIN != org.PINRight, ApprovalPINWrong)
+		add(!isOfThis, ApprovalOther)
+		add(!isInTime, ApprovalTimeWrong)
+		people, err := org.PeopleAt(ctx, r, it.At, []int64{it.Staff})
+		if err != nil {
+			return nil, nil, err
+		}
+		who := people[it.Staff]
+		if slices.Contains(others, it.Staff) {
+			who = org.Was{} // not whom the bill means
+		}
+		add(who.Standing == org.NobodyKnows, ApproverChanged)
+		for _, gate := range a.Gates {
+			// One PIN may be for a drug and a discount, and hold for one of them only. The bill then names that one.
+			may, holds := who.May(rightFor[gate]), slices.Contains(of.Gates, gate) && of.holds(gate, b, products)
+			add(!may && who.Standing != org.NobodyKnows, ApproverNoRight)
+			add(!holds, ApprovalOther)
+			if gate == ofDiscount && may && holds && isOfThis && isInTime && it.PIN == org.PINRight {
+				if its := limitOf(who); discount == nil || its.why == "" || discount.why != "" && its.most > discount.most {
+					discount = &its
+				}
+			}
+		}
+	}
+	return all, discount, nil
+}
+
+// holds: what was approved for a gate is still so in the bill as it was sold. Who sold it does not matter: a discount and a price are what
+// somebody approved, and whoever goes on with the bill needs no new PIN.
+func (of approved) holds(gate int, b Bill, products []*catalog.ToPrice) bool {
+	if gate == ofDiscount {
+		lines := make([]approvedLine, len(b.Lines))
+		for i, l := range b.Lines {
+			lines[i] = approvedLine{l.Product, l.Unit, l.Factor, l.Qty, l.Override, l.OverrideBy}
+		}
+		return reflect.DeepEqual([]any{of.Lines, of.Discount, of.Total}, []any{lines, b.Discount, b.Total})
+	}
+	left := map[int64]int64{} // of each product, in its base unit
+	for _, l := range of.Lines {
+		its := inBase(l.Qty, l.Factor)
+		if its == nil {
+			return false // an amount that cannot be is none that somebody approved
+		}
+		left[l.Product] += int64(*its)
+	}
+	for i, l := range b.Lines {
+		if isPlain(products[i]) {
+			continue
+		}
+		its := inBase(l.Qty, l.Factor)
+		if its == nil || left[l.Product] < int64(*its) {
+			return false
+		}
+		left[l.Product] -= int64(*its)
+	}
+	return true
+}
+
+// inBase is how many of the base unit that is. Nil: it cannot be right.
+func inBase(qty, factor int32) *int32 {
+	if base := int64(qty) * int64(factor); qty > 0 && base > 0 && base <= math.MaxInt32 {
+		return new(int32(base))
+	}
+	return nil
+}
+
+// ofNobody says which lines a pharmacist had to approve and none did. Only of a bill that says who approved, if only that nobody did: a
+// device with an older program has no way to say it.
+func ofNobody(b Bill, seller org.Was, products []*catalog.ToPrice) (all []ask) {
+	if b.Approvals == nil || seller.Standing != org.Worked || seller.May(org.Dispense) || slices.ContainsFunc(b.Approvals, func(a Approval) bool {
+		_, isRight := a.read()
+		return !isRight || slices.Contains(a.Gates, ofControlled)
+	}) {
+		return nil
+	}
+	for i, u := range products {
+		all = addTo(all, u != nil && isControlled(*u), i+1, NeedsPharmacist)
+	}
+	return all
+}
+
+// told counts what the device hears of. Of a bill with an approval nothing that hangs on a PIN is in it, whatever became of that: the device
+// hears of a PIN only from org.
+func (did Recorded) told() (n int) {
+	for _, c := range did.Checks {
+		if !did.hasApproval || !slices.Contains(byPIN, c.Why) {
+			n++
+		}
+	}
+	return n
+}

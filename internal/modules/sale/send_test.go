@@ -43,7 +43,7 @@ func (s shop) sendIn(t *testing.T, device int64, event, series, seq, body string
 func (s shop) sendWith(t *testing.T, with SoldWith, device int64, event, series, seq, body string) (out string) {
 	t.Helper()
 	err := dbtest.Within(t, "the answer for a bill", func(ctx context.Context) error {
-		answer, err := s.Send(ctx, db.Actor{Shop: 1, Device: device}, event, series, seq, with, []byte(body))
+		answer, err := s.Send(ctx, db.Actor{Shop: 1, Device: device}, event, series, seq, with, "", []byte(body))
 		text, _ := json.Marshal(answer)
 		out = string(text)
 		return err

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -112,9 +111,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		if slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == l.Product }) {
 			one.Product = &l.Product
 		}
-		if base := int64(l.Qty) * int64(l.Factor); l.Qty > 0 && base > 0 && base <= math.MaxInt32 {
-			one.QtyBase = new(int32(base))
-		}
+		one.QtyBase = inBase(l.Qty, l.Factor)
 		line, err := q.AddLine(ctx, one)
 		if err != nil {
 			return Recorded{}, err
@@ -171,7 +168,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	}
 	asks := said(b, costs)
 	if isMoment && !soldAt.After(now.Add(fastClock)) {
-		more, err := lookAgain(ctx, tx, at, b, units, others, costs)
+		more, err := lookAgain(ctx, tx, id, at, b, units, others, costs)
 		if err != nil {
 			return Recorded{}, err
 		}
@@ -191,7 +188,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		return Recorded{}, err
 	}
 	out, err := read(ctx, tx, bill)
-	out.isNew, out.others = true, others
+	out.isNew, out.others, out.hasApproval = true, others, len(b.Approvals) > 0
 	return out, err
 }
 
@@ -214,7 +211,7 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, ot
 		}
 	}
 	out, err := read(ctx, tx, was.ID)
-	out.IsOther, out.others = isOther, others
+	out.IsOther, out.others, out.hasApproval = isOther, others, len(first.Approvals) > 0
 	return out, err
 }
 

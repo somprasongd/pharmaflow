@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
@@ -23,6 +25,7 @@ const (
 func said(b Bill, costs []string) (all []ask) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	add(b.RulesVersion != rulesVersion, 0, RulesOther)
+	add(slices.ContainsFunc(b.Approvals, func(a Approval) bool { _, isRight := a.read(); return !isRight }), 0, ApprovalUnreadable)
 	all = append(all, ofPayments(b)...)
 	for i, l := range b.Lines {
 		add(l.Override != nil, i+1, PriceSet)
@@ -58,10 +61,10 @@ func (s *sums) add(line int, total, share int64) {
 
 // lookAgain says what the server finds when it prices the bill again as of at, when it was sold. It only reads and takes no
 // lock, and asks the database as often for one line as for a thousand. When it fails the bill stays, with CheckFailed: an
-// error is only that the transaction is lost. others: see strangers.
-func lookAgain(ctx context.Context, tx *db.Tx, at time.Time, b Bill, units []catalog.Unit, others []int64, costs []string) (all found, err error) {
+// error is only that the transaction is lost. event: of the bill. others: see strangers.
+func lookAgain(ctx context.Context, tx *db.Tx, event pgtype.UUID, at time.Time, b Bill, units []catalog.Unit, others []int64, costs []string) (all found, err error) {
 	failed, err := tx.Try(ctx, func() (err error) {
-		all, err = look(ctx, tx, at, b, units, others, costs)
+		all, err = look(ctx, tx, event, at, b, units, others, costs)
 		return err
 	})
 	if failed != nil && err == nil {
@@ -71,7 +74,7 @@ func lookAgain(ctx context.Context, tx *db.Tx, at time.Time, b Bill, units []cat
 	return all, err
 }
 
-func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalog.Unit, others []int64, costs []string) (all found, err error) {
+func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b Bill, units []catalog.Unit, others []int64, costs []string) (all found, err error) {
 	defer func() {
 		if broke := recover(); broke != nil {
 			err = log.Caught(broke)
@@ -100,14 +103,18 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 	if err != nil {
 		return all, err
 	}
-	asks, sums := ofPrices(b, then, people, units, of, prices, costs)
 	products := make([]*catalog.ToPrice, len(b.Lines))
 	for i, unit := range of {
 		if u, isThere := prices[unit]; isThere && !u.IsChanged { // ProductChanged
 			products[i] = &u
 		}
 	}
-	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people), asks, ofGates(products)), sums}, nil
+	approvals, discount, err := ofApprovals(ctx, r, event, at, b, products, others)
+	if err != nil {
+		return all, err
+	}
+	asks, sums := ofPrices(b, then, people, discount, units, of, prices, costs)
+	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, discount != nil), approvals, asks, ofGates(products), ofNobody(b, people[amount(b.Seller)], products)), sums}, nil
 }
 
 // gifts are what somebody gave: the discount of the bill, on line 0, and each price that was set for a line. By nil: it does
@@ -138,8 +145,9 @@ func named(b Bill) (all []int64) {
 	return all
 }
 
-// ofPeople says who might not do what the bill says that they did. Nothing of them is told but that.
-func ofPeople(b Bill, people map[int64]org.Was) (all []ask) {
+// ofPeople says who might not do what the bill says that they did. Nothing of them is told but that. isApproved: somebody who may set a price
+// approved all that were set.
+func ofPeople(b Bill, people map[int64]org.Was, isApproved bool) (all []ask) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	if b.Seller != nil { // SellerUnknown
 		who := people[*b.Seller]
@@ -166,7 +174,7 @@ func ofPeople(b Bill, people map[int64]org.Was) (all []ask) {
 		add(who.Standing == org.NotHere && !isSeller, line, GiverNotHere)
 		add(who.Standing == org.Closed && !isSeller, line, GiverClosed)
 		add(who.Standing == org.NobodyKnows && !isSeller, line, GiverChanged)
-		add(who.Standing == org.Worked && line > 0 && !who.May(org.ExceedDiscount), line, GiverNoRight)
+		add(who.Standing == org.Worked && line > 0 && !who.May(org.ExceedDiscount) && !isApproved, line, GiverNoRight)
 	}
 	return all
 }
@@ -214,10 +222,11 @@ func ofRounding(b Bill, then org.Then) []ask {
 }
 
 // ofPrices compares what the lines cost and whether they could be sold. of: a unit of the product of each line, as in look.
-func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.Unit, of []int64, prices map[int64]catalog.ToPrice, costs []string) (all []ask, made sums) {
+// approved: see ofApprovals.
+func ofPrices(b Bill, then org.Then, people map[int64]org.Was, approved *limit, units []catalog.Unit, of []int64, prices map[int64]catalog.ToPrice, costs []string) (all []ask, made sums) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	opened := func(t org.Topic) bool { return slices.Contains(then.Open, string(t)) }
-	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people)}
+	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people), approved: approved}
 	if is.seller = limitOf(people[amount(b.Seller)]); people[amount(b.Seller)].Standing == org.NobodyKnows {
 		is.seller = limit{0, overCeiling} // so nobody can tell that it needs no proof
 	}
