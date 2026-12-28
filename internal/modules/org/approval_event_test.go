@@ -3,6 +3,7 @@ package org
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,8 +22,23 @@ const made, madeOther = `{"สินค้าสมมติ": 2}`, `{"สิน
 // approved is the text of an approval of what, that a device sends as number seq of series A.
 func approved(t *testing.T, key orgapi.PinKey, device, staff, seq int64, pin, what string) string {
 	t.Helper()
-	return withPIN(t, key, SealedFor{Kind: SealApprove, Device: device, Content: digest(what)}, staff, seq, pin)
+	public, err := sealKEM.NewPublicKey(key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, fields := SealedFor{Kind: SealApprove, Device: device, Event: eventOf(seq), Content: digest(what)}, map[string]any{}
+	if err := json.Unmarshal([]byte(unlocked(t, key, device, staff, seq, pin)), &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["kind"], fields["contentHash"], fields["sealedPin"] = f.Kind, f.Content, sealed(t, public, f, pin)
+	text, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
 }
+
+func eventOf(seq int64) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", seq) }
 
 func hashText(what string) string { return base64.StdEncoding.EncodeToString(digest(what)) }
 
