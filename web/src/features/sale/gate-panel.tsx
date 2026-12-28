@@ -100,14 +100,18 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
     setAccepted(undefined)
     if (isOld) showNew()
   }
-  // At once and for good, also when it is as it was again before the answer comes.
+  // At once and for good, also when it is as it was again before the answer comes. What others may do is nothing to whoever is giving a PIN.
   if (asked && isOld) {
-    setAsked(undefined)
-    if (contentOf(result) === contentOf(shown) && !approvers.some(({ staffId }) => staffId === asked.staffId)) tellBarred()
-    else tellChanged()
+    const its = contentOf(result) === contentOf(shown) && (approvers.find(({ staffId }) => staffId === asked.staffId) ?? 'gone')
+    if (its && its !== 'gone' && JSON.stringify(its) === JSON.stringify(asked)) setShown((now) => ({ ...now, approvers }))
+    else {
+      setAsked(undefined)
+      if (its === 'gone') tellBarred()
+      else tellChanged()
+    }
   }
   function tellBarred() {
-    setTold({ title: 'ยังไม่ได้ยืนยัน เพราะคนนี้ยืนยันบิลนี้ไม่ได้แล้ว', text: 'ให้คนที่มีสิทธิ์ยืนยัน' })
+    setTold({ title: 'ยังไม่ได้ยืนยัน เพราะคนนี้ยืนยันบิลนี้ไม่ได้แล้ว', text: whyNobody ? nobodyWords(whyNobody) : 'ให้คนที่มีสิทธิ์ยืนยัน' })
   }
   function tellChanged() {
     setTold({ title: `ยังไม่ได้ยืนยัน เพราะ ${changedWords[changedBy(shown.checked.taken, result.checked.taken)]}`, text: 'ดูผลล่าสุด แล้วใส่ PIN อีกครั้ง' })
@@ -117,7 +121,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
     setRefused('')
   }
   // Nothing can be pressed that somebody had no time to see, such as a button that came where another one was.
-  const view = `${content}${asked?.staffId ?? ''}`
+  const view = asked ? `${contentOf(shown)}${asked.staffId}` : content
   const isReady = usePaused(view) === view && !isOld
   const isSettled = usePaused(view, rest) === view
   const isRested = isSettled && !isOld

@@ -941,6 +941,19 @@ test('OFF-01/S288 OFF-01/S292 of bills that are sold one by one only the first w
   const third = await page.sellApproved(3)
   await until(() => expect(server.order!.slice(-2)).toEqual([third, uuid(3)]))
 })
+test.each([[500, {}], [503, { code: 'busy' }], [401, { code: 'signed_out' }]])('OFF-01/S293 after a time in which the server said nothing of what was approved and %i to the bill, each bill goes after what was approved in it', async (status, body) => {
+  madeTimeouts()
+  const page = await withApprover()
+  const sold = [await page.sellApproved(1), await page.sellApproved(2), await page.sellApproved(3)]
+  ;[server.hears, server.says] = [() => new Promise(() => {}), async () => answer(body, status)]
+  page.start()
+  for (const ms of [forApproval, between, forApproval]) await step(ms)
+  await until(() => expect(events()).toEqual([uuid(1)]))
+  await settled()
+  ;[server.hears, server.says, server.order] = [all('ok'), undefined, []]
+  await until(async () => { await later(); expect(has()).toHaveLength(3) })
+  for (const [i, event] of sold.entries()) expect(server.order.slice(0, server.order.indexOf(uuid(i + 1)))).toContain(event)
+})
 test('OFF-01/S289 a PIN that did not fit changes nothing of the bill that was sold', async () => {
   const page = await withApprover()
   await page.sellApproved(1)

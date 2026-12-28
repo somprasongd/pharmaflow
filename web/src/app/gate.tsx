@@ -79,8 +79,8 @@ async function whereWeAre(): Promise<At> {
 /** What the program may ask of the server now. onPin: only while the server does not know who is here. With the PIN it does, and everything stays as it is. */
 export interface Server { isAway: boolean; onPin?: (pin: string) => Promise<{ status: number; data: unknown }> }
 
-/** pins: what this device looks at a PIN with. */
-/** Shows what the server says: sign in, who uses this device, or the program for the person who unlocked it. Without an answer this device says the last two. */
+/** Shows what the server says: sign in, who uses this device, or the program for the person who unlocked it. Without an answer this device says the last two.
+ *  pins, of children: what this device looks at a PIN with. */
 export function Gate({ children }: { children: (me: Me, lock: () => void, server: Server, pins: ReturnType<typeof unlockStore>) => ReactNode }) {
   const [state, setState] = useState<State>(() => ({ at: read(owed) ? 'locking' : 'asking', round: 0 }))
   /** As the state, and at once: the next request must not go before the page is drawn again. */

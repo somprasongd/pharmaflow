@@ -69,12 +69,12 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
 
   /** Whether the server answered the last time that it was asked in this round, whatever it said. */
   let isHeard = false
-  /** The server took this bill, and said nothing at all of what was approved in it. Until then no other one waits, as long as it is so. */
+  /** The server had its say on this bill, and said nothing at all of what was approved in it. Until then no other one waits, as long as it is so. One that is away or in trouble is no such server: once it is back, what was approved goes first again. */
   let silent: { until: number; bill: KeptBill } | undefined
   async function ask(bill: KeptBill) {
     const its = await send(bill, AbortSignal.any([signal, AbortSignal.timeout(within)]))
     isHeard = its.is !== 'trouble' || its.because !== 'no_answer'
-    if (!isHeard) silent = undefined
+    if (its.is === 'trouble') silent = undefined
     return its
   }
 
@@ -105,7 +105,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     if (signal.aborted || isNext === false) return 'moved'
     if (isNext !== true) return 'storage'
     const its = await ask(bill)
-    if (isSilent && isHeard) silent = { until: performance.now() + look, bill }
+    if (isSilent && its.is !== 'trouble') silent = { until: performance.now() + look, bill }
     if (signal.aborted) return 'moved'
     if (its.is === 'trouble') return its.because
     // Once more the next time that this begins, when somebody may have looked at it.
