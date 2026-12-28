@@ -250,6 +250,8 @@ func TestGatesOfABill(t *testing.T) {
 	s.run(t, more+"; insert into drugref.legal_class (code, name_th, rank) values ('special', 'สมมติ', 98) on conflict do nothing")
 	stranger := soaps(1, 1000) // in the unit of a drug
 	stranger.Unit = 2
+	stray := pieces(1, 1) // a drug in the unit of something else
+	stray.Unit = 3
 	unknown := with(sold(box()), func(b *Bill) { b.SoldAt, b.Seller = "x", new(int64(99)) })
 	const drug, controlled = "1:history_unchecked 1:drug_rules_unchecked ", "1:history_unchecked 1:limit_unchecked 1:drug_rules_unchecked "
 	for i, one := range []struct {
@@ -264,7 +266,14 @@ func TestGatesOfABill(t *testing.T) {
 		{"BIL-01/S64 nobody knows the product", "", sold(pieces(9, 1)), "1:product_unknown 0:no_total "},
 		{"BIL-01/S62 a supplement", "update catalog.product set kind = 'supplement' where id = 2", sold(soaps(1, 1000)), ""},
 		{"BIL-01/S61 a supplement beside a drug", "", sold(box(), soaps(1, 1000)), "1:history_unchecked 2:history_unchecked 1:limit_unchecked 1:drug_rules_unchecked "},
-		{"BIL-01/S61 a herbal", "update catalog.product set kind = 'herbal' where id = 2", sold(soaps(1, 1000)), "1:history_unchecked "},
+		{"BIL-01/S63 beside a drug, a supplement that has no ingredient", "update catalog.product set has_ingredient = false where id = 2", sold(box(), soaps(1, 1000)), controlled},
+		{"BIL-01/S63 beside a drug, something else that has one", "update catalog.product set kind = 'cosmetic', has_ingredient = true where id = 2", sold(box(), soaps(1, 1000)), "1:history_unchecked 2:history_unchecked 1:limit_unchecked 1:drug_rules_unchecked "},
+		{"BIL-01/S62 and that alone", "", sold(soaps(1, 1000)), ""},
+		{"BIL-01/S61 BIL-01/S64 beside what nobody knows, which may be a drug", "", sold(pieces(9, 1), soaps(1, 1000)), "1:product_unknown 0:no_total 2:history_unchecked "},
+		{"BIL-01/S61 BIL-01/S64 beside a drug that somebody saved since", "update catalog.product set updated_at = '2026-06-02Z' where id = 1", sold(box(), soaps(1, 1000)), "1:product_changed 0:no_total 2:history_unchecked "},
+		{"BIL-01/S64 that drug in the unit of something else", "", sold(stray), "1:unit_other 1:product_changed 0:no_total "},
+		{"BIL-01/S64 a drug that waits for a pharmacist, in such a unit", "update catalog.product set updated_at = '2026-01-01Z', needs_pharmacist = true where id = 1", sold(stray), "1:unit_other 1:not_confirmed 0:no_total 1:prescription_unchecked " + controlled},
+		{"BIL-01/S61 a herbal", "update catalog.product set kind = 'herbal' where id = 2; update catalog.product set needs_pharmacist = false where id = 1", sold(soaps(1, 1000)), "1:history_unchecked "},
 		{"BIL-01/S64 a herbal in the unit of a drug", "", sold(stranger), "1:unit_other 0:no_total 1:history_unchecked "},
 		{"BIL-01/S61 a specially controlled drug", "update catalog.product set legal_class = 'special' where id = 1", sold(box()), "1:prescription_unchecked " + controlled},
 		{"BIL-01/S61 a general drug", "update catalog.product set legal_class = 'general' where id = 1", sold(box()), drug},
@@ -279,7 +288,7 @@ func TestGatesOfABill(t *testing.T) {
 		}
 		equal(t, one.what, s.everything(t, byte(i+1), one.bill), one.want)
 	}
-	equal(t, "BIL-01/S61 every bill is there, and asked for its goods", s.rows(t, "select concat_ws(' ', count(distinct l.sale_id), count(*) filter (where c.why is null)) from sale.sale_line l left join sale.sale_check c on c.line_id = l.id and c.why = 'short'"), "16 1")
+	equal(t, "BIL-01/S61 every bill is there, and asked for its goods", s.rows(t, "select concat_ws(' ', count(distinct l.sale_id), count(*) filter (where c.why is null)) from sale.sale_line l left join sale.sale_check c on c.line_id = l.id and c.why = 'short'"), "23 2")
 }
 
 func TestGatesSayNothingOfCosts(t *testing.T) {

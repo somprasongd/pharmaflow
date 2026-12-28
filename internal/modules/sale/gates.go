@@ -32,10 +32,10 @@ var notBuilt = []gatesWithoutRules{
 const onCredit = 13
 
 // ofGates says which lines are of a product that a gate without rules may be about. of: what each was when it was sold, or nil
-// when nobody knows, and then another reason says why. Without a drug or a herbal the terminal only tells it and goes on, so
-// here it is nothing.
+// when nobody knows: then another reason says why on that line, and it may have been a drug for the others. Without a drug or
+// a herbal the terminal only tells it and goes on, so here it is nothing.
 func ofGates(of []*catalog.ToPrice) (all []ask) {
-	if !slices.ContainsFunc(of, func(u *catalog.ToPrice) bool { return u != nil && isDrugOrHerbal(*u) }) {
+	if !slices.ContainsFunc(of, func(u *catalog.ToPrice) bool { return u == nil || isDrugOrHerbal(*u) }) {
 		return nil
 	}
 	for _, row := range notBuilt {

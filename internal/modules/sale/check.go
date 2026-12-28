@@ -102,7 +102,7 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 	if err != nil {
 		return all, err
 	}
-	asks, sums := ofPrices(b, then, people, units, prices, costs)
+	asks, sums := ofPrices(b, then, people, units, of, prices, costs)
 	products := make([]*catalog.ToPrice, len(b.Lines))
 	for i, unit := range of {
 		if u, isThere := prices[unit]; isThere && !u.IsChanged { // ProductChanged
@@ -193,7 +193,8 @@ func ofShop(s Shop, then org.Then) (all []ask) {
 	return addTo(all, !reflect.DeepEqual(s, is), 0, ShopOther)
 }
 
-func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.Unit, prices map[int64]catalog.ToPrice, costs []string) (all []ask, made sums) {
+// ofPrices compares what the lines cost and whether they could be sold. of: a unit of the product of each line, as in look.
+func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.Unit, of []int64, prices map[int64]catalog.ToPrice, costs []string) (all []ask, made sums) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	opened := func(t org.Topic) bool { return slices.Contains(then.Open, string(t)) }
 	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people)}
@@ -205,10 +206,11 @@ func ofPrices(b Bill, then org.Then, people map[int64]org.Was, units []catalog.U
 	priced.Lines = slices.Clone(b.Lines)
 	for i, l := range b.Lines {
 		u, isRight := prices[l.Unit], isUnitOf(units, l)
-		add(isRight && (u.IsChanged || u.IsShopChanged), i+1, ProductChanged)
-		if isRight && !u.IsChanged {
-			for _, why := range u.CannotSell { // what the product is, is still known when only the shop changed something
-				add(!u.IsShopChanged || !ofShopOnly(why), i+1, why)
+		product := prices[of[i]] // also when the line has a unit of another one. Nobody knows it: it says nothing, and ProductUnknown does
+		add(product.IsChanged || product.IsShopChanged, i+1, ProductChanged)
+		if !product.IsChanged {
+			for _, why := range product.CannotSell { // what the product is, is still known when only the shop changed something
+				add(!product.IsShopChanged || !ofShopOnly(why), i+1, why)
 			}
 		}
 		add(isRight && then.IsTopicChanged && u.AsDrug(), i+1, TopicChanged)
