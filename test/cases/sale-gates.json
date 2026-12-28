@@ -62,8 +62,8 @@
     "ยารู้ตัวยาไม่ครบสมมติ": { "kind": "drug", "class": "general", "known": "partial", "has": [1] },
     "ยาไม่อยู่ในชุดตัวยาสมมติ": { "kind": "drug", "class": "general", "known": "not_here" },
     "ยาชื่อกลุ่มแบบแรกสมมติ": { "kind": "drug", "class": "general", "has": [9] },
-    "ยาชื่อกลุ่มแบบที่สองสมมติ": { "kind": "drug", "class": "general", "has": [9] },
-    "อาหารเสริมที่หัวข้อแพ้ให้เลี่ยงแต่ยังไม่ตรวจสมมติ": { "kind": "supplement", "class": null, "has": [1], "topic": { "drafts": [1] } }
+    "อาหารเสริมที่หัวข้อแพ้ให้เลี่ยงแต่ยังไม่ตรวจสมมติ": { "kind": "supplement", "class": null, "has": [1], "topic": { "drafts": [1] } },
+    "ยาชื่อกลุ่มแบบที่สองสมมติ": { "kind": "drug", "class": "general", "has": [9] }
   },
   "bills": [
     { "name": "POS-02/S26 ไม่มียา ไม่ติดด่านใด", "lines": [{ "product": "สบู่สมมติ", "quantity": 2 }], "seller": "ผู้ช่วยสมมติ", "onDuty": [], "want": ["nothing found"] },

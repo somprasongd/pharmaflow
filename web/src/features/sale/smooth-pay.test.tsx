@@ -55,6 +55,9 @@ async function selling(...ids: number[]) {
   }
 }
 const out = (id: number) => click(button(`เอา Demo Drug ${id}`))
+const named = (receiver: string | null, isForAnother: boolean | null = null) => act(async () => { sale.run('', (cart, around) => setNames(cart, around, { receiver, buyer: null, isForAnother })) })
+const answered = (is: 'none' | 'unknown') => act(async () => { sale.run('', (cart, around) => setAnswer(cart, around, 'conditions', { is })) })
+const outside = () => act(async () => { for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) find('[data-slot=dialog-overlay]').dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })) })
 
 test('POS-02/S113 a warning comes once with one button, and what asks for no press is folded in one line', async () => {
   const { asks, note, onPay } = await selling(21, 22)
@@ -116,8 +119,6 @@ test('POS-02/S114 a look at the panel is no note, and another seller, an empty b
 })
 test('POS-02/S114 what was noted of one who takes the drugs is not noted of another, though it says the same', async () => {
   const { asks, note } = await selling(21, 22)
-  const named = (receiver: string | null, isForAnother: boolean | null = null) => act(async () => { sale.run('', (cart, around) => setNames(cart, around, { receiver, buyer: null, isForAnother })) })
-  const answered = (is: 'none' | 'unknown') => act(async () => { sale.run('', (cart, around) => setAnswer(cart, around, 'conditions', { is })) })
   await asks()
   await note()
   await named('ผู้รับยาสมมติ ก')
@@ -166,7 +167,6 @@ test('POS-02/S115 two presses meant as one do not take note, nor pay', async () 
   const { onPay } = await selling(21, 22)
   await act(async () => { button(pay).click(); button(pay).click() })
   expect(panel()).toContain(noted)
-  const outside = () => act(async () => { for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) find('[data-slot=dialog-overlay]').dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })) })
   await outside()
   await pass(400)
   await outside()
