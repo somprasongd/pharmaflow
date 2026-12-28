@@ -1,0 +1,232 @@
+import { roundCash } from '@pharmaflow/rules'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, useRef, useState } from 'react'
+import type { PayChannel, PayChannelToSave, PayMethod, Problem } from '@/api/api.gen.schemas'
+import { getListPayChannelsQueryKey, listPayChannels, savePayChannel } from '@/api/org'
+import { firstChannels } from '@/local/sale-data'
+import { inTime } from '@/ui/attempt'
+import { Button } from '@/ui/button'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { columnsOf, DataTable } from '@/ui/data-table'
+import { CheckboxField, RadioField, TextField } from '@/ui/form-fields'
+import { bahtOf } from '@/ui/money'
+import { Notice } from '@/ui/notice'
+import { failureOf, loaded, wrongHere, type Failure } from './shop-form'
+import { NoRight } from './shop-page'
+
+// How cash is rounded, and what the shop calls its other ways to pay (test/scenarios/PAY-05.md, from S30 on).
+
+const tillsLater = 'เครื่องขายได้ค่าใหม่เมื่อดึงข้อมูลครั้งถัดไป'
+/** Not of the ways to pay: a bill with one that the shop does not use any more is not checked again (BIL-01/S115). */
+export const roundingLater = `${tillsLater} บิลของเครื่องที่ยังไม่ได้ค่าใหม่อาจเข้าคิวตรวจ`
+
+/** In satang, as the server keeps it. */
+const steps: [string, string][] = [['0', 'ไม่ปัด (ค่าเริ่มต้น)'], ['25', '0.25 บาท'], ['50', '0.50 บาท'], ['100', '1 บาท']]
+const isStep = (value: string) => steps.some(([step]) => step === value)
+export const stepName = (value: string) => steps.find(([step]) => step === value)?.[1] ?? `ค่า “${value}” ที่หน้านี้ไม่รู้จัก`
+
+const example = 10_090
+/** now: what the server has. It may be one that only a newer page knows, and is a choice of its own then. */
+export function RoundingField({ now, value, onChange }: { now: string; value: string; onChange: (value: string) => void }) {
+  const others = [...new Set([now, value])].filter((each) => !isStep(each))
+  const cash = isStep(value) ? roundCash({ totalSatang: example, otherSatang: 0, stepSatang: Number(value) }) : null
+  const about = !cash ? 'หน้านี้ไม่รู้ว่าค่านี้ปัดอย่างไร เครื่องขายรุ่นเดียวกับหน้านี้จะไม่ปัด'
+    : `ตัวอย่าง: บิล ${bahtOf(example)} บาท ลูกค้าจ่ายเงินสด ${bahtOf(cash.cashSatang)} บาท${cash.roundingSatang ? ` ร้านปัดออก ${bahtOf(-cash.roundingSatang)} บาท` : ''}`
+  return <RadioField label="ปัดเงินสดลงทีละ" hint={about} options={[...steps, ...others.map((each): [string, string] => [each, stepName(each)])]} value={value} onChange={onChange} />
+}
+
+const methods: [PayMethod, string][] = [['promptpay', 'พร้อมเพย์'], ['transfer', 'โอน'], ['card', 'บัตร'], ['other', 'อื่น ๆ']]
+const methodName = (method: string) => methods.find(([each]) => each === method)?.[1] ?? `หน้านี้ไม่รู้จัก (${method})`
+const referenceWords = (isNeeded: boolean) => (isNeeded ? 'ให้ใส่' : 'ไม่ต้องใส่')
+
+type Content = Pick<PayChannel, 'name' | 'method' | 'needsReference' | 'isRetired'>
+/** As the server writes it. */
+const plain = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ')
+const isSame = (a: Content, b: Content) => plain(a.name) === plain(b.name) && a.method === b.method && a.needsReference === b.needsReference && a.isRetired === b.isRetired
+const inWords = ({ name, method, needsReference, isRetired }: Content) => `“${name}” · ${methodName(method)} · ${referenceWords(needsReference)}เลขอ้างอิง${isRetired ? ' · เลิกใช้แล้ว' : ''}`
+
+/** Undefined when that did not work. */
+type Reload = () => Promise<PayChannel[] | undefined>
+type About = 'add' | 'edit' | 'retire' | 'restore'
+type Asking = { about: About; channel?: PayChannel } | { about: 'first' }
+type Open = (next: Asking) => void
+
+const noRight: Failure = { title: 'ไม่มีสิทธิ์จัดการร้านแล้ว จึงยังไม่ได้บันทึก', lines: ['ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงานแล้วกดอีกครั้ง ที่พิมพ์ไว้ยังอยู่จนกว่าจะปิดกล่องนี้'], fields: {} }
+/** What the server said to one save. isLost: nobody knows whether it did that. */
+async function send(channel: PayChannelToSave) {
+  const answer = await savePayChannel(channel, inTime()).catch(() => undefined)
+  const problem = answer?.data as Partial<Problem> | undefined
+  const isSaved = !!answer && answer.status < 300
+  return { isSaved, isLost: !isSaved && !problem?.message, isForbidden: answer?.status === 403, problem }
+}
+const Failed = ({ failure }: { failure: Failure | undefined }) => failure && !Object.keys(failure.fields).length && <Notice kind="block" title={failure.title}>{failure.lines.map((line) => <p key={line}>{line}</p>)}</Notice>
+
+/** Only for who may manage the shop: the server refuses anybody else. isOpen: somebody looks at it. onNoRight: the server said so to a save, and what was typed is gone now. */
+export function PayChannels({ isOpen, onNoRight }: { isOpen: boolean; onNoRight: () => void }) {
+  const { data, error, isFetching, refetch } = useQuery({ queryKey: [...getListPayChannelsQueryKey(), 'page'], queryFn: () => loaded(listPayChannels(inTime())), retry: false, networkMode: 'always', enabled: isOpen })
+  const [asking, setAsking] = useState<Asking & { opener: Element | null }>()
+  const [done, setDone] = useState('')
+  const said = useRef<HTMLParagraphElement>(null)
+  const [open, inUse, retired] = useMemo(() => {
+    const show: Open = (next) => { setDone(''); setAsking({ ...next, opener: document.activeElement }) }
+    return [show, columns(show, false), columns(show, true)]
+  }, [])
+
+  const onReload: Reload = async () => { const { isSuccess, data: fresh } = await refetch(); return isSuccess ? fresh : undefined }
+  const shared = {
+    onReload,
+    onDone: (what: string) => { setAsking(undefined); setDone(`${what} · ${tillsLater}`) },
+    onCancel: (hasNoRight: boolean) => { setAsking(undefined); if (hasNoRight) onNoRight() },
+    // The row of the button that opened it may have gone to the other list. In Safari the mouse gives a button no focus.
+    focusAfter: () => (asking?.opener instanceof HTMLElement && asking.opener.isConnected && asking.opener !== document.body ? asking.opener : said.current),
+  }
+  if (error?.cause === 'forbidden' && !asking) return <NoRight />
+  const used = data?.filter((each) => !each.isRetired) ?? []
+  const old = data?.filter((each) => each.isRetired) ?? []
+  return (
+    <>
+      <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-md empty:absolute">{done}</p>
+      {!data && !error && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
+      {error && <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ร้านมีช่องทางใด" actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{error.message}</Notice>}
+      {data && !error && (
+        <>
+          {used.length > 0 ? <DataTable label="ช่องทางที่ใช้อยู่" columns={inUse} rows={used} rowKey={({ id }) => `${id}`} /> : (
+            <div className="flex flex-col items-start gap-3">
+              <p>ร้านไม่มีช่องทางที่ใช้อยู่ ตอนนี้หน้ารับเงินใช้พร้อมเพย์ โอนเงิน และบัตรให้เอง เมื่อเพิ่มช่องทางแรก หน้ารับเงินจะแสดงเฉพาะที่ตั้งไว้ ถ้ายังใช้สามอันนี้ด้วย ให้ตั้งไว้ก่อน</p>
+              <Button variant="outline" onClick={() => open({ about: 'first' })}>ตั้งพร้อมเพย์ โอนเงิน และบัตร</Button>
+            </div>
+          )}
+          <div><Button variant="outline" onClick={() => open({ about: 'add' })}>เพิ่มช่องทาง</Button></div>
+          {old.length > 0 && (
+            <>
+              <h3 className="font-display font-semibold">เลิกใช้แล้ว</h3>
+              <DataTable label="ช่องทางที่เลิกใช้แล้ว" columns={retired} rows={old} rowKey={({ id }) => `${id}`} />
+            </>
+          )}
+        </>
+      )}
+      {asking?.about === 'first' && <FirstDialog channels={data ?? []} {...shared} />}
+      {asking && asking.about !== 'first' && <ChannelDialog {...asking} {...shared} all={data ?? []} />}
+    </>
+  )
+}
+
+const row = columnsOf<PayChannel>()
+const columns = (open: Open, isRetired: boolean) => row.columns([
+  row.accessor('name', { header: 'ช่องทาง', cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> }),
+  row.accessor(({ method }) => methodName(method), { id: 'method', header: 'วิธี' }),
+  row.accessor(({ needsReference }) => referenceWords(needsReference), { id: 'reference', header: 'เลขอ้างอิง' }),
+  row.display({ id: 'actions', header: () => <span className="sr-only">ทำอะไรได้</span>, cell: ({ row: { original: channel } }) => {
+    const button = (about: About, text: string) => <Button variant="outline" size="sm" aria-label={`${text} ${channel.name}`} onClick={() => open({ about, channel })}>{text}</Button>
+    return <span className="flex justify-end gap-2">{isRetired ? button('restore', 'เปิดใช้') : <>{button('edit', 'แก้')}{button('retire', 'เลิกใช้')}</>}</span>
+  } }),
+])
+
+type DialogProps = { onReload: Reload; onDone: (what: string) => void; onCancel: (hasNoRight: boolean) => void; focusAfter: () => HTMLElement | null }
+
+const words: Record<About, { title: string; confirm: string; done: string }> = {
+  add: { title: 'เพิ่มช่องทางรับเงิน', confirm: 'บันทึกช่องทาง', done: 'เพิ่มแล้ว' },
+  edit: { title: 'แก้ช่องทาง', confirm: 'บันทึกช่องทาง', done: 'บันทึกแล้ว' },
+  retire: { title: 'เลิกใช้', confirm: 'เลิกใช้ช่องทางนี้', done: 'เลิกใช้แล้ว' },
+  restore: { title: 'เปิดใช้', confirm: 'เปิดใช้ช่องทางนี้', done: 'เปิดใช้แล้ว' },
+}
+
+/** To bring one back is a form too: another one may have its name by now. all: what the page shows. */
+function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusAfter }: DialogProps & { about: About; channel?: PayChannel; all: PayChannel[] }) {
+  const [typed, setTyped] = useState<{ name: string; method: PayMethod | null; needsReference: boolean }>({ name: '', method: null, needsReference: false, ...channel })
+  // What this person was told of last. Nothing newer is overwritten without a word. Undefined: a new one.
+  const [seen, setSeen] = useState(channel)
+  const [failure, setFailure] = useState<Failure>()
+  /** Those that were there before this one was added. */
+  const [before] = useState(() => new Set(all.map(({ id }) => id)))
+  /** The last save that nobody knows the result of. */
+  const unsure = useRef<PayChannelToSave>(undefined)
+  const { title, confirm, done } = words[about]
+  const isForm = about !== 'retire'
+  const isLast = !isForm && !all.some((each) => !each.isRetired && each.id !== channel?.id)
+  const foundIn = (list: PayChannel[] | undefined, { id, ...sent }: PayChannelToSave) => list?.find((each) => (id ? each.id === id : !before.has(each.id) && isSame(each, sent)))
+  const fail = (what: string, line: string) => setFailure({ title: what, lines: [line], fields: {} })
+
+  async function save() {
+    setFailure(undefined)
+    const { method } = typed
+    if (!method) return setFailure(wrongHere({ method: 'เลือกวิธีก่อน' }))
+    const next: PayChannelToSave = !isForm && seen ? { ...seen, isRetired: true }
+      : { ...(seen && { id: seen.id }), name: plain(typed.name), method, needsReference: typed.needsReference, version: seen?.version ?? 0, isRetired: about !== 'restore' && !!seen?.isRetired }
+    const last = unsure.current
+    // A new one that may be there already is changed. Under another name the server would take it for a second one.
+    if (last && !last.id && !isSame(last, next)) {
+      const list = await onReload()
+      if (!list) return fail('ยังไม่ทราบว่าครั้งก่อนเพิ่มช่องทางแล้วหรือยัง', 'โหลดรายการมาดูไม่ได้ ที่พิมพ์ไว้ยังอยู่ ลองอีกครั้งเมื่อต่อเซิร์ฟเวอร์ได้')
+      unsure.current = undefined
+      const found = foundIn(list, last)
+      if (found) {
+        setSeen(found)
+        return fail(`ครั้งก่อนเพิ่ม “${found.name}” ไว้แล้ว`, `กด “${confirm}” อีกครั้งเพื่อเปลี่ยนอันนั้นเป็นที่พิมพ์ไว้`)
+      }
+    }
+    const { isSaved, isLost, isForbidden, problem } = await send(next)
+    if (isForbidden) return setFailure(noRight)
+    const now = foundIn(await onReload(), next)
+    if (isSaved || (isLost && now && isSame(now, next))) return onDone(`${done}: ${next.name}`)
+    const failed = failureOf(isForm ? ['name', 'method', 'needsReference'] : [], problem, last?.version === next.version)
+    if (problem?.code === 'name_used' && isForm) failed.fields = { name: failed.title }
+    if (isLost) {
+      unsure.current = next
+      failed.lines = [`ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่ กด “${confirm}” อีกครั้งได้ ไม่มีผลสองครั้ง`]
+    }
+    if (failed.isOld) {
+      if (now) setSeen(now)
+      failed.lines = [now ? `ตอนนี้เป็น ${inWords(now)} · กด “${confirm}” อีกครั้งถ้ายังจะทำ` : `โหลดค่าตอนนี้ไม่ได้ กด “${confirm}” อีกครั้งเพื่อลองใหม่`]
+    }
+    setFailure(failed)
+  }
+  return (
+    <ConfirmDialog
+      title={channel ? `${title} ${channel.name}` : title}
+      description={isForm ? undefined : 'หน้ารับเงินจะไม่แสดงช่องทางนี้ บิลเก่าไม่เปลี่ยน และเปิดใช้ใหม่ได้'}
+      confirm={confirm} cancel={isForm ? 'ไม่บันทึก' : 'ใช้ต่อ'} onConfirm={save} onCancel={() => onCancel(failure === noRight)} focusAfter={focusAfter}
+    >
+      {isLast && <Notice kind="warn" title="เป็นช่องทางสุดท้ายที่ใช้อยู่">เลิกใช้แล้ว หน้ารับเงินจะกลับไปใช้พร้อมเพย์ โอนเงิน และบัตรให้เอง</Notice>}
+      {isForm && (
+        <>
+          <TextField label="ชื่อที่ร้านเรียก" hint="ห้ามใส่เลขบัญชี เลขบัตร หรือเลขพร้อมเพย์ ถ้าต้องแยกบัญชี ใส่แค่ 4 ตัวท้าย" autoComplete="off" value={typed.name} error={failure?.fields.name} onChange={(name) => setTyped({ ...typed, name })} />
+          <RadioField label="วิธี" options={typed.method && !methods.some(([each]) => each === typed.method) ? [...methods, [typed.method, methodName(typed.method)]] : methods} value={typed.method} error={failure?.fields.method} onChange={(method) => setTyped({ ...typed, method: method as PayMethod })} />
+          <CheckboxField label="ให้ใส่เลขอ้างอิงตอนรับเงิน" hint="ไม่ได้ใส่ หน้ารับเงินเตือน แต่ยังรับเงินได้" checked={typed.needsReference} onChange={(needsReference) => setTyped({ ...typed, needsReference })} />
+        </>
+      )}
+      <Failed failure={failure} />
+    </ConfirmDialog>
+  )
+}
+
+/** The ways that the page to pay on has by itself, as ways of the shop. One after the other: whatever is there already is left as it is. */
+function FirstDialog({ channels, onReload, onDone, onCancel, focusAfter }: DialogProps & { channels: PayChannel[] }) {
+  const [failure, setFailure] = useState<Failure>()
+  const confirm = 'ตั้งสามช่องทางนี้'
+
+  async function save() {
+    setFailure(undefined)
+    const ready: string[] = []
+    for (const { name, method, needsReference } of firstChannels) {
+      const its = (list: PayChannel[] | undefined) => list?.filter((each) => plain(each.name) === name && each.method === method) ?? []
+      const isThere = (list: PayChannel[] | undefined) => its(list).some(({ isRetired }) => !isRetired)
+      if (!isThere(channels)) {
+        const { isSaved, isLost, isForbidden, problem } = await send({ name, method: method as PayMethod, needsReference, version: 0, ...its(channels).at(-1), isRetired: false })
+        if (isForbidden) return setFailure(noRight)
+        if (!isSaved && !isThere(await onReload())) {
+          const left = isLost ? `ไม่ทราบว่าตั้ง “${name}” แล้วหรือยัง กดอีกครั้งได้ ไม่เพิ่มซ้ำ` : `ยังไม่ได้ตั้ง “${name}” กดอีกครั้งเพื่อตั้งที่เหลือ`
+          return setFailure({ ...failureOf([], problem), lines: [ready.length ? `ตั้งแล้ว: ${ready.join(' · ')}` : 'ยังไม่ได้ตั้งอันใด', left] })
+        }
+      }
+      ready.push(name)
+    }
+    await onReload()
+    onDone(`ตั้งแล้ว: ${ready.join(' · ')}`)
+  }
+  return (
+    <ConfirmDialog title="ตั้งพร้อมเพย์ โอนเงิน และบัตร" description="หน้ารับเงินใช้สามอันนี้อยู่แล้ว ตั้งเป็นของร้านแล้วแก้ชื่อ ให้ใส่เลขอ้างอิง และเพิ่มอันอื่นได้โดยสามอันนี้ไม่หาย" confirm={confirm} cancel="ไม่ตั้ง" onConfirm={save} onCancel={() => onCancel(failure === noRight)} focusAfter={focusAfter}>
+      <Failed failure={failure} />
+    </ConfirmDialog>
+  )
+}

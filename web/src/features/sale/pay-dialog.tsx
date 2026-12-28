@@ -11,7 +11,7 @@ import { TextField } from '@/ui/form-fields'
 import { bahtOf, satangOf } from '@/ui/money'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { likelyAmounts, moneyOf, readPaid, waysOf, type NoBill, type TypedPaid } from './pay-words'
+import { isLikeCard, likelyAmounts, moneyOf, readPaid, waysOf, type NoBill, type TypedPaid } from './pay-words'
 import { personKeys } from './use-keys'
 import type { ToPay } from './use-sale'
 import { afterStray } from './use-scans'
@@ -52,6 +52,11 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
   const [given, setGiven] = useState<string | null>(null)
   const { total, others, left, cash, tendered, wrongOther, wrong } = readPaid(bill, typed, given)
   const { payChannels, cashRounding } = bill.around
+  const inCash = cash ? given ?? bahtOf(cash.cashSatang) : ''
+  /** The way that a person chose too soon, so that it was not taken, and what stood in the field for cash. Until something else stands there, or a way or an amount is chosen, Enter would pay as nobody meant to. */
+  const [missed, setMissed] = useState<{ name: string; inCash: string }>()
+  const isMissed = missed?.inCash === inCash
+  const notYet = isMissed ? `กดเร็วไป ยังไม่ได้เลือก ${missed.name} เลือกช่องทางอีกครั้ง${cash ? ' หรือกด “พอดี” ถ้ารับเป็นเงินสด' : ''}` : wrong
   const { isRested, wait } = useRested()
   const [isOfPerson] = useState(personKeys)
   const form = useRef<HTMLFormElement>(null)
@@ -59,6 +64,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
   const toCash = () => form.current?.querySelector<HTMLInputElement>('[data-cash]')
   const inputOf = (key: number | undefined) => form.current?.querySelector<HTMLInputElement>(`[data-paid="${key}"] input`)
   function give(amount: number) {
+    setMissed(undefined)
     setGiven(bahtOf(amount))
     toCash()?.focus()
   }
@@ -67,9 +73,15 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
     onTyped(readPaid(bill, next, null).others.filter(({ amount }) => amount))
   }
   /** Takes what is still missing, also after cash that is not enough, which stays. With nothing missing the last way was meant to be this one, and with an amount that cannot be, it was meant to get the right one. */
-  function payBy(channel: PayChannel) {
-    if (busy || !total || !isRested()) return
+  function payBy(channel: PayChannel, isKey = false) {
+    if (busy || !total) return
     const last = typed.at(-1)
+    if (!isRested()) {
+      // Not the mouse: the second press of two on what opened this may land on a way to pay.
+      if (isKey && last?.channel !== channel) setMissed({ name: channel.name, inCash })
+      return
+    }
+    setMissed(undefined)
     const part = satangOf(given ?? '') ?? 0
     const isWrong = !!last && (left < 0 || !satangOf(last.amount))
     const isInstead = isWrong || (!!last && (!cash || part >= cash.cashSatang))
@@ -92,6 +104,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
   function remove(key: number) {
     if (!isRested()) return
     wait()
+    setMissed(undefined)
     const stay = typed.filter((each) => each.key !== key)
     flushSync(() => type(stay))
     const next = toCash() ?? inputOf(stay.at(-1)?.key)
@@ -104,7 +117,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
     // Also when it chooses nothing: on a Mac it would type a letter over the amount.
     nativeEvent.preventDefault()
     const channel = payChannels[Number(at) - 1]
-    if (isPerson && channel) payBy(channel)
+    if (isPerson && channel) payBy(channel, true)
   }
   /** Enter where another way is typed goes on to the cash that nobody took yet. From a reference it never pays: that may be the Enter of a slow scanner. */
   function onEnter(event: KeyboardEvent) {
@@ -117,7 +130,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
   }
   function submit(event: SubmitEvent) {
     event.preventDefault()
-    if (isRested() && mayPay && !wrong) void pay(tendered, others)
+    if (isRested() && mayPay && !notYet) void pay(tendered, others)
   }
   return (
     <Dialog open onOpenChange={(_, { reason }) => { if (reason !== 'outside-press') back() }}>
@@ -144,12 +157,13 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
                   <IconButton label={`เอา ${name} ออก`} busy={!!busy} onClick={() => remove(key)}><X className="size-5" /></IconButton>
                 </div>
                 {needsReference && <TextField data-reference label="เลขอ้างอิง" hint="ห้ามใส่เลขบัตรหรือเลขบัญชี" autoComplete="off" maxLength={longestReference} readOnly={!!busy} value={reference} onChange={(its) => change(key, { reference: its })} />}
+                {isLikeCard(reference) && <Notice kind="warn" title="เลขนี้เหมือนเลขบัตร จึงไม่เก็บ">อย่าใส่เลขบัตร ถ้าเป็นเลขอ้างอิง ใส่แค่ท้ายเลขแทนได้ เช่น 6 ตัวท้าย · รับเงินได้</Notice>}
                 {needsReference && !reference.trim() && <StatusBadge kind="warn">ยังไม่ได้ใส่เลขอ้างอิง รับเงินได้</StatusBadge>}
               </div>
             ))}
             {typed.length > 0 && <p className="text-sm">ดูว่าเงินเข้าจริงแล้วก่อนกดรับเงิน บิลจะบันทึกว่าคุณเป็นคนยืนยัน</p>}
             {cash && <>
-              <TextField data-cash label="เงินที่รับ (บาท)" inputMode="decimal" autoComplete="off" readOnly={!!busy} value={given ?? bahtOf(cash.cashSatang)} onChange={setGiven} onFocus={(event) => event.target.select()} />
+              <TextField data-cash label="เงินที่รับ (บาท)" inputMode="decimal" autoComplete="off" readOnly={!!busy} value={inCash} onChange={setGiven} onFocus={(event) => event.target.select()} />
               <div role="group" aria-label="จำนวนที่ใช้บ่อย" className="grid grid-cols-3 gap-2">
                 {[null, ...likelyAmounts(cash.cashSatang)].map((amount) => <Button key={amount} variant="outline" busy={!!busy} onClick={() => give(amount ?? cash.cashSatang)}>{amount === null ? 'พอดี' : (amount / 100).toLocaleString('en-US')}</Button>)}
               </div>
@@ -160,7 +174,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, onTyped, pay, back }:
               </div>
             )}
             <p role="status" className="sticky -bottom-4 z-10 flex min-h-13 items-end justify-between gap-3 bg-popover pb-1">
-              {wrong ? <span className="text-lg font-semibold">{wrong}</span> : cash ? <><span>เงินทอน</span><span className="font-display text-amount font-semibold tabular-nums">{bahtOf(tendered - cash.cashSatang)}</span></> : <span>ครบยอดแล้ว ไม่มีเงินสด</span>}
+              {notYet ? <span className="text-lg font-semibold">{notYet}</span> : cash ? <><span>เงินทอน</span><span className="font-display text-amount font-semibold tabular-nums">{bahtOf(tendered - cash.cashSatang)}</span></> : <span>ครบยอดแล้ว ไม่มีเงินสด</span>}
             </p>
           </div>
           <DialogFooter>
