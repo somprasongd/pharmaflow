@@ -17,8 +17,9 @@ const { salt, value, pin } = pins.checks.find((c) => c.fits)!
 const wrong = pins.checks.find((c) => !c.fits && c.pin)!.pin
 const names: Record<number, string> = { 1: 'สมมติ หนึ่ง', 2: 'สมมติ สอง', 3: 'สมมติ สาม' }
 const rightsOf = (id: number) => (id === 3 ? ['receive-goods'] : ['sell', 'receive-goods'])
+const person = (id: number) => ({ id, name: names[id], idleSeconds: 600, roles: [{ role: 'assistant', validUntil: null }], rights: rightsOf(id).map((right) => ({ right, validUntil: null })), pinCheck: { salt, value } })
 /** session: whom it thinks to be here. as: in whose name each request was done. */
-let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { kind: string; staffId?: number }[]; says: string; people: object[] }
+let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void> }
 const refuse = (its: string, status = 401, message = 'สมมติ') => ({ status, body: { code: its, message } })
 function answer(path: string, body: unknown): { status: number; body?: unknown } {
   const { session } = server
@@ -37,13 +38,13 @@ beforeEach(() => {
   history.replaceState(null, '', '/sale')
   localStorage.clear()
   sessionStorage.clear()
-  const person = (id: number) => ({ id, name: names[id], idleSeconds: 600, roles: [{ role: 'assistant', validUntil: null }], rights: rightsOf(id).map((right) => ({ right, validUntil: null })), pinCheck: { salt, value } })
   server = { isUp: true, session: 1, asked: [], bills: [], events: [], says: 'ok', people: [person(1), person(2), person(3)] }
   vi.stubGlobal('indexedDB', new IDBFactory())
   vi.stubGlobal('fetch', async (path: string, options?: RequestInit) => {
     if (!server.isUp) throw new TypeError('net')
     server.asked.push({ path, as: server.session })
     const { status, body } = answer(path, typeof options?.body === 'string' ? JSON.parse(options.body) : undefined)
+    if (path === '/api/me') await server.slow
     return new Response(body === undefined ? null : JSON.stringify(body), { status })
   })
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
@@ -251,10 +252,17 @@ test.each([['right', { rights: [] }, 'คุณไม่มีสิทธิ์
 test('OFF-01/S261 what another tab does with the screen counts here too', async () => {
   await offline()
   await sells()
-  await hears(owed, null) // it sent the lock
+  // It sends the lock while an answer from before that is on its way here, which still says that the first one is there.
+  let come!: () => void
+  Object.assign(server, { isUp: true, slow: new Promise<void>((done) => { come = done }) })
+  await act(async () => { dispatchEvent(new Event('offline')) }) // it asks
+  server.isUp = false
+  await hears(owed, null)
+  come()
   await act(settled)
-  expect(document.querySelector('[role=combobox]')).toBeTruthy()
+  expect([!!document.querySelector('[role=combobox]'), !!button(`บัญชีของ ${names[2]!}`)]).toEqual([true, true])
   await hears(owed, 'another') // somebody unlocks there without the server
+  await pass(2_000)
   await isList(1, 2, 3)
   await choose(2)
   await sells()

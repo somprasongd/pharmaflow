@@ -120,15 +120,13 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     if (to.at === 'open') wear(to.me)
     if (to.at === 'sign-in' && isHeld.current) return
     const [isAway, was] = [to.at === 'no-answer', latest.current]
-    if (was.at === 'open' && !was.isOwn) {
-      if (isAway) wasAway.current = true
-      else if (to.at !== 'who') wasAway.current = false
-      else if (wasAway.current) {
-        // It locked by itself, as it did not hear that somebody works here. They go on as if they had unlocked without it.
-        const its = await store.now(was.me.id)
-        if (mine !== asked.current) return
-        if (its.is === 'open') return change((now) => (now.at === 'open' ? { ...now, me: { ...now.me, ...its.person }, isOwn: true, isAway } : now))
-      }
+    if (to.at === 'open') wasAway.current = false
+    else if (was.at === 'open' && !was.isOwn && isAway) wasAway.current = true
+    else if (was.at === 'open' && !was.isOwn && to.at === 'who' && wasAway.current) {
+      // It locked by itself, as it did not hear that somebody works here. They go on as if they had unlocked without it.
+      const its = await store.now(was.me.id)
+      if (mine !== asked.current) return
+      if (its.is === 'open') return change((now) => (now.at === 'open' ? { ...now, me: { ...now.me, ...its.person }, isOwn: true, isAway } : now))
     }
     change((now) => {
       const isStaying = now.at === 'open' && now.isOwn ? isAway || to.at === 'who' || !!read(owed) || isMine.current || (to.at === 'sign-in' && !to.isOurs)
@@ -329,7 +327,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
       if (key === changed && !isMine.current && !read(owed)) release()
       if (key !== owed) return
       if (newValue) cover()
-      else if (latest.current.at === 'open' && latest.current.isOwn) isMine.current = false
+      else if (latest.current.at === 'open' && latest.current.isOwn) { isMine.current = false; asked.current++ } // as in sendLock
       else if (!sending.current) release()
     }
     document.addEventListener('visibilitychange', onVisible)
@@ -338,10 +336,10 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     const send = globalThis.fetch
     const watched: typeof fetch = async (...request) => {
       if (latest.current.at === 'open' && latest.current.isOwn && isOfPerson(request[0])) return notSent()
-      const sending = send(...request)
+      const going = send(...request)
       // Without a clear answer it may be another one too.
-      if (setsPin(request[0])) void sending.then(({ ok, status }) => ok || status >= 500, () => true).then((may) => (may ? newPin() : undefined))
-      const answer = await sending
+      if (setsPin(request[0])) void going.then(({ ok, status }) => ok || status >= 500, () => true).then((may) => (may ? newPin() : undefined))
+      const answer = await going
       if (answer.status === 401 && request[0] !== getGetMeUrl()) void ask(false)
       if (answer.ok && changesMe.includes(request[0])) void ask(false)
       // The locked screen has its colours from here.
