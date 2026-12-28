@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { Queue } from '@/local/bill-store'
 import type { Held } from '@/local/sale-pull'
+import type { ShiftSeen } from '@/local/shift-store'
 import { StatusBadge } from '@/ui/notice'
-import { timeOf, type Told } from './till-words'
+import { shiftWords, timeOf, type Told } from './till-words'
 
-// The one line over the page to sell on: whether the server is there, how many bills wait to be sent, and how old the data is (OFF-02,
-// test/scenarios/OFF-01.md, from S213 on). It is always as high, so nothing moves under a hand that is about to press.
+// The one line over the page to sell on: whether the server is there, how many bills wait to be sent, how old the data is, and whether a shift is open (OFF-02,
+// test/scenarios/OFF-01.md, from S213 on, and PAY-03.md, S55). It is always as high, so nothing moves under a hand that is about to press.
 
 /** What is over sooner is not told: a bill is sent in a moment, and is tried again after five seconds. In milliseconds. */
 const short = 10_000
@@ -39,9 +40,9 @@ function byBills({ queue: was, is }: { queue: Queue | undefined; is: 'there' | '
 }
 
 /** away: why, when the server is away. waiting: how many bills, once that is worth telling. It is not read out by itself: the page reads the title of away, once. */
-export function TillStatus({ away, isAsked, waiting, at }: { away: Told | undefined; isAsked: boolean; waiting: number; at: number }) {
+export function TillStatus({ away, isAsked, waiting, shift, at }: { away: Told | undefined; isAsked: boolean; waiting: number; shift: ShiftSeen | undefined; at: number }) {
   const words = [
-    !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, `ข้อมูลขายล่าสุด ${timeOf(at)}`,
+    !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, `ข้อมูลขายล่าสุด ${timeOf(at)}`, shiftWords(shift),
     away?.text,
   ].filter(Boolean).join(' · ')
   // Always as high, and only its end is cut when the page is narrow.

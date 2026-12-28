@@ -4,17 +4,22 @@ import { IDBFactory } from 'fake-indexeddb'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
+import { keepSending } from '@/local/bill-send'
 import type { billStore } from '@/local/bill-store'
+import { keepSendingShifts } from '@/local/event-send'
+import { newKey } from '@/local/new-key'
 import { openBills, type OpenBill } from '@/local/open-bill'
 import { saleStore, type Asked } from '@/local/sale-store'
 import type { Numbers } from '@/local/series-pull'
 import { every } from '@/local/sale-pull'
+import type { What } from '@/local/shift'
+import { shiftStore } from '@/local/shift-store'
 import { openStore } from '@/local/store'
 import { codeOf, price, setOf, thing } from '@/samples/sale'
 import { choose, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { moneyOf, whyNoBill, type Unsold } from './pay-words'
 import { TillPage } from './till-page'
-import { whyNoPay } from './till-words'
+import { timeOf, whyNoPay } from './till-words'
 
 /** For the next sale, and once: what its answer waits for, before the store is asked or after it kept the bill. When that fails, no answer comes. */
 const slow = vi.hoisted((): { before?: (() => Promise<void>) | undefined; after?: (() => Promise<void>) | undefined } => ({}))
@@ -129,7 +134,49 @@ test('PAY-01/S1 PAY-01/S3 scan, F4, Enter and Enter sell one bill for just what 
   await press('Enter')
   await isSold()
   const all = await kept()
-  expect([all.map((b) => b.seq), new Set(all.map((b) => b.id)).size]).toEqual([[1, 2], 2])
+  expect([all.map((b) => b.seq), new Set(all.map((b) => b.id)).size]).toEqual([[2, 3], 2]) // the first place is of the shift (PAY-03/S41)
+})
+test('PAY-03/S55 PAY-03/S43 the line says that a shift is open and nobody counted, then since when it is, never how much, and when none could be opened', async () => {
+  const line = () => find('[data-slot=till-status]').textContent
+  const { kept } = await paying()
+  const quiet = line()
+  expect(quiet).not.toContain('รอบขาย')
+  // Both are sent for real, and the server never keeps what is of the shift.
+  const events: string[] = []
+  vi.stubGlobal('fetch', (async (url: string, { body }: { body: string }) => {
+    if (url.startsWith('/api/bills?')) return new Response('{"result":"recorded","billId":1,"checks":0}')
+    if (url !== '/api/shift-events') return new Response('{}', { status: 503 })
+    events.push(...(JSON.parse(body) as { events: string[] }).events)
+    return new Response(JSON.stringify({ results: events.map(() => 'not_kept') }))
+  }) as typeof fetch)
+  for (const stop of [keepSending(), keepSendingShifts()]) onTestFinished(stop)
+  await press('Enter') // no more presses than before
+  await isSold()
+  await shows(async () => expect([events.length, (await kept())[0]!.state]).toEqual([1, 'sent']))
+  const uncounted = `${quiet} · รอบขาย ยังไม่นับเงิน`
+  await act(settled)
+  await shows(() => expect(line()).toBe(uncounted))
+  await pass(11_000)
+  expect(line()).toBe(uncounted) // what waits of the shift is no bill
+  const opened = openStore()
+  onTestFinished(() => opened.db.close())
+  const shifts = shiftStore(opened)
+  const is = await shifts.now()
+  if (is.is !== 'open') throw new Error(is.is)
+  const does = (what: What) => act(async () => { expect(await shifts.add({ till, id: newKey(), shiftId: is.shift.id, staffId: 1, at: Date.now(), what })).toMatchObject({ is: 'added' }) })
+  await does({ kind: 'count', amountSatang: 54_500 })
+  await shows(() => expect(line()).toBe(uncounted.replace('ยังไม่นับเงิน', `เปิด ${timeOf(is.shift.openedAt)}`)))
+  await does({ kind: 'close', amountSatang: 54_500 })
+  await shows(() => expect(line()).toBe(quiet))
+  await press('Enter')
+  await pass(20)
+  const real = IDBObjectStore.prototype.add
+  const broken = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, value) { if (this.name === 'shifts') throw new Error('made up'); return real.call(this, value) })
+  await scan(code)
+  for (const key of ['F4', 'Enter']) await press(key)
+  await isSold()
+  broken.mockRestore()
+  await shows(() => expect(line()).toBe(uncounted.replace('รอบขาย ยังไม่นับเงิน', 'เปิดรอบขายไม่ได้ ขายต่อได้')))
 })
 test('PAY-01/S2 PAY-01/S3 the change is there at once, too little says how much is missing, and what is no such amount sells nothing', async () => {
   const { kept } = await paying()

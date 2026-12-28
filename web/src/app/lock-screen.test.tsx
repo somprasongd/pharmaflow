@@ -113,7 +113,7 @@ test('OFF-01/S265 OFF-01/S247 OFF-01/S249 OFF-01/S251 OFF-01/S252 the second per
   await shows(() => expect([server.bills.length, server.events.map(({ kind, staffId }) => [kind, staffId]), server.session]).toEqual([1, [['lock', undefined], ['unlock', 2]], null]))
   await act(async () => { await fetch('/api/settings') })
   for (let i = 0; i < 4; i++) { await press('a'); await pass(31_000) }
-  const ofDevice = /^\/api\/(me$|bills\?|bill-series|sale-set|device$|device\/(lock|events)$)/
+  const ofDevice = /^\/api\/(me$|bills\?|shift-events$|bill-series|sale-set|device$|device\/(lock|events)$)/
   expect(server.asked.filter(({ path }) => !ofDevice.test(path))).toEqual([])
   expect([cart(), text().includes('ใครใช้เครื่องนี้'), !!button(`บัญชีของ ${names[2]!}`)]).toEqual(['45.00', false, true])
 })

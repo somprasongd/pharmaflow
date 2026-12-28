@@ -1,7 +1,6 @@
 import type { OfflineUnlock } from '@/api/api.gen.schemas'
-import { codeOf } from './bill'
-import { inOrder } from './bill-store'
-import { elapsing, thaiDay } from './clock'
+import { codeOf, inOrder } from './bill'
+import { elapsing, thaiDay, thaiTime } from './clock'
 import { dropSeals, eventsOf, type EventRow } from './event'
 import { hasToGo } from './forget'
 import { newKey } from './new-key'
@@ -56,7 +55,7 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
   const [device, { ago, begin, since }] = [clocks?.device ?? (() => Date.now()), clocks ? elapsing(clocks) : ofPage]
   const [origin, numbers] = [originTables(db), seriesTables(db)]
   const [sale, rows, events] = [db.table<TillRow, string>('sale'), db.table<SetRow | DueRow | PersonRow | OnlineRow, string>('unlock'), eventsOf(db)]
-  const all = [sale, origin.server, rows, events, numbers.held, numbers.numbers, origin.bills]
+  const all = [sale, origin.server, rows, events, numbers.held, numbers.numbers, origin.bills, db.table('shifts')]
   const setRow = () => rows.get('set') as PromiseLike<SetRow | undefined>
   const order = () => rows.put({ key: 'due', id: newKey() })
   // What another tab began this one sees at once, before somebody sets the clock.
@@ -103,7 +102,7 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
       if (!next) return { is: 'no_series' as const }
       if ('is' in next) return next
       const [series, seq] = [next.series, next.seq + 1]
-      const at = new Date(device() + 7 * 3_600_000).toISOString().replace('Z', '+07:00')
+      const at = thaiTime(device())
       const text = JSON.stringify({ eventId: id, series, seq, at, ...(await more(id, seq)) })
       const done = await inOne('rw', all, async () => {
         const is = await may()

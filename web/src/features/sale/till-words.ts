@@ -4,6 +4,7 @@ import type { saleClock } from '@/local/clock'
 import type { Doubt, LeftOut, Words } from '@/local/open-bill'
 import type { Held } from '@/local/sale-pull'
 import type { Numbers } from '@/local/series-pull'
+import type { ShiftSeen } from '@/local/shift-store'
 import { formatDateTime } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { UNKNOWN } from '@/ui/unknown'
@@ -20,6 +21,12 @@ export function howLong(ms: number) {
   const [days, hours, rest] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24, minutes % 60]
   if (!minutes) return 'ไม่ถึง 1 นาที'
   return [days && `${days.toLocaleString('en-US')} วัน`, hours && `${hours} ชั่วโมง`, !days && rest && `${rest} นาที`].filter(Boolean).join(' ')
+}
+
+/** For the line over the page: never how much money, and nothing to press, as no page counts it yet (PAY-03/S55). */
+export function shiftWords(its: ShiftSeen | undefined) {
+  if (its?.is === 'open') return its.shift.floatSatang === null ? 'รอบขาย ยังไม่นับเงิน' : `รอบขาย เปิด ${timeOf(its.shift.openedAt)}`
+  return its?.is === 'left_out' ? 'เปิดรอบขายไม่ได้ ขายต่อได้' : its?.is === 'unread' && 'อ่านรอบขายไม่ได้ ขายต่อได้'
 }
 
 type Failure = Extract<Held['pull'] | Held['store'], { is: 'failed' }>['because']
