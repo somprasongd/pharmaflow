@@ -31,21 +31,21 @@ func TestWhoFindsBills(t *testing.T) {
 		t.Helper()
 		got, body := c.send(t, who, "GET", path, "")
 		if all := strings.ReplaceAll(strings.Join(numbers.FindAllString(body, -1), " "), "MADE-UP-", ""); got != status || all != want {
-			t.Errorf("BIL-01/%s %d asks %s: %d %.400s, want %d %s", scenario, who.who.Staff, path, got, body, status, want)
+			t.Errorf("%s %d asks %s: %d %.400s, want %d %s", scenario, who.who.Staff, path, got, body, status, want)
 		}
 		return request.ReplaceAllString(body, "")
 	}
 	const list, one, two = "/api/bills", "/api/bills?product=printed-one", "/api/bills?barcode=2000000000039"
 	for _, path := range []string{list, one, two, "/api/bills/1", "/api/bills/99"} {
 		for _, staff := range []int64{noSell, noReport, ended, pharmacist} {
-			asks("S131 BIL-01/S147", c.as(staff), path, 403, "")
+			asks("BIL-01/S131 BIL-01/S147", c.as(staff), path, 403, "")
 		}
-		asks("S131", c.as(0), path, 401, "")
+		asks("BIL-01/S131", c.as(0), path, 401, "")
 	}
 
 	for path, want := range map[string]string{list: "2 1", one: "1", two: "2 1", "/api/bills?no=1": "1", "/api/bills/1": "1", "/api/bills/2": "2"} {
 		for _, staff := range []int64{accountant, noCosts} {
-			body := asks("S146", c.as(staff), path, 200, want)
+			body := asks("BIL-01/S146", c.as(staff), path, 200, want)
 			for _, word := range []string{`"check"`, "isWaiting", "server", "reasons", "total_other", "below_cost"} {
 				if strings.Contains(body, word) {
 					t.Errorf("BIL-01/S146 %d hears of %s from %s: %s", staff, word, path, body)
@@ -57,31 +57,31 @@ func TestWhoFindsBills(t *testing.T) {
 		}
 	}
 	for _, waiting := range []string{"true", "false"} {
-		asks("S146", c.as(accountant), one+"&waiting="+waiting, 403, "")
-		asks("S146", c.as(accountant), "/api/bills?product=none&waiting="+waiting, 403, "")
+		asks("BIL-01/S146", c.as(accountant), one+"&waiting="+waiting, 403, "")
+		asks("BIL-01/S146", c.as(accountant), "/api/bills?product=none&waiting="+waiting, 403, "")
 	}
-	if there, none := asks("S146", c.as(accountant), "/api/bills/3", 404, ""), asks("S146", c.as(accountant), "/api/bills/99", 404, ""); there != none {
+	if there, none := asks("BIL-01/S146", c.as(accountant), "/api/bills/3", 404, ""), asks("BIL-01/S146", c.as(accountant), "/api/bills/99", 404, ""); there != none {
 		t.Errorf("BIL-01/S146 the bill of another shop is there: %s, and of none it says %s", there, none)
 	}
-	asks("S146", in(2, accountant), list, 404, "")
+	asks("BIL-01/S146", in(2, accountant), list, 404, "")
 	for path, body := range map[string]string{"/api/bill-series": `{"store":"00000000-0000-4000-8000-000000000001","held":null}`, "/api/bill-queue/close": `{"ref":"x","reason":"สมมติ"}`} {
 		if status, said := c.send(t, c.as(accountant), "POST", path, body); status != 403 {
 			t.Errorf("BIL-01/S147 %s: %d %s", path, status, said)
 		}
 	}
-	asks("S147", c.as(accountant), "/api/bill-queue", 403, "")
+	asks("BIL-01/S147", c.as(accountant), "/api/bill-queue", 403, "")
 
 	// What is only in the bill of another reads as what is in no bill.
 	for _, who := range []*client{c.as(own), c.as(ownAccountant)} {
-		none := asks("S148", who, "/api/bills?product=in-no-bill", 200, "")
+		none := asks("BIL-01/S148", who, "/api/bills?product=in-no-bill", 200, "")
 		for _, path := range []string{one, "/api/bills?product=One", "/api/bills?barcode=2000000000022", "/api/bills?barcode=2000000000046", one + "&sellerId=1", one + "&deviceId=1"} {
-			if got := asks("S148", who, path, 200, ""); got != none {
+			if got := asks("BIL-01/S148", who, path, 200, ""); got != none {
 				t.Errorf("BIL-01/S148 %s says %s, and of what is in no bill %s", path, got, none)
 			}
 		}
 	}
-	asks("S148", c.as(own), two, 200, "2")
-	asks("S148", c.as(own), "/api/bills?product=Printed", 200, "2")
-	asks("S148", c.as(own), one+"&waiting=true", 200, "")
-	asks("S146", c.as(boss), "/api/bills?product="+url.QueryEscape("printed-one")+"&waiting=true", 200, "1")
+	asks("BIL-01/S148", c.as(own), two, 200, "2")
+	asks("BIL-01/S148", c.as(own), "/api/bills?product=Printed", 200, "2")
+	asks("BIL-01/S148", c.as(own), one+"&waiting=true", 200, "")
+	asks("BIL-01/S146", c.as(boss), "/api/bills?product="+url.QueryEscape("printed-one")+"&waiting=true", 200, "1")
 }

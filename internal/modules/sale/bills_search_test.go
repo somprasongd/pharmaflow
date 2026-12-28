@@ -30,24 +30,24 @@ func TestFindBillsByWhatIsInThem(t *testing.T) {
 	now, card := time.Date(2026, 12, 28, 12, 0, 0, 0, thai), saleapi.BillPayMethod("card")
 	finds := func(scenario string, p ask, want string) {
 		t.Helper()
-		equal(t, "BIL-01/"+scenario+" "+body(p), s.found(t, manager, now, p), want)
+		equal(t, scenario+" "+body(p), s.found(t, manager, now, p), want)
 	}
 	for _, one := range []struct {
 		scenario string
 		p        ask
 		want     string
 	}{
-		{"S140 S145", named("Soap"), "6 4 1"}, {"S140", named(" made-up sOAP "), "6 4 1"}, {"S140", named("หม่อง"), "5 4"}, {"S140", named("%"), "6 4 1"}, {"S140", named("_"), "5 4"}, {"S140", named("0%"), "6 4 1"}, {"S140", named("S%p"), ""},
-		{"S141 S145", scanned("2000000000022"), "4 1"}, {"S141", scanned(" 2 000000 000022 "), "4 1"}, {"S141", scanned("02000000000022"), "4 1"}, {"S141", scanned("2000000000039"), "5 4"},
-		{"S142", named("ไม่มีชื่อนี้"), ""}, {"S142", named("Soap\x00"), ""}, {"S142", named("\xff"), ""}, {"S142 not known", scanned("2000000000053"), ""}, {"S142 taken off", scanned("2000000000046"), ""}, {"S142 a part", scanned("200000000002"), ""},
-		{"S142 a wrong digit", scanned("2000000000021"), ""}, {"S142", scanned("x"), ""}, {"S142", scanned("%"), ""}, {"S142", scanned("2000000000022\x00"), ""}, {"S142", scanned("\xff"), ""},
-		{"S143 both", ask{Product: new("หม่อง"), Barcode: new("2000000000022")}, "4"}, {"S143 no bill has both", ask{Product: new("Soap"), Barcode: new("2000000000053")}, ""},
-		{"S143 all", ask{Product: new("soap"), Barcode: new("2000000000039"), No: new("004"), Method: &card, DeviceId: new(int64(1)), SellerId: new(int64(1)), Waiting: new(true)}, "4"},
-		{"S143 the number", ask{Product: new("soap"), No: new("005")}, ""}, {"S143 the method", ask{Product: new("soap"), Method: &card}, "4"}, {"S143 the method", ask{Barcode: new("2000000000039"), Method: new(saleapi.BillPayMethod("cash"))}, "4"},
-		{"S143 the device", ask{Product: new("soap"), DeviceId: new(int64(2))}, "1"}, {"S143 the seller", ask{Barcode: new("2000000000022"), SellerId: new(int64(2))}, ""}, {"S143 the queue", ask{Product: new("หม่อง"), Waiting: new(false)}, "5"},
-		{"S143 blank", ask{Product: new(" "), Barcode: new("")}, "6 5 4 3 2 1"}, {"S143 blank", ask{Product: new("soap"), Barcode: new(" ")}, "6 4 1"}, {"S143 blank, and a number", ask{Product: new(""), Barcode: new(" "), No: new("007")}, "7"},
-		{"S144", ask{Product: new("soap"), No: new("007")}, ""}, {"S144", ask{Barcode: new("2000000000022"), No: new("007")}, ""}, {"S144 named days", ask{Product: new("soap"), From: new("2026-01-02"), To: new("2026-01-02")}, "7"},
-		{"S144 named days", ask{Barcode: new("2000000000022"), From: new("2026-01-01")}, "4 1 7"},
+		{"BIL-01/S140 BIL-01/S145", named("Soap"), "6 4 1"}, {"BIL-01/S140", named(" made-up sOAP "), "6 4 1"}, {"BIL-01/S140", named("หม่อง"), "5 4"}, {"BIL-01/S140", named("%"), "6 4 1"}, {"BIL-01/S140", named("_"), "5 4"}, {"BIL-01/S140", named("0%"), "6 4 1"}, {"BIL-01/S140", named("S%p"), ""},
+		{"BIL-01/S141 BIL-01/S145", scanned("2000000000022"), "4 1"}, {"BIL-01/S141", scanned(" 2 000000 000022 "), "4 1"}, {"BIL-01/S141", scanned("02000000000022"), "4 1"}, {"BIL-01/S141", scanned("2000000000039"), "5 4"},
+		{"BIL-01/S142", named("ไม่มีชื่อนี้"), ""}, {"BIL-01/S142", named("Soap\x00"), ""}, {"BIL-01/S142", named("\xff"), ""}, {"BIL-01/S142 not known", scanned("2000000000053"), ""}, {"BIL-01/S142 taken off", scanned("2000000000046"), ""}, {"BIL-01/S142 a part", scanned("200000000002"), ""},
+		{"BIL-01/S142 a wrong digit", scanned("2000000000021"), ""}, {"BIL-01/S142", scanned("x"), ""}, {"BIL-01/S142", scanned("%"), ""}, {"BIL-01/S142", scanned("2000000000022\x00"), ""}, {"BIL-01/S142", scanned("\xff"), ""},
+		{"BIL-01/S143 both", ask{Product: new("หม่อง"), Barcode: new("2000000000022")}, "4"}, {"BIL-01/S143 no bill has both", ask{Product: new("Soap"), Barcode: new("2000000000053")}, ""},
+		{"BIL-01/S143 all", ask{Product: new("soap"), Barcode: new("2000000000039"), No: new("004"), Method: &card, DeviceId: new(int64(1)), SellerId: new(int64(1)), Waiting: new(true)}, "4"},
+		{"BIL-01/S143 the number", ask{Product: new("soap"), No: new("005")}, ""}, {"BIL-01/S143 the method", ask{Product: new("soap"), Method: &card}, "4"}, {"BIL-01/S143 the method", ask{Barcode: new("2000000000039"), Method: new(saleapi.BillPayMethod("cash"))}, "4"},
+		{"BIL-01/S143 the device", ask{Product: new("soap"), DeviceId: new(int64(2))}, "1"}, {"BIL-01/S143 the seller", ask{Barcode: new("2000000000022"), SellerId: new(int64(2))}, ""}, {"BIL-01/S143 the queue", ask{Product: new("หม่อง"), Waiting: new(false)}, "5"},
+		{"BIL-01/S143 blank", ask{Product: new(" "), Barcode: new("")}, "6 5 4 3 2 1"}, {"BIL-01/S143 blank", ask{Product: new("soap"), Barcode: new(" ")}, "6 4 1"}, {"BIL-01/S143 blank, and a number", ask{Product: new(""), Barcode: new(" "), No: new("007")}, "7"},
+		{"BIL-01/S144", ask{Product: new("soap"), No: new("007")}, ""}, {"BIL-01/S144", ask{Barcode: new("2000000000022"), No: new("007")}, ""}, {"BIL-01/S144 named days", ask{Product: new("soap"), From: new("2026-01-02"), To: new("2026-01-02")}, "7"},
+		{"BIL-01/S144 named days", ask{Barcode: new("2000000000022"), From: new("2026-01-01")}, "4 1 7"},
 	} {
 		finds(one.scenario, one.p, one.want)
 	}
@@ -72,9 +72,9 @@ func TestFindBillsByWhatIsInThem(t *testing.T) {
 	}
 
 	s.run(t, "update catalog.product set trade_name = 'Made-up New' where id = 1; update catalog.product_barcode set product_unit_id = 3 where barcode = '2000000000022'")
-	finds("S140 it has another name now", named("New"), "")
-	finds("S140 it has another name now", named("Soap"), "6 4 1")
-	finds("S141 it is on another product now", scanned("2000000000022"), "5 4")
+	finds("BIL-01/S140 it has another name now", named("New"), "")
+	finds("BIL-01/S140 it has another name now", named("Soap"), "6 4 1")
+	finds("BIL-01/S141 it is on another product now", scanned("2000000000022"), "5 4")
 }
 
 func TestPagesOfBillsThatWereSearched(t *testing.T) {
