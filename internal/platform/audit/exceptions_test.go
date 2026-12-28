@@ -129,6 +129,11 @@ var shown = map[string]string{
 	"org.staff_pin.staff_id":       "a number: whose PIN it is",
 	"org.staff_pin.pin_code_id":    "a number: the code that was used, not what it was",
 
+	"org.pay_channel.name":            "what the shop calls a way to pay, such as a bank. The server refuses a name with as many digits as an account, a card or PromptPay has (PAY-05/S9)",
+	"org.pay_channel.method":          "one of four words",
+	"org.pay_channel.needs_reference": "yes or no",
+	"org.pay_channel.retired_at":      "since when the shop does not use it",
+
 	"org.shop_option.key":                "one of the names in the check shop_option_known",
 	"org.shop_option.enabled":            "yes or no",
 	"org.shop_option.answer":             "one of three words",

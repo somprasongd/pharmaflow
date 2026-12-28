@@ -21,7 +21,7 @@ import (
 type tracedTable struct {
 	kind    orgapi.TraceKind
 	label   string
-	subject string // the column with the number of the person or, for a kind of device, the device that it is about, or none
+	subject string // the column with the number of the person, the device or the way to pay that it is about, or none
 	fields  []tracedField
 }
 
@@ -33,6 +33,7 @@ type tracedField struct {
 const (
 	personField orgapi.TraceFieldType = "person" // the number of somebody. The answer has the name, as a text
 	answerField orgapi.TraceFieldType = "answer" // one of answerNames. The answer has the Thai, as a text
+	methodField orgapi.TraceFieldType = "method" // the same with methodNames
 )
 
 var traced = map[string]tracedTable{
@@ -44,6 +45,8 @@ var traced = map[string]tracedTable{
 	"org.shop_option":  {orgapi.TraceKindSettings, "เรื่องที่ยังไม่มีคนยืนยัน", "", []tracedField{{"enabled", "เปิดอยู่", orgapi.FieldYesNo}}},
 	"org.shop_option_answer": {orgapi.TraceKindSettings, "คำตอบที่ร้านได้มา", "", []tracedField{
 		{"answer", "คำตอบ", answerField}, {"answered_on", "วันที่ตอบ", orgapi.FieldDay}}},
+	"org.pay_channel": {orgapi.TraceKindSettings, "ช่องทางรับเงิน", "id", []tracedField{
+		{"name", "ชื่อช่องทาง", orgapi.FieldText}, {"method", "วิธี", methodField}, {"needs_reference", "ต้องใส่เลขอ้างอิง", orgapi.FieldYesNo}, {"retired_at", "เลิกใช้เมื่อ", orgapi.FieldTime}}},
 	"org.staff_shop": {orgapi.TraceKindStaff, "บทบาทในสาขานี้", "staff_id", []tracedField{
 		{"role", "บทบาท", orgapi.FieldRole}, {"valid_until", "วันสุดท้าย", orgapi.FieldDay}}},
 	"org.staff_permission": {orgapi.TraceKindStaff, "สิทธิ์ที่ตั้งให้รายคน", "staff_id", []tracedField{
@@ -116,14 +119,14 @@ func (s *Service) trace(ctx context.Context, who db.Actor, p orgapi.ListTracePar
 	return out, err
 }
 
-// names are what people and devices are called now, by their numbers.
+// names are what people, devices and ways to pay are called now, by their numbers.
 type names struct {
-	people, devices map[int64]string
-	subjects        map[audit.Row]int64 // whom or which device a row is about, when the row is still there
+	people, devices, channels map[int64]string
+	subjects                  map[audit.Row]int64 // whom or which device a row is about, when the row is still there
 }
 
 func namesFor(ctx context.Context, q *orgdb.Queries, saves []audit.Save) (n names, err error) {
-	n = names{map[int64]string{}, map[int64]string{}, map[audit.Row]int64{}}
+	n = names{map[int64]string{}, map[int64]string{}, map[int64]string{}, map[audit.Row]int64{}}
 	var ids []int64
 	for _, one := range saves {
 		for _, e := range one.Entries {
@@ -143,6 +146,13 @@ func namesFor(ctx context.Context, q *orgdb.Queries, saves []audit.Save) (n name
 	}
 	for _, one := range staff {
 		n.people[one.ID] = one.Name
+	}
+	channels, err := q.ReadPayChannels(ctx)
+	if err != nil {
+		return n, err
+	}
+	for _, one := range channels {
+		n.channels[one.ID] = one.Name
 	}
 	devices, err := q.NamesOfDevices(ctx)
 	for _, one := range devices {
@@ -202,12 +212,20 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 				after = orNil(answerNames[*after])
 			}
 		}
+		if f.kind == methodField {
+			f.kind = orgapi.FieldText
+			for _, is := range []**string{&before, &after} {
+				if *is != nil {
+					*is = orNil(methodNames[**is])
+				}
+			}
+		}
 		out.Fields = append(out.Fields, orgapi.TraceField{Label: f.label, Type: f.kind, IsKept: had || has, Before: before, After: after})
 	}
 	return out
 }
 
-// subject is the name of the person or device that a row is about. An update says only what changed, so the row itself
+// subject is the name of the person, device or way to pay that a row is about. An update says only what changed, so the row itself
 // has to say it, and nobody knows any more when that is gone.
 func (n names) subject(e audit.Entry) *string {
 	about := traced[e.Table]
@@ -218,8 +236,11 @@ func (n names) subject(e audit.Entry) *string {
 	case "":
 		return nil
 	}
-	if about.kind == orgapi.TraceKindDevice {
+	switch about.kind {
+	case orgapi.TraceKindDevice:
 		return called(n.devices, id)
+	case orgapi.TraceKindSettings:
+		return called(n.channels, id)
 	}
 	return called(n.people, id)
 }

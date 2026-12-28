@@ -13,8 +13,10 @@ const (
 	inCash        = "cash"
 	mostPayments  = 10
 	longestOfPaid = 100 // letters of a channel or a reference. The database has the same limit
-	wholeBaht     = 100 // satang. Less than this can be rounded off
 )
+
+// steps are what a shop can round cash down to, in satang. The database has the same ones, and packages/rules/src/price/round-cash.ts.
+var steps = []int64{25, 50, 100}
 
 // methods are the ways to pay. The database has the same ones.
 var methods = []string{inCash, "promptpay", "transfer", "card", "other"}
@@ -41,6 +43,27 @@ func (b Bill) sum() *big.Int {
 	}
 	return sum
 }
+
+// isRoundedTo: the bill is not rounded, or its cash is what roundCash of packages/rules gives when a shop rounds to step. When it does
+// not say how much came in cash, only how much was rounded off counts. test/cases/cash-rounding.json holds for both.
+func (b Bill) isRoundedTo(step int64) bool {
+	rounded, cash, isKnown := amount(b.Rounding), new(big.Int), true
+	if rounded == 0 {
+		return true
+	}
+	hasCash := false
+	for _, p := range b.paid() {
+		if p.isCash() {
+			cash.Add(cash, big.NewInt(amount(p.Amount)))
+			hasCash, isKnown = true, isKnown && p.Amount != nil
+		}
+	}
+	return hasCash && rounded < 0 && rounded > -step && (b.Total == nil || *b.Total > -rounded) &&
+		(!isKnown || cash.Sign() > 0 && new(big.Int).Rem(cash, big.NewInt(step)).Sign() == 0)
+}
+
+// canBeRounded: some shop could have rounded it so.
+func (b Bill) canBeRounded() bool { return slices.ContainsFunc(steps, b.isRoundedTo) }
 
 func (b Bill) isSeller(one int64) bool { return b.Seller != nil && *b.Seller == one }
 
@@ -86,13 +109,12 @@ func (p Payment) isWrong() bool {
 // ofPayments is what the bill says itself about how it was paid. NotPaid is not here.
 func ofPayments(b Bill) (all []ask) {
 	add := func(is bool, why string) { all = addTo(all, is, 0, why) }
-	paid, sum, rounded := b.paid(), b.sum(), amount(b.Rounding)
+	paid, sum := b.paid(), b.sum()
 	if sum != nil && b.Total != nil {
-		add(sum.Cmp(new(big.Int).Add(big.NewInt(*b.Total), big.NewInt(rounded))) != 0, PaidOther)
+		add(sum.Cmp(new(big.Int).Add(big.NewInt(*b.Total), big.NewInt(amount(b.Rounding)))) != 0, PaidOther)
 	}
 	add(len(b.Payments) > mostPayments || b.Payments != nil && b.Cash != nil || slices.ContainsFunc(b.Payments, Payment.isWrong), PaymentWrong)
-	hasCash := slices.ContainsFunc(paid, func(p Payment) bool { return p.isCash() && (p.Amount == nil || *p.Amount > 0) })
-	add(rounded > 0 || rounded <= -wholeBaht || rounded != 0 && (!hasCash || b.Total != nil && *b.Total <= -rounded), RoundingWrong)
+	add(!b.canBeRounded(), RoundingWrong)
 	for _, p := range paid {
 		add(!p.isCash() && p.confirmer() == nil, ConfirmerUnknown)
 		if p.isCash() && p.Amount != nil {

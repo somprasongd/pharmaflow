@@ -12,6 +12,7 @@ export { priceBill, type Ask, type BillLine, type BillToPrice, type LineInBill, 
 export { priceLines, type LineOfBill } from './price/bill-lines'
 export { type ChargedLine, type NoDiscount } from './price/line-override'
 export { priceLine, type LineToPrice, type PricedLine, type ProductToPrice, type ShopPrice } from './price/line-price'
+export { roundCash, type CashToRound, type RoundedCash } from './price/round-cash'
 
 /** Every bill keeps it. It goes up by one whenever the rules may give another answer to the same data. */
-export const rulesVersion = 13
+export const rulesVersion = 14
