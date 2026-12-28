@@ -215,6 +215,22 @@ test('PRD-01/S35 only what is not checked is asked of the server with the other 
   expect([searches().filter((each) => each === 'kind=drug').length > 0, rows().length]).toEqual([true, 3])
 })
 
+const boxes = () => [...document.querySelectorAll<HTMLInputElement>('label input[type=checkbox]')]
+test('PRD-01/S73 only what has no picture is asked with the other filters and stands in the address, and nothing found is not an empty shop', async () => {
+  products = []
+  let address = ''
+  const page = () => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} search={address} onSearch={(next) => { address = next }} /></QueryClientProvider>
+  const client = new QueryClient()
+  const show = await mount(page())
+  for (const index of [0, 1]) {
+    await click(boxes()[index] ?? document.body)
+    await show(page())
+  }
+  await settle()
+  expect([address, searches().at(-1), boxes().map((each) => each.checked)]).toEqual(['?unchecked=true&noPicture=true', 'unchecked=true&noPicture=true', [true, true]])
+  expect(text()).toMatch('ไม่พบสินค้าที่ตรงกับคำค้นหรือตัวกรอง')
+})
+
 test('PRD-01/S20 the details say what is not known, and when ingredients cannot be checked', async () => {
   const one = { code: 'ING-00000', name: 'Made-up substance', strength: '125', strengthUnit: 'mg', perAmount: '5', perUnit: 'mL' }
   products = [

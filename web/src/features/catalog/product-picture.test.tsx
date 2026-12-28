@@ -302,7 +302,6 @@ test('PRD-01/S68 somebody saved another strength while the picture waited: it go
   await act(async () => { await client.invalidateQueries() })
   await shows('Sommut 20 mg', preview)
   await push(send)
-  await sees('เปลี่ยนรูปสินค้าแล้ว')
   await sees(warning)
   // Only a person says that it fits.
   expect(sent.map(({ path }) => path)).toEqual([`${toChange}?replaces=7&version=3`])
@@ -318,4 +317,30 @@ test('PRD-01/S68 nobody loaded the other strength yet: after sending, the page s
   await push(send)
   await shows('Sommut 20 mg')
   await sees(/สินค้านี้ถูกแก้หลังเลือกรูปนี้.*ตอนนี้คือ Sommut 20 mg/)
+})
+
+test('PRD-01/S69 what was said of the picture that was sent goes when the page asks about it, and stays away', async () => {
+  const words = 'เปลี่ยนรูปสินค้าแล้ว'
+  await open()
+  await choosePicture()
+  await push(send)
+  await sees(words)
+  // Somebody saves another strength after that.
+  product = { ...product, version: 9, pictureToCheck: true, details: { ...details, strengthText: '20 mg' } }
+  await act(async () => { await client.invalidateQueries() })
+  await sees(warning)
+  expect(document.body.textContent).not.toMatch(words)
+  await push(keep)
+  await sees('บันทึกว่ารูปยังตรงแล้ว')
+  await until(() => expect(document.body.textContent).not.toMatch(warning))
+  expect(document.body.textContent).not.toMatch(words)
+})
+
+test('PRD-01/S69 the question that comes with the answer gets the focus', async () => {
+  await open()
+  await choosePicture()
+  product = { ...product, version: 9 }
+  await push(send)
+  await until(() => expect(document.activeElement?.textContent).toMatch(warning))
+  expect(document.body.textContent).not.toMatch('เปลี่ยนรูปสินค้าแล้ว')
 })

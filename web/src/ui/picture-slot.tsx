@@ -23,7 +23,7 @@ type PictureSlotProps = {
   /** What the picture of now shows, for who cannot see it. */
   words: string
   /** For useQuery: where the picture with this number is. */
-  stored: (id: number) => { queryKey: readonly unknown[]; queryFn: () => Promise<Blob> }
+  stored: (id: number) => { queryKey: readonly unknown[]; queryFn: (asked: { signal: AbortSignal }) => Promise<Blob> }
   /** Without it there is only the picture. Say on the page why it went, when it goes. */
   mayChange: boolean
   /** Which files it takes. */
@@ -40,7 +40,7 @@ type PictureSlotProps = {
   /** Of the pictures here. As for Picture. */
   height?: number
   className?: string
-  /** Stands next to the picture of now. isShown: somebody can see it. */
+  /** A question about the picture of now, next to it. Only while it stands: then nothing says any more that the picture was changed. isShown: somebody can see it. */
   children?: (isShown: boolean) => ReactNode
 }
 
@@ -53,7 +53,10 @@ export function PictureSlot({ what, id, words, stored, mayChange, hint, hasCamer
   const [removing, setRemoving] = useState<number>()
   /** Why it could not be taken away. Not with the refusals of a picture, which can still hold a pause. */
   const [stuck, setStuck] = useState<Refusal>()
-  const [done, setDone] = useState('')
+  const [done, say] = useState({ text: '' })
+  const setDone = (text: string) => say({ text })
+  /** What was said before the page asked about the picture. It does not come back with the answer. */
+  const [overtaken, setOvertaken] = useState<typeof done>()
   /** The picture that somebody could look at, or was told that it does not open. */
   const [seen, setSeen] = useState<{ id: number; isShown: boolean }>()
   const attempt = useAttempt()
@@ -63,6 +66,7 @@ export function PictureSlot({ what, id, words, stored, mayChange, hint, hasCamer
   const isGone = useRef(false)
   const message = useRef<HTMLDivElement>(null)
   const said = useRef<HTMLParagraphElement>(null)
+  const question = useRef<HTMLDivElement>(null)
   const problem = wrong ?? (refusal && inWords(refusal, what))
   // Whoever locks the screen or leaves the page sends nothing more.
   useEffect(() => {
@@ -70,7 +74,9 @@ export function PictureSlot({ what, id, words, stored, mayChange, hint, hasCamer
     return () => { isGone.current = true; sending.current?.abort() }
   }, [])
   useEffect(() => { if (wrong || refusal) message.current?.focus() }, [wrong, refusal])
-  useEffect(() => { if (done) said.current?.focus() }, [done])
+  const changedWords = `เปลี่ยน${what}แล้ว`
+  if (children && id > 0 && done.text === changedWords && overtaken !== done) setOvertaken(done)
+  useEffect(() => { if (done.text) ((done.text === changedWords && question.current) || said.current)?.focus() }, [done, changedWords])
 
   function start() {
     setDone('')
@@ -113,7 +119,7 @@ export function PictureSlot({ what, id, words, stored, mayChange, hint, hasCamer
     endedAt.current = performance.now()
     if (!refused) {
       setChosen(undefined)
-      return setDone(now === undefined ? `เปลี่ยน${what}แล้ว แต่โหลดใหม่ไม่ได้ ที่เห็นอาจเป็นรูปเก่า` : `เปลี่ยน${what}แล้ว`)
+      return setDone(now === undefined ? `เปลี่ยน${what}แล้ว แต่โหลดใหม่ไม่ได้ ที่เห็นอาจเป็นรูปเก่า` : changedWords)
     }
     const isChanged = isOtherNow(refused)
     const isOther = now !== undefined && now !== replaces
@@ -148,7 +154,7 @@ export function PictureSlot({ what, id, words, stored, mayChange, hint, hasCamer
   return (
     <>
       {id ? <Stored key={id} {...{ id, what, words, stored, onReload, look }} onSeen={setSeen} /> : <p>ยังไม่มี{what}</p>}
-      {id > 0 && children?.(seen?.id === id && seen.isShown)}
+      {id > 0 && children && <div ref={question} tabIndex={-1} className="rounded-md">{children(seen?.id === id && seen.isShown)}</div>}
       {mayChange && (
         <>
           {chosen && (
@@ -164,7 +170,7 @@ export function PictureSlot({ what, id, words, stored, mayChange, hint, hasCamer
             {hasCamera && <FileButton {...files} isCamera className="pointer-fine:hidden">{chosen ? 'ถ่ายใหม่' : 'ถ่ายรูป'}</FileButton>}
             <FileButton {...files}>{chosen ? 'เลือกรูปอื่น' : id ? 'เลือกรูปใหม่' : 'เลือกรูป'}</FileButton>
             {id > 0 && !chosen && <Button variant="outline" busy={isOpening} onClick={() => { start(); setRemoving(id) }}>เอา{what}ออก</Button>}
-            <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{busy ? 'กำลังส่งรูป…' : isOpening ? 'กำลังเปิดรูป…' : done}</p>
+            <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{busy ? 'กำลังส่งรูป…' : isOpening ? 'กำลังเปิดรูป…' : overtaken !== done && done.text}</p>
           </div>
           <p id={hintId} className="text-xs text-muted-foreground">{hint}</p>
           {removing && (

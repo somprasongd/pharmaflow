@@ -24,12 +24,13 @@ export async function readable(asked: ReturnType<typeof getFile>) {
 /** For useQuery. Kept only with the other loaded data, which the gate throws away when the screen locks or somebody else comes. */
 export const storedFile = (kind: Parameters<typeof getFile>[0], id: number) => ({
   queryKey: getGetFileQueryKey(kind, id) as readonly unknown[],
-  queryFn: () => loaded(readable(getFile(kind, id, { signal: forFile() }))),
+  queryFn: ({ signal }: { signal: AbortSignal }) => loaded(readable(getFile(kind, id, { signal: AbortSignal.any([signal, forFile()]) }))),
 })
 
 type PictureProps = {
   blob: Blob
-  words: string
+  /** What it shows, for who cannot see it. Without it the picture only decorates: the words are next to it, and one that does not open is left out. */
+  words?: string
   /** False: it was said that it cannot be opened. */
   onShown?: (isShown: boolean) => void
   /** Of what is drawn. Twice the height on the page, for a sharp screen. */
@@ -67,6 +68,6 @@ export function Picture({ blob, words, onShown, height = 320, className = 'max-h
     })
     return () => { isOver = true }
   }, [blob, onShown, height])
-  if (isBroken) return <p>เปิดรูปไม่ได้ ไฟล์อาจเสีย</p>
-  return <canvas ref={canvas} role="img" aria-label={words} className={`rounded-sm border border-border ${className}`} />
+  if (isBroken) return words && <p>เปิดรูปไม่ได้ ไฟล์อาจเสีย</p>
+  return <canvas ref={canvas} {...(words ? { role: 'img', 'aria-label': words } : { 'aria-hidden': true })} className={`rounded-sm border border-border ${className}`} />
 }

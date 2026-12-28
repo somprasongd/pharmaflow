@@ -53,12 +53,12 @@ export function ProductPicture({ productId, name, pictureId, version, onStart, o
         removal="ทุกสาขาในเครือจะไม่เห็นรูปนี้อีก ถ้าจะใช้ใหม่ต้องส่งรูปขึ้นอีกครั้ง"
         onReload={onReload}
       >
-        {(isShown) => onKeep && (
+        {onKeep && ((isShown) => (
           <Notice kind="warn" title="สินค้านี้ถูกแก้หลังเลือกรูปนี้ ดูว่ารูปยังตรงกับชื่อและความแรง" actions={<Button variant="outline" busy={isKeeping} disabledReason={isShown ? undefined : 'ต้องเห็นรูปก่อน'} onClick={onKeep}>รูปยังตรง</Button>}>
             <p className="wrap-anywhere">ตอนนี้คือ <strong>{name}</strong></p>
             <p>ถ้าไม่ตรง ถ่ายหรือเลือกรูปใหม่ด้านล่าง หรือเอารูปออก</p>
           </Notice>
-        )}
+        ))}
       </PictureSlot>
     </Part>
   )

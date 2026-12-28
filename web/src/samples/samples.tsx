@@ -21,6 +21,7 @@ import { PinPad } from '@/ui/pin-pad'
 import { RadioCard, RadioCards } from '@/ui/radio-group'
 import { Sheet, SheetContent } from '@/ui/sheet'
 import { shrink } from '@/ui/shrink'
+import { SmallPicture } from '@/ui/small-picture'
 import { Picture } from '@/ui/stored-file'
 import { Tabs } from '@/ui/tabs'
 import { UNKNOWN } from '@/ui/unknown'
@@ -59,11 +60,13 @@ function PictureSample() {
           removal="รูปอยู่ในหน้านี้เท่านั้น"
           onReload={async () => id}
         />
+        {[box, undefined].map((source, index) => <div key={index} className="flex items-center gap-3"><SmallPicture source={source} />Demo Drug {source ? 'A (สมมติ)' : 'B (สมมติ) ยังไม่มีรูป'}</div>)}
         <Picture blob={broken} words="ไฟล์ที่ไม่ใช่รูป" />
       </section>
     </QueryClientProvider>
   )
 }
+const box = { queryKey: ['sample', 1], queryFn: drawBox }
 const broken = new Blob(['ไม่ใช่รูป'])
 
 const themes = ['mangosteen', 'butterfly', 'cinnamon', 'contrast', 'graphite', 'lotus', 'navy', 'pandan', 'ruby', 'sea', 'sky'].map((theme): [string, string] => [theme, theme])
