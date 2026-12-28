@@ -221,7 +221,7 @@ function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusA
               {digits.length === 13 && kind && <Notice kind="warn" title="ลูกค้าที่สแกน QR อ่านเลขนี้ได้">ถ้าเป็นเลขบัตรประชาชน ควรใช้เบอร์มือถือหรือเลขผู้เสียภาษีของร้านแทน</Notice>}
             </>
           )}
-          {seen?.promptpayId && typed.method !== 'promptpay' && <Notice kind="warn" title="เลขพร้อมเพย์ของช่องทางนี้จะหายไป">{`บันทึกแล้ว เลขที่ลงท้าย ${seen.promptpayId.slice(-4)} จะไม่อยู่ในช่องทางนี้ ถ้าเปลี่ยนกลับเป็นพร้อมเพย์ต้องใส่ใหม่`}</Notice>}
+          {seen?.promptpayId && typed.method !== 'promptpay' && <Notice kind="warn" title="เลขพร้อมเพย์ของช่องทางนี้จะหายไป">{`เมื่อบันทึก เลขที่ลงท้าย ${seen.promptpayId.slice(-4)} จะไม่อยู่ในช่องทางนี้ ถ้าเปลี่ยนกลับเป็นพร้อมเพย์ต้องใส่ใหม่`}</Notice>}
           <CheckboxField label="ให้ใส่เลขอ้างอิงตอนรับเงิน" hint="ไม่ได้ใส่ หน้ารับเงินเตือน แต่ยังรับเงินได้" checked={typed.needsReference} onChange={(needsReference) => setTyped({ ...typed, needsReference })} />
         </>
       )}
