@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
 import type { Sale, Sold } from '@/local/bill-store'
 import type { OpenBills, Paid } from '@/local/open-bill'
 import { whyNoBill, type NoBill, type Unsold } from './pay-words'
@@ -30,6 +30,12 @@ export function usePayment({ sell, bills, onKept }: { sell: (sale: Omit<Sale, 'c
     return () => { its.isGone = true; if (!its.isBusy) its.end?.('back') }
   }, [])
 
+  /** The payment before this one of the same bill, which nobody waited for, ended with a sale after all. That one shows what was sold. */
+  const isSold = () => !!paying && bills.stateOf(paying.checked.bill.id) === 'sold'
+  const isOver = useSyncExternalStore(bills.watch, isSold)
+  const close = useEffectEvent(() => { if (!now.current.isBusy) leave('sold') })
+  useEffect(() => { if (isOver) close() }, [isOver])
+
   const onPay = (bill: Payment) => new Promise<Paid>((end) => {
     now.current.end = end
     setNoBill(undefined)
@@ -43,8 +49,9 @@ export function usePayment({ sell, bills, onKept }: { sell: (sale: Omit<Sale, 'c
       if (!its) return 'moved'
       const sold = await sell({ ...its, tendered }).catch(() => 'unsure' as const)
       const isBehind = sold !== 'unsure' && sold.is === 'refused' && (sold.because === 'data_changed' || sold.because === 'lots_changed')
-      if (!isBehind || !left || now.current.isGone) return sold
+      if (!isBehind || !left) return sold
       await new Promise((done) => setTimeout(done, between))
+      if (now.current.isGone) return sold
     }
   }
   async function pay(tendered: number) {
@@ -57,6 +64,7 @@ export function usePayment({ sell, bills, onKept }: { sell: (sale: Omit<Sale, 'c
     clearTimeout(timer)
     now.current.isBusy = false
     setBusy(undefined)
+    if (isSold()) return leave('sold')
     if (sold === 'moved') return leave('back')
     if (sold !== 'unsure' && sold.is === 'sold') {
       bills.tellSold(sold.bill, sold.isAgain ? 'again' : 'sold')
@@ -73,8 +81,12 @@ export function usePayment({ sell, bills, onKept }: { sell: (sale: Omit<Sale, 'c
   function tellNoBill({ checked, renew }: Payment, why: Unsold) {
     const { id } = checked.bill
     if (why === 'unsure') bills.doubt(id)
-    setNoBill(whyNoBill(why, bills.isUnsure(id)))
-    if (now.current.isGone) return leave('back')
+    const its = whyNoBill(why, bills.isUnsure(id))
+    setNoBill(its)
+    if (now.current.isGone) {
+      leave('back')
+      return bills.leaveWord(id, its)
+    }
     // Nothing is sold with that number any more.
     if (why !== 'unsure' && why.is === 'refused' && why.because === 'unreadable') renew()
   }
