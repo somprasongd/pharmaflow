@@ -1164,7 +1164,7 @@ func (q *Queries) NextVersion(ctx context.Context, arg NextVersionParams) error 
 }
 
 const pricedUnits = `-- name: PricedUnits :many
-select u.id, p.kind, p.needs_pharmacist, p.named_like_drug, coalesce(s.updated_at > $1::timestamptz, false)::boolean as is_shop_changed,
+select u.id, p.kind, p.legal_class, p.has_ingredient, p.needs_pharmacist, p.named_like_drug, coalesce(s.updated_at > $1::timestamptz, false)::boolean as is_shop_changed,
   (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)
     || case when p.legal_class not in ('general', 'dangerous', 'special') then array['class_without_rule'] end)::text[] as cannot_sell, (p.updated_at > $1::timestamptz)::boolean as is_changed, (u.retired_at is not null and u.retired_at <= $1::timestamptz)::boolean as is_retired
 from catalog.product_unit u join catalog.product p on p.id = u.product_id
@@ -1181,6 +1181,8 @@ type PricedUnitsParams struct {
 type PricedUnitsRow struct {
 	ID              int64
 	Kind            *string
+	LegalClass      *string
+	HasIngredient   *bool
 	NeedsPharmacist bool
 	NamedLikeDrug   bool
 	IsShopChanged   bool
@@ -1204,6 +1206,8 @@ func (q *Queries) PricedUnits(ctx context.Context, arg PricedUnitsParams) ([]Pri
 		if err := rows.Scan(
 			&i.ID,
 			&i.Kind,
+			&i.LegalClass,
+			&i.HasIngredient,
 			&i.NeedsPharmacist,
 			&i.NamedLikeDrug,
 			&i.IsShopChanged,

@@ -71,13 +71,13 @@ func TestSendBill(t *testing.T) {
 	whole := regexp.MustCompile(`"rulesVersion": \d+`).ReplaceAllString(string(file.Bill), fmt.Sprintf(`"rulesVersion": %d`, rulesVersion)) // the file has an older one
 	whole = regexp.MustCompile(`"soldAt": "[^"]*"`).ReplaceAllString(whole, `"soldAt": "`+time.Now().Format(time.RFC3339)+`"`)              // or some day it was sold too long ago
 	first := s.send(t, 1, event(1), "1", whole)
-	equal(t, "BIL-01/S14 BIL-01/S26", first, `{"result":"recorded","billId":1,"checks":0}`)
+	equal(t, "BIL-01/S14 BIL-01/S26", first, `{"result":"recorded","billId":1,"checks":2}`) // of the drug: two of gates.go
 	equal(t, "BIL-01/S14 of the device, and nobody is named who sent it", s.rows(t, "select concat_ws(' ', shop_id, device_id, seller_id, coalesce(created_by::text, '-')) from sale.sale"), "1 1 1 -")
 	wrongClock := bill(2, pieces(1, 1))
 	wrongClock.SoldAt = "1999-01-01T00:00:00+07:00"
 	equal(t, "BIL-01/S14 a clock that is wrong", s.send(t, 1, event(2), "2", body(wrongClock)), `{"result":"recorded","billId":2,"checks":1}`)
 
-	equal(t, "BIL-01/S15 again", s.send(t, 1, event(1), "1", whole), `{"result":"same","billId":1,"checks":0}`)
+	equal(t, "BIL-01/S15 again", s.send(t, 1, event(1), "1", whole), `{"result":"same","billId":1,"checks":2}`)
 	equal(t, "BIL-01/S15 again, with its checks", s.send(t, 1, event(2), "2", body(wrongClock)), `{"result":"same","billId":2,"checks":1}`)
 	other := strings.Replace(whole, `"total": 1900`, `"total": 1`, 1)
 	equal(t, "BIL-01/S15 another content", s.send(t, 1, event(1), "1", other), `{"result":"other","billId":1,"checks":1}`)
@@ -85,11 +85,11 @@ func TestSendBill(t *testing.T) {
 	equal(t, "BIL-01/S15 once", s.rows(t, sent), "1 1, 1 2")
 
 	more := strings.Replace(whole, `"no": "RX-2569-12-A-000001"`, `"no": "RX-2569-12-A-000003", "coupon": {"code": "x"}`, 1)
-	equal(t, "BIL-01/S18", s.send(t, 1, event(3), "3", more), `{"result":"recorded","billId":6,"checks":1}`) // each one that was there took a number
-	equal(t, "BIL-01/S18 again", s.send(t, 1, event(3), "3", more), `{"result":"same","billId":6,"checks":1}`)
+	equal(t, "BIL-01/S18", s.send(t, 1, event(3), "3", more), `{"result":"recorded","billId":6,"checks":3}`) // each one that was there took a number
+	equal(t, "BIL-01/S18 again", s.send(t, 1, event(3), "3", more), `{"result":"same","billId":6,"checks":3}`)
 	equal(t, "BIL-01/S18 the reason and all of it", s.rows(t, "select c.why || ' ' || convert_from(t.body, 'UTF8') from sale.sale_check c, sale.sale_sent t where c.sale_id = 6 and t.why = c.why"), "unknown_fields "+strings.ReplaceAll(more, "\n", ", "))
 	deep := strings.Replace(whole, `"lot": 1,`, `"lot": 1, "shelf": 2,`, 1)
-	equal(t, "BIL-01/S18 in a lot of a line", s.send(t, 1, event(4), "4", deep), `{"result":"recorded","billId":8,"checks":2}`) // and its number is used
+	equal(t, "BIL-01/S18 in a lot of a line", s.send(t, 1, event(4), "4", deep), `{"result":"recorded","billId":8,"checks":4}`) // and its number is used
 }
 
 // What only differs in a field that this program does not know is another content too.

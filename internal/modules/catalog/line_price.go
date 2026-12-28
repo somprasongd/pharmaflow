@@ -11,6 +11,8 @@ import (
 // ToPrice is what the price of a unit goes by, in one shop at one time.
 type ToPrice struct {
 	Kind            *string // nil: nobody said
+	LegalClass      *string // only of a drug. nil: nobody said, or it is none. No price goes by it
+	HasIngredient   *bool   // nil: not known. No price goes by it either
 	NeedsPharmacist bool    // before it can be sold, as when it was a drug before
 	NamedLikeDrug   bool
 	InfantFormula   *bool // nil: nobody said, which is not no. No product says it yet

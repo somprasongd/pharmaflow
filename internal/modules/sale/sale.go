@@ -162,6 +162,15 @@ const (
 	CheckFailed    = "check_failed"     // this program failed, so nothing was looked at but the first seven. The log has the cause
 )
 
+// What nobody looked at, as the gates before payment for it have no rules yet (gates.go), so that a drug never passes in silence. Of a
+// line, and only while a terminal does not sell such a thing. ProductChanged, ProductUnknown, SoldAtWrong and CheckFailed stand for all of them.
+const (
+	PrescriptionUnchecked = "prescription_unchecked" // gate 5: whether there was a prescription for a specially controlled drug
+	HistoryUnchecked      = "history_unchecked"      // gates 6 to 8: allergies, interactions and warnings. The answers of the patient are not in a bill either (docs/adr/0039-ask-history-while-selling.md)
+	LimitUnchecked        = "limit_unchecked"        // gate 26: whether it was more than one person may get at once
+	DrugRulesUnchecked    = "drug_rules_unchecked"   // gates 10, 16 to 25 and 27: what a prescription has to say, tramadol and warfarin
+)
+
 // Why sale.sale_sent has all of what came. UnknownFields is there too, only for what came first with its event.
 const (
 	OtherFields = "other_fields" // the event came before, and what a Bill has no field for was not the same

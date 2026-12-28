@@ -277,7 +277,7 @@ func UnitsToPrice(ctx context.Context, r db.Reader, at time.Time, ids []int64) (
 }
 
 func toPrice(u catalogdb.PricedUnitsRow) ToPrice {
-	return ToPrice{Kind: u.Kind, NeedsPharmacist: u.NeedsPharmacist, NamedLikeDrug: u.NamedLikeDrug, IsRetired: u.IsRetired, IsChanged: u.IsChanged, IsShopChanged: u.IsShopChanged, CannotSell: u.CannotSell}
+	return ToPrice{Kind: u.Kind, LegalClass: u.LegalClass, HasIngredient: u.HasIngredient, NeedsPharmacist: u.NeedsPharmacist, NamedLikeDrug: u.NamedLikeDrug, IsRetired: u.IsRetired, IsChanged: u.IsChanged, IsShopChanged: u.IsShopChanged, CannotSell: u.CannotSell}
 }
 
 // Retail is what the shop asks everybody for one of a unit.
