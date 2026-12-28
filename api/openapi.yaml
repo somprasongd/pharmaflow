@@ -552,6 +552,20 @@ paths:
           description: Noted
         default:
           $ref: "#/components/responses/Problem"
+  /api/device/offline:
+    get:
+      tags: [org]
+      operationId: getOfflineUnlock
+      x-permission: person
+      summary: What this device needs to be unlocked while it has no server
+      responses:
+        "200":
+          description: Who can unlock it, and the key that seals a PIN for the server. It takes the place of the one from before
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OfflineUnlock" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/me:
     get:
       tags: [org]
@@ -2833,6 +2847,56 @@ components:
         idleSeconds: { type: integer, format: int32, description: The page locks itself after this long without a key or a touch }
         theme: { type: string, description: An id in design-system/tokens.mjs }
         colorMode: { $ref: "#/components/schemas/ColorMode" }
+    OfflineUnlock:
+      type: object
+      required: [deviceId, issuedAt, expiresAt, key, people]
+      properties:
+        deviceId: { type: integer, format: int64, description: A sealed PIN names it }
+        issuedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: Nobody unlocks the device with this from then on }
+        key: { $ref: "#/components/schemas/PinKey" }
+        people:
+          type: array
+          description: Everybody who can unlock a device of this shop today
+          items: { $ref: "#/components/schemas/OfflinePerson" }
+    PinKey:
+      type: object
+      required: [id, publicKey]
+      properties:
+        id: { type: string, description: Goes with every PIN that was sealed with this key }
+        publicKey: { type: string, format: byte, description: "For HPKE (RFC 9180): DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM" }
+    OfflinePerson:
+      type: object
+      required: [id, name, roles, rights, idleSeconds, pinCheck]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/StaffRole" }
+        rights:
+          type: array
+          description: What this person may do in this shop now, and until when
+          items: { $ref: "#/components/schemas/OfflineRight" }
+        idleSeconds: { type: integer, format: int32, description: As in Me }
+        pinCheck:
+          description: "Null: this person has not set a PIN, and cannot unlock"
+          oneOf:
+            - { $ref: "#/components/schemas/PinCheck" }
+            - { type: "null" }
+    OfflineRight:
+      type: object
+      required: [right, validUntil]
+      properties:
+        right: { type: string, description: A name from GET /api/rights }
+        validUntil: { type: [string, "null"], description: "The last day, in Thai time: 2026-12-31. Null: no end" }
+    PinCheck:
+      type: object
+      description: Finds a typing mistake. One wrong PIN in 256 fits too, so only the server knows whether a PIN is right
+      required: [salt, value]
+      properties:
+        salt: { type: string, format: byte }
+        value: { type: integer, format: int32, description: The first byte of SHA-256 of the salt and then the PIN }
     ProductAdd:
       type: object
       required: [confirm, details]

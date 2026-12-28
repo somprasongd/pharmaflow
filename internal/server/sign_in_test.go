@@ -115,6 +115,9 @@ func TestFromFirstShopToWork(t *testing.T) {
 			t.Errorf("SYS-09/S9 %s, locked: %d %s", path, status, text)
 		}
 	}
+	if status, text := b.send(t, "GET", "/api/device/offline", ""); status != 401 || !strings.Contains(text, `"code":"locked"`) {
+		t.Errorf("OFF-01/S170 locked: %d %s", status, text)
+	}
 	unlock := func(pin string) string { return fmt.Sprintf(`{"staffId":1,"pin":%q}`, pin) }
 	if status, text := b.send(t, "POST", "/api/device/unlock", unlock(firstPIN)); status != 409 || !strings.Contains(text, `"code":"no_pin"`) {
 		t.Errorf("SYS-03/S31 no PIN yet: %d %s", status, text)
@@ -140,6 +143,9 @@ func TestFromFirstShopToWork(t *testing.T) {
 	}
 	if strings.Contains(me, `"dispense-controlled"`) {
 		t.Errorf("SYS-03/S15 a right that this person does not have: %s", me)
+	}
+	if got := b.must(t, 200, "GET", "/api/device/offline", ""); !regexp.MustCompile(`^\{"deviceId":1,"expiresAt":"[^"]+","issuedAt":"[^"]+","key":\{"id":"[0-9a-f-]{36}","publicKey":"[A-Za-z0-9+/]{87}="\},"people":\[\{"id":1,"idleSeconds":600,"name":"สมมติ เจ้าของ","pinCheck":\{"salt":"[A-Za-z0-9+/]{22}==","value":\d+\},"rights":\[[^\]]+\],"roles":\[\{"role":"owner","validUntil":null\}\]\}\]\}$`).MatchString(got) {
+		t.Errorf("OFF-01/S168 OFF-01/S174 %s", got)
 	}
 	b.must(t, 200, "GET", "/api/staff", "") // a real right, through a real session
 	b.must(t, 204, "POST", "/api/shop/change", `{"version":1,"details":{"name":"ร้านสมมติ","addressShort":null,"taxAddress":null,"province":null,"phone":"0","licenseNo":null,"licenseHours":null,"taxBranch":null}}`)

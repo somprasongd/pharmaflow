@@ -13,6 +13,7 @@ var untraced = map[string]string{
 	"org.legal_entity_change: insert":            "the row itself says who and when. Only org.keep_old_entity writes it, with every change of a name or tax number (SYS-01/S10)",
 	"org.password_attempt: insert update delete": "the row itself says when, whose account and from which device. Rows of names that nobody has go after a day (SYS-03/S6)",
 	"org.pin_attempt: insert update delete":      "the row itself says when, who, on which device and who ended a pause, and the server may only add (SYS-03/S16)",
+	"org.pin_key: insert update delete":          "machinery: the row itself says since when and until when it is used, and nobody chooses it. Only org.keep_pin_key and org.forget_pin_keys write it (OFF-01/S172, S174)",
 	"org.staff_unlock: insert update delete":     "the row itself says who used which device from when until when and why it ended (SYS-03/S11)",
 
 	"stock.lot: insert":                          "the row itself says who and when, and the document that it came with does too. Every later change leaves an entry (STK-02/S2)",

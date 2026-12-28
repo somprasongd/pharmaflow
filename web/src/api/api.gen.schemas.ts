@@ -1264,6 +1264,55 @@ export interface Me {
   colorMode: ColorMode;
 }
 
+export interface PinKey {
+  /** Goes with every PIN that was sealed with this key */
+  id: string;
+  /** For HPKE (RFC 9180): DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM */
+  publicKey: string;
+}
+
+export interface OfflineRight {
+  /** A name from GET /api/rights */
+  right: string;
+  /**
+     * The last day, in Thai time: 2026-12-31. Null: no end
+     * @nullable
+     */
+  validUntil: string | null;
+}
+
+/**
+ * Finds a typing mistake. One wrong PIN in 256 fits too, so only the server knows whether a PIN is right
+ */
+export interface PinCheck {
+  salt: string;
+  /** The first byte of SHA-256 of the salt and then the PIN */
+  value: number;
+}
+
+export interface OfflinePerson {
+  id: number;
+  name: string;
+  roles: StaffRole[];
+  /** What this person may do in this shop now, and until when */
+  rights: OfflineRight[];
+  /** As in Me */
+  idleSeconds: number;
+  /** Null: this person has not set a PIN, and cannot unlock */
+  pinCheck: PinCheck | null;
+}
+
+export interface OfflineUnlock {
+  /** A sealed PIN names it */
+  deviceId: number;
+  issuedAt: string;
+  /** Nobody unlocks the device with this from then on */
+  expiresAt: string;
+  key: PinKey;
+  /** Everybody who can unlock a device of this shop today */
+  people: OfflinePerson[];
+}
+
 export interface ProductIngredient {
   /**
      * The number in the register, such as ING-00000. Null: it is not in the register, and cannot be checked

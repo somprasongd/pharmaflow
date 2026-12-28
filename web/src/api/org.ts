@@ -36,6 +36,7 @@ import type {
   LogoSeen,
   Me,
   Nothing,
+  OfflineUnlock,
   OwnerAccount,
   PasswordChange,
   PinChange,
@@ -3025,7 +3026,134 @@ export const useStayActive = <TError = ProblemResponse,
       > => {
       return useMutation(getStayActiveMutationOptions(options), queryClient);
     }
-    export type getMeResponse200 = {
+    export type getOfflineUnlockResponse200 = {
+  data: OfflineUnlock
+  status: 200
+}
+
+export type getOfflineUnlockResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getOfflineUnlockResponseSuccess = (getOfflineUnlockResponse200) & {
+  headers: Headers;
+};
+export type getOfflineUnlockResponseError = (getOfflineUnlockResponseDefault) & {
+  headers: Headers;
+};
+
+export type getOfflineUnlockResponse = (getOfflineUnlockResponseSuccess | getOfflineUnlockResponseError)
+
+export const getGetOfflineUnlockUrl = () => {
+
+
+
+
+  return `/api/device/offline`
+}
+
+/**
+ * @summary What this device needs to be unlocked while it has no server
+ */
+export const getOfflineUnlock = async ( options?: RequestInit): Promise<getOfflineUnlockResponse> => {
+
+  const res = await fetch(getGetOfflineUnlockUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getOfflineUnlockResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getOfflineUnlockResponse
+}
+
+
+
+
+
+export const getGetOfflineUnlockQueryKey = () => {
+    const queryKey = [
+    `/api/device/offline`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getOfflineUnlock>>, ProblemResponse>;
+    }
+
+
+export const getGetOfflineUnlockQueryOptions = <TData = Awaited<ReturnType<typeof getOfflineUnlock>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOfflineUnlock>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOfflineUnlockQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOfflineUnlock>>> = ({ signal }) => getOfflineUnlock({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOfflineUnlock>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOfflineUnlock>>, TError> }
+}
+
+export type GetOfflineUnlockQueryResult = NonNullable<Awaited<ReturnType<typeof getOfflineUnlock>>>
+export type GetOfflineUnlockQueryError = ProblemResponse
+
+
+/** @summary What this device needs to be unlocked while it has no server */
+export function useGetOfflineUnlock<TData = Awaited<ReturnType<typeof getOfflineUnlock>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOfflineUnlock>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOfflineUnlock>>,
+          TError,
+          Awaited<ReturnType<typeof getOfflineUnlock>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOfflineUnlock>>, TError> }
+/** @summary What this device needs to be unlocked while it has no server */
+export function useGetOfflineUnlock<TData = Awaited<ReturnType<typeof getOfflineUnlock>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOfflineUnlock>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOfflineUnlock>>,
+          TError,
+          Awaited<ReturnType<typeof getOfflineUnlock>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOfflineUnlock>>, TError> }
+/** @summary What this device needs to be unlocked while it has no server */
+export function useGetOfflineUnlock<TData = Awaited<ReturnType<typeof getOfflineUnlock>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOfflineUnlock>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOfflineUnlock>>, TError> }
+/** @summary What this device needs to be unlocked while it has no server */
+export function useGetOfflineUnlock<TData = Awaited<ReturnType<typeof getOfflineUnlock>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOfflineUnlock>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOfflineUnlock>>, TError> } {
+
+  const queryOptions = getGetOfflineUnlockQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getOfflineUnlock>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getMeResponse200 = {
   data: Me
   status: 200
 }

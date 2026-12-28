@@ -1,0 +1,25 @@
+{
+  "about": [
+    "ตัวอย่างร่วมของซอง PIN และค่าตรวจ PIN กติกาอยู่ใน docs/design/06-offline-printing.md ข้อ 2 หัวข้อ \"กุญแจ\" · หน้าเว็บและเซิร์ฟเวอร์ใช้ไฟล์เดียวกัน",
+    "กุญแจในไฟล์นี้ใช้ทดสอบเท่านั้นและใครก็สร้างได้ ห้ามใช้กับร้านใด: ส่วนลับคือ SHA-256 ของข้อความใน madeFrom · PIN เลขเครื่อง และเลขเหตุการณ์เป็นค่าสมมติ",
+    "key คือกุญแจของเซิร์ฟเวอร์ · madeFrom ใน seals คือกุญแจชั่วคราวที่หน้าเว็บสุ่มใหม่ทุกซอง ที่นี่กำหนดไว้เพื่อให้ได้ซองเดิม และ 65 ไบต์แรกของ sealed คือส่วนสาธารณะของมัน",
+    "checks: value คือค่าตรวจของ PIN 271604 · fits คือ PIN นั้นผ่านค่าตรวจหรือไม่ ตัวที่สองผิดแต่ผ่าน ซึ่งเกิดได้ราว 1 ใน 256"
+  ],
+  "key": {"id": "00000000-0000-4000-8000-00000000000a", "publicKey": "BIO0CiwKGFf9gTvBo72p/IYPU6wWWhaTLBC7tQdysYDWzMucjBRUdmlfHDneP7/PzBsgZDdiB+PRmMS/4va4kiQ=", "madeFrom": "PharmaFlow test key, never a real one: server"},
+  "seals": [
+    { "use": {"kind": "unlock", "deviceId": 12, "eventId": "00000000-0000-4000-8000-000000000001", "deviceSeq": 7}, "pin": "271604", "madeFrom": "PharmaFlow test key, never a real one: unlock",
+      "sealed": "BOSUBPl9hQHBORSuMf90f0bngRIBRzjYbSMpLPp6I7hxharRvBRivkgTK8XsVPHHq9DxKJKpZ7MkkTu0ye8OS5QFUyW4fpjaoN4NATGNIF5HvPPCStL8" },
+    { "use": {"kind": "approve", "deviceId": 12, "eventId": "00000000-0000-4000-8000-000000000002", "deviceSeq": null}, "pin": "271604", "madeFrom": "PharmaFlow test key, never a real one: approve",
+      "sealed": "BGSC+quMBIc5opw7ETJcligKPuuIb7JkwamFiPfvH7FYOLZaoHDG2hVrTvDxBqBflYJaZDoPmz2R8pDHn4NfTX8Ik5RE6lIOBMiDlvGIC4w6TRkE420X" },
+    { "use": {"kind": "duty", "deviceId": 3, "eventId": "00000000-0000-4000-8000-000000000003", "deviceSeq": 1048576}, "pin": "830592", "madeFrom": "PharmaFlow test key, never a real one: duty",
+      "sealed": "BHKL2RfSGUW8wK7mRkEVuk3NbbpkjKKCc1QdzD4R3SJn/VQ8/sL6JrUs6sLgFdTZuW5oU3l491teTd5ydmCWW+yRoEeZmvYoTAjdN98IsyolFNbxnMKj" },
+    { "use": {"kind": "clock", "deviceId": 3, "eventId": "00000000-0000-4000-8000-000000000004", "deviceSeq": 0}, "pin": "004916", "madeFrom": "PharmaFlow test key, never a real one: clock",
+      "sealed": "BAsbmqxRJUtHPGAPMWMMsFwehxtW3GStbUgcfaeWJgsAgYFkX5+VtMLKTk7sAH1i4qvst9vi//VRmlBUBNkg9RFU/BNkvxjofAy3mlAqVRjmQbcS11l8" }
+  ],
+  "checks": [
+    {"salt": "AAECAwQFBgcICQoLDA0ODw==", "value": 229, "pin": "271604", "fits": true},
+    {"salt": "AAECAwQFBgcICQoLDA0ODw==", "value": 229, "pin": "000253", "fits": true},
+    {"salt": "AAECAwQFBgcICQoLDA0ODw==", "value": 229, "pin": "271605", "fits": false},
+    {"salt": "AAECAwQFBgcICQoLDA0ODw==", "value": 229, "pin": "", "fits": false}
+  ]
+}
