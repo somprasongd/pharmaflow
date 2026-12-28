@@ -113,4 +113,5 @@ select platform.close_database();
 -- history, which is another one after a restore to an earlier time, and the first table that migrate made.
 select md5(concat_ws(' ', (select c.system_identifier from pg_catalog.pg_control_system() c), (select d.oid from pg_catalog.pg_database d where d.datname = current_database()),
     left(pg_walfile_name(pg_current_wal_lsn()), 8), 'public.goose_db_version'::regclass::oid))::text as epoch,
-  pg_snapshot_xmin(pg_current_snapshot())::text::bigint as position, clock_timestamp()::timestamptz as at;
+  pg_snapshot_xmin(pg_current_snapshot())::text::bigint as position, clock_timestamp()::timestamptz as at,
+  (select i.id from platform.installation i)::text as installation;

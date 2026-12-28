@@ -1,12 +1,17 @@
 import type { Dexie } from 'dexie'
 import type { KeptBill } from './bill'
+import { isSame, type SetInfo, type Till } from './sale-data'
 
-// Which database of the server the bills of this browser are of (test/scenarios/OFF-01.md, from S149 on). Its epoch is another one after a
-// restore, and also after somebody installed the program anew at the same address, where the shop and the device may have the same numbers.
-// The server does not say which of them it was. But one that was restored knows this browser without anybody signing in, and a new one cannot.
+// Which database of the server the bills of this browser are of (test/scenarios/OFF-01.md, from S149 and S158 on). Its epoch is another one
+// after a restore, and also after somebody installed the program anew at the same address, where the shop and the device may have the same
+// numbers. The number of the installation tells the two apart. For what was kept before there was one: a server that was restored knows this
+// browser without anybody signing in, and a new one cannot.
+
+/** installation, deviceAddedAt: see SaleSet in api/openapi.yaml. */
+type From = Pick<SetInfo, 'shopId' | 'deviceId' | 'epoch' | 'installation' | 'deviceAddedAt'>
 
 /** outs: how often the sign-in screen came. isOut: since the last set it did, so whose browser this is, and of which server, is not known. */
-interface OriginRow { key: 'origin'; epoch: string | null; outs: number; isOut: boolean }
+interface OriginRow extends Partial<Omit<From, 'epoch'>> { key: 'origin'; epoch: string | null; outs: number; isOut: boolean }
 /** Why the last bill did not get through. no_answer: nothing came, or not in time. server_error: also when what came is not from this program. storage: this device
  *  could not read or keep what became of it. */
 export type Trouble = 'no_answer' | 'signed_out' | 'revoked' | 'server_error' | 'storage'
@@ -20,20 +25,35 @@ export const troubleOf = ({ server }: Tables) => server.get('trouble').then((row
 
 /** Before anybody can sign in, as the answer to that may never come. */
 export const noteOut = (tables: Tables) =>
-  originOf(tables).then((row) => tables.server.put({ key: 'origin', epoch: row?.epoch ?? null, outs: (row?.outs ?? 0) + 1, isOut: true })).then(() => null)
+  originOf(tables).then((row) => tables.server.put({ ...row, key: 'origin', epoch: row?.epoch ?? null, outs: (row?.outs ?? 0) + 1, isOut: true })).then(() => null)
 
-/** In the transaction that keeps a set. before: the epoch of the set that was here. outs: how many there were when the server was asked. */
-export const noteEpoch = (tables: Tables, epoch: string, before: string | undefined, outs: number | undefined) => originOf(tables).then((row) => {
-  const was = row?.epoch ?? before
-  const isOut = !!row?.isOut && row.outs !== outs
+/** Not when either is not known, as of what was kept before there were these numbers. */
+const isOtherOf = (a: string | undefined, b: string | undefined) => a !== undefined && b !== undefined && a !== b
+/** Somebody installed the program anew since this bill. It is of no use there, and is never sent to it. */
+export const isOfOther = (bill: KeptBill, from: OriginRow | undefined) => isOtherOf(bill.installation, from?.installation)
+/** Whether a bill with the deviceId of now is of the very device. After a restore another one may have got that number. */
+export const isOfDevice = (bill: KeptBill, from: OriginRow | undefined) =>
+  !isSame(from as Till, bill) || bill.deviceAddedAt === undefined || from?.deviceAddedAt === undefined || bill.deviceAddedAt === from.deviceAddedAt
+
+/** In the transaction that keeps a set, which says where it is from. before: the epoch of the set that was here. outs: how many there were when
+ *  the server was asked. A new bill names neither its installation nor when its device was added: they are those that origin has, and are
+ *  written into it before origin gets others. */
+export const noteServer = (tables: Tables, { shopId, deviceId, epoch, installation, deviceAddedAt }: From, before: string | undefined, outs: number | undefined) => originOf(tables).then((row) => {
+  const [was, now] = [row?.epoch ?? before, { shopId, deviceId }]
   // The server gave a set, so it knows this device.
   const known = () => troubleOf(tables).then((because) => (because === 'revoked' || because === 'signed_out' ? tables.server.delete('trouble') : undefined))
-  const keep = () => tables.server.put({ key: 'origin', epoch, outs: row?.outs ?? 0, isOut }).then(known)
-  if (was === undefined || was === epoch) return keep()
-  return tables.bills.filter((b) => (b.epoch ?? was) === was).modify((b) => {
-    b.epoch = row?.isOut ? was : epoch
-    if (row?.isOut) return
-    Object.assign(b, { state: b.state === 'settled' || b.state === 'again' ? 'again' : 'waiting', sentAt: null })
-    for (const each of ['why', 'sentHere', 'tries'] as const) delete b[each]
+  const keep = () => tables.server.put({ key: 'origin', ...now, epoch, installation, deviceAddedAt, outs: row?.outs ?? 0, isOut: !!row?.isOut && row.outs !== outs }).then(known)
+  if (was === undefined || (was === epoch && (!row || (isSame(row as Till, now) && row.installation === installation && row.deviceAddedAt === deviceAddedAt)))) return keep()
+  return tables.bills.toCollection().modify((b) => {
+    const isLast = (b.epoch ??= was) === was
+    if (isLast) b.installation ??= row?.installation
+    if (isLast && row && isSame(row as Till, b)) b.deviceAddedAt ??= row.deviceAddedAt
+    if (b.epoch === epoch || isOtherOf(b.installation, installation)) return
+    // Both are known, so it is sure. Or nobody had to sign in, and then the server was restored and knows this device from before.
+    const isSure = installation !== undefined && b.installation !== undefined && b.deviceAddedAt !== undefined
+    if (!isSure && (!isLast || row?.isOut || !isSame(b, now))) return
+    if (!isSure) Object.assign(b, { installation, deviceAddedAt })
+    Object.assign(b, { epoch, state: b.state === 'settled' || b.state === 'again' ? 'again' : 'waiting', sentAt: null })
+    for (const each of ['why', 'sentHere', 'tries', 'isLeft'] as const) delete b[each]
   }).then(keep)
 })

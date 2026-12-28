@@ -1358,19 +1358,25 @@ func (q *Queries) ReadColorMode(ctx context.Context, device int64) (ReadColorMod
 }
 
 const readDevice = `-- name: ReadDevice :one
-select d.id, d.code, d.name from org.device d where d.shop_id = org.shop() and d.id = $1 and d.revoked_at is null
+select d.id, d.code, d.name, d.created_at from org.device d where d.shop_id = org.shop() and d.id = $1 and d.revoked_at is null
 `
 
 type ReadDeviceRow struct {
-	ID   int64
-	Code string
-	Name string
+	ID        int64
+	Code      string
+	Name      string
+	CreatedAt pgtype.Timestamptz
 }
 
 func (q *Queries) ReadDevice(ctx context.Context, device int64) (ReadDeviceRow, error) {
 	row := q.db.QueryRow(ctx, readDevice, device)
 	var i ReadDeviceRow
-	err := row.Scan(&i.ID, &i.Code, &i.Name)
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.CreatedAt,
+	)
 	return i, err
 }
 

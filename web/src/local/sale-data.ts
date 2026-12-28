@@ -17,6 +17,7 @@ import { fields, id, is, list, NotRight, orNull, text, yesOrNo, type Read } from
 export const forms = { 'set 1': 1, 'set 2': 3 } as const
 export const formKey = 'set 2' satisfies keyof typeof forms
 export interface Till { shopId: number; deviceId: number }
+export const isSame = (a: Till | undefined | null, b: Till | undefined | null) => a?.shopId === b?.shopId && a?.deviceId === b?.deviceId
 /** Null: it does not say which. */
 export const tillIn = (x: unknown): Till | null => (isObject(x) && isWhole(x.shopId, 1) && isWhole(x.deviceId, 1) ? { shopId: x.shopId, deviceId: x.deviceId } : null)
 
@@ -42,6 +43,9 @@ export interface ShopInSet extends Record<'name' | 'legalName' | 'addressShort' 
 export interface SetInfo extends Till {
   /** Another one after the database of the server was restored. */
   epoch: string
+  /** Only in what the server sends, as origin.ts keeps them. Missing: a server from before 28 Dec 2026. */
+  installation?: string | undefined
+  deviceAddedAt?: number | undefined
   /** How far the changes of the server are in it. Within an epoch it never goes down. */
   position: number
   serverTime: number
@@ -81,7 +85,8 @@ const isLotDay = (day: unknown) => typeof day === 'string' && takeLots({ today: 
 const lot = fields<LotInShop>({ id, productId: id, expiresOn: orNull(is(isLotDay)), sellable: count, quarantined: count, toDestroy: count })
 
 const position = is<number>((x) => isWhole(x, 0))
-const info = { shopId: id, deviceId: id, epoch: text, position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo) }),
+const orNone = <T>(read: Read<T>): Read<T | undefined> => (x) => (x === undefined ? undefined : read(x))
+const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text), deviceAddedAt: orNone(id), position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo) }),
   shop: fields<ShopInSet>({ name: orNull(text), legalName: orNull(text), addressShort: orNull(text), taxAddress: orNull(text), phone: orNull(text), licenseNo: orNull(text), taxId: orNull(text), taxBranch: orNull(text), vatRegistered: orNull(yesOrNo), vatRate: orNull(count) }) }
 const anything = list((x) => x)
 

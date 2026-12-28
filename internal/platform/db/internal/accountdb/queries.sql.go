@@ -197,13 +197,15 @@ func (q *Queries) OwnerMustRun(ctx context.Context, arg OwnerMustRunParams) ([]s
 const readPoint = `-- name: ReadPoint :one
 select md5(concat_ws(' ', (select c.system_identifier from pg_catalog.pg_control_system() c), (select d.oid from pg_catalog.pg_database d where d.datname = current_database()),
     left(pg_walfile_name(pg_current_wal_lsn()), 8), 'public.goose_db_version'::regclass::oid))::text as epoch,
-  pg_snapshot_xmin(pg_current_snapshot())::text::bigint as position, clock_timestamp()::timestamptz as at
+  pg_snapshot_xmin(pg_current_snapshot())::text::bigint as position, clock_timestamp()::timestamptz as at,
+  (select i.id from platform.installation i)::text as installation
 `
 
 type ReadPointRow struct {
-	Epoch    string
-	Position int64
-	At       pgtype.Timestamptz
+	Epoch        string
+	Position     int64
+	At           pgtype.Timestamptz
+	Installation string
 }
 
 // See db.PointOf. The epoch is made of what no backup has in it: the cluster, the database in it, the line of its
@@ -211,7 +213,12 @@ type ReadPointRow struct {
 func (q *Queries) ReadPoint(ctx context.Context) (ReadPointRow, error) {
 	row := q.db.QueryRow(ctx, readPoint)
 	var i ReadPointRow
-	err := row.Scan(&i.Epoch, &i.Position, &i.At)
+	err := row.Scan(
+		&i.Epoch,
+		&i.Position,
+		&i.At,
+		&i.Installation,
+	)
 	return i, err
 }
 
