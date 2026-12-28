@@ -13,13 +13,13 @@ import { choose, click, find, mount, pass, press, scan, settled, until } from '@
 import { doneTyping } from './pay-qr'
 import { TillPage } from './till-page'
 
-/** What the answer to the next sale waits for. When that fails, no answer comes. */
-const slow = vi.hoisted((): { after?: (() => Promise<void>) | undefined } => ({}))
+/** What the answer to the next sale waits for. When that fails, no answer comes. isRefused: nothing is sold. */
+const slow = vi.hoisted((): { after?: (() => Promise<void>) | undefined; isRefused?: boolean } => ({}))
 vi.mock('@/local/bill-store', async (original) => {
   const real = await original<{ billStore: typeof billStore }>()
   return { ...real, billStore: (opened: Parameters<typeof billStore>[0]) => {
     const its = real.billStore(opened)
-    return { ...its, sell: async (sale: Parameters<typeof its.sell>[0]) => { const sold = await its.sell(sale); await slow.after?.(); return sold } }
+    return { ...its, sell: async (sale: Parameters<typeof its.sell>[0]) => { if (slow.isRefused) return { is: 'refused', because: 'number_unknown' }; const sold = await its.sell(sale); await slow.after?.(); return sold } }
   } }
 })
 
@@ -42,6 +42,7 @@ const fetched = vi.fn(async (url: string) => {
 beforeEach(() => {
   localStorage.clear()
   slow.after = undefined
+  slow.isRefused = false
   isAway = false
   vi.stubGlobal('indexedDB', new IDBFactory())
   vi.stubGlobal('fetch', fetched)
@@ -53,7 +54,7 @@ const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? ''
 const shows = (check: () => void | Promise<void>) => until(async () => { await act(async () => {}); await check() })
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find((each) => each.textContent.startsWith(name))
 const amount = (name = 'พร้อมเพย์หนึ่ง') => find<HTMLInputElement>(`[data-paid][aria-label="${name}"] input`)
-const alt = (n: number) => press(`${n}`, { alt: true, code: `Digit${n}` })
+const alt = (n: number, after = 300) => press(`${n}`, { alt: true, code: `Digit${n}`, after })
 const codes = () => [...document.querySelectorAll('svg[role=img]')]
 /** Of each code that is shown: what a screen reader says, and what an app of a bank reads. */
 const shown = () => codes().map((svg) => [svg.getAttribute('aria-label'), read(svg)])
@@ -102,6 +103,21 @@ async function paying(channels: PayChannel[], mayManageShop = false) {
   }
   return { db, hear, bills: async () => (await db.table<KeptBill>('bills').toArray()).map(({ content }) => content.payments) }
 }
+const mayBePaid = 'ลูกค้าอาจจ่ายบิลนี้แล้ว'
+/** The first way takes the bill, which is kept, and the page never hears of it. */
+async function loseAnswer() {
+  await alt(1)
+  slow.after = async () => { slow.after = undefined; throw new Error('made up') }
+  await press('Enter')
+  await shows(() => expect(dialog()).toContain('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง'))
+}
+/** Back to the bill, and to the page to pay on once more. */
+async function again() {
+  await press('Escape')
+  await shows(() => expect(dialog()).toBe(''))
+  await press('F4')
+  expect(dialog()).toContain('รับเงินสด')
+}
 const isSold = () => shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
 
 test('PAY-02/S21 PAY-02/S28 PAY-02/S29 PAY-02/S30 without the server, choosing the way shows a code that reads as the text for all of the bill, and neither text nor number is kept or logged', async () => {
@@ -128,7 +144,7 @@ test('PAY-02/S22 the code is for the part of its way and follows what is typed, 
   for (const [typed, baht] of [['20', '20.00'], ['', null], ['20.5', '20.50'], ['0', null], ['7', '7.00'], ['450', null], ['45', '45.00'], ['x', null], ['0.05', '0.05']] as const) {
     await choose(amount(), typed)
     await pass(doneTyping)
-    expect([typed, shown().map(([label, text]) => [label, amountIn(text)]), dialog().includes('ใส่ยอดของช่องทางนี้ให้ถูกก่อน')]).toEqual([typed, baht ? [[said(baht), baht]] : [], !baht])
+    expect([typed, shown().map(([label, text]) => [label, amountIn(text)]), dialog().includes('ใส่ยอดของช่องทางนี้ให้ถูกก่อน'), dialog().includes('ยอดรวมเกินยอดบิล')]).toEqual([typed, baht ? [[said(baht), baht]] : [], !baht && typed !== '450', typed === '450'])
   }
 })
 test('PAY-02/S22 PAY-02/S33 while an amount is typed there is no code of a part of it, and it comes when nobody types any more or leaves the field', async () => {
@@ -185,7 +201,7 @@ test('PAY-02/S25 PAY-02/S27 the number changes while the code is shown: the old 
   await click(button('แสดง QR ของเลขใหม่')!)
   expect([shown().map(([, text]) => `${text}`.includes('0066800001234')), dialog().includes('ลงท้าย 1234'), dialog().includes('เพิ่งเปลี่ยน'), document.activeElement === amount()]).toEqual([[true], true, false, true])
   await hear([way(null)])
-  expect([codes(), dialog().includes('เลขพร้อมเพย์ถูกเอาออกแล้ว'), button('แสดง QR ของเลขใหม่')]).toEqual([[], true, undefined])
+  expect([codes(), dialog().includes('ร้านแก้ช่องทางนี้ จึงไม่มี QR แล้ว'), button('แสดง QR ของเลขใหม่')]).toEqual([[], true, undefined])
 })
 test('PAY-02/S25 the number changes before the way is chosen: nobody saw the old code, so the new one is there at once', async () => {
   const { hear } = await paying([way(first)])
@@ -193,12 +209,12 @@ test('PAY-02/S25 the number changes before the way is chosen: nobody saw the old
   await alt(1)
   expect([shown().map(([, text]) => `${text}`.includes('0066800001234')), dialog().includes('เพิ่งเปลี่ยน')]).toEqual([[true], false])
 })
-test.each([['ended', [other], false], ['got another name', [way(first, 'ชื่อใหม่สมมติ')], false], ['ended before it was chosen', [other], true]])('PAY-02/S26 the way %s: no code, whoever sells hears it, and money that came can still be taken', async (_what, next, isBefore) => {
+test.each([['ended', [other], false], ['ended, and it was the last one', [], false], ['is of another method', [{ ...way(null), method: 'transfer' }], false], ['got another name', [way(first, 'ชื่อใหม่สมมติ')], false], ['ended before it was chosen', [other], true]])('PAY-02/S26 the way %s: no code, whoever sells hears it, and money that came can still be taken', async (_what, next, isBefore) => {
   const { hear, bills } = await paying([way(first)])
   if (!isBefore) await alt(1)
   await hear(next)
   if (isBefore) await alt(1)
-  expect([codes(), dialog().includes('ช่องทางนี้เลิกใช้หรือเปลี่ยนชื่อแล้ว')]).toEqual([[], true])
+  expect([codes(), dialog().includes('ร้านแก้ช่องทางนี้ จึงไม่มี QR แล้ว')]).toEqual([[], true])
   await press('Enter')
   await isSold()
   expect(await bills()).toMatchObject([[{ channel: 'พร้อมเพย์หนึ่ง', amount: 4_500 }]])
@@ -209,10 +225,79 @@ test('PAY-02/S28 after the press to take the money nobody can scan again, while 
   let fail: ((why: Error) => void) | undefined
   slow.after = () => new Promise((_, no) => { fail = no })
   await press('Enter')
-  const hidden = [[], true]
-  expect([codes(), dialog().includes('อย่าให้ลูกค้าสแกนซ้ำ')]).toEqual(hidden)
+  // Not to go back to the bill either: that cannot be done now, and later nobody knows whether it was sold.
+  const hidden = [[], true, false]
+  const said = () => [codes(), dialog().includes('อย่าให้ลูกค้าสแกนซ้ำ'), dialog().includes('กลับไปที่บิลแล้วรับเงินใหม่')]
+  expect(said()).toEqual(hidden)
   await act(settled)
   await act(async () => fail!(new Error('made up')))
   await shows(() => expect(dialog()).toContain('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง'))
-  expect([codes(), dialog().includes('อย่าให้ลูกค้าสแกนซ้ำ')]).toEqual(hidden)
+  expect(said()).toEqual(hidden)
+})
+test('PAY-02/S28 PAY-02/S34 when it is known that nothing was sold, whoever sells hears how to get a code again, and it is there at once', async () => {
+  await paying([way(first)])
+  await alt(1)
+  slow.isRefused = true
+  await press('Enter')
+  await shows(() => expect(dialog()).toContain('ยังไม่ได้ขาย'))
+  expect([codes(), dialog().includes('ถ้ายังไม่ได้จ่าย กลับไปที่บิลแล้วรับเงินใหม่')]).toEqual([[], true])
+  await again()
+  await alt(1)
+  expect([shown().map(([label]) => label), dialog().includes(mayBePaid)]).toEqual([[said('45.00')], false])
+})
+test('PAY-02/S34 a bill that may have been sold is opened again: it says that the buyer may have paid, and no code comes until whoever sells says that they did not', async () => {
+  const { bills } = await paying([way(first), other])
+  expect(dialog()).not.toContain(mayBePaid)
+  await loseAnswer()
+  await again()
+  expect(dialog()).toContain(mayBePaid)
+  await alt(1)
+  expect([codes(), find('[aria-label="QR ของ พร้อมเพย์หนึ่ง"]').textContent]).toEqual([[], 'ดูเงินเข้าก่อน ถ้าจ่ายแล้วไม่ต้องสแกนอีกยังไม่ได้จ่าย แสดง QRพร้อมเพย์หนึ่ง–พร้อมเพย์ลงท้าย 0000'])
+  await click(button('ยังไม่ได้จ่าย แสดง QR')!)
+  expect([shown().map(([label]) => label), document.activeElement === amount(), dialog().includes(mayBePaid)]).toEqual([[said('45.00')], true, true])
+  await choose(amount(), '20')
+  await alt(2)
+  expect(shown().map(([label]) => label)).toEqual([said('25.00', other.name)])
+  // Asked again each time, and not needed to take what came: it is the same bill.
+  await again()
+  await alt(1)
+  expect(codes()).toEqual([])
+  await press('Enter')
+  await isSold()
+  expect([dialog().includes('บิลนี้ขายไปแล้วก่อนหน้านี้'), (await bills()).length]).toEqual([true, 1])
+  await press('Enter')
+  await scan(codeOf(1))
+  await press('F4')
+  await alt(1)
+  expect([shown().map(([label]) => label), dialog().includes(mayBePaid)]).toEqual([[said('45.00')], false])
+})
+test('PAY-02/S34 cash for a bill that may have been sold has the same warning and needs no press more', async () => {
+  const { bills } = await paying([way(first)])
+  await loseAnswer()
+  await again()
+  expect(dialog()).toContain(mayBePaid)
+  await press('Enter')
+  await isSold()
+  expect(await bills()).toHaveLength(1)
+})
+test('PAY-02/S35 a way that is chosen too soon after another: no code of any way while the page says that none was chosen', async () => {
+  await paying([way(first), other])
+  await alt(1)
+  await choose(amount(), '20')
+  await alt(2)
+  await alt(1, 150)
+  expect([dialog().includes('กดเร็วไป ยังไม่ได้เลือก พร้อมเพย์หนึ่ง'), codes()]).toEqual([true, []])
+  await click(button('แสดง QR ช่องทางนี้')!)
+  expect([dialog().includes('เลือกช่องทางอีกครั้ง จึงมี QR'), codes()]).toEqual([true, []])
+  await alt(2)
+  expect([dialog().includes('กดเร็วไป'), shown().map(([label]) => label)]).toEqual([false, [said('25.00', other.name)]])
+})
+test('PAY-02/S25 the number of a way changes while the code of another one is shown: whoever sells hears it there, and what is shown stays', async () => {
+  const { hear } = await paying([way(first), other])
+  await alt(1)
+  await choose(amount(), '20')
+  await alt(2)
+  await hear([way('0800005678'), other])
+  const its = find('[data-paid][aria-label="พร้อมเพย์หนึ่ง"]')
+  expect([its.textContent.includes('เลขพร้อมเพย์เพิ่งเปลี่ยน'), shown().map(([label]) => label)]).toEqual([true, [said('25.00', other.name)]])
 })

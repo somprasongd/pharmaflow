@@ -206,7 +206,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(its) => { if (isDay(clock.peek(), its, set.serverTime)) { day.tell(true); setSure(true) } else look() }} />}
       </div>
       {dialog}
-      {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} channelsNow={set ? channelsOf(set.settings) : []} mayManageShop={mayManageShop} onTyped={(others) => bills.take(payment.paying!.checked.bill.id, sale.person.id, others)} />}
+      {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} isUnsure={bills.isUnsure(payment.paying.checked.bill.id)} channelsNow={set ? channelsOf(set.settings) : []} mayManageShop={mayManageShop} onTyped={(others) => bills.take(payment.paying!.checked.bill.id, sale.person.id, others)} />}
       {sold && <SoldDialog key={sold.bill.id} sold={sold} isRefused={isRefused} onSeen={() => { setRefused(false); bills.see() }} focusAfter={() => place.current?.querySelector<HTMLElement>('[role=combobox]') ?? null} />}
     </div>
   )

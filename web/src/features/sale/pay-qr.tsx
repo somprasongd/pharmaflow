@@ -48,16 +48,22 @@ interface PromptPayQrProps {
   now: readonly PayChannel[]
   /** Null: not an amount that can be paid. */
   satang: number | null
+  /** Why no way has a code now. */
+  whyNone: string | undefined
   isTyping: boolean
   /** Only one at a time, or the buyer may scan the wrong one. */
   isShown: boolean
   /** Somebody pressed to take the money, so nobody may pay again. */
   isPressed: boolean
+  /** It is known that nothing came of that press. */
+  isUnsold: boolean
+  /** The buyer may have paid this bill before, so the code waits until whoever sells says that they did not. */
+  onUnpaid: (() => void) | undefined
   mayManageShop: boolean
   onShow: () => void
 }
 /** To whom the money of one way to pay goes. It never becomes another code by itself, as the buyer may be scanning it: whoever sells hears of it first. */
-export function PromptPayQr({ channel: { name, method, promptpayId: before }, now, satang, isTyping, isShown, isPressed, mayManageShop, onShow }: PromptPayQrProps) {
+export function PromptPayQr({ channel: { name, method, promptpayId: before }, now, satang, whyNone, isTyping, isShown, isPressed, isUnsold, onUnpaid, mayManageShop, onShow }: PromptPayQrProps) {
   const channel = now.find((each) => each.name === name && each.method === method)
   const known = right(channel?.promptpayId)
   /** The number that the code is of. */
@@ -66,20 +72,23 @@ export function PromptPayQr({ channel: { name, method, promptpayId: before }, no
     if (known) setId(known)
     return mayManageShop && <p className="text-sm text-muted-foreground">ไม่มี QR เพราะยังไม่มีเลขพร้อมเพย์ที่ใช้ได้ ตั้งได้ที่ “ร้าน เครื่อง และระบบ” หมวดการขาย</p>
   }
-  const news = known === id ? null : !channel ? 'ช่องทางนี้เลิกใช้หรือเปลี่ยนชื่อแล้ว' : known ? 'เลขพร้อมเพย์เพิ่งเปลี่ยน' : 'เลขพร้อมเพย์ถูกเอาออกแล้ว'
+  // Whether the way ended, has another name or lost its number cannot be told apart: the ways that every shop begins with come back under their names.
+  const news = known === id ? null : known ? 'เลขพร้อมเพย์เพิ่งเปลี่ยน' : 'ร้านแก้ช่องทางนี้ จึงไม่มี QR แล้ว'
   if (!isShown) return <div className="flex flex-wrap items-center gap-2">{news && <StatusBadge kind="warn">{news}</StatusBadge>}<Button variant="outline" onClick={onShow}>แสดง QR ช่องทางนี้</Button></div>
-  const text = satang === null || isTyping ? null : promptPayText(id, satang)
+  const text = isPressed || news || whyNone || onUnpaid || isTyping || satang === null ? null : promptPayText(id, satang)
   return (
     // Beside the dialog where there is room, so that the button to pay stays where it is. As high whatever is in it.
     <div role="group" aria-label={`QR ของ ${name}`} className="flex flex-col items-center gap-2 text-center lg:absolute lg:right-full lg:bottom-0 lg:mr-3 lg:w-70 lg:rounded-xl lg:bg-popover lg:p-5 lg:shadow-overlay">
       <div className="flex size-60 flex-col justify-center">
-        {isPressed ? <p role="status">ซ่อน QR แล้วเพราะกดรับเงินไปแล้ว อย่าให้ลูกค้าสแกนซ้ำ ถ้ายังไม่ได้จ่าย กลับไปที่บิลแล้วรับเงินใหม่</p>
-          : news ? <div className="text-left"><Notice kind="warn" title={news} actions={known && <Button variant="outline" onClick={() => { setId(known); onShow() }}>แสดง QR ของเลขใหม่</Button>}>เอา QR เดิมออกแล้ว ถ้าลูกค้าสแกนไปก่อน ดูว่าเงินเข้าบัญชีใด</Notice></div>
-            : text ? <QrCode text={text} label={`QR พร้อมเพย์ ${name} ${bahtOf(satang!)} บาท`} />
-              : <p>{satang === null ? 'ใส่ยอดของช่องทางนี้ให้ถูกก่อน จึงมี QR' : 'QR ขึ้นเมื่อพิมพ์ยอดเสร็จ'}</p>}
+        {isPressed ? <p role="status">ซ่อน QR แล้วเพราะกดรับเงินไปแล้ว อย่าให้ลูกค้าสแกนซ้ำ{isUnsold && ' ถ้ายังไม่ได้จ่าย กลับไปที่บิลแล้วรับเงินใหม่'}</p>
+          : news ? <div className="text-left"><Notice kind="warn" title={news} actions={known && <Button variant="outline" onClick={() => { setId(known); onShow() }}>แสดง QR ของเลขใหม่</Button>}>ถ้าลูกค้าสแกน QR เดิมไปแล้ว ดูว่าเงินเข้าบัญชีใด</Notice></div>
+            : whyNone ? <p>{whyNone}</p>
+              : onUnpaid ? <div className="flex flex-col items-center gap-3"><p>ดูเงินเข้าก่อน ถ้าจ่ายแล้วไม่ต้องสแกนอีก</p><Button variant="outline" onClick={() => { onUnpaid(); onShow() }}>ยังไม่ได้จ่าย แสดง QR</Button></div>
+                : text ? <QrCode text={text} label={`QR พร้อมเพย์ ${name} ${bahtOf(satang!)} บาท`} />
+                  : <p>{satang === null ? 'ใส่ยอดของช่องทางนี้ให้ถูกก่อน จึงมี QR' : 'QR ขึ้นเมื่อพิมพ์ยอดเสร็จ'}</p>}
       </div>
       <p className="max-w-full font-semibold wrap-anywhere max-lg:hidden">{name}</p>
-      <p className="font-display text-amount font-semibold text-link tabular-nums">{text && !news && !isPressed ? bahtOf(satang!) : '–'}</p>
+      <p className="font-display text-amount font-semibold text-link tabular-nums">{text ? bahtOf(satang!) : '–'}</p>
       <p className="text-sm text-muted-foreground">พร้อมเพย์ลงท้าย {(news && known ? known : id).slice(-4)}</p>
     </div>
   )
