@@ -8,6 +8,7 @@ import { billStore } from './bill-store'
 import { addProduct, newCart, pickLots, sayInDate, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { keepForgetting } from './forget'
+import type { OtherPaid } from './paid'
 import { onDay, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
@@ -365,6 +366,17 @@ test('OFF-01/S127 bills from before there were series stay, say none, and give n
   expect((await list(now)).bills.map((b) => [b.series, b.state])).toEqual([[undefined, 'sent'], ['A2', 'waiting']])
 })
 
+const byCard = (amount: number, more: Partial<OtherPaid> = {}): OtherPaid => ({ method: 'card', channel: 'บัตรสมมติ', amount, reference: null, ...more })
+test('PAY-01/S42 other ways that pay too much, nothing or in no known way, too many of them, and too little cash with them write nothing', async () => {
+  const page = await ready()
+  const it = { ...await ready2pay(page, 1), tendered: 0 }
+  const before = await page.dump()
+  const all: [OtherPaid[], string][] = [[[byCard(1201)], 'bill_wrong'], [[byCard(1200), byCard(0)], 'bill_wrong'], [[byCard(1300), byCard(-100)], 'bill_wrong'], [[byCard(1200, { method: 'sham' as 'card' })], 'bill_wrong'], [[byCard(1200, { channel: ' ' })], 'bill_wrong'],
+    [[byCard(1200, { reference: 'x'.repeat(101) })], 'bill_wrong'], [Array.from({ length: 10 }, () => byCard(1)), 'bill_wrong'], [Array.from({ length: 11 }, (_, i) => byCard(i ? 1 : 1190)), 'bill_wrong'], [[byCard(1199)], 'money_short']]
+  for (const [others, because] of all) expect(await page.bills.sell({ ...it, others }), JSON.stringify(others)).toEqual({ is: 'refused', because })
+  expect(await page.dump()).toBe(before)
+  expect(await page.bills.sell({ ...it, others: Array.from({ length: 10 }, () => byCard(120)) })).toMatchObject({ is: 'sold', bill: { content: { rounding: 0, payments: { length: 10 } } } })
+})
 const whole = (cart: Cart, around: Around) => ok(setBillDiscount(ok(setBoxDay(ok(pickLots(ok(addProduct(cart, around, 1, 1, 2)), around, 1, [{ lotId: 1, quantity: 2 }])), around, 1, '2099-12-31')), around, { satang: 100 }))
 test('OFF-01/S95 a bill is just as the one that the server takes, with no reason but the gates that have no rule yet', async () => {
   const page = await ready()

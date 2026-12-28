@@ -4,6 +4,7 @@ import { readCart } from './cart-read'
 import { cartKeeper, readKept, type SoldCart } from './cart-store'
 import { goesWith, type Mark } from './forget'
 import { isSameHere, type Here } from './origin'
+import type { OtherPaid } from './paid'
 import { isSame, type SaleSet } from './sale-data'
 
 // The bill that is being sold, while the page to sell on is away because the screen is locked, and whether it is being paid
@@ -28,10 +29,17 @@ export interface LeftOut { missing: readonly string[]; isDiscountGone: boolean; 
 /** For the bill that comes back. partly: some of it was sold before, in the bill with this number. */
 export interface Words { unsold: Unsaid; unsure: Unsaid; partly: (no: string, goods: readonly string[]) => Unsaid }
 
+export interface Taken { id: string; by: number; all: readonly Pick<OtherPaid, 'channel' | 'amount'>[] }
+
 /** Made once, above the lock. There is one page to sell on at a device, so there is one bill. */
 export function openBills() {
   let its: (Here & OpenBill) | null = null
-  let paying: { id: string } | null = null
+  type Attempt = { id: string; isOld: boolean }
+  let paying: Attempt | null = null
+  /** Payments that did not end yet. isOld: somebody began another one of the same bill since. */
+  const attempts = new Set<Attempt>()
+  /** What somebody typed on the page to pay on that did not come in cash. In memory alone, and gone once it was seen, paid or thrown away. */
+  let taken: Taken | null = null
   const sold = new Set<string>()
   const unsure = new Set<string>()
   let last: JustSold | null = null
@@ -131,6 +139,7 @@ export function openBills() {
       if (!cart.lines.length) {
         emptied = cart.id
         if (unsaid?.id === cart.id) unsaid = null
+        if (taken?.id === cart.id) taken = null
       }
       if (follows?.id === cart.id && !inBoth(cart).length) follows = null
       const went = its && !isSameHere(its, here) ? left(its) : lost
@@ -162,7 +171,7 @@ export function openBills() {
     /** Nobody knows whether what is in the cart was sold. */
     isOpenUnsure: () => !!its && left(its).isUnsure,
     /** The goods in the cart go on as another bill, as nobody can read the one with this number. */
-    renumber(id: string, next: string) { if (follows?.id === id) follows = { ...follows, id: next } },
+    renumber(id: string, next: string) { if (taken?.id === id) taken = { ...taken, id: next }; if (follows?.id === id) follows = { ...follows, id: next } },
     /** The data of a device goes from this browser (forget.ts), and with it what is here of that device. */
     forget(mark: Mark) {
       if (brought && goesWith(mark, brought.till)) { forgets++; leftOut = null }
@@ -172,6 +181,7 @@ export function openBills() {
         forgotten.add(its.cart.id)
         if (mark.but) lost = left(its)
         if (unsaid?.id === its.cart.id) unsaid = null
+        taken = null
         its = null
       }
       if (last && goesWith(mark, last.bill)) last = null
@@ -183,8 +193,11 @@ export function openBills() {
     /** Until open ends, or somebody says that it is over, the bill is not changed and not paid again. What it ends with counts, also when no page is there. */
     async pay(id: string, open: () => Promise<Paid>) {
       if (stateOf(id)) return
-      const mine = { id }
+      const mine = { id, isOld: false }
+      for (const each of attempts) if (each.id === id) each.isOld = true
+      attempts.add(mine)
       unsaid = null
+      taken = null
       if (emptied === id) emptied = null
       paying = mine
       tell()
@@ -193,6 +206,7 @@ export function openBills() {
         sold.add(id)
         if (its?.cart.id === id) its = null
       } finally {
+        attempts.delete(mine)
         if (paying === mine) paying = null
         tell()
       }
@@ -200,6 +214,10 @@ export function openBills() {
     /** Somebody sees that the page to pay on is gone, and it never said how it ended. When it still says sold, that counts.
      *  isUnsold: that page itself says that nothing was sold. */
     comeBack(isUnsold = false) { if (paying && !isUnsold) unsure.add(paying.id); paying = null; tell() },
+    /** Each time that something else is typed. Told only once no page to pay on is there. */
+    take(id: string, by: number, all: Taken['all']) { taken = all.length ? { id, by, all: all.map(({ channel, amount }) => ({ channel, amount })) } : null },
+    takenOf: (id: string) => (taken?.id === id && !stateOf(id) ? taken : null),
+    seeTaken() { taken = null; tell() },
     /** No answer came to a payment of this bill, so it may have been sold. */
     doubt(id: string) { unsure.add(id) },
     isUnsure: (id: string) => unsure.has(id),
@@ -211,8 +229,11 @@ export function openBills() {
 
     /** As soon as it is kept, before the payment ends, also when no page is there. It stays until somebody saw it: they have to give the change.
      *  isHere: the page that took the money is still open. */
-    tellSold(bill: KeptBill, how: JustSold['how'], isHere = true) {
+    tellSold(bill: KeptBill, as: JustSold['how'], isHere = true) {
       if (!isHere && forgotten.has(bill.id)) return
+      // The page that is gone took other money than whoever began to take it again since, and it is that which counts.
+      const how = as === 'sold' && !isHere && [...attempts].some(({ id, isOld }) => id === bill.id && isOld) ? 'again' : as
+      if (taken?.id === bill.id && how !== 'otherwise') taken = null
       const here = its?.cart.id === bill.id ? its.cart.lines.map((l) => ({ product: l.productId, unit: l.unitId, qty: l.quantity })) : []
       const { lines } = bill.content
       type Goods = Pick<(typeof lines)[number], 'product' | 'unit' | 'qty'>

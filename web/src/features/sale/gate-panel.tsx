@@ -35,8 +35,10 @@ type GatePanelProps = Names & {
   lost?: Losses
   /** Of the same result: the warnings that whoever sells took no note of yet (noted.ts). They are marked, when there are others. */
   fresh?: readonly Finding[]
-  /** Somebody pressed to pay, and it was not as the page had shown it any more. */
-  isMoved?: boolean
+  /** Somebody pressed to pay, and it was not as the page had shown it any more. rounding: only the cash to pay, which is not in the result. */
+  moved?: 'moved' | 'rounding' | undefined
+  /** Of money that somebody typed before, which may have come in. */
+  taken?: { title: string; text: string } | null
   /** A payment of this bill was begun, and nobody knows how that ended. */
   isUnsure?: boolean
   /** Missing: nobody can confirm anything here. */
@@ -61,8 +63,8 @@ const rest = 700
 const none: readonly Approver[] = []
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = false, isUnsure = false, checkPin, reasons = readyReasons, productName, staffName, onAccept, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
-  const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, isMoved })
+function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, taken, checkPin, reasons = readyReasons, productName, staffName, onAccept, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
+  const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, moved: wasMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
   /** Here, so that a pause stays when somebody goes back and comes again. What checks the PIN counts too. */
@@ -101,7 +103,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
     setTold({ title: `ยังไม่ได้ยืนยัน เพราะ ${changedWords[changedBy(shown.checked.taken, result.checked.taken)]}`, text: 'ดูผลล่าสุด แล้วใส่ PIN อีกครั้ง' })
   }
   function showNew() {
-    setShown({ shown: result, approvers, lost, fresh, isMoved: false })
+    setShown({ shown: result, approvers, lost, fresh, moved: undefined })
     setRefused('')
   }
   // Nothing can be pressed that somebody had no time to see, such as a button that came where another one was.
@@ -158,9 +160,10 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
   /** One press says it and pays. */
   const paysInDate = shown.mayPayInDate && !!onInDate && !!onPay
   const inHand = onInDate ? inHandOf(shown, productName) : []
-  const moved = then.isMoved ? [{ title: 'ราคา Lot หรือผลตรวจเปลี่ยนตอนที่กดไปรับเงิน', text: `${isUnsure ? '' : 'บิลนี้ยังไม่ได้ขาย '}ดูยอดและรายการข้างล่างก่อนรับเงิน` }] : []
+  const isRounding = then.moved === 'rounding'
+  const moved = then.moved ? [{ title: `${isRounding ? 'ร้านเปลี่ยนการปัดเศษเงินสด' : 'ราคา Lot หรือผลตรวจเปลี่ยน'}ตอนที่กดไปรับเงิน`, text: `${isUnsure ? '' : 'บิลนี้ยังไม่ได้ขาย '}${isRounding ? 'ยอดบิลเท่าเดิม กดไปรับเงินอีกครั้งแล้วดูยอดเงินสดใหม่' : 'ดูยอดและรายการข้างล่างก่อนรับเงิน'}` }] : []
   const unknown = isUnsure ? [{ title: 'ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง', text: 'ดูก่อนว่ารับเงินจากลูกค้าแล้วหรือยัง ถ้ารับแล้วอย่ารับซ้ำ' }] : []
-  const said = asked ? [] : [...unknown, ...moved, ...(told && (isWaiting || mayApprove) ? [told] : before)]
+  const said = asked ? [] : [...unknown, ...(taken ? [taken] : []), ...moved, ...(told && (isWaiting || mayApprove) ? [told] : before)]
   const summary = [shown.mayPay ? 'รับเงินได้' : paysInDate ? 'รับเงินได้เมื่อยืนยันของในมือ' : 'ยังรับเงินไม่ได้', ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null
 
@@ -216,7 +219,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, isMoved = fal
         <DialogFooter>
           {asked ? <Button key="back" variant="outline" onClick={() => ask()}>ย้อนกลับ</Button> : <Button key="close" variant="outline" onClick={onClose}>กลับไปแก้ตะกร้า</Button>}
           {shown.mayPay && !onPay && <p className="text-sm">หน้ารับเงินยังไม่มี จึงยังขายบิลนี้ไม่ได้</p>}
-          {shown.mayPay && onPay && total !== null && <Button variant="action" busy={toSee.length || then.isMoved ? !isRested : !isReady} aria-describedby={status} onClick={() => onPay(shown)}>{toSee.length ? 'รับทราบและรับเงิน' : 'ไปรับเงิน'} {bahtOf(total)}</Button>}
+          {shown.mayPay && onPay && total !== null && <Button variant="action" busy={toSee.length || then.moved ? !isRested : !isReady} aria-describedby={status} onClick={() => onPay(shown)}>{toSee.length ? 'รับทราบและรับเงิน' : 'ไปรับเงิน'} {bahtOf(total)}</Button>}
           {!asked && paysInDate && total !== null && <Button variant="action" className="h-auto! min-h-control py-1.5 whitespace-normal!" busy={!isRested} aria-describedby={status} onClick={() => sayInDate(true)}>ของในมือยังไม่หมดอายุ {toSee.length ? 'รับทราบ ' : ''}และรับเงิน {bahtOf(total)}</Button>}
         </DialogFooter>
       </DialogContent>
