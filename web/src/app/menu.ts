@@ -24,7 +24,7 @@ const groups: MenuGroup[] = [
   ] },
   { title: 'ขาย', pages: [
     { path: '/sale', title: 'ขาย', icon: ShoppingCart, rights: ['sell'] },
-    { path: '/sale/bills', title: 'บิล', icon: ReceiptText, rights: ['sell', 'refund', 'view-customers', 'view-cost'] },
+    { path: '/sale/bills', title: 'บิล', icon: ReceiptText, rights: ['sell', 'view-sales-report'] },
     { path: '/sale/shifts', title: 'รอบขาย', icon: Wallet, rights: ['sell', 'manage-cash'] },
   ] },
   { title: 'สินค้า', pages: [
