@@ -124,13 +124,13 @@ const (
 	// restored and forgot the series.
 	SoldBeforeSeries = "sold_before_series"
 	SoldBeforeOther  = "sold_before_other_series" // the device says that it sold this before the last bill of another of its series
-	SoldLongAgo      = "sold_long_ago"            // before a device could have kept it until it came
+	SoldLongAgo      = "sold_long_ago"            // more than 30 days before it came
 	UnknownFields    = "unknown_fields"           // it says more than this program knows. sale.sale_sent has all of it
 )
 
 // What the server makes of a bill with the prices, topics and products as they were when it was sold (check.go). Besides
 // these a line or the bill has each word of price.go that says why it has no total, or what somebody has to approve, and a
-// line each reason of catalog.ToPrice.CannotSell. Of a bill with SoldAtWrong only the first seven are looked for.
+// line each reason of catalog.ToPrice.CannotSell. Of a bill with SoldAtWrong only the first seven are looked for: it stands for the people, the products, the prices and the gates too.
 const (
 	RulesOther     = "rules_other"      // other rules than those of this server priced it, older or newer
 	PaidOther      = "paid_other"       // the cash that pays for it is not the total that it says

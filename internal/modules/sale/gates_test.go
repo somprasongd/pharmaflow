@@ -250,7 +250,7 @@ func TestGatesOfABill(t *testing.T) {
 	s.run(t, more+"; insert into drugref.legal_class (code, name_th, rank) values ('special', 'สมมติ', 98) on conflict do nothing")
 	stranger := soaps(1, 1000) // in the unit of a drug
 	stranger.Unit = 2
-	unknown := with(sold(box()), func(b *Bill) { b.SoldAt = "x" })
+	unknown := with(sold(box()), func(b *Bill) { b.SoldAt, b.Seller = "x", new(int64(99)) })
 	const drug, controlled = "1:history_unchecked 1:drug_rules_unchecked ", "1:history_unchecked 1:limit_unchecked 1:drug_rules_unchecked "
 	for i, one := range []struct {
 		what, sql string

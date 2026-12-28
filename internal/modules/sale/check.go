@@ -82,7 +82,7 @@ func look(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalo
 			err = log.Caught(broke)
 		}
 	}()
-	then, err := org.AtTime(ctx, r, at, nil, org.DrugBulkPrice, org.DrugItemDiscount, org.DrugBillDiscount)
+	then, err := org.AtTime(ctx, r, at, org.DrugBulkPrice, org.DrugItemDiscount, org.DrugBillDiscount)
 	if err != nil {
 		return all, err
 	}
