@@ -97,6 +97,13 @@ test('POS-02/S44 what was chosen for another unit or quantity goes, and is told'
   expect(setUnit(set, shop, 1, 2).cleared[0]).toEqual({ key: 1, what: 'given', was: { how: { price: 9_000 }, by: 2, okBy: 2 } })
 })
 
+test.each([{ share: 1_000 }, { satang: 500 }])('POS-02/S96 no %j is left when the last product goes, and it is told', (how) => {
+  const cart = ok(setBillDiscount(cartOf([[1, 1], [2, 1]]), shop, how))
+  const last = removeLine(ok(setBillDiscount(ok(removeLine(cart, shop, 1)), shop, how)), shop, 2)
+  expect([last.cart.lines, last.cart.discount, last.cleared]).toEqual([[], null, [{ key: null, what: 'discount', was: { how, by: 2, okBy: 2 } }]])
+  expect(total(ok(addProduct(last.cart, shop, 1, 1)))).toBe(10_000)
+})
+
 test('POS-02/S44 a line that becomes the same as another one goes on it, and is told', () => {
   const cart = cartOf([[2, 2], [2, 1, 2], [1, 1]])
   const one = setUnit(ok(setPrice(cart, shop, 2, { price: 5 })), shop, 2, 1)

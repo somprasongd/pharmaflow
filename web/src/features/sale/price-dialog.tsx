@@ -92,13 +92,17 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
             <ChangeOf line={line} />
             <dt>ยอดของบิล</dt><dd className="font-semibold">{amountOf(after.checked.priced?.totalSatang)}</dd>
           </dl>
-          {tried?.refused === null && tried.approvers && <Notice kind="warn" title={`${line.normal.totalSatang === null ? `${UNKNOWN}ราคาปกติ` : overWords(ceiling)} ต้องมีคนยืนยันก่อนรับเงิน`} quiet>{tried.approvers.length ? `ยืนยันได้: ${tried.approvers.map(staffName).join(' · ')}` : 'ต้องเป็นเจ้าของหรือเภสัชกร แต่เครื่องนี้ไม่มีชื่อคนที่ยืนยันได้'}</Notice>}
+          {tried?.refused === null && tried.approvers && <AskNotice why={line.normal.totalSatang === null ? `${UNKNOWN}ราคาปกติ` : overWords(ceiling)} approvers={tried.approvers} staffName={staffName} />}
         </>}
       </div>
     </ConfirmDialog>
   )
 }
 
+/** Before anybody takes what whoever sells may not give alone. */
+export function AskNotice({ why, approvers, staffName }: { why: string; approvers: number[]; staffName: (id: number) => string }) {
+  return <Notice kind="warn" title={`${why} ต้องมีคนยืนยันก่อนรับเงิน`} quiet>{approvers.length ? `ยืนยันได้: ${approvers.map(staffName).join(' · ')}` : 'ต้องเป็นเจ้าของหรือเภสัชกร แต่เครื่องนี้ไม่มีชื่อคนที่ยืนยันได้'}</Notice>
+}
 /** Instead of the fields, for whoever does not sell this bill. */
 export function NotYours(its: { title: string; description?: string; focusAfter: () => HTMLElement | null; onCancel: () => void }) {
   return <ConfirmDialog {...its} cancel="กลับไปขายต่อ" startAtTop onConfirm={its.onCancel}><Notice kind="block" title="บิลนี้เป็นของคนอื่น จึงแก้ราคาหรือให้ส่วนลดไม่ได้" quiet>รับช่วงบิลก่อน</Notice></ConfirmDialog>

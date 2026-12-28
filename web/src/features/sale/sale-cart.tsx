@@ -91,7 +91,7 @@ function Line({ sale, line, i, onDone, onRemove, search, staffName }: SaleCartPr
         </div>
       )}
       {given && gave && <StatusBadge kind={gave[0]}>{gave[1]}</StatusBadge>}
-      {result.isSeller && asksFor(result.stops, i) && <StatusBadge kind="warn">ต้องให้เจ้าของหรือเภสัชกรยืนยันราคานี้ก่อนรับเงิน</StatusBadge>}
+      {given && result.isSeller && asksFor(result.stops, i) && <StatusBadge kind="warn">ต้องให้เจ้าของหรือเภสัชกรยืนยันราคานี้ก่อนรับเงิน</StatusBadge>}
       {isPricing && <PriceDialog {...{ sale, line, unitName, staffName }} focusAfter={search} onClose={() => setPricing(false)} />}
       {because && <StatusBadge kind="block">{`ยังรับเงินไม่ได้: ${because}`}</StatusBadge>}
       {[...new Set(changes.map(changeWords))].map((words) => <StatusBadge key={words} kind="warn">{words}</StatusBadge>)}
