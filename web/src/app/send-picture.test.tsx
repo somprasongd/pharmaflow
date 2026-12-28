@@ -21,6 +21,7 @@ let hold: Promise<void> | undefined
 let letGo: () => void
 /** The list of what was sent waits for it. */
 let slow: Promise<void> | undefined
+let listComes: () => void
 let sent: { product: number; event: string | null; version: string | null; body: string }[]
 let asked: string[]
 let aborted: number
@@ -280,13 +281,12 @@ test('PRD-01/S105 until the list comes again it does not say what became of the 
   mine = [mineOf(1, 90, { outcome: 'declined', endedAt: '2026-12-28T04:00:00Z' })]
   await openProduct(1)
   await sees(/รูปที่คุณส่ง 28.*: ไม่รับ/)
-  let come = () => {}
-  slow = new Promise((done) => { come = done })
+  slow = new Promise((done) => { listComes = done })
   await pick(1)
   await push('ส่งรูปนี้', at(1))
   await sees('เซิร์ฟเวอร์ได้รับรูปที่คุณส่งแล้ว')
   expect(place(1)!.textContent).not.toContain('ไม่รับ')
-  await act(async () => come())
+  await act(async () => listComes())
   await sees('รอคนกดรับ')
 })
 
