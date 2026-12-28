@@ -983,7 +983,7 @@ export interface SentBill {
      * @nullable
      */
   billId: number | null;
-  /** How many things people have to look at */
+  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it */
   checks: number;
 }
 
@@ -3821,6 +3821,8 @@ export type SendBillParams = {
   epoch?: string;
   /** serverTime of that SaleSet. Without it, or when it is no time, nobody can tell what a bill of another epoch means, so none of its lines takes anything */
   setAt?: string;
+  /** What the clock of the device says as it sends this, as 2026-12-31T10:15:00+07:00. More than 5 minutes off, or no time: people have to look at the bill. Without it nothing of this is looked for */
+  clock?: string;
 };
 
 export type ListBillQueueParams = {

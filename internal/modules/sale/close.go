@@ -91,7 +91,7 @@ func readClosings(ctx context.Context, r db.Reader, ids ...int64) (map[int64]*cl
 	return all, err
 }
 
-// partiesIn is who sold, gave the discount, set a price or saw that money came in, as a text of a bill says. isAll: it says each of them. It is read here, as in glance.
+// partiesIn is who sold, gave the discount, set a price, approved something or saw that money came in, as a text of a bill says. isAll: it says each of them. It is read here, as in glance.
 func partiesIn(content []byte) (all []int64, isAll bool) {
 	all, isAll = []int64{}, true
 	add := func(sent json.RawMessage) {
@@ -130,6 +130,13 @@ func partiesIn(content []byte) (all []int64, isAll bool) {
 		if _ = json.Unmarshal(p["method"], &method); method != inCash { // see confirmer
 			add(p["confirmedBy"])
 		}
+	}
+	var approvals []map[string]json.RawMessage
+	if isSaid(bill["approvals"]) && json.Unmarshal(bill["approvals"], &approvals) != nil {
+		isAll = false
+	}
+	for _, a := range approvals {
+		add(a["staff"])
 	}
 	slices.Sort(all)
 	return slices.Compact(all), isAll

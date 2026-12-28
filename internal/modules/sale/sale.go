@@ -35,6 +35,16 @@ type Bill struct {
 	// Not in the content of a bill that does not say them: one from before stays as it was, so what came with it is not kept twice.
 	Payments []Payment `json:"payments,omitzero"`
 	Rounding *int64    `json:"rounding,omitzero"` // what Payments make more than Total. Below 0: rounded down. It changes no line, no Total and no tax
+	// Approvals are what people approved in it with their PIN, which is never here. Nil: the device cannot say. Empty: nobody did.
+	Approvals []Approval `json:"approvals,omitzero"`
+}
+
+// Approval is that somebody approved gates of the bill (approvals.go).
+type Approval struct {
+	Event   string `json:"event"` // that the device sent to org with the PIN
+	Staff   *int64 `json:"staff"`
+	Gates   []int  `json:"gates"`   // for which it still holds: some or all of those in Content
+	Content string `json:"content"` // the text that was approved, and whose hash the event has: see approved. Empty: it could not be read, and is not kept
 }
 
 // Shop is what the device knew about the shop when it sold, for the receipt and the documents of tax. Nil: not known.
@@ -99,13 +109,14 @@ type Picked struct {
 
 // Recorded is the same each time that the same bill comes, apart from isNew.
 type Recorded struct {
-	ID      int64
-	others  []int64   // people whom it does not mean, see strangers
-	isNew   bool      // this call made it. Two transactions may begin at the same moment, so no time tells
-	IsOther bool      // the event came before with another content. That bill stays, this one is kept apart, and nothing moved
-	Costs   []*string // satang for all of each line. Nil: not known, also when only a part is. Only for who may see costs
-	Checks  []Check   // without BelowCost, which says something about costs
-	Below   []int32   // the lines with BelowCost. Only for who may see costs
+	ID          int64
+	others      []int64   // people whom it does not mean, see strangers
+	hasApproval bool      // see told
+	isNew       bool      // this call made it. Two transactions may begin at the same moment, so no time tells
+	IsOther     bool      // the event came before with another content. That bill stays, this one is kept apart, and nothing moved
+	Costs       []*string // satang for all of each line. Nil: not known, also when only a part is. Only for who may see costs
+	Checks      []Check   // without BelowCost, which says something about costs
+	Below       []int32   // the lines with BelowCost. Only for who may see costs
 }
 
 // Check is why somebody has to look at a bill.
@@ -141,6 +152,7 @@ const (
 	SoldBeforeSeries = "sold_before_series"
 	SoldBeforeOther  = "sold_before_other_series" // the device says that it sold this before the last bill of another of its series
 	SoldLongAgo      = "sold_long_ago"            // more than 30 days before it came
+	ClockOther       = "clock_other"              // when it was sent the clock of the device was more than 5 minutes off, or cannot be read. Not of a device that does not say
 	UnknownFields    = "unknown_fields"           // it says more than this program knows. sale.sale_sent has all of it
 )
 
@@ -187,6 +199,21 @@ const (
 	ConfirmerNotHere = "confirmer_not_here" // who did that, when it is not who sold: the same as SellerNotHere
 	ConfirmerClosed  = "confirmer_closed"   // the same as SellerClosed
 	ConfirmerChanged = "confirmer_changed"  // the same as SellerChanged
+)
+
+// Why something that somebody approved with a PIN does not count (approvals.go), so what it was for is looked at as if nobody had. All but the first
+// are looked for as the people are. No device hears which, and those in byPIN are not even counted for one.
+const (
+	ApprovalUnreadable = "approval_unreadable"  // it cannot be one, or says more than one may. What it said is not kept
+	ApprovalMissing    = "approval_missing"     // the server has no such event of this device. It may still come, or came and could not be read
+	ApprovalPINWrong   = "approval_pin_wrong"   // or the one of before
+	ApprovalPINUnknown = "approval_pin_unknown" // nobody looked at the PIN yet, or nobody can tell
+	ApprovalInPause    = "approval_in_pause"    // it came while the PIN was paused, so people look at it. Nothing else is told of it, whatever became of the PIN
+	ApprovalOther      = "approval_other"       // what was approved is not what was sold, or is not of this bill, person or gate
+	ApprovalTimeWrong  = "approval_time_wrong"  // after the sale, or more than a day before
+	ApproverNoRight    = "approver_no_right"    // who approved might not then, or was not here
+	ApproverChanged    = "approver_changed"     // somebody saved the person, a role or a right since, so nobody can tell
+	NeedsPharmacist    = "needs_pharmacist"     // a dangerous or specially controlled drug, who sold may not hand it over, and the bill says that no pharmacist approved it
 )
 
 // What nobody looked at, as the gates before payment for it have no rules yet (gates.go), so that a drug never passes in silence. Of a
