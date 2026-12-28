@@ -1,0 +1,264 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { act } from 'react'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import type { KeptBill } from '@/local/bill'
+import { openBills, type OpenBill } from '@/local/open-bill'
+import { saleStore, type Asked } from '@/local/sale-store'
+import { openStore } from '@/local/store'
+import { codeOf, price, setOf, thing } from '@/samples/sale'
+import { choose, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
+import { whyNoBill, type Unsold } from './pay-words'
+import { TillPage } from './till-page'
+
+// The whole way of a bill, with the store of the program and a server that is made up. Every name, price and number is too (samples/sale.tsx).
+const [code, till] = [codeOf(1), { shopId: 1, deviceId: 1 }]
+/** What there is costs so much. */
+const costs = (...prices: ReturnType<typeof price>[]) => [thing(1, 'Demo Alpha (สมมติ)', {}, prices)]
+const set = (products = costs(price(4_500))) => { const its = setOf(products, setOf().lots.slice(0, 1)); return { ...its, serverTime: Date.now(), productCount: 1, lotCount: 1 } }
+const server = { says: vi.fn<() => Promise<Response>>(), series: vi.fn<() => Promise<Response>>() }
+let ahead = 0
+// Time only goes on when a test says so.
+beforeEach(() => {
+  localStorage.clear()
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('fetch', (async (url: string) => (url === '/api/sale-set' ? server.says() : url === '/api/bill-series' ? server.series() : new Response('{}', { status: url.endsWith('changes') ? 422 : 503 }))) as typeof fetch)
+  server.says.mockReset().mockImplementation(async () => new Response(JSON.stringify(set())))
+  server.series.mockReset().mockImplementation(async () => new Response(JSON.stringify({ ...till, series: 'A', isLast: true })))
+  const real = Date.now
+  ahead = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead)
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+const text = () => document.body.textContent
+const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? ''
+const shows = (check: () => void | Promise<void>) => until(async () => { await act(async () => {}); await check() })
+const see = (words: string) => shows(() => expect(text()).toContain(words))
+const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent.startsWith(name))!
+const total = () => find('[aria-label=ต้องชำระ]').lastChild!.textContent
+const money = () => find<HTMLInputElement>('[role=dialog] input')
+/** Another tab of this browser. */
+function tab() {
+  const opened = openStore()
+  onTestFinished(() => opened.db.close())
+  return { sale: saleStore(opened), series: () => opened.db.table('numbers').count(), kept: async () => (await opened.db.table<KeptBill>('bills').toArray()).toSorted((a, b) => a.seq - b.seq) }
+}
+async function selling(bills = openBills()) {
+  const page = <TillPage {...till} deviceCode="A" bills={bills} person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} staffName={() => null} />
+  const show = await mount(page)
+  await see('ค้นหาหรือยิง Barcode')
+  const { sale, kept, series } = tab()
+  return { bills, sale, kept, lock: () => show(null), unlock: () => show(page), ready: () => shows(async () => { expect(await series()).toBe(1); expect(text()).toContain('ค้นหาหรือยิง Barcode') }) }
+}
+/** Scans C and presses F4. */
+async function paying(bills?: ReturnType<typeof openBills>) {
+  const page = await selling(bills)
+  await page.ready()
+  await scan(code)
+  await press('F4')
+  expect(dialog()).toContain('รับเงินสด')
+  return page
+}
+const isSold = () => shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
+
+test('PAY-01/S1 PAY-01/S3 scan, F4, Enter and Enter sell one bill for just what it costs, and the next one begins with another number', async () => {
+  const { kept } = await paying()
+  expect([money().value, document.activeElement === money(), (await kept()).length]).toEqual(['45.00', true, 0])
+  await press('Enter')
+  await isSold()
+  const [bill] = await kept()
+  expect(bill!.content).toMatchObject({ total: 4_500, cash: { amount: 4_500, tendered: 4_500, change: 0 } })
+  for (const words of [bill!.no, 'เงินทอน0.00']) expect(dialog()).toContain(words)
+  await press('Enter')
+  await pass(20)
+  expect([dialog(), total(), document.activeElement?.getAttribute('role')]).toEqual(['', '0.00', 'combobox'])
+  await scan(code)
+  await press('F4')
+  await press('Enter')
+  await isSold()
+  const all = await kept()
+  expect([all.map((b) => b.seq), new Set(all.map((b) => b.id)).size]).toEqual([[1, 2], 2])
+})
+test('PAY-01/S2 PAY-01/S3 the change is there at once, too little says how much is missing, and what is no such amount sells nothing', async () => {
+  const { kept } = await paying()
+  for (const [typed, words] of [['40', 'ขาด 5.00'], ['', 'ใส่จำนวนเงินที่รับ'], ['ก', 'อ่านจำนวนเงินไม่ได้'], ['10045.01', 'มากกว่ายอดเกิน'], [code, 'อ่านจำนวนเงินไม่ได้']] as const) {
+    await choose(money(), typed)
+    expect(dialog()).toContain(words)
+    await press('Enter')
+    await settled()
+    expect([(await kept()).length, dialog().includes('รับเงินสด')]).toEqual([0, true])
+  }
+  await click(button('100'))
+  expect([dialog().includes('เงินทอน55.00'), document.activeElement === money()]).toEqual([true, true])
+  await press('Enter')
+  await isSold()
+  expect([(await kept())[0]!.content.cash, dialog().includes('รับเงินสด100.00'), dialog().includes('เงินทอน55.00')]).toEqual([{ amount: 4_500, tendered: 10_000, change: 5_500 }, true, true])
+})
+
+test('PAY-01/S4 a price that began since the press to pay is not taken at the old amount, and the page says what changed', async () => {
+  const at = Date.now() + 3_600_000
+  server.says.mockImplementation(async () => new Response(JSON.stringify(set(costs(price(4_500), price(6_000, { startsAt: at }))))))
+  const { kept } = await paying()
+  ahead = 2 * 3_600_000
+  await press('Enter')
+  await shows(() => expect(dialog()).toContain('ตรวจก่อนรับเงิน'))
+  for (const words of ['บิลนี้ยังไม่ได้ขาย', '60.00']) expect(dialog()).toContain(words)
+  expect([await kept(), total()]).toEqual([[], '60.00'])
+})
+test('PAY-01/S4 what another tab has kept since is shown, or said to be missing, and nothing is sold', async () => {
+  const { kept, sale } = await paying()
+  // Not by Dexie, so that the page does not hear of it.
+  const db = await new Promise<IDBDatabase>((done) => { const open = indexedDB.open('pharmaflow'); open.onsuccess = () => done(open.result) })
+  const products = db.transaction('products', 'readwrite').objectStore('products')
+  products.getAll().onsuccess = ({ target }) => { for (const each of (target as IDBRequest<{ units: { prices: { satang: number }[] }[] }[]>).result) { for (const unit of each.units) for (const p of unit.prices) p.satang = 6_000; products.put(each) } }
+  db.close()
+  await press('Enter')
+  for (let i = 0; i < 10; i++) { await act(settled); await pass(250) }
+  await shows(() => expect(dialog()).toContain('ยังไม่ได้ขาย อย่าเพิ่งรับเงิน'))
+  expect(dialog()).toContain('เพิ่งเปลี่ยน')
+  await act(async () => { await sale.take(set(costs(price(6_000))), (await sale.asking()) as Asked) })
+  await shows(() => expect(total()).toBe('60.00'))
+  await click(button('ลองอีกครั้ง'))
+  await shows(() => expect(dialog()).toContain('ตรวจก่อนรับเงิน'))
+  expect([dialog().includes('60.00'), await kept()]).toEqual([true, []])
+})
+
+test('PAY-01/S5 a bill that was kept before is shown and not sold twice, and what else is in the cart goes on as a new one', async () => {
+  const first = await paying()
+  const open = first.bills.of(till) as OpenBill
+  await press('Enter')
+  await isSold()
+  await first.lock()
+  const again = openBills()
+  again.keep(till, open)
+  const second = await selling(again)
+  await second.ready()
+  await press('F4')
+  await press('Enter')
+  await shows(() => expect(dialog()).toContain('ไม่ได้ขายซ้ำ'))
+  expect([(await second.kept()).length, total()]).toEqual([1, '0.00'])
+  await second.lock()
+  const other = openBills()
+  other.keep(till, open)
+  const third = await selling(other)
+  await third.ready()
+  await scan(code)
+  await press('F4')
+  await press('Enter')
+  await shows(() => expect(dialog()).toContain('ของในตะกร้ายังไม่ได้ขาย'))
+  const [bill] = await third.kept()
+  expect([dialog().includes(bill!.no), dialog().includes(`${bill!.content.lines[0]!.name} 1 `), total()]).toEqual([true, true, '90.00'])
+  await press('Enter')
+  await press('F4')
+  await press('Enter')
+  await isSold()
+  expect((await third.kept()).map((b) => b.content.total)).toEqual([4_500, 9_000])
+})
+
+test('PAY-01/S6 a store that fails says that nothing is sold, and the next press sells it once', async () => {
+  const { kept } = await paying()
+  const real = IDBObjectStore.prototype.add
+  vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementationOnce(function (this: IDBObjectStore, value) {
+    const request = real.call(this, value)
+    request.addEventListener('success', () => { Object.defineProperty(this.transaction, 'error', { value: new DOMException('', 'QuotaExceededError') }); this.transaction.abort() })
+    return request
+  })
+  await press('Enter')
+  await shows(() => expect(dialog()).toContain('ยังไม่ได้ขาย อย่าเพิ่งรับเงิน'))
+  expect([dialog().includes('พื้นที่ของเครื่องนี้เต็ม'), await kept(), total()]).toEqual([true, [], '45.00'])
+  await press('Enter')
+  await isSold()
+  expect(await kept()).toHaveLength(1)
+})
+const refused = (['may_not_pay', 'money_short', 'bill_wrong', 'data_changed', 'lots_changed', 'number_unknown', 'other_till', 'unreadable'] as const).map((because): Unsold => ({ is: 'refused', because }))
+const failed = (['newer_page', 'no_answer', 'no_room', 'storage'] as const).map((because): Unsold => ({ is: 'failed', because, error: '' }))
+test('PAY-01/S6 every answer has its own words, and what nobody knows is not said to be unsold', () => {
+  const all = [...refused, ...failed]
+  expect(all.map((its) => whyNoBill(its, false).text).filter((words, i, those) => those.indexOf(words) !== i)).toEqual([])
+  for (const its of all) expect(whyNoBill(its, false).title, JSON.stringify(its)).toBe(its !== 'unsure' && its.is === 'refused' && its.because === 'unreadable' ? 'ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง' : 'ยังไม่ได้ขาย อย่าเพิ่งรับเงิน')
+  for (const its of [...failed, 'unsure' as const]) expect(JSON.stringify(whyNoBill(its, true))).not.toContain('ยังไม่ได้ขาย')
+})
+
+test('PAY-01/S9 two presses at once neither pay nor go past the result, and one a moment later does', async () => {
+  const { kept, ready } = await selling()
+  await ready()
+  await scan(code)
+  button('ไปรับเงิน').focus()
+  await press('Enter')
+  await press('Enter', { after: 150 })
+  await press('Enter', { after: 100, repeat: true })
+  await act(settled)
+  expect([dialog().includes('รับเงินสด'), await kept()]).toEqual([true, []])
+  await pass(300)
+  await act(async () => { for (const _ of [1, 2]) money().form!.requestSubmit() })
+  await isSold()
+  await press('Enter', { after: 150 })
+  await press('Enter', { after: 400, repeat: true })
+  expect([dialog().includes('เริ่มบิลใหม่'), (await kept()).length]).toEqual([true, 1])
+  await press('Enter')
+  expect(dialog()).toBe('')
+})
+test('PAY-01/S10 a scan pays nothing, leaves the money as it is, does not go past the result, and is said not to be in the bill', async () => {
+  const { kept } = await paying()
+  await choose(money(), '50')
+  await scan(code)
+  await act(settled)
+  expect([money().value, dialog().includes('ยังไม่ได้ใส่สินค้าที่ยิง'), await kept()]).toEqual(['50', true, []])
+  await press('Enter')
+  await isSold()
+  // It is still not in any bill.
+  expect(dialog()).toContain('ยังไม่ได้ใส่สินค้าที่ยิง')
+  await press('Enter')
+  await scan(code)
+  await press('F4')
+  await press('Enter')
+  await isSold()
+  expect(dialog()).not.toContain('ยังไม่ได้ใส่สินค้าที่ยิง')
+  await scan(code)
+  expect([dialog().includes('เริ่มบิลใหม่'), dialog().includes('ยังไม่ได้ใส่สินค้าที่ยิง')]).toEqual([true, true])
+  // As slow as a person.
+  for (const key of [...code, 'Enter']) await press(key, { after: 100 })
+  expect([dialog().includes('เริ่มบิลใหม่'), (await kept()).length, total()]).toEqual([true, 2, '0.00'])
+})
+
+test('PAY-01/S11 a lock before the press leaves the bill, and one while it is kept ends with one bill that whoever comes back sees', async () => {
+  const { bills, kept, lock, unlock, ready } = await paying()
+  await lock()
+  await unlock()
+  await ready()
+  expect([dialog(), total(), bills.of(till)]).toMatchObject(['', '45.00', { cart: { lines: [{ quantity: 1 }] } }])
+  await press('F4')
+  await choose(money(), '100')
+  await pass(300)
+  await act(async () => { money().form!.requestSubmit() })
+  await lock()
+  await until(() => expect(bills.justSold()?.how).toBe('sold'))
+  expect([(await kept()).length, bills.of(till)]).toEqual([1, null])
+  for (const _ of [1, 2]) {
+    await unlock()
+    await isSold()
+    expect(dialog()).toContain('เงินทอน55.00')
+    await lock()
+  }
+  await unlock()
+  await pass(300)
+  await press('Enter')
+  await see('ค้นหาหรือยิง Barcode')
+  expect([dialog(), total(), (await kept()).length]).toEqual(['', '0.00', 1])
+})
+test('PAY-01/S12 what came into the cart while nobody knew that the bill was sold is said not to be in it', async () => {
+  const { bills, kept, lock } = await paying()
+  const { cart, names } = bills.of(till) as OpenBill
+  await press('Enter')
+  await isSold()
+  expect(dialog()).not.toContain('ของที่ใส่เพิ่ม')
+  await lock()
+  const later = openBills()
+  later.keep(till, { cart: { ...cart, lines: cart.lines.map((l) => ({ ...l, quantity: 2 })) }, names })
+  later.tellSold((await kept())[0]!, 'sold')
+  await selling(later)
+  expect(dialog()).toContain('ของที่ใส่เพิ่มหลังกดรับเงินไม่อยู่ในบิลนี้')
+})

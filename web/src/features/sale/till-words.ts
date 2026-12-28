@@ -19,7 +19,7 @@ export function howLong(ms: number) {
 }
 
 type Failure = Extract<Held['pull'] | Held['store'], { is: 'failed' }>['because']
-const failures: Record<Failure, Pick<Told, 'title' | 'text' | 'can'>> = {
+export const failures: Record<Failure, Pick<Told, 'title' | 'text' | 'can'>> = {
   no_room: { title: 'พื้นที่ของเครื่องนี้เต็ม', text: 'ลบไฟล์ที่ไม่ใช้ออกจากเครื่องนี้ อย่าล้างข้อมูลของเบราว์เซอร์', can: 'ask' },
   storage: { title: 'เบราว์เซอร์เก็บข้อมูลในเครื่องนี้ไม่ได้', text: 'ถ้าเปิดแบบไม่ระบุตัวตน ให้เปิดหน้าต่างปกติ ถ้าไม่ใช่ ให้ปิดเบราว์เซอร์แล้วเปิดใหม่', can: 'ask' },
   no_answer: { title: 'ที่เก็บข้อมูลในเครื่องไม่ตอบ', text: 'ปิดแท็บอื่นของโปรแกรมนี้', can: 'ask' },

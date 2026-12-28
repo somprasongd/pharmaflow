@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { contentOf } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
+import { newKey } from '@/local/new-key'
 import { openBills, type Paid } from '@/local/open-bill'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
@@ -15,7 +16,7 @@ import { GatePanel } from './gate-panel'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
 import { amountOf, formOf, whyNot } from './sale-words'
-import { useSale, type SaleInput, type ToPay, type Trouble } from './use-sale'
+import { useSale, type Payment, type SaleInput, type ToPay, type Trouble } from './use-sale'
 import { useScans } from './use-scans'
 
 export interface SalePageProps extends SaleInput {
@@ -28,11 +29,13 @@ export interface SalePageProps extends SaleInput {
    *  fail, when nothing was sold, so also when the page to pay on goes away. The bill waits for that end: it is not changed and not paid
    *  again. Missing: there is no such page yet, and the bill is only checked.
    *  Its buttons wait a moment (usePaused): a second press meant for this page may land on them. */
-  onPay?: ((bill: ToPay) => Promise<Paid>) | undefined
+  onPay?: ((bill: Payment) => Promise<Paid>) | undefined
+  /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
+  onRefusedScan?: () => void
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onRefusedScan, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -45,7 +48,11 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
   const [checking, setChecking] = useState<'asked' | 'moved' | null>(null)
   // A dialog says so itself, also one that is not of this page.
   const isCovered = () => !!checking || !!payment || !!document.querySelector('[role=dialog]')
-  useScans(search, isCovered, (keys, before) => (isCovered() ? sale.refuseScan(before) : sale.takeScan(keys, before)))
+  function refuseScan(before?: string) { sale.refuseScan(before); onRefusedScan?.() }
+  useScans(search, isCovered, (keys, before) => (isCovered() ? refuseScan(before) : sale.takeScan(keys, before)))
+  /** The bill as the page knows it when somebody asks, which may be long after the press that began the payment. */
+  const checkNow = useRef(sale.checkNow)
+  useEffect(() => { checkNow.current = sale.checkNow })
   /** shown: what is on the screen. When it is not so any more, somebody has to see that before anybody pays. Otherwise the panel comes only for
    *  what stops the bill, and for a warning that whoever sells took no note of yet (docs/adr/0040-block-warn-or-review-later.md). */
   async function pay(shown: CheckedCart, isInPanel = false) {
@@ -60,8 +67,14 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
   async function go(bill: ToPay, isInPanel: boolean) {
     if (isInPanel) sale.note(bill.checked)
     setChecking(null)
+    function again() {
+      const now = checkNow.current()
+      if (contentOf(now.checked) === contentOf(bill.checked)) return now
+      setChecking('moved')
+      return null
+    }
     try {
-      await bills.pay(cart.id, async () => (onPay ? onPay(bill) : 'back'))
+      await bills.pay(cart.id, async () => (onPay ? onPay({ ...bill, again, renew: () => sale.renew(newKey()) }) : 'back'))
     } catch {
       sale.warn({ kind: 'block', title: 'เปิดหน้ารับเงินไม่สำเร็จ', text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
     }
@@ -71,6 +84,17 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
     if (bill?.checked.mayPay && pays) void go(bill, true)
     return !!bill
   }
+  // Not F1, F3, F5, F11 or F12, which are of the browser.
+  const pressPay = useEffectEvent(() => { if (onPay && cart.lines.length && !isCovered()) void pay(result) })
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (event.key !== 'F4' || event.altKey || event.ctrlKey || event.metaKey) return
+      event.preventDefault()
+      if (!event.repeat) pressPay()
+    }
+    addEventListener('keydown', press)
+    return () => removeEventListener('keydown', press)
+  }, [])
   const tellLost = useEffectEvent((lines: number) => onGone?.(lines))
   const { shopId, deviceId } = set
   useEffect(() => {
@@ -91,7 +115,7 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
     <div {...useScanGuard()} className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] min-[60rem]:grid-cols-[minmax(0,1fr)_22rem] min-[60rem]:grid-rows-1">
       <section aria-label="ใส่สินค้า" className="flex min-h-0 min-w-0 flex-col gap-3 p-3 md:p-4">
         <SaleSearch
-          {...sale} input={search} onCode={(entry) => (isCovered() ? sale.refuseScan() : sale.take(entry))}
+          {...sale} input={search} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
           onPick={({ product }, quantity) => {
             goBack()
             // Without a unit the cart refuses it, and says so.
@@ -114,7 +138,7 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
           <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
           <span className="ml-auto font-display text-amount font-semibold text-link tabular-nums">{amountOf(total)}</span>
         </div>
-        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} onClick={() => void pay(result)}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
+        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} shortcut={onPay && 'F4'} onClick={() => void pay(result)}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
       </section>
       {checking && (
         <GatePanel

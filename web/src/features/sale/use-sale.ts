@@ -38,6 +38,9 @@ interface Said { text: string; line: number | null }
 export interface Trouble { id: number; kind: 'block' | 'warn'; title: string; text?: string; choices?: { code: string; places: readonly Place[]; quantity: number } }
 /** For the page to pay on: a bill, and what it was checked with. All that sell in bill-store.ts needs, but for the money. */
 export interface ToPay { set: Till; around: Now; checked: CheckedCart }
+/** again: just before it is kept, with the time and the data of then. null: it is not as it was shown any more, and the page to sell on says what
+ *  changed. renew: what is in the cart goes on as another bill, as this one was kept before with something else. */
+export interface Payment extends ToPay { again: () => ToPay | null; renew: () => void }
 type Now = Omit<Around, 'products'> & Pick<ReturnType<typeof onDay>, 'products'>
 interface State {
   cart: Cart; said: Said | null; troubles: readonly Trouble[]; nextId: number
@@ -238,6 +241,8 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const its = present()
     act((before) => settle({ ...before, cart: sellAs(before.cart, its), said: { text: 'รับช่วงบิลนี้แล้ว', line: null } }, its))
   }
+  /** The same cart as a new bill. An approval was for the one before. */
+  const renew = (id: string) => act((before) => settle({ ...before, cart: { ...before.cart, id } }, around))
   /** What a price or discount would make of a line, before anybody takes it. */
   const tryOn = (key: number, how: LineDiscount) => tryPrice(cart, forBill(around), key, how)
   const tryOnBill = (how: BillDiscount) => tryBillDiscount(cart, forBill(around), how)
@@ -254,6 +259,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, note, newOf }
+  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf }
 }
 export type Sale = ReturnType<typeof useSale>

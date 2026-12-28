@@ -48,7 +48,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-const page = (shopId = 1, bills?: OpenBills, onNumbers?: (numbers: Numbers) => void) => <TillPage shopId={shopId} deviceCode="A" onNumbers={onNumbers} bills={bills} person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} billId="bill-1" staffName={() => null} />
+const page = (shopId = 1, bills?: OpenBills, onNumbers?: (numbers: Numbers) => void) => <TillPage shopId={shopId} deviceCode="A" onNumbers={onNumbers} bills={bills} person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} staffName={() => null} />
 const text = () => document.body.textContent
 /** Once React has drawn what came. */
 const shows = (check: () => void) => until(async () => { await act(async () => {}); check() })

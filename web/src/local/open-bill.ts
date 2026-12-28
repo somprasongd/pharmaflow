@@ -1,3 +1,4 @@
+import type { KeptBill } from './bill'
 import type { Cart } from './cart'
 import { readCart } from './cart-read'
 import type { Till } from './sale-data'
@@ -10,12 +11,17 @@ import type { Till } from './sale-data'
 export interface OpenBill { cart: Cart; names: ReadonlyMap<number, string> }
 /** How a payment ended. back: nothing was sold, and the bill goes on. */
 export type Paid = 'sold' | 'back'
+/** A bill that is kept, for whoever is there to see. again: it was kept before, and is not sold twice. otherwise: it was kept before with other goods,
+ *  and what is in the cart is not sold. isMore: something else came into the cart while nobody knew that it was sold. */
+export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise'; isMore: boolean }
 
 /** Made once, above the lock. There is one page to sell on at a device, so there is one bill. */
 export function openBills() {
   let its: (Till & OpenBill) | null = null
   let paying: { id: string } | null = null
   const sold = new Set<string>()
+  const unsure = new Set<string>()
+  let last: JustSold | null = null
   const watchers = new Set<() => void>()
   const tell = () => { for (const watcher of watchers) watcher() }
   const stateOf = (id: string) => (sold.has(id) ? 'sold' : paying?.id === id ? 'paying' : null)
@@ -50,7 +56,20 @@ export function openBills() {
       }
     },
     /** Somebody sees that the page to pay on is gone, and it never said how it ended. When it still says sold, that counts. */
-    comeBack() { paying = null; tell() },
+    comeBack() { if (paying) unsure.add(paying.id); paying = null; tell() },
+    /** No answer came to a payment of this bill, so it may have been sold. */
+    doubt(id: string) { unsure.add(id) },
+    isUnsure: (id: string) => unsure.has(id),
+
+    /** As soon as it is kept, before the payment ends, also when no page is there. It stays until somebody saw it: they have to give the change. */
+    tellSold(bill: KeptBill, how: JustSold['how']) {
+      const now = its?.cart.id === bill.id ? its.cart.lines : []
+      const { lines } = bill.content
+      last = { bill, how, isMore: how !== 'otherwise' && now.some((l, i) => l.productId !== lines[i]?.product || l.unitId !== lines[i].unit || l.quantity !== lines[i].qty) }
+      tell()
+    },
+    justSold: () => last,
+    see() { last = null; tell() },
     stateOf,
     watch(watcher: () => void) { watchers.add(watcher); return () => { watchers.delete(watcher) } },
   }
