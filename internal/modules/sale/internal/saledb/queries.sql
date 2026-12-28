@@ -71,10 +71,12 @@ select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq
 from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale);
 
 -- name: CountKept :one
--- What the server holds of a device for people to look at, apart from its bills. Not what came with a bill that is recorded:
+-- What the server holds of a device for people to look at, apart from its bills and what they closed. Not what came with a bill that is recorded:
 -- a device with a newer program would soon have too much of it.
-select ((select count(*) from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.why <> 'unknown_fields')
-  + (select count(*) from sale.sale_other o where o.shop_id = sqlc.arg(shop)::bigint and o.device_id = sqlc.arg(device)))::bigint as kept;
+select ((select count(*) from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.why <> 'unknown_fields'
+    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id))
+  + (select count(*) from sale.sale_other o where o.shop_id = sqlc.arg(shop)::bigint and o.device_id = sqlc.arg(device)
+    and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id)))::bigint as kept;
 
 -- name: SeriesOfStore :many
 -- The one that it got last comes first.
@@ -173,3 +175,10 @@ insert into sale.queue_closing (entry, reason, is_by_party) values (sqlc.arg(ent
 -- Three lists of one length, and of each place one is not 0.
 insert into sale.queue_closed (closing_id, check_id, other_id, sent_id) select sqlc.arg(closing)::bigint, nullif((sqlc.arg(checks)::bigint[])[i], 0), nullif((sqlc.arg(others)::bigint[])[i], 0), nullif((sqlc.arg(sents)::bigint[])[i], 0)
 from generate_subscripts(sqlc.arg(checks)::bigint[], 1) i;
+
+-- name: CountEntries :many
+-- How many entries of ListQueue wait, for each set of people who are parties of the bill, and whether only the reason costs waits.
+select e.parties::bigint[] as parties, e.only_costs, count(*) as entries from (
+  select coalesce((select sale.parties(s.seller_id, s.content) from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = t.bill_id), '{}') as parties, bool_and(t.why = sqlc.arg(costs)::text)::boolean as only_costs
+  from sale.queue_thing t where t.shop_id = sqlc.arg(shop)::bigint and t.why <> all (sqlc.arg(hidden)::text[]) and t.closing_id is null group by t.bill_id, t.entry) e
+group by e.parties, e.only_costs;

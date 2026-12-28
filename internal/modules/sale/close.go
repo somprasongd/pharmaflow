@@ -104,6 +104,22 @@ func mayClose(everyone map[int64]org.Caller, me int64, parties []int64, onlyCost
 	return true, true
 }
 
+// CountToClose is how many entries wait that the person of r sees and may close, for the pending work.
+func CountToClose(ctx context.Context, r db.Reader) (n int64, err error) {
+	everyone, err := org.Everyone(ctx, r)
+	me, shop := everyone[r.Actor().Staff], r.Actor().Shop
+	if err != nil || !me.May(org.Refund) || me.OwnBillsOnly {
+		return 0, err
+	}
+	rows, err := saledb.New(r).CountEntries(ctx, saledb.CountEntriesParams{Shop: shop, Costs: BelowCost, Hidden: hiddenFrom(me.May(org.ViewCost))})
+	for _, row := range rows {
+		if may, _ := mayClose(everyone, me.Staff, row.Parties, row.OnlyCosts); may {
+			n += row.Entries
+		}
+	}
+	return n, err
+}
+
 func (h handlers) CloseBillQueueEntry(ctx context.Context, r saleapi.CloseBillQueueEntryRequestObject) (saleapi.CloseBillQueueEntryResponseObject, error) {
 	out, err := h.s.closeEntry(ctx, org.CallerOf(ctx).Actor, r.Body.Ref, r.Body.Reason)
 	if err != nil {

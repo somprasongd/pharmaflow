@@ -267,3 +267,58 @@ func TestWhoIsPartOfABill(t *testing.T) {
 	equal(t, "BIL-01/S57 and nobody else sees the other", s.closes(t, 1, s.ref(t, 1), why)+"|"+s.entries(t, of(1)), "สมมติ เจ้าของ true|")
 	equal(t, "BIL-01/S57 it is kept", s.rows(t, closings), "1 4 f "+why+", 2 1 t "+why)
 }
+
+func TestRoomAfterClosing(t *testing.T) {
+	s := withClosers(t)
+	good := body(bill(1, soaps(1, 1000)))
+	s.send(t, 1, event(1), "1", good)
+	s.send(t, 1, event(1), "1", strings.Replace(good, "1000", "7", 1)) // one in sale.sale_other
+	s.send(t, 1, event(2), "2", "a")
+	s.send(t, 1, event(2), "2", "b")
+	for i := range mostKept - 3 {
+		s.send(t, 1, event(3), "3", fmt.Sprint("x", i))
+	}
+	sends := func(device int64, text string) string { return s.send(t, device, event(4), "4", text) }
+	equal(t, "BIL-01/S58 full", sends(1, "y0"), "bill_not_kept")
+	all := s.page(t, of(3), nil).Entries // 3, 2 and 1
+	equal(t, "BIL-01/S58 two of one event", s.closes(t, 3, all[1].Ref, why)+" "+sends(1, "y0")+sends(1, "y1")+" "+sends(1, "y2"), "สมมติ สาม false "+keptAnswer+keptAnswer+" bill_not_kept")
+	equal(t, "BIL-01/S58 what differs from a bill", s.closes(t, 3, all[2].Ref, why)+" "+sends(1, "y2")+" "+sends(1, "y3"), "สมมติ สาม false "+keptAnswer+" bill_not_kept")
+	for i := range mostKept {
+		sends(2, fmt.Sprint("z", i))
+	}
+	s.send(t, 2, event(5), "5", "z")
+	equal(t, "BIL-01/S58 another device is full by itself", sends(2, "z"), "bill_not_kept")
+	equal(t, "BIL-01/S58 closing what only the first sent", s.closes(t, 3, s.page(t, of(3), nil).Entries[1].Ref, why)+" "+sends(1, "y4")+" "+sends(2, "z"), "สมมติ สาม false "+keptAnswer+" bill_not_kept")
+}
+
+func TestCountToClose(t *testing.T) {
+	s := withClosers(t)
+	counts := func(what, want string) {
+		t.Helper()
+		got := []string{}
+		for _, staff := range []int64{1, 3, 4, 5, 6} {
+			if err := dbtest.Read(t, s.db, of(staff).Actor, func(ctx context.Context, r db.Reader) error {
+				n, err := CountToClose(ctx, r)
+				got = append(got, fmt.Sprint(n))
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		equal(t, "BIL-01/S59 "+what, strings.Join(got, " "), want)
+	}
+	counts("nothing", "0 0 0 0 0")
+	low := s.cheap(t)
+	s.send(t, 1, event(1), "1", body(bill(1, low)))
+	s.send(t, 1, event(2), "2", body(wrong(2, low)))
+	s.send(t, 1, event(3), "3", "x")
+	s.send(t, 1, event(3), "3", "y")
+	counts("who sold them, who sees costs, who does not, who sees only their own bills, and who has no right", "1 3 2 0 0")
+	ref := s.ref(t, 4) // of 3
+	s.closes(t, 4, ref, why)
+	counts("one less", "0 2 1 0 0")
+	s.closes(t, 4, s.ref(t, 4), why)
+	counts("only costs", "0 2 0 0 0")
+	s.run(t, "update org.staff set active = false where id = 3")
+	counts("nobody else sees costs", "2 0 0 0 0")
+}

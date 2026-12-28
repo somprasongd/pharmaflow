@@ -287,9 +287,51 @@ func (q *Queries) AddSeries(ctx context.Context, arg AddSeriesParams) error {
 	return err
 }
 
+const countEntries = `-- name: CountEntries :many
+select e.parties::bigint[] as parties, e.only_costs, count(*) as entries from (
+  select coalesce((select sale.parties(s.seller_id, s.content) from sale.sale s where s.shop_id = $1::bigint and s.id = t.bill_id), '{}') as parties, bool_and(t.why = $2::text)::boolean as only_costs
+  from sale.queue_thing t where t.shop_id = $1::bigint and t.why <> all ($3::text[]) and t.closing_id is null group by t.bill_id, t.entry) e
+group by e.parties, e.only_costs
+`
+
+type CountEntriesParams struct {
+	Shop   int64
+	Costs  string
+	Hidden []string
+}
+
+type CountEntriesRow struct {
+	Parties   []int64
+	OnlyCosts bool
+	Entries   int64
+}
+
+// How many entries of ListQueue wait, for each set of people who are parties of the bill, and whether only the reason costs waits.
+func (q *Queries) CountEntries(ctx context.Context, arg CountEntriesParams) ([]CountEntriesRow, error) {
+	rows, err := q.db.Query(ctx, countEntries, arg.Shop, arg.Costs, arg.Hidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountEntriesRow
+	for rows.Next() {
+		var i CountEntriesRow
+		if err := rows.Scan(&i.Parties, &i.OnlyCosts, &i.Entries); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countKept = `-- name: CountKept :one
-select ((select count(*) from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.why <> 'unknown_fields')
-  + (select count(*) from sale.sale_other o where o.shop_id = $1::bigint and o.device_id = $2))::bigint as kept
+select ((select count(*) from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.why <> 'unknown_fields'
+    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id))
+  + (select count(*) from sale.sale_other o where o.shop_id = $1::bigint and o.device_id = $2
+    and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id)))::bigint as kept
 `
 
 type CountKeptParams struct {
@@ -297,7 +339,7 @@ type CountKeptParams struct {
 	Device int64
 }
 
-// What the server holds of a device for people to look at, apart from its bills. Not what came with a bill that is recorded:
+// What the server holds of a device for people to look at, apart from its bills and what they closed. Not what came with a bill that is recorded:
 // a device with a newer program would soon have too much of it.
 func (q *Queries) CountKept(ctx context.Context, arg CountKeptParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countKept, arg.Shop, arg.Device)

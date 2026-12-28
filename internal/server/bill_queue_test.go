@@ -40,6 +40,14 @@ func TestBillQueueThroughHTTP(t *testing.T) {
 	if status, body := c.send(t, c.as(boss), "GET", path+"?page=x", ""); status != http.StatusUnprocessableEntity {
 		t.Errorf("BIL-01/S47 %d %s", status, body)
 	}
+	waits := func(staff int64) bool {
+		t.Helper()
+		_, body := c.send(t, c.as(staff), "GET", "/api/pending", "")
+		return strings.Contains(body, `"kind":"bill.to_check","openAt":"/sale/bill-queue"`)
+	}
+	if !waits(boss) || !waits(noCosts) || waits(own) || waits(noRefund) || waits(helper) {
+		t.Error("BIL-01/S59 only who may close an entry has it as work")
+	}
 	ref := func(staff int64) string {
 		t.Helper()
 		_, body := c.send(t, c.as(staff), "GET", path, "")
@@ -60,6 +68,9 @@ func TestBillQueueThroughHTTP(t *testing.T) {
 		if status, body := c.send(t, one.who, "POST", path+"/close", `{"ref":"`+one.body+`","reason":"สมมติ"}`); status != one.status || !strings.Contains(body, one.want) {
 			t.Errorf("BIL-01/S52 BIL-01/S54 %+v closes %s: %d %s, want %d %s", one.who.who.Actor, one.body, status, body, one.status, one.want)
 		}
+	}
+	if !waits(boss) || waits(noCosts) {
+		t.Error("BIL-01/S59 what is left is about costs")
 	}
 	if _, body := c.send(t, c.as(boss), "GET", path, ""); strings.Contains(body, "MADE-UP-2") || !strings.Contains(body, "MADE-UP-1") {
 		t.Errorf("BIL-01/S51 what is left: %s", body)
