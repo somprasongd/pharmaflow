@@ -8,14 +8,16 @@ import type { KeptBill } from '@/local/bill'
 import type { billStore } from '@/local/bill-store'
 import type { Cart } from '@/local/cart'
 import { openBills, type OpenBill } from '@/local/open-bill'
+import { every } from '@/local/sale-pull'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { codeOf, lot, price, setOf, thing } from '@/samples/sale'
-import { click, find, mount, press, scan, settled, until } from '@/ui/testing'
+import { click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { TillPage } from './till-page'
+import { broughtBack } from './till-words'
 
-/** For the next sale, and once: the page is closed before the store is asked, or after it kept the bill. */
-const crash = vi.hoisted((): { when?: 'before' | 'after' | undefined } => ({}))
+/** For the next sale, and once: the page is closed before the store is asked, or after it kept the bill. lost: no answer comes, and the page goes on. */
+const crash = vi.hoisted((): { when?: 'before' | 'after' | 'lost' | undefined } => ({}))
 vi.mock('@/local/bill-store', async (original) => {
   const real = await original<{ billStore: typeof billStore }>()
   return { ...real, billStore: (opened: Parameters<typeof billStore>[0]) => {
@@ -24,6 +26,7 @@ vi.mock('@/local/bill-store', async (original) => {
       const { when } = crash
       crash.when = undefined
       const sold = when === 'before' ? undefined : await its.sell(sale)
+      if (when === 'lost') throw new Error('made up')
       return when ? new Promise(() => {}) : sold
     } }
   } }
@@ -69,6 +72,7 @@ async function open({ id = 1, isReady = true, bills = openBills() } = {}) {
 const isKept = () => shows(() => expect(leaves()).toBe(true))
 const unsold = 'บิลนี้ค้างจากก่อนปิดหน้า ยังไม่ได้ขาย'
 const isSold = () => shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
+const isOtherwise = () => shows(() => expect(dialog()).toContain('ของในตะกร้ายังไม่ได้ขาย'))
 
 test('OFF-01/S181 the cart is there when the browser is opened again without the net, and is sold with the same keys', async () => {
   const page = await open()
@@ -194,7 +198,7 @@ test('OFF-01/S185 nothing of who takes the drug, of what they answered or of who
   await scan(codeOf(1))
   const its = bills.of(till) as OpenBill
   const secret = 'ข้อความสุขภาพสมมติ'
-  const cart = { ...its.cart, receiver: secret, buyer: secret, isForAnother: true, answers: { ...nothingAsked, allergy: { is: 'told', items: [{ text: secret }] } }, inDate: { by: 1, on: secret, items: [] }, note: secret, lines: its.cart.lines.map((l) => ({ ...l, newLotExpiresOn: secret, reason: secret })) } as unknown as Cart
+  const cart = { ...its.cart, receiver: secret, buyer: secret, isForAnother: true, answers: { ...nothingAsked, allergy: { is: 'told', items: [{ text: secret }] } }, inDate: { by: 1, on: secret, items: [] }, note: secret, discount: { how: { satang: 5, reason: secret }, by: 1, okBy: 1, reason: secret }, seen: its.cart.seen.map((s) => ({ ...s, note: secret, topics: { ...s.topics, note: secret }, product: { ...s.product, note: secret }, units: s.units.map((u) => ({ ...u, note: secret, prices: u.prices.map((x) => ({ ...x, note: secret })) })), lots: s.lots.map((x) => ({ ...x, note: secret })) })), lines: its.cart.lines.map((l) => ({ ...l, given: { how: { off: 1, reason: secret }, by: 1, okBy: 1, reason: secret }, picked: [{ lotId: 1, quantity: 1, note: secret }], newLotExpiresOn: secret, reason: secret })) } as unknown as Cart
   bills.keep(till, { cart, names: new Map([...its.names, [99, secret]]) })
   await until(() => expect(bills.wouldGo()).toBe(false))
   const { carts } = database()
@@ -202,7 +206,7 @@ test('OFF-01/S185 nothing of who takes the drug, of what they answered or of who
   expect(JSON.stringify(row)).not.toContain(secret)
   expect([Object.keys(row!.cart).toSorted(), Object.keys(row!.cart.lines[0]!).toSorted()]).toEqual([['discount', 'id', 'lines', 'seen', 'sellerId', 'version'], ['given', 'newLotExpiresOn', 'picked', 'productId', 'quantity', 'unitId']])
   const next = openBills()
-  await next.bringBack(set(), { unsold: { kind: 'warn', title: '', text: '' }, unsure: { kind: 'warn', title: '', text: '' } })
+  await next.bringBack(set(), broughtBack)
   expect((next.of(till) as OpenBill).cart).toMatchObject({ receiver: null, buyer: null, isForAnother: null, answers: nothingAsked, inDate: null, lines: [{ quantity: 1 }] })
 })
 
@@ -251,7 +255,7 @@ function madeLocks() {
 }
 test('OFF-01/S187 a second tab has a cart of its own, and one that is closed leaves its cart to the next tab', async () => {
   const { closeFirst } = madeLocks()
-  const words = { unsold: { kind: 'warn', title: 'x', text: '' }, unsure: { kind: 'warn', title: 'y', text: '' } } as const
+  const words = { ...broughtBack, unsold: { kind: 'warn', title: 'x', text: '' }, unsure: { kind: 'warn', title: 'y', text: '' } } as const
   const first = await open()
   await scan(codeOf(1))
   await isKept()
@@ -276,7 +280,7 @@ test('OFF-01/S187 without locks the tab that was opened last has the bill, the o
   await isKept()
   const { cart, names: its } = first.bills.of(till) as OpenBill
   const second = openBills()
-  await second.bringBack(set(), { unsold: { kind: 'warn', title: '', text: '' }, unsure: { kind: 'warn', title: '', text: '' } })
+  await second.bringBack(set(), broughtBack)
   expect((second.of(till) as OpenBill).cart.id).toBe(cart.id)
   second.keep(till, { cart: { ...cart }, names: its })
   await scan(codeOf(2))
@@ -325,4 +329,179 @@ test('OFF-01/S188 a cart that cannot be kept is sold all the same, says that it 
   expect([total(), leaves(), reload.mock.calls.length]).toEqual(['180.00', false, 0])
   go = () => {}
   await isKept()
+})
+
+/** It is not written there, as when the disk is full. */
+function fails(...how: ('put' | 'delete' | 'getAll')[]) {
+  const all = how.map((name) => {
+    const real = IDBObjectStore.prototype[name] as (...its: unknown[]) => IDBRequest
+    return vi.spyOn(IDBObjectStore.prototype, name).mockImplementation(function (this: IDBObjectStore, ...its: unknown[]) {
+      if (this.name === 'carts') throw new DOMException('', 'QuotaExceededError')
+      return real.apply(this, its) as never
+    })
+  })
+  return () => { for (const each of all) each.mockRestore() }
+}
+/** Sells this, and the page is closed before anybody sees it. */
+async function sellsUnseen(id: number) {
+  const page = await open()
+  await scan(codeOf(id))
+  await isKept()
+  const before = (await database().bills()).length
+  await press('F4')
+  crash.when = 'after'
+  await press('Enter')
+  await until(async () => expect(await database().bills()).toHaveLength(before + 1))
+  await page.close()
+}
+
+test('OFF-01/S182 each of several bills that nobody saw is told, one after the other', async () => {
+  const { closeFirst } = madeLocks()
+  for (const id of [1, 2]) await sellsUnseen(id)
+  for (const _ of [1, 2]) closeFirst()
+  const nos = (await database().bills()).map((b) => b.no)
+  await open()
+  const told = []
+  for (const _ of nos) {
+    await isSold()
+    told.push(nos.find((no) => dialog().includes(no)))
+    await pass(1_000)
+    await press('Enter')
+  }
+  expect([told.toSorted(), dialog()]).toEqual([nos.toSorted(), ''])
+  await until(async () => expect(await database().carts.count()).toBe(0))
+})
+test('OFF-01/S182 what was sold in the bill before is told again, and nobody is asked to take money for it, as long as it is in the cart', async () => {
+  const page = await open()
+  await scan(codeOf(1))
+  await press('F4')
+  crash.when = 'lost'
+  await press('Enter')
+  await see('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง')
+  await click(button('กลับไปที่บิล'))
+  await scan(codeOf(2))
+  await press('F4')
+  await press('Enter')
+  await isOtherwise()
+  await until(async () => expect(await database().carts.count()).toBe(2))
+  await isKept()
+  await page.close()
+  const [bill] = await database().bills()
+  const next = await open()
+  await isOtherwise()
+  for (const words of ['อย่าเพิ่งรับเงินของในตะกร้า', bill!.no]) expect(dialog()).toContain(words)
+  await pass(1_000)
+  await press('Enter')
+  const isTold = () => { expect([dialog(), total(), text().includes('ให้กดรับเงินที่บิลนี้')]).toEqual(['', '90.00', false]); for (const words of ['เอาออกก่อนรับเงิน', bill!.no, `${names[0]} `]) expect(text()).toContain(words) }
+  isTold()
+  await until(async () => expect(await database().carts.count()).toBe(1))
+  await next.close()
+  const last = await open()
+  isTold()
+  await click(find(`[aria-label^="เอา ${names[0]}"]`))
+  await isKept()
+  await last.close()
+  await open()
+  expect([total(), text().includes(unsold), text().includes('เอาออกก่อนรับเงิน')]).toEqual(['45.00', true, false])
+})
+
+test('OFF-01/S189 what waits comes back when nothing can be written, and it is said when it cannot be read', async () => {
+  await sellsUnseen(1)
+  const [bill] = await database().bills()
+  let works = fails('put')
+  const page = await open()
+  await isSold()
+  expect(dialog()).toContain(bill!.no)
+  await page.close()
+  works()
+  works = fails('getAll')
+  const next = await open()
+  await see('อ่านบิลที่ค้างจากก่อนปิดหน้าไม่ได้')
+  for (const words of [bill!.no, '45.00']) expect(text()).toContain(words)
+  await next.close()
+  works()
+  await open()
+  await isSold()
+})
+test('OFF-01/S189 a cart that comes back while nothing can be written is sold on, and is kept once that works', async () => {
+  const page = await open()
+  await scan(codeOf(1))
+  await isKept()
+  await page.close()
+  const works = fails('put')
+  await open()
+  expect([total(), text().includes(unsold)]).toEqual(['45.00', true])
+  works()
+  await scan(codeOf(1))
+  await isKept()
+  expect((await database().carts.toArray()).map((r) => r.cart.lines[0]!.quantity)).toEqual([2])
+})
+test.each([[true], [false]])('OFF-01/S189 a cart that somebody threw away does not come back when it cannot be deleted. It can be noted: %s', async (canNote) => {
+  const reload = vi.spyOn(location, 'reload').mockImplementation(() => {})
+  const page = await open()
+  await scan(codeOf(1))
+  await isKept()
+  // A page of a newer version takes the store. Here it lets go of it as it was.
+  await act(async () => { const newer = indexedDB.open('pharmaflow', 1000); newer.onupgradeneeded = () => newer.transaction!.abort(); await settled() })
+  await scan(codeOf(1))
+  await see('จบการขายที่หน้านี้ไม่ได้')
+  await click(button('โหลดหน้าใหม่'))
+  if (!canNote) vi.stubGlobal('localStorage', { getItem: () => null, setItem() { throw new DOMException('', 'QuotaExceededError') } })
+  await click(button('ทิ้งของในตะกร้าแล้วโหลดใหม่'))
+  await shows(() => expect([reload.mock.calls.length, dialog().includes('ทิ้งของในตะกร้าไม่ได้')]).toEqual(canNote ? [1, false] : [0, true]))
+  if (!canNote) return
+  await page.close()
+  await open()
+  expect([total(), text().includes(unsold)]).toEqual(['0.00', false])
+  await until(async () => expect(await database().carts.count()).toBe(0))
+})
+
+const before = { installation: 'before', deviceAddedAt: 1 }
+test.each([
+  ['another installation', { installation: 'now' }, false, true], ['another installation, before anybody said which day it is', { installation: 'now' }, false, false],
+  ['a device that was added again', { deviceAddedAt: 2 }, false, true], ['the same', {}, true, true],
+])('OFF-01/S190 a cart that is back with the data of before goes when the next set is of %s', async (_, more, stays, isOpen) => {
+  says(set(4_500, before))
+  const page = await open()
+  await scan(codeOf(1))
+  await isKept()
+  await page.close()
+  let resolve!: (its: Response) => void
+  server.says.mockReturnValue(new Promise<Response>((done) => { resolve = done }))
+  await open({ isReady: false })
+  await pass(5_000)
+  await see('ใช่ไหม')
+  if (isOpen) {
+    await click(button('ใช่ เปิดหน้าขาย'))
+    expect(total()).toBe('45.00')
+  }
+  await act(async () => { resolve(new Response(JSON.stringify(set(4_500, { ...before, ...more })))); await settled() })
+  if (stays) await act(settled)
+  else await see('ของ 1 รายการในบิลเดิมยังไม่ได้ขาย')
+  await shows(async () => expect([total(), text().includes(unsold), await database().carts.count()]).toEqual(stays ? ['45.00', true, 1] : ['0.00', false, 0]))
+})
+test('OFF-01/S190 what was put in on the page itself goes too, and is not kept as of the new installation', async () => {
+  says(set(4_500, before))
+  await open()
+  await scan(codeOf(1))
+  await isKept()
+  says(set(4_500, { installation: 'now' }))
+  await pass(every)
+  await see('ของ 1 รายการในบิลเดิมยังไม่ได้ขาย')
+  await shows(() => expect(total()).toBe('0.00'))
+  await until(async () => expect(await database().carts.count()).toBe(0))
+  await scan(codeOf(2))
+  await isKept()
+  expect((await database().carts.toArray()).map((r) => r.cart.lines.map((l) => l.productId))).toEqual([[2]])
+})
+test('OFF-01/S187 a cart still comes back when somebody signs in as this very device in another tab meanwhile', async () => {
+  const page = await open()
+  await scan(codeOf(1))
+  await isKept()
+  await page.close()
+  const bills = openBills()
+  const coming = bills.bringBack(set(), broughtBack)
+  bills.forget({ gone: null, but: till })
+  await coming
+  expect(bills.now()).toBe('open')
 })

@@ -1,8 +1,8 @@
 import { isOf, soldFrom, type KeptBill } from './bill'
 import { forgetTime } from './clock'
 import { drugStore } from './drug-store'
-import { formKey, isSame, readChange, readSent, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
-import { noteOut, noteServer, originOf, originTables } from './origin'
+import { formKey, isSame, readChange, readSent, tillIn, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
+import { isSameHere, noteOut, noteServer, originOf, originTables, type Here } from './origin'
 import type { Failed, Store } from './store'
 
 // Keeps the data to sell with: all of a set or nothing of it (test/scenarios/OFF-01.md, from S27 on). It asks no server.
@@ -34,6 +34,8 @@ export function saleStore({ db, inOne, watch }: Store) {
   const [rows, products, lots] = [db.table<InfoRow | TillRow | FirstRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
   /** Only these: a bill that was not sent is in another table. carts: what is being sold (cart-store.ts). */
   const mine = [rows, products, lots, db.table('drugs'), db.table('carts')]
+  /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
+  const clearCarts = (set: SetInfo) => db.table<Here>('carts').filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete()
   const bills = db.table<KeptBill, string>('bills')
   const origin = originTables(db)
   const withBills = [...mine, bills, origin.server]
@@ -116,6 +118,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         await lots.bulkAdd(set.lots)
         await noteInfo(set, set.serverTime)
         await noteServer(origin, set, kept?.epoch, asked.outs)
+        await clearCarts(set)
         await settle(asked, set)
         return { is: 'saved' }
       })
@@ -139,6 +142,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         await lots.bulkPut(its.lots)
         await noteInfo(set, is.wholeAt)
         await noteServer(origin, its, kept.epoch, asked.outs)
+        await clearCarts(its)
         await settle(asked, its)
         return { is: 'saved' }
       })
@@ -152,7 +156,8 @@ export function saleStore({ db, inOne, watch }: Store) {
       const kept = await all()
       if (typeof kept === 'string') return { is: kept }
       const sold = await soldFrom(bills, kept.shopId, kept.epoch)
-      return { is: 'ready', ...kept, lots: kept.lots.map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) })) }
+      const from = await originOf(origin)
+      return { is: 'ready', ...kept, ...(from?.installation !== undefined && { installation: from.installation }), ...(from?.deviceAddedAt !== undefined && { deviceAddedAt: from.deviceAddedAt }), lots: kept.lots.map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) })) }
     }),
 
     /** Whenever the set, the drugs or, with the last number, the lots are not the same any more (store.ts). */

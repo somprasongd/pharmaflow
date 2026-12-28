@@ -1,10 +1,11 @@
 import { isOnServer, type Queue } from '@/local/bill-store'
 import type { CartTrouble } from '@/local/cart-store'
 import type { saleClock } from '@/local/clock'
-import type { LeftOut } from '@/local/open-bill'
+import type { LeftOut, Words } from '@/local/open-bill'
 import type { Held } from '@/local/sale-pull'
 import type { Numbers } from '@/local/series-pull'
 import { formatDateTime } from '@/ui/dates'
+import { bahtOf } from '@/ui/money'
 import { UNKNOWN } from '@/ui/unknown'
 
 // What the page to sell on says of the data that it sells from, and of the time (test/scenarios/OFF-01.md, from S57 on).
@@ -104,11 +105,13 @@ export function cartNote(trouble: CartTrouble | null, isStopped: boolean): Told[
 }
 
 /** Beside a bill that a page which was closed left. */
-export const broughtBack = {
+export const broughtBack: Words = {
   unsold: { kind: 'warn', title: 'บิลนี้ค้างจากก่อนปิดหน้า ยังไม่ได้ขาย', text: 'คิดราคาใหม่แล้ว ถ้ารับเงินจากลูกค้าไปแล้ว ให้กดรับเงินที่บิลนี้ · การซักประวัติและการยืนยันก่อนหน้านี้ต้องทำใหม่' },
   unsure: { kind: 'unknown', title: 'บิลนี้ค้างจากก่อนปิดหน้า ไม่รู้ว่าขายแล้วหรือยัง', text: 'บิลที่เก็บไว้ในเครื่องอ่านไม่ได้ ดูก่อนว่ารับเงินจากลูกค้าหรือยัง และแจ้งเจ้าของร้าน' },
-} as const
-export function leftOutWords({ missing, isDiscountGone, others }: LeftOut) {
+  partly: (no, goods) => ({ kind: 'block', title: 'ของบางอย่างในบิลนี้ขายไปแล้ว เอาออกก่อนรับเงิน', text: `${goods.filter(Boolean).join(', ')} ขายไปแล้วในบิล ${no} เทียบจำนวนกับบิลนั้น แล้วรับเงินเฉพาะส่วนที่เหลือ · การซักประวัติและการยืนยันก่อนหน้านี้ต้องทำใหม่` }),
+}
+export function leftOutWords({ missing, isDiscountGone, others, latest }: LeftOut) {
+  if (latest !== undefined) return { title: 'อ่านบิลที่ค้างจากก่อนปิดหน้าไม่ได้', text: `ไม่รู้ว่ามีของที่ยังไม่ได้ขาย หรือบิลที่ขายแล้วแต่ยังไม่มีใครเห็นผลหรือไม่ ${latest ? `บิลล่าสุดที่ขายแล้วในเครื่องนี้คือ ${latest.no} ยอด ${bahtOf(latest.content.total)} ` : ''}ดูก่อนขายของเดิมซ้ำ · โหลดหน้าใหม่เพื่อลองอ่านอีกครั้ง` }
   const title = missing.length ? `ของ ${missing.length.toLocaleString('en-US')} รายการในบิลที่ค้างไว้กลับมาไม่ได้` : isDiscountGone ? 'ส่วนลดของบิลที่ค้างไว้กลับมาไม่ได้' : 'มีบิลค้างจากแท็บที่ปิดไปอีก'
   return { title, text: [missing.length && `${missing.join(', ')} · ดูของในมือแล้วใส่ใหม่`, isDiscountGone && 'ส่วนลดท้ายบิลถูกเอาออก', others && `ยังมีบิลค้างอีก ${others.toLocaleString('en-US')} ใบ เปิดหน้าขายอีกแท็บเพื่อขายต่อ`].filter(Boolean).join(' · ') }
 }

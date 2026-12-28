@@ -137,11 +137,11 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, whyNoPay, onRefused
     return () => removeEventListener('keydown', press)
   }, [])
   const tellLost = useEffectEvent((lines: number, isDoubt: boolean) => (isDoubt ? onGone?.(lines, true) : onGone?.(lines)))
-  const { shopId, deviceId } = set
+  const { shopId, deviceId, installation, deviceAddedAt } = set
   useEffect(() => {
-    const gone = bills.keep({ shopId, deviceId }, { cart, names })
+    const gone = bills.keep({ shopId, deviceId, installation, deviceAddedAt }, { cart, names })
     if (gone.lines) tellLost(gone.lines, gone.isUnsure)
-  }, [bills, shopId, deviceId, cart, names])
+  }, [bills, shopId, deviceId, installation, deviceAddedAt, cart, names])
   const tellLines = useEffectEvent((lines: number) => onLines?.(lines))
   const { length } = cart.lines
   useEffect(() => { tellLines(length); return () => tellLines(0) }, [length])

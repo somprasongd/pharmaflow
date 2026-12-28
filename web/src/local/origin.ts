@@ -28,8 +28,11 @@ export const noteOut = (tables: Tables) =>
   originOf(tables).then((row) => tables.server.put({ ...row, key: 'origin', epoch: row?.epoch ?? null, outs: (row?.outs ?? 0) + 1, isOut: true })).then(() => null)
 
 /** Not when either is not known, as of what was kept before there were these numbers. */
-const isOtherOf = (a: string | undefined, b: string | undefined) => a !== undefined && b !== undefined && a !== b
+const isOtherOf = <T extends string | number>(a: T | undefined, b: T | undefined) => a !== undefined && b !== undefined && a !== b
 type Kept = Pick<KeptBill, 'shopId' | 'deviceId' | 'installation' | 'deviceAddedAt'>
+/** The device that something is of, with what tells it from another one that has the same numbers. */
+export type Here = Kept
+export const isSameHere = (a: Here, b: Here) => isSame(a, b) && !isOtherOf(a.installation, b.installation) && !isOtherOf(a.deviceAddedAt, b.deviceAddedAt)
 /** Somebody installed the program anew since this bill. It is of no use there, and is never sent to it. */
 export const isOfOther = (bill: Kept, from: OriginRow | undefined) => isOtherOf(bill.installation, from?.installation)
 /** Whether a bill with the deviceId of now is of the very device. After a restore another one may have got that number. */

@@ -1,10 +1,10 @@
-import { originOf, originTables, isOfDevice, isOfOther } from './origin'
+import { isOfDevice, isOfOther, isSameHere, originOf, originTables, type Here } from './origin'
 import { isBill, type KeptBill } from './bill'
-import { isObject, isWhole, notAsked, type Cart } from './cart'
+import { isObject, isWhole, notAsked, onlyGiven, onlySeen, type Cart } from './cart'
 import { readCart } from './cart-read'
 import { newKey } from './new-key'
 import type { OpenBill } from './open-bill'
-import { tillIn, type SaleSet, type Till } from './sale-data'
+import { tillIn, type SaleSet } from './sale-data'
 import { isSame, type TillRow } from './sale-store'
 import { openStore, type Failed } from './store'
 
@@ -12,20 +12,27 @@ import { openStore, type Failed } from './store'
 // goes with the data to sell with (belongTo in sale-store.ts). Each row is one bill, and stays until it is over: with a bill of the
 // same id it was sold, and without one it was not.
 
-/** tab: of the page that has it open. at: by the clock of this device. */
-interface Row extends Till { id: string; tab: string; at: number; cart: unknown; names: unknown; installation?: string | undefined; deviceAddedAt?: number | undefined }
+/** tab: of the page that has it open. at: by the clock of this device. after: a bill that was sold before with goods that are still in this one. */
+interface Row extends Here { id: string; tab: string; at: number; cart: unknown; names: unknown; after?: string | undefined }
 /** other_tab: another one has this bill now, which can only be without HTTPS. */
 export type CartTrouble = Failed['because'] | 'other_tab'
-/** What a page that was closed left. sold: not seen by anybody yet. isUnsure: there is a bill of it that nobody can read. others: how many more there are. */
-export interface LeftCarts { sold: { row: Row; bill: KeptBill } | null; open: { row: Row; isUnsure: boolean } | null; others: number }
-const nothing: LeftCarts = { sold: null, open: null, others: 0 }
+/** A bill of a page that was closed, which nobody has seen yet. */
+export interface SoldCart { row: Row; bill: KeptBill }
+/** What a page that was closed left. isUnsure: there is a bill of it that nobody can read. after: see Row. others: how many more there are. */
+export interface LeftCarts { sold: SoldCart[]; open: { row: Row; isUnsure: boolean; after: KeptBill | null } | null; others: number }
+/** Nobody can tell what was left. latest: the last bill that this device sold, when at least that can be read. */
+export interface Unread { is: 'unread'; latest: KeptBill | null }
+
+/** The bills that somebody threw away while they could not be deleted. */
+const thrownKey = 'pharmaflow-cart-thrown'
+const thrown = () => { try { return listOf(JSON.parse(localStorage.getItem(thrownKey) ?? '[]')) } catch { return [] } }
 
 const isDay = (x: unknown) => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x)
 const listOf = (x: unknown) => (Array.isArray(x) ? (x as unknown[]) : [])
 /** Each field is named here, so that a new one is not kept by itself. Never who takes the drug, what they answered, or that somebody confirmed anything (ADR 0039). */
 const formOf = ({ version, id, sellerId, lines, discount, seen }: Cart) => ({
-  version, id, sellerId, discount, seen,
-  lines: lines.map(({ productId, unitId, quantity, given, picked, newLotExpiresOn }) => ({ productId, unitId, quantity, given, picked, newLotExpiresOn: isDay(newLotExpiresOn) ? newLotExpiresOn : null })),
+  version, id, sellerId, discount: onlyGiven(discount), seen: seen.map(onlySeen),
+  lines: lines.map(({ productId, unitId, quantity, given, picked, newLotExpiresOn }) => ({ productId, unitId, quantity, given: onlyGiven(given), picked: picked && picked.map((p) => ({ lotId: p.lotId, quantity: p.quantity })), newLotExpiresOn: isDay(newLotExpiresOn) ? newLotExpiresOn : null })),
 })
 
 /** What can be sold on. missing: lines that did not come back, by the name of the product. products: null when it does not matter what the device has now. */
@@ -77,6 +84,9 @@ export function cartKeeper(tell: () => void) {
   function next(act: () => Promise<void>) { last = last.then(act).catch(() => { /* Then it is not in kept. */ }) }
   /** What is kept of each bill of this page. */
   const kept = new Map<string, Cart>()
+  /** The tab that is still in the row of a bill, when this page took it over and could not write that. */
+  const claimed = new Map<string, string>()
+  const isMine = (r: Row) => r.tab === tab || claimed.get(r.id) === r.tab
   let wanted: OpenBill | null = null
   let trouble: CartTrouble | null = null
 
@@ -89,9 +99,29 @@ export function cartKeeper(tell: () => void) {
     return gone
   }
 
+  /** Somebody saw what came of this bill. Without an id: all of this page that was not sold is over. False: it is still there. */
+  async function drop(id?: string) {
+    if (!its) return true
+    const { inOne, carts, bills } = its
+    if (id === undefined) wanted = null
+    let isGone = false
+    next(async () => {
+      const done = await inOne('rw', [carts, bills], async () => {
+        const mine = (await carts.toArray()).filter((r) => isMine(r) && (id === undefined || r.id === id))
+        await (id === undefined ? clear(mine) : carts.bulkDelete(mine.map((r) => r.id)))
+      })
+      isGone = !done
+      if (id === undefined) kept.clear()
+      else kept.delete(id)
+      tell()
+    })
+    await last
+    return isGone
+  }
+
   return {
     /** Nobody waits for it. Of several that come while one is written only the last counts. */
-    keep({ shopId, deviceId }: Till, open: OpenBill) {
+    keep({ shopId, deviceId, installation, deviceAddedAt }: Here, open: OpenBill, after?: string) {
       wanted = open
       next(async () => {
         if (wanted !== open) return
@@ -99,12 +129,13 @@ export function cartKeeper(tell: () => void) {
         const { inOne, carts, bills, sale, origin } = use()
         await hold()
         const done = await inOne('rw', [carts, bills, sale, origin.server], async () => {
-          if (!isSame(await sale.get('till'), { shopId, deviceId })) return 'other_till' as const
+          const [here, from] = [{ shopId, deviceId, installation, deviceAddedAt }, await originOf(origin)]
+          // A set of another installation came since, and this page still has the one before.
+          if (!isSame(await sale.get('till'), here) || isOfOther(here, from) || !isOfDevice(here, from)) return 'other_till' as const
           const all = await carts.toArray()
-          if (all.some((r) => r.id === cart.id && r.tab !== tab)) return 'other_tab' as const
-          const gone = await clear(all.filter((r) => r.tab === tab && (r.id !== cart.id || !cart.lines.length)))
-          const from = await originOf(origin)
-          if (cart.lines.length) await carts.put({ id: cart.id, shopId, deviceId, tab, at: Date.now(), cart: formOf(cart), names: cart.lines.flatMap(({ productId }) => { const name = names.get(productId); return name === undefined ? [] : [[productId, name]] }), installation: from?.installation, deviceAddedAt: from?.deviceAddedAt })
+          if (all.some((r) => r.id === cart.id && !isMine(r))) return 'other_tab' as const
+          const gone = await clear(all.filter((r) => isMine(r) && (r.id !== cart.id || !cart.lines.length)))
+          if (cart.lines.length) await carts.put({ ...here, id: cart.id, tab, after, at: Date.now(), cart: formOf(cart), names: cart.lines.flatMap(({ productId }) => { const name = names.get(productId); return name === undefined ? [] : [[productId, name]] }) })
           return gone
         })
         const isDone = Array.isArray(done)
@@ -113,47 +144,53 @@ export function cartKeeper(tell: () => void) {
         tell()
       })
     },
-    /** Somebody saw what came of this bill. Without an id: all of this page that was not sold is over. */
-    drop(id?: string) {
-      if (!its) return
-      const { inOne, carts, bills } = its
-      if (id === undefined) wanted = null
-      next(async () => {
-        await inOne('rw', [carts, bills], async () => {
-          const mine = (await carts.toArray()).filter((r) => r.tab === tab && (id === undefined || r.id === id))
-          await (id === undefined ? clear(mine) : carts.bulkDelete(mine.map((r) => r.id)))
-        })
-        if (id === undefined) kept.clear()
-        else kept.delete(id)
-        tell()
-      })
+    drop,
+    /** This bill never comes back, also when it cannot be deleted now. False: it may. */
+    async throwAway(id: string) {
+      try { localStorage.setItem(thrownKey, JSON.stringify([...thrown(), ...kept.keys(), id])) } catch { return drop() }
+      void drop()
+      return true
     },
     /** What a page left that is not open any more. It is of this one from now on. */
-    async open(who: Till): Promise<LeftCarts> {
+    async open(who: Here): Promise<LeftCarts | Unread> {
       await hold()
       const { inOne, carts, bills, origin } = use()
       const before = await inOne('r', [carts], () => carts.toArray())
-      if ('is' in before) return nothing
-      const others = await openTabs()
+      const [others, away] = [await openTabs(), thrown()]
       // Only of these: one that is not among them came since.
-      const closed = new Set(before.flatMap((r) => (others.has(nameOf(r.tab)) ? [] : [r.tab])))
-      const done = await inOne('rw', [carts, bills, origin.server], async (): Promise<LeftCarts> => {
+      const closed = new Set('is' in before ? [] : before.flatMap((r) => (others.has(nameOf(r.tab)) ? [] : [r.tab])))
+      const look = (canWrite: boolean) => inOne(canWrite ? 'rw' : 'r', [carts, bills, origin.server], async () => {
         const [from, all] = [await originOf(origin), (await carts.toArray()).filter((r) => closed.has(r.tab))]
         // Whose it was cannot be read: it is of this one, or it would have gone with the data of the other.
         const here = all.filter((r) => !tillIn(r) || isSame(r, who)).toSorted((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))
         const strange = here.filter((r) => tillIn(r) && (isOfOther(r, from) || !isOfDevice(r, from)))
-        await carts.bulkDelete(strange.map(({ id }) => id))
-        const rows = here.filter((r) => !strange.includes(r))
-        const sales: unknown[] = await bills.bulkGet(rows.map(({ id }) => id))
-        const [sold, open] = [sales.findIndex(isBill), sales.findIndex((bill) => !isBill(bill))]
-        const mine = [sold, open].flatMap((i) => rows[i] ?? [])
-        await carts.bulkPut(mine.map((r) => ({ ...r, tab })))
-        return { sold: sold < 0 ? null : { row: rows[sold]!, bill: sales[sold] as KeptBill }, open: open < 0 ? null : { row: rows[open]!, isUnsure: sales[open] !== undefined }, others: Math.max(0, sales.filter((bill) => !isBill(bill)).length - 1) }
+        const ours = here.filter((r) => !strange.includes(r) && (!tillIn(r) || isSameHere(r, who)))
+        const sales: unknown[] = await bills.bulkGet(ours.map(({ id }) => id))
+        const sold = ours.flatMap((row, i): SoldCart[] => { const bill = sales[i]; return isBill(bill) ? [{ row, bill }] : [] })
+        const unsold = ours.flatMap((row, i) => (isBill(sales[i]) ? [] : [{ row, isUnsure: sales[i] !== undefined }]))
+        const [open] = unsold.filter(({ row }) => !away.includes(row.id))
+        const after = typeof open?.row.after === 'string' ? await bills.get(open.row.after) : undefined
+        const mine = [...sold, ...(open ? [open] : [])].map(({ row }) => row)
+        const gone = unsold.filter(({ row }) => away.includes(row.id))
+        if (canWrite) {
+          await carts.bulkDelete([...strange, ...gone.map(({ row }) => row)].map(({ id }) => id))
+          await carts.bulkPut(mine.map((r) => ({ ...r, tab })))
+        }
+        return { mine, left: { sold, open: open ? { ...open, after: isBill(after) ? after : null } : null, others: Math.max(0, unsold.length - gone.length - 1) } }
       })
-      if ('is' in done) return nothing
+      const written = 'is' in before ? before : await look(true)
+      // On a full disk what is there can still be read, and somebody has to see it.
+      const done = 'is' in before || !('is' in written) ? written : await look(false)
+      if ('is' in done) {
+        const all = await inOne('r', [bills], () => bills.toArray())
+        const [latest = null] = 'is' in all ? [] : all.filter((b) => isBill(b) && isSameHere(b, who)).toSorted((a, b) => Date.parse(b.content.soldAt) - Date.parse(a.content.soldAt))
+        return { is: 'unread', latest }
+      }
+      if ('is' in written) for (const { id, tab: ofWhom } of done.mine) claimed.set(id, ofWhom)
+      else if (away.length) try { localStorage.setItem(thrownKey, JSON.stringify(thrown().filter((id) => !away.includes(id)))) } catch { /* No other bill has that id. */ }
       // It is not told once more to this page, and closing it loses nothing.
-      if (done.sold) kept.set(done.sold.bill.id, {} as Cart)
-      return done
+      for (const { bill } of done.left.sold) kept.set(bill.id, {} as Cart)
+      return done.left
     },
     /** Also when it changed since, as what was sold is in the bill. */
     has: (id: string) => kept.has(id),

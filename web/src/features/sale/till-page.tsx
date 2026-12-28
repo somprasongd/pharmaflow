@@ -6,6 +6,8 @@ import { billStore, type Queue, type Sale, type Sold } from '@/local/bill-store'
 import { saleClock, thaiDay } from '@/local/clock'
 import { newKey } from '@/local/new-key'
 import { openBills, type OpenBills } from '@/local/open-bill'
+import { isSameHere, type Here } from '@/local/origin'
+import { isSame } from '@/local/sale-data'
 import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore } from '@/local/sale-store'
 import { keepSeries, type Numbers } from '@/local/series-pull'
@@ -67,7 +69,8 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
 
 /** With something in the cart that is not kept on this device, whoever presses is asked first, and the browser asks before it loads or closes the page for another reason. */
 function useReload(lines: number, bills: OpenBills) {
-  const [isAsking, setAsking] = useState(false)
+  /** stuck: what is in the cart could not be thrown away. */
+  const [isAsking, setAsking] = useState<boolean | 'stuck'>(false)
   // Or it would open by itself with the next bill.
   if (isAsking && !lines) setAsking(false)
   const isSure = useRef(false)
@@ -77,7 +80,7 @@ function useReload(lines: number, bills: OpenBills) {
     addEventListener('beforeunload', stop)
     return () => removeEventListener('beforeunload', stop)
   }, [lines, bills])
-  const dialog = isAsking && <ConfirmDialog title="โหลดหน้าใหม่แล้วของในตะกร้าจะหาย" description={bills.isOpenUnsure() ? `ไม่รู้ว่าของ ${lines.toLocaleString('en-US')} รายการในตะกร้าขายแล้วหรือยัง ดูผลของการรับเงินก่อน` : `มีของ ${lines.toLocaleString('en-US')} รายการที่ยังไม่ได้ขาย จดไว้ก่อน แล้วใส่ใหม่หลังโหลดเสร็จ`} confirm="ทิ้งของในตะกร้าแล้วโหลดใหม่" cancel="กลับไปที่ตะกร้า" onConfirm={() => { isSure.current = true; bills.clear(); location.reload() }} onCancel={() => setAsking(false)} />
+  const dialog = isAsking && <ConfirmDialog title={isAsking === 'stuck' ? 'ทิ้งของในตะกร้าไม่ได้ จึงยังไม่โหลดหน้าใหม่' : 'โหลดหน้าใหม่แล้วของในตะกร้าจะหาย'} description={isAsking === 'stuck' ? 'ลองอีกครั้ง ถ้ายังไม่ได้ ปิดหน้านี้แล้วเปิดใหม่ ของที่เก็บไว้อาจกลับมา เทียบกับของในมือก่อนใส่เพิ่ม' : bills.isOpenUnsure() ? `ไม่รู้ว่าของ ${lines.toLocaleString('en-US')} รายการในตะกร้าขายแล้วหรือยัง ดูผลของการรับเงินก่อน` : `มีของ ${lines.toLocaleString('en-US')} รายการที่ยังไม่ได้ขาย จดไว้ก่อน แล้วใส่ใหม่หลังโหลดเสร็จ`} confirm="ทิ้งของในตะกร้าแล้วโหลดใหม่" cancel="กลับไปที่ตะกร้า" onConfirm={async () => { if (!(await bills.throwAway())) return setAsking('stuck'); isSure.current = true; location.reload() }} onCancel={() => setAsking(false)} />
   return { reload: () => { if (lines && bills.wouldGo()) setAsking(true); else location.reload() }, dialog }
 }
 
@@ -130,14 +133,21 @@ function Till({ shopId, deviceCode, staff = nobody, onNumbers, onAsk, onGone, bi
   const { held, queue, numbers, sell, find, clock, isHeard, isLate, look } = useSaleData(shopId, deviceCode, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
+  // Only once a bill is kept, or what waits in the cart would lose its number.
+  const [billId, setBillId] = useState(newKey)
+  // Another installation may give this device the same numbers, and then nothing of the page before goes on (OFF-01/S190).
+  const [era, setEra] = useState<{ n: number; set: Here | null }>({ n: 0, set: null })
+  if (set && (!era.set || !isSame(era.set, set) || era.set.installation !== set.installation || era.set.deviceAddedAt !== set.deviceAddedAt)) {
+    const isOther = !!era.set && !isSameHere(era.set, set)
+    setEra({ n: isOther ? era.n + 1 : era.n, set })
+    if (isOther) setBillId(newKey())
+  }
   const isBrought = useSyncExternalStore(bills.watch, () => !!set && bills.isBrought(set))
   useEffect(() => { if (set && !isBrought) void bills.bringBack(set, broughtBack) }, [set, isBrought, bills])
   const trouble = useSyncExternalStore(bills.watch, bills.whyNotKept)
   const [lines, setLines] = useState(0)
   const { reload, dialog } = useReload(lines, bills)
   const shop = useMemo(() => shopWith(staff), [staff])
-  // Only once a bill is kept, or what waits in the cart would lose its number.
-  const [billId, setBillId] = useState(newKey)
   const { onPay, ...payment } = usePayment({ sell, bills, isOver: !set || held.pull?.is === 'revoked' || numbers.ask?.is === 'revoked', onKept: () => setBillId(newKey()) })
   async function lookFor(id: string, isHere: () => boolean) {
     const bill = await find(set!, id)
@@ -164,7 +174,7 @@ function Till({ shopId, deviceCode, staff = nobody, onNumbers, onAsk, onGone, bi
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
-          : !isBrought ? null : mayOpen ? <SalePage key={set.deviceId} {...sale} bills={bills} billId={billId} onPay={(bill) => { setRefused(false); return onPay(bill) }} onUnsure={lookFor} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
+          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} bills={bills} billId={billId} onPay={(bill) => { setRefused(false); return onPay(bill) }} onUnsure={lookFor} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(day) => { if (isDay(clock.peek(), day, set.serverTime)) setSure(true); else look() }} />}
       </div>
       {dialog}

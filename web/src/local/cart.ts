@@ -273,13 +273,20 @@ export const unitFields = namesOf<UnitForSale>({ id: true, name: true, factor: t
 const lotFields = namesOf<LotInShop>({ id: true, productId: true, expiresOn: true, sellable: true, quarantined: true, toDestroy: true })
 const pick = <T>(from: T, fields: readonly (keyof T)[]) => Object.fromEntries(fields.map((name) => [name, from[name]])) as T
 
+const onlyUnits = (units: readonly UnitForSale[]) => units.map((u) => ({ ...pick(u, unitFields), prices: Array.isArray(u.prices) ? (u.prices as ShopPrice[]).map((p) => (isObject(p) ? pick(p, priceFields) : p)) : u.prices }))
+/** With the fields that are named here and no others, for what is kept on the disk. */
+export const onlySeen = ({ productId, at, today, topics: its, product, units, lots }: Seen): Seen =>
+  ({ productId, at, today, topics: pick(its, topicNames), product: pick(product, productFields), units: onlyUnits(units), lots: lots.map((l) => (isObject(l) ? pick(l, lotFields) : l)) })
+const hows = new Set(['price', 'share', 'off', 'satang'])
+export const onlyGiven = <How extends object>(given: Given<How> | null): Given<How> | null => given && { how: Object.fromEntries(Object.entries(given.how).filter(([name]) => hows.has(name))) as How, by: given.by, okBy: given.okBy }
+
 /** undefined: this device does not have it any more, or not in a form that can be read. */
 export function lookAt(around: Around, productId: number): Seen | undefined {
   const its = around.products.get(productId)
   if (!isObject(its) || !isObject(its.product) || !Array.isArray(its.units) || !its.units.every(isObject)) return undefined
   return {
     productId, at: around.at, today: around.today, topics: pick(around, topicNames) as Seen['topics'], product: pick(its.product as unknown as ProductToSell, productFields),
-    units: (its.units as unknown as UnitForSale[]).map((u) => ({ ...pick(u, unitFields), prices: Array.isArray(u.prices) ? (u.prices as ShopPrice[]).map((p) => (isObject(p) ? pick(p, priceFields) : p)) : u.prices })),
+    units: onlyUnits(its.units as unknown as UnitForSale[]),
     lots: Array.isArray(around.lots) ? lotsFor(around.lots, new Set([productId])) : [], // the gates say that the list is wrong
   }
 }
