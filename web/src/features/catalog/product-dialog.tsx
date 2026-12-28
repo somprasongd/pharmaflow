@@ -210,7 +210,10 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
   const notConfirmed = !isWaiting && isKnown && !product.checkedAt && whyNotConfirmed(product)
   const unitAsk = asking && isUnitAsk(asking) ? asking : undefined
   const loading = 'กำลังโหลดค่าตอนนี้…'
-  const pictureId = (product ?? row).pictureId ?? 0
+  // Without the right there is only the list. What was loaded before that may be newer than a row that is not in it.
+  const lastSeen = product ?? (isCurrent ? row : data ?? row)
+  const pictureId = lastSeen.pictureId ?? (product || isCurrent || data ? 0 : undefined)
+  const pictureNote = product || (isFetching && !isReader) ? undefined : data?.pictureToCheck ? 'รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง' : 'ไม่ทราบว่ามีคนดูรูปนี้หลังแก้ชื่อหรือความแรงแล้วหรือยัง เทียบกับชื่อและความแรงก่อน'
   const mustSeePicture = !!product?.pictureToCheck && !isBusy && !isLooking
   const picture = (
     <ProductPicture
@@ -221,8 +224,9 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
       onStart={startPicture}
       onNoRight={() => setOutcome({ isUnsure: false, noRight: true, verb: 'บันทึก', title: 'รูปสินค้ายังไม่เปลี่ยน สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนไปก่อน' })}
       onReload={async () => { const seen = await look(); return seen && (seen.pictureId ?? 0) }}
-      onKeep={product?.pictureToCheck ? () => keepPicture(product, pictureId) : undefined}
+      onKeep={product?.pictureToCheck ? () => keepPicture(product, product.pictureId ?? 0) : undefined}
       isKeeping={isBusy || isSending}
+      note={pictureNote}
     />
   )
   return (
