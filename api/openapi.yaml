@@ -1843,18 +1843,18 @@ paths:
       x-permission: sell
       summary: The bills of this shop, the newest first
       description: >-
-        What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. The dates always have a limit, and the answer says which they are, so tell the person
-        that older bills are not looked for. Who sees only their own bills gets those that they sold, and no sign that there are others. Who may not see costs gets no sign of the
-        reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
+        What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person
+        that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue
+        (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
       parameters:
-        - { name: from, in: query, schema: { type: string, maxLength: 10 }, description: "The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to" }
+        - { name: from, in: query, schema: { type: string, maxLength: 10 }, description: "The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to. With no and neither from nor to: every day" }
         - { name: to, in: query, schema: { type: string, maxLength: 10 }, description: "The last day. Without it: today. 422 when there are more than 366 days" }
         - { name: no, in: query, schema: { type: string, maxLength: 100 }, description: "The number of the bill, or the end of it. Capital letters make no difference" }
         - { name: method, in: query, schema: { $ref: "#/components/schemas/BillPayMethod" }, description: All or a part of it was paid so }
         - { name: deviceId, in: query, schema: { type: integer, format: int64 } }
         - { name: sellerId, in: query, schema: { type: integer, format: int64 } }
-        - { name: waiting, in: query, schema: { type: boolean }, description: "true: only those that people have to look at. false: only the others" }
-        - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before, with the same filters and with from and to of that answer" }
+        - { name: waiting, in: query, schema: { type: boolean }, description: "true: only those that people have to look at. false: only the others. 403 without the right refund, whatever it is" }
+        - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before, with the same filters and with from and to of that answer, if it has them" }
       responses:
         "200":
           description: Up to 50
@@ -2309,16 +2309,16 @@ components:
       x-enum-varnames: [PaidCash, PaidPromptpay, PaidTransfer, PaidCard, PaidOtherWay]
     BillPage:
       type: object
-      required: [bills, from, to]
+      required: [bills]
       properties:
         bills: { type: array, items: { $ref: "#/components/schemas/BillInList" } }
-        from: { type: string, description: "The first day that was looked at, such as 2026-12-31" }
+        from: { type: string, description: "The first day that was looked at, such as 2026-12-31. Not there, as to: every day was" }
         to: { type: string, description: The last day }
         next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
     BillInList:
       type: object
       description: "Null is not known. The names are as in BillQueueEntry"
-      required: [billId, no, series, listedAt, soldAt, receivedAt, deviceId, deviceName, sellerId, sellerName, totalSatang, serverTotalSatang, itemCount, methods, isWaiting]
+      required: [billId, no, series, listedAt, soldAt, receivedAt, deviceId, deviceName, sellerId, sellerName, totalSatang, itemCount, methods]
       properties:
         billId: { type: integer, format: int64 }
         no: { type: [string, "null"] }
@@ -2331,24 +2331,30 @@ components:
         sellerId: { type: [integer, "null"], format: int64, description: As the device said }
         sellerName: { type: [string, "null"], description: "Null also when nobody with this number ever had a role in this shop" }
         totalSatang: { type: [integer, "null"], format: int64, description: What the device says that the bill comes to }
-        serverTotalSatang: { type: [integer, "null"], format: int64, description: "What the server made of it when it came. Null also for a bill from before the server kept this" }
         itemCount: { type: integer, format: int64, description: How many lines it has }
         methods: { type: array, items: { type: [string, "null"] }, description: "Each way that it was paid, once, as in BillPayMethod. A null in it: a way that is not known. Empty: it does not say that anything was paid" }
+        check: { $ref: "#/components/schemas/BillCheck" }
+    BillCheck:
+      type: object
+      description: "Only there for who may open the queue (refund). Not there: this person is not told, so do not say that nothing waits"
+      required: [serverTotalSatang, isWaiting]
+      properties:
+        serverTotalSatang: { type: [integer, "null"], format: int64, description: "What the server made of it when it came. Null also for a bill from before the server kept this" }
         isWaiting: { type: boolean, description: People have to look at it. getBill says why }
     BillDetails:
       type: object
-      required: [bill, roundingSatang, lines, payments, reasons]
+      required: [bill, roundingSatang, lines, payments]
       properties:
         bill: { $ref: "#/components/schemas/BillInList" }
         roundingSatang: { type: [integer, "null"], format: int64, description: "What the payments make more than totalSatang: below 0 when it was rounded down. Null: the bill does not say" }
         lines: { type: array, items: { $ref: "#/components/schemas/BillLine" } }
         costs: { type: array, items: { type: [string, "null"] }, description: "Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. Not there without the right to see costs" }
         payments: { type: array, items: { $ref: "#/components/schemas/BillPayment" } }
-        reasons: { type: array, items: { $ref: "#/components/schemas/BillQueueReason" }, description: "All that people have to look at, first of the whole bill. Empty: isWaiting is false. Also other_content and other_fields: something else came as the same bill" }
+        reasons: { type: array, items: { $ref: "#/components/schemas/BillQueueReason" }, description: "All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill" }
     BillLine:
       type: object
       description: "Null: not known"
-      required: [line, name, unitName, qty, qtyBase, setPriceSatang, totalSatang, discountSatang, serverTotalSatang, serverDiscountSatang, lots]
+      required: [line, name, unitName, qty, qtyBase, setPriceSatang, totalSatang, discountSatang, lots]
       properties:
         line: { type: integer, format: int32 }
         name: { type: string, description: As it was printed }
@@ -2358,9 +2364,15 @@ components:
         setPriceSatang: { type: [integer, "null"], format: int64, description: "The price that somebody set for one of the unit. Null: nobody did, or it is not known. Otherwise the price is what totalSatang is for qty" }
         totalSatang: { type: [integer, "null"], format: int64, description: "As the device said, before the discount of the bill" }
         discountSatang: { type: [integer, "null"], format: int64, description: "As the device said, its part of the discount of the bill" }
+        check: { $ref: "#/components/schemas/BillLineCheck" }
+        lots: { type: array, items: { $ref: "#/components/schemas/BillLot" }, description: "What it took from the stock. Together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known" }
+    BillLineCheck:
+      type: object
+      description: "As the server made it. Not there: as in BillCheck"
+      required: [serverTotalSatang, serverDiscountSatang]
+      properties:
         serverTotalSatang: { type: [integer, "null"], format: int64 }
         serverDiscountSatang: { type: [integer, "null"], format: int64 }
-        lots: { type: array, items: { $ref: "#/components/schemas/BillLot" }, description: "What it took from the stock. Together less than qtyBase: the stock had too few when the bill came" }
     BillLot:
       type: object
       required: [lotId, lotNo, expiresOn, isCorrected, qty]

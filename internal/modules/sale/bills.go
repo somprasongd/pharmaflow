@@ -28,12 +28,13 @@ var (
 	thai       = time.FixedZone("", 7*60*60)
 	billPages  = regexp.MustCompile(`^([0-9]{1,16})\.([0-9]{1,18})$`) // the moment and the number of the last bill before it
 	errNoBill  = problem.New(problem.NotFound, "not_found", "ไม่พบบิลนี้")
+	everyDay   = [2]pgtype.Timestamptz{{InfinityModifier: pgtype.NegativeInfinity, Valid: true}, {InfinityModifier: pgtype.Infinity, Valid: true}}
 	errBadPage = problem.Wrong(problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
 )
 
 func viewerOf(ctx context.Context) viewer {
 	who := org.CallerOf(ctx)
-	return viewer{who.Actor, who.May(org.ViewCost), who.OwnBillsOnly}
+	return viewer{who.Actor, who.May(org.ViewCost), who.OwnBillsOnly, who.May(org.Refund)}
 }
 
 func (h handlers) ListBills(ctx context.Context, r saleapi.ListBillsRequestObject) (saleapi.ListBillsResponseObject, error) {
@@ -63,12 +64,10 @@ func (who viewer) asks() saledb.ListBillsParams {
 
 // bills reads one page of the bills in the shop of who. now is when they ask.
 func (s *Service) bills(ctx context.Context, who viewer, now time.Time, p saleapi.ListBillsParams) (out saleapi.BillPage, err error) {
-	first, last, err := daysOf(now, typed(p.From), typed(p.To))
-	if err != nil {
-		return out, err
+	if p.Waiting != nil && !who.seesQueue {
+		return out, org.ErrForbidden // whatever it would find
 	}
 	ask := who.asks()
-	ask.Since, ask.Until = pgtype.Timestamptz{Time: first, Valid: true}, pgtype.Timestamptz{Time: last.AddDate(0, 0, 1), Valid: true}
 	ask.No, ask.Seller, ask.Device, ask.Waiting, ask.Most = typed(p.No), p.SellerId, p.DeviceId, p.Waiting, onPage+1
 	if p.Method != nil {
 		if !p.Method.Valid() {
@@ -85,9 +84,18 @@ func (s *Service) bills(ctx context.Context, who viewer, now time.Time, p saleap
 		ask.BeforeID, _ = strconv.ParseInt(at[2], 10, 64)
 		ask.Before = pgtype.Timestamptz{Time: time.UnixMicro(micro), Valid: true}
 	}
-	out.From, out.To = first.Format(time.DateOnly), last.Format(time.DateOnly)
+	if from, to := typed(p.From), typed(p.To); ask.No != nil && from == nil && to == nil { // the customer has an old receipt
+		ask.Since, ask.Until = everyDay[0], everyDay[1]
+	} else {
+		first, last, err := daysOf(now, from, to)
+		if err != nil {
+			return out, err
+		}
+		ask.Since, ask.Until = pgtype.Timestamptz{Time: first, Valid: true}, pgtype.Timestamptz{Time: last.AddDate(0, 0, 1), Valid: true}
+		out.From, out.To = new(first.Format(time.DateOnly)), new(last.Format(time.DateOnly))
+	}
 	err = s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
-		out.Bills, _, err = listBills(ctx, r, ask)
+		out.Bills, _, err = listBills(ctx, r, ask, who.seesQueue)
 		if len(out.Bills) > onPage {
 			out.Bills = out.Bills[:onPage]
 			out.Next = new(fmt.Sprintf("%d.%d", out.Bills[onPage-1].ListedAt.UnixMicro(), out.Bills[onPage-1].BillId))
@@ -98,7 +106,7 @@ func (s *Service) bills(ctx context.Context, who viewer, now time.Time, p saleap
 }
 
 // listBills gives the bills as a list shows them, and what each was rounded by.
-func listBills(ctx context.Context, r db.Reader, ask saledb.ListBillsParams) (all []saleapi.BillInList, roundings []*int64, err error) {
+func listBills(ctx context.Context, r db.Reader, ask saledb.ListBillsParams, seesQueue bool) (all []saleapi.BillInList, roundings []*int64, err error) {
 	if err := db.PlanEachTime(ctx, r); err != nil {
 		return nil, nil, err
 	}
@@ -113,7 +121,10 @@ func listBills(ctx context.Context, r db.Reader, ask saledb.ListBillsParams) (al
 	all, sellers := make([]saleapi.BillInList, len(rows)), map[*int64]**string{}
 	for i, b := range rows {
 		all[i] = saleapi.BillInList{BillId: b.ID, No: orNull(b.BillNo), Series: orNull(b.Series), ListedAt: b.ListedAt.Time, SoldAt: when(b.SoldAt), ReceivedAt: b.CreatedAt.Time, DeviceId: b.DeviceID, DeviceName: devices[b.DeviceID],
-			SellerId: b.SellerID, TotalSatang: b.Total, ServerTotalSatang: b.ServerTotal, ItemCount: b.Items, Methods: make([]*string, len(b.Methods)), IsWaiting: b.IsWaiting}
+			SellerId: b.SellerID, TotalSatang: b.Total, ItemCount: b.Items, Methods: make([]*string, len(b.Methods))}
+		if seesQueue {
+			all[i].Check = &saleapi.BillCheck{ServerTotalSatang: b.ServerTotal, IsWaiting: b.IsWaiting}
+		}
 		for k, method := range b.Methods {
 			all[i].Methods[k] = orNull(method)
 		}
@@ -143,22 +154,26 @@ func nameEach(ctx context.Context, r db.Reader, places map[*int64]**string) erro
 func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.BillDetails, err error) {
 	ask := who.asks()
 	ask.Bill, ask.Most = &id, 1
-	ask.Since, ask.Until = pgtype.Timestamptz{InfinityModifier: pgtype.NegativeInfinity, Valid: true}, pgtype.Timestamptz{InfinityModifier: pgtype.Infinity, Valid: true}
+	ask.Since, ask.Until = everyDay[0], everyDay[1]
 	err = s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
-		found, roundings, err := listBills(ctx, r, ask)
+		found, roundings, err := listBills(ctx, r, ask, who.seesQueue)
 		if err != nil {
 			return err
 		} else if len(found) == 0 {
 			return errNoBill
 		}
-		out = saleapi.BillDetails{Bill: found[0], RoundingSatang: roundings[0], Reasons: []saleapi.BillQueueReason{}}
+		out = saleapi.BillDetails{Bill: found[0], RoundingSatang: roundings[0]}
 		q := saledb.New(r)
-		reasons, err := q.BillReasons(ctx, saledb.BillReasonsParams{Shop: who.Shop, Sale: id, Hidden: ask.Hidden})
-		if err != nil {
-			return err
-		}
-		for _, c := range reasons {
-			out.Reasons = append(out.Reasons, saleapi.BillQueueReason{Line: c.Position, Why: c.Why})
+		if who.seesQueue {
+			reasons, err := q.BillReasons(ctx, saledb.BillReasonsParams{Shop: who.Shop, Sale: id, Hidden: ask.Hidden})
+			if err != nil {
+				return err
+			}
+			all := make([]saleapi.BillQueueReason, len(reasons))
+			for i, c := range reasons {
+				all[i] = saleapi.BillQueueReason{Line: c.Position, Why: c.Why}
+			}
+			out.Reasons = &all
 		}
 		paid, err := q.BillPayments(ctx, saledb.BillPaymentsParams{Shop: who.Shop, Sale: id})
 		if err != nil {
@@ -184,13 +199,13 @@ func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.B
 			}
 			out.Costs = &all
 		}
-		out.Lines, err = linesOf(ctx, r, id)
+		out.Lines, err = linesOf(ctx, r, id, who.seesQueue)
 		return err
 	})
 	return out, err
 }
 
-func linesOf(ctx context.Context, r db.Reader, bill int64) ([]saleapi.BillLine, error) {
+func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) ([]saleapi.BillLine, error) {
 	q, shop := saledb.New(r), r.Actor().Shop
 	rows, err := q.BillLines(ctx, saledb.BillLinesParams{Shop: shop, Sale: bill})
 	if err != nil {
@@ -211,7 +226,10 @@ func linesOf(ctx context.Context, r db.Reader, bill int64) ([]saleapi.BillLine, 
 		if i == 0 && json.Unmarshal(l.Content, &said) != nil {
 			said.Lines = nil
 		}
-		all[i] = saleapi.BillLine{Line: l.Position, Name: l.PrintedName, UnitName: l.UnitName, Qty: l.Qty, QtyBase: l.QtyBase, TotalSatang: l.Total, DiscountSatang: l.Discount, ServerTotalSatang: l.ServerTotal, ServerDiscountSatang: l.ServerDiscount, Lots: []saleapi.BillLot{}}
+		all[i] = saleapi.BillLine{Line: l.Position, Name: l.PrintedName, UnitName: l.UnitName, Qty: l.Qty, QtyBase: l.QtyBase, TotalSatang: l.Total, DiscountSatang: l.Discount, Lots: []saleapi.BillLot{}}
+		if seesQueue {
+			all[i].Check = &saleapi.BillLineCheck{ServerTotalSatang: l.ServerTotal, ServerDiscountSatang: l.ServerDiscount}
+		}
 		if i < len(said.Lines) {
 			all[i].SetPriceSatang = said.Lines[i].Override
 		}
@@ -251,8 +269,8 @@ func daysOf(now time.Time, from, to *string) (first, last time.Time, err error) 
 
 // typed is what somebody looks for. Nil: nothing.
 func typed(said *string) *string {
-	if said = text(said); said == nil {
+	if said == nil {
 		return nil
 	}
-	return orNull(strings.TrimSpace(*said))
+	return orNull(strings.TrimSpace(*text(new(strings.ReplaceAll(*said, "\x00", "\uFFFD"))))) // no column has either, so it finds nothing
 }

@@ -388,6 +388,19 @@ export const BillPayMethod = {
 } as const;
 
 /**
+ * Only there for who may open the queue (refund). Not there: this person is not told, so do not say that nothing waits
+ */
+export interface BillCheck {
+  /**
+     * What the server made of it when it came. Null also for a bill from before the server kept this
+     * @nullable
+     */
+  serverTotalSatang: number | null;
+  /** People have to look at it. getBill says why */
+  isWaiting: boolean;
+}
+
+/**
  * Null is not known. The names are as in BillQueueEntry
  */
 export interface BillInList {
@@ -422,27 +435,31 @@ export interface BillInList {
      * @nullable
      */
   totalSatang: number | null;
-  /**
-     * What the server made of it when it came. Null also for a bill from before the server kept this
-     * @nullable
-     */
-  serverTotalSatang: number | null;
   /** How many lines it has */
   itemCount: number;
   /** Each way that it was paid, once, as in BillPayMethod. A null in it: a way that is not known. Empty: it does not say that anything was paid */
   methods: (string | null)[];
-  /** People have to look at it. getBill says why */
-  isWaiting: boolean;
+  check?: BillCheck;
 }
 
 export interface BillPage {
   bills: BillInList[];
-  /** The first day that was looked at, such as 2026-12-31 */
-  from: string;
+  /** The first day that was looked at, such as 2026-12-31. Not there, as to: every day was */
+  from?: string;
   /** The last day */
-  to: string;
+  to?: string;
   /** The page after this one. Not there: this was the last. It means nothing by itself */
   next?: string;
+}
+
+/**
+ * As the server made it. Not there: as in BillCheck
+ */
+export interface BillLineCheck {
+  /** @nullable */
+  serverTotalSatang: number | null;
+  /** @nullable */
+  serverDiscountSatang: number | null;
 }
 
 export interface BillLot {
@@ -492,11 +509,8 @@ export interface BillLine {
      * @nullable
      */
   discountSatang: number | null;
-  /** @nullable */
-  serverTotalSatang: number | null;
-  /** @nullable */
-  serverDiscountSatang: number | null;
-  /** What it took from the stock. Together less than qtyBase: the stock had too few when the bill came */
+  check?: BillLineCheck;
+  /** What it took from the stock. Together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known */
   lots: BillLot[];
 }
 
@@ -553,8 +567,8 @@ export interface BillDetails {
   /** Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. Not there without the right to see costs */
   costs?: (string | null)[];
   payments: BillPayment[];
-  /** All that people have to look at, first of the whole bill. Empty: isWaiting is false. Also other_content and other_fields: something else came as the same bill */
-  reasons: BillQueueReason[];
+  /** All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
+  reasons?: BillQueueReason[];
 }
 
 export interface BillQueueClosing {
@@ -3511,7 +3525,7 @@ export type ListPriceProposalsParams = {
 
 export type ListBillsParams = {
   /**
-   * The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to
+   * The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to. With no and neither from nor to: every day
    * @maxLength 10
    */
   from?: string;
@@ -3529,10 +3543,10 @@ export type ListBillsParams = {
   method?: BillPayMethod;
   deviceId?: number;
   sellerId?: number;
-  /** true: only those that people have to look at. false: only the others */
+  /** true: only those that people have to look at. false: only the others. 403 without the right refund, whatever it is */
   waiting?: boolean;
   /**
-   * next of the answer before, with the same filters and with from and to of that answer
+   * next of the answer before, with the same filters and with from and to of that answer, if it has them
    * @maxLength 60
    */
   page?: string;

@@ -165,6 +165,15 @@ type BarcodeInSet struct {
 	IsConfirmed bool   `json:"isConfirmed"`
 }
 
+// BillCheck Only there for who may open the queue (refund). Not there: this person is not told, so do not say that nothing waits
+type BillCheck struct {
+	// IsWaiting People have to look at it. getBill says why
+	IsWaiting bool `json:"isWaiting"`
+
+	// ServerTotalSatang What the server made of it when it came. Null also for a bill from before the server kept this
+	ServerTotalSatang *int64 `json:"serverTotalSatang"`
+}
+
 // BillDetails defines model for BillDetails.
 type BillDetails struct {
 	// Bill Null is not known. The names are as in BillQueueEntry
@@ -175,8 +184,8 @@ type BillDetails struct {
 	Lines    []BillLine    `json:"lines"`
 	Payments []BillPayment `json:"payments"`
 
-	// Reasons All that people have to look at, first of the whole bill. Empty: isWaiting is false. Also other_content and other_fields: something else came as the same bill
-	Reasons []BillQueueReason `json:"reasons"`
+	// Reasons All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill
+	Reasons *[]BillQueueReason `json:"reasons,omitempty"`
 
 	// RoundingSatang What the payments make more than totalSatang: below 0 when it was rounded down. Null: the bill does not say
 	RoundingSatang *int64 `json:"roundingSatang"`
@@ -184,12 +193,12 @@ type BillDetails struct {
 
 // BillInList Null is not known. The names are as in BillQueueEntry
 type BillInList struct {
-	BillId     int64  `json:"billId"`
-	DeviceId   int64  `json:"deviceId"`
-	DeviceName string `json:"deviceName"`
+	BillId int64 `json:"billId"`
 
-	// IsWaiting People have to look at it. getBill says why
-	IsWaiting bool `json:"isWaiting"`
+	// Check Only there for who may open the queue (refund). Not there: this person is not told, so do not say that nothing waits
+	Check      *BillCheck `json:"check,omitempty"`
+	DeviceId   int64      `json:"deviceId"`
+	DeviceName string     `json:"deviceName"`
 
 	// ItemCount How many lines it has
 	ItemCount int64 `json:"itemCount"`
@@ -211,9 +220,6 @@ type BillInList struct {
 	SellerName *string `json:"sellerName"`
 	Series     *string `json:"series"`
 
-	// ServerTotalSatang What the server made of it when it came. Null also for a bill from before the server kept this
-	ServerTotalSatang *int64 `json:"serverTotalSatang"`
-
 	// SoldAt By the clock of the device
 	SoldAt *time.Time `json:"soldAt"`
 
@@ -223,11 +229,14 @@ type BillInList struct {
 
 // BillLine Null: not known
 type BillLine struct {
+	// Check As the server made it. Not there: as in BillCheck
+	Check *BillLineCheck `json:"check,omitempty"`
+
 	// DiscountSatang As the device said, its part of the discount of the bill
 	DiscountSatang *int64 `json:"discountSatang"`
 	Line           int32  `json:"line"`
 
-	// Lots What it took from the stock. Together less than qtyBase: the stock had too few when the bill came
+	// Lots What it took from the stock. Together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known
 	Lots []BillLot `json:"lots"`
 
 	// Name As it was printed
@@ -235,9 +244,7 @@ type BillLine struct {
 	Qty  int32  `json:"qty"`
 
 	// QtyBase The same in the base unit, as qty of the lots is
-	QtyBase              *int32 `json:"qtyBase"`
-	ServerDiscountSatang *int64 `json:"serverDiscountSatang"`
-	ServerTotalSatang    *int64 `json:"serverTotalSatang"`
+	QtyBase *int32 `json:"qtyBase"`
 
 	// SetPriceSatang The price that somebody set for one of the unit. Null: nobody did, or it is not known. Otherwise the price is what totalSatang is for qty
 	SetPriceSatang *int64 `json:"setPriceSatang"`
@@ -245,6 +252,12 @@ type BillLine struct {
 	// TotalSatang As the device said, before the discount of the bill
 	TotalSatang *int64 `json:"totalSatang"`
 	UnitName    string `json:"unitName"`
+}
+
+// BillLineCheck As the server made it. Not there: as in BillCheck
+type BillLineCheck struct {
+	ServerDiscountSatang *int64 `json:"serverDiscountSatang"`
+	ServerTotalSatang    *int64 `json:"serverTotalSatang"`
 }
 
 // BillLot defines model for BillLot.
@@ -267,14 +280,14 @@ type BillLot struct {
 type BillPage struct {
 	Bills []BillInList `json:"bills"`
 
-	// From The first day that was looked at, such as 2026-12-31
-	From string `json:"from"`
+	// From The first day that was looked at, such as 2026-12-31. Not there, as to: every day was
+	From *string `json:"from,omitempty"`
 
 	// Next The page after this one. Not there: this was the last. It means nothing by itself
 	Next *string `json:"next,omitempty"`
 
 	// To The last day
-	To string `json:"to"`
+	To *string `json:"to,omitempty"`
 }
 
 // BillPayMethod defines model for BillPayMethod.
@@ -791,7 +804,7 @@ type ListBillQueueParams struct {
 
 // ListBillsParams defines parameters for ListBills.
 type ListBillsParams struct {
-	// From The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to
+	// From The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to. With no and neither from nor to: every day
 	From *string `form:"from,omitempty" json:"from,omitempty"`
 
 	// To The last day. Without it: today. 422 when there are more than 366 days
@@ -805,10 +818,10 @@ type ListBillsParams struct {
 	DeviceId *int64         `form:"deviceId,omitempty" json:"deviceId,omitempty"`
 	SellerId *int64         `form:"sellerId,omitempty" json:"sellerId,omitempty"`
 
-	// Waiting true: only those that people have to look at. false: only the others
+	// Waiting true: only those that people have to look at. false: only the others. 403 without the right refund, whatever it is
 	Waiting *bool `form:"waiting,omitempty" json:"waiting,omitempty"`
 
-	// Page next of the answer before, with the same filters and with from and to of that answer
+	// Page next of the answer before, with the same filters and with from and to of that answer, if it has them
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
