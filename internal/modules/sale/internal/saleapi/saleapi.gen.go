@@ -14,6 +14,33 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for BillPayMethod.
+const (
+	PaidCard      BillPayMethod = "card"
+	PaidCash      BillPayMethod = "cash"
+	PaidOtherWay  BillPayMethod = "other"
+	PaidPromptpay BillPayMethod = "promptpay"
+	PaidTransfer  BillPayMethod = "transfer"
+)
+
+// Valid indicates whether the value is a known member of the BillPayMethod enum.
+func (e BillPayMethod) Valid() bool {
+	switch e {
+	case PaidCard:
+		return true
+	case PaidCash:
+		return true
+	case PaidOtherWay:
+		return true
+	case PaidPromptpay:
+		return true
+	case PaidTransfer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CannotSell.
 const (
 	KindUnknown       CannotSell = "kind_unknown"
@@ -136,6 +163,154 @@ type AllergyWarning struct {
 type BarcodeInSet struct {
 	Barcode     string `json:"barcode"`
 	IsConfirmed bool   `json:"isConfirmed"`
+}
+
+// BillCheck Only there for who may open the queue (refund). Not there: this person is not told, so do not say that nothing waits
+type BillCheck struct {
+	// IsWaiting People have to look at it. getBill says why
+	IsWaiting bool `json:"isWaiting"`
+
+	// ServerTotalSatang What the server made of it when it came. Null also for a bill from before the server kept this
+	ServerTotalSatang *int64 `json:"serverTotalSatang"`
+}
+
+// BillDetails defines model for BillDetails.
+type BillDetails struct {
+	// Bill Null is not known. The names are as in BillQueueEntry
+	Bill BillInList `json:"bill"`
+
+	// Costs Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. Not there without the right to see costs
+	Costs    *[]*string    `json:"costs,omitempty"`
+	Lines    []BillLine    `json:"lines"`
+	Payments []BillPayment `json:"payments"`
+
+	// Reasons All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill
+	Reasons *[]BillQueueReason `json:"reasons,omitempty"`
+
+	// RoundingSatang What the payments make more than totalSatang: below 0 when it was rounded down. Null: the bill does not say
+	RoundingSatang *int64 `json:"roundingSatang"`
+}
+
+// BillInList Null is not known. The names are as in BillQueueEntry
+type BillInList struct {
+	BillId int64 `json:"billId"`
+
+	// Check Only there for who may open the queue (refund). Not there: this person is not told, so do not say that nothing waits
+	Check      *BillCheck `json:"check,omitempty"`
+	DeviceId   int64      `json:"deviceId"`
+	DeviceName string     `json:"deviceName"`
+
+	// ItemCount How many lines it has
+	ItemCount int64 `json:"itemCount"`
+
+	// ListedAt What the order and the dates go by: soldAt, or receivedAt when that is not known or was more than 5 minutes ahead of the server
+	ListedAt time.Time `json:"listedAt"`
+
+	// Methods Each way that it was paid, once, as in BillPayMethod. A null in it: a way that is not known. Empty: it does not say that anything was paid
+	Methods []*string `json:"methods"`
+	No      *string   `json:"no"`
+
+	// ReceivedAt By the clock of the server
+	ReceivedAt time.Time `json:"receivedAt"`
+
+	// SellerId As the device said
+	SellerId *int64 `json:"sellerId"`
+
+	// SellerName Null also when nobody with this number ever had a role in this shop
+	SellerName *string `json:"sellerName"`
+	Series     *string `json:"series"`
+
+	// SoldAt By the clock of the device
+	SoldAt *time.Time `json:"soldAt"`
+
+	// TotalSatang What the device says that the bill comes to
+	TotalSatang *int64 `json:"totalSatang"`
+}
+
+// BillLine Null: not known
+type BillLine struct {
+	// Check As the server made it. Not there: as in BillCheck
+	Check *BillLineCheck `json:"check,omitempty"`
+
+	// DiscountSatang As the device said, its part of the discount of the bill
+	DiscountSatang *int64 `json:"discountSatang"`
+	Line           int32  `json:"line"`
+
+	// Lots What it took from the stock. Together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known
+	Lots []BillLot `json:"lots"`
+
+	// Name As it was printed
+	Name string `json:"name"`
+	Qty  int32  `json:"qty"`
+
+	// QtyBase The same in the base unit, as qty of the lots is
+	QtyBase *int32 `json:"qtyBase"`
+
+	// SetPriceSatang The price that somebody set for one of the unit. Null: nobody did, or it is not known. Otherwise the price is what totalSatang is for qty
+	SetPriceSatang *int64 `json:"setPriceSatang"`
+
+	// TotalSatang As the device said, before the discount of the bill
+	TotalSatang *int64 `json:"totalSatang"`
+	UnitName    string `json:"unitName"`
+}
+
+// BillLineCheck As the server made it. Not there: as in BillCheck
+type BillLineCheck struct {
+	ServerDiscountSatang *int64 `json:"serverDiscountSatang"`
+	ServerTotalSatang    *int64 `json:"serverTotalSatang"`
+}
+
+// BillLot defines model for BillLot.
+type BillLot struct {
+	// ExpiresOn As it is now, such as 2026-12-31
+	ExpiresOn *string `json:"expiresOn"`
+
+	// IsCorrected Somebody corrected the lot since it came in, so its number or date may have been another one when it was sold
+	IsCorrected bool  `json:"isCorrected"`
+	LotId       int64 `json:"lotId"`
+
+	// LotNo As it is now
+	LotNo *string `json:"lotNo"`
+
+	// Qty In the base unit
+	Qty int32 `json:"qty"`
+}
+
+// BillPage defines model for BillPage.
+type BillPage struct {
+	Bills []BillInList `json:"bills"`
+
+	// From The first day that was looked at, such as 2026-12-31. Not there, as to: every day was
+	From *string `json:"from,omitempty"`
+
+	// Next The page after this one. Not there: this was the last. It means nothing by itself
+	Next *string `json:"next,omitempty"`
+
+	// To The last day
+	To *string `json:"to,omitempty"`
+}
+
+// BillPayMethod defines model for BillPayMethod.
+type BillPayMethod string
+
+// BillPayment Null: not known
+type BillPayment struct {
+	// AmountSatang What of the bill it pays
+	AmountSatang *int64 `json:"amountSatang"`
+	ChangeSatang *int64 `json:"changeSatang"`
+
+	// Channel What the shop called it
+	Channel *string `json:"channel"`
+
+	// ConfirmerId Who saw that the money came in. Null also for cash
+	ConfirmerId   *int64  `json:"confirmerId"`
+	ConfirmerName *string `json:"confirmerName"`
+
+	// Method As in BillPayMethod
+	Method *string `json:"method"`
+
+	// TenderedSatang What the buyer gave. Null also when it is not cash, as with changeSatang
+	TenderedSatang *int64 `json:"tenderedSatang"`
 }
 
 // BillQueueClose defines model for BillQueueClose.
@@ -627,6 +802,29 @@ type ListBillQueueParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// ListBillsParams defines parameters for ListBills.
+type ListBillsParams struct {
+	// From The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to. With no and neither from nor to: every day
+	From *string `form:"from,omitempty" json:"from,omitempty"`
+
+	// To The last day. Without it: today. 422 when there are more than 366 days
+	To *string `form:"to,omitempty" json:"to,omitempty"`
+
+	// No The number of the bill, or the end of it. Capital letters make no difference
+	No *string `form:"no,omitempty" json:"no,omitempty"`
+
+	// Method All or a part of it was paid so
+	Method   *BillPayMethod `form:"method,omitempty" json:"method,omitempty"`
+	DeviceId *int64         `form:"deviceId,omitempty" json:"deviceId,omitempty"`
+	SellerId *int64         `form:"sellerId,omitempty" json:"sellerId,omitempty"`
+
+	// Waiting true: only those that people have to look at. false: only the others. 403 without the right refund, whatever it is
+	Waiting *bool `form:"waiting,omitempty" json:"waiting,omitempty"`
+
+	// Page next of the answer before, with the same filters and with from and to of that answer, if it has them
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
+
 // GetDrugSetParams defines parameters for GetDrugSet.
 type GetDrugSetParams struct {
 	// Have The version that the device keeps. With the same one there is no data in the answer, and with any other text there is
@@ -653,6 +851,12 @@ type ServerInterface interface {
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(c fiber.Ctx) error
+	// ListBills The bills of this shop, the newest first
+	// (GET /api/bills)
+	ListBills(c fiber.Ctx, params ListBillsParams) error
+	// GetBill All of one bill of this shop
+	// (GET /api/bills/{id})
+	GetBill(c fiber.Ctx, id int64) error
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(c fiber.Ctx) error
@@ -733,6 +937,121 @@ func (siw *ServerInterfaceWrapper) GetBillSeries(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.GetBillSeries(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListBills operation middleware
+func (siw *ServerInterfaceWrapper) ListBills(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBillsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", query, &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter from: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", query, &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter to: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "no" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "no", query, &params.No, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter no: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "method" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "method", query, &params.Method, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter method: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "deviceId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "deviceId", query, &params.DeviceId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter deviceId: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "sellerId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sellerId", query, &params.SellerId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter sellerId: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "waiting" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "waiting", query, &params.Waiting, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter waiting: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListBills(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetBill operation middleware
+func (siw *ServerInterfaceWrapper) GetBill(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetBill(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -842,6 +1161,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 		router.Use(fiber.Handler(m))
 	}
 
+	router.Get(options.BaseURL+"/api/bills", wrapper.ListBills)
+
+	router.Get(options.BaseURL+"/api/bills/:id", wrapper.GetBill)
+
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
 
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
@@ -945,6 +1268,64 @@ func (response GetBillSeriesdefaultJSONResponse) VisitGetBillSeriesResponse(ctx 
 	return ctx.JSON(&response.Body)
 }
 
+type ListBillsRequestObject struct {
+	Params ListBillsParams
+}
+
+type ListBillsResponseObject interface {
+	VisitListBillsResponse(ctx fiber.Ctx) error
+}
+
+type ListBills200JSONResponse BillPage
+
+func (response ListBills200JSONResponse) VisitListBillsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListBillsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListBillsdefaultJSONResponse) VisitListBillsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetBillRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type GetBillResponseObject interface {
+	VisitGetBillResponse(ctx fiber.Ctx) error
+}
+
+type GetBill200JSONResponse BillDetails
+
+func (response GetBill200JSONResponse) VisitGetBillResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetBilldefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetBilldefaultJSONResponse) VisitGetBillResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type GetSaleSetRequestObject struct {
 }
 
@@ -1042,6 +1423,12 @@ type StrictServerInterface interface {
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(ctx context.Context, request GetBillSeriesRequestObject) (GetBillSeriesResponseObject, error)
+	// ListBills The bills of this shop, the newest first
+	// (GET /api/bills)
+	ListBills(ctx context.Context, request ListBillsRequestObject) (ListBillsResponseObject, error)
+	// GetBill All of one bill of this shop
+	// (GET /api/bills/{id})
+	GetBill(ctx context.Context, request GetBillRequestObject) (GetBillResponseObject, error)
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(ctx context.Context, request GetSaleSetRequestObject) (GetSaleSetResponseObject, error)
@@ -1171,6 +1558,60 @@ func (sh *strictHandler) GetBillSeries(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(GetBillSeriesResponseObject); ok {
 		if err := validResponse.VisitGetBillSeriesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListBills operation middleware
+func (sh *strictHandler) ListBills(ctx fiber.Ctx, params ListBillsParams) error {
+	var request ListBillsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListBills(ctx.Context(), request.(ListBillsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBills")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListBillsResponseObject); ok {
+		if err := validResponse.VisitListBillsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetBill operation middleware
+func (sh *strictHandler) GetBill(ctx fiber.Ctx, id int64) error {
+	var request GetBillRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetBill(ctx.Context(), request.(GetBillRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBill")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetBillResponseObject); ok {
+		if err := validResponse.VisitGetBillResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

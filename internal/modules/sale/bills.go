@@ -1,0 +1,276 @@
+package sale
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+const (
+	daysShown = 90  // when nobody says from when
+	mostDays  = 366 // that one may ask for: a search reads every bill of them
+)
+
+var (
+	thai       = time.FixedZone("", 7*60*60)
+	billPages  = regexp.MustCompile(`^([0-9]{1,16})\.([0-9]{1,18})$`) // the moment and the number of the last bill before it
+	errNoBill  = problem.New(problem.NotFound, "not_found", "ไม่พบบิลนี้")
+	everyDay   = [2]pgtype.Timestamptz{{InfinityModifier: pgtype.NegativeInfinity, Valid: true}, {InfinityModifier: pgtype.Infinity, Valid: true}}
+	errBadPage = problem.Wrong(problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
+)
+
+func viewerOf(ctx context.Context) viewer {
+	who := org.CallerOf(ctx)
+	return viewer{who.Actor, who.May(org.ViewCost), who.OwnBillsOnly, who.May(org.Refund)}
+}
+
+func (h handlers) ListBills(ctx context.Context, r saleapi.ListBillsRequestObject) (saleapi.ListBillsResponseObject, error) {
+	out, err := h.s.bills(ctx, viewerOf(ctx), time.Now(), r.Params)
+	if err != nil {
+		return nil, err
+	}
+	return saleapi.ListBills200JSONResponse(out), nil
+}
+
+func (h handlers) GetBill(ctx context.Context, r saleapi.GetBillRequestObject) (saleapi.GetBillResponseObject, error) {
+	out, err := h.s.bill(ctx, viewerOf(ctx), r.Id)
+	if err != nil {
+		return nil, err
+	}
+	return saleapi.GetBill200JSONResponse(out), nil
+}
+
+// asks is what every question about bills begins with: only what who may see, left out by the database before anything is searched, sorted or cut into pages.
+func (who viewer) asks() saledb.ListBillsParams {
+	ask := saledb.ListBillsParams{Shop: who.Shop, Hidden: hiddenFrom(who.seesCosts)}
+	if who.onlyOwn {
+		ask.OnlyOf = &who.Staff
+	}
+	return ask
+}
+
+// bills reads one page of the bills in the shop of who. now is when they ask.
+func (s *Service) bills(ctx context.Context, who viewer, now time.Time, p saleapi.ListBillsParams) (out saleapi.BillPage, err error) {
+	if p.Waiting != nil && !who.seesQueue {
+		return out, org.ErrForbidden // whatever it would find
+	}
+	ask := who.asks()
+	ask.No, ask.Seller, ask.Device, ask.Waiting, ask.Most = typed(p.No), p.SellerId, p.DeviceId, p.Waiting, onPage+1
+	if p.Method != nil {
+		if !p.Method.Valid() {
+			return out, problem.Wrong(problem.Field{Name: "method", Message: "ไม่รู้จักวิธีชำระนี้"})
+		}
+		ask.Method = new(string(*p.Method))
+	}
+	if p.Page != nil {
+		at := billPages.FindStringSubmatch(*p.Page)
+		if at == nil {
+			return out, errBadPage
+		}
+		micro, _ := strconv.ParseInt(at[1], 10, 64) // the pattern lets through only what fits
+		ask.BeforeID, _ = strconv.ParseInt(at[2], 10, 64)
+		ask.Before = pgtype.Timestamptz{Time: time.UnixMicro(micro), Valid: true}
+	}
+	if from, to := typed(p.From), typed(p.To); ask.No != nil && from == nil && to == nil { // the customer has an old receipt
+		ask.Since, ask.Until = everyDay[0], everyDay[1]
+	} else {
+		first, last, err := daysOf(now, from, to)
+		if err != nil {
+			return out, err
+		}
+		ask.Since, ask.Until = pgtype.Timestamptz{Time: first, Valid: true}, pgtype.Timestamptz{Time: last.AddDate(0, 0, 1), Valid: true}
+		out.From, out.To = new(first.Format(time.DateOnly)), new(last.Format(time.DateOnly))
+	}
+	err = s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
+		out.Bills, _, err = listBills(ctx, r, ask, who.seesQueue)
+		if len(out.Bills) > onPage {
+			out.Bills = out.Bills[:onPage]
+			out.Next = new(fmt.Sprintf("%d.%d", out.Bills[onPage-1].ListedAt.UnixMicro(), out.Bills[onPage-1].BillId))
+		}
+		return err
+	})
+	return out, err
+}
+
+// listBills gives the bills as a list shows them, and what each was rounded by.
+func listBills(ctx context.Context, r db.Reader, ask saledb.ListBillsParams, seesQueue bool) (all []saleapi.BillInList, roundings []*int64, err error) {
+	if err := db.PlanEachTime(ctx, r); err != nil {
+		return nil, nil, err
+	}
+	rows, err := saledb.New(r).ListBills(ctx, ask)
+	if err != nil {
+		return nil, nil, err
+	}
+	devices, err := org.DeviceNames(ctx, r)
+	if err != nil {
+		return nil, nil, err
+	}
+	all, sellers := make([]saleapi.BillInList, len(rows)), map[*int64]**string{}
+	for i, b := range rows {
+		all[i] = saleapi.BillInList{BillId: b.ID, No: orNull(b.BillNo), Series: orNull(b.Series), ListedAt: b.ListedAt.Time, SoldAt: when(b.SoldAt), ReceivedAt: b.CreatedAt.Time, DeviceId: b.DeviceID, DeviceName: devices[b.DeviceID],
+			SellerId: b.SellerID, TotalSatang: b.Total, ItemCount: b.Items, Methods: make([]*string, len(b.Methods))}
+		if seesQueue {
+			all[i].Check = &saleapi.BillCheck{ServerTotalSatang: b.ServerTotal, IsWaiting: b.IsWaiting}
+		}
+		for k, method := range b.Methods {
+			all[i].Methods[k] = orNull(method)
+		}
+		sellers[b.SellerID], roundings = &all[i].SellerName, append(roundings, b.Rounding)
+	}
+	return all, roundings, nameEach(ctx, r, sellers)
+}
+
+// nameEach puts the name of each of these people in its place. Nil: nobody knows who.
+func nameEach(ctx context.Context, r db.Reader, places map[*int64]**string) error {
+	ids := []int64{}
+	for id := range places {
+		if id != nil {
+			ids = append(ids, *id)
+		}
+	}
+	names, err := org.NamesHere(ctx, r, ids)
+	for id, place := range places {
+		if id != nil {
+			*place = orNull(names[*id])
+		}
+	}
+	return err
+}
+
+// bill reads all of one bill. Of one that who may not see it says the same as of none.
+func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.BillDetails, err error) {
+	ask := who.asks()
+	ask.Bill, ask.Most = &id, 1
+	ask.Since, ask.Until = everyDay[0], everyDay[1]
+	err = s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
+		found, roundings, err := listBills(ctx, r, ask, who.seesQueue)
+		if err != nil {
+			return err
+		} else if len(found) == 0 {
+			return errNoBill
+		}
+		out = saleapi.BillDetails{Bill: found[0], RoundingSatang: roundings[0]}
+		q := saledb.New(r)
+		if who.seesQueue {
+			reasons, err := q.BillReasons(ctx, saledb.BillReasonsParams{Shop: who.Shop, Sale: id, Hidden: ask.Hidden})
+			if err != nil {
+				return err
+			}
+			all := make([]saleapi.BillQueueReason, len(reasons))
+			for i, c := range reasons {
+				all[i] = saleapi.BillQueueReason{Line: c.Position, Why: c.Why}
+			}
+			out.Reasons = &all
+		}
+		paid, err := q.BillPayments(ctx, saledb.BillPaymentsParams{Shop: who.Shop, Sale: id})
+		if err != nil {
+			return err
+		}
+		out.Payments = make([]saleapi.BillPayment, len(paid))
+		confirmers := map[*int64]**string{}
+		for i, p := range paid {
+			out.Payments[i] = saleapi.BillPayment{Method: p.Method, Channel: p.Channel, AmountSatang: p.Amount, TenderedSatang: p.Tendered, ChangeSatang: p.Change, ConfirmerId: p.ConfirmedBy}
+			confirmers[p.ConfirmedBy] = &out.Payments[i].ConfirmerName
+		}
+		if err := nameEach(ctx, r, confirmers); err != nil {
+			return err
+		}
+		if who.seesCosts {
+			costs, err := q.LineCosts(ctx, saledb.LineCostsParams{Shop: who.Shop, Sale: id})
+			if err != nil {
+				return err
+			}
+			all := make([]*string, len(costs))
+			for i, cost := range costs {
+				all[i] = orNull(cost)
+			}
+			out.Costs = &all
+		}
+		out.Lines, err = linesOf(ctx, r, id, who.seesQueue)
+		return err
+	})
+	return out, err
+}
+
+func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) ([]saleapi.BillLine, error) {
+	q, shop := saledb.New(r), r.Actor().Shop
+	rows, err := q.BillLines(ctx, saledb.BillLinesParams{Shop: shop, Sale: bill})
+	if err != nil {
+		return nil, err
+	}
+	taken, err := q.BillLots(ctx, saledb.BillLotsParams{Shop: shop, Sale: bill})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(taken))
+	for i, t := range taken {
+		ids[i] = t.LotID
+	}
+	lots, err := stock.LotsByID(ctx, r, ids)
+	var said Bill // only the prices that somebody set go out: the rest of it may name a customer
+	all := make([]saleapi.BillLine, len(rows))
+	for i, l := range rows { // from line 1, and none is left out
+		if i == 0 && json.Unmarshal(l.Content, &said) != nil {
+			said.Lines = nil
+		}
+		all[i] = saleapi.BillLine{Line: l.Position, Name: l.PrintedName, UnitName: l.UnitName, Qty: l.Qty, QtyBase: l.QtyBase, TotalSatang: l.Total, DiscountSatang: l.Discount, Lots: []saleapi.BillLot{}}
+		if seesQueue {
+			all[i].Check = &saleapi.BillLineCheck{ServerTotalSatang: l.ServerTotal, ServerDiscountSatang: l.ServerDiscount}
+		}
+		if i < len(said.Lines) {
+			all[i].SetPriceSatang = said.Lines[i].Override
+		}
+	}
+	for _, t := range taken {
+		lot, line := lots[t.LotID], &all[t.Position-1]
+		line.Lots = append(line.Lots, saleapi.BillLot{LotId: t.LotID, LotNo: lot.LotNo, ExpiresOn: lot.Expires, IsCorrected: lot.IsCorrected, Qty: t.QtyBase})
+	}
+	return all, err
+}
+
+// daysOf gives the first and the last day to look at, each as when it begins in Thailand.
+func daysOf(now time.Time, from, to *string) (first, last time.Time, err error) {
+	y, m, d := now.In(thai).Date()
+	last = time.Date(y, m, d, 0, 0, 0, 0, thai)
+	read := func(name string, said *string, day *time.Time) {
+		if said == nil || err != nil {
+			return
+		}
+		at, isDay := moment(time.DateOnly, *said)
+		if !isDay {
+			err = problem.Wrong(problem.Field{Name: name, Message: "ไม่ใช่วันที่ ใช้ปี ค.ศ. เช่น 2026-12-31"})
+			return
+		}
+		*day = time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, thai)
+	}
+	read("to", to, &last)
+	first = last.AddDate(0, 0, 1-daysShown)
+	read("from", from, &first)
+	if err == nil && first.After(last) {
+		err = problem.Wrong(problem.Field{Name: "from", Message: "วันแรกอยู่หลังวันสุดท้าย"})
+	} else if err == nil && first.AddDate(0, 0, mostDays).Compare(last) <= 0 {
+		err = problem.Wrong(problem.Field{Name: "from", Message: fmt.Sprintf("ดูได้ครั้งละไม่เกิน %d วัน", mostDays)})
+	}
+	return first, last, err
+}
+
+// typed is what somebody looks for. Nil: nothing.
+func typed(said *string) *string {
+	if said == nil {
+		return nil
+	}
+	return orNull(strings.TrimSpace(*text(new(strings.ReplaceAll(*said, "\x00", "\uFFFD"))))) // no column has either, so it finds nothing
+}

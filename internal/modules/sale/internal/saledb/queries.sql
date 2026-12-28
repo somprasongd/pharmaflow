@@ -210,3 +210,43 @@ select e.parties::bigint[] as parties, e.only_costs::boolean as only_costs, coun
   select w.only_costs, coalesce(array_agg(p.staff order by p.staff) filter (where p.staff is not null), '{}') as parties
   from waits w left join said p on p.entry = w.entry group by w.entry, w.only_costs) e
 group by e.parties, e.only_costs;
+
+-- name: ListBills :many
+-- One page of bills, the newest first, or one of them. Null: not asked. only_of: who may see no other bill than those that they sold.
+-- hidden: as in ListQueue. methods: each way to pay once, in the order of the bill. An empty text: not known, as with series.
+select s.id, s.bill_no, s.listed_at, s.sold_at, s.created_at, s.device_id, s.seller_id, s.total, p.total as server_total, s.rounding,
+  coalesce((select t.series from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.device_id = s.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1), '')::text as series,
+  (select count(*) from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id) as items,
+  array(select coalesce(m.method, '') from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id group by m.method order by min(m.id))::text[] as methods,
+  coalesce((select true from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[]) limit 1), false)::boolean as is_waiting -- exists would read all that came
+from sale.sale s left join sale.sale_priced p on p.shop_id = s.shop_id and p.sale_id = s.id and p.line_id is null
+where s.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz
+  and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
+  and (sqlc.narg(bill)::bigint is null or s.id = sqlc.narg(bill)::bigint)
+  and (sqlc.narg(seller)::bigint is null or s.seller_id = sqlc.narg(seller)::bigint)
+  and (sqlc.narg(device)::bigint is null or s.device_id = sqlc.narg(device)::bigint)
+  and (sqlc.narg(no)::text is null or starts_with(s.no_key, reverse(upper(sqlc.narg(no)::text))))
+  and (sqlc.narg(method)::text is null or exists (select from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id and m.method = sqlc.narg(method)::text))
+  and (sqlc.narg(waiting)::boolean is null or sqlc.narg(waiting)::boolean = exists (select from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[])))
+  and (sqlc.narg(before)::timestamptz is null or (s.listed_at, s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))
+order by s.listed_at desc, s.id desc limit sqlc.arg(most)::integer;
+
+-- name: BillLines :many
+-- content: that of the bill, with the first line only.
+select l.position, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
+from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
+where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = sqlc.arg(sale) order by l.position;
+
+-- name: BillLots :many
+select l.position, t.lot_id, t.qty_base from sale.sale_line l join sale.sale_line_lot t on t.shop_id = l.shop_id and t.line_id = l.id
+where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = sqlc.arg(sale) order by l.position, t.lot_id;
+
+-- name: BillPayments :many
+-- Without the reference, which may tell of a customer.
+select m.method, m.channel, m.amount, m.tendered, m.change, m.confirmed_by from sale.sale_payment m where m.shop_id = sqlc.arg(shop)::bigint and m.sale_id = sqlc.arg(sale) order by m.id;
+
+-- name: BillReasons :many
+-- Why the bill waits, each reason once. No line: the whole bill, and first.
+select l.position, t.why::text as why from sale.queue_thing t left join sale.sale_check c on c.shop_id = t.shop_id and c.id = t.check_id
+  left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
+where t.shop_id = sqlc.arg(shop)::bigint and t.bill_id = sqlc.arg(sale)::bigint and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[]) group by l.position, t.why order by 1 nulls first, min(t.check_id), 2;
