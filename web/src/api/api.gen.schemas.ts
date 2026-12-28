@@ -167,7 +167,7 @@ export interface LotInSet {
 }
 
 /**
- * web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey
+ * web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts)
  */
 export interface SaleSet {
   shopId: number;
