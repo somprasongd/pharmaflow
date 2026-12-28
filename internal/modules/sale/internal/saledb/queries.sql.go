@@ -177,6 +177,31 @@ func (q *Queries) AddOther(ctx context.Context, arg AddOtherParams) error {
 	return err
 }
 
+const addPriced = `-- name: AddPriced :exec
+insert into sale.sale_priced (sale_id, line_id, total, discount) select $1::bigint, nullif(($2::bigint[])[i], 0), ($3::bigint[])[i],
+  case when $4::boolean and ($2::bigint[])[i] <> 0 then ($5::bigint[])[i] end from generate_subscripts($2::bigint[], 1) i
+`
+
+type AddPricedParams struct {
+	Sale      int64
+	Lines     []int64
+	Totals    []int64
+	IsWhole   bool
+	Discounts []int64
+}
+
+// Line 0: the whole bill. The parts of a discount are only known when all of the bill is.
+func (q *Queries) AddPriced(ctx context.Context, arg AddPricedParams) error {
+	_, err := q.db.Exec(ctx, addPriced,
+		arg.Sale,
+		arg.Lines,
+		arg.Totals,
+		arg.IsWhole,
+		arg.Discounts,
+	)
+	return err
+}
+
 const addSent = `-- name: AddSent :exec
 insert into sale.sale_sent (series, device_seq, event_id, why, body) values ($1, $2, $3, $4, $5) on conflict do nothing
 `
@@ -424,6 +449,9 @@ with near as not materialized (
     and not exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why = 'sold_at_wrong'))
 select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq < $5::bigint order by n.device_seq desc limit 1)::timestamptz as sold_before,
   (select n.sold_at from near n where n.device_seq > $5::bigint order by n.device_seq limit 1)::timestamptz as sold_after,
+  (select max(b.sold_at) from sale.sale b where b.shop_id = s.shop_id and b.device_id = $2 and b.sold_at > s.sold_at
+    and (select t.series from sale.sale_sent t where t.shop_id = b.shop_id and t.event_id = b.event_id and t.device_id = b.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1) <> $3::text
+    and not exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why = 'sold_at_wrong'))::timestamptz as sold_in_other,
   exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $2 and coalesce(t.series, '') = coalesce($3::text, '') and t.device_seq = $5::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
   (select g.created_at from sale.bill_series g where g.shop_id = s.shop_id and g.device_id = $2 and g.name = $3::text)::timestamptz as series_given,
   (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
@@ -443,6 +471,7 @@ type SentBeforeRow struct {
 	SoldAt      pgtype.Timestamptz
 	SoldBefore  pgtype.Timestamptz
 	SoldAfter   pgtype.Timestamptz
+	SoldInOther pgtype.Timestamptz
 	IsSeqUsed   bool
 	SeriesGiven pgtype.Timestamptz
 	First       []byte
@@ -451,6 +480,7 @@ type SentBeforeRow struct {
 // Whether the device used its number in order for something else, and all of what
 // came first when that said more than a Bill can hold. sold_before and sold_after: when the device sold what has the next number in
 // order on each side, whatever came first, without what has a time that cannot be right (SoldAtWrong). Numbers in order are of a series.
+// sold_in_other: when the device sold the last bill of another series, if that was after this one, and again without a time that cannot be right.
 func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBeforeRow, error) {
 	row := q.db.QueryRow(ctx, sentBefore,
 		arg.Shop,
@@ -465,6 +495,7 @@ func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBef
 		&i.SoldAt,
 		&i.SoldBefore,
 		&i.SoldAfter,
+		&i.SoldInOther,
 		&i.IsSeqUsed,
 		&i.SeriesGiven,
 		&i.First,

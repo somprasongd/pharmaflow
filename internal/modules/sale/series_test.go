@@ -274,7 +274,7 @@ func TestBillsOfASeries(t *testing.T) {
 		{"OFF-01/S105 a later one of it", "A", "A", 5, 5 * time.Hour, "", nil},
 		{"OFF-01/S105 a new series begins", "A2", "A2", 1, 3 * time.Hour, "", func() { asks(2, "", "A2")(); s.given(t, 270*time.Minute) }},
 		{"OFF-01/S105 and goes on", "A2", "A2", 2, 2 * time.Hour, "", nil},
-		{"OFF-01/S105 OFF-01/S108 one of the first that had to wait", "A", "A", 2, 8 * time.Hour, "series_replaced", nil},
+		{"OFF-01/S105 OFF-01/S108 one of the first that had to wait", "A", "A", 2, 8 * time.Hour, "series_replaced, sold_before_other_series", nil},
 		{"OFF-01/S105 the same number in order in one series", "A2", "A2", 2, 2 * time.Hour, "seq_used", nil},
 		{"OFF-01/S105 backwards in one series", "A2", "A2", 3, 4 * time.Hour, "sold_backwards", nil},
 		{"OFF-01/S106 a series that nobody has", "A7", "A7", 1, time.Hour, "series_unknown", nil},
@@ -287,7 +287,7 @@ func TestBillsOfASeries(t *testing.T) {
 		{"OFF-01/S106 nor this one", "", "A", 2, 6 * time.Hour, "series_missing", nil},
 		{"OFF-01/S107 sold before the series was given", "A8", "A8", 1, 6 * time.Minute, "sold_before_series", asks(3, "", "A8")},
 		{"OFF-01/S107 a clock that is a little slow", "A8", "A8", 2, 4 * time.Minute, "", nil},
-		{"OFF-01/S107 the store says that it had it before", "A9", "A9", 7, 8 * time.Hour, "sold_before_series", asks(4, "A9", "A9")},
+		{"OFF-01/S107 the store says that it had it before", "A9", "A9", 7, 8 * time.Hour, "sold_before_other_series, sold_before_series", asks(4, "A9", "A9")},
 		{"OFF-01/S107 and goes on with it", "A9", "A9", 8, 0, "", nil},
 		{"OFF-01/S108 a store asks again and gets what it had", "A8", "A8", 3, 0, "series_replaced", asks(3, "A8", "A8")},
 		{"OFF-01/S108 and the last one is still the last", "A9", "A9", 9, 0, "", asks(1, "", "A")},
@@ -320,4 +320,39 @@ func TestBillsOfASeries(t *testing.T) {
 		equal(t, "OFF-01/S108 the same bill again", fmt.Sprint(got.Result, " ", why(i+1)), "same ")
 	}
 	equal(t, "OFF-01/S108 the stock after that", s.rows(t, left), "1 76")
+}
+
+func TestSoldBeforeAnotherSeries(t *testing.T) {
+	s, now := setup(t), time.Now()
+	s.receive(t, 1, 2, 100, new("2099-12-31"), nil)
+	s.run(t, "truncate sale.bill_series; insert into sale.bill_series (shop_id, device_id, n, name, store, created_at) select 1, d, n, concat(chr(64 + d), nullif(n, 1)), gen_random_uuid(), now() - interval '20 hours' from generate_series(1, 2) d, generate_series(1, 2) n")
+	for i, one := range []struct {
+		what, series string
+		device       int64
+		seq          int
+		ago          time.Duration
+		want         string
+	}{
+		{"the only series", "A2", 1, 5, 2 * time.Hour, ""},
+		{"it had to wait", "A2", 1, 4, 5 * time.Hour, ""},
+		{"another device", "B2", 2, 1, 6 * time.Hour, ""},
+		{"another series, long before", "A", 1, 1, 3 * time.Hour, "sold_before_other_series"},
+		{"a little before", "A", 1, 2, 2*time.Hour + 4*time.Minute, ""},
+		{"after it", "A", 1, 3, time.Hour, ""},
+		{"a time that cannot be right", "A", 1, 4, -time.Hour, "sold_at_wrong"},
+		{"after the last one that can be right", "A2", 1, 6, 50 * time.Minute, ""},
+	} {
+		b := bill(i+1, soaps(1, 1000))
+		b.No, b.SoldAt = fmt.Sprintf("RX-2569-12-%s-%06d", one.series, i+1), now.Add(-one.ago).Format(time.RFC3339)
+		var first, second Sent
+		for _, out := range []*Sent{&first, &second} {
+			if err := json.Unmarshal([]byte(s.sendIn(t, one.device, event(i+1), one.series, fmt.Sprint(one.seq), body(b))), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		why := "select why from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '" + event(i+1) + "' and why like 'sold%' order by c.id"
+		equal(t, "BIL-01/S44 "+one.what, first.Result+" "+s.rows(t, why), "recorded "+one.want)
+		equal(t, "BIL-01/S44 again, "+one.what, fmt.Sprint(second.Result, second.Checks), fmt.Sprint("same", first.Checks))
+	}
+	equal(t, "BIL-01/S44 the stock", s.rows(t, left), "1 92")
 }
