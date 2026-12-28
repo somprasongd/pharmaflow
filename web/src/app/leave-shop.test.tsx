@@ -4,7 +4,9 @@ import { IDBFactory } from 'fake-indexeddb'
 import { act, StrictMode } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
+import { key, checks } from '../../../test/cases/sealed-pin.json'
 import type { Me } from '@/api/api.gen.schemas'
+import { changeMyPin, setPin } from '@/api/org'
 import { billStore } from '@/local/bill-store'
 import { saleClock } from '@/local/clock'
 import { drugSet } from '@/local/drug-sample'
@@ -13,7 +15,7 @@ import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { TillSample } from '@/samples/sale'
-import { choose, click, find, mount, settled, until } from '@/ui/testing'
+import { choose, click, find, mount, press, settled, until } from '@/ui/testing'
 import { Gate } from './gate'
 
 // Who works here, the shops and what they sell are made up. This browser is device 1 of shop 1, and has all that it sells with.
@@ -351,6 +353,50 @@ test('OFF-01/S164 after somebody signed in the bills go once a person who may se
   await pass(60_000)
   await act(settled)
   expect([asks(), sent.filter((path) => path.startsWith('/api/bills'))]).toEqual([1, [url(1), url(2)]]) // and then it is quiet
+})
+test('OFF-01/S220 a screen that somebody unlocked gets what unlocks it without the server, and a locked one asks for nothing', async () => {
+  await restored()
+  await open(locked)
+  await pass(60_000)
+  await act(settled)
+  expect(sent).not.toContain('/api/device/offline')
+  await openAgain(me())
+  await shows('งานของ สมมติ หนึ่ง')
+  dispatchEvent(new Event('online')) // it did not come in a test before this one
+  await until(() => expect(sent).toContain('/api/device/offline'))
+})
+const change = () => act(async () => { await changeMyPin({ pin: '804026', newPin: '913057' }).catch(() => null) })
+test('OFF-01/S220 whoever unlocks with the server has no wrong tries here any more, and a new PIN is asked for at once', async () => {
+  const db = await restored()
+  const [name, offline, now] = ['สมมติ หนึ่ง', '/api/device/offline', Date.now()]
+  const { salt, value } = checks[0]!
+  const answer = (pinCheck: object | null): Reply => ({ status: 200, body: { deviceId, issuedAt: new Date(now).toISOString(), expiresAt: new Date(now + 7 * 86_400_000).toISOString(), key, people: [{ id: 1, name, idleSeconds: 600, roles: [{ role: 'assistant', validUntil: null }], rights: [], pinCheck }] } })
+  const isAsked = async (times: number) => { await until(async () => { await act(async () => {}); expect(sent.filter((path) => path === offline).length).toBeGreaterThanOrEqual(times) }); await act(settled); expect(sent.filter((path) => path === offline)).toHaveLength(times) }
+  Object.assign(replies, { [offline]: answer(null), '/api/device': { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'mangosteen', colorMode: 'light', people: [{ id: 1, name }] } } })
+  await open(me())
+  dispatchEvent(new Event('online')) // it did not come in a test before this one
+  await isAsked(1)
+  await openAgain(locked)
+  await until(async () => { await act(async () => {}); expect(await db.table('unlock').count()).toBe(1) })
+  await db.table('unlock').put({ key: 'person 1', shopId, deviceId, staffId: 1, tries: 4, clock: now })
+  await push(`ส${name}`) // with the letter of the picture
+  Object.assign(replies, { [offline]: answer({ salt, value }), '/api/device/unlock': { status: 204 }, '/api/me': me() })
+  for (const digit of '804026') await press(digit)
+  await shows(`งานของ ${name}`)
+  await isAsked(2)
+  expect((await db.table('unlock').toArray()).map((row) => row.key)).toEqual(['set'])
+  replies['/api/me/pin'] = refuse('wrong_pin', 422)
+  await change()
+  await isAsked(2)
+  replies['/api/me/pin'] = { status: 204 }
+  await change()
+  await isAsked(3)
+  replies['/api/me/pin'] = 'no answer' // so it may be another one now
+  await change()
+  await isAsked(4)
+  replies['/api/staff/1/pin'] = { status: 204 }
+  await act(async () => { await setPin(1, { code: '12345678', newPin: '913057' }) })
+  await isAsked(5)
 })
 test('OFF-01/S164 it finds out by itself that the server was restored, when nobody had to sign in, and asks nothing without bills', async () => {
   const db = await restored()

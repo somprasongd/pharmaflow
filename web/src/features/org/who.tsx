@@ -16,8 +16,8 @@ import { GiveCode, OwnerDialog, OwnPin } from './owner-dialog'
 export type Leaving = 'sent' | 'left' | 'refused' | 'lost'
 
 type WhoProps = {
-  /** Somebody unlocked it, or the device left the shop. */
-  onChange: () => Promise<void>
+  /** Somebody unlocked it, or the device left the shop. unlocked: who did. */
+  onChange: (unlocked?: number) => Promise<void>
   /** Somebody leaves the shop account. left and lost come before onChange. */
   onLeaving?: (step: Leaving) => void
   /** No answer came to the PIN of this person, so the server may have unlocked. */
@@ -54,7 +54,7 @@ export function Who({ onChange, onLeaving, onLost, isPinLost }: WhoProps) {
         ))}
       </ul>
       <Button variant="ghost" className="self-start" onClick={() => setLeaving(true)}><LogOut className="size-5" />ออกจากบัญชีร้าน</Button>
-      {isLeaving && <Leave tell={(step) => onLeaving?.(step)} onDone={onChange} onCancel={() => setLeaving(false)} />}
+      {isLeaving && <Leave tell={(step) => onLeaving?.(step)} onDone={() => onChange()} onCancel={() => setLeaving(false)} />}
     </>
   )
 }
@@ -73,7 +73,7 @@ function Leave({ tell, onDone, onCancel }: { tell: (step: Leaving) => void; onDo
   return <OwnerDialog title="ออกจากบัญชีร้านบนเครื่องนี้" description="ไม่มีใครใช้เครื่องนี้ได้จนกว่าเจ้าของจะเข้าใช้ร้านใหม่ ใส่บัญชีของเจ้าของเพื่อยืนยัน" confirm="ออกจากบัญชี" request={leave} onDone={onDone} onCancel={onCancel} onBusy={(is) => { isBusy.current = is }} />
 }
 
-function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & { person: PersonToUnlock; onBack: () => void; onDone: () => Promise<void> }) {
+function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & { person: PersonToUnlock; onBack: () => void; onDone: (unlocked: number) => Promise<void> }) {
   // One for the PIN and the code: a pause holds for both.
   const attempt = useAttempt()
   const [view, setView] = useState<'pin' | 'code' | 'owner' | 'mine'>('pin')
@@ -89,7 +89,7 @@ function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & {
   async function unlock(pin: string) {
     await attempt.send(async () => {
       const answer = await unlockDevice({ staffId: person.id, pin }, inTime())
-      if (answer.status < 300) await onDone()
+      if (answer.status < 300) await onDone(person.id)
       // The server does not say who is an owner here, so this is for both.
       else if (answer.data?.code === 'no_pin') answer.data.message = 'ยังไม่ได้ตั้ง PIN เจ้าของตั้งเองได้ที่ปุ่มข้างล่าง คนอื่นขอรหัสตั้ง PIN จากเจ้าของ'
       return answer
