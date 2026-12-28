@@ -38,7 +38,8 @@ beforeEach(() => {
     return url.startsWith('/api/sale-set/drugs') ? server.drugs() : server.says(url, init)
   }) as typeof fetch)
   server.says.mockReset().mockImplementation(async () => said())
-  server.series.mockReset().mockImplementation(down)
+  // With numbers for bills, or nothing can be sold on.
+  server.series.mockReset().mockImplementation(async () => new Response(JSON.stringify({ shopId: 1, deviceId: file.set.deviceId, series: 'A', isLast: true })))
   server.drugs.mockReset().mockImplementation(async () => new Response(JSON.stringify(drugSet({ deviceId: file.set.deviceId }))))
   const real = Date.now
   ahead = 0
@@ -64,6 +65,7 @@ const titles = () => find('p.sr-only').textContent
 async function openedBefore() {
   const show = await mount(page())
   await see('ค้นหาหรือยิง Barcode')
+  await act(settled)
   await show(null)
   server.says.mockImplementation(down)
   return () => show(page())

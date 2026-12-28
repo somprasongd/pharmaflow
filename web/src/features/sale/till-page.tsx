@@ -17,7 +17,7 @@ import { useScanGuard } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { PayDialog, SoldDialog } from './pay-dialog'
 import { SalePage, type SalePageProps } from './sale-page'
-import { notesOf, queueNotes, timeOf, whyNothing, type Told } from './till-words'
+import { notesOf, queueNotes, timeOf, whyNoPay, whyNothing, type Told } from './till-words'
 import { usePayment } from './use-payment'
 import type { SaleInput } from './use-sale'
 
@@ -33,17 +33,18 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
   const [clock] = useState(() => saleClock())
   const [held, setHeld] = useState(nothing)
   const [queue, setQueue] = useState<Queue>()
+  const [numbers, setNumbers] = useState<Numbers>({ series: null, ask: null })
   const seller = useRef<(sale: Sale) => Promise<Sold>>(undefined)
   const [isHeard, setHeard] = useState(false)
   const [isLate, setLate] = useState(false)
   // How long it has been, and the clock, change while nothing else does.
   const [, look] = useReducer((n: number) => n + 1, 0)
-  const tellNumbers = useEffectEvent((numbers: Numbers) => onNumbers?.(numbers))
+  const tellNumbers = useEffectEvent((its: Numbers) => { setNumbers(its); onNumbers?.(its) })
   useEffect(() => {
     const opened = openStore()
     const hear = (time: number) => { if (clock.hear(time)) setHeard(true) }
     const stop = keepSaleData({ store: saleStore(opened), shopId, tell: setHeld, hear })
-    const stopSeries = keepSeries({ store: seriesStore(opened), who: { shopId, code: deviceCode }, tell: (numbers) => tellNumbers(numbers) })
+    const stopSeries = keepSeries({ store: seriesStore(opened), who: { shopId, code: deviceCode }, tell: (its) => tellNumbers(its) })
     const stopQueue = watchQueue(opened, setQueue)
     let last: Promise<Sold> | undefined
     seller.current = (sale) => (last = billStore(opened).sell(sale))
@@ -56,7 +57,7 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
     }
   }, [clock, shopId, deviceCode])
   const sell = (sale: Omit<Sale, 'code'>) => seller.current!({ ...sale, code: deviceCode })
-  return { held, queue, sell, clock, isHeard, isLate, look }
+  return { held, queue, numbers, sell, clock, isHeard, isLate, look }
 }
 
 /** With something in the cart, whoever presses is asked first, and the browser asks before it loads or closes the page for another reason. */
@@ -106,7 +107,7 @@ export function TillPage(props: TillPageProps) {
 }
 
 function Till({ shopId, deviceCode, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
-  const { held, queue, sell, clock, isHeard, isLate, look } = useSaleData(shopId, deviceCode, onNumbers)
+  const { held, queue, numbers, sell, clock, isHeard, isLate, look } = useSaleData(shopId, deviceCode, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
   const [lines, setLines] = useState(0)
@@ -119,7 +120,10 @@ function Till({ shopId, deviceCode, onNumbers, onAsk, onGone, bills, ...sale }: 
   const [isRefused, setRefused] = useState(false)
   const place = useRef<HTMLDivElement>(null)
   const mayOpen = isHeard || isSure
-  const notes = [...(set ? notesOf(held, clock, !mayOpen) : []), ...queueNotes(queue)]
+  const stopped = set && whyNoPay(numbers, queue?.isOut === true)
+  // The numbers are here in a moment, so nothing is said of them until then.
+  const isTold = stopped && (numbers.ask || isLate || queue?.isOut)
+  const notes = [...(isTold ? [stopped] : []), ...(set ? notesOf(held, clock, !mayOpen || !!isTold) : []), ...queueNotes(queue, !!isTold)]
   return (
     <div ref={place} className="flex h-full min-h-0 flex-col">
       {/* How long it has been changes all the time, so only the titles are read out. */}
@@ -127,7 +131,7 @@ function Till({ shopId, deviceCode, onNumbers, onAsk, onGone, bills, ...sale }: 
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
-          : mayOpen ? <SalePage key={set.deviceId} {...sale} bills={bills} billId={billId} onPay={(bill) => { setRefused(false); return onPay(bill) }} onRefusedScan={() => setRefused(true)} onGone={(gone) => onGone(gone, payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
+          : mayOpen ? <SalePage key={set.deviceId} {...sale} bills={bills} billId={billId} onPay={(bill) => { setRefused(false); return onPay(bill) }} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} onGone={(gone) => onGone(gone, payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(day) => { if (isDay(clock.peek(), day, set.serverTime)) setSure(true); else look() }} />}
       </div>
       {dialog}

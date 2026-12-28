@@ -5,7 +5,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { until } from '@/ui/testing'
 import file from '../../../test/cases/sent-bill.json'
 import { billStore } from './bill-store'
-import { addProduct, newCart, pickLots, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
+import { addProduct, newCart, pickLots, sayInDate, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { keepForgetting } from './forget'
 import { onDay, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
@@ -551,4 +551,34 @@ test('OFF-01/S129 OFF-01/S123 whoever leaves the shop account loses no bill and 
   await page.take({ position: 7 })
   expect(await soldBill(page, 5)).toMatchObject({ seq: 5, no: no(5) }) // also before the server answers for the numbers
   expect((await list(page)).bills.map((b) => b.state)).toEqual(['waiting', 'settled', 'stuck', 'settled', 'waiting'])
+})
+
+test('PAY-01/S13 a lot that was put in quarantine since the bill was checked has to be seen first, also after somebody said that what is in hand is in date', async () => {
+  const page = await ready()
+  const [, its] = products as [ProductInShop, ProductInShop]
+  const careful = { ...its, product: { ...goods, kind: 'supplement', hasIngredient: true } }
+  const expired = lot(6, 2, 3, '2026-11-30')
+  const inHand = (cart: Cart, around: Around) => { const now = things(2)(cart, around); return ok(sayInDate(now, around, checkCart(now, around).inHand)) }
+  const all: [Partial<SaleSet>, typeof inHand][] = [[{ lots: [lot(2, 2, 1)] }, things(2)], [{ products: [products[0]!, careful], lots: [expired] }, inHand]]
+  for (const [i, [more, fill]] of all.entries()) {
+    await page.take({ position: 10 + i * 10, ...more })
+    const it = await ready2pay(page, 1, fill)
+    expect(it.checked.mayPay).toBe(true)
+    await page.take({ position: 11 + i * 10, ...more, lots: [...more.lots!, { ...lot(5, 2, 0), quarantined: 4 }] })
+    const before = await page.dump()
+    expect(await page.bills.sell(it), String(i)).toEqual({ is: 'refused', because: 'lots_changed' })
+    expect([await page.dump() === before, (await ready2pay(page, 1, fill)).checked.mayPay]).toEqual([true, false])
+  }
+})
+test('PAY-01/S13 what comes and goes all day does not stop a sale: other sales, goods that came in, and lots of other products', async () => {
+  const page = await ready()
+  const [some, tooMany] = [await ready2pay(page, 1, things(2)), await ready2pay(page, 2, (cart, around) => ok(addProduct(cart, around, 1, 1, 15)))]
+  await soldBill(page, 3, things(5))
+  await page.take({ position: 9, lots: [{ ...lot(1, 1, 12) }, lot(2, 2, 20), lot(3, 2, 70, '2100-12-31'), lot(7, 2, 40)] })
+  expect(await page.bills.sell(some)).toMatchObject({ is: 'sold' })
+  // It took all that there was, and more came since.
+  expect(await page.bills.sell(tooMany)).toMatchObject({ is: 'sold', bill: { took: [{ lotId: 1, quantity: 10 }] } })
+  const held = await ready2pay(page, 4, things(1))
+  await page.take({ position: 12, lots: [{ ...lot(1, 1, 0), quarantined: 12 }, lot(2, 2, 8)] })
+  expect(await page.bills.sell(held)).toMatchObject({ is: 'sold' })
 })

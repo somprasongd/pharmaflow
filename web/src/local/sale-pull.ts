@@ -199,6 +199,7 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
   const stopWatching = store.watch(() => void look())
   // What was asked for before the server had a bill may have it taken off twice.
   const stopSent = store.watchSent(back)
+  const stopOut = store.watchOut(() => void turn())
   void turn()
   const timer = setInterval(() => void turn(), every)
   addEventListener('online', back, { signal })
@@ -208,5 +209,5 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     else if (held.set && isBarred(held.set)) drop()
   }, { signal })
   void Promise.resolve(navigator.storage?.persist?.()).then((is = false) => say({ isLasting: is }), () => say({ isLasting: false }))
-  return () => { if (!signal.aborted) keepers--; stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching(); stopSent() }
+  return () => { if (!signal.aborted) keepers--; stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching(); stopSent(); stopOut() }
 }

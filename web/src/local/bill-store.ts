@@ -13,7 +13,8 @@ import type { Failed, Store } from './store'
 
 /** may_not_pay: the cart was not ready. number_unknown: there is no series of numbers yet, and series-pull.ts says why. other_till: also when somebody
  *  had to sign in and no set came since, as nobody knows yet which server the bill would be of. data_changed: what the
- *  shop sells changed since the cart was checked. lots_changed: another bill took them, or a new set has fewer. With both read the data
+ *  shop sells changed since the cart was checked. lots_changed: another bill took them, a new set has fewer, or
+ *  something else is to be said of them now, such as that one is in quarantine. With both read the data
  *  and check the cart again. unreadable: it was finished before, and what was kept of it is damaged. */
 type Because = 'may_not_pay' | 'money_short' | 'bill_wrong' | 'data_changed' | 'lots_changed' | 'number_unknown' | 'other_till' | 'unreadable'
 /** Only sold is a sale: with anything else take no money, print nothing and keep the cart. isAgain: this event was finished before, with the
@@ -46,6 +47,8 @@ export interface Queue {
   because: Trouble | null
   /** Only this is worth telling whoever sells. What waits goes by itself. */
   needsPeople: boolean
+  /** Somebody had to sign in, and no set came since: nothing is sold until then (other_till). */
+  isOut: boolean
 }
 
 const longest = 30 * 86_400_000
@@ -59,19 +62,30 @@ const placeOf = ({ series }: KeptBill) => (series === undefined ? 0 : Number(/\d
 /** It keeps those, and people find them there. */
 export const isOnServer = ({ why }: { why?: Stuck }) => why === 'kept' || why === 'other'
 
+/** What the gates of the stock say, without that there is too little: a sale before this one may be why. */
+const ofLots = ({ checked: { findings } }: CheckedCart) => findings.flatMap(({ gate, because, outcome, lines }) => ((gate === 11 || gate === 12) && because !== 'short' ? lines.map((i) => `${gate} ${outcome} ${because} ${i}`) : []))
+
 const inOrder = (a: KeptBill, b: KeptBill) => placeOf(a) - placeOf(b) || a.seq - b.seq
 
 export function billStore({ db, inOne, watch }: Store) {
   const [tables, origin] = [seriesTables(db), originTables(db)]
   const [rows, products, lots, bills] = [db.table<TillRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<SaleSet['lots'][number], number>('lots'), db.table<KeptBill, string>('bills')]
 
-  /** What is kept now, when the cart would still be the same with it. Other products may have changed, and lots are looked at in sell. */
-  async function stillSo({ checked, around }: Pick<Sale, 'checked' | 'around'>) {
+  /** What is kept now, when the cart would still be the same with it. Other products may have changed. Of the lots only that counts which somebody
+   *  has to see first, as when one was put in quarantine since: how many there are changes all day. */
+  async function stillSo({ checked, around, set }: Pick<Sale, 'checked' | 'around' | 'set'>) {
     const info = await db.table<SetInfo, string>('sale').get(formKey)
-    const its = (await products.bulkGet(checked.cart.lines.map((l) => l.productId))).filter((p) => p !== undefined)
-    if (!info) return null
-    const now = { ...around, ...onDay({ settings: info.settings, products: its, lots: [] }, around.today), lots: around.lots }
-    return now.needsShift === around.needsShift && checkCart(checked.cart, now).changes.every((c) => c.what === 'lots') ? info : null
+    const ids = checked.cart.lines.map((l) => l.productId)
+    const its = (await products.bulkGet(ids)).filter((p) => p !== undefined)
+    if (!info) return refused('data_changed')
+    const sold = await soldFrom(bills, set.shopId, info.epoch)
+    // All of them at once, as one after the other takes much longer.
+    const here = (await lots.toArray()).filter((l) => ids.includes(l.productId)).map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) }))
+    const now = { ...around, ...onDay({ settings: info.settings, products: its, lots: here }, around.today) }
+    const again = checkCart(checked.cart, now)
+    if (now.needsShift !== around.needsShift || again.changes.some((c) => c.what !== 'lots')) return refused('data_changed')
+    const before = new Set(ofLots(checked))
+    return ofLots(again).every((one) => before.has(one)) ? { is: 'same' as const, info, sold } : refused('lots_changed')
   }
 
   const ofQueue = [rows, bills, tables.held, origin.server]
@@ -103,11 +117,11 @@ export function billStore({ db, inOne, watch }: Store) {
       if (!checked.mayPay || !isWhole(total, 0)) return refused('may_not_pay')
       if (!isWhole(tendered, total)) return refused('money_short')
       if (!isEvent(id) || !isTime(around.at)) return refused('bill_wrong')
-      const info = await stillSo({ around, checked })
-      if (!info) return refused('data_changed')
+      const same = await stillSo({ around, checked, set })
+      if (same.is !== 'same') return same
+      const { info, sold } = same
 
       const its = lotsOf(checked, around)
-      const sold = await soldFrom(bills, set.shopId, info.epoch)
       const here = await lots.bulkGet(its?.took.map((t) => t.lotId) ?? [])
       if (!its || its.took.some(({ lotId, quantity }, i) => (here[i]?.sellable ?? 0) - (sold.get(lotId) ?? 0) < quantity)) return refused('lots_changed')
 
@@ -155,6 +169,7 @@ export function billStore({ db, inOne, watch }: Store) {
       return {
         ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, sentElsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, left: { all: left.all, unsent: left.unsent }, unsent: all - known + some.filter((b) => !isOnServer(b) && !(b.isLeft && (isOfOther(b, from) || away.includes(b)))).length, because,
         needsPeople: stuck.some((b) => !b.isSeen) || unreadable + otherServer + left.all + elsewhere + sentElsewhere > 0 || because === 'revoked',
+        isOut: from?.isOut === true,
       }
     }),
     /** Just before it is sent, as somebody may have signed in as another device, or the server been restored, since queue. One that goes again

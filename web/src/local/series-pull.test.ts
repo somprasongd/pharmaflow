@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import { settled, until } from '@/ui/testing'
 import { saleStore, type Asked } from './sale-store'
-import { again, keepSeries, type Numbers } from './series-pull'
+import { again, keepSeries, soon, type Numbers } from './series-pull'
 import { seriesStore } from './series-store'
 import { openStore, versions } from './store'
 
@@ -225,4 +225,16 @@ test('OFF-01/S126 OFF-01/S121 a server that never answers, a net that is back, a
   const next = tab()
   next.db.close()
   await next.see(null, { is: 'failed', because: 'storage', error: 'AbortError' })
+})
+test('PAY-01/S8 a store that could not be used for a moment gives the same series back in seconds', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+  server.mockImplementation(async () => given('A'))
+  const page = tab()
+  await page.take()
+  await page.see('A', taken('A'))
+  vi.spyOn(page.db, 'transaction').mockImplementationOnce(() => { throw new DOMException('', 'UnknownError') })
+  vi.advanceTimersByTime(again)
+  await until(() => expect(page.told.at(-1)).toMatchObject({ series: null, ask: { is: 'failed', because: 'storage' } }))
+  vi.advanceTimersByTime(soon)
+  await page.see('A', taken('A'))
 })

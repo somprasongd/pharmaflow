@@ -30,12 +30,14 @@ export interface SalePageProps extends SaleInput {
    *  again. Missing: there is no such page yet, and the bill is only checked.
    *  Its buttons wait a moment (usePaused): a second press meant for this page may land on them. */
   onPay?: ((bill: Payment) => Promise<Paid>) | undefined
+  /** Why nothing can be paid here now, whatever is in the bill. */
+  whyNoPay?: string | undefined
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
   onRefusedScan?: () => void
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, onRefusedScan, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -67,6 +69,7 @@ export function SalePage({ onGone, onLines, onPay, onRefusedScan, ...props }: Sa
   async function go(bill: ToPay, isInPanel: boolean) {
     if (isInPanel) sale.note(bill.checked)
     setChecking(null)
+    if (whyNoPay) return sale.warn({ kind: 'block', title: 'ยังรับเงินไม่ได้', text: whyNoPay })
     function again() {
       const now = checkNow.current()
       if (contentOf(now.checked) === contentOf(bill.checked)) return now
@@ -85,7 +88,7 @@ export function SalePage({ onGone, onLines, onPay, onRefusedScan, ...props }: Sa
     return !!bill
   }
   // Not F1, F3, F5, F11 or F12, which are of the browser.
-  const pressPay = useEffectEvent(() => { if (onPay && cart.lines.length && !isCovered()) void pay(result) })
+  const pressPay = useEffectEvent(() => { if (onPay && !whyNoPay && cart.lines.length && !isCovered()) void pay(result) })
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (event.key !== 'F4' || event.altKey || event.ctrlKey || event.metaKey) return
@@ -138,7 +141,7 @@ export function SalePage({ onGone, onLines, onPay, onRefusedScan, ...props }: Sa
           <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
           <span className="ml-auto font-display text-amount font-semibold text-link tabular-nums">{amountOf(total)}</span>
         </div>
-        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} shortcut={onPay && 'F4'} onClick={() => void pay(result)}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
+        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} shortcut={onPay && 'F4'} disabledReason={onPay && whyNoPay} onClick={() => void pay(result)}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
       </section>
       {checking && (
         <GatePanel

@@ -6,17 +6,20 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
 import { openBills, type OpenBill } from '@/local/open-bill'
 import { saleStore, type Asked } from '@/local/sale-store'
+import type { Numbers } from '@/local/series-pull'
 import { openStore } from '@/local/store'
 import { codeOf, price, setOf, thing } from '@/samples/sale'
 import { choose, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { whyNoBill, type Unsold } from './pay-words'
 import { TillPage } from './till-page'
+import { whyNoPay } from './till-words'
 
 // The whole way of a bill, with the store of the program and a server that is made up. Every name, price and number is too (samples/sale.tsx).
 const [code, till] = [codeOf(1), { shopId: 1, deviceId: 1 }]
 /** What there is costs so much. */
 const costs = (...prices: ReturnType<typeof price>[]) => [thing(1, 'Demo Alpha (สมมติ)', {}, prices)]
 const set = (products = costs(price(4_500))) => { const its = setOf(products, setOf().lots.slice(0, 1)); return { ...its, serverTime: Date.now(), productCount: 1, lotCount: 1 } }
+const down = async (): Promise<Response> => { throw new TypeError('net') }
 const server = { says: vi.fn<() => Promise<Response>>(), series: vi.fn<() => Promise<Response>>() }
 let ahead = 0
 // Time only goes on when a test says so.
@@ -51,7 +54,7 @@ async function selling(bills = openBills()) {
   const show = await mount(page)
   await see('ค้นหาหรือยิง Barcode')
   const { sale, kept, series } = tab()
-  return { bills, sale, kept, lock: () => show(null), unlock: () => show(page), ready: () => shows(async () => { expect(await series()).toBe(1); expect(text()).toContain('ค้นหาหรือยิง Barcode') }) }
+  return { bills, sale, kept, lock: () => show(null), unlock: () => show(page), ready: () => shows(async () => { expect(await series()).toBe(1); expect(text()).toContain('ค้นหาหรือยิง Barcode'); expect(text()).not.toContain('ชุดเลขบิล') }) }
 }
 /** Scans C and presses F4. */
 async function paying(bills?: ReturnType<typeof openBills>) {
@@ -182,6 +185,35 @@ test('PAY-01/S6 every answer has its own words, and what nobody knows is not sai
   expect(all.map((its) => whyNoBill(its, false).text).filter((words, i, those) => those.indexOf(words) !== i)).toEqual([])
   for (const its of all) expect(whyNoBill(its, false).title, JSON.stringify(its)).toBe(its !== 'unsure' && its.is === 'refused' && its.because === 'unreadable' ? 'ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง' : 'ยังไม่ได้ขาย อย่าเพิ่งรับเงิน')
   for (const its of [...failed, 'unsure' as const]) expect(JSON.stringify(whyNoBill(its, true))).not.toContain('ยังไม่ได้ขาย')
+})
+
+test('PAY-01/S7 without numbers, or before the first set after somebody signed in, the page says why, takes no money, and goes on by itself', async () => {
+  const { series } = server
+  series.mockImplementation(async () => new Response(JSON.stringify({ code: 'locked' }), { status: 401 }))
+  const { sale } = await selling()
+  await see('เครื่องนี้ยังไม่มีชุดเลขบิล')
+  await scan(code)
+  await press('F4')
+  expect([dialog(), total(), button('ไปรับเงิน').disabled]).toEqual(['', '45.00', true])
+  series.mockImplementation(async () => new Response(JSON.stringify({ ...till, series: 'A', isLast: true })))
+  await act(async () => { dispatchEvent(new Event('online')) })
+  await shows(() => expect(button('ไปรับเงิน').disabled).toBe(false))
+  // Another tab shows the sign-in screen while the net is away.
+  server.says.mockImplementation(down)
+  await act(async () => { await sale.noteOut() })
+  await see('รอข้อมูลขายชุดแรกหลังเข้าใช้ร้าน')
+  await see('เน็ตหลุด')
+  expect([text().includes('ขายต่อได้'), button('ไปรับเงิน').disabled, total()]).toEqual([false, true, '45.00'])
+  // And now with the net: it asks at once.
+  server.says.mockImplementation(async () => new Response(JSON.stringify(set())))
+  await act(async () => { await sale.noteOut() })
+  await shows(() => expect(button('ไปรับเงิน').disabled).toBe(false))
+  expect(total()).toBe('45.00')
+})
+test('PAY-01/S7 each reason that there are no numbers says something else, and none that the shop can sell on', () => {
+  const asks: Numbers['ask'][] = [null, { is: 'no_answer' }, { is: 'signed_out' }, { is: 'locked' }, { is: 'may_not_sell' }, { is: 'revoked' }, { is: 'server_error' }, { is: 'used_up', says: 'ข้อความสมมติ' }, { is: 'failed', because: 'storage', error: '' }]
+  const all = [whyNoPay({ series: 'A', ask: null }, true), ...asks.map((ask) => whyNoPay({ series: null, ask }, false))].map((each) => each!.text)
+  expect([new Set(all).size, all.some((each) => each.includes('ขายต่อได้')), whyNoPay({ series: 'A', ask: { is: 'no_answer' } }, false)]).toEqual([10, false, null])
 })
 
 test('PAY-01/S9 two presses at once neither pay nor go past the result, and one a moment later does', async () => {
