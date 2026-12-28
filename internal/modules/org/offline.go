@@ -96,7 +96,7 @@ type SealedFor struct {
 	Kind    SealKind
 	Device  int64
 	Event   string // event_id, a UUID in small letters
-	Seq     *int64 // device_seq. Nil for an approval: its bill gets one later
+	Seq     *int64 // device_seq. Nil for an approval: it gets one after it was sealed
 	Content []byte // only for an approval, which is worth nothing without it: SHA-256 of the very bytes that were approved
 }
 

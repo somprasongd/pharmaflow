@@ -602,9 +602,10 @@ paths:
       operationId: sendDeviceEvents
       x-permission: device
       x-tells-revoked: true
-      summary: Give the server what this device did with its screen while it had no server, also when it is locked
+      summary: Give the server what this device did with its screen while it had no server, and each approval with a PIN, also when it is locked
       description: >-
-        It opens nothing: whoever wants to work with the server unlocks the device again. The shop and the device are those that signed in.
+        It opens nothing: whoever wants to work with the server unlocks the device again. An approval comes here with and without a server before, and ok says only that its PIN
+        was right, not that a bill is approved. The shop and the device are those that signed in.
         Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill.
       requestBody:
         required: true
@@ -3293,8 +3294,8 @@ components:
           description: >-
             Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the
             bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills.
-            kind: unlock or lock. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And only for unlock, staffId, keyId (PinKey.id) and
-            sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does
+            kind: unlock, lock or approve. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And only for unlock and approve, staffId, keyId (PinKey.id) and
+            sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does. Only for approve, contentHash (base64): SHA-256 of what was approved, the one that the PIN is sealed for
           items: { type: string }
     DeviceEventResults:
       type: object

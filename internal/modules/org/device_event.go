@@ -47,6 +47,8 @@ type deviceEvent struct {
 	StaffID   int64
 	KeyID     string
 	SealedPIN []byte
+	// ContentHash is only of an approval: SHA-256 of what was approved.
+	ContentHash []byte
 }
 
 var (
@@ -61,12 +63,23 @@ func (e deviceEvent) whole() bool {
 		return false
 	}
 	if e.Kind == screenLocked {
-		return e.StaffID == 0 && e.KeyID == "" && e.SealedPIN == nil
+		return e.StaffID == 0 && e.KeyID == "" && e.SealedPIN == nil && e.ContentHash == nil
 	}
-	return e.Kind == string(SealUnlock) && e.StaffID > 0 && uuidForm.MatchString(e.KeyID) && len(e.SealedPIN) == sealedSize
+	isApproval := e.Kind == string(SealApprove)
+	return (isApproval || e.Kind == string(SealUnlock)) && isApproval == (e.ContentHash != nil) && e.sealedFor(0).whole() &&
+		e.StaffID > 0 && uuidForm.MatchString(e.KeyID) && len(e.SealedPIN) == sealedSize
 }
 
-// takeEvents keeps what a device did with its screen without a server, and says for each what became of it. Each has its own transaction,
+// sealedFor is what the PIN of e has to be sealed for. The device seals an approval before it knows its number.
+func (e deviceEvent) sealedFor(device int64) SealedFor {
+	f := SealedFor{Kind: SealKind(e.Kind), Device: device, Event: e.EventID, Content: e.ContentHash}
+	if f.Kind != SealApprove {
+		f.Seq = &e.Seq
+	}
+	return f
+}
+
+// takeEvents keeps what a device did with its screen without a server, and what people approved on it, and says for each what became of it. Each has its own transaction,
 // so one that fails takes nothing from the others. Of at only the shop and the device count: nobody has to stand there.
 func (s *Service) takeEvents(ctx context.Context, at Session, texts []string) ([]orgapi.DeviceEventResult, error) {
 	all := []orgapi.DeviceEventResult{}
@@ -116,7 +129,7 @@ func (s *Service) takeEvent(ctx context.Context, at Session, text string) (out o
 			out, err = keepOther(ctx, tx, "unreadable", text)
 			return err
 		}
-		row := orgdb.AddEventParams{Event: e.EventID, Series: e.Series, Seq: e.Seq, Kind: e.Kind, At: pgtype.Timestamptz{Time: e.At, Valid: true}, Staff: e.StaffID, Content: digest(text)}
+		row := orgdb.AddEventParams{Event: e.EventID, Series: e.Series, Seq: e.Seq, Kind: e.Kind, At: pgtype.Timestamptz{Time: e.At, Valid: true}, Staff: e.StaffID, Content: digest(text), Approved: e.ContentHash}
 		before, err := q.EventBefore(ctx, orgdb.EventBeforeParams{Device: who.Device, Event: e.EventID, Series: e.Series, Seq: e.Seq})
 		switch {
 		case err == nil && bytes.Equal(before.Content, row.Content):
@@ -139,7 +152,7 @@ func (s *Service) takeEvent(ctx context.Context, at Session, text string) (out o
 	return out, err
 }
 
-// checkEvent looks at the PIN of an unlock, or lets it wait while its person is paused. Whoever does not work here has no PIN here, and no
+// checkEvent looks at the PIN of an unlock or an approval, or lets it wait while its person is paused. Whoever does not work here has no PIN here, and no
 // device hears that they are paused. After LockPeople with that person, so of PINs that
 // arrive together each one sees the count that the one before it left.
 func (s *Service) checkEvent(ctx context.Context, tx *db.Tx, e deviceEvent, row *orgdb.AddEventParams) error {
@@ -161,13 +174,16 @@ func (s *Service) checkEvent(ctx context.Context, tx *db.Tx, e deviceEvent, row 
 		return err
 	}
 	try := orgdb.AddPinTryParams{Staff: e.StaffID, Device: tx.Actor().Device, Source: byUnlock, Result: "wrong"}
+	if e.Kind == string(SealApprove) {
+		try.Source = byApprove
+	}
 	if is == PINRight {
 		try.Result = "right"
 	}
 	return orgdb.New(tx).AddPinTry(ctx, try)
 }
 
-// sealedPIN compares the PIN of an unlock with those of its person. In a slot, and it counts nothing.
+// sealedPIN compares the PIN of an event with those of its person. In a slot, and it counts nothing.
 func sealedPIN(ctx context.Context, tx *db.Tx, e deviceEvent) (PINResult, error) {
 	pins, err := orgdb.New(tx).PinsOf(ctx, e.StaffID)
 	if err != nil {
@@ -176,7 +192,7 @@ func sealedPIN(ctx context.Context, tx *db.Tx, e deviceEvent) (PINResult, error)
 	if len(pins) == 0 { // they do not work here any more, or never did
 		return PINUnknown, nil
 	}
-	pin, how, err := OpenPIN(ctx, tx, e.KeyID, e.SealedPIN, SealedFor{Kind: SealUnlock, Device: tx.Actor().Device, Event: e.EventID, Seq: &e.Seq})
+	pin, how, err := OpenPIN(ctx, tx, e.KeyID, e.SealedPIN, e.sealedFor(tx.Actor().Device))
 	if err != nil { // a damaged key stays damaged. After an error of the database nothing more works in tx, so that one is not lost
 		log.Error(ctx, "a sealed PIN could not be opened", log.Err(err))
 	}
@@ -270,7 +286,7 @@ func (s *Service) checkWaiting(ctx context.Context, one orgdb.PinsWaitingRow) (i
 		} else if err != nil {
 			return err
 		}
-		is, err := sealedPIN(ctx, tx, deviceEvent{EventID: e.Event, Seq: e.DeviceSeq, StaffID: one.StaffID, KeyID: e.Key, SealedPIN: e.SealedPin})
+		is, err := sealedPIN(ctx, tx, deviceEvent{EventID: e.Event, Seq: e.DeviceSeq, Kind: e.Kind, StaffID: one.StaffID, KeyID: e.Key, SealedPIN: e.SealedPin, ContentHash: e.ApprovedHash})
 		if err != nil {
 			return err
 		}
@@ -299,13 +315,40 @@ func ScreenBefore(ctx context.Context, r db.Reader, device int64, series *string
 	return OfflineScreen{e.Event, e.Kind == screenLocked, e.Staff, e.HappenedAt.Time, PINResult(e.Result), e.InPause}, err == nil, err
 }
 
+// Approval is that somebody entered a PIN to approve something. It does not say that a bill is approved: for that ContentHash has to be the
+// hash of what the bill says, and the person one who could approve that.
+type Approval struct {
+	Staff       int64     // as the device said
+	At          time.Time // by the clock of the device
+	PIN         PINResult // PINWaiting: not known yet
+	InPause     bool      // as in OfflineScreen
+	ContentHash []byte    // SHA-256 of the bytes that were approved. The PIN is right only for these
+}
+
+// Approvals gives those of these events, by event_id, that are approvals of this device in the shop of the transaction. The others have no
+// entry, also a text that is no event_id. Never tell a device what PIN is: heard says what it may know.
+func Approvals(ctx context.Context, r db.Reader, device int64, events []string) (map[string]Approval, error) {
+	known := []string{}
+	for _, event := range events {
+		if uuidForm.MatchString(event) {
+			known = append(known, event)
+		}
+	}
+	rows, err := orgdb.New(r).Approvals(ctx, orgdb.ApprovalsParams{Device: device, Events: known})
+	all := make(map[string]Approval, len(rows))
+	for _, row := range rows {
+		all[row.Event] = Approval{row.Staff, row.HappenedAt.Time, PINResult(row.Result), row.InPause, row.ApprovedHash}
+	}
+	return all, err
+}
+
 // Spans are stretches of what devices numbered in order, as lists of one length: in a series, from a number to another. Until 0: to the last one.
 type Spans struct {
 	Devices, Seqs, Untils []int64
 	Series                []string // empty: the device had none
 }
 
-// EventNumbers are the numbers that went to an unlock or a lock, each with the place of its stretch, from 1. They are for who looks for
+// EventNumbers are the numbers that went to an unlock, a lock or an approval, each with the place of its stretch, from 1. They are for who looks for
 // numbers of which nothing came, and tell nothing of what happened.
 func EventNumbers(ctx context.Context, r db.Reader, in Spans) (places []int32, seqs []int64, err error) {
 	rows, err := orgdb.New(r).EventNumbers(ctx, orgdb.EventNumbersParams{Devices: in.Devices, Series: in.Series, Seqs: in.Seqs, Untils: in.Untils})

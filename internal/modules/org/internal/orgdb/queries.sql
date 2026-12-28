@@ -297,9 +297,9 @@ where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and (e.event_id 
   or coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and e.device_seq = sqlc.arg(seq)) order by e.event_id = sqlc.arg(event)::text::uuid desc limit 1;
 
 -- name: AddEvent :exec
-insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at)
+insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at, approved_hash)
 values (sqlc.arg(event)::text::uuid, sqlc.narg(series), sqlc.arg(seq), sqlc.arg(kind), sqlc.arg(at), nullif(sqlc.arg(staff)::bigint, 0), sqlc.arg(content), nullif(sqlc.arg(result)::text, ''),
-  sqlc.arg(in_pause), sqlc.narg(key)::text::uuid, sqlc.narg(sealed), case when sqlc.arg(result)::text not in ('', 'waiting') then clock_timestamp() end);
+  sqlc.arg(in_pause), sqlc.narg(key)::text::uuid, sqlc.narg(sealed), case when sqlc.arg(result)::text not in ('', 'waiting') then clock_timestamp() end, sqlc.narg(approved));
 
 -- name: AddOtherEvent :one
 -- Whether it is there, also from before. Not when the device has as many as most.
@@ -314,7 +314,7 @@ select w.shop_id::bigint as shop_id, w.id::bigint as id, w.device_id::bigint as 
 
 -- name: WaitingEvent :one
 -- After LockPeople. No row: it was checked meanwhile.
-select e.event_id::text as event, e.device_seq, e.pin_key_id::text as key, e.sealed_pin from org.device_event e
+select e.event_id::text as event, e.device_seq, e.kind, e.approved_hash, e.pin_key_id::text as key, e.sealed_pin from org.device_event e
 where e.shop_id = org.shop() and e.id = sqlc.arg(id) and e.result = 'waiting';
 
 -- name: EventChecked :exec
@@ -322,9 +322,15 @@ update org.device_event set result = sqlc.arg(result)::text, pin_key_id = null, 
 where shop_id = org.shop() and id = sqlc.arg(id) and result = 'waiting';
 
 -- name: ScreenBefore :one
+-- Not an approval: whoever approves may be somebody else than who uses the device.
 select e.event_id::text as event, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
 where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and e.device_seq < sqlc.arg(seq)
+  and e.kind in ('unlock', 'lock')
 order by e.device_seq desc limit 1;
+
+-- name: Approvals :many
+select e.event_id::text as event, e.staff_id::bigint as staff, e.happened_at, e.result::text as result, e.in_pause, e.approved_hash from org.device_event e
+where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and e.event_id = any (sqlc.arg(events)::text[]::uuid[]) and e.kind = 'approve';
 
 -- name: PinCodeOf :one
 select c.id::bigint as id, c.hash::text as hash from org.pin_code_of(sqlc.arg(staff)::bigint) c;
