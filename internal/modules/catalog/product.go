@@ -49,6 +49,7 @@ type product struct {
 	conflict   *catalogapi.ClassConflict
 	details    catalogapi.ProductDetails
 	shop       *catalogapi.ProductInShop // nil: this shop does not sell it
+	picture    *int64                    // nil: none
 	cannotSell []catalogapi.CannotSell   // empty when it can be sold in this shop
 }
 
@@ -101,7 +102,7 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 	}
 	p = product{version: row.Version, wasDrug: row.WasDrug, waits: row.NeedsPharmacist, details: catalogapi.ProductDetails{Kind: row.Kind, LegalClass: row.LegalClass, TradeName: row.TradeName,
 		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, Route: row.Route, IsKit: row.IsKit,
-		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, cannotSell: reasons(row.CannotSell)}
+		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, picture: row.PictureFileID, cannotSell: reasons(row.CannotSell)}
 	if row.ShopVersion != nil {
 		p.shop = &catalogapi.ProductInShop{Version: *row.ShopVersion, StoragePlace: row.StoragePlace, ReorderPoint: row.ReorderPoint, SuspendedBecause: row.SuspendedReason}
 	}

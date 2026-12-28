@@ -878,7 +878,7 @@ func (q *Queries) ListPriceChanges(ctx context.Context, arg ListPriceChangesPara
 
 const listProducts = `-- name: ListProducts :many
 with x as not materialized (
-  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, s.id is not null as in_shop, s.suspended, s.storage_place,
+  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, p.picture_file_id, s.id is not null as in_shop, s.suspended, s.storage_place,
     catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
     $1::boolean and p.id not in (select unnest($2::bigint[])) as is_other_strength,
     case when starts_with(lower(p.trade_name), lower($3::text)) or starts_with(lower(p.name_th), lower($3::text)) then 0
@@ -887,7 +887,7 @@ with x as not materialized (
       + case when p.class_by_label is null then cardinality($6::text[]) + 1 else 0 end else 0 end as place
   from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $7::bigint
 )
-select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.place::integer as place, u.name as base_unit
+select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.picture_file_id, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where ($3::text = '' or x.id in (select catalog.find_products($8::text[]))
     or x.id in (select unnest($2::bigint[] || $9::bigint[]))
@@ -919,18 +919,19 @@ type ListProductsParams struct {
 }
 
 type ListProductsRow struct {
-	ID           int64
-	TradeName    string
-	NameTh       *string
-	GenericName  *string
-	StrengthText *string
-	Kind         *string
-	LegalClass   *string
-	StoragePlace *string
-	CannotSell   []string
-	IsChecked    bool
-	Place        int32
-	BaseUnit     string
+	ID            int64
+	TradeName     string
+	NameTh        *string
+	GenericName   *string
+	StrengthText  *string
+	Kind          *string
+	LegalClass    *string
+	StoragePlace  *string
+	CannotSell    []string
+	IsChecked     bool
+	PictureFileID *int64
+	Place         int32
+	BaseUnit      string
 }
 
 // A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
@@ -973,6 +974,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.StoragePlace,
 			&i.CannotSell,
 			&i.IsChecked,
+			&i.PictureFileID,
 			&i.Place,
 			&i.BaseUnit,
 		); err != nil {
@@ -1295,9 +1297,21 @@ func (q *Queries) ProductVersion(ctx context.Context, id int64) (int32, error) {
 	return version, err
 }
 
+const readPicture = `-- name: ReadPicture :one
+select coalesce(p.picture_file_id, 0)::bigint as file from catalog.product p where p.id = $1
+`
+
+// 0: it has none.
+func (q *Queries) ReadPicture(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, readPicture, id)
+	var file int64
+	err := row.Scan(&file)
+	return file, err
+}
+
 const readProduct = `-- name: ReadProduct :one
 select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
-  p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.version, u.name as base_unit,
+  p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
@@ -1331,6 +1345,7 @@ type ReadProductRow struct {
 	IngredientsComplete bool
 	Manufacturer        *string
 	RegistrationNo      *string
+	PictureFileID       *int64
 	Version             int32
 	BaseUnit            string
 	ShopVersion         *int32
@@ -1367,6 +1382,7 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 		&i.IngredientsComplete,
 		&i.Manufacturer,
 		&i.RegistrationNo,
+		&i.PictureFileID,
 		&i.Version,
 		&i.BaseUnit,
 		&i.ShopVersion,
@@ -1491,6 +1507,23 @@ func (q *Queries) SaveInShop(ctx context.Context, arg SaveInShopParams) error {
 		arg.ReorderPoint,
 		arg.By,
 	)
+	return err
+}
+
+const savePicture = `-- name: SavePicture :exec
+update catalog.product p set picture_file_id = nullif($1::bigint, 0), updated_at = now(), updated_by = $2::bigint
+where p.id = $3
+`
+
+type SavePictureParams struct {
+	File int64
+	By   int64
+	ID   int64
+}
+
+// 0: none. The version stays, so a form that is open can still be saved.
+func (q *Queries) SavePicture(ctx context.Context, arg SavePictureParams) error {
+	_, err := q.db.Exec(ctx, savePicture, arg.File, arg.By, arg.ID)
 	return err
 }
 

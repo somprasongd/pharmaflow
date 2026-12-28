@@ -336,6 +336,22 @@ func (q *Queries) OpenFile(ctx context.Context, arg OpenFileParams) (OpenFileRow
 	return i, err
 }
 
+const picturesAdded = `-- name: PicturesAdded :one
+select a.files::bigint as files, a.seconds::integer as seconds from platform.pictures_added() a
+`
+
+type PicturesAddedRow struct {
+	Files   int64
+	Seconds int32
+}
+
+func (q *Queries) PicturesAdded(ctx context.Context) (PicturesAddedRow, error) {
+	row := q.db.QueryRow(ctx, picturesAdded)
+	var i PicturesAddedRow
+	err := row.Scan(&i.Files, &i.Seconds)
+	return i, err
+}
+
 const saveCheck = `-- name: SaveCheck :execrows
 update platform.file_check set written = pg_current_xact_id(), busy_until = now() + $1::bigint * interval '1 second',
   finished_at = case when $2::boolean then now() end, outcome = $3::text,

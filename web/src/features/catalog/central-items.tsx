@@ -172,8 +172,8 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onAdded, onClose,
   const look = (id: number) => run(async () => {
     setMessage(undefined)
     try {
-      const { details, shop, canSell, cannotSellBecause, checkedAt } = await loaded(getProduct(id, { signal: inTime() }))
-      setOpened({ row: { ...details, id, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause, isChecked: !!checkedAt } })
+      const { details, shop, canSell, cannotSellBecause, checkedAt, pictureId } = await loaded(getProduct(id, { signal: inTime() }))
+      setOpened({ row: { ...details, id, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause, isChecked: !!checkedAt, pictureId } })
     } catch (problem) {
       setMessage({ kind: 'warn', title: (problem as Error).message, lines: ['เปิดดูสินค้าไม่ได้ ลองอีกครั้ง'] })
     }

@@ -25,6 +25,7 @@ import type {
 
 import type {
   AttachToUnconfirmedParams,
+  ChangeProductPictureParams,
   ChangeShopLogoParams,
   ProblemResponse,
   SendBillParams,
@@ -330,7 +331,7 @@ export type getFileResponseError = (getFileResponseDefault) & {
 
 export type getFileResponse = (getFileResponseSuccess | getFileResponseError)
 
-export const getGetFileUrl = (kind: 'logo' | 'prescription' | 'authority_answer',
+export const getGetFileUrl = (kind: 'logo' | 'prescription' | 'authority_answer' | 'product_picture',
     id: number,) => {
 
 
@@ -343,7 +344,7 @@ export const getGetFileUrl = (kind: 'logo' | 'prescription' | 'authority_answer'
  * The right depends on the kind. 404 when there is no such file of this kind, and just the same when this person may not see it. 503 files_busy or files_unavailable: try again later
  * @summary One picture or PDF. No operation gives a list
  */
-export const getFile = async (kind: 'logo' | 'prescription' | 'authority_answer',
+export const getFile = async (kind: 'logo' | 'prescription' | 'authority_answer' | 'product_picture',
     id: number, options?: RequestInit): Promise<getFileResponse> => {
 
   const res = await fetch(getGetFileUrl(kind,id),
@@ -365,7 +366,7 @@ export const getFile = async (kind: 'logo' | 'prescription' | 'authority_answer'
 
 
 
-export const getGetFileQueryKey = (kind: 'logo' | 'prescription' | 'authority_answer',
+export const getGetFileQueryKey = (kind: 'logo' | 'prescription' | 'authority_answer' | 'product_picture',
     id: number,) => {
     const queryKey = [
     `/api/files/${kind}/${id}`
@@ -374,7 +375,7 @@ export const getGetFileQueryKey = (kind: 'logo' | 'prescription' | 'authority_an
     }
 
 
-export const getGetFileQueryOptions = <TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(kind: 'logo' | 'prescription' | 'authority_answer',
+export const getGetFileQueryOptions = <TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(kind: 'logo' | 'prescription' | 'authority_answer' | 'product_picture',
     id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFile>>, TError, TData>>, fetch?: RequestInit}
 ) => {
 
@@ -402,7 +403,7 @@ export type GetFileQueryError = ProblemResponse
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
- kind: 'logo' | 'prescription' | 'authority_answer',
+ kind: 'logo' | 'prescription' | 'authority_answer' | 'product_picture',
     id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFile>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFile>>,
@@ -417,7 +418,7 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
- kind: 'logo' | 'prescription' | 'authority_answer',
+ kind: 'logo' | 'prescription' | 'authority_answer' | 'product_picture',
     id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFile>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFile>>,
@@ -432,7 +433,7 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
- kind: 'logo' | 'prescription' | 'authority_answer',
+ kind: 'logo' | 'prescription' | 'authority_answer' | 'product_picture',
     id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFile>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFile>>, TError> }
@@ -441,7 +442,7 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
  * @summary One picture or PDF. No operation gives a list
  */
 export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError = ProblemResponse>(
- kind: 'logo' | 'prescription' | 'authority_answer',
+ kind: 'logo' | 'prescription' | 'authority_answer' | 'product_picture',
     id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFile>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFile>>, TError> } {
@@ -458,7 +459,118 @@ export function useGetFile<TData = Awaited<ReturnType<typeof getFile>>, TError =
 
 
 
-export type sendBillResponse200 = {
+export type changeProductPictureResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changeProductPictureResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changeProductPictureResponseSuccess = (changeProductPictureResponse204) & {
+  headers: Headers;
+};
+export type changeProductPictureResponseError = (changeProductPictureResponseDefault) & {
+  headers: Headers;
+};
+
+export type changeProductPictureResponse = (changeProductPictureResponseSuccess | changeProductPictureResponseError)
+
+export const getChangeProductPictureUrl = (id: number,
+    params: ChangeProductPictureParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/products/${id}/picture/change?${stringifiedParams}` : `/api/products/${id}/picture/change`
+}
+
+/**
+ * 422 with the field picture when it is not a whole picture of at most 1 MB and 1600 points on its longer side. 429 too_many_pictures after too many in a day. 503 files_busy, files_unavailable or upload_slow: send it again
+ * @summary Give a product a picture, in place of the one that the page shows. Every shop of the group has it
+ */
+export const changeProductPicture = async (id: number,
+    changeProductPictureBody: Blob,
+    params: ChangeProductPictureParams, options?: RequestInit): Promise<changeProductPictureResponse> => {
+
+  const res = await fetch(getChangeProductPictureUrl(id,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'image/jpeg' }, options?.headers),
+    body: changeProductPictureBody
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changeProductPictureResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changeProductPictureResponse
+}
+
+
+
+
+
+export const getChangeProductPictureMutationKey = () => ['changeProductPicture'] as const;
+
+export const getChangeProductPictureMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeProductPicture>>, TError,ChangeProductPictureMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changeProductPicture>>, TError,ChangeProductPictureMutationVariables, TContext> => {
+
+const mutationKey = getChangeProductPictureMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeProductPicture>>, ChangeProductPictureMutationVariables> = (props) => {
+          const {id,data,params} = props ?? {};
+
+          return  changeProductPicture(id,data,params,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeProductPictureMutationResult = NonNullable<Awaited<ReturnType<typeof changeProductPicture>>>
+    export type ChangeProductPictureMutationBody = Blob
+    export type ChangeProductPictureMutationError = ProblemResponse
+    export type ChangeProductPictureMutationVariables = {id: number;data: Blob;params: ChangeProductPictureParams}
+
+    /**
+ * 422 with the field picture when it is not a whole picture of at most 1 MB and 1600 points on its longer side. 429 too_many_pictures after too many in a day. 503 files_busy, files_unavailable or upload_slow: send it again
+ * @summary Give a product a picture, in place of the one that the page shows. Every shop of the group has it
+ */
+export const useChangeProductPicture = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeProductPicture>>, TError,ChangeProductPictureMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeProductPicture>>,
+        TError,
+        ChangeProductPictureMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeProductPictureMutationOptions(options), queryClient);
+    }
+    export type sendBillResponse200 = {
   data: SentBill
   status: 200
 }

@@ -159,6 +159,7 @@ var shown = map[string]string{
 	"catalog.product.ingredients_complete":  "about the product",
 	"catalog.product.manufacturer":          "a company that makes products, as the box says",
 	"catalog.product.registration_no":       "of the product, public",
+	"catalog.product.picture_file_id":       "a number: the picture before and after (PRD-01/S56)",
 
 	"catalog.product_ingredient.product_id":     "a number",
 	"catalog.product_ingredient.position":       "the place in the list",
@@ -352,7 +353,7 @@ var hidden = map[string]string{
 	"platform.file_object.mime":           "the row keeps it, and the server may not change it",
 	"platform.file_object.size":           "helps to tell which picture it is. The row keeps it, and the server may not change it",
 	"platform.file_object.encryption_key": "opens a file with health data. The server may not change it",
-	"platform.file_object.deleted_at":     "the row keeps it, and an entry says when as well. Only platform.drop_file writes it, once, and only of a logo",
+	"platform.file_object.deleted_at":     "the row keeps it, and an entry says when as well. Only platform.drop_file writes it, once, and only of a logo or the picture of a product",
 }
 
 // undecided reads the columns that no trigger names. Not those that cannot change, or that change with

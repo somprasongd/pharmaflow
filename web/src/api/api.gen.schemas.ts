@@ -1416,8 +1416,18 @@ export interface Product {
   conditionText: string | null;
   /** Of a copy: the two sources said another legal class, and the stricter was taken. Show both. Null: they did not, or a pharmacist has confirmed it since */
   classConflict: ClassConflict | null;
+  /**
+     * For GET /api/files/product_picture/{id}. Another picture has another number. Null: it has none
+     * @nullable
+     */
+  pictureId: number | null;
   /** What this shop does with it. Null when it does not sell it */
   shop: ProductInShop | null;
+}
+
+export interface PictureSeen {
+  /** The picture that the page shows */
+  pictureId: number;
 }
 
 export interface ProductInShopSave {
@@ -1656,6 +1666,11 @@ export interface ProductToSell {
   cannotSellBecause: CannotSell[];
   /** false: no pharmacist has confirmed it as it is now. Say so, but it is no reason by itself not to sell it */
   isChecked: boolean;
+  /**
+     * For GET /api/files/product_picture/{id}. Another picture has another number. Null: it has none
+     * @nullable
+     */
+  pictureId: number | null;
 }
 
 export interface BarcodeFound {
@@ -2933,6 +2948,11 @@ export type ListProductsToReceiveParams = {
    * @maxLength 4000
    */
   ids: string;
+};
+
+export type ChangeProductPictureParams = {
+  /** The pictureId that the page shows, or 0 when there is none */
+  replaces: number;
 };
 
 export type ListPriceChangesParams = {

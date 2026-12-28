@@ -22,12 +22,14 @@ const (
 	Logo         Kind = "logo"
 	Prescription Kind = "prescription"
 	Answer       Kind = "authority_answer" // a letter that answers a question of the shop
+	// ProductPicture belongs to the whole group, as the product does.
+	ProductPicture Kind = "product_picture"
 )
 
 // sealed has every kind that can be kept, and whether it is health data: that is encrypted, and each time somebody opens
 // it leaves an entry. The table knows more kinds. One is added here by the job that builds what it belongs to, together
-// with who may open it (internal/server/files.go) and, when it is not of one shop, another platform.add_file.
-var sealed = map[Kind]bool{Logo: false, Prescription: true, Answer: false}
+// with who may open it (internal/server/files.go) and, when it is not of one shop, in platform.add_file.
+var sealed = map[Kind]bool{Logo: false, Prescription: true, Answer: false, ProductPicture: false}
 
 var (
 	ErrKind = errors.New("files: no rule says yet how this kind of file is kept")
@@ -71,7 +73,7 @@ func NewShelf(d *db.DB, s *Store) *Shelf {
 		going: 10 * time.Minute, again: 10 * time.Second, pause: 45 * time.Minute}
 }
 
-// Add keeps a file for the shop of who. The kind decides whether it is encrypted. Refer saves the number of its row in
+// Add keeps a file for the shop of who, or for its group when it is the picture of a product. The kind decides whether it is encrypted. Refer saves the number of its row in
 // what the file belongs to, in the same transaction, so that there is no row that nothing refers to. Action and reason
 // are for audit.Do, and the module that refers to the file has the sentence of the action. The caller has checked that
 // who may add one, and has no transaction open: the storage can be slow, and Add holds no connection to the database
@@ -97,7 +99,11 @@ func (s *Shelf) Add(ctx context.Context, who db.Actor, kind Kind, from io.Reader
 		return 0, err
 	}
 	defer leave()
-	file, err := prepare(from, secret)
+	most, small := limitsOf[kind]
+	if !small {
+		most = anyFile
+	}
+	file, err := prepare(from, secret, most)
 	if err != nil {
 		return 0, err
 	}

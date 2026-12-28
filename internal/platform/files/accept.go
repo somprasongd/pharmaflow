@@ -16,19 +16,35 @@ const (
 	// maxPixels lets the largest pictures of phones through that fit in MaxSize: 8192 x 6144 of a camera of 50 million
 	// pixels and 9248 x 6944 of one of 64. A small file can claim to be a picture that no phone can open.
 	maxPixels = 65_000_000
+	// A till keeps the pictures of all products of its shop, so each is small. The page that sends one makes it far smaller.
+	maxProductSize = 1 << 20
+	maxProductSide = 1600
 )
+
+// limits is how large a file may be. side: the longer one of a picture in points, 0 for any.
+type limits struct {
+	bytes, side int
+	tooLarge    error // more bytes than that
+}
+
+var anyFile = limits{MaxSize, 0, ErrSize}
+
+// limitsOf has the kinds that have to be smaller than anyFile.
+var limitsOf = map[Kind]limits{ProductPicture: {maxProductSize, maxProductSide, ErrProductSize}}
 
 // Why a file is not accepted.
 var (
-	ErrSize   = errors.New("ไฟล์ใหญ่เกิน 10 MB")
-	ErrPixels = errors.New("รูปใหญ่เกิน 65 ล้านจุด")
-	ErrType   = errors.New("รับเฉพาะรูป JPEG, PNG, WebP และไฟล์ PDF")
-	ErrBroken = errors.New("ไฟล์ไม่ครบหรือเสีย")
-	ErrMoving = errors.New("รับเฉพาะภาพนิ่ง")
+	ErrSize        = errors.New("ไฟล์ใหญ่เกิน 10 MB")
+	ErrPixels      = errors.New("รูปใหญ่เกิน 65 ล้านจุด")
+	ErrProductSize = errors.New("รูปสินค้าใหญ่เกิน 1 MB")
+	ErrProductSide = errors.New("รูปสินค้ามีด้านยาวเกิน 1,600 จุด")
+	ErrType        = errors.New("รับเฉพาะรูป JPEG, PNG, WebP และไฟล์ PDF")
+	ErrBroken      = errors.New("ไฟล์ไม่ครบหรือเสีย")
+	ErrMoving      = errors.New("รับเฉพาะภาพนิ่ง")
 )
 
 // pictureOf says which picture begins like this, and what takes out of it what nobody needs. An empty mime: none.
-func pictureOf(content []byte) (mime string, clean func([]byte) ([]byte, error)) {
+func pictureOf(content []byte) (mime string, clean func([]byte, limits) ([]byte, error)) {
 	switch {
 	case bytes.HasPrefix(content, []byte("\xff\xd8\xff")):
 		return "image/jpeg", cleanJPEG
@@ -44,12 +60,16 @@ func pictureOf(content []byte) (mime string, clean func([]byte) ([]byte, error))
 // such as the place where it was taken; the picture itself is not touched. A PDF stays as it is, and it can hold a
 // script: docs/design/08-tech-stack.md section 11 says how to send it to a browser.
 func accept(from io.Reader) (content []byte, mime string, err error) {
-	content, err = io.ReadAll(io.LimitReader(from, MaxSize+1))
+	return acceptWithin(from, anyFile)
+}
+
+func acceptWithin(from io.Reader, most limits) (content []byte, mime string, err error) {
+	content, err = io.ReadAll(io.LimitReader(from, int64(most.bytes)+1))
 	if err != nil {
 		return nil, "", err
 	}
-	if len(content) > MaxSize {
-		return nil, "", ErrSize
+	if len(content) > most.bytes {
+		return nil, "", most.tooLarge
 	}
 	mime, clean := pictureOf(content)
 	if mime == "" {
@@ -58,12 +78,12 @@ func accept(from io.Reader) (content []byte, mime string, err error) {
 		}
 		mime, clean = "application/pdf", wholePDF
 	}
-	content, err = clean(content)
+	content, err = clean(content, most)
 	if err != nil {
 		return nil, "", err
 	}
-	if len(content) > MaxSize { // a direction can be written longer than it was
-		return nil, "", ErrSize
+	if len(content) > most.bytes { // a direction can be written longer than it was
+		return nil, "", most.tooLarge
 	}
 	return content, mime, nil
 }
@@ -75,7 +95,7 @@ func isPDF(content []byte) bool {
 	return bytes.HasPrefix(bytes.TrimLeft(content, blank), []byte("%PDF-"))
 }
 
-func wholePDF(in []byte) ([]byte, error) {
+func wholePDF(in []byte, _ limits) ([]byte, error) {
 	written := bytes.TrimRight(in, blank)
 	if !bytes.Contains(written[max(0, len(written)-1024):], []byte("%%EOF")) {
 		return nil, ErrBroken
@@ -93,9 +113,19 @@ func sized(width, height int) error {
 	return nil
 }
 
+func (l limits) sized(width, height int) error {
+	if err := sized(width, height); err != nil {
+		return err
+	}
+	if l.side > 0 && max(width, height) > l.side {
+		return ErrProductSide
+	}
+	return nil
+}
+
 // cleanJPEG keeps the segments that a decoder needs, the colours and the direction, up to the end of the first
 // picture. Phones put more pictures and even films behind it.
-func cleanJPEG(in []byte) ([]byte, error) {
+func cleanJPEG(in []byte, most limits) ([]byte, error) {
 	out := append(make([]byte, 0, len(in)), in[:2]...)
 	var turned, sizeKnown, drawn bool
 	for at := 2; ; {
@@ -149,7 +179,7 @@ func cleanJPEG(in []byte) ([]byte, error) {
 			if len(body) < 5 {
 				return nil, ErrBroken
 			}
-			if err := sized(int(binary.BigEndian.Uint16(body[3:])), int(binary.BigEndian.Uint16(body[1:]))); err != nil {
+			if err := most.sized(int(binary.BigEndian.Uint16(body[3:])), int(binary.BigEndian.Uint16(body[1:]))); err != nil {
 				return nil, err
 			}
 			sizeKnown = true
@@ -173,7 +203,7 @@ const pngStart = "\x89PNG\r\n\x1a\n"
 // What a picture needs. All other chunks can hold a text.
 var pngChunks = []string{"IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "cICP", "sBIT", "bKGD", "pHYs"}
 
-func cleanPNG(in []byte) ([]byte, error) {
+func cleanPNG(in []byte, most limits) ([]byte, error) {
 	out := append(make([]byte, 0, len(in)), pngStart...)
 	first, drawn, turned := true, false, false
 	for rest := in[len(pngStart):]; ; {
@@ -194,7 +224,7 @@ func cleanPNG(in []byte) ([]byte, error) {
 			if len(body) != 13 {
 				return nil, ErrBroken
 			}
-			if err := sized(int(binary.BigEndian.Uint32(body)), int(binary.BigEndian.Uint32(body[4:]))); err != nil {
+			if err := most.sized(int(binary.BigEndian.Uint32(body)), int(binary.BigEndian.Uint32(body[4:]))); err != nil {
 				return nil, err
 			}
 			first = false
@@ -228,7 +258,7 @@ const (
 	webpMoving = 0x02
 )
 
-func cleanWebP(in []byte) ([]byte, error) {
+func cleanWebP(in []byte, most limits) ([]byte, error) {
 	size := int(binary.LittleEndian.Uint32(in[4:]))
 	if size > len(in)-8 || size < 4 {
 		return nil, ErrBroken
@@ -290,7 +320,7 @@ func cleanWebP(in []byte) ([]byte, error) {
 		default:
 			continue
 		}
-		if err := sized(width, height); err != nil {
+		if err := most.sized(width, height); err != nil {
 			return nil, err
 		}
 		chunk(header, body)
