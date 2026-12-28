@@ -23,7 +23,12 @@ export interface BillContent {
   no: string; soldAt: string; seller: number; rulesVersion: number; shop: ShopInSet
   discount: { satang: number | null; share: number | null; by: number } | null
   total: number
-  cash: { amount: number; tendered: number; change: number }
+  /** All of them make total + rounding. rounding is below 0 when less is paid. confirmedBy: who saw that the money came in. Null for cash, and
+   *  only cash has tendered and change. */
+  payments?: { method: 'cash' | 'promptpay' | 'transfer' | 'card' | 'other'; channel: string; amount: number; reference: string | null; confirmedBy: number | null; tendered: number | null; change: number | null }[]
+  rounding?: number
+  /** In place of those two, in a bill that this device made before there were any. It is sent as it is. */
+  cash?: { amount: number; tendered: number; change: number }
   lines: LineOfSale[]
 }
 
@@ -54,7 +59,7 @@ export function contentOf({ cart, bill, checked }: CheckedCart, { products, at }
     no, soldAt: new Date(at + 7 * 3_600_000).toISOString().replace('Z', '+07:00'), seller: bill.sellerId, rulesVersion: bill.rulesVersion,
     shop: { name, legalName, addressShort, taxAddress, phone, licenseNo, taxId, taxBranch, vatRegistered, vatRate },
     discount: discount && { satang: 'satang' in discount.how ? discount.how.satang : null, share: 'share' in discount.how ? discount.how.share : null, by: discount.by },
-    total, cash: { amount: total, tendered, change: tendered - total },
+    total, rounding: 0, payments: [{ method: 'cash', channel: 'เงินสด', amount: total, reference: null, confirmedBy: null, tendered, change: tendered - total }],
     lines: bill.lines.map((l, i): LineOfSale => {
       const [its, priced] = [products.get(l.productId)!, checked.priced!.lines[i]!]
       return {

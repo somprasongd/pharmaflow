@@ -30,8 +30,11 @@ type Bill struct {
 	Shop         Shop      `json:"shop"`
 	Discount     *Discount `json:"discount"` // at the end of the bill. Nil: none
 	Total        *int64    `json:"total"`
-	Cash         *Cash     `json:"cash"`
+	Cash         *Cash     `json:"cash"` // only of a bill from before there were Payments
 	Lines        []Line    `json:"lines"`
+	// Not in the content of a bill that does not say them: one from before stays as it was, so what came with it is not kept twice.
+	Payments []Payment `json:"payments,omitzero"`
+	Rounding *int64    `json:"rounding,omitzero"` // what Payments make more than Total. Below 0: rounded down. It changes no line, no Total and no tax
 }
 
 // Shop is what the device knew about the shop when it sold, for the receipt and the documents of tax. Nil: not known.
@@ -59,6 +62,17 @@ type Cash struct {
 	Amount   *int64 `json:"amount"` // what of the bill it pays
 	Tendered *int64 `json:"tendered"`
 	Change   *int64 `json:"change"`
+}
+
+// Payment is one of those that pay for a bill.
+type Payment struct {
+	Method      *string `json:"method"`      // one of methods
+	Channel     *string `json:"channel"`     // what the shop calls it
+	Amount      *int64  `json:"amount"`      // what of the bill it pays
+	Reference   *string `json:"reference"`   // of the bank, or whatever somebody typed. It may tell of a customer
+	ConfirmedBy *int64  `json:"confirmedBy"` // who saw that the money came in. Nil for cash, see confirmer
+	Tendered    *int64  `json:"tendered"`    // only of cash, and so is Change
+	Change      *int64  `json:"change"`
 }
 
 type Line struct {
@@ -132,11 +146,13 @@ const (
 
 // What the server makes of a bill with the prices, topics and products as they were when it was sold (check.go). Besides
 // these a line or the bill has each word of price.go that says why it has no total, or what somebody has to approve, and a
-// line each reason of catalog.ToPrice.CannotSell. Of a bill with SoldAtWrong only the first seven are looked for: it stands for the people, the products, the prices and the gates too.
+// line each reason of catalog.ToPrice.CannotSell. Of a bill with SoldAtWrong only the first nine and ConfirmerUnknown are looked for: it stands for the people, the products, the prices and the gates too.
 const (
 	RulesOther     = "rules_other"      // other rules than those of this server priced it, older or newer
-	PaidOther      = "paid_other"       // the cash that pays for it is not the total that it says
-	ChangeOther    = "change_other"     // what the buyer gave without the change is not that cash, or one of the two is below 0
+	PaidOther      = "paid_other"       // all that pays for it is not the total that it says, with what was rounded
+	PaymentWrong   = "payment_wrong"    // a payment cannot be one, there are too many, or it says them in the old way too
+	RoundingWrong  = "rounding_wrong"   // rounded up, by a baht or more, without cash, or until nothing was left to pay
+	ChangeOther    = "change_other"     // what the buyer gave without the change is not the cash that pays for it, or one of the two is below 0
 	ChangeUnknown  = "change_unknown"   // it does not say both, so nobody can tell
 	PriceSet       = "price_set"        // somebody set a price for the line
 	MemberPrice    = "member_price"     // it says that a member bought it, and no bill says who
@@ -161,7 +177,15 @@ const (
 	GiverChanged   = "giver_changed"    // the same as SellerChanged
 	GiverNoRight   = "giver_no_right"   // might not set a price, higher or lower
 	GiverUnproven  = "giver_unproven"   // all of it together is over what the seller may give, and nothing proves that the others whom it names gave their part
-	CheckFailed    = "check_failed"     // this program failed, so nothing was looked at but the first seven. The log has the cause
+	CheckFailed    = "check_failed"     // this program failed, so nothing was looked at but what is of a bill with SoldAtWrong too. The log has the cause
+)
+
+// Who saw that the money of a payment came in, when it is not cash. All but the first are looked for as SellerNotHere is, and not told of who sold.
+const (
+	ConfirmerUnknown = "confirmer_unknown"  // it does not say who saw that the money came in, of a payment that is not cash
+	ConfirmerNotHere = "confirmer_not_here" // who did that, when it is not who sold: the same as SellerNotHere
+	ConfirmerClosed  = "confirmer_closed"   // the same as SellerClosed
+	ConfirmerChanged = "confirmer_changed"  // the same as SellerChanged
 )
 
 // What nobody looked at, as the gates before payment for it have no rules yet (gates.go), so that a drug never passes in silence. Of a

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { BarcodeFound, ProductToSell, SupplierInList, TaxMode } from '@/api/api.gen.schemas'
 import { findBarcode, listProducts } from '@/api/catalog'
 import { discardGoodsReceipt, getListSuppliersQueryKey, listSuppliers } from '@/api/purchase'
@@ -45,6 +45,8 @@ export type EditorProps = {
   /** May add products, and says that this shop sells one. */
   mayAdd: boolean
   adder: Adder
+  /** To send a picture of a product, for who may not change it. It belongs to another part, so the program hands it in. */
+  photo?: (product: { id: number; version: number; name: string }) => ReactNode
   /** The new prices hold when this person takes the goods in. The server decides: this only says so before. */
   maySetPrices: boolean
   onBack: () => void
@@ -53,7 +55,7 @@ export type EditorProps = {
   onReceipt: (id: number) => void
 }
 
-export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onConfirmed, onReceipt }: EditorProps & { work: OpenDraft }) {
+export function ReceiptEditor({ work, mayAdd, adder, photo, maySetPrices, onBack, onConfirmed, onReceipt }: EditorProps & { work: OpenDraft }) {
   const client = useQueryClient()
   const view = useSyncExternalStore(work.subscribe, work.get)
   const { draft, message, seen } = view
@@ -226,12 +228,13 @@ export function ReceiptEditor({ work, mayAdd, adder, maySetPrices, onBack, onCon
         ) })}
         {products.error && <Notice kind="unknown" title="โหลดชื่อและหน่วยของสินค้าไม่ได้" actions={<Button variant="outline" size="sm" onClick={() => void products.refetch()}>ลองใหม่</Button>} />}
         {draft.lines.length === 0 && <Empty>ยิงหรือค้นสินค้าตัวแรกเพื่อเริ่ม</Empty>}
-        {draft.lines.map((line, index) => { const first = draft.lines.findIndex(({ productId }) => productId === line.productId); return (
-          <Line key={line.key} line={line} index={index} name={products.nameOf(line.productId)} product={products.productOf(line.productId)} view={view} work={work} isFirst={line.key === added} errorOf={errorOf}
+        {draft.lines.map((line, index) => { const first = draft.lines.findIndex(({ productId }) => productId === line.productId); const product = products.productOf(line.productId); return (
+          <Line key={line.key} line={line} index={index} name={products.nameOf(line.productId)} product={product} view={view} work={work} isFirst={line.key === added} errorOf={errorOf}
             put={(next) => putLines((lines) => lines.map((each) => (each.key === line.key ? next : each)))}
             onLot={() => { const lot = lineOf(line.productId, line.unit); setAdded(lot.key); putLines((lines) => lines.toSpliced(index + 1, 0, line.worked === 'unitPrice' ? lot : typedIn(lot, { unitPrice: line.unitPrice }))) }}
             onAccept={onAccept}
             prices={first === index ? <NewPrices productId={line.productId} name={products.nameOf(line.productId)} view={view} maySet={maySetPrices} errorOf={errorOf} put={(change) => put({ prices: change(work.view.draft.prices) })} /> : <p className="text-sm text-muted-foreground">ราคาขายของสินค้านี้อยู่ที่บรรทัด {first + 1}</p>}
+            photo={first === index && product && photo?.({ id: product.id, version: product.version, name: productName(product) })}
             onRemove={() => { keepFocus(); putLines((lines) => lines.filter((each) => each.key !== line.key)) }} />
         ) })}
         <section aria-label="ท้ายบิล" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">

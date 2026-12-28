@@ -369,7 +369,7 @@ export interface BillQueueClosing {
   /** @nullable */
   by: string | null;
   /**
-     * Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it. Null: not known, because something that came cannot be read or does not say who did
+     * Who closed it had sold the bill, given its discount, set a price in it or seen that its money came in, because nobody else in the shop could close it. Null: not known, because something that came cannot be read or does not say who did
      * @nullable
      */
   isByParty: boolean | null;

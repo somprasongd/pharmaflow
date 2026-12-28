@@ -107,6 +107,17 @@ test('OFF-01/S144 OFF-01/S145 bills go by themselves in their order, as they wer
   expect(server.asked).toEqual([1, 1, 2, 3, 4].map((n) => ({ event: uuid(n), seq: String(n), series: 'A' })))
   expect(server.bills.get(uuid(2))).toEqual(((await page.db.table('bills').get(uuid(2))) as { content: object }).content)
 })
+test('BIL-01/S79 a bill that waits here from before there were payments goes as it was kept', async () => {
+  const page = await ready()
+  await page.sell(1)
+  const cash = { amount: 1200, tendered: 1200, change: 0 }
+  await page.db.table('bills').update(uuid(1), ({ content }: { content: Record<string, unknown> }) => { delete content.payments; delete content.rounding; content.cash = cash })
+  page.start()
+  await until(() => expect(has()).toEqual([uuid(1)]))
+  expect(server.bills.get(uuid(1))).toMatchObject({ total: 1200, cash })
+  expect(server.bills.get(uuid(1))).not.toHaveProperty('payments')
+  await page.shows({ waiting: 0, stuck: [], needsPeople: false })
+})
 test.each([['kept', () => answer({ result: 'kept', billId: null, checks: 1 })], ['other', () => answer({ result: 'other', billId: 1, checks: 1 })], ['not_kept', () => answer({ code: 'bill_not_kept' }, 409)]] as const)('OFF-01/S146 a bill that the server does not take (%s) stays, is not taken for sent, and the next ones go', async (why, says) => {
   const page = await ready()
   for (const n of [1, 2]) await page.sell(n)
