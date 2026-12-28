@@ -1,30 +1,42 @@
 import { isBill, isLastNumber, inOrder, numberOf, type KeptBill } from './bill'
-import { isWhole } from './cart'
+import { isObject, isWhole } from './cart'
 import { isTime } from './clock'
-import { originOf, originTables } from './origin'
+import { isOfOther, isSameHere, originOf, originTables, type Here } from './origin'
 import { formKey, type SetInfo, type Till } from './sale-data'
 import { isSame, type TillRow } from './sale-store'
 import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
-import { addRow, floatOf, join, netOf, openOf, rowFrom, rowsOf, shiftsOf, type HereNow, type What } from './shift'
+import { addRow, floatOf, join, netOf, openOf, rowFrom, rowsOf, shiftsOf, unreadOf, type HereNow, type ShiftRow, type What } from './shift'
 import type { Failed, openStore, Store } from './store'
 
 // The shift of this device: whether one is open, its cash, and what is to be sent of it (test/scenarios/PAY-03.md, from S41 on). A bill opens
-// one by itself in bill-store.ts. No page counts or closes one yet (issue 444). Nothing here goes into a log: it says how much money there is.
+// one by itself in bill-store.ts, and people do the rest in shift-dialog.tsx. No page closes one yet (issue 444). Nothing here goes into a log: it says how much money there is.
 
 /** floatSatang: what was in the drawer at first. Null: not known, and never 0 for that. */
 export interface Shift { id: string; openedAt: number; staffId: number; isByProgram: boolean; floatSatang: number | null }
 /** left_out: no shift is open though something was sold, as none could be opened then. unread: something of the shifts that is here cannot be read. */
 export type ShiftSeen = { is: 'open'; shift: Shift } | { is: 'none' | 'left_out' | 'unread' }
+/** reason null: nobody can read it. */
+interface Moved { id: string; kind: 'cash_in' | 'cash_out'; amountSatang: number; reason: string | null; staffId: number; at: number }
+/** isCounted: the float comes of a count. isShort: some of moved cannot be read. expectedSatang: how much there should be. Null: not known, as the float is not (no_float), or as something of the shift is gone (gap).
+ *  Whoever may not see that gets neither it nor a float that comes of a count: with what they counted it says the same. */
+export interface ShiftView { seen: ShiftSeen; isCounted: boolean; moved: Moved[]; isShort: boolean; expectedSatang?: number | null; because?: 'no_float' | 'gap' }
 /** not_open: also when another tab closed it since. */
 type Because = 'is_open' | 'not_open' | 'other_till' | 'number_unknown' | 'wrong'
-type Added = { is: 'added'; shiftId: string } | { is: 'refused'; because: Because } | Failed
-/** id: a UUID (newKey), and the same one when somebody presses again, so that it is there once. shiftId: the one that whoever pressed saw. Null: to open one. */
-export interface ToAdd { till: Till; id: string; shiftId: string | null; staffId: number; at: number; what: What }
+/** expectedSatang: only of a count, and for whoever may see it: how much there should have been. Null: not known. */
+export type Added = { is: 'added'; shiftId: string; expectedSatang?: number | null } | { is: 'refused'; because: Because } | Failed
+/** id: a UUID (newKey), and the same one when somebody presses again, so that it is there once. shiftId: the one that whoever pressed saw. Null: to open one, also anew when it cannot be read whether one is. */
+export interface ToAdd { seesExpected?: boolean; till: Till; id: string; shiftId: string | null; staffId: number; at: number; what: What }
 
 const refused = (because: Because) => ({ is: 'refused' as const, because })
 const isRight = ({ staffId, at, what }: ToAdd) => isWhole(staffId, 1) && isTime(at) &&
   (what.kind === 'open' ? what.amountSatang === null || isWhole(what.amountSatang, 0) : isWhole(what.amountSatang, what.kind === 'cash_in' || what.kind === 'cash_out' ? 1 : 0)) &&
   !((what.kind === 'cash_in' || what.kind === 'cash_out') && !what.reason.trim())
+
+function reasonIn(text: string) {
+  try { const its: unknown = JSON.parse(text); return isObject(its) && typeof its.reason === 'string' ? its.reason : null } catch { return null }
+}
+const isMoved = (kind: ShiftRow['kind']) => kind === 'cash_in' || kind === 'cash_out'
+const sumOf = (float: number | null, net: number | null) => (float === null || net === null ? null : float + net)
 
 const isThere = (result: unknown) => result === 'ok' || result === 'kept'
 
@@ -37,18 +49,34 @@ export function shiftStore({ db, inOne, watch }: Store) {
   const whose = () => Promise.all([sale.get('till'), db.table<SetInfo, string>('sale').get(formKey), originOf(origin)]).then(([till, info, from]): HereNow | null =>
     (!till || !info || !from || from.isOut ? null : { shopId: till.shopId, deviceId: till.deviceId, installation: from.installation, deviceAddedAt: from.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }))
 
+  async function look(): Promise<{ seen: ShiftSeen; rows: ShiftRow[]; damaged: ShiftRow[]; open: ShiftRow | null }> {
+    const here = await whose()
+    const { rows, damaged } = here ? await rowsOf(db, here) : { rows: [], damaged: [] }
+    const open = openOf(rows)
+    const as = (seen: ShiftSeen) => ({ seen, rows, damaged, open })
+    if (!here) return as({ is: 'none' })
+    if (unreadOf(rows, damaged).length) return as({ is: 'unread' })
+    if (open) return as({ is: 'open', shift: { id: open.shiftId, openedAt: open.at, staffId: open.staffId, isByProgram: open.isByProgram === true, floatSatang: floatOf(rows, open) } })
+    const last = (await numbers.numbers.toArray()).filter((n) => isSame(n, here) && isLastNumber(n) && n.n > 0).toSorted(inOrder).at(-1)
+    const bill = last && (await bills.where('[shopId+deviceId+no]').equals([here.shopId, here.deviceId, numberOf(last)]).first())
+    return as({ is: isBill(bill) && bill.isNoShift ? 'left_out' : 'none' })
+  }
+
   return {
-    now: () => inOne('r', all, async (): Promise<ShiftSeen> => {
-      const here = await whose()
-      if (!here) return { is: 'none' }
-      const { rows, damaged } = await rowsOf(db, here)
-      // It may be one that opened or closed a shift. Of the others only the cash is not known then.
-      if (damaged.some((r) => !['count', 'cash_in', 'cash_out'].includes(r.kind))) return { is: 'unread' }
-      const open = openOf(rows)
-      if (open) return { is: 'open', shift: { id: open.shiftId, openedAt: open.at, staffId: open.staffId, isByProgram: open.isByProgram === true, floatSatang: floatOf(rows, open) } }
-      const last = (await numbers.numbers.toArray()).filter((n) => isSame(n, here) && isLastNumber(n) && n.n > 0).toSorted(inOrder).at(-1)
-      const bill = last && (await bills.where('[shopId+deviceId+no]').equals([here.shopId, here.deviceId, numberOf(last)]).first())
-      return { is: isBill(bill) && bill.isNoShift ? 'left_out' : 'none' }
+    now: () => inOne('r', all, () => look().then(({ seen }) => seen)),
+    /** For the dialog of the shift. seesExpected: whoever looks may see how much there should be (docs/design/03, section 3). */
+    view: (seesExpected: boolean) => inOne('r', all, async (): Promise<ShiftView> => {
+      const { seen, rows, damaged, open } = await look()
+      if (seen.is !== 'open' || !open) return { seen, isCounted: false, moved: [], isShort: false }
+      const [{ floatSatang }, given] = [seen.shift, open.amountSatang]
+      const its = {
+        isCounted: given === null && floatSatang !== null, isShort: damaged.some((r) => isMoved(r.kind) && r.shiftId === open.shiftId),
+        moved: rows.flatMap(({ id, shiftId, kind, amountSatang, text, staffId, at }) => ((kind === 'cash_in' || kind === 'cash_out') && shiftId === open.shiftId ? [{ id, kind, amountSatang: amountSatang!, reason: reasonIn(text), staffId, at }] : [])),
+      }
+      if (!seesExpected) return { ...its, seen: { is: 'open', shift: { ...seen.shift, floatSatang: given } } }
+      const net = await netOf(db, rows, open)
+      const expectedSatang = sumOf(floatSatang, net)
+      return { ...its, seen, expectedSatang, ...(expectedSatang === null && { because: net === null ? 'gap' : 'no_float' }) }
     }),
     /** What bills and people put into the drawer in this shift and took out, without what was there at first. satang null: something of it is gone or
      *  cannot be read, so say that it is not known. Only for whoever may see how much there should be (docs/design/03, section 3). */
@@ -61,31 +89,42 @@ export function shiftStore({ db, inOne, watch }: Store) {
     /** What somebody did at this device, when the shift is still as they saw it, or nothing. */
     add: (its: ToAdd) => inOne('rw', all, async (): Promise<Added> => {
       if (!isRight(its)) return refused('wrong')
-      const { till, id, what, shiftId, ...by } = its
+      const { till, id, what, shiftId, seesExpected, ...by } = its
       const [here, before] = [await whose(), await shifts.get(id)]
       if (!here || !isSame(here, till)) return refused('other_till')
       if (before) return { is: 'added', shiftId: before.shiftId }
-      const { rows } = await rowsOf(db, here)
-      const open = openOf(rows)
-      if (what.kind === 'open' ? open : !open || open.shiftId !== shiftId) return refused(what.kind === 'open' ? 'is_open' : 'not_open')
+      const { rows, damaged } = await rowsOf(db, here)
+      const [open, isAnew] = [openOf(rows), what.kind === 'open' && unreadOf(rows, damaged).length > 0]
+      if (what.kind === 'open' ? open && !isAnew : !open || open.shiftId !== shiftId) return refused(what.kind === 'open' ? 'is_open' : 'not_open')
       const last = await lastNumberOf(numbers, here)
       if (!last) return refused('number_unknown')
       const next = { series: last.series, seq: last.seq + 1 }
       if (await isGiven(db, here, next)) { await dropSeries(numbers, here); return refused('number_unknown') }
-      const row = rowFrom(here, next, { ...by, id, ...(open && { shiftId: open.shiftId }) }, what)
+      const row = rowFrom(here, next, { ...by, id, ...(open && what.kind !== 'open' && { shiftId: open.shiftId }) }, what)
       if (!row) return refused('wrong')
-      if (open && what.kind === 'count' && floatOf(rows, open) === null) {
-        const net = await netOf(db, rows, open)
-        row.floatSatang = net === null ? null : what.amountSatang - net
+      let expectedSatang: number | null | undefined
+      if (open && what.kind === 'count') {
+        const [float, net] = [floatOf(rows, open), await netOf(db, rows, open)]
+        if (float === null) row.floatSatang = net === null ? null : what.amountSatang - net
+        expectedSatang = sumOf(float, net)
       }
-      await addRow(db, rows, row)
-      if (open) await join(db, open)
+      await addRow(db, rows, row, ...(isAnew ? [damaged.map((r) => r.id)] : []))
+      if (open && what.kind !== 'open') await join(db, open)
       await keepNumber(numbers, here, { ...last, ...next })
-      return { is: 'added', shiftId: row.shiftId }
+      return { is: 'added', shiftId: row.shiftId, ...(seesExpected && expectedSatang !== undefined && { expectedSatang }) }
     }),
     /** Whenever now may say something else. */
-    watch: (tell: () => void) => watch(['shifts', 'numbers', 'sale', 'server'], tell),
+    watch: (tell: () => void) => watch(['shifts', 'numbers', 'sale', 'server', 'bills'], tell),
 
+    /** How many no server is known to have, of any till, also once somebody has to sign in. left: those of another installation, which this one never takes, until somebody was told. Should the other one come back, they count again. */
+    unsent: () => inOne('r', [shifts, origin.server], async () => {
+      const from = await originOf(origin)
+      const waiting = await shifts.filter((r) => typeof r.sentTo !== 'string' || (!!from?.epoch && isSameHere(r, from as Here) && r.sentTo !== from.epoch)).toArray()
+      const left = waiting.filter((r) => isOfOther(r, from))
+      const seen = left.filter((r) => r.isLeft).length
+      return { all: waiting.length - seen, left: left.length - seen }
+    }),
+    seeLeft: () => inOne('rw', [shifts, origin.server], async () => { const from = await originOf(origin); return shifts.filter((r) => isOfOther(r, from)).modify({ isLeft: true }) }),
     /** What the server that is there now did not get yet of this very device, in the order in which it happened, and then what is damaged here: its text may not be. As bills it waits until the server said which series this device uses. */
     toSend: () => inOne('r', all, async () => {
       const here = await whose()

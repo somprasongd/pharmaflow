@@ -30,7 +30,7 @@ function useRested() {
   return { isRested: () => performance.now() - since.current >= rest, justChosen: () => chosen.current, wait }
 }
 
-const NotInBill = () => <Notice kind="warn" title="ยังไม่ได้ใส่สินค้าที่ยิง">ของที่ยิงขณะรับเงินไม่อยู่ในบิล กลับไปที่หน้าขายแล้วยิงใหม่</Notice>
+export const NotInBill = ({ during = 'รับเงิน' }: { during?: string }) => <Notice kind="warn" title="ยังไม่ได้ใส่สินค้าที่ยิง">ของที่ยิงขณะ{during}ไม่อยู่ในบิล กลับไปที่หน้าขายแล้วยิงใหม่</Notice>
 
 interface PayDialogProps {
   bill: ToPay

@@ -10,6 +10,19 @@ export function DialogOverlay() {
   return <DialogPrimitive.Backdrop data-slot="dialog-overlay" className="fixed inset-0 z-50 bg-plum-950/50" />
 }
 
+/** The keyboard of a phone covers the end of the page, and with it the buttons of a dialog. A page that somebody made larger is no keyboard. */
+function useRoomForKeyboard() {
+  useLayoutEffect(() => {
+    const view = window.visualViewport as VisualViewport | null | undefined
+    if (!view) return
+    const over = new AbortController()
+    const fit = () => document.documentElement.style.setProperty('--covered', view.scale > 1.01 ? '0px' : `${Math.max(0, innerHeight - view.height - view.offsetTop)}px`)
+    for (const type of ['resize', 'scroll']) view.addEventListener(type, fit, { signal: over.signal })
+    fit()
+    return () => over.abort()
+  }, [])
+}
+
 const field = ':is(input, select, textarea):not([aria-hidden], [type=hidden], :disabled), [role=checkbox]:not([aria-disabled=true]), [role=radio][tabindex="0"]'
 
 type DialogContentProps = Omit<DialogPrimitive.Popup.Props, 'className' | 'initialFocus' | 'onKeyDownCapture' | 'onKeyUpCapture'> & { className?: string; /** Not at a field: the fields are not what it is opened for. */ startAtTop?: boolean }
@@ -17,6 +30,7 @@ type DialogContentProps = Omit<DialogPrimitive.Popup.Props, 'className' | 'initi
 /** Starts at the first field. Without a field it starts at the dialog itself, never at a button. */
 export function DialogContent({ className = '', startAtTop = false, ...rest }: DialogContentProps) {
   const popup = useRef<HTMLDivElement>(null)
+  useRoomForKeyboard()
   return (
     <DialogPrimitive.Portal>
       <DialogOverlay />
@@ -26,7 +40,7 @@ export function DialogContent({ className = '', startAtTop = false, ...rest }: D
         {...rest}
         {...useScanGuard()}
         initialFocus={() => (startAtTop ? undefined : popup.current?.querySelector<HTMLElement>(field)) ?? popup.current}
-        className={`fixed inset-0 z-50 m-auto flex h-fit max-h-[94dvh] w-full max-w-[26rem] flex-col rounded-xl bg-popover text-popover-foreground shadow-overlay max-sm:mb-0 max-sm:max-w-none max-sm:rounded-b-none ${className}`}
+        className={`fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(94dvh-var(--covered,0px))] w-full max-w-[26rem] flex-col rounded-xl bg-popover text-popover-foreground shadow-overlay max-sm:mb-(--covered,0px) max-sm:max-w-none max-sm:rounded-b-none ${className}`}
       />
     </DialogPrimitive.Portal>
   )

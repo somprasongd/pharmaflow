@@ -23,7 +23,7 @@ export function SellPage({ me, bills, day, names }: Selling) {
   const { person, staff } = useMemo(() => sellerOf(me), [me])
   const { id, name } = me
   useEffect(() => { names.set(id, name) }, [names, id, name])
-  return <TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} mayManageShop={me.rights.includes('manage-shop')} staffName={(its) => (its === id ? name : (names.get(its) ?? null))} bills={bills} {...(day && { day })} />
+  return <TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} mayManageShop={me.rights.includes('manage-shop')} mayMoveCash={me.rights.includes('manage-cash')} seesExpected={me.rights.includes('view-expected-cash')} staffName={(its) => (its === id ? name : (names.get(its) ?? null))} bills={bills} {...(day && { day })} />
 }
 
 const words = {

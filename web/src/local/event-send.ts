@@ -109,14 +109,14 @@ function keepGiving<Its extends One>({ url, lock, of }: Kind<Its>, { opened = op
 
 /** Once, before this browser leaves the shop account: nothing of it can go after that. It always ends in time, and nobody has to know how. */
 export async function sendLast(within = 5_000, opened = openStore()) {
-  const store = unlockStore(opened)
   const signal = AbortSignal.timeout(within)
-  async function all() {
+  async function all<Its extends One>({ url, of }: Kind<Its>) {
+    const store = of(opened)
     const its = await store.toSend()
     if ('is' in its) return
-    for (let i = 0; i < its.length && !signal.aborted; i += most) if (typeof (await give(ofScreen.url, store, its.slice(i, i + most), signal)) === 'string') return
+    for (let i = 0; i < its.length && !signal.aborted; i += most) if (typeof (await give(url, store, its.slice(i, i + most), signal)) === 'string') return
   }
-  await Promise.race([all(), new Promise((done) => signal.addEventListener('abort', done))])
+  await Promise.race([Promise.all([all(ofScreen), all(ofShifts)]), new Promise((done) => signal.addEventListener('abort', done))])
   opened.db.close()
 }
 

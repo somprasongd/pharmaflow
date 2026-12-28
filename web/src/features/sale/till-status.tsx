@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Queue } from '@/local/bill-store'
 import type { Held } from '@/local/sale-pull'
 import type { ShiftSeen } from '@/local/shift-store'
+import { Button } from '@/ui/button'
 import { StatusBadge } from '@/ui/notice'
 import { shiftWords, timeOf, type Told } from './till-words'
 
@@ -39,21 +40,21 @@ function byBills({ queue: was, is }: { queue: Queue | undefined; is: 'there' | '
   return now.because === 'storage' ? is : 'there'
 }
 
-/** away: why, when the server is away. waiting: how many bills, once that is worth telling. It is not read out by itself: the page reads the title of away, once. */
-export function TillStatus({ away, isAsked, waiting, shift, at }: { away: Told | undefined; isAsked: boolean; waiting: number; shift: ShiftSeen | undefined; at: number }) {
-  // What went wrong with it comes before what a narrow page may cut.
-  const [isOpen, ofShift] = [shift?.is === 'open', shiftWords(shift)]
+/** away: why, when the server is away. waiting: how many bills, once that is worth telling. It is not read out by itself: the page reads the title of away, once.
+ *  onShift: opens what there is to do with the shift. Missing: nothing can be sold here yet. */
+export function TillStatus({ away, isAsked, waiting, shift, at, onShift }: { onShift?: (() => void) | undefined; away: Told | undefined; isAsked: boolean; waiting: number; shift: ShiftSeen | undefined; at: number }) {
+  const ofShift = shiftWords(shift)
   const words = [
-    !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, !isOpen && ofShift, `ข้อมูลขายล่าสุด ${timeOf(at)}`, isOpen && ofShift,
-    away?.text,
+    !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, `ข้อมูลขายล่าสุด ${timeOf(at)}`, away?.text,
   ].filter(Boolean).join(' · ')
-  // Always as high, and only its end is cut when the page is narrow.
+  // Always as high. When the page is narrow only the end of words is cut, and never what is said of the shift.
   return (
-    <div data-slot="till-status" className="shrink-0 border-b border-border px-3 text-sm text-muted-foreground">
-      <p className="flex h-14 items-center gap-2 sm:h-9">
+    <div data-slot="till-status" className="box-content flex h-14 shrink-0 items-center gap-2 border-b border-border pl-3 text-sm text-muted-foreground sm:h-9">
+      <p className="flex min-w-0 flex-1 items-center gap-x-2 max-sm:flex-wrap">
         {away && <span className="shrink-0"><StatusBadge kind="warn">{away.title}</StatusBadge></span>}
-        <span className="line-clamp-2 sm:line-clamp-1">{words}</span>
+        <span className={`min-w-0 sm:line-clamp-1 ${away ? 'line-clamp-1' : 'line-clamp-2'}`}>{words}</span>
       </p>
+      {ofShift && (onShift ? <Button size="sm" variant="ghost" className="h-full! max-w-36 rounded-none! border-y-0 border-r-0 border-l-border! text-foreground whitespace-normal! sm:max-w-none" onClick={onShift}>{ofShift}</Button> : <span className="max-w-36 shrink-0 pr-3 sm:max-w-none">{ofShift}</span>)}
     </div>
   )
 }
