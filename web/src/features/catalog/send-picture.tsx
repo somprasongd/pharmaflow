@@ -75,9 +75,9 @@ export function SendPicture({ productId, name, version, pictureId, isSmall }: Se
     else setUnusable(picture)
   }
   const isSending = one?.step === 'sending'
-  const isSent = sent.has(productId)
-  // Until the list comes again, it may be of the picture before.
-  const last = isSent && isFetching ? undefined : listed
+  const [isSent, sentId = 0] = [sent.has(productId), sent.get(productId)]
+  // Until the list comes again, it may be of a picture before.
+  const last = listed && listed.pictureId >= sentId ? listed : undefined
   const size = isSmall ? 'sm' as const : 'default' as const
   const look = isSmall ? 'max-h-28 max-w-full self-start' : 'max-h-40 max-w-full self-start'
   const files = { size, variant: 'outline' as const, accept: pictureTypes.join(), busy: isSending || isOpening, onPick: (file: File) => void pick(file) }

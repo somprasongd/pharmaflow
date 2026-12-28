@@ -290,6 +290,20 @@ test('PRD-01/S105 until the list comes again it does not say what became of the 
   await sees('รอคนกดรับ')
 })
 
+test('PRD-01/S105 while another product sends, what is known of this one stays on the page', async () => {
+  await openDraft()
+  await pick(1)
+  await push('ส่งรูปนี้', at(1))
+  await shows(() => expect(place(1)!.textContent).toContain('รอคนกดรับ'))
+  slow = new Promise((done) => { listComes = done })
+  await pick(2)
+  await push('ส่งรูปนี้', at(2))
+  await shows(() => expect(place(2)!.textContent).toContain('เซิร์ฟเวอร์ได้รับรูปที่คุณส่งแล้ว'))
+  expect(place(1)!.textContent).toContain('รอคนกดรับ')
+  await act(async () => listComes())
+  await shows(() => expect(place(2)!.textContent).toContain('รอคนกดรับ'))
+})
+
 test('PRD-01/S105 the picture of the product stays the one of before', async () => {
   await openProduct(1)
   await pick(1)

@@ -23,15 +23,15 @@ export type Unsent = {
 type View = {
   /** By the number of the product. */
   unsent: ReadonlyMap<number, Unsent>
-  /** The products whose last picture the server took, whatever the list of it says. */
-  sent: ReadonlySet<number>
+  /** By the number of the product: the last picture that the server took, whatever the list of it says. */
+  sent: ReadonlyMap<number, number>
   /** The products that have their own place on the page, which says all of this. */
   shown: readonly number[]
 }
 
 /** Pictures go on their way while the person does something else, also after the page or the dialog closed. Only in memory: with the lock of the screen all of it is gone, and nothing more is sent. */
 class PictureSends {
-  #view: View = { unsent: new Map(), sent: new Set(), shown: [] }
+  #view: View = { unsent: new Map(), sent: new Map(), shown: [] }
   readonly #told = new Set<() => void>()
   #stop = new AbortController()
   readonly #client: QueryClient
@@ -66,7 +66,7 @@ class PictureSends {
     addEventListener('beforeunload', this.#ask)
     const answer = await sendProductPicture(id, one.picture, { event: one.event, version: one.version }, { headers: { 'Content-Type': one.picture.type }, signal: AbortSignal.any([this.#stop.signal, forFile()]) }).catch(() => undefined)
     if (answer?.status === 200) {
-      this.#show({ sent: new Set([...this.#view.sent, id]) })
+      this.#show({ sent: new Map(this.#view.sent).set(id, answer.data.pictureId) })
       this.#put(id)
       this.#look()
     } else this.#put(id, { ...one, step: 'failed', wrong: wrongOf(answer) })
