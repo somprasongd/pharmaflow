@@ -112,6 +112,43 @@ test('PRD-01/S71 busy: all wait, then one goes ahead, longer each time, until it
   expect([drawn(), document.body.textContent]).toEqual([[true, true, true], ''])
 })
 
+test('PRD-01/S71 the database is away for a moment: the picture comes by itself', async () => {
+  await show([1, 2])
+  await see(true, 0)
+  await does(() => last().refuse('database_unavailable'))
+  await see(true, 1)
+  await pass(999)
+  expect(ids()).toEqual([1])
+  await pass(1)
+  await does(() => last().answer())
+  await does(() => last().answer())
+  expect([ids().toSorted(), drawn()]).toEqual([[1, 1, 2], [true, true]])
+})
+
+test('PRD-01/S71 one that the storage cannot open waits alone, longer each time, and holds nobody up', async () => {
+  await show([1, 2, 3])
+  await see(true, 0)
+  for (const ms of [1_000, 2_000, 5_000, 10_000]) {
+    await does(() => last().refuse('files_unavailable'))
+    await pass(ms - 1)
+    const before = asked.length
+    await pass(1)
+    expect(asked.length).toBe(before + 1)
+  }
+  await does(() => last().refuse('files_unavailable'))
+  await see(true, 1, 2)
+  expect(ids().slice(5)).toEqual([2, 3])
+  await does(() => { asked[5]?.answer(); asked[6]?.answer() })
+  expect(drawn()).toEqual([false, true, true])
+  await pass(30_000)
+  await does(() => last().answer())
+  expect(drawn()).toEqual([true, true, true])
+  // Whoever does not look any more does not wait either.
+  await see(false, 0, 1, 2)
+  await pass(60_000)
+  expect(asked.length).toBe(8)
+})
+
 test('PRD-01/S71 what is not there or is broken stays empty, holds nobody up and is not asked again', async () => {
   await show([1, 2, 3])
   await see(true, 0, 1, 2)

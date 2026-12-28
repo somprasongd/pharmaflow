@@ -5,8 +5,18 @@ import { Picture } from './stored-file'
 
 /** The server opens 8 pictures of products at once for all devices together (internal/platform/files). */
 const atOnce = 2
-/** How long nothing is asked after each time in a row that it did not work. The last one again and again. */
+/** How long to wait after each time in a row that it did not work. The last one again and again. */
 const pauses = [1_000, 2_000, 5_000, 10_000, 30_000]
+const pauseAfter = (failed: number) => pauses[Math.min(failed, pauses.length) - 1]
+/** Of the server and not of one picture, as no answer at all: every other one would get the same. */
+const forAll = ['files_busy', 'database_unavailable']
+
+const sleep = (ms: number | undefined, signal: AbortSignal) => new Promise<void>((go, stop) => {
+  signal.throwIfAborted()
+  const leave = () => { clearTimeout(timer); stop(signal.reason) }
+  const timer = setTimeout(() => { signal.removeEventListener('abort', leave); go() }, ms)
+  signal.addEventListener('abort', leave)
+})
 
 type Load = (signal: AbortSignal) => Promise<Blob>
 
@@ -36,11 +46,14 @@ function newLine() {
   function pause() {
     if (isPaused) return
     isPaused = true
-    setTimeout(() => { isPaused = false; next() }, pauses[Math.min(failed++, pauses.length - 1)])
+    failed++
+    setTimeout(() => { isPaused = false; next() }, pauseAfter(failed))
   }
 
   return async (load: Load, signal: AbortSignal) => {
-    for (;;) {
+    for (let unread = 0; ;) {
+      // Outside of the line, so the others go on.
+      if (unread) await sleep(pauseAfter(unread), signal)
       await turn(signal)
       try {
         signal.throwIfAborted() // since its turn came
@@ -49,9 +62,12 @@ function newLine() {
         return picture
       } catch (error) {
         const { code } = problemOf(error as Error)
-        // No answer, or one of those about the storage. Any other one would come again, such as that there is no such picture.
-        if (signal.aborted || (code && !code.startsWith('files_'))) throw error
-        pause()
+        if (signal.aborted) throw error
+        if (!code || forAll.includes(code)) pause()
+        // The storage could not open it. That can be this file alone, and the server was not busy.
+        else if (code === 'files_unavailable') { unread++; failed = 0 }
+        // It would come again, such as that there is no such picture.
+        else throw error
       } finally {
         loading--
         next()
