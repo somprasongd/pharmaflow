@@ -736,10 +736,12 @@ where s.shop_id = $2::bigint and s.listed_at >= $3::timestamptz and s.listed_at 
   and ($7::bigint is null or s.seller_id = $7::bigint)
   and ($8::bigint is null or s.device_id = $8::bigint)
   and ($9::text is null or starts_with(s.no_key, reverse(upper($9::text))))
-  and ($10::text is null or exists (select from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id and m.method = $10::text))
-  and ($11::boolean is null or $11::boolean = exists (select from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all ($1::text[])))
-  and ($12::timestamptz is null or (s.listed_at, s.id) < ($12::timestamptz, $13::bigint))
-order by s.listed_at desc, s.id desc limit $14::integer
+  and ($10::text is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and strpos(lower(l.printed_name), lower($10::text)) > 0))
+  and ($11::bigint is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = $11::bigint))
+  and ($12::text is null or exists (select from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id and m.method = $12::text))
+  and ($13::boolean is null or $13::boolean = exists (select from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all ($1::text[])))
+  and ($14::timestamptz is null or (s.listed_at, s.id) < ($14::timestamptz, $15::bigint))
+order by s.listed_at desc, s.id desc limit $16::integer
 `
 
 type ListBillsParams struct {
@@ -752,6 +754,8 @@ type ListBillsParams struct {
 	Seller   *int64
 	Device   *int64
 	No       *string
+	Printed  *string
+	Product  *int64
 	Method   *string
 	Waiting  *bool
 	Before   pgtype.Timestamptz
@@ -776,7 +780,7 @@ type ListBillsRow struct {
 	IsWaiting   bool
 }
 
-// One page of bills, the newest first, or one of them. Null: not asked. only_of: who may see no other bill than those that they sold.
+// One page of bills, the newest first, or one of them. Null: not asked. printed: a part of a name in the bill. only_of: who may see no other bill than those that they sold.
 // hidden: as in ListQueue. methods: each way to pay once, in the order of the bill. An empty text: not known, as with series.
 func (q *Queries) ListBills(ctx context.Context, arg ListBillsParams) ([]ListBillsRow, error) {
 	rows, err := q.db.Query(ctx, listBills,
@@ -789,6 +793,8 @@ func (q *Queries) ListBills(ctx context.Context, arg ListBillsParams) ([]ListBil
 		arg.Seller,
 		arg.Device,
 		arg.No,
+		arg.Printed,
+		arg.Product,
 		arg.Method,
 		arg.Waiting,
 		arg.Before,

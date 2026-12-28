@@ -504,6 +504,18 @@ func (q *Queries) FindCopies(ctx context.Context, central []int64) ([]FindCopies
 	return items, nil
 }
 
+const findProductByBarcode = `-- name: FindProductByBarcode :one
+select u.product_id from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where b.gtin = catalog.gtin($1::text) and b.removed_at is null
+`
+
+// Of the group, on whichever of its units. No row also when the text is no barcode.
+func (q *Queries) FindProductByBarcode(ctx context.Context, code string) (int64, error) {
+	row := q.db.QueryRow(ctx, findProductByBarcode, code)
+	var product_id int64
+	err := row.Scan(&product_id)
+	return product_id, err
+}
+
 const findSentPicture = `-- name: FindSentPicture :one
 select s.file_id, (s.outcome is null)::boolean as is_waiting from catalog.sent_picture s
 where s.product_id = $1 and s.created_by = $2 and s.event_id = $3

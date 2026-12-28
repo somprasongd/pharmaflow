@@ -15,7 +15,7 @@ func TestBillsThroughHTTP(t *testing.T) {
 	// Bills 1 to 60 are of the owner, 61 and 62 of who sees only their own, 63 of nobody known, 64 of a shop of another legal entity and 65 of another shop of this one. 61 is as cheap as 1.
 	if _, err := owner.Exec(t.Context(), `insert into org.shop (legal_entity_id, name) values (1, 'three'); insert into org.staff (organization_id, name, sales_scope) values (1, 'สมมติ ไม่เห็นทุน', 'all'), (1, 'สมมติ เห็นบิลตัวเอง', 'own'), (1, 'สมมติ ขายไม่ได้', 'all'), (1, 'สมมติ บัญชี', 'all');
 		insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'owner'), (1, 6, 'assistant'), (1, 7, 'owner'), (1, 8, 'accountant'), (3, 6, 'assistant');
-		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'view-cost', false), (1, 7, 'sell', false), (1, 6, 'refund', true);
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'view-cost', false), (1, 7, 'sell', false), (1, 7, 'view-sales-report', false), (1, 6, 'refund', true);
 		insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1), (2, 'A', 'หน้าร้าน', 4), (3, 'A', 'หน้าร้าน', 1);
 		insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, seller_id, sold_at) select case n when 64 then 2 when 65 then 3 else 1 end, case n when 64 then 2 else 1 end, gen_random_uuid(), greatest(n - 62, 1),
 			'{}', 'MADE-UP-' || lpad(n::text, 3, '0'), case when n <= 60 then 1 when n = 63 then null else 6 end, '2026-12-01Z'::timestamptz + n * interval '1 minute' from generate_series(1, 65) n;
@@ -37,10 +37,11 @@ func TestBillsThroughHTTP(t *testing.T) {
 		}
 	}
 	for _, path := range []string{days, "/api/bills/1"} {
-		for who, status := range map[*client]int{c.as(noSell): 403, c.as(accountant): 403, c.as(0): 401, {}: 401} {
+		for who, status := range map[*client]int{c.as(noSell): 403, c.as(0): 401, {}: 401} {
 			asks("BIL-01/S131", who, path, status, "")
 		}
 	}
+	asks("BIL-01/S131", c.as(accountant), "/api/bills/1", 200, "1")
 	for filter, want := range map[string]string{"": "62 61", "&no=001": "", "&no=061": "61", "&no=6": "", "&no=0": "", "&method=card": "61", "&sellerId=1": "", "&sellerId=6": "62 61", "&deviceId=1": "62 61", "&waiting=true": "62", "&waiting=false": "61"} {
 		asks("BIL-01/S132", c.as(own), days+filter, 200, want)
 	}

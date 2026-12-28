@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
@@ -37,7 +38,19 @@ func viewerOf(ctx context.Context) viewer {
 	return viewer{who.Actor, who.May(org.ViewCost), who.OwnBillsOnly, who.May(org.Refund)}
 }
 
+// maySeeBills refuses who neither sells nor may see the sales report, which these bills add up to. The contract names one right for a
+// request, so these ask here.
+func maySeeBills(ctx context.Context) error {
+	if who := org.CallerOf(ctx); who.May(org.Sell) || who.May(org.ViewSales) {
+		return nil
+	}
+	return org.ErrForbidden
+}
+
 func (h handlers) ListBills(ctx context.Context, r saleapi.ListBillsRequestObject) (saleapi.ListBillsResponseObject, error) {
+	if err := maySeeBills(ctx); err != nil {
+		return nil, err
+	}
 	out, err := h.s.bills(ctx, viewerOf(ctx), time.Now(), r.Params)
 	if err != nil {
 		return nil, err
@@ -46,6 +59,9 @@ func (h handlers) ListBills(ctx context.Context, r saleapi.ListBillsRequestObjec
 }
 
 func (h handlers) GetBill(ctx context.Context, r saleapi.GetBillRequestObject) (saleapi.GetBillResponseObject, error) {
+	if err := maySeeBills(ctx); err != nil {
+		return nil, err
+	}
 	out, err := h.s.bill(ctx, viewerOf(ctx), r.Id)
 	if err != nil {
 		return nil, err
@@ -67,8 +83,8 @@ func (s *Service) bills(ctx context.Context, who viewer, now time.Time, p saleap
 	if p.Waiting != nil && !who.seesQueue {
 		return out, org.ErrForbidden // whatever it would find
 	}
-	ask := who.asks()
-	ask.No, ask.Seller, ask.Device, ask.Waiting, ask.Most = typed(p.No), p.SellerId, p.DeviceId, p.Waiting, onPage+1
+	ask, barcode := who.asks(), typed(p.Barcode)
+	ask.No, ask.Printed, ask.Seller, ask.Device, ask.Waiting, ask.Most = typed(p.No), typed(p.Product), p.SellerId, p.DeviceId, p.Waiting, onPage+1
 	if p.Method != nil {
 		if !p.Method.Valid() {
 			return out, problem.Wrong(problem.Field{Name: "method", Message: "ไม่รู้จักวิธีชำระนี้"})
@@ -84,7 +100,7 @@ func (s *Service) bills(ctx context.Context, who viewer, now time.Time, p saleap
 		ask.BeforeID, _ = strconv.ParseInt(at[2], 10, 64)
 		ask.Before = pgtype.Timestamptz{Time: time.UnixMicro(micro), Valid: true}
 	}
-	if from, to := typed(p.From), typed(p.To); ask.No != nil && from == nil && to == nil { // the customer has an old receipt
+	if from, to := typed(p.From), typed(p.To); ask.No != nil && ask.Printed == nil && barcode == nil && from == nil && to == nil { // the customer has an old receipt
 		ask.Since, ask.Until = everyDay[0], everyDay[1]
 	} else {
 		first, last, err := daysOf(now, from, to)
@@ -95,6 +111,12 @@ func (s *Service) bills(ctx context.Context, who viewer, now time.Time, p saleap
 		out.From, out.To = new(first.Format(time.DateOnly)), new(last.Format(time.DateOnly))
 	}
 	err = s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
+		if barcode != nil {
+			if ask.Product, err = catalog.FindProductByBarcode(ctx, r, *barcode); err != nil || ask.Product == nil {
+				out.Bills = []saleapi.BillInList{}
+				return err
+			}
+		}
 		out.Bills, _, err = listBills(ctx, r, ask, who.seesQueue)
 		if len(out.Bills) > onPage {
 			out.Bills = out.Bills[:onPage]

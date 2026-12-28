@@ -804,7 +804,7 @@ type ListBillQueueParams struct {
 
 // ListBillsParams defines parameters for ListBills.
 type ListBillsParams struct {
-	// From The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to. With no and neither from nor to: every day
+	// From The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to. With no, and with none of from, to, product and barcode: every day
 	From *string `form:"from,omitempty" json:"from,omitempty"`
 
 	// To The last day. Without it: today. 422 when there are more than 366 days
@@ -812,6 +812,12 @@ type ListBillsParams struct {
 
 	// No The number of the bill, or the end of it. Capital letters make no difference
 	No *string `form:"no,omitempty" json:"no,omitempty"`
+
+	// Product A part of the name of something in the bill, as it was printed. Capital letters make no difference
+	Product *string `form:"product,omitempty" json:"product,omitempty"`
+
+	// Barcode The whole barcode of something in the bill, in any unit: of the product that has it now, also when nobody confirmed it. Zeros in front and spaces make no difference
+	Barcode *string `form:"barcode,omitempty" json:"barcode,omitempty"`
 
 	// Method All or a part of it was paid so
 	Method   *BillPayMethod `form:"method,omitempty" json:"method,omitempty"`
@@ -851,10 +857,10 @@ type ServerInterface interface {
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(c fiber.Ctx) error
-	// ListBills The bills of this shop, the newest first
+	// ListBills The bills of this shop, the newest first. For who sells or may see the sales report
 	// (GET /api/bills)
 	ListBills(c fiber.Ctx, params ListBillsParams) error
-	// GetBill All of one bill of this shop
+	// GetBill All of one bill of this shop. For who may see the list
 	// (GET /api/bills/{id})
 	GetBill(c fiber.Ctx, id int64) error
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
@@ -984,6 +990,20 @@ func (siw *ServerInterfaceWrapper) ListBills(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "no", query, &params.No, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter no: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "product" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "product", query, &params.Product, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter product: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "barcode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "barcode", query, &params.Barcode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter barcode: %w", err).Error())
 	}
 
 	// ------------- Optional query parameter "method" -------------
@@ -1423,10 +1443,10 @@ type StrictServerInterface interface {
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(ctx context.Context, request GetBillSeriesRequestObject) (GetBillSeriesResponseObject, error)
-	// ListBills The bills of this shop, the newest first
+	// ListBills The bills of this shop, the newest first. For who sells or may see the sales report
 	// (GET /api/bills)
 	ListBills(ctx context.Context, request ListBillsRequestObject) (ListBillsResponseObject, error)
-	// GetBill All of one bill of this shop
+	// GetBill All of one bill of this shop. For who may see the list
 	// (GET /api/bills/{id})
 	GetBill(ctx context.Context, request GetBillRequestObject) (GetBillResponseObject, error)
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
