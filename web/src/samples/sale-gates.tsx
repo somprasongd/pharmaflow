@@ -1,12 +1,13 @@
 import type { Approval, Finding, LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { useState } from 'react'
 import { GatePanel } from '@/features/sale/gate-panel'
-import { approveAs, approversOf } from '@/local/approve'
+import type { Proven } from '@/local/approval'
+import { approveAs, approversOf, toApprove, type Approved } from '@/local/approve'
 import { addProduct, newCart, sayInDate, sellAs, setAnswer, setBillDiscount, setPrice, type Around, type Cart, type ProductForSale } from '@/local/cart'
 import { acceptChanges, checkCart, type CheckedCart } from '@/local/cart-check'
 import { Button } from '@/ui/button'
 import { CheckboxField } from '@/ui/form-fields'
-import { demoPin } from './sale'
+import { demoPin, madeUp } from './sale'
 
 // The gates before payment, with a shop that is made up. The page to sell on is not there yet (issue 314).
 
@@ -81,6 +82,10 @@ const cases: [title: string, lines: [number, number][], before: Partial<Around>,
   ['ด่าน: คิดยอดไม่ได้ และหน่วยหาย', [[1, 1], [2, 1]], {}, { goods: [{ ...thing(1, { kind: 'food' }), units: [thing(1).units[1]!] }, thing(2, { kind: 'drug' })] }, (cart, before) => setPrice(cart, before, 2, { price: 5_000 }).cart],
 ]
 
+/** As after a PIN that nobody gave. Whatever is approved then has a proof. */
+export const approveMadeUp = (cart: Cart, around: Around, staffId: number, shown: CheckedCart, approvals: readonly Approval[] = [], reason = '', proof = madeUp(toApprove(cart, around, staffId, shown, approvals))) =>
+  approveAs(cart, around, staffId, shown, proof, approvals, reason) as Approved & { approval: Proven | null }
+
 const isBuilt = (f: Finding) => f.because !== 'not_built'
 /** The day that every gate has its rules (not-built.ts): until then no bill with a drug can be paid, and nobody sees the button for a warning. */
 function asBuilt(its: CheckedCart): CheckedCart {
@@ -89,7 +94,7 @@ function asBuilt(its: CheckedCart): CheckedCart {
 }
 
 export function SaleGates() {
-  const [open, setOpen] = useState<{ cart: Cart; around: Around; approvals?: Approval[] }>()
+  const [open, setOpen] = useState<{ cart: Cart; around: Around; approvals?: Proven[] }>()
   const [isHelper, setIsHelper] = useState(false)
   const [isBusyShop, setIsBusyShop] = useState(false)
   const [isAsBuilt, setIsAsBuilt] = useState(false)
@@ -113,15 +118,15 @@ export function SaleGates() {
       <CheckboxField label="ด่าน: มีเหตุผลสำเร็จรูป (สมมติ)" checked={hasReasons} onChange={setHasReasons} />
       {open && result && (
         <GatePanel
-          person={open.around.person.id} result={isAsBuilt ? asBuilt(result) : result} approvers={isAsBuilt ? [] : approversOf(open.cart, open.around, result, open.approvals)} checkPin={demoPin} {...(hasReasons && { reasons: ['เหตุผลสมมติ ก', 'เหตุผลสมมติ ข'] })} productName={productName} staffName={staffName}
+          person={open.around.person.id} result={isAsBuilt ? asBuilt(result) : result} approvers={isAsBuilt ? [] : approversOf(open.cart, open.around, result, open.approvals)} checkPin={(id, pin, shown, signal) => demoPin(id, pin, toApprove(open.cart, open.around, id, shown, open.approvals), signal)} {...(hasReasons && { reasons: ['เหตุผลสมมติ ก', 'เหตุผลสมมติ ข'] })} productName={productName} staffName={staffName}
           onAccept={(shown) => {
             const { cart, refused } = acceptChanges(open.cart, open.around, shown)
             setOpen({ ...open, cart })
             return refused
           }}
-          onApprove={(staffId, shown, reason) => {
-            const did = approveAs(open.cart, open.around, staffId, shown, open.approvals, reason)
-            setOpen({ ...open, around: did.goesOnDuty ? { ...open.around, onDuty: [staffId] } : open.around, approvals: [...(open.approvals ?? []), ...(did.approval ? [did.approval] : [])] })
+          onApprove={(staffId, shown, reason, proof) => {
+            const did = approveAs(open.cart, open.around, staffId, shown, proof, open.approvals, reason)
+            setOpen({ ...open, around: did.goesOnDuty ? { ...open.around, onDuty: [staffId] } : open.around, approvals: [...(open.approvals ?? []), ...(did.approval?.proof ? [did.approval] : [])] })
             return did
           }}
           onInDate={(shown, pays) => {

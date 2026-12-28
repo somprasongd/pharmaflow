@@ -428,7 +428,7 @@ test('OFF-01/S96 no answer, name, seal, warning or cost gets into anything that 
   // No drug can be sold yet, so what an approval has of one is put in.
   const seal = { ...it.checked.checked.seal!, drugs: { 'ยาในการยืนยันสมมติ': 1 }, warnings: ['คำเตือนในการยืนยันสมมติ'] }
   const checked: CheckedCart = { ...it.checked, checked: { ...it.checked.checked, seal }, costs: [{ costSatang: 777, profitSatang: 1 }] }
-  const approvals: Proven[] = [{ seal: it.checked.checked.seal!, staffId: 1, gates: [15], reason: 'แพ้สมมติ', proof: { event: uuid(2), content: toApprove(it.checked.cart, it.around, 1, checkCart(it.checked.cart, it.around))!.content } }]
+  const approvals: Proven[] = [{ seal: it.checked.checked.seal!, staffId: 1, gates: [15], reason: 'แพ้สมมติ', proof: { event: uuid(2), ...toApprove(it.checked.cart, it.around, 1, checkCart(it.checked.cart, it.around))! } }]
   expect(await page.bills.sell({ ...it, ...salted({ checked, around: it.around, set: it.set, approvals }) })).toMatchObject({ is: 'sold' })
   const [{ content, ...row }] = (await list(page)).bills as [Awaited<ReturnType<typeof soldBill>>]
   expect(names(content)).toEqual(names({ ...file.bill, approvals: file.approvals }))
@@ -447,9 +447,9 @@ async function approvedBill(page: Page) {
   const { cart } = it.checked
   const shown = checkCart(cart, it.around)
   const its = toApprove(cart, it.around, 1, shown)!
-  const { approval, refused } = approveAs(cart, it.around, 1, shown, [], '', { event: uuid(2), content: its.content })
+  const { approval, refused } = approveAs(cart, it.around, 1, shown, { event: uuid(2), ...its })
   expect(refused).toBeNull()
-  return { it: { ...it, tendered: 2000 }, its, approval: approval! }
+  return { it: { ...it, tendered: 2000 }, its, approval: approval as Proven }
 }
 test('OFF-01/S282 OFF-01/S284 what is approved is the text that the server has as its example, and the bill has that very text', async () => {
   const page = await ready()
@@ -463,12 +463,12 @@ test('OFF-01/S284 an approval that is lost by the time of the payment is not in 
   const { it, approval } = await approvedBill(page)
   const { proof: _, ...bare } = approval
   const lost = { ...approval, seal: { ...approval.seal, money: 'another' } }
-  expect(await page.bills.sell({ ...it, approvals: [lost, bare] })).toMatchObject({ is: 'sold', bill: { content: { approvals: [] } } })
+  expect(await page.bills.sell({ ...it, approvals: [lost, bare as Proven] })).toMatchObject({ is: 'sold', bill: { content: { approvals: [] } } })
 })
 test('OFF-01/S285 with more approvals than the server reads the last ones go, and the bill is sold', async () => {
   const page = await ready()
   const { it, approval } = await approvedBill(page)
-  const approvals = Array.from({ length: mostApprovals + 2 }, (_, i) => ({ ...approval, proof: { ...approval.proof!, event: uuid(i + 10) } }))
+  const approvals = Array.from({ length: mostApprovals + 2 }, (_, i) => ({ ...approval, proof: { ...approval.proof, event: uuid(i + 10) } }))
   const is = await page.bills.sell({ ...it, approvals })
   expect(is.is === 'sold' && is.bill.content.approvals!.map((a) => a.event)).toEqual(approvals.slice(2).map((a) => a.proof.event))
   expect(toSend(approvals, null)).toEqual([])

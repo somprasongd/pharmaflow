@@ -4,6 +4,7 @@ import { Gate } from '@/app/gate'
 import { SalePage } from '@/features/sale/sale-page'
 import { TillPage } from '@/features/sale/till-page'
 import type { SaleInput, ToPay } from '@/features/sale/use-sale'
+import type { Proof, ToApprove } from '@/local/approval'
 import type { CheckPin } from '@/local/approve'
 import { ceilingOf } from '@/local/give'
 import { openBills, type Paid } from '@/local/open-bill'
@@ -43,10 +44,13 @@ export const shop = { isShiftOpen: true, onDuty: [], posts: [], staff: [1, 2].ma
 export const drug = thing(10, 'Demo Drug A (สมมติ)', { product: { ...goods[0]!.product, kind: 'drug', legalClass: 'dangerous', hasIngredient: true } })
 export const withDrug = (first = 100) => setOf([...goods, drug], [...setOf().lots, lot(101, 10, { sellable: first }), lot(102, 10, { expiresOn: '2099-06-30' })])
 export const pharmacy: SaleInput['shop'] = { ...shop, staff: [...shop.staff, { id: 3, mayDispense: true, mayExceedDiscount: true }], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }] }
+/** Of no PIN: nobody keeps an event of it. */
+export const madeUp = (what: ToApprove | null): Proof | null => what && { event: 'made-up', ...what }
+export const rightPin: CheckPin = async (_, __, what) => ({ proof: madeUp(what) })
 /** Of this page alone. Everybody has the PIN 246810 here, 111111 starts a pause, and 000000 cannot be checked. */
-export const demoPin: CheckPin = async (_, pin) => {
+export const demoPin: CheckPin = async (_, pin, what) => {
   await new Promise((done) => setTimeout(done, 600))
-  return pin === '000000' ? 'cannot' : pin === '246810' ? 'right' : pin === '111111' ? { pausedSeconds: 30 } : 'wrong'
+  return pin === '000000' ? 'cannot' : pin === '246810' ? { proof: madeUp(what) } : pin === '111111' ? { pausedSeconds: 30 } : 'wrong'
 }
 const roles = [['assistant'], ['owner'], ['pharmacist']] as const
 export const people: SaleInput['person'][] = roles.map((held, i) => ({ id: i + 1, seesCost: false, ceiling: ceilingOf({ roles: held, mayExceedDiscount: i > 0 }), sellerPinAt: null }))

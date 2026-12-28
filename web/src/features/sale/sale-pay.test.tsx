@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Cart } from '@/local/cart'
 import { openBills } from '@/local/open-bill'
 import type { ProductInShop } from '@/local/sale-data'
-import { clock, codeOf, demoPin, drug, goods, lot, people, pharmacy, price, setOf, shop, staffName, thing, withDrug } from '@/samples/sale'
+import { clock, codeOf, demoPin, drug, goods, lot, people, pharmacy, price, rightPin, setOf, shop, staffName, thing, withDrug } from '@/samples/sale'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Sheet, SheetContent } from '@/ui/sheet'
 import { choose, click, find, mount, pass, press, scan } from '@/ui/testing'
@@ -380,7 +380,7 @@ async function givePin() {
   await press('Escape')
 }
 test('POS-01/S39 a PIN and being on duty do not outlast the lock, also for whoever gave them', async () => {
-  const their = { shop: pharmacy, set: withDrug(), person: { ...people[0]!, id: 3 }, checkPin: async () => 'right' as const }
+  const their = { shop: pharmacy, set: withDrug(), person: { ...people[0]!, id: 3 }, checkPin: rightPin }
   const asks = { ...pharmacy, asksPinAgain: true }
   // On duty by the data of the shop, or only by the PIN.
   for (const [onDuty, isOff] of [[[3], false], [[], true]] as const) {

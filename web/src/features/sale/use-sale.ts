@@ -1,12 +1,12 @@
 import { isPharmacistHere, priceLine } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
-import type { Proof, Proven } from '@/local/approval'
-import { approveAs, approversOf, contentOf, lossesNow, noLosses, stillHeld, withDuty, withPins, type Approved, type CheckPin, type Losses } from '@/local/approve'
+import { isInTime, type Proof, type Proven } from '@/local/approval'
+import { approveAs, approversOf, contentOf, lossesNow, noLosses, stillHeld, toApprove, withDuty, withPins, type Approved, type CheckPin, type Losses, type PinAnswer } from '@/local/approve'
 import { addProduct, isSeller, lotsFor, newCart, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
-import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount } from '@/local/give'
+import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount, type Tried } from '@/local/give'
 import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/noted'
 import { newKey } from '@/local/new-key'
 import type { OpenBill, OpenBills } from '@/local/open-bill'
@@ -29,8 +29,10 @@ export interface SaleInput {
    *  needed after every sale: nothing is sold under the number of a bill that was sold. */
   billId: string
   staffName: (id: number) => string | null
-  /** Missing: a PIN cannot be checked here yet (issue 304), so nobody can confirm a bill. */
+  /** Missing: a PIN cannot be checked here, so nobody can confirm a bill. */
   checkPin?: CheckPin | undefined
+  /** Whose PIN checkPin can look at. whyNobody: when that is nobody who may confirm a discount, why, and what to do about it. Missing: that of everybody in shop. */
+  pins?: { of: readonly number[]; whyNobody?: string | undefined } | undefined
   /** Where the bill is while this page is away. Missing: it goes with the page. */
   bills?: OpenBills | undefined
 }
@@ -77,7 +79,7 @@ function settle(now: State, its: Now): State {
   const isEmpty = !now.cart.lines.length
   const { cart, checked } = checkCart(now.cart, withLotsOf(withState(its, now), now.cart))
   const next = isEmpty && !isSeller(now.cart, its) ? newCart(now.cart.id, its) : cart
-  const { approvals, lost } = isEmpty ? { approvals: now.approvals.length ? [] : now.approvals, lost: noLosses } : stillHeld(now.approvals, checked.seal, now.lost)
+  const { approvals, lost } = isEmpty ? { approvals: now.approvals.length ? [] : now.approvals, lost: noLosses } : stillHeld(now.approvals, checked.seal, now.lost, its.at)
   const noted = isEmpty ? nothingNoted : stillNoted(now.noted, checked.seal)
   const news = next.lines.flatMap(({ productId }) => {
     const product = its.products.get(productId)
@@ -107,7 +109,7 @@ function begin({ bills, set, billId }: SaleInput, its: Now): State {
 }
 
 export function useSale(input: SaleInput & { bills: OpenBills }) {
-  const { set, shop, person, clock, bills } = input
+  const { set, shop, person, clock, bills, pins: pinsOf } = input
   const billId = useSyncExternalStore(bills.watch, () => bills.freeId(input.billId))
   const turn = useSyncExternalStore(bills.watch, bills.turn)
   const look = () => ({ ...clock.now(), set })
@@ -225,34 +227,39 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     if (!refused) run('', (its, now) => acceptChanges(its, now, shown))
     return refused
   }
+  /** shown: what the panel shows, and only that is what the PIN is for. */
+  const checkPin = input.checkPin && ((staffId: number, pin: string, shown: CheckedCart, signal: AbortSignal): Promise<PinAnswer> =>
+    input.checkPin!(staffId, pin, toApprove(cart, forBill(present()), staffId, shown, approvals), signal))
   /** The PIN of this person was right, for what the panel showed when they began with it. reason: of health, so never keep or log it. proof: of that PIN, for the bill. */
-  function approve(staffId: number, shown: CheckedCart, reason?: string, proof?: Proof): Approved {
+  function approve(staffId: number, shown: CheckedCart, reason: string, proof: Proof | null): Approved {
     const its = present()
-    const did = approveAs(cart, forBill(its), staffId, shown, approvals, reason, proof)
+    const did = approveAs(cart, forBill(its), staffId, shown, proof, approvals, reason)
     const { goesOnDuty, approval, refused } = did
     const isOwn = staffId === cart.sellerId
     // Then gate 4 waits for nobody else.
     const isOwnDrug = isOwn && (goesOnDuty || isPharmacistHere(staffId, forBill(its)))
     const gates = approval?.gates ?? []
     if (!refused) act((before) => settle({
-      ...before, lost: { drugs: isOwnDrug || gates.includes(4) || gates.includes(6) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval && gates.length ? [...before.approvals, approval] : before.approvals,
+      ...before, lost: { drugs: isOwnDrug || gates.includes(4) || gates.includes(6) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval?.proof ? [...before.approvals, approval] : before.approvals,
     }, its))
     return did
   }
   /** The bill as it is at this moment, which the screen may not show yet. around: all that it was checked with. */
   function checkNow(): ToPay {
     const its = forBill(present())
-    return { set: { shopId: set.shopId, deviceId: set.deviceId }, around: its, checked: checkCart(cart, its, approvals), approvals }
+    // One may have become too old since the page looked last.
+    const held = approvals.filter((a) => isInTime(a, its.at))
+    return { set: { shopId: set.shopId, deviceId: set.deviceId }, around: its, checked: checkCart(cart, its, held), approvals: held }
   }
   /** Whoever sells says that what is in hand has not expired, of what the panel showed. The bill after it. null: it is not as it was shown, and nothing was said. */
   function confirmInDate(shown: CheckedCart): ToPay | null {
     if (bills.stateOf(cart.id)) return null
-    const { set: till, around: its, checked } = checkNow()
+    const { set: till, around: its, checked, approvals: held } = checkNow()
     if (contentOf(checked) !== contentOf(shown)) return null
     const { cart: said, refused } = sayInDate(cart, its, shown.inHand)
     if (refused) return null
     act((before) => settle({ ...before, cart: sayInDate(before.cart, its, shown.inHand).cart }, its))
-    return { set: till, around: its, checked: checkCart(said, its, approvals), approvals }
+    return { set: till, around: its, checked: checkCart(said, its, held), approvals: held }
   }
   /** Whoever sells took note of the warnings of this result, with the button to pay. */
   const note = (shown: CheckedCart) => act((now) => ({ ...now, noted: withNoted(shown, now.noted) }))
@@ -266,11 +273,13 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   /** The same cart as a new bill. An approval was for the one before. */
   const renew = (id: string) => act((before) => settle({ ...before, cart: { ...before.cart, id } }, around))
   /** What a price or discount would make of a line, before anybody takes it. */
-  const tryOn = (key: number, how: LineDiscount) => tryPrice(cart, forBill(around), key, how)
-  const tryOnBill = (how: BillDiscount) => tryBillDiscount(cart, forBill(around), how)
+  const tryOn = (key: number, how: LineDiscount) => byPin(tryPrice(cart, forBill(around), key, how))
+  const tryOnBill = (how: BillDiscount) => byPin(tryBillDiscount(cart, forBill(around), how))
+  const canPin = (staffId: number) => !pinsOf || pinsOf.of.includes(staffId)
+  const byPin = (its: Tried): Tried => (its.refused === null && its.approvers ? { ...its, approvers: its.approvers.filter(canPin) } : its)
   const roomOfBill = () => billRoom(cart, forBill(around))
   const whyNotLower = (key: number) => whyNoDiscount(cart, forBill(around), key)
-  const approvers = () => approversOf(cart, forBill(around), result, approvals)
+  const approvers = () => approversOf(cart, forBill(around), result, approvals).filter(({ staffId }) => canPin(staffId))
 
   /** A scan while something is open over the page. It is not in the bill, and nobody may think that it is. What came is not said: it may be a PIN. */
   const refuseScan = (before = '') => warn({ kind: 'warn', title: 'ยังไม่ได้ใส่สินค้าที่ยิง', text: `ยิงขณะรับเงินหรือมีกล่องเปิดอยู่ กลับมาที่บิลแล้วยิงใหม่${before.trim() && ` · ${unusedNote(before.trim())}`}` })
@@ -281,6 +290,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
+  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
 }
 export type Sale = ReturnType<typeof useSale>
