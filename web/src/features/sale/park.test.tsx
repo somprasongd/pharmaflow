@@ -405,7 +405,7 @@ test('POS-08/S5 the number for an empty bill is another one each time, and none 
     expect(await one.move(its, null, 2, start, products, 'page')).toBeNull()
     numbers.push(one.freeId('page'))
   }
-  await parkAs(here, having('page'))
+  await parkAs(here, having('renumbered'))
   one.keep(here, having(numbers[1]!))
   one.forget({ gone: null, but: { shopId: 1, deviceId: 2 } })
   const next = { ...here, deviceId: 2 }
