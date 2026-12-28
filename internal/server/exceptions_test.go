@@ -35,7 +35,7 @@ var onPerson = map[string]string{
 	"GET /api/pending":           "only the kinds of work that the caller has every right for: report leaves out the others with their number (SYS-07/S5)",
 	"GET /api/products/:id/lots": "which lot goes first, for who takes it from the shelf. The cost is only there for who may see it (STK-01/S8)",
 	"GET /api/expiring-lots":     "for either of two rights, and a contract names only one: the module asks for receive-goods or adjust-stock, as the menu does, and refuses everybody else (STK-04/S7)",
-	"GET /api/bills":             "for who sells, and for an accountant with view-sales-report, and a contract names only one: the module refuses everybody else (BIL-01/S131, S146, S147)",
+	"GET /api/bills":             "for either of two rights, and a contract names only one: the module asks for sell or view-sales-report and refuses everybody else (BIL-01/S131, S146, S147)",
 	"GET /api/bills/:id":         "as GET /api/bills (BIL-01/S131)",
 	"GET /api/suppliers":         "for either of two rights, and a contract names only one: the module asks for receive-goods or pay-suppliers and refuses everybody else (BUY-03/S14)",
 	"GET /api/suppliers/:id":     "as GET /api/suppliers (BUY-03/S14)",

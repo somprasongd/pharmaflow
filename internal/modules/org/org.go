@@ -110,16 +110,12 @@ type Caller struct {
 	Session
 	// OwnBillsOnly: this person sees only the bills that they sold.
 	OwnBillsOnly bool
-	roles        []Role
 	rights       map[Right]lastDay
 }
 
 // May reports whether the caller has a right. Leave out of an answer what a caller may not see: hiding it on
 // the screen is not enough. A right with a Limit needs more than this.
 func (c Caller) May(r Right) bool { return c.rights[r] != "" }
-
-// Is reports whether the caller has a role in the shop today. Only for what a right cannot say, because more roles have it.
-func (c Caller) Is(role Role) bool { return slices.Contains(c.roles, role) }
 
 var (
 	errSignedOut = problem.New(problem.SignedOut, "signed_out", "ยังไม่ได้เข้าใช้")
@@ -148,7 +144,7 @@ func (s *Service) Caller(ctx context.Context, who db.Actor) (Caller, error) {
 			return err
 		}
 		c.OwnBillsOnly = now.SalesScope == ownBills
-		c.roles, c.rights = texts[Role](now.Roles), personOf(now).rights()
+		c.rights = personOf(now).rights()
 		return nil
 	})
 	return c, err
@@ -188,7 +184,7 @@ func Everyone(ctx context.Context, r db.Reader) (map[int64]Caller, error) {
 		} else if !hasPin && one.ID != r.Actor().Staff {
 			continue
 		}
-		all[one.ID] = Caller{Session{Actor: db.Actor{Shop: r.Actor().Shop, Staff: one.ID}}, now.SalesScope == ownBills, texts[Role](now.Roles), personOf(now).rights()}
+		all[one.ID] = Caller{Session{Actor: db.Actor{Shop: r.Actor().Shop, Staff: one.ID}}, now.SalesScope == ownBills, personOf(now).rights()}
 	}
 	return all, err
 }

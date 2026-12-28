@@ -1841,7 +1841,7 @@ paths:
       tags: [sale]
       operationId: listBills
       x-permission: person
-      summary: The bills of this shop, the newest first. For who sells, and for an accountant who may see the sales report
+      summary: The bills of this shop, the newest first. For who sells or may see the sales report
       description: >-
         What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. The dates always have a limit, except for no without product and barcode, and the answer says which they are, so tell the person
         that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue

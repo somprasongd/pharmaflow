@@ -38,10 +38,10 @@ func viewerOf(ctx context.Context) viewer {
 	return viewer{who.Actor, who.May(org.ViewCost), who.OwnBillsOnly, who.May(org.Refund)}
 }
 
-// maySeeBills refuses who neither sells nor is an accountant. Every right that an accountant has belongs to other roles too, so the right
-// alone would open the bills to somebody whose right to sell was taken away. The contract names one right for a request, so these ask here.
+// maySeeBills refuses who neither sells nor may see the sales report, which these bills add up to. The contract names one right for a
+// request, so these ask here.
 func maySeeBills(ctx context.Context) error {
-	if who := org.CallerOf(ctx); who.May(org.Sell) || who.Is(org.Accountant) && who.May(org.ViewSales) {
+	if who := org.CallerOf(ctx); who.May(org.Sell) || who.May(org.ViewSales) {
 		return nil
 	}
 	return org.ErrForbidden

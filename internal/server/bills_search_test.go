@@ -11,12 +11,12 @@ import (
 
 func TestWhoFindsBills(t *testing.T) {
 	c, owner := start(t, api.Spec)
-	const own, noSell, accountant, noReport, ended, noCosts, pharmacist, ownAccountant = 5, 6, 7, 8, 9, 10, 11, 12
+	const own, neither, accountant, noReport, ended, noCosts, pharmacist, ownAccountant, onlyReport = 5, 6, 7, 8, 9, 10, 11, 12, 13
 	// Bill 1 is of the owner and has both products, 2 of who sees only their own, and 3 of a shop of another legal entity. Bill 1 waits, for two reasons.
 	if _, err := owner.Exec(t.Context(), `insert into org.staff (organization_id, name, sales_scope, license_no) values (1, 'สมมติ เห็นบิลตัวเอง', 'own', null), (1, 'สมมติ ขายไม่ได้', 'all', null), (1, 'สมมติ บัญชี', 'all', null), (1, 'สมมติ บัญชีไม่ดูยอดขาย', 'all', null),
-			(1, 'สมมติ เคยเป็นบัญชี', 'all', null), (1, 'สมมติ บัญชีไม่เห็นทุน', 'all', null), (1, 'สมมติ เภสัชกรขายไม่ได้', 'all', 'สมมติ 11'), (1, 'สมมติ บัญชีเห็นบิลตัวเอง', 'own', null);
-		insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 5, 'assistant', null), (1, 6, 'owner', null), (1, 7, 'accountant', null), (1, 8, 'accountant', null), (1, 9, 'accountant', '2026-01-01'), (1, 9, 'assistant', null), (1, 10, 'accountant', null), (1, 11, 'pharmacist', null), (1, 12, 'accountant', null);
-		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'refund', true), (1, 6, 'sell', false), (1, 8, 'view-sales-report', false), (1, 9, 'sell', false), (1, 9, 'view-sales-report', true), (1, 10, 'view-cost', false), (1, 11, 'sell', false);
+			(1, 'สมมติ เคยเป็นบัญชี', 'all', null), (1, 'สมมติ บัญชีไม่เห็นทุน', 'all', null), (1, 'สมมติ เภสัชกรขายไม่ได้', 'all', 'สมมติ 11'), (1, 'สมมติ บัญชีเห็นบิลตัวเอง', 'own', null), (1, 'สมมติ ดูแต่ยอดขาย', 'all', null);
+		insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 5, 'assistant', null), (1, 6, 'owner', null), (1, 7, 'accountant', null), (1, 8, 'accountant', null), (1, 9, 'accountant', '2026-01-01'), (1, 9, 'assistant', null), (1, 10, 'accountant', null), (1, 11, 'pharmacist', null), (1, 12, 'accountant', null), (1, 13, 'assistant', null);
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'refund', true), (1, 6, 'sell', false), (1, 6, 'view-sales-report', false), (1, 8, 'view-sales-report', false), (1, 9, 'sell', false), (1, 13, 'sell', false), (1, 13, 'view-sales-report', true), (1, 10, 'view-cost', false), (1, 11, 'sell', false);
 		insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1), (2, 'A', 'หน้าร้าน', 4);
 		insert into catalog.product (id, organization_id, trade_name) overriding system value values (101, 1, 'สมมติ ก'), (102, 1, 'สมมติ ข');
 		insert into catalog.product_unit (id, organization_id, product_id, name, factor, is_base) overriding system value values (101, 1, 101, 'ชิ้น', 1, true), (102, 1, 102, 'ชิ้น', 1, true);
@@ -37,14 +37,14 @@ func TestWhoFindsBills(t *testing.T) {
 	}
 	const list, one, two = "/api/bills", "/api/bills?product=printed-one", "/api/bills?barcode=2000000000039"
 	for _, path := range []string{list, one, two, "/api/bills/1", "/api/bills/99"} {
-		for _, staff := range []int64{noSell, noReport, ended, pharmacist} {
+		for _, staff := range []int64{neither, noReport, ended} {
 			asks("BIL-01/S131 BIL-01/S147", c.as(staff), path, 403, "")
 		}
 		asks("BIL-01/S131", c.as(0), path, 401, "")
 	}
 
 	for path, want := range map[string]string{list: "2 1", one: "1", two: "2 1", "/api/bills?no=1": "1", "/api/bills/1": "1", "/api/bills/2": "2"} {
-		for _, staff := range []int64{accountant, noCosts} {
+		for _, staff := range []int64{accountant, noCosts, onlyReport} {
 			body := asks("BIL-01/S146", c.as(staff), path, 200, want)
 			for _, word := range []string{`"check"`, "isWaiting", "server", "reasons", "total_other", "below_cost"} {
 				if strings.Contains(body, word) {
@@ -56,6 +56,7 @@ func TestWhoFindsBills(t *testing.T) {
 			}
 		}
 	}
+	asks("BIL-01/S146", c.as(pharmacist), one+"&waiting=true", 200, "1") // who may refund, and does not sell
 	for _, waiting := range []string{"true", "false"} {
 		asks("BIL-01/S146", c.as(accountant), one+"&waiting="+waiting, 403, "")
 		asks("BIL-01/S146", c.as(accountant), "/api/bills?product=none&waiting="+waiting, 403, "")

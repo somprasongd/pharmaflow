@@ -857,7 +857,7 @@ type ServerInterface interface {
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(c fiber.Ctx) error
-	// ListBills The bills of this shop, the newest first. For who sells, and for an accountant who may see the sales report
+	// ListBills The bills of this shop, the newest first. For who sells or may see the sales report
 	// (GET /api/bills)
 	ListBills(c fiber.Ctx, params ListBillsParams) error
 	// GetBill All of one bill of this shop. For who may see the list
@@ -1443,7 +1443,7 @@ type StrictServerInterface interface {
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(ctx context.Context, request GetBillSeriesRequestObject) (GetBillSeriesResponseObject, error)
-	// ListBills The bills of this shop, the newest first. For who sells, and for an accountant who may see the sales report
+	// ListBills The bills of this shop, the newest first. For who sells or may see the sales report
 	// (GET /api/bills)
 	ListBills(ctx context.Context, request ListBillsRequestObject) (ListBillsResponseObject, error)
 	// GetBill All of one bill of this shop. For who may see the list
