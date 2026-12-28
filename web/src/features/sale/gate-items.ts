@@ -61,8 +61,8 @@ export const inHandOf = ({ cart, inHand }: CheckedCart, productName: Names['prod
 const isIdle = ({ because, outcome }: Finding, knowsCosts: boolean) => outcome === 'unknown' && (because === 'shift_unknown' || (because === 'cost_unknown' && !knowsCosts))
 
 /** Everything that checkCart found and somebody can do something about, in one list. The rules decided it all: this only finds words. */
-export function itemsOf({ cart, bill, checked: { findings: all, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller, inHand, knowsCosts }: CheckedCart, { productName, staffName }: Names): Item[] {
-  const findings = all.filter((f) => !isIdle(f, knowsCosts))
+export function itemsOf({ cart, bill, checked: { findings: everything, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller, inHand, knowsCosts }: CheckedCart, { productName, staffName }: Names): Item[] {
+  const findings = everything.filter((f) => !isIdle(f, knowsCosts))
   const unitName = (productId: number, unitId: number) => unitNameIn(cart, productId, unitId)
   const smallest = (productId: number) => cart.seen.find((s) => s.productId === productId)?.units.find((u) => u.factor === 1)?.name ?? 'หน่วยเล็กสุด'
   const nameOfKey = (key: number | null) => productName(cart.lines.find((l) => l.key === key)!.productId)
