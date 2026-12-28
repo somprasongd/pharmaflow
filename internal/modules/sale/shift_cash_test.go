@@ -172,6 +172,17 @@ func TestABillThatComesLate(t *testing.T) {
 	equal(t, "PAY-03/S29 the screen was locked", s.cash(t), "2 1110 500 1610 -10")
 }
 
+// The PIN of an approval comes by itself, with a number of the device.
+func TestAnApprovalIsNotMissing(t *testing.T) {
+	s := setup(t)
+	s.goes(t, ofShift(1, 1, "open", `,"amountSatang":500`), forCash(2, 1000), ofShift(1, 5, "close", `,"amountSatang":1500`))
+	equal(t, "OFF-01/S276 PAY-03/S29 before", s.cash(t), "1 1000 500 1500 0 missing:2")
+	s.run(t, `insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, approved_hash) values (1, 1, gen_random_uuid(), 'A', 3, 'approve', now(), 1, sha256('x'), 'wrong', sha256('x'))`)
+	equal(t, "OFF-01/S276 one came", s.cash(t), "1 1000 500 1500 0 missing:1")
+	s.run(t, `insert into org.device_event_other (shop_id, device_id, why, content, body) values (1, 1, 'unreadable', sha256('y'), '{"kind":"approve","series":"A","seq":4}')`)
+	equal(t, "OFF-01/S276 and one that is for people", s.cash(t), "1 1000 500 1500 0")
+}
+
 func TestABillOfAnotherDevice(t *testing.T) {
 	s := setup(t)
 	s.run(t, "insert into sale.bill_series (shop_id, device_id, n, name, store) select 1, 2, 1, 'B', gen_random_uuid() where not exists (select from sale.bill_series where name = 'B')")
