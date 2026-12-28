@@ -347,7 +347,7 @@ type ProductInSet struct {
 	Units []UnitInSet `json:"units"`
 }
 
-// SaleSet web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey
+// SaleSet web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts)
 type SaleSet struct {
 	DeviceId int64 `json:"deviceId"`
 

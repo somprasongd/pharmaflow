@@ -44,6 +44,8 @@ export function whyNothing(held: Held): Told {
   const kept = store?.is === 'other' ? 'ข้อมูลขายในเครื่องนี้เป็นของสาขาอื่น' : store?.is === 'broken' ? 'ข้อมูลขายในเครื่องนี้ไม่ครบ' : null
   if (pull?.is === 'signed_out') return { kind: 'block', title: kept ?? 'ยังไม่มีข้อมูลขายในเครื่องนี้', text: 'เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่ ให้เจ้าของเข้าใช้ร้านก่อน', can: 'ask' }
   if (pull?.is === 'no_answer') return { kind: 'block', title: kept ?? 'ยังไม่มีข้อมูลขายในเครื่องนี้', text: 'ติดต่อเซิร์ฟเวอร์ไม่ได้ จึงดึงข้อมูลของสาขานี้ไม่ได้ ตรวจว่าเครื่องต่อกับเซิร์ฟเวอร์ของร้านอยู่', can: 'ask' }
+  if (pull?.is === 'busy') return { kind: 'block', title: kept ?? 'ยังไม่มีข้อมูลขายในเครื่องนี้', text: 'เซิร์ฟเวอร์กำลังส่งข้อมูลให้เครื่องนี้อยู่แล้ว อาจมีแท็บอื่นของโปรแกรมนี้เปิดอยู่ รอสักครู่แล้วกดลองใหม่', can: 'ask' }
+  if (pull?.is === 'server_error') return { kind: 'block', title: kept ?? 'ยังไม่มีข้อมูลขายในเครื่องนี้', text: 'เซิร์ฟเวอร์ตอบว่าผิดพลาด ไม่ใช่เน็ตหลุด กดลองใหม่ ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน', can: 'ask' }
   // It answered, and there is still nothing: that does not come right by waiting.
   if (pull?.is === 'saved' && store?.is === 'other') return { kind: 'block', title: 'เครื่องนี้เข้าใช้อีกสาขาอยู่', text: 'หน้านี้เป็นของสาขาอื่น จึงขายไม่ได้ ให้เปิดหน้าขายของสาขาที่เข้าใช้อยู่ หรือให้เจ้าของเข้าใช้สาขานี้ที่เครื่องนี้แล้วกดลองใหม่', can: 'ask' }
   if (pull?.is === 'refused') return { kind: 'block', title: kept ?? 'ได้ข้อมูลขายที่ขัดกับแท็บอื่น', text: 'อาจมีแท็บอื่นเพิ่งเปลี่ยนสาขาหรือเครื่อง ให้ปิดแท็บอื่นของโปรแกรมนี้แล้วกดลองใหม่', can: 'ask' }
@@ -53,7 +55,7 @@ export function whyNothing(held: Held): Told {
 
 /** What whoever sells should know while the page goes on. */
 export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'off' | 'bothSaid' | 'silence' | 'wentBack'>): Told[] {
-  const { store, pull } = held
+  const { store, pull, drugPull, set } = held
   const all: Told[] = []
   const warn = (title: string, text: string, can?: Told['can']) => all.push({ kind: 'warn', title, text, can })
 
@@ -61,6 +63,11 @@ export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'o
   const since = silence === null ? `มานานเท่าใด${UNKNOWN}` : `มา ${howLong(silence)}`
   if (pull?.is === 'no_answer') warn('เน็ตหลุด ขายต่อได้', `ติดต่อเซิร์ฟเวอร์ไม่ได้${since} โปรแกรมจะลองใหม่เอง`)
   if (pull?.is === 'signed_out') warn('เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่ ขายจากข้อมูลเดิมได้', `ไม่ได้ข้อมูลใหม่${since} ให้เจ้าของเข้าใช้ร้านเมื่อว่าง`)
+  if (pull?.is === 'busy') warn('ยังไม่ได้ข้อมูลใหม่ ขายต่อได้', `เซิร์ฟเวอร์กำลังส่งข้อมูลให้เครื่องนี้อยู่แล้ว อาจมีแท็บอื่นเปิดอยู่ ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง`)
+  if (pull?.is === 'server_error') warn('เซิร์ฟเวอร์ตอบว่าผิดพลาด ขายต่อได้', `ไม่ใช่เน็ตหลุด ไม่ได้ข้อมูลใหม่${since} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
+  // Whatever keeps the set away is said above, and keeps this away too. That there are none is said all the same.
+  const isWithout = !!pull && !!set && !set.drugs
+  if (pull?.is === 'saved' ? drugPull && drugPull.is !== 'saved' : isWithout) warn('ดึงข้อมูลตัวยาไม่ได้', `${set?.drugs ? 'ตรวจยาจากข้อมูลเดิม ซึ่งอาจไม่ล่าสุด' : 'เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้'} โปรแกรมจะลองใหม่เอง ถ้ายังเป็นอยู่ให้แจ้งเจ้าของร้าน`)
   if (!pull) all.push({ kind: 'unknown', title: 'กำลังติดต่อเซิร์ฟเวอร์', text: `ไม่ได้ข้อมูลใหม่${since}` })
 
   const failed = store?.is === 'failed' ? store : pull?.is === 'failed' ? pull : null
