@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { OpenBills } from '@/local/open-bill'
 import { Button } from '@/ui/button'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { write } from './between-tabs'
@@ -7,6 +8,8 @@ import { isOtherVersion } from './page-version'
 const minute = 60_000
 /** In minutes: how often an open page asks for a new version, and how long "later" is. */
 const hour = 60
+
+const unwatched = () => () => {}
 
 const steps = {
   changing: ['กำลังเปลี่ยนรุ่น', 'แท็บนี้จะโหลดใหม่เองในไม่กี่วินาที'],
@@ -18,8 +21,12 @@ const steps = {
  * Has the browser keep the program on this machine (src/sw.ts), and tells above the page when there is a new version of it.
  * The message has a place of its own: over the page it would hide a button, and at the bottom move the one that takes money.
  */
-export function NewVersion({ children }: { children?: ReactNode }) {
+export function NewVersion({ bills, children }: { bills?: Pick<OpenBills, 'watch' | 'now'>; children?: ReactNode }) {
+  /** A bill is not over, and it is in memory alone. */
+  const isSelling = useSyncExternalStore(bills?.watch ?? unwatched, () => !!bills?.now())
   const [isNew, setNew] = useState(false)
+  // Asked at that moment: a bill may have begun since somebody pressed.
+  const loadsNow = useEffectEvent(() => { if (!bills?.now()) location.reload(); else setNew(true) })
   const [isOther, setOther] = useState(false)
   /** How many times in a row the browser could not keep a version. */
   const [failed, setFailed] = useState(0)
@@ -65,7 +72,7 @@ export function NewVersion({ children }: { children?: ReactNode }) {
     workers?.addEventListener('controllerchange', () => {
       if (isMine.current) {
         isMine.current = false
-        location.reload()
+        loadsNow()
       } else if (hadOne) setNew(true)
       setStep(undefined)
       hadOne = true
@@ -141,6 +148,7 @@ export function NewVersion({ children }: { children?: ReactNode }) {
   }, [])
 
   function change() {
+    if (bills?.now()) return
     const next = registration.current?.waiting
     // Another tab has changed it already.
     if (!next) return location.reload()
@@ -160,7 +168,7 @@ export function NewVersion({ children }: { children?: ReactNode }) {
 
   const canChange = isNew || (isOther && canLoad)
   const [title, words] = step ? steps[step]
-    : canChange ? [isOther ? 'หน้าเว็บนี้คนละรุ่นกับเซิร์ฟเวอร์' : 'มีโปรแกรมรุ่นใหม่', 'กดเปลี่ยนแล้วแท็บนี้จะโหลดใหม่ บันทึกงานที่ค้างในแท็บนี้ก่อน แท็บอื่นใช้รุ่นเดิมต่อจนกว่าจะกดที่แท็บนั้น']
+    : canChange ? [isOther ? 'หน้าเว็บนี้คนละรุ่นกับเซิร์ฟเวอร์' : 'มีโปรแกรมรุ่นใหม่', isSelling ? 'ใช้รุ่นเดิมขายบิลนี้ต่อได้ จบบิลหรือเอาของออกจากตะกร้าแล้วจึงกดเปลี่ยน' : 'กดเปลี่ยนแล้วแท็บนี้จะโหลดใหม่ บันทึกงานที่ค้างในแท็บนี้ก่อน แท็บอื่นใช้รุ่นเดิมต่อจนกว่าจะกดที่แท็บนั้น']
     : failed > 1 ? ['เก็บโปรแกรมรุ่นใหม่ลงเครื่องนี้ไม่สำเร็จ', 'ใช้รุ่นที่เปิดอยู่ต่อได้ และจะลองใหม่เองทุกชั่วโมง ดูว่าดิสก์ของเครื่องนี้เต็มหรือไม่']
     : ['หน้าเว็บนี้คนละรุ่นกับเซิร์ฟเวอร์', 'ใช้รุ่นที่เปิดอยู่ต่อได้ เครื่องนี้ยังไม่ได้รุ่นของเซิร์ฟเวอร์ และจะลองใหม่เองทุกชั่วโมง']
   return (
@@ -172,7 +180,7 @@ export function NewVersion({ children }: { children?: ReactNode }) {
             <p>{words}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {canChange ? <Button onClick={change}>เปลี่ยนรุ่น</Button> : <Button onClick={() => askNow.current()}>ลองใหม่</Button>}
+            {canChange ? <Button onClick={change} disabledReason={isSelling ? 'มีบิลที่ยังไม่จบ' : undefined}>เปลี่ยนรุ่น</Button> : <Button onClick={() => askNow.current()}>ลองใหม่</Button>}
             <Button variant="outline" onClick={later}>ไว้ก่อน</Button>
           </div>
         </div>

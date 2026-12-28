@@ -55,7 +55,7 @@ make dev-shop
 make dev
 ```
 
-Open http://127.0.0.1:5173. The page asks for the account of an owner first, and then for the PIN of a person. For the first PIN, choose the name, then "ตั้ง PIN ด้วยรหัสจากเจ้าของ" and "ออกรหัสด้วยบัญชีเจ้าของ": the account of the owner gives a code to set it with. There are no pharmacy features yet.
+Open http://127.0.0.1:5173. The page asks for the account of an owner first, and then for the PIN of a person. For the first PIN, choose the name, then "ตั้ง PIN ด้วยรหัสจากเจ้าของ" and "ออกรหัสด้วยบัญชีเจ้าของ": the account of the owner gives a code to set it with. General goods can be sold for cash. A bill with a drug cannot be sold yet.
 
 `make dev-shop` makes a made-up shop with its first owner, once for each database. It asks for the names, a login name and a password of at least 15 characters. Do not use a password that you use elsewhere.
 
@@ -63,7 +63,7 @@ Run `make` to see the other commands. To use your own PostgreSQL 19 instead of D
 
 ## Status
 
-Project foundation: an empty system that runs. Not ready for use in a pharmacy.
+Under construction. Products, goods receipts and cash sales of general goods work. A bill with a drug cannot be sold yet. Not ready for use in a pharmacy.
 
 ## Disclaimer
 

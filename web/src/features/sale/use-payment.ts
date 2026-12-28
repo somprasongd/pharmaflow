@@ -10,8 +10,9 @@ const [looks, between] = [8, 250]
 const long = 5_000
 
 /** Takes the money for one bill at a time. sell: of the store that the page to sell on uses. onKept: a bill is kept, so the next one needs
- *  another number. What onPay gave always ends: with sold once the bill is kept, and else with back when somebody leaves, or this page goes. */
-export function usePayment({ sell, bills, onKept }: { sell: (sale: Omit<Sale, 'code'>) => Promise<Sold>; bills: OpenBills; onKept: () => void }) {
+ *  another number. isOver: this device may not sell any more, so nothing is kept from then on. What onPay gave always ends: with sold once
+ *  the bill is kept, and else with back when somebody leaves, or this page goes. */
+export function usePayment({ sell, bills, onKept, isOver }: { isOver: boolean; sell: (sale: Omit<Sale, 'code'>) => Promise<Sold>; bills: OpenBills; onKept: () => void }) {
   const [paying, setPaying] = useState<Payment>()
   const [noBill, setNoBill] = useState<NoBill>()
   const [busy, setBusy] = useState<'busy' | 'long'>()
@@ -27,14 +28,17 @@ export function usePayment({ sell, bills, onKept }: { sell: (sale: Omit<Sale, 'c
     const its = now.current
     its.isGone = false
     // While it is being kept, how that ends counts.
-    return () => { its.isGone = true; if (!its.isBusy) its.end?.('back') }
-  }, [])
+    return () => { its.isGone = true; if (!its.isBusy) its.end?.('back'); bills.leave() }
+  }, [bills])
+  const over = useRef(isOver)
+  const close = useEffectEvent(() => { if (!now.current.isBusy) leave('back') })
+  useEffect(() => { over.current = isOver; if (isOver && paying) close() }, [isOver, paying])
 
   /** The payment before this one of the same bill, which nobody waited for, ended with a sale after all. That one shows what was sold. */
   const isSold = () => !!paying && bills.stateOf(paying.checked.bill.id) === 'sold'
-  const isOver = useSyncExternalStore(bills.watch, isSold)
-  const close = useEffectEvent(() => { if (!now.current.isBusy) leave('sold') })
-  useEffect(() => { if (isOver) close() }, [isOver])
+  const isDone = useSyncExternalStore(bills.watch, isSold)
+  const finish = useEffectEvent(() => { if (!now.current.isBusy) leave('sold') })
+  useEffect(() => { if (isDone) finish() }, [isDone])
 
   const onPay = (bill: Payment) => new Promise<Paid>((end) => {
     now.current.end = end
@@ -49,13 +53,13 @@ export function usePayment({ sell, bills, onKept }: { sell: (sale: Omit<Sale, 'c
       if (!its) return 'moved'
       const sold = await sell({ ...its, tendered }).catch(() => 'unsure' as const)
       const isBehind = sold !== 'unsure' && sold.is === 'refused' && (sold.because === 'data_changed' || sold.because === 'lots_changed')
-      if (!isBehind || !left) return sold
+      if (!isBehind || !left || over.current) return sold
       await new Promise((done) => setTimeout(done, between))
-      if (now.current.isGone) return sold
+      if (now.current.isGone || over.current) return sold
     }
   }
   async function pay(tendered: number) {
-    if (!paying || now.current.isBusy) return
+    if (!paying || now.current.isBusy || over.current) return
     now.current.isBusy = true
     setBusy('busy')
     setNoBill(undefined)
@@ -67,13 +71,13 @@ export function usePayment({ sell, bills, onKept }: { sell: (sale: Omit<Sale, 'c
     if (isSold()) return leave('sold')
     if (sold === 'moved') return leave('back')
     if (sold !== 'unsure' && sold.is === 'sold') {
-      bills.tellSold(sold.bill, sold.isAgain ? 'again' : 'sold')
+      bills.tellSold(sold.bill, sold.isAgain ? 'again' : 'sold', !now.current.isGone)
       onKept()
       return leave('sold')
     }
     if (sold !== 'unsure' && sold.is === 'sold_otherwise') {
       paying.renew()
-      bills.tellSold(sold.bill, 'otherwise')
+      bills.tellSold(sold.bill, 'otherwise', !now.current.isGone)
       return leave('back')
     }
     tellNoBill(paying, sold)
@@ -82,7 +86,7 @@ export function usePayment({ sell, bills, onKept }: { sell: (sale: Omit<Sale, 'c
     const { id } = checked.bill
     if (why === 'unsure') bills.doubt(id)
     const its = whyNoBill(why, bills.isUnsure(id))
-    setNoBill(its)
+    setNoBill({ ...its, canRetry: its.canRetry && !over.current })
     if (now.current.isGone) {
       leave('back')
       return bills.leaveWord(id, its)

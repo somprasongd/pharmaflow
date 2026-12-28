@@ -46,7 +46,7 @@ export function Topics({ isOpen }: { isOpen: boolean }) {
     <>
       {!data && !error && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
       {error && <Notice kind="unknown" title="ไม่ทราบว่าเรื่องใดเปิดหรือปิดอยู่" actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{error.message}</Notice>}
-      {data && <p className="text-muted-foreground">โปรแกรมยังไม่มีงานขาย การเปิดหรือปิดจะมีผลเมื่อมีงานขาย</p>}
+      {data && <p className="text-muted-foreground">ตอนนี้ขายได้เฉพาะของทั่วไป บิลที่มียายังขายไม่ได้ การเปิดหรือปิดจะมีผลเมื่อมีงานขายยา</p>}
       {data?.map((topic) => <Topic key={topic.key} topic={topic} isUnknown={!!error} loadedAt={dataUpdatedAt} onReload={onReload} />)}
     </>
   )

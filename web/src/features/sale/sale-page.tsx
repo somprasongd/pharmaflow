@@ -21,8 +21,9 @@ import { useSale, type Payment, type SaleInput, type ToPay, type Trouble } from 
 import { useScans } from './use-scans'
 
 export interface SalePageProps extends SaleInput {
-  /** A bill of this many lines is not here any more: the page went away, or it waited in bills and was of another shop or device. */
-  onGone?: (lines: number) => void
+  /** A bill of this many lines is not here any more: the page went away, or it waited in bills and was of another shop or device.
+   *  isUnsure: a payment of it was begun, and nobody knows how that ended. */
+  onGone?: (lines: number, isUnsure?: boolean) => void
   /** How many lines are in the cart, each time that it is another number, and 0 when this page goes. */
   onLines?: (lines: number) => void
   /** Opens the page to pay on, over this one and under the lock: it goes with the lock, or the next person would pay as the one before.
@@ -123,21 +124,24 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
     addEventListener('keydown', press)
     return () => removeEventListener('keydown', press)
   }, [])
-  const tellLost = useEffectEvent((lines: number) => onGone?.(lines))
+  const tellLost = useEffectEvent((lines: number, isUnsure: boolean) => (isUnsure ? onGone?.(lines, true) : onGone?.(lines)))
   const { shopId, deviceId } = set
   useEffect(() => {
     const gone = bills.keep({ shopId, deviceId }, { cart, names })
-    if (gone) tellLost(gone)
+    if (gone.lines) tellLost(gone.lines, gone.isUnsure)
   }, [bills, shopId, deviceId, cart, names])
   const tellLines = useEffectEvent((lines: number) => onLines?.(lines))
   const { length } = cart.lines
   useEffect(() => { tellLines(length); return () => tellLines(0) }, [length])
-  const tellGone = useEffectEvent(() => { if (cart.lines.length) onGone?.(cart.lines.length) })
-  useEffect(() => () => tellGone(), [])
+  const tellGone = useEffectEvent(() => { if (cart.lines.length) tellLost(cart.lines.length, bills.isUnsure(cart.id) || bills.stateOf(cart.id) === 'paying') })
+  const isHere = useRef(false)
+  // Not at once: make dev takes each new page away and puts it back in the same moment.
+  useEffect(() => { isHere.current = true; return () => { isHere.current = false; queueMicrotask(() => { if (!isHere.current) tellGone() }) } }, [])
 
   const nameOfStaff = (id: number) => props.staffName(id) ?? `คนเลข ${id} ชื่อ${UNKNOWN}`
   const { priced } = result.checked
   const total = cart.lines.length ? priced?.totalSatang : 0
+  const hasDrug = result.stops.some(({ because }) => because === 'not_built')
   const serverTime = formatDateTime(new Date(props.set.serverTime).toISOString())
   return (
     <div {...useScanGuard()} className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] min-[60rem]:grid-cols-[minmax(0,1fr)_22rem] min-[60rem]:grid-rows-1">
@@ -159,6 +163,7 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
         {!payment && word && <Notice kind={word.kind} title={word.title}>{word.text}</Notice>}
         {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
+        {!payment && hasDrug && <Notice kind="block" title="บิลที่มียาหรือสมุนไพรยังขายไม่ได้">ยังตรวจยาได้ไม่ครบ เอาออกแล้วขายต่อได้</Notice>}
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
         <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
         {cart.lines.length > 0 && <BillDiscountRow sale={sale} staffName={nameOfStaff} search={() => search.current} />}
