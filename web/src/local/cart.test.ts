@@ -220,23 +220,24 @@ test('POS-02/S47 a discount of somebody else is seen before payment, and a highe
   expect(checkCart(ok(acceptChanges(over, shop, checkCart(over, shop).changes)), shop)).toMatchObject({ raised: [], mayPay: true })
 })
 
-test('POS-02/S48 an approval holds only for the cart as it was', () => {
+test('POS-02/S48 an approval of a discount holds for the prices as they were', () => {
   const its = { ...helps, blocksOverCeiling: true }
   const cart = ok(setBoxDay(ok(setPrice(cartOf([[1, 2], [2, 1]], helps), its, 1, { price: 9_000 })), its, 2, '2027-02-01'))
   const sachet = thing(4).units.map((u) => ({ ...u, factor: 1, prices: [price(10_000)] }))
   const alike = around({ goods: [{ ...thing(4), units: sachet }] })
-  expect(new Set([1, 2].map((unit) => checkCart(cartOf([[4, 1, unit]], alike), alike).checked.seal)).size).toBe(2)
+  expect(new Set([1, 2].map((unit) => checkCart(cartOf([[4, 1, unit]], alike), alike).checked.seal!.whole)).size).toBe(2)
   const approvals = [{ seal: checkCart(cart, its).checked.seal!, staffId: 2, gates: [15] }]
   expect([gates(cart, its), checkCart(cart, its, approvals).mayPay]).toEqual([['15 over_ceiling', '15 bill_over_ceiling'], true])
   expect(checkCart(cart, { ...its, lots: [...its.lots, lot(91, 9), lot(92, 9, { sellable: -1 })] }, approvals).mayPay).toBe(true)
-  // Another till sold some of the lot, and then all of it: the lots are a part of what was approved.
+  // Another till sold some of the lot, and then all of it, and the price is the same.
   const [some, none] = [60, 0].map((sellable) => checkCart(cart, { ...its, lots: [lot(11, 1, { sellable }), lot(12, 1), lot(21, 2)] }, approvals))
-  expect([some!.mayPay, none!.changes, none!.stops.map((s) => s.gate)]).toEqual([true, [], [15, 15]])
+  expect([some, none].map((now) => [now!.changes, now!.stops])).toEqual([[[], []], [[], []]])
   const changed = [
     setQuantity(cart, its, 1, 3), setUnit(cart, its, 2, 2), removeLine(cart, its, 2), addProduct(cart, its, 1, 1), setPrice(cart, its, 1, { price: 8_999 }), setPrice(cart, its, 2, { share: 1 }), setBillDiscount(cart, its, { satang: 1 }),
-    pickLots(cart, its, 1, [{ lotId: 12, quantity: 2 }]), setBoxDay(cart, its, 2, '2027-02-02'), setBoxDay(cart, its, 2, null),
-  ].map(ok).concat(sellAs(cart, shop), { ...cart, lines: cart.lines.map((l) => ({ ...l, given: l.given && { ...l.given, by: 3 } })) })
+  ].map(ok).concat({ ...cart, lines: cart.lines.map((l) => ({ ...l, given: l.given && { ...l.given, by: 3 } })) })
   for (const now of changed) expect(checkCart(now, its, approvals).stops.map((s) => s.gate)).toContain(15)
+  const same = [pickLots(cart, its, 1, [{ lotId: 12, quantity: 2 }]), setBoxDay(cart, its, 2, '2027-02-02'), setBoxDay(cart, its, 2, null)].map(ok).concat(sellAs(cart, shop))
+  for (const now of same) expect(checkCart(now, its, approvals).stops.map((s) => s.gate)).not.toContain(15)
 })
 
 test.each([
@@ -277,7 +278,7 @@ test('POS-02/S68 the price by quantity goes by all lines of the product and unit
   expect(rows(ok(setPrice(ok(setPrice(split, shop, 2, { share: 1_000 })), shop, 2, null)))).toEqual([16_000, 8_000])
   const less = ok(setPrice(sellAs(split, helps), helps, 1, { share: 100 }))
   const more = ok(setQuantity(less, helps, 2, 2))
-  expect(checkCart(less, helps).checked.seal).not.toBe(checkCart(more, helps).checked.seal)
+  expect(checkCart(less, helps).checked.seal!.money).not.toBe(checkCart(more, helps).checked.seal!.money)
   expect(gates(more, helps)).toContain('15 over_ceiling')
   expect(checkCart(more, helps, [{ seal: checkCart(less, helps).checked.seal!, staffId: 2, gates: [15] }]).listed).not.toEqual([])
 

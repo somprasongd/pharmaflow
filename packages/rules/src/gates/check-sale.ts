@@ -12,7 +12,7 @@ import { namesGate } from './names'
 import { notBuiltGates } from './not-built'
 import { isPharmacistHere, mayDo, pharmacistGates } from './pharmacist'
 import { say, type Finding, type SaleBill, type SaleFacts } from './sale'
-import { sealOf } from './seal'
+import { sealOf, whyLost, type Seal } from './seal'
 import { stockGates } from './stock'
 
 export interface CheckedSale {
@@ -24,12 +24,12 @@ export interface CheckedSale {
   priced: PricedBill | null
   taken: TakenLots | null
   /** What an approval is for (seal.ts). null: it cannot be approved. */
-  seal: string | null
+  seal: Seal | null
 }
 
-/** Somebody approved these gates of the bill that had this seal. */
+/** Somebody approved these gates of the bill that had this seal. Each of them holds or is lost by itself (whyLost). */
 export interface Approval {
-  seal: string; staffId: number; gates: readonly number[]
+  seal: Seal; staffId: number; gates: readonly number[]
   /** Why, in the words of that person. Gate 6 needs it. It may tell what somebody answered, so it is kept and sent as an answer is (ADR 0039). */
   reason?: string
 }
@@ -46,7 +46,7 @@ export function checkSale(bill: SaleBill, facts: SaleFacts): CheckedSale {
   const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...drugGates(bill, facts), ...askedGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told, facts), ...notBuiltGates(bill, facts)]
     .toSorted((a, b) => (a.gate ?? 0) - (b.gate ?? 0))
   const outcome = (['blocked', 'unknown', 'warning'] as const).find((o) => findings.some((f) => f.outcome === o)) ?? 'nothing_found'
-  return { outcome, findings, priced, taken, seal: sealOf(bill, priced, taken, findings) }
+  return { outcome, findings, priced, taken, seal: sealOf(bill, facts, priced, taken, findings) }
 }
 
 /** What nobody approved, of a bill as it is now. */
@@ -59,8 +59,8 @@ export interface Left {
 
 export function leftOf(bill: SaleBill, facts: SaleFacts, approvals: readonly Approval[]): Left {
   const { findings, seal } = checkSale(bill, facts)
-  const ofThis = Array.isArray(approvals) ? (approvals as Approval[]).filter((a) => isObject(a) && seal !== null && a.seal === seal && Array.isArray(a.gates)) : []
-  const left = findings.filter((f) => f.by !== null && !ofThis.some((a) => a.gates.includes(f.gate!) && mayRelease(a, f, facts)))
+  const all = Array.isArray(approvals) ? (approvals as Approval[]).filter((a) => isObject(a) && Array.isArray(a.gates)) : []
+  const left = findings.filter((f) => f.by !== null && !all.some((a) => a.gates.includes(f.gate!) && mayRelease(a, f, facts) && whyLost(a.seal, seal, f.gate!) === null))
   return { stops: left.filter((f) => f.outcome !== 'warning'), listed: left.filter((f) => f.outcome === 'warning' && f.gate === 15) }
 }
 export const whatStops = (...of: Parameters<typeof leftOf>) => leftOf(...of).stops

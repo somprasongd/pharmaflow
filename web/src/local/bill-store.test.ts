@@ -395,7 +395,9 @@ test('OFF-01/S96 no answer, name, seal, warning or cost gets into anything that 
   expect(row).toEqual({ id: uuid(1), ...here, series: 'A', seq: 1, no: no(1), state: 'waiting', took: [{ lotId: 1, quantity: 2 }], sentAt: null })
   const all = await page.dump()
   expect(all).not.toMatch(/ความลับสมมติ|newField|ผู้รับสมมติ|ผู้ซื้อสมมติ|แพ้สมมติ|pregnancy|answers|seal|history|cost/i)
-  expect(all).not.toContain(JSON.stringify(it.checked.checked.seal).slice(1, -1))
+  const seal = Object.values(it.checked.checked.seal!).filter((part): part is string => typeof part === 'string' && part.length > 4)
+  expect(seal.length).toBeGreaterThan(3)
+  for (const part of seal) expect(all).not.toContain(JSON.stringify(part).slice(1, -1))
 })
 
 test('OFF-01/S97 what was sold stays off the lots until a set that was asked for after the server had the bill', async () => {

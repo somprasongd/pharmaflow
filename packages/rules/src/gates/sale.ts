@@ -25,9 +25,11 @@ export interface SaleLine extends LineInBill {
   newLotExpiresOn: string | null
   /** So many satang for so many of the base unit. null: not known, or this device may not know it. */
   cost: { satang: number; baseUnits: number } | null
+  /** Who gave the price or discount of the line. null: nobody. */
+  givenBy?: number | null | undefined
 }
 
-/** What people chose. An approval holds for all of it, also for fields that are not here yet. */
+/** What people chose. A field that is not here yet makes an approval go when it changes, until seal.ts says what it means. */
 export interface SaleBill {
   /** Made when the bill begins (event_id in docs/design/06-offline-printing.md). The printed number comes only after payment. */
   id: string
@@ -46,6 +48,8 @@ export interface SaleBill {
   inDate?: { by: number; on: string; items: readonly { productId: number; quantity: number; held: number }[] } | null | undefined
   isMember: boolean
   discount: BillToPrice['discount']
+  /** Who gave it. null: nobody. */
+  discountBy?: number | null | undefined
   lines: readonly SaleLine[]
 }
 
@@ -68,6 +72,9 @@ export interface SaleFacts extends DutyFacts, Pick<BillToTake, 'lots'>, Pick<Bil
   /** The shop can turn gate 1 off. Only false does. */
   needsShift: boolean | undefined
   isShiftOpen: boolean | null
+  /** A pharmacist who sells such drugs is asked for a PIN again after half an hour. Only true does: otherwise the screen that locks itself is
+   *  enough (docs/adr/0040-block-warn-or-review-later.md row 10). The set to sell with does not say it yet (issue 392). */
+  asksPinAgain?: boolean | undefined
   /** When the seller last gave a PIN on this device, in milliseconds since 1970. */
   sellerPinAt: number | null
   /** Whether whoever sees the screen may see costs. Only true counts. */

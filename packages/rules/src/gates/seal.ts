@@ -1,19 +1,95 @@
-// What a bill was when somebody approved it. It finds a bill that changed after that. It does not prove who approved: it
-// has no secret, so whoever controls the browser can write one. The PIN and the check on the server do that (issue 41).
+// What a bill was when somebody approved it, and whether that still holds for the bill as it is now (docs/adr/0040-block-warn-or-review-later.md
+// rows 9 and 10, docs/design/02-flows-rules.md section 1). It does not prove who approved: it has no secret, so whoever controls the browser
+// can write one. The PIN and the check on the server do that (issue 41).
+import { contentsOf, readable } from '../checks/drug-facts'
+import { isText } from '../history/answers'
 import type { TakenLots } from '../lots/take-lots'
+import { isObject, isWhole } from '../price/line-price'
 import type { PricedBill } from '../price/bill-discount'
 import { written } from '../written'
-import type { Finding, SaleBill } from './sale'
+import { isDrugOrHerbal } from './kind'
+import type { Finding, ProductToSell, SaleBill, SaleFacts, SaleLine } from './sale'
 
+/** It has names and answers about health in it, so it stays in memory: never in a log, on the device or in what is sent. */
+export interface Seal {
+  /** All of the bill, also fields that these rules do not know, and what the gates said. The same only for the same bill. */
+  whole: string
+  /** What it costs and which discounts it has. */
+  money: string
+  /** What the approval of drugs needs to be just as it was, and that has no name of its own here. */
+  rest: string
+  answers: string
+  isForAnother: string
+  /** null: there was no name, so one may still come. */
+  receiver: string | null
+  buyer: string | null
+  /** How many of the base unit there are of each drug, over all lines that say the same of it. Also of what may have an ingredient. */
+  drugs: Record<string, number>
+  /** What the gates said about drugs, each with the product. */
+  warnings: string[]
+}
+
+/** Why an approval does not hold any more. more: of a drug that was there. other: a field that these rules do not know, or another bill. */
+export type Lost = 'price' | 'drug' | 'more' | 'warning' | 'answers' | 'who' | 'other'
+
+// A field that is in none of these lists has to be as it was, or the approval is lost. Whoever adds one to a bill decides here.
+const ofBill = ['lines', 'sellerId', 'receiver', 'buyer', 'isForAnother', 'answers', 'inDate', 'isMember', 'discount', 'discountBy'] satisfies (keyof SaleBill)[]
+const ofLine = ['productId', 'unitId', 'product', 'quantity', 'baseUnits', 'prices', 'unitRetiredAt', 'cost', 'picked', 'newLotExpiresOn', 'overrideSatang', 'givenBy'] satisfies (keyof SaleLine)[]
+const ofProduct = ['kind', 'needsPharmacist', 'namedLikeDrug', 'isInfantFormula', 'legalClass', 'hasIngredient', 'isForSale'] satisfies (keyof ProductToSell)[]
 /** Facts around a line that nobody chose. What follows from the prices is in the answer. A cost would be told to all. */
 const notOfTheBill = ['prices', 'unitRetiredAt', 'cost']
+/** Gates that say nothing about drugs, but for 4, which is what an approval is for. They look at the bill again by themselves. */
+const notOfDrugs = [null, 1, 4, 11, 12, 13, 14, 15]
 
-/**
- * The bill in writing with every field that it has, also those that these rules do not know, and what the gates said. It
- * has names and answers about health in it, so it never goes into a log or off this device. null: something in it cannot be written.
- */
-export function sealOf(bill: SaleBill, priced: PricedBill, taken: TakenLots, findings: readonly Finding[]): string | null {
-  const lines = bill.lines.map((line) => Object.fromEntries(Object.entries(line).filter(([field]) => !notOfTheBill.includes(field))))
+const nameOf = (name: string | null) => (isText(name) ? name : null)
+const without = (x: object, fields: readonly string[]) => Object.fromEntries(Object.entries(x).filter(([field]) => !fields.includes(field)))
+
+/** The bill in writing. null: something in it cannot be written. */
+export function wholeOf(bill: SaleBill, priced: PricedBill, taken: TakenLots, findings: readonly Finding[]): string | null {
   // Gate 14 is not the same for everybody who looks at the bill.
-  return written([{ ...bill, lines }, priced, taken, findings.filter((f) => f.gate !== 14)])
+  return written([{ ...bill, lines: bill.lines.map((line) => without(line, notOfTheBill)) }, priced, taken, findings.filter((f) => f.gate !== 14)])
+}
+
+/** null: nobody can approve it. */
+export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, taken: TakenLots, findings: readonly Finding[]): Seal | null {
+  const whole = wholeOf(bill, priced, taken, findings)
+  if (whole === null) return null
+  const known = readable(facts.drugs)
+  const drugs: Seal['drugs'] = {}
+  const strange: string[] = []
+  const lines = bill.lines.map((line) => {
+    const { productId, unitId, product, quantity, baseUnits, overrideSatang, givenBy } = line
+    const more = [without(line, ofLine), without(product, ofProduct)]
+    const { ingredients, isAgreed } = contentsOf(known, productId, product.hasIngredient)
+    const isSurelyNone = !isDrugOrHerbal(product) && product.hasIngredient === false && isAgreed && !ingredients.length
+    if (!isSurelyNone) {
+      const its = String(written([productId, without(product, ['isForSale']), more, ingredients.map(({ id }) => id).toSorted((a, b) => a - b)]))
+      const baseQuantity = isWhole(quantity, 1) && isWhole(baseUnits, 1) ? quantity * baseUnits : NaN
+      drugs[its] = (drugs[its] ?? 0) + baseQuantity
+    } else if (more.some((fields) => Object.keys(fields).length)) strange.push(String(written([productId, more])))
+    return [productId, unitId, quantity, baseUnits, overrideSatang, givenBy, more]
+  })
+  const rest = without(bill, ofBill)
+  const warnings = findings.filter(({ gate }) => !notOfDrugs.includes(gate)).flatMap((f) => {
+    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
+    return products.flatMap((productId) => (f.gaps ?? [null]).map((gap) => String(written([told, f.ingredient?.id, gap, productId]))))
+  })
+  return {
+    whole, drugs, warnings, money: String(written([rest, bill.isMember, bill.discount, bill.discountBy, lines, priced])), rest: String(written([rest, strange.toSorted()])),
+    answers: String(written(bill.answers)), isForAnother: String(written(bill.isForAnother)), receiver: nameOf(bill.receiver), buyer: nameOf(bill.buyer),
+  }
+}
+
+/** Whether the approval of this gate still holds. null: it does. was is always what that person saw, so what was taken out may come back. */
+export function whyLost(was: Seal, now: Seal | null, gate: number): Lost | null {
+  if (!isObject(was) || !now) return 'other'
+  if (gate === 15) return was.money === now.money ? null : 'price'
+  if (was.rest !== now.rest) return 'other'
+  if (was.answers !== now.answers) return 'answers'
+  if (was.isForAnother !== now.isForAnother || (['receiver', 'buyer'] as const).some((who) => was[who] !== null && was[who] !== now[who])) return 'who'
+  const its = Object.entries(now.drugs)
+  if (its.some(([drug]) => !Object.hasOwn(was.drugs, drug))) return 'drug'
+  // An amount that cannot be read is no amount that somebody approved.
+  if (its.some(([drug, baseQuantity]) => !(baseQuantity <= was.drugs[drug]!))) return 'more'
+  return now.warnings.every((each) => was.warnings.includes(each)) ? null : 'warning'
 }

@@ -1,7 +1,7 @@
 import { isToSee } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { contentOf, lostBy, type Approved, type Approver, type CheckPin, type Lost } from '@/local/approve'
+import { changedBy, contentOf, noLosses, openOf, waiting, type Approved, type Approver, type CheckPin, type Losses } from '@/local/approve'
 import type { Refusal } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
 import { useAttempt } from '@/ui/attempt'
@@ -12,7 +12,7 @@ import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { itemsOf, type Names } from './gate-items'
-import { Choose, EnterPin, lostWords } from './gate-pin'
+import { changedWords, Choose, EnterPin, lostWords } from './gate-pin'
 import type { Group } from './gate-words'
 
 type GatePanelProps = Names & {
@@ -24,8 +24,8 @@ type GatePanelProps = Names & {
   onAccept: (shown: readonly Change[]) => Refusal | null
   /** Of the same result: approversOf. */
   approvers?: readonly Approver[]
-  /** Why an approval that there was does not count any more. */
-  lost?: Lost | null
+  /** Why an approval that there was does not hold any more. */
+  lost?: Losses
   /** Missing: nobody can confirm anything here. */
   checkPin?: CheckPin | undefined
   /** The PIN of this person was right, for what is on the screen: approveAs. */
@@ -49,7 +49,7 @@ export function GatePanel(props: GatePanelProps) {
 const rest = 700
 const none: readonly Approver[] = []
 
-function Panel({ result, approvers = none, lost = null, checkPin, productName, staffName, onAccept, onApprove, onPay, onClose }: GatePanelProps) {
+function Panel({ result, approvers = none, lost = noLosses, checkPin, productName, staffName, onAccept, onApprove, onPay, onClose }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
@@ -83,7 +83,7 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
     tellChanged()
   }
   function tellChanged() {
-    setTold({ title: `ยังไม่ได้ยืนยัน เพราะ ${lostWords[lostBy(shown.checked.taken, result.checked.taken)]}`, text: 'ดูผลล่าสุด แล้วใส่ PIN อีกครั้ง' })
+    setTold({ title: `ยังไม่ได้ยืนยัน เพราะ ${changedWords[changedBy(shown.checked.taken, result.checked.taken)]}`, text: 'ดูผลล่าสุด แล้วใส่ PIN อีกครั้ง' })
   }
   function showNew() {
     setShown({ shown: result, approvers, lost })
@@ -124,11 +124,15 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
     return { group, title, kind, all, count: all.reduce((n, { count }) => n + count, 0) }
   }).filter(({ count }) => count)
   // It matters only while somebody still has to confirm.
-  const before = then.lost ? { title: `การยืนยันเดิมใช้ไม่ได้แล้ว เพราะ ${lostWords[then.lost]}`, text: 'ต้องยืนยันใหม่' } : undefined
+  const { drugs, discount } = then.lost
+  const before = [
+    ...(drugs && waiting(shown.stops, 3, 4).length ? [{ title: `การยืนยันเรื่องยาใช้ไม่ได้แล้ว เพราะ${lostWords[drugs]}`, text: 'ต้องให้เภสัชกรยืนยันใหม่' }] : []),
+    ...(discount && waiting(openOf(shown), 15).length ? [{ title: `การยืนยันส่วนลดใช้ไม่ได้แล้ว เพราะ${lostWords[discount]}`, text: waiting(shown.stops, 15).length ? 'ต้องยืนยันใหม่' : 'จะลงรายการให้เจ้าของดู เว้นแต่มีคนยืนยันใหม่' }] : []),
+  ]
   const isWaiting = its.some(({ group }) => group === 'waits')
   /** Nobody has to approve a discount that only warns, and somebody may. */
   const mayApprove = !isWaiting && !!checkPin && then.approvers.length > 0
-  const said = asked ? undefined : isWaiting ? (told ?? before) : mayApprove ? told : undefined
+  const said = asked ? [] : told && (isWaiting || mayApprove) ? [told] : before
   const summary = [shown.mayPay ? 'รับเงินได้' : 'ยังรับเงินไม่ได้', ...its.map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null
 
@@ -147,7 +151,7 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
         </div>
         <div ref={list} tabIndex={0} role="region" aria-label="ผลตรวจก่อนรับเงิน" className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
           {asked && checkPin && <EnterPin key={asked.staffId} result={shown} approver={asked} checkPin={checkPin} attempt={attempt} isResting={!isRested} onRight={() => approve(asked.staffId)} productName={productName} staffName={staffName} />}
-          {said && <Notice kind="warn" title={said.title}>{said.text}</Notice>}
+          {said.map(({ title, text }) => <Notice key={title} kind="warn" title={title}>{text}</Notice>)}
           {its.length === 0 && shown.mayPay && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
           {!asked && its.map(({ group, title, kind, all, count }) => (
             <section key={group} className="flex flex-col gap-2">

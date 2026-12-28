@@ -21,7 +21,7 @@ export type Change =
 export interface CheckedCart {
   /** The one to keep from here on. It has the lots that are shown now, unless they have to be accepted, and no answers that are too old. */
   cart: Cart
-  /** What is to be sold, also with who gave which discount. An approval holds for that too. It has the answers in it, which a bill that is kept or sent must not (ADR 0039). */
+  /** What is to be sold, also with who gave which discount. It has the answers in it, which a bill that is kept or sent must not (ADR 0039). */
   bill: SaleBill
   checked: CheckedSale
   /** Gates that are not approved. */
@@ -72,9 +72,7 @@ export function acceptChanges(cart: Cart, around: Around, shown: readonly Change
   return did({ ...withoutOldAnswers(cart, around), changedAt: around.at, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given) })) })
 }
 
-type LineOfCart = SaleLine & { givenBy: number | null }
-
-function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill & { discountBy: number | null } {
+function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
   const all = cart.lines.map((line) => {
     const now = lookAt(around, line.productId)
     const isHere = now && unitOf(now, line)
@@ -83,7 +81,7 @@ function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill & { dis
     return { line, isHere, its, price: toPrice(its, line) }
   })
   const normal = priceLines(all.map((one) => one.price))
-  const lines = all.map(({ line, isHere, its, price }, i): LineOfCart => {
+  const lines = all.map(({ line, isHere, its, price }, i): SaleLine => {
     return {
       productId: line.productId, unitId: line.unitId, product: isHere ? its.product : { ...its.product, isForSale: false }, unitRetiredAt: price.unitRetiredAt, prices: price.prices, quantity: line.quantity,
       baseUnits: unitOf(its, line)!.factor, overrideSatang: overrideOf(line.given?.how, normal[i]!, line.quantity), picked: line.picked, newLotExpiresOn: line.newLotExpiresOn,
