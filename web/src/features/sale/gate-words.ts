@@ -14,7 +14,9 @@ const onDuty = 'เภสัชกรใส่ PIN เพื่อลงเว�
 const ask = 'ถามคนใช้ยาหรือคนที่มาซื้อแทน'
 const takeOut = 'เอาสินค้านี้ออกจากบิล'
 const less = 'ให้ยืนยันส่วนลดนี้ หรือลดให้น้อยลง'
-const byPharmacist = 'เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล ซึ่งหน้านี้ยังทำไม่ได้'
+const byPharmacist = 'เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล'
+/** Why a pharmacist goes past gate 6. A pharmacist writes them (docs/design/02-flows-rules.md section 1), and none has: never make one up. */
+export const readyReasons: readonly string[] = []
 const askPharmacist = 'ถามเภสัชกรก่อนส่งยา'
 const seen = 'ดูว่าตั้งใจให้ใช้ด้วยกันหรือไม่'
 const fillIn = 'ดูตัวยาบนกล่อง และให้เภสัชกรตรวจหรือเติมในรายการสินค้า'

@@ -12,17 +12,19 @@ type PinPadProps = {
   attempt: Attempt
   /** The digits on the page cannot be pressed yet: a second press on what was there before may come. */
   isResting?: boolean
+  /** What has to be done before anybody gives a PIN here. Until then it takes no digit. */
+  waitsFor?: string | undefined
   /** At the last digit. The digits are gone from here when it ends. Without a promise it has ended, and the next digit counts. */
   onFull: (digits: string) => Promise<void> | undefined
 }
 
 /** For a PIN or a code. The page shows only how many digits there are. */
-export function PinPad({ label, length = 6, attempt, isResting = false, onFull }: PinPadProps) {
+export function PinPad({ label, length = 6, attempt, isResting = false, waitsFor, onFull }: PinPadProps) {
   const digits = useRef('')
   const [count, setCount] = useState(0)
   const lastKey = useRef(-Infinity)
   const { refusal, setRefusal, busy, secondsLeft } = attempt
-  const isOff = busy || secondsLeft > 0
+  const isOff = busy || secondsLeft > 0 || !!waitsFor
   /** The last digit came from a key, and may still be the first one of a scan. */
   const waiting = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(waiting.current), [])
@@ -55,6 +57,8 @@ export function PinPad({ label, length = 6, attempt, isResting = false, onFull }
   }
 
   function onKey(event: KeyboardEvent) {
+    // What somebody types in a field is no PIN.
+    if (event.target instanceof HTMLInputElement) return
     if (event.ctrlKey || event.metaKey || event.altKey || modifiers.includes(event.key)) return
     const isScanned = !event.repeat && event.timeStamp - lastKey.current < quickestPerson
     lastKey.current = event.timeStamp
@@ -93,7 +97,7 @@ export function PinPad({ label, length = 6, attempt, isResting = false, onFull }
       {/* Always there, so a screen reader hears the words arrive. */}
       <div className="flex min-h-12 flex-col items-center text-center text-md">
         <p role="alert" className="font-semibold">{refusal?.fields?.[0]?.message ?? refusal?.message}</p>
-        <p role="status" className="text-muted-foreground">{busy && 'กำลังตรวจ…'}</p>
+        <p role="status" className="text-muted-foreground">{busy ? 'กำลังตรวจ…' : waitsFor}</p>
         <Countdown seconds={secondsLeft} />
       </div>
       <div className="grid w-full max-w-[18rem] grid-cols-3 gap-2">

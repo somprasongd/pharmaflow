@@ -1,10 +1,12 @@
-import type { Finding, LotInShop, ShopPrice } from '@pharmaflow/rules'
+import type { Approval, Finding, LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { useState } from 'react'
 import { GatePanel } from '@/features/sale/gate-panel'
+import { approveAs, approversOf } from '@/local/approve'
 import { addProduct, newCart, sayInDate, sellAs, setAnswer, setBillDiscount, setPrice, type Around, type Cart, type ProductForSale } from '@/local/cart'
 import { acceptChanges, checkCart, type CheckedCart } from '@/local/cart-check'
 import { Button } from '@/ui/button'
 import { CheckboxField } from '@/ui/form-fields'
+import { demoPin } from './sale'
 
 // The gates before payment, with a shop that is made up. The page to sell on is not there yet (issue 314).
 
@@ -45,6 +47,7 @@ export const cartOf = (around: Around, lines: [product: number, quantity: number
 const inThem: Record<number, number[]> = { 5: [1, 2, 3], 6: [2] }
 const ingredient = (id: number) => ({ id, nameEn: `Demo Ingredient ${id} (สมมติ)`, isGroup: false })
 const allergic: Parameters<typeof shopWith>[0] = {
+  onDuty: [3], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }],
   goods: [5, 6, 7].map((id) => thing(id, { kind: 'drug', legalClass: 'general', hasIngredient: inThem[id] ? true : null })), lots: [5, 6, 7].map((id) => lot(id, id)),
   codes: { ingredients: new Set([1, 2, 3]), groups: new Set(['demo_topic']), conditions: new Set() },
   drugs: {
@@ -78,10 +81,12 @@ function asBuilt(its: CheckedCart): CheckedCart {
 }
 
 export function SaleGates() {
-  const [open, setOpen] = useState<{ cart: Cart; around: Around }>()
+  const [open, setOpen] = useState<{ cart: Cart; around: Around; approvals?: Approval[] }>()
   const [isHelper, setIsHelper] = useState(false)
   const [isBusyShop, setIsBusyShop] = useState(false)
   const [isAsBuilt, setIsAsBuilt] = useState(false)
+  const [hasReasons, setHasReasons] = useState(false)
+  const its = open && checkCart(open.cart, open.around, open.approvals)
   function show([, lines, before, now, act]: (typeof cases)[number]) {
     const person = isHelper ? 1 : 2
     const around = shopWith({ ...now, person })
@@ -97,13 +102,19 @@ export function SaleGates() {
       <CheckboxField label="ด่าน: เป็นผู้ช่วยที่ไม่เห็นทุน" checked={isHelper} onChange={setIsHelper} />
       <CheckboxField label="ด่าน: เครื่องอื่นขายของหมดหลังเปิด 3 วินาที" checked={isBusyShop} onChange={setIsBusyShop} />
       <CheckboxField label="ด่าน: สมมติว่าทุกด่านมีกติกาแล้ว" checked={isAsBuilt} onChange={setIsAsBuilt} />
-      {open && (
+      <CheckboxField label="ด่าน: มีเหตุผลสำเร็จรูป (สมมติ)" checked={hasReasons} onChange={setHasReasons} />
+      {open && its && (
         <GatePanel
-          person={open.around.person.id} result={isAsBuilt ? asBuilt(checkCart(open.cart, open.around)) : checkCart(open.cart, open.around)} productName={productName} staffName={staffName}
+          person={open.around.person.id} result={isAsBuilt ? asBuilt(its) : its} approvers={isAsBuilt ? [] : approversOf(open.cart, open.around, its, open.approvals)} checkPin={demoPin} {...(hasReasons && { reasons: ['เหตุผลสมมติ ก', 'เหตุผลสมมติ ข'] })} productName={productName} staffName={staffName}
           onAccept={(shown) => {
             const { cart, refused } = acceptChanges(open.cart, open.around, shown)
             setOpen({ ...open, cart })
             return refused
+          }}
+          onApprove={(staffId, shown, reason) => {
+            const did = approveAs(open.cart, open.around, staffId, shown, open.approvals, reason)
+            setOpen({ ...open, around: did.goesOnDuty ? { ...open.around, onDuty: [staffId] } : open.around, approvals: [...(open.approvals ?? []), ...(did.approval ? [did.approval] : [])] })
+            return did
           }}
           onInDate={(shown, pays) => {
             setOpen(pays ? undefined : { ...open, cart: sayInDate(open.cart, open.around, shown.inHand).cart })

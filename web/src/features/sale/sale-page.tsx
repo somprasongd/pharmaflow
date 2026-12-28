@@ -126,12 +126,12 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
   )
 }
 
-/** What the panel would say, in short. As high when that is nothing, so that nothing beside it moves. On a narrow page the end of it is
+/** What the panel would say, in short. This device does not have the ceiling of a seller who is not here, so then nothing is said of that. As high when that is nothing, so that nothing beside it moves. On a narrow page the end of it is
  *  cut off: the warnings are first, and what nobody could check is last. isPaying: nothing of the bill may change, nor be confirmed. */
 function FoundLine({ result, isPaying, onOpen, ...names }: Names & { result: CheckedCart; isPaying: boolean; onOpen: () => void }) {
   const items = itemsOf(result, names)
   const count = (isIn: (group: Item['group']) => boolean) => countsOf(items.filter(({ group }) => isIn(group)))
-  const words = [count((g) => g === 'warning'), count((g) => g !== 'warning' && g !== 'unknown'), result.listed.length ? 'ส่วนลดจะลงรายการให้เจ้าของดู' : '', count((g) => g === 'unknown')].filter(Boolean).join(' · ')
+  const words = [count((g) => g === 'warning'), count((g) => g !== 'warning' && g !== 'unknown'), result.isSeller && result.listed.length ? 'ส่วนลดจะลงรายการให้เจ้าของดู' : '', count((g) => g === 'unknown')].filter(Boolean).join(' · ')
   return (
     <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm shrink-0 items-center justify-between gap-2 text-sm">
       <span className="min-w-0 truncate">{words || 'ไม่พบคำเตือนจากข้อมูลที่มี'}</span>

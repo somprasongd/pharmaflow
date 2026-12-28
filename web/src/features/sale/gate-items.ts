@@ -45,7 +45,7 @@ export function discountsOf({ cart, checked: { priced } }: CheckedCart, productN
   const ofLines = priced.lines.flatMap(({ normal, totalSatang }, i) => {
     const [from, line] = [normal.totalSatang, cart.lines[i]]
     if (!line || (from === null ? !line.given : totalSatang === null || totalSatang >= from)) return []
-    return [`${productName(line.productId)}: ลด ${from === null || totalSatang === null ? UNKNOWN : `${bahtOf(from - totalSatang)} จาก ${bahtOf(from)}`}`]
+    return [`${productName(line.productId)} ${line.quantity.toLocaleString('en-US')} ${unitNameIn(cart, line.productId, line.unitId)}: ลด ${from === null || totalSatang === null ? UNKNOWN : `${bahtOf(from - totalSatang)} จาก ${bahtOf(from)}`}`]
   })
   return [...ofLines, ...(share ? [`ส่วนลดท้ายบิล ${bahtOf(share)}`] : []), `เหลือยอด ${priced.totalSatang === null ? UNKNOWN : bahtOf(priced.totalSatang)}`]
 }
