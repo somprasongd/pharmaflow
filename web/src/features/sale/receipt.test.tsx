@@ -37,6 +37,9 @@ const shows = (check: () => void | Promise<void>) => until(async () => { await a
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent.startsWith(name) && (name !== 'ใบเสร็จ' || each.textContent === name))!
 const preview = () => find('[aria-label^=ตัวอย่างใบเสร็จ]').textContent
 
+const chosen = () => find('[role=radio][aria-checked=true]').textContent
+const choose = (name: string) => click([...document.querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === name)!)
+
 async function open(who = 0) {
   const [bills, day] = [openBills(), ourDay()]
   day.tell(true)
@@ -147,7 +150,7 @@ test('BIL-02/S4 of two tabs that print at once only one has the first', async ()
   expect((await Promise.all([1, 2].map(() => receiptStore(openStore()).isFirst(id)))).toSorted()).toEqual([false, true])
 })
 
-test.each([['does nothing', () => {}], ['fails', () => { throw new Error('made up') }]])('BIL-02/S6 the bill is kept and the next one is sold when the browser %s', async (_, happens) => {
+test.each([['does nothing', () => {}], ['refuses', () => { throw new Error('made up') }]])('BIL-02/S6 the bill is kept and the next one is sold when the browser %s', async (_, happens) => {
   const { kept } = await open()
   await sell()
   await receipt()
@@ -185,8 +188,6 @@ test('BIL-02/S14 80 mm at first, and then what somebody chose on this device, al
   await open()
   await sell()
   await receipt()
-  const chosen = () => find('[role=radio][aria-checked=true]').textContent
-  const choose = (name: string) => click([...document.querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === name)!)
   expect(chosen()).toBe('80 มม.')
   await choose('58 มม.')
   await press('Escape')

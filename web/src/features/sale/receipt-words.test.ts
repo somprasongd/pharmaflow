@@ -1,16 +1,15 @@
 // @vitest-environment happy-dom
 import { expect, test } from 'vitest'
-import sent from '../../../../test/cases/sent-bill.json'
 import type { KeptBill } from '@/local/bill'
 import { receiptOf, type Receipt } from './receipt-words'
 
 // What is on a receipt. Every name, price and number is made up.
-const first = sent.bill.lines[0]!
-const line = (more: object = {}) => ({ ...first, name: 'ของสมมติ', unitName: 'ชิ้น', qty: 1, total: 1000, normal: 1000, discount: null, ...more })
+const line = (more: object = {}) => ({ product: 1, unit: 1, factor: 1, from: 'retail', override: null, overrideBy: null, picked: [], onBox: null, name: 'ของสมมติ', unitName: 'ชิ้น', qty: 1, total: 1000, normal: 1000, discount: null, ...more })
 const pay = (method: string, channel: string, amount: number | null, more: object = {}) => ({ method, channel, amount, reference: null, confirmedBy: 7, tendered: null, change: null, ...more })
 const cash = (amount: number, tendered: number | null = amount, change = (tendered ?? 0) - amount) => pay('cash', 'เงินสด', amount, { confirmedBy: null, tendered, change })
-const shop = { ...sent.bill.shop, vatRegistered: false as boolean | null | undefined }
-const bill = (more: object = {}) => ({ no: sent.bill.no, content: { ...sent.bill, shop, ...more } }) as unknown as KeptBill
+const shop = { name: 'ร้านสมมติ', legalName: 'นิติบุคคลสมมติ', addressShort: 'ที่อยู่สมมติ', taxAddress: null, phone: null, licenseNo: null, taxId: null, taxBranch: null, vatRegistered: false, vatRate: null }
+const sold = { no: 'RX-2569-12-A-000001', soldAt: '2026-12-01T10:15:00+07:00', seller: 1, rulesVersion: 4, shop, discount: null, total: 1000, rounding: 0, payments: [cash(1000)], lines: [line()] }
+const bill = (more: object = {}) => ({ no: sold.no, content: { ...sold, ...more } }) as unknown as KeptBill
 const read = (more: object = {}, name: string | null = 'คนขายสมมติ') => receiptOf(bill(more), () => name) as Receipt
 const sums = (more: object) => read(more).sums.map(({ name, value }) => `${name} ${value}`)
 
