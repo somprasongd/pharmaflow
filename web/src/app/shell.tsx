@@ -1,4 +1,4 @@
-import { Menu, X } from 'lucide-react'
+import { CloudOff, Menu, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import logo from '../../../assets/pharmaflow-logo-dark.svg'
 import mark from '../../../assets/pharmaflow-mark-dark.svg'
@@ -21,25 +21,27 @@ const looks = {
   },
 }
 
-type MenuProps = { groups: MenuGroup[]; path: string; onOpen?: () => void }
+/** note: why only the page to sell on can be used now. */
+type MenuProps = { groups: MenuGroup[]; path: string; onOpen?: () => void; note?: string | undefined }
 
-function PageLink({ page: { path, title, icon: Icon }, current, onOpen, className, text = title, textClass = '', children }: { page: MenuPage; current: string; onOpen?: () => void; className: string; text?: string; textClass?: string; children?: ReactNode }) {
+function PageLink({ page: { path, title, icon: Icon }, current, onOpen, className, text = title, textClass = '', isOff = false, children }: { page: MenuPage; current: string; isOff?: boolean; onOpen?: () => void; className: string; text?: string; textClass?: string; children?: ReactNode }) {
   return (
     <a
       href={path}
-      title={title}
+      title={isOff ? `${title} · ต้องใช้เซิร์ฟเวอร์` : title}
       aria-current={path === current ? 'page' : undefined}
       onClick={(event) => { if (follow(event, path)) onOpen?.() }}
       className={`aria-[current=page]:font-semibold aria-[current=page]:text-action ${className}`}
     >
       <Icon className="size-5 shrink-0" />
       <span className={textClass}>{text}</span>
+      {isOff && <><CloudOff aria-hidden className="size-3.5 shrink-0" /><span className="sr-only"> ต้องใช้เซิร์ฟเวอร์</span></>}
       {children}
     </a>
   )
 }
 
-function MainMenu({ groups, path, onOpen, look }: MenuProps & { look: keyof typeof looks }) {
+function MainMenu({ groups, path, onOpen, note, look }: MenuProps & { look: keyof typeof looks }) {
   const { group, heading, item, text } = looks[look]
   const nav = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -47,13 +49,14 @@ function MainMenu({ groups, path, onOpen, look }: MenuProps & { look: keyof type
   }, [path])
   return (
     <nav ref={nav} aria-label="Menu หลัก" className="px-2 pb-4">
+      {note && <p className={`px-3 py-2 text-sm ${text}`}>{note}</p>}
       {groups.map(({ title, pages }) => (
         <div key={title} className={group}>
           <h2 className={`font-display text-xs font-semibold text-bar-foreground/70 ${heading}`}>{title}</h2>
           <ul>
             {pages.map((page) => (
               <li key={page.path}>
-                <PageLink page={page} current={path} onOpen={onOpen} textClass={text} className={`flex items-center gap-3 rounded-md font-display text-md transition-colors hover:bg-bar-hover aria-[current=page]:bg-bar-hover ${item}`} />
+                <PageLink page={page} current={path} onOpen={onOpen} isOff={!!note && page.path !== '/sale'} textClass={text} className={`flex items-center gap-3 rounded-md font-display text-md transition-colors hover:bg-bar-hover aria-[current=page]:bg-bar-hover ${item}`} />
               </li>
             ))}
           </ul>
@@ -63,7 +66,7 @@ function MainMenu({ groups, path, onOpen, look }: MenuProps & { look: keyof type
   )
 }
 
-function MenuDrawer({ groups, path, main, onClose }: MenuProps & { main: RefObject<HTMLElement | null>; onClose: () => void }) {
+function MenuDrawer({ groups, path, main, note, onClose }: MenuProps & { main: RefObject<HTMLElement | null>; onClose: () => void }) {
   // Closed without a choice, the focus goes back to the button. After a choice, or when the browser
   // went to another page, it goes to the page.
   const chosen = useRef(false)
@@ -85,7 +88,7 @@ function MenuDrawer({ groups, path, main, onClose }: MenuProps & { main: RefObje
           <img src={logo} alt="PharmaFlow" className="h-8.5" />
           <IconButton label="ปิด Menu" onBar onClick={onClose}><X className="size-5" /></IconButton>
         </div>
-        <MainMenu groups={groups} path={path} look="full" onOpen={choose} />
+        <MainMenu groups={groups} path={path} look="full" note={note} onOpen={choose} />
       </SheetContent>
     </Sheet>
   )
@@ -96,9 +99,9 @@ const bottomPages: Record<string, string> = { '/dashboard': 'วันนี้'
 const bottomItem = 'flex h-control-lg flex-col items-center justify-center gap-0.5 border-y-3 border-transparent font-display text-xs font-semibold -outline-offset-2 hover:text-bar-foreground aria-[current=page]:border-t-current'
 
 /** tasks: how many kinds of work wait. Null when nobody knows, undefined while it is asked. */
-type ShellProps = { groups: MenuGroup[]; path: string; person?: ReactNode; tasks?: number | null; children: ReactNode }
+type ShellProps = { groups: MenuGroup[]; path: string; person?: ReactNode; tasks?: number | null; note?: string | undefined; children: ReactNode }
 
-export function Shell({ groups, path, person, tasks, children }: ShellProps) {
+export function Shell({ groups, path, person, tasks, note, children }: ShellProps) {
   const [open, setOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
   const shown = useRef(path)
@@ -121,7 +124,7 @@ export function Shell({ groups, path, person, tasks, children }: ShellProps) {
         {person}
       </header>
       {/* relative: without it the hidden names stretch the whole page. The same for main. */}
-      <div className="on-plum relative overflow-y-auto [scrollbar-color:var(--bar-hover)_transparent] [scrollbar-width:thin] max-md:hidden"><MainMenu groups={groups} path={path} look={onSale ? 'icons' : 'wide'} /></div>
+      <div className="on-plum relative overflow-y-auto [scrollbar-color:var(--bar-hover)_transparent] [scrollbar-width:thin] max-md:hidden"><MainMenu groups={groups} path={path} look={onSale ? 'icons' : 'wide'} note={note} /></div>
       <main id="main" ref={main} tabIndex={-1} className="relative overflow-auto bg-background text-foreground -outline-offset-2 md:rounded-tl-lg">{children}</main>
       <nav aria-label="Menu ล่าง" className="on-plum grid auto-cols-fr grid-flow-col text-bar-foreground/80 md:hidden">
         {groups.flatMap((group) => group.pages).filter((page) => page.path in bottomPages).map((page) => (
@@ -135,7 +138,7 @@ export function Shell({ groups, path, person, tasks, children }: ShellProps) {
         ))}
         <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={bottomItem}><Menu className="size-5" />Menu</button>
       </nav>
-      {open && <MenuDrawer groups={groups} path={path} main={main} onClose={() => setOpen(false)} />}
+      {open && <MenuDrawer groups={groups} path={path} main={main} note={note} onClose={() => setOpen(false)} />}
     </div>
   )
 }

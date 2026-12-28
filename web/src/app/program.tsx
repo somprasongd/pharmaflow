@@ -21,7 +21,7 @@ export function Program() {
   return (
     <NewVersion bills={bills}>
       <Gate>
-        {(me, lock) => <App shopId={me.shopId} rights={new Set([...allRights].filter((right) => me.rights.includes(right)))} selling={{ me, bills, names }} person={<PersonMenu me={me} onLock={lock} />} />}
+        {(me, lock, server) => <App server={server} onLock={lock} shopId={me.shopId} rights={new Set([...allRights].filter((right) => me.rights.includes(right)))} selling={{ me, bills, names }} person={<PersonMenu me={me} isOwn={!!server.onPin} onLock={lock} />} />}
       </Gate>
     </NewVersion>
   )

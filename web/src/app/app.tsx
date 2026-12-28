@@ -21,13 +21,15 @@ import type { Adder } from '@/features/purchase/use-adding'
 import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { Page } from '@/ui/page'
+import type { Server } from './gate'
 import { follow, navigate, usePath, useSearch } from './location'
 import { mayOpen, menuFor, pageAt, type Right } from './menu'
+import { NeedsServer } from './needs-server'
 import { BillLeft, SellPage, type Selling } from './selling'
 import { Shell } from './shell'
 
-/** person: their menu, for the bar. */
-type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: number; selling?: Selling }
+/** person: their menu, for the bar. server: whether it is there, and whether it knows this person. */
+type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: number; selling?: Selling; server?: Server; onLock?: () => void }
 
 /** What a receipt opens to correct a lot. */
 const lotEditor: LotEditor = (asked) => <CorrectLot {...asked} />
@@ -59,22 +61,29 @@ export function linkTo(address: string) {
   return { href, onClick: (event: MouseEvent) => { follow(event, href) } }
 }
 
-export function AppView({ path: typed, search = '', rights, person, shopId, selling }: AppProps & { path: string; search?: string }) {
+export function AppView({ path: typed, search = '', rights, person, shopId, selling, server, onLock }: AppProps & { path: string; search?: string }) {
   // Somebody may type /sale/ for /sale.
   const path = typed.replace(/(?<=.)\/+$/, '')
   const groups = menuFor(rights)
   const closed = pageAt(path)
   const page = closed && mayOpen(rights, closed) ? closed : undefined
   const pending = usePending(path)
-  const maySend = rights.has('receive-goods') || rights.has('count-stock')
+  /** This device let them in by itself, so no request of a page would be theirs. */
+  const isOwn = !!server?.onPin
+  const maySend = !isOwn && rights.has('receive-goods') || rights.has('count-stock')
   // While it is asked again after nothing but failures, nobody knows either.
   const isUnknown = !!pending.error || (!pending.data && pending.errorUpdateCount > 0)
   useEffect(() => {
     document.title = page ? `${page.title} · PharmaFlow` : 'PharmaFlow'
   }, [page])
-  return <Shell groups={groups} path={path} person={person} tasks={isUnknown ? null : pending.data?.length}>{maySend && <UnsentPictures isHidden={path === '/sale'} />}{content()}</Shell>
+  const note = isOwn && !server.isAway ? 'หน้าอื่นนอกจากขายเปิดได้เมื่อใส่ PIN กับเซิร์ฟเวอร์' : server?.isAway ? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตอนนี้ใช้ได้เฉพาะหน้าขาย' : undefined
+  return <Shell note={note} groups={groups} path={path} person={person} tasks={isUnknown ? null : pending.data?.length}>{maySend && <UnsentPictures isHidden={path === '/sale'} />}{content()}</Shell>
 
   function content() {
+    if (isOwn && selling && (path === '/' || (closed && page?.path !== '/sale'))) {
+      const maySell = rights.has('sell')
+      return <><NeedsServer title={closed?.title} name={selling.me.name} maySell={maySell} server={server} onLock={() => onLock?.()} />{!maySell && path === '/sale' && <BillLeft bills={selling.bills} />}</>
+    }
     if (path === '/' || page?.path === '/settings/system') return <SystemStatus />
     if (page?.path === '/sale' && selling) return <SellPage {...selling} />
     if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} />
