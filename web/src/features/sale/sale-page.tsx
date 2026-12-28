@@ -10,7 +10,7 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDiscountRow } from './bill-discount'
-import { countsOf, itemsOf, type Names } from './gate-items'
+import { countsOf, itemsOf, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
@@ -100,7 +100,7 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
         <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
         {cart.lines.length > 0 && <BillDiscountRow sale={sale} staffName={nameOfStaff} search={() => search.current} />}
-        {cart.lines.length > 0 && <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} onOpen={() => setChecking('asked')} />}
+        {cart.lines.length > 0 && <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} onOpen={() => setChecking('asked')} />}
         <div className="flex flex-wrap items-end justify-between gap-x-3" role="status" aria-label="ต้องชำระ">
           <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
           <span className="ml-auto font-display text-amount font-semibold text-link tabular-nums">{amountOf(total)}</span>
@@ -117,14 +117,16 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
   )
 }
 
-/** What the panel would say, in short. As high when that is nothing, so that nothing beside it moves. */
-function FoundLine({ result, onOpen, ...names }: Names & { result: CheckedCart; onOpen: () => void }) {
-  const isListed = result.listed.length > 0
-  const words = [...(isListed ? ['ส่วนลดจะลงรายการให้เจ้าของดู'] : []), countsOf(itemsOf(result, names))].filter(Boolean).join(' · ')
+/** What the panel would say, in short. As high when that is nothing, so that nothing beside it moves. On a narrow page the end of it is
+ *  cut off: the warnings are first, and what nobody could check is last. isPaying: nothing of the bill may change, nor be confirmed. */
+function FoundLine({ result, isPaying, onOpen, ...names }: Names & { result: CheckedCart; isPaying: boolean; onOpen: () => void }) {
+  const items = itemsOf(result, names)
+  const count = (isIn: (group: Item['group']) => boolean) => countsOf(items.filter(({ group }) => isIn(group)))
+  const words = [count((g) => g === 'warning'), count((g) => g !== 'warning' && g !== 'unknown'), result.listed.length ? 'ส่วนลดจะลงรายการให้เจ้าของดู' : '', count((g) => g === 'unknown')].filter(Boolean).join(' · ')
   return (
     <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm shrink-0 items-center justify-between gap-2 text-sm">
       <span className="min-w-0 truncate">{words || 'ไม่พบคำเตือนจากข้อมูลที่มี'}</span>
-      {words && <Button size="sm" variant="outline" aria-label="ดูผลตรวจของบิล" onClick={onOpen}>ดู</Button>}
+      {words && <Button size="sm" variant="outline" aria-label="ดูผลตรวจของบิล" busy={isPaying} onClick={onOpen}>ดู</Button>}
     </div>
   )
 }

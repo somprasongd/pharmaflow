@@ -6,7 +6,7 @@ import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } f
 import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
 import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount } from '@/local/give'
-import { newIn, nothingNoted, withNoted, type Noted } from '@/local/noted'
+import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/noted'
 import type { OpenBills } from '@/local/open-bill'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
@@ -72,7 +72,7 @@ function settle(now: State, its: Now): State {
   const { cart, checked } = checkCart(now.cart, withLotsOf(withState(its, now), now.cart))
   const next = isEmpty && !isSeller(now.cart, its) ? newCart(now.cart.id, its) : cart
   const { approvals, lost } = isEmpty ? { approvals: now.approvals.length ? [] : now.approvals, lost: noLosses } : stillHeld(now.approvals, checked.seal, now.lost)
-  const noted = isEmpty ? nothingNoted : now.noted
+  const noted = isEmpty ? nothingNoted : stillNoted(now.noted, checked.seal)
   const news = next.lines.flatMap(({ productId }) => {
     const product = its.products.get(productId)
     return product && now.names.get(productId) !== productName(product) ? [[productId, productName(product)] as const] : []

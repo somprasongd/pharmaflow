@@ -129,7 +129,7 @@ test.each<[string, Partial<Props>, words: string, inPanel: string]>([
   ['nothing', {}, 'ไม่พบคำเตือนจากข้อมูลที่มี', ''],
   ['whether a round is open', { shop: { ...shop, isShiftOpen: null }, set: { ...setOf(), settings: { ...setOf().settings, needsShift: true } } }, 'ตรวจไม่ได้ 1', 'ไม่ทราบว่าเปิดรอบขายแล้วหรือยัง'],
   ['a lot without a day', { set: setOf([goods[0]!], [lot(1, 1, { expiresOn: null })]) }, 'เตือน 1', 'ไม่ทราบวันหมดอายุ'],
-  ['a lot that is wrong', { set: setOf([goods[0]!], [lot(1, 1, { sellable: -1 })]) }, 'ตรวจไม่ได้ 1 · เตือน 1', 'ข้อมูลของ Lot ในเครื่องผิด'],
+  ['a lot that is wrong', { set: setOf([goods[0]!], [lot(1, 1, { sellable: -1 })]) }, 'เตือน 1 · ตรวจไม่ได้ 1', 'ข้อมูลของ Lot ในเครื่องผิด'],
   ['gates without rules that only tell', { set: setOf([{ ...goods[0]!, product: { ...goods[0]!.product, kind: 'supplement', hasIngredient: true } }]) }, 'ตรวจไม่ได้ 4', 'คู่ยาห้ามใช้ร่วม'],
 ])('POS-01/S33 POS-02/S111 %s goes on with one press, and is told in a line that opens the panel', async (_, more, words, inPanel) => {
   const { onPay, paid, end } = paying()
@@ -139,6 +139,8 @@ test.each<[string, Partial<Props>, words: string, inPanel: string]>([
   inPlace.add(foundLine().className)
   expect(inPlace.size, 'as high whatever it says').toBe(1)
   await twice(button('ไปรับเงิน'))
+  // At the page to pay on nothing of the bill may change, nor be confirmed.
+  if (inPanel) await click(foundLine().querySelector('button')!)
   expect([paid(), panel()]).toEqual([[4_500], ''])
   await end()
   if (!inPanel) return

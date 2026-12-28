@@ -152,7 +152,7 @@ test.each([[false, true], [true, false]])('POS-02/S116 the bill says that the ow
   await give(newPrice, '40.50')
   expect(told()).not.toContain(words)
   await give(newPrice, '40.49')
-  expect([told().startsWith(words), told().includes(isTold ? 'เตือน' : 'รอคนอนุญาต')]).toEqual([isTold, true])
+  expect([told().includes(words), told().startsWith(isTold ? `เตือน 2 · ${words}` : 'รอคนอนุญาต')]).toEqual([isTold, true])
   if (isTold) {
     await click(button('ดูผลตรวจของบิล'))
     await pass(1_000)

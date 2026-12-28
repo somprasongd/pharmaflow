@@ -28,6 +28,7 @@ export function useScans(search: RefObject<HTMLInputElement | null>, isCovered: 
     function onKeyDown(event: KeyboardEvent) {
       const { key, target, timeStamp } = event
       const field = target instanceof HTMLInputElement ? target : null
+      const isWriting = field || target instanceof HTMLTextAreaElement
       const last = run.current && timeStamp - run.current.at < quickestPerson ? run.current : undefined
       const keys = keysWith(last ?? noKeys, event)
       run.current = event.repeat || !keys.text ? undefined : { ...keys, target: last?.target ?? target, before: last?.before ?? field?.value ?? '' }
@@ -35,7 +36,8 @@ export function useScans(search: RefObject<HTMLInputElement | null>, isCovered: 
       if (key === ' ' && last && !field) event.preventDefault()
       if (!field && key.length === 1 && key !== ' ' && keys.text) stray.current = timeStamp
       // Of a scanner that is as slow as a person, or that sends a second Enter. One press is all that it takes to pay.
-      if (key === 'Enter' && !field && timeStamp - stray.current < afterStray) event.preventDefault()
+      // When Space comes up: useScanGuard.
+      if ((key === 'Enter' || key === ' ') && !isWriting && timeStamp - stray.current < afterStray) event.preventDefault()
       if (key !== 'Enter' || !last) return
       // A scanner must not press a button, whatever it read. For the fields of the page: useScanGuard.
       if (!field) event.preventDefault()
