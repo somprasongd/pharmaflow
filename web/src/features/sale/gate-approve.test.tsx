@@ -163,7 +163,7 @@ async function confirmed(its: Awaited<ReturnType<typeof selling>>) {
 
 // 1 of 100.00 for 90.00, 2 of 4 at the normal price, and 29.00 off the bill.
 const cartIn = (around: Around) => setBillDiscount(setPrice(cartOf(around, [[1, 1], [4, 2]]), around, 1, { price: 9_000 }).cart, around, { satang: 2_900 }).cart
-test('POS-02/S117 before a PIN for a discount it says what goes off each line and the bill, and what is left', async () => {
+test('POS-02/S117 POS-02/S127 before a PIN for a discount it says what goes off each line and the bill, and what is left', async () => {
   const show = await mount(null)
   async function at(cart: Cart, around: Around, staffId = 3) {
     const result = checkCart(cart, around)
@@ -176,13 +176,13 @@ test('POS-02/S117 before a PIN for a discount it says what goes off each line an
   }
   const cheap = (satang: number) => byHelper({ goods: [{ ...thing(1), cost: { satang, baseUnits: 1 } }] })
   const [words, dear] = [await at(cartIn(cheap(1)), cheap(1), 2), await at(cartIn(cheap(9_999)), cheap(9_999), 2)]
-  expect(words).toContain('เป็นเงินDemo Gauze (สมมติ): ลด 10.00 จาก 100.00ส่วนลดท้ายบิล 29.00เหลือยอด 261.00')
+  expect(words).toContain('เป็นเงินDemo Gauze (สมมติ) 1 ชิ้น: ลด 10.00 จาก 100.00ส่วนลดท้ายบิล 29.00เหลือยอด 261.00')
   // The same whatever it cost: who sells may not know.
-  expect([dear === words, words.includes('ทุน'), words.includes('Demo Sunscreen (สมมติ): ลด')]).toEqual([true, false, false])
+  expect([dear === words, words.includes('ทุน'), words.includes('Demo Sunscreen (สมมติ) 2 ชิ้น: ลด')]).toEqual([true, false, false])
   // Without a normal price nobody can say what goes off.
   const unpriced = byHelper({ goods: [{ ...thing(1), units: [{ ...thing(1).units[0]!, prices: [] }] }] })
   const its = checkCart(setPrice(cartOf(unpriced, [[1, 1]]), unpriced, 1, { price: 5_000 }).cart, unpriced)
-  expect(discountsOf(its, productName)).toEqual(['Demo Gauze (สมมติ): ลด ไม่ทราบ', `เหลือยอด ${its.checked.priced?.totalSatang === null ? 'ไม่ทราบ' : '50.00'}`])
+  expect(discountsOf(its, productName)).toEqual(['Demo Gauze (สมมติ) 1 ชิ้น: ลด ไม่ทราบ', `เหลือยอด ${its.checked.priced?.totalSatang === null ? 'ไม่ทราบ' : '50.00'}`])
   const drugs = byHelper({ onDuty: [3] })
   expect(await at(cartOf(drugs, [[2, 3]]), drugs)).not.toContain('เหลือยอด')
 })

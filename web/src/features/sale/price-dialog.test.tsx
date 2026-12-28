@@ -157,12 +157,30 @@ test.each([[false, true], [true, false]])('POS-02/S116 the bill says that the ow
     await click(button('ดูผลตรวจของบิล'))
     await pass(1_000)
     await click(button('ใส่ PIN ของ เจ้าของสมมติ'))
-    expect(dialog()).toMatch(/เป็นเงิน.*: ลด 4\.51 จาก 45\.00.*เหลือยอด 40\.49/)
-    await press('Escape')
+    expect(dialog()).toMatch(/เป็นเงิน.* 1 แผง: ลด 4\.51 จาก 45\.00.*เหลือยอด 40\.49/)
+    await pass(1_000)
+    for (const digit of '246810') await press(digit)
+    await pass(1_000)
+    expect([told().includes(words), dialog().includes('มีคนยืนยันข้อนี้ของบิลนี้แล้ว')]).toEqual([false, true])
     await press('Escape')
   }
   await click(button('ไปรับเงิน'))
   expect(onPay.mock.calls.length).toBe(isTold ? 1 : 0)
+})
+
+test('POS-02/S129 with somebody else at the device it does not say that the owner sees the discount', async () => {
+  const words = 'ส่วนลดจะลงรายการให้เจ้าของดู'
+  const show = await mount(page({ person: pharmacist }))
+  await scan(codeOf(1))
+  // Within what the pharmacist may give, and more than the helper may.
+  await give(newPrice, '40.50')
+  await show(page({ person: helper }))
+  expect([told().includes('เตือน'), told().includes(words)]).toEqual([true, false])
+  await show(page({ person: pharmacist }))
+  expect(told()).not.toContain(words)
+  await show(page({ person: helper }))
+  await click(button('รับช่วงบิลนี้'))
+  expect(told()).toContain(words)
 })
 
 test('POS-02/S86 more than the seller may give is taken, and says at once who has to approve it', async () => {

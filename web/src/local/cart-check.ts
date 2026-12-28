@@ -1,5 +1,5 @@
-import { checkSale, leftOf, priceLines, rulesVersion, takeLots, type Approval, type CheckedSale, type Finding, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
-import { better, did, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, takenBy, toPrice, unitOf, withoutOldAnswers, type Around, type Cart, type Did, type Given, type Seen } from './cart'
+import { checkSale, leftOf, mayBeSaid, priceLines, rulesVersion, takeLots, type Approval, type CheckedSale, type Finding, type InDateItem, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
+import { better, did, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, sayInDate, takenBy, toPrice, unitOf, withoutOldAnswers, type Around, type Cart, type Did, type Given, type Seen } from './cart'
 
 // What a cart costs, what it takes and what stops it, with what the device knows now (test/scenarios/POS-02.md, from S40 on).
 
@@ -38,6 +38,10 @@ export interface CheckedCart {
   /** The rights that came in are those of whoever sells this bill. */
   isSeller: boolean
   mayPay: boolean
+  /** Of which whoever sells may say that what is in hand has not expired (sayInDate). Empty: nothing waits for that, or somebody else sells. */
+  inHand: InDateItem[]
+  /** Nothing else stops the bill, so that the same press may go on to the payment. */
+  mayPayInDate: boolean
 }
 
 export function checkCart(was: Cart, around: Around, approvals: readonly Approval[] = []): CheckedCart {
@@ -55,9 +59,12 @@ export function checkCart(was: Cart, around: Around, approvals: readonly Approva
     const isMore = its?.totalSatang && its.normal.totalSatang !== null && its.totalSatang > its.normal.totalSatang
     return given && isMore && ![given.by, given.okBy].some((who) => maySetPrice(who, around))
   }).map((l) => l.key)
+  const isElseRight = isTheirs && !changes.length && !raised.length
+  const inHand = isTheirs ? mayBeSaid(bill, checked.findings) : []
+  const isLast = () => !leftOf({ ...bill, inDate: sayInDate(cart, around, inHand).cart.inDate }, facts, approvals).stops.length
   return {
     cart: isTheirs ? better(cart, around) : cart, bill, checked, stops, listed, changes, raised, wrongLots, costs: facts.seesCost ? costsOf(bill, checked) : null,
-    isSeller: isTheirs, mayPay: isTheirs && !stops.length && !changes.length && !raised.length,
+    isSeller: isTheirs, mayPay: isElseRight && !stops.length, inHand, mayPayInDate: isElseRight && inHand.length > 0 && isLast(),
   }
 }
 
@@ -88,8 +95,8 @@ function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
       cost: seesCost ? (around.products.get(line.productId)?.cost ?? null) : null, givenBy: line.given?.by ?? null,
     }
   })
-  const { receiver, buyer, isForAnother, answers } = cart
-  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, answers, isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
+  const { receiver, buyer, isForAnother, answers, inDate } = cart
+  return { id: cart.id, rulesVersion, sellerId: cart.sellerId, receiver, buyer, isForAnother, answers, inDate, isMember: false, discount: cart.discount?.how ?? null, discountBy: cart.discount?.by ?? null, lines }
 }
 
 const isSame = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
