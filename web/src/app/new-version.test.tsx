@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { KeptBill } from '@/local/bill'
+import { openBills, type OpenBill } from '@/local/open-bill'
 import { click, mount } from '@/ui/testing'
 import { NewVersion } from './new-version'
 import { tellVersion } from './page-version'
@@ -318,4 +320,43 @@ test('OFF-01/S26 later, pressed while the version is changed, leaves the tab as 
   await push('ไว้ก่อน')
   await takesOver()
   expect(reload).not.toHaveBeenCalled()
+})
+
+const till = { shopId: 1, deviceId: 1 }
+const cart = (...lines: object[]) => ({ cart: { id: 'bill-1', lines }, names: new Map() }) as unknown as OpenBill
+const isOff = () => [...document.querySelectorAll('button')].find((each) => each.textContent === 'เปลี่ยนรุ่น')!.disabled
+test('PAY-01/S21 a bill that is not over keeps the version, whether it is open, being paid or not seen yet, and then it can be changed', async () => {
+  const bills = openBills()
+  await mount(<NewVersion bills={bills} />)
+  const next = await here.finds()
+  expect(isOff()).toBe(false)
+  let end!: (how: 'sold') => void
+  const steps = [
+    () => { bills.keep(till, cart({})) },
+    () => { void bills.pay('bill-1', () => new Promise((done) => { end = done })) },
+    () => { bills.tellSold({ ...till, id: 'bill-1', content: { lines: [{}] } } as unknown as KeptBill, 'sold'); end('sold') },
+  ]
+  for (const step of steps) {
+    await act(async () => step())
+    expect([isOff(), text().includes('มีบิลที่ยังไม่จบ')]).toEqual([true, true])
+    await push('เปลี่ยนรุ่น')
+  }
+  expect([next.said, reload.mock.calls.length]).toEqual([[], 0])
+  await act(async () => bills.see())
+  await push('เปลี่ยนรุ่น')
+  await takesOver()
+  expect([next.said, reload.mock.calls.length]).toEqual([['take over'], 1])
+})
+test('PAY-01/S21 a bill that begins after somebody pressed is not lost to the change', async () => {
+  const bills = openBills()
+  await mount(<NewVersion bills={bills} />)
+  await here.finds()
+  await push('เปลี่ยนรุ่น')
+  await act(async () => { bills.keep(till, cart({})) })
+  here.waiting = null
+  await takesOver()
+  expect([reload.mock.calls.length, isOff()]).toEqual([0, true])
+  await act(async () => { bills.keep(till, cart()) })
+  await push('เปลี่ยนรุ่น')
+  expect(reload).toHaveBeenCalledTimes(1)
 })

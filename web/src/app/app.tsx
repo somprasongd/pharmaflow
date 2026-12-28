@@ -22,10 +22,11 @@ import { Empty } from '@/ui/empty'
 import { Page } from '@/ui/page'
 import { follow, navigate, usePath, useSearch } from './location'
 import { mayOpen, menuFor, pageAt, type Right } from './menu'
+import { BillLeft, SellPage, type Selling } from './selling'
 import { Shell } from './shell'
 
 /** person: their menu, for the bar. */
-type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: number }
+type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: number; selling?: Selling }
 
 /** What a receipt opens to correct a lot. */
 const lotEditor: LotEditor = (asked) => <CorrectLot {...asked} />
@@ -48,7 +49,7 @@ export function linkTo(address: string) {
   return { href, onClick: (event: MouseEvent) => { follow(event, href) } }
 }
 
-export function AppView({ path: typed, search = '', rights, person, shopId }: AppProps & { path: string; search?: string }) {
+export function AppView({ path: typed, search = '', rights, person, shopId, selling }: AppProps & { path: string; search?: string }) {
   // Somebody may type /sale/ for /sale.
   const path = typed.replace(/(?<=.)\/+$/, '')
   const groups = menuFor(rights)
@@ -65,6 +66,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId }: Ap
 
   function content() {
     if (path === '/') return <SystemStatus />
+    if (page?.path === '/sale' && selling) return <SellPage {...selling} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/catalog/waiting-pictures') return <WaitingPictures title={page.title} />
@@ -83,6 +85,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId }: Ap
           <p className="font-semibold">ไม่มีสิทธิ์เปิดหน้านี้</p>
           <p>{closed.forPharmacists ? 'หน้านี้สำหรับเภสัชกร ให้เภสัชกรเข้าใช้แล้วเปิด' : 'ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน'}</p>
         </Empty>
+        {closed.path === '/sale' && selling && <BillLeft bills={selling.bills} />}
       </Page>
     )
   }

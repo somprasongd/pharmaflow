@@ -13,8 +13,10 @@ export function likelyAmounts(total: number) {
 
 /** What the buyer gave in cash for a bill that is kept, and got back. Null: nobody can say, as what is kept here is damaged. */
 export function moneyOf({ content: { payments, cash } }: Pick<KeptBill, 'content'>) {
-  const all = cash ? [cash] : (payments ?? []).filter((each) => each.method === 'cash')
-  const sum = (of: 'tendered' | 'change') => (all.length ? all.reduce<number | null>((n, each) => { const its = each[of]; return n === null || typeof its !== 'number' ? null : n + its }, 0) : null)
+  // What is kept here may be anything.
+  const given = (cash ? [cash] : Array.isArray(payments) ? payments : []) as ({ method?: unknown; tendered?: unknown; change?: unknown } | null)[]
+  const all = given.every((each) => typeof each === 'object' && each !== null) ? given.filter((each) => cash || each!.method === 'cash') : []
+  const sum = (of: 'tendered' | 'change') => (all.length ? all.reduce<number | null>((n, each) => { const its = each![of]; return n === null || typeof its !== 'number' ? null : n + its }, 0) : null)
   return { tendered: sum('tendered'), change: sum('change') }
 }
 

@@ -12,8 +12,19 @@ export const owed = 'pharmaflow-sale-forget'
 /** gone: whose data has to go. Null: nobody knows, so all of it but that of but. */
 export interface Mark { gone: Till | null; but: Till | null }
 const all: Mark = { gone: null, but: null }
+/** Whether what is of this device goes with that. */
+export const goesWith = ({ gone, but }: Mark, its: Till) => (gone ? isSame(its, gone) : !but || !isSame(its, but))
 export function readMark(text: string): Mark {
   try { const { gone, but } = JSON.parse(text) as Record<string, unknown>; return { gone: tillIn(gone), but: tillIn(but) } } catch { return all }
+}
+
+const hearers = new Set<(mark: Mark) => void>()
+/** For what a page holds in memory. It hears at once, from this tab and the others, also when clearing the store fails then. Gives what stops it. */
+export function watchForget(hear: (mark: Mark) => void) {
+  const other = ({ key, newValue }: StorageEvent) => { if (key === owed && newValue !== null) hear(readMark(newValue)) }
+  hearers.add(hear)
+  addEventListener('storage', other)
+  return () => { hearers.delete(hear); removeEventListener('storage', other) }
 }
 
 /** onMark: at once, before anything is cleared, so that whoever holds some of it lets go. */
@@ -26,8 +37,7 @@ export function forgetter(store: Pick<ReturnType<typeof saleStore>, 'belongTo'>,
     isBarred(its: Till) {
       const text = marked()
       if (text === null) return false
-      const { gone, but } = readMark(text)
-      return gone ? isSame(its, gone) : !but || !isSame(its, but)
+      return goesWith(readMark(text), its)
     },
     /** given: a mark, or the text of one that is there. Failed: it is still owed. */
     async forget(given: Mark | string) {
@@ -38,6 +48,7 @@ export function forgetter(store: Pick<ReturnType<typeof saleStore>, 'belongTo'>,
       try { localStorage.setItem(owed, text); mine = null } catch { mine = text }
       onMark()
       const { gone, but } = readMark(text)
+      for (const hear of hearers) hear({ gone, but })
       // Another tab may be done with it before this one has its turn, and have a new set since.
       const done = await store.belongTo(but, gone ?? undefined, { isOwed: () => marked() === text })
       if (done.is !== 'failed') {

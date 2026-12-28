@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react'
+import { watchForget } from '@/local/forget'
+import { openBills } from '@/local/open-bill'
 import { App } from './app'
 import { Gate } from './gate'
 import { allRights } from './menu'
@@ -5,10 +8,20 @@ import { NewVersion } from './new-version'
 import { PersonMenu } from './person-menu'
 
 export function Program() {
+  // Above the lock, or a bill would go with it. What is here goes with the data of the device.
+  const [bills] = useState(openBills)
+  const [names] = useState(() => new Map<number, string>())
+  useEffect(() => watchForget((mark) => { bills.forget(mark); if (!mark.but) names.clear() }), [bills, names])
+  useEffect(() => {
+    // Whatever page is shown, as the bill is in memory alone.
+    const ask = (event: Event) => { if (bills.now()) event.preventDefault() }
+    addEventListener('beforeunload', ask)
+    return () => removeEventListener('beforeunload', ask)
+  }, [bills])
   return (
-    <NewVersion>
+    <NewVersion bills={bills}>
       <Gate>
-        {(me, lock) => <App shopId={me.shopId} rights={new Set([...allRights].filter((right) => me.rights.includes(right)))} person={<PersonMenu me={me} onLock={lock} />} />}
+        {(me, lock) => <App shopId={me.shopId} rights={new Set([...allRights].filter((right) => me.rights.includes(right)))} selling={{ me, bills, names }} person={<PersonMenu me={me} onLock={lock} />} />}
       </Gate>
     </NewVersion>
   )
