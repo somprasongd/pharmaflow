@@ -23,3 +23,8 @@ test('BIL-01/S92 what nobody looked at is not told as wrong, and an unknown reas
   expect(wordsOf('sold_at_wrong')[0]).toContain('ยังไม่ได้ตรวจคน สินค้า ราคา และด่าน')
   expect(['made_up', 'constructor', 'made_up_unchecked'].map((each) => [wordsOf(each)[0].includes(each), isUnchecked(each)])).toEqual([[true, false], [true, false], [true, false]])
 })
+
+// Of a line, of the bill, or of what was only kept. Of these the server has no *_unchecked (ofGates in internal/modules/sale/gates.go, look in check.go and send.go).
+test.each(['product_unknown', 'goods_other', 'product_changed', 'sold_at_wrong', 'check_failed', 'unreadable', 'too_much', 'event_wrong', 'failed', 'other_content'])('BIL-01/S104 %s says that nobody looked at it as a drug', (why) => {
+  expect(wordsOf(why)[1]).toMatch(/ยังไม่ได้ตรวจเรื่องแพ้ยา ยาตีกัน .*ใบสั่งยา.* ถ้าเป็นยาให้เภสัชกรดู/)
+})

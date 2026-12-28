@@ -2,30 +2,36 @@ import type { BillQueueEntry, BillQueueKept, BillQueueLine } from '@/api/api.gen
 import { formatDateTime } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { UNKNOWN } from '@/ui/unknown'
-import { isUnchecked } from './queue-words'
+import { expiredByThen, isUnchecked, wordsOf } from './queue-words'
 
 // What the page says of one entry of the queue. A device can send any number, so nothing here takes one for right.
 
 const satang = (n: number | null) => (n === null ? UNKNOWN : !Number.isSafeInteger(n) ? 'มากเกินกว่าจะแสดง' : n < 0 ? `-${bahtOf(-n)}` : bahtOf(n))
-export const nameOf = ({ no }: Pick<BillQueueEntry, 'no'>) => `บิล ${no ?? `${UNKNOWN}เลข`}`
+/** What somebody or a device called something, or nothing. What turns the direction is taken out, and a script from right to left stays apart from what is around it. */
+const called = (name: string | null) => {
+  const text = (name ?? '').replace(/[\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim()
+  return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u.test(text) ? `\u2068${text}\u2069` : text
+}
+export const nameOf = ({ no }: Pick<BillQueueEntry, 'no'>) => `บิล ${called(no) || `${UNKNOWN}เลข`}`
+export const wordsIn = ({ reasonCounts }: BillQueueEntry, why: string) => (why === 'expired_when_sold' && reasonCounts.some((each) => each.why === 'sold_at_wrong') ? expiredByThen : wordsOf(why))
 
 /** isOfDevice: the server did not record who sold, so the name is of whoever has that number now. */
 export const sellerOf = ({ sellerId, sellerName }: Pick<BillQueueKept, 'sellerId' | 'sellerName'>, isOfDevice: boolean) =>
-  `${sellerName ?? (sellerId === null ? UNKNOWN : `${UNKNOWN}ชื่อ (เลข ${sellerId})`)}${isOfDevice && sellerId !== null ? ' ตามที่เครื่องแจ้ง ยังไม่ยืนยัน' : ''}`
+  `${called(sellerName) || (sellerId === null ? UNKNOWN : `${UNKNOWN}ชื่อ (เลข ${sellerId})`)}${isOfDevice && sellerId !== null ? ' ตามที่เครื่องแจ้ง ยังไม่ยืนยัน' : ''}`
 
 export const factsOf = (e: BillQueueEntry): [string, string][] => [
   ['ขายเมื่อ', formatDateTime(e.soldAt)],
-  ['เครื่อง', e.deviceName || UNKNOWN],
+  ['เครื่อง', called(e.deviceName) || UNKNOWN],
   ['คนขาย', sellerOf(e, e.billId === null)],
   ...(e.totalSatang !== null && e.totalSatang === e.serverTotalSatang ? [['ยอด', satang(e.totalSatang)]] : [['ยอดของเครื่อง', satang(e.totalSatang)], ['ยอดของเซิร์ฟเวอร์', satang(e.serverTotalSatang)]]) as [string, string][],
 ]
 export const keptWords = (k: BillQueueKept) =>
-  `มาถึง ${formatDateTime(k.receivedAt)} จาก ${k.deviceName || UNKNOWN} · ${k.isReadable ? `${nameOf(k)} · ขายเมื่อ ${formatDateTime(k.soldAt)} · คนขาย ${sellerOf(k, true)} · ยอด ${satang(k.totalSatang)}` : `อ่านเนื้อหาไม่ได้ ขนาด ${k.bytes.toLocaleString('en-US')} ไบต์`}`
+  `มาถึง ${formatDateTime(k.receivedAt)} จาก ${called(k.deviceName) || UNKNOWN} · ${k.isReadable ? `${nameOf(k)} · ขายเมื่อ ${formatDateTime(k.soldAt)} · คนขาย ${sellerOf(k, true)} · ยอด ${satang(k.totalSatang)}` : `อ่านเนื้อหาไม่ได้ ขนาด ${k.bytes.toLocaleString('en-US')} ไบต์`}`
 
 const sum = (total: number | null, discount: number | null) => `${satang(total)}${discount === 0 ? '' : ` ส่วนลดท้ายบิล ${satang(discount)}`}`
 export function lineWords(l: BillQueueLine) {
   const [ofDevice, ofServer] = [sum(l.totalSatang, l.discountSatang), sum(l.serverTotalSatang, l.serverDiscountSatang)]
-  return `${l.name || UNKNOWN} ${l.qty.toLocaleString('en-US')} ${l.unitName || UNKNOWN} · ${ofDevice === ofServer && l.totalSatang !== null ? `ยอด ${ofDevice}` : `เครื่อง ${ofDevice} · เซิร์ฟเวอร์ ${ofServer}`}`
+  return `${called(l.name) || UNKNOWN} ${l.qty.toLocaleString('en-US')} ${called(l.unitName) || UNKNOWN} · ${ofDevice === ofServer && l.totalSatang !== null ? `ยอด ${ofDevice}` : `เครื่อง ${ofDevice} · เซิร์ฟเวอร์ ${ofServer}`}`
 }
 
 /** Every kind of reason once, those that nobody looked at last. */

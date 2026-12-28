@@ -1,7 +1,7 @@
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import type { BillQueueEntry } from '@/api/api.gen.schemas'
+import type { BillQueueEntry, BillQueuePage } from '@/api/api.gen.schemas'
 import { getListPendingQueryKey } from '@/api/report'
 import { getListBillQueueQueryKey, listBillQueue } from '@/api/sale'
 import { inTime, loaded, problemOf } from '@/ui/answers'
@@ -12,8 +12,7 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { CloseEntry, type Came } from './close-entry'
-import { factsOf, isOnlyUnchecked, nameOf, whysOf } from './queue-entry'
-import { wordsOf } from './queue-words'
+import { factsOf, isOnlyUnchecked, nameOf, whysOf, wordsIn } from './queue-entry'
 
 type Props = { title: string; /** Otherwise nothing here may tell that there is something this person does not see. */ seesCosts: boolean }
 
@@ -26,7 +25,8 @@ export function BillQueue(props: Props) {
     client.removeQueries({ queryKey: getListBillQueueQueryKey() }) // after the list went, or it would ask again
     void client.invalidateQueries({ queryKey: getListPendingQueryKey() })
   }, [client, hasNoRight])
-  if (!hasNoRight) return <Queue {...props} onNoRight={() => setHasNoRight(true)} />
+  // Anew with another right: nothing stays that came with the one before.
+  if (!hasNoRight) return <Queue key={`${props.seesCosts}`} {...props} onNoRight={() => setHasNoRight(true)} />
   return <Page title={props.title}><Empty icon={Lock}><p className="font-semibold">คุณไม่มีสิทธิ์คืนเงินหรือยกเลิกบิลแล้ว จึงดูคิวตรวจบิลไม่ได้</p><p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p></Empty></Page>
 }
 
@@ -38,12 +38,10 @@ function Queue({ title, seesCosts, onNoRight }: Props & { onNoRight: () => void 
   const opener = useRef<Element>(null)
   const [open, setOpen] = useState<BillQueueEntry>()
   const [came, setCame] = useState<Came>()
-  /** The refs of what does not wait any more. It is gone here at once, also when the queue cannot be loaded again. */
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
   /** The server said so. Nothing says it before somebody tries to close one. */
   const [seesOnlyOwn, setSeesOnlyOwn] = useState(false)
   const { data, error, isFetching, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
-    queryKey: [...getListBillQueueQueryKey(), 'pages'],
+    queryKey: [...getListBillQueueQueryKey(), 'pages', seesCosts],
     queryFn: ({ pageParam, signal }) => loaded(listBillQueue(pageParam ? { page: pageParam } : {}, { signal: AbortSignal.any([signal, inTime()]) })),
     initialPageParam: '',
     getNextPageParam: (last) => last.next,
@@ -55,7 +53,7 @@ function Queue({ title, seesCosts, onNoRight }: Props & { onNoRight: () => void 
   useEffect(() => { if (isRefused) onNoRight() }, [isRefused, onNoRight])
   if (isRefused) return null
 
-  const entries = data && [...new Map(data.pages.flatMap((page) => page.entries).map((entry) => [entry.ref, entry])).values()].filter(({ ref }) => !gone.has(ref))
+  const entries = data && [...new Map(data.pages.flatMap((page) => page.entries).map((entry) => [entry.ref, entry])).values()]
   const look = () => { for (const queryKey of [getListBillQueueQueryKey(), getListPendingQueryKey()]) void client.invalidateQueries({ queryKey }) }
   /** The same entry with what is in it now. Null: it is not in the pages that were loaded. Undefined: nobody knows. An entry keeps its since while it waits, also when it becomes a bill. */
   async function find(was: BillQueueEntry) {
@@ -66,7 +64,8 @@ function Queue({ title, seesCosts, onNoRight }: Props & { onNoRight: () => void 
     return same.length === 1 ? same[0] : null
   }
   function close(after?: Came) {
-    if (after?.isGone && open) setGone(new Set([...gone, open.ref, after.isGone]))
+    // At once and for as long as it is kept, also when the queue cannot be loaded again.
+    if (after?.isGone) client.setQueriesData<InfiniteData<BillQueuePage>>({ queryKey: getListBillQueueQueryKey() }, (all) => all && { ...all, pages: all.pages.map((page) => ({ ...page, entries: page.entries.filter(({ ref }) => ref !== open?.ref && ref !== after.isGone) })) })
     if (after) look()
     setCame(after)
     setOpen(undefined)
@@ -112,7 +111,7 @@ function Group({ title, about, entries, onOpen, onFocus }: { title: string; abou
             <div className="min-w-0 flex-1 wrap-anywhere">
               <p className="font-semibold">{nameOf(entry)} {entry.billId === null && <StatusBadge kind="unknown">ยังไม่เป็นบิล</StatusBadge>}</p>
               <p className="text-sm text-muted-foreground">{factsOf(entry).map(([name, value]) => `${name} ${value}`).join(' · ')}{entry.lastClosing && ' · เคยมีคนปิดแล้ว'}</p>
-              <ul className="list-disc pl-5 text-md">{whysOf(entry).map((why) => <li key={why}>{wordsOf(why)[0]}</li>)}</ul>
+              <ul className="list-disc pl-5 text-md">{whysOf(entry).map((why) => <li key={why}>{wordsIn(entry, why)[0]}</li>)}</ul>
             </div>
             <Button variant="outline" size="sm" aria-label={`ดูรายการ ${nameOf(entry)}`} onFocus={onFocus} onClick={() => onOpen(entry)}>ดูรายการ</Button>
           </li>

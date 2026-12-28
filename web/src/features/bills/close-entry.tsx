@@ -8,14 +8,16 @@ import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
 import { UNKNOWN } from '@/ui/unknown'
-import { addedTo, countsOf, factsOf, keptWords, lineWords, nameOf } from './queue-entry'
-import { partyWords, wordsOf } from './queue-words'
+import { addedTo, countsOf, factsOf, keptWords, lineWords, nameOf, wordsIn } from './queue-entry'
+import { partyWords } from './queue-words'
 
 /** What came of it. isGone: the ref of what does not wait any more. */
 export type Came = { kind: 'done' | 'warn' | 'unknown'; title: string; text: string; isGone?: string }
 
 /** In milliseconds. A press sooner is the second one of a double click, meant for what was there before. */
 const quickestReader = 600
+/** The server says these only after it looked at the entry (closeEntry in internal/modules/sale/close.go). */
+const looked = ['own_bill', 'entry_changed', 'entry_closed', 'not_found']
 
 type Props = {
   entry: BillQueueEntry
@@ -61,20 +63,22 @@ export function CloseEntry({ entry, seesCosts, mayClose, onFind, onOnlyOwn, onNo
     if (problem.code === 'forbidden') return onNoRight()
     if (problem.code === 'entry_closed' || problem.code === 'not_found') return onClose({ kind: 'warn', title: `ไม่ได้ปิดรายการ ${name} ครั้งนี้`, text: `${problem.message} ถ้ามีของเพิ่มหลังจากนั้น รายการจะขึ้นในคิวอีกครั้ง`, isGone: shown.ref })
     if (problem.code === 'own_bills_only') onOnlyOwn()
-    else setIsUnsure(false) // the server looked at the entry, and what was sent before had not closed it
+    const isKnown = !isUnsure || looked.includes(problem.code ?? '')
+    if (isKnown) setIsUnsure(false) // what was sent before had not closed it
     if (problem.code !== 'entry_changed') {
       setWrong(problem.fields?.find(({ field }) => field === 'reason')?.message)
-      return setRefused({ title: problem.code === 'own_bills_only' ? 'คุณปิดรายการไม่ได้' : notClosed, text: problem.fields?.find(({ field }) => field === 'ref')?.message ?? problem.message ?? '' })
+      return setRefused({ title: problem.code === 'own_bills_only' ? 'คุณปิดรายการไม่ได้' : isKnown ? notClosed : 'ส่งอีกครั้งไม่สำเร็จ', text: problem.fields?.find(({ field }) => field === 'ref')?.message ?? problem.message ?? '' })
     }
     const now = await onFind(shown)
     if (isGone.current) return
     if (now === null) setIsMissing(true)
-    if (!now || now.ref === shown.ref) return setRefused({ title: notClosed, text: now === null ? 'รายการเปลี่ยนไปแล้ว และหาในคิวที่โหลดใหม่ไม่พบ ปิดกล่องนี้แล้วดูในคิว คัดลอกเหตุผลไว้ก่อนได้' : 'รายการมีของเพิ่มหลังเปิดดู แต่โหลดของล่าสุดไม่ได้ กดปิดอีกครั้งเพื่อลองโหลดใหม่' })
+    if (!now || now.ref === shown.ref) return setRefused({ title: notClosed, text: now === null ? 'รายการเปลี่ยนไปแล้ว และหาในคิวที่โหลดใหม่ไม่พบ คัดลอกเหตุผลไว้ก่อนได้ แล้วปิดกล่องนี้เพื่อโหลดคิวใหม่ ถ้ายังไม่เห็นให้กดดูเพิ่ม เพราะอาจเลื่อนไปหน้าถัดไป' : 'รายการมีของเพิ่มหลังเปิดดู แต่โหลดของล่าสุดไม่ได้ กดปิดอีกครั้งเพื่อลองโหลดใหม่' })
     setAdded(addedTo(shown, now))
     setShown(now)
     shownAt.current = performance.now()
   }
-  const cancel = () => onClose(isUnsure ? { kind: 'unknown', title: `ไม่ทราบว่าปิดรายการ ${name} แล้วหรือยัง`, text: 'ถ้ายังอยู่ในคิวที่โหลดใหม่ แปลว่ายังมีเรื่องที่ไม่ได้ปิด' } : undefined)
+  const cancel = () => onClose(isUnsure ? { kind: 'unknown', title: `ไม่ทราบว่าปิดรายการ ${name} แล้วหรือยัง`, text: 'ถ้ายังอยู่ในคิวที่โหลดใหม่ แปลว่ายังมีเรื่องที่ไม่ได้ปิด' }
+    : isMissing ? { kind: 'warn', title: notClosed, text: 'รายการเปลี่ยนไปแล้ว ให้ดูใหม่ในคิว ถ้าไม่เห็นให้กดดูเพิ่ม' } : undefined)
 
   const { lastClosing, kept, lines, reasons } = shown
   const unseen = shown.lineCount - lines.length
@@ -82,24 +86,24 @@ export function CloseEntry({ entry, seesCosts, mayClose, onFind, onOnlyOwn, onNo
   return (
     <ConfirmDialog startAtTop title={`ตรวจรายการ ${name}`} confirm={canClose ? 'ปิดรายการนี้' : undefined} cancel={canClose ? 'ยังไม่ปิด' : 'ปิดกล่องนี้'} focusAfter={focusAfter} onConfirm={confirm} onCancel={cancel}>
       <div ref={notes} role="status" className="flex flex-col gap-3 empty:hidden">
-        {isUnsure && <Notice quiet kind="unknown" title="ไม่ทราบว่าปิดแล้วหรือยัง">ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดปิดอีกครั้งได้ ผลไม่ซ้ำ</Notice>}
+        {isUnsure && <Notice quiet kind="unknown" title="ไม่ทราบว่าปิดแล้วหรือยัง">ไม่ได้คำตอบจากเซิร์ฟเวอร์ {canClose ? 'กดปิดอีกครั้งได้ ผลไม่ซ้ำ' : 'ให้โหลดคิวใหม่เพื่อดูว่ายังอยู่หรือไม่'}</Notice>}
         {refused && <Notice quiet kind="block" title={refused.title}>{refused.text}</Notice>}
-        {added && !refused && !isUnsure && <Notice quiet kind="warn" title={`${notClosed} เพราะมีของเพิ่มหลังเปิดดู`}>ที่เห็นคือของล่าสุด{added.length > 0 && ` ที่เพิ่มหรือเปลี่ยนคือ ${added.map((why) => wordsOf(why)[0]).join(' · ')}`} ดูใหม่แล้วกดปิดอีกครั้ง</Notice>}
+        {added && !refused && !isUnsure && <Notice quiet kind="warn" title={`${notClosed} เพราะมีของเพิ่มหลังเปิดดู`}>ที่เห็นคือของล่าสุด{added.length > 0 && ` ที่เพิ่มหรือเปลี่ยนคือ ${added.map((why) => wordsIn(shown, why)[0]).join(' · ')}`} ดูใหม่แล้วกดปิดอีกครั้ง</Notice>}
       </div>
       {shown.billId === null && <Notice kind="warn" title="ยังไม่เป็นบิล และยังไม่ตัด Stock">เซิร์ฟเวอร์เก็บของที่เครื่องส่งมาไว้ให้ดูเท่านั้น การปิดรายการไม่ทำให้เป็นบิล และไม่ตัด Stock ให้</Notice>}
       <List rows={[...factsOf(shown), ['เซิร์ฟเวอร์ได้รับ', formatDateTime(shown.receivedAt)]]} />
       {lastClosing && <Notice kind="warn" title={`เคยปิดเมื่อ ${formatDateTime(lastClosing.at)} โดย ${lastClosing.by ?? UNKNOWN}`}>{partyWords(lastClosing.isByParty)} · ที่เห็นตอนนี้คือส่วนที่ครั้งนั้นไม่ได้ปิด{seesCosts && ' อาจมาเพิ่มทีหลัง หรือเป็นเรื่องทุนที่คนปิดไม่มีสิทธิ์เห็น'}</Notice>}
       <Part title="เรื่องที่ต้องดู การปิดจะปิดทั้งหมดนี้">
         <ul className="flex flex-col gap-3">
-          {countsOf(shown).map(([why, where]) => <li key={why}><p className="font-semibold wrap-anywhere">{wordsOf(why)[0]}</p><p className="text-sm text-muted-foreground">{where} · {wordsOf(why)[1]}</p></li>)}
+          {countsOf(shown).map(([why, where]) => <li key={why}><p className="font-semibold wrap-anywhere">{wordsIn(shown, why)[0]}</p><p className="text-sm text-muted-foreground">{where} · {wordsIn(shown, why)[1]}</p></li>)}
         </ul>
         {unseen > 0 && <Notice kind="warn" title={`อีก ${unseen.toLocaleString('en-US')} บรรทัดไม่ได้แสดง และจะถูกปิดด้วย`}>บิลใหญ่เกินกว่าจะแสดงครบ เหตุของทุกบรรทัดนับรวมไว้ข้างบนแล้ว</Notice>}
       </Part>
-      {kept.length > 0 && <Part title="ของที่เครื่องส่งมาและไม่ได้เป็นบิล"><ul className="flex list-disc flex-col gap-2 pl-5 text-md wrap-anywhere">{kept.map((each, i) => <li key={i}>{wordsOf(each.why)[0]} · {keptWords(each)}</li>)}</ul></Part>}
+      {kept.length > 0 && <Part title="ของที่เครื่องส่งมาและไม่ได้เป็นบิล"><ul className="flex list-disc flex-col gap-2 pl-5 text-md wrap-anywhere">{kept.map((each, i) => <li key={i}>{wordsIn(shown, each.why)[0]} · {keptWords(each)}</li>)}</ul></Part>}
       {lines.length > 0 && (
         <Part title="บรรทัดที่มีเรื่องต้องดู">
           <ul className="flex flex-col gap-2 text-md wrap-anywhere">
-            {lines.map((each) => <li key={each.line}>บรรทัดที่ {each.line} · {lineWords(each)}<span className="block text-sm text-muted-foreground">{reasons.filter(({ line }) => line === each.line).map(({ why }) => wordsOf(why)[0]).join(' · ')}</span></li>)}
+            {lines.map((each) => <li key={each.line}>บรรทัดที่ {each.line} · {lineWords(each)}<span className="block text-sm text-muted-foreground">{reasons.filter(({ line }) => line === each.line).map(({ why }) => wordsIn(shown, why)[0]).join(' · ')}</span></li>)}
           </ul>
         </Part>
       )}

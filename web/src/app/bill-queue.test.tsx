@@ -104,7 +104,7 @@ test('BIL-01/S91 BIL-01/S93 BIL-01/S96 what is wrong stands apart from what nobo
 })
 
 test('BIL-01/S94 the next page comes after what was loaded, also when it did not come at first', async () => {
-  pages = [[bill(1), bill(2)], [bill(3), bill(4)]]
+  pages = [[bill(1), bill(2)], [bill(2), bill(3), bill(4)]] // the second one moved while somebody looked
   await open()
   isDown = 503
   await push('ดูเพิ่ม')
@@ -148,6 +148,7 @@ test.each<[number, object, boolean]>([
   await open()
   await look('A1-1', 'ดูแล้ว')
   answers = [[status, problem]]
+  if (!stays) isDown = 503
   await push('ปิดรายการนี้')
   expect([isClosed(), shown()[1]]).toEqual([!stays, stays ? ['A1-1', 'A1-2'] : ['A1-2']])
   expect(document.body.textContent).toContain(/สมมติใช้ไม่ได้|คู่กรณีสมมติ|ไม่พบสมมติ|ปิดแล้วโดยสมมติ/.exec(JSON.stringify(problem))![0])
@@ -169,7 +170,7 @@ test.each([['a bill', bill(1)], ['no bill, which became one', noBill]])('BIL-01/
   expect([sent.map(({ ref }) => ref), isClosed()]).toEqual([[was.ref, 'made-up new'], true])
 })
 
-test.each([[503, 'โหลดของล่าสุดไม่ได้', true], [undefined, 'หาในคิวที่โหลดใหม่ไม่พบ', false]])('BIL-01/S99 more came, and what is there now is not known (%s)', async (down, says, mayTry) => {
+test.each([[503, 'โหลดของล่าสุดไม่ได้', true], [undefined, 'ปิดกล่องนี้เพื่อโหลดคิวใหม่', false]])('BIL-01/S99 more came, and what is there now is not known (%s)', async (down, says, mayTry) => {
   await open()
   await look('A1-1', 'ดูแล้ว')
   pages = [[bill(2)]]
@@ -177,6 +178,9 @@ test.each([[503, 'โหลดของล่าสุดไม่ได้', tr
   answers = [changed]
   await push('ปิดรายการนี้')
   expect([dialog().includes(says), !!button('ปิดรายการนี้'), reason().value, sent.length]).toEqual([true, mayTry, 'ดูแล้ว', 1])
+  const before = asked.length
+  await push(mayTry ? 'ยังไม่ปิด' : 'ปิดกล่องนี้')
+  expect(asked.length).toBe(before + (mayTry ? 0 : 1))
 })
 
 test('BIL-01/S100 no answer: nobody says that it is closed, and the same is sent again', async () => {
@@ -225,4 +229,58 @@ test.each(['loading', 'closing'])('BIL-01/S103 the right was withdrawn, found wh
   const before = asked.length
   await settle()
   expect([main().includes('ไม่มีสิทธิ์คืนเงินหรือยกเลิกบิลแล้ว'), document.body.textContent.includes('A1-1'), isClosed(), asked.length]).toEqual([true, false, true, before])
+})
+
+test('BIL-01/S105 the right to see costs was withdrawn: what came with it goes at once, and the dialog too', async () => {
+  rights = ['refund', 'view-cost']
+  pages = [[bill(1, { reasonCounts: [inLines('below_cost', 1)] }), bill(2)]]
+  await open()
+  await look('A1-1', 'ดูแล้ว')
+  rights = ['refund']
+  isDown = 503
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  await settle()
+  expect([isClosed(), document.body.textContent.includes('ทุน'), shown(), asked.length]).toEqual([true, false, [], 2])
+})
+
+test.each<[string, [number, unknown], boolean]>([
+  ['nobody is signed in', [401, { code: 'made_up', message: 'ยังไม่ได้เข้าใช้' }], true],
+  ['only own bills', [403, { code: 'own_bills_only', message: 'ให้คนอื่นปิดแทน' }], false],
+])('BIL-01/S106 no answer, and then one that says nothing of the entry: %s', async (_, second, mayTry) => {
+  await open()
+  await look('A1-1', 'ดูแล้ว')
+  answers = [undefined, second]
+  await push('ปิดรายการนี้')
+  await push('ปิดรายการนี้')
+  expect([dialog().includes('ไม่ทราบว่าปิดแล้วหรือยัง'), dialog().includes('ยังไม่ได้ปิดรายการ'), dialog().includes('กดปิดอีกครั้งได้')]).toEqual([true, false, mayTry])
+})
+
+test('BIL-01/S107 what was closed does not come back with the page, also when the queue cannot be loaded', async () => {
+  pages = [[bill(1), bill(2)]]
+  await open()
+  await look('A1-1', 'ดูแล้ว')
+  answers = [[200, { at: '2026-12-02T03:00:00Z', by: null, isByParty: false }]]
+  isDown = 503
+  await push('ปิดรายการนี้')
+  await click(find('nav a[href="/tasks"]'))
+  await settle()
+  await act(async () => history.back())
+  await until(() => expect(location.pathname).toBe('/sale/bill-queue'))
+  await settle()
+  expect(shown()).toEqual([[], ['A1-2']])
+})
+
+test('BIL-01/S108 without the time of the sale nobody knows whether the lot had expired by then', async () => {
+  pages = [[bill(1, { reasonCounts: [whole('sold_at_wrong'), inLines('expired_when_sold', 1)] }), bill(2, { reasonCounts: [inLines('expired_when_sold', 1)] })]]
+  await open()
+  const [first, second] = [...document.querySelectorAll('main section li ul')].map((each) => each.textContent)
+  expect([first!.includes('หมดอายุแล้วตอนขาย'), first!.includes('ไม่ทราบว่าหมดอายุก่อนขายหรือไม่'), second!.includes('หมดอายุแล้วตอนขาย')]).toEqual([false, true, true])
+})
+
+test('BIL-01/S109 what a device calls something does not turn the amounts around it', async () => {
+  pages = [[bill(1, { no: 'A1\u202e-1', lines: [{ ...line, name: 'ก\u2069\u202eข', unitName: '\u05d0' }], lineCount: 1 }), bill(2, { no: ' ' })]]
+  await open()
+  expect(shown()[1]).toEqual(['A1-1', 'ไม่ทราบเลข'])
+  await look('A1-1')
+  expect(dialog()).toContain('กข 2 \u2068\u05d0\u2069 · เครื่อง 50.00')
 })
