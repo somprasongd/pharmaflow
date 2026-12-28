@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { copyTools, repo, verified } from './gate-repo.mjs'
+import { goResults } from './go-results.mjs'
 import { checks, memory } from './steps.mjs'
 import { gatesFor } from './verify.mjs'
 
@@ -90,6 +92,32 @@ test('gate/S53 a Go package without a file for this machine is left out and name
   // Wrong code and a folder that is gone are no reason to leave a package out.
   r.write('other/b.go', 'package a\n\nfunc (\n')
   for (const packages of [['./good', './other'], ['./good', './gone']]) assert.ok(!run(...packages).ok, packages[1])
+})
+
+test('gate/S58 a Go package that takes too long says which tests took the time', async (t) => {
+  const r = repo(t)
+  copyTools(r.root)
+  r.write('go.mod', 'module shop\n\ngo 1.27\n')
+  r.write('slow/a_test.go', `package a\n\nimport ("testing"; "time")\n\nfunc TestQuick(t *testing.T) {}\nfunc TestLast(t *testing.T) { time.Sleep(time.Minute) }\n`)
+  const env = { ...process.env, PF_DEV_DATABASE_URL: 'postgres://nowhere', GOFLAGS: '-timeout=2s' }
+  delete env.NODE_TEST_CONTEXT
+  const { status, stdout } = spawnSync(process.execPath, ['tools/test.mjs', 'nobody'], { cwd: r.root, encoding: 'utf8', env })
+  assert.notEqual(status, 0)
+  assert.match(stdout, /^ช้า shop\/slow ใช้ \d+ วินาที .*: TestLast \d+\.\d \(ยังไม่จบ\), TestQuick \d+\.\d$/m) // a busy machine takes longer
+
+  const read = async (lines) => {
+    const all = []
+    assert.ok(await goResults(Readable.from(lines.map((one) => JSON.stringify({ Package: 'shop/a', ...one }) + '\n')), (text) => all.push(text)))
+    return all
+  }
+  const said = (seconds) => read([{ Action: 'run', Test: 'TestA' }, { Action: 'run', Test: 'TestA/b' }, { Action: 'pass', Test: 'TestA/b', Elapsed: 9 }, { Action: 'pass', Test: 'TestA', Elapsed: 8 }, { Action: 'output', Output: 'ok\n' }, { Action: 'pass', Elapsed: seconds }])
+  assert.deepEqual(await said(300), ['ok'])
+  assert.deepEqual(await said(301), ['ok', 'ช้า shop/a ใช้ 301 วินาที go test ตัดที่ 600 วินาที ข้อที่นานที่สุด: TestA 8.0'], 'also of one that passed')
+
+  const at = (seconds) => new Date(seconds * 1000).toISOString()
+  const ended = [3, 1, 5, 2, 4].flatMap((seconds) => [{ Action: 'run', Test: `Test${seconds}`, Time: at(0) }, { Action: 'pass', Test: `Test${seconds}`, Elapsed: seconds }])
+  const cut = await read([...ended, { Action: 'run', Test: 'TestCut', Time: at(15) }, { Action: 'output', Test: 'TestCut', Output: 'panic: test timed out after 20s\n' }, { Action: 'fail', Elapsed: 20, Time: at(19.5) }])
+  assert.match(cut.at(-1), /^ช้า shop\/a ใช้ 20 วินาที .*: Test5 5\.0, TestCut 4\.5 \(ยังไม่จบ\), Test4 4\.0, Test3 3\.0, Test2 2\.0$/)
 })
 
 // Runs the step that make check has for one test of the tools.
