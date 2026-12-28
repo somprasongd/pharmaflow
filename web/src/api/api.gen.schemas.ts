@@ -726,6 +726,30 @@ export interface BillQueueClose {
   reason: string;
 }
 
+export interface ShiftEvents {
+  /**
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out or close. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
+     * @maxItems 50
+     */
+  events: string[];
+}
+
+/**
+ * ok: the server has it, also when people have to look at it, which the device does not hear. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After both the device need not send it again. not_kept: the server does not have it, so the device keeps it
+ */
+export type ShiftEventResult = typeof ShiftEventResult[keyof typeof ShiftEventResult];
+
+
+export const ShiftEventResult = {
+  ok: 'ok',
+  kept: 'kept',
+  not_kept: 'not_kept',
+} as const;
+
+export interface ShiftEventResults {
+  results: ShiftEventResult[];
+}
+
 /**
  * same: it was there already. other: this event is there with another content, and that one stays. kept: it could not be read or recorded. People get to see the last two
  */
