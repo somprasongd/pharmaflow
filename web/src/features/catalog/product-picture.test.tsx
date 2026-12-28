@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Product, ProductDetails } from '@/api/api.gen.schemas'
-import { choose, click, find, mount } from '@/ui/testing'
+import { choose, click, find, mount, settled } from '@/ui/testing'
 import { ProductsPage } from './products-page'
 
 // The product and its pictures are made up. A file says in its text how large the picture is.
@@ -343,4 +343,70 @@ test('PRD-01/S69 the question that comes with the answer gets the focus', async 
   await push(send)
   await until(() => expect(document.activeElement?.textContent).toMatch(warning))
   expect(document.body.textContent).not.toMatch('เปลี่ยนรูปสินค้าแล้ว')
+})
+
+const field = () => [...document.querySelectorAll('input')].find((each) => each.value === 'Sommut')
+test.each([['it was done', undefined, 'เปลี่ยนรูปสินค้าแล้ว'], ['it was refused', otherPicture, 'รูปสินค้าเปลี่ยนไปก่อนแล้ว']])('PRD-01/S74 whoever types in a form by the time that %s stays there', async (_, reply, words) => {
+  await open()
+  await choosePicture()
+  let go: (() => void) | undefined
+  hold = new Promise((ready) => { go = ready })
+  if (reply) replies[toChange] = reply
+  await push(send)
+  await push('แก้ข้อมูลสินค้า')
+  await until(() => expect(field()).toBeDefined())
+  field()?.focus()
+  go?.()
+  await sees(words)
+  await act(settled)
+  expect([field() === document.activeElement, document.querySelectorAll('[role=dialog]').length]).toEqual([true, 2])
+})
+
+test('PRD-01/S75 a picture that came and cannot be drawn is not seen', async () => {
+  product.pictureToCheck = true
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  await open()
+  await sees('เปิดรูปไม่ได้')
+  expect([pictures(), button(keep)?.matches(':disabled')]).toEqual([[], true])
+})
+
+const nobody: Reply = { status: 200, body: { products: [] } }
+const loadAgain = () => act(async () => { await client.invalidateQueries() })
+
+test('PRD-01/S76 the right goes after a picture was put on a product that is not in the list: the last one that was loaded', async () => {
+  product.pictureId = null
+  await open()
+  replies['/api/products'] = nobody
+  await pick(picture())
+  await push(send)
+  await shows(now)
+  mayEdit = false
+  await loadAgain()
+  await until(() => expect(button('แก้ข้อมูลสินค้า')).toBeUndefined())
+  expect([pictures(), document.body.textContent.includes(none)]).toEqual([[now], false])
+})
+
+test('PRD-01/S76 nothing was ever loaded and the list does not have it: nobody knows', async () => {
+  product.pictureId = null
+  await open(false)
+  await sees(none)
+  replies['/api/products'] = nobody
+  await loadAgain()
+  await sees('ไม่ทราบว่ามีรูปสินค้าหรือไม่')
+  expect(document.body.textContent).not.toMatch(none)
+})
+
+test('PRD-01/S77 who may not edit hears that the picture may be old, without a button', async () => {
+  product.pictureToCheck = true
+  const leave = await open(false)
+  await sees('ไม่ทราบว่ามีคนดูรูปนี้หลังแก้ชื่อหรือความแรงแล้วหรือยัง')
+  expect([pictures(), button(keep)]).toEqual([[now], undefined])
+  await leave()
+  // Loaded before the right went.
+  await open()
+  await sees(warning)
+  mayEdit = false
+  await loadAgain()
+  await sees('รูปนี้อาจไม่ตรง ยังไม่มีคนดูหลังแก้ชื่อหรือความแรง')
+  expect(button(keep)).toBeUndefined()
 })

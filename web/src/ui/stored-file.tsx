@@ -47,9 +47,11 @@ export function Picture({ blob, words, onShown, height = 320, className = 'max-h
     // Inside of a function, so a browser that cannot do this at all ends in the same words.
     const open = async () => createImageBitmap(blob)
     open().then((bitmap) => {
-      const place = canvas.current
-      const pen = place?.getContext('2d')
-      if (!isOver && place && pen) {
+      try {
+        const place = canvas.current
+        if (isOver || !place) return
+        const pen = place.getContext('2d')
+        if (!pen) throw new Error('nothing to draw on') // no memory left for it
         const scale = Math.min(1, height / bitmap.height, (height * 4) / bitmap.width)
         place.width = Math.max(1, Math.round(bitmap.width * scale))
         place.height = Math.max(1, Math.round(bitmap.height * scale))
@@ -58,9 +60,10 @@ export function Picture({ blob, words, onShown, height = 320, className = 'max-h
         pen.fillRect(0, 0, place.width, place.height)
         pen.imageSmoothingQuality = 'high'
         pen.drawImage(bitmap, 0, 0, place.width, place.height)
+        onShown?.(true)
+      } finally {
+        bitmap.close()
       }
-      bitmap.close()
-      if (!isOver) onShown?.(true)
     }).catch(() => {
       if (isOver) return
       setBroken(true)

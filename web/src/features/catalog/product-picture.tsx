@@ -12,8 +12,8 @@ type ProductPictureProps = {
   productId: number
   /** With the strength. */
   name: string
-  /** 0 for none. */
-  pictureId: number
+  /** 0 for none. Undefined: not known. */
+  pictureId?: number
   /** Of the product as the page shows it. Without it nobody may change the picture. */
   version?: number
   /** Before something is sent. */
@@ -25,16 +25,19 @@ type ProductPictureProps = {
   /** Only when the name or the strength changed after the picture was put there, or the product after it was picked: somebody says that it still shows the product. */
   onKeep?: () => void
   isKeeping: boolean
+  /** For who cannot answer the question about the picture: what is known of it. */
+  note?: string
 }
 
 /** It goes by itself and not with the form of the product: it changes neither the version of the product nor who confirmed it. */
-export function ProductPicture({ productId, name, pictureId, version, onStart, onNoRight, onReload, onKeep, isKeeping }: ProductPictureProps) {
+export function ProductPicture({ productId, name, pictureId, version, onStart, onNoRight, onReload, onKeep, isKeeping, note }: ProductPictureProps) {
   async function send<Answer extends { status: number }>(request: () => Promise<Answer>) {
     onStart()
     const answer = await request()
     if (answer.status === 403) onNoRight()
     return answer
   }
+  if (pictureId === undefined) return <Part title="รูปสินค้า"><p>ไม่ทราบว่ามีรูปสินค้าหรือไม่</p></Part>
   return (
     <Part title="รูปสินค้า">
       <PictureSlot
@@ -60,6 +63,7 @@ export function ProductPicture({ productId, name, pictureId, version, onStart, o
           </Notice>
         ))}
       </PictureSlot>
+      {note && pictureId > 0 && <p>{note}</p>}
     </Part>
   )
 }

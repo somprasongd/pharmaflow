@@ -67,16 +67,25 @@ export function PictureSlot({ what, id, words, stored, mayChange, hint, hasCamer
   const message = useRef<HTMLDivElement>(null)
   const said = useRef<HTMLParagraphElement>(null)
   const question = useRef<HTMLDivElement>(null)
+  const slot = useRef<HTMLDivElement>(null)
+  /** Its own dialog had the focus, and closes with what came of it. */
+  const wasAsking = useRef(false)
   const problem = wrong ?? (refusal && inWords(refusal, what))
   // Whoever locks the screen or leaves the page sends nothing more.
   useEffect(() => {
     isGone.current = false
     return () => { isGone.current = true; sending.current?.abort() }
   }, [])
-  useEffect(() => { if (wrong || refusal) message.current?.focus() }, [wrong, refusal])
+  /** Not away from whoever went on to something else meanwhile: what they type or scan would go nowhere. The words are read out all the same. */
+  const goTo = useCallback((place: HTMLElement | null) => {
+    const { activeElement: at } = document
+    if (wasAsking.current || !at || at.contains(slot.current) || slot.current?.contains(at)) place?.focus()
+    wasAsking.current = false
+  }, [])
+  useEffect(() => { if (wrong || refusal) goTo(message.current) }, [wrong, refusal, goTo])
   const changedWords = `เปลี่ยน${what}แล้ว`
   if (children && id > 0 && done.text === changedWords && overtaken !== done) setOvertaken(done)
-  useEffect(() => { if (done.text) ((done.text === changedWords && question.current) || said.current)?.focus() }, [done, changedWords])
+  useEffect(() => { if (done.text) goTo((done.text === changedWords && question.current) || said.current) }, [done, changedWords, goTo])
 
   function start() {
     setDone('')
@@ -144,6 +153,7 @@ export function PictureSlot({ what, id, words, stored, mayChange, hint, hasCamer
     const isUnsure = isResultUnknown(answer)
     const now = !refused || isChanged || isUnsure || answer?.status === 403 ? await reload() : undefined
     if (refused && !isChanged && !(isUnsure && now === 0)) return setStuck(isUnsure ? { code: 'unsure', message: refused.message } : refused)
+    wasAsking.current = true
     setRemoving(undefined)
     if (isChanged) attempt.setRefusal(now === undefined ? changedUnseen : changed)
     else setDone(now === undefined ? `เอา${what}ออกแล้ว แต่โหลดใหม่ไม่ได้ ที่เห็นอาจเป็นรูปเก่า` : `เอา${what}ออกแล้ว`)
@@ -152,7 +162,7 @@ export function PictureSlot({ what, id, words, stored, mayChange, hint, hasCamer
   const look = { height, className }
   const files = { variant: 'outline' as const, accept: pictureTypes.join(), busy: busy || isOpening, 'aria-describedby': hintId, onPick: (file: File) => void pick(file) }
   return (
-    <>
+    <div ref={slot} className="contents">
       {id ? <Stored key={id} {...{ id, what, words, stored, onReload, look }} onSeen={setSeen} /> : <p>ยังไม่มี{what}</p>}
       {id > 0 && children && <div ref={question} tabIndex={-1} className="rounded-md">{children(seen?.id === id && seen.isShown)}</div>}
       {mayChange && (
@@ -180,7 +190,7 @@ export function PictureSlot({ what, id, words, stored, mayChange, hint, hasCamer
           )}
         </>
       )}
-    </>
+    </div>
   )
 }
 

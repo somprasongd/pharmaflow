@@ -48,6 +48,7 @@ beforeEach(() => {
     if ((await blob.text()) === 'broken') throw new Error('not a picture')
     return { width: 40, height: 20, close: () => {} }
   })
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({ fillRect: () => {}, drawImage: () => {} }) as unknown as GPUCanvasContext)
   vi.stubGlobal('fetch', async (url: string, { method, body, signal }: RequestInit) => {
     const [path = ''] = url.split('?')
     const isFile = path.startsWith(files)
