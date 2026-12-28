@@ -16,7 +16,6 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
-	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
 // viewer is who reads the queue, and what of it they may see.
@@ -26,8 +25,7 @@ type viewer struct {
 }
 
 func (h handlers) ListBillQueue(ctx context.Context, r saleapi.ListBillQueueRequestObject) (saleapi.ListBillQueueResponseObject, error) {
-	who := org.CallerOf(ctx)
-	out, err := h.s.queue(ctx, viewer{who.Actor, who.May(org.ViewCost), who.OwnBillsOnly}, r.Params.Page)
+	out, err := h.s.queue(ctx, viewerOf(ctx), r.Params.Page)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +52,7 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 	if page != nil {
 		at := pages.FindStringSubmatch(*page)
 		if at == nil {
-			return out, problem.Wrong(problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
+			return out, errBadPage
 		}
 		micro, _ := strconv.ParseInt(at[1], 10, 64) // the pattern lets through only what fits
 		ask.Before, ask.BeforeKey = pgtype.Timestamptz{Time: time.UnixMicro(micro), Valid: true}, at[2]

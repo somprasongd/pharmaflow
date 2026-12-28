@@ -376,6 +376,187 @@ export interface BillSeries {
   isLast: boolean;
 }
 
+export type BillPayMethod = typeof BillPayMethod[keyof typeof BillPayMethod];
+
+
+export const BillPayMethod = {
+  PaidCash: 'cash',
+  PaidPromptpay: 'promptpay',
+  PaidTransfer: 'transfer',
+  PaidCard: 'card',
+  PaidOtherWay: 'other',
+} as const;
+
+/**
+ * Null is not known. The names are as in BillQueueEntry
+ */
+export interface BillInList {
+  billId: number;
+  /** @nullable */
+  no: string | null;
+  /** @nullable */
+  series: string | null;
+  /** What the order and the dates go by: soldAt, or receivedAt when that is not known or was more than 5 minutes ahead of the server */
+  listedAt: string;
+  /**
+     * By the clock of the device
+     * @nullable
+     */
+  soldAt: string | null;
+  /** By the clock of the server */
+  receivedAt: string;
+  deviceId: number;
+  deviceName: string;
+  /**
+     * As the device said
+     * @nullable
+     */
+  sellerId: number | null;
+  /**
+     * Null also when nobody with this number ever had a role in this shop
+     * @nullable
+     */
+  sellerName: string | null;
+  /**
+     * What the device says that the bill comes to
+     * @nullable
+     */
+  totalSatang: number | null;
+  /**
+     * What the server made of it when it came. Null also for a bill from before the server kept this
+     * @nullable
+     */
+  serverTotalSatang: number | null;
+  /** How many lines it has */
+  itemCount: number;
+  /** Each way that it was paid, once, as in BillPayMethod. A null in it: a way that is not known. Empty: it does not say that anything was paid */
+  methods: (string | null)[];
+  /** People have to look at it. getBill says why */
+  isWaiting: boolean;
+}
+
+export interface BillPage {
+  bills: BillInList[];
+  /** The first day that was looked at, such as 2026-12-31 */
+  from: string;
+  /** The last day */
+  to: string;
+  /** The page after this one. Not there: this was the last. It means nothing by itself */
+  next?: string;
+}
+
+export interface BillLot {
+  lotId: number;
+  /**
+     * As it is now
+     * @nullable
+     */
+  lotNo: string | null;
+  /**
+     * As it is now, such as 2026-12-31
+     * @nullable
+     */
+  expiresOn: string | null;
+  /** Somebody corrected the lot since it came in, so its number or date may have been another one when it was sold */
+  isCorrected: boolean;
+  /** In the base unit */
+  qty: number;
+}
+
+/**
+ * Null: not known
+ */
+export interface BillLine {
+  line: number;
+  /** As it was printed */
+  name: string;
+  unitName: string;
+  qty: number;
+  /**
+     * The same in the base unit, as qty of the lots is
+     * @nullable
+     */
+  qtyBase: number | null;
+  /**
+     * The price that somebody set for one of the unit. Null: nobody did, or it is not known. Otherwise the price is what totalSatang is for qty
+     * @nullable
+     */
+  setPriceSatang: number | null;
+  /**
+     * As the device said, before the discount of the bill
+     * @nullable
+     */
+  totalSatang: number | null;
+  /**
+     * As the device said, its part of the discount of the bill
+     * @nullable
+     */
+  discountSatang: number | null;
+  /** @nullable */
+  serverTotalSatang: number | null;
+  /** @nullable */
+  serverDiscountSatang: number | null;
+  /** What it took from the stock. Together less than qtyBase: the stock had too few when the bill came */
+  lots: BillLot[];
+}
+
+/**
+ * Null: not known
+ */
+export interface BillPayment {
+  /**
+     * As in BillPayMethod
+     * @nullable
+     */
+  method: string | null;
+  /**
+     * What the shop called it
+     * @nullable
+     */
+  channel: string | null;
+  /**
+     * What of the bill it pays
+     * @nullable
+     */
+  amountSatang: number | null;
+  /**
+     * What the buyer gave. Null also when it is not cash, as with changeSatang
+     * @nullable
+     */
+  tenderedSatang: number | null;
+  /** @nullable */
+  changeSatang: number | null;
+  /**
+     * Who saw that the money came in. Null also for cash
+     * @nullable
+     */
+  confirmerId: number | null;
+  /** @nullable */
+  confirmerName: string | null;
+}
+
+export interface BillQueueReason {
+  /** From 1. Not there: it is about the whole bill */
+  line?: number;
+  /** A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too */
+  why: string;
+}
+
+export interface BillDetails {
+  bill: BillInList;
+  /**
+     * What the payments make more than totalSatang: below 0 when it was rounded down. Null: the bill does not say
+     * @nullable
+     */
+  roundingSatang: number | null;
+  lines: BillLine[];
+  /** Of all of each line, in satang as text, up to 6 decimals. Null: that of a part of it is not known. Not there without the right to see costs */
+  costs?: (string | null)[];
+  payments: BillPayment[];
+  /** All that people have to look at, first of the whole bill. Empty: isWaiting is false. Also other_content and other_fields: something else came as the same bill */
+  reasons: BillQueueReason[];
+}
+
 export interface BillQueueClosing {
   at: string;
   /** @nullable */
@@ -394,13 +575,6 @@ export interface BillQueueReasonCount {
   lines: number;
   /** The whole bill has it */
   isOfBill: boolean;
-}
-
-export interface BillQueueReason {
-  /** From 1. Not there: it is about the whole bill */
-  line?: number;
-  /** A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too */
-  why: string;
 }
 
 export interface BillQueueLine {
@@ -3333,6 +3507,35 @@ export type ListGoodsReceiptsParams = {
 export type ListPriceProposalsParams = {
   /** next of the answer before */
   before?: number;
+};
+
+export type ListBillsParams = {
+  /**
+   * The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to
+   * @maxLength 10
+   */
+  from?: string;
+  /**
+   * The last day. Without it: today. 422 when there are more than 366 days
+   * @maxLength 10
+   */
+  to?: string;
+  /**
+   * The number of the bill, or the end of it. Capital letters make no difference
+   * @maxLength 100
+   */
+  no?: string;
+  /** All or a part of it was paid so */
+  method?: BillPayMethod;
+  deviceId?: number;
+  sellerId?: number;
+  /** true: only those that people have to look at. false: only the others */
+  waiting?: boolean;
+  /**
+   * next of the answer before, with the same filters and with from and to of that answer
+   * @maxLength 60
+   */
+  page?: string;
 };
 
 export type SendBillParams = {
