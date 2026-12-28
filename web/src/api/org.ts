@@ -3409,8 +3409,8 @@ export const getSendDeviceEventsUrl = () => {
 }
 
 /**
- * It opens nothing: whoever wants to work with the server unlocks the device again. The shop and the device are those that signed in. Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill.
- * @summary Give the server what this device did with its screen while it had no server, also when it is locked
+ * It opens nothing: whoever wants to work with the server unlocks the device again. An approval comes here with and without a server before, and ok says only that its PIN was right, not that a bill is approved. The shop and the device are those that signed in. Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill.
+ * @summary Give the server what this device did with its screen while it had no server, and each approval with a PIN, also when it is locked
  */
 export const sendDeviceEvents = async (deviceEvents: DeviceEvents, options?: RequestInit): Promise<sendDeviceEventsResponse> => {
 
@@ -3469,8 +3469,8 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type SendDeviceEventsMutationVariables = {data: DeviceEvents}
 
     /**
- * It opens nothing: whoever wants to work with the server unlocks the device again. The shop and the device are those that signed in. Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill.
- * @summary Give the server what this device did with its screen while it had no server, also when it is locked
+ * It opens nothing: whoever wants to work with the server unlocks the device again. An approval comes here with and without a server before, and ok says only that its PIN was right, not that a bill is approved. The shop and the device are those that signed in. Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill.
+ * @summary Give the server what this device did with its screen while it had no server, and each approval with a PIN, also when it is locked
  */
 export const useSendDeviceEvents = <TError = ProblemResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendDeviceEvents>>, TError,SendDeviceEventsMutationVariables, TContext>, fetch?: RequestInit}
