@@ -4,11 +4,12 @@ import { getChangeColorModeUrl, getChangeSettingUrl, getChangeShopUrl, getGetLoc
 import { HoldSignIn } from '@/features/org/devices'
 import { SignIn } from '@/features/org/sign-in'
 import { Who } from '@/features/org/who'
+import { keepForgetting } from '@/local/forget'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Notice } from '@/ui/notice'
 import { Round } from '@/ui/round'
-import { changed, owed, read, unsure, write } from './between-tabs'
+import { changed, leaving, owed, read, unsure, write } from './between-tabs'
 import { Front } from './front'
 import { wear } from './look'
 import { useActivity } from './use-activity'
@@ -52,13 +53,20 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   const known = useRef<At>(undefined)
   /** Somebody reads what would go with the sign-in screen. The server refuses everything else by then. */
   const isHeld = useRef(false)
+  /** Clears what this browser keeps to sell with once it is not that device any more. */
+  const forgetting = useRef<ReturnType<typeof keepForgetting>>(undefined)
+  useEffect(() => { const its = forgetting.current = keepForgetting(); return its.stop }, [])
 
   /** needed: without an answer, cover the screen. */
   const ask = useCallback(async (needed: boolean) => {
     const mine = ++asked.current
     const to = await whereWeAre()
     if (mine !== asked.current) return
-    if (to.at !== 'no-answer') known.current = to
+    if (to.at !== 'no-answer') {
+      known.current = to
+      if (to.at === 'sign-in' && read(leaving)) forgetting.current?.signedOut()
+      write(leaving, null)
+    }
     if (to.at === 'open') wear(to.me)
     if (to.at === 'sign-in' && isHeld.current) return
     setState((now) => (isLocking(now) || (to.at === 'no-answer' && !needed && now.at !== 'asking') ? now : go(now, to)))
@@ -119,6 +127,12 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     return askAgain()
   }
 
+  /** Somebody left the shop account. isSure: the server said so. Otherwise it is asked just after this. */
+  function onLeft(isSure: boolean) {
+    if (isSure) forgetting.current?.signedOut()
+    else write(leaving, '1')
+  }
+
   /** The lock of another tab is over. Whoever is there now starts with nothing of the last person. */
   const release = useCallback(() => {
     isMine.current = false
@@ -139,6 +153,9 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
       removeEventListener('online', again)
     }
   }, [isOwed, sendLock, release])
+
+  const isOut = state.at === 'sign-in'
+  useEffect(() => (isOut ? forgetting.current?.whileOut() : undefined), [isOut])
 
   const isOpen = state.at === 'open'
   useEffect(() => {
@@ -203,10 +220,10 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
       case 'sign-in': return (
         <>
           {state.isRevokeLost && <Notice kind="unknown" title="สั่งเพิกถอนเครื่องนี้แล้วไม่ได้คำตอบ จึงไม่ทราบว่าสำเร็จหรือไม่">เข้าใช้ร้านอีกครั้งที่เครื่องใดก็ได้ แล้วดูที่ ร้าน เครื่อง และระบบ หมวดเครื่องขาย ว่าเพิกถอนแล้วหรือยัง และใครต้องเปลี่ยน PIN</Notice>}
-          <SignIn onDone={onChange} />
+          <SignIn onDone={(till) => { forgetting.current?.signedIn(till); return onChange() }} />
         </>
       )
-      case 'who': return <Who isPinLost={state.isPinLost} onChange={onChange} onLost={onLost} />
+      case 'who': return <Who isPinLost={state.isPinLost} onChange={onChange} onLeft={onLeft} onLost={onLost} />
       case 'locking': return <p role="status">กำลังล็อก…</p>
       case 'lock-failed': return (
         <Covered title="ยังล็อกไม่สำเร็จ" action="ลองล็อกอีกครั้ง" onAction={lock}>

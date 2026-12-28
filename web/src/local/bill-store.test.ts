@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
 import { rulesVersion } from '@pharmaflow/rules'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
+import { until } from '@/ui/testing'
 import file from '../../../test/cases/sent-bill.json'
 import { billStore } from './bill-store'
 import { addProduct, newCart, pickLots, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
+import { keepForgetting } from './forget'
 import { onDay, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
@@ -521,4 +523,24 @@ test('OFF-01/S98 one bill that cannot be read is told, and hides no other and st
   expect(await soldBill(page, 3)).toMatchObject({ seq: 3, no: no(3) })
   await page.give('A')
   expect(await soldBill(page, 4)).toMatchObject({ seq: 4, no: no(4) })
+})
+
+test('OFF-01/S129 OFF-01/S123 whoever leaves the shop account loses no bill and no number, and the same device goes on counting', async () => {
+  const page = open('pharmaflow')
+  await page.take()
+  await page.give('A')
+  for (const n of [1, 2, 3, 4]) await soldBill(page, n)
+  for (const [n, state] of [[2, 'sent'], [3, 'stuck'], [4, 'sent']] as const) await page.bills.mark(here, uuid(n), state, noon)
+  await page.take({ position: 6 })
+  const stays = async () => Promise.all(['bills', 'series', 'numbers'].map((name) => page.db.table(name).toArray()))
+  const before = await stays()
+  expect(before.map((rows) => rows.length)).toEqual([4, 2, 1])
+  const its = keepForgetting()
+  onTestFinished(its.stop)
+  its.signedOut()
+  await until(async () => expect(await page.sale.read(here)).toEqual({ is: 'none' }))
+  expect(await stays()).toEqual(before)
+  await page.take({ position: 7 })
+  expect(await soldBill(page, 5)).toMatchObject({ seq: 5, no: no(5) }) // also before the server answers for the numbers
+  expect((await list(page)).bills.map((b) => b.state)).toEqual(['waiting', 'settled', 'stuck', 'settled', 'waiting'])
 })

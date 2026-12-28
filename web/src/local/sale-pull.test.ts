@@ -3,10 +3,13 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import { settled, until } from '@/ui/testing'
+import { saleClock } from './clock'
 import { drugSet } from './drug-sample'
+import { forgetter } from './forget'
 import { every, keepSaleData, wholeEvery, type Held } from './sale-pull'
 import { readSent, type SaleSet } from './sale-data'
-import { saleStore, type Kept } from './sale-store'
+import { saleStore, type Asked, type Kept } from './sale-store'
+import { seriesStore, type AskedSeries } from './series-store'
 import { openStore } from './store'
 
 const mine = { shopId: file.set.shopId }
@@ -767,4 +770,79 @@ test('OFF-01/S117 a tab from before this one was made takes turns with it, and b
   online()
   await its.see(7, saved)
   expect([calls(), its.told.slice(its.told.findIndex(({ set }) => set)).every(({ set }) => set), await its.db.table('bills').count()]).toEqual([[2, 1], true, 1])
+})
+
+/** Another tab, in which somebody leaves the shop account. */
+const leave = async () => { const { db, inOne, watch } = openStore({ name: `p${last}` }); stops.push(() => db.close()); return forgetter(saleStore({ db, inOne, watch })).forget({ gone: null, but: null }) }
+const counts = (db: ReturnType<typeof tab>['db']) => Promise.all(['sale', 'products', 'lots', 'drugs'].map((name) => db.table(name).count()))
+
+test('OFF-01/S135 what was asked for before everything was cleared, and comes after, is not kept: all of a set, what changed, the drugs and the numbers', async () => {
+  const opened = openStore({ name: `p${last}` })
+  stops.push(() => opened.db.close())
+  const [store, series, who] = [saleStore(opened), seriesStore(opened), { shopId: 1, code: 'A' }]
+  // Nothing was here: only that everything was cleared since tells it.
+  const early = (await store.asking()) as Asked
+  const same = (await store.asking()) as Asked
+  expect(await store.take(sent(5), early)).toEqual(saved)
+  expect(await store.take(sent(5), same)).toEqual(saved) // another tab that asked at the same time
+  const [askedSet, drugsAsked, seriesAsked] = [(await store.asking()) as Asked, { mark: null, version: null }, (await series.asking(who)) as AskedSeries]
+  expect(await leave()).toEqual(saved)
+  const { deviceId } = file.set
+  const answers = [
+    await store.take(sent(9), early), await store.take(sent(9), askedSet), await store.change({ ...file.set, position: 9, products: [], lots: [], goneProducts: [] }, askedSet),
+    await store.drugs.take(drugSet({ deviceId }), drugsAsked), await series.take({ shopId: 1, deviceId, series: 'A2', isLast: true }, seriesAsked, who),
+  ]
+  expect(answers).toEqual(answers.map(() => ({ is: 'refused', because: 'other_till' })))
+  expect([await counts(opened.db), await opened.db.table('numbers').count()]).toEqual([[0, 0, 0, 0], 0])
+  // Asked after it: this counts.
+  expect(await store.take(sent(9), (await store.asking()) as Asked)).toEqual(saved)
+})
+test.each([true, false])('OFF-01/S135 a page that still waits while somebody leaves in another tab keeps nothing of the answer (something was here: %s)', async (isFull) => {
+  server.mockImplementation(async () => answer(sent(5)))
+  if (isFull) await tab().see(5, saved)
+  stops.pop()?.()
+  const { calls: { length } } = server.mock
+  const late = waiting()
+  const its = tab()
+  await until(() => expect(server).toHaveBeenCalledTimes(length + 1))
+  expect(await leave()).toEqual(saved)
+  server.mockImplementation(async () => answer({ code: 'signed_out' }, 401))
+  late(answer(sent(6)))
+  await its.see(null, { is: 'signed_out' })
+  expect([(await counts(its.db)).slice(1), await its.db.table('sale').get('till')]).toEqual([[0, 0, 0], undefined])
+})
+
+test('OFF-01/S134 whoever still tries to clear does not take the new set of a tab that is done with it', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  const its = tab()
+  await its.see(5, saved)
+  const store = saleStore(openStore({ name: `p${last}` }))
+  let turn!: () => void
+  const waits = new Promise<void>((done) => { turn = done })
+  const slow = forgetter({ belongTo: async (...how) => { await waits; return store.belongTo(...how) } }).forget({ gone: null, but: null })
+  expect(await leave()).toEqual(saved)
+  server.mockImplementation(async () => answer(sent(6, { deviceId: 99 })))
+  vi.advanceTimersByTime(every)
+  await its.see(6, saved)
+  turn()
+  expect(await slow).toEqual(saved)
+  await settled()
+  expect([its.now().at, await its.db.table('products').count()]).toEqual([6, 5])
+})
+
+test('OFF-01/S136 the time that comes with the set of another device is not cleared with the one before', async () => {
+  const clock = saleClock()
+  const [first, second] = [Date.parse('2026-06-15T05:00:00Z'), Date.parse('2026-06-15T04:00:00Z')]
+  server.mockImplementation(async () => answer(sent(5)))
+  const its = tab(mine.shopId, { wait: 0, hear: (time) => clock.hear(time) })
+  await its.see(5, saved)
+  expect(clock.bothSaid().server).toBe(first)
+  server.mockImplementation(async () => answer(sent(6, { deviceId: 99, serverTime: '2026-06-15T04:00:00Z' })))
+  dispatchEvent(new Event('online'))
+  await its.see(6, saved)
+  expect([clock.bothSaid().server, clock.wentBack()]).toEqual([second, null])
+  server.mockImplementation(async () => revoked())
+  dispatchEvent(new Event('online'))
+  await its.see(null, { is: 'revoked', left: null })
+  expect([localStorage.getItem('pharmaflow-sale-clock'), clock.silence()]).toEqual([null, null])
 })
