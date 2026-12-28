@@ -2,7 +2,9 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { BillDetails, BillInList, BillLine, BillPage, BillPayment } from '@/api/api.gen.schemas'
-import { choose, click, find, mount, pass, press, settled, until } from '@/ui/testing'
+import { wordsIn } from '@/features/bills/queue-entry'
+import { known } from '@/features/bills/queue-words'
+import { choose, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { Program } from './program'
 
 // The whole program with a server that is made up, as is everybody and everything in it.
@@ -16,6 +18,7 @@ const days = { from: '2026-09-30', to: '2026-12-28' }
 
 let me: { id: number; rights: string[] }
 let asked: string[]
+let isListAway = false
 /** What GET /api/bills and GET /api/bills/{id} say. A status in place of it: a refusal. */
 let list: (params: URLSearchParams) => BillPage | number | Promise<BillPage>
 let one: (id: number) => BillDetails | number | Promise<BillDetails>
@@ -26,12 +29,14 @@ beforeEach(() => {
   sessionStorage.clear()
   me = { id: 1, rights: ['sell'] }
   asked = []
+  isListAway = false
   list = () => ({ bills: [bill(2), bill(1)], ...days })
   one = (id) => whole(bill(id))
   vi.stubGlobal('fetch', async (path: string) => {
     if (path === '/api/me') return answer({ name: `สมมติ ${me.id}`, roles: ['owner'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', ...me })
     if (!/^\/api\/(bills|devices|staff)/.test(path)) return answer(503)
     asked.push(decodeURIComponent(path))
+    if (isListAway && /devices|staff/.test(path)) return answer(503)
     if (path === '/api/devices') return answer([{ id: 7, code: 'A', name: 'หน้าร้าน' }])
     if (path === '/api/staff') return answer([{ id: 8, now: { person: { name: 'สมมติ แปด' } } }])
     const { pathname, searchParams } = new URL(path, 'http://made-up')
@@ -122,7 +127,7 @@ test('BIL-01/S153 BIL-01/S154 a scan with the Thai keyboard is a barcode, one pr
 test('BIL-01/S155 BIL-01/S157 what was looked through, that nothing was found, and that nobody knows are told apart', async () => {
   list = (params) => (params.has('no') ? { bills: [] } : { bills: [], ...days })
   await open()
-  expect([main().includes('ไม่มีบิลในช่วงวันนี้'), main().includes('ไม่พบบิล')]).toEqual([true, false])
+  expect([main().includes('ไม่มีบิลในช่วงวันที่ที่กำลังดู'), main().includes('ไม่พบบิล')]).toEqual([true, false])
   await look('ยาสมมติ')
   expect([main().includes('ไม่พบบิลที่ตรง'), main().includes('90 วันล่าสุด (30 ก.ย. 2569')]).toEqual([true, true])
   await look('000009')
@@ -184,6 +189,50 @@ test('BIL-01/S160 BIL-01/S164 who may refund finds what waits, why, and the way 
   for (const words of ['บิลนี้รอคนตรวจ', 'รายการที่ 1: ', 'made_up', 'ยอดที่เซิร์ฟเวอร์คิด120.00']) expect(find('[role=dialog]').textContent).toContain(words)
   await push('ไปคิวตรวจบิล')
   expect(location.pathname).toBe('/sale/bill-queue')
+})
+
+test('BIL-01/S164 BIL-01/S108 every reason has the words of the queue, and without the time of the sale nobody says that the lot had expired by then', async () => {
+  me.rights = ['sell', 'refund']
+  const told = () => [...document.querySelectorAll('[role=dialog] li')].map((each) => each.textContent).filter((each) => !each.startsWith('เงินสด'))
+  one = (id) => whole(bill(id), { reasons: [...(id === 1 ? [{ why: 'sold_at_wrong' }] : []), { why: 'expired_when_sold', line: 1 }] })
+  await open('/sale/bills?bill=1')
+  expect(told()[1]).toBe('รายการที่ 1: Lot ที่หยิบหมดอายุแล้วตอนบิลมาถึง ไม่ทราบว่าหมดอายุก่อนขายหรือไม่')
+  for (const name of ['ปิด', no(2)]) await push(name)
+  expect(told()).toEqual(['รายการที่ 1: Lot ที่หยิบหมดอายุแล้วตอนขาย'])
+  const reasons = [...known, 'made_up'].map((why) => ({ why }))
+  one = (id) => whole(bill(id), { reasons })
+  for (const name of ['ปิด', no(1)]) await push(name)
+  expect(told()).toEqual(reasons.map(({ why }) => wordsIn({ reasonCounts: reasons }, why)[0]))
+})
+
+test('BIL-01/S151 BIL-01/S165 after a bill the focus is on its row, the next scan is read whole in place of what stood there, and going back does not open the bill again', async () => {
+  await open('/sale/bills?method=cash')
+  await look('ยาสมมติ')
+  button(no(1)).focus()
+  for (const name of [no(1), 'ปิด']) await push(name)
+  await until(() => expect(location.search).toBe('?method=cash'))
+  await pass(20)
+  expect([document.activeElement === button(no(1)), field().value]).toEqual([true, 'ยาสมมติ'])
+  await scan('2000000000039')
+  expect([document.activeElement === field(), field().value, document.querySelector('[role=dialog]')]).toEqual([true, '2000000000039', null])
+  // Opened by its address: there is no list to go back to.
+  history.replaceState(null, '', '/sale/bills?bill=2')
+  await act(async () => { dispatchEvent(new PopStateEvent('popstate')) })
+  await settle()
+  const length = history.length
+  await push('ปิด')
+  expect([location.search, history.length]).toEqual(['', length])
+})
+
+test('BIL-01/S159 names that did not come are asked for again without leaving the page', async () => {
+  me.rights = ['sell', 'manage-shop']
+  isListAway = true
+  await open()
+  expect(main().match(/โหลดรายชื่อไม่ได้/g)?.length).toBe(2)
+  isListAway = false
+  button('โหลดรายชื่อใหม่').focus()
+  await push('โหลดรายชื่อใหม่')
+  expect([control('เครื่อง').textContent.includes('หน้าร้าน'), control('คนขาย').textContent.includes('สมมติ แปด'), main().includes('รายชื่อ'), document.activeElement === field()]).toEqual([true, true, false, true])
 })
 
 test('BIL-01/S161 BIL-01/S162 BIL-01/S163 BIL-01/S164 two damaged bills are in the list and open, and nothing unknown is told as known', async () => {

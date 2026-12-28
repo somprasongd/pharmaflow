@@ -13,7 +13,8 @@ export const called = (name: string | null) => {
   return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u.test(text) ? `\u2068${text}\u2069` : text
 }
 export const nameOf = ({ no }: Pick<BillQueueEntry, 'no'>) => `บิล ${called(no) || `${UNKNOWN}เลข`}`
-export const wordsIn = ({ reasonCounts }: BillQueueEntry, why: string) => (why === 'expired_when_sold' && reasonCounts.some((each) => each.why === 'sold_at_wrong') ? expiredByThen : wordsOf(why))
+/** What a reason says next to the others of its bill. Every page takes the words from here, so that no two say something else of one bill. */
+export const wordsIn = ({ reasonCounts }: { reasonCounts: { why: string }[] }, why: string) => (why === 'expired_when_sold' && reasonCounts.some((each) => each.why === 'sold_at_wrong') ? expiredByThen : wordsOf(why))
 
 /** isOfDevice: the server did not record who sold, so the name is of whoever has that number now. */
 export const sellerOf = ({ sellerId, sellerName }: Pick<BillQueueKept, 'sellerId' | 'sellerName'>, isOfDevice: boolean) =>

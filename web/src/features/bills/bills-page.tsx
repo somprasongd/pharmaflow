@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import type { BillInList, ListBillsParams } from '@/api/api.gen.schemas'
 import { getListDevicesQueryKey, getListStaffQueryKey, listDevices, listStaff } from '@/api/org'
 import { getListBillsQueryKey, listBills } from '@/api/sale'
@@ -24,7 +25,8 @@ type BillsPageProps = {
   title: string
   /** The filters and the open bill as they stand in the address. */
   search: string
-  onSearch: (search: string) => void
+  /** inPlace: going back does not find what is shown now. */
+  onSearch: (search: string, inPlace?: boolean) => void
   seesCosts: boolean
   /** Sees what waits for people. Nobody else is told, and nothing here may say that nothing waits. */
   mayRefund: boolean
@@ -39,12 +41,30 @@ export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, mayMa
   const [chosen, setChosen] = useState<{ q: string; as: LookFor }>()
   /** A day that somebody is still typing. */
   const [days, setDays] = useState<Partial<Pick<Filters, 'from' | 'to'>>>({})
-  const field = useRef<HTMLDivElement>(null)
+  const page = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLInputElement>(null)
   const opener = useRef<Element>(null)
+  /** The bill that was opened from the list, which is what the browser goes back to. */
+  const opened = useRef<string>(undefined)
   const guard = useScanGuard()
   const rights = `${seesCosts} ${mayRefund}`
   /** The rights with which the server refused. With others it is asked again. */
   const [refused, setRefused] = useState<string>()
+
+  // A bill or a product may be scanned while the focus is on a row, where it stays after a bill so that the keyboard goes on from there.
+  // The first key brings the focus here before its letter is written, and the code takes the place of what stands here.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const [{ key, target, repeat, ctrlKey, metaKey, altKey }, input] = [event, field.current]
+      if (!input || key.length > 1 || key === ' ' || repeat || ctrlKey || metaKey || altKey || document.querySelector('[role=dialog]')) return
+      if (!(target instanceof Element) || !(target === document.body || page.current?.contains(target)) || target.matches('input:not([type=checkbox], [type=radio]), select')) return
+      flushSync(() => setTyped(''))
+      input.focus()
+      onKeyDown({ nativeEvent: event, currentTarget: input })
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  })
 
   const filters = filtersIn(search, { mayRefund, mayManage })
   const filter = (change: Partial<Filters>) => onSearch(searchOf({ ...filters, ...change }))
@@ -68,38 +88,51 @@ export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, mayMa
     </Page>
   )
   const onNoRight = () => setRefused(rights)
+  function open(id: number) {
+    [opener.current, opened.current] = [document.activeElement, `${id}`]
+    filter({ bill: `${id}` })
+  }
+  function close() {
+    const isFromList = opened.current === bill
+    opened.current = undefined // a second press must not go back once more
+    if (isFromList) history.back()
+    else onSearch(searchOf({ ...filters, bill: '' }), true)
+  }
   return (
     <Page title={title}>
-      <div {...guard} className="flex flex-col gap-4">
-        <div ref={field}><TextField label="ค้นบิลด้วยท้ายเลขบิล ชื่อสินค้า หรือบาร์โค้ด" type="search" data-page-focus autoFocus autoComplete="off" maxLength={100} value={typed} onChange={setTyped} onKeyDown={onKeyDown} /></div>
+      <div ref={page} {...guard} className="flex flex-col gap-4">
+        <div ref={(its) => { field.current = its?.querySelector('input') ?? null }}><TextField label="ค้นบิลด้วยท้ายเลขบิล ชื่อสินค้า หรือบาร์โค้ด" type="search" data-page-focus autoFocus autoComplete="off" maxLength={100} value={typed} onChange={setTyped} onKeyDown={onKeyDown} /></div>
         {q && <RadioField label="กำลังค้นด้วย" options={lookFor} value={as} onChange={(next) => setChosen({ q, as: next as LookFor })} />}
         <div className="grid grid-cols-2 items-start gap-3 lg:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
           {day('from', 'ตั้งแต่วันที่')}
           {day('to', 'ถึงวันที่')}
           <SelectField label="วิธีชำระ" options={[['', 'ทุกวิธี'], ...methods]} value={others.method} onChange={(method) => filter({ method })} />
-          {mayManage && <WhoAndWhere {...others} onChange={filter} />}
+          {mayManage && <WhoAndWhere {...others} field={field} onChange={filter} />}
         </div>
         {mayRefund && <CheckboxField label="เฉพาะที่รอตรวจ" checked={!!others.waiting} onChange={(on) => filter({ waiting: on ? 'true' : '' })} />}
-        <BillList asked={asked} rights={rights} mayRefund={mayRefund} isTyping={typed.trim() !== q} onWrong={setWrong} onNoRight={onNoRight} onOpen={(id) => { opener.current = document.activeElement; filter({ bill: `${id}` }) }} />
+        <BillList asked={asked} rights={rights} mayRefund={mayRefund} isTyping={typed.trim() !== q} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
       </div>
-      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} onQueue={onQueue} onNoRight={onNoRight} onClose={() => filter({ bill: '' })}
-        focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : field.current?.querySelector('input') ?? null)} />}
+      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} onQueue={onQueue} onNoRight={onNoRight} onClose={close}
+        focusAfter={() => (document.activeElement !== field.current && opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : field.current)} />}
     </Page>
   )
 }
 
 /** A choice from the address stays to be seen while its name is not known: the list is of that one. */
 const named = (all: [string, string][], value: string): [string, string][] => (!value || all.some(([id]) => id === value) ? all : [...all, [value, `${UNKNOWN}ชื่อ (เลข ${value})`]])
-const hint = (error: Error | null) => (error ? 'โหลดรายชื่อไม่ได้ จึงเลือกไม่ได้ตอนนี้' : undefined)
+const hint = (error: Error | null) => (error ? 'โหลดรายชื่อไม่ได้' : undefined)
 
-function WhoAndWhere({ deviceId, sellerId, onChange }: { deviceId: string; sellerId: string; onChange: (change: Partial<Filters>) => void }) {
+function WhoAndWhere({ deviceId, sellerId, field, onChange }: { deviceId: string; sellerId: string; /** Where the focus goes when the button is gone. */ field: RefObject<HTMLElement | null>; onChange: (change: Partial<Filters>) => void }) {
   const how = { retry: false, networkMode: 'always' as const, refetchOnWindowFocus: false }
   const devices = useQuery({ queryKey: [...getListDevicesQueryKey(), 'of bills'], queryFn: () => loaded(listDevices(within())), ...how })
   const staff = useQuery({ queryKey: [...getListStaffQueryKey(), 'of bills'], queryFn: () => loaded(listStaff(within())), ...how })
+  const keepFocus = useFocusKept(field)
+  const failed = [devices, staff].filter(({ error }) => error)
   return (
     <>
       <SelectField label="เครื่อง" hint={hint(devices.error)} options={[['', 'ทุกเครื่อง'], ...named((devices.data ?? []).map(({ id, name, code }) => [`${id}`, `${name} (${code})`]), deviceId)]} value={deviceId} onChange={(next) => onChange({ deviceId: next })} />
       <SelectField label="คนขาย" hint={hint(staff.error)} options={[['', 'ทุกคน'], ...named((staff.data ?? []).map(({ id, now, left }) => [`${id}`, now?.person.name ?? left?.name ?? UNKNOWN]), sellerId)]} value={sellerId} onChange={(next) => onChange({ sellerId: next })} />
+      {failed.length > 0 && <Button variant="outline" className="self-center" busy={failed.some(({ isFetching }) => isFetching)} onClick={() => { keepFocus(); for (const { refetch } of failed) void refetch() }}>โหลดรายชื่อใหม่</Button>}
     </>
   )
 }
@@ -140,7 +173,7 @@ function BillList({ asked, rights, mayRefund, isTyping, onWrong, onNoRight, onOp
       </p>
       {!isTyping && rows?.length === 0 && !error && (
         <Empty>
-          <p className="font-semibold">{isFiltered ? 'ไม่พบบิลที่ตรงกับคำค้นหรือตัวกรอง' : 'ไม่มีบิลในช่วงวันนี้'}</p>
+          <p className="font-semibold">{isFiltered ? 'ไม่พบบิลที่ตรงกับคำค้นหรือตัวกรอง' : 'ไม่มีบิลในช่วงวันที่ที่กำลังดู'}</p>
           {data?.pages[0]?.from && <p>บิลเก่ากว่าช่วงนี้ให้เลือกวัน</p>}
           <p>บิลที่เครื่องยังส่งไม่ถึงเซิร์ฟเวอร์ไม่อยู่ในนี้ · คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นเฉพาะบิลที่ตัวเองขาย</p>
         </Empty>

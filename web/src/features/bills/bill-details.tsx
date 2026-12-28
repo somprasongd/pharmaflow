@@ -12,8 +12,7 @@ import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
 import { UNKNOWN } from '@/ui/unknown'
 import { costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
-import { called, nameOf, satang, sellerOf } from './queue-entry'
-import { wordsOf } from './queue-words'
+import { called, nameOf, satang, sellerOf, wordsIn } from './queue-entry'
 
 type BillDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null }
 
@@ -50,7 +49,7 @@ function Whole({ bill, lines, costs, payments, roundingSatang, reasons, onQueue 
     <>
       {!!reasons?.length && (
         <Notice kind="warn" title="บิลนี้รอคนตรวจ" actions={<Button variant="outline" onClick={onQueue}>ไปคิวตรวจบิล</Button>}>
-          <ul className="list-disc pl-5 wrap-anywhere">{reasons.map(({ line, why }, i) => <li key={i}>{line === undefined ? '' : `รายการที่ ${line}: `}{wordsOf(why)[0]}</li>)}</ul>
+          <ul className="list-disc pl-5 wrap-anywhere">{reasons.map(({ line, why }, i) => <li key={i}>{line === undefined ? '' : `รายการที่ ${line}: `}{wordsIn({ reasonCounts: reasons }, why)[0]}</li>)}</ul>
         </Notice>
       )}
       <List rows={[

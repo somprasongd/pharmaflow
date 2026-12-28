@@ -11,10 +11,10 @@ export const usePath = () => useSyncExternalStore(subscribe, () => location.path
 /** What stands after the path from the question mark on, or nothing. */
 export const useSearch = () => useSyncExternalStore(subscribe, () => location.search)
 
-/** Shows another page, or the same one with other filters, without loading the app again. */
-export function navigate(address: string) {
+/** Shows another page, or the same one with other filters, without loading the app again. inPlace: going back does not find what is shown now. */
+export function navigate(address: string, inPlace = false) {
   if (address === location.pathname + location.search + location.hash) return
-  history.pushState(null, '', address)
+  history[inPlace ? 'replaceState' : 'pushState'](null, '', address)
   dispatchEvent(new PopStateEvent('popstate'))
 }
 
