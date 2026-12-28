@@ -1,0 +1,219 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { act, StrictMode } from 'react'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import type { Me } from '@/api/api.gen.schemas'
+import type { KeptBill } from '@/local/bill'
+import { every } from '@/local/sale-pull'
+import { openStore } from '@/local/store'
+import { codeOf, drug, lot, setOf, thing } from '@/samples/sale'
+import { click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
+import { navigate } from './location'
+import { Program } from './program'
+import { sellerOf } from './selling'
+
+// The whole program, as make dev shows it, with a server that is made up. Every name, price and number is too (samples/sale.tsx).
+const code = codeOf(1)
+type Reply = { status: number; body?: unknown }
+const refuse = (its: string): Reply => ({ status: 401, body: { code: its, message: 'สมมติ' } })
+const me = (more: Partial<Me> = {}): Me => ({ id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], rights: ['sell'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 36_000, theme: 'mangosteen', colorMode: 'light', ...more })
+const is = (person: Me): Reply => ({ status: 200, body: person })
+/** What this browser is for the server. */
+let [till, letter] = [{ shopId: 1, deviceId: 1 }, 'A']
+let replies: Record<string, Reply>
+const set = () => ({ ...setOf([thing(1, 'Demo Alpha (สมมติ)'), drug], [lot(1, 1), lot(10, 10)]), ...till, serverTime: Date.now(), productCount: 2, lotCount: 2 })
+beforeEach(() => {
+  history.replaceState(null, '', '/dashboard')
+  localStorage.clear()
+  sessionStorage.clear()
+  ;[till, letter] = [{ shopId: 1, deviceId: 1 }, 'A']
+  replies = { '/api/me': is(me()), '/api/device/lock': { status: 204 }, '/api/device': { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'mangosteen', colorMode: 'light', people: [] } } }
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('fetch', async (path: string) => {
+    const { status, body } = replies[path] ?? (path === '/api/sale-set' ? { status: 200, body: set() } : path === '/api/bill-series' ? { status: 200, body: { ...till, series: letter, isLast: true } } : { status: path.endsWith('changes') ? 422 : 503, body: {} })
+    return new Response(body === undefined ? null : JSON.stringify(body), { status })
+  })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+const text = () => document.body.textContent
+const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? ''
+const shows = (check: () => void | Promise<void>) => until(async () => { await act(async () => {}); await check() })
+const see = (words: string) => shows(() => expect(text()).toContain(words))
+const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent.startsWith(name) || each.getAttribute('aria-label') === name)!
+const total = () => find('[aria-label=ต้องชำระ]').lastChild!.textContent
+const goTo = (path: string) => act(async () => navigate(path))
+const opened = () => { const its = openStore(); onTestFinished(() => its.db.close()); return its.db }
+const kept = () => opened().table<KeptBill>('bills').toArray()
+/** The server says something else from now on, and the page asks. */
+async function says(next: Reply) { replies['/api/me'] = next; await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }) }
+/** Another tab of this browser wrote that. */
+const hears = (key: string, newValue: string) => act(async () => { dispatchEvent(new StorageEvent('storage', { key, newValue })) })
+const leftElsewhere = (but: unknown = null) => hears('pharmaflow-sale-forget', JSON.stringify({ gone: null, but }))
+const signsInAgain = async (person = me()) => { replies['/api/me'] = is(person); await hears('pharmaflow-who-changed', '1') }
+const ready = () => shows(() => { expect(document.querySelector('[role=combobox]')).toBeTruthy(); expect(text()).not.toContain('ชุดเลขบิล') })
+async function selling() {
+  await mount(<StrictMode><Program /></StrictMode>)
+  await until(async () => { await act(async () => {}); return find('nav a[href="/sale"]') })
+  await click(find('nav a[href="/sale"]'))
+  await ready()
+}
+async function paying() { await scan(code); await press('F4'); expect(dialog()).toContain('รับเงินสด') }
+const isSold = () => shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
+/** Whether the browser loads or closes the page without asking. */
+const leaves = () => dispatchEvent(new Event('beforeunload', { cancelable: true }))
+
+test('PAY-01/S14 whoever may sell opens the page from the menu, and the bill is of the person, shop and device of the server', async () => {
+  await selling()
+  await paying()
+  await press('Enter')
+  await isSold()
+  const [bill] = await kept()
+  expect(bill).toMatchObject({ ...till, series: 'A', content: { total: 4_500, seller: 1 } })
+  expect(dialog()).toContain(bill!.no)
+})
+test('PAY-01/S14 who may not sell has no such page in the menu, and does not get it by its address', async () => {
+  replies['/api/me'] = is(me({ rights: ['receive-goods'] }))
+  history.replaceState(null, '', '/sale')
+  await mount(<StrictMode><Program /></StrictMode>)
+  await see('ไม่มีสิทธิ์เปิดหน้านี้')
+  await act(settled)
+  expect([document.querySelector('a[href="/sale"]'), document.querySelector('[role=combobox]'), text().includes('มีบิล')]).toEqual([null, null, false])
+})
+
+const over = 'exceed-discount-limit'
+test.each([
+  [['owner'], [over], 'unlimited'], [['owner', 'pharmacist'], [over], 'unlimited'], [['pharmacist'], [over], 1000], [['pharmacist'], [], 1000], [['owner', 'pharmacist'], [], 1000],
+  [['owner'], [], 0], [['assistant'], [over], 0], [['assistant'], [], 0], [['accountant'], [], 0],
+] as const)('PAY-01/S15 %j with %j has the ceiling that limitOf of the server gives', (roles, rights, ceiling) => {
+  const { person, staff } = sellerOf(me({ id: 7, roles: [...roles], rights: ['sell', ...rights] }))
+  expect(person).toEqual({ id: 7, seesCost: false, ceiling, sellerPinAt: null })
+  expect(staff).toEqual([{ id: 7, mayDispense: false, mayExceedDiscount: rights.length > 0 }])
+})
+
+test('PAY-01/S16 the right to sell goes during a sale: the page says that a bill is left, and it is all there when the right is back', async () => {
+  await selling()
+  await scan(code)
+  await says(is(me({ rights: [] })))
+  await see('ไม่มีสิทธิ์เปิดหน้านี้')
+  await see('มีบิลที่ยังไม่ได้ขายค้างอยู่ที่เครื่องนี้')
+  await says(is(me()))
+  await ready()
+  expect([total(), text().includes('บิลที่ขายค้างอยู่เริ่มใหม่')]).toEqual(['45.00', false])
+  await press('F4')
+  await press('Enter')
+  await isSold()
+  await says(is(me({ rights: [] })))
+  await see('บิลที่รับเงินล่าสุดเก็บแล้ว')
+  expect(dialog()).toBe('')
+})
+
+test('PAY-01/S17 a session that is over keeps the bill for the same device, and whoever leaves the shop in any tab clears it', async () => {
+  await selling()
+  await scan(code)
+  await says(refuse('signed_out'))
+  await see('ทำครั้งเดียวต่อเครื่อง')
+  await leftElsewhere(till)
+  await signsInAgain()
+  await ready()
+  expect(total()).toBe('45.00')
+  await says(refuse('locked'))
+  await see('ใครใช้เครื่องนี้')
+  await leftElsewhere()
+  expect(leaves()).toBe(true)
+  await signsInAgain(me({ id: 2, name: 'สมมติ สอง' }))
+  await ready()
+  expect([total(), text().includes('ในบิลเดิม')]).toEqual(['0.00', false])
+})
+test('PAY-01/S17 a revoked device has neither the bill nor what was sold', async () => {
+  await selling()
+  await paying()
+  await press('Enter')
+  await isSold()
+  replies['/api/sale-set/drugs'] = refuse('device_revoked')
+  await says(refuse('device_revoked'))
+  await see('ทำครั้งเดียวต่อเครื่อง')
+  await shows(() => expect(leaves()).toBe(true))
+  delete replies['/api/sale-set/drugs']
+  await signsInAgain()
+  await ready()
+  expect([dialog(), total()]).toEqual(['', '0.00'])
+})
+test('PAY-01/S17 PAY-01/S18 another shop sees no bill and no change of the one before, and is told how many lines were not sold', async () => {
+  await selling()
+  await paying()
+  await press('Enter')
+  await isSold()
+  const no = (await kept())[0]!.no
+  // The same shop and device still have it.
+  await says(refuse('locked'))
+  await see('ใครใช้เครื่องนี้')
+  await signsInAgain()
+  await isSold()
+  await press('Enter')
+  expect(dialog()).toBe('')
+  await ready()
+  await scan(code)
+  expect(total()).toBe('45.00')
+  await says(refuse('signed_out'))
+  await see('ทำครั้งเดียวต่อเครื่อง')
+  ;[till, letter] = [{ shopId: 2, deviceId: 5 }, 'B']
+  await leftElsewhere(till)
+  await signsInAgain(me({ shopId: 2, deviceCode: 'B' }))
+  await see('ของ 1 รายการในบิลเดิมยังไม่ได้ขาย')
+  await ready()
+  expect([total(), text().includes(no), leaves()]).toEqual(['0.00', false, true])
+})
+
+test('PAY-01/S19 a device that is revoked closes the page to pay on and keeps no bill, also when its data cannot be cleared', async () => {
+  await selling()
+  await paying()
+  vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementation(() => { throw new DOMException('', 'UnknownError') })
+  replies['/api/sale-set/changes'] = replies['/api/sale-set'] = refuse('device_revoked')
+  await act(async () => { await vi.advanceTimersByTimeAsync(every) })
+  await see('เครื่องนี้ถูกเพิกถอนแล้ว')
+  await press('Enter')
+  await act(settled)
+  expect([dialog(), await kept(), (await opened().table('products').count()) > 0]).toEqual(['', [], true])
+})
+
+test('PAY-01/S20 the bill and what was sold are there when somebody comes back from another page, and the browser asks before it goes', async () => {
+  await selling()
+  expect(leaves()).toBe(true)
+  await scan(code)
+  await goTo('/dashboard')
+  expect(leaves()).toBe(false)
+  await goTo('/sale')
+  await ready()
+  expect([total(), text().includes('บิลที่ขายค้างอยู่เริ่มใหม่')]).toEqual(['45.00', false])
+  await press('F4')
+  await pass(300)
+  await act(async () => { find<HTMLInputElement>('[role=dialog] input').form!.requestSubmit() })
+  await goTo('/dashboard')
+  await until(async () => expect(await kept()).toHaveLength(1))
+  await act(settled)
+  expect([dialog(), leaves()]).toEqual(['', false])
+  await goTo('/sale')
+  await isSold()
+  expect(dialog()).toContain('เงินทอน0.00')
+  await pass(300)
+  await press('Enter')
+  expect([dialog(), leaves(), (await kept()).length]).toEqual(['', true, 1])
+})
+
+test('PAY-01/S22 a bill with a drug says at once that it cannot be sold, and what is left without it can', async () => {
+  await selling()
+  await scan(code)
+  expect(text()).not.toContain('ยังขายไม่ได้')
+  await scan(codeOf(10))
+  await see('บิลที่มียาหรือสมุนไพรยังขายไม่ได้')
+  await press('F4')
+  expect(dialog()).not.toContain('รับเงินสด')
+  await press('Escape')
+  await click(button('เอา Demo Drug A (สมมติ) 500 mg ออก'))
+  await shows(() => expect(text()).not.toContain('บิลที่มียาหรือสมุนไพรยังขายไม่ได้'))
+  await press('F4')
+  expect(dialog()).toContain('รับเงินสด')
+})

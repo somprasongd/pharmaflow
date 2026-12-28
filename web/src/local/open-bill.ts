@@ -1,7 +1,9 @@
 import type { KeptBill } from './bill'
 import type { Cart } from './cart'
 import { readCart } from './cart-read'
+import { goesWith, type Mark } from './forget'
 import type { Till } from './sale-data'
+import { isSame } from './sale-store'
 
 // The bill that is being sold, while the page to sell on is away because the screen is locked, and whether it is being paid
 // (test/scenarios/POS-01.md, S39 and S40). It may have answers about health in it, so it is in memory alone and never in a log.
@@ -22,15 +24,28 @@ export function openBills() {
   const sold = new Set<string>()
   const unsure = new Set<string>()
   let last: JustSold | null = null
+  /** Of bills that went with their device. Nobody sees again what came of them, but for whoever still has the page open that took the money. */
+  const forgotten = new Set<string>()
+  /** Lines of a bill that went as somebody signed in as another device. The next page tells it. */
+  const none = { lines: 0, isUnsure: false }
+  let lost = none
   const watchers = new Set<() => void>()
   const tell = () => { for (const watcher of watchers) watcher() }
+  const left = ({ cart: { id, lines } }: OpenBill) => ({ lines: lines.length, isUnsure: unsure.has(id) || paying?.id === id })
   const stateOf = (id: string) => (sold.has(id) ? 'sold' : paying?.id === id ? 'paying' : null)
+  /** What is not over yet. Until then the page is not loaded again. */
+  const now = () => (last ? 'sold' : paying ? 'paying' : its ? 'open' : null)
   return {
-    /** With nothing in it there is no bill to go on with. Returns how many lines went with the bill of another shop or device. */
+    now,
+    /** With nothing in it there is no bill to go on with. Returns how many lines went with the bill of another shop or device.
+     *  isUnsure: the same for whether nobody knows that those were not sold. */
     keep({ shopId, deviceId }: Till, { cart, names }: OpenBill) {
-      const gone = its && (its.shopId !== shopId || its.deviceId !== deviceId) ? its.cart.lines.length : 0
-      its = cart.lines.length && !sold.has(cart.id) ? { shopId, deviceId, cart, names } : null
-      return gone
+      const before = now()
+      const { lines, isUnsure } = its && !isSame(its, { shopId, deviceId }) ? left(its) : lost
+      its = cart.lines.length && !sold.has(cart.id) && !forgotten.has(cart.id) ? { shopId, deviceId, cart, names } : null
+      lost = none
+      if (now() !== before) tell()
+      return { lines, isUnsure }
     },
     /** null: there is none of this shop and this device. wrong: where it cannot be read. */
     of({ shopId, deviceId }: Till): OpenBill | { wrong: string } | null {
@@ -38,7 +53,20 @@ export function openBills() {
       const { cart, wrong } = readCart(its.cart)
       return cart ? { cart, names: its.names } : { wrong }
     },
-    clear() { its = null },
+    clear() { its = null; lost = none; tell() },
+    /** The data of a device goes from this browser (forget.ts), and with it what is here of that device. */
+    forget(mark: Mark) {
+      if (!mark.but) lost = none
+      if (its && goesWith(mark, its)) {
+        forgotten.add(its.cart.id)
+        if (mark.but) lost = left(its)
+        its = null
+      }
+      if (last && goesWith(mark, last.bill)) last = null
+      tell()
+    },
+    /** The page to sell on goes away. */
+    leave() { if (last && forgotten.has(last.bill.id)) { last = null; tell() } },
 
     /** Until open ends, or somebody says that it is over, the bill is not changed and not paid again. What it ends with counts, also when no page is there. */
     async pay(id: string, open: () => Promise<Paid>) {
@@ -61,11 +89,13 @@ export function openBills() {
     doubt(id: string) { unsure.add(id) },
     isUnsure: (id: string) => unsure.has(id),
 
-    /** As soon as it is kept, before the payment ends, also when no page is there. It stays until somebody saw it: they have to give the change. */
-    tellSold(bill: KeptBill, how: JustSold['how']) {
-      const now = its?.cart.id === bill.id ? its.cart.lines : []
+    /** As soon as it is kept, before the payment ends, also when no page is there. It stays until somebody saw it: they have to give the change.
+     *  isHere: the page that took the money is still open. */
+    tellSold(bill: KeptBill, how: JustSold['how'], isHere = true) {
+      if (!isHere && forgotten.has(bill.id)) return
+      const here = its?.cart.id === bill.id ? its.cart.lines : []
       const { lines } = bill.content
-      last = { bill, how, isMore: how !== 'otherwise' && now.some((l, i) => l.productId !== lines[i]?.product || l.unitId !== lines[i].unit || l.quantity !== lines[i].qty) }
+      last = { bill, how, isMore: how !== 'otherwise' && here.some((l, i) => l.productId !== lines[i]?.product || l.unitId !== lines[i].unit || l.quantity !== lines[i].qty) }
       tell()
     },
     justSold: () => last,
