@@ -75,12 +75,13 @@ test('OFF-01/S53 it asks at the beginning, every five minutes and when the net i
   expect(await its.db.table('sale').get('set 2')).toMatchObject({ position: 7 })
 })
 
-test('OFF-01/S52 OFF-01/S53 without an answer that is right the set before stays, and it asks no more often', async () => {
+test('OFF-01/S52 OFF-01/S53 OFF-01/S212 without an answer that is right the set before stays, and it asks no more often', async () => {
   server.mockImplementation(async () => answer(sent(5)))
   const its = tab()
   await its.see(5, saved)
   for (const [said, told] of [
-    [async () => { throw new TypeError('net') }, { is: 'no_answer' }], [async () => new Response('<html>', { status: 502 }), { is: 'server_error' }], [async () => answer({ code: 'signed_out' }, 401), { is: 'signed_out' }],
+    [async () => { throw new TypeError('net') }, { is: 'no_answer' }], [async () => new Response('<html>', { status: 502 }), { is: 'no_answer' }], [async () => new Response('', { status: 503 }), { is: 'no_answer' }], [async () => answer({}, 504), { is: 'no_answer' }],
+    [async () => new Response('<html>', { status: 500 }), { is: 'server_error' }], [async () => new Response('<html>'), { is: 'server_error' }], [async () => answer({ code: 'database_unavailable' }, 503), { is: 'server_error' }], [async () => answer({ code: 'signed_out' }, 401), { is: 'signed_out' }],
     [async () => answer(sent(6, { productCount: 99 })), { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_all', where: '.productCount' }] }],
     [async () => answer({}), { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_right', where: '.shopId' }] }],
     [async () => new Response(`${'['.repeat(200_000)}${']'.repeat(200_000)}`), { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_right', where: '' }] }],
@@ -210,6 +211,8 @@ test('OFF-01/S55 half a set is not given, and all of it comes back', async () =>
   const say = waiting()
   const its = tab()
   await until(() => expect(its.told.at(-1)).toEqual({ set: null, store: { is: 'broken' }, pull: null, isLasting: false }))
+  // It reads what is kept and asks the server at the same time, so either may be first.
+  await until(() => expect(server).toHaveBeenCalledTimes(2))
   say(answer(sent(5)))
   await its.see(5, saved)
   expect(its.told.at(-1)!.store).toBeNull()

@@ -1,10 +1,10 @@
 import type { Problem } from '@/api/api.gen.schemas'
-import { sendBill } from '@/api/files'
+import { getSendBillUrl } from '@/api/files'
+import { askServer, bill as sentAs } from './ask'
 import type { KeptBill, Stuck } from './bill'
 import { billStore, type Queue } from './bill-store'
 import { isObject } from './cart'
 import type { Trouble } from './origin'
-import { unread } from './sale-pull'
 import { openStore } from './store'
 
 // Sends the bills that wait on this device to the server, one after the other (test/scenarios/OFF-01.md, from S144 on). Nobody has to press
@@ -27,7 +27,7 @@ type Answer = { is: 'sent'; isThere: boolean } | { is: 'stuck'; why: Stuck } | {
 const trouble = (because: Trouble) => ({ is: 'trouble' as const, because })
 /** What of the shop and the device is in the bill is not sent, as the server only goes by who signed in. So isNext has to be asked first. */
 async function send({ id, series, seq, soldWith, content }: KeptBill, signal: AbortSignal): Promise<Answer> {
-  const { status, data } = await sendBill(new Blob([JSON.stringify(content)]), { event: id, seq: `${seq}`, ...(series !== undefined && { series }), ...(soldWith && { epoch: soldWith.epoch, setAt: new Date(soldWith.at).toISOString() }) }, { cache: 'no-store', signal }).catch(unread)
+  const { status, data } = await askServer(getSendBillUrl({ event: id, seq: `${seq}`, ...(series !== undefined && { series }), ...(soldWith && { epoch: soldWith.epoch, setAt: new Date(soldWith.at).toISOString() }) }), { ...sentAs(content), cache: 'no-store', signal })
   const [{ code }, result] = [(data ?? {}) as Partial<Problem>, isObject(data) && data.result]
   if (status === 200 && (result === 'recorded' || result === 'same')) return { is: 'sent', isThere: result === 'same' }
   if (status === 200 && (result === 'kept' || result === 'other')) return { is: 'stuck', why: result }
@@ -59,12 +59,20 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   /** How many rounds in a row nothing got through. */
   let failures = 0
 
+  /** Whether the server answered the last time that it was asked in this round, whatever it said. */
+  let isHeard = false
+  async function ask(bill: KeptBill) {
+    const its = await send(bill, AbortSignal.any([signal, AbortSignal.timeout(within)]))
+    isHeard = its.is !== 'trouble' || its.because !== 'no_answer'
+    return its
+  }
+
   /** done: the server said what became of it. moved: something else happened to it here, so it is not this one's turn. */
   async function give(bill: KeptBill, at: number): Promise<'done' | 'moved' | Trouble> {
     const isNext = await store.isNext(bill)
     if (signal.aborted || isNext === false) return 'moved'
     if (isNext !== true) return 'storage'
-    const its = await send(bill, AbortSignal.any([signal, AbortSignal.timeout(within)]))
+    const its = await ask(bill)
     if (signal.aborted) return 'moved'
     if (its.is === 'trouble') return its.because
     // Once more the next time that this begins, when somebody may have looked at it.
@@ -84,7 +92,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   async function takesOthers(others: KeptBill[], at: number): Promise<true | Trouble | null> {
     if (taken && (await store.isOurs(taken)) !== true) taken = undefined
     if (taken && !(isDoubted && others.length)) {
-      const its = await send(taken, AbortSignal.any([signal, AbortSignal.timeout(within)]))
+      const its = await ask(taken)
       isDoubted = its.is === 'trouble'
       // The server was restored, which the set here does not say yet, and it has this one only from now.
       if (its.is === 'sent' && !its.isThere) await store.mark(taken, taken.id, 'waiting', at, { epoch: taken.epoch })
@@ -160,7 +168,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     isGoing = true
     try {
       while (isWanted && !signal.aborted) {
-        ;[isWanted, isBack] = [false, false]
+        ;[isWanted, isBack, isHeard] = [false, false, false]
         const queue = await store.queue()
         const isLost = 'is' in queue
         // This page is old. A newer one can do it.
@@ -169,7 +177,8 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
         clearInterval(looking)
         const because = isLost ? 'storage' : await round(queue)
         if (signal.aborted) return
-        if (because || (!isLost && queue.ready.length)) await store.note(because)
+        // Those that were set apart, or that had no turn, do not say that the server is there.
+        if (because || isHeard) await store.note(because)
         if (signal.aborted) return
         if (!because) {
           failures = 0

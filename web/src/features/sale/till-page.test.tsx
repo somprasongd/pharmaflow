@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { saleClock } from '@/local/clock'
+import { keepSending, rest } from '@/local/bill-send'
 import { drugSet } from '@/local/drug-sample'
 import { openBills, type OpenBills } from '@/local/open-bill'
 import { every, type Held } from '@/local/sale-pull'
@@ -24,9 +25,11 @@ const said = (more = {}) => new Response(JSON.stringify({ ...file.set, serverTim
 const dearer = () => file.set.products.map((each) => ({ ...each, units: each.units.map((unit) => ({ ...unit, prices: unit.prices.map((price) => ({ ...price, satang: price.satang && price.satang * 2 })) })) }))
 const down = async () => { throw new TypeError('net') }
 const refuses = (its: string) => async () => new Response(JSON.stringify({ code: its }), { status: 401 })
-const server = { says: vi.fn<typeof fetch>(), series: vi.fn<() => Promise<Response>>(), drugs: vi.fn<() => Promise<Response>>(), time: () => Date.now() }
+const server = { says: vi.fn<typeof fetch>(), series: vi.fn<() => Promise<Response>>(), drugs: vi.fn<() => Promise<Response>>(), bills: vi.fn<() => Promise<Response>>(), time: () => start }
 
-/** The clock of this device is this much ahead of the real one. */
+/** The time stands still in all that the page shows and the tests expect, or a minute could pass between the two. Not near the end of a minute, as the page counts on by itself. */
+const start = Date.UTC(2026, 11, 24, 7, 5, 10)
+/** The clock of this device is this much ahead of the server. */
 let ahead = 0
 beforeEach(() => {
   localStorage.clear()
@@ -35,16 +38,15 @@ beforeEach(() => {
     // Only what changed is asked for in sale-pull.test.ts. Here all of it comes each time.
     if (url === '/api/sale-set/changes') return Promise.resolve(new Response('{}', { status: 422 }))
     if (url === '/api/bill-series') return server.series()
+    if (url.startsWith('/api/bills?')) return server.bills()
     return url.startsWith('/api/sale-set/drugs') ? server.drugs() : server.says(url, init)
   }) as typeof fetch)
   server.says.mockReset().mockImplementation(async () => said())
   // With numbers for bills, or nothing can be sold on.
   server.series.mockReset().mockImplementation(async () => new Response(JSON.stringify({ shopId: 1, deviceId: file.set.deviceId, series: 'A', isLast: true })))
   server.drugs.mockReset().mockImplementation(async () => new Response(JSON.stringify(drugSet({ deviceId: file.set.deviceId }))))
-  const real = Date.now
   ahead = 0
-  vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead)
-  server.time = real
+  vi.spyOn(Date, 'now').mockImplementation(() => start + ahead)
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
@@ -429,6 +431,190 @@ test('OFF-01/S141 OFF-01/S142 an old page with something in the cart asks before
   reload.mockImplementation(() => { expect(leaves()).toBe(true) }) // Somebody said so already.
   await click(button('ทิ้งของในตะกร้าแล้วโหลดใหม่')!)
   expect(reload).toHaveBeenCalledTimes(2)
+})
+
+/** The line over the page. */
+const line = () => [...document.querySelectorAll('[data-slot=till-status] > p > span')].map((part) => part.textContent).join(' · ')
+/** What stopped the last bill, as it is in the store of this device. Each time counts, also when it is the same again. */
+let times = 0
+const because = (db: ReturnType<typeof openStore>['db'], is: string | null) => act(async () => { await db.table('server').put({ key: 'trouble', because: is, times: ++times }); await settled() })
+test('OFF-01/S213 OFF-01/S216 one line says that the server is there and how old the data is, and is the only place that says that it is away', async () => {
+  const persist = vi.fn(async () => true)
+  vi.stubGlobal('navigator', { storage: { persist } })
+  const show = await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  await shows(() => expect([line(), titles()]).toEqual([`ต่อเซิร์ฟเวอร์ได้ · ข้อมูลขายล่าสุด ${clockAt(0)}`, '']))
+  for (const says of [down, async () => new Response('<html>', { status: 502 })]) {
+    server.says.mockImplementation(says)
+    await pass(every)
+    await shows(() => expect(titles()).toBe('เน็ตหลุด ขายต่อได้'))
+    expect(line()).toMatch(/^เน็ตหลุด ขายต่อได้ · ข้อมูลขายล่าสุด .* · ติดต่อเซิร์ฟเวอร์ไม่ได้มา ไม่ถึง 1 นาที/)
+    expect([text().split('ติดต่อเซิร์ฟเวอร์ไม่ได้มา').length, text().includes('ไม่ใช่เน็ตหลุด'), canSell()]).toEqual([2, false, true])
+    server.says.mockImplementation(async () => said())
+    await pass(every)
+    await shows(() => expect(line()).toContain('ต่อเซิร์ฟเวอร์ได้'))
+  }
+  await show(null)
+  persist.mockResolvedValue(false)
+  await show(page())
+  await shows(() => expect(line()).toContain('เบราว์เซอร์นี้ไม่รับปากว่าจะเก็บข้อมูลไว้ถาวร'))
+  // Apart from what a narrow page cuts.
+  expect([...document.querySelectorAll('.truncate, [class*=line-clamp]')].some((its) => its.textContent.includes('ไม่รับปาก'))).toBe(false)
+})
+const away = /^เน็ตหลุด ขายต่อได้ · /, there = /^ต่อเซิร์ฟเวอร์ได้ · /
+/** A page that sells, with a bill that waits, and the store of this device. */
+async function withBill() {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+  await mount(page())
+  await shows(() => { expect(canSell()).toBe(true); expect(line()).toMatch(there) })
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  await act(async () => { await db.table('bills').add(bill(1, 'waiting')); await settled() })
+  return db
+}
+test.each<[string, () => Promise<Response>, string, boolean]>([
+  ['the server failed', async () => new Response(JSON.stringify({ code: 'database_unavailable' }), { status: 503 }), 'ไม่ใช่เน็ตหลุด', false],
+  ['the server was busy', async () => new Response('{}', { status: 429 }), 'เซิร์ฟเวอร์กำลังส่งข้อมูล', false],
+  ['nobody was signed in', refuses('signed_out'), 'เครื่องนี้ไม่ได้เข้าใช้ร้านอยู่', false],
+  ['what came could not be read', async () => said({ products: [{}] }), 'อ่านข้อมูลจากเซิร์ฟเวอร์ไม่ได้', true],
+])('OFF-01/S218 a bill that does not get through for ten seconds says that the server is away, also after %s', async (_, says, words, stays) => {
+  const db = await withBill()
+  server.says.mockImplementation(says)
+  await pass(every)
+  await see(words)
+  expect(line()).toMatch(there)
+  await because(db, 'no_answer')
+  await pass(10_000)
+  expect(line()).toMatch(away)
+  expect([titles().startsWith('เน็ตหลุด ขายต่อได้'), text().includes(words)]).toEqual([true, stays])
+  await because(db, null)
+  await shows(() => { expect(line()).toMatch(there); expect(text()).toContain(words) })
+})
+test('OFF-01/S218 it is away once more while the same bill waits, and what is wrong with the store here is no answer of the server', async () => {
+  const db = await withBill()
+  const isAway = async () => { await because(db, 'no_answer'); await pass(10_000); expect(line()).toMatch(away) }
+  await isAway()
+  await pass(minute)
+  await shows(() => expect(line()).toMatch(there))
+  await isAway()
+  await because(db, 'storage')
+  expect(line()).toMatch(away)
+  await because(db, 'server_error')
+  await shows(() => expect(line()).toMatch(there))
+})
+test('OFF-01/S219 the page finds out within a minute that the server is back, asks once in a minute until then, and the line stays as it is', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+  await mount(page())
+  await shows(() => { expect(canSell()).toBe(true); expect(line()).toMatch(there) })
+  await act(settled)
+  const asked = () => server.says.mock.calls.length
+  const before = asked()
+  await pass(every - 1)
+  expect(asked()).toBe(before)
+  server.says.mockImplementation(down)
+  await pass(1)
+  await shows(() => expect(line()).toMatch(away))
+  const first = asked()
+  for (let i = 1; i <= 8; i++) {
+    await pass(minute)
+    await act(settled)
+    expect(line()).toMatch(away)
+    expect(asked() - first).toBeLessThanOrEqual(i + 1)
+  }
+  expect(asked() - first).toBeGreaterThanOrEqual(7)
+  server.says.mockImplementation(async () => said())
+  await pass(minute)
+  await shows(() => expect(line()).toMatch(there))
+})
+/** The page is opened with two bills that somebody has to look at, while what sends the bills does. Gives how often it tried one. */
+async function withStuck(says: () => Promise<Response>, sends: () => Promise<Response>) {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+  const open = await openedBefore()
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  await db.table('bills').bulkAdd([bill(1, 'stuck', { why: 'server_error' }), bill(2, 'stuck', { why: 'not_kept' })])
+  server.says.mockImplementation(says)
+  server.bills.mockReset().mockImplementation(sends)
+  onTestFinished(keepSending())
+  await open()
+  await act(settled)
+  return () => server.bills.mock.calls.length
+}
+const wrong = async () => new Response(JSON.stringify({ code: 'internal' }), { status: 500 })
+test('OFF-01/S219 bills that are set apart without an answer do not say that the server is there, and one that it takes does', async () => {
+  const sent = await withStuck(down, down)
+  const asked = server.says.mock.calls.length
+  for (let at = 5; at <= 240; at += 5) {
+    await pass(5_000)
+    await act(settled)
+    expect(line(), `${at}`).toMatch(/^เน็ตหลุด/)
+  }
+  expect(sent()).toBe(6) // Three times each, and then they are set apart.
+  expect(server.says.mock.calls.length - asked).toBeGreaterThanOrEqual(3)
+  expect(server.says.mock.calls.length - asked).toBeLessThanOrEqual(5)
+  // Only the bill hears of it.
+  server.says.mockImplementation(() => new Promise(() => {}))
+  server.bills.mockImplementation(async () => new Response(JSON.stringify({ result: 'recorded' })))
+  // In steps, or the store of this device takes too long to answer.
+  for (let at = 0; at <= rest; at += 5_000) { await pass(5_000); await act(settled) }
+  await shows(() => expect(line()).toMatch(there))
+})
+test.each([['the server fails with', wrong], ['nothing answers', down]])('OFF-01/S219 with the net, two bills that %s do not say that it is away, and are still told', async (_, sends) => {
+  const sent = await withStuck(async () => said(), sends)
+  for (let at = 5; at <= 120; at += 5) {
+    await pass(5_000)
+    await act(settled)
+    expect(line(), `${at}`).toMatch(there)
+  }
+  expect([sent(), text().includes('มีบิล 2 ใบที่ต้องให้คนดู')]).toEqual([6, true])
+})
+test('OFF-01/S118 that there is no data of drugs is told until there is some, whoever hears of the server first', async () => {
+  const none = 'เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้'
+  server.drugs.mockImplementation(down)
+  const open = await openedBefore()
+  await open()
+  await see('ใช่ไหม')
+  await click(button('ใช่ เปิดหน้าขาย')!)
+  await see(none)
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  await because(db, 'no_answer')
+  await because(db, null)
+  await shows(() => expect(line()).toMatch(there))
+  expect(text()).toContain(none)
+  let come!: (its: Response) => void
+  server.drugs.mockImplementation(() => new Promise((done) => { come = done }))
+  server.says.mockImplementation(async () => said())
+  await pass(every)
+  await shows(() => expect(come).toBeTruthy())
+  expect(text()).toContain(none)
+  await act(async () => { come(new Response(JSON.stringify(drugSet({ deviceId: file.set.deviceId })))); await settled() })
+  await isGone(none)
+})
+test('OFF-01/S214 OFF-01/S215 bills that wait are counted once they waited for a while, apart from those that need somebody, and are not read out', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+  await mount(page())
+  await shows(() => { expect(canSell()).toBe(true); expect(line()).toContain('ต่อเซิร์ฟเวอร์ได้') })
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  const add = (...its: object[]) => act(async () => { await db.table('bills').bulkAdd(its); await settled() })
+  const quiet = line()
+  await add(bill(1, 'waiting'))
+  await because(db, 'no_answer')
+  await pass(9_999)
+  expect(line()).toBe(quiet)
+  await pass(1)
+  expect(line()).toMatch(/^เน็ตหลุด ขายต่อได้ · รอส่ง 1 บิล · /)
+  const said1 = titles()
+  await add(bill(2, 'waiting'), bill(3, 'stuck', { why: 'not_kept' }))
+  await see('รอส่ง 2 บิล')
+  expect([said1, titles()]).toEqual(['เน็ตหลุด ขายต่อได้', 'เน็ตหลุด ขายต่อได้ · มีบิล 1 ใบที่ต้องให้คนดู'])
+  // One got through, which the data to sell with does not know.
+  await act(async () => { await db.table('bills').update('1', { state: 'sent' }); await settled() })
+  await because(db, null)
+  await shows(() => expect(line()).toMatch(/^ต่อเซิร์ฟเวอร์ได้ · รอส่ง 1 บิล · /))
+  await act(async () => { await db.table('bills').update('2', { state: 'sent' }); await settled() })
+  await shows(() => expect(line()).toBe(quiet))
 })
 
 const bill = (seq: number, state: string, more = {}) => { const no = `RX-2569-12-A-00000${seq}`; return { id: `${seq}`, shopId: 1, deviceId: file.set.deviceId, series: 'A', seq, no, state, content: { no, total: 0, lines: [{}] }, took: [], sentAt: null, ...more } }

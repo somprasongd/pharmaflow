@@ -1,5 +1,6 @@
-import type { KeptSet, Problem } from '@/api/api.gen.schemas'
-import { getDrugSet, getGetSaleSetChangesUrl, getSaleSet } from '@/api/sale'
+import type { Problem } from '@/api/api.gen.schemas'
+import { getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl } from '@/api/sale'
+import { askServer, json } from './ask'
 import type { SavedDrugs } from './drug-store'
 import { forgetter, owed, readMark } from './forget'
 import { tillIn, timed, type SaleSet } from './sale-data'
@@ -24,23 +25,10 @@ const apart = 60_000
 /** For one answer, all of it, also over a slow net. */
 const patience = 3 * 60_000
 
-/** no_answer: nothing came, or not in time. busy: the server is answering this device already, as for another tab. server_error: it said that
- *  something is wrong with it, or what came is not from this program. */
+/** no_answer: nothing came, or not in time, or a proxy says that the server is away. busy: the server is answering this device already, as for
+ *  another tab. server_error: it said that something is wrong with it, or what came is not from this program. */
 export interface NoData { is: 'no_answer' | 'signed_out' | 'busy' | 'server_error' }
 const noData = (status: number): NoData => ({ is: status === 401 ? 'signed_out' : status === 429 ? 'busy' : status ? 'server_error' : 'no_answer' })
-/** In place of an answer, when there is none that can be read. */
-export const unread = (e: unknown) => {
-  const { name } = e as { name?: unknown }
-  return { status: name === 'SyntaxError' ? 500 : 0, data: null } as const
-}
-
-/** What changed. An answer that is not from this program, as from something in between, keeps its status when that says that it does not take what
- *  was sent. The function of the API would lose it. */
-async function getChanges(kept: KeptSet, options: RequestInit) {
-  const answer = await fetch(getGetSaleSetChangesUrl(), { ...options, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(kept) })
-  const [{ status }, text] = [answer, await answer.text()]
-  try { return { status, data: JSON.parse(text) as unknown } } catch { return { status: status >= 400 && status < 500 && status !== 401 && status !== 429 ? status : 500, data: null } }
-}
 
 export interface Held {
   /** All of it, as it was read last. It stays when the store cannot be read any more, as on a full disk. Null: there is nothing to sell from. */
@@ -60,7 +48,8 @@ let keepers = 0
 export const keeping = () => keepers
 
 /** For as long as a page needs the data. tell: everything that is known, whenever something of it changed. shopId: of whoever is
- *  signed in. For another shop stop this and begin anew. hear: a time that the server has just said, for the clock. within: how long to wait for one answer. Gives what stops it. */
+ *  signed in. For another shop stop this and begin anew. hear: a time that the server has just said, for the clock. within: how long to wait for one answer. Gives what stops it.
+ *  again: ask again, though not before wait is over since the last time. */
 export function keepSaleData({ store, shopId, tell, hear, wait = apart, within = patience }: { store: ReturnType<typeof saleStore>; shopId: number; tell: (held: Held) => void; hear?: (server: number) => void; wait?: number; within?: number }) {
   const stopped = new AbortController()
   const { signal } = stopped
@@ -113,7 +102,7 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     askedAt = performance.now()
     const had = isUnknown || isWhole || (asked.products?.length ?? 0) > mostKept ? null : asked.products
     const options = { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(within)]) } as const
-    const answer = await (had ? getChanges({ products: had }, options) : getSaleSet(options)).catch(unread)
+    const answer = await (had ? askServer(getGetSaleSetChangesUrl(), { ...options, ...json({ products: had }) }) : askServer(getGetSaleSetUrl(), options))
     if (signal.aborted) return
     const { status } = answer
     // It does not take what this device has. 401 and 429 are the same for all of it.
@@ -133,7 +122,7 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
       const isOther = isUnknown ? !before || !isSame(before, now) : asked.till !== null && !isSame(asked.till, now)
       const done = isOther ? await forget({ gone: isUnknown ? null : asked.till, but: now }) : isRevoked ? await store.belongTo(null, null) : null
       // After that, as the time goes with what is cleared.
-      if (now && !signal.aborted) hear?.((timed({ serverTime: (answer.data as unknown as SaleSet).serverTime }) as { serverTime: number }).serverTime)
+      if (now && !signal.aborted) hear?.((timed({ serverTime: (answer.data as SaleSet).serverTime }) as { serverTime: number }).serverTime)
       if (isRevoked) {
         // Somebody signed in as another device since.
         if (done?.is === 'refused') return isAgain ? say({ pull: done }) : pull({ isAgain: true })
@@ -157,12 +146,16 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
 
   /** The data of drugs, unless it could not be asked for just now, or something came between. */
   async function pullDrugs(isAgain = false): Promise<void> {
-    if (['no_answer', 'signed_out', 'busy', 'server_error', 'revoked'].includes(held.pull?.is ?? 'no_answer')) return
+    if (['no_answer', 'signed_out', 'busy', 'server_error', 'revoked'].includes(held.pull?.is ?? 'no_answer')) {
+      // Told until there are some, and not only until somebody hears of the server again.
+      if (held.set && !held.set.drugs && !held.drugPull) say({ drugPull: { is: 'no_answer' } })
+      return
+    }
     const asked = await store.drugs.asking()
     if ('is' in asked) return say({ drugPull: asked })
     waiting = new AbortController()
     if (signal.aborted || isWanted) return
-    const answer = await getDrugSet(asked.version === null ? undefined : { have: asked.version }, { cache: 'no-store', signal: AbortSignal.any([signal, waiting.signal, AbortSignal.timeout(within)]) }).catch(unread)
+    const answer = await askServer(getGetDrugSetUrl(asked.version === null ? undefined : { have: asked.version }), { cache: 'no-store', signal: AbortSignal.any([signal, waiting.signal, AbortSignal.timeout(within)]) })
     if (signal.aborted || (!answer.status && isWanted)) return
     // The set to sell with is what tells whose browser this is.
     if (answer.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked') return pull()
@@ -209,5 +202,6 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     else if (held.set && isBarred(held.set)) drop()
   }, { signal })
   void Promise.resolve(navigator.storage?.persist?.()).then((is = false) => say({ isLasting: is }), () => say({ isLasting: false }))
-  return () => { if (!signal.aborted) keepers--; stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching(); stopSent(); stopOut() }
+  const stop = () => { if (!signal.aborted) keepers--; stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching(); stopSent(); stopOut() }
+  return Object.assign(stop, { again: back })
 }

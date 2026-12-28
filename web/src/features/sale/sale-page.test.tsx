@@ -72,8 +72,21 @@ test('POS-01/S21 3* counts for the next scan or choice, and the page says how ma
   expect(text()).toContain('ยังไม่ได้ใส่ เพราะอ่านจำนวนหน้า * ไม่ได้')
 })
 
+test('POS-02/S133 what is surely no drug has no strength that nobody knows, and all else has', async () => {
+  const kinds = [{}, { kind: 'supplement', hasIngredient: false }, { kind: 'supplement', hasIngredient: null }, { hasIngredient: true }, { kind: 'drug', legalClass: 'general' }, { kind: 'herbal' }, { kind: null }, { kind: 'new_kind' }, { needsPharmacist: true }, { namedLikeDrug: true }] as const
+  await mount(page({ set: setOf(kinds.map((more, i) => ({ ...thing(i + 1, `Demo Item ${i + 1} (สมมติ)`, { strengthText: null }), product: { ...goods[0]!.product, ...more } })), kinds.map((_, i) => lot(i + 1, i + 1))) }))
+  const unknown = 'ความแรงไม่ทราบ'
+  for (const [i] of kinds.entries()) {
+    await choose(search(), `Demo Item ${i + 1}`)
+    expect(options()[0]!.textContent.includes(unknown), `${i}`).toBe(i > 1)
+  }
+  await choose(search(), '')
+  await scan(codeOf(1))
+  expect([text().includes('Demo Item 1 (สมมติ)'), text().includes(unknown)]).toEqual([true, false])
+})
 test('POS-01/S22 what is found says what is known and what is not', async () => {
-  await mount(page())
+  // Of what is no drug a missing strength is not said (POS-02/S133).
+  await mount(page({ set: setOf(goods.map((each) => (each.id === 2 ? { ...each, product: { ...each.product, kind: 'drug' } } : each))) }))
   const found = async (typed: string) => { await choose(search(), typed); return options().map((each) => each.textContent) }
   const [alpha] = await found('alpha')
   for (const words of ['Demo Alpha (สมมติ) 500 mg', 'รูปแบบยา ยาเม็ด', 'ขายได้ 100 แผง', '45.00 ต่อแผง']) expect(alpha).toContain(words)

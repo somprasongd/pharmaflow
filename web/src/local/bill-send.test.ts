@@ -291,6 +291,19 @@ test('OFF-01/S148 without a right answer nothing is sent for good, it tries agai
   dispatchEvent(new Event('online'))
   await page.shows({ waiting: 0 })
 })
+test('OFF-01/S212 a proxy that says that the server is away is told as no answer, and the bill goes once the server is there', async () => {
+  const page = await ready()
+  await page.sell(1)
+  server.says = async () => new Response('<html>', { status: 502 })
+  page.start()
+  await page.shows({ waiting: 1, because: 'no_answer', needsPeople: false })
+  server.says = async () => answer({ code: 'database_unavailable' }, 503)
+  await later()
+  await page.shows({ waiting: 1, because: 'server_error' })
+  server.says = undefined
+  await later()
+  await page.shows({ waiting: 0, because: null })
+})
 test('OFF-01/S148 the net that comes back while the last answer is still waited for counts too', async () => {
   const page = await ready()
   await page.sell(1)

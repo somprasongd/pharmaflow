@@ -52,8 +52,8 @@ export function openBills() {
   let brought: { till: Here; isDone: boolean; done: Promise<void> } | null = null
   /** Those of a closed page that are told after the one that is told now. */
   let untold: SoldCart[] = []
-  /** The cart with this id has goods in it that this bill sold before. */
-  let follows: { id: string; bill: KeptBill } | null = null
+  /** The cart with this id has goods in it that this bill sold before. word: says so once the page was closed, until the last of them is out. */
+  let follows: { id: string; bill: KeptBill; word?: Unsaid } | null = null
   const inBoth = ({ lines }: Cart) => { const all = follows?.bill.content.lines; return lines.filter((l) => all?.some(({ product }) => product === l.productId)).map((l) => l.productId) }
   let leftOut: LeftOut | null = null
   /** How often the data of this device went from this browser. */
@@ -85,9 +85,11 @@ export function openBills() {
       const { cart, names } = back.open
       its = { ...mine.till, cart, names }
       if (open!.isUnsure) unsure.add(cart.id)
-      if (open!.after) follows = { id: cart.id, bill: open!.after }
+      // Not that of a cart that went with another installation.
+      follows = open!.after && { id: cart.id, bill: open!.after }
       const again = follows ? inBoth(cart) : []
-      unsaid = { id: cart.id, ...(open!.isUnsure ? words.unsure : again.length ? words.partly(follows!.bill.no, again.map((id) => names.get(id) ?? '')) : words.unsold) }
+      if (follows && again.length) follows.word = words.partly(follows.bill.no, again.map((id) => names.get(id) ?? ''))
+      unsaid = open!.isUnsure || !follows?.word ? { id: cart.id, ...(open!.isUnsure ? words.unsure : words.unsold) } : null
     }
     if (back?.missing.length || back?.isDiscountGone || others) leftOut = { missing: back?.missing ?? [], isDiscountGone: !!back?.isDiscountGone, others }
     untold = all
@@ -124,23 +126,20 @@ export function openBills() {
      *  isUnsure: the same for whether nobody knows that those were not sold. */
     keep({ shopId, deviceId, installation, deviceAddedAt }: Here, { cart, names }: OpenBill) {
       const here = { shopId, deviceId, installation, deviceAddedAt }
-      const before = now()
+      const [before, followed] = [now(), follows]
       // With the last of it out, what comes next is for somebody else.
       if (!cart.lines.length) {
         emptied = cart.id
         if (unsaid?.id === cart.id) unsaid = null
       }
-      if (follows?.id === cart.id && !inBoth(cart).length) {
-        follows = null
-        if (unsaid?.id === cart.id) unsaid = null
-      }
+      if (follows?.id === cart.id && !inBoth(cart).length) follows = null
       const went = its && !isSameHere(its, here) ? left(its) : lost
       if (went.lines) gone = went
       its = cart.lines.length && !sold.has(cart.id) && !forgotten.has(cart.id) ? { ...here, cart, names } : null
       lost = none
-      if (cart.lines.length && last?.how === 'otherwise' && cart.id !== last.bill.id) follows = { id: cart.id, bill: last.bill }
+      if (cart.lines.length && last?.how === 'otherwise' && cart.id !== last.bill.id && (follows?.id !== cart.id || follows.bill.id !== last.bill.id)) follows = { id: cart.id, bill: last.bill }
       if (brought && !sold.has(cart.id) && !forgotten.has(cart.id)) disk.keep(here, { cart, names }, follows?.id === cart.id && inBoth(cart).length ? follows.bill.id : undefined)
-      if (now() !== before || went.lines) tell()
+      if (now() !== before || went.lines || follows !== followed) tell()
       return went
     },
     /** null: there is none of this shop and this device. wrong: where it cannot be read. */
@@ -162,6 +161,8 @@ export function openBills() {
     seeGone() { gone = null; lost = none; tell() },
     /** Nobody knows whether what is in the cart was sold. */
     isOpenUnsure: () => !!its && left(its).isUnsure,
+    /** The goods in the cart go on as another bill, as nobody can read the one with this number. */
+    renumber(id: string, next: string) { if (follows?.id === id) follows = { ...follows, id: next } },
     /** The data of a device goes from this browser (forget.ts), and with it what is here of that device. */
     forget(mark: Mark) {
       if (brought && goesWith(mark, brought.till)) { forgets++; leftOut = null }
@@ -196,14 +197,17 @@ export function openBills() {
         tell()
       }
     },
-    /** Somebody sees that the page to pay on is gone, and it never said how it ended. When it still says sold, that counts. */
-    comeBack() { if (paying) unsure.add(paying.id); paying = null; tell() },
+    /** Somebody sees that the page to pay on is gone, and it never said how it ended. When it still says sold, that counts.
+     *  isUnsold: that page itself says that nothing was sold. */
+    comeBack(isUnsold = false) { if (paying && !isUnsold) unsure.add(paying.id); paying = null; tell() },
     /** No answer came to a payment of this bill, so it may have been sold. */
     doubt(id: string) { unsure.add(id) },
     isUnsure: (id: string) => unsure.has(id),
     /** For a page that is gone. It stays until the bill is paid again, or has nothing in it. */
     leaveWord(id: string, { kind, title, text }: Unsaid) { if (forgotten.has(id) || emptied === id) return; unsaid = { id, kind, title, text }; tell() },
     wordOf: (id: string) => (unsaid?.id === id ? unsaid : null),
+    /** Which goods in the cart were sold before. It stays when the bill goes to the payment and comes back. */
+    soldBefore: (id: string) => (follows?.id === id ? (follows.word ?? null) : null),
 
     /** As soon as it is kept, before the payment ends, also when no page is there. It stays until somebody saw it: they have to give the change.
      *  isHere: the page that took the money is still open. */

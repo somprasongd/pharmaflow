@@ -7,7 +7,7 @@ import { bahtOf } from '@/ui/money'
 import { kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
 import { gapWords, nextOfHeld, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
-import { howWords } from './sale-words'
+import { howWords, isNoDrug } from './sale-words'
 
 /** One thing that the panel says. count: how many gates it stands for. finding: what it is about, when a gate found it. */
 export interface Item { group: Group; title: string; lines: string[]; next: string; who: string; count: number; finding?: Finding }
@@ -56,8 +56,13 @@ const unitNameIn = (cart: Cart, productId: number, unitId: number) => cart.seen.
 export const inHandOf = ({ cart, inHand }: CheckedCart, productName: Names['productName']) => inHand.map(({ productId }) =>
   `${productName(productId)} ${cart.lines.filter((l) => l.productId === productId).map((l) => `${l.quantity.toLocaleString('en-US')} ${unitNameIn(cart, productId, l.unitId)}`).join(' และ ')}`)
 
-/** Everything that checkCart found, in one list. The rules decided it all: this only finds words. */
-export function itemsOf({ cart, bill, checked: { findings, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller, inHand }: CheckedCart, { productName, staffName }: Names): Item[] {
+/** What this device cannot know of any bill yet, so nobody who sells can do anything about it: whether a round is open, and costs while it has none
+ *  (the server checks those). It is told again as soon as the device knows. Only these two: what nobody could check of a drug is always told. */
+const isIdle = ({ because, outcome }: Finding, knowsCosts: boolean) => outcome === 'unknown' && (because === 'shift_unknown' || (because === 'cost_unknown' && !knowsCosts))
+
+/** Everything that checkCart found and somebody can do something about, in one list. The rules decided it all: this only finds words. */
+export function itemsOf({ cart, bill, checked: { findings: everything, priced, taken }, stops, listed, changes, raised, wrongLots, isSeller, inHand, knowsCosts }: CheckedCart, { productName, staffName }: Names): Item[] {
+  const findings = everything.filter((f) => !isIdle(f, knowsCosts))
   const unitName = (productId: number, unitId: number) => unitNameIn(cart, productId, unitId)
   const smallest = (productId: number) => cart.seen.find((s) => s.productId === productId)?.units.find((u) => u.factor === 1)?.name ?? 'หน่วยเล็กสุด'
   const nameOfKey = (key: number | null) => productName(cart.lines.find((l) => l.key === key)!.productId)
@@ -147,8 +152,6 @@ const fieldNames: Record<Field, string> = {
   kind: 'ชนิดสินค้า', legalClass: 'ประเภทตามกฎหมาย', isForSale: 'ร้านเปิดขาย', needsPharmacist: 'รอเภสัชกรตรวจ', namedLikeDrug: 'ชื่อ เลขทะเบียน หรือ Barcode ตรงกับฐานยา',
   isInfantFormula: 'เป็นนมผงทารก', hasIngredient: 'มีตัวยา', drugBulkPrice: 'ร้านเปิดราคาซื้อมากของยา', drugItemDiscount: 'ร้านเปิดส่วนลดรายการของยา', drugBillDiscount: 'ร้านเปิดส่วนลดท้ายบิลของยา',
 }
-/** Only of what is surely no drug it is not unknown (features/catalog/words.ts). */
-const isNoDrug = ({ kind, needsPharmacist, namedLikeDrug }: Partial<ProductToSell>) => kind !== 'drug' && kinds.some(([code]) => code === kind) && needsPharmacist === false && namedLikeDrug === false
 function valueOf(field: string, value: unknown, product: Partial<ProductToSell>) {
   if (typeof value === 'boolean') return value ? 'ใช่' : 'ไม่ใช่'
   if (typeof value !== 'string') return field === 'legalClass' && isNoDrug(product) ? 'ไม่ระบุ' : UNKNOWN
