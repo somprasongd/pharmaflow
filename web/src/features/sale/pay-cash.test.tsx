@@ -75,6 +75,8 @@ test('PAY-01/S1 PAY-01/S3 scan, F4, Enter and Enter sell one bill for just what 
   await press('Enter')
   await pass(20)
   expect([dialog(), total(), document.activeElement?.getAttribute('role')]).toEqual(['', '0.00', 'combobox'])
+  // The net is away from here on.
+  vi.stubGlobal('fetch', async () => { throw new TypeError('net') })
   await scan(code)
   await press('F4')
   await press('Enter')

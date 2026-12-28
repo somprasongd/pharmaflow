@@ -61,7 +61,7 @@ export function PayDialog({ bill, noBill, busy, isRefused, pay, back }: PayDialo
               {[total, ...likelyAmounts(total)].map((amount) => <Button key={amount} variant="outline" busy={!!busy} onClick={() => give(amount)}>{amount === total ? 'พอดี' : (amount / 100).toLocaleString('en-US')}</Button>)}
             </div>
             <p role="status" className="flex min-h-13 items-end justify-between gap-3">
-              {'wrong' in read ? <span className="font-semibold text-block">{read.wrong}</span> : <><span>เงินทอน</span><span className="font-display text-amount font-semibold tabular-nums">{bahtOf(read.tendered - total)}</span></>}
+              {'wrong' in read ? <span className="text-lg font-semibold">{read.wrong}</span> : <><span>เงินทอน</span><span className="font-display text-amount font-semibold tabular-nums">{bahtOf(read.tendered - total)}</span></>}
             </p>
           </div>
           <DialogFooter>
