@@ -250,6 +250,9 @@ from org.pin_code c where c.staff_id = sqlc.arg(staff) and c.created_at > clock_
 -- name: PinsOf :many
 select p.hash::text as hash, p.hint_salt::bytea as hint_salt, p.hint::smallint as hint from org.pins_of(sqlc.arg(staff)::bigint) p;
 
+-- name: HasPin :one
+select exists (select from org.pins_of(sqlc.arg(staff)::bigint))::boolean;
+
 -- name: PinCodeOf :one
 select c.id::bigint as id, c.hash::text as hash from org.pin_code_of(sqlc.arg(staff)::bigint) c;
 

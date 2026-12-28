@@ -54,6 +54,7 @@ const (
 	ReceiveGoods Right = "receive-goods"
 	PaySuppliers Right = "pay-suppliers"
 	AdjustStock  Right = "adjust-stock"
+	Refund       Right = "refund" // and void a bill, and close what waits about one
 
 	enableUnverified Right = "enable-unverified"          // opens a topic about prices or labels (topics.go)
 	enableClinical   Right = "enable-unverified-clinical" // opens a topic about treatment or tramadol
@@ -82,7 +83,7 @@ var table = []line{
 	{"ข้ามด่านความปลอดภัยและ ขย.", []right{{"override-safety-gate", "", of(Pharmacist), Licensed}}},
 	{"แก้ราคา/ส่วนลดเกินเพดาน", []right{{ExceedDiscount, "", of(Owner, Pharmacist), 0}}},
 	{"ข้ามวงเงินเครดิต", []right{{"exceed-credit-limit", "", of(Owner), 0}}},
-	{"คืนเงิน ยกเลิกบิล", []right{{"refund", "", of(Owner, Pharmacist), 0}}},
+	{"คืนเงิน ยกเลิกบิล", []right{{Refund, "", of(Owner, Pharmacist), 0}}},
 	{"เปิดลิ้นชักโดยไม่ขาย", []right{{"open-drawer", "", of(Owner, Pharmacist), 0}}},
 	{"เห็นยอดที่ควรมีตอนปิดรอบ", []right{{"view-expected-cash", "", of(Owner, Pharmacist), 0}}},
 	{"แก้ทะเบียนสินค้า ที่เก็บ และแผนผังร้าน", []right{{"edit-products", "", of(Owner, Pharmacist), 0}}},

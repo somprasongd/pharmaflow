@@ -46,10 +46,7 @@ var pages = regexp.MustCompile(`^([0-9]{1,16})\.([0-9a-f-]{1,36})$`)
 // queue reads one page of what people have to look at in the shop of who. What who may not see is left out by the database, before
 // anything is counted, sorted or cut into pages, so nothing tells that it is there.
 func (s *Service) queue(ctx context.Context, who viewer, page *string) (out saleapi.BillQueuePage, err error) {
-	ask := saledb.ListQueueParams{Shop: who.Shop, Hidden: []string{}, Most: onPage + 1}
-	if !who.seesCosts {
-		ask.Hidden = append(ask.Hidden, BelowCost)
-	}
+	ask := saledb.ListQueueParams{Shop: who.Shop, Hidden: hiddenFrom(who.seesCosts), Most: onPage + 1}
 	if who.onlyOwn {
 		ask.Seller = &who.Staff
 	}
@@ -73,8 +70,9 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 			last := rows[onPage-1]
 			out.Next = new(fmt.Sprintf("%d.%s", last.Since.Time.UnixMicro(), last.Key))
 		}
-		bills, sents := []int64{}, []int64{}
+		bills, sents, closings := []int64{}, []int64{}, []int64{}
 		for _, row := range rows {
+			closings = append(closings, row.Closing)
 			if row.Bill > 0 {
 				bills = append(bills, row.Bill)
 			} else {
@@ -97,11 +95,15 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 		if err != nil {
 			return err
 		}
+		closed, err := readClosings(ctx, r, closings...)
+		if err != nil {
+			return err
+		}
 
 		type thing struct{ bill, sent int64 }
 		entries := map[thing]*saleapi.BillQueueEntry{}
 		for _, row := range rows {
-			out.Entries = append(out.Entries, saleapi.BillQueueEntry{Ref: fmt.Sprintf("%d.%d.%d", row.Bill, row.Sent, row.Last.Time.UnixMicro()), Since: row.Since.Time,
+			out.Entries = append(out.Entries, saleapi.BillQueueEntry{Ref: seen{row.Key, row.Bill, row.Things}.String(), Since: row.Since.Time, LastClosing: closed[row.Closing].answer(),
 				Reasons: []saleapi.BillQueueReason{}, Lines: []saleapi.BillQueueLine{}, Kept: []saleapi.BillQueueKept{}})
 		}
 		for i, row := range rows { // after all of them have their place

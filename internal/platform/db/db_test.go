@@ -196,6 +196,8 @@ var (
 		61: `with picture as (insert into platform.file_object (organization_id, kind, storage_key, mime, size) values (1, 'product_picture', repeat('f', 64), 'image/png', 1) returning id)
 			update catalog.product p set picture_file_id = picture.id from picture where p.id = (select min(id) from catalog.product);`,
 		62: `update catalog.product set picture_to_check = true where picture_file_id is not null;`,
+		63: `select set_config('pf.staff_id', '1', true); insert into sale.queue_closing (shop_id, entry, reason, is_by_party) select 1, entry, 'made up', false from sale.queue_thing limit 1;
+			insert into sale.queue_closed (shop_id, closing_id, check_id, other_id, sent_id) select 1, c.id, t.check_id, t.other_id, t.sent_id from sale.queue_closing c join sale.queue_thing t on t.entry = c.entry;`,
 	}
 )
 
