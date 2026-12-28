@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import pins from '../../../test/cases/sealed-pin.json'
 import { settled, until } from '@/ui/testing'
-import { owed } from './forget'
+import { forgetter, owed } from './forget'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
 import { openStore, versions } from './store'
@@ -271,6 +271,38 @@ test('OFF-01/S222 what has to go and is still here unlocks nothing', async () =>
   localStorage.setItem(owed, JSON.stringify({ gone: { shopId, deviceId }, but: null }))
   expect([await page.unlock(1, right), await page.now(1), await page.asking()]).toEqual([{ is: 'no_data' }, { is: 'no_data' }, null])
 })
+const no = () => { throw new DOMException('', 'QuotaExceededError') }
+test('OFF-01/S244 nor when the browser cannot even keep that it has to go', async () => {
+  const page = await ready()
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: no, removeItem: no })
+  const clear = vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementation(no)
+  const { forget } = forgetter(page.sale)
+  expect(await forget({ gone: { shopId, deviceId }, but: null })).toMatchObject({ is: 'failed' })
+  expect([await page.unlock(1, right), await page.now(1), await page.asking()]).toEqual([{ is: 'no_data' }, { is: 'no_data' }, null])
+  clear.mockRestore()
+  await forget({ gone: { shopId, deviceId }, but: null })
+  expect(await page.rows('unlock')).toEqual([])
+})
+test('OFF-01/S245 a PIN is looked at once more when other data came meanwhile', async () => {
+  const page = await ready()
+  const encrypt = crypto.subtle.encrypt.bind(crypto.subtle)
+  let its = { people: [person(1)] }
+  const seal = vi.spyOn(crypto.subtle, 'encrypt').mockImplementation(async (...all) => { await page.askAnew(); expect(await page.take(data(its), await page.ask())).toBe('kept'); seal.mockImplementation(encrypt); return encrypt(...all) })
+  expect(await page.unlock(1, right)).toMatchObject({ is: 'open' })
+  expect(await page.events()).toHaveLength(1)
+  its = { people: [person(1, { pinCheck: { salt, value: (value + 1) % 256 } })] }
+  seal.mockImplementation(async (...all) => { await page.askAnew(); await page.take(data(its), await page.ask()); return encrypt(...all) })
+  expect(await page.unlock(1, right)).toEqual({ is: 'wrong', left: most - 1 })
+  expect(await page.events()).toHaveLength(1)
+})
+test('OFF-01/S246 it says who could unlock it now, with a name and roles only', async () => {
+  expect(await open().people()).toEqual({ is: 'no_data' })
+  const page = await ready({ people: [person(1, { roles: [role(), role('2026-11-30', 'owner')] }), person(2, { pinCheck: null }), person(3, { roles: [role('2026-11-30')] }), person(4), person(5)] })
+  await page.db.table('unlock').put({ key: 'online 4', online: 4 })
+  expect(await page.people()).toEqual({ is: 'people', people: [1, 5].map((id) => ({ id, name: `คนสมมติ ${id}`, roles: ['assistant'] })) })
+  goOn(7 * day)
+  expect(await page.people()).toEqual({ is: 'expired' })
+})
 
 const server = vi.fn<() => Promise<Response>>()
 function keep() { const stop = keepUnlockData({ opened: openStore({ name: `u${last}` }) }); stops.push(stop); return stop }
@@ -362,6 +394,21 @@ test('OFF-01/S221 what is here stays when nothing right comes, and it does not a
     await asked(2)
     expect((await page.rows('unlock')).find((r) => r.key === 'set'), String(i)).toMatchObject({ set: { people: [{ id: 1 }, { id: 2, name: 'คนสมมติ 2' }] } })
   }
+})
+test('OFF-01/S243 when the net comes back while it still waits for an answer that never comes, it asks again at once', async () => {
+  const page = await ready()
+  byHand()
+  await page.askAnew()
+  const held: (() => void)[] = []
+  server.mockImplementationOnce(() => new Promise((_, fail) => { held.push(() => fail(new TypeError('net'))) }))
+  keep()
+  dispatchEvent(new Event('online')) // it did not come in a test before this one
+  await asked(1)
+  dispatchEvent(new Event('online'))
+  await settled()
+  held[0]!()
+  await asked(2)
+  await until(async () => expect(await page.asking()).toBeNull())
 })
 test('OFF-01/S237 what a page of before kept is still there, and unlocking goes on from its numbers', async () => {
   const old = openStore({ name: `u${last}`, versions: versions.slice(0, -1) })

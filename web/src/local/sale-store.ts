@@ -1,6 +1,7 @@
 import { isOf, soldFrom, type KeptBill } from './bill'
 import { forgetTime } from './clock'
 import { drugStore } from './drug-store'
+import { dropSeals, eventsOf } from './event'
 import { formKey, isSame, readChange, readSent, tillIn, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
 import { isSameHere, noteOut, noteServer, originOf, originTables, type Here } from './origin'
 import type { Failed, Store } from './store'
@@ -35,14 +36,15 @@ export function saleStore({ db, inOne, watch }: Store) {
   /** Only these: a bill that was not sent is in another table. carts: what is being sold (cart-store.ts). unlock: what it is unlocked with (unlock-store.ts). */
   const mine = [rows, products, lots, db.table('drugs'), db.table('carts'), db.table('unlock')]
   /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
-  const clearOthers = (set: SetInfo) => Promise.all(['carts', 'unlock'].map((its) => db.table<Here>(its).filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete()))
+  const clearOthers = (set: SetInfo) => Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), ...['carts', 'unlock'].map((its) => db.table<Here>(its).filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete())])
   const bills = db.table<KeptBill, string>('bills')
   const origin = originTables(db)
-  const withBills = [...mine, bills, origin.server]
+  const withEvents = [...mine, eventsOf(db)]
+  const withBills = [...withEvents, bills, origin.server]
   const till = () => rows.get('till') as Promise<TillRow | undefined>
   const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
   const first = async () => ((await rows.get('first')) as FirstRow | undefined)?.mark ?? null
-  const clear = () => Promise.all(mine.map((each) => each.clear()))
+  const clear = () => Promise.all([dropSeals(db), ...mine.map((each) => each.clear())])
   const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet, wholeAt: number | undefined) =>
     rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, shop, products: ofProducts, lots: ofLots, mark: Math.random(), wholeAt })
   /** What the server gave now is without what these took. So it is also when their lots did not come, as they are the same there. */
@@ -58,7 +60,7 @@ export function saleStore({ db, inOne, watch }: Store) {
   /** Whose browser this is now. For another shop or device, or null as when it was revoked, the data goes, and the time with it, and what
    *  still comes for the one before is not kept. was: whose it was when the server was asked, and first is of then too (Asked). Nothing is done
    *  when that is not so any more. isOwed: whether it still has to be done, asked when it is its turn. */
-  const belongTo = (who: Till | null, was?: Till | null, { first: before, isOwed }: { first?: number | null | undefined; isOwed?: () => boolean } = {}) => inOne('rw', mine, async (): Promise<Saved> => {
+  const belongTo = (who: Till | null, was?: Till | null, { first: before, isOwed }: { first?: number | null | undefined; isOwed?: () => boolean } = {}) => inOne('rw', withEvents, async (): Promise<Saved> => {
     const now = await till()
     if ((now && isSame(now, who)) || isOwed?.() === false) return { is: 'saved' }
     if (was !== undefined && !isSame(now, was)) return refused('other_till')
