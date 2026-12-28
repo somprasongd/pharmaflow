@@ -176,6 +176,73 @@ func TestPictureThroughTheServer(t *testing.T) {
 	}
 }
 
+func TestSentPictureThroughTheServer(t *testing.T) {
+	f := withLogos(t)
+	if status, text := f.send(t, f.as(boss), http.MethodPost, "/api/products", madeUpDrug); status != http.StatusCreated {
+		t.Fatal(status, text)
+	}
+	small := flat(t, 20, 20)
+	const event = "00000000-0000-4000-8000-00000000000"
+	send := func(from *client, event, kind, content string) (int, string) {
+		t.Helper()
+		return f.sendAs(t, from, http.MethodPost, "/api/products/1/picture/send?event="+event, kind, content)
+	}
+	for name, c := range map[string]struct {
+		from                 *client
+		event, kind, content string
+		status               int
+		says                 string
+	}{
+		"neither right": {f.as(bookkeeper), event + "1", "image/png", small, 403, "forbidden"},
+		"a locked till": {f.as(0), event + "1", "image/png", small, 401, "locked"},
+		"no event":      {f.as(helper), "", "image/png", small, 400, "bad_request"},
+		"no such event": {f.as(helper), "made-up", "image/png", small, 400, "bad_request"},
+		"a PDF":         {f.as(helper), event + "1", "application/pdf", string(madeUpPDF), 415, "not_this_type"},
+		"a large one":   {f.as(helper), event + "1", "image/png", noise(t, 700, 600), 422, "1 MB"},
+	} {
+		if status, text := send(c.from, c.event, c.kind, c.content); status != c.status || !strings.Contains(text, c.says) {
+			t.Errorf("PRD-01/S79 PRD-01/S81 PRD-01/S87 %s: %d %s", name, status, text)
+		}
+	}
+	for n := range 2 { // each is another picture
+		for range 2 { // sent again with what nobody reads
+			status, text := send(f.as(helper), event+fmt.Sprint(n), "image/png", flat(t, 20+n, 20))
+			if want := fmt.Sprintf(`{"pictureId":%d,"isWaiting":true}`, n+1); status != http.StatusOK || strings.TrimSpace(text) != want {
+				t.Fatalf("PRD-01/S78 PRD-01/S81 %d %s, want %s", status, text, want)
+			}
+		}
+	}
+	opens := func(want string) {
+		t.Helper()
+		got := ""
+		for _, from := range []*client{f.as(helper), f.as(boss), f.as(bookkeeper)} {
+			status, _, _ := f.ask(t, from, http.MethodGet, files.ProductPicture, 2)
+			got += fmt.Sprint(status, " ")
+		}
+		if got != want {
+			t.Errorf("PRD-01/S78 PRD-01/S82 who sent it, who may take it and somebody else get %s, want %s", got, want)
+		}
+	}
+	opens("200 200 404 ")
+	decide := func(from *client) (int, string) {
+		t.Helper()
+		return f.send(t, from, http.MethodPost, "/api/products/1/picture/decide", `{"isTaken":true,"waitingPictureId":2,"pictureId":0,"version":1}`)
+	}
+	if status, text := decide(f.as(helper)); status != http.StatusForbidden {
+		t.Errorf("PRD-01/S85 %d %s", status, text)
+	}
+	if err := f.shelf.Compare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, f.db.Owner, "select files * 1000 + loose * 100 + let_go * 10 + missing from platform.file_check"); n != 2110 {
+		t.Errorf("PRD-01/S86 files, without a row, let go, missing: %04d, want 2110", n)
+	}
+	if status, text := decide(f.as(boss)); status != http.StatusNoContent {
+		t.Errorf("PRD-01/S82 %d %s", status, text)
+	}
+	opens("200 200 200 ")
+}
+
 // A bill of a till that had no network comes in after somebody changed the picture of what it sold.
 func TestPictureAfterASale(t *testing.T) {
 	f := withLogos(t)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
@@ -31,6 +32,7 @@ func (l uploadAPI) Register(r fiber.Router) {
 	r.Post("/api/shop/logo/change", func(c fiber.Ctx) error { return l.receive(c, l.logo) })
 	r.Post("/api/unconfirmed/answer/attach", func(c fiber.Ctx) error { return l.receive(c, l.letter) })
 	r.Post("/api/products/:id/picture/change", func(c fiber.Ctx) error { return l.receive(c, l.picture) })
+	r.Post("/api/products/:id/picture/send", func(c fiber.Ctx) error { return l.receive(c, l.sentPicture) })
 }
 
 // receive answers with what take says, or with no content when that is nil.
@@ -43,8 +45,8 @@ func (l uploadAPI) receive(c fiber.Ctx, take func(c fiber.Ctx, file io.Reader) (
 		file = arriving{body}
 	}
 	answer, err := take(c, file)
+	readRest(c) // also of a picture that was sent before: nobody looked at it again
 	if err != nil {
-		readRest(c)
 		return err
 	}
 	if answer != nil {
@@ -82,7 +84,16 @@ func (l uploadAPI) picture(c fiber.Ctx, picture io.Reader) (any, error) {
 	return l.goods.ChangePicture(c.Context(), org.CallerOf(c.Context()).Actor, l.shelf, id, seen, int32(version), picture)
 }
 
-// readRest throws away what is left of a refused file, no more than the size of a whole one and only until the read
+func (l uploadAPI) sentPicture(c fiber.Ctx, picture io.Reader) (any, error) {
+	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	var event pgtype.UUID
+	if err != nil || event.Scan(c.Query("event")) != nil {
+		return nil, errMalformed
+	}
+	return l.goods.SendPicture(c.Context(), org.CallerOf(c.Context()), l.shelf, id, event, picture)
+}
+
+// readRest throws away what is left of a file that was refused or not needed, no more than the size of a whole one and only until the read
 // deadline. A browser that is still sending when the line closes shows that there is no connection, and not our answer.
 func readRest(c fiber.Ctx) {
 	if body := c.Request().BodyStream(); body != nil {
