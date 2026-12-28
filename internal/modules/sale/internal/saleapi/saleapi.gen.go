@@ -245,9 +245,12 @@ type BillQueueReason struct {
 
 // BillSeries defines model for BillSeries.
 type BillSeries struct {
-	DeviceId int64  `json:"deviceId"`
-	Series   string `json:"series"`
-	ShopId   int64  `json:"shopId"`
+	DeviceId int64 `json:"deviceId"`
+
+	// IsLast This device got no other series after this one. False: another store was this device since, and people have to look at each new bill of this series. So the store makes a new key and asks with held null, for the bills that it makes from then on
+	IsLast bool   `json:"isLast"`
+	Series string `json:"series"`
+	ShopId int64  `json:"shopId"`
 }
 
 // BillSeriesAsked defines model for BillSeriesAsked.

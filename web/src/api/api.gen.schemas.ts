@@ -354,6 +354,8 @@ export interface BillSeries {
   shopId: number;
   deviceId: number;
   series: string;
+  /** This device got no other series after this one. False: another store was this device since, and people have to look at each new bill of this series. So the store makes a new key and asks with held null, for the bills that it makes from then on */
+  isLast: boolean;
 }
 
 export interface BillQueueReason {

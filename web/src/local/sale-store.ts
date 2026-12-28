@@ -1,5 +1,4 @@
-import Dexie from 'dexie'
-import { soldFrom, type KeptBill, type LastNumber } from './bill'
+import { soldFrom, type KeptBill } from './bill'
 import { drugStore } from './drug-store'
 import { formKey, readChange, readSent, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
 import type { Failed, Store } from './store'
@@ -16,8 +15,7 @@ type Lot = SaleSet['lots'][number]
 /** With how many there have to be, so that half of it is never taken for all. mark: another one each time that something is kept. wholeAt:
  *  the serverTime of the last set that came whole. A page from before 28 Dec 2026 keeps neither, and then the next one comes whole. */
 type InfoRow = SetInfo & { key: typeof formKey; products: number; lots: number; mark?: number; wholeAt?: number }
-/** last: the number that was given last (bill-store.ts). It goes with the row, so whoever is this device again has to ask the server. */
-export type TillRow = Till & { key: 'till'; last?: LastNumber }
+export type TillRow = Till & { key: 'till' }
 type Point = Pick<InfoRow, 'epoch' | 'position' | 'serverTime' | 'mark'>
 /** What was here when the server was asked. sent: bills that it had by then, so what it answers is without what they took. products: what to
  *  ask with for only what changed, as the server gave it. Null: there is no whole set here. sinceWhole: how long after the last whole one,
@@ -28,7 +26,7 @@ export const isSame = (a: Till | undefined | null, b: Till | undefined | null) =
 const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime && a.mark === b.mark
 const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Saved => ({ is: 'refused', because })
 
-export function saleStore({ db, inOne, onLetGo }: Store) {
+export function saleStore({ db, inOne, watch }: Store) {
   const [rows, products, lots] = [db.table<InfoRow | TillRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
   /** Only these: a bill that was not sent is in another table. */
   const mine = [rows, products, lots, db.table('drugs')]
@@ -129,15 +127,8 @@ export function saleStore({ db, inOne, onLetGo }: Store) {
       return { is: 'ready', ...kept, lots: kept.lots.map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) })) }
     }),
 
-    /** Tells once at the beginning, and whenever a tab kept, changed or cleared the set or the drugs, or a newer page took the store. Then read again. */
-    watch(tell: () => void) {
-      // Not liveQuery: that one hears nothing more when the store could not be opened at first.
-      const hear = (parts: object) => { if (Object.keys(parts).some((part) => part === 'all' || ['sale', 'drugs'].some((its) => part.startsWith(`idb://${db.name}/${its}/`)))) tell() }
-      Dexie.on('storagemutated', hear)
-      queueMicrotask(tell)
-      const stop = onLetGo(tell)
-      return () => { Dexie.on('storagemutated').unsubscribe(hear); stop() }
-    },
+    /** Whenever the set, the drugs or, with the last number, the lots are not the same any more (store.ts). */
+    watch: (tell: () => void) => watch(['sale', 'drugs', 'numbers'], tell),
   }
 }
 

@@ -8,13 +8,15 @@ import { addProduct, newCart, pickLots, setAnswer, setBillDiscount, setBoxDay, s
 import { checkCart, type CheckedCart } from './cart-check'
 import { onDay, type ProductInShop, type SaleChange, type SaleSet } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
-import { openStore } from './store'
+import { seriesStore, type AskedSeries } from './series-store'
+import { openStore, versions } from './store'
 
 // Every name and number here is made up.
 const day = 86_400_000
 const noon = Date.parse('2026-12-01T10:15:00+07:00')
 const here = { shopId: 1, deviceId: 7 }
 const code = 'A'
+const me = { shopId: here.shopId, code }
 const price = (satang: number) => ({ kind: 'retail' as const, minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0 })
 const unit = (id: number, name: string, factor: number, satang: number) => ({ id, name, factor, retiredAt: null, barcodes: [], prices: [price(satang)] })
 const none = { nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [], timesSold: null }
@@ -34,7 +36,7 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0
 let last = 0
 function open(name = `b${++last}`) {
   const opened = openStore({ name })
-  const [sale, bills] = [saleStore(opened), billStore(opened)]
+  const [sale, bills, series] = [saleStore(opened), billStore(opened), seriesStore(opened)]
   const ask = async () => (await sale.asking()) as Asked
   const take = async (more: Partial<SaleSet> = {}, asked?: Asked) => {
     const its = set(more)
@@ -45,16 +47,19 @@ function open(name = `b${++last}`) {
     const its = set()
     return sale.change({ ...its, position: 6, products: [], lots: [], goneProducts: [], productCount: its.products.length, lotCount: its.lots.length, ...more }, asked ?? await ask())
   }
-  const kept = async (shopId = 1) => { const is = await sale.read({ shopId }); if (is.is !== 'ready') throw new Error(is.is); return is }
+  const kept = async (shopId = 1) => { const is = await sale.read({ shopId }); if (is.is !== 'ready') throw new Error(JSON.stringify(is)); return is }
   const left = async (shopId = 1) => (await kept(shopId)).lots.map((l) => l.sellable)
   const dump = async () => JSON.stringify(await Promise.all(opened.db.tables.map((t) => t.toArray())))
-  return { name, db: opened.db, sale, bills, ask, take, change, kept, left, dump }
+  const askSeries = async (who = me) => { const is = await series.asking(who); if (is.is !== 'asking') throw new Error(JSON.stringify(is)); return is }
+  /** As the server answers: to what is asked now, unless asked says to what. */
+  const give = async (its: string, more = {}, asked?: AskedSeries, who = me) => series.take({ ...here, series: its, isLast: true, ...more }, asked ?? await askSeries(who), who)
+  return { name, db: opened.db, sale, bills, series, askSeries, give, ask, take, change, kept, left, dump }
 }
 type Page = ReturnType<typeof open>
 async function ready() {
   const page = open()
   await page.take()
-  expect(await page.bills.learn({ ...here, code }, { seq: 0, no: null })).toEqual({ is: 'known' })
+  expect(await page.give('A')).toEqual({ is: 'taken', series: 'A' })
   return page
 }
 
@@ -67,13 +72,13 @@ async function ready2pay(page: Page, event: number, fill = things(1), at = noon)
   const cart = fill(newCart(uuid(event), around), around)
   const { checked: { seal } } = checkCart(cart, around)
   const checked = checkCart(cart, around, [{ seal: seal!, staffId: 1, gates: [15] }])
-  return { set: its, around, checked, tendered: checked.checked.priced?.totalSatang ?? 0 }
+  return { set: its, code, around, checked, tendered: checked.checked.priced?.totalSatang ?? 0 }
 }
 const sell = async (page: Page, event: number, fill = things(1), at = noon) => page.bills.sell(await ready2pay(page, event, fill, at))
 const soldBill = async (...of: Parameters<typeof sell>) => { const is = await sell(...of); if (is.is !== 'sold') throw new Error(JSON.stringify(is)); return is.bill }
 const list = async (page: Page, who = here) => { const all = await page.bills.list(who); if ('is' in all) throw new Error(all.is); return all }
 const numbers = async (page: Page) => (await list(page)).bills.map((b) => [b.seq, b.no])
-const no = (n: number, period = '2569-12') => `RX-${period}-A-${String(n).padStart(6, '0')}`
+const no = (n: number, period = '2569-12', series = 'A') => `RX-${period}-${series}-${String(n).padStart(6, '0')}`
 afterEach(() => { vi.restoreAllMocks() })
 
 test.each(['add', 'put'] as const)('OFF-01/S90 nothing is left of a sale that fails at %s, and the next one gets its number', async (method) => {
@@ -172,28 +177,173 @@ test('OFF-01/S93 numbers begin anew with the Thai month, go on in a page opened 
   expect(await numbers(page)).toEqual(steps.map(([, want], i) => [i + 1, want]))
 })
 
-test('OFF-01/S94 without the last number of the server nothing is sold, and what is newer here counts', async () => {
+const unknown = { is: 'refused', because: 'number_unknown' }
+const other = { is: 'refused', because: 'other_till' }
+test('OFF-01/S94 without a series nothing is sold, and what cannot be right or is for another device gives none', async () => {
   const page = open()
   await page.take()
-  const unknown = { is: 'refused', because: 'number_unknown' }
+  const before = await page.dump()
+  expect([await sell(page, 1), await page.dump()]).toEqual([unknown, before])
+  const wrong = { is: 'refused', because: 'wrong' }
+  for (const more of [{ series: 'B' }, { series: 'AA' }, { series: 'A1' }, { series: 'A02' }, { series: '' }, { series: 3 }, { isLast: undefined }, { isLast: 'yes' }, { shopId: null }]) expect(await page.give('A', more), JSON.stringify(more)).toEqual(wrong)
+  for (const more of [{ deviceId: 8 }, { shopId: 2 }]) expect(await page.give('A', more)).toEqual(other)
+  for (const sent of [null, 'A', []]) expect(await page.series.take(sent, await page.askSeries(), me)).toEqual(wrong)
   expect(await sell(page, 1)).toEqual(unknown)
-  const who = { ...here, code }
-  for (const said of [{ seq: 3, no: null }, { seq: 0.5, no: no(3) }, { seq: 3, no: 'RX-1' }, { seq: 3, no: 'RX-2569-12-B-000003' }]) expect(await page.bills.learn(who, said), JSON.stringify(said)).toEqual({ is: 'refused', because: 'wrong' })
-  expect(await page.bills.learn({ ...who, deviceId: 8 }, { seq: 0, no: null })).toEqual({ is: 'refused', because: 'other_till' })
-  expect([await sell(page, 1), await numbers(page)]).toEqual([unknown, []])
-  await page.bills.learn(who, { seq: 40, no: no(37) })
-  expect(await soldBill(page, 1)).toMatchObject({ seq: 41, no: no(38) })
-  await page.bills.learn(who, { seq: 40, no: no(37) }) // an answer from before that sale
-  expect(await soldBill(page, 2)).toMatchObject({ seq: 42, no: no(39) })
-  // Another browser may have been this device since.
-  for (const away of [() => page.bills.signedIn(), async () => { await page.sale.belongTo(null); await page.take() }]) {
-    await away()
-    expect(await sell(page, 3)).toEqual(unknown)
+  await page.give('A')
+  expect(await soldBill(page, 1)).toMatchObject({ seq: 1, no: no(1) })
+})
+test('OFF-01/S94 OFF-01/S123 the series is only for its device, also before the set of the other one came, and goes on when that is back', async () => {
+  const page = await ready()
+  await soldBill(page, 1)
+  const as = async (its: string) => page.bills.sell({ ...(await ready2pay(page, 2)), code: its })
+  const before = await page.dump()
+  expect([await as('B'), await page.series.asking({ ...me, code: 'B' }), await page.series.asking({ ...me, shopId: 2 }), await page.dump()]).toEqual([other, { ...(await page.askSeries()), held: null, series: null, isNeeded: true }, { is: 'none' }, before])
+  await page.take({ deviceId: 8 })
+  expect(await as('B')).toEqual(unknown)
+  await page.give('B', { deviceId: 8 }, undefined, { ...me, code: 'B' })
+  expect(await as('B')).toMatchObject({ bill: { deviceId: 8, series: 'B', seq: 1, no: no(1, '2569-12', 'B') } })
+  await page.sale.belongTo(null)
+  await page.take()
+  expect(await soldBill(page, 3)).toMatchObject({ deviceId: 7, series: 'A', seq: 2, no: no(2) })
+})
+
+test('OFF-01/S121 OFF-01/S127 two tabs ask at once with one key, and what they sell has each number once', async () => {
+  const one = open()
+  await one.take()
+  const tabs = [one, open(one.name)] as const
+  const asked = await Promise.all(tabs.map((tab) => tab.askSeries()))
+  expect(asked[0]).toEqual(asked[1])
+  expect(asked[0]).toMatchObject({ held: null, series: null, isNeeded: true, store: expect.stringMatching(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/) })
+  const both = await Promise.all(tabs.map((tab, i) => tab.give('A2', {}, asked[i])))
+  expect(both.map((is) => is.is).toSorted()).toEqual(['refused', 'taken'])
+  await one.give('A2')
+  const events = [1, 2, 3, 4]
+  await Promise.all(events.map(async (n) => soldBill(tabs[n % 2]!, n)))
+  expect((await list(one)).bills.map((b) => [b.series, b.seq, b.no])).toEqual(events.map((n) => ['A2', n, no(n, '2569-12', 'A2')]))
+})
+test('OFF-01/S122 OFF-01/S123 after another browser was this device the next bill is of a new series, and the old one goes on until then', async () => {
+  const one = await ready()
+  const second = open(one.name)
+  for (const n of [1, 2]) await soldBill(one, n)
+  const asked = await one.askSeries()
+  expect(asked).toMatchObject({ held: 'A', series: 'A', isNeeded: false })
+  // Nobody was: all of it stays as it is.
+  const before = await one.dump()
+  expect([await one.give('A'), await one.dump()]).toEqual([{ is: 'taken', series: 'A' }, before])
+  // Two tabs hear at once that somebody was, and once more before the new key got anything.
+  for (const early of [asked, null]) {
+    const its = early ?? await one.askSeries()
+    const both = await Promise.all([one, second].map((tab) => tab.give('A', { isLast: false }, its)))
+    expect(both.map((is) => 'because' in is && is.because).toSorted()).toEqual(['changed', 'replaced'])
+    expect(await one.give('A', {}, its)).toEqual({ is: 'refused', because: 'changed' })
   }
-  await page.bills.learn(who, { seq: 40, no: no(37) }) // two were not sent
-  expect(await soldBill(page, 3)).toMatchObject({ seq: 43, no: no(40) })
-  await page.bills.learn(who, { seq: 50, no: no(47) })
-  expect(await soldBill(page, 4)).toMatchObject({ seq: 51, no: no(48) })
+  const anew = await one.askSeries()
+  expect(await second.askSeries()).toEqual(anew)
+  expect(anew).toMatchObject({ held: null, series: 'A', isNeeded: true })
+  expect(anew.store).not.toBe(asked.store)
+  expect(await soldBill(one, 3)).toMatchObject({ series: 'A', seq: 3, no: no(3) }) // the net is away
+  await one.give('A3')
+  expect(await soldBill(second, 4)).toMatchObject({ series: 'A3', seq: 1, no: no(1, '2569-12', 'A3') })
+  expect((await list(one)).bills.map((b) => [b.series, b.seq])).toEqual([['A', 1], ['A', 2], ['A', 3], ['A3', 1]])
+})
+test('OFF-01/S123 the last number does not come from the bills: it goes on without them, and in a series that is used again', async () => {
+  const page = await ready()
+  for (const n of [1, 2]) await soldBill(page, n)
+  await page.give('A12') // the server was restored, and gave another one
+  expect(await soldBill(page, 3)).toMatchObject({ series: 'A12', seq: 1 })
+  await page.db.table('bills').clear()
+  await page.give('A')
+  expect(await soldBill(page, 4)).toMatchObject({ series: 'A', seq: 3, no: no(3) })
+  await page.give('A12')
+  expect(await soldBill(page, 5)).toMatchObject({ series: 'A12', seq: 2, no: no(2, '2569-12', 'A12') })
+})
+test('OFF-01/S124 an answer to what was asked before the epoch, the series, the key or the device was another one changes nothing', async () => {
+  const page = await ready()
+  await soldBill(page, 1)
+  const early = await page.askSeries()
+  await page.take({ epoch: 'b' })
+  const changed = { is: 'refused', because: 'changed' }
+  const refuses = async (want: object) => { const before = await page.dump(); expect([await page.give('A', {}, early), await page.give('A9', { isLast: false }, early), await page.dump()]).toEqual([want, want, before]) }
+  await refuses(changed)
+  expect(await page.askSeries()).toMatchObject({ held: 'A', series: 'A', isNeeded: true })
+  await page.give('A13') // somebody else could have used A
+  expect(await page.askSeries()).toMatchObject({ held: 'A13', isNeeded: false })
+  await page.take({ epoch: 'a' })
+  await refuses(changed)
+  await page.give('A13', { isLast: false })
+  await refuses(changed)
+  expect(await soldBill(page, 2)).toMatchObject({ series: 'A13', seq: 1 })
+  await page.take({ deviceId: 8 })
+  await refuses(other)
+})
+test('OFF-01/S125 without a last number that can be read no bill gets one, and a new key asks as one that has nothing', async () => {
+  const at = [here.shopId, here.deviceId, 'A']
+  const damages: ((page: Page) => Promise<unknown>)[] = [
+    (page) => page.db.table('numbers').delete(at), ...[{ seq: 'x' }, { seq: 0 }, { n: null }, { period: '' }, { n: 0.5 }].map((damage) => (page: Page) => page.db.table('numbers').update(at, damage)),
+    (page) => page.db.table('series').update('1 7', { series: 'x' }),
+  ]
+  for (const [i, damage] of damages.entries()) for (const isAsked of [false, true]) {
+    const page = await ready()
+    await soldBill(page, 1)
+    const { store } = await page.askSeries()
+    await damage(page)
+    if (!isAsked) expect(await sell(page, 2), String(i)).toEqual(unknown)
+    const asked = await page.askSeries()
+    expect(asked, String(i)).toMatchObject({ held: null, series: null, isNeeded: true })
+    expect(asked.store).not.toBe(store)
+    expect([await sell(page, 2), (await page.askSeries()).store]).toEqual([unknown, asked.store])
+    await page.give('A2')
+    expect(await soldBill(page, 2)).toMatchObject({ series: 'A2', seq: 1 })
+  }
+  const page = await ready()
+  await page.db.table('series').update('store', { store: null })
+  expect(await page.askSeries()).toMatchObject({ held: null, series: 'A', isNeeded: true })
+})
+test('OFF-01/S125 a last number that is lower than a bill gives none, and it comes right by itself', async () => {
+  // The first ones were sent long ago, and are not here any more.
+  for (const damage of [{ seq: 1 }, { n: 1 }, { seq: 1, n: 1 }, { seq: 2, n: 2 }]) {
+    const page = await ready()
+    for (const n of [1, 2, 3]) await soldBill(page, n)
+    await page.db.table('bills').bulkDelete([uuid(1), uuid(2)])
+    const { store } = await page.askSeries()
+    await page.db.table('numbers').update([here.shopId, here.deviceId, 'A'], damage)
+    expect(await sell(page, 4), JSON.stringify(damage)).toEqual(unknown)
+    const asked = await page.askSeries()
+    expect([asked.held, asked.series, asked.store === store]).toEqual([null, null, false])
+    await page.give('A2')
+    expect(await soldBill(page, 4)).toMatchObject({ series: 'A2', seq: 1, no: no(1, '2569-12', 'A2') })
+  }
+})
+test('OFF-01/S125 OFF-01/S127 an old bill whose number is damaged keeps the first series from beginning at 1, and no other', async () => {
+  const content = { no: null }
+  for (const damage of [{ no: null }, { content }, { no: null, content }]) {
+    const page = await ready()
+    await soldBill(page, 1)
+    await page.db.table('numbers').clear()
+    await page.db.table('bills').update(uuid(1), { series: undefined, ...damage })
+    expect((await page.askSeries()).held).toBeNull()
+    expect([await page.give('A'), await page.give('A2')], JSON.stringify(damage)).toEqual([{ is: 'refused', because: 'replaced' }, { is: 'taken', series: 'A2' }])
+  }
+})
+test('OFF-01/S127 bills from before there were series stay, say none, and give no number twice', async () => {
+  const name = `b${++last}`
+  const old = openStore({ name, versions: versions.slice(0, 3) })
+  const page = await ready()
+  const { series: _, ...bill } = await soldBill(page, 1)
+  await old.db.table('bills').add(bill)
+  await old.db.table('sale').put({ key: 'till', ...here, last: { code, seq: 1, period: '2569-12', n: 1 } })
+  old.db.close()
+  const now = open(name)
+  await now.take()
+  expect([(await list(now)).bills, await now.left()]).toEqual([[bill], [10, 29, 70]])
+  expect(await sell(now, 2)).toEqual(unknown)
+  const { store } = await now.askSeries()
+  expect(await now.give('A')).toEqual({ is: 'refused', because: 'replaced' })
+  expect((await now.askSeries()).store).not.toBe(store)
+  await now.give('A2')
+  expect(await soldBill(now, 2)).toMatchObject({ series: 'A2', seq: 1, no: no(1, '2569-12', 'A2') })
+  expect(await now.bills.mark(here, bill.id, 'sent', noon)).toEqual({ is: 'marked' })
+  expect((await list(now)).bills.map((b) => [b.series, b.state])).toEqual([[undefined, 'sent'], ['A2', 'waiting']])
 })
 
 const whole = (cart: Cart, around: Around) => ok(setBillDiscount(ok(setBoxDay(ok(pickLots(ok(addProduct(cart, around, 1, 1, 2)), around, 1, [{ lotId: 1, quantity: 2 }])), around, 1, '2099-12-31')), around, { satang: 100 }))
@@ -240,7 +390,7 @@ test('OFF-01/S96 no answer, name, seal, warning or cost gets into anything that 
   expect(await page.bills.sell({ ...it, ...salted({ checked, around: it.around, set: it.set }) })).toMatchObject({ is: 'sold' })
   const [{ content, ...row }] = (await list(page)).bills as [Awaited<ReturnType<typeof soldBill>>]
   expect(names(content)).toEqual(names(file.bill))
-  expect(row).toEqual({ id: uuid(1), ...here, seq: 1, no: no(1), state: 'waiting', took: [{ lotId: 1, quantity: 2 }], sentAt: null })
+  expect(row).toEqual({ id: uuid(1), ...here, series: 'A', seq: 1, no: no(1), state: 'waiting', took: [{ lotId: 1, quantity: 2 }], sentAt: null })
   const all = await page.dump()
   expect(all).not.toMatch(/ความลับสมมติ|newField|ผู้รับสมมติ|ผู้ซื้อสมมติ|แพ้สมมติ|pregnancy|answers|seal|history|cost/i)
   expect(all).not.toContain(JSON.stringify(it.checked.checked.seal).slice(1, -1))
@@ -347,21 +497,16 @@ test('OFF-01/S98 only a bill of this till is marked, and it is told when there i
   expect(await page.dump()).toBe(before)
   expect(await page.bills.mark(here, uuid(1), 'sent', noon)).toEqual({ is: 'marked' })
 })
-test('OFF-01/S98 a damaged number of one bill does not stop the next, unless nobody can tell which it was', async () => {
+test('OFF-01/S98 whatever is damaged in a bill, the next one gets the number after it', async () => {
   const content = { no: null }
-  const all: [object, object][] = [
-    [{ no: null }, { seq: 4, no: no(4) }], [{ content }, { seq: 4, no: no(4) }], [{ seq: null }, { seq: 4, no: no(4) }], [{ no: null, seq: 'x' }, { seq: 4, no: no(4) }],
-    [{ no: null, content }, { is: 'refused', because: 'unreadable' }], [{ no: null, content, seq: null }, { is: 'refused', because: 'unreadable' }],
-  ]
-  for (const [i, [damage, want]] of all.entries()) {
+  const all: object[] = [{ no: null }, { content }, { seq: null }, { series: 'A7' }, { series: null }, { no: null, seq: 'x' }, { no: null, content }, { no: null, content, seq: null, series: 3 }]
+  for (const [i, damage] of all.entries()) {
     const page = await ready()
     for (const n of [1, 2, 3]) await soldBill(page, n)
     await page.db.table('bills').update(uuid(3), damage)
-    await page.bills.signedIn()
-    const learnt = await page.bills.learn({ ...here, code }, { seq: 1, no: no(1) })
-    expect(learnt.is === 'known' ? await soldBill(page, 4) : learnt, String(i)).toMatchObject(want)
-    // Whatever it was, it is before the last one that the server has.
-    if (learnt.is !== 'known' && !('seq' in damage)) expect(await page.bills.learn({ ...here, code }, { seq: 3, no: no(3) })).toEqual({ is: 'known' })
+    await page.give('A') // somebody signed in
+    expect(await soldBill(page, 4), String(i)).toMatchObject({ seq: 4, no: no(4) })
+    expect((await list(page)).unreadable, String(i)).toEqual([uuid(3)])
   }
 })
 test('OFF-01/S98 one bill that cannot be read is told, and hides no other and stops no number', async () => {
@@ -374,7 +519,6 @@ test('OFF-01/S98 one bill that cannot be read is told, and hides no other and st
   expect(await list(page)).toMatchObject({ bills: [{ id: uuid(2) }], unreadable: [uuid(1), 'broken'] })
   expect(await page.bills.sell(it)).toEqual({ is: 'refused', because: 'unreadable' })
   expect(await soldBill(page, 3)).toMatchObject({ seq: 3, no: no(3) })
-  await page.bills.signedIn()
-  await page.bills.learn({ ...here, code }, { seq: 0, no: null })
+  await page.give('A')
   expect(await soldBill(page, 4)).toMatchObject({ seq: 4, no: no(4) })
 })
