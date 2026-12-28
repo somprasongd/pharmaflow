@@ -4,6 +4,14 @@
  * PharmaFlow
  * OpenAPI spec version: 1
  */
+export interface PayChannelInSet {
+  /** For channel in the bill */
+  name: string;
+  /** promptpay, transfer, card or other. A newer server may have more */
+  method: string;
+  needsReference: boolean;
+}
+
 /**
  * The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
  */
@@ -15,6 +23,8 @@ export interface SettingsInSet {
   needsShift: boolean | null;
   /** To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out */
   cashRounding: number;
+  /** Those in use. Cash is always there and is not one of them */
+  payChannels: PayChannelInSet[];
 }
 
 /**
@@ -1065,6 +1075,38 @@ export interface SettingChange {
   /** The one that came with the settings */
   version: number;
   value: string;
+}
+
+export type PayMethod = typeof PayMethod[keyof typeof PayMethod];
+
+
+export const PayMethod = {
+  promptpay: 'promptpay',
+  transfer: 'transfer',
+  card: 'card',
+  other: 'other',
+} as const;
+
+export interface PayChannel {
+  id: number;
+  name: string;
+  method: PayMethod;
+  /** The till reminds the seller of the reference, who may go on without */
+  needsReference: boolean;
+  isRetired: boolean;
+  version: number;
+}
+
+export interface PayChannelToSave {
+  /** Without it a new one is added */
+  id?: number;
+  /** At most 50 letters, without the number of an account, a card or PromptPay. No other one in use has it */
+  name: string;
+  method: PayMethod;
+  needsReference: boolean;
+  isRetired: boolean;
+  /** The one that came with it. 0 for a new one */
+  version: number;
 }
 
 export type UnconfirmedTopicMissingItem = typeof UnconfirmedTopicMissingItem[keyof typeof UnconfirmedTopicMissingItem];

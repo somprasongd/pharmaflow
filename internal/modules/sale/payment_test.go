@@ -163,6 +163,8 @@ func TestRoundingOfTheShop(t *testing.T) {
 		is("BIL-01/S112 what no shop gives", wrong, of(1010, -41))
 		is("BIL-01/S113 changed since", "", of(1010, 0))
 	}
+	s.run(t, "insert into org.pay_channel (shop_id, name, method, needs_reference, retired_at, created_by, updated_by) values (1, 'ช่องทางสมมติ', 'card', true, now(), 1, 1)")
+	is("BIL-01/S115 a channel that is not in use any more, without its reference", "", with(of(1010, 0), func(b *Bill) { b.Payments[1].Reference = nil }))
 	s.run(t, rounds(1, 50, before)+"; insert into org.shop_setting (shop_id, key, value, updated_at) values (1, 'theme', 'sea', '"+after+"')")
 	is("BIL-01/S112 something else changed since", "", of(1010, -40))
 	never := func(b *Bill) { b.SoldAt = "x" }

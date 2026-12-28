@@ -64,6 +64,30 @@ func (e DeviceEventResult) Valid() bool {
 	}
 }
 
+// Defines values for PayMethod.
+const (
+	Card      PayMethod = "card"
+	Other     PayMethod = "other"
+	Promptpay PayMethod = "promptpay"
+	Transfer  PayMethod = "transfer"
+)
+
+// Valid indicates whether the value is a known member of the PayMethod enum.
+func (e PayMethod) Valid() bool {
+	switch e {
+	case Card:
+		return true
+	case Other:
+		return true
+	case Promptpay:
+		return true
+	case Transfer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Role.
 const (
 	Accountant Role = "accountant"
@@ -506,6 +530,36 @@ type PasswordChange struct {
 	// Password The one from before
 	Password string `json:"password"`
 }
+
+// PayChannel defines model for PayChannel.
+type PayChannel struct {
+	Id        int64     `json:"id"`
+	IsRetired bool      `json:"isRetired"`
+	Method    PayMethod `json:"method"`
+	Name      string    `json:"name"`
+
+	// NeedsReference The till reminds the seller of the reference, who may go on without
+	NeedsReference bool  `json:"needsReference"`
+	Version        int32 `json:"version"`
+}
+
+// PayChannelToSave defines model for PayChannelToSave.
+type PayChannelToSave struct {
+	// Id Without it a new one is added
+	Id        *int64    `json:"id,omitempty"`
+	IsRetired bool      `json:"isRetired"`
+	Method    PayMethod `json:"method"`
+
+	// Name At most 50 letters, without the number of an account, a card or PromptPay. No other one in use has it
+	Name           string `json:"name"`
+	NeedsReference bool   `json:"needsReference"`
+
+	// Version The one that came with it. 0 for a new one
+	Version int32 `json:"version"`
+}
+
+// PayMethod defines model for PayMethod.
+type PayMethod string
 
 // PersonToUnlock defines model for PersonToUnlock.
 type PersonToUnlock struct {
@@ -1061,6 +1115,9 @@ type ChangeLegalEntityJSONRequestBody = LegalEntityChange
 // ChangeMyPinJSONRequestBody defines body for ChangeMyPin for application/json ContentType.
 type ChangeMyPinJSONRequestBody = PinChange
 
+// SavePayChannelJSONRequestBody defines body for SavePayChannel for application/json ContentType.
+type SavePayChannelJSONRequestBody = PayChannelToSave
+
 // ChangeSettingJSONRequestBody defines body for ChangeSetting for application/json ContentType.
 type ChangeSettingJSONRequestBody = SettingChange
 
@@ -1150,6 +1207,12 @@ type ServerInterface interface {
 	// ChangeMyPin Change your own PIN
 	// (POST /api/me/pin)
 	ChangeMyPin(c fiber.Ctx) error
+	// ListPayChannels What this shop calls its ways to pay that are not cash
+	// (GET /api/pay-channels)
+	ListPayChannels(c fiber.Ctx) error
+	// SavePayChannel Add a way to pay, change one, or take it out of use and back. None is removed, as bills have its name
+	// (POST /api/pay-channels/save)
+	SavePayChannel(c fiber.Ctx) error
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(c fiber.Ctx) error
@@ -1515,6 +1578,42 @@ func (siw *ServerInterfaceWrapper) ChangeMyPin(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ChangeMyPin(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListPayChannels operation middleware
+func (siw *ServerInterfaceWrapper) ListPayChannels(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListPayChannels(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// SavePayChannel operation middleware
+func (siw *ServerInterfaceWrapper) SavePayChannel(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SavePayChannel(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2030,6 +2129,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/settings/change", wrapper.ChangeSetting)
 
+	router.Get(options.BaseURL+"/api/pay-channels", wrapper.ListPayChannels)
+
+	router.Post(options.BaseURL+"/api/pay-channels/save", wrapper.SavePayChannel)
+
 	router.Get(options.BaseURL+"/api/unconfirmed", wrapper.ListUnconfirmed)
 
 	router.Post(options.BaseURL+"/api/unconfirmed/open", wrapper.OpenUnconfirmed)
@@ -2535,6 +2638,62 @@ type ChangeMyPindefaultJSONResponse struct {
 }
 
 func (response ChangeMyPindefaultJSONResponse) VisitChangeMyPinResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ListPayChannelsRequestObject struct {
+}
+
+type ListPayChannelsResponseObject interface {
+	VisitListPayChannelsResponse(ctx fiber.Ctx) error
+}
+
+type ListPayChannels200JSONResponse []PayChannel
+
+func (response ListPayChannels200JSONResponse) VisitListPayChannelsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListPayChannelsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListPayChannelsdefaultJSONResponse) VisitListPayChannelsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type SavePayChannelRequestObject struct {
+	Body *SavePayChannelJSONRequestBody
+}
+
+type SavePayChannelResponseObject interface {
+	VisitSavePayChannelResponse(ctx fiber.Ctx) error
+}
+
+type SavePayChannel204Response struct {
+}
+
+func (response SavePayChannel204Response) VisitSavePayChannelResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type SavePayChanneldefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SavePayChanneldefaultJSONResponse) VisitSavePayChannelResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -3132,6 +3291,12 @@ type StrictServerInterface interface {
 	// ChangeMyPin Change your own PIN
 	// (POST /api/me/pin)
 	ChangeMyPin(ctx context.Context, request ChangeMyPinRequestObject) (ChangeMyPinResponseObject, error)
+	// ListPayChannels What this shop calls its ways to pay that are not cash
+	// (GET /api/pay-channels)
+	ListPayChannels(ctx context.Context, request ListPayChannelsRequestObject) (ListPayChannelsResponseObject, error)
+	// SavePayChannel Add a way to pay, change one, or take it out of use and back. None is removed, as bills have its name
+	// (POST /api/pay-channels/save)
+	SavePayChannel(ctx context.Context, request SavePayChannelRequestObject) (SavePayChannelResponseObject, error)
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(ctx context.Context, request ListRightsRequestObject) (ListRightsResponseObject, error)
@@ -3776,6 +3941,70 @@ func (sh *strictHandler) ChangeMyPin(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(ChangeMyPinResponseObject); ok {
 		if err := validResponse.VisitChangeMyPinResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListPayChannels operation middleware
+func (sh *strictHandler) ListPayChannels(ctx fiber.Ctx) error {
+	var request ListPayChannelsRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListPayChannels(ctx.Context(), request.(ListPayChannelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPayChannels")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListPayChannelsResponseObject); ok {
+		if err := validResponse.VisitListPayChannelsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SavePayChannel operation middleware
+func (sh *strictHandler) SavePayChannel(ctx fiber.Ctx) error {
+	var request SavePayChannelRequestObject
+
+	var body SavePayChannelJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SavePayChannel(ctx.Context(), request.(SavePayChannelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SavePayChannel")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SavePayChannelResponseObject); ok {
+		if err := validResponse.VisitSavePayChannelResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

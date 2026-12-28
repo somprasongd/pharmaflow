@@ -133,6 +133,27 @@ func (q *Queries) AddOtherEvent(ctx context.Context, arg AddOtherEventParams) (b
 	return is_kept, err
 }
 
+const addPayChannel = `-- name: AddPayChannel :exec
+insert into org.pay_channel (name, method, needs_reference, created_by, updated_by) values ($1, $2, $3, $4::bigint, $4::bigint)
+`
+
+type AddPayChannelParams struct {
+	Name           string
+	Method         string
+	NeedsReference bool
+	By             int64
+}
+
+func (q *Queries) AddPayChannel(ctx context.Context, arg AddPayChannelParams) error {
+	_, err := q.db.Exec(ctx, addPayChannel,
+		arg.Name,
+		arg.Method,
+		arg.NeedsReference,
+		arg.By,
+	)
+	return err
+}
+
 const addPin = `-- name: AddPin :exec
 insert into org.staff_pin (organization_id, staff_id, pin_code_id, hash, hint_salt, hint)
 values (org.organization(), $1, nullif($2::bigint, 0), $3, $4, $5)
@@ -410,6 +431,32 @@ type ChangePasswordParams struct {
 
 func (q *Queries) ChangePassword(ctx context.Context, arg ChangePasswordParams) error {
 	_, err := q.db.Exec(ctx, changePassword, arg.Staff, arg.Old, arg.New)
+	return err
+}
+
+const changePayChannel = `-- name: ChangePayChannel :exec
+update org.pay_channel set name = $1, method = $2, needs_reference = $3, retired_at = case when $4::boolean then coalesce(retired_at, now()) end,
+  version = version + 1, updated_at = now(), updated_by = $5::bigint where shop_id = org.shop() and id = $6
+`
+
+type ChangePayChannelParams struct {
+	Name           string
+	Method         string
+	NeedsReference bool
+	IsRetired      bool
+	By             int64
+	ID             int64
+}
+
+func (q *Queries) ChangePayChannel(ctx context.Context, arg ChangePayChannelParams) error {
+	_, err := q.db.Exec(ctx, changePayChannel,
+		arg.Name,
+		arg.Method,
+		arg.NeedsReference,
+		arg.IsRetired,
+		arg.By,
+		arg.ID,
+	)
 	return err
 }
 
@@ -1728,6 +1775,49 @@ func (q *Queries) ReadLogo(ctx context.Context) (int64, error) {
 	var file int64
 	err := row.Scan(&file)
 	return file, err
+}
+
+const readPayChannels = `-- name: ReadPayChannels :many
+select c.id, c.name, c.method, c.needs_reference, (c.retired_at is not null)::boolean as is_retired, c.version, c.created_by from org.pay_channel c where c.shop_id = org.shop() order by c.id
+`
+
+type ReadPayChannelsRow struct {
+	ID             int64
+	Name           string
+	Method         string
+	NeedsReference bool
+	IsRetired      bool
+	Version        int32
+	CreatedBy      int64
+}
+
+// Also those that are not in use any more. After LockShop when one is to change.
+func (q *Queries) ReadPayChannels(ctx context.Context) ([]ReadPayChannelsRow, error) {
+	rows, err := q.db.Query(ctx, readPayChannels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadPayChannelsRow
+	for rows.Next() {
+		var i ReadPayChannelsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Method,
+			&i.NeedsReference,
+			&i.IsRetired,
+			&i.Version,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const readRegister = `-- name: ReadRegister :many

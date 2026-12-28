@@ -403,6 +403,16 @@ type LotInSet struct {
 	ToDestroy int32 `json:"toDestroy"`
 }
 
+// PayChannelInSet defines model for PayChannelInSet.
+type PayChannelInSet struct {
+	// Method promptpay, transfer, card or other. A newer server may have more
+	Method string `json:"method"`
+
+	// Name For channel in the bill
+	Name           string `json:"name"`
+	NeedsReference bool   `json:"needsReference"`
+}
+
 // PriceInSet defines model for PriceInSet.
 type PriceInSet struct {
 	// IsCancelled What was to begin at startsAt does not
@@ -566,6 +576,9 @@ type SettingsInSet struct {
 	DrugBulkPrice    bool  `json:"drugBulkPrice"`
 	DrugItemDiscount bool  `json:"drugItemDiscount"`
 	NeedsShift       *bool `json:"needsShift"`
+
+	// PayChannels Those in use. Cash is always there and is not one of them
+	PayChannels []PayChannelInSet `json:"payChannels"`
 }
 
 // ShopInSet What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown

@@ -144,7 +144,7 @@ func TestWhatASettingMayBe(t *testing.T) {
 	for key, wrong := range map[string][]string{
 		pharmacistLock: {"0", "6", "", "-1", "1.5", "02", " 2", "2\n", "๒", "null", "2\x00"},
 		otherLock:      {"0", "16", "", "100", "1e1", "never"},
-		cashRounding:   {"", "10", "75", "200", "-25", "0.25", "025", "none", "25\n", "๒๕"},
+		cashRounding:   {"", "10", "75", "200", "-25", "0.25", "025", "none", "25\n", "๒๕"}, // PAY-05/S2
 		"theme":        {"", "Pandan", "red", "pandan ", "\x00"},
 	} {
 		for _, value := range wrong {

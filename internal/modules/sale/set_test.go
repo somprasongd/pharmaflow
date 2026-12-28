@@ -42,6 +42,7 @@ const goods = `insert into catalog.product (organization_id, trade_name, name_th
 		(1, 3, 'sellable', 1, 'receive', 'a.b:4', null), (1, 3, 'to_destroy', 4, 'adjust', 'a.b:5', 'x'), (1, 4, 'sellable', 1, 'receive', 'a.b:6', null), (1, 4, 'sellable', -1, 'sale', 'a.b:7', null), (1, 5, 'sellable', 8, 'receive', 'a.b:8', null), (2, 6, 'sellable', 6, 'receive', 'a.b:9', null);
 	insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_bulk_price', true, 'เหตุสมมติ', now(), 1, 1), (2, 'drug_item_discount', true, 'เหตุสมมติ', now(), 2, 2);
 	insert into org.shop_setting (shop_id, key, value) values (1, 'cash_rounding', '50'), (2, 'cash_rounding', '25');
+	insert into org.pay_channel (shop_id, name, method, needs_reference, retired_at, created_by, updated_by) values (1, 'ธนาคารสมมติ', 'transfer', true, null, 1, 1), (1, 'เลิกใช้', 'other', false, now(), 1, 1), (2, 'สาขาอื่น', 'card', false, null, 2, 2), (1, 'บัตรสมมติ', 'card', false, null, 1, 1);
 	update org.shop set name = 'ร้านสมมติ', address_short = '1 ถนนสมมติ', phone = '00', license_no = 'สมมติ 1', tax_branch = '00001' where id = 1;
 	update org.legal_entity set name = 'สมมติ จำกัด', tax_id = '0999999999999', vat_registered = true, vat_rate = 700 where id = 1; update org.legal_entity set tax_id = '0888888888888' where id = 2`
 
@@ -99,7 +100,7 @@ func TestSaleSet(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("OFF-01/S44 OFF-01/S45 not as in the file:\n%s", plain)
 	}
-	for _, never := range []string{"777", "4321", "5432", "5433", "0888888888888", "cost", "L1", "เหตุสมมติ", "สมมติ เจ้าของ"} {
+	for _, never := range []string{"777", "4321", "5432", "5433", "0888888888888", "cost", "L1", "เหตุสมมติ", "สมมติ เจ้าของ", "เลิกใช้", "สาขาอื่น"} {
 		if strings.Contains(rest, never) {
 			t.Errorf("OFF-01/S45 %q is sent", never)
 		}

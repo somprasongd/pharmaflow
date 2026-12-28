@@ -103,14 +103,15 @@ test('OFF-01/S28 OFF-01/S110 OFF-01/S112 only what changed goes onto the set tha
 
 test('PAY-05/S5 PAY-05/S6 a set from before the shop could round cash is of use and does not round, and what the shop sets comes with the changes', async () => {
   const store = await filled()
-  const rounds = async () => { const kept = await store.read(here); return kept.is === 'ready' && [onDay(kept, '2026-06-15').cashRounding, kept.products.length] }
-  expect(await rounds()).toEqual([0, 2])
+  const rounds = async () => { const kept = await store.read(here); if (kept.is !== 'ready') return null; const now = onDay(kept, '2026-06-15'); return [now.cashRounding, now.payChannels, kept.products.length] }
+  expect(await rounds()).toEqual([0, [], 2])
+  const bank = { name: 'ธนาคารสมมติ', method: 'transfer', needsReference: true }
   for (const [position, cashRounding] of [[6, 25], [7, 0], [8, 100]] as const) {
-    expect(await store.change(change({ position, settings: { ...settings, cashRounding } }))).toEqual(saved)
-    expect(await rounds()).toEqual([cashRounding, 2])
+    expect(await store.change(change({ position, settings: { ...settings, cashRounding, payChannels: [bank, { ...bank, method: 'sham' }] } }))).toEqual(saved)
+    expect(await rounds()).toEqual([cashRounding, [bank], 2])
   }
   // As an older server says it, or an older page in another tab keeps it.
-  expect([await store.change(change({ position: 9 })), await rounds()]).toEqual([saved, [0, 2]])
+  expect([await store.change(change({ position: 9 })), await rounds()]).toEqual([saved, [0, [], 2]])
   expect(readSet(set({ settings: { ...settings, cashRounding: 0.25 } })).wrong).toMatchObject([{ where: '.settings.cashRounding' }])
 })
 

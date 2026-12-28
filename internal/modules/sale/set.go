@@ -23,7 +23,7 @@ func (h handlers) GetSaleSet(ctx context.Context, _ saleapi.GetSaleSetRequestObj
 // set is all that the device of who needs to sell without the server, in one view of the data. Of who only the shop and the
 // device count: nobody has to stand there. What each thing means is for the modules that the rules belong to.
 func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, err error) {
-	out = saleapi.SaleSet{ShopId: who.Shop, DeviceId: who.Device, Products: []saleapi.ProductInSet{}, Lots: []saleapi.LotInSet{}}
+	out = saleapi.SaleSet{ShopId: who.Shop, DeviceId: who.Device, Products: []saleapi.ProductInSet{}, Lots: []saleapi.LotInSet{}, Settings: saleapi.SettingsInSet{PayChannels: []saleapi.PayChannelInSet{}}}
 	err = s.inTurn(ctx, who, func(ctx context.Context, r db.Reader) error {
 		point, err := db.PointOf(ctx, r)
 		if err != nil {
@@ -42,6 +42,13 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 		}
 		if out.Settings.CashRounding, err = org.CashRoundingOf(ctx, r); err != nil {
 			return err
+		}
+		channels, err := org.PayChannelsOf(ctx, r)
+		if err != nil {
+			return err
+		}
+		for _, c := range channels {
+			out.Settings.PayChannels = append(out.Settings.PayChannels, saleapi.PayChannelInSet{Name: c.Name, Method: c.Method, NeedsReference: c.NeedsReference})
 		}
 		its, err := org.PrintedOf(ctx, r)
 		if err != nil {
