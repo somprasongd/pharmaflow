@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Queue } from '@/local/bill-store'
 import type { Held } from '@/local/sale-pull'
+import { StatusBadge } from '@/ui/notice'
 import { timeOf, type Told } from './till-words'
 
 // The one line over the page to sell on: whether the server is there, how many bills wait to be sent, and how old the data is (OFF-02,
@@ -41,8 +42,13 @@ export const asHeard = (held: Held, isAway: boolean): Held =>
 /** away: why, when the server is away. waiting: how many bills, once that is worth telling. It is not read out by itself: the page reads the title of away, once. */
 export function TillStatus({ away, isAsked, waiting, isLasting, at }: { away: Told | undefined; isAsked: boolean; waiting: number; isLasting: boolean | null; at: number }) {
   const words = [
-    away ? away.title : isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, `ข้อมูลขายล่าสุด ${timeOf(at)}`,
+    !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, `ข้อมูลขายล่าสุด ${timeOf(at)}`,
     away?.text, isLasting === false && 'เบราว์เซอร์นี้ไม่รับปากว่าจะเก็บข้อมูลไว้ถาวร', // a narrow page cuts the end
   ].filter(Boolean).join(' · ')
-  return <p title={words} className={`shrink-0 truncate border-b px-3 py-1 text-sm ${away ? 'border-warn-border bg-warn-surface text-warn-foreground' : 'border-border text-muted-foreground'}`}>{words}</p>
+  return (
+    <p className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3 text-sm text-muted-foreground">
+      {away && <span className="shrink-0"><StatusBadge kind="warn">{away.title}</StatusBadge></span>}
+      <span className="truncate">{words}</span>
+    </p>
+  )
 }

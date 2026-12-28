@@ -432,7 +432,7 @@ test('OFF-01/S141 OFF-01/S142 an old page with something in the cart asks before
 })
 
 /** The line over the page. */
-const line = () => find('p.truncate').textContent
+const line = () => [...find('p > .truncate').parentElement!.children].map((part) => part.textContent).join(' · ')
 /** What stopped the last bill, as it is in the store of this device. */
 const because = (db: ReturnType<typeof openStore>['db'], is: string | null) => act(async () => { await db.table('server').put({ key: 'trouble', because: is }); await settled() })
 test('OFF-01/S213 OFF-01/S216 one line says that the server is there and how old the data is, and is the only place that says that it is away', async () => {
