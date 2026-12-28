@@ -167,6 +167,8 @@
   --color-done: var(--done);
   --color-done-surface: var(--done-surface);
   --color-done-foreground: var(--done-foreground);
+  --color-qr: var(--qr);
+  --color-qr-surface: var(--qr-surface);
 
   /* ความสูงของปุ่มและช่องกรอก: h-control-sm, h-control, h-control-lg */
   --spacing-control-sm: var(--control-sm);
@@ -234,6 +236,10 @@
   --done: var(--color-green-600);
   --done-surface: var(--color-green-50);
   --done-foreground: var(--color-green-700);
+
+  /* QR ให้ลูกค้าสแกน: เหมือนกันทุกธีมและทุกโหมด ห้ามทับใน themes.css */
+  --qr: #000000;
+  --qr-surface: #ffffff;
 
   --control-sm: 2.25rem;
   --control: 2.75rem;
