@@ -41,11 +41,23 @@ create table org.device_event_other (
   constraint device_event_other_once unique (shop_id, device_id, content)
 );
 
+-- What was checked, or needs no check, stays as it is, and what waits can only be checked.
+-- +goose StatementBegin
+create function org.keep_device_event() returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'UPDATE' and old.result = 'waiting' and new.result <> 'waiting' then
+    return new;
+  end if;
+  raise exception 'what a device did stays as it is' using errcode = 'restrict_violation', constraint = 'device_event_stays';
+end $$;
+-- +goose StatementEnd
+create trigger keep before update or delete on org.device_event for each row execute function org.keep_device_event();
+
 alter table org.device_event enable row level security;
 alter table org.device_event_other enable row level security;
 create policy see on org.device_event for select using (shop_id = any ((select org.shops())::bigint[]));
 create policy add on org.device_event for insert with check (shop_id = org.shop() and shop_id = any ((select org.shops())::bigint[]));
-create policy change on org.device_event for update using (shop_id = org.shop() and shop_id = any ((select org.shops())::bigint[]) and result = 'waiting') with check (shop_id = org.shop() and result <> 'waiting');
+create policy change on org.device_event for update using (shop_id = org.shop() and shop_id = any ((select org.shops())::bigint[]));
 create policy see on org.device_event_other for select using (shop_id = any ((select org.shops())::bigint[]));
 create policy add on org.device_event_other for insert with check (shop_id = org.shop() and shop_id = any ((select org.shops())::bigint[]));
 grant select, insert (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at),
@@ -62,3 +74,4 @@ grant execute on function org.pins_waiting() to pharmaflow_app;
 -- +goose Down
 drop function org.pins_waiting();
 drop table org.device_event_other, org.device_event;
+drop function org.keep_device_event();

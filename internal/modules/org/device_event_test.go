@@ -159,6 +159,18 @@ func TestGuessesOfDevices(t *testing.T) {
 	if n := rows(t, owner, "select count(*)::text from org.device_event where result = 'waiting' and staff_id = 5"); times(errs, "<nil>") != 8 || wrongOf(t, owner, both) != "5" || n != "3" {
 		t.Errorf("OFF-01/S199 at once from two devices: %s wrong, %s wait, %v", wrongOf(t, owner, both), n, errs)
 	}
+	// The fifth wrong one is on its way when a right one comes.
+	exec(t, owner, "insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result) select 1, 1, 1, 1, 'unlock', 'wrong' from generate_series(1, 4)")
+	if err := meanwhile(t, owner, `do $$ begin perform from org.staff where id = 1 for no key update;
+		insert into org.pin_attempt (organization_id, staff_id, at_shop_id, device_id, source, result) values (1, 1, 1, 1, 'unlock', 'wrong'); end $$`, func() error {
+		all, err := s.takeEvents(t.Context(), till, []string{unlocked(t, key, till.Device, boss, 30, goodPIN)})
+		if fmt.Sprint(all) != "[later]" {
+			t.Errorf("OFF-01/S199 it did not wait for the count: %v", all)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	same := unlocked(t, key, till.Device, pharm, 40, wrongPIN)
 	errs = atOnce(t, 4, func(int) error { _, err := s.takeEvents(t.Context(), till, []string{same}); return err })
 	if times(errs, "<nil>") != 4 || wrongOf(t, owner, pharm) != "1" {
