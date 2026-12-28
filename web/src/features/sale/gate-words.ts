@@ -6,12 +6,17 @@ import { askWords } from './sale-words'
 
 type Words = [title: string, next: string, isNotOfTheCart?: true]
 const readBox = 'ดูวันหมดอายุบนกล่องที่หยิบ แล้วใส่ในตะกร้า ส่วนที่ขาดเป็นค้างรับเข้า'
+const lookAtBox = 'ดูวันหมดอายุบนกล่องที่หยิบ แล้วกดยืนยันในแผงนี้ ส่วนที่ขาดเป็นค้างรับเข้า'
+/** The device does not have the number that is on the box, so nobody can tell the boxes apart here. */
+export const nextOfHeld = 'กล่องในมืออาจเป็น Lot ที่กักไว้ ลดจำนวนให้ไม่เกินที่ขายได้ในระบบ เอาสินค้านี้ออกจากบิล หรือให้คนที่ดูแล Stock แก้ยอด'
 const otherLot = 'หยิบ Lot อื่น แล้วเลือกในตะกร้าใหม่'
 const onDuty = 'เภสัชกรใส่ PIN เพื่อลงเวรที่เครื่องนี้ หรือเอายานี้ออกจากบิล'
 const ask = 'ถามคนใช้ยาหรือคนที่มาซื้อแทน'
 const takeOut = 'เอาสินค้านี้ออกจากบิล'
 const less = 'ให้ยืนยันส่วนลดนี้ หรือลดให้น้อยลง'
-const byPharmacist = 'เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล ซึ่งหน้านี้ยังทำไม่ได้'
+const byPharmacist = 'เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล'
+/** Why a pharmacist goes past gate 6. A pharmacist writes them (docs/design/02-flows-rules.md section 1), and none has: never make one up. */
+export const readyReasons: readonly string[] = []
 const askPharmacist = 'ถามเภสัชกรก่อนส่งยา'
 const seen = 'ดูว่าตั้งใจให้ใช้ด้วยกันหรือไม่'
 const fillIn = 'ดูตัวยาบนกล่อง และให้เภสัชกรตรวจหรือเติมในรายการสินค้า'
@@ -52,9 +57,9 @@ export const reasons: Record<string, Words> = {
   picked_lot_empty: ['ในระบบ Lot ที่บอกว่าหยิบไม่เหลือแล้ว', readBox],
   new_lot_expired: ['วันบนกล่องหมดอายุแล้ว หรือไม่ใช่วันที่ที่มีจริง', 'หยิบกล่องที่ยังไม่หมดอายุ แล้วใส่วันบนกล่องใหม่'],
   short: ['ของไม่พอ', 'ส่วนที่ขาดเป็นค้างรับเข้า'],
-  short_some_held: ['ของไม่พอ และมี Lot ที่กักไว้', readBox],
-  short_some_expired: ['ของไม่พอ และในระบบมี Lot หมดอายุ', readBox],
-  short_some_lot_wrong: ['ของไม่พอ และมี Lot ที่ข้อมูลผิด', readBox],
+  short_some_held: ['ของไม่พอ และมี Lot ที่กักไว้', nextOfHeld],
+  short_some_expired: ['ของไม่พอ และในระบบมี Lot หมดอายุ', lookAtBox],
+  short_some_lot_wrong: ['ของไม่พอ และมี Lot ที่ข้อมูลผิด', lookAtBox],
   lot_day_unknown: ['ไม่ทราบวันหมดอายุของ Lot ที่จะตัด', 'ดูวันบนกล่องก่อนส่งให้ลูกค้า'],
   below_cost: ['ขายต่ำกว่าทุน', 'ดูราคาอีกครั้งก่อนรับเงิน'],
   cost_unknown: ['ไม่ทราบต้นทุน จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
@@ -134,7 +139,7 @@ export function wordsOf({ gate, outcome, because, by }: Finding, isOpen: boolean
   const [title, next, isNotOfTheCart] = cause ? causes[cause] : because === 'kind_unknown' && by === 'pharmacist' ? [reasons.kind_unknown![0], reasons.named_like_drug![1]] : Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
   if (isApproved) return { group, title, next: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
   if (isDiscount) return { group, title, next: '', who: askWords(false) }
-  if (outcome === 'warning' || by === null) return { group, title, next: next === readBox ? reasons.short![1] : because === 'allergy_unmatched' ? `ถามชื่อยาที่แพ้ให้ชัด และ${askPharmacist}` : because === 'not_built' ? '' : next, who: isToSee({ gate, outcome, because, by, lines: [] }) ? 'รับทราบพร้อมการรับเงิน' : 'ขายต่อได้' }
+  if (outcome === 'warning' || by === null) return { group, title, next: [readBox, lookAtBox, nextOfHeld].includes(next) ? reasons.short![1] : because === 'allergy_unmatched' ? `ถามชื่อยาที่แพ้ให้ชัด และ${askPharmacist}` : because === 'not_built' ? '' : next, who: isToSee({ gate, outcome, because, by, lines: [] }) ? 'รับทราบพร้อมการรับเงิน' : 'ขายต่อได้' }
   if (isNotOfTheCart) return { group, title, next, who: 'ข้ามไม่ได้' }
   return { group, title, next, who: (gate === 2 && by === 'pharmacist' ? ofKinds : who[by]) ?? `ไม่ทราบว่าใครทำได้ (${by})` }
 }

@@ -54,13 +54,22 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
     const bill = sale.checkNow()
     if (contentOf(bill.checked) !== contentOf(shown)) return setChecking('moved')
     if (!onPay || !bill.checked.mayPay || (!isInPanel && sale.newOf(bill.checked).length)) return setChecking('asked')
+    await go(bill, isInPanel)
+  }
+  /** isInPanel: whoever pays saw all that the bill was checked with. */
+  async function go(bill: ToPay, isInPanel: boolean) {
     if (isInPanel) sale.note(bill.checked)
     setChecking(null)
     try {
-      await bills.pay(cart.id, () => onPay(bill))
+      await bills.pay(cart.id, async () => (onPay ? onPay(bill) : 'back'))
     } catch {
       sale.warn({ kind: 'block', title: 'เปิดหน้ารับเงินไม่สำเร็จ', text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
     }
+  }
+  function confirmInDate(shown: CheckedCart, pays: boolean) {
+    const bill = sale.confirmInDate(shown)
+    if (bill?.checked.mayPay && pays) void go(bill, true)
+    return !!bill
   }
   const tellLost = useEffectEvent((lines: number) => onGone?.(lines))
   const { shopId, deviceId } = set
@@ -110,19 +119,19 @@ export function SalePage({ onGone, onLines, onPay, ...props }: SalePageProps) {
       {checking && (
         <GatePanel
           person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} isMoved={checking === 'moved'} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
-          onAccept={sale.accept} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)}
+          onAccept={sale.accept} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)}
         />
       )}
     </div>
   )
 }
 
-/** What the panel would say, in short. As high when that is nothing, so that nothing beside it moves. On a narrow page the end of it is
+/** What the panel would say, in short. This device does not have the ceiling of a seller who is not here, so then nothing is said of that. As high when that is nothing, so that nothing beside it moves. On a narrow page the end of it is
  *  cut off: the warnings are first, and what nobody could check is last. isPaying: nothing of the bill may change, nor be confirmed. */
 function FoundLine({ result, isPaying, onOpen, ...names }: Names & { result: CheckedCart; isPaying: boolean; onOpen: () => void }) {
   const items = itemsOf(result, names)
   const count = (isIn: (group: Item['group']) => boolean) => countsOf(items.filter(({ group }) => isIn(group)))
-  const words = [count((g) => g === 'warning'), count((g) => g !== 'warning' && g !== 'unknown'), result.listed.length ? 'ส่วนลดจะลงรายการให้เจ้าของดู' : '', count((g) => g === 'unknown')].filter(Boolean).join(' · ')
+  const words = [count((g) => g === 'warning'), count((g) => g !== 'warning' && g !== 'unknown'), result.isSeller && result.listed.length ? 'ส่วนลดจะลงรายการให้เจ้าของดู' : '', count((g) => g === 'unknown')].filter(Boolean).join(' · ')
   return (
     <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm shrink-0 items-center justify-between gap-2 text-sm">
       <span className="min-w-0 truncate">{words || 'ไม่พบคำเตือนจากข้อมูลที่มี'}</span>

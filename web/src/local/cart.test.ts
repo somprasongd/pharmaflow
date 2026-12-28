@@ -1,6 +1,6 @@
 import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { expect, test } from 'vitest'
-import { addProduct, newCart, pickLots, removeLine, sellAs, setBillDiscount, setBoxDay, setPrice, setQuantity, setUnit, type Around, type Cart, type Did, type LineDiscount, type ProductForSale } from './cart'
+import { addProduct, newCart, pickLots, removeLine, sayInDate, sellAs, setBillDiscount, setBoxDay, setPrice, setQuantity, setUnit, type Around, type Cart, type Did, type LineDiscount, type ProductForSale } from './cart'
 import { openOf } from './approve'
 import { acceptChanges, checkCart } from './cart-check'
 import { readCart } from './cart-read'
@@ -317,4 +317,65 @@ test('POS-02/S51 a cart that was kept is the same, and one that is wrong is give
     [line({ given: { how: { price: 0 }, by: 1, okBy: 1 } }), '.lines.0.given.how'], [line({ given: { how: { price: 5 }, okBy: 1 } }), '.lines.0.given.by'], [line({ picked: [{ lotId: 1 }] }), '.lines.0.picked.0.quantity'],
     [line({ key: 2 }), '.lines'], [line({ key: 9 }), '.nextKey'], [{ ...cart, seen: [] }, '.seen'], [{ ...cart, seen: [...cart.seen, { ...cart.seen[0], productId: 9 }] }, '.seen'], [{ ...cart, seen: [{ ...cart.seen[0], product: { ...cart.seen[0]!.product, cost: 1 } }, cart.seen[1]] }, '.seen.0.product.cost'], [line({ unitId: 7 }), '.seen'], [{ ...cart, discount: { how: { satang: -5 }, by: 1, okBy: 1 } }, '.discount.how'],
   ] as const) expect(readCart(kept), wrong).toEqual({ cart: null, wrong, kept })
+})
+
+// Nobody knows whether 5 and 6 have an ingredient, and all of them that there is has expired.
+const past = (id: number, productId: number, more: Partial<LotInShop> = {}) => lot(id, productId, { expiresOn: '2026-01-31', ...more })
+const expired = [past(51, 5), past(61, 6), lot(11, 1)]
+const looks = (more: Shop = {}) => around({ goods: [5, 6].map((id) => thing(id, { hasIngredient: null })), lots: expired, ...more })
+const says = (cart: Cart, its = looks()) => ok(sayInDate(cart, its, checkCart(cart, its).inHand))
+const asked = (cart: Cart, its = looks()) => { const { inHand, mayPay, mayPayInDate } = checkCart(cart, its); return [inHand.map((i) => `${i.productId}:${i.quantity}`).join(' '), mayPay, mayPayInDate] }
+
+test('POS-02/S119 POS-02/S120 one press is for all goods of the bill that need it, in the base unit, and the day stays unknown', () => {
+  const cart = cartOf([[5, 1], [5, 1, 2], [6, 3], [1, 1]], looks())
+  expect(asked(cart)).toEqual(['5:11 6:3', false, true])
+  const said = says(cart)
+  expect([asked(said), said.lines.map((l) => l.newLotExpiresOn)]).toEqual([['', true, false], [null, null, null, null]])
+  // Something else stops the bill too. Then it still asks, and does not pay.
+  const more = ok(addProduct(cart, looks(), 3, 1))
+  expect([asked(more), gates(says(more), looks()).some((g) => g.startsWith('12'))]).toEqual([['5:11 6:3', false, false], false])
+  expect(asked(cart, looks({ goods: [thing(5, { hasIngredient: null }, [price(20_000)]), thing(6, { hasIngredient: null })] })), 'a price that changed').toEqual(['5:11 6:3', false, false])
+  // One that needs it later keeps what was said of the other.
+  const one = says(cartOf([[5, 2]], looks()))
+  const both = ok(addProduct(one, looks(), 6, 1))
+  expect([asked(both), asked(says(both))]).toEqual([['6:1', false, true], ['', true, false]])
+  expect(sayInDate(cart, looks(helper), []).refused).toBe('not_the_seller')
+  expect(asked(cart, looks(helper))).toEqual(['', false, false])
+})
+test('POS-02/S121 a product with a lot that is held is not asked, and the others are', () => {
+  for (const held of [past(62, 6, { sellable: 0, quarantined: 2 }), lot(62, 6, { sellable: 0, toDestroy: 1 })]) {
+    const its = looks({ lots: [...expired, held] })
+    const cart = cartOf([[6, 3], [5, 1]], its)
+    expect([asked(cart, its), gates(says(cart, its), its)]).toEqual([['5:1', false, false], ['12 short_some_expired', '12 short_some_held']])
+    // Held only after it was said.
+    const said = says(cartOf([[6, 3], [5, 1]], looks()))
+    expect([asked(said), asked(said, its)]).toEqual([['', true, false], ['', false, false]])
+  }
+})
+test('POS-02/S122 it is asked again of more, on another day, of another seller and of what comes back', () => {
+  const its = looks()
+  const said = says(cartOf([[5, 3], [6, 2], [1, 1]], its))
+  for (const same of [ok(setQuantity(said, its, 1, 2)), ok(addProduct(said, its, 1, 1)), ok(removeLine(said, its, 2)), ok(setQuantity(ok(setQuantity(said, its, 1, 1)), its, 1, 3))]) expect(asked(same)).toEqual(['', true, false])
+  const other = looks(helper)
+  for (const [now, want, at] of [
+    [ok(setQuantity(said, its, 1, 4)), '5:4'], [ok(setUnit(said, its, 2, 2)), '6:20'], [said, '5:3 6:2', looks({ today: '2026-06-16' })], [sellAs(said, other), '5:3 6:2', other],
+    [sellAs(sellAs(said, other), its), '5:3 6:2'], [ok(addProduct(ok(removeLine(said, its, 1)), its, 5, 1)), '5:1'],
+    [ok(addProduct([1, 2, 3].reduce((cart, key) => ok(removeLine(cart, its, key)), said), its, 6, 1)), '6:1'],
+  ] as [Cart, string, Around?][]) expect(asked(now, at), want).toEqual([want, false, true])
+})
+test('POS-02/S123 what was said is read again, and what is wrong in it never lets a bill through', () => {
+  const its = looks()
+  const said = says(cartOf([[5, 3], [6, 2]], its))
+  const read = readCart(JSON.parse(JSON.stringify(said)))
+  expect([read, checkCart(read.cart!, its)]).toEqual([{ cart: said, wrong: null }, checkCart(said, its)])
+  const { inDate, ...older } = said
+  expect([readCart(older).cart, asked(readCart(older).cart!)]).toEqual([{ ...older, inDate: null }, ['5:3 6:2', false, true]])
+  const [first, ...rest] = inDate!.items
+  const item = (more: object) => ({ ...inDate, items: [{ ...first, ...more }, ...rest] })
+  for (const [kept, wrong] of [[true, ''], [{}, '.by'], [{ ...inDate, by: '2' }, '.by'], [{ ...inDate, on: null }, '.on'], [{ ...inDate, items: {} }, '.items'], [{ ...inDate, isSure: true }, '.isSure'], [item({ quantity: 1.5 }), '.items.0.quantity'], [item({ held: 0 }), '.items.0.held'], [item({ held: [{ lotId: 1 }] }), '.items.0.held.0.quantity'], [item({ held: undefined }), '.items.0.held']] as const) {
+    expect(readCart({ ...said, inDate: kept }), wrong).toMatchObject({ cart: null, wrong: `.inDate${wrong}` })
+  }
+  for (const other of [{ ...inDate, by: 1 }, { ...inDate, on: '2026-06-14' }, { ...inDate, on: 'no day' }, item({ quantity: 2 }), item({ productId: 9 })]) expect(checkCart(readCart({ ...said, inDate: other }).cart!, its).mayPay, JSON.stringify(other)).toBe(false)
+  const held = item({ held: [{ lotId: 58, quantity: 1 }] })
+  expect(checkCart(readCart({ ...said, inDate: held }).cart!, looks({ lots: [...expired, past(57, 5, { sellable: 0, quarantined: 1 })] })).mayPay, 'another lot').toBe(false)
 })

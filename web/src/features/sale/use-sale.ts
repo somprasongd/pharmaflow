@@ -1,7 +1,7 @@
 import { isPharmacistHere, priceLine, type Approval } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
-import { approveAs, approversOf, lossesNow, noLosses, stillHeld, withDuty, withPins, type Approved, type CheckPin, type Losses } from '@/local/approve'
-import { addProduct, isSeller, lotsFor, newCart, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
+import { approveAs, approversOf, contentOf, lossesNow, noLosses, stillHeld, withDuty, withPins, type Approved, type CheckPin, type Losses } from '@/local/approve'
+import { addProduct, isSeller, lotsFor, newCart, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
@@ -200,17 +200,17 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     if (!refused) run('', (its, now) => acceptChanges(its, now, shown))
     return refused
   }
-  /** The PIN of this person was right, for what the panel showed when they began with it. */
-  function approve(staffId: number, shown: CheckedCart): Approved {
+  /** The PIN of this person was right, for what the panel showed when they began with it. reason: of health, so never keep or log it. */
+  function approve(staffId: number, shown: CheckedCart, reason?: string): Approved {
     const its = present()
-    const did = approveAs(cart, forBill(its), staffId, shown, approvals)
+    const did = approveAs(cart, forBill(its), staffId, shown, approvals, reason)
     const { goesOnDuty, approval, refused } = did
     const isOwn = staffId === cart.sellerId
     // Then gate 4 waits for nobody else.
     const isOwnDrug = isOwn && (goesOnDuty || isPharmacistHere(staffId, forBill(its)))
     const gates = approval?.gates ?? []
     if (!refused) act((before) => settle({
-      ...before, lost: { drugs: isOwnDrug || gates.includes(4) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval && gates.length ? [...before.approvals, approval] : before.approvals,
+      ...before, lost: { drugs: isOwnDrug || gates.includes(4) || gates.includes(6) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval && gates.length ? [...before.approvals, approval] : before.approvals,
     }, its))
     return did
   }
@@ -218,6 +218,16 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   function checkNow(): ToPay {
     const its = forBill(present())
     return { set: { shopId: set.shopId, deviceId: set.deviceId }, around: its, checked: checkCart(cart, its, approvals) }
+  }
+  /** Whoever sells says that what is in hand has not expired, of what the panel showed. The bill after it. null: it is not as it was shown, and nothing was said. */
+  function confirmInDate(shown: CheckedCart): ToPay | null {
+    if (bills.stateOf(cart.id)) return null
+    const { set: till, around: its, checked } = checkNow()
+    if (contentOf(checked) !== contentOf(shown)) return null
+    const { cart: said, refused } = sayInDate(cart, its, shown.inHand)
+    if (refused) return null
+    act((before) => settle({ ...before, cart: sayInDate(before.cart, its, shown.inHand).cart }, its))
+    return { set: till, around: its, checked: checkCart(said, its, approvals) }
   }
   /** Whoever sells took note of the warnings of this result, with the button to pay. */
   const note = (shown: CheckedCart) => act((now) => ({ ...now, noted: withNoted(shown, now.noted) }))
@@ -244,6 +254,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, takeOver, note, newOf }
+  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, note, newOf }
 }
 export type Sale = ReturnType<typeof useSale>

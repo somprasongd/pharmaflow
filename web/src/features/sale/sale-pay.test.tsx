@@ -180,6 +180,18 @@ test('POS-02/S112 the panel says that something changed at the press, until some
   expect([paid(), panel()]).toEqual([[4_500], ''])
 })
 
+test('POS-02/S112 also when what changed is the price, which has to be accepted first', async () => {
+  const [{ onPay, paid }, { clock: now, to }] = [paying(), going()]
+  await mount(page({ onPay, clock: now, set: dearer() }))
+  await scan(codeOf(1))
+  to(clock.now().at + 3_600_000)
+  await click(button('ไปรับเงิน'))
+  expect(panel()).toMatch(/ยังรับเงินไม่ได้.*เปลี่ยนตอนที่กดไปรับเงิน.*ข้อมูลเปลี่ยน 1 ข้อ/)
+  await wait()
+  await click(button('รับทราบ'))
+  expect([paid(), panel().includes('เปลี่ยนตอนที่กด')]).toEqual([[], false])
+})
+
 test('POS-01/S34 the panel checks again at its press, and what differs from the screen does not go on', async () => {
   const [{ onPay, paid }, { clock: now, to }] = [paying(), going()]
   await mount(page({ onPay, clock: now, set: dearer() }))
