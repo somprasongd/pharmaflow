@@ -124,6 +124,16 @@ test('OFF-01/S247 a page that is opened without the server gives the list, and t
   await choose(1)
   await shows(() => { if (text().includes('ใช่ เปิดหน้าขาย')) button('ใช่ เปิดหน้าขาย').click(); expect(cart()).toBe('45.00') })
 })
+test('OFF-01/S247 a screen that locks by itself without the server is unlocked just the same', async () => {
+  await online()
+  await scan(code)
+  await net(false)
+  await pass(600_000)
+  await isList(1, 2, 3)
+  await choose(1)
+  await sells()
+  expect(cart()).toBe('45.00')
+})
 test.each([
   ['no data', async () => { await db().table('unlock').clear() }, 'ไม่มีข้อมูลสำหรับปลดล็อกเอง'],
   ['too old', async () => { await db().table('unlock').where('key').equals('set').modify((row: { gone: number }) => { row.gone = 7 * day }) }, 'ครบอายุแล้ว · ดูว่าวันและเวลาของเครื่องนี้ถูก'],
