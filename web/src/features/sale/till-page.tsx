@@ -20,6 +20,7 @@ import { useScanGuard } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { PayDialog, SoldDialog } from './pay-dialog'
 import { SalePage, type SalePageProps } from './sale-page'
+import { asHeard, TillStatus, useServer } from './till-status'
 import { broughtBack, cartNote, leftOutWords, notesOf, queueNotes, timeOf, whyNoPay, whyNothing, type Told } from './till-words'
 import { usePayment } from './use-payment'
 import type { SaleInput } from './use-sale'
@@ -166,11 +167,17 @@ function Till({ shopId, deviceCode, staff = nobody, onNumbers, onAsk, onGone, bi
   const stopped = set && whyNoPay(numbers, queue?.isOut === true)
   // The numbers are here in a moment, so nothing is said of them until then.
   const isTold = stopped && (numbers.ask || isLate || queue?.isOut)
-  const notes = [...(isTold ? [stopped] : []), ...(set ? notesOf(held, clock, !mayOpen || !!isTold) : []), ...(lines ? cartNote(trouble, !!isTold) : []), ...queueNotes(queue, !!isTold)]
+  const { isAway, isWaiting } = useServer(held.pull, queue)
+  const heard = asHeard(held, isAway)
+  const ofData = set ? notesOf(heard, clock, !mayOpen || !!isTold) : []
+  // The first one is in the line over the page.
+  const away = heard.pull?.is === 'no_answer' ? ofData.shift() : undefined
+  const notes = [...(isTold ? [stopped] : []), ...ofData, ...(lines ? cartNote(trouble, !!isTold) : []), ...queueNotes(queue, !!isTold)]
   return (
     <div ref={place} className="flex h-full min-h-0 flex-col">
       {/* How long it has been changes all the time, so only the titles are read out. */}
-      <p role="status" className="sr-only">{notes.map(({ title }) => title).join(' · ')}</p>
+      <p role="status" className="sr-only">{[...(away ? [away] : []), ...notes].map(({ title }) => title).join(' · ')}</p>
+      {set && <TillStatus away={away} isAsked={!!held.pull} waiting={isWaiting ? queue!.waiting : 0} isLasting={held.isLasting} at={set.serverTime} />}
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>

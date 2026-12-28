@@ -431,6 +431,57 @@ test('OFF-01/S141 OFF-01/S142 an old page with something in the cart asks before
   expect(reload).toHaveBeenCalledTimes(2)
 })
 
+/** The line over the page. */
+const line = () => find('p.truncate').textContent
+/** What stopped the last bill, as it is in the store of this device. */
+const because = (db: ReturnType<typeof openStore>['db'], is: string | null) => act(async () => { await db.table('server').put({ key: 'trouble', because: is }); await settled() })
+test('OFF-01/S213 OFF-01/S216 one line says that the server is there and how old the data is, and is the only place that says that it is away', async () => {
+  const persist = vi.fn(async () => true)
+  vi.stubGlobal('navigator', { storage: { persist } })
+  const show = await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  await shows(() => expect([line(), titles()]).toEqual([`ต่อเซิร์ฟเวอร์ได้ · ข้อมูลขายล่าสุด ${clockAt(0)}`, '']))
+  for (const says of [down, async () => new Response('<html>', { status: 502 })]) {
+    server.says.mockImplementation(says)
+    await pass(every)
+    await shows(() => expect(titles()).toBe('เน็ตหลุด ขายต่อได้'))
+    expect(line()).toMatch(/^เน็ตหลุด ขายต่อได้ · ติดต่อเซิร์ฟเวอร์ไม่ได้มา ไม่ถึง 1 นาที .*ข้อมูลขายล่าสุด/)
+    expect([text().split('ติดต่อเซิร์ฟเวอร์ไม่ได้มา').length, text().includes('ไม่ใช่เน็ตหลุด'), canSell()]).toEqual([2, false, true])
+    server.says.mockImplementation(async () => said())
+    await pass(every)
+    await shows(() => expect(line()).toContain('ต่อเซิร์ฟเวอร์ได้'))
+  }
+  await show(null)
+  persist.mockResolvedValue(false)
+  await show(page())
+  await shows(() => expect(line()).toContain('เบราว์เซอร์นี้ไม่รับปากว่าจะเก็บข้อมูลไว้ถาวร'))
+})
+test('OFF-01/S214 OFF-01/S215 bills that wait are counted once they waited for a while, apart from those that need somebody, and are not read out', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+  await mount(page())
+  await shows(() => { expect(canSell()).toBe(true); expect(line()).toContain('ต่อเซิร์ฟเวอร์ได้') })
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  const add = (...its: object[]) => act(async () => { await db.table('bills').bulkAdd(its); await settled() })
+  const quiet = line()
+  await add(bill(1, 'waiting'))
+  await because(db, 'no_answer')
+  await pass(9_999)
+  expect(line()).toBe(quiet)
+  await pass(1)
+  expect(line()).toMatch(/^เน็ตหลุด ขายต่อได้ · รอส่ง 1 บิล · /)
+  const said1 = titles()
+  await add(bill(2, 'waiting'), bill(3, 'stuck', { why: 'not_kept' }))
+  await see('รอส่ง 2 บิล')
+  expect([said1, titles()]).toEqual(['เน็ตหลุด ขายต่อได้', 'เน็ตหลุด ขายต่อได้ · มีบิล 1 ใบที่ต้องให้คนดู'])
+  // One got through, which the data to sell with does not know.
+  await act(async () => { await db.table('bills').update('1', { state: 'sent' }); await settled() })
+  await because(db, null)
+  await shows(() => expect(line()).toMatch(/^ต่อเซิร์ฟเวอร์ได้ · รอส่ง 1 บิล · /))
+  await act(async () => { await db.table('bills').update('2', { state: 'sent' }); await settled() })
+  await shows(() => expect(line()).toBe(quiet))
+})
+
 const bill = (seq: number, state: string, more = {}) => { const no = `RX-2569-12-A-00000${seq}`; return { id: `${seq}`, shopId: 1, deviceId: file.set.deviceId, series: 'A', seq, no, state, content: { no, total: 0, lines: [{}] }, took: [], sentAt: null, ...more } }
 test('OFF-01/S146 the page says when somebody has to look at a bill, and nothing of those that only wait', async () => {
   await mount(page())
