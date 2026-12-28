@@ -231,6 +231,13 @@ test.each(['loading', 'closing'])('BIL-01/S103 the right was withdrawn, found wh
   expect([main().includes('ไม่มีสิทธิ์คืนเงินหรือยกเลิกบิลแล้ว'), document.body.textContent.includes('A1-1'), isClosed(), asked.length]).toEqual([true, false, true, before])
 })
 
+test('BIL-01/S104 before it is closed the dialog says that nobody looked at an unknown product as a drug', async () => {
+  pages = [[bill(1, { reasonCounts: [inLines('product_unknown', 1)] })]]
+  await open()
+  await look('A1-1')
+  expect([dialog().includes('ยังไม่ได้ตรวจเรื่องแพ้ยา'), !!button('ปิดรายการนี้')]).toEqual([true, true])
+})
+
 test('BIL-01/S105 the right to see costs was withdrawn: what came with it goes at once, and the dialog too', async () => {
   rights = ['refund', 'view-cost']
   pages = [[bill(1, { reasonCounts: [inLines('below_cost', 1)] }), bill(2)]]
@@ -253,6 +260,18 @@ test.each<[string, [number, unknown], boolean]>([
   await push('ปิดรายการนี้')
   await push('ปิดรายการนี้')
   expect([dialog().includes('ไม่ทราบว่าปิดแล้วหรือยัง'), dialog().includes('ยังไม่ได้ปิดรายการ'), dialog().includes('กดปิดอีกครั้งได้')]).toEqual([true, false, mayTry])
+})
+
+test('BIL-01/S106 no answer, and then the reason is refused: the one before was refused too, so it can be put right', async () => {
+  await open()
+  await look('A1-1', 'ดูแล้ว')
+  answers = [undefined, [422, { code: 'invalid', message: 'ไม่ถูก', fields: [{ field: 'reason', message: 'เหตุผลสมมติใช้ไม่ได้' }] }], [200, { at: '2026-12-02T03:00:00Z', by: null, isByParty: false }]]
+  await push('ปิดรายการนี้')
+  await push('ปิดรายการนี้')
+  expect([dialog().includes('ไม่ทราบว่าปิดแล้วหรือยัง'), dialog().includes('เหตุผลสมมติใช้ไม่ได้'), reason().readOnly, reason().value]).toEqual([false, true, false, 'ดูแล้ว'])
+  await choose(reason(), 'ดูใหม่แล้ว')
+  await push('ปิดรายการนี้')
+  expect([sent.map((each) => each.reason), isClosed()]).toEqual([['ดูแล้ว', 'ดูแล้ว', 'ดูใหม่แล้ว'], true])
 })
 
 test('BIL-01/S107 what was closed does not come back with the page, also when the queue cannot be loaded', async () => {

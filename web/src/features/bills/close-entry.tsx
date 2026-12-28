@@ -16,8 +16,8 @@ export type Came = { kind: 'done' | 'warn' | 'unknown'; title: string; text: str
 
 /** In milliseconds. A press sooner is the second one of a double click, meant for what was there before. */
 const quickestReader = 600
-/** The server says these only after it looked at the entry (closeEntry in internal/modules/sale/close.go). */
-const looked = ['own_bill', 'entry_changed', 'entry_closed', 'not_found']
+/** The first four come only after the server looked at the entry (closeEntry in internal/modules/sale/close.go). The last would have come to the same request before too. */
+const looked = ['own_bill', 'entry_changed', 'entry_closed', 'not_found', 'invalid']
 
 type Props = {
   entry: BillQueueEntry
