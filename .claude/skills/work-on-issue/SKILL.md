@@ -49,16 +49,16 @@ argument-hint: "[เลข issue]"
 - ทดสอบทุกกรณีที่ scenario ระบุ รวมทุกตัวที่คั่นด้วย "หรือ" และ "·" ตัวอย่างเดียวไม่พอ
 - เรื่องที่มีคิว รายการ หรือการลองใหม่: ทดสอบด้วยของที่เสียอย่างน้อยสองตัว ทั้งติดกันและไม่ติดกัน
 - การทดสอบที่เกี่ยวกับเวลา: ตั้งเวลาเอง ห้ามรอเวลาจริงหรืออ่านนาฬิกาของเครื่อง
-- แก้เว็บ: รันเฉพาะไฟล์ด้วย `cd web && ../node_modules/.bin/vitest run --fsModuleCache=false <ไฟล์>` และ `cd web && ../node_modules/.bin/tsc --noEmit -p .` ห้ามใช้ npx แม้มี --no-install
+- แก้เว็บ: รันเฉพาะไฟล์ด้วย `cd web && TZ=UTC ../node_modules/.bin/vitest run --fsModuleCache=false <ไฟล์>` และ `cd web && ../node_modules/.bin/tsc --noEmit -p .` ห้ามใช้ npx แม้มี --no-install
 - ห้ามแตะ clipboard ของเครื่อง · ถ้าเปิดหน้าจอ ใช้เฉพาะแท็บที่เปิดเอง ที่ชื่อของงาน เช่น pf<เลข issue>.localhost:<พอร์ต>
 - ไฟล์ชั่วคราวขึ้นต้นชื่อด้วยรหัสของงานนี้ที่ไม่ซ้ำกับงานอื่นแม้เป็น issue เดียวกัน ลบเฉพาะไฟล์ที่สร้างเอง
 - มีล็อกหรือสองเครื่องทำพร้อมกัน: ใส่จุดที่ถอดล็อกใน make prove หนึ่งจุด การทดสอบต้องไม่ผ่าน
 - เพิ่มคำขอใน api/openapi.yaml ที่ใครก็เรียกได้ หรือใช้แค่เครื่องหรือคนที่เข้าใช้แล้ว: ลงรายการพร้อมเหตุผลใน internal/server/exceptions_test.go ที่ TestWhatIsOpen อ่าน
 - แก้ api/openapi.yaml: ค้นทุกการทดสอบที่ใช้คำขอนั้น รวม internal/server แล้วรันตัวที่เจอ
 - แก้ Go: รัน lint เฉพาะแพ็กเกจที่แก้ ทั้ง windows และ linux ด้วยคำสั่งข้างล่าง
-- เพิ่ม migration: รัน make trial DB=1 CMD='go test ./internal/platform/jobs/schema -run TestMakeTheTables' ซึ่งลองถอยกลับด้วย หรือตั้ง PF_TEST_DATABASE_URL แล้วรัน go test นั้นตรง ๆ
-- เพิ่ม migration หรือเรียกส่วนงานอื่น: รัน `go test ./tools/boundaries` ไฟล์ migration หนึ่งไฟล์แก้ได้เฉพาะของส่วนงานเดียว
-- เพิ่มตารางหรือช่องในฐานข้อมูล: รัน `go test ./internal/modules/org -run TestEveryColumnIsDecided` โดยมีฐานข้อมูลแบบเดียวกับข้อบน แล้วตัดสินว่าหน้าร่องรอยแสดงหรือไม่ ใน `traced` (trace.go) หรือ `notInTrace` (exceptions_test.go) พร้อมเหตุผล
+- เพิ่ม migration: รัน make trial DB=1 CMD='go test ./internal/platform/jobs/schema -run TestMakeTheTables' ซึ่งลองถอยกลับด้วย หรือตั้ง PF_TEST_DATABASE_URL แล้วรัน `TZ=UTC go test -count=1 ./internal/platform/jobs/schema -run TestMakeTheTables`
+- เพิ่ม migration หรือเรียกส่วนงานอื่น: รัน `TZ=UTC go test -count=1 ./tools/boundaries` ไฟล์ migration หนึ่งไฟล์แก้ได้เฉพาะของส่วนงานเดียว
+- เพิ่มตารางหรือช่องในฐานข้อมูล: รัน `TZ=UTC go test -count=1 ./internal/modules/org -run TestEveryColumnIsDecided` โดยมีฐานข้อมูลแบบเดียวกับข้อบน แล้วตัดสินว่าหน้าร่องรอยแสดงหรือไม่ ใน `traced` (trace.go) หรือ `notInTrace` (exceptions_test.go) พร้อมเหตุผล
 - เพิ่มของใน web/src/ui: เพิ่มในหน้าตัวอย่าง web/src/samples แล้วรัน src/samples กับ src/ui
 - หน้าขาย: บอกจำนวนครั้งที่กดของบิลธรรมดาก่อนและหลัง · ข้อใหม่กั้นได้เฉพาะที่ ADR 0040 ให้กั้น · ค่าที่จะแสดงต้องมีในชุดข้อมูลขายแล้ว ค้นก่อนเขียน
 - ใช้เนื้อหายา: อ่าน ADR 0037 ก่อน เนื้อหาที่ยังไม่มีคนตรวจเตือนอย่างเดียว ไม่กั้น

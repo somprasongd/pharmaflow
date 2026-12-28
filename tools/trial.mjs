@@ -9,7 +9,7 @@ import { cp } from 'node:fs/promises'
 import { constants, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { parseEnv } from 'node:util'
-import { git, given, refuse, Refused, root as here, run as output } from './run.mjs'
+import { git, given, refuse, Refused, root as here, run as output, testZone } from './run.mjs'
 import { started } from './started.mjs'
 import { sameAsRepo, treeOf } from './verify.mjs'
 
@@ -87,7 +87,7 @@ export async function trial(root, { tree, db, signal, docker = realDocker, log =
   // What the command leaves among the temporary files goes with the trial.
   const temporary = join(record.folder, 'tmp')
   const env = {
-    ...process.env, ...forget, ...ofThisMachine(), PF_TRIALS: records, TMPDIR: temporary, TMP: temporary, TEMP: temporary,
+    ...process.env, ...forget, ...ofThisMachine(), ...testZone, PF_TRIALS: records, TMPDIR: temporary, TMP: temporary, TEMP: temporary,
     // There is no such file, so docker compose stops and says its name.
     COMPOSE_FILE: join(record.folder, 'ที่ทดลองใช้ฐานข้อมูลร่วมไม่ได้ ให้ใส่ DB=1'), COMPOSE_PROJECT_NAME: `pf-trial-${id}`,
   }
