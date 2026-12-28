@@ -237,8 +237,9 @@ test('OFF-01/S149 a bill only goes while this browser is surely the device that 
 })
 test('OFF-01/S149 the bills of a device that was revoked stay, are not sent as the new one, and each is told in one place', async () => {
   const page = await ready()
-  for (const n of [1, 2, 3]) await page.sell(n)
+  for (const n of [1, 2, 3, 4]) await page.sell(n)
   await page.bills.mark(here, uuid(3), 'stuck', noon, { why: 'not_kept' })
+  await page.bills.mark(here, uuid(4), 'stuck', noon, { why: 'kept' }) // which the server has
   server.says = async () => answer({ code: 'device_revoked' }, 401)
   page.start()
   await page.shows({ waiting: 2, unsent: 3, because: 'revoked', needsPeople: true })
@@ -248,7 +249,7 @@ test('OFF-01/S149 the bills of a device that was revoked stay, are not sent as t
   await page.pull(other)
   await page.number('B', other)
   await later()
-  expect([events(), await page.queue()]).toMatchObject([[uuid(1)], { waiting: 0, elsewhere: 2, stuck: [{ why: 'not_kept' }], unsent: 3, because: null }])
+  expect([events(), await page.queue()]).toMatchObject([[uuid(1)], { waiting: 0, elsewhere: 2, stuck: [{ why: 'not_kept' }, { why: 'kept' }], unsent: 3, because: null }])
 })
 test('OFF-01/S149 somebody who signs in as another device while bills go stops the ones that are left', async () => {
   const page = await ready()
