@@ -53,7 +53,7 @@ func (s *Service) savePayChannel(ctx context.Context, who db.Actor, c orgapi.Pay
 	if methodNames[string(c.Method)] == "" {
 		wrong = append(wrong, problem.Field{Name: "method", Message: "เลือกพร้อมเพย์ โอน บัตร หรืออื่น ๆ"})
 	}
-	var number *string // none, also when c does not say: see below
+	var number *string // none, also when a new one does not say. For one that is there: see below
 	if c.PromptpayId != nil {
 		number = orNil(taxIDOnly.Replace(plain(*c.PromptpayId)))
 	}
@@ -86,8 +86,8 @@ func (s *Service) savePayChannel(ctx context.Context, who db.Actor, c orgapi.Pay
 			}
 			return now.ID == *c.Id
 		})
-		number := number // this may run again
-		if i >= 0 && c.PromptpayId == nil {
+		number := number                                   // this may run again
+		if c.Id != nil && i >= 0 && c.PromptpayId == nil { // a page from before there were numbers
 			number = all[i].PromptpayID
 		}
 		if i >= 0 && (all[i].Name == c.Name && all[i].Method == string(c.Method) && same(all[i].PromptpayID, number) && all[i].NeedsReference == c.NeedsReference && all[i].IsRetired == c.IsRetired) {

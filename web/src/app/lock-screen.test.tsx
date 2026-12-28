@@ -117,6 +117,24 @@ test('OFF-01/S265 OFF-01/S247 OFF-01/S249 OFF-01/S251 OFF-01/S252 the second per
   expect(server.asked.filter(({ path }) => !ofDevice.test(path))).toEqual([])
   expect([cart(), text().includes('ใครใช้เครื่องนี้'), !!button(`บัญชีของ ${names[2]!}`)]).toEqual(['45.00', false, true])
 })
+test.each(['is used', 'is locked'])('BIL-01/S168 the list of bills waits for the PIN with the server, and a bill of the device goes while the screen %s', async (how) => {
+  await offline()
+  await push('รับช่วงบิลนี้มาขายต่อ')
+  for (const key of ['F4', 'Enter']) await press(key)
+  await see('เริ่มบิลใหม่')
+  await press('Enter')
+  if (how === 'is locked') await lock(2)
+  else await act(async () => navigate('/sale/bills?bill=1'))
+  server.asked = []
+  await net(true)
+  await shows(() => expect(server.bills).toHaveLength(1))
+  if (how === 'is locked') return
+  await see('ใส่ PIN เพื่อเปิดหน้านี้')
+  // However it is asked, and whatever else goes to that address.
+  const answers = await act(() => Promise.all([fetch('/api/bills'), fetch('/api/bills?no=1', { method: 'get' }), fetch(new Request(new URL('/api/bills', location.href))), fetch('/api/bills/1')]))
+  expect([answers.map(({ status }) => status), server.asked.filter(({ path }) => path.startsWith('/api/bills')).length]).toEqual([[401, 401, 401, 401], 1])
+})
+
 test.each([['locks by itself', async () => pass(600_000)], ['is opened anew', async (show: Awaited<ReturnType<typeof online>>) => { await show(null); await show(program()) }]])('OFF-01/S247 a page that %s without the server gives the list, and the bill that was open', async (_, locks) => {
   const show = await online()
   await scan(code)

@@ -12,7 +12,7 @@ import type { OtherPaid } from '@/local/paid'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
 import { UNKNOWN } from '@/ui/unknown'
-import { clearedWords, cut, nameInSale, refusals, wasWords, whyNot } from './sale-words'
+import { clearedWords, cut, nameInSale, notPaying, refusals, wasWords, whyNot } from './sale-words'
 
 /** What the page needs from whoever shows it. It asks no server and keeps nothing itself. */
 export interface SaleInput {
@@ -85,6 +85,9 @@ function settle(now: State, its: Now): State {
   return { ...now, cart: next, approvals, lost, noted, names: news.length ? new Map([...now.names, ...news]) : now.names }
 }
 
+/** What the last press to pay said was of the bill before. */
+const nextBill = (now: State, id: string, its: Now) => settle({ ...now, cart: newCart(id, its), said: null, troubles: now.troubles.filter(({ title }) => title !== notPaying.typing && title !== notPaying.failed) }, its)
+
 /** What this device knows on that day, and the products of the set that nobody can read. Those are not sold, and all others are. */
 function readDay(set: SaleInput['set'], today: string) {
   const day = onDay(set, today)
@@ -115,12 +118,12 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   const [bill, setBill] = useState(billId)
   if (bill !== billId || (payment === 'sold' && cart.id !== billId)) {
     setBill(billId)
-    act((now) => settle({ ...now, cart: newCart(billId, around), said: null }, around))
+    act((now) => nextBill(now, billId, around))
   }
 
   useEffect(() => act((now) => settle(now, around)), [around])
   // Its goods are not here any more, also while it waits for the number of the next one.
-  if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => settle({ ...now, cart: newCart(billId, around), said: null }, around))
+  if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => nextBill(now, billId, around))
   const lookAgain = useEffectEvent(() => setTime(look()))
   // A price may begin and a lot expire while nobody does anything. A browser lets the timer of a hidden page wait.
   useEffect(() => {
@@ -195,6 +198,11 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   }
 
   const close = (id: number) => act((now) => ({ ...now, troubles: now.troubles.filter((each) => each.id !== id) }))
+  /** What it said is not so any more. still: the text of what is. */
+  const closeOf = (gone: string, still?: string) => act((now) => {
+    const troubles = now.troubles.filter(({ title, text }) => title !== gone || (still !== undefined && text === still))
+    return troubles.length < now.troubles.length ? { ...now, troubles } : now
+  })
   const forBill = (its: Now) => withLotsOf(withState(its, { onDuty, pins }), cart)
   const result = useMemo(() => checkCart(cart, withLotsOf(withState(around, { onDuty, pins }), cart), approvals), [cart, around, approvals, onDuty, pins])
 
@@ -260,6 +268,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf }
+  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, closeOf, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf }
 }
 export type Sale = ReturnType<typeof useSale>

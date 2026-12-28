@@ -11,7 +11,7 @@ import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
-import { byGroup, countsOf, inHandOf, isLight, itemsOf, type Item, type Names } from './gate-items'
+import { byGroup, countsOf, drugLinesOf, inHandOf, isLight, isOnlyOf, itemsOf, type Item, type Names } from './gate-items'
 import { changedWords, Choose, EnterPin, lostWords } from './gate-pin'
 import { readyReasons, type Group } from './gate-words'
 
@@ -22,6 +22,8 @@ type GatePanelProps = Names & {
   result: CheckedCart
   /** Somebody accepts these changes, which are the ones on the screen: acceptChanges. Returns its refusal. */
   onAccept: (shown: readonly Change[]) => Refusal | null
+  /** Whoever is at the device now sells the bill of somebody else on. */
+  onTakeOver?: () => void
   /** Where the focus goes when it closes. Without it that is where it was before. */
   focusAfter?: () => HTMLElement | null
   /** Somebody says that what is in hand has not expired, of what is on the screen. pays: and goes on to the payment. False: it was not as it
@@ -63,7 +65,7 @@ const rest = 700
 const none: readonly Approver[] = []
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, taken, checkPin, reasons = readyReasons, productName, staffName, onAccept, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
+function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, taken, checkPin, reasons = readyReasons, productName, staffName, onAccept, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, moved: wasMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
@@ -78,6 +80,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   const [refused, setRefused] = useState('')
   /** Whether what asks for no press is open. undefined: nobody pressed it. */
   const [isUnfolded, setUnfolded] = useState<boolean>()
+  const [isDrugsOpen, setDrugsOpen] = useState(false)
   const status = useId()
   const list = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(list)
@@ -116,6 +119,11 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
     keepFocus()
     took(!onAccept(shown.changes), 'ยังไม่ได้รับทราบ')
   }
+  function takeOver() {
+    keepFocus()
+    onTakeOver?.()
+    took(true, '')
+  }
   function took(isTaken: boolean, not: string) {
     setAccepted(isTaken ? result : undefined)
     setRefused(isTaken ? '' : not)
@@ -144,27 +152,33 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   }
 
   const items = itemsOf(shown, { productName, staffName })
-  const [folded, open] = [items.filter((item) => isLight(shown, item)), items.filter((item) => !isLight(shown, item))]
-  const isOpen = isUnfolded ?? !open.length
+  // Nothing that is done about a drug sells it yet, so why comes first and the rest of it is folded, all of it (POS-02/S137, S138).
+  const drugLines = drugLinesOf(shown)
+  const drugs = [...new Set(drugLines.map((i) => productName(shown.cart.lines[i]!.productId)))]
+  const [ofDrugs, others] = [items.filter((item) => isOnlyOf(drugLines, item)), items.filter((item) => !isOnlyOf(drugLines, item))]
+  const [folded, open] = [others.filter((item) => isLight(shown, item)), others.filter((item) => !isLight(shown, item))]
+  const isOpen = isUnfolded ?? !(open.length || drugs.length)
+  const placeOf = (is: (item: Item) => boolean) => [open, folded, ofDrugs].find((these) => these.some(is))
   const toSee = shown.checked.findings.filter(isToSee)
   const isMarked = ({ finding }: Item) => !!finding && !!then.fresh && then.fresh.length < toSee.length && then.fresh.includes(finding)
   // It matters only while somebody still has to confirm.
-  const { drugs, discount } = then.lost
+  const { drugs: lostDrugs, discount } = then.lost
   const before = [
-    ...(drugs && waiting(shown.stops, 3, 4, 6).length ? [{ title: `การยืนยันเรื่องยาใช้ไม่ได้แล้ว${because(drugs)}`, text: 'ต้องให้เภสัชกรยืนยันใหม่' }] : []),
+    ...(lostDrugs && waiting(shown.stops, 3, 4, 6).length ? [{ title: `การยืนยันเรื่องยาใช้ไม่ได้แล้ว${because(lostDrugs)}`, text: 'ต้องให้เภสัชกรยืนยันใหม่' }] : []),
     ...(discount && waiting(openOf(shown), 15).length ? [{ title: `การยืนยันส่วนลดใช้ไม่ได้แล้ว${because(discount)}`, text: waiting(shown.stops, 15).length ? 'ต้องยืนยันใหม่' : 'จะลงรายการให้เจ้าของดู เว้นแต่มีคนยืนยันใหม่' }] : []),
   ]
-  const isWaiting = open.some(({ group }) => group === 'waits')
+  const isWaiting = items.some(({ group }) => group === 'waits')
   /** Nobody has to approve a discount that only warns, and somebody may. */
   const mayApprove = !isWaiting && !!checkPin && then.approvers.length > 0
   /** One press says it and pays. */
   const paysInDate = shown.mayPayInDate && !!onInDate && !!onPay
   const inHand = onInDate ? inHandOf(shown, productName) : []
+  const [ofHand, ofDiscount] = [placeOf(({ group, finding }) => group === 'blocked' && finding?.gate === 12), placeOf(({ group, finding }) => group === 'warning' && finding?.gate === 15)]
   const isRounding = then.moved === 'rounding'
   const moved = then.moved ? [{ title: `${isRounding ? 'ร้านเปลี่ยนการปัดเศษเงินสด' : 'ราคา Lot หรือผลตรวจเปลี่ยน'}ตอนที่กดไปรับเงิน`, text: `${isUnsure ? '' : 'บิลนี้ยังไม่ได้ขาย '}${isRounding ? 'ยอดบิลเท่าเดิม กดไปรับเงินอีกครั้งแล้วดูยอดเงินสดใหม่' : 'ดูยอดและรายการข้างล่างก่อนรับเงิน'}` }] : []
   const unknown = isUnsure ? [{ title: 'ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง', text: 'ดูก่อนว่ารับเงินจากลูกค้าแล้วหรือยัง ถ้ารับแล้วอย่ารับซ้ำ' }] : []
   const said = asked ? [] : [...unknown, ...(taken ? [taken] : []), ...moved, ...(told && (isWaiting || mayApprove) ? [told] : before)]
-  const summary = [shown.mayPay ? 'รับเงินได้' : paysInDate ? 'รับเงินได้เมื่อยืนยันของในมือ' : 'ยังรับเงินไม่ได้', ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
+  const summary = [shown.mayPay ? 'รับเงินได้' : paysInDate ? 'รับเงินได้เมื่อยืนยันของในมือ' : `ยังรับเงินไม่ได้${drugs.length ? ' เพราะโปรแกรมยังไม่เปิดให้ขายยา' : ''}`, ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null
 
   const sections = (these: readonly Item[]) => byGroup(these).map(({ group, title, all, count }) => (
@@ -178,16 +192,24 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
           {item.who && <p>{item.who}</p>}
         </Notice>
       ))}
-      {group === 'blocked' && inHand.length > 0 && <>
+      {group === 'blocked' && these === ofHand && inHand.length > 0 && <>
         <p>ปุ่ม "ของในมือยังไม่หมดอายุ" ยืนยันว่าดูทุกกล่องที่หยิบมาขายแล้ว:</p>
         <ul className="list-disc pl-5 wrap-anywhere">{inHand.map((line) => <li key={line}>{line}</li>)}</ul>
         {!paysInDate && <Button className="self-start" busy={!isRested} aria-describedby={status} onClick={() => sayInDate(false)}>ของในมือยังไม่หมดอายุ</Button>}
       </>}
-      {mayApprove && these === folded && group === 'warning' && <p>ถ้าให้คนที่มีสิทธิ์ยืนยันส่วนลดตอนนี้ จะไม่ลงรายการให้เจ้าของดู</p>}
-      {(group === 'waits' || (mayApprove && these === folded && group === 'warning')) && <Choose result={shown} approvers={then.approvers} staffName={staffName} canCheck={!!checkPin} busy={!isRested} status={status} onChoose={ask} />}
+      {mayApprove && these === ofDiscount && group === 'warning' && <p>ถ้าให้คนที่มีสิทธิ์ยืนยันส่วนลดตอนนี้ จะไม่ลงรายการให้เจ้าของดู</p>}
+      {(group === 'waits' || (mayApprove && these === ofDiscount && group === 'warning')) && <Choose result={shown} approvers={then.approvers} staffName={staffName} canCheck={!!checkPin} busy={!isRested} status={status} onChoose={ask} />}
       {group === 'changed' && shown.isSeller && <Button className="self-start" busy={!isReady} aria-describedby={status} onClick={accept}>รับทราบ {count} ข้อที่เปลี่ยน</Button>}
     </section>
   ))
+
+  const fold = (these: readonly Item[], words: string, is: boolean, onFold: (is: boolean) => void) => !asked && these.length > 0 && (
+    // The event comes also when nobody pressed it, and then it is as it was drawn.
+    <details open={is} onToggle={({ currentTarget }) => { if (currentTarget.open !== is) onFold(currentTarget.open) }}>
+      <summary className="min-h-control cursor-pointer content-center rounded-md border border-border px-3">{words} {these.reduce((n, { count }) => n + count, 0)} ข้อ: {countsOf(these)}</summary>
+      <div className="flex flex-col gap-5 pt-3">{sections(these)}</div>
+    </details>
+  )
 
   return (
     // The second of two presses that opened it may be beside it.
@@ -205,19 +227,19 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
         </div>
         <div ref={list} tabIndex={0} role="region" aria-label="ผลตรวจก่อนรับเงิน" className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
           {asked && checkPin && <EnterPin key={asked.staffId} result={shown} approver={asked} checkPin={checkPin} attempt={attempt} isResting={!isRested} reasons={reasons} onRight={(reason) => approve(asked.staffId, reason)} productName={productName} staffName={staffName} />}
+          {!asked && drugs.length > 0 && <Notice kind="block" title="โปรแกรมยังไม่เปิดให้ขายยาและสมุนไพร" quiet>
+            <p className="wrap-anywhere">{drugs.join(' · ')}</p>
+            <p>ทางไปต่อ: เอาออกจากบิล แล้วขายของอื่นต่อได้ ยืนยันหรือแก้เรื่องอื่นของยาแล้วก็ยังขายไม่ได้</p>
+          </Notice>}
           {said.map(({ title, text }) => <Notice key={title} kind="warn" title={title}>{text}</Notice>)}
           {items.length === 0 && shown.mayPay && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
           {!asked && sections(open)}
-          {!asked && folded.length > 0 && (
-            // The event comes also when nobody pressed it, and then it is as it was drawn.
-            <details open={isOpen} onToggle={({ currentTarget }) => { if (currentTarget.open !== isOpen) setUnfolded(currentTarget.open) }}>
-              <summary className="min-h-control cursor-pointer content-center rounded-md border border-border px-3">ไม่ต้องกด {folded.reduce((n, { count }) => n + count, 0)} ข้อ: {countsOf(folded)}</summary>
-              <div className="flex flex-col gap-5 pt-3">{sections(folded)}</div>
-            </details>
-          )}
+          {fold(ofDrugs, 'เรื่องอื่นของยาและสมุนไพรในบิลนี้', isDrugsOpen, setDrugsOpen)}
+          {fold(folded, 'ไม่ต้องกด', isOpen, setUnfolded)}
         </div>
         <DialogFooter>
           {asked ? <Button key="back" variant="outline" onClick={() => ask()}>ย้อนกลับ</Button> : <Button key="close" variant="outline" onClick={onClose}>กลับไปแก้ตะกร้า</Button>}
+          {!asked && !shown.isSeller && onTakeOver && <Button variant="action" busy={!isRested} aria-describedby={status} onClick={takeOver}>รับช่วงบิลนี้มาขายต่อ</Button>}
           {shown.mayPay && !onPay && <p className="text-sm">หน้ารับเงินยังไม่มี จึงยังขายบิลนี้ไม่ได้</p>}
           {shown.mayPay && onPay && total !== null && <Button variant="action" busy={toSee.length || then.moved ? !isRested : !isReady} aria-describedby={status} onClick={() => onPay(shown)}>{toSee.length ? 'รับทราบและรับเงิน' : 'ไปรับเงิน'} {bahtOf(total)}</Button>}
           {!asked && paysInDate && total !== null && <Button variant="action" className="h-auto! min-h-control py-1.5 whitespace-normal!" busy={!isRested} aria-describedby={status} onClick={() => sayInDate(true)}>ของในมือยังไม่หมดอายุ {toSee.length ? 'รับทราบ ' : ''}และรับเงิน {bahtOf(total)}</Button>}

@@ -139,9 +139,16 @@ func TestPromptPayNumber(t *testing.T) {
 		}
 	}
 	is("PAY-02/S3 somebody was first", "changed", she, 1, channel{Name: "ก", PromptpayId: new(phone), Version: 6})
+	is("PAY-02/S15 there was none before", "changed", she, 1, channel{Name: "ก", PromptpayId: new(""), Version: 6})
 	is("PAY-02/S5 no right", said(ErrForbidden), on(1, helper, 1), 1, channel{Name: "ก", PromptpayId: new(phone), Version: 7})
 	is("PAY-02/S5 of another shop", "not_found", me, 2, channel{Name: "ก", PromptpayId: new(phone), Version: 1})
 	now("PAY-02/S2 PAY-02/S3 PAY-02/S5", last)
+	for who, want := range map[db.Actor]string{me: "0900000000", there: "0900000009"} {
+		out, err := handlers{s}.ListPayChannels(WithCaller(t.Context(), Caller{Session: Session{Actor: who}}), orgapi.ListPayChannelsRequestObject{})
+		if text, _ := json.Marshal(out); err != nil || strings.Count(string(text), `"id"`) != 1 || !strings.Contains(string(text), `"promptpayId":"`+want+`"`) {
+			t.Errorf("PAY-02/S5 PAY-02/S14 %d reads %s %v", who.Staff, text, err)
+		}
+	}
 
 	// A page from before says nothing of the number.
 	is("PAY-02/S7 the name", ok, me, 1, channel{Name: "ข", Version: 7})
@@ -169,10 +176,16 @@ func TestPromptPayNumber(t *testing.T) {
 	now("PAY-02/S4", "1 ข promptpay - f 16\n2 ก promptpay 0900000009 f 1")
 	is("PAY-02/S6 a new one", ok, me, 0, channel{Name: "ค", PromptpayId: new(wallet)})
 	is("PAY-02/S3 the new one again", ok, me, 0, channel{Name: "ค", PromptpayId: new(wallet)})
+	for _, method := range []orgapi.PayMethod{"transfer", "promptpay"} {
+		is("PAY-02/S16 new, without a number", "name_used", me, 0, channel{Name: "ค", Method: method})
+		is("PAY-02/S16 new, and says that it has none", "name_used", me, 0, channel{Name: "ค", Method: method, PromptpayId: new("")})
+	}
+	is("PAY-02/S3 without a number", ok, me, 0, channel{Name: "ง"})
+	is("PAY-02/S3 without a number again", ok, me, 0, channel{Name: "ง"})
 
 	got := traceOf(t, s, me, about(orgapi.TraceKindSettings))
 	const changed, digits = `{"after":null,"before":null,"isKept":false,"label":"เลขพร้อมเพย์","type":"text"}`, `,"isKept":true,"label":"4 ตัวท้ายของเลขพร้อมเพย์","type":"text"}`
-	want := []string{`{"after":"0002","before":null` + digits, "", changed + `,{"after":"ไม่มี","before":"0001"` + digits, "", "", changed + `,{"after":"0001","before":"0000"` + digits, changed}
+	want := []string{"", `{"after":"0002","before":null` + digits, "", changed + `,{"after":"ไม่มี","before":"0001"` + digits, "", "", changed + `,{"after":"0001","before":"0000"` + digits, changed}
 	saves := strings.Split(got, "\n")
 	if len(saves) != len(want) {
 		t.Fatalf("PAY-02/S6 PAY-02/S3 %d saves, want %d:\n%s", len(saves), len(want), got)

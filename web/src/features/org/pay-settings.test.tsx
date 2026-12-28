@@ -25,7 +25,7 @@ const wallet = at(2, 'กระเป๋าสมมติ', { method: 'other' }
 
 function keep({ id, version, promptpayId, ...rest }: PayChannelToSave): Refused | undefined {
   const now = channels.find((each) => (id ? each.id === id : each.version === 1 && each.name === rest.name))
-  const its = { ...rest, promptpayId: (promptpayId ?? now?.promptpayId) || null }
+  const its = { ...rest, promptpayId: (promptpayId ?? (id && now?.promptpayId)) || null }
   if (now && JSON.stringify({ ...now, ...its }) === JSON.stringify(now)) return undefined
   if (id && now?.version !== version) return { status: 409, code: 'changed', message: 'มีคนแก้ไปก่อน' }
   if (!its.isRetired && channels.some((each) => each.id !== id && !each.isRetired && each.name === its.name)) return { status: 409, code: 'name_used', message: 'มีช่องทางชื่อนี้ที่ใช้อยู่แล้ว ใช้ชื่ออื่น' }
@@ -135,10 +135,10 @@ test('PAY-05/S34 PAY-05/S43 a way is added, changed, taken out of use and back, 
   expect([sent, dialog(), rows('ช่องทางที่ใช้อยู่')[2]]).toEqual([[{ ...card, version: 0 }], '', ['บัตร สมมติ', 'บัตร', 'ให้ใส่']])
   expect([page().includes(`เพิ่มแล้ว: บัตร สมมติ · ${later}`), page().includes('อาจเข้าคิวตรวจ')]).toEqual([true, false])
   await push('แก้ บัตร สมมติ', 'พร้อมเพย์', 'บันทึกช่องทาง')
-  expect(sent[1]).toEqual({ ...card, id: 3, version: 1, method: 'promptpay' })
+  expect(sent[1]).toEqual({ ...card, id: 3, version: 1, method: 'promptpay', promptpayId: '' })
   expect(document.activeElement).toBe(named('แก้ บัตร สมมติ'))
   await push('เลิกใช้ บัตร สมมติ', 'เลิกใช้ช่องทางนี้')
-  expect([sent[2], rows('ช่องทางที่ใช้อยู่').length, rows('ช่องทางที่เลิกใช้แล้ว').length]).toEqual([{ ...card, id: 3, version: 2, method: 'promptpay', isRetired: true }, 2, 1])
+  expect([sent[2], rows('ช่องทางที่ใช้อยู่').length, rows('ช่องทางที่เลิกใช้แล้ว').length]).toEqual([{ ...card, id: 3, version: 2, method: 'promptpay', promptpayId: '', isRetired: true }, 2, 1])
   // Its button is gone with the row.
   expect(document.activeElement?.textContent).toContain('เลิกใช้แล้ว: บัตร สมมติ')
   await push('เปิดใช้ บัตร สมมติ', 'เปิดใช้ช่องทางนี้')
@@ -361,6 +361,25 @@ test('PAY-02/S15 somebody else changed the number: all of it is said, also with 
   expect([dialog().includes('พร้อมเพย์ เลข 0900001234'), number().value, channels[0]!.version]).toEqual([true, '0600001234', 5])
   await push('บันทึกช่องทาง')
   expect(channels[0]).toMatchObject({ promptpayId: '0600001234', version: 6 })
+})
+test.each([['แก้', 'บันทึกช่องทาง'], ['เลิกใช้', 'เลิกใช้ช่องทางนี้']])('PAY-02/S15 somebody else gave a number to a way that had none: said, and not overwritten by a page that still shows none (%s)', async (action, confirm) => {
+  channels = [qr(null), wallet]
+  await open()
+  await push(`${action} พร้อมเพย์สมมติ`)
+  const theirs = { ...qr('0900001234'), version: 2, isRetired: action === 'เลิกใช้' }
+  channels = [theirs, wallet]
+  await push(confirm)
+  expect([dialog().includes('พร้อมเพย์ เลข 0900001234'), channels[0]]).toEqual([true, theirs])
+})
+test('PAY-02/S16 a new way with the name of one that has a number: said at the name as for any other, and not that it was added', async () => {
+  channels = [qr('0800001234')]
+  await open()
+  await push('เพิ่มช่องทาง')
+  await choose(name(), 'พร้อมเพย์สมมติ')
+  for (const method of ['โอน', 'พร้อมเพย์']) {
+    await push(method, 'บันทึกช่องทาง')
+    expect([described(name()).join(), channels]).toEqual([expect.stringContaining('มีช่องทางชื่อนี้'), [qr('0800001234')]])
+  }
 })
 test('PAY-02/S15 no answer, and the list has another number with the same last four: not said to be saved', async () => {
   channels = [qr('0800001234')]

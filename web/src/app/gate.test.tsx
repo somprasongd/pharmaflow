@@ -112,7 +112,7 @@ test('SYS-03/S48 the menu has only the pages of this person', async () => {
   replies['/api/health'] = { status: 200, body: { version: 'x', databaseVersion: 'y' } }
   replies['/api/me'] = is(me({ rights: ['view-customers', 'a-right-of-a-newer-server'] }))
   await mount(<Program />)
-  await expect.poll(() => [...document.querySelectorAll('nav[aria-label="Menu หลัก"] a')].map((each) => each.textContent)).toEqual(['Dashboard', 'งานค้าง', 'บิล', 'ลูกค้าและสมาชิก'])
+  await expect.poll(() => [...document.querySelectorAll('nav[aria-label="Menu หลัก"] a')].map((each) => each.textContent)).toEqual(['Dashboard', 'งานค้าง', 'ลูกค้าและสมาชิก'])
 })
 
 test.each([[['price-on-receipt'], 'ราคาขายใหม่ เม็ด'], [['edit-prices', 'view-cost'], 'เสนอราคาขาย เม็ด']])('BUY-01/S103 who signs in with %s reads what becomes of a new price: %s', async (rights, label) => {

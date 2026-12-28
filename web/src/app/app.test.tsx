@@ -151,16 +151,16 @@ test('menu/S11 a link changes the page without loading the app again', async () 
   }
   addEventListener('click', listen)
   try {
-    await click(link('/sale/bills'), { ctrlKey: true })
+    await click(link('/sale/shifts'), { ctrlKey: true })
     expect([stopped, location.pathname]).toEqual([false, '/dashboard'])
-    await click(link('/sale/bills'))
-    expect([stopped, location.pathname]).toEqual([true, '/sale/bills'])
+    await click(link('/sale/shifts'))
+    expect([stopped, location.pathname]).toEqual([true, '/sale/shifts'])
   } finally {
     removeEventListener('click', listen)
   }
-  expect(find('main h1').textContent).toBe('บิล')
-  expect(link('/sale/bills').getAttribute('aria-current')).toBe('page')
-  expect(document.title).toBe('บิล · PharmaFlow')
+  expect(find('main h1').textContent).toBe('รอบขาย')
+  expect(link('/sale/shifts').getAttribute('aria-current')).toBe('page')
+  expect(document.title).toBe('รอบขาย · PharmaFlow')
   expect(document.activeElement).toBe(find('main'))
 })
 
@@ -205,19 +205,19 @@ test('menu/S13 going back in the browser closes the whole menu, and the focus go
 // Every right and the pages where it does its work. The type check stops when one is missing.
 const pagesOf: Record<Right, string[]> = {
   sell: ['ขาย', 'บิล', 'รอบขาย', 'รายการสินค้า', 'ฉลากยา', 'ยอดขาย'],
-  refund: ['บิล'],
+  refund: [], // the list of bills is for who sells or sees the sales report
   'manage-cash': ['รอบขาย'],
   'edit-products': ['รายการสินค้า', 'เครื่องมือข้อมูล'],
   'edit-prices': ['รายการสินค้า'],
   'classify-drugs': ['รายการสินค้า', 'ฉลากยา', 'เครื่องมือข้อมูล'],
-  'view-cost': ['บิล'],
+  'view-cost': [],
   'receive-goods': ['รับเข้า', 'ใบรับและเจ้าหนี้', 'ผู้ขาย', 'Lot และวันหมดอายุ'],
   'price-on-receipt': [], // only on a page that receive-goods opens
   'adjust-stock': ['Lot และวันหมดอายุ'],
   'count-stock': ['อุณหภูมิ'],
   'pay-suppliers': ['ใบรับและเจ้าหนี้', 'ผู้ขาย'],
-  'view-customers': ['บิล', 'ลูกค้าและสมาชิก'],
-  'view-sales-report': ['ยอดขาย'],
+  'view-customers': ['ลูกค้าและสมาชิก'],
+  'view-sales-report': ['บิล', 'ยอดขาย'],
   'view-drug-register': ['ขย.'],
   'track-and-trace': ['Track and Trace'],
   'manage-shop': ['เครื่องมือข้อมูล', 'ร้าน เครื่อง และระบบ', 'พนักงาน'],

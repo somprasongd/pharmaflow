@@ -36,7 +36,7 @@ test('POS-02/S52 everything that stops the bill is there at once, in words: what
   const over = shopWith({ isShiftOpen: false, person: 1 })
   const cart = setPrice(sellAs(manyLines, over), over, 1, { price: 5_000 }).cart
   await open(checkCart(cart, over))
-  expect(text()).toContain('ยังรับเงินไม่ได้ · กั้น 3 ข้อ · รอคนอนุญาต 1 ข้อ · ตรวจไม่ได้ ')
+  expect(text()).toContain('ยังรับเงินไม่ได้ เพราะโปรแกรมยังไม่เปิดให้ขายยา · กั้น 3 ข้อ · รอคนอนุญาต 1 ข้อ · ตรวจไม่ได้ ')
   expect(under('กั้น')).toMatch(/สินค้ายังไม่ระบุประเภทDemo New Item \(สมมติ\) 1 ชิ้น.*ไม่มีเภสัชกรลงเวรที่เครื่องนี้Demo Drug A \(สมมติ\) 3 ชิ้น.*มี Lot หมดอายุDemo Drug A \(สมมติ\) 3 ชิ้น · ขาด 3 ชิ้นทางไปต่อ: ดูวันหมดอายุบนกล่อง/)
   expect(under('รอคนอนุญาต')).toMatch(/ต้องให้เภสัชกรยืนยัน.*ผู้แทนที่แจ้งแล้ว/)
   expect(under('ตรวจไม่ได้')).toMatch(/ยาที่แพ้.*ข้ามไม่ได้ ต้องแก้ตะกร้า/)
@@ -362,14 +362,14 @@ test('POS-05/S10 what was not asked and a missing name are in words that say wha
   const { show } = await open(result)
   const history = /ซักประวัติยังไม่ครบ.*?Demo Drug A \(สมมติ\) 1 ชิ้นยังไม่ได้ถาม: อายุ · โรคหรือภาวะ · ตั้งครรภ์ · ให้นมไม่ทราบหรือไม่ตอบ: ยาที่กินอยู่มีคำตอบที่เครื่องนี้เทียบกับข้อมูลยาไม่ได้: แพ้ยา/
   expect(under('ตรวจไม่ได้')).toMatch(new RegExp(`${history.source}ทางไปต่อ: ถามคนใช้ยา.*?ไม่ได้คำตอบก็ขายต่อได้`))
-  expect(under('เตือน 1 ข้อ')).toMatch(/ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ.*ทางไปต่อ: ถามชื่อคนที่มาซื้อ.*ขายต่อได้/)
+  expect(under('เตือน 2 ข้อ')).toMatch(/ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ.*ทางไปต่อ: ถามชื่อคนที่มาซื้อ.*ขายต่อได้/)
   // POS-02/S99: the one answer that is shown.
-  expect(under('เตือน 1 ข้อ')).toMatch(/ลูกค้าบอกว่า: ยาสมมติที่จำชื่อไม่ได้.*รับทราบพร้อมการรับเงิน/)
+  expect(under('เตือน 2 ข้อ')).toMatch(/ลูกค้าบอกว่า: ยาสมมติที่จำชื่อไม่ได้.*รับทราบพร้อมการรับเงิน/)
   expect(['ไม่ต้องแสดง', 'ปลอดภัย', 'G6PD'].filter((word) => text()?.includes(word))).toEqual([])
 
   await show(checkCart(setNames(words, now, { receiver: null, buyer: null, isForAnother: null }).cart, now))
   await click(button('ดูผลใหม่')!)
-  expect(under('เตือน 1 ข้อ')).toMatch(/ยังไม่มีชื่อผู้รับยา.*ใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้/)
+  expect(under('เตือน 2 ข้อ')).toMatch(/ยังไม่มีชื่อผู้รับยา.*ใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้/)
 })
 test('POS-05/S10 with herbs alone it says what was not asked, and that nobody has to press anything', async () => {
   const now = shopWith({ goods: [thing(5, { kind: 'herbal' })], lots: [lot(51, 5)] })
@@ -426,4 +426,34 @@ test('POS-02/S98 one button says that a warning was seen, and what may be folded
   await show({ ...result, checked: { ...result.checked, findings: seen } })
   await click(button('ดูผลใหม่')!)
   expect([!!button('รับทราบและรับเงิน 100.00'), !!button('ไปรับเงิน 100.00')]).toEqual([true, false])
+})
+
+test('POS-02/S137 POS-02/S138 a bill with a drug says first that no drug can be sold yet, and folds the rest of the drug, all of it', async () => {
+  const around = shopWith({ person: 1 })
+  const plain = setPrice(cartOf(around, [[2, 3], [1, 1]]), around, 2, { price: 20_000 }).cart
+  const result = checkCart(plain, around)
+  await open(result)
+  const list = find('[aria-label=ผลตรวจก่อนรับเงิน]')
+  const [first, folds] = [list.firstElementChild!.textContent, list.querySelectorAll('details')]
+  expect(first).toMatch(/โปรแกรมยังไม่เปิดให้ขายยาและสมุนไพรDemo Drug A \(สมมติ\)ทางไปต่อ: เอาออกจากบิล/)
+  expect([folds.length, folds[0]!.open, text()!.includes('ปลอดภัย')]).toEqual([1, false, false])
+  // Of the drug nothing is lost, and what is wrong with something else is not folded with it.
+  const all = itemsOf(result, { productName, staffName })
+  const ofDrug = all.filter(({ finding }) => finding)
+  expect(ofDrug.length).toBeGreaterThan(3)
+  for (const { title, lines } of ofDrug) for (const words of [title, ...lines]) expect(folds[0]!.textContent).toContain(words)
+  expect(folds[0]!.querySelector('summary')!.textContent).toContain(` ${ofDrug.reduce((n, { count }) => n + count, 0)} ข้อ: กั้น `)
+  expect([folds[0]!.textContent.includes('แก้ราคาสูงกว่า'), under('กั้น 1 ข้อ')]).toEqual([false, expect.stringContaining('แก้ราคาสูงกว่าราคาปกติDemo Gauze')])
+})
+test('POS-02/S138 what is about a drug and about something else too is not folded with the drug', async () => {
+  const result = checkCart(cartOf(shopWith(), [[2, 1], [1, 1]]), shopWith())
+  const shared = { gate: 99, outcome: 'blocked', because: 'made_up', by: 'nobody', lines: [0, 1] } as unknown as CheckedCart['stops'][number]
+  await open({ ...result, checked: { ...result.checked, findings: [...result.checked.findings, shared] }, stops: [...result.stops, shared] })
+  const at = [...document.querySelectorAll('section')].filter((each) => each.textContent.includes('made_up'))
+  expect(at.map((each) => each.closest('details'))).toEqual([null])
+})
+test('POS-02/S137 what has no kind yet is not called a drug, and its way on is not folded', async () => {
+  await open(checkCart(cartOf(shopWith(), [[3, 1]]), shopWith()))
+  expect(text()).not.toContain('โปรแกรมยังไม่เปิดให้ขายยา')
+  expect([...document.querySelectorAll('section')].find((each) => each.textContent.includes('สินค้ายังไม่ระบุประเภท'))!.closest('details')).toBeNull()
 })

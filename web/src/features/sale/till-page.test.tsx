@@ -438,10 +438,8 @@ const line = () => [...document.querySelectorAll('[data-slot=till-status] > p > 
 /** What stopped the last bill, as it is in the store of this device. Each time counts, also when it is the same again. */
 let times = 0
 const because = (db: ReturnType<typeof openStore>['db'], is: string | null) => act(async () => { await db.table('server').put({ key: 'trouble', because: is, times: ++times }); await settled() })
-test('OFF-01/S213 OFF-01/S216 one line says that the server is there and how old the data is, and is the only place that says that it is away', async () => {
-  const persist = vi.fn(async () => true)
-  vi.stubGlobal('navigator', { storage: { persist } })
-  const show = await mount(page())
+test('OFF-01/S213 one line says that the server is there and how old the data is, and is the only place that says that it is away', async () => {
+  await mount(page())
   await see('ค้นหาหรือยิง Barcode')
   await shows(() => expect([line(), titles()]).toEqual([`ต่อเซิร์ฟเวอร์ได้ · ข้อมูลขายล่าสุด ${clockAt(0)}`, '']))
   for (const says of [down, async () => new Response('<html>', { status: 502 })]) {
@@ -454,12 +452,14 @@ test('OFF-01/S213 OFF-01/S216 one line says that the server is there and how old
     await pass(every)
     await shows(() => expect(line()).toContain('ต่อเซิร์ฟเวอร์ได้'))
   }
-  await show(null)
-  persist.mockResolvedValue(false)
-  await show(page())
-  await shows(() => expect(line()).toContain('เบราว์เซอร์นี้ไม่รับปากว่าจะเก็บข้อมูลไว้ถาวร'))
-  // Apart from what a narrow page cuts.
-  expect([...document.querySelectorAll('.truncate, [class*=line-clamp]')].some((its) => its.textContent.includes('ไม่รับปาก'))).toBe(false)
+})
+test('OFF-01/S216 POS-02/S143 the page to sell on still asks the browser to keep the data, and says nothing of it when it does not promise', async () => {
+  const persist = vi.fn(async () => false)
+  vi.stubGlobal('navigator', { storage: { persist } })
+  await mount(page())
+  await see('ค้นหาหรือยิง Barcode')
+  await shows(() => expect(line()).toContain('ต่อเซิร์ฟเวอร์ได้'))
+  expect([persist.mock.calls.length, titles(), text().includes('ถาวร')]).toEqual([1, '', false])
 })
 const away = /^เน็ตหลุด ขายต่อได้ · /, there = /^ต่อเซิร์ฟเวอร์ได้ · /
 /** A page that sells, with a bill that waits, and the store of this device. */
