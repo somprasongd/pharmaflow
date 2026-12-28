@@ -52,7 +52,7 @@ export function ParkedDialog({ bills, rows, products, totalOf, staffName, onBack
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">บิลที่พักไว้</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
-        <div ref={list} tabIndex={-1} className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4 outline-none">
+        <div ref={list} tabIndex={-1} className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">
           <DialogDescription className={isOpen ? 'text-sm text-muted-foreground' : 'sr-only'}>{isOpen ? 'เรียกใบใดกลับมา บิลที่อยู่บนจอจะถูกพักไว้แทน' : 'เลือกใบที่จะขายต่อ'}</DialogDescription>
           {why && <Notice kind="block" title={why.title}>{why.text}</Notice>}
           {children}
