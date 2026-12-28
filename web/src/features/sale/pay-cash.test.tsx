@@ -140,7 +140,8 @@ const line = () => find('[data-slot=till-status]').textContent
 test('PAY-03/S55 PAY-03/S43 the line says that a shift is open and nobody counted, then since when it is, never how much, and when none could be opened', async () => {
   const { kept } = await paying()
   const quiet = line()
-  expect(quiet).not.toContain('รอบขาย')
+  const none = 'ยังไม่เปิดรอบขาย'
+  expect(quiet.endsWith(none)).toBe(true)
   // Both are sent for real, and the server never keeps what is of the shift.
   const events: string[] = []
   vi.stubGlobal('fetch', (async (url: string, { body }: { body: string }) => {
@@ -153,7 +154,7 @@ test('PAY-03/S55 PAY-03/S43 the line says that a shift is open and nobody counte
   await press('Enter') // no more presses than before
   await isSold()
   await shows(async () => expect([events.length, (await kept())[0]!.state]).toEqual([1, 'sent']))
-  const uncounted = `${quiet} · รอบขาย ยังไม่นับเงิน`
+  const uncounted = quiet.replace(none, 'รอบขาย ยังไม่นับเงิน')
   await act(settled)
   await shows(() => expect(line()).toBe(uncounted))
   await pass(11_000)
@@ -176,7 +177,7 @@ test('PAY-03/S55 PAY-03/S43 the line says that a shift is open and nobody counte
   for (const key of ['F4', 'Enter']) await press(key)
   await isSold()
   broken.mockRestore()
-  await shows(() => expect(line()).toBe(quiet.replace(' · ข้อมูลขาย', ' · เปิดรอบขายไม่ได้ ขายต่อได้ · ข้อมูลขาย')))
+  await shows(() => expect(line()).toBe(quiet.replace(none, 'เปิดรอบขายไม่ได้ ขายต่อได้')))
 })
 test('PAY-01/S2 PAY-01/S3 the change is there at once, too little says how much is missing, and what is no such amount sells nothing', async () => {
   const { kept } = await paying()

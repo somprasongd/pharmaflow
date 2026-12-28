@@ -7,7 +7,7 @@ import { cashFor, isOtherWay, isSameCash, longestReference, mostPayments, type O
 import { isOfDevice, isOfOther, originOf, originTables, troublesOf, type Trouble } from './origin'
 import { isSame, type TillRow } from './sale-store'
 import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
-import { addRow, join, noteGone, openOf, rowFrom, rowsOf, shiftsOf } from './shift'
+import { addRow, join, noteApart, openOf, rowFrom, rowsOf, shiftsOf } from './shift'
 import type { Failed, Store } from './store'
 
 // Finishes a sale on this device, without the server (test/scenarios/OFF-01.md, from S90 on). bill-send.ts sends it. Nothing here
@@ -157,7 +157,7 @@ export function billStore({ db, inOne, watch }: Store) {
         const shift = open ?? rowFrom(device, next, { staffId: around.person.id, at: around.at }, { kind: 'open', amountSatang: null, isByProgram: true })!
         if (!open) await addRow(db, shifts, shift)
         await join(db, shift)
-      }
+      } else await noteApart(db, device, bill)
       await bills.add(bill)
       await keepNumber(tables, set, last) // whoever watches the set hears this, and reads the lots again
       return { is: 'sold', bill, isAgain: false }
@@ -230,9 +230,7 @@ export function billStore({ db, inOne, watch }: Store) {
       const [here, from, isSent] = [Date.now(), await originOf(origin), state === 'sent' || state === 'settled']
       const its = state === 'settled' && (bill.tries ?? 0) > 1 ? 'sent' : state
       if (its !== 'sent' || bill.state !== 'settled') await bills.update(id, { state: its, why, sentAt: isSent ? at : null, sentHere: isSent ? here : undefined, isSeen: bill.state === 'stuck' && state === 'stuck' ? bill.isSeen : undefined })
-      const gone = from && !from.isOut ? await bills.where('state').anyOf(['settled', 'sent']).filter((b) => (b.epoch === from.epoch ? b.state === 'settled' : isOfOther(b, from)) && isOver(b.sentAt, at) && isOver(b.sentHere, here)).toArray() : []
-      await noteGone(db, gone)
-      await bills.bulkDelete(gone.map((b) => b.id))
+      if (from && !from.isOut) await bills.where('state').anyOf(['settled', 'sent']).filter((b) => (b.epoch === from.epoch ? b.state === 'settled' : isOfOther(b, from)) && isOver(b.sentAt, at) && isOver(b.sentHere, here)).delete()
       return { is: 'marked' }
     }),
   }

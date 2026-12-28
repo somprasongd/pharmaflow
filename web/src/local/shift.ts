@@ -17,11 +17,12 @@ export type What =
   | ({ kind: 'count'; amountSatang: number } & Pieces)
   | ({ kind: 'close'; amountSatang: number; reason?: string | null; removedSatang?: number | null; shownExpectedSatang?: number | null; shownCashSatang?: number | null } & Pieces)
 /** text: what is sent, always the very same. sentTo: the epoch of the server that has it. After a restore that is another one, so it goes again.
- *  nth: only of open, which shift of this device it is, as another series may be a lower one than that before. has: only of open, how many bills and events the shift has, so that one that is gone or damaged is missed. floatSatang: only of a count while the float was not
+ *  isLeft: somebody was told that the server that is there now never takes it.
+ *  nth: only of open, which shift of this device it is, as another series may be a lower one than that before. over: only of open, the rows that nobody could read when somebody began anew: they do not count any more. has: only of open, how many bills and events the shift has, so that one that is gone or damaged is missed. floatSatang: only of a count while the float was not
  *  known, what it was then. */
 export interface ShiftRow extends Here {
   id: string; shiftId: string; series: string; seq: number; epoch: string; at: number; staffId: number; kind: What['kind']; amountSatang: number | null; isByProgram?: true
-  text: string; sentTo?: string; nth?: number; has?: number; floatSatang?: number | null
+  text: string; sentTo?: string; isLeft?: true; nth?: number; over?: string[]; has?: number; floatSatang?: number | null
 }
 /** The server keeps no longer one. In bytes. */
 const longest = 8000
@@ -30,7 +31,7 @@ const kinds: readonly unknown[] = ['open', 'count', 'cash_in', 'cash_out', 'clos
 export const shiftsOf = (db: Dexie) => db.table<ShiftRow, string>('shifts')
 
 const isRow = (x: unknown): boolean => isObject(x) && [x.id, x.shiftId, x.series, x.text].every((each) => typeof each === 'string') && isWhole(x.seq, 1) && isTime(x.at) &&
-  kinds.includes(x.kind) && (x.kind !== 'open' || isWhole(x.nth, 1)) && (isWhole(x.amountSatang, 0) || (x.kind === 'open' && x.amountSatang === null))
+  kinds.includes(x.kind) && (x.kind !== 'open' || (isWhole(x.nth, 1) && (x.over === undefined || Array.isArray(x.over)))) && (isWhole(x.amountSatang, 0) || (x.kind === 'open' && x.amountSatang === null))
 /** Now, and the data to sell with that is here: which database the server had, and its time then (soldWith of a bill). */
 export type HereNow = Here & { epoch: string; setAt: number }
 /** After another epoch it is the same server, restored, only when both of these are known. Otherwise nobody can tell (OFF-01/S151). */
@@ -48,6 +49,9 @@ export function openOf(rows: readonly ShiftRow[]) {
   const [last] = opensOf(rows)
   return last && !rows.some((r) => r.kind === 'close' && r.shiftId === last.shiftId) ? last : null
 }
+/** Of those that are damaged: what may have opened or closed a shift since somebody last began anew. Without any other only some cash is not known. */
+export const unreadOf = (rows: readonly ShiftRow[], damaged: readonly ShiftRow[]) =>
+  damaged.filter((r) => !['count', 'cash_in', 'cash_out'].includes(r.kind) && !opensOf(rows)[0]?.over?.includes(r.id))
 /** What was in the drawer at first, or what the first count made of it. */
 export const floatOf = (rows: readonly ShiftRow[], { shiftId, amountSatang }: ShiftRow) => amountSatang ?? rows.find((r) => r.shiftId === shiftId && typeof r.floatSatang === 'number')?.floatSatang ?? null
 
@@ -58,9 +62,9 @@ export function rowFrom(here: HereNow, { series, seq }: Pick<ShiftRow, 'series' 
   if (new TextEncoder().encode(text).length > longest) return null
   return { shopId, deviceId, installation, deviceAddedAt, epoch, id, shiftId, series, seq, at, staffId, kind, amountSatang: more.amountSatang, ...('isByProgram' in more && { isByProgram: true }), ...(kind === 'open' && { has: 0 }), text }
 }
-/** rows: what is here before it. */
-export const addRow = (db: Dexie, rows: readonly ShiftRow[], row: ShiftRow) =>
-  shiftsOf(db).add(row.kind === 'open' ? { ...row, nth: nthOf(opensOf(rows)[0] ?? row) + 1 } : row).then(() => keepShiftPlace(db, row, row))
+/** rows: what is here before it. over: see ShiftRow. Of all rows there are at least as many as shifts, so nth is after that of a damaged one too, which may be read again later. */
+export const addRow = (db: Dexie, rows: readonly ShiftRow[], row: ShiftRow, over = opensOf(rows)[0]?.over) =>
+  shiftsOf(db).count().then((n) => shiftsOf(db).add(row.kind === 'open' ? { ...row, nth: Math.max(n, nthOf(opensOf(rows)[0] ?? row)) + 1, ...(over && { over }) } : row)).then(() => keepShiftPlace(db, row, row))
 /** Something more is in this shift. */
 export const join = (db: Dexie, { id, has }: ShiftRow) => shiftsOf(db).update(id, { has: (has ?? NaN) + 1 })
 
@@ -69,16 +73,17 @@ function cashOf({ content: { payments, cash } }: KeptBill) {
   const all: unknown[] = Array.isArray(payments) ? payments.filter((p: unknown) => !isObject(p) || p.method === 'cash').map((p: unknown) => isObject(p) && p.amount) : [cash?.amount]
   return all.every((n) => isWhole(n, 0)) ? all.reduce((sum: number, n) => sum + n, 0) : null
 }
-const goneOf = (db: Dexie) => db.table<Here & Pick<KeptBill, 'series' | 'seq'> & { key: string }, string>('server')
-/** Of the bills that are deleted now, as they are old: those that no shift counted would be missed by nobody. The table is that of origin.ts. */
-export const noteGone = (db: Dexie, bills: readonly KeptBill[]) =>
-  goneOf(db).bulkPut(bills.filter((b) => b.isNoShift).map(({ id, shopId, deviceId, installation, deviceAddedAt, series, seq }) => ({ key: `gone ${id}`, shopId, deviceId, installation, deviceAddedAt, series, seq })))
+const apartOf = (db: Dexie) => db.table<Here & Pick<KeptBill, 'id' | 'series' | 'seq'> & { key: string }, string>('server')
+/** Together with a bill that no shift counts: once that is damaged or gone nobody else would miss it. The table is that of origin.ts. */
+export const noteApart = (db: Dexie, { shopId, deviceId, installation, deviceAddedAt }: Here, { id, series, seq }: KeptBill) =>
+  apartOf(db).put({ key: `apart ${id}`, id, shopId, deviceId, installation, deviceAddedAt, ...(series !== undefined && { series }), seq })
 /** The cash of an open shift without the float. Null: something of it is gone, also as it was old, or cannot be read, so nobody knows. */
 export async function netOf(db: Dexie, rows: readonly ShiftRow[], open: ShiftRow) {
   const bills = await db.table<KeptBill, string>('bills').filter((b) => isBill(b) && isSameHere(b, open) && inOrder(open, b) < 0).toArray()
   const moved = rows.filter((r) => r.shiftId === open.shiftId && r.id !== open.id)
   if (bills.filter((b) => !b.isNoShift).length + moved.length !== open.has) return null
-  if (await goneOf(db).where('key').startsWith('gone ').filter((b) => isSameHere(b, open) && inOrder(open, b) < 0).count()) return null
+  const here = new Set(bills.map((b) => b.id))
+  if (await apartOf(db).where('key').startsWith('apart ').filter((b) => isSameHere(b, open) && inOrder(open, b) < 0 && !here.has(b.id)).count()) return null
   const all = [...bills.map(cashOf), ...moved.map(({ kind, amountSatang }) => (kind === 'cash_in' ? amountSatang : kind === 'cash_out' ? -amountSatang! : 0))]
   return all.reduce((sum, n) => (sum === null || n === null ? null : sum + n), 0)
 }
