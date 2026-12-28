@@ -14,6 +14,7 @@ import { ReceiptsPage } from '@/features/purchase/receipts-page'
 import { ReceivePage } from '@/features/purchase/receive-page'
 import { SuppliersPage } from '@/features/purchase/suppliers-page'
 import { PendingPage, usePending } from '@/features/report/pending-page'
+import { ShiftsPage } from '@/features/shifts/shifts-page'
 import { CorrectLot } from '@/features/stock/correct-lot'
 import { LotsPage } from '@/features/stock/lots-page'
 import type { LotEditor } from '@/features/purchase/receipt-view'
@@ -88,6 +89,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (path === '/' || page?.path === '/settings/system') return <SystemStatus />
     if (page?.path === '/sale' && selling) return <SellPage {...selling} />
     if (page?.path === '/sale/bills') return <BillsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesCosts={rights.has('view-cost')} mayRefund={rights.has('refund')} mayManage={rights.has('manage-shop')} onQueue={() => navigate('/sale/bill-queue')} />
+    if (page?.path === '/sale/shifts') return <ShiftsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesExpected={rights.has('view-expected-cash')} mayManage={rights.has('manage-shop')} />
     if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
     if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />

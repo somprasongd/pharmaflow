@@ -1,7 +1,7 @@
 import { Activity, BookOpen, ChartColumn, FileSearch, FileText, Image, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
 
 // The rights in docs/design/03-screens-permissions.md section 3 that decide which pages show, and what a page offers.
-const rights = ['sell', 'refund', 'manage-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'receive-goods', 'price-on-receipt', 'adjust-stock', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop'] as const
+const rights = ['sell', 'refund', 'manage-cash', 'view-expected-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'receive-goods', 'price-on-receipt', 'adjust-stock', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop'] as const
 export type Right = (typeof rights)[number]
 export const allRights: ReadonlySet<Right> = new Set(rights)
 
@@ -25,7 +25,7 @@ const groups: MenuGroup[] = [
   { title: 'ขาย', pages: [
     { path: '/sale', title: 'ขาย', icon: ShoppingCart, rights: ['sell'] },
     { path: '/sale/bills', title: 'บิล', icon: ReceiptText, rights: ['sell', 'view-sales-report'] },
-    { path: '/sale/shifts', title: 'รอบขาย', icon: Wallet, rights: ['sell', 'manage-cash'] },
+    { path: '/sale/shifts', title: 'รอบขาย', icon: Wallet, rights: ['sell', 'manage-cash', 'view-expected-cash'] },
   ] },
   { title: 'สินค้า', pages: [
     { path: '/catalog/products', title: 'รายการสินค้า', icon: Package, rights: ['sell', 'edit-products', 'edit-prices', 'classify-drugs'] },
