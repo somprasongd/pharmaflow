@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { copyTools, repo, verified } from './gate-repo.mjs'
+import { goResults } from './go-results.mjs'
 import { checks, memory } from './steps.mjs'
 import { gatesFor } from './verify.mjs'
 
@@ -90,6 +92,28 @@ test('gate/S53 a Go package without a file for this machine is left out and name
   // Wrong code and a folder that is gone are no reason to leave a package out.
   r.write('other/b.go', 'package a\n\nfunc (\n')
   for (const packages of [['./good', './other'], ['./good', './gone']]) assert.ok(!run(...packages).ok, packages[1])
+})
+
+test('gate/S58 a Go package that takes too long says which tests took the time', async (t) => {
+  const r = repo(t)
+  copyTools(r.root)
+  r.write('go.mod', 'module shop\n\ngo 1.27\n')
+  r.write('slow/a_test.go', `package a\n\nimport ("testing"; "time")\n\nfunc TestQuick(t *testing.T) {}\nfunc TestLong(t *testing.T) { time.Sleep(1500 * time.Millisecond) }\nfunc TestLast(t *testing.T) { time.Sleep(time.Minute) }\n`)
+  const env = { ...process.env, PF_DEV_DATABASE_URL: 'postgres://nowhere', GOFLAGS: '-timeout=2s' }
+  delete env.NODE_TEST_CONTEXT
+  const { status, stdout } = spawnSync(process.execPath, ['tools/test.mjs', 'nobody'], { cwd: r.root, encoding: 'utf8', env })
+  assert.notEqual(status, 0)
+  assert.match(stdout, /^ช้า shop\/slow ใช้ 2 วินาที .*: TestLong 1\.5, TestLast 0\.\d \(ยังไม่จบ\), TestQuick 0\.0$/m)
+
+  const said = async (seconds) => {
+    const all = []
+    const Package = 'shop/a'
+    const lines = [{ Action: 'run', Test: 'TestA' }, { Action: 'run', Test: 'TestA/b' }, { Action: 'pass', Test: 'TestA/b', Elapsed: 9 }, { Action: 'pass', Test: 'TestA', Elapsed: 8 }, { Action: 'output', Output: 'ok\n' }, { Action: 'pass', Elapsed: seconds }]
+    assert.ok(await goResults(Readable.from(lines.map((one) => JSON.stringify({ Package, ...one }) + '\n')), (text) => all.push(text)))
+    return all
+  }
+  assert.deepEqual(await said(300), ['ok'])
+  assert.deepEqual(await said(301), ['ok', 'ช้า shop/a ใช้ 301 วินาที go test ตัดที่ 600 วินาที ข้อที่นานที่สุด: TestA 8.0'], 'also of one that passed')
 })
 
 // Runs the step that make check has for one test of the tools.

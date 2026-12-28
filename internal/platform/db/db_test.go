@@ -1,6 +1,7 @@
 package db_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -216,6 +217,7 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 			}
 		}
 	}
+	shared := &states{rows: map[string][]map[string]string{}}
 	var one sync.Mutex
 	found := func(from int64, problems ...string) {
 		one.Lock()
@@ -225,7 +227,7 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 		}
 	}
 	t.Run("from", func(t *testing.T) { // ends when all shops are at the newest version
-		few := make(chan struct{}, 3) // each holds all the central data in memory
+		few := make(chan struct{}, 3) // each keeps PostgreSQL busy, and other packages are tested at the same time
 		for i, from := range versions {
 			if from < since {
 				continue
@@ -244,7 +246,7 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 				t.Parallel()
 				few <- struct{}{}
 				defer func() { <-few }()
-				found(from, upgrade(t, shop, versions[i+1:], changed)...)
+				found(from, upgrade(t, shop, versions[i+1:], changed, shared)...)
 			})
 		}
 	})
@@ -254,7 +256,7 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 
 // upgrade takes the database of a shop over the versions in left to the newest in one go, as a shop that skips
 // versions does. A migration may add columns and rows, but every value that was there must still be there.
-func upgrade(t *testing.T, d dbtest.DB, left []int64, changed changes) (wrong []string) {
+func upgrade(t *testing.T, d dbtest.DB, left []int64, changed changes, shared *states) (wrong []string) {
 	t.Helper()
 	ctx := t.Context()
 	problem := func(format string, about ...any) { wrong = append(wrong, fmt.Sprintf(format, about...)) }
@@ -264,7 +266,8 @@ func upgrade(t *testing.T, d dbtest.DB, left []int64, changed changes) (wrong []
 		problem("got %v, want ErrBehind", err)
 	}
 	before := content(t, d.Owner)
-	for table, rows := range before {
+	for table, state := range before {
+		rows := shared.of(t, d.Owner, table, state)
 		if len(rows) == 0 {
 			problem("%s is empty, add rows to data", table)
 			continue
@@ -283,34 +286,59 @@ func upgrade(t *testing.T, d dbtest.DB, left []int64, changed changes) (wrong []
 		problem("after migrate: %v", err)
 	}
 	after := content(t, d.Owner)
-	// The central data has tens of thousands of rows, and nearly all stay as they are: find those without a scan.
-	same := map[string]map[string]bool{}
-	for table, rows := range after {
-		same[table] = map[string]bool{}
-		for _, now := range rows {
-			same[table][key(t, now)] = true
+	for table, state := range before {
+		if after[table] == state && !changed.touch(left, table) {
+			continue // each row is there as it was
 		}
-	}
-	for table, rows := range before {
-		for _, row := range rows {
+		find := finder{}
+		for _, row := range shared.of(t, d.Owner, table, state) {
 			name, want, twice := changed.over(left, table, row)
 			if twice != "" {
 				problem("%s: two columns have the name %s after changed, so say what happens to each", table, twice)
 				break
 			}
-			if name != "" && !same[name][key(t, row)] && !slices.ContainsFunc(after[name], func(now map[string]string) bool {
-				for column, value := range want {
-					if text, ok := now[column]; !ok || !value.is(text) {
-						return false
-					}
-				}
-				return true
-			}) {
+			if name != "" && !find.has(t, shared.of(t, d.Owner, name, after[name]), want) {
 				problem("%s lost or changed %v", table, row)
 			}
 		}
 	}
 	return wrong
+}
+
+// finder has the rows that one table has after an upgrade, by what they hold in some of the columns. The central data has
+// tens of thousands of rows, and a version that adds a column changes all of them: a scan for each takes minutes.
+type finder map[string][]map[string]string
+
+// has reports whether one of the rows has every value of want. The columns of want and what may have happened to them
+// are the same each time, because the rows that a table had before all have the same columns.
+func (f finder) has(t *testing.T, rows []map[string]string, want map[string]value) bool {
+	t.Helper()
+	exact := map[string]string{}
+	for column, v := range want {
+		if !v.filled && !v.scale {
+			exact[column] = v.text
+		}
+	}
+	if len(f) == 0 {
+		for _, now := range rows {
+			held := map[string]string{}
+			for column := range exact {
+				if text, ok := now[column]; ok {
+					held[column] = text
+				}
+			}
+			k := key(t, held)
+			f[k] = append(f[k], now)
+		}
+	}
+	return slices.ContainsFunc(f[key(t, exact)], func(now map[string]string) bool {
+		for column, v := range want {
+			if text, ok := now[column]; !ok || !v.is(text) {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 // key is the same for two rows only when every column and value is the same.
@@ -371,18 +399,63 @@ func (all changes) over(versions []int64, table string, row map[string]string) (
 	return table, values, ""
 }
 
-// content returns the rows of every table. Each value is written as JSON, so an empty column is null.
-func content(t *testing.T, pool *pgxpool.Pool) map[string][]map[string]string {
+// touch reports whether one of the versions says something about the table or a column of it.
+func (all changes) touch(versions []int64, table string) bool {
+	return slices.ContainsFunc(versions, func(version int64) bool {
+		for name := range all[version] {
+			if name == table || strings.HasPrefix(name, table+".") {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// states has the rows of a table by what content says of it. Most versions leave the central data as it is, so the shops
+// share its rows: to read all of it twice for each shop takes longer with each new version.
+type states struct {
+	one  sync.Mutex
+	rows map[string][]map[string]string
+}
+
+// of returns the rows of a table that is in this state now, or was when they were asked for before. Each value is written
+// as JSON, so an empty column is null.
+func (s *states) of(t *testing.T, pool *pgxpool.Pool, table, state string) []map[string]string {
 	t.Helper()
-	all := map[string][]map[string]string{}
-	for _, table := range list(t, pool, compared) {
-		rows, err := pool.Query(t.Context(), "select (select jsonb_object_agg(key, value::text) from jsonb_each(to_jsonb(t))) from "+table+" t")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if all[table], err = pgx.CollectRows(rows, pgx.RowTo[map[string]string]); err != nil {
-			t.Fatal(err)
-		}
+	s.one.Lock()
+	defer s.one.Unlock()
+	if rows, ok := s.rows[state]; ok || state == "" { // "" is a table that is gone
+		return rows
+	}
+	found, err := pool.Query(t.Context(), "select (select jsonb_object_agg(key, value::text) from jsonb_each(to_jsonb(t))) from "+table+" t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := pgx.CollectRows(found, pgx.RowTo[map[string]string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.rows[state] = rows
+	return rows
+}
+
+// content returns the state of every table. It is the same for two only when the columns, their types and all rows are.
+func content(t *testing.T, pool *pgxpool.Pool) map[string]string {
+	t.Helper()
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	// Workers need /dev/shm, of which a container has 64 MB for all the packages that are tested at the same time.
+	if _, err := tx.Exec(t.Context(), "set local max_parallel_workers_per_gather = 0"); err != nil {
+		t.Fatal(err)
+	}
+	all := map[string]string{}
+	for _, table := range list(t, tx, compared) {
+		all[table] = list(t, tx, `select concat((select string_agg(quote_ident(attname) || ' ' || format_type(atttypid, atttypmod), ', ' order by attnum)
+				from pg_attribute where attrelid = '`+strings.ReplaceAll(table, "'", "''")+`'::regclass and attnum > 0 and not attisdropped), ': ',
+			encode(sha256(string_agg(one, '' order by one)), 'hex')) from (select sha256(convert_to((t.*)::text, 'UTF8')) as one from `+table+` t)`)[0]
 	}
 	return all
 }
@@ -455,6 +528,8 @@ func TestMigrateFindsLostData(t *testing.T) {
 			want: []string{"from 3: org.legal_entity lost or changed"}},
 		{name: "table wiped", up: []string{box, "delete from stock.box"}, data: map[int64]string{4: boxRow},
 			want: []string{"from 4: stock.box lost or changed", "from 5: stock.box is empty"}},
+		{name: "column of another type", up: []string{box, "alter table stock.box alter column id type text"}, data: map[int64]string{4: boxRow},
+			want: []string{"from 4: stock.box lost or changed"}},
 		{name: "table dropped", up: []string{box, "drop table stock.box"}, data: map[int64]string{4: boxRow},
 			want: []string{"from 4: stock.box lost or changed"}},
 		{name: "new column wiped", up: []string{code, "update org.shop set code = null"}, data: map[int64]string{4: codeValue},
@@ -505,6 +580,8 @@ func TestMigrateFindsLostData(t *testing.T) {
 		{name: "db/S26 column dropped and its name given to another on purpose", data: map[int64]string{4: codeValue},
 			up:      []string{code, "alter table org.shop drop column name; alter table org.shop rename column code to name"},
 			changed: changes{5: names{"org.shop.name": gone, "org.shop.code": renamed("name")}}},
+		{name: "db/S26 column renamed only in words", up: []string{"select 1"}, changed: changes{4: names{"org.shop.name": renamed("title")}},
+			want: []string{"from 3: org.shop lost or changed", "from 3: org.shop lost or changed"}},
 		{name: "db/S26 no reason", up: []string{box, "drop table stock.box"}, data: map[int64]string{4: boxRow},
 			changed: changes{5: names{"stock.box": {why: " "}}},
 			want:    []string{"changed for version 5 does not say why stock.box changes"}},
@@ -512,6 +589,8 @@ func TestMigrateFindsLostData(t *testing.T) {
 			want: []string{"changed for version 4, which does not exist"}},
 
 		{name: "db/S27 empty column filled", up: []string{code, "update org.shop set code = 'new' where code is null"}, data: map[int64]string{4: codeValue},
+			want: []string{"from 4: org.shop lost or changed"}},
+		{name: "db/S27 empty column filled with an empty text", up: []string{code, "update org.shop set code = '' where code is null"}, data: map[int64]string{4: codeValue},
 			want: []string{"from 4: org.shop lost or changed"}},
 		{name: "db/S27 empty column filled on purpose", up: []string{code, "update org.shop set code = 'new' where code is null"}, data: map[int64]string{4: codeValue},
 			changed: changes{5: names{"org.shop.code": {why: "test", filled: true}}}},
