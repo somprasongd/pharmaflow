@@ -1,12 +1,17 @@
 // @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { openBills } from '@/local/open-bill'
-import { setAnswer, setNames } from '@/local/cart'
+import { setAnswer, setNames, setPrice } from '@/local/cart'
 import { drugSet, made } from '@/local/drug-sample'
+import { saleStore, type Asked } from '@/local/sale-store'
+import { openStore } from '@/local/store'
 import { clock, codeOf, goods, lot, people, pharmacy, setOf, staffName, thing } from '@/samples/sale'
-import { click, find, mount, pass, press, scan } from '@/ui/testing'
+import { click, find, mount, pass, press, scan, until } from '@/ui/testing'
 import { SalePage } from './sale-page'
+import { broughtBack } from './till-words'
 import type { Sale } from './use-sale'
 
 // The way to the payment when a bill has warnings that somebody has to take note of. The rules give them for drugs alone, and no bill with a
@@ -48,7 +53,7 @@ async function selling(...ids: number[]) {
   const show = await mount(page())
   for (const id of ids) await scan(codeOf(id))
   return {
-    onPay, show: (more?: Partial<Props>) => show(page(more)), lock: () => show(null),
+    bills, onPay, show: (more?: Partial<Props>) => show(page(more)), lock: () => show(null),
     /** Presses to pay, and says whether the panel came in between. */
     async asks() { const before = onPay.mock.calls.length; await click(button(pay)); return onPay.mock.calls.length === before && panel().includes(noted) },
     async note() { await pass(750); await click(button(noted)); expect(panel()).toBe('') },
@@ -59,6 +64,45 @@ const named = (receiver: string | null, isForAnother: boolean | null = null) => 
 const answered = (is: 'none' | 'unknown') => act(async () => { sale.run('', (cart, around) => setAnswer(cart, around, 'conditions', { is })) })
 const outside = () => act(async () => { for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) find('[data-slot=dialog-overlay]').dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })) })
 
+test('POS-08/S9 POS-08/S16 what was approved and noted counts for no other bill, also with the same in it, nor when the bill comes back, and what was answered outlasts the lock', async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  const store = saleStore(openStore())
+  await store.take({ ...setWith(), productCount: 8, lotCount: 8 }, (await store.asking()) as Asked)
+  const { bills, asks, note, lock, show } = await selling()
+  await act(() => bills.bringBack(setWith(), broughtBack))
+  const waits = (n: number) => until(async () => { await act(async () => {}); expect(bills.waiting()).toHaveLength(n) })
+  // The same name and answers too: with others the rules alone would drop what was approved and noted.
+  const fill = async () => {
+    for (const id of [1, 21, 22]) await scan(codeOf(id))
+    await act(async () => { sale.run('', (cart, around) => setPrice(cart, around, cart.lines[0]!.key, { price: 1_000 })) })
+    await named('ผู้รับยาสมมติ')
+    await answered('none')
+  }
+  const approve = async () => { await act(async () => { expect(sale.approve(2, sale.result).refused).toBeNull() }); return asks() }
+  const swap = async () => {
+    const before = sale.cart.id
+    await click(button('ที่พัก'))
+    await click(button('เรียกกลับ'))
+    await until(async () => { await act(async () => {}); expect(sale.cart.id).not.toBe(before) })
+    expect([sale.approvals, sale.lost, sale.cart.answers.conditions, sale.cart.receiver]).toEqual([[], { drugs: null, discount: null }, { is: 'none' }, 'ผู้รับยาสมมติ'])
+  }
+  await fill()
+  await click(button('พักบิล'))
+  await waits(1)
+  await fill()
+  await approve()
+  await note()
+  expect([sale.approvals.length, await asks()]).toEqual([1, false])
+  await swap()
+  expect(await approve()).toBe(true)
+  await press('Escape')
+  await lock()
+  await show()
+  expect([sale.cart.receiver, sale.cart.answers.conditions]).toEqual(['ผู้รับยาสมมติ', { is: 'none' }])
+  await swap()
+  expect(await approve()).toBe(true)
+})
 test('POS-02/S113 a warning comes once with one button, and what asks for no press is folded in one line', async () => {
   const { asks, note, onPay } = await selling(21, 22)
   expect(await asks()).toBe(true)

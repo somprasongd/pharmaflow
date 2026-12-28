@@ -13,7 +13,7 @@ import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { codeOf, lot, people, price, setOf, staffName, thing } from '@/samples/sale'
 import { cartOf, shopWith } from '@/samples/sale-gates'
-import { choose, click, find, mount, press, scan, until } from '@/ui/testing'
+import { choose, click, find, mount, pass, press, scan, until } from '@/ui/testing'
 import { TillPage } from './till-page'
 import { broughtBack } from './till-words'
 
@@ -26,8 +26,9 @@ vi.mock('@/local/bill-store', async (original) => {
     return { ...its, sell: async (sale: Parameters<typeof its.sell>[0]) => {
       const { isLost } = crash
       crash.isLost = false
+      const sold = await its.sell(sale)
       if (isLost) throw new Error('made up')
-      return its.sell(sale)
+      return sold
     } }
   } }
 })
@@ -49,6 +50,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const text = () => document.body.textContent
+const search = () => find<HTMLInputElement>('[role=combobox]')
 const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? ''
 const shows = (check: () => void | Promise<void>) => until(async () => { await act(async () => {}); await check() })
 const see = (words: string) => shows(() => expect(text()).toContain(words))
@@ -84,6 +86,13 @@ async function pay() {
   await shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
   await press('Enter')
 }
+/** Pays, and nobody hears that it was sold. */
+async function loseAnswer() {
+  crash.isLost = true
+  for (const key of ['F4', 'Enter']) await press(key)
+  await see('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง')
+  await click(button('กลับไปที่บิล'))
+}
 function fails(name: 'put' | 'delete') {
   const real = IDBObjectStore.prototype[name] as (...its: unknown[]) => IDBRequest
   const spy = vi.spyOn(IDBObjectStore.prototype, name).mockImplementation(function (this: IDBObjectStore, ...its: unknown[]) {
@@ -116,10 +125,47 @@ test('POS-08/S1 POS-08/S2 POS-08/S5 POS-08/S23 POS-08/S24 one press or key puts 
   expect((await bills()).map(({ no, content }) => [Number(no.slice(-4)), content.total]).toSorted()).toEqual([[1, 4_500], [2, 13_500]])
   await until(async () => expect(await carts.count()).toBe(1))
 })
+test('POS-08/S5 after a bill that got another number, the next customer with the same goods as in the one before gets a bill too', async () => {
+  await open()
+  await scan(codeOf(1))
+  await loseAnswer()
+  await scan(codeOf(2))
+  for (const key of ['F4', 'Enter']) await press(key)
+  await shows(() => expect(dialog()).toContain('ยังไม่ได้ขาย'))
+  await press('Escape')
+  await click(button('พักบิล'))
+  await wait(1)
+  await scan(codeOf(1))
+  await pay()
+  expect((await database().bills()).map(({ no, content }) => [Number(no.slice(-4)), content.total]).toSorted()).toEqual([[1, 4_500], [2, 4_500]])
+})
+test('POS-08/S2 a quantity that cannot be used stops it, and what waits in the search or was told of a bill does not go to the next one', async () => {
+  await open()
+  await park(1)
+  await scan(codeOf(2))
+  await act(async () => find('[data-line] input').focus())
+  await choose(find<HTMLInputElement>('[data-line] input'), '0')
+  await click(button('พักบิล'))
+  await see('ยังไม่ได้พักบิล')
+  expect([total(), button('ที่พัก').textContent, text().includes('ไม่ได้เปลี่ยนตะกร้า')]).toEqual(['45.00', 'ที่พัก 1', true])
+  await scan('2000000000053')
+  await choose(search(), '3*')
+  await back()
+  expect([search().value, text().includes('ไม่พบ Barcode'), text().includes('ยังไม่ได้พักบิล')]).toEqual(['', false, false])
+  await choose(search(), '3*')
+  await click(button('พักบิล'))
+  await wait(2)
+  await scan(codeOf(3))
+  expect(total()).toBe('45.00')
+})
 test('POS-08/S24 keys that were changed before there was one for this still count', () => {
   const { park: _, ...old } = { ...firstKeys, quantity: 'Alt+S' }
   localStorage.setItem('pharmaflow-sale-keys', JSON.stringify({ v: 1, keys: old }))
   expect(saleKeys()).toEqual({ ...old, park: 'Alt+H' })
+  // As somebody chose who has that key for something else, and the one after it too.
+  const own = { ...old, quantity: 'Alt+H', remove: 'Alt+J' }
+  localStorage.setItem('pharmaflow-sale-keys', JSON.stringify({ v: 1, keys: own }))
+  expect(saleKeys()).toEqual({ ...own, park: 'Alt+L' })
 })
 
 test('POS-08/S3 no more than thirty wait, none of them goes for another, and one still comes back in place of the bill on the screen', async () => {
@@ -171,7 +217,7 @@ test('POS-08/S7 POS-08/S8 POS-08/S11 all that waited is there when the browser i
   await wait(2)
   expect([total(), text().includes('บิลนี้ค้างจากก่อนปิดหน้า')]).toEqual(['60.00', true])
   await back()
-  expect([text().includes(`${names[1]}`), text().includes('การซักประวัติและการยืนยันก่อนหน้านี้ต้องทำใหม่'), text().includes('ข้อมูลเปลี่ยนระหว่างขาย 1 ข้อ'), said().includes('พักไว้แทน')]).toEqual([true, true, true, true])
+  expect([text().includes(`${names[1]}`), text().includes('บิลที่พักไว้ ยังไม่ได้ขายคิดราคาใหม่แล้ว ถ้ารับเงินจากลูกค้าไปแล้ว ให้กดรับเงินที่บิลนี้ · การซักประวัติและการยืนยันก่อนหน้านี้ต้องทำใหม่'), text().includes('ข้อมูลเปลี่ยนระหว่างขาย 1 ข้อ'), said().includes('พักไว้แทน')]).toEqual([true, true, true, true])
   await click(button('ที่พัก'))
   expect(dialog()).toContain(names[2])
   await click(button('เรียกกลับ', 1))
@@ -213,6 +259,20 @@ test('POS-08/S13 POS-08/S22 a scan, an Enter that is held or two presses at once
   await press('Escape')
   expect([total(), await database().carts.count()]).toEqual(['45.00', 1])
 })
+test('POS-08/S13 the second of two presses that throw a bill away does nothing to the one that comes up to its place', async () => {
+  await open()
+  await park(1)
+  await park(2, 2)
+  await click(button('ที่พัก'))
+  await click(button('ทิ้ง'))
+  await click(button('ทิ้งเลย'))
+  await shows(() => expect(document.querySelectorAll('[role=dialog] li')).toHaveLength(1))
+  await click(button('เรียกกลับ'))
+  expect([dialog().includes(names[0]!), total()]).toEqual([true, '0.00'])
+  await pass(600)
+  await click(button('เรียกกลับ'))
+  await shows(() => expect(total()).toBe('45.00'))
+})
 test('POS-08/S15 POS-08/S16 the lock shows nothing of the bills that wait, and somebody else has to take one over, with its discount', async () => {
   const page = await open({ who: 1 })
   await scan(codeOf(1))
@@ -240,10 +300,7 @@ test('POS-08/S19 a bill of which nobody knows whether it was sold is not put asi
   await open()
   await park(1)
   await scan(codeOf(2))
-  crash.isLost = true
-  for (const key of ['F4', 'Enter']) await press(key)
-  await see('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง')
-  await click(button('กลับไปที่บิล'))
+  await loseAnswer()
   await click(button('พักบิล'))
   await see('ยังไม่ได้พักบิล')
   await click(button('ที่พัก'))
@@ -264,11 +321,12 @@ const bill = { cart: { ...full, lines }, names: goods }
 const none = { cart: { ...full, id: 'none', lines: [], seen: [], discount: null, inDate: null }, names: goods }
 const here = { ...till, installation: 'before' }
 const sold = (id: string, seq: number, no = `RX-2569-06-A-00000${seq}`) => ({ ...here, id, series: 'A', seq, no, state: 'settled', took: [], content: { no, total: 1, soldAt: '', lines: [{ product: 1 }] } })
+const having = (id: string) => ({ ...bill, cart: { ...bill.cart, id } })
 /** Another tab, or this one. */
 async function tab() {
   const bills = openBills()
   await bills.bringBack({ ...here, products }, broughtBack)
-  return { ...bills, put: (its = bill) => { bills.keep(here, its); return bills.move(its, null, 2, start, products) }, back: (id = 'full') => bills.move(none, id, 2, start, products), cart: () => { const its = bills.of(here); return its && 'cart' in its ? its.cart : null } }
+  return { ...bills, put: (its = bill) => { bills.keep(here, its); return bills.move(its, null, 2, start, products, 'page') }, back: (id = 'full') => bills.move(none, id, 2, start, products, 'page'), cart: () => { const its = bills.of(here); return its && 'cart' in its ? its.cart : null } }
 }
 /** With a set to sell with, as the first tab has it. */
 async function two() {
@@ -301,6 +359,7 @@ test('POS-08/S13 POS-08/S17 POS-08/S18 two tabs see the same bills, one of them 
   await one.put()
   await other.back()
   expect(other.cart()).toMatchObject({ receiver: null, answers: { g6pd: { is: 'not_asked' } } })
+  expect(other.wordOf('full')?.text).toContain('ถ้ารับเงินจากลูกค้าไปแล้ว')
   await other.put({ ...bill, cart: { ...bill.cart, lines: [lines[1]!], seen: bill.cart.seen.slice(1), receiver: 'อีกคนสมมติ' } })
   await one.back()
   expect(one.cart()).toMatchObject({ lines: [{ productId: 2 }], receiver: null })
@@ -336,6 +395,25 @@ test('POS-08/S19 POS-08/S20 a bill that is being paid is not put aside, one that
   await db.table('bills').put(sold('full', 2))
   await isListed(one, 0)
   expect(await one.back()).toBe('taken')
+})
+test('POS-08/S5 the number for an empty bill is another one each time, and none that went with the device of before', async () => {
+  const [one] = await two()
+  const numbers = ['page']
+  const parkAs = async (on: typeof here, its: typeof bill) => {
+    one.keep(on, its)
+    expect(await one.move(its, null, 2, start, products, 'page')).toBeNull()
+    numbers.push(one.freeId('page'))
+  }
+  await parkAs(here, having('page'))
+  one.keep(here, having(numbers[1]!))
+  one.forget({ gone: null, but: { shopId: 1, deviceId: 2 } })
+  const next = { ...here, deviceId: 2 }
+  await database().db.table('sale').toCollection().modify({ deviceId: 2 })
+  await one.bringBack({ ...next, products }, broughtBack)
+  await parkAs(next, having('of the page then'))
+  expect(new Set(numbers).size).toBe(3)
+  one.keep(next, having(numbers[2]!))
+  expect(one.now()).toBe('open')
 })
 test.each([['another device', { gone: null, but: { shopId: 1, deviceId: 2 } }], ['no device any more', { gone: till, but: null }], ['another installation', null]])('POS-08/S21 when this browser is %s nothing of the bills that wait is left', async (_, mark) => {
   const [one] = await two()

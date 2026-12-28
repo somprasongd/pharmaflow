@@ -31,8 +31,8 @@ const version = 1
 function read(text: string | null): SaleKeys {
   try {
     const { v, keys: kept } = JSON.parse(text ?? '') as { v: unknown; keys: Omit<SaleKeys, 'park'> }
-    // What was kept before there was that one still counts.
-    const keys = { park: firstKeys.park, ...kept }
+    // What was kept before there was that one still counts, also when it has the first key of that one. There are more of these than other actions.
+    const keys = { park: [...'HJLGNMRTVW'].map((letter) => `Alt+${letter}`).find((name) => !Object.values(kept).includes(name))!, ...kept }
     if (v === version && actions.every((does) => typeof keys[does] === 'string' && !whyNotKey(keys[does], does, keys))) return keys
   } catch { /* Nothing was kept, or it is damaged. */ }
   return firstKeys

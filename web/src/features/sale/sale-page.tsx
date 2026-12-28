@@ -163,15 +163,18 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   /** Since which trouble the bills that wait are open: what is scanned over them is said there too. */
   const [listing, setListing] = useState<number>()
   async function changeBill(id: string | null) {
-    const why = await bills.move({ cart, names }, id, around.person.id, props.clock.now().at, set.products)
-    if (!why) goBack()
+    // A scan that comes while it is written is told, and that stays.
+    const since = sale.nextId
+    const why = await bills.move({ cart, names }, id, around.person.id, props.clock.now().at, set.products, props.billId)
+    if (!why) { sale.closeBefore(since); goBack() }
     return why
   }
-  /** Puts the bill aside at once, and with nothing in it shows those that wait. */
-  async function park() {
+  /** Puts the bill aside at once, and with nothing in it shows those that wait. since: as for payTyped. */
+  async function park(since: number) {
     if (!canPark) return
     if (!cart.lines.length) return setListing(sale.nextId)
     sale.closeOf(notParked)
+    if (troubles.some(({ id }) => id >= since)) return sale.warn({ kind: 'block', title: notParked, text: 'ดูข้อความเรื่องค่าที่พิมพ์ค้างไว้ก่อน แล้วกดพักอีกครั้ง' })
     const why = await changeBill(null)
     if (why) sale.warn({ kind: 'block', title: notParked, text: notMovedWords(why) })
   }
@@ -180,7 +183,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   function pressPark() {
     if (isCovered()) return
     takeTyped()
-    void parkNow.current()
+    void parkNow.current(sale.nextId)
   }
   const scannedOver = listing === undefined ? undefined : troubles.find(({ id }) => id >= listing)
   const [isShowingKeys, setShowingKeys] = useState(false)
@@ -202,13 +205,13 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   /** When a key took a line out. The second of two presses that somebody meant as one comes too soon after it. */
   const removedAt = useRef(-Infinity)
   /** before: what was said when the key was pressed. inHand: the line that had the focus then. lines: how many there were. */
-  function doKey(does: SaleAction, at: number, { before, inHand, lines }: { before: typeof said; inHand: number | undefined; lines: number }) {
+  function doKey(does: SaleAction, at: number, { before, inHand, lines, since }: { before: typeof said; inHand: number | undefined; lines: number; since: number }) {
     // What was typed just now counted with this key, and nobody saw yet what came of it, such as that two lines are one.
     const news = said !== before && said?.text
     const choose = (line: number | null, text = '', of?: typeof result) => pick(line, [news, text].filter(Boolean).join(' · '), of)
     if (does === 'search') return goBack()
     if (does === 'help') return setShowingKeys(true)
-    if (does === 'park') return void park()
+    if (does === 'park') return void park(since)
     if (!cart.lines.length) return choose(null, 'ยังไม่มีของในบิล')
     // As with the mouse, so that a key can do no more than the button does.
     const click = (where: ParentNode | null) => { const its = where?.querySelector<HTMLElement>(`[data-does=${does}]`); its?.click(); return !!its }
@@ -232,7 +235,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   useKeys((does, at) => {
     if (does === 'pay' && cart.lines.length) { if (onPay && !whyNoPay) pressPay(); return }
     if (isCovered()) return
-    const then = { before: said, inHand: lineInHand(), lines: cart.lines.length }
+    const then = { before: said, inHand: lineInHand(), lines: cart.lines.length, since: sale.nextId }
     takeTyped()
     keyNow.current(does, at, then)
   })

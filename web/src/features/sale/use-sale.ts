@@ -208,6 +208,8 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const troubles = now.troubles.filter(({ title, text }) => title !== gone || (still !== undefined && text === still))
     return troubles.length < now.troubles.length ? { ...now, troubles } : now
   })
+  /** What was said of the bill that was here before. */
+  const closeBefore = (since: number) => act((now) => ({ ...now, troubles: now.troubles.filter(({ id }) => id >= since) }))
   const forBill = (its: Now) => withLotsOf(withState(its, { onDuty, pins }), cart)
   const result = useMemo(() => checkCart(cart, withLotsOf(withState(around, { onDuty, pins }), cart), approvals), [cart, around, approvals, onDuty, pins])
 
@@ -276,6 +278,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, closeOf, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
+  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
 }
 export type Sale = ReturnType<typeof useSale>

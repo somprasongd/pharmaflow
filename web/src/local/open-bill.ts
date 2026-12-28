@@ -75,10 +75,9 @@ export function openBills() {
   let stopWatching: (() => void) | undefined
   /** The bill that is being put aside, or makes room for another one. */
   let moving: string | null = null
-  /** Another one each time that something else came on the screen because of that. how: swapped is both. */
-  let turn: { how: 'put' | 'back' | 'swapped' | null } = { how: null }
-  /** For an empty bill while the number that the page has for it is of one that waits. */
-  let spare = newKey()
+  /** Another one each time that something else came on the screen because of that. how: swapped is both. next: for the empty bill
+   *  after it, as long as the page has the same number for one (page). Never one of before: what was sold, renumbered or forgotten with that would be the bill of the next customer. */
+  let turn: { how: 'put' | 'back' | 'swapped' | null; page: string | null; next: string } = { how: null, page: null, next: '' }
   const hearWaiting = (rows: readonly WaitingRow[] | null) => {
     waiting = rows
     // Another tab may have thrown it away, or sold it. One that was put aside just now may not be among them yet.
@@ -206,13 +205,13 @@ export function openBills() {
     /** Who takes the drug or buys it, of a bill that waits. null: no name was given, or this page does not know. */
     nameOfWaiting({ id, waits }: WaitingRow) { const known = asides.get(id); return (known?.mark === waits?.mark && [known?.cart.receiver, known?.cart.buyer].find((name) => name?.trim())) || null },
     turn: () => turn,
-    /** For an empty bill: the number of the page, unless a bill that was put aside has it. */
-    freeId: (id: string) => (disk.isAside(id) ? spare : id),
+    /** For an empty bill. id: the one that the page has for it. */
+    freeId: (id: string) => (turn.page === id ? turn.next : id),
     /** Whoever holds on to answers has to look whether they are too old. */
     ageWaiting(around: Around) { for (const known of asides.values()) known.cart = withoutOldAnswers(known.cart, around) },
     /** Puts what is on the screen aside, and brings back the bill with this id, if one is given. Both or neither. null: it is done, also on the disk.
-     *  What was found, confirmed or noted does not go with it: it is checked again. */
-    async move(open: OpenBill, id: string | null, by: number, at: number, products: SaleSet['products']): Promise<NotMoved | 'busy' | null> {
+     *  What was found, confirmed or noted does not go with it: it is checked again. page: see freeId. */
+    async move(open: OpenBill, id: string | null, by: number, at: number, products: SaleSet['products'], page: string): Promise<NotMoved | 'busy' | null> {
       const [own, mine, before] = [open.cart.id, brought, forgets]
       const isOpen = open.cart.lines.length > 0
       if (!mine || !words || moving !== null || stateOf(own) || (!isOpen && id === null)) return 'busy'
@@ -243,8 +242,7 @@ export function openBills() {
         taken = known?.taken ?? null
         if (missing.length || isDiscountGone) leftOut = { missing, isDiscountGone, others: 0 }
       }
-      if (disk.isAside(spare) || sold.has(spare)) spare = newKey()
-      turn = { how: !back ? 'put' : isOpen ? 'swapped' : 'back' }
+      turn = { how: !back ? 'put' : isOpen ? 'swapped' : 'back', page, next: newKey() }
       tell()
       return null
     },

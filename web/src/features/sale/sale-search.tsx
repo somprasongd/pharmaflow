@@ -15,7 +15,7 @@ const most = 20
 /** In milliseconds. Longer than between two keys of a scanner: to search thousands of products for each digit would hold up the scan. */
 const pause = 100
 
-type SaleSearchProps = Pick<Sale, 'catalogue' | 'offerOf' | 'around' | 'unread'> & {
+type SaleSearchProps = Pick<Sale, 'catalogue' | 'offerOf' | 'around' | 'unread' | 'turn'> & {
   input: RefObject<HTMLInputElement | null>
   /** A barcode that somebody typed. */
   onCode: (entry: Entry) => void
@@ -34,9 +34,12 @@ function entryOf(catalogue: Catalogue, typed: string): Entry {
   return entry.is === 'words' && entry.words && catalogue.scan(entry.words).is !== 'unknown' ? { is: 'code', quantity: entry.quantity, code: entry.words } : entry
 }
 
-export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onMove, shortcut, beside }: SaleSearchProps) {
+export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onMove, shortcut, beside, turn }: SaleSearchProps) {
   const id = useId()
   const [typed, setTyped] = useState('')
+  // What was typed for one bill, such as 3*, is not for the one that came in its place.
+  const [was, setWas] = useState(turn)
+  if (was !== turn) { setWas(turn); setTyped('') }
   const [last, setLast] = useState('')
   useEffect(() => { const timer = setTimeout(() => setLast(typed), pause); return () => clearTimeout(timer) }, [typed])
   const shown = typed && last
