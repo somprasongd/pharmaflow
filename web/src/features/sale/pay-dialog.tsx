@@ -82,7 +82,7 @@ const titles: Record<JustSold['how'], string> = { sold: 'ขายแล้ว',
 const knownBaht = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf(satang))
 
 /** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it. */
-export function SoldDialog({ sold: { bill, how, isMore }, isRefused, onSeen, focusAfter }: { sold: JustSold; isRefused: boolean; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
+export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, onSeen, focusAfter }: { sold: JustSold; isRefused: boolean; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
   const isRested = useRested()
   const described = useId()
   const { no, content: { total, lines } } = bill
@@ -105,13 +105,14 @@ export function SoldDialog({ sold: { bill, how, isMore }, isRefused, onSeen, foc
           {how === 'again' && <Notice kind="warn" title="ไม่ได้ขายซ้ำ">เงินที่รับและเงินทอนข้างล่างเป็นของครั้งแรก ดูว่าลูกค้าจ่ายแล้วหรือยัง</Notice>}
           {how === 'otherwise' && <Notice kind="block" title="อย่าเพิ่งรับเงินของในตะกร้า">ข้างล่างเป็นบิลเดิมที่ขายไปแล้ว กลับไปเอาของที่อยู่ในบิลเดิมออกจากตะกร้า แล้วรับเงินส่วนที่เหลือเป็นบิลใหม่</Notice>}
           {isMore && <Notice kind="warn" title="ของที่ใส่เพิ่มหลังกดรับเงินไม่อยู่ในบิลนี้">เทียบกับรายการข้างล่าง แล้วใส่ของที่ขาดในบิลถัดไป</Notice>}
+          {isLess && <Notice kind="warn" title="ของที่ลดหรือเอาออกหลังกดรับเงินขายไปในบิลนี้แล้ว">เทียบกับรายการข้างล่าง ยอดและเงินทอนเป็นของทั้งบิลนี้</Notice>}
           <dl className="grid grid-cols-[auto_1fr] items-end gap-x-3 gap-y-1 tabular-nums *:even:text-right">
             <dt>เลขบิล</dt><dd className="font-semibold">{no}</dd>
             <dt>ยอด</dt><dd>{bahtOf(total)}</dd>
             <dt>รับเงินสด</dt><dd>{knownBaht(tendered)}</dd>
             <dt className="font-semibold">เงินทอน</dt><dd className="font-display text-amount font-semibold text-link">{knownBaht(change)}</dd>
           </dl>
-          {(how === 'otherwise' || isMore) && <ul aria-label="ของในบิลนี้" className="list-disc pl-5 wrap-anywhere">{lines.map((l, i) => <li key={i}>{l.name} {l.qty.toLocaleString('en-US')} {l.unitName}</li>)}</ul>}
+          {(how === 'otherwise' || isMore || isLess) && <ul aria-label="ของในบิลนี้" className="list-disc pl-5 wrap-anywhere">{lines.map((l, i) => <li key={i}>{l.name} {l.qty.toLocaleString('en-US')} {l.unitName}</li>)}</ul>}
         </div>
         <DialogFooter><Button variant="action" onClick={go}>{how === 'otherwise' ? 'กลับไปที่ตะกร้า' : 'เริ่มบิลใหม่'}</Button></DialogFooter>
       </DialogContent>

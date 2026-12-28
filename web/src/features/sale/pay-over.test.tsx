@@ -69,3 +69,10 @@ test('PAY-01/S18 why a bill was not kept is told to nobody at another device, wh
   others.forget({ gone: null, but: { shopId: 2, deviceId: 5 } })
   expect(others.wordOf(bill.id)).toBeNull()
 })
+test('PAY-01/S17 a device that changes while the bill is being kept says that nobody knows whether it was sold', async () => {
+  const [bills, other] = [openBills(), { shopId: 2, deviceId: 5 }]
+  bills.keep(bill, { cart: { id: bill.id, lines: [{}] } as never, names: new Map() })
+  void bills.pay(bill.id, () => new Promise(() => {}))
+  bills.forget({ gone: null, but: other })
+  expect(bills.keep(other, { cart: { id: 'bill-2', lines: [] } as never, names: new Map() })).toEqual({ lines: 1, isUnsure: true })
+})

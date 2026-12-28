@@ -117,6 +117,7 @@ test('PAY-01/S1 PAY-01/S3 scan, F4, Enter and Enter sell one bill for just what 
   const [bill] = await kept()
   expect(bill!.content).toMatchObject({ total: 4_500, payments: [{ amount: 4_500, tendered: 4_500, change: 0 }] })
   for (const words of [bill!.no, 'เงินทอน0.00']) expect(dialog()).toContain(words)
+  for (const words of ['ของที่ใส่เพิ่ม', 'ของที่ลดหรือเอาออก']) expect(dialog()).not.toContain(words)
   await press('Enter')
   await pass(20)
   expect([dialog(), total(), document.activeElement?.getAttribute('role')]).toEqual(['', '0.00', 'combobox'])
@@ -150,6 +151,12 @@ test('PAY-01/S3 the money of a bill of before, of one with more than cash, and o
   const paid = { ...cash, method: 'cash', channel: '', reference: null, confirmedBy: null }
   const all = [{ cash }, { payments: [paid, { ...paid, method: 'card', tendered: null, change: null }] }, { payments: [paid, paid] }, {}, { payments: [{ ...paid, change: null }] }]
   expect(all.map((content) => Object.values(moneyOf({ content } as unknown as KeptBill)))).toEqual([[500, 400], [500, 400], [1_000, 800], [null, null], [500, null]])
+})
+
+test('PAY-01/S3 money that is no money at all is not known, and the page stays', () => {
+  const paid = { method: 'cash', tendered: 500, change: 400 }
+  for (const payments of [null, 'cash', 5, {}, [null], [paid, null], [paid, 'cash'], [{ ...paid, tendered: '500', change: undefined }]]) expect(moneyOf({ content: { payments } } as unknown as KeptBill), JSON.stringify(payments)).toEqual({ tendered: null, change: null })
+  expect(moneyOf({ content: { cash: 'x' } } as unknown as KeptBill)).toEqual({ tendered: null, change: null })
 })
 
 test('PAY-01/S4 a price that began since the press to pay is not taken at the old amount, and the page says what changed', async () => {
@@ -414,6 +421,57 @@ test.each([false, true])('PAY-01/S12 what came into the cart before the answer i
   expect([dialog().includes('ยอด45.00'), total(), (await kept()).length]).toEqual([true, '0.00', 1])
   await press('Enter', { after: 600 })
   expect(dialog()).toBe('')
+})
+test.each(['ลด', 'เอา'])('PAY-01/S25 what went out of the cart before the answer is said to be sold in the bill: %s', async (what) => {
+  const page = await paying()
+  await press('Escape')
+  await scan(code)
+  await press('F4')
+  let go: (() => void) | undefined
+  slow.after = () => new Promise((done) => { go = done })
+  await press('Enter')
+  await page.lock()
+  await page.unlock()
+  await page.ready()
+  await click(button('ยังไม่ได้รับเงิน กลับมาขายต่อ'))
+  await click(find(`[aria-label^="${what} Demo Alpha"]`))
+  expect(total()).toBe(what === 'ลด' ? '45.00' : '0.00')
+  await act(async () => { go?.(); await settled() })
+  expect(dialog()).toContain('ของที่ลดหรือเอาออกหลังกดรับเงินขายไปในบิลนี้แล้ว')
+  expect([dialog().includes('ของที่ใส่เพิ่ม'), dialog().includes('ยอด90.00'), find('[aria-label=ของในบิลนี้]').textContent.includes(' 2 ')]).toEqual([false, true, true])
+})
+test('PAY-01/S26 why the bill was not kept goes with the last of its goods, and is not there for the next customer', async () => {
+  const { lock, unlock, ready } = await paying()
+  let go: (() => void) | undefined
+  slow.before = () => new Promise((done) => { go = done })
+  full()
+  await press('Enter')
+  await lock()
+  await act(async () => { go?.(); await settled() })
+  await unlock()
+  await ready()
+  expect(text()).toContain('ยังไม่ได้ขาย อย่าเพิ่งรับเงิน')
+  await click(find('[aria-label^="เอา Demo Alpha"]'))
+  await scan(code)
+  expect([total(), text().includes('ยังไม่ได้ขาย')]).toEqual(['45.00', false])
+})
+test('PAY-01/S17 another device while the bill is being kept is told that nobody knows whether it was sold', async () => {
+  const bills = openBills()
+  const at = (its: typeof till, deviceCode: string) => <TillPage {...its} deviceCode={deviceCode} bills={bills} person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} staffName={() => null} />
+  const show = await mount(at(till, 'A'))
+  const isReady = () => shows(() => { expect(document.querySelector('[role=combobox]')).toBeTruthy(); expect(text()).not.toContain('ชุดเลขบิล') })
+  await isReady()
+  await scan(code)
+  await press('F4')
+  slow.before = () => new Promise(() => {})
+  await press('Enter')
+  const other = { shopId: 2, deviceId: 5 }
+  server.says.mockImplementation(async () => new Response(JSON.stringify({ ...set(), ...other })))
+  await show(null)
+  await act(async () => bills.forget({ gone: null, but: other }))
+  await show(at(other, 'B'))
+  await see('ไม่รู้ว่าของ 1 รายการในบิลเดิมขายแล้วหรือยัง')
+  expect([dialog(), text().includes('ในบิลเดิมยังไม่ได้ขาย')]).toEqual(['', false])
 })
 
 const quantity = () => find<HTMLInputElement>('[aria-label="ใส่สินค้า"] li input')

@@ -14,8 +14,9 @@ export interface OpenBill { cart: Cart; names: ReadonlyMap<number, string> }
 /** How a payment ended. back: nothing was sold, and the bill goes on. */
 export type Paid = 'sold' | 'back'
 /** A bill that is kept, for whoever is there to see. again: it was kept before, and is not sold twice. otherwise: it was kept before with other goods,
- *  and what is in the cart is not sold. isMore: something else came into the cart while nobody knew that it was sold. */
-export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise'; isMore: boolean }
+ *  and what is in the cart is not sold. isMore: something else came into the cart while nobody knew that it was sold.
+ *  isLess: something of the bill went out of the cart then. */
+export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise'; isMore: boolean; isLess: boolean }
 
 /** Why a payment sold nothing, or that nobody knows, in words for whoever comes after the page to pay on went away. */
 export interface Unsaid { kind: 'block' | 'warn' | 'unknown'; title: string; text: string }
@@ -45,6 +46,8 @@ export function openBills() {
      *  isUnsure: the same for whether nobody knows that those were not sold. */
     keep({ shopId, deviceId }: Till, { cart, names }: OpenBill) {
       const before = now()
+      // With the last of it out, what comes next is for somebody else.
+      if (!cart.lines.length && unsaid?.id === cart.id) unsaid = null
       const { lines, isUnsure } = its && !isSame(its, { shopId, deviceId }) ? left(its) : lost
       its = cart.lines.length && !sold.has(cart.id) && !forgotten.has(cart.id) ? { shopId, deviceId, cart, names } : null
       lost = none
@@ -94,7 +97,7 @@ export function openBills() {
     /** No answer came to a payment of this bill, so it may have been sold. */
     doubt(id: string) { unsure.add(id) },
     isUnsure: (id: string) => unsure.has(id),
-    /** For a page that is gone. It stays until the bill is paid again. */
+    /** For a page that is gone. It stays until the bill is paid again, or has nothing in it. */
     leaveWord(id: string, { kind, title, text }: Unsaid) { if (forgotten.has(id)) return; unsaid = { id, kind, title, text }; tell() },
     wordOf: (id: string) => (unsaid?.id === id ? unsaid : null),
 
@@ -102,9 +105,14 @@ export function openBills() {
      *  isHere: the page that took the money is still open. */
     tellSold(bill: KeptBill, how: JustSold['how'], isHere = true) {
       if (!isHere && forgotten.has(bill.id)) return
-      const here = its?.cart.id === bill.id ? its.cart.lines : []
+      const here = its?.cart.id === bill.id ? its.cart.lines.map((l) => ({ product: l.productId, unit: l.unitId, qty: l.quantity })) : []
       const { lines } = bill.content
-      last = { bill, how, isMore: how !== 'otherwise' && here.some((l, i) => l.productId !== lines[i]?.product || l.unitId !== lines[i].unit || l.quantity !== lines[i].qty) }
+      type Goods = Pick<(typeof lines)[number], 'product' | 'unit' | 'qty'>
+      const count = (all: readonly Goods[], { product, unit }: Goods) => all.reduce((n, l) => (l.product === product && l.unit === unit ? n + l.qty : n), 0)
+      const hasMore = (these: readonly Goods[], those: readonly Goods[]) => how !== 'otherwise' && these.some((l) => count(these, l) > count(those, l))
+      // A cart with nothing in it is not here. Somebody took all of it out only when they had the bill back before.
+      const isCompared = here.length > 0 || (unsure.has(bill.id) && !forgotten.has(bill.id))
+      last = { bill, how, isMore: hasMore(here, lines), isLess: isCompared && hasMore(lines, here) }
       tell()
     },
     justSold: () => last,
