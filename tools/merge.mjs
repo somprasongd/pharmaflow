@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { boxesOf } from './finish.mjs'
 import { isDoc, isOrders, isTooling } from './impact.mjs'
 import { publishable } from './publish.mjs'
-import { briefed, callersIn, closedBy, closesIn, closing, issuesIn, oddLines, openIn, plain, pointLines, pointsOfIssue, reportOf, review } from './review.mjs'
+import { briefed, callersIn, closedBy, closesIn, closing, importsIn, issuesIn, oddLines, openIn, pairLine, plain, pointLines, pointsOfIssue, reportOf, review, writeBrief, writeConfirmation } from './review.mjs'
 import { needsPeople, soon } from './ready.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
 import { started } from './started.mjs'
@@ -48,7 +48,9 @@ function standing(root, work, who, before) {
   if (bad && bad.open === undefined) return { problem: `บรรทัดก่อนบรรทัดปิดท้ายไม่ใช่ "สรุป: ต้องแก้ <จำนวน> · จดไว้ <จำนวน>" ใน ${bad.file}` }
   if (bad) return { problem: [bad.open && `ยังมีข้อที่ต้องแก้ ${bad.open} ข้อ`, bad.open !== bad.lines && `จำนวนไม่ตรงกัน บรรทัดสรุปบอกว่าต้องแก้ ${bad.open} ข้อ แต่มีบรรทัด "ต้องแก้ <เลข>:" ${bad.lines} บรรทัด`, bad.odd.length && `รูปแบบของข้อที่ต้องแก้ผิดที่บรรทัด ${bad.odd.join(', ')} ให้ผู้รีวิวขึ้นต้นบรรทัดของข้อที่ยังไม่ปิดด้วย "ต้องแก้ <เลข>: " ของข้อที่ปิดแล้วด้วย "ปิดแล้ว: ต้องแก้ <เลข>" และของบรรทัดที่ไม่ใช่ข้อค้างด้วยคำอื่น บรรทัดบอกระดับเขียนแค่ข้อ OWASP เช่น "[ต้องแก้] (A06)" ไว้ใต้บรรทัดของข้อที่ยังไม่ปิด และจำนวนข้อต้องตรงกับบรรทัดสรุป ทุกบรรทัดของข้อนั้นนอกจากนี้ขึ้นต้นด้วยหัว เช่น "หลักฐาน: "`].filter(Boolean).join(' · ') + ` ใน ${bad.file}` }
   const good = reports.find((r) => !r.base || !touches(root, work, r.base))
-  return good ? { tree: good.tree, problem: toldOther(root, work, good) } : { problem: `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}` }
+  if (good) return { tree: good.tree, problem: toldOther(root, work, good) }
+  const problem = `ยังไม่มีผลรีวิวของโค้ดชุดนี้ใน ${file}`
+  return reports.length ? { problem, old: reports[0], pairs: related(root, work, reports[0].base) } : { problem }
 }
 
 // Whether the reviewer was told that something else is done than the PR says now.
@@ -79,23 +81,54 @@ function namesOf(file) {
 }
 
 /** Whether main changed something since then that the reviewers of this work have to see. */
-export function touches(root, { base, changed, callers }, since) {
+export const touches = (...about) => related(...about).length > 0
+
+/** Each file of main that they have to see for that, with the files of this work it has to do with, and why. */
+export function related(root, { base, changed, callers }, since) {
   const moved = names(git(root, ['diff', '--name-only', '--no-renames', '-z', since, base]))
   const among = (files) => (f) => files.some((x) => x === f || (x.endsWith('/') && f.startsWith(x)))
   const isData = (f) => /^(db|api)\/|\.sql$/.test(f)
-  if (moved.some(isTooling) || moved.some(among([...changed, ...callers])) || (moved.some(isData) && changed.some(isData))) return true
+  const found = []
+  const add = (files, ours, why) => { for (const theirs of files) { const of = ours(theirs); found.push({ theirs, ours: of.length ? of : changed, why }) } }
+  let imports
+  const callersOf = (files) => callersIn(root, files, imports ??= importsIn(root))
+  add(moved.filter(isTooling), () => changed, 'main แก้ตัวด่านหรือเครื่องมือ')
+  add(moved.filter((f) => changed.includes(f)), (f) => [f], 'แก้ไฟล์เดียวกัน')
+  add(moved.filter(among(callers)), (f) => changed.filter((c) => among(callersOf([c]))(f)), 'ไฟล์ของ main เรียกใช้ของที่งานนี้แก้')
+  if (changed.some(isData)) add(moved.filter(isData), () => changed.filter(isData), 'แก้ฐานข้อมูลหรือ API ทั้งคู่')
   // These decide which shops everything sees, and nothing names or imports all of them.
-  if (moved.some((f) => /^(db\/migrations\/\d+_(platform|org)_|internal\/platform\/db\/)/.test(f))) return true
-  if (changed.some(among(callersIn(root, moved)))) return true
+  add(moved.filter((f) => /^(db\/migrations\/\d+_(platform|org)_|internal\/platform\/db\/)/.test(f)), () => changed, 'กำหนดว่าทุกส่วนงานเห็นสาขาใด')
+  // Asked about all of them at once, as one that main changed too does not count as a caller. Then which it is.
+  const users = changed.filter(among(callersOf(moved)))
+  if (users.length) {
+    const used = moved.map((f) => [f, users.filter(among(callersOf([f])))]).filter(([, ours]) => ours.length)
+    add(used.length ? used.map(([f]) => f) : moved, (f) => used.find(([u]) => u === f)?.[1] ?? users, 'งานนี้เรียกใช้ของที่ main แก้')
+  }
   // Commands, settings and SQL name a file or its package without importing it, now or when it was reviewed.
   // Documents may.
-  const code = moved.filter((f) => !isDoc(f) || isOrders(f)).flatMap((f) => [`${since}:${f}`, `${base}:${f}`])
-  if (!code.length) return false
-  const words = [...new Set(changed.flatMap(namesOf))].map((w) => w.replace(/[\\.^$*+?()[\]{}|]/g, '\\$&'))
-  const text = execFileSync('git', ['cat-file', '--batch', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 29, input: `${code.join('\0')}\0` })
-  // Git says of a file that is not there: <commit>:<file> missing.
-  const missing = new Set(code.map((f) => `${f} missing`))
-  return new RegExp(`(?<![\\w-])(${words.join('|')})(?![\\w-])`).test(text.split('\n').filter((l) => !missing.has(l)).join('\n'))
+  const code = moved.filter((f) => !isDoc(f) || isOrders(f))
+  if (!code.length) return found
+  const naming = (files) => new RegExp(`(?<![\\w-])(${[...new Set(files.flatMap(namesOf))].map((w) => w.replace(/[\\.^$*+?()[\]{}|]/g, '\\$&')).join('|')})(?![\\w-])`)
+  const texts = textsOf(root, code.map((f) => [`${since}:${f}`, `${base}:${f}`]))
+  const any = naming(changed)
+  add(code.filter((_, i) => any.test(texts[i])), (f) => changed.filter((c) => naming([c]).test(texts[code.indexOf(f)])), 'ไฟล์ของ main เอ่ยชื่อไฟล์หรือแพ็กเกจที่งานนี้แก้')
+  return found
+}
+
+// What git shows for each group of names, with the line it writes above a file. A name without a file gives nothing.
+function textsOf(root, groups) {
+  const out = execFileSync('git', ['cat-file', '--batch', '-z'], { cwd: root, maxBuffer: 1 << 29, input: `${groups.flat().join('\0')}\0` })
+  let at = 0
+  return groups.map((group) => group.map((name) => {
+    const missing = Buffer.from(`${name} missing\n`)
+    if (out.subarray(at, at + missing.length).equals(missing)) { at += missing.length; return '' }
+    const start = at
+    const head = out.subarray(at, at = out.indexOf('\n', at) + 1).toString()
+    // Of what is no file, such as another repository, there is only this line.
+    const size = /^[0-9a-f]+ \w+ (\d+)\n$/.exec(head)?.[1]
+    if (size) at += Number(size) + 1
+    return out.toString('utf8', start, at)
+  }).join('\n'))
 }
 
 /**
@@ -130,8 +163,11 @@ export function evidence(root) {
   const work = review(root, main)
   const before = earlier(root, work)
   const reviewed = work.reviewers.map((who) => ({ who, ...standing(root, work, who, before) }))
-  const problems = reviewed.filter((r) => r.problem).map((r) => `${r.who}: ${r.problem}`)
-  if (problems.length) refuse(`รีวิวยังไม่ครบ ให้รัน make review แล้วทำตาม skill review-change:\n${problems.join('\n')}`)
+  const problems = reviewed.filter((r) => r.problem)
+  // The report is held against the claims in the whole brief, so that one is there too.
+  if (problems.some((r) => r.pairs)) writeBrief(root, work)
+  const told = problems.map((r) => `${r.who}: ${r.problem}${r.pairs ? confirming(root, work, r) : ''}`)
+  if (problems.length) refuse(`รีวิวยังไม่ครบ ${problems.every((r) => r.pairs) ? 'ส่งใบสั่งยืนยันข้างล่างให้ผู้รีวิว ไม่ต้องรัน make review' : 'ให้รัน make review แล้วทำตาม skill review-change'}:\n${told.join('\n')}`)
 
   const { missing } = ownerSaid(root, work)
   if (missing.length) refuse(`อาจลดด่าน ต้องถามเจ้าของก่อน แล้วเขียน .verify/owner.md เป็นบรรทัด "เจ้าของอนุญาต: " กับข้อความที่เจ้าของพิมพ์ ตามด้วยรายการที่อนุญาตทั้งบรรทัด:\n${list(missing)}`)
@@ -144,6 +180,13 @@ export function ownerSaid(root, work) {
   const allowed = word.some((l) => /^เจ้าของอนุญาต:\s*(?!ไม่|<)\S/.test(l))
   const asked = questions(root, work)
   return { asked, missing: asked.filter((q) => !allowed || !word.includes(q)) }
+}
+
+// The job is as it was reviewed, so the reviewer only has to look at what main changed around it.
+function confirming(root, work, { who, old, pairs }) {
+  const file = writeConfirmation(root, work, who, old, pairs)
+  const some = pairs.slice(0, 10).map((p) => pairLine(p, work.changed))
+  return ` เพราะ main เปลี่ยนสิ่งที่เกี่ยวกับงานนี้หลัง ${old.file}\n${list(some)}${pairs.length > some.length ? `\nและอีก ${pairs.length - some.length} คู่ในใบสั่ง` : ''}\nใบสั่งยืนยันของ ${who}: ${work.root}/${file}`
 }
 
 function pullRequest(root) {
