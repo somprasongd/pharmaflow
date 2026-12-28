@@ -415,8 +415,65 @@ test('PAY-05/S44 the same way twice in a hurry was meant once, and nothing is sa
   await isSold()
   expect(await kept()).toMatchObject([{ payments: [paid('promptpay', 'พร้อมเพย์', 4_500)] }])
 })
+const tooSoon = async (how: 'Alt' | 'click', n: 1 | 2) => { if (how === 'Alt') return alt(n, { after: 100 }); await pass(100); return click(button(n === 1 ? 'พร้อมเพย์' : 'โอนเงิน')) }
+test.each(['Alt', 'click'] as const)('PAY-05/S44 a way chosen too soon by %s, just after the page came: neither Enter nor the button keeps a bill in cash', async (how) => {
+  const { kept } = await paying()
+  await tooSoon(how, 1)
+  await pass(300)
+  await click(button('รับเงิน'))
+  await act(async () => cash()!.focus())
+  await press('Enter')
+  await act(settled)
+  expect([await kept(), isSaid()]).toEqual([[], true])
+  await click(button('พร้อมเพย์'))
+  await press('Enter')
+  await isSold()
+  expect(await kept()).toMatchObject([{ payments: [paid('promptpay', 'พร้อมเพย์', 4_500)] }])
+})
+// What somebody does to the way that was there already.
+test.each([['Alt', 'remove'], ['Alt', 'edit'], ['click', 'remove'], ['click', 'edit']] as const)('PAY-05/S44 another way chosen too soon by %s stays unpaid and said after %s', async (how, then) => {
+  const { kept } = await paying()
+  await alt(2)
+  await tooSoon(how, 1)
+  await pass(300)
+  if (then === 'remove') await click(find('[aria-label="เอา โอนเงิน ออก"]'))
+  else await choose(field('โอนเงิน'), '20')
+  for (const _ of [1, 2, 3]) await press('Enter')
+  await click(button('รับเงิน'))
+  await act(settled)
+  expect([await kept(), isSaid()]).toEqual([[], true])
+  await alt(1)
+  expect([others(), isSaid()]).toEqual([then === 'remove' ? [['พร้อมเพย์', '45.00']] : [['โอนเงิน', '20'], ['พร้อมเพย์', '25.00']], false])
+})
+test('PAY-05/S44 the same cash typed again says that it is cash, and a code that was scanned does not', async () => {
+  const { kept } = await paying()
+  await alt(1, { after: 100 })
+  // As a browser does it: each key changes the field.
+  const type = async (typed: string, after: number) => { for (const [i, key] of [...typed].entries()) { await press(key, { after: i ? after : 300 }); cash()!.value = ''; await choose(cash()!, typed.slice(0, i + 1)) } }
+  await type(codeOf(1), 5)
+  await press('Enter', { after: 5 })
+  expect([cash()!.value, isSaid()]).toEqual(['45.00', true])
+  await type('45.00', 120)
+  expect([cash()!.value, isSaid()]).toEqual(['45.00', false])
+  await press('Enter')
+  await isSold()
+  expect(await kept()).toMatchObject([{ payments: [inCash(4_500)] }])
+})
+test('PAY-05/S44 the second press of two that lands on another way was meant once', async () => {
+  await paying()
+  await alt(2)
+  await click(button('พร้อมเพย์'), { detail: 2 })
+  expect([others(), isSaid()]).toEqual([[['โอนเงิน', '45.00']], false])
+  // Out of the bill, and at once the same way again: that is a choice, and was not taken.
+  await pass(300)
+  await click(find('[aria-label="เอา โอนเงิน ออก"]'))
+  await alt(2, { after: 100 })
+  expect([others(), dialog().includes('ยังไม่ได้เลือก โอนเงิน')]).toEqual([[], true])
+})
 // The numbers that everybody tests cards with. No card has them.
-test.each([['4111 1111 1111 1111', true], ['REF ๔๑๑๑-๑๑๑๑-๑๑๑๑-๑๑๑๑', true], ['378282246310005', true], ['4222222222222', true], ['6304000000000000000', true], ['4111111111111112', false], ['000000000000', false], ['00000000000000000000', false], ['REF-สมมติ 1111', false]])('PAY-05/S45 whether %s may be the number of a card: %s', (typed, is) => {
+test.each([['4111 1111 1111 1111', true], ['REF ๔๑๑๑-๑๑๑๑-๑๑๑๑-๑๑๑๑', true], ['378282246310005', true], ['4222222222222', true], ['6304000000000000000', true], ['4111111111111112', false], ['000000000000', false], ['00000000000000000000', false], ['REF-สมมติ 1111', false],
+  ['4111.1111.1111.1111', true], ['4111/1111_1111–1111', true], ['4111 - 1111 · 1111 • 1111', true], ['4111 1111 1111 1111 12/28', true], ['4111111111111111 123', true], ['สมมติ 004512, 4111-1111-1111-1111 12/28 CVV 123', true],
+  ['41111111111111110000', false], ['REF4111111111111111', false], ['4111111111111111A', false], ['4111 1111 ก 1111 1111', false]])('PAY-05/S45 whether %s may be the number of a card: %s', (typed, is) => {
   expect(isLikeCard(typed)).toBe(is)
 })
 test('PAY-05/S45 the number of a card in the field for the reference is warned of beside it and not kept, and the bill is sold', async () => {

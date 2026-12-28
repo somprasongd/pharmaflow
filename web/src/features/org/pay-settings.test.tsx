@@ -61,9 +61,10 @@ const settle = () => act(async () => { await new Promise((done) => setTimeout(do
 let client: QueryClient
 async function open(isSale = true) {
   client = new QueryClient()
-  await mount(<QueryClientProvider client={client}><SettingsPage title="ร้าน เครื่อง และระบบ" /></QueryClientProvider>)
+  const show = await mount(<QueryClientProvider client={client}><SettingsPage title="ร้าน เครื่อง และระบบ" /></QueryClientProvider>)
   await settle()
   if (isSale) await push('การขาย')
+  return show
 }
 const all = (selector: string, within: ParentNode = document) => [...within.querySelectorAll<HTMLElement>(selector)].filter((each) => !each.closest('[hidden]'))
 const named = (name: string) => {
@@ -159,9 +160,44 @@ test.each<[string, Fate, boolean]>([['refused', { status: 503, code: 'busy', mes
   isListDead = isDead
   await push('ตั้งสามช่องทางนี้')
   expect([sent.length, dialog().includes('ตั้งแล้ว: พร้อมเพย์'), dialog().includes('“โอนเงิน”')]).toEqual([2, true, true])
+  expect(dialog()).toContain('หน้ารับเงินจะมีเฉพาะช่องทางที่ตั้งแล้ว')
   isListDead = false
   await push('ตั้งสามช่องทางนี้')
   expect([channels.map((each) => each.name), dialog()]).toEqual([firstChannels.map((each) => each.name), ''])
+})
+test('PAY-05/S36 PAY-05/S40 the right is taken away between the three: what is there is said, and the part of the shop goes when it is closed', async () => {
+  channels = []
+  fates = [undefined, { status: 403, code: 'forbidden', message: 'ไม่มีสิทธิ์' }]
+  await open()
+  await push(first, 'ตั้งสามช่องทางนี้')
+  expect(dialog()).toMatch(/ไม่มีสิทธิ์จัดการร้านแล้ว.*ตั้งแล้ว: พร้อมเพย์.*เฉพาะช่องทางที่ตั้งแล้ว.*“โอนเงิน” ให้เจ้าของปรับสิทธิ์/)
+  expect(dialog()).not.toMatch(/ยังไม่ได้บันทึก|ที่พิมพ์ไว้/)
+  mayManage = false
+  await push('ไม่ตั้ง')
+  expect(page()).not.toContain('ช่องทางรับเงิน')
+})
+// What the server is at when the page goes: the first of three, or the list before a second try to add.
+test.each([['three'], ['again']])('PAY-05/S36 PAY-05/S41 the page goes while the server is busy, and nothing more is sent for who was there: %s', async (when) => {
+  channels = []
+  const show = await open()
+  if (when === 'again') {
+    fates = ['dead']
+    isListDead = true
+    await push('เพิ่มช่องทาง', 'โอน')
+    await choose(name(), 'ก สมมติ')
+    await push('บันทึกช่องทาง')
+    await choose(name(), 'ข สมมติ')
+  } else await push(first)
+  isListDead = false
+  const real = fetch
+  const waiting: (() => void)[] = []
+  vi.stubGlobal('fetch', async (...of: Parameters<typeof fetch>) => { const its = await real(...of); await new Promise<void>((done) => { waiting.push(done) }); return its })
+  await push(when === 'again' ? 'บันทึกช่องทาง' : 'ตั้งสามช่องทางนี้')
+  const before = asked.length
+  await show(null)
+  for (const answer of waiting) answer()
+  await settle()
+  expect([asked.length, sent.length]).toEqual([before, 1])
 })
 test('PAY-05/S37 before the last one in use goes, the page says what the page to pay on does then', async () => {
   const words = 'หน้ารับเงินจะกลับไปใช้พร้อมเพย์ โอนเงิน และบัตร'

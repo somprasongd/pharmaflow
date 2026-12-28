@@ -1,6 +1,6 @@
 import { roundCash } from '@pharmaflow/rules'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PayChannel, PayChannelToSave, PayMethod, Problem } from '@/api/api.gen.schemas'
 import { getListPayChannelsQueryKey, listPayChannels, savePayChannel } from '@/api/org'
 import { firstChannels } from '@/local/sale-data'
@@ -58,6 +58,12 @@ async function send(channel: PayChannelToSave) {
   const problem = answer?.data as Partial<Problem> | undefined
   const isSaved = !!answer && answer.status < 300
   return { isSaved, isLost: !isSaved && !problem?.message, isForbidden: answer?.status === 403, problem }
+}
+/** Whether the page went away since: it was left, or the screen was locked. Somebody else may use the device by now, and nothing more is sent in that name. */
+function useGone() {
+  const isGone = useRef(false)
+  useLayoutEffect(() => { isGone.current = false; return () => { isGone.current = true } }, [])
+  return () => isGone.current
 }
 const Failed = ({ failure }: { failure: Failure | undefined }) => failure && !Object.keys(failure.fields).length && <Notice kind="block" title={failure.title}>{failure.lines.map((line) => <p key={line}>{line}</p>)}</Notice>
 
@@ -141,6 +147,7 @@ function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusA
   const [before] = useState(() => new Set(all.map(({ id }) => id)))
   /** The last save that nobody knows the result of. */
   const unsure = useRef<PayChannelToSave>(undefined)
+  const isGone = useGone()
   const { title, confirm, done } = words[about]
   const isForm = about !== 'retire'
   const isLast = !isForm && !all.some((each) => !each.isRetired && each.id !== channel?.id)
@@ -157,6 +164,7 @@ function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusA
     // A new one that may be there already is changed. Under another name the server would take it for a second one.
     if (last && !last.id && !isSame(last, next)) {
       const list = await onReload()
+      if (isGone()) return
       if (!list) return fail('ยังไม่ทราบว่าครั้งก่อนเพิ่มช่องทางแล้วหรือยัง', 'โหลดรายการมาดูไม่ได้ ที่พิมพ์ไว้ยังอยู่ ลองอีกครั้งเมื่อต่อเซิร์ฟเวอร์ได้')
       unsure.current = undefined
       const found = foundIn(list, last)
@@ -166,6 +174,7 @@ function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusA
       }
     }
     const { isSaved, isLost, isForbidden, problem } = await send(next)
+    if (isGone()) return
     if (isForbidden) return setFailure(noRight)
     const now = foundIn(await onReload(), next)
     if (isSaved || (isLost && now && isSame(now, next))) return onDone(`${done}: ${next.name}`)
@@ -202,7 +211,8 @@ function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusA
 
 /** The ways that the page to pay on has by itself, as ways of the shop. One after the other: whatever is there already is left as it is. */
 function FirstDialog({ channels, onReload, onDone, onCancel, focusAfter }: DialogProps & { channels: PayChannel[] }) {
-  const [failure, setFailure] = useState<Failure>()
+  const [failure, setFailure] = useState<Failure & { hasNoRight?: boolean }>()
+  const isGone = useGone()
   const confirm = 'ตั้งสามช่องทางนี้'
 
   async function save() {
@@ -213,11 +223,13 @@ function FirstDialog({ channels, onReload, onDone, onCancel, focusAfter }: Dialo
       const isThere = (list: PayChannel[] | undefined) => its(list).some(({ isRetired }) => !isRetired)
       if (!isThere(channels)) {
         const { isSaved, isLost, isForbidden, problem } = await send({ name, method: method as PayMethod, needsReference, version: 0, ...its(channels).at(-1), isRetired: false })
-        if (isForbidden) return setFailure(noRight)
-        if (!isSaved && !isThere(await onReload())) {
-          const left = isLost ? `ไม่ทราบว่าตั้ง “${name}” แล้วหรือยัง กดอีกครั้งได้ ไม่เพิ่มซ้ำ` : `ยังไม่ได้ตั้ง “${name}” กดอีกครั้งเพื่อตั้งที่เหลือ`
-          return setFailure({ ...failureOf([], problem), lines: [ready.length ? `ตั้งแล้ว: ${ready.join(' · ')}` : 'ยังไม่ได้ตั้งอันใด', left] })
+        if (isGone()) return
+        if (isForbidden || (!isSaved && !isThere(await onReload()))) {
+          const left = isForbidden ? `ยังไม่ได้ตั้ง “${name}” ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงานแล้วกดอีกครั้งเพื่อตั้งที่เหลือ` : isLost ? `ไม่ทราบว่าตั้ง “${name}” แล้วหรือยัง กดอีกครั้งได้ ไม่เพิ่มซ้ำ` : `ยังไม่ได้ตั้ง “${name}” กดอีกครั้งเพื่อตั้งที่เหลือ`
+          const saved = ready.length ? [`ตั้งแล้ว: ${ready.join(' · ')}`, 'ถ้าหยุดแค่นี้ หน้ารับเงินจะมีเฉพาะช่องทางที่ตั้งแล้ว ไม่ให้อันที่เหลือเอง'] : ['ยังไม่ได้ตั้งอันใด']
+          return setFailure({ ...failureOf([], problem), ...(isForbidden && { title: 'ไม่มีสิทธิ์จัดการร้านแล้ว จึงตั้งไม่ครบ', hasNoRight: true }), lines: [...saved, left] })
         }
+        if (isGone()) return
       }
       ready.push(name)
     }
@@ -225,7 +237,7 @@ function FirstDialog({ channels, onReload, onDone, onCancel, focusAfter }: Dialo
     onDone(`ตั้งแล้ว: ${ready.join(' · ')}`)
   }
   return (
-    <ConfirmDialog title="ตั้งพร้อมเพย์ โอนเงิน และบัตร" description="หน้ารับเงินใช้สามอันนี้อยู่แล้ว ตั้งเป็นของร้านแล้วแก้ชื่อ ให้ใส่เลขอ้างอิง และเพิ่มอันอื่นได้โดยสามอันนี้ไม่หาย" confirm={confirm} cancel="ไม่ตั้ง" onConfirm={save} onCancel={() => onCancel(failure === noRight)} focusAfter={focusAfter}>
+    <ConfirmDialog title="ตั้งพร้อมเพย์ โอนเงิน และบัตร" description="หน้ารับเงินใช้สามอันนี้อยู่แล้ว ตั้งเป็นของร้านแล้วแก้ชื่อ ให้ใส่เลขอ้างอิง และเพิ่มอันอื่นได้โดยสามอันนี้ไม่หาย" confirm={confirm} cancel="ไม่ตั้ง" onConfirm={save} onCancel={() => onCancel(!!failure?.hasNoRight)} focusAfter={focusAfter}>
       <Failed failure={failure} />
     </ConfirmDialog>
   )
