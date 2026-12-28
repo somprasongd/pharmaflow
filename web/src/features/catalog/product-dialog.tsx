@@ -2,17 +2,18 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { FieldProblem, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
-import { addProductBarcode, changeProduct, findBarcode, getGetProductQueryKey, getListProductPricesQueryKey, getListProductsQueryKey, saveProductInShop, suspendProduct } from '@/api/catalog'
+import { addProductBarcode, changeProduct, findBarcode, getGetProductQueryKey, getListProductPricesQueryKey, getListProductsQueryKey, keepProductPicture, saveProductInShop, suspendProduct } from '@/api/catalog'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
-import { UNKNOWN } from '@/ui/unknown'
+import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { ConfirmProduct, confirmedWords, missingOf, whyNotConfirmed } from './confirm-product'
 import { CannotCheck, Condition, Ingredients, List, Part, ProductConflict } from './product-facts'
 import { ProductForm } from './product-form'
 import { InShopForm, SuspendForm } from './product-forms'
+import { ProductPicture } from './product-picture'
 import { PricesPart } from './product-prices'
 import { UnitForms, Units, type Scanned, type UnitAsk } from './product-units'
 import { loadProduct, type ProductSeen } from './queries'
@@ -170,6 +171,18 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
     setEditing(seen)
   }
 
+  /** What was said of something else goes. */
+  function startPicture() {
+    setOutcome(undefined)
+    setDone(undefined)
+  }
+
+  function keepPicture({ version }: ProductSeen, pictureId: number) {
+    keepFocus()
+    startPicture()
+    void send(keepProductPicture(row.id, { pictureId, version }, { signal: inTime() }), 'บันทึกว่ารูปยังตรงแล้ว')
+  }
+
   async function lookAgain() {
     keepFocus()
     if (!(await look())) return
@@ -197,6 +210,21 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
   const notConfirmed = !isWaiting && isKnown && !product.checkedAt && whyNotConfirmed(product)
   const unitAsk = asking && isUnitAsk(asking) ? asking : undefined
   const loading = 'กำลังโหลดค่าตอนนี้…'
+  const pictureId = (product ?? row).pictureId ?? 0
+  const mustSeePicture = !!product?.pictureToCheck && !isBusy && !isLooking
+  const picture = (
+    <ProductPicture
+      productId={row.id}
+      name={productName(product?.details ?? row)}
+      pictureId={pictureId}
+      version={product?.version}
+      onStart={startPicture}
+      onNoRight={() => setOutcome({ isUnsure: false, noRight: true, verb: 'บันทึก', title: 'รูปสินค้ายังไม่เปลี่ยน สิทธิ์แก้ทะเบียนสินค้าของคุณถูกถอนไปก่อน' })}
+      onReload={async () => { const seen = await look(); return seen && (seen.pictureId ?? 0) }}
+      onKeep={product?.pictureToCheck ? () => keepPicture(product, pictureId) : undefined}
+      isKeeping={isBusy || isSending}
+    />
+  )
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[46rem]">
@@ -205,7 +233,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
-          <Facts row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
+          <Facts row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>
           <PricesPart productId={row.id} mayPrice={mayPrice} />
@@ -219,7 +247,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
           )}
           {!outcome && isStale && <Notice kind="warn" title={error?.message ?? 'โหลดค่าตอนนี้ไม่ได้'} actions={again}>{product ? 'ที่เห็นด้านบนอาจเป็นค่าเก่า' : 'โหลดรายละเอียดไม่ได้ เห็นเท่าที่รายการบอก'}</Notice>}
           {product && !product.units && !isStale && !isFetching && <Notice kind="unknown" title="ไม่ทราบหน่วยและบาร์โค้ดของสินค้านี้" actions={again}>โหลดไม่ได้ หรือมีคนแก้ระหว่างโหลด จึงยังแก้หน่วยและยืนยันไม่ได้</Notice>}
-          <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{[done?.text, confirmed].filter(Boolean).join(' · ')}</p>
+          <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{[done?.text, confirmed, mustSeePicture && 'ดูรูปสินค้าด้านบนว่ายังตรง'].filter(Boolean).join(' · ')}</p>
           {notConfirmed && <Notice kind="warn" title={notConfirmed}>{mayConfirm ? 'ดูให้แน่ก่อน แล้วกด “ยืนยันชนิดและประเภทยา” ด้านล่าง' : 'ให้เภสัชกรดูและยืนยัน'}</Notice>}
         </div>
         <DialogFooter>
@@ -243,7 +271,7 @@ export function ProductDialog({ row, isCurrent, mayEdit, mayClassify, mayPrice =
 const isUnitAsk = <What extends Ask>(what: What): what is Extract<What, UnitAsk> => what.form !== 'shop' && what.form !== 'suspend' && what.form !== 'confirm'
 
 /** missing: why something is not here that the list does not say. That is not the same as unknown. */
-function Facts({ row, isCurrent, isOld, loading, product, missing, children }: { row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: ProductSeen; missing: string; /** The units, when they are known. */ children?: ReactNode }) {
+function Facts({ row, isCurrent, isOld, loading, product, picture, missing, children }: { row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: ProductSeen; picture: ReactNode; missing: string; /** The units, when they are known. */ children?: ReactNode }) {
   const { details, shop, checkedAt, checkedBy, needsPharmacist, conditionText } = product ?? {}
   const now = details ?? row
   const only = (value?: string | null) => (product ? value || UNKNOWN : missing)
@@ -265,6 +293,7 @@ function Facts({ row, isCurrent, isOld, loading, product, missing, children }: {
         ['ผู้ผลิต', only(details?.manufacturer)],
         ['เลขทะเบียน', only(details?.registrationNo)],
       ]} />
+      {picture}
       <Part title="ตัวยา">{details ? <Ingredients of={details} /> : <><p>{missing}</p><CannotCheck>ไม่มีรายการตัวยาให้ดูที่นี่</CannotCheck></>}</Part>
       <Part title="หน่วยและบาร์โค้ด">{children || <p>{product ? UNKNOWN : missing}</p>}</Part>
       <Part title="ในสาขานี้">
