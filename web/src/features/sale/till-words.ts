@@ -1,5 +1,5 @@
 import { isOnServer, type Queue } from '@/local/bill-store'
-import type { CartTrouble } from '@/local/cart-store'
+import { mostWaiting, type CartTrouble, type NotMoved } from '@/local/cart-store'
 import type { saleClock } from '@/local/clock'
 import type { LeftOut, Words } from '@/local/open-bill'
 import type { Held } from '@/local/sale-pull'
@@ -106,16 +106,32 @@ export function cartNote(trouble: CartTrouble | null, isStopped: boolean): Told[
   return [{ kind: 'warn', title: `เก็บตะกร้าในเครื่องไม่ได้ ${isStopped ? '' : 'ขายต่อได้ แต่'}อย่าปิดหน้านี้`, text: `ปิดหรือโหลดหน้านี้ใหม่แล้วของในตะกร้าจะหาย · ${failures[trouble].title} ${failures[trouble].text}` }]
 }
 
+export const notParked = 'ยังไม่ได้พักบิล บิลยังอยู่บนจอ'
+/** Why nothing was put aside or brought back. */
+export function notMovedWords(why: NotMoved | 'busy') {
+  if (typeof why === 'object') return `ของในบิลนี้ไม่อยู่ในเครื่องนี้แล้ว: ${why.missing.join(', ')} · บิลยังพักอยู่`
+  switch (why) {
+    case 'taken': return 'บิลนี้ถูกเรียกกลับ ทิ้ง หรือขายไปแล้ว อาจทำจากอีกแท็บ'
+    case 'full': return `พักได้ไม่เกิน ${mostWaiting} ใบ เรียกกลับหรือทิ้งใบเก่าก่อน`
+    case 'unsure': return 'ไม่รู้ว่าบิลบนจอขายแล้วหรือยัง กดไปรับเงินที่บิลนั้นเพื่อดูผลก่อน'
+    case 'other_tab': return 'บิลบนจอเปิดอยู่ที่อีกแท็บ ขายที่แท็บเดียว'
+    case 'other_till': return 'เครื่องนี้เปลี่ยนเป็นอีกเครื่องหรืออีกสาขาแล้ว'
+    case 'busy': return 'บิลบนจอกำลังรับเงินหรือกำลังพักอยู่ รอสักครู่แล้วลองใหม่'
+    default: return `${failures[why].title} ${failures[why].text}`
+  }
+}
+
 /** Beside a bill that a page which was closed left. */
 export const broughtBack: Words = {
   unsold: { kind: 'warn', title: 'บิลนี้ค้างจากก่อนปิดหน้า ยังไม่ได้ขาย', text: 'คิดราคาใหม่แล้ว ถ้ารับเงินจากลูกค้าไปแล้ว ให้กดรับเงินที่บิลนี้ · การซักประวัติและการยืนยันก่อนหน้านี้ต้องทำใหม่' },
   unsure: { kind: 'unknown', title: 'บิลนี้ค้างจากก่อนปิดหน้า ไม่รู้ว่าขายแล้วหรือยัง', text: 'บิลที่เก็บไว้ในเครื่องอ่านไม่ได้ ดูก่อนว่ารับเงินจากลูกค้าหรือยัง และแจ้งเจ้าของร้าน' },
+  waited: { kind: 'warn', title: 'บิลที่พักไว้ ยังไม่ได้ขาย', text: 'คิดราคาใหม่แล้ว · การซักประวัติและการยืนยันก่อนหน้านี้ต้องทำใหม่' },
   partly: (no, goods) => ({ kind: 'block', title: 'ของบางอย่างในบิลนี้ขายไปแล้ว เอาออกก่อนรับเงิน', text: `${goods.filter(Boolean).join(', ')} ขายไปแล้วในบิล ${no} เทียบจำนวนกับบิลนั้น แล้วรับเงินเฉพาะส่วนที่เหลือ · การซักประวัติและการยืนยันก่อนหน้านี้ต้องทำใหม่` }),
 }
-export function leftOutWords({ missing, isDiscountGone, others, latest }: LeftOut) {
+export function leftOutWords({ missing, isDiscountGone, others, areWaiting, latest }: LeftOut) {
   if (latest !== undefined) return { title: 'อ่านบิลที่ค้างจากก่อนปิดหน้าไม่ได้', text: `ไม่รู้ว่ามีของที่ยังไม่ได้ขาย หรือบิลที่ขายแล้วแต่ยังไม่มีใครเห็นผลหรือไม่ ${latest ? `บิลล่าสุดที่ขายแล้วในเครื่องนี้คือ ${latest.no} ยอด ${bahtOf(latest.content.total)} ` : ''}ดูก่อนขายของเดิมซ้ำ · โหลดหน้าใหม่เพื่อลองอ่านอีกครั้ง` }
   const title = missing.length ? `ของ ${missing.length.toLocaleString('en-US')} รายการในบิลที่ค้างไว้กลับมาไม่ได้` : isDiscountGone ? 'ส่วนลดของบิลที่ค้างไว้กลับมาไม่ได้' : 'มีบิลค้างจากแท็บที่ปิดไปอีก'
-  return { title, text: [missing.length && `${missing.join(', ')} · ดูของในมือแล้วใส่ใหม่`, isDiscountGone && 'ส่วนลดท้ายบิลถูกเอาออก', others && `ยังมีบิลค้างอีก ${others.toLocaleString('en-US')} ใบ เปิดหน้าขายอีกแท็บเพื่อขายต่อ`].filter(Boolean).join(' · ') }
+  return { title, text: [missing.length && `${missing.join(', ')} · ดูของในมือแล้วใส่ใหม่`, isDiscountGone && 'ส่วนลดท้ายบิลถูกเอาออก', others && `ยังมีบิลค้างอีก ${others.toLocaleString('en-US')} ใบ ${areWaiting ? 'อยู่กับบิลที่พักไว้' : 'เปิดหน้าขายอีกแท็บเพื่อขายต่อ'}`].filter(Boolean).join(' · ') }
 }
 
 /** Why no bill can be paid here now, though there is a set to sell from, and what to do. null: it can. isOut: see Queue. It asks again by itself. */

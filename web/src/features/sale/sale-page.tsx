@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { Pause, X } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { contentOf } from '@/local/approve'
@@ -17,10 +17,12 @@ import { BillDiscountRow } from './bill-discount'
 import { countsOf, itemsOf, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { KeysDialog } from './keys-dialog'
+import { ParkedDialog } from './parked-dialog'
 import { takenWords } from './pay-words'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
 import { amountOf, formOf, nameInSale, notPaying, whyNot } from './sale-words'
+import { notMovedWords, notParked } from './till-words'
 import { useKeys } from './use-keys'
 import { useSale, type Payment, type SaleInput, type ToPay, type Trouble } from './use-sale'
 import { useScans } from './use-scans'
@@ -155,6 +157,32 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     takeTyped()
     typedNow.current(sale.nextId)
   }
+  /** Only where the bills are kept on this device. */
+  const canPark = useSyncExternalStore(bills.watch, () => bills.isBrought(set))
+  const waiting = useSyncExternalStore(bills.watch, bills.waiting)
+  /** Since which trouble the bills that wait are open: what is scanned over them is said there too. */
+  const [listing, setListing] = useState<number>()
+  async function changeBill(id: string | null) {
+    const why = await bills.move({ cart, names }, id, around.person.id, props.clock.now().at, set.products)
+    if (!why) goBack()
+    return why
+  }
+  /** Puts the bill aside at once, and with nothing in it shows those that wait. */
+  async function park() {
+    if (!canPark) return
+    if (!cart.lines.length) return setListing(sale.nextId)
+    sale.closeOf(notParked)
+    const why = await changeBill(null)
+    if (why) sale.warn({ kind: 'block', title: notParked, text: notMovedWords(why) })
+  }
+  const parkNow = useRef(park)
+  useEffect(() => { parkNow.current = park })
+  function pressPark() {
+    if (isCovered()) return
+    takeTyped()
+    void parkNow.current()
+  }
+  const scannedOver = listing === undefined ? undefined : troubles.find(({ id }) => id >= listing)
   const [isShowingKeys, setShowingKeys] = useState(false)
   /** The line that the keys are for, and what to say of the last key. Only as long as nothing else is said of the bill, or somebody would take out another one than they think, and as the keys are those that it names.
    *  of: what was found in the bill, when the words are of that. They go with it. */
@@ -180,6 +208,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     const choose = (line: number | null, text = '', of?: typeof result) => pick(line, [news, text].filter(Boolean).join(' · '), of)
     if (does === 'search') return goBack()
     if (does === 'help') return setShowingKeys(true)
+    if (does === 'park') return void park()
     if (!cart.lines.length) return choose(null, 'ยังไม่มีของในบิล')
     // As with the mouse, so that a key can do no more than the button does.
     const click = (where: ParentNode | null) => { const its = where?.querySelector<HTMLElement>(`[data-does=${does}]`); its?.click(); return !!its }
@@ -255,6 +284,10 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
           <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
           <Button size="sm" variant="ghost" className="max-md:hidden pointer-coarse:hidden" shortcut={keys.help} onClick={() => setShowingKeys(true)}>คีย์ลัด</Button>
         </div>
+        {canPark && <div className="flex shrink-0 gap-2">
+          {cart.lines.length > 0 && <Button size="sm" variant="outline" shortcut={keys.park} onMouseDown={(event) => event.preventDefault()} onClick={pressPark}><Pause className="size-4" />พักบิล</Button>}
+          {(!cart.lines.length || waiting?.length !== 0) && <Button size="sm" variant="outline" shortcut={cart.lines.length ? undefined : keys.park} onClick={() => { if (!isCovered()) setListing(sale.nextId) }}>ที่พัก{waiting && ` ${waiting.length}`}</Button>}
+        </div>}
         {cart.lines.length > 0 && <div className={beside}>
           <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />
           <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />
@@ -268,6 +301,11 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
           {cart.lines.length > 0 && <div className="flex min-w-40 flex-1 flex-col gap-2"><Button variant="action" busy={!!payment} shortcut={onPay && keys.pay} disabledReason={onPay && whyNoPay} onMouseDown={(event) => event.preventDefault()} onClick={pressPay}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button></div>}
         </div>
       </section>
+      {listing !== undefined && (
+        <ParkedDialog bills={bills} rows={waiting} products={set.products} totalOf={sale.totalOf} staffName={nameOfStaff} isOpen={cart.lines.length > 0} onBack={changeBill} focusAfter={() => search.current} onClose={() => setListing(undefined)}>
+          {scannedOver && <Notice kind={scannedOver.kind} title={scannedOver.title}>{scannedOver.text}</Notice>}
+        </ParkedDialog>
+      )}
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel

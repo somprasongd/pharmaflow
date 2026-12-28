@@ -1,10 +1,11 @@
 import type { KeptBill } from './bill'
-import type { Cart } from './cart'
+import { withoutOldAnswers, type Around, type Cart } from './cart'
 import { readCart } from './cart-read'
-import { cartKeeper, readKept, type SoldCart } from './cart-store'
+import { cartKeeper, hasMoved, readKept, type LeftCart, type NotMoved, type SoldCart, type WaitingRow } from './cart-store'
 import { goesWith, type Mark } from './forget'
 import { isSameHere, type Here } from './origin'
 import type { OtherPaid } from './paid'
+import { newKey } from './new-key'
 import { isSame, type SaleSet } from './sale-data'
 
 // The bill that is being sold, while the page to sell on is away because the screen is locked, and whether it is being paid
@@ -23,15 +24,18 @@ export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' 
 /** Why a payment sold nothing, or that nobody knows, in words for whoever comes after the page to pay on went away. */
 export interface Unsaid { kind: 'block' | 'warn' | 'unknown'; title: string; text: string }
 
-/** Of what a page that was closed left. missing: the goods that did not come back. others: how many more bills wait.
+/** Of what a page that was closed left. missing: the goods that did not come back. others: how many more bills there are. areWaiting: they are with those that were put aside.
  *  latest: nobody could read what was left, and this is the last bill that was sold here, if that can be read. */
-export interface LeftOut { missing: readonly string[]; isDiscountGone: boolean; others: number; latest?: KeptBill | null }
-/** For the bill that comes back. partly: some of it was sold before, in the bill with this number. */
-export interface Words { unsold: Unsaid; unsure: Unsaid; partly: (no: string, goods: readonly string[]) => Unsaid }
+export interface LeftOut { missing: readonly string[]; isDiscountGone: boolean; others: number; areWaiting?: boolean; latest?: KeptBill | null }
+/** For the bill that comes back. waited: somebody put it aside, and this page does not know what was answered. partly: some of it was sold before, in the bill with this number. */
+export interface Words { unsold: Unsaid; unsure: Unsaid; waited: Unsaid; partly: (no: string, goods: readonly string[]) => Unsaid }
 
 export interface Taken { id: string; by: number; all: readonly Pick<OtherPaid, 'channel' | 'amount'>[] }
 
-/** Made once, above the lock. There is one page to sell on at a device, so there is one bill. */
+/** What this page alone knows of a bill that it put aside, with names and answers about health: never kept, and never in a log. mark: see Waits. isListed: it was seen among those that wait. */
+interface Aside { till: Here; mark: string; cart: Cart; taken: Taken | null; unsaid: (Unsaid & { id: string }) | null; isListed: boolean }
+
+/** Made once, above the lock. There is one page to sell on at a device, so there is one bill, and those that wait (test/scenarios/POS-08.md). */
 export function openBills() {
   let its: (Here & OpenBill) | null = null
   type Attempt = { id: string; isOld: boolean }
@@ -64,10 +68,31 @@ export function openBills() {
   let follows: { id: string; bill: KeptBill; word?: Unsaid } | null = null
   const inBoth = ({ lines }: Cart) => { const all = follows?.bill.content.lines; return lines.filter((l) => all?.some(({ product }) => product === l.productId)).map((l) => l.productId) }
   let leftOut: LeftOut | null = null
+  let words: Words | null = null
+  /** null: nobody can read which they are. */
+  let waiting: readonly WaitingRow[] | null = []
+  const asides = new Map<string, Aside>()
+  let stopWatching: (() => void) | undefined
+  /** The bill that is being put aside, or makes room for another one. */
+  let moving: string | null = null
+  /** Another one each time that something else came on the screen because of that. how: swapped is both. */
+  let turn: { how: 'put' | 'back' | 'swapped' | null } = { how: null }
+  /** For an empty bill while the number that the page has for it is of one that waits. */
+  let spare = newKey()
+  const hearWaiting = (rows: readonly WaitingRow[] | null) => {
+    waiting = rows
+    // Another tab may have thrown it away, or sold it. One that was put aside just now may not be among them yet.
+    for (const [id, known] of rows ? asides : []) {
+      const isThere = rows!.some((r) => r.id === id && r.waits?.mark === known.mark)
+      if (isThere) known.isListed = true
+      else if (known.isListed) asides.delete(id)
+    }
+    tell()
+  }
   /** How often the data of this device went from this browser. */
   let forgets = 0
   const left = ({ cart: { id, lines } }: OpenBill) => ({ lines: lines.length, isUnsure: unsure.has(id) || paying?.id === id })
-  const stateOf = (id: string) => (sold.has(id) ? 'sold' : paying?.id === id ? 'paying' : null)
+  const stateOf = (id: string) => (sold.has(id) ? 'sold' : paying?.id === id ? 'paying' : moving === id ? 'moving' : null)
   /** What is not over yet. Until then the page is not loaded again. */
   const now = () => (last ? 'sold' : paying ? 'paying' : its ? 'open' : null)
   function tellNext() {
@@ -80,27 +105,29 @@ export function openBills() {
     its = open
     tell()
   }
-  async function bringBack(mine: NonNullable<typeof brought>, { products }: Pick<SaleSet, 'products'>, words: Words) {
+  /** word: beside it, unless it is worse. */
+  function show(till: Here, { cart, names }: OpenBill, { isUnsure, after }: LeftCart, all: Words, word: Unsaid | null) {
+    its = { ...till, cart, names }
+    if (isUnsure) unsure.add(cart.id)
+    // Not that of a cart that went with another installation.
+    follows = after && { id: cart.id, bill: after }
+    const again = follows ? inBoth(cart) : []
+    if (follows && again.length) follows.word = all.partly(follows.bill.no, again.map((id) => names.get(id) ?? ''))
+    const says = isUnsure ? all.unsure : follows?.word ? null : word
+    unsaid = says && { ...says, id: cart.id }
+  }
+  async function bringBack(mine: NonNullable<typeof brought>, { products }: Pick<SaleSet, 'products'>, all: Words) {
     // What this page has itself comes first.
     if (now()) return
     const before = forgets
     const found = await disk.open(mine.till)
     if (before !== forgets || brought !== mine || now()) return
     if ('is' in found) { leftOut = { missing: [], isDiscountGone: false, others: 0, latest: found.latest }; return }
-    const { sold: all, open, others } = found
+    const { sold: unseen, open, others, areWaiting } = found
     const back = open && readKept(open.row, products)
-    if (back?.open) {
-      const { cart, names } = back.open
-      its = { ...mine.till, cart, names }
-      if (open!.isUnsure) unsure.add(cart.id)
-      // Not that of a cart that went with another installation.
-      follows = open!.after && { id: cart.id, bill: open!.after }
-      const again = follows ? inBoth(cart) : []
-      if (follows && again.length) follows.word = words.partly(follows.bill.no, again.map((id) => names.get(id) ?? ''))
-      unsaid = open!.isUnsure || !follows?.word ? { id: cart.id, ...(open!.isUnsure ? words.unsure : words.unsold) } : null
-    }
-    if (back?.missing.length || back?.isDiscountGone || others) leftOut = { missing: back?.missing ?? [], isDiscountGone: !!back?.isDiscountGone, others }
-    untold = all
+    if (back?.open) show(mine.till, back.open, open!, all, all.unsold)
+    if (back?.missing.length || back?.isDiscountGone || others) leftOut = { missing: back?.missing ?? [], isDiscountGone: !!back?.isDiscountGone, others, areWaiting }
+    untold = unseen
     tellNext()
   }
   const bills = {
@@ -109,7 +136,8 @@ export function openBills() {
     wouldGo: () => (last !== null && !disk.has(last.bill.id)) || (its !== null && !disk.isKept(its.cart)),
     whyNotKept: disk.trouble,
     /** What a page that was closed left comes here. Once for a shop and a device, before the page to sell on begins a bill. words: of the bill that comes back. */
-    bringBack(set: Here & Pick<SaleSet, 'products'>, words: Words) {
+    bringBack(set: Here & Pick<SaleSet, 'products'>, all: Words) {
+      words = all
       const { shopId, deviceId, installation, deviceAddedAt } = set
       if (brought && isSameHere(brought.till, set)) {
         // The set before may not have said it yet.
@@ -119,13 +147,21 @@ export function openBills() {
       }
       const mine = { till: { shopId, deviceId, installation, deviceAddedAt }, isDone: false, done: Promise.resolve() }
       brought = mine
+      for (const [id, { till }] of asides) if (!isSameHere(till, set)) asides.delete(id)
+      waiting = []
       // The numbers are the same, so nobody said that it goes (forget).
       if (its && isSame(its, set) && !isSameHere(its, set)) {
         gone = left(its)
         forgotten.add(its.cart.id)
         its = null
       }
-      return (mine.done = bringBack(mine, set, words).finally(() => { mine.isDone = true; tell() }))
+      return (mine.done = bringBack(mine, set, all).finally(() => {
+        mine.isDone = true
+        // For as long as the program is open: what is here of a bill goes with it, also while the screen is locked.
+        stopWatching?.()
+        stopWatching = disk.watch(() => brought!.till, hearWaiting)
+        tell()
+      }))
     },
     isBrought: (till: Here) => !!brought?.isDone && isSameHere(brought.till, till),
     leftOut: () => leftOut,
@@ -144,7 +180,7 @@ export function openBills() {
       if (follows?.id === cart.id && !inBoth(cart).length) follows = null
       const went = its && !isSameHere(its, here) ? left(its) : lost
       if (went.lines) gone = went
-      its = cart.lines.length && !sold.has(cart.id) && !forgotten.has(cart.id) ? { ...here, cart, names } : null
+      its = cart.lines.length && !sold.has(cart.id) && !forgotten.has(cart.id) && !disk.isAside(cart.id) ? { ...here, cart, names } : null
       lost = none
       if (cart.lines.length && last?.how === 'otherwise' && cart.id !== last.bill.id && (follows?.id !== cart.id || follows.bill.id !== last.bill.id)) follows = { id: cart.id, bill: last.bill }
       if (brought && !sold.has(cart.id) && !forgotten.has(cart.id)) disk.keep(here, { cart, names }, follows?.id === cart.id && inBoth(cart).length ? follows.bill.id : undefined)
@@ -166,6 +202,58 @@ export function openBills() {
       tell()
       return true
     },
+    waiting: () => waiting,
+    /** Who takes the drug or buys it, of a bill that waits. null: no name was given, or this page does not know. */
+    nameOfWaiting({ id, waits }: WaitingRow) { const known = asides.get(id); return (known?.mark === waits?.mark && [known?.cart.receiver, known?.cart.buyer].find((name) => name?.trim())) || null },
+    turn: () => turn,
+    /** For an empty bill: the number of the page, unless a bill that was put aside has it. */
+    freeId: (id: string) => (disk.isAside(id) ? spare : id),
+    /** Whoever holds on to answers has to look whether they are too old. */
+    ageWaiting(around: Around) { for (const known of asides.values()) known.cart = withoutOldAnswers(known.cart, around) },
+    /** Puts what is on the screen aside, and brings back the bill with this id, if one is given. Both or neither. null: it is done, also on the disk.
+     *  What was found, confirmed or noted does not go with it: it is checked again. */
+    async move(open: OpenBill, id: string | null, by: number, at: number, products: SaleSet['products']): Promise<NotMoved | 'busy' | null> {
+      const [own, mine, before] = [open.cart.id, brought, forgets]
+      const isOpen = open.cart.lines.length > 0
+      if (!mine || !words || moving !== null || stateOf(own) || (!isOpen && id === null)) return 'busy'
+      if (isOpen && unsure.has(own)) return 'unsure'
+      const mark = newKey()
+      moving = own
+      tell()
+      const did = await disk.move(mine.till, isOpen ? { ...open, after: follows?.id === own ? follows.bill.id : undefined } : null, { by, at, mark }, id, products)
+      moving = null
+      const isGone = before !== forgets || brought !== mine
+      if (isGone || !hasMoved(did)) { tell(); return isGone || hasMoved(did) ? 'other_till' : did }
+      const { put, back } = did
+      // At once: whoever opens the list now must not see the one before.
+      waiting = waiting && [...(put ? [put] : []), ...waiting.filter((r) => r.id !== id && r.id !== put?.id)]
+      if (isOpen) {
+        asides.set(own, { till: mine.till, mark, cart: open.cart, taken: taken?.id === own ? taken : null, unsaid: unsaid?.id === own ? unsaid : null, isListed: false })
+        if (unsaid?.id === own) unsaid = null
+      }
+      its = taken = follows = null
+      if (back) {
+        const { row: { id: whose, waits }, its: { open: { cart, names }, missing, isDiscountGone } } = back
+        // Another tab may have had it since, and asked somebody else.
+        const mayBe = asides.get(whose)
+        const known = mayBe?.mark === waits?.mark ? mayBe : undefined
+        asides.delete(whose)
+        const { receiver, buyer, isForAnother, answers, changedAt, areAnswersCleared } = known?.cart ?? cart
+        show(mine.till, { cart: { ...cart, receiver, buyer, isForAnother, answers, changedAt, areAnswersCleared }, names }, back, words, known ? known.unsaid : waits?.isLeft ? words.unsold : words.waited)
+        taken = known?.taken ?? null
+        if (missing.length || isDiscountGone) leftOut = { missing, isDiscountGone, others: 0 }
+      }
+      if (disk.isAside(spare) || sold.has(spare)) spare = newKey()
+      turn = { how: !back ? 'put' : isOpen ? 'swapped' : 'back' }
+      tell()
+      return null
+    },
+    /** What was answered in it goes too. null: it is gone. */
+    async discard(id: string) {
+      const why = await disk.discard(id)
+      if (!why) { asides.delete(id); waiting = waiting && waiting.filter((r) => r.id !== id); tell() }
+      return why
+    },
     gone: () => gone,
     seeGone() { gone = null; lost = none; tell() },
     /** Nobody knows whether what is in the cart was sold. */
@@ -174,8 +262,9 @@ export function openBills() {
     renumber(id: string, next: string) { if (taken?.id === id) taken = { ...taken, id: next }; if (follows?.id === id) follows = { ...follows, id: next } },
     /** The data of a device goes from this browser (forget.ts), and with it what is here of that device. */
     forget(mark: Mark) {
-      if (brought && goesWith(mark, brought.till)) { forgets++; leftOut = null }
+      if (brought && goesWith(mark, brought.till)) { forgets++; leftOut = null; waiting = [] }
       untold = untold.filter(({ bill }) => !goesWith(mark, bill))
+      for (const [id, { till }] of asides) if (goesWith(mark, till)) asides.delete(id)
       if (!mark.but) { lost = none; gone = null }
       if (its && goesWith(mark, its)) {
         forgotten.add(its.cart.id)
