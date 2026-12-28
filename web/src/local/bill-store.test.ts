@@ -230,9 +230,13 @@ test('OFF-01/S122 OFF-01/S123 after another browser was this device the next bil
   // Nobody was: all of it stays as it is.
   const before = await one.dump()
   expect([await one.give('A'), await one.dump()]).toEqual([{ is: 'taken', series: 'A' }, before])
-  // Two tabs hear at once that somebody was.
-  const both = await Promise.all([one, second].map((tab) => tab.give('A', { isLast: false }, asked)))
-  expect(both.map((is) => 'because' in is && is.because).toSorted()).toEqual(['changed', 'replaced'])
+  // Two tabs hear at once that somebody was, and once more before the new key got anything.
+  for (const early of [asked, null]) {
+    const its = early ?? await one.askSeries()
+    const both = await Promise.all([one, second].map((tab) => tab.give('A', { isLast: false }, its)))
+    expect(both.map((is) => 'because' in is && is.because).toSorted()).toEqual(['changed', 'replaced'])
+    expect(await one.give('A', {}, its)).toEqual({ is: 'refused', because: 'changed' })
+  }
   const anew = await one.askSeries()
   expect(await second.askSeries()).toEqual(anew)
   expect(anew).toMatchObject({ held: null, series: 'A', isNeeded: true })

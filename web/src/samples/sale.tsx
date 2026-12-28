@@ -85,5 +85,5 @@ export function SaleSample({ count }: { count: number }) {
   )
 }
 
-/** /samples.html?till=1: from the server that make dev has, for whoever signed in there to shop 1, and from what is kept of it. The people are made up. */
-export const TillSample = ({ shopId }: { shopId: number }) => <main className="h-dvh"><TillPage shopId={shopId} person={people[0]!} billId="demo-bill" staffName={staffName} /></main>
+/** /samples.html?till=1: from the server that make dev has, for whoever signed in there to shop 1 as device A, and from what is kept of it. The people are made up. */
+export const TillSample = ({ shopId }: { shopId: number }) => <main className="h-dvh"><TillPage shopId={shopId} deviceCode="A" person={people[0]!} billId="demo-bill" staffName={staffName} /></main>
