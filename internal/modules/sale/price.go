@@ -21,6 +21,7 @@ type atSale struct {
 	noCeiling                    bool
 	people                       map[int64]limit // by the numbers of who gave a discount or set a price
 	seller                       limit           // over this, what others gave needs a proof
+	approved                     *limit          // up to this somebody approved all of it, whoever gave it. nil: nobody did
 }
 
 // limit is the largest share that somebody gives without approval, and what is said of more. No why: any share will do, or somebody
@@ -284,10 +285,15 @@ func toApprove(b Bill, lines []pricedLine, off, all int64, values []int64, is at
 	check := func(line int, parts []part, normal *big.Int) {
 		together, isOthers := new(big.Int), false
 		for _, p := range parts {
+			together.Add(together, p.less)
+		}
+		if is.approved != nil && !is.approved.isOver(together, normal) {
+			return
+		}
+		for _, p := range parts {
 			if its := is.limitOf(p.by); its.isOver(p.less, p.normal) {
 				asks = append(asks, ask{line, its.why})
 			}
-			together.Add(together, p.less)
 			isOthers = isOthers || p.by != 0 && p.by != amount(b.Seller)
 		}
 		if isOthers && is.seller.isOver(together, normal) {

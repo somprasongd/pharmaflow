@@ -8,7 +8,7 @@ import (
 
 // The gates before payment that nobody can release (docs/design/02-flows-rules.md section 1), looked at again. What a product is
 // comes with catalog.ToPrice.CannotSell, and a bill without a total has NoTotal, so what is left are the gates that have no
-// rules yet. No bill says whether a shift was open, who was on duty, when somebody gave a PIN, or what the patient was asked, so
+// rules yet. What somebody approved is in approvals.go. No bill says whether a shift was open, who was on duty, when who sold gave a PIN, or what the patient was asked, so
 // nothing is said of those: every bill would wait for people. They need the proofs of issue 353. test/cases/sale-gates.json
 // holds for the terminal and for this.
 
@@ -56,6 +56,16 @@ func mayHaveIngredient(u catalog.ToPrice) bool {
 		return true
 	}
 	return u.HasIngredient == nil && *u.Kind == "supplement" || u.HasIngredient != nil && *u.HasIngredient
+}
+
+// isPlain: surely nothing of it is a drug or an ingredient of one, as isSurelyNone in seal.ts. Nil: nobody knows what it was.
+func isPlain(u *catalog.ToPrice) bool {
+	return u != nil && !isDrugOrHerbal(*u) && u.HasIngredient != nil && !*u.HasIngredient
+}
+
+// isControlled: surely a dangerous or specially controlled drug.
+func isControlled(u catalog.ToPrice) bool {
+	return u.Kind != nil && u.LegalClass != nil && mayBeControlled(u) && !u.NeedsPharmacist && !u.NamedLikeDrug
 }
 
 // mayBeControlled: a dangerous or specially controlled drug, or what may be one.
