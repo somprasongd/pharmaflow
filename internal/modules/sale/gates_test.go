@@ -43,6 +43,7 @@ type gateCase struct {
 	Seller, OnDuty, Shift, PinMinutes, SeesCost, Ceiling json.RawMessage
 	Receiver, Buyer, ForAnother, Answers, Approved       json.RawMessage
 	Blocks                                               json.RawMessage // of a discount over the ceiling, which the server looks at itself
+	AsksPin                                              json.RawMessage // no bill says when somebody gave a PIN
 }
 
 func readGateCases(file []byte) (in gateCases, err error) {

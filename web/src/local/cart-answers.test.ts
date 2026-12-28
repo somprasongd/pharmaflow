@@ -47,7 +47,7 @@ test('POS-05/S5 an approval of the cart does not hold for other answers or names
   const approvals = [{ seal: checkCart(full, shop).checked.seal!, staffId: 3, gates: [4] }]
   const waits = (cart: Cart) => checkCart(cart, shop, approvals).stops.some((s) => s.gate === 4)
   expect([waits(full), waits(kept(full).cart!)]).toEqual([false, false])
-  for (const d of [setAnswer(full, shop, 'breastfeeding', { is: 'none' }), setAnswer(full, shop, 'g6pd', { is: 'not_asked' }), setNames(full, shop, { ...who, receiver: null }), setNames(full, shop, { ...who, buyer: 'ผู้ซื้อคนที่สองสมมติ' }), setNames(full, shop, { ...who, isForAnother: false })]) expect(waits(ok(d))).toBe(true)
+  for (const d of [setAnswer(full, shop, 'breastfeeding', { is: 'none' }), setAnswer(full, shop, 'g6pd', { is: 'not_asked' }), setNames(full, shop, { ...who, receiver: null }), setNames(full, shop, { ...who, buyer: 'ผู้ซื้อคนที่สองสมมติ' }), setNames(full, shop, { ...who, buyer: null }), setNames(full, shop, { ...who, isForAnother: false })]) expect(waits(ok(d))).toBe(true)
 })
 
 const isKept = (cart: Cart, its: Around) => { const now = checkCart(cart, its); expect(now.cart.areAnswersCleared).toBe(now.cart.answers !== cart.answers); return now.cart.answers === cart.answers }
