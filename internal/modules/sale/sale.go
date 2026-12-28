@@ -124,13 +124,13 @@ const (
 	// restored and forgot the series.
 	SoldBeforeSeries = "sold_before_series"
 	SoldBeforeOther  = "sold_before_other_series" // the device says that it sold this before the last bill of another of its series
-	SoldLongAgo      = "sold_long_ago"            // before a device could have kept it until it came
+	SoldLongAgo      = "sold_long_ago"            // more than 30 days before it came
 	UnknownFields    = "unknown_fields"           // it says more than this program knows. sale.sale_sent has all of it
 )
 
 // What the server makes of a bill with the prices, topics and products as they were when it was sold (check.go). Besides
 // these a line or the bill has each word of price.go that says why it has no total, or what somebody has to approve, and a
-// line each reason of catalog.ToPrice.CannotSell. Of a bill with SoldAtWrong only the first seven are looked for.
+// line each reason of catalog.ToPrice.CannotSell. Of a bill with SoldAtWrong only the first seven are looked for: it stands for the people, the products, the prices and the gates too.
 const (
 	RulesOther     = "rules_other"      // other rules than those of this server priced it, older or newer
 	PaidOther      = "paid_other"       // the cash that pays for it is not the total that it says
@@ -160,6 +160,15 @@ const (
 	GiverNoRight   = "giver_no_right"   // might not set a price, higher or lower
 	GiverUnproven  = "giver_unproven"   // all of it together is over what the seller may give, and nothing proves that the others whom it names gave their part
 	CheckFailed    = "check_failed"     // this program failed, so nothing was looked at but the first seven. The log has the cause
+)
+
+// What nobody looked at, as the gates before payment for it have no rules yet (gates.go), so that a drug never passes in silence. Of a
+// line, and only while a terminal does not sell such a thing. ProductChanged, ProductUnknown, SoldAtWrong and CheckFailed stand for all of them.
+const (
+	PrescriptionUnchecked = "prescription_unchecked" // gate 5: whether there was a prescription for a specially controlled drug
+	HistoryUnchecked      = "history_unchecked"      // gates 6 to 8: allergies, interactions and warnings. The answers of the patient are not in a bill either (docs/adr/0039-ask-history-while-selling.md)
+	LimitUnchecked        = "limit_unchecked"        // gate 26: whether it was more than one person may get at once
+	DrugRulesUnchecked    = "drug_rules_unchecked"   // gates 10, 16 to 25 and 27: what a prescription has to say, tramadol and warfarin
 )
 
 // Why sale.sale_sent has all of what came. UnknownFields is there too, only for what came first with its event.
