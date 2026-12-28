@@ -82,8 +82,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   /** The bill as the page knows it when somebody asks, which may be long after the press that began the payment. */
   const checkNow = useRef(sale.checkNow)
   useEffect(() => { checkNow.current = sale.checkNow })
-  const seeWhy = useEffectEvent(() => sale.closeOf(notPaying.stopped))
-  useEffect(() => seeWhy(), [whyNoPay])
+  const seeWhy = useEffectEvent((now: string | undefined) => sale.closeOf(notPaying.stopped, now))
+  useEffect(() => seeWhy(whyNoPay), [whyNoPay])
   /** shown: what is on the screen. When it is not so any more, somebody has to see that before anybody pays. Otherwise the panel comes only for
    *  what stops the bill, and for a warning that whoever sells took no note of yet (docs/adr/0040-block-warn-or-review-later.md). */
   async function pay(shown: CheckedCart, isInPanel = false) {

@@ -163,6 +163,9 @@ test('POS-10/S5 one press takes out the last line and says which, two that were 
   expect(bill()).toEqual(['Alpha 1 แผง', 'Zeta 1 แผง', '90.00'])
   await does('remove')
   expect(bill()).toEqual(['Alpha 1 แผง', '45.00'])
+  await pass(320)
+  await does('remove')
+  expect([bill(), text().includes('เอา Demo Alpha')]).toEqual([['0.00'], true])
 })
 
 test('POS-10/S6 a key that has nothing to do says why', async () => {

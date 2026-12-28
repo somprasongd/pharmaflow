@@ -195,8 +195,11 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   }
 
   const close = (id: number) => act((now) => ({ ...now, troubles: now.troubles.filter((each) => each.id !== id) }))
-  /** What it said is not so any more. */
-  const closeOf = (gone: string) => act((now) => (now.troubles.some(({ title }) => title === gone) ? { ...now, troubles: now.troubles.filter(({ title }) => title !== gone) } : now))
+  /** What it said is not so any more. still: the text of what is. */
+  const closeOf = (gone: string, still?: string) => act((now) => {
+    const troubles = now.troubles.filter(({ title, text }) => title !== gone || (still !== undefined && text === still))
+    return troubles.length < now.troubles.length ? { ...now, troubles } : now
+  })
   const forBill = (its: Now) => withLotsOf(withState(its, { onDuty, pins }), cart)
   const result = useMemo(() => checkCart(cart, withLotsOf(withState(around, { onDuty, pins }), cart), approvals), [cart, around, approvals, onDuty, pins])
 

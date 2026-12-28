@@ -378,6 +378,8 @@ test('POS-02/S134 an amount off that cannot be shared is said as what it comes t
   await give(off, '30')
   expect([total(), line().includes('ลด 30.00 ทั้งบรรทัด'), text().includes('ลดจริง')]).toEqual(['105.00', true, false])
 })
+/** What the dialog says beside that one place. */
+const around = () => { const copy = find('[role=dialog]').cloneNode(true) as HTMLElement; copy.querySelector('[data-slot=outcome]')!.replaceChildren(); return copy.textContent }
 test.each([['a price', () => open(), newPrice], ['the discount of the bill', async () => { await click(button('ส่วนลดท้ายบิล')); await pass(20) }, () => field('ส่วนลด')]])('POS-02/S139 POS-02/S141 the dialog for %s says all that changes in one place that is there from the beginning, and what F4 said goes with it', async (_, opens, at) => {
   await mount(page({ onPay: async () => 'back' }))
   await scan(codeOf(1))
@@ -385,7 +387,6 @@ test.each([['a price', () => open(), newPrice], ['the discount of the bill', asy
   for (const [typed, ends] of [['4', () => press('Escape')], ['5', () => press('Enter')]] as const) {
     await opens()
     const outcome = find('[data-slot=outcome]')
-    const around = () => { const copy = find('[role=dialog]').cloneNode(true) as HTMLElement; copy.querySelector('[data-slot=outcome]')!.replaceChildren(); return copy.textContent }
     const before = around()
     await choose(at(), 'x')
     const wrong = document.getElementById(at().getAttribute('aria-describedby')!.split(' ')[0]!)

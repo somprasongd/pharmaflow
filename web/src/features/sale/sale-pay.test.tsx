@@ -512,9 +512,10 @@ test('POS-02/S136 a scanner, a slow one too, and an Enter that is held down do n
   expect([document.activeElement, text().includes('บิลนี้เป็นของ คนขายสมมติ')]).toEqual([its, true])
 })
 
+/** The titles of what is told of the bill. */
+const toldNow = () => [...document.querySelectorAll('[aria-label^="ปิดข้อความ "]')].map((each) => each.getAttribute('aria-label')!.slice(11))
 test('POS-02/S139 why nothing can be paid goes as soon as that is over or something else, and that the page did not open with the next press', async () => {
   const { onPay, end } = paying()
-  const pressed = () => [...document.querySelectorAll('[aria-label^="ปิดข้อความ "]')].map((each) => each.getAttribute('aria-label')!.slice(11))
   const its = { onPay, set: setOf([goods[0]!], [lot(1, 1, { expiresOn: null })]) }
   const show = await mount(page({ ...its, whyNoPay: 'เหตุสมมติ ก' }))
   await scan(codeOf(1))
@@ -522,13 +523,13 @@ test('POS-02/S139 why nothing can be paid goes as soon as that is over or someth
   for (const next of ['เหตุสมมติ ข', undefined]) {
     await stopped()
     await stopped()
-    expect(pressed()).toEqual(['ยังรับเงินไม่ได้'])
+    expect(toldNow()).toEqual(['ยังรับเงินไม่ได้'])
     await show(page({ ...its, whyNoPay: next }))
-    expect(pressed()).toEqual([])
+    expect(toldNow()).toEqual([])
   }
   await click(button('ไปรับเงิน'))
   await end(new Error('made up'))
-  expect(pressed()).toEqual(['เปิดหน้ารับเงินไม่สำเร็จ'])
+  expect(toldNow()).toEqual(['เปิดหน้ารับเงินไม่สำเร็จ'])
   await click(button('ไปรับเงิน'))
-  expect(pressed()).toEqual([])
+  expect(toldNow()).toEqual([])
 })
