@@ -393,3 +393,22 @@ test('PRD-01/S111 when the prices cannot be loaded, nothing says that it can be 
   await open()
   expect([status().includes('ไม่ทราบว่ามีราคาแล้วหรือยัง'), /ขายได้|ยังไม่มีราคา/.test(status())]).toEqual([true, false])
 })
+
+test('PRD-01/S110 a price for members alone sells nothing yet, also where such prices are used', async () => {
+  onlyBase({ now: [price(91, 1, 500, { priceType: 'member' })] })
+  await open()
+  expect([status().includes('ขายไม่ได้ยังไม่มีราคา'), status().includes('ขายได้')]).toEqual([true, false])
+})
+
+test('PRD-01/S111 without an answer to ending the only price, nothing says that it can be sold until the prices are loaded', async () => {
+  onlyBase({ now: [price(91, 1, 500)] })
+  await open()
+  expect(status()).toContain('ขายได้')
+  replies[base] = ['no answer']
+  await push('เลิกใช้ราคาปลีก: เม็ด')
+  await push('เลิกใช้ราคานี้')
+  expect([status().includes('ไม่ทราบว่ามีราคาแล้วหรือยัง'), status().includes('ขายได้')]).toEqual([true, false])
+  onlyBase({ now: [] })
+  await push('โหลดราคาตอนนี้')
+  expect([status().includes('ขายไม่ได้ยังไม่มีราคา'), status().includes('ไม่ทราบว่ามีราคา')]).toEqual([true, false])
+})

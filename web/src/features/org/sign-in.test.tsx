@@ -609,3 +609,42 @@ test.each([
   await push('ต่อไป ตั้ง PIN')
   expect([find('[role=dialog] [role=alert]').textContent?.includes(words), document.querySelector('[aria-label^="ใส่แล้ว"]')]).toEqual([true, null])
 })
+
+test('SYS-03/S107 SYS-03/S103 both steps say whose PIN it is and what to do when it is another name, and starting again says that it is limited', async () => {
+  const limited = 'จำกัดครั้งใน 24 ชั่วโมง'
+  const said = () => { const words = find('[role=dialog]').textContent ?? ''; return [words.includes('PIN ของ สมมติ สอง'), words.includes('ถ้าไม่ใช่ชื่อของคุณ ให้ปิดกล่องนี้แล้วเลือกชื่อใหม่'), words.includes(limited)] }
+  await openMine()
+  expect(said()).toEqual([true, true, false])
+  replies[codePath] = given
+  await push('ต่อไป ตั้ง PIN')
+  expect(said()).toEqual([true, true, false])
+  replies[setPath] = refuse(403, 'wrong_code', 'made up')
+  await twice('804026')
+  expect(said()).toEqual([true, true, true])
+  await typeAccount()
+  await push('ต่อไป ตั้ง PIN')
+  replies[setPath] = 'no answer'
+  await twice('804026')
+  expect(text()).toContain(limited)
+})
+
+test.each(['closed', 'left alone'])('SYS-03/S108 %s at the new PIN, the code is gone, and it starts with the password again', async (how) => {
+  if (how === 'left alone') vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+  await openMine()
+  replies[codePath] = given
+  await push('ต่อไป ตั้ง PIN')
+  await type('804026')
+  if (how === 'closed') await push('ปิด')
+  else {
+    await leave()
+    await push('สมมติ สอง')
+  }
+  expect([document.querySelector('[role=dialog]'), page().includes('01234567'), bodies(setPath)]).toEqual([null, false, []])
+  await push('ฉันเป็นเจ้าของ ตั้ง PIN ของฉัน')
+  expect(field('รหัสผ่าน').value).toBe('')
+  replies[codePath] = { status: 200, body: { code: '98765432', minutes: 15 } }
+  await typeAccount()
+  await push('ต่อไป ตั้ง PIN')
+  await twice('804026')
+  expect(bodies(setPath)).toEqual([{ code: '98765432', newPin: '804026' }])
+})

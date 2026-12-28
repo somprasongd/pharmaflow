@@ -88,8 +88,10 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   const row = data && (data.version > listed.version || (data.version === listed.version && dataUpdatedAt > rowAt)) ? rowOf(data) : listed
 
   const prices = usePrices(listed.id, mayPrice)
+  /** No answer came to a price that was sent. */
+  const [isPriceUnsure, setPriceUnsure] = useState(false)
   // What was loaded before something went wrong may be old.
-  const price = mayPrice && problemOf(prices.error).code !== 'forbidden' ? priceKnown(prices.error ? undefined : prices.data) : undefined
+  const price = mayPrice && problemOf(prices.error).code !== 'forbidden' ? priceKnown(prices.error || isPriceUnsure ? undefined : prices.data) : undefined
   const whole = useRef<HTMLDivElement>(null)
   /** To the first button that does it, which stands further down. */
   const goTo = (button: string) => whole.current?.querySelector<HTMLElement>(button)?.focus()
@@ -271,7 +273,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
           <Facts price={price} onPrice={isNew ? undefined : toPrice} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>
-          <PricesPart productId={row.id} mayPrice={mayPrice} />
+          <PricesPart productId={row.id} mayPrice={mayPrice} mustLook={isPriceUnsure} onMustLook={setPriceUnsure} />
         </div>
         <div className="flex flex-col gap-2 px-5 not-empty:pb-3">
           {outcome && (

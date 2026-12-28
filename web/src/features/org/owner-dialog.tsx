@@ -95,11 +95,12 @@ export function OwnPin({ person, attempt, onSend, onClose, onBusy }: OwnPinProps
   const code = useRef('')
   const [step, setStep] = useState<'account' | 'again' | 'pin'>('account')
   const title = `ตั้ง PIN ของฉัน: ${person.name}`
+  const whose = `กำลังตั้ง PIN ของ ${person.name} ถ้าไม่ใช่ชื่อของคุณ ให้ปิดกล่องนี้แล้วเลือกชื่อใหม่`
   if (step !== 'pin') {
     return (
       <OwnerDialog
         title={title}
-        description={step === 'again' ? 'ยังไม่ได้ตั้ง PIN เพราะหมดเวลาหรือมีคนออกรหัสใหม่ ใส่รหัสผ่านอีกครั้งเพื่อเริ่มใหม่' : `ใส่ชื่อเข้าใช้และรหัสผ่านของ ${person.name} แล้วตั้ง PIN ในขั้นต่อไป คนที่ไม่ใช่เจ้าของให้ขอรหัสตั้ง PIN จากเจ้าของ`}
+        description={step === 'again' ? `ยังไม่ได้ตั้ง PIN เพราะหมดเวลาหรือมีคนออกรหัสใหม่ ใส่รหัสผ่านอีกครั้งเพื่อเริ่มใหม่ ซึ่งทำได้จำกัดครั้งใน 24 ชั่วโมง ${whose}` : `${whose} คนที่ไม่ใช่เจ้าของให้ขอรหัสตั้ง PIN จากเจ้าของ`}
         confirm="ต่อไป ตั้ง PIN"
         request={(account) => issuePinCode(person.id, account, inTime())}
         onDone={({ status, data }) => {
@@ -128,7 +129,10 @@ export function OwnPin({ person, attempt, onSend, onClose, onBusy }: OwnPinProps
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{title}</DialogTitle>
           <IconButton label="ปิด" busy={attempt.busy} onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
-        <div className="overflow-y-auto px-5 py-4"><NewPin attempt={attempt} onSend={send} /></div>
+        <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
+          <DialogDescription>{whose}</DialogDescription>
+          <NewPin attempt={attempt} onSend={send} />
+        </div>
       </DialogContent>
     </Dialog>
   )

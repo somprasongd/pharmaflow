@@ -25,10 +25,10 @@ export function whoAndSince(price: ProductPrice) {
 /** Whether a sale uses such a price. The server says what this product uses. */
 export const isUsedBy = ({ usesMember, usesQuantity }: ProductPrices) => ({ priceType, minQty }: Which) => (priceType === 'member' ? usesMember : minQty === 1 || usesQuantity)
 export type PriceKnown = 'some' | 'none' | 'unknown'
-/** Whether somebody can buy it at any price now, in any unit. */
+/** Whether somebody can buy it at any price now, in any unit. No sale knows a member yet, so a price for members does not count. */
 export function priceKnown(of?: ProductPrices): PriceKnown {
   if (!of?.units) return 'unknown'
-  return of.units.some(({ now }) => now.some((each) => each.priceSatang !== null && isUsedBy(of)(each))) ? 'some' : 'none'
+  return of.units.some(({ now }) => now.some((each) => each.priceSatang !== null && each.priceType === 'retail' && isUsedBy(of)(each))) ? 'some' : 'none'
 }
 
 /** Every unit is counted in it. */

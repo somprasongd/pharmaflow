@@ -100,7 +100,7 @@ function Unlock({ person, onBack, onDone, onLost }: Pick<WhoProps, 'onLost'> & {
     const refused = await attempt.send(() => setPin(person.id, { code, newPin }, inTime()))
     if (refused === noAnswer) {
       // The code works once, so sending it again could be a wrong try.
-      setUnsure(view === 'mine' ? 'กด “ฉันเป็นเจ้าของ ตั้ง PIN ของฉัน” แล้วตั้งใหม่' : 'ใส่รหัสอีกครั้ง')
+      setUnsure(view === 'mine' ? 'กด “ฉันเป็นเจ้าของ ตั้ง PIN ของฉัน” แล้วตั้งใหม่ ซึ่งทำได้จำกัดครั้งใน 24 ชั่วโมง' : 'ใส่รหัสอีกครั้ง')
       show('pin')
     }
     if (!refused) {

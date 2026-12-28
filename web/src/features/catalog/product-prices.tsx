@@ -18,11 +18,14 @@ type Ask = { form: 'set'; which: Pick<Which, 'priceType'> & { minQty?: number };
 /** What came of the last thing that was sent. It stands at its unit. Without a title it is done. */
 type Said = { unitId: number; text?: string; title?: string; isUnsure?: boolean; /** What was asked for. */ what?: string; /** From what, when that is not so any more. */ before?: SeenUnit }
 
+/** mustLook: nobody knows what the server has now, so nothing else is sent until it was loaded. */
+type PricesProps = { productId: number; mustLook: boolean; onMustLook: (mustLook: boolean) => void }
+
 /** The prices of a product in this shop. mayPrice: without it nothing is asked. */
-export function PricesPart({ productId, mayPrice }: { productId: number; mayPrice: boolean }) {
+export function PricesPart({ mayPrice, ...rest }: PricesProps & { mayPrice: boolean }) {
   const [couldPrice] = useState(mayPrice)
   if (!mayPrice && !couldPrice) return null
-  return <Part title="ราคาขายในสาขานี้">{mayPrice ? <Prices productId={productId} /> : <RightIsGone />}</Part>
+  return <Part title="ราคาขายในสาขานี้">{mayPrice ? <Prices {...rest} /> : <RightIsGone />}</Part>
 }
 
 function RightIsGone() {
@@ -32,13 +35,11 @@ function RightIsGone() {
   return <p ref={words} role="status" tabIndex={-1} className="rounded-sm">สิทธิ์แก้ราคาขายของคุณถูกถอนแล้ว ถ้าเพิ่งกดบันทึกราคา ให้คนที่มีสิทธิ์ดูว่าบันทึกแล้วหรือยัง</p>
 }
 
-function Prices({ productId }: { productId: number }) {
+function Prices({ productId, mustLook, onMustLook }: PricesProps) {
   const client = useQueryClient()
   const { data, error, isFetching, refetch } = usePrices(productId)
   const [asking, setAsking] = useState<Ask & SeenUnit>()
   const [said, setSaid] = useState<Said>()
-  /** Nobody knows what the server has now, so nothing else is sent until it was loaded. */
-  const [mustLook, setMustLook] = useState(false)
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const status = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(status)
@@ -57,7 +58,7 @@ function Prices({ productId }: { productId: number }) {
   async function look() {
     if (isGone.current) return undefined
     const { isSuccess, data: now } = await refetch()
-    if (isSuccess) setMustLook(false)
+    if (isSuccess) onMustLook(false)
     return isSuccess ? now.units : undefined
   }
 
@@ -77,7 +78,7 @@ function Prices({ productId }: { productId: number }) {
         setAsking({ ...asked, unit, baseUnit: baseOf(now), before })
         return undefined
       }
-    } else if (isUnsure) setMustLook(true)
+    } else if (isUnsure) onMustLook(true)
     else void look()
     setSaid(isDone ? { unitId, text: done } : {
       unitId, isUnsure, what, before,
