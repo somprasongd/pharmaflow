@@ -69,6 +69,12 @@ export const isOnServer = ({ why }: { why?: Stuck }) => why === 'kept' || why ==
 /** What the gates of the stock say, without that there is too little: a sale before this one may be why. */
 const ofLots = ({ checked: { findings } }: CheckedCart) => findings.flatMap(({ gate, because, outcome, lines }) => ((gate === 11 || gate === 12) && because !== 'short' ? lines.map((i) => `${gate} ${outcome} ${because} ${i}`) : []))
 
+/** Nothing that is wrong with the shifts keeps the shop from selling: then the bill is kept without one, and the page says so (shift-store.ts). */
+async function withShift(keep: (isWithShift: boolean) => Promise<Sold>) {
+  const is = await keep(true)
+  return is.is === 'failed' && is.because === 'storage' ? keep(false) : is
+}
+
 export function billStore({ db, inOne, watch }: Store) {
   const [tables, origin] = [seriesTables(db), originTables(db)]
   const [rows, products, lots, bills] = [db.table<TillRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<SaleSet['lots'][number], number>('lots'), db.table<KeptBill, string>('bills')]
@@ -99,12 +105,6 @@ export function billStore({ db, inOne, watch }: Store) {
 
   type Whose = Awaited<ReturnType<typeof whose>>
   const isBillOf = ({ till, from, epoch, mayGo }: Whose, bill: KeptBill) => mayGo && isSame(bill, till) && isOfDevice(bill, from) && isOf(bill, epoch)
-
-  /** Nothing that is wrong with the shifts keeps the shop from selling: then the bill is kept without one, and the page says so (shift-store.ts). */
-  async function withShift(keep: (isWithShift: boolean) => Promise<Sold>) {
-    const is = await keep(true)
-    return is.is === 'failed' && is.because === 'storage' ? keep(false) : is
-  }
 
   /** Bills that were sent more than 30 days before, but none of a shift that is not closed. By itself, as what became of a bill is kept whatever is wrong with the shifts. */
   const dropOld = (at: number) => inOne('rw', [bills, origin.server, shiftsOf(db)], async () => {
@@ -145,8 +145,8 @@ export function billStore({ db, inOne, watch }: Store) {
       const days = new Map(around.lots.map((l) => [l.id, l.expiresOn]))
       if (here.some((l) => l!.expiresOn !== days.get(l!.id))) return refused('data_changed')
 
-      const whose = { ...set, installation: from?.installation, deviceAddedAt: from?.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }
-      const open = isWithShift ? openOf(await rowsOf(db, whose)) : null
+      const device = { ...set, installation: from?.installation, deviceAddedAt: from?.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }
+      const open = isWithShift ? openOf(await rowsOf(db, device)) : null
       const next = { series: given.series, seq: given.seq + 1 }
       const last = nextNumber(isWithShift && !open ? { ...given, ...next } : given, around.at)
       const no = numberOf(last)
@@ -159,7 +159,7 @@ export function billStore({ db, inOne, watch }: Store) {
       }
       const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks), took: its.took, sentAt: null, ...(!isWithShift && { isNoShift: true }) }
       if (isWithShift) {
-        const shift = open ?? rowFrom(whose, next, { staffId: around.person.id, at: around.at }, { kind: 'open', amountSatang: null, isByProgram: true })!
+        const shift = open ?? rowFrom(device, next, { staffId: around.person.id, at: around.at }, { kind: 'open', amountSatang: null, isByProgram: true })!
         if (!open) await shiftsOf(db).add(shift)
         await join(db, shift)
       }

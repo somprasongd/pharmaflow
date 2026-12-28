@@ -53,6 +53,7 @@ beforeEach(() => {
 afterEach(() => { for (const stop of stops.splice(0)) stop(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const opened = () => { const its = openStore({ name: `s${last}` }); stops.push(() => its.db.close()); return its }
+const start = () => { const stop = keepSendingShifts({ opened: openStore({ name: `s${last}` }) }); stops.push(stop); return stop }
 function tab() {
   const its = opened()
   const [sale, store, series, shifts] = [saleStore(its), billStore(its), seriesStore(its), shiftStore(its)]
@@ -72,8 +73,7 @@ function tab() {
   /** Somebody does this to the shift that is open. id: of the event. */
   const does = async (id: number, what: What, shiftId?: string) => shifts.add({ till: here, id: uuid(id), shiftId: shiftId ?? (what.kind === 'open' ? null : (await open()).id), staffId: 3, at: noon + id, what })
   const rows = async () => (await its.db.table<ShiftRow, string>('shifts').toArray()).toSorted((a, b) => a.seq - b.seq)
-  const start = () => { const stop = keepSendingShifts({ opened: openStore({ name: `s${last}` }) }); stops.push(stop); return stop }
-  return { its, db: its.db, sale, store, shifts, pull, number, toSell, sell, now, open, net, does, rows, start }
+  return { its, db: its.db, sale, store, shifts, pull, number, toSell, sell, now, open, net, does, rows }
 }
 async function ready() { const page = tab(); await page.pull(); await page.number(); return page }
 const card: OtherPaid[] = [{ method: 'card', channel: 'บัตรสมมติ', amount: 1210, reference: null }]
@@ -228,7 +228,7 @@ test('PAY-03/S50 all go by themselves in their order, not more at once than the 
   await page.does(11, { kind: 'close', amountSatang: 5, pieces: null, reason: null, removedSatang: 1, shownExpectedSatang: null, shownCashSatang: 51 })
   const texts = (await page.rows()).map((r) => r.text)
   says = () => null
-  page.start()
+  start()
   await until(() => expect(bodies).toHaveLength(1))
   says = (all) => all.map(() => 'ok')
   await pass(5000)
@@ -245,7 +245,7 @@ test('PAY-03/S51 what the server does not keep stays here and goes again later, 
   for (const n of [10, 11, 12, 13]) await page.does(n, { kind: 'count', amountSatang: n })
   const bad = [1, 3, 4] // the places of the shift, and of the first two counts
   says = (all) => all.map((text) => (bad.includes(seqOf(text)) ? 'not_kept' : seqOf(text) === 5 ? 'kept' : 'ok'))
-  page.start()
+  start()
   await until(() => expect(sent()).toEqual([[1, 3, 4, 5, 6]]))
   await settled()
   await page.does(14, { kind: 'count', amountSatang: 14 })
@@ -261,7 +261,7 @@ test.each([['nothing', () => null], ['503', () => answer({ code: 'unavailable' }
   const page = await ready()
   await page.sell(1)
   says = fails
-  page.start()
+  start()
   stops.push(keepSending({ opened: openStore({ name: `s${last}` }) }))
   await until(() => expect([bodies.length, bills]).toEqual([1, [uuid(1)]]))
   await settled()
@@ -276,7 +276,7 @@ test('PAY-03/S52 an answer that never comes keeps no bill waiting, and bills tha
   const page = await ready()
   await page.sell(1)
   says = () => new Promise<Response>(() => {})
-  const stop = page.start()
+  const stop = start()
   const stopBills = keepSending({ opened: openStore({ name: `s${last}` }) })
   stops.push(stopBills)
   await until(() => expect([bodies.length, bills]).toEqual([1, [uuid(1)]]))
@@ -284,7 +284,7 @@ test('PAY-03/S52 an answer that never comes keeps no bill waiting, and bills tha
   says = (all) => all.map(() => 'ok')
   takesBill = () => answer({ code: 'internal' }, 500)
   await page.sell(2)
-  page.start()
+  start()
   await until(() => expect([bodies.length, bills.length]).toEqual([2, 2]))
 })
 
@@ -301,7 +301,7 @@ test.each([
   const before = await page.rows()
   await page.sale.noteOut()
   expect(await page.now()).toEqual({ is: 'none' })
-  page.start()
+  start()
   if (!then) await page.sale.belongTo(null)
   else {
     await page.pull(then)
@@ -325,17 +325,17 @@ test('PAY-03/S54 after the server was restored all go once more, but not before 
   const page = await ready()
   await page.sell(1)
   await page.does(10, { kind: 'count', amountSatang: 5 })
-  page.start()
+  start()
   await until(() => expect(sent()).toEqual([[1, 3]]))
   await settled()
   const [shift, texts] = [await page.open(), bodies[0]]
-  let answers: () => void = () => {}
-  says = () => new Promise((done) => { answers = () => done(answer({ results: ['ok'] })) })
+  let come: ((its: Response) => void) | undefined
+  says = () => new Promise((done) => { come = done })
   await page.does(11, { kind: 'cash_in', amountSatang: 7, reason: 'สมมติ' })
   await until(() => expect(sent()).toEqual([[1, 3], [4]]))
   await page.pull({ epoch: 'b' })
   says = (all) => all.map(() => 'ok')
-  answers()
+  come!(answer({ results: ['ok'] }))
   await settled()
   expect([bodies.length, await page.open()]).toEqual([2, shift])
   await page.number()

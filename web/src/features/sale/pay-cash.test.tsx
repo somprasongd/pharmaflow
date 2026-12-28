@@ -136,8 +136,8 @@ test('PAY-01/S1 PAY-01/S3 scan, F4, Enter and Enter sell one bill for just what 
   const all = await kept()
   expect([all.map((b) => b.seq), new Set(all.map((b) => b.id)).size]).toEqual([[2, 3], 2]) // the first place is of the shift (PAY-03/S41)
 })
+const line = () => find('[data-slot=till-status]').textContent
 test('PAY-03/S55 PAY-03/S43 the line says that a shift is open and nobody counted, then since when it is, never how much, and when none could be opened', async () => {
-  const line = () => find('[data-slot=till-status]').textContent
   const { kept } = await paying()
   const quiet = line()
   expect(quiet).not.toContain('รอบขาย')

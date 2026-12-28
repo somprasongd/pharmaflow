@@ -28,6 +28,8 @@ const isRight = ({ staffId, at, what }: ToAdd) => isWhole(staffId, 1) && isTime(
   (what.kind === 'open' ? what.amountSatang === null || isWhole(what.amountSatang, 0) : isWhole(what.amountSatang, what.kind === 'cash_in' || what.kind === 'cash_out' ? 1 : 0)) &&
   !((what.kind === 'cash_in' || what.kind === 'cash_out') && !what.reason.trim())
 
+const isThere = (result: unknown) => result === 'ok' || result === 'kept'
+
 export function shiftStore({ db, inOne, watch }: Store) {
   const [origin, numbers, shifts] = [originTables(db), seriesTables(db), shiftsOf(db)]
   const [sale, bills] = [db.table<TillRow, string>('sale'), db.table<KeptBill, string>('bills')]
@@ -92,9 +94,8 @@ export function shiftStore({ db, inOne, watch }: Store) {
     }),
     /** results: what the server said of each of sent. Gives those that it does not have. All of them stay here, as the server may be restored. */
     answered: (sent: readonly { id: string; epoch: string }[], results: readonly unknown[]) => inOne('rw', [shifts], async () => {
-      const isThere = (i: number) => results[i] === 'ok' || results[i] === 'kept'
-      for (const [i, { id, epoch }] of sent.entries()) if (isThere(i)) await shifts.update(id, { sentTo: epoch })
-      return sent.flatMap(({ id }, i) => (isThere(i) ? [] : [id]))
+      for (const [i, { id, epoch }] of sent.entries()) if (isThere(results[i])) await shifts.update(id, { sentTo: epoch })
+      return sent.flatMap(({ id }, i) => (isThere(results[i]) ? [] : [id]))
     }),
     /** Whenever some may go. */
     watchEvents: (tell: () => void) => watch(['shifts', 'series', 'sale', 'server'], tell),
