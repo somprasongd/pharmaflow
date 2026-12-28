@@ -160,6 +160,29 @@ func texts[T ~string](all []string) []T {
 	return out
 }
 
+// Everyone is who can use the program in the shop of the transaction now, by their numbers, with what they may do: the one that asks,
+// and whoever works there and has a PIN to unlock a device with. It asks for each of them, so it is for a command and for a count, not
+// for each row of a list.
+func Everyone(ctx context.Context, r db.Reader) (map[int64]Caller, error) {
+	q, all := orgdb.New(r), map[int64]Caller{}
+	staff, err := q.ListStaff(ctx)
+	for _, one := range staff {
+		now, err := q.Working(ctx, one.ID)
+		if db.NoRow(err) { // closed
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		if hasPin, err := q.HasPin(ctx, one.ID); err != nil {
+			return nil, err
+		} else if !hasPin && one.ID != r.Actor().Staff {
+			continue
+		}
+		all[one.ID] = Caller{Session{Actor: db.Actor{Shop: r.Actor().Shop, Staff: one.ID}}, now.SalesScope == ownBills, personOf(now).rights()}
+	}
+	return all, err
+}
+
 type callerKey struct{}
 
 // WithCaller gives the caller to the HTTP handler of a module. Only internal/server calls it.

@@ -1,0 +1,328 @@
+package sale
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+// Beside the owner (1), who sold every bill here: 3 may do the same, 4 does not see costs, 5 sees only their own bills, and 6 may not refund.
+const closers = `insert into org.staff (organization_id, name, sales_scope) values (1, 'สมมติ สาม', 'all'), (1, 'สมมติ สี่', 'all'), (1, 'สมมติ ห้า', 'own'), (1, 'สมมติ หก', 'all');
+	insert into org.staff_shop (shop_id, staff_id, role) values (1, 3, 'owner'), (1, 4, 'owner'), (1, 5, 'owner'), (1, 6, 'assistant');
+	insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 4, 'view-cost', false);
+	insert into org.staff_pin (organization_id, staff_id, hash, hint_salt, hint) select 1, n, '$argon2id$made-up', decode(repeat('00', 16), 'hex'), 0 from unnest(array[1, 3, 4, 5, 6]) n`
+
+const why = "สมมติ ดูแล้ว"
+
+// of is the viewer that the queue has for a member of staff.
+func of(staff int64) viewer {
+	return viewer{Actor: db.Actor{Shop: 1, Staff: staff}, seesCosts: staff != 4}
+}
+
+func withClosers(t *testing.T) shop {
+	t.Helper()
+	s := setup(t)
+	s.receive(t, 1, 2, 500, new("2099-12-31"), new(int64(500*500))) // 5 baht for each
+	s.run(t, closers)
+	return s
+}
+
+// ref is that of the first entry.
+func (s shop) ref(t *testing.T, staff int64) string {
+	t.Helper()
+	all := s.page(t, of(staff), nil).Entries
+	if len(all) == 0 {
+		t.Fatalf("nothing waits for %d", staff)
+	}
+	return all[0].Ref
+}
+
+// closes says who closed it and whether as a party, or the code of the refusal with whom it names.
+func (s shop) closes(t *testing.T, staff int64, ref, reason string) (out string) {
+	t.Helper()
+	err := dbtest.Within(t, "the answer for who closes", func(ctx context.Context) error {
+		is, err := s.closeEntry(ctx, of(staff).Actor, ref, reason)
+		if err == nil {
+			out = *is.By + " unknown"
+			if is.IsByParty != nil {
+				out = fmt.Sprint(*is.By, " ", *is.IsByParty)
+			}
+		}
+		return err
+	})
+	if p, ok := errors.AsType[*problem.Problem](err); ok {
+		_, who, _ := strings.Cut(p.Message, "ปิดไปแล้วโดย")
+		return p.Code + who
+	} else if err != nil {
+		return err.Error()
+	}
+	return out
+}
+
+// wrong is a bill that says another total, so there is one reason to look at it.
+func wrong(no int, lines ...Line) Bill {
+	b := bill(no, lines...)
+	b.Total = new(int64(1))
+	b.Cash = paid(b.Total)
+	return b
+}
+
+// cheap is a line for less than it cost, at the price of the shop.
+func (s shop) cheap(t *testing.T) Line {
+	t.Helper()
+	s.run(t, "update catalog.product_price set price_satang = 400 where product_unit_id = 3")
+	l := soaps(1, 400)
+	l.From = "retail"
+	return l
+}
+
+const (
+	closings = "select concat_ws(' ', id, created_by, is_by_party, reason) from sale.queue_closing order by id"
+	unmoved  = `select md5(concat((select json_agg(s order by id) from sale.sale s), (select json_agg(l order by id) from sale.sale_line l), (select json_agg(c order by id) from sale.sale_check c),
+		(select json_agg(o order by id) from sale.sale_other o), (select json_agg(t order by id) from sale.sale_sent t)))`
+)
+
+func TestCloseAnEntry(t *testing.T) {
+	s := withClosers(t)
+	first := body(wrong(1, soaps(1, 1000)))
+	s.send(t, 1, event(1), "1", first)
+	s.send(t, 1, event(1), "1", strings.Replace(first, "1000", "7", 1))
+	s.send(t, 1, "none", "2", "x")
+	ref, held := s.page(t, of(3), nil).Entries[1].Ref, s.rows(t, unmoved)
+	for _, reason := range []string{"", "  ", "-", strings.Repeat("ย", 201)} {
+		equal(t, "BIL-01/S51 the reason "+reason, s.closes(t, 3, ref, reason), "invalid")
+	}
+	for staff, want := range map[int64]string{5: "own_bills_only", 6: "forbidden"} {
+		equal(t, fmt.Sprint("BIL-01/S52 ", staff), s.closes(t, staff, ref, why), want)
+	}
+	s.run(t, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 3, 'refund', false)")
+	equal(t, "BIL-01/S52 the right is gone since the queue was read", s.closes(t, 3, ref, why), "forbidden")
+	s.run(t, "delete from org.staff_permission where staff_id = 3")
+	if _, err := s.closeEntry(t.Context(), db.Actor{Shop: 2, Staff: 2}, ref, why); !errors.Is(err, errNoEntry) {
+		t.Errorf("BIL-01/S52 another shop: %v", err)
+	}
+	equal(t, "BIL-01/S51 BIL-01/S52 nothing was closed", s.rows(t, closings)+s.entries(t, of(3)), "-1 +event_wrong, 1 total_other +other_content")
+
+	equal(t, "BIL-01/S51", s.closes(t, 3, ref, " "+why+" "), "สมมติ สาม false")
+	equal(t, "BIL-01/S51 it is gone, and the other one waits", s.entries(t, of(3)), "-1 +event_wrong")
+	equal(t, "BIL-01/S51 who and why", s.rows(t, closings), "1 3 f "+why)
+	equal(t, "BIL-01/S51 the trace", s.rows(t, "select concat_ws(' ', staff_id, action, change, after, reason) from platform.audit_log where entity like 'sale.%'"), `3 bill_queue.closed insert {"entry": "`+event(1)+`", "is_by_party": false}`)
+	if Sentences[queueClosed] == "" {
+		t.Error("BIL-01/S51 the trace has no words for it")
+	}
+	equal(t, "BIL-01/S54 sent again", s.closes(t, 3, ref, why), "สมมติ สาม false")
+	equal(t, "BIL-01/S54 another reason, and another person", s.closes(t, 3, ref, "สมมติ อื่น")+", "+s.closes(t, 4, ref, why), "entry_closed สมมติ สาม, entry_closed สมมติ สาม")
+	equal(t, "BIL-01/S54 once", s.rows(t, closings), "1 3 f "+why)
+
+	for range 2 {
+		s.send(t, 1, event(1), "1", first)
+		s.send(t, 1, event(1), "1", strings.Replace(first, "1000", "7", 1))
+	}
+	equal(t, "BIL-01/S56 the same again does not wait again", s.entries(t, of(3)), "-1 +event_wrong")
+	equal(t, "BIL-01/S51 BIL-01/S56 nothing else changed", s.rows(t, unmoved), held)
+	s.send(t, 1, event(1), "1", strings.Replace(first, "1000", "8", 1))
+	equal(t, "BIL-01/S56 only what is new, above what came before it", s.entries(t, of(3)), "1 +other_content, -1 +event_wrong")
+	all := s.page(t, of(3), nil).Entries
+	if was := all[0].LastClosing; was == nil || *was.By != "สมมติ สาม" || !was.At.Before(all[0].Since) || all[1].LastClosing != nil {
+		t.Errorf("BIL-01/S56 when it was closed: %s", body(all))
+	}
+	equal(t, "BIL-01/S53 what was seen before the closing", s.closes(t, 3, ref, "สมมติ อื่น")+" "+s.closes(t, 4, ref, why), "entry_changed entry_changed")
+	equal(t, "BIL-01/S54 sent again after more came", s.closes(t, 3, ref, why)+"|"+s.rows(t, closings)+"|"+s.entries(t, of(3)), "สมมติ สาม false|1 3 f "+why+"|1 +other_content, -1 +event_wrong")
+
+	for _, sql := range []string{"update sale.queue_closing set reason = 'x'", "delete from sale.queue_closing", "update sale.queue_closed set closing_id = 1", "delete from sale.queue_closed"} {
+		if err := dbtest.Exec(t, s.pool, sql); db.Violated(err) != "sale_stays" {
+			t.Errorf("BIL-01/S56 %s: %v", sql, err)
+		}
+	}
+	for column, name := range map[string]string{"check_id": "queue_closed_check_once", "other_id": "queue_closed_other_once"} {
+		if err := dbtest.Exec(t, s.pool, "insert into sale.queue_closed (shop_id, closing_id, "+column+") select 1, 1, "+column+" from sale.queue_closed where "+column+" is not null"); db.Violated(err) != name {
+			t.Errorf("BIL-01/S56 %s twice: %v", column, err)
+		}
+	}
+	var seen string
+	if err := dbtest.Read(t, s.db, branch, func(ctx context.Context, r db.Reader) error {
+		return r.QueryRow(ctx, "select concat((select count(*) from sale.queue_closing), (select count(*) from sale.queue_closed), (select count(*) from sale.queue_thing))").Scan(&seen)
+	}); err != nil || seen != "000" {
+		t.Errorf("BIL-01/S56 another shop sees %s: %v", seen, err)
+	}
+}
+
+func TestCloseOnlyWhatWasSeen(t *testing.T) {
+	s := withClosers(t)
+	changed := func(what, ref string) {
+		t.Helper()
+		equal(t, "BIL-01/S53 "+what, s.closes(t, 3, ref, why)+s.rows(t, closings), "entry_changed")
+	}
+	s.send(t, 1, event(1), "1", "x")
+	sameTime := "alter table sale.sale_sent disable trigger keep; update sale.sale_sent set created_at = '2026-12-01Z'; alter table sale.sale_sent enable trigger keep"
+	s.run(t, sameTime)
+	ref := s.ref(t, 3)
+	s.send(t, 2, event(1), "1", "y")
+	s.run(t, sameTime)
+	changed("more at the very same time", ref)
+
+	if err := dbtest.Write(t, s.db, db.Actor{Shop: 1, Device: 1, Job: "send-bill"}, func(ctx context.Context, tx *db.Tx) error {
+		row := saledb.AddSentParams{Why: new(Unreadable), Body: []byte("first, and saved last")}
+		if err := row.Event.Scan(event(2)); err != nil {
+			return err
+		}
+		err := saledb.New(tx).AddSent(ctx, row)
+		s.send(t, 2, event(2), "2", "y")
+		ref = s.ref(t, 3)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	changed("two at once", ref)
+
+	s.send(t, 1, event(3), "3", "x")
+	ref = s.ref(t, 3)
+	s.send(t, 1, event(3), "3", body(bill(3, soaps(1, 1000))))
+	changed("it is a bill now, with nothing wrong", ref)
+	for _, ref := range []string{"", "x", "1.1", ref + ".1", "1.-1.1", strings.Repeat("1", 37) + ".1.1", "1.1." + strings.Repeat("9", 19)} {
+		equal(t, "BIL-01/S53 "+ref, s.closes(t, 3, ref, why), "invalid")
+	}
+	s.send(t, 1, event(4), "4", "x")
+	ref = s.ref(t, 3)
+	s.closes(t, 3, ref, why)
+	s.send(t, 1, event(4), "4", "y")
+	equal(t, "BIL-01/S53 one was closed, and one waits again", s.closes(t, 3, ref, "สมมติ อื่น"), "entry_changed")
+	s.send(t, 1, event(5), "5", "x")
+	ref = s.ref(t, 3)
+	was := s.closes(t, 3, ref, why)
+	s.send(t, 1, event(5), "5", body(bill(5, soaps(1, 1000))))
+	equal(t, "BIL-01/S54 sent again when it is a bill", was+", "+s.closes(t, 3, ref, why), "สมมติ สาม unknown, สมมติ สาม unknown")
+	equal(t, "BIL-01/S53 none like that", s.closes(t, 3, event(99)+".0.1", why), "not_found")
+}
+
+func TestTwoCloseAtOnce(t *testing.T) {
+	s := withClosers(t)
+	s.send(t, 1, event(1), "1", "x")
+	ref, got := s.ref(t, 3), ""
+	if err := dbtest.Meanwhile(t, s.pool, `select pg_advisory_xact_lock(hashtextextended('sale.queue 1 `+event(1)+`', 0)); select set_config('pf.staff_id', '4', true), set_config('pf.shop_id', '1', true), set_config('pf.action', 'bill_queue.closed', true);
+		insert into sale.queue_closing (entry, reason, is_by_party) values ('`+event(1)+`', 'สมมติ', false); insert into sale.queue_closed (closing_id, sent_id) values (1, 1)`, func() error {
+		got = s.closes(t, 3, ref, why)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "BIL-01/S54 at once", got+"|"+s.rows(t, closings), "entry_closed สมมติ สี่|1 4 f สมมติ")
+}
+
+var times = regexp.MustCompile(`"20\d\d-[^"]*"`)
+
+// What somebody who may not see costs gets is the same, letter by letter, as in a shop where nothing was sold below its cost.
+func TestCloseSaysNothingOfCosts(t *testing.T) {
+	said := map[bool]string{}
+	for _, isBelow := range []bool{true, false} {
+		s := withClosers(t)
+		low := s.cheap(t)
+		s.send(t, 1, event(1), "1", body(bill(1, low)))
+		s.send(t, 1, event(2), "2", body(wrong(2, low)))
+		if !isBelow {
+			s.run(t, "alter table sale.sale_check disable trigger keep; delete from sale.sale_check where why = 'below_cost'; alter table sale.sale_check enable trigger keep")
+		}
+		say := func(what string) { said[isBelow] += what + "\n" }
+		see := func() { say(times.ReplaceAllString(body(s.page(t, of(4), nil)), "then")) }
+		see()
+		for things := range 3 {
+			say(s.closes(t, 4, seen{event(1), 1, int64(things)}.String(), why)) // nothing else waits about this one
+		}
+		ref := s.ref(t, 4)
+		say(ref + s.closes(t, 4, seen{event(2), 2, 2}.String(), why) + s.closes(t, 4, ref, why) + s.closes(t, 4, ref, why))
+		see()
+		if isBelow {
+			equal(t, "BIL-01/S55 it waits for who may see costs", s.entries(t, of(3)), "2 1:below_cost, 1 1:below_cost")
+			equal(t, "BIL-01/S55 who closes the rest", s.closes(t, 3, s.ref(t, 3), "สมมติ ต่ำกว่าทุน"), "สมมติ สาม false")
+			equal(t, "BIL-01/S55 the other one waits", s.entries(t, of(3)), "1 1:below_cost")
+		}
+		say(s.closes(t, 4, ref, why) + s.closes(t, 4, ref, "สมมติ อื่น"))
+		s.send(t, 1, event(2), "2", "x")
+		see()
+		say(s.closes(t, 4, ref, why) + s.closes(t, 4, s.ref(t, 4), why))
+	}
+	equal(t, "BIL-01/S55", said[true], said[false])
+	if !strings.Contains(said[true], `"by":"สมมติ สี่"`) || strings.Contains(said[true], "สาม") || strings.Contains(said[true], "below") {
+		t.Errorf("BIL-01/S55 %s", said[true])
+	}
+}
+
+func TestWhoIsPartOfABill(t *testing.T) {
+	s := withClosers(t)
+	b := wrong(1, set(soaps(1, 1000), 900), soaps(1, 1000))
+	gave(&b, 1, 3)
+	b.Lines[1].Name = `","by":4,"overrideBy":4}`
+	s.send(t, 1, event(1), "1", body(b))
+	ref := s.ref(t, 3)
+	equal(t, "BIL-01/S57 who sold it, and who set a price", s.closes(t, 1, ref, why)+" "+s.closes(t, 3, ref, why), "own_bill own_bill")
+	b = off(wrong(2, soaps(1, 1000)), 10, 10)
+	gave(&b, 3, 4)
+	b.Total = new(int64(1))
+	s.send(t, 1, event(2), "2", body(b))
+	equal(t, "BIL-01/S57 who gave the discount", s.closes(t, 4, s.ref(t, 4), why), "own_bill")
+	equal(t, "BIL-01/S57 somebody else", s.closes(t, 4, ref, why), "สมมติ สี่ false")
+
+	s = withClosers(t)
+	s.send(t, 1, event(1), "1", body(wrong(1, s.cheap(t))))
+	s.run(t, "update org.staff set active = false where id = 3")
+	equal(t, "BIL-01/S57 4 can close the reason that is not about costs", s.closes(t, 1, s.ref(t, 1), why)+" "+s.closes(t, 4, s.ref(t, 4), why), "own_bill สมมติ สี่ false")
+	equal(t, "BIL-01/S57 and nobody else sees the other", s.closes(t, 1, s.ref(t, 1), why)+"|"+s.entries(t, of(1)), "สมมติ เจ้าของ true|")
+	equal(t, "BIL-01/S57 it is kept", s.rows(t, closings), "1 4 f "+why+", 2 1 t "+why)
+}
+
+func TestPartyOfWhatIsNoBill(t *testing.T) {
+	s := withClosers(t)
+	by := func(seller int64) Bill { return with(bill(1, soaps(1, 1000)), func(b *Bill) { b.Seller = &seller }) }
+	closed := func(what string, staff int64, want string) {
+		t.Helper()
+		equal(t, "BIL-01/S57 "+what, s.closes(t, staff, s.ref(t, staff), why), want)
+	}
+	s.send(t, 1, "none", "1", body(by(3)))
+	closed("what never was a bill names its seller", 3, "own_bill")
+	closed("and somebody else", 4, "สมมติ สี่ false")
+
+	s.send(t, 1, event(1), "2", body(by(1)))
+	s.send(t, 1, event(1), "2", body(by(3)))
+	closed("the seller in the other content", 3, "own_bill")
+	closed("neither of the two", 4, "สมมติ สี่ false")
+	s.send(t, 1, event(1), "3", "x")
+	closed("the seller in what was closed before", 3, "own_bill")
+	closed("neither, and one cannot be read", 4, "สมมติ สี่ unknown")
+
+	s.send(t, 1, event(2), "4", body(by(1)))
+	s.send(t, 1, event(2), "4", strings.Replace(body(by(1)), `"seller":1`, `"seller":4,"more":1`, 1))
+	closed("the seller where there is more than a bill has", 4, "own_bill")
+	closed("the seller of the bill, of which nothing waits", 1, "own_bill")
+	s.send(t, 1, event(2), "4", body(by(3)))
+	s.send(t, 1, event(2), "4", "x")
+	closed("all who could are parties, also when one cannot be read", 4, "สมมติ สี่ true")
+
+	for i, one := range []struct{ sent, want string }{
+		{"x", "สมมติ สาม unknown"}, {"null", "สมมติ สาม unknown"}, {`{"seller":"1","lines":[]}`, "สมมติ สาม unknown"}, {`{"seller":null,"lines":[]}`, "สมมติ สาม unknown"},
+		{`{"seller":1}`, "สมมติ สาม unknown"}, {`{"seller":1,"lines":[]}`, "สมมติ สาม false"}, {`{"seller":1,"discount":{"satang":1},"lines":[]}`, "สมมติ สาม unknown"},
+		{`{"seller":1,"discount":{"by":3},"lines":[]}`, "own_bill"}, {`{"seller":1,"lines":[7,{"override":1,"overrideBy":3}]}`, "own_bill"}, {`{"seller":1,"lines":[{"override":1}]}`, "สมมติ สาม unknown"},
+	} {
+		s.send(t, 1, event(i+10), "9", one.sent)
+		closed(one.sent, 3, one.want)
+	}
+	equal(t, "BIL-01/S57 it is kept as not known", s.rows(t, "select count(*) from sale.queue_closing where is_by_party is null"), "8")
+}
+
+func TestOnlyWhoCanUnlockCanClose(t *testing.T) {
+	s := setup(t)
+	s.run(t, closers)
+	s.run(t, "truncate org.staff_pin")
+	s.send(t, 1, event(1), "1", body(wrong(1, soaps(1, 1000))))
+	s.send(t, 1, event(2), "2", body(wrong(2, soaps(1, 1000))))
+	equal(t, "BIL-01/S57 nobody else has a PIN", s.closes(t, 1, s.ref(t, 1), why), "สมมติ เจ้าของ true")
+	s.run(t, "insert into org.staff_pin (organization_id, staff_id, hash, hint_salt, hint) values (1, 3, '$argon2id$made-up', decode(repeat('00', 16), 'hex'), 0)")
+	equal(t, "BIL-01/S57 one of them has", s.closes(t, 1, s.ref(t, 1), why), "own_bill")
+}

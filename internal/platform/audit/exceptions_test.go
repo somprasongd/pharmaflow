@@ -33,6 +33,7 @@ var untraced = map[string]string{
 	"sale.sale_priced: insert update delete":   "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S43)",
 	"sale.sale_sent: insert update delete":     "the row itself says which device and when. The database refuses every later change (BIL-01/S16)",
 	"sale.bill_series: insert update delete":   "the row itself says who, which device and when. The database refuses every later change (OFF-01/S100)",
+	"sale.queue_closed: insert update delete":  "a part of sale.queue_closing, which leaves an entry that says who and when. The database refuses every later change (BIL-01/S56)",
 	"sale.sale_other: insert update delete":    "the row itself says who and when. The database refuses every later change (BIL-01/S12)",
 
 	"platform.file_check: insert update delete": "machinery: how far the weekly comparison of files is, and how the last one ended. The log says that too",
@@ -256,6 +257,9 @@ var shown = map[string]string{
 	"purchase.goods_receipt_price_decision.is_taken": "yes or no",
 	"purchase.goods_receipt_void.receipt_id":         "a number",
 
+	"sale.queue_closing.entry":       "the number that a device made up for a bill, or a number of the server. It says nothing about the bill",
+	"sale.queue_closing.is_by_party": "yes, no or not known",
+
 	"stock.lot.product_id":          "a number",
 	"stock.lot.lot_no":              "the number on a pack, not about a person",
 	"stock.lot.mfg_date":            "the date on a pack",
@@ -346,6 +350,7 @@ var hidden = map[string]string{
 	"purchase.goods_receipt.is_rate_filled":        "yes or no. It changes once, and the row keeps it",
 	"purchase.goods_receipt.is_of_others":          "yes or no. Each save of the draft has its person",
 	"purchase.goods_receipt_void.reason":           "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
+	"sale.queue_closing.reason":                    "free text, in which somebody may write a name or a cost. The server may not change it, and the row keeps it",
 	"purchase.goods_receipt_price_decision.reason": "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 
 	"platform.file_object.kind":           "says something about somebody's health, as a medical certificate does. The row keeps it, and the server may not change it",

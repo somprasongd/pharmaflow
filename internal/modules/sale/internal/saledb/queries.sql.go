@@ -106,6 +106,46 @@ func (q *Queries) AddChecks(ctx context.Context, arg AddChecksParams) error {
 	return err
 }
 
+const addClosed = `-- name: AddClosed :exec
+insert into sale.queue_closed (closing_id, check_id, other_id, sent_id) select $1::bigint, nullif(($2::bigint[])[i], 0), nullif(($3::bigint[])[i], 0), nullif(($4::bigint[])[i], 0)
+from generate_subscripts($2::bigint[], 1) i
+`
+
+type AddClosedParams struct {
+	Closing int64
+	Checks  []int64
+	Others  []int64
+	Sents   []int64
+}
+
+// Three lists of one length, and of each place one is not 0.
+func (q *Queries) AddClosed(ctx context.Context, arg AddClosedParams) error {
+	_, err := q.db.Exec(ctx, addClosed,
+		arg.Closing,
+		arg.Checks,
+		arg.Others,
+		arg.Sents,
+	)
+	return err
+}
+
+const addClosing = `-- name: AddClosing :one
+insert into sale.queue_closing (entry, reason, is_by_party) values ($1, $2, $3) returning id
+`
+
+type AddClosingParams struct {
+	Entry     string
+	Reason    string
+	IsByParty *bool
+}
+
+func (q *Queries) AddClosing(ctx context.Context, arg AddClosingParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addClosing, arg.Entry, arg.Reason, arg.IsByParty)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const addLine = `-- name: AddLine :one
 insert into sale.sale_line (sale_id, position, product_id, printed_name, unit_name, factor, qty, qty_base, total, discount)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id
@@ -266,6 +306,87 @@ func (q *Queries) CountKept(ctx context.Context, arg CountKeptParams) (int64, er
 	return kept, err
 }
 
+const entryContents = `-- name: EntryContents :many
+select convert_to(s.content::text, 'UTF8')::bytea as content from sale.sale s where s.shop_id = $1::bigint and s.id = $2
+union all select convert_to(o.content::text, 'UTF8') from sale.sale_other o where o.shop_id = $1::bigint and o.sale_id = $2
+union all select t.body from sale.sale_sent t where t.shop_id = $1::bigint and coalesce(t.event_id::text, t.id::text) = $3::text and t.body is not null
+`
+
+type EntryContentsParams struct {
+	Shop  int64
+	Bill  int64
+	Entry string
+}
+
+// Every text that the server has of one entry, closed or not. bill: 0 when there is none.
+func (q *Queries) EntryContents(ctx context.Context, arg EntryContentsParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, entryContents, arg.Shop, arg.Bill, arg.Entry)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var content []byte
+		if err := rows.Scan(&content); err != nil {
+			return nil, err
+		}
+		items = append(items, content)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const entryThings = `-- name: EntryThings :many
+select coalesce(t.bill_id, 0)::bigint as bill, t.why, coalesce(t.check_id, 0)::bigint as check_id, coalesce(t.other_id, 0)::bigint as other_id, coalesce(t.sent_id, 0)::bigint as sent_id, coalesce(t.closing_id, 0)::bigint as closing
+from sale.queue_thing t where t.shop_id = $1::bigint and t.entry = $2 and t.why <> all ($3::text[])
+`
+
+type EntryThingsParams struct {
+	Shop   int64
+	Entry  string
+	Hidden []string
+}
+
+type EntryThingsRow struct {
+	Bill    int64
+	Why     string
+	CheckID int64
+	OtherID int64
+	SentID  int64
+	Closing int64
+}
+
+// All that ever came of one entry, without what is hidden. The one that asks closes only what is in this answer: what came after it waits.
+func (q *Queries) EntryThings(ctx context.Context, arg EntryThingsParams) ([]EntryThingsRow, error) {
+	rows, err := q.db.Query(ctx, entryThings, arg.Shop, arg.Entry, arg.Hidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EntryThingsRow
+	for rows.Next() {
+		var i EntryThingsRow
+		if err := rows.Scan(
+			&i.Bill,
+			&i.Why,
+			&i.CheckID,
+			&i.OtherID,
+			&i.SentID,
+			&i.Closing,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findBill = `-- name: FindBill :one
 select s.id, s.content from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2
 `
@@ -375,16 +496,12 @@ func (q *Queries) ListChecks(ctx context.Context, arg ListChecksParams) ([]ListC
 }
 
 const listQueue = `-- name: ListQueue :many
-with found as (
-  select c.sale_id as bill, 0::bigint as sent, s.event_id::text as key, s.created_at as at from sale.sale_check c join sale.sale s on s.shop_id = c.shop_id and s.id = c.sale_id
-  where c.shop_id = $1::bigint and c.why <> all ($2::text[])
-  union all select o.sale_id, 0, s.event_id::text, o.created_at from sale.sale_other o join sale.sale s on s.shop_id = o.shop_id and s.id = o.sale_id where o.shop_id = $1::bigint
-  union all select coalesce(b.id, 0), case when b.id is null then min(t.id) over (partition by coalesce(t.event_id::text, t.id::text)) else 0 end, coalesce(t.event_id::text, t.id::text), t.created_at
-  from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = $1::bigint and t.why is not null)
-select f.bill::bigint as bill, f.sent::bigint as sent, f.key::text as key, min(f.at)::timestamptz as since, max(f.at)::timestamptz as last from found f
-where $3::bigint is null or exists (select from sale.sale s where s.shop_id = $1::bigint and s.id = f.bill and s.seller_id = $3::bigint)
-group by f.bill, f.sent, f.key
-having $4::timestamptz is null or (min(f.at), f.key) < ($4::timestamptz, $5::text)
+select coalesce(t.bill_id, 0)::bigint as bill, (case when t.bill_id is null then min(t.sent_id) else 0 end)::bigint as sent, t.entry as key,
+  (min(t.created_at) filter (where t.closing_id is null))::timestamptz as since, count(*) as things, coalesce(max(t.closing_id), 0)::bigint as closing
+from sale.queue_thing t
+where t.shop_id = $1::bigint and t.why <> all ($2::text[]) and ($3::bigint is null or t.seller_id = $3::bigint)
+group by t.bill_id, t.entry
+having bool_or(t.closing_id is null) and ($4::timestamptz is null or (min(t.created_at) filter (where t.closing_id is null), t.entry) < ($4::timestamptz, $5::text))
 order by since desc, key desc limit $6::integer
 `
 
@@ -398,16 +515,18 @@ type ListQueueParams struct {
 }
 
 type ListQueueRow struct {
-	Bill  int64
-	Sent  int64
-	Key   string
-	Since pgtype.Timestamptz
-	Last  pgtype.Timestamptz
+	Bill    int64
+	Sent    int64
+	Key     string
+	Since   pgtype.Timestamptz
+	Things  int64
+	Closing int64
 }
 
 // What people have to look at, one row for each bill, and for each event that is no bill yet: sent is then the first that came with it, and
-// bill is 0. since is when the first thing of it came, and key is its event. Neither changes, also when it becomes a bill, so a page goes on
-// after them whatever came meanwhile.
+// bill is 0. since is when the first thing of it came that nobody closed, and key is its event. Neither changes while it waits, also when it
+// becomes a bill, so a page goes on after them whatever came meanwhile. things counts all that ever came, closed too: no row of them ever
+// goes, so it is another number whenever there is more, whichever id or time that has. closing: the last that was about any of them, or 0.
 // hidden: the reasons that the reader may not know of. Everything here is as if they were not there. seller: only what this person sold.
 func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQueueRow, error) {
 	rows, err := q.db.Query(ctx, listQueue,
@@ -430,7 +549,8 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 			&i.Sent,
 			&i.Key,
 			&i.Since,
-			&i.Last,
+			&i.Things,
+			&i.Closing,
 		); err != nil {
 			return nil, err
 		}
@@ -454,6 +574,21 @@ type LockDeviceParams struct {
 // One bill at a time from each device, until the transaction ends, so that two with the same number see each other.
 func (q *Queries) LockDevice(ctx context.Context, arg LockDeviceParams) error {
 	_, err := q.db.Exec(ctx, lockDevice, arg.Shop, arg.Device)
+	return err
+}
+
+const lockEntry = `-- name: LockEntry :exec
+select pg_advisory_xact_lock(hashtextextended('sale.queue ' || $1::bigint || ' ' || $2::text, 0))
+`
+
+type LockEntryParams struct {
+	Shop  int64
+	Entry string
+}
+
+// One person at a time closes it, until the transaction ends. Nobody who sends a bill waits for this.
+func (q *Queries) LockEntry(ctx context.Context, arg LockEntryParams) error {
+	_, err := q.db.Exec(ctx, lockEntry, arg.Shop, arg.Entry)
 	return err
 }
 
@@ -515,7 +650,8 @@ func (q *Queries) QueueBills(ctx context.Context, arg QueueBillsParams) ([]Queue
 const queueChecks = `-- name: QueueChecks :many
 select c.sale_id, c.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount
 from sale.sale_check c left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
-where c.shop_id = $1::bigint and c.sale_id = any ($2::bigint[]) and c.why <> all ($3::text[]) order by c.id
+where c.shop_id = $1::bigint and c.sale_id = any ($2::bigint[]) and c.why <> all ($3::text[])
+  and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id) order by c.id
 `
 
 type QueueChecksParams struct {
@@ -537,7 +673,7 @@ type QueueChecksRow struct {
 	ServerDiscount *int64
 }
 
-// Each reason, with its line when it is about one.
+// Each reason that nobody closed, with its line when it is about one.
 func (q *Queries) QueueChecks(ctx context.Context, arg QueueChecksParams) ([]QueueChecksRow, error) {
 	rows, err := q.db.Query(ctx, queueChecks, arg.Shop, arg.Bills, arg.Hidden)
 	if err != nil {
@@ -569,14 +705,58 @@ func (q *Queries) QueueChecks(ctx context.Context, arg QueueChecksParams) ([]Que
 	return items, nil
 }
 
+const queueClosings = `-- name: QueueClosings :many
+select c.id, c.reason, c.is_by_party, c.created_at, c.created_by from sale.queue_closing c where c.shop_id = $1::bigint and c.id = any ($2::bigint[])
+`
+
+type QueueClosingsParams struct {
+	Shop     int64
+	Closings []int64
+}
+
+type QueueClosingsRow struct {
+	ID        int64
+	Reason    string
+	IsByParty *bool
+	CreatedAt pgtype.Timestamptz
+	CreatedBy int64
+}
+
+func (q *Queries) QueueClosings(ctx context.Context, arg QueueClosingsParams) ([]QueueClosingsRow, error) {
+	rows, err := q.db.Query(ctx, queueClosings, arg.Shop, arg.Closings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QueueClosingsRow
+	for rows.Next() {
+		var i QueueClosingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Reason,
+			&i.IsByParty,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const queueKept = `-- name: QueueKept :many
 with kept as (
   select coalesce(b.id, 0) as bill, case when b.id is null then coalesce((select min(f.id) from sale.sale_sent f where f.shop_id = t.shop_id and f.event_id = t.event_id and f.why is not null), t.id) else 0 end as sent,
     case when exists (select from sale.sale_other o where o.shop_id = t.shop_id and o.sale_id = b.id and o.device_id = t.device_id and o.created_at = t.created_at) then 'other_content' else t.why end as why,
     t.created_at, t.device_id, coalesce(t.series, '') as series, t.device_seq, t.body
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = $1::bigint and t.why <> 'unknown_fields'
+    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id)
   union all select o.sale_id, 0, 'other_content', o.created_at, o.device_id, '', null, convert_to(o.content::text, 'UTF8') from sale.sale_other o join sale.sale b on b.shop_id = o.shop_id and b.id = o.sale_id
-  where o.shop_id = $1::bigint and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why = 'other_fields'))
+  where o.shop_id = $1::bigint and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id) and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why = 'other_fields'))
 select k.bill::bigint as bill, k.sent::bigint as sent, k.why::text as why, k.created_at, k.device_id, k.series::text as series, k.device_seq, octet_length(k.body)::bigint as bytes,
   case when octet_length(k.body) <= $2::integer then k.body end::bytea as body
 from kept k where k.bill = any ($3::bigint[]) or k.sent = any ($4::bigint[]) order by k.created_at desc, k.bill, k.sent
@@ -601,7 +781,7 @@ type QueueKeptRow struct {
 	Body      []byte
 }
 
-// What came and is not the bill, the newest first, under the bill or sent of ListQueue. What differs in fields that a Bill has and in others is in both
+// What came and is not the bill, and nobody closed, the newest first, under the bill or sent of ListQueue. What differs in fields that a Bill has and in others is in both
 // tables from one transaction, and here once. body: only up to most_read bytes.
 func (q *Queries) QueueKept(ctx context.Context, arg QueueKeptParams) ([]QueueKeptRow, error) {
 	rows, err := q.db.Query(ctx, queueKept,

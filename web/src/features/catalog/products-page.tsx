@@ -11,6 +11,8 @@ import { CheckboxField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { useScanField } from '@/ui/scan'
+import { SmallPicture } from '@/ui/small-picture'
+import { storedFile } from '@/ui/stored-file'
 import { productName } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BarcodeAnswer } from './barcode-answer'
@@ -37,7 +39,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, on
   const { q, typed, setTyped, onKeyDown } = useScanField()
   const [own, setOwn] = useState('')
   const filters = filtersIn(search ?? own)
-  const { kind, status, unchecked } = filters
+  const { kind, status, unchecked, noPicture } = filters
   const filter = (change: Partial<Filters>) => (onSearch ?? setOwn)(searchOf({ ...filters, ...change }))
   const [open, setOpen] = useState<ProductToSell>()
   const [isAdding, setIsAdding] = useState(false)
@@ -48,7 +50,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, on
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
 
-  const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }), ...(unchecked && { unchecked }) }
+  const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }), ...(unchecked && { unchecked }), ...(noPicture && { noPicture }) }
   // What was asked is in the key, so an answer that comes late never stands under another question.
   // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
   const { data, error, isFetching, isPlaceholderData, isFetchNextPageError, isRefetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
@@ -98,11 +100,12 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, on
         <SelectField label="สถานะในสาขานี้" options={statuses} value={status} onChange={(next) => filter({ status: next as Filters['status'] })} />
       </div>
       <CheckboxField label="เฉพาะที่ยังไม่ตรวจ" hint="สินค้าที่ไม่มีเภสัชกรยืนยันตามที่เป็นอยู่ตอนนี้ ตัวที่ทะเบียนยากับฉลากร่างบอกประเภทไม่ตรงกันอยู่ก่อน แล้วตามด้วยยาที่ควบคุมเข้มกว่า" checked={unchecked} onChange={(next) => filter({ unchecked: next })} />
+      <CheckboxField label="เฉพาะที่ยังไม่มีรูป" checked={noPicture} onChange={(next) => filter({ noPicture: next })} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {isSearching ? 'กำลังค้นหา…' : !rows && !error ? 'กำลังโหลด…' : rows && `แสดง ${rows.length} รายการ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>
       {!isFetchNextPageError && problem}
-      {rows?.length === 0 && !isSearching && !error && (isLikeBarcode(q) ? <BarcodeAnswer key={q} code={q} mayEdit={mayEdit} onOpen={show} /> : <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status || unchecked)} />)}
+      {rows?.length === 0 && !isSearching && !error && (isLikeBarcode(q) ? <BarcodeAnswer key={q} code={q} mayEdit={mayEdit} onOpen={show} /> : <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status || unchecked || noPicture)} />)}
       {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={columns} rows={rows} rowKey={({ id }) => `${id}`} onSelect={(key) => show(rows.find(({ id }) => `${id}` === key))} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
@@ -131,9 +134,12 @@ function Nothing({ isFiltered, mayEdit }: { isFiltered: boolean; mayEdit: boolea
 const column = columnsOf<ProductToSell>()
 const columns = column.columns([
   column.accessor('tradeName', { header: 'ชื่อ', cell: ({ row: { original } }) => (
-    <span className="block wrap-anywhere md:min-w-56">
-      {productName(original)}
-      {(original.nameTh || original.genericName) && <span className="inline-block w-full text-sm font-normal text-muted-foreground">{[original.nameTh, original.genericName].filter(Boolean).join(' · ')}</span>}
+    <span className="flex gap-3">
+      <SmallPicture source={original.pictureId ? storedFile('product_picture', original.pictureId) : undefined} />
+      <span className="block min-w-0 self-center wrap-anywhere md:min-w-56">
+        {productName(original)}
+        {(original.nameTh || original.genericName) && <span className="inline-block w-full text-sm font-normal text-muted-foreground">{[original.nameTh, original.genericName].filter(Boolean).join(' · ')}</span>}
+      </span>
     </span>
   ) }),
   column.display({ id: 'kind', header: 'ชนิด', cell: ({ row: { original } }) => <>{kindOf(original)}{original.kind === 'drug' && <span className="block text-sm text-muted-foreground">ประเภท: {legalClassOf(original, original.cannotSellBecause)}</span>}</> }),

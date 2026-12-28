@@ -24,12 +24,13 @@ export async function readable(asked: ReturnType<typeof getFile>) {
 /** For useQuery. Kept only with the other loaded data, which the gate throws away when the screen locks or somebody else comes. */
 export const storedFile = (kind: Parameters<typeof getFile>[0], id: number) => ({
   queryKey: getGetFileQueryKey(kind, id) as readonly unknown[],
-  queryFn: () => loaded(readable(getFile(kind, id, { signal: forFile() }))),
+  queryFn: ({ signal }: { signal: AbortSignal }) => loaded(readable(getFile(kind, id, { signal: AbortSignal.any([signal, forFile()]) }))),
 })
 
 type PictureProps = {
   blob: Blob
-  words: string
+  /** What it shows, for who cannot see it. Without it the picture only decorates: the words are next to it, and one that does not open is left out. */
+  words?: string
   /** False: it was said that it cannot be opened. */
   onShown?: (isShown: boolean) => void
   /** Of what is drawn. Twice the height on the page, for a sharp screen. */
@@ -46,9 +47,11 @@ export function Picture({ blob, words, onShown, height = 320, className = 'max-h
     // Inside of a function, so a browser that cannot do this at all ends in the same words.
     const open = async () => createImageBitmap(blob)
     open().then((bitmap) => {
-      const place = canvas.current
-      const pen = place?.getContext('2d')
-      if (!isOver && place && pen) {
+      try {
+        const place = canvas.current
+        if (isOver || !place) return
+        const pen = place.getContext('2d')
+        if (!pen) throw new Error('nothing to draw on') // no memory left for it
         const scale = Math.min(1, height / bitmap.height, (height * 4) / bitmap.width)
         place.width = Math.max(1, Math.round(bitmap.width * scale))
         place.height = Math.max(1, Math.round(bitmap.height * scale))
@@ -57,9 +60,10 @@ export function Picture({ blob, words, onShown, height = 320, className = 'max-h
         pen.fillRect(0, 0, place.width, place.height)
         pen.imageSmoothingQuality = 'high'
         pen.drawImage(bitmap, 0, 0, place.width, place.height)
+        onShown?.(true)
+      } finally {
+        bitmap.close()
       }
-      bitmap.close()
-      if (!isOver) onShown?.(true)
     }).catch(() => {
       if (isOver) return
       setBroken(true)
@@ -67,6 +71,6 @@ export function Picture({ blob, words, onShown, height = 320, className = 'max-h
     })
     return () => { isOver = true }
   }, [blob, onShown, height])
-  if (isBroken) return <p>เปิดรูปไม่ได้ ไฟล์อาจเสีย</p>
-  return <canvas ref={canvas} role="img" aria-label={words} className={`rounded-sm border border-border ${className}`} />
+  if (isBroken) return words && <p>เปิดรูปไม่ได้ ไฟล์อาจเสีย</p>
+  return <canvas ref={canvas} {...(words ? { role: 'img', 'aria-label': words } : { 'aria-hidden': true })} className={`rounded-sm border border-border ${className}`} />
 }
