@@ -66,8 +66,8 @@ function casesOf(raw: unknown) {
     ofTopic: (_, id) => goods[id - 1]!.drugs.topic,
   }
   return (all.bills as Raw[]).map((b) => {
-    const { name, lines, want, seller = 'เภสัชกรสมมติ', onDuty = ['เภสัชกรสมมติ'], shift = 'open', pinMinutes = 0, asksPin, seesCost = false, ceiling = 'unlimited', blocks, discount = null, receiver = 'ผู้รับยาสมมติ', buyer = null, forAnother = null, answers, approved = [], left } =
-      known(b, ['name', 'lines', 'want'], ['seller', 'onDuty', 'shift', 'pinMinutes', 'asksPin', 'seesCost', 'ceiling', 'blocks', 'discount', 'receiver', 'buyer', 'forAnother', 'answers', 'approved', 'left'])
+    const { name, lines, want, seller = 'เภสัชกรสมมติ', onDuty = ['เภสัชกรสมมติ'], shift = 'open', pinMinutes = 0, asksPin, seesCost = false, ceiling = 'unlimited', blocks, discount = null, receiver = 'ผู้รับยาสมมติ', buyer = null, forAnother = null, answers, approved = [], left, sellsTramadol } =
+      known(b, ['name', 'lines', 'want'], ['seller', 'onDuty', 'shift', 'pinMinutes', 'asksPin', 'seesCost', 'ceiling', 'blocks', 'discount', 'receiver', 'buyer', 'forAnother', 'answers', 'approved', 'left', 'sellsTramadol'])
     if ((left === undefined) !== !(approved as Raw[]).length) throw new Error('no cases')
     oneOf(['open', 'closed', 'unknown', 'off'], shift)
     if (!(lines as Raw[]).length || !(want as string[]).length) throw new Error('no cases')
@@ -81,7 +81,7 @@ function casesOf(raw: unknown) {
     const facts = {
       today, at, lots: goods.flatMap((g) => g.lots), needsShift: shift !== 'off', isShiftOpen: shift === 'open' || (shift === 'unknown' ? null : false),
       staff: hired.map((h) => h.staff), posts: hired.flatMap((h) => h.posts), onDuty: onDuty === 'unknown' ? null : (onDuty as string[]).map((n) => oneOf(people, n)),
-      sellerPinAt: at - (pinMinutes as number) * 60_000, seesCost, isOnCredit: false, codes, drugs, ceiling, blocksOverCeiling: blocks, asksPinAgain: asksPin, drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
+      sellerPinAt: at - (pinMinutes as number) * 60_000, seesCost, isOnCredit: false, sellsTramadol, codes, drugs, ceiling, blocksOverCeiling: blocks, asksPinAgain: asksPin, drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
     } as unknown as SaleFacts
     const approvals = (approved as Raw[]).map((a): Approval => {
       const { by, gates, answers: then = answers, reason } = known(a, ['by', 'gates'], ['answers', 'reason'])
@@ -133,7 +133,7 @@ test('POS-02/S26 the worst thing found is the outcome', () => {
 
 test('POS-02/S27 what has no rule yet cannot be skipped, and a bill on credit has one too', () => {
   const findings = whatStops(danger.bill, danger.facts, [])
-  expect(findings.length).toBeGreaterThan(10)
+  expect(findings.map((f) => f.gate)).toEqual([6, 7, 8, 26])
   for (const f of findings) expect(f).toMatchObject({ outcome: 'unknown', because: 'not_built', by: 'nobody', lines: [0] })
   for (const isOnCredit of [true, undefined]) expect(said(checkSale(plain.bill, { ...plain.facts, isOnCredit }))).toEqual(['not built 13'])
 })
@@ -329,7 +329,7 @@ describe('POS-02/S35 POS-02/S36 approvals', () => {
     const noTotal = line({ prices: [], overrideSatang: null }, 1)
     expect(stops(noTotal, [{ seal: checkSale(noTotal, facts).seal, staffId: pharmacist, gates: [4, 15] }]), 'there is no amount to approve').toEqual([15])
     for (const wrong of [null, {}, [null], [{ ...approval, gates: undefined }], [{ ...approval, seal: null }]]) expect(stops(bill, wrong)).toEqual([4, 15])
-    expect(whatStops(bill, facts, [{ ...approval, gates: Array.from({ length: 28 }, (_, i) => i) }]).map((f) => f.gate), 'nobody skips what is not built').toEqual([6, 7, 8, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27])
+    expect(whatStops(bill, facts, [{ ...approval, gates: Array.from({ length: 28 }, (_, i) => i) }]).map((f) => f.gate), 'nobody skips what is not built').toEqual([6, 7, 8, 26])
     const closed = { ...several.facts, onDuty: [pharmacist] }
     expect(stops(several.bill, [{ seal: checkSale(several.bill, closed).seal, staffId: pharmacist, gates: [1, 2, 4, 15] }], closed)).toEqual([2])
   })
@@ -408,7 +408,8 @@ describe('POS-02/S35 POS-02/S36 approvals', () => {
   })
   test('POS-02/S106 the drugs and the discount are lost one without the other', () => {
     for (const b of [line({ overrideSatang: 8_999 }, 1), line({ quantity: 3 }, 1), of(...bill.lines, extra)]) expect(after(bill, b)).toEqual([15])
-    for (const b of [{ ...bill, receiver: 'ผู้รับยาคนที่สองสมมติ' }, { ...bill, answers: nothingAsked }, line({ product: { ...drug!.product, legalClass: 'special' } })]) expect(after(bill, b)).toEqual([4])
+    for (const b of [{ ...bill, receiver: 'ผู้รับยาคนที่สองสมมติ' }, { ...bill, answers: nothingAsked }]) expect(after(bill, b)).toEqual([4])
+    expect(after(bill, line({ product: { ...drug!.product, legalClass: 'special' } })), 'gate 5 too').toEqual([4, 5])
     expect([after(bill, { ...bill, discount: { satang: 1 } }), after(bill, { ...bill, discountBy: elsewhere }), after(bill, line({ givenBy: elsewhere }, 1))]).toEqual([[15], [15], [15]])
   })
 
@@ -493,7 +494,7 @@ describe('what the patient was asked', () => {
     const { seal, findings } = checkSale(bill, facts)
     expect(findings.filter((f) => f.gaps)).toEqual([{ gate: 8, outcome: 'unknown', because: 'history_incomplete', by: null, lines: [1], gaps: topics.map((topic) => ({ topic, why: 'not_asked' })) }])
     expect(findings.filter(isToSee)).toEqual([])
-    const unbuilt = [6, 7, 8, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27]
+    const unbuilt = [6, 7, 8]
     for (const approvals of [[], [{ seal: seal!, staffId: assistant, gates: [6, 7, 8] }]]) expect(whatStops(bill, facts, approvals).map((f) => f.gate)).toEqual(unbuilt)
   })
 })
@@ -554,9 +555,9 @@ test('POS-02/S100 what the law asks for and what has no rules stops as before, w
     const all = Array.from({ length: 28 }, (_, i) => i)
     return whatStops(one, of, [assistant, pharmacist].map((staffId) => ({ seal: checkSale(one, of).seal!, staffId, gates: all, reason: 'เหตุผลสมมติ' }))).map((f) => f.gate)
   }
-  const unbuilt = [5, 6, 7, 8, 10, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
-  expect(gates({})).toEqual(unbuilt)
-  expect(gates({ onDuty: [] })).toEqual([3, 4, ...unbuilt])
+  const unbuilt = [6, 7, 8, 13, 26]
+  expect(gates({})).toEqual([5, ...unbuilt])
+  expect(gates({ onDuty: [] })).toEqual([3, 4, 5, ...unbuilt])
   expect(gates({}, { kind: null, legalClass: null })).toEqual([2, ...unbuilt])
   expect(whatStops(its, facts, []).map((f) => f.gate)).toContain(4)
 })

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { addProduct, newCart, removeLine, sellAs, setAnswer, setBillDiscount, setNames, setPrice, type Around, type Cart } from '@/local/cart'
 import { approversOf } from '@/local/approve'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
-import { cartOf, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
+import { byLaw, cartOf, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
 import { itemsOf } from './gate-items'
 import { GatePanel } from './gate-panel'
@@ -63,7 +63,7 @@ test('POS-02/S53 every reason in the rules has words here, and no others do', ()
   const files = import.meta.glob<string>(['/../packages/rules/src/gates/*.ts', '!/../packages/rules/src/gates/*.test.ts', '!/../packages/rules/src/gates/seal.ts'], { query: '?raw', import: 'default', eager: true })
   // Everything else in quotes there. A new one is a reason that needs words, unless it is put here.
   const others = `-0 at blocked boolean ceiling cost dangerous discount drug drugBillDiscount drugBulkPrice drugItemDiscount general herbal in_charge line lots mayDispense mayExceedDiscount nobody nothing_found
-    number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning`.split(/\s+/)
+    number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning Tramadol Warfarin`.split(/\s+/)
   const quoted = Object.values(files).flatMap((file) => [...file.replace(/^(import|export \{).*$/gm, '').matchAll(/(['"`])([\w-]+)\1/g)].map(([, , word]) => word!))
   expect(Object.keys(files).length).toBeGreaterThan(7)
   // The type of Ask in the rules names these two.
@@ -75,6 +75,16 @@ test('POS-02/S53 every gate without rules has a name', async () => {
   await open(result)
   const names = under('ตรวจไม่ได้').match(/เรื่องที่ตรวจไม่ได้: .*?ทางไปต่อ/g)!.join(' · ').split(' · ')
   expect([names.length, text()?.includes('ด่าน ')]).toEqual([result.checked.findings.filter((f) => f.because === 'not_built').length, false])
+})
+test('POS-07/S9 a specially controlled drug and tramadol say what to do, and that nobody can skip them', async () => {
+  for (const [sellsTramadol, words] of [[undefined, 'เครื่องนี้ยังขายยาที่มีทรามาดอลไม่ได้'], [false, 'ร้านนี้ตั้งไว้ว่าไม่ขายทรามาดอล']] as const) {
+    const around = shopWith({ ...byLaw, sellsTramadol })
+    const { close } = await open(checkCart(cartOf(around, [[5, 1], [6, 1], [7, 1]]), around))
+    expect(under('กั้น')).toMatch(new RegExp(`ต้องมีใบสั่งยา.*สินค้าสมมติ 5 1 ชิ้นทางไปต่อ: เอายานี้ออกจากบิลข้ามไม่ได้.*${words}สินค้าสมมติ 6 1 ชิ้นทางไปต่อ: เอายานี้ออกจากบิลข้ามไม่ได้`))
+    expect(under('เตือน')).toMatch(/ตรวจไม่ได้ว่ายานี้มีทรามาดอลหรือวาร์ฟารินหรือไม่สินค้าสมมติ 7 1 ชิ้นทางไปต่อ: ให้เภสัชกรดูตัวยาบนกล่อง.*รับทราบพร้อมการรับเงิน/)
+    expect([text()?.includes('ปลอดภัย'), button('ไปรับเงิน')]).toEqual([false, undefined])
+    await close()
+  }
 })
 test('POS-02/S53 what this page does not know is shown with its code, and still stops', async () => {
   const good = checkCart(cartOf(shopWith(), [[1, 1]]), shopWith())

@@ -83,6 +83,8 @@ export interface SaleFacts extends DutyFacts, Pick<BillToTake, 'lots'>, Pick<Bil
   /** Whether whoever sees the screen may see costs. Only true counts. */
   seesCost: boolean
   isOnCredit: boolean | undefined
+  /** The shop sells tramadol. Only true does, and false says that somebody chose not to. The set to sell with does not say it yet (issue 59). */
+  sellsTramadol?: boolean | undefined
   /** The shop wants somebody to approve a discount over the ceiling before payment. Only true does. The set to sell with does not say it yet (issue 392). */
   blocksOverCeiling?: boolean | undefined
   /** Missing: this device has no data of drugs, so no code in an answer can be checked. */
@@ -113,7 +115,7 @@ export interface Finding extends Told {
 }
 
 /** Whoever takes the money says with that button that these were seen (docs/adr/0040-block-warn-or-review-later.md). They stop nothing, and the others that do not stop may be folded. */
-export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 'warning' && by === 'seller' && (gate === 8 || because === 'allergy_unmatched')
+export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 'warning' && by === 'seller' && (gate === 8 || because === 'allergy_unmatched' || because === 'tramadol_unknown')
 
 /** by null: it is only told. */
 export const say = (outcome: Told['outcome'], because: string, by: ReleasedBy | null): Told => ({ outcome, because, by })
