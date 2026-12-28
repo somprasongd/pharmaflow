@@ -62,6 +62,8 @@ async function open(path = '/sale/bills') {
 }
 /** The server has somebody else, or this one with other rights, and the page hears of it. */
 const isNow = async (id: number, rights: string[]) => { me = { id, rights }; await act(async () => document.dispatchEvent(new Event('visibilitychange'))); await settle() }
+/** The reasons in the open bill. */
+const told = () => [...document.querySelectorAll('[role=dialog] li')].map((each) => each.textContent).filter((each) => !each.startsWith('เงินสด'))
 /** An answer that comes when the test says so. */
 function later<T>() { let come!: (its: T) => void; const promise = new Promise<T>((done) => { come = done }); return { promise, come } }
 
@@ -193,7 +195,6 @@ test('BIL-01/S160 BIL-01/S164 who may refund finds what waits, why, and the way 
 
 test('BIL-01/S164 BIL-01/S108 every reason has the words of the queue, and without the time of the sale nobody says that the lot had expired by then', async () => {
   me.rights = ['sell', 'refund']
-  const told = () => [...document.querySelectorAll('[role=dialog] li')].map((each) => each.textContent).filter((each) => !each.startsWith('เงินสด'))
   one = (id) => whole(bill(id), { reasons: [...(id === 1 ? [{ why: 'sold_at_wrong' }] : []), { why: 'expired_when_sold', line: 1 }] })
   await open('/sale/bills?bill=1')
   expect(told()[1]).toBe('รายการที่ 1: Lot ที่หยิบหมดอายุแล้วตอนบิลมาถึง ไม่ทราบว่าหมดอายุก่อนขายหรือไม่')
