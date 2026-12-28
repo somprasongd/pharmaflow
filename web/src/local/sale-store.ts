@@ -32,10 +32,10 @@ const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Sav
 
 export function saleStore({ db, inOne, watch }: Store) {
   const [rows, products, lots] = [db.table<InfoRow | TillRow | FirstRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
-  /** Only these: a bill that was not sent is in another table. carts: what is being sold (cart-store.ts). */
-  const mine = [rows, products, lots, db.table('drugs'), db.table('carts')]
+  /** Only these: a bill that was not sent is in another table. carts: what is being sold (cart-store.ts). unlock: what it is unlocked with (unlock-store.ts). */
+  const mine = [rows, products, lots, db.table('drugs'), db.table('carts'), db.table('unlock')]
   /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
-  const clearCarts = (set: SetInfo) => db.table<Here>('carts').filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete()
+  const clearOthers = (set: SetInfo) => Promise.all(['carts', 'unlock'].map((its) => db.table<Here>(its).filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete()))
   const bills = db.table<KeptBill, string>('bills')
   const origin = originTables(db)
   const withBills = [...mine, bills, origin.server]
@@ -118,7 +118,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         await lots.bulkAdd(set.lots)
         await noteInfo(set, set.serverTime)
         await noteServer(origin, set, kept?.epoch, asked.outs)
-        await clearCarts(set)
+        await clearOthers(set)
         await settle(asked, set)
         return { is: 'saved' }
       })
@@ -142,7 +142,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         await lots.bulkPut(its.lots)
         await noteInfo(set, is.wholeAt)
         await noteServer(origin, its, kept.epoch, asked.outs)
-        await clearCarts(its)
+        await clearOthers(its)
         await settle(asked, its)
         return { is: 'saved' }
       })

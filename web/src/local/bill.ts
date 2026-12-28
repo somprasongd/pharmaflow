@@ -119,8 +119,8 @@ export function isBill(x: unknown): x is KeptBill {
   return typeof x.id === 'string' && tillIn(x) !== null && isWhole(x.seq, 1) && readNumber(x.no) !== null && no === x.no && (states as readonly unknown[]).includes(x.state) && isTook(x.took) && isWhole(total, 0) && Array.isArray(lines) && lines.length > 0 && lines.every(isObject)
 }
 
-/** The number that was given last in a series, such as A2. period: the Buddhist year and the month, or '' when none was given yet. n begins
- *  anew with each, seq never does. */
+/** The number that was given last in a series, such as A2. period: the Buddhist year and the month, or '' when no bill has one yet. n begins
+ *  anew with each, seq never does. Unlocking and locking without the server take a seq too, and no n. */
 export interface LastNumber { series: string; seq: number; period: string; n: number }
 /** A clock that went back does not bring back a month: its numbers would come twice, or before the last one. */
 export function nextNumber({ series, seq, period, n }: LastNumber, at: number): LastNumber {
@@ -138,4 +138,4 @@ export function readNumber(no: unknown): Omit<LastNumber, 'seq'> | null {
 /** The code of the device that a series is of. Null: it is no series. */
 export const codeOf = (series: unknown) => (typeof series === 'string' && new RegExp(`^${name}$`).exec(series)?.[1]) || null
 export const isLastNumber = (x: unknown): x is LastNumber =>
-  isObject(x) && codeOf(x.series) !== null && isWhole(x.seq, 0) && isWhole(x.n, 0) && (x.seq === 0 ? x.period === '' && x.n === 0 : x.n > 0 && typeof x.period === 'string' && /^\d{4}-\d\d$/.test(x.period))
+  isObject(x) && codeOf(x.series) !== null && isWhole(x.seq, 0) && isWhole(x.n, 0) && (x.n === 0 ? x.period === '' : x.seq >= x.n && typeof x.period === 'string' && /^\d{4}-\d\d$/.test(x.period))
