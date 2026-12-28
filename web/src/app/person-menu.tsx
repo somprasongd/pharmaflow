@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { navigate } from './location'
 
 /** Who is there, their PIN, the state of the system, and the way out. The last two buttons lock: the next person starts at the list of names. */
-export function PersonMenu({ me, onLock }: { me: Me; onLock: () => void }) {
+export function PersonMenu({ me, without, onLock }: { me: Me; /** What is needed first for what only the server can do. */ without?: string | undefined; onLock: () => void }) {
   const [open, setOpen] = useState(false)
   const [isChanging, setChanging] = useState(false)
   const [isChanged, setChanged] = useState(false)
@@ -26,12 +26,12 @@ export function PersonMenu({ me, onLock }: { me: Me; onLock: () => void }) {
             <IconButton label="ปิด" onClick={() => setOpen(false)}><X className="size-5" /></IconButton>
           </DialogHeader>
           <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">
-            <DialogDescription className="text-muted-foreground">{isChanged && <strong className="block text-foreground">เปลี่ยน PIN แล้ว</strong>}{roleNames.filter(([role]) => me.roles.includes(role)).map(([, name]) => name).join(', ')}<br />เครื่อง {me.deviceCode} · {me.device} · {me.shop}</DialogDescription>
-            <Button variant="outline" onClick={() => { setChanged(false); setOpen(false); setChanging(true) }}><KeyRound className="size-5" />เปลี่ยน PIN</Button>
+            <DialogDescription className="text-muted-foreground">{isChanged && <strong className="block text-foreground">เปลี่ยน PIN แล้ว</strong>}{roleNames.filter(([role]) => me.roles.includes(role)).map(([, name]) => name).join(', ')}<br />{[`เครื่อง ${me.deviceCode}`, me.device, me.shop].filter(Boolean).join(' · ')}</DialogDescription>
+            {without ? <p className="text-md">เปลี่ยน PIN และตั้งค่าได้เมื่อ{without}</p> : <Button variant="outline" onClick={() => { setChanged(false); setOpen(false); setChanging(true) }}><KeyRound className="size-5" />เปลี่ยน PIN</Button>}
             <Button variant="outline" onClick={onLock}><Users className="size-5" />สลับคน</Button>
             <Button variant="outline" onClick={onLock}><Lock className="size-5" />Lock จอ</Button>
             <Button variant="outline" onClick={() => { isLeaving.current = true; setOpen(false); navigate('/settings/system') }}><Activity className="size-5" />สถานะระบบ</Button>
-            <div className="border-t border-border pt-3"><ColorModeForm /></div>
+            {!without && <div className="border-t border-border pt-3"><ColorModeForm /></div>}
           </div>
         </DialogContent>
       </Dialog>

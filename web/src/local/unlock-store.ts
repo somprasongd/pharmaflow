@@ -1,4 +1,5 @@
 import type { OfflineUnlock } from '@/api/api.gen.schemas'
+import { codeOf } from './bill'
 import { inOrder } from './bill-store'
 import { elapsing, thaiDay } from './clock'
 import { dropSeals, eventsOf, type EventRow } from './event'
@@ -6,6 +7,7 @@ import { hasToGo } from './forget'
 import { newKey } from './new-key'
 import { isSameHere, originOf, originTables, type Here } from './origin'
 import { mayBePin, sealPin } from './pin'
+import { formKey, type SetInfo } from './sale-data'
 import type { TillRow } from './sale-store'
 import { dropSeries, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
 import type { Failed, Store } from './store'
@@ -32,8 +34,8 @@ interface OnlineRow extends Here { key: string; online: number }
 
 /** no_data: nothing of this device is here, or nobody knows whose it is now. */
 type Shut = { is: 'no_data' | 'expired' | 'no_role' | 'no_pin' | 'go_online' } | { is: 'cannot'; because: Failed['because'] | 'crypto' }
-/** What a screen may say of the events. waiting: how many go to the server. notKept: how many of those it did not keep. lost: which can never go. goOnline: whose PIN did not fit. */
-export interface Unsent { waiting: number; notKept: number; lost: Pick<EventRow, 'staffId' | 'at' | 'series' | 'seq'>[]; goOnline: number[] }
+/** What a screen may say of the events. waiting: how many go to the server. notKept: how many of those it did not keep. lost: which can never go, and isElsewhere: not known to be of this very device, so its staffId may be somebody else here. goOnline: whose PIN did not fit. */
+export interface Unsent { waiting: number; notKept: number; lost: (Pick<EventRow, 'staffId' | 'at' | 'series' | 'seq'> & { isElsewhere?: true })[]; goOnline: number[] }
 /** Whoever has the screen now, with what they may do today. */
 export type Now = { is: 'open'; person: Person } | Shut
 /** Only open unlocks. left: how many tries before a pause. until: by the clock of this device, as it is now. */
@@ -43,6 +45,8 @@ const orCannot = <T extends { is: string }>(its: T | Failed) => ('because' in it
 const hereOf = ({ shopId, deviceId, installation, deviceAddedAt }: Here): Here => ({ shopId, deviceId, installation, deviceAddedAt })
 const keyOf = (staffId: number) => `person ${staffId}`
 const onlineKey = (staffId: number) => `online ${staffId}`
+/** Another installation may have somebody else with that number. One that does not say whose it is counts. */
+const isMarkOf = (row: OnlineRow, here: Here) => !('shopId' in row) || isSameHere(row, here)
 /** Of these the server has what it wants, and none but the second one changes anything here. */
 const isTaken = (result: unknown) => ['ok', 'enter_pin', 'cannot_check', 'later', 'kept'].includes(result as string)
 /** Of the page: a store that it opens later knows as well how long something has been. */
@@ -83,7 +87,8 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
     if (!its) return { is: 'no_role' as const }
     const { pinCheck, ...person } = its
     if (!pinCheck) return { is: 'no_pin' as const }
-    if (await rows.get(onlineKey(staffId))) return { is: 'go_online' as const }
+    const mark = await (rows.get(onlineKey(staffId)) as PromiseLike<OnlineRow | undefined>)
+    if (mark && isMarkOf(mark, here)) return { is: 'go_online' as const }
     if (got !== undefined && got !== row.got) return { is: 'changed' as const }
     return { is: 'open' as const, person, pinCheck, key: set.key, got: row.got, here: hereOf(here) }
   }
@@ -206,11 +211,11 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
 
     /** Who could unlock it without the server now, and nothing of their PIN. */
     people: () => inOne('r', all, async (): Promise<{ is: 'people'; people: Pick<Person, 'id' | 'name' | 'roles'>[] } | { is: 'no_data' | 'expired' }> => {
-      const [here, row, others] = [await whose(), await setRow(), await rows.toCollection().primaryKeys()]
+      const [here, row, others] = [await whose(), await setRow(), (await rows.toArray()).flatMap((r) => ('online' in r ? [r] : []))]
       if (!here || !row || !isSameHere(row, here)) return { is: 'no_data' }
       const at = Date.parse(row.set.issuedAt) + row.gone + since(row.clock).most
       if (at >= Date.parse(row.set.expiresAt)) return { is: 'expired' }
-      return { is: 'people', people: row.set.people.flatMap(({ id }) => { const its = personOn(thaiDay(at), row.set, id); return its?.pinCheck && !others.includes(onlineKey(id)) ? [{ id, name: its.name, roles: its.roles }] : [] }) }
+      return { is: 'people', people: row.set.people.flatMap(({ id }) => { const its = personOn(thaiDay(at), row.set, id); return its?.pinCheck && !others.some((r) => r.online === id && isMarkOf(r, here)) ? [{ id, name: its.name, roles: its.roles }] : [] }) }
     }),
 
     /** What the server did not get yet of this very device, in the order in which it happened. */
@@ -224,7 +229,8 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
       for (const [i, { id }] of sent.entries()) {
         const [e, is] = [await events.get(id), results[i]]
         if (!e) continue // another tab had an answer
-        if (is === 'enter_pin' && e.staffId !== null && !e.isProven) await rows.put({ ...hereOf(e), key: onlineKey(e.staffId), online: e.staffId })
+        // Whoever unlocked with the server since may have another PIN than the data here knows.
+        if (is === 'enter_pin' && e.staffId !== null) await (e.isProven ? order() : rows.put({ ...hereOf(e), key: onlineKey(e.staffId), online: e.staffId }))
         if (isTaken(is)) { await events.delete(id); continue }
         if (is === 'not_kept' && !e.isNotKept) await events.update(id, { isNotKept: true })
         left.push(id)
@@ -233,13 +239,20 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
     }),
     /** This device was revoked, so no server takes any of its events any more. */
     giveUp: (its: Here) => inOne('rw', [events], () => dropSeals(db, (e) => isSameHere(e, its))),
-    unsent: () => inOne('r', [rows, events], async (): Promise<Unsent> => {
-      const [its, others] = [await events.toArray(), await rows.toArray()]
+    unsent: () => inOne('r', all, async (): Promise<Unsent> => {
+      const [here, its, others] = [await whose(), await events.toArray(), await rows.toArray()]
       const [go, lost] = [its.filter((e) => e.text !== undefined), its.filter((e) => e.text === undefined)]
       return {
         waiting: go.length, notKept: go.filter((e) => e.isNotKept).length,
-        lost: lost.toSorted(inOrder).map(({ staffId, at, series, seq }) => ({ staffId, at, series, seq })), goOnline: others.flatMap((r) => ('online' in r ? [r.online] : [])),
+        lost: lost.toSorted(inOrder).map((e) => ({ staffId: e.staffId, at: e.at, series: e.series, seq: e.seq, ...(here && isSameHere(e, here) ? {} : { isElsewhere: true as const }) })),
+        goOnline: others.flatMap((r) => ('online' in r && here && isMarkOf(r, here) ? [r.online] : [])),
       }
+    }),
+    /** What the page to sell on has to know of this device, when no server says it. */
+    till: () => inOne('rw', all, async () => {
+      const here = await whose()
+      const [last, info] = here ? [await lastNumberOf(numbers, here), await (sale.get(formKey) as PromiseLike<unknown> as PromiseLike<SetInfo | undefined>)] : [null, undefined]
+      return here && last ? { shopId: here.shopId, deviceCode: codeOf(last.series)!, shop: info?.shop.name ?? '' } : null
     }),
     /** Whenever events may go, or say something else. */
     watchEvents: (tell: () => void) => watch(['events', 'unlock', 'sale', 'server'], tell),

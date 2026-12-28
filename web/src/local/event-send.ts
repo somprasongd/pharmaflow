@@ -32,18 +32,18 @@ export function keepSendingEvents({ opened = openStore(), within = patience }: {
   const store = unlockStore(opened)
   const stopped = new AbortController()
   const { signal } = stopped
-  /** Those that the server did not want wait until the next rest is over. */
-  const resting = new Set<string>()
+  /** Those that the server did not want, each until its own rest is over. */
+  const resting = new Map<string, ReturnType<typeof setTimeout>>()
   /** How often one failed that went alone. The others go first, so that no number of bad ones hides a good one. */
   const failed = new Map<string, number>()
   let [atOnce, failures] = [most, 0]
 
-  /** All that can go now. False: try again later. */
-  async function round(): Promise<boolean> {
+  /** All that can go now. False: try again later. old: this page is, and a newer one can do it. */
+  async function round(): Promise<boolean | 'old'> {
     for (;;) {
       const its = await store.toSend()
       if (signal.aborted) return true
-      if ('is' in its) return its.because === 'newer_page'
+      if ('is' in its) return its.because === 'newer_page' && 'old'
       const [ready, times] = [its.filter(({ id }) => !resting.has(id)), ({ id }: ToSend[number]) => failed.get(id) ?? 0]
       const fewest = Math.min(...ready.map(times))
       const some = ready.filter((e) => times(e) === fewest).slice(0, atOnce)
@@ -56,7 +56,7 @@ export function keepSendingEvents({ opened = openStore(), within = patience }: {
         else failed.set(some[0]!.id, fewest + 1)
       }
       if (typeof left === 'string') return false
-      for (const id of left) resting.add(id)
+      for (const id of left) resting.set(id, setTimeout(() => { resting.delete(id); void turn() }, rest))
       ;[atOnce, failures] = [most, 0]
     }
   }
@@ -71,7 +71,9 @@ export function keepSendingEvents({ opened = openStore(), within = patience }: {
     try {
       while (isWanted && !signal.aborted) {
         ;[isWanted, isBack] = [false, false]
-        if (await round()) continue
+        const is = await round()
+        if (is === 'old') return stop()
+        if (is) continue
         if (isBack) { isWanted = true; continue }
         timer = setTimeout(() => { timer = undefined; void turn() }, Math.min(first * 2 ** failures++, longest))
         return
@@ -84,12 +86,13 @@ export function keepSendingEvents({ opened = openStore(), within = patience }: {
     stopWatching = store.watchEvents(() => void turn())
     addEventListener('online', () => { clearTimeout(timer); timer = undefined; isBack = true; void turn() }, { signal })
   }
-  const waking = setInterval(() => { resting.clear(); void turn() }, rest)
+  /** The lock goes too, or an old tab would keep a new one from sending. */
+  function stop() { stopped.abort(); clearTimeout(timer); for (const its of resting.values()) clearTimeout(its); stopWatching?.(); opened.db.close() }
   // Without HTTPS there is none. Then two tabs may send the same event, and the server gives both the same answer.
   const { locks } = navigator as { locks?: LockManager }
   if (!locks) begin()
   else locks.request(lock, { signal }, () => { begin(); return new Promise<void>((done) => signal.addEventListener('abort', () => done())) }).catch(() => { /* It was stopped before its turn. */ })
-  return () => { stopped.abort(); clearTimeout(timer); clearInterval(waking); stopWatching?.(); opened.db.close() }
+  return stop
 }
 
 /** Once, before this browser leaves the shop account: nothing of it can go after that. It always ends in time, and nobody has to know how. */
