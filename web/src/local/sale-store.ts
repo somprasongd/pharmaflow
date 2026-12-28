@@ -1,4 +1,5 @@
 import { soldFrom, type KeptBill } from './bill'
+import { forgetTime } from './clock'
 import { drugStore } from './drug-store'
 import { formKey, readChange, readSent, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
 import type { Failed, Store } from './store'
@@ -16,23 +17,26 @@ type Lot = SaleSet['lots'][number]
  *  the serverTime of the last set that came whole. A page from before 28 Dec 2026 keeps neither, and then the next one comes whole. */
 type InfoRow = SetInfo & { key: typeof formKey; products: number; lots: number; mark?: number; wholeAt?: number }
 export type TillRow = Till & { key: 'till' }
+/** Only while this browser is no device yet: whoever asks then has nothing else to tell by that all was cleared since. */
+interface FirstRow { key: 'first'; mark: number }
 type Point = Pick<InfoRow, 'epoch' | 'position' | 'serverTime' | 'mark'>
 /** What was here when the server was asked. sent: bills that it had by then, so what it answers is without what they took. products: what to
  *  ask with for only what changed, as the server gave it. Null: there is no whole set here. sinceWhole: how long after the last whole one,
- *  by the clock of the server, this is from. NaN: not known. */
-export interface Asked { till: Till | null; point: Point | null; sent: readonly string[]; products: Pick<ProductInShop, 'id' | 'fingerprint'>[] | null; sinceWhole: number }
+ *  by the clock of the server, this is from. NaN: not known. first: when till is null, what is gone after everything was cleared. */
+export interface Asked { till: Till | null; first?: number | null; point: Point | null; sent: readonly string[]; products: Pick<ProductInShop, 'id' | 'fingerprint'>[] | null; sinceWhole: number }
 
 export const isSame = (a: Till | undefined | null, b: Till | undefined | null) => a?.shopId === b?.shopId && a?.deviceId === b?.deviceId
 const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime && a.mark === b.mark
 const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Saved => ({ is: 'refused', because })
 
 export function saleStore({ db, inOne, watch }: Store) {
-  const [rows, products, lots] = [db.table<InfoRow | TillRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
+  const [rows, products, lots] = [db.table<InfoRow | TillRow | FirstRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
   /** Only these: a bill that was not sent is in another table. */
   const mine = [rows, products, lots, db.table('drugs')]
   const bills = db.table<KeptBill, string>('bills')
   const till = () => rows.get('till') as Promise<TillRow | undefined>
   const info = () => rows.get(formKey) as Promise<InfoRow | undefined>
+  const first = async () => ((await rows.get('first')) as FirstRow | undefined)?.mark ?? null
   const clear = () => Promise.all(mine.map((each) => each.clear()))
   const noteInfo = ({ shopId, deviceId, epoch, position, serverTime, settings, shop, products: { length: ofProducts }, lots: { length: ofLots } }: SaleSet, wholeAt: number | undefined) =>
     rows.put({ key: formKey, shopId, deviceId, epoch, position, serverTime, settings, shop, products: ofProducts, lots: ofLots, mark: Math.random(), wholeAt })
@@ -46,13 +50,16 @@ export function saleStore({ db, inOne, watch }: Store) {
     return is.products === itsProducts.length && is.lots === itsLots.length ? { ...rest, products: itsProducts, lots: itsLots } : 'broken'
   }
 
-  /** Whose browser this is now. For another shop or device, or null as when it was revoked, the data goes, and what still comes for
-   *  the one before is not kept. was: whose it was when the server was asked. Nothing is done when that is not so any more. */
-  const belongTo = (who: Till | null, was?: Till | null) => inOne('rw', mine, async (): Promise<Saved> => {
+  /** Whose browser this is now. For another shop or device, or null as when it was revoked, the data goes, and the time with it, and what
+   *  still comes for the one before is not kept. was: whose it was when the server was asked, and first is of then too (Asked). Nothing is done
+   *  when that is not so any more. isOwed: whether it still has to be done, asked when it is its turn. */
+  const belongTo = (who: Till | null, was?: Till | null, { first: before, isOwed }: { first?: number | null | undefined; isOwed?: () => boolean } = {}) => inOne('rw', mine, async (): Promise<Saved> => {
     const now = await till()
-    if (isSame(now, who)) return { is: 'saved' }
+    if ((now && isSame(now, who)) || isOwed?.() === false) return { is: 'saved' }
     if (was !== undefined && !isSame(now, was)) return refused('other_till')
+    if (!now && before !== undefined && before !== (await first())) return refused('other_till')
     await clear()
+    if (now || !who) forgetTime()
     if (who) await rows.put({ key: 'till', shopId: who.shopId, deviceId: who.deviceId })
     return { is: 'saved' }
   })
@@ -63,10 +70,26 @@ export function saleStore({ db, inOne, watch }: Store) {
     belongTo,
 
     /** Before the server is asked. */
-    asking: () => inOne('r', [...mine, bills], async (): Promise<Asked> => {
-      const [whose = null, kept = null, sent, its, ofLots] = await Promise.all([till(), info(), bills.where('state').equals('sent').primaryKeys(), products.toArray(), lots.count()])
-      const isWhole = kept?.products === its.length && kept.lots === ofLots
-      return { till: whose, point: kept, sent, products: isWhole ? its.map(({ id, fingerprint }) => ({ id, fingerprint })) : null, sinceWhole: kept ? kept.serverTime - (kept.wholeAt ?? NaN) : NaN }
+    async asking(): Promise<Asked | Failed> {
+      const asked = await inOne('r', [...mine, bills], async (): Promise<Asked> => {
+        const [whose = null, kept = null, sent, its, ofLots] = await Promise.all([till(), info(), bills.where('state').equals('sent').primaryKeys(), products.toArray(), lots.count()])
+        const isWhole = kept?.products === its.length && kept.lots === ofLots
+        return { till: whose, point: kept, sent, products: isWhole ? its.map(({ id, fingerprint }) => ({ id, fingerprint })) : null, sinceWhole: kept ? kept.serverTime - (kept.wholeAt ?? NaN) : NaN }
+      })
+      if ('is' in asked || asked.till) return asked
+      // One for all tabs that ask now.
+      const mark = await inOne('rw', [rows], async () => {
+        const before = await first()
+        if (before === null && !(await till())) await rows.put({ key: 'first', mark: Math.random() })
+        return first()
+      })
+      return typeof mark === 'object' && mark ? mark : { ...asked, first: mark }
+    },
+
+    /** Whose browser this is, null when nobody's, and whether it has anything to sell with. */
+    whose: () => inOne('r', mine, async (): Promise<{ till: Till | null; isEmpty: boolean }> => {
+      const [its = null, ...counts] = await Promise.all([till(), rows.where('key').noneOf(['till', 'first']).count(), ...mine.slice(1).map((each) => each.count())])
+      return { till: its, isEmpty: counts.every((count) => !count) }
     }),
 
     /** sent: what the server answered, as it came. It says whose browser this is, too. */
@@ -74,7 +97,7 @@ export function saleStore({ db, inOne, watch }: Store) {
       const { data: set, wrong } = readSent(sent)
       if (!set) return { is: 'refused', because: 'wrong', wrong }
       // By itself, so that what is there of another shop goes even when there is no room for this.
-      const belongs = await belongTo(set, asked.till)
+      const belongs = await belongTo(set, asked.till, { first: asked.first })
       if (belongs.is !== 'saved') return belongs
       return inOne('rw', [...mine, bills], async (): Promise<Saved> => {
         if (!isSame(await till(), set)) return refused('other_till')

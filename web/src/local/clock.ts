@@ -22,19 +22,31 @@ function readKept(text: string | null): Kept | null {
   return isRight ? (kept as unknown as Kept) : null
 }
 
+/** Nothing is known. Another turn each time that it begins, or one from before it was forgotten would look the same. */
+const anew = (): Kept => ({ server: 0, turn: Math.floor(Math.random() * 1e12), off: 0, used: 0, floor: 0, ahead: 0 })
+/** When what is kept to sell with goes. A page that is open sees that it is not there any more, and lets go of its own too. */
+export const forgetTime = () => { try { localStorage.removeItem(key) } catch { /* Nothing is kept then. */ } }
+
 /** One for each page. All tabs share what is kept. ticks: goes on evenly while the page is open, whatever somebody sets. */
 export function saleClock({ keep, device = Date.now, ticks = () => performance.now() }: { keep?: Pick<Storage, 'getItem' | 'setItem'>; device?: () => number; ticks?: () => number } = {}) {
-  let mine: Kept = { server: 0, turn: 0, off: 0, used: 0, floor: 0, ahead: 0 }
+  let mine = anew()
+  /** Something was there, so when there is nothing it was forgotten. */
+  let isKept = false
   let last = { turn: -1, at: 0, tick: 0 }
   /** The latest time that this page knows the server said, and how far it went back from there. */
   let [latest, back] = [0, 0]
   // A browser may refuse to keep anything. Then this tab looks after itself.
   const read = () => {
-    try { return readKept((keep ?? localStorage).getItem(key)) ?? mine } catch { return mine }
+    try {
+      const text = (keep ?? localStorage).getItem(key)
+      if (text === null && isKept) [mine, last, latest, back] = [anew(), { turn: -1, at: 0, tick: 0 }, 0, 0]
+      isKept = text !== null
+      return readKept(text) ?? mine
+    } catch { return mine }
   }
   const write = (next: Kept) => {
     mine = next
-    try { (keep ?? localStorage).setItem(key, JSON.stringify(next)) } catch { /* See above. */ }
+    try { (keep ?? localStorage).setItem(key, JSON.stringify(next)); isKept = true } catch { /* See above. */ }
   }
 
   function reckon() {
@@ -91,6 +103,6 @@ export function saleClock({ keep, device = Date.now, ticks = () => performance.n
     return kept.server && since >= 0 && off()?.is !== 'unsure' ? since : null
   }
   /** How far the time of the server went back while this page was open, or since the page before. Until it is past it again. */
-  const wentBack = () => (back > limit ? back : null)
+  const wentBack = () => { read(); return back > limit ? back : null }
   return { now, peek, hear, off, bothSaid, silence, wentBack }
 }

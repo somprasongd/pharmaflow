@@ -92,6 +92,9 @@ const neverLoaded = [
   // React and Base UI write these in an error, for a developer who wants to read more.
   'https://react.dev/errors/',
   'https://base-ui.com/production-error',
+  // Dexie writes these in an error too: that the browser has no IndexedDB, and that a transaction ended too early.
+  'https://tinyurl.com/y2uuvskb',
+  'http://bit.ly/2kdckMn',
 ]
 /** Every text in the code. A name such as wS, which the build made up, is not one, and a comment loads nothing. */
 function textsOf(node: unknown): string[] {

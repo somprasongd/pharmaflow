@@ -1,7 +1,8 @@
 import type { Problem } from '@/api/api.gen.schemas'
 import { getDrugSet, getSaleSet, getSaleSetChanges } from '@/api/sale'
 import type { SavedDrugs } from './drug-store'
-import { tillIn, timed, type SaleSet, type Till } from './sale-data'
+import { forgetter, owed, readMark } from './forget'
+import { tillIn, timed, type SaleSet } from './sale-data'
 import { isSame, type Saved, type saleStore } from './sale-store'
 import type { Failed } from './store'
 
@@ -22,14 +23,6 @@ const mostKept = 20_000
 const apart = 60_000
 /** For one answer, all of it, also over a slow net. */
 const patience = 3 * 60_000
-/** Set until the data of a device that this browser is not any more is gone. No tab sells from it, also when the page is loaded again. */
-const owed = 'pharmaflow-sale-forget'
-/** gone: whose data has to go. Null: nobody knows, so all of it but that of but. */
-interface Mark { gone: Till | null; but: Till | null }
-const all = JSON.stringify({ gone: null, but: null } satisfies Mark)
-function readMark(text: string): Mark {
-  try { const { gone, but } = JSON.parse(text) as Record<string, unknown>; return { gone: tillIn(gone), but: tillIn(but) } } catch { return { gone: null, but: null } }
-}
 
 /** no_answer: nothing came, or not in time. busy: the server is answering this device already, as for another tab. server_error: it said that
  *  something is wrong with it, or what came is not from this program. */
@@ -62,15 +55,7 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
   let held: Held = { set: null, store: null, pull: null, isLasting: null }
   const say = (more: Partial<Held>) => { if (!signal.aborted) tell((held = { ...held, ...more })) }
 
-  // A browser may refuse to keep the mark. Then this tab looks after itself.
-  let mine: string | null = null
-  const marked = () => { try { return localStorage.getItem(owed) ?? mine } catch { return mine } }
-  function isBarred(its: Till) {
-    const text = marked()
-    if (text === null) return false
-    const { gone, but } = readMark(text)
-    return gone ? isSame(its, gone) : !but || !isSame(its, but)
-  }
+  const { marked, isBarred, forget: clear } = forgetter(store, () => { if (held.set && isBarred(held.set)) drop() })
 
   let reads = 0
   const drop = () => { reads++; say({ set: null }) }
@@ -90,20 +75,8 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     else say({ set: kept.is === 'ready' && !isBarred(kept) ? { ...kept, drugs } : null, store: kept.is === 'other' ? { is: 'other' } : null })
   }
 
-  /** Only what sale-store.ts has: never a bill. */
-  async function forget(given: string) {
-    // Two that differ: nobody knows any more whose it is.
-    const text = (marked() ?? given) === given ? given : all
-    mine = text
-    try { localStorage.setItem(owed, text) } catch { /* See above. */ }
-    if (held.set && isBarred(held.set)) drop()
-    const { gone, but } = readMark(text)
-    const done = await store.belongTo(but, gone ?? undefined)
-    if (done.is !== 'failed') {
-      mine = null
-      // Not what another tab marked since.
-      try { if (localStorage.getItem(owed) === text) localStorage.removeItem(owed) } catch { /* See above. */ }
-    }
+  async function forget(given: Parameters<typeof clear>[0]) {
+    const done = await clear(given)
     void look()
     return done
   }
@@ -143,11 +116,12 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     // Whose browser this is counts by itself, whatever else is wrong with the answer or the store. What was here when the server
     // was asked is older than the answer. What came since may not be.
     const now = isRevoked ? null : tillIn(answer.data)
-    if (now) hear?.((timed({ serverTime: (answer.data as unknown as SaleSet).serverTime }) as { serverTime: number }).serverTime)
     if (now || isRevoked) {
       if (before && !isSame(before, now) && isSame(held.set, before)) drop()
       const isOther = isUnknown ? !before || !isSame(before, now) : asked.till !== null && !isSame(asked.till, now)
-      const done = isOther ? await forget(JSON.stringify({ gone: isUnknown ? null : tillIn(asked.till), but: now } satisfies Mark)) : isRevoked ? await store.belongTo(null, null) : null
+      const done = isOther ? await forget({ gone: isUnknown ? null : asked.till, but: now }) : isRevoked ? await store.belongTo(null, null) : null
+      // After that, as the time goes with what is cleared.
+      if (now && !signal.aborted) hear?.((timed({ serverTime: (answer.data as unknown as SaleSet).serverTime }) as { serverTime: number }).serverTime)
       if (isRevoked) {
         // Somebody signed in as another device since.
         if (done?.is === 'refused') return isAgain ? say({ pull: done }) : pull({ isAgain: true })
@@ -215,7 +189,8 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
   addEventListener('online', back, { signal })
   addEventListener('storage', ({ key, newValue }) => {
     if (key !== owed) return
-    if (newValue === null) { mine = null; void look() } else if (held.set && isBarred(held.set)) drop()
+    if (newValue === null) void look()
+    else if (held.set && isBarred(held.set)) drop()
   }, { signal })
   void Promise.resolve(navigator.storage?.persist?.()).then((is = false) => say({ isLasting: is }), () => say({ isLasting: false }))
   return () => { stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching() }

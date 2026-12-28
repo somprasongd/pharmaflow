@@ -1,5 +1,6 @@
 import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { useState } from 'react'
+import { Gate } from '@/app/gate'
 import { SalePage } from '@/features/sale/sale-page'
 import { TillPage } from '@/features/sale/till-page'
 import type { SaleInput, ToPay } from '@/features/sale/use-sale'
@@ -91,5 +92,6 @@ export function SaleSample({ count }: { count: number }) {
   )
 }
 
-/** /samples.html?till=1: from the server that make dev has, for whoever signed in there to shop 1 as device A, and from what is kept of it. The people are made up. */
-export const TillSample = ({ shopId }: { shopId: number }) => <main className="h-dvh"><TillPage shopId={shopId} deviceCode="A" person={people[0]!} billId="demo-bill" staffName={staffName} /></main>
+/** /samples.html?till: from the server that make dev has, as the shop and the device that this browser signed in as, and from what is kept of
+ *  it. The people are made up. */
+export const TillSample = () => <main className="h-dvh"><Gate>{(me) => <div className="h-dvh"><TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={people[0]!} billId="demo-bill" staffName={staffName} /></div>}</Gate></main>

@@ -154,3 +154,15 @@ test('OFF-01/S60 a server whose time goes back by more than five minutes is told
   later.hear(noon - day)
   expect(later.wentBack()).toBe(day + minute)
 })
+
+test('OFF-01/S136 a time that was forgotten is gone in every page, which does not put it back, and the next one of the server counts', () => {
+  const b = browser(noon + 300 * day)
+  const [clock, other] = [b.open(), b.open()]
+  for (const each of [clock, other]) { each.hear(noon); each.now() }
+  b.kept.clear()
+  b.device = noon + day
+  expect([clock.off(), other.silence(), other.now().at, clock.now().at]).toEqual([null, null, noon + day, noon + day])
+  b.kept.clear()
+  clock.hear(noon + day)
+  expect([other.now().at, other.wentBack(), clock.wentBack()]).toEqual([noon + day, null, null])
+})

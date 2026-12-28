@@ -7,6 +7,9 @@ export const lastUse = 'pharmaflow-last-use'
 
 /** Written when somebody unlocked, or the device signed in or out. The other tabs ask the server again. */
 export const changed = 'pharmaflow-who-changed'
+/** Somebody is leaving the shop account: when that was sent, or 'lost' when no answer came. Until the server says whether this browser is still a
+ *  device of the shop, also when the page is loaded again meanwhile. */
+export const leaving = 'pharmaflow-leaving'
 /** Of this tab only: whose PIN got no answer, until it is known who is there. */
 export const unsure = 'pharmaflow-pin-unsure'
 
