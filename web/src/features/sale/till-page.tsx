@@ -106,11 +106,11 @@ function useReload(lines: number, bills: OpenBills) {
 }
 
 const lostBill = 'บิลที่ขายค้างอยู่เริ่มใหม่'
-type TillPageProps = Pick<SalePageProps, 'person' | 'staffName' | 'bills'> & {
+type TillPageProps = Pick<SalePageProps, 'person' | 'staffName' | 'bills' | 'checkPin' | 'pins'> & {
   /** Of whoever is signed in, as GET /api/me says both. */
   shopId: number; deviceCode: string
   day?: Day
-  /** Of whom this device knows what they may do. Nothing is known of anybody else. */
+  /** Of whom this device knows what they may do, by today. Nothing is known of anybody else. */
   staff?: Staff
   /** Whoever is here may change the settings of the shop. */
   mayManageShop?: boolean

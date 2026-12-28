@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import pins from '../../../test/cases/sealed-pin.json'
 import file from '../../../test/cases/sent-bill.json'
 import { settled, until } from '@/ui/testing'
+import type { Proof } from './approval'
 import { between, first, forApproval, keepSending, look, rest } from './bill-send'
 import { billStore, type Queue } from './bill-store'
 import { addProduct, newCart } from './cart'
@@ -84,7 +85,7 @@ function tab() {
   stops.push(() => opened.db.close())
   const pull = async (more = {}) => expect(await sale.take(set(more), (await sale.asking()) as Asked)).toEqual({ is: 'saved' })
   const number = async (its = 'A', who = here) => { const me = { shopId: who.shopId, code: its.charAt(0) }; expect(await series.take({ ...who, series: its, isLast: true }, (await series.asking(me)) as AskedSeries, me)).toMatchObject({ is: 'taken' }) }
-  async function sell(n: number, proof?: { event: string; content: string }) {
+  async function sell(n: number, proof?: Proof) {
     const its = await sale.read({ shopId: here.shopId })
     if (its.is !== 'ready') throw new Error(its.is)
     const around = { ...onDay(its, '2026-12-01'), at: noon, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: noon }, isShiftOpen: true, staff: [], onDuty: [], posts: [], isOnCredit: false }
@@ -924,6 +925,35 @@ test('OFF-01/S288 with no answer at all a bill waits seven seconds, the next one
   await until(async () => { await later(); expect(has()).toContain(uuid(5)) })
   expect(server.order!.slice(-2)).toEqual([event, uuid(5)])
 })
+test('OFF-01/S288 OFF-01/S292 of bills that are sold one by one only the first waits for a server that is silent, until that has what was approved', async () => {
+  madeTimeouts()
+  const page = await withApprover()
+  const silent = await page.sellApproved(1)
+  server.hears = () => new Promise(() => {})
+  page.start()
+  for (const ms of [forApproval, between, forApproval]) await step(ms)
+  await until(() => expect(has()).toEqual([uuid(1)]))
+  await page.sellApproved(2)
+  await until(() => expect(has()).toEqual([1, 2].map(uuid)))
+  // event-send.ts got the first one through, so the server is not silent any more.
+  await page.db.table('events').delete(silent)
+  server.hears = all('ok')
+  const third = await page.sellApproved(3)
+  await until(() => expect(server.order!.slice(-2)).toEqual([third, uuid(3)]))
+})
+test.each([[500, {}], [503, { code: 'busy' }], [401, { code: 'signed_out' }]])('OFF-01/S293 after a time in which the server said nothing of what was approved and %i to the bill, each bill goes after what was approved in it', async (status, body) => {
+  madeTimeouts()
+  const page = await withApprover()
+  const sold = [await page.sellApproved(1), await page.sellApproved(2), await page.sellApproved(3)]
+  ;[server.hears, server.says] = [() => new Promise(() => {}), async () => answer(body, status)]
+  page.start()
+  for (const ms of [forApproval, between, forApproval]) await step(ms)
+  await until(() => expect(events()).toEqual([uuid(1)]))
+  await settled()
+  ;[server.hears, server.says, server.order] = [all('ok'), undefined, []]
+  await until(async () => { await later(); expect(has()).toHaveLength(3) })
+  for (const [i, event] of sold.entries()) expect(server.order.slice(0, server.order.indexOf(uuid(i + 1)))).toContain(event)
+})
 test('OFF-01/S289 a PIN that did not fit changes nothing of the bill that was sold', async () => {
   const page = await withApprover()
   await page.sellApproved(1)
@@ -945,4 +975,20 @@ test('OFF-01/S290 when the device was revoked the seal goes and the bill stays, 
   ;[server.hears, server.says] = [() => new Promise(() => {}), undefined]
   await until(async () => { await later(); expect(has()).toEqual([uuid(1)]) })
   expect(server.bills.get(uuid(1))).toMatchObject({ approvals: [{ staff: 2, gates: [15], content: 'เนื้อหาสมมติ' }] })
+})
+test('OFF-01/S290 after a restore, and when what was approved cannot go any more, the bill goes again and waits for nothing', async () => {
+  const page = await withApprover()
+  const event = await page.sellApproved(1)
+  server.hears = all('ok')
+  page.start()
+  await until(() => expect(server.order).toEqual([event, uuid(1)]))
+  await page.shows({ waiting: 0 })
+  ;[server.bills, server.order, server.hears] = [new Map(), [], () => new Promise(() => {})]
+  await page.pull({ epoch: 'b' })
+  await page.number()
+  await until(async () => { await later(); expect(has()).toEqual([uuid(1)]) })
+  expect([server.order, server.bills.get(uuid(1))]).toEqual([[uuid(1)], await page.kept(1)])
+  const lost = await page.sellApproved(2)
+  await page.db.table('events').update(lost, { text: undefined })
+  await until(() => expect(has()).toEqual([1, 2].map(uuid)))
 })

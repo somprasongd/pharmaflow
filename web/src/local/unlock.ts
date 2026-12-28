@@ -21,6 +21,9 @@ export function readUnlock(sent: unknown) {
   try { return read(sent) } catch (e) { if (e instanceof NotRight) return null; throw e }
 }
 
+/** Of the rights, the two that the gates of a sale go by. */
+export const mayOf = (rights: readonly string[]) => ({ mayDispense: rights.includes('dispense-controlled'), mayExceedDiscount: rights.includes('exceed-discount-limit') })
+
 /** Who uses the device, with only what they have today. */
 export interface Person { id: number; name: string; roles: OfflinePerson['roles'][number]['role'][]; rights: string[]; idleSeconds: number }
 /** today: in Thai time. Null: this person is not here, or has no role any more. */

@@ -394,7 +394,7 @@ test('POS-02/S71 POS-02/S99 whoever confirms the drugs reads before the PIN what
   const atPin = async (...these: Named[]) => {
     const cart = setAnswer(cartOf(around, [[5, 1], [6, 1]]), around, 'allergies', { is: 'yes', these }).cart
     const result = checkCart(cart, around)
-    const { close } = await open(result, { approvers: approversOf(cart, around, result), checkPin: async () => 'right' })
+    const { close } = await open(result, { approvers: approversOf(cart, around, result), checkPin: async () => ({ proof: null }) })
     await pass(750)
     await click(button('ใส่ PIN ของ เภสัชกรสมมติ')!)
     const words = text()!

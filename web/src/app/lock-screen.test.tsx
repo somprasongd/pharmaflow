@@ -7,7 +7,7 @@ import pins from '../../../test/cases/sealed-pin.json'
 import type { KeptBill } from '@/local/bill'
 import { openStore } from '@/local/store'
 import { codeOf, lot, setOf, thing } from '@/samples/sale'
-import { click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
+import { choose as fill, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { lastUse } from './between-tabs'
 import { navigate } from './location'
 import { Program } from './program'
@@ -420,4 +420,151 @@ test('OFF-01/S263 a page that was opened without the server sends what waits onc
   await pass(10_000)
   await shows(() => expect(server.events.map(({ kind }) => kind)).toEqual(['lock', 'unlock']))
   await see('เครื่อง หน้าร้าน')
+})
+
+/** The second person owns the shop, so they may confirm any discount. */
+const owner = (more: object = {}) => ({ ...person(2), roles: [{ role: 'owner', validUntil: null }], rights: [{ right: 'exceed-discount-limit', validUntil: null }, { right: 'sell', validUntil: null }], ...more })
+const panel = () => document.querySelector('[role=dialog]')?.textContent ?? ''
+const given = `ใส่ PIN ของ ${names[2]!}`
+const isAsked = () => [...document.querySelectorAll('button')].some((b) => b.textContent === given)
+/** An assistant takes 35.00 off, which is more than they may. */
+async function discounted() {
+  await scan(code)
+  await click(find('[aria-label^="แก้ราคาหรือส่วนลด Demo Alpha"]'))
+  await fill(find<HTMLInputElement>('[role=dialog] input'), '10')
+  await push('ใช้ราคานี้')
+}
+const change = (by: (row: { set: { people: object[]; expiresAt: string } }) => void) => db().table('unlock').where('key').equals('set').modify(by)
+const looks = async () => { await click(find('[data-does=checks]')); await pass(750) }
+async function pays() {
+  await pass(750)
+  await click([...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('ไปรับเงิน 10.00'))!)
+  await see('รับเงินสด')
+  await press('Enter')
+  await see('เริ่มบิลใหม่')
+}
+const sold = async () => (await db().table<KeptBill>('bills').toArray()).map(({ content }) => content as { seller: number; total: number; approvals?: { staff: number; event: string; gates: number[] }[] })
+
+test.each([['with', true], ['without', false]])('POS-02/S146 %s the server the owner confirms with a PIN what the assistant took off, and the screen and the bill stay with the assistant', async (_, isUp) => {
+  server.people = [person(1), owner(), person(3)]
+  await online()
+  if (!isUp) await net(false)
+  await discounted()
+  await looks()
+  await push(given)
+  await enter()
+  await shows(() => { expect(panel()).not.toContain('PIN 6 หลัก'); expect(isAsked()).toBe(false) })
+  await pays()
+  const [bill] = await sold()
+  expect(bill).toMatchObject({ seller: 1, total: 1_000, approvals: [{ staff: 2, gates: [15] }] })
+  if (!isUp) await net(true)
+  await shows(() => { expect(server.bills).toHaveLength(1); expect(new Set(server.events.filter(({ kind }) => kind === 'approve').map(({ staffId }) => staffId))).toEqual(new Set([2])) })
+  expect(!!button(`บัญชีของ ${names[1]!}`)).toBe(true)
+})
+test('POS-02/S146 a bill within the ceiling asks for nobody and has nothing of it', async () => {
+  server.people = [person(1), owner()]
+  await online()
+  await scan(code)
+  await press('F4')
+  await see('รับเงินสด')
+  await press('Enter')
+  await see('เริ่มบิลใหม่')
+  expect((await sold()).map(({ approvals }) => approvals ?? [])).toEqual([[]])
+})
+test('POS-02/S147 the names follow the data of this device while the bill is open, and without them the panel says why and lets them sell', async () => {
+  server.people = [person(1), owner()]
+  await online()
+  await discounted()
+  await looks()
+  expect(isAsked()).toBe(true)
+  await change((row) => { row.set.people = [person(1), owner({ rights: [{ right: 'exceed-discount-limit', validUntil: '2020-01-01' }] })] })
+  await pass(30_000)
+  await push('ดูผลใหม่')
+  await shows(() => expect(isAsked()).toBe(false))
+  await change((row) => { row.set.people = [person(1), owner({ pinCheck: null })] })
+  await pass(30_000)
+  await see(`ยังให้ใครใส่ PIN ยืนยันส่วนลดที่เครื่องนี้ไม่ได้ · ${names[2]!}: `)
+  await change((row) => { row.set.people = [person(1), owner()]; row.set.expiresAt = '2020-01-01T00:00:00Z' })
+  await pass(30_000)
+  await shows(() => { expect(panel()).toContain('ยังให้ใครใส่ PIN ยืนยันส่วนลดที่เครื่องนี้ไม่ได้'); expect(panel()).not.toContain(names[2]) })
+  await pays()
+  expect((await sold())[0]).toMatchObject({ seller: 1, total: 1_000 })
+})
+test('POS-02/S148 a PIN that is wrong, or that this device cannot look at any more, confirms nothing and says what to do', async () => {
+  server.people = [person(1), owner()]
+  await online()
+  await discounted()
+  await looks()
+  await push(given)
+  await enter(wrong)
+  await see('PIN ไม่ถูกต้อง')
+  await net(false) // so nothing brings another series
+  await Promise.all(['series', 'numbers'].map((table) => db().table(table).clear()))
+  await enter()
+  await see('ยังไม่ได้ยืนยัน · เครื่องนี้ยังไม่มีชุดเลขบิล จึงเก็บการยืนยันไม่ได้')
+  await db().table('unlock').put({ shopId: 1, deviceId: 1, key: 'online 2', online: 2 })
+  await see('ยังไม่ได้ยืนยัน เพราะคนนี้ยืนยันบิลนี้ไม่ได้แล้ว')
+  expect(await db().table('events').count()).toBe(0)
+})
+test.each([['the same person', 1], ['somebody else', 3]])('POS-02/S149 a PIN that turns out to be right after the screen was locked does nothing to the bill of %s', async (_, next) => {
+  server.people = [person(1), owner(), { ...person(3), rights: person(1).rights }]
+  await online()
+  await net(false)
+  await discounted()
+  await looks()
+  await push(given)
+  let come!: () => void
+  const [slow, real] = [new Promise<void>((done) => { come = done }), crypto.subtle.digest.bind(crypto.subtle)]
+  const looksAtPin = vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce(async (...its) => { await slow; return real(...its) })
+  onTestFinished(() => looksAtPin.mockRestore())
+  await enter()
+  await see('กำลังตรวจ…')
+  await lock()
+  await choose(next)
+  await sells()
+  come()
+  await shows(async () => expect((await db().table<{ text: string }>('events').toArray()).filter(({ text: its }) => its.includes('"approve"'))).toHaveLength(1))
+  await act(settled)
+  if (next !== 1) await push('รับช่วงบิลนี้มาขายต่อ')
+  await looks()
+  if (next !== 1) { await push('รับทราบ 1 ข้อที่เปลี่ยน'); await pass(750) }
+  expect(isAsked()).toBe(true) // so nobody confirmed it
+  await pays()
+  expect((await sold()).map(({ seller, approvals }) => [seller, approvals])).toEqual([[next, []]])
+})
+test('POS-02/S152 when nobody can confirm any more the panel names who could, and says why and what to do', async () => {
+  server.people = [person(1), owner()]
+  await online()
+  await discounted()
+  await looks()
+  await push(given)
+  await change((row) => { row.set.people = [person(1), owner({ rights: [] })] })
+  await pass(30_000)
+  await see('ยังไม่ได้ยืนยัน เพราะคนนี้ยืนยันบิลนี้ไม่ได้แล้ว')
+  const why = 'วันนี้ไม่มีคนที่มีสิทธิ์ให้ส่วนลดเกินเพดานในข้อมูลของเครื่องนี้ · ให้เจ้าของดู'
+  expect([panel().includes('ไม่ทราบ'), panel().includes(why)]).toEqual([false, true])
+  await push('ดูผลใหม่')
+  await see(why)
+})
+test('POS-02/S152 who can confirm stays when this device cannot read it for once, and not when the data is too old', async () => {
+  server.people = [person(1), owner()]
+  await online()
+  await discounted()
+  await looks()
+  await push(given)
+  await enter()
+  await shows(() => { expect(panel()).toContain('มีคนยืนยันข้อนี้ของบิลนี้แล้ว') })
+  await act(settled)
+  const broken = vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(() => { throw new DOMException('', 'UnknownError') })
+  onTestFinished(() => broken.mockRestore())
+  await pass(30_000)
+  await act(settled)
+  expect(broken).toHaveBeenCalled()
+  expect([panel().includes('มีคนยืนยันข้อนี้ของบิลนี้แล้ว'), panel().includes('ผลเปลี่ยนไปแล้ว')]).toEqual([true, false])
+  broken.mockRestore()
+  await change((row) => { row.set.expiresAt = '2020-01-01T00:00:00Z' })
+  await pass(30_000)
+  await push('ดูผลใหม่')
+  await see('ข้อมูลสำหรับตรวจ PIN ในเครื่องนี้ครบอายุแล้ว')
+  expect(panel()).not.toContain('มีคนยืนยันข้อนี้ของบิลนี้แล้ว')
 })
