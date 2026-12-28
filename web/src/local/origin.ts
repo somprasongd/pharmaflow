@@ -26,7 +26,9 @@ export const noteOut = (tables: Tables) =>
 export const noteEpoch = (tables: Tables, epoch: string, before: string | undefined, outs: number | undefined) => originOf(tables).then((row) => {
   const was = row?.epoch ?? before
   const isOut = !!row?.isOut && row.outs !== outs
-  const keep = () => (row?.epoch !== epoch || row.isOut !== isOut ? tables.server.put({ key: 'origin', epoch, outs: row?.outs ?? 0, isOut }) : undefined)
+  // The server gave a set, so it knows this device.
+  const known = () => troubleOf(tables).then((because) => (because === 'revoked' || because === 'signed_out' ? tables.server.delete('trouble') : undefined))
+  const keep = () => tables.server.put({ key: 'origin', epoch, outs: row?.outs ?? 0, isOut }).then(known)
   if (was === undefined || was === epoch) return keep()
   // From before bills said it.
   return tables.bills.filter((b) => b.epoch === undefined).modify({ epoch: was }).then(keep)

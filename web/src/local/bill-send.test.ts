@@ -110,7 +110,7 @@ test.each([['kept', () => answer({ result: 'kept', billId: null, checks: 1 })], 
   for (const n of [1, 2]) await page.sell(n)
   server.says = (event) => (event === uuid(1) ? Promise.resolve(says()) : undefined)
   const stop = page.start()
-  await page.shows({ waiting: 0, stuck: [{ no: 'RX-2569-12-A-000001', why }], needsPeople: true })
+  await page.shows({ waiting: 0, stuck: [{ no: 'RX-2569-12-A-000001', why, isSeen: false }], needsPeople: true })
   await page.sell(3)
   await until(() => expect(has()).toEqual([uuid(2), uuid(3)]))
   await later()
@@ -121,17 +121,67 @@ test.each([['kept', () => answer({ result: 'kept', billId: null, checks: 1 })], 
   await settled()
   expect(has().includes(uuid(1))).toBe(why === 'not_kept')
 })
-test('OFF-01/S147 a bill that fails each time lets the others pass after three rounds, and then somebody is told', async () => {
+const broken = async () => answer({}, 500)
+/** Until nothing is left that waits, or it takes too many tries. */
+async function through(page: ReturnType<typeof tab>, most: number) {
+  for (let n = 0; n < most && (await page.queue()).waiting; n++) await later()
+}
+test('OFF-01/S147 a bill that fails each time is set apart after three tries, once the server took another one', async () => {
   const page = await ready()
   for (const n of [1, 2, 3]) await page.sell(n)
-  server.says = (event) => (event === uuid(1) ? Promise.resolve(answer({}, 500)) : undefined)
+  server.says = (event) => (event === uuid(1) ? broken() : undefined)
   page.start()
   await page.shows({ because: 'server_error' })
   await later()
   expect([events(), await page.queue()]).toMatchObject([[1, 1].map(uuid), { waiting: 3, stuck: [], because: 'server_error', needsPeople: false }])
   await later()
-  await page.shows({ waiting: 0, stuck: [{ no: 'RX-2569-12-A-000001', why: 'server_error' }], needsPeople: true })
-  expect([events(), has()]).toEqual([[1, 1, 1, 2, 3, 1].map(uuid), [2, 3].map(uuid)])
+  await page.shows({ waiting: 0, stuck: [{ no: 'RX-2569-12-A-000001', why: 'server_error', isSeen: false }], needsPeople: true })
+  expect([events(), has()]).toEqual([[1, 1, 1, 2, 1, 3].map(uuid), [2, 3].map(uuid)])
+})
+test.each([[[1, 2]], [[1, 3]], [[1, 2, 3, 4]], [[2, 4, 6]], [[1, 2, 3, 5, 6]], [[6]]])('OFF-01/S147 however many bills fail each time and wherever they are (%j of 6), all others are sent and each of those is told once', async (bad) => {
+  const page = await ready()
+  for (let n = 1; n <= 6; n++) await page.sell(n)
+  server.says = (event) => (bad.map(uuid).includes(event) ? (event === uuid(bad[0]!) ? broken() : down()) : undefined)
+  page.start()
+  await until(() => expect(events().length).toBeGreaterThan(0))
+  await settled()
+  await through(page, 30)
+  expect([has().toSorted(), (await page.queue()).stuck.map((b) => b.no.slice(-1))]).toEqual([[1, 2, 3, 4, 5, 6].filter((n) => !bad.includes(n)).map(uuid), bad.map(String)])
+  const { length } = events()
+  await page.sell(7)
+  await until(() => expect(has()).toContain(uuid(7)))
+  await later()
+  expect(events().slice(length)).toEqual([uuid(7)]) // none of the bad ones again
+})
+test('OFF-01/S147 also when the server fails from now on with one that it took before', async () => {
+  const page = await ready()
+  await page.sell(1)
+  page.start()
+  await page.shows({ waiting: 0 })
+  server.says = (event) => ([1, 2, 3].map(uuid).includes(event) ? broken() : undefined)
+  for (const n of [2, 3, 4]) await page.sell(n)
+  await settled()
+  await through(page, 30)
+  expect([has(), (await page.queue()).stuck.map((b) => b.no.slice(-1))]).toEqual([[1, 4].map(uuid), ['2', '3']])
+})
+test('OFF-01/S147 while the server is down it is asked twice at most each time, no bill is set apart, and then all go in their order', async () => {
+  const page = await ready()
+  for (let n = 1; n <= 6; n++) await page.sell(n)
+  server.says = (event) => (event === uuid(1) ? undefined : broken())
+  page.start()
+  await until(() => expect(has()).toEqual([uuid(1)])) // and then it went away
+  await settled()
+  server.says = broken
+  for (let n = 0; n < 15; n++) {
+    const { length } = events()
+    await later()
+    expect(events().length - length).toBeLessThanOrEqual(2)
+  }
+  expect(await page.queue()).toMatchObject({ waiting: 5, stuck: [], needsPeople: false })
+  server = { ...server, asked: [], says: undefined }
+  await later()
+  await page.shows({ waiting: 0, stuck: [] })
+  expect(events()).toEqual([2, 3, 4, 5, 6].map(uuid))
 })
 test('OFF-01/S148 without a right answer nothing is sent for good, it tries again later and later, and nobody is told', async () => {
   const page = await ready()
@@ -157,6 +207,18 @@ test('OFF-01/S148 without a right answer nothing is sent for good, it tries agai
   dispatchEvent(new Event('online'))
   await page.shows({ waiting: 0 })
 })
+test('OFF-01/S148 the net that comes back while the last answer is still waited for counts too', async () => {
+  const page = await ready()
+  await page.sell(1)
+  let fail!: () => void
+  server.says = () => new Promise((_, no) => { fail = () => no(new TypeError('net')) })
+  page.start()
+  await until(() => expect(events()).toHaveLength(1))
+  dispatchEvent(new Event('online'))
+  server.says = undefined
+  fail()
+  await page.shows({ waiting: 0 })
+})
 test('OFF-01/S149 a bill only goes while this browser is surely the device that made it, and it stays until then', async () => {
   const page = await ready()
   await page.sell(1)
@@ -172,6 +234,21 @@ test('OFF-01/S149 a bill only goes while this browser is surely the device that 
   await page.sale.noteOut()
   await page.pull()
   await until(() => expect(has()).toEqual([uuid(1)]))
+})
+test('OFF-01/S149 the bills of a device that was revoked stay, are not sent as the new one, and each is told in one place', async () => {
+  const page = await ready()
+  for (const n of [1, 2, 3]) await page.sell(n)
+  await page.bills.mark(here, uuid(3), 'stuck', noon, { why: 'not_kept' })
+  server.says = async () => answer({ code: 'device_revoked' }, 401)
+  page.start()
+  await page.shows({ waiting: 2, unsent: 3, because: 'revoked', needsPeople: true })
+  server.says = undefined
+  await page.sale.noteOut()
+  const other = { ...here, deviceId: 8 }
+  await page.pull(other)
+  await page.number('B', other)
+  await later()
+  expect([events(), await page.queue()]).toMatchObject([[uuid(1)], { waiting: 0, elsewhere: 2, stuck: [{ why: 'not_kept' }], unsent: 3, because: null }])
 })
 test('OFF-01/S149 somebody who signs in as another device while bills go stops the ones that are left', async () => {
   const page = await ready()

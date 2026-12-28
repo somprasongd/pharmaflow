@@ -27,13 +27,16 @@ export interface Queue {
   ready: KeptBill[]
   /** The time that the server said last. */
   at: number
-  /** Bills of this till that go by themselves. elsewhere: those of another one, which only go when somebody signs in as that again. */
+  /** Bills of this till that go by themselves. elsewhere: those of another one that wait. They only go when somebody signs in as that again,
+   *  which nobody can once it was revoked. */
   waiting: number; elsewhere: number
-  /** Somebody has to look at each of these. */
-  stuck: { no: string; why: Stuck }[]
+  /** Of any till. Somebody has to look at each of these. isSeen: the server has it, and somebody here was told. */
+  stuck: { no: string; why: Stuck; isSeen: boolean }[]
   /** Nobody can read these. otherServer: all from before the server had another database, also those that the old one had. Nobody can tell whether
    *  that was a restore, so none of them goes (origin.ts). */
   unreadable: number; otherServer: number
+  /** All that is only sure to be here, of any till and any server. For the sign-in screen. */
+  unsent: number
   /** Why the last one did not get through. Null: it did, or none was sent yet. */
   because: Trouble | null
   /** Only this is worth telling whoever sells. What waits goes by itself. */
@@ -46,6 +49,9 @@ const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const,
 
 /** Whoever gets another series gets a later one. */
 const placeOf = ({ series }: KeptBill) => (series === undefined ? 0 : Number(/\d*$/.exec(series)![0]) || 1)
+
+/** It keeps those, and people find them there. */
+export const isOnServer = ({ why }: { why?: Stuck }) => why === 'kept' || why === 'other'
 
 const inOrder = (a: KeptBill, b: KeptBill) => placeOf(a) - placeOf(b) || a.seq - b.seq
 
@@ -68,6 +74,9 @@ export function billStore({ db, inOne, watch }: Store) {
     const [till = null, info, from] = await Promise.all([rows.get('till'), db.table<SetInfo, string>('sale').get(formKey), originOf(origin)])
     return { till, epoch: info?.epoch ?? from?.epoch ?? '', at: info?.serverTime ?? 0, mayGo: !!till && !!info && !!from && !from.isOut && (await isAnswered(tables, till, info.epoch)) }
   }
+
+  type Whose = Awaited<ReturnType<typeof whose>>
+  const isBillOf = ({ till, epoch, mayGo }: Whose, bill: KeptBill) => mayGo && isSame(bill, till) && isOf(bill, epoch)
 
   return {
     /** The number, the bill and what it takes of the lots, or nothing. */
@@ -127,17 +136,22 @@ export function billStore({ db, inOne, watch }: Store) {
       const open = some.filter((b) => isBill(b) && isOf(b, epoch))
       const [mine, unreadable] = [open.filter((b) => !till || isSame(b, till)).toSorted(inOrder), all - known + some.filter((b) => !isBill(b)).length]
       const [going, stuck] = [mine.filter((b) => b.state !== 'stuck'), open.filter((b) => b.state === 'stuck')]
+      const elsewhere = open.length - stuck.length - going.length
       const once = mine.filter((b) => b.state === 'stuck' && (b.why === 'not_kept' || b.why === 'server_error'))
       return {
-        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere: open.length - mine.length, stuck: stuck.map(({ no, why = 'not_kept' }) => ({ no, why })), unreadable, otherServer, because,
-        needsPeople: stuck.length + unreadable + otherServer + open.length - mine.length > 0 || because === 'revoked',
+        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, unsent: all - known + some.length, because,
+        needsPeople: stuck.some((b) => !b.isSeen) || unreadable + otherServer + elsewhere > 0 || because === 'revoked',
       }
     }),
     /** Just before it is sent, as somebody may have signed in as another device, or the server been restored, since queue. */
     isNext: (bill: KeptBill) => inOne('r', ofQueue, async () => {
-      const [{ till, epoch, mayGo }, now] = [await whose(), await bills.get(bill.id)]
-      return mayGo && isSame(bill, till) && isOf(bill, epoch) && now?.state === bill.state && now.epoch === bill.epoch
+      const [isOurs, now] = [isBillOf(await whose(), bill), await bills.get(bill.id)]
+      return isOurs && now?.state === bill.state && now.epoch === bill.epoch
     }),
+    /** Whether it may be sent once more, though the server has it. */
+    isOurs: (bill: KeptBill) => inOne('r', ofQueue, async () => isBillOf(await whose(), bill)),
+    /** Somebody was told of those that the server has and could not record. Those that are only here go on being told. */
+    see: () => inOne('rw', [bills], () => bills.where('state').equals('stuck').filter(isOnServer).modify({ isSeen: true })),
     note: (because: Trouble | null) => inOne('rw', [origin.server], async () => { if (because !== (await troubleOf(origin))) await origin.server.put({ key: 'trouble', because }) }),
     /** Whenever queue may say something else. */
     watch: (tell: () => void) => watch(['bills', 'sale', 'series', 'server'], tell),
