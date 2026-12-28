@@ -38,7 +38,7 @@ beforeEach(async () => {
     if (reply === 'no answer') throw new TypeError('net')
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
   })
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
   await fill()
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
@@ -89,6 +89,54 @@ test.each([[signedOut, true], [locked, false]])('OFF-01/S132 without an answer t
   await shows('ทำครั้งเดียวต่อเครื่อง')
   await stays()
 })
+/** Sends that they leave, and closes the page before the answer comes. */
+async function leaveAndClose() {
+  holds['/api/device/sign-out'] = new Promise(() => {})
+  const show = await open(locked)
+  await leave({ status: 204 }, locked)
+  await until(() => expect(sent).toContain('/api/device/sign-out'))
+  await show(null)
+}
+test('OFF-01/S132 also when the page was closed before the answer came, and the server was not done with it at first', async () => {
+  await leaveAndClose()
+  await open(locked)
+  await shows('ใครใช้เครื่องนี้')
+  await stays()
+  replies['/api/me'] = signedOut
+  await pass(30_000)
+  await isCleared()
+})
+test('OFF-01/S132 whoever is still signed in long after that stays, also when the session is over later', async () => {
+  await leaveAndClose()
+  await open(locked)
+  await shows('ใครใช้เครื่องนี้')
+  vi.setSystemTime(Date.now() + 30_000)
+  await pass(30_000)
+  await until(() => expect(localStorage.getItem('pharmaflow-leaving')).toBeNull())
+  replies['/api/me'] = signedOut
+  await pass(30_000)
+  await shows('ทำครั้งเดียวต่อเครื่อง')
+  await stays()
+})
+test('OFF-01/S132 only the server of the shop says that they left', async () => {
+  await open(locked)
+  await leave('no answer', { status: 401, body: { error: 'made up, of something in between' } })
+  await shows('ทำครั้งเดียวต่อเครื่อง')
+  await stays()
+  replies['/api/me'] = signedOut
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  await isCleared()
+})
+test('OFF-01/S132 who is not let go stays, also when the session is over later', async () => {
+  await open(locked)
+  await leave(refuse('wrong_login', 403), locked)
+  await until(() => expect(sent).toContain('/api/device/sign-out'))
+  await act(settled)
+  replies['/api/me'] = signedOut
+  await pass(30_000)
+  await shows('ทำครั้งเดียวต่อเครื่อง')
+  await stays()
+})
 test('OFF-01/S132 also when the page was loaded again meanwhile', async () => {
   const show = await open(locked)
   await leave('no answer', 'no answer')
@@ -117,6 +165,36 @@ test('OFF-01/S130 a device that was revoked hears it on the sign-in screen, whic
   await pass(again)
   await act(settled)
   expect(sent).toEqual([])
+})
+test.each(['visible', 'hidden'] as const)('OFF-01/S130 a device that is revoked while its screen is locked (%s) hears it by itself, and only asks', async (visibility) => {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(visibility)
+  await open(locked)
+  await shows('ใครใช้เครื่องนี้')
+  await act(settled)
+  sent = []
+  for (let n = 1; n <= 3; n++) {
+    await pass(30_000)
+    await until(() => expect(sent).toHaveLength(n))
+  }
+  expect(new Set(sent)).toEqual(new Set(['/api/me'])) // nothing that counts as using the device
+  await shows('ใครใช้เครื่องนี้')
+  await stays()
+  replies['/api/me'] = signedOut // Also when the session is only over.
+  await pass(30_000)
+  await shows('ทำครั้งเดียวต่อเครื่อง')
+  await stays()
+  replies[drugsUrl] = revoked
+  await pass(again)
+  await isCleared()
+})
+test('OFF-01/S130 a device that has nothing to sell with yet is not asked about', async () => {
+  const store = saleStore(opened())
+  await store.belongTo({ shopId, deviceId: 99 })
+  expect(await store.whose()).toEqual({ till: { key: 'till', shopId, deviceId: 99 }, isEmpty: true })
+  await open(signedOut)
+  await shows('ทำครั้งเดียวต่อเครื่อง')
+  for (let n = 0; n < 3; n++) { await pass(again); await act(settled) }
+  expect(sent).not.toContain(drugsUrl)
 })
 test('OFF-01/S130 that the old device was revoked comes when this browser is another one: what that one has stays', async () => {
   let say!: () => void

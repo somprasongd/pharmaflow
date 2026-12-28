@@ -110,11 +110,11 @@ func TestWhatAnEntrySays(t *testing.T) {
 	}
 	utc := func(day int) string { return body(time.Date(2026, 11, 30+day, 0, 0, 0, 0, time.UTC).Local()) }
 	inUTC := strings.NewReplacer(utc(0), `"2026-11-30T00:00:00Z"`, utc(1), `"2026-12-01T00:00:00Z"`, utc(2), `"2026-12-02T00:00:00Z"`)
-	equal(t, "BIL-01/S46 a bill", inUTC.Replace(body(all.Entries[1])), `{"billId":1,"deviceId":1,"deviceName":"หน้าร้าน","kept":[],"lines":[{"discountSatang":200,"line":1,"name":"Made-up","qty":2,"serverDiscountSatang":200,"serverTotalSatang":2000,"totalSatang":2000,"unitName":"ชิ้น"},{"discountSatang":90,"line":2,"name":"Made-up","qty":1,"serverDiscountSatang":90,"serverTotalSatang":900,"totalSatang":900,"unitName":"ชิ้น"}],`+
+	equal(t, "BIL-01/S46 a bill", inUTC.Replace(body(all.Entries[1])), `{"billId":1,"deviceId":1,"deviceName":"หน้าร้าน","kept":[],"lastClosing":null,"lines":[{"discountSatang":200,"line":1,"name":"Made-up","qty":2,"serverDiscountSatang":200,"serverTotalSatang":2000,"totalSatang":2000,"unitName":"ชิ้น"},{"discountSatang":90,"line":2,"name":"Made-up","qty":1,"serverDiscountSatang":90,"serverTotalSatang":900,"totalSatang":900,"unitName":"ชิ้น"}],`+
 		`"no":"RX-2569-12-A-000001","reasons":null,"receivedAt":"2026-12-01T00:00:00Z","ref":"","sellerId":2,"sellerName":null,"series":"A","serverTotalSatang":2610,"since":"2026-12-01T00:00:00Z","soldAt":"2026-11-30T00:00:00Z","totalSatang":5}`)
 	soldAt := body(all.Entries[0].SoldAt)
 	equal(t, "BIL-01/S46 what is no bill", inUTC.Replace(strings.ReplaceAll(body(all.Entries[0]), soldAt, `"then"`)), `{"billId":null,"deviceId":2,"deviceName":"หลังร้าน","kept":[{"bytes":`+fmt.Sprint(len(body(kept)))+`,"deviceId":2,"deviceName":"หลังร้าน","isReadable":true,"no":"RX-2569-12-A-000002",`+
-		`"receivedAt":"2026-12-02T00:00:00Z","sellerId":1,"sellerName":"สมมติ เจ้าของ","seq":4,"series":"B","soldAt":"then","totalSatang":77,"why":"event_wrong"}],"lines":[],"no":"RX-2569-12-A-000002","reasons":null,"receivedAt":"2026-12-02T00:00:00Z","ref":"",`+
+		`"receivedAt":"2026-12-02T00:00:00Z","sellerId":1,"sellerName":"สมมติ เจ้าของ","seq":4,"series":"B","soldAt":"then","totalSatang":77,"why":"event_wrong"}],"lastClosing":null,"lines":[],"no":"RX-2569-12-A-000002","reasons":null,"receivedAt":"2026-12-02T00:00:00Z","ref":"",`+
 		`"sellerId":1,"sellerName":"สมมติ เจ้าของ","series":"B","serverTotalSatang":null,"since":"2026-12-02T00:00:00Z","soldAt":"then","totalSatang":77}`)
 
 	s.record(t, till, 3, Bill{}) // it says nothing, and nobody noted how it was sent

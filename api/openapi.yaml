@@ -1718,7 +1718,7 @@ paths:
       description: >-
         One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry
         for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the
-        pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who
+        pages leave none out and show none twice. What somebody closed is not here. When more comes after that, there is an entry with only what is new. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who
         sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
       parameters:
         - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before" }
@@ -1728,6 +1728,28 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BillQueuePage" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/bill-queue/close:
+    post:
+      tags: [sale]
+      operationId: closeBillQueueEntry
+      x-permission: refund
+      summary: Say that somebody looked at an entry, and why nothing more has to be done about it
+      description: >-
+        It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and
+        gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, gave its discount or set a price in it, by anything that came for the entry, does not close it while somebody else in the shop can
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillQueueClose" }
+      responses:
+        "200":
+          description: "It is closed. Not closed: 409 entry_changed when more came, or it became a bill, after ref was given, so read the queue again. 409 entry_closed when it was closed before, and message says who did. 404 when there is no such entry for this person"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillQueueClosing" }
         default:
           $ref: "#/components/responses/Problem"
   /api/bill-series:
@@ -2078,10 +2100,13 @@ components:
     BillQueueEntry:
       type: object
       description: "Null is not known. Without a bill, what it says of one is from the newest in kept"
-      required: [ref, since, billId, no, soldAt, receivedAt, deviceId, deviceName, sellerId, sellerName, series, totalSatang, serverTotalSatang, reasons, lines, kept]
+      required: [ref, since, billId, no, soldAt, receivedAt, deviceId, deviceName, sellerId, sellerName, series, totalSatang, serverTotalSatang, lastClosing, reasons, lines, kept]
       properties:
         ref: { type: string, description: "Which entry this is, with all that is in it now. It is another one when more came. It means nothing by itself" }
-        since: { type: string, format: date-time, description: "When the first of it came. The entries are in this order" }
+        since: { type: string, format: date-time, description: "When the first of it came that nobody closed. The entries are in this order" }
+        lastClosing:
+          description: "The last time that somebody closed something of this entry. Null: never. What the entry has now was not closed then: it came later, or it is below_cost and whoever closed the rest may not see costs. So it is not always new. The reasons of who closed it are not told"
+          oneOf: [{ $ref: "#/components/schemas/BillQueueClosing" }, { type: "null" }]
         billId: { type: [integer, "null"], format: int64, description: "Null: nothing was recorded, and nothing left the stock" }
         no: { type: [string, "null"] }
         soldAt: { type: [string, "null"], format: date-time, description: By the clock of the device }
@@ -2105,6 +2130,19 @@ components:
           type: array
           description: What came and is not the bill, the newest first
           items: { $ref: "#/components/schemas/BillQueueKept" }
+    BillQueueClose:
+      type: object
+      required: [ref, reason]
+      properties:
+        ref: { type: string, description: That of the entry as this person saw it }
+        reason: { type: string, description: Up to 200 characters }
+    BillQueueClosing:
+      type: object
+      required: [at, by, isByParty]
+      properties:
+        at: { type: string, format: date-time }
+        by: { type: [string, "null"] }
+        isByParty: { type: [boolean, "null"], description: "Who closed it had sold the bill, given its discount or set a price in it, because nobody else in the shop could close it. Null: not known, because something that came cannot be read or does not say who did" }
     BillQueueReason:
       type: object
       required: [why]
