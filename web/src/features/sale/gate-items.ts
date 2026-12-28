@@ -7,7 +7,7 @@ import { bahtOf } from '@/ui/money'
 import { kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
 import { gapWords, nextOfHeld, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
-import { howWords, isNoDrug } from './sale-words'
+import { howWords, isNoDrug, offOf } from './sale-words'
 
 /** One thing that the panel says. count: how many gates it stands for. finding: what it is about, when a gate found it. */
 export interface Item { group: Group; title: string; lines: string[]; next: string; who: string; count: number; finding?: Finding }
@@ -29,6 +29,11 @@ const together = (f: Finding) => `${f.outcome} ${f.by} ${f.lines.join()}`
 
 /** Nobody has to press anything for it, so it may be folded. What stops the bill never is. */
 export const isLight = ({ stops }: CheckedCart, { group, finding }: Item) => (group === 'warning' || group === 'unknown') && !(finding && (isToSee(finding) || isIn(stops, finding)))
+
+/** The lines that surely are drugs or herbs, while the program has no rules to sell those (not-built.ts). Of what has no kind yet somebody may still say that it is none. */
+export const drugLinesOf = ({ stops, bill }: CheckedCart) => (stops.some((f) => isUnbuilt(f) && f.gate !== 13) ? bill.lines.flatMap(({ product: { kind } }, i) => (kind === 'drug' || kind === 'herbal' ? [i] : [])) : [])
+/** Whether it is about these lines and no others. */
+export const isOnlyOf = (lines: readonly number[], { finding }: Item) => !!finding?.lines.length && finding.lines.every((i) => lines.includes(i))
 
 const groupNames: Record<Group, string> = { blocked: 'กั้น', changed: 'ข้อมูลเปลี่ยน', waits: 'รอคนอนุญาต', unknown: 'ตรวจไม่ได้', warning: 'เตือน' }
 /** In the order in which they matter. */
@@ -101,7 +106,7 @@ export function itemsOf({ cart, bill, checked: { findings: everything, priced, t
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')
   function givenOf({ how }: Given<LineDiscount | { satang: number }>, i: number) {
     const [its, line] = [priced?.lines[i], cart.lines[i]]
-    const words = howWords(how, line && unitName(line.productId, line.unitId))
+    const words = howWords(how, line && unitName(line.productId, line.unitId), offOf(its))
     if (line) return [`รายการที่ ${i + 1}: ${lineOf(i, false)}`, `${words}${its ? ` · ปกติ ${amountOf(its.normal)} · บิลนี้ ${its.totalSatang === null ? 'คิดยอดไม่ได้' : bahtOf(its.totalSatang)}` : ''}`]
     return [`${words}${priced && priced.totalSatang !== null ? ` · เป็นเงิน ${bahtOf(priced.lines.reduce((n, l) => n + (l.shareSatang ?? 0), 0))}` : ''}`]
   }

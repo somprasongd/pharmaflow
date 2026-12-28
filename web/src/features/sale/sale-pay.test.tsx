@@ -165,8 +165,8 @@ test('POS-02/S111 what stops the bill opens the panel, also a gate that has no r
   await scan(codeOf(10))
   await click(button('ไปรับเงิน'))
   // Not folded: whoever sells has to see why it does not go on.
-  const open = [...document.querySelectorAll('[role=dialog] section')].filter((each) => !each.closest('details')).map((each) => each.textContent).join()
-  expect([paid(), open.includes('คู่ยาห้ามใช้ร่วม'), panel().includes('ยังรับเงินไม่ได้')]).toEqual([[], true, true])
+  const why = [...document.querySelectorAll('[role=dialog] p')].find((each) => each.textContent.includes('โปรแกรมยังไม่เปิดให้ขายยา'))!
+  expect([paid(), why.closest('details'), panel().includes('คู่ยาห้ามใช้ร่วม'), panel().includes('ยังรับเงินไม่ได้')]).toEqual([[], null, true, true])
 })
 test('POS-02/S112 the panel says that something changed at the press, until somebody looks again', async () => {
   const [{ onPay, paid }, { clock: now, to }] = [paying(), going()]
@@ -463,4 +463,72 @@ test('POS-01/S40 a payment that never says how it ended does not keep the bill, 
     expect([quantities(), text().includes(atPay), text().includes('บิลนี้ขายแล้ว')]).toEqual(how === 'back' ? [['1'], true, false] : [[], false, true])
     await show(null)
   }
+})
+
+const takeOver = 'รับช่วงบิลนี้มาขายต่อ'
+/** A bill that the helper began, and somebody else at the device who pressed to pay. */
+async function ofAnother(change: Parameters<typeof lockedWith>[0], person: number) {
+  const { onPay, paid } = paying()
+  const { show } = await lockedWith(change, { onPay }, [codeOf(1)])
+  await show(null)
+  await show({ person: people[person]! })
+  await click(button('ไปรับเงิน'))
+  await wait(750)
+  const its = [...document.querySelectorAll<HTMLElement>('[role=dialog] button')].find((each) => each.textContent === takeOver)!
+  return { paid, its }
+}
+/** With the keyboard, as somebody would who has no mouse. */
+async function tabTo(its: () => HTMLElement) {
+  for (let i = 0; document.activeElement !== its(); i++) { if (i > 20) throw new Error('Tab does not get there'); await press('Tab') }
+}
+test.each([1, 2])('POS-02/S135 person %i takes the bill over in the panel with the keyboard, and pays from there', async (person) => {
+  const { paid, its } = await ofAnother(() => ({}), person)
+  await tabTo(() => its)
+  await press('Enter')
+  await wait(750)
+  expect([text().includes('บิลนี้เป็นของ'), panel().includes(takeOver), panel().includes('ไม่พบคำเตือนจากข้อมูลที่มี')]).toEqual([false, false, true])
+  await tabTo(() => button('ไปรับเงิน 45.00'))
+  await press('Enter')
+  expect(paid()).toEqual([4_500])
+})
+test('POS-02/S135 what the one before gave has to be accepted after it', async () => {
+  const { paid, its } = await ofAnother(({ lines: [line] }) => ({ lines: [{ ...line!, given: { how: { price: 4_000 }, ...by } }] }), 1)
+  await click(its)
+  await wait(750)
+  expect([panel().includes('คนขายสมมติ เป็นคนให้'), button('ไปรับเงิน 40.00'), paid()]).toEqual([true, undefined, []])
+  await click(button('รับทราบ 1 ข้อที่เปลี่ยน'))
+  await wait(750)
+  await click(button('ไปรับเงิน 40.00'))
+  expect(paid()).toEqual([4_000])
+})
+test('POS-02/S136 a scanner, a slow one too, and an Enter that is held down do not take the bill over', async () => {
+  const { its } = await ofAnother(() => ({}), 1)
+  await act(async () => its.focus())
+  await press('Enter', { repeat: true })
+  await scan(codeOf(1))
+  await press('Enter', { after: 60 }) // the second Enter of a scanner that sends two
+  for (const key of codeOf(1)) await press(key, { after: 80 })
+  await press('Enter', { after: 80 })
+  expect([document.activeElement, text().includes('บิลนี้เป็นของ คนขายสมมติ')]).toEqual([its, true])
+})
+
+test('POS-02/S139 why nothing can be paid goes as soon as that is over or something else, and that the page did not open with the next press', async () => {
+  const { onPay, end } = paying()
+  const pressed = () => [...document.querySelectorAll('[aria-label^="ปิดข้อความ "]')].map((each) => each.getAttribute('aria-label')!.slice(11))
+  const its = { onPay, set: setOf([goods[0]!], [lot(1, 1, { expiresOn: null })]) }
+  const show = await mount(page({ ...its, whyNoPay: 'เหตุสมมติ ก' }))
+  await scan(codeOf(1))
+  const stopped = async () => { await click(foundLine().querySelector('button')!); await wait(750); await click(button('ไปรับเงิน 45.00')) }
+  for (const next of ['เหตุสมมติ ข', undefined]) {
+    await stopped()
+    await stopped()
+    expect(pressed()).toEqual(['ยังรับเงินไม่ได้'])
+    await show(page({ ...its, whyNoPay: next }))
+    expect(pressed()).toEqual([])
+  }
+  await click(button('ไปรับเงิน'))
+  await end(new Error('made up'))
+  expect(pressed()).toEqual(['เปิดหน้ารับเงินไม่สำเร็จ'])
+  await click(button('ไปรับเงิน'))
+  expect(pressed()).toEqual([])
 })

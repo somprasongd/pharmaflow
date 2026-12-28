@@ -20,7 +20,7 @@ import { KeysDialog } from './keys-dialog'
 import { takenWords } from './pay-words'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
-import { amountOf, formOf, nameInSale, whyNot } from './sale-words'
+import { amountOf, formOf, nameInSale, notPaying, whyNot } from './sale-words'
 import { useKeys } from './use-keys'
 import { useSale, type Payment, type SaleInput, type ToPay, type Trouble } from './use-sale'
 import { useScans } from './use-scans'
@@ -46,8 +46,6 @@ export interface SalePageProps extends SaleInput {
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
   onRefusedScan?: () => void
 }
-
-const waits = 'ยังไม่ได้เปิดหน้ารับเงิน เพราะยังไม่ได้ใช้ค่าในกล่องนี้'
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
 export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onRefusedScan, ...props }: SalePageProps) {
@@ -84,6 +82,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   /** The bill as the page knows it when somebody asks, which may be long after the press that began the payment. */
   const checkNow = useRef(sale.checkNow)
   useEffect(() => { checkNow.current = sale.checkNow })
+  const seeWhy = useEffectEvent(() => sale.closeOf(notPaying.stopped))
+  useEffect(() => seeWhy(), [whyNoPay])
   /** shown: what is on the screen. When it is not so any more, somebody has to see that before anybody pays. Otherwise the panel comes only for
    *  what stops the bill, and for a warning that whoever sells took no note of yet (docs/adr/0040-block-warn-or-review-later.md). */
   async function pay(shown: CheckedCart, isInPanel = false) {
@@ -98,7 +98,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   async function go(bill: ToPay, isInPanel: boolean) {
     if (isInPanel) sale.note(bill.checked)
     setChecking(null)
-    if (whyNoPay) return sale.warn({ kind: 'block', title: 'ยังรับเงินไม่ได้', text: whyNoPay })
+    for (const its of [notPaying.stopped, notPaying.failed]) sale.closeOf(its)
+    if (whyNoPay) return sale.warn({ kind: 'block', title: notPaying.stopped, text: whyNoPay })
     function again(others: readonly OtherPaid[]) {
       const now = checkNow.current()
       const isSame = contentOf(now.checked) === contentOf(bill.checked)
@@ -109,7 +110,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     try {
       await bills.pay(cart.id, async () => (onPay ? onPay({ ...bill, again, renew: () => { const next = newKey(); bills.renumber(cart.id, next); sale.renew(next) } }) : 'back'))
     } catch {
-      sale.warn({ kind: 'block', title: 'เปิดหน้ารับเงินไม่สำเร็จ', text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
+      sale.warn({ kind: 'block', title: notPaying.failed, text: 'บิลยังอยู่ครบ กดไปรับเงินอีกครั้ง' })
     }
   }
   function confirmInDate(shown: CheckedCart, pays: boolean) {
@@ -120,7 +121,6 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   /** since: what is told from there on is of what was typed: that it does not count, or that a discount went with it. Somebody has to see that
    *  before the money is taken, and the next press goes on. */
   function payTyped(since: number) {
-    for (const { id, title } of troubles) if (title === waits) sale.close(id)
     if (!troubles.some(({ id }) => id >= since)) void pay(result)
   }
   const typedNow = useRef(payTyped)
@@ -136,7 +136,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (isCovered()) {
       // Of a price or a discount: it counts only once somebody takes it, and the dialog with it shows this (since).
       const isTyping = !checking && !payment && !!document.querySelector('[role=dialog] input')
-      if (isTyping && !troubles.some(({ title }) => title === waits)) sale.warn({ kind: 'warn', title: waits, text: 'ใช้ค่านั้นหรือปิดกล่องก่อน แล้วไปรับเงินอีกครั้ง' })
+      if (isTyping && !troubles.some(({ title }) => title === notPaying.typing)) sale.warn({ kind: 'warn', title: notPaying.typing, text: 'ใช้ค่านั้นหรือปิดกล่องก่อน แล้วไปรับเงินอีกครั้ง' })
       return
     }
     takeTyped()
@@ -249,7 +249,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       {checking && (
         <GatePanel
           person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'asked' ? undefined : checking} isUnsure={isUnsure} taken={takenNote} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
-          onAccept={sale.accept} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
+          onAccept={sale.accept} onTakeOver={sale.takeOver} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
         />
       )}
     </div>

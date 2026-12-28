@@ -1,4 +1,5 @@
 import { useContext, useEffect, useId, useRef, type ComponentProps, type ReactElement } from 'react'
+import { createPortal } from 'react-dom'
 import { Checkbox } from './checkbox'
 import { Field, FieldDescription, FieldError, FieldLabel } from './field'
 import { Input } from './input'
@@ -15,6 +16,8 @@ type Texts = {
   hint?: string
   /** What is wrong and how to fix it. */
   error?: string
+  /** Where to say that, when not under the field, which would push what is below it. */
+  errorAt?: Element | null
 }
 type Own = { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string }
 /** The value and the text of each choice. */
@@ -22,7 +25,7 @@ type Options = [value: string, text: string][]
 
 const known = (options: Options, value: string | null) => options.some(([option]) => option === value)
 
-function useOwn({ hint, error }: Texts) {
+function useOwn({ hint, error, errorAt }: Texts) {
   const id = useId()
   const [hintId, errorId] = [`${id}hint`, `${id}error`]
   const own: Own = {
@@ -30,10 +33,11 @@ function useOwn({ hint, error }: Texts) {
     'aria-invalid': error ? true : undefined,
     'aria-describedby': [error && errorId, hint && hintId].filter(Boolean).join(' ') || undefined,
   }
+  const wrong = error && <FieldError id={errorId}>{error}</FieldError>
   const notes = (
     <>
       {hint && <FieldDescription id={hintId}>{hint}</FieldDescription>}
-      {error && <FieldError id={errorId}>{error}</FieldError>}
+      {errorAt ? createPortal(wrong, errorAt) : wrong}
     </>
   )
   return { own, notes }
@@ -59,11 +63,11 @@ type TextFieldProps = Control<'input'> & {
   onChange?: (value: string) => void
 }
 
-export function TextField({ label, hint, error, value, defaultValue, onChange, readOnly, ...rest }: TextFieldProps) {
+export function TextField({ label, hint, error, errorAt, value, defaultValue, onChange, readOnly, ...rest }: TextFieldProps) {
   const saving = useContext(Saving)
   const content = value === null ? { type: 'text', value: UNKNOWN, readOnly: true, disabled: true } : { value, defaultValue, readOnly: readOnly || saving }
   return (
-    <Labelled label={label} hint={hint} error={error}>
+    <Labelled label={label} hint={hint} error={error} errorAt={errorAt}>
       {(own) => <Input {...rest} {...content} {...own} onChange={(event) => onChange?.(event.target.value)} />}
     </Labelled>
   )

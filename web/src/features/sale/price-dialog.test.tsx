@@ -365,3 +365,36 @@ test('POS-02/S90 a scan over the dialog is no price, uses nothing, and is told t
     expect([dialog().includes('เหมือนเลข Barcode'), total()], code).toEqual([true, '45.00'])
   }
 })
+
+test('POS-02/S134 an amount off that cannot be shared is said as what it comes to, before and after, and one that can as before', async () => {
+  await mount(page())
+  for (let n = 0; n < 3; n++) await scan(codeOf(1))
+  await open()
+  await choose(off(), '20')
+  expect(dialog()).toContain('ลดไป19.98 ไม่ครบ 20.00 เพราะหารไม่ลงตัว')
+  await use()
+  const words = 'ลดจริง 19.98 ทั้งบรรทัด ไม่ครบ 20.00 เพราะหารไม่ลงตัว'
+  expect([total(), line().includes(words), text().split(words).length, text().includes('ลด 20.00')]).toEqual(['115.02', true, 3, false])
+  await give(off, '30')
+  expect([total(), line().includes('ลด 30.00 ทั้งบรรทัด'), text().includes('ลดจริง')]).toEqual(['105.00', true, false])
+})
+test.each([['a price', () => open(), newPrice], ['the discount of the bill', async () => { await click(button('ส่วนลดท้ายบิล')); await pass(20) }, () => field('ส่วนลด')]])('POS-02/S139 POS-02/S141 the dialog for %s says all that changes in one place that is there from the beginning, and what F4 said goes with it', async (_, opens, at) => {
+  await mount(page({ onPay: async () => 'back' }))
+  await scan(codeOf(1))
+  const waits = 'ยังไม่ได้เปิดหน้ารับเงิน'
+  for (const [typed, ends] of [['4', () => press('Escape')], ['5', () => press('Enter')]] as const) {
+    await opens()
+    const outcome = find('[data-slot=outcome]')
+    const around = () => { const copy = find('[role=dialog]').cloneNode(true) as HTMLElement; copy.querySelector('[data-slot=outcome]')!.replaceChildren(); return copy.textContent }
+    const before = around()
+    await choose(at(), 'x')
+    const wrong = document.getElementById(at().getAttribute('aria-describedby')!.split(' ')[0]!)
+    expect([outcome.contains(wrong), wrong!.textContent, around()]).toEqual([true, 'ใส่เป็นตัวเลข ทศนิยมไม่เกินสองตำแหน่ง', before])
+    await choose(at(), typed)
+    await press('F4')
+    expect([outcome.textContent.includes(waits), outcome.textContent.includes('ลดไป'), around()]).toEqual([true, true, before])
+    await ends()
+    await pass(20)
+    expect([dialog(), text().includes(waits)]).toEqual(['', false])
+  }
+})

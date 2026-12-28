@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import type { CartLine, LineDiscount } from '@/local/cart'
 import { givePrice } from '@/local/give'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
@@ -6,7 +6,7 @@ import { RadioField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { amountOf, askWords, ceilingWords, howWords, noDiscountWords, overWords, priceWords, readAmount, refusals, type Amount } from './sale-words'
+import { amountOf, askWords, ceilingWords, howWords, noDiscountWords, notPaying, offOf, overWords, priceWords, readAmount, refusals, type Amount } from './sale-words'
 import type { Sale } from './use-sale'
 
 interface PriceDialogProps {
@@ -20,7 +20,7 @@ interface PriceDialogProps {
 
 /** Another price for one line, or something off it. All that it says comes of the rules, as the bill itself does. */
 export function PriceDialog({ sale, line: { key, productId, quantity, given }, unitName, staffName, focusAfter, onClose }: PriceDialogProps) {
-  const { around, cart, ceiling, result, run, tryOn, troubles, nextId } = sale
+  const { around, cart, ceiling, result, run, tryOn } = sale
   const how = given?.how
   const [typed, setTyped] = useState({ price: how && 'price' in how ? bahtOf(how.price) : '', off: how && 'off' in how ? bahtOf(how.off) : how && 'share' in how ? `${how.share / 100}` : '' })
   const { price, off } = typed
@@ -30,8 +30,7 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
   const type = (its: Partial<typeof typed>) => setTyped(Object.entries(its).every(([field, text]) => atFocus[field as keyof typeof typed] === text) ? atFocus : { price: '', off: '', ...its })
   const [by, setBy] = useState<Amount>(how && 'share' in how ? 'share' : 'off')
   const [isPressed, setPressed] = useState(false)
-  /** What is told from now on, such as a scan, would be behind this. */
-  const [since] = useState(nextId)
+  const [errorAt, setErrorAt] = useState<Element | null>(null)
 
   const i = cart.lines.findIndex((l) => l.key === key)
   const name = sale.nameOf(productId)
@@ -61,41 +60,56 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
 
   function use() {
     if (!isReady || !next) return setPressed(true)
-    run(name, (now, its) => givePrice(now, its, key, next), () => ({ text: `${name}: ${howWords(next, unitName)}`, line: key }))
+    run(name, (now, its) => givePrice(now, its, key, next), () => ({ text: `${name}: ${howWords(next, unitName, offOf(line))}`, line: key }))
     onClose()
   }
 
-  const told = troubles.find(({ id }) => id >= since)
   const [closed, whoOpens] = because ? noDiscountWords(because, around.products.get(productId)?.product ?? {}, around.drugItemDiscount) : []
   const its = { title: 'แก้ราคาหรือส่วนลด', description: `${name} ${quantity.toLocaleString('en-US')} ${unitName}`, focusAfter, onCancel: onClose }
   if (!result.isSeller) return <NotYours {...its} />
   return (
     <ConfirmDialog {...its} confirm="ใช้ราคานี้" cancel="ไม่แก้" onConfirm={use}>
-      {told && <Notice key={told.id} kind={told.kind} title={told.title}>{told.text}</Notice>}
       <TextField
-        label={`ราคาใหม่ต่อ${unitName} (บาท)`} hint={normal && `ราคาปกติ ${priceWords(normal, unitName)}`} error={(!isOff && wrong) || undefined}
+        label={`ราคาใหม่ต่อ${unitName} (บาท)`} hint={normal && `ราคาปกติ ${priceWords(normal, unitName)}`} error={(!isOff && wrong) || undefined} errorAt={errorAt}
         inputMode="decimal" autoComplete="off" value={price} onChange={(text) => type({ price: text })} onFocus={(event) => { setAtFocus(typed); event.target.select() }}
       />
-      {closed ? <Notice kind="block" title={closed} quiet>{whoOpens}</Notice> : <>
-        <TextField
-          label="หรือลดทั้งบรรทัด" hint={ceilingWords(ceiling, around.blocksOverCeiling === true)} error={(isOff && wrong) || undefined}
+      {closed ? <Notice kind="block" title={closed} quiet>{whoOpens}</Notice> : <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1"><TextField
+          label="หรือลดทั้งบรรทัด" hint={ceilingWords(ceiling, around.blocksOverCeiling === true)} error={(isOff && wrong) || undefined} errorAt={errorAt}
           inputMode="decimal" autoComplete="off" value={off} onChange={(text) => type({ off: text })} onFocus={(event) => { setAtFocus(typed); event.target.select() }}
-        />
+        /></div>
         <RadioField label="ส่วนลดเป็น" options={[['off', 'บาท'], ['share', '%']]} value={by} onChange={(to) => setBy(to as Amount)} />
-      </>}
-      <div role="status" className="flex flex-col gap-3 empty:hidden">
+      </div>}
+      <Outcome sale={sale} errorAt={setErrorAt}>
         {isReady && after && line.totalSatang !== null && <>
           <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 tabular-nums *:odd:text-muted-foreground *:even:text-right">
             <dt>ราคาปกติของบรรทัด</dt><dd>{amountOf(line.normal.totalSatang)}</dd>
             <dt>ราคาใหม่ต่อ{unitName}</dt><dd>{amountOf(after.bill.lines[i]!.overrideSatang)}</dd>
             <dt>ราคาใหม่ของบรรทัด</dt><dd className="font-semibold">{bahtOf(line.totalSatang)}</dd>
-            <ChangeOf line={line} />
+            <ChangeOf line={line} asked={next && 'off' in next ? next.off : null} />
             <dt>ยอดของบิล</dt><dd className="font-semibold">{amountOf(after.checked.priced?.totalSatang)}</dd>
           </dl>
           {tried?.refused === null && tried.approvers && <AskNotice isStopped={tried.isStopped} why={line.normal.totalSatang === null ? `${UNKNOWN}ราคาปกติ` : overWords(ceiling)} approvers={tried.approvers} staffName={staffName} />}
         </>}
-      </div>
+      </Outcome>
     </ConfirmDialog>
+  )
+}
+
+/** What comes of what is typed, or why nothing does. Always as high, so that no button moves while somebody types (POS-02/S141). errorAt: hears where the fields say what is wrong. */
+export function Outcome({ sale, errorAt, isShort, children }: { sale: Sale; /** There is no field to type in. */ isShort?: boolean; errorAt: (place: Element | null) => void; children: ReactNode }) {
+  /** What is told from now on, such as a scan, would be behind the dialog. */
+  const [since] = useState(sale.nextId)
+  const told = sale.troubles.find(({ id }) => id >= since)
+  // Used or not, what was typed waits for nobody any more.
+  const end = useEffectEvent(() => sale.closeOf(notPaying.typing))
+  useEffect(() => () => end(), [])
+  return (
+    <div data-slot="outcome" className={`flex shrink-0 flex-col gap-3 overflow-y-auto *:shrink-0 ${isShort ? 'empty:hidden' : 'h-64'}`}>
+      {told && <Notice key={told.id} kind={told.kind} title={told.title}>{told.text}</Notice>}
+      <div ref={errorAt} className="empty:hidden" />
+      <div role="status" className="flex flex-col gap-3 empty:hidden">{children}</div>
+    </div>
   )
 }
 
@@ -108,8 +122,8 @@ export function NotYours(its: { title: string; description?: string; focusAfter:
   return <ConfirmDialog {...its} cancel="กลับไปขายต่อ" startAtTop onConfirm={its.onCancel}><Notice kind="block" title="บิลนี้เป็นของคนอื่น จึงแก้ราคาหรือให้ส่วนลดไม่ได้" quiet>รับช่วงบิลก่อน</Notice></ConfirmDialog>
 }
 
-/** Less or more than normal, when that is known. */
-function ChangeOf({ line }: { line: { totalSatang: number; normal: { totalSatang: number | null } } }) {
+/** Less or more than normal, when that is known. asked: what somebody wants off the line, which it may not come to. */
+function ChangeOf({ line, asked }: { asked: number | null; line: { totalSatang: number; normal: { totalSatang: number | null } } }) {
   const more = line.totalSatang - (line.normal.totalSatang ?? line.totalSatang)
-  return more === 0 ? null : <><dt>{more < 0 ? 'ลดไป' : 'แพงขึ้น'}</dt><dd>{bahtOf(Math.abs(more))}</dd></>
+  return more === 0 ? null : <><dt>{more < 0 ? 'ลดไป' : 'แพงขึ้น'}</dt><dd>{bahtOf(Math.abs(more))}{asked !== null && asked !== -more && ` ไม่ครบ ${bahtOf(asked)} เพราะหารไม่ลงตัว`}</dd></>
 }
