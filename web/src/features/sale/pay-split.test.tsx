@@ -487,3 +487,14 @@ test('PAY-05/S45 the number of a card in the field for the reference is warned o
   await isSold()
   expect([await kept(), dialog().includes('4111')]).toMatchObject([[{ payments: [paid('transfer', bank.name, 4_500)] }], false])
 })
+
+test('POS-02/S144 Tab goes from the amount to the reference, and only then to the button that takes the way out', async () => {
+  says(4_500, { payChannels: [bank] })
+  await paying()
+  await alt(1)
+  expect(document.activeElement).toBe(field(bank.name))
+  await press('Tab')
+  expect(document.activeElement).toBe(field(bank.name, 1))
+  await press('Tab')
+  expect(document.activeElement).toBe(find(`[aria-label="เอา ${bank.name} ออก"]`))
+})

@@ -138,33 +138,31 @@ test('POS-10/S4 POS-10/S12 without a choice the keys are for the last line, whic
   expect(chosen()).toBe(-1)
 })
 
-test('POS-10/S4 POS-10/S5 what somebody changes with the mouse in another line ends the choice, and with it what was asked before taking out', async () => {
+test('POS-10/S4 POS-10/S5 what somebody changes with the mouse in another line ends the choice, and one press takes out the line it is for', async () => {
   await mount(page())
   for (const id of [1, 3, 21]) await scan(codeOf(id))
   await press('ArrowUp')
   await press('ArrowUp')
   await does('remove')
-  expect([chosen(), bill().length]).toEqual([-1, 3])
-  await does('remove')
-  expect(chosen()).toBe(1)
+  expect([chosen(), bill().length, text().includes('เอา Demo Zeta'), text().includes('เอา Demo Alpha')]).toEqual([-1, 3, false, false])
+  await press('ArrowUp')
   await more(0)
-  expect([chosen(), text().includes('อีกครั้งเพื่อเอาออก')]).toEqual([-1, false])
+  expect([chosen(), bill()[0]]).toEqual([-1, 'Alpha 2 แผง'])
   await does('remove')
-  expect([chosen(), bill()]).toEqual([0, ['Alpha 2 แผง', 'Zeta 1 แผง', '135.00']])
-  await more(0)
-  expect([chosen(), bill()[0]]).toEqual([0, 'Alpha 3 แผง'])
+  expect([chosen(), bill(), text().includes('เอา Demo Alpha')]).toEqual([-1, ['Zeta 1 แผง', '45.00'], true])
 })
 
-test('POS-10/S5 what is taken out was shown first, also for two presses that were meant as one, and comes back with a scan', async () => {
+test('POS-10/S5 one press takes out the last line and says which, two that were meant as one or a key that is held take no more, and a scan brings it back', async () => {
   await mount(page())
   for (const id of [1, 21]) await scan(codeOf(id))
   await does('remove')
   await does('remove', { after: 120 })
-  expect([bill().length, chosen(), text().includes('กด Alt+X อีกครั้งเพื่อเอาออก')]).toEqual([3, 1, true])
-  await does('remove')
+  await does('remove', { repeat: true })
   expect([bill(), chosen(), text().includes('เอา Demo Zeta')]).toEqual([['Alpha 1 แผง', '45.00'], -1, true])
   await scan(codeOf(21))
   expect(bill()).toEqual(['Alpha 1 แผง', 'Zeta 1 แผง', '90.00'])
+  await does('remove')
+  expect(bill()).toEqual(['Alpha 1 แผง', '45.00'])
 })
 
 test('POS-10/S6 a key that has nothing to do says why', async () => {
@@ -203,6 +201,8 @@ test('POS-10/S7 a quantity that somebody typed counts before any key', async () 
     await focus(find('[data-line] input'))
     await choose(find<HTMLInputElement>('[data-line] input'), `${i + 2}`)
     await does(action)
+    // It is gone, and the words say how many there were.
+    if (action === 'remove') { expect(text()).toContain(`${i + 2} แผง ออกแล้ว`); await scan(codeOf(1)); continue }
     // What stands in the field is there before it counts, and the amount is not.
     expect(bill(), action).toEqual([`Alpha ${i + 2} แผง`, `${45 * (i + 2)}.00`])
     if (action === 'pay') expect(paid).toEqual([4_500 * (i + 2)])
@@ -339,8 +339,8 @@ test('POS-10/S11 a key that is held down does its work once', async () => {
 test('POS-10/S12 POS-10/S14 all keys are in one place, where anybody who sells changes them, and what is shown and what works is the new one', async () => {
   const show = await mount(page(async () => 'back'))
   await scan(codeOf(1))
-  await does('remove')
-  expect(text()).toContain('กด Alt+X อีกครั้ง')
+  await press('ArrowUp')
+  expect(shown()).toContain('Alt+X')
   await does('help')
   for (const action of actions) expect(dialog()).toContain(firstKeys[action])
   await change('เอาบรรทัดออก')

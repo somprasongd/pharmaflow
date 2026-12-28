@@ -102,6 +102,15 @@ test('PAY-01/S14 who may not sell has no such page in the menu, and does not get
   expect([document.querySelector('a[href="/sale"]'), document.querySelector('[role=combobox]'), text().includes('มีบิล')]).toEqual([null, null, false])
 })
 
+test.each([[['sell'], '/settings/shop', 'ไปหน้าขาย', '/sale'], [['receive-goods'], '/sale', 'ไปงานค้าง', '/tasks']])('POS-02/S142 with %j a page that is not for them has a button to one that is', async (rights, at, name, to) => {
+  replies['/api/me'] = is(me({ rights }))
+  history.replaceState(null, '', at)
+  await mount(<StrictMode><Program /></StrictMode>)
+  await see('ไม่มีสิทธิ์เปิดหน้านี้')
+  await click([...document.querySelectorAll('button')].find((each) => each.textContent === name)!)
+  expect([location.pathname, text().includes('ไม่มีสิทธิ์เปิดหน้านี้')]).toEqual([to, false])
+})
+
 const over = 'exceed-discount-limit'
 test.each([
   [['owner'], [over], 'unlimited'], [['owner', 'pharmacist'], [over], 'unlimited'], [['pharmacist'], [over], 1000], [['pharmacist'], [], 1000], [['owner', 'pharmacist'], [], 1000],

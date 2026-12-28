@@ -158,8 +158,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     const at = cart.lines.findIndex(({ key }) => key === chosen)
     pick(cart.lines[at < 0 ? (by > 0 ? 0 : length - 1) : Math.max(0, Math.min(length - 1, at + by))]!.key)
   }
-  /** When the page itself chose the line to take out. The second of two presses that somebody meant as one comes too soon after it. */
-  const showedAt = useRef(-Infinity)
+  /** When a key took a line out. The second of two presses that somebody meant as one comes too soon after it. */
+  const removedAt = useRef(-Infinity)
   function doKey(does: SaleAction, at: number, before: typeof said) {
     // What was typed just now counted with this key, and nobody saw yet what came of it, such as that two lines are one.
     const news = said !== before && said?.text
@@ -171,11 +171,10 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     const click = (where: ParentNode | null) => { const its = where?.querySelector<HTMLElement>(`[data-does=${does}]`); its?.click(); return !!its }
     if (does === 'billDiscount' || does === 'checks') return void (click(document) || choose(null, 'ไม่พบคำเตือนจากข้อมูลที่มี', result))
     const line = chosen ?? cart.lines.find(({ key }) => key === said?.line)?.key ?? cart.lines.at(-1)!.key
-    if (does === 'remove' && line !== chosen) {
-      showedAt.current = at
-      return choose(line, `กด ${keys.remove} อีกครั้งเพื่อเอาออก`)
+    if (does === 'remove') {
+      if (at - removedAt.current < 300) return
+      removedAt.current = at
     }
-    if (does === 'remove' && at - showedAt.current < 300) return
     const row = document.querySelector(`[data-line="${line}"]`)
     const field = does === 'quantity' ? row?.querySelector('input') : does === 'unit' ? row?.querySelector('select') : null
     if (does !== 'remove') choose(line, does === 'unit' && !field ? 'มีหน่วยเดียว' : '')
@@ -220,9 +219,10 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
             sale.add(product, sale.offerOf(product, quantity)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}` }, quantity)
           }}
         />
-        {troubles.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}</div>}
-        <p role="status" className="shrink-0 font-semibold wrap-anywhere empty:hidden">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} keys={keys} chosen={chosen} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} /></div>
+        {/* Under the bill, so that no button of a line moves when something is told or is over (POS-02/S140). */}
+        <p role="status" className="min-h-6 shrink-0 font-semibold wrap-anywhere">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
+        {troubles.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}</div>}
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
         {payment === 'paying' && !isPayOpen && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}

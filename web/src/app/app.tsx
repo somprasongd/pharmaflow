@@ -101,7 +101,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (!closed) return <Page><Empty>ไม่พบหน้านี้</Empty></Page>
     return (
       <Page>
-        <Empty icon={Lock} action={<Button onClick={() => navigate('/dashboard')}>กลับ Dashboard</Button>}>
+        <Empty icon={Lock} action={rights.has('sell') ? <Button onClick={() => navigate('/sale')}>ไปหน้าขาย</Button> : <Button onClick={() => navigate('/tasks')}>ไปงานค้าง</Button>}>
           <p className="font-semibold">ไม่มีสิทธิ์เปิดหน้านี้</p>
           <p>{closed.forPharmacists ? 'หน้านี้สำหรับเภสัชกร ให้เภสัชกรเข้าใช้แล้วเปิด' : 'ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน'}</p>
         </Empty>
