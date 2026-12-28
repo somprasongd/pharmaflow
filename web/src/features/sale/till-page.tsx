@@ -1,5 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from 'react'
+import { watchQueue } from '@/local/bill-send'
+import { billStore, type Queue } from '@/local/bill-store'
 import { saleClock, thaiDay } from '@/local/clock'
 import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore } from '@/local/sale-store'
@@ -12,7 +14,7 @@ import { formatDate } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { SalePage, type SalePageProps } from './sale-page'
-import { notesOf, timeOf, whyNothing, type Told } from './till-words'
+import { notesOf, queueNotes, timeOf, whyNothing, type Told } from './till-words'
 import type { SaleInput } from './use-sale'
 
 /** Nothing on this device knows them yet (issue 56), so it says so, and the gates stop the bill. */
@@ -26,6 +28,7 @@ const wait = 5_000
 function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: Numbers) => void) {
   const [clock] = useState(() => saleClock())
   const [held, setHeld] = useState(nothing)
+  const [queue, setQueue] = useState<Queue>()
   const [isHeard, setHeard] = useState(false)
   const [isLate, setLate] = useState(false)
   // How long it has been, and the clock, change while nothing else does.
@@ -36,10 +39,11 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
     const hear = (time: number) => { if (clock.hear(time)) setHeard(true) }
     const stop = keepSaleData({ store: saleStore(opened), shopId, tell: setHeld, hear })
     const stopSeries = keepSeries({ store: seriesStore(opened), who: { shopId, code: deviceCode }, tell: (numbers) => tellNumbers(numbers) })
+    const stopQueue = watchQueue(opened, setQueue)
     const [timer, late] = [setInterval(look, 15_000), setTimeout(() => setLate(true), wait)]
-    return () => { stop(); stopSeries(); clearInterval(timer); clearTimeout(late); opened.db.close() }
+    return () => { stop(); stopSeries(); stopQueue(); clearInterval(timer); clearTimeout(late); opened.db.close() }
   }, [clock, shopId, deviceCode])
-  return { held, clock, isHeard, isLate, look }
+  return { held, queue, clock, isHeard, isLate, look }
 }
 
 /** With something in the cart, whoever presses is asked first, and the browser asks before it loads or closes the page for another reason. */
@@ -88,13 +92,13 @@ export function TillPage(props: TillPageProps) {
 }
 
 function Till({ shopId, deviceCode, onNumbers, onAsk, onGone, ...sale }: TillPageProps & { onAsk: () => void; onGone: (lines: number) => void }) {
-  const { held, clock, isHeard, isLate, look } = useSaleData(shopId, deviceCode, onNumbers)
+  const { held, queue, clock, isHeard, isLate, look } = useSaleData(shopId, deviceCode, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
   const [lines, setLines] = useState(0)
   const { reload, dialog } = useReload(lines)
   const mayOpen = isHeard || isSure
-  const notes = set ? notesOf(held, clock, !mayOpen) : []
+  const notes = [...(set ? notesOf(held, clock, !mayOpen) : []), ...queueNotes(queue)]
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* How long it has been changes all the time, so only the titles are read out. */}
@@ -110,9 +114,15 @@ function Till({ shopId, deviceCode, onNumbers, onAsk, onGone, ...sale }: TillPag
   )
 }
 
+/** The page hears it from what is kept, as do the other tabs. */
+function seen() {
+  const opened = openStore()
+  void billStore(opened).see().finally(() => opened.db.close())
+}
+
 function ToldNotice({ told: { kind, title, text, can }, quiet, onAsk, onLoad }: { told: Told; quiet?: boolean; onAsk: () => void; onLoad: () => void }) {
   return (
-    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={can === 'load' ? onLoad : onAsk}>{can === 'load' ? 'โหลดหน้าใหม่' : 'ลองใหม่'}</Button>}>
+    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={{ load: onLoad, ask: onAsk, seen }[can]}>{{ load: 'โหลดหน้าใหม่', ask: 'ลองใหม่', seen: 'รับทราบ' }[can]}</Button>}>
       <p className="wrap-anywhere">{text}</p>
     </Notice>
   )
