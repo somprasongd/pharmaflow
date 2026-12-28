@@ -86,8 +86,11 @@ export function saleStore({ db, inOne, watch }: Store) {
       return typeof mark === 'object' && mark ? mark : { ...asked, first: mark }
     },
 
-    /** Whose browser this is. Null: nobody's. */
-    whose: () => inOne('r', [rows], async (): Promise<{ till: Till | null }> => ({ till: (await till()) ?? null })),
+    /** Whose browser this is, null when nobody's, and whether it has anything to sell with. */
+    whose: () => inOne('r', mine, async (): Promise<{ till: Till | null; isEmpty: boolean }> => {
+      const [its = null, ...counts] = await Promise.all([till(), rows.where('key').noneOf(['till', 'first']).count(), ...mine.slice(1).map((each) => each.count())])
+      return { till: its, isEmpty: counts.every((count) => !count) }
+    }),
 
     /** sent: what the server answered, as it came. It says whose browser this is, too. */
     async take(sent: unknown, asked: Asked): Promise<Saved> {

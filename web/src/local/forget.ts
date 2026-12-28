@@ -66,7 +66,7 @@ export function keepForgetting() {
   /** Without a session only some answers say that the device was revoked (guard.go). This is the smallest of them. */
   async function askRevoked() {
     const its = await store.whose()
-    if ('is' in its || !its.till || signal.aborted) return
+    if ('is' in its || !its.till || its.isEmpty || signal.aborted) return
     const answer = await getDrugSet(undefined, { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) }).catch(() => null)
     // Not for whoever signed in since: gone says whose it was.
     if (answer?.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked') await forget({ gone: its.till, but: null })
