@@ -68,7 +68,9 @@ func TestWhatSomebodyApproved(t *testing.T) {
 	boxes := box()
 	boxes.Qty, boxes.Normal, boxes.Total = 2, new(int64(2000)), new(int64(2000))
 	drug := sells(3, box(), soaps(1, 1000), unsure(2))
+	withLess := with(off(sold(box(), soaps(1, 1000)), 100, 100), func(b *Bill) { gave(b, 3, 3) })
 	const over, price = "1:over_ceiling 0:over_ceiling ", "1:price_set 1:giver_no_right 1:over_ceiling 0:over_ceiling "
+	const paused = "1:price_set 1:giver_no_right 0:approval_in_pause 1:over_ceiling 0:over_ceiling "
 	type one struct {
 		what     string
 		bill     Bill
@@ -104,8 +106,12 @@ func TestWhatSomebodyApproved(t *testing.T) {
 		{what: "BIL-01/S171 and later", bill: less(100, 3, 3), staff: 4, gates: five, at: "2026-06-01T10:05:01+07:00", want: "0:approval_time_wrong " + over},
 		{what: "BIL-01/S171 a day before", bill: less(100, 3, 3), staff: 4, gates: five, at: "2026-05-31T10:00:00+07:00"},
 		{what: "BIL-01/S171 and earlier", bill: less(100, 3, 3), staff: 4, gates: five, at: "2026-05-31T09:59:59+07:00", want: "0:approval_time_wrong " + over},
-		{what: "BIL-01/S176 not looked at yet", bill: less(100, 3, 3), staff: 4, gates: five, result: "waiting", inPause: true, want: "0:approval_in_pause 0:approval_pin_unknown " + over},
-		{what: "BIL-01/S176 right in the end", bill: less(100, 3, 3), staff: 4, gates: five, inPause: true, want: "0:approval_in_pause " + over},
+		{what: "BIL-01/S176 not looked at yet", bill: at(900), staff: 4, gates: five, result: "waiting", inPause: true, want: paused},
+		{what: "BIL-01/S176 right in the end", bill: at(900), staff: 4, gates: five, inPause: true, want: paused},
+		{what: "BIL-01/S176 wrong", bill: at(900), staff: 4, gates: five, result: "wrong", inPause: true, want: paused},
+		{what: "BIL-01/S176 the one of before", bill: at(900), staff: 4, gates: five, result: "old", inPause: true, want: paused},
+		{what: "BIL-01/S176 nobody can tell", bill: at(900), staff: 4, gates: five, result: "unknown", inPause: true, want: paused},
+		{what: "BIL-01/S176 of who has no right, and of another bill", bill: at(900), staff: 11, gates: five, inPause: true, is: func(of *approved) { of.BillEvent = event(1) }, want: paused},
 
 		{what: "BIL-01/S172 of another bill", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.BillEvent = event(1) }, want: "0:approval_other " + over},
 		{what: "BIL-01/S172 by somebody else", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Staff = 1 }, want: "0:approval_other " + over},
@@ -121,6 +127,9 @@ func TestWhatSomebodyApproved(t *testing.T) {
 		{what: "BIL-01/S173 another discount", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Discount = &Discount{Satang: new(int64(99)), By: of.Seller} }, want: "0:approval_other " + over},
 		{what: "BIL-01/S173 another total", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Total = nil }, want: "0:approval_other " + over},
 
+		{what: "BIL-01/S174 one PIN for a drug and a discount, and the discounted one is gone", bill: withLess, staff: 4, gates: both, is: func(of *approved) { of.Gates = []int{ofControlled, ofAllergy, ofDiscount} }, now: func(b *Bill) { to(box())(b); b.Discount = nil }},
+		{what: "BIL-01/S174 and the bill still says that the discount was approved", bill: withLess, staff: 4, gates: []int{ofControlled, ofDiscount}, now: func(b *Bill) { to(box())(b); b.Discount = nil }, want: "0:approval_other "},
+		{what: "BIL-01/S174 with one more gate than was approved", bill: drug, staff: 4, gates: both, is: func(of *approved) { of.Gates = []int{ofControlled} }, want: "0:approval_other "},
 		{what: "BIL-01/S174 as it was", bill: drug, staff: 4, gates: both},
 		{what: "BIL-01/S174 without the drug", bill: drug, staff: 4, gates: both, now: to(soaps(1, 1000))},
 		{what: "BIL-01/S174 less of it in another unit, and more soap", bill: drug, staff: 4, gates: both, now: to(pieces(1, 4), pieces(1, 6), soaps(2, 1000))},
@@ -163,6 +172,21 @@ func TestWhatSomebodyApproved(t *testing.T) {
 		equal(t, c.what, s.reasons(t, byte(n), b), c.want)
 	}
 
+	for i, staff := range [][]int64{{4, 1}, {1, 4}} { // a pharmacist, for whom it is too much, and an owner
+		id, b := byte(0xe0+i), less(500, 3, 3)
+		for n, one := range staff {
+			of := asSeen(fmt.Sprintf("%02x000000-0000-0000-0000-000000000000", id), b, one, ofDiscount)
+			s.entered(t, 80+2*i+n, one, june, "right", false, body(of))
+			b.Approvals = append(b.Approvals, of.with(80+2*i+n)...)
+		}
+		equal(t, "BIL-01/S170 the most that one of them may", s.reasons(t, id, b), "")
+	}
+	stolen := less(100, 3, 3)
+	mine := asSeen("e8000000-0000-0000-0000-000000000000", stolen, 4, ofDiscount)
+	s.entered(t, 89, 1, june, "right", false, body(mine))
+	stolen.Approvals = mine.with(89)
+	equal(t, "BIL-01/S172 the PIN was of somebody else than the bill says", s.reasons(t, 0xe8, stolen), "0:approval_other "+over)
+
 	other := less(100, 3, 3)
 	of := asSeen("f0000000-0000-0000-0000-000000000000", other, 4, ofDiscount)
 	s.entered(t, 90, 4, june, "right", false, body(of)+" ")
@@ -204,7 +228,7 @@ func TestADeviceHearsNothingOfAPIN(t *testing.T) {
 		heard[answer(n, b)], all = true, append(all, b)
 		found[s.rows(t, "select why from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+event(n)+"' order by c.id")] = true
 	}
-	if len(heard) != 1 || !heard[`{"result":"recorded",,"checks":2}`] || len(found) != 7 { // price_set and short
+	if len(heard) != 1 || !heard[`{"result":"recorded",,"checks":2}`] || len(found) != 5 { // price_set and short. All of a pause are the same, and so are wrong and old
 		t.Errorf("BIL-01/S177 the device hears %v, of %v", heard, found)
 	}
 	before := s.rows(t, "select concat_ws(' ', sale_id, why) from sale.sale_check order by id")
@@ -222,6 +246,25 @@ func TestADeviceHearsNothingOfAPIN(t *testing.T) {
 	}
 }
 
+func TestAnApproverOfBeforeARestore(t *testing.T) {
+	s, with := twice(t, func(shop) {}) // person 3, an owner in both, is not the same one
+	at := time.Now().Format(time.RFC3339)
+	for i, one := range []struct {
+		with SoldWith
+		want bool
+	}{{SoldWith{}, false}, {with, true}} {
+		n := i + 1
+		b := bill(n, soaps(1, 1000))
+		b.SoldAt = at
+		of := asSeen(event(n), b, 3, ofDiscount)
+		b.Approvals = of.with(n)
+		s.entered(t, n, 3, time.Now().Format(time.RFC3339Nano), "right", false, body(of))
+		s.sendWith(t, one.with, 1, event(n), "A", fmt.Sprint(n), body(b))
+		got := s.rows(t, "select c.why from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+event(n)+"' order by c.id")
+		equal(t, "BIL-01/S175 somebody else has the number: "+got, fmt.Sprint(strings.Contains(got, ApproverNoRight)), fmt.Sprint(one.want))
+	}
+}
+
 func TestApprovalsThatCannotBeRead(t *testing.T) {
 	s := setup(t)
 	s.run(t, more)
@@ -230,6 +273,13 @@ func TestApprovalsThatCannotBeRead(t *testing.T) {
 		{"another field in it", `{\"billEvent`, `{\"answers\":\"` + secret + `\",\"billEvent`},
 		{"in a line of it", `{\"product`, `{\"warning\":\"` + secret + `\",\"product`},
 		{"a name twice", `{\"billEvent`, `{\"billEvent\":\"` + secret + `\",\"billEvent`},
+		{"a name twice, and others are missing", `{\"billEvent`, `{\"billEvent\":\"` + secret + `\",\"billEvent`},
+		{"a name twice in a line", `{\"product`, `{\"unit\":\"` + secret + `\",\"product`},
+		{"the content twice", `"content":`, `"content":"` + secret + `","content":`},
+		{"the list twice", `"approvals":[`, `"approvals":["` + secret + `"],"approvals":[`},
+		{"a field that is nothing is missing", `,\"share\":null`, ``},
+		{"a gate twice", `"gates":[15],"content"`, `"gates":[15,15],"content"`},
+		{"a gate twice in it", `\"gates\":[15]`, `\"gates\":[15,15]`},
 		{"a name in capitals", `\"billEvent`, `\"BILLEVENT`},
 		{"no bill", `\"billEvent\":\"0000`, `\"billEvent\":\"` + secret},
 		{"a field is missing", `,\"overrideBy\":null`, ``},
@@ -249,6 +299,9 @@ func TestApprovalsThatCannotBeRead(t *testing.T) {
 		b := with(off(bill(n, soaps(1, 1000)), 500, 500), func(b *Bill) { gave(b, 3, 3) })
 		b.Approvals = asSeen(event(n), b, 1, ofDiscount).with(9)
 		text := strings.Replace(body(b), c.old, c.new, 1)
+		if strings.HasSuffix(c.what, "others are missing") {
+			text = strings.Replace(text, `,\"override\":null,\"overrideBy\":null`, ``, 1)
+		}
 		if text == body(b) {
 			t.Fatalf("%s: %s is not in %s", c.what, c.old, text)
 		}

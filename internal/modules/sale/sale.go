@@ -43,7 +43,7 @@ type Bill struct {
 type Approval struct {
 	Event   string `json:"event"` // that the device sent to org with the PIN
 	Staff   *int64 `json:"staff"`
-	Gates   []int  `json:"gates"`
+	Gates   []int  `json:"gates"`   // for which it still holds: some or all of those in Content
 	Content string `json:"content"` // the text that was approved, and whose hash the event has: see approved. Empty: it could not be read, and is not kept
 }
 
@@ -208,7 +208,7 @@ const (
 	ApprovalMissing    = "approval_missing"     // the server has no such event of this device. It may still come, or came and could not be read
 	ApprovalPINWrong   = "approval_pin_wrong"   // or the one of before
 	ApprovalPINUnknown = "approval_pin_unknown" // nobody looked at the PIN yet, or nobody can tell
-	ApprovalInPause    = "approval_in_pause"    // it came while the PIN was paused, so people look at it, even when it was right
+	ApprovalInPause    = "approval_in_pause"    // it came while the PIN was paused, so people look at it. Nothing else is told of it, whatever became of the PIN
 	ApprovalOther      = "approval_other"       // what was approved is not what was sold, or is not of this bill, person or gate
 	ApprovalTimeWrong  = "approval_time_wrong"  // after the sale, or more than a day before
 	ApproverNoRight    = "approver_no_right"    // who approved might not then, or was not here

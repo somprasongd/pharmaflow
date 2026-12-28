@@ -44,8 +44,8 @@ var byPIN = []string{ApprovalMissing, ApprovalPINWrong, ApprovalPINUnknown, Appr
 // is not here makes all of it unreadable.
 type approved struct {
 	BillEvent string         `json:"billEvent"`
-	Staff     int64          `json:"staff"` // who approved, as in the Approval. So is Gates
-	Gates     []int          `json:"gates"`
+	Staff     int64          `json:"staff"`  // who approved, as in the Approval
+	Gates     []int          `json:"gates"`  // at least those of the Approval
 	Seller    *int64         `json:"seller"` // then. Somebody else may have sold it
 	Lines     []approvedLine `json:"lines"`
 	Discount  *Discount      `json:"discount"`
@@ -66,36 +66,65 @@ func idOf(text string) (id pgtype.UUID) {
 	return id
 }
 
-// says reads text, and whether into holds all that it says.
+// says reads text, and whether it has every name of into, once, and nothing else.
 func says(text []byte, into any) bool {
-	if json.Unmarshal(text, into) != nil {
+	if json.Unmarshal(text, into) != nil || !hasEachOnce(json.NewDecoder(bytes.NewReader(text))) {
 		return false
 	}
 	again, _ := json.Marshal(into)
-	isAll, hasMore := compare(tree(text), tree(again), new(bool))
-	return isAll && !hasMore
+	return reflect.DeepEqual(tree(text), tree(again))
+}
+
+// hasEachOnce reads the next value, which has to be right, and whether no object in it has a name twice: of those only the last is ever seen.
+func hasEachOnce(d *json.Decoder) bool {
+	start, _ := d.Token()
+	if start != json.Delim('{') && start != json.Delim('[') {
+		return true
+	}
+	names, isOnce := map[json.Token]bool{}, true
+	for d.More() {
+		if start == json.Delim('{') {
+			name, _ := d.Token()
+			isOnce, names[name] = isOnce && !names[name], true
+		}
+		isOnce = hasEachOnce(d) && isOnce
+	}
+	_, _ = d.Token()
+	return isOnce
+}
+
+// areGates: each can be approved, and is there once.
+func areGates(gates []int) bool {
+	for i, gate := range gates {
+		if rightFor[gate] == "" || slices.Contains(gates[:i], gate) {
+			return false
+		}
+	}
+	return len(gates) > 0
 }
 
 // read gives what was approved. Not right: some of it cannot be read, or is more than there can be.
 func (a Approval) read() (of approved, isRight bool) {
-	isRight = a.Staff != nil && idOf(a.Event).Valid && says([]byte(a.Content), &of) && idOf(of.BillEvent).Valid && len(a.Gates) > 0 &&
-		!slices.ContainsFunc(a.Gates, func(gate int) bool { return rightFor[gate] == "" })
-	again, _ := json.Marshal(of)
-	return of, isRight && strings.Count(a.Content, `"`) == bytes.Count(again, []byte(`"`)) // or it has a name twice, and only the last was read
+	isRight = a.Staff != nil && idOf(a.Event).Valid && areGates(a.Gates) && says([]byte(a.Content), &of) && idOf(of.BillEvent).Valid && areGates(of.Gates)
+	return of, isRight
 }
 
 // tidy writes the approvals of a bill anew with only what an Approval holds, before anything of the bill is kept: what somebody answered must
 // never be (docs/adr/0039-ask-history-while-selling.md). Of one that cannot be read the content goes, and it has ApprovalUnreadable.
 func tidy(body []byte) []byte {
 	var bill map[string]json.RawMessage
-	if json.Unmarshal(body, &bill) != nil {
+	if json.Unmarshal(body, &bill) != nil || bill == nil {
 		return body
 	}
-	said := []json.RawMessage{}
-	for name, its := range bill {
-		if strings.EqualFold(name, "approvals") { // as json.Unmarshal finds it
+	said, d := []json.RawMessage{}, json.NewDecoder(bytes.NewReader(body))
+	_, _ = d.Token()
+	for d.More() { // and not over bill, which has only the last of a name
+		var its json.RawMessage
+		name, _ := d.Token()
+		_ = d.Decode(&its)                                                  // all of body was read above
+		if text, _ := name.(string); strings.EqualFold(text, "approvals") { // as json.Unmarshal finds it
 			said = append(said, its)
-			delete(bill, name)
+			delete(bill, text)
 		}
 	}
 	if len(said) == 0 {
@@ -111,6 +140,9 @@ func tidy(body []byte) []byte {
 		isWhole := says(text, &a)
 		if _, isRight := a.read(); !isWhole || !isRight {
 			a.Content = ""
+		}
+		if !areGates(a.Gates) {
+			a.Gates = nil
 		}
 		if !idOf(a.Event).Valid {
 			a.Event = ""
@@ -149,10 +181,13 @@ func ofApprovals(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Ti
 			add(true, ApprovalMissing)
 			continue
 		}
+		if it.InPause { // nothing else, as then nobody may learn from a bill what became of the PIN
+			add(true, ApprovalInPause)
+			continue
+		}
 		hash, isUnchecked := sha256.Sum256([]byte(a.Content)), it.PIN == org.PINWaiting || it.PIN == org.PINUnknown
-		isOfThis := bytes.Equal(hash[:], it.ContentHash) && it.Staff == *a.Staff && of.Staff == *a.Staff && slices.Equal(of.Gates, a.Gates) && idOf(of.BillEvent) == event
+		isOfThis := bytes.Equal(hash[:], it.ContentHash) && it.Staff == *a.Staff && of.Staff == *a.Staff && idOf(of.BillEvent) == event
 		isInTime := !it.At.After(at.Add(fastClock)) && !it.At.Before(at.Add(-longestApproved))
-		add(it.InPause, ApprovalInPause)
 		add(isUnchecked, ApprovalPINUnknown)
 		add(!isUnchecked && it.PIN != org.PINRight, ApprovalPINWrong)
 		add(!isOfThis, ApprovalOther)
@@ -167,10 +202,11 @@ func ofApprovals(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Ti
 		}
 		add(who.Standing == org.NobodyKnows, ApproverChanged)
 		for _, gate := range a.Gates {
-			may, holds := who.May(rightFor[gate]), of.holds(gate, b, products)
+			// One PIN may be for a drug and a discount, and hold for one of them only. The bill then names that one.
+			may, holds := who.May(rightFor[gate]), slices.Contains(of.Gates, gate) && of.holds(gate, b, products)
 			add(!may && who.Standing != org.NobodyKnows, ApproverNoRight)
 			add(!holds, ApprovalOther)
-			if gate == ofDiscount && may && holds && isOfThis && isInTime && it.PIN == org.PINRight && !it.InPause {
+			if gate == ofDiscount && may && holds && isOfThis && isInTime && it.PIN == org.PINRight {
 				if its := limitOf(who); discount == nil || its.why == "" || discount.why != "" && its.most > discount.most {
 					discount = &its
 				}
