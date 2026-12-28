@@ -48,11 +48,17 @@ export function readPaid(bill: ToPay, typed: readonly TypedPaid[], given: string
   const cash = rounded && (left || !others.length) ? rounded : null
   const read = cash ? (given === null ? { tendered: cash.cashSatang } : readTendered(given, cash.cashSatang)) : { tendered: 0 }
   const empty = others.find(({ amount }) => !amount)
-  const wrong = left < 0 ? `เกินยอดไป ${bahtOf(-left)} วิธีอื่นไม่มีเงินทอน แก้ยอดให้พอดี`
+  const wrongOther = left < 0 ? `เกินยอดไป ${bahtOf(-left)} วิธีอื่นไม่มีเงินทอน แก้ยอดให้พอดี`
     : empty ? `ใส่ยอดที่รับทาง ${empty.channel} หรือเอารายการออก`
-      : others.length + (cash ? 1 : 0) > mostPayments ? `บิลหนึ่งใบจ่ายได้ไม่เกิน ${mostPayments} รายการ เอาออกบ้าง` : 'wrong' in read ? read.wrong : null
-  return { total, others, left, cash, tendered: 'tendered' in read ? read.tendered : 0, wrong }
+      : others.length + (cash ? 1 : 0) > mostPayments ? `บิลหนึ่งใบจ่ายได้ไม่เกิน ${mostPayments} รายการ เอาออกบ้าง` : null
+  return { total, others, left, cash, tendered: 'tendered' in read ? read.tendered : 0, wrongOther, wrong: wrongOther ?? ('wrong' in read ? read.wrong : null) }
 }
+
+/** The money that somebody typed on a page to pay on that went away with nothing sold. isTheirs: of whoever uses the device now. Nobody else hears how much it was. */
+export const takenWords = (all: readonly Pick<OtherPaid, 'channel' | 'amount'>[], isTheirs: boolean): Pick<NoBill, 'title' | 'text'> => ({
+  title: 'เงินที่ลูกค้าโอนหรือรูดแล้ว อย่ารับซ้ำ',
+  text: `หน้ารับเงินของบิลนี้ปิดไปก่อนเก็บบิล ${isTheirs ? `ที่ใส่ไว้: ${all.map(({ channel, amount }) => `${channel} ${bahtOf(amount)}`).join(' · ')} ถ้าเงินเข้าแล้ว ให้ใส่รายการเดิมที่หน้ารับเงิน` : 'และมีรายการที่ไม่ใช่เงินสดใส่ไว้ ถามคนที่รับเงินก่อน'}`,
+})
 
 /** In satang. Nobody gives so much more than it costs. It is a code of a scanner that sends no Enter, or a digit too many. */
 const tooMuch = 1_000_000

@@ -6,6 +6,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
 import type { billStore } from '@/local/bill-store'
+import { openBills } from '@/local/open-bill'
 import type { PayChannel, SaleSettings } from '@/local/sale-data'
 import { every } from '@/local/sale-pull'
 import { openStore } from '@/local/store'
@@ -58,8 +59,9 @@ const names = (x: unknown): unknown => (Array.isArray(x) ? x.map(names) : typeof
 
 /** Scans one and presses F4. */
 async function paying() {
-  const page = <TillPage {...till} deviceCode="A" person={people[1]!} staffName={staffName} />
-  const show = await mount(page)
+  const bills = openBills()
+  const of = (who: number) => <TillPage {...till} deviceCode="A" person={people[who]!} staffName={staffName} bills={bills} />
+  const show = await mount(of(1))
   const { db } = openStore()
   onTestFinished(() => db.close())
   await shows(async () => { expect(await db.table('numbers').count()).toBe(1); expect(text()).toContain('ค้นหาหรือยิง Barcode'); expect(text()).not.toContain('ชุดเลขบิล') })
@@ -67,7 +69,7 @@ async function paying() {
   await press('F4')
   expect(dialog()).toContain('รับเงินสด')
   const kept = async () => (await db.table<KeptBill>('bills').toArray()).map(({ content }) => content)
-  return { kept, db, lock: () => show(null), unlock: () => show(page) }
+  return { kept, db, lock: () => show(null), unlock: () => show(of(1)), as: (who: number) => show(of(who)) }
 }
 const paid = (method: string, channel: string, amount: number, reference: string | null = null) => ({ method, channel, amount, reference, confirmedBy: 2, tendered: null, change: null })
 const inCash = (amount: number, tendered = amount) => ({ method: 'cash', channel: 'เงินสด', amount, reference: null, confirmedBy: null, tendered, change: tendered - amount })
@@ -87,18 +89,77 @@ test('PAY-01/S40 PAY-01/S43 PAY-01/S44 with the mouse, in a way of the shop: twi
   says(4_500, { payChannels: [wallet, bank, { ...bank, name: 'วิธีใหม่สมมติ', method: 'sham' }] })
   const { kept } = await paying()
   expect([...find('[aria-label=จ่ายวิธีอื่น]').querySelectorAll('button')].map((each) => each.textContent)).toEqual([wallet.name, bank.name])
-  for (const name of [bank.name, bank.name]) await click(button(name))
+  for (const name of [bank.name, bank.name]) { await pass(300); await click(button(name)) }
   expect(others()).toEqual([[bank.name, '45.00', '']])
+  await pass(300)
   await click(button(wallet.name))
   expect(others()).toEqual([[wallet.name, '45.00']])
+  await pass(300)
   await click(find(`[aria-label="เอา ${wallet.name} ออก"]`))
   expect([others(), cash()!.value, document.activeElement === cash()]).toEqual([[], '45.00', true])
+  await pass(300)
   await click(button(wallet.name))
   await pass(300)
   await click(button('รับเงิน'))
   await act(async () => { find('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   await isSold()
   expect(await kept()).toMatchObject([{ payments: [paid('other', wallet.name, 4_500)] }])
+})
+// 45.00, of which 20.00 came in cash. The third one: what comes after two other ways that are there already.
+test.each([[1, []], [2, []], [2, [['บัตร', '5']]]] as const)('PAY-01/S43 cash that somebody typed stays when a way is chosen again, or another one: Alt+%i after %j', async (n, first) => {
+  const { kept } = await paying()
+  for (const [name, amount] of first) { await alt(3); await choose(field(name), amount) }
+  await choose(cash()!, '20')
+  const rest = first.length ? '20.00' : '25.00'
+  await alt(1)
+  for (const _ of [1, 2]) {
+    await alt(n)
+    expect([others(), cash()!.value, dialog().includes('เงินทอน0.00')]).toEqual([[...first, [n === 1 ? 'พร้อมเพย์' : 'โอนเงิน', rest]], '20', true])
+  }
+  await press('Enter')
+  await press('Enter')
+  await isSold()
+  expect(((await kept())[0] as { payments: object[] }).payments.at(-1)).toEqual(inCash(2_000))
+})
+test('PAY-01/S42 PAY-01/S43 an amount that is too much or empty is made right by choosing a way again, and what is left keeps the focus when one is taken out', async () => {
+  await paying()
+  await alt(1)
+  for (const [typed, n, name] of [['450', 2, 'โอนเงิน'], ['', 2, 'โอนเงิน'], ['', 1, 'พร้อมเพย์']] as const) {
+    await choose([...document.querySelectorAll<HTMLInputElement>('[data-paid] input')].at(-1)!, typed)
+    await alt(n)
+    expect(others()).toEqual([[name, '45.00']])
+  }
+  await choose(field('พร้อมเพย์'), '20')
+  await alt(3)
+  await choose(field('พร้อมเพย์'), '45')
+  await pass(300)
+  await click(find('[aria-label="เอา บัตร ออก"]'))
+  expect([others(), document.activeElement === field('พร้อมเพย์')]).toEqual([[['พร้อมเพย์', '45']], true])
+})
+test('PAY-01/S40 a press just after the page came chooses nothing, and Alt with a number that is held down or has no way types nothing', async () => {
+  await paying()
+  await alt(1, { after: 100 })
+  await click(button('บัตร'))
+  expect(others()).toEqual([])
+  const isStopped: boolean[] = []
+  const hear = (event: KeyboardEvent) => isStopped.push(event.defaultPrevented)
+  addEventListener('keydown', hear)
+  await alt(1)
+  await alt(2, { repeat: true })
+  await alt(9)
+  removeEventListener('keydown', hear)
+  expect([others(), isStopped]).toEqual([[['พร้อมเพย์', '45.00']], [true, true, true]])
+})
+test('PAY-01/S45 the Enter of a slow scanner in the field for the reference does not close the bill', async () => {
+  says(4_500, { payChannels: [bank] })
+  const { kept } = await paying()
+  await alt(1)
+  await act(async () => field(bank.name, 1).focus())
+  for (const key of ['1', '2', '3', 'Enter', 'Enter']) await press(key, { after: 60 })
+  await act(settled)
+  expect([await kept(), document.activeElement === button('รับเงิน')]).toEqual([[], true])
+  await press('Enter')
+  await isSold()
 })
 test('PAY-01/S44 a shop whose ways this page does not know has cash alone', async () => {
   says(4_500, { payChannels: [{ ...bank, method: 'sham' }] })
@@ -132,6 +193,9 @@ test('PAY-01/S41 PAY-01/S45 PAY-01/S47 PAY-05/S20 PAY-05/S21 a bill that is paid
   expect([document.activeElement === cash(), cash()!.value, await kept()]).toEqual([true, '50.00', []])
   await choose(cash()!, '49')
   expect(dialog()).toContain('ขาด 1.00')
+  await act(async () => field(bank.name).focus())
+  await press('Enter')
+  expect(document.activeElement === cash()).toBe(true)
   await choose(cash()!, '100')
   await press('Enter')
   await isSold()
@@ -167,6 +231,7 @@ test('PAY-01/S42 too much in another way, an amount that is none and too many pa
   }
   await choose(field('พร้อมเพย์'), '1')
   for (let i = 0; i < 9; i++) {
+    await pass(300)
     await click(button('บัตร'))
     await choose([...document.querySelectorAll<HTMLInputElement>('[data-paid] input')].at(-1)!, '1')
   }
@@ -194,6 +259,60 @@ test('PAY-01/S48 paid again in another way after no answer came, it is one bill,
   for (const words of ['ไม่ได้ขายซ้ำ', 'บิลที่เก็บจริงจ่ายตามข้างล่าง', 'พร้อมเพย์45.00']) expect(dialog()).toContain(words)
   expect([dialog().includes('รับเงินสด'), await kept()]).toMatchObject([false, [{ payments: [paid('promptpay', 'พร้อมเพย์', 4_500)] }]])
 })
+test.each([[true], [false]])('PAY-01/S48 the answer to the payment before comes while somebody takes the money again, and the page says that it is not of this one. Pressed already: %s', async (isPressed) => {
+  const { kept, lock, unlock } = await paying()
+  let go: (() => void) | undefined
+  slow.after = () => new Promise((done) => { go = done })
+  await choose(cash()!, '100')
+  await press('Enter')
+  await until(() => expect(go).toBeTruthy())
+  await lock()
+  await unlock()
+  await shows(() => expect(text()).toContain('กลับมาขายต่อ'))
+  await click(button('ยังไม่ได้รับเงิน กลับมาขายต่อ'))
+  await press('F4')
+  await alt(1)
+  let second: (() => void) | undefined
+  if (isPressed) {
+    slow.after = () => new Promise((done) => { second = done })
+    await press('Enter')
+    await until(() => expect(second).toBeTruthy())
+  }
+  await act(async () => { go!(); await settled() })
+  await act(async () => { second?.(); await settled() })
+  await isSold()
+  for (const words of ['ไม่ได้ขายซ้ำ', 'ไม่ใช่ที่เพิ่งกด', 'รับเงินสด100.00', 'เงินทอน55.00']) expect(dialog()).toContain(words)
+  expect(await kept()).toHaveLength(1)
+})
+test('PAY-01/S51 what somebody typed before the page to pay on went away is told once, and how much it was only to them', async () => {
+  const { kept, lock, unlock, as } = await paying()
+  const words = 'เงินที่ลูกค้าโอนหรือรูดแล้ว อย่ารับซ้ำ'
+  // Cash alone is not told.
+  await choose(cash()!, '20')
+  await press('Escape')
+  await shows(() => expect(dialog()).toBe(''))
+  expect(text()).not.toContain(words)
+  await press('F4')
+  await alt(1)
+  await choose(field('พร้อมเพย์'), '20')
+  await press('Escape')
+  await shows(() => expect(text()).toContain(words))
+  expect(text()).toContain('พร้อมเพย์ 20.00')
+  await click(button('รับทราบ'))
+  expect(text()).not.toContain(words)
+  await press('F4')
+  await alt(3)
+  await lock()
+  await as(0)
+  await shows(() => expect(text()).toContain(words))
+  expect([text().includes('บัตร'), text().includes('ถามคนที่รับเงินก่อน')]).toEqual([false, true])
+  await unlock()
+  await shows(() => expect(text()).toContain('บัตร 45.00'))
+  await press('F4')
+  await press('Escape')
+  await shows(() => expect(dialog()).toBe(''))
+  expect([text().includes(words), await kept()]).toEqual([false, []])
+})
 test('PAY-01/S49 a lock while a bill with two payments is kept ends with one bill, and whoever comes back sees both', async () => {
   const { kept, lock, unlock } = await paying()
   let go: (() => void) | undefined
@@ -208,6 +327,7 @@ test('PAY-01/S49 a lock while a bill with two payments is kept ends with one bil
   await unlock()
   await isSold()
   for (const words of ['บัตร20.00', 'รับเงินสด25.00']) expect(dialog()).toContain(words)
+  expect(dialog()).not.toContain('ไม่ใช่ที่เพิ่งกด')
   expect(await kept()).toHaveLength(1)
 })
 
@@ -225,6 +345,9 @@ test.each([[true], [false]])('PAY-05/S22 when the shop rounds in another way sin
   says(4_510, { cashRounding: 50 })
   const { kept, db } = await paying()
   if (isRead) {
+    await alt(1)
+    await choose(field('พร้อมเพย์'), '20')
+    await press('Enter')
     says(4_510, { cashRounding: 0 })
     await pass(every)
     await shows(async () => expect((await db.table('sale').toArray()).some((row) => (row as { settings?: SaleSettings }).settings?.cashRounding === 0)).toBe(true))
@@ -232,6 +355,8 @@ test.each([[true], [false]])('PAY-05/S22 when the shop rounds in another way sin
     await press('Enter')
     await shows(() => expect(dialog()).toContain('ร้านเปลี่ยนการปัดเศษเงินสดตอนที่กดไปรับเงิน'))
     expect([dialog().includes('บิลนี้ยังไม่ได้ขาย'), await kept()]).toEqual([true, []])
+    // PAY-01/S51: what the customer transferred already is told here too.
+    for (const words of ['อย่ารับซ้ำ', 'พร้อมเพย์ 20.00']) expect(dialog()).toContain(words)
     await pass(1_000)
     await click(button('ไปรับเงิน 45.10'))
     expect(cash()!.value).toBe('45.10')

@@ -17,6 +17,7 @@ import { BillDiscountRow } from './bill-discount'
 import { countsOf, itemsOf, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { KeysDialog } from './keys-dialog'
+import { takenWords } from './pay-words'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
 import { amountOf, formOf, nameInSale, whyNot } from './sale-words'
@@ -57,6 +58,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   /** How the last payment of this bill ended, when the page to pay on was gone by then. */
   const word = useSyncExternalStore(bills.watch, () => bills.wordOf(cart.id))
   const soldBefore = useSyncExternalStore(bills.watch, () => bills.soldBefore(cart.id))
+  const taken = useSyncExternalStore(bills.watch, () => bills.takenOf(cart.id))
+  const takenNote = taken && takenWords(taken.all, taken.by === around.person.id)
   const keys = useSyncExternalStore(watchSaleKeys, saleKeys)
   const search = useRef<HTMLInputElement>(null)
   const keepFocus = useFocusKept(search)
@@ -224,6 +227,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
         {payment === 'paying' && !isPayOpen && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
         {!payment && [soldBefore, word].map((its) => its && <Notice key={its.title} kind={its.kind} title={its.title}>{its.text}</Notice>)}
+        {takenNote && <Notice kind="warn" title={takenNote.title} actions={<Button variant="outline" onClick={() => { keepFocus(); bills.seeTaken() }}>รับทราบ</Button>}>{takenNote.text}</Notice>}
         {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {!payment && hasDrug && <Notice kind="block" title="บิลที่มียาหรือสมุนไพรยังขายไม่ได้">ยังตรวจยาได้ไม่ครบ เอาออกแล้วขายต่อได้</Notice>}
@@ -244,7 +248,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
-          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'asked' ? undefined : checking} isUnsure={isUnsure} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
+          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'asked' ? undefined : checking} isUnsure={isUnsure} taken={takenNote} checkPin={props.checkPin} productName={sale.nameOf} staffName={nameOfStaff}
           onAccept={sale.accept} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
         />
       )}

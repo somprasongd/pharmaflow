@@ -184,7 +184,7 @@ export function onDay({ settings, products, lots, drugs }: Pick<SaleSet, 'settin
   const its = new Map<number, LotInShop[]>()
   for (const l of lots) if (isObject(l)) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
   return {
-    today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined, 
+    today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined,
     // null: not known, which is not the same as a shop that does not round.
     cashRounding: [0, 25, 50, 100].find((step) => step === cashRounding) ?? null, payChannels: payChannels.length ? payChannels.filter(({ method }) => isOtherWay(method)) : firstChannels,
     ...(drugs && { codes: codesOf(drugs.data), drugs: lookIn(drugs.data) }),
