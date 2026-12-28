@@ -5,7 +5,7 @@ import file from '../../../test/cases/sale-set.json'
 import { saleStore, type Asked } from './sale-store'
 import { again, keepSeries, type Numbers } from './series-pull'
 import { seriesStore } from './series-store'
-import { openStore } from './store'
+import { openStore, versions } from './store'
 
 const who = { shopId: file.set.shopId, code: 'A' }
 const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
@@ -26,14 +26,14 @@ beforeEach(() => {
 afterEach(() => { for (const stop of stops.splice(0)) stop(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 /** A page to sell on, in a tab of this browser. */
-function tab(within?: number) {
+function tab(within?: number, code = who.code) {
   const opened = openStore({ name: `s${last}` })
   const sale = saleStore(opened)
   const told: Numbers[] = []
-  const stop = keepSeries({ store: seriesStore(opened), who, tell: (numbers) => told.push(numbers), within })
+  const stop = keepSeries({ store: seriesStore(opened), who: { ...who, code }, tell: (numbers) => told.push(numbers), within })
   stops.push(stop)
   const take = async (more = {}) => expect(await sale.take({ ...file.set, ...more }, (await sale.asking()) as Asked)).toEqual({ is: 'saved' })
-  return { told, stop, take, db: opened.db, see: (series: string | null, ask: object | null) => vi.waitFor(() => expect(told.at(-1)).toEqual({ series, ask })) }
+  return { told, stop, take, sale, db: opened.db, see: (series: string | null, ask: object | null) => vi.waitFor(() => expect(told.at(-1)).toEqual({ series, ask })) }
 }
 const taken = (series: string) => ({ is: 'taken', series })
 const quiet = () => new Promise((done) => setTimeout(done, 30))
@@ -129,12 +129,59 @@ test('OFF-01/S125 a last number that is gone gets a new key and series without a
   expect([asks().map(([, held]) => held), new Set(asks().map(([store]) => store)).size]).toEqual([[null, null], 2])
 })
 
-test('OFF-01/S126 OFF-01/S121 each reason has its own name, a series stays through all of them, and it asks again by itself', async () => {
+test('OFF-01/S128 after a restore the device has another code: it asks until it has a series of that one, and says why it has none', async () => {
+  server.mockImplementation(async () => given('A'))
+  const before = tab()
+  await before.take()
+  await before.see('A', taken('A'))
+  before.stop()
+  const number = { shopId: file.set.shopId, deviceId: file.set.deviceId, series: 'A', seq: 7, period: '2569-12', n: 7 }
+  await before.db.table('numbers').put(number)
+  await before.take({ epoch: 'restored' })
+  server.mockImplementation(async () => { throw new TypeError('net') })
+  const page = tab(undefined, 'B')
+  await page.see(null, { is: 'no_answer' })
+  server.mockImplementation(async () => given('B11'))
+  dispatchEvent(new Event('online'))
+  await page.see('B11', taken('B11'))
+  expect(asks().slice(1).every(([, held]) => held === null)).toBe(true)
+  expect(await page.db.table('numbers').toArray()).toEqual([number, { ...number, series: 'B11', seq: 0, period: '', n: 0 }])
+  page.stop()
+  const next = tab(undefined, 'B')
+  await next.see('B11', taken('B11'))
+  expect(asks().at(-1)![1]).toBe('B11')
+})
+test('OFF-01/S126 a device that was revoked, or a store that cannot be used any more, has no series to sell with', async () => {
+  server.mockImplementation(async () => given('A'))
+  const page = tab()
+  await page.take()
+  await page.see('A', taken('A'))
+  const newer = openStore({ name: `s${last}`, versions: [...versions, { more: 'id' }] })
+  await newer.db.table('bills').count()
+  await page.see(null, { is: 'failed', because: 'newer_page', error: 'VersionError' })
+  newer.db.close()
+  for (const status of [401, 409]) {
+    last++
+    server.mockImplementation(async () => given('A'))
+    const back = tab()
+    await back.take()
+    await back.see('A', taken('A'))
+    server.mockReset().mockImplementation(async () => answer({ code: 'device_revoked' }, status))
+    await back.take({ epoch: 'b' })
+    await back.see(null, { is: 'revoked' })
+    server.mockReset().mockImplementation(async () => { throw new TypeError('net') })
+    vi.advanceTimersByTime(again)
+    await vi.waitFor(() => expect(server).toHaveBeenCalled())
+    await back.sale.belongTo(null)
+    await quiet()
+    await back.see(null, { is: 'revoked' })
+  }
+})
+test('OFF-01/S126 OFF-01/S121 each reason has its own name, a series stays through them, and it asks again by itself', async () => {
   const says = 'ข้อความสมมติ ขอได้อีกในราว 5 ชั่วโมง'
   const all: [() => Promise<Response>, object][] = [
     [async () => { throw new TypeError('net') }, { is: 'no_answer' }], [async () => answer({ code: 'signed_out' }, 401), { is: 'signed_out' }], [async () => answer({ code: 'locked' }, 401), { is: 'locked' }],
     [async () => answer({ code: 'forbidden' }, 403), { is: 'may_not_sell' }], [async () => answer({ code: 'series_used_up', message: says }, 409), { is: 'used_up', says }],
-    [async () => answer({ code: 'device_revoked' }, 401), { is: 'revoked' }], [async () => answer({ code: 'device_revoked' }, 409), { is: 'revoked' }],
     [async () => answer({}, 503), { is: 'server_error' }], [async () => answer(null, 500), { is: 'server_error' }], [async () => new Response('<html>', { status: 502 }), { is: 'server_error' }],
     [async () => given('B'), { is: 'refused', because: 'wrong' }], [async () => answer({}), { is: 'refused', because: 'wrong' }], [async () => given('A', true, { deviceId: 99 }), { is: 'refused', because: 'other_till' }],
   ]
@@ -155,11 +202,12 @@ test('OFF-01/S126 OFF-01/S121 each reason has its own name, a series stays throu
     for (const [said, ask] of all) {
       server.mockReset().mockImplementation(said)
       vi.advanceTimersByTime(again)
+      await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(1))
       await its.see(has, ask)
-      vi.advanceTimersByTime(again - 10_000) // waiting in a test moves the clock too
+      vi.advanceTimersByTime(again / 2) // waiting in a test moves the clock too, so not to the second
       await quiet()
       expect(server).toHaveBeenCalledTimes(1)
-      vi.advanceTimersByTime(10_000)
+      vi.advanceTimersByTime(again / 2)
       await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(2))
       await quiet()
     }

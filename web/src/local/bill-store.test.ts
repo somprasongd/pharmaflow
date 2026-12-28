@@ -197,7 +197,7 @@ test('OFF-01/S94 OFF-01/S123 the series is only for its device, also before the 
   await soldBill(page, 1)
   const as = async (its: string) => page.bills.sell({ ...(await ready2pay(page, 2)), code: its })
   const before = await page.dump()
-  expect([await as('B'), await page.series.asking({ ...me, code: 'B' }), await page.series.asking({ ...me, shopId: 2 }), await page.dump()]).toEqual([other, { is: 'none' }, { is: 'none' }, before])
+  expect([await as('B'), await page.series.asking({ ...me, code: 'B' }), await page.series.asking({ ...me, shopId: 2 }), await page.dump()]).toEqual([other, { ...(await page.askSeries()), held: null, series: null, isNeeded: true }, { is: 'none' }, before])
   await page.take({ deviceId: 8 })
   expect(await as('B')).toEqual(unknown)
   await page.give('B', { deviceId: 8 }, undefined, { ...me, code: 'B' })
@@ -298,6 +298,32 @@ test('OFF-01/S125 without a last number that can be read no bill gets one, and a
   const page = await ready()
   await page.db.table('series').update('store', { store: null })
   expect(await page.askSeries()).toMatchObject({ held: null, series: 'A', isNeeded: true })
+})
+test('OFF-01/S125 a last number that is lower than a bill gives none, and it comes right by itself', async () => {
+  // The first ones were sent long ago, and are not here any more.
+  for (const damage of [{ seq: 1 }, { n: 1 }, { seq: 1, n: 1 }, { seq: 2, n: 2 }]) {
+    const page = await ready()
+    for (const n of [1, 2, 3]) await soldBill(page, n)
+    await page.db.table('bills').bulkDelete([uuid(1), uuid(2)])
+    const { store } = await page.askSeries()
+    await page.db.table('numbers').update([here.shopId, here.deviceId, 'A'], damage)
+    expect(await sell(page, 4), JSON.stringify(damage)).toEqual(unknown)
+    const asked = await page.askSeries()
+    expect([asked.held, asked.series, asked.store === store]).toEqual([null, null, false])
+    await page.give('A2')
+    expect(await soldBill(page, 4)).toMatchObject({ series: 'A2', seq: 1, no: no(1, '2569-12', 'A2') })
+  }
+})
+test('OFF-01/S125 OFF-01/S127 an old bill whose number is damaged keeps the first series from beginning at 1, and no other', async () => {
+  const content = { no: null }
+  for (const damage of [{ no: null }, { content }, { no: null, content }]) {
+    const page = await ready()
+    await soldBill(page, 1)
+    await page.db.table('numbers').clear()
+    await page.db.table('bills').update(uuid(1), { series: undefined, ...damage })
+    expect((await page.askSeries()).held).toBeNull()
+    expect([await page.give('A'), await page.give('A2')], JSON.stringify(damage)).toEqual([{ is: 'refused', because: 'replaced' }, { is: 'taken', series: 'A2' }])
+  }
 })
 test('OFF-01/S127 bills from before there were series stay, say none, and give no number twice', async () => {
   const name = `b${++last}`

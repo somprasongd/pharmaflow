@@ -26,7 +26,8 @@ function noSeries(status: number, data: unknown): NoSeries {
 }
 
 export interface Numbers {
-  /** What the next bill is of. Null: this device cannot sell yet, and ask says why. With one it can, whatever ask says. */
+  /** What the next bill is of. Null: this device cannot sell, and ask says why, as when it was revoked or the store cannot be used. With one it
+   *  can, whatever ask says. */
   series: string | null
   /** What came of asking last. Null: nothing yet, as before there is a set to sell with. */
   ask: Taken | NoSeries | Failed | null
@@ -38,7 +39,9 @@ export function keepSeries({ store, who, tell, within = patience }: { store: Ret
   const stopped = new AbortController()
   const { signal } = stopped
   let numbers: Numbers = { series: null, ask: null }
-  const say = (more: Partial<Numbers>) => { if (!signal.aborted) tell((numbers = { ...numbers, ...more })) }
+  /** Until a series comes all the same, nothing else counts: not a net that is away, nor that the data of the device went. */
+  let isRevoked = false
+  const say = (more: Partial<Numbers>) => { if (!signal.aborted && !isRevoked) tell((numbers = { ...numbers, ...more })) }
 
   /** Nothing was given since this page opened. */
   let isOwed = true
@@ -49,7 +52,11 @@ export function keepSeries({ store, who, tell, within = patience }: { store: Ret
     for (let left = tries; left; left--) {
       const asked = await store.asking(who)
       if (signal.aborted) return
-      if (asked.is === 'failed') return say({ ask: asked })
+      if (asked.is === 'failed') {
+        // Once it can be used again there is news to tell.
+        [isOwed, tried] = [true, '']
+        return say({ series: null, ask: asked })
+      }
       if (asked.is === 'none') return say({ series: null, ask: null })
       if (asked.series !== numbers.series) say({ series: asked.series })
       const now = JSON.stringify([asked.till, asked.epoch, asked.store, asked.held])
@@ -57,10 +64,15 @@ export function keepSeries({ store, who, tell, within = patience }: { store: Ret
       tried = now
       const { status, data } = await getBillSeries({ store: asked.store, held: asked.held }, { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(within)]) }).catch(unread)
       if (signal.aborted) return
-      if (status !== 200) return say({ ask: noSeries(status, data) })
+      if (status !== 200) {
+        const its = noSeries(status, data)
+        say(its.is === 'revoked' ? { series: null, ask: its } : { ask: its })
+        isRevoked ||= its.is === 'revoked'
+        return
+      }
       const taken = await store.take(data, asked, who)
       if (taken.is === 'taken') {
-        isOwed = false
+        [isOwed, isRevoked] = [false, false]
         return say({ series: taken.series, ask: taken })
       }
       if (taken.is === 'failed' || (taken.because !== 'changed' && taken.because !== 'replaced') || left === 1) return say({ ask: taken })

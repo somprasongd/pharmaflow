@@ -15,9 +15,9 @@ interface KeyRow { key: 'store'; store: string }
 interface HeldRow { key: string; series: string; of: string; epoch: string }
 type NumberRow = LastNumber & Till
 
-/** Who is signed in, as GET /api/me says it. A device keeps its code, and no other of the shop ever gets it. */
+/** Who is signed in, as GET /api/me says it. A device keeps its code, until the server is restored: then one with the same deviceId may have another. */
 export interface Who { shopId: number; code: string }
-/** What the server is asked with. series: what the next bill gets until then, or null. isNeeded: this key was not given one in this epoch. */
+/** What the server is asked with. held: null also when the series is of another code. series: what the next bill gets until then, or null. isNeeded: this key was not given one in this epoch. */
 export interface AskedSeries { is: 'asking'; till: Till; epoch: string; store: string; held: string | null; series: string | null; isNeeded: boolean }
 /** Ask again after replaced and changed. replaced: there is a new key now, as another browser was this device since, or as nobody can tell what
  *  the last number was. changed: the answer is for what was here before. */
@@ -33,18 +33,25 @@ function startOver({ held }: Tables) {
   const store = newKey()
   return held.put({ key: 'store', store }).then(() => store)
 }
+/** Nobody can tell which number comes next in the series that this device uses, so it needs another. */
+export const dropSeries = (tables: Tables, till: Till) => tables.held.delete(rowOf(till)).then(() => startOver(tables))
 /** In a transaction. The last number of the series that this device uses. Null: it has none, also when that cannot be read. Then it has a new key. */
 export async function lastNumberOf(tables: Tables, till: Till): Promise<LastNumber | null> {
   const row = (await tables.held.get(rowOf(till))) as HeldRow | undefined
   if (!row) return null
   const last = codeOf(row.series) === null ? null : await tables.numbers.get([till.shopId, till.deviceId, row.series])
   if (isLastNumber(last)) return last
-  await tables.held.delete(row.key)
-  await startOver(tables)
+  await dropSeries(tables, till)
   return null
 }
 /** In the same transaction as the bill. */
 export const keepNumber = ({ numbers }: Tables, { shopId, deviceId }: Till, last: LastNumber) => numbers.put({ shopId, deviceId, ...last })
+
+/** A bill has its number twice. One from before there were series was of the first, so when no number of it can be read it may be any of that. */
+function mayBeOf({ series: its, no, content }: KeptBill, series: string) {
+  const read = [no, isObject(content) ? content.no : null].flatMap((each) => readNumber(each)?.series ?? [])
+  return its === series || read.includes(series) || (read.length < 2 && codeOf(its) === null && codeOf(series) === series)
+}
 
 export function seriesStore({ db, inOne, watch }: Store) {
   const [rows, bills, tables] = [db.table<TillRow | SetInfo, string>('sale'), db.table<KeptBill, string>('bills'), seriesTables(db)]
@@ -54,12 +61,13 @@ export function seriesStore({ db, inOne, watch }: Store) {
     const [till, info] = [tillIn(await rows.get('till')), (await rows.get(formKey)) as SetInfo | undefined]
     if (!till || !info || till.shopId !== who.shopId) return { is: 'none' }
     const last = await lastNumberOf(tables, till)
-    // Somebody signed in as another device, and its set did not come yet.
-    if (last && codeOf(last.series) !== who.code) return { is: 'none' }
+    // Somebody signed in as another device, and its set did not come yet. Then the answer is for that one, and take refuses it. Or the server
+    // was restored, and gave this device another code.
+    const isOther = last !== null && codeOf(last.series) !== who.code
     const [key, row] = [(await tables.held.get('store')) as KeyRow | undefined, (await tables.held.get(rowOf(till))) as HeldRow | undefined]
     const store = typeof key?.store === 'string' ? key.store : await startOver(tables)
-    const isMine = row?.of === store
-    return { is: 'asking', till, epoch: info.epoch, store, held: isMine ? row.series : null, series: last?.series ?? null, isNeeded: !isMine || row.epoch !== info.epoch }
+    const isMine = !isOther && row?.of === store
+    return { is: 'asking', till, epoch: info.epoch, store, held: isMine ? row.series : null, series: isOther ? null : (last?.series ?? null), isNeeded: !isMine || row.epoch !== info.epoch }
   }
 
   return {
@@ -78,7 +86,7 @@ export function seriesStore({ db, inOne, watch }: Store) {
         if (is.is === 'none' || !isSame(is.till, its)) return refused('other_till')
         if (is.store !== asked.store || is.held !== asked.held || is.epoch !== asked.epoch) return refused('changed')
         const last = await tables.numbers.get([its.shopId, its.deviceId, series])
-        const isUsed = !last && (await bills.filter((b) => isSame(b, its) && (b.series === series || readNumber(b.no)?.series === series)).count()) > 0
+        const isUsed = !last && (await bills.filter((b) => isSame(b, its) && mayBeOf(b, series)).count()) > 0
         if (!isLast || isUsed || (last && !isLastNumber(last))) {
           await startOver(tables)
           return refused('replaced')

@@ -4,7 +4,7 @@ import { isWhole } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { isTime } from './clock'
 import { isSame, type TillRow } from './sale-store'
-import { keepNumber, lastNumberOf, seriesTables } from './series-store'
+import { dropSeries, keepNumber, lastNumberOf, seriesTables } from './series-store'
 import type { Failed, Store } from './store'
 
 // Finishes a sale on this device, without the server (test/scenarios/OFF-01.md, from S90 on). Sending is in issue 358. Nothing here
@@ -72,6 +72,13 @@ export function billStore({ db, inOne }: Store) {
 
       const last = nextNumber(given, around.at)
       const no = numberOf(last)
+      // The last number is damaged when a bill has this one or a later one. ':' comes after every digit.
+      const [place, { series, seq, period }] = [[set.shopId, set.deviceId], last]
+      const later = [bills.where('[shopId+deviceId+series+seq]').between([...place, series, seq], [...place, series, Infinity]), bills.where('[shopId+deviceId+no]').between([...place, no], [...place, `RX-${period}-${series}-:`])]
+      if ((await later[0]!.count()) + (await later[1]!.count())) {
+        await dropSeries(tables, set)
+        return refused('number_unknown')
+      }
       const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, state: 'waiting', content: contentOf(checked, around, info.shop, no, tendered, its.picks), took: its.took, sentAt: null }
       await bills.add(bill)
       await keepNumber(tables, set, last) // whoever watches the set hears this, and reads the lots again
