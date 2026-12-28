@@ -10,9 +10,10 @@ import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
+import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
-import { called, nameOf, satang, sellerOf, wordsIn } from './queue-entry'
+import { nameOf, sellerOf, wordsIn } from './queue-entry'
 
 type BillDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null }
 

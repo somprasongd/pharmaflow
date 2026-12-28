@@ -1,10 +1,10 @@
 import type { BillInList, BillLine, BillLot, BillPayment, BillPayMethod } from '@/api/api.gen.schemas'
 import { withDigits } from '@/ui/answers'
-import { formatDate, isDay, wrongYear } from '@/ui/dates'
+import { formatDate, isReady } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
+import { called, satang } from '@/ui/said'
 import { isNumber } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
-import { called, satang } from './queue-entry'
 
 // What the list of bills and one bill say (test/scenarios/BIL-01.md, from S150 on). A device can send anything, so nothing here takes a value for right.
 
@@ -21,8 +21,6 @@ export const methods: [BillPayMethod, string][] = [['cash', 'เงินสด'
 const methodOf = (method: string | null) => methods.find(([each]) => each === method)?.[1] ?? `วิธี${UNKNOWN}`
 export const paidBy = ({ methods: all }: BillInList) => all.map(methodOf).join(' + ')
 
-/** A day that is ready to be asked for: while somebody types a year, it is one from long ago. */
-export const isReady = (day: string) => isDay(day) && day >= '2000' && !wrongYear(day)
 /** Without days in the answer, every day was looked at. isDefault: nobody chose the days. */
 export const rangeWords = ({ from, to }: { from?: string; to?: string }, isDefault: boolean) => { const days = `${formatDate(from ?? null)} ถึง ${formatDate(to ?? null)}`; return !from || !to ? 'บิลทุกวัน' : isDefault ? `บิล 90 วันล่าสุด (${days})` : `บิลวันที่ ${days}` }
 
