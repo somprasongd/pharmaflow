@@ -24,7 +24,7 @@ func (s shop) asks(t *testing.T, who db.Actor, store byte, held string) (name st
 		its = nil
 	}
 	err := dbtest.Within(t, "the series", func(ctx context.Context) (err error) {
-		name, err = s.series(ctx, who, [16]byte{store}, its)
+		name, _, err = s.series(ctx, who, [16]byte{store}, its)
 		return err
 	})
 	if p, ok := errors.AsType[*problem.Problem](err); ok {
@@ -83,6 +83,37 @@ func TestSeriesOfAStore(t *testing.T) {
 	s.run(t, "update org.device set revoked_at = now(), revoked_by = 1, revoked_reason = 'x' where id = 1")
 	equal(t, "OFF-01/S101 revoked after the guard let it in", s.asks(t, till, 1, "A")+" "+s.asks(t, till, 9, ""), "device_revoked device_revoked")
 	equal(t, "OFF-01/S101 nothing is written", s.rows(t, all), given)
+}
+
+func TestIsLastSeries(t *testing.T) {
+	s := setup(t)
+	s.run(t, "truncate sale.bill_series")
+	for i, one := range []struct {
+		what  string
+		who   db.Actor
+		store byte
+		held  string
+		want  string
+	}{
+		{"the first", till, 1, "", "A true"}, {"again", till, 1, "A", "A true"}, {"another device", second, 2, "", "B true"}, {"after that", till, 1, "A", "A true"},
+		{"another store of the device", till, 2, "", "A2 true"}, {"the first came back", till, 1, "A", "A false"}, {"and asks again", till, 1, "A", "A false"},
+		{"without what it held", till, 1, "", "A false"}, {"the last one again", till, 2, "A2", "A2 true"}, {"a new key", till, 3, "", "A3 true"}, {"the one before", till, 2, "A2", "A2 false"},
+	} {
+		held := &one.held
+		if one.held == "" {
+			held = nil
+		}
+		name, isLast, err := s.series(t.Context(), one.who, [16]byte{one.store}, held)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "OFF-01/S120 "+one.what, fmt.Sprint(name, " ", isLast), one.want)
+		b := bill(1, soaps(1, 1000))
+		b.No = fmt.Sprintf("RX-2569-12-%s-%06d", name, i+1)
+		s.sendIn(t, one.who.Device, event(i+1), name, fmt.Sprint(i+1), body(b))
+		looked := s.rows(t, "select count(*)::text from sale.sale_check c join sale.sale s on s.id = c.sale_id where c.why = 'series_replaced' and s.event_id = '"+event(i+1)+"'")
+		equal(t, "OFF-01/S120 the bill after "+one.what, fmt.Sprint(looked == "0"), fmt.Sprint(isLast))
+	}
 }
 
 func TestSeriesAtOnce(t *testing.T) {
@@ -197,7 +228,7 @@ func TestTooManySeries(t *testing.T) {
 	equal(t, "OFF-01/S104 one more that says it has one", s.asks(t, till, 99, "A50"), "series_used_up")
 	equal(t, "OFF-01/S104 a store that has one", s.asks(t, till, 1, ""), "A")
 	equal(t, "OFF-01/S104 another device", s.asks(t, second, 99, ""), "B")
-	_, err := s.series(t.Context(), till, [16]byte{99}, nil)
+	_, _, err := s.series(t.Context(), till, [16]byte{99}, nil)
 	if p, ok := errors.AsType[*problem.Problem](err); !ok || !strings.Contains(p.Message, "ราว 24 ชั่วโมง") || !strings.Contains(p.Message, "เครื่องอื่น") {
 		t.Errorf("OFF-01/S104 it does not say what to do: %v", p)
 	}

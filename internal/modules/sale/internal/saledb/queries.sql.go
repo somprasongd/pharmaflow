@@ -262,6 +262,25 @@ func (q *Queries) FindBill(ctx context.Context, arg FindBillParams) (FindBillRow
 	return i, err
 }
 
+const isSeriesReplaced = `-- name: IsSeriesReplaced :one
+select exists (select from sale.bill_series g join sale.bill_series l on l.shop_id = g.shop_id and l.device_id = g.device_id and l.id > g.id
+  where g.shop_id = $1::bigint and g.device_id = $2 and g.name = $3::text)
+`
+
+type IsSeriesReplacedParams struct {
+	Shop   int64
+	Device int64
+	Series *string
+}
+
+// The device got another series after this one. Their ids are in that order, because LockDevice comes first.
+func (q *Queries) IsSeriesReplaced(ctx context.Context, arg IsSeriesReplacedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isSeriesReplaced, arg.Shop, arg.Device, arg.Series)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const lineCosts = `-- name: LineCosts :many
 select coalesce(case when sum(t.qty_base) filter (where t.unit_cost is not null) = l.qty_base then trim_scale(sum(t.qty_base * t.unit_cost)) end::text, '')::text as cost
 from sale.sale_line l left join sale.sale_line_lot t on t.shop_id = l.shop_id and t.line_id = l.id
@@ -407,8 +426,6 @@ select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq
   (select n.sold_at from near n where n.device_seq > $5::bigint order by n.device_seq limit 1)::timestamptz as sold_after,
   exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $2 and coalesce(t.series, '') = coalesce($3::text, '') and t.device_seq = $5::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
   (select g.created_at from sale.bill_series g where g.shop_id = s.shop_id and g.device_id = $2 and g.name = $3::text)::timestamptz as series_given,
-  exists (select from sale.bill_series g join sale.bill_series l on l.shop_id = g.shop_id and l.device_id = g.device_id and l.id > g.id
-    where g.shop_id = s.shop_id and g.device_id = $2 and g.name = $3::text) as is_series_replaced,
   (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
 from sale.sale s where s.shop_id = $1::bigint and s.id = $4
 `
@@ -422,20 +439,18 @@ type SentBeforeParams struct {
 }
 
 type SentBeforeRow struct {
-	CreatedAt        pgtype.Timestamptz
-	SoldAt           pgtype.Timestamptz
-	SoldBefore       pgtype.Timestamptz
-	SoldAfter        pgtype.Timestamptz
-	IsSeqUsed        bool
-	SeriesGiven      pgtype.Timestamptz
-	IsSeriesReplaced bool
-	First            []byte
+	CreatedAt   pgtype.Timestamptz
+	SoldAt      pgtype.Timestamptz
+	SoldBefore  pgtype.Timestamptz
+	SoldAfter   pgtype.Timestamptz
+	IsSeqUsed   bool
+	SeriesGiven pgtype.Timestamptz
+	First       []byte
 }
 
 // Whether the device used its number in order for something else, and all of what
 // came first when that said more than a Bill can hold. sold_before and sold_after: when the device sold what has the next number in
 // order on each side, whatever came first, without what has a time that cannot be right (SoldAtWrong). Numbers in order are of a series.
-// is_series_replaced: the device got another series after this one. Their ids are in that order, because LockDevice comes first.
 func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBeforeRow, error) {
 	row := q.db.QueryRow(ctx, sentBefore,
 		arg.Shop,
@@ -452,7 +467,6 @@ func (q *Queries) SentBefore(ctx context.Context, arg SentBeforeParams) (SentBef
 		&i.SoldAfter,
 		&i.IsSeqUsed,
 		&i.SeriesGiven,
-		&i.IsSeriesReplaced,
 		&i.First,
 	)
 	return i, err

@@ -1964,11 +1964,12 @@ components:
         held: { type: [string, "null"], description: "The series that the store has. Null: none yet. The server may have forgotten it" }
     BillSeries:
       type: object
-      required: [shopId, deviceId, series]
+      required: [shopId, deviceId, series, isLast]
       properties:
         shopId: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
         series: { type: string }
+        isLast: { type: boolean, description: "This device got no other series after this one. False: another store was this device since, and people have to look at each new bill of this series. So the store makes a new key and asks with held null, for the bills that it makes from then on" }
     SentBill:
       type: object
       required: [result, billId, checks]

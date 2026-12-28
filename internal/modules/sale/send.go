@@ -98,6 +98,10 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddS
 				row.Why, row.Body = new(OtherFields), body
 			}
 		case did.isNew:
+			isReplaced, err := q.IsSeriesReplaced(ctx, saledb.IsSeriesReplacedParams{Shop: who.Shop, Device: who.Device, Series: row.Series})
+			if err != nil {
+				return err
+			}
 			more := saledb.AddChecksParams{Sale: did.ID}
 			look := func(is bool, reason string) {
 				if is {
@@ -109,7 +113,7 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddS
 			look(row.Series == nil, SeriesMissing)
 			look(row.Series != nil && !before.SeriesGiven.Valid, SeriesUnknown)
 			look(row.Series != nil && !isOfSeries(b.No, *row.Series), SeriesOther)
-			look(before.IsSeriesReplaced, SeriesReplaced)
+			look(isReplaced, SeriesReplaced)
 			look(why != "", UnknownFields)
 			if at := before.SoldAt.Time; !slices.Contains(did.Checks, Check{0, SoldAtWrong}) {
 				look(before.SoldBefore.Valid && at.Before(before.SoldBefore.Time.Add(-fastClock)) || before.SoldAfter.Valid && at.After(before.SoldAfter.Time.Add(fastClock)), SoldBackwards)
