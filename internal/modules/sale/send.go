@@ -95,7 +95,9 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddS
 		switch hasOther := !did.isNew && !isSame(before.First, body, why); {
 		case did.IsOther || hasOther:
 			if out.Result, out.Checks = "other", 1; hasOther { // sale.sale_other has only what a Bill can hold
-				row.Why, row.Body = new(OtherFields), body
+				if row.Why, row.Body = new(OtherFields), body; did.IsOther {
+					row.Why = new(OtherContent)
+				}
 			}
 		case did.isNew:
 			isReplaced, err := q.IsSeriesReplaced(ctx, saledb.IsSeriesReplacedParams{Shop: who.Shop, Device: who.Device, Series: row.Series})
@@ -143,6 +145,8 @@ func isSame(first, body []byte, why string) bool {
 // keep writes that something came, and refuses what would be too much. The caller holds the lock of the device.
 func keep(ctx context.Context, tx *db.Tx, row saledb.AddSentParams) error {
 	q := saledb.New(tx)
+	row.Shop, row.Device = tx.Actor().Shop, tx.Actor().Device
+	row.Parties, row.HasAllParties = partiesIn(row.Body)
 	if err := q.AddSent(ctx, row); err != nil {
 		return err
 	}

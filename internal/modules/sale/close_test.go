@@ -170,7 +170,7 @@ func TestCloseOnlyWhatWasSeen(t *testing.T) {
 	changed("more at the very same time", ref)
 
 	if err := dbtest.Write(t, s.db, db.Actor{Shop: 1, Device: 1, Job: "send-bill"}, func(ctx context.Context, tx *db.Tx) error {
-		row := saledb.AddSentParams{Why: new(Unreadable), Body: []byte("first, and saved last")}
+		row := saledb.AddSentParams{Why: new(Unreadable), Body: []byte("first, and saved last"), Parties: []int64{}}
 		if err := row.Event.Scan(event(2)); err != nil {
 			return err
 		}
@@ -278,6 +278,61 @@ func TestWhoIsPartOfABill(t *testing.T) {
 	equal(t, "BIL-01/S57 it is kept", s.rows(t, closings), "1 4 f "+why+", 2 1 t "+why)
 }
 
+func TestRoomAfterClosing(t *testing.T) {
+	s := withClosers(t)
+	good := body(bill(1, soaps(1, 1000)))
+	s.send(t, 1, event(1), "1", good)
+	s.send(t, 1, event(1), "1", strings.Replace(good, "1000", "7", 1)) // one in sale.sale_other
+	s.send(t, 1, event(2), "2", "a")
+	s.send(t, 1, event(2), "2", "b")
+	for i := range mostKept - 3 {
+		s.send(t, 1, event(3), "3", fmt.Sprint("x", i))
+	}
+	sends := func(device int64, text string) string { return s.send(t, device, event(4), "4", text) }
+	equal(t, "BIL-01/S58 full", sends(1, "y0"), "bill_not_kept")
+	all := s.page(t, of(3), nil).Entries // 3, 2 and 1
+	equal(t, "BIL-01/S58 two of one event", s.closes(t, 3, all[1].Ref, why)+" "+sends(1, "y0")+sends(1, "y1")+" "+sends(1, "y2"), "สมมติ สาม unknown "+keptAnswer+keptAnswer+" bill_not_kept")
+	equal(t, "BIL-01/S58 what differs from a bill", s.closes(t, 3, all[2].Ref, why)+" "+sends(1, "y2")+" "+sends(1, "y3"), "สมมติ สาม false "+keptAnswer+" bill_not_kept")
+	for i := range mostKept {
+		sends(2, fmt.Sprint("z", i))
+	}
+	s.send(t, 2, event(5), "5", "z")
+	equal(t, "BIL-01/S58 another device is full by itself", sends(2, "z"), "bill_not_kept")
+	equal(t, "BIL-01/S58 closing what only the first sent", s.closes(t, 3, s.page(t, of(3), nil).Entries[1].Ref, why)+" "+sends(1, "y4")+" "+sends(2, "z"), "สมมติ สาม unknown "+keptAnswer+" bill_not_kept")
+}
+
+func TestCountToClose(t *testing.T) {
+	s := withClosers(t)
+	counts := func(what, want string) {
+		t.Helper()
+		got := []string{}
+		for _, staff := range []int64{1, 3, 4, 5, 6} {
+			if err := dbtest.Read(t, s.db, of(staff).Actor, func(ctx context.Context, r db.Reader) error {
+				n, err := CountToClose(ctx, r)
+				got = append(got, fmt.Sprint(n))
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		equal(t, "BIL-01/S59 "+what, strings.Join(got, " "), want)
+	}
+	counts("nothing", "0 0 0 0 0")
+	low := s.cheap(t)
+	s.send(t, 1, event(1), "1", body(bill(1, low)))
+	s.send(t, 1, event(2), "2", body(wrong(2, low)))
+	s.send(t, 1, event(3), "3", "x")
+	s.send(t, 1, event(3), "3", "y")
+	counts("who sold them, who sees costs, who does not, who sees only their own bills, and who has no right", "1 3 2 0 0")
+	ref := s.ref(t, 4) // of 3
+	s.closes(t, 4, ref, why)
+	counts("one less", "0 2 1 0 0")
+	s.closes(t, 4, s.ref(t, 4), why)
+	counts("only costs", "0 2 0 0 0")
+	s.run(t, "update org.staff set active = false where id = 3")
+	counts("nobody else sees costs", "2 0 0 0 0")
+}
+
 func TestPartyOfWhatIsNoBill(t *testing.T) {
 	s := withClosers(t)
 	by := func(seller int64) Bill { return with(bill(1, soaps(1, 1000)), func(b *Bill) { b.Seller = &seller }) }
@@ -309,11 +364,13 @@ func TestPartyOfWhatIsNoBill(t *testing.T) {
 		{"x", "สมมติ สาม unknown"}, {"null", "สมมติ สาม unknown"}, {`{"seller":"1","lines":[]}`, "สมมติ สาม unknown"}, {`{"seller":null,"lines":[]}`, "สมมติ สาม unknown"},
 		{`{"seller":1}`, "สมมติ สาม unknown"}, {`{"seller":1,"lines":[]}`, "สมมติ สาม false"}, {`{"seller":1,"discount":{"satang":1},"lines":[]}`, "สมมติ สาม unknown"},
 		{`{"seller":1,"discount":{"by":3},"lines":[]}`, "own_bill"}, {`{"seller":1,"lines":[7,{"override":1,"overrideBy":3}]}`, "own_bill"}, {`{"seller":1,"lines":[{"override":1}]}`, "สมมติ สาม unknown"},
+		{`{"seller":1,"lines":[{"from":"override"}]}`, "สมมติ สาม unknown"}, {`{"seller":1,"lines":[{"from":"override","overrideBy":1}]}`, "สมมติ สาม unknown"},
+		{`{"seller":1,"lines":[{"from":"override","overrideBy":3}]}`, "own_bill"}, {`{"seller":1,"lines":[{"from":"override","override":1,"overrideBy":1},{"from":"retail"}]}`, "สมมติ สาม false"},
 	} {
 		s.send(t, 1, event(i+10), "9", one.sent)
-		closed(one.sent, 3, one.want)
+		closed("BIL-01/S67 "+one.sent, 3, one.want)
 	}
-	equal(t, "BIL-01/S57 it is kept as not known", s.rows(t, "select count(*) from sale.queue_closing where is_by_party is null"), "8")
+	equal(t, "BIL-01/S57 BIL-01/S67 it is kept as not known", s.rows(t, "select count(*) from sale.queue_closing where is_by_party is null"), "10")
 }
 
 func TestOnlyWhoCanUnlockCanClose(t *testing.T) {
@@ -325,4 +382,42 @@ func TestOnlyWhoCanUnlockCanClose(t *testing.T) {
 	equal(t, "BIL-01/S57 nobody else has a PIN", s.closes(t, 1, s.ref(t, 1), why), "สมมติ เจ้าของ true")
 	s.run(t, "insert into org.staff_pin (organization_id, staff_id, hash, hint_salt, hint) values (1, 3, '$argon2id$made-up', decode(repeat('00', 16), 'hex'), 0)")
 	equal(t, "BIL-01/S57 one of them has", s.closes(t, 1, s.ref(t, 1), why), "own_bill")
+}
+
+// What the pending work says is how many of the entries this person can close now, tried one by one.
+func TestCountIsWhatCanBeClosed(t *testing.T) {
+	s := withClosers(t)
+	low, by := s.cheap(t), func(no int, seller int64) Bill {
+		return with(wrong(no, soaps(1, 1000)), func(b *Bill) { b.Seller = &seller })
+	}
+	s.send(t, 1, event(1), "1", body(bill(1, low)))
+	s.send(t, 1, event(2), "2", body(by(2, 1)))
+	s.send(t, 1, event(2), "2", body(by(2, 3))) // another content, of another seller
+	s.send(t, 1, "none", "3", body(by(3, 4)))
+	s.send(t, 1, event(4), "4", "x")
+	s.send(t, 1, event(4), "4", body(by(4, 3)))
+	all := by(5, 1)
+	all.Lines = []Line{set(soaps(1, 1000), 1), set(soaps(1, 1000), 1)}
+	all.Lines[0].OverrideBy, all.Lines[1].OverrideBy = new(int64(3)), new(int64(4))
+	s.send(t, 1, event(5), "5", body(all))
+	s.send(t, 1, event(6), "6", "x")
+	s.closes(t, 3, s.ref(t, 3), why)
+	s.send(t, 1, event(6), "6", strings.Replace(body(by(6, 4)), "{", `{"more":1,`, 1))
+	for _, one := range []struct{ staff, want int64 }{{5, 0}, {4, 3}, {1, 5}, {3, 1}} {
+		counted, closed := int64(-1), int64(0)
+		if err := dbtest.Read(t, s.db, of(one.staff).Actor, func(ctx context.Context, r db.Reader) (err error) {
+			counted, err = CountToClose(ctx, r)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range s.page(t, of(one.staff), nil).Entries {
+			if strings.Contains(s.closes(t, one.staff, e.Ref, why), " ") {
+				closed++
+			}
+		}
+		if counted != one.want || closed != one.want {
+			t.Errorf("BIL-01/S59 %d hears of %d and closes %d, want %d", one.staff, counted, closed, one.want)
+		}
+	}
 }

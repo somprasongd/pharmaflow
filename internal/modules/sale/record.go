@@ -40,7 +40,8 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill)
 	}
 	now, no := time.Now(), []rune(*text(&b.No))
 	at, isMoment := moment(time.RFC3339, b.SoldAt)
-	added, err := q.AddBill(ctx, saledb.AddBillParams{Event: id, Content: content, BillNo: string(no[:min(len(no), longestNumber)]), SoldAt: pgtype.Timestamptz{Time: at, Valid: isMoment}, Seller: b.Seller, Total: b.Total,
+	parties, isAll := partiesIn(content)
+	added, err := q.AddBill(ctx, saledb.AddBillParams{Event: id, Content: content, Parties: parties, HasAllParties: isAll, BillNo: string(no[:min(len(no), longestNumber)]), SoldAt: pgtype.Timestamptz{Time: at, Valid: isMoment}, Seller: b.Seller, Total: b.Total,
 		ShopName: text(b.Shop.Name), LegalName: text(b.Shop.LegalName), AddressShort: text(b.Shop.AddressShort), TaxAddress: text(b.Shop.TaxAddress), Phone: text(b.Shop.Phone), LicenseNo: text(b.Shop.LicenseNo),
 		TaxID: text(b.Shop.TaxID), TaxBranch: text(b.Shop.TaxBranch), VatRegistered: b.Shop.VATRegistered, VatRate: b.Shop.VATRate})
 	if db.NoRow(err) {
@@ -177,7 +178,8 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte) (R
 	}
 	isOther := !reflect.DeepEqual(first, now)
 	if isOther {
-		if err := q.AddOther(ctx, saledb.AddOtherParams{Sale: was.ID, Content: content}); err != nil {
+		parties, isAll := partiesIn(content)
+		if err := q.AddOther(ctx, saledb.AddOtherParams{Sale: was.ID, Content: content, Parties: parties, HasAllParties: isAll}); err != nil {
 			return Recorded{}, err
 		}
 	}

@@ -272,7 +272,8 @@ select h.name, h.address_short, h.tax_address, h.province, h.phone, h.license_no
 select coalesce(h.logo_file_id, 0)::bigint as file from org.shop h where h.id = org.shop();
 
 -- name: SaveLogo :exec
-update org.shop set logo_file_id = nullif(sqlc.arg(file)::bigint, 0), updated_at = now(), updated_by = sqlc.arg(by)::bigint where id = org.shop();
+-- Not updated_at: AtTime takes it for a change of what is printed on a bill, and one that comes in late would get a reason. The audit log says who and when.
+update org.shop set logo_file_id = nullif(sqlc.arg(file)::bigint, 0) where id = org.shop();
 
 -- name: ReadLegalEntity :one
 select e.kind, e.name, e.tax_id, e.vat_registered, e.vat_rate, e.version from org.legal_entity e where e.id = org.legal_entity();
