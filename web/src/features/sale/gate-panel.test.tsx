@@ -16,7 +16,8 @@ afterEach(() => { vi.useRealTimers() })
 // The shop and its people are those of the sample page: 1 helps, 2 owns the shop and sees costs, 3 is a pharmacist.
 const text = () => find('[role=dialog]').textContent
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent?.startsWith(name))
-const under = (title: string) => [...document.querySelectorAll('section')].find((each) => each.querySelector('h3')?.textContent?.startsWith(title))?.textContent ?? ''
+/** Also what is folded: a title may be there twice. */
+const under = (title: string) => [...document.querySelectorAll('section')].filter((each) => each.querySelector('h3')?.textContent?.startsWith(title)).map((each) => each.textContent).join('')
 /** Long enough to read what is there. */
 const read = () => pass(300)
 const isOff = (name: string) => button(name)?.getAttribute('aria-disabled') === 'true'
@@ -329,14 +330,14 @@ test('POS-05/S10 what was not asked and a missing name are in words that say wha
   const { show } = await open(result)
   const history = /ซักประวัติยังไม่ครบ.*?Demo Drug A \(สมมติ\) 1 ชิ้นยังไม่ได้ถาม: อายุ · โรคหรือภาวะ · ตั้งครรภ์ · ให้นมไม่ทราบหรือไม่ตอบ: ยาที่กินอยู่มีคำตอบที่เครื่องนี้เทียบกับข้อมูลยาไม่ได้: แพ้ยา/
   expect(under('ตรวจไม่ได้')).toMatch(new RegExp(`${history.source}ทางไปต่อ: ถามคนใช้ยา.*?ไม่ได้คำตอบก็ขายต่อได้`))
-  expect(under('เตือน 2 ข้อ')).toMatch(/ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ.*ทางไปต่อ: ถามชื่อคนที่มาซื้อ.*ขายต่อได้/)
+  expect(under('เตือน 1 ข้อ')).toMatch(/ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ.*ทางไปต่อ: ถามชื่อคนที่มาซื้อ.*ขายต่อได้/)
   // POS-02/S99: the one answer that is shown.
-  expect(under('เตือน 2 ข้อ')).toMatch(/ลูกค้าบอกว่า: ยาสมมติที่จำชื่อไม่ได้.*รับทราบพร้อมการรับเงิน/)
+  expect(under('เตือน 1 ข้อ')).toMatch(/ลูกค้าบอกว่า: ยาสมมติที่จำชื่อไม่ได้.*รับทราบพร้อมการรับเงิน/)
   expect(['ไม่ต้องแสดง', 'ปลอดภัย', 'G6PD'].filter((word) => text()?.includes(word))).toEqual([])
 
   await show(checkCart(setNames(words, now, { receiver: null, buyer: null, isForAnother: null }).cart, now))
   await click(button('ดูผลใหม่')!)
-  expect(under('เตือน 2 ข้อ')).toMatch(/ยังไม่มีชื่อผู้รับยา.*ใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้/)
+  expect(under('เตือน 1 ข้อ')).toMatch(/ยังไม่มีชื่อผู้รับยา.*ใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้/)
 })
 test('POS-05/S10 with herbs alone it says what was not asked, and that nobody has to press anything', async () => {
   const now = shopWith({ goods: [thing(5, { kind: 'herbal' })], lots: [lot(51, 5)] })

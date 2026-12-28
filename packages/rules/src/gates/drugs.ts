@@ -29,7 +29,9 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const parts = [...(isUnreadable ? [{ ...say('blocked', 'allergy_unmatched', 'pharmacist'), said: [null] }] : []), ...(inWords.length ? [{ ...say('warning', 'allergy_unmatched', 'seller'), said: inWords }] : [])]
   const unmatched = bill.lines.some((l) => isDrugOrHerbal(l.product)) || !parts.length ? parts : [{ ...say('unknown', 'allergy_unmatched', null), said: parts.flatMap(({ said }) => said) }]
 
-  const by = linesOf(bill, mayBeDrug).length ? 'seller' : null
+  // The same thing twice in a bill without a drug is only told, or it would be asked too often. What is about the person who takes it is
+  // asked in every bill (test/scenarios/POS-02.md, S98).
+  const byOfTwice = linesOf(bill, mayBeDrug).length ? 'seller' : null
   /** What the data say to avoid for the topics that somebody named. */
   const ofTopics = all.map((its) => {
     const said = !its || !drugs ? [] : allergies.groups.map((group) => drugs.ofTopic(group, its.productId))
@@ -40,7 +42,7 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
     return {
       stops: avoid.filter((a) => a.isChecked).map(({ i }) => ({ ...say('blocked', 'allergy_topic', 'pharmacist'), ...about(i, its!.isConfirmed) })),
       // What no pharmacist checked only warns (docs/adr/0037-unchecked-drug-content-is-usable.md).
-      warns: avoid.filter((a) => !a.isChecked).map(({ i }) => ({ ...say('warning', 'allergy_topic_unchecked', by), ...about(i, false) })),
+      warns: avoid.filter((a) => !a.isChecked).map(({ i }) => ({ ...say('warning', 'allergy_topic_unchecked', 'seller'), ...about(i, false) })),
       gaps: gapsOfTopic(said.flatMap((one) => one.gaps)).map((why) => say('unknown', notChecked[why] ?? 'allergy_not_covered', null)),
     }
   })
@@ -67,7 +69,7 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
     const lines = all.flatMap((its, n) => (its?.ingredients.some(({ id }) => id === i.id) ? [n] : []))
     const isInBill = new Set(lines.map((n) => all[n]!.productId)).size > 1
     const why = [...(isInBill ? ['duplicate_in_bill'] : []), ...(taken.includes(i.id) ? ['duplicate_with_medicine'] : [])]
-    const told = i.isGroup ? why.slice(0, 1).map(() => say('unknown', 'same_group', null)) : why.map((because) => say('warning', because, by))
+    const told = i.isGroup ? why.slice(0, 1).map(() => say('unknown', 'same_group', null)) : why.map((because) => say('warning', because, because === 'duplicate_in_bill' ? byOfTwice : 'seller'))
     return told.map((one) => ({ gate: 8, ...one, lines, ...about(i, lines.every((n) => all[n]!.isConfirmed)) }))
   })
   return [...allergy, ...perLine(8, ofTopics.map((its) => its.warns)), ...twice]
