@@ -474,6 +474,8 @@ test('OFF-01/S98 a bill stays with its till and is not deleted before it was sen
   await page.bills.mark(here, uuid(1), 'sent', noon)
   await page.bills.mark(here, uuid(2), 'stuck', noon)
   await page.take({ position: 6 })
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * day) // it has to be over for this device too
+  onTestFinished(() => clock.mockRestore())
   const events = async () => (await list(page)).bills.map((b) => b.id)
   await page.bills.mark(here, uuid(3), 'sent', noon + 30 * day)
   expect(await events()).toEqual([1, 2, 3, 4].map(uuid))

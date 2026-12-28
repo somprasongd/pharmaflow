@@ -34,6 +34,6 @@ export const noteEpoch = (tables: Tables, epoch: string, before: string | undefi
     b.epoch = row?.isOut ? was : epoch
     if (row?.isOut) return
     Object.assign(b, { state: b.state === 'settled' || b.state === 'again' ? 'again' : 'waiting', sentAt: null })
-    for (const each of ['why', 'sentHere'] as const) delete b[each]
+    for (const each of ['why', 'sentHere', 'tries'] as const) delete b[each]
   }).then(keep)
 })

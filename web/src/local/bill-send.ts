@@ -36,6 +36,8 @@ async function send({ id, series, seq, content }: KeptBill, signal: AbortSignal)
   return trouble(status ? 'server_error' : 'no_answer')
 }
 
+/** Set apart here. One that the server refused only goes again when this begins, as somebody has to do something about it. */
+const isApart = ({ state, why }: KeptBill) => state === 'stuck' && why === 'server_error'
 /** It is nothing about the bill. */
 const isForAll = (is: Trouble) => is === 'signed_out' || is === 'revoked' || is === 'storage'
 
@@ -68,11 +70,10 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     // Once more the next time that this begins, when somebody may have looked at it.
     if (its.is === 'stuck') retried.add(bill.id)
     else taken = bill
-    const more = { epoch: bill.epoch, here: Date.now() }
-    const kept = its.is === 'stuck' ? await store.mark(bill, bill.id, 'stuck', at, { why: its.why, ...more })
-      // It was off the lots before the server was restored, and the server still had it. So it is off those that came since. When it was sent
-      // before without an answer, the server may have it only from then.
-      : await store.mark(bill, bill.id, bill.state === 'again' && its.isThere && !failed.has(bill.id) ? 'settled' : 'sent', at, more)
+    const { epoch } = bill
+    const kept = its.is === 'stuck' ? await store.mark(bill, bill.id, 'stuck', at, { why: its.why, epoch })
+      // It was off the lots before the server was restored, and the server still had it. So it is off those that came since.
+      : await store.mark(bill, bill.id, bill.state === 'again' && its.isThere ? 'settled' : 'sent', at, { epoch })
     if (kept.is === 'failed') { miss(bill); return 'storage' }
     failed.delete(bill.id)
     failures = 0
@@ -99,16 +100,21 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     return is
   }
 
-  /** Those that were set apart, now and then. One of them, and the others only when that got through. They stay stuck meanwhile, so nobody is told again. */
+  /** Those that were set apart, now and then. One of them, and the others only when that got through, until the server seems to be away again.
+   *  Those that are left are the first ones the next time. They stay stuck meanwhile, so nobody is told again. */
   async function sweep(apart: KeptBill[], at: number): Promise<Trouble | null> {
     if (!apart.length || performance.now() - restedAt < rest) return null
     restedAt = performance.now()
-    let isPassed = false
+    let [isPassed, missed] = [false, 0]
     for (const bill of apart.toSorted((a, b) => (turns.get(a.id) ?? 0) - (turns.get(b.id) ?? 0))) {
       if (signal.aborted) return null
       turns.set(bill.id, (turns.get(bill.id) ?? 0) + 1)
       const is = await give(bill, at)
-      if (is !== 'done' && is !== 'moved' && isForAll(is)) return is
+      if (is === 'done') missed = 0
+      else if (is !== 'moved') {
+        if (isForAll(is)) return is
+        if (is === 'no_answer' || ++missed === 2) return null
+      }
       isPassed ||= taken === bill
       if (!isPassed) return null
     }
@@ -117,7 +123,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
 
   /** While the server is away this asks it once or twice, however many bills wait. Gives why it has to be tried again later. Null: there is nothing left that can go now. */
   async function round({ ready, at }: Queue): Promise<Trouble | null> {
-    const apart = ready.filter((b) => b.state === 'stuck' && retried.has(b.id))
+    const apart = ready.filter((b) => isApart(b) && retried.has(b.id))
     for (const [i, bill] of ready.entries()) {
       if (signal.aborted) return null
       const isStuck = bill.state === 'stuck'
@@ -167,7 +173,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
         if (signal.aborted) return
         if (!because) {
           failures = 0
-          if (!isLost && queue.ready.some((b) => b.state === 'stuck')) looking = setInterval(() => void turn(), look)
+          if (!isLost && queue.ready.some(isApart)) looking = setInterval(() => void turn(), look)
           continue
         }
         if (isBack) { isWanted = true; continue }
