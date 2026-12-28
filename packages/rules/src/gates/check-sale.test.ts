@@ -40,12 +40,12 @@ function casesOf(raw: unknown) {
     const { kind, class: legalClass, waits = false, likeDrug = false, stock = 100, expired = 0, held = 0, cost, pack = 1, noDay = 0, badDay = 0, noPrice = false, ingredient = null, has, known: isKnown = ingredient === false ? 'none' : kind === 'cosmetic' && !ingredient ? 'unknown' : 'complete', topic = {} } =
       known(p, ['kind', 'class'], ['waits', 'likeDrug', 'stock', 'expired', 'held', 'cost', 'pack', 'noDay', 'badDay', 'noPrice', 'ingredient', 'has', 'known', 'topic'])
     oneOf(['complete', 'partial', 'unknown', 'none', 'not_here'], isKnown)
-    const { warned = [], gaps = [] } = known(topic, [], ['warned', 'gaps'])
+    const { warned = [], drafts = [], gaps = [] } = known(topic, [], ['warned', 'drafts', 'gaps'])
     const own = { id: 1_000 + i, nameEn: `ตัวยาสมมติของ ${products[i]}`, isGroup: false }
     const inIt = has ? (has as number[]).map((id) => medicines.find((m) => m.id === id)!) : isKnown === 'complete' ? [own] : []
     const lot = { productId: i + 1, quarantined: 0, toDestroy: 0 }
     return {
-      drugs: { in: { known: isKnown as string, ingredients: inIt, isConfirmed: true }, topic: { warnings: (warned as number[]).map((ingredientId) => ({ warning: { isChecked: true }, ingredientId })), gaps: (gaps as string[]).map((why) => ({ why })) } },
+      drugs: { in: { known: isKnown as string, ingredients: inIt, isConfirmed: true }, topic: { warnings: [...(drafts as number[]).map((ingredientId) => ({ warning: { isChecked: false }, ingredientId })), ...(warned as number[]).map((ingredientId) => ({ warning: { isChecked: true }, ingredientId }))], gaps: (gaps as string[]).map((why) => ({ why })) } },
       line: {
         productId: i + 1, unitId: 1, product: { kind, legalClass, needsPharmacist: waits, namedLikeDrug: likeDrug, isInfantFormula: false, hasIngredient: ingredient, isForSale: true }, baseUnits: pack, picked: null, unitRetiredAt: null,
         cost: cost === undefined ? null : { satang: cost, baseUnits: 1 }, prices: [{ kind: 'retail', minQty: 1, satang: noPrice ? null : 10_000, isTotal: false, isCancelled: false, startsAt: 0 }],
@@ -382,8 +382,11 @@ describe('what is in a product and what somebody answered', () => {
     const drafts: DrugFacts = { ...drugs, inProduct: (id) => ({ ...drugs.inProduct(id), isConfirmed: false }) }
     expect(of({ allergies: allergy }, drafts)[0]).toMatchObject({ because: 'allergy', outcome: 'blocked', isChecked: false })
     const topic = theCase('S77 หัวข้อแพ้').bill
-    const draft: DrugFacts = { ...drugs, ofTopic: () => ({ warnings: [true, false].map((isChecked) => ({ warning: { isChecked }, ingredientId: 2 })), gaps: [] }) }
-    expect(of(topic.answers, draft, topic)).toMatchObject([{ because: 'allergy_topic', outcome: 'blocked', isChecked: false, ingredient: { id: 2 } }])
+    const about = (isConfirmed: boolean, ...checked: boolean[]): DrugFacts => ({ ...drugs, inProduct: (id) => ({ ...drugs.inProduct(id), isConfirmed }), ofTopic: () => ({ warnings: checked.map((isChecked) => ({ warning: { isChecked }, ingredientId: 2 })), gaps: [] }) })
+    const [stops, warns] = [{ gate: 6, because: 'allergy_topic', outcome: 'blocked', by: 'pharmacist' }, { gate: 8, because: 'allergy_topic_unchecked', outcome: 'warning', by: 'seller' }]
+    for (const [its, want] of [[about(true, true), { ...stops, isChecked: true }], [about(true, false, true), { ...stops, isChecked: true }], [about(false, true), { ...stops, isChecked: false }], [about(true, false), { ...warns, isChecked: false }]] as const) {
+      expect(of(topic.answers, its, topic)).toMatchObject([{ ...want, ingredient: { id: 2 } }])
+    }
   })
 
   test('POS-02/S78 a yes that cannot be read may be about every drug', () => {

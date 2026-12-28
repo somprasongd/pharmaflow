@@ -1,8 +1,8 @@
-// Gate 6, what somebody is allergic to, and of gate 8 the same drug twice: what is in the products against what the person who
+// Gate 6, what somebody is allergic to, and of gate 8 the same drug twice and what nobody checked: what is in the products against what the person who
 // takes them answered (docs/design/02-flows-rules.md section 1). A match is of the same ingredient, or of a list of what to avoid.
 // Nobody here guesses that two drugs are of one group. What is said here may tell what somebody answered, so it never goes
 // into a bill or a log (ADR 0039).
-import { contentsOf, gapsOfTopic, readable, type Contents, type Ingredient, type NotKnown } from '../checks/drug-facts'
+import { contentsOf, gapsOfTopic, readable, type Ingredient, type NotKnown } from '../checks/drug-facts'
 import { allergiesIn, medicinesIn } from '../history/answers'
 import { isDrugOrHerbal, linesOf, mayBeDrug, mayHaveIngredient } from './kind'
 import { perLine, say, type Finding, type SaleBill, type SaleFacts } from './sale'
@@ -25,31 +25,32 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const isUnmatched = !allergies.isAll || allergic.includes(null) || (!drugs && allergies.groups.length > 0)
   const unmatched = bill.lines.some((l) => isDrugOrHerbal(l.product)) ? say('blocked', 'allergy_unmatched', 'pharmacist') : say('unknown', 'allergy_unmatched', null)
 
-  /** What the data say to avoid for each topic. */
-  function ofTopics({ productId, ingredients, isConfirmed }: { productId: number } & Contents) {
-    return allergies.groups.flatMap((group) => {
-      const { warnings, gaps } = drugs?.ofTopic(group, productId) ?? { warnings: [], gaps: [] }
-      return [
-        ...ingredients.flatMap((i) => {
-          const its = warnings.filter((w) => w.ingredientId === i.id)
-          return its.length ? [{ ...say('blocked', 'allergy_topic', 'pharmacist'), ...about(i, isConfirmed && its.every((w) => w.warning.isChecked)) }] : []
-        }),
-        ...gapsOfTopic(gaps).map((why) => say('unknown', notChecked[why] ?? 'allergy_not_covered', null)),
-      ]
+  const by = linesOf(bill, mayBeDrug).length ? 'seller' : null
+  /** What the data say to avoid for the topics that somebody named. */
+  const ofTopics = all.map((its) => {
+    const said = !its || !drugs ? [] : allergies.groups.map((group) => drugs.ofTopic(group, its.productId))
+    const avoid = (its?.ingredients ?? []).flatMap((i) => {
+      const warnings = said.flatMap((one) => one.warnings).filter((w) => w.ingredientId === i.id)
+      return warnings.length ? [{ i, isChecked: warnings.some((w) => w.warning.isChecked) }] : []
     })
-  }
+    return {
+      stops: avoid.filter((a) => a.isChecked).map(({ i }) => ({ ...say('blocked', 'allergy_topic', 'pharmacist'), ...about(i, its!.isConfirmed) })),
+      // What no pharmacist checked only warns (docs/adr/0037-unchecked-drug-content-is-usable.md).
+      warns: avoid.filter((a) => !a.isChecked).map(({ i }) => ({ ...say('warning', 'allergy_topic_unchecked', by), ...about(i, false) })),
+      gaps: gapsOfTopic(said.flatMap((one) => one.gaps)).map((why) => say('unknown', notChecked[why] ?? 'allergy_not_covered', null)),
+    }
+  })
 
-  const allergy = perLine(6, all.map((its) => (!its ? [] : [
+  const allergy = perLine(6, all.map((its, n) => (!its ? [] : [
     ...(its.gap ? [say('unknown', notKnown[its.gap], null)] : []),
     ...(isUnmatched ? [unmatched] : []),
     ...its.ingredients.filter((i) => allergic.includes(i.id)).map((i) => ({ ...say('blocked', 'allergy', 'pharmacist'), ...about(i, its.isConfirmed) })),
     // Nothing says yet which ingredients are of one group (issue 356).
     ...(allergic.length && its.ingredients.some((i) => !allergic.includes(i.id)) ? [say('unknown', 'cross_allergy_unknown', null)] : []),
-    ...ofTopics(its),
+    ...ofTopics[n]!.stops, ...ofTopics[n]!.gaps,
   ])))
 
   const taken = mainOf(medicines.ingredientIds)
-  const by = linesOf(bill, mayBeDrug).length ? 'seller' : null
   const twice = [...new Map(all.flatMap((its) => its?.ingredients ?? []).map((i) => [i.id, i])).values()].flatMap((i): Finding[] => {
     const lines = all.flatMap((its, n) => (its?.ingredients.some(({ id }) => id === i.id) ? [n] : []))
     const isInBill = new Set(lines.map((n) => all[n]!.productId)).size > 1
@@ -57,5 +58,5 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
     const told = i.isGroup ? why.slice(0, 1).map(() => say('unknown', 'same_group', null)) : why.map((because) => say('warning', because, by))
     return told.map((one) => ({ gate: 8, ...one, lines, ...about(i, lines.every((n) => all[n]!.isConfirmed)) }))
   })
-  return [...allergy, ...twice]
+  return [...allergy, ...perLine(8, ofTopics.map((its) => its.warns)), ...twice]
 }
