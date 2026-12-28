@@ -99,7 +99,7 @@ export function OwnPin({ person, attempt, onSend, onClose, onBusy }: OwnPinProps
     return (
       <OwnerDialog
         title={title}
-        description={step === 'again' ? 'ยังไม่ได้ตั้ง PIN เพราะหมดเวลาหรือมีคนออกรหัสใหม่ ใส่รหัสผ่านอีกครั้งเพื่อเริ่มใหม่' : `ใส่บัญชีเจ้าของของ ${person.name} แล้วตั้ง PIN ในขั้นต่อไป ถ้าจะตั้งให้คนอื่น ให้ออกรหัสให้เขาตั้งเอง`}
+        description={step === 'again' ? 'ยังไม่ได้ตั้ง PIN เพราะหมดเวลาหรือมีคนออกรหัสใหม่ ใส่รหัสผ่านอีกครั้งเพื่อเริ่มใหม่' : `ใส่ชื่อเข้าใช้และรหัสผ่านของ ${person.name} แล้วตั้ง PIN ในขั้นต่อไป คนที่ไม่ใช่เจ้าของให้ขอรหัสตั้ง PIN จากเจ้าของ`}
         confirm="ต่อไป ตั้ง PIN"
         request={(account) => issuePinCode(person.id, account, inTime())}
         onDone={({ status, data }) => {
