@@ -32,8 +32,10 @@ export function costGate(bill: SaleBill, { seesCost }: SaleFacts, { lines }: Tol
 
 const isCost = (cost: SaleLine['cost']): cost is NonNullable<SaleLine['cost']> => cost !== null && isObject(cost) && isWhole(cost.satang, 0) && isWhole(cost.baseUnits, 1)
 
-export function discountGate(priced: PricedBill, { ask }: Told): Finding[] {
+/** Over the ceiling the bill goes on and the owner sees it later, unless the shop wants it otherwise. Without an amount nobody can approve anything. */
+export function discountGate(priced: PricedBill, { ask }: Told, { blocksOverCeiling }: SaleFacts): Finding[] {
+  const over = (why: string) => say(blocksOverCeiling === true ? 'blocked' : 'warning', why, 'owner_or_pharmacist')
   const noTotal = priced.totalSatang === null ? [{ gate: 15, ...say('unknown', 'no_total', 'nobody'), lines: priced.lines.flatMap((l, i) => (l.totalSatang === null ? [i] : [])) }] : []
-  const ofLines = perLine(15, priced.lines.map((_, i) => ask.filter((a) => a.line === i).map((a) => say('blocked', a.why, 'owner_or_pharmacist'))))
-  return [...noTotal, ...ofLines, ...(ask.some((a) => a.line === null) ? [{ gate: 15, ...say('blocked', 'bill_over_ceiling', 'owner_or_pharmacist'), lines: [] }] : [])]
+  const ofLines = perLine(15, priced.lines.map((_, i) => ask.filter((a) => a.line === i).map((a) => over(a.why))))
+  return [...noTotal, ...ofLines, ...(ask.some((a) => a.line === null) ? [{ gate: 15, ...over('bill_over_ceiling'), lines: [] }] : [])]
 }

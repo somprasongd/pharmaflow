@@ -1,3 +1,4 @@
+import { isToSee } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { contentOf, lostBy, type Approved, type Approver, type CheckPin, type Lost } from '@/local/approve'
@@ -124,7 +125,10 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
   }).filter(({ count }) => count)
   // It matters only while somebody still has to confirm.
   const before = then.lost ? { title: `การยืนยันเดิมใช้ไม่ได้แล้ว เพราะ ${lostWords[then.lost]}`, text: 'ต้องยืนยันใหม่' } : undefined
-  const said = !asked && its.some(({ group }) => group === 'waits') ? (told ?? before) : undefined
+  const isWaiting = its.some(({ group }) => group === 'waits')
+  /** Nobody has to approve a discount that only warns, and somebody may. */
+  const mayApprove = !isWaiting && !!checkPin && then.approvers.length > 0
+  const said = asked ? undefined : isWaiting ? (told ?? before) : mayApprove ? told : undefined
   const summary = [shown.mayPay ? 'รับเงินได้' : 'ยังรับเงินไม่ได้', ...its.map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null
 
@@ -155,7 +159,8 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
                   {item.who && <p>{item.who}</p>}
                 </Notice>
               ))}
-              {group === 'waits' && <Choose result={shown} approvers={then.approvers} staffName={staffName} canCheck={!!checkPin} busy={!isRested} status={status} onChoose={ask} />}
+              {mayApprove && group === 'warning' && <p>ถ้าให้คนที่มีสิทธิ์ยืนยันส่วนลดตอนนี้ จะไม่ลงรายการให้เจ้าของดู</p>}
+              {(group === 'waits' || (mayApprove && group === 'warning')) && <Choose result={shown} approvers={then.approvers} staffName={staffName} canCheck={!!checkPin} busy={!isRested} status={status} onChoose={ask} />}
               {group === 'changed' && shown.isSeller && <Button className="self-start" busy={!isReady} aria-describedby={status} onClick={accept}>รับทราบ {count} ข้อที่เปลี่ยน</Button>}
             </section>
           ))}
@@ -163,7 +168,7 @@ function Panel({ result, approvers = none, lost = null, checkPin, productName, s
         <DialogFooter>
           {asked ? <Button key="back" variant="outline" onClick={() => ask()}>ย้อนกลับ</Button> : <Button key="close" variant="outline" onClick={onClose}>กลับไปแก้ตะกร้า</Button>}
           {shown.mayPay && !onPay && <p className="text-sm">หน้ารับเงินยังไม่มี จึงยังขายบิลนี้ไม่ได้</p>}
-          {shown.mayPay && onPay && total !== null && <Button variant="action" busy={!isReady} aria-describedby={status} onClick={() => onPay(shown)}>ไปรับเงิน {bahtOf(total)}</Button>}
+          {shown.mayPay && onPay && total !== null && <Button variant="action" busy={!isReady} aria-describedby={status} onClick={() => onPay(shown)}>{shown.checked.findings.some(isToSee) ? 'รับทราบและรับเงิน' : 'ไปรับเงิน'} {bahtOf(total)}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

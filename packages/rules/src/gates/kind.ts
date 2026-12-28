@@ -14,6 +14,12 @@ export const isDrugOrHerbal = (p: ProductToSell) => mayBeDrug(p) || p.kind === '
 /** Allergies and interactions are about what is in a product, whatever its kind. */
 export const mayHaveIngredient = (p: ProductToSell) => isDrugOrHerbal(p) || (p.kind === 'supplement' ? p.hasIngredient !== false : p.hasIngredient === true)
 
+/** The same foods as in price/line-override.ts. */
+const mayBeInfantFormula = (p: ProductToSell) => p.isInfantFormula === true || (p.isInfantFormula !== false && p.kind === 'food')
+
+/** Surely neither a drug nor anything else that has to be as careful with. */
+export const isPlain = (p: ProductToSell) => !isDrugOrHerbal(p) && p.hasIngredient === false && !mayBeInfantFormula(p)
+
 /** A dangerous or specially controlled drug, or what may be one. */
 export const mayBeControlled = (p: ProductToSell) => mayBeDrug(p) && !isClass(p, 'general')
 

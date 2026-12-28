@@ -10,8 +10,10 @@ export type PinAnswer = 'right' | 'wrong' | 'cannot' | { pausedSeconds: number }
 export type CheckPin = (staffId: number, pin: string, signal: AbortSignal) => Promise<PinAnswer>
 
 /** All of a result that is shown or acted on. The time in it goes on without changing anything. It has the name of the receiver in it: never log it. */
-export const contentOf = ({ checked: { seal, findings }, stops, changes, raised, wrongLots, isSeller, mayPay }: CheckedCart) => JSON.stringify([seal, findings, stops, changes, raised, wrongLots, isSeller, mayPay])
+export const contentOf = ({ checked: { seal, findings }, stops, listed, changes, raised, wrongLots, isSeller, mayPay }: CheckedCart) => JSON.stringify([seal, findings, stops, listed, changes, raised, wrongLots, isSeller, mayPay])
 
+/** Everything that somebody may still approve, whether it stops the bill or not. */
+export const openOf = ({ stops, listed }: Pick<CheckedCart, 'stops' | 'listed'>) => [...stops, ...listed]
 /** Those of these gates that somebody can release. A discount without an amount is for nobody. */
 export const waiting = (stops: readonly Finding[], ...gates: number[]) => stops.filter((f) => f.by !== 'nobody' && gates.includes(f.gate ?? 0))
 const isIn = (all: readonly Finding[], f: Finding) => all.some((each) => JSON.stringify(each) === JSON.stringify(f))
@@ -39,17 +41,17 @@ function tryAs(cart: Cart, around: Around, staffId: number, was: CheckedCart, ap
   const { checked: { seal, findings: left } } = now === around ? was : checkCart(cart, now)
   // Gate 4 may go as well when it only waited for the PIN of whoever sells.
   const isAsSeen = seal === was.checked.seal || (priced && taken && seal === sealOf(bill, priced, taken, findings.filter((f) => f.gate !== 3 && !(isOwn && f.gate === 4))))
-  // A pharmacist on duty confirms the whole bill, also what nobody asked (check-sale.ts). Anybody else a discount alone.
-  const gates = isPharmacistHere(staffId, now) ? [8, ...[4, 15].filter((gate) => left.some((f) => f.outcome === 'blocked' && f.gate === gate))] : [15]
+  // A pharmacist on duty confirms the drugs and the discounts. Anybody else a discount alone.
+  const gates = isPharmacistHere(staffId, now) ? [4, 15].filter((gate) => waiting(left, gate).length) : [15]
   const approval: Approval | null = isAsSeen && seal !== null ? { seal, staffId, gates } : null
-  const { stops, mayPay } = checkCart(cart, now, approval ? [...approvals, approval] : approvals)
-  return { goesOnDuty, approval, mayPay, confirms: was.stops.filter((f) => !isIn(stops, f)) }
+  const after = checkCart(cart, now, approval ? [...approvals, approval] : approvals)
+  return { goesOnDuty, approval, mayPay: after.mayPay, confirms: openOf(was).filter((f) => !isIn(openOf(after), f)) }
 }
 
 export interface Approver {
   staffId: number
   goesOnDuty: boolean
-  /** What does not stop the bill any more after it. */
+  /** What does not stop the bill any more after it, and the discounts that the owner does not have to see then. */
   confirms: readonly Finding[]
   /** One PIN is not enough: the pharmacist goes on duty with it, and then has to see what changed. */
   isTwice: boolean
@@ -59,7 +61,7 @@ export interface Approver {
 
 /** Who can release something that waits for a person, by what this device knows now. was: of this cart, with these approvals. */
 export function approversOf(cart: Cart, around: Around, was: CheckedCart, approvals: readonly Approval[] = []): Approver[] {
-  if (!was.isSeller || !waiting(was.stops, 3, 4, 15).length || !Array.isArray(around.staff)) return []
+  if (!was.isSeller || !waiting(openOf(was), 3, 4, 15).length || !Array.isArray(around.staff)) return []
   return [...new Set((around.staff as Around['staff']).map((s) => s?.id))].filter((id) => typeof id === 'number').flatMap((staffId) => {
     const { goesOnDuty, approval, mayPay, confirms } = tryAs(cart, around, staffId, was, approvals)
     return waiting(confirms, 3, 4, 15).length ? [{ staffId, goesOnDuty, confirms, isTwice: !approval, isNotAll: !mayPay }] : []

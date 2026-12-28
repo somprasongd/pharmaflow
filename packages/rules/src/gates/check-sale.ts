@@ -43,34 +43,38 @@ export function checkSale(bill: SaleBill, facts: SaleFacts): CheckedSale {
   const told = toldOf(toPrice, priced)
   const toTake = lines.map(({ productId, quantity, baseUnits, picked }) => ({ productId, quantity: isWhole(quantity, 1) && isWhole(baseUnits, 1) ? quantity * baseUnits : NaN, picked }))
   const taken = takeLots({ today, lots, lines: toTake })
-  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...drugGates(bill, facts), ...askedGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told), ...notBuiltGates(bill, facts)]
+  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...drugGates(bill, facts), ...askedGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told, facts), ...notBuiltGates(bill, facts)]
     .toSorted((a, b) => (a.gate ?? 0) - (b.gate ?? 0))
   const outcome = (['blocked', 'unknown', 'warning'] as const).find((o) => findings.some((f) => f.outcome === o)) ?? 'nothing_found'
   return { outcome, findings, priced, taken, seal: sealOf(bill, priced, taken, findings) }
 }
 
-/** What has to be put right or approved before payment. Empty: go on. Warnings do not stop, but the screen shows them. Those of gate 8 have to be seen by somebody first. */
-export function whatStops(bill: SaleBill, facts: SaleFacts, approvals: readonly Approval[]): Finding[] {
+/** What nobody approved, of a bill as it is now. */
+export interface Left {
+  /** Has to be put right or approved before payment. Empty: go on. */
+  stops: Finding[]
+  /** Discounts that the owner gets to see later. An approval takes them off, and nobody has to give one. */
+  listed: Finding[]
+}
+
+export function leftOf(bill: SaleBill, facts: SaleFacts, approvals: readonly Approval[]): Left {
   const { findings, seal } = checkSale(bill, facts)
   const ofThis = Array.isArray(approvals) ? (approvals as Approval[]).filter((a) => isObject(a) && seal !== null && a.seal === seal && Array.isArray(a.gates)) : []
-  return findings.filter((f) => (f.outcome !== 'warning' || f.gate === 8) && f.by !== null && !ofThis.some((a) => a.gates.includes(f.gate!) && mayRelease(a, f, bill, facts, findings)))
+  const left = findings.filter((f) => f.by !== null && !ofThis.some((a) => a.gates.includes(f.gate!) && mayRelease(a, f, facts)))
+  return { stops: left.filter((f) => f.outcome !== 'warning'), listed: left.filter((f) => f.outcome === 'warning' && f.gate === 15) }
 }
+export const whatStops = (...of: Parameters<typeof leftOf>) => leftOf(...of).stops
 
 /** The other gates are not approved: something in the bill or around it has to change. */
-function mayRelease({ staffId, gates, reason }: Approval, { gate, outcome, because }: Finding, { sellerId }: SaleBill, facts: SaleFacts, findings: readonly Finding[]) {
-  // Whoever sells saw the warnings and that not all was asked, or a pharmacist approved the whole bill: all that waits for somebody, and this.
-  // The rest of gate 8 has no rules yet, and nobody skips that.
-  if (because === 'history_incomplete' || (gate === 8 && outcome === 'warning')) return staffId === sellerId || (isPharmacistHere(staffId, facts) && findings.every((f) => f.outcome !== 'blocked' || (f.gate !== 4 && f.gate !== 6 && f.gate !== 15) || gates.includes(f.gate)))
-  if (outcome !== 'blocked') return false
-  if (gate === 4) return isPharmacistHere(staffId, facts)
-  if (gate === 6) return isPharmacistHere(staffId, facts) && isText(reason)
-  return gate === 15 && mayDo(staffId, facts.staff, 'mayExceedDiscount')
+function mayRelease({ staffId, reason }: Approval, { gate, outcome, by }: Finding, facts: SaleFacts) {
+  if (gate === 15) return by !== 'nobody' && mayDo(staffId, facts.staff, 'mayExceedDiscount')
+  return outcome === 'blocked' && (gate === 4 || (gate === 6 && isText(reason))) && isPharmacistHere(staffId, facts)
 }
 
-/** Gate 1. */
+/** Gate 1. It stops nothing: a shift that is not open begins with the payment, with an amount in the drawer that nobody knows. */
 function shiftGate({ needsShift, isShiftOpen }: SaleFacts): Finding[] {
   if (needsShift === false || isShiftOpen === true) return []
-  return [{ gate: 1, ...(isShiftOpen === false ? say('blocked', 'shift_closed', 'seller') : say('unknown', 'shift_unknown', 'seller')), lines: [] }]
+  return [{ gate: 1, ...(isShiftOpen === false ? say('warning', 'shift_closed', null) : say('unknown', 'shift_unknown', null)), lines: [] }]
 }
 
 const isRight = (bill: SaleBill) =>
