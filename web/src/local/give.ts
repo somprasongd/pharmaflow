@@ -1,8 +1,8 @@
 import { priceBill, type BillLine, type Finding, type NoDiscount } from '@pharmaflow/rules'
 import type { Role } from '@/api/api.gen.schemas'
 import { approversOf, waiting } from './approve'
-import { setBillDiscount, setPrice, type Around, type BillDiscount, type Cart, type Did, type LineDiscount, type Refusal } from './cart'
-import { checkCart, type CheckedCart } from './cart-check'
+import { isSeller, refuse, setBillDiscount, setPrice, type Around, type BillDiscount, type Cart, type Did, type LineDiscount, type Refusal } from './cart'
+import { checkCart, rightToPrice, type CheckedCart } from './cart-check'
 
 // What somebody may take off a price, and what comes of it before it is done (test/scenarios/POS-02.md, from S83 on).
 // The rules count all of it, as they do for the bill itself.
@@ -14,6 +14,24 @@ import { checkCart, type CheckedCart } from './cart-check'
 export function ceilingOf({ roles, mayExceedDiscount }: { roles: readonly Role[]; mayExceedDiscount: boolean }): number | 'unlimited' {
   if (roles.includes('owner') && mayExceedDiscount) return 'unlimited'
   return roles.includes('pharmacist') ? 1000 : 0
+}
+
+/** Why whoever is at the device gives nothing on this bill, however little. null: they may. The server asks for the same right of every price that somebody set (giver_no_right). */
+export function whyMayNotGive(cart: Cart, around: Around): 'not_the_seller' | 'no_right' | 'right_unknown' | null {
+  if (!isSeller(cart, around)) return 'not_the_seller'
+  const right = rightToPrice(around.person.id, around)
+  return right ? null : right === null ? 'right_unknown' : 'no_right'
+}
+/** setPrice, for the page to sell on. */
+export function givePrice(cart: Cart, around: Around, key: number, how: LineDiscount): Did {
+  const why = whyMayNotGive(cart, around)
+  return why ? refuse(cart, why) : setPrice(cart, around, key, how)
+}
+
+/** setBillDiscount, for the page to sell on. */
+export function giveBillDiscount(cart: Cart, around: Around, how: BillDiscount): Did {
+  const why = whyMayNotGive(cart, around)
+  return why ? refuse(cart, why) : setBillDiscount(cart, around, how)
 }
 
 /** Whether this line waits for somebody who may approve what was given there, or its part of the discount of the bill. */
@@ -30,8 +48,8 @@ function tried(did: Did, around: Around, asks: (stops: readonly Finding[]) => bo
   return { refused: null, after, approvers: asks(after.stops) ? approversOf(did.cart, around, after).filter(({ confirms }) => asks(confirms)).map(({ staffId }) => staffId) : null }
 }
 export const tryPrice = (cart: Cart, around: Around, key: number, how: LineDiscount) =>
-  tried(setPrice(cart, around, key, how), around, (stops) => asksFor(stops, cart.lines.findIndex((l) => l.key === key)))
-export const tryBillDiscount = (cart: Cart, around: Around, how: BillDiscount) => tried(setBillDiscount(cart, around, how), around, asksForBill)
+  tried(givePrice(cart, around, key, how), around, (stops) => asksFor(stops, cart.lines.findIndex((l) => l.key === key)))
+export const tryBillDiscount = (cart: Cart, around: Around, how: BillDiscount) => tried(giveBillDiscount(cart, around, how), around, asksForBill)
 
 /** Why nobody can lower the price of this line. null: they can. The rules are asked with the lowest price that there is. */
 export function whyNoDiscount(cart: Cart, around: Around, key: number): NoDiscount | null {

@@ -93,24 +93,52 @@ test('POS-02/S84 S86 without a normal price nothing can be taken off, and a pric
   expect([total(), line().includes('ต้องให้เจ้าของหรือเภสัชกรยืนยัน')]).toEqual(['30.00', true])
 })
 
+const withRights = (...ids: number[]) => ({ ...pharmacy, staff: pharmacy.staff!.map((each) => ({ ...each, mayExceedDiscount: ids.includes(each.id) })) })
 test('POS-02/S85 the dialog says what whoever sells may give', async () => {
-  for (const [person, words] of [[helper, 'ไม่เกิน 0%'], [pharmacist, 'ไม่เกิน 10%'], [owner, 'ไม่จำกัด']] as const) {
-    const show = await mount(page({ person }))
+  const cases = [[helper, 'คุณลดเองได้ไม่เกิน 0%'], [pharmacist, 'คุณลดเองได้ไม่เกิน 10%'], [owner, 'คุณลดได้ไม่จำกัด'], [{ ...pharmacist, ceiling: null }, 'ไม่ทราบว่าคุณลดเองได้เท่าไร']] as const
+  for (const [person, words] of cases) {
+    const show = await mount(page({ person, shop: withRights(1, 2, 3) }))
     await scan(codeOf(1))
     await open()
     expect(dialog()).toContain(words)
     await show(null)
   }
+  await mount(page({ person: { ...pharmacist, ceiling: null }, shop: withRights(2, 3) }))
+  await scan(codeOf(1))
+  await open()
+  await choose(newPrice(), '44.99')
+  expect(dialog()).toContain('ไม่ทราบว่าคุณลดเองได้เท่าไร ต้องมีคนยืนยันก่อนรับเงินยืนยันได้:')
+  expect(dialog()).not.toContain('0%')
+})
+test('POS-02/S85 whoever has no right to change a price gives nothing, however little', async () => {
+  const cases = [[helper, withRights(2, 3), 'คุณไม่มีสิทธิ์'], [pharmacist, withRights(2), 'คุณไม่มีสิทธิ์'], [owner, withRights(3), 'คุณไม่มีสิทธิ์'], [owner, { ...pharmacy, staff: [] }, 'ไม่ทราบว่าคุณมีสิทธิ์']] as const
+  for (const [person, shop, why] of cases) {
+    const show = await mount(page({ person, shop }))
+    await scan(codeOf(1))
+    await open()
+    expect([dialog().includes(why), newPrice(), off(), button('ใช้ราคานี้')], `${person.id}`).toEqual([true, undefined, undefined, undefined])
+    await click(button('กลับไปขายต่อ'))
+    await pass(20)
+    expect([dialog(), total(), document.activeElement]).toEqual(['', '45.00', find('[role=combobox]')])
+    await show(null)
+  }
+  // The right goes while the dialog is open.
+  const show = await mount(page({ person: pharmacist }))
+  await scan(codeOf(1))
+  await open()
+  await choose(newPrice(), '44')
+  await show(page({ person: pharmacist, shop: withRights(2) }))
+  expect([dialog().includes('คุณไม่มีสิทธิ์'), button('ใช้ราคานี้'), total()]).toEqual([true, undefined, '45.00'])
 })
 
 test('POS-02/S86 more than the seller may give is taken, and says at once who has to approve it', async () => {
-  await mount(page({ person: pharmacist, checkPin: demoPin, shop: { ...pharmacy, staff: pharmacy.staff!.map((each) => ({ ...each, mayExceedDiscount: each.id === 2 })) } }))
+  await mount(page({ person: pharmacist, checkPin: demoPin }))
   await scan(codeOf(1))
   await give(newPrice, '40.50')
   expect(line()).not.toContain('ยืนยัน')
   await open()
   await choose(newPrice(), '40.49')
-  expect(dialog()).toMatch(/เกินที่คุณลดเองได้ ต้องมีคนยืนยันก่อนรับเงินยืนยันได้: เจ้าของสมมติ(?! ·)/)
+  expect(dialog()).toMatch(/เกินที่คุณลดเองได้ ต้องมีคนยืนยันก่อนรับเงินยืนยันได้: เจ้าของสมมติ/)
   await use()
   expect([total(), line().includes('ต้องให้เจ้าของหรือเภสัชกรยืนยันราคานี้ก่อนรับเงิน')]).toEqual(['40.49', true])
   await click(button('ตรวจก่อนรับเงิน'))
@@ -122,20 +150,24 @@ test('POS-02/S86 more than the seller may give is taken, and says at once who ha
   await click(button('กลับไปแก้ตะกร้า'))
   expect(line()).not.toContain('ยืนยัน')
 })
-test('POS-02/S86 a higher price is for whoever has the right to it', async () => {
-  const show = await mount(page())
-  await scan(codeOf(1))
-  await give(newPrice, '50')
-  expect(line()).toMatch(/แพงกว่าราคาปกติ 5\.00(?! ต้อง)/)
-  await show(null)
-  await mount(page({ person: helper }))
+test('POS-02/S86 a higher price says how much more it is', async () => {
+  await mount(page())
   await scan(codeOf(1))
   await open()
   await choose(newPrice(), '50')
   expect(dialog()).toContain('แพงขึ้น5.00')
-  expect(dialog()).toContain('แพงกว่าราคาปกติ และคุณไม่มีสิทธิ์แก้ราคา')
   await use()
-  expect(line()).toContain('แพงกว่าราคาปกติ 5.00 ต้องให้คนที่มีสิทธิ์แก้ราคารับช่วงบิล')
+  expect(line()).toMatch(/แพงกว่าราคาปกติ 5\.00(?! ต้อง)/)
+})
+test('POS-02/S86 somebody else at the device sees no field, and nothing that waits for approval when it does not', async () => {
+  const show = await mount(page({ person: pharmacist, set: opened({}, [...goods, drug]) }))
+  await scan(codeOf(1))
+  await give(newPrice, '42')
+  await scan(codeOf(10))
+  await show(page({ person: owner, set: opened({}, [...goods, drug]) }))
+  expect(line()).not.toContain('ยืนยัน')
+  await open(1)
+  expect([dialog().includes('บิลนี้เป็นของคนอื่น'), newPrice(), off()]).toEqual([true, undefined, undefined])
 })
 
 const like = (more: object) => ({ ...drug, product: { ...drug.product, ...more } })
@@ -240,6 +272,26 @@ test('POS-02/S90 a scan over the dialog is no price, uses nothing, and is told t
     await scan(codeOf(3))
     expect([now(), total(), quantity().value, dialog().includes('ยังไม่ได้ใส่สินค้าที่ยิง')], `${place}`).toEqual([was, '45.00', '1', true])
   }
+  // What is in the other field stays too, also when it was there before the dialog.
+  const both = () => [newPrice().value, off().value]
+  for (const [from, typed, to] of [[newPrice, '40', off], [off, '5', newPrice]] as const) {
+    await choose(from(), typed)
+    await act(async () => to().focus())
+    const was = both()
+    expect(was).toContain(typed)
+    await scan(codeOf(3))
+    expect(both()).toEqual(was)
+  }
+  await use()
+  await open()
+  expect([document.activeElement, both()]).toEqual([newPrice(), ['', '5.00']])
+  await scan(codeOf(3))
+  expect([both(), total()]).toEqual([['', '5.00'], '40.00'])
+  await choose(newPrice(), '45')
+  await click(button('ไม่แก้'))
+  await pass(20)
+  await click(button('ใช้ราคาปกติกับ Demo Alpha'))
+  await open()
   // A scanner that is as slow as a person, and a code of 8 digits, which could be an amount.
   for (const code of [codeOf(3), '90000001']) for (const place of [newPrice, off]) {
     await choose(place(), code)

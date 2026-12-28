@@ -125,13 +125,41 @@ test('POS-02/S94 more than the seller may give is taken, and says at once who ha
   await pass(20)
   expect(asks()).toBe(true)
   await show(null)
-  await mount(page({ person: helper }))
+  // Somebody who has the right and no ceiling of their own.
+  const granted = { ...pharmacy, staff: pharmacy.staff!.map((each) => ({ ...each, mayExceedDiscount: true })) }
+  const again = await mount(page({ person: helper, shop: granted }))
   await scanAll(1)
   await open()
   await choose(field(), '1')
   await use()
   expect([asks(), total()]).toEqual([true, '44.00'])
   expect(find('ul[aria-label=ตะกร้า]').textContent).not.toContain('ยืนยัน')
+  // For somebody else at the device it waits for nothing.
+  await again(page({ shop: granted }))
+  expect(asks()).toBe(false)
+  await again(null)
+  await mount(page({ person: { ...pharmacist, ceiling: null } }))
+  await scanAll(1)
+  await open()
+  await choose(field(), '1')
+  expect(dialog()).toContain('ไม่ทราบว่าคุณลดเองได้เท่าไร ต้องมีคนยืนยันก่อนรับเงินยืนยันได้:')
+  expect(dialog()).not.toContain('0%')
+})
+test('POS-02/S94 whoever may not change a price gives nothing off the bill either', async () => {
+  const without = { ...pharmacy, staff: pharmacy.staff!.map((each) => ({ ...each, mayExceedDiscount: false })) }
+  const cases = [[helper, pharmacy, 'คุณไม่มีสิทธิ์'], [pharmacist, without, 'คุณไม่มีสิทธิ์'], [owner, { ...pharmacy, staff: [] }, 'ไม่ทราบว่าคุณมีสิทธิ์']] as const
+  for (const [person, shop, why] of cases) {
+    const show = await mount(page({ person, shop }))
+    await scanAll(1)
+    await open()
+    expect([dialog().includes(why), field(), button('ใช้ส่วนลด'), total()]).toEqual([true, undefined, undefined, '45.00'])
+    await show(null)
+  }
+  const show = await mount(page())
+  await scanAll(1)
+  await show(page({ person: pharmacist }))
+  await open()
+  expect([dialog().includes('บิลนี้เป็นของคนอื่น'), field()]).toEqual([true, undefined])
 })
 
 test('POS-02/S95 what a change does to it is said', async () => {

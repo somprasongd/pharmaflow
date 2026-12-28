@@ -135,9 +135,12 @@ function wrongOf({ lots, today }: Seen) {
 }
 
 /** The right to go over the ceiling is also the one to change a price (docs/design/03-screens-permissions.md section 3). */
-function maySetPrice(who: number, { staff }: Around) {
+const maySetPrice = (who: number, around: Around) => rightToPrice(who, around) === true
+/** null: this device does not know. */
+export function rightToPrice(who: number, { staff }: Around): boolean | null {
   const these = Array.isArray(staff) ? (staff as SaleFacts['staff']).filter((s) => s?.id === who) : []
-  return these.length === 1 && these[0]!.mayExceedDiscount === true
+  const right: unknown = these.length === 1 ? these[0]!.mayExceedDiscount : null
+  return typeof right === 'boolean' ? right : null
 }
 
 /** Rounded up, so that a profit is below 0 just when gate 14 says so. It is not known while the bill has no amount. */
