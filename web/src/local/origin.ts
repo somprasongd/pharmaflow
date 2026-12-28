@@ -48,13 +48,12 @@ export const noteServer = (tables: Tables, { shopId, deviceId, epoch, installati
     const isLast = (b.epoch ??= was) === was
     if (isLast) b.installation ??= row?.installation
     if (isLast && row && isSame(row as Till, b)) b.deviceAddedAt ??= row.deviceAddedAt
-    if (b.installation === installation) delete b.isLeft
     if (b.epoch === epoch || isOtherOf(b.installation, installation)) return
     // Both are known, so it is sure. Or nobody had to sign in, and then the server was restored and knows this device from before.
     const isSure = installation !== undefined && b.installation !== undefined && b.deviceAddedAt !== undefined
     if (!isSure && (!isLast || row?.isOut || !isSame(b, now))) return
     if (!isSure) Object.assign(b, { installation, deviceAddedAt })
     Object.assign(b, { epoch, state: b.state === 'settled' || b.state === 'again' ? 'again' : 'waiting', sentAt: null })
-    for (const each of ['why', 'sentHere', 'tries'] as const) delete b[each]
+    for (const each of ['why', 'sentHere', 'tries', 'isLeft'] as const) delete b[each]
   }).then(keep)
 })

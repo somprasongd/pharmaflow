@@ -650,7 +650,7 @@ test.each([true, false])('OFF-01/S160 no bill goes to another installation with 
   page.start()
   await settled()
   expect([events(), await page.left()]).toEqual([[uuid(1)], 1000])
-  await page.shows({ waiting: 0, otherServer: 0, elsewhere: 0, left: { all: 3, unsent: 2 }, unsent: 0, needsPeople: true })
+  await page.shows({ waiting: 0, otherServer: 0, elsewhere: 0, left: { all: 3, unsent: 2 }, unsent: 2, needsPeople: true })
   await page.sell(4)
   await until(() => expect(has()).toEqual([1, 4].map(uuid)))
   await page.bills.seeLeft()
@@ -663,6 +663,52 @@ test.each([true, false])('OFF-01/S160 no bill goes to another installation with 
   await page.number()
   await until(() => expect(has()).toEqual([1, 4, 5, 2, 3].map(uuid)))
   await page.shows({ waiting: 0, left: { all: 2, unsent: 0 } })
+})
+test('OFF-01/S160 only bills that came after somebody was told are told again', async () => {
+  const page = await known()
+  for (const n of [1, 2]) await page.sell(n)
+  const two = { installation: 'two', deviceAddedAt: 100, epoch: 'new' }
+  const go = async (where: object) => { await page.sale.noteOut(); await page.pull(where) }
+  await go(two)
+  expect(await page.queue()).toMatchObject({ left: { all: 2, unsent: 2 }, unsent: 2 })
+  await page.bills.seeLeft()
+  expect(await page.queue()).toMatchObject({ left: { all: 0, unsent: 0 }, unsent: 0, needsPeople: false })
+  await go(its)
+  expect(await page.queue()).toMatchObject({ waiting: 2, unsent: 2 }) // of this server again, so they count
+  await page.sell(3)
+  await go(two)
+  expect(await page.queue()).toMatchObject({ left: { all: 1, unsent: 1 }, unsent: 1, needsPeople: true })
+})
+test('OFF-01/S165 after somebody had to sign in nothing is sold before a set says which server it is, and without that all goes on', async () => {
+  const page = await known()
+  await page.sell(1) // no server answers here, as nothing is sent
+  await page.sale.noteOut()
+  await expect(page.sell(2)).rejects.toThrow("to match object { is: 'sold' }")
+  expect(await page.states()).toEqual(['waiting'])
+  await page.pull({ installation: 'two', deviceAddedAt: 100, epoch: 'new' })
+  await page.number()
+  await page.sell(2)
+  page.start()
+  await until(() => expect(has()).toEqual([uuid(2)]))
+  await page.shows({ waiting: 0, left: { all: 1, unsent: 1 } })
+  expect(await page.db.table('bills').get(uuid(2))).toMatchObject({ no: 'RX-2569-12-A-000002' }) // none was used up
+})
+test('OFF-01/S166 what another device sent before a restore is told until somebody knows, apart from what it did not send', async () => {
+  const page = await known()
+  const stop = page.start()
+  for (const n of [1, 2]) await page.sell(n)
+  await page.shows({ waiting: 0 })
+  stop()
+  await page.pull({ ...its, serverTime: noon + 1 })
+  await page.sell(3)
+  const other = { ...here, deviceId: 8 }
+  for (const epoch of ['b', 'c']) { // and once more after another restore
+    await page.sale.noteOut()
+    await page.pull({ ...its, ...other, epoch })
+    expect(await page.queue()).toMatchObject({ elsewhere: 1, sentElsewhere: 2, unsent: 3, needsPeople: true })
+    await page.bills.seeSent()
+    expect([await page.queue(), await page.states()]).toMatchObject([{ elsewhere: 1, sentElsewhere: 0, unsent: 1 }, ['again', 'again', 'waiting']])
+  }
 })
 test('OFF-01/S161 what another installation had goes when both clocks say that 30 days are over, and never what it did not have', async () => {
   const page = await known()

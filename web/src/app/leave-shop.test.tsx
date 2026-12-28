@@ -5,6 +5,7 @@ import { act, StrictMode } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import type { Me } from '@/api/api.gen.schemas'
+import { billStore } from '@/local/bill-store'
 import { saleClock } from '@/local/clock'
 import { drugSet } from '@/local/drug-sample'
 import { again } from '@/local/forget'
@@ -378,4 +379,15 @@ test('OFF-01/S164 the page to sell on asks by itself, and nobody else does then'
   await pass(60_000)
   await act(settled)
   expect(asks()).toBe(before)
+})
+test('OFF-01/S160 the sign-in screen says how many another installation did not get, until somebody knows, and not how they would go', async () => {
+  const db = await bills(1, 2, 3)
+  await db.table('bills').toCollection().modify({ epoch: 'before', installation: 'before', deviceAddedAt: 1 })
+  await db.table('bills').update('made-up-3', { state: 'sent' })
+  await open(signedOut)
+  await shows('มีบิล 2 ใบที่ยังไม่ถึงเซิร์ฟเวอร์')
+  for (const words of ['อย่าล้างข้อมูลของเบราว์เซอร์', '2 ใบเป็นของระบบที่ติดตั้งไว้เดิม']) await shows(words)
+  expect(document.body.textContent).not.toContain('ให้เจ้าของเข้าใช้เบราว์เซอร์นี้เป็นเครื่องนั้น')
+  await billStore(opened()).seeLeft()
+  await until(async () => { await act(settled); expect(document.body.textContent).not.toContain('มีบิล') })
 })

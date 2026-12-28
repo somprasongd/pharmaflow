@@ -11,7 +11,8 @@ import type { Failed, Store } from './store'
 // Finishes a sale on this device, without the server (test/scenarios/OFF-01.md, from S90 on). bill-send.ts sends it. Nothing here
 // goes into a log: it says what somebody bought.
 
-/** may_not_pay: the cart was not ready. number_unknown: there is no series of numbers yet, and series-pull.ts says why. data_changed: what the
+/** may_not_pay: the cart was not ready. number_unknown: there is no series of numbers yet, and series-pull.ts says why. other_till: also when somebody
+ *  had to sign in and no set came since, as nobody knows yet which server the bill would be of. data_changed: what the
  *  shop sells changed since the cart was checked. lots_changed: another bill took them, or a new set has fewer. With both read the data
  *  and check the cart again. unreadable: it was finished before, and what was kept of it is damaged. */
 type Because = 'may_not_pay' | 'money_short' | 'bill_wrong' | 'data_changed' | 'lots_changed' | 'number_unknown' | 'other_till' | 'unreadable'
@@ -30,6 +31,8 @@ export interface Queue {
   /** Bills of this till that go by themselves. elsewhere: those of another one that wait. They only go when somebody signs in as that again,
    *  which nobody can once it was revoked. */
   waiting: number; elsewhere: number
+  /** Those of another one that a server had before it was restored, until somebody was told. The backup may be from before them. */
+  sentElsewhere: number
   /** Of any till. Somebody has to look at each of these. isSeen: the server has it, and somebody here was told. */
   stuck: { no: string; why: Stuck; isSeen: boolean }[]
   /** Nobody can read these. otherServer: all from before the server had another database, also those that the old one had. Nobody can tell whether
@@ -37,7 +40,7 @@ export interface Queue {
   unreadable: number; otherServer: number
   /** Those of another installation, until somebody was told. They stay here, and nothing has to be done. unsent: how many of them that one never got. */
   left: { all: number; unsent: number }
-  /** All that no server is known to have, of any till, but for those of another installation. For the sign-in screen. */
+  /** All that no server is known to have, of any till, but for those that somebody was told of, as in left and sentElsewhere. For the sign-in screen. */
   unsent: number
   /** Why the last one did not get through. Null: it did, or none was sent yet. */
   because: Trouble | null
@@ -83,7 +86,7 @@ export function billStore({ db, inOne, watch }: Store) {
 
   return {
     /** The number, the bill and what it takes of the lots, or nothing. */
-    sell: ({ set, code, around, checked, tendered }: Sale) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers], async (): Promise<Sold> => {
+    sell: ({ set, code, around, checked, tendered }: Sale) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers, origin.server], async (): Promise<Sold> => {
       const { id } = checked.bill
       // Before all else: what it took may be why the cart is not ready any more.
       const before = await bills.get(id)
@@ -91,7 +94,7 @@ export function billStore({ db, inOne, watch }: Store) {
       if (before && !isSame(before, set)) return refused('other_till')
       if (before) return isSameSale(before, checked) ? { is: 'sold', bill: before, isAgain: true } : { is: 'sold_otherwise', bill: before }
       const till = await rows.get('till')
-      if (!till || !isSame(till, set)) return refused('other_till')
+      if (!till || !isSame(till, set) || (await originOf(origin))?.isOut) return refused('other_till')
       const given = await lastNumberOf(tables, set)
       if (!given) return refused('number_unknown')
       // Somebody signed in as another device, and its set did not come yet.
@@ -146,11 +149,12 @@ export function billStore({ db, inOne, watch }: Store) {
       const open = some.filter((b) => isBill(b) && isOf(b, epoch))
       const [mine, unreadable] = [open.filter((b) => !till || (isSame(b, till) && isOfDevice(b, from))).toSorted(inOrder), all - known + some.filter((b) => !isBill(b)).length]
       const [going, stuck] = [mine.filter((b) => b.state !== 'stuck'), open.filter((b) => b.state === 'stuck')]
-      const elsewhere = open.length - stuck.length - going.length
+      const away = open.filter((b) => b.state !== 'stuck' && !mine.includes(b))
+      const [elsewhere, sentElsewhere] = [away.filter((b) => b.state === 'waiting').length, away.filter((b) => b.state === 'again' && !b.isLeft).length]
       const once = mine.filter((b) => b.state === 'stuck' && (b.why === 'not_kept' || b.why === 'server_error'))
       return {
-        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, left: { all: left.all, unsent: left.unsent }, unsent: all - known + some.filter((b) => !isOnServer(b) && !isOfOther(b, from)).length, because,
-        needsPeople: stuck.some((b) => !b.isSeen) || unreadable + otherServer + left.all + elsewhere > 0 || because === 'revoked',
+        ready: mayGo ? [...going, ...once] : [], at, waiting: going.length, elsewhere, sentElsewhere, stuck: stuck.map(({ no, why = 'not_kept', isSeen = false }) => ({ no, why, isSeen })), unreadable, otherServer, left: { all: left.all, unsent: left.unsent }, unsent: all - known + some.filter((b) => !isOnServer(b) && !(b.isLeft && (isOfOther(b, from) || away.includes(b)))).length, because,
+        needsPeople: stuck.some((b) => !b.isSeen) || unreadable + otherServer + left.all + elsewhere + sentElsewhere > 0 || because === 'revoked',
       }
     }),
     /** Just before it is sent, as somebody may have signed in as another device, or the server been restored, since queue. One that goes again
@@ -169,6 +173,8 @@ export function billStore({ db, inOne, watch }: Store) {
     see: () => inOne('rw', [bills], () => bills.where('state').equals('stuck').filter(isOnServer).modify({ isSeen: true })),
     /** Somebody was told of those of another installation. */
     seeLeft: () => inOne('rw', [bills, origin.server], async () => { const from = await originOf(origin); return bills.filter((b) => isOfOther(b, from)).modify({ isLeft: true }) }),
+    /** Somebody was told of those in sentElsewhere. */
+    seeSent: () => inOne('rw', ofQueue, async () => { const { till, from, epoch } = await whose(); return bills.where('state').equals('again').filter((b) => isOf(b, epoch) && !(isSame(b, till) && isOfDevice(b, from))).modify({ isLeft: true }) }),
     note: (because: Trouble | null) => inOne('rw', [origin.server], async () => { if (because !== (await troubleOf(origin))) await origin.server.put({ key: 'trouble', because }) }),
     /** Whenever queue may say something else. */
     watch: (tell: () => void) => watch(['bills', 'sale', 'series', 'server'], tell),
