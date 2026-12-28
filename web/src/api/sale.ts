@@ -752,7 +752,7 @@ export const getGetSaleSetUrl = () => {
 }
 
 /**
- * All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the ID card. A tax invoice has to show both, and has to be made without the server too. Null is not known. 401 device_revoked: the device has to forget what it kept. A set without products is a shop without any: what fails is never 200.
+ * All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the ID card. A tax invoice has to show both, and has to be made without the server too. It has the whole PromptPay number of each way to pay that is in use, which may be that of an ID card too: the QR has to be made without the server (PAY-02/S8). Null is not known. 401 device_revoked: the device has to forget what it kept. A set without products is a shop without any: what fails is never 200.
  * @summary All that this device needs to sell without the server, also when it is locked
  */
 export const getSaleSet = async ( options?: RequestInit): Promise<getSaleSetResponse> => {
@@ -808,7 +808,7 @@ export type GetSaleSetQueryError = ProblemResponse
 
 
 /**
- * All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the ID card. A tax invoice has to show both, and has to be made without the server too. Null is not known. 401 device_revoked: the device has to forget what it kept. A set without products is a shop without any: what fails is never 200.
+ * All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the ID card. A tax invoice has to show both, and has to be made without the server too. It has the whole PromptPay number of each way to pay that is in use, which may be that of an ID card too: the QR has to be made without the server (PAY-02/S8). Null is not known. 401 device_revoked: the device has to forget what it kept. A set without products is a shop without any: what fails is never 200.
  * @summary All that this device needs to sell without the server, also when it is locked
  */
 export function useGetSaleSet<TData = Awaited<ReturnType<typeof getSaleSet>>, TError = ProblemResponse>(
@@ -822,7 +822,7 @@ export function useGetSaleSet<TData = Awaited<ReturnType<typeof getSaleSet>>, TE
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSaleSet>>, TError> }
 /**
- * All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the ID card. A tax invoice has to show both, and has to be made without the server too. Null is not known. 401 device_revoked: the device has to forget what it kept. A set without products is a shop without any: what fails is never 200.
+ * All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the ID card. A tax invoice has to show both, and has to be made without the server too. It has the whole PromptPay number of each way to pay that is in use, which may be that of an ID card too: the QR has to be made without the server (PAY-02/S8). Null is not known. 401 device_revoked: the device has to forget what it kept. A set without products is a shop without any: what fails is never 200.
  * @summary All that this device needs to sell without the server, also when it is locked
  */
 export function useGetSaleSet<TData = Awaited<ReturnType<typeof getSaleSet>>, TError = ProblemResponse>(
@@ -836,7 +836,7 @@ export function useGetSaleSet<TData = Awaited<ReturnType<typeof getSaleSet>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSaleSet>>, TError> }
 /**
- * All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the ID card. A tax invoice has to show both, and has to be made without the server too. Null is not known. 401 device_revoked: the device has to forget what it kept. A set without products is a shop without any: what fails is never 200.
+ * All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the ID card. A tax invoice has to show both, and has to be made without the server too. It has the whole PromptPay number of each way to pay that is in use, which may be that of an ID card too: the QR has to be made without the server (PAY-02/S8). Null is not known. 401 device_revoked: the device has to forget what it kept. A set without products is a shop without any: what fails is never 200.
  * @summary All that this device needs to sell without the server, also when it is locked
  */
 export function useGetSaleSet<TData = Awaited<ReturnType<typeof getSaleSet>>, TError = ProblemResponse>(
@@ -844,7 +844,7 @@ export function useGetSaleSet<TData = Awaited<ReturnType<typeof getSaleSet>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSaleSet>>, TError> }
 /**
- * All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the ID card. A tax invoice has to show both, and has to be made without the server too. Null is not known. 401 device_revoked: the device has to forget what it kept. A set without products is a shop without any: what fails is never 200.
+ * All of it is of one moment. It has every product of the group, also those that this shop does not sell, so that a scan can say why: those have no prices and no lots. It never has a cost, or anything about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT: for a natural person those are the name and the number of the ID card. A tax invoice has to show both, and has to be made without the server too. It has the whole PromptPay number of each way to pay that is in use, which may be that of an ID card too: the QR has to be made without the server (PAY-02/S8). Null is not known. 401 device_revoked: the device has to forget what it kept. A set without products is a shop without any: what fails is never 200.
  * @summary All that this device needs to sell without the server, also when it is locked
  */
 export function useGetSaleSet<TData = Awaited<ReturnType<typeof getSaleSet>>, TError = ProblemResponse>(

@@ -58,8 +58,8 @@ type Asking = { about: About; channel?: PayChannel } | { about: 'first' }
 type Open = (next: Asking) => void
 
 const noRight: Failure = { title: 'ไม่มีสิทธิ์จัดการร้านแล้ว จึงยังไม่ได้บันทึก', lines: ['ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงานแล้วกดอีกครั้ง ที่พิมพ์ไว้ยังอยู่จนกว่าจะปิดกล่องนี้'], fields: {} }
-/** As it is sent. Without a number nothing is said of it, and then the server leaves it as it is: there is none, or the version is not the last one. */
-const toSend = ({ promptpayId, ...its }: PayChannel): PayChannelToSave => ({ ...its, ...(promptpayId && { promptpayId }) })
+/** As it is sent. For PromptPay also that there is no number: the server takes a page that does not say so for an older one, and does not tell it of a number that somebody else gave. */
+const toSend = ({ promptpayId, ...its }: PayChannel): PayChannelToSave => ({ ...its, ...(its.method === 'promptpay' && { promptpayId: promptpayId ?? '' }) })
 /** What the server said to one save. isLost: nobody knows whether it did that. */
 async function send(channel: PayChannelToSave) {
   const answer = await savePayChannel(channel, inTime()).catch(() => undefined)
@@ -172,7 +172,7 @@ function ChannelDialog({ about, channel, all, onReload, onDone, onCancel, focusA
     if (!method) return setFailure(wrongHere({ method: 'เลือกวิธีก่อน' }))
     const next: PayChannelToSave = !isForm && seen ? { ...toSend(seen), isRetired: true }
       : { ...(seen && { id: seen.id }), name: plain(typed.name), method, needsReference: typed.needsReference, version: seen?.version ?? 0, isRetired: about !== 'restore' && !!seen?.isRetired,
-        ...((seen?.promptpayId || (method === 'promptpay' && digits)) && { promptpayId: method === 'promptpay' ? digits : '' }) }
+        ...((seen?.promptpayId || method === 'promptpay') && { promptpayId: method === 'promptpay' ? digits : '' }) }
     const last = unsure.current
     // A new one that may be there already is changed. Under another name the server would take it for a second one.
     if (last && !last.id && !isSame(last, next)) {
