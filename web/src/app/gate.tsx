@@ -5,6 +5,7 @@ import { HoldSignIn } from '@/features/org/devices'
 import { SignIn } from '@/features/org/sign-in'
 import { Who, type Leaving } from '@/features/org/who'
 import { UnsentBills } from '@/features/sale/unsent-bills'
+import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
 import { keepForgetting } from '@/local/forget'
 import { Button } from '@/ui/button'
@@ -174,6 +175,11 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   // Also while it is locked: the server takes bills then too.
   const isDevice = state.at !== 'sign-in' && state.at !== 'asking' && state.at !== 'no-answer'
   useEffect(() => (isDevice ? keepSending() : undefined), [isDevice])
+
+  // Who may not sell gets no numbers for bills, and without those none goes.
+  const seller = state.at === 'open' && state.me.rights.includes('sell') ? state.me : undefined
+  const [shopId, code] = [seller?.shopId, seller?.deviceCode]
+  useEffect(() => (shopId !== undefined && code !== undefined ? keepReady({ shopId, code }) : undefined), [shopId, code])
 
   const { at } = state
   useEffect(() => {

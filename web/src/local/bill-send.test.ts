@@ -606,3 +606,126 @@ test('OFF-01/S155 a bill of another database stays however long ago it was sent,
   await page.shows({ waiting: 0, otherServer: 1 })
   expect(await page.states()).toEqual(['settled', 'sent'])
 })
+
+/** What a server says of itself and of this device. */
+const its = { installation: 'one', deviceAddedAt: 100 }
+async function known() { const page = tab(); await page.pull(its); await page.number(); return page }
+test('OFF-01/S159 after a restore all bills go again also when somebody had to sign in, and also when it was restored twice', async () => {
+  const page = await known()
+  for (const n of [1, 2]) await page.sell(n)
+  page.start()
+  await page.shows({ waiting: 0 })
+  await page.pull({ ...its, sellable: 997, serverTime: noon + 1 })
+  server.says = down
+  for (const n of [3, 4]) await page.sell(n)
+  await page.shows({ because: 'no_answer' })
+  // Only the first one is in the backup.
+  server.bills.delete(uuid(2))
+  server.says = undefined
+  server.asked = []
+  for (const epoch of ['b', 'c']) {
+    await page.sale.noteOut()
+    await page.pull({ ...its, epoch, sellable: 999 })
+  }
+  await later()
+  expect([events(), await page.states(), await page.left()]).toEqual([[], ['again', 'again', 'waiting', 'waiting'], 992])
+  await page.shows({ waiting: 4, otherServer: 0, left: { all: 0, unsent: 0 }, needsPeople: false })
+  await page.number()
+  await later()
+  await page.shows({ waiting: 0, needsPeople: false })
+  expect([events(), has(), await page.left()]).toEqual([[1, 2, 3, 4].map(uuid), [1, 2, 3, 4].map(uuid), 990])
+  await page.pull({ ...its, epoch: 'c', sellable: 990 })
+  expect([await page.states(), await page.left()]).toEqual([['settled', 'settled', 'settled', 'settled'], 990])
+})
+test.each([true, false])('OFF-01/S160 no bill goes to another installation with the same shop and device, it is told once, and nothing waits for it (signed in anew: %s)', async (isNew) => {
+  const page = await known()
+  await page.sell(1)
+  const stop = page.start()
+  await page.shows({ waiting: 0 })
+  stop()
+  for (const n of [2, 3]) await page.sell(n)
+  if (isNew) await page.sale.noteOut()
+  await page.pull({ installation: 'two', deviceAddedAt: 100, epoch: 'new' })
+  await page.number()
+  page.start()
+  await settled()
+  expect([events(), await page.left()]).toEqual([[uuid(1)], 1000])
+  await page.shows({ waiting: 0, otherServer: 0, elsewhere: 0, left: { all: 3, unsent: 2 }, unsent: 0, needsPeople: true })
+  await page.sell(4)
+  await until(() => expect(has()).toEqual([1, 4].map(uuid)))
+  await page.bills.seeLeft()
+  await page.sell(5)
+  await page.shows({ waiting: 0 })
+  expect([await tab().queue(), await page.states()]).toMatchObject([{ left: { all: 0, unsent: 0 }, otherServer: 0, unsent: 0, needsPeople: false }, ['sent', 'waiting', 'waiting', 'sent', 'sent']])
+  // Back at the first one.
+  await page.sale.noteOut()
+  await page.pull(its)
+  await page.number()
+  await until(() => expect(has()).toEqual([1, 4, 5, 2, 3].map(uuid)))
+  await page.shows({ waiting: 0, left: { all: 2, unsent: 0 } })
+})
+test('OFF-01/S161 what another installation had goes when both clocks say that 30 days are over, and never what it did not have', async () => {
+  const page = await known()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(noon)
+  onTestFinished(() => clock.mockRestore())
+  for (const n of [1, 2, 3, 4, 5]) await page.sell(n)
+  for (const n of [1, 3]) await page.bills.mark(here, uuid(n), 'sent', noon)
+  await page.bills.mark(here, uuid(4), 'stuck', noon, { why: 'kept' })
+  let n = 5
+  page.start()
+  /** Another bill is sent, at this day by the server and by this device. Gives which of the first five are left. */
+  async function on(byServer: number, byDevice: number) {
+    clock.mockReturnValue(noon + byDevice * day)
+    await page.sale.noteOut()
+    await page.pull({ installation: 'two', deviceAddedAt: 100, epoch: 'new', serverTime: noon + byServer * day })
+    await page.number()
+    await page.sell(++n)
+    await until(() => expect(has()).toContain(uuid(n)))
+    await page.shows({ waiting: 0 })
+    return ((await page.db.table('bills').toCollection().primaryKeys()) as string[]).filter((id) => id <= uuid(5)).map((id) => Number(id.slice(-2)))
+  }
+  expect([await on(29, 29), await on(400, 29), await on(29, 400), await on(400, 400)]).toEqual([[1, 2, 3, 4, 5], [1, 2, 3, 4, 5], [1, 2, 3, 4, 5], [2, 4, 5]])
+})
+test.each([['restored', { ...its, epoch: 'b' }, 2, 0], ['installed anew', { installation: 'two', deviceAddedAt: 100, epoch: 'b' }, 0, 2]] as const)('OFF-01/S162 bills from before there was a number get it from their server, and then it counts for them (%s)', async (_, then, sent, left) => {
+  const page = await ready()
+  for (const n of [1, 2]) await page.sell(n)
+  await page.db.table('bills').update(uuid(1), (b: { epoch?: string }) => { delete b.epoch })
+  await page.sale.noteOut()
+  await page.pull(its) // the program was brought up to date
+  await page.sale.noteOut()
+  await page.pull(then)
+  await page.number()
+  page.start()
+  await settled()
+  expect([has(), await page.queue(), await page.states()]).toMatchObject([[1, 2].slice(0, sent).map(uuid), { waiting: 0, otherServer: 0, left: { all: left } }, left ? ['waiting', 'waiting'] : ['sent', 'sent']])
+})
+test('OFF-01/S162 bills from before there was a number stay and are told when the server is another one already', async () => {
+  const page = await ready()
+  for (const n of [1, 2]) await page.sell(n)
+  await page.sale.noteOut()
+  await page.pull({ ...its, epoch: 'b' })
+  await page.number()
+  page.start()
+  await settled()
+  expect([events(), await page.queue(), await page.states()]).toMatchObject([[], { otherServer: 2, left: { all: 0 }, needsPeople: true }, ['waiting', 'waiting']])
+})
+test.each([['another device', { deviceId: 8 }, 'B'], ['a new device with its number and its code', {}, 'A']] as const)('OFF-01/S163 after a restore the bills of a device do not go as %s, are told, and go once it is back', async (_, who, code) => {
+  const page = await known()
+  for (const n of [1, 2]) await page.sell(n)
+  await page.sale.noteOut()
+  await page.pull({ ...its, epoch: 'b', ...who, deviceAddedAt: 200 })
+  await page.number(code, { ...here, ...who })
+  page.start()
+  await settled()
+  expect([events(), await page.states()]).toEqual([[], ['waiting', 'waiting']])
+  await page.shows({ waiting: 0, elsewhere: 2, otherServer: 0, unsent: 2, needsPeople: true })
+  if (code === 'A') {
+    await page.sell(3)
+    await until(() => expect(has()).toEqual([uuid(3)]))
+  }
+  await page.sale.noteOut()
+  await page.pull({ ...its, epoch: 'b' })
+  await page.number()
+  await until(() => expect(has().toSorted()).toEqual((code === 'A' ? [1, 2, 3] : [1, 2]).map(uuid)))
+  await page.shows({ waiting: 0, elsewhere: 0, needsPeople: false })
+})

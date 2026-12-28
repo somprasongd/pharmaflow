@@ -318,3 +318,64 @@ test('OFF-01/S149 whoever signs in on a page that was left open stops the bills 
   await until(() => expect(sent).toContain('/api/device/sign-in'))
   expect(await db.table('server').get('origin')).toMatchObject({ isOut: true })
 })
+
+const [setUrl, changesUrl, seriesUrl] = ['/api/sale-set', '/api/sale-set/changes', '/api/bill-series']
+const asks = () => sent.filter((path) => path === setUrl).length
+/** The server after a restore, and what it says of a bill that is sent again. */
+async function restored() {
+  const db = await bills(1, 2)
+  await db.table('numbers').put({ shopId, deviceId, series: 'A', seq: 2, period: '2569-12', n: 2 })
+  replies[changesUrl] = refuse('validation', 422)
+  replies[setUrl] = { status: 200, body: { ...file.set, epoch: 'restored' } }
+  replies[seriesUrl] = { status: 200, body: { shopId, deviceId, series: 'A', isLast: true } }
+  replies[url(1)] = replies[url(2)] = { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } }
+  return db
+}
+const isSent = (db: Awaited<ReturnType<typeof bills>>) => until(async () => { await act(async () => {}); expect(await db.table('bills').toArray()).toMatchObject([{ state: 'sent', epoch: 'restored' }, { state: 'sent', epoch: 'restored' }]) })
+const openAgain = async (who: Reply) => { replies['/api/me'] = who; await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }) }
+test('OFF-01/S164 after somebody signed in the bills go once a person who may sell unlocked it, whatever page is shown', async () => {
+  const db = await restored()
+  await open(signedOut)
+  await until(async () => expect(await db.table('server').get('origin')).toMatchObject({ isOut: true }))
+  for (const who of [locked, me({ rights: ['view-cost'] })]) {
+    await openAgain(who)
+    await pass(60_000)
+    await act(settled)
+    expect([asks(), sent.includes(seriesUrl)]).toEqual([0, false])
+  }
+  await openAgain(me())
+  await shows('งานของ สมมติ หนึ่ง')
+  await pass(15_000)
+  await isSent(db)
+  await pass(60_000)
+  await act(settled)
+  expect([asks(), sent.filter((path) => path.startsWith('/api/bills'))]).toEqual([1, [url(1), url(2)]]) // and then it is quiet
+})
+test('OFF-01/S164 it finds out by itself that the server was restored, when nobody had to sign in, and asks nothing without bills', async () => {
+  const db = await restored()
+  await db.table('bills').toCollection().modify({ state: 'sent', sentAt: 1 })
+  const clock = vi.spyOn(performance, 'now')
+  clock.mockReturnValue(performance.timeOrigin + 10 * 60_000) // it was asked long ago
+  await open(me())
+  await pass(15_000)
+  await until(() => expect(asks()).toBe(1))
+  await isSent(db)
+  expect(sent.filter((path) => path.startsWith('/api/bills'))).toEqual([url(1), url(2)])
+  await db.table('bills').clear()
+  clock.mockReturnValue(performance.timeOrigin + 20 * 60_000)
+  await pass(60_000)
+  await act(settled)
+  expect(asks()).toBe(1)
+})
+test('OFF-01/S164 the page to sell on asks by itself, and nobody else does then', async () => {
+  await restored()
+  history.replaceState(null, '', '/samples.html?till=1')
+  replies['/api/me'] = me()
+  await mount(<StrictMode><TillSample /></StrictMode>)
+  await until(async () => { await act(async () => {}); expect(asks()).toBeGreaterThan(0) })
+  await act(settled)
+  const before = asks()
+  await pass(60_000)
+  await act(settled)
+  expect(asks()).toBe(before)
+})

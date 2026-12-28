@@ -1,8 +1,8 @@
 import { isOf, soldFrom, type KeptBill } from './bill'
 import { forgetTime } from './clock'
 import { drugStore } from './drug-store'
-import { formKey, readChange, readSent, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
-import { noteEpoch, noteOut, originOf, originTables } from './origin'
+import { formKey, isSame, readChange, readSent, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
+import { noteOut, noteServer, originOf, originTables } from './origin'
 import type { Failed, Store } from './store'
 
 // Keeps the data to sell with: all of a set or nothing of it (test/scenarios/OFF-01.md, from S27 on). It asks no server.
@@ -26,7 +26,7 @@ type Point = Pick<InfoRow, 'epoch' | 'position' | 'serverTime' | 'mark'>
  *  by the clock of the server, this is from. NaN: not known. first: when till is null, what is gone after everything was cleared. outs: see origin.ts. */
 export interface Asked { till: Till | null; first?: number | null; point: Point | null; sent: readonly string[]; products: Pick<ProductInShop, 'id' | 'fingerprint'>[] | null; sinceWhole: number; outs?: number | undefined }
 
-export const isSame = (a: Till | undefined | null, b: Till | undefined | null) => a?.shopId === b?.shopId && a?.deviceId === b?.deviceId
+export { isSame }
 const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.position === b.position && a.serverTime === b.serverTime && a.mark === b.mark
 const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Saved => ({ is: 'refused', because })
 
@@ -115,7 +115,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         await products.bulkAdd(set.products)
         await lots.bulkAdd(set.lots)
         await noteInfo(set, set.serverTime)
-        await noteEpoch(origin, set.epoch, kept?.epoch, asked.outs)
+        await noteServer(origin, set, kept?.epoch, asked.outs)
         await settle(asked, set)
         return { is: 'saved' }
       })
@@ -138,7 +138,7 @@ export function saleStore({ db, inOne, watch }: Store) {
         await products.bulkPut(its.products)
         await lots.bulkPut(its.lots)
         await noteInfo(set, is.wholeAt)
-        await noteEpoch(origin, its.epoch, kept.epoch, asked.outs)
+        await noteServer(origin, its, kept.epoch, asked.outs)
         await settle(asked, its)
         return { is: 'saved' }
       })

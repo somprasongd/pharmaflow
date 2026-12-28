@@ -174,6 +174,10 @@ export interface SaleSet {
   deviceId: number;
   /** Another one in every database that was restored or copied. What was kept with another one does not go together with this */
   epoch: string;
+  /** Goes with every backup, so after a restore it is the same with another epoch. Another one: somebody installed the program anew. web/src/local/origin.ts keeps this and deviceAddedAt, apart from the set, so they need no new formKey */
+  installation: string;
+  /** Microseconds since 1970. A server that was restored may give the deviceId of a device that it forgot to a new one, and then this is another one */
+  deviceAddedAt: number;
   /** Every change that is not in this set has this number or a higher one. It never goes down within an epoch */
   position: number;
   serverTime: string;
@@ -208,6 +212,8 @@ export interface SaleSetChanges {
   shopId: number;
   deviceId: number;
   epoch: string;
+  installation: string;
+  deviceAddedAt: number;
   position: number;
   serverTime: string;
   /** Of the whole set, not of what is here */

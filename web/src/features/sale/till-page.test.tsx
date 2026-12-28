@@ -449,3 +449,16 @@ test('OFF-01/S146 the page says when somebody has to look at a bill, and nothing
   await db.table('bills').add(bill(6, 'stuck', { why: 'other' }))
   await see('มีบิล 1 ใบที่เซิร์ฟเวอร์บันทึกไม่ได้')
 })
+test('OFF-01/S160 the page says once how many bills are of another installation, and sells all the time', async () => {
+  await mount(page())
+  await shows(() => expect(canSell()).toBe(true))
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  const of = { epoch: 'made-up', installation: 'before', deviceAddedAt: 1 }
+  await db.table('bills').bulkAdd([bill(1, 'waiting', of), bill(2, 'sent', of), bill(3, 'waiting', of), bill(4, 'stuck', { why: 'kept' })])
+  await see('มีบิล 3 ใบของระบบที่ติดตั้งไว้เดิม')
+  expect([canSell(), text().includes('ในนั้นมี 2 ใบที่ระบบเดิมยังไม่ได้รับ'), text().includes('จากฐานข้อมูลเดิม')]).toEqual([true, true, false])
+  await click([...document.querySelectorAll('button')].filter((b) => b.textContent === 'รับทราบ').at(-1)!)
+  await shows(() => expect(text()).not.toContain('ของระบบที่ติดตั้งไว้เดิม'))
+  expect([canSell(), text().includes('มีบิล 1 ใบที่เซิร์ฟเวอร์บันทึกไม่ได้'), await db.table('bills').count()]).toEqual([true, true, 4]) // the other one is not taken for told
+})

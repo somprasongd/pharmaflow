@@ -38,7 +38,7 @@ func (s *Service) changes(ctx context.Context, who db.Actor, kept []saleapi.Kept
 	if err != nil {
 		return out, err
 	}
-	out = saleapi.SaleSetChanges{ShopId: all.ShopId, DeviceId: all.DeviceId, Epoch: all.Epoch, Position: all.Position, ServerTime: all.ServerTime, ProductCount: all.ProductCount, LotCount: all.LotCount,
+	out = saleapi.SaleSetChanges{ShopId: all.ShopId, DeviceId: all.DeviceId, Epoch: all.Epoch, Installation: all.Installation, DeviceAddedAt: all.DeviceAddedAt, Position: all.Position, ServerTime: all.ServerTime, ProductCount: all.ProductCount, LotCount: all.LotCount,
 		Settings: all.Settings, Shop: all.Shop, Products: []saleapi.ProductInSet{}, Lots: []saleapi.LotInSet{}}
 	isSent := map[int64]bool{}
 	for _, p := range all.Products {

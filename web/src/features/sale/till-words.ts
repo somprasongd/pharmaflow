@@ -7,7 +7,7 @@ import { UNKNOWN } from '@/ui/unknown'
 // What the page to sell on says of the data that it sells from, and of the time (test/scenarios/OFF-01.md, from S57 on).
 
 /** can: what somebody may press. ask: ask the server now. load: load the page again. seen: say that they know. */
-export interface Told { kind: 'block' | 'warn' | 'unknown'; title: string; text: string; can?: 'ask' | 'load' | 'seen' }
+export interface Told { kind: 'block' | 'warn' | 'unknown'; title: string; text: string; can?: 'ask' | 'load' | 'seen' | 'left' }
 
 export const timeOf = (at: number) => formatDateTime(new Date(at).toISOString())
 
@@ -95,16 +95,16 @@ export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'o
 
 export const inBrowser = 'อย่าล้างข้อมูลของเบราว์เซอร์ และแจ้งเจ้าของร้าน'
 /** Nobody can sign in as a device that was revoked, and this browser may not know that it was. */
-export const ifSame = 'ถ้าเครื่องที่ขายบิลยังไม่ถูกเพิกถอน ให้เจ้าของเข้าใช้เบราว์เซอร์นี้เป็นเครื่องนั้น บิลที่รออยู่จึงจะส่งได้ ถ้าถูกเพิกถอนแล้ว บิลจะไม่ถูกส่ง'
+export const ifSame = 'ถ้าเครื่องที่ขายบิลยังไม่ถูกเพิกถอน ให้เจ้าของเข้าใช้เบราว์เซอร์นี้เป็นเครื่องนั้น บิลที่รออยู่จึงจะส่งได้ ถ้าถูกเพิกถอนแล้ว บิลจะไม่ถูกส่ง รวมถึงเมื่อกู้เซิร์ฟเวอร์แล้วไม่มีเครื่องนั้นอยู่'
 
 const count = (n: number) => n.toLocaleString('en-US')
 const billsOf = (its: Queue['stuck'], all: number) => [...its.slice(0, 3).map(({ no }) => no), all > 3 || all > its.length ? `รวม ${count(all)} ใบ` : ''].filter(Boolean).join(', ')
-const told = (n: number, title: string, text: string, can?: 'seen'): Told[] => (n ? [{ kind: 'warn', title: `มีบิล ${count(n)} ใบ${title}`, text, ...(can && { can }) }] : [])
+const told = (n: number, title: string, text: string, can?: 'seen' | 'left'): Told[] => (n ? [{ kind: 'warn', title: `มีบิล ${count(n)} ใบ${title}`, text, ...(can && { can }) }] : [])
 
 /** Of the bills that are not on the server only those that somebody has to do something about. The others go by themselves. */
-export function queueNotes(queue: Pick<Queue, 'stuck' | 'unreadable' | 'otherServer' | 'elsewhere'> | undefined): Told[] {
+export function queueNotes(queue: Pick<Queue, 'stuck' | 'unreadable' | 'otherServer' | 'left' | 'elsewhere'> | undefined): Told[] {
   if (!queue) return []
-  const { stuck, unreadable, otherServer, elsewhere } = queue
+  const { stuck, unreadable, otherServer, left, elsewhere } = queue
   const [there, here] = [stuck.filter((b) => isOnServer(b) && !b.isSeen), stuck.filter((b) => !isOnServer(b))]
   const only = here.length + unreadable
   return [
@@ -112,5 +112,6 @@ export function queueNotes(queue: Pick<Queue, 'stuck' | 'unreadable' | 'otherSer
     ...told(there.length, 'ที่เซิร์ฟเวอร์บันทึกไม่ได้', `เซิร์ฟเวอร์มีบิลนี้แล้ว และรอเจ้าของร้านตรวจ ขายต่อได้ (${billsOf(there, there.length)}) แจ้งเจ้าของร้าน แล้วกดรับทราบ`, 'seen'),
     ...told(elsewhere, 'ของเครื่องหรือสาขาอื่นที่ยังไม่ได้ส่ง', `บิลเหล่านี้ขายตอนที่เบราว์เซอร์นี้เป็นเครื่องอื่น ${inBrowser} · ${ifSame}`),
     ...told(otherServer, 'จากฐานข้อมูลเดิมของเซิร์ฟเวอร์', `เซิร์ฟเวอร์ใช้ฐานข้อมูลอื่นแล้ว ไม่ทราบว่ากู้คืนหรือติดตั้งใหม่ จึงยังไม่ส่งบิลเหล่านี้ ${inBrowser}`),
+    ...told(left.all, 'ของระบบที่ติดตั้งไว้เดิม', `เซิร์ฟเวอร์นี้ติดตั้งใหม่ ไม่ได้กู้จากระบบเดิม จึงไม่ส่งบิลเหล่านี้เข้ามา บิลยังอยู่ในเบราว์เซอร์นี้ ในนั้นมี ${count(left.unsent)} ใบที่ระบบเดิมยังไม่ได้รับ ขายต่อได้ แจ้งเจ้าของร้าน แล้วกดรับทราบ`, 'left'),
   ]
 }
