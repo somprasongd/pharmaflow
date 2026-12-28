@@ -23,10 +23,10 @@ export function howLong(ms: number) {
   return [days && `${days.toLocaleString('en-US')} วัน`, hours && `${hours} ชั่วโมง`, !days && rest && `${rest} นาที`].filter(Boolean).join(' ')
 }
 
-/** For the line over the page: never how much money, and nothing to press, as no page counts it yet (PAY-03/S55). */
+/** For the line over the page: never how much money (PAY-03/S55). */
 export function shiftWords(its: ShiftSeen | undefined) {
   if (its?.is === 'open') return its.shift.floatSatang === null ? 'รอบขาย ยังไม่นับเงิน' : `รอบขาย เปิด ${timeOf(its.shift.openedAt)}`
-  return its?.is === 'left_out' ? 'เปิดรอบขายไม่ได้ ขายต่อได้' : its?.is === 'unread' && 'อ่านรอบขายไม่ได้ ขายต่อได้'
+  return its && { none: 'ยังไม่เปิดรอบขาย', left_out: 'เปิดรอบขายไม่ได้ ขายต่อได้', unread: 'อ่านรอบขายไม่ได้ ขายต่อได้' }[its.is]
 }
 
 type Failure = Extract<Held['pull'] | Held['store'], { is: 'failed' }>['because']
