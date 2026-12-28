@@ -283,6 +283,7 @@ func TestWhatTheServerMadeOfABill(t *testing.T) {
 	stranger := pieces(1, 1)
 	stranger.Unit = 3
 	low := off(sold(soaps(1, 900), soaps(1, 1000)), 100, 100, 0)
+	const bills = "select count(*)::text from sale.sale"
 	for i, one := range []struct {
 		what, want string
 		bill       Bill
@@ -296,6 +297,7 @@ func TestWhatTheServerMadeOfABill(t *testing.T) {
 		s.run(t, "truncate sale.sale_priced")
 		s.record(t, till, byte(i+1), one.bill)
 		equal(t, "BIL-01/S43 "+one.what, s.rows(t, amounts), one.want)
+		equal(t, "BIL-01/S43 the bill is there, "+one.what, s.rows(t, bills), fmt.Sprint(i+1))
 	}
 	s.run(t, "truncate sale.sale_priced")
 	s.record(t, till, 50, sold(soaps(1, 1000)))
@@ -317,5 +319,5 @@ func TestWhatTheServerMadeOfABill(t *testing.T) {
 	}
 	s.run(t, "truncate sale.sale_priced; revoke select on catalog.product_price from pharmaflow_app")
 	s.record(t, till, 60, sold(soaps(1, 1000)))
-	equal(t, "BIL-01/S43 the comparison fails", s.rows(t, amounts), "")
+	equal(t, "BIL-01/S43 the comparison fails", s.rows(t, amounts)+s.rows(t, bills), "7")
 }
