@@ -246,8 +246,10 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
 export function watchQueue(opened: ReturnType<typeof openStore>, tell: (queue: Queue) => void, unread?: () => void) {
   const store = billStore(opened)
   let last = 0
-  return store.watch(() => {
+  const stop = store.watch(() => {
     const its = ++last
     void store.queue().then((queue) => { if (its !== last) return; if ('is' in queue) unread?.(); else tell(queue) })
   })
+  // What is still being read when it stops is told to nobody.
+  return () => { last++; stop() }
 }
