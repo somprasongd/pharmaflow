@@ -123,8 +123,8 @@ export const getListBillsUrl = (params?: ListBillsParams,) => {
 }
 
 /**
- * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
- * @summary The bills of this shop, the newest first
+ * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. The dates always have a limit, except for no without product and barcode, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one. A product, barcode or no that is on no bill gives an empty page, also a barcode that is none or that somebody took off.
+ * @summary The bills of this shop, the newest first. For who sells, and for an accountant who may see the sales report
  */
 export const listBills = async (params?: ListBillsParams, options?: RequestInit): Promise<listBillsResponse> => {
 
@@ -179,8 +179,8 @@ export type ListBillsQueryError = ProblemResponse
 
 
 /**
- * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
- * @summary The bills of this shop, the newest first
+ * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. The dates always have a limit, except for no without product and barcode, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one. A product, barcode or no that is on no bill gives an empty page, also a barcode that is none or that somebody took off.
+ * @summary The bills of this shop, the newest first. For who sells, and for an accountant who may see the sales report
  */
 export function useListBills<TData = Awaited<ReturnType<typeof listBills>>, TError = ProblemResponse>(
  params: undefined |  ListBillsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBills>>, TError, TData>> & Pick<
@@ -193,8 +193,8 @@ export function useListBills<TData = Awaited<ReturnType<typeof listBills>>, TErr
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBills>>, TError> }
 /**
- * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
- * @summary The bills of this shop, the newest first
+ * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. The dates always have a limit, except for no without product and barcode, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one. A product, barcode or no that is on no bill gives an empty page, also a barcode that is none or that somebody took off.
+ * @summary The bills of this shop, the newest first. For who sells, and for an accountant who may see the sales report
  */
 export function useListBills<TData = Awaited<ReturnType<typeof listBills>>, TError = ProblemResponse>(
  params?: ListBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBills>>, TError, TData>> & Pick<
@@ -207,16 +207,16 @@ export function useListBills<TData = Awaited<ReturnType<typeof listBills>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBills>>, TError> }
 /**
- * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
- * @summary The bills of this shop, the newest first
+ * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. The dates always have a limit, except for no without product and barcode, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one. A product, barcode or no that is on no bill gives an empty page, also a barcode that is none or that somebody took off.
+ * @summary The bills of this shop, the newest first. For who sells, and for an accountant who may see the sales report
  */
 export function useListBills<TData = Awaited<ReturnType<typeof listBills>>, TError = ProblemResponse>(
  params?: ListBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBills>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listBills>>, TError> }
 /**
- * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. Without no the dates always have a limit, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one.
- * @summary The bills of this shop, the newest first
+ * What came and is no bill yet is only in the queue. All that is asked has to be true of a bill. The dates always have a limit, except for no without product and barcode, and the answer says which they are, so tell the person that older bills are not looked for. Who sees only their own bills gets only those that they sold. What waits, and what the server made of a bill, is only for who may open the queue (refund): others get no check, and 403 whenever they send waiting. Who may not see costs gets no sign of the reason below_cost, also not in isWaiting. It has nothing about customers and cannot be searched by one. A product, barcode or no that is on no bill gives an empty page, also a barcode that is none or that somebody took off.
+ * @summary The bills of this shop, the newest first. For who sells, and for an accountant who may see the sales report
  */
 export function useListBills<TData = Awaited<ReturnType<typeof listBills>>, TError = ProblemResponse>(
  params?: ListBillsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listBills>>, TError, TData>>, fetch?: RequestInit}
@@ -264,7 +264,7 @@ export const getGetBillUrl = (id: number,) => {
 
 /**
  * 404 when there is none, and the same for one of another shop or one that this person may not see. It has nothing about customers, so it does not tell the references of payments, which may name one
- * @summary All of one bill of this shop
+ * @summary All of one bill of this shop. For who may see the list
  */
 export const getBill = async (id: number, options?: RequestInit): Promise<getBillResponse> => {
 
@@ -320,7 +320,7 @@ export type GetBillQueryError = ProblemResponse
 
 /**
  * 404 when there is none, and the same for one of another shop or one that this person may not see. It has nothing about customers, so it does not tell the references of payments, which may name one
- * @summary All of one bill of this shop
+ * @summary All of one bill of this shop. For who may see the list
  */
 export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError = ProblemResponse>(
  id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBill>>, TError, TData>> & Pick<
@@ -334,7 +334,7 @@ export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError =
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBill>>, TError> }
 /**
  * 404 when there is none, and the same for one of another shop or one that this person may not see. It has nothing about customers, so it does not tell the references of payments, which may name one
- * @summary All of one bill of this shop
+ * @summary All of one bill of this shop. For who may see the list
  */
 export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError = ProblemResponse>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBill>>, TError, TData>> & Pick<
@@ -348,7 +348,7 @@ export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError =
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBill>>, TError> }
 /**
  * 404 when there is none, and the same for one of another shop or one that this person may not see. It has nothing about customers, so it does not tell the references of payments, which may name one
- * @summary All of one bill of this shop
+ * @summary All of one bill of this shop. For who may see the list
  */
 export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError = ProblemResponse>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBill>>, TError, TData>>, fetch?: RequestInit}
@@ -356,7 +356,7 @@ export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError =
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBill>>, TError> }
 /**
  * 404 when there is none, and the same for one of another shop or one that this person may not see. It has nothing about customers, so it does not tell the references of payments, which may name one
- * @summary All of one bill of this shop
+ * @summary All of one bill of this shop. For who may see the list
  */
 export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError = ProblemResponse>(
  id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBill>>, TError, TData>>, fetch?: RequestInit}

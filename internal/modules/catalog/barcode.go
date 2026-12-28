@@ -52,6 +52,17 @@ func digits(ctx context.Context, q *catalogdb.Queries, typed, field string) (str
 	return code, nil
 }
 
+// FindProductByBarcode gives the product that has this barcode now, also when nobody confirmed it. Nil: none has it, or it is no barcode.
+func FindProductByBarcode(ctx context.Context, r db.Reader, typed string) (*int64, error) {
+	product, err := catalogdb.New(r).FindProductByBarcode(ctx, strings.Join(strings.Fields(typed), ""))
+	if db.NoRow(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return &product, nil
+}
+
 // addBarcode puts a barcode on a unit. Whoever does it confirms it, also one that was there. With errTaken at says where
 // the number is.
 func (s *Service) addBarcode(ctx context.Context, who db.Actor, product, unit int64, in catalogapi.ProductBarcodeAdd) (added catalogapi.ProductBarcodeAdded, at *catalogapi.BarcodePlace, err error) {

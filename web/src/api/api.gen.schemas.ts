@@ -3525,7 +3525,7 @@ export type ListPriceProposalsParams = {
 
 export type ListBillsParams = {
   /**
-   * The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to. With no and neither from nor to: every day
+   * The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to. With no, and with none of from, to, product and barcode: every day
    * @maxLength 10
    */
   from?: string;
@@ -3539,6 +3539,16 @@ export type ListBillsParams = {
    * @maxLength 100
    */
   no?: string;
+  /**
+   * A part of the name of something in the bill, as it was printed. Capital letters make no difference
+   * @maxLength 200
+   */
+  product?: string;
+  /**
+   * The whole barcode of something in the bill, in any unit: of the product that has it now, also when nobody confirmed it. Zeros in front and spaces make no difference
+   * @maxLength 100
+   */
+  barcode?: string;
   /** All or a part of it was paid so */
   method?: BillPayMethod;
   deviceId?: number;

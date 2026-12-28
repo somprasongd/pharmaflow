@@ -50,6 +50,7 @@ const (
 
 	PriceOnReceipt Right = "price-on-receipt"
 	ExceedDiscount Right = "exceed-discount-limit" // and set a price for one line
+	ViewSales      Right = "view-sales-report"
 
 	ReceiveGoods Right = "receive-goods"
 	PaySuppliers Right = "pay-suppliers"
@@ -117,7 +118,7 @@ var table = []line{
 		{"set-health-retention", "กำหนดระยะเวลาเก็บและข้อความประกาศของข้อมูลสุขภาพ", of(Owner), 0}}},
 	{"รายงานยอดขาย การเงิน ภาษี", []right{
 		{"view-sales-today", "ดูยอดขายของวันนี้", of(Owner, Pharmacist, Assistant, Accountant), 0},
-		{"view-sales-report", "ดูรายงานยอดขาย", of(Owner, Pharmacist, Accountant), 0},
+		{ViewSales, "ดูรายงานยอดขาย", of(Owner, Pharmacist, Accountant), 0},
 		{"view-financial-reports", "ดูรายงานการเงินและภาษี", of(Owner, Accountant), 0}}},
 	{"พิมพ์/แก้ ขย.", []right{
 		{"view-drug-register", "ดู ขย.", of(Owner, Pharmacist, Accountant), 0},

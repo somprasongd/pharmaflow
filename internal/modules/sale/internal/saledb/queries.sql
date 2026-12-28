@@ -212,7 +212,7 @@ select e.parties::bigint[] as parties, e.only_costs::boolean as only_costs, coun
 group by e.parties, e.only_costs;
 
 -- name: ListBills :many
--- One page of bills, the newest first, or one of them. Null: not asked. only_of: who may see no other bill than those that they sold.
+-- One page of bills, the newest first, or one of them. Null: not asked. printed: a part of a name in the bill. only_of: who may see no other bill than those that they sold.
 -- hidden: as in ListQueue. methods: each way to pay once, in the order of the bill. An empty text: not known, as with series.
 select s.id, s.bill_no, s.listed_at, s.sold_at, s.created_at, s.device_id, s.seller_id, s.total, p.total as server_total, s.rounding,
   coalesce((select t.series from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.device_id = s.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1), '')::text as series,
@@ -226,6 +226,8 @@ where s.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sqlc.arg(since)::tim
   and (sqlc.narg(seller)::bigint is null or s.seller_id = sqlc.narg(seller)::bigint)
   and (sqlc.narg(device)::bigint is null or s.device_id = sqlc.narg(device)::bigint)
   and (sqlc.narg(no)::text is null or starts_with(s.no_key, reverse(upper(sqlc.narg(no)::text))))
+  and (sqlc.narg(printed)::text is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and strpos(lower(l.printed_name), lower(sqlc.narg(printed)::text)) > 0))
+  and (sqlc.narg(product)::bigint is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = sqlc.narg(product)::bigint))
   and (sqlc.narg(method)::text is null or exists (select from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id and m.method = sqlc.narg(method)::text))
   and (sqlc.narg(waiting)::boolean is null or sqlc.narg(waiting)::boolean = exists (select from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[])))
   and (sqlc.narg(before)::timestamptz is null or (s.listed_at, s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))

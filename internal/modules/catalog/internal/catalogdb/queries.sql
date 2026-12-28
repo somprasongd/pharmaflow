@@ -250,6 +250,10 @@ from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_u
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint
 where b.gtin = catalog.gtin(sqlc.arg(code)::text) and b.removed_at is null;
 
+-- name: FindProductByBarcode :one
+-- Of the group, on whichever of its units. No row also when the text is no barcode.
+select u.product_id from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where b.gtin = catalog.gtin(sqlc.arg(code)::text) and b.removed_at is null;
+
 -- name: IsBarcode :one
 select (catalog.gtin(sqlc.arg(code)::text) is not null)::boolean;
 

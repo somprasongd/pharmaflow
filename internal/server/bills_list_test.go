@@ -37,10 +37,11 @@ func TestBillsThroughHTTP(t *testing.T) {
 		}
 	}
 	for _, path := range []string{days, "/api/bills/1"} {
-		for who, status := range map[*client]int{c.as(noSell): 403, c.as(accountant): 403, c.as(0): 401, {}: 401} {
+		for who, status := range map[*client]int{c.as(noSell): 403, c.as(0): 401, {}: 401} {
 			asks("BIL-01/S131", who, path, status, "")
 		}
 	}
+	asks("BIL-01/S131", c.as(accountant), "/api/bills/1", 200, "1")
 	for filter, want := range map[string]string{"": "62 61", "&no=001": "", "&no=061": "61", "&no=6": "", "&no=0": "", "&method=card": "61", "&sellerId=1": "", "&sellerId=6": "62 61", "&deviceId=1": "62 61", "&waiting=true": "62", "&waiting=false": "61"} {
 		asks("BIL-01/S132", c.as(own), days+filter, 200, want)
 	}
