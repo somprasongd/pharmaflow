@@ -4,7 +4,7 @@ import { act, useEffect, useState, type ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Round } from './round'
 import { SmallPicture } from './small-picture'
-import { mount } from './testing'
+import { mount, pass } from './testing'
 
 // No picture is real. The clock stands still until a test lets it go on.
 type Asked = { id: number; signal: AbortSignal; answer: (picture?: string) => void; refuse: (code?: string) => void }
@@ -43,7 +43,6 @@ function Keep() {
   return null
 }
 const list = (ids: (number | undefined)[], person = 1) => <Round key={person}><Keep />{ids.map((id, index) => <SmallPicture key={index} source={id ? source(id) : undefined} />)}</Round>
-const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const ids = () => asked.map(({ id }) => id)
 const places = () => [...document.querySelectorAll('.size-9')]
 const drawn = () => places().map((each) => !!each.querySelector('canvas'))
