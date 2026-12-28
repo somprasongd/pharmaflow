@@ -254,12 +254,17 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const { priced } = result.checked
   const total = cart.lines.length ? priced?.totalSatang : 0
   const hasDrug = result.stops.some(({ because }) => because === 'not_built')
+  // Over the search: beside the total they would take a line of the bill on a narrow page (POS-02/S145), and the button to pay stays where it is.
+  const parking = canPark && <>
+    {cart.lines.length > 0 && <Button size="sm" variant="outline" shortcut={keys.park} onMouseDown={(event) => event.preventDefault()} onClick={pressPark}><Pause className="size-4" />พักบิล</Button>}
+    {(!cart.lines.length || waiting?.length !== 0) && <Button size="sm" variant="outline" shortcut={cart.lines.length ? undefined : keys.park} onClick={() => { if (!isCovered()) setListing(sale.nextId) }}>ที่พัก{waiting && ` ${waiting.length}`}</Button>}
+  </>
   const serverTime = formatDateTime(new Date(props.set.serverTime).toISOString())
   return (
     <div {...useScanGuard()} className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] min-[60rem]:grid-cols-[minmax(0,1fr)_22rem] min-[60rem]:grid-rows-1">
       <section aria-label="ใส่สินค้า" className="flex min-h-0 min-w-0 flex-col gap-3 p-3 md:p-4">
         <SaleSearch
-          {...sale} input={search} shortcut={keys.search} onMove={move} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
+          {...sale} input={search} shortcut={keys.search} beside={parking} onMove={move} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
           onPick={({ product }, quantity) => {
             goBack()
             // Without a unit the cart refuses it, and says so.
@@ -284,10 +289,6 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
           <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
           <Button size="sm" variant="ghost" className="max-md:hidden pointer-coarse:hidden" shortcut={keys.help} onClick={() => setShowingKeys(true)}>คีย์ลัด</Button>
         </div>
-        {canPark && <div className="flex shrink-0 gap-2">
-          {cart.lines.length > 0 && <Button size="sm" variant="outline" shortcut={keys.park} onMouseDown={(event) => event.preventDefault()} onClick={pressPark}><Pause className="size-4" />พักบิล</Button>}
-          {(!cart.lines.length || waiting?.length !== 0) && <Button size="sm" variant="outline" shortcut={cart.lines.length ? undefined : keys.park} onClick={() => { if (!isCovered()) setListing(sale.nextId) }}>ที่พัก{waiting && ` ${waiting.length}`}</Button>}
-        </div>}
         {cart.lines.length > 0 && <div className={beside}>
           <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />
           <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />

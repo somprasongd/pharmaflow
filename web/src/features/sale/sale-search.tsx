@@ -1,5 +1,5 @@
 import { Barcode, X } from 'lucide-react'
-import { useEffect, useId, useMemo, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { readEntry, type Entry } from '@/local/entry'
 import type { Catalogue, Hit } from '@/local/products'
 import { IconButton, Key } from '@/ui/button'
@@ -24,6 +24,8 @@ type SaleSearchProps = Pick<Sale, 'catalogue' | 'offerOf' | 'around' | 'unread'>
   onMove: (by: 1 | -1) => void
   /** The key that leads here. */
   shortcut: string
+  /** On the line of the label. */
+  beside?: ReactNode
 }
 
 /** What is typed, as scan() of the products takes it when it is a barcode, also one with letters. */
@@ -32,7 +34,7 @@ function entryOf(catalogue: Catalogue, typed: string): Entry {
   return entry.is === 'words' && entry.words && catalogue.scan(entry.words).is !== 'unknown' ? { is: 'code', quantity: entry.quantity, code: entry.words } : entry
 }
 
-export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onMove, shortcut }: SaleSearchProps) {
+export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onMove, shortcut, beside }: SaleSearchProps) {
   const id = useId()
   const [typed, setTyped] = useState('')
   const [last, setLast] = useState('')
@@ -79,7 +81,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
       : `${found.isMore ? `แสดง ${most} รายการแรก พิมพ์เพิ่มให้แคบลง` : `พบ ${hits.length} รายการ`}${at < 0 ? `${hits[0]!.nearBecause.length ? ' มีแต่ผลใกล้เคียง' : ''} กดลูกศรลงเพื่อเลือก` : ''}`
   return (
     <div className="flex min-h-0 flex-col gap-1 *:shrink-0">
-      <FieldLabel htmlFor={id}>ค้นหาหรือยิง Barcode</FieldLabel>
+      <div className="flex items-center gap-2"><FieldLabel htmlFor={id} className="mr-auto self-center!">ค้นหาหรือยิง Barcode</FieldLabel>{beside}</div>
       <div className="relative">
         <Barcode className="pointer-events-none absolute top-1/2 left-3 size-6 -translate-y-1/2 text-muted-foreground" />
         <Input
