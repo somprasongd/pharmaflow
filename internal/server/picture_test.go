@@ -47,7 +47,7 @@ func TestPictureThroughTheServer(t *testing.T) {
 	}
 	change := func(from *client, seen any, kind, content string) (int, string) {
 		t.Helper()
-		return f.sendAs(t, from, http.MethodPost, fmt.Sprintf("/api/products/1/picture/change?replaces=%v", seen), kind, content)
+		return f.sendAs(t, from, http.MethodPost, fmt.Sprintf("/api/products/1/picture/change?version=1&replaces=%v", seen), kind, content)
 	}
 	// seen is what the list says to an assistant, 0 for no picture.
 	seen := func() int64 {
@@ -92,6 +92,11 @@ func TestPictureThroughTheServer(t *testing.T) {
 			t.Errorf("PRD-01/S52 PRD-01/S50 %s: %d %s", name, status, text)
 		}
 	}
+	for _, version := range []string{"", "&version=", "&version=x", "&version=4294967297"} {
+		if status, text := f.sendAs(t, f.as(boss), http.MethodPost, "/api/products/1/picture/change?replaces=0"+version, "image/png", small); status != http.StatusBadRequest {
+			t.Errorf("PRD-01/S62 with %q: %d %s", version, status, text)
+		}
+	}
 	if n := count(t, f.db.Owner, "select (select count(*) from platform.file_object) + (select count(*) from platform.file_claim)"); n != 0 {
 		t.Errorf("PRD-01/S52 %d files were kept", n)
 	}
@@ -106,12 +111,16 @@ func TestPictureThroughTheServer(t *testing.T) {
 	exact := flat(t, 1600, 1600)
 	var last int64
 	for _, content := range []string{small[:head] + string(chunk) + small[head:], exact} {
-		if status, text := change(f.as(boss), last, "image/png", content); status != http.StatusNoContent {
-			t.Fatalf("PRD-01/S48 %d %s", status, text)
+		status, answer := change(f.as(boss), last, "image/png", content)
+		if status != http.StatusOK {
+			t.Fatalf("PRD-01/S48 %d %s", status, answer)
 		}
 		before := last
 		if last = seen(); last == before {
 			t.Error("PRD-01/S48 it is still the picture", last)
+		}
+		if want := fmt.Sprintf(`{"pictureId":%d,"pictureToCheck":false}`, last); strings.TrimSpace(answer) != want {
+			t.Errorf("PRD-01/S62 the answer is %s, want %s", answer, want)
 		}
 		for _, from := range []*client{f.as(boss), f.as(helper), in(2, 4)} {
 			if status, _, got := f.ask(t, from, http.MethodGet, files.ProductPicture, last); status != http.StatusOK || strings.Contains(string(got), place) || !strings.HasPrefix(string(got), small[:8]) {
@@ -133,20 +142,38 @@ func TestPictureThroughTheServer(t *testing.T) {
 		t.Errorf("PRD-01/S58 files, without a row, let go, missing: %04d, want 2110", n)
 	}
 
+	renamed := strings.Replace(strings.Replace(madeUpDrug, "{", `{"version": 1, `, 1), "Tab", "Cap", 1)
+	if status, text := f.send(t, f.as(boss), http.MethodPost, "/api/products/1/change", renamed); status != http.StatusNoContent {
+		t.Fatal(status, text)
+	}
 	says := func(want string) {
 		t.Helper()
 		if _, text := f.send(t, f.as(boss), http.MethodGet, "/api/products/1", ""); !strings.Contains(text, want) {
-			t.Errorf("PRD-01/S48 want %s: %s", want, text)
+			t.Errorf("PRD-01/S54 PRD-01/S55 want %s: %s", want, text)
 		}
 	}
-	says(fmt.Sprintf(`"pictureId":%d`, last))
-	if status, text := f.send(t, f.as(helper), http.MethodPost, "/api/products/1/picture/remove", fmt.Sprintf(`{"pictureId":%d}`, last)); status != http.StatusForbidden {
-		t.Errorf("PRD-01/S50 taken away by an assistant: %d %s", status, text)
+	says(fmt.Sprintf(`"pictureId":%d,"pictureToCheck":true`, last))
+	for _, c := range []struct {
+		scenario, path, body string
+		from                 *client
+		status               int
+	}{
+		{"PRD-01/S50", "keep", fmt.Sprintf(`{"pictureId":%d,"version":2}`, last), f.as(helper), http.StatusForbidden},
+		{"PRD-01/S55", "keep", fmt.Sprintf(`{"pictureId":%d,"version":2}`, last), f.as(boss), http.StatusNoContent},
+		{"PRD-01/S50", "remove", fmt.Sprintf(`{"pictureId":%d}`, last), f.as(helper), http.StatusForbidden},
+	} {
+		if status, text := f.send(t, c.from, http.MethodPost, "/api/products/1/picture/"+c.path, c.body); status != c.status {
+			t.Errorf("%s %s: %d %s", c.scenario, c.path, status, text)
+		}
 	}
+	says(fmt.Sprintf(`"pictureId":%d,"pictureToCheck":false`, last))
 	if status, text := f.send(t, f.as(boss), http.MethodPost, "/api/products/1/picture/remove", fmt.Sprintf(`{"pictureId":%d}`, last)); status != http.StatusNoContent || seen() != 0 {
 		t.Errorf("PRD-01/S48 taken away: %d %s", status, text)
 	}
-	says(`"pictureId":null`)
+	says(`"pictureId":null,"pictureToCheck":false`)
+	if status, text := change(f.as(boss), 0, "image/png", small); status != http.StatusOK || !strings.Contains(text, `"pictureToCheck":true`) {
+		t.Errorf("PRD-01/S62 from a page of before the product was renamed: %d %s", status, text)
+	}
 }
 
 // A bill of a till that had no network comes in after somebody changed the picture of what it sold.
@@ -188,17 +215,24 @@ func TestPictureAfterASale(t *testing.T) {
 			t.Fatal("this proves nothing:", before)
 		}
 	}
-	const change = "/api/products/1/picture/change?replaces="
-	for i, step := range []struct{ what, path, kind, body string }{
+	const change = "/api/products/1/picture/change?version=1&replaces="
+	for i, step := range []struct{ what, path, kind, body string }{ // the product was renamed before the sale, or keep does nothing
 		{"put there", change + "0", "image/png", flat(t, 20, 20)},
 		{"changed", change + "1", "image/png", flat(t, 30, 20)},
+		{"kept", "/api/products/1/picture/keep", "application/json", `{"pictureId":2,"version":1}`},
 		{"removed", "/api/products/1/picture/remove", "application/json", `{"pictureId":2}`},
 	} {
-		if status, text := f.sendAs(t, f.as(boss), http.MethodPost, step.path, step.kind, step.body); status != http.StatusNoContent {
+		if err := dbtest.Exec(t, f.db.Owner, "update catalog.product set picture_to_check = picture_file_id is not null"); err != nil {
+			t.Fatal(err)
+		}
+		if status, text := f.sendAs(t, f.as(boss), http.MethodPost, step.path, step.kind, step.body); status != http.StatusNoContent && status != http.StatusOK {
 			t.Fatal(step.what, status, text)
 		}
 		if got := reasons(i + 2); got != before {
 			t.Errorf("PRD-01/S61 the picture was %s after the sale: %s, want %s", step.what, got, before)
 		}
+	}
+	if got := dbtest.Rows(t, f.db.Owner, "select concat_ws(' ', staff_id, before, after, now() - created_at < interval '1 minute') from platform.audit_log where action = 'product.picture_kept'"); got != fmt.Sprintf(`%d {"picture_to_check": true} {"picture_to_check": false} t`, boss) {
+		t.Error("PRD-01/S61 PRD-01/S56 the audit log says of who kept it:", got)
 	}
 }
