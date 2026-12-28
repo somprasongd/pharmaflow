@@ -28,12 +28,13 @@ export function SellPage({ me, bills, names }: Selling) {
 
 const words = {
   open: ['มีบิลที่ยังไม่ได้ขายค้างอยู่ที่เครื่องนี้', 'ให้คนที่มีสิทธิ์ขายเปิดจอแล้วเปิดหน้าขายมาขายต่อ'],
+  unsure: ['มีบิลที่ไม่รู้ว่าขายแล้วหรือยังค้างอยู่ที่เครื่องนี้', 'อย่าเพิ่งรับหรือคืนเงิน ให้คนที่มีสิทธิ์ขายเปิดจอแล้วเปิดหน้าขายมาดูผล'],
   paying: ['กำลังเก็บบิลที่รับเงินไว้ ยังไม่รู้ผล', 'อย่าเพิ่งรับหรือคืนเงิน รอสักครู่'],
   sold: ['บิลที่รับเงินล่าสุดเก็บแล้ว', 'ให้คนที่มีสิทธิ์ขายเปิดจอแล้วเปิดหน้าขายดูเลขบิลและเงินทอน'],
 } as const
 /** For who may not sell any more while a bill is not over. */
 export function BillLeft({ bills }: Pick<Selling, 'bills'>) {
-  const now = useSyncExternalStore(bills.watch, bills.now)
+  const now = useSyncExternalStore(bills.watch, () => { const its = bills.now(); return its === 'open' && bills.isOpenUnsure() ? 'unsure' : its })
   const wouldGo = useSyncExternalStore(bills.watch, bills.wouldGo)
-  return now && <Notice kind="warn" title={words[now][0]}>{words[now][1]}{now === 'open' && wouldGo && ' อย่าโหลดหน้าใหม่หรือปิดแท็บนี้ บิลจะหาย'}</Notice>
+  return now && <Notice kind="warn" title={words[now][0]}>{words[now][1]}{(now === 'open' || now === 'unsure') && wouldGo && ' อย่าโหลดหน้าใหม่หรือปิดแท็บนี้ บิลจะหาย'}</Notice>
 }

@@ -37,6 +37,10 @@ export function openBills() {
   /** Lines of a bill that went as somebody signed in as another device. The next page tells it. */
   const none = { lines: 0, isUnsure: false }
   let lost = none
+  /** The same once a page has told it, until somebody closes that. */
+  let gone: typeof none | null = null
+  /** The bill that had nothing in it last. What still comes of it is not for the next customer, who gets the same number. */
+  let emptied: string | null = null
   let unsaid: (Unsaid & { id: string }) | null = null
   const watchers = new Set<() => void>()
   const tell = () => { for (const watcher of watchers) watcher() }
@@ -90,13 +94,17 @@ export function openBills() {
     keep({ shopId, deviceId }: Till, { cart, names }: OpenBill) {
       const before = now()
       // With the last of it out, what comes next is for somebody else.
-      if (!cart.lines.length && unsaid?.id === cart.id) unsaid = null
-      const { lines, isUnsure } = its && !isSame(its, { shopId, deviceId }) ? left(its) : lost
+      if (!cart.lines.length) {
+        emptied = cart.id
+        if (unsaid?.id === cart.id) unsaid = null
+      }
+      const went = its && !isSame(its, { shopId, deviceId }) ? left(its) : lost
+      if (went.lines) gone = went
       its = cart.lines.length && !sold.has(cart.id) && !forgotten.has(cart.id) ? { shopId, deviceId, cart, names } : null
       lost = none
       if (brought && !sold.has(cart.id) && !forgotten.has(cart.id)) disk.keep({ shopId, deviceId }, { cart, names })
-      if (now() !== before) tell()
-      return { lines, isUnsure }
+      if (now() !== before || went.lines) tell()
+      return went
     },
     /** null: there is none of this shop and this device. wrong: where it cannot be read. */
     of({ shopId, deviceId }: Till): OpenBill | { wrong: string } | null {
@@ -104,12 +112,17 @@ export function openBills() {
       const { cart, wrong } = readCart(its.cart)
       return cart ? { cart, names: its.names } : { wrong }
     },
-    clear() { its = null; lost = none; disk.drop(); tell() },
+    /** What the next page tells of another device stays. */
+    clear() { its = null; disk.drop(); tell() },
+    gone: () => gone,
+    seeGone() { gone = null; lost = none; tell() },
+    /** Nobody knows whether what is in the cart was sold. */
+    isOpenUnsure: () => !!its && left(its).isUnsure,
     /** The data of a device goes from this browser (forget.ts), and with it what is here of that device. */
     forget(mark: Mark) {
       forgets++
       if (brought && goesWith(mark, brought.till)) leftOut = null
-      if (!mark.but) lost = none
+      if (!mark.but) { lost = none; gone = null }
       if (its && goesWith(mark, its)) {
         forgotten.add(its.cart.id)
         if (mark.but) lost = left(its)
@@ -127,6 +140,7 @@ export function openBills() {
       if (stateOf(id)) return
       const mine = { id }
       unsaid = null
+      if (emptied === id) emptied = null
       paying = mine
       tell()
       try {
@@ -144,7 +158,7 @@ export function openBills() {
     doubt(id: string) { unsure.add(id) },
     isUnsure: (id: string) => unsure.has(id),
     /** For a page that is gone. It stays until the bill is paid again, or has nothing in it. */
-    leaveWord(id: string, { kind, title, text }: Unsaid) { if (forgotten.has(id)) return; unsaid = { id, kind, title, text }; tell() },
+    leaveWord(id: string, { kind, title, text }: Unsaid) { if (forgotten.has(id) || emptied === id) return; unsaid = { id, kind, title, text }; tell() },
     wordOf: (id: string) => (unsaid?.id === id ? unsaid : null),
 
     /** As soon as it is kept, before the payment ends, also when no page is there. It stays until somebody saw it: they have to give the change.

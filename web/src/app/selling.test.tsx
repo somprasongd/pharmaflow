@@ -5,6 +5,7 @@ import { act, StrictMode } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { Me } from '@/api/api.gen.schemas'
 import type { KeptBill } from '@/local/bill'
+import type { billStore } from '@/local/bill-store'
 import { every } from '@/local/sale-pull'
 import { openStore } from '@/local/store'
 import { codeOf, drug, lot, setOf, thing } from '@/samples/sale'
@@ -12,6 +13,22 @@ import { click, find, mount, pass, press, scan, settled, until } from '@/ui/test
 import { navigate } from './location'
 import { Program } from './program'
 import { sellerOf } from './selling'
+
+/** isLost: the store keeps the next bill, and the page never hears of it. until: or not before this. */
+const answer = vi.hoisted((): { isLost: boolean; until?: Promise<void> | undefined } => ({ isLost: false }))
+vi.mock('@/local/bill-store', async (original) => {
+  const real = await original<{ billStore: typeof billStore }>()
+  return { ...real, billStore: (opened: Parameters<typeof billStore>[0]) => {
+    const its = real.billStore(opened)
+    return { ...its, sell: async (sale: Parameters<typeof its.sell>[0]) => {
+      const sold = await its.sell(sale)
+      await answer.until
+      if (!answer.isLost) return sold
+      answer.isLost = false
+      throw new Error('no answer')
+    } }
+  } }
+})
 
 // The whole program, as make dev shows it, with a server that is made up. Every name, price and number is too (samples/sale.tsx).
 const code = codeOf(1)
@@ -27,6 +44,8 @@ beforeEach(() => {
   history.replaceState(null, '', '/dashboard')
   localStorage.clear()
   sessionStorage.clear()
+  answer.isLost = false
+  answer.until = undefined
   ;[till, letter] = [{ shopId: 1, deviceId: 1 }, 'A']
   replies = { '/api/me': is(me()), '/api/device/lock': { status: 204 }, '/api/device': { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'mangosteen', colorMode: 'light', people: [] } } }
   vi.stubGlobal('indexedDB', new IDBFactory())
@@ -110,6 +129,18 @@ test('PAY-01/S16 the right to sell goes during a sale: the page says that a bill
   expect(dialog()).toBe('')
 })
 
+test('PAY-01/S16 a bill that may have been sold is not said to be unsold when the right to sell goes', async () => {
+  await selling()
+  await paying()
+  answer.isLost = true
+  await press('Enter')
+  await shows(() => expect(dialog()).toContain('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง'))
+  await press('Escape')
+  await says(is(me({ rights: [] })))
+  await see('มีบิลที่ไม่รู้ว่าขายแล้วหรือยังค้างอยู่ที่เครื่องนี้')
+  expect(text()).not.toContain('ยังไม่ได้ขาย')
+})
+
 test('PAY-01/S17 a session that is over keeps the bill for the same device, and whoever leaves the shop in any tab clears it', async () => {
   await selling()
   await scan(code)
@@ -167,6 +198,41 @@ test('PAY-01/S17 PAY-01/S18 another shop sees no bill and no change of the one b
   expect([total(), text().includes(no), leaves()]).toEqual(['0.00', false, true])
 })
 
+const [closeGone, notSold, notKnown] = ['ปิดข้อความ บิลที่ขายค้างอยู่เริ่มใหม่', 'ของ 1 รายการในบิลเดิมยังไม่ได้ขาย', 'ไม่รู้ว่าของ 1 รายการในบิลเดิมขายแล้วหรือยัง']
+test.each([[false, notSold, notKnown], [true, notKnown, notSold]])('PAY-01/S17 another tab signs in as another shop while the page is open: whoever sells is told what came of the old bill until they close it, once. Nobody knows whether it was sold: %s', async (isUnsure, words, others) => {
+  await selling()
+  if (isUnsure) {
+    await paying()
+    answer.isLost = true
+    await press('Enter')
+    await shows(() => expect(dialog()).toContain('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง'))
+    await press('Escape')
+    expect([dialog(), (await kept()).length]).toEqual(['', 1])
+  } else await scan(code)
+  expect(total()).toBe('45.00')
+  ;[till, letter] = [{ shopId: 2, deviceId: 5 }, 'B']
+  // As that tab leaves it, so what is here is not sold from any more, and the page says so before the server is asked who is there.
+  localStorage.setItem('pharmaflow-sale-forget', JSON.stringify({ gone: null, but: till }))
+  await leftElsewhere(till)
+  await see(words)
+  await signsInAgain(me({ shopId: 2, deviceCode: 'B' }))
+  await ready()
+  await act(settled)
+  expect([total(), text().includes(words), text().includes(others)]).toEqual(['0.00', true, false])
+  // Nobody closed it, so a lock and a new bill leave it there.
+  await scan(code)
+  await says(refuse('locked'))
+  await see('ใครใช้เครื่องนี้')
+  await signsInAgain(me({ shopId: 2, deviceCode: 'B' }))
+  await ready()
+  expect([total(), text().includes(words)]).toEqual(['45.00', true])
+  await click(button(closeGone))
+  await goTo('/dashboard')
+  await goTo('/sale')
+  await ready()
+  expect([total(), text().includes('ในบิลเดิม')]).toEqual(['45.00', false])
+})
+
 test('PAY-01/S19 a device that is revoked closes the page to pay on and keeps no bill, also when its data cannot be cleared', async () => {
   await selling()
   await paying()
@@ -177,6 +243,22 @@ test('PAY-01/S19 a device that is revoked closes the page to pay on and keeps no
   await press('Enter')
   await act(settled)
   expect([dialog(), await kept(), (await opened().table('products').count()) > 0]).toEqual(['', [], true])
+})
+
+test('PAY-01/S19 a bill that is being kept while the server says that the device is revoked is kept, and the sign-in screen says so without its number', async () => {
+  await selling()
+  await paying()
+  let go: (() => void) | undefined
+  answer.until = new Promise((done) => { go = done })
+  await press('Enter')
+  await until(async () => expect(await kept()).toHaveLength(1))
+  replies['/api/sale-set/drugs'] = refuse('device_revoked')
+  await says(refuse('device_revoked'))
+  await see('ทำครั้งเดียวต่อเครื่อง')
+  await act(async () => { go?.(); await settled() })
+  await see('บิล 1 ใบ')
+  const [bill] = await kept()
+  expect([text().includes(bill!.no), text().includes('ยังไม่ได้ขาย'), dialog()]).toEqual([false, false, ''])
 })
 
 test('PAY-01/S20 the bill and what was sold are there when somebody comes back from another page, and the browser asks before it goes', async () => {

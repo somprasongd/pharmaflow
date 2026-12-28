@@ -1,9 +1,15 @@
 // Tests of which review results make merge accepts after main moved. See test/scenarios/merge.md.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { touches } from './merge.mjs'
 import { ready, stopped } from './merge-repo.mjs'
-import { review } from './review.mjs'
+import { wrongIn } from './report.mjs'
+import { closing, review } from './review.mjs'
+import { root } from './run.mjs'
 
 const byHand = (w, ...options) => {
   w.git('fetch', '--quiet', 'origin')
@@ -129,4 +135,33 @@ test('merge/S2 the newest report about the same work counts', async (t) => {
   w.commit('more')
   await w.verify()
   await stopped(w, /code-review: ยังไม่มีผล/)
+})
+
+test('merge/S21 a reviewer learns what make merge cannot read in the report', (t) => {
+  const who = 'code-review'
+  const said = (body, end = closing(who)) => wrongIn(`${body}\n${end}\n`, who)
+  assert.deepEqual(said('ต้องแก้ 1: ยอดผิด\nสรุป: ต้องแก้ 1 · จดไว้ 0'), [])
+  assert.deepEqual(said('ปิดแล้ว: ต้องแก้ 1 ยอดผิด\nต้องแก้: ไม่มี\nสรุป: ต้องแก้ 0 · จดไว้ 0'), [])
+  for (const [body, end, ...wrong] of [
+    ['สรุป: ต้องแก้ 0 · จดไว้ 0', closing('security-reviewer'), /บรรทัดสุดท้าย/],
+    ['ไม่มีข้อที่พบ', closing(who), /ไม่มีบรรทัด "สรุป/],
+    ['ต้องแก้ 1: ก\nต้องแก้ 2: ข\nสรุป: ต้องแก้ 1 · จดไว้ 0', closing(who), /ต้องแก้ 1 แต่มี.* 2 บรรทัด/],
+    ['**ต้องแก้** ยอดผิด\nสรุป: ต้องแก้ 0 · จดไว้ 0', closing(who), /^บรรทัด 1 .*ยอดผิด/],
+  ]) {
+    const found = said(body, end)
+    assert.equal(found.length, wrong.length, found.join('\n'))
+    wrong.forEach((w, i) => assert.match(found[i], w))
+  }
+
+  const folder = mkdtempSync(join(tmpdir(), 'pf-report-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const file = join(folder, `abc.def.${who}.md`)
+  const text = `สรุป: ต้องแก้ 0 · จดไว้ 0\n${closing(who)}\n`
+  writeFileSync(file, text)
+  const run = (...args) => spawnSync(process.execPath, [join(root, 'tools/report.mjs'), ...args], { cwd: folder, encoding: 'utf8' })
+  assert.deepEqual([run(file).status, run(file).stdout], [0, 'make merge อ่านไฟล์นี้ได้\n'])
+  assert.equal(run().status, 1)
+  writeFileSync(file, 'ร่าง\n')
+  assert.equal(run(file).status, 1)
+  assert.deepEqual([readdirSync(folder).length, readFileSync(file, 'utf8')], [1, 'ร่าง\n'])
 })

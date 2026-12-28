@@ -55,7 +55,7 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
     return () => {
       stop(); stopSeries(); stopQueue(); clearInterval(timer); clearTimeout(late)
       // A bill that is being kept is finished first, also when the screen is locked now.
-      if (last) void last.finally(() => opened.db.close())
+      if (last) void last.catch(() => {}).finally(() => opened.db.close())
       else opened.db.close()
     }
   }, [clock, shopId, deviceCode])
@@ -75,7 +75,7 @@ function useReload(lines: number, bills: OpenBills) {
     addEventListener('beforeunload', stop)
     return () => removeEventListener('beforeunload', stop)
   }, [lines, bills])
-  const dialog = isAsking && <ConfirmDialog title="โหลดหน้าใหม่แล้วของในตะกร้าจะหาย" description={`มีของ ${lines.toLocaleString('en-US')} รายการที่ยังไม่ได้ขาย จดไว้ก่อน แล้วใส่ใหม่หลังโหลดเสร็จ`} confirm="ทิ้งของในตะกร้าแล้วโหลดใหม่" cancel="กลับไปที่ตะกร้า" onConfirm={() => { isSure.current = true; bills.clear(); location.reload() }} onCancel={() => setAsking(false)} />
+  const dialog = isAsking && <ConfirmDialog title="โหลดหน้าใหม่แล้วของในตะกร้าจะหาย" description={bills.isOpenUnsure() ? `ไม่รู้ว่าของ ${lines.toLocaleString('en-US')} รายการในตะกร้าขายแล้วหรือยัง ดูผลของการรับเงินก่อน` : `มีของ ${lines.toLocaleString('en-US')} รายการที่ยังไม่ได้ขาย จดไว้ก่อน แล้วใส่ใหม่หลังโหลดเสร็จ`} confirm="ทิ้งของในตะกร้าแล้วโหลดใหม่" cancel="กลับไปที่ตะกร้า" onConfirm={() => { isSure.current = true; bills.clear(); location.reload() }} onCancel={() => setAsking(false)} />
   return { reload: () => { if (lines && bills.wouldGo()) setAsking(true); else location.reload() }, dialog }
 }
 
@@ -93,17 +93,20 @@ type TillPageProps = Pick<SalePageProps, 'person' | 'staffName' | 'bills'> & {
 export function TillPage(props: TillPageProps) {
   // To ask at once is to begin anew, which is offered only while there is no set, and so no bill.
   const [round, ask] = useReducer((n: number) => n + 1, 0)
-  const [gone, setGone] = useState<{ lines: number; isUnsure: boolean }>()
+  const [here, setGone] = useState<{ lines: number; isUnsure: boolean }>()
   // Told as gone, so it may not come back. When the screen is locked this page goes too, and the bill stays.
   const [own] = useState(openBills)
   const { bills = own } = props
   const leftOut = useSyncExternalStore(bills.watch, bills.leftOut)
   const left = leftOut && leftOutWords(leftOut)
-  useEffect(() => { if (gone) bills.clear() }, [gone, bills])
+  useEffect(() => { if (here) bills.clear() }, [here, bills])
+  // Also after a lock or another page, when it went as this browser is another device now.
+  const before = useSyncExternalStore(bills.watch, bills.gone)
+  const gone = here ?? before
   return (
     <div className="flex h-full min-h-0 flex-col">
       {gone && (
-        <Closable title={lostBill} onClose={() => setGone(undefined)}>{gone.isUnsure ? `ไม่รู้ว่าของ ${gone.lines} รายการในบิลเดิมขายแล้วหรือยัง ดูผลของการรับเงินก่อน บิลเริ่มใหม่` : `ของ ${gone.lines} รายการในบิลเดิมยังไม่ได้ขาย`} เพราะเครื่องนี้เปลี่ยนเป็นอีกเครื่องหรืออีกสาขา หรือถูกเพิกถอน ข้อมูลเดิมจึงใช้ขายต่อไม่ได้</Closable>
+        <Closable title={lostBill} onClose={() => { setGone(undefined); bills.seeGone() }}>{gone.isUnsure ? `ไม่รู้ว่าของ ${gone.lines} รายการในบิลเดิมขายแล้วหรือยัง ดูผลของการรับเงินก่อน บิลเริ่มใหม่` : `ของ ${gone.lines} รายการในบิลเดิมยังไม่ได้ขาย`} เพราะเครื่องนี้เปลี่ยนเป็นอีกเครื่องหรืออีกสาขา หรือถูกเพิกถอน ข้อมูลเดิมจึงใช้ขายต่อไม่ได้</Closable>
       )}
       {left && <Closable title={left.title} onClose={bills.seeLeftOut}>{left.text}</Closable>}
       <div className="min-h-0 flex-1"><Till key={`${props.shopId} ${props.deviceCode} ${round}`} {...props} bills={bills} onAsk={ask} onGone={(lines, isUnsure) => setGone({ lines, isUnsure })} /></div>

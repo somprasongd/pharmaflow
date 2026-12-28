@@ -8,6 +8,7 @@ import type { billStore } from '@/local/bill-store'
 import { openBills, type OpenBill } from '@/local/open-bill'
 import { saleStore, type Asked } from '@/local/sale-store'
 import type { Numbers } from '@/local/series-pull'
+import { every } from '@/local/sale-pull'
 import { openStore } from '@/local/store'
 import { codeOf, price, setOf, thing } from '@/samples/sale'
 import { choose, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
@@ -472,6 +473,47 @@ test('PAY-01/S17 another device while the bill is being kept is told that nobody
   await show(at(other, 'B'))
   await see('ไม่รู้ว่าของ 1 รายการในบิลเดิมขายแล้วหรือยัง')
   expect([dialog(), text().includes('ในบิลเดิมยังไม่ได้ขาย')]).toEqual(['', false])
+})
+
+/** The bill stays unsure in one of two ways: no answer came at all, or whoever came back after a lock took it to sell on. */
+const doubts = {
+  'no answer': async () => {
+    const page = await paying()
+    slow.after = async () => { throw new Error('no answer') }
+    await press('Enter')
+    await shows(() => expect(dialog()).toContain('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง'))
+    await press('Escape')
+    return page
+  },
+  'a lock': () => withoutAnswer('after'),
+}
+const goes = {
+  'another device': async () => { server.says.mockImplementation(async () => new Response(JSON.stringify({ ...set(), deviceId: 9 }))); await pass(every) },
+  'a revoked one': async () => { server.says.mockImplementation(async () => new Response(JSON.stringify({ code: 'device_revoked', message: 'สมมติ' }), { status: 401 })); await pass(every) },
+  'one without its data': async () => { server.says.mockImplementation(down); await tab().sale.belongTo(null) },
+}
+test.each(Object.entries(goes).flatMap(([what, go]) => Object.entries(doubts).map(([why, doubt]) => [what, why, go, doubt] as const)))('PAY-01/S17 the open page of %s does not say that a bill was not sold when nobody knows: %s', async (_, __, go, doubt) => {
+  const { kept } = await doubt()
+  expect([dialog(), total(), (await kept()).length]).toEqual(['', '45.00', 1])
+  await go()
+  await see('ไม่รู้ว่าของ 1 รายการในบิลเดิมขายแล้วหรือยัง')
+  expect(text()).not.toContain('ยังไม่ได้ขาย')
+})
+test('PAY-01/S17 whoever loads an old page again is not told that the goods were not sold when nobody knows', async () => {
+  await doubts['no answer']()
+  await act(async () => { indexedDB.open('pharmaflow', 1000); await settled() })
+  await see('จบการขายที่หน้านี้ไม่ได้')
+  await click(button('โหลดหน้าใหม่'))
+  expect([dialog().includes('ไม่รู้ว่าของ 1 รายการในตะกร้าขายแล้วหรือยัง'), dialog().includes('ยังไม่ได้ขาย')]).toEqual([true, false])
+})
+test.each([true, false])('PAY-01/S26 why a bill was not kept does not come to the next customer when the cart was empty before the answer: goods scanned before it %s', async (isBefore) => {
+  full()
+  const { go, kept } = await withoutAnswer('before')
+  await click(find('[aria-label^="เอา Demo Alpha"]'))
+  if (isBefore) await scan(code)
+  await go()
+  if (!isBefore) await scan(code)
+  expect([total(), dialog(), text().includes('ยังไม่ได้ขาย'), text().includes('พื้นที่ของเครื่องนี้เต็ม'), await kept()]).toEqual(['45.00', '', false, false, []])
 })
 
 const quantity = () => find<HTMLInputElement>('[aria-label="ใส่สินค้า"] li input')
