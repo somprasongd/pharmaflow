@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
-import { expect, onTestFinished, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { approveAs, approversOf, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
 import { sellAs, setPrice, type Around, type Cart } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
 import { clock, codeOf, people, pharmacy, staffName, withDrug } from '@/samples/sale'
 import { cartOf, shopWith, thing } from '@/samples/sale-gates'
-import { choose, click, find, mount, press, scan } from '@/ui/testing'
+import { choose, click, find, mount, pass, press, scan } from '@/ui/testing'
 import { SalePage } from './sale-page'
 import type { SaleInput } from './use-sale'
 
@@ -73,14 +73,17 @@ test('POS-02/S72 what is not as it was seen is not confirmed, nor by who lost th
   for (const now of [byHelper({ staff: [] }), byHelper({ staff: around.staff.map((s) => ({ ...s, mayDispense: false, mayExceedDiscount: false })) })]) expect(approveAs(cart, now, 3, shown)).toEqual({ refused: 'not_allowed', goesOnDuty: false, approval: null })
 })
 
+// Time only goes on when a test says so, so what may not be pressed yet is not a question of how fast the machine is.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+afterEach(() => { vi.useRealTimers() })
+
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent === name)
 const text = () => document.body.textContent
 const panel = () => document.querySelector('[role=dialog]')?.textContent ?? ''
-const wait = (ms: number) => act(async () => { await new Promise((done) => setTimeout(done, ms)) })
 const digits = () => find('[aria-label^=ใส่แล้ว]').getAttribute('aria-label')
 const [pin, open, enter] = ['246810', 'ตรวจก่อนรับเงิน', 'ใส่ PIN ของ เภสัชกรสมมติ']
 /** The pad waits a moment after the last digit: it may be the first one of a scan. */
-const type = async (keys: string) => { for (const key of keys) await press(key); await wait(120) }
+const type = async (keys: string) => { for (const key of keys) await press(key); await pass(120) }
 
 /** The page with one drug, sold by the helper, and a check of the PIN that answers when the test says so. */
 async function selling(more: Partial<SaleInput> = {}) {
@@ -91,7 +94,7 @@ async function selling(more: Partial<SaleInput> = {}) {
   await scan(codeOf(10))
   return { checkPin, show: (its?: Partial<SaleInput>) => show(page(its)), close: () => show(null), say: (its: PinAnswer) => act(async () => waits.at(-1)?.(its)) }
 }
-async function atPad() { await click(button(open)!); await wait(750); await click(button(enter)!) }
+async function atPad() { await click(button(open)!); await pass(750); await click(button(enter)!) }
 const approved = 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว'
 async function confirmed(its: Awaited<ReturnType<typeof selling>>) {
   await atPad()
@@ -210,7 +213,7 @@ test.each<[string, PinAnswer | Error, string]>([
   expect([panel().includes(words), digits()]).toEqual([true, 'ใส่แล้ว 0 หลัก'])
   if (typeof answer === 'object' && 'pausedSeconds' in answer) {
     for (const isBack of [false, true]) {
-      if (isBack) { await click(button('ย้อนกลับ')!); await wait(750); await click(button(enter)!) }
+      if (isBack) { await click(button('ย้อนกลับ')!); await pass(750); await click(button(enter)!) }
       await type(pin)
       expect([checkPin.mock.calls.length, panel().includes('ลองใหม่ได้ในอีก')]).toEqual([1, true])
     }
@@ -224,13 +227,13 @@ test('POS-02/S75 a scan sends no PIN and puts nothing in the bill, and says so',
   await choose(find<HTMLInputElement>('[role=combobox]'), '3*')
   await click(button(open)!)
   await scan(codeOf(1))
-  await wait(750)
+  await pass(750)
   await click(button(enter)!)
   await scan(codeOf(1))
   expect([its.checkPin.mock.calls.length, digits(), panel().includes('ใส่ PIN จากเครื่องสแกนไม่ได้')]).toEqual([0, 'ใส่แล้ว 0 หลัก', true])
   await type(pin.slice(0, 5))
   await scan(codeOf(1))
-  await wait(120)
+  await pass(120)
   expect([its.checkPin.mock.calls.length, digits()]).toEqual([0, 'ใส่แล้ว 0 หลัก'])
   await press('Escape')
   expect([document.querySelectorAll('ul[aria-label=ตะกร้า] > li').length, text().includes('ยังไม่ได้ใส่สินค้าที่ยิง'), text().includes('ไม่ได้ใช้ "3*" ที่พิมพ์ค้างไว้')]).toEqual([1, true, true])
@@ -246,18 +249,18 @@ test('POS-02/S75 nothing that is typed in the panel is written in the search beh
 test('POS-02/S75 a second press gives no digit, and the button for the PIN waits longer than the others', async () => {
   await selling()
   await click(button(open)!)
-  await wait(300)
+  await pass(300)
   expect(button(enter)!.getAttribute('aria-disabled')).toBe('true')
   await click(button(enter)!)
   expect(document.querySelector('[aria-label^=ใส่แล้ว]')).toBeNull()
-  await wait(450)
+  await pass(450)
   button(enter)!.focus()
   await press('Enter')
   await press('Enter', { repeat: true })
   await press('Enter')
   await click(button('5')!)
   expect(digits()).toBe('ใส่แล้ว 0 หลัก')
-  await wait(750)
+  await pass(750)
   await click(button('5')!)
   expect(digits()).toBe('ใส่แล้ว 1 หลัก')
 })

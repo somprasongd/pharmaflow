@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { click, find, mount } from '@/ui/testing'
+import { click, find, mount, settled, until } from '@/ui/testing'
 import { Program } from './program'
 
 let rights: string[]
@@ -12,6 +12,8 @@ let isVoided: boolean
 /** What the next list waits for. */
 let hold: Promise<void> | undefined
 let letGo: () => void
+/** By how much the clock is ahead: a second more at each press, as nobody here is in a hurry. Not at each look at the clock: a slow machine looks more often, and after ten minutes the screen locks itself. */
+let ahead: number
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 const unit = { unitId: 2, unitName: 'กล่อง', unitFactor: 10, baseUnit: 'เม็ด' }
 const proposal = { id: 1, receiptId: 1, receiptNo: 'RC-1', proposedAt: '2026-12-01T03:00:00Z', productId: 1, tradeName: 'Made-up A', strengthText: null, unit, unitNow: unit, thenSatang: null, nowSatang: null, priceSatang: 11000, isUnusual: false, keyedBy: null, savedBy: null }
@@ -29,9 +31,9 @@ beforeEach(() => {
   decided = 0
   isVoided = false
   hold = undefined
-  let waited = 0
+  ahead = 0
   const clock = performance.now.bind(performance)
-  vi.spyOn(performance, 'now').mockImplementation(() => clock() + (waited += 1000)) // nobody here is in a hurry
+  vi.spyOn(performance, 'now').mockImplementation(() => clock() + ahead)
   vi.stubGlobal('fetch', async (path: string, { method }: RequestInit = {}) => {
     asked.push(path)
     if (path === '/api/me') return answer(200, { id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', rights })
@@ -48,7 +50,9 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 40)) })
+const settle = () => act(settled)
+/** Once React has drawn what came. */
+const shows = (check: () => void) => until(async () => { await act(async () => {}); check() })
 const questions = () => asked.filter((path) => path.startsWith('/api/price-proposals'))
 async function open(path: string, held: string[]) {
   history.replaceState(null, '', path)
@@ -58,18 +62,18 @@ async function open(path: string, held: string[]) {
 }
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => (each.getAttribute('aria-label') ?? each.textContent).startsWith(name))
 const mark = () => find('nav[aria-label="Menu ล่าง"] a[href="/tasks"]').textContent
-const push = async (name: string) => { await click(button(name)!); await settle() }
+const push = async (name: string) => { await shows(() => expect(button(name)).toBeDefined()); ahead += 1000; await click(button(name)!); await settle() }
 
 test('BUY-01/S110 S112 the pending work opens the page, which is not in the menu, and is counted again after a decision', async () => {
   await open('/tasks', ['price-on-receipt'])
   await click(find('main li a'))
   await settle()
-  expect([location.pathname, find('main h1').textContent, questions().length]).toEqual(['/stock/price-proposals', 'ข้อเสนอราคาขาย', 1])
+  await shows(() => expect([location.pathname, find('main h1').textContent, questions().length]).toEqual(['/stock/price-proposals', 'ข้อเสนอราคาขาย', 1]))
   expect(document.querySelector('nav a[href="/stock/price-proposals"]')).toBeNull()
   expect(mark()).toBe('งานค้าง2 เรื่อง')
   await push('ไม่รับ 110.00 Made-up A')
   await push('ไม่รับ ราคาขายไม่เปลี่ยน')
-  expect(mark()).toBe('งานค้าง1 เรื่อง')
+  await shows(() => expect(mark()).toBe('งานค้าง1 เรื่อง'))
 })
 
 test('BUY-01/S110 without the right there is no page and no question', async () => {

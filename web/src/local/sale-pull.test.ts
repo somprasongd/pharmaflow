@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
+import { settled, until } from '@/ui/testing'
 import { drugSet } from './drug-sample'
 import { every, keepSaleData, wholeEvery, type Held } from './sale-pull'
 import { readSent, type SaleSet } from './sale-data'
@@ -28,7 +29,7 @@ function tab(shopId = mine.shopId, more: { wait?: number; within?: number; hear?
   const told: Held[] = []
   const stop = keepSaleData({ store: saleStore(opened), shopId, tell: (held) => told.push(held), ...more })
   stops.push(stop)
-  return { stop, told, db: opened.db, now: () => ({ at: told.at(-1)!.set?.position ?? null, pull: told.at(-1)!.pull }), see: (at: number | null, pull: object | null) => vi.waitFor(() => expect({ at: told.at(-1)!.set?.position ?? null, pull: told.at(-1)!.pull }).toEqual({ at, pull })) }
+  return { stop, told, db: opened.db, now: () => ({ at: told.at(-1)!.set?.position ?? null, pull: told.at(-1)!.pull }), see: (at: number | null, pull: object | null) => until(() => expect({ at: told.at(-1)!.set?.position ?? null, pull: told.at(-1)!.pull }).toEqual({ at, pull })) }
 }
 const saved = { is: 'saved' }
 /** Answers only when it is told to. */
@@ -41,31 +42,32 @@ function waiting() {
 test('OFF-01/S53 it asks at the beginning, every five minutes and when the net is back, one after the other, and stops', async () => {
   const first = waiting()
   const its = tab()
-  await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(1))
+  await until(() => expect(server).toHaveBeenCalledTimes(1))
   expect(server.mock.calls[0]).toMatchObject(['/api/sale-set', { cache: 'no-store' }])
   server.mockImplementation(async () => answer(sent(6)))
   dispatchEvent(new Event('online'))
   dispatchEvent(new Event('online'))
   vi.advanceTimersByTime(every)
-  await new Promise((done) => setTimeout(done, 20))
+  await settled()
   expect(server).toHaveBeenCalledTimes(1)
   first(answer(sent(5)))
   await its.see(6, saved)
   expect(server).toHaveBeenCalledTimes(2) // once more for the net, however often it came
   server.mockImplementation(async () => answer(sent(7)))
   vi.advanceTimersByTime(every - 1)
+  await settled()
   expect(server).toHaveBeenCalledTimes(2)
   vi.advanceTimersByTime(1)
   await its.see(7, saved)
   const late = waiting()
   vi.advanceTimersByTime(every)
-  await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(4))
+  await until(() => expect(server).toHaveBeenCalledTimes(4))
   its.stop()
   const { length } = its.told
   late(answer(sent(8)))
   dispatchEvent(new Event('online'))
   vi.advanceTimersByTime(every * 3)
-  await new Promise((done) => setTimeout(done, 20))
+  await settled()
   expect([server.mock.calls.length, its.told.length, server.mock.calls[3]![1]!.signal!.aborted, vi.getTimerCount()]).toEqual([4, length, true, 0])
   expect(await its.db.table('sale').get('set 2')).toMatchObject({ position: 7 })
 })
@@ -83,12 +85,13 @@ test('OFF-01/S52 OFF-01/S53 without an answer that is right the set before stays
     server.mockReset()
     server.mockImplementation(said)
     vi.advanceTimersByTime(every)
-    await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(1))
+    await until(() => expect(server).toHaveBeenCalledTimes(1))
     await its.see(5, told)
     vi.advanceTimersByTime(every - 1)
+    await settled()
     expect(server).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(1)
-    await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(2))
+    await until(() => expect(server).toHaveBeenCalledTimes(2))
     await its.see(5, told)
   }
 })
@@ -96,7 +99,7 @@ test('OFF-01/S52 OFF-01/S53 without an answer that is right the set before stays
 test('OFF-01/S51 an old answer from before the server was restored, which comes after the new one, does not come back', async () => {
   const late = waiting()
   const slow = tab()
-  await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(1))
+  await until(() => expect(server).toHaveBeenCalledTimes(1))
   server.mockImplementation(async () => answer(sent(2, { epoch: 'restored' })))
   const quick = tab()
   await quick.see(2, saved)
@@ -118,7 +121,7 @@ test('OFF-01/S54 a device that was revoked forgets, in every tab, and one that s
   server.mockImplementation(async () => answer(sent(6, { deviceId: 99 })))
   const late = waiting()
   dispatchEvent(new Event('online')) // the first tab asks as the old device
-  await vi.waitFor(() => expect(one.now().at).toBe(6))
+  await until(() => expect(one.now().at).toBe(6))
   late(revoked())
   await one.see(6, saved)
   expect(await one.db.table('sale').get('till')).toMatchObject({ deviceId: 99 })
@@ -167,8 +170,8 @@ test('OFF-01/S54 a set of another shop is not given, and goes when the server sa
   await old.see(5, saved)
   const say = waiting()
   const its = tab(77)
-  await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(2))
-  await new Promise((done) => setTimeout(done, 20))
+  await until(() => expect(server).toHaveBeenCalledTimes(2))
+  await settled()
   expect(its.told.some(({ set }) => set)).toBe(false)
   say(answer(sent(1, { shopId: 77 })))
   await its.see(1, saved)
@@ -181,12 +184,12 @@ test('OFF-01/S55 a store that says no any more is told, and what was read is sti
   server.mockImplementation(async () => answer(sent(5)))
   const its = tab()
   await its.see(5, saved)
-  await vi.waitFor(() => expect(its.told.at(-1)?.isLasting).toBe(true))
+  await until(() => expect(its.told.at(-1)?.isLasting).toBe(true))
   its.db.close({ disableAutoOpen: false })
   vi.spyOn(indexedDB, 'open').mockImplementation(no('QuotaExceededError'))
   const full = { is: 'failed', because: 'no_room', error: 'QuotaExceededError' }
   dispatchEvent(new StorageEvent('storage', { key: 'pharmaflow-sale-forget', newValue: null })) // it reads again
-  await vi.waitFor(() => expect(its.told.at(-1)!.store).toEqual(full))
+  await until(() => expect(its.told.at(-1)!.store).toEqual(full))
   dispatchEvent(new Event('online'))
   await its.see(5, full)
   server.mockImplementation(async () => revoked()) // it still has to hear this
@@ -202,7 +205,7 @@ test('OFF-01/S55 half a set is not given, and all of it comes back', async () =>
   await first.db.table('lots').limit(1).delete()
   const say = waiting()
   const its = tab()
-  await vi.waitFor(() => expect(its.told.at(-1)).toEqual({ set: null, store: { is: 'broken' }, pull: null, isLasting: false }))
+  await until(() => expect(its.told.at(-1)).toEqual({ set: null, store: { is: 'broken' }, pull: null, isLasting: false }))
   say(answer(sent(5)))
   await its.see(5, saved)
   expect(its.told.at(-1)!.store).toBeNull()
@@ -213,7 +216,6 @@ function breakStore({ db }: ReturnType<typeof tab>) {
   db.close({ disableAutoOpen: false })
   vi.spyOn(indexedDB, 'open').mockImplementation(no('QuotaExceededError'))
 }
-const pause = () => new Promise((done) => setTimeout(done, 40))
 const down = async () => { throw new TypeError('net') }
 const ways: [string, (its: ReturnType<typeof tab>) => void, object][] = [
   ['the rest of the answer is wrong', () => {}, { products: 7 }], ['nothing can be cleared', () => { vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementation(no('UnknownError')) }, {}],
@@ -226,15 +228,15 @@ test.each(ways.flatMap(([way, breaks, more]) => [{ shopId: 77 }, { deviceId: 99 
   breaks(its)
   server.mockImplementation(async () => answer(sent(6, more)))
   dispatchEvent(new Event('online'))
-  await vi.waitFor(() => expect(its.now().at).toBeNull())
-  await pause()
+  await until(() => expect(its.now().at).toBeNull())
+  await settled()
   expect(its.now()).not.toEqual({ at: null, pull: saved })
   its.stop()
   vi.restoreAllMocks()
   server.mockImplementation(down)
   const later = tab()
   await later.see(null, { is: 'no_answer' })
-  await pause()
+  await settled()
   expect([later.told.some(({ set }) => set), await later.db.table('products').count(), localStorage.length]).toEqual([false, 0, 0])
 })
 
@@ -246,11 +248,11 @@ test('OFF-01/S54 the store breaks as an old device hears late that it was revoke
   server.mockImplementation(async () => answer(sent(6, { deviceId: 99 })))
   const late = waiting()
   dispatchEvent(new Event('online'))
-  await vi.waitFor(() => expect(one.now().at).toBe(6))
+  await until(() => expect(one.now().at).toBe(6))
   breakStore(one)
   late(revoked())
-  await vi.waitFor(() => expect(localStorage.length).toBe(1))
-  await pause()
+  await until(() => expect(localStorage.length).toBe(1))
+  await settled()
   expect(one.now().at).toBe(6)
   one.stop()
   other.stop()
@@ -270,7 +272,7 @@ test('OFF-01/S54 nothing can be marked or cleared: this tab still does not sell 
   server.mockImplementation(async () => revoked())
   dispatchEvent(new Event('online'))
   await its.see(null, { is: 'revoked', left: { is: 'failed', because: 'storage', error: 'UnknownError' } })
-  await pause()
+  await settled()
   expect(its.now().at).toBeNull()
 })
 
@@ -285,8 +287,8 @@ test.each([['revoked', revoked, {}], ['kept', () => answer(sent(5)), { asking: a
   const first = { is: 'refused' as const, because: 'other_till' as const }
   server.mockImplementation(async () => said())
   const told = madeUp({ asking: async () => ({ ...nothing, till: { shopId: 1, deviceId: 7 } }), belongTo: async () => first, take: async () => first, ...more })
-  await vi.waitFor(() => expect(told.at(-1)!.pull).toEqual(first))
-  await pause()
+  await until(() => expect(told.at(-1)!.pull).toEqual(first))
+  await settled()
   expect(server).toHaveBeenCalledTimes(2)
 })
 test('OFF-01/S55 what was read earlier and comes later does not take the place of what was read since', async () => {
@@ -297,7 +299,7 @@ test('OFF-01/S55 what was read earlier and comes later does not take the place o
   again()
   answers[1]!({ is: 'none' })
   answers[0]!({ is: 'ready', ...(sent(5) as never as SaleSet) })
-  await pause()
+  await settled()
   expect(told.some(({ set }) => set)).toBe(false)
 })
 
@@ -311,18 +313,19 @@ test('OFF-01/S55 a store that comes back without the net gives the set, and it i
   changes.mockImplementation(down)
   const its = tab()
   await its.see(null, { is: 'no_answer' })
-  expect(its.told.at(-1)!.store).toMatchObject({ because: 'no_room' })
+  await until(() => expect(its.told.at(-1)!.store).toMatchObject({ because: 'no_room' }))
+  await settled()
   vi.restoreAllMocks()
-  await pause()
+  await settled()
   const reads = vi.spyOn(IDBObjectStore.prototype, 'getAll')
   vi.advanceTimersByTime(every)
-  await vi.waitFor(() => expect(its.told.at(-1)).toMatchObject({ set: { position: 5 }, store: null }))
-  await pause()
+  await until(() => expect(its.told.at(-1)).toMatchObject({ set: { position: 5 }, store: null }))
+  await settled()
   // Before the server is asked only the products are read, for their fingerprints.
   const count = () => reads.mock.contexts.filter((each) => (each as IDBObjectStore).name === 'lots').length
   expect(count()).toBe(1)
   vi.advanceTimersByTime(every)
-  await pause()
+  await settled()
   expect(count()).toBe(1)
 })
 test('OFF-01/S55 a set of another shop is told apart from none', async () => {
@@ -331,39 +334,42 @@ test('OFF-01/S55 a set of another shop is told apart from none', async () => {
   server.mockImplementation(down)
   const its = tab(77)
   await its.see(null, { is: 'no_answer' })
-  await vi.waitFor(() => expect(its.told.at(-1)!.store).toEqual({ is: 'other' }))
+  await until(() => expect(its.told.at(-1)!.store).toEqual({ is: 'other' }))
 })
 
 const online = () => dispatchEvent(new Event('online'))
 test('OFF-01/S62 a net that comes and goes asks once, a minute after the last time, and at once while there is no set', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
-  const until = (times: number) => vi.waitFor(() => { vi.advanceTimersByTime(0); expect(server).toHaveBeenCalledTimes(times) })
+  const comes = async (times: number) => { await until(() => { vi.advanceTimersByTime(0); expect(server).toHaveBeenCalledTimes(times) }); await settled(); expect(server).toHaveBeenCalledTimes(times) }
   server.mockImplementation(async () => { throw new TypeError('net') })
   const its = tab(mine.shopId, {})
   await its.see(null, { is: 'no_answer' })
   server.mockImplementation(async () => answer(sent(5)))
   online()
   await its.see(5, saved)
-  await until(2)
+  await comes(2)
   for (let i = 0; i < 5; i++) { online(); vi.advanceTimersByTime(10_000) }
+  await settled()
   expect(server).toHaveBeenCalledTimes(2)
-  vi.advanceTimersByTime(9_000)
+  vi.advanceTimersByTime(9_999)
+  await settled()
   expect(server).toHaveBeenCalledTimes(2)
-  vi.advanceTimersByTime(1_000)
-  await until(3)
+  vi.advanceTimersByTime(1)
+  await comes(3)
   vi.advanceTimersByTime(70_000)
+  await settled()
   expect(server).toHaveBeenCalledTimes(3) // however often it came
   online()
-  await until(4)
+  await comes(4)
   // The round of five minutes comes first, and does for what waits.
   vi.advanceTimersByTime(140_000)
   online()
-  await until(5)
+  await comes(5)
   online()
   vi.advanceTimersByTime(32_000)
-  await until(6)
+  await comes(6)
   vi.advanceTimersByTime(50_000)
-  await new Promise((done) => setImmediate(done))
+  await settled()
   expect(server).toHaveBeenCalledTimes(6)
   online()
   its.stop()
@@ -374,19 +380,19 @@ test('OFF-01/S60 the time is heard from every answer that says whose it is, also
   const hear = vi.fn<(server: number) => void>()
   server.mockImplementation(async () => answer(sent(5, { productCount: 99 })))
   const its = tab(mine.shopId, { hear })
-  await vi.waitFor(() => expect(its.now().pull).toMatchObject({ is: 'refused' }))
+  await until(() => expect(its.now().pull).toMatchObject({ is: 'refused' }))
   expect(hear.mock.calls).toEqual([[Date.UTC(2026, 5, 15, 5)]])
   for (const says of [revoked, () => answer({}), () => new Response('<html>', { status: 502 })]) {
     server.mockImplementation(async () => says())
     const { length } = its.told
     vi.advanceTimersByTime(every)
-    await vi.waitFor(() => expect(its.told.length).toBeGreaterThan(length))
+    await until(() => expect(its.told.length).toBeGreaterThan(length))
   }
   expect(hear).toHaveBeenCalledTimes(1)
 })
 
 const inSet = (its: ReturnType<typeof tab>) => its.told.at(-1)!.set?.drugs?.version ?? null
-const seeDrugs = (its: ReturnType<typeof tab>, version: string | null, drugPull: object | undefined) => vi.waitFor(() => expect([inSet(its), its.told.at(-1)!.drugPull]).toEqual([version, drugPull]))
+const seeDrugs = (its: ReturnType<typeof tab>, version: string | null, drugPull: object | undefined) => until(() => expect([inSet(its), its.told.at(-1)!.drugPull]).toEqual([version, drugPull]))
 const asked = () => drugs.mock.calls.map(([url]) => url)
 const drugsHere = (more = {}) => drugSet({ deviceId: file.set.deviceId, ...more })
 const gives = (more = {}) => async () => answer(drugsHere(more))
@@ -397,13 +403,13 @@ test('OFF-01/S87 what drugs are checked with is asked for after each set, with t
   await seeDrugs(its, 'v1', saved)
   drugs.mockImplementation(gives({ data: null }))
   online()
-  await vi.waitFor(() => expect(asked()).toEqual(['/api/sale-set/drugs', '/api/sale-set/drugs?have=v1']))
+  await until(() => expect(asked()).toEqual(['/api/sale-set/drugs', '/api/sale-set/drugs?have=v1']))
   await seeDrugs(its, 'v1', saved)
   its.stop()
   server.mockImplementation(down)
   const later = tab()
   await later.see(5, { is: 'no_answer' })
-  await pause()
+  await settled()
   expect([inSet(later), later.told.at(-1)!.drugPull, drugs.mock.calls.length]).toEqual(['v1', undefined, 2]) // nobody asked twice of a server that is down
 })
 test.each<[string, () => Promise<Response>, object]>([
@@ -439,7 +445,7 @@ test('OFF-01/S87 a wrong set to sell with does not keep the drugs away, and one 
   const later = tab()
   await later.see(7, saved)
   await its.see(7, expect.anything() as object)
-  await pause()
+  await settled()
   expect([inSet(its), inSet(later), later.told.at(-1)!.drugPull]).toEqual(['v2', null, { is: 'failed', because: 'storage', error: 'UnknownError' }])
 })
 test('OFF-01/S87 while others are always first it asks once more, and then the next time', async () => {
@@ -449,18 +455,18 @@ test('OFF-01/S87 while others are always first it asks once more, and then the n
   drugs.mockImplementation(async () => { await other.take(drugsHere({ version: `o${++n}` }), await other.asking() as never); return answer(drugsHere()) })
   const its = tab()
   await seeDrugs(its, 'o2', { is: 'refused', because: 'unclear' })
-  await pause()
+  await settled()
   expect(asked()).toEqual(['/api/sale-set/drugs', '/api/sale-set/drugs?have=o1'])
 })
 test('OFF-01/S87 the set to sell with does not wait for drugs that do not come', async () => {
   server.mockImplementation(async () => answer(sent(5)))
   drugs.mockImplementation((_, init) => new Promise((_done, fail) => { init!.signal!.addEventListener('abort', () => fail(new DOMException('', 'AbortError'))) }))
   const its = tab()
-  await vi.waitFor(() => expect(drugs).toHaveBeenCalledTimes(1))
+  await until(() => expect(drugs).toHaveBeenCalledTimes(1))
   server.mockImplementation(async () => answer(sent(6)))
   online()
   await its.see(6, saved)
-  await vi.waitFor(() => expect(drugs).toHaveBeenCalledTimes(2))
+  await until(() => expect(drugs).toHaveBeenCalledTimes(2))
   its.stop()
   expect(drugs.mock.calls.map(([, init]) => init!.signal!.aborted)).toEqual([true, true])
 })
@@ -477,7 +483,7 @@ test('OFF-01/S86 OFF-01/S87 a device that was revoked between the two forgets bo
   drugs.mockImplementation(down)
   online()
   await its.see(6, saved)
-  await pause()
+  await settled()
   expect(inSet(its)).toBeNull()
 })
 test('OFF-01/S87 while nobody is signed in the drugs are not asked for, and those of before stay', async () => {
@@ -488,7 +494,7 @@ test('OFF-01/S87 while nobody is signed in the drugs are not asked for, and thos
   server.mockImplementation(async () => answer({ code: 'signed_out' }, 401))
   online()
   await its.see(5, { is: 'signed_out' })
-  await pause()
+  await settled()
   expect([inSet(its), drugs.mock.calls.length]).toEqual(['v1', 1])
 })
 test('OFF-01/S87 no room for the drugs: that is told, and the set to sell with is kept', async () => {
@@ -507,7 +513,7 @@ test('OFF-01/S87 no room for the drugs: that is told, and the set to sell with i
 test('OFF-01/S55 a page that is closed while it waits does not leave the store open', async () => {
   const late = waiting()
   const its = tab()
-  await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(1))
+  await until(() => expect(server).toHaveBeenCalledTimes(1))
   its.stop()
   its.db.close()
   late(answer(sent(5)))
@@ -516,15 +522,15 @@ test('OFF-01/S55 a page that is closed while it waits does not leave the store o
   let read!: (kept: Kept) => void
   const reads = vi.fn(() => new Promise<Kept>((done) => { read = done }))
   const stop = keepSaleData({ store: { ...store, read: reads }, shopId: mine.shopId, tell: () => {}, wait: 0 })
-  await vi.waitFor(() => expect(reads).toHaveBeenCalled())
+  await until(() => expect(reads).toHaveBeenCalled())
   stop()
   opened.db.close()
   read({ is: 'ready', ...(sent(5) as never as SaleSet) })
-  await pause()
+  await settled()
   const early = openStore({ name: `p${last}` })
   keepSaleData({ store: saleStore(early), shopId: mine.shopId, tell: () => {} })()
   early.db.close()
-  await pause()
+  await settled()
   expect([its.db, opened.db, early.db].map((db) => db.isOpen())).toEqual([false, false, false])
   expect([await store.asking(), opened.db.isOpen()]).toEqual([{ is: 'failed', because: 'storage', error: 'AbortError' }, false])
 })
@@ -576,9 +582,10 @@ test('OFF-01/S111 another tab was first: it asks for what changed once more, and
   changes.mockImplementationOnce(() => new Promise((done) => { const late = changed(sent(5)); say = () => done(answer(late)) }))
   changes.mockImplementation(async () => answer(changed(next())))
   online() // the first tab waits, and the other one gets its answer
-  await vi.waitFor(() => expect(slow.now().at).toBe(6))
+  await until(() => expect(slow.now().at).toBe(6))
   say()
-  await pause()
+  await until(() => expect(calls()[1]).toBe(before[1]! + 3))
+  await settled()
   await slow.see(6, saved)
   await quick.see(6, saved)
   expect([names(slow)![0], calls()]).toEqual(['Made-up A2', [before[0], before[1]! + 3]])
@@ -618,7 +625,7 @@ test('OFF-01/S112 while all of it is wrong too, the set before stays, and it doe
   changes.mockImplementation(async () => answer({}))
   online()
   await its.see(5, { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_all', where: '.productCount' }] })
-  await pause()
+  await settled()
   expect(calls()).toEqual([2, 1])
 })
 
@@ -630,8 +637,8 @@ test('OFF-01/S113 all of it comes again twelve hours after it did, by the clock 
     changes.mockImplementation(async () => answer(changed(sent(position, at(ms)))))
     online()
     await its.see(position, saved)
-    await vi.waitFor(() => expect(calls(), `${position}`).toEqual(want))
-    await pause()
+    await until(() => expect(calls(), `${position}`).toEqual(want))
+    await settled()
   }
   await goes(6, wholeEvery - 1, [1, 1])
   await goes(7, wholeEvery, [1, 2])
@@ -648,7 +655,7 @@ async function asks(length: number) {
   server.mockImplementation(async () => answer(sent(5)))
   const told = madeUp({ asking: async () => ({ ...nothing, till: null, products: fingerprints(length), sinceWhole: 0 }), change: async () => ({ is: 'saved' }), take: async () => ({ is: 'saved' }) })
   changes.mockImplementation(async () => answer(sent(5)))
-  await vi.waitFor(() => expect(told.at(-1)!.pull).toEqual(saved))
+  await until(() => expect(told.at(-1)!.pull).toEqual(saved))
   return calls()
 }
 test('OFF-01/S113 with more products than the server takes the fingerprints of, all of it is asked for and nothing else', async () => {
@@ -664,7 +671,7 @@ test.each<[string, () => Promise<Response>, string]>([
   drugs.mockClear()
   online()
   await its.see(5, { is })
-  await pause()
+  await settled()
   expect([calls(), drugs.mock.calls.length]).toEqual([[1, 1], 0])
   changes.mockImplementation(async () => answer(changed(sent(6))))
   server.mockImplementation(async () => answer(sent(6)))
@@ -676,8 +683,8 @@ test.each<[string, () => Promise<Response>, string]>([
 const round = async (its: ReturnType<typeof tab>, position: number, pull: object, want: number[]) => {
   const all = [{ at: position, pull }, want]
   online()
-  await vi.waitFor(() => expect([its.now(), calls()]).toEqual(all))
-  await pause()
+  await until(() => expect([its.now(), calls()]).toEqual(all))
+  await settled()
   expect([its.now(), calls()]).toEqual(all)
 }
 const wrongServer = async () => answer({}, 500)
@@ -726,8 +733,8 @@ test('OFF-01/S119 a net that was away for many rounds comes back: only what chan
   changes.mockImplementation(async () => answer(changed(next(6, at(wholeEvery * 5)))))
   server.mockImplementation(async () => answer(next(6)))
   await round(its, 6, saved, [4, 5])
-  vi.advanceTimersByTime(every - 10_000) // waitFor moves this clock a little, too
-  await pause()
+  vi.advanceTimersByTime(every - 1)
+  await settled()
   expect(calls()).toEqual([4, 5])
 })
 
