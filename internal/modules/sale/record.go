@@ -29,6 +29,10 @@ const (
 // event is the event_id that the device gave the bill. An error is never about what the bill says: the caller has to try
 // again, and must not tell the device that the bill was refused. Locks: the device, the products, and then the stock.
 func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill, with SoldWith) (Recorded, error) {
+	return s.record(ctx, tx, event, b, with, proof{})
+}
+
+func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill, with SoldWith, by proof) (Recorded, error) {
 	content, err := json.Marshal(b)
 	if err != nil {
 		return Recorded{}, err
@@ -51,12 +55,12 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	if isStranger {
 		seller = nil
 	}
-	parties, isAll := partiesBut(others, content)
+	parties, isAll := by.parties(others, content)
 	added, err := q.AddBill(ctx, saledb.AddBillParams{Event: id, Content: content, Parties: parties, HasAllParties: isAll, BillNo: string(no[:min(len(no), longestNumber)]), SoldAt: pgtype.Timestamptz{Time: at, Valid: isMoment}, Seller: seller, Total: b.Total, Rounding: b.Rounding,
 		ShopName: text(b.Shop.Name), LegalName: text(b.Shop.LegalName), AddressShort: text(b.Shop.AddressShort), TaxAddress: text(b.Shop.TaxAddress), Phone: text(b.Shop.Phone), LicenseNo: text(b.Shop.LicenseNo),
 		TaxID: text(b.Shop.TaxID), TaxBranch: text(b.Shop.TaxBranch), VatRegistered: b.Shop.VATRegistered, VatRate: b.Shop.VATRate})
 	if db.NoRow(err) {
-		return again(ctx, tx, id, content, others)
+		return again(ctx, tx, id, content, others, by)
 	} else if err != nil {
 		return Recorded{}, err
 	}
@@ -193,7 +197,7 @@ func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 }
 
 // again answers for an event that this shop has already, and keeps what came now when it is not the same bill.
-func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, others []int64) (Recorded, error) {
+func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, others []int64, by proof) (Recorded, error) {
 	q := saledb.New(tx)
 	was, err := q.FindBill(ctx, saledb.FindBillParams{Shop: tx.Actor().Shop, Event: event})
 	if err != nil {
@@ -205,7 +209,7 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, ot
 	}
 	isOther := !reflect.DeepEqual(first, now)
 	if isOther {
-		parties, isAll := partiesBut(others, content)
+		parties, isAll := by.parties(others, content)
 		if err := q.AddOther(ctx, saledb.AddOtherParams{Sale: was.ID, Content: content, Parties: parties, HasAllParties: isAll}); err != nil {
 			return Recorded{}, err
 		}

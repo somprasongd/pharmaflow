@@ -95,11 +95,18 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, 
 		}
 	}()
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
-		did, err := s.Record(ctx, tx, row.Event.Bytes, b, with)
+		q := saledb.New(tx)
+		if err := q.LockDevice(ctx, saledb.LockDeviceParams{Shop: who.Shop, Device: who.Device}); err != nil {
+			return err
+		}
+		by, err := whoSold(ctx, tx, b, with, row, isClockOther)
 		if err != nil {
 			return err
 		}
-		q := saledb.New(tx)
+		did, err := s.record(ctx, tx, row.Event.Bytes, b, with, by)
+		if err != nil {
+			return err
+		}
 		before, err := q.SentBefore(ctx, saledb.SentBeforeParams{Shop: who.Shop, Device: who.Device, Sale: did.ID, Series: row.Series, Seq: row.Seq})
 		if err != nil {
 			return err
@@ -137,7 +144,9 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, 
 				look(before.SeriesGiven.Valid && at.Before(before.SeriesGiven.Time.Add(-fastClock)), SoldBeforeSeries)
 				look(at.Before(before.CreatedAt.Time.Add(-longestHeld)), SoldLongAgo)
 			}
-			if out.Result, out.Checks = "recorded", out.Checks+len(more.Whys); len(more.Whys) > 0 {
+			out.Result, out.Checks = "recorded", out.Checks+len(more.Whys)
+			look(by.why != "" && !slices.Contains(did.others, *b.Seller), by.why) // else SellerNotHere says it. Not counted for the device
+			if len(more.Whys) > 0 {
 				if err := q.AddChecks(ctx, more); err != nil {
 					return err
 				}

@@ -298,6 +298,7 @@ func (s *Service) checkWaiting(ctx context.Context, one orgdb.PinsWaitingRow) (i
 // OfflineScreen is what a device last did with its screen without a server.
 type OfflineScreen struct {
 	Event    string
+	Seq      int64 // its number in the series that was asked for
 	IsLocked bool
 	Staff    int64     // who unlocked it, as the device said. 0 when it is locked
 	At       time.Time // by the clock of the device
@@ -312,7 +313,11 @@ func ScreenBefore(ctx context.Context, r db.Reader, device int64, series *string
 	if db.NoRow(err) {
 		return last, false, nil
 	}
-	return OfflineScreen{e.Event, e.Kind == screenLocked, e.Staff, e.HappenedAt.Time, PINResult(e.Result), e.InPause}, err == nil, err
+	return screenOf(e), err == nil, err
+}
+
+func screenOf(e orgdb.ScreenBeforeRow) OfflineScreen {
+	return OfflineScreen{e.Event, e.DeviceSeq, e.Kind == screenLocked, e.Staff, e.HappenedAt.Time, PINResult(e.Result), e.InPause}
 }
 
 // Approval is that somebody entered a PIN to approve something. It does not say that a bill is approved: for that ContentHash has to be the

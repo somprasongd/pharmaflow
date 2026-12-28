@@ -1,0 +1,101 @@
+package sale
+
+import (
+	"context"
+	"reflect"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+)
+
+// bySeller are the reasons that say whether who sold used the device. No device hears of them, not even how many there are: they hang on a PIN.
+var bySeller = []string{SellerNotUnlocked, SellerPINWrong, SellerInPause, SellerUnproven}
+
+// proof is what the unlocks of a device say about who sold a bill.
+type proof struct {
+	why   string  // one of bySeller, or empty
+	users []int64 // who used it, when that was somebody else. Not told with SellerUnproven: then nobody knows
+}
+
+// whoSold compares a bill with the unlocks of its device, before it is recorded and after LockDevice. It takes no lock of org, as a PIN is slow to check and
+// no bill waits for one. So an event can come at any moment here: it counts as if it came before the bill, or as one that did not come yet.
+func whoSold(ctx context.Context, tx *db.Tx, b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool) (proof, error) {
+	at, isMoment := moment(time.RFC3339, b.SoldAt)
+	if b.Seller == nil || !isMoment || at.After(time.Now().Add(fastClock)) { // each has a reason of its own
+		return proof{}, nil
+	}
+	unproven, use := proof{why: SellerUnproven}, org.Use{Device: tx.Actor().Device, Staff: *b.Seller, Series: row.Series, At: at, Slack: fastClock}
+	if row.Seq != nil {
+		use.Seq = *row.Seq
+	}
+	is, err := org.WhoUsed(ctx, tx, use)
+	if err != nil || is.Proof == org.Proven && is.IsSure {
+		return proof{}, err
+	}
+	isGood := !isClockOther && row.Seq != nil && row.Series != nil
+	if isGood {
+		if isGood, err = saledb.New(tx).IsNumberGood(ctx, saledb.IsNumberGoodParams{Shop: tx.Actor().Shop, Device: use.Device, Series: *row.Series, Seq: use.Seq, Event: row.Event}); err != nil {
+			return proof{}, err
+		}
+	}
+	if !isGood && is.Proof == org.Proven {
+		return proof{}, nil // people look at the bill for what is wrong with its number or clock
+	}
+	if before, err := with.before(ctx, tx); err != nil || !isGood || before != nil {
+		return unproven, err
+	}
+	for range 3 {
+		if is.Proof == org.NotProven {
+			break
+		}
+		if lacks, err := lacksNumbers(ctx, tx, is, *row.Series, use.Seq); err != nil || lacks {
+			return unproven, err
+		}
+		again, err := org.WhoUsed(ctx, tx, use) // all that was counted is in this answer
+		if err != nil {
+			return proof{}, err
+		}
+		if reflect.DeepEqual(is, again) {
+			why := map[org.Proof]string{org.ProofOther: SellerNotUnlocked, org.ProofWrong: SellerPINWrong, org.ProofPaused: SellerInPause}[is.Proof]
+			return proof{why, is.Others}, nil
+		}
+		is = again
+	}
+	return unproven, nil
+}
+
+// lacksNumbers is whether something did not come that the device numbered before seq, and after what is tells of.
+func lacksNumbers(ctx context.Context, tx *db.Tx, is org.UsedBy, series string, seq int64) (bool, error) {
+	q, shop, device, after := saledb.New(tx), tx.Actor().Shop, tx.Actor().Device, is.After
+	if !is.Since.IsZero() {
+		sold, err := q.NumberSoldBefore(ctx, saledb.NumberSoldBeforeParams{Shop: shop, Device: device, Series: series, Seq: seq, At: pgtype.Timestamptz{Time: is.Since, Valid: true}})
+		if err != nil {
+			return false, err
+		}
+		after = max(after, sold)
+	}
+	if seq-after <= 1 {
+		return false, nil
+	}
+	others, err := org.EventsBetween(ctx, tx, device, series, after, seq)
+	if err != nil {
+		return false, err
+	}
+	return q.LacksNumbers(ctx, saledb.LacksNumbersParams{Shop: shop, Device: device, Series: series, After: after, Until: seq, Others: slices.Concat([]int64{}, others)})
+}
+
+// parties are who is part of a bill, with who used the device, and whether that is all of them.
+func (by proof) parties(others []int64, content []byte) (all []int64, isAll bool) {
+	all, isAll = partiesBut(others, content)
+	for _, one := range by.users {
+		if !slices.Contains(all, one) {
+			all = append(all, one)
+		}
+	}
+	return all, isAll && by.why != SellerUnproven
+}
