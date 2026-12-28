@@ -9,6 +9,11 @@ export interface PayChannelInSet {
   name: string;
   /** promptpay, transfer, card or other. A newer server may have more */
   method: string;
+  /**
+     * As in PayChannel, for a QR without the server. It never goes into a bill or a log
+     * @nullable
+     */
+  promptpayId: string | null;
   needsReference: boolean;
 }
 
@@ -1279,6 +1284,11 @@ export interface PayChannel {
   id: number;
   name: string;
   method: PayMethod;
+  /**
+     * To whom the money goes, only digits: a mobile phone (10), a tax number or ID card (13) or an e-Wallet (15). Null: none, and also with every other method
+     * @nullable
+     */
+  promptpayId: string | null;
   /** The till reminds the seller of the reference, who may go on without */
   needsReference: boolean;
   isRetired: boolean;
@@ -1291,6 +1301,8 @@ export interface PayChannelToSave {
   /** At most 50 letters, without the number of an account, a card or PromptPay. No other one in use has it */
   name: string;
   method: PayMethod;
+  /** Only with promptpay, and it may have spaces and dashes. Empty: none. Without it the number stays as it is, as a page from before there was one says nothing of it, and then a method that would lose the number is refused */
+  promptpayId?: string;
   needsReference: boolean;
   isRetired: boolean;
   /** The one that came with it. 0 for a new one */

@@ -210,6 +210,7 @@ var (
 			insert into org.device_event_other (shop_id, device_id, why, staff_id, content, body) select 1, min(id), 'unreadable', 1, sha256('x'), 'x' from org.device where shop_id = 1;`,
 		72: `insert into org.shop_setting (shop_id, key, value) values (1, 'cash_rounding', '25');
 			insert into org.pay_channel (shop_id, name, method, needs_reference, retired_at, created_by, updated_by) values (1, 'made up', 'card', true, now(), 1, 1);`,
+		74: `insert into org.pay_channel (shop_id, name, method, promptpay_id, needs_reference, created_by, updated_by) values (1, 'made up too', 'promptpay', '0800000000', false, 1, 1);`,
 	}
 )
 

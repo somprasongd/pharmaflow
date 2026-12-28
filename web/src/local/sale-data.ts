@@ -32,7 +32,14 @@ export interface ProductInShop extends Omit<SaleProduct, 'product' | 'stock' | '
   product: Omit<ProductToSell, 'isForSale' | 'kind'> & { kind: string | null }
   units: readonly UnitInShop[]
 }
-export interface PayChannel { name: string; method: string; needsReference: boolean }
+export interface PayChannel {
+  name: string
+  method: string
+  needsReference: boolean
+  /** To whom the money goes, for a QR. Null: the shop did not say. Missing: kept before 29 Dec 2026, or from a server before that. It may be the number of an ID card, so it goes
+   *  into no bill, log or text of an error. */
+  promptpayId?: string | null | undefined
+}
 /** Of a shop that named none itself. */
 export const firstChannels: readonly PayChannel[] = [['พร้อมเพย์', 'promptpay'], ['โอนเงิน', 'transfer'], ['บัตร', 'card']].map(([name = '', method = '']) => ({ name, method, needsReference: false }))
 export interface SaleSettings extends Record<'drugBulkPrice' | 'drugItemDiscount' | 'drugBillDiscount' | 'needsShift', boolean | null> {
@@ -96,7 +103,7 @@ const lot = fields<LotInShop>({ id, productId: id, expiresOn: orNull(is(isLotDay
 
 const position = is<number>((x) => isWhole(x, 0))
 const orNone = <T>(read: Read<T>): Read<T | undefined> => (x) => (x === undefined ? undefined : read(x))
-const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text), deviceAddedAt: orNone(id), position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo), cashRounding: orNone(count), payChannels: orNone(list(fields<PayChannel>({ name: text, method: text, needsReference: yesOrNo }))) }),
+const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text), deviceAddedAt: orNone(id), position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo), cashRounding: orNone(count), payChannels: orNone(list(fields<PayChannel>({ name: text, method: text, needsReference: yesOrNo, promptpayId: orNone(orNull(text)) }))) }),
   shop: fields<ShopInSet>({ name: orNull(text), legalName: orNull(text), addressShort: orNull(text), taxAddress: orNull(text), phone: orNull(text), licenseNo: orNull(text), taxId: orNull(text), taxBranch: orNull(text), vatRegistered: orNull(yesOrNo), vatRate: orNull(count) }) }
 const anything = list((x) => x)
 

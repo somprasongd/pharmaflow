@@ -85,6 +85,18 @@ test.each([[1, 'promptpay', 'พร้อมเพย์'], [2, 'transfer', 'โ
   for (const words of ['เงินสด', 'เงินทอน', 'ปัดเศษ', 'ไม่ทราบ']) expect(dialog()).not.toContain(words)
   expect(dialog()).toContain(`${channel}45.10`)
 })
+test('PAY-02/S10 a way with a number of PromptPay sells as before, and nothing of the number is in the bill or on the page', async () => {
+  const promptpayId = '0800001234'
+  says(4_500, { payChannels: [{ name: 'พร้อมเพย์สมมติ', method: 'promptpay', needsReference: false, promptpayId }] })
+  const { kept, db } = await paying()
+  expect(JSON.stringify(await Promise.all(db.tables.map((each) => each.toArray())))).toContain(promptpayId) // in the set, for later
+  await alt(1)
+  expect(text()).not.toContain(promptpayId)
+  await press('Enter')
+  await isSold()
+  expect(await kept()).toMatchObject([{ payments: [paid('promptpay', 'พร้อมเพย์สมมติ', 4_500)] }])
+  expect(JSON.stringify(await db.table('bills').toArray()) + text()).not.toContain(promptpayId)
+})
 test('PAY-01/S40 PAY-01/S43 PAY-01/S44 with the mouse, in a way of the shop: twice on it is one payment, another one takes its place, and out of the bill it is cash again', async () => {
   says(4_500, { payChannels: [wallet, bank, { ...bank, name: 'วิธีใหม่สมมติ', method: 'sham' }] })
   const { kept } = await paying()

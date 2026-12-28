@@ -101,7 +101,7 @@ test('OFF-01/S28 OFF-01/S110 OFF-01/S112 only what changed goes onto the set tha
   expect(await store.read(here)).toEqual(now)
 })
 
-test('PAY-05/S5 PAY-05/S6 PAY-01/S44 PAY-05/S23 a set from before the shop could round cash is of use and says that this is not known, and what the shop sets comes with the changes', async () => {
+test('PAY-05/S5 PAY-05/S6 PAY-01/S44 PAY-05/S23 PAY-02/S9 a set from before the shop could round cash is of use and says that this is not known, and what the shop sets comes with the changes', async () => {
   const store = await filled()
   const rounds = async () => { const kept = await store.read(here); if (kept.is !== 'ready') return null; const now = onDay(kept, '2026-06-15'); return [now.cashRounding, now.payChannels, kept.products.length] }
   expect(await rounds()).toEqual([null, firstChannels, 2])
@@ -109,6 +109,11 @@ test('PAY-05/S5 PAY-05/S6 PAY-01/S44 PAY-05/S23 a set from before the shop could
   for (const [position, cashRounding] of [[6, 25], [7, 0], [8, 100]] as const) {
     expect(await store.change(change({ position, settings: { ...settings, cashRounding, payChannels: [bank, { ...bank, method: 'sham' }] } }))).toEqual(saved)
     expect(await rounds()).toEqual([cashRounding, [bank], 2])
+  }
+  // PAY-02/S9 the number of PromptPay, none, and a server that does not know of it. What a page does not know is left out, as the number is by a page from before.
+  for (const its of [{ promptpayId: '0800000000' }, { promptpayId: null }, {}]) {
+    const promptpay = { ...bank, method: 'promptpay', ...its }
+    expect([await store.change(change({ position: 8, settings: { ...settings, cashRounding: 100, payChannels: [Object.assign({ newer: 1 }, promptpay)] } })), await rounds()]).toEqual([saved, [100, [promptpay], 2]])
   }
   // As an older server says it, or an older page in another tab keeps it.
   expect([await store.change(change({ position: 9 })), await rounds()]).toEqual([saved, [null, firstChannels, 2]])
