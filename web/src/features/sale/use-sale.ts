@@ -1,11 +1,11 @@
 import { priceLine, type Approval } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
 import { approveAs, approversOf, lostBy, withDuty, withPins, type Approved, type CheckPin, type Lost } from '@/local/approve'
-import { addProduct, isSeller, lotsFor, newCart, sellAs, type Around, type Cart, type BillDiscount, type Did, type LineDiscount } from '@/local/cart'
-import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
+import { addProduct, isSeller, lotsFor, newCart, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
+import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
-import { billRoom, tryBillDiscount, tryPrice, whyMayNotGive, whyNoDiscount } from '@/local/give'
+import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount } from '@/local/give'
 import type { OpenBills } from '@/local/open-bill'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
@@ -223,7 +223,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   const tryOn = (key: number, how: LineDiscount) => tryPrice(cart, forBill(around), key, how)
   const tryOnBill = (how: BillDiscount) => tryBillDiscount(cart, forBill(around), how)
   const roomOfBill = () => billRoom(cart, forBill(around))
-  const whyNotGive = () => whyMayNotGive(cart, forBill(around))
   const whyNotLower = (key: number) => whyNoDiscount(cart, forBill(around), key)
   const approvers = () => approversOf(cart, forBill(around), result, approvals)
 
@@ -236,6 +235,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, whyNotGive, whyNotLower, checkNow, takeOver }
+  return { ...state, payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, warn, close, accept, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, takeOver }
 }
 export type Sale = ReturnType<typeof useSale>

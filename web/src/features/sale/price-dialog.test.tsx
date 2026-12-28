@@ -110,25 +110,36 @@ test('POS-02/S85 the dialog says what whoever sells may give', async () => {
   expect(dialog()).toContain('ไม่ทราบว่าคุณลดเองได้เท่าไร ต้องมีคนยืนยันก่อนรับเงินยืนยันได้:')
   expect(dialog()).not.toContain('0%')
 })
-test('POS-02/S85 whoever has no right to change a price gives nothing, however little', async () => {
-  const cases = [[helper, withRights(2, 3), 'คุณไม่มีสิทธิ์'], [pharmacist, withRights(2), 'คุณไม่มีสิทธิ์'], [owner, withRights(3), 'คุณไม่มีสิทธิ์'], [owner, { ...pharmacy, staff: [] }, 'ไม่ทราบว่าคุณมีสิทธิ์']] as const
-  for (const [person, shop, why] of cases) {
-    const show = await mount(page({ person, shop }))
-    await scan(codeOf(1))
-    await open()
-    expect([dialog().includes(why), newPrice(), off(), button('ใช้ราคานี้')], `${person.id}`).toEqual([true, undefined, undefined, undefined])
-    await click(button('กลับไปขายต่อ'))
-    await pass(20)
-    expect([dialog(), total(), document.activeElement]).toEqual(['', '45.00', find('[role=combobox]')])
-    await show(null)
-  }
-  // The right goes while the dialog is open.
-  const show = await mount(page({ person: pharmacist }))
+const waits = 'ต้องให้เจ้าของหรือเภสัชกรยืนยันราคานี้ก่อนรับเงิน'
+test.each<[string, Props['person'], Props['shop'], string, string, string]>([
+  ['a helper', helper, withRights(2, 3), 'คุณลดเองได้ไม่เกิน 0%', 'เกินที่คุณลดเองได้', 'คุณไม่มีสิทธิ์แก้ราคา'],
+  ['a pharmacist without the right', pharmacist, withRights(2), 'คุณลดเองได้ไม่เกิน 0%', 'เกินที่คุณลดเองได้', 'คุณไม่มีสิทธิ์แก้ราคา'],
+  ['an owner without the right', owner, withRights(3), 'คุณลดเองได้ไม่เกิน 0%', 'เกินที่คุณลดเองได้', 'คุณไม่มีสิทธิ์แก้ราคา'],
+  ['somebody of whom nobody knows', owner, { ...withRights(3), staff: withRights(3).staff!.filter(({ id }) => id !== 2) }, 'ไม่ทราบว่าคุณลดเองได้เท่าไร', 'ไม่ทราบว่าคุณลดเองได้เท่าไร', 'ไม่ทราบว่าคุณมีสิทธิ์แก้ราคาหรือไม่'],
+])('POS-02/S85 %s may take a satang off when somebody approves, and never adds one', async (_, person, shop, hint, over, noRaise) => {
+  await mount(page({ person, shop }))
   await scan(codeOf(1))
   await open()
-  await choose(newPrice(), '44')
-  await show(page({ person: pharmacist, shop: withRights(2) }))
-  expect([dialog().includes('คุณไม่มีสิทธิ์'), button('ใช้ราคานี้'), total()]).toEqual([true, undefined, '45.00'])
+  expect(dialog()).toContain(hint)
+  await choose(newPrice(), '45.01')
+  await use()
+  expect([dialog().includes(`แก้สูงกว่าราคาปกติไม่ได้ เพราะ${noRaise}`), total()]).toEqual([true, '45.00'])
+  await choose(newPrice(), '44.99')
+  expect(dialog()).toContain(`${over} ต้องมีคนยืนยันก่อนรับเงินยืนยันได้: ${person === pharmacist ? 'เจ้าของ' : shop.staff!.some((s) => s.id === 2 && s.mayExceedDiscount) ? 'เจ้าของสมมติ · เภสัชกร' : 'เภสัชกร'}สมมติ`)
+  await use()
+  expect([total(), line().includes(waits)]).toEqual(['44.99', true])
+})
+test('POS-02/S85 a discount waits for somebody when the right to it goes before the payment', async () => {
+  const onPay = vi.fn(() => new Promise<never>(() => {}))
+  const show = await mount(page({ person: pharmacist, onPay, checkPin: demoPin }))
+  await scan(codeOf(1))
+  await give(newPrice, '44')
+  expect(line()).not.toContain(waits)
+  await show(page({ person: pharmacist, onPay, checkPin: demoPin, shop: withRights(2) }))
+  expect(line()).toContain(waits)
+  await click(button('ไปรับเงิน'))
+  await pass(1_000)
+  expect([onPay.mock.calls.length, dialog().includes('ใส่ PIN ของ เจ้าของสมมติ')]).toEqual([0, true])
 })
 
 test('POS-02/S86 more than the seller may give is taken, and says at once who has to approve it', async () => {

@@ -6,7 +6,7 @@ import { RadioField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { amountOf, ceilingWords, howWords, mayNotGiveWords, noDiscountWords, overWords, priceWords, readAmount, refusals, type Amount } from './sale-words'
+import { amountOf, ceilingWords, howWords, noDiscountWords, overWords, priceWords, readAmount, refusals, type Amount } from './sale-words'
 import type { Sale } from './use-sale'
 
 interface PriceDialogProps {
@@ -20,7 +20,7 @@ interface PriceDialogProps {
 
 /** Another price for one line, or something off it. All that it says comes of the rules, as the bill itself does. */
 export function PriceDialog({ sale, line: { key, productId, quantity, given }, unitName, staffName, focusAfter, onClose }: PriceDialogProps) {
-  const { around, cart, result, run, tryOn, troubles, nextId } = sale
+  const { around, cart, ceiling, result, run, tryOn, troubles, nextId } = sale
   const how = given?.how
   const [typed, setTyped] = useState({ price: how && 'price' in how ? bahtOf(how.price) : '', off: how && 'off' in how ? bahtOf(how.off) : how && 'share' in how ? `${how.share / 100}` : '' })
   const { price, off } = typed
@@ -65,12 +65,10 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
     onClose()
   }
 
-  const { ceiling } = around.person
-  const mayNot = sale.whyNotGive()
   const told = troubles.find(({ id }) => id >= since)
   const [closed, whoOpens] = because ? noDiscountWords(because, around.products.get(productId)?.product ?? {}, around.drugItemDiscount) : []
   const its = { title: 'แก้ราคาหรือส่วนลด', description: `${name} ${quantity.toLocaleString('en-US')} ${unitName}`, focusAfter, onCancel: onClose }
-  if (mayNot) return <MayNotGive why={mayNot} {...its} />
+  if (!result.isSeller) return <NotYours {...its} />
   return (
     <ConfirmDialog {...its} confirm="ใช้ราคานี้" cancel="ไม่แก้" onConfirm={use}>
       {told && <Notice key={told.id} kind={told.kind} title={told.title}>{told.text}</Notice>}
@@ -105,10 +103,9 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
 export function AskNotice({ why, approvers, staffName }: { why: string; approvers: number[]; staffName: (id: number) => string }) {
   return <Notice kind="warn" title={`${why} ต้องมีคนยืนยันก่อนรับเงิน`} quiet>{approvers.length ? `ยืนยันได้: ${approvers.map(staffName).join(' · ')}` : 'ต้องเป็นเจ้าของหรือเภสัชกร แต่เครื่องนี้ไม่มีชื่อคนที่ยืนยันได้'}</Notice>
 }
-/** Instead of the fields, for whoever could not use them. */
-export function MayNotGive({ why, ...its }: { why: keyof typeof mayNotGiveWords; title: string; description?: string; focusAfter: () => HTMLElement | null; onCancel: () => void }) {
-  const [title, text] = mayNotGiveWords[why]
-  return <ConfirmDialog {...its} cancel="กลับไปขายต่อ" startAtTop onConfirm={its.onCancel}><Notice kind={why === 'right_unknown' ? 'unknown' : 'block'} title={title} quiet>{text}</Notice></ConfirmDialog>
+/** Instead of the fields, for whoever does not sell this bill. */
+export function NotYours(its: { title: string; description?: string; focusAfter: () => HTMLElement | null; onCancel: () => void }) {
+  return <ConfirmDialog {...its} cancel="กลับไปขายต่อ" startAtTop onConfirm={its.onCancel}><Notice kind="block" title="บิลนี้เป็นของคนอื่น จึงแก้ราคาหรือให้ส่วนลดไม่ได้" quiet>รับช่วงบิลก่อน</Notice></ConfirmDialog>
 }
 
 /** Less or more than normal, when that is known. */

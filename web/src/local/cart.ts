@@ -68,7 +68,7 @@ export interface Cart {
 }
 
 /** not_the_seller: whoever is at the device has to take the bill over first (sellAs). Otherwise it would be in the name of another.
- *  no_right: to change a price (give.ts). right_unknown: this device does not know. */
+ *  no_right: to a price above normal (give.ts). right_unknown: this device does not know. */
 export type Refusal = 'not_the_seller' | 'no_right' | 'right_unknown' | 'not_here' | 'no_such_line' | 'quantity_wrong' | 'discount_wrong' | 'lots_wrong' | 'day_wrong' | 'answer_wrong' | 'changed_again'
 type Clears = 'given' | 'picked' | 'newLotExpiresOn'
 /** What somebody chose that does not hold any more. The screen has to say it. key null: the discount of the bill. */

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { setBillDiscount, type BillDiscount } from '@/local/cart'
-import { asksForBill, giveBillDiscount, type BillRoom } from '@/local/give'
+import { asksForBill, type BillRoom } from '@/local/give'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { RadioField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice, StatusBadge } from '@/ui/notice'
-import { AskNotice, MayNotGive } from './price-dialog'
+import { AskNotice, NotYours } from './price-dialog'
 import { ceilingWords, howWords, noShareWords, overWords, readAmount, refusals, type Amount } from './sale-words'
 import type { Sale } from './use-sale'
 
@@ -33,7 +33,7 @@ export function BillDiscountRow({ sale, staffName, search }: BillDiscountProps) 
 const offOf = (lines: readonly { shareSatang: number | null }[]) => lines.reduce((n, l) => n + (l.shareSatang ?? 0), 0)
 
 function BillDiscountDialog({ sale, staffName, search, onClose }: BillDiscountProps & { onClose: () => void }) {
-  const { around, cart: { discount }, run, tryOnBill, troubles, nextId } = sale
+  const { ceiling, cart: { discount }, run, tryOnBill, troubles, nextId } = sale
   const [typed, setTyped] = useState(discount ? ('share' in discount.how ? `${discount.how.share / 100}` : bahtOf(discount.how.satang)) : '')
   const [by, setBy] = useState<Amount>(discount && 'share' in discount.how ? 'share' : 'off')
   const [isPressed, setPressed] = useState(false)
@@ -60,13 +60,12 @@ function BillDiscountDialog({ sale, staffName, search, onClose }: BillDiscountPr
 
   function use() {
     if (!next || wrong) return setPressed(true)
-    run('ส่วนลดท้ายบิล', (cart, now) => giveBillDiscount(cart, now, next), () => ({ text: `ส่วนลดท้ายบิล: ${howWords(next)}`, line: null }))
+    run('ส่วนลดท้ายบิล', (cart, now) => setBillDiscount(cart, now, next), () => ({ text: `ส่วนลดท้ายบิล: ${howWords(next)}`, line: null }))
     onClose()
   }
 
   const its = { title: 'ส่วนลดท้ายบิล', focusAfter: search, onCancel: onClose }
-  const mayNot = sale.whyNotGive()
-  if (mayNot) return <MayNotGive why={mayNot} {...its} />
+  if (!sale.result.isSeller) return <NotYours {...its} />
   const canGive = !!room?.mostSatang
   return (
     <ConfirmDialog {...its} confirm={canGive ? 'ใช้ส่วนลด' : undefined} cancel={canGive ? 'ไม่ลด' : 'กลับไปขายต่อ'} startAtTop={!canGive} onConfirm={use}>
@@ -74,7 +73,7 @@ function BillDiscountDialog({ sale, staffName, search, onClose }: BillDiscountPr
       {!room && <Notice kind="block" title="ยังลดท้ายบิลไม่ได้ เพราะมีรายการที่คิดยอดไม่ได้" quiet>แก้หรือเอารายการนั้นออกก่อน</Notice>}
       {room && canGive && <>
         <p className="tabular-nums">ลดจากยอด {bahtOf(room.fromSatang)} · ลดได้มากสุด {bahtOf(room.mostSatang)}</p>
-        <TextField label="ส่วนลด" hint={`${ceilingWords(around.person.ceiling)}${by === 'off' ? ' · ลดจำนวนหรือเอาของออกแล้ว ส่วนลดเป็นบาทจะถูกล้าง' : ''}`} error={wrong ?? undefined} inputMode="decimal" autoComplete="off" value={typed} onChange={setTyped} onFocus={(event) => event.target.select()} />
+        <TextField label="ส่วนลด" hint={`${ceilingWords(ceiling)}${by === 'off' ? ' · ลดจำนวนหรือเอาของออกแล้ว ส่วนลดเป็นบาทจะถูกล้าง' : ''}`} error={wrong ?? undefined} inputMode="decimal" autoComplete="off" value={typed} onChange={setTyped} onFocus={(event) => event.target.select()} />
         <RadioField label="ส่วนลดเป็น" options={[['off', 'บาท'], ['share', '%']]} value={by} onChange={(to) => setBy(to as Amount)} />
       </>}
       {room && room.without.length > 0 && <Without room={room} sale={sale} />}
@@ -85,7 +84,7 @@ function BillDiscountDialog({ sale, staffName, search, onClose }: BillDiscountPr
             <dt>ลดไป</dt><dd>{bahtOf(off)}</dd>
             <dt>ต้องชำระ</dt><dd className="font-semibold">{bahtOf(after.totalSatang)}</dd>
           </dl>
-          {tried?.refused === null && tried.approvers && <AskNotice why={overWords(around.person.ceiling)} approvers={tried.approvers} staffName={staffName} />}
+          {tried?.refused === null && tried.approvers && <AskNotice why={overWords(ceiling)} approvers={tried.approvers} staffName={staffName} />}
         </>}
       </div>
     </ConfirmDialog>
