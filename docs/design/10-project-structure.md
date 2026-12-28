@@ -59,7 +59,7 @@ pharmaflow/
 | 2 | `drugref` | ฐานกลางของยาและเวชภัณฑ์ เนื้อหายา การยอมรับของเภสัชกร | release, item และตารางลูก, unit_name, dosage_form, strength_unit, ingredient, ingredient_alias, content และตารางลูก (ฉลาก วลี คำแปล คำเตือน ยาตีกัน), content_acceptance · ครบใน [13](13-central-catalogue.md) | org |
 | 2 | `cash` | เวลาปิดยอด (รอบขายและเงินเข้าออกเป็นของ `sale` เพราะยอดของรอบคิดจากบิล และส่วนนี้เรียก `sale` ไม่ได้) | shift_cutoff | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
-| 2 | `sync` | รับเหตุการณ์จากเครื่องขายที่ไม่ใช่บิล กันซ้ำ (บิลและเหตุการณ์ของรอบขายเป็นของ `sale` การปลดล็อกและล็อกจอเป็นของ `org`) | sync_event | org |
+| 2 | `sync` | รับเหตุการณ์จากเครื่องขายที่ไม่ใช่บิล กันซ้ำ (บิลและเหตุการณ์ของรอบขายเป็นของ `sale` การปลดล็อก ล็อกจอ และ PIN ของการยืนยันเป็นของ `org`) | sync_event | org |
 | 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, product_group, shop_product, product_unit, product_price, product_barcode, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |
 | 3 | `customer` | ลูกค้า สุขภาพ แพ้ยา ยาที่กินอยู่ ความยินยอม สมาชิก แต้ม | customer, customer_access, customer_health, lab_result, warfarin_event, customer_asked, customer_medicine, customer_allergy, consent, health_record_policy, health_access_log, data_request, member_tier, special_group, discount_category, point_ledger | org, drugref |
 | 4 | `stock` | ล็อต ยอด ความเคลื่อนไหว ค้างรับเข้า นับ ทำลาย โอน แผนผังร้าน | shop_room, shop_fixture, lot, lot_change, serial, stock_balance, stock_movement, backorder, stock_count, stock_count_line, disposal, transfer | org, catalog |

@@ -25,18 +25,29 @@ const lockAt3 = `{"eventId":"00000000-0000-4000-8000-000000000003","series":"A",
 // unlocked is the text of an unlock that a device sends, number seq of series A.
 func unlocked(t *testing.T, key orgapi.PinKey, device, staff, seq int64, pin string) string {
 	t.Helper()
+	return withPIN(t, key, SealedFor{Kind: SealUnlock, Device: device, Seq: &seq}, staff, seq, pin)
+}
+
+// withPIN is the text of event number seq, with a PIN that is sealed for f.
+func withPIN(t *testing.T, key orgapi.PinKey, f SealedFor, staff, seq int64, pin string) string {
+	t.Helper()
 	public, err := sealKEM.NewPublicKey(key.PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := fmt.Sprintf("00000000-0000-4000-8000-%012d", seq)
-	text, err := json.Marshal(map[string]any{"eventId": id, "series": "A", "seq": seq, "kind": "unlock", "at": "2026-12-28T10:00:00+07:00", "staffId": staff, "keyId": key.Id,
-		"sealedPin": sealed(t, public, SealedFor{Kind: SealUnlock, Device: device, Event: id, Seq: &seq}, pin)})
+	f.Event = eventOf(seq)
+	fields := map[string]any{"eventId": f.Event, "series": "A", "seq": seq, "kind": f.Kind, "at": "2026-12-28T10:00:00+07:00", "staffId": staff, "keyId": key.Id, "sealedPin": sealed(t, public, f, pin)}
+	if f.Content != nil {
+		fields["contentHash"] = f.Content
+	}
+	text, err := json.Marshal(fields)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(text)
 }
+
+func eventOf(seq int64) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", seq) }
 
 // sends gives the answers to events, with a space between.
 func sends(t *testing.T, s *Service, at Session, texts ...string) string {

@@ -214,6 +214,7 @@ var (
 		75: `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, series, device_seq, kind, happened_at, staff_id, is_by_program, checks) select 1, min(id), 'x', gen_random_uuid(), gen_random_uuid(), 'A', 1, 'open', now(), 1, true, '{staff_unknown}' from org.device where shop_id = 1;
 			insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, amount, removed, reason, pieces, shown_expected, shown_cash) select 1, min(id), 'y', gen_random_uuid(), gen_random_uuid(), 2, 'close', 1, 1, 'made up', '[]', 1, 1 from org.device where shop_id = 1;
 			insert into sale.shift_event (shop_id, device_id, content, why) select 1, min(id), 'z', 'unreadable' from org.device where shop_id = 1;`,
+		77: `insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, approved_hash) select 1, min(id), gen_random_uuid(), 'A', 2, 'approve', now(), 1, sha256('z'), 'waiting', true, gen_random_uuid(), 'x', sha256('x') from org.device where shop_id = 1;`,
 	}
 )
 

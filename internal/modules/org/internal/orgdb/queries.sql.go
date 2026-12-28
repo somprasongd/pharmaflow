@@ -65,23 +65,24 @@ func (q *Queries) AddDevice(ctx context.Context, arg AddDeviceParams) (int64, er
 }
 
 const addEvent = `-- name: AddEvent :exec
-insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at)
+insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at, approved_hash)
 values ($1::text::uuid, $2, $3, $4, $5, nullif($6::bigint, 0), $7, nullif($8::text, ''),
-  $9, $10::text::uuid, $11, case when $8::text not in ('', 'waiting') then clock_timestamp() end)
+  $9, $10::text::uuid, $11, case when $8::text not in ('', 'waiting') then clock_timestamp() end, $12)
 `
 
 type AddEventParams struct {
-	Event   string
-	Series  *string
-	Seq     int64
-	Kind    string
-	At      pgtype.Timestamptz
-	Staff   int64
-	Content []byte
-	Result  string
-	InPause bool
-	Key     *string
-	Sealed  []byte
+	Event    string
+	Series   *string
+	Seq      int64
+	Kind     string
+	At       pgtype.Timestamptz
+	Staff    int64
+	Content  []byte
+	Result   string
+	InPause  bool
+	Key      *string
+	Sealed   []byte
+	Approved []byte
 }
 
 func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
@@ -97,6 +98,7 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
 		arg.InPause,
 		arg.Key,
 		arg.Sealed,
+		arg.Approved,
 	)
 	return err
 }
@@ -304,6 +306,52 @@ func (q *Queries) AnswerTopic(ctx context.Context, arg AnswerTopicParams) (int64
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const approvals = `-- name: Approvals :many
+select e.event_id::text as event, e.staff_id::bigint as staff, e.happened_at, e.result::text as result, e.in_pause, e.approved_hash from org.device_event e
+where e.shop_id = org.shop() and e.device_id = $1 and e.event_id = any ($2::text[]::uuid[]) and e.kind = 'approve'
+`
+
+type ApprovalsParams struct {
+	Device int64
+	Events []string
+}
+
+type ApprovalsRow struct {
+	Event        string
+	Staff        int64
+	HappenedAt   pgtype.Timestamptz
+	Result       string
+	InPause      bool
+	ApprovedHash []byte
+}
+
+func (q *Queries) Approvals(ctx context.Context, arg ApprovalsParams) ([]ApprovalsRow, error) {
+	rows, err := q.db.Query(ctx, approvals, arg.Device, arg.Events)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ApprovalsRow
+	for rows.Next() {
+		var i ApprovalsRow
+		if err := rows.Scan(
+			&i.Event,
+			&i.Staff,
+			&i.HappenedAt,
+			&i.Result,
+			&i.InPause,
+			&i.ApprovedHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const atTime = `-- name: AtTime :one
@@ -2317,6 +2365,7 @@ func (q *Queries) SaveStaff(ctx context.Context, arg SaveStaffParams) error {
 const screenBefore = `-- name: ScreenBefore :one
 select e.event_id::text as event, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
 where e.shop_id = org.shop() and e.device_id = $1 and coalesce(e.series, '') = coalesce($2::text, '') and e.device_seq < $3
+  and e.kind in ('unlock', 'lock')
 order by e.device_seq desc limit 1
 `
 
@@ -2335,6 +2384,7 @@ type ScreenBeforeRow struct {
 	InPause    bool
 }
 
+// Not an approval: whoever approves may be somebody else than who uses the device.
 func (q *Queries) ScreenBefore(ctx context.Context, arg ScreenBeforeParams) (ScreenBeforeRow, error) {
 	row := q.db.QueryRow(ctx, screenBefore, arg.Device, arg.Series, arg.Seq)
 	var i ScreenBeforeRow
@@ -2492,15 +2542,17 @@ func (q *Queries) Unlock(ctx context.Context, arg UnlockParams) error {
 }
 
 const waitingEvent = `-- name: WaitingEvent :one
-select e.event_id::text as event, e.device_seq, e.pin_key_id::text as key, e.sealed_pin from org.device_event e
+select e.event_id::text as event, e.device_seq, e.kind, e.approved_hash, e.pin_key_id::text as key, e.sealed_pin from org.device_event e
 where e.shop_id = org.shop() and e.id = $1 and e.result = 'waiting'
 `
 
 type WaitingEventRow struct {
-	Event     string
-	DeviceSeq int64
-	Key       string
-	SealedPin []byte
+	Event        string
+	DeviceSeq    int64
+	Kind         string
+	ApprovedHash []byte
+	Key          string
+	SealedPin    []byte
 }
 
 // After LockPeople. No row: it was checked meanwhile.
@@ -2510,6 +2562,8 @@ func (q *Queries) WaitingEvent(ctx context.Context, id int64) (WaitingEventRow, 
 	err := row.Scan(
 		&i.Event,
 		&i.DeviceSeq,
+		&i.Kind,
+		&i.ApprovedHash,
 		&i.Key,
 		&i.SealedPin,
 	)

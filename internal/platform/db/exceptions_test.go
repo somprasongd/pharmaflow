@@ -114,7 +114,7 @@ var doors = map[string]door{
 	"org.forget_pin_keys()": {"b444fca59eb0aa7ce7cd488d7e6095bfab30f4eefc004be4a288d997e62c6ada",
 		"removes the secret half of the keys of every legal entity that were replaced 60 days ago, or by a clock that ran ahead and more than 60 days ago, and shows nothing. A job asks it, so there is no scope (OFF-01/S172, S173)"},
 	"org.pins_waiting()": {"99ab4125ade4fc88e7fae7abe676788c0a1e39d989659104817a840c94103414",
-		"shows the ids of the shop, device and person of every PIN of an offline unlock that waits for the end of a pause, in every shop, and not the PIN. A job asks it, so there is no scope, and checks each one in its own shop (OFF-01/S201)"},
+		"shows the ids of the shop, device and person of every PIN of an unlock or an approval on a device that waits for the end of a pause, in every shop, and not the PIN. A job asks it, so there is no scope, and checks each one in its own shop (OFF-01/S201)"},
 	"org.pin_code_of(bigint)": {"ba6cc9e6b70f5891f5b003b0783fe34c57af36ecd0fc850c80f5a52383171dc5",
 		"shows the hash of the code that such a person can still use, and none without a shop. Whoever ends the code waits for the transaction (SYS-03/S21, S26, S75)"},
 	"org.create_first_shop(text,text,text,text,text,text)": {"ca8256a3c7d28d2932eeb49dccc76150a426a9ba2ca3c1a9035e04812321107b",
