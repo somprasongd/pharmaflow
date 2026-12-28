@@ -347,7 +347,7 @@ test('OFF-01/S127 bills from before there were series stay, say none, and give n
 })
 
 const whole = (cart: Cart, around: Around) => ok(setBillDiscount(ok(setBoxDay(ok(pickLots(ok(addProduct(cart, around, 1, 1, 2)), around, 1, [{ lotId: 1, quantity: 2 }])), around, 1, '2099-12-31')), around, { satang: 100 }))
-test('OFF-01/S95 a bill is just as the one that the server takes without a reason to look at it', async () => {
+test('OFF-01/S95 a bill is just as the one that the server takes, with no reason but the gates that have no rule yet', async () => {
   const page = await ready()
   const it = await ready2pay(page, 1, whole)
   const is = await page.bills.sell({ ...it, tendered: 2000 })

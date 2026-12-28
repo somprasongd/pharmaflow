@@ -23,7 +23,7 @@ import (
 const (
 	longestNumber = 100                 // of a bill. The database has the same limit
 	fastClock     = 5 * time.Minute     // a device may be ahead of the server, or go back between two bills, by so much and nobody has to look
-	longestHeld   = 30 * 24 * time.Hour // a device keeps a bill for so long (docs/design/06-offline-printing.md section 2)
+	longestHeld   = 30 * 24 * time.Hour // a bill that waited longer than this before it came is looked at. Nothing says that a device cannot keep one for longer: the 30 days of docs/design/06-offline-printing.md section 2 begin when the server has it
 )
 
 // Record keeps a bill that the device of tx made, and takes its goods from the stock, all in the transaction of the caller.
