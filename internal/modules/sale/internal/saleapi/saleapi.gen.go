@@ -586,6 +586,9 @@ type PayChannelInSet struct {
 	// Name For channel in the bill
 	Name           string `json:"name"`
 	NeedsReference bool   `json:"needsReference"`
+
+	// PromptpayId As in PayChannel, for a QR without the server. It never goes into a bill or a log
+	PromptpayId *string `json:"promptpayId"`
 }
 
 // PriceInSet defines model for PriceInSet.

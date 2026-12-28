@@ -19,12 +19,13 @@ let fates: (Fate | undefined)[]
 let isListDead: boolean
 let sent: Partial<PayChannelToSave>[]
 let asked: string[]
-const at = (id: number, name: string, more: Partial<PayChannel> = {}): PayChannel => ({ id, name, method: 'transfer', needsReference: false, isRetired: false, version: 1, ...more })
+const at = (id: number, name: string, more: Partial<PayChannel> = {}): PayChannel => ({ id, name, method: 'transfer', needsReference: false, promptpayId: null, isRetired: false, version: 1, ...more })
 const bank = at(1, 'ธนาคารสมมติ', { needsReference: true })
 const wallet = at(2, 'กระเป๋าสมมติ', { method: 'other' })
 
-function keep({ id, version, ...its }: PayChannelToSave): Refused | undefined {
-  const now = channels.find((each) => (id ? each.id === id : each.version === 1 && each.name === its.name))
+function keep({ id, version, promptpayId, ...rest }: PayChannelToSave): Refused | undefined {
+  const now = channels.find((each) => (id ? each.id === id : each.version === 1 && each.name === rest.name))
+  const its = { ...rest, promptpayId: (promptpayId ?? now?.promptpayId) || null }
   if (now && JSON.stringify({ ...now, ...its }) === JSON.stringify(now)) return undefined
   if (id && now?.version !== version) return { status: 409, code: 'changed', message: 'มีคนแก้ไปก่อน' }
   if (!its.isRetired && channels.some((each) => each.id !== id && !each.isRetired && each.name === its.name)) return { status: 409, code: 'name_used', message: 'มีช่องทางชื่อนี้ที่ใช้อยู่แล้ว ใช้ชื่ออื่น' }
@@ -301,4 +302,74 @@ test('PAY-05/S42 without the right there is neither part and nothing is asked fo
   await act(async () => { await client.refetchQueries() })
   await settle()
   expect([all('[role=tab]').map((each) => each.textContent), page().includes('ปัดเศษ'), page().includes('ช่องทางรับเงิน'), asked.includes('/api/pay-channels')]).toEqual([['เครื่องนี้'], false, false, false])
+})
+
+// The number of PromptPay (test/scenarios/PAY-02.md). Every one is made up.
+const qr = (promptpayId: string | null) => at(1, 'พร้อมเพย์สมมติ', { method: 'promptpay', promptpayId })
+const number = () => find<HTMLInputElement>('[role=dialog] input[inputmode=numeric]')
+const hasNumber = () => !!document.querySelector('[role=dialog] input[inputmode=numeric]')
+const idCard = 'ลูกค้าที่สแกน QR อ่านเลขนี้ได้'
+
+test('PAY-02/S11 PAY-02/S12 the field is only there for promptpay, says which kind a complete number is, and tells of an ID card without stopping anybody', async () => {
+  await open()
+  await push('เพิ่มช่องทาง')
+  for (const [method, isThere] of [['โอน', false], ['บัตร', false], ['อื่น ๆ', false], ['พร้อมเพย์', true]] as const) {
+    await push(method)
+    expect(hasNumber()).toBe(isThere)
+  }
+  expect(described(number()).join()).toContain('เว้นว่างได้ แต่จะไม่มี QR')
+  for (const [typed, kind, isTold] of [['080-000-000', 'เว้นว่างได้', false], ['080-000-0000', 'เป็นเบอร์มือถือ', false], ['๐๐๐๐๐๐๐๐๐๐๐๐๐๐๒', 'เป็นเลข e-Wallet', false], ['0 0000 00000 00 1', 'เป็นเลขผู้เสียภาษีหรือเลขประจำตัวประชาชน', true]] as const) {
+    await choose(number(), typed)
+    expect([described(number()).join(), dialog().includes(idCard)]).toEqual([expect.stringContaining(kind), isTold])
+  }
+  await choose(name(), 'พร้อมเพย์สมมติ')
+  fates = [{ status: 422, code: 'invalid', message: 'ข้อมูลไม่ถูกต้อง', fields: [{ field: 'promptpayId', message: 'ใส่ใหม่สมมติ' }] }]
+  await push('บันทึกช่องทาง')
+  expect([described(number()).join(), number().value]).toEqual([expect.stringContaining('ใส่ใหม่สมมติ'), '0 0000 00000 00 1'])
+  await push('บันทึกช่องทาง')
+  expect([dialog(), channels.at(-1)?.promptpayId]).toEqual(['', '0000000000001'])
+})
+test('PAY-02/S3 PAY-02/S14 the list has the last four or says that there is none, and the number is taken out, and stays when the way goes out of use and back', async () => {
+  channels = [qr('0800001234'), { ...qr(null), id: 2, name: 'อีกอันสมมติ' }, at(3, 'โอนสมมติ')]
+  await open()
+  expect(rows('ช่องทางที่ใช้อยู่').map((each) => each[1])).toEqual(['พร้อมเพย์เลขลงท้าย 1234', 'พร้อมเพย์ยังไม่มีเลขพร้อมเพย์ จึงไม่มี QR', 'โอน'])
+  expect(page()).not.toContain('0800001234')
+  await push('เลิกใช้ พร้อมเพย์สมมติ', 'เลิกใช้ช่องทางนี้', 'เปิดใช้ พร้อมเพย์สมมติ', 'เปิดใช้ช่องทางนี้')
+  expect(channels[0]).toMatchObject({ promptpayId: '0800001234', isRetired: false, version: 3 })
+  await push('แก้ พร้อมเพย์สมมติ')
+  await choose(number(), '')
+  await push('บันทึกช่องทาง')
+  expect(channels[0]).toMatchObject({ promptpayId: null, version: 4 })
+})
+test('PAY-02/S13 another method takes the number away: said before it is saved, and going back before that keeps what was typed', async () => {
+  channels = [qr('0800001234')]
+  await open()
+  await push('แก้ พร้อมเพย์สมมติ', 'โอน')
+  expect([dialog().includes('เลขพร้อมเพย์ของช่องทางนี้จะหายไป'), hasNumber()]).toEqual([true, false])
+  await push('พร้อมเพย์')
+  expect([dialog().includes('จะหายไป'), number().value]).toEqual([false, '0800001234'])
+  await push('โอน', 'บันทึกช่องทาง')
+  expect([dialog(), channels[0]]).toEqual(['', { ...qr(null), method: 'transfer', version: 2 }])
+})
+test('PAY-02/S15 somebody else changed the number: all of it is said, also with the same last four, and only another press changes it', async () => {
+  channels = [qr('0800001234')]
+  await open()
+  await push('แก้ พร้อมเพย์สมมติ')
+  await choose(number(), '0600001234')
+  channels = [{ ...qr('0900001234'), version: 5 }]
+  await push('บันทึกช่องทาง')
+  expect([dialog().includes('พร้อมเพย์ เลข 0900001234'), number().value, channels[0]!.version]).toEqual([true, '0600001234', 5])
+  await push('บันทึกช่องทาง')
+  expect(channels[0]).toMatchObject({ promptpayId: '0600001234', version: 6 })
+})
+test('PAY-02/S15 no answer, and the list has another number with the same last four: not said to be saved', async () => {
+  channels = [qr('0800001234')]
+  await open()
+  await push('แก้ พร้อมเพย์สมมติ')
+  await choose(number(), '0600001234')
+  fates = ['dead', 'lost']
+  await push('บันทึกช่องทาง')
+  expect(dialog()).toContain('ไม่ทราบว่าครั้งนี้สำเร็จหรือไม่')
+  await push('บันทึกช่องทาง')
+  expect([dialog(), channels[0]!.promptpayId]).toEqual(['', '0600001234'])
 })

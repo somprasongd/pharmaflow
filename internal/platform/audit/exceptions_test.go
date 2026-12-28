@@ -132,6 +132,7 @@ var shown = map[string]string{
 	"org.pay_channel.name":            "what the shop calls a way to pay, such as a bank. The server refuses a name with as many digits as an account, a card or PromptPay has (PAY-05/S9)",
 	"org.pay_channel.method":          "one of four words",
 	"org.pay_channel.needs_reference": "yes or no",
+	"org.pay_channel.promptpay_last4": "the last four digits of the number, not more, as it may be that of an ID card (PAY-02/S6)",
 	"org.pay_channel.retired_at":      "since when the shop does not use it",
 
 	"org.shop_option.key":                "one of the names in the check shop_option_known",
@@ -305,6 +306,8 @@ var hidden = map[string]string{
 	"org.shop_option_answer.condition":   "may name a person. The row is never changed",
 	"org.shop_option_answer.letter_no":   "of a letter that may name a person. The row is never changed",
 	"org.shop_option_answer.message":     "may name a person. The row is never changed",
+
+	"org.pay_channel.promptpay_id": "may be the number of an ID card. An entry says that it changed, and promptpay_last4 has the end of it",
 
 	"org.legal_entity.name":          "may be the name of a person, old value in org.legal_entity_change",
 	"org.legal_entity.tax_id":        "may be the number of an ID card, old value in org.legal_entity_change",

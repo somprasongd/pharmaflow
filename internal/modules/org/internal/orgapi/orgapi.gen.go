@@ -539,8 +539,11 @@ type PayChannel struct {
 	Name      string    `json:"name"`
 
 	// NeedsReference The till reminds the seller of the reference, who may go on without
-	NeedsReference bool  `json:"needsReference"`
-	Version        int32 `json:"version"`
+	NeedsReference bool `json:"needsReference"`
+
+	// PromptpayId To whom the money goes, only digits: a mobile phone (10), a tax number or ID card (13) or an e-Wallet (15). Null: none, and also with every other method
+	PromptpayId *string `json:"promptpayId"`
+	Version     int32   `json:"version"`
 }
 
 // PayChannelToSave defines model for PayChannelToSave.
@@ -553,6 +556,9 @@ type PayChannelToSave struct {
 	// Name At most 50 letters, without the number of an account, a card or PromptPay. No other one in use has it
 	Name           string `json:"name"`
 	NeedsReference bool   `json:"needsReference"`
+
+	// PromptpayId Only with promptpay, and it may have spaces and dashes. Empty: none. Without it the number stays as it is, as a page from before there was one says nothing of it, and then a method that would lose the number is refused
+	PromptpayId *string `json:"promptpayId,omitempty"`
 
 	// Version The one that came with it. 0 for a new one
 	Version int32 `json:"version"`
