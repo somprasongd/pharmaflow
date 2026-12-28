@@ -63,7 +63,7 @@ func TestPayChannels(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{"", " ", "...", strings.Repeat("ก", 51), "123-4-56789-0", "โอน 0 8 1 2 3 4 5 6 7 8", "๐๘๑๒๓๔๕๖๗๘", "a\x00"} {
+	for _, name := range []string{"", " ", "...", strings.Repeat("ก", 51), "123-4-56789-0", "โอน 0 8 1 2 3 4 5 6 7 8", "พร้อมเพย์ (081) 234-5678", "123–4—56789\u20110", "081,234,5678", "081•234•5678", "(๐๘๑) ๒๓๔,๕๖๗๘", "๐๘๑๒๓๔๕๖๗๘", "a\x00"} {
 		is("PAY-05/S9 "+name, "invalid name", me, 0, channel{Name: name})
 		is("PAY-05/S9 changed to "+name, "invalid name", me, 1, channel{Name: name, Version: 3})
 	}
@@ -78,7 +78,8 @@ func TestPayChannels(t *testing.T) {
 
 	got := traceOf(t, s, me, about(orgapi.TraceKindSettings))
 	if saves := strings.Split(got, "\n"); len(saves) != 5 || !strings.Contains(saves[4], `"sentence":"เพิ่มช่องทางรับเงิน"`) || !strings.Contains(saves[4], `{"after":"โอน","before":null,"isKept":true,"label":"วิธี","type":"text"}`) ||
-		!strings.Contains(saves[2], `"label":"เลิกใช้เมื่อ","type":"time"`) || !strings.Contains(saves[1], `{"after":"อื่น ๆ","before":"บัตร","isKept":true,"label":"วิธี","type":"text"}`) || !strings.Contains(saves[1], `{"after":"ธนาคาร สมมติ","before":"Card 1234"`) {
+		!strings.Contains(saves[2], `"label":"เลิกใช้เมื่อ","type":"time"`) || !strings.Contains(saves[1], `{"after":"อื่น ๆ","before":"บัตร","isKept":true,"label":"วิธี","type":"text"}`) || !strings.Contains(saves[1], `{"after":"ธนาคาร สมมติ","before":"Card 1234"`) ||
+		!strings.Contains(saves[2], `"name":"ก่อน"`) || !strings.Contains(saves[1], `"name":"ธนาคาร สมมติ"`) {
 		t.Errorf("PAY-05/S12 got\n%s", got)
 	}
 	done := strings.Split(rows(t, owner, "select distinct action from platform.audit_log where action like 'pay\\_channel.%' order by 1"), "\n")
@@ -88,6 +89,8 @@ func TestPayChannels(t *testing.T) {
 	exec(t, owner, "insert into org.pay_channel (shop_id, name, method, needs_reference, retired_at, created_by, updated_by) select 1, 'n' || n, 'card', false, now(), 1, 1 from generate_series(1, 28) n")
 	is("PAY-05/S8 one more than 30", "too_many", me, 0, channel{Name: "x"})
 	is("PAY-05/S8 one of the 30", ok, me, 6, channel{Name: "x", Version: 1})
+	is("PAY-05/S8 only a space", "name_used", me, 6, channel{Name: "ธนาคารสมมติ", Version: 2})
+	is("PAY-05/S9 a branch and the last four", ok, me, 6, channel{Name: "ธนาคารสมมติ สาขา 2 (1234)", Version: 2})
 	if got := rows(t, owner, "select has_table_privilege('pharmaflow_app', 'org.pay_channel', 'delete')::text"); got != "false" {
 		t.Error("PAY-05/S7 the server may remove one")
 	}

@@ -167,6 +167,7 @@ func TestRoundingOfTheShop(t *testing.T) {
 	is("BIL-01/S115 a channel that is not in use any more, without its reference", "", with(of(1010, 0), func(b *Bill) { b.Payments[1].Reference = nil }))
 	s.run(t, rounds(1, 50, before)+"; insert into org.shop_setting (shop_id, key, value, updated_at) values (1, 'theme', 'sea', '"+after+"')")
 	is("BIL-01/S112 something else changed since", "", of(1010, -40))
+	is("BIL-01/S73 nobody knows how much came in cash", "0:not_paid ", with(of(1010, -40), func(b *Bill) { b.Payments[0].Amount, b.Payments[2].Amount = nil, nil }))
 	never := func(b *Bill) { b.SoldAt = "x" }
 	is("BIL-01/S114 not what the shop set", "0:sold_at_wrong ", with(of(1010, -90), never))
 	is("BIL-01/S114 what no shop gives", "0:sold_at_wrong "+wrong, with(of(1010, -89), never))
@@ -299,7 +300,7 @@ func TestWhoConfirmedAPayment(t *testing.T) {
 	soon := time.Now().Add(time.Minute).Format(time.RFC3339) // after the new person came
 	equal(t, "BIL-01/S77 a number that is of somebody else now, twice and apart", of(1, before, soon, 3, 3, 1, 3), "{1} f -,-,1,- confirmer_not_here")
 	equal(t, "BIL-01/S77 that nobody has", of(2, before, soon, 1, 4), "{1} f 1,- confirmer_not_here")
-	equal(t, "BIL-01/S77 nobody knows when", of(3, before, "x", 1, 3), "{1} f 1,- sold_at_wrong confirmer_not_here")
+	equal(t, "BIL-01/S73 nobody knows when", of(3, before, "x", 1, 3), "{1} f 1,- sold_at_wrong confirmer_not_here")
 	equal(t, "BIL-01/S77 the same person", of(4, before, soon, 1), "{1} t 1")
 	equal(t, "BIL-01/S77 of now", of(5, SoldWith{}, soon, 3), "{1,3} t 3")
 

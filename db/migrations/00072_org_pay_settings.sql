@@ -32,7 +32,8 @@ create table org.pay_channel (
   updated_by      bigint not null references org.staff,
   primary key (shop_id, id)
 );
-create unique index pay_channel_name on org.pay_channel (shop_id, lower(name)) where retired_at is null;
+-- Two names that differ only by a space look the same on a button.
+create unique index pay_channel_name on org.pay_channel (shop_id, lower(replace(name, ' ', ''))) where retired_at is null;
 create trigger trace after insert or update or delete on org.pay_channel for each row execute function platform.trace('name', 'method', 'needs_reference', 'retired_at');
 alter table org.pay_channel enable row level security;
 create policy see on org.pay_channel for select using (shop_id = any ((select org.shops())::bigint[]));

@@ -17,8 +17,8 @@ const mostPayChannels = 30 // also those that are not in use: nothing is removed
 // methodNames are the ways to pay that a shop can name, with the Thai for the page of the trace. The database has the same ones.
 var methodNames = map[string]string{"promptpay": "พร้อมเพย์", "transfer": "โอน", "card": "บัตร", "other": "อื่น ๆ"}
 
-// accountNumber is as many digits as an account, a card or PromptPay has, however they are written. Four of them may tell two accounts apart.
-var accountNumber = regexp.MustCompile(`(\p{Nd}[\s./_-]*){9}`)
+// accountNumber is as many digits as an account, a card or PromptPay has, with anything but letters between them. Four of them may tell two accounts apart.
+var accountNumber = regexp.MustCompile(`(\p{N}[^\p{L}\p{N}]*){9}`)
 
 var (
 	errChannelName  = problem.New(problem.Conflict, "name_used", "มีช่องทางชื่อนี้ที่ใช้อยู่แล้ว ใช้ชื่ออื่น")
