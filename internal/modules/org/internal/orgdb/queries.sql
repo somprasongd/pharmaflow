@@ -408,5 +408,9 @@ select org.today()::text;
 -- name: NameOfStaff :many
 select s.name from org.staff s where s.id = sqlc.arg(staff);
 
+-- name: NamesOfShop :many
+-- Who has a role in this shop, or had one.
+select s.id, s.name from org.staff s where s.id = any (sqlc.arg(staff)::bigint[]) and exists (select from org.staff_shop r where r.shop_id = org.shop() and r.staff_id = s.id);
+
 -- name: NamesOfDevices :many
 select d.id, d.name from org.device d where d.shop_id = org.shop();

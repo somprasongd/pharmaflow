@@ -356,6 +356,130 @@ export interface BillSeries {
   series: string;
 }
 
+export interface BillQueueReason {
+  /** From 1. Not there: it is about the whole bill */
+  line?: number;
+  /** A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too */
+  why: string;
+}
+
+export interface BillQueueLine {
+  line: number;
+  /** As it was printed. One of more than 200 letters is cut and ends with …, as is unitName */
+  name: string;
+  unitName: string;
+  qty: number;
+  /**
+     * As the device said, before the discount of the bill
+     * @nullable
+     */
+  totalSatang: number | null;
+  /**
+     * As the device said, its part of the discount of the bill
+     * @nullable
+     */
+  discountSatang: number | null;
+  /** @nullable */
+  serverTotalSatang: number | null;
+  /**
+     * 0: it has no part. Null: not known, as when the server could not tell the total of the bill
+     * @nullable
+     */
+  serverDiscountSatang: number | null;
+}
+
+export interface BillQueueKept {
+  /** other_content, other_fields, unreadable, too_much, event_wrong or failed. A later version may have more */
+  why: string;
+  receivedAt: string;
+  deviceId: number;
+  deviceName: string;
+  /** @nullable */
+  series: string | null;
+  /**
+     * Its number in order in the series
+     * @nullable
+     */
+  seq: number | null;
+  /** How large it is */
+  bytes: number;
+  /** false: it is not written as a bill is, or too large to look into for a list. What follows is null then */
+  isReadable: boolean;
+  /** @nullable */
+  no: string | null;
+  /** @nullable */
+  soldAt: string | null;
+  /** @nullable */
+  sellerId: number | null;
+  /** @nullable */
+  sellerName: string | null;
+  /** @nullable */
+  totalSatang: number | null;
+}
+
+/**
+ * Null is not known. Without a bill, what it says of one is from the newest in kept
+ */
+export interface BillQueueEntry {
+  /** Which entry this is, with all that is in it now. It is another one when more came. It means nothing by itself */
+  ref: string;
+  /** When the first of it came. The entries are in this order */
+  since: string;
+  /**
+     * Null: nothing was recorded, and nothing left the stock
+     * @nullable
+     */
+  billId: number | null;
+  /** @nullable */
+  no: string | null;
+  /**
+     * By the clock of the device
+     * @nullable
+     */
+  soldAt: string | null;
+  /** By the clock of the server */
+  receivedAt: string;
+  deviceId: number;
+  deviceName: string;
+  /**
+     * As the device said
+     * @nullable
+     */
+  sellerId: number | null;
+  /**
+     * Null also when nobody with this number ever had a role in this shop
+     * @nullable
+     */
+  sellerName: string | null;
+  /**
+     * The series of the number, as the device said, such as A2. Times and numbers in order can only be compared within one
+     * @nullable
+     */
+  series: string | null;
+  /**
+     * What the device says that the bill comes to
+     * @nullable
+     */
+  totalSatang: number | null;
+  /**
+     * What the server made of it when it came. Null also for a bill from before the server kept this
+     * @nullable
+     */
+  serverTotalSatang: number | null;
+  /** In the order in which they were found */
+  reasons: BillQueueReason[];
+  /** Only those that a reason here is about */
+  lines: BillQueueLine[];
+  /** What came and is not the bill, the newest first */
+  kept: BillQueueKept[];
+}
+
+export interface BillQueuePage {
+  entries: BillQueueEntry[];
+  /** The page after this one. Not there: this was the last. It means nothing by itself */
+  next?: string;
+}
+
 /**
  * same: it was there already. other: this event is there with another content, and that one stays. kept: it could not be read or recorded. People get to see the last two
  */
@@ -2887,6 +3011,14 @@ export type SendBillParams = {
   series?: string;
   /** The number in order of the bill in its series: 1 for the first, and 1 more for each after it */
   seq: string;
+};
+
+export type ListBillQueueParams = {
+  /**
+   * next of the answer before
+   * @maxLength 60
+   */
+  page?: string;
 };
 
 export type GetDrugSetParams = {

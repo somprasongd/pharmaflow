@@ -170,3 +170,6 @@ const (
 	EventWrong  = "event_wrong"  // the device gave no event_id
 	Failed      = "failed"       // it could be read, and this program failed. The log has the cause
 )
+
+// OtherContent is what the queue says of sale.sale_other: the event came before, and what a Bill holds was not the same.
+const OtherContent = "other_content"

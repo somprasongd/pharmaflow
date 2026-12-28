@@ -355,6 +355,74 @@ func (q *Queries) ListChecks(ctx context.Context, arg ListChecksParams) ([]ListC
 	return items, nil
 }
 
+const listQueue = `-- name: ListQueue :many
+with found as (
+  select c.sale_id as bill, 0::bigint as sent, s.event_id::text as key, s.created_at as at from sale.sale_check c join sale.sale s on s.shop_id = c.shop_id and s.id = c.sale_id
+  where c.shop_id = $1::bigint and c.why <> all ($2::text[])
+  union all select o.sale_id, 0, s.event_id::text, o.created_at from sale.sale_other o join sale.sale s on s.shop_id = o.shop_id and s.id = o.sale_id where o.shop_id = $1::bigint
+  union all select coalesce(b.id, 0), case when b.id is null then min(t.id) over (partition by coalesce(t.event_id::text, t.id::text)) else 0 end, coalesce(t.event_id::text, t.id::text), t.created_at
+  from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = $1::bigint and t.why is not null)
+select f.bill::bigint as bill, f.sent::bigint as sent, f.key::text as key, min(f.at)::timestamptz as since, max(f.at)::timestamptz as last from found f
+where $3::bigint is null or exists (select from sale.sale s where s.shop_id = $1::bigint and s.id = f.bill and s.seller_id = $3::bigint)
+group by f.bill, f.sent, f.key
+having $4::timestamptz is null or (min(f.at), f.key) < ($4::timestamptz, $5::text)
+order by since desc, key desc limit $6::integer
+`
+
+type ListQueueParams struct {
+	Shop      int64
+	Hidden    []string
+	Seller    *int64
+	Before    pgtype.Timestamptz
+	BeforeKey string
+	Most      int32
+}
+
+type ListQueueRow struct {
+	Bill  int64
+	Sent  int64
+	Key   string
+	Since pgtype.Timestamptz
+	Last  pgtype.Timestamptz
+}
+
+// What people have to look at, one row for each bill, and for each event that is no bill yet: sent is then the first that came with it, and
+// bill is 0. since is when the first thing of it came, and key is its event. Neither changes, also when it becomes a bill, so a page goes on
+// after them whatever came meanwhile.
+// hidden: the reasons that the reader may not know of. Everything here is as if they were not there. seller: only what this person sold.
+func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQueueRow, error) {
+	rows, err := q.db.Query(ctx, listQueue,
+		arg.Shop,
+		arg.Hidden,
+		arg.Seller,
+		arg.Before,
+		arg.BeforeKey,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListQueueRow
+	for rows.Next() {
+		var i ListQueueRow
+		if err := rows.Scan(
+			&i.Bill,
+			&i.Sent,
+			&i.Key,
+			&i.Since,
+			&i.Last,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDevice = `-- name: LockDevice :exec
 select pg_advisory_xact_lock(hashtextextended('sale.device ' || $1::bigint || ' ' || $2::bigint, 0))
 `
@@ -368,6 +436,187 @@ type LockDeviceParams struct {
 func (q *Queries) LockDevice(ctx context.Context, arg LockDeviceParams) error {
 	_, err := q.db.Exec(ctx, lockDevice, arg.Shop, arg.Device)
 	return err
+}
+
+const queueBills = `-- name: QueueBills :many
+select s.id, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id, s.total, p.total as server_total,
+  coalesce((select t.series from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.device_id = s.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1), '')::text as series
+from sale.sale s left join sale.sale_priced p on p.shop_id = s.shop_id and p.sale_id = s.id and p.line_id is null
+where s.shop_id = $1::bigint and s.id = any ($2::bigint[])
+`
+
+type QueueBillsParams struct {
+	Shop  int64
+	Bills []int64
+}
+
+type QueueBillsRow struct {
+	ID          int64
+	BillNo      string
+	SoldAt      pgtype.Timestamptz
+	CreatedAt   pgtype.Timestamptz
+	DeviceID    int64
+	SellerID    *int64
+	Total       *int64
+	ServerTotal *int64
+	Series      string
+}
+
+// series: that of what recorded the bill. An empty text: it did not say one.
+func (q *Queries) QueueBills(ctx context.Context, arg QueueBillsParams) ([]QueueBillsRow, error) {
+	rows, err := q.db.Query(ctx, queueBills, arg.Shop, arg.Bills)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QueueBillsRow
+	for rows.Next() {
+		var i QueueBillsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BillNo,
+			&i.SoldAt,
+			&i.CreatedAt,
+			&i.DeviceID,
+			&i.SellerID,
+			&i.Total,
+			&i.ServerTotal,
+			&i.Series,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const queueChecks = `-- name: QueueChecks :many
+select c.sale_id, c.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount
+from sale.sale_check c left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
+where c.shop_id = $1::bigint and c.sale_id = any ($2::bigint[]) and c.why <> all ($3::text[]) order by c.id
+`
+
+type QueueChecksParams struct {
+	Shop   int64
+	Bills  []int64
+	Hidden []string
+}
+
+type QueueChecksRow struct {
+	SaleID         int64
+	Why            string
+	Position       *int32
+	PrintedName    *string
+	UnitName       *string
+	Qty            *int32
+	Total          *int64
+	Discount       *int64
+	ServerTotal    *int64
+	ServerDiscount *int64
+}
+
+// Each reason, with its line when it is about one.
+func (q *Queries) QueueChecks(ctx context.Context, arg QueueChecksParams) ([]QueueChecksRow, error) {
+	rows, err := q.db.Query(ctx, queueChecks, arg.Shop, arg.Bills, arg.Hidden)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QueueChecksRow
+	for rows.Next() {
+		var i QueueChecksRow
+		if err := rows.Scan(
+			&i.SaleID,
+			&i.Why,
+			&i.Position,
+			&i.PrintedName,
+			&i.UnitName,
+			&i.Qty,
+			&i.Total,
+			&i.Discount,
+			&i.ServerTotal,
+			&i.ServerDiscount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const queueKept = `-- name: QueueKept :many
+with kept as (
+  select coalesce(b.id, 0) as bill, case when b.id is null then coalesce((select min(f.id) from sale.sale_sent f where f.shop_id = t.shop_id and f.event_id = t.event_id and f.why is not null), t.id) else 0 end as sent,
+    case when exists (select from sale.sale_other o where o.shop_id = t.shop_id and o.sale_id = b.id and o.device_id = t.device_id and o.created_at = t.created_at) then 'other_content' else t.why end as why,
+    t.created_at, t.device_id, coalesce(t.series, '') as series, t.device_seq, t.body
+  from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = $1::bigint and t.why <> 'unknown_fields'
+  union all select o.sale_id, 0, 'other_content', o.created_at, o.device_id, '', null, convert_to(o.content::text, 'UTF8') from sale.sale_other o join sale.sale b on b.shop_id = o.shop_id and b.id = o.sale_id
+  where o.shop_id = $1::bigint and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why = 'other_fields'))
+select k.bill::bigint as bill, k.sent::bigint as sent, k.why::text as why, k.created_at, k.device_id, k.series::text as series, k.device_seq, octet_length(k.body)::bigint as bytes,
+  case when octet_length(k.body) <= $2::integer then k.body end::bytea as body
+from kept k where k.bill = any ($3::bigint[]) or k.sent = any ($4::bigint[]) order by k.created_at desc, k.bill, k.sent
+`
+
+type QueueKeptParams struct {
+	Shop     int64
+	MostRead int32
+	Bills    []int64
+	Sents    []int64
+}
+
+type QueueKeptRow struct {
+	Bill      int64
+	Sent      int64
+	Why       string
+	CreatedAt pgtype.Timestamptz
+	DeviceID  int64
+	Series    string
+	DeviceSeq *int64
+	Bytes     int64
+	Body      []byte
+}
+
+// What came and is not the bill, the newest first, under the bill or sent of ListQueue. What differs in fields that a Bill has and in others is in both
+// tables from one transaction, and here once. body: only up to most_read bytes.
+func (q *Queries) QueueKept(ctx context.Context, arg QueueKeptParams) ([]QueueKeptRow, error) {
+	rows, err := q.db.Query(ctx, queueKept,
+		arg.Shop,
+		arg.MostRead,
+		arg.Bills,
+		arg.Sents,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []QueueKeptRow
+	for rows.Next() {
+		var i QueueKeptRow
+		if err := rows.Scan(
+			&i.Bill,
+			&i.Sent,
+			&i.Why,
+			&i.CreatedAt,
+			&i.DeviceID,
+			&i.Series,
+			&i.DeviceSeq,
+			&i.Bytes,
+			&i.Body,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const roomForSeries = `-- name: RoomForSeries :one
