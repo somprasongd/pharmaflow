@@ -8,6 +8,7 @@ import { askedGate } from './asked'
 import { kindGate, notForSale } from './kind'
 import { drugGates } from './drugs'
 import { lawGates } from './law'
+import { limitGate } from './limit'
 import { costGate, discountGate, toldOf } from './money'
 import { namesGate } from './names'
 import { notBuiltGates } from './not-built'
@@ -44,7 +45,7 @@ export function checkSale(bill: SaleBill, facts: SaleFacts): CheckedSale {
   const told = toldOf(toPrice, priced)
   const toTake = lines.map(({ productId, quantity, baseUnits, picked }) => ({ productId, quantity: isWhole(quantity, 1) && isWhole(baseUnits, 1) ? quantity * baseUnits : NaN, picked }))
   const taken = takeLots({ today, lots, lines: toTake })
-  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...drugGates(bill, facts), ...lawGates(bill, facts), ...askedGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told, facts), ...notBuiltGates(bill, facts)]
+  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...drugGates(bill, facts), ...lawGates(bill, facts), ...limitGate(bill, facts), ...askedGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told, facts), ...notBuiltGates(bill, facts)]
     .toSorted((a, b) => (a.gate ?? 0) - (b.gate ?? 0))
   const outcome = (['blocked', 'unknown', 'warning'] as const).find((o) => findings.some((f) => f.outcome === o)) ?? 'nothing_found'
   return { outcome, findings, priced, taken, seal: sealOf(bill, facts, priced, taken, findings) }

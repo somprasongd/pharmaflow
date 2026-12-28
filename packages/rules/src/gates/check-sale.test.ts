@@ -39,9 +39,9 @@ function casesOf(raw: unknown) {
     return { staff: { id: i + 1, mayDispense: dispense, mayExceedDiscount: exceed }, posts: post ? [{ staffId: i + 1, type, startsOn: inDays(from), endsOn: inDays(to), notifiedOn: inDays(notified) }] : [] }
   })
   const goods = Object.values(all.products as Raw).map((p, i) => {
-    const { kind, class: legalClass, waits = false, likeDrug = false, stock = 100, expired = 0, held = 0, cost, pack = 1, noDay = 0, badDay = 0, noPrice = false, ingredient = null, has, known: says, topic = {} } =
-      known(p, ['kind', 'class'], ['waits', 'likeDrug', 'stock', 'expired', 'held', 'cost', 'pack', 'noDay', 'badDay', 'noPrice', 'ingredient', 'has', 'known', 'topic'])
-    const asSold = { kind, legalClass, needsPharmacist: waits, namedLikeDrug: likeDrug, isInfantFormula: false, hasIngredient: ingredient, isForSale: true } as ProductToSell
+    const { kind, class: legalClass, waits = false, likeDrug = false, stock = 100, expired = 0, held = 0, cost, pack = 1, noDay = 0, badDay = 0, noPrice = false, ingredient = null, has, known: says, topic = {}, form = null, unit = null, ml = null } =
+      known(p, ['kind', 'class'], ['waits', 'likeDrug', 'stock', 'expired', 'held', 'cost', 'pack', 'noDay', 'badDay', 'noPrice', 'ingredient', 'has', 'known', 'topic', 'form', 'unit', 'ml'])
+    const asSold = { kind, legalClass, needsPharmacist: waits, namedLikeDrug: likeDrug, isInfantFormula: false, hasIngredient: ingredient, isForSale: true, dosageForm: form, baseUnit: unit, bottleMl: ml } as ProductToSell
     const isKnown = says ?? (ingredient === false ? 'none' : mayHaveIngredient(asSold) ? 'complete' : 'unknown')
     oneOf(['complete', 'partial', 'unknown', 'none', 'not_here'], isKnown)
     const { warned = [], drafts = [], gaps = [] } = known(topic, [], ['warned', 'drafts', 'gaps'])
@@ -93,7 +93,7 @@ function casesOf(raw: unknown) {
 
 /** The words of the file. */
 function said({ outcome, findings }: CheckedSale): string[] {
-  const told = findings.filter((f) => f.because !== 'not_built').map((f) => `${f.gate} ${f.outcome} ${f.because}${f.lines.length ? `, line ${f.lines.map((l) => l + 1).join(' ')}` : ''}${f.by ? `, by ${f.by}` : ''}${(f.gaps ?? []).map((g) => `, ${g.topic} ${g.why}`).join('')}${f.ingredient ? `, ingredient ${f.ingredient.id}` : ''}`)
+  const told = findings.filter((f) => f.because !== 'not_built').map((f) => `${f.gate} ${f.outcome} ${f.because}${f.lines.length ? `, line ${f.lines.map((l) => l + 1).join(' ')}` : ''}${f.by ? `, by ${f.by}` : ''}${(f.gaps ?? []).map((g) => `, ${g.topic} ${g.why}`).join('')}${f.ingredient ? `, ingredient ${f.ingredient.id}` : ''}${f.limit ? `, ${f.limit.of} ${f.limit.count} of ${f.limit.most}${f.limit.liquid ? `, ${f.limit.liquid.ml} ml of ${f.limit.liquid.mostMl}` : ''}` : ''}`)
   for (const isTold of [false, true]) {
     const runs: number[][] = []
     for (const { gate } of findings.filter((f) => f.because === 'not_built' && !f.by === isTold)) if (runs.at(-1)?.at(-1) === gate! - 1) runs.at(-1)!.push(gate!); else runs.push([gate!])
@@ -134,7 +134,7 @@ test('POS-02/S26 the worst thing found is the outcome', () => {
 
 test('POS-02/S27 what has no rule yet cannot be skipped, and a bill on credit has one too', () => {
   const findings = whatStops(danger.bill, danger.facts, [])
-  expect(findings.map((f) => f.gate)).toEqual([6, 7, 8, 26])
+  expect(findings.map((f) => f.gate)).toEqual([6, 7, 8])
   for (const f of findings) expect(f).toMatchObject({ outcome: 'unknown', because: 'not_built', by: 'nobody', lines: [0] })
   for (const isOnCredit of [true, undefined]) expect(said(checkSale(plain.bill, { ...plain.facts, isOnCredit }))).toEqual(['not built 13'])
 })
@@ -330,7 +330,7 @@ describe('POS-02/S35 POS-02/S36 approvals', () => {
     const noTotal = line({ prices: [], overrideSatang: null }, 1)
     expect(stops(noTotal, [{ seal: checkSale(noTotal, facts).seal, staffId: pharmacist, gates: [4, 15] }]), 'there is no amount to approve').toEqual([15])
     for (const wrong of [null, {}, [null], [{ ...approval, gates: undefined }], [{ ...approval, seal: null }]]) expect(stops(bill, wrong)).toEqual([4, 15])
-    expect(whatStops(bill, facts, [{ ...approval, gates: Array.from({ length: 28 }, (_, i) => i) }]).map((f) => f.gate), 'nobody skips what is not built').toEqual([6, 7, 8, 26])
+    expect(whatStops(bill, facts, [{ ...approval, gates: Array.from({ length: 28 }, (_, i) => i) }]).map((f) => f.gate), 'nobody skips what is not built').toEqual([6, 7, 8])
     const closed = { ...several.facts, onDuty: [pharmacist] }
     expect(stops(several.bill, [{ seal: checkSale(several.bill, closed).seal, staffId: pharmacist, gates: [1, 2, 4, 15] }], closed)).toEqual([2])
   })
@@ -556,7 +556,7 @@ test('POS-02/S100 what the law asks for and what has no rules stops as before, w
     const all = Array.from({ length: 28 }, (_, i) => i)
     return whatStops(one, of, [assistant, pharmacist].map((staffId) => ({ seal: checkSale(one, of).seal!, staffId, gates: all, reason: 'เหตุผลสมมติ' }))).map((f) => f.gate)
   }
-  const unbuilt = [6, 7, 8, 13, 26]
+  const unbuilt = [6, 7, 8, 13]
   expect(gates({})).toEqual([5, ...unbuilt])
   expect(gates({ onDuty: [] })).toEqual([3, 4, 5, ...unbuilt])
   expect(gates({}, { kind: null, legalClass: null })).toEqual([2, ...unbuilt])
@@ -577,7 +577,7 @@ test('POS-05/S4 a name of nothing but spaces is none, and a missing one never st
     expect(checkSale(bill, danger.facts).findings.filter((f) => f.gate === 9)).toEqual(['no_receiver', 'no_buyer'].map((because) => ({ gate: 9, outcome: 'warning', because, by: null, lines: [0] })))
     expect(whatStops(bill, danger.facts, []).every((f) => f.because === 'not_built')).toBe(true)
   }
-  expect(whatStops(danger.bill, danger.facts, []).map((f) => f.gate)).toContain(26)
+  expect(whatStops(danger.bill, danger.facts, []).map((f) => f.gate)).toContain(8)
 })
 
 test('POS-05/S5 whatever somebody answers after an approval needs another one', () => {

@@ -2,9 +2,11 @@ import { expect, test } from 'vitest'
 import { checkSale, isToSee, nothingAsked, whatStops, type DrugFacts, type SaleBill, type SaleFacts } from '../index'
 
 const [tramadol, warfarin, other] = [{ id: 752, nameEn: 'Tramadol', isGroup: false }, { id: 788, nameEn: 'Warfarin', isGroup: false }, { id: 5, nameEn: 'Tramadol-like (made up)', isGroup: false }]
+/** That a device has to have too, or nobody can tell whether one of them is in a drug (POS-07/S16). */
+const limited = Object.entries({ 95: 'Brompheniramine', 155: 'Chlorpheniramine', 203: 'Cyproheptadine', 221: 'Dextromethorphan', 238: 'Dimenhydrinate', 242: 'Diphenhydramine', 252: 'Doxylamine', 355: 'Hydroxyzine', 605: 'Promethazine', 764: 'Triprolidine' }).map(([id, nameEn]) => ({ id: Number(id), nameEn, isGroup: false }))
 const [assistant, pharmacist] = [1, 2]
 type In = ReturnType<DrugFacts['inProduct']>
-const register = (more: Record<number, typeof tramadol | null> = {}) => (id: number) => (id in more ? more[id]! : [tramadol, warfarin, other].find((i) => i.id === id) ?? null)
+const register = (more: Record<number, typeof tramadol | null> = {}) => (id: number) => (id in more ? more[id]! : [tramadol, warfarin, other, ...limited].find((i) => i.id === id) ?? null)
 const known = (is: string, ...ingredients: typeof tramadol[]): In => ({ known: is, ingredients, isConfirmed: true })
 
 /** One line of one drug, and what the gates of the law say of it. */

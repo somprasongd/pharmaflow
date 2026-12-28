@@ -1,4 +1,4 @@
-import { isToSee, type Ask, type Finding, type Gap, type NoDiscount, type Topic } from '@pharmaflow/rules'
+import { isToSee, type Ask, type Finding, type Gap, type NoDiscount, type OverLimit, type Topic } from '@pharmaflow/rules'
 import { askWords } from './sale-words'
 
 // What the gates before payment say, in the words of docs/design/02-flows-rules.md section 1. gate-panel.test.tsx fails when
@@ -87,7 +87,13 @@ export const reasons: Record<string, Words> = {
   no_prescription: ['ยาควบคุมพิเศษต้องมีใบสั่งยา และโปรแกรมยังรับใบสั่งยาไม่ได้', 'เอายานี้ออกจากบิล'],
   tramadol_not_sold: ['ร้านนี้ตั้งไว้ว่าไม่ขายทรามาดอล', 'เอายานี้ออกจากบิล'],
   tramadol_not_ready: ['เครื่องนี้ยังขายยาที่มีทรามาดอลไม่ได้', 'เอายานี้ออกจากบิล'],
-  tramadol_unknown: ['ตรวจไม่ได้ว่ายานี้มีทรามาดอลหรือวาร์ฟารินหรือไม่', 'ให้เภสัชกรดูตัวยาบนกล่อง ถ้ามี ให้เอายานี้ออกจากบิล'],
+  tramadol_unknown: ['ตรวจไม่ได้ว่ายานี้มีทรามาดอล วาร์ฟาริน หรือตัวยาที่จำกัดจำนวนหรือไม่', 'ให้เภสัชกรดูตัวยาบนกล่อง ถ้ามีเดกซ์โตรเมธอร์แฟนหรือเป็นยาน้ำแก้แพ้ ให้เติมตัวยาในรายการสินค้าก่อนขาย ถ้ามีทรามาดอลหรือวาร์ฟาริน ให้เอายานี้ออกจากบิล'],
+  over_limit: ['เกินจำนวนที่กฎหมายให้ขายต่อคนต่อครั้ง', 'ลดจำนวนในตะกร้าตามที่บอก'],
+  limit_form_unknown: ['ยานี้มีตัวยาที่กฎหมายจำกัดจำนวน แต่ไม่ทราบรูปแบบยา จึงนับไม่ได้', 'ให้เภสัชกรเติมรูปแบบยาในรายการสินค้า หรือเอายานี้ออกจากบิล', true],
+  limit_unit_unknown: ['กฎหมายจำกัดจำนวนเม็ดของยานี้ แต่หน่วยฐานไม่ใช่เม็ดหรือแคปซูล จึงนับไม่ได้', 'ให้เภสัชกรแก้หน่วยฐานในรายการสินค้าเป็นเม็ดหรือแคปซูล ถ้าแก้ไม่ได้ให้เพิ่มเป็นสินค้าใหม่ หรือเอายานี้ออกจากบิล', true],
+  limit_form_uncountable: ['ยานี้มีตัวยาที่กฎหมายจำกัดจำนวน แต่เครื่องนี้ยังนับยารูปแบบนี้ไม่ได้', 'เอายานี้ออกจากบิล'],
+  limit_liquid_uncountable: ['กฎหมายจำกัดจำนวนขวดและมิลลิลิตรของยาน้ำนี้ แต่เครื่องนี้ยังนับยาน้ำกลุ่มนี้ไม่ได้', 'เอายานี้ออกจากบิล'],
+  limit_earlier_unchecked: ['ยังไม่ได้ดูว่าซื้อยาที่จำกัดจำนวนกลุ่มนี้ไปแล้วในวันนี้หรือไม่', ''],
   not_built: ['โปรแกรมยังไม่มีกติกาของเรื่องเหล่านี้', takeOut],
 }
 
@@ -110,12 +116,21 @@ const causes: Record<Cause, Words> = {
   on_credit: [reasons.not_built![0], 'ไม่ขายบิลนี้เป็น Credit', true],
 }
 
+const limited: Record<OverLimit['of'], string> = { dextromethorphan: 'เดกซ์โตรเมธอร์แฟน', antihistamine: 'ยาแก้แพ้ในบัญชีของประกาศ' }
+/** How much there is, how much too much, and what may stay. */
+export function limitWords({ of, count, most, liquid }: OverLimit): string[] {
+  const [n, tooMany] = [(x: number) => x.toLocaleString('en-US'), Math.max(0, count - most)]
+  if (!liquid) return [`ยาเม็ดหรือแคปซูลที่มี${limited[of]}: รวม ${n(count)} เม็ด เกิน ${n(tooMany)} เม็ด`, `ลดให้เหลือรวมไม่เกิน ${n(most)} เม็ด`]
+  const over = [...(tooMany ? [`${n(tooMany)} ขวด`] : []), ...(liquid.ml > liquid.mostMl ? [`${n(liquid.ml - liquid.mostMl)} มล.`] : [])]
+  return [`ยาน้ำที่มี${limited[of]}: รวม ${n(count)} ขวด ${n(liquid.ml)} มล. เกิน ${over.join(' และ ')}`, `ลดให้เหลือไม่เกิน ${n(most)} ขวด และรวมไม่เกิน ${n(liquid.mostMl)} มล.`]
+}
+
 /** What a gate is about, for those that the program does not check yet. */
 export const topics: Record<number, string> = {
   6: 'ยาที่แพ้', 7: 'คู่ยาห้ามใช้ร่วม', 8: 'คำเตือนเรื่องยาระดับอื่น', 13: 'วงเงิน Credit',
   16: 'ทรามาดอล: เลขบัตร อายุ และจำนวนในใบสั่ง', 17: 'ทรามาดอล: อายุผู้ซื้อ', 18: 'ทรามาดอลสูตรผสม: จำนวนต่อครั้งการรักษา', 19: 'ทรามาดอลสูตรเดี่ยว: จำนวนเทียบกับใบสั่ง',
   20: 'ทรามาดอล: ลูกค้าเป็นคลินิกหรือร้านอื่น', 21: 'ทรามาดอลสูตรเดี่ยว: เกิน 20 เม็ดตามใบสั่ง', 22: 'ทรามาดอล: คนเดียวกันซื้อใน 7 วันที่ผ่านมา', 23: 'ทรามาดอล: หน่วยหนึ่งมีกี่เม็ด',
-  24: 'INR และอาการของคนใช้วาร์ฟาริน', 26: 'ยาอันตรายที่จำกัดจำนวนต่อคนต่อครั้ง', 27: 'ทรามาดอลสูตรเดี่ยว: วิชาชีพของผู้สั่ง',
+  24: 'INR และอาการของคนใช้วาร์ฟาริน', 27: 'ทรามาดอลสูตรเดี่ยว: วิชาชีพของผู้สั่ง',
 }
 
 export const topicsAsked: Record<Topic, string> = { age: 'อายุ', allergies: 'แพ้ยา', conditions: 'โรคหรือภาวะ', g6pd: 'พร่อง G6PD', pregnancy: 'ตั้งครรภ์', breastfeeding: 'ให้นม', medicines: 'ยาที่กินอยู่' }

@@ -267,7 +267,7 @@ export const unitOf = (seen: Pick<Seen, 'units'>, { unitId }: Pick<CartLine, 'un
 // Only these fields get into the cart and out of it, so a cost beside them in the data of the device does not. A new field
 // of the rules does not compile until it is here.
 const namesOf = <T>(all: Record<keyof T, true>) => Object.keys(all) as (keyof T)[]
-export const productFields = namesOf<ProductToSell>({ kind: true, needsPharmacist: true, namedLikeDrug: true, isInfantFormula: true, legalClass: true, hasIngredient: true, isForSale: true })
+export const productFields = namesOf<ProductToSell>({ kind: true, needsPharmacist: true, namedLikeDrug: true, isInfantFormula: true, legalClass: true, hasIngredient: true, isForSale: true, dosageForm: true, baseUnit: true, bottleMl: true })
 const priceFields = namesOf<ShopPrice>({ kind: true, minQty: true, satang: true, isTotal: true, isCancelled: true, startsAt: true })
 export const unitFields = namesOf<UnitForSale>({ id: true, name: true, factor: true, retiredAt: true, prices: true })
 const lotFields = namesOf<LotInShop>({ id: true, productId: true, expiresOn: true, sellable: true, quarantined: true, toDestroy: true })

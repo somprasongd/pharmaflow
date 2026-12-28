@@ -23,13 +23,15 @@ export const isSame = (a: Till | undefined | null, b: Till | undefined | null) =
 export const tillIn = (x: unknown): Till | null => (isObject(x) && isWhole(x.shopId, 1) && isWhole(x.deviceId, 1) ? { shopId: x.shopId, deviceId: x.deviceId } : null)
 
 export interface UnitInShop extends SaleUnit, UnitForSale {}
+/** What the gate for limited quantities counts with. onDay finds it. */
+type OfTheCount = 'dosageForm' | 'baseUnit' | 'bottleMl'
 /** Also one that this shop does not sell, so that a scan can say why. That one needs no prices and no lots. */
 export interface ProductInShop extends Omit<SaleProduct, 'product' | 'stock' | 'units' | 'cannotSellBecause'> {
   /** As a newer server says it, this and the kind may be ones that this page does not know. Then onDay says needs_update, and whether it is for sale. */
   cannotSellBecause: readonly string[]
   /** Of this and its lots, as the server gave it. It goes back as it is, to ask what changed (POST /api/sale-set/changes). */
   fingerprint: string
-  product: Omit<ProductToSell, 'isForSale' | 'kind'> & { kind: string | null }
+  product: Omit<ProductToSell, 'isForSale' | 'kind' | OfTheCount> & { kind: string | null }
   units: readonly UnitInShop[]
 }
 export interface PayChannel {
@@ -204,10 +206,16 @@ export function onDay({ settings, products, lots, drugs }: Pick<SaleSet, 'settin
       const why: SaleProduct['cannotSellBecause'] = [...p.cannotSellBecause.filter(isReason), ...(isKnown ? [] : ['needs_update' as const])]
       const isForSale = !why.some(isRefused)
       // The rules stop a kind that they do not know, and count it as one that may be a drug.
-      const toSell = { ...p.product, kind: p.product.kind as ProductToSell['kind'], isForSale }
+      const toSell = { ...p.product, kind: p.product.kind as ProductToSell['kind'], isForSale, dosageForm: p.dosageForm, baseUnit: baseUnitOf(p.units), bottleMl: null }
       return [[p.id, { ...p, cannotSellBecause: why, product: toSell, stock: stockOn(today, p.id, its.get(p.id) ?? (isForSale ? [] : null)), cost: null }]]
     })),
   }
+}
+
+/** What a tablet or a bottle is counted in. null: nobody can tell, as no unit or more than one name is for one of it. */
+function baseUnitOf(units: readonly UnitInShop[]) {
+  const names = new Set(units.flatMap(({ name, factor }) => (factor === 1 ? [name.trim()] : [])))
+  return names.size === 1 ? [...names][0]! : null
 }
 
 /** null: not known, as no lots are sent for what is not for sale, or as one of them is wrong. The rule of the sale says what has expired. */

@@ -298,6 +298,16 @@ test('OFF-01/S35 what can be sold goes by the day of the sale, and one that is n
   expect(stock('2026-06-16')).toEqual([{ sellable: 8, expired: 5, keptApart: 3 }, none, null])
   expect(stock('1970-01-01')).toEqual([null, null, null])
 })
+test('POS-07/S19 the rules get the form and the smallest unit of a product, and nobody guesses how much is in a bottle', () => {
+  const unit = (id: number, name: string, factor: number) => ({ ...right.units[0]!, id, name, factor, barcodes: [] })
+  const of = (dosageForm: string | null, ...units: ReturnType<typeof unit>[]) => {
+    const { dosageForm: form, baseUnit, bottleMl } = onDay(readSet(set({ products: [product(1, { dosageForm, units, tradeName: 'Madeupol 60 ml', strengthText: '15 mg/5 mL' })], lots: [] })).data!, '2026-06-15').products.get(1)!.product
+    return [form, baseUnit, bottleMl]
+  }
+  expect(of('tablet', unit(1, 'แผง', 10), unit(2, ' เม็ด ', 1))).toEqual(['tablet', 'เม็ด', null])
+  expect(of('oral_liquid', unit(1, 'ขวด', 1))).toEqual(['oral_liquid', 'ขวด', null])
+  expect([of(null, unit(1, 'แผง', 10)), of('tablet', unit(1, 'เม็ด', 1), unit(2, 'แผง', 1))]).toEqual([[null, null, null], ['tablet', null, null]])
+})
 const aroundOf = (data: ReturnType<typeof onDay>): Around => ({ ...data, at: noon, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: noon }, isShiftOpen: true, staff: [{ id: 1, mayDispense: false, mayExceedDiscount: false }], onDuty: [], posts: [], isOnCredit: false })
 test('OFF-01/S35 the same data is for the search and for the cart, and a price begins at the time of the sale', () => {
   const data = onDay(readSet(set()).data!, '2026-06-15')
