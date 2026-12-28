@@ -104,7 +104,7 @@ test('OFF-01/S144 OFF-01/S145 bills go by themselves in their order, as they wer
   await page.shows({ waiting: 0, because: null, needsPeople: false })
   await page.sell(4)
   await until(() => expect(has()).toHaveLength(4))
-  expect(server.asked).toEqual([1, 1, 2, 3, 4].map((n) => ({ event: uuid(n), seq: String(n), series: 'A' })))
+  expect(server.asked).toEqual([1, 1, 2, 3, 4].map((n) => ({ event: uuid(n), seq: String(n + 1), series: 'A' }))) // the first place is of the shift (PAY-03/S41)
   expect(server.bills.get(uuid(2))).toEqual(((await page.db.table('bills').get(uuid(2))) as { content: object }).content)
 })
 test('BIL-01/S79 a bill that waits here from before there were payments goes as it was kept', async () => {
@@ -673,7 +673,7 @@ test('OFF-01/S167 a bill tells each time which data it was sold with, also after
     said.push(`${query.get('seq')} ${query.get('epoch')} ${query.get('setAt')}`)
     return take(url, init)
   })
-  const all = ['1 a 2026-12-01T03:15:00.000Z', '2 a 2026-12-01T03:15:00.001Z', '3 null null']
+  const all = ['2 a 2026-12-01T03:15:00.000Z', '3 a 2026-12-01T03:15:00.001Z', '4 null null']
   page.start()
   await page.shows({ waiting: 0 })
   expect(said).toEqual(all)

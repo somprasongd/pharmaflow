@@ -453,6 +453,16 @@ test('OFF-01/S164 it finds out by itself that the server was restored, when nobo
   await act(settled)
   expect(asks()).toBe(1)
 })
+test('PAY-03/S59 what happened to a shift goes by itself, whatever page is shown, also when no bill is here', async () => {
+  const db = await restored()
+  await db.table('bills').clear()
+  await db.table('series').toCollection().modify({ epoch: 'before' })
+  const row = { ...file.set, id: 'made-up', shiftId: 'made-up', series: 'A', seq: 1, nth: 1, at: 1, staffId: 1, kind: 'open', amountSatang: null, text: 'made up' }
+  await db.table('shifts').add(row)
+  await open(me())
+  await pass(15_000)
+  await until(async () => { await act(async () => {}); expect(sent).toContain('/api/shift-events') })
+})
 test('OFF-01/S164 the page to sell on asks by itself, and nobody else does then', async () => {
   await restored()
   history.replaceState(null, '', '/samples.html?till=1')
