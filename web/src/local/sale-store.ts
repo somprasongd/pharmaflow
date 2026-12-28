@@ -32,8 +32,8 @@ const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Sav
 
 export function saleStore({ db, inOne, watch }: Store) {
   const [rows, products, lots] = [db.table<InfoRow | TillRow | FirstRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
-  /** Only these: a bill that was not sent is in another table. */
-  const mine = [rows, products, lots, db.table('drugs')]
+  /** Only these: a bill that was not sent is in another table. carts: what is being sold (cart-store.ts). */
+  const mine = [rows, products, lots, db.table('drugs'), db.table('carts')]
   const bills = db.table<KeptBill, string>('bills')
   const origin = originTables(db)
   const withBills = [...mine, bills, origin.server]

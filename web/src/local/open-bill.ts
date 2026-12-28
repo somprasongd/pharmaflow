@@ -1,25 +1,29 @@
 import type { KeptBill } from './bill'
 import type { Cart } from './cart'
 import { readCart } from './cart-read'
+import { cartKeeper, readKept } from './cart-store'
 import { goesWith, type Mark } from './forget'
-import type { Till } from './sale-data'
+import type { SaleSet, Till } from './sale-data'
 import { isSame } from './sale-store'
 
 // The bill that is being sold, while the page to sell on is away because the screen is locked, and whether it is being paid
-// (test/scenarios/POS-01.md, S39 and S40). It may have answers about health in it, so it is in memory alone and never in a log.
-// Issue 359 is about a browser that closes.
+// (test/scenarios/POS-01.md, S39 and S40). It may have answers about health in it, so all of it is in memory alone and never in a log.
+// cart-store.ts keeps the rest of it on this device, for when the page is closed.
 
 /** names: of its products, also of those that this device does not have any more. */
 export interface OpenBill { cart: Cart; names: ReadonlyMap<number, string> }
 /** How a payment ended. back: nothing was sold, and the bill goes on. */
 export type Paid = 'sold' | 'back'
 /** A bill that is kept, for whoever is there to see. again: it was kept before, and is not sold twice. otherwise: it was kept before with other goods,
- *  and what is in the cart is not sold. isMore: something else came into the cart while nobody knew that it was sold.
+ *  and what is in the cart is not sold. left: a page that was closed kept it, and nobody saw it. isMore: something else came into the cart while nobody knew that it was sold.
  *  isLess: something of the bill went out of the cart then. */
-export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise'; isMore: boolean; isLess: boolean }
+export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' | 'left'; isMore: boolean; isLess: boolean }
 
 /** Why a payment sold nothing, or that nobody knows, in words for whoever comes after the page to pay on went away. */
 export interface Unsaid { kind: 'block' | 'warn' | 'unknown'; title: string; text: string }
+
+/** Of what a page that was closed left. missing: the goods that did not come back. others: how many more bills wait. */
+export interface LeftOut { missing: readonly string[]; isDiscountGone: boolean; others: number }
 
 /** Made once, above the lock. There is one page to sell on at a device, so there is one bill. */
 export function openBills() {
@@ -36,12 +40,51 @@ export function openBills() {
   let unsaid: (Unsaid & { id: string }) | null = null
   const watchers = new Set<() => void>()
   const tell = () => { for (const watcher of watchers) watcher() }
+  const disk = cartKeeper(tell)
+  /** For which shop and device it was asked what a closed page left. Until then nothing is kept on the device. */
+  let brought: { till: Till; isDone: boolean; done: Promise<void> } | null = null
+  let leftOut: LeftOut | null = null
+  /** How often data went from this browser. */
+  let forgets = 0
   const left = ({ cart: { id, lines } }: OpenBill) => ({ lines: lines.length, isUnsure: unsure.has(id) || paying?.id === id })
   const stateOf = (id: string) => (sold.has(id) ? 'sold' : paying?.id === id ? 'paying' : null)
   /** What is not over yet. Until then the page is not loaded again. */
   const now = () => (last ? 'sold' : paying ? 'paying' : its ? 'open' : null)
-  return {
+  async function bringBack(set: Pick<SaleSet, 'shopId' | 'deviceId' | 'products'>, words: Record<'unsold' | 'unsure', Unsaid>) {
+    // What this page has itself comes first.
+    if (now()) return
+    const [{ shopId, deviceId }, before] = [set, forgets]
+    const { sold: was, open, others } = await disk.open({ shopId, deviceId })
+    if (before !== forgets || now()) return
+    if (was) {
+      const { open: then } = readKept(was.row, null)
+      its = then && { shopId, deviceId, ...then }
+      bills.tellSold(was.bill, 'left')
+      sold.add(was.bill.id)
+      its = null
+    }
+    const back = open && readKept(open.row, set.products)
+    if (back?.open) {
+      its = { shopId, deviceId, ...back.open }
+      unsaid = { id: its.cart.id, ...words[open!.isUnsure ? 'unsure' : 'unsold'] }
+    }
+    if (back?.missing.length || back?.isDiscountGone || others) leftOut = { missing: back?.missing ?? [], isDiscountGone: !!back?.isDiscountGone, others }
+  }
+  const bills = {
     now,
+    /** Whether something is lost when this page is closed now. What is kept on the device comes back. */
+    wouldGo: () => (last !== null && !disk.has(last.bill.id)) || (its !== null && !disk.isKept(its.cart)),
+    whyNotKept: disk.trouble,
+    /** What a page that was closed left comes here. Once for a shop and a device, before the page to sell on begins a bill. words: of the bill that comes back. */
+    bringBack(set: Parameters<typeof bringBack>[0], words: Parameters<typeof bringBack>[1]) {
+      if (brought && isSame(brought.till, set)) return brought.done
+      const mine = { till: { shopId: set.shopId, deviceId: set.deviceId }, isDone: false, done: Promise.resolve() }
+      brought = mine
+      return (mine.done = bringBack(set, words).finally(() => { mine.isDone = true; tell() }))
+    },
+    isBrought: (till: Till) => !!brought?.isDone && isSame(brought.till, till),
+    leftOut: () => leftOut,
+    seeLeftOut() { leftOut = null; tell() },
     /** With nothing in it there is no bill to go on with. Returns how many lines went with the bill of another shop or device.
      *  isUnsure: the same for whether nobody knows that those were not sold. */
     keep({ shopId, deviceId }: Till, { cart, names }: OpenBill) {
@@ -51,6 +94,7 @@ export function openBills() {
       const { lines, isUnsure } = its && !isSame(its, { shopId, deviceId }) ? left(its) : lost
       its = cart.lines.length && !sold.has(cart.id) && !forgotten.has(cart.id) ? { shopId, deviceId, cart, names } : null
       lost = none
+      if (brought && !sold.has(cart.id) && !forgotten.has(cart.id)) disk.keep({ shopId, deviceId }, { cart, names })
       if (now() !== before) tell()
       return { lines, isUnsure }
     },
@@ -60,9 +104,11 @@ export function openBills() {
       const { cart, wrong } = readCart(its.cart)
       return cart ? { cart, names: its.names } : { wrong }
     },
-    clear() { its = null; lost = none; tell() },
+    clear() { its = null; lost = none; disk.drop(); tell() },
     /** The data of a device goes from this browser (forget.ts), and with it what is here of that device. */
     forget(mark: Mark) {
+      forgets++
+      if (brought && goesWith(mark, brought.till)) leftOut = null
       if (!mark.but) lost = none
       if (its && goesWith(mark, its)) {
         forgotten.add(its.cart.id)
@@ -116,9 +162,10 @@ export function openBills() {
       tell()
     },
     justSold: () => last,
-    see() { last = null; tell() },
+    see() { if (last) disk.drop(last.bill.id); last = null; tell() },
     stateOf,
     watch(watcher: () => void) { watchers.add(watcher); return () => { watchers.delete(watcher) } },
   }
+  return bills
 }
 export type OpenBills = ReturnType<typeof openBills>

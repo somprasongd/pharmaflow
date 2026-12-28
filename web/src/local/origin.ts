@@ -29,10 +29,11 @@ export const noteOut = (tables: Tables) =>
 
 /** Not when either is not known, as of what was kept before there were these numbers. */
 const isOtherOf = (a: string | undefined, b: string | undefined) => a !== undefined && b !== undefined && a !== b
+type Kept = Pick<KeptBill, 'shopId' | 'deviceId' | 'installation' | 'deviceAddedAt'>
 /** Somebody installed the program anew since this bill. It is of no use there, and is never sent to it. */
-export const isOfOther = (bill: KeptBill, from: OriginRow | undefined) => isOtherOf(bill.installation, from?.installation)
+export const isOfOther = (bill: Kept, from: OriginRow | undefined) => isOtherOf(bill.installation, from?.installation)
 /** Whether a bill with the deviceId of now is of the very device. After a restore another one may have got that number. */
-export const isOfDevice = (bill: KeptBill, from: OriginRow | undefined) =>
+export const isOfDevice = (bill: Kept, from: OriginRow | undefined) =>
   !isSame(from as Till, bill) || bill.deviceAddedAt === undefined || from?.deviceAddedAt === undefined || bill.deviceAddedAt === from.deviceAddedAt
 
 /** In the transaction that keeps a set, which says where it is from. before: the epoch of the set that was here. outs: how many there were when

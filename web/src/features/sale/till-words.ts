@@ -1,5 +1,7 @@
 import { isOnServer, type Queue } from '@/local/bill-store'
+import type { CartTrouble } from '@/local/cart-store'
 import type { saleClock } from '@/local/clock'
+import type { LeftOut } from '@/local/open-bill'
 import type { Held } from '@/local/sale-pull'
 import type { Numbers } from '@/local/series-pull'
 import { formatDateTime } from '@/ui/dates'
@@ -92,6 +94,23 @@ export function notesOf(held: Held, clock: Pick<ReturnType<typeof saleClock>, 'o
   if (moved !== null && off?.is !== 'unsure' && !(off && isNow)) warn('นาฬิกาของเครื่องนี้เปลี่ยนไประหว่างเปิดหน้านี้', `${moved > 0 ? 'เดินหน้า' : 'ถอย'}ไปราว ${howLong(Math.abs(moved))} อาจมีคนตั้งเวลา หรือเครื่องพักไป ตอนนี้โปรแกรมใช้เวลา ${timeOf(clock.peek())} ดูของหมดอายุและราคา ถ้าไม่ตรงกับนาฬิกาจริง อย่าเพิ่งขาย ให้ต่อกับเซิร์ฟเวอร์ก่อน`)
   if (back !== null) warn('เวลาของเซิร์ฟเวอร์ถอยหลัง', `ถอยไป ${howLong(back)} จากที่เคยบอก ให้เจ้าของดูวันและเวลาของเครื่องเซิร์ฟเวอร์ก่อน แล้วจึงดูของเครื่องนี้`)
   return all
+}
+
+/** What is in the cart is on this page alone. An old page says already that it cannot sell. */
+export function cartNote(trouble: CartTrouble | null, isStopped: boolean): Told[] {
+  if (!trouble || trouble === 'newer_page') return []
+  if (trouble === 'other_tab') return [{ kind: 'warn', title: 'บิลนี้เปิดอยู่ที่อีกแท็บ', text: 'ขายที่แท็บเดียว ที่แก้ในแท็บนี้ไม่ได้เก็บไว้ในเครื่อง ปิดแท็บนี้แล้วจะหาย' }]
+  return [{ kind: 'warn', title: `เก็บตะกร้าในเครื่องไม่ได้ ${isStopped ? '' : 'ขายต่อได้ แต่'}อย่าปิดหน้านี้`, text: `ปิดหรือโหลดหน้านี้ใหม่แล้วของในตะกร้าจะหาย · ${failures[trouble].title} ${failures[trouble].text}` }]
+}
+
+/** Beside a bill that a page which was closed left. */
+export const broughtBack = {
+  unsold: { kind: 'warn', title: 'บิลนี้ค้างจากก่อนปิดหน้า ยังไม่ได้ขาย', text: 'คิดราคาใหม่แล้ว ถ้ารับเงินจากลูกค้าไปแล้ว ให้กดรับเงินที่บิลนี้ · การซักประวัติและการยืนยันก่อนหน้านี้ต้องทำใหม่' },
+  unsure: { kind: 'unknown', title: 'บิลนี้ค้างจากก่อนปิดหน้า ไม่รู้ว่าขายแล้วหรือยัง', text: 'บิลที่เก็บไว้ในเครื่องอ่านไม่ได้ ดูก่อนว่ารับเงินจากลูกค้าหรือยัง และแจ้งเจ้าของร้าน' },
+} as const
+export function leftOutWords({ missing, isDiscountGone, others }: LeftOut) {
+  const title = missing.length ? `ของ ${missing.length.toLocaleString('en-US')} รายการในบิลที่ค้างไว้กลับมาไม่ได้` : isDiscountGone ? 'ส่วนลดของบิลที่ค้างไว้กลับมาไม่ได้' : 'มีบิลค้างจากแท็บที่ปิดไปอีก'
+  return { title, text: [missing.length && `${missing.join(', ')} · ดูของในมือแล้วใส่ใหม่`, isDiscountGone && 'ส่วนลดท้ายบิลถูกเอาออก', others && `ยังมีบิลค้างอีก ${others.toLocaleString('en-US')} ใบ เปิดหน้าขายอีกแท็บเพื่อขายต่อ`].filter(Boolean).join(' · ') }
 }
 
 /** Why no bill can be paid here now, though there is a set to sell from, and what to do. null: it can. isOut: see Queue. It asks again by itself. */
