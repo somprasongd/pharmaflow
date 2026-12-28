@@ -1,14 +1,14 @@
 // Tests of which review results make merge accepts after main moved. See test/scenarios/merge.md.
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { touches } from './merge.mjs'
-import { ready, stopped } from './merge-repo.mjs'
+import { related, touches } from './merge.mjs'
+import { passed, ready, stopped } from './merge-repo.mjs'
 import { wrongIn } from './report.mjs'
-import { closing, review } from './review.mjs'
+import { closing, reportOf, review, writeBrief } from './review.mjs'
 import { root } from './run.mjs'
 
 const byHand = (w, ...options) => {
@@ -95,6 +95,105 @@ test('merge/S5 what main may change without another review', async (t) => {
   // More names than fit in one command of Windows.
   assert.ok(!since('true', 'echo', Array.from({ length: 60 }, (_, i) => `internal/modules/${'long'.repeat(10)}${i}/a/b/c.go`)))
   assert.ok(!since('true', 'go test ./cmd/...', ['db/migrations/00005_sale_lines.sql']))
+})
+
+test('merge/S22 what main changed that needs another look, and the order for only that', async (t) => {
+  const w = await ready(t)
+  const confirmations = () => readdirSync(join(w.root, '.verify')).filter((f) => f.includes('.confirm-'))
+  w.onMain({ 'web/src/a.mjs': "run('internal/modules/sale/sale.go')\n", 'web/src/$(touch made).mjs': "run('sale.go')\n", 'web/src/b.mjs': 'nothing()\n' })
+  const pair = 'web/src/a.mjs ↔ internal/modules/sale/sale.go · ไฟล์ของ main เอ่ยชื่อไฟล์หรือแพ็กเกจที่งานนี้แก้'
+  await stopped(w, (e) => e.message.includes(`- ${pair}\n`) && !/b\.mjs/.test(e.message) && /ไม่ต้องรัน make review/.test(e.message))
+  const work = review(w.root)
+  assert.deepEqual(confirmations().sort(), work.reviewers.map((who) => `${work.tree}.confirm-${who}.md`).sort())
+  for (const who of work.reviewers) {
+    const order = readFileSync(join(w.root, `.verify/${work.tree}.confirm-${who}.md`), 'utf8')
+    for (const part of [`- ${pair}\n`, 'โค้ดของงานนี้ไม่เปลี่ยน', `${who}: ${work.root}/${reportOf(work, who)}\n`, `\`${closing(who)}\``]) assert.ok(order.includes(part), `${part} is not in\n${order}`)
+    const command = /^ที่ main เปลี่ยน [^:]*: (.+)$/m.exec(order)[1]
+    assert.ok(!command.includes('touch') && /ต้องเปิดดูเอง[^\n]*touch made/.test(order), order)
+    assert.deepEqual(execSync(command, { cwd: tmpdir(), encoding: 'utf8' }).match(/^\+\+\+ .*$/gm), ['+++ b/web/src/a.mjs'])
+  }
+  // Without the new reports it stays stopped, and one is not enough.
+  await stopped(w, /ยังไม่มีผล/)
+  const write = (who) => w.write(reportOf(work, who), `${passed}${closing(who)}\n`)
+  write(work.reviewers[0])
+  await stopped(w, (e) => e.message.includes(work.reviewers[1]) && !e.message.includes(`${work.reviewers[0]}: `))
+  write(work.reviewers[1])
+  await w.merge()
+
+  // A change of the job itself is for a whole review.
+  const c = await ready(t)
+  c.write('internal/modules/sale/sale.go', 'package sale\n\nconst A = 1\n')
+  c.commit('more')
+  await c.verify()
+  await stopped(c, (e) => /ให้รัน make review/.test(e.message) && !/↔/.test(e.message))
+  assert.ok(!readdirSync(join(c.root, '.verify')).some((f) => f.includes('.confirm-')))
+})
+
+test('merge/S22 the short order is only for a job that says the same is done as the reviewers were told', async (t) => {
+  const pr = (w, ...done) => w.write('.verify/pr.md', `Add sale\n\n${done.map((d) => `- [x] ${d}\n`).join('')}`)
+  const confirmations = (w) => readdirSync(join(w.root, '.verify')).filter((f) => f.includes('.confirm-'))
+  const whole = (e) => /ให้รัน make review/.test(e.message) && /มีแต่ใน pr\.md:\n- .*คืนได้/.test(e.message) && !/ไม่ต้องรัน|↔|ใบสั่งยืนยัน/.test(e.message)
+  const told = async () => {
+    const w = await ready(t)
+    pr(w, 'ขายได้')
+    writeBrief(w.root, review(w.root))
+    w.reviewed()
+    w.onMain({ 'web/src/a.mjs': "run('internal/modules/sale/sale.go')\n" })
+    await stopped(w, /ไม่ต้องรัน make review/)
+    assert.equal(confirmations(w).length, 2)
+    return w
+  }
+  // Changed after the first stop. The order of before is gone, and asking again does not make it right.
+  const w = await told()
+  pr(w, 'ขายได้', 'คืนได้')
+  for (let i = 0; i < 2; i++) {
+    await stopped(w, whole)
+    assert.deepEqual(confirmations(w), [])
+  }
+  // As they were told, the short way is open again.
+  pr(w, 'ขายได้')
+  await stopped(w, /ไม่ต้องรัน make review/)
+
+  // Changed after one or both wrote what they found with the short order.
+  for (const count of [1, 2]) {
+    const c = await told()
+    const work = review(c.root)
+    for (const who of work.reviewers.slice(0, count)) c.write(reportOf(work, who), `${passed}${closing(who)}\n`)
+    pr(c, 'ขายได้', 'คืนได้')
+    for (let i = 0; i < 2; i++) await stopped(c, whole)
+    // Main moves once more.
+    c.onMain({ 'web/src/a.mjs': "run('internal/modules/sale/sale.go') // again\n" })
+    for (let i = 0; i < 2; i++) await stopped(c, whole)
+    assert.deepEqual(confirmations(c).filter((f) => f.startsWith(review(c.root).tree)), [])
+  }
+
+  // Nobody knows what they were told.
+  const n = await told()
+  for (const f of readdirSync(join(n.root, '.verify'))) if (f.endsWith('.review.md')) rmSync(join(n.root, '.verify', f))
+  await stopped(n, (e) => /ไม่มีใบสั่ง/.test(e.message) && /ให้รัน make review/.test(e.message) && !/ใบสั่งยืนยัน/.test(e.message))
+})
+
+test('merge/S22 each file of main is named with the files of the job it has to do with', async (t) => {
+  const w = await ready(t)
+  const put = (files) => { for (const [f, text] of Object.entries(files)) w.write(f, text); w.commit('x'); return w.git('rev-parse', 'HEAD').trim() }
+  const uses = (name) => `package x\n\nimport _ "github.com/somprasongd/pharmaflow/internal/modules/${name}"\n`
+  const changed = ['db/migrations/00005_sale_lines.sql', 'docs/a.md', 'internal/modules/sale/sale.go', 'internal/modules/user/user.go']
+  const since = put({ 'internal/modules/user/user.go': uses('stock') })
+  const base = put({
+    'docs/a.md': 'x\n', 'docs/b.md': 'sale.go\n', 'tools/a.mjs': 'x()\n', 'internal/server/server.go': uses('sale'), 'internal/modules/stock/stock.go': 'package stock\n\nconst A = 1\n',
+    'db/migrations/00006_stock_lots.sql': 'select 1;\n', 'db/migrations/00007_org_shops.sql': 'select 1;\n',
+  })
+  const found = related(w.root, { base, changed, callers: ['internal/server/server.go'] }, since)
+  const [migration, doc, sale, user] = changed
+  const of = (theirs, why) => found.filter((p) => p.theirs === theirs && p.why.includes(why)).flatMap((p) => p.ours)
+  assert.deepEqual(of('tools/a.mjs', 'ตัวด่าน'), changed)
+  assert.deepEqual(of('docs/a.md', 'ไฟล์เดียวกัน'), [doc])
+  assert.deepEqual(of('internal/server/server.go', 'เรียกใช้ของที่งานนี้แก้'), [migration, sale])
+  assert.deepEqual(of('db/migrations/00006_stock_lots.sql', 'ทั้งคู่'), [migration])
+  assert.deepEqual(of('db/migrations/00007_org_shops.sql', 'สาขาใด'), changed)
+  assert.deepEqual(of('internal/modules/stock/stock.go', 'งานนี้เรียกใช้'), [user])
+  assert.deepEqual(of('internal/server/server.go', 'เอ่ยชื่อ'), [sale])
+  assert.deepEqual(of('docs/b.md', ''), [])
 })
 
 test('merge/S2 the newest report about the same work counts', async (t) => {

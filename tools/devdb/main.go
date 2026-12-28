@@ -4,14 +4,13 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/dbaddress"
@@ -19,7 +18,7 @@ import (
 
 const (
 	setting = "PF_DEV_DATABASE_URL"
-	name    = "pharmaflow_dev"
+	name    = "pharmaflow_dev" // unless the address names another one
 )
 
 func main() {
@@ -34,8 +33,11 @@ func run(address string) error {
 		return err
 	}
 	ctx := context.Background()
-	err := dbtest.Create(ctx, address, name)
-	if pg, ok := errors.AsType[*pgconn.PgError](err); err != nil && (!ok || pg.Code != "42P04") { // it exists already
+	admin := address
+	if named(address) != "" { // it may not be there yet, and the one of PostgreSQL itself is
+		admin = in(address, "postgres")
+	}
+	if err := dbtest.Prepare(ctx, admin, databaseOf(address)); err != nil {
 		return err
 	}
 	for _, account := range []string{"pharmaflow_app", "pharmaflow_owner"} {
@@ -52,14 +54,39 @@ func run(address string) error {
 	})
 }
 
-// addressOf is an address that was checked, for another account and the database of make dev. The hosts and the
-// options stay as they are written, so the driver reads the same servers from it.
-func addressOf(address, account string) string {
+// named is the database that an address that was checked names itself, or "".
+func named(address string) string {
 	_, rest, _ := strings.Cut(address, "@") // it has one
+	rest, _, _ = strings.Cut(rest, "?")
+	_, database, _ := strings.Cut(rest, "/")
+	if plain, err := url.PathUnescape(database); err == nil {
+		database = plain
+	}
+	return strings.TrimLeft(database, "/") // as the driver does
+}
+
+// databaseOf is the database of make dev. The one of PostgreSQL itself stands in most addresses and is not for tables.
+func databaseOf(address string) string {
+	if database := named(address); database != "" && database != "postgres" {
+		return database
+	}
+	return name
+}
+
+// addressOf is an address that was checked, for another account and the database of make dev.
+func addressOf(address, account string) string {
+	_, rest, _ := strings.Cut(address, "@")
+	return in("postgres://"+account+":dev@"+rest, databaseOf(address))
+}
+
+// in is an address that was checked, for another database. The hosts and the options stay as they are written, so the
+// driver reads the same servers from it.
+func in(address, database string) string {
+	account, rest, _ := strings.Cut(address, "@")
 	rest, options, some := strings.Cut(rest, "?")
 	servers, _, _ := strings.Cut(rest, "/")
 	if some {
 		options = "?" + options
 	}
-	return "postgres://" + account + ":dev@" + servers + "/" + name + options
+	return account + "@" + servers + "/" + database + options
 }

@@ -40,6 +40,18 @@ export function database() {
   return 'postgres://postgres:dev@127.0.0.1:55432/postgres?sslmode=disable'
 }
 
+/**
+ * PostgreSQL for the tests, which make databases of their own there. One of the two settings is enough, and then Docker
+ * is left alone. from: what to tell. It never holds the address, which has a password. address() may start Docker.
+ */
+export function testDatabase() {
+  const { PF_TEST_DATABASE_URL: test, PF_DEV_DATABASE_URL: dev } = process.env
+  if (test) return { from: 'PF_TEST_DATABASE_URL', address: () => test }
+  // The database of make dev may not be there yet, and the one of PostgreSQL itself is.
+  if (dev) return { from: 'PF_DEV_DATABASE_URL', address: () => dev.replace(/^([^@?]*@[^/?]*)\/[^?]+/, '$1/postgres') }
+  return { from: 'compose.yaml', address: database }
+}
+
 // Run commands side by side. Stops all of them when one fails; exits with its code.
 // read: gets what the command writes, prints it, and returns whether that is good.
 export async function together(commands) {
