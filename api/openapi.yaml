@@ -1957,11 +1957,13 @@ components:
     SaleSet:
       type: object
       description: "web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts)"
-      required: [shopId, deviceId, epoch, position, serverTime, productCount, lotCount, settings, shop, products, lots]
+      required: [shopId, deviceId, epoch, installation, deviceAddedAt, position, serverTime, productCount, lotCount, settings, shop, products, lots]
       properties:
         shopId: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
         epoch: { type: string, description: "Another one in every database that was restored or copied. What was kept with another one does not go together with this" }
+        installation: { type: string, description: "Goes with every backup, so after a restore it is the same with another epoch. Another one: somebody installed the program anew. web/src/local/origin.ts keeps this and deviceAddedAt, apart from the set, so they need no new formKey" }
+        deviceAddedAt: { type: integer, format: int64, description: "Microseconds since 1970. A server that was restored may give the deviceId of a device that it forgot to a new one, and then this is another one" }
         position: { type: integer, format: int64, description: "Every change that is not in this set has this number or a higher one. It never goes down within an epoch" }
         serverTime: { type: string, format: date-time }
         productCount: { type: integer, format: int64, description: "How many products there have to be, so that a part is never taken for all" }
@@ -2008,11 +2010,13 @@ components:
     SaleSetChanges:
       type: object
       description: "The same as SaleSet, but for products and lots"
-      required: [shopId, deviceId, epoch, position, serverTime, productCount, lotCount, settings, shop, products, lots, goneProducts]
+      required: [shopId, deviceId, epoch, installation, deviceAddedAt, position, serverTime, productCount, lotCount, settings, shop, products, lots, goneProducts]
       properties:
         shopId: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
         epoch: { type: string }
+        installation: { type: string }
+        deviceAddedAt: { type: integer, format: int64 }
         position: { type: integer, format: int64 }
         serverTime: { type: string, format: date-time }
         productCount: { type: integer, format: int64, description: "Of the whole set, not of what is here" }

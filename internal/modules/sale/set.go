@@ -29,7 +29,12 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 		if err != nil {
 			return err
 		}
-		out.Epoch, out.Position, out.ServerTime = point.Epoch, point.Position, point.At
+		out.Epoch, out.Position, out.ServerTime, out.Installation = point.Epoch, point.Position, point.At, point.Installation
+		added, err := org.DeviceAddedAt(ctx, r)
+		if err != nil {
+			return err
+		}
+		out.DeviceAddedAt = added.UnixMicro()
 		for topic, is := range map[org.Topic]*bool{org.DrugBulkPrice: &out.Settings.DrugBulkPrice, org.DrugItemDiscount: &out.Settings.DrugItemDiscount, org.DrugBillDiscount: &out.Settings.DrugBillDiscount} {
 			if *is, err = org.IsOpen(ctx, r, topic); err != nil {
 				return err

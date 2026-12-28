@@ -17,10 +17,13 @@ type Point struct {
 	// those numbers next time leaves nothing out, and gets some of it twice.
 	Position int64
 	At       time.Time // the clock of the database
+	// Installation is the same in every database that came from one backup or another of the same shop, and another one after
+	// somebody installed the program anew.
+	Installation string
 }
 
 // PointOf is for a transaction of Read, which keeps one view.
 func PointOf(ctx context.Context, r Reader) (Point, error) {
 	p, err := accountdb.New(r).ReadPoint(ctx)
-	return Point{p.Epoch, p.Position, p.At.Time}, err
+	return Point{p.Epoch, p.Position, p.At.Time, p.Installation}, err
 }

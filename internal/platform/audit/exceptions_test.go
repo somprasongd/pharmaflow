@@ -36,9 +36,10 @@ var untraced = map[string]string{
 	"sale.queue_closed: insert update delete":  "a part of sale.queue_closing, which leaves an entry that says who and when. The database refuses every later change (BIL-01/S56)",
 	"sale.sale_other: insert update delete":    "the row itself says who and when. The database refuses every later change (BIL-01/S12)",
 
-	"platform.file_check: insert update delete": "machinery: how far the weekly comparison of files is, and how the last one ended. The log says that too",
-	"platform.file_loose: insert update delete": "machinery: since when a file in the storage has no row. It changes nothing that belongs to a shop",
-	"platform.file_claim: insert update delete": "machinery: which names of files are being stored or removed now. The row of the file leaves its own entry",
+	"platform.file_check: insert update delete":   "machinery: how far the weekly comparison of files is, and how the last one ended. The log says that too",
+	"platform.file_loose: insert update delete":   "machinery: since when a file in the storage has no row. It changes nothing that belongs to a shop",
+	"platform.installation: insert update delete": "machinery: one random number, made by the migration. The server may only read it (OFF-01/S158)",
+	"platform.file_claim: insert update delete":   "machinery: which names of files are being stored or removed now. The row of the file leaves its own entry",
 
 	"platform.river_job: insert update delete":          "machinery: a job holds only ids, and what it changes leaves its own trace",
 	"platform.river_leader: insert update delete":       "machinery: which program looks after the queue",
