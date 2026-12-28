@@ -23,7 +23,7 @@ type uploadAPI struct {
 	staff *org.Service
 	goods *catalog.Service
 	shelf *files.Shelf
-	// limit is how long a file may take to arrive. It holds one of the places of files.MostStored meanwhile.
+	// limit is how long a file may take to arrive. It holds one of the places of files.MostStored or files.MostPicturesStored meanwhile.
 	limit time.Duration
 }
 
