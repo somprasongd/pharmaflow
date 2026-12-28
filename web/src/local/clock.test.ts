@@ -166,3 +166,28 @@ test('OFF-01/S136 a time that was forgotten is gone in every page, which does no
   clock.hear(noon + day)
   expect([other.now().at, other.wentBack(), clock.wentBack()]).toEqual([noon + day, null, null])
 })
+
+test.each([[3 * 60 * minute, 3 * 60 * minute], [-3 * 60 * minute, -3 * 60 * minute], [5 * minute, null], [-5 * minute, null]])('OFF-01/S138 a clock that somebody sets by %d while the page is open: %s, and nothing once the server says the time', (by, told) => {
+  const b = browser()
+  const [clock, other] = [b.open(), b.open()]
+  for (const hears of [false, true]) {
+    if (hears) clock.hear(b.device)
+    b.pass(day)
+    expect([clock.moved(), other.moved()]).toEqual([null, null])
+    b.device += by
+    expect([clock.moved(), other.moved()]).toEqual([told, told])
+    b.pass(minute)
+    expect(clock.moved()).toBe(told)
+  }
+  other.hear(b.device) // Another tab heard it.
+  expect([clock.moved(), other.moved()]).toEqual([null, null])
+})
+test('OFF-01/S138 OFF-01/S139 a slow clock that is put right: it is told, and what both said is of the last time that the server answered', () => {
+  const b = browser(noon - day)
+  const clock = b.open()
+  clock.hear(noon)
+  b.device = noon
+  expect([clock.moved(), clock.bothSaid()]).toEqual([day, { here: noon - day, server: noon, isNow: false }])
+  b.device = noon - 2 * day
+  expect(clock.bothSaid()).toEqual({ here: noon - 2 * day, server: noon, isNow: true })
+})
