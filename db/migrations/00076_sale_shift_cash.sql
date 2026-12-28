@@ -19,10 +19,13 @@ create view sale.bill_in_shift with (security_invoker = true) as
 create index shift_event_opened on sale.shift_event (shop_id, device_id, device_seq) where kind = 'open' and why is null;
 create index shift_event_opened_at on sale.shift_event (shop_id, device_id, happened_at) where kind = 'open' and why is null;
 
+-- What came of a device since a shift was opened.
+create index sale_sent_came on sale.sale_sent (shop_id, device_id, created_at);
+
 -- What each bill brought in cash. Null, and never 0: nobody can tell, because of an amount, a way to pay or all of it that is missing or cannot be right,
--- such as over 10,000 million baht. So no sum of them is too large.
+-- such as over 10,000 million baht for all of it. So no sum of them is too large.
 create function sale.cash_of(shop bigint, sale bigint) returns bigint language sql stable set search_path = '' as $$
-  select case when count(*) > 0 and bool_and(m.method is not null and (m.method <> 'cash' or coalesce(m.amount, -1) between 0 and 1000000000000))
+  select case when count(*) > 0 and bool_and(m.method is not null and (m.method <> 'cash' or coalesce(m.amount, -1) between 0 and 1000000000000)) and coalesce(sum(m.amount) filter (where m.method = 'cash'), 0) <= 1000000000000
     then coalesce(sum(m.amount) filter (where m.method = 'cash'), 0) end::bigint from sale.sale_payment m where m.shop_id = shop and m.sale_id = sale
 $$;
 revoke execute on function sale.cash_of(bigint, bigint) from public;
@@ -32,4 +35,4 @@ grant select on sale.bill_in_shift to pharmaflow_app;
 -- +goose Down
 drop function sale.cash_of(bigint, bigint);
 drop view sale.bill_in_shift;
-drop index sale.shift_event_opened, sale.shift_event_opened_at;
+drop index sale.shift_event_opened, sale.shift_event_opened_at, sale.sale_sent_came;
