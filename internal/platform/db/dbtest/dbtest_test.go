@@ -41,7 +41,8 @@ func TestOnlyOnThisMachine(t *testing.T) {
 }
 
 // structure is all that a migration can leave: rights, owners, columns, rules, code, and the values of all rows except
-// when they were written.
+// when they were written, and the id of platform.installation, which every migrated database makes at random
+// (TestEveryMigratedDatabaseHasItsOwnNumber).
 const structure = `select 'database ' || coalesce(replace(datacl::text, datname, ''), '') || datdba::regrole from pg_database where datname = current_database()
 	union all select concat_ws(' ', 'setting', setrole::regrole, setconfig) from pg_db_role_setting where setdatabase in (0, (select oid from pg_database where datname = current_database()))
 	union all select concat_ws(' ', 'schema', nspname, nspowner::regrole, nspacl) from pg_namespace where nspname !~ '^pg_(toast|temp)'
@@ -59,7 +60,7 @@ const structure = `select 'database ' || coalesce(replace(datacl::text, datname,
 	union all select concat_ws(' ', 'extension', extname, extversion) from pg_extension
 	union all select concat_ws(' ', 'version', version_id, is_applied) from public.goose_db_version
 	union all select concat_ws(' ', 'version of River', to_jsonb(r) - 'created_at') from platform.river_migration r
-	union all select concat_ws(' ', 'rows', c.oid::regclass, (xpath('/row/n/text()', query_to_xml('select count(*) || '' '' || md5(string_agg(line, '','' order by line)) as n from (select regexp_replace(r::text, ''\d{4}-\d\d-\d\d \d\d:\d\d:[^",]+'', ''a time'', ''g'') from ' || c.oid::regclass || ' r) as r(line)', false, true, '')))[1]) from pg_class c where relkind in ('r', 'p') and relnamespace::regnamespace::text !~ '^(pg_|information)'`
+	union all select concat_ws(' ', 'rows', c.oid::regclass, (xpath('/row/n/text()', query_to_xml('select count(*) || '' '' || md5(string_agg(line, '','' order by line)) as n from (select regexp_replace(r, ''\d{4}-\d\d-\d\d \d\d:\d\d:[^",]+'', ''a time'', ''g'') from (select ' || case c.oid when 'platform.installation'::regclass then '(to_jsonb(i) - ''id'')::text' else 'i::text' end || ' from ' || c.oid::regclass || ' i) as i(r)) as r(line)', false, true, '')))[1]) from pg_class c where relkind in ('r', 'p') and relnamespace::regnamespace::text !~ '^(pg_|information)'`
 
 func rows(t *testing.T, pool *pgxpool.Pool, sql string) (all []string) {
 	t.Helper()
@@ -82,6 +83,42 @@ func TestCopyIsTheSameAsMigrated(t *testing.T) {
 		return strings.HasPrefix(line, "rows drugref.") || strings.HasPrefix(line, "next number drugref ")
 	}
 	same(t, "gate/S50", slices.DeleteFunc(rows(t, small.Owner, structure), centralRow), slices.DeleteFunc(want, centralRow))
+}
+
+func TestEveryMigratedDatabaseHasItsOwnNumber(t *testing.T) {
+	small, real := New(t), Empty(t)
+	migrate(t, real.Owner)
+	seen := map[string]bool{}
+	for _, d := range []DB{small, NewWithCentralData(t), real} {
+		got := rows(t, d.Owner, "select coalesce(id::text, '') from platform.installation")
+		if len(got) != 1 || len(got[0]) != 36 || seen[got[0]] {
+			t.Fatalf("gate/S43 gate/S50 want one number that no other database has, got %q after %v", got, seen)
+		}
+		seen[got[0]] = true
+	}
+	// Only that value may differ: not another column of the table, how many rows it has, or such a value elsewhere.
+	line := func(table string) string {
+		all := rows(t, small.Owner, structure)
+		return all[slices.IndexFunc(all, func(line string) bool { return strings.HasPrefix(line+" ", "rows "+table+" ") })] // nothing follows the name when it is empty
+	}
+	for _, c := range []struct {
+		name, table, sql string
+		isSame           bool
+	}{
+		{"the number", "platform.installation", "update platform.installation set id = gen_random_uuid()", true},
+		{"another column", "platform.installation", "alter table platform.installation add other uuid; update platform.installation set other = id", false},
+		{"no row", "platform.installation", "delete from platform.installation", false},
+		{"another table", "org.organization", "insert into org.organization (name) values (gen_random_uuid()::text)", false},
+		{"the same row with another value", "org.organization", "update org.organization set name = gen_random_uuid()::text", false},
+	} {
+		before := line(c.table)
+		if _, err := small.Owner.Exec(t.Context(), c.sql); err != nil {
+			t.Fatal(err)
+		}
+		if after := line(c.table); (after == before) != c.isSame {
+			t.Errorf("gate/S43 gate/S50 %s: %q, before %q", c.name, after, before)
+		}
+	}
 }
 
 func same(t *testing.T, scenario string, got, want []string) {

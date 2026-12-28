@@ -496,11 +496,16 @@ type ProductInSet struct {
 
 // SaleSet web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts)
 type SaleSet struct {
-	DeviceId int64 `json:"deviceId"`
+	// DeviceAddedAt Microseconds since 1970. A server that was restored may give the deviceId of a device that it forgot to a new one, and then this is another one
+	DeviceAddedAt int64 `json:"deviceAddedAt"`
+	DeviceId      int64 `json:"deviceId"`
 
 	// Epoch Another one in every database that was restored or copied. What was kept with another one does not go together with this
-	Epoch    string `json:"epoch"`
-	LotCount int64  `json:"lotCount"`
+	Epoch string `json:"epoch"`
+
+	// Installation Goes with every backup, so after a restore it is the same with another epoch. Another one: somebody installed the program anew. web/src/local/origin.ts keeps this and deviceAddedAt, apart from the set, so they need no new formKey
+	Installation string `json:"installation"`
+	LotCount     int64  `json:"lotCount"`
 
 	// Lots Each with something left of what this shop sells, the first to expire first
 	Lots []LotInSet `json:"lots"`
@@ -523,11 +528,13 @@ type SaleSet struct {
 
 // SaleSetChanges The same as SaleSet, but for products and lots
 type SaleSetChanges struct {
-	DeviceId int64  `json:"deviceId"`
-	Epoch    string `json:"epoch"`
+	DeviceAddedAt int64  `json:"deviceAddedAt"`
+	DeviceId      int64  `json:"deviceId"`
+	Epoch         string `json:"epoch"`
 
 	// GoneProducts What the device has and the set does not
 	GoneProducts []int64 `json:"goneProducts"`
+	Installation string  `json:"installation"`
 
 	// LotCount Of the whole set too
 	LotCount int64 `json:"lotCount"`

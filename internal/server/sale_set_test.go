@@ -56,7 +56,11 @@ func TestSaleSetOfADevice(t *testing.T) {
 		}
 	}
 	asks("OFF-01/S48 OFF-01/S50 locked, of a shop without products", token, 200, `"shopId":1}`, `"deviceId":1,`, `"productCount":0,"products":[]`, `"lotCount":0,"lots":[]`, `"serverTime":"20`)
+	asks("OFF-01/S158 signed in", token, 200, `"installation":"`, `"deviceAddedAt":1`)
 	asks("OFF-01/S48 nobody", "", 401, `"code":"signed_out"`)
+	if _, _, answer := send(t, app, setRequest(t, "", "")); strings.Contains(answer, "installation") {
+		t.Errorf("OFF-01/S158 nobody gets it: %s", answer)
+	}
 
 	if err := dbtest.Exec(t, d.Owner, `update org.device set revoked_at = now(), revoked_by = 1, revoked_reason = 'x' where id = 1; update org.device_session set ended_at = now(), ended_by = 1 where device_id = 1`); err != nil {
 		t.Fatal(err)
@@ -116,7 +120,7 @@ func TestSizeOfASaleSet(t *testing.T) {
 			t.Errorf("OFF-01/S73 another content: %d and %d bytes, %v", len(again), len(plain), err)
 		}
 	}
-	if status, _, answer := send(t, app, setRequest(t, token, list(set.Products))); status != 200 || len(answer) > 2000 || strings.Count(answer, "null") != 1 || !strings.Contains(answer, `"goneProducts":[],"lotCount":0,"lots":[]`) || !strings.Contains(answer, `"productCount":200,"products":[]`) {
+	if status, _, answer := send(t, app, setRequest(t, token, list(set.Products))); status != 200 || len(answer) > 2000 || strings.Count(answer, "null") != 1 || !strings.Contains(answer, `"goneProducts":[]`) || !strings.Contains(answer, `"lotCount":0,"lots":[]`) || !strings.Contains(answer, `"productCount":200,"products":[]`) {
 		t.Errorf("OFF-01/S73 nothing changed: %d, %d bytes: %s", status, len(answer), answer)
 	}
 	many := make([]product, 20_001)
