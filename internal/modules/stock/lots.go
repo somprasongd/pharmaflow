@@ -2,6 +2,9 @@ package stock
 
 import (
 	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -23,6 +26,11 @@ func LotsOf(ctx context.Context, r db.Reader, refs []string) (map[string]Lot, er
 		lots[row.Ref] = Lot{row.ID, row.LotNo, known(row.Made), known(row.Expires), row.Version > 0}
 	}
 	return lots, err
+}
+
+// AddedAfter gives those of these lots that this shop got after a time.
+func AddedAfter(ctx context.Context, r db.Reader, lots []int64, at time.Time) ([]int64, error) {
+	return stockdb.New(r).LotsAddedAfter(ctx, stockdb.LotsAddedAfterParams{Shop: r.Actor().Shop, Lots: lots, At: pgtype.Timestamptz{Time: at, Valid: true}})
 }
 
 // Incomplete gives the numbers of the lines of one kind of document, such as purchase.goods_receipt_line, whose lot has no

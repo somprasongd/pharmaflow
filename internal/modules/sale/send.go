@@ -39,7 +39,7 @@ type Sent struct {
 
 // Send takes one bill of the device of who. Without an error the server has all that came. event and seq are as the device
 // wrote them, and so is series, or empty when it did not say one. Of who only the shop and the device count: nobody has to stand there, and who sold is in the bill.
-func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq string, body []byte) (Sent, error) {
+func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq string, with SoldWith, body []byte) (Sent, error) {
 	if len(body) > mostBody {
 		return Sent{}, errNotKept
 	}
@@ -57,7 +57,7 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 		row.Event, why = pgtype.UUID{}, EventWrong
 	}
 	if why == "" || why == UnknownFields {
-		out, err := s.add(ctx, who, b, row, why, body)
+		out, err := s.add(ctx, who, b, with, row, why, body)
 		_, isBusy := errors.AsType[*db.Unavailable](err)
 		if err == nil || isBusy || errors.Is(err, errNotKept) || ctx.Err() != nil {
 			return out, err
@@ -70,19 +70,27 @@ func (s *Service) Send(ctx context.Context, who db.Actor, event, series, seq str
 		if err := saledb.New(tx).LockDevice(ctx, saledb.LockDeviceParams{Shop: who.Shop, Device: who.Device}); err != nil {
 			return err
 		}
-		return keep(ctx, tx, row)
+		before, err := with.before(ctx, tx)
+		if err != nil {
+			return err
+		}
+		others, err := strangers(ctx, tx, before, body)
+		if err != nil {
+			return err
+		}
+		return keep(ctx, tx, row, others)
 	})
 }
 
 // add records a bill that could be read.
-func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddSentParams, why string, body []byte) (out Sent, err error) {
+func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, row saledb.AddSentParams, why string, body []byte) (out Sent, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = log.Caught(r)
 		}
 	}()
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
-		did, err := s.Record(ctx, tx, row.Event.Bytes, b)
+		did, err := s.Record(ctx, tx, row.Event.Bytes, b, with)
 		if err != nil {
 			return err
 		}
@@ -132,7 +140,7 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, row saledb.AddS
 				row.Why, row.Body = &why, body
 			}
 		}
-		return keep(ctx, tx, row)
+		return keep(ctx, tx, row, did.others)
 	})
 	return out, err
 }
@@ -143,10 +151,10 @@ func isSame(first, body []byte, why string) bool {
 }
 
 // keep writes that something came, and refuses what would be too much. The caller holds the lock of the device.
-func keep(ctx context.Context, tx *db.Tx, row saledb.AddSentParams) error {
+func keep(ctx context.Context, tx *db.Tx, row saledb.AddSentParams, others []int64) error {
 	q := saledb.New(tx)
 	row.Shop, row.Device = tx.Actor().Shop, tx.Actor().Device
-	row.Parties, row.HasAllParties = partiesIn(row.Body)
+	row.Parties, row.HasAllParties = partiesBut(others, row.Body)
 	if err := q.AddSent(ctx, row); err != nil {
 		return err
 	}
