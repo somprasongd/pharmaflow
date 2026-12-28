@@ -502,3 +502,12 @@ select s.id, s.name from org.staff s where s.id = any (sqlc.arg(staff)::bigint[]
 
 -- name: NamesOfDevices :many
 select d.id, d.name from org.device d where d.shop_id = org.shop();
+
+-- name: EventNumbers :many
+-- Those in body are of what nobody could read, or came twice.
+select x.at::integer as at, e.n::bigint as n from (select i as at, (sqlc.arg(devices)::bigint[])[i] as device, (sqlc.arg(series)::text[])[i] as series, (sqlc.arg(seqs)::bigint[])[i] as seq, coalesce(nullif((sqlc.arg(untils)::bigint[])[i], 0), 9007199254740991) as until
+  from generate_subscripts(sqlc.arg(devices)::bigint[], 1) i) x
+cross join lateral (
+  select d.device_seq as n from org.device_event d where d.shop_id = org.shop() and d.device_id = x.device and coalesce(d.series, '') = x.series and d.device_seq between x.seq and x.until
+  union select k.n from (select substring(encode(o.body, 'escape') from '(?i)"seq"\s*:\s*([0-9]{1,16})(?![0-9])')::bigint as n, coalesce(substring(encode(o.body, 'escape') from '(?i)"series"\s*:\s*"([0-9A-Za-z]{1,20})"'), '') as series
+    from org.device_event_other o where o.shop_id = org.shop() and o.device_id = x.device) k where k.series = x.series and k.n between x.seq and x.until) e;

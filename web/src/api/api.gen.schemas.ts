@@ -727,6 +727,82 @@ export interface BillQueueClose {
 }
 
 /**
+ * missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else before. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills that do not say how much cash. by_time: bills that only the clock puts here, 0 when only events are of another series than the opening. The others: as in checks, with 0
+ */
+export type ShiftUnsureWhy = typeof ShiftUnsureWhy[keyof typeof ShiftUnsureWhy];
+
+
+export const ShiftUnsureWhy = {
+  missing: 'missing',
+  unread: 'unread',
+  clash: 'clash',
+  series_not_given: 'series_not_given',
+  cash_unknown: 'cash_unknown',
+  by_time: 'by_time',
+  not_opened: 'not_opened',
+  overlap: 'overlap',
+  after_close: 'after_close',
+} as const;
+
+export interface ShiftUnsure {
+  /** missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else before. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills that do not say how much cash. by_time: bills that only the clock puts here, 0 when only events are of another series than the opening. The others: as in checks, with 0 */
+  why: ShiftUnsureWhy;
+  count: number;
+}
+
+/**
+ * As the server works it out now. A bill that comes late changes it, but never what was counted or shown. Not there: this person may not see it (view-expected-cash). Null: not known
+ */
+export interface ShiftCash {
+  /**
+     * Null, as billsSatang and netSatang: nobody opened it, so nobody can tell which bills are its own
+     * @nullable
+     */
+  billCount: number | null;
+  /**
+     * The cash of its bills without those of which nobody can tell it. unsure counts those
+     * @nullable
+     */
+  billsSatang: number | null;
+  inSatang: number;
+  outSatang: number;
+  /**
+     * The cash of the bills and what went in and out
+     * @nullable
+     */
+  netSatang: number | null;
+  /**
+     * What was in the drawer at first, also when only a count during the shift told it
+     * @nullable
+     */
+  floatSatang: number | null;
+  /** true: somebody counted later, so what was missing before that does not show */
+  isFloatFromCount: boolean;
+  /**
+     * What should be in the drawer. Null: nobody knows what was in it
+     * @nullable
+     */
+  expectedSatang: number | null;
+  /**
+     * What was counted at the end less that. Null also while it is open
+     * @nullable
+     */
+  differenceSatang: number | null;
+  /**
+     * What the device showed when it was closed, as evidence, and the next
+     * @nullable
+     */
+  shownExpectedSatang: number | null;
+  /**
+     * As netSatang
+     * @nullable
+     */
+  shownCashSatang: number | null;
+  /** Why the sums may still change or be wrong. Empty: all of it is here */
+  unsure: ShiftUnsure[];
+}
+
+/**
  * Null is not known. Times are by the clock of the device, apart from beganAt
  */
 export interface Shift {
@@ -767,6 +843,18 @@ export interface Shift {
   removedSatang: number | null;
   /** Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. overlap: the device opened a shift while this one was open, or this one while another was. after_close: something happened in it after it was closed, which counts for nothing */
   checks: string[];
+  cash?: ShiftCash;
+}
+
+/**
+ * Bills of these days that were sold while no shift was open. Not there: this person may not see it, or this is not the first page
+ */
+export interface ShiftOutside {
+  billCount: number;
+  /** Those that nobody can tell the cash of */
+  unknownCount: number;
+  /** Of the others */
+  cashSatang: number;
 }
 
 export interface ShiftKept {
@@ -780,6 +868,7 @@ export interface ShiftKept {
 
 export interface ShiftPage {
   shifts: Shift[];
+  outside?: ShiftOutside;
   /** What came from these devices on any day and is in no shift, for people to look at */
   kept: ShiftKept[];
   from: string;

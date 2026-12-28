@@ -1963,8 +1963,8 @@ paths:
       x-permission: person
       summary: The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
       description: >-
-        The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right.
-        The dates are as in listBills.
+        The server makes them out of what the devices sent each time, so an old one may change when more comes. Who may not see what should be in the drawer (view-expected-cash) gets
+        neither cash nor outside, which is not the same as a null in them. The dates are as in listBills.
       parameters:
         - { name: from, in: query, schema: { type: string, maxLength: 10 } }
         - { name: to, in: query, schema: { type: string, maxLength: 10 } }
@@ -2568,10 +2568,19 @@ components:
       required: [shifts, kept, from, to]
       properties:
         shifts: { type: array, items: { $ref: "#/components/schemas/Shift" } }
+        outside: { $ref: "#/components/schemas/ShiftOutside" }
         kept: { type: array, items: { $ref: "#/components/schemas/ShiftKept" }, description: "What came from these devices on any day and is in no shift, for people to look at" }
         from: { type: string }
         to: { type: string }
         next: { type: string, description: "The page after this one. Not there: this was the last" }
+    ShiftOutside:
+      type: object
+      description: "Bills of these days that were sold while no shift was open. Not there: this person may not see it, or this is not the first page"
+      required: [billCount, unknownCount, cashSatang]
+      properties:
+        billCount: { type: integer, format: int64 }
+        unknownCount: { type: integer, format: int64, description: Those that nobody can tell the cash of }
+        cashSatang: { type: integer, format: int64, description: Of the others }
     ShiftKept:
       type: object
       required: [deviceId, deviceName, why, count, lastAt]
@@ -2607,6 +2616,36 @@ components:
             Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. overlap: the device opened a shift while this one was open, or this one while another was.
             after_close: something happened in it after it was closed, which counts for nothing
           items: { type: string }
+        cash: { $ref: "#/components/schemas/ShiftCash" }
+    ShiftCash:
+      type: object
+      description: "As the server works it out now. A bill that comes late changes it, but never what was counted or shown. Not there: this person may not see it (view-expected-cash). Null: not known"
+      required: [billCount, billsSatang, inSatang, outSatang, netSatang, floatSatang, isFloatFromCount, expectedSatang, differenceSatang, shownExpectedSatang, shownCashSatang, unsure]
+      properties:
+        billCount: { type: [integer, "null"], format: int64, description: "Null, as billsSatang and netSatang: nobody opened it, so nobody can tell which bills are its own" }
+        billsSatang: { type: [integer, "null"], format: int64, description: The cash of its bills without those of which nobody can tell it. unsure counts those }
+        inSatang: { type: integer, format: int64 }
+        outSatang: { type: integer, format: int64 }
+        netSatang: { type: [integer, "null"], format: int64, description: The cash of the bills and what went in and out }
+        floatSatang: { type: [integer, "null"], format: int64, description: "What was in the drawer at first, also when only a count during the shift told it" }
+        isFloatFromCount: { type: boolean, description: "true: somebody counted later, so what was missing before that does not show" }
+        expectedSatang: { type: [integer, "null"], format: int64, description: "What should be in the drawer. Null: nobody knows what was in it" }
+        differenceSatang: { type: [integer, "null"], format: int64, description: "What was counted at the end less that. Null also while it is open" }
+        shownExpectedSatang: { type: [integer, "null"], format: int64, description: "What the device showed when it was closed, as evidence, and the next" }
+        shownCashSatang: { type: [integer, "null"], format: int64, description: As netSatang }
+        unsure: { type: array, items: { $ref: "#/components/schemas/ShiftUnsure" }, description: "Why the sums may still change or be wrong. Empty: all of it is here" }
+    ShiftUnsure:
+      type: object
+      required: [why, count]
+      properties:
+        why:
+          type: string
+          enum: [missing, unread, clash, series_not_given, cash_unknown, by_time, not_opened, overlap, after_close]
+          description: >-
+            missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else before. clash: numbers that the
+            device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills that do not say how much cash. by_time: bills that only the clock
+            puts here, 0 when only events are of another series than the opening. The others: as in checks, with 0
+        count: { type: integer, format: int64 }
     ShiftDetails:
       type: object
       required: [shift, events]

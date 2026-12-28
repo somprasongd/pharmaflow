@@ -27,10 +27,16 @@ func ofShift(n, seq int, kind, more string) string {
 
 func fromSeries(series, text string) string { return strings.Replace(text, `"A"`, `"`+series+`"`, 1) }
 
+// shiftPage is what who may not see the cash gets.
 func (s shop) shiftPage(t *testing.T, p saleapi.ListShiftsParams) (out saleapi.ShiftPage) {
 	t.Helper()
+	return s.shiftsFor(t, false, p)
+}
+
+func (s shop) shiftsFor(t *testing.T, seesCash bool, p saleapi.ListShiftsParams) (out saleapi.ShiftPage) {
+	t.Helper()
 	if err := dbtest.Within(t, "a page of shifts", func(ctx context.Context) (err error) {
-		out, err = s.shifts(ctx, till, october, p)
+		out, err = s.shifts(ctx, till, seesCash, october, p)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -67,7 +73,7 @@ func TestShifts(t *testing.T) {
 		equal(t, "PAY-03/S14 closed or not", s.shiftsNow(t, one), want)
 	}
 	for _, p := range []saleapi.ListShiftsParams{{From: new("x")}, {Page: new("x")}} {
-		if _, err := s.shifts(t.Context(), till, october, p); !isProblem(err, "") {
+		if _, err := s.shifts(t.Context(), till, false, october, p); !isProblem(err, "") {
 			t.Errorf("PAY-03/S14 %s: %v", body(p), err)
 		}
 	}

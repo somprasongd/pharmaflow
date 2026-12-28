@@ -285,14 +285,59 @@ order by s.began desc, s.id desc limit sqlc.arg(most)::integer;
 
 -- name: EventsOfShifts :many
 -- By their numbers, one series after the other. next_seq: of the opening after this one in the series, or 0. next_at: of the next one in another series, by the clock.
--- is_over: the series had an open shift already.
+-- is_over: the series had an open shift already. is_given: the server gave the series to this device.
 select e.id, e.device_id, e.shift_id, coalesce(e.series, '')::text as series, e.device_seq::bigint as seq, e.kind::text as kind, e.happened_at, e.created_at, e.staff_id, e.is_by_program, e.amount, e.removed, e.reason, e.pieces, e.shown_expected, e.shown_cash, e.checks,
   coalesce((select min(n.device_seq) from sale.shift_event n where n.shop_id = e.shop_id and n.device_id = e.device_id and coalesce(n.series, '') = coalesce(e.series, '') and n.kind = 'open' and n.why is null and n.device_seq > e.device_seq), 0)::bigint as next_seq,
   coalesce((select min(n.happened_at) from sale.shift_event n where n.shop_id = e.shop_id and n.device_id = e.device_id and coalesce(n.series, '') <> coalesce(e.series, '') and n.kind = 'open' and n.why is null and n.happened_at > e.happened_at), 'infinity')::timestamptz as next_at,
   coalesce((select p.kind = 'open' from sale.shift_event p where p.shop_id = e.shop_id and p.device_id = e.device_id and coalesce(p.series, '') = coalesce(e.series, '') and p.kind in ('open', 'close') and p.why is null
-    and p.device_seq < e.device_seq order by p.device_seq desc limit 1), false)::boolean as is_over
+    and p.device_seq < e.device_seq order by p.device_seq desc limit 1), false)::boolean as is_over,
+  (e.series is null or exists (select from sale.bill_series g where g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series))::boolean as is_given
 from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.why is null and e.shift_id = any (sqlc.arg(shifts)::uuid[]) order by e.series nulls first, e.device_seq, e.device_id;
 
 -- name: KeptOfShifts :many
 select e.device_id, e.why::text as why, count(*) as n, max(e.created_at)::timestamptz as last from sale.shift_event e
 where e.shop_id = sqlc.arg(shop)::bigint and e.why is not null and (sqlc.narg(device)::bigint is null or e.device_id = sqlc.narg(device)::bigint) group by e.device_id, e.why order by e.device_id, e.why;
+
+-- name: BillsOfShifts :many
+-- Lists of one length: openings, the place of the shift of each, and the count of it that told what was in the drawer (0: none). cash_before: what came before that.
+-- by_time: how many bills only the clock puts there. unknown: of how many nobody can tell the cash, which is not in cash. not_given: how many are of a series that the device never got.
+with x as materialized (
+  select (sqlc.arg(places)::bigint[])[i] as place, o.id, o.device_id, coalesce(o.series, '') as series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at,
+    coalesce((select min(n.device_seq) from sale.shift_event n where n.shop_id = o.shop_id and n.device_id = o.device_id and n.series is not distinct from o.series and n.kind = 'open' and n.why is null and n.device_seq > o.device_seq), 9007199254740992) as next_seq,
+    coalesce((select min(n.happened_at) from sale.shift_event n where n.shop_id = o.shop_id and n.device_id = o.device_id and n.kind = 'open' and n.why is null and n.happened_at > o.happened_at), 'infinity') as next_at
+  from generate_subscripts(sqlc.arg(openings)::bigint[], 1) i join sale.shift_event o on o.shop_id = sqlc.arg(shop)::bigint and o.id = (sqlc.arg(openings)::bigint[])[i]
+    left join sale.shift_event c on c.shop_id = o.shop_id and c.id = (sqlc.arg(counts)::bigint[])[i])
+select x.place::bigint as place, count(*) as bills, count(*) filter (where i.is_by_time) as by_time, count(*) filter (where i.satang is null) as unknown, count(*) filter (where not i.is_given) as not_given,
+  coalesce(sum(i.satang), 0)::bigint as cash, coalesce(sum(i.satang) filter (where case when i.is_by_time then i.sold_at < x.count_at else i.device_seq < x.count_seq end), 0)::bigint as cash_before
+from x cross join lateral (
+  select v.*, sale.cash_of(v.shop_id, v.sale_id) as satang from (
+    select a.* from sale.bill_in_shift a where a.shop_id = sqlc.arg(shop)::bigint and a.device_id = x.device_id and a.series = x.series and a.device_seq > x.seq and a.device_seq < x.next_seq and not a.is_by_time
+    union all select a.* from sale.bill_in_shift a where a.shop_id = sqlc.arg(shop)::bigint and a.device_id = x.device_id and (a.series <> x.series or a.device_seq is null) and a.sold_at >= x.at and a.sold_at < x.next_at and a.is_by_time) v
+  where v.opened = x.id offset 0) i
+group by x.place;
+
+-- name: NumbersOfShifts :many
+-- Of the numbers from each seq to until, or to the last that came (0). missing: how many the server has nothing of. unread: how many things came that are only kept for people. clashes: how many numbers went to more than one thing.
+-- offset 0 here and in BillsOfShifts: search for each shift, and do not read every bill of the shop. others: those that something else than sale used, each with the place of its shift in the lists. They bring no cash, so one that nobody could read is as good as any.
+with x as materialized (select i as at, (sqlc.arg(devices)::bigint[])[i] as device, (sqlc.arg(series)::text[])[i] as series, (sqlc.arg(seqs)::bigint[])[i] as seq, coalesce(nullif((sqlc.arg(untils)::bigint[])[i], 0), 9007199254740991) as until, (sqlc.arg(untils)::bigint[])[i] = 0 as is_open
+  from generate_subscripts(sqlc.arg(devices)::bigint[], 1) i),
+used as (
+  select x.at, t.n, t.thing, t.unread from x cross join lateral (
+    select t.device_seq as n, t.event_id::text as thing, case when t.why is not null and (select b.id from sale.sale b where b.shop_id = t.shop_id and b.event_id = t.event_id) is null then coalesce(t.event_id::text, t.id::text) end as unread
+    from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = x.device and coalesce(t.series, '') = x.series and t.device_seq between x.seq and x.until
+    union all select e.device_seq, e.event_id::text, null from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = x.device and coalesce(e.series, '') = x.series and e.why is null and e.device_seq between x.seq and x.until offset 0) t
+  union all select x.at, k.n, k.thing, k.unread from x join (
+    select e.device_id, e.event_id::text as thing, 'e' || e.id as unread, coalesce(e.device_seq, substring(encode(e.content, 'escape') from '"seq"\s*:\s*([0-9]{1,16})(?![0-9])')::bigint) as n,
+      coalesce(e.series, substring(encode(e.content, 'escape') from '"series"\s*:\s*"([0-9A-Za-z]{1,20})"'), '') as series
+    from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.why is not null) k on k.device_id = x.device and k.series = x.series and k.n between x.seq and x.until
+  union all select (sqlc.arg(other_ats)::integer[])[i], (sqlc.arg(others)::bigint[])[i], '', null from generate_subscripts(sqlc.arg(others)::bigint[], 1) i),
+numbers as (select u.at, u.n, count(distinct u.thing) > 1 as is_clash from used u group by u.at, u.n)
+select ((case when x.is_open then max(n.n) else x.until end) - x.seq + 1 - count(*))::bigint as missing, count(*) filter (where n.is_clash) as clashes,
+  (select count(distinct u.unread) from used u where u.at = x.at)::bigint as unread
+from x join numbers n on n.at = x.at group by x.at, x.seq, x.until, x.is_open order by x.at;
+
+-- name: BillsOutside :one
+-- Bills of these days that were sold while no shift was open. unknown: as of BillsOfShifts.
+select count(*) as bills, count(*) filter (where o.satang is null) as unknown, coalesce(sum(o.satang), 0)::bigint as cash from (
+  select sale.cash_of(v.shop_id, v.sale_id) as satang from sale.bill_in_shift v
+  where v.shop_id = sqlc.arg(shop)::bigint and v.listed_at >= sqlc.arg(since)::timestamptz and v.listed_at < sqlc.arg(until)::timestamptz and (sqlc.narg(device)::bigint is null or v.device_id = sqlc.narg(device)::bigint) and v.opened is null) o;

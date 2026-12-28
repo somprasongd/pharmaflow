@@ -663,7 +663,7 @@ export const getListShiftsUrl = (params?: ListShiftsParams,) => {
 }
 
 /**
- * The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right. The dates are as in listBills.
+ * The server makes them out of what the devices sent each time, so an old one may change when more comes. Who may not see what should be in the drawer (view-expected-cash) gets neither cash nor outside, which is not the same as a null in them. The dates are as in listBills.
  * @summary The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
  */
 export const listShifts = async (params?: ListShiftsParams, options?: RequestInit): Promise<listShiftsResponse> => {
@@ -719,7 +719,7 @@ export type ListShiftsQueryError = ProblemResponse
 
 
 /**
- * The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right. The dates are as in listBills.
+ * The server makes them out of what the devices sent each time, so an old one may change when more comes. Who may not see what should be in the drawer (view-expected-cash) gets neither cash nor outside, which is not the same as a null in them. The dates are as in listBills.
  * @summary The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
  */
 export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TError = ProblemResponse>(
@@ -733,7 +733,7 @@ export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TE
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listShifts>>, TError> }
 /**
- * The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right. The dates are as in listBills.
+ * The server makes them out of what the devices sent each time, so an old one may change when more comes. Who may not see what should be in the drawer (view-expected-cash) gets neither cash nor outside, which is not the same as a null in them. The dates are as in listBills.
  * @summary The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
  */
 export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TError = ProblemResponse>(
@@ -747,7 +747,7 @@ export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listShifts>>, TError> }
 /**
- * The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right. The dates are as in listBills.
+ * The server makes them out of what the devices sent each time, so an old one may change when more comes. Who may not see what should be in the drawer (view-expected-cash) gets neither cash nor outside, which is not the same as a null in them. The dates are as in listBills.
  * @summary The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
  */
 export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TError = ProblemResponse>(
@@ -755,7 +755,7 @@ export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TE
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listShifts>>, TError> }
 /**
- * The server makes them out of what the devices sent each time, so an old one may change when more comes. It does not work out yet what should be in the drawer, so nothing here says that a shift is right. The dates are as in listBills.
+ * The server makes them out of what the devices sent each time, so an old one may change when more comes. Who may not see what should be in the drawer (view-expected-cash) gets neither cash nor outside, which is not the same as a null in them. The dates are as in listBills.
  * @summary The shifts of this shop, those that began last first. For who sells, manages cash or may see what should be in the drawer
  */
 export function useListShifts<TData = Awaited<ReturnType<typeof listShifts>>, TError = ProblemResponse>(

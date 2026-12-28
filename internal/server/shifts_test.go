@@ -26,9 +26,11 @@ func TestShiftsThroughHTTP(t *testing.T) {
 			if status != want {
 				t.Errorf("PAY-03/S22 %d asks %s: %d %.200s, want %d", who.who.Staff, path, status, body, want)
 			}
-			sees := path != list && (who.who.Staff == boss || who.who.Staff == seesOnly)
-			if strings.Contains(body, "98765") != sees || strings.Contains(body, "ทอนเงินผิด") != sees || strings.Contains(body, `"shown"`) != sees {
-				t.Errorf("PAY-03/S20 %d asks %s: %s", who.who.Staff, path, body)
+			sees := who.who.Staff == boss || who.who.Staff == seesOnly
+			for part, isThere := range map[string]bool{"98765": sees, "ทอนเงินผิด": sees && path != list, `"shown"`: sees && path != list, `"cash"`: sees, `"unsure"`: sees, `"outside"`: sees && path == list} {
+				if strings.Contains(body, part) != isThere {
+					t.Errorf("PAY-03/S20 PAY-03/S37 %d asks %s, and %s is there: %t", who.who.Staff, path, part, !isThere)
+				}
 			}
 		}
 	}
