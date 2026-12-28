@@ -6,7 +6,7 @@ import { RadioField, TextField } from '@/ui/form-fields'
 import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { amountOf, ceilingWords, howWords, noDiscountWords, overWords, priceWords, readAmount, refusals, type Amount } from './sale-words'
+import { amountOf, askWords, ceilingWords, howWords, noDiscountWords, overWords, priceWords, readAmount, refusals, type Amount } from './sale-words'
 import type { Sale } from './use-sale'
 
 interface PriceDialogProps {
@@ -78,7 +78,7 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
       />
       {closed ? <Notice kind="block" title={closed} quiet>{whoOpens}</Notice> : <>
         <TextField
-          label="หรือลดทั้งบรรทัด" hint={ceilingWords(ceiling)} error={(isOff && wrong) || undefined}
+          label="หรือลดทั้งบรรทัด" hint={ceilingWords(ceiling, around.blocksOverCeiling === true)} error={(isOff && wrong) || undefined}
           inputMode="decimal" autoComplete="off" value={off} onChange={(text) => type({ off: text })} onFocus={(event) => { setAtFocus(typed); event.target.select() }}
         />
         <RadioField label="ส่วนลดเป็น" options={[['off', 'บาท'], ['share', '%']]} value={by} onChange={(to) => setBy(to as Amount)} />
@@ -92,7 +92,7 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
             <ChangeOf line={line} />
             <dt>ยอดของบิล</dt><dd className="font-semibold">{amountOf(after.checked.priced?.totalSatang)}</dd>
           </dl>
-          {tried?.refused === null && tried.approvers && <AskNotice why={line.normal.totalSatang === null ? `${UNKNOWN}ราคาปกติ` : overWords(ceiling)} approvers={tried.approvers} staffName={staffName} />}
+          {tried?.refused === null && tried.approvers && <AskNotice isStopped={tried.isStopped} why={line.normal.totalSatang === null ? `${UNKNOWN}ราคาปกติ` : overWords(ceiling)} approvers={tried.approvers} staffName={staffName} />}
         </>}
       </div>
     </ConfirmDialog>
@@ -100,8 +100,8 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
 }
 
 /** Before anybody takes what whoever sells may not give alone. */
-export function AskNotice({ why, approvers, staffName }: { why: string; approvers: number[]; staffName: (id: number) => string }) {
-  return <Notice kind="warn" title={`${why} ต้องมีคนยืนยันก่อนรับเงิน`} quiet>{approvers.length ? `ยืนยันได้: ${approvers.map(staffName).join(' · ')}` : 'ต้องเป็นเจ้าของหรือเภสัชกร แต่เครื่องนี้ไม่มีชื่อคนที่ยืนยันได้'}</Notice>
+export function AskNotice({ isStopped, why, approvers, staffName }: { isStopped: boolean; why: string; approvers: number[]; staffName: (id: number) => string }) {
+  return <Notice kind="warn" title={`${why} ${isStopped ? 'ต้องมีคนยืนยันก่อนรับเงิน' : askWords(false)}`} quiet>{approvers.length ? `${isStopped ? '' : 'หรือให้ยืนยันก่อนรับเงิน '}ยืนยันได้: ${approvers.map(staffName).join(' · ')}` : isStopped && 'ต้องเป็นเจ้าของหรือเภสัชกร แต่เครื่องนี้ไม่มีชื่อคนที่ยืนยันได้'}</Notice>
 }
 /** Instead of the fields, for whoever does not sell this bill. */
 export function NotYours(its: { title: string; description?: string; focusAfter: () => HTMLElement | null; onCancel: () => void }) {

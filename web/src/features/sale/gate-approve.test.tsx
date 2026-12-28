@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
-import { approveAs, approversOf, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
+import { approveAs, approversOf, openOf, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
 import { sellAs, setPrice, type Around, type Cart } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
 import { drugSet } from '@/local/drug-sample'
@@ -18,10 +18,11 @@ const byHelper = (more: Parameters<typeof shopWith>[0] = {}) => shopWith({ perso
 const both = (around: Around): Cart => setPrice(cartOf(around, [[1, 1], [2, 3]]), around, 1, { price: 5_000 }).cart
 const discount = (around: Around): Cart => setPrice(cartOf(around, [[1, 1]]), around, 1, { price: 5_000 }).cart
 const who = (cart: Cart, around: Around) => approversOf(cart, around, checkCart(cart, around)).map(({ staffId, goesOnDuty, confirms }) => [staffId, goesOnDuty, [...new Set(confirms.map((f) => f.gate))]])
-const stopsOf = (cart: Cart, around: Around, approvals: Parameters<typeof checkCart>[2] = []) => [...new Set(checkCart(cart, around, approvals).stops.filter((f) => f.because !== 'not_built' && f.gate !== 12).map((f) => f.gate))]
+/** Also a discount that only the owner sees later. */
+const stopsOf = (cart: Cart, around: Around, approvals: Parameters<typeof checkCart>[2] = []) => [...new Set(openOf(checkCart(cart, around, approvals)).filter((f) => f.because !== 'not_built' && f.gate !== 12).map((f) => f.gate))]
 
 test('POS-02/S69 only who may release something with a PIN can be chosen', () => {
-  const [owner, all] = [[2, false, [15]], [3, true, [3, 4, 8, 15]]]
+  const [owner, all] = [[2, false, [15]], [3, true, [3, 4, 15]]]
   expect(who(both(byHelper()), byHelper())).toEqual([owner, all])
   expect(who(both(byHelper()), byHelper({ onDuty: null })), 'nobody knows who is on duty').toEqual([owner, all])
   const over = { type: 'substitute' as const, endsOn: '2026-01-31', notifiedOn: '2025-12-31' }
@@ -33,8 +34,8 @@ test('POS-02/S70 one PIN puts the pharmacist on duty and confirms, when gate 3 i
   const [around, cart] = [byHelper(), both(byHelper())]
   const did = approveAs(cart, around, 3, checkCart(cart, around))
   const now = withDuty(around, [3])
-  expect(did).toEqual({ refused: null, goesOnDuty: true, approval: { seal: checkCart(cart, now).checked.seal, staffId: 3, gates: [8, 4, 15] } })
-  expect([stopsOf(cart, around), stopsOf(cart, now, [did.approval!])]).toEqual([[3, 4, 8, 15], []])
+  expect(did).toEqual({ refused: null, goesOnDuty: true, approval: { seal: checkCart(cart, now).checked.seal, staffId: 3, gates: [4, 15] } })
+  expect([stopsOf(cart, around), stopsOf(cart, now, [did.approval!])]).toEqual([[3, 4, 15], []])
   // For a discount alone nobody goes on duty.
   expect(approveAs(discount(around), around, 3, checkCart(discount(around), around))).toMatchObject({ goesOnDuty: false, approval: { gates: [15] } })
 })
@@ -43,7 +44,7 @@ test('POS-02/S70 one PIN is enough for a pharmacist who sells', () => {
     const around = shopWith({ person: 3, posts: [post()], onDuty })
     const cart = cartOf(around, [[2, 3]])
     const { approval, ...did } = approveAs(cart, around, 3, checkCart(cart, around))
-    expect([did, approval?.gates]).toEqual([{ refused: null, goesOnDuty: !onDuty.length }, [8]])
+    expect([did, approval?.gates]).toEqual([{ refused: null, goesOnDuty: !onDuty.length }, []])
     expect(stopsOf(cart, withPins(withDuty(around, [3]), { 3: around.at }), [approval!])).toEqual([])
   }
 })
@@ -54,15 +55,15 @@ test('POS-02/S70 when more changes than was seen, the pharmacist goes on duty an
   expect(approveAs(cart, around, 3, checkCart(cart, around))).toEqual({ refused: null, goesOnDuty: true, approval: null })
   const now = withDuty(around, [3])
   const { approval } = approveAs(cart, now, 3, checkCart(cart, now))
-  expect([stopsOf(cart, now), stopsOf(cart, now, [approval!])]).toEqual([[4, 8, 15], [15]])
+  expect([stopsOf(cart, now), stopsOf(cart, now, [approval!])]).toEqual([[4, 15], [15]])
 })
 test('POS-02/S71 an owner confirms the discount alone, also when the owner sells, and nobody what cannot be skipped', () => {
   const now = byHelper({ onDuty: [3] })
   const { approval } = approveAs(both(now), now, 2, checkCart(both(now), now))
-  expect([approval?.gates, stopsOf(both(now), now, [approval!])]).toEqual([[15], [4, 8]])
+  expect([approval?.gates, stopsOf(both(now), now, [approval!])]).toEqual([[15], [4]])
   const sells = { ...now, person: { ...now.person, id: 2 } }
   const cart = sellAs(both(now), sells)
-  expect(stopsOf(cart, sells, [approveAs(cart, sells, 2, checkCart(cart, sells)).approval!])).toEqual([4, 8])
+  expect(stopsOf(cart, sells, [approveAs(cart, sells, 2, checkCart(cart, sells)).approval!])).toEqual([4])
   const all = approveAs(both(now), now, 3, checkCart(both(now), now)).approval!
   expect(checkCart(both(now), now, [all])).toMatchObject({ mayPay: false, stops: expect.arrayContaining([expect.objectContaining({ gate: 6, by: 'nobody' })]) })
 })
@@ -115,7 +116,7 @@ test('POS-02/S69 without anybody who may, or without a check of the PIN, it says
 test('POS-02/S70 POS-02/S71 it says what is confirmed before the PIN, and one PIN does it all', async () => {
   const its = await selling()
   await atPad()
-  expect(panel()).toMatch(/ลงเวรเภสัชกรที่เครื่องนี้.*ต้องให้เภสัชกรยืนยันDemo Drug A \(สมมติ\) 500 mg 1 แผง.*ซักประวัติยังไม่ครบ.*ยังมีเรื่องอื่นที่ทำให้รับเงินไม่ได้.*คำเตือนที่ไม่กั้น 1 ข้อ/)
+  expect(panel()).toMatch(/ลงเวรเภสัชกรที่เครื่องนี้.*ต้องให้เภสัชกรยืนยันDemo Drug A \(สมมติ\) 500 mg 1 แผง.*ยังมีเรื่องอื่นที่ทำให้รับเงินไม่ได้.*คำเตือนที่ไม่กั้น 1 ข้อ/)
   expect(panel()).not.toContain('ปลอดภัย')
   await type(pin)
   expect(its.checkPin.mock.calls.map(([id, typed]) => [id, typed])).toEqual([[3, pin]])

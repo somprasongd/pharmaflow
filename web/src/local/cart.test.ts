@@ -1,6 +1,7 @@
 import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { expect, test } from 'vitest'
 import { addProduct, newCart, pickLots, removeLine, sellAs, setBillDiscount, setBoxDay, setPrice, setQuantity, setUnit, type Around, type Cart, type Did, type LineDiscount, type ProductForSale } from './cart'
+import { openOf } from './approve'
 import { acceptChanges, checkCart } from './cart-check'
 import { readCart } from './cart-read'
 
@@ -28,7 +29,8 @@ const ok = ({ cart, refused }: Did) => { expect(refused).toBeNull(); return froz
 /** Lines get the keys 1, 2 and so on. */
 const cartOf = (all: [product: number, quantity: number, unit?: number][], its = shop) => all.reduce((cart, [id, n, unit = 1]) => ok(addProduct(cart, its, id, unit, n)), frozen(newCart('bill-1', its)))
 const total = (cart: Cart, its = shop) => checkCart(cart, its).checked.priced?.totalSatang
-const gates = (cart: Cart, its = shop) => checkCart(cart, its).stops.map((s) => `${s.gate} ${s.because}`)
+/** Also a discount that only the owner sees later. */
+const gates = (cart: Cart, its = shop) => openOf(checkCart(cart, its)).map((s) => `${s.gate} ${s.because}`)
 
 test('POS-02/S40 every action gives a new cart with its amount, lots and gates', () => {
   let cart = cartOf([[1, 2], [2, 1]])
@@ -187,7 +189,7 @@ test('POS-02/S46 cost and profit for who may see them, by the rights of who sell
   expect(checkCart(cart, its).checked.findings.filter((f) => f.gate === 14).map((f) => f.because)).toEqual(['below_cost', 'cost_unknown'])
   expect(checkCart(cartOf([[1, 1, 2]]), around({ goods: [{ ...thing(1), cost: { satang: 21_001, baseUnits: 3 } }] })).costs).toEqual([{ costSatang: 70_004, profitSatang: 19_996 }])
   const others = checkCart(sellAs(cart, helps), its) // the rights of 2 for a bill of 1
-  expect([others.costs, others.isSeller, others.mayPay, others.stops.map((s) => s.because)]).toEqual([null, false, false, ['over_ceiling', 'bill_over_ceiling']])
+  expect([others.costs, others.isSeller, others.mayPay, others.listed.map((s) => s.because)]).toEqual([null, false, false, ['over_ceiling', 'bill_over_ceiling']])
   expect(checkCart(sellAs(cart, helps), helps).costs).toBeNull()
   const [mine, dearer] = [cartOf([[1, 1]], helps), around({ goods: [thing(1, {}, [price(12_000)])] })]
   expect(checkCart(mine, helps).mayPay).toBe(true)
@@ -219,7 +221,7 @@ test('POS-02/S47 a discount of somebody else is seen before payment, and a highe
 })
 
 test('POS-02/S48 an approval holds only for the cart as it was', () => {
-  const its = helps
+  const its = { ...helps, blocksOverCeiling: true }
   const cart = ok(setBoxDay(ok(setPrice(cartOf([[1, 2], [2, 1]], helps), its, 1, { price: 9_000 })), its, 2, '2027-02-01'))
   const sachet = thing(4).units.map((u) => ({ ...u, factor: 1, prices: [price(10_000)] }))
   const alike = around({ goods: [{ ...thing(4), units: sachet }] })
@@ -274,7 +276,7 @@ test('POS-02/S68 the price by quantity goes by all lines of the product and unit
   const more = ok(setQuantity(less, helps, 2, 2))
   expect(checkCart(less, helps).checked.seal).not.toBe(checkCart(more, helps).checked.seal)
   expect(gates(more, helps)).toContain('15 over_ceiling')
-  expect(checkCart(more, helps, [{ seal: checkCart(less, helps).checked.seal!, staffId: 2, gates: [15] }]).mayPay).toBe(false)
+  expect(checkCart(more, helps, [{ seal: checkCart(less, helps).checked.seal!, staffId: 2, gates: [15] }]).listed).not.toEqual([])
 
   // The shop does change it: both lines say so, with what they cost now.
   const dearer = around({ goods: [thing(2, {}, [price(10_000), price(9_000, { minQty: 3 })])] })

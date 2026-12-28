@@ -33,15 +33,17 @@ test('POS-02/S52 everything that stops the bill is there at once, in words: what
   const over = shopWith({ isShiftOpen: false, person: 1 })
   const cart = setPrice(sellAs(manyLines, over), over, 1, { price: 5_000 }).cart
   await open(checkCart(cart, over))
-  expect(text()).toContain('ยังรับเงินไม่ได้ · กั้น 4 ข้อ · รอคนอนุญาต 3 ข้อ · ตรวจไม่ได้ ')
-  expect(under('กั้น')).toMatch(/ยังไม่เปิดรอบขายทั้งบิลทางไปต่อ: เปิดรอบขายคนขายทำได้.*สินค้ายังไม่ระบุประเภทDemo New Item \(สมมติ\) 1 ชิ้น.*ไม่มีเภสัชกรลงเวรที่เครื่องนี้Demo Drug A \(สมมติ\) 3 ชิ้น.*มี Lot หมดอายุDemo Drug A \(สมมติ\) 3 ชิ้น · ขาด 3 ชิ้นทางไปต่อ: ดูวันหมดอายุบนกล่อง/)
-  expect(under('รอคนอนุญาต')).toMatch(/ต้องให้เภสัชกรยืนยัน.*ผู้แทนที่แจ้งแล้ว.*ส่วนลดเกินเพดานของคนขายDemo Gauze \(สมมติ\) 1 ชิ้น.*เจ้าของหรือเภสัชกรยืนยันได้/)
+  expect(text()).toContain('ยังรับเงินไม่ได้ · กั้น 3 ข้อ · รอคนอนุญาต 1 ข้อ · ตรวจไม่ได้ ')
+  expect(under('กั้น')).toMatch(/สินค้ายังไม่ระบุประเภทDemo New Item \(สมมติ\) 1 ชิ้น.*ไม่มีเภสัชกรลงเวรที่เครื่องนี้Demo Drug A \(สมมติ\) 3 ชิ้น.*มี Lot หมดอายุDemo Drug A \(สมมติ\) 3 ชิ้น · ขาด 3 ชิ้นทางไปต่อ: ดูวันหมดอายุบนกล่อง/)
+  expect(under('รอคนอนุญาต')).toMatch(/ต้องให้เภสัชกรยืนยัน.*ผู้แทนที่แจ้งแล้ว/)
   expect(under('ตรวจไม่ได้')).toMatch(/ยาที่แพ้.*ข้ามไม่ได้ ต้องแก้ตะกร้า/)
+  expect(under('เตือน')).toMatch(/ยังไม่เปิดรอบขายทั้งบิลทางไปต่อ: โปรแกรมจะเปิดรอบให้ตอนรับเงิน เงินเริ่มต้นเป็น "ไม่ทราบ" จนกว่าจะนับขายต่อได้/)
+  expect(under('เตือน')).toMatch(/ส่วนลดเกินเพดานของคนขายDemo Gauze \(สมมติ\) 1 ชิ้น.*ขายต่อได้ จะลงรายการให้เจ้าของดู/)
   expect(under('เตือน')).toMatch(/ของไม่พอDemo Sunscreen \(สมมติ\) 5 ชิ้น · ขาด 3 ชิ้นทางไปต่อ: ส่วนที่ขาดเป็นค้างรับเข้าขายต่อได้/)
   expect(button('ไปรับเงิน')).toBeUndefined()
 })
 test('POS-02/S52 only what the rules take an approval for waits for somebody, and once approved it does not', async () => {
-  const around = shopWith({ isShiftOpen: false, person: 1, onDuty: [3], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }] })
+  const around = shopWith({ isShiftOpen: false, blocksOverCeiling: true, person: 1, onDuty: [3], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }] })
   // Asked everything: what was not asked is POS-05/S3.
   const cart = { ...setPrice(sellAs(manyLines, around), around, 1, { price: 5_000 }).cart, answers: { ...nothingAsked, ...Object.fromEntries(topics.map((topic) => [topic, { is: 'none' }])), age: { is: 'yes' as const, years: 30, months: null } } }
   const { checked, stops } = checkCart(cart, around)
@@ -320,25 +322,24 @@ test('POS-02/S63 what somebody else gave is said with its line and its amounts',
 test('POS-05/S10 what was not asked and a missing name are in words that say what to do, without the answers', async () => {
   const now = shopWith({ lots: [lot(21, 2)] })
   const bought = setNames(cartOf(now, [[2, 1]]), now, { receiver: 'ชื่อสมมติที่ไม่ต้องแสดง', buyer: ' ', isForAnother: true }).cart
-  const words = setAnswer(setAnswer(setAnswer(bought, now, 'g6pd', { is: 'none' }).cart, now, 'medicines', { is: 'unknown' }).cart, now, 'allergies', { is: 'yes', these: [{ text: 'ยาสมมติที่ไม่ต้องแสดง' }] }).cart
+  const words = setAnswer(setAnswer(setAnswer(bought, now, 'g6pd', { is: 'none' }).cart, now, 'medicines', { is: 'unknown' }).cart, now, 'allergies', { is: 'yes', these: [{ text: 'ยาสมมติที่จำชื่อไม่ได้' }] }).cart
   const result = checkCart(words, now)
   const { show } = await open(result)
   const history = /ซักประวัติยังไม่ครบ.*?Demo Drug A \(สมมติ\) 1 ชิ้นยังไม่ได้ถาม: อายุ · โรคหรือภาวะ · ตั้งครรภ์ · ให้นมไม่ทราบหรือไม่ตอบ: ยาที่กินอยู่มีคำตอบที่เครื่องนี้เทียบกับข้อมูลยาไม่ได้: แพ้ยา/
-  expect(under('ตรวจไม่ได้')).toMatch(new RegExp(`${history.source}ทางไปต่อ: ถามคนใช้ยา.*?คนขายทำได้`))
-  expect(under('เตือน 1 ข้อ')).toMatch(/ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ.*ทางไปต่อ: ถามชื่อคนที่มาซื้อ.*ขายต่อได้/)
+  expect(under('ตรวจไม่ได้')).toMatch(new RegExp(`${history.source}ทางไปต่อ: ถามคนใช้ยา.*?ไม่ได้คำตอบก็ขายต่อได้`))
+  expect(under('เตือน 2 ข้อ')).toMatch(/ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ.*ทางไปต่อ: ถามชื่อคนที่มาซื้อ.*ขายต่อได้/)
+  // POS-02/S99: the one answer that is shown.
+  expect(under('เตือน 2 ข้อ')).toMatch(/ลูกค้าบอกว่า: ยาสมมติที่จำชื่อไม่ได้.*รับทราบพร้อมการรับเงิน/)
   expect(['ไม่ต้องแสดง', 'ปลอดภัย', 'G6PD'].filter((word) => text()?.includes(word))).toEqual([])
 
-  await show(checkCart(words, now, [{ seal: result.checked.seal!, staffId: 2, gates: [8] }]))
-  await click(button('ดูผลใหม่')!)
-  expect(under('ตรวจไม่ได้')).toMatch(new RegExp(`${history.source}รับทราบแล้ว`))
   await show(checkCart(setNames(words, now, { receiver: null, buyer: null, isForAnother: null }).cart, now))
   await click(button('ดูผลใหม่')!)
-  expect(under('เตือน 1 ข้อ')).toMatch(/ยังไม่มีชื่อผู้รับยา.*ใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้/)
+  expect(under('เตือน 2 ข้อ')).toMatch(/ยังไม่มีชื่อผู้รับยา.*ใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้/)
 })
 test('POS-05/S10 with herbs alone it says what was not asked, and that nobody has to press anything', async () => {
   const now = shopWith({ goods: [thing(5, { kind: 'herbal' })], lots: [lot(51, 5)] })
   await open(checkCart(cartOf(now, [[5, 1]]), now))
-  expect(under('ตรวจไม่ได้')).toMatch(/ซักประวัติยังไม่ครบ.*ยังไม่ได้ถาม: อายุ · แพ้ยา.*ทางไปต่อ: ถามคนใช้ยาหรือคนที่มาซื้อแทนไม่ต้องรับทราบ/)
+  expect(under('ตรวจไม่ได้')).toMatch(/ซักประวัติยังไม่ครบ.*ยังไม่ได้ถาม: อายุ · แพ้ยา.*ทางไปต่อ: ถามคนใช้ยาหรือคนที่มาซื้อแทน ไม่ได้คำตอบก็ขายต่อได้/)
 })
 const ingredientOf = (id: number) => ({ id, nameEn: `Demo Ingredient ${id}`, isGroup: false })
 test('POS-02/S77 POS-02/S79 what an allergy and the same drug twice say, without naming the allergy', async () => {
@@ -346,11 +347,20 @@ test('POS-02/S77 POS-02/S79 what an allergy and the same drug twice say, without
   const around: Around = { ...now, drugs: { ...now.drugs!, ingredient: ingredientOf, inProduct: (id) => ({ known: 'complete', ingredients: (id === 2 ? [1, 2] : [2]).map(ingredientOf), isConfirmed: false }) } }
   const cart = setAnswer(cartOf(around, [[2, 1], [5, 1]]), around, 'allergies', { is: 'yes', these: [{ ingredientId: 1 }] }).cart
   const result = checkCart(cart, around)
-  const { show } = await open(result)
+  await open(result)
   expect(under('รอคนอนุญาต')).toMatch(/มีตัวยาที่คนใช้ยาบอกว่าแพ้Demo Drug A \(สมมติ\) 1 ชิ้นข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ.*พร้อมเหตุผล.*ต้องเป็นเภสัชกร/)
-  expect(under('เตือน')).toMatch(/สินค้าคนละตัวในบิลมีตัวยาเดียวกันDemo Drug A.*สินค้าสมมติ 5 1 ชิ้นตัวยา: Demo Ingredient 2.*รับทราบครั้งเดียวคนขายทำได้/)
+  expect(under('เตือน')).toMatch(/สินค้าคนละตัวในบิลมีตัวยาเดียวกันDemo Drug A.*สินค้าสมมติ 5 1 ชิ้นตัวยา: Demo Ingredient 2.*รับทราบพร้อมการรับเงิน/)
   expect(['Demo Ingredient 1', 'ปลอดภัย', 'ไม่พบคำเตือน'].filter((word) => text()?.includes(word))).toEqual([])
-  await show(checkCart(cart, around, [{ seal: result.checked.seal!, staffId: 2, gates: [8] }]))
+})
+test('POS-02/S98 one button says that a warning was seen, and what may be folded does not ask for it', async () => {
+  const pays = shopWith({ goods: [thing(6, { kind: 'drug', legalClass: 'general' })], lots: [lot(11, 1), lot(61, 6)] })
+  const result = checkCart(cartOf(pays, [[1, 1]]), shopWith({ isShiftOpen: null }))
+  expect([result.mayPay, result.checked.findings.map((f) => f.because)]).toEqual([true, ['shift_unknown']])
+  const { show } = await open(result, { onPay: () => {} })
+  expect([!!button('ไปรับเงิน 100.00'), text()?.includes('รับทราบ')]).toEqual([true, false])
+  // No bill with a drug can be paid yet, because of the gates without rules, so the warning is put in here.
+  const seen = checkCart(setAnswer(cartOf(pays, [[6, 1]]), pays, 'allergies', { is: 'yes', these: [{ text: 'ยาสมมติ' }] }).cart, pays).checked.findings.filter((f) => f.because === 'allergy_unmatched')
+  await show({ ...result, checked: { ...result.checked, findings: seen } })
   await click(button('ดูผลใหม่')!)
-  expect(under('เตือน')).toMatch(/มีตัวยาเดียวกัน.*รับทราบแล้ว/)
+  expect([!!button('รับทราบและรับเงิน 100.00'), !!button('ไปรับเงิน 100.00')]).toEqual([true, false])
 })

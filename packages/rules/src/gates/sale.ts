@@ -70,6 +70,8 @@ export interface SaleFacts extends DutyFacts, Pick<BillToTake, 'lots'>, Pick<Bil
   /** Whether whoever sees the screen may see costs. Only true counts. */
   seesCost: boolean
   isOnCredit: boolean | undefined
+  /** The shop wants somebody to approve a discount over the ceiling before payment. Only true does. The set to sell with does not say it yet (issue 392). */
+  blocksOverCeiling?: boolean | undefined
   /** Missing: this device has no data of drugs, so no code in an answer can be checked. */
   codes?: KnownCodes | null | undefined
   /** Of the same data as codes. Missing: nobody can tell what is in a product. */
@@ -84,6 +86,8 @@ type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: R
   ingredient?: { id: number; name: string }
   /** false: no pharmacist checked what this goes by, and the screen has to say so (docs/adr/0037-unchecked-drug-content-is-usable.md). */
   isChecked?: boolean
+  /** What somebody said and nobody could match, in their words. null: a code that this device does not know, or what cannot be read. */
+  said?: readonly (string | null)[]
 }
 
 export interface Finding extends Told {
@@ -94,6 +98,9 @@ export interface Finding extends Told {
   /** Which answers are missing, for the one finding that is about them. */
   gaps?: readonly Gap[]
 }
+
+/** Whoever takes the money says with that button that these were seen (docs/adr/0040-block-warn-or-review-later.md). They stop nothing, and the others that do not stop may be folded. */
+export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 'warning' && by === 'seller' && (gate === 8 || because === 'allergy_unmatched')
 
 /** by null: it is only told. */
 export const say = (outcome: Told['outcome'], because: string, by: ReleasedBy | null): Told => ({ outcome, because, by })

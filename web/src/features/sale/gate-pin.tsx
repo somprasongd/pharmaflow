@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { waiting, type Approver, type CheckPin, type Lost, type PinAnswer } from '@/local/approve'
+import { openOf, waiting, type Approver, type CheckPin, type Lost, type PinAnswer } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
 import { inTime, type Attempt, type Refusal } from '@/ui/attempt'
 import { Button } from '@/ui/button'
@@ -66,10 +66,12 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
     if (isRight && !left.aborted) latest.current()
   }
 
-  const items = itemsOf({ ...result, checked: { ...result.checked, findings: confirms.filter((f) => f.gate !== 3) }, stops: [...confirms], changes: [], raised: [], wrongLots: [] }, names)
-  // A warning that stops the bill is among the items above.
-  const others = result.checked.findings.filter((f) => !result.stops.some((s) => JSON.stringify(s) === JSON.stringify(f)))
+  const items = itemsOf({ ...result, checked: { ...result.checked, findings: confirms.filter((f) => f.gate !== 3) }, stops: [...confirms], listed: [], changes: [], raised: [], wrongLots: [] }, names)
+  // A discount that is confirmed is among the items above.
+  const others = result.checked.findings.filter((f) => !openOf(result).some((s) => JSON.stringify(s) === JSON.stringify(f)))
   const warnings = itemsOf({ ...result, checked: { ...result.checked, findings: others } }, names).reduce((n, { group, count }) => (group === 'warning' ? n + count : n), 0)
+  // Whoever hands over the drugs has to know of it (docs/design/02-flows-rules.md section 1).
+  const unmatched = waiting(confirms, 4).length ? itemsOf({ ...result, checked: { ...result.checked, findings: others.filter((f) => f.because === 'allergy_unmatched') }, changes: [], raised: [], wrongLots: [] }, names) : []
   const name = names.staffName(staffId)
   // Beside each other where there is room, so that all digits are seen without scrolling.
   return (
@@ -78,7 +80,7 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
         <h3 className="font-semibold">{isTwice ? `${name} ใส่ PIN เพื่อลงเวร แล้วดูผลใหม่ก่อนยืนยันอีกครั้ง` : `${name} กำลังยืนยันบิลนี้ตามที่เห็น`}</h3>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere">
           {goesOnDuty && <li>ลงเวรเภสัชกรที่เครื่องนี้</li>}
-          {!isTwice && items.map(({ title, lines }, i) => <li key={i}>{title}{lines.map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)}
+          {!isTwice && [...unmatched, ...items].map(({ title, lines }, i) => <li key={i}>{title}{lines.map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)}
         </ul>
         <p className="text-sm">{isTwice ? 'ผลตรวจจะเปลี่ยนเมื่อลงเวร' : 'แก้บิลหลังจากนี้ต้องยืนยันใหม่'}{isNotAll && ' · ยังมีเรื่องอื่นที่ทำให้รับเงินไม่ได้ ใส่ PIN แล้วยังรับเงินไม่ได้'}{warnings > 0 && ` · มีคำเตือนที่ไม่กั้น ${warnings} ข้อ`}</p>
       </section>

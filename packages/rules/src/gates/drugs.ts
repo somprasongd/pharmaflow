@@ -21,10 +21,12 @@ export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const mainOf = (ids: readonly number[]) => ids.map((id) => drugs?.ingredient(id)?.id ?? null)
   const [allergies, medicines] = [allergiesIn(bill.answers, facts.codes), medicinesIn(bill.answers, facts.codes)]
   const allergic = mainOf(allergies.ingredientIds)
-  // Words, or what this device does not know, may be about any drug. A bill without a drug or a herbal is only told, as with the gates that are not built.
+  // Words, or what this device does not know, may be about any drug. It warns with what was said, and a bill without a drug or a herbal is
+  // only told (docs/adr/0040-block-warn-or-review-later.md). What does match stops as it did.
   const isUnmatched = !allergies.isAll || allergic.includes(null) || (!drugs && allergies.groups.length > 0)
   const isAllergic = !allergies.isAll || allergic.length > 0 || allergies.groups.length > 0
-  const unmatched = bill.lines.some((l) => isDrugOrHerbal(l.product)) ? say('blocked', 'allergy_unmatched', 'pharmacist') : say('unknown', 'allergy_unmatched', null)
+  const said = [...allergies.unmatched, ...(allergies.isAll ? [null] : [])]
+  const unmatched = { ...(bill.lines.some((l) => isDrugOrHerbal(l.product)) ? say('warning', 'allergy_unmatched', 'seller') : say('unknown', 'allergy_unmatched', null)), said }
 
   const by = linesOf(bill, mayBeDrug).length ? 'seller' : null
   /** What the data say to avoid for the topics that somebody named. */

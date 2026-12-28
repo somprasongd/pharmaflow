@@ -16,7 +16,7 @@ import { clearedWords, cut, refusals, wasWords, whyNot } from './sale-words'
 export interface SaleInput {
   /** As it was kept (sale-store.ts). Give a new one whenever something in it changed. */
   set: Pick<SaleSet, 'shopId' | 'deviceId' | 'settings' | 'products' | 'lots' | 'serverTime' | 'drugs'>
-  shop: Pick<Around, 'isShiftOpen' | 'staff' | 'onDuty' | 'posts'>
+  shop: Pick<Around, 'isShiftOpen' | 'staff' | 'onDuty' | 'posts' | 'blocksOverCeiling'>
   /** Who is at this device now, with their rights. */
   person: Around['person']
   /** One for the whole program, which hears from the server. */
