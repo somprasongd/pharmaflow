@@ -3,18 +3,20 @@ import type { Me, Problem } from '@/api/api.gen.schemas'
 import { getChangeColorModeUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getMe, lockDevice } from '@/api/org'
 import { HoldSignIn } from '@/features/org/devices'
 import { SignIn } from '@/features/org/sign-in'
-import { Who } from '@/features/org/who'
+import { Who, type Leaving } from '@/features/org/who'
+import { keepForgetting } from '@/local/forget'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Notice } from '@/ui/notice'
 import { Round } from '@/ui/round'
-import { changed, owed, read, unsure, write } from './between-tabs'
+import { changed, leaving, owed, read, unsure, write } from './between-tabs'
 import { Front } from './front'
 import { wear } from './look'
 import { useActivity } from './use-activity'
 
 // asking: no answer yet. locking and lock-failed: covered until the server has taken the lock, whatever else it says.
-type At = { at: 'asking' | 'no-answer' | 'sign-in' | 'who' | 'locking' | 'lock-failed' } | { at: 'open'; me: Me }
+// isOurs: the server of the shop said it, and not something in between.
+type At = { at: 'asking' | 'no-answer' | 'who' | 'locking' | 'lock-failed' } | { at: 'sign-in'; isOurs?: boolean } | { at: 'open'; me: Me }
 /** With another round everything under the gate starts anew: loaded data, dialogs and forms. */
 type State = At & { round: number; /** A PIN got no answer just now. */ isPinLost?: boolean; /** This device was to be revoked, and no answer came. Over when the server still knows it. */ isRevokeLost?: boolean }
 
@@ -25,10 +27,13 @@ const go = (now: State, to: At, isPinLost = now.isPinLost && now.at !== 'open' &
 }
 const isLocking = ({ at }: At) => at === 'locking' || at === 'lock-failed'
 const resendEvery = 10_000
-/** How often an open page asks what changed on other devices: the lock time, the colours, the rights. */
+/** How often an open page asks what changed on other devices: the lock time, the colours, the rights. A locked one asks whether it is still a
+ *  device of the shop. Asking is no use of the device: it keeps nobody signed in. */
 const askEvery = 30_000
 /** What /api/me tells is not the same after one of these. */
 const changesMe: unknown[] = [getChangeShopUrl(), getChangeSettingUrl(), getChangeColorModeUrl()]
+/** So long after somebody sent that they leave the shop account, the server may still be about to do it. */
+const mayLeave = 15_000
 const inTime = () => ({ signal: AbortSignal.timeout(10_000) })
 
 async function whereWeAre(): Promise<At> {
@@ -36,7 +41,7 @@ async function whereWeAre(): Promise<At> {
     const { status, data } = await getMe(inTime())
     if (status === 200) return { at: 'open', me: data }
     const { code } = data as Problem
-    if (status === 401) return { at: code === 'locked' ? 'who' : 'sign-in' }
+    if (status === 401) return code === 'locked' ? { at: 'who' } : { at: 'sign-in', isOurs: code === 'signed_out' || code === 'device_revoked' }
   } catch { /* The same as an answer that says nothing about who is there. */ }
   return { at: 'no-answer' }
 }
@@ -52,13 +57,26 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
   const known = useRef<At>(undefined)
   /** Somebody reads what would go with the sign-in screen. The server refuses everything else by then. */
   const isHeld = useRef(false)
+  /** Clears what this browser keeps to sell with once it is not that device any more. */
+  const forgetting = useRef<ReturnType<typeof keepForgetting>>(undefined)
+  useEffect(() => { const its = forgetting.current = keepForgetting(); return its.stop }, [])
 
   /** needed: without an answer, cover the screen. */
   const ask = useCallback(async (needed: boolean) => {
     const mine = ++asked.current
+    const before = read(leaving)
     const to = await whereWeAre()
     if (mine !== asked.current) return
-    if (to.at !== 'no-answer') known.current = to
+    if (to.at !== 'no-answer') {
+      known.current = to
+      const left = read(leaving)
+      if (left !== null && to.at === 'sign-in' && to.isOurs) {
+        forgetting.current?.signedOut()
+        write(leaving, null)
+      }
+      // It stayed, unless the server was asked too early to know.
+      if (left === before && to.at !== 'sign-in' && !(Math.abs(Date.now() - Number(left)) <= mayLeave)) write(leaving, null)
+    }
     if (to.at === 'open') wear(to.me)
     if (to.at === 'sign-in' && isHeld.current) return
     setState((now) => (isLocking(now) || (to.at === 'no-answer' && !needed && now.at !== 'asking') ? now : go(now, to)))
@@ -119,6 +137,14 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     return askAgain()
   }
 
+  /** What was known of an earlier try. A try that is refused changes nothing. */
+  const leftBefore = useRef<string>(null)
+  function onLeaving(step: Leaving) {
+    if (step === 'sent') leftBefore.current = read(leaving)
+    if (step === 'left') forgetting.current?.signedOut()
+    write(leaving, { sent: `${Date.now()}`, left: null, refused: leftBefore.current, lost: 'lost' }[step])
+  }
+
   /** The lock of another tab is over. Whoever is there now starts with nothing of the last person. */
   const release = useCallback(() => {
     isMine.current = false
@@ -140,12 +166,15 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
     }
   }, [isOwed, sendLock, release])
 
-  const isOpen = state.at === 'open'
+  const isOut = state.at === 'sign-in'
+  useEffect(() => (isOut ? forgetting.current?.whileOut() : undefined), [isOut])
+
+  const { at } = state
   useEffect(() => {
-    if (!isOpen) return
-    const timer = setInterval(() => { if (document.visibilityState === 'visible') void ask(false) }, askEvery)
+    if (at !== 'open' && at !== 'who') return
+    const timer = setInterval(() => { if (at === 'who' || document.visibilityState === 'visible') void ask(false) }, askEvery)
     return () => clearInterval(timer)
-  }, [isOpen, ask])
+  }, [at, ask])
 
   useEffect(() => {
     const lost = read(unsure, 'sessionStorage')
@@ -203,10 +232,10 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
       case 'sign-in': return (
         <>
           {state.isRevokeLost && <Notice kind="unknown" title="สั่งเพิกถอนเครื่องนี้แล้วไม่ได้คำตอบ จึงไม่ทราบว่าสำเร็จหรือไม่">เข้าใช้ร้านอีกครั้งที่เครื่องใดก็ได้ แล้วดูที่ ร้าน เครื่อง และระบบ หมวดเครื่องขาย ว่าเพิกถอนแล้วหรือยัง และใครต้องเปลี่ยน PIN</Notice>}
-          <SignIn onDone={onChange} />
+          <SignIn onDone={(till) => { forgetting.current?.signedIn(till); return onChange() }} />
         </>
       )
-      case 'who': return <Who isPinLost={state.isPinLost} onChange={onChange} onLost={onLost} />
+      case 'who': return <Who isPinLost={state.isPinLost} onChange={onChange} onLeaving={onLeaving} onLost={onLost} />
       case 'locking': return <p role="status">กำลังล็อก…</p>
       case 'lock-failed': return (
         <Covered title="ยังล็อกไม่สำเร็จ" action="ลองล็อกอีกครั้ง" onAction={lock}>

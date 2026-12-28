@@ -9,5 +9,5 @@ const root = document.getElementById('root')
 if (!root) throw new Error('samples.html has no #root')
 const asked = new URLSearchParams(location.search)
 const [sale, till] = [asked.get('sale'), asked.get('till')]
-const page = till ? <TillSample shopId={Number(till)} /> : sale === null ? <Samples /> : <SaleSample count={Number(sale)} />
+const page = till !== null ? <TillSample /> : sale === null ? <Samples /> : <SaleSample count={Number(sale)} />
 createRoot(root).render(<StrictMode>{page}</StrictMode>)
