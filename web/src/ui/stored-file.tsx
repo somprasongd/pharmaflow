@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { getFile } from '@/api/files'
-import type { Refusal } from '@/ui/attempt'
+import { getFile, getGetFileQueryKey } from '@/api/files'
+import { loaded } from './answers'
+import type { Refusal } from './attempt'
 
 /** The server takes no more: internal/platform/files/accept.go. */
 export const maxSize = 10 * 1024 * 1024
@@ -20,11 +21,17 @@ export async function readable(asked: ReturnType<typeof getFile>) {
   return answer.status === 200 ? answer : { ...answer, data: JSON.parse(await (answer.data as unknown as Blob).text()) as unknown }
 }
 
+/** For useQuery. Kept only with the other loaded data, which the gate throws away when the screen locks or somebody else comes. */
+export const storedFile = (kind: Parameters<typeof getFile>[0], id: number) => ({
+  queryKey: getGetFileQueryKey(kind, id) as readonly unknown[],
+  queryFn: () => loaded(readable(getFile(kind, id, { signal: forFile() }))),
+})
+
 type PictureProps = {
   blob: Blob
   words: string
-  /** It is there, or it was said that it cannot be opened. */
-  onShown?: () => void
+  /** False: it was said that it cannot be opened. */
+  onShown?: (isShown: boolean) => void
   /** Of what is drawn. Twice the height on the page, for a sharp screen. */
   height?: number
   className?: string
@@ -36,7 +43,9 @@ export function Picture({ blob, words, onShown, height = 320, className = 'max-h
   const [isBroken, setBroken] = useState(false)
   useEffect(() => {
     let isOver = false
-    createImageBitmap(blob).then((bitmap) => {
+    // Inside of a function, so a browser that cannot do this at all ends in the same words.
+    const open = async () => createImageBitmap(blob)
+    open().then((bitmap) => {
       const place = canvas.current
       const pen = place?.getContext('2d')
       if (!isOver && place && pen) {
@@ -50,7 +59,12 @@ export function Picture({ blob, words, onShown, height = 320, className = 'max-h
         pen.drawImage(bitmap, 0, 0, place.width, place.height)
       }
       bitmap.close()
-    }).catch(() => { if (!isOver) setBroken(true) }).finally(() => { if (!isOver) onShown?.() })
+      if (!isOver) onShown?.(true)
+    }).catch(() => {
+      if (isOver) return
+      setBroken(true)
+      onShown?.(false)
+    })
     return () => { isOver = true }
   }, [blob, onShown, height])
   if (isBroken) return <p>เปิดรูปไม่ได้ ไฟล์อาจเสีย</p>

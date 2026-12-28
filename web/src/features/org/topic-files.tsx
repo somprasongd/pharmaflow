@@ -11,10 +11,10 @@ import { FileButton } from '@/ui/file-button'
 import { SelectField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
+import { forFile, maxSize, Picture, readable } from '@/ui/stored-file'
 import { UNKNOWN } from '@/ui/unknown'
 import { textIn } from './settings-info'
 import { loaded } from './shop-form'
-import { forFile, maxSize, Picture, readable } from './stored-file'
 
 /** The server takes the same, and looks into the file too: internal/platform/files/accept.go. */
 const types = ['application/pdf', 'image/jpeg', 'image/png']
