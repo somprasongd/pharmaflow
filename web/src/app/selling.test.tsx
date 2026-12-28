@@ -93,6 +93,13 @@ test('PAY-01/S14 whoever may sell opens the page from the menu, and the bill is 
   expect(bill).toMatchObject({ ...till, series: 'A', content: { total: 4_500, seller: 1 } })
   expect(dialog()).toContain(bill!.no)
 })
+test.each([[['sell'], false], [['sell', 'manage-shop'], true]])('PAY-02/S24 with %j the page to pay on says where to set the number of PromptPay: %s', async (rights, isTold) => {
+  replies['/api/me'] = is(me({ rights }))
+  await selling()
+  await paying()
+  await press('1', { alt: true, code: 'Digit1' })
+  expect([dialog().includes('พร้อมเพย์ (บาท)'), dialog().includes('ยังไม่มีเลขพร้อมเพย์ที่ใช้ได้')]).toEqual([true, isTold])
+})
 test('PAY-01/S14 who may not sell has no such page in the menu, and does not get it by its address', async () => {
   replies['/api/me'] = is(me({ rights: ['receive-goods'] }))
   history.replaceState(null, '', '/sale')

@@ -184,16 +184,19 @@ function twice(what: 'product' | 'lot', all: readonly { id: number; tradeName?: 
 /** For the search and for the cart, both without another conversion. */
 export interface ProductOnDay extends SaleProduct, ProductForSale { product: ProductToSell; units: readonly UnitInShop[]; cost: null }
 
+/** The ways to pay besides cash that the page to pay on shows. */
+export const channelsOf = ({ payChannels = [] }: Pick<SaleSettings, 'payChannels'>) => (payChannels.length ? payChannels.filter(({ method }) => isOtherWay(method)) : firstChannels)
+
 /** today: the Thai day of the sale, from the clock (clock.ts). Ask again when it is another day: other lots have expired then. A product that
  *  cannot be read is not there, and all others are. */
 export function onDay({ settings, products, lots, drugs }: Pick<SaleSet, 'settings' | 'products' | 'lots' | 'drugs'>, today: string) {
-  const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, payChannels = [] } = settings
+  const { drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding } = settings
   const its = new Map<number, LotInShop[]>()
   for (const l of lots) if (isObject(l)) its.set(l.productId, [...(its.get(l.productId) ?? []), l])
   return {
     today, lots, drugBulkPrice: drugBulkPrice ?? undefined, drugItemDiscount: drugItemDiscount ?? undefined, drugBillDiscount: drugBillDiscount ?? undefined, needsShift: needsShift ?? undefined,
     // null: not known, which is not the same as a shop that does not round.
-    cashRounding: [0, 25, 50, 100].find((step) => step === cashRounding) ?? null, payChannels: payChannels.length ? payChannels.filter(({ method }) => isOtherWay(method)) : firstChannels,
+    cashRounding: [0, 25, 50, 100].find((step) => step === cashRounding) ?? null, payChannels: channelsOf(settings),
     ...(drugs && { codes: codesOf(drugs.data), drugs: lookIn(drugs.data) }),
     products: new Map(products.flatMap((p): [number, ProductOnDay][] => {
       try { product(p) } catch { return [] }

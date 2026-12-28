@@ -247,6 +247,7 @@ packages/rules/            ชื่อ @pharmaflow/rules · tsconfig.json แ�
 | โฟลเดอร์ / S3 | `platform/files` | แก้ที่เดียว |
 | Dexie | `web/src/local` | หน้าจอไม่เปลี่ยน |
 | shadcn/ui, Base UI, TanStack Table | `web/src/ui` | หน้าจอไม่เปลี่ยน |
+| qrcode-generator | `web/src/features/sale/pay-qr.tsx` วาด QR พร้อมเพย์ · ไม่เขียนเองเพราะการแก้ข้อผิดพลาดและการเลือกลายของ QR ผิดนิดเดียวลูกค้าก็สแกนไม่ได้ และเห็นได้แค่ตอนลองกับแอปธนาคารจริง · ไม่มีไลบรารีอื่นตามมาและไม่ใช้เครือข่าย · ข้อความใน QR เขียนเองที่ `web/src/local/promptpay.ts` | แก้ที่เดียว |
 | เครื่องพิมพ์ ลิ้นชัก | repo ของ POS agent | เว็บไม่เปลี่ยน |
 
 - เพิ่มไลบรารีใหม่ต้องตอบได้ว่าเขียนเองไม่คุ้มเพราะอะไร และจดใน [THIRD-PARTY-NOTICES](../../THIRD-PARTY-NOTICES.md)
