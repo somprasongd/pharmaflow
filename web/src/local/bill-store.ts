@@ -145,7 +145,7 @@ export function billStore({ db, inOne, watch }: Store) {
       const days = new Map(around.lots.map((l) => [l.id, l.expiresOn]))
       if (here.some((l) => l!.expiresOn !== days.get(l!.id))) return refused('data_changed')
 
-      const whose = { ...set, installation: from?.installation, deviceAddedAt: from?.deviceAddedAt, epoch: info.epoch }
+      const whose = { ...set, installation: from?.installation, deviceAddedAt: from?.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }
       const open = isWithShift ? openOf(await rowsOf(db, whose)) : null
       const next = { series: given.series, seq: given.seq + 1 }
       const last = nextNumber(isWithShift && !open ? { ...given, ...next } : given, around.at)

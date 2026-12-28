@@ -35,7 +35,7 @@ export function shiftStore({ db, inOne, watch }: Store) {
 
   /** Null: nobody knows whose browser this is now. Not async, as in origin.ts. */
   const whose = () => Promise.all([sale.get('till'), db.table<SetInfo, string>('sale').get(formKey), originOf(origin)]).then(([till, info, from]): HereNow | null =>
-    (!till || !info || !from || from.isOut ? null : { shopId: till.shopId, deviceId: till.deviceId, installation: from.installation, deviceAddedAt: from.deviceAddedAt, epoch: info.epoch }))
+    (!till || !info || !from || from.isOut ? null : { shopId: till.shopId, deviceId: till.deviceId, installation: from.installation, deviceAddedAt: from.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }))
 
   return {
     now: () => inOne('r', all, async (): Promise<ShiftNow> => {

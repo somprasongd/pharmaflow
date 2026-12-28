@@ -30,8 +30,8 @@ export const shiftsOf = (db: Dexie) => db.table<ShiftRow, string>('shifts')
 
 const isRow = (x: unknown): x is ShiftRow => isObject(x) && [x.id, x.shiftId, x.series, x.text].every((each) => typeof each === 'string') && isWhole(x.seq, 1) && isTime(x.at) &&
   kinds.includes(x.kind) && (isWhole(x.amountSatang, 0) || (x.kind === 'open' && x.amountSatang === null))
-/** Now, and which database the server has. */
-export type HereNow = Here & { epoch: string }
+/** Now, and the data to sell with that is here: which database the server had, and its time then (soldWith of a bill). */
+export type HereNow = Here & { epoch: string; setAt: number }
 /** After another epoch it is the same server, restored, only when both of these are known. Otherwise nobody can tell (OFF-01/S151). */
 const isSure = (r: ShiftRow, here: HereNow) => r.epoch === here.epoch || [r.installation, r.deviceAddedAt, here.installation, here.deviceAddedAt].every((each) => each !== undefined)
 /** Those of this very device that can be read, in their order. */
@@ -46,8 +46,8 @@ export const floatOf = (rows: readonly ShiftRow[], { shiftId, amountSatang }: Sh
 
 /** Null: what is sent of it is too long. */
 export function rowFrom(here: HereNow, { series, seq }: Pick<ShiftRow, 'series' | 'seq'>, { id = newKey(), shiftId = newKey(), staffId, at }: { id?: string; shiftId?: string; staffId: number; at: number }, { kind, ...more }: What): ShiftRow | null {
-  const { shopId, deviceId, installation, deviceAddedAt, epoch } = here
-  const text = JSON.stringify({ eventId: id, shiftId, series, seq, kind, at: thaiTime(at), staffId, ...more })
+  const { shopId, deviceId, installation, deviceAddedAt, epoch, setAt } = here
+  const text = JSON.stringify({ eventId: id, shiftId, series, seq, kind, at: thaiTime(at), staffId, epoch, setAt: new Date(setAt).toISOString(), ...more })
   if (new TextEncoder().encode(text).length > longest) return null
   return { shopId, deviceId, installation, deviceAddedAt, epoch, id, shiftId, series, seq, at, staffId, kind, amountSatang: more.amountSatang, ...('isByProgram' in more && { isByProgram: true }), ...(kind === 'open' && { has: 0 }), text }
 }

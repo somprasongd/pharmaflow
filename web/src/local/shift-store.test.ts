@@ -90,7 +90,7 @@ test.each([['cash', {}], ['only a card', { others: card, tendered: 0 }]])('PAY-0
   expect([bill.seq, bill.no, next.seq, next.no]).toEqual([2, 'RX-2569-12-A-000001', 3, 'RX-2569-12-A-000002'])
   const [row, ...more] = await page.rows()
   expect(more).toEqual([])
-  expect(JSON.parse(row!.text)).toEqual({ eventId: row!.id, shiftId: row!.shiftId, series: 'A', seq: 1, kind: 'open', at: '2026-12-01T10:15:00.001+07:00', staffId: 4, amountSatang: null, isByProgram: true })
+  expect(JSON.parse(row!.text)).toEqual({ eventId: row!.id, shiftId: row!.shiftId, series: 'A', seq: 1, kind: 'open', at: '2026-12-01T10:15:00.001+07:00', staffId: 4, epoch: 'a', setAt: new Date(noon).toISOString(), amountSatang: null, isByProgram: true })
   expect(await page.open()).toEqual({ id: row!.shiftId, openedAt: noon + 1, staffId: 4, isByProgram: true, floatSatang: null })
 })
 
