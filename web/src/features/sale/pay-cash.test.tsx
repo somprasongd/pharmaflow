@@ -410,17 +410,23 @@ test.each([false, true])('PAY-01/S12 what came into the cart before the answer i
 })
 
 const quantity = () => find<HTMLInputElement>('[aria-label="ใส่สินค้า"] li input')
-test('PAY-01/S14 F4 pays for the quantity that stands in the field, and opens nothing when that is none', async () => {
+/** As a mouse does: the button takes the focus before the click, unless the page keeps that. */
+async function pressButton() {
+  await act(async () => { if (button('ไปรับเงิน').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))) button('ไปรับเงิน').focus() })
+  await click(button('ไปรับเงิน'))
+  await pass(300)
+}
+test.each([['F4', () => press('F4')], ['the button', pressButton]] as const)('PAY-01/S14 %s pays for the quantity that stands in the field, and opens nothing when that is none', async (_, goPay) => {
   const { kept, ready } = await selling()
   await ready()
   await scan(code)
   await act(async () => quantity().focus())
   await choose(quantity(), 'x')
-  await press('F4')
+  await goPay()
   expect([dialog(), text()!.includes('ไม่ได้เปลี่ยนตะกร้า'), total()]).toEqual(['', true, '45.00'])
   await act(async () => quantity().focus())
   await choose(quantity(), '5')
-  await press('F4')
+  await goPay()
   expect([dialog().includes('รับเงินสด'), money().value]).toEqual([true, '225.00'])
   await press('Enter')
   await isSold()

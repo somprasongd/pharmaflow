@@ -93,13 +93,15 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
     return !!bill
   }
   /** since: what is told from there on is of what was typed. A block says that it does not count, so the amount is not what somebody means. */
-  const payTyped = useEffectEvent((since: number) => {
+  function payTyped(since: number) {
     for (const { id, title } of troubles) if (title === waits) sale.close(id)
     if (!troubles.some(({ id, kind }) => id >= since && kind === 'block')) void pay(result)
-  })
-  // Not F1, F3, F5, F11 or F12, which are of the browser.
-  const pressPay = useEffectEvent(() => {
-    if (!onPay || whyNoPay || !cart.lines.length) return
+  }
+  const typedNow = useRef(payTyped)
+  useEffect(() => { typedNow.current = payTyped })
+  /** Of the button and of F4. */
+  function pressPay() {
+    if (!cart.lines.length) return
     if (isCovered()) {
       // Of a price or a discount: it counts only once somebody takes it, and the dialog with it shows this (since).
       const isTyping = !checking && !payment && !!document.querySelector('[role=dialog] input')
@@ -107,14 +109,16 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
       return
     }
     // What somebody typed in a field of the cart counts when the field is left (sale-cart.tsx). The next one sees the bill after it.
-    if (document.activeElement !== search.current) flushSync(goBack)
-    payTyped(sale.nextId)
-  })
+    if (document.activeElement instanceof HTMLInputElement && document.activeElement !== search.current) flushSync(goBack)
+    typedNow.current(sale.nextId)
+  }
+  // Not F1, F3, F5, F11 or F12, which are of the browser.
+  const pressF4 = useEffectEvent(() => { if (onPay && !whyNoPay) pressPay() })
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (event.key !== 'F4' || event.altKey || event.ctrlKey || event.metaKey) return
       event.preventDefault()
-      if (!event.repeat) pressPay()
+      if (!event.repeat) pressF4()
     }
     addEventListener('keydown', press)
     return () => removeEventListener('keydown', press)
@@ -163,7 +167,8 @@ export function SalePage({ onGone, onLines, onPay, whyNoPay, onRefusedScan, ...p
           <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
           <span className="ml-auto font-display text-amount font-semibold text-link tabular-nums">{amountOf(total)}</span>
         </div>
-        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} shortcut={onPay && 'F4'} disabledReason={onPay && whyNoPay} onClick={() => void pay(result)}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
+        {/* The field that somebody types in keeps the focus until the click, so that pressPay hears what comes of it. */}
+        {cart.lines.length > 0 && <Button variant="action" busy={!!payment} shortcut={onPay && 'F4'} disabledReason={onPay && whyNoPay} onMouseDown={(event) => event.preventDefault()} onClick={pressPay}>{onPay ? 'ไปรับเงิน' : 'ตรวจก่อนรับเงิน'}</Button>}
       </section>
       {checking && (
         <GatePanel
