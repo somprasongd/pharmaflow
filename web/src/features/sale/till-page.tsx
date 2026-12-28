@@ -37,7 +37,7 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
   const [held, setHeld] = useState(nothing)
   const [queue, setQueue] = useState<Queue>()
   const [numbers, setNumbers] = useState<Numbers>({ series: null, ask: null })
-  const seller = useRef<(sale: Sale) => Promise<Sold>>(undefined)
+  const seller = useRef<ReturnType<typeof billStore>>(undefined)
   const [isHeard, setHeard] = useState(false)
   const [isLate, setLate] = useState(false)
   // How long it has been, and the clock, change while nothing else does.
@@ -50,7 +50,8 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
     const stopSeries = keepSeries({ store: seriesStore(opened), who: { shopId, code: deviceCode }, tell: (its) => tellNumbers(its) })
     const stopQueue = watchQueue(opened, setQueue)
     let last: Promise<Sold> | undefined
-    seller.current = (sale) => (last = billStore(opened).sell(sale))
+    const store = billStore(opened)
+    seller.current = { ...store, sell: (sale) => (last = store.sell(sale)) }
     const [timer, late] = [setInterval(look, 15_000), setTimeout(() => setLate(true), wait)]
     return () => {
       stop(); stopSeries(); stopQueue(); clearInterval(timer); clearTimeout(late)
@@ -59,8 +60,9 @@ function useSaleData(shopId: number, deviceCode: string, onNumbers?: (numbers: N
       else opened.db.close()
     }
   }, [clock, shopId, deviceCode])
-  const sell = (sale: Omit<Sale, 'code'>) => seller.current!({ ...sale, code: deviceCode })
-  return { held, queue, numbers, sell, clock, isHeard, isLate, look }
+  const sell = (sale: Omit<Sale, 'code'>) => seller.current!.sell({ ...sale, code: deviceCode })
+  const find = (who: { shopId: number; deviceId: number }, id: string) => seller.current!.find(who, id)
+  return { held, queue, numbers, sell, find, clock, isHeard, isLate, look }
 }
 
 /** With something in the cart that is not kept on this device, whoever presses is asked first, and the browser asks before it loads or closes the page for another reason. */
@@ -125,7 +127,7 @@ const Closable = ({ title, onClose, children }: { title: string; onClose: () => 
 const isOf = (bill: KeptBill, shopId: number, deviceCode: string) => bill.shopId === shopId && codeOf(readNumber(bill.no)?.series) === deviceCode
 
 function Till({ shopId, deviceCode, staff = nobody, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
-  const { held, queue, numbers, sell, clock, isHeard, isLate, look } = useSaleData(shopId, deviceCode, onNumbers)
+  const { held, queue, numbers, sell, find, clock, isHeard, isLate, look } = useSaleData(shopId, deviceCode, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
   const isBrought = useSyncExternalStore(bills.watch, () => !!set && bills.isBrought(set))
@@ -137,6 +139,12 @@ function Till({ shopId, deviceCode, staff = nobody, onNumbers, onAsk, onGone, bi
   // Only once a bill is kept, or what waits in the cart would lose its number.
   const [billId, setBillId] = useState(newKey)
   const { onPay, ...payment } = usePayment({ sell, bills, isOver: !set || held.pull?.is === 'revoked' || numbers.ask?.is === 'revoked', onKept: () => setBillId(newKey()) })
+  async function lookFor(id: string, isHere: () => boolean) {
+    const bill = await find(set!, id)
+    if (!bill || !isHere()) return
+    bills.tellFound(bill)
+    setBillId(newKey())
+  }
   const last = useSyncExternalStore(bills.watch, bills.justSold)
   const sold = last && isOf(last.bill, shopId, deviceCode) ? last : null
   const isOther = !!last && !sold
@@ -156,7 +164,7 @@ function Till({ shopId, deviceCode, staff = nobody, onNumbers, onAsk, onGone, bi
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
-          : !isBrought ? null : mayOpen ? <SalePage key={set.deviceId} {...sale} bills={bills} billId={billId} onPay={(bill) => { setRefused(false); return onPay(bill) }} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
+          : !isBrought ? null : mayOpen ? <SalePage key={set.deviceId} {...sale} bills={bills} billId={billId} onPay={(bill) => { setRefused(false); return onPay(bill) }} onUnsure={lookFor} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(day) => { if (isDay(clock.peek(), day, set.serverTime)) setSure(true); else look() }} />}
       </div>
       {dialog}

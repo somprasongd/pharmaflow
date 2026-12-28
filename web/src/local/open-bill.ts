@@ -70,6 +70,7 @@ export function openBills() {
     const back = open && readKept(open.row, set.products)
     if (back?.open) {
       its = { shopId, deviceId, ...back.open }
+      if (open!.isUnsure) unsure.add(its.cart.id)
       unsaid = { id: its.cart.id, ...words[open!.isUnsure ? 'unsure' : 'unsold'] }
     }
     if (back?.missing.length || back?.isDiscountGone || others) leftOut = { missing: back?.missing ?? [], isDiscountGone: !!back?.isDiscountGone, others }
@@ -175,6 +176,8 @@ export function openBills() {
       last = { bill, how, isMore: hasMore(here, lines), isLess: isCompared && hasMore(lines, here) }
       tell()
     },
+    /** A payment of it that nobody knew the end of did sell it. The page to sell on is still there. */
+    tellFound(bill: KeptBill) { bills.tellSold(bill, 'again'); sold.add(bill.id); if (its?.cart.id === bill.id) its = null; tell() },
     justSold: () => last,
     see() { if (last) disk.drop(last.bill.id); last = null; tell() },
     stateOf,

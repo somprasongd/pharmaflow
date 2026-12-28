@@ -172,6 +172,8 @@ export function billStore({ db, inOne, watch }: Store) {
         isOut: from?.isOut === true,
       }
     }),
+    /** What is kept of this bill. Null: nothing of this till that can be read, so nobody knows more than before. */
+    find: (who: Till, id: string) => inOne('r', [bills], async () => { const bill = await bills.get(id); return { bill: isBill(bill) && isSame(bill, who) ? bill : null } }).then((its) => ('bill' in its ? its.bill : null)),
     /** Just before it is sent, as somebody may have signed in as another device, or the server been restored, since queue. One that goes again
      *  is counted before it goes, as another tab may send it too, and this one may be closed before the answer. */
     isNext: (bill: KeptBill) => inOne(bill.state === 'again' ? 'rw' : 'r', ofQueue, async () => {
