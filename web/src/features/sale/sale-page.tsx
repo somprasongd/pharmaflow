@@ -1,5 +1,5 @@
 import { Pause, X } from 'lucide-react'
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { contentOf } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
@@ -45,12 +45,14 @@ export interface SalePageProps extends SaleInput {
   isPayOpen?: boolean
   /** Why nothing can be paid here now, whatever is in the bill. */
   whyNoPay?: string | undefined
+  /** Beside the search, as long as nothing is in the bill. */
+  besideEmpty?: ReactNode
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
   onRefusedScan?: () => void
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onRefusedScan, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, besideEmpty, onRefusedScan, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -268,7 +270,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     <div {...useScanGuard()} className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] min-[60rem]:grid-cols-[minmax(0,1fr)_22rem] min-[60rem]:grid-rows-1">
       <section aria-label="ใส่สินค้า" className="flex min-h-0 min-w-0 flex-col gap-3 p-3 md:p-4">
         <SaleSearch
-          {...sale} input={search} shortcut={keys.search} beside={parking} onMove={move} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
+          {...sale} input={search} shortcut={keys.search} beside={<>{!cart.lines.length && besideEmpty}{parking}</>} onMove={move} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
           onPick={({ product }, quantity) => {
             goBack()
             // Without a unit the cart refuses it, and says so.

@@ -19,9 +19,21 @@
 .paper {
   display: none;
 }
+/* What goes on paper, shown on the screen before it does. */
+.paper-preview {
+  color-scheme: light;
+  background: Canvas;
+  color: CanvasText;
+}
 @media print {
   body:has(> .paper) > :not(.paper) {
     display: none;
+  }
+  /* What is left of the page. A browser that prints backgrounds would fill it with the colour of the program. */
+  :root:has(> body > .paper),
+  body:has(> .paper) {
+    color-scheme: light;
+    background: Canvas;
   }
   .paper {
     display: block;
@@ -29,5 +41,9 @@
     color-scheme: light;
     background: Canvas;
     color: CanvasText;
+  }
+  /* On a roll, which is as long as the receipt: receipt-dialog.tsx says how long. */
+  .paper.on-roll {
+    page: receipt;
   }
 }
