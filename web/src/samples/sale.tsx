@@ -80,7 +80,7 @@ export function SaleSample({ count }: { count: number }) {
         {person ? <>ตัวอย่าง · {staffName(person.id)} · บิล {n}
           <Button size="sm" variant="outline" onClick={() => setPerson(null)}>ล็อกจอ</Button>
           <Button size="sm" variant="outline" onClick={() => setSet(later)}>ข้อมูลชุดใหม่</Button>
-          <Button size="sm" variant="outline" onClick={() => setSet({ ...set, settings: { ...set.settings, drugItemDiscount: !set.settings.drugItemDiscount } })}>เปิดหรือปิดการลดราคายา</Button>
+          <Button size="sm" variant="outline" onClick={() => setSet({ ...set, settings: { ...set.settings, drugItemDiscount: !set.settings.drugItemDiscount, drugBillDiscount: !set.settings.drugItemDiscount } })}>เปิดหรือปิดการลดราคายา</Button>
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>เปิดกล่อง</Button>
         </> : <>ล็อกจออยู่ {people.map((each) => <Button key={each.id} size="sm" variant="outline" onClick={() => setPerson(each)}>เข้าเป็น {staffName(each.id)}</Button>)}</>}
       </div>

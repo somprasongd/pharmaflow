@@ -19,7 +19,7 @@ export interface Around extends Omit<SaleFacts, OfThePerson> {
 
 /** price: for one of the unit. share: hundredths of a percent. off: satang for the whole line. */
 export type LineDiscount = { price: number } | { share: number } | { off: number }
-type BillDiscount = NonNullable<SaleBill['discount']>
+export type BillDiscount = NonNullable<SaleBill['discount']>
 /** by: who gave it. okBy: who sold on with it, after seeing whose it is. */
 export interface Given<How> { how: How; by: number; okBy: number }
 

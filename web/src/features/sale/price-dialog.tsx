@@ -60,7 +60,6 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
     onClose()
   }
 
-  const { ceiling } = around.person
   const told = troubles.find(({ id }) => id >= since)
   const [closed, whoOpens] = because ? noDiscountWords(because, around.products.get(productId)?.product ?? {}, around.drugItemDiscount) : []
   return (
@@ -72,7 +71,7 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
       />
       {closed ? <Notice kind="block" title={closed} quiet>{whoOpens}</Notice> : <>
         <TextField
-          label="หรือลดทั้งบรรทัด" hint={ceiling === 'unlimited' ? 'คุณลดได้ไม่จำกัด' : `คุณลดเองได้ไม่เกิน ${(ceiling ?? 0) / 100}% เกินนั้นต้องมีคนยืนยันก่อนรับเงิน`} error={(isOff && wrong) || undefined}
+          label="หรือลดทั้งบรรทัด" hint={ceilingWords(around.person)} error={(isOff && wrong) || undefined}
           inputMode="decimal" autoComplete="off" value={off} onChange={(typed) => { setTypedOff(typed); setTypedPrice('') }} onFocus={(event) => event.target.select()}
         />
         <RadioField label="ส่วนลดเป็น" options={[['off', 'บาท'], ['share', '%']]} value={by} onChange={(to) => setBy(to as Amount)} />
@@ -86,12 +85,18 @@ export function PriceDialog({ sale, line: { key, productId, quantity, given }, u
             <ChangeOf line={line} />
             <dt>ยอดของบิล</dt><dd className="font-semibold">{amountOf(after.checked.priced?.totalSatang)}</dd>
           </dl>
-          {tried?.refused === null && tried.approvers && <Notice kind="warn" title={line.normal.totalSatang === null ? `${UNKNOWN}ราคาปกติ ต้องมีคนยืนยันก่อนรับเงิน` : 'เกินที่คุณลดเองได้ ต้องมีคนยืนยันก่อนรับเงิน'} quiet>{tried.approvers.length ? `ยืนยันได้: ${tried.approvers.map(staffName).join(' · ')}` : 'ต้องเป็นเจ้าของหรือเภสัชกร แต่เครื่องนี้ไม่มีชื่อคนที่ยืนยันได้'}</Notice>}
+          {tried?.refused === null && tried.approvers && <AskNotice why={line.normal.totalSatang === null ? `${UNKNOWN}ราคาปกติ` : undefined} approvers={tried.approvers} staffName={staffName} />}
           {after.raised.includes(key) && <Notice kind="block" title="แพงกว่าราคาปกติ และคุณไม่มีสิทธิ์แก้ราคา" quiet>รับเงินไม่ได้จนคนที่มีสิทธิ์แก้ราคารับช่วงบิล</Notice>}
         </>}
       </div>
     </ConfirmDialog>
   )
+}
+
+export const ceilingWords = ({ ceiling }: Sale['around']['person']) => (ceiling === 'unlimited' ? 'คุณลดได้ไม่จำกัด' : `คุณลดเองได้ไม่เกิน ${(ceiling ?? 0) / 100}% เกินนั้นต้องมีคนยืนยันก่อนรับเงิน`)
+/** Before anybody takes what whoever sells may not give alone. */
+export function AskNotice({ why = 'เกินที่คุณลดเองได้', approvers, staffName }: { why?: string | undefined; approvers: number[]; staffName: (id: number) => string }) {
+  return <Notice kind="warn" title={`${why} ต้องมีคนยืนยันก่อนรับเงิน`} quiet>{approvers.length ? `ยืนยันได้: ${approvers.map(staffName).join(' · ')}` : 'ต้องเป็นเจ้าของหรือเภสัชกร แต่เครื่องนี้ไม่มีชื่อคนที่ยืนยันได้'}</Notice>
 }
 
 /** Less or more than normal, when that is known. */

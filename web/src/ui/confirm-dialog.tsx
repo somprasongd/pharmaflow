@@ -8,8 +8,8 @@ type ConfirmDialogProps = {
   title: string
   /** What happens then. Read out when the dialog opens. */
   description?: ReactNode
-  /** Says what will happen, such as "ยกเลิกบิล คืน 135.00". Not "ตกลง". */
-  confirm: string
+  /** Says what will happen, such as "ยกเลิกบิล คืน 135.00". Not "ตกลง". Missing: there is only something to read. */
+  confirm?: string | undefined
   cancel?: string
   /** Return a promise when the work takes time. It cannot be started twice, and the dialog stays until it ends.
    *  When it fails, catch that here and show why in the dialog, which is still open for another try. */
@@ -63,7 +63,7 @@ export function ConfirmDialog({ title, description, confirm, cancel = 'ไม่
             {/* Always there, so a screen reader hears the words arrive. Empty, it takes no room between the buttons. */}
             <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังบันทึก…'}</p>
             <Button variant="outline" busy={busy} onClick={close}>{cancel}</Button>
-            <Button type="submit" busy={busy}>{confirm}</Button>
+            {confirm && <Button type="submit" busy={busy}>{confirm}</Button>}
           </DialogFooter>
         </form>
       </DialogContent>
