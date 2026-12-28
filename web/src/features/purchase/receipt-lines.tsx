@@ -25,12 +25,14 @@ type LineProps = {
   onAccept: (key: string) => void
   /** The new prices of its product. */
   prices: ReactNode
+  /** To send a picture of its product. */
+  photo?: ReactNode
 }
 
 const dayHint = (day: string) => wrongYear(day) ?? (day ? formatDate(day) : 'เว้นว่างถ้าไม่ทราบ')
 
 /** One lot. isFirst: it was just added, so the next thing to type is how many. */
-export function Line({ line, index, name, product, view, work, isFirst, errorOf, put, onLot, onRemove, onAccept, prices }: LineProps) {
+export function Line({ line, index, name, product, view, work, isFirst, errorOf, put, onLot, onRemove, onAccept, prices, photo }: LineProps) {
   const own = (field: 'qty' | 'freeQty' | 'unitPrice' | 'lineTotal' | 'lineDiscount' | 'lotNo' | 'madeOn' | 'expiresOn') => ({
     value: line[field], onChange: (typed: string) => put(typedIn(line, { [field]: typed })), error: errorOf(`lines.${index}.${field}`), autoComplete: 'off',
   })
@@ -65,6 +67,7 @@ export function Line({ line, index, name, product, view, work, isFirst, errorOf,
       </div>
       {prices}
       <Checks checked={view.checks.get(line.key)} baseUnit={line.unit?.baseUnit ?? UNKNOWN} what={`บรรทัด ${index + 1} `} isWaiting={!work.isSaved} isOld={work.isDirty} onAccept={view.message?.stops === 'over' ? undefined : () => onAccept(line.key)} />
+      {photo}
       <div><Button variant="outline" size="sm" onClick={onLot}><Plus className="size-4" />อีก Lot ของตัวนี้</Button></div>
     </section>
   )

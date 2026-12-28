@@ -28,6 +28,7 @@ type ProductsPageProps = {
   mayEdit: boolean
   mayClassify: boolean
   mayPrice?: boolean
+  maySend?: boolean
   /** The filters as they stand in the address, with the names of GET /api/products. What is searched is never there: it may be the name of a product. */
   search?: string
   /** Puts other filters in the address. Without it the page keeps them itself. */
@@ -35,7 +36,7 @@ type ProductsPageProps = {
 }
 
 /** Everybody who sees the menu may look. mayEdit, mayClassify and mayPrice only decide which buttons there are: the server checks every request. */
-export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, onSearch }: ProductsPageProps) {
+export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, search, onSearch }: ProductsPageProps) {
   const { q, typed, setTyped, onKeyDown } = useScanField()
   const [own, setOwn] = useState('')
   const filters = filtersIn(search ?? own)
@@ -115,7 +116,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, search, on
         setOpen(justTyped(id, details))
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
-      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} rowAt={openRow && dataUpdatedAt} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={show} onClose={() => setOpen(undefined)} />}
+      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} rowAt={openRow && dataUpdatedAt} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} maySend={maySend} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={show} onClose={() => setOpen(undefined)} />}
     </Page>
   )
 }
