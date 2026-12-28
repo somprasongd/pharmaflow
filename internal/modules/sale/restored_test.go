@@ -127,6 +127,7 @@ func TestPeopleOfBeforeARestore(t *testing.T) {
 	equal(t, "BIL-01/S70 who sold", of(1, with, 3, 1), "- {1} f {1} f 3 seller_not_here")
 	equal(t, "BIL-01/S70 who set a price", of(2, with, 1, 3), "1 {1} f {1} f 1 giver_not_here")
 	equal(t, "BIL-01/S70 the same people", of(3, with, 1, 1), "1 {1} t {1} t 1")
+	s.run(t, "delete from org.staff_unlock") // or who used it is part of these too (S189)
 	equal(t, "BIL-01/S70 sold with this server", of(4, SoldWith{}, 3, 3), "3 {3} t {3} t 3")
 
 	// Nobody has number 4 when these come, and then somebody new gets it.

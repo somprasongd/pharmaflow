@@ -90,9 +90,10 @@ export function openStore({ name = 'pharmaflow', versions: all = versions, wait 
       // Not liveQuery: that one hears nothing more when the store could not be opened at first.
       const hear = (parts: object) => { if (Object.keys(parts).some((part) => part === 'all' || tables.some((its) => part.startsWith(`idb://${name}/${its}/`)))) tell() }
       Dexie.on('storagemutated', hear)
-      queueMicrotask(tell)
+      let isStopped = false
+      queueMicrotask(() => { if (!isStopped) tell() })
       listeners.add(tell)
-      return () => { Dexie.on('storagemutated').unsubscribe(hear); listeners.delete(tell) }
+      return () => { isStopped = true; Dexie.on('storagemutated').unsubscribe(hear); listeners.delete(tell) }
     },
   }
 }

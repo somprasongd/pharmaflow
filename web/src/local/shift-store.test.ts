@@ -5,11 +5,11 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { settled, until } from '@/ui/testing'
 import file from '../../../test/cases/sent-bill.json'
-import { keepSending, rest } from './bill-send'
+import { keepSending, rest, watchQueue } from './bill-send'
 import { billStore } from './bill-store'
 import { addProduct, newCart } from './cart'
 import { checkCart } from './cart-check'
-import { keepSendingShifts, most, sendLast } from './event-send'
+import { keepSendingShifts, most, sendLast, watchUnsent } from './event-send'
 import type { OtherPaid } from './paid'
 import { onDay } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
@@ -539,4 +539,29 @@ test('PAY-03/S86 PAY-03/S88 what was noted of bills without a shift goes once no
   expect(await page.now()).toEqual({ is: 'left_out' })
   await page.sell(5)
   expect(await page.net()).toBe(1200)
+})
+test('OFF-01/S294 whoever stops watching is told nothing more, also of what was being read then', async () => {
+  const page = opened()
+  await page.db.open()
+  for (const watch of [watchQueue, watchShift, watchUnsent]) {
+    const [atOnce, later, goesOn] = [vi.fn(), vi.fn(), vi.fn()]
+    watch(page, atOnce)()
+    const stop = watch(page, later)
+    await Promise.resolve() // It begins to read.
+    stop()
+    stops.push(watch(page, goesOn))
+    await until(() => expect(goesOn).toHaveBeenCalled())
+    await settled()
+    expect([atOnce, later].map((its) => its.mock.calls.length), watch.name).toEqual([0, 0])
+  }
+  // Nor that it cannot be read.
+  const [tell, unread] = [vi.fn(), vi.fn()]
+  const broken = { ...page, inOne: async () => ({ is: 'failed' as const, because: 'storage' as const, error: 'made up' }) }
+  const stop = watchQueue(broken, tell, unread)
+  await Promise.resolve()
+  stop()
+  await settled()
+  expect([tell.mock.calls.length, unread.mock.calls.length]).toEqual([0, 0])
+  stops.push(watchQueue(broken, tell, unread))
+  await until(() => expect(unread).toHaveBeenCalledTimes(1))
 })

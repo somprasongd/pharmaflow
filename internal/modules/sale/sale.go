@@ -201,6 +201,15 @@ const (
 	ConfirmerChanged = "confirmer_changed"  // the same as SellerChanged
 )
 
+// Whether who sold used the device then, as the unlocks of org tell (seller.go). One of them at most, and none when a reason above says that nobody knows
+// who that is or when it was sold. It stays when more comes later. No device hears of them.
+const (
+	SellerNotUnlocked = "seller_not_unlocked" // the screen was locked, somebody else used it, or nobody ever unlocked it
+	SellerPINWrong    = "seller_pin_wrong"    // who sold unlocked it without the server, with a PIN that was wrong or the one of before
+	SellerInPause     = "seller_in_pause"     // whoever used it entered the PIN during a pause. Nothing else is told of it, whatever became of the PIN
+	SellerUnproven    = "seller_unproven"     // nobody can tell: something of before did not come yet, or the PIN, the number, the clock or the database cannot be compared
+)
+
 // Why something that somebody approved with a PIN does not count (approvals.go), so what it was for is looked at as if nobody had. All but the first
 // are looked for as the people are. No device hears which, and those in byPIN are not even counted for one.
 const (

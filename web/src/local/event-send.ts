@@ -106,8 +106,10 @@ export async function sendLast(within = 5_000, opened = openStore()) {
 export function watchUnsent(opened: ReturnType<typeof openStore>, tell: (its: Unsent) => void) {
   const store = unlockStore(opened)
   let last = 0
-  return store.watchEvents(() => {
+  const stop = store.watchEvents(() => {
     const its = ++last
     void store.unsent().then((unsent) => { if (its === last && !('is' in unsent)) tell(unsent) })
   })
+  // What is still being read when it stops is told to nobody.
+  return () => { last++; stop() }
 }
