@@ -79,8 +79,9 @@ async function whereWeAre(): Promise<At> {
 /** What the program may ask of the server now. onPin: only while the server does not know who is here. With the PIN it does, and everything stays as it is. */
 export interface Server { isAway: boolean; onPin?: (pin: string) => Promise<{ status: number; data: unknown }> }
 
+/** pins: what this device looks at a PIN with. */
 /** Shows what the server says: sign in, who uses this device, or the program for the person who unlocked it. Without an answer this device says the last two. */
-export function Gate({ children }: { children: (me: Me, lock: () => void, server: Server) => ReactNode }) {
+export function Gate({ children }: { children: (me: Me, lock: () => void, server: Server, pins: ReturnType<typeof unlockStore>) => ReactNode }) {
   const [state, setState] = useState<State>(() => ({ at: read(owed) ? 'locking' : 'asking', round: 0 }))
   /** As the state, and at once: the next request must not go before the page is drawn again. */
   const latest = useRef(state)
@@ -375,7 +376,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   function content() {
     if (state.at === 'open') return (
       <Open me={state.me} onIdle={lock}>
-        <HoldSignIn value={holding}>{children(state.me, lock, { isAway, ...(isOwn && { onPin: (pin: string) => onPin(state.me.id, pin) }) })}</HoldSignIn>
+        <HoldSignIn value={holding}>{children(state.me, lock, { isAway, ...(isOwn && { onPin: (pin: string) => onPin(state.me.id, pin) }) }, store)}</HoldSignIn>
         {state.isPinLost && (
           <ConfirmDialog title={`${state.me.name} ใช้เครื่องนี้อยู่`} description="PIN ที่ใส่เมื่อครู่ไม่ได้คำตอบจากเซิร์ฟเวอร์ คุณจึงยังไม่ได้เข้าใช้ งานที่ทำต่อที่จอนี้จะเป็นของคนที่ใช้อยู่" confirm="สลับคน" cancel={`ใช้ต่อในชื่อ ${state.me.name}`} onConfirm={lock} onCancel={() => change((now) => ({ ...now, isPinLost: false }))} />
         )}

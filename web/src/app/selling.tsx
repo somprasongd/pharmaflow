@@ -1,29 +1,59 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { Me } from '@/api/api.gen.schemas'
+import { whyNot } from '@/features/org/own-unlock'
 import { TillPage, type Day } from '@/features/sale/till-page'
+import { answerOf, type CheckPin } from '@/local/approve'
 import { ceilingOf } from '@/local/give'
 import type { OpenBills } from '@/local/open-bill'
+import { mayOf } from '@/local/unlock'
+import type { unlockStore } from '@/local/unlock-store'
 import { Notice } from '@/ui/notice'
+import { usePeople } from './locked'
 
 // The page to sell on, for whoever the server says is here (test/scenarios/PAY-01.md, from S14 on).
 
-/** bills, day and names are made above the lock. names: of those who had the page open since the program was loaded, for a bill that somebody else began. */
-export interface Selling { me: Me; bills: OpenBills; day?: Day; names: Map<number, string> }
+type Pins = ReturnType<typeof unlockStore>
+/** bills, day, names and pins are made above the lock. names: of those who had the page open since the program was loaded, for a bill that somebody else began. */
+export interface Selling { me: Me; bills: OpenBills; day?: Day; names: Map<number, string>; pins: Pins }
 
-/** What GET /api/me says of this person. Of anybody else, a duty or a shift it says nothing, so nothing is known of those. */
+/** What GET /api/me says of this person. Of a duty or a shift it says nothing, so nothing is known of those. */
 export function sellerOf({ id, roles, rights }: Pick<Me, 'id' | 'roles' | 'rights'>) {
-  const mayExceedDiscount = rights.includes('exceed-discount-limit')
+  const may = mayOf(rights)
   return {
-    person: { id, seesCost: rights.includes('view-cost'), ceiling: ceilingOf({ roles, mayExceedDiscount }), sellerPinAt: null },
-    staff: [{ id, mayDispense: rights.includes('dispense-controlled'), mayExceedDiscount }],
+    person: { id, seesCost: rights.includes('view-cost'), ceiling: ceilingOf({ roles, ...may }), sellerPinAt: null },
+    staff: [{ id, ...may }],
   }
 }
 
-export function SellPage({ me, bills, day, names }: Selling) {
-  const { person, staff } = useMemo(() => sellerOf(me), [me])
+/** Who can confirm a bill here with their PIN, by the data that this device is unlocked with. The page to sell on gets no more than what the gates ask of them: nothing of a PIN. */
+function useApprovers(pins: Pins) {
+  const now = usePeople(pins, pins.approvers)
+  // It is looked at again whenever something is written, and the bill is checked anew only when it is not the same.
+  const [its, setIts] = useState(now)
+  if (JSON.stringify(now) !== JSON.stringify(its)) setIts(now)
+  return useMemo(() => {
+    const [all, can] = [its?.people ?? [], (its?.people ?? []).filter(({ shut }) => !shut)]
+    const barred = all.flatMap(({ name, mayExceedDiscount, shut }) => (mayExceedDiscount && shut ? [`${name}: ${whyNot({ is: shut }).join(' ')}`] : []))
+    const why = its?.why ? whyNot(its.why).join(' · ') : can.some((p) => p.mayExceedDiscount) ? '' : barred.join(' · ')
+    return { can, names: new Map(all.map(({ id, name }) => [id, name])), pins: { of: can.map(({ id }) => id), whyNobody: why || undefined } }
+  }, [its])
+}
+const checkWith = (pins: Pins): CheckPin => async (staffId, pin, its) => {
+  // To go on duty is no event that the server knows yet.
+  if (!its) return 'cannot'
+  const tried = await pins.approve(staffId, pin, its)
+  const answer = answerOf(tried)
+  return answer === 'cannot' && tried.is !== 'approved' && tried.is !== 'wrong' && tried.is !== 'paused' ? { cannot: whyNot(tried).join(' · ') } : answer
+}
+
+export function SellPage({ me, bills, day, names, pins }: Selling) {
+  const { person, staff: own } = useMemo(() => sellerOf(me), [me])
+  const others = useApprovers(pins)
+  const checkPin = useMemo(() => checkWith(pins), [pins])
+  const staff = useMemo(() => [...own, ...others.can.filter((p) => p.id !== person.id).map(({ id, mayDispense, mayExceedDiscount }) => ({ id, mayDispense, mayExceedDiscount }))], [own, others, person])
   const { id, name } = me
   useEffect(() => { names.set(id, name) }, [names, id, name])
-  return <TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} mayManageShop={me.rights.includes('manage-shop')} mayMoveCash={me.rights.includes('manage-cash')} seesExpected={me.rights.includes('view-expected-cash')} staffName={(its) => (its === id ? name : (names.get(its) ?? null))} bills={bills} {...(day && { day })} />
+  return <TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} mayManageShop={me.rights.includes('manage-shop')} mayMoveCash={me.rights.includes('manage-cash')} seesExpected={me.rights.includes('view-expected-cash')} staffName={(its) => (its === id ? name : (names.get(its) ?? others.names.get(its) ?? null))} checkPin={checkPin} pins={others.pins} bills={bills} {...(day && { day })} />
 }
 
 const words = {

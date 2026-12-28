@@ -69,12 +69,12 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
 
   /** Whether the server answered the last time that it was asked in this round, whatever it said. */
   let isHeard = false
-  /** Until then no bill waits: the server took another one, and said nothing at all of what was approved. */
-  let isSilentUntil = 0
+  /** The server took this bill, and said nothing at all of what was approved in it. Until then no other one waits, as long as it is so. */
+  let silent: { until: number; bill: KeptBill } | undefined
   async function ask(bill: KeptBill) {
     const its = await send(bill, AbortSignal.any([signal, AbortSignal.timeout(within)]))
     isHeard = its.is !== 'trouble' || its.because !== 'no_answer'
-    if (!isHeard) isSilentUntil = 0
+    if (!isHeard) silent = undefined
     return its
   }
 
@@ -84,25 +84,28 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     const its = ids.size ? await events.toSend() : []
     return 'is' in its ? [] : its.filter(({ id }) => ids.has(id))
   }
-  /** Not left to event-send.ts, which may wait for its next turn while the server is back. Both may send the same event, and it counts once. */
-  async function prove(bill: KeptBill) {
+  /** Not left to event-send.ts, which may wait for its next turn while the server is back. Both may send the same event, and it counts once. True: no answer came at all. */
+  async function prove(bill: KeptBill): Promise<boolean> {
+    if (silent && performance.now() < silent.until && (await unproven([silent.bill])).length) return false
     for (const isLast of [false, true]) {
-      if (signal.aborted || performance.now() < isSilentUntil) return
+      if (signal.aborted) return false
       const its = await unproven([bill])
       const is = its.length ? await giveEvents(screenUrl, events, its, AbortSignal.any([signal, AbortSignal.timeout(Math.min(within, forApproval))])) : []
-      if (typeof is !== 'string') return
+      if (typeof is !== 'string') return false
       if (!isLast) await new Promise((done) => setTimeout(done, between))
-      else if (is === 'later' && isHeard) isSilentUntil = performance.now() + look
+      else return is === 'later'
     }
+    return false
   }
 
   /** done: the server said what became of it. moved: something else happened to it here, so it is not this one's turn. */
   async function give(bill: KeptBill, at: number): Promise<'done' | 'moved' | Trouble> {
-    await prove(bill)
+    const isSilent = await prove(bill)
     const isNext = await store.isNext(bill)
     if (signal.aborted || isNext === false) return 'moved'
     if (isNext !== true) return 'storage'
     const its = await ask(bill)
+    if (isSilent && isHeard) silent = { until: performance.now() + look, bill }
     if (signal.aborted) return 'moved'
     if (its.is === 'trouble') return its.because
     // Once more the next time that this begins, when somebody may have looked at it.

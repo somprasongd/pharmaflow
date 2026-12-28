@@ -1,7 +1,8 @@
 import { isToSee, type Finding } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { changedBy, contentOf, noLosses, openOf, waiting, type Approved, type Approver, type CheckPin, type Losses } from '@/local/approve'
+import type { Proof } from '@/local/approval'
+import { changedBy, contentOf, noLosses, openOf, waiting, type Approved, type Approver, type Losses } from '@/local/approve'
 import type { Refusal } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
 import { useAttempt } from '@/ui/attempt'
@@ -12,7 +13,7 @@ import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { byGroup, countsOf, drugLinesOf, inHandOf, isLight, isOnlyOf, itemsOf, type Item, type Names } from './gate-items'
-import { changedWords, Choose, EnterPin, lostWords } from './gate-pin'
+import { changedWords, Choose, EnterPin, lostWords, nobodyWords, type CheckShown } from './gate-pin'
 import { readyReasons, type Group } from './gate-words'
 
 type GatePanelProps = Names & {
@@ -44,9 +45,11 @@ type GatePanelProps = Names & {
   /** A payment of this bill was begun, and nobody knows how that ended. */
   isUnsure?: boolean
   /** Missing: nobody can confirm anything here. */
-  checkPin?: CheckPin | undefined
+  checkPin?: CheckShown | undefined
+  /** Why there is nobody whose PIN this device can look at for a discount, and what to do about it. */
+  whyNobody?: string | undefined
   /** The PIN of this person was right, for what is on the screen: approveAs. */
-  onApprove?: (staffId: number, shown: CheckedCart, reason: string) => Approved
+  onApprove?: (staffId: number, shown: CheckedCart, reason: string, proof: Proof | null) => Approved
   /** Only when nothing stops the bill, and what is on the screen is the latest. Missing: there is no page to pay on yet. */
   onPay?: ((shown: CheckedCart) => void) | undefined
   onClose: () => void
@@ -65,7 +68,7 @@ const rest = 700
 const none: readonly Approver[] = []
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, taken, checkPin, reasons = readyReasons, productName, staffName, onAccept, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
+function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, taken, checkPin, whyNobody, reasons = readyReasons, productName, staffName, onAccept, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, moved: wasMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
@@ -100,7 +103,11 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   // At once and for good, also when it is as it was again before the answer comes.
   if (asked && isOld) {
     setAsked(undefined)
-    tellChanged()
+    if (contentOf(result) === contentOf(shown) && !approvers.some(({ staffId }) => staffId === asked.staffId)) tellBarred()
+    else tellChanged()
+  }
+  function tellBarred() {
+    setTold({ title: 'ยังไม่ได้ยืนยัน เพราะคนนี้ยืนยันบิลนี้ไม่ได้แล้ว', text: 'ให้คนที่มีสิทธิ์ยืนยัน' })
   }
   function tellChanged() {
     setTold({ title: `ยังไม่ได้ยืนยัน เพราะ ${changedWords[changedBy(shown.checked.taken, result.checked.taken)]}`, text: 'ดูผลล่าสุด แล้วใส่ PIN อีกครั้ง' })
@@ -141,10 +148,10 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
     if (approver) tried.current = approver.staffId
     setAsked(approver)
   }
-  function approve(staffId: number, reason: string) {
-    const did = onApprove?.(staffId, shown, reason)
+  function approve(staffId: number, reason: string, proof: Proof | null) {
+    const did = onApprove?.(staffId, shown, reason, proof)
     setAsked(undefined)
-    if (!did || did.refused === 'not_allowed') return setTold({ title: 'ยังไม่ได้ยืนยัน เพราะคนนี้ยืนยันบิลนี้ไม่ได้แล้ว', text: 'ให้คนที่มีสิทธิ์ยืนยัน' })
+    if (!did || did.refused === 'not_allowed') return tellBarred()
     if (did.refused === 'no_reason') return setTold({ title: 'ยังไม่ได้ยืนยัน เพราะยังไม่มีเหตุผล', text: 'ใส่เหตุผล แล้วใส่ PIN อีกครั้ง' })
     if (did.refused) return tellChanged()
     setAccepted(result)
@@ -170,6 +177,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   const isWaiting = items.some(({ group }) => group === 'waits')
   /** Nobody has to approve a discount that only warns, and somebody may. */
   const mayApprove = !isWaiting && !!checkPin && then.approvers.length > 0
+  const isForNobody = !isWaiting && !!whyNobody && shown.isSeller && !then.approvers.length
   /** One press says it and pays. */
   const paysInDate = shown.mayPayInDate && !!onInDate && !!onPay
   const inHand = onInDate ? inHandOf(shown, productName) : []
@@ -177,7 +185,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   const isRounding = then.moved === 'rounding'
   const moved = then.moved ? [{ title: `${isRounding ? 'ร้านเปลี่ยนการปัดเศษเงินสด' : 'ราคา Lot หรือผลตรวจเปลี่ยน'}ตอนที่กดไปรับเงิน`, text: `${isUnsure ? '' : 'บิลนี้ยังไม่ได้ขาย '}${isRounding ? 'ยอดบิลเท่าเดิม กดไปรับเงินอีกครั้งแล้วดูยอดเงินสดใหม่' : 'ดูยอดและรายการข้างล่างก่อนรับเงิน'}` }] : []
   const unknown = isUnsure ? [{ title: 'ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง', text: 'ดูก่อนว่ารับเงินจากลูกค้าแล้วหรือยัง ถ้ารับแล้วอย่ารับซ้ำ' }] : []
-  const said = asked ? [] : [...unknown, ...(taken ? [taken] : []), ...moved, ...(told && (isWaiting || mayApprove) ? [told] : before)]
+  const said = asked ? [] : [...unknown, ...(taken ? [taken] : []), ...moved, ...(told && (isWaiting || mayApprove || isForNobody) ? [told] : before)]
   const summary = [shown.mayPay ? 'รับเงินได้' : paysInDate ? 'รับเงินได้เมื่อยืนยันของในมือ' : `ยังรับเงินไม่ได้${drugs.length ? ' เพราะโปรแกรมยังไม่เปิดให้ขายยา' : ''}`, ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null
 
@@ -198,7 +206,8 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
         {!paysInDate && <Button className="self-start" busy={!isRested} aria-describedby={status} onClick={() => sayInDate(false)}>ของในมือยังไม่หมดอายุ</Button>}
       </>}
       {mayApprove && these === ofDiscount && group === 'warning' && <p>ถ้าให้คนที่มีสิทธิ์ยืนยันส่วนลดตอนนี้ จะไม่ลงรายการให้เจ้าของดู</p>}
-      {(group === 'waits' || (mayApprove && these === ofDiscount && group === 'warning')) && <Choose result={shown} approvers={then.approvers} staffName={staffName} canCheck={!!checkPin} busy={!isRested} status={status} onChoose={ask} />}
+      {isForNobody && these === ofDiscount && group === 'warning' && <p>{nobodyWords(whyNobody)}</p>}
+      {(group === 'waits' || (mayApprove && these === ofDiscount && group === 'warning')) && <Choose result={shown} approvers={then.approvers} staffName={staffName} canCheck={!!checkPin} whyNobody={whyNobody} busy={!isRested} status={status} onChoose={ask} />}
       {group === 'changed' && shown.isSeller && <Button className="self-start" busy={!isReady} aria-describedby={status} onClick={accept}>รับทราบ {count} ข้อที่เปลี่ยน</Button>}
     </section>
   ))
@@ -226,7 +235,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
           {isOld && <Button variant="secondary" size="sm" onClick={() => { keepFocus(); showNew() }}>ดูผลใหม่</Button>}
         </div>
         <div ref={list} tabIndex={0} role="region" aria-label="ผลตรวจก่อนรับเงิน" className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
-          {asked && checkPin && <EnterPin key={asked.staffId} result={shown} approver={asked} checkPin={checkPin} attempt={attempt} isResting={!isRested} reasons={reasons} onRight={(reason) => approve(asked.staffId, reason)} productName={productName} staffName={staffName} />}
+          {asked && checkPin && <EnterPin key={asked.staffId} result={shown} approver={asked} checkPin={checkPin} attempt={attempt} isResting={!isRested} reasons={reasons} onRight={(reason, proof) => approve(asked.staffId, reason, proof)} productName={productName} staffName={staffName} />}
           {!asked && drugs.length > 0 && <Notice kind="block" title="โปรแกรมยังไม่เปิดให้ขายยาและสมุนไพร" quiet>
             <p className="wrap-anywhere">{drugs.join(' · ')}</p>
             <p>ทางไปต่อ: เอาออกจากบิล แล้วขายของอื่นต่อได้ ยืนยันหรือแก้เรื่องอื่นของยาแล้วก็ยังขายไม่ได้</p>

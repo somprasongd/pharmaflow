@@ -6,16 +6,16 @@ import { Button } from '@/ui/button'
 import { Notice } from '@/ui/notice'
 
 type Store = ReturnType<typeof unlockStore>
-type People = Extract<Awaited<ReturnType<Store['people']>>, { is: 'people' }>['people']
+type Asked<One> = { is: 'people'; people: One[] } | Exclude<Awaited<ReturnType<Store['people']>>, { is: 'people' }>
 
-/** Who could unlock this device without the server, as long as this is shown. Undefined: not looked yet. */
-function usePeople(store: Store) {
-  const [its, setIts] = useState<{ people: People; why: Why }>()
+/** Whom this device knows, by today, as long as this is shown. ask: of the store. why: when it knows of nobody. Undefined: not looked yet. */
+export function usePeople<One>(store: Store, ask: () => PromiseLike<Asked<One>>) {
+  const [its, setIts] = useState<{ people: One[]; why: Why }>()
   useEffect(() => {
     let last = 0
     const look = () => {
       const mine = ++last
-      void store.people().then((now) => {
+      void ask().then((now) => {
         if (mine !== last) return
         if (now.is === 'people') setIts({ people: now.people, why: null })
         else setIts({ people: [], why: now.is === 'failed' ? { is: 'cannot', because: now.because } : now })
@@ -25,7 +25,7 @@ function usePeople(store: Store) {
     const timer = setInterval(look, 30_000)
     look()
     return () => { last = -1; stop(); clearInterval(timer) }
-  }, [store])
+  }, [store, ask])
   return its
 }
 
@@ -41,7 +41,7 @@ type LockedProps = Omit<ComponentProps<typeof Who>, 'own'> & {
 
 /** The screen while nobody has it: from the server who there is, or else from this device. */
 export function Locked({ store, unlock, isAway, told, covered, ...who }: LockedProps) {
-  const its = usePeople(store)
+  const its = usePeople(store, store.people)
   const note = told && <Notice kind="warn" title={`${told.name} ใช้จอนี้ต่อไม่ได้ จอจึงล็อก`}>{whyNot(told.why).join(' ')} · ของในตะกร้ายังอยู่</Notice>
   if (covered && !its?.people.length) return its ? <>{note}<Covered {...covered}>{covered.text}<br />{whyNot(its.why).join(' · ')}</Covered></> : <p role="status">กำลังโหลด…</p>
   return <>{note}<Who {...who} own={its?.people.length ? { isAway: isAway || !!covered, people: its.people, unlock } : undefined} /></>

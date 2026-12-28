@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
-import { approveAs, approversOf } from '@/local/approve'
+import { approversOf } from '@/local/approve'
 import { setAnswer, setPrice } from '@/local/cart'
 import { checkCart, type CheckedCart } from '@/local/cart-check'
 import { drugSet, made } from '@/local/drug-sample'
-import { clock, codeOf, people, pharmacy, staffName, withDrug } from '@/samples/sale'
-import { cartOf, lot, productName, shopWith, thing } from '@/samples/sale-gates'
+import { clock, codeOf, people, pharmacy, rightPin, staffName, withDrug } from '@/samples/sale'
+import { approveMadeUp as approveAs, cartOf, lot, productName, shopWith, thing } from '@/samples/sale-gates'
 import { choose, click, find, mount, pass, press, scan } from '@/ui/testing'
 import { GatePanel } from './gate-panel'
 import { SalePage } from './sale-page'
@@ -45,7 +45,7 @@ test('POS-02/S124 without a reason nobody goes past gate 6, and with one it is i
   expect(stops(checkCart(allergic(its, [[5, 2], [6, 1]]), its, [approval!]))).toEqual([4, 6])
   // Of the drugs alone, of a discount alone, and of nothing yet because it only puts somebody on duty.
   const plain = cartOf(its, [[6, 1]])
-  expect(approveAs(plain, its, 3, checkCart(plain, its)).approval).toStrictEqual({ seal: checkCart(plain, its).checked.seal, staffId: 3, gates: [4] })
+  expect(approveAs(plain, its, 3, checkCart(plain, its)).approval).toStrictEqual({ seal: checkCart(plain, its).checked.seal, staffId: 3, gates: [4], proof: expect.anything() })
   const cheap = setPrice(allergic(its, [[1, 1], [5, 1]]), its, 1, { price: 5_000 }).cart
   expect(approveAs(cheap, its, 2, checkCart(cheap, its)).approval).toMatchObject({ staffId: 2, gates: [15] })
   // A pharmacist who sells needs a reason too.
@@ -57,7 +57,7 @@ test('POS-02/S124 without a reason nobody goes past gate 6, and with one it is i
 type Props = ComponentProps<typeof GatePanel>
 async function opened(more: Partial<Props> = {}, cart = allergic(), its = around()) {
   const result = checkCart(cart, its)
-  const [onApprove, checkPin] = [vi.fn<NonNullable<Props['onApprove']>>((staffId, shown, why) => approveAs(cart, its, staffId, shown, [], why)), vi.fn(async () => 'right' as const)]
+  const [onApprove, checkPin] = [vi.fn<NonNullable<Props['onApprove']>>((staffId, shown, why) => approveAs(cart, its, staffId, shown, [], why)), vi.fn(async () => ({ proof: null }))]
   await mount(<GatePanel person={1} result={result} approvers={approversOf(cart, its, result)} checkPin={checkPin} onApprove={onApprove} productName={productName} staffName={(id) => staffName(id)!} onAccept={() => null} onClose={() => {}} {...more} />)
   await pass(750)
   return { onApprove, checkPin }
@@ -136,7 +136,7 @@ test('POS-02/S124 POS-02/S126 on the page: a scan leaves the reason as it was, a
   const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}))
   onTestFinished(() => { for (const each of logs) each.mockRestore() })
   const all = drugSet({ deviceId: 1, data: { ...drugSet().data!, allergyTopics: [], ingredients: [made(1)], products: [{ id: 10, ingredientsKnown: 'complete', ingredientIds: [1], area: 'systemic', isChecked: true }] } })
-  await mount(<SalePage set={{ ...withDrug(), drugs: { ...all, data: all.data! } }} shop={{ ...pharmacy, onDuty: [3] }} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} checkPin={async () => 'right'} />)
+  await mount(<SalePage set={{ ...withDrug(), drugs: { ...all, data: all.data! } }} shop={{ ...pharmacy, onDuty: [3] }} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} checkPin={rightPin} />)
   await scan(codeOf(10))
   await act(async () => { sale.run('', (cart, now) => setAnswer(cart, now, 'allergies', { is: 'yes', these: [{ ingredientId: 1 }] })) })
   await click(button('ตรวจก่อนรับเงิน')!)

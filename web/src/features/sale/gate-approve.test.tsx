@@ -1,19 +1,20 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
-import { toSend } from '@/local/approval'
-import { approveAs, approversOf, lossesNow, noLosses, openOf, stillHeld, toApprove, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
+import { longestApproved, mostAhead, toSend, type Proven } from '@/local/approval'
+import { approveAs as approveReally, approversOf, lossesNow, noLosses, openOf, stillHeld, toApprove, withDuty, withPins, type CheckPin, type PinAnswer } from '@/local/approve'
 import { addProduct, sellAs, setAnswer, setBillDiscount, setPrice, type Around, type Cart } from '@/local/cart'
 import { checkCart } from '@/local/cart-check'
 import { drugSet } from '@/local/drug-sample'
-import { clock, codeOf, people, pharmacy, staffName, withDrug } from '@/samples/sale'
-import { cartOf, productName, shopWith, thing } from '@/samples/sale-gates'
+import { clock, codeOf, madeUp, people, pharmacy, staffName, withDrug } from '@/samples/sale'
+import { approveMadeUp as approveAs, cartOf, productName, shopWith, thing } from '@/samples/sale-gates'
 import { choose, click, find, mount, pass, press, scan } from '@/ui/testing'
 import { discountsOf } from './gate-items'
 import { GatePanel } from './gate-panel'
-import { SalePage } from './sale-page'
+import { SalePage, type SalePageProps } from './sale-page'
 import { openBills } from '@/local/open-bill'
-import { useSale, type Sale, type SaleInput } from './use-sale'
+import { useSale, type Payment, type Sale, type SaleInput } from './use-sale'
 
 // Every name, price and PIN is made up. 1 helps, 2 owns the shop, 3 is the pharmacist in charge.
 const post = (more = {}) => ({ staffId: 3, type: 'in_charge' as const, startsOn: '2026-01-01', endsOn: null, notifiedOn: null, ...more })
@@ -38,7 +39,7 @@ test('POS-02/S70 one PIN puts the pharmacist on duty and confirms, when gate 3 i
   const [around, cart] = [byHelper(), both(byHelper())]
   const did = approveAs(cart, around, 3, checkCart(cart, around))
   const now = withDuty(around, [3])
-  expect(did).toEqual({ refused: null, goesOnDuty: true, approval: { seal: checkCart(cart, now).checked.seal, staffId: 3, gates: [4, 15] } })
+  expect(did).toEqual({ refused: null, goesOnDuty: true, approval: { seal: checkCart(cart, now).checked.seal, staffId: 3, gates: [4, 15], proof: expect.anything() } })
   expect([stopsOf(cart, around), stopsOf(cart, now, [did.approval!])]).toEqual([[3, 4, 15], []])
   // For a discount alone nobody goes on duty.
   expect(approveAs(discount(around), around, 3, checkCart(discount(around), around))).toMatchObject({ goesOnDuty: false, approval: { gates: [15] } })
@@ -76,7 +77,7 @@ function byTwo(more: Parameters<typeof shopWith>[0] = {}) {
   const posts = [post(), post({ staffId: 4 })]
   const now = byHelper({ onDuty: [3, 4], posts, staff: [1, 2, 3, 4].map((id) => ({ id, mayDispense: id > 2, mayExceedDiscount: id > 1 })), ...more })
   const [was, cart] = [both(now), setPrice(both(now), now, 1, { price: 4_000 }).cart]
-  const { approvals } = stillHeld([approveAs(was, now, 3, checkCart(was, now)).approval!], checkCart(cart, now).checked.seal, noLosses)
+  const { approvals } = stillHeld([approveAs(was, now, 3, checkCart(was, now)).approval!], checkCart(cart, now).checked.seal, noLosses, now.at)
   const shown = checkCart(cart, now, approvals)
   return { now, cart, approvals, shown, without3: { ...now, posts: posts.slice(1) } }
 }
@@ -100,10 +101,10 @@ test('POS-02/S109 what nobody could confirm is not lost, and nothing is while so
   const by = (id: number, of = cart) => approveAs(of, now, id, checkCart(of, now)).approval!
   expect(by(3).gates, 'may not give so much').toEqual([4])
   const cheaper = checkCart(setPrice(cart, now, 1, { price: 3_000 }).cart, now).checked.seal
-  expect(stillHeld([by(3)], cheaper, noLosses).lost).toEqual(noLosses)
+  expect(stillHeld([by(3)], cheaper, noLosses, now.at).lost).toEqual(noLosses)
   // 3 saw three of the drug, and 4 saw five.
   const five = addProduct(cart, now, 2, 1, 2).cart
-  const held = stillHeld([by(3), by(4, five)], checkCart(five, now).checked.seal, noLosses)
+  const held = stillHeld([by(3), by(4, five)], checkCart(five, now).checked.seal, noLosses, now.at)
   expect([held.approvals.map((a) => a.staffId), held.lost]).toEqual([[4], noLosses])
 })
 test('POS-02/S72 another ingredient while the PIN is typed is something to look at again, also without a new warning', () => {
@@ -135,7 +136,7 @@ test('POS-02/S72 what is not as it was seen is not confirmed, nor by who lost th
 /** As it goes with a PIN: what it is sealed for, and then what counts of it. */
 function proven(cart: Cart, around: Around, id: number) {
   const shown = checkCart(cart, around)
-  const proof = { event: 'made-up', content: toApprove(cart, around, id, shown)!.content }
+  const proof = madeUp(toApprove(cart, around, id, shown))!
   return { shown, proof, approval: approveAs(cart, around, id, shown, [], '', proof).approval! }
 }
 test('OFF-01/S283 a PIN for another bill, person or content approves nothing', () => {
@@ -148,12 +149,27 @@ test('OFF-01/S283 a PIN for another bill, person or content approves nothing', (
   const own = shopWith({ person: 3, posts: [post()], onDuty: [] })
   expect(toApprove(cartOf(own, [[2, 3]]), own, 3, checkCart(cartOf(own, [[2, 3]]), own)), 'it only puts them on duty').toBeNull()
 })
+test('POS-02/S151 a PIN without a proof approves nothing', () => {
+  // Not to be left out: this does not compile once it may be.
+  const isNeeded: [undefined] extends [Proven['proof']] ? false : true = true
+  expect(isNeeded).toBe(true)
+  const [around, cart] = [byHelper(), both(byHelper())]
+  for (const none of [null, undefined as unknown as null]) expect(approveReally(cart, around, 3, checkCart(cart, around), none)).toEqual({ refused: 'changed', goesOnDuty: false, approval: null })
+})
+test('POS-02/S150 what was approved counts as long as the server lets it', () => {
+  const [around, cart] = [byHelper(), both(byHelper())]
+  const { approval, shown } = proven(cart, around, 3)
+  const after = (ms: number) => { const { approvals, lost } = stillHeld([approval], shown.checked.seal, noLosses, around.at + ms); return [approvals.length, lost.discount] }
+  expect([longestApproved, longestApproved + 1, -mostAhead, -mostAhead - 1].map(after)).toEqual([[1, null], [0, 'time'], [1, null], [0, 'time']])
+  const [ofApproval, ofBill] = ['approvals', 'record'].map((name) => readFileSync(`${import.meta.dirname}/../../../../internal/modules/sale/${name}.go`, 'utf8'))
+  expect([ofApproval, ofBill]).toEqual([expect.stringMatching(/longestApproved = 24 \* time\.Hour/), expect.stringMatching(/fastClock += 5 \* time\.Minute/)])
+})
 test('OFF-01/S284 one PIN for a drug and a discount: when one of them is lost the bill names the other, with the same text', () => {
   const around = byHelper({ onDuty: [3] })
   const cart = both(around)
   const { proof, approval } = proven(cart, around, 3)
   const sent = (now: Cart) => toSend([approval], checkCart(now, around).checked.seal)
-  const its = { ...proof, staff: 3 }
+  const its = { event: proof.event, content: proof.content, staff: 3 }
   expect(sent(cart)).toEqual([{ ...its, gates: [4, 15] }])
   expect(sent(setPrice(cart, around, 1, { price: 4_000 }).cart)).toEqual([{ ...its, gates: [4] }])
   expect(sent(addProduct(setPrice(cart, around, 1, { price: 4_000 }).cart, around, 2, 1, 1).cart)).toEqual([])
@@ -168,7 +184,7 @@ test('OFF-01/S284 the page to sell on gives what is approved to the payment, and
   await act(async () => { for (const id of [10, 1]) sale.take({ is: 'code', code: codeOf(id), quantity: 1 }) })
   await price(4_000)
   const { result, around } = sale
-  const proof = { event: 'made-up', content: toApprove(result.cart, around, 3, result)!.content }
+  const proof = madeUp(toApprove(result.cart, around, 3, result))!
   await act(async () => { expect(sale.approve(3, result, '', proof).refused).toBeNull() })
   expect(await toPay()).toMatchObject([{ staffId: 3, gates: [4, 15], proof }])
   await price(3_000)
@@ -188,13 +204,13 @@ const [pin, open, enter] = ['246810', 'ตรวจก่อนรับเง�
 const type = async (keys: string) => { for (const key of keys) await press(key); await pass(120) }
 
 /** The page with one drug, sold by the helper, and a check of the PIN that answers when the test says so. */
-async function selling(more: Partial<SaleInput> = {}) {
-  const waits: ((its: PinAnswer) => void)[] = []
-  const checkPin = vi.fn<CheckPin>(() => new Promise((done) => { waits.push(done) }))
+async function selling(more: Partial<SalePageProps> = {}) {
+  const waits: ((its: PinAnswer | 'right') => void)[] = []
+  const checkPin = vi.fn<CheckPin>((_, __, its) => new Promise((done) => { waits.push((is) => done(is === 'right' ? { proof: madeUp(its) } : is)) }))
   const page = (its: Partial<SaleInput> = {}) => <SalePage set={withDrug()} shop={pharmacy} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} checkPin={checkPin} {...more} {...its} />
   const show = await mount(page())
   await scan(codeOf(10))
-  return { checkPin, show: (its?: Partial<SaleInput>) => show(page(its)), close: () => show(null), say: (its: PinAnswer) => act(async () => waits.at(-1)?.(its)) }
+  return { checkPin, show: (its?: Partial<SaleInput>) => show(page(its)), close: () => show(null), say: (its: PinAnswer | 'right') => act(async () => waits.at(-1)?.(its)) }
 }
 async function atPad() { await click(button(open)!); await pass(750); await click(button(enter)!) }
 const approved = 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว'
@@ -211,7 +227,7 @@ test('POS-02/S117 POS-02/S127 before a PIN for a discount it says what goes off 
   const show = await mount(null)
   async function at(cart: Cart, around: Around, staffId = 3) {
     const result = checkCart(cart, around)
-    await show(<GatePanel key={cart.nextKey} person={1} result={result} approvers={approversOf(cart, around, result)} checkPin={async () => 'right'} productName={productName} staffName={(id) => `คนที่ ${id}`} onAccept={() => null} onClose={() => {}} />)
+    await show(<GatePanel key={cart.nextKey} person={1} result={result} approvers={approversOf(cart, around, result)} checkPin={async () => ({ proof: null })} productName={productName} staffName={(id) => `คนที่ ${id}`} onAccept={() => null} onClose={() => {}} />)
     await pass(750)
     await click(button(`ใส่ PIN ของ คนที่ ${staffId}`)!)
     const its = panel()
@@ -379,9 +395,9 @@ test.each([[false, 'จะลงรายการให้เจ้าของ
   const approval = approveAs(cart, around, 3, checkCart(cart, around)).approval!
   const show = await mount(null)
   async function toldOf(now: Cart) {
-    const { approvals, lost } = stillHeld([approval], checkCart(now, around).checked.seal, noLosses)
+    const { approvals, lost } = stillHeld([approval], checkCart(now, around).checked.seal, noLosses, around.at)
     const result = checkCart(now, around, approvals)
-    await show(<GatePanel key={now.nextKey} person={1} result={result} approvers={approversOf(now, around, result, approvals)} lost={lost} checkPin={async () => 'right'} productName={productName} staffName={(id) => `คนที่ ${id}`} onAccept={() => null} onClose={() => {}} />)
+    await show(<GatePanel key={now.nextKey} person={1} result={result} approvers={approversOf(now, around, result, approvals)} lost={lost} checkPin={async () => ({ proof: null })} productName={productName} staffName={(id) => `คนที่ ${id}`} onAccept={() => null} onClose={() => {}} />)
     const its = [stopsOf(now, around, approvals), panel()] as const
     await show(null)
     return its
@@ -457,7 +473,7 @@ test('POS-02/S75 a second press gives no digit, and the button for the PIN waits
   await click(button('5')!)
   expect(digits()).toBe('ใส่แล้ว 1 หลัก')
 })
-test('POS-02/S75 what was typed goes with the panel and the person, and an answer that comes later counts for nothing', async () => {
+test('POS-02/S75 POS-02/S149 what was typed goes with the panel and the person, and an answer that comes later counts for nothing', async () => {
   const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}))
   onTestFinished(() => { for (const each of logs) each.mockRestore() })
   const its = await selling()
@@ -477,6 +493,44 @@ test('POS-02/S75 what was typed goes with the panel and the person, and an answe
   }
   await confirmed(its)
   expect([logs.flatMap((each) => each.mock.calls), localStorage.length, sessionStorage.length, /not_asked/.test(document.documentElement.outerHTML)]).toEqual([[], 0, 0, false])
+})
+const owner = 'ใส่ PIN ของ เจ้าของสมมติ'
+const seeChecks = async () => { await click(find('[data-does=checks]')); await pass(750) }
+/** A discount that only the owner sees later, and the panel with it. */
+async function discounted(props: Partial<SalePageProps> = {}) {
+  let at = clock.now().at
+  const its = await selling({ clock: { now: () => ({ ...clock.now(), at }) }, ...props })
+  await out!(itsDrug!)
+  await scan(codeOf(1))
+  await click(find('[aria-label^="แก้ราคาหรือส่วนลด Demo Alpha"]'))
+  await choose(find<HTMLInputElement>('[role=dialog] input'), '10')
+  await click(button('ใช้ราคานี้')!)
+  const confirm = async () => { await click(button(owner)!); await type(pin); await its.say('right') }
+  return { ...its, see: seeChecks, confirm, goOn: (ms: number) => { at += ms } }
+}
+test.each([['a day later', 24 * 3_600_000 + 1], ['with a time that went back', -5 * 60_000 - 1]])('POS-02/S150 %s a confirmation does not count, also when that happens while somebody pays, and the panel says why', async (_, ms) => {
+  const paying: Payment[] = []
+  const its = await discounted({ onPay: (bill) => { paying.push(bill); return new Promise(() => {}) } })
+  await its.see()
+  await its.confirm()
+  await pass(750)
+  await click([...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('ไปรับเงิน 10.00'))!)
+  expect(paying[0]!.again([])?.approvals).toMatchObject([{ staffId: 2, gates: [15] }])
+  its.goOn(ms)
+  await act(async () => { expect(paying[0]!.again([])).toBeNull() })
+  await click(button('ดูผลใหม่')!)
+  expect(panel()).toContain('การยืนยันส่วนลดใช้ไม่ได้แล้ว เพราะยืนยันไว้เกิน 24 ชั่วโมงแล้ว หรือเวลาของเครื่องถูกแก้หลังยืนยัน')
+  expect(button(owner)).toBeTruthy()
+})
+test('POS-02/S147 POS-02/S148 nobody is chosen whose PIN this device cannot look at, and the panel says what to do', async () => {
+  const its = await discounted({ pins: { of: [2] } })
+  await its.see()
+  expect([button(owner), button(enter)].map(Boolean)).toEqual([true, false])
+  await click(button(owner)!)
+  await its.show({ pins: { of: [], whyNobody: 'ทำอย่างนี้สมมติ' } })
+  expect(panel()).toContain('ยังไม่ได้ยืนยัน เพราะคนนี้ยืนยันบิลนี้ไม่ได้แล้ว')
+  await click(button('ดูผลใหม่')!)
+  expect([panel().includes('ยังให้ใครใส่ PIN ยืนยันส่วนลดที่เครื่องนี้ไม่ได้ · ทำอย่างนี้สมมติ'), panel().includes('ใส่ PIN ของ')]).toEqual([true, false])
 })
 test('POS-02/S80 the page checks with the data of drugs that came with the set, and says when there is none', async () => {
   const { version, centralVersion, shopId, deviceId, data } = drugSet({ data: { ...drugSet().data!, products: [{ id: 10, ingredientsKnown: 'unknown', ingredientIds: [], area: null, isChecked: false }] } })

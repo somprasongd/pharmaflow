@@ -1,6 +1,7 @@
-import { isToSee, type Finding, type Lost } from '@pharmaflow/rules'
+import { isToSee, type Finding } from '@pharmaflow/rules'
 import { useEffect, useRef, useState } from 'react'
-import { isIn, isReason, openOf, waiting, type Approver, type Changed, type CheckPin, type PinAnswer } from '@/local/approve'
+import type { Proof } from '@/local/approval'
+import { isIn, isReason, openOf, waiting, type Approver, type Changed, type Losses, type PinAnswer } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
 import { inTime, type Attempt, type Refusal } from '@/ui/attempt'
 import { Button } from '@/ui/button'
@@ -12,22 +13,24 @@ import { discountsOf, itemsOf, type Item, type Names } from './gate-items'
 
 export const changedWords: Record<Changed, string> = { lots: 'Lot ที่จะตัดเปลี่ยนไป เช่น เครื่องอื่นขายไปก่อน', around: 'ข้อมูลของร้านหรือของยา เวลา หรือเภสัชกรที่ลงเวรเปลี่ยนไป' }
 /** Never what somebody answered, nor a name. */
-export const lostWords: Record<Lost, string> = {
+export const lostWords: Record<Exclude<Losses['drugs'], 'unsure' | null>, string> = {
   price: 'ราคา ส่วนลด หรือรายการในบิลเปลี่ยน', ceiling: 'มีส่วนลดเกินเพดานที่ตอนยืนยันยังไม่ต้องยืนยัน', drug: 'มียาหรือสินค้าที่อาจมีตัวยาเพิ่มเข้ามา หรือข้อมูลของสินค้าเปลี่ยน', more: 'จำนวนยามากกว่าที่ยืนยันไว้', warning: 'มีด่านหรือคำเตือนเรื่องยาที่ตอนยืนยันยังไม่มี',
   answers: 'คำตอบซักประวัติเปลี่ยน', who: 'ชื่อผู้รับยา ชื่อผู้ซื้อ หรือการซื้อแทนเปลี่ยน', other: 'ข้อมูลอื่นของบิลเปลี่ยน',
+  time: 'ยืนยันไว้เกิน 24 ชั่วโมงแล้ว หรือเวลาของเครื่องถูกแก้หลังยืนยัน',
 }
 
-type ChooseProps = Pick<Names, 'staffName'> & { result: CheckedCart; approvers: readonly Approver[]; canCheck: boolean; busy: boolean; status: string; onChoose: (approver: Approver) => void }
+type ChooseProps = Pick<Names, 'staffName'> & { result: CheckedCart; approvers: readonly Approver[]; canCheck: boolean; whyNobody?: string | undefined; busy: boolean; status: string; onChoose: (approver: Approver) => void }
 
+export const nobodyWords = (why: string) => `ยังให้ใครใส่ PIN ยืนยันส่วนลดที่เครื่องนี้ไม่ได้ · ${why}`
 /** Only those whose PIN helps, and otherwise why there is nobody. */
-export function Choose({ result: { stops, isSeller }, approvers, staffName, canCheck, busy, status, onChoose }: ChooseProps) {
+export function Choose({ result: { stops, isSeller }, approvers, staffName, canCheck, whyNobody, busy, status, onChoose }: ChooseProps) {
   if (!isSeller) return null
   if (!canCheck) return <p>เครื่องนี้ยังตรวจ PIN ที่หน้าขายไม่ได้ จึงยังยืนยันบิลนี้ไม่ได้</p>
   const isForNobody = (gate: number) => waiting(stops, gate).length > 0 && !approvers.some((a) => waiting(a.confirms, gate).length)
   return (
     <>
       {(isForNobody(4) || isForNobody(6)) && <p>ไม่พบเภสัชกรที่มีหน้าที่ปฏิบัติการของสาขานี้ในวันนี้ จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันเรื่องยาได้</p>}
-      {isForNobody(15) && <p>ไม่พบคนที่มีสิทธิ์ให้ส่วนลดเกินเพดาน จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันส่วนลดได้</p>}
+      {isForNobody(15) && <p>{whyNobody ? nobodyWords(whyNobody) : 'ไม่พบคนที่มีสิทธิ์ให้ส่วนลดเกินเพดาน จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันส่วนลดได้'}</p>}
       <div className="flex flex-wrap gap-2">
         {approvers.map((a) => <Button key={a.staffId} className="h-auto! min-h-control py-1.5 whitespace-normal! wrap-anywhere" busy={busy} aria-describedby={status} onClick={() => onChoose(a)}>{`ใส่ PIN ของ ${staffName(a.staffId)}`}</Button>)}
       </div>
@@ -36,19 +39,22 @@ export function Choose({ result: { stops, isSeller }, approvers, staffName, canC
 }
 
 const cannot: Refusal = { code: '', message: 'ตรวจ PIN ไม่ได้ จึงยังไม่ได้ยืนยัน ลองอีกครั้ง' }
-/** undefined: it is right. Whatever is not known here is not. */
-function refusalOf(answer: PinAnswer): Refusal | undefined {
-  if (answer === 'right') return undefined
+type Right = Extract<PinAnswer, { proof: unknown }>
+/** Whatever is not known here is not right. */
+function refusalOf(answer: Exclude<PinAnswer, Right> | undefined): Refusal {
   if (answer === 'wrong') return { code: 'wrong_pin', message: 'PIN ไม่ถูกต้อง' }
-  const seconds = typeof answer === 'object' && answer ? answer.pausedSeconds : 0
-  return seconds > 0 ? { code: 'pin_paused', message: 'ใส่ PIN ผิดหลายครั้ง จึงพักไว้ก่อน', retryAfterSeconds: seconds } : cannot
+  if (typeof answer !== 'object') return cannot
+  if ('cannot' in answer) return { code: '', message: `ยังไม่ได้ยืนยัน · ${answer.cannot}` }
+  return answer.pausedSeconds > 0 ? { code: 'pin_paused', message: 'ใส่ PIN ผิดหลายครั้ง จึงพักไว้ก่อน', retryAfterSeconds: answer.pausedSeconds } : cannot
 }
+/** shown: what the PIN is for. */
+export type CheckShown = (staffId: number, pin: string, shown: CheckedCart, signal: AbortSignal) => Promise<PinAnswer>
 
 /** Whoever stands for the drugs decides, so these are there in words. This PIN does not confirm them, and what stops the bill still does. */
 const isToKnow = (f: Finding) => isToSee(f) || f.because === 'history_incomplete' || (f.gate === 6 && f.outcome === 'blocked')
 const Told = ({ items }: { items: readonly Item[] }) => items.map(({ title, lines }, i) => <li key={i}>{title}{lines.map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)
 
-type EnterPinProps = Names & { result: CheckedCart; approver: Approver; checkPin: CheckPin; attempt: Attempt; isResting: boolean; reasons: readonly string[]; onRight: (reason: string) => void }
+type EnterPinProps = Names & { result: CheckedCart; approver: Approver; checkPin: CheckShown; attempt: Attempt; isResting: boolean; reasons: readonly string[]; onRight: (reason: string, proof: Proof | null) => void }
 
 /** As long as a PIN, which nobody may read here, or a part of a barcode. */
 const digitsInRow = /\p{Nd}{6,}/gu
@@ -88,16 +94,18 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   async function send(pin: string) {
     leaving.current = new AbortController()
     const [left, late] = [leaving.current.signal, inTime().signal]
-    let isRight = false
+    let right: Right | undefined
     await attempt.send(async () => {
-      const gone = new Promise<undefined>((done) => { left.addEventListener('abort', () => done(undefined)) })
-      const answer = await Promise.race([checkPin(staffId, pin, AbortSignal.any([left, late])).catch(() => 'cannot' as const), gone])
+      const over = AbortSignal.any([left, late])
+      const gone = new Promise<undefined>((done) => { over.addEventListener('abort', () => done(undefined)) })
+      const answer = await Promise.race([checkPin(staffId, pin, result, over).catch(() => 'cannot' as const), gone])
       if (left.aborted) return { status: 204, data: undefined }
-      const refusal = late.aborted || !answer ? cannot : refusalOf(answer)
-      isRight = !refusal
-      return { status: refusal ? 403 : 204, data: refusal }
+      if (late.aborted) return { status: 403, data: cannot }
+      if (typeof answer !== 'object' || !('proof' in answer)) return { status: 403, data: refusalOf(answer) }
+      right = answer
+      return { status: 204, data: undefined }
     })
-    if (isRight && !left.aborted) latest.current(reason)
+    if (right && !left.aborted) latest.current(reason, right.proof)
   }
 
   const items = itemsOf({ ...result, checked: { ...result.checked, findings: confirms.filter((f) => f.gate !== 3) }, stops: [...confirms], listed: [], changes: [], raised: [], wrongLots: [] }, names)

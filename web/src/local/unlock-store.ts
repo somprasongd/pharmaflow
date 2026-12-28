@@ -11,7 +11,7 @@ import { formKey, type SetInfo } from './sale-data'
 import type { TillRow } from './sale-store'
 import { dropSeries, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
 import type { Failed, Store } from './store'
-import { personOn, readUnlock, type Person } from './unlock'
+import { mayOf, personOn, readUnlock, type Person } from './unlock'
 
 // Unlocks this device while it has no server, and keeps for the server that it did (test/scenarios/OFF-01.md, from S220 on). It says who uses
 // the device, and stops nobody who tries hard: only the server knows whether a PIN is right (docs/adr/0031). A PIN is nowhere here but
@@ -169,6 +169,20 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
     }
   }
 
+  /** Who has a role today, and nothing of their PIN but why this device cannot look at it. */
+  const everybody = () => inOne('r', all, async (): Promise<{ is: 'people'; people: (Person & { shut: 'no_pin' | 'go_online' | null })[] } | { is: 'no_data' | 'expired' }> => {
+    const [here, row, others] = [await whose(), await setRow(), (await rows.toArray()).flatMap((r) => ('online' in r ? [r] : []))]
+    if (!here || !row || !isSameHere(row, here)) return { is: 'no_data' }
+    const at = Date.parse(row.set.issuedAt) + row.gone + since(row.clock).most
+    if (at >= Date.parse(row.set.expiresAt)) return { is: 'expired' }
+    return { is: 'people', people: row.set.people.flatMap(({ id }) => {
+      const its = personOn(thaiDay(at), row.set, id)
+      if (!its) return []
+      const { pinCheck, ...person } = its
+      return [{ ...person, shut: !pinCheck ? 'no_pin' : others.some((r) => r.online === id && isMarkOf(r, here)) ? 'go_online' : null }]
+    }) }
+  })
+
   async function enter(staffId: number, pin: string, what?: ToApprove) {
     for (;;) { const is = await tryOnce(staffId, pin, what); if (is) return is }
   }
@@ -184,7 +198,7 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
      *  after it who had not before. */
     async approve(staffId: number, pin: string, its: ToApprove): Promise<TriedToApprove> {
       const is = await enter(staffId, pin, its)
-      return is.is === 'open' ? { is: 'approved', proof: { event: is.event, content: its.content } } : is
+      return is.is === 'open' ? { is: 'approved', proof: { event: is.event, ...its } } : is
     },
     /** For the screen that is open: ask now and then, as a role or a right may be over. */
     async now(staffId: number): Promise<Now> {
@@ -230,13 +244,15 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
     watchDue: (tell: () => void) => watch(['sale', 'unlock'], tell),
 
     /** Who could unlock it without the server now, and nothing of their PIN. */
-    people: () => inOne('r', all, async (): Promise<{ is: 'people'; people: Pick<Person, 'id' | 'name' | 'roles'>[] } | { is: 'no_data' | 'expired' }> => {
-      const [here, row, others] = [await whose(), await setRow(), (await rows.toArray()).flatMap((r) => ('online' in r ? [r] : []))]
-      if (!here || !row || !isSameHere(row, here)) return { is: 'no_data' }
-      const at = Date.parse(row.set.issuedAt) + row.gone + since(row.clock).most
-      if (at >= Date.parse(row.set.expiresAt)) return { is: 'expired' }
-      return { is: 'people', people: row.set.people.flatMap(({ id }) => { const its = personOn(thaiDay(at), row.set, id); return its?.pinCheck && !others.some((r) => r.online === id && isMarkOf(r, here)) ? [{ id, name: its.name, roles: its.roles }] : [] }) }
-    }),
+    async people() {
+      const its = await everybody()
+      return its.is === 'people' ? { is: its.is, people: its.people.flatMap(({ id, name, roles, shut }) => (shut ? [] : [{ id, name, roles }])) } : its
+    },
+    /** Who may approve something in a bill today, for the page to sell on. shut: why this device cannot look at their PIN now, and then they approve nothing here. */
+    async approvers() {
+      const its = await everybody()
+      return its.is === 'people' ? { is: its.is, people: its.people.map(({ id, name, rights, shut }) => ({ id, name, ...mayOf(rights), shut })).filter((p) => p.mayDispense || p.mayExceedDiscount) } : its
+    },
 
     /** What the server did not get yet of this very device, in the order in which it happened. */
     toSend: () => inOne('r', all, async () => {
