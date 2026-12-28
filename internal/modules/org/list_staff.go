@@ -77,3 +77,24 @@ func NameOf(ctx context.Context, r db.Reader, staff int64) (*string, error) {
 	}
 	return &names[0], nil
 }
+
+// NamesHere is what those of these people are called now who have or had a role in this shop, by their numbers. For numbers
+// that nobody checked, such as those that a device sent.
+func NamesHere(ctx context.Context, r db.Reader, staff []int64) (map[int64]string, error) {
+	rows, err := orgdb.New(r).NamesOfShop(ctx, staff)
+	names := map[int64]string{}
+	for _, one := range rows {
+		names[one.ID] = one.Name
+	}
+	return names, err
+}
+
+// DeviceNames is what the devices of this shop are called now, also those that were revoked.
+func DeviceNames(ctx context.Context, r db.Reader) (map[int64]string, error) {
+	rows, err := orgdb.New(r).NamesOfDevices(ctx)
+	names := map[int64]string{}
+	for _, one := range rows {
+		names[one.ID] = one.Name
+	}
+	return names, err
+}

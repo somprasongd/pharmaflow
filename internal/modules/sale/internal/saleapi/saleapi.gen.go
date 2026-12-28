@@ -138,6 +138,111 @@ type BarcodeInSet struct {
 	IsConfirmed bool   `json:"isConfirmed"`
 }
 
+// BillQueueEntry Null is not known. Without a bill, what it says of one is from the newest in kept
+type BillQueueEntry struct {
+	// BillId Null: nothing was recorded, and nothing left the stock
+	BillId     *int64 `json:"billId"`
+	DeviceId   int64  `json:"deviceId"`
+	DeviceName string `json:"deviceName"`
+
+	// Kept What came and is not the bill, the newest first
+	Kept []BillQueueKept `json:"kept"`
+
+	// Lines Only those that a reason here is about
+	Lines []BillQueueLine `json:"lines"`
+	No    *string         `json:"no"`
+
+	// Reasons In the order in which they were found
+	Reasons []BillQueueReason `json:"reasons"`
+
+	// ReceivedAt By the clock of the server
+	ReceivedAt time.Time `json:"receivedAt"`
+
+	// Ref Which entry this is, with all that is in it now. It is another one when more came. It means nothing by itself
+	Ref string `json:"ref"`
+
+	// SellerId As the device said
+	SellerId *int64 `json:"sellerId"`
+
+	// SellerName Null also when nobody with this number ever had a role in this shop
+	SellerName *string `json:"sellerName"`
+
+	// Series The series of the number, as the device said, such as A2. Times and numbers in order can only be compared within one
+	Series *string `json:"series"`
+
+	// ServerTotalSatang What the server made of it when it came. Null also for a bill from before the server kept this
+	ServerTotalSatang *int64 `json:"serverTotalSatang"`
+
+	// Since When the first of it came. The entries are in this order
+	Since time.Time `json:"since"`
+
+	// SoldAt By the clock of the device
+	SoldAt *time.Time `json:"soldAt"`
+
+	// TotalSatang What the device says that the bill comes to
+	TotalSatang *int64 `json:"totalSatang"`
+}
+
+// BillQueueKept defines model for BillQueueKept.
+type BillQueueKept struct {
+	// Bytes How large it is
+	Bytes      int64  `json:"bytes"`
+	DeviceId   int64  `json:"deviceId"`
+	DeviceName string `json:"deviceName"`
+
+	// IsReadable false: it is not written as a bill is, or too large to look into for a list. What follows is null then
+	IsReadable bool      `json:"isReadable"`
+	No         *string   `json:"no"`
+	ReceivedAt time.Time `json:"receivedAt"`
+	SellerId   *int64    `json:"sellerId"`
+	SellerName *string   `json:"sellerName"`
+
+	// Seq Its number in order in the series
+	Seq         *int64     `json:"seq"`
+	Series      *string    `json:"series"`
+	SoldAt      *time.Time `json:"soldAt"`
+	TotalSatang *int64     `json:"totalSatang"`
+
+	// Why other_content, other_fields, unreadable, too_much, event_wrong or failed. A later version may have more
+	Why string `json:"why"`
+}
+
+// BillQueueLine defines model for BillQueueLine.
+type BillQueueLine struct {
+	// DiscountSatang As the device said, its part of the discount of the bill
+	DiscountSatang *int64 `json:"discountSatang"`
+	Line           int32  `json:"line"`
+
+	// Name As it was printed
+	Name string `json:"name"`
+	Qty  int32  `json:"qty"`
+
+	// ServerDiscountSatang 0: it has no part. Null: not known, as when the server could not tell the total of the bill
+	ServerDiscountSatang *int64 `json:"serverDiscountSatang"`
+	ServerTotalSatang    *int64 `json:"serverTotalSatang"`
+
+	// TotalSatang As the device said, before the discount of the bill
+	TotalSatang *int64 `json:"totalSatang"`
+	UnitName    string `json:"unitName"`
+}
+
+// BillQueuePage defines model for BillQueuePage.
+type BillQueuePage struct {
+	Entries []BillQueueEntry `json:"entries"`
+
+	// Next The page after this one. Not there: this was the last. It means nothing by itself
+	Next *string `json:"next,omitempty"`
+}
+
+// BillQueueReason defines model for BillQueueReason.
+type BillQueueReason struct {
+	// Line From 1. Not there: it is about the whole bill
+	Line *int32 `json:"line,omitempty"`
+
+	// Why A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too
+	Why string `json:"why"`
+}
+
 // BillSeries defines model for BillSeries.
 type BillSeries struct {
 	DeviceId int64  `json:"deviceId"`
@@ -452,6 +557,12 @@ type WarnedIngredient struct {
 	IsNamedInSource bool `json:"isNamedInSource"`
 }
 
+// ListBillQueueParams defines parameters for ListBillQueue.
+type ListBillQueueParams struct {
+	// Page next of the answer before
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
+
 // GetDrugSetParams defines parameters for GetDrugSet.
 type GetDrugSetParams struct {
 	// Have The version that the device keeps. With the same one there is no data in the answer, and with any other text there is
@@ -466,6 +577,9 @@ type GetSaleSetChangesJSONRequestBody = KeptSet
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListBillQueue What people have to look at about the bills of this shop, the newest first
+	// (GET /api/bill-queue)
+	ListBillQueue(c fiber.Ctx, params ListBillQueueParams) error
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(c fiber.Ctx) error
@@ -488,6 +602,43 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// ListBillQueue operation middleware
+func (siw *ServerInterfaceWrapper) ListBillQueue(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBillQueueParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListBillQueue(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // GetBillSeries operation middleware
 func (siw *ServerInterfaceWrapper) GetBillSeries(c fiber.Ctx) error {
@@ -603,6 +754,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 		router.Use(fiber.Handler(m))
 	}
 
+	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
+
 	router.Post(options.BaseURL+"/api/bill-series", wrapper.GetBillSeries)
 
 	router.Get(options.BaseURL+"/api/sale-set", wrapper.GetSaleSet)
@@ -614,6 +767,35 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 }
 
 type ProblemJSONResponse Problem
+
+type ListBillQueueRequestObject struct {
+	Params ListBillQueueParams
+}
+
+type ListBillQueueResponseObject interface {
+	VisitListBillQueueResponse(ctx fiber.Ctx) error
+}
+
+type ListBillQueue200JSONResponse BillQueuePage
+
+func (response ListBillQueue200JSONResponse) VisitListBillQueueResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListBillQueuedefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListBillQueuedefaultJSONResponse) VisitListBillQueueResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type GetBillSeriesRequestObject struct {
 	Body *GetBillSeriesJSONRequestBody
@@ -732,6 +914,9 @@ func (response GetDrugSetdefaultJSONResponse) VisitGetDrugSetResponse(ctx fiber.
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListBillQueue What people have to look at about the bills of this shop, the newest first
+	// (GET /api/bill-queue)
+	ListBillQueue(ctx context.Context, request ListBillQueueRequestObject) (ListBillQueueResponseObject, error)
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(ctx context.Context, request GetBillSeriesRequestObject) (GetBillSeriesResponseObject, error)
@@ -766,6 +951,33 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// ListBillQueue operation middleware
+func (sh *strictHandler) ListBillQueue(ctx fiber.Ctx, params ListBillQueueParams) error {
+	var request ListBillQueueRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListBillQueue(ctx.Context(), request.(ListBillQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBillQueue")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListBillQueueResponseObject); ok {
+		if err := validResponse.VisitListBillQueueResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // GetBillSeries operation middleware
 func (sh *strictHandler) GetBillSeries(ctx fiber.Ctx) error {

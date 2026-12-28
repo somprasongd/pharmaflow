@@ -1633,6 +1633,27 @@ paths:
               schema: { $ref: "#/components/schemas/SentBill" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bill-queue:
+    get:
+      tags: [sale]
+      operationId: listBillQueue
+      x-permission: refund
+      summary: What people have to look at about the bills of this shop, the newest first
+      description: >-
+        One entry for each bill, with every reason and with what came under the same event and says something else. What could not be read or recorded has one entry
+        for each event, until a bill of that event is recorded: then it is a part of that one. An entry keeps its place when more comes, so the
+        pages leave none out and show none twice. Who may not see costs gets no reason below_cost, and no sign that something is left out. Who
+        sees only their own bills gets the entries of those. It has nothing about customers, and never what came as it was sent.
+      parameters:
+        - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before" }
+      responses:
+        "200":
+          description: Up to 50
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillQueuePage" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bill-series:
     post:
       tags: [sale]
@@ -1969,6 +1990,79 @@ components:
         shopId: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
         series: { type: string }
+    BillQueuePage:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/BillQueueEntry" }
+        next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    BillQueueEntry:
+      type: object
+      description: "Null is not known. Without a bill, what it says of one is from the newest in kept"
+      required: [ref, since, billId, no, soldAt, receivedAt, deviceId, deviceName, sellerId, sellerName, series, totalSatang, serverTotalSatang, reasons, lines, kept]
+      properties:
+        ref: { type: string, description: "Which entry this is, with all that is in it now. It is another one when more came. It means nothing by itself" }
+        since: { type: string, format: date-time, description: "When the first of it came. The entries are in this order" }
+        billId: { type: [integer, "null"], format: int64, description: "Null: nothing was recorded, and nothing left the stock" }
+        no: { type: [string, "null"] }
+        soldAt: { type: [string, "null"], format: date-time, description: By the clock of the device }
+        receivedAt: { type: string, format: date-time, description: By the clock of the server }
+        deviceId: { type: integer, format: int64 }
+        deviceName: { type: string }
+        sellerId: { type: [integer, "null"], format: int64, description: As the device said }
+        sellerName: { type: [string, "null"], description: "Null also when nobody with this number ever had a role in this shop" }
+        series: { type: [string, "null"], description: "The series of the number, as the device said, such as A2. Times and numbers in order can only be compared within one" }
+        totalSatang: { type: [integer, "null"], format: int64, description: What the device says that the bill comes to }
+        serverTotalSatang: { type: [integer, "null"], format: int64, description: "What the server made of it when it came. Null also for a bill from before the server kept this" }
+        reasons:
+          type: array
+          description: In the order in which they were found
+          items: { $ref: "#/components/schemas/BillQueueReason" }
+        lines:
+          type: array
+          description: Only those that a reason here is about
+          items: { $ref: "#/components/schemas/BillQueueLine" }
+        kept:
+          type: array
+          description: What came and is not the bill, the newest first
+          items: { $ref: "#/components/schemas/BillQueueKept" }
+    BillQueueReason:
+      type: object
+      required: [why]
+      properties:
+        line: { type: integer, format: int32, description: "From 1. Not there: it is about the whole bill" }
+        why: { type: string, description: "A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too" }
+    BillQueueLine:
+      type: object
+      required: [line, name, unitName, qty, totalSatang, discountSatang, serverTotalSatang, serverDiscountSatang]
+      properties:
+        line: { type: integer, format: int32 }
+        name: { type: string, description: As it was printed }
+        unitName: { type: string }
+        qty: { type: integer, format: int32 }
+        totalSatang: { type: [integer, "null"], format: int64, description: "As the device said, before the discount of the bill" }
+        discountSatang: { type: [integer, "null"], format: int64, description: "As the device said, its part of the discount of the bill" }
+        serverTotalSatang: { type: [integer, "null"], format: int64 }
+        serverDiscountSatang: { type: [integer, "null"], format: int64, description: "0: it has no part. Null: not known, as when the server could not tell the total of the bill" }
+    BillQueueKept:
+      type: object
+      required: [why, receivedAt, deviceId, deviceName, series, seq, bytes, isReadable, no, soldAt, sellerId, sellerName, totalSatang]
+      properties:
+        why: { type: string, description: "other_content, other_fields, unreadable, too_much, event_wrong or failed. A later version may have more" }
+        receivedAt: { type: string, format: date-time }
+        deviceId: { type: integer, format: int64 }
+        deviceName: { type: string }
+        series: { type: [string, "null"] }
+        seq: { type: [integer, "null"], format: int64, description: Its number in order in the series }
+        bytes: { type: integer, format: int64, description: How large it is }
+        isReadable: { type: boolean, description: "false: it is not written as a bill is, or too large to look into for a list. What follows is null then" }
+        no: { type: [string, "null"] }
+        soldAt: { type: [string, "null"], format: date-time }
+        sellerId: { type: [integer, "null"], format: int64 }
+        sellerName: { type: [string, "null"] }
+        totalSatang: { type: [integer, "null"], format: int64 }
     SentBill:
       type: object
       required: [result, billId, checks]
