@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { saleClock } from '@/local/clock'
+import { keepSending, rest } from '@/local/bill-send'
 import { drugSet } from '@/local/drug-sample'
 import { openBills, type OpenBills } from '@/local/open-bill'
 import { every, type Held } from '@/local/sale-pull'
@@ -24,7 +25,7 @@ const said = (more = {}) => new Response(JSON.stringify({ ...file.set, serverTim
 const dearer = () => file.set.products.map((each) => ({ ...each, units: each.units.map((unit) => ({ ...unit, prices: unit.prices.map((price) => ({ ...price, satang: price.satang && price.satang * 2 })) })) }))
 const down = async () => { throw new TypeError('net') }
 const refuses = (its: string) => async () => new Response(JSON.stringify({ code: its }), { status: 401 })
-const server = { says: vi.fn<typeof fetch>(), series: vi.fn<() => Promise<Response>>(), drugs: vi.fn<() => Promise<Response>>(), time: () => start }
+const server = { says: vi.fn<typeof fetch>(), series: vi.fn<() => Promise<Response>>(), drugs: vi.fn<() => Promise<Response>>(), bills: vi.fn<() => Promise<Response>>(), time: () => start }
 
 /** The time stands still in all that the page shows and the tests expect, or a minute could pass between the two. Not near the end of a minute, as the page counts on by itself. */
 const start = Date.UTC(2026, 11, 24, 7, 5, 10)
@@ -37,6 +38,7 @@ beforeEach(() => {
     // Only what changed is asked for in sale-pull.test.ts. Here all of it comes each time.
     if (url === '/api/sale-set/changes') return Promise.resolve(new Response('{}', { status: 422 }))
     if (url === '/api/bill-series') return server.series()
+    if (url.startsWith('/api/bills?')) return server.bills()
     return url.startsWith('/api/sale-set/drugs') ? server.drugs() : server.says(url, init)
   }) as typeof fetch)
   server.says.mockReset().mockImplementation(async () => said())
@@ -523,6 +525,48 @@ test('OFF-01/S219 the page finds out within a minute that the server is back, as
   server.says.mockImplementation(async () => said())
   await pass(minute)
   await shows(() => expect(line()).toMatch(there))
+})
+/** The page is opened with two bills that somebody has to look at, while what sends the bills does. Gives how often it tried one. */
+async function withStuck(says: () => Promise<Response>, sends: () => Promise<Response>) {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+  const open = await openedBefore()
+  const { db } = openStore()
+  onTestFinished(() => db.close())
+  await db.table('bills').bulkAdd([bill(1, 'stuck', { why: 'server_error' }), bill(2, 'stuck', { why: 'not_kept' })])
+  server.says.mockImplementation(says)
+  server.bills.mockReset().mockImplementation(sends)
+  onTestFinished(keepSending())
+  await open()
+  await act(settled)
+  return () => server.bills.mock.calls.length
+}
+const wrong = async () => new Response(JSON.stringify({ code: 'internal' }), { status: 500 })
+test('OFF-01/S219 bills that are set apart without an answer do not say that the server is there, and one that it takes does', async () => {
+  const sent = await withStuck(down, down)
+  const asked = server.says.mock.calls.length
+  for (let at = 5; at <= 240; at += 5) {
+    await pass(5_000)
+    await act(settled)
+    expect(line(), `${at}`).toMatch(/^เน็ตหลุด/)
+  }
+  expect(sent()).toBe(6) // Three times each, and then they are set apart.
+  expect(server.says.mock.calls.length - asked).toBeGreaterThanOrEqual(3)
+  expect(server.says.mock.calls.length - asked).toBeLessThanOrEqual(5)
+  // Only the bill hears of it.
+  server.says.mockImplementation(() => new Promise(() => {}))
+  server.bills.mockImplementation(async () => new Response(JSON.stringify({ result: 'recorded' })))
+  // In steps, or the store of this device takes too long to answer.
+  for (let at = 0; at <= rest; at += 5_000) { await pass(5_000); await act(settled) }
+  await shows(() => expect(line()).toMatch(there))
+})
+test.each([['the server fails with', wrong], ['nothing answers', down]])('OFF-01/S219 with the net, two bills that %s do not say that it is away, and are still told', async (_, sends) => {
+  const sent = await withStuck(async () => said(), sends)
+  for (let at = 5; at <= 120; at += 5) {
+    await pass(5_000)
+    await act(settled)
+    expect(line(), `${at}`).toMatch(there)
+  }
+  expect([sent(), text().includes('มีบิล 2 ใบที่ต้องให้คนดู')]).toEqual([6, true])
 })
 test('OFF-01/S118 that there is no data of drugs is told until there is some, whoever hears of the server first', async () => {
   const none = 'เครื่องนี้ยังไม่มีข้อมูลตัวยา จึงตรวจยาไม่ได้'
