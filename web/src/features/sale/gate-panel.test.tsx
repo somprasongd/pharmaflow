@@ -337,3 +337,17 @@ test('POS-05/S10 with herbs alone it says what was not asked, and that nobody ha
   await open(checkCart(cartOf(now, [[5, 1]]), now))
   expect(under('ตรวจไม่ได้')).toMatch(/ซักประวัติยังไม่ครบ.*ยังไม่ได้ถาม: อายุ · แพ้ยา.*ทางไปต่อ: ถามคนใช้ยาหรือคนที่มาซื้อแทนไม่ต้องรับทราบ/)
 })
+const ingredientOf = (id: number) => ({ id, nameEn: `Demo Ingredient ${id}`, isGroup: false })
+test('POS-02/S77 POS-02/S79 what an allergy and the same drug twice say, without naming the allergy', async () => {
+  const now = shopWith({ goods: [thing(5, { kind: 'drug', legalClass: 'general' })], lots: [lot(21, 2), lot(51, 5)], codes: { ingredients: new Set([1, 2]), groups: new Set(), conditions: new Set() } })
+  const around: Around = { ...now, drugs: { ...now.drugs!, ingredient: ingredientOf, inProduct: (id) => ({ known: 'complete', ingredients: (id === 2 ? [1, 2] : [2]).map(ingredientOf), isConfirmed: false }) } }
+  const cart = setAnswer(cartOf(around, [[2, 1], [5, 1]]), around, 'allergies', { is: 'yes', these: [{ ingredientId: 1 }] }).cart
+  const result = checkCart(cart, around)
+  const { show } = await open(result)
+  expect(under('รอคนอนุญาต')).toMatch(/มีตัวยาที่คนใช้ยาบอกว่าแพ้Demo Drug A \(สมมติ\) 1 ชิ้นข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ.*พร้อมเหตุผล.*ต้องเป็นเภสัชกร/)
+  expect(under('เตือน')).toMatch(/สินค้าคนละตัวในบิลมีตัวยาเดียวกันDemo Drug A.*สินค้าสมมติ 5 1 ชิ้นตัวยา: Demo Ingredient 2.*รับทราบครั้งเดียวคนขายทำได้/)
+  expect(['Demo Ingredient 1', 'ปลอดภัย', 'ไม่พบคำเตือน'].filter((word) => text()?.includes(word))).toEqual([])
+  await show(checkCart(cart, around, [{ seal: result.checked.seal!, staffId: 2, gates: [8] }]))
+  await click(button('ดูผลใหม่')!)
+  expect(under('เตือน')).toMatch(/มีตัวยาเดียวกัน.*รับทราบแล้ว/)
+})

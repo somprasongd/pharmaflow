@@ -17,12 +17,15 @@ import (
 // gateCases is test/cases/sale-gates.json, which the terminal has to give the same answers to. The file says what each field is. What
 // the server does not go by is only named here, so that a new field is not left out in silence.
 type gateCases struct {
-	About    []string
-	People   map[string]json.RawMessage
-	Products map[string]struct {
+	About  []string
+	People map[string]json.RawMessage
+	// What is in a product is for what somebody answered, and no bill has that.
+	Ingredients json.RawMessage
+	Products    map[string]struct {
 		Kind, Class                                     json.RawMessage // null is an answer, and nothing is not
 		Waits, LikeDrug, Ingredient, NoPrice            *bool
 		Stock, Expired, Held, Cost, Pack, NoDay, BadDay *int64
+		Has, Known, Topic                               json.RawMessage
 	}
 	Bills []gateCase
 }
@@ -77,6 +80,8 @@ var (
 	// notHere is what the server does not say, and why.
 	notHere = map[string][]string{
 		"no bill says it, so each would wait for people (S62)":  {"shift_closed", "shift_unknown", "nobody_on_duty", "nobody_in_charge_on_duty", "duty_unknown", "needs_pharmacist", "pin_too_old", "history_incomplete", "no_receiver", "no_buyer"},
+		"of what somebody answered: history_unchecked (S61)":    {"allergy", "allergy_topic", "allergy_unmatched", "cross_allergy_unknown", "allergy_no_warnings", "allergy_no_sources", "allergy_area_unknown", "allergy_other_area", "allergy_not_covered", "duplicate_with_medicine"},
+		"of the drugs in it: history_unchecked too (S61)":       {"no_drug_data", "not_in_drug_data", "ingredients_unknown", "ingredients_partial", "duplicate_in_bill", "same_group"},
 		"of the lots that were taken, in S42":                   {"short", "short_some_expired", "short_some_lot_wrong", "short_some_held", "new_lot_expired", "lot_day_unknown"},
 		"of the cost and who gave the discount, in S30 and S31": {"below_cost", "cost_unknown", "over_ceiling", "bill_over_ceiling", "normal_unknown"},
 	}

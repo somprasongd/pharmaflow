@@ -11,6 +11,9 @@ export const mayBeDrug = (p: ProductToSell) => isAsDrug(p) || !isKnownKind(p.kin
 
 export const isDrugOrHerbal = (p: ProductToSell) => mayBeDrug(p) || p.kind === 'herbal'
 
+/** Allergies and interactions are about what is in a product, whatever its kind. */
+export const mayHaveIngredient = (p: ProductToSell) => isDrugOrHerbal(p) || (p.kind === 'supplement' ? p.hasIngredient !== false : p.hasIngredient === true)
+
 /** A dangerous or specially controlled drug, or what may be one. */
 export const mayBeControlled = (p: ProductToSell) => mayBeDrug(p) && !isClass(p, 'general')
 

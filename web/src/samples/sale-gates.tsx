@@ -20,12 +20,18 @@ const names = new Map([[1, 'Demo Gauze (สมมติ)'], [2, 'Demo Drug A (�
 export const productName = (id: number) => names.get(id) ?? `สินค้าสมมติ ${id}`
 export const staffName = (id: number) => ['', 'ผู้ช่วยสมมติ', 'เจ้าของสมมติ', 'เภสัชกรสมมติ'][id] ?? `คนที่ ${id}`
 
+/** Each product has one ingredient that nothing else has, and there is nothing to say about any of them. */
+const drugs: Around['drugs'] = {
+  ingredient: (id) => ({ id, nameEn: `Sample ${id}`, isGroup: false }),
+  inProduct: (id) => ({ known: 'complete', ingredients: [{ id: id + 1_000, nameEn: `Sample ${id + 1_000}`, isGroup: false }], isConfirmed: true }),
+  ofTopic: () => ({ warnings: [], gaps: [] }),
+}
 /** People: 1 helps, 2 owns the shop and sees costs, 3 is a pharmacist. */
 export function shopWith({ goods = [], person = 2, ...more }: Partial<Omit<Around, 'person' | 'products'>> & { goods?: ProductForSale[]; person?: number } = {}): Around {
   return {
     products: new Map([thing(1), thing(2, { kind: 'drug', legalClass: 'dangerous' }), thing(3, { kind: null }), thing(4), ...goods].map((p) => [p.id, p])),
     lots: [lot(11, 1), lot(21, 2, { expiresOn: '2026-01-31' }), lot(31, 3), lot(41, 4, { sellable: 2 })], today: '2026-06-15', at: 1_000, needsShift: true, isShiftOpen: true, isOnCredit: false, onDuty: [], posts: [],
-    staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
+    staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false, drugs,
     person: { id: person, seesCost: person === 2, ceiling: person === 1 ? 0 : 'unlimited', sellerPinAt: null }, ...more,
   }
 }

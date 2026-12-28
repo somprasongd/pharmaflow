@@ -1,13 +1,14 @@
 import { describe, expect, test } from 'vitest'
 import file from '../../../../test/cases/sale-gates.json'
-import { checkSale, nothingAsked, topics, whatStops, type Answers, type Approval, type CheckedSale, type SaleBill, type SaleFacts, type SaleLine } from '../index'
+import { checkSale, nothingAsked, topics, whatStops, type Answers, type Approval, type CheckedSale, type DrugFacts, type SaleBill, type SaleFacts, type SaleLine } from '../index'
 
 type Raw = Record<string, unknown>
 
 const none = Object.fromEntries(topics.map((topic) => [topic, { is: 'none' }]))
 /** Everything was asked and there is nothing, unless a case says something else. */
 const answered = (more: unknown = {}) => ({ ...none, age: { is: 'yes', years: 30, months: null }, ...known(more, [], [...topics]) }) as unknown as Answers
-const codes = { ingredients: new Set([1]), groups: new Set(['กลุ่มยาสมมติ']), conditions: new Set(['demo_condition']) }
+const medicines = Object.entries(file.ingredients).map(([id, its]): { id: number; nameEn: string; isGroup: boolean; merged: number[] } => ({ id: Number(id), nameEn: its.name, isGroup: false, merged: [], ...its }))
+const codes = { ingredients: new Set(medicines.flatMap(({ id, merged }) => [id, ...merged])), groups: new Set(['กลุ่มยาสมมติ']), conditions: new Set(['demo_condition']) }
 
 const today = '2026-06-15'
 const at = Date.parse(`${today}T10:00:00+07:00`)
@@ -28,7 +29,7 @@ const oneOf = (names: string[], name: unknown) => {
 }
 
 function casesOf(raw: unknown) {
-  const all = known(raw, ['about', 'people', 'products', 'bills'])
+  const all = known(raw, ['about', 'people', 'ingredients', 'products', 'bills'])
   const [people, products] = [Object.keys(all.people as Raw), Object.keys(all.products as Raw)]
   const hired = Object.values(all.people as Raw).map((p, i) => {
     const { dispense, exceed, post } = known(p, ['dispense', 'exceed'], ['post'])
@@ -36,10 +37,15 @@ function casesOf(raw: unknown) {
     return { staff: { id: i + 1, mayDispense: dispense, mayExceedDiscount: exceed }, posts: post ? [{ staffId: i + 1, type, startsOn: inDays(from), endsOn: inDays(to), notifiedOn: inDays(notified) }] : [] }
   })
   const goods = Object.values(all.products as Raw).map((p, i) => {
-    const { kind, class: legalClass, waits = false, likeDrug = false, stock = 100, expired = 0, held = 0, cost, pack = 1, noDay = 0, badDay = 0, noPrice = false, ingredient = null } =
-      known(p, ['kind', 'class'], ['waits', 'likeDrug', 'stock', 'expired', 'held', 'cost', 'pack', 'noDay', 'badDay', 'noPrice', 'ingredient'])
+    const { kind, class: legalClass, waits = false, likeDrug = false, stock = 100, expired = 0, held = 0, cost, pack = 1, noDay = 0, badDay = 0, noPrice = false, ingredient = null, has, known: isKnown = ingredient === false ? 'none' : kind === 'cosmetic' && !ingredient ? 'unknown' : 'complete', topic = {} } =
+      known(p, ['kind', 'class'], ['waits', 'likeDrug', 'stock', 'expired', 'held', 'cost', 'pack', 'noDay', 'badDay', 'noPrice', 'ingredient', 'has', 'known', 'topic'])
+    oneOf(['complete', 'partial', 'unknown', 'none', 'not_here'], isKnown)
+    const { warned = [], gaps = [] } = known(topic, [], ['warned', 'gaps'])
+    const own = { id: 1_000 + i, nameEn: `ตัวยาสมมติของ ${products[i]}`, isGroup: false }
+    const inIt = has ? (has as number[]).map((id) => medicines.find((m) => m.id === id)!) : isKnown === 'complete' ? [own] : []
     const lot = { productId: i + 1, quarantined: 0, toDestroy: 0 }
     return {
+      drugs: { in: { known: isKnown as string, ingredients: inIt, isConfirmed: true }, topic: { warnings: (warned as number[]).map((ingredientId) => ({ warning: { isChecked: true }, ingredientId })), gaps: (gaps as string[]).map((why) => ({ why })) } },
       line: {
         productId: i + 1, unitId: 1, product: { kind, legalClass, needsPharmacist: waits, namedLikeDrug: likeDrug, isInfantFormula: false, hasIngredient: ingredient, isForSale: true }, baseUnits: pack, picked: null, unitRetiredAt: null,
         cost: cost === undefined ? null : { satang: cost, baseUnits: 1 }, prices: [{ kind: 'retail', minQty: 1, satang: noPrice ? null : 10_000, isTotal: false, isCancelled: false, startsAt: 0 }],
@@ -49,6 +55,12 @@ function casesOf(raw: unknown) {
     }
   })
   if (!(all.bills as Raw[]).length) throw new Error('no cases')
+  // What lookIn of web/src/local/drug-data.ts says, which cart-drugs.test.ts there asks itself.
+  const drugs: DrugFacts = {
+    ingredient: (id) => medicines.find((m) => m.id === id || m.merged.includes(id)) ?? null,
+    inProduct: (id) => goods[id - 1]!.drugs.in,
+    ofTopic: (_, id) => goods[id - 1]!.drugs.topic,
+  }
   return (all.bills as Raw[]).map((b) => {
     const { name, lines, want, seller = 'เภสัชกรสมมติ', onDuty = ['เภสัชกรสมมติ'], shift = 'open', pinMinutes = 0, seesCost = false, ceiling = 'unlimited', discount = null, receiver = 'ผู้รับยาสมมติ', buyer = null, forAnother = null, answers, approved = [], left } =
       known(b, ['name', 'lines', 'want'], ['seller', 'onDuty', 'shift', 'pinMinutes', 'seesCost', 'ceiling', 'discount', 'receiver', 'buyer', 'forAnother', 'answers', 'approved', 'left'])
@@ -65,11 +77,11 @@ function casesOf(raw: unknown) {
     const facts = {
       today, at, lots: goods.flatMap((g) => g.lots), needsShift: shift !== 'off', isShiftOpen: shift === 'open' || (shift === 'unknown' ? null : false),
       staff: hired.map((h) => h.staff), posts: hired.flatMap((h) => h.posts), onDuty: onDuty === 'unknown' ? null : (onDuty as string[]).map((n) => oneOf(people, n)),
-      sellerPinAt: at - (pinMinutes as number) * 60_000, seesCost, isOnCredit: false, codes, ceiling, drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
+      sellerPinAt: at - (pinMinutes as number) * 60_000, seesCost, isOnCredit: false, codes, drugs, ceiling, drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
     } as unknown as SaleFacts
     const approvals = (approved as Raw[]).map((a): Approval => {
-      const { by, gates, answers: then = answers } = known(a, ['by', 'gates'], ['answers'])
-      return { seal: checkSale({ ...bill, answers: answered(then) }, facts).seal!, staffId: oneOf(people, by), gates: gates as number[] }
+      const { by, gates, answers: then = answers, reason } = known(a, ['by', 'gates'], ['answers', 'reason'])
+      return { seal: checkSale({ ...bill, answers: answered(then) }, facts).seal!, staffId: oneOf(people, by), gates: gates as number[], ...(reason !== undefined && { reason: reason as string }) }
     })
     return { name: name as string, bill, facts, want: want as string[], approvals, left: left as string[] | undefined }
   })
@@ -77,7 +89,7 @@ function casesOf(raw: unknown) {
 
 /** The words of the file. */
 function said({ outcome, findings }: CheckedSale): string[] {
-  const told = findings.filter((f) => f.because !== 'not_built').map((f) => `${f.gate} ${f.outcome} ${f.because}${f.lines.length ? `, line ${f.lines.map((l) => l + 1).join(' ')}` : ''}${f.by ? `, by ${f.by}` : ''}${(f.gaps ?? []).map((g) => `, ${g.topic} ${g.why}`).join('')}`)
+  const told = findings.filter((f) => f.because !== 'not_built').map((f) => `${f.gate} ${f.outcome} ${f.because}${f.lines.length ? `, line ${f.lines.map((l) => l + 1).join(' ')}` : ''}${f.by ? `, by ${f.by}` : ''}${(f.gaps ?? []).map((g) => `, ${g.topic} ${g.why}`).join('')}${f.ingredient ? `, ingredient ${f.ingredient.id}` : ''}`)
   const runs: number[][] = []
   for (const { gate } of findings.filter((f) => f.because === 'not_built')) if (runs.at(-1)?.at(-1) === gate! - 1) runs.at(-1)!.push(gate!); else runs.push([gate!])
   const isTold = findings.some((f) => f.because === 'not_built' && !f.by)
@@ -86,7 +98,10 @@ function said({ outcome, findings }: CheckedSale): string[] {
 }
 
 const cases = casesOf(file)
-const theCase = (words: string) => structuredClone(cases.find((c) => c.name.includes(words))!)
+function theCase(words: string) {
+  const { facts: { drugs, ...facts }, ...its } = cases.find((c) => c.name.includes(words))! // drugs has functions, which cannot be copied
+  return { ...structuredClone(its), facts: { ...structuredClone(facts), drugs } as SaleFacts }
+}
 
 // Each name says what it is for: also POS-02/S28, POS-02/S29, POS-02/S30, POS-02/S31 and POS-02/S34.
 describe('POS-02/S37 the cases of the file', () => {
@@ -350,4 +365,62 @@ test('POS-05/S5 whatever somebody answers after an approval needs another one', 
   const asked = { ...before, answers: { ...nothingAsked, allergies: { is: 'none' } } } as SaleBill
   expect(whatStops(asked, danger.facts, [{ seal: checkSale(before, danger.facts).seal!, staffId: pharmacist, gates: [4] }]).map((f) => f.gate)).toContain(4)
   for (const more of [{ receiver: 'ผู้รับยาคนที่สองสมมติ' }, { buyer: 'ผู้ซื้อสมมติ' }, { isForAnother: true }, { answers: answered({ age: { is: 'yes', years: 31, months: null } }) }]) expect(stops(more), JSON.stringify(more)).toBe(true)
+})
+
+describe('what is in a product and what somebody answered', () => {
+  const allergic = theCase('S77 แพ้ตัวยาที่อยู่ในสินค้า')
+  const [, , , extra] = allergic.bill.lines
+  const { drugs } = cases[0]!.facts as { drugs: DrugFacts }
+  const facts = { ...allergic.facts, drugs }
+  const of = (answers: unknown, its: unknown = drugs, bill = allergic.bill) => checkSale({ ...bill, answers: answered(answers) }, { ...facts, drugs: its } as SaleFacts).findings.filter((f) => f.because !== 'not_built')
+  const words = (all: ReturnType<typeof of>) => all.map((f) => `${f.because} ${f.lines.join('')} ${f.by}`)
+  const allergy = { is: 'yes', these: [{ ingredientId: 1 }] }
+
+  test('POS-02/S77 it names the ingredient, and says when nobody checked what it went by', () => {
+    const [first] = of({ allergies: allergy })
+    expect(first).toEqual({ gate: 6, outcome: 'blocked', because: 'allergy', by: 'pharmacist', lines: [0, 2, 3], ingredient: { id: 1, name: 'ตัวยาสมมติ ก' }, isChecked: true })
+    const drafts: DrugFacts = { ...drugs, inProduct: (id) => ({ ...drugs.inProduct(id), isConfirmed: false }) }
+    expect(of({ allergies: allergy }, drafts)[0]).toMatchObject({ because: 'allergy', outcome: 'blocked', isChecked: false })
+    const topic = theCase('S77 หัวข้อแพ้').bill
+    const draft: DrugFacts = { ...drugs, ofTopic: () => ({ warnings: [true, false].map((isChecked) => ({ warning: { isChecked }, ingredientId: 2 })), gaps: [] }) }
+    expect(of(topic.answers, draft, topic)).toMatchObject([{ because: 'allergy_topic', outcome: 'blocked', isChecked: false, ingredient: { id: 2 } }])
+  })
+
+  test('POS-02/S78 a yes that cannot be read may be about every drug', () => {
+    for (const these of [undefined, [], [null], [{ ingredientId: 0 }], [{ ingredientId: 1 }, { text: ' ' }], [{ ingredientId: 1 }, { text: 'ยาสมมติ' }]]) expect(words(of({ allergies: { is: 'yes', these } })), JSON.stringify(these)).toContain('allergy_unmatched 0123 pharmacist')
+    expect(words(of({ allergies: allergy }, { ...drugs, ingredient: () => null }))).toContain('allergy_unmatched 0123 pharmacist')
+  })
+
+  test('POS-02/S80 without the data of drugs it says so, whatever was answered', () => {
+    for (const its of [null, 'x', {}, { ...drugs, ofTopic: undefined }]) {
+      expect(words(of({}, its))).toEqual(['no_drug_data 0123 null'])
+      for (const one of [{ ingredientId: 1 }, { group: 'กลุ่มยาสมมติ' }]) expect(words(of({ allergies: { is: 'yes', these: [one] } }, its))).toEqual(['no_drug_data 0123 null', 'allergy_unmatched 0123 pharmacist'])
+    }
+    const alone = { ...allergic.bill, lines: [extra!] }
+    expect(checkSale({ ...alone, answers: answered() }, { ...facts, drugs: null })).toMatchObject({ outcome: 'unknown', findings: [{ because: 'no_drug_data', by: null }, {}, {}, {}] })
+  })
+
+  test('POS-02/S80 what the data say of a product has to fit it', () => {
+    const all = [['none', false], ['none', null], ['none', true], ['complete', null], ['made_up', null], ['unknown', false]] as const
+    const found = all.map(([says, hasIngredient]) => words(of({}, { ...drugs, inProduct: () => ({ known: says, ingredients: [], isConfirmed: true }) }, { ...allergic.bill, lines: [{ ...extra!, product: { ...extra!.product, hasIngredient } }] })))
+    expect(found).toEqual([[], [], ...Array.from({ length: 3 }, () => ['ingredients_unknown 0 null']), []])
+  })
+
+  test('POS-02/S81 asked before or after makes no difference, and what changes needs the approval again', () => {
+    const { bill } = theCase('S77 เภสัชกรยืนยันพร้อมเหตุผล')
+    const [early, late] = [{ ...bill, lines: [...bill.lines] }, { ...structuredClone({ ...bill, answers: nothingAsked }), answers: bill.answers }]
+    expect(checkSale(late, facts)).toEqual(checkSale(early, facts))
+    const approvals = [{ seal: checkSale(bill, facts).seal!, staffId: pharmacist, gates: [6], reason: 'เหตุผลสมมติ' }]
+    const stops = (its: SaleBill, now: SaleFacts = facts) => whatStops(its, now, approvals).filter((f) => f.because !== 'not_built').map((f) => f.because)
+    expect(stops(bill)).toEqual([])
+    expect(stops({ ...bill, lines: [...bill.lines, danger.bill.lines[0]!] })).toContain('allergy')
+    expect(stops({ ...bill, answers: answered({ allergies: { is: 'yes', these: [{ ingredientId: 1 }, { ingredientId: 2 }] } }) })).toContain('allergy')
+    expect(stops(bill, { ...facts, drugs: { ...drugs, inProduct: (id) => ({ ...drugs.inProduct(id), isConfirmed: false }) } })).toEqual(['allergy'])
+  })
+
+  test('POS-02/S82 it goes by who takes the drug, whoever buys it', () => {
+    const [own, ...others] = [false, true, null].map((isForAnother) => checkSale({ ...allergic.bill, isForAnother }, facts).findings.filter((f) => f.gate === 6))
+    for (const one of others) expect(one).toEqual(own)
+    expect(own!.length).toBeGreaterThan(1)
+  })
 })
