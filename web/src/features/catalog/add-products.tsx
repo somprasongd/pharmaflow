@@ -48,9 +48,9 @@ export function AddProducts({ q, code, product, onAdded, onClose, focusAfter, ..
   }
   const close = () => onClose([...added.current.values()], isUnsure.current, [...maybe.current.values()], leftOut.current.size > 0)
 
-  if (open) return <ProductDialog key={open.row.id} row={open.row} begunWith={open.done} isCurrent={false} {...rights} focusAfter={focusAfter} onOpen={(row, now) => { seen(open.row.id, now); setOpen({ row }) }} onClose={(now) => { seen(open.row.id, now); close() }} />
+  if (open) return <ProductDialog key={open.row.id} row={open.row} isNew={!!open.done} begunWith={open.done} isCurrent={false} {...rights} onReceive={null} focusAfter={focusAfter} onOpen={(row, now) => { seen(open.row.id, now); setOpen({ row }) }} onClose={(now) => { seen(open.row.id, now); close() }} />
   return (
-    <CentralItems {...rights} start={q} code={code} focusAfter={focusAfter} onProducts={add} onSeen={seen} onMaybe={(key, sent) => { if (sent) maybe.current.set(key, { name: nameOf(sent), q: searchFor(sent.tradeName) }); else maybe.current.delete(key) }} onLeftOut={(ids, isLeftOut) => { for (const id of ids) if (isLeftOut) leftOut.current.add(id); else leftOut.current.delete(id) }} onClose={close} onAdded={(id, details, asConfirmed) => {
+    <CentralItems {...rights} onReceive={null} start={q} code={code} focusAfter={focusAfter} onProducts={add} onSeen={seen} onMaybe={(key, sent) => { if (sent) maybe.current.set(key, { name: nameOf(sent), q: searchFor(sent.tradeName) }); else maybe.current.delete(key) }} onLeftOut={(ids, isLeftOut) => { for (const id of ids) if (isLeftOut) leftOut.current.add(id); else leftOut.current.delete(id) }} onClose={close} onAdded={(id, details, asConfirmed) => {
       add([{ id, name: nameOf(details), isSoldHere: false, isChecked: asConfirmed ? undefined : false }])
       setOpen({ row: justTyped(id, details), done: { text: [typedWords, code && notBound(code)].filter(Boolean).join(' · '), asConfirmed } })
     }} />

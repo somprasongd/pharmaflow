@@ -18,6 +18,8 @@ type LineProps = {
   view: View
   work: OpenDraft
   isFirst: boolean
+  /** Its cost is not known until the tax of the bill is. */
+  wantsTax: boolean
   errorOf: (field: string) => string | undefined
   put: (line: LineDraft) => void
   onLot: () => void
@@ -32,7 +34,7 @@ type LineProps = {
 const dayHint = (day: string) => wrongYear(day) ?? (day ? formatDate(day) : 'เว้นว่างถ้าไม่ทราบ')
 
 /** One lot. isFirst: it was just added, so the next thing to type is how many. */
-export function Line({ line, index, name, product, view, work, isFirst, errorOf, put, onLot, onRemove, onAccept, prices, photo }: LineProps) {
+export function Line({ line, index, name, product, view, work, isFirst, wantsTax, errorOf, put, onLot, onRemove, onAccept, prices, photo }: LineProps) {
   const own = (field: 'qty' | 'freeQty' | 'unitPrice' | 'lineTotal' | 'lineDiscount' | 'lotNo' | 'madeOn' | 'expiresOn') => ({
     value: line[field], onChange: (typed: string) => put(typedIn(line, { [field]: typed })), error: errorOf(`lines.${index}.${field}`), autoComplete: 'off',
   })
@@ -59,7 +61,7 @@ export function Line({ line, index, name, product, view, work, isFirst, errorOf,
         <TextField label="จำนวนซื้อ" inputMode="numeric" autoFocus={isFirst} {...own('qty')} />
         <TextField label="แถม" inputMode="numeric" {...own('freeQty')} />
         <TextField label="ราคาต่อหน่วย" inputMode="decimal" hint={worked('unitPrice', 'ยอด ÷ จำนวน ปัดเศษ')} {...own('unitPrice')} />
-        <TextField label="ยอดรวมบรรทัด" inputMode="decimal" hint={worked('lineTotal', 'จำนวน × ราคา')} {...own('lineTotal')} />
+        <TextField label="ยอดรวมบรรทัด" inputMode="decimal" hint={[worked('lineTotal', 'จำนวน × ราคา'), wantsTax && 'ทุนยังไม่ทราบ เลือก “ภาษีในบิลนี้” ที่หัวใบก่อน'].filter(Boolean).join(' · ') || undefined} {...own('lineTotal')} />
         <TextField label="ส่วนลดบรรทัด" inputMode="decimal" {...own('lineDiscount')} />
         <TextField label="Lot" maxLength={50} hint={codeHint(line.lotNo)} {...own('lotNo')} />
         <DateField label="วันผลิต" hint={dayHint(line.madeOn)} {...own('madeOn')} />

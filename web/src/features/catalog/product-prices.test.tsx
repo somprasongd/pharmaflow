@@ -361,3 +361,54 @@ test('PRD-08/S23 who may not edit products does not ask for the units after that
   await push('บันทึกราคา')
   expect(asked.filter((path) => /products\/1(\/units)?$/.test(path))).toEqual([])
 })
+
+const status = () => find('[aria-label="รายละเอียดสินค้า"]').textContent
+const onlyBase = (rest: Partial<UnitPrices> = {}, uses = {}) => { prices = { ...prices, ...uses, units: [{ ...prices.units[0]!, ...rest }] } }
+
+test.each<[string, () => void]>([
+  ['none', () => onlyBase()],
+  ['only one for later', () => onlyBase({ later: [later] })],
+  ['only one that ended', () => onlyBase({ now: [price(91, 1, null)] })],
+  ['only one for members, which is not used', () => onlyBase({ now: [price(91, 1, 500, { priceType: 'member' })] }, { usesMember: false })],
+])('PRD-01/S110 a product with no price that counts (%s) cannot be sold, and a button goes to where it is set', async (_, set) => {
+  set()
+  await open()
+  expect([status().includes('ขายไม่ได้ยังไม่มีราคา'), status().includes('ขายได้')]).toEqual([true, false])
+  await push('ไปตั้งราคา')
+  expect(nameOf(document.activeElement!)).toMatch(/ราคาปลีก: เม็ด$/)
+})
+
+test('PRD-01/S110 a price that counts is enough, and once it is set the words go', async () => {
+  onlyBase()
+  await open()
+  await push('ตั้งราคาปลีก: เม็ด')
+  onlyBase({ now: [price(91, 1, 500)] })
+  await choose(field(baht), '5')
+  await push('บันทึกราคา')
+  expect([status().includes('ยังไม่มีราคา'), status().includes('ขายได้'), names().includes('ไปตั้งราคา')]).toEqual([false, true, false])
+})
+
+test('PRD-01/S111 when the prices cannot be loaded, nothing says that it can be sold or that it has no price', async () => {
+  replies[list] = ['no answer']
+  await open()
+  expect([status().includes('ไม่ทราบว่ามีราคาแล้วหรือยัง'), /ขายได้|ยังไม่มีราคา/.test(status())]).toEqual([true, false])
+})
+
+test('PRD-01/S110 a price for members alone sells nothing yet, also where such prices are used', async () => {
+  onlyBase({ now: [price(91, 1, 500, { priceType: 'member' })] })
+  await open()
+  expect([status().includes('ขายไม่ได้ยังไม่มีราคา'), status().includes('ขายได้')]).toEqual([true, false])
+})
+
+test('PRD-01/S111 without an answer to ending the only price, nothing says that it can be sold until the prices are loaded', async () => {
+  onlyBase({ now: [price(91, 1, 500)] })
+  await open()
+  expect(status()).toContain('ขายได้')
+  replies[base] = ['no answer']
+  await push('เลิกใช้ราคาปลีก: เม็ด')
+  await push('เลิกใช้ราคานี้')
+  expect([status().includes('ไม่ทราบว่ามีราคาแล้วหรือยัง'), status().includes('ขายได้')]).toEqual([true, false])
+  onlyBase({ now: [] })
+  await push('โหลดราคาตอนนี้')
+  expect([status().includes('ขายไม่ได้ยังไม่มีราคา'), status().includes('ไม่ทราบว่ามีราคา')]).toEqual([true, false])
+})

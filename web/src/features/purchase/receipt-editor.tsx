@@ -17,7 +17,7 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import type { BoxSaid, OpenDraft, View } from './open-draft'
 import { Checks, isOpen, Warnings } from './receipt-checks'
 import { ConfirmReceipt } from './receipt-confirm'
-import { codeHint, detailsOf, differences, hasVAT, headNames, lineOf, neededIn, sumOf, taxModes, typedIn, type LineDraft, type ReceiptDraft } from './receipt-draft'
+import { codeHint, detailsOf, differences, hasVAT, headNames, lineOf, neededIn, sumOf, taxModes, typedIn, wantsTax, type LineDraft, type ReceiptDraft } from './receipt-draft'
 import { Line } from './receipt-lines'
 import { NewPrices } from './receipt-prices'
 import { useProducts, useSupplier } from './receipt-view'
@@ -198,7 +198,7 @@ export function ReceiptEditor({ work, mayAdd, adder, photo, maySetPrices, onBack
             <TextField {...own('billNo')} maxLength={100} hint={codeHint(draft.billNo) ?? 'ไม่มีเลขให้เว้นว่าง อย่าพิมพ์ 0'} />
             <DateField {...own('receivedOn')} hint={wrongYear(draft.receivedOn) ?? formatDate(draft.receivedOn || null)} />
             <DateField {...own('dueOn')} hint={wrongYear(draft.dueOn) ?? formatDate(draft.dueOn || null)} />
-            <SelectField label={headNames.taxMode} options={taxModes} value={draft.taxMode} onChange={(taxMode) => put({ taxMode: taxMode as TaxMode })} error={errorOf('taxMode')} />
+            <SelectField label={headNames.taxMode} options={taxModes} value={draft.taxMode} onChange={(taxMode) => put({ taxMode: taxMode as TaxMode })} error={errorOf('taxMode')} hint={details.lines.some((line) => wantsTax(details, line)) ? 'ใส่ยอดแล้ว แต่ทุนยังไม่ทราบ เพราะไม่รู้ว่ายอดในบิลรวม VAT หรือไม่ ดูที่บิลแล้วเลือก ไม่มี VAT, ราคารวม VAT แล้ว หรือ VAT แยกท้ายบิล' : undefined} />
             {hasVAT(draft.taxMode) && <TextField {...own('vatRate')} inputMode="decimal" hint="เว้นว่าง: ใช้อัตราที่ร้านตั้งไว้" />}
           </div>
           {isSaved && <Warnings of={seen.warnings} />}
@@ -229,7 +229,7 @@ export function ReceiptEditor({ work, mayAdd, adder, photo, maySetPrices, onBack
         {products.error && <Notice kind="unknown" title="โหลดชื่อและหน่วยของสินค้าไม่ได้" actions={<Button variant="outline" size="sm" onClick={() => void products.refetch()}>ลองใหม่</Button>} />}
         {draft.lines.length === 0 && <Empty>ยิงหรือค้นสินค้าตัวแรกเพื่อเริ่ม</Empty>}
         {draft.lines.map((line, index) => { const first = draft.lines.findIndex(({ productId }) => productId === line.productId); const product = products.productOf(line.productId); return (
-          <Line key={line.key} line={line} index={index} name={products.nameOf(line.productId)} product={product} view={view} work={work} isFirst={line.key === added} errorOf={errorOf}
+          <Line key={line.key} line={line} wantsTax={wantsTax(details, details.lines[index])} index={index} name={products.nameOf(line.productId)} product={product} view={view} work={work} isFirst={line.key === added} errorOf={errorOf}
             put={(next) => putLines((lines) => lines.map((each) => (each.key === line.key ? next : each)))}
             onLot={() => { const lot = lineOf(line.productId, line.unit); setAdded(lot.key); putLines((lines) => lines.toSpliced(index + 1, 0, line.worked === 'unitPrice' ? lot : typedIn(lot, { unitPrice: line.unitPrice }))) }}
             onAccept={onAccept}
