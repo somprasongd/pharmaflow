@@ -82,12 +82,9 @@ func TestSaleSet(t *testing.T) {
 	}
 	// Both as they are sent, so that a field that is left out, or a cost that is there, is not the same.
 	got, want := utc(tree(plain)).(map[string]any), utc(tree(file.Set)).(map[string]any)
-	for _, each := range []string{"epoch", "position", "serverTime"} { // another one each time
+	for _, each := range []string{"epoch", "installation", "deviceAddedAt", "position", "serverTime"} { // another one each time
 		got[each] = want[each]
 	}
-	// Random digits and a time, which may have any of the numbers in them that are looked for below.
-	rest := strings.NewReplacer(fmt.Sprintf("%q", got["installation"]), "", fmt.Sprintf(`"deviceAddedAt":%v`, got["deviceAddedAt"]), "").Replace(string(plain))
-	got["installation"], got["deviceAddedAt"] = want["installation"], want["deviceAddedAt"]
 	prints, wants := got["products"].([]any), want["products"].([]any)
 	seen := map[any]bool{}
 	for i := range min(len(prints), len(wants)) {
@@ -101,8 +98,13 @@ func TestSaleSet(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("OFF-01/S44 OFF-01/S45 PAY-02/S8 not as in the file:\n%s", plain)
 	}
+	// All that was sent, also what the file does not have, but for what is another one each time: that may have any of these numbers in it.
+	rest, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, never := range []string{"777", "4321", "5432", "5433", "0888888888888", "0800000001", "0800000002", "cost", "L1", "เหตุสมมติ", "สมมติ เจ้าของ", "เลิกใช้", "สาขาอื่น"} {
-		if strings.Contains(rest, never) {
+		if strings.Contains(string(rest), never) {
 			t.Errorf("OFF-01/S45 PAY-02/S8 %q is sent", never)
 		}
 	}
