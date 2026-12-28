@@ -34,8 +34,9 @@ export const states = ['waiting', 'sent', 'settled', 'stuck', 'again'] as const
  *  it fails with this one each time, and not with those after it. */
 export type Stuck = 'kept' | 'other' | 'not_kept' | 'server_error'
 /** id: the event_id. seq: the device_seq, which counts within the series. series: what the bill is sent with. Missing: made before 28 Dec 2026,
- *  and then it is sent without one. epoch: the database of the server that it was sold with. Missing: made before that was kept. */
-export interface KeptBill extends Till { id: string; series?: string; seq: number; no: string; epoch?: string; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null }
+ *  and then it is sent without one. epoch: the database of the server that it was sold with. Missing: made before that was kept. isSeen: somebody was told that
+ *  the server could not record it, and the server has it and tells too. sentHere: as sentAt, by the clock of this device. */
+export interface KeptBill extends Till { isSeen?: true; id: string; series?: string; seq: number; no: string; epoch?: string; state: (typeof states)[number]; why?: Stuck; content: BillContent; took: PickedLot[]; sentAt: number | null; sentHere?: number }
 
 /** What a page sells from. */
 export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<number, ProductForSale & { tradeName: string }> }

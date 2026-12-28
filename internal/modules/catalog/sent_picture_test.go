@@ -1,0 +1,361 @@
+package catalog
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/files"
+)
+
+// More made-up people: receiver may only receive, counter only count, and books neither.
+var (
+	receiver = db.Actor{Shop: 1, Staff: 5}
+	counter  = db.Actor{Shop: 2, Staff: 6}
+	books    = db.Actor{Shop: 1, Staff: 7}
+)
+
+func withSenders(t *testing.T) pictures {
+	t.Helper()
+	p := withPictures(t)
+	exec(t, p.owner, `insert into org.staff (organization_id, name) values (1, 'สมมติ รับของ'), (1, 'สมมติ นับของ'), (1, 'สมมติ บัญชี');
+		insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'assistant'), (2, 6, 'assistant'), (1, 7, 'accountant');
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'count-stock', false), (2, 6, 'receive-goods', false)`)
+	return p
+}
+
+func (p pictures) caller(t *testing.T, who db.Actor) org.Caller {
+	t.Helper()
+	c, err := org.New(p.db).Caller(context.WithoutCancel(t.Context()), who)
+	if err != nil {
+		t.Error(err)
+	}
+	c.Actor = who
+	return c
+}
+
+func event(n byte) pgtype.UUID { return pgtype.UUID{Bytes: [16]byte{15: n}, Valid: true} }
+
+func (p pictures) offer(t *testing.T, who db.Actor, id int64, n byte, picture io.Reader) (SentPicture, string) {
+	t.Helper()
+	sent, err := p.SendPicture(context.WithoutCancel(t.Context()), p.caller(t, who), p.shelf, id, event(n), picture)
+	return sent, said(err)
+}
+
+// waits is a picture that somebody sent, or the test ends.
+func (p pictures) waits(t *testing.T, who db.Actor, id int64, n byte) int64 {
+	t.Helper()
+	sent, why := p.offer(t, who, id, n, madeUp(t, int(n)))
+	if why != "<nil>" || sent.ID == 0 || !sent.Waiting {
+		t.Fatal("PRD-01/S78", sent, why)
+	}
+	return sent.ID
+}
+
+func (p pictures) decide(t *testing.T, who db.Actor, id int64, take bool, waiting, seen int64, version int32) string {
+	t.Helper()
+	return said(p.decidePicture(t.Context(), who, id, catalogapi.PictureDecision{IsTaken: take, WaitingPictureId: waiting, PictureId: seen, Version: version}))
+}
+
+// sees is whether who may open a picture and the shelf has it, as the server asks both.
+func (p pictures) sees(t *testing.T, who db.Actor, id int64) bool {
+	t.Helper()
+	may, err := p.MayOpenPicture(t.Context(), p.caller(t, who), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return may && p.opens(t, who, files.ProductPicture, id)
+}
+
+const waiting = "select concat_ws(' ', product_id, file_id, created_by) from catalog.sent_picture where outcome is null order by product_id"
+
+func TestPictureThatWaits(t *testing.T) {
+	p := withSenders(t)
+	id := add(t, p.Service, owner, false, drug()) // no shop has opened it yet
+	other := inShop(t, p.Service, owner, add(t, p.Service, owner, false, named("Made-up other")))
+	if got := p.put(t, owner, id, 0, 90); got != "<nil>" {
+		t.Fatal(got)
+	}
+	shown, _ := p.now(t, id)
+	first, second := p.waits(t, receiver, id, 1), p.waits(t, counter, other, 2)
+	if now, look := p.now(t, id); now != shown || look {
+		t.Error("PRD-01/S78 the product has the picture that waits", now)
+	}
+	if got := found(t, p.Service, owner, catalogapi.ListProductsParams{NoPicture: new(true)}); got != "Made-up other" {
+		t.Error("PRD-01/S78 without a picture:", got)
+	}
+	for _, c := range []struct {
+		who                  db.Actor
+		first, second, shown bool
+	}{
+		{receiver, true, false, true}, {counter, false, true, true}, {owner, true, true, true}, {branch, true, true, true}, {books, false, false, true}, {stranger, false, false, false},
+	} {
+		if a, b, now := p.sees(t, c.who, first), p.sees(t, c.who, second), p.sees(t, c.who, shown); a != c.first || b != c.second || now != c.shown {
+			t.Errorf("PRD-01/S78 staff %d opens %v %v %v", c.who.Staff, a, b, now)
+		}
+	}
+	// In its place, from somebody else in another shop.
+	third := p.waits(t, counter, id, 3)
+	if p.sees(t, receiver, first) || p.sees(t, owner, first) || !p.sees(t, counter, third) || p.sees(t, receiver, third) {
+		t.Error("PRD-01/S80 the one of before opens, or the new one to somebody else")
+	}
+	var both sync.WaitGroup
+	got := make([]string, 2)
+	for i, who := range []db.Actor{receiver, counter} {
+		both.Go(func() { _, got[i] = p.offer(t, who, id, 4, madeUp(t, 4+i)) })
+	}
+	both.Wait()
+	if n := rows(t, p.owner, "select count(*)::text from platform.file_object where deleted_at is null"); got[0] != "<nil>" || got[1] != "<nil>" || n != "3" || strings.Count(rows(t, p.owner, waiting), "\n") != 1 {
+		t.Errorf("PRD-01/S80 two at once: %q, %s files, waiting %s", got, n, rows(t, p.owner, waiting))
+	}
+	why := meanwhile(t, p.owner, `select 1 from catalog.product where id = 1 for no key update; update catalog.sent_picture set outcome = 'replaced', ended_at = now(), ended_by = 6 where outcome is null and product_id = 1;
+		with f as (insert into platform.file_object (organization_id, kind, storage_key, mime, size) values (1, 'product_picture', repeat('a', 64), 'image/png', 1) returning id)
+		insert into catalog.sent_picture (organization_id, product_id, file_id, event_id, from_shop, created_by) select 1, 1, id, gen_random_uuid(), 2, 6 from f`, func() error {
+		_, err := p.SendPicture(t.Context(), p.caller(t, receiver), p.shelf, id, event(7), madeUp(t, 7))
+		return err
+	})
+	if got := rows(t, p.owner, "select concat_ws(' ', created_by, outcome) from catalog.sent_picture where product_id = 1 order by id desc limit 2"); why != nil || got != "5\n6 replaced" {
+		t.Errorf("PRD-01/S80 while another was saved: %v, %s", why, got)
+	}
+}
+
+func TestWhoSendsAPicture(t *testing.T) {
+	p := withSenders(t)
+	id, theirs := add(t, p.Service, owner, false, drug()), add(t, p.Service, stranger, false, drug())
+	if got := p.put(t, stranger, theirs, 0, 90); got != "<nil>" {
+		t.Fatal(got)
+	}
+	if _, got := p.offer(t, books, id, 1, madeUp(t, 1)); got != "forbidden" {
+		t.Error("PRD-01/S79 without either right:", got)
+	}
+	if _, got := p.offer(t, receiver, theirs, 1, madeUp(t, 1)); got != "not_found" {
+		t.Error("PRD-01/S79 a product of another group:", got)
+	}
+	late := &slowly{func() {
+		exec(t, p.owner, "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'receive-goods', false)")
+	}, madeUp(t, 1)}
+	if _, got := p.offer(t, receiver, id, 1, late); got != "forbidden" {
+		t.Error("PRD-01/S79 the right was taken while the picture came in:", got)
+	}
+	if got := rows(t, p.owner, waiting) + rows(t, p.owner, "select id::text from platform.file_object where organization_id = 1"); got != "" {
+		t.Error("PRD-01/S79 something waits:", got)
+	}
+	other := *read(t, p.Service, stranger, theirs).picture
+	if err := dbtest.Write(t, p.db, owner, func(ctx context.Context, tx *db.Tx) error {
+		if err := audit.Do(ctx, tx, pictureSent, ""); err != nil {
+			return err
+		}
+		return catalogdb.New(tx).AddSentPicture(ctx, catalogdb.AddSentPictureParams{Product: id, File: other, Event: event(1), By: owner.Staff})
+	}); db.Violated(err) != "sent_picture_of_group" {
+		t.Error("PRD-01/S79 a picture of another group waits:", err)
+	}
+}
+
+func TestPictureSentAgain(t *testing.T) {
+	p := withSenders(t)
+	id, other := add(t, p.Service, owner, false, drug()), add(t, p.Service, owner, false, named("Made-up other"))
+	const entries = "select count(*)::text from platform.audit_log"
+	again := func(what string, want SentPicture) {
+		t.Helper()
+		before := rows(t, p.owner, entries) + " " + rows(t, p.owner, waiting)
+		if sent, why := p.offer(t, receiver, id, 1, madeUp(t, 1)); why != "<nil>" || sent != want || rows(t, p.owner, entries)+" "+rows(t, p.owner, waiting) != before {
+			t.Errorf("PRD-01/S81 %s: %+v %s, want %+v", what, sent, why, want)
+		}
+	}
+	var both sync.WaitGroup
+	got := make([]SentPicture, 2)
+	for i := range got {
+		both.Go(func() {
+			var why string
+			if got[i], why = p.offer(t, receiver, id, 1, madeUp(t, 1)); why != "<nil>" {
+				t.Error("PRD-01/S81 at the same time:", why)
+			}
+		})
+	}
+	both.Wait()
+	first := got[0].ID
+	if got[0] != got[1] || rows(t, p.owner, waiting) != fmt.Sprintf("%d %d 5", id, first) || rows(t, p.owner, kept) != "1" {
+		t.Errorf("PRD-01/S81 at the same time: %+v, waiting %s", got, rows(t, p.owner, waiting))
+	}
+	// The first try comes to its end while the second is on its way.
+	late := &slowly{func() { p.waits(t, receiver, other, 9) }, madeUp(t, 9)}
+	if sent, why := p.offer(t, receiver, other, 9, late); why != "<nil>" || !p.sees(t, receiver, sent.ID) || rows(t, p.owner, kept) != "2" {
+		t.Errorf("PRD-01/S81 %+v %s", sent, why)
+	}
+	again("while it waits", SentPicture{first, true})
+	if p.waits(t, receiver, other, 1) == first {
+		t.Error("PRD-01/S81 of another product it is the same one")
+	}
+	second := p.waits(t, counter, id, 1)
+	again("after another took its place", SentPicture{first, false})
+	if got := p.decide(t, owner, id, true, second, 0, 1); got != "<nil>" {
+		t.Fatal(got)
+	}
+	again("after somebody took the other", SentPicture{first, false})
+}
+
+func TestTakeOrDeclineAPicture(t *testing.T) {
+	p := withSenders(t)
+	id := add(t, p.Service, owner, false, drug())
+	const entries = "select count(*)::text from platform.audit_log"
+	seen := int64(0)
+	for i, take := range []bool{true, true, false} {
+		if got := change(t, p.Service, owner, id, false, func(d *details) { d.StrengthText = ptr(fmt.Sprint(i+2, " mg")) }); got != "<nil>" { // so the picture of now is to be looked at
+			t.Fatal(got)
+		}
+		version, before := read(t, p.Service, owner, id).version, read(t, p.Service, owner, id).pictureToCheck
+		sent := p.waits(t, receiver, id, []byte{1, 2, 3}[i])
+		if got := p.decide(t, branch, id, take, sent, seen, version); got != "<nil>" {
+			t.Fatal("PRD-01/S82 PRD-01/S83", got)
+		}
+		n := rows(t, p.owner, entries)
+		if got := p.decide(t, branch, id, take, sent, seen, version); got != "<nil>" || rows(t, p.owner, entries) != n {
+			t.Error("PRD-01/S82 PRD-01/S83 said again:", got)
+		}
+		if got := p.decide(t, branch, id, !take, sent, seen, version); got != "waiting_picture_changed" {
+			t.Error("PRD-01/S83 the other answer after that:", got)
+		}
+		now, look := p.now(t, id)
+		if rows(t, p.owner, waiting) != "" || read(t, p.Service, owner, id).version != version {
+			t.Error("PRD-01/S82 PRD-01/S83 it waits, or a form that is open cannot be saved any more")
+		}
+		if take {
+			if now != sent || look || !p.sees(t, books, sent) || seen != 0 && p.sees(t, owner, seen) {
+				t.Errorf("PRD-01/S82 it has %d, to look at: %v", now, look)
+			}
+			seen = sent
+		} else if now != seen || look != before || !look || p.sees(t, receiver, sent) || p.sees(t, owner, sent) || !p.sees(t, books, seen) {
+			t.Errorf("PRD-01/S83 it has %d, to look at: %v", now, look)
+		}
+	}
+	const want = `5 product.picture_sent insert catalog.sent_picture 
+3 product.picture_taken update catalog.sent_picture {"outcome": null, "ended_by": null} {"outcome": "taken", "ended_by": 3}
+5 product.picture_sent insert catalog.sent_picture 
+3 product.picture_taken update catalog.sent_picture {"outcome": null, "ended_by": null} {"outcome": "taken", "ended_by": 3}
+5 product.picture_sent insert catalog.sent_picture 
+3 product.picture_declined update catalog.sent_picture {"outcome": null, "ended_by": null} {"outcome": "declined", "ended_by": 3}`
+	if got := rows(t, p.owner, `select concat_ws(' ', staff_id, action, change, entity, case when change = 'update' then concat_ws(' ', before - 'ended_at', after - 'ended_at') else '' end)
+		from platform.audit_log where entity = 'catalog.sent_picture' order by id`); got != want {
+		t.Errorf("PRD-01/S86 got\n%s\nwant\n%s", got, want)
+	}
+	if got := rows(t, p.owner, "select concat_ws(' ', after ->> 'product_id', after ->> 'file_id') from platform.audit_log where action = 'product.picture_sent' and entity = 'catalog.sent_picture' order by id limit 1"); got != rows(t, p.owner, "select concat_ws(' ', product_id, file_id) from catalog.sent_picture order by id limit 1") {
+		t.Error("PRD-01/S86 the entry says of which product:", got)
+	}
+	if n := rows(t, p.owner, "select count(*)::text from platform.audit_log a join platform.file_object f on strpos(a::text, f.storage_key) > 0"); n != "0" {
+		t.Error("PRD-01/S86 the name of a file is in the audit log")
+	}
+	for _, action := range []string{pictureSent, pictureTaken, pictureDeclined} {
+		if Sentences[action] == "" {
+			t.Error("PRD-01/S86 no sentence for", action)
+		}
+	}
+}
+
+// What the page shows is not so any more when somebody answers.
+func TestAnswerToAnOldPage(t *testing.T) {
+	p := withSenders(t)
+	id := add(t, p.Service, owner, false, drug())
+	if got := p.put(t, owner, id, 0, 90); got != "<nil>" {
+		t.Fatal(got)
+	}
+	sent := p.waits(t, receiver, id, 1)
+	for i, one := range []struct {
+		what, want string
+		change     func(seen int64)
+	}{
+		{"another picture", "picture_changed", func(seen int64) { p.put(t, owner, id, seen, 91) }},
+		{"no picture any more", "picture_changed", func(seen int64) { _ = p.removePicture(t.Context(), owner, id, seen) }},
+		{"another maker", "changed", func(int64) {
+			change(t, p.Service, owner, id, false, func(d *details) { d.Manufacturer = ptr("Made-up Maker") })
+		}},
+		{"another strength", "changed", func(int64) {
+			change(t, p.Service, owner, id, false, func(d *details) { d.StrengthText = ptr("9 mg") })
+		}},
+		{"another one waits", "waiting_picture_changed", func(int64) { sent = p.waits(t, counter, id, 2) }},
+	} {
+		old, version := sent, read(t, p.Service, owner, id).version
+		seen, _ := p.now(t, id)
+		one.change(seen)
+		now, look := p.now(t, id)
+		n := rows(t, p.owner, "select count(*)::text from platform.audit_log")
+		for _, take := range []bool{true, false} {
+			if got := p.decide(t, owner, id, take, old, seen, version); got != one.want {
+				t.Errorf("PRD-01/S84 %s, taken %v: %s", one.what, take, got)
+			}
+		}
+		if after, stays := p.now(t, id); after != now || stays != look || !p.sees(t, owner, sent) || rows(t, p.owner, "select count(*)::text from platform.audit_log") != n {
+			t.Errorf("PRD-01/S84 %d %s: something was saved", i, one.what)
+		}
+		if is := rows(t, p.owner, "select is_renamed::text from catalog.sent_picture where outcome is null"); is != fmt.Sprint(one.what == "another strength") {
+			t.Errorf("PRD-01/S84 %s: the picture that waits says %s", one.what, is)
+		}
+	}
+	seen, _ := p.now(t, id)
+	version := read(t, p.Service, owner, id).version
+	other := add(t, p.Service, owner, false, named("Made-up other"))
+	for what, got := range map[string]string{
+		"forbidden":               p.decide(t, counter, id, true, sent, seen, version),
+		"not_found":               p.decide(t, stranger, id, true, sent, seen, version),
+		"waiting_picture_changed": p.decide(t, owner, other, true, sent, 0, 1),
+	} {
+		if got != what {
+			t.Errorf("PRD-01/S85 got %s, want %s", got, what)
+		}
+	}
+	if got := p.decide(t, owner, id, true, sent, seen, version); got != "<nil>" {
+		t.Error("PRD-01/S84 after it was read again:", got)
+	}
+}
+
+func TestSentPicturesCountToo(t *testing.T) {
+	p := withSenders(t)
+	id := add(t, p.Service, owner, false, drug())
+	for what, picture := range map[string]io.Reader{"no picture": strings.NewReader("made up"), "too wide": madeUp(t, 1601)} {
+		if _, got := p.offer(t, receiver, id, 1, picture); got != "invalid picture" {
+			t.Errorf("PRD-01/S87 %s: %s", what, got)
+		}
+	}
+	// Each comes in while the one before is on its way, after the start that is looked at first.
+	var busy func(n byte) string
+	busy = func(n byte) string {
+		var b bytes.Buffer
+		if err := (&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&b, image.NewGray(image.Rect(0, 0, 200, 9+int(n)))); err != nil {
+			t.Fatal(err)
+		}
+		inner, start := "", b.Next(1024)
+		_, got := p.offer(t, receiver, id, 90+n, io.MultiReader(bytes.NewReader(start), &slowly{func() {
+			if n < files.MostPicturesStored {
+				inner = busy(n + 1)
+			}
+		}, &b}))
+		return got + " " + inner
+	}
+	if got := busy(0); got != "<nil> <nil> "+files.ErrBusy.Error()+" " {
+		t.Error("PRD-01/S87 at the same time:", got)
+	}
+	exec(t, p.owner, fmt.Sprintf(`delete from catalog.sent_picture; delete from platform.file_object; insert into platform.file_object (organization_id, kind, storage_key, mime, size) select 1, 'product_picture', repeat('a', 64), 'image/png', 1 from generate_series(1, %d)`, mostPictures-1))
+	p.waits(t, receiver, id, 1)
+	if _, got := p.offer(t, receiver, id, 2, madeUp(t, 2)); got != "too_many_pictures" {
+		t.Error("PRD-01/S87 one more:", got)
+	}
+	if got := p.put(t, owner, id, 0, 3); got != "too_many_pictures" {
+		t.Error("PRD-01/S87 one more from who may:", got)
+	}
+	if sent, got := p.offer(t, receiver, id, 1, madeUp(t, 1)); got != "<nil>" || !sent.Waiting {
+		t.Error("PRD-01/S81 sent again after the last of the day:", got)
+	}
+}

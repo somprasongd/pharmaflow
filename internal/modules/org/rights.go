@@ -54,6 +54,7 @@ const (
 	ReceiveGoods Right = "receive-goods"
 	PaySuppliers Right = "pay-suppliers"
 	AdjustStock  Right = "adjust-stock"
+	CountStock   Right = "count-stock"
 	Refund       Right = "refund" // and void a bill, and close what waits about one
 
 	enableUnverified Right = "enable-unverified"          // opens a topic about prices or labels (topics.go)

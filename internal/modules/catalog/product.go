@@ -254,11 +254,17 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 		has, complete := hasIngredient(d)
 		wasDrug := !confirm && (isDrug(now.details) || now.wasDrug) && !isDrug(d)
 		waits := !confirm && (now.waits || (isDrug(now.details) || isDrug(d)) && !reflect.DeepEqual(gated(now.details), gated(d)))
+		renamed := !reflect.DeepEqual(onTheBox(now.details), onTheBox(d))
 		if err := q.SaveProduct(ctx, catalogdb.SaveProductParams{ID: id, By: who.Staff, Kind: d.Kind, WasDrug: wasDrug, NeedsPharmacist: waits, NamedLikeDrug: likeDrug && !checked, LegalClass: d.LegalClass, Checked: confirm,
-			CheckAgain: checkAgain, Renamed: !reflect.DeepEqual(onTheBox(now.details), onTheBox(d)), TradeName: d.TradeName, NameTh: d.NameTh, GenericName: d.GenericName,
+			CheckAgain: checkAgain, Renamed: renamed, TradeName: d.TradeName, NameTh: d.NameTh, GenericName: d.GenericName,
 			StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit, HasIngredient: has, IngredientsComplete: complete,
 			Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
 			return err
+		}
+		if renamed {
+			if err := q.RenameWaiting(ctx, id); err != nil {
+				return err
+			}
 		}
 		if !reflect.DeepEqual(now.details.Ingredients, d.Ingredients) {
 			if err := q.RemoveIngredients(ctx, id); err != nil {

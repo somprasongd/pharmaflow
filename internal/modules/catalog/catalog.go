@@ -48,6 +48,9 @@ var Sentences = map[string]string{
 	pictureChanged:     "ใส่หรือเปลี่ยนรูปสินค้า",
 	pictureKept:        "ยืนยันว่ารูปยังตรงกับสินค้า",
 	pictureRemoved:     "ลบรูปสินค้า",
+	pictureSent:        "ส่งรูปสินค้าให้คนที่มีสิทธิ์กดรับ",
+	pictureTaken:       "รับรูปสินค้าที่มีคนส่งมา",
+	pictureDeclined:    "ไม่รับรูปสินค้าที่มีคนส่งมา",
 }
 
 const (
@@ -71,4 +74,7 @@ const (
 	pictureChanged     = "product.picture_changed"
 	pictureKept        = "product.picture_kept"
 	pictureRemoved     = "product.picture_removed"
+	pictureSent        = "product.picture_sent"
+	pictureTaken       = "product.picture_taken"
+	pictureDeclined    = "product.picture_declined"
 )

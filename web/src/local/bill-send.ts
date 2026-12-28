@@ -14,7 +14,7 @@ import { openStore } from './store'
 export const [first, longest] = [5_000, 5 * 60_000]
 /** For one answer. */
 const patience = 30_000
-/** After so many rounds in which the same bill did not get through, the ones after it are tried too. */
+/** After so many times that the same bill did not get through it finds out whether that is the bill or the server. */
 const tries = 3
 /** Only the tab that has this sends. The browser gives it to the next one when that tab goes, however it goes. */
 const lock = 'pharmaflow-send-bills'
@@ -41,57 +41,83 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   const store = billStore(opened)
   const stopped = new AbortController()
   const { signal } = stopped
-  /** In how many rounds a bill did not get through, and which ones were tried once more since this began. */
+  /** How often a bill did not get through, and which stuck ones had their turn since this began. */
   const [failed, retried] = [new Map<string, number>(), new Set<string>()]
+  const miss = ({ id }: KeptBill) => { const times = (failed.get(id) ?? 0) + 1; failed.set(id, times); return times }
+  /** One that the server took since this began. Sent again it changes nothing there, and tells whether the server is there. */
+  let taken: KeptBill | undefined
+  /** The last time it did not get through either. Then it is the turn of one that waits, in case the server only fails with that one now. */
+  let isDoubted = false
+  /** How many rounds in a row nothing got through. */
+  let failures = 0
 
   /** done: the server said what became of it. moved: something else happened to it here, so it is not this one's turn. */
   async function give(bill: KeptBill, at: number): Promise<'done' | 'moved' | Trouble> {
-    // Once more the next time that this begins, when somebody may have looked at it.
-    if (bill.state === 'stuck') retried.add(bill.id)
     const isNext = await store.isNext(bill)
     if (signal.aborted || isNext === false) return 'moved'
     if (isNext !== true) return 'storage'
     const its = await send(bill, AbortSignal.any([signal, AbortSignal.timeout(within)]))
     if (signal.aborted) return 'moved'
     if (its.is === 'trouble') return its.because
-    const epoch = { epoch: bill.epoch }
+    // Once more the next time that this begins, when somebody may have looked at it.
     if (its.is === 'stuck') retried.add(bill.id)
-    const kept = its.is === 'stuck' ? await store.mark(bill, bill.id, 'stuck', at, { why: its.why, ...epoch })
+    else taken = bill
+    const more = { epoch: bill.epoch, here: Date.now() }
+    const kept = its.is === 'stuck' ? await store.mark(bill, bill.id, 'stuck', at, { why: its.why, ...more })
       // It was off the lots before the server was restored, and the server still had it. So it is off those that came since.
-      : await store.mark(bill, bill.id, bill.state === 'again' && its.isThere ? 'settled' : 'sent', at, epoch)
+      : await store.mark(bill, bill.id, bill.state === 'again' && its.isThere ? 'settled' : 'sent', at, more)
     if (kept.is === 'failed') return 'storage'
     failed.delete(bill.id)
+    failures = 0
     return 'done'
   }
 
-  /** Gives why it has to be tried again later. Null: there is nothing left that can go now. */
-  async function round({ ready, at }: Queue): Promise<Trouble | null> {
-    /** The one that others may pass. */
-    let behind: { bill: KeptBill; because: Trouble } | undefined
-    let isPassed = false
-    for (const bill of ready) {
-      if (signal.aborted) return null
-      if (bill.state === 'stuck' && retried.has(bill.id)) continue
-      const is = await give(bill, at)
-      if (is === 'done') isPassed ||= behind !== undefined
-      if (is === 'done' || is === 'moved' || (bill.state === 'stuck' && is === 'server_error')) continue
-      if (isForAll(is)) return is
-      const times = (failed.get(bill.id) ?? 0) + 1
-      failed.set(bill.id, times)
-      if (behind || times < tries) return is
-      behind = { bill, because: is }
+  /** Whether the server takes bills now, though it did not take one. true: it does, so it is that one. Null: there is nothing to find out with. */
+  async function takesOthers(others: KeptBill[], at: number): Promise<true | Trouble | null> {
+    if (taken && (await store.isOurs(taken)) !== true) taken = undefined
+    if (taken && !(isDoubted && others.length)) {
+      const its = await send(taken, AbortSignal.any([signal, AbortSignal.timeout(within)]))
+      isDoubted = its.is === 'trouble'
+      return its.is === 'trouble' ? its.because : true
     }
-    if (!behind || !isPassed) return behind?.because ?? null
-    // The server takes others, so it is this one. Once more, as the server may have come back just between them.
-    const is = await give(behind.bill, at)
-    if (is === 'done' || is === 'moved') return null
-    if (isForAll(is)) return is
-    retried.add(behind.bill.id)
-    await store.mark(behind.bill, behind.bill.id, 'stuck', at, { why: 'server_error', epoch: behind.bill.epoch })
+    isDoubted = false
+    // Each round another one, so that no number of bad ones hides a good one.
+    const other = others.toSorted((a, b) => (failed.get(a.id) ?? 0) - (failed.get(b.id) ?? 0))[0]
+    const is = other ? await give(other, at) : 'moved'
+    if (is === 'done') return true
+    if (is === 'moved') return null
+    miss(other!)
+    return is
+  }
+
+  /** While the server is away this asks it once or twice, however many bills wait. Gives why it has to be tried again later. Null: there is nothing left that can go now. */
+  async function round({ ready, at }: Queue): Promise<Trouble | null> {
+    for (const [i, bill] of ready.entries()) {
+      if (signal.aborted) return null
+      const isStuck = bill.state === 'stuck'
+      if (isStuck && retried.has(bill.id)) continue
+      const is = await give(bill, at)
+      if (is === 'done' || is === 'moved') continue
+      if (isForAll(is)) return is
+      const times = miss(bill)
+      if (!isStuck && times < tries) return is
+      const takes = await takesOthers(isStuck ? [] : ready.slice(i + 1).filter((b) => b.state !== 'stuck'), at)
+      if (takes !== true && !(isStuck && takes === null && times >= tries)) return takes ?? is
+      if (!isStuck) {
+        // Once more, as the server may have come back just between them.
+        const again = await give(bill, at)
+        if (again === 'done' || again === 'moved') continue
+        if (isForAll(again)) return again
+        await store.mark(bill, bill.id, 'stuck', at, { why: 'server_error', epoch: bill.epoch })
+        failures = 0
+      }
+      retried.add(bill.id)
+    }
     return null
   }
 
-  let [isGoing, isWanted, failures] = [false, false, 0]
+  /** isBack: the net came back since the last bill was tried. */
+  let [isGoing, isWanted, isBack] = [false, false, false]
   let timer: ReturnType<typeof setTimeout> | undefined
   /** One after the other, and not before the time that it waits is over. */
   async function turn() {
@@ -100,7 +126,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     isGoing = true
     try {
       while (isWanted && !signal.aborted) {
-        isWanted = false
+        ;[isWanted, isBack] = [false, false]
         const queue = await store.queue()
         const isLost = 'is' in queue
         // This page is old. A newer one can do it.
@@ -109,6 +135,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
         if (signal.aborted) return
         if (because || (!isLost && queue.ready.length)) await store.note(because)
         if (!because) { failures = 0; continue }
+        if (isBack) { isWanted = true; continue }
         timer = setTimeout(() => { timer = undefined; void turn() }, Math.min(first * 2 ** failures++, longest))
         return
       }
@@ -118,7 +145,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   let stopWatching: (() => void) | undefined
   function begin() {
     stopWatching = store.watch(() => void turn())
-    addEventListener('online', () => { clearTimeout(timer); timer = undefined; void turn() }, { signal })
+    addEventListener('online', () => { clearTimeout(timer); timer = undefined; isBack = true; void turn() }, { signal })
   }
   function stop() { stopped.abort(); clearTimeout(timer); stopWatching?.(); opened.db.close() }
   // Without HTTPS there is none. Then two tabs may send the same bill, and the server keeps it once.

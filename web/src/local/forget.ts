@@ -84,8 +84,10 @@ export function keepForgetting() {
   const timer = setInterval(() => void turn(), again)
   return {
     signedOut: () => void forget(all),
+    /** Before each time that somebody tries, as another tab may have a new set since the sign-in screen came here, and sends bills. */
+    signingIn: () => store.noteOut(),
     /** deviceId null: a new one, so nothing here is of it. */
-    signedIn: ({ shopId, deviceId }: { shopId: number | null; deviceId: number | null }) => { void note(); void forget({ gone: null, but: tillIn({ shopId, deviceId }) }) },
+    signedIn: ({ shopId, deviceId }: { shopId: number | null; deviceId: number | null }) => { void store.noteOut(); void forget({ gone: null, but: tillIn({ shopId, deviceId }) }) },
     /** While nobody is signed in on this device. Gives what ends that. */
     whileOut() {
       ;[isOut, isNoted] = [true, false]

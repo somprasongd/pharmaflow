@@ -4,6 +4,7 @@ import { getChangeColorModeUrl, getChangeSettingUrl, getChangeShopUrl, getGetLoc
 import { HoldSignIn } from '@/features/org/devices'
 import { SignIn } from '@/features/org/sign-in'
 import { Who, type Leaving } from '@/features/org/who'
+import { UnsentBills } from '@/features/sale/unsent-bills'
 import { keepSending } from '@/local/bill-send'
 import { keepForgetting } from '@/local/forget'
 import { Button } from '@/ui/button'
@@ -237,7 +238,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void) => Rea
       case 'sign-in': return (
         <>
           {state.isRevokeLost && <Notice kind="unknown" title="สั่งเพิกถอนเครื่องนี้แล้วไม่ได้คำตอบ จึงไม่ทราบว่าสำเร็จหรือไม่">เข้าใช้ร้านอีกครั้งที่เครื่องใดก็ได้ แล้วดูที่ ร้าน เครื่อง และระบบ หมวดเครื่องขาย ว่าเพิกถอนแล้วหรือยัง และใครต้องเปลี่ยน PIN</Notice>}
-          <SignIn onDone={(till) => { forgetting.current?.signedIn(till); return onChange() }} />
+          <UnsentBills />
+          <SignIn onTry={async () => forgetting.current?.signingIn()} onDone={(till) => { forgetting.current?.signedIn(till); return onChange() }} />
         </>
       )
       case 'who': return <Who isPinLost={state.isPinLost} onChange={onChange} onLeaving={onLeaving} onLost={onLost} />

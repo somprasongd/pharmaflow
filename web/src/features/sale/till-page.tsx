@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from 'react'
 import { watchQueue } from '@/local/bill-send'
-import type { Queue } from '@/local/bill-store'
+import { billStore, type Queue } from '@/local/bill-store'
 import { saleClock, thaiDay } from '@/local/clock'
 import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore } from '@/local/sale-store'
@@ -114,9 +114,15 @@ function Till({ shopId, deviceCode, onNumbers, onAsk, onGone, ...sale }: TillPag
   )
 }
 
+/** The page hears it from what is kept, as do the other tabs. */
+function seen() {
+  const opened = openStore()
+  void billStore(opened).see().finally(() => opened.db.close())
+}
+
 function ToldNotice({ told: { kind, title, text, can }, quiet, onAsk, onLoad }: { told: Told; quiet?: boolean; onAsk: () => void; onLoad: () => void }) {
   return (
-    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={can === 'load' ? onLoad : onAsk}>{can === 'load' ? 'โหลดหน้าใหม่' : 'ลองใหม่'}</Button>}>
+    <Notice kind={kind} title={title} quiet={quiet} actions={can && <Button variant="outline" onClick={{ load: onLoad, ask: onAsk, seen }[can]}>{{ load: 'โหลดหน้าใหม่', ask: 'ลองใหม่', seen: 'รับทราบ' }[can]}</Button>}>
       <p className="wrap-anywhere">{text}</p>
     </Notice>
   )
