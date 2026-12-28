@@ -190,6 +190,9 @@ var (
 		57: `insert into sale.bill_series (shop_id, device_id, n, name, store, epoch, created_by) select 1, device_id, 2, 'A2', gen_random_uuid(), 'made up', 1 from sale.sale;
 			insert into sale.sale_sent (shop_id, device_id, series, device_seq, event_id) select 1, device_id, 'A2', 1, event_id from sale.sale;`,
 		58: `update org.device set epoch = 'made up';`,
+		59: `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no) select shop_id, legal_entity_id, gen_random_uuid(), device_id, '{}', 'made up' from sale.sale limit 1;
+			insert into sale.sale_line (shop_id, sale_id, position, printed_name, unit_name, factor, qty) select 1, max(id), 1, 'x', 'x', 1, 1 from sale.sale;
+			insert into sale.sale_priced (shop_id, sale_id, line_id, total, discount) select 1, sale_id, id, 1, 0 from sale.sale_line order by id desc limit 1;`,
 	}
 )
 
