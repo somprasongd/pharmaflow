@@ -61,6 +61,11 @@ func (h handlers) ListWaitingPictures(ctx context.Context, r catalogapi.ListWait
 	return catalogapi.ListWaitingPictures200JSONResponse(page), err
 }
 
+func (h handlers) ListSentPictures(ctx context.Context, r catalogapi.ListSentPicturesRequestObject) (catalogapi.ListSentPicturesResponseObject, error) {
+	page, err := h.s.sentPictures(ctx, org.CallerOf(ctx).Actor, r.Params)
+	return catalogapi.ListSentPictures200JSONResponse(page), err
+}
+
 func (h handlers) DecideProductPicture(ctx context.Context, r catalogapi.DecideProductPictureRequestObject) (catalogapi.DecideProductPictureResponseObject, error) {
 	return catalogapi.DecideProductPicture204Response{}, h.s.decidePicture(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 }

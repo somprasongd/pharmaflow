@@ -1475,6 +1475,49 @@ export interface PictureSent {
 }
 
 /**
+ * replaced: another one was sent for this product before anybody decided
+ */
+export type SentPictureOutcome = typeof SentPictureOutcome[keyof typeof SentPictureOutcome];
+
+
+export const SentPictureOutcome = {
+  waiting: 'waiting',
+  taken: 'taken',
+  declined: 'declined',
+  replaced: 'replaced',
+} as const;
+
+/**
+ * The product as it is now
+ */
+export interface SentPicture {
+  productId: number;
+  tradeName: string;
+  /** @nullable */
+  nameTh: string | null;
+  /** @nullable */
+  genericName: string | null;
+  /** @nullable */
+  strengthText: string | null;
+  /** For GET /api/files/product_picture/{id}. Nobody can open one that was declined or replaced */
+  pictureId: number;
+  sentAt: string;
+  /** replaced: another one was sent for this product before anybody decided */
+  outcome: SentPictureOutcome;
+  /**
+     * Null: it waits
+     * @nullable
+     */
+  endedAt: string | null;
+}
+
+export interface SentPicturePage {
+  pictures: SentPicture[];
+  /** before of the next page. Not there: this was the last */
+  next?: number;
+}
+
+/**
  * The product as it is now. Send waitingPictureId, pictureId (0 for null) and version back with the answer
  */
 export interface WaitingPicture {
@@ -1499,8 +1542,8 @@ export interface WaitingPicture {
      * @nullable
      */
   sentBy: string | null;
-  /** The name or the strength changed after it was sent. Say so: it may show the product of before */
-  isRenamed: boolean;
+  /** The name or the strength changed while it waited, or who sent it saw another version of the product. Say so: it may show the product of before */
+  isProductChanged: boolean;
   /** The product had another picture when it was sent, or none */
   isPictureChanged: boolean;
 }
@@ -1777,6 +1820,8 @@ export interface ProductToSell {
   pictureId: number | null;
   /** The name or the strength changed after the picture was put there, and nobody has looked since. Say that it may show something else. false also without a picture */
   pictureToCheck: boolean;
+  /** Of the product as this shows it, for picture/send */
+  version: number;
 }
 
 export interface BarcodeFound {
@@ -1824,6 +1869,8 @@ export interface GoodsReceiptUnit {
 
 export interface ProductToReceive {
   id: number;
+  /** Of the product as this shows it, for picture/send */
+  version: number;
   tradeName: string;
   /** @nullable */
   strengthText: string | null;
@@ -3068,11 +3115,20 @@ export type ChangeProductPictureParams = {
 export type SendProductPictureParams = {
   /** The page makes one for each picture that somebody picks. Sent again with the same one, also after somebody decided, it is one picture */
   event: string;
+  /** Of ProductToSell or ProductToReceive: the name and strength that the page showed when somebody took the picture. With another one now the picture waits all the same, and isProductChanged tells who may take it */
+  version: number;
 };
 
 export type ListWaitingPicturesParams = {
   /** next of the answer before */
   after?: number;
+};
+
+export type ListSentPicturesParams = {
+  /** Only those of this product */
+  productId?: number;
+  /** next of the answer before */
+  before?: number;
 };
 
 export type ListPriceChangesParams = {

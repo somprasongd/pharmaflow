@@ -33,8 +33,9 @@ type SentPicture struct {
 
 // SendPicture keeps a picture that is not shown until somebody takes it. As ChangePicture it has no transaction open while
 // the picture comes in, so nobody who receives or counts the product waits for it. event is one for each picture that
-// somebody picks: sent again with it, the answer is about the first one.
-func (s *Service) SendPicture(ctx context.Context, who org.Caller, shelf *files.Shelf, id int64, event pgtype.UUID, picture io.Reader) (SentPicture, error) {
+// somebody picks: sent again with it, the answer is about the first one. version is that of the product which the sender saw. With
+// another one now the picture is taken in all the same, because they have the box in their hand, and who decides hears it.
+func (s *Service) SendPicture(ctx context.Context, who org.Caller, shelf *files.Shelf, id int64, event pgtype.UUID, version int32, picture io.Reader) (SentPicture, error) {
 	if !slices.ContainsFunc(handlesGoods, who.May) {
 		return SentPicture{}, org.ErrForbidden
 	}
@@ -47,7 +48,7 @@ func (s *Service) SendPicture(ctx context.Context, who org.Caller, shelf *files.
 			return err
 		}
 		before = SentPicture{row.FileID, row.IsWaiting}
-		return errSentBefore
+		return notUsed{errSentBefore, row.FileID}
 	}
 	err := s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
 		if _, err := pictureOf(ctx, r, id); err != nil {
@@ -78,8 +79,16 @@ func (s *Service) SendPicture(ctx context.Context, who org.Caller, shelf *files.
 			if err != nil && !db.NoRow(err) {
 				return err
 			}
-			if err := q.AddSentPicture(ctx, catalogdb.AddSentPictureParams{Product: id, File: file, Event: event, Seen: now.File, By: who.Staff}); err != nil || old == 0 {
+			if err := q.AddSentPicture(ctx, catalogdb.AddSentPictureParams{Product: id, File: file, Event: event, Seen: now.File, By: who.Staff}); err != nil {
 				return err
+			}
+			if now.Version != version {
+				if err := q.RenameWaiting(ctx, id); err != nil {
+					return err
+				}
+			}
+			if old == 0 {
+				return nil
 			}
 			return files.Drop(ctx, tx, old)
 		})
@@ -110,7 +119,32 @@ func (s *Service) waitingPictures(ctx context.Context, who db.Actor, after *int6
 				}
 			}
 			out.Pictures = append(out.Pictures, catalogapi.WaitingPicture{ProductId: p.ProductID, TradeName: p.TradeName, NameTh: p.NameTh, GenericName: p.GenericName, StrengthText: p.StrengthText,
-				Version: p.Version, WaitingPictureId: p.FileID, PictureId: p.PictureFileID, SentAt: p.CreatedAt.Time, SentBy: names[p.CreatedBy], IsRenamed: p.IsRenamed, IsPictureChanged: p.IsPictureChanged})
+				Version: p.Version, WaitingPictureId: p.FileID, PictureId: p.PictureFileID, SentAt: p.CreatedAt.Time, SentBy: names[p.CreatedBy], IsProductChanged: p.IsRenamed, IsPictureChanged: p.IsPictureChanged})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// sentPictures is a page of what somebody sent from this shop. It asks for no right: who lost it still hears what became of theirs.
+func (s *Service) sentPictures(ctx context.Context, who db.Actor, in catalogapi.ListSentPicturesParams) (out catalogapi.SentPicturePage, err error) {
+	out.Pictures = []catalogapi.SentPicture{}
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		rows, err := catalogdb.New(r).ListSentPictures(ctx, catalogdb.ListSentPicturesParams{By: who.Staff, Shop: who.Shop, Product: in.ProductId, Before: in.Before, Most: productsOnPage + 1})
+		if err != nil {
+			return err
+		}
+		if len(rows) > productsOnPage {
+			rows = rows[:productsOnPage]
+			out.Next = &rows[productsOnPage-1].ID
+		}
+		for _, p := range rows {
+			one := catalogapi.SentPicture{ProductId: p.ProductID, TradeName: p.TradeName, NameTh: p.NameTh, GenericName: p.GenericName, StrengthText: p.StrengthText,
+				PictureId: p.FileID, SentAt: p.CreatedAt.Time, Outcome: catalogapi.SentPictureOutcome(p.Outcome)}
+			if p.EndedAt.Valid {
+				one.EndedAt = &p.EndedAt.Time
+			}
+			out.Pictures = append(out.Pictures, one)
 		}
 		return nil
 	})

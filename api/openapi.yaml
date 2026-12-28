@@ -901,6 +901,13 @@ paths:
           required: true
           description: "The page makes one for each picture that somebody picks. Sent again with the same one, also after somebody decided, it is one picture"
           schema: { type: string, format: uuid }
+        - name: version
+          in: query
+          required: true
+          description: >-
+            Of ProductToSell or ProductToReceive: the name and strength that the page showed when somebody took the picture. With another
+            one now the picture waits all the same, and isProductChanged tells who may take it
+          schema: { type: integer, format: int32 }
       requestBody:
         required: true
         content:
@@ -929,6 +936,23 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/WaitingPicturePage" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/sent-pictures:
+    get:
+      tags: [catalog]
+      operationId: listSentPictures
+      x-permission: person
+      summary: The pictures that you sent from this shop with picture/send, and what became of them. The last one is the first
+      parameters:
+        - { name: productId, in: query, schema: { type: integer, format: int64 }, description: Only those of this product }
+        - { name: before, in: query, schema: { type: integer, format: int64 }, description: next of the answer before }
+      responses:
+        "200":
+          description: Up to 50
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SentPicturePage" }
         default:
           $ref: "#/components/responses/Problem"
   /api/products/{id}/picture/decide:
@@ -2924,6 +2948,28 @@ components:
       properties:
         pictureId: { type: integer, format: int64, description: "For GET /api/files/product_picture/{id}. While it waits only who sent it and who may edit products can open it" }
         isWaiting: { type: boolean, description: "false: it was sent before, and somebody has taken, declined or replaced it since" }
+    SentPicturePage:
+      type: object
+      required: [pictures]
+      properties:
+        pictures:
+          type: array
+          items: { $ref: "#/components/schemas/SentPicture" }
+        next: { type: integer, format: int64, description: "before of the next page. Not there: this was the last" }
+    SentPicture:
+      type: object
+      description: "The product as it is now"
+      required: [productId, tradeName, nameTh, genericName, strengthText, pictureId, sentAt, outcome, endedAt]
+      properties:
+        productId: { type: integer, format: int64 }
+        tradeName: { type: string }
+        nameTh: { type: [string, "null"] }
+        genericName: { type: [string, "null"] }
+        strengthText: { type: [string, "null"] }
+        pictureId: { type: integer, format: int64, description: "For GET /api/files/product_picture/{id}. Nobody can open one that was declined or replaced" }
+        sentAt: { type: string, format: date-time }
+        outcome: { type: string, enum: [waiting, taken, declined, replaced], description: "replaced: another one was sent for this product before anybody decided" }
+        endedAt: { type: [string, "null"], format: date-time, description: "Null: it waits" }
     WaitingPicturePage:
       type: object
       required: [pictures]
@@ -2935,7 +2981,7 @@ components:
     WaitingPicture:
       type: object
       description: "The product as it is now. Send waitingPictureId, pictureId (0 for null) and version back with the answer"
-      required: [productId, tradeName, nameTh, genericName, strengthText, version, waitingPictureId, pictureId, sentAt, sentBy, isRenamed, isPictureChanged]
+      required: [productId, tradeName, nameTh, genericName, strengthText, version, waitingPictureId, pictureId, sentAt, sentBy, isProductChanged, isPictureChanged]
       properties:
         productId: { type: integer, format: int64 }
         tradeName: { type: string }
@@ -2947,7 +2993,7 @@ components:
         pictureId: { type: [integer, "null"], format: int64, description: "The picture that everybody sees now. Null: it has none" }
         sentAt: { type: string, format: date-time }
         sentBy: { type: [string, "null"], description: "The name of who sent it. Null: not known" }
-        isRenamed: { type: boolean, description: "The name or the strength changed after it was sent. Say so: it may show the product of before" }
+        isProductChanged: { type: boolean, description: "The name or the strength changed while it waited, or who sent it saw another version of the product. Say so: it may show the product of before" }
         isPictureChanged: { type: boolean, description: "The product had another picture when it was sent, or none" }
     PictureDecision:
       type: object
@@ -3184,7 +3230,7 @@ components:
     ProductToSell:
       type: object
       description: "Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs"
-      required: [id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace, canSell, cannotSellBecause, isChecked, pictureId, pictureToCheck]
+      required: [id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace, canSell, cannotSellBecause, isChecked, pictureId, pictureToCheck, version]
       properties:
         id: { type: integer, format: int64 }
         tradeName: { type: string }
@@ -3202,6 +3248,7 @@ components:
         isChecked: { type: boolean, description: "false: no pharmacist has confirmed it as it is now. Say so, but it is no reason by itself not to sell it" }
         pictureId: { type: [integer, "null"], format: int64, description: "For GET /api/files/product_picture/{id}. Another picture has another number. Null: it has none" }
         pictureToCheck: { type: boolean, description: "The name or the strength changed after the picture was put there, and nobody has looked since. Say that it may show something else. false also without a picture" }
+        version: { type: integer, format: int32, description: "Of the product as this shows it, for picture/send" }
     ProductsToReceive:
       type: object
       required: [products]
@@ -3211,9 +3258,10 @@ components:
           items: { $ref: "#/components/schemas/ProductToReceive" }
     ProductToReceive:
       type: object
-      required: [id, tradeName, strengthText, units]
+      required: [id, version, tradeName, strengthText, units]
       properties:
         id: { type: integer, format: int64 }
+        version: { type: integer, format: int32, description: "Of the product as this shows it, for picture/send" }
         tradeName: { type: string }
         strengthText: { type: [string, "null"] }
         units:

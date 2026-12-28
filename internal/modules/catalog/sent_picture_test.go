@@ -53,7 +53,16 @@ func event(n byte) pgtype.UUID { return pgtype.UUID{Bytes: [16]byte{15: n}, Vali
 
 func (p pictures) offer(t *testing.T, who db.Actor, id int64, n byte, picture io.Reader) (SentPicture, string) {
 	t.Helper()
-	sent, err := p.SendPicture(context.WithoutCancel(t.Context()), p.caller(t, who), p.shelf, id, event(n), picture)
+	var version int32 // as the page shows it
+	if err := p.owner.QueryRow(context.WithoutCancel(t.Context()), "select version from catalog.product where id = $1", id).Scan(&version); err != nil {
+		t.Error(err)
+	}
+	return p.offerOf(t, who, id, n, version, picture)
+}
+
+func (p pictures) offerOf(t *testing.T, who db.Actor, id int64, n byte, version int32, picture io.Reader) (SentPicture, string) {
+	t.Helper()
+	sent, err := p.SendPicture(context.WithoutCancel(t.Context()), p.caller(t, who), p.shelf, id, event(n), version, picture)
 	return sent, said(err)
 }
 
@@ -126,7 +135,7 @@ func TestPictureThatWaits(t *testing.T) {
 	why := meanwhile(t, p.owner, `select 1 from catalog.product where id = 1 for no key update; update catalog.sent_picture set outcome = 'replaced', ended_at = now(), ended_by = 6 where outcome is null and product_id = 1;
 		with f as (insert into platform.file_object (organization_id, kind, storage_key, mime, size) values (1, 'product_picture', repeat('a', 64), 'image/png', 1) returning id)
 		insert into catalog.sent_picture (organization_id, product_id, file_id, event_id, from_shop, created_by) select 1, 1, id, gen_random_uuid(), 2, 6 from f`, func() error {
-		_, err := p.SendPicture(t.Context(), p.caller(t, receiver), p.shelf, id, event(7), madeUp(t, 7))
+		_, err := p.SendPicture(t.Context(), p.caller(t, receiver), p.shelf, id, event(7), 1, madeUp(t, 7))
 		return err
 	})
 	if got := rows(t, p.owner, "select concat_ws(' ', created_by, outcome) from catalog.sent_picture where product_id = 1 order by id desc limit 2"); why != nil || got != "5\n6 replaced" {
@@ -207,6 +216,51 @@ func TestPictureSentAgain(t *testing.T) {
 		t.Fatal(got)
 	}
 	again("after somebody took the other", SentPicture{first, false})
+	for n, take := range []bool{false, true} { // their own
+		own := p.waits(t, receiver, id, byte(20+n))
+		if got := p.decide(t, owner, id, take, own, second, 1); got != "<nil>" {
+			t.Fatal(got)
+		}
+		before := rows(t, p.owner, entries)
+		if sent, why := p.offer(t, receiver, id, byte(20+n), madeUp(t, 20+n)); why != "<nil>" || sent != (SentPicture{own, false}) || rows(t, p.owner, entries) != before || rows(t, p.owner, waiting+" limit 1 offset 2") != "" {
+			t.Errorf("PRD-01/S81 after theirs was decided, taken %v: %+v %s", take, sent, why)
+		}
+		if now, _ := p.now(t, id); (now == own) != take {
+			t.Errorf("PRD-01/S81 taken %v: the product has %d", take, now)
+		}
+	}
+}
+
+// Two pictures of which only one is wanted: the other one is let go, and counts as one of the day.
+func TestPictureThatIsNotUsed(t *testing.T) {
+	p := withSenders(t)
+	id := add(t, p.Service, owner, false, drug())
+	keeps := func(when, want string) {
+		t.Helper()
+		if got := rows(t, p.owner, "select concat_ws(' ', count(*), count(*) filter (where deleted_at is null)) from platform.file_object"); got != want {
+			t.Errorf("PRD-01/S92 %s: %s files that count and that are there, want %s", when, got, want)
+		}
+	}
+	var first SentPicture
+	late := &slowly{func() { first.ID, first.Waiting = p.waits(t, receiver, id, 1), true }, madeUp(t, 2)}
+	if sent, why := p.offer(t, receiver, id, 1, late); why != "<nil>" || sent != first {
+		t.Errorf("PRD-01/S92 another picture with the same event: %+v %s, want %+v", sent, why, first)
+	}
+	keeps("sent", "2 1")
+	if got := rows(t, p.owner, waiting); got != fmt.Sprintf("%d %d 5", id, first.ID) || !p.sees(t, receiver, first.ID) {
+		t.Error("PRD-01/S92 it waits:", got)
+	}
+	late = &slowly{func() { p.put(t, branch, id, 0, 3) }, madeUp(t, 4)}
+	if _, err := p.send(t, owner, id, 0, 1, late); said(err) != "picture_changed" {
+		t.Error("PRD-01/S92 the real one changed meanwhile:", err)
+	}
+	keeps("changed", "4 2")
+	seen, _ := p.now(t, id)
+	late = &slowly{func() { p.put(t, branch, id, seen, 5) }, madeUp(t, 5)}
+	if _, err := p.send(t, owner, id, seen, 1, late); said(err) != "picture_changed" {
+		t.Error("PRD-01/S92 the same picture:", err)
+	}
+	keeps("the same picture, stored once", "5 2")
 }
 
 func TestTakeOrDeclineAPicture(t *testing.T) {
@@ -380,7 +434,7 @@ func TestListOfWaitingPictures(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, one := range page.Pictures {
-			short += fmt.Sprintf("%s %v %v;", one.TradeName, one.IsRenamed, one.IsPictureChanged)
+			short += fmt.Sprintf("%s %v %v;", one.TradeName, one.IsProductChanged, one.IsPictureChanged)
 		}
 		var n int64
 		if err := p.db.Read(t.Context(), who, func(ctx context.Context, r db.Reader) (err error) {
@@ -471,4 +525,88 @@ func TestWhoSellsHearsOfAPictureToCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	says("somebody looked", saved.ID, false)
+}
+
+// Who sends it stands before the shelf, so an old page does not stop them: who decides hears it.
+func TestPictureOfTheProductOfBefore(t *testing.T) {
+	p := withSenders(t)
+	id := inShop(t, p.Service, owner, add(t, p.Service, owner, false, drug()))
+	strength := func(to string) {
+		if got := change(t, p.Service, owner, id, false, func(d *details) { d.StrengthText = ptr(to) }); got != "<nil>" {
+			t.Error(got)
+		}
+	}
+	hears := func(what string, want bool) {
+		t.Helper()
+		page, err := p.waitingPictures(t.Context(), owner, nil)
+		if err != nil || len(page.Pictures) != 1 || page.Pictures[0].IsProductChanged != want {
+			t.Errorf("PRD-01/S89 %s: %+v %v", what, page.Pictures, err)
+		}
+	}
+	if _, why := p.offerOf(t, receiver, id, 1, 1, &slowly{func() { strength("9 mg") }, madeUp(t, 1)}); why != "<nil>" {
+		t.Error("PRD-01/S89 the strength changed on the way:", why)
+	}
+	hears("changed on the way", true)
+	page, err := p.products(t.Context(), receiver, catalogapi.ListProductsParams{})
+	if err != nil || len(page.Products) != 1 {
+		t.Fatal(err)
+	}
+	got, err := p.toReceive(t.Context(), receiver, fmt.Sprint(id))
+	if err != nil || len(got) != 1 || got[0].Version != page.Products[0].Version {
+		t.Fatalf("PRD-01/S89 the version to receive: %+v %v", got, err)
+	}
+	if _, why := p.offerOf(t, receiver, id, 2, page.Products[0].Version, madeUp(t, 2)); why != "<nil>" {
+		t.Error("PRD-01/S89", why)
+	}
+	hears("from the page of now", false)
+	if _, why := p.offerOf(t, receiver, id, 3, 1, madeUp(t, 3)); why != "<nil>" {
+		t.Error("PRD-01/S89 from an old page:", why)
+	}
+	hears("from an old page", true)
+}
+
+func TestWhatBecameOfMyPictures(t *testing.T) {
+	p := withSenders(t)
+	id, other := add(t, p.Service, owner, false, drug()), add(t, p.Service, owner, false, named("Made-up other"))
+	list := func(who db.Actor, in catalogapi.ListSentPicturesParams) (short string) {
+		t.Helper()
+		page, err := p.sentPictures(t.Context(), who, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range page.Pictures {
+			short += fmt.Sprintf("%s %d %s %v;", one.TradeName, one.PictureId, one.Outcome, one.EndedAt != nil)
+		}
+		return short
+	}
+	a, b := p.waits(t, receiver, id, 1), p.waits(t, receiver, id, 2)
+	if got := p.decide(t, owner, id, false, b, 0, 1); got != "<nil>" {
+		t.Fatal(got)
+	}
+	c, d := p.waits(t, receiver, id, 3), p.waits(t, receiver, other, 4)
+	if got := p.decide(t, owner, id, true, c, 0, 1); got != "<nil>" {
+		t.Fatal(got)
+	}
+	of := fmt.Sprintf("Made-up Tab %d taken true;Made-up Tab %d declined true;Made-up Tab %d replaced true;", c, b, a)
+	if got, want := list(receiver, catalogapi.ListSentPicturesParams{}), fmt.Sprintf("Made-up other %d waiting false;", d)+of; got != want {
+		t.Errorf("PRD-01/S93 got %s, want %s", got, want)
+	}
+	if got := list(receiver, catalogapi.ListSentPicturesParams{ProductId: &id}); got != of {
+		t.Error("PRD-01/S93 of one product:", got)
+	}
+	exec(t, p.owner, "insert into org.staff_shop (shop_id, staff_id, role) values (2, 5, 'assistant')")
+	for _, who := range []db.Actor{owner, counter, stranger, {Shop: 2, Staff: receiver.Staff}} {
+		if got := list(who, catalogapi.ListSentPicturesParams{}); got != "" {
+			t.Errorf("PRD-01/S93 staff %d in shop %d gets %s", who.Staff, who.Shop, got)
+		}
+	}
+	exec(t, p.owner, fmt.Sprintf(`with f as (insert into platform.file_object (organization_id, kind, storage_key, mime, size) select 1, 'product_picture', repeat('a', 64), 'image/png', 1 from generate_series(1, %d) returning id)
+		insert into catalog.sent_picture (organization_id, product_id, file_id, event_id, from_shop, outcome, ended_at, ended_by, created_by) select 1, 1, id, gen_random_uuid(), 1, 'replaced', now(), 5, 5 from f`, productsOnPage-3))
+	first, err := p.sentPictures(t.Context(), receiver, catalogapi.ListSentPicturesParams{})
+	if err != nil || len(first.Pictures) != productsOnPage || first.Next == nil {
+		t.Fatal("PRD-01/S93 the first page:", len(first.Pictures), err)
+	}
+	if got := list(receiver, catalogapi.ListSentPicturesParams{Before: first.Next}); got != fmt.Sprintf("Made-up Tab %d replaced true;", a) {
+		t.Error("PRD-01/S93 the second page:", got)
+	}
 }

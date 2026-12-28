@@ -39,6 +39,7 @@ var onPerson = map[string]string{
 	"POST /api/device/active":    "says that you are still there, on this device",
 
 	"POST /api/products/:id/picture/send": "for either of two rights, and a contract names only one: the module asks for receive-goods or count-stock and refuses everybody else. The picture waits, and only who sent it and who may edit products can open it (PRD-01/S78, S79)",
+	"GET /api/sent-pictures":              "only the pictures that you sent yourself from this shop, and what became of them (PRD-01/S93)",
 
 	"POST /api/device/color-mode": "light or dark, for this device only and for whoever stands at it (SYS-09/S8)",
 

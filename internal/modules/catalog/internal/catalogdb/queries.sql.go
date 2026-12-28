@@ -321,7 +321,7 @@ func (q *Queries) EndSentPicture(ctx context.Context, arg EndSentPictureParams) 
 
 const findBarcode = `-- name: FindBarcode :one
 select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
-  p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, p.picture_file_id, p.picture_to_check, base.name as base_unit, s.storage_place,
+  p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, p.picture_file_id, p.picture_to_check, p.version, base.name as base_unit, s.storage_place,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
 from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
   join catalog.product_unit base on base.product_id = p.id and base.is_base
@@ -351,6 +351,7 @@ type FindBarcodeRow struct {
 	IsChecked      bool
 	PictureFileID  *int64
 	PictureToCheck bool
+	Version        int32
 	BaseUnit       string
 	StoragePlace   *string
 	CannotSell     []string
@@ -377,6 +378,7 @@ func (q *Queries) FindBarcode(ctx context.Context, arg FindBarcodeParams) (FindB
 		&i.IsChecked,
 		&i.PictureFileID,
 		&i.PictureToCheck,
+		&i.Version,
 		&i.BaseUnit,
 		&i.StoragePlace,
 		&i.CannotSell,
@@ -829,11 +831,12 @@ func (q *Queries) ListIngredients(ctx context.Context, product int64) ([]ListIng
 }
 
 const listNamesOf = `-- name: ListNamesOf :many
-select p.id, p.trade_name, p.strength_text from catalog.product p where p.id = any ($1::bigint[]) order by p.id
+select p.id, p.version, p.trade_name, p.strength_text from catalog.product p where p.id = any ($1::bigint[]) order by p.id
 `
 
 type ListNamesOfRow struct {
 	ID           int64
+	Version      int32
 	TradeName    string
 	StrengthText *string
 }
@@ -847,7 +850,12 @@ func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListName
 	var items []ListNamesOfRow
 	for rows.Next() {
 		var i ListNamesOfRow
-		if err := rows.Scan(&i.ID, &i.TradeName, &i.StrengthText); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Version,
+			&i.TradeName,
+			&i.StrengthText,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -976,7 +984,7 @@ func (q *Queries) ListPriceChanges(ctx context.Context, arg ListPriceChangesPara
 
 const listProducts = `-- name: ListProducts :many
 with x as not materialized (
-  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, p.picture_file_id, p.picture_to_check, s.id is not null as in_shop, s.suspended, s.storage_place,
+  select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.kind, p.legal_class, p.checked_at is not null as is_checked, p.picture_file_id, p.picture_to_check, p.version, s.id is not null as in_shop, s.suspended, s.storage_place,
     catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
     $1::boolean and p.id not in (select unnest($2::bigint[])) as is_other_strength,
     case when starts_with(lower(p.trade_name), lower($3::text)) or starts_with(lower(p.name_th), lower($3::text)) then 0
@@ -985,7 +993,7 @@ with x as not materialized (
       + case when p.class_by_label is null then cardinality($6::text[]) + 1 else 0 end else 0 end as place
   from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $7::bigint
 )
-select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.picture_file_id, x.picture_to_check, x.place::integer as place, u.name as base_unit
+select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x.legal_class, x.storage_place, x.cannot_sell, x.is_checked::boolean as is_checked, x.picture_file_id, x.picture_to_check, x.version, x.place::integer as place, u.name as base_unit
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where ($3::text = '' or x.id in (select catalog.find_products($8::text[]))
     or x.id in (select unnest($2::bigint[] || $9::bigint[]))
@@ -1031,6 +1039,7 @@ type ListProductsRow struct {
 	IsChecked      bool
 	PictureFileID  *int64
 	PictureToCheck bool
+	Version        int32
 	Place          int32
 	BaseUnit       string
 }
@@ -1078,8 +1087,76 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.IsChecked,
 			&i.PictureFileID,
 			&i.PictureToCheck,
+			&i.Version,
 			&i.Place,
 			&i.BaseUnit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSentPictures = `-- name: ListSentPictures :many
+select s.id, s.product_id, s.file_id, coalesce(s.outcome, 'waiting') as outcome, s.created_at, s.ended_at, p.trade_name, p.name_th, p.generic_name, p.strength_text
+from catalog.sent_picture s join catalog.product p on p.id = s.product_id
+where s.created_by = $1::bigint and s.from_shop = $2::bigint
+  and ($3::bigint is null or s.product_id = $3::bigint) and ($4::bigint is null or s.id < $4::bigint)
+order by s.id desc limit $5::integer
+`
+
+type ListSentPicturesParams struct {
+	By      int64
+	Shop    int64
+	Product *int64
+	Before  *int64
+	Most    int32
+}
+
+type ListSentPicturesRow struct {
+	ID           int64
+	ProductID    int64
+	FileID       int64
+	Outcome      string
+	CreatedAt    pgtype.Timestamptz
+	EndedAt      pgtype.Timestamptz
+	TradeName    string
+	NameTh       *string
+	GenericName  *string
+	StrengthText *string
+}
+
+// What one person sent from this shop, the last one first. product: only of this one. before: the last of the page before.
+func (q *Queries) ListSentPictures(ctx context.Context, arg ListSentPicturesParams) ([]ListSentPicturesRow, error) {
+	rows, err := q.db.Query(ctx, listSentPictures,
+		arg.By,
+		arg.Shop,
+		arg.Product,
+		arg.Before,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSentPicturesRow
+	for rows.Next() {
+		var i ListSentPicturesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.FileID,
+			&i.Outcome,
+			&i.CreatedAt,
+			&i.EndedAt,
+			&i.TradeName,
+			&i.NameTh,
+			&i.GenericName,
+			&i.StrengthText,
 		); err != nil {
 			return nil, err
 		}
