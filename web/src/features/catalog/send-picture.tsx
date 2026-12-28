@@ -59,7 +59,7 @@ type SendPictureProps = {
 export function SendPicture({ productId, name, version, pictureId, isSmall }: SendPictureProps) {
   const { sends, unsent, sent } = useSends()
   const one = unsent.get(productId)
-  const { last, error, isFetching, refetch } = useLastSent(productId)
+  const { last: listed, error, isFetching, refetch } = useLastSent(productId)
   const [isOpening, setIsOpening] = useState(false)
   const [unusable, setUnusable] = useState<Unusable>()
   const said = useRef<HTMLParagraphElement>(null)
@@ -76,6 +76,8 @@ export function SendPicture({ productId, name, version, pictureId, isSmall }: Se
   }
   const isSending = one?.step === 'sending'
   const isSent = sent.has(productId)
+  // Until the list comes again, it may be of the picture before.
+  const last = isSent && isFetching ? undefined : listed
   const size = isSmall ? 'sm' as const : 'default' as const
   const look = isSmall ? 'max-h-28 max-w-full self-start' : 'max-h-40 max-w-full self-start'
   const files = { size, variant: 'outline' as const, accept: pictureTypes.join(), busy: isSending || isOpening, onPick: (file: File) => void pick(file) }
@@ -93,7 +95,7 @@ export function SendPicture({ productId, name, version, pictureId, isSmall }: Se
       {one ? <Picture key={one.event} blob={one.picture} words={picked} className={look} /> : last?.outcome === 'waiting' && !error && <Waiting key={last.pictureId} id={last.pictureId} className={look} />}
       {unusable ? <Notice kind="warn" title={unusable.title}>{unusable.next}</Notice> : one?.wrong && <Notice kind={kindOf(one.wrong)} title={one.wrong.title}>{one.wrong.next}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
-        {one && one.wrong?.again !== false && <Button size={size} busy={isSending || isOpening} onClick={() => { keepFocus(); void sends.send(productId) }}>{one.wrong ? 'ส่งอีกครั้ง' : 'ส่งรูปนี้'}</Button>}
+        {one && one.wrong?.again !== false && <Button size={size} busy={isSending || isOpening} onClick={() => { keepFocus(); setUnusable(undefined); void sends.send(productId) }}>{one.wrong ? 'ส่งอีกครั้ง' : 'ส่งรูปนี้'}</Button>}
         {!one?.wrong?.noRight && <FileButton {...files} isCamera className="pointer-fine:hidden">{one ? 'ถ่ายใหม่' : 'ถ่ายรูปสินค้า'}</FileButton>}
         {!one?.wrong?.noRight && <FileButton {...files}>{one ? 'เลือกรูปอื่น' : 'เลือกรูปสินค้า'}</FileButton>}
         {one && !isSending && <Button size={size} variant="outline" onClick={() => { keepFocus(); setUnusable(undefined); sends.drop(productId) }}>ไม่ใช้รูปนี้</Button>}

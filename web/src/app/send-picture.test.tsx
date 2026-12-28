@@ -19,6 +19,8 @@ let replies: Record<string, Reply>
 /** What was sent waits for it. */
 let hold: Promise<void> | undefined
 let letGo: () => void
+/** The list of what was sent waits for it. */
+let slow: Promise<void> | undefined
 let sent: { product: number; event: string | null; version: string | null; body: string }[]
 let asked: string[]
 let aborted: number
@@ -59,6 +61,7 @@ beforeEach(() => {
   details = { supplierId: null, billNo: null, receivedOn: '2026-12-01', dueOn: null, taxMode: 'none', vatRate: null, billDiscount: null, billTotal: null, lines: [line(1), line(2), line(1), line(3)] }
   replies = {}
   hold = undefined
+  slow = undefined
   sent = []
   asked = []
   aborted = 0
@@ -76,6 +79,7 @@ beforeEach(() => {
       sent.push({ product: Number(url.pathname.split('/')[3]), event: url.searchParams.get('event'), version: url.searchParams.get('version'), body: await body.text() })
       await Promise.race([hold, new Promise((_, stop) => signal?.addEventListener('abort', () => { aborted++; stop(signal.reason) }))])
     }
+    if (url.pathname === '/api/sent-pictures') await slow
     const reply = replies[url.pathname] ?? answer(url, body as string)
     if (reply === 'no answer') throw new TypeError('Failed to fetch')
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
@@ -235,6 +239,16 @@ test.each([[[1, 2]], [[1, 3]]])('PRD-01/S104 products %s fail, twice: each pictu
   await shows(() => expect(new Set(events(1)).size).toBe(2))
 })
 
+test('PRD-01/S104 why it did not go is said, also after one that could not be opened', async () => {
+  await openProduct(1)
+  await pick(1)
+  await pick(1, 'broken')
+  replies[sendTo(1)] = refused(429, 'too_many_pictures', 'ส่งครบแล้ว')
+  await push('ส่งรูปนี้', at(1))
+  await sees('ยังไม่ได้ส่งรูป ส่งครบแล้ว')
+  expect(text()).not.toContain('เปิดรูปนี้ไม่ได้')
+})
+
 test('PRD-01/S104 one that the server does not take goes only as another picture, and after too many it says when', async () => {
   await openProduct(1)
   replies[sendTo(1)] = refused(422, 'invalid', 'ข้อมูลไม่ถูกต้อง', { fields: [{ field: 'picture', message: 'รูปไม่ครบ' }] })
@@ -260,6 +274,20 @@ test.each<[SentPicture['outcome'], string]>([['waiting', 'รอคนกดร�
     expect([text().includes('ยังไม่มีรูปสินค้า'), !!document.querySelector('[aria-label="รูปที่คุณส่ง รอคนกดรับ"]'), document.querySelector('[role=img][aria-label="Sommut 2 10 mg"]')]).toEqual([true, outcome === 'waiting', null])
     await show(null)
   }
+})
+
+test('PRD-01/S105 until the list comes again it does not say what became of the picture before', async () => {
+  mine = [mineOf(1, 90, { outcome: 'declined', endedAt: '2026-12-28T04:00:00Z' })]
+  await openProduct(1)
+  await sees(/รูปที่คุณส่ง 28.*: ไม่รับ/)
+  let come = () => {}
+  slow = new Promise((done) => { come = done })
+  await pick(1)
+  await push('ส่งรูปนี้', at(1))
+  await sees('เซิร์ฟเวอร์ได้รับรูปที่คุณส่งแล้ว')
+  expect(place(1)!.textContent).not.toContain('ไม่รับ')
+  await act(async () => come())
+  await sees('รอคนกดรับ')
 })
 
 test('PRD-01/S105 the picture of the product stays the one of before', async () => {
