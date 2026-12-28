@@ -35,6 +35,8 @@ export interface CheckedCart {
   wrongLots: LotInShop[]
   /** null: this seller may not see costs, and nothing else here says anything about them. In it null is not known. */
   costs: { costSatang: number | null; profitSatang: number | null }[] | null
+  /** This device has the cost of a product, and whoever sells this bill may see it. False says no more than that one of the two is not so. */
+  knowsCosts: boolean
   /** The rights that came in are those of whoever sells this bill. */
   isSeller: boolean
   mayPay: boolean
@@ -64,6 +66,7 @@ export function checkCart(was: Cart, around: Around, approvals: readonly Approva
   const isLast = () => !leftOf({ ...bill, inDate: sayInDate(cart, around, inHand).cart.inDate }, facts, approvals).stops.length
   return {
     cart: isTheirs ? better(cart, around) : cart, bill, checked, stops, listed, changes, raised, wrongLots, costs: facts.seesCost ? costsOf(bill, checked) : null,
+    knowsCosts: facts.seesCost === true && [...around.products.values()].some(({ cost }) => cost),
     isSeller: isTheirs, mayPay: isElseRight && !stops.length, inHand, mayPayInDate: isElseRight && inHand.length > 0 && isLast(),
   }
 }

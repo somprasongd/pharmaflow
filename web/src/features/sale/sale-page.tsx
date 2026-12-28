@@ -34,6 +34,8 @@ export interface SalePageProps extends SaleInput {
   onPay?: ((bill: Payment) => Promise<Paid>) | undefined
   /** Looks whether a bill was sold that nobody knows of, and shows it then (tellFound in open-bill.ts). isHere: whether this page still wants to hear it. */
   onUnsure?: (id: string, isHere: () => boolean) => Promise<void>
+  /** The page to pay on is over this one, and says itself what becomes of the bill. */
+  isPayOpen?: boolean
   /** Why nothing can be paid here now, whatever is in the bill. */
   whyNoPay?: string | undefined
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
@@ -43,13 +45,14 @@ export interface SalePageProps extends SaleInput {
 const waits = 'ยังไม่ได้เปิดหน้ารับเงิน เพราะยังไม่ได้ใช้ค่าในกล่องนี้'
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, onUnsure, whyNoPay, onRefusedScan, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onRefusedScan, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
   const { cart, names, said, troubles, result, around, payment } = sale
   /** How the last payment of this bill ended, when the page to pay on was gone by then. */
   const word = useSyncExternalStore(bills.watch, () => bills.wordOf(cart.id))
+  const soldBefore = useSyncExternalStore(bills.watch, () => bills.soldBefore(cart.id))
   const search = useRef<HTMLInputElement>(null)
   const keepFocus = useFocusKept(search)
   const goBack = () => search.current?.focus()
@@ -171,8 +174,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, whyNoPay, onRefused
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} /></div>
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
-        {payment === 'paying' && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
-        {!payment && word && <Notice kind={word.kind} title={word.title}>{word.text}</Notice>}
+        {payment === 'paying' && !isPayOpen && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
+        {!payment && [soldBefore, word].map((its) => its && <Notice key={its.title} kind={its.kind} title={its.title}>{its.text}</Notice>)}
         {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
         {!payment && hasDrug && <Notice kind="block" title="บิลที่มียาหรือสมุนไพรยังขายไม่ได้">ยังตรวจยาได้ไม่ครบ เอาออกแล้วขายต่อได้</Notice>}
