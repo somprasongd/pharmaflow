@@ -10,6 +10,7 @@ import { every } from '@/local/sale-pull'
 import { openStore } from '@/local/store'
 import { codeOf, people, price, setOf, staffName, thing } from '@/samples/sale'
 import { choose, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
+import { doneTyping } from './pay-qr'
 import { TillPage } from './till-page'
 
 /** What the answer to the next sale waits for. When that fails, no answer comes. */
@@ -126,8 +127,32 @@ test('PAY-02/S22 the code is for the part of its way and follows what is typed, 
   await alt(1)
   for (const [typed, baht] of [['20', '20.00'], ['', null], ['20.5', '20.50'], ['0', null], ['7', '7.00'], ['450', null], ['45', '45.00'], ['x', null], ['0.05', '0.05']] as const) {
     await choose(amount(), typed)
+    await pass(doneTyping)
     expect([typed, shown().map(([label, text]) => [label, amountIn(text)]), dialog().includes('ใส่ยอดของช่องทางนี้ให้ถูกก่อน')]).toEqual([typed, baht ? [[said(baht), baht]] : [], !baht])
   }
+})
+test('PAY-02/S22 PAY-02/S33 while an amount is typed there is no code of a part of it, and it comes when nobody types any more or leaves the field', async () => {
+  await paying([way(first), other])
+  await alt(1)
+  expect(shown().map(([label]) => label)).toEqual([said('45.00')])
+  const place = codes()[0]!.parentElement!
+  for (const typed of ['4', '40', '40.5']) {
+    await choose(amount(), typed)
+    expect([codes(), place.isConnected, place.textContent]).toEqual([[], true, 'QR ขึ้นเมื่อพิมพ์ยอดเสร็จ'])
+    await pass(doneTyping - 1)
+    expect(codes()).toEqual([])
+  }
+  await pass(1)
+  expect(shown().map(([label, text]) => [label, amountIn(text)])).toEqual([[said('40.50'), '40.50']])
+  await choose(amount(), '20')
+  expect(codes()).toEqual([])
+  await act(async () => find('[data-cash]').focus())
+  expect(shown().map(([label, text]) => [label, amountIn(text)])).toEqual([[said('20.00'), '20.00']])
+  // The rest comes by itself with the second way, and so does its code. Of the first one nobody sees a part either.
+  await act(async () => amount().focus())
+  await choose(amount(), '5')
+  await alt(2)
+  expect(shown().map(([label]) => label)).toEqual([said('40.00', other.name)])
 })
 test('PAY-02/S23 of two ways only one code is shown: of the one that was chosen last, or that somebody asks for, and a way that is no PromptPay changes nothing', async () => {
   await paying([way(first), other, { name: 'บัตรสมมติ', method: 'card', needsReference: false }])
