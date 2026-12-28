@@ -17,7 +17,7 @@ function QrCode({ text, label }: { text: string; label: string }) {
     const all = Array.from({ length: code.getModuleCount() }, (_, i) => i)
     return { size: all.length + 2 * margin, dots: all.flatMap((y) => all.filter((x) => code.isDark(y, x)).map((x) => `M${x + margin} ${y + margin}h1v1h-1z`)).join('') }
   }, [text])
-  return <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="size-full"><rect width={size} height={size} fill="white" /><path d={dots} fill="black" /></svg>
+  return <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="size-full"><rect width={size} height={size} className="fill-qr-surface" /><path d={dots} className="fill-qr" /></svg>
 }
 
 const right = (id: string | null | undefined) => (id && isPromptPayId(id) ? id : null)

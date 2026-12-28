@@ -63,7 +63,7 @@ const amountIn = (text: unknown) => /5802TH530376454\d\d(\d+\.\d\d)6304/.exec(`$
 function read(svg: Element) {
   const drawn = [...svg.querySelector('path')!.getAttribute('d')!.matchAll(/M(\d+) (\d+)h1v1h-1z/g)].map(([, x, y]) => [Number(x) - 4, Number(y) - 4] as const)
   const size = Number(svg.getAttribute('viewBox')!.split(' ')[2]) - 8
-  expect([size, drawn.every((at) => at.every((n) => n >= 0 && n < size)), svg.querySelector('rect')!.getAttribute('fill'), svg.querySelector('path')!.getAttribute('fill')]).toEqual([37, true, 'white', 'black'])
+  expect([size, drawn.every((at) => at.every((n) => n >= 0 && n < size)), svg.querySelector('rect')!.getAttribute('class'), svg.querySelector('path')!.getAttribute('class')]).toEqual([37, true, 'fill-qr-surface', 'fill-qr'])
   const dots = new Set(drawn.map(([x, y]) => y * size + x))
   const bit = (x: number, y: number) => (dots.has(y * size + x) ? 1 : 0)
   // Next to the first corner: two bits of the correction, then three of the mask, mixed with 10101.
