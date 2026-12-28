@@ -2,6 +2,7 @@ package sale
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"time"
 
@@ -15,44 +16,57 @@ import (
 // bySeller are the reasons that say whether who sold used the device. No device hears of them, not even how many there are: they hang on a PIN.
 var bySeller = []string{SellerNotUnlocked, SellerPINWrong, SellerInPause, SellerUnproven}
 
-// whoUsed asks org who used the device when it sold a bill. Nil: the bill does not say who sold or when, which has a reason of its own.
-func whoUsed(ctx context.Context, tx *db.Tx, b Bill, row saledb.AddSentParams) (*org.UsedBy, error) {
+// proof is what the unlocks of a device say about who sold a bill.
+type proof struct {
+	why   string  // one of bySeller, or empty
+	users []int64 // who used it, when that was somebody else. Not told with SellerUnproven: then nobody knows
+}
+
+// whoSold compares a bill with the unlocks of its device, before it is recorded and after LockDevice. It takes no lock of org, as a PIN is slow to check and
+// no bill waits for one. So an event can come at any moment here: it counts as if it came before the bill, or as one that did not come yet.
+func whoSold(ctx context.Context, tx *db.Tx, b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool) (proof, error) {
 	at, isMoment := moment(time.RFC3339, b.SoldAt)
-	if b.Seller == nil || !isMoment || at.After(time.Now().Add(fastClock)) {
-		return nil, nil
+	if b.Seller == nil || !isMoment || at.After(time.Now().Add(fastClock)) { // each has a reason of its own
+		return proof{}, nil
 	}
-	use := org.Use{Device: tx.Actor().Device, Staff: *b.Seller, Series: row.Series, At: at, Slack: fastClock}
+	unproven, use := proof{why: SellerUnproven}, org.Use{Device: tx.Actor().Device, Staff: *b.Seller, Series: row.Series, At: at, Slack: fastClock}
 	if row.Seq != nil {
 		use.Seq = *row.Seq
 	}
 	is, err := org.WhoUsed(ctx, tx, use)
-	return &is, err
-}
-
-// sellerWhy is the reason of a new bill for what whoUsed found, or empty. isVague: the number, the series, the clock or the database of the bill is not
-// one that can be compared. Then, and while something that the device numbered in between did not come, nobody can tell, and nobody is said to have done anything.
-func sellerWhy(ctx context.Context, tx *db.Tx, is org.UsedBy, row saledb.AddSentParams, isVague bool) (string, error) {
-	if is.Proof == org.Proven && (is.IsSure || isVague) {
-		return "", nil
+	if err != nil || is.Proof == org.Proven && is.IsSure {
+		return proof{}, err
 	}
-	if !isVague {
-		lacks, err := lacksNumbers(ctx, tx, is, *row.Series, *row.Seq)
-		if err != nil {
-			return "", err
+	isGood := !isClockOther && row.Seq != nil && row.Series != nil
+	if isGood {
+		if isGood, err = saledb.New(tx).IsNumberGood(ctx, saledb.IsNumberGoodParams{Shop: tx.Actor().Shop, Device: use.Device, Series: *row.Series, Seq: use.Seq, Event: row.Event}); err != nil {
+			return proof{}, err
 		}
-		isVague = lacks
 	}
-	switch {
-	case isVague || is.Proof == org.NotProven:
-		return SellerUnproven, nil
-	case is.Proof == org.Proven:
-		return "", nil
-	case is.Proof == org.ProofPaused:
-		return SellerInPause, nil
-	case is.Proof == org.ProofWrong:
-		return SellerPINWrong, nil
+	if !isGood && is.Proof == org.Proven {
+		return proof{}, nil // people look at the bill for what is wrong with its number or clock
 	}
-	return SellerNotUnlocked, nil
+	if before, err := with.before(ctx, tx); err != nil || !isGood || before != nil {
+		return unproven, err
+	}
+	for range 3 {
+		if is.Proof == org.NotProven {
+			break
+		}
+		if lacks, err := lacksNumbers(ctx, tx, is, *row.Series, use.Seq); err != nil || lacks {
+			return unproven, err
+		}
+		again, err := org.WhoUsed(ctx, tx, use) // all that was counted is in this answer
+		if err != nil {
+			return proof{}, err
+		}
+		if reflect.DeepEqual(is, again) {
+			why := map[org.Proof]string{org.ProofOther: SellerNotUnlocked, org.ProofWrong: SellerPINWrong, org.ProofPaused: SellerInPause}[is.Proof]
+			return proof{why, is.Others}, nil
+		}
+		is = again
+	}
+	return unproven, nil
 }
 
 // lacksNumbers is whether something did not come that the device numbered before seq, and after what is tells of.
@@ -68,9 +82,20 @@ func lacksNumbers(ctx context.Context, tx *db.Tx, is org.UsedBy, series string, 
 	if seq-after <= 1 {
 		return false, nil
 	}
-	_, others, err := org.EventNumbers(ctx, tx, org.Spans{Devices: []int64{device}, Series: []string{series}, Seqs: []int64{after + 1}, Untils: []int64{seq - 1}})
+	others, err := org.EventsBetween(ctx, tx, device, series, after, seq)
 	if err != nil {
 		return false, err
 	}
 	return q.LacksNumbers(ctx, saledb.LacksNumbersParams{Shop: shop, Device: device, Series: series, After: after, Until: seq, Others: slices.Concat([]int64{}, others)})
+}
+
+// parties are who is part of a bill, with who used the device, and whether that is all of them.
+func (by proof) parties(others []int64, content []byte) (all []int64, isAll bool) {
+	all, isAll = partiesBut(others, content)
+	for _, one := range by.users {
+		if !slices.Contains(all, one) {
+			all = append(all, one)
+		}
+	}
+	return all, isAll && by.why != SellerUnproven
 }

@@ -762,6 +762,43 @@ func (q *Queries) EventNumbers(ctx context.Context, arg EventNumbersParams) ([]E
 	return items, nil
 }
 
+const eventsBetween = `-- name: EventsBetween :many
+select e.device_seq from org.device_event e where e.shop_id = org.shop() and e.device_id = $1 and e.device_seq > $2::bigint and e.device_seq < $3::bigint and e.series = $4::text
+`
+
+type EventsBetweenParams struct {
+	Device int64
+	After  int64
+	Until  int64
+	Series string
+}
+
+// The numbers between two of a series that went to an event which could be read. Another one may have been a lock.
+func (q *Queries) EventsBetween(ctx context.Context, arg EventsBetweenParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, eventsBetween,
+		arg.Device,
+		arg.After,
+		arg.Until,
+		arg.Series,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var device_seq int64
+		if err := rows.Scan(&device_seq); err != nil {
+			return nil, err
+		}
+		items = append(items, device_seq)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const forgetPinKeys = `-- name: ForgetPinKeys :exec
 select org.forget_pin_keys()
 `
@@ -2404,12 +2441,15 @@ func (q *Queries) ScreenBefore(ctx context.Context, arg ScreenBeforeParams) (Scr
 const screenByTime = `-- name: ScreenByTime :one
 select e.event_id::text as event, 0::bigint as device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
 where e.shop_id = org.shop() and e.device_id = $1 and e.happened_at <= $2 and e.kind in ('unlock', 'lock')
+  and ($3::bigint = 0 or coalesce(e.series, '') <> coalesce($4::text, ''))
 order by e.happened_at desc, e.device_seq desc limit 1
 `
 
 type ScreenByTimeParams struct {
 	Device int64
 	At     pgtype.Timestamptz
+	Seq    int64
+	Series *string
 }
 
 type ScreenByTimeRow struct {
@@ -2422,9 +2462,14 @@ type ScreenByTimeRow struct {
 	InPause    bool
 }
 
-// The same by the clock of the device, whatever series it had: for the first things of a new one.
+// The same by the clock of the device, of its other series: for the first things of a new one. What this series has comes after seq then. Without a seq: of any.
 func (q *Queries) ScreenByTime(ctx context.Context, arg ScreenByTimeParams) (ScreenByTimeRow, error) {
-	row := q.db.QueryRow(ctx, screenByTime, arg.Device, arg.At)
+	row := q.db.QueryRow(ctx, screenByTime,
+		arg.Device,
+		arg.At,
+		arg.Seq,
+		arg.Series,
+	)
 	var i ScreenByTimeRow
 	err := row.Scan(
 		&i.Event,
@@ -2581,28 +2626,30 @@ func (q *Queries) Unlock(ctx context.Context, arg UnlockParams) error {
 }
 
 const unlocksAround = `-- name: UnlocksAround :many
-select u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text as why from org.staff_unlock u
-where u.shop_id = org.shop() and u.device_id = $1 and u.unlocked_at <= $2
-  and u.unlocked_at >= coalesce((select max(l.unlocked_at) from org.staff_unlock l where l.shop_id = org.shop() and l.device_id = $1 and l.unlocked_at <= $3), '-infinity')
-order by u.unlocked_at, u.id
+(select u.id, u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text as why from org.staff_unlock u
+  where u.shop_id = org.shop() and u.device_id = $1 and u.unlocked_at <= $2 order by u.unlocked_at desc, u.id desc limit 1)
+union all select u.id, u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text from org.staff_unlock u
+  where u.shop_id = org.shop() and u.device_id = $1 and u.unlocked_at > $2 and u.unlocked_at <= $3
+order by unlocked_at, id
 `
 
 type UnlocksAroundParams struct {
 	Device int64
-	Until  pgtype.Timestamptz
 	Since  pgtype.Timestamptz
+	Until  pgtype.Timestamptz
 }
 
 type UnlocksAroundRow struct {
+	ID         int64
 	StaffID    int64
 	UnlockedAt pgtype.Timestamptz
 	LockedAt   pgtype.Timestamptz
 	Why        string
 }
 
-// Who unlocked the device with the server: the last one until since, and all after it until the end.
+// Who unlocked the device with the server: the last one until since, and all after it until the end. Two parts, so that each finds its rows in the index.
 func (q *Queries) UnlocksAround(ctx context.Context, arg UnlocksAroundParams) ([]UnlocksAroundRow, error) {
-	rows, err := q.db.Query(ctx, unlocksAround, arg.Device, arg.Until, arg.Since)
+	rows, err := q.db.Query(ctx, unlocksAround, arg.Device, arg.Since, arg.Until)
 	if err != nil {
 		return nil, err
 	}
@@ -2611,6 +2658,7 @@ func (q *Queries) UnlocksAround(ctx context.Context, arg UnlocksAroundParams) ([
 	for rows.Next() {
 		var i UnlocksAroundRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.StaffID,
 			&i.UnlockedAt,
 			&i.LockedAt,

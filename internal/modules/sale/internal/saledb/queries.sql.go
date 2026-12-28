@@ -910,6 +910,33 @@ func (q *Queries) FindBill(ctx context.Context, arg FindBillParams) (FindBillRow
 	return i, err
 }
 
+const isNumberGood = `-- name: IsNumberGood :one
+select (coalesce((select g.name from sale.bill_series g where g.shop_id = $1::bigint and g.device_id = $2 order by g.id desc limit 1) = $3::text, false)
+  and not exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.series = $3::text and t.device_seq = $4::bigint and t.event_id is distinct from $5))::boolean as is_so
+`
+
+type IsNumberGoodParams struct {
+	Shop   int64
+	Device int64
+	Series string
+	Seq    int64
+	Event  pgtype.UUID
+}
+
+// After LockDevice. Whether this is the last series that the device got, and no other thing of it has this number.
+func (q *Queries) IsNumberGood(ctx context.Context, arg IsNumberGoodParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isNumberGood,
+		arg.Shop,
+		arg.Device,
+		arg.Series,
+		arg.Seq,
+		arg.Event,
+	)
+	var is_so bool
+	err := row.Scan(&is_so)
+	return is_so, err
+}
+
 const isSeriesReplaced = `-- name: IsSeriesReplaced :one
 select exists (select from sale.bill_series g join sale.bill_series l on l.shop_id = g.shop_id and l.device_id = g.device_id and l.id > g.id
   where g.shop_id = $1::bigint and g.device_id = $2 and g.name = $3::text)
@@ -975,9 +1002,7 @@ const lacksNumbers = `-- name: LacksNumbers :one
 select $1::bigint - $2::bigint - 1 > (select count(distinct x.n) from (
   select t.device_seq as n from sale.sale_sent t where t.shop_id = $3::bigint and t.device_id = $4 and t.series = $5::text and t.device_seq > $2::bigint and t.device_seq < $1::bigint
   union all select e.device_seq from sale.shift_event e where e.shop_id = $3::bigint and e.device_id = $4 and e.why is null and e.series = $5::text and e.device_seq > $2::bigint and e.device_seq < $1::bigint
-  union all select substring(encode(e.content, 'escape') from '"seq"\s*:\s*([0-9]{1,16})(?![0-9])')::bigint from sale.shift_event e where e.shop_id = $3::bigint and e.device_id = $4 and e.why is not null
-    and substring(encode(e.content, 'escape') from '"series"\s*:\s*"([0-9A-Za-z]{1,20})"') = $5::text
-  union all select unnest($6::bigint[])) x where x.n > $2::bigint and x.n < $1::bigint) as is_so
+  union all select unnest($6::bigint[])) x) as is_so
 `
 
 type LacksNumbersParams struct {
@@ -989,8 +1014,8 @@ type LacksNumbersParams struct {
 	Others []int64
 }
 
-// Whether the server has nothing of a number between these two of a series. others: those that something else than sale used. As in NumbersOfShifts, what
-// nobody could read came too.
+// Whether the server has nothing of a number between these two of a series. others: those that something else than sale used. An event of a shift that
+// nobody could read does not count: it may have been anything.
 func (q *Queries) LacksNumbers(ctx context.Context, arg LacksNumbersParams) (bool, error) {
 	row := q.db.QueryRow(ctx, lacksNumbers,
 		arg.Until,

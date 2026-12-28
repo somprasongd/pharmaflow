@@ -112,7 +112,6 @@ type Recorded struct {
 	ID          int64
 	others      []int64   // people whom it does not mean, see strangers
 	hasApproval bool      // see told
-	isRestored  bool      // it was sold with the database of before the server was restored. Only told of a new one
 	isNew       bool      // this call made it. Two transactions may begin at the same moment, so no time tells
 	IsOther     bool      // the event came before with another content. That bill stays, this one is kept apart, and nothing moved
 	Costs       []*string // satang for all of each line. Nil: not known, also when only a part is. Only for who may see costs

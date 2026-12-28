@@ -70,13 +70,13 @@ func (is renumbered) known(units []catalog.Unit) []catalog.Unit {
 }
 
 // strangers are the numbers of people in a text of a bill that are not those whom it means. Also those that nobody has yet: the next person
-// gets one, and what is kept of a bill never changes. users: more people to look at.
-func strangers(ctx context.Context, r db.Reader, before *time.Time, content []byte, users ...int64) ([]int64, error) {
+// gets one, and what is kept of a bill never changes.
+func strangers(ctx context.Context, r db.Reader, before *time.Time, content []byte) ([]int64, error) {
 	if before == nil {
 		return nil, nil
 	}
 	all, _ := partiesIn(content)
-	return org.NotAddedBy(ctx, r, append(all, users...), *before)
+	return org.NotAddedBy(ctx, r, all, *before)
 }
 
 // partiesBut is partiesIn without others, who are strangers. Then not all of them are known.

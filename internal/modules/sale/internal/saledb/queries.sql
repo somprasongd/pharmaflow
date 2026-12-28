@@ -82,14 +82,17 @@ select coalesce((select t.device_seq from sale.sale_sent t join sale.sale b on b
   order by t.device_seq desc limit 1), 0)::bigint as seq;
 
 -- name: LacksNumbers :one
--- Whether the server has nothing of a number between these two of a series. others: those that something else than sale used. As in NumbersOfShifts, what
--- nobody could read came too.
+-- Whether the server has nothing of a number between these two of a series. others: those that something else than sale used. An event of a shift that
+-- nobody could read does not count: it may have been anything.
 select sqlc.arg(until)::bigint - sqlc.arg(after)::bigint - 1 > (select count(distinct x.n) from (
   select t.device_seq as n from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.series = sqlc.arg(series)::text and t.device_seq > sqlc.arg(after)::bigint and t.device_seq < sqlc.arg(until)::bigint
   union all select e.device_seq from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = sqlc.arg(device) and e.why is null and e.series = sqlc.arg(series)::text and e.device_seq > sqlc.arg(after)::bigint and e.device_seq < sqlc.arg(until)::bigint
-  union all select substring(encode(e.content, 'escape') from '"seq"\s*:\s*([0-9]{1,16})(?![0-9])')::bigint from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = sqlc.arg(device) and e.why is not null
-    and substring(encode(e.content, 'escape') from '"series"\s*:\s*"([0-9A-Za-z]{1,20})"') = sqlc.arg(series)::text
-  union all select unnest(sqlc.arg(others)::bigint[])) x where x.n > sqlc.arg(after)::bigint and x.n < sqlc.arg(until)::bigint) as is_so;
+  union all select unnest(sqlc.arg(others)::bigint[])) x) as is_so;
+
+-- name: IsNumberGood :one
+-- After LockDevice. Whether this is the last series that the device got, and no other thing of it has this number.
+select (coalesce((select g.name from sale.bill_series g where g.shop_id = sqlc.arg(shop)::bigint and g.device_id = sqlc.arg(device) order by g.id desc limit 1) = sqlc.arg(series)::text, false)
+  and not exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.series = sqlc.arg(series)::text and t.device_seq = sqlc.arg(seq)::bigint and t.event_id is distinct from sqlc.arg(event)))::boolean as is_so;
 
 -- name: CountKept :one
 -- What the server holds of a device for people to look at, apart from its bills and what they closed. Not what came with a bill that is recorded:

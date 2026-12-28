@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
@@ -27,14 +28,14 @@ type day struct {
 // begin forgets what the device did before.
 func (d *day) begin(t *testing.T) {
 	t.Helper()
-	d.run(t, `truncate org.staff_unlock, org.device_event, sale.sale_sent, sale.shift_event, sale.bill_series cascade;
+	d.run(t, `truncate org.staff_unlock, org.device_event, org.device_event_other, sale.sale_sent, sale.shift_event, sale.bill_series cascade;
 		insert into sale.bill_series (shop_id, device_id, n, name, store, epoch, created_by, created_at) values (1, 1, 1, 'A', gen_random_uuid(), 'made up', 1, '2026-01-01Z')`)
 	d.series, d.seq, d.at = "A", 0, time.Now().Add(-100*time.Hour)
 }
 
 // does takes one step after another, each an hour after the one before, or as many minutes as it has before a colon, and gives the reason of
 // each bill about who sold it. With the server: on3 (3 unlocks), and locked, idle, changed and signed_out. Without: off3/right (the PIN, and /paused), and lock.
-// b3 is a bill by 3, shift something of a shift, gap a number of which nothing came, and series another series.
+// b3 is a bill by 3, shift something of a shift, gap a number of which nothing came, broken one of what nobody could read, and series another series.
 func (d *day) does(t *testing.T, steps string) string {
 	t.Helper()
 	var said []string
@@ -60,6 +61,9 @@ func (d *day) does(t *testing.T, steps string) string {
 			d.seq++
 			d.run(t, fmt.Sprintf(`insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, series, device_seq, kind, amount, removed, reason, pieces, shown_expected, shown_cash, happened_at)
 				select 1, 1, 'x', gen_random_uuid(), gen_random_uuid(), '%s', %d, 'open', 0, null, null, null, null, null, '%s'`, d.series, d.seq, at))
+		case step == "broken":
+			d.seq++
+			d.run(t, fmt.Sprintf(`insert into org.device_event_other (shop_id, device_id, why, content, body) values (1, 1, 'unreadable', sha256('%d'), '{"series":"%s","seq":%[1]d}')`, d.seq, d.series))
 		case step == "gap":
 			d.seq++
 		case step == "series":
@@ -157,6 +161,8 @@ func TestWhoSoldUsedTheDevice(t *testing.T) {
 		{"BIL-01/S186 while somebody else has it", "on1 gap b3", "unproven"},
 		{"BIL-01/S186 after a wrong PIN, and during a pause", "off3/wrong gap b3 off3/right/paused gap b3", "unproven unproven"},
 		{"BIL-01/S186 but the server knows", "on1 gap b1", "-"},
+		{"BIL-01/S186 something that nobody could read", "on1 idle broken b1 off3/right broken b3", "unproven unproven"},
+		{"BIL-01/S186 a day after the server locked, and then more", "on1 idle 1440:b1 1:b1 b3", "- unproven unproven"},
 		{"BIL-01/S186 long before", "gap b1 on1 b1 idle b1", "unproven - -"},
 		{"BIL-01/S186 before a PIN that was right", "gap off3/right b3", "-"},
 		{"BIL-01/S186 nobody can tell about the PIN", "off3/unknown b3", "unproven"},
@@ -195,11 +201,22 @@ func TestWhatCannotBeCompared(t *testing.T) {
 		d.does(t, "gap on1")
 		d.sells(t, c.with, c.clock, c.series, c.seq, 1, nil)
 		equal(t, "BIL-01/S186 and unlocked, "+c.what, d.why(t), "-")
+		d.begin(t)
+		d.does(t, "on1 idle shift")
+		d.sells(t, c.with, c.clock, c.series, c.seq, 1, nil)
+		want := map[bool]string{true: "unproven", false: "-"}[c.with.Epoch != ""] // the others have a reason of their own
+		equal(t, "BIL-01/S186 the server locked, "+c.what, d.why(t), want)
 	}
 	d.begin(t)
 	d.does(t, "lock series")
 	d.sells(t, SoldWith{}, "", "A", "2", 1, nil)
 	equal(t, "BIL-01/S186 a series that was replaced", d.why(t), "unproven")
+
+	d.begin(t)
+	d.does(t, "on1 gap")
+	d.screen(t, "lock", d.at.Add(-time.Minute).Format(time.RFC3339), "null", "") // the clock went back, and it came first
+	d.sells(t, SoldWith{}, "", "A", "1", 1, nil)
+	equal(t, "BIL-01/S184 what the device did after the bill", d.why(t), "-")
 
 	d.begin(t)
 	equal(t, "BIL-01/S186 before it came", d.does(t, "on1 idle gap b1"), "unproven")
@@ -263,32 +280,99 @@ func TestWhoUsedTheDeviceClosesNothing(t *testing.T) {
 		d.begin(t)
 		d.does(t, steps)
 		d.sells(t, with, "", "A", strconv.Itoa(d.seq+1), seller, nil)
-		return d.rows(t, "select parties::text from sale.sale order by id desc limit 1")
+		return d.rows(t, "select concat_ws(' ', parties, has_all_parties) from sale.sale order by id desc limit 1")
 	}
-	equal(t, "BIL-01/S189 who sold it", parties("on1", SoldWith{}, 1), "{1}")
-	equal(t, "BIL-01/S189 a PIN that was wrong", parties("off3/wrong", SoldWith{}, 1), "{1}")
-	equal(t, "BIL-01/S189 nobody any more", parties("on3 lock", SoldWith{}, 1), "{1}")
-	equal(t, "BIL-01/S189 without the server", parties("on1 off3/right", SoldWith{}, 1), "{1,3}")
-	equal(t, "BIL-01/S189 with a number of before, and then somebody else", parties("off3/right", SoldWith{Epoch: "made up", SetAt: "2025-01-01T00:00:00Z"}, 1), "{}")
+	equal(t, "BIL-01/S189 who sold it", parties("on1", SoldWith{}, 1), "{1} t")
+	equal(t, "BIL-01/S189 a PIN that was wrong", parties("off3/wrong", SoldWith{}, 1), "{1} t")
+	equal(t, "BIL-01/S189 nobody any more", parties("on3 lock", SoldWith{}, 1), "{1} t")
+	equal(t, "BIL-01/S189 nobody can tell", parties("on3 gap", SoldWith{}, 1), "{1} f")
+	equal(t, "BIL-01/S189 without the server", parties("on1 off3/right", SoldWith{}, 1), "{1,3} t")
+	equal(t, "BIL-01/S189 with a number of before, and then somebody else", parties("off3/right", SoldWith{Epoch: "made up", SetAt: "2025-01-01T00:00:00Z"}, 1), "{} f")
 	d = newDay(t)
-	equal(t, "BIL-01/S189 with the server", parties("on3", SoldWith{}, 1), "{1,3}")
+	equal(t, "BIL-01/S189 with the server", parties("on3", SoldWith{}, 1), "{1,3} t")
+	d.at = d.at.Add(time.Hour)
+	other := bill(d.bills, soaps(2, 1000))
+	other.SoldAt, other.Seller = d.at.Format(time.RFC3339), new(int64(4))
+	d.sent(t, SoldWith{}, "", event(d.bills), "A", "1", other)
+	equal(t, "BIL-01/S189 of another content too", d.rows(t, "select concat_ws(' ', parties, has_all_parties) from sale.sale_other"), "{4,3} t")
+	d = newDay(t)
+	parties("on3", SoldWith{}, 1)
 	ref := d.ref(t, 4)
 	equal(t, "BIL-01/S189 neither of them", d.closes(t, 1, ref, why)+" "+d.closes(t, 3, ref, why), "own_bill own_bill")
 	d.run(t, "update org.staff set active = false where id in (1, 4)")
 	equal(t, "BIL-01/S189 when nobody else can", d.closes(t, 3, ref, why), "สมมติ สาม true")
 }
 
-func TestWhoUsedAsksOnce(t *testing.T) {
-	d := newDay(t)
-	conf, asked := d.app.Config(), &counter{}
-	conf.ConnConfig.Tracer = asked
+// traced lets tracer see each query of the service.
+func (d *day) traced(t *testing.T, tracer pgx.QueryTracer) {
+	t.Helper()
+	conf := d.app.Config()
+	conf.ConnConfig.Tracer = tracer
 	pool, err := pgxpool.NewWithConfig(t.Context(), conf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 	server := db.New(pool)
 	d.Service = New(server, stock.New(server))
+}
+
+// meanwhile does something once, when the query with this name is about to run.
+type meanwhile struct {
+	name string
+	do   func()
+}
+
+func (m *meanwhile) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	if do := m.do; do != nil && strings.Contains(q.SQL, "-- name: "+m.name+" ") {
+		m.do = nil
+		do()
+	}
+	return ctx
+}
+func (*meanwhile) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// Another connection commits an event of the screen between any two queries of a bill.
+func TestAnEventComesWhileABillIsRecorded(t *testing.T) {
+	d, at := newDay(t), &meanwhile{}
+	d.traced(t, at)
+	for _, c := range []struct {
+		before, comes string
+		seller        int64
+		first         string // when it came before the bill
+	}{
+		{"on1 idle", "off3/right", 3, "- {3} t"},
+		{"", "off3/right", 3, "- {3} t"},
+		{"on1 idle", "off1/wrong", 1, "pin_wrong {1} t"},
+		{"on1 idle", "lock", 1, "not_unlocked {1} t"},
+		{"on1 idle", "off3/right", 1, "not_unlocked {1,3} t"},
+	} {
+		seen := map[string]bool{}
+		for _, name := range []string{"LockDevice", "ScreenBefore", "ScreenByTime", "UnlocksAround", "IsNumberGood", "NumberSoldBefore", "EventsBetween", "LacksNumbers", "AddBill", "SentBefore"} {
+			d.begin(t)
+			d.does(t, c.before)
+			*at = meanwhile{name, func() { d.does(t, c.comes) }}
+			b := bill(d.bills+1, soaps(1, 1000))
+			d.bills++
+			b.SoldAt, b.Seller = d.at.Add(2*time.Hour).Format(time.RFC3339), &c.seller
+			d.sent(t, SoldWith{}, "", event(d.bills), "A", "2", b)
+			got := d.why(t) + " " + d.rows(t, "select concat_ws(' ', parties, has_all_parties) from sale.sale order by id desc limit 1")
+			if seen[got] = true; got != c.first && got != fmt.Sprintf("unproven {%d} f", c.seller) {
+				t.Errorf("BIL-01/S191 %q, and then %s before %s: %s", c.before, c.comes, name, got)
+			}
+			if at.do != nil && name != "NumberSoldBefore" { // which nothing needs when nobody unlocked it with the server
+				t.Errorf("BIL-01/S191 nothing asked %s", name)
+			}
+		}
+		if len(seen) != 2 {
+			t.Errorf("BIL-01/S191 %q and %s gave only %v", c.before, c.comes, seen)
+		}
+	}
+}
+
+func TestWhoUsedAsksOnce(t *testing.T) {
+	d, asked := newDay(t), &counter{}
+	d.traced(t, asked)
 	asks := func(steps string) int {
 		d.begin(t)
 		d.does(t, steps)
@@ -298,7 +382,7 @@ func TestWhoUsedAsksOnce(t *testing.T) {
 	}
 	asks("on1") // the first use of a connection may ask more
 	one, many := asks("on3 on1 idle off3/right on1 idle b1"), asks(strings.Repeat("on3 on1 idle off3/right shift b1 b1 on1 idle b1 ", 10))
-	if sure := asks("on1"); one != many || one-sure > 3 {
+	if sure := asks("on1"); one != many || one-sure > 7 {
 		t.Errorf("BIL-01/S190 %d statements, %d after ten times as much, and %d when nobody has to look for numbers", one, many, sure)
 	}
 }
