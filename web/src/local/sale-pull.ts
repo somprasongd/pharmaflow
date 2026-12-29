@@ -182,12 +182,14 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
   let central: number | null = null
   /** The labels, when they are due and the server gave the rest just now. */
   async function pullLabels(isAgain = false): Promise<void> {
-    if (held.pull?.is !== 'saved' || ['no_answer', 'signed_out', 'busy'].includes(held.drugPull?.is ?? 'no_answer')) return
+    if (held.pull?.is !== 'saved' || held.drugPull?.is === 'signed_out') return
     // What just came may not be read yet, and a new product needs its label.
     if (held.set?.serverTime !== held.savedAt) await look()
-    if (!held.set || signal.aborted) return
+    // A server from before labelKey says for no product which labels are its own.
+    if (!held.set || signal.aborted || held.set.products.some((p) => p.labelKey === undefined)) return
     const asked = await store.labels.asking(held.set, central)
-    if (!asked) return
+    // Another tab may have got them since this one could not.
+    if (!asked) return held.labelPull && held.labelPull.is !== 'saved' ? say({ labelPull: { is: 'saved' } }) : undefined
     if ('is' in asked) return say({ labelPull: asked })
     const { haveTexts, haveProducts } = asked
     const answer = await askAfter(getGetLabelSetUrl({ haveTexts, haveProducts }))

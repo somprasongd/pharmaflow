@@ -27,12 +27,12 @@ const keyOf = (code: string) => `text ${code}`
 /** It is asked for again after this long, and up to twice that, another time on each device: the server has to look at every product to say that nothing is new. */
 export const spacing = 2 * 3_600_000
 
-/** What was here when the server was asked, and what for. The versions are what to tell it. */
-export interface AskedLabels extends Pick<HeadRow, 'epoch' | 'central' | 'from'> { mark: number | null; haveTexts?: string; haveProducts?: string }
+/** What was here when the server was asked, and what for. The versions are what to tell it. mark unread: it is here and cannot be read, so that all that comes takes its place. */
+export interface AskedLabels extends Pick<HeadRow, 'epoch' | 'central' | 'from'> { mark: number | null | 'unread'; haveTexts?: string; haveProducts?: string }
 /** As SavedDrugs (drug-store.ts). */
 export type SavedLabels = { is: 'saved' } | { is: 'refused'; because: 'unclear' | 'other_till' } | { is: 'refused'; because: 'wrong'; where: string } | Failed
-/** noneBecause: why labels is empty. unknown is not that there is none. not_kept: they never came. unread: they are here and cannot be read. other_product: they are not for what this product is in the set to sell with, as one of the two is older. */
-export type LabelsHere = { is: 'known'; labels: DrugLabel[]; toChoose: DrugLabel[]; noneBecause: NoLabel | null } | { is: 'unknown'; because: 'not_kept' | 'unread' | 'other_product' }
+/** noneBecause: why labels is empty. asOf: when the server last said that these are the labels, by its clock. unknown is not that there is none. not_kept: they never came. unread: they are here and cannot be read. other_product: they are not for what this product is in the set to sell with, as one of the two is older. */
+export type LabelsHere = { is: 'known'; labels: DrugLabel[]; toChoose: DrugLabel[]; noneBecause: NoLabel | null; asOf: number } | { is: 'unknown'; because: 'not_kept' | 'unread' | 'other_product' }
 
 const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const, because })
 const wrong = (where: string) => ({ ...refused('wrong'), where })
@@ -58,14 +58,17 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
 
   return {
     /** Before the server is asked. set: what is sold from now. central: the release of the central data that the server has now. Null: not known. Gives null when nothing is due. */
-    asking: (set: SaleSet, central: number | null) => inOne('r', [labels], async (): Promise<AskedLabels | null> => {
-      const [kept, count] = [await head(), await labels.count()]
+    async asking(set: SaleSet, central: number | null): Promise<AskedLabels | Failed | null> {
       const now = { epoch: set.epoch, central, from: set.serverTime }
-      if (!kept) return { ...now, mark: null }
-      const isAll = count === kept.texts + 1
-      if (isAll && isSame(kept, set) && kept.epoch === now.epoch && (central ?? kept.central) === kept.central && now.from >= kept.from && now.from < kept.until && isOf(kept.products, set)) return null
-      return { ...now, mark: kept.mark, ...(isAll && { haveTexts: kept.textsVersion, haveProducts: kept.productsVersion }) }
-    }),
+      const asked = await inOne('r', [labels], async (): Promise<AskedLabels | null> => {
+        const [kept, count] = [await head(), await labels.count()]
+        if (!kept) return { ...now, mark: null }
+        const isAll = count === kept.texts + 1
+        if (isAll && isSame(kept, set) && kept.epoch === now.epoch && (central ?? kept.central) === kept.central && now.from >= kept.from && now.from < kept.until && isOf(kept.products, set)) return null
+        return { ...now, mark: kept.mark, ...(isAll && { haveTexts: kept.textsVersion, haveProducts: kept.productsVersion }) }
+      })
+      return asked && 'is' in asked && asked.because === 'storage' ? { ...now, mark: 'unread' } : asked
+    },
 
     /** sent: what the server answered to asked, as it came. */
     async take(sent: unknown, { mark, haveTexts, haveProducts, ...now }: AskedLabels): Promise<SavedLabels> {
@@ -76,8 +79,8 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
       if (!its.products && productsVersion !== haveProducts) return wrong('.productsVersion')
       return inOne('rw', [rows, labels], async (): Promise<SavedLabels> => {
         if (!isSame(await rows.get('till'), its)) return refused('other_till')
-        const kept = await head()
-        if ((kept?.mark ?? null) !== mark) return refused('unclear')
+        const kept = mark === 'unread' ? null : await head()
+        if (mark !== 'unread' && (kept?.mark ?? null) !== mark) return refused('unclear')
         const products = its.products ?? kept!.products
         const here = new Set(texts ? texts.map((l) => keyOf(l.code)) : await labels.toCollection().primaryKeys())
         const without = products.findIndex((p) => ![...p.labels, ...p.toChoose].every((code) => here.has(keyOf(code))))
@@ -101,7 +104,7 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
         const texts = (await labels.bulkGet([...its.labels, ...its.toChoose].map(keyOf))) as (TextRow | undefined)[]
         if (texts.includes(undefined)) return unknown('unread')
         const [exact, toChoose] = [texts.slice(0, its.labels.length), texts.slice(its.labels.length)].map((some) => some.map((row) => row!.label)) as [DrugLabel[], DrugLabel[]]
-        return { is: 'known', labels: exact, toChoose, noneBecause: its.noneBecause }
+        return { is: 'known', labels: exact, toChoose, noneBecause: its.noneBecause, asOf: kept.from }
       })
       return found.is === 'failed' ? unknown('unread') : found
     },
