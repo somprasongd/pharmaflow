@@ -14,8 +14,9 @@ let lots: Record<string, { lots: HeldLot[]; next?: string } | undefined>
 let older: Record<string, { moves: LotMove[]; next?: number } | undefined>
 let near: object[]
 let replies: Reply[]
-/** A move gets no answer for as long as the test runs. */
+/** A move waits for its answer until the test calls what is in late. */
 let isSlow: boolean
+let late: (() => void)[]
 let wait: Promise<void> | undefined
 let sent: { path: string; key: string; body: LotMoveRequest }[]
 const move = (id: number, rest: Partial<LotMove> = {}): LotMove => ({ id, at: '2026-12-28T03:00:00Z', byName: 'สมมติ สอง', from: 'sellable', to: 'quarantined', qty: 2, reason: `เหตุสมมติ ${id}`, document: `stock.lot_move:${id}`, ...rest })
@@ -31,13 +32,15 @@ beforeEach(() => {
   near = [expiring]
   replies = []
   isSlow = false
+  late = []
+  vi.useRealTimers()
   wait = undefined
   sent = []
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
     if (init.method === 'POST') {
       sent.push({ path, key: new Headers(init.headers).get('Idempotency-Key')!, body: JSON.parse(init.body as string) })
       const reply = replies.shift() ?? 'no answer'
-      if (isSlow) await new Promise(() => {})
+      if (isSlow) await new Promise<void>((go) => { late.push(go) })
       if (reply === 'no answer') throw new TypeError('Failed to fetch')
       return of(reply.body, reply.status)
     }
@@ -288,17 +291,20 @@ test('STK-05/S34 two lots without a number are told apart by their last day, als
 })
 
 const goTo = async (path: string) => { await act(async () => { history.pushState(null, '', path); dispatchEvent(new PopStateEvent('popstate')) }); await settle() }
+/** Only the clock on the wall: what waits goes on. */
+const at = (time: string) => vi.setSystemTime(`2026-12-28T${time}:00Z`)
+const sendTwo = async (...answers: Reply[]) => { replies = answers; await push('ย้ายไปรอทำลาย'); await fill('2', 'เสียหาย'); await push('ย้ายไปรอทำลาย 2 เม็ด') }
 /** Whether the browser asks before the program is left. */
 const asksFirst = () => !dispatchEvent(new Event('beforeunload', { cancelable: true }))
 
 test.each([['there was no answer', false], ['the answer was still on its way', true]])('STK-05/S35 the page was left when %s: the same lot goes on with the same request, and it is moved once', async (_, isLate) => {
+  at('03:00')
   await open('/stock/held', ['adjust-stock'])
-  await push('ย้ายไปรอทำลาย')
-  await fill('2', 'เสียหาย')
   isSlow = isLate
-  await push('ย้ายไปรอทำลาย 2 เม็ด')
+  await sendTwo('no answer')
   isSlow = false
-  replies = [done]
+  replies = [done, done]
+  at('04:00')
   await goTo('/stock/lots')
   expect(dialog()).toBeUndefined()
   await goTo('/stock/held')
@@ -306,21 +312,72 @@ test.each([['there was no answer', false], ['the answer was still on its way', t
   expect([field('จำนวน').value, asksFirst()]).toEqual(['', false]) // another way is another request
   await push('ไม่ทำ')
   await push('ย้ายไปรอทำลาย')
-  expect(dialog()).toContain('ไม่ทราบว่าย้ายไปรอทำลายแล้วหรือยัง')
+  for (const said of ['ไม่ทราบว่าย้ายไปรอทำลายแล้วหรือยัง', 'รายการนี้ส่งเมื่อ 28 ธ.ค. 2569 10:00 จำนวน 2 เม็ด']) expect(dialog()).toContain(said)
   expect([field('จำนวน').value, field('จำนวน').readOnly, field('เหตุผล').value, asksFirst()]).toEqual(['2', true, 'เสียหาย', true])
   await push('ส่งอีกครั้ง')
   expect(sent).toEqual([sent[0], sent[0]])
-  expect([dialog(), asksFirst()]).toEqual([undefined, false])
+  // It says of when that was, and what is typed now is another move, also when it is the same.
+  expect(dialog()).toContain('รายการที่ส่งเมื่อ 28 ธ.ค. 2569 10:00 ย้ายแล้ว: ย้ายไปรอทำลาย 2 เม็ด')
+  expect(document.body.textContent).not.toContain('ย้ายไปรอทำลายแล้ว 2 เม็ด')
+  expect([field('จำนวน').value, field('จำนวน').readOnly, field('เหตุผล').value, asksFirst()]).toEqual(['', false, '', false])
+  await fill('2', 'เสียหาย')
+  await push('ย้ายไปรอทำลาย 2 เม็ด')
+  expect(sent[2]).toEqual({ ...sent[0], key: expect.not.stringMatching(sent[0]!.key) })
+  expect(dialog()).toBeUndefined()
+  expect(main()).toContain('ย้ายไปรอทำลายแล้ว 2 เม็ด')
+})
+
+test('STK-05/S35 sent again in the same dialog, it closes and says of when that was', async () => {
+  at('03:00')
+  await open('/stock/held', ['adjust-stock'])
+  await sendTwo('no answer', done)
+  await push('ส่งอีกครั้ง')
+  expect(dialog()).toBeUndefined()
+  expect(main()).toContain('รายการที่ส่งเมื่อ 28 ธ.ค. 2569 10:00 ย้ายแล้ว: ย้ายไปรอทำลาย 2 เม็ด')
+})
+
+test.each<[string, Reply[], string]>([['of the same move', ['no answer'], '2'], ['of a move after it', [done, 'no answer'], '5']])('STK-05/S35 an answer that comes late does not end the later try %s', async (_, then, qty) => {
+  await open('/stock/held', ['adjust-stock'])
+  isSlow = true
+  await sendTwo(done)
+  isSlow = false
+  replies = [...then]
+  await goTo('/stock/lots')
+  await goTo('/stock/held')
   await push('ย้ายไปรอทำลาย')
-  expect([field('จำนวน').value, field('จำนวน').readOnly]).toEqual(['', false])
+  await push('ส่งอีกครั้ง')
+  if (qty === '5') { await fill('5', 'เสียหาย'); await push('ย้ายไปรอทำลาย 5 เม็ด') }
+  late[0]!()
+  await settle()
+  await push('ไม่ทำ')
+  await push('ย้ายไปรอทำลาย')
+  expect([field('จำนวน').value, field('จำนวน').readOnly]).toEqual([qty, true])
+  replies = [done]
+  await push('ส่งอีกครั้ง')
+  expect(sent.at(-1)).toEqual(sent.at(-2))
+})
+
+/** With another round, as after the lock. */
+const roundOf = (id: number) => <Round key={id}><App rights={new Set<Right>(['adjust-stock'])} shopId={1} selling={{ me: { id, name: 'สมมติ', rights: [] } } as unknown as Selling} /></Round>
+
+test('STK-05/S35 after the lock the next person finds an empty dialog, and sends in their own name', async () => {
+  history.replaceState(null, '', '/stock/held')
+  const show = await mount(roundOf(5))
+  await settle()
+  await sendTwo('no answer')
+  await show(roundOf(6))
+  await settle()
+  await push('ย้ายไปรอทำลาย')
+  expect([field('จำนวน').value, field('จำนวน').readOnly, field('เหตุผล').value]).toEqual(['', false, ''])
+  expect(dialog()).not.toContain('ไม่ทราบว่าย้ายไปรอทำลายแล้วหรือยัง')
+  await fill('2', 'เสียหาย')
+  await push('ย้ายไปรอทำลาย 2 เม็ด')
+  expect([sent[1]!.body.staffId, sent[1]!.key === sent[0]!.key]).toEqual([6, false])
 })
 
 test('STK-05/S35 refused before the server looked for the key, it is still not known after the dialog was closed', async () => {
   await open('/stock/held', ['adjust-stock'])
-  await push('ย้ายไปรอทำลาย')
-  await fill('2', 'เสียหาย')
-  replies = ['no answer', refusal('forbidden', {}, 403)]
-  await push('ย้ายไปรอทำลาย 2 เม็ด')
+  await sendTwo('no answer', refusal('forbidden', {}, 403))
   await push('ส่งอีกครั้ง')
   await push('ไม่ทำ')
   await push('ย้ายไปรอทำลาย')
@@ -329,10 +386,7 @@ test('STK-05/S35 refused before the server looked for the key, it is still not k
 
 test('STK-05/S35 after a refusal nothing is left to send again', async () => {
   await open('/stock/held', ['adjust-stock'])
-  await push('ย้ายไปรอทำลาย')
-  await fill('2', 'เสียหาย')
-  replies = [refusal('forbidden', {}, 403)]
-  await push('ย้ายไปรอทำลาย 2 เม็ด')
+  await sendTwo(refusal('forbidden', {}, 403))
   await push('ไม่ทำ')
   await push('ย้ายไปรอทำลาย')
   expect(field('จำนวน').value).toBe('')

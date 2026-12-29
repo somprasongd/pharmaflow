@@ -6,7 +6,7 @@ import { newKey } from '@/local/new-key'
 import { countOf, inTime, resultOf, same } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
-import { formatDate } from '@/ui/dates'
+import { formatDate, formatDateTime } from '@/ui/dates'
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
@@ -28,7 +28,7 @@ const isSure = (code?: string) => ['not_enough', 'lot_expired', 'lot_voided', 'n
 /** Every list that shows how much there is of a lot, and where. */
 const showNew = (client: QueryClient) => client.invalidateQueries({ predicate: ({ queryKey: [path] }) => /^\/api\/(held-lots|expiring-lots|lots\/\d+\/moves|pending|products(\/.*)?)$/.test(`${path}`) })
 
-type Sent = { key: string; request: LotMoveRequest }
+type Sent = { key: string; request: LotMoveRequest; /** The first time, by the clock of this device. */ at: string }
 /** What was sent, until it is known what came of it. One for each person who unlocks the screen, as what was loaded: Round. */
 const all = new WeakMap<QueryClient, Map<string, Sent>>()
 function unansweredOf(client: QueryClient) {
@@ -54,7 +54,11 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
   const [reason, setReason] = useState(before?.request.reason ?? '')
   const [wrong, setWrong] = useState<{ qty?: string; reason?: string }>({})
   const [refused, setRefused] = useState<string>()
-  const [isUnsure, setIsUnsure] = useState(!!before)
+  /** When it was sent first. isOlder: from a dialog before this one, and since then somebody may want to move more. */
+  const [unsure, setUnsure] = useState(before && { at: before.at, isOlder: true })
+  const isUnsure = !!unsure
+  /** What came of an older one. */
+  const [past, setPast] = useState<string>()
   useEffect(() => {
     if (!isUnsure) return
     // Going back in the program keeps it. Leaving the program does not.
@@ -72,6 +76,7 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
   // Only after a press: what is corrected in one field must not take the focus to another.
   const [stops, setStops] = useState(0)
   useEffect(() => { if (stops > 0) body.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus() }, [stops])
+  useEffect(() => { if (past) body.current?.querySelector('input')?.focus() }, [past])
 
   const n = (count: number) => `${count.toLocaleString('en-US')} ${lot.baseUnit}`
   const its = `${lot.tradeName} Lot ${lot.lotNo ?? UNKNOWN}`
@@ -87,19 +92,32 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
     setWrong({ ...(!count && { qty: 'ใส่จำนวนเต็มตั้งแต่ 1 ไม่ต้องใส่จุลภาค' }), ...(!why && { reason: 'ใส่เหตุผลที่ย้าย' }) })
     if (!count || !why) return setStops((times) => times + 1)
     const request = { staffId: asker, from, to, qty: count, reason: why }
-    if (!sent.current || !same(sent.current.request, request)) sent.current = { key: newKey(), request }
-    unanswered.set(place, sent.current) // now, as the page may be left before the answer
-    const answer = await moveLot(lot.id, request, { signal: inTime(), headers: { 'Idempotency-Key': sent.current.key } }).catch(() => undefined)
+    // Another one for each try, also with the same key: an answer that comes late ends only its own.
+    const mine = sent.current = { key: sent.current && same(sent.current.request, request) ? sent.current.key : newKey(), request, at: unsure?.at ?? new Date().toISOString() }
+    unanswered.set(place, mine) // now, as the page may be left before the answer
+    setPast(undefined)
+    const answer = await moveLot(lot.id, request, { signal: inTime(), headers: { 'Idempotency-Key': mine.key } }).catch(() => undefined)
     const { isDone, isUnsure: isLost, problem } = resultOf(answer)
-    if (isDone || (!isLost && (isSure(problem.code) || !isUnsure))) unanswered.delete(place)
+    if (unanswered.get(place) === mine && (isDone || (!isLost && (isSure(problem.code) || !isUnsure)))) unanswered.delete(place)
     if (!isLost) void showNew(client)
-    if (isDone) return onClose(`${name}แล้ว ${n(count)}: ${its}`)
+    if (isDone && !unsure) return onClose(`${name}แล้ว ${n(count)}: ${its}`)
+    if (isDone) {
+      // Nobody knows with which try it was moved, so it is never said as if it were just now.
+      const what = `รายการที่ส่งเมื่อ ${formatDateTime(mine.at)} ย้ายแล้ว: ${name} ${n(count)}`
+      if (!unsure?.isOlder) return onClose(`${what} · ${its}`)
+      sent.current = undefined
+      setPast(what)
+      setUnsure(undefined)
+      setRefused(undefined)
+      setQty('')
+      return setReason('')
+    }
     if (isLost) {
-      setIsUnsure(true)
+      setUnsure(unsure ?? { at: mine.at, isOlder: false })
       void refetch()
       return setRefused(undefined)
     }
-    if (isSure(problem.code)) setIsUnsure(false)
+    if (isSure(problem.code)) setUnsure(undefined)
     if (problem.code === 'request_reused') sent.current = undefined
     const now = (answer?.data as Partial<LotMoveConflict> | undefined)?.available
     if (now !== undefined) setTold({ when: available, left: now })
@@ -109,7 +127,7 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
     setStops((times) => times + 1)
   }
   function close() {
-    if (!isUnsure) return onClose()
+    if (!isUnsure) return onClose(past && `${past} · ${its}`)
     void showNew(client)
     onClose(`ไม่ทราบว่า${name}แล้วหรือยัง: ${its} ดูยอดและประวัติที่หน้าของที่กักก่อนย้ายอีกครั้ง`)
   }
@@ -117,6 +135,7 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
   return (
     <ConfirmDialog title={`${name}: ${its}`} description={<><span className="block font-semibold text-foreground wrap-anywhere">ความแรง {lot.strengthText ?? UNKNOWN} · หมดอายุ {formatDate(lot.expiresOn)}</span>{about}</>} confirm={isUnsure ? 'ส่งอีกครั้ง' : count ? `${name} ${n(count)}` : name} onConfirm={send} onCancel={close}>
       <div ref={body} className="flex flex-col gap-4">
+        <p role="status" className="font-semibold wrap-anywhere empty:absolute">{past && `${past} · ถ้าจะย้ายเพิ่ม ใส่รายการใหม่`}</p>
         <p role="status" className="text-sm wrap-anywhere">{isFetching ? 'กำลังดูการย้ายล่าสุดของ Lot นี้…' : error ? 'ไม่ทราบว่ามีใครเพิ่งย้าย Lot นี้หรือไม่ ดูการย้ายล่าสุดไม่ได้' : last ? `ย้ายล่าสุด: ${movedWhat(last, lot.baseUnit)} · ${movedBy(last)}` : isUnsure ? 'ยังไม่เห็นการย้ายของ Lot นี้ในประวัติ' : 'Lot นี้ยังไม่เคยย้ายเข้าหรือออกจากที่กักและรอทำลาย'}</p>
         <TextField label={`จำนวน (${lot.baseUnit})`} hint={`ตอนนี้มี ${n(left)}`} autoFocus autoComplete="off" inputMode="numeric" value={qty} error={wrong.qty} readOnly={isUnsure} onChange={(next) => { setQty(next); setWrong({ ...wrong, qty: undefined }) }} />
         <div className="flex flex-col gap-2">
@@ -127,7 +146,7 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
           <TextField label="เหตุผล" name="reason" hint="แก้ทีหลังไม่ได้ · อย่าใส่ชื่อหรือเรื่องของลูกค้า" autoComplete="off" maxLength={200} value={reason} error={wrong.reason} readOnly={isUnsure} onChange={put} />
         </div>
         <div ref={toRead} className="flex flex-col gap-4 empty:hidden">
-          {isUnsure && <Notice kind="unknown" title={`ไม่ทราบว่า${name}แล้วหรือยัง`}>ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ ย้ายครั้งเดียว</Notice>}
+          {unsure && <Notice kind="unknown" title={`ไม่ทราบว่า${name}แล้วหรือยัง`}>รายการนี้ส่งเมื่อ {formatDateTime(unsure.at)} จำนวน {count ? n(count) : UNKNOWN} และไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ ย้ายครั้งเดียว{unsure.isOlder && ' · ถ้าจะย้ายเพิ่ม ให้รู้ผลรายการนี้ก่อน'}</Notice>}
           {refused && <Notice kind="block" title={refused}>{!isUnsure && 'ครั้งนี้ยังไม่ได้ย้าย'}</Notice>}
           {notes.length > 0 && <Notice kind="warn" title="อ่านก่อนกดปล่อย"><ul className="list-disc pl-5 wrap-anywhere">{notes.map((note) => <li key={note}>{note}</li>)}</ul></Notice>}
         </div>

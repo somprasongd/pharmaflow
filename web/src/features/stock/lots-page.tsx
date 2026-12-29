@@ -70,6 +70,9 @@ function ExpiringLots({ search, onSearch, mayCorrect = false, holder, onVoided }
   })
   const counts = data?.pages.at(-1)?.counts
   const rows = isPlaceholderData ? undefined : data?.pages.flatMap(({ lots }) => lots)
+  // The dialog may go on after a move, so it has the numbers of now.
+  const newest = rows?.find(({ id }) => id === toHold?.id)
+  if (newest && newest !== toHold) setToHold(newest)
   const isMore = !isPlaceholderData && hasNextPage
   const isChanged = !!rows && hasChanged(group, data?.pages ?? [])
   const asOf = rows && data?.pages.at(-1)?.asOf
