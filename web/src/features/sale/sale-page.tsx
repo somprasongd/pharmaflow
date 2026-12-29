@@ -248,10 +248,9 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   }
   /** Also while a bill is put aside. Whoever pressed it types a PIN next, so it never just does nothing. */
   function pressDuty() {
-    if (!onDutyKey) return
-    if (!document.querySelector('[role=dialog]')) { takeTyped(); return onDutyKey() }
-    // It is open already, or this is the new key for something.
-    if (document.querySelector('[data-slot=duty]') || document.activeElement?.matches('[data-takes-key]')) return
+    if (!document.querySelector('[role=dialog]')) { takeTyped(); return onDutyKey?.() }
+    // Nobody can go on duty here, it is open already, or this is the new key for something.
+    if (!onDutyKey || document.querySelector('[data-slot=duty]') || document.activeElement?.matches('[data-takes-key]')) return
     tellOver('ยังเปิดหน้าต่างลงเวรไม่ได้', 'ปิดหน้าต่างที่เปิดอยู่ก่อน แล้วกดอีกครั้ง')
   }
   const keyNow = useRef(doKey)
