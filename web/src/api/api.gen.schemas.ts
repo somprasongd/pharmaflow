@@ -383,11 +383,58 @@ export interface InteractionGap {
 }
 
 /**
- * Every ingredient here is a main one. A document about interactions was read for those that are in a pair or a gap, and for no other: for any other one none here means that it cannot be checked. hasSources of an ingredient is about warnings, and says nothing of this
+ * Every ingredient here is a main one. A document about interactions was read for those that are in a gap, or in a pair with isNamedInSource, and for no other: for any other one none here means that it cannot be checked, and a pair that it is in counts all the same. hasSources of an ingredient is about warnings, and says nothing of this
  */
 export interface InteractionsInSet {
   rules: InteractionRule[];
   gaps: InteractionGap[];
+}
+
+/**
+ * state: G6PD, pregnancy and breastfeeding
+ */
+export type PatientTopicKind = typeof PatientTopicKind[keyof typeof PatientTopicKind];
+
+
+export const PatientTopicKind = {
+  TopicState: 'state',
+  TopicAge: 'age',
+  TopicDisease: 'disease',
+  TopicGene: 'gene',
+} as const;
+
+export type PatientWarning = AllergyWarning & ({
+  /**
+     * From this age on. Null: from birth. Of the kind age at least one of the two is known, and of the others none
+     * @nullable
+     */
+  minAgeMonths: number | null;
+  /**
+     * Below this age, and not at it. Null: there is no end
+     * @nullable
+     */
+  maxAgeMonths: number | null;
+  /**
+     * 1, 2 or 3. Null: all of them, or it is not about pregnancy
+     * @nullable
+     */
+  trimesters: number[] | null;
+  /** True: also for somebody who may become pregnant */
+  isForFertile: boolean;
+});
+
+/**
+ * Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. But each one that is for another area means that not all is checked, also beside one that counts, as that one may be for another age or trimester. Whoever reads them compares the age and the trimester with the answer: a warning for another age is here too
+ */
+export interface PatientTopic {
+  /** Of a disease and of a gene the same as in conditions */
+  code: string;
+  nameTh: string;
+  /** state: G6PD, pregnancy and breastfeeding */
+  kind: PatientTopicKind;
+  warnings: PatientWarning[];
+  /** As in AllergyTopic */
+  notCoveredIngredientIds: number[];
 }
 
 export interface DrugData {
@@ -401,6 +448,8 @@ export interface DrugData {
   /** Not G6PD, pregnancy, breastfeeding and age, which are questions of their own */
   conditions: ConditionInSet[];
   interactions: InteractionsInSet;
+  /** What depends on who takes the drug. Not driving, alcohol and the sun: those are advice for everybody, which goes on the label, and nobody is asked about them */
+  patientTopics: PatientTopic[];
 }
 
 export interface DrugSet {

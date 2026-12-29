@@ -1,4 +1,4 @@
-import { readDrugs, type Drugs } from './drug-data'
+import { lacksPart, readDrugs, type Drugs } from './drug-data'
 import type { Till } from './sale-data'
 import { isSame, type TillRow } from './sale-store'
 import type { Failed, Store } from './store'
@@ -10,9 +10,9 @@ import type { Failed, Store } from './store'
 const formKey = 'drugs 1'
 /** mark: another one each time that something is kept. The version of the server says whether two are the same, and not which is newer. */
 type Row = Drugs & { key: typeof formKey; mark: number }
-/** An older page keeps the version of the server with a set that it read without the interactions. That is another set, so all of it is asked for, once: what this
- *  page keeps always says something of them (drug-data.ts). */
-const versionOf = ({ version, data }: Row) => (data.interactions === undefined ? `${version} of an older page` : version)
+/** An older page keeps the version of the server with a set that it read without a part that is newer. That is another set, so all of it is asked for, once: what this
+ *  page keeps always says something of every part (drug-data.ts). */
+const versionOf = ({ version, data }: Row) => (lacksPart(data) ? `${version} of an older page` : version)
 /** What was here when the server was asked. version: the one to tell the server, or null. */
 export interface AskedDrugs { mark: number | null; version: string | null }
 /** unclear: another tab kept or cleared something since the server was asked, so this may be the older one. Then ask again. where: what is

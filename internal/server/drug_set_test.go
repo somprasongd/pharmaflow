@@ -44,9 +44,9 @@ func TestDrugSetOfADevice(t *testing.T) {
 	if err := json.Unmarshal([]byte(all), &set); err != nil || status != 200 || header.Get("Content-Encoding") != "" || !strings.Contains(all, `"deviceId":1,"shopId":1,`) {
 		t.Fatalf("OFF-01/S85 locked: %d, %v, %s", status, err, all[max(0, len(all)-200):])
 	}
-	for part, want := range map[string]int{`"kind":"disease"`: 23, `"kind":"gene"`: 3, `"code":"allergy_`: 12, `"code":"WRN-`: 17, `"code":"INT-`: 316, `"code":"`: 23 + 3 + 12 + 17 + 316, `"knowsGroupMembers":false`: 1} {
+	for part, want := range map[string]int{`"kind":"disease"`: 2 * 23, `"kind":"gene"`: 2 * 3, `"kind":"state"`: 3, `"kind":"age"`: 2, `"code":"allergy_`: 12, `"code":"WRN-`: 17 + 325, `"code":"INT-`: 316, `"code":"`: 2*(23+3) + 3 + 2 + 12 + 17 + 325 + 316, `"knowsGroupMembers":false`: 1} {
 		if got := strings.Count(all, part); got != want {
-			t.Errorf("OFF-01/S82 OFF-01/S83 of the central data: %d times %s, want %d", got, part, want)
+			t.Errorf("OFF-01/S82 OFF-01/S83 OFF-01/S350 of the central data: %d times %s, want %d", got, part, want)
 		}
 	}
 	_, header, small := asks(token, "", "gzip")

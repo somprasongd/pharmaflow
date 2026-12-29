@@ -37,7 +37,7 @@ func (s *Service) drugs(ctx context.Context, who db.Actor, have *string) (out sa
 }
 
 func drugData(all catalog.Drugs) saleapi.DrugData {
-	data := saleapi.DrugData{Products: []saleapi.ProductDrugs{}, Ingredients: []saleapi.IngredientInSet{}, AllergyTopics: []saleapi.AllergyTopic{}, Conditions: []saleapi.ConditionInSet{},
+	data := saleapi.DrugData{Products: []saleapi.ProductDrugs{}, Ingredients: []saleapi.IngredientInSet{}, AllergyTopics: []saleapi.AllergyTopic{}, Conditions: []saleapi.ConditionInSet{}, PatientTopics: []saleapi.PatientTopic{},
 		Interactions: saleapi.InteractionsInSet{Rules: []saleapi.InteractionRule{}, Gaps: []saleapi.InteractionGap{}}}
 	for _, p := range all.Products {
 		data.Products = append(data.Products, saleapi.ProductDrugs{Id: p.ID, IngredientsKnown: saleapi.IngredientsKnown(p.Known), IngredientIds: p.Ingredients, Area: p.Area, IsChecked: p.IsChecked})
@@ -45,23 +45,30 @@ func drugData(all catalog.Drugs) saleapi.DrugData {
 	for _, i := range all.Central.Ingredients {
 		data.Ingredients = append(data.Ingredients, saleapi.IngredientInSet{Id: i.ID, MergedIds: i.Merged, NameEn: i.Name, NameTh: i.NameTh, OtherNames: i.Others, IsGroup: i.IsGroup, HasSources: i.HasSources})
 	}
-	for _, t := range all.Central.Allergies {
-		topic := saleapi.AllergyTopic{Code: t.Code, NameTh: t.NameTh, Warnings: []saleapi.AllergyWarning{}, NotCoveredIngredientIds: t.NotCovered}
+	for _, t := range all.Central.Topics {
+		allergy := saleapi.AllergyTopic{Code: t.Code, NameTh: t.NameTh, Warnings: []saleapi.AllergyWarning{}, NotCoveredIngredientIds: t.NotCovered}
+		patient := saleapi.PatientTopic{Code: t.Code, NameTh: t.NameTh, Kind: saleapi.PatientTopicKind(t.Kind), Warnings: []saleapi.PatientWarning{}, NotCoveredIngredientIds: t.NotCovered}
 		for _, w := range t.Warnings {
-			one := saleapi.AllergyWarning{Code: w.Code, DrugsTh: w.Drugs, Severity: w.Severity, MessageTh: w.Message, AdviceTh: w.Advice, WarnsAgainst: []saleapi.WarnedIngredient{}}
+			against := []saleapi.WarnedIngredient{}
 			for _, a := range w.Against {
-				one.WarnsAgainst = append(one.WarnsAgainst, saleapi.WarnedIngredient{IngredientId: a.Ingredient, Areas: a.Areas, IsNamedInSource: a.IsNamed})
+				against = append(against, saleapi.WarnedIngredient{IngredientId: a.Ingredient, Areas: a.Areas, IsNamedInSource: a.IsNamed})
 			}
-			topic.Warnings = append(topic.Warnings, one)
+			allergy.Warnings = append(allergy.Warnings, saleapi.AllergyWarning{Code: w.Code, DrugsTh: w.Drugs, Severity: w.Severity, MessageTh: w.Message, AdviceTh: w.Advice, WarnsAgainst: against})
+			one := saleapi.PatientWarning{Code: w.Code, DrugsTh: w.Drugs, Severity: w.Severity, MessageTh: w.Message, AdviceTh: w.Advice, WarnsAgainst: against,
+				MinAgeMonths: w.MinAge, MaxAgeMonths: w.MaxAge, IsForFertile: w.IsForFertile}
+			if w.Trimesters != nil {
+				one.Trimesters = &w.Trimesters
+			}
+			patient.Warnings = append(patient.Warnings, one)
 		}
-		data.AllergyTopics = append(data.AllergyTopics, topic)
-	}
-	for _, c := range all.Central.Conditions {
-		kind := saleapi.ConditionDisease
-		if c.IsGene {
-			kind = saleapi.ConditionGene
+		if t.Kind == "allergy" {
+			data.AllergyTopics = append(data.AllergyTopics, allergy)
+			continue
 		}
-		data.Conditions = append(data.Conditions, saleapi.ConditionInSet{Code: c.Code, NameTh: c.NameTh, Kind: kind})
+		data.PatientTopics = append(data.PatientTopics, patient)
+		if kind := saleapi.ConditionInSetKind(t.Kind); kind.Valid() { // what somebody can say to have, and a test of genes
+			data.Conditions = append(data.Conditions, saleapi.ConditionInSet{Code: t.Code, NameTh: t.NameTh, Kind: kind})
+		}
 	}
 	for _, i := range all.Central.Interactions {
 		rule := saleapi.InteractionRule{Code: i.Code, Severity: i.Severity, EffectTh: i.Effect, ManagementTh: i.Management, Cases: []saleapi.InteractionCase{}}
