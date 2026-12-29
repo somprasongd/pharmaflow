@@ -980,9 +980,15 @@ type OwnerListItem struct {
 	DeviceId     int64  `json:"deviceId"`
 	DeviceName   string `json:"deviceName"`
 
+	// IsUnproven Somebody else sold it, and nothing proves that the one with staffId gave it
+	IsUnproven bool `json:"isUnproven"`
+
 	// Line Whose price somebody set, from 1. Null: the discount of the whole bill
 	Line *int32  `json:"line"`
 	No   *string `json:"no"`
+
+	// ReceivedAt When this server got the bill. It can be days after soldAt, by which the list goes
+	ReceivedAt time.Time `json:"receivedAt"`
 
 	// SellerId As the device said
 	SellerId *int64 `json:"sellerId"`
@@ -993,7 +999,7 @@ type OwnerListItem struct {
 	// SoldAt By the clock of the device
 	SoldAt *time.Time `json:"soldAt"`
 
-	// StaffId Who gave it, as the bill says. When that is not the seller nothing proves it
+	// StaffId Who gave it, as the bill says
 	StaffId *int64 `json:"staffId"`
 
 	// StaffName Null also when nobody with this number ever had a role in this shop
@@ -1015,7 +1021,7 @@ type OwnerListPage struct {
 	// Next The page after this one. Not there: this was the last. It means nothing by itself
 	Next *string `json:"next,omitempty"`
 
-	// People Everybody with a discount from from to to, on whatever page, the largest amount first
+	// People Everybody with a discount from from to to, on whatever page, the largest amount first. Somebody is there twice when some of it is unproven
 	People []OwnerListPerson `json:"people"`
 
 	// To The last day
@@ -1030,6 +1036,9 @@ type OwnerListPerson struct {
 
 	// IsAmountPartial Some of it is not known, so it is more than amountSatang
 	IsAmountPartial bool `json:"isAmountPartial"`
+
+	// IsUnproven All of this is what bills that others sold say of them. What they gave themselves is another one of people
+	IsUnproven bool `json:"isUnproven"`
 
 	// StaffId Null: the bills do not say who
 	StaffId *int64 `json:"staffId"`
@@ -1579,10 +1588,13 @@ type ListForOwnerParams struct {
 	// To As in listBills
 	To *string `form:"to,omitempty" json:"to,omitempty"`
 
-	// StaffId Only what this person did. people stays as it is
+	// StaffId Only what this person did, as the bills say. people stays as it is
 	StaffId *int64 `form:"staffId,omitempty" json:"staffId,omitempty"`
 
-	// Page next of the answer before, with the same staffId and with from and to of that answer
+	// SellerId Only of bills that this person sold, whomever they name. people stays as it is
+	SellerId *int64 `form:"sellerId,omitempty" json:"sellerId,omitempty"`
+
+	// Page next of the answer before, with the same staffId and sellerId and with from and to of that answer
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
@@ -2005,6 +2017,13 @@ func (siw *ServerInterfaceWrapper) ListForOwner(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "staffId", query, &params.StaffId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter staffId: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "sellerId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sellerId", query, &params.SellerId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter sellerId: %w", err).Error())
 	}
 
 	// ------------- Optional query parameter "page" -------------

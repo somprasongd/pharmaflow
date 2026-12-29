@@ -1686,13 +1686,13 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 }
 
 const listReviews = `-- name: ListReviews :many
-select r.id, r.sale_id, l.position, r.topic, r.staff_id, r.amount, s.bill_no, s.listed_at, s.sold_at, s.device_id, s.seller_id
+select r.id, r.sale_id, l.position, r.topic, r.staff_id, r.amount, s.bill_no, s.listed_at, s.sold_at, s.created_at, s.device_id, s.seller_id
 from sale.sale_review r join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id left join sale.sale_line l on l.shop_id = r.shop_id and l.id = r.line_id
 where r.shop_id = $1::bigint and s.listed_at >= $2::timestamptz and s.listed_at < $3::timestamptz
   and ($4::bigint is null or s.seller_id = $4::bigint)
-  and ($5::bigint is null or r.staff_id = $5::bigint)
-  and ($6::timestamptz is null or (s.listed_at, r.id) < ($6::timestamptz, $7::bigint))
-order by s.listed_at desc, r.id desc limit $8::integer
+  and ($5::bigint is null or r.staff_id = $5::bigint) and ($6::bigint is null or s.seller_id = $6::bigint)
+  and ($7::timestamptz is null or (s.listed_at, r.id) < ($7::timestamptz, $8::bigint))
+order by s.listed_at desc, r.id desc limit $9::integer
 `
 
 type ListReviewsParams struct {
@@ -1701,23 +1701,25 @@ type ListReviewsParams struct {
 	Until    pgtype.Timestamptz
 	OnlyOf   *int64
 	Staff    *int64
+	Seller   *int64
 	Before   pgtype.Timestamptz
 	BeforeID int64
 	Most     int32
 }
 
 type ListReviewsRow struct {
-	ID       int64
-	SaleID   int64
-	Position *int32
-	Topic    string
-	StaffID  *int64
-	Amount   *int64
-	BillNo   string
-	ListedAt pgtype.Timestamptz
-	SoldAt   pgtype.Timestamptz
-	DeviceID int64
-	SellerID *int64
+	ID        int64
+	SaleID    int64
+	Position  *int32
+	Topic     string
+	StaffID   *int64
+	Amount    *int64
+	BillNo    string
+	ListedAt  pgtype.Timestamptz
+	SoldAt    pgtype.Timestamptz
+	CreatedAt pgtype.Timestamptz
+	DeviceID  int64
+	SellerID  *int64
 }
 
 // One page of what the owner may look at, the newest bill first. Null: not asked. only_of: as in ListBills.
@@ -1728,6 +1730,7 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 		arg.Until,
 		arg.OnlyOf,
 		arg.Staff,
+		arg.Seller,
 		arg.Before,
 		arg.BeforeID,
 		arg.Most,
@@ -1749,6 +1752,7 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 			&i.BillNo,
 			&i.ListedAt,
 			&i.SoldAt,
+			&i.CreatedAt,
 			&i.DeviceID,
 			&i.SellerID,
 		); err != nil {
@@ -2695,11 +2699,11 @@ func (q *Queries) ShiftEventsKept(ctx context.Context, arg ShiftEventsKeptParams
 }
 
 const sumReviews = `-- name: SumReviews :many
-select r.staff_id, count(distinct r.sale_id) as bills, coalesce(sum(r.amount), 0)::bigint as amount, count(*) filter (where r.amount is null) as unknown
+select r.staff_id, (r.staff_id is not null and r.staff_id is distinct from s.seller_id)::boolean as unproven, count(distinct r.sale_id) as bills, coalesce(sum(r.amount), 0)::bigint as amount, count(*) filter (where r.amount is null) as unknown
 from sale.sale_review r join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
 where r.shop_id = $1::bigint and r.topic = $2::text and s.listed_at >= $3::timestamptz and s.listed_at < $4::timestamptz
   and ($5::bigint is null or s.seller_id = $5::bigint)
-group by r.staff_id order by 3 desc, 2 desc, 1
+group by 1, 2 order by 4 desc, 3 desc, 1, 2
 `
 
 type SumReviewsParams struct {
@@ -2711,13 +2715,14 @@ type SumReviewsParams struct {
 }
 
 type SumReviewsRow struct {
-	StaffID *int64
-	Bills   int64
-	Amount  int64
-	Unknown int64
+	StaffID  *int64
+	Unproven bool
+	Bills    int64
+	Amount   int64
+	Unknown  int64
 }
 
-// The same for each person, without the pages. amount: of what is known.
+// The same for each person, without the pages. amount: of what is known. unproven: the bills name them, and somebody else sold them.
 func (q *Queries) SumReviews(ctx context.Context, arg SumReviewsParams) ([]SumReviewsRow, error) {
 	rows, err := q.db.Query(ctx, sumReviews,
 		arg.Shop,
@@ -2735,6 +2740,7 @@ func (q *Queries) SumReviews(ctx context.Context, arg SumReviewsParams) ([]SumRe
 		var i SumReviewsRow
 		if err := rows.Scan(
 			&i.StaffID,
+			&i.Unproven,
 			&i.Bills,
 			&i.Amount,
 			&i.Unknown,

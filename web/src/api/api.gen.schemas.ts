@@ -586,6 +586,8 @@ export interface OwnerListItem {
      * @nullable
      */
   soldAt: string | null;
+  /** When this server got the bill. It can be days after soldAt, by which the list goes */
+  receivedAt: string;
   deviceId: number;
   deviceName: string;
   /**
@@ -594,7 +596,7 @@ export interface OwnerListItem {
      */
   line: number | null;
   /**
-     * Who gave it, as the bill says. When that is not the seller nothing proves it
+     * Who gave it, as the bill says
      * @nullable
      */
   staffId: number | null;
@@ -603,6 +605,8 @@ export interface OwnerListItem {
      * @nullable
      */
   staffName: string | null;
+  /** Somebody else sold it, and nothing proves that the one with staffId gave it */
+  isUnproven: boolean;
   /**
      * As the device said
      * @nullable
@@ -631,6 +635,8 @@ export interface OwnerListPerson {
      * @nullable
      */
   staffName: string | null;
+  /** All of this is what bills that others sold say of them. What they gave themselves is another one of people */
+  isUnproven: boolean;
   billCount: number;
   /**
      * All of it that is known. Null: none is
@@ -643,7 +649,7 @@ export interface OwnerListPerson {
 
 export interface OwnerListPage {
   items: OwnerListItem[];
-  /** Everybody with a discount from from to to, on whatever page, the largest amount first */
+  /** Everybody with a discount from from to to, on whatever page, the largest amount first. Somebody is there twice when some of it is unproven */
   people: OwnerListPerson[];
   /** The first day that was looked at, such as 2026-12-31 */
   from: string;
@@ -4572,10 +4578,12 @@ export type ListForOwnerParams = {
    * @maxLength 10
    */
   to?: string;
-  /** Only what this person did. people stays as it is */
+  /** Only what this person did, as the bills say. people stays as it is */
   staffId?: number;
+  /** Only of bills that this person sold, whomever they name. people stays as it is */
+  sellerId?: number;
   /**
-   * next of the answer before, with the same staffId and with from and to of that answer
+   * next of the answer before, with the same staffId and sellerId and with from and to of that answer
    * @maxLength 60
    */
   page?: string;

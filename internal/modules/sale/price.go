@@ -48,6 +48,11 @@ func (is atSale) limitOf(by int64) limit {
 	return limit{0, overCeiling}
 }
 
+// mayBeOver: by gave something that nobody can compare. Only who sold it and has no ceiling is surely not over one.
+func (is atSale) mayBeOver(b Bill, by int64) bool {
+	return !is.isApproved && (by == 0 || by != amount(b.Seller) || is.seller.why != "")
+}
+
 // pricedBill is what a bill costs, whatever the device said about that.
 type pricedBill struct {
 	lines []pricedLine
@@ -314,8 +319,8 @@ func toApprove(b Bill, lines []pricedLine, off, all int64, values []int64, is at
 	for i, l := range lines {
 		tell := func(by int64) { lines[i].over = append(lines[i].over, by) }
 		if l.less == nil {
-			if asks = append(asks, ask{i + 1, normalUnknown}); !is.isApproved {
-				tell(amount(b.Lines[i].OverrideBy))
+			if asks = append(asks, ask{i + 1, normalUnknown}); amount(l.share) > 0 && is.mayBeOver(b, discountBy) {
+				tell(discountBy) // whoever set the price: see ofCeilings
 			}
 			continue
 		}

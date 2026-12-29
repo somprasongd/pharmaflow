@@ -71,7 +71,7 @@ func lookAgain(ctx context.Context, tx *db.Tx, event pgtype.UUID, at time.Time, 
 	})
 	if failed != nil && err == nil {
 		log.Error(ctx, "a bill could not be compared", log.Err(failed))
-		return found{asks: []ask{{0, CheckFailed}}}, nil
+		return found{asks: []ask{{0, CheckFailed}}, given: ofSetPrices(b)}, nil
 	}
 	return all, err
 }
@@ -131,10 +131,20 @@ type given struct {
 	satang *int64 // less than normal. Nil: not known
 }
 
-func ofCeilings(b Bill, lines []pricedLine, isWhole bool) (all []given) {
+// ofSetPrices are all prices that somebody set in a bill that nobody could compare.
+func ofSetPrices(b Bill) (all []given) {
+	for i, l := range b.Lines {
+		if l.Override != nil {
+			all = append(all, given{i + 1, l.OverrideBy, nil})
+		}
+	}
+	return all
+}
+
+func ofCeilings(b Bill, lines []pricedLine, isWhole bool, is atSale) (all []given) {
 	off, isOver := new(int64), false
 	for i, l := range lines {
-		if by := b.Lines[i].OverrideBy; b.Lines[i].Override != nil && (l.less == nil || *l.less > 0) && slices.Contains(l.over, amount(by)) {
+		if by := b.Lines[i].OverrideBy; b.Lines[i].Override != nil && (l.normal.Total == nil && is.mayBeOver(b, amount(by)) || amount(l.less) > 0 && slices.Contains(l.over, amount(by))) {
 			all = append(all, given{i + 1, by, l.less})
 		}
 		*off += amount(l.share)
@@ -315,7 +325,7 @@ func ofPrices(b Bill, then org.Then, people map[int64]org.Was, isApproved bool, 
 			made.add(0, *out.total, 0)
 		}
 	}
-	return all, made, ofCeilings(b, lines, out.total != nil)
+	return all, made, ofCeilings(b, lines, out.total != nil, is)
 }
 
 // ofShopOnly: it is not about the product, but about whether this shop sells it.

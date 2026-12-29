@@ -145,7 +145,7 @@ func TestBillThatIsNotWhatItCosts(t *testing.T) {
 		{"BIL-01/S27 a discount for a drug", off(sold(pieces(1, 1)), 100, 100), "0:discount_too_large "},
 		{"BIL-01/S28 no price then", with(sold(box()), at("2026-10-02T10:00:00+07:00")), "1:no_price 0:no_total "},
 		{"BIL-01/S28 a unit of another product does not count", sold(soaps(2, 1000), stranger, factor), "2:unit_other 3:unit_other 0:no_total "},
-		{"BIL-01/S28 nobody knows when", with(sold(set(soaps(1, 1000), 1)), at("x")), "0:sold_at_wrong "},
+		{"BIL-01/S28 nobody knows when", with(sold(set(soaps(1, 1000), 1)), at("x")), "0:sold_at_wrong owner:1:1:? "},
 		{"BIL-01/S29 older rules", with(sold(box()), func(b *Bill) { b.RulesVersion-- }), "0:rules_other "},
 		{"BIL-01/S29 newer rules, and other amounts", with(sold(soaps(1, 900)), func(b *Bill) { b.RulesVersion++ }), "0:rules_other 1:amount_by_rules 0:amount_by_rules "},
 		{"BIL-01/S30 an owner", sold(set(soaps(1, 1000), 1)), ""},
@@ -239,6 +239,7 @@ func TestCompareThatFails(t *testing.T) {
 	b := bill(1, set(soaps(1, 1000), 900))
 	equal(t, "BIL-01/S33", s.send(t, 1, event(1), "1", body(b)), `{"result":"recorded","billId":1,"checks":1}`)
 	equal(t, "BIL-01/S33 the reasons and the stock", s.rows(t, "select why from sale.sale_check order by id")+"|"+s.rows(t, left), "check_failed|1 4")
+	equal(t, "BIL-01/S33 BIL-01/S214 the price that somebody set", s.rows(t, fmt.Sprintf(listed, 1)), "owner:1:1:? ")
 	if _, err := look(t.Context(), nil, pgtype.UUID{}, time.Now(), b, nil, nil, nil); err == nil {
 		t.Error("BIL-01/S33 a mistake of the program ends it")
 	}
