@@ -588,25 +588,26 @@ test('OFF-01/S374 the set to sell with does not wait for labels that do not come
   }
   expect(labels).toHaveBeenCalledTimes(2)
 })
+/** Product 3 with a choice of the shop, and the others as they were. */
 const chose = (mark: string) => (id: number, key: string | null | undefined) => (id === 3 ? `${key}.${mark}` : key)
+const goodsAfter = (mark: string) => ({ products: file.set.products.map((p) => ({ ...p, labelKey: chose(mark)(p.id, p.labelKey) })) })
+const labelsAfter = (mark: string, more = {}) => labelsHere({ products: labelsHere().products!.map((p) => ({ ...p, labelKey: chose(mark)(p.id, p.labelKey), ...(p.id === 3 && { chosen: [{ code: 'LBL-90001', audience: 'any', symptom: null, version: 1 }] }) })), ...more })
 test('OFF-01/S374 OFF-01/S386 a pharmacist chose a label and then the labels do not come: those of before are still there for both products, and it asks until they come', async () => {
-  const goodsOf = (mark: string) => ({ products: file.set.products.map((p) => ({ ...p, labelKey: chose(mark)(p.id, p.labelKey) })) })
-  const labelsOf = (mark: string, more = {}) => labelsHere({ products: labelsHere().products!.map((p) => ({ ...p, labelKey: chose(mark)(p.id, p.labelKey), ...(p.id === 3 && { chosen: [{ code: 'LBL-90001', audience: 'any', symptom: null, version: 1 }] }) })), ...more })
   drugs.mockImplementation(gives())
-  server.mockImplementation(async () => answer(sent(5, goodsOf('a'))))
-  labels.mockImplementation(async () => answer(labelsOf('a')))
+  server.mockImplementation(async () => answer(sent(5, goodsAfter('a'))))
+  labels.mockImplementation(async () => answer(labelsAfter('a')))
   const its = tab()
   await seeLabels(its, 1, saved)
   const both = async () => (await Promise.all([labelOf(its), labelOf(its, 2)])).map((here) => (here.is === 'known' ? [here.labels.map(({ code }) => code), here.chosen?.length ?? 0] : here.because))
   expect(await both()).toEqual([[['LBL-90001'], 1], [['LBL-90001'], 0]])
   labels.mockImplementation(down)
   for (const n of [1, 2]) {
-    await nextRound(its, 5 + n, goodsOf('b'))
+    await nextRound(its, 5 + n, goodsAfter('b'))
     await seeLabels(its, 1 + n, { is: 'no_answer' })
     expect(await both()).toEqual([[['LBL-90001'], 0], [['LBL-90001'], 0]])
   }
-  labels.mockImplementation(async () => answer(labelsOf('b', { texts: null, productsVersion: 'p2' })))
-  await nextRound(its, 8, goodsOf('b'))
+  labels.mockImplementation(async () => answer(labelsAfter('b', { texts: null, productsVersion: 'p2' })))
+  await nextRound(its, 8, goodsAfter('b'))
   await seeLabels(its, 4, saved)
   expect(await both()).toEqual([[['LBL-90001'], 1], [['LBL-90001'], 0]])
 })
