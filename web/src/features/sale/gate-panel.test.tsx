@@ -527,7 +527,7 @@ test('POS-02/S98 one button says that a warning was seen, and what may be folded
   expect([!!button('รับทราบและรับเงิน 100.00'), !!button('ไปรับเงิน 100.00')]).toEqual([true, false])
 })
 
-test.each([['with', {}, []], ['without', { drugs: null, codes: null }, ['no_drug_data']]])('POS-07/S24 what stops a drug is said as for anything else, and all of it, %s data of drugs', async (_, more, noData) => {
+test.each([['with', {}, []], ['without', { drugs: null, codes: null }, ['no_drug_data']]])('POS-07/S24 POS-02/S137 POS-02/S138 what stops a drug is said as for anything else, and all of it, %s data of drugs', async (_, more, noData) => {
   const around = shopWith({ person: 1, ...more })
   const plain = setPrice(cartOf(around, [[2, 3], [1, 1]]), around, 2, { price: 20_000 }).cart
   const result = checkCart(plain, around)
