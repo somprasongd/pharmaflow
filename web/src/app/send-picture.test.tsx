@@ -182,6 +182,13 @@ test('PRD-01/S142 a receipt says at the button which product has no picture yet,
   expect(says()).toEqual([false, false, true])
 })
 
+test('PRD-01/S146 a receipt shows no picture of a product that has one, as nobody may have looked at it since the name changed', async () => {
+  await openDraft()
+  await shows(() => expect(says()).toEqual([false, true, true]))
+  await act(settled)
+  expect([document.querySelectorAll('canvas').length, asked.filter((path) => path.startsWith('/api/files/'))]).toEqual([0, []])
+})
+
 test('PRD-01/S145 a receipt does not say that there is no picture yet of one that was taken, nor while nobody knows what became of what was sent', async () => {
   mine = [mineOf(2, 101, { outcome: 'taken', endedAt: '2026-12-28T04:00:00Z' })]
   let come!: () => void
