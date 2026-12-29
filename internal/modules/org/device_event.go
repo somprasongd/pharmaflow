@@ -35,7 +35,13 @@ const (
 	PINWaiting PINResult = "waiting" // not looked at yet
 )
 
-const screenLocked = "lock"
+const (
+	screenLocked = "lock"
+	screenOpened = "opened" // with the server, which looked at the PIN then
+)
+
+// aroundUnlock is how far the clock of a device may be from the one of the server when it tells of an unlock.
+const aroundUnlock = 5 * time.Minute
 
 // deviceEvent is DeviceEvents.events in openapi.yaml, which says what each field is.
 type deviceEvent struct {
@@ -62,8 +68,8 @@ func (e deviceEvent) whole() bool {
 	if !uuidForm.MatchString(e.EventID) || e.Series != nil && !seriesForm.MatchString(*e.Series) || e.Seq < 1 || e.Seq > mostSeq || e.At.IsZero() {
 		return false
 	}
-	if e.Kind == screenLocked {
-		return e.StaffID == 0 && e.KeyID == "" && e.SealedPIN == nil && e.ContentHash == nil
+	if e.Kind == screenLocked || e.Kind == screenOpened {
+		return (e.StaffID > 0) == (e.Kind == screenOpened) && e.StaffID >= 0 && e.KeyID == "" && e.SealedPIN == nil && e.ContentHash == nil
 	}
 	isApproval := e.Kind == string(SealApprove)
 	return (isApproval || e.Kind == string(SealUnlock)) && isApproval == (e.ContentHash != nil) && e.sealedFor(0).whole() &&
@@ -79,7 +85,7 @@ func (e deviceEvent) sealedFor(device int64) SealedFor {
 	return f
 }
 
-// takeEvents keeps what a device did with its screen without a server, and what people approved on it, and says for each what became of it. Each has its own transaction,
+// takeEvents keeps what a device did with its screen, and what people approved on it, and says for each what became of it. Each has its own transaction,
 // so one that fails takes nothing from the others. Of at only the shop and the device count: nobody has to stand there.
 func (s *Service) takeEvents(ctx context.Context, at Session, texts []string) ([]orgapi.DeviceEventResult, error) {
 	all := []orgapi.DeviceEventResult{}
@@ -141,7 +147,13 @@ func (s *Service) takeEvent(ctx context.Context, at Session, text string) (out o
 		case !db.NoRow(err):
 			return err
 		}
-		if e.Kind != screenLocked {
+		switch e.Kind {
+		case screenLocked:
+		case screenOpened:
+			if err := findUnlock(ctx, q, who.Device, &row); err != nil {
+				return err
+			}
+		default:
 			if err := s.checkEvent(ctx, tx, e, &row); err != nil {
 				return err
 			}
@@ -150,6 +162,20 @@ func (s *Service) takeEvent(ctx context.Context, at Session, text string) (out o
 		return q.AddEvent(ctx, row)
 	})
 	return out, err
+}
+
+// findUnlock looks for the unlock that an event tells of. Nobody believes the device without one, and it does not hear that.
+func findUnlock(ctx context.Context, q *orgdb.Queries, device int64, row *orgdb.AddEventParams) error {
+	at := func(d time.Duration) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: row.At.Time.Add(d), Valid: true}
+	}
+	id, err := q.UnlockToTell(ctx, orgdb.UnlockToTellParams{Device: device, Staff: row.Staff, At: at(0), Since: at(-aroundUnlock), Until: at(aroundUnlock)})
+	if db.NoRow(err) {
+		row.Result = string(PINUnknown)
+		return nil
+	}
+	row.Result, row.Unlock = string(PINRight), &id
+	return err
 }
 
 // checkEvent looks at the PIN of an unlock or an approval, or lets it wait while its person is paused. Whoever does not work here has no PIN here, and no
@@ -218,7 +244,7 @@ func heard(kind string, is PINResult, inPause bool) orgapi.DeviceEventResult {
 	switch {
 	case inPause:
 		return orgapi.Later
-	case kind == screenLocked || is == PINRight:
+	case kind == screenLocked || kind == screenOpened || is == PINRight:
 		return orgapi.Ok
 	case is == PINUnknown:
 		return orgapi.CannotCheck
@@ -295,20 +321,21 @@ func (s *Service) checkWaiting(ctx context.Context, one orgdb.PinsWaitingRow) (i
 	return isPaused, err
 }
 
-// OfflineScreen is what a device last did with its screen without a server.
-type OfflineScreen struct {
+// Screen is what a device last did with its screen, as it numbered that.
+type Screen struct {
 	Event    string
 	Seq      int64 // its number in the series that was asked for
 	IsLocked bool
-	Staff    int64     // who unlocked it, as the device said. 0 when it is locked
+	Staff    int64     // who unlocked it, as the device said. 0 when it is locked, or when the device told of an unlock that the server does not know
 	At       time.Time // by the clock of the device
 	PIN      PINResult // "" when it is locked
+	Unlock   int64     // the one with the server that it is. 0: another kind
 	InPause  bool      // the PIN came while this person was paused, so what was done with it is for people to look at, even when it is right
 }
 
 // ScreenBefore is what a device last did with its screen before the thing that has this device_seq in this series. False: nothing that the
 // server has. Never tell a device what PIN is: heard says what it may know.
-func ScreenBefore(ctx context.Context, r db.Reader, device int64, series *string, seq int64) (last OfflineScreen, ok bool, err error) {
+func ScreenBefore(ctx context.Context, r db.Reader, device int64, series *string, seq int64) (last Screen, ok bool, err error) {
 	e, err := orgdb.New(r).ScreenBefore(ctx, orgdb.ScreenBeforeParams{Device: device, Series: series, Seq: seq})
 	if db.NoRow(err) {
 		return last, false, nil
@@ -316,8 +343,11 @@ func ScreenBefore(ctx context.Context, r db.Reader, device int64, series *string
 	return screenOf(e), err == nil, err
 }
 
-func screenOf(e orgdb.ScreenBeforeRow) OfflineScreen {
-	return OfflineScreen{e.Event, e.DeviceSeq, e.Kind == screenLocked, e.Staff, e.HappenedAt.Time, PINResult(e.Result), e.InPause}
+func screenOf(e orgdb.ScreenBeforeRow) Screen {
+	if e.Kind == screenOpened && e.Unlock == 0 {
+		e.Staff = 0
+	}
+	return Screen{e.Event, e.DeviceSeq, e.Kind == screenLocked, e.Staff, e.HappenedAt.Time, PINResult(e.Result), e.Unlock, e.InPause}
 }
 
 // Approval is that somebody entered a PIN to approve something. It does not say that a bill is approved: for that ContentHash has to be the
@@ -326,7 +356,7 @@ type Approval struct {
 	Staff       int64     // as the device said
 	At          time.Time // by the clock of the device
 	PIN         PINResult // PINWaiting: not known yet
-	InPause     bool      // as in OfflineScreen
+	InPause     bool      // as in Screen
 	ContentHash []byte    // SHA-256 of the bytes that were approved. The PIN is right only for these
 }
 

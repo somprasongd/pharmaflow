@@ -65,9 +65,9 @@ func (q *Queries) AddDevice(ctx context.Context, arg AddDeviceParams) (int64, er
 }
 
 const addEvent = `-- name: AddEvent :exec
-insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at, approved_hash)
+insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at, approved_hash, staff_unlock_id)
 values ($1::text::uuid, $2, $3, $4, $5, nullif($6::bigint, 0), $7, nullif($8::text, ''),
-  $9, $10::text::uuid, $11, case when $8::text not in ('', 'waiting') then clock_timestamp() end, $12)
+  $9, $10::text::uuid, $11, case when $8::text not in ('', 'waiting') then clock_timestamp() end, $12, $13)
 `
 
 type AddEventParams struct {
@@ -83,6 +83,7 @@ type AddEventParams struct {
 	Key      *string
 	Sealed   []byte
 	Approved []byte
+	Unlock   *int64
 }
 
 func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
@@ -99,6 +100,7 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
 		arg.Key,
 		arg.Sealed,
 		arg.Approved,
+		arg.Unlock,
 	)
 	return err
 }
@@ -2407,9 +2409,9 @@ func (q *Queries) SaveStaff(ctx context.Context, arg SaveStaffParams) error {
 }
 
 const screenBefore = `-- name: ScreenBefore :one
-select e.event_id::text as event, e.device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
+select e.event_id::text as event, e.device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause, coalesce(e.staff_unlock_id, 0)::bigint as unlock from org.device_event e
 where e.shop_id = org.shop() and e.device_id = $1 and coalesce(e.series, '') = coalesce($2::text, '') and e.device_seq < $3
-  and e.kind in ('unlock', 'lock')
+  and e.kind in ('unlock', 'lock', 'opened')
 order by e.device_seq desc limit 1
 `
 
@@ -2427,6 +2429,7 @@ type ScreenBeforeRow struct {
 	HappenedAt pgtype.Timestamptz
 	Result     string
 	InPause    bool
+	Unlock     int64
 }
 
 // Not an approval: whoever approves may be somebody else than who uses the device.
@@ -2441,13 +2444,14 @@ func (q *Queries) ScreenBefore(ctx context.Context, arg ScreenBeforeParams) (Scr
 		&i.HappenedAt,
 		&i.Result,
 		&i.InPause,
+		&i.Unlock,
 	)
 	return i, err
 }
 
 const screenByTime = `-- name: ScreenByTime :one
-select e.event_id::text as event, 0::bigint as device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
-where e.shop_id = org.shop() and e.device_id = $1 and e.happened_at <= $2 and e.kind in ('unlock', 'lock')
+select e.event_id::text as event, 0::bigint as device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause, coalesce(e.staff_unlock_id, 0)::bigint as unlock from org.device_event e
+where e.shop_id = org.shop() and e.device_id = $1 and e.happened_at <= $2 and e.kind in ('unlock', 'lock', 'opened')
   and ($3::bigint = 0 or coalesce(e.series, '') <> coalesce($4::text, ''))
 order by e.happened_at desc, e.device_seq desc limit 1
 `
@@ -2467,6 +2471,7 @@ type ScreenByTimeRow struct {
 	HappenedAt pgtype.Timestamptz
 	Result     string
 	InPause    bool
+	Unlock     int64
 }
 
 // The same by the clock of the device, of its other series: for the first things of a new one. What this series has comes after seq then. Without a seq: of any.
@@ -2486,6 +2491,7 @@ func (q *Queries) ScreenByTime(ctx context.Context, arg ScreenByTimeParams) (Scr
 		&i.HappenedAt,
 		&i.Result,
 		&i.InPause,
+		&i.Unlock,
 	)
 	return i, err
 }
@@ -2632,18 +2638,47 @@ func (q *Queries) Unlock(ctx context.Context, arg UnlockParams) error {
 	return err
 }
 
+const unlockToTell = `-- name: UnlockToTell :one
+select u.id from org.staff_unlock u where u.shop_id = org.shop() and u.device_id = $1 and u.staff_id = $2 and u.unlocked_at between $3 and $4
+  and not exists (select from org.device_event e where e.shop_id = u.shop_id and e.staff_unlock_id = u.id)
+order by abs(extract(epoch from u.unlocked_at - $5::timestamptz)), u.id limit 1
+`
+
+type UnlockToTellParams struct {
+	Device int64
+	Staff  int64
+	Since  pgtype.Timestamptz
+	Until  pgtype.Timestamptz
+	At     pgtype.Timestamptz
+}
+
+// The unlock with the server that an event of this person tells of: the nearest one of which no event told yet. After LockDeviceEvents.
+func (q *Queries) UnlockToTell(ctx context.Context, arg UnlockToTellParams) (int64, error) {
+	row := q.db.QueryRow(ctx, unlockToTell,
+		arg.Device,
+		arg.Staff,
+		arg.Since,
+		arg.Until,
+		arg.At,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const unlocksAround = `-- name: UnlocksAround :many
-(select u.id, u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text as why from org.staff_unlock u
-  where u.shop_id = org.shop() and u.device_id = $1 and u.unlocked_at <= $2 order by u.unlocked_at desc, u.id desc limit 1)
-union all select u.id, u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text from org.staff_unlock u
-  where u.shop_id = org.shop() and u.device_id = $1 and u.unlocked_at > $2 and u.unlocked_at <= $3
-order by unlocked_at, id
+select u.id, u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text as why, coalesce(e.device_seq, 0)::bigint as seq from (
+  (select shop_id, id, device_id, session_id, staff_id, unlocked_at, active_at, locked_at, locked_why from org.staff_unlock b where b.shop_id = org.shop() and b.device_id = $1 and b.unlocked_at <= $2 order by b.unlocked_at desc, b.id desc limit 1)
+  union all select shop_id, id, device_id, session_id, staff_id, unlocked_at, active_at, locked_at, locked_why from org.staff_unlock a where a.shop_id = org.shop() and a.device_id = $1 and a.unlocked_at > $2 and a.unlocked_at <= $3) u
+left join org.device_event e on e.shop_id = u.shop_id and e.staff_unlock_id = u.id and e.series = $4::text
+order by u.unlocked_at, u.id
 `
 
 type UnlocksAroundParams struct {
 	Device int64
 	Since  pgtype.Timestamptz
 	Until  pgtype.Timestamptz
+	Series *string
 }
 
 type UnlocksAroundRow struct {
@@ -2652,11 +2687,18 @@ type UnlocksAroundRow struct {
 	UnlockedAt pgtype.Timestamptz
 	LockedAt   pgtype.Timestamptz
 	Why        string
+	Seq        int64
 }
 
 // Who unlocked the device with the server: the last one until since, and all after it until the end. Two parts, so that each finds its rows in the index.
+// seq: the number that the device gave to it in this series. 0: none that came.
 func (q *Queries) UnlocksAround(ctx context.Context, arg UnlocksAroundParams) ([]UnlocksAroundRow, error) {
-	rows, err := q.db.Query(ctx, unlocksAround, arg.Device, arg.Since, arg.Until)
+	rows, err := q.db.Query(ctx, unlocksAround,
+		arg.Device,
+		arg.Since,
+		arg.Until,
+		arg.Series,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2670,6 +2712,7 @@ func (q *Queries) UnlocksAround(ctx context.Context, arg UnlocksAroundParams) ([
 			&i.UnlockedAt,
 			&i.LockedAt,
 			&i.Why,
+			&i.Seq,
 		); err != nil {
 			return nil, err
 		}
@@ -2714,7 +2757,7 @@ const whoUsedDevice = `-- name: WhoUsedDevice :many
 select s.id, s.name from org.staff s where s.active and (exists (select from org.pin_attempt a
   where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = $1 and a.result = 'right')
   or exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id) and (
-    exists (select from org.device_event e where e.shop_id = org.shop() and e.device_id = $1 and e.staff_id = s.id and (e.in_pause or e.result = 'unknown'))
+    exists (select from org.device_event e where e.shop_id = org.shop() and e.device_id = $1 and e.staff_id = s.id and e.kind <> 'opened' and (e.in_pause or e.result = 'unknown'))
     or exists (select from org.device_event_other o where o.shop_id = org.shop() and o.device_id = $1 and o.staff_id = s.id)))
 order by s.name, s.id
 `
@@ -2726,7 +2769,7 @@ type WhoUsedDeviceRow struct {
 
 // Whose right PIN was typed there, or may have been, while it had no server. Also who left the shop: the PIN is the same in every shop.
 // org.pin_attempt has every right one, also those of org.device_event, but not of a pause. Of a pause everybody is here, right or not,
-// or this would tell which guess was right. A device says any staff_id: only people who are or were in this shop, as in ListStaff.
+// or this would tell which guess was right. A device says any staff_id: only people who are or were in this shop, as in ListStaff. Nobody typed a PIN for one that is opened.
 func (q *Queries) WhoUsedDevice(ctx context.Context, device int64) ([]WhoUsedDeviceRow, error) {
 	rows, err := q.db.Query(ctx, whoUsedDevice, device)
 	if err != nil {

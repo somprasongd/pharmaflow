@@ -240,6 +240,17 @@ test('OFF-01/S230 a lock is kept in its place, and one that cannot be kept says 
   page.db.close()
   expect(await page.noteLock()).toBe(false)
 })
+test('OFF-01/S307 OFF-01/S310 an unlock with the server is kept in its place without a PIN, and not once the screen was locked or when nothing can be kept', async () => {
+  const page = await ready()
+  await page.noteLock()
+  expect([await page.noteOpened(2, () => true), await page.noteOpened(1, () => false)]).toEqual([true, false])
+  expect((await page.events())[1]).toEqual({ eventId: expect.any(String) as string, series: 'A', seq: 2, at: expect.any(String) as string, kind: 'opened', staffId: 2 })
+  expect(await page.rows('events')).toHaveLength(2)
+  await page.db.table('series').where('key').notEqual('store').delete()
+  expect(await page.noteOpened(2, () => true)).toBe(false)
+  page.db.close()
+  expect(await page.noteOpened(2, () => true)).toBe(false)
+})
 test('OFF-01/S231 the PIN is nowhere but in the seal, and the seal only in the event', async () => {
   const says = (['log', 'info', 'warn', 'error', 'debug'] as const).map((how) => vi.spyOn(console, how))
   const page = await ready()

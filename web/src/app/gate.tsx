@@ -44,6 +44,8 @@ const isLocking = ({ at }: At) => at === 'locking' || at === 'lock-failed'
 const resendEvery = 10_000
 /** So long the server has to take a lock before this device goes on without it. */
 const soon = 2_000
+/** So long an unlock may take to be kept here before the screen opens without that. */
+const toNote = 1_000
 /** How often an open page asks what changed on other devices: the lock time, the colours, the rights. A locked one asks whether it is still a
  *  device of the shop. Asking is no use of the device: it keeps nobody signed in. */
 const askEvery = 30_000
@@ -91,8 +93,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   const [told, setTold] = useState<{ name: string; why: Why }>()
   const asked = useRef(0)
   const sending = useRef<Promise<void>>(undefined)
-  /** A lock that this device has to note, unless the server takes it. */
-  const isToNote = useRef(false)
+  /** What this device keeps of its screen now. What comes after that waits, as the order counts. */
+  const noting = useRef<Promise<unknown>>(undefined)
   /** A PIN that the server looks at while its person sells. A lock that comes before its answer would lock nothing. */
   const pinning = useRef<Promise<unknown>>(undefined)
   /** This tab has a lock to send, also when the browser keeps nothing. */
@@ -141,12 +143,6 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   }, [ask, change])
   const holding = useMemo(() => ({ hold, tellLost: (isRevokeLost: boolean) => change((now) => ({ ...now, isRevokeLost })) }), [hold, change])
 
-  const note = useCallback(async () => {
-    if (!isToNote.current) return
-    isToNote.current = false
-    await store.noteLock()
-  }, [store])
-
   /** The server ends an unlock only when a request reaches it, so the page always sends this when it locks. */
   const sendLock = useCallback(() => (sending.current ??= (async () => {
     await pinning.current
@@ -154,9 +150,6 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     sending.current = undefined
     // 401: it was locked or signed out already. The list of names finds out which.
     const isLocked = status === 204 || status === 401
-    if (status === 204) isToNote.current = false
-    // Also when the server had locked before: it does not know that somebody locked the screen.
-    else void note()
     if (isLocked) {
       isMine.current = false
       write(owed, null)
@@ -166,7 +159,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
       asked.current++
     }
     change((now) => ({ ...(isLocking(now) ? go(now, { at: isLocked ? 'who' : 'lock-failed' }) : now), isAway: !isLocked }))
-  })()), [change, note])
+  })()), [change])
 
   /** Another text each time, or the other tabs would not hear of it. */
   const owe = useCallback(() => {
@@ -176,13 +169,12 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   }, [sendLock])
   const startLock = useCallback((isPinLost?: boolean) => {
     const { current: was } = latest
-    if (was.at === 'open') isToNote.current = true // one from before may still wait for the server
-    // The server never knew of this one.
-    if (was.at === 'open' && was.isOwn) void note()
+    // Also when the server takes the lock: only this says which bills came before it.
+    if (was.at === 'open') noting.current = store.noteLock()
     // While it is away there is nothing to wait for.
     change((now) => go(now, { at: now.isAway ? 'lock-failed' : 'locking' }, isPinLost))
     owe()
-  }, [change, note, owe])
+  }, [change, owe, store])
   const lock = () => startLock()
   /** The server has somebody, or may, who is not to get the screen. */
   function keepLocked() {
@@ -195,7 +187,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
 
   /** This device looks at the PIN by itself. */
   const unlock = useCallback(async (staffId: number, pin: string) => {
-    await note() // it happened before
+    await noting.current // it happened before
     const tried = await store.unlock(staffId, pin)
     if (tried.is !== 'open' || !isList(latest.current)) return tried
     const [till, { current: was }] = [await store.till(), latest]
@@ -205,7 +197,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     // The server may still have somebody else, or this very person when only its answer was lost.
     owe()
     return tried
-  }, [change, note, owe, store])
+  }, [change, owe, store])
   /** The server may have unlocked for a PIN whose answer never came. */
   const onLost = useCallback(async (staff: number) => {
     write(unsure, `${staff}`, 'sessionStorage')
@@ -239,10 +231,20 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     return answer ?? { status: 503, data: undefined }
   }
 
-  function onChange(unlocked?: number) {
+  /** Before the screen opens, or a bill could come before the unlock that it needs. One that takes too long, or after which it was locked, is not kept. */
+  async function noteOpened(staffId: number) {
+    let isLate = false
+    const late = new Promise((done) => setTimeout(() => { isLate = true; done(undefined) }, toNote))
+    const its = noting.current = Promise.resolve(noting.current).then(() => store.noteOpened(staffId, () => !isLate && !isMine.current && !read(owed) && !isLocking(latest.current)))
+    await Promise.race([its, late])
+  }
+  async function onChange(unlocked?: number) {
     setTold(undefined)
-    if (unlocked !== undefined) void unlockedOnline(unlocked)
     write(unsure, null, 'sessionStorage')
+    if (unlocked !== undefined) {
+      void unlockedOnline(unlocked)
+      await noteOpened(unlocked)
+    }
     write(changed, `${Date.now()}`)
     return askAgain()
   }

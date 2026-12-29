@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
+import { Dexie } from 'dexie'
 import { IDBFactory } from 'fake-indexeddb'
 import { act, StrictMode } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
@@ -182,7 +183,7 @@ test('OFF-01/S249 a lock that is tried once more before the first one ended is o
   await pass(20_000)
   expect(server.events).toHaveLength(1)
 })
-test.each([['had locked before', 401, 1], ['answers with an error', 500, 1], ['takes it', 204, 0]])('OFF-01/S301 a lock that gets to a server that %s (%i) is kept %i times and sent', async (_, status, times) => {
+test.each([['had locked before', 401, 1], ['answers with an error', 500, 1], ['takes it', 204, 1]])('OFF-01/S301 OFF-01/S309 a lock that gets to a server that %s (%i) is kept %i times and sent', async (_, status, times) => {
   await online()
   const { fetch: real } = globalThis
   // Just before, or the page would hear of it first.
@@ -193,6 +194,51 @@ test.each([['had locked before', 401, 1], ['answers with an error', 500, 1], ['t
   await pass(20_000)
   await act(settled)
   expect([server.events.length, await db().table('events').count()]).toEqual([times, 0])
+})
+const told = () => server.events.map(({ kind, staffId }) => [kind, staffId])
+const heard = (...all: [string, number?][]) => shows(async () => { await pass(100); expect(told()).toEqual(all.map(([kind, id]) => [kind, id])) })
+test('OFF-01/S307 OFF-01/S309 who unlocks with the server is kept after the lock and before their first bill, without a PIN', async () => {
+  await online()
+  await lock()
+  await isList(1, 2, 3)
+  await choose(2, wrong)
+  await see('PIN ไม่ถูกต้อง')
+  await enter()
+  await sells()
+  await scan(code)
+  for (const key of ['F4', 'Enter']) await press(key)
+  await see('เริ่มบิลใหม่')
+  await heard(['lock'], ['opened', 2])
+  const all = server.events as unknown as { seq: number }[]
+  // The shift that opens by itself has the third place.
+  expect([all.map(({ seq }) => seq), (await db().table<KeptBill>('bills').toArray()).map(({ seq }) => seq), Object.keys(all[1]!).toSorted()]).toEqual([[1, 2], [4], ['at', 'eventId', 'kind', 'seq', 'series', 'staffId']])
+})
+test('OFF-01/S307 so is who enters the PIN on a page that needs the server', async () => {
+  await offline()
+  await act(async () => navigate('/tasks'))
+  await net(true)
+  await see('ใส่ PIN เพื่อเปิดหน้านี้')
+  await enter()
+  await heard(['lock'], ['unlock', 2], ['opened', 2])
+})
+test('OFF-01/S310 the screen opens for who unlocked with the server also when this browser cannot keep it, and nothing is kept after that', async () => {
+  await online()
+  await lock()
+  await heard(['lock'])
+  let free!: () => void
+  const busy = new Promise<void>((done) => { free = done })
+  const its = db()
+  const holds = its.transaction('rw', 'events', () => Dexie.waitFor(busy))
+  await push(names[2]!)
+  await enter()
+  expect(document.querySelector(`[aria-label="บัญชีของ ${names[2]!}"]`)).toBeNull()
+  await pass(1_000)
+  await shows(() => { button(`บัญชีของ ${names[2]!}`) })
+  free()
+  await holds
+  await act(settled)
+  await pass(20_000)
+  expect([told(), await its.table('events').count()]).toEqual([[['lock', undefined]], 0])
 })
 test('OFF-01/S249 a server that says nothing at all holds nobody up', async () => {
   await online()
@@ -274,7 +320,7 @@ test('OFF-01/S268 money that was typed before the screen was locked without the 
   await see(words)
   expect(text()).toContain('พร้อมเพย์ 45.00')
 })
-test.each([['right', pin, [['lock', undefined], ['unlock', 2], ['unlock', 2]]], ['wrong', wrong, [['lock', undefined], ['unlock', 2]]]])('OFF-01/S302 when no answer comes to a PIN that is %s, whoever sells goes on, and only one that this device takes is kept as a new unlock', async (_, typed, kept) => {
+test.each([['right', pin, [['lock', undefined], ['unlock', 2], ['unlock', 2]]], ['wrong', wrong, [['lock', undefined], ['unlock', 2]]]])('OFF-01/S302 OFF-01/S308 when no answer comes to a PIN that is %s, whoever sells goes on, and only one that this device takes is kept as a new unlock', async (_, typed, kept) => {
   await offline()
   await net(true)
   await act(async () => navigate('/tasks'))

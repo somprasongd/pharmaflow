@@ -35,6 +35,7 @@ func (d *day) begin(t *testing.T) {
 
 // does takes one step after another, each an hour after the one before, or as many minutes as it has before a colon, and gives the reason of
 // each bill about who sold it. With the server: on3 (3 unlocks), and locked, idle, changed and signed_out. Without: off3/right (the PIN, and /paused), and lock.
+// opened3 is that the device tells of the last unlock of 3 of which it told nothing (/unknown: that none was found), in3 is on3 with that, and shut is locked and lock.
 // b3 is a bill by 3, shift something of a shift, gap a number of which nothing came, broken one of what nobody could read, and series another series.
 func (d *day) does(t *testing.T, steps string) string {
 	t.Helper()
@@ -55,6 +56,16 @@ func (d *day) does(t *testing.T, steps string) string {
 		case strings.HasPrefix(step, "off"):
 			who, pin, _ := strings.Cut(strings.TrimPrefix(step, "off"), "/")
 			d.screen(t, "unlock", at, who, pin)
+		case strings.HasPrefix(step, "opened"):
+			who, _, isUnknown := strings.Cut(strings.TrimPrefix(step, "opened"), "/")
+			d.seq++
+			d.run(t, fmt.Sprintf(`insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, staff_unlock_id)
+				select 1, 1, gen_random_uuid(), '%s', %d, 'opened', '%s', %[4]s, sha256('x'), case when u.id is null then 'unknown' else 'right' end, u.id from (select max(o.id) as id from org.staff_unlock o
+					where o.staff_id = %[4]s and not %[5]t and not exists (select from org.device_event e where e.staff_unlock_id = o.id)) u`, d.series, d.seq, at, who, isUnknown))
+		case name == "in":
+			d.does(t, "0:on"+staff+" 0:opened"+staff)
+		case step == "shut":
+			d.does(t, "0:locked 0:lock")
 		case step == "lock":
 			d.screen(t, "lock", at, "null", "")
 		case step == "shift":
@@ -175,6 +186,61 @@ func TestWhoSoldUsedTheDevice(t *testing.T) {
 	d.does(t, "on1 lock")
 	d.sells(t, SoldWith{}, "", "A", "2", 1, nil)
 	equal(t, "BIL-01/S185 it is recorded and takes from the stock", d.rows(t, "select string_agg(t.qty_base::text, ' ') from sale.sale_line_lot t join sale.sale_line l on l.id = t.line_id where l.sale_id = (select max(id) from sale.sale)"), "1")
+}
+
+// All within minutes, so that the time alone says nothing.
+func TestTheOrderSaysWhoSold(t *testing.T) {
+	d := newDay(t)
+	for _, c := range []struct{ scenario, steps, want string }{
+		{"BIL-01/S192 after a lock", "in1 1:b1 1:shut 1:b1", "- not_unlocked"},
+		{"BIL-01/S192 that the server did not hear of", "in1 1:b1 1:lock 1:b1", "- not_unlocked"},
+		{"BIL-01/S192 after somebody else", "in1 1:b1 1:in3 1:b1 1:b3", "- not_unlocked -"},
+		{"BIL-01/S192 and before them without the server", "off3/right 1:in1 1:b3 1:b1 1:off3/right 1:b1 1:b3", "not_unlocked - not_unlocked -"},
+		{"BIL-01/S193 the same person again", "in1 1:in1 1:b1 1:shut 1:in1 1:b1", "- -"},
+		{"BIL-01/S193 one after another", "in1 1:b1 1:in3 1:b3 1:shut 1:in1 1:b1 1:in3 1:b3", "- - - -"},
+		{"BIL-01/S193 the server locked by itself", "in1 idle b1 in1 changed b1", "- -"},
+		{"BIL-01/S186 a day after that", "in1 b1 idle 1440:b1 1:b1 b3 1500:b1 in1 b1", "- - unproven unproven unproven -"},
+		{"BIL-01/S186 for whoever had it", "in1 idle 1440:b3 1:b3", "not_unlocked unproven"},
+		{"BIL-01/S186 but not after a PIN that was right", "in1 idle off1/right 3000:b1 b3", "- not_unlocked"},
+		{"BIL-01/S186 nor while the server did not lock", "in1 3000:b1 idle", "-"},
+		{"BIL-01/S193 a slow clock", "on1 -4:opened1 1:b1 5:on3 -4:opened3 1:b3 1:b1", "- - not_unlocked"},
+		{"BIL-01/S193 a fast one", "on1 4:opened1 1:b1 -3:on3 4:opened3 1:b3 1:b1", "- - not_unlocked"},
+		{"BIL-01/S194 a lock did not come", "in1 1:locked 0:gap 1:b1", "unproven"},
+		{"BIL-01/S194 somebody else did not come", "in1 1:on3 0:gap 1:b1 1:b3", "unproven -"},
+		{"BIL-01/S194 something, and the server still has this person", "in1 gap b1", "-"},
+		{"BIL-01/S195 the server knows of no such unlock", "in1 1:opened3/unknown 1:b3 1:b1", "unproven unproven"},
+		{"BIL-01/S195 the clock was wrong", "on1 6:opened1/unknown 1:b1", "unproven"},
+		{"BIL-01/S196 two pages at once", "on1 0:on3 0:opened3 0:opened1 1:b3 10:b3", "- -"},
+		{"OFF-01/S310 an unlock that could not be kept", "in1 1:shut 1:on1 1:b1 10:b1 1:on3 1:b3 10:b3 1:b1", "- - - - not_unlocked"},
+		{"OFF-01/S310 a lock that could not be kept", "in1 1:locked 10:b1", "not_unlocked"},
+	} {
+		d.begin(t)
+		equal(t, c.scenario+": "+c.steps, d.does(t, c.steps), c.want)
+	}
+	parties := func() string {
+		return d.rows(t, "select concat_ws(' ', parties, has_all_parties) from sale.sale order by id desc limit 1")
+	}
+	for _, c := range []struct {
+		steps        string
+		seller       int64
+		why, parties string
+	}{{"1:in1 1:gap 1:shut", 1, "-", "{1} t"}, {"1:in1 1:gap 1:in3", 1, "-", "{1} t"}, {"1:in1 1:gap 1:in3", 3, "not_unlocked", "{3,1} t"}} {
+		d.begin(t)
+		d.does(t, c.steps)
+		d.at = d.at.Add(-time.Minute)
+		d.sells(t, SoldWith{}, "", "A", "2", c.seller, nil)
+		equal(t, "BIL-01/S192 a bill of before that comes later: "+c.steps, d.why(t)+" "+parties(), c.why+" "+c.parties)
+	}
+	d.begin(t)
+	equal(t, "BIL-01/S194 before it came", d.does(t, "in1 1:locked 0:gap 1:b1")+" "+parties(), "unproven {1} f")
+	d.seq = 1
+	d.does(t, "0:lock")
+	d.seq = 3
+	equal(t, "BIL-01/S194 the next one after it came", d.does(t, "1:b1"), "not_unlocked")
+	d.begin(t)
+	equal(t, "BIL-01/S195 nobody is a party", d.does(t, "in1 1:opened3/unknown 1:b3")+" "+parties(), "unproven {3} f")
+	d.begin(t)
+	equal(t, "BIL-01/S186 nor a day after the server locked", d.does(t, "in1 idle 1500:b3")+" "+parties(), "unproven {3} f")
 }
 
 func TestWhatCannotBeCompared(t *testing.T) {
@@ -346,21 +412,25 @@ func TestAnEventComesWhileABillIsRecorded(t *testing.T) {
 		{"on1 idle", "off1/wrong", 1, "pin_wrong {1} t"},
 		{"on1 idle", "lock", 1, "not_unlocked {1} t"},
 		{"on1 idle", "off3/right", 1, "not_unlocked {1,3} t"},
+		{"in1 idle", "in3", 3, "- {3} t"},
+		{"in1 idle", "in3", 1, "not_unlocked {1,3} t"},
 	} {
 		seen := map[string]bool{}
 		for _, name := range []string{"LockDevice", "ScreenBefore", "ScreenByTime", "UnlocksAround", "IsNumberGood", "NumberSoldBefore", "EventsBetween", "LacksNumbers", "AddBill", "SentBefore"} {
 			d.begin(t)
 			d.does(t, c.before)
+			seq := strconv.Itoa(d.seq + 2)
 			*at = meanwhile{name, func() { d.does(t, c.comes) }}
 			b := bill(d.bills+1, soaps(1, 1000))
 			d.bills++
 			b.SoldAt, b.Seller = d.at.Add(2*time.Hour).Format(time.RFC3339), &c.seller
-			d.sent(t, SoldWith{}, "", event(d.bills), "A", "2", b)
+			d.sent(t, SoldWith{}, "", event(d.bills), "A", seq, b)
 			got := d.why(t) + " " + d.rows(t, "select concat_ws(' ', parties, has_all_parties) from sale.sale order by id desc limit 1")
 			if seen[got] = true; got != c.first && got != fmt.Sprintf("unproven {%d} f", c.seller) {
 				t.Errorf("BIL-01/S191 %q, and then %s before %s: %s", c.before, c.comes, name, got)
 			}
-			if at.do != nil && name != "NumberSoldBefore" { // which nothing needs when nobody unlocked it with the server
+			// Nothing needs the first when nobody unlocked it with the server, nor the second when this series has an event.
+			if at.do != nil && name != "NumberSoldBefore" && (name != "ScreenByTime" || !strings.HasPrefix(c.before, "in")) {
 				t.Errorf("BIL-01/S191 nothing asked %s", name)
 			}
 		}

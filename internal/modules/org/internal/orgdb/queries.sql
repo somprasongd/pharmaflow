@@ -164,11 +164,11 @@ where shop_id = org.shop() and id = sqlc.arg(device);
 -- name: WhoUsedDevice :many
 -- Whose right PIN was typed there, or may have been, while it had no server. Also who left the shop: the PIN is the same in every shop.
 -- org.pin_attempt has every right one, also those of org.device_event, but not of a pause. Of a pause everybody is here, right or not,
--- or this would tell which guess was right. A device says any staff_id: only people who are or were in this shop, as in ListStaff.
+-- or this would tell which guess was right. A device says any staff_id: only people who are or were in this shop, as in ListStaff. Nobody typed a PIN for one that is opened.
 select s.id, s.name from org.staff s where s.active and (exists (select from org.pin_attempt a
   where a.staff_id = s.id and a.at_shop_id = org.shop() and a.device_id = sqlc.arg(device) and a.result = 'right')
   or exists (select from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id) and (
-    exists (select from org.device_event e where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and e.staff_id = s.id and (e.in_pause or e.result = 'unknown'))
+    exists (select from org.device_event e where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and e.staff_id = s.id and e.kind <> 'opened' and (e.in_pause or e.result = 'unknown'))
     or exists (select from org.device_event_other o where o.shop_id = org.shop() and o.device_id = sqlc.arg(device) and o.staff_id = s.id)))
 order by s.name, s.id;
 
@@ -297,9 +297,15 @@ where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and (e.event_id 
   or coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and e.device_seq = sqlc.arg(seq)) order by e.event_id = sqlc.arg(event)::text::uuid desc limit 1;
 
 -- name: AddEvent :exec
-insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at, approved_hash)
+insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at, approved_hash, staff_unlock_id)
 values (sqlc.arg(event)::text::uuid, sqlc.narg(series), sqlc.arg(seq), sqlc.arg(kind), sqlc.arg(at), nullif(sqlc.arg(staff)::bigint, 0), sqlc.arg(content), nullif(sqlc.arg(result)::text, ''),
-  sqlc.arg(in_pause), sqlc.narg(key)::text::uuid, sqlc.narg(sealed), case when sqlc.arg(result)::text not in ('', 'waiting') then clock_timestamp() end, sqlc.narg(approved));
+  sqlc.arg(in_pause), sqlc.narg(key)::text::uuid, sqlc.narg(sealed), case when sqlc.arg(result)::text not in ('', 'waiting') then clock_timestamp() end, sqlc.narg(approved), sqlc.narg(unlock));
+
+-- name: UnlockToTell :one
+-- The unlock with the server that an event of this person tells of: the nearest one of which no event told yet. After LockDeviceEvents.
+select u.id from org.staff_unlock u where u.shop_id = org.shop() and u.device_id = sqlc.arg(device) and u.staff_id = sqlc.arg(staff) and u.unlocked_at between sqlc.arg(since) and sqlc.arg(until)
+  and not exists (select from org.device_event e where e.shop_id = u.shop_id and e.staff_unlock_id = u.id)
+order by abs(extract(epoch from u.unlocked_at - sqlc.arg(at)::timestamptz)), u.id limit 1;
 
 -- name: AddOtherEvent :one
 -- Whether it is there, also from before. Not when the device has as many as most.
@@ -323,25 +329,26 @@ where shop_id = org.shop() and id = sqlc.arg(id) and result = 'waiting';
 
 -- name: ScreenBefore :one
 -- Not an approval: whoever approves may be somebody else than who uses the device.
-select e.event_id::text as event, e.device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
+select e.event_id::text as event, e.device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause, coalesce(e.staff_unlock_id, 0)::bigint as unlock from org.device_event e
 where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and e.device_seq < sqlc.arg(seq)
-  and e.kind in ('unlock', 'lock')
+  and e.kind in ('unlock', 'lock', 'opened')
 order by e.device_seq desc limit 1;
 
 -- name: ScreenByTime :one
 -- The same by the clock of the device, of its other series: for the first things of a new one. What this series has comes after seq then. Without a seq: of any.
-select e.event_id::text as event, 0::bigint as device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause from org.device_event e
-where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and e.happened_at <= sqlc.arg(at) and e.kind in ('unlock', 'lock')
+select e.event_id::text as event, 0::bigint as device_seq, e.kind, coalesce(e.staff_id, 0)::bigint as staff, e.happened_at, coalesce(e.result, '')::text as result, e.in_pause, coalesce(e.staff_unlock_id, 0)::bigint as unlock from org.device_event e
+where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and e.happened_at <= sqlc.arg(at) and e.kind in ('unlock', 'lock', 'opened')
   and (sqlc.arg(seq)::bigint = 0 or coalesce(e.series, '') <> coalesce(sqlc.narg(series)::text, ''))
 order by e.happened_at desc, e.device_seq desc limit 1;
 
 -- name: UnlocksAround :many
 -- Who unlocked the device with the server: the last one until since, and all after it until the end. Two parts, so that each finds its rows in the index.
-(select u.id, u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text as why from org.staff_unlock u
-  where u.shop_id = org.shop() and u.device_id = sqlc.arg(device) and u.unlocked_at <= sqlc.arg(since) order by u.unlocked_at desc, u.id desc limit 1)
-union all select u.id, u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text from org.staff_unlock u
-  where u.shop_id = org.shop() and u.device_id = sqlc.arg(device) and u.unlocked_at > sqlc.arg(since) and u.unlocked_at <= sqlc.arg(until)
-order by unlocked_at, id;
+-- seq: the number that the device gave to it in this series. 0: none that came.
+select u.id, u.staff_id, u.unlocked_at, u.locked_at, coalesce(u.locked_why, '')::text as why, coalesce(e.device_seq, 0)::bigint as seq from (
+  (select * from org.staff_unlock b where b.shop_id = org.shop() and b.device_id = sqlc.arg(device) and b.unlocked_at <= sqlc.arg(since) order by b.unlocked_at desc, b.id desc limit 1)
+  union all select * from org.staff_unlock a where a.shop_id = org.shop() and a.device_id = sqlc.arg(device) and a.unlocked_at > sqlc.arg(since) and a.unlocked_at <= sqlc.arg(until)) u
+left join org.device_event e on e.shop_id = u.shop_id and e.staff_unlock_id = u.id and e.series = sqlc.narg(series)::text
+order by u.unlocked_at, u.id;
 
 -- name: EventsBetween :many
 -- The numbers between two of a series that went to an event which could be read. Another one may have been a lock.
