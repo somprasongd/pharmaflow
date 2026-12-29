@@ -32,7 +32,7 @@ export const vitestRun = () => [bin('vitest'), 'run', '--fsModuleCache=false']
 // setting for snapshots counts for more than CI does.
 export const sameForAll = { CI: 'true', NO_COLOR: '1', FORCE_COLOR: undefined, UPDATE_SNAPSHOT: undefined, ...testZone }
 
-export async function realVitest(at, tests) {
+export async function realVitest(at, tests, zone = testZone) {
   // Vitest finds and names files by where they really are, so a link in the path would match none of them.
   const root = realpathSync.native(at)
   const dir = mkdtempSync(join(tmpdir(), 'pf-vitest-'))
@@ -40,7 +40,7 @@ export async function realVitest(at, tests) {
     const report = join(dir, 'report.json')
     const path = (f) => join(root, f).replaceAll('\\', '/')
     const args = [...vitestRun(), ...tests.map(path), '--reporter=default', `--reporter=${join(here, 'tools/web-reporter.mjs').replaceAll('\\', '/')}`]
-    const failure = await run(join(root, 'web'), process.execPath, args, { env: { ...process.env, ...sameForAll, PF_WEB_REPORT: report } }).then(() => undefined, (e) => e)
+    const failure = await run(join(root, 'web'), process.execPath, args, { env: { ...process.env, ...sameForAll, ...zone, PF_WEB_REPORT: report } }).then(() => undefined, (e) => e)
     if (!existsSync(report)) throw failure ?? new Error('Vitest ไม่ได้เขียนผล')
     const { files, errors } = JSON.parse(readFileSync(report, 'utf8'))
     const ran = files.map(([f, ...more]) => [f.replaceAll('\\', '/').slice(path('.').length + 1), ...more])

@@ -70,6 +70,7 @@ export function does(fail = {}, notes = {}) {
   }
   const does = Object.fromEntries(['publishable', 'sameAsRepo', 'generate', 'goTests', 'vulnerabilities', 'build'].map((name) => [name, async () => called(name)]))
   does.checks = () => [{ name: 'scenarios', run: () => called('scenarios') }, { name: 'lint', reads: isGo, run: () => called('lint') }]
+  does.inThaiTime = () => []
   does.webTests = (root, memory, since, passed) => webTests(root, memory, since, passed, async (_, tests) => {
     calls.push(`${since ? 'changed' : 'all'} web tests: ${tests.map((t) => t.split('/').at(-1)).join(' ')}`)
     const results = new Map(tests.map((t) => [t, !fail[t]]))

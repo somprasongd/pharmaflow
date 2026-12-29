@@ -42,9 +42,9 @@ export async function lintGo(root, system, ...args) {
 }
 
 /** { name, reads, run, ofTools }. A step without reads runs every time. ofTools: a test of the tools, see untouched. */
-export function checks(root) {
+export function checks(root, zone = testZone) {
   const alsoRan = ['--test-reporter=spec', '--test-reporter-destination=stdout', `--test-reporter=${new URL('./node-results.mjs', import.meta.url).href}`, '--test-reporter-destination=stderr']
-  const env = () => ({ ...process.env, ...testZone })
+  const env = () => ({ ...process.env, ...zone })
   const node = (cwd, ...args) => () => run(join(root, cwd), process.execPath, args, { env: env() })
   return [
     { name: 'รูปแบบโค้ด Go', run: () => gofmt(root) },
@@ -77,7 +77,7 @@ async function gofmt(root) {
 // Files that no step reads. Any other file that no step names counts as read by every step.
 const unread = (f) => /^(docs|spikes|\.github|\.claude|test\/(scenarios|manual))\//.test(f) || (/^[^/]*(\.md|LICENSE|\.env\.example)$/.test(f) && f !== 'DESIGN.md' && f !== 'THIRD-PARTY-NOTICES.md')
 const known = (f) => reads.build(f) || reads.generated(f) || /^tools\/[^/]+\.mjs$/.test(f) || ['DESIGN.md', '.golangci.yml', '.gitleaks.toml'].includes(f)
-const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|go-results|node-results|node-reads|impact|run|pinned|started|test|turn)\.mjs$/.test(f)
+const runsSteps = (f) => /^tools\/(steps|verify|claimed|web-tests|web-reporter|go-results|node-results|node-reads|impact|run|pinned|started|test|thai-time|turn)\.mjs$/.test(f)
 export const everyStepReads = (f) => runsSteps(f) || (!known(f) && !unread(f))
 
 /** Whether a web test can see a file. The other tools are left out: they have tests of their own. */
