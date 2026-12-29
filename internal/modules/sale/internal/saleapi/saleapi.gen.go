@@ -1264,6 +1264,9 @@ type ProductInSet struct {
 	} `json:"product"`
 	StrengthText *string `json:"strengthText"`
 
+	// TillId Only when this device added the product during a sale: the number that it made for it
+	TillId *openapi_types.UUID `json:"tillId,omitempty"`
+
 	// TimesSold Always null for now
 	TimesSold *int32 `json:"timesSold"`
 	TradeName string `json:"tradeName"`

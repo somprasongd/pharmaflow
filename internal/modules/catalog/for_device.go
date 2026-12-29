@@ -20,8 +20,9 @@ type ForDevice struct {
 	Kind, LegalClass                      *string
 	NeedsPharmacist, NamedLikeDrug        bool
 	HasIngredient                         *bool
-	CannotSell                            []string // the reasons of catalog.cannot_sell
-	IsSold                                bool     // this shop sells it and has not suspended it. Only then its units have prices
+	CannotSell                            []string  // the reasons of catalog.cannot_sell
+	TillID                                *[16]byte // the number that this device made for it. Nil: this device did not add it
+	IsSold                                bool      // this shop sells it and has not suspended it. Only then its units have prices
 	Units                                 []UnitForDevice
 }
 
@@ -51,7 +52,7 @@ type PriceForDevice struct {
 // for one as for thousands. now is the clock of the database.
 func AllForDevice(ctx context.Context, r db.Reader, now time.Time) ([]ForDevice, error) {
 	q, shop := catalogdb.New(r), r.Actor().Shop
-	rows, err := q.ListForDevice(ctx, shop)
+	rows, err := q.ListForDevice(ctx, catalogdb.ListForDeviceParams{Shop: shop, Device: r.Actor().Device})
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +96,9 @@ func AllForDevice(ctx context.Context, r db.Reader, now time.Time) ([]ForDevice,
 	for i, p := range rows {
 		all[i] = ForDevice{ID: p.ID, TradeName: p.TradeName, NameTh: p.NameTh, Generic: p.GenericName, Strength: p.StrengthText, DosageForm: p.DosageForm, BottleMl: p.BottleMl, InIt: p.InIt, Kind: p.Kind, LegalClass: p.LegalClass,
 			NeedsPharmacist: p.NeedsPharmacist, NamedLikeDrug: p.NamedLikeDrug, HasIngredient: p.HasIngredient, CannotSell: p.CannotSell, IsSold: p.IsSold, Units: unitsOf[p.ID]}
+		if p.TillID.Valid {
+			all[i].TillID = &p.TillID.Bytes
+		}
 	}
 	return all, nil
 }

@@ -850,6 +850,7 @@ paths:
         - { name: unchecked, in: query, schema: { type: boolean }, description: "true: only what no pharmacist has checked as it is now, first those whose sources differ about the legal class, and in each part the strictest first" }
         - { name: noPicture, in: query, schema: { type: boolean }, description: "true: only what has no picture yet" }
         - { name: noPrice, in: query, schema: { type: boolean }, description: "true: only what has no price now, as in RetailState" }
+        - { name: fromTill, in: query, schema: { type: boolean }, description: "true: only what a till added during a sale and nobody who may edit products has saved since" }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
         "200":
@@ -2673,6 +2674,7 @@ components:
         strengthText: { type: [string, "null"] }
         dosageForm: { type: [string, "null"], description: "A code of GET /api/product-choices" }
         bottleMl: { type: [integer, "null"], format: int32, description: "As in ProductDetails. What a device kept before this field was there is of use without it" }
+        tillId: { type: string, format: uuid, description: "Only when this device added the product during a sale: the number that it made for it" }
         cannotSellBecause: { type: array, items: { $ref: "#/components/schemas/CannotSell" } }
         timesSold: { type: [integer, "null"], format: int32, description: "Always null for now" }
         product:
@@ -4132,9 +4134,17 @@ components:
           oneOf: [{ $ref: "#/components/schemas/ClassConflict" }, { type: "null" }]
         pictureId: { type: [integer, "null"], format: int64, description: "For GET /api/files/product_picture/{id}. Another picture has another number. Null: it has none" }
         pictureToCheck: { type: boolean, description: "The name or the strength changed after the picture was put there, and nobody has looked since. Ask whether it still shows the product" }
+        fromTill: { $ref: "#/components/schemas/ProductFromTill" }
         shop:
           description: What this shop does with it. Null when it does not sell it
           oneOf: [{ $ref: "#/components/schemas/ProductInShop" }, { type: "null" }]
+    ProductFromTill:
+      type: object
+      description: "Only of a product that somebody added while they sold. As the till says, and nobody checked that"
+      required: [saidAt, saidBy]
+      properties:
+        saidAt: { type: [string, "null"], format: date-time, description: "When, by the clock of the till. Null: not known" }
+        saidBy: { type: [string, "null"], description: "The name of who added it. Null: not known" }
     PictureSaved:
       type: object
       required: [pictureId, pictureToCheck]

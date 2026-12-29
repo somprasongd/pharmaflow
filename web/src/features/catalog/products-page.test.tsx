@@ -254,8 +254,38 @@ test('PRD-01/S73 only what has no picture is asked with the other filters and st
     await show(page())
   }
   await settle()
-  expect([address, searches().at(-1), boxes().map((each) => each.checked)]).toEqual(['?unchecked=true&noPicture=true', 'unchecked=true&noPicture=true', [true, true, false]])
+  expect([address, searches().at(-1), boxes().map((each) => each.checked)]).toEqual(['?unchecked=true&noPicture=true', 'unchecked=true&noPicture=true', [true, true, false, false]])
   expect(text()).toMatch('ไม่พบสินค้าที่ตรงกับคำค้นหรือตัวกรอง')
+})
+
+test('POS-03/S9 the link of the pending work opens only what a till added, and the box takes that off again', async () => {
+  products = []
+  let address = '?fromTill=true'
+  const page = () => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} search={address} onSearch={(next) => { address = next }} /></QueryClientProvider>
+  const client = new QueryClient()
+  const show = await mount(page())
+  await settle()
+  expect([searches().at(-1), boxes().map((each) => each.checked)]).toEqual(['fromTill=true', [false, false, false, true]])
+  expect(text()).toMatch('ไม่พบสินค้าที่ตรงกับคำค้นหรือตัวกรอง')
+  await click(boxes()[3] ?? document.body)
+  await show(page())
+  await settle()
+  expect([address, searches().at(-1)]).toEqual(['', ''])
+})
+
+test('POS-03/S11 the details say that a till added it, when, and whom the till names, and nothing of that for others', async () => {
+  products = [
+    made(1, { fromTill: { saidAt: '2026-12-30T17:05:00Z', saidBy: 'สมมติ ผู้ช่วย' } }),
+    made(2, { fromTill: { saidAt: null, saidBy: null } }),
+    made(3),
+  ]
+  await open()
+  const seen: (string | undefined)[] = []
+  for (const { details: { tradeName } } of products) {
+    await openProduct(tradeName)
+    seen.push(facts()['เพิ่มจากหน้าขาย'])
+  }
+  expect(seen).toEqual(['เมื่อ 31 ธ.ค. 2569 00:05 · เครื่องบอกว่าคนเพิ่มคือ สมมติ ผู้ช่วย', 'เมื่อ ไม่ทราบ · เครื่องบอกว่าคนเพิ่มคือ ไม่ทราบ', undefined])
 })
 
 test('PRD-01/S20 the details say what is not known, and when ingredients cannot be checked', async () => {

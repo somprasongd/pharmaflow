@@ -326,7 +326,7 @@ const isUnitAsk = <What extends Ask>(what: What): what is Extract<What, UnitAsk>
 
 /** missing: why something is not here that the list does not say. That is not the same as unknown. */
 function Facts({ price, priceFrom, onPrice, stock, row, isCurrent, isOld, loading, product, picture, missing, children }: { price: PriceKnown; priceFrom?: string | null; /** To where the price is set. */ onPrice?: () => void; stock?: ReactNode; row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: ProductSeen; picture: ReactNode; missing: string; /** The units, when they are known. */ children?: ReactNode }) {
-  const { details, shop, checkedAt, checkedBy, needsPharmacist, conditionText } = product ?? {}
+  const { details, shop, checkedAt, checkedBy, needsPharmacist, conditionText, fromTill } = product ?? {}
   const now = details ?? row
   const only = (value?: string | null) => (product ? value || UNKNOWN : missing)
   const isInShop = product ? !!shop : !row.cannotSellBecause.includes('not_in_shop')
@@ -347,6 +347,7 @@ function Facts({ price, priceFrom, onPrice, stock, row, isCurrent, isOld, loadin
         ['ชนิด', kindOf(now)],
         ['ประเภทตามกฎหมาย', legalClassOf(now, (product ?? row).cannotSellBecause)],
         ['การยืนยันของเภสัชกร', isOld ? UNKNOWN : product ? (loading ?? (checkedAt ? `ยืนยันเมื่อ ${formatDateTime(checkedAt)} โดย ${checkedBy ?? UNKNOWN}` : needsPharmacist ? 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู' : now.kind ? 'ยังไม่ยืนยัน แต่ไม่กั้นการขาย' : 'ยังไม่ยืนยัน')) : missing],
+        ...(fromTill ? [['เพิ่มจากหน้าขาย', `เมื่อ ${fromTill.saidAt ? formatDateTime(fromTill.saidAt) : UNKNOWN} · เครื่องบอกว่าคนเพิ่มคือ ${fromTill.saidBy ?? UNKNOWN}`] as [string, string]] : []),
         ['หน่วยฐาน', now.baseUnit],
         ['ผู้ผลิต', only(details?.manufacturer)],
         ['เลขทะเบียน', only(details?.registrationNo)],

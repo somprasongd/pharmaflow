@@ -223,6 +223,17 @@ var shown = map[string]string{
 	"catalog.sent_picture.ended_at":     "when",
 	"catalog.sent_picture.ended_by":     "a number: who took, declined or replaced it",
 
+	"catalog.till_product.product_id":   "a number",
+	"catalog.till_product.from_shop":    "a number: where somebody added it",
+	"catalog.till_product.from_device":  "a number: which device sent it",
+	"catalog.till_product.name":         "the name of a product, as in catalog.product.trade_name",
+	"catalog.till_product.unit_name":    "the name of a unit",
+	"catalog.till_product.price_satang": "what the shop asks, which every customer sees",
+	"catalog.till_product.said_by":      "a number: who added it, as the till says",
+	"catalog.till_product.said_at":      "when, as the till says",
+	"catalog.till_product.looked_at":    "when",
+	"catalog.till_product.looked_by":    "a number: who saved it first",
+
 	"catalog.product_price.product_unit_id": "a number",
 	"catalog.product_price.price_type":      "retail or member",
 	"catalog.product_price.min_qty":         "how many",
@@ -369,6 +380,7 @@ var hidden = map[string]string{
 	"catalog.product_barcode.gtin": "PostgreSQL makes it from the barcode",
 
 	"catalog.product.named_version": "machinery: a number that follows the version. The names and the strength are in the trail themselves",
+	"catalog.till_product.till_id":  "machinery: tells a product that is sent again from another one. The row keeps it, and the server may not change it",
 	"catalog.sent_picture.event_id": "machinery: tells a picture that is sent again from another one. The row keeps it, and the server may not change it",
 
 	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",

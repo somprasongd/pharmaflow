@@ -36,17 +36,22 @@ func (h handlers) FindBarcode(ctx context.Context, r catalogapi.FindBarcodeReque
 	return catalogapi.FindBarcode200JSONResponse(found), err
 }
 
-// digits is a barcode without the spaces that are printed in it. The database knows which numbers are barcodes.
-func digits(ctx context.Context, q *catalogdb.Queries, typed, field string) (string, error) {
-	code := strings.Join(strings.Fields(typed), "")
-	ok := utf8.ValidString(code) && !strings.Contains(code, "\x00") // PostgreSQL takes nothing else
-	if ok {
-		var err error
-		if ok, err = q.IsBarcode(ctx, code); err != nil {
-			return "", err
-		}
+// barcodeIn is what was typed without the spaces that are printed in it. The database knows which numbers are barcodes.
+func barcodeIn(ctx context.Context, q *catalogdb.Queries, typed string) (code string, ok bool, err error) {
+	code = strings.Join(strings.Fields(typed), "")
+	if !utf8.ValidString(code) || strings.Contains(code, "\x00") { // PostgreSQL takes nothing else
+		return code, false, nil
 	}
-	if !ok {
+	ok, err = q.IsBarcode(ctx, code)
+	return code, ok, err
+}
+
+// digits is barcodeIn, and what is no barcode is a mistake in the field.
+func digits(ctx context.Context, q *catalogdb.Queries, typed, field string) (string, error) {
+	code, ok, err := barcodeIn(ctx, q, typed)
+	if err != nil {
+		return "", err
+	} else if !ok {
 		return "", problem.Wrong(problem.Field{Name: field, Message: "เลขบาร์โค้ดไม่ถูกต้อง ต้องเป็นตัวเลข 8, 12, 13 หรือ 14 หลัก ยิงหรือพิมพ์ใหม่"})
 	}
 	return code, nil

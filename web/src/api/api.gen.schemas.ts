@@ -167,6 +167,8 @@ export interface ProductInSet {
      * @nullable
      */
   bottleMl: number | null;
+  /** Only when this device added the product during a sale: the number that it made for it */
+  tillId?: string;
   cannotSellBecause: CannotSell[];
   /**
      * Always null for now
@@ -2601,6 +2603,22 @@ export interface ClassConflict {
   label: string;
 }
 
+/**
+ * Only of a product that somebody added while they sold. As the till says, and nobody checked that
+ */
+export interface ProductFromTill {
+  /**
+     * When, by the clock of the till. Null: not known
+     * @nullable
+     */
+  saidAt: string | null;
+  /**
+     * The name of who added it. Null: not known
+     * @nullable
+     */
+  saidBy: string | null;
+}
+
 export interface ProductInShop {
   version: number;
   /**
@@ -2654,6 +2672,7 @@ export interface Product {
   pictureId: number | null;
   /** The name or the strength changed after the picture was put there, and nobody has looked since. Ask whether it still shows the product */
   pictureToCheck: boolean;
+  fromTill?: ProductFromTill;
   /** What this shop does with it. Null when it does not sell it */
   shop: ProductInShop | null;
 }
@@ -4644,6 +4663,8 @@ export type ListProductsParams = {
   noPicture?: boolean;
   /** true: only what has no price now, as in RetailState */
   noPrice?: boolean;
+  /** true: only what a till added during a sale and nobody who may edit products has saved since */
+  fromTill?: boolean;
   /**
    * next of the answer before, with the same filters
    * @maxLength 30
