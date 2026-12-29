@@ -153,12 +153,12 @@ type ChosenLabel struct {
 	Version int32   `json:"version"`
 }
 
-// DrugLabel Every text is word for word as the central data or the shop has it, and in Thai. Null: the source does not say it
+// DrugLabel Every text is word for word as the central data has it, and in Thai. Null: the source does not say it
 type DrugLabel struct {
 	// Audience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
 	Audience LabelAudience `json:"audience"`
 
-	// Code The number of the content, such as LBL-00000, or OWN-1 for one that the shop wrote
+	// Code The number of the content, such as LBL-00000
 	Code string `json:"code"`
 
 	// DoseSource Where the dose comes from. It does not tell whether a line has it. hasDose does
@@ -173,9 +173,6 @@ type DrugLabel struct {
 
 	// IsChecked False: no pharmacist of the shop accepted it. It is a draft of the project
 	IsChecked bool `json:"isChecked"`
-
-	// IsOwn The shop wrote it and a pharmacist accepted it
-	IsOwn bool `json:"isOwn"`
 
 	// Lines What is printed, in this order
 	Lines []LabelLine `json:"lines"`
@@ -193,7 +190,7 @@ type DrugLabel struct {
 	// Notice The announcement that asks for a warning on the label
 	Notice *string `json:"notice"`
 
-	// Release The release of the central data that this text came with, or the number of the revision that the shop wrote. Another text of the same label has another one
+	// Release The release of the central data that this text came with
 	Release int32         `json:"release"`
 	Sources []LabelSource `json:"sources"`
 
@@ -260,7 +257,7 @@ type LabelSet struct {
 	ProductsVersion string `json:"productsVersion"`
 	ShopId          int64  `json:"shopId"`
 
-	// Texts Every label of the central data that is in use, and those that the legal entity wrote for what this shop sells. Null: the device has this version
+	// Texts Every label of the central data that is in use, the same in every shop. Null: the device has this version
 	Texts *[]DrugLabel `json:"texts"`
 
 	// TextsVersion Another one whenever anything in texts is another, and never otherwise
@@ -283,7 +280,7 @@ type LabelsOfProduct struct {
 	Chosen []ChosenLabel `json:"chosen"`
 	Id     int64         `json:"id"`
 
-	// LabelKey Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength
+	// LabelKey Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and when somebody chooses a label for the product or stops using it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength
 	LabelKey    string   `json:"labelKey"`
 	Labels      []string `json:"labels"`
 	NoneBecause *NoLabel `json:"noneBecause"`
@@ -295,18 +292,17 @@ type NoLabel string
 
 // OwnLabel defines model for OwnLabel.
 type OwnLabel struct {
-	// Code As in DrugLabel, such as OWN-1
-	Code string `json:"code"`
+	Id int64 `json:"id"`
 
-	// Revisions The last one first. The last accepted one is used, if its drugKey is that of ProductLabels. If not, a pharmacist has to save it again
+	// Revisions The last one first. One with another drugKey than ProductLabels has was written for the product as it was before
 	Revisions []OwnRevision `json:"revisions"`
 	Version   int32         `json:"version"`
 }
 
 // OwnLabelDecision defines model for OwnLabelDecision.
 type OwnLabelDecision struct {
-	Code     string                   `json:"code"`
 	Decision OwnLabelDecisionDecision `json:"decision"`
+	Id       int64                    `json:"id"`
 
 	// Reason Only to refuse, and then it has to be there
 	Reason  *string `json:"reason"`
@@ -318,12 +314,12 @@ type OwnLabelDecisionDecision string
 
 // OwnLabelWritten defines model for OwnLabelWritten.
 type OwnLabelWritten struct {
-	// Code Null: a new label
-	Code *string `json:"code"`
-
 	// DrugKey As it was in ProductLabels when the person looked
-	DrugKey string  `json:"drugKey"`
-	Text    OwnText `json:"text"`
+	DrugKey string `json:"drugKey"`
+
+	// Id Null: a new label
+	Id   *int64  `json:"id"`
+	Text OwnText `json:"text"`
 
 	// Version As it was in OwnLabel when the person looked. 0 for a new one
 	Version int32 `json:"version"`
@@ -333,14 +329,23 @@ type OwnLabelWritten struct {
 type OwnLine struct {
 	Field LabelLineField `json:"field"`
 
-	// Numbers What stands in place of each mark of the phrase, such as n
-	Numbers map[string]string `json:"numbers"`
+	// Numbers One for each mark of the phrase, and none without a phrase
+	Numbers []OwnNumber `json:"numbers"`
 
 	// Phrase The code of a phrase of the central data. Null: words of the shop
 	Phrase *string `json:"phrase"`
 
 	// Text As it is printed. With a phrase it has to be that phrase with its numbers, so that nobody accepts words that they did not see
 	Text string `json:"text"`
+}
+
+// OwnNumber defines model for OwnNumber.
+type OwnNumber struct {
+	// Mark Such as n, where the phrase has {n}
+	Mark string `json:"mark"`
+
+	// Value Such as 1, ½ or 4-6
+	Value string `json:"value"`
 }
 
 // OwnRevision defines model for OwnRevision.
@@ -398,13 +403,13 @@ type ProductLabels struct {
 	// DrugKey Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again
 	DrugKey string `json:"drugKey"`
 
-	// Labels For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote and a pharmacist accepted for the product as it is now
+	// Labels For exactly this form, route, all the ingredients and their strengths
 	Labels []DrugLabel `json:"labels"`
 
 	// NoneBecause Why labels is empty. Null: it is not
 	NoneBecause *NoLabel `json:"noneBecause"`
 
-	// Own Everything that the shop wrote and nobody ended, with the drafts
+	// Own Everything that the shop wrote and nobody ended, with the drafts. None of it is used yet: it is not in labels, cannot be chosen and no device gets it
 	Own []OwnLabel `json:"own"`
 
 	// ToChoose For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these

@@ -38,6 +38,7 @@ var untraced = map[string]string{
 	"sale.sale_sent: insert update delete":     "the row itself says which device and when. The database refuses every later change (BIL-01/S16)",
 	"sale.shift_event: insert update delete":   "the row itself says which device, who and when. The database refuses every later change (PAY-03/S13)",
 	"label.drug_change: insert update delete":  "the row itself says who, which product and when, and the server may only add. The change of the product leaves an entry (LBL-03/S19)",
+	"label.own_line: insert update delete":     "a part of label.own_revision, which leaves an entry that says who and when. The server may only add it together with that (LBL-03/S25)",
 	"sale.shift_ack: insert update delete":     "the row itself says who and when. The database refuses every later change (PAY-03/S123)",
 	"sale.bill_series: insert update delete":   "the row itself says who, which device and when. The database refuses every later change (OFF-01/S100)",
 	"sale.queue_closed: insert update delete":  "a part of sale.queue_closing, which leaves an entry that says who and when. The database refuses every later change (BIL-01/S56)",
@@ -236,6 +237,18 @@ var shown = map[string]string{
 	"catalog.till_product.looked_at":    "when",
 	"catalog.till_product.looked_by":    "a number: who saved it first",
 
+	"label.own_label.product_id":      "a number",
+	"label.own_label.ended_at":        "when",
+	"label.own_label.ended_by":        "a number: the pharmacist who ended it",
+	"label.own_revision.own_label_id": "a number",
+	"label.own_revision.number":       "a number",
+	"label.own_revision.audience":     "adults, children or any",
+	"label.own_revision.written_at":   "when",
+	"label.own_revision.written_by":   "a number: who wrote it",
+	"label.own_revision.is_accepted":  "yes or no",
+	"label.own_revision.decided_at":   "when",
+	"label.own_revision.decided_by":   "a number: the pharmacist who decided",
+
 	"label.product_label.product_id": "a number",
 	"label.product_label.audience":   "adults, children or any",
 	"label.product_label.code":       "a number of the central data",
@@ -252,6 +265,7 @@ var shown = map[string]string{
 
 	"catalog.shop_product.product_id":    "a number",
 	"catalog.shop_product.storage_place": "a cabinet and shelf",
+	"catalog.shop_product.is_quick":      "whether it is a quick button of the shop",
 	"catalog.shop_product.reorder_point": "how many",
 	"catalog.shop_product.suspended":     "about the product",
 

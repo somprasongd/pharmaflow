@@ -32,12 +32,14 @@ var shopSettings = []knownSetting{
 	{lossTimes, lossTimesChanged, wrongTimes, false},
 	{quantityTimes, quantityTimesChanged, wrongTimes, false},
 	{cashRounding, cashRoundingChanged, "เลือกไม่ปัด หรือปัดลงทีละ 0.25 0.50 หรือ 1 บาท", false},
+	{showPictures, showPicturesChanged, "เลือกแสดงหรือไม่แสดง", false},
 }
 
 const (
 	costTimes, markupTimes, lossTimes, quantityTimes = "unusual_cost_times", "unusual_markup_times", "unusual_loss_times", "unusual_quantity_times"
 
 	cashRounding = "cash_rounding"
+	showPictures = "show_pictures"
 
 	wrongTimes = "ใส่จำนวนเต็ม 2 ถึง 20 เท่า ปิดการตรวจไม่ได้"
 )
@@ -65,11 +67,18 @@ func UnusualTimesOf(ctx context.Context, r db.Reader) (t UnusualTimes, err error
 
 // CashRoundingOf is to what this shop rounds cash down, in satang. 0: not at all.
 func CashRoundingOf(ctx context.Context, r db.Reader) (int64, error) {
-	rows, err := orgdb.New(r).ReadSettings(ctx, []string{cashRounding})
+	step, _, err := SaleSettingsOf(ctx, r)
+	return step, err
+}
+
+// SaleSettingsOf is CashRoundingOf, and whether this shop wants pictures of products on the page to sell on.
+func SaleSettingsOf(ctx context.Context, r db.Reader) (step int64, showsPictures bool, err error) {
+	rows, err := orgdb.New(r).ReadSettings(ctx, []string{cashRounding, showPictures})
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return strconv.ParseInt(rows[0].Value, 10, 64)
+	step, err = strconv.ParseInt(rows[0].Value, 10, 64)
+	return step, rows[1].Value == "on", err
 }
 
 type (

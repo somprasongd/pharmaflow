@@ -1,5 +1,5 @@
 // Package label looks after what is printed on the label of a drug: the labels of the central data that are for a product, and which of
-// them a pharmacist chose for it. The own texts of a shop, and what was printed comes later (issue 63).
+// them a pharmacist chose for it. What a shop writes itself is kept with its drafts and not used yet (issue 549), and what was printed comes later (issue 63).
 //
 // It never chooses one of several, and never gives a mixture the label of one of its drugs. Nobody has to have checked a text, and
 // the screen says so (ADR 0037).
@@ -39,16 +39,18 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 		if err != nil {
 			return err
 		}
-		used, _ := made.written(id)
-		all.DrugKey, all.Own, all.Labels = made.keys[id], append(all.Own, made.own[id]...), append(all.Labels, used...)
-		var found []drugref.Label
-		why := cannotLook(its)
-		if why == "" {
-			var none drugref.NoLabel
-			found, none, err = s.drugs.ListLabels(ctx, r, *its.Form, *its.Route, its.Ingredients)
-			why = labelapi.NoLabel(none)
+		own, err := ownFor(ctx, r, id)
+		if err != nil {
+			return err
 		}
-		fits := made.with(id, drugref.Match{})
+		all.DrugKey, all.Own = made.keys[id], append(all.Own, own...)
+		if why := cannotLook(its); why != "" {
+			all.NoneBecause = &why
+			_, all.ToChooseAgain = made.of(id, drugref.Match{})
+			return nil
+		}
+		found, why, err := s.drugs.ListLabels(ctx, r, *its.Form, *its.Route, its.Ingredients)
+		var fits drugref.Match
 		for _, l := range found {
 			if l.IsExact {
 				all.Labels, fits.Exact = append(all.Labels, shown(l)), append(fits.Exact, l.Code)
@@ -57,8 +59,8 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 			}
 		}
 		all.Chosen, all.ToChooseAgain = made.of(id, fits)
-		if why != "" && len(all.Labels) == 0 {
-			all.NoneBecause = &why
+		if why != "" {
+			all.NoneBecause = new(labelapi.NoLabel(why))
 		}
 		return err
 	})

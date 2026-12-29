@@ -17,7 +17,7 @@ import { NoRight } from './shop-page'
 
 // How cash is rounded, and what the shop calls its other ways to pay (test/scenarios/PAY-05.md, from S30 on, and PAY-02.md).
 
-const tillsLater = 'เครื่องขายได้ค่าใหม่เมื่อดึงข้อมูลครั้งถัดไป'
+export const tillsLater = 'เครื่องขายได้ค่าใหม่เมื่อดึงข้อมูลครั้งถัดไป'
 /** Not of the ways to pay: a bill with one that the shop does not use any more is not checked again (BIL-01/S115). */
 export const roundingLater = `${tillsLater} บิลของเครื่องที่ยังไม่ได้ค่าใหม่อาจเข้าคิวตรวจ`
 

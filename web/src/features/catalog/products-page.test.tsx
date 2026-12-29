@@ -24,7 +24,7 @@ let pageSize: number
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
 const changed = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน โหลดใหม่แล้วแก้อีกครั้ง')
 const forbidden = refused(403, 'forbidden', 'คุณไม่มีสิทธิ์ทำรายการนี้')
-const inShop = (rest: Partial<ProductInShop> = {}): ProductInShop => ({ version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null, ...rest })
+const inShop = (rest: Partial<ProductInShop> = {}): ProductInShop => ({ version: 1, storagePlace: null, reorderPoint: null, isQuick: false, suspendedBecause: null, ...rest })
 function made(id: number, rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}): Product {
   return {
     id, version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: inShop(), ...rest,
@@ -44,10 +44,10 @@ function answer(url: URL, body?: Record<string, unknown>): Reply {
     return { status: 200, body: { products: rest.slice(0, pageSize).map(rowOf), ...(rest.length > pageSize && { next: `${rest[pageSize - 1]?.id}` }) } }
   }
   if (!body) return { status: 200, body: product }
-  const { version, storagePlace, reorderPoint, suspend, reason } = body as { version: number; storagePlace: string; reorderPoint: number; suspend: boolean; reason: string }
+  const { version, storagePlace, reorderPoint, isQuick, suspend, reason } = body as { version: number; storagePlace: string; reorderPoint: number; isQuick?: boolean; suspend: boolean; reason: string }
   if (version !== (product.shop?.version ?? 0)) return changed
   const old = product.shop ?? inShop()
-  product.shop = { ...old, version: version + 1, ...(what === 'shop' ? { storagePlace, reorderPoint } : { suspendedBecause: suspend ? reason : null }) }
+  product.shop = { ...old, version: version + 1, ...(what === 'shop' ? { storagePlace, reorderPoint, isQuick: isQuick ?? old.isQuick } : { suspendedBecause: suspend ? reason : null }) }
   product.cannotSellBecause = [...product.cannotSellBecause.filter((code) => code !== 'suspended' && code !== 'not_in_shop'), ...(product.shop.suspendedBecause ? ['suspended' as const] : [])]
   product.canSell = product.cannotSellBecause.length === 0
   return { status: 204 }
@@ -109,7 +109,7 @@ const search = () => field('ค้นด้วย')
 const facts = () => Object.fromEntries([...document.querySelectorAll('[role=dialog] dt')].map((each) => [each.textContent, each.nextElementSibling?.textContent]))
 const searches = () => asked.filter((path) => !/products\/\d/.test(path)).map((path) => new URL(path, 'http://shop.test').searchParams.toString())
 const cannotCheck = 'ตรวจยาตีกันจากข้อมูลนี้ไม่ได้'
-const [edit, suspend, resume, begin, look] = ['แก้ที่เก็บและจุดสั่งซื้อ', 'ระงับขาย', 'เลิกระงับขาย', 'เปิดขายในสาขานี้', 'โหลดค่าตอนนี้']
+const [edit, suspend, resume, begin, look] = ['แก้ข้อมูลของสาขานี้', 'ระงับขาย', 'เลิกระงับขาย', 'เปิดขายในสาขานี้', 'โหลดค่าตอนนี้']
 
 test('PRD-01/S17 one search after a pause, and a late answer does not come over a newer one', async () => {
   products = [made(1, {}, { tradeName: 'Alpha made up' }), made(2, {}, { tradeName: 'Beta made up' })]
@@ -371,6 +371,47 @@ test('PRD-01/S22 it is sold here, and where it is kept goes with the unit and th
   products[0] = made(1, { shop: inShop() }, { baseUnit: 'แผง' })
   await push('บันทึก')
   expect(sent.at(-1)?.body).toEqual({ version: 1, baseUnit: 'เม็ด', storagePlace: 'A-2', reorderPoint: 10 })
+})
+
+const box = () => find<HTMLElement>('[role=dialog] [role=checkbox]')
+// In happy-dom a click on the box itself counts twice.
+const tick = () => click(find('[role=dialog] input[type=checkbox]'))
+
+test('PRD-01/S141 the quick button is on both forms, begins as it is, and a shop that has them all keeps the form open with their names', async () => {
+  products = [made(1, { canSell: false, cannotSellBecause: ['not_in_shop'], shop: null })]
+  await open()
+  await openProduct()
+  await push(begin)
+  expect(box().getAttribute('aria-checked')).toBe('false')
+  await tick()
+  await push(begin)
+  expect(sent.at(-1)?.body).toEqual({ version: 0, baseUnit: 'เม็ด', storagePlace: null, reorderPoint: null, isQuick: true })
+  expect(facts()['ปุ่มขายบ่อย']).toBe('ใช่')
+  await push(edit)
+  expect(box().getAttribute('aria-checked')).toBe('true')
+  await tick()
+  await push('บันทึก')
+  expect([sent.at(-1)?.body.isQuick, facts()['ปุ่มขายบ่อย']]).toEqual([false, 'ไม่ใช่'])
+
+  await push(edit)
+  await choose(field('ที่เก็บ'), 'A-2')
+  await tick()
+  replies['/api/products/1/shop'] = [refused(422, 'invalid', 'ข้อมูลไม่ถูกต้อง', { fields: [{ field: 'isQuick', message: 'เต็มแล้ว 24 ตัว ตอนนี้มี Sommut 8 · Sommut 9' }] })]
+  await push('บันทึก')
+  expect([box().getAttribute('aria-checked'), box().getAttribute('aria-invalid'), field('ที่เก็บ').value, text().includes('Sommut 8 · Sommut 9')]).toEqual(['true', 'true', 'A-2', true])
+})
+
+test('PRD-01/S144 an older server does not say whether it is a quick button: nobody says no, and nothing is sent of it unless somebody chooses', async () => {
+  const { isQuick: _, ...before } = inShop()
+  products = [made(1, { shop: before as ProductInShop })]
+  await open()
+  await openProduct()
+  expect(facts()['ปุ่มขายบ่อย']).toBe('ไม่ทราบ')
+  await push(edit)
+  expect([box().getAttribute('aria-checked'), text().includes('เป็นปุ่มขายบ่อย · ไม่ทราบ')]).toEqual(['mixed', true])
+  await choose(field('ที่เก็บ'), 'A-2')
+  await push('บันทึก')
+  expect(sent.at(-1)?.body).toEqual({ version: 1, baseUnit: 'เม็ด', storagePlace: 'A-2', reorderPoint: null })
 })
 
 test('PRD-01/S23 the sale is stopped and begun again with a reason, and the list shows it', async () => {

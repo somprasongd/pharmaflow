@@ -28,6 +28,8 @@ export interface SettingsInSet {
   needsShift: boolean | null;
   /** To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out */
   cashRounding: number;
+  /** False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId */
+  showPictures: boolean;
   /** Those in use. Cash is always there and is not one of them */
   payChannels: PayChannelInSet[];
 }
@@ -170,6 +172,10 @@ export interface ProductInSet {
   bottleMl: number | null;
   /** Only when this device added the product during a sale: the number that it made for it */
   tillId?: string;
+  /** The picture that everybody sees, never one that waits. Not there: it has none, its name or strength changed and nobody said yet that the picture still fits, or showPictures is false */
+  pictureId?: number;
+  /** True, or not there: it is one of the quick buttons of this shop. A suspended one is too */
+  isQuick?: boolean;
   cannotSellBecause: CannotSell[];
   /**
      * Always null for now
@@ -2000,7 +2006,7 @@ export interface ColorModeSetting {
 }
 
 export interface ShopSetting {
-  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more */
+  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures is on or off. A newer server may have more */
   key: string;
   value: string;
   /** False: nobody chose, and this is the default */
@@ -2637,6 +2643,8 @@ export interface ProductInShop {
      * @nullable
      */
   reorderPoint: number | null;
+  /** It is one of the quick buttons of this shop, at most 24 */
+  isQuick: boolean;
   /**
      * Null: it is not suspended
      * @nullable
@@ -2809,6 +2817,8 @@ export interface ProductInShopSave {
   storagePlace: string | null;
   /** @nullable */
   reorderPoint: number | null;
+  /** Not there, as from a page of before: it stays as it is */
+  isQuick?: boolean;
 }
 
 export interface ProductSuspend {
@@ -3127,6 +3137,11 @@ export interface ProductToReceive {
   id: number;
   /** Of the product as this shows it, for picture/send */
   version: number;
+  /**
+     * The picture that everybody sees. Null: it has none, also when one waits
+     * @nullable
+     */
+  pictureId: number | null;
   tradeName: string;
   /** @nullable */
   strengthText: string | null;
@@ -4512,14 +4527,12 @@ export interface LabelSource {
 }
 
 /**
- * Every text is word for word as the central data or the shop has it, and in Thai. Null: the source does not say it
+ * Every text is word for word as the central data has it, and in Thai. Null: the source does not say it
  */
 export interface DrugLabel {
-  /** The number of the content, such as LBL-00000, or OWN-1 for one that the shop wrote */
+  /** The number of the content, such as LBL-00000 */
   code: string;
-  /** The shop wrote it and a pharmacist accepted it */
-  isOwn: boolean;
-  /** The release of the central data that this text came with, or the number of the revision that the shop wrote. Another text of the same label has another one */
+  /** The release of the central data that this text came with */
   release: number;
   /** False: no pharmacist of the shop accepted it. It is a draft of the project */
   isChecked: boolean;
@@ -4594,10 +4607,12 @@ export interface ChosenLabel {
   version: number;
 }
 
-/**
- * What stands in place of each mark of the phrase, such as n
- */
-export type OwnLineNumbers = {[key: string]: string};
+export interface OwnNumber {
+  /** Such as n, where the phrase has {n} */
+  mark: string;
+  /** Such as 1, ½ or 4-6 */
+  value: string;
+}
 
 export interface OwnLine {
   field: LabelLineField;
@@ -4608,8 +4623,11 @@ export interface OwnLine {
      * @nullable
      */
   phrase: string | null;
-  /** What stands in place of each mark of the phrase, such as n */
-  numbers: OwnLineNumbers;
+  /**
+     * One for each mark of the phrase, and none without a phrase
+     * @maxItems 10
+     */
+  numbers: OwnNumber[];
 }
 
 export interface OwnText {
@@ -4651,15 +4669,14 @@ export interface OwnRevision {
 }
 
 export interface OwnLabel {
-  /** As in DrugLabel, such as OWN-1 */
-  code: string;
+  id: number;
   version: number;
-  /** The last one first. The last accepted one is used, if its drugKey is that of ProductLabels. If not, a pharmacist has to save it again */
+  /** The last one first. One with another drugKey than ProductLabels has was written for the product as it was before */
   revisions: OwnRevision[];
 }
 
 export interface ProductLabels {
-  /** For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote and a pharmacist accepted for the product as it is now */
+  /** For exactly this form, route, all the ingredients and their strengths */
   labels: DrugLabel[];
   /** For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these */
   toChoose: DrugLabel[];
@@ -4671,7 +4688,7 @@ export interface ProductLabels {
   chosen: ChosenLabel[];
   /** What was chosen and is not used, because the product or the label is another one now */
   toChooseAgain: ChosenLabel[];
-  /** Everything that the shop wrote and nobody ended, with the drafts */
+  /** Everything that the shop wrote and nobody ended, with the drafts. None of it is used yet: it is not in labels, cannot be chosen and no device gets it */
   own: OwnLabel[];
 }
 
@@ -4680,7 +4697,7 @@ export interface OwnLabelWritten {
      * Null: a new label
      * @nullable
      */
-  code: string | null;
+  id: number | null;
   /** As it was in OwnLabel when the person looked. 0 for a new one */
   version: number;
   /** As it was in ProductLabels when the person looked */
@@ -4698,7 +4715,7 @@ export const OwnLabelDecisionDecision = {
 } as const;
 
 export interface OwnLabelDecision {
-  code: string;
+  id: number;
   version: number;
   decision: OwnLabelDecisionDecision;
   /**
@@ -4735,7 +4752,7 @@ export interface LabelChoice {
 
 export interface LabelsOfProduct {
   id: number;
-  /** Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength */
+  /** Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and when somebody chooses a label for the product or stops using it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength */
   labelKey: string;
   labels: string[];
   toChoose: string[];
@@ -4750,7 +4767,7 @@ export interface LabelSet {
   /** Another one whenever anything in texts is another, and never otherwise */
   textsVersion: string;
   /**
-     * Every label of the central data that is in use, and those that the legal entity wrote for what this shop sells. Null: the device has this version
+     * Every label of the central data that is in use, the same in every shop. Null: the device has this version
      * @nullable
      */
   texts: DrugLabel[] | null;

@@ -43,7 +43,7 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 				return err
 			}
 		}
-		if out.Settings.CashRounding, err = org.CashRoundingOf(ctx, r); err != nil {
+		if out.Settings.CashRounding, out.Settings.ShowPictures, err = org.SaleSettingsOf(ctx, r); err != nil {
 			return err
 		}
 		channels, err := org.PayChannelsOf(ctx, r)
@@ -70,6 +70,9 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 		sold := []int64{}
 		for _, p := range products {
 			one := productInSet(p)
+			if out.Settings.ShowPictures {
+				one.PictureId = p.Picture
+			}
 			if p.IsSold {
 				one.LabelKey, sold = new(keys[p.ID]), append(sold, p.ID)
 			}
@@ -115,6 +118,9 @@ func productInSet(p catalog.ForDevice) saleapi.ProductInSet {
 		CannotSellBecause: []saleapi.CannotSell{}, Units: []saleapi.UnitInSet{}}
 	one.Product.Kind, one.Product.LegalClass, one.Product.HasIngredient = p.Kind, p.LegalClass, p.HasIngredient
 	one.Product.NeedsPharmacist, one.Product.NamedLikeDrug = p.NeedsPharmacist, p.NamedLikeDrug
+	if p.IsQuick {
+		one.IsQuick = &p.IsQuick
+	}
 	for _, why := range p.CannotSell {
 		one.CannotSellBecause = append(one.CannotSellBecause, saleapi.CannotSell(why))
 	}

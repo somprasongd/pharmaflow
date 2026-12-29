@@ -16,8 +16,8 @@ import { UNKNOWN } from '@/ui/unknown'
 import { card } from './card'
 import { Devices } from './devices'
 import { OwnerPassword, passwordHash } from './owner-password'
-import { PayChannels, roundingLater, RoundingField, stepName } from './pay-settings'
-import { isFound, lockTimes, modes, textIn, themes, type SettingId } from './settings-info'
+import { PayChannels, roundingLater, RoundingField, stepName, tillsLater } from './pay-settings'
+import { isFound, lockTimes, modes, pictureChoices, textIn, themes, type SettingId } from './settings-info'
 import { failureOf, loaded, type Failure } from './shop-form'
 import { ShopLogo } from './shop-logo'
 import { NoRight, ShopForms } from './shop-page'
@@ -36,7 +36,7 @@ const keyIn = (key: string) => (from: Settings) => from.shop?.find((each) => eac
 type TabId = 'shop' | 'sale' | 'devices' | 'device' | 'topics' | 'trace'
 const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
   { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'logo', 'theme'] },
-  { id: 'sale', title: 'การขาย', holds: ['rounding', 'channels', 'lock'] },
+  { id: 'sale', title: 'การขาย', holds: ['rounding', 'channels', 'pictures', 'lock'] },
   { id: 'devices', title: 'เครื่องขาย', holds: ['devices', 'password'] },
   { id: 'device', title: 'เครื่องนี้', holds: ['mode', 'storage'] },
   { id: 'topics', title: 'เรื่องที่ยังไม่มีคนยืนยัน', holds: ['topics'] },
@@ -54,8 +54,9 @@ export function SettingsPage({ title, top }: { title: string; /** What this pers
   const mayNot = settings && !shop
   const storedOf = (key: string) => settings && keyIn(key)(settings)
   const rounding = storedOf('cash_rounding')
+  const pictures = storedOf('show_pictures')
   // A server without that setting does not know the ways to pay either.
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, storage: !!settings, topics: !!shop, trace: !!shop }
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, pictures: !!pictures, lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, storage: !!settings, topics: !!shop, trace: !!shop }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
   const found = tabs.filter(({ holds }) => holds.some(shows))
@@ -85,6 +86,13 @@ export function SettingsPage({ title, top }: { title: string; /** What this pers
           </Card>
         )}
         {rounding && <Card title="ช่องทางรับเงิน" isHidden={!shows('channels')} about="ปุ่มที่หน้ารับเงินของสาขานี้ นอกจากเงินสดซึ่งมีเสมอ · เลิกใช้ได้แต่ลบไม่ได้ เพราะบิลเก่าใช้ชื่อนั้น"><PayChannels isOpen={current === 'sale'} onNoRight={() => void onReload()} /></Card>}
+        {pictures && (
+          <Card title="แสดงรูปบนหน้าขาย" isHidden={!shows('pictures')} about="ใช้กับทุกเครื่องในสาขานี้ ปิดได้ถ้าร้านไม่ใช้รูปสินค้า · รุ่นนี้ตั้งไว้ก่อนได้ หน้าขายยังไม่แสดงรูป">
+            <SettingForm name="การแสดงรูปบนหน้าขาย" now={pictures} nameOf={(value) => textIn(pictureChoices, value)} later={tillsLater} save={(change) => changeSetting({ key: 'show_pictures', ...change }, inTime())} onReload={onReload} read={keyIn('show_pictures')}>
+              {(value, onChange) => <RadioField label="รูปสินค้าบนหน้าขาย" options={pictureChoices} value={value} onChange={onChange} />}
+            </SettingForm>
+          </Card>
+        )}
         <Card title="ล็อกจอเมื่อไม่มีคนใช้" isHidden={!shows('lock')} about="ใช้กับทุกเครื่องในสาขานี้ ใส่ PIN แล้วใช้ต่อได้ ปิดการล็อกไม่ได้ ตั้งให้สั้นลงแล้ว จอที่ว่างเกินเวลาใหม่ล็อกด้วย">
           {lockTimes.map(({ key, label, options }) => {
             const now = storedOf(key)

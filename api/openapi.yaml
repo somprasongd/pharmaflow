@@ -2514,13 +2514,14 @@ components:
     SettingsInSet:
       type: object
       description: "The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet"
-      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, payChannels]
+      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, showPictures, payChannels]
       properties:
         drugBulkPrice: { type: boolean }
         drugItemDiscount: { type: boolean }
         drugBillDiscount: { type: boolean }
         needsShift: { type: [boolean, "null"] }
         cashRounding: { type: integer, format: int64, description: "To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out" }
+        showPictures: { type: boolean, description: "False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId" }
         payChannels: { type: array, items: { $ref: "#/components/schemas/PayChannelInSet" }, description: "Those in use. Cash is always there and is not one of them" }
     PayChannelInSet:
       type: object
@@ -2733,6 +2734,8 @@ components:
         dosageForm: { type: [string, "null"], description: "A code of GET /api/product-choices" }
         bottleMl: { type: [integer, "null"], format: int32, description: "As in ProductDetails. What a device kept before this field was there is of use without it" }
         tillId: { type: string, format: uuid, description: "Only when this device added the product during a sale: the number that it made for it" }
+        pictureId: { type: integer, format: int64, description: "The picture that everybody sees, never one that waits. Not there: it has none, its name or strength changed and nobody said yet that the picture still fits, or showPictures is false" }
+        isQuick: { type: boolean, description: "True, or not there: it is one of the quick buttons of this shop. A suspended one is too" }
         cannotSellBecause: { type: array, items: { $ref: "#/components/schemas/CannotSell" } }
         timesSold: { type: [integer, "null"], format: int32, description: "Always null for now" }
         product:
@@ -3729,7 +3732,7 @@ components:
       type: object
       required: [key, value, isSet, version]
       properties:
-        key: { type: string, description: "theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more" }
+        key: { type: string, description: "theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures is on or off. A newer server may have more" }
         value: { type: string }
         isSet: { type: boolean, description: "False: nobody chose, and this is the default" }
         version: { type: integer, format: int32 }
@@ -4285,11 +4288,12 @@ components:
         version: { type: integer, format: int32, description: "Of Product: the name and strength that the page shows" }
     ProductInShop:
       type: object
-      required: [version, storagePlace, reorderPoint, suspendedBecause]
+      required: [version, storagePlace, reorderPoint, isQuick, suspendedBecause]
       properties:
         version: { type: integer, format: int32 }
         storagePlace: { type: [string, "null"], description: "Cabinet and shelf, such as A-2. Null: not said" }
         reorderPoint: { type: [integer, "null"], format: int32, description: "In the base unit. Null: not set, which is not 0" }
+        isQuick: { type: boolean, description: "It is one of the quick buttons of this shop, at most 24" }
         suspendedBecause: { type: [string, "null"], description: "Null: it is not suspended" }
     ProductInShopSave:
       type: object
@@ -4299,6 +4303,7 @@ components:
         baseUnit: { type: string, description: "The unit on the form, which reorderPoint is counted in. Refused when somebody has renamed it since" }
         storagePlace: { type: [string, "null"] }
         reorderPoint: { type: [integer, "null"], format: int32 }
+        isQuick: { type: boolean, description: "Not there, as from a page of before: it stays as it is" }
     ProductSuspend:
       type: object
       required: [version, suspend, reason]
@@ -4546,10 +4551,11 @@ components:
           items: { $ref: "#/components/schemas/ProductToReceive" }
     ProductToReceive:
       type: object
-      required: [id, version, tradeName, strengthText, units]
+      required: [id, version, tradeName, strengthText, pictureId, units]
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32, description: "Of the product as this shows it, for picture/send" }
+        pictureId: { type: [integer, "null"], format: int64, description: "The picture that everybody sees. Null: it has none, also when one waits" }
         tradeName: { type: string }
         strengthText: { type: [string, "null"] }
         units:
@@ -5455,7 +5461,7 @@ components:
       type: object
       required: [labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain, own]
       properties:
-        labels: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote and a pharmacist accepted for the product as it is now" }
+        labels: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For exactly this form, route, all the ingredients and their strengths" }
         toChoose: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these" }
         noneBecause:
           oneOf: [{ $ref: "#/components/schemas/NoLabel" }, { type: "null" }]
@@ -5463,14 +5469,14 @@ components:
         drugKey: { type: string, description: "Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again" }
         chosen: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What a pharmacist chose for the legal entity and may be used." }
         toChooseAgain: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What was chosen and is not used, because the product or the label is another one now" }
-        own: { type: array, items: { $ref: "#/components/schemas/OwnLabel" }, description: "Everything that the shop wrote and nobody ended, with the drafts" }
+        own: { type: array, items: { $ref: "#/components/schemas/OwnLabel" }, description: "Everything that the shop wrote and nobody ended, with the drafts. None of it is used yet: it is not in labels, cannot be chosen and no device gets it" }
     OwnLabel:
       type: object
-      required: [code, version, revisions]
+      required: [id, version, revisions]
       properties:
-        code: { type: string, description: "As in DrugLabel, such as OWN-1" }
+        id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
-        revisions: { type: array, items: { $ref: "#/components/schemas/OwnRevision" }, description: "The last one first. The last accepted one is used, if its drugKey is that of ProductLabels. If not, a pharmacist has to save it again" }
+        revisions: { type: array, items: { $ref: "#/components/schemas/OwnRevision" }, description: "The last one first. One with another drugKey than ProductLabels has was written for the product as it was before" }
     OwnRevision:
       type: object
       required: [number, drugKey, text, isAccepted, reason, writtenAt, decidedAt]
@@ -5498,20 +5504,26 @@ components:
         field: { $ref: "#/components/schemas/LabelLineField" }
         text: { type: string, description: "As it is printed. With a phrase it has to be that phrase with its numbers, so that nobody accepts words that they did not see" }
         phrase: { type: [string, "null"], description: "The code of a phrase of the central data. Null: words of the shop" }
-        numbers: { type: object, additionalProperties: { type: string }, description: "What stands in place of each mark of the phrase, such as n" }
+        numbers: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/OwnNumber" }, description: "One for each mark of the phrase, and none without a phrase" }
+    OwnNumber:
+      type: object
+      required: [mark, value]
+      properties:
+        mark: { type: string, description: "Such as n, where the phrase has {n}" }
+        value: { type: string, description: "Such as 1, ½ or 4-6" }
     OwnLabelWritten:
       type: object
-      required: [code, version, drugKey, text]
+      required: [id, version, drugKey, text]
       properties:
-        code: { type: [string, "null"], description: "Null: a new label" }
+        id: { type: [integer, "null"], format: int64, description: "Null: a new label" }
         version: { type: integer, format: int32, description: "As it was in OwnLabel when the person looked. 0 for a new one" }
         drugKey: { type: string, description: As it was in ProductLabels when the person looked }
         text: { $ref: "#/components/schemas/OwnText" }
     OwnLabelDecision:
       type: object
-      required: [code, version, decision, reason]
+      required: [id, version, decision, reason]
       properties:
-        code: { type: string }
+        id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
         decision: { type: string, enum: [accept, refuse, end] }
         reason: { type: [string, "null"], maxLength: 200, description: "Only to refuse, and then it has to be there" }
@@ -5540,7 +5552,7 @@ components:
         shopId: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
         textsVersion: { type: string, description: "Another one whenever anything in texts is another, and never otherwise" }
-        texts: { type: [array, "null"], items: { $ref: "#/components/schemas/DrugLabel" }, description: "Every label of the central data that is in use, and those that the legal entity wrote for what this shop sells. Null: the device has this version" }
+        texts: { type: [array, "null"], items: { $ref: "#/components/schemas/DrugLabel" }, description: "Every label of the central data that is in use, the same in every shop. Null: the device has this version" }
         productsVersion: { type: string, description: "The same for products" }
         products: { type: [array, "null"], items: { $ref: "#/components/schemas/LabelsOfProduct" }, description: "What ProductLabels says of each that this shop sells and has not suspended, with the code of a label in place of the label. Of one that is not here nothing is known. Null: the device has this version" }
     LabelsOfProduct:
@@ -5548,7 +5560,7 @@ components:
       required: [id, labelKey, labels, toChoose, noneBecause, chosen]
       properties:
         id: { type: integer, format: int64 }
-        labelKey: { type: string, description: "Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength" }
+        labelKey: { type: string, description: "Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and when somebody chooses a label for the product or stops using it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength" }
         labels: { type: array, items: { type: string } }
         toChoose: { type: array, items: { type: string } }
         noneBecause: { oneOf: [{ $ref: "#/components/schemas/NoLabel" }, { type: "null" }] }
@@ -5571,12 +5583,11 @@ components:
       description: "Where the dose comes from. It does not tell whether a line has it. hasDose does"
     DrugLabel:
       type: object
-      description: "Every text is word for word as the central data or the shop has it, and in Thai. Null: the source does not say it"
-      required: [code, release, isChecked, name, audience, minAgeMonths, maxAgeMonths, doseSource, hasUnsourced, note, lines, usedFor, howToUse, warnings, notice, sources, hasDose, isOwn]
+      description: "Every text is word for word as the central data has it, and in Thai. Null: the source does not say it"
+      required: [code, release, isChecked, name, audience, minAgeMonths, maxAgeMonths, doseSource, hasUnsourced, note, lines, usedFor, howToUse, warnings, notice, sources, hasDose]
       properties:
-        code: { type: string, description: "The number of the content, such as LBL-00000, or OWN-1 for one that the shop wrote" }
-        isOwn: { type: boolean, description: The shop wrote it and a pharmacist accepted it }
-        release: { type: integer, format: int32, description: "The release of the central data that this text came with, or the number of the revision that the shop wrote. Another text of the same label has another one" }
+        code: { type: string, description: "The number of the content, such as LBL-00000" }
+        release: { type: integer, format: int32, description: The release of the central data that this text came with }
         isChecked: { type: boolean, description: "False: no pharmacist of the shop accepted it. It is a draft of the project" }
         name: { type: string }
         audience: { $ref: "#/components/schemas/LabelAudience" }

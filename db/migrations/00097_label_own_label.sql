@@ -1,6 +1,6 @@
 -- +goose Up
--- A label that the shop wrote itself for a product. Every shop of the legal entity has it, and no other one sees it. What it says is in its revisions, and
--- the last one that a pharmacist accepted is used. A row stays when nobody wants the label any more.
+-- A label that the shop wrote itself for a product. Every shop of the legal entity has it, and no other one sees it. What it says is in its revisions.
+-- A row stays when nobody wants the label any more.
 create table label.own_label (
   id              bigint generated always as identity primary key,
   legal_entity_id bigint not null default org.legal_entity() references org.legal_entity,
@@ -9,7 +9,6 @@ create table label.own_label (
   ended_at        timestamptz, -- for good. Null: not
   ended_by        bigint references org.staff,
   constraint own_label_of_entity unique (legal_entity_id, id),
-  constraint own_label_of_product unique (legal_entity_id, product_id, id),
   constraint own_label_ended_by_one check (num_nonnulls(ended_at, ended_by) in (0, 2))
 );
 create index on label.own_label (product_id);
@@ -65,22 +64,13 @@ create policy share on label.own_label using (legal_entity_id = (select org.lega
 create policy see on label.own_revision for select using (legal_entity_id = (select org.legal_entity()));
 create policy add on label.own_revision for insert with check (legal_entity_id = (select org.legal_entity()));
 create policy decide on label.own_revision for update using (legal_entity_id = (select org.legal_entity()) and is_accepted is null) with check (legal_entity_id = (select org.legal_entity()));
-create policy share on label.own_line using (legal_entity_id = (select org.legal_entity()));
+create policy see on label.own_line for select using (legal_entity_id = (select org.legal_entity()));
+-- Only together with its revision: now() is when the transaction began.
+create policy add on label.own_line for insert with check (legal_entity_id = (select org.legal_entity()) and exists (select from label.own_revision r where r.id = revision_id and r.written_at = now()));
 grant select, insert (product_id), update (version, ended_at, ended_by) on label.own_label to pharmaflow_app;
 grant select, insert (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, is_accepted, decided_at, decided_by), update (is_accepted, reason, decided_at, decided_by) on label.own_revision to pharmaflow_app;
 grant select, insert (revision_id, position, field, phrase_revision_id, numbers, text_th) on label.own_line to pharmaflow_app;
 
--- A choice may be one of these, of the same product.
-alter table label.product_label add column own_label_id bigint,
-  add constraint product_label_own foreign key (legal_entity_id, product_id, own_label_id) references label.own_label (legal_entity_id, product_id, id),
-  add constraint product_label_of_one check (num_nonnulls(code, own_label_id) < 2);
-grant insert (own_label_id), update (own_label_id) on label.product_label to pharmaflow_app;
-drop trigger trace on label.product_label;
-create trigger trace after insert or update or delete on label.product_label for each row execute function platform.trace('product_id', 'audience', 'code', 'own_label_id', 'chosen_at', 'chosen_by');
-
 -- +goose Down
 revoke execute on function drugref.values_ok(jsonb), drugref.marks(text) from pharmaflow_app;
-drop trigger trace on label.product_label;
-create trigger trace after insert or update or delete on label.product_label for each row execute function platform.trace('product_id', 'audience', 'code', 'chosen_at', 'chosen_by');
-alter table label.product_label drop column own_label_id;
 drop table label.own_line, label.own_revision, label.own_label;

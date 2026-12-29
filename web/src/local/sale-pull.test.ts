@@ -770,6 +770,31 @@ test.each([['gives the keys', true], ['is from before labelKey', false]])('OFF-0
   expect([had().length, changed(now(7)).products, calls(), labels.mock.calls.length, await isHere()]).toEqual([5, [], [1, 2], isNew ? 1 : 0, isNew ? 'known' : 'unknown'])
 })
 
+test.each([['gives them', true], ['is from before them', false]])('OFF-01/S405 a page of the version before kept the set, without pictures and quick buttons: the next page sells from it, and asks once for all products when the server %s', async (_, isNew) => {
+  const now = (position: number) => sent(position, { serverTime: `2026-06-15T05:00:0${position}Z`, products: file.set.products.map(({ pictureId: _picture, isQuick: _quick, ...p }: (typeof file.set.products)[number] & { pictureId?: number; isQuick?: boolean }) => (isNew && p.id === 3 ? { ...p, pictureId: 7, isQuick: true } : p)) }) as Whole
+  const old = await sells()
+  await settled()
+  old.stop()
+  // As that page leaves it: with every fingerprint of now, and it knew labelKey.
+  await old.db.table('products').toCollection().modify((p) => { delete p.pictureId; delete p.isQuick })
+  await old.db.table('sale').where('key').startsWith('set').modify((row) => { row.hasKeys = true })
+  let say!: () => void
+  changes.mockImplementationOnce(() => new Promise((done) => { say = () => done(answer(changed(now(6)))) }))
+  const its = tab()
+  await until(() => expect([its.now().at, changes.mock.calls.length]).toEqual([5, 1]))
+  expect(had()).toEqual([])
+  say()
+  await its.see(6, saved)
+  const third = (await its.db.table('products').get(3)) as { pictureId?: number; isQuick?: boolean }
+  expect([third.pictureId, third.isQuick]).toEqual(isNew ? [7, true] : [undefined, undefined])
+  await settled()
+  changes.mockImplementation(async () => answer(changed(now(7))))
+  online()
+  await its.see(7, saved)
+  await settled()
+  expect([had().length, calls()]).toEqual([5, [1, 2]])
+})
+
 const at = (ms: number) => ({ serverTime: new Date(Date.parse(file.set.serverTime) + ms).toISOString() })
 test('OFF-01/S113 all of it comes again twelve hours after it did, by the clock of the server, and when that went back', async () => {
   const its = await sells()

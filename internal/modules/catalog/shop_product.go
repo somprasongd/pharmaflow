@@ -2,7 +2,9 @@ package catalog
 
 import (
 	"context"
+	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
@@ -12,9 +14,13 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
+// mostQuick is how many quick buttons the page to sell on has in one shop.
+const mostQuick = 24
+
 var errNotInShop = problem.New(problem.NotFound, "not_in_shop", "สาขานี้ไม่ได้เปิดขายสินค้านี้")
 
-// saveInShop begins to sell a product in this shop, or changes where it is kept and when to order it.
+// saveInShop begins to sell a product in this shop, or changes where it is kept, when to order it and whether
+// it is a quick button.
 func (s *Service) saveInShop(ctx context.Context, who db.Actor, id int64, in catalogapi.ProductInShopSave) error {
 	place, ok := org.Detail(in.StoragePlace, 50)
 	var wrong []problem.Field
@@ -36,9 +42,14 @@ func (s *Service) saveInShop(ctx context.Context, who db.Actor, id int64, in cat
 			return err
 		}
 		now := p.shop
+		wasQuick := now != nil && now.IsQuick
+		isQuick := wasQuick
+		if in.IsQuick != nil {
+			isQuick = *in.IsQuick
+		}
 		action, version := productPutInShop, int32(0)
 		if now != nil {
-			if reflect.DeepEqual(now.StoragePlace, place) && reflect.DeepEqual(now.ReorderPoint, in.ReorderPoint) { // also sent again, because the first answer was lost
+			if reflect.DeepEqual(now.StoragePlace, place) && reflect.DeepEqual(now.ReorderPoint, in.ReorderPoint) && isQuick == wasQuick { // also sent again, because the first answer was lost
 				return nil
 			}
 			action, version = productShopChanged, now.Version
@@ -46,11 +57,40 @@ func (s *Service) saveInShop(ctx context.Context, who db.Actor, id int64, in cat
 		if version != in.Version || in.ReorderPoint != nil && in.BaseUnit != p.details.BaseUnit { // typed in a unit that has another name now
 			return errChanged
 		}
+		if isQuick && !wasQuick {
+			if err := mayAddQuick(ctx, tx, who.Shop); err != nil {
+				return err
+			}
+		}
 		if err := audit.Do(ctx, tx, action, ""); err != nil {
 			return err
 		}
-		return catalogdb.New(tx).SaveInShop(ctx, catalogdb.SaveInShopParams{Product: id, StoragePlace: place, ReorderPoint: in.ReorderPoint, By: who.Staff})
+		return catalogdb.New(tx).SaveInShop(ctx, catalogdb.SaveInShopParams{Product: id, StoragePlace: place, ReorderPoint: in.ReorderPoint, IsQuick: isQuick, By: who.Staff})
 	})
+}
+
+// mayAddQuick refuses one more quick button in a shop that has all of them, and says which it has. Until the end nobody else
+// adds one there.
+func mayAddQuick(ctx context.Context, tx *db.Tx, shop int64) error {
+	q := catalogdb.New(tx)
+	if err := q.LockQuick(ctx, shop); err != nil {
+		return err
+	}
+	all, err := q.ListQuick(ctx, shop)
+	if err != nil || len(all) < mostQuick {
+		return err
+	}
+	names := make([]string, len(all))
+	for i, p := range all {
+		names[i] = p.TradeName
+		if p.StrengthText != nil {
+			names[i] += " " + *p.StrengthText
+		}
+		if p.Suspended {
+			names[i] += " (ระงับขาย)"
+		}
+	}
+	return problem.Wrong(problem.Field{Name: "isQuick", Message: fmt.Sprintf("ปุ่มขายบ่อยของสาขานี้เต็มแล้ว %d ตัว เอาตัวใดตัวหนึ่งออกก่อน ตอนนี้มี %s", len(all), strings.Join(names, " · "))})
 }
 
 // suspend stops selling a product in this shop, or sells it again.

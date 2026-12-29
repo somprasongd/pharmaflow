@@ -920,7 +920,7 @@ func (q *Queries) ListDrugsForDevice(ctx context.Context, shop int64) ([]ListDru
 
 const listForDevice = `-- name: ListForDevice :many
 select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
-  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold,
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold, p.picture_file_id, p.picture_to_check, coalesce(s.is_quick, false)::boolean as is_quick,
   array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it, t.till_id
 from catalog.product p left join catalog.till_product t on t.product_id = p.id and t.from_shop = $1::bigint and t.from_device = $2::bigint
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint order by p.id
@@ -946,6 +946,9 @@ type ListForDeviceRow struct {
 	HasIngredient   *bool
 	CannotSell      []string
 	IsSold          bool
+	PictureFileID   *int64
+	PictureToCheck  bool
+	IsQuick         bool
 	InIt            []string
 	TillID          pgtype.UUID
 }
@@ -976,6 +979,9 @@ func (q *Queries) ListForDevice(ctx context.Context, arg ListForDeviceParams) ([
 			&i.HasIngredient,
 			&i.CannotSell,
 			&i.IsSold,
+			&i.PictureFileID,
+			&i.PictureToCheck,
+			&i.IsQuick,
 			&i.InIt,
 			&i.TillID,
 		); err != nil {
@@ -1096,14 +1102,15 @@ func (q *Queries) ListNamesByBarcode(ctx context.Context, codes []string) ([]Lis
 }
 
 const listNamesOf = `-- name: ListNamesOf :many
-select p.id, p.version, p.trade_name, p.strength_text from catalog.product p where p.id = any ($1::bigint[]) order by p.id
+select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id from catalog.product p where p.id = any ($1::bigint[]) order by p.id
 `
 
 type ListNamesOfRow struct {
-	ID           int64
-	Version      int32
-	TradeName    string
-	StrengthText *string
+	ID            int64
+	Version       int32
+	TradeName     string
+	StrengthText  *string
+	PictureFileID *int64
 }
 
 func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListNamesOfRow, error) {
@@ -1120,6 +1127,7 @@ func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListName
 			&i.Version,
 			&i.TradeName,
 			&i.StrengthText,
+			&i.PictureFileID,
 		); err != nil {
 			return nil, err
 		}
@@ -1364,6 +1372,38 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.Place,
 			&i.BaseUnit,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listQuick = `-- name: ListQuick :many
+select p.trade_name, p.strength_text, s.suspended from catalog.shop_product s join catalog.product p on p.id = s.product_id
+where s.shop_id = $1::bigint and s.is_quick order by lower(p.trade_name), p.id
+`
+
+type ListQuickRow struct {
+	TradeName    string
+	StrengthText *string
+	Suspended    bool
+}
+
+// Also those that are suspended: the button says why.
+func (q *Queries) ListQuick(ctx context.Context, shop int64) ([]ListQuickRow, error) {
+	rows, err := q.db.Query(ctx, listQuick, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListQuickRow
+	for rows.Next() {
+		var i ListQuickRow
+		if err := rows.Scan(&i.TradeName, &i.StrengthText, &i.Suspended); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1717,6 +1757,16 @@ func (q *Queries) LockProduct(ctx context.Context, id int64) error {
 	return err
 }
 
+const lockQuick = `-- name: LockQuick :exec
+select pg_advisory_xact_lock(hashtextextended('catalog.quick', $1::bigint))
+`
+
+// Nobody else adds a quick button to this shop until the end. Always after LockProduct.
+func (q *Queries) LockQuick(ctx context.Context, shop int64) error {
+	_, err := q.db.Exec(ctx, lockQuick, shop)
+	return err
+}
+
 const lockTillProduct = `-- name: LockTillProduct :exec
 select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || $1::bigint || ' ' || $2::bigint || ' ' || $3::uuid, 0))
 `
@@ -1982,7 +2032,7 @@ func (q *Queries) ReadPicture(ctx context.Context, id int64) (ReadPictureRow, er
 const readProduct = `-- name: ReadProduct :one
 select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
-  s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
+  s.version as shop_version, s.storage_place, s.reorder_point, coalesce(s.is_quick, false)::boolean as is_quick, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
   (t.id is not null)::boolean as from_till, t.said_at, t.said_by, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
@@ -2025,6 +2075,7 @@ type ReadProductRow struct {
 	ShopVersion         *int32
 	StoragePlace        *string
 	ReorderPoint        *int32
+	IsQuick             bool
 	Suspended           *bool
 	SuspendedReason     *string
 	CannotSell          []string
@@ -2068,6 +2119,7 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 		&i.ShopVersion,
 		&i.StoragePlace,
 		&i.ReorderPoint,
+		&i.IsQuick,
 		&i.Suspended,
 		&i.SuspendedReason,
 		&i.CannotSell,
@@ -2218,25 +2270,28 @@ func (q *Queries) RetireUnit(ctx context.Context, arg RetireUnitParams) error {
 }
 
 const saveInShop = `-- name: SaveInShop :exec
-insert into catalog.shop_product (product_id, storage_place, reorder_point, created_by, updated_by)
-values ($1, $2, $3, $4::bigint, $4::bigint)
-on conflict (shop_id, product_id) do update set storage_place = excluded.storage_place, reorder_point = excluded.reorder_point,
-  version = shop_product.version + 1, updated_at = now(), updated_by = excluded.updated_by
+insert into catalog.shop_product (product_id, storage_place, reorder_point, is_quick, created_by, updated_by)
+values ($1, $2, $3, $4, $5::bigint, $5::bigint)
+on conflict (shop_id, product_id) do update set storage_place = excluded.storage_place, reorder_point = excluded.reorder_point, is_quick = excluded.is_quick,
+  version = shop_product.version + 1, updated_by = excluded.updated_by,
+  updated_at = case when (shop_product.storage_place, shop_product.reorder_point) is distinct from (excluded.storage_place, excluded.reorder_point) then now() else shop_product.updated_at end
 `
 
 type SaveInShopParams struct {
 	Product      int64
 	StoragePlace *string
 	ReorderPoint *int32
+	IsQuick      bool
 	By           int64
 }
 
-// Also begins to sell it here.
+// Also begins to sell it here. updated_at stays with only another quick button, as in SavePicture.
 func (q *Queries) SaveInShop(ctx context.Context, arg SaveInShopParams) error {
 	_, err := q.db.Exec(ctx, saveInShop,
 		arg.Product,
 		arg.StoragePlace,
 		arg.ReorderPoint,
+		arg.IsQuick,
 		arg.By,
 	)
 	return err
