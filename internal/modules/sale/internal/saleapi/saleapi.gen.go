@@ -41,6 +41,27 @@ func (e BillPayMethod) Valid() bool {
 	}
 }
 
+// Defines values for BillReturnedLineCondition.
+const (
+	ReturnedSellable   BillReturnedLineCondition = "sellable"
+	ReturnedUnchecked  BillReturnedLineCondition = "unchecked"
+	ReturnedUnsellable BillReturnedLineCondition = "unsellable"
+)
+
+// Valid indicates whether the value is a known member of the BillReturnedLineCondition enum.
+func (e BillReturnedLineCondition) Valid() bool {
+	switch e {
+	case ReturnedSellable:
+		return true
+	case ReturnedUnchecked:
+		return true
+	case ReturnedUnsellable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CannotSell.
 const (
 	KindUnknown       CannotSell = "kind_unknown"
@@ -551,6 +572,108 @@ type BillQueueReasonCount struct {
 
 	// Why As in BillQueueReason
 	Why string `json:"why"`
+}
+
+// BillReturn defines model for BillReturn.
+type BillReturn struct {
+	// AmountSatang What the customer got
+	AmountSatang int64     `json:"amountSatang"`
+	At           time.Time `json:"at"`
+	DeviceId     int64     `json:"deviceId"`
+	DeviceName   string    `json:"deviceName"`
+
+	// IsVoid The whole bill was cancelled
+	IsVoid bool               `json:"isVoid"`
+	Lines  []BillReturnedLine `json:"lines"`
+
+	// No Such as RF-RX-2569-12-A-000001-1
+	No       string                `json:"no"`
+	Payments []BillReturnedPayment `json:"payments"`
+
+	// Reason As somebody typed it, so it may say something about health. Not there without the right refund
+	Reason    *string `json:"reason,omitempty"`
+	ReturnId  int64   `json:"returnId"`
+	StaffId   int64   `json:"staffId"`
+	StaffName *string `json:"staffName"`
+}
+
+// BillReturnable defines model for BillReturnable.
+type BillReturnable struct {
+	// LacksQty What still has no lot, because it was sold before the goods came in. That cannot come back yet
+	LacksQty int32 `json:"lacksQty"`
+
+	// Line That of BillLine
+	Line int32 `json:"line"`
+
+	// Lots Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back
+	Lots []BillReturnableLot `json:"lots"`
+
+	// NetSatang What all of the line came to, after its part of the discount of the bill. After n came back in all, the customer has netSatang × n ÷ qtyBase of it, rounded down
+	NetSatang *int64 `json:"netSatang"`
+
+	// QtyBase What was sold, in the base unit as every quantity here. Null: not known
+	QtyBase *int32 `json:"qtyBase"`
+
+	// Why Why nothing of this line can be returned: goods_not_received when it was sold before the goods came in, so receive them first, or line_not_in_stock when it never took anything from the stock. Null: it was sold from the lots below. Those say what is left, which may be nothing
+	Why *string `json:"why"`
+}
+
+// BillReturnableLot defines model for BillReturnableLot.
+type BillReturnableLot struct {
+	// ExpiresOn As it is now, such as 2026-12-31. Null: not known
+	ExpiresOn *string `json:"expiresOn"`
+
+	// IsExpired That day is over, so it cannot be sold again. False also when the day is not known
+	IsExpired bool `json:"isExpired"`
+
+	// LeftQty What can still come back
+	LeftQty int32 `json:"leftQty"`
+	LotId   int64 `json:"lotId"`
+
+	// LotNo As on the box, as it is now. Null: not known
+	LotNo       *string `json:"lotNo"`
+	ReturnedQty int32   `json:"returnedQty"`
+	SoldQty     int32   `json:"soldQty"`
+}
+
+// BillReturnedLine defines model for BillReturnedLine.
+type BillReturnedLine struct {
+	// AmountSatang Its part of netSatang
+	AmountSatang int64 `json:"amountSatang"`
+
+	// Condition sellable went back to its lot. The others are kept apart from what can be sold
+	Condition BillReturnedLineCondition `json:"condition"`
+	Line      int32                     `json:"line"`
+	LotId     int64                     `json:"lotId"`
+	Qty       int32                     `json:"qty"`
+}
+
+// BillReturnedLineCondition sellable went back to its lot. The others are kept apart from what can be sold
+type BillReturnedLineCondition string
+
+// BillReturnedPayment defines model for BillReturnedPayment.
+type BillReturnedPayment struct {
+	AmountSatang int64 `json:"amountSatang"`
+
+	// Channel What the shop called it
+	Channel *string       `json:"channel"`
+	Method  BillPayMethod `json:"method"`
+}
+
+// BillReturns defines model for BillReturns.
+type BillReturns struct {
+	// LeftSatang What they get when all that still can comes back at once. The last of the bill comes with what it was rounded by, so this may differ from what the lines make
+	LeftSatang *int64           `json:"leftSatang"`
+	Lines      []BillReturnable `json:"lines"`
+
+	// PaidSatang What the customer paid, after all discounts and rounding
+	PaidSatang *int64 `json:"paidSatang"`
+
+	// Returns The first one first
+	Returns []BillReturn `json:"returns"`
+
+	// Why Why nothing of the bill can be returned: bill_amount_unknown when it does not say every quantity and amount, bill_amount_wrong when they do not add up. Then no amount below is known. Null: the amounts are known, which does not say that something can: every line may wait for goods, or have come back. See why and leftQty of the lines
+	Why *string `json:"why"`
 }
 
 // BillSeries defines model for BillSeries.
@@ -1194,6 +1317,9 @@ type WarnedIngredient struct {
 	IsNamedInSource bool `json:"isNamedInSource"`
 }
 
+// Id defines model for Id.
+type Id = int64
+
 // ListBillQueueParams defines parameters for ListBillQueue.
 type ListBillQueueParams struct {
 	// Page next of the answer before
@@ -1286,6 +1412,9 @@ type ServerInterface interface {
 	// GetBill All of one bill of this shop. For who may see the list
 	// (GET /api/bills/{id})
 	GetBill(c fiber.Ctx, id int64) error
+	// GetBillReturns What came back of one bill, and what still can
+	// (GET /api/bills/{id}/returns)
+	GetBillReturns(c fiber.Ctx, id Id) error
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(c fiber.Ctx) error
@@ -1507,6 +1636,35 @@ func (siw *ServerInterfaceWrapper) GetBill(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.GetBill(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetBillReturns operation middleware
+func (siw *ServerInterfaceWrapper) GetBillReturns(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetBillReturns(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -1761,6 +1919,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bills/:id", wrapper.GetBill)
 
+	router.Get(options.BaseURL+"/api/bills/:id/returns", wrapper.GetBillReturns)
+
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
 
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
@@ -1924,6 +2084,35 @@ type GetBilldefaultJSONResponse struct {
 }
 
 func (response GetBilldefaultJSONResponse) VisitGetBillResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetBillReturnsRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetBillReturnsResponseObject interface {
+	VisitGetBillReturnsResponse(ctx fiber.Ctx) error
+}
+
+type GetBillReturns200JSONResponse BillReturns
+
+func (response GetBillReturns200JSONResponse) VisitGetBillReturnsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetBillReturnsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetBillReturnsdefaultJSONResponse) VisitGetBillReturnsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2149,6 +2338,9 @@ type StrictServerInterface interface {
 	// GetBill All of one bill of this shop. For who may see the list
 	// (GET /api/bills/{id})
 	GetBill(ctx context.Context, request GetBillRequestObject) (GetBillResponseObject, error)
+	// GetBillReturns What came back of one bill, and what still can
+	// (GET /api/bills/{id}/returns)
+	GetBillReturns(ctx context.Context, request GetBillReturnsRequestObject) (GetBillReturnsResponseObject, error)
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(ctx context.Context, request GetSaleSetRequestObject) (GetSaleSetResponseObject, error)
@@ -2344,6 +2536,33 @@ func (sh *strictHandler) GetBill(ctx fiber.Ctx, id int64) error {
 		return err
 	} else if validResponse, ok := response.(GetBillResponseObject); ok {
 		if err := validResponse.VisitGetBillResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetBillReturns operation middleware
+func (sh *strictHandler) GetBillReturns(ctx fiber.Ctx, id Id) error {
+	var request GetBillReturnsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetBillReturns(ctx.Context(), request.(GetBillReturnsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBillReturns")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetBillReturnsResponseObject); ok {
+		if err := validResponse.VisitGetBillReturnsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

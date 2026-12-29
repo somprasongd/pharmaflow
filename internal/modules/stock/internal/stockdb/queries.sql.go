@@ -1137,3 +1137,49 @@ func (q *Queries) SameLots(ctx context.Context, arg SameLotsParams) ([]SameLotsR
 	}
 	return items, nil
 }
+
+const soldLots = `-- name: SoldLots :many
+select m.ref, m.lot_id, (-sum(m.qty_delta))::integer as qty, stock.is_expired(l.exp_date) as is_expired
+from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+where m.shop_id = $1::bigint and m.ref = any ($2::text[]) and m.type = 'sale' group by m.ref, m.lot_id, l.exp_date
+union all select b.ref, 0, sum(b.qty + coalesce((select sum(m.qty_delta) from stock.stock_movement m where m.shop_id = b.shop_id and m.backorder_id = b.id), 0))::integer, false
+from stock.backorder b where b.shop_id = $1::bigint and b.ref = any ($2::text[]) group by b.ref order by 1, 2
+`
+
+type SoldLotsParams struct {
+	Shop int64
+	Refs []string
+}
+
+type SoldLotsRow struct {
+	Ref       string
+	LotID     int64
+	Qty       int32
+	IsExpired bool
+}
+
+// What these lines of bills took from each lot, when the bill came and when a backorder was filled since. Lot 0: what still waits for a lot.
+func (q *Queries) SoldLots(ctx context.Context, arg SoldLotsParams) ([]SoldLotsRow, error) {
+	rows, err := q.db.Query(ctx, soldLots, arg.Shop, arg.Refs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SoldLotsRow
+	for rows.Next() {
+		var i SoldLotsRow
+		if err := rows.Scan(
+			&i.Ref,
+			&i.LotID,
+			&i.Qty,
+			&i.IsExpired,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

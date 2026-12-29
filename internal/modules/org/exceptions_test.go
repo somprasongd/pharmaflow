@@ -35,6 +35,7 @@ var notInTrace = map[string]string{
 
 	"purchase.goods_receipt_void": "the page has no kind for receipts yet, as purchase.goods_receipt. No save has it together with a row of another table, and the receipt shows who, when and why (#257)",
 
+	"sale.sale_return":   "the page has no kind for bills yet. No save has it together with a row of another table that the page shows. The bill shows who, when and how much (BIL-03/S7)",
 	"sale.queue_closing": "the page has no kind for bills yet. No save has it together with a row of another table. The queue shows who and when once more comes for the same bill, and the reason may tell of a cost, so nobody gets it (BIL-01/S55)",
 
 	"stock.lot":        "it has the cost, which only who may see costs gets, and the page has no kind for lots. Only a correction changes one (STK-11), no save has that together with a row of another table, and GET /api/lots/{id} shows its whole history to who receives goods. The job with the page of lots decides what this page shows (#255)",
