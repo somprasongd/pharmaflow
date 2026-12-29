@@ -129,19 +129,25 @@ function isAll({ strength, inNames }: Indexed, typed: Strengths[]) {
     && there.every((each) => each.sort === 'volume' || there.some((other) => isEqual(each, other) && wanted.some((one) => isEqual(other, one))))
 }
 
-/** Whether the strength beside the name is what was typed and another one, such as 500/125 mg for 500. */
+/** Whether the strength beside the name is what was typed and another one, such as 500/125 mg for 500. 500-125 mg may be that too. */
 function hasMore({ strength }: Indexed, typed: Strengths[]) {
-  const [there, wanted] = [strength, typed].map((each) => each.flatMap(({ all }) => all ?? [])) as [Strength[], Strength[]]
+  const there = strength.flatMap(({ text, all }) => all ?? strengthsIn(text.replaceAll('-', '/')).strengths.flatMap((each) => each.all ?? []))
+  const wanted = typed.flatMap(({ all }) => all ?? [])
   const isTyped = (each: Strength) => wanted.some((one) => isEqual(each, one))
   return there.some(isTyped) && there.some((each) => each.sort !== 'volume' && !isTyped(each))
 }
 
-/** 0: the trade name or the Thai one is what was typed, to the letter, whatever the strength beside it says. 1: it is, but for a space or a sign. 2: it is without its strength, and all of the strength is, if one was typed.
+/** From the strength that is the one of the name to another one. */
+const verdicts = ['same', 'part', 'unclear', 'differs'] as const
+/** 0: the trade name or the Thai one is what was typed, to the letter. Of more than one with that name the strength beside it decides, by less than 1. 1: it is, but for a space or a sign. 2: it is without its strength, and all of the strength is, if one was typed.
  *  3: the name is, but it has a strength that was not typed, or there is more in it. 4: every word begins one in the trade name or the strength. 5: it is anywhere else, such as in the name of the drug, which other brands and mixtures have too. */
 function rankOf(product: Indexed, { letters, typed, bare, words, strengths }: Typed, nearBecause: Near[]) {
   const { full, close, named, own, strength, inNames } = product
   const [isWhole, isBare] = [named.includes(typed), !nearBecause.length && product.bare.includes(bare)]
-  if (close.includes(typed) && !hasMore(product, strengths)) return full.includes(letters) ? 0 : 1
+  if (close.includes(typed) && !hasMore(product, strengths)) {
+    const furthest = Math.max(0, ...strengths.map((each) => verdicts.indexOf(compare(each, strength, []))))
+    return (full.includes(letters) ? 0 : 1) + furthest / verdicts.length
+  }
   if (strengths.length ? isBare && isAll(product, strengths) : isWhole) return 2
   if (isWhole || (isBare && !strengths.length)) return 3
   if (nearBecause.length || !strengths.every((each) => compare(each, strength, inNames.slice(0, 1)) === 'same')) return 5
