@@ -188,6 +188,25 @@ from stock.lot l join (
   from stock.stock_balance b where b.shop_id = sqlc.arg(shop)::bigint and b.qty > 0 group by b.lot_id) b on b.lot_id = l.id
 where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) order by l.exp_date nulls last, l.id;
 
+-- name: ListHeld :many
+-- A page of the lots of this shop with something in the quarantine or waiting to be destroyed, by their numbers. An empty text: not known.
+select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, b.quarantined, b.to_destroy
+from stock.lot l join (
+  select b.lot_id, coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::integer as quarantined, coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::integer as to_destroy
+  from stock.stock_balance b where b.shop_id = sqlc.arg(shop)::bigint and b.status <> 'sellable' and b.qty > 0 group by b.lot_id) b on b.lot_id = l.id
+where l.shop_id = sqlc.arg(shop)::bigint and l.id > sqlc.arg(after)::bigint order by l.id limit sqlc.arg(most)::integer;
+
+-- name: HeldMoves :many
+-- What went into the quarantine or what waits to be destroyed, or out of them, the newest first: up to most of each lot, before that
+-- movement when there is one. One of stock.lot_move is there once, though it is two movements. An empty text: not in the shop.
+select x.* from unnest(sqlc.arg(lots)::bigint[]) o (id) cross join lateral (
+  select m.id, m.lot_id, m.ref, abs(m.qty_delta)::integer as qty, coalesce(d.from_status, case when m.qty_delta < 0 then m.status end, '')::text as from_status,
+    coalesce(d.to_status, case when m.qty_delta > 0 then m.status end, '')::text as to_status, coalesce(d.reason, m.reason, '')::text as reason, m.created_at, m.created_by
+  from stock.stock_movement m left join stock.lot_move d on d.shop_id = m.shop_id and d.id = case when m.ref like 'stock.lot\_move:%' then split_part(m.ref, ':', 2)::bigint end
+  where m.shop_id = sqlc.arg(shop)::bigint and m.lot_id = o.id and m.status <> 'sellable' and (d.id is null or m.status = case d.to_status when 'sellable' then d.from_status else d.to_status end)
+    and (sqlc.narg(before)::bigint is null or m.id < sqlc.narg(before)::bigint)
+  order by m.id desc limit sqlc.arg(most)::integer) x order by x.lot_id, x.id desc;
+
 -- name: FindLotMove :one
 select d.id, d.lot_id, d.from_status, d.to_status, d.qty, d.reason, d.created_at from stock.lot_move d where d.shop_id = sqlc.arg(shop)::bigint and d.event_id = sqlc.arg(event);
 

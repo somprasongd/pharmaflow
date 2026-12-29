@@ -2198,6 +2198,61 @@ func (q *Queries) QueueReasonCounts(ctx context.Context, arg QueueReasonCountsPa
 	return items, nil
 }
 
+const returnsOfLines = `-- name: ReturnsOfLines :many
+select t.id, t.condition, r.return_no, r.sale_id, coalesce(s.bill_no, '')::text as bill_no, case when $1::boolean then r.reason else '' end::text as reason
+from sale.sale_return_line t join sale.sale_return r on r.shop_id = t.shop_id and r.id = t.return_id join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
+where t.shop_id = $2::bigint and t.id = any ($3::bigint[]) and ($4::bigint is null or s.seller_id = $4::bigint)
+`
+
+type ReturnsOfLinesParams struct {
+	SeesReason bool
+	Shop       int64
+	Lines      []int64
+	OnlyOf     *int64
+}
+
+type ReturnsOfLinesRow struct {
+	ID        int64
+	Condition string
+	ReturnNo  string
+	SaleID    int64
+	BillNo    string
+	Reason    string
+}
+
+// The bill and the return of each of these lines. only_of: as in ListBills. The reason is empty for who may not see it, and an empty number of a bill is not known.
+func (q *Queries) ReturnsOfLines(ctx context.Context, arg ReturnsOfLinesParams) ([]ReturnsOfLinesRow, error) {
+	rows, err := q.db.Query(ctx, returnsOfLines,
+		arg.SeesReason,
+		arg.Shop,
+		arg.Lines,
+		arg.OnlyOf,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReturnsOfLinesRow
+	for rows.Next() {
+		var i ReturnsOfLinesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Condition,
+			&i.ReturnNo,
+			&i.SaleID,
+			&i.BillNo,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const returnsOfShifts = `-- name: ReturnsOfShifts :many
 with x as materialized (
   select ($1::bigint[])[i] as place, o.id, o.device_id, o.series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at, coalesce(c.unanswered, '{}') as unanswered,
