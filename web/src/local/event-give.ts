@@ -3,7 +3,7 @@ import { askServer, json } from './ask'
 import { isObject } from './cart'
 import type { Failed } from './store'
 
-// Gives the server some of the events that wait here, once. event-send.ts goes on until all are there, and bill-send.ts sends what was approved in a bill before it.
+// Gives the server some of the events that wait here, once. event-send.ts goes on until all are there, and event-first.ts sends before a bill what comes before it.
 
 /** What waits here. answered: gives those that the server does not have. giveUp: this device was revoked. */
 export interface Events<Its> {
@@ -13,12 +13,12 @@ export interface Events<Its> {
 export type One = { id: string; text: string }
 export const screenUrl = getSendDeviceEventsUrl()
 
-/** Gives what of it stays here. later: nobody knows what became of it. bad: the server is there, and something is wrong with it or with what was sent. */
-export async function give<Its extends One>(url: string, store: Events<Its>, some: Its[], signal: AbortSignal): Promise<string[] | 'later' | 'bad'> {
+/** Gives what of it stays here. later: nobody knows what became of it. bad: the server is there, and does not take what was sent. busy: it cannot now, whatever was sent. */
+export async function give<Its extends One>(url: string, store: Events<Its>, some: Its[], signal: AbortSignal): Promise<string[] | 'later' | 'bad' | 'busy'> {
   const { status, data } = await askServer(url, { ...json({ events: some.map(({ text }) => text) }), cache: 'no-store', signal })
   if (status === 401 && isObject(data) && data.code === 'device_revoked') await store.giveUp?.(some[0]!)
   const results: unknown = status === 200 && isObject(data) && data.results
-  if (!Array.isArray(results) || results.length !== some.length) return !status || status === 401 ? 'later' : 'bad'
+  if (!Array.isArray(results) || results.length !== some.length) return !status || status === 401 ? 'later' : status >= 500 ? 'busy' : 'bad'
   const left = await store.answered(some, results)
   return 'is' in left ? 'later' : left
 }

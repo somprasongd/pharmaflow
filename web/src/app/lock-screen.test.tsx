@@ -20,7 +20,7 @@ const names: Record<number, string> = { 1: 'สมมติ หนึ่ง', 2:
 const rightsOf = (id: number) => (id === 3 ? ['receive-goods'] : ['sell', 'receive-goods'])
 const person = (id: number) => ({ id, name: names[id], idleSeconds: 600, roles: [{ role: 'assistant', validUntil: null }], rights: rightsOf(id).map((right) => ({ right, validUntil: null })), pinCheck: { salt, value } })
 /** session: whom it thinks to be here. as: in whose name each request was done. */
-let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void>; slowPin?: Promise<void>; slowLock?: Promise<void>; noLock?: boolean }
+let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { eventId: string; kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void>; slowPin?: Promise<void>; slowLock?: Promise<void>; noLock?: boolean }
 const refuse = (its: string, status = 401, message = 'สมมติ') => ({ status, body: { code: its, message } })
 function answer(path: string, body: unknown): { status: number; body?: unknown } {
   const { session } = server
@@ -29,7 +29,8 @@ function answer(path: string, body: unknown): { status: number; body?: unknown }
   if (path === '/api/device/unlock') { const its = body as { staffId: number; pin: string }; if (its.pin !== pin) return refuse('wrong_pin', 403, 'PIN ไม่ถูกต้อง'); server.session = its.staffId; return { status: 204 } }
   if (path === '/api/device') return { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'mangosteen', colorMode: 'light', people: [1, 2, 3].map((id) => ({ id, name: names[id] })) } }
   if (path === '/api/device/offline') return session ? { status: 200, body: { deviceId: 1, issuedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * day).toISOString(), key: pins.key, people: server.people } } : refuse('locked')
-  if (path === '/api/device/events') { const { events } = body as { events: string[] }; server.events.push(...events.map((e) => JSON.parse(e) as { kind: string })); return { status: 200, body: { results: events.map(() => server.says) } } }
+  if (path === '/api/device/events') { const { events } = body as { events: string[] }; for (const e of events.map((text) => JSON.parse(text) as (typeof server.events)[number])) if (!server.events.some(({ eventId }) => eventId === e.eventId)) server.events.push(e); return { status: 200, body: { results: events.map(() => server.says) } } }
+  if (path === '/api/shift-events') return { status: 200, body: { results: (body as { events: string[] }).events.map(() => 'ok') } }
   if (path === '/api/sale-set') return { status: 200, body: { ...setOf([thing(1, 'Demo Alpha (สมมติ)')], [lot(1, 1)]), ...till, serverTime: Date.now(), productCount: 1, lotCount: 1 } }
   if (path === '/api/bill-series') return { status: 200, body: { ...till, series: 'A', isLast: true } }
   if (path.startsWith('/api/bills?')) { server.bills.push(path); return { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } } }
@@ -181,6 +182,18 @@ test('OFF-01/S249 a lock that is tried once more before the first one ended is o
   await pass(20_000)
   expect(server.events).toHaveLength(1)
 })
+test.each([['had locked before', 401, 1], ['answers with an error', 500, 1], ['takes it', 204, 0]])('OFF-01/S301 a lock that gets to a server that %s (%i) is kept %i times and sent', async (_, status, times) => {
+  await online()
+  const { fetch: real } = globalThis
+  // Just before, or the page would hear of it first.
+  if (status === 401) vi.stubGlobal('fetch', (path: string, options?: RequestInit) => { if (path === '/api/device/lock') server.session = null; return real(path, options) })
+  server.noLock = status === 500
+  await lock()
+  await shows(async () => { await pass(100); expect(server.events.map(({ kind }) => kind)).toEqual(Array(times).fill('lock')) })
+  await pass(20_000)
+  await act(settled)
+  expect([server.events.length, await db().table('events').count()]).toEqual([times, 0])
+})
 test('OFF-01/S249 a server that says nothing at all holds nobody up', async () => {
   await online()
   const { fetch: real } = globalThis
@@ -260,6 +273,49 @@ test('OFF-01/S268 money that was typed before the screen was locked without the 
   await choose(1)
   await see(words)
   expect(text()).toContain('พร้อมเพย์ 45.00')
+})
+test.each([['right', pin, [['lock', undefined], ['unlock', 2], ['unlock', 2]]], ['wrong', wrong, [['lock', undefined], ['unlock', 2]]]])('OFF-01/S302 when no answer comes to a PIN that is %s, whoever sells goes on, and only one that this device takes is kept as a new unlock', async (_, typed, kept) => {
+  await offline()
+  await net(true)
+  await act(async () => navigate('/tasks'))
+  await see('ใส่ PIN เพื่อเปิดหน้านี้')
+  const { fetch: real } = globalThis
+  vi.stubGlobal('fetch', async (path: string, options?: RequestInit) => { const said = await real(path, options); if (path === '/api/device/unlock') throw new TypeError('net'); return said })
+  await enter(typed)
+  const looks = () => shows(async () => { await pass(100); expect(server.events.map(({ kind, staffId }) => [kind, staffId])).toEqual(kept) })
+  await looks()
+  await act(settled)
+  await looks()
+  expect(server.asked.filter(({ path }) => path === '/api/device/unlock')).toHaveLength(1)
+  expect(server.session).toBeNull() // the lock went after it
+  await act(async () => navigate('/sale'))
+  await sells()
+  expect(cart()).toBe('45.00')
+})
+test.each([['here', () => lock(2)], ['in another tab', () => hears(owed, 'theirs')]])('OFF-01/S305 a lock %s while this device looks at a PIN whose answer never came covers the screen at once, and no unlock is kept after it', async (_, locks) => {
+  await offline()
+  await net(true)
+  const { fetch: real } = globalThis
+  let isLost = false
+  vi.stubGlobal('fetch', async (path: string, options?: RequestInit) => { const said = await real(path, options); if (path === '/api/device/unlock') { isLost = true; throw new TypeError('net') } return said })
+  let look!: () => void
+  const slow = new Promise<void>((done) => { look = done })
+  const { digest } = crypto.subtle
+  const hash = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...its) => { await slow; return digest.apply(crypto.subtle, its) })
+  onTestFinished(() => hash.mockRestore())
+  await act(async () => navigate('/tasks'))
+  await see('ใส่ PIN เพื่อเปิดหน้านี้')
+  await enter()
+  await shows(() => expect([isLost, hash.mock.calls.length]).toEqual([true, 1]))
+  await locks()
+  await shows(() => expect(document.querySelector('[role=combobox]') ?? document.querySelector('[aria-label="บัญชีของ สมมติ สอง"]')).toBeNull())
+  look()
+  await act(settled)
+  await pass(20_000)
+  await act(settled)
+  const kinds = [...server.events.map(({ kind }) => kind), ...((await db().table('events').toArray()) as { text: string }[]).map(({ text: its }) => (JSON.parse(its) as { kind: string }).kind)]
+  expect(kinds.filter((kind) => kind === 'unlock')).toHaveLength(1)
+  expect(kinds.slice(0, 2)).toEqual(['lock', 'unlock'])
 })
 test('OFF-01/S254 a PIN never goes before the lock, and the page of pending work opens with it at once', async () => {
   await offline()

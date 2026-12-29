@@ -136,7 +136,7 @@ export function shiftStore({ db, inOne, watch }: Store) {
     toSend: () => inOne('r', all, async () => {
       const here = await whose()
       if (!here || !(await isAnswered(numbers, here, here.epoch))) return []
-      return goingOf(await rowsOf(db, here), here).map(({ id, text }) => ({ id, text, epoch: here.epoch }))
+      return goingOf(await rowsOf(db, here), here).map(({ id, series, seq, text }) => ({ id, series, seq, text, epoch: here.epoch }))
     }),
     /** results: what the server said of each of sent. Gives those that it does not have. All of them stay here, as the server may be restored. */
     answered: (sent: readonly { id: string; epoch: string }[], results: readonly unknown[]) => inOne('rw', [shifts], async () => {

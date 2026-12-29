@@ -9,6 +9,7 @@ import { keepSending, rest, watchQueue } from './bill-send'
 import { billStore } from './bill-store'
 import { addProduct, newCart } from './cart'
 import { checkCart } from './cart-check'
+import { between } from './event-first'
 import { keepSendingShifts, most, sendLast, watchUnsent } from './event-send'
 import type { OtherPaid } from './paid'
 import { onDay } from './sale-data'
@@ -39,12 +40,13 @@ beforeEach(() => {
   last++
   localStorage.clear()
   ;[bodies, bills, says, takesBill] = [[], [], (texts) => texts.map(() => 'ok'), () => answer({ result: 'recorded', billId: 1, checks: 0 })]
-  vi.stubGlobal('fetch', async (url: string, { body }: { body: string }) => {
+  vi.stubGlobal('fetch', async (url: string, { body, signal }: { body: string; signal: AbortSignal }) => {
     if (url.startsWith('/api/bills?')) { bills.push(new URL(url, 'http://made.up').searchParams.get('event')!); return takesBill() }
+    if (url === '/api/me') return answer({ code: 'locked' }, 401)
     expect(url).toBe('/api/shift-events')
     const { events } = JSON.parse(body) as { events: string[] }
     bodies.push(events)
-    const its = says(events)
+    const its = await Promise.race([says(events), new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason as Error)))])
     if (!its) throw new TypeError('net')
     return Array.isArray(its) ? answer({ results: its }) : its
   })
@@ -318,30 +320,41 @@ test.each([['nothing', () => null], ['503', () => answer({ code: 'unavailable' }
   await page.sell(1)
   says = fails
   start()
-  stops.push(keepSending({ opened: openStore({ name: `s${last}` }) }))
-  await until(() => expect([bodies.length, bills]).toEqual([1, [uuid(1)]]))
+  await until(() => expect(bodies).toHaveLength(1))
   await settled()
-  await page.sell(2)
-  await until(() => expect(bills).toEqual([uuid(1), uuid(2)]))
   for (const [ms, times] of [[4999, 1], [1, 2], [9999, 2], [1, 3]] as const) { await pass(ms); await until(() => expect(bodies).toHaveLength(times)) }
   says = (all) => all.map(() => 'ok')
   await pass(20_000)
   await until(() => expect(sent()).toEqual([[1], [1], [1], [1]]))
 })
-test('PAY-03/S52 an answer that never comes keeps no bill waiting, and bills that do not go keep no event', async () => {
+test.each([['nothing', () => null], ['401', () => answer({ code: 'signed_out' }, 401)], ['401 revoked', () => answer({ code: 'device_revoked' }, 401)]])('PAY-03/S52 OFF-01/S298 when the server answers %s to what is of the shift, the first bill goes after a second try and the next one at once', async (_, fails) => {
+  const page = await ready()
+  await page.sell(1)
+  says = fails
+  stops.push(keepSending({ opened: openStore({ name: `s${last}` }) }))
+  await until(() => expect(bodies).toHaveLength(1))
+  await settled()
+  expect(bills).toEqual([])
+  await pass(between)
+  await until(() => expect([bodies.length, bills]).toEqual([2, [uuid(1)]]))
+  await page.sell(2)
+  await until(() => expect([bodies.length, bills]).toEqual([2, [uuid(1), uuid(2)]]))
+})
+test('PAY-03/S52 an answer that never comes keeps no bill waiting for long, and bills that do not go keep no event', async () => {
   const page = await ready()
   await page.sell(1)
   says = () => new Promise<Response>(() => {})
   const stop = start()
-  const stopBills = keepSending({ opened: openStore({ name: `s${last}` }) })
+  const stopBills = keepSending({ opened: openStore({ name: `s${last}` }), within: 20 })
   stops.push(stopBills)
-  await until(() => expect([bodies.length, bills]).toEqual([1, [uuid(1)]]))
+  await until(async () => { await pass(between); expect(bills).toEqual([uuid(1)]) })
   stop()
+  bodies.length = 0
   says = (all) => all.map(() => 'ok')
   takesBill = () => answer({ code: 'internal' }, 500)
   await page.sell(2)
   start()
-  await until(() => expect([bodies.length, bills.length]).toEqual([2, 2]))
+  await until(() => expect([bodies.length, bills.length]).toEqual([1, 2]))
 })
 
 const other = { shopId: 2, deviceId: 9, deviceAddedAt: 70 }
