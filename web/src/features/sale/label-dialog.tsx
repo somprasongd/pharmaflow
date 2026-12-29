@@ -1,5 +1,5 @@
 import { Printer, X } from 'lucide-react'
-import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import type { KeptBill } from '@/local/bill'
 import { shopOnLabel } from '@/local/label-shop'
@@ -34,6 +34,7 @@ const unknownWords: Record<Extract<LabelsHere, { is: 'unknown' }>['because'], st
 }
 const own = 'เขียนวิธีใช้เอง'
 const fields: readonly LabelLineField[] = ['used_for', 'dose', 'frequency', 'meal', 'warning']
+const dayLong = 24 * 3_600_000
 const mustHave: readonly LabelLineField[] = ['used_for', 'dose', 'frequency']
 /** What is kept on a device may be anything, and a code of a scanner is no words for a label. */
 const said = (x: unknown) => (typeof x === 'string' && !hasCode(x) ? x.trim() : '')
@@ -55,21 +56,23 @@ function whyNone(here: LabelsHere, { exact, unsure, isLeftOut }: ReturnType<type
   return here.noneBecause ? noLabelWords[here.noneBecause] : ['ไม่มีฉลากของยานี้', own]
 }
 
-interface LabelDialogProps { bill: KeptBill; set: SaleSet; taker?: JustSold['taker']; focusAfter: () => HTMLElement | null; onClose: () => void; /** What was scanned over this. */ children?: ReactNode }
-export function LabelDialog({ bill, set, taker, focusAfter, onClose, children }: LabelDialogProps) {
+/** now: by the clock that bills are sold by. */
+interface LabelDialogProps { bill: KeptBill; set: SaleSet; now: () => number; taker?: JustSold['taker']; focusAfter: () => HTMLElement | null; onClose: () => void; /** What was scanned over this. */ children?: ReactNode }
+export function LabelDialog({ bill, set, now, taker, focusAfter, onClose, children }: LabelDialogProps) {
   const drugs = useMemo(() => drugsIn(bill, set), [bill, set])
   const { shop, soldAt, no } = bill.content as Partial<KeptBill['content']>
-  const [read, setRead] = useState<{ labels: ReadonlyMap<number, LabelsHere>; signers: Awaited<ReturnType<typeof signersOf>> }>()
+  const [read, setRead] = useState<{ labels: ReadonlyMap<number, LabelsHere>; signers: Awaited<ReturnType<typeof signersOf>>; oldSince: number | undefined }>()
+  const clock = useRef(now)
   useEffect(() => {
     let isHere = true
     const opened = openStore()
     const store = labelStore(opened)
     const texts = Promise.all(drugs.map(async ({ at, product }): Promise<[number, LabelsHere]> => [at, product ? await store.read(set, product.id) : { is: 'unknown', because: 'other_product' }]))
     void Promise.all([texts, signersOf(opened, set, Date.parse(soldAt ?? '')).catch(() => [])])
-      .then(([all, signers]) => { if (isHere) setRead({ labels: new Map(all), signers }) }).finally(() => opened.db.close())
+      .then(([all, signers]) => { if (isHere) setRead({ labels: new Map(all), signers, oldSince: all.flatMap(([, its]) => (its.is === 'known' && clock.current() - its.asOf > dayLong ? [its.asOf] : []))[0] }) }).finally(() => opened.db.close())
     return () => { isHere = false }
   }, [drugs, set, soldAt])
-  const { labels, signers = [] } = read ?? {}
+  const { labels, signers = [], oldSince } = read ?? {}
   // Measured again with the letters that it is printed in: until they are here, others stand there.
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
@@ -141,6 +144,7 @@ export function LabelDialog({ bill, set, taker, focusAfter, onClose, children }:
             {typed.years.trim() !== '' && (countOf(typed.years) ?? Infinity) <= mostWithMonths && number('months', 'เดือน', 11)}
           </div>
           {missing.length > 0 && <Notice kind="warn" title={`ทุกดวงยังขาด ${missing.join(' · ')}`}>เว้นบรรทัดไว้ให้เขียนมือแล้ว ยาอันตรายและยาควบคุมพิเศษต้องมีครบก่อนส่งมอบ</Notice>}
+          {oldSince !== undefined && <p className="text-sm">ข้อความฉลากในเครื่องนี้มาจากเซิร์ฟเวอร์ครั้งล่าสุดเมื่อ {formatDateTime(new Date(oldSince).toISOString())} น. อาจมีฉบับใหม่กว่า</p>}
           {!labels && <p role="status">กำลังอ่านฉลากในเครื่องนี้…</p>}
           {labels && all.map(({ at, here, choices, label, key, written, on, size, missing: lacking }) => here && (
             <section key={at} aria-label={on.drug} className="flex flex-col gap-3 border-t border-border pt-4">
@@ -192,7 +196,7 @@ const About = ({ label, isUnsure, isAgeKnown }: { label: DrugLabel; isUnsure: bo
 </>
 
 /** The labels of the last bill of this device, when there is a drug in it. Read when it comes, which is after each sale. */
-export function LastLabels({ set, onOpen, children }: { set: SaleSet; onOpen: () => void; children?: ReactNode }) {
+export function LastLabels({ set, now, onOpen, children }: Pick<LabelDialogProps, 'set' | 'now'> & { onOpen: () => void; children?: ReactNode }) {
   const [bill, setBill] = useState<KeptBill>()
   const [asked] = useState(set)
   useEffect(() => {
@@ -206,7 +210,7 @@ export function LastLabels({ set, onOpen, children }: { set: SaleSet; onOpen: ()
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => { onOpen(); setOpen(true) }}>ฉลากยาล่าสุด</Button>
-      {isOpen && <LabelDialog bill={bill} set={set} focusAfter={() => document.querySelector<HTMLElement>('[role=combobox]')} onClose={() => setOpen(false)}>{children}</LabelDialog>}
+      {isOpen && <LabelDialog bill={bill} set={set} now={now} focusAfter={() => document.querySelector<HTMLElement>('[role=combobox]')} onClose={() => setOpen(false)}>{children}</LabelDialog>}
     </>
   )
 }

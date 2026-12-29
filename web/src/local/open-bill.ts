@@ -335,7 +335,8 @@ export function openBills() {
       const how = as === 'sold' && !isHere && [...attempts].some(({ id, isOld }) => id === bill.id && isOld) ? 'again' : as
       if (taken?.id === bill.id && how !== 'otherwise') taken = null
       const cart = its?.cart.id === bill.id ? its.cart : undefined
-      const age = cart?.answers.age.is === 'yes' ? { years: cart.answers.age.years, months: cart.answers.age.months } : null
+      const said = (cart as Partial<Cart> | undefined)?.answers?.age
+      const age = said?.is === 'yes' ? { years: said.years, months: said.months } : null
       const here = cart?.lines.map((l) => ({ product: l.productId, unit: l.unitId, qty: l.quantity })) ?? []
       // Of the bill itself it is known now. Any other one that is sold here is for the next customer.
       doubts = how === 'otherwise' || how === 'left' || doubts.some(({ id }) => id === bill.id) ? doubts.filter(({ id }) => id !== bill.id) : []

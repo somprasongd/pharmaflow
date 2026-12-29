@@ -17,7 +17,7 @@ import { smallest } from './label-paper'
 import { TillPage, ourDay } from './till-page'
 
 // Every name, text and number is made up, and so are the page to print on and who is on duty.
-const soldAt = '2026-12-30T05:00:00.000Z'
+const soldAt = '2026-12-29T17:20:00.000Z'
 const at = Date.parse(soldAt)
 let onDuty: { staffId: number; since: number; seen: number }[] | null
 vi.mock('@/local/unlock-store', async (real) => ({
@@ -34,7 +34,7 @@ const adult = someLabel('ADULT', { ...none, name: 'ฉบับผู้ให�
 const child = someLabel('CHILD', { ...none, name: 'ฉบับเด็ก', audience: 'child', maxAgeMonths: 144, lines: [line('used_for', 'อาการเด็กสมมติ')] })
 /** With all that the law asks for, and one that is no dangerous drug and may be sold with nobody on duty. */
 const [full, simple] = [{ ...drug, genericName: 'fakecillin + fakezolam' }, thing(20, 'Demo Herb (สมมติ)', { product: { ...drug.product, legalClass: 'general', hasIngredient: false } })].map((its) => ({ ...its, labelKey: `k${its.id}` }))
-const set = { ...setOf([...goods, full!, simple!], [lot(1, 1), lot(10, 10), lot(20, 20)]), serverTime: Date.now() } as SaleSet
+const set = { ...setOf([...goods, full!, simple!], [lot(1, 1), lot(10, 10), lot(20, 20)]), serverTime: at } as SaleSet
 const shop = { ...set.shop, addressShort: '1 ถนนสมมติ', phone: '000' }
 const billOf = (...lines: { product: number; name: string }[]) => ({ id: 'b1', no: 'RX-2569-12-A-000001', content: { no: 'RX-2569-12-A-000001', soldAt, shop, lines: lines.map((each) => ({ unitName: 'แผง', qty: 2, ...each })) } }) as unknown as KeptBill
 const [ofFull, ofSimple] = [{ product: 10, name: full!.tradeName }, { product: 20, name: simple!.tradeName }]
@@ -53,7 +53,8 @@ beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory())
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100)
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) { return height(parseFloat(this.style.fontSize), this.textContent) })
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+  // Just after midnight in Thailand, where the day and the hour are of two dates.
+  vi.useFakeTimers({ now: at, toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
@@ -82,7 +83,7 @@ async function keep(labels: DrugLabel[], more: Partial<Parameters<typeof ofProdu
 let shut: Awaited<ReturnType<typeof mount>> | undefined
 async function open(bill: KeptBill, its: { taker?: { name: string | null; age: { years: number; months: number | null } | null } } = {}) {
   await shut?.(null)
-  shut = await mount(<LabelDialog bill={bill} set={set} {...its} focusAfter={() => null} onClose={() => {}} />)
+  shut = await mount(<LabelDialog bill={bill} set={set} now={() => Date.now()} {...its} focusAfter={() => null} onClose={() => {}} />)
   await shows(() => expect(box().textContent).not.toContain('กำลังอ่านฉลาก'))
 }
 
@@ -190,6 +191,18 @@ test('LBL-01/S14 only the one who was on duty before the sale is taken without a
   onDuty = null
   await open(billOf(ofFull!))
   expect(box().textContent).toContain('ยังขาด ชื่อผู้รับยา · ชื่อเภสัชกร')
+})
+
+test('LBL-01/S19 labels that came more than a day ago say when, and print as before', async () => {
+  await keep([adult])
+  const old = 'มาจากเซิร์ฟเวอร์ครั้งล่าสุดเมื่อ 30 ธ.ค. 2569 00:20 น.'
+  for (const [after, isOld] of [[24 * 3_600_000, false], [24 * 3_600_000 + 1, true]] as const) {
+    vi.setSystemTime(at + after)
+    await open(billOf(ofFull!))
+    expect(box().textContent.includes(old), `${after}`).toBe(isOld)
+  }
+  await click(button('พิมพ์')!)
+  expect(out).toHaveLength(1)
 })
 
 test('LBL-01/S16 long text gets smaller, and what is still too long is not printed, but the other one is', async () => {
