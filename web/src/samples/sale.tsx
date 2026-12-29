@@ -73,11 +73,11 @@ const later = (set: SaleSet): SaleSet => ({
   products: set.products.map((each) => (each.id === 1 ? thing(1, each.tradeName, {}, [price(5_000)]) : each.id === 3 ? { ...each, cannotSellBecause: ['suspended'] } : each)),
 })
 
-/** A box that nobody sells, with another colour and number for each product. */
+/** A box that nobody sells, with the number of its product. */
 async function drawnBox(_: unknown, id: number): Promise<Blob | null> {
   const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 260 })
   const pen = canvas.getContext('2d')!
-  pen.fillStyle = `hsl(${(id * 67) % 360} 55% 45%)`
+  pen.fillStyle = 'gray'
   pen.fillRect(10, 10, 380, 240)
   pen.fillStyle = 'white'
   pen.font = 'bold 110px sans-serif'
