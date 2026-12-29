@@ -159,10 +159,12 @@ func (r receipt) staysApart(ctx context.Context, tx *db.Tx, goods []stock.Receip
 		return nil, "", err
 	}
 	apart, rest, err := stock.StaysApart(ctx, tx, was.refs(), still, goods)
-	for _, k := range rest {
-		if err == nil {
-			err = purchasedb.New(tx).AddUnkept(ctx, purchasedb.AddUnkeptParams{Receipt: r.ID, Lot: k.Lot, Status: string(k.Status), Qty: k.Qty})
+	if err == nil && len(rest) > 0 {
+		add := purchasedb.AddUnkeptParams{Receipt: r.ID}
+		for _, k := range rest {
+			add.Lots, add.Statuses, add.Quantities = append(add.Lots, k.Lot), append(add.Statuses, string(k.Status)), append(add.Quantities, k.Qty)
 		}
+		err = purchasedb.New(tx).AddUnkept(ctx, add)
 	}
 	return apart, fmt.Sprintf("กักหรือรอทำลายอยู่ก่อนแก้ใบรับ %s", *was.ReceiptNo), err
 }

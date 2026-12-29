@@ -93,22 +93,23 @@ func (q *Queries) AddSupplier(ctx context.Context, arg AddSupplierParams) (int64
 }
 
 const addUnkept = `-- name: AddUnkept :exec
-insert into purchase.goods_receipt_unkept (receipt_id, lot_id, status, qty) values ($1, $2, $3, $4)
+insert into purchase.goods_receipt_unkept (receipt_id, lot_id, status, qty)
+select $1::bigint, unnest($2::bigint[]), unnest($3::text[]), unnest($4::integer[])
 `
 
 type AddUnkeptParams struct {
-	Receipt int64
-	Lot     int64
-	Status  string
-	Qty     int32
+	Receipt    int64
+	Lots       []int64
+	Statuses   []string
+	Quantities []int32
 }
 
 func (q *Queries) AddUnkept(ctx context.Context, arg AddUnkeptParams) error {
 	_, err := q.db.Exec(ctx, addUnkept,
 		arg.Receipt,
-		arg.Lot,
-		arg.Status,
-		arg.Qty,
+		arg.Lots,
+		arg.Statuses,
+		arg.Quantities,
 	)
 	return err
 }

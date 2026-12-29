@@ -60,13 +60,11 @@ func StaysApart(ctx context.Context, r db.Reader, refs []string, still []Kept, g
 	if len(held) == 0 {
 		return nil, nil, nil
 	}
-	if before, err = NameKept(ctx, r, before); err != nil {
+	all, err := NameKept(ctx, r, append(before, held...))
+	if err != nil {
 		return nil, nil, err
 	}
-	if held, err = NameKept(ctx, r, held); err != nil {
-		return nil, nil, err
-	}
-	apart, rest = place(held, before, goods)
+	apart, rest = place(all[len(before):], all[:len(before)], goods)
 	return apart, rest, nil
 }
 
