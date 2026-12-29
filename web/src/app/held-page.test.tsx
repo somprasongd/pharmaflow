@@ -168,10 +168,10 @@ test('STK-05/S24 who is no pharmacist reads who can release it before they press
 })
 
 test('STK-05/S25 what speaks against releasing it stands above the button, and so does what nobody looked at', async () => {
-  lots[''] = { lots: [{ ...held, moves: [back(9, 'unsellable'), back(8, 'unchecked'), back(6)], hasMoreMoves: true }] }
+  lots[''] = { lots: [{ ...held, moves: [{ ...back(9, 'unsellable'), qty: 4 }, back(8, 'unchecked'), back(6)], hasMoreMoves: true }] }
   await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
   await push('ปล่อยกลับไปขาย')
-  expect(notes()).toEqual(['ใบคืน CN-1 ลงไว้ว่าขายต่อไม่ได้ 2 เม็ด', expect.stringContaining('ไม่ทราบสภาพ'), expect.stringContaining('ยังมีการย้ายก่อนหน้านี้')])
+  expect(notes()).toEqual(['ใบคืน CN-1 ลงไว้ว่าขายต่อไม่ได้ 4 เม็ด', expect.stringContaining('ไม่ทราบสภาพ'), expect.stringContaining('ยังมีการย้ายก่อนหน้านี้')])
   await push('ไม่ทำ')
   await push('ย้ายไปรอทำลาย')
   expect(notes()).toEqual([])
