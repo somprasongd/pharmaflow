@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -230,36 +231,45 @@ func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.B
 			}
 			out.Costs = &all
 		}
-		out.Lines, err = linesOf(ctx, r, id, who.seesQueue)
+		out.Lines, out.Asked, err = linesOf(ctx, r, id, who.seesQueue)
 		return err
 	})
 	return out, err
 }
 
-func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) ([]saleapi.BillLine, error) {
+func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all []saleapi.BillLine, asked *saleapi.BillDetailsAsked, err error) {
 	q, shop := saledb.New(r), r.Actor().Shop
 	rows, err := q.BillLines(ctx, saledb.BillLinesParams{Shop: shop, Sale: bill})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	taken, err := q.BillLots(ctx, saledb.BillLotsParams{Shop: shop, Sale: bill})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ids := make([]int64, len(taken))
 	for i, t := range taken {
 		ids[i] = t.LotID
 	}
 	lots, err := stock.LotsByID(ctx, r, ids)
-	var said Bill // only the prices that somebody set go out: the rest of it may name a customer
-	all := make([]saleapi.BillLine, len(rows))
+	var said Bill // only the prices that somebody set, how much was asked and what could not be compared go out: the rest of it may name a customer
+	all = make([]saleapi.BillLine, len(rows))
 	for i, l := range rows { // from line 1, and none is left out
 		if i == 0 && json.Unmarshal(l.Content, &said) != nil {
 			said.Lines = nil
 		}
+		if i == 0 && said.Checked != nil {
+			asked = new(saleapi.BillDetailsAsked(said.Checked.Asked))
+			if l.IsDoubted || said.Checked.Asked == "" {
+				asked, said.Checked.Lines = new(saleapi.BillDetailsAsked("unknown")), nil
+			}
+		}
 		all[i] = saleapi.BillLine{Line: l.Position, Name: l.PrintedName, UnitName: l.UnitName, Qty: l.Qty, QtyBase: l.QtyBase, TotalSatang: l.Total, DiscountSatang: l.Discount, Lots: []saleapi.BillLot{}}
 		if seesQueue {
 			all[i].Check = &saleapi.BillLineCheck{ServerTotalSatang: l.ServerTotal, ServerDiscountSatang: l.ServerDiscount}
+		}
+		if c := said.Checked; c != nil && i < len(c.Lines) && c.Lines[i] != nil && !slices.Contains(c.Lines[i].Gates, 6) {
+			all[i].IsNotCompared = new(true)
 		}
 		if i < len(said.Lines) {
 			all[i].SetPriceSatang = said.Lines[i].Override
@@ -269,7 +279,7 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) ([]sa
 		lot, line := lots[t.LotID], &all[t.Position-1]
 		line.Lots = append(line.Lots, saleapi.BillLot{LotId: t.LotID, LotNo: lot.LotNo, ExpiresOn: lot.Expires, IsCorrected: lot.IsCorrected, Qty: t.QtyBase})
 	}
-	return all, err
+	return all, asked, err
 }
 
 // daysOf gives the first and the last day to look at, each as when it begins in Thailand.

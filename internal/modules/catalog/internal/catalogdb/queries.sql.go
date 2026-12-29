@@ -726,6 +726,40 @@ func (q *Queries) ListBarcodesForDevice(ctx context.Context) ([]ListBarcodesForD
 	return items, nil
 }
 
+const listContents = `-- name: ListContents :many
+select p.id, coalesce(p.has_ingredient = false or p.has_ingredient and p.ingredients_complete and exists (select from catalog.product_ingredient i where i.product_id = p.id)
+    and not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null), false)::boolean as is_all_known,
+  array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids
+from catalog.product p where p.id = any ($1::bigint[])
+`
+
+type ListContentsRow struct {
+	ID            int64
+	IsAllKnown    bool
+	IngredientIds []int64
+}
+
+// What is in these products, as ListDrugsForDevice says it.
+func (q *Queries) ListContents(ctx context.Context, products []int64) ([]ListContentsRow, error) {
+	rows, err := q.db.Query(ctx, listContents, products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContentsRow
+	for rows.Next() {
+		var i ListContentsRow
+		if err := rows.Scan(&i.ID, &i.IsAllKnown, &i.IngredientIds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDrugsForDevice = `-- name: ListDrugsForDevice :many
 select p.id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, p.route, (p.checked_at is not null)::boolean as is_checked,
   array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids,

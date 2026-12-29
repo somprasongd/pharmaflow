@@ -68,7 +68,7 @@ test('POS-02/S53 every reason in the rules has words here, and no others do', ()
   // Everything else in quotes there. A new one is a reason that needs words, unless it is put here.
   const others = `-0 at blocked boolean ceiling cost dangerous discount drug drugBillDiscount drugBulkPrice drugItemDiscount general herbal id in_charge line lots mayDispense mayExceedDiscount mayOverrideSafety nobody nothing_found
     number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning Tramadol Warfarin warfarin NFKC u ingredientId text yes
-    stop avoid caution separate inform bill medicine medicines unmatched age allergies breastfeeding conditions disease g6pd pregnancy state
+    stop avoid caution separate inform bill medicine medicines unmatched age allergies breastfeeding conditions disease g6pd pregnancy state all some none not_asked
     Brompheniramine Chlorpheniramine Cyproheptadine Dextromethorphan Dimenhydrinate Diphenhydramine Doxylamine Hydroxyzine Promethazine Triprolidine dextromethorphan antihistamine`.split(/\s+/)
   const quoted = Object.values(files).flatMap((file) => [...file.replace(/^(import|export \{).*$/gm, '').matchAll(/(['"`])([\w-]+)\1/g)].map(([, , word]) => word!))
   expect(Object.keys(files).length).toBeGreaterThan(7)

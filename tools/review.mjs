@@ -1,7 +1,7 @@
 // make review: what a reviewer gets, made from the code and not by the author
 // (docs/design/11-ai-sdlc.md section 6). What must hold is in test/scenarios/briefing.md.
 import { execFileSync } from 'node:child_process'
-import { existsSync, globSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, globSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import { callers, importsOf, isOrders, readGoFiles, readWebImports } from './impact.mjs'
 import { git, refuse, Refused, root as here } from './run.mjs'
@@ -182,11 +182,12 @@ export function briefed(root, tree) {
   return { file, claims: part?.split('\n\n')[0].split('\n').filter((l) => l.startsWith('> ')).map((l) => l.slice(2)), at: part && statSync(join(root, file)).mtime }
 }
 
-/** Writes the brief. The time of the file stays that of its claims: a report that is older was written without them. */
+/** Writes the brief, and removes the short orders about other code. The time of the file stays that of its claims: a report that is older was written without them. */
 export function writeBrief(root, r) {
   const text = brief(r)
   const { file, claims, at } = briefed(root, r.tree)
   writeFileSync(join(root, file), text)
+  for (const old of readdirSync(join(root, '.verify'))) if (isConfirmation.test(old) && !old.startsWith(r.tree)) rmSync(join(root, '.verify', old), { force: true })
   if (claims?.toSorted().join('\n') === r.claims.toSorted().join('\n')) utimesSync(join(root, file), at, at)
   return { text, file }
 }
@@ -392,6 +393,7 @@ ${list(r.reviewers.map((who) => `${who}: ${r.root}/${reportOf(r, who)}\n  บร
 export const pairLine = ({ theirs, ours, why }, all) => `${plain(theirs)} ↔ ${ours.length === all.length && all.length > 1 ? 'ทุกไฟล์ของงานนี้' : ours.map(plain).join(', ')} · ${why}`
 
 export const confirmationOf = ({ tree }, who) => `.verify/${tree}.confirm-${who}.md`
+const isConfirmation = new RegExp(`^[0-9a-f]{40}\\.confirm-(${reviewers.high.join('|')})\\.md$`)
 
 /**
  * What a reviewer gets whose report is only too old because of main: the job is what it was, so there is one question,

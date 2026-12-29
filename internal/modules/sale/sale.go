@@ -37,6 +37,19 @@ type Bill struct {
 	Rounding *int64    `json:"rounding,omitzero"` // what Payments make more than Total. Below 0: rounded down. It changes no line, no Total and no tax
 	// Approvals are what people approved in it with their PIN, which is never here. Nil: the device cannot say. Empty: nobody did.
 	Approvals []Approval `json:"approvals,omitzero"`
+	// Checked is what the device says that its rules looked at. Nil: it does not say. Never what somebody answered, or what was found.
+	Checked *Checked `json:"checked,omitzero"`
+}
+
+// Checked is of the gates that the server cannot look at itself (gates.go). Without Lines and Asked it could not be read, and is not kept.
+type Checked struct {
+	Lines []*CheckedLine `json:"lines"` // as those of the bill. Nil: for the device nothing that may have an ingredient
+	Asked string         `json:"asked"` // how much of the history of who takes it: one of allAsked, someAsked and noneAsked
+}
+
+type CheckedLine struct {
+	Gates []int `json:"gates"`
+	Known int   `json:"known"` // how many ingredients the device knew to be in the product
 }
 
 // Approval is that somebody approved gates of the bill (approvals.go).
@@ -233,12 +246,13 @@ const (
 )
 
 // What nobody looked at, as the gates before payment for it have no rules yet (gates.go), so that a drug never passes in silence. Of a
-// line, and only while a terminal does not sell such a thing. ProductChanged, ProductUnknown, SoldAtWrong and CheckFailed stand for all of them, and for who was on duty.
+// line, and only when the bill does not say that the terminal looked, or no terminal can yet. ProductChanged, ProductUnknown, SoldAtWrong and CheckFailed stand for all of them, and for who was on duty.
 const (
 	PrescriptionUnchecked = "prescription_unchecked" // gate 5: whether there was a prescription for a specially controlled drug
 	HistoryUnchecked      = "history_unchecked"      // gates 6 to 8: allergies, interactions and warnings. The answers of the patient are not in a bill either (docs/adr/0039-ask-history-while-selling.md)
 	LimitUnchecked        = "limit_unchecked"        // gate 26: whether it was more than one person may get at once
 	DrugRulesUnchecked    = "drug_rules_unchecked"   // gates 10, 16 to 25 and 27: what a prescription has to say, tramadol and warfarin
+	GatesUnreadable       = "gates_unreadable"       // what the bill says of the gates that the terminal looked at cannot be read, or names one that it cannot have. Nothing of it counts
 )
 
 // Why sale.sale_sent has all of what came. UnknownFields is there too, only for what came first with its event.

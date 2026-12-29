@@ -15,13 +15,13 @@ const lot = 'ดูว่าของที่ส่งให้ผู้ซื�
 const discount = 'ถามคนขายว่าลดเพราะอะไร และใครให้ลด'
 const approval = 'ถามคนยืนยันว่ายืนยันบิลนี้จริงหรือไม่'
 const product = 'แก้ข้อมูลในรายการสินค้าให้ถูก และให้เภสัชกรดูว่าบิลนี้ขายได้หรือไม่'
-const notYet = 'โปรแกรมยังตรวจเรื่องนี้ไม่ได้ จึงไม่ได้แปลว่าผิดและไม่ได้แปลว่าผ่าน ให้เภสัชกรดูบิลนี้'
+const notYet = 'ไม่ได้แปลว่าผิดและไม่ได้แปลว่าผ่าน ให้เภสัชกรดูบิลนี้ แล้วดูว่าสินค้าใส่ตัวยาครบ และเครื่องขายนั้นได้ข้อมูลยาและโปรแกรมรุ่นล่าสุดแล้ว'
 /** For what stands in place of the reasons below: it was perhaps a drug, and nobody looked at it as one. */
 const noGates = 'ยังไม่ได้ตรวจเรื่องแพ้ยา ยาตีกัน ใบสั่งยา เภสัชกรที่อยู่เวร และกติกาของยา ถ้าเป็นยาให้เภสัชกรดู'
 const updated = 'ให้คนที่ดูแลระบบอัปเดตโปรแกรมให้เป็นรุ่นเดียวกัน'
 const fromDevice = `ดูที่เครื่องขายนั้นหรือใบเสร็จว่าขายอะไรไป และแจ้งคนที่ดูแลระบบ · ${noGates}`
 
-/** Nobody looked at these: neither right nor wrong. Every bill with a drug has some of them. */
+/** Nobody looked at these: neither right nor wrong. The terminal did not say that it could, or it is a gate that has no rules yet. */
 const unchecked: Record<string, Words> = {
   prescription_unchecked: ['ยังไม่ได้ตรวจเรื่องใบสั่งยา', notYet],
   history_unchecked: ['ยังไม่ได้ตรวจเรื่องแพ้ยา ยาตีกัน และคำเตือน', notYet],
@@ -89,6 +89,7 @@ const words = new Map<string, Words>([...people, ...Object.entries({
   seller_unproven: ['ยังยืนยันไม่ได้ว่าคนขายใช้เครื่องอยู่ตอนขาย', 'ดูว่าเครื่องยังมีของรอส่งหรือไม่ แล้วถามว่าใครใช้เครื่องนั้นตอนขาย'],
   giver_no_right: ['คนแก้ราคาไม่มีสิทธิ์แก้ราคาตอนนั้น', discount],
   giver_unproven: ['ส่วนลดรวมเกินที่คนขายให้เองได้ และไม่มีหลักฐานว่าคนอื่นให้', discount],
+  gates_unreadable: ['อ่านไม่ได้ว่าเครื่องขายตรวจเรื่องใดของบิลนี้แล้ว จึงนับว่ายังไม่ได้ตรวจ และไม่ใช้ส่วนนั้น', updated],
   approval_unreadable: ['อ่านการยืนยันด้วย PIN ในบิลไม่ได้ จึงนับว่ายังไม่มีคนยืนยัน และไม่ได้เก็บเนื้อหาไว้', `${approval} และแจ้งคนที่ดูแลระบบ`],
   approval_missing: ['บิลบอกว่ามีคนยืนยันด้วย PIN แต่ยังหาไม่พบ อาจยังมาไม่ถึง หรือมาแล้วแต่อ่านไม่ได้', approval],
   approval_pin_wrong: ['PIN ของคนยืนยันผิด หรือเป็น PIN เก่า', approval],
