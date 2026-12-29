@@ -15,7 +15,7 @@ const ask = 'ถามคนใช้ยาหรือคนที่มาซ�
 const takeOut = 'เอาสินค้านี้ออกจากบิล'
 const less = 'ให้ยืนยันส่วนลดนี้ หรือลดให้น้อยลง'
 const byPharmacist = 'เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล'
-/** Why a pharmacist goes past gate 6. A pharmacist writes them (docs/design/02-flows-rules.md section 1), and none has: never make one up. */
+/** Why a pharmacist goes past gate 6 or 7. A pharmacist writes them (docs/design/02-flows-rules.md section 1), and none has: never make one up. */
 export const readyReasons: readonly string[] = []
 const askPharmacist = 'ถามเภสัชกรก่อนส่งยา'
 const seen = 'ดูว่าตั้งใจให้ใช้ด้วยกันหรือไม่'
@@ -96,6 +96,8 @@ export const reasons: Record<string, Words> = {
   interaction_other_area: ['มีข้อมูลยาตีกันของคู่นี้ แต่เป็นของยารูปแบบอื่น จึงตรวจยาตีกันได้ไม่ครบ', askPharmacist],
   interaction_area_unknown: ['ไม่ทราบว่ายานี้ไปถึงส่วนใดของร่างกาย จึงไม่แน่ว่ายาตีกันที่พบใช้กับยานี้', askPharmacist],
   interaction_medicine_unmatched: ['จับคู่ยาที่กินอยู่กับตัวยาไม่ได้ จึงตรวจยาตีกันกับยานั้นไม่ได้', `ถามชื่อยาที่กินอยู่ให้ชัด และ${askPharmacist}`],
+  interaction_medicine_unknown: ['ยังไม่ได้ถาม หรือไม่ทราบยาที่กินอยู่ จึงตรวจยาตีกันกับยานั้นไม่ได้', `${ask} ไม่ได้คำตอบก็ขายต่อได้`],
+  interaction_unreadable: ['อ่านข้อมูลยาตีกันบางส่วนในเครื่องนี้ไม่ได้ จึงตรวจยาตีกันได้ไม่ครบ', askPharmacist],
   no_receiver: ['ยังไม่มีชื่อผู้รับยา', 'ถามชื่อคนใช้ยาแล้วใส่ในบิล หรือใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้'],
   no_buyer: ['ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ', 'ถามชื่อคนที่มาซื้อแล้วใส่ในบิล เพื่อลงบัญชี ขย. ไม่ใส่ก็ได้ และเป็นงานค้างให้เติม'],
   no_prescription: ['ยาควบคุมพิเศษต้องมีใบสั่งยา และโปรแกรมยังรับใบสั่งยาไม่ได้', 'เอายานี้ออกจากบิล'],
@@ -140,13 +142,18 @@ export function limitWords({ of, count, most, liquid }: OverLimit): string[] {
   return [`ยาน้ำที่มี${limited[of]}: รวม ${n(count)} ขวด ${n(liquid.ml)} มล. เกิน ${over.join(' และ ')}`, `ลดให้เหลือไม่เกิน ${n(most)} ขวด และรวมไม่เกิน ${n(liquid.mostMl)} มล.`]
 }
 
-/** The drugs, and what the data say of them. What the person takes is not named: others see this screen too. */
-export const interactionWords = ({ inBill, other, from, effect, management, applies }: FoundInteraction): string[] => [
-  `ตัวยา: ${inBill.name} กับ${from.includes('bill') ? ` ${other.name}${from.includes('medicine') ? ' และตีกับยาที่คนใช้ยากินอยู่ด้วย' : ''}` : 'ยาที่คนใช้ยากินอยู่'}`,
-  ...(effect ? [`ผล: ${effect}`] : []), ...(management ? [`วิธีจัดการ: ${management}`] : []), ...(applies ? [`ข้อมูลนี้ใช้กับ: ${applies}`] : []),
-]
-/** One drug may have twenty of them. */
-export const notCoveredWords = (all: readonly string[]) => [...all.slice(0, 3).map((words) => `เอกสารบอกว่า: ${words}`), ...(all.length > 3 ? [`และอีก ${all.length - 3} ข้อ`] : [])]
+/** The drugs, and what the data say of them. Others see this screen too, so behind has what would name what the person takes, and what the data say when
+ *  the bill alone does not tell it: their words may name it. */
+export function interactionWords({ inBill, other, from, taken = [], effect, management, applies }: FoundInteraction): { lines: string[]; behind: string[] } {
+  const isOfBill = from.includes('bill')
+  const said = [...(effect ? [`ผล: ${effect}`] : []), ...(management ? [`วิธีจัดการ: ${management}`] : []), ...(applies ? [`ข้อมูลนี้ใช้กับ: ${applies}`] : [])]
+  return {
+    lines: [`ตัวยา: ${inBill.name} กับ${isOfBill ? ` ${other.name}${taken.length ? ' และตีกับยาที่คนใช้ยากินอยู่ด้วย' : ''}` : 'ยาที่คนใช้ยากินอยู่'}`, ...(isOfBill ? said : [])],
+    behind: [...(taken.length ? [`ยาที่กินอยู่: ${taken.map(({ name }) => name).join(' · ')}`] : []), ...(isOfBill ? [] : said)],
+  }
+}
+/** Nearly every bill has them, and one drug may have twenty: one line, and all of them behind it. */
+export const notCoveredTitle = (all: readonly string[]) => `ข้อมูลยาตีกันยังไม่ครบทุกคู่${all.length ? ` · ${all.length} ข้อ` : ''}`
 
 /** What a gate is about, for those that the program does not check yet. */
 export const topics: Record<number, string> = {

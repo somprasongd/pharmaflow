@@ -1,7 +1,7 @@
 import { isToSee, type Finding } from '@pharmaflow/rules'
 import { useEffect, useRef, useState } from 'react'
 import type { Proof } from '@/local/approval'
-import { isIn, isReason, openOf, waiting, type Approver, type Changed, type Losses, type PinAnswer } from '@/local/approve'
+import { gatesOfDrugs, gatesWithReason, isIn, isReason, openOf, waiting, type Approver, type Changed, type Losses, type PinAnswer } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
 import { inTime, type Attempt, type Refusal } from '@/ui/attempt'
 import { Button } from '@/ui/button'
@@ -29,7 +29,7 @@ export function Choose({ result: { stops, isSeller }, approvers, staffName, canC
   const isForNobody = (gate: number) => waiting(stops, gate).length > 0 && !approvers.some((a) => waiting(a.confirms, gate).length)
   return (
     <>
-      {(isForNobody(4) || isForNobody(6)) && <p>ไม่พบเภสัชกรที่มีหน้าที่ปฏิบัติการของสาขานี้ในวันนี้ จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันเรื่องยาได้</p>}
+      {gatesOfDrugs.some(isForNobody) && <p>ไม่พบเภสัชกรที่มีหน้าที่ปฏิบัติการของสาขานี้ในวันนี้ จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันเรื่องยาได้</p>}
       {isForNobody(15) && <p>{whyNobody ? nobodyWords(whyNobody) : 'ไม่พบคนที่มีสิทธิ์ให้ส่วนลดเกินเพดาน จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันส่วนลดได้'}</p>}
       <div className="flex flex-wrap gap-2">
         {approvers.map((a) => <Button key={a.staffId} className="h-auto! min-h-control py-1.5 whitespace-normal! wrap-anywhere" busy={busy} aria-describedby={status} onClick={() => onChoose(a)}>{`ใส่ PIN ของ ${staffName(a.staffId)}`}</Button>)}
@@ -51,15 +51,18 @@ function refusalOf(answer: Exclude<PinAnswer, Right> | undefined): Refusal {
 export type CheckShown = (staffId: number, pin: string, shown: CheckedCart, signal: AbortSignal) => Promise<PinAnswer>
 
 /** Whoever stands for the drugs decides, so these are there in words. This PIN does not confirm them, and what stops the bill still does. */
-const isToKnow = (f: Finding) => isToSee(f) || f.because === 'history_incomplete' || (f.gate === 6 && f.outcome === 'blocked')
-const Told = ({ items }: { items: readonly Item[] }) => items.map(({ title, lines }, i) => <li key={i}>{title}{lines.map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)
+const isToKnow = (f: Finding) => isToSee(f) || f.because === 'history_incomplete' || (gatesWithReason.includes(f.gate ?? 0) && f.outcome === 'blocked')
+/** Also which drugs the person takes: nobody can judge two drugs by one of them. */
+const Told = ({ items }: { items: readonly Item[] }) => items.map(({ title, lines, behind = [] }, i) => <li key={i}>{title}{[...lines, ...behind].map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)
 
 type EnterPinProps = Names & { result: CheckedCart; approver: Approver; checkPin: CheckShown; attempt: Attempt; isResting: boolean; reasons: readonly string[]; onRight: (reason: string, proof: Proof | null) => void }
 
 /** As long as a PIN, which nobody may read here, or a part of a barcode. */
 const digitsInRow = /\p{Nd}{6,}/gu
-/** For whoever goes past an allergy: one press on what is ready, or their own words. */
-function Reason({ value, reasons, isResting, isBusy, onChange, onDone }: { value: string; reasons: readonly string[]; isResting: boolean; isBusy: boolean; onChange: (reason: string) => void; onDone: () => void }) {
+/** Of what they go past. */
+const reasonFor = (confirms: readonly Finding[]) => `เหตุผลที่ให้ขายได้แม้${[...(waiting(confirms, 6).length ? ['บอกว่าแพ้'] : []), ...(waiting(confirms, 7).length ? ['เป็นคู่ยาห้ามใช้ร่วมกัน'] : [])].join('และ')}`
+/** For whoever goes past an allergy, or two drugs that must not be taken together: one press on what is ready, or their own words. */
+function Reason({ label, value, reasons, isResting, isBusy, onChange, onDone }: { label: string; value: string; reasons: readonly string[]; isResting: boolean; isBusy: boolean; onChange: (reason: string) => void; onDone: () => void }) {
   const [hadDigits, setHadDigits] = useState(false)
   function put(words: string) {
     const its = words.replace(digitsInRow, '')
@@ -72,7 +75,7 @@ function Reason({ value, reasons, isResting, isBusy, onChange, onDone }: { value
         {reasons.map((words) => <Button key={words} size="sm" variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal! wrap-anywhere" busy={isResting || isBusy} aria-pressed={words === value} onClick={() => put(words)}>{words}</Button>)}
       </div>}
       <TextField
-        label="เหตุผลที่ให้ขายได้แม้บอกว่าแพ้" hint="พิมพ์เสร็จกด Enter แล้วใส่ PIN" error={hadDigits ? 'ช่องนี้ไม่รับเลขติดกัน 6 ตัวขึ้นไป ใส่ PIN ที่แป้นตัวเลข' : undefined}
+        label={label} hint="พิมพ์เสร็จกด Enter แล้วใส่ PIN" error={hadDigits ? 'ช่องนี้ไม่รับเลขติดกัน 6 ตัวขึ้นไป ใส่ PIN ที่แป้นตัวเลข' : undefined}
         autoComplete="off" maxLength={200} readOnly={isBusy} value={value} onChange={put} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && isReason(value)) onDone() }}
       />
     </div>
@@ -88,7 +91,7 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   useEffect(() => { latest.current = onRight })
   const pad = useRef<HTMLDivElement>(null)
   const [reason, setReason] = useState('')
-  const needsReason = waiting(confirms, 6).length > 0
+  const needsReason = waiting(confirms, ...gatesWithReason).length > 0
   useEffect(() => { if (attempt.refusal) pad.current?.scrollIntoView({ block: 'nearest' }) }, [attempt.refusal])
 
   async function send(pin: string) {
@@ -112,7 +115,7 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   // A discount that is confirmed is among the items above.
   const others = result.checked.findings.filter((f) => !openOf(result).some((s) => JSON.stringify(s) === JSON.stringify(f)))
   const warnings = itemsOf({ ...result, checked: { ...result.checked, findings: others } }, names).reduce((n, { group, count }) => (group === 'warning' ? n + count : n), 0)
-  const toKnow = waiting(confirms, 4, 6).length ? itemsOf({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => isToKnow(f) && !isIn(confirms, f)) }, changes: [], raised: [], wrongLots: [] }, names) : []
+  const toKnow = waiting(confirms, ...gatesOfDrugs).length ? itemsOf({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => isToKnow(f) && !isIn(confirms, f)) }, changes: [], raised: [], wrongLots: [] }, names) : []
   const name = names.staffName(staffId)
   const until = [
     ...(needsReason || (waiting(confirms, 4).length && staffId !== result.cart.sellerId) ? ['เพิ่มยา เพิ่มจำนวนยา หรือเปลี่ยนชื่อหรือคำตอบหลังจากนี้ ต้องยืนยันเรื่องยาใหม่'] : []),
@@ -138,7 +141,7 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
         <p className="text-sm">{[...(isTwice ? ['ผลตรวจจะเปลี่ยนเมื่อลงเวร'] : until), ...(isNotAll ? ['ยังมีเรื่องอื่นที่ทำให้รับเงินไม่ได้ ใส่ PIN แล้วยังรับเงินไม่ได้'] : []), ...(warnings > 0 ? [`มีคำเตือนที่ไม่กั้น ${warnings} ข้อ`] : [])].join(' · ')}</p>
       </section>
       <div className="flex flex-col gap-4">
-        {needsReason && <Reason value={reason} reasons={reasons} isResting={isResting} isBusy={attempt.busy} onChange={setReason} onDone={() => pad.current?.focus()} />}
+        {needsReason && <Reason label={reasonFor(confirms)} value={reason} reasons={reasons} isResting={isResting} isBusy={attempt.busy} onChange={setReason} onDone={() => pad.current?.focus()} />}
         <div ref={pad} tabIndex={-1} className="rounded-md"><PinPad label={`PIN 6 หลักของ ${name}`} attempt={attempt} isResting={isResting} waitsFor={needsReason && !isReason(reason) ? 'ใส่เหตุผลก่อน จึงใส่ PIN ได้' : undefined} onFull={send} /></div>
       </div>
     </div>
