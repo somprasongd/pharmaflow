@@ -41,19 +41,20 @@ function Labels({ productId, version }: ProductLabelsProps) {
         {!data ? !error && 'กำลังโหลดฉลาก…' : labels.length > 0 && `ตรงตัวยา รูปแบบ ทางที่ใช้ และความแรง ${labels.length} ฉบับ${labels.length > 1 ? ' โปรแกรมไม่เลือกให้ ดูว่าฉบับใดเหมาะ' : ''}`}
       </p>
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch() }}>ลองใหม่</Button>}>โหลดฉลากไม่ได้ จึงยังไม่รู้ว่ายานี้มีฉลากหรือไม่</Notice>}
-      {noneBecause && <Notice kind="unknown" title="ไม่มีฉลากที่ยืนยันได้ว่าตรงกับสินค้านี้">{noLabelWords[noneBecause]}{noneBecause === 'strength_unknown' && toChoose.length === 0 && ' · ไม่มีฉลากให้เลือกเองด้วย'}</Notice>}
+      {noneBecause && <Notice kind="unknown" title={noLabelWords[noneBecause][0]}>{noLabelWords[noneBecause][1]}</Notice>}
       <Cards labels={labels} />
       {toChoose.length > 0 && <>
-        <Notice kind="warn" title={`ตรงตัวยา แต่ยืนยันความแรงไม่ได้ ${toChoose.length} ฉบับ`}>ฉลากหรือสินค้าไม่บอกความแรงครบ เทียบกับกล่องแล้วเลือกเอง</Notice>
-        <Cards labels={toChoose} />
+        <Notice kind="warn" title={`ตรงตัวยา แต่ยังยืนยันความแรงไม่ได้ ${toChoose.length} ฉบับ`}>แต่ละฉบับอาจเป็นของคนละความแรงและขนาดยาไม่เท่ากัน อ่านชื่อฉลากเทียบกับกล่องแล้วเลือกเอง · เรียงตามเลขเนื้อหา ไม่ได้แนะนำฉบับใด</Notice>
+        <Cards labels={toChoose} isUnsure />
       </>}
     </>
   )
 }
 
-const Cards = ({ labels }: { labels: DrugLabel[] }) => labels.length > 0 && <ul className="flex flex-col gap-3">{labels.map((each) => <Card key={each.code} label={each} />)}</ul>
+/** isUnsure: whether they are for the strength of the product. */
+const Cards = ({ labels, isUnsure }: { labels: DrugLabel[]; isUnsure?: boolean }) => labels.length > 0 && <ul className="flex flex-col gap-3">{labels.map((each) => <Card key={each.code} label={each} isUnsure={isUnsure} />)}</ul>
 
-function Card({ label }: { label: DrugLabel }) {
+function Card({ label, isUnsure }: { label: DrugLabel; isUnsure?: boolean }) {
   const name = useId()
   const { lines, sources, note } = label
   const [noDose, whereDose] = noDoseWords[label.doseSource]
@@ -62,10 +63,10 @@ function Card({ label }: { label: DrugLabel }) {
     <li aria-labelledby={name} className="flex flex-col gap-3 rounded-lg border border-border p-4 wrap-anywhere">
       <div className="flex flex-col gap-1">
         <h4 id={name} className="font-semibold">{label.name}</h4>
-        <p className="flex flex-wrap items-center gap-2">{!label.isChecked && <StatusBadge kind="unknown">ยังไม่ตรวจ</StatusBadge>}{whoFor(label)}</p>
+        <p className="flex flex-wrap items-center gap-2">{!label.isChecked && <StatusBadge kind="unknown">ยังไม่ตรวจ</StatusBadge>}{isUnsure && <StatusBadge kind="warn">ยังยืนยันความแรงไม่ได้</StatusBadge>}{whoFor(label)}</p>
         {!label.isChecked && <p className="text-sm text-muted-foreground">ยังไม่มีเภสัชกรของร้านตรวจข้อความนี้ ให้ตรวจสอบก่อนใช้</p>}
       </div>
-      {!lines.some(({ field }) => field === 'dose') && <Notice kind="warn" quiet title={noDose}>{whereDose}</Notice>}
+      {!label.hasDose && <Notice kind="warn" quiet title={noDose}>{whereDose}</Notice>}
       {label.hasUnsourced && <Notice kind="warn" quiet title="มีข้อความที่ไม่มีเอกสารอ้างอิง">ดูหมายเหตุของผู้ร่างว่าเป็นส่วนใด</Notice>}
       <Texts title="บรรทัดที่พิมพ์" rows={lines.map(({ field, text }) => [fieldWords[field], text])} />
       {note && <Texts title="หมายเหตุของผู้ร่าง" rows={[['', note]]} />}
