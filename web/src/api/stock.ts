@@ -26,11 +26,15 @@ import type {
 import type {
   ExpiringLotPage,
   GetLotParams,
+  HeldLotPage,
   ListExpiringLotsParams,
+  ListHeldLotsParams,
+  ListLotMovesParams,
   LotConflict,
   LotCorrected,
   LotCorrection,
   LotMoveConflict,
+  LotMovePage,
   LotMoveRequest,
   LotMoved,
   LotWithHistory,
@@ -702,3 +706,279 @@ export const useMoveLot = <TError = LotMoveConflict | ProblemResponse,
       > => {
       return useMutation(getMoveLotMutationOptions(options), queryClient);
     }
+    export type listLotMovesResponse200 = {
+  data: LotMovePage
+  status: 200
+}
+
+export type listLotMovesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listLotMovesResponseSuccess = (listLotMovesResponse200) & {
+  headers: Headers;
+};
+export type listLotMovesResponseError = (listLotMovesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listLotMovesResponse = (listLotMovesResponseSuccess | listLotMovesResponseError)
+
+export const getListLotMovesUrl = (id: number,
+    params?: ListLotMovesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lots/${id}/moves?${stringifiedParams}` : `/api/lots/${id}/moves`
+}
+
+/**
+ * @summary What of a lot went into the quarantine or what waits to be destroyed, or out of them, also when nothing is left there
+ */
+export const listLotMoves = async (id: number,
+    params?: ListLotMovesParams, options?: RequestInit): Promise<listLotMovesResponse> => {
+
+  const res = await fetch(getListLotMovesUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listLotMovesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listLotMovesResponse
+}
+
+
+
+
+
+export const getListLotMovesQueryKey = (id: number,
+    params?: ListLotMovesParams,) => {
+    const queryKey = [
+    `/api/lots/${id}/moves`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listLotMoves>>, ProblemResponse>;
+    }
+
+
+export const getListLotMovesQueryOptions = <TData = Awaited<ReturnType<typeof listLotMoves>>, TError = ProblemResponse>(id: number,
+    params?: ListLotMovesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLotMoves>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListLotMovesQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listLotMoves>>> = ({ signal }) => listLotMoves(id,params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listLotMoves>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotMoves>>, TError> }
+}
+
+export type ListLotMovesQueryResult = NonNullable<Awaited<ReturnType<typeof listLotMoves>>>
+export type ListLotMovesQueryError = ProblemResponse
+
+
+/** @summary What of a lot went into the quarantine or what waits to be destroyed, or out of them, also when nothing is left there */
+export function useListLotMoves<TData = Awaited<ReturnType<typeof listLotMoves>>, TError = ProblemResponse>(
+ id: number,
+    params: undefined |  ListLotMovesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLotMoves>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLotMoves>>,
+          TError,
+          Awaited<ReturnType<typeof listLotMoves>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotMoves>>, TError> }
+/** @summary What of a lot went into the quarantine or what waits to be destroyed, or out of them, also when nothing is left there */
+export function useListLotMoves<TData = Awaited<ReturnType<typeof listLotMoves>>, TError = ProblemResponse>(
+ id: number,
+    params?: ListLotMovesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLotMoves>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLotMoves>>,
+          TError,
+          Awaited<ReturnType<typeof listLotMoves>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotMoves>>, TError> }
+/** @summary What of a lot went into the quarantine or what waits to be destroyed, or out of them, also when nothing is left there */
+export function useListLotMoves<TData = Awaited<ReturnType<typeof listLotMoves>>, TError = ProblemResponse>(
+ id: number,
+    params?: ListLotMovesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLotMoves>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotMoves>>, TError> }
+/** @summary What of a lot went into the quarantine or what waits to be destroyed, or out of them, also when nothing is left there */
+export function useListLotMoves<TData = Awaited<ReturnType<typeof listLotMoves>>, TError = ProblemResponse>(
+ id: number,
+    params?: ListLotMovesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLotMoves>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotMoves>>, TError> } {
+
+  const queryOptions = getListLotMovesQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLotMoves>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listHeldLotsResponse200 = {
+  data: HeldLotPage
+  status: 200
+}
+
+export type listHeldLotsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listHeldLotsResponseSuccess = (listHeldLotsResponse200) & {
+  headers: Headers;
+};
+export type listHeldLotsResponseError = (listHeldLotsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listHeldLotsResponse = (listHeldLotsResponseSuccess | listHeldLotsResponseError)
+
+export const getListHeldLotsUrl = (params?: ListHeldLotsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/held-lots?${stringifiedParams}` : `/api/held-lots`
+}
+
+/**
+ * @summary The lots of this shop with something in the quarantine or waiting to be destroyed. No cost, for nobody
+ */
+export const listHeldLots = async (params?: ListHeldLotsParams, options?: RequestInit): Promise<listHeldLotsResponse> => {
+
+  const res = await fetch(getListHeldLotsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listHeldLotsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listHeldLotsResponse
+}
+
+
+
+
+
+export const getListHeldLotsQueryKey = (params?: ListHeldLotsParams,) => {
+    const queryKey = [
+    `/api/held-lots`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listHeldLots>>, ProblemResponse>;
+    }
+
+
+export const getListHeldLotsQueryOptions = <TData = Awaited<ReturnType<typeof listHeldLots>>, TError = ProblemResponse>(params?: ListHeldLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listHeldLots>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListHeldLotsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listHeldLots>>> = ({ signal }) => listHeldLots(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listHeldLots>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listHeldLots>>, TError> }
+}
+
+export type ListHeldLotsQueryResult = NonNullable<Awaited<ReturnType<typeof listHeldLots>>>
+export type ListHeldLotsQueryError = ProblemResponse
+
+
+/** @summary The lots of this shop with something in the quarantine or waiting to be destroyed. No cost, for nobody */
+export function useListHeldLots<TData = Awaited<ReturnType<typeof listHeldLots>>, TError = ProblemResponse>(
+ params: undefined |  ListHeldLotsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listHeldLots>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listHeldLots>>,
+          TError,
+          Awaited<ReturnType<typeof listHeldLots>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listHeldLots>>, TError> }
+/** @summary The lots of this shop with something in the quarantine or waiting to be destroyed. No cost, for nobody */
+export function useListHeldLots<TData = Awaited<ReturnType<typeof listHeldLots>>, TError = ProblemResponse>(
+ params?: ListHeldLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listHeldLots>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listHeldLots>>,
+          TError,
+          Awaited<ReturnType<typeof listHeldLots>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listHeldLots>>, TError> }
+/** @summary The lots of this shop with something in the quarantine or waiting to be destroyed. No cost, for nobody */
+export function useListHeldLots<TData = Awaited<ReturnType<typeof listHeldLots>>, TError = ProblemResponse>(
+ params?: ListHeldLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listHeldLots>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listHeldLots>>, TError> }
+/** @summary The lots of this shop with something in the quarantine or waiting to be destroyed. No cost, for nobody */
+export function useListHeldLots<TData = Awaited<ReturnType<typeof listHeldLots>>, TError = ProblemResponse>(
+ params?: ListHeldLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listHeldLots>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listHeldLots>>, TError> } {
+
+  const queryOptions = getListHeldLotsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listHeldLots>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+

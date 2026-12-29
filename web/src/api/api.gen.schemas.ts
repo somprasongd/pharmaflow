@@ -3108,6 +3108,75 @@ export interface LotMoveConflict {
   available?: number;
 }
 
+export interface LotMove {
+  id: number;
+  at: string;
+  /**
+     * Null: not known, or the program did it
+     * @nullable
+     */
+  byName: string | null;
+  /**
+     * A LotPart. Null: it was not in the shop, such as when a customer brought it back
+     * @nullable
+     */
+  from: string | null;
+  /**
+     * A LotPart. Null: it left the shop, such as when its receipt was voided
+     * @nullable
+     */
+  to: string | null;
+  qty: number;
+  /** What somebody typed in moveLot, or what the program says about another document. Not what was typed in a return: that may say something about health, and is with the bill */
+  reason: string;
+  /** The line of the document that moved it, such as sale.sale_return_line:17, or stock.lot_move:3 for moveLot */
+  document: string;
+}
+
+export interface LotMovePage {
+  moves: LotMove[];
+  /** before of the page after this one. Not there: this was the last */
+  next?: number;
+}
+
+/**
+ * Quantities are in the base unit. Null: not known
+ */
+export interface HeldLot {
+  id: number;
+  productId: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  baseUnit: string;
+  /**
+     * As in ExpiringLot
+     * @nullable
+     */
+  storagePlace: string | null;
+  /** @nullable */
+  lotNo: string | null;
+  /**
+     * Such as 2026-12-31: the last day on which it may be used
+     * @nullable
+     */
+  expiresOn: string | null;
+  /** As in ProductLot */
+  isExpired: boolean;
+  quarantined: number;
+  toDestroy: number;
+  /** Up to 5, the newest first. Nobody knows which of them what is left came with */
+  moves: LotMove[];
+  /** listLotMoves has the others */
+  hasMoreMoves: boolean;
+}
+
+export interface HeldLotPage {
+  lots: HeldLot[];
+  /** The page after this one. Not there: this was the last. It means nothing by itself */
+  next?: string;
+}
+
 /**
  * within60 has what is in within30 too, and never what has expired. unknown: nobody knows the last day, so it may have expired
  */
@@ -4218,6 +4287,19 @@ export type ListExpiringLotsParams = {
 export type GetLotParams = {
   /** next of the answer before */
   before?: number;
+};
+
+export type ListLotMovesParams = {
+  /** next of the answer before, or the id of the last of moves in listHeldLots */
+  before?: number;
+};
+
+export type ListHeldLotsParams = {
+  /**
+   * next of the answer before
+   * @maxLength 20
+   */
+  page?: string;
 };
 
 export type ListSuppliersParams = {
