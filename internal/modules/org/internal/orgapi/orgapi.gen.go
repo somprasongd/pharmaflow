@@ -90,19 +90,25 @@ func (e PayMethod) Valid() bool {
 
 // Defines values for PharmacistPostState.
 const (
-	PostLater PharmacistPostState = "later"
-	PostNow   PharmacistPostState = "now"
-	PostOver  PharmacistPostState = "over"
+	PostCancelled PharmacistPostState = "cancelled"
+	PostLater     PharmacistPostState = "later"
+	PostNow       PharmacistPostState = "now"
+	PostOver      PharmacistPostState = "over"
+	PostReplaced  PharmacistPostState = "replaced"
 )
 
 // Valid indicates whether the value is a known member of the PharmacistPostState enum.
 func (e PharmacistPostState) Valid() bool {
 	switch e {
+	case PostCancelled:
+		return true
 	case PostLater:
 		return true
 	case PostNow:
 		return true
 	case PostOver:
+		return true
+	case PostReplaced:
 		return true
 	default:
 		return false
@@ -629,6 +635,12 @@ type PharmacistPost struct {
 	Id   int64               `json:"id"`
 	Post PharmacistPostInput `json:"post"`
 
+	// Reason Why it did. Null: it is the first one
+	Reason *string `json:"reason"`
+
+	// ReplacesId The one that this took the place of
+	ReplacesId *int64 `json:"replacesId"`
+
 	// ReplacesStaff The name of replacesStaffId
 	ReplacesStaff *string `json:"replacesStaff"`
 
@@ -637,12 +649,28 @@ type PharmacistPost struct {
 	SavedBy string    `json:"savedBy"`
 
 	// Staff The name of staffId
-	Staff string              `json:"staff"`
+	Staff string `json:"staff"`
+
+	// State replaced: another one has it as replacesId. cancelled: this one only says that replacesId was cancelled, by whom and why. Only the first three can be changed or cancelled
 	State PharmacistPostState `json:"state"`
 }
 
-// PharmacistPostState defines model for PharmacistPost.State.
+// PharmacistPostState replaced: another one has it as replacesId. cancelled: this one only says that replacesId was cancelled, by whom and why. Only the first three can be changed or cancelled
 type PharmacistPostState string
+
+// PharmacistPostCancel defines model for PharmacistPostCancel.
+type PharmacistPostCancel struct {
+	// Reason At most 200 letters
+	Reason string `json:"reason"`
+}
+
+// PharmacistPostChange defines model for PharmacistPostChange.
+type PharmacistPostChange struct {
+	Details PharmacistPostInput `json:"details"`
+
+	// Reason At most 200 letters
+	Reason string `json:"reason"`
+}
 
 // PharmacistPostInput defines model for PharmacistPostInput.
 type PharmacistPostInput struct {
@@ -1230,6 +1258,12 @@ type SavePayChannelJSONRequestBody = PayChannelToSave
 // AddPharmacistPostJSONRequestBody defines body for AddPharmacistPost for application/json ContentType.
 type AddPharmacistPostJSONRequestBody = PharmacistPostInput
 
+// CancelPharmacistPostJSONRequestBody defines body for CancelPharmacistPost for application/json ContentType.
+type CancelPharmacistPostJSONRequestBody = PharmacistPostCancel
+
+// ChangePharmacistPostJSONRequestBody defines body for ChangePharmacistPost for application/json ContentType.
+type ChangePharmacistPostJSONRequestBody = PharmacistPostChange
+
 // ChangeSettingJSONRequestBody defines body for ChangeSetting for application/json ContentType.
 type ChangeSettingJSONRequestBody = SettingChange
 
@@ -1331,6 +1365,12 @@ type ServerInterface interface {
 	// AddPharmacistPost Save who is in charge or stands in
 	// (POST /api/pharmacist-posts)
 	AddPharmacistPost(c fiber.Ctx) error
+	// CancelPharmacistPost It does not count any more, and nothing takes its place
+	// (POST /api/pharmacist-posts/{id}/cancel)
+	CancelPharmacistPost(c fiber.Ctx, id Id) error
+	// ChangePharmacistPost Save another one in its place. The one from before stays in the list and does not count
+	// (POST /api/pharmacist-posts/{id}/change)
+	ChangePharmacistPost(c fiber.Ctx, id Id) error
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(c fiber.Ctx) error
@@ -1768,6 +1808,64 @@ func (siw *ServerInterfaceWrapper) AddPharmacistPost(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.AddPharmacistPost(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// CancelPharmacistPost operation middleware
+func (siw *ServerInterfaceWrapper) CancelPharmacistPost(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.CancelPharmacistPost(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ChangePharmacistPost operation middleware
+func (siw *ServerInterfaceWrapper) ChangePharmacistPost(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChangePharmacistPost(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2290,6 +2388,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/pharmacist-posts", wrapper.ListPharmacistPosts)
 
 	router.Post(options.BaseURL+"/api/pharmacist-posts", wrapper.AddPharmacistPost)
+
+	router.Post(options.BaseURL+"/api/pharmacist-posts/:id/change", wrapper.ChangePharmacistPost)
+
+	router.Post(options.BaseURL+"/api/pharmacist-posts/:id/cancel", wrapper.CancelPharmacistPost)
 
 	router.Get(options.BaseURL+"/api/unconfirmed", wrapper.ListUnconfirmed)
 
@@ -2914,6 +3016,64 @@ func (response AddPharmacistPostdefaultJSONResponse) VisitAddPharmacistPostRespo
 	return ctx.JSON(&response.Body)
 }
 
+type CancelPharmacistPostRequestObject struct {
+	Id   Id `json:"id"`
+	Body *CancelPharmacistPostJSONRequestBody
+}
+
+type CancelPharmacistPostResponseObject interface {
+	VisitCancelPharmacistPostResponse(ctx fiber.Ctx) error
+}
+
+type CancelPharmacistPost204Response struct {
+}
+
+func (response CancelPharmacistPost204Response) VisitCancelPharmacistPostResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type CancelPharmacistPostdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CancelPharmacistPostdefaultJSONResponse) VisitCancelPharmacistPostResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ChangePharmacistPostRequestObject struct {
+	Id   Id `json:"id"`
+	Body *ChangePharmacistPostJSONRequestBody
+}
+
+type ChangePharmacistPostResponseObject interface {
+	VisitChangePharmacistPostResponse(ctx fiber.Ctx) error
+}
+
+type ChangePharmacistPost204Response struct {
+}
+
+func (response ChangePharmacistPost204Response) VisitChangePharmacistPostResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ChangePharmacistPostdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChangePharmacistPostdefaultJSONResponse) VisitChangePharmacistPostResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type ListRightsRequestObject struct {
 }
 
@@ -3517,6 +3677,12 @@ type StrictServerInterface interface {
 	// AddPharmacistPost Save who is in charge or stands in
 	// (POST /api/pharmacist-posts)
 	AddPharmacistPost(ctx context.Context, request AddPharmacistPostRequestObject) (AddPharmacistPostResponseObject, error)
+	// CancelPharmacistPost It does not count any more, and nothing takes its place
+	// (POST /api/pharmacist-posts/{id}/cancel)
+	CancelPharmacistPost(ctx context.Context, request CancelPharmacistPostRequestObject) (CancelPharmacistPostResponseObject, error)
+	// ChangePharmacistPost Save another one in its place. The one from before stays in the list and does not count
+	// (POST /api/pharmacist-posts/{id}/change)
+	ChangePharmacistPost(ctx context.Context, request ChangePharmacistPostRequestObject) (ChangePharmacistPostResponseObject, error)
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(ctx context.Context, request ListRightsRequestObject) (ListRightsResponseObject, error)
@@ -4289,6 +4455,88 @@ func (sh *strictHandler) AddPharmacistPost(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(AddPharmacistPostResponseObject); ok {
 		if err := validResponse.VisitAddPharmacistPostResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// CancelPharmacistPost operation middleware
+func (sh *strictHandler) CancelPharmacistPost(ctx fiber.Ctx, id Id) error {
+	var request CancelPharmacistPostRequestObject
+
+	request.Id = id
+
+	var body CancelPharmacistPostJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.CancelPharmacistPost(ctx.Context(), request.(CancelPharmacistPostRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelPharmacistPost")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(CancelPharmacistPostResponseObject); ok {
+		if err := validResponse.VisitCancelPharmacistPostResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ChangePharmacistPost operation middleware
+func (sh *strictHandler) ChangePharmacistPost(ctx fiber.Ctx, id Id) error {
+	var request ChangePharmacistPostRequestObject
+
+	request.Id = id
+
+	var body ChangePharmacistPostJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChangePharmacistPost(ctx.Context(), request.(ChangePharmacistPostRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangePharmacistPost")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChangePharmacistPostResponseObject); ok {
+		if err := validResponse.VisitChangePharmacistPostResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

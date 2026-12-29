@@ -225,9 +225,9 @@ func (q *Queries) AddPinTry(ctx context.Context, arg AddPinTryParams) error {
 }
 
 const addPost = `-- name: AddPost :exec
-insert into org.pharmacist_post (staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, notice_ref)
+insert into org.pharmacist_post (staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, notice_ref, replaces_id, is_cancelled, reason)
 values ($1, $2, nullif($3::bigint, 0), $4::text::date, nullif($5::text, '')::date, nullif($6::text, '')::date,
-  nullif($7::text, ''))
+  nullif($7::text, ''), nullif($8::bigint, 0), $9, nullif($10::text, ''))
 `
 
 type AddPostParams struct {
@@ -238,6 +238,9 @@ type AddPostParams struct {
 	EndsOn        string
 	NotifiedOn    string
 	NoticeRef     string
+	Replaces      int64
+	IsCancelled   bool
+	Reason        string
 }
 
 func (q *Queries) AddPost(ctx context.Context, arg AddPostParams) error {
@@ -249,6 +252,9 @@ func (q *Queries) AddPost(ctx context.Context, arg AddPostParams) error {
 		arg.EndsOn,
 		arg.NotifiedOn,
 		arg.NoticeRef,
+		arg.Replaces,
+		arg.IsCancelled,
+		arg.Reason,
 	)
 	return err
 }
@@ -2029,9 +2035,11 @@ func (q *Queries) ReadPayChannels(ctx context.Context) ([]ReadPayChannelsRow, er
 
 const readPosts = `-- name: ReadPosts :many
 select p.id, p.staff_id, p.type, coalesce(p.replaces_staff_id, 0)::bigint as replaces_staff_id, p.starts_on::text as starts_on, coalesce(p.ends_on::text, '')::text as ends_on,
-  coalesce(p.notified_on::text, '')::text as notified_on, coalesce(p.notice_ref, '')::text as notice_ref, p.created_at, s.name as staff, coalesce(o.name, '')::text as replaces_staff, b.name as saved_by
+  coalesce(p.notified_on::text, '')::text as notified_on, coalesce(p.notice_ref, '')::text as notice_ref, coalesce(p.replaces_id, 0)::bigint as replaces_id, p.is_cancelled, coalesce(p.reason, '')::text as reason,
+  p.created_at, p.created_by, s.name as staff, coalesce(o.name, '')::text as replaces_staff, b.name as saved_by, coalesce(n.id, 0)::bigint as replaced_by
 from org.pharmacist_post p join org.staff s on s.id = p.staff_id left join org.staff o on o.id = p.replaces_staff_id join org.staff b on b.id = p.created_by
-where p.shop_id = org.shop() and not p.is_cancelled and not exists (select from org.pharmacist_post n where n.shop_id = p.shop_id and n.replaces_id = p.id) order by p.starts_on desc, p.id desc
+  left join org.pharmacist_post n on n.shop_id = p.shop_id and n.replaces_id = p.id
+where p.shop_id = org.shop() order by p.starts_on desc, p.id desc
 `
 
 type ReadPostsRow struct {
@@ -2043,13 +2051,18 @@ type ReadPostsRow struct {
 	EndsOn          string
 	NotifiedOn      string
 	NoticeRef       string
+	ReplacesID      int64
+	IsCancelled     bool
+	Reason          string
 	CreatedAt       pgtype.Timestamptz
+	CreatedBy       int64
 	Staff           string
 	ReplacesStaff   string
 	SavedBy         string
+	ReplacedBy      int64
 }
 
-// Those of this shop that count, also when they are over: nothing took their place, and none is a cancellation.
+// All that was ever saved in this shop. replaced_by 0: nothing took its place.
 func (q *Queries) ReadPosts(ctx context.Context) ([]ReadPostsRow, error) {
 	rows, err := q.db.Query(ctx, readPosts)
 	if err != nil {
@@ -2068,10 +2081,15 @@ func (q *Queries) ReadPosts(ctx context.Context) ([]ReadPostsRow, error) {
 			&i.EndsOn,
 			&i.NotifiedOn,
 			&i.NoticeRef,
+			&i.ReplacesID,
+			&i.IsCancelled,
+			&i.Reason,
 			&i.CreatedAt,
+			&i.CreatedBy,
 			&i.Staff,
 			&i.ReplacesStaff,
 			&i.SavedBy,
+			&i.ReplacedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -2301,6 +2319,35 @@ type RenameDeviceParams struct {
 func (q *Queries) RenameDevice(ctx context.Context, arg RenameDeviceParams) error {
 	_, err := q.db.Exec(ctx, renameDevice, arg.Name, arg.By, arg.Device)
 	return err
+}
+
+const replacedPosts = `-- name: ReplacedPosts :many
+select o.id, o.created_at from org.pharmacist_post p join org.pharmacist_post o on o.shop_id = p.shop_id and o.id = p.replaces_id where p.shop_id = org.shop() and p.id = any ($1::bigint[])
+`
+
+type ReplacedPostsRow struct {
+	ID        int64
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ReplacedPosts(ctx context.Context, ids []int64) ([]ReplacedPostsRow, error) {
+	rows, err := q.db.Query(ctx, replacedPosts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReplacedPostsRow
+	for rows.Next() {
+		var i ReplacedPostsRow
+		if err := rows.Scan(&i.ID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeDevice = `-- name: RevokeDevice :exec
