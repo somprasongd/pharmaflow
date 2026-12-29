@@ -11,6 +11,7 @@ import { billStore } from '@/local/bill-store'
 import { saleClock } from '@/local/clock'
 import { drugSet } from '@/local/drug-sample'
 import { again } from '@/local/forget'
+import { pictureStore } from '@/local/picture-store'
 import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
@@ -26,6 +27,7 @@ const refuse = (code: string, status = 401): Reply => ({ status, body: { code, m
 const me = (more: Partial<Me> = {}): Reply => ({ status: 200, body: { id: 1, name: 'สมมติ หนึ่ง', roles: [], rights: ['sell'], shopId, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', ...more } })
 const [signedOut, revoked, locked] = [refuse('signed_out'), refuse('device_revoked'), refuse('locked')]
 const drugsUrl = '/api/sale-set/drugs'
+const picturesUrl = '/api/files/product_picture/'
 let [replies, sent] = [{} as Record<string, Reply>, [] as string[]]
 /** What answers only when the test says so. */
 let holds: Record<string, Promise<void>> = {}
@@ -44,6 +46,7 @@ beforeEach(async () => {
     sent.push(path)
     if (path === eventsUrl) screens.push((JSON.parse(options!.body as string) as { events: string[] }).events)
     await holds[path]
+    if (path.startsWith(picturesUrl)) return new Response('made up', { headers: { 'Content-Type': 'image/jpeg' } })
     const reply = replies[path] ?? 'no answer'
     if (reply === 'no answer') throw new TypeError('net')
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
@@ -157,6 +160,25 @@ test('OFF-01/S132 also when the page was loaded again meanwhile', async () => {
   await isCleared()
 })
 
+test('OFF-01/S411 OFF-01/S412 pictures come once somebody who may sell has the screen, and go with the shop account', async () => {
+  const pictures = pictureStore(opened())
+  onTestFinished(() => pictures.db.close())
+  const kept = async () => (await pictures.db.open()).table('pictures').toCollection().primaryKeys()
+  const store = saleStore(opened())
+  expect(await store.take({ ...file.set, products: file.set.products.map((p, i) => ({ ...p, pictureId: 70 + i })) }, (await store.asking()) as Asked)).toEqual({ is: 'saved' })
+  const ids = file.set.products.map((_, i) => 70 + i)
+  await open(locked)
+  await act(settled)
+  expect(sent.filter((path) => path.startsWith(picturesUrl))).toEqual([])
+  replies['/api/me'] = me()
+  await act(async () => { dispatchEvent(new Event('online')) })
+  await until(async () => { await act(async () => {}); expect(await kept()).toEqual(ids) })
+  expect(sent.filter((path) => path.startsWith(picturesUrl)).toSorted()).toEqual(ids.map((id) => `${picturesUrl}${id}`))
+  replies['/api/me'] = locked
+  await act(async () => { dispatchEvent(new Event('online')) })
+  await leave({ status: 204 }, signedOut)
+  await until(async () => { await act(async () => {}); expect(await kept()).toEqual([]) })
+})
 test('OFF-01/S130 a device that was revoked hears it on the sign-in screen, which asks each minute until it knows', async () => {
   replies[drugsUrl] = 'no answer'
   await open(signedOut)

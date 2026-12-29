@@ -170,3 +170,19 @@ test('PRD-01/S72 the next person begins without the pictures of the one before, 
   await see(true, 0)
   expect([ids(), drawn()]).toEqual([[1, 2, 3, 1], [false]])
 })
+
+test('OFF-01/S413 of what nobody looks at only so much is held, the first ones go, and who scrolls back gets them again', async () => {
+  const next = await show([1, 2, 3, 4])
+  // 24 MB is the end.
+  const large = async (row: number) => { await see(true, row); await does(() => last().answer('x'.repeat(10 * 1024 * 1024))) }
+  for (const row of [0, 1, 2]) await large(row)
+  expect([ids(), drawn()]).toEqual([[1, 2, 3], [true, true, true, false]]) // somebody looks at all of them
+  await see(false, 0, 1, 2)
+  await large(3)
+  expect([1, 2, 3, 4].map((id) => !!client.getQueryData(['picture', id]))).toEqual([false, true, true, true])
+  await see(true, 1, 2)
+  expect([ids(), drawn()]).toEqual([[1, 2, 3, 4], [false, true, true, true]])
+  await see(true, 0)
+  expect(ids()).toEqual([1, 2, 3, 4, 1])
+  await next([])
+})
