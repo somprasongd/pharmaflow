@@ -72,7 +72,9 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
       <div ref={page} {...guard} className="flex flex-col gap-4">
         <div className="text-md text-muted-foreground">
           <p>ส่วนลดและราคาที่แก้ลงเกินเพดานโดยไม่มีคนยืนยัน กับราคาที่แก้แต่เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่</p>
+          {rights.split(' ').includes('view-cost') && <p>ของที่ขายต่ำกว่าทุนก็อยู่ในนี้ แต่ของที่ไม่ทราบทุนแม้บางส่วนไม่ได้ตรวจ จึงไม่ขึ้นรายการ</p>}
           <p>ไว้ดูย้อนหลัง บิลเหล่านี้ขายไปแล้วและไม่ได้ถูกกั้น ไม่ต้องปิดทีละข้อ</p>
+          <p>ช่วงวันที่นับบิลที่ขายหรือมาถึงเซิร์ฟเวอร์ในวันนั้น บิลที่มาถึงล่าสุดอยู่บนสุด</p>
         </div>
         <div className="grid grid-cols-2 items-start gap-3 lg:grid-cols-4">
           {day('from', 'ตั้งแต่วันที่', 'ไม่เลือก: ดู 7 วัน')}
@@ -89,6 +91,8 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
 }
 
 type ItemsProps = { asked: Omit<Filters, 'bill'>; rights: string; onSeen: (add: (before: Names) => Names) => void; onWhole: (isWhole: boolean) => void; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: string) => void }
+/** Of the sums. */
+const ofAll = 'ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรอง · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ยอดนี้มีเฉพาะบิลที่คุณขาย'
 /** One bill can have several. */
 const keyOf = ({ billId, topic, line }: OwnerListItem) => `${billId} ${topic} ${line}`
 
@@ -99,11 +103,12 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
   const end = useRef<HTMLDivElement>(null)
   const keepPlace = useFocusKept(end, { preventScroll: true })
   const asked = Object.fromEntries(Object.entries(typed).filter(([, value]) => value))
+  // Who sold something below its cost is not who gave a discount, so the choice of a giver leaves only discounts.
   // What was asked and the rights are in the key, and nothing is kept: no answer stands under another question, or before who may not see it.
   const { data, error, isFetching, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
     queryKey: [...getListForOwnerQueryKey(), 'pages', rights, asked],
     // The next page is of the days of the answer before, also after midnight.
-    queryFn: ({ pageParam, signal }) => loaded(listForOwner({ from: weekTo(typed.to, Date.now()), ...asked, ...pageParam } as ListForOwnerParams, { signal: AbortSignal.any([signal, inTime()]) })),
+    queryFn: ({ pageParam, signal }) => loaded(listForOwner({ from: weekTo(typed.to, Date.now()), ...asked, ...(typed.staffId && { topic: 'discount' }), ...pageParam } as ListForOwnerParams, { signal: AbortSignal.any([signal, inTime()]) })),
     initialPageParam: {} as Pick<ListForOwnerParams, 'from' | 'to' | 'page'>,
     getNextPageParam: ({ next, from, to }) => (next === undefined ? undefined : { page: next, from, to }),
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
@@ -112,26 +117,34 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
   useEffect(() => { if (code === 'forbidden') onNoRight() }, [code, onNoRight])
   useEffect(() => { onWrong(Object.fromEntries((fields ?? []).map(({ field, message }) => [field, message]))) }, [fields, onWrong])
   const last = data?.pages.at(-1)
-  // Who gave something without a claim sold it too. Only a row tells who sold the rest, and not all rows are here.
-  const hasAll = !!last && (last.people.every(({ staffId, isUnproven }) => staffId !== null && !isUnproven) || (!hasNextPage && !typed.staffId && !typed.sellerId))
+  // Who gave something without a claim sold it too. Only a row tells who sold the rest, and not all rows are here. What was below its cost names the seller, or nobody does.
+  const hasAll = !!last && (last.people.every(({ topic, staffId, isUnproven }) => topic === 'below_cost' || (staffId !== null && !isUnproven)) || (!hasNextPage && !typed.staffId && !typed.sellerId))
   useEffect(() => { onWhole(hasAll) }, [hasAll, onWhole])
   useEffect(() => {
     if (!data) return
     const [items, people] = [data.pages.flatMap((each) => each.items), data.pages.flatMap((each) => each.people)]
     const named = (all: [id: number | null, name: string | null][]) => Object.fromEntries(all.flatMap(([id, name]) => (id === null ? [] : [[id, personOf(id, name)]])))
     const sellers = named([...people.filter(({ isUnproven }) => !isUnproven).map(({ staffId, staffName }) => [staffId, staffName] as [number | null, string | null]), ...items.map(({ sellerId, sellerName }) => [sellerId, sellerName] as [number | null, string | null])])
-    onSeen((before) => ({ staffId: { ...before.staffId, ...named(people.map(({ staffId, staffName }) => [staffId, staffName])) }, sellerId: { ...before.sellerId, ...sellers } }))
+    onSeen((before) => ({ staffId: { ...before.staffId, ...named(people.filter(({ topic }) => topic === 'discount').map(({ staffId, staffName }) => [staffId, staffName])) }, sellerId: { ...before.sellerId, ...sellers } }))
   }, [data, onSeen])
   if (code === 'forbidden') return null
 
+  const [given, below] = (['discount', 'below_cost'] as const).map((its) => last?.people.filter(({ topic }) => topic === its) ?? []) as [OwnerListPerson[], OwnerListPerson[]]
   const rows = data && [...new Map(data.pages.flatMap(({ items }) => items).map((each) => [keyOf(each), each])).values()]
   return (
     <>
-      {!!last?.people.length && (
+      {!!given.length && (
         <section className="flex flex-col gap-2">
           <h2 className="text-lg font-semibold">ยอดรวมต่อคน</h2>
-          <p className="text-sm text-muted-foreground">ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรอง · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ยอดนี้มีเฉพาะบิลที่คุณขาย</p>
-          <DataTable label="ยอดรวมต่อคน" columns={sums} rows={last.people} rowKey={({ staffId, isUnproven }) => `${staffId} ${isUnproven}`} />
+          <p className="text-sm text-muted-foreground">{ofAll}</p>
+          <DataTable label="ยอดรวมต่อคน" columns={sums} rows={given} rowKey={({ staffId, isUnproven }) => `${staffId} ${isUnproven}`} />
+        </section>
+      )}
+      {!!below.length && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold">ขายต่ำกว่าทุนต่อคนขาย</h2>
+          <p className="text-sm text-muted-foreground">ยอดหลังส่วนลดน้อยกว่าทุนของล็อตที่ตัด แยกจากยอดที่ลด ไม่บวกกัน · {ofAll}</p>
+          <DataTable label="ขายต่ำกว่าทุนต่อคนขาย" columns={belowSums} rows={below} rowKey={({ staffId }) => `${staffId}`} />
         </section>
       )}
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
@@ -168,11 +181,17 @@ const sums = sum.columns([
   sum.display({ id: 'amount', header: 'ยอดที่ลด', meta: number, cell: ({ row: { original: { amountSatang, isAmountPartial } } }) => <>{satang(amountSatang)}{isAmountPartial && <Under>มีข้อที่ไม่ทราบว่าลดหรือไม่ หรือลดเท่าไร{amountSatang !== null && ' ยอดจริงอาจมากกว่านี้'}</Under>}</> }),
 ])
 
+const belowSums = sum.columns([
+  sum.display({ id: 'seller', header: 'คนขาย', cell: ({ row: { original } }) => <span className="wrap-anywhere">{giverOf(original)}</span> }),
+  sum.accessor('billCount', { header: 'จำนวนบิล', meta: number, cell: ({ getValue }) => count(getValue()) }),
+  sum.display({ id: 'amount', header: 'ต่ำกว่าทุน', meta: number, cell: ({ row: { original: { amountSatang, isAmountPartial } } }) => <>{satang(amountSatang)}{isAmountPartial && <Under>มีข้อที่ไม่ทราบจำนวนเงิน</Under>}</> }),
+])
+
 const item = columnsOf<OwnerListItem>()
 const columns = item.columns([
   item.display({ id: 'no', header: 'เลขบิล', cell: ({ row: { original } }) => <span className="wrap-anywhere">{called(original.no) || `${UNKNOWN}เลข`}<Under>{whatOf(original)}</Under></span> }),
   item.display({ id: 'soldAt', header: 'เวลาขาย', cell: ({ row: { original } }) => <>{formatDateTime(original.soldAt)}{cameWords(original) && <Under>{cameWords(original)}</Under>}</> }),
-  item.display({ id: 'giver', header: 'คนลดหรือแก้ราคา', cell: ({ row: { original } }) => <Giver its={original} /> }),
+  item.display({ id: 'giver', header: 'คนลดหรือแก้ราคา', cell: ({ row: { original } }) => (original.topic === 'below_cost' ? '–' : <Giver its={original} />) }),
   item.display({ id: 'seller', header: 'คนขาย', cell: ({ row: { original } }) => <span className="wrap-anywhere">{personOf(original.sellerId, original.sellerName)}</span> }),
-  item.display({ id: 'amount', header: 'ยอดที่ลด', meta: number, cell: ({ row: { original } }) => <>{satang(original.amountSatang)}{isNotCompared(original) && <Under>เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่ เท่าไร</Under>}</> }),
+  item.display({ id: 'amount', header: 'จำนวนเงิน', meta: number, cell: ({ row: { original } }) => <>{satang(original.amountSatang)}{original.topic === 'below_cost' && <Under>ต่ำกว่าทุน</Under>}{isNotCompared(original) && <Under>เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่ เท่าไร</Under>}</> }),
 ])

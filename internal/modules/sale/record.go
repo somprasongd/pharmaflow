@@ -171,9 +171,9 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	if err != nil {
 		return Recorded{}, err
 	}
-	asks, over := said(b, costs), ofSetPrices(b)
+	asks, over, made := said(b), ofSetPrices(b), sums{}
 	if isMoment && !soldAt.After(now.Add(fastClock)) {
-		more, err := lookAgain(ctx, tx, id, at, b, units, others, costs)
+		more, err := lookAgain(ctx, tx, id, at, b, units, others)
 		if err != nil {
 			return Recorded{}, err
 		}
@@ -185,23 +185,27 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 			}
 			asks = append(asks, of...)
 		}
-		made := saledb.AddPricedParams{Sale: bill, Lines: make([]int64, len(more.sums.lines)), Totals: more.sums.totals, Discounts: more.sums.shares, IsWhole: more.sums.isWhole}
+		priced := saledb.AddPricedParams{Sale: bill, Lines: make([]int64, len(more.sums.lines)), Totals: more.sums.totals, Discounts: more.sums.shares, IsWhole: more.sums.isWhole}
 		for i, line := range more.sums.lines {
-			made.Lines[i] = ids[line]
+			priced.Lines[i] = ids[line]
 		}
-		if err := q.AddPriced(ctx, made); err != nil {
+		if err := q.AddPriced(ctx, priced); err != nil {
 			return Recorded{}, err
 		}
-		over = more.given
+		over, made = more.given, more.sums
 	}
-	review := saledb.AddReviewsParams{Sale: bill, Topic: string(saleapi.Discount)}
-	for _, g := range over {
-		by := amount(g.by)
-		if slices.Contains(others, by) {
-			by = 0 // not whom the bill means
+	review := saledb.AddReviewsParams{Sale: bill}
+	list := func(topic saleapi.OwnerListTopic, all []given) {
+		for _, g := range all {
+			by := amount(g.by)
+			if slices.Contains(others, by) {
+				by = 0 // not whom the bill means
+			}
+			review.Topics, review.Lines, review.Staff, review.Amounts = append(review.Topics, string(topic)), append(review.Lines, ids[g.line]), append(review.Staff, by), append(review.Amounts, amount(g.satang))
 		}
-		review.Lines, review.Staff, review.Amounts = append(review.Lines, ids[g.line]), append(review.Staff, by), append(review.Amounts, amount(g.satang))
 	}
+	list(saleapi.Discount, over)
+	list(saleapi.BelowCost, ofCosts(b, costs, made))
 	if err := q.AddReviews(ctx, review); err != nil {
 		return Recorded{}, err
 	}

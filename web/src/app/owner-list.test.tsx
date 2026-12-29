@@ -11,7 +11,7 @@ import { Program } from './program'
 // The whole program with a server that is made up, as is everybody and everything in it.
 const no = (id: number) => `RX-2569-12-A-${`${id}`.padStart(6, '0')}`
 const item = (id: number, more: Partial<OwnerListItem> = {}): OwnerListItem => ({ topic: 'discount', billId: id, no: no(id), soldAt: '2026-12-28T03:00:00Z', receivedAt: '2026-12-28T03:01:00Z', deviceId: 1, deviceName: 'เครื่องสมมติ', line: null, staffId: 2, staffName: 'สมมติ สอง', isUnproven: false, sellerId: 2, sellerName: 'สมมติ สอง', amountSatang: 1500, ...more })
-const person = (id: number | null, more: Partial<OwnerListPerson> = {}): OwnerListPerson => ({ staffId: id, staffName: id && ['', 'สมมติ หนึ่ง', 'สมมติ สอง'][id] || null, isUnproven: false, billCount: 1, amountSatang: 1500, isAmountPartial: false, ...more })
+const person = (id: number | null, more: Partial<OwnerListPerson> = {}): OwnerListPerson => ({ topic: 'discount', staffId: id, staffName: id && ['', 'สมมติ หนึ่ง', 'สมมติ สอง'][id] || null, isUnproven: false, billCount: 1, amountSatang: 1500, isAmountPartial: false, ...more })
 const days = { from: '2026-12-23', to: '2026-12-29' }
 const claim = 'คนขายใส่ชื่อนี้ ยังไม่มีการยืนยัน'
 const part = 'รายชื่ออาจไม่ครบ มีเฉพาะคนในรายการที่โหลดแล้ว'
@@ -107,7 +107,7 @@ test('BIL-01/S224 BIL-01/S226 the bill opens above the list without a way to ret
   list = (params) => (!params.has('page') ? { items: [item(3), item(2)], people, ...days, next: '9.2' } : isDown ? 503 : { items: [item(2), item(1)], people, ...days })
   await open('/sale/owner-list?staffId=2')
   await push('ดูเพิ่ม')
-  expect([asked.at(-1), rows().length, main().includes('ที่เห็นอาจไม่ครบ')]).toEqual([`${week}&staffId=2&page=9.2&to=${days.to}`, 2, true])
+  expect([asked.at(-1), rows().length, main().includes('ที่เห็นอาจไม่ครบ')]).toEqual([`${week}&staffId=2&topic=discount&page=9.2&to=${days.to}`, 2, true])
   isDown = false
   const focus = vi.spyOn(HTMLElement.prototype, 'focus')
   await push('ลองใหม่')
@@ -130,9 +130,9 @@ test('BIL-01/S225 days and people go to the server and stand in the address, and
   expect([names('คนลดหรือแก้ราคา'), names('คนขาย'), main().includes(part)]).toEqual([['ทุกคน', 'สมมติ หนึ่ง'], ['ทุกคน', 'สมมติ สอง'], true])
   await pick('คนลดหรือแก้ราคา', '1')
   await pick('คนขาย', '2')
-  expect([asked.at(-1), location.search]).toEqual([`${week}&staffId=1&sellerId=2`, '?staffId=1&sellerId=2'])
+  expect([asked.at(-1), location.search]).toEqual([`${week}&staffId=1&sellerId=2&topic=discount`, '?staffId=1&sellerId=2'])
   await pick('ถึงวันที่', '2026-12-10')
-  expect([asked.at(-1), location.search, main().includes('7 วันล่าสุด')]).toEqual(['from=2026-12-04&to=2026-12-10&staffId=1&sellerId=2', '?to=2026-12-10&staffId=1&sellerId=2', false])
+  expect([asked.at(-1), location.search, main().includes('7 วันล่าสุด')]).toEqual(['from=2026-12-04&to=2026-12-10&staffId=1&sellerId=2&topic=discount', '?to=2026-12-10&staffId=1&sellerId=2', false])
   list = () => 422
   await pick('ตั้งแต่วันที่', '2025-01-01')
   expect(control('ตั้งแต่วันที่').getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent)).toContain('ช่วงวันสมมติว่ายาวไป')
@@ -161,6 +161,26 @@ test('BIL-01/S227 loading, nothing, no server and a refusal are told apart, and 
     await pick('ถึงวันที่', is ? '2026-12-11' : '2026-12-10')
     expect([main().includes(said), main().includes('จึงไม่ทราบว่ามีรายการหรือไม่'), main().includes('ต่อเน็ตของร้าน'), main().includes('ไม่มีรายการ')]).toEqual([true, true, isOffline, false])
   }
+})
+
+test('BIL-01/S234 what was sold below its cost says how much of which line, and who sold it is nobody who gave a discount', async () => {
+  rights = ['view-sales-report', 'view-cost']
+  const below = { topic: 'below_cost' as const, staffId: 1, staffName: 'สมมติ หนึ่ง', amountSatang: 7654321 }
+  list = () => ({ items: [item(1, { ...below, sellerId: 1, sellerName: 'สมมติ หนึ่ง', line: 3 }), item(1)], people: [person(2), person(1, below), person(null, { ...below, staffId: null, staffName: null, amountSatang: null, isAmountPartial: true })], ...days })
+  await open()
+  expect(rows()).toEqual([[`${no(1)}ขายต่ำกว่าทุน รายการที่ 3`, '28 ธ.ค. 2569 10:00', '–', 'สมมติ หนึ่ง', '76,543.21ต่ำกว่าทุน'], [`${no(1)}ส่วนลดท้ายบิล`, '28 ธ.ค. 2569 10:00', 'สมมติ สอง', 'สมมติ สอง', '15.00']])
+  expect([rowsOf('ยอดรวมต่อคน'), rowsOf('ขายต่ำกว่าทุนต่อคนขาย')]).toEqual([[['สมมติ สอง', '1', '15.00']], [['สมมติ หนึ่ง', '1', '76,543.21'], ['ไม่ทราบว่าใคร', '1', 'ไม่ทราบมีข้อที่ไม่ทราบจำนวนเงิน']]])
+  expect([[...control('คนลดหรือแก้ราคา').querySelectorAll('option')].map((each) => each.textContent), main().includes('นับบิลที่ขายหรือมาถึงเซิร์ฟเวอร์ในวันนั้น')]).toEqual([['ทุกคน', 'สมมติ สอง'], true])
+  list = () => ({ items: [item(1)], people: [person(1, below), person(null, { ...below, staffId: null })], ...days, next: '9.2' })
+  await pick('คนลดหรือแก้ราคา', '2')
+  expect([asked.at(-1), rowsOf('ขายต่ำกว่าทุนต่อคนขาย').length, main().includes('ไม่เปลี่ยนตามคนที่กรอง'), main().includes('ยอดนี้มีเฉพาะบิลที่คุณขาย'), main().includes(part)]).toEqual([`${week}&staffId=2&topic=discount`, 2, true, true, false])
+})
+
+test.each([[true, ['view-sales-report', 'view-cost']], [false, ['view-sales-report', 'refund']]])('BIL-01/S234 that a cost nobody knows was not compared is told also when there is nothing, and only to who may see costs: %s', async (isTold, its) => {
+  rights = its
+  list = () => ({ items: [], people: [], ...days })
+  await open()
+  expect([main().includes('ไม่มีรายการในช่วงวันที่ที่กำลังดู'), main().includes('ของที่ไม่ทราบทุนแม้บางส่วนไม่ได้ตรวจ'), main().includes('ทุน')]).toEqual([true, isTold, isTold])
 })
 
 test('BIL-01/S228 once the right is gone neither the list nor the sums stay', async () => {

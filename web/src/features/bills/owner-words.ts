@@ -11,7 +11,7 @@ export const giverOf = ({ staffId, staffName }: Pick<OwnerListPerson, 'staffId' 
 export const claimed = 'คนขายใส่ชื่อนี้ ยังไม่มีการยืนยัน'
 
 /** The server may know more topics than this page, and none is left out. */
-export const whatOf = ({ topic, line }: OwnerListItem) => ((topic as string) !== 'discount' ? 'เรื่องที่หน้านี้ยังไม่มีคำอธิบาย' : line === null ? 'ส่วนลดท้ายบิล' : `ราคาของรายการที่ ${line}`)
+export const whatOf = ({ topic, line }: OwnerListItem) => (topic === 'below_cost' ? `ขายต่ำกว่าทุน รายการที่ ${line}` : (topic as string) !== 'discount' ? 'เรื่องที่หน้านี้ยังไม่มีคำอธิบาย' : line === null ? 'ส่วนลดท้ายบิล' : `ราคาของรายการที่ ${line}`)
 /** Nobody could compare the price that somebody set, so it may be higher than the normal one, or the same. */
 export const isNotCompared = ({ topic, line, amountSatang }: OwnerListItem) => topic === 'discount' && line !== null && amountSatang === null
 /** Only when it is not of the day of the sale, or nobody knows that day. */

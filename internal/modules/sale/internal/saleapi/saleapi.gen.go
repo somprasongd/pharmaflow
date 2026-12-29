@@ -159,14 +159,17 @@ func (e IngredientsKnown) Valid() bool {
 	}
 }
 
-// Defines values for OwnerListItemTopic.
+// Defines values for OwnerListTopic.
 const (
-	Discount OwnerListItemTopic = "discount"
+	BelowCost OwnerListTopic = "below_cost"
+	Discount  OwnerListTopic = "discount"
 )
 
-// Valid indicates whether the value is a known member of the OwnerListItemTopic enum.
-func (e OwnerListItemTopic) Valid() bool {
+// Valid indicates whether the value is a known member of the OwnerListTopic enum.
+func (e OwnerListTopic) Valid() bool {
 	switch e {
+	case BelowCost:
+		return true
 	case Discount:
 		return true
 	default:
@@ -974,7 +977,7 @@ type LotInSet struct {
 
 // OwnerListItem Null is not known. One bill can have several
 type OwnerListItem struct {
-	// AmountSatang How much less than the normal price, as the server made it
+	// AmountSatang Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
 	AmountSatang *int64 `json:"amountSatang"`
 	BillId       int64  `json:"billId"`
 	DeviceId     int64  `json:"deviceId"`
@@ -983,11 +986,11 @@ type OwnerListItem struct {
 	// IsUnproven Somebody else sold it, and nothing proves that the one with staffId gave it
 	IsUnproven bool `json:"isUnproven"`
 
-	// Line Whose price somebody set, from 1. Null: the discount of the whole bill
+	// Line From 1. Of discount: whose price somebody set, and null is the discount of the whole bill
 	Line *int32  `json:"line"`
 	No   *string `json:"no"`
 
-	// ReceivedAt When this server got the bill. It can be days after soldAt, by which the list goes
+	// ReceivedAt When this server got the bill. The list goes by this. It can be days after soldAt
 	ReceivedAt time.Time `json:"receivedAt"`
 
 	// SellerId As the device said
@@ -999,18 +1002,15 @@ type OwnerListItem struct {
 	// SoldAt By the clock of the device
 	SoldAt *time.Time `json:"soldAt"`
 
-	// StaffId Who gave it, as the bill says
+	// StaffId Who gave it, as the bill says. Of below_cost: who sold it
 	StaffId *int64 `json:"staffId"`
 
 	// StaffName Null also when nobody with this number ever had a role in this shop
 	StaffName *string `json:"staffName"`
 
-	// Topic More may come
-	Topic OwnerListItemTopic `json:"topic"`
+	// Topic More may come. discount: a discount or a lower price that nobody approved. below_cost: a line that brought in less than it cost, only for who may see costs
+	Topic OwnerListTopic `json:"topic"`
 }
-
-// OwnerListItemTopic More may come
-type OwnerListItemTopic string
 
 // OwnerListPage defines model for OwnerListPage.
 type OwnerListPage struct {
@@ -1021,7 +1021,7 @@ type OwnerListPage struct {
 	// Next The page after this one. Not there: this was the last. It means nothing by itself
 	Next *string `json:"next,omitempty"`
 
-	// People Everybody with a discount from from to to, on whatever page, the largest amount first. Somebody is there twice when some of it is unproven
+	// People Everybody of each topic from from to to, on whatever page, the largest amount first. Nothing is added up over topics. Somebody is there twice in one when some of it is unproven
 	People []OwnerListPerson `json:"people"`
 
 	// To The last day
@@ -1045,7 +1045,13 @@ type OwnerListPerson struct {
 
 	// StaffName As in OwnerListItem
 	StaffName *string `json:"staffName"`
+
+	// Topic More may come. discount: a discount or a lower price that nobody approved. below_cost: a line that brought in less than it cost, only for who may see costs
+	Topic OwnerListTopic `json:"topic"`
 }
+
+// OwnerListTopic More may come. discount: a discount or a lower price that nobody approved. below_cost: a line that brought in less than it cost, only for who may see costs
+type OwnerListTopic string
 
 // PatientTopic Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. But each one that is for another area means that not all is checked, also beside one that counts, as that one may be for another age or trimester. Whoever reads them compares the age and the trimester with the answer: a warning for another age is here too
 type PatientTopic struct {
@@ -1582,11 +1588,14 @@ type ReturnGoodsParams struct {
 
 // ListForOwnerParams defines parameters for ListForOwner.
 type ListForOwnerParams struct {
-	// From As in listBills
+	// From As in listBills, but a bill is there when it was sold or when it came to the server from from to to
 	From *string `form:"from,omitempty" json:"from,omitempty"`
 
 	// To As in listBills
 	To *string `form:"to,omitempty" json:"to,omitempty"`
+
+	// Topic Only this. people stays as it is
+	Topic *OwnerListTopic `form:"topic,omitempty" json:"topic,omitempty"`
 
 	// StaffId Only what this person did, as the bills say. people stays as it is
 	StaffId *int64 `form:"staffId,omitempty" json:"staffId,omitempty"`
@@ -1594,7 +1603,7 @@ type ListForOwnerParams struct {
 	// SellerId Only of bills that this person sold, whomever they name. people stays as it is
 	SellerId *int64 `form:"sellerId,omitempty" json:"sellerId,omitempty"`
 
-	// Page next of the answer before, with the same staffId and sellerId and with from and to of that answer
+	// Page next of the answer before, with the same topic, staffId and sellerId and with from and to of that answer
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
@@ -1664,7 +1673,7 @@ type ServerInterface interface {
 	// ReturnGoods Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
 	// (POST /api/bills/{id}/returns)
 	ReturnGoods(c fiber.Ctx, id Id, params ReturnGoodsParams) error
-	// ListForOwner What happened in the sales of this shop that the owner may want to look at, the newest bill first
+	// ListForOwner What happened in the sales of this shop that the owner may want to look at, first the bill that came last
 	// (GET /api/owner-list)
 	ListForOwner(c fiber.Ctx, params ListForOwnerParams) error
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
@@ -2010,6 +2019,13 @@ func (siw *ServerInterfaceWrapper) ListForOwner(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", query, &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter to: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "topic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "topic", query, &params.Topic, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter topic: %w", err).Error())
 	}
 
 	// ------------- Optional query parameter "staffId" -------------
@@ -2787,7 +2803,7 @@ type StrictServerInterface interface {
 	// ReturnGoods Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
 	// (POST /api/bills/{id}/returns)
 	ReturnGoods(ctx context.Context, request ReturnGoodsRequestObject) (ReturnGoodsResponseObject, error)
-	// ListForOwner What happened in the sales of this shop that the owner may want to look at, the newest bill first
+	// ListForOwner What happened in the sales of this shop that the owner may want to look at, first the bill that came last
 	// (GET /api/owner-list)
 	ListForOwner(ctx context.Context, request ListForOwnerRequestObject) (ListForOwnerResponseObject, error)
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
