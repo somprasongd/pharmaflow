@@ -32,7 +32,7 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
   const [wrong, setWrong] = useState<Record<string, string>>({})
   const [seen, setSeen] = useState<Names>({ staffId: {}, sellerId: {} })
   /** Every seller there can be is in seen. */
-  const [isWhole, setIsWhole] = useState(false)
+  const [hasSellers, setHasSellers] = useState(false)
   /** The rights with which the server refused. With others it is asked again. */
   const [refused, setRefused] = useState<string>()
   const page = useRef<HTMLDivElement>(null)
@@ -78,9 +78,9 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
           {day('from', 'ตั้งแต่วันที่', 'ไม่เลือก: ดู 7 วัน')}
           {day('to', 'ถึงวันที่', 'ไม่เลือก: ถึงวันนี้')}
           {who('staffId', 'คนลดหรือแก้ราคา')}
-          {who('sellerId', 'คนขาย', isWhole ? undefined : 'รายชื่ออาจไม่ครบ มีเฉพาะคนในรายการที่โหลดแล้ว')}
+          {who('sellerId', 'คนขาย', hasSellers ? undefined : 'รายชื่ออาจไม่ครบ มีเฉพาะคนในรายการที่โหลดแล้ว')}
         </div>
-        <Items asked={asked} rights={rights} onSeen={setSeen} onWhole={setIsWhole} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
+        <Items asked={asked} rights={rights} onSeen={setSeen} onWhole={setHasSellers} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
       </div>
       {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} onQueue={onQueue} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
         focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : page.current?.querySelector('input') ?? null)} />}
