@@ -84,6 +84,20 @@ function lineOf(client: QueryClient) {
   return line
 }
 
+/** For what is held of the pictures that nobody looks at now, so that whoever scrolls back sees them at once. That is some 1,000 of the usual size. */
+const mostHeld = 24 * 1024 * 1024
+/** Lets go of those that came first, until the others are not too much. */
+function letGo(client: QueryClient) {
+  let held = 0
+  const idle = client.getQueryCache().findAll({ queryKey: ['small'], type: 'inactive' }).toSorted((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+  for (const { queryKey, state } of idle) {
+    held += (state.data as Blob | undefined)?.size ?? 0
+    if (held <= mostHeld) continue
+    client.removeQueries({ queryKey, exact: true })
+    client.removeQueries({ queryKey: queryKey.slice(1), exact: true, type: 'inactive' })
+  }
+}
+
 /** Where a picture is, as storedFile says it. It can also look on this device first. */
 type Source = { queryKey: readonly unknown[]; queryFn: (asked: { signal: AbortSignal }) => Promise<Blob> }
 
@@ -113,12 +127,13 @@ function Loaded({ source: { queryKey, queryFn } }: { source: Source }) {
     queryFn: async ({ signal }) => {
       const picture = client.getQueryData<Blob>(queryKey) ?? await lineOf(client)((stop) => queryFn({ signal: stop }), signal)
       client.setQueryData(queryKey, picture)
+      letGo(client)
       return picture
     },
     retry: false,
     networkMode: 'always',
     staleTime: Infinity, // another picture has another number
-    gcTime: Infinity, // until Round is over
+    gcTime: Infinity, // until Round is over, or letGo
   })
   return data && <Picture blob={data} height={108} className="size-full object-contain" />
 }

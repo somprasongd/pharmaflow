@@ -6,6 +6,7 @@ import { act, StrictMode } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import pins from '../../../test/cases/sealed-pin.json'
 import type { KeptBill } from '@/local/bill'
+import { noBuckets, sampleBuckets } from '@/local/bucket-sample'
 import { drugSet, made } from '@/local/drug-sample'
 import { openStore } from '@/local/store'
 import { codeOf, drug, lot, setOf, thing } from '@/samples/sale'
@@ -25,7 +26,7 @@ const rightsOf = (id: number) => (id === 3 ? ['receive-goods'] : ['sell', 'recei
 const person = (id: number) => ({ id, name: names[id], idleSeconds: 600, roles: [{ role: 'assistant', validUntil: null }], rights: rightsOf(id).map((right) => ({ right, validUntil: null })), pinCheck: { salt, value } })
 const general = { ...thing(11, 'Demo Drug B (สมมติ)'), product: { ...drug.product, legalClass: 'general' as const } }
 /** sellsDrugs: with a general drug too, and with what drugs are checked with. session: whom it thinks to be here. as: in whose name each request was done. */
-let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { eventId: string; kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void>; slowPin?: Promise<void>; slowLock?: Promise<void>; noLock?: boolean; posts?: object[]; sellsDrugs?: boolean }
+let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { eventId: string; kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void>; slowPin?: Promise<void>; slowLock?: Promise<void>; noLock?: boolean; posts?: object[]; sellsDrugs?: boolean; hasPicture?: boolean }
 const refuse = (its: string, status = 401, message = 'สมมติ') => ({ status, body: { code: its, message } })
 function answer(path: string, body: unknown): { status: number; body?: unknown } {
   const { session } = server
@@ -38,6 +39,7 @@ function answer(path: string, body: unknown): { status: number; body?: unknown }
   if (path === '/api/shift-events') return { status: 200, body: { results: (body as { events: string[] }).events.map(() => 'ok') } }
   if (server.sellsDrugs && path === '/api/sale-set') return { status: 200, body: { ...setOf([thing(1, 'Demo Alpha (สมมติ)'), drug, general], [lot(1, 1), lot(10, 10), lot(11, 11)]), ...till, serverTime: Date.now(), productCount: 3, lotCount: 3 } }
   if (server.sellsDrugs && path.startsWith('/api/sale-set/drugs')) return { status: 200, body: drugSet({ ...till, data: { ...drugSet().data!, allergyTopics: [], ingredients: [made(1), ...Object.entries(regulated).map(([id, nameEn]) => made(Number(id), { nameEn }))], products: [1, 10, 11].map((id) => ({ id, ingredientsKnown: id === 1 ? 'none' : 'complete', ingredientIds: id === 1 ? [] : [1], area: id === 1 ? null : 'systemic', isChecked: true })) } }) }
+  if (server.hasPicture && path === '/api/sale-set') return { status: 200, body: { ...setOf([{ ...thing(1, 'Demo Alpha (สมมติ)'), pictureId: 70 }], [lot(1, 1)]), ...till, serverTime: Date.now(), productCount: 1, lotCount: 1 } }
   if (path === '/api/sale-set') return { status: 200, body: { ...(server.posts ? setOf([thing(1, 'Demo Alpha (สมมติ)'), drug], [lot(1, 1), lot(10, 10)]) : setOf([thing(1, 'Demo Alpha (สมมติ)')], [lot(1, 1)])), ...till, serverTime: Date.now(), productCount: server.posts ? 2 : 1, lotCount: server.posts ? 2 : 1 } }
   if (path === '/api/bill-series') return { status: 200, body: { ...till, series: 'A', isLast: true } }
   if (path.startsWith('/api/bills?')) { server.bills.push(path); return { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } } }
@@ -124,6 +126,22 @@ test('OFF-01/S265 OFF-01/S247 OFF-01/S249 OFF-01/S251 OFF-01/S252 the second per
   const ofDevice = /^\/api\/(me$|bills\?|shift-events$|bill-series|sale-set|device$|device\/(lock|events)$)/
   expect(server.asked.filter(({ path }) => !ofDevice.test(path))).toEqual([])
   expect([cart(), text().includes('ใครใช้เครื่องนี้'), !!button(`บัญชีของ ${names[2]!}`)]).toEqual(['45.00', false, true])
+})
+const isPicture = (path: unknown) => String(path).startsWith('/api/files/')
+test('OFF-01/S412 whoever unlocked without the server loads no picture, also when it is back', async () => {
+  sampleBuckets()
+  onTestFinished(noBuckets)
+  server.hasPicture = true
+  await offline()
+  expect(server.asked.filter(({ path }) => isPicture(path)).length).toBeGreaterThan(0) // by the first one. The server has none, so it would be asked for again.
+  // Before the program itself holds back what may not go to the server then.
+  const asks = vi.spyOn(globalThis, 'fetch')
+  onTestFinished(() => { asks.mockRestore() })
+  await net(true)
+  await shows(() => expect(server.events).toHaveLength(2))
+  await pass(700_000)
+  await act(settled)
+  expect([asks.mock.calls.filter(([path]) => isPicture(path)).length, !!button(`บัญชีของ ${names[2]!}`)]).toEqual([0, true])
 })
 test.each(['is used', 'is locked'])('BIL-01/S168 the list of bills waits for the PIN with the server, and a bill of the device goes while the screen %s', async (how) => {
   await offline()

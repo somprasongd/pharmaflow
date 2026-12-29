@@ -13,6 +13,7 @@ import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
 import { keepAskingForReturns, keepSendingEvents, keepSendingShifts, sendLast } from '@/local/event-send'
 import { keepForgetting } from '@/local/forget'
+import { keepPictures } from '@/local/picture-pull'
 import { openStore } from '@/local/store'
 import { unlockStore } from '@/local/unlock-store'
 import { keepUnlockData, newPin, unlockedOnline } from '@/local/unlock-sync'
@@ -109,6 +110,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   /** Clears what this browser keeps to sell with once it is not that device any more. */
   const forgetting = useRef<ReturnType<typeof keepForgetting>>(undefined)
   useEffect(() => { const its = forgetting.current = keepForgetting(); return its.stop }, [])
+  const pictures = useRef<ReturnType<typeof keepPictures>>(undefined)
+  useEffect(() => { const its = pictures.current = keepPictures(); return its.stop }, [])
 
   /** needed: without an answer, cover the screen. */
   const ask = useCallback(async (needed: boolean) => {
@@ -326,6 +329,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   const seller = state.at === 'open' && state.me.rights.includes('sell') ? state.me : undefined
   const [shopId, code] = [seller?.shopId, seller?.deviceCode]
   useEffect(() => (shopId !== undefined && code !== undefined ? keepReady({ shopId, code }) : undefined), [shopId, code])
+  const maySell = isOpen && !!seller
+  useEffect(() => (maySell ? pictures.current?.whileOpen() : undefined), [maySell])
 
   const [{ at }, isAway] = [state, !!state.isAway]
   const wasOff = useRef(false)
