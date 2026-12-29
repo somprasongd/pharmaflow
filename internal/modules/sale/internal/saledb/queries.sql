@@ -70,7 +70,8 @@ select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq
   (select max(b.sold_at) from sale.sale b where b.shop_id = s.shop_id and b.device_id = sqlc.arg(device) and b.sold_at > s.sold_at
     and (select t.series from sale.sale_sent t where t.shop_id = b.shop_id and t.event_id = b.event_id and t.device_id = b.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1) <> sqlc.narg(series)::text
     and not exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why = 'sold_at_wrong'))::timestamptz as sold_in_other,
-  exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = sqlc.arg(device) and coalesce(t.series, '') = coalesce(sqlc.narg(series)::text, '') and t.device_seq = sqlc.narg(seq)::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
+  (exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = sqlc.arg(device) and coalesce(t.series, '') = coalesce(sqlc.narg(series)::text, '') and t.device_seq = sqlc.narg(seq)::bigint and t.event_id is distinct from s.event_id)
+    or exists (select from sale.sale_return r where r.shop_id = s.shop_id and r.device_id = sqlc.arg(device) and r.series = sqlc.narg(series)::text and r.device_seq = sqlc.narg(seq)::bigint))::boolean as is_seq_used,
   (select g.created_at from sale.bill_series g where g.shop_id = s.shop_id and g.device_id = sqlc.arg(device) and g.name = sqlc.narg(series)::text)::timestamptz as series_given,
   (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
 from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale);
@@ -87,12 +88,14 @@ select coalesce((select t.device_seq from sale.sale_sent t join sale.sale b on b
 select sqlc.arg(until)::bigint - sqlc.arg(after)::bigint - 1 > (select count(distinct x.n) from (
   select t.device_seq as n from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.series = sqlc.arg(series)::text and t.device_seq > sqlc.arg(after)::bigint and t.device_seq < sqlc.arg(until)::bigint
   union all select e.device_seq from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = sqlc.arg(device) and e.why is null and e.series = sqlc.arg(series)::text and e.device_seq > sqlc.arg(after)::bigint and e.device_seq < sqlc.arg(until)::bigint
+  union all select r.device_seq from sale.sale_return r where r.shop_id = sqlc.arg(shop)::bigint and r.device_id = sqlc.arg(device) and r.series = sqlc.arg(series)::text and r.device_seq > sqlc.arg(after)::bigint and r.device_seq < sqlc.arg(until)::bigint
   union all select unnest(sqlc.arg(others)::bigint[])) x) as is_so;
 
 -- name: IsNumberGood :one
 -- After LockDevice. Whether this is the last series that the device got, and no other thing of it has this number.
 select (coalesce((select g.name from sale.bill_series g where g.shop_id = sqlc.arg(shop)::bigint and g.device_id = sqlc.arg(device) order by g.id desc limit 1) = sqlc.arg(series)::text, false)
-  and not exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.series = sqlc.arg(series)::text and t.device_seq = sqlc.arg(seq)::bigint and t.event_id is distinct from sqlc.arg(event)))::boolean as is_so;
+  and not exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.series = sqlc.arg(series)::text and t.device_seq = sqlc.arg(seq)::bigint and t.event_id is distinct from sqlc.arg(event))
+  and not exists (select from sale.sale_return r where r.shop_id = sqlc.arg(shop)::bigint and r.device_id = sqlc.arg(device) and r.series = sqlc.arg(series)::text and r.device_seq = sqlc.arg(seq)::bigint))::boolean as is_so;
 
 -- name: CountKept :one
 -- What the server holds of a device for people to look at, apart from its bills and what they closed. Not what came with a bill that is recorded:
@@ -123,7 +126,7 @@ used as (
   select n, is_before from given
   union all select greatest(nullif(b.n, '')::integer, 1), false from (
     select substring(s.bill_no from '^RX-[0-9]{4}-[0-9]{2}-' || sqlc.arg(code)::text || '([0-9]{0,4})-') as n from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.device_id = sqlc.arg(device)
-    union all select substring(t.series from '^' || sqlc.arg(code)::text || '([0-9]{0,4})$') from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device)) b
+    union all select substring(t.series from '^' || sqlc.arg(code)::text || '([0-9]{0,4})$') from (select r.shop_id, r.device_id, r.series from sale.sale_sent r union all select r.shop_id, r.device_id, r.series from sale.sale_return r) t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device)) b
   where b.n is not null and greatest(nullif(b.n, '')::integer, 1) <= (select n from far))
 select (exists (select from used where n = sqlc.arg(held)::integer) or sqlc.arg(held)::integer > (select n from far))::boolean as is_used,
   (select 1 + greatest(max(n), max(n) filter (where is_before) + 10) from used)::integer as next,
@@ -281,8 +284,8 @@ select r.id, r.sale_id, r.return_no, r.content_hash, r.amount, r.created_at from
 
 -- name: AddReturn :one
 -- n: one more than BillReturns gave after LockReturns, before the lines were read. No row: this shop has a return of another bill with this event.
-insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void)
-select s.id, sqlc.arg(n)::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || sqlc.arg(n)::bigint, sqlc.arg(event), sqlc.arg(content_hash), sqlc.arg(reason), sqlc.arg(amount), sqlc.arg(is_void)
+insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void, series, device_seq)
+select s.id, sqlc.arg(n)::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || sqlc.arg(n)::bigint, sqlc.arg(event), sqlc.arg(content_hash), sqlc.arg(reason), sqlc.arg(amount), sqlc.arg(is_void), sqlc.narg(series), sqlc.narg(seq)::bigint
 from sale.sale s
 where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale)
 on conflict (shop_id, event_id) do nothing returning id, return_no, created_at;
@@ -399,6 +402,7 @@ group by x.place;
 -- unread too, though it has a bill: one that came again as something else, from whatever device, that is of another device, or whose payments or rounding cannot be right. is_elsewhere: nothing closed the shift
 -- by these numbers, and the device got another series since, or something came since its opening (begins) that these numbers do not cover. So they do not prove that nothing is missing.
 -- offset 0 here and in BillsOfShifts: search for each shift, and do not read every bill of the shop. others: those that something else than sale used, each with the place of its shift in the lists. They bring no cash, so one that nobody could read is as good as any.
+-- A return is a thing by its own number, never by its event: whoever asks for it chooses that, and it may be the one of a bill or of a close.
 with x as materialized (select i as at, (sqlc.arg(devices)::bigint[])[i] as device, (sqlc.arg(series)::text[])[i] as series, (sqlc.arg(seqs)::bigint[])[i] as seq, coalesce(nullif((sqlc.arg(untils)::bigint[])[i], 0), 9007199254740991) as until, (sqlc.arg(untils)::bigint[])[i] = 0 as is_open, (sqlc.arg(begins)::bigint[])[i] as begin
   from generate_subscripts(sqlc.arg(devices)::bigint[], 1) i),
 used as (
@@ -408,7 +412,8 @@ used as (
         or exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why in ('paid_other', 'payment_wrong', 'rounding_wrong', 'change_other')) and sale.cash_of(b.shop_id, b.id) is not null
       from sale.sale b where b.shop_id = t.shop_id and b.event_id = t.event_id), t.why is not null) then coalesce(t.event_id::text, t.id::text) end as unread
     from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = x.device and coalesce(t.series, '') = x.series and t.device_seq between x.seq and x.until
-    union all select e.device_seq, e.event_id::text, null from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = x.device and coalesce(e.series, '') = x.series and e.why is null and e.device_seq between x.seq and x.until offset 0) t
+    union all select e.device_seq, e.event_id::text, null from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = x.device and coalesce(e.series, '') = x.series and e.why is null and e.device_seq between x.seq and x.until
+    union all select r.device_seq, 'return ' || r.id, null from sale.sale_return r where r.shop_id = sqlc.arg(shop)::bigint and r.device_id = x.device and r.series = x.series and r.device_seq between x.seq and x.until offset 0) t
   union all select x.at, k.n, k.thing, k.unread from x join (
     select e.device_id, e.event_id::text as thing, 'e' || e.id as unread, coalesce(e.device_seq, substring(encode(e.content, 'escape') from '"seq"\s*:\s*([0-9]{1,16})(?![0-9])')::bigint) as n,
       coalesce(e.series, substring(encode(e.content, 'escape') from '"series"\s*:\s*"([0-9A-Za-z]{1,20})"'), '') as series
@@ -422,7 +427,9 @@ select ((case when x.is_open then max(n.n) else x.until end) - x.seq + 1 - count
     or exists (select from sale.shift_event o join sale.sale_sent t on t.shop_id = o.shop_id and t.device_id = o.device_id and t.created_at >= least(o.happened_at, o.created_at) where o.shop_id = sqlc.arg(shop)::bigint and o.id = x.begin
       and (t.device_seq is null or coalesce(t.series, '') <> x.series and not exists (select from sale.bill_series g where g.shop_id = t.shop_id and g.device_id = t.device_id and g.name = t.series)))
     or exists (select from sale.shift_event o join sale.shift_event e on e.shop_id = o.shop_id and e.device_id = o.device_id and e.created_at >= least(o.happened_at, o.created_at) where o.shop_id = sqlc.arg(shop)::bigint and o.id = x.begin
-      and (e.device_seq is null or coalesce(e.series, '') <> x.series and not exists (select from sale.bill_series g where g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series)))))::boolean as is_elsewhere
+      and (e.device_seq is null or coalesce(e.series, '') <> x.series and not exists (select from sale.bill_series g where g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series)))
+    or exists (select from sale.shift_event o join sale.sale_return r on r.shop_id = o.shop_id and r.device_id = o.device_id and r.created_at >= least(o.happened_at, o.created_at) where o.shop_id = sqlc.arg(shop)::bigint and o.id = x.begin
+      and r.series <> x.series and not exists (select from sale.bill_series g where g.shop_id = r.shop_id and g.device_id = r.device_id and g.name = r.series))))::boolean as is_elsewhere
 from x join numbers n on n.at = x.at group by x.at, x.seq, x.until, x.is_open, x.device, x.series, x.begin order by x.at;
 
 -- name: BillsOutside :one
@@ -430,3 +437,24 @@ from x join numbers n on n.at = x.at group by x.at, x.seq, x.until, x.is_open, x
 select count(*) as bills, count(*) filter (where o.satang is null) as unknown, coalesce(sum(o.satang), 0)::bigint as cash from (
   select sale.cash_of(v.shop_id, v.sale_id) as satang from sale.bill_in_shift v
   where v.shop_id = sqlc.arg(shop)::bigint and v.listed_at >= sqlc.arg(since)::timestamptz and v.listed_at < sqlc.arg(until)::timestamptz and (sqlc.narg(device)::bigint is null or v.device_id = sqlc.narg(device)::bigint) and v.opened is null) o;
+
+-- name: ReturnsOfShifts :many
+-- As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_before: that count came after it.
+with x as materialized (
+  select (sqlc.arg(places)::bigint[])[i] as place, o.id, o.device_id, o.series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at,
+    coalesce((select min(n.device_seq) from sale.shift_event n where n.shop_id = o.shop_id and n.device_id = o.device_id and n.series is not distinct from o.series and n.kind = 'open' and n.why is null and n.device_seq > o.device_seq), 9007199254740992) as next_seq
+  from generate_subscripts(sqlc.arg(openings)::bigint[], 1) i join sale.shift_event o on o.shop_id = sqlc.arg(shop)::bigint and o.id = (sqlc.arg(openings)::bigint[])[i]
+    left join sale.shift_event c on c.shop_id = o.shop_id and c.id = (sqlc.arg(counts)::bigint[])[i])
+select x.place::bigint as place, v.return_id, v.is_by_time::boolean as is_by_time, v.is_given::boolean as is_given, coalesce(case when v.is_by_time then v.created_at < x.count_at else v.device_seq < x.count_seq end, false)::boolean as is_before, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+from x cross join lateral (
+  select a.* from sale.return_in_shift a where a.shop_id = sqlc.arg(shop)::bigint and a.device_id = x.device_id and a.device_seq > x.seq and a.device_seq < x.next_seq and not a.is_by_time
+  union all select a.* from sale.return_in_shift a where a.shop_id = sqlc.arg(shop)::bigint and a.device_id = x.device_id and a.device_seq is not null and a.series <> coalesce(x.series, '') and a.created_at >= x.at and a.is_by_time offset 0) v
+  left join sale.sale_return_payment p on p.shop_id = sqlc.arg(shop)::bigint and p.return_id = v.return_id
+where v.opened = x.id order by v.return_id, p.id;
+
+-- name: ReturnsOutside :many
+-- Returns of these days that are in no shift, in rows as of ReturnsOfShifts.
+select v.return_id, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+from sale.return_in_shift v left join sale.sale_return_payment p on p.shop_id = v.shop_id and p.return_id = v.return_id
+where v.shop_id = sqlc.arg(shop)::bigint and v.created_at >= sqlc.arg(since)::timestamptz and v.created_at < sqlc.arg(until)::timestamptz and (sqlc.narg(device)::bigint is null or v.device_id = sqlc.narg(device)::bigint) and v.opened is null
+order by v.return_id, p.id;

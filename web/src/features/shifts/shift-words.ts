@@ -1,4 +1,4 @@
-import type { Shift, ShiftAck, ShiftEvent, ShiftUnsure } from '@/api/api.gen.schemas'
+import type { BillPayMethod, Shift, ShiftAck, ShiftEvent, ShiftReturns, ShiftUnsure } from '@/api/api.gen.schemas'
 import { formatDateTime, isReady } from '@/ui/dates'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
@@ -10,6 +10,10 @@ export const count = (n: number) => n.toLocaleString('en-US')
 export const personOf = (id: number | null, name: string | null) => called(name) || (id === null ? UNKNOWN : `${UNKNOWN}ชื่อ (เลข ${id})`)
 /** Two devices may have one name when one of them was revoked. */
 export const deviceOf = ({ deviceName, deviceCode }: Pick<Shift, 'deviceName' | 'deviceCode'>) => `${called(deviceName) || `${UNKNOWN}ชื่อเครื่อง`} (${deviceCode})`
+
+const backBy: Record<BillPayMethod, string> = { cash: 'เงินสด', promptpay: 'พร้อมเพย์', transfer: 'โอน', card: 'บัตร', other: 'อื่น ๆ' }
+/** What customers got back, each way by itself, as only cash is of the drawer. */
+export const returnedWords = ({ count: n, paid }: ShiftReturns) => `${paid.map(({ method, amountSatang }) => `${backBy[method] ?? `วิธี${UNKNOWN}`} ${satang(amountSatang)}`).join(' · ') || 'ไม่มีเงินคืน'} (${count(n)} ใบคืน)`
 
 type Words = [what: string, next: string]
 const askThem = 'ถามคนที่ใช้เครื่องนั้นตามเวลาที่บันทึก'
@@ -38,12 +42,12 @@ const looks: Record<string, Words> = {
 }
 /** Why the sums may still change. The others are those of looks, without a count. */
 const unsure: Record<string, (n: number) => Words> = {
-  missing: (n) => [`รายการจากเครื่องยังมาไม่ครบ ขาด ${count(n)} รายการ อาจเป็นบิลที่ยังไม่ส่ง`, waitForIt],
+  missing: (n) => [`รายการจากเครื่องยังมาไม่ครบ ขาด ${count(n)} รายการ อาจเป็นบิลหรือใบคืนที่ยังไม่ส่ง`, waitForIt],
   unread: (n) => [`มาถึงแล้ว ${count(n)} รายการ แต่อ่านไม่ได้ ซ้ำแต่เนื้อหาไม่ตรงกัน หรือเงินที่รับไม่ตรงกับยอดบิล`, `ดูคิวตรวจบิล ถ้าไม่มีในนั้นให้${tellHelp}`],
   clash: (n) => [`เครื่องใช้ลำดับเดียวกันกับหลายรายการ ${count(n)} ลำดับ`, tellHelp],
   series_not_given: (n) => [`${count(n)} รายการใช้ชุดเลขที่เซิร์ฟเวอร์ไม่เคยให้เครื่องนี้ อาจเป็นเพราะกู้คืนข้อมูล`, tellHelp],
   cash_unknown: (n) => [`${count(n)} รายการบอกไม่ได้ว่าเป็นเงินสดเท่าไร จึงยังไม่รวมในยอด`, 'เทียบกับใบเสร็จและเงินที่รับไว้จริง'],
-  by_time: (n) => n > 0 ? [`บิล ${count(n)} ใบรู้ว่าอยู่รอบนี้จากนาฬิกาของเครื่องเท่านั้น`, 'ดูว่านาฬิกาของเครื่องนั้นตรงหรือไม่']
+  by_time: (n) => n > 0 ? [`บิลหรือใบคืน ${count(n)} ใบรู้ว่าอยู่รอบนี้จากเวลาเท่านั้น`, 'ดูว่านาฬิกาของเครื่องนั้นตรงหรือไม่']
     : ['เครื่องเปลี่ยนชุดเลข หรือส่งของที่ไม่บอกลำดับ จึงบอกไม่ได้ว่าอะไรอยู่ในรอบนี้บ้าง', compare],
 }
 const kept: Record<string, string> = { unreadable: 'อ่านไม่ได้', other_content: 'ซ้ำกับรายการเดิมแต่เนื้อหาไม่ตรงกัน' }

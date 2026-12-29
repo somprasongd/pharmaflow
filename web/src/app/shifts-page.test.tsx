@@ -230,6 +230,22 @@ test('PAY-03/S109 what is in no shift is told apart from the shifts, and what no
   expect(main()).not.toContain('ไม่อยู่ในรอบใด')
 })
 
+test('PAY-03/S142 what customers got back is told apart from the sales, and what is in no shift too', async () => {
+  me.rights = ['view-expected-cash']
+  const its = shift(1, { cash: cash({ returns: { count: 1234, paid: [{ method: 'cash', amountSatang: 12500 }, { method: 'transfer', amountSatang: 700 }] } }) })
+  list = () => of([its], { outside: { billCount: 0, unknownCount: 0, cashSatang: 0, returns: { count: 2, paid: [] } } })
+  one = () => ({ shift: its, events: [] })
+  await open()
+  expect([main().includes('มีใบคืนที่ไม่อยู่ในรอบใด 2 ใบ'), main().includes('ไม่มีเงินคืน (2 ใบคืน)'), main().includes('มีบิลที่ไม่อยู่ในรอบใด')]).toEqual([true, true, false])
+  await openRow(0)
+  expect(dialog()).toContain('เงินสดจากบิล520.00 (3 ใบ)คืนให้ลูกค้าเงินสด 125.00 · โอน 7.00 (1,234 ใบคืน)เงินเข้า')
+  one = () => ({ shift: shift(2, { cash: cash() }), events: [] })
+  list = () => of([shift(2, { cash: cash() })])
+  await click(control('เฉพาะที่ยังไม่ปิด'))
+  await settle()
+  expect(main()).not.toContain('ใบคืน')
+})
+
 test('PAY-03/S110 one shift tells all that happened in the order of the server, and closing it goes back to its row', async () => {
   me.rights = ['view-expected-cash']
   one = (id) => ({ shift: shift(id, { cash: cash() }), events: [

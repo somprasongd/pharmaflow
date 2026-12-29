@@ -644,6 +644,12 @@ type BillReturnRequest struct {
 
 	// Reason Up to 200 characters. It may say something about health, so no answer has it
 	Reason string `json:"reason"`
+
+	// Seq The number in order in series. No other bill, event or return of the device may have it
+	Seq *int64 `json:"seq,omitempty"`
+
+	// Series With seq, the place of the return among the bills and shift events of this device, as in sendBill. So its cash goes out of the shift that was open there. Without both of them it is in no shift, and the page of shifts says so
+	Series *string `json:"series,omitempty"`
 }
 
 // BillReturnable defines model for BillReturnable.
@@ -1208,9 +1214,12 @@ type ShiftCash struct {
 	// IsFloatFromCount true: somebody counted later, so what was missing before that does not show
 	IsFloatFromCount bool `json:"isFloatFromCount"`
 
-	// NetSatang The cash of the bills and what went in and out
+	// NetSatang The cash of the bills and what went in and out, less the cash of returns
 	NetSatang *int64 `json:"netSatang"`
 	OutSatang int64  `json:"outSatang"`
+
+	// Returns What customers got back at this device, whichever shift sold the goods. billsSatang and cashSatang do not go down by it. Not there: nothing came back, or billCount is null and nobody can tell
+	Returns *ShiftReturns `json:"returns,omitempty"`
 
 	// ShownCashSatang As netSatang
 	ShownCashSatang *int64 `json:"shownCashSatang"`
@@ -1280,12 +1289,15 @@ type ShiftKept struct {
 	Why string `json:"why"`
 }
 
-// ShiftOutside Bills of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell. Not there: this person may not see it, or this is not the first page
+// ShiftOutside Bills and returns of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell, or a return has no seq. Not there: this person may not see it, or this is not the first page
 type ShiftOutside struct {
 	BillCount int64 `json:"billCount"`
 
 	// CashSatang Of the others
 	CashSatang int64 `json:"cashSatang"`
+
+	// Returns What customers got back at this device, whichever shift sold the goods. billsSatang and cashSatang do not go down by it. Not there: nothing came back, or billCount is null and nobody can tell
+	Returns *ShiftReturns `json:"returns,omitempty"`
 
 	// UnknownCount Those that nobody can tell the cash of
 	UnknownCount int64 `json:"unknownCount"`
@@ -1301,7 +1313,7 @@ type ShiftPage struct {
 	// Next The page after this one. Not there: this was the last
 	Next *string `json:"next,omitempty"`
 
-	// Outside Bills of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell. Not there: this person may not see it, or this is not the first page
+	// Outside Bills and returns of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell, or a return has no seq. Not there: this person may not see it, or this is not the first page
 	Outside *ShiftOutside `json:"outside,omitempty"`
 	Shifts  []Shift       `json:"shifts"`
 	To      string        `json:"to"`
@@ -1311,6 +1323,20 @@ type ShiftPage struct {
 type ShiftPiece struct {
 	Qty         int64 `json:"qty"`
 	ValueSatang int64 `json:"valueSatang"`
+}
+
+// ShiftReturnPaid defines model for ShiftReturnPaid.
+type ShiftReturnPaid struct {
+	AmountSatang int64         `json:"amountSatang"`
+	Method       BillPayMethod `json:"method"`
+}
+
+// ShiftReturns What customers got back at this device, whichever shift sold the goods. billsSatang and cashSatang do not go down by it. Not there: nothing came back, or billCount is null and nobody can tell
+type ShiftReturns struct {
+	Count int64 `json:"count"`
+
+	// Paid Each way that money went back once. Empty: there was none to give back. Only cash changes netSatang
+	Paid []ShiftReturnPaid `json:"paid"`
 }
 
 // ShiftShown What the device showed to whoever closed the shift, which the server did not check. Not there for close: this person may not see it (view-expected-cash). Null: the device did not say
@@ -1329,11 +1355,11 @@ type ShiftShown struct {
 type ShiftUnsure struct {
 	Count int64 `json:"count"`
 
-	// Why missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+	// Why missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only the time of the server does. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
 	Why ShiftUnsureWhy `json:"why"`
 }
 
-// ShiftUnsureWhy missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+// ShiftUnsureWhy missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only the time of the server does. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
 type ShiftUnsureWhy string
 
 // ShopInSet What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown

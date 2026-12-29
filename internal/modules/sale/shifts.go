@@ -101,6 +101,14 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, seesCash bool, now t
 				return err
 			}
 			out.Outside = &saleapi.ShiftOutside{BillCount: o.Bills, UnknownCount: o.Unknown, CashSatang: o.Cash}
+			back, err := q.ReturnsOutside(ctx, saledb.ReturnsOutsideParams{Shop: who.Shop, Device: p.DeviceId, Since: ask.Since, Until: ask.Until})
+			if err != nil {
+				return err
+			}
+			last := int64(0)
+			for _, b := range back {
+				out.Outside.Returns = give(out.Outside.Returns, &last, b.ReturnID, b.Method, b.Amount)
+			}
 		}
 		kept, err := q.KeptOfShifts(ctx, saledb.KeptOfShiftsParams{Shop: who.Shop, Device: p.DeviceId})
 		for _, k := range kept {

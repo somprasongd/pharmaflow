@@ -285,10 +285,10 @@ func (q *Queries) AddPriced(ctx context.Context, arg AddPricedParams) error {
 }
 
 const addReturn = `-- name: AddReturn :one
-insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void)
-select s.id, $1::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || $1::bigint, $2, $3, $4, $5, $6
+insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void, series, device_seq)
+select s.id, $1::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || $1::bigint, $2, $3, $4, $5, $6, $7, $8::bigint
 from sale.sale s
-where s.shop_id = $7::bigint and s.id = $8
+where s.shop_id = $9::bigint and s.id = $10
 on conflict (shop_id, event_id) do nothing returning id, return_no, created_at
 `
 
@@ -299,6 +299,8 @@ type AddReturnParams struct {
 	Reason      string
 	Amount      int64
 	IsVoid      bool
+	Series      *string
+	Seq         *int64
 	Shop        int64
 	Sale        int64
 }
@@ -318,6 +320,8 @@ func (q *Queries) AddReturn(ctx context.Context, arg AddReturnParams) (AddReturn
 		arg.Reason,
 		arg.Amount,
 		arg.IsVoid,
+		arg.Series,
+		arg.Seq,
 		arg.Shop,
 		arg.Sale,
 	)
@@ -1206,7 +1210,8 @@ func (q *Queries) FindReturn(ctx context.Context, arg FindReturnParams) (FindRet
 
 const isNumberGood = `-- name: IsNumberGood :one
 select (coalesce((select g.name from sale.bill_series g where g.shop_id = $1::bigint and g.device_id = $2 order by g.id desc limit 1) = $3::text, false)
-  and not exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.series = $3::text and t.device_seq = $4::bigint and t.event_id is distinct from $5))::boolean as is_so
+  and not exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.series = $3::text and t.device_seq = $4::bigint and t.event_id is distinct from $5)
+  and not exists (select from sale.sale_return r where r.shop_id = $1::bigint and r.device_id = $2 and r.series = $3::text and r.device_seq = $4::bigint))::boolean as is_so
 `
 
 type IsNumberGoodParams struct {
@@ -1299,6 +1304,7 @@ const lacksNumbers = `-- name: LacksNumbers :one
 select $1::bigint - $2::bigint - 1 > (select count(distinct x.n) from (
   select t.device_seq as n from sale.sale_sent t where t.shop_id = $3::bigint and t.device_id = $4 and t.series = $5::text and t.device_seq > $2::bigint and t.device_seq < $1::bigint
   union all select e.device_seq from sale.shift_event e where e.shop_id = $3::bigint and e.device_id = $4 and e.why is null and e.series = $5::text and e.device_seq > $2::bigint and e.device_seq < $1::bigint
+  union all select r.device_seq from sale.sale_return r where r.shop_id = $3::bigint and r.device_id = $4 and r.series = $5::text and r.device_seq > $2::bigint and r.device_seq < $1::bigint
   union all select unnest($6::bigint[])) x) as is_so
 `
 
@@ -1749,7 +1755,8 @@ used as (
         or exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why in ('paid_other', 'payment_wrong', 'rounding_wrong', 'change_other')) and sale.cash_of(b.shop_id, b.id) is not null
       from sale.sale b where b.shop_id = t.shop_id and b.event_id = t.event_id), t.why is not null) then coalesce(t.event_id::text, t.id::text) end as unread
     from sale.sale_sent t where t.shop_id = $6::bigint and t.device_id = x.device and coalesce(t.series, '') = x.series and t.device_seq between x.seq and x.until
-    union all select e.device_seq, e.event_id::text, null from sale.shift_event e where e.shop_id = $6::bigint and e.device_id = x.device and coalesce(e.series, '') = x.series and e.why is null and e.device_seq between x.seq and x.until offset 0) t
+    union all select e.device_seq, e.event_id::text, null from sale.shift_event e where e.shop_id = $6::bigint and e.device_id = x.device and coalesce(e.series, '') = x.series and e.why is null and e.device_seq between x.seq and x.until
+    union all select r.device_seq, 'return ' || r.id, null from sale.sale_return r where r.shop_id = $6::bigint and r.device_id = x.device and r.series = x.series and r.device_seq between x.seq and x.until offset 0) t
   union all select x.at, k.n, k.thing, k.unread from x join (
     select e.device_id, e.event_id::text as thing, 'e' || e.id as unread, coalesce(e.device_seq, substring(encode(e.content, 'escape') from '"seq"\s*:\s*([0-9]{1,16})(?![0-9])')::bigint) as n,
       coalesce(e.series, substring(encode(e.content, 'escape') from '"series"\s*:\s*"([0-9A-Za-z]{1,20})"'), '') as series
@@ -1763,7 +1770,9 @@ select ((case when x.is_open then max(n.n) else x.until end) - x.seq + 1 - count
     or exists (select from sale.shift_event o join sale.sale_sent t on t.shop_id = o.shop_id and t.device_id = o.device_id and t.created_at >= least(o.happened_at, o.created_at) where o.shop_id = $6::bigint and o.id = x.begin
       and (t.device_seq is null or coalesce(t.series, '') <> x.series and not exists (select from sale.bill_series g where g.shop_id = t.shop_id and g.device_id = t.device_id and g.name = t.series)))
     or exists (select from sale.shift_event o join sale.shift_event e on e.shop_id = o.shop_id and e.device_id = o.device_id and e.created_at >= least(o.happened_at, o.created_at) where o.shop_id = $6::bigint and o.id = x.begin
-      and (e.device_seq is null or coalesce(e.series, '') <> x.series and not exists (select from sale.bill_series g where g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series)))))::boolean as is_elsewhere
+      and (e.device_seq is null or coalesce(e.series, '') <> x.series and not exists (select from sale.bill_series g where g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series)))
+    or exists (select from sale.shift_event o join sale.sale_return r on r.shop_id = o.shop_id and r.device_id = o.device_id and r.created_at >= least(o.happened_at, o.created_at) where o.shop_id = $6::bigint and o.id = x.begin
+      and r.series <> x.series and not exists (select from sale.bill_series g where g.shop_id = r.shop_id and g.device_id = r.device_id and g.name = r.series))))::boolean as is_elsewhere
 from x join numbers n on n.at = x.at group by x.at, x.seq, x.until, x.is_open, x.device, x.series, x.begin order by x.at
 `
 
@@ -1789,6 +1798,7 @@ type NumbersOfShiftsRow struct {
 // unread too, though it has a bill: one that came again as something else, from whatever device, that is of another device, or whose payments or rounding cannot be right. is_elsewhere: nothing closed the shift
 // by these numbers, and the device got another series since, or something came since its opening (begins) that these numbers do not cover. So they do not prove that nothing is missing.
 // offset 0 here and in BillsOfShifts: search for each shift, and do not read every bill of the shop. others: those that something else than sale used, each with the place of its shift in the lists. They bring no cash, so one that nobody could read is as good as any.
+// A return is a thing by its own number, never by its event: whoever asks for it chooses that, and it may be the one of a bill or of a close.
 func (q *Queries) NumbersOfShifts(ctx context.Context, arg NumbersOfShiftsParams) ([]NumbersOfShiftsRow, error) {
 	rows, err := q.db.Query(ctx, numbersOfShifts,
 		arg.Devices,
@@ -2110,6 +2120,117 @@ func (q *Queries) QueueReasonCounts(ctx context.Context, arg QueueReasonCountsPa
 	return items, nil
 }
 
+const returnsOfShifts = `-- name: ReturnsOfShifts :many
+with x as materialized (
+  select ($1::bigint[])[i] as place, o.id, o.device_id, o.series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at,
+    coalesce((select min(n.device_seq) from sale.shift_event n where n.shop_id = o.shop_id and n.device_id = o.device_id and n.series is not distinct from o.series and n.kind = 'open' and n.why is null and n.device_seq > o.device_seq), 9007199254740992) as next_seq
+  from generate_subscripts($2::bigint[], 1) i join sale.shift_event o on o.shop_id = $3::bigint and o.id = ($2::bigint[])[i]
+    left join sale.shift_event c on c.shop_id = o.shop_id and c.id = ($4::bigint[])[i])
+select x.place::bigint as place, v.return_id, v.is_by_time::boolean as is_by_time, v.is_given::boolean as is_given, coalesce(case when v.is_by_time then v.created_at < x.count_at else v.device_seq < x.count_seq end, false)::boolean as is_before, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+from x cross join lateral (
+  select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq > x.seq and a.device_seq < x.next_seq and not a.is_by_time
+  union all select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq is not null and a.series <> coalesce(x.series, '') and a.created_at >= x.at and a.is_by_time offset 0) v
+  left join sale.sale_return_payment p on p.shop_id = $3::bigint and p.return_id = v.return_id
+where v.opened = x.id order by v.return_id, p.id
+`
+
+type ReturnsOfShiftsParams struct {
+	Places   []int64
+	Openings []int64
+	Shop     int64
+	Counts   []int64
+}
+
+type ReturnsOfShiftsRow struct {
+	Place    int64
+	ReturnID int64
+	IsByTime bool
+	IsGiven  bool
+	IsBefore bool
+	Method   string
+	Amount   int64
+}
+
+// As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_before: that count came after it.
+func (q *Queries) ReturnsOfShifts(ctx context.Context, arg ReturnsOfShiftsParams) ([]ReturnsOfShiftsRow, error) {
+	rows, err := q.db.Query(ctx, returnsOfShifts,
+		arg.Places,
+		arg.Openings,
+		arg.Shop,
+		arg.Counts,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReturnsOfShiftsRow
+	for rows.Next() {
+		var i ReturnsOfShiftsRow
+		if err := rows.Scan(
+			&i.Place,
+			&i.ReturnID,
+			&i.IsByTime,
+			&i.IsGiven,
+			&i.IsBefore,
+			&i.Method,
+			&i.Amount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const returnsOutside = `-- name: ReturnsOutside :many
+select v.return_id, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+from sale.return_in_shift v left join sale.sale_return_payment p on p.shop_id = v.shop_id and p.return_id = v.return_id
+where v.shop_id = $1::bigint and v.created_at >= $2::timestamptz and v.created_at < $3::timestamptz and ($4::bigint is null or v.device_id = $4::bigint) and v.opened is null
+order by v.return_id, p.id
+`
+
+type ReturnsOutsideParams struct {
+	Shop   int64
+	Since  pgtype.Timestamptz
+	Until  pgtype.Timestamptz
+	Device *int64
+}
+
+type ReturnsOutsideRow struct {
+	ReturnID int64
+	Method   string
+	Amount   int64
+}
+
+// Returns of these days that are in no shift, in rows as of ReturnsOfShifts.
+func (q *Queries) ReturnsOutside(ctx context.Context, arg ReturnsOutsideParams) ([]ReturnsOutsideRow, error) {
+	rows, err := q.db.Query(ctx, returnsOutside,
+		arg.Shop,
+		arg.Since,
+		arg.Until,
+		arg.Device,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReturnsOutsideRow
+	for rows.Next() {
+		var i ReturnsOutsideRow
+		if err := rows.Scan(&i.ReturnID, &i.Method, &i.Amount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const roomForSeries = `-- name: RoomForSeries :one
 with given as (
   select g.n, g.epoch is distinct from $1::text as is_before from sale.bill_series g where g.shop_id = $2::bigint and g.device_id = $3
@@ -2119,7 +2240,7 @@ used as (
   select n, is_before from given
   union all select greatest(nullif(b.n, '')::integer, 1), false from (
     select substring(s.bill_no from '^RX-[0-9]{4}-[0-9]{2}-' || $6::text || '([0-9]{0,4})-') as n from sale.sale s where s.shop_id = $2::bigint and s.device_id = $3
-    union all select substring(t.series from '^' || $6::text || '([0-9]{0,4})$') from sale.sale_sent t where t.shop_id = $2::bigint and t.device_id = $3) b
+    union all select substring(t.series from '^' || $6::text || '([0-9]{0,4})$') from (select r.shop_id, r.device_id, r.series from sale.sale_sent r union all select r.shop_id, r.device_id, r.series from sale.sale_return r) t where t.shop_id = $2::bigint and t.device_id = $3) b
   where b.n is not null and greatest(nullif(b.n, '')::integer, 1) <= (select n from far))
 select (exists (select from used where n = $7::integer) or $7::integer > (select n from far))::boolean as is_used,
   (select 1 + greatest(max(n), max(n) filter (where is_before) + 10) from used)::integer as next,
@@ -2173,7 +2294,8 @@ select s.created_at, s.sold_at, (select n.sold_at from near n where n.device_seq
   (select max(b.sold_at) from sale.sale b where b.shop_id = s.shop_id and b.device_id = $2 and b.sold_at > s.sold_at
     and (select t.series from sale.sale_sent t where t.shop_id = b.shop_id and t.event_id = b.event_id and t.device_id = b.device_id and coalesce(t.why, 'unknown_fields') = 'unknown_fields' order by t.id limit 1) <> $3::text
     and not exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why = 'sold_at_wrong'))::timestamptz as sold_in_other,
-  exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $2 and coalesce(t.series, '') = coalesce($3::text, '') and t.device_seq = $5::bigint and t.event_id is distinct from s.event_id) as is_seq_used,
+  (exists (select from sale.sale_sent t where t.shop_id = s.shop_id and t.device_id = $2 and coalesce(t.series, '') = coalesce($3::text, '') and t.device_seq = $5::bigint and t.event_id is distinct from s.event_id)
+    or exists (select from sale.sale_return r where r.shop_id = s.shop_id and r.device_id = $2 and r.series = $3::text and r.device_seq = $5::bigint))::boolean as is_seq_used,
   (select g.created_at from sale.bill_series g where g.shop_id = s.shop_id and g.device_id = $2 and g.name = $3::text)::timestamptz as series_given,
   (select t.body from sale.sale_sent t where t.shop_id = s.shop_id and t.event_id = s.event_id and t.why = 'unknown_fields' order by t.id limit 1) as first
 from sale.sale s where s.shop_id = $1::bigint and s.id = $4
