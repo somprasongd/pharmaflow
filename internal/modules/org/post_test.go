@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -132,6 +134,10 @@ func TestPharmacistPosts(t *testing.T) {
 		if !strings.Contains(trail, part) {
 			t.Errorf("SYS-04/S7 %s is not in\n%s", part, trail)
 		}
+	}
+	done := strings.Split(rows(t, owner, "select distinct action from platform.audit_log where action <> '' order by 1"), "\n")
+	if known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool { return !strings.HasPrefix(action, "pharmacist_post.") }); !slices.Equal(done, known) {
+		t.Errorf("SYS-04/S7 actions %v, sentences for %v", done, known)
 	}
 	if log := rows(t, owner, "select l::text from platform.audit_log l"); strings.Contains(log, "จภก") {
 		t.Error("SYS-04/S7 the number of the notice is in the audit log")
