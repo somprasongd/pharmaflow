@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Me, Problem } from '@/api/api.gen.schemas'
 import { getSendBillUrl } from '@/api/files'
-import { getChangeColorModeUrl, getChangeMyPinUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getLockDeviceUrl, getMe, getSendDeviceEventsUrl, getSetPinUrl, getUnlockDeviceUrl, lockDevice, unlockDevice } from '@/api/org'
+import { getChangeColorModeUrl, getChangeMyPinUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getListPharmacistPostsUrl, getLockDeviceUrl, getMe, getSendDeviceEventsUrl, getSetPinUrl, getUnlockDeviceUrl, lockDevice, unlockDevice } from '@/api/org'
 import { getGetBillSeriesUrl, getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl, getSendShiftEventsUrl } from '@/api/sale'
 import { HoldSignIn } from '@/features/org/devices'
 import { UnlessNoShop } from '@/features/org/no-shop'
@@ -54,6 +54,8 @@ const askEvery = 30_000
 const changesMe: unknown[] = [getChangeShopUrl(), getChangeSettingUrl(), getChangeColorModeUrl()]
 /** Somebody has another PIN after one of these. */
 const setsPin = (url: unknown) => url === getChangeMyPinUrl() || (typeof url === 'string' && url.replace(/\d+/, '0') === getSetPinUrl(0))
+/** Who is in charge of the shop may not be the same after one of these. This device has that with the PINs. */
+const changesPosts = (url: unknown, init?: RequestInit) => typeof url === 'string' && url.startsWith(getListPharmacistPostsUrl()) && init?.method === 'POST'
 /** So long after somebody sent that they leave the shop account, the server may still be about to do it. */
 const mayLeave = 15_000
 /** All that may go while the server does not know who is here: what is of the device, whoever has its screen. Everything else in /api would be done in the name of
@@ -366,8 +368,8 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     const watched: typeof fetch = async (...request) => {
       if (latest.current.at === 'open' && latest.current.isOwn && isOfPerson(...request)) return notSent()
       const going = send(...request)
-      // Without a clear answer it may be another one too.
-      if (setsPin(request[0])) void going.then(({ ok, status }) => ok || status >= 500, () => true).then((may) => (may ? newPin() : undefined))
+      // Without a clear answer it may have done it too.
+      if (setsPin(request[0]) || changesPosts(request[0], request[1])) void going.then(({ ok, status }) => ok || status >= 500, () => true).then((may) => (may ? newPin() : undefined))
       const answer = await going
       if (answer.status === 401 && request[0] !== getGetMeUrl()) void ask(false)
       if (answer.ok && changesMe.includes(request[0])) void ask(false)

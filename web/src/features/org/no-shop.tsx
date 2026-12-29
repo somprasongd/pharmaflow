@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { getFirstShop, getGetFirstShopQueryKey } from '@/api/org'
 import { inTime, loaded } from '@/ui/answers'
+import { Notice } from '@/ui/notice'
 
 const every = 5_000
 
@@ -21,6 +22,7 @@ export function UnlessNoShop({ children }: { children: ReactNode }) {
         <h1 className="text-2xl font-semibold">ยังไม่มีร้านในเซิร์ฟเวอร์นี้</h1>
         <p className="text-sm text-muted-foreground">ต้องสร้างร้านก่อนจึงเข้าใช้ได้ ทำครั้งเดียว และทำจากหน้าเว็บไม่ได้</p>
       </div>
+      <Notice kind="warn" title="เคยมีร้านแล้ว อย่าสร้างใหม่">ให้ผู้ดูแลเครื่องเซิร์ฟเวอร์ดูว่าเซิร์ฟเวอร์ต่อกับฐานข้อมูลเดิมหรือไม่ ถ้าฐานข้อมูลเสียหรือหาย ให้กู้จากไฟล์สำรองก่อน โปรแกรมยังไม่มีปุ่มกู้คืน</Notice>
       <ol className="flex list-decimal flex-col gap-2 pl-6">
         <li>ที่เครื่องเซิร์ฟเวอร์ เปิดหน้าต่างพิมพ์คำสั่ง ด้วยค่าตั้งเดียวกับที่ใช้เปิดเซิร์ฟเวอร์</li>
         <li>พิมพ์คำสั่งนี้แล้วกด Enter<code className="mt-1 block rounded-md border border-border bg-muted px-3 py-2">pharmaflow create-shop</code></li>

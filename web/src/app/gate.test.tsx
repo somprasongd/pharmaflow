@@ -697,6 +697,7 @@ test('SYS-03/S110 SYS-03/S112 without a shop the page says how to make one, and 
   await open(signedOut)
   expect([title(), document.querySelectorAll('input, form').length, document.querySelectorAll('main button, section button').length]).toEqual(['ยังไม่มีร้านในเซิร์ฟเวอร์นี้', 0, 0])
   expect(find('code').textContent).toBe('pharmaflow create-shop')
+  expect(document.body.textContent).toMatch(/เคยมีร้านแล้ว อย่าสร้างใหม่.*กู้จากไฟล์สำรองก่อน/)
   expect(document.body.textContent).toMatch(/ที่เครื่องเซิร์ฟเวอร์.*กลับมาที่หน้านี้ แล้วเข้าใช้ด้วยชื่อกับรหัสผ่านนั้น/)
   replies['/api/first-shop'] = isNeeded(false)
   await pass(5)
