@@ -97,6 +97,13 @@ select (coalesce((select g.name from sale.bill_series g where g.shop_id = sqlc.a
   and not exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.device_id = sqlc.arg(device) and t.series = sqlc.arg(series)::text and t.device_seq = sqlc.arg(seq)::bigint and t.event_id is distinct from sqlc.arg(event))
   and not exists (select from sale.sale_return r where r.shop_id = sqlc.arg(shop)::bigint and r.device_id = sqlc.arg(device) and r.series = sqlc.arg(series)::text and r.device_seq = sqlc.arg(seq)::bigint))::boolean as is_so;
 
+-- name: IsOfShift :one
+select exists (select from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = sqlc.arg(device) and e.series = sqlc.arg(series)::text and e.device_seq = sqlc.arg(seq)::bigint)::boolean as is_so;
+
+-- name: LastSeries :one
+-- And how many it got.
+select g.name, count(*) over () as n from sale.bill_series g where g.shop_id = sqlc.arg(shop)::bigint and g.device_id = sqlc.arg(device) order by g.id desc limit 1;
+
 -- name: CountKept :one
 -- What the server holds of a device for people to look at, apart from its bills and what they closed. Not what came with a bill that is recorded:
 -- a device with a newer program would soon have too much of it.

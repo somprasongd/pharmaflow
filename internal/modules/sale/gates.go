@@ -8,8 +8,8 @@ import (
 
 // The gates before payment that nobody can release (docs/design/02-flows-rules.md section 1), looked at again. What a product is
 // comes with catalog.ToPrice.CannotSell, and a bill without a total has NoTotal, so what is left are the gates that have no
-// rules yet. What somebody approved is in approvals.go. No bill says whether a shift was open, who was on duty, when who sold gave a PIN, or what the patient was asked, so
-// nothing is said of those: every bill would wait for people. They need the proofs of issue 353. test/cases/sale-gates.json
+// rules yet. What somebody approved is in approvals.go. Who was on duty is in duty.go. No bill says whether a shift was open, when who sold gave a PIN, or what the
+// patient was asked, so nothing is said of those: every bill would wait for people. They need the proofs of issue 353. test/cases/sale-gates.json
 // holds for the terminal and for this.
 
 // gatesWithoutRules are for the same products, and people get one word for them.

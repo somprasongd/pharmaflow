@@ -210,6 +210,13 @@ const (
 	SellerUnproven    = "seller_unproven"     // nobody can tell: something of before did not come yet, or the PIN, the number, the clock or the database cannot be compared
 )
 
+// Whether a pharmacist was on duty in the shop then (gate 3, duty.go), as the devices told org. Of a bill that a device sent with what is, or may be, a dangerous or specially
+// controlled drug, and one of them at most. It stays when more comes later. No device hears of them, and neither says anything of a PIN.
+const (
+	NoPharmacist = "no_pharmacist_on_duty" // all of the shop told everything, and nobody was who might be, was in charge or stood in, and had entered a PIN that is right
+	DutyUnproven = "duty_unproven"         // nobody can tell: something of a device did not come, a duty ended without anybody saying so, or the PIN, the number, the clock or the person cannot be compared
+)
+
 // Why something that somebody approved with a PIN does not count (approvals.go), so what it was for is looked at as if nobody had. All but the first
 // are looked for as the people are. No device hears which, and those in byPIN are not even counted for one.
 const (
@@ -226,7 +233,7 @@ const (
 )
 
 // What nobody looked at, as the gates before payment for it have no rules yet (gates.go), so that a drug never passes in silence. Of a
-// line, and only while a terminal does not sell such a thing. ProductChanged, ProductUnknown, SoldAtWrong and CheckFailed stand for all of them.
+// line, and only while a terminal does not sell such a thing. ProductChanged, ProductUnknown, SoldAtWrong and CheckFailed stand for all of them, and for who was on duty.
 const (
 	PrescriptionUnchecked = "prescription_unchecked" // gate 5: whether there was a prescription for a specially controlled drug
 	HistoryUnchecked      = "history_unchecked"      // gates 6 to 8: allergies, interactions and warnings. The answers of the patient are not in a bill either (docs/adr/0039-ask-history-while-selling.md)
