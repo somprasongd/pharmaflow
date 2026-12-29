@@ -4460,7 +4460,7 @@ export interface DrugLabel {
 }
 
 /**
- * no_ingredient: the shop said that there is none in it, and not what kind of product it is. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known. The others are about the labels for the same form, route and ingredients. no_label: there is none in any strength. other_strength: each is for another strength. strength_unknown: not every strength of the product is known. strength_not_compared: a label says no strength, or the units cannot be compared, such as 125 mg without in how many mL. A label that toChoose does not have is never for this product
+ * no_ingredient: the shop said that there is none in it, and not what kind of product it is. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known, or the route is other. The others are about the labels for the same form, route and ingredients. no_label: there is none in any strength. other_strength: each is for another strength. strength_unknown: not every strength of the product is known. strength_not_compared: a label says no strength, or the units cannot be compared, such as 125 mg without in how many mL. With strength_unknown or strength_not_compared a label that is not here at all may still be for this product, and nobody can tell
  */
 export type NoLabel = typeof NoLabel[keyof typeof NoLabel];
 
