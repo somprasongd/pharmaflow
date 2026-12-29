@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -194,9 +195,71 @@ func TestMoveLotThroughHTTP(t *testing.T) {
 		{"S13", key + "4", c.as(boss), 3, `"quarantined","to":"sellable","qty":1`, 409, `"lot_expired"`},
 	} {
 		step.who.key = step.key
-		status, got := c.send(t, step.who, "POST", fmt.Sprintf("/api/lots/%d/move", step.lot), `{"reason":"สมมติ","from":`+step.body+`}`)
+		status, got := c.send(t, step.who, "POST", fmt.Sprintf("/api/lots/%d/move", step.lot), fmt.Sprintf(`{"staffId":%d,"reason":"สมมติ","from":%s}`, step.who.who.Staff, step.body))
 		if status != step.status || !strings.Contains(got, step.want) {
 			t.Errorf("STK-05/%s, step %d: %d %s, want %d %s", step.scenario, i, status, got, step.status, step.want)
+		}
+	}
+}
+
+func TestHeldLotsThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	const own, noBills, noRefund = 5, 6, 7 // bill 1 is of the owner, and 2 of own
+	if _, err := owner.Exec(t.Context(), madeUpLots+`; insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 1, 'เม็ดสมมติ', 1, true);
+		insert into org.staff (organization_id, name, sales_scope) values (1, 'สมมติ เห็นบิลตัวเอง', 'own'), (1, 'สมมติ เปิดบิลไม่ได้', 'all'), (1, 'สมมติ คืนเงินไม่ได้', 'all');
+		insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'owner'), (1, 6, 'owner'), (1, 7, 'owner');
+		insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 6, 'sell', false), (1, 6, 'view-sales-report', false), (1, 7, 'refund', false);
+		insert into org.device (shop_id, code, name, created_by) values (1, 'A', 'หน้าร้าน', 1);
+		insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, seller_id) values (1, 1, gen_random_uuid(), 1, '{}', 'BILL-1', 1), (1, 1, gen_random_uuid(), 1, '{}', 'BILL-2', 5);
+		insert into sale.sale_line (shop_id, sale_id, position, printed_name, unit_name, factor, qty) select 1, n, 1, 'สมมติ', 'สมมติ', 1, 1 from generate_series(1, 2) n;
+		select set_config('pf.staff_id', '1', true), set_config('pf.shop_id', '1', true), set_config('pf.action', 'bill.returned', true);
+		insert into sale.sale_return (shop_id, legal_entity_id, sale_id, n, return_no, event_id, content_hash, reason, amount, device_id) select 1, 1, n, 1, 'RF-' || n, gen_random_uuid(), '', 'typed-' || n, 0, 1 from generate_series(1, 2) n;
+		insert into sale.sale_return_line (shop_id, return_id, line_id, lot_id, qty_base, condition, amount) values (1, 1, 1, 2, 1, 'unchecked', 0), (1, 2, 2, 2, 1, 'unsellable', 0);
+		insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) select 1, 2, 'quarantined', 1, 'return', 'sale.sale_return_line:' || n, 'ลูกค้าคืนสินค้า' from generate_series(1, 2) n`); err != nil {
+		t.Fatal(err)
+	}
+	const first, second = "BILL-1 RF-1 unchecked", "BILL-2 RF-2 unsellable"
+	for _, one := range []struct {
+		scenario string
+		who      *client
+		status   int
+		want     string // of the second return, and then of the first
+	}{
+		{"STK-05/S3", c.as(boss), 200, second + " typed-2, " + first + " typed-1"},
+		{"STK-05/S3 no refunds", c.as(noRefund), 200, second + " -, " + first + " -"},
+		{"STK-05/S3 only their own bills", c.as(own), 200, second + " typed-2, none"},
+		{"STK-05/S3 no bills", c.as(noBills), 200, "none, none"},
+		{"STK-05/S17 an assistant", c.as(helper), 403, ""},
+		{"STK-05/S17 a locked device", c.as(0), 401, ""},
+	} {
+		for _, path := range []string{"/api/held-lots", "/api/lots/2/moves"} {
+			status, body := c.send(t, one.who, "GET", path, "")
+			type moves []struct {
+				Document       string
+				CustomerReturn *struct{ BillNo, No, Condition, Reason string }
+			}
+			var got struct {
+				Moves moves
+				Lots  []struct{ Moves moves }
+			}
+			_ = json.Unmarshal([]byte(body), &got) // what is not there is not what is wanted
+			if len(got.Lots) > 0 {
+				got.Moves = got.Lots[0].Moves
+			}
+			text := []string{}
+			for _, m := range got.Moves {
+				if r := m.CustomerReturn; r != nil {
+					text = append(text, strings.Join([]string{r.BillNo, r.No, r.Condition, cmp.Or(r.Reason, "-")}, " "))
+				} else if strings.HasPrefix(m.Document, "sale.sale_return_line:") {
+					text = append(text, "none")
+				}
+			}
+			if said := strings.Join(text, ", "); status != one.status || said != one.want {
+				t.Errorf("%s %s: %d %s, want %d %s", one.scenario, path, status, said, one.status, one.want)
+			}
+			if strings.Contains(strings.ToLower(body), "cost") || strings.Contains(body, "33.33") || one.who.who.Staff == noBills && regexp.MustCompile("BILL|RF-|typed").MatchString(body) {
+				t.Errorf("STK-05/S1 %s: more than this one may see: %s", one.scenario, body)
+			}
 		}
 	}
 }

@@ -1508,7 +1508,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/LotMoved" }
         "409":
-          description: "Nothing was moved. not_enough: from has less than qty, see available. lot_expired: the day of the lot is over, so nobody can make it sellable. lot_voided: the receipt that brought it in is voided. request_reused: the key is of another request"
+          description: "Nothing was moved. not_enough: from has less than qty, see available. lot_expired: the day of the lot is over, so nobody can make it sellable. lot_voided: the receipt that brought it in is voided. request_reused: the key is of another request. asked_before: staffId is not who works here now, and nothing was recorded with this key"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LotMoveConflict" }
@@ -4413,8 +4413,9 @@ components:
       description: "quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold"
     LotMoveRequest:
       type: object
-      required: [from, to, qty, reason]
+      required: [staffId, from, to, qty, reason]
       properties:
+        staffId: { type: integer, format: int64, description: "Who asked for it, as in BillReturnRequest: the history never names who only sent it again" }
         from: { $ref: "#/components/schemas/LotPart" }
         to: { $ref: "#/components/schemas/LotPart" }
         qty: { type: integer, format: int32, description: In the base unit }
@@ -4435,6 +4436,7 @@ components:
     LotMove:
       type: object
       required: [id, at, byName, from, to, qty, reason, document]
+      description: "customerReturn is there for a document sale.sale_return_line, and only for who may open its bill"
       properties:
         id: { type: integer, format: int64 }
         at: { type: string, format: date-time }
@@ -4444,6 +4446,16 @@ components:
         qty: { type: integer, format: int32 }
         reason: { type: string, description: "What somebody typed in moveLot, or what the program says about another document. Not what was typed in a return: that may say something about health, and is with the bill" }
         document: { type: string, description: "The line of the document that moved it, such as sale.sale_return_line:17, or stock.lot_move:3 for moveLot" }
+        customerReturn: { $ref: "#/components/schemas/LotMoveReturn" }
+    LotMoveReturn:
+      type: object
+      required: [billId, billNo, no, condition]
+      properties:
+        billId: { type: integer, format: int64 }
+        billNo: { type: [string, "null"], description: "Null: not known" }
+        no: { type: string, description: That of BillReturn }
+        condition: { type: string, description: "A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold" }
+        reason: { type: string, description: "As in BillReturn: not there without the right refund" }
     LotMovePage:
       type: object
       required: [moves]

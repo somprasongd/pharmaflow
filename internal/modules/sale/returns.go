@@ -108,6 +108,20 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 	return b, nil
 }
 
+// ReturnsOf is for the module of the stock (stock.Returns), which shows how goods came into the quarantine. Of a bill that the caller may not open it gives nothing.
+func ReturnsOf(ctx context.Context, r db.Reader, lines []int64) (map[int64]stock.CustomerReturn, error) {
+	me := org.CallerOf(ctx)
+	if !me.SeesBills() {
+		return nil, nil
+	}
+	rows, err := saledb.New(r).ReturnsOfLines(ctx, saledb.ReturnsOfLinesParams{Shop: me.Shop, Lines: lines, OnlyOf: viewing(me).asks().OnlyOf, SeesReason: me.May(org.Refund)})
+	all := map[int64]stock.CustomerReturn{}
+	for _, row := range rows {
+		all[row.ID] = stock.CustomerReturn{Bill: row.SaleID, BillNo: orNull(row.BillNo), No: row.ReturnNo, Condition: row.Condition, Reason: orNull(row.Reason)}
+	}
+	return all, err
+}
+
 // price fills in what the customer paid, and says why nobody can tell.
 func (b *returnable) price(said Bill) (why string) {
 	paid, unsaid := said.sum(), false

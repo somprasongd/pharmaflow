@@ -44,7 +44,7 @@ func run(t *testing.T, pool *pgxpool.Pool, sql string) {
 // moved is the number of the move, or the refusal with the fields that are wrong.
 func (s *Service) moved(t *testing.T, who db.Actor, lot int64, key byte, from, to stockapi.LotPart, qty int32, reason string) string {
 	t.Helper()
-	out, err := s.moveLot(t.Context(), who, lot, [16]byte{key}, stockapi.LotMoveRequest{From: from, To: to, Qty: qty, Reason: reason})
+	out, err := s.moveLot(t.Context(), who, lot, [16]byte{key}, stockapi.LotMoveRequest{StaffId: who.Staff, From: from, To: to, Qty: qty, Reason: reason})
 	if p, is := errors.AsType[*problem.Problem](err); is {
 		text := p.Code
 		for _, f := range p.Fields {

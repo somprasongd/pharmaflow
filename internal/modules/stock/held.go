@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
@@ -41,7 +42,7 @@ func (s *Service) held(ctx context.Context, who db.Actor, page *string) (out sto
 		if err != nil {
 			return err
 		}
-		moves, err := movesOf(ctx, r, lots, nil, movesOfHeld+1)
+		moves, err := s.movesOf(ctx, r, lots, nil, movesOfHeld+1)
 		if err != nil {
 			return err
 		}
@@ -61,26 +62,51 @@ func (s *Service) held(ctx context.Context, who db.Actor, page *string) (out sto
 }
 
 // movesOf gives what moved these lots in or out of what is kept apart, by their numbers, the newest first.
-func movesOf(ctx context.Context, r db.Reader, lots []int64, before *int64, most int32) (map[int64][]stockapi.LotMove, error) {
+func (s *Service) movesOf(ctx context.Context, r db.Reader, lots []int64, before *int64, most int32) (map[int64][]stockapi.LotMove, error) {
 	rows, err := stockdb.New(r).HeldMoves(ctx, stockdb.HeldMovesParams{Shop: r.Actor().Shop, Lots: lots, Before: before, Most: most})
 	if err != nil {
 		return nil, err
 	}
-	people, all := []int64{}, map[int64][]stockapi.LotMove{}
+	people, lines, all := []int64{}, []int64{}, map[int64][]stockapi.LotMove{}
 	for _, row := range rows {
+		if line := returnLine(row.Ref); line > 0 {
+			lines = append(lines, line)
+		}
 		if row.CreatedBy != nil {
 			people = append(people, *row.CreatedBy)
 		}
 	}
 	names, err := org.NamesHere(ctx, r, people)
+	if err != nil {
+		return nil, err
+	}
+	came := map[int64]CustomerReturn{}
+	if len(lines) > 0 {
+		if came, err = s.returns(ctx, r, lines); err != nil {
+			return nil, err
+		}
+	}
 	for _, row := range rows {
 		one := stockapi.LotMove{Id: row.ID, At: row.CreatedAt.Time, From: known(row.FromStatus), To: known(row.ToStatus), Qty: row.Qty, Reason: row.Reason, Document: row.Ref}
 		if row.CreatedBy != nil {
 			one.ByName = known(names[*row.CreatedBy])
 		}
+		if c, ok := came[returnLine(row.Ref)]; ok {
+			one.CustomerReturn = &stockapi.LotMoveReturn{BillId: c.Bill, BillNo: c.BillNo, No: c.No, Condition: c.Condition, Reason: c.Reason}
+		}
 		all[row.LotID] = append(all[row.LotID], one)
 	}
-	return all, err
+	return all, nil
+}
+
+// returnLine is the number of the line of a return that a movement came with. 0: another document.
+func returnLine(ref string) int64 {
+	number, is := strings.CutPrefix(ref, "sale.sale_return_line:")
+	if !is {
+		return 0
+	}
+	line, _ := strconv.ParseInt(number, 10, 64)
+	return line
 }
 
 // moves reads one page of that for one lot.
@@ -92,7 +118,7 @@ func (s *Service) moves(ctx context.Context, who db.Actor, lot int64, before *in
 		} else if len(found) == 0 {
 			return ErrNoLot
 		}
-		all, err := movesOf(ctx, r, []int64{lot}, before, movesOnPage+1)
+		all, err := s.movesOf(ctx, r, []int64{lot}, before, movesOnPage+1)
 		out.Moves = append([]stockapi.LotMove{}, all[lot]...)
 		if len(out.Moves) > movesOnPage {
 			out.Moves = out.Moves[:movesOnPage]

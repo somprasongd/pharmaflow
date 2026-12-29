@@ -3090,6 +3090,8 @@ export const LotPart = {
 } as const;
 
 export interface LotMoveRequest {
+  /** Who asked for it, as in BillReturnRequest: the history never names who only sent it again */
+  staffId: number;
   from: LotPart;
   to: LotPart;
   /** In the base unit */
@@ -3112,6 +3114,24 @@ export interface LotMoveConflict {
   available?: number;
 }
 
+export interface LotMoveReturn {
+  billId: number;
+  /**
+     * Null: not known
+     * @nullable
+     */
+  billNo: string | null;
+  /** That of BillReturn */
+  no: string;
+  /** A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold */
+  condition: string;
+  /** As in BillReturn: not there without the right refund */
+  reason?: string;
+}
+
+/**
+ * customerReturn is there for a document sale.sale_return_line, and only for who may open its bill
+ */
 export interface LotMove {
   id: number;
   at: string;
@@ -3135,6 +3155,7 @@ export interface LotMove {
   reason: string;
   /** The line of the document that moved it, such as sale.sale_return_line:17, or stock.lot_move:3 for moveLot */
   document: string;
+  customerReturn?: LotMoveReturn;
 }
 
 export interface LotMovePage {

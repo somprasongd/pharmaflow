@@ -25,6 +25,7 @@ var (
 	errStaysHeld       = problem.New(problem.Conflict, "lot_expired", "ล็อตนี้หมดอายุแล้ว ปล่อยกลับไปขายไม่ได้ ยังไม่ได้ย้าย")
 	errGone            = problem.New(problem.Conflict, "lot_voided", "ล็อตนี้มาจากใบรับที่ยกเลิกไปแล้ว ย้ายไม่ได้")
 	errReused          = problem.New(problem.Conflict, "request_reused", "คำขอนี้ซ้ำกับการย้ายอื่น ยังไม่ได้ย้าย โหลดหน้าใหม่แล้วลองอีกครั้ง")
+	errAskedBefore     = problem.New(problem.Conflict, "asked_before", "คำขอนี้เลิกใช้แล้ว เพราะมีคนอื่นใช้เครื่องต่อ ยังไม่ได้ย้าย โหลดหน้าใหม่แล้วเริ่มย้ายอีกครั้ง")
 )
 
 // LockSellAgain refuses with org.ErrForbidden who may not say that these products, which were out of the shop or kept apart, can be
@@ -59,8 +60,10 @@ func (s *Service) moveLot(ctx context.Context, who db.Actor, lot int64, event [1
 	}
 	if !in.From.Valid() {
 		wrong = append(wrong, problem.Field{Name: "from", Message: "เลือกว่าย้ายจากส่วนใด"})
+	} else if from == ToDestroy && to == Sellable {
+		wrong = append(wrong, problem.Field{Name: "to", Message: "ของที่รอทำลายต้องย้ายกลับไปที่กักก่อน"})
 	} else if wayOf(from, to) == "" {
-		wrong = append(wrong, problem.Field{Name: "to", Message: "ย้ายไปส่วนนี้ไม่ได้ ของที่รอทำลายต้องย้ายกลับไปที่กักก่อน"})
+		wrong = append(wrong, problem.Field{Name: "to", Message: "เลือกว่าย้ายไปส่วนใด ต้องไม่ใช่ส่วนเดิม"})
 	}
 	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := org.LockRights(ctx, tx, org.AdjustStock); err != nil {
@@ -87,6 +90,8 @@ func (s *Service) moveLot(ctx context.Context, who db.Actor, lot int64, event [1
 			return nil
 		} else if !db.NoRow(err) {
 			return err
+		} else if in.StaffId != who.Staff { // who works here now sends again what somebody else asked for
+			return errAskedBefore
 		}
 		if err := q.LockLots(ctx, stockdb.LockLotsParams{Shop: who.Shop, Lots: lots}); err != nil { // nobody changes its last day now
 			return err

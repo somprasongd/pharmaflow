@@ -17,9 +17,26 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
 
-type Service struct{ db *db.DB }
+type Service struct {
+	db      *db.DB
+	returns Returns
+}
 
-func New(d *db.DB) *Service { return &Service{d} }
+func New(d *db.DB) *Service { return &Service{db: d} }
+
+// Returns gives what the bills know about these lines of returns, by their numbers: nothing of a bill that the caller of the request may not open.
+type Returns func(ctx context.Context, r db.Reader, lines []int64) (map[int64]CustomerReturn, error)
+
+// CustomerReturn is what somebody said when a customer brought goods back.
+type CustomerReturn struct {
+	Bill          int64
+	BillNo        *string // nil: not known
+	No, Condition string
+	Reason        *string // nil: the caller may not see it
+}
+
+// Telling is the service that also tells of returns, which belong to a module that this one does not know.
+func (s *Service) Telling(returns Returns) *Service { return &Service{s.db, returns} }
 
 // Status is what may be done with a part of a lot.
 type Status string

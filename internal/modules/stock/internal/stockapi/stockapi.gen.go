@@ -276,12 +276,13 @@ type LotCost struct {
 // LotField defines model for LotField.
 type LotField string
 
-// LotMove defines model for LotMove.
+// LotMove customerReturn is there for a document sale.sale_return_line, and only for who may open its bill
 type LotMove struct {
 	At time.Time `json:"at"`
 
 	// ByName Null: not known, or the program did it
-	ByName *string `json:"byName"`
+	ByName         *string        `json:"byName"`
+	CustomerReturn *LotMoveReturn `json:"customerReturn,omitempty"`
 
 	// Document The line of the document that moved it, such as sale.sale_return_line:17, or stock.lot_move:3 for moveLot
 	Document string `json:"document"`
@@ -329,8 +330,28 @@ type LotMoveRequest struct {
 	// Reason Why, up to 200 characters
 	Reason string `json:"reason"`
 
+	// StaffId Who asked for it, as in BillReturnRequest: the history never names who only sent it again
+	StaffId int64 `json:"staffId"`
+
 	// To quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
 	To LotPart `json:"to"`
+}
+
+// LotMoveReturn defines model for LotMoveReturn.
+type LotMoveReturn struct {
+	BillId int64 `json:"billId"`
+
+	// BillNo Null: not known
+	BillNo *string `json:"billNo"`
+
+	// Condition A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold
+	Condition string `json:"condition"`
+
+	// No That of BillReturn
+	No string `json:"no"`
+
+	// Reason As in BillReturn: not there without the right refund
+	Reason *string `json:"reason,omitempty"`
 }
 
 // LotMoved defines model for LotMoved.
