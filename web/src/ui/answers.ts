@@ -5,6 +5,13 @@ import type { Problem } from '@/api/api.gen.schemas'
 /** Thai digits as the others. */
 export const withDigits = (text: string) => text.replace(/[๐-๙]/g, (digit) => `${digit.charCodeAt(0) - 0x0e50}`)
 
+// The same as in internal/modules/org/text.go, where it says why. DI: what Unicode says to show nothing for.
+const invisible = /[\p{DI}\u2800\uFFF9-\uFFFB]/gu
+const am = /(?:\u0E4D([\u0E48-\u0E4B]*)\u0E32|\u0E33)([\u0E48-\u0E4B]*)/g
+const early = /([\u0E48-\u0E4C]+)([\u0E31\u0E34-\u0E3A\u0E47\u0E4D]+)/g
+/** What somebody typed on one line, as the server keeps it. Only to compare: the server decides. */
+export const plainText = (typed: string) => typed.replace(invisible, '').normalize('NFC').replace(am, (_, inside = '', after = '') => `${inside}${after}\u0E33`).replace(early, '$2$1').replaceAll('\u0E40\u0E40', '\u0E41').trim().replace(/\s+/g, ' ')
+
 /** Null: left empty, so nobody knows. Undefined: not a number that can be kept. */
 export function countOf(typed: string): number | null | undefined {
   const text = withDigits(typed.trim())

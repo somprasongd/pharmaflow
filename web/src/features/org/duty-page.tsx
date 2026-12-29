@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import type { PharmacistPost, PharmacistPostType } from '@/api/api.gen.schemas'
+import type { PharmacistPost, PharmacistPostInput, PharmacistPostType } from '@/api/api.gen.schemas'
 import { getListPharmacistPostsQueryKey, listPharmacistPosts } from '@/api/org'
 import { inTime, loaded, problemOf } from '@/ui/answers'
 import { Button } from '@/ui/button'
@@ -14,12 +14,18 @@ import { DutyDialog, postNames, workingIn } from './duty-dialog'
 // Who is the pharmacist in charge of this shop, and who stands in (test/scenarios/SYS-04.md, from S12 on).
 
 function usePosts() {
-  // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
-  const { data, error, isFetching, refetch } = useQuery({ queryKey: [...getListPharmacistPostsQueryKey(), 'page'], queryFn: () => loaded(listPharmacistPosts({ signal: inTime() })), retry: false, networkMode: 'always' })
-  const onReload = async () => { const { isSuccess, data: fresh } = await refetch(); return isSuccess ? fresh : undefined }
-  const isForbidden = problemOf(error).code === 'forbidden'
-  const failed = error && !isForbidden && <Notice kind={data ? 'warn' : 'unknown'} title={data ? 'โหลดรายการล่าสุดไม่ได้ ที่เห็นอาจไม่ใช่ล่าสุด' : `${UNKNOWN}ว่าวันนี้ใครเป็นเภสัชกรผู้มีหน้าที่`} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{error.message}</Notice>
-  return { data: isForbidden ? undefined : data, isLoading: !data && !error, isForbidden, failed, onReload }
+  const { data, error, isFetching, refetch } = useQuery({
+    queryKey: [...getListPharmacistPostsQueryKey(), 'page'],
+    // Null: without the right. That stays so when the next answer gets lost, and nothing from before comes back.
+    queryFn: () => loaded(listPharmacistPosts({ signal: inTime() })).catch((why: Error) => { if (problemOf(why).code === 'forbidden') return null; throw why }),
+    // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
+    retry: false, networkMode: 'always',
+    // Who is in charge changes at midnight, by the clock of the server.
+    refetchInterval: 60_000,
+  })
+  const onReload = async () => { const { isSuccess, data: fresh } = await refetch(); return (isSuccess && fresh) || undefined }
+  const failed = error && data !== null && <Notice kind={data ? 'warn' : 'unknown'} title={data ? 'โหลดรายการล่าสุดไม่ได้ ที่เห็นอาจไม่ใช่ล่าสุด' : `${UNKNOWN}ว่าวันนี้ใครเป็นเภสัชกรผู้มีหน้าที่`} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{error.message}</Notice>
+  return { data, isLoading: data === undefined && !error, isForbidden: data === null, failed, onReload }
 }
 
 /** onRecord: to where it can be saved, when that is not here. onStaff: not there when this person may not open that page. */
@@ -35,14 +41,17 @@ function Nobody({ hasPharmacists, onRecord, onStaff }: { hasPharmacists: boolean
 /** For the page of the shop. Only for who may record it. */
 export function DutyToday({ onRecord, onStaff }: { onRecord: () => void; onStaff: () => void }) {
   const { data, failed } = usePosts()
-  if (failed || !data) return failed || null
+  if (!data) return failed
   const working = workingIn(data)
-  if (!working.length) return <Nobody hasPharmacists={data.pharmacists.length > 0} onRecord={onRecord} onStaff={onStaff} />
+  if (!working.length) return <>{failed}<Nobody hasPharmacists={data.pharmacists.length > 0} onRecord={onRecord} onStaff={onStaff} /></>
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-md">
-      <p className="wrap-anywhere">เภสัชกรผู้มีหน้าที่วันนี้: {[...new Set(working.map(({ staff }) => staff))].join(', ')}</p>
-      <Button variant="outline" size="sm" onClick={onRecord}>ดูหรือบันทึกผู้มีหน้าที่</Button>
-    </div>
+    <>
+      {failed}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-md">
+        <p className="wrap-anywhere">เภสัชกรผู้มีหน้าที่วันนี้: {[...new Set(working.map(({ staff }) => staff))].join(', ')}</p>
+        <Button variant="outline" size="sm" onClick={onRecord}>ดูหรือบันทึกผู้มีหน้าที่</Button>
+      </div>
+    </>
   )
 }
 
@@ -51,6 +60,7 @@ export function DutyPage({ title, onStaff }: { title: string; onStaff?: () => vo
   const [asking, setAsking] = useState<{ type: PharmacistPostType; opener: Element | null }>()
   const [done, setDone] = useState('')
   const said = useRef<HTMLParagraphElement>(null)
+  const unsure = useRef<PharmacistPostInput>(undefined)
   const ask = (type: PharmacistPostType) => { setDone(''); setAsking({ type, opener: document.activeElement }) }
   const rows = data?.posts.map((each): Row => ({ ...each, isUsable: data.pharmacists.some(({ id }) => id === each.post.staffId) })) ?? []
   const [now, later, over] = (['now', 'later', 'over'] as const).map((state) => rows.filter((each) => each.state === state)) as [Row[], Row[], Row[]]
@@ -63,7 +73,7 @@ export function DutyPage({ title, onStaff }: { title: string; onStaff?: () => vo
       {failed}
       {data && (
         <>
-          {!failed && !workingIn(data).length && <Nobody hasPharmacists={data.pharmacists.length > 0} {...(onStaff && { onStaff })} />}
+          {!workingIn(data).length && <Nobody hasPharmacists={data.pharmacists.length > 0} {...(onStaff && { onStaff })} />}
           {data.pharmacists.length > 0 && <div className="flex flex-wrap gap-2"><Button onClick={() => ask('in_charge')}>บันทึกผู้มีหน้าที่</Button><Button variant="outline" onClick={() => ask('substitute')}>บันทึกผู้แทน</Button></div>}
           <h2 className="text-lg font-semibold">ตอนนี้</h2>
           <DataTable label="ผู้มีหน้าที่และผู้แทนตอนนี้" columns={columns} rows={now} rowKey={rowKey} />
@@ -74,7 +84,7 @@ export function DutyPage({ title, onStaff }: { title: string; onStaff?: () => vo
               <div className="pt-2"><DataTable label="ผู้มีหน้าที่และผู้แทนช่วงที่ผ่านมา" columns={columns} rows={over} rowKey={rowKey} /></div>
             </details>
           )}
-          {asking && <DutyDialog type={asking.type} known={data} onReload={onReload} onCancel={() => setAsking(undefined)} onDone={(what) => { setAsking(undefined); setDone(`${what} · เครื่องขายได้รายการนี้เมื่อดึงข้อมูลครั้งถัดไป`) }}
+          {asking && <DutyDialog type={asking.type} known={data} unsureRef={unsure} onReload={onReload} onCancel={() => setAsking(undefined)} onDone={(what) => { setAsking(undefined); setDone(`${what} · เครื่องขายได้รายการนี้เมื่อดึงข้อมูลครั้งถัดไป`) }}
             focusAfter={() => (asking.opener instanceof HTMLElement && asking.opener.isConnected && asking.opener !== document.body ? asking.opener : said.current)} />}
         </>
       )}

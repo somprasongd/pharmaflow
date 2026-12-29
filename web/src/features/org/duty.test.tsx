@@ -47,6 +47,8 @@ beforeEach(() => {
 })
 
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 30)) })
+/** After vi.useFakeTimers with setInterval. */
+const aMinute = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(60_000) }); await settle() }
 const onStaff = vi.fn()
 const onRecord = vi.fn()
 async function open(page = <DutyPage title="เภสัชกรผู้มีหน้าที่" onStaff={onStaff} />) {
@@ -109,7 +111,7 @@ test('SYS-04/S14 the only pharmacist is saved with two presses, from today in Th
   does = (its) => { posts = [post(1, 'now', one.name, its)] }
   await open()
   await push(save)
-  for (const label of ['วันสิ้นสุด', 'วันที่แจ้ง', 'เลขอ้างการแจ้ง']) expect(hears(label)).toEqual(['เว้นได้ จะขึ้นว่าไม่ทราบ'])
+  for (const label of ['วันสิ้นสุด', 'วันที่แจ้ง', 'เลขอ้างการแจ้ง']) expect(hears(label)).toEqual(['เว้นได้ถ้าไม่ทราบ แต่ใส่ภายหลังยังไม่ได้'])
   await push(save)
   expect(sent).toEqual([input({ startsOn: '2026-12-29' })])
   expect(isOpen()).toBe(false)
@@ -201,11 +203,49 @@ test('SYS-04/S17 what was changed after a lost answer is not sent before it is k
   expect(text()).toContain('ยังไม่ทราบว่าครั้งก่อนบันทึกแล้วหรือยัง')
   list = undefined
   await push(save)
-  expect(text()).toContain('ครั้งก่อนบันทึกไว้แล้ว ที่แก้ใหม่ยังไม่ได้บันทึก')
+  expect(text()).toContain('ครั้งก่อนบันทึกไว้แล้ว ที่กรอกตอนนี้ยังไม่ได้บันทึก')
   expect(field('วันเริ่ม').value).toBe('2026-12-01')
   expect(sent).toHaveLength(1)
   await push(save)
   expect(sent.map(({ startsOn }) => startsOn)).toEqual(['2026-12-29', '2026-12-01'])
+})
+
+// As internal/modules/org/text.go keeps them. Made up.
+test.each([['that shows nothing', 'กข\u200B-1', 'กข-1'], ['with the vowel am in two parts', 'น\u0E4D\u0E49า-1', 'น้ำ-1'], ['with two e for ae', 'เเก-1', 'แก-1']])('SYS-04/S17 a number %s is found again as the server keeps it', async (_, number, kept) => {
+  pharmacists = [one]
+  replies = ['no answer']
+  await open()
+  await push(save)
+  await choose(field('เลขอ้างการแจ้ง'), number)
+  does = (its) => { posts = [post(1, 'now', one.name, { ...its, noticeRef: kept })]; list = 'no answer' }
+  await push(save)
+  list = undefined
+  await choose(field('วันเริ่ม'), '2026-12-01')
+  await push(save)
+  expect(text()).toContain('ครั้งก่อนบันทึกไว้แล้ว')
+  expect(sent).toHaveLength(1)
+})
+
+test.each([save, 'บันทึกผู้แทน'])('SYS-04/S17 closed after a lost answer and opened again with %s, it still looks for the first before it sends', async (again) => {
+  replies = ['no answer']
+  await open()
+  await push(save)
+  await choose(field('เภสัชกร'), '1')
+  does = (its) => { posts = [post(1, 'now', one.name, its)]; list = 'no answer' }
+  await push(save)
+  await push('ไม่บันทึก')
+  expect(isOpen()).toBe(false)
+  await push(again)
+  await choose(field(again === save ? 'เภสัชกร' : 'ผู้แทน'), '2')
+  await push(again)
+  expect(text()).toContain('ยังไม่ทราบว่าครั้งก่อนบันทึกแล้วหรือยัง')
+  expect(sent).toHaveLength(1)
+  list = undefined
+  await push(again)
+  expect(text()).toContain('ครั้งก่อนคือ สมมติ หนึ่ง เป็นผู้มีหน้าที่ปฏิบัติการ ตั้งแต่ 29 ธ.ค. 2569')
+  expect(sent).toHaveLength(1)
+  await push(again)
+  expect(sent.map(({ staffId }) => staffId)).toEqual([1, 2])
 })
 
 test('SYS-04/S18 a day without anybody is told here and on the page of the shop, with the way to save one', async () => {
@@ -241,6 +281,30 @@ test('SYS-04/S18 with somebody in charge the page of the shop says who, and does
   expect(text()).not.toContain('ไม่ได้')
 })
 
+test('SYS-04/S18 left open past midnight, both pages show who is in charge on the new day', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: new Date('2026-12-28T16:59:30Z') })
+  posts = [post(1, 'now', one.name, { endsOn: '2026-12-28' }), post(2, 'later', two.name, { staffId: 2, startsOn: '2026-12-29', endsOn: '2026-12-29' })]
+  await open(<><DutyPage title="เภสัชกรผู้มีหน้าที่" /><DutyToday onRecord={onRecord} onStaff={onStaff} /></>)
+  expect(text()).toContain('เภสัชกรผู้มีหน้าที่วันนี้: สมมติ หนึ่ง')
+  posts = [{ ...posts[0]!, state: 'over' }, { ...posts[1]!, state: 'now' }]
+  await aMinute()
+  expect(text()).toContain('เภสัชกรผู้มีหน้าที่วันนี้: สมมติ สอง')
+  expect(table('ผู้มีหน้าที่และผู้แทนตอนนี้')).toContain(two.name)
+  posts = posts.map((each) => ({ ...each, state: 'over' }))
+  await aMinute()
+  expect(text().split(nobody)).toHaveLength(3)
+})
+
+test('SYS-04/S19 loading again without an answer leaves the warning on both pages', async () => {
+  await open(<><DutyPage title="เภสัชกรผู้มีหน้าที่" /><DutyToday onRecord={onRecord} onStaff={onStaff} /></>)
+  await push(save)
+  replies = ['no answer']
+  list = 'no answer'
+  await push(save)
+  expect(text().split(nobody)).toHaveLength(3)
+  expect(text().match(/ที่เห็นอาจไม่ใช่ล่าสุด/g)).toHaveLength(2)
+})
+
 test('SYS-04/S19 a list that cannot be loaded says that nobody knows, and never that there is nobody', async () => {
   list = 'no answer'
   await open(<><DutyPage title="เภสัชกรผู้มีหน้าที่" /><DutyToday onRecord={onRecord} onStaff={onStaff} /></>)
@@ -256,6 +320,7 @@ test.each<[string, Reply, string, boolean]>([
   ['without an answer keeps what was there', 'no answer', 'ที่เห็นอาจไม่ใช่ล่าสุด', true],
   ['after the right was taken shows nothing more', { status: 403, body: { code: 'forbidden', message: 'ไม่มีสิทธิ์' } }, 'ไม่มีสิทธิ์บันทึกเภสัชกรผู้มีหน้าที่แล้ว', false],
 ])('SYS-04/S19 loading again %s', async (_, reply, words, isThere) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
   posts = [post(1, 'now', one.name)]
   await open()
   await push(save)
@@ -264,5 +329,7 @@ test.each<[string, Reply, string, boolean]>([
   replies = [reply]
   await push(save)
   expect(text()).toContain(words)
+  list = 'no answer'
+  await aMinute()
   expect(table('ผู้มีหน้าที่และผู้แทนตอนนี้').includes(one.name)).toBe(isThere)
 })

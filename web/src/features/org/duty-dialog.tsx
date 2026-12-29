@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { PharmacistPostInput, PharmacistPosts, PharmacistPostType } from '@/api/api.gen.schemas'
 import { addPharmacistPost } from '@/api/org'
 import { thaiDay } from '@/local/clock'
-import { inTime, resultOf } from '@/ui/answers'
+import { inTime, plainText, resultOf } from '@/ui/answers'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDate, isDay, wrongYear } from '@/ui/dates'
 import { DateField, SelectField, TextField } from '@/ui/form-fields'
@@ -16,15 +16,15 @@ export const workingIn = ({ posts, pharmacists }: PharmacistPosts) => posts.filt
 
 const names = ['staffId', 'replacesStaffId', 'startsOn', 'endsOn', 'notifiedOn', 'noticeRef'] as const
 const isSame = (a: PharmacistPostInput, b: PharmacistPostInput) => a.type === b.type && names.every((name) => a[name] === b[name])
-/** As the server writes it. */
-const plain = (text: string) => text.normalize('NFC').trim().replace(/\s+/g, ' ')
 const dayHint = (day: string, without: string) => wrongYear(day) ?? (isDay(day) ? `คือ ${formatDate(day)}` : without)
 const choices = (from: Map<number, string>, none: string): [string, string][] => [['', none], ...[...from].map(([id, name]): [string, string] => [`${id}`, name])]
-const mayStayEmpty = `เว้นได้ จะขึ้นว่า${UNKNOWN}`
+const mayStayEmpty = `เว้นได้ถ้า${UNKNOWN} แต่ใส่ภายหลังยังไม่ได้`
 
 type DutyDialogProps = {
   type: PharmacistPostType
   known: PharmacistPosts
+  /** The last one that nobody knows the result of. The page has it: this dialog may be closed and opened again before anybody does. */
+  unsureRef: RefObject<PharmacistPostInput | undefined>
   /** Undefined when that did not work. */
   onReload: () => Promise<PharmacistPosts | undefined>
   onDone: (what: string) => void
@@ -33,7 +33,7 @@ type DutyDialogProps = {
 }
 
 /** Adds one. The server knows every rule, and says what is wrong with which field. */
-export function DutyDialog({ type, known, onReload, onDone, onCancel, focusAfter }: DutyDialogProps) {
+export function DutyDialog({ type, known, unsureRef, onReload, onDone, onCancel, focusAfter }: DutyDialogProps) {
   const stands = type === 'substitute'
   const [typed, setTyped] = useState(() => {
     const inCharge = new Set(workingIn(known).filter(({ post }) => post.type === 'in_charge').map(({ post }) => post.staffId))
@@ -41,8 +41,6 @@ export function DutyDialog({ type, known, onReload, onDone, onCancel, focusAfter
     return { staffId: stands ? '' : only(known.pharmacists.map(({ id }) => id)), replacesStaffId: stands ? only([...inCharge]) : '', startsOn: stands ? '' : thaiDay(Date.now()), endsOn: '', notifiedOn: '', noticeRef: '' }
   })
   const [failure, setFailure] = useState<Failure>()
-  /** The last one that nobody knows the result of. */
-  const unsure = useRef<PharmacistPostInput>(undefined)
   const isGone = useGone()
   const body = useRef<HTMLDivElement>(null)
   useEffect(() => { if (failure) body.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus() }, [failure])
@@ -58,22 +56,26 @@ export function DutyDialog({ type, known, onReload, onDone, onCancel, focusAfter
     setFailure(undefined)
     const next: PharmacistPostInput = {
       staffId: Number(typed.staffId), type, replacesStaffId: Number(typed.replacesStaffId) || null,
-      startsOn: typed.startsOn, endsOn: typed.endsOn || null, notifiedOn: typed.notifiedOn || null, noticeRef: plain(typed.noticeRef) || null,
+      startsOn: typed.startsOn, endsOn: typed.endsOn || null, notifiedOn: typed.notifiedOn || null, noticeRef: plainText(typed.noticeRef) || null,
     }
-    const last = unsure.current
+    const last = unsureRef.current
     // The server takes the same one once. Another one would be a second one, and nobody can take back the first.
     if (last && !isSame(last, next)) {
       const list = await onReload()
       if (isGone()) return
-      if (!list) return fail('ยังไม่ทราบว่าครั้งก่อนบันทึกแล้วหรือยัง จึงยังไม่ได้ส่งที่แก้ใหม่', 'โหลดรายการมาดูไม่ได้ ที่กรอกไว้ยังอยู่ ลองอีกครั้งเมื่อต่อเซิร์ฟเวอร์ได้')
-      unsure.current = undefined
-      if (list.posts.some(({ post }) => isSame(post, last))) return fail('ครั้งก่อนบันทึกไว้แล้ว ที่แก้ใหม่ยังไม่ได้บันทึก', `ปิดกล่องนี้ถ้ารายการนั้นถูกแล้ว กด “${confirm}” อีกครั้งจะเพิ่มอีกรายการตามที่กรอกไว้ตอนนี้`)
+      if (!list) return fail('ยังไม่ทราบว่าครั้งก่อนบันทึกแล้วหรือยัง จึงยังไม่ได้ส่งที่กรอกตอนนี้', 'โหลดรายการมาดูไม่ได้ ที่กรอกไว้ยังอยู่ ลองอีกครั้งเมื่อต่อเซิร์ฟเวอร์ได้')
+      unsureRef.current = undefined
+      const found = list.posts.find(({ post }) => isSame(post, last))
+      if (found) return fail('ครั้งก่อนบันทึกไว้แล้ว ที่กรอกตอนนี้ยังไม่ได้บันทึก', `ครั้งก่อนคือ ${found.staff} เป็น${postNames[last.type]} ตั้งแต่ ${formatDate(last.startsOn)} ปิดกล่องนี้ถ้าถูกแล้ว กด “${confirm}” อีกครั้งจะเพิ่มอีกรายการตามที่กรอกไว้ตอนนี้`)
     }
     const { isDone, isUnsure, problem } = resultOf(await addPharmacistPost(next, { signal: inTime() }).catch(() => undefined))
     if (isGone()) return
     const list = await onReload()
-    if (isDone || (isUnsure && list?.posts.some(({ post }) => isSame(post, next)))) return onDone(`บันทึกแล้ว: ${people.get(next.staffId)} เป็น${postNames[type]} ตั้งแต่ ${formatDate(next.startsOn)}`)
-    if (isUnsure) unsure.current = next
+    if (isDone || (isUnsure && list?.posts.some(({ post }) => isSame(post, next)))) {
+      unsureRef.current = undefined
+      return onDone(`บันทึกแล้ว: ${people.get(next.staffId)} เป็น${postNames[type]} ตั้งแต่ ${formatDate(next.startsOn)}`)
+    }
+    if (isUnsure) unsureRef.current = next
     setFailure(failureOf([...names], isUnsure ? undefined : problem))
   }
 
