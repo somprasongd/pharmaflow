@@ -31,8 +31,10 @@ export function HeldPage({ title, staffId, mayRelease, onBill }: HeldPageProps) 
     ...asked,
   })
   const lots = data?.pages.flatMap((page) => page.lots)
-  const move = (lot: HeldLot, way: Way) => { keepFocus(); setSaved(undefined); setOpen({ lot, way }) }
-  const notes = open?.way === 'release' ? [...toReadFirst(open.lot), ...(mayRelease ? [] : [`${whoReleases} ถ้าใช่ เซิร์ฟเวอร์จะไม่ให้ย้าย`])] : []
+  // Something may have come back since this page was loaded.
+  const move = (lot: HeldLot, way: Way) => { keepFocus(); setSaved(undefined); setOpen({ lot, way }); if (way === 'release') void refetch() }
+  const now = lots?.find(({ id }) => id === open?.lot.id)
+  const doubt = isFetching ? 'กำลังดูข้อมูลล่าสุด' : error ? 'ดูข้อมูลล่าสุดไม่ได้' : now ? undefined : 'ไม่พบ Lot นี้ในรายการล่าสุด'
   return (
     <Page title={title}>
       <p className="text-md text-muted-foreground">ของในสาขานี้ที่แยกไว้ไม่ให้ขาย · กักของเพิ่มจากหน้า Lot และวันหมดอายุ</p>
@@ -61,18 +63,26 @@ export function HeldPage({ title, staffId, mayRelease, onBill }: HeldPageProps) 
       )}
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>{lots ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามีของที่กักหรือไม่'}</Notice>}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
-      {open && <MoveLot {...open} available={open.way === 'back' ? open.lot.toDestroy : open.lot.quarantined} staffId={staffId} notes={notes} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
+      {open && <MoveHeld way={open.way} lot={now ?? open.lot} doubt={doubt} mayRelease={mayRelease} staffId={staffId} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
     </Page>
   )
 }
 
-/** The newest came with the lot. The others are asked for when somebody wants them. */
-function Moves({ lot, onBill }: { lot: HeldLot; onBill?: (id: number) => void }) {
-  const said = useRef<HTMLParagraphElement>(null)
-  const keepFocus = useFocusKept(said)
-  const [isAll, setIsAll] = useState(false)
+/** It stays when its lot leaves the list, with what was typed. doubt: why what is known of the lot may not be the latest. */
+function MoveHeld({ lot, way, doubt, mayRelease, ...rest }: { lot: HeldLot; way: Way; doubt?: string; mayRelease: boolean; staffId: number; onClose: (said?: string) => void }) {
+  const { moves, hasMore } = useMoves(lot, false)
+  const notes = way !== 'release' ? [] : [
+    ...(doubt ? [`${doubt} จึงยังไม่รู้ว่ามีใบคืนหรือการย้ายเพิ่มหรือไม่`] : []),
+    ...toReadFirst(lot, moves, hasMore),
+    ...(mayRelease ? [] : [`${whoReleases} ถ้าใช่ เซิร์ฟเวอร์จะไม่ให้ย้าย`]),
+  ]
+  return <MoveLot {...rest} lot={lot} way={way} available={way === 'back' ? lot.toDestroy : lot.quarantined} notes={notes} />
+}
+
+/** The newest came with the lot. The others are asked for when somebody wants them, and then everyone here has them. */
+function useMoves(lot: HeldLot, isAll: boolean) {
   const last = lot.moves.at(-1)?.id ?? 0
-  const { data, error, isFetching, hasNextPage, isFetchNextPageError, fetchNextPage, refetch } = useInfiniteQuery({
+  const older = useInfiniteQuery({
     queryKey: [...getListLotMovesQueryKey(lot.id), 'before', last],
     queryFn: ({ pageParam, signal }) => loaded(listLotMoves(lot.id, { before: pageParam }, { signal: AbortSignal.any([signal, inTime()]) })),
     initialPageParam: last,
@@ -80,8 +90,14 @@ function Moves({ lot, onBill }: { lot: HeldLot; onBill?: (id: number) => void })
     enabled: isAll && lot.hasMoreMoves,
     ...asked,
   })
-  const moves = [...lot.moves, ...(data?.pages.flatMap((page) => page.moves) ?? [])]
-  const hasMore = data ? hasNextPage : lot.hasMoreMoves
+  return { older, moves: [...lot.moves, ...(older.data?.pages.flatMap((page) => page.moves) ?? [])], hasMore: older.data ? older.hasNextPage : lot.hasMoreMoves }
+}
+
+function Moves({ lot, onBill }: { lot: HeldLot; onBill?: (id: number) => void }) {
+  const said = useRef<HTMLParagraphElement>(null)
+  const keepFocus = useFocusKept(said)
+  const [isAll, setIsAll] = useState(false)
+  const { older: { data, error, isFetching, hasNextPage, isFetchNextPageError, fetchNextPage, refetch }, moves, hasMore } = useMoves(lot, isAll)
   const more = () => { keepFocus(); if (!isAll) setIsAll(true); else void (data && (hasNextPage || isFetchNextPageError) ? fetchNextPage() : refetch()) }
   return (
     <section aria-label="เหตุและที่มา" className="flex flex-col gap-2 border-t border-border pt-3 text-sm">

@@ -14,6 +14,7 @@ let lots: Record<string, { lots: HeldLot[]; next?: string } | undefined>
 let older: Record<string, { moves: LotMove[]; next?: number } | undefined>
 let near: object[]
 let replies: Reply[]
+let wait: Promise<void> | undefined
 let sent: { path: string; key: string; body: LotMoveRequest }[]
 const move = (id: number, rest: Partial<LotMove> = {}): LotMove => ({ id, at: '2026-12-28T03:00:00Z', byName: 'สมมติ สอง', from: 'sellable', to: 'quarantined', qty: 2, reason: `เหตุสมมติ ${id}`, document: `stock.lot_move:${id}`, ...rest })
 const back = (id: number, condition?: string): LotMove => move(id, { from: null, document: `sale.sale_return_line:${id}`, reason: 'ลูกค้าคืน', ...(condition && { customerReturn: { billId: 41, billNo: 'A-000041', no: 'CN-1', condition } }) })
@@ -27,6 +28,7 @@ beforeEach(() => {
   older = {}
   near = [expiring]
   replies = []
+  wait = undefined
   sent = []
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
     if (init.method === 'POST') {
@@ -35,6 +37,7 @@ beforeEach(() => {
       if (reply === 'no answer') throw new TypeError('Failed to fetch')
       return of(reply.body, reply.status)
     }
+    if (path.startsWith('/api/held-lots')) await wait
     if (path.startsWith('/api/held-lots')) return of(lots[path.split('page=')[1] ?? ''])
     if (path.includes('/moves')) return of(older[path.split('before=')[1] ?? ''])
     if (path.startsWith('/api/expiring-lots')) return of({ asOf: new Date().toISOString(), version: 'a', counts: { expired: 0, within30: near.length, within60: 0, within90: 0, unknown: 0 }, lots: near })
@@ -172,10 +175,49 @@ test('STK-05/S25 what speaks against releasing it stands above the button, and s
   lots[''] = { lots: [{ ...held, moves: [{ ...back(9, 'unsellable'), qty: 4 }, back(8, 'unchecked'), back(6)], hasMoreMoves: true }] }
   await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
   await push('ปล่อยกลับไปขาย')
-  expect(notes()).toEqual(['ใบคืน CN-1 ลงไว้ว่าขายต่อไม่ได้ 4 เม็ด', expect.stringContaining('ไม่ทราบสภาพ'), expect.stringContaining('ยังมีการย้ายก่อนหน้านี้')])
+  expect(notes()).toEqual(['ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 4 เม็ด', 'ใบคืนลงสภาพไว้ว่ายังไม่ตรวจ: CN-1 2 เม็ด', expect.stringContaining('ไม่ทราบสภาพ'), expect.stringContaining('ยังมีการย้ายก่อนหน้านี้')])
   await push('ไม่ทำ')
   await push('ย้ายไปรอทำลาย')
   expect(notes()).toEqual([])
+})
+
+test('STK-05/S25 it counts the older moves that were loaded, and says nothing of others when there are none', async () => {
+  lots[''] = { lots: [{ ...held, expiresOn: null, moves: [move(9, { reason: 'ถูกเรียกคืน' }), back(8, 'made-up')], hasMoreMoves: true }] }
+  older = { 8: { moves: [back(7, 'unsellable')] } }
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  await push('ดูครั้งก่อนหน้า')
+  await push('ปล่อยกลับไปขาย')
+  expect(notes()).toEqual(['ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 2 เม็ด', 'ใบคืนลงสภาพไว้ว่าไม่ทราบ: CN-1 2 เม็ด', 'เคยแยกไว้ด้วยเหตุ “ถูกเรียกคืน”', 'ไม่ทราบวันหมดอายุ ดูวันที่กล่องก่อน'])
+})
+
+test('STK-05/S28 what came back since the page was loaded is there to read, and until then that nobody knows', async () => {
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  lots[''] = { lots: [{ ...held, quarantined: 6, moves: [back(10, 'unsellable'), move(9)] }] }
+  wait = new Promise((ready) => { addEventListener('answer', () => ready(), { once: true }) })
+  await push('ปล่อยกลับไปขาย')
+  expect(notes()).toEqual([expect.stringMatching(/กำลังดูข้อมูลล่าสุด จึงยังไม่รู้/)])
+  await fill('6', 'ตรวจแล้ว')
+  dispatchEvent(new Event('answer'))
+  await settle()
+  expect(notes()).toEqual(['ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 2 เม็ด'])
+  expect(dialog()).toContain('ตอนนี้มี 6 เม็ด')
+  expect([field('จำนวน').value, field('เหตุผล').value]).toEqual(['6', 'ตรวจแล้ว'])
+})
+
+test.each([
+  ['not_enough', { available: 4 }, { quarantined: 4, moves: [back(10, 'unsellable')] }, 'ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 2 เม็ด'],
+  ['lot_expired', {}, { isExpired: true }, 'Lot นี้หมดอายุแล้ว ไม่มีใครปล่อยได้'],
+  ['not_enough', { available: 0 }, undefined, 'ไม่พบ Lot นี้ในรายการล่าสุด จึงยังไม่รู้ว่ามีใบคืนหรือการย้ายเพิ่มหรือไม่'],
+  ['not_enough', { available: 4 }, 'busy', 'ดูข้อมูลล่าสุดไม่ได้ จึงยังไม่รู้ว่ามีใบคืนหรือการย้ายเพิ่มหรือไม่'],
+])('STK-05/S28 after %s %o it reads the lot again', async (code, more, now, said) => {
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  await push('ปล่อยกลับไปขาย')
+  await fill('20', 'ตรวจแล้ว')
+  lots[''] = now === 'busy' ? undefined : { lots: now ? [{ ...held, ...(now as object) }] : [] }
+  replies = [refusal(code, more)]
+  await push('ปล่อยกลับไปขาย 20 เม็ด')
+  expect(notes()).toEqual([said])
+  expect([field('จำนวน').value, field('เหตุผล').value]).toEqual(['20', 'ตรวจแล้ว'])
 })
 
 test('STK-05/S26 without an answer nobody knows, and the same goes again with the same key and the same person', async () => {

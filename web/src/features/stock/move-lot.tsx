@@ -33,14 +33,19 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
   const { from, to, name, about } = ways[way]
   const [asker] = useState(staffId)
   const sent = useRef<{ key: string; request: LotMoveRequest }>(undefined)
-  const [left, setLeft] = useState(available)
+  // What a refusal said counts until the page knows something newer.
+  const [told, setTold] = useState<{ when: number; left: number }>()
+  const left = told?.when === available ? told.left : available
   const [qty, setQty] = useState('')
   const [reason, setReason] = useState('')
   const [wrong, setWrong] = useState<{ qty?: string; reason?: string }>({})
   const [refused, setRefused] = useState<string>()
   const [isUnsure, setIsUnsure] = useState(false)
   const body = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (refused || isUnsure) body.current?.scrollIntoView({ block: 'start' }) }, [refused, isUnsure])
+  // What is to be read stands above the button, and comes into view also when it changes while the dialog is open.
+  const toRead = useRef<HTMLDivElement>(null)
+  const allToRead = [refused, isUnsure && name, ...notes].filter(Boolean).join('\n')
+  useEffect(() => { if (allToRead) toRead.current?.scrollIntoView({ block: 'nearest' }) }, [allToRead])
   // Only after a press: what is corrected in one field must not take the focus to another.
   const [stops, setStops] = useState(0)
   useEffect(() => { if (stops > 0) body.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus() }, [stops])
@@ -62,14 +67,14 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
     if (!sent.current || !same(sent.current.request, request)) sent.current = { key: newKey(), request }
     const answer = await moveLot(lot.id, request, { signal: inTime(), headers: { 'Idempotency-Key': sent.current.key } }).catch(() => undefined)
     const { isDone, isUnsure: isLost, problem } = resultOf(answer)
-    if (isDone || problem.code === 'not_enough') void showNew(client)
+    if (!isLost) void showNew(client)
     if (isDone) return onClose(`${name}แล้ว ${n(count)}: ${its}`)
     if (isLost) setIsUnsure(true)
     if (isLost) return setRefused(undefined)
     if (isSure(problem.code)) setIsUnsure(false)
     if (problem.code === 'request_reused') sent.current = undefined
     const now = (answer?.data as Partial<LotMoveConflict> | undefined)?.available
-    if (now !== undefined) setLeft(now)
+    if (now !== undefined) setTold({ when: available, left: now })
     setRefused(now === undefined ? problem.message : `ตอนนี้มีแค่ ${n(now)} อาจมีคนย้ายหรือขายไปก่อน`)
     const under = (field: string) => problem.fields?.find((each) => each.field === field)?.message
     setWrong({ qty: under('qty'), reason: under('reason') })
@@ -84,8 +89,6 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
   return (
     <ConfirmDialog title={`${name}: ${its}`} description={about} confirm={isUnsure ? 'ส่งอีกครั้ง' : count ? `${name} ${n(count)}` : name} onConfirm={send} onCancel={close}>
       <div ref={body} className="flex flex-col gap-4">
-        {isUnsure && <Notice kind="unknown" title={`ไม่ทราบว่า${name}แล้วหรือยัง`}>ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ ย้ายครั้งเดียว</Notice>}
-        {refused && <Notice kind="block" title={refused}>{!isUnsure && 'ครั้งนี้ยังไม่ได้ย้าย'}</Notice>}
         <TextField label={`จำนวน (${lot.baseUnit})`} hint={`ตอนนี้มี ${n(left)}`} autoFocus autoComplete="off" inputMode="numeric" value={qty} error={wrong.qty} readOnly={isUnsure} onChange={(next) => { setQty(next); setWrong({ ...wrong, qty: undefined }) }} />
         <div className="flex flex-col gap-2">
           {way === 'hold' && <div role="group" aria-label="เลือกเหตุผล" className="flex flex-wrap gap-2">
@@ -94,7 +97,11 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
           </div>}
           <TextField label="เหตุผล" name="reason" hint="แก้ทีหลังไม่ได้ · อย่าใส่ชื่อหรือเรื่องของลูกค้า" autoComplete="off" maxLength={200} value={reason} error={wrong.reason} readOnly={isUnsure} onChange={put} />
         </div>
-        {notes.length > 0 && <Notice kind="warn" title="อ่านก่อนกดปล่อย"><ul className="list-disc pl-5 wrap-anywhere">{notes.map((note) => <li key={note}>{note}</li>)}</ul></Notice>}
+        <div ref={toRead} className="flex flex-col gap-4 empty:hidden">
+          {isUnsure && <Notice kind="unknown" title={`ไม่ทราบว่า${name}แล้วหรือยัง`}>ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดส่งอีกครั้งได้ ย้ายครั้งเดียว</Notice>}
+          {refused && <Notice kind="block" title={refused}>{!isUnsure && 'ครั้งนี้ยังไม่ได้ย้าย'}</Notice>}
+          {notes.length > 0 && <Notice kind="warn" title="อ่านก่อนกดปล่อย"><ul className="list-disc pl-5 wrap-anywhere">{notes.map((note) => <li key={note}>{note}</li>)}</ul></Notice>}
+        </div>
       </div>
     </ConfirmDialog>
   )
