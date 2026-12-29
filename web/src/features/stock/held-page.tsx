@@ -36,6 +36,8 @@ export function HeldPage({ title, staffId, mayRelease, onBill }: HeldPageProps) 
   // Something may have come back since this page was loaded.
   const move = (lot: HeldLot, way: Way) => { keepFocus(); setSaved(undefined); setOpen({ lot, way }); if (way === 'release') void refetch() }
   const now = lots?.find(({ id }) => id === open?.lot.id)
+  // What was known last stays when it leaves the list, and not what there was when the dialog opened.
+  if (open && now && now !== open.lot) setOpen({ ...open, lot: now })
   const doubt = isFetching ? 'กำลังดูข้อมูลล่าสุด' : error ? 'ดูข้อมูลล่าสุดไม่ได้' : now ? undefined : 'ไม่พบ Lot นี้ในรายการล่าสุด'
   return (
     <Page title={title}>
@@ -65,7 +67,7 @@ export function HeldPage({ title, staffId, mayRelease, onBill }: HeldPageProps) 
       )}
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>{lots ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามีของที่กักหรือไม่'}</Notice>}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
-      {open && <MoveHeld way={open.way} lot={now ?? open.lot} doubt={doubt} mayRelease={mayRelease} staffId={staffId} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
+      {open && <MoveHeld way={open.way} lot={open.lot} doubt={doubt} mayRelease={mayRelease} staffId={staffId} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
     </Page>
   )
 }

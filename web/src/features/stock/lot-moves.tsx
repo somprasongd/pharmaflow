@@ -37,11 +37,12 @@ export function Moves({ lot, known, onBill }: MovesProps) {
   const [isAll, setIsAll] = useState(!known)
   const { older: { data, error, isFetching, hasNextPage, isFetchNextPageError, fetchNextPage, refetch }, moves, hasMore } = useMoves(lot.id, known, isAll)
   const isKnown = !!(known ?? data)
-  const more = () => { keepFocus(); if (!isAll) setIsAll(true); else void (data && (hasNextPage || isFetchNextPageError) ? fetchNextPage() : refetch()) }
+  // When all of it was asked for again and did not come, the page after the last would hide that the newest are not there.
+  const more = () => { keepFocus(); if (!isAll) setIsAll(true); else void ((error ? isFetchNextPageError : hasNextPage) ? fetchNextPage() : refetch()) }
   return (
     <section aria-label="เหตุและที่มา" className="flex flex-col gap-2 border-t border-border pt-3 text-sm">
       <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-muted-foreground empty:absolute">
-        {!isKnown ? !error && 'กำลังโหลดประวัติ…' : moves.length === 0 ? 'ไม่มีการย้ายเข้าหรือออกจากที่กักและรอทำลาย' : `แสดงการย้าย ${moves.length} ครั้ง ${hasMore ? 'ยังมีอีก' : 'ครบแล้ว'}`}{moves.length > 1 && lot.quarantined + lot.toDestroy > 0 && ' · ไม่ทราบว่าของที่เหลือมาจากครั้งใด'}
+        {!isKnown ? !error && 'กำลังโหลดประวัติ…' : moves.length === 0 && !error ? 'ไม่มีการย้ายเข้าหรือออกจากที่กักและรอทำลาย' : `แสดงการย้าย ${moves.length} ครั้ง ${hasMore ? 'ยังมีอีก' : error ? 'อาจไม่ครบ' : 'ครบแล้ว'}`}{moves.length > 1 && lot.quarantined + lot.toDestroy > 0 && ' · ไม่ทราบว่าของที่เหลือมาจากครั้งใด'}
       </p>
       <ol className="flex flex-col gap-2 empty:hidden">{moves.map((each) => <Move key={each.id} move={each} unit={lot.baseUnit} onBill={onBill} />)}</ol>
       {error && <Notice kind="warn" title={error.message}>{isKnown ? 'ประวัติที่เห็นอาจไม่ครบ' : 'จึงยังไม่รู้ว่า Lot นี้เคยถูกย้ายหรือไม่'}</Notice>}
