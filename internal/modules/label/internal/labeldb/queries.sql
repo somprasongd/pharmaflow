@@ -20,3 +20,10 @@ where case when l.code is null then 0 else l.version end = sqlc.arg(version)::in
 -- name: StopChoosing :execrows
 update label.product_label l set code = null, version = l.version + 1, chosen_at = now(), chosen_by = sqlc.arg(by)
 where l.product_id = sqlc.arg(product) and l.audience = sqlc.arg(audience) and l.symptom is not distinct from sqlc.narg(symptom)::text and l.code is not null and l.version = sqlc.arg(version);
+
+-- name: ListMarks :many
+-- For each product for which a label was chosen, a text that is another one whenever that is, or the drug.
+select x.product_id, left(md5(string_agg(x.said, ' ' order by x.said)), 12)::text as mark from (
+  select l.product_id, 'chosen ' || l.id || ' ' || l.version as said, true as is_label from label.product_label l where l.code is not null
+  union all select d.product_id, 'drug ' || max(d.id), false from label.drug_change d group by d.product_id) x
+group by x.product_id having bool_or(x.is_label) order by x.product_id;

@@ -26,8 +26,9 @@ const labelChosen, labelNotInUse = "label.chosen", "label.choice_ended"
 var Sentences = map[string]string{labelChosen: "เลือกฉลากประจำสินค้า", labelNotInUse: "เลิกใช้ฉลากที่เลือกไว้ให้สินค้า"}
 
 var (
-	errDrugChanged = problem.New(problem.Conflict, "drug_changed", "ข้อมูลของสินค้าที่ใช้เลือกฉลากเปลี่ยนไปแล้ว โหลดใหม่แล้วเลือกฉลากอีกครั้ง")
-	errChanged     = problem.New(problem.Conflict, "changed", "มีคนเลือกหรือเลิกใช้ฉลากช่องนี้ไปก่อน โหลดใหม่แล้วเลือกอีกครั้ง")
+	errDrugChanged  = problem.New(problem.Conflict, "drug_changed", "ข้อมูลของสินค้าที่ใช้เลือกฉลากเปลี่ยนไปแล้ว โหลดใหม่แล้วเลือกฉลากอีกครั้ง")
+	errChanged      = problem.New(problem.Conflict, "changed", "มีคนเลือกหรือเลิกใช้ฉลากช่องนี้ไปก่อน โหลดใหม่แล้วเลือกอีกครั้ง")
+	errLabelChanged = problem.New(problem.Conflict, "label_changed", "ฉลากนี้มีฉบับใหม่กว่าที่เห็น เปิดดูฉลากใหม่แล้วเลือกอีกครั้ง")
 )
 
 // DrugChanged is for the module of the products: what was chosen for this one is not used until somebody chooses again, in every legal entity
@@ -39,7 +40,7 @@ func DrugChanged(ctx context.Context, tx *db.Tx, product int64) error {
 // choices is what the legal entity of a transaction chose for some products, with the key of what is in each of them now, and of what each of those labels is for now.
 type choices struct {
 	keys map[int64]string
-	aims map[string]string
+	aims map[string]drugref.LabelAim
 	made map[int64][]labeldb.ListChoicesRow
 }
 
@@ -81,7 +82,7 @@ func (c choices) of(product int64, fits drugref.Match) (used, again []labelapi.C
 	used, again = []labelapi.ChosenLabel{}, []labelapi.ChosenLabel{}
 	for _, l := range c.made[product] {
 		one := labelapi.ChosenLabel{Code: l.Code, Audience: labelapi.LabelAudience(l.Audience), Symptom: l.Symptom, Version: l.Version}
-		if l.DrugKey == c.keys[product] && l.LabelKey == c.aims[l.Code] && isOneOf(fits, l.Code) {
+		if l.DrugKey == c.keys[product] && l.LabelKey == c.aims[l.Code].Aim && isOneOf(fits, l.Code) {
 			used = append(used, one)
 		} else {
 			again = append(again, one)
@@ -111,8 +112,10 @@ func (s *Service) choose(ctx context.Context, who db.Actor, id int64, typed labe
 			return err
 		}
 		symptom, ok := org.Detail(typed.Symptom, 60)
-		if !ok || !typed.Audience.Valid() {
-			return problem.Wrong(problem.Field{Name: "symptom", Message: "ใส่อาการไม่เกิน 60 ตัวอักษร หรือเว้นว่าง และเลือกว่าสำหรับใคร"})
+		if !typed.Audience.Valid() {
+			return problem.Wrong(problem.Field{Name: "audience", Message: "เลือกว่าฉลากนี้สำหรับใคร"})
+		} else if !ok || symptom == nil && typed.Symptom != nil {
+			return problem.Wrong(problem.Field{Name: "symptom", Message: "ใส่ชื่ออาการไม่เกิน 60 ตัวอักษร ถ้าเป็นฉลากประจำที่ไม่แยกอาการ ให้เลือกแบบไม่แยกอาการ"})
 		}
 		its, err := s.goods.WhatToLabel(ctx, tx, id)
 		if err != nil {
@@ -145,19 +148,24 @@ func (s *Service) choose(ctx context.Context, who db.Actor, id int64, typed labe
 		} else if !isOneOf(fits[0], *typed.Code) {
 			return problem.Wrong(problem.Field{Name: "code", Message: "ฉลากนี้ไม่ได้อยู่ในรายการที่เลือกให้สินค้านี้ได้ โหลดใหม่แล้วเลือกอีกครั้ง"})
 		}
-		found, err := s.drugs.Labels(ctx, tx, false, *typed.Code)
+		if typed.Release == nil {
+			return problem.Wrong(problem.Field{Name: "release", Message: "บอกด้วยว่าเห็นฉลากฉบับใด โหลดใหม่แล้วเลือกอีกครั้ง"})
+		}
+		all, err := s.drugs.LabelAims(ctx, tx, *typed.Code) // what is checked and what is kept are of one revision
+		seen, isInUse := all[*typed.Code]
 		if err != nil {
 			return err
-		} else if of := labelapi.LabelAudience(found[0].Audience); of != typed.Audience && of != labelapi.Any && typed.Audience != labelapi.Any {
+		} else if !isInUse || *typed.Release != seen.Release {
+			return errLabelChanged
+		} else if of := labelapi.LabelAudience(seen.Audience); of != typed.Audience && of != labelapi.Any && typed.Audience != labelapi.Any {
 			return problem.Wrong(problem.Field{Name: "audience", Message: "ฉลากของผู้ใหญ่ใช้กับเด็กไม่ได้ และฉลากของเด็กใช้กับผู้ใหญ่ไม่ได้"})
 		}
-		aims, err := s.drugs.LabelAims(ctx, tx, *typed.Code)
-		if err != nil || now.Code == *typed.Code && now.DrugKey == typed.DrugKey && now.LabelKey == aims[*typed.Code] { // the same once more
-			return err
+		if now.Code == *typed.Code && now.DrugKey == typed.DrugKey && now.LabelKey == seen.Aim { // the same once more
+			return nil
 		} else if err := audit.Do(ctx, tx, labelChosen, ""); err != nil {
 			return err
 		}
-		return unlessChanged(q.Choose(ctx, labeldb.ChooseParams{Product: id, Audience: string(typed.Audience), Symptom: symptom, Code: *typed.Code, DrugKey: typed.DrugKey, LabelKey: aims[*typed.Code], Version: typed.Version, By: who.Staff}))
+		return unlessChanged(q.Choose(ctx, labeldb.ChooseParams{Product: id, Audience: string(typed.Audience), Symptom: symptom, Code: *typed.Code, DrugKey: typed.DrugKey, LabelKey: seen.Aim, Version: typed.Version, By: who.Staff}))
 	})
 }
 

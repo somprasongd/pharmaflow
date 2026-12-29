@@ -69,6 +69,7 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 		t.Helper()
 		var now struct {
 			DrugKey               string
+			Labels, ToChoose      []struct{ Release int }
 			Chosen, ToChooseAgain []struct{ Version int }
 		}
 		if err := json.Unmarshal([]byte(does(device, "GET", "/api/products/1/labels", "", http.StatusOK)), &now); err != nil {
@@ -78,7 +79,7 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 		for _, c := range append(now.Chosen, now.ToChooseAgain...) {
 			seen = c.Version
 		}
-		return does(device, "PUT", "/api/products/1/chosen-label", fmt.Sprintf(`{"drugKey": %q, "code": "L5", "audience": "any", "symptom": null, "version": %d}`, now.DrugKey, seen), status)
+		return does(device, "PUT", "/api/products/1/chosen-label", fmt.Sprintf(`{"drugKey": %q, "code": "L5", "release": %d, "audience": "any", "symptom": null, "version": %d}`, now.DrugKey, append(now.Labels, now.ToChoose...)[0].Release, seen), status)
 	}
 	const chosen = `"chosen":[{"audience":"any","code":"L5","symptom":null,"version":`
 	is := func(what string, inUse bool, pending string) {

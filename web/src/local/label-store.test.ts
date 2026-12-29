@@ -175,6 +175,32 @@ test('OFF-01/S377 what this device does not know is not that there is no label',
   vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(() => { throw new DOMException('', 'UnknownError') })
   expect(await store.labels.read(sold(), 1)).toEqual(unknown('unread'))
 })
+test('OFF-01/S386 with another choice of the shop in one of the sets the labels are still there, and it says that it does not know which one was chosen', async () => {
+  const store = open()
+  await store.belongTo(here)
+  const chosen = [{ code: 'LBL-90002', audience: 'any' as const, symptom: null, version: 1 }]
+  await store.keep(labelSet({ products: [ofProduct(1, ['LBL-90001', 'LBL-90002'], ['LBL-90003'], { labelKey: 'k1.a', chosen }), ofProduct(2, ['LBL-90002'], [], { labelKey: 'k2.a', chosen })] }))
+  const second = { is: 'known', asOf, labels: [someLabel('LBL-90002')], toChoose: [], noneBecause: null }
+  for (const [name, first, told] of [['the same', 'k1.a', { ...known, chosen }], ['another one was chosen', 'k1.b', { ...known, chosen: null }], ['kept before anybody chose', 'k1', { ...known, chosen: null }], ['another product with the same choice', 'other.a', unknown('other_product')], ['not sold any more', null, unknown('other_product')]] as const) {
+    const set = sold({ 1: first, 2: 'k2.a' }, { serverTime: later * 1e10 })
+    expect([await store.labels.read(set, 1), await store.labels.read(set, 2)], name).toEqual([told, { ...second, chosen }])
+    expect((await store.labels.asking(set, null)) !== null, name).toBe(first !== 'k1.a' && first !== null)
+  }
+})
+test('OFF-01/S388 a page from before anybody could choose kept the labels of a product with a choice: this device does not know it, and asks once for all', async () => {
+  const store = open()
+  await store.belongTo(here)
+  const chosen = [{ code: 'LBL-90001', audience: 'adult' as const, symptom: null, version: 1 }]
+  const its = labelSet({ products: [ofProduct(1, ['LBL-90001', 'LBL-90002'], ['LBL-90003'], { labelKey: 'k1.a', chosen }), ofProduct(2)] })
+  await store.keep(its)
+  const set = sold({ 1: 'k1.a', 2: 'k2' }, { serverTime: later * 1e10 })
+  expect(await store.labels.asking(set, null)).toBe(null)
+  await store.db.table('labels').where('key').startsWith('labels').modify((row: { products: { chosen?: unknown }[] }) => { for (const p of row.products) delete p.chosen })
+  expect([await store.labels.read(set, 1), await store.labels.read(set, 2)]).toEqual([{ ...known, chosen: null }, none])
+  const asked = await store.ask(set)
+  expect([asked.haveTexts, asked.haveProducts]).toEqual([undefined, undefined])
+  expect([await store.labels.take(its, asked), await store.labels.read(set, 1), await store.labels.asking(set, null)]).toEqual([saved, { ...known, chosen }, null])
+})
 
 const post = (staffId: number, startsOn = '2026-01-01') => ({ staffId, type: 'in_charge' as const, startsOn, endsOn: null, notifiedOn: null })
 test('OFF-01/S378 the shop and who is on duty, and what is missing', async () => {

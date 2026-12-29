@@ -107,12 +107,18 @@ func (s *Service) ListLabels(ctx context.Context, r db.Reader, form, route strin
 	return all, fits[0].Why, err
 }
 
-// LabelAims gives for each of these labels that is in use a text that changes with the drug, the strength and the ages that it is for, and not with its words.
-func (*Service) LabelAims(ctx context.Context, r db.Reader, codes ...string) (map[string]string, error) {
+// LabelAim is what a label is, without its words. Aim changes with the drug, the strength and the ages that it is for.
+type LabelAim struct {
+	Release       int32
+	Audience, Aim string
+}
+
+// LabelAims gives it for each of these labels that is in use, all of one label from one revision.
+func (*Service) LabelAims(ctx context.Context, r db.Reader, codes ...string) (map[string]LabelAim, error) {
 	rows, err := drugrefdb.New(r).ListLabelAims(ctx, codes)
-	aims := make(map[string]string, len(rows))
+	aims := make(map[string]LabelAim, len(rows))
 	for _, l := range rows {
-		aims[l.Code] = l.Aim
+		aims[l.Code] = LabelAim{l.Version, l.Audience, l.Aim}
 	}
 	return aims, err
 }

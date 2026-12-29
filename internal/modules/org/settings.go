@@ -67,17 +67,18 @@ func UnusualTimesOf(ctx context.Context, r db.Reader) (t UnusualTimes, err error
 
 // CashRoundingOf is to what this shop rounds cash down, in satang. 0: not at all.
 func CashRoundingOf(ctx context.Context, r db.Reader) (int64, error) {
-	rows, err := orgdb.New(r).ReadSettings(ctx, []string{cashRounding})
-	if err != nil {
-		return 0, err
-	}
-	return strconv.ParseInt(rows[0].Value, 10, 64)
+	step, _, err := SaleSettingsOf(ctx, r)
+	return step, err
 }
 
-// ShowsPictures says whether this shop wants pictures of products on the page to sell on.
-func ShowsPictures(ctx context.Context, r db.Reader) (bool, error) {
-	rows, err := orgdb.New(r).ReadSettings(ctx, []string{showPictures})
-	return err == nil && rows[0].Value == "on", err
+// SaleSettingsOf is CashRoundingOf, and whether this shop wants pictures of products on the page to sell on.
+func SaleSettingsOf(ctx context.Context, r db.Reader) (step int64, showsPictures bool, err error) {
+	rows, err := orgdb.New(r).ReadSettings(ctx, []string{cashRounding, showPictures})
+	if err != nil {
+		return 0, false, err
+	}
+	step, err = strconv.ParseInt(rows[0].Value, 10, 64)
+	return step, rows[1].Value == "on", err
 }
 
 type (
