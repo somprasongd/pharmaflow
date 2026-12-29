@@ -98,7 +98,7 @@ export const sellAs = (cart: Cart, { person }: Around): Cart => ({ ...cart, sell
 
 const [hour, slip] = [3_600_000, 5 * 60_000]
 /** The same cart, unless nobody changed it for too long. A clock may go back a little (clock.ts). Further back nobody can tell how old the answers are, and they go too. */
-export function withoutOldAnswers(cart: Cart, { at, answersHours }: Around): Cart {
+export function withoutOldAnswers(cart: Cart, { at, answersHours }: Pick<Around, 'at' | 'answersHours'>): Cart {
   if (!cart.answers.warfarin && topics.every((topic) => cart.answers[topic].is === 'not_asked')) return cart
   const age = isWhole(at, 0) && cart.changedAt !== null ? at - cart.changedAt : NaN
   const isNew = age >= -slip && age <= (isWhole(answersHours, 1, 24) ? answersHours : 24) * hour

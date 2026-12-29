@@ -348,7 +348,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         </ParkedDialog>
       )}
       {asking?.labels && labelSet && <CartLabels sale={sale} set={labelSet} bills={bills} only={asking.labels === 'all' ? undefined : asking.labels} now={() => props.clock.now().at} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CartLabels>}
-      {asking && !asking.labels && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
+      {asking && !asking.labels && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel

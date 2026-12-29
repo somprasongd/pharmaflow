@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { act } from 'react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
 import { labelSet, ofProduct, someLabel } from '@/local/label-sample'
 import type { DrugLabel } from '@/local/label-words'
@@ -651,4 +651,240 @@ test('LBL-01/S29 only the law, the shop and a pharmacist who did not confirm it 
   // Goods, money, and what whoever sells puts right. With what was confirmed there is no stop.
   expect(await told(stop(11, 'short', 'pharmacist', 0), stop(15, 'no_total', 'nobody', 0), stop(12, 'short', 'seller', 0))).toEqual([false, false])
   expect(await told()).toEqual([false, false])
+})
+
+/** The doses in the open dialog, in the order of the cart: also of two lines of one drug, which have the same name. */
+const doses = () => [...box().querySelectorAll('label')].filter((each) => each.textContent === 'ขนาด').map((each) => document.getElementById(each.htmlFor) as HTMLInputElement)
+const seen = async () => { await openAll(); const its = doses().map(({ value }) => value); await press('Escape'); return its }
+const openAll = async () => { await press('t', { alt: true, code: 'KeyT' }); await shows(() => expect(doses()).not.toEqual([])) }
+const writeAt = async (i: number, dose: string) => { await openAll(); await choose(doses()[i]!, dose); await press('Escape') }
+const takeOut = (name: string) => click(ofLine('เอา', name, 'ออก')!)
+async function park() { await click(button('พักบิล')!); await shows(() => expect(button('พักบิล')).toBeUndefined()) }
+/** With goods on the screen, those are put aside instead. */
+async function bringBack(name: string) { await click([...document.querySelectorAll('button')].find((each) => each.textContent.startsWith('ที่พัก'))!); await shows(() => expect(back()).not.toBeNull()); await click(back()!); await shows(() => expect(quantityOf(name)).toBeTruthy()) }
+/** The shop lets whoever sells give a price for a drug. */
+const openWithPrices = async () => { set.settings.drugItemDiscount = true; onTestFinished(() => { set.settings.drugItemDiscount = false }); await openTill() }
+/** Two lines of the same drug and unit, as the first has a price of its own. */
+async function twice() {
+  await scan(codeOf(20))
+  await click(find(`[aria-label^="แก้ราคาหรือส่วนลด ${simple!.tradeName}"]`))
+  await pass(20)
+  await choose([...box().querySelectorAll('label')].find((each) => each.textContent!.startsWith('ราคาใหม่ต่อ'))!.control as HTMLInputElement, '40')
+  await click(button('ใช้ราคานี้')!)
+  await pass(20)
+  await scan(codeOf(20))
+}
+const who = (name: string) => [...box().querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === name)!
+const typedNow = async () => { await openAll(); const its = ['ชื่อผู้รับยา', 'อายุ (ปี)'].map((name) => field(name)!.value); its.push(...doses().map(({ value }) => value)); await press('Escape'); return its }
+const typeOf = async (years = '40') => { await openAll(); await write('ชื่อผู้รับยา', 'ผู้รับลับสมมติ'); await write('อายุ (ปี)', years); await choose(doses()[1]!, 'ขนาดลับสมมติ'); await press('Escape') }
+const nothing = ['', '', '', '']
+const longAfter = 25 * 3_600_000
+
+test('LBL-01/S35 what was written for a drug is on that drug after a line before it went and the bill was put aside', async () => {
+  await openTill()
+  for (const id of [1, 20, 10]) await scan(codeOf(id))
+  await writeAt(0, 'ขนาดของตัวแรก')
+  await takeOut(goods[0]!.tradeName)
+  expect(await seen()).toEqual(['ขนาดของตัวแรก', ''])
+  await park()
+  await bringBack(full!.tradeName)
+  expect(await seen()).toEqual(['ขนาดของตัวแรก', ''])
+})
+
+test('LBL-01/S35 what was written for a drug that was taken out is on no other drug that comes after it', async () => {
+  await openTill()
+  for (const id of [1, 20]) await scan(codeOf(id))
+  await writeAt(0, 'ขนาดของตัวที่เอาออก')
+  await takeOut(simple!.tradeName)
+  await park()
+  await bringBack(goods[0]!.tradeName)
+  await scan(codeOf(10))
+  expect(await seen()).toEqual([''])
+})
+
+test('LBL-01/S35 of two lines of one drug each has its own, also with two bills that change places, and after the payment', async () => {
+  await openWithPrices()
+  await scan(codeOf(1))
+  await twice()
+  await writeAt(0, 'ขนาดบรรทัดหนึ่ง')
+  await writeAt(1, 'ขนาดบรรทัดสอง')
+  await takeOut(goods[0]!.tradeName)
+  await park()
+  for (const id of [1, 10]) await scan(codeOf(id))
+  await writeAt(0, 'ขนาดของบิลสอง')
+  await takeOut(goods[0]!.tradeName)
+  await bringBack(simple!.tradeName)
+  expect(await seen()).toEqual(['ขนาดบรรทัดหนึ่ง', 'ขนาดบรรทัดสอง'])
+  await bringBack(full!.tradeName)
+  expect(await seen()).toEqual(['ขนาดของบิลสอง'])
+  await bringBack(simple!.tradeName)
+  await press('F4')
+  await press('Enter')
+  await shows(() => expect(button('เริ่มบิลใหม่')).toBeDefined())
+  await pass(300)
+  await click(button('ฉลากยา')!)
+  await shows(() => expect(doses().map(({ value }) => value)).toEqual(['ขนาดบรรทัดหนึ่ง', 'ขนาดบรรทัดสอง']))
+})
+
+const lost = 'ไม่ได้ใช้ข้อความที่แก้ไว้ของยานี้'
+test('LBL-01/S36 with a line of the same drug that did not come back nobody knows whose the text is: it is not used, and the drug says so until somebody writes', async () => {
+  await openWithPrices()
+  await scan(codeOf(10))
+  await twice()
+  await writeAt(0, 'ขนาดของอีกยา')
+  await writeAt(1, 'ขนาดบรรทัดที่หายไป')
+  await park()
+  const { db } = openStore()
+  await db.table('carts').toCollection().modify((row: { cart: { lines: { quantity: unknown }[] } }) => { row.cart.lines[1]!.quantity = 'x' })
+  db.close()
+  await bringBack(simple!.tradeName)
+  await openAll()
+  expect(doses().map(({ value }) => value)).toEqual(['ขนาดของอีกยา', ''])
+  expect([section(full!.tradeName).includes(lost), section(simple!.tradeName).includes(lost)]).toEqual([false, true])
+  await choose(doses()[1]!, 'ขนาดที่เขียนใหม่')
+  expect(box().textContent).not.toContain(lost)
+})
+
+test('LBL-01/S36 a line that went into another one with its unit says that its text is not used', async () => {
+  await openTill()
+  for (const code of [codeOf(10), codeOf(20), codeOf(20, 2)]) await scan(code)
+  await writeAt(1, 'ขนาดบรรทัดที่หายไป')
+  const unit = find<HTMLSelectElement>(`select[aria-label^="หน่วยของ ${simple!.tradeName}"]`)
+  await act(async () => unit.focus())
+  await choose(unit, '201')
+  await act(async () => find('[role=combobox]').focus())
+  await openAll()
+  expect(doses().map(({ value }) => value)).toEqual(['', ''])
+  expect([section(full!.tradeName).includes(lost), section(simple!.tradeName).includes(lost)]).toEqual([false, true])
+})
+
+test('LBL-01/S37 another one takes the drug as soon as somebody says so the first time, when they go back, and when they ask a new one: nothing of the labels stays', async () => {
+  await openTill()
+  for (const id of [10, 20]) await scan(codeOf(id))
+  for (const choice of ['ซื้อให้คนอื่น', 'คนที่มาซื้อ']) {
+    await typeOf()
+    expect(await typedNow()).toEqual(['ผู้รับลับสมมติ', '40', '', 'ขนาดลับสมมติ'])
+    await toHistory()
+    await click(who(choice))
+    await press('Escape')
+    expect(await typedNow(), choice).toEqual(nothing)
+  }
+  // Nobody answered anything yet: what stands in the field is no age.
+  await typeOf()
+  await toHistory()
+  await write('อายุ (ปี)', '200')
+  await click(button('เริ่มถามคนใหม่')!)
+  await press('Escape')
+  expect(await typedNow()).toEqual(nothing)
+})
+
+test('LBL-01/S37 an age that is only taken out of the history leaves the text, to be read again', async () => {
+  await openTill()
+  for (const id of [10, 20]) await scan(codeOf(id))
+  await toHistory()
+  await write('อายุ (ปี)', '30')
+  await press('Escape')
+  await writeAt(1, 'ขนาดลับสมมติ')
+  await toHistory()
+  await click(who('ไม่ทราบ'))
+  await click(who('ยังไม่ได้ถาม'))
+  await press('Escape')
+  await openAll()
+  expect([doses()[1]!.value, field('อายุ (ปี)')!.value, box().textContent.includes('อ่านทวนว่า')]).toEqual(['ขนาดลับสมมติ', '', true])
+})
+
+/** Somebody was asked, and the label says something else. */
+async function askedAndTyped() {
+  for (const id of [10, 20]) await scan(codeOf(id))
+  await toHistory()
+  await write('อายุ (ปี)', '30')
+  await press('Escape')
+  await typeOf('31')
+  expect(await typedNow()).toEqual(['ผู้รับลับสมมติ', '31', '', 'ขนาดลับสมมติ'])
+}
+test('LBL-01/S38 what was typed goes with the answers that became too old, of a bill that waits and of one on the screen', async () => {
+  await openTill()
+  await askedAndTyped()
+  await park()
+  vi.setSystemTime(Date.now() + longAfter)
+  await pass(15_000)
+  await bringBack(simple!.tradeName)
+  expect(document.body.textContent).toContain('คำตอบเดิมถูกล้างแล้ว')
+  expect(await typedNow()).toEqual(nothing)
+  await takeOut(simple!.tradeName)
+  await takeOut(full!.tradeName)
+  await askedAndTyped()
+  vi.setSystemTime(Date.now() + longAfter)
+  await pass(15_000)
+  expect(await typedNow()).toEqual(nothing)
+})
+
+test('LBL-01/S38 labels that are open as the answers go are empty at once, and typing on brings nothing back', async () => {
+  await openTill()
+  await askedAndTyped()
+  await openAll()
+  vi.setSystemTime(Date.now() + longAfter)
+  await pass(15_000)
+  expect([field('ชื่อผู้รับยา')!.value, field('อายุ (ปี)')!.value, ...doses().map(({ value }) => value)]).toEqual(nothing)
+  await choose(doses()[0]!, 'ขนาดใหม่')
+  await press('Escape')
+  expect(await typedNow()).toEqual(['', '', 'ขนาดใหม่', ''])
+})
+
+test('LBL-01/S38 an answer that comes just as the ones before it are too old is of somebody new', async () => {
+  await openTill()
+  await askedAndTyped()
+  await toHistory()
+  vi.setSystemTime(Date.now() + longAfter)
+  // Before the page looked at the clock by itself.
+  await act(async () => who('ไม่ทราบ').click())
+  await press('Escape')
+  expect(await typedNow()).toEqual(nothing)
+})
+
+const rename = async (to: string) => { await act(async () => field('ชื่อผู้รับยา')!.focus()); await write('ชื่อผู้รับยา', to); await act(async () => field('อายุ (ปี)')!.focus()) }
+const again = 'อ่านทวนว่ายังใช้กับคนนี้ได้: ขนาด'
+test('LBL-01/S39 another name in the labels asks to read the text again, and the first one does not', async () => {
+  await openTill()
+  for (const id of [10, 20]) await scan(codeOf(id))
+  await openAll()
+  await choose(doses()[1]!, 'ขนาดลับสมมติ')
+  await rename('ผู้รับสมมติ หนึ่ง')
+  expect(box().textContent).not.toContain('อ่านทวนว่า')
+  await rename('ผู้รับสมมติ สอง')
+  expect([section(full!.tradeName).includes(again), section(simple!.tradeName).includes(again)]).toEqual([false, true])
+  await press('Escape')
+  await openAll()
+  expect(section(simple!.tradeName)).toContain(again)
+  await rename('ผู้รับสมมติ หนึ่ง')
+  expect(box().textContent).not.toContain('อ่านทวนว่า')
+  await rename('ผู้รับสมมติ สอง')
+  await click(button('ทวนแล้ว')!)
+  expect([box().textContent.includes('อ่านทวนว่า'), doses()[1]!.value]).toEqual([false, 'ขนาดลับสมมติ'])
+})
+
+test('LBL-01/S40 a barcode that is scanned into a field that has to be read again leaves the text and the notice as they were', async () => {
+  await openTill()
+  for (const id of [10, 20]) await scan(codeOf(id))
+  await openAll()
+  await choose(doses()[1]!, 'ขนาดลับสมมติ')
+  await write('อายุ (ปี)', '8')
+  await act(async () => doses()[1]!.focus())
+  await scan(codeOf(1))
+  expect([doses()[1]!.value, section(simple!.tradeName).includes(again)]).toEqual(['ขนาดลับสมมติ', true])
+  await choose(doses()[1]!, 'ขนาดที่เขียนใหม่')
+  expect(box().textContent).not.toContain(again)
+})
+
+test('LBL-01/S41 a label with a note does not only say that it is ready, and one without does', async () => {
+  await keep([{ ...adult, note: 'หมายเหตุสมมติ' }])
+  await openTill()
+  await scan(codeOf(20))
+  await openAll()
+  await shows(() => expect(section(simple!.tradeName)).toContain('พร้อมพิมพ์ · อ่านหมายเหตุก่อน'))
+  await click(button('พิมพ์')!)
+  expect(out).toHaveLength(1)
+  await choose(field('ข้อความจาก')!, '')
+  for (const name of ['ใช้สำหรับ', 'ขนาด', 'ความถี่']) await write(name, 'ที่เขียนเอง')
+  expect([section(simple!.tradeName).includes('พร้อมพิมพ์'), section(simple!.tradeName).includes('อ่านหมายเหตุก่อน')]).toEqual([true, false])
 })

@@ -36,11 +36,11 @@ export function inrOf(typed: string) {
   return text ? (its && Number(its[1]) * 100 + Number((its[2] ?? '').padEnd(2, '0'))) || undefined : null
 }
 
-/** drugs null: this device has none. children: what was scanned over this. isOfTaker: opened for what is asked of whoever takes warfarin. */
-interface HistoryDialogProps { sale: Sale; isOfTaker?: boolean | undefined; drugs: Drugs['data'] | null; children?: ReactNode; focusAfter: () => HTMLElement | null; onClose: () => void }
+/** drugs null: this device has none. onAnew: somebody else is asked from here on. children: what was scanned over this. isOfTaker: opened for what is asked of whoever takes warfarin. */
+interface HistoryDialogProps { sale: Sale; isOfTaker?: boolean | undefined; drugs: Drugs['data'] | null; children?: ReactNode; onAnew: () => void; focusAfter: () => HTMLElement | null; onClose: () => void }
 
 /** Asks who takes the drug, for this bill alone. Each answer counts at once, so there is nothing to save and nothing to lose (test/scenarios/POS-05.md, from S12 on). */
-export function HistoryDialog({ sale, isOfTaker, drugs, children, focusAfter, onClose }: HistoryDialogProps) {
+export function HistoryDialog({ sale, isOfTaker, drugs, children, onAnew, focusAfter, onClose }: HistoryDialogProps) {
   const { cart, cart: { answers, isForAnother }, run, result: { isSeller, checked, bill, facts } } = sale
   const finder = useMemo(() => finderOf(drugs), [drugs])
   const years = useRef<HTMLDivElement>(null)
@@ -122,6 +122,7 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, focusAfter, on
   }
   /** Whoever was just chosen stays. */
   function startAnew() {
+    onAnew()
     run(what, (now, around) => askAnew(now, around, isMoved ? isForAnother : null))
     setTyped({})
     setUnnamed([])

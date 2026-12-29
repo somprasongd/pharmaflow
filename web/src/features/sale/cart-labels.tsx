@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { Cart } from '@/local/cart'
 import type { CheckedCart } from '@/local/cart-check'
 import { thaiTime } from '@/local/clock'
@@ -29,5 +29,6 @@ export function CartLabels({ sale: { cart, names, result }, set, bills, only, no
   const [soldAt] = useState(() => thaiTime(now()))
   const lines = useMemo(() => cart.lines.filter(({ key }) => only === undefined || key === only), [cart, only])
   const bill = useMemo((): ToLabel => ({ content: { no: null, soldAt, shop: set.shop, lines: linesOf({ lines }, set, names) } }), [lines, names, set, soldAt])
-  return <LabelDialog {...rest} bill={bill} set={set} now={now} taker={takerOf(cart)} labels={{ keys: lines.map(({ key }) => key), draft: bills.draftOf(cart.id) }} onDraft={(draft) => bills.keepDraft(cart.id, draft)} whyNotYet={(key) => whyNotYet(result, key)} />
+  const draft = useSyncExternalStore(bills.watch, () => bills.draftOf(cart.id))
+  return <LabelDialog {...rest} bill={bill} set={set} now={now} taker={takerOf(cart)} labels={{ keys: lines.map(({ key }) => key), draft }} onDraft={(next) => bills.keepDraft(cart.id, next)} whyNotYet={(key) => whyNotYet(result, key)} />
 }
