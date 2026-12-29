@@ -169,10 +169,10 @@ test.each<[string, Row[]]>([
   const { hits } = catalogueOf(wanted.toReversed()).search(typed)
   expect([hits[0]?.nearBecause, hits.map((hit) => hit.product.id)]).toEqual([[], wanted.map(({ id }) => id)])
 })
+const strengthsOf = (rows: Partial<SaleProduct>[]) => catalogueOf(rows.map((more, i) => product('Trial 5 mg', { stock: { sellable: i, expired: 0, keptApart: 0 }, timesSold: i, ...more }))).search('trial 5 mg').hits.map((hit) => [hit.product.strengthText, hit.nearBecause.join()])
 test('POS-01/S43 one name on more than one, and a strength or a name that is not all of it', () => {
   expect(namesOf([['Trial 5 mg', mg('5 mg/1 mL')], ['Trial 5 mg', mg('10 mg')]], 'trial 5 mg')).toEqual([['Trial 5 mg', same], ['Trial 5 mg', same]])
   // The one whose strength is that of the name, though it is out and sold less. Two that say the same are in the order of S5.
-  const strengthsOf = (rows: Partial<SaleProduct>[]) => catalogueOf(rows.map((more, i) => product('Trial 5 mg', { stock: { sellable: i, expired: 0, keptApart: 0 }, timesSold: i, ...more }))).search('trial 5 mg').hits.map((hit) => [hit.product.strengthText, hit.nearBecause.join()])
   expect(strengthsOf([mg('5 mg'), mg('5 mg/1 mL'), {}, mg('10 mg')])).toEqual([['5 mg', same], ['5 mg/1 mL', same], [null, same], ['10 mg', same]])
   expect(strengthsOf([mg('5 mg'), mg('5000 mcg')])).toEqual([['5000 mcg', same], ['5 mg', same]])
   for (const both of ['500/125 mg', '500-125 mg']) expect(namesOf([['Trial', mg('500 mg')], ['Trial 500', mg(both)]], 'trial 500'), both).toEqual([['Trial', same], ['Trial 500', same]])
