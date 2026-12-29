@@ -1241,6 +1241,29 @@ func (q *Queries) IsNumberGood(ctx context.Context, arg IsNumberGoodParams) (boo
 	return is_so, err
 }
 
+const isOfShift = `-- name: IsOfShift :one
+select exists (select from sale.shift_event e where e.shop_id = $1::bigint and e.device_id = $2 and e.series = $3::text and e.device_seq = $4::bigint)::boolean as is_so
+`
+
+type IsOfShiftParams struct {
+	Shop   int64
+	Device int64
+	Series string
+	Seq    int64
+}
+
+func (q *Queries) IsOfShift(ctx context.Context, arg IsOfShiftParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isOfShift,
+		arg.Shop,
+		arg.Device,
+		arg.Series,
+		arg.Seq,
+	)
+	var is_so bool
+	err := row.Scan(&is_so)
+	return is_so, err
+}
+
 const isSeriesReplaced = `-- name: IsSeriesReplaced :one
 select exists (select from sale.bill_series g join sale.bill_series l on l.shop_id = g.shop_id and l.device_id = g.device_id and l.id > g.id
   where g.shop_id = $1::bigint and g.device_id = $2 and g.name = $3::text)
@@ -1363,6 +1386,28 @@ func (q *Queries) LacksNumbers(ctx context.Context, arg LacksNumbersParams) (boo
 	var is_so bool
 	err := row.Scan(&is_so)
 	return is_so, err
+}
+
+const lastSeries = `-- name: LastSeries :one
+select g.name, count(*) over () as n from sale.bill_series g where g.shop_id = $1::bigint and g.device_id = $2 order by g.id desc limit 1
+`
+
+type LastSeriesParams struct {
+	Shop   int64
+	Device int64
+}
+
+type LastSeriesRow struct {
+	Name string
+	N    int64
+}
+
+// And how many it got.
+func (q *Queries) LastSeries(ctx context.Context, arg LastSeriesParams) (LastSeriesRow, error) {
+	row := q.db.QueryRow(ctx, lastSeries, arg.Shop, arg.Device)
+	var i LastSeriesRow
+	err := row.Scan(&i.Name, &i.N)
+	return i, err
 }
 
 const lineCosts = `-- name: LineCosts :many

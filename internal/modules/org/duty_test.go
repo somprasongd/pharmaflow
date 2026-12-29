@@ -213,7 +213,7 @@ func TestWhoIsOnDuty(t *testing.T) {
 	bill.Seq = 6
 	is("SYS-04/S58 a bill before they left", who(at[1], 0, pharm), "a2off b2on b9on 2=on")
 	bill = Use{}
-	for how, want := range map[string]string{"right": "on", "wrong": "off", "old": "off", "unknown": "?", "waiting!": "?", "right!": "?", "wrong!": "off", "right not_in_charge": "off", "right no_right": "off", "unknown not_here": "?", "right unknown": "?"} {
+	for how, want := range map[string]string{"right": "on", "wrong": "off", "old": "off", "unknown": "?", "waiting!": "?", "right!": "?", "wrong!": "?", "old!": "?", "right not_in_charge": "off", "right no_right": "off", "unknown not_here": "?", "right unknown": "?"} {
 		forget()
 		says(b, pharm, 1, "A", "duty", 20, how)
 		is("SYS-04/S59 "+how, who(at[1], 0, pharm), "b2"+want+" 2="+want)

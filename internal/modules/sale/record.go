@@ -177,6 +177,13 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 			return Recorded{}, err
 		}
 		asks = append(asks, more.asks...)
+		if more.needsDuty && by.duty != nil {
+			of, err := by.ofDuty(ctx, tx)
+			if err != nil {
+				return Recorded{}, err
+			}
+			asks = append(asks, of...)
+		}
 		made := saledb.AddPricedParams{Sale: bill, Lines: make([]int64, len(more.sums.lines)), Totals: more.sums.totals, Discounts: more.sums.shares, IsWhole: more.sums.isWhole}
 		for i, line := range more.sums.lines {
 			made.Lines[i] = ids[line]

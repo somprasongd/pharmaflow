@@ -18,8 +18,9 @@ var bySeller = []string{SellerNotUnlocked, SellerPINWrong, SellerInPause, Seller
 
 // proof is what the unlocks of a device say about who sold a bill.
 type proof struct {
-	why   string  // one of bySeller, or empty
-	users []int64 // who used it, when that was somebody else. Not told with SellerUnproven: then nobody knows
+	why   string                                                  // one of bySeller, or empty
+	users []int64                                                 // who used it, when that was somebody else. Not told with SellerUnproven: then nobody knows
+	duty  func(context.Context, db.Reader) (org.DutyState, error) // see onDuty. Nil: nobody asks, as nothing says from where the bill came
 }
 
 // whoSold compares a bill with the unlocks of its device, before it is recorded and after LockDevice. It takes no lock of org, as a PIN is slow to check and
@@ -62,7 +63,7 @@ func whoSold(ctx context.Context, tx *db.Tx, b Bill, with SoldWith, row saledb.A
 		}
 		if reflect.DeepEqual(is, again) {
 			why := map[org.Proof]string{org.ProofOther: SellerNotUnlocked, org.ProofWrong: SellerPINWrong, org.ProofPaused: SellerInPause}[is.Proof]
-			return proof{why, is.Others}, nil
+			return proof{why: why, users: is.Others}, nil
 		}
 		is = again
 	}
@@ -79,14 +80,19 @@ func lacksNumbers(ctx context.Context, tx *db.Tx, is org.UsedBy, series string, 
 		}
 		after = max(after, sold)
 	}
-	if seq-after <= 1 {
+	return lacksBetween(ctx, tx, device, series, after, seq)
+}
+
+// lacksBetween is whether nothing came of a number that a device gave after one and before another of a series, or only what nobody could read.
+func lacksBetween(ctx context.Context, r db.Reader, device int64, series string, after, until int64) (bool, error) {
+	if until-after <= 1 {
 		return false, nil
 	}
-	others, err := org.EventsBetween(ctx, tx, device, series, after, seq)
+	others, err := org.EventsBetween(ctx, r, device, series, after, until)
 	if err != nil {
 		return false, err
 	}
-	return q.LacksNumbers(ctx, saledb.LacksNumbersParams{Shop: shop, Device: device, Series: series, After: after, Until: seq, Others: slices.Concat([]int64{}, others)})
+	return saledb.New(r).LacksNumbers(ctx, saledb.LacksNumbersParams{Shop: r.Actor().Shop, Device: device, Series: series, After: after, Until: until, Others: slices.Concat([]int64{}, others)})
 }
 
 // parties are who is part of a bill, with who used the device, and whether that is all of them.

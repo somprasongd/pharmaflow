@@ -272,10 +272,10 @@ func ofNobody(b Bill, seller org.Was, products []*catalog.ToPrice) (all []ask) {
 }
 
 // told counts what the device hears of. Of a bill with an approval nothing that hangs on a PIN is in it, whatever became of that: the device
-// hears of a PIN only from org. Nor is it ever told that somebody looks at who sold.
+// hears of a PIN only from org. Nor is it ever told that somebody looks at who sold, or at who was on duty.
 func (did Recorded) told() (n int) {
 	for _, c := range did.Checks {
-		if !slices.Contains(bySeller, c.Why) && (!did.hasApproval || !slices.Contains(byPIN, c.Why)) {
+		if !slices.Contains(bySeller, c.Why) && !slices.Contains(byDuty, c.Why) && (!did.hasApproval || !slices.Contains(byPIN, c.Why)) {
 			n++
 		}
 	}
