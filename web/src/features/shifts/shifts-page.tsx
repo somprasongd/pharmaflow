@@ -18,7 +18,7 @@ import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { Acknowledge } from './acknowledge'
 import { ShiftDetails } from './shift-details'
-import { atClose, count, differenceOf, deviceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, removedWords, searchOf, stateOf, type Filters } from './shift-words'
+import { atClose, count, differenceOf, deviceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, removedWords, returnedWords, searchOf, stateOf, type Filters } from './shift-words'
 
 /**
  * search: the filters and the open shift as they stand in the address. inPlace: going back does not find what is shown now. seesExpected: only so that
@@ -158,6 +158,12 @@ function Elsewhere({ kept, acknowledge, outside }: { kept: ShiftPage['kept']; /*
           {outside.unknownCount < outside.billCount && <p>เงินสดรวม {satang(outside.cashSatang)}{outside.unknownCount > 0 && ' ไม่รวมใบที่ไม่ทราบเงินสด'}</p>}
           {outside.unknownCount > 0 && <p>{UNKNOWN}ว่าเป็นเงินสดเท่าไร {count(outside.unknownCount)} ใบ</p>}
           <p>รายการเปิดรอบอาจยังมาไม่ถึง ให้ต่อเน็ตเครื่องนั้นแล้วรอให้ส่งครบ · หรือขายตอนไม่มีรอบเปิดอยู่ หรือนาฬิกาของเครื่องผิด · จึงยังไม่รวมในยอดของรอบใด</p>
+        </Notice>
+      )}
+      {outside?.returns && (
+        <Notice kind="warn" title={`มีใบคืนที่ไม่อยู่ในรอบใด ${count(outside.returns.count)} ใบในช่วงวันที่ที่กำลังดู`}>
+          <p>คืนให้ลูกค้า {returnedWords(outside.returns)}</p>
+          <p>อาจคืนตอนไม่มีรอบเปิดอยู่ หรือไม่ได้คืนที่เครื่องขาย · เงินสดส่วนนี้ยังไม่หักจากรอบใด ถ้าหยิบจากลิ้นชัก เงินที่นับได้จะน้อยกว่าที่ควรมี</p>
         </Notice>
       )}
     </>

@@ -14,7 +14,7 @@ import { satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { Acknowledge } from './acknowledge'
-import { ackWords, atClose, changedSince, count, countHelps, deviceOf, differenceOf, floatWords, kindOf, looksOf, lookWords, notesOf, openerOf, openNote, personOf, removedWords, stateOf, unsureWords, whenClosed } from './shift-words'
+import { ackWords, atClose, changedSince, count, countHelps, deviceOf, differenceOf, floatWords, kindOf, looksOf, lookWords, notesOf, openerOf, openNote, personOf, removedWords, returnedWords, stateOf, unsureWords, whenClosed } from './shift-words'
 
 type ShiftDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; mayAcknowledge: boolean; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null }
 
@@ -69,7 +69,7 @@ function Whole({ shift, events }: Details) {
       {cash && (
         <Part title="ยอดที่คิดได้ตอนนี้">
           <List rows={[
-            ['เงินสดจากบิล', `${satang(cash.billsSatang)} (${cash.billCount === null ? `${UNKNOWN}ว่ากี่ใบ` : `${count(cash.billCount)} ใบ`})`], ['เงินเข้า', satang(cash.inSatang)], ['เงินออก', satang(cash.outSatang)],
+            ['เงินสดจากบิล', `${satang(cash.billsSatang)} (${cash.billCount === null ? `${UNKNOWN}ว่ากี่ใบ` : `${count(cash.billCount)} ใบ`})`], ...(cash.returns ? [['คืนให้ลูกค้า', returnedWords(cash.returns)] as [string, string]] : []), ['เงินเข้า', satang(cash.inSatang)], ['เงินออก', satang(cash.outSatang)],
             ['เงินสดสุทธิ', satang(cash.netSatang)], ['เงินที่ควรมี', satang(cash.expectedSatang)], ['ผลต่าง', Object.values({ ...differenceOf(shift, cash), kind: '' }).join('')],
           ]} />
           {cash.floatSatang === null && <Notice kind="unknown" title="ยังไม่รู้เงินเริ่มต้น">จึงบอกไม่ได้ว่าควรมีเงินเท่าใด และเงินขาดหรือเกิน{countHelps(shift) && ' · นับเงินที่เครื่องขายก่อนปิดรอบแล้วจะรู้'}</Notice>}
