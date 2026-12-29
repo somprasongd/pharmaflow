@@ -53,6 +53,9 @@ var Sentences = map[string]string{
 	channelAdded:          "เพิ่มช่องทางรับเงิน",
 	channelChanged:        "แก้ เลิกใช้ หรือเปิดใช้ช่องทางรับเงิน",
 	colorModeChanged:      "เปลี่ยนโหมดสีของเครื่อง",
+	postAdded:             "บันทึกเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
+	postChanged:           "แก้รายการเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
+	postCancelled:         "ยกเลิกรายการเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
 
 	DrugItemDiscount.action(): aboutTopic + "ลดราคายาทีละรายการ",
 	DrugBulkPrice.action():    aboutTopic + "ราคาซื้อมากใช้กับยา",
@@ -103,6 +106,9 @@ const (
 	channelAdded          = "pay_channel.added"
 	channelChanged        = "pay_channel.changed"
 	colorModeChanged      = "settings.color_mode_changed"
+	postAdded             = "pharmacist_post.added"
+	postChanged           = "pharmacist_post.changed"
+	postCancelled         = "pharmacist_post.cancelled"
 )
 
 // Caller is who sent a request, in which shop, and what they may do there.

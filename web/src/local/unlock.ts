@@ -1,4 +1,4 @@
-import type { OfflinePerson, OfflineUnlock } from '@/api/api.gen.schemas'
+import type { OfflinePerson, OfflinePost, OfflineUnlock } from '@/api/api.gen.schemas'
 import { isWhole } from './cart'
 import { fields, id, is, list, NotRight, orNull, text, type Read } from './read'
 
@@ -6,7 +6,9 @@ import { fields, id, is, list, NotRight, orNull, text, type Read } from './read'
 // it is read or nothing, and a field that is not named here is not kept.
 
 const time = is<string>((x) => typeof x === 'string' && !Number.isNaN(Date.parse(x)))
-const lastDay = orNull(is<string>((x) => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x)))
+const day = is<string>((x) => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x))
+const lastDay = orNull(day)
+const posts = list(fields<OfflinePost>({ staffId: id, type: is((x) => x === 'in_charge' || x === 'substitute'), startsOn: day, endsOn: lastDay, notifiedOn: lastDay }))
 const base64 = is<string>((x) => typeof x === 'string' && /^[A-Za-z\d+/]+={0,2}$/.test(x))
 const read = fields<OfflineUnlock>({
   deviceId: id, issuedAt: time, expiresAt: time, key: fields({ id: text, publicKey: base64 }),
@@ -15,6 +17,7 @@ const read = fields<OfflineUnlock>({
     roles: list(fields({ role: text as Read<OfflinePerson['roles'][number]['role']>, validUntil: lastDay })), rights: list(fields({ right: text, validUntil: lastDay })),
     pinCheck: orNull(fields({ salt: base64, value: is<number>((x) => isWhole(x, 0, 255)) })),
   })),
+  posts: (x) => (x === undefined ? x : posts(x)), // a server from before there were any says nothing of them
 })
 /** Null: something in it is not right. */
 export function readUnlock(sent: unknown) {
