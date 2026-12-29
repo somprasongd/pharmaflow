@@ -21,12 +21,15 @@ const duty = 'บันทึกเภสัชกรผู้มีหน้า
 const [products, prices, receive] = ['/catalog/products', '/catalog/products?noPrice=true', '/stock/receive']
 
 test.each<[string, ProductInShop[], ReturnType<typeof lot>[], string[], string[]]>([
-  ['nothing', [], [], ['เพิ่มสินค้า > ไปเพิ่มสินค้า', 'ตั้งราคาขาย > หลังเพิ่มสินค้า', 'รับสินค้าเข้า > หลังเพิ่มสินค้า'], [products]],
+  ['nothing', [], [], ['เพิ่มสินค้า > ไปเพิ่มสินค้า', 'ตั้งราคาขาย > ต้องมีสินค้าในสาขาก่อน', 'รับสินค้าเข้า > ต้องมีสินค้าในสาขาก่อน'], [products]],
   ['a product alone', [thing(1, name, noPrice)], [], ['ตั้งราคาขาย > ไปตั้งราคา', 'รับสินค้าเข้า > ไปรับเข้า'], [prices, receive]],
   ['no price', [thing(1, name, noPrice)], [lot(1, 1)], ['ตั้งราคาขาย > ไปตั้งราคา'], [prices]],
   ['nothing received', [thing(1, name)], [], ['รับสินค้าเข้า > ไปรับเข้า'], [receive]],
   ['only what has expired', [thing(1, name)], [lot(1, 1, { expiresOn: '2020-01-31' })], ['รับสินค้าเข้า > ไปรับเข้า'], [receive]],
   ['a price for one and the goods of another', [thing(1, name), thing(2, 'Demo Beta (สมมติ)', { units: thing(2, '', {}, []).units.slice(0, 1) })], [lot(2, 2)], ['รับสินค้าเข้า > ไปรับเข้า'], [receive]],
+  ['only products that this shop has not opened', [thing(1, name, { ...noPrice, cannotSellBecause: ['not_in_shop'] })], [], ['เปิดขายสินค้าในสาขานี้ > ไปเปิดขาย', 'ตั้งราคาขาย > ต้องมีสินค้าในสาขาก่อน', 'รับสินค้าเข้า > ต้องมีสินค้าในสาขาก่อน'], [`${products}?status=not_in_shop`]],
+  ['one opened without a price, and one with it that is not', [thing(1, name, noPrice), thing(2, 'Demo Beta (สมมติ)', { cannotSellBecause: ['not_in_shop'] })], [lot(1, 1)], ['ตั้งราคาขาย > ไปตั้งราคา'], [prices]],
+  ['only what is suspended', [thing(1, name, { cannotSellBecause: ['suspended'] })], [lot(1, 1)], ['สินค้าที่มียังขายไม่ได้สักตัว > ดูว่าขาดอะไร'], [`${products}?status=suspended`]],
   ['only what cannot be sold', [thing(1, name, { cannotSellBecause: ['kind_unknown'] })], [lot(1, 1)], ['สินค้าที่มียังขายไม่ได้สักตัว > ดูว่าขาดอะไร'], [`${products}?status=cannot_sell`]],
 ])('SYS-03/S113 %s: only what is left, each with where it is done', async (_, goods, lots, left, to) => {
   await show(goods, lots)

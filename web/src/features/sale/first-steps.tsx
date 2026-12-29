@@ -24,13 +24,16 @@ export function stepsLeft({ around: { products, posts }, offerOf }: Known): { is
   const isReady = able.some((its) => isThere(its) && hasPrice(its))
   const steps: Step[] = []
   if (!isReady) {
-    const some = able.length ? able : all
+    // A product that was only added is in none of the lists of this shop, also not in that of what has no price.
+    const here = all.filter(({ cannotSellBecause }) => !cannotSellBecause.includes('not_in_shop'))
+    const some = able.length ? able : here
     const priced = some.filter(hasPrice)
-    const isEmpty = !all.length
-    if (isEmpty) steps.push({ right: 'edit-products', name: 'เพิ่มสินค้า', go: ['ไปเพิ่มสินค้า', '/catalog/products'] })
-    else if (!able.length) steps.push({ right: 'edit-products', name: 'สินค้าที่มียังขายไม่ได้สักตัว', go: ['ดูว่าขาดอะไร', '/catalog/products?status=cannot_sell'] })
-    if (!priced.length) steps.push({ right: 'edit-prices', name: 'ตั้งราคาขาย', ...(!isEmpty && { go: ['ไปตั้งราคา', '/catalog/products?noPrice=true'] }) })
-    if (!(priced.length ? priced : some).some(isThere)) steps.push({ right: 'receive-goods', name: 'รับสินค้าเข้า', ...(!isEmpty && { go: ['ไปรับเข้า', '/stock/receive'] }) })
+    const isNone = !here.length
+    if (!all.length) steps.push({ right: 'edit-products', name: 'เพิ่มสินค้า', go: ['ไปเพิ่มสินค้า', '/catalog/products'] })
+    else if (isNone) steps.push({ right: 'edit-products', name: 'เปิดขายสินค้าในสาขานี้', go: ['ไปเปิดขาย', '/catalog/products?status=not_in_shop'] })
+    else if (!able.length) steps.push({ right: 'edit-products', name: 'สินค้าที่มียังขายไม่ได้สักตัว', go: ['ดูว่าขาดอะไร', `/catalog/products?status=${here.every(({ cannotSellBecause }) => cannotSellBecause.includes('suspended')) ? 'suspended' : 'cannot_sell'}`] })
+    if (!priced.length) steps.push({ right: 'edit-prices', name: 'ตั้งราคาขาย', ...(!isNone && { go: ['ไปตั้งราคา', '/catalog/products?noPrice=true'] }) })
+    if (!(priced.length ? priced : some).some(isThere)) steps.push({ right: 'receive-goods', name: 'รับสินค้าเข้า', ...(!isNone && { go: ['ไปรับเข้า', '/stock/receive'] }) })
   }
   // When it is not known who is in charge, the line over the page says so already.
   if (posts?.length === 0 && able.some(({ product }) => product.legalClass === 'dangerous' || product.legalClass === 'special')) steps.push({ right: 'record-duty-pharmacists', name: 'บันทึกเภสัชกรผู้มีหน้าที่ ก่อนขายยาอันตรายและยาควบคุมพิเศษ', go: ['ไปบันทึก', '/settings/duty-pharmacists'] })
@@ -52,7 +55,7 @@ export function FirstSteps({ sale, rights, onGo, isOld }: FirstStepsProps & { sa
           {mine.map(({ name, go }) => (
             <li key={name} className="flex min-h-control-sm flex-wrap items-center gap-x-3 gap-y-1">
               <span className="min-w-40 flex-1">{name}</span>
-              {go ? <Button variant="outline" size="sm" onClick={() => onGo(go[1])}>{go[0]}</Button> : <span className="text-sm text-muted-foreground">หลังเพิ่มสินค้า</span>}
+              {go ? <Button variant="outline" size="sm" onClick={() => onGo(go[1])}>{go[0]}</Button> : <span className="text-sm text-muted-foreground">ต้องมีสินค้าในสาขาก่อน</span>}
             </li>
           ))}
         </ul>
