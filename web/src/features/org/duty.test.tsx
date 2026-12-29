@@ -358,7 +358,7 @@ test('SYS-04/S26 an end is added to one that is in use, with why, and it is not 
   const shown = vi.spyOn(Element.prototype, 'scrollIntoView')
   await push('บันทึกที่แก้')
   expect(text()).toContain('ยังไม่ได้แก้อะไร')
-  expect(shown.mock.contexts.at(-1)?.textContent).toContain('ยังไม่ได้แก้อะไร')
+  expect((shown.mock.contexts.at(-1) as Element | undefined)?.textContent).toContain('ยังไม่ได้แก้อะไร')
   shown.mockRestore()
   expect(changes).toEqual([])
   await choose(field('วันสิ้นสุด'), '2027-02-28')
