@@ -568,13 +568,14 @@ export interface BillPage {
 }
 
 /**
- * More may come. discount: a discount or a lower price that nobody approved. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+ * More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
  */
 export type OwnerListTopic = typeof OwnerListTopic[keyof typeof OwnerListTopic];
 
 
 export const OwnerListTopic = {
   discount: 'discount',
+  override: 'override',
   in_date: 'in_date',
   below_cost: 'below_cost',
 } as const;
@@ -597,12 +598,12 @@ export interface OwnerListItem {
   deviceId: number;
   deviceName: string;
   /**
-     * From 1. Of discount: whose price somebody set, and null is the discount of the whole bill
+     * From 1. Of discount: whose price somebody set, and null is the discount of the whole bill. Always null of override
      * @nullable
      */
   line: number | null;
   /**
-     * Who gave it, as the bill says. Of in_date: who said it. Of below_cost: who sold it
+     * Who gave it, as the bill says. Of in_date and override: who said it. Of below_cost: who sold it
      * @nullable
      */
   staffId: number | null;
@@ -611,7 +612,7 @@ export interface OwnerListItem {
      * @nullable
      */
   staffName: string | null;
-  /** Somebody else sold it, and nothing proves that the one with staffId gave or said it */
+  /** Somebody else sold it, and nothing proves that the one with staffId gave or said it. Of override: the server could not make sure that it was that person, whoever sold it */
   isUnproven: boolean;
   /**
      * As the device said
@@ -624,7 +625,7 @@ export interface OwnerListItem {
      */
   sellerName: string | null;
   /**
-     * Always null of in_date. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
+     * Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
      * @nullable
      */
   amountSatang: number | null;
@@ -642,16 +643,75 @@ export interface OwnerListPerson {
      * @nullable
      */
   staffName: string | null;
-  /** All of this is what bills that others sold say of them. What they gave themselves is another one of people */
+  /** All of this is as isUnproven in OwnerListItem. The rest is another one of people */
   isUnproven: boolean;
   billCount: number;
   /**
-     * All of it that is known. Null: none is, and always of in_date
+     * All of it that is known. Null: none is, and always of in_date and override
      * @nullable
      */
   amountSatang: number | null;
-  /** Some of it is not known, so it is more than amountSatang. Never of in_date */
+  /** Some of it is not known, so it is more than amountSatang. Never of in_date and override */
   isAmountPartial: boolean;
+}
+
+/**
+ * How many bills with a drug or a herbal one person sold, as the products are now, and of how many the history of who takes it was not asked for. Those that are in no other count were asked everything
+ */
+export interface OwnerListAsked {
+  /**
+     * Null: the bills do not say who
+     * @nullable
+     */
+  sellerId: number | null;
+  /**
+     * As in OwnerListItem
+     * @nullable
+     */
+  sellerName: string | null;
+  /** All of them, also those of the other counts */
+  billCount: number;
+  /** Nothing was asked */
+  noneCount: number;
+  /** Only some of the topics were */
+  someCount: number;
+  /** The bill does not say, or the server does not go by what it says. It is not known that anything was asked */
+  unknownCount: number;
+}
+
+export interface OwnerListShift {
+  /** For getShift */
+  id: number;
+  deviceId: number;
+  deviceName: string;
+  /**
+     * By the clock of the device
+     * @nullable
+     */
+  openedAt: string | null;
+  receivedAt: string;
+  /**
+     * In whose name the device opened it: who took the money of the first bill
+     * @nullable
+     */
+  staffId: number | null;
+  /**
+     * As in OwnerListItem
+     * @nullable
+     */
+  staffName: string | null;
+  /** The server got a count of the drawer from after it was opened and before it was closed. False: it got none yet */
+  isCounted: boolean;
+}
+
+/**
+ * The shifts that the program opened with the first bill, as nobody had, and that were opened or came to the server in these days
+ */
+export interface OwnerListShifts {
+  /** All of them, also those that are not in latest */
+  count: number;
+  /** Up to 50, what came last first */
+  latest: OwnerListShift[];
 }
 
 export interface OwnerListPage {
@@ -664,6 +724,9 @@ export interface OwnerListPage {
   to: string;
   /** The page after this one. Not there: this was the last. It means nothing by itself */
   next?: string;
+  /** Everybody who sold a drug or a herbal in these days, whatever was filtered. Not there when page was asked for, as shifts */
+  asked?: OwnerListAsked[];
+  shifts?: OwnerListShifts;
 }
 
 /**

@@ -3,8 +3,10 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
@@ -306,5 +308,39 @@ func TestRetireFromAnOldPage(t *testing.T) {
 	}
 	if last, first := retire(t, s, owner, id, fourteen), said(s.retireUnit(t.Context(), owner, id, ten, version)); last != "<nil>" || first != "<nil>" {
 		t.Errorf("PRD-04/S21 none is left: %s %s", last, first)
+	}
+}
+
+// The rule is in two places: in Go for a line, and in the database for the many products of the bills of some days.
+func TestWhichProductsNeedQuestions(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, `insert into catalog.product (organization_id, trade_name, kind, kind_by, kind_at, needs_pharmacist, named_like_drug)
+			select 1, 'Made-up ' || row_number() over (), k, case when k is not null then 1 end, case when k is not null then now() end, needs, named
+			from unnest(array[null, 'drug', 'herbal', 'medical_supply', 'supplement', 'food', 'cosmetic', 'household', 'other']) k, (values (true), (false)) n (needs), (values (true), (false)) l (named)
+			where (needs or k is distinct from 'drug') and (not named or k <> 'drug');
+		insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) select 1, id, 'สมมติ', 1, true from catalog.product order by id`) // so that a unit has the number of its product
+	if err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
+		var units, products, want []int64
+		for id := range int64(100) {
+			units, products = append(units, id), append(products, id)
+		}
+		all, err := UnitsToPrice(ctx, r, time.Now(), units)
+		if err != nil {
+			return err
+		}
+		for id, u := range all {
+			if u.AsDrug() || *u.Kind == "herbal" {
+				want = append(want, id)
+			}
+		}
+		got, err := ToAskAbout(ctx, r, products)
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) || len(got) == 0 || len(got) == len(all) {
+			t.Errorf("BIL-01/S249 of %d: got %v, want %v", len(all), got, want)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

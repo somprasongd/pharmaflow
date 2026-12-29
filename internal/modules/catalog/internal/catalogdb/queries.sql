@@ -366,6 +366,10 @@ select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id,
   (p.kind is null or p.kind in ('drug', 'herbal', 'medical_supply', 'supplement', 'food') or p.needs_pharmacist or p.named_like_drug)::boolean as needs_expiry
 from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base join catalog.product p on p.id = u.product_id where u.product_id = any (sqlc.arg(products)::bigint[]);
 
+-- name: ListToAskAbout :many
+-- Those that are, or may be, a drug or a herbal, as ToPrice.AsDrug says it.
+select p.id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) and (p.kind is null or p.kind in ('drug', 'herbal') or p.needs_pharmacist or p.named_like_drug);
+
 -- name: AddedAfter :many
 -- Which of these products and units somebody added after a time. Of each row one number is not 0.
 select p.id::bigint as product, 0::bigint as unit from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) and p.created_at > sqlc.arg(at)::timestamptz

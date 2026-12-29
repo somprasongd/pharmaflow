@@ -1686,19 +1686,24 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 }
 
 const listReviews = `-- name: ListReviews :many
-select r.sale_id, l.position, r.topic, r.staff_id, r.amount, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id
-from sale.sale_review r join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id left join sale.sale_line l on l.shop_id = r.shop_id and l.id = r.line_id
-where r.shop_id = $1::bigint and r.topic = any ($2::text[])
-  and (s.listed_at >= $3::timestamptz and s.listed_at < $4::timestamptz or s.created_at >= $3::timestamptz and s.created_at < $4::timestamptz)
-  and ($5::bigint is null or s.seller_id = $5::bigint)
-  and ($6::bigint is null or r.staff_id = $6::bigint) and ($7::bigint is null or s.seller_id = $7::bigint)
-  and ($8::timestamptz is null or (s.created_at, s.id, -coalesce(l.position, 0), r.topic) < ($8::timestamptz, $9::bigint, -$10::integer, $11::text))
-order by s.created_at desc, s.id desc, coalesce(l.position, 0), r.topic desc limit $12::integer
+select s.id as sale_id, r.position, r.nth::integer as nth, r.topic::text as topic, r.staff_id, r.amount, r.is_unproven::boolean as is_unproven, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id
+from sale.sale s cross join lateral (
+  select l.position, coalesce(l.position, 0) as nth, v.topic, v.staff_id, v.amount, (v.staff_id is not null and v.staff_id is distinct from s.seller_id) as is_unproven
+  from sale.sale_review v left join sale.sale_line l on l.shop_id = v.shop_id and l.id = v.line_id where v.shop_id = s.shop_id and v.sale_id = s.id
+  union all select null, min(a.n), 'override', p.staff, null, p.staff is not null and exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any ($1::text[]))
+  from json_array_elements((case when strpos(s.content::text, '\u0000') > 0 then regexp_replace(s.content::text, '(?<!\\)((?:\\\\)*)\\u0000', '\1\\ufffd', 'g')::json else s.content end) -> 'approvals') with ordinality a (its, n) left join unnest(s.parties) p (staff) on p.staff = (a.its ->> 'staff')::bigint where 'override' = any ($2::text[]) and ((a.its -> 'gates')::jsonb @> '6' or (a.its -> 'gates')::jsonb @> '7') group by 4) r
+where s.shop_id = $3::bigint and r.topic = any ($2::text[])
+  and (s.listed_at >= $4::timestamptz and s.listed_at < $5::timestamptz or s.created_at >= $4::timestamptz and s.created_at < $5::timestamptz)
+  and ($6::bigint is null or s.seller_id = $6::bigint)
+  and ($7::bigint is null or r.staff_id = $7::bigint) and ($8::bigint is null or s.seller_id = $8::bigint)
+  and ($9::timestamptz is null or (s.created_at, s.id, -r.nth, r.topic) < ($9::timestamptz, $10::bigint, -$11::integer, $12::text))
+order by s.created_at desc, s.id desc, r.nth, r.topic desc limit $13::integer
 `
 
 type ListReviewsParams struct {
-	Shop        int64
+	Doubts      []string
 	Topics      []string
+	Shop        int64
 	Since       pgtype.Timestamptz
 	Until       pgtype.Timestamptz
 	OnlyOf      *int64
@@ -1706,30 +1711,37 @@ type ListReviewsParams struct {
 	Seller      *int64
 	Before      pgtype.Timestamptz
 	BeforeID    int64
-	BeforeLine  int32
+	BeforeNth   int32
 	BeforeTopic string
 	Most        int32
 }
 
 type ListReviewsRow struct {
-	SaleID    int64
-	Position  *int32
-	Topic     string
-	StaffID   *int64
-	Amount    *int64
-	BillNo    string
-	SoldAt    pgtype.Timestamptz
-	CreatedAt pgtype.Timestamptz
-	DeviceID  int64
-	SellerID  *int64
+	SaleID     int64
+	Position   *int32
+	Nth        int32
+	Topic      string
+	StaffID    *int64
+	Amount     *int64
+	IsUnproven bool
+	BillNo     string
+	SoldAt     pgtype.Timestamptz
+	CreatedAt  pgtype.Timestamptz
+	DeviceID   int64
+	SellerID   *int64
 }
 
 // One page of what the owner may look at, first the bill that came last. A bill is of the days when it was sold or came. topics: that this person may know of,
 // as the next page begins after what they saw last and says nothing of the others. Null: not asked. only_of: as in ListBills.
+// override is not in sale.sale_review: the bill itself says who went past gate 6 or 7, and nothing here may tell which. nth: its place among the approvals, and
+// of the rest the line, or 0, so that two of a bill are never the same to a page. doubts: with one of these reasons nobody can say that it was that person. Who is not
+// in parties is not whom the bill means, as after a restore, and then nobody knows who it was. PostgreSQL reads nothing in a json that has a \u0000 anywhere, and a bill may:
+// it reads \ufffd in its place, here and below. A \ before it is the end of another one when there is an even number of them.
 func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]ListReviewsRow, error) {
 	rows, err := q.db.Query(ctx, listReviews,
-		arg.Shop,
+		arg.Doubts,
 		arg.Topics,
+		arg.Shop,
 		arg.Since,
 		arg.Until,
 		arg.OnlyOf,
@@ -1737,7 +1749,7 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 		arg.Seller,
 		arg.Before,
 		arg.BeforeID,
-		arg.BeforeLine,
+		arg.BeforeNth,
 		arg.BeforeTopic,
 		arg.Most,
 	)
@@ -1751,9 +1763,11 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 		if err := rows.Scan(
 			&i.SaleID,
 			&i.Position,
+			&i.Nth,
 			&i.Topic,
 			&i.StaffID,
 			&i.Amount,
+			&i.IsUnproven,
 			&i.BillNo,
 			&i.SoldAt,
 			&i.CreatedAt,
@@ -2017,6 +2031,45 @@ func (q *Queries) NumbersOfShifts(ctx context.Context, arg NumbersOfShiftsParams
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const productsSold = `-- name: ProductsSold :many
+select distinct l.product_id::bigint as product from sale.sale s join sale.sale_line l on l.shop_id = s.shop_id and l.sale_id = s.id
+where s.shop_id = $1::bigint and l.product_id is not null and (s.listed_at >= $2::timestamptz and s.listed_at < $3::timestamptz or s.created_at >= $2::timestamptz and s.created_at < $3::timestamptz)
+  and ($4::bigint is null or s.seller_id = $4::bigint)
+`
+
+type ProductsSoldParams struct {
+	Shop   int64
+	Since  pgtype.Timestamptz
+	Until  pgtype.Timestamptz
+	OnlyOf *int64
+}
+
+// In the bills of the same days.
+func (q *Queries) ProductsSold(ctx context.Context, arg ProductsSoldParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, productsSold,
+		arg.Shop,
+		arg.Since,
+		arg.Until,
+		arg.OnlyOf,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var product int64
+		if err := rows.Scan(&product); err != nil {
+			return nil, err
+		}
+		items = append(items, product)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2702,37 +2755,167 @@ func (q *Queries) ShiftEventsKept(ctx context.Context, arg ShiftEventsKeptParams
 	return i, err
 }
 
-const sumReviews = `-- name: SumReviews :many
-select r.topic, r.staff_id, (r.staff_id is not null and r.staff_id is distinct from s.seller_id)::boolean as unproven, count(distinct r.sale_id) as bills, coalesce(sum(r.amount), 0)::bigint as amount, count(*) filter (where r.amount is null) as unknown
-from sale.sale_review r join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
-where r.shop_id = $1::bigint and r.topic = any ($2::text[])
+const shiftsByProgram = `-- name: ShiftsByProgram :many
+select (select min(f.id) from sale.shift_event f where f.shop_id = o.shop_id and f.device_id = o.device_id and f.shift_id = o.shift_id and f.why is null)::bigint as id, o.device_id, o.staff_id, o.happened_at, o.created_at, count(*) over () as total,
+  exists (select from sale.shift_event c where c.shop_id = o.shop_id and c.device_id = o.device_id and c.shift_id = o.shift_id and c.kind = 'count' and c.why is null and c.series is not distinct from o.series and c.device_seq > o.device_seq
+    and not exists (select from sale.shift_event e where e.shop_id = o.shop_id and e.device_id = o.device_id and e.shift_id = o.shift_id and e.kind = 'close' and e.why is null and e.series is not distinct from o.series and e.device_seq > o.device_seq and e.device_seq < c.device_seq)) as is_counted
+from sale.shift_event o where o.shop_id = $1::bigint and o.kind = 'open' and o.why is null and o.is_by_program
+  and (o.happened_at >= $2::timestamptz and o.happened_at < $3::timestamptz or o.created_at >= $2::timestamptz and o.created_at < $3::timestamptz)
+  and ($4::bigint is null or o.staff_id = $4::bigint)
+  and not exists (select from sale.shift_event f where f.shop_id = o.shop_id and f.device_id = o.device_id and f.shift_id = o.shift_id and f.kind = 'open' and f.why is null and f.id < o.id)
+order by o.created_at desc, o.id desc limit $5::integer
+`
+
+type ShiftsByProgramParams struct {
+	Shop   int64
+	Since  pgtype.Timestamptz
+	Until  pgtype.Timestamptz
+	OnlyOf *int64
+	Most   int32
+}
+
+type ShiftsByProgramRow struct {
+	ID         int64
+	DeviceID   int64
+	StaffID    *int64
+	HappenedAt pgtype.Timestamptz
+	CreatedAt  pgtype.Timestamptz
+	Total      int64
+	IsCounted  bool
+}
+
+// Those that the program opened with the first bill, which were opened or came from since to until, the last to come first. id: as in ListShifts. is_counted: as madeShift.counted. total: of all of them.
+func (q *Queries) ShiftsByProgram(ctx context.Context, arg ShiftsByProgramParams) ([]ShiftsByProgramRow, error) {
+	rows, err := q.db.Query(ctx, shiftsByProgram,
+		arg.Shop,
+		arg.Since,
+		arg.Until,
+		arg.OnlyOf,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShiftsByProgramRow
+	for rows.Next() {
+		var i ShiftsByProgramRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceID,
+			&i.StaffID,
+			&i.HappenedAt,
+			&i.CreatedAt,
+			&i.Total,
+			&i.IsCounted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sumAsked = `-- name: SumAsked :many
+select s.seller_id, count(*) as bills, count(*) filter (where a.asked = 'none') as none_asked, count(*) filter (where a.asked = 'some') as some_asked, count(*) filter (where a.asked not in ('all', 'some', 'none')) as unknown
+from sale.sale s cross join lateral (select bool_or(l.product_id is not null) as is_known from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and (l.product_id is null or l.product_id = any ($1::bigint[]))) i
+  cross join lateral (select case when exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why in ('gates_unreadable', 'rules_other')) or not i.is_known then '' else coalesce((case when strpos(s.content::text, '\u0000') > 0 then regexp_replace(s.content::text, '(?<!\\)((?:\\\\)*)\\u0000', '\1\\ufffd', 'g')::json else s.content end) -> 'checked' ->> 'asked', '') end as asked) a
+where s.shop_id = $2::bigint and i.is_known is not null
   and (s.listed_at >= $3::timestamptz and s.listed_at < $4::timestamptz or s.created_at >= $3::timestamptz and s.created_at < $4::timestamptz)
   and ($5::bigint is null or s.seller_id = $5::bigint)
+group by 1 order by 3 desc, 2 desc, 1
+`
+
+type SumAskedParams struct {
+	Products []int64
+	Shop     int64
+	Since    pgtype.Timestamptz
+	Until    pgtype.Timestamptz
+	OnlyOf   *int64
+}
+
+type SumAskedRow struct {
+	SellerID  *int64
+	Bills     int64
+	NoneAsked int64
+	SomeAsked int64
+	Unknown   int64
+}
+
+// Of the bills of the same days with one of these products, by who sold them: of how many the bill says that nothing or only a part was asked, or nobody knows, as in BillLines. Never what.
+// One whose only such goods may be what the server does not know as a product counts too, and then nobody knows whether anything had to be asked.
+func (q *Queries) SumAsked(ctx context.Context, arg SumAskedParams) ([]SumAskedRow, error) {
+	rows, err := q.db.Query(ctx, sumAsked,
+		arg.Products,
+		arg.Shop,
+		arg.Since,
+		arg.Until,
+		arg.OnlyOf,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SumAskedRow
+	for rows.Next() {
+		var i SumAskedRow
+		if err := rows.Scan(
+			&i.SellerID,
+			&i.Bills,
+			&i.NoneAsked,
+			&i.SomeAsked,
+			&i.Unknown,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sumReviews = `-- name: SumReviews :many
+select r.topic::text as topic, r.staff_id, r.is_unproven::boolean as is_unproven, count(distinct s.id) as bills, coalesce(sum(r.amount), 0)::bigint as amount, count(*) filter (where r.amount is null) as unknown
+from sale.sale s cross join lateral (
+  select v.topic, v.staff_id, v.amount, (v.staff_id is not null and v.staff_id is distinct from s.seller_id) as is_unproven
+  from sale.sale_review v where v.shop_id = s.shop_id and v.sale_id = s.id
+  union all select 'override', p.staff, null, p.staff is not null and exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any ($1::text[]))
+  from json_array_elements((case when strpos(s.content::text, '\u0000') > 0 then regexp_replace(s.content::text, '(?<!\\)((?:\\\\)*)\\u0000', '\1\\ufffd', 'g')::json else s.content end) -> 'approvals') with ordinality a (its, n) left join unnest(s.parties) p (staff) on p.staff = (a.its ->> 'staff')::bigint where 'override' = any ($2::text[]) and ((a.its -> 'gates')::jsonb @> '6' or (a.its -> 'gates')::jsonb @> '7') group by 2) r
+where s.shop_id = $3::bigint and r.topic = any ($2::text[])
+  and (s.listed_at >= $4::timestamptz and s.listed_at < $5::timestamptz or s.created_at >= $4::timestamptz and s.created_at < $5::timestamptz)
+  and ($6::bigint is null or s.seller_id = $6::bigint)
 group by 1, 2, 3 order by array_position($2::text[], r.topic), 5 desc, 4 desc, 2, 3
 `
 
 type SumReviewsParams struct {
-	Shop   int64
+	Doubts []string
 	Topics []string
+	Shop   int64
 	Since  pgtype.Timestamptz
 	Until  pgtype.Timestamptz
 	OnlyOf *int64
 }
 
 type SumReviewsRow struct {
-	Topic    string
-	StaffID  *int64
-	Unproven bool
-	Bills    int64
-	Amount   int64
-	Unknown  int64
+	Topic      string
+	StaffID    *int64
+	IsUnproven bool
+	Bills      int64
+	Amount     int64
+	Unknown    int64
 }
 
-// The same for each topic and person, without the pages. amount: of what is known. unproven: the bills name them, and somebody else sold them.
+// The same for each topic and person, without the pages. amount: of what is known.
 func (q *Queries) SumReviews(ctx context.Context, arg SumReviewsParams) ([]SumReviewsRow, error) {
 	rows, err := q.db.Query(ctx, sumReviews,
-		arg.Shop,
+		arg.Doubts,
 		arg.Topics,
+		arg.Shop,
 		arg.Since,
 		arg.Until,
 		arg.OnlyOf,
@@ -2747,7 +2930,7 @@ func (q *Queries) SumReviews(ctx context.Context, arg SumReviewsParams) ([]SumRe
 		if err := rows.Scan(
 			&i.Topic,
 			&i.StaffID,
-			&i.Unproven,
+			&i.IsUnproven,
 			&i.Bills,
 			&i.Amount,
 			&i.Unknown,
