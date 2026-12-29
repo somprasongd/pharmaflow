@@ -167,7 +167,7 @@ test('POS-07/S25 who may hand over drugs but not go past the gates confirms gate
   expect([approveAs(cart, its, 3, shown, [], reason).approval!.gates, approveAs(cart, one, 3, other, [], reason).approval!.gates]).toEqual([[4], [4, 7]])
   const missing = 'ไม่พบเภสัชกรที่มีหน้าที่ปฏิบัติการของสาขานี้ในวันนี้ และมีสิทธิ์ข้ามด่านความปลอดภัย จากข้อมูลในเครื่องนี้'
   const { close } = await open(cart, its)
-  expect([panel().includes(missing), !!button(enter)]).toEqual([true, true])
+  expect([panel().includes(`${missing} จึงยังไม่มีคนยืนยันเรื่องข้อมูลห้ามใช้ได้ PIN ของคนข้างล่างยืนยันได้เฉพาะเรื่องอื่น`), !!button(enter)]).toEqual([true, true])
   await close()
   await open(cart, one)
   expect([panel().includes('ไม่พบเภสัชกร'), !!button(enter)]).toEqual([false, true])
@@ -189,6 +189,13 @@ test('POS-07/S28 also where gate 7 is all that it confirms, what was not asked a
   await atPad()
   const [told, toKnow] = panel().split('ดูก่อนยืนยัน')
   expect([told!.includes('ผลสมมติ 12'), toKnow?.includes('แพ้ยา: ยังไม่ได้ตรวจ'), toKnow?.includes('ยังไม่ได้ถาม: อายุ · แพ้ยา')]).toEqual([true, true, true])
+})
+test('POS-07/S26 POS-07/S28 before the PIN it is there that something else has no place to press yet, and never which medicine', async () => {
+  const its = shop([], { legalClass: 'dangerous' })
+  await open(setAnswer(billOf(its, 5), its, 'medicines', { is: 'yes', these: [{ text: 'warfarin' }] }).cart, its)
+  await atPad()
+  const [told, toKnow] = panel().split('ดูก่อนยืนยัน')
+  expect([told!.includes('แต่โปรแกรมยังไม่มีที่ให้กด'), toKnow!.includes('ติดเรื่องที่ต้องให้เภสัชกรยืนยัน แต่โปรแกรมยังไม่มีที่ให้กด'), /warfarin/i.test(panel())]).toEqual([false, true, false])
 })
 const isNamed = () => document.documentElement.outerHTML.includes('Madeup 1')
 test('POS-07/S29 that the person takes the same already is told, and which ingredient it is only to whoever asks', async () => {

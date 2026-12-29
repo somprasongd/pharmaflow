@@ -6,7 +6,7 @@ import { say, type Finding, type SaleBill, type SaleFacts, type SaleLine } from 
 
 /** Before anything is sold to somebody who takes it, a pharmacist asks of bleeding, of a blow to the head and of the INR, and nobody else may press that
  *  (docs/design/02-flows-rules.md section 11, docs/adr/0040-block-warn-or-review-later.md). There is no place to say so yet. */
-const ofWarfarinUser = ({ product }: SaleLine, facts: SaleFacts, bill: SaleBill) => mayHaveIngredient(product) && takesWarfarin(bill, facts)
+const ofWarfarinUser = ({ product }: SaleLine, facts: SaleFacts, bill: SaleBill) => mayHaveIngredient(product) && takesWarfarin(bill, facts) !== null
 /** Where the shop does not sell it, gate 25 says so. */
 const ofTramadol = (line: SaleLine, facts: SaleFacts) => facts.sellsTramadol === true && regulatedIn(line, facts).hasTramadol
 const ofWarfarin = (line: SaleLine, facts: SaleFacts) => regulatedIn(line, facts).hasWarfarin

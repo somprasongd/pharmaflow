@@ -67,7 +67,7 @@ test('POS-02/S53 every reason in the rules has words here, and no others do', ()
   const files = import.meta.glob<string>(['/../packages/rules/src/gates/*.ts', '!/../packages/rules/src/gates/*.test.ts', '!/../packages/rules/src/gates/seal.ts'], { query: '?raw', import: 'default', eager: true })
   // Everything else in quotes there. A new one is a reason that needs words, unless it is put here.
   const others = `-0 at blocked boolean ceiling cost dangerous discount drug drugBillDiscount drugBulkPrice drugItemDiscount general herbal id in_charge line lots mayDispense mayExceedDiscount mayOverrideSafety nobody nothing_found
-    number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning Tramadol Warfarin
+    number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning Tramadol Warfarin warfarin NFKC u ingredientId text yes
     stop avoid caution separate inform bill medicine medicines unmatched age allergies breastfeeding conditions disease g6pd pregnancy state
     Brompheniramine Chlorpheniramine Cyproheptadine Dextromethorphan Dimenhydrinate Diphenhydramine Doxylamine Hydroxyzine Promethazine Triprolidine dextromethorphan antihistamine`.split(/\s+/)
   const quoted = Object.values(files).flatMap((file) => [...file.replace(/^(import|export \{).*$/gm, '').matchAll(/(['"`])([\w-]+)\1/g)].map(([, , word]) => word!))
@@ -404,12 +404,27 @@ test('POS-07/S26 who takes warfarin gets no drug, and the screen that others see
   for (const ingredientId of [788, 700]) {
     const result = checkCart(setAnswer(cartOf(around, [[5, 1]]), around, 'medicines', { is: 'yes', these: [{ ingredientId }] }).cart, around)
     const { close } = await open(result)
-    expect(under('ตรวจไม่ได้')).toMatch(/โปรแกรมยังไม่มีกติกาของเรื่องเหล่านี้สินค้าสมมติ 5 1 ชิ้นเรื่องที่ตรวจไม่ได้: อาการและผลเลือดที่เภสัชกรต้องถามก่อน เพราะยาที่คนใช้ยากินอยู่ทางไปต่อ: .*ข้ามไม่ได้/)
+    expect(under('ตรวจไม่ได้')).toMatch(/ติดเรื่องที่ต้องให้เภสัชกรยืนยัน แต่โปรแกรมยังไม่มีที่ให้กดสินค้าสมมติ 5 1 ชิ้นเรื่องที่ตรวจไม่ได้: อาการและผลเลือดที่เภสัชกรต้องถามก่อน เพราะยาที่คนใช้ยากินอยู่.*ทางไปต่อ: .*ข้ามไม่ได้/)
     expect([result.mayPay, text()?.includes('Warfarin'), text()?.includes('ไม่พบคำเตือน'), text()?.includes('ปลอดภัย')]).toEqual([false, false, false, false])
+    await click(button('ดูว่าเป็นยาตัวใด')!)
+    expect(text()).toContain('ยาที่กินอยู่: Warfarin')
     await close()
   }
   // Without the drug the same person buys the rest.
   expect(checkCart(setAnswer(cartOf(around, [[1, 1]]), around, 'medicines', { is: 'yes', these: [{ ingredientId: 788 }] }).cart, around).mayPay).toBe(true)
+})
+test('POS-05/S7 answers that were too old are said to be gone, only for a bill with a drug', async () => {
+  const around = shopWith({ goods: [thing(1), thing(5, { kind: 'drug', legalClass: 'general', hasIngredient: false })], lots: [lot(11, 1), lot(51, 5)] })
+  const seen = []
+  for (const id of [1, 5]) {
+    const { cart } = setAnswer(cartOf(around, [[id, 1]]), around, 'g6pd', { is: 'none' })
+    for (const hours of [0, 25]) {
+      const { close } = await open(checkCart(cart, { ...around, at: around.at + hours * 3_600_000 }))
+      seen.push(text()!.includes('คำตอบซักประวัติเดิมถูกล้างแล้ว'))
+      await close()
+    }
+  }
+  expect(seen).toEqual([false, false, false, true])
 })
 test('POS-05/S10 what was not asked and a missing name are in words that say what to do, without the answers', async () => {
   const now = shopWith({ lots: [lot(21, 2)] })
@@ -505,14 +520,14 @@ test('POS-02/S98 one button says that a warning was seen, and what may be folded
   expect([result.mayPay, result.checked.findings.map((f) => f.because)]).toEqual([true, ['shift_unknown']])
   const { show } = await open(result, { onPay: () => {} })
   expect([!!button('ไปรับเงิน 100.00'), text()?.includes('รับทราบ')]).toEqual([true, false])
-  // No bill with a drug can be paid yet, because of the gates without rules, so the warning is put in here.
+  // The warning of another bill is put in here, as one that comes while the panel is open.
   const seen = checkCart(setAnswer(cartOf(pays, [[6, 1]]), pays, 'allergies', { is: 'yes', these: [{ text: 'ยาสมมติ' }] }).cart, pays).checked.findings.filter((f) => f.because === 'allergy_unmatched')
   await show({ ...result, checked: { ...result.checked, findings: seen } })
   await click(button('ดูผลใหม่')!)
   expect([!!button('รับทราบและรับเงิน 100.00'), !!button('ไปรับเงิน 100.00')]).toEqual([true, false])
 })
 
-test.each([['with', {}, []], ['without', { drugs: null, codes: null }, ['no_drug_data']]])('POS-07/S24 POS-02/S137 POS-02/S138 what stops a drug is said as for anything else, and all of it, %s data of drugs', async (_, more, noData) => {
+test.each([['with', {}, []], ['without', { drugs: null, codes: null }, ['no_drug_data']]])('POS-07/S24 what stops a drug is said as for anything else, and all of it, %s data of drugs', async (_, more, noData) => {
   const around = shopWith({ person: 1, ...more })
   const plain = setPrice(cartOf(around, [[2, 3], [1, 1]]), around, 2, { price: 20_000 }).cart
   const result = checkCart(plain, around)

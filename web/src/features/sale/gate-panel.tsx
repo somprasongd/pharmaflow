@@ -185,6 +185,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   // It matters only while somebody still has to confirm.
   const { drugs: lostDrugs, discount } = then.lost
   const before = [
+    ...(coverage && shown.cart.areAnswersCleared ? [{ title: 'คำตอบซักประวัติเดิมถูกล้างแล้ว เพราะเก่าเกินเวลา', text: 'ยาในบิลจึงยังไม่ได้ตรวจกับคำตอบเหล่านั้น ให้ซักประวัติใหม่' }] : []),
     ...(lostDrugs && waiting(shown.stops, 3, ...gatesOfDrugs).length ? [{ title: `การยืนยันเรื่องยาใช้ไม่ได้แล้ว${because(lostDrugs)}`, text: 'ต้องให้เภสัชกรยืนยันใหม่' }] : []),
     ...(discount && waiting(openOf(shown), 15).length ? [{ title: `การยืนยันส่วนลดใช้ไม่ได้แล้ว${because(discount)}`, text: waiting(shown.stops, 15).length ? 'ต้องยืนยันใหม่' : 'จะลงรายการให้เจ้าของดู เว้นแต่มีคนยืนยันใหม่' }] : []),
   ]

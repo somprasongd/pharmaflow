@@ -1,7 +1,7 @@
 // Gate 5, a specially controlled drug without a prescription, and gate 25, tramadol in a shop that does not sell it
 // (docs/design/02-flows-rules.md section 1, docs/design/04-legal.md section 6). Nobody can skip them. not-built.ts and limit.ts ask here what is in a product.
 import { contentsOf, readable } from '../checks/drug-facts'
-import { medicinesIn } from '../history/answers'
+import { medicinesNamed } from '../history/answers'
 import { isSpecial, mayBeControlled } from './kind'
 import { perLine, say, type Finding, type SaleBill, type SaleFacts, type SaleLine } from './sale'
 
@@ -31,8 +31,20 @@ export function regulatedIn({ productId, product }: SaleLine, facts: SaleFacts) 
   }
 }
 
-/** Whether the person who takes the drugs of this bill said so. */
-export const takesWarfarin = ({ answers }: SaleBill, { codes, drugs }: SaleFacts) => medicinesIn(answers, codes).ingredientIds.some((id) => readable(drugs)?.ingredient(id)?.nameEn === warfarin.nameEn)
+/** Its two names in the central data, in whatever else was typed: a strength, other drugs, or Thai words, which have no spaces between them. */
+const spaced = (name: string) => [...name].join('\\s*')
+const isCalledWarfarin = new RegExp(`(?<![a-z])${spaced('warfarin')}(?![a-z])|${spaced('วาร์ฟาริน')}`, 'u')
+/** Whether the person who takes the drugs of this bill said so, however it was put in. unknown: a number that this device cannot look up, so nobody
+ *  can tell that it is another one. A brand that matches nothing is only told, as any other words are (docs/design/02-flows-rules.md, gate 8). */
+export function takesWarfarin({ answers }: SaleBill, { drugs }: SaleFacts): 'yes' | 'unknown' | null {
+  const all = medicinesNamed(answers).map((each) => {
+    if ('text' in each) return isCalledWarfarin.test(each.text.normalize('NFKC').replace(/\p{Cf}/gu, '').toLowerCase()) ? 'yes' : null
+    if (!('ingredientId' in each)) return null
+    const its = readable(drugs)?.ingredient(each.ingredientId)
+    return !its ? 'unknown' : its.nameEn === warfarin.nameEn ? 'yes' : null
+  })
+  return all.find((is) => is === 'yes') ?? all.find((is) => is) ?? null
+}
 
 export function lawGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const { sellsTramadol } = facts

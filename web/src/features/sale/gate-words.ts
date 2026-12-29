@@ -132,7 +132,7 @@ export const reasons: Record<string, Words> = {
 }
 
 /** Of a reason that has more than one cause: what it is, and what helps. */
-export type Cause = NoDiscount | 'no_price' | 'line_unreadable' | 'off_too_large' | 'too_large' | 'nothing_to_lower' | 'ceiling_unreadable' | 'total_too_large' | 'empty' | 'bill_unreadable' | 'day_or_lots_unreadable' | 'on_credit'
+export type Cause = NoDiscount | 'no_price' | 'line_unreadable' | 'off_too_large' | 'too_large' | 'nothing_to_lower' | 'ceiling_unreadable' | 'total_too_large' | 'empty' | 'bill_unreadable' | 'day_or_lots_unreadable' | 'on_credit' | 'no_place'
 const causes: Record<Cause, Words> = {
   drug: ['คิดยอดไม่ได้: ร้านไม่ได้เปิดส่วนลดรายการของยา', normal],
   infant_formula: ['คิดยอดไม่ได้: นมผงทารกลดราคาไม่ได้', normal],
@@ -148,6 +148,7 @@ const causes: Record<Cause, Words> = {
   bill_unreadable: ['อ่านข้อมูลของบิลไม่ได้', 'เริ่มบิลใหม่', true],
   day_or_lots_unreadable: ['อ่านวันของเครื่องหรือรายการ Lot ไม่ได้', `ตั้งวันและเวลาของเครื่องนี้ให้ถูก ถ้าถูกแล้ว ${getNew}`, true],
   on_credit: [reasons.not_built![0], 'ไม่ขายบิลนี้เป็น Credit', true],
+  no_place: ['ติดเรื่องที่ต้องให้เภสัชกรยืนยัน แต่โปรแกรมยังไม่มีที่ให้กด', takeOut],
 }
 
 const limited: Record<OverLimit['of'], string> = { dextromethorphan: 'เดกซ์โตรเมธอร์แฟน', antihistamine: 'ยาแก้แพ้ในบัญชีของประกาศ' }

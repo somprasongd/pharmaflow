@@ -70,6 +70,14 @@ test('SAF-04/S7 SAF-04/S8 the line counts each group and says a warning before w
   expect(wordsFor(shop({ drugs: null, codes: null }), {}, 5, 6)).toBe('ตรวจไม่ได้ 2 จาก 2 ยา · ยังไม่ได้ตรวจ 4 เรื่อง')
   expect(wordsFor(its, {}, 8, 1)).toBeNull()
 })
+test('POS-07/S26 of a drug for somebody who takes warfarin not all is checked, and behind the line is why', async () => {
+  const taken = { medicines: { is: 'yes', these: [{ ingredientId: 66 }] } } as const
+  const its = shop()
+  const around = { ...its, drugs: { ...its.drugs!, ingredient: (id: number) => ({ ...ingredient(id), ...(id === 66 && { nameEn: 'Warfarin' }) }) } }
+  expect([wordsFor(around, taken, 5), wordsFor(its, taken, 5)]).toEqual(['ตรวจได้บางเรื่อง 1 จาก 1 ยา', `ตรวจได้ครบ 1 จาก 1 ยา · ${nothing}`])
+  await open(billOf(around, taken, 5), around)
+  expect(fold()!.textContent).toContain('ยังไม่มีที่ให้ยืนยัน จึงยังไม่นับว่าตรวจครบ')
+})
 test('SAF-04/S8 a drug that nobody can check is never told as one without a warning', async () => {
   const its = shop({ drugs: null, codes: null })
   const { result } = await open(billOf(its, {}, 5), its)

@@ -169,7 +169,7 @@ test('POS-02/S111 what stops the bill opens the panel, also a gate that has no r
   await scan(codeOf(10))
   await click(button('ไปรับเงิน'))
   // Not folded: whoever sells has to see why it does not go on.
-  const why = [...document.querySelectorAll('[role=dialog] section')].find((each) => each.textContent.includes(reasons.not_built![0]))!
+  const why = [...document.querySelectorAll('[role=dialog] section')].find((each) => each.textContent.includes('แต่โปรแกรมยังไม่มีที่ให้กด'))!
   expect([paid(), why.closest('details'), panel().includes(gateNames[24]!), panel().includes('ยังรับเงินไม่ได้')]).toEqual([[], null, true, true])
 })
 test('POS-02/S112 the panel says that something changed at the press, until somebody looks again', async () => {

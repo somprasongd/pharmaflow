@@ -224,6 +224,28 @@ test('POS-05/S18 POS-05/S19 what is only words is taken and never looks checked,
   expect(answersOf(bills).allergies).toEqual({ is: 'unknown' })
 })
 
+const plainDrug = { ...drug, id: 10, product: { ...drug.product, legalClass: 'general' as const } }
+const withWarfarin = { ...drugs, data: { ...drugs.data, ingredients: [...drugs.data.ingredients, made(788, { nameEn: 'Warfarin', nameTh: 'วาร์ฟาริน' })], products: [{ ...inProduct, ingredientIds: [1] }, { ...inProduct, id: 21, ingredientIds: [788] }] } }
+const back = async () => { await click([...box()!.querySelectorAll('button')].at(-1)!); await pass(20) }
+test.each<[string, words: string, how: string, hasData: boolean, stops: boolean]>([
+  ['the ingredient from the list', 'warfarin', 'Warfarin', true, true], ['a product of the shop with it', 'Part 21', 'Demo Part 21', true, true],
+  ['English words as typed', 'Warfarin 3 mg', 'ใส่ตามที่พิมพ์', true, true], ['Thai words as typed', 'วาร์ฟาริน', 'ใส่ตามที่พิมพ์', true, true], ['words, and then closed', 'warfarin', '', true, true], ['Thai words, and then closed', 'วาร์ฟาริน', '', true, true],
+  ['words without data of drugs', 'Warfarin', 'ใส่ตามที่พิมพ์', false, true], ['words without data, and then closed', 'วาร์ฟาริน', '', false, true], ['a brand that matches nothing', 'ยี่ห้อสมมติ', '', true, false],
+])('POS-07/S26 on the page to sell on: %s', async (_, words, how, hasData, stops) => {
+  const onPay = vi.fn()
+  const products = set.products!.map((each) => (each.id === 10 ? plainDrug : each))
+  await mount(page({ onPay, set: { ...set, products, drugs: hasData ? withWarfarin : null } }))
+  await scan(codeOf(10))
+  await ask()
+  await say('ยาที่กินอยู่', 'มี')
+  await type(words)
+  if (how) await pick(how)
+  await back()
+  expect(row()).not.toContain('ยังไม่ได้ซักประวัติ')
+  await press('F4')
+  await pass(800)
+  expect([onPay.mock.calls.length, !!box()?.textContent.includes('แต่โปรแกรมยังไม่มีที่ให้กด'), !!box()?.textContent.toLowerCase().includes('warfarin')]).toEqual([stops ? 0 : 1, stops, false])
+})
 test('POS-05/S20 a disease is there without typing, and no gene, and other words are taken', async () => {
   const bills = openBills()
   await mount(page({ bills }))

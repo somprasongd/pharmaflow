@@ -99,3 +99,17 @@ test('POS-07/S26 whoever takes warfarin gets no drug yet, whoever approves it, a
   for (const answers of [takes(1), takes(752), {}, { medicines: { is: 'none' } }, { allergies: { is: 'yes', these: [{ ingredientId: 788 }] } }] as Partial<Answers>[]) expect(sold([{ has: [2] }], {}, answers).findings.filter((f) => f.because === 'not_built'), JSON.stringify(answers)).toEqual([])
   expect(sold([{ kind: 'supplement', legalClass: null }], {}, takes(788)).stops).toEqual([])
 })
+const inWords = (...these: string[]) => ({ medicines: { is: 'yes', these: these.map((text) => ({ text })) } }) as const
+const noData = { drugs: null, codes: null }
+test('POS-07/S26 however it was put in, and with or without data of drugs', () => {
+  const said = ['Warfarin', 'วาร์ฟาริน', ' WARFARIN ', 'war farin', 'วาร์ ฟาริน', 'warfarin 3 mg', 'Warfarin3mg', 'วาร์ฟาริน 5 มก.', 'กินวาร์ฟารินอยู่', 'กินwarfarinทุกวัน', 'Madeup 1, warfarin / Madeup 2', 'ยาสมมติ+วาร์ฟาริน', 'วาร์\u200bฟาริน', 'ｗａｒｆａｒｉｎ']
+  for (const facts of [{}, noData]) {
+    for (const words of said) expect([sold([{}], facts, inWords(words)).left, sold([{}], facts, inWords('ยาสมมติ', words)).left], words).toEqual([[8], [8]])
+    // Another drug, a name that only looks like it, and a brand that matches nothing.
+    for (const words of ['Madeup 1', 'warfarinol', 'Xwarfarin', 'วาร์สมมติ', 'ฟาริน', 'ยี่ห้อสมมติ 3 mg', '?']) expect(sold([{}], facts, inWords(words)).stops, words).toEqual([])
+    expect(sold([{ kind: 'household', legalClass: null, has: [] }], facts, inWords('warfarin')).stops).toEqual([])
+  }
+  // A number that this device cannot look up may be warfarin. One that it knows as something else is not.
+  for (const [facts, id] of [[noData, 788], [noData, 700], [{ drugs: {} }, 788], [{}, 999]] as const) expect(sold([{}], facts, takes(id)).left, `${id}`).toEqual([8])
+  expect([sold([{}], { codes: null }, takes(788)).left, sold([{}], { codes: null }, takes(1)).stops]).toEqual([[8], []])
+})
