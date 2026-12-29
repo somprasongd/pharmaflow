@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -170,7 +171,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	if err != nil {
 		return Recorded{}, err
 	}
-	asks := said(b, costs)
+	asks, over := said(b, costs), ofSetPrices(b)
 	if isMoment && !soldAt.After(now.Add(fastClock)) {
 		more, err := lookAgain(ctx, tx, id, at, b, units, others, costs)
 		if err != nil {
@@ -191,6 +192,18 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		if err := q.AddPriced(ctx, made); err != nil {
 			return Recorded{}, err
 		}
+		over = more.given
+	}
+	review := saledb.AddReviewsParams{Sale: bill, Topic: string(saleapi.Discount)}
+	for _, g := range over {
+		by := amount(g.by)
+		if slices.Contains(others, by) {
+			by = 0 // not whom the bill means
+		}
+		review.Lines, review.Staff, review.Amounts = append(review.Lines, ids[g.line]), append(review.Staff, by), append(review.Amounts, amount(g.satang))
+	}
+	if err := q.AddReviews(ctx, review); err != nil {
+		return Recorded{}, err
 	}
 	for _, c := range asks {
 		add(true, ids[c.line], c.why)

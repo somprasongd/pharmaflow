@@ -21,7 +21,7 @@ type atSale struct {
 	noCeiling                    bool
 	people                       map[int64]limit // by the numbers of who gave a discount or set a price
 	seller                       limit           // over this, what others gave needs a proof
-	approved                     *limit          // up to this somebody approved all of it, whoever gave it. nil: nobody did
+	isApproved                   bool            // somebody who may go over every ceiling approved all of it, whoever gave it
 }
 
 // limit is the largest share that somebody gives without approval, and what is said of more. No why: any share will do, or somebody
@@ -48,6 +48,11 @@ func (is atSale) limitOf(by int64) limit {
 	return limit{0, overCeiling}
 }
 
+// mayBeOver: by gave something that nobody can compare. Only who sold it and has no ceiling is surely not over one.
+func (is atSale) mayBeOver(b Bill, by int64) bool {
+	return !is.isApproved && (by == 0 || by != amount(b.Seller) || is.seller.why != "")
+}
+
 // pricedBill is what a bill costs, whatever the device said about that.
 type pricedBill struct {
 	lines []pricedLine
@@ -63,9 +68,10 @@ type pricedLine struct {
 	why     string
 	because string // which product gets no discount, when why is noLess
 	from    string
-	less    *int64 // what the other price takes off. nil: not known, because normal is not
-	share   *int64 // its part of the discount of the bill. nil: it has none
-	noShare string // why not, although the bill has a discount
+	less    *int64  // what the other price takes off. nil: not known, because normal is not
+	share   *int64  // its part of the discount of the bill. nil: it has none
+	noShare string  // why not, although the bill has a discount
+	over    []int64 // whose prices and discounts on it are for the owner to see: they are over a ceiling, or nobody can tell. 0: nobody says who
 }
 
 // ask is what somebody with the right to do so has to approve.
@@ -282,22 +288,27 @@ func toApprove(b Bill, lines []pricedLine, off, all int64, values []int64, is at
 		}
 		return append(parts, part{by, new(big.Int).Set(less), new(big.Int).Set(normal)})
 	}
-	check := func(line int, parts []part, normal *big.Int) {
+	// tell: it is over a ceiling of who has this number. All of the bill is over one only when a line is.
+	check := func(line int, parts []part, normal *big.Int, tell func(by int64)) {
+		if is.isApproved {
+			return
+		}
 		together, isOthers := new(big.Int), false
 		for _, p := range parts {
 			together.Add(together, p.less)
 		}
-		if is.approved != nil && !is.approved.isOver(together, normal) {
-			return
-		}
 		for _, p := range parts {
 			if its := is.limitOf(p.by); its.isOver(p.less, p.normal) {
 				asks = append(asks, ask{line, its.why})
+				tell(p.by)
 			}
 			isOthers = isOthers || p.by != 0 && p.by != amount(b.Seller)
 		}
 		if isOthers && is.seller.isOver(together, normal) {
 			asks = append(asks, ask{line, GiverUnproven})
+			for _, p := range parts {
+				tell(p.by)
+			}
 		}
 	}
 	all = max(1, all)
@@ -306,8 +317,11 @@ func toApprove(b Bill, lines []pricedLine, off, all int64, values []int64, is at
 		discountBy = amount(b.Discount.By)
 	}
 	for i, l := range lines {
+		tell := func(by int64) { lines[i].over = append(lines[i].over, by) }
 		if l.less == nil {
-			asks = append(asks, ask{i + 1, normalUnknown})
+			if asks = append(asks, ask{i + 1, normalUnknown}); amount(l.share) > 0 && is.mayBeOver(b, discountBy) {
+				tell(discountBy) // whoever set the price: see ofCeilings
+			}
 			continue
 		}
 		its, normal, none := []part{}, times(*l.normal.Total, all), new(big.Int)
@@ -317,7 +331,7 @@ func toApprove(b Bill, lines []pricedLine, off, all int64, values []int64, is at
 		} else {
 			its = add(its, discountBy, share, normal)
 		}
-		check(i+1, its, normal)
+		check(i+1, its, normal, tell)
 		if len(its) > 0 {
 			ofWhole.Add(ofWhole, normal)
 		}
@@ -325,6 +339,6 @@ func toApprove(b Bill, lines []pricedLine, off, all int64, values []int64, is at
 			whole = add(whole, p.by, p.less, p.normal)
 		}
 	}
-	check(0, whole, ofWhole)
+	check(0, whole, ofWhole, func(int64) {})
 	return asks
 }

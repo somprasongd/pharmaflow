@@ -56,6 +56,7 @@ func TestWhatABillSays(t *testing.T) {
 	b.Total = new(int64(2161)) // one more than it comes to
 	secret := `{"recipientName":"สมมติ ผู้รับ","answers":{"allergy":"สมมติ แพ้ยา"},`
 	s.send(t, 1, event(1), "1", strings.Replace(body(b), "{", secret, 1))
+	s.asBefore(t)
 	s.run(t, "alter table sale.sale disable trigger keep; update sale.sale set created_at = '2026-12-01T03:00Z', sold_at = '2026-12-01T02:00Z'")
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, thai)
 	utc := strings.NewReplacer(body(time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC).Local()), `"came"`, body(time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC).Local()), `"sold"`)

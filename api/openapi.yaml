@@ -2137,6 +2137,29 @@ paths:
               schema: { $ref: "#/components/schemas/BillQueueClosing" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/owner-list:
+    get:
+      tags: [sale]
+      operationId: listForOwner
+      x-permission: view-sales-report
+      summary: What happened in the sales of this shop that the owner may want to look at, the newest bill first
+      description: >-
+        Nobody has to close any of it, and it is not in the queue. For now it has the discounts and lower prices over the ceiling of who gave them that nobody approved. The server finds them when a bill
+        comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. It has nothing about customers, health or costs.
+      parameters:
+        - { name: from, in: query, schema: { type: string, maxLength: 10 }, description: "As in listBills" }
+        - { name: to, in: query, schema: { type: string, maxLength: 10 }, description: "As in listBills" }
+        - { name: staffId, in: query, schema: { type: integer, format: int64 }, description: "Only what this person did, as the bills say. people stays as it is" }
+        - { name: sellerId, in: query, schema: { type: integer, format: int64 }, description: "Only of bills that this person sold, whomever they name. people stays as it is" }
+        - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before, with the same staffId and sellerId and with from and to of that answer" }
+      responses:
+        "200":
+          description: Up to 50
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnerListPage" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/shifts:
     get:
       tags: [sale]
@@ -2652,6 +2675,44 @@ components:
         from: { type: string, description: "The first day that was looked at, such as 2026-12-31. Not there, as to: every day was" }
         to: { type: string, description: The last day }
         next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    OwnerListPage:
+      type: object
+      required: [items, people, from, to]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/OwnerListItem" } }
+        people: { type: array, items: { $ref: "#/components/schemas/OwnerListPerson" }, description: "Everybody with a discount from from to to, on whatever page, the largest amount first. Somebody is there twice when some of it is unproven" }
+        from: { type: string, description: "The first day that was looked at, such as 2026-12-31" }
+        to: { type: string, description: The last day }
+        next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    OwnerListItem:
+      type: object
+      description: "Null is not known. One bill can have several"
+      required: [topic, billId, no, soldAt, receivedAt, deviceId, deviceName, line, staffId, staffName, isUnproven, sellerId, sellerName, amountSatang]
+      properties:
+        topic: { type: string, enum: [discount], description: "More may come" }
+        billId: { type: integer, format: int64 }
+        no: { type: [string, "null"] }
+        soldAt: { type: [string, "null"], format: date-time, description: By the clock of the device }
+        receivedAt: { type: string, format: date-time, description: "When this server got the bill. It can be days after soldAt, by which the list goes" }
+        deviceId: { type: integer, format: int64 }
+        deviceName: { type: string }
+        line: { type: [integer, "null"], format: int32, description: "Whose price somebody set, from 1. Null: the discount of the whole bill" }
+        staffId: { type: [integer, "null"], format: int64, description: "Who gave it, as the bill says" }
+        staffName: { type: [string, "null"], description: "Null also when nobody with this number ever had a role in this shop" }
+        isUnproven: { type: boolean, description: "Somebody else sold it, and nothing proves that the one with staffId gave it" }
+        sellerId: { type: [integer, "null"], format: int64, description: As the device said }
+        sellerName: { type: [string, "null"], description: As staffName }
+        amountSatang: { type: [integer, "null"], format: int64, description: "How much less than the normal price, as the server made it" }
+    OwnerListPerson:
+      type: object
+      required: [staffId, staffName, isUnproven, billCount, amountSatang, isAmountPartial]
+      properties:
+        staffId: { type: [integer, "null"], format: int64, description: "Null: the bills do not say who" }
+        staffName: { type: [string, "null"], description: As in OwnerListItem }
+        isUnproven: { type: boolean, description: "All of this is what bills that others sold say of them. What they gave themselves is another one of people" }
+        billCount: { type: integer, format: int64 }
+        amountSatang: { type: [integer, "null"], format: int64, description: "All of it that is known. Null: none is" }
+        isAmountPartial: { type: boolean, description: "Some of it is not known, so it is more than amountSatang" }
     BillInList:
       type: object
       description: "Null is not known. The names are as in BillQueueEntry"

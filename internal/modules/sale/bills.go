@@ -94,14 +94,8 @@ func (s *Service) bills(ctx context.Context, who viewer, now time.Time, p saleap
 		}
 		ask.Method = new(string(*p.Method))
 	}
-	if p.Page != nil {
-		at := billPages.FindStringSubmatch(*p.Page)
-		if at == nil {
-			return out, errBadPage
-		}
-		micro, _ := strconv.ParseInt(at[1], 10, 64) // the pattern lets through only what fits
-		ask.BeforeID, _ = strconv.ParseInt(at[2], 10, 64)
-		ask.Before = pgtype.Timestamptz{Time: time.UnixMicro(micro), Valid: true}
+	if ask.Before, ask.BeforeID, err = pageAfter(p.Page); err != nil {
+		return out, err
 	}
 	if from, to := typed(p.From), typed(p.To); ask.No != nil && ask.Printed == nil && barcode == nil && from == nil && to == nil { // the customer has an old receipt
 		ask.Since, ask.Until = everyDay[0], everyDay[1]
@@ -123,11 +117,28 @@ func (s *Service) bills(ctx context.Context, who viewer, now time.Time, p saleap
 		out.Bills, _, err = listBills(ctx, r, ask, who.seesQueue)
 		if len(out.Bills) > onPage {
 			out.Bills = out.Bills[:onPage]
-			out.Next = new(fmt.Sprintf("%d.%d", out.Bills[onPage-1].ListedAt.UnixMicro(), out.Bills[onPage-1].BillId))
+			out.Next = new(pageOf(out.Bills[onPage-1].ListedAt, out.Bills[onPage-1].BillId))
 		}
 		return err
 	})
 	return out, err
+}
+
+// pageOf names the page after what has this moment and number, for pageAfter.
+func pageOf(at time.Time, id int64) string { return fmt.Sprintf("%d.%d", at.UnixMicro(), id) }
+
+// pageAfter reads which moment and number a page comes after. Not Valid: it is the first.
+func pageAfter(page *string) (before pgtype.Timestamptz, id int64, err error) {
+	if page == nil {
+		return before, 0, nil
+	}
+	at := billPages.FindStringSubmatch(*page)
+	if at == nil {
+		return before, 0, errBadPage
+	}
+	micro, _ := strconv.ParseInt(at[1], 10, 64) // the pattern lets through only what fits
+	id, _ = strconv.ParseInt(at[2], 10, 64)
+	return pgtype.Timestamptz{Time: time.UnixMicro(micro), Valid: true}, id, nil
 }
 
 // listBills gives the bills as a list shows them, and what each was rounded by.

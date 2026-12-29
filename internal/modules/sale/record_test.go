@@ -304,7 +304,8 @@ func TestBillStays(t *testing.T) {
 	}
 	equal(t, "BIL-01/S12 another shop sees its own", seen, "1 1 0 1 1 0 0 1")
 	refused := []string{"insert into sale.sale_line (shop_id, sale_id, position, printed_name, unit_name, factor, qty) values (1, 1, 9, 'x', 'x', 1, 1)", "insert into sale.sale_line_lot (shop_id, line_id, lot_id, qty_base) values (1, 1, 1, 1)",
-		"insert into sale.sale_payment (shop_id, sale_id, amount) values (1, 1, 1)", "insert into sale.sale_check (shop_id, sale_id, why) values (1, 1, 'x')"}
+		"insert into sale.sale_payment (shop_id, sale_id, amount) values (1, 1, 1)", "insert into sale.sale_check (shop_id, sale_id, why) values (1, 1, 'x')",
+		"insert into sale.sale_review (shop_id, sale_id, topic) values (1, 1, 'x')"}
 	for _, table := range []string{"sale", "sale_line", "sale_line_lot", "sale_payment", "sale_check", "sale_other"} {
 		refused = append(refused, "update sale."+table+" set shop_id = shop_id", "delete from sale."+table)
 	}

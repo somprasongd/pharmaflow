@@ -179,7 +179,7 @@ const (
 	RoundingWrong  = "rounding_wrong"   // not down to what the shop had set, out of what was left to pay in cash, or as no shop can. The second also of a bill with SoldAtWrong
 	ChangeOther    = "change_other"     // what the buyer gave without the change is not the cash that pays for it, or one of the two is below 0
 	ChangeUnknown  = "change_unknown"   // it does not say both, so nobody can tell
-	PriceSet       = "price_set"        // somebody set a price for the line
+	PriceSet       = "price_set"        // somebody set a price for the line. Only of a bill from before sale.sale_review
 	MemberPrice    = "member_price"     // it says that a member bought it, and no bill says who
 	BelowCost      = "below_cost"       // after the discounts. Not there when a part of the cost is not known. Only for who may see costs
 	TotalOther     = "total_other"      // the bill comes to another amount
@@ -201,8 +201,8 @@ const (
 	GiverNotHere   = "giver_not_here"   // who did that, when it is not who sold: the same as SellerNotHere
 	GiverClosed    = "giver_closed"     // the same as SellerClosed
 	GiverChanged   = "giver_changed"    // the same as SellerChanged
-	GiverNoRight   = "giver_no_right"   // might not set a price, higher or lower
-	GiverUnproven  = "giver_unproven"   // all of it together is over what the seller may give, and nothing proves that the others whom it names gave their part
+	GiverNoRight   = "giver_no_right"   // might not set a price. Not of a lower one that is in sale.sale_review
+	GiverUnproven  = "giver_unproven"   // all of it together is over what the seller may give, and nothing proves that the others whom it names gave their part. Only of a bill from before sale.sale_review, which has it now
 	CheckFailed    = "check_failed"     // this program failed, so nothing was looked at but what is of a bill with SoldAtWrong too. The log has the cause
 )
 
