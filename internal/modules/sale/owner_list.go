@@ -41,7 +41,7 @@ func (s *Service) ownerList(ctx context.Context, who viewer, now time.Time, p sa
 		line, _ := strconv.ParseInt(at[2], 10, 32) // the pattern lets through only what fits
 		ask.BeforeLine, ask.BeforeTopic = int32(line), at[3]
 	}
-	topics := []string{string(saleapi.Discount)}
+	topics := []string{string(saleapi.Discount), string(saleapi.InDate)}
 	if who.seesCosts {
 		topics = append(topics, string(saleapi.BelowCost))
 	}
@@ -92,7 +92,7 @@ func (s *Service) ownerList(ctx context.Context, who viewer, now time.Time, p sa
 			names[one.StaffID], names[one.SellerID] = &out.Items[i].StaffName, &out.Items[i].SellerName
 		}
 		for i, one := range sums {
-			out.People[i] = saleapi.OwnerListPerson{Topic: saleapi.OwnerListTopic(one.Topic), StaffId: one.StaffID, IsUnproven: one.Unproven, BillCount: one.Bills, IsAmountPartial: one.Unknown > 0}
+			out.People[i] = saleapi.OwnerListPerson{Topic: saleapi.OwnerListTopic(one.Topic), StaffId: one.StaffID, IsUnproven: one.Unproven, BillCount: one.Bills, IsAmountPartial: one.Unknown > 0 && one.Topic != string(saleapi.InDate)} // which has none
 			if one.Amount > 0 {
 				out.People[i].AmountSatang = &one.Amount
 			}

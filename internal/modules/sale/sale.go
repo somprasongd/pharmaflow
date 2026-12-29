@@ -39,6 +39,14 @@ type Bill struct {
 	Approvals []Approval `json:"approvals,omitzero"`
 	// Checked is what the device says that its rules looked at. Nil: it does not say. Never what somebody answered, or what was found.
 	Checked *Checked `json:"checked,omitzero"`
+	InDate  *InDate  `json:"inDate,omitzero"` // nil: nobody had to say it, or the device does not say
+}
+
+// InDate is that somebody said that what was in hand had not expired, though the device knew of a lot that had, or of one that it could not read (gate 12).
+// Only lines that could not have been sold without it. Empty: it could not be read, and is not kept.
+type InDate struct {
+	By    *int64 `json:"by"`
+	Lines []int  `json:"lines"` // from 1
 }
 
 // Checked is of the gates that the server cannot look at itself (gates.go). Without Lines and Asked it could not be read, and is not kept.
@@ -244,6 +252,9 @@ const (
 	ApproverChanged    = "approver_changed"     // somebody saved the person, a role or a right since, so nobody can tell
 	NeedsPharmacist    = "needs_pharmacist"     // a dangerous or specially controlled drug, who sold may not hand it over, and the bill says that no pharmacist approved it
 )
+
+// InDateUnreadable: what the bill says of goods that had not expired cannot be read, or names a line that it has not. Nothing of it counts.
+const InDateUnreadable = "in_date_unreadable"
 
 // What nobody looked at, as the gates before payment for it have no rules yet (gates.go), so that a drug never passes in silence. Of a
 // line, and only when the bill does not say that the terminal looked, or no terminal can yet. ProductChanged, ProductUnknown, SoldAtWrong and CheckFailed stand for all of them, and for who was on duty.

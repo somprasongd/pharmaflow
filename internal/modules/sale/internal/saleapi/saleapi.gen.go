@@ -163,6 +163,7 @@ func (e IngredientsKnown) Valid() bool {
 const (
 	BelowCost OwnerListTopic = "below_cost"
 	Discount  OwnerListTopic = "discount"
+	InDate    OwnerListTopic = "in_date"
 )
 
 // Valid indicates whether the value is a known member of the OwnerListTopic enum.
@@ -171,6 +172,8 @@ func (e OwnerListTopic) Valid() bool {
 	case BelowCost:
 		return true
 	case Discount:
+		return true
+	case InDate:
 		return true
 	default:
 		return false
@@ -977,13 +980,13 @@ type LotInSet struct {
 
 // OwnerListItem Null is not known. One bill can have several
 type OwnerListItem struct {
-	// AmountSatang Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
+	// AmountSatang Always null of in_date. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
 	AmountSatang *int64 `json:"amountSatang"`
 	BillId       int64  `json:"billId"`
 	DeviceId     int64  `json:"deviceId"`
 	DeviceName   string `json:"deviceName"`
 
-	// IsUnproven Somebody else sold it, and nothing proves that the one with staffId gave it
+	// IsUnproven Somebody else sold it, and nothing proves that the one with staffId gave or said it
 	IsUnproven bool `json:"isUnproven"`
 
 	// Line From 1. Of discount: whose price somebody set, and null is the discount of the whole bill
@@ -1002,13 +1005,13 @@ type OwnerListItem struct {
 	// SoldAt By the clock of the device
 	SoldAt *time.Time `json:"soldAt"`
 
-	// StaffId Who gave it, as the bill says. Of below_cost: who sold it
+	// StaffId Who gave it, as the bill says. Of in_date: who said it. Of below_cost: who sold it
 	StaffId *int64 `json:"staffId"`
 
 	// StaffName Null also when nobody with this number ever had a role in this shop
 	StaffName *string `json:"staffName"`
 
-	// Topic More may come. discount: a discount or a lower price that nobody approved. below_cost: a line that brought in less than it cost, only for who may see costs
+	// Topic More may come. discount: a discount or a lower price that nobody approved. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
 	Topic OwnerListTopic `json:"topic"`
 }
 
@@ -1030,11 +1033,11 @@ type OwnerListPage struct {
 
 // OwnerListPerson defines model for OwnerListPerson.
 type OwnerListPerson struct {
-	// AmountSatang All of it that is known. Null: none is
+	// AmountSatang All of it that is known. Null: none is, and always of in_date
 	AmountSatang *int64 `json:"amountSatang"`
 	BillCount    int64  `json:"billCount"`
 
-	// IsAmountPartial Some of it is not known, so it is more than amountSatang
+	// IsAmountPartial Some of it is not known, so it is more than amountSatang. Never of in_date
 	IsAmountPartial bool `json:"isAmountPartial"`
 
 	// IsUnproven All of this is what bills that others sold say of them. What they gave themselves is another one of people
@@ -1046,11 +1049,11 @@ type OwnerListPerson struct {
 	// StaffName As in OwnerListItem
 	StaffName *string `json:"staffName"`
 
-	// Topic More may come. discount: a discount or a lower price that nobody approved. below_cost: a line that brought in less than it cost, only for who may see costs
+	// Topic More may come. discount: a discount or a lower price that nobody approved. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
 	Topic OwnerListTopic `json:"topic"`
 }
 
-// OwnerListTopic More may come. discount: a discount or a lower price that nobody approved. below_cost: a line that brought in less than it cost, only for who may see costs
+// OwnerListTopic More may come. discount: a discount or a lower price that nobody approved. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
 type OwnerListTopic string
 
 // PatientTopic Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. But each one that is for another area means that not all is checked, also beside one that counts, as that one may be for another age or trimester. Whoever reads them compares the age and the trimester with the answer: a warning for another age is here too

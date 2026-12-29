@@ -917,7 +917,7 @@ export const getListForOwnerUrl = (params?: ListForOwnerParams,) => {
 }
 
 /**
- * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. It has nothing about customers or health.
+ * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. It has nothing about customers or health.
  * @summary What happened in the sales of this shop that the owner may want to look at, first the bill that came last
  */
 export const listForOwner = async (params?: ListForOwnerParams, options?: RequestInit): Promise<listForOwnerResponse> => {
@@ -973,7 +973,7 @@ export type ListForOwnerQueryError = ProblemResponse
 
 
 /**
- * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. It has nothing about customers or health.
+ * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. It has nothing about customers or health.
  * @summary What happened in the sales of this shop that the owner may want to look at, first the bill that came last
  */
 export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
@@ -987,7 +987,7 @@ export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> }
 /**
- * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. It has nothing about customers or health.
+ * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. It has nothing about customers or health.
  * @summary What happened in the sales of this shop that the owner may want to look at, first the bill that came last
  */
 export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
@@ -1001,7 +1001,7 @@ export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> }
 /**
- * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. It has nothing about customers or health.
+ * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. It has nothing about customers or health.
  * @summary What happened in the sales of this shop that the owner may want to look at, first the bill that came last
  */
 export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
@@ -1009,7 +1009,7 @@ export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> }
 /**
- * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. It has nothing about customers or health.
+ * Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none. It has nothing about customers or health.
  * @summary What happened in the sales of this shop that the owner may want to look at, first the bill that came last
  */
 export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(

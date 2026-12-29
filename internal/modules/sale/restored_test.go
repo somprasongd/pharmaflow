@@ -145,6 +145,10 @@ func TestPeopleOfBeforeARestore(t *testing.T) {
 	setPrice.SoldAt, setPrice.Lines[0].Override, setPrice.Lines[0].OverrideBy = "", new(int64(1)), new(int64(4))
 	s.sendWith(t, with, 1, event(11), "A", "11", body(setPrice))
 	equal(t, "BIL-01/S70 BIL-01/S214 the owner is told of nobody", s.rows(t, "select concat_ws(' ', coalesce(staff_id::text, '-'), coalesce(amount::text, '-')) from sale.sale_review order by id desc limit 1"), "- -")
+	sure := bill(12, pieces(1, 1))
+	inHand(4, 1)(&sure)
+	s.sendWith(t, with, 1, event(12), "A", "12", body(sure))
+	equal(t, "BIL-01/S237 nobody who said that goods had not expired", s.rows(t, "select concat_ws(' ', r.topic, coalesce(r.staff_id::text, '-'), s.has_all_parties) from sale.sale_review r join sale.sale s on s.id = r.sale_id order by r.id desc limit 1"), "in_date - f")
 	kept := "select concat_ws(' ', parties, has_all_parties) from sale.sale_sent where why = 'event_wrong' order by id"
 	s.sendWith(t, with, 1, "none", "A", "9", body(noTime))
 	s.sendWith(t, now, 1, "none", "A", "10", body(noTime))

@@ -205,6 +205,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		}
 	}
 	list(saleapi.Discount, over)
+	list(saleapi.InDate, ofInDate(b))
 	list(saleapi.BelowCost, ofCosts(b, costs, made))
 	if err := q.AddReviews(ctx, review); err != nil {
 		return Recorded{}, err
