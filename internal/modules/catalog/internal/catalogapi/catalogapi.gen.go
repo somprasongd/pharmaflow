@@ -554,6 +554,9 @@ type ProductDetails struct {
 	// BaseUnit The smallest unit that is sold, such as a tablet
 	BaseUnit string `json:"baseUnit"`
 
+	// BottleMl How many millilitres are in one bottle, 1 to 5000. Null: not known, and then no device can count a liquid of which the law limits the quantity
+	BottleMl *int32 `json:"bottleMl"`
+
 	// DosageForm A code of the central data
 	DosageForm  *string             `json:"dosageForm"`
 	GenericName *string             `json:"genericName"`

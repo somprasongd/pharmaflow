@@ -3,7 +3,7 @@ select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 
 -- name: ReadProduct :one
 -- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it.
-select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
+select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
@@ -16,11 +16,11 @@ from catalog.product_ingredient i where i.product_id = sqlc.arg(product) order b
 
 -- name: AddProduct :one
 -- No row: the group has a product of this item of the central data already.
-insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, class_by_registration, class_by_label, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
+insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, class_by_registration, class_by_label, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, bottle_ml, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
 values (sqlc.narg(item), sqlc.narg(item_revision), sqlc.narg(seen_release), sqlc.narg(kind)::text, case when sqlc.narg(kind)::text is not null then sqlc.arg(by)::bigint end, case when sqlc.narg(kind)::text is not null then now() end,
   sqlc.arg(named_like_drug), sqlc.arg(needs_pharmacist), sqlc.narg(legal_class), sqlc.narg(class_by_registration), sqlc.narg(class_by_label), case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint end, case when sqlc.arg(checked)::boolean then now() end,
-  sqlc.arg(trade_name), sqlc.narg(name_th), sqlc.narg(generic_name), sqlc.narg(strength_text), sqlc.narg(dosage_form), sqlc.narg(route), sqlc.arg(is_kit),
+  sqlc.arg(trade_name), sqlc.narg(name_th), sqlc.narg(generic_name), sqlc.narg(strength_text), sqlc.narg(dosage_form), sqlc.narg(bottle_ml), sqlc.narg(route), sqlc.arg(is_kit),
   sqlc.narg(has_ingredient), sqlc.arg(ingredients_complete), sqlc.narg(manufacturer), sqlc.narg(registration_no), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
 on conflict (organization_id, item_id) do nothing returning id;
 
@@ -36,7 +36,7 @@ update catalog.product p set
   checked_by = case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint when not sqlc.arg(check_again)::boolean then p.checked_by end,
   checked_at = case when sqlc.arg(checked)::boolean then now() when not sqlc.arg(check_again)::boolean then p.checked_at end,
   trade_name = sqlc.arg(trade_name), name_th = sqlc.narg(name_th), generic_name = sqlc.narg(generic_name), strength_text = sqlc.narg(strength_text),
-  dosage_form = sqlc.narg(dosage_form), route = sqlc.narg(route), is_kit = sqlc.arg(is_kit), has_ingredient = sqlc.narg(has_ingredient),
+  dosage_form = sqlc.narg(dosage_form), bottle_ml = sqlc.narg(bottle_ml), route = sqlc.narg(route), is_kit = sqlc.arg(is_kit), has_ingredient = sqlc.narg(has_ingredient),
   ingredients_complete = sqlc.arg(ingredients_complete), manufacturer = sqlc.narg(manufacturer), registration_no = sqlc.narg(registration_no),
   picture_to_check = p.picture_to_check or sqlc.arg(renamed)::boolean and p.picture_file_id is not null,
   named_version = case when sqlc.arg(renamed)::boolean then p.version + 1 else p.named_version end,
@@ -355,7 +355,7 @@ union all select 0, u.id from catalog.product_unit u where u.id = any (sqlc.arg(
 -- name: ListForDevice :many
 -- Every product of the group, for a device that sells without the server. is_sold: this shop sells it and has not suspended
 -- it, whatever else is in the way. in_it: the names by which catalog.find_products finds it too.
-select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
+select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold,
   array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it
 from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint order by p.id;

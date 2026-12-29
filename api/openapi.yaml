@@ -2565,7 +2565,7 @@ components:
         kind: { type: string, enum: [disease, gene], x-enum-varnames: [ConditionDisease, ConditionGene], description: "gene: the result of a test, which is another question than what somebody suffers from" }
     ProductInSet:
       type: object
-      required: [id, fingerprint, tradeName, nameTh, genericName, otherNames, strengthText, dosageForm, cannotSellBecause, timesSold, product, units]
+      required: [id, fingerprint, tradeName, nameTh, genericName, otherNames, strengthText, dosageForm, bottleMl, cannotSellBecause, timesSold, product, units]
       properties:
         id: { type: integer, format: int64 }
         tradeName: { type: string }
@@ -2575,6 +2575,7 @@ components:
         otherNames: { type: array, items: { type: string }, description: "What is in it, by which GET /api/products finds it too" }
         strengthText: { type: [string, "null"] }
         dosageForm: { type: [string, "null"], description: "A code of GET /api/product-choices" }
+        bottleMl: { type: [integer, "null"], format: int32, description: "As in ProductDetails. What a device kept before this field was there is of use without it" }
         cannotSellBecause: { type: array, items: { $ref: "#/components/schemas/CannotSell" } }
         timesSold: { type: [integer, "null"], format: int32, description: "Always null for now" }
         product:
@@ -3868,7 +3869,7 @@ components:
     ProductDetails:
       type: object
       description: "Null: not known"
-      required: [kind, legalClass, tradeName, nameTh, genericName, strengthText, dosageForm, route, isKit, ingredientsKnown, ingredients, manufacturer, registrationNo, baseUnit]
+      required: [kind, legalClass, tradeName, nameTh, genericName, strengthText, dosageForm, bottleMl, route, isKit, ingredientsKnown, ingredients, manufacturer, registrationNo, baseUnit]
       properties:
         kind: { type: [string, "null"], description: "drug, herbal, medical_supply, supplement, food, cosmetic, household or other. Null: not said yet, and it cannot be sold" }
         legalClass: { type: [string, "null"], description: "Only of a drug: a code of the central data, such as dangerous. Null: not known, and it cannot be sold" }
@@ -3877,6 +3878,7 @@ components:
         genericName: { type: [string, "null"] }
         strengthText: { type: [string, "null"], description: As the box says }
         dosageForm: { type: [string, "null"], description: A code of the central data }
+        bottleMl: { type: [integer, "null"], format: int32, description: "How many millilitres are in one bottle, 1 to 5000. Null: not known, and then no device can count a liquid of which the law limits the quantity" }
         route: { type: [string, "null"], description: "oral, oromucosal, topical, eye, ear, nasal, inhaled, vaginal, rectal, injection or other" }
         isKit: { type: boolean, description: Several drugs in one pack }
         ingredientsKnown: { $ref: "#/components/schemas/IngredientsKnown" }

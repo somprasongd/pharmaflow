@@ -19,7 +19,7 @@ let before: (() => void) | undefined
 let after: (() => void) | undefined
 
 const details: ProductDetails = {
-  kind: 'drug', legalClass: 'dangerous', tradeName: 'Sommut', nameTh: null, genericName: null, strengthText: null, dosageForm: 'made-up-form', route: 'oral', isKit: false, ingredientsKnown: 'partial',
+  kind: 'drug', legalClass: 'dangerous', tradeName: 'Sommut', nameTh: null, genericName: null, strengthText: null, dosageForm: 'made-up-form', bottleMl: null, route: 'oral', isKit: false, ingredientsKnown: 'partial',
   ingredients: [{ code: 'ING-90001', name: 'Made-up A', strength: '5', strengthUnit: 'mg', perAmount: null, perUnit: null }], manufacturer: null, registrationNo: '1A 0/00', baseUnit: 'เม็ด',
 }
 const waiting = (some: Partial<ProductDetails> = {}, ...why: CannotSell[]): Product => ({
@@ -109,10 +109,17 @@ test.each<[string, Partial<ProductDetails>, string]>([['kind', { kind: null, leg
   expect([dialogs().at(-1)?.textContent.includes('แก้ข้อมูล: Sommut'), sent]).toEqual([true, []])
 })
 
+test('PRD-01/S124 a pharmacist sees how much is in a bottle before confirming it', async () => {
+  product = waiting({ bottleMl: 60 })
+  await open()
+  await push(ask)
+  expect(facts()).toMatchObject({ มิลลิลิตรต่อขวด: '60 มล.' })
+})
+
 test('PRD-03/S32 everything that is confirmed is seen first, and what is sent is what was seen', async () => {
   await open()
   await push(ask)
-  expect(facts()).toEqual({ ชื่ออังกฤษ: 'Sommut', ชื่อไทย: 'ไม่ทราบ', ชื่อสามัญ: 'ไม่ทราบ', ความแรงตามกล่อง: 'ไม่ทราบ', ชนิด: 'ยา', ประเภทตามกฎหมาย: 'ยาอันตราย', รูปแบบยา: 'รูปแบบสมมติ', ทางให้ยา: 'oral', ยาชุด: 'ไม่ใช่', หน่วยฐาน: 'เม็ด', เลขทะเบียน: '1A 0/00' })
+  expect(facts()).toEqual({ ชื่ออังกฤษ: 'Sommut', ชื่อไทย: 'ไม่ทราบ', ชื่อสามัญ: 'ไม่ทราบ', ความแรงตามกล่อง: 'ไม่ทราบ', ชนิด: 'ยา', ประเภทตามกฎหมาย: 'ยาอันตราย', รูปแบบยา: 'รูปแบบสมมติ', มิลลิลิตรต่อขวด: 'ไม่ทราบ', ทางให้ยา: 'oral', ยาชุด: 'ไม่ใช่', หน่วยฐาน: 'เม็ด', เลขทะเบียน: '1A 0/00' })
   const shown = dialogs().at(-1)?.textContent ?? ''
   for (const words of ['Made-up A · 5 mg ต่อ 1 เม็ด', 'รู้ตัวยาไม่ครบ', 'ถูกแก้หลังยืนยัน']) expect(shown).toContain(words)
   expect(text()).not.toContain('ปลอดภัย')

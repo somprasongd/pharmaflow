@@ -20,7 +20,7 @@ let hold: Promise<void> | undefined
 /** So do the pictures that are asked for. */
 let late: Promise<void> | undefined
 
-const details: ProductDetails = { kind: 'drug', legalClass: 'dangerous', tradeName: 'Sommut', nameTh: null, genericName: null, strengthText: '10 mg', dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด' }
+const details: ProductDetails = { kind: 'drug', legalClass: 'dangerous', tradeName: 'Sommut', nameTh: null, genericName: null, strengthText: '10 mg', dosageForm: null, bottleMl: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด' }
 const api = '/api/products/1'
 const [toChange, toRemove, toKeep] = [`${api}/picture/change`, `${api}/picture/remove`, `${api}/picture/keep`]
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })

@@ -4,7 +4,7 @@ import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
-import { missingFrom } from './product-draft'
+import { bottleOf, missingFrom } from './product-draft'
 import { Condition, Ingredients, List, Part, ProductConflict } from './product-facts'
 import { nameIn, useChoices } from './queries'
 import { kindOf, legalClassOf, unitWords, whyNot } from './words'
@@ -71,6 +71,7 @@ export function ConfirmProduct({ seen, units, onSend, onCancel }: ConfirmProduct
         ['ชื่อสามัญ', details.genericName || UNKNOWN],
         ['ความแรงตามกล่อง', details.strengthText || UNKNOWN],
         ['รูปแบบยา', nameIn(choices?.dosageForms, details.dosageForm)],
+        ['มิลลิลิตรต่อขวด', bottleOf(details)],
         ['ทางให้ยา', nameIn(choices?.routes, details.route)],
         ['ยาชุด', details.isKit ? 'ใช่ มียาหลายตัวแยกกันในแพ็กเดียว' : 'ไม่ใช่'],
         ['หน่วยฐาน', details.baseUnit],
