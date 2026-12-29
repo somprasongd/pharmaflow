@@ -2661,13 +2661,14 @@ components:
         kind: { type: string, enum: [disease, gene], x-enum-varnames: [ConditionDisease, ConditionGene], description: "gene: the result of a test, which is another question than what somebody suffers from" }
     ProductInSet:
       type: object
-      required: [id, fingerprint, tradeName, nameTh, genericName, otherNames, strengthText, dosageForm, bottleMl, cannotSellBecause, timesSold, product, units]
+      required: [id, fingerprint, labelKey, tradeName, nameTh, genericName, otherNames, strengthText, dosageForm, bottleMl, cannotSellBecause, timesSold, product, units]
       properties:
         id: { type: integer, format: int64 }
         tradeName: { type: string }
         nameTh: { type: [string, "null"] }
         genericName: { type: [string, "null"] }
         fingerprint: { type: string, description: "Another one whenever anything of the product or of its lots is another. It says nothing else, and is about 16 letters" }
+        labelKey: { type: [string, "null"], description: "As in LabelsOfProduct. Null: this shop does not sell it, or suspended it. What a device kept before this field was there is of use without it" }
         otherNames: { type: array, items: { type: string }, description: "What is in it, by which GET /api/products finds it too" }
         strengthText: { type: [string, "null"] }
         dosageForm: { type: [string, "null"], description: "A code of GET /api/product-choices" }
@@ -5399,9 +5400,10 @@ components:
         products: { type: [array, "null"], items: { $ref: "#/components/schemas/LabelsOfProduct" }, description: "What ProductLabels says of each that this shop sells and has not suspended, with the code of a label in place of the label. Of one that is not here nothing is known. Null: the device has this version" }
     LabelsOfProduct:
       type: object
-      required: [id, labels, toChoose, noneBecause]
+      required: [id, labelKey, labels, toChoose, noneBecause]
       properties:
         id: { type: integer, format: int64 }
+        labelKey: { type: string, description: "Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength" }
         labels: { type: array, items: { type: string } }
         toChoose: { type: array, items: { type: string } }
         noneBecause: { oneOf: [{ $ref: "#/components/schemas/NoLabel" }, { type: "null" }] }

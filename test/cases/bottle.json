@@ -1,7 +1,7 @@
 {
   "about": ["ยาแก้ไอน้ำสมมติ 60 มล. ตามที่ GET /api/sale-set ส่งหลังเภสัชกรเพิ่มและยืนยันผ่าน API เซิร์ฟเวอร์สร้างได้จริง (internal/server/bottle_test.go) และหน้าเว็บนับด่าน 26 จากไฟล์นี้ (web/src/local/sale-set.test.ts) กติกาอยู่ใน test/scenarios/POS-07.md ข้อ 38 และ 39 · ทุกอย่างเป็นค่าสมมติ · fingerprint ต่างกันทุกฐานข้อมูล"],
   "product": {
-    "id": 1, "fingerprint": "made-up-bottle", "tradeName": "Made-up Cough Syrup", "nameTh": null, "genericName": null, "otherNames": ["Dextromethorphan"], "strengthText": null, "dosageForm": "oral_liquid", "bottleMl": 60, "cannotSellBecause": [], "timesSold": null,
+    "id": 1, "fingerprint": "made-up-bottle", "labelKey": "808fabef3bda", "tradeName": "Made-up Cough Syrup", "nameTh": null, "genericName": null, "otherNames": ["Dextromethorphan"], "strengthText": null, "dosageForm": "oral_liquid", "bottleMl": 60, "cannotSellBecause": [], "timesSold": null,
     "product": {"kind": "drug", "needsPharmacist": false, "namedLikeDrug": false, "isInfantFormula": null, "legalClass": "dangerous", "hasIngredient": true},
     "units": [{"id": 1, "name": "ขวด", "factor": 1, "retiredAt": null, "barcodes": [], "prices": []}]
   }

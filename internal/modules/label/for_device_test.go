@@ -96,6 +96,7 @@ func TestLabelSetVersions(t *testing.T) {
 	}{
 		{"nothing", "select", false, false, "L1 L2 | L4 | "},
 		{"a name", "update catalog.product set trade_name = 'Made-up New' where id = 1", false, false, "L1 L2 | L4 | "},
+		{"sold in another shop of the group", "with s as (insert into org.shop (legal_entity_id, name) select legal_entity_id, 'สาขาอื่น' from org.shop where id = 1 returning id) insert into catalog.shop_product (shop_id, product_id) select id, 2 from s", false, false, "L1 L2 | L4 | "},
 		{"a strength", "update catalog.product_ingredient set strength = 10 where product_id = 1", false, true, "L3 | L4 | "},
 		{"a form", "update catalog.product set dosage_form = 'capsule' where id = 1", false, true, " |  | other_strength"},
 		{"another ingredient", "update catalog.product_ingredient set ingredient_id = (select id from drugref.ingredient where code = 'MADE-UP-3') where product_id = 1", false, true, " |  | no_label"},
@@ -193,7 +194,7 @@ func TestLabelSetOfCentralItems(t *testing.T) {
 	}
 	compare := func(p labelapi.LabelsOfProduct) {
 		one, err := s.ofProduct(t.Context(), owner, p.Id)
-		page := labelapi.LabelsOfProduct{Id: p.Id, Labels: []string{}, ToChoose: []string{}, NoneBecause: one.NoneBecause}
+		page := labelapi.LabelsOfProduct{Id: p.Id, LabelKey: p.LabelKey, Labels: []string{}, ToChoose: []string{}, NoneBecause: one.NoneBecause}
 		for _, l := range one.Labels {
 			page.Labels = append(page.Labels, l.Code)
 		}

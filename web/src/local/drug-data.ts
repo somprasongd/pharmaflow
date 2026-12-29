@@ -2,7 +2,7 @@ import type { Interaction, InteractionFacts, KnownCodes } from '@pharmaflow/rule
 import { ConditionInSetKind, IngredientsKnown, PatientTopicKind, type AllergyTopic, type AllergyWarning, type ConditionInSet, type DrugData, type DrugSet, type IngredientInSet, type InteractionCase, type InteractionGap, type InteractionRule, type InteractionsInSet, type PatientTopic, type PatientWarning, type ProductDrugs, type WarnedIngredient } from '@/api/api.gen.schemas'
 import { isWhole } from './cart'
 import { catalogueOf, type Near } from './products'
-import { fields, id, is, list, NotRight, orNull, text, yesOrNo, type Read } from './read'
+import { fields, id, is, list, NotRight, oneOf, orNull, text, yesOrNo, type Read } from './read'
 
 // What a device checks drugs with: how it has to look, and how to look something up in it (test/scenarios/OFF-01.md, from S86 on).
 // The server sends it in this form (GET /api/sale-set/drugs). What it means for a sale is for the gates (packages/rules).
@@ -14,7 +14,6 @@ type LaterPart = keyof typeof laterParts
 export type KeptData = Omit<DrugData, LaterPart> & { [Part in LaterPart]?: DrugData[Part] | null }
 type SentSet = Omit<Drugs, 'data'> & { data: KeptData | null }
 
-const oneOf = <T extends string>(all: Record<string, T>) => is<T>((x) => Object.values<unknown>(all).includes(x))
 const product = fields<ProductDrugs>({ id, ingredientsKnown: oneOf(IngredientsKnown), ingredientIds: list(id), area: orNull(text), isChecked: yesOrNo })
 const ingredient = fields<IngredientInSet>({ id, mergedIds: list(id), nameEn: text, nameTh: orNull(text), otherNames: list(text), isGroup: yesOrNo, hasSources: yesOrNo })
 const warningFields = {

@@ -919,6 +919,38 @@ func (q *Queries) ListIngredients(ctx context.Context, products []int64) ([]List
 	return items, nil
 }
 
+const listLabelKeys = `-- name: ListLabelKeys :many
+select p.id, left(md5(jsonb_build_array(p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete, p.generic_name, p.strength_text,
+  array(select jsonb_build_array(i.ingredient_id, trim_scale(i.strength), i.strength_unit, trim_scale(i.per_amount), i.per_unit) from catalog.product_ingredient i where i.product_id = p.id order by i.position))::text), 12)::text as key
+from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where not s.suspended
+`
+
+type ListLabelKeysRow struct {
+	ID  int64
+	Key string
+}
+
+// Of what this shop sells and has not suspended: another key whenever something is another by which a label is looked for (ListToLabel), or the name and the strength that are printed with it.
+func (q *Queries) ListLabelKeys(ctx context.Context, shop int64) ([]ListLabelKeysRow, error) {
+	rows, err := q.db.Query(ctx, listLabelKeys, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLabelKeysRow
+	for rows.Next() {
+		var i ListLabelKeysRow
+		if err := rows.Scan(&i.ID, &i.Key); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNamesOf = `-- name: ListNamesOf :many
 select p.id, p.version, p.trade_name, p.strength_text from catalog.product p where p.id = any ($1::bigint[]) order by p.id
 `

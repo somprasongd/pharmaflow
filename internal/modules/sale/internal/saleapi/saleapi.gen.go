@@ -1241,7 +1241,10 @@ type ProductInSet struct {
 	Fingerprint string  `json:"fingerprint"`
 	GenericName *string `json:"genericName"`
 	Id          int64   `json:"id"`
-	NameTh      *string `json:"nameTh"`
+
+	// LabelKey As in LabelsOfProduct. Null: this shop does not sell it, or suspended it. What a device kept before this field was there is of use without it
+	LabelKey *string `json:"labelKey"`
+	NameTh   *string `json:"nameTh"`
 
 	// OtherNames What is in it, by which GET /api/products finds it too
 	OtherNames []string `json:"otherNames"`

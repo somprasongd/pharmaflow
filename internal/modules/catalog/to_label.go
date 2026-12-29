@@ -8,6 +8,17 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
+// LabelKeys gives for each product that this shop sells and has not suspended a text that is another one whenever what decides its label is, or what is printed with that. Both
+// sets that a device keeps have it, so that it never puts the label of one version of a product with the strength of another.
+func LabelKeys(ctx context.Context, r db.Reader) (map[int64]string, error) {
+	rows, err := catalogdb.New(r).ListLabelKeys(ctx, r.Actor().Shop)
+	keys := make(map[int64]string, len(rows))
+	for _, p := range rows {
+		keys[p.ID] = p.Key
+	}
+	return keys, err
+}
+
 // ToLabel is what decides which label is for a product.
 type ToLabel struct {
 	ID          int64
