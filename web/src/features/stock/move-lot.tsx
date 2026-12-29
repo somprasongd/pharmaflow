@@ -17,7 +17,7 @@ const ways = {
   destroy: { from: 'quarantined', to: 'to_destroy', name: 'ย้ายไปรอทำลาย', about: 'ของยังอยู่ในร้านและขายไม่ได้ ถ้าจะปล่อยกลับไปขายต้องย้ายกลับมากักก่อน' },
   back: { from: 'to_destroy', to: 'quarantined', name: 'ย้ายกลับมากัก', about: 'ของยังขายไม่ได้จนกว่าจะปล่อย' },
 } as const
-export const whoReleases = `ยาหรือของที่อาจเป็นยา ปล่อยได้เฉพาะเภสัชกรของสาขาที่มีเลขใบอนุญาต`
+export const whoReleases = 'ยาหรือของที่อาจเป็นยา ปล่อยได้เฉพาะเภสัชกรของสาขาที่มีเลขใบอนุญาต'
 
 /** The server looked for the key before it said one of these, so nothing was moved with it before either. */
 const isSure = (code?: string) => ['not_enough', 'lot_expired', 'lot_voided', 'needs_pharmacist', 'asked_before', 'request_reused'].includes(code ?? '')

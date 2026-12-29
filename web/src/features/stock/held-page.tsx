@@ -13,6 +13,7 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { conditionOf, isOfReturn, toReadFirst, wayOf } from './lot-words'
 import { MoveLot, whoReleases, type Way } from './move-lot'
 
+const rule = `${whoReleases} · Lot ที่หมดอายุแล้วไม่มีใครปล่อยได้`
 const asked = { retry: false, networkMode: 'always', refetchOnWindowFocus: false } as const
 type HeldPageProps = { title: string; staffId: number; /** A pharmacist of this shop. */ mayRelease: boolean; /** Not there: this person opens no bills. */ onBill?: (id: number) => void }
 
@@ -31,11 +32,11 @@ export function HeldPage({ title, staffId, mayRelease, onBill }: HeldPageProps) 
   })
   const lots = data?.pages.flatMap((page) => page.lots)
   const move = (lot: HeldLot, way: Way) => { keepFocus(); setSaved(undefined); setOpen({ lot, way }) }
-  const notes = open?.way === 'release' ? [...(mayRelease ? [] : [`${whoReleases} ถ้าใช่ เซิร์ฟเวอร์จะไม่ให้ย้าย`]), ...toReadFirst(open.lot)] : []
+  const notes = open?.way === 'release' ? [...toReadFirst(open.lot), ...(mayRelease ? [] : [`${whoReleases} ถ้าใช่ เซิร์ฟเวอร์จะไม่ให้ย้าย`])] : []
   return (
     <Page title={title}>
       <p className="text-md text-muted-foreground">ของในสาขานี้ที่แยกไว้ไม่ให้ขาย · กักของเพิ่มจากหน้า Lot และวันหมดอายุ</p>
-      <Notice kind="warn" quiet title={mayRelease ? 'คุณปล่อยยากลับไปขายได้' : 'คุณปล่อยยากลับไปขายไม่ได้'}>{whoReleases} · Lot ที่หมดอายุแล้วไม่มีใครปล่อยได้</Notice>
+      {mayRelease ? <p className="text-md">{rule}</p> : <Notice kind="warn" quiet title="คุณปล่อยยากลับไปขายไม่ได้">{rule}</Notice>}
       <p role="status" className="font-semibold wrap-anywhere empty:absolute">{saved}</p>
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{lots ? `แสดง ${lots.length} Lot ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}` : !error && 'กำลังโหลด…'}</p>
       {lots?.length === 0 && !error && <Empty>ไม่มีของที่กักหรือรอทำลาย</Empty>}
@@ -84,7 +85,7 @@ function Moves({ lot, onBill }: { lot: HeldLot; onBill?: (id: number) => void })
   const more = () => { keepFocus(); if (!isAll) setIsAll(true); else void (data && (hasNextPage || isFetchNextPageError) ? fetchNextPage() : refetch()) }
   return (
     <section aria-label="เหตุและที่มา" className="flex flex-col gap-2 border-t border-border pt-3 text-sm">
-      <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-muted-foreground">การย้าย {moves.length} ครั้งล่าสุด {hasMore ? 'ยังมีอีก' : 'ครบแล้ว'}{moves.length > 1 && ' · ไม่ทราบว่าของที่เหลือมาจากครั้งใด'}</p>
+      <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-muted-foreground">แสดงการย้าย {moves.length} ครั้ง {hasMore ? 'ยังมีอีก' : 'ครบแล้ว'}{moves.length > 1 && ' · ไม่ทราบว่าของที่เหลือมาจากครั้งใด'}</p>
       <ol className="flex flex-col gap-2">{moves.map((each) => <Move key={each.id} move={each} unit={lot.baseUnit} onBill={onBill} />)}</ol>
       {error && <Notice kind="warn" title={error.message}>ประวัติที่เห็นอาจไม่ครบ</Notice>}
       {hasMore && <div><Button variant="outline" size="sm" busy={isFetching} onClick={more}>{error ? 'ลองใหม่' : 'ดูครั้งก่อนหน้า'}</Button></div>}

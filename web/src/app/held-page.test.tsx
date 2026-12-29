@@ -94,9 +94,9 @@ test('STK-05/S22 the other lots and the older moves come page by page, also afte
   expect(main()).toContain('ประวัติที่เห็นอาจไม่ครบ')
   older = { 9: { moves: [move(8)], next: 8 }, 8: { moves: [move(7)] } }
   await push('ลองใหม่')
-  expect(main()).toContain('การย้าย 2 ครั้งล่าสุด ยังมีอีก')
+  expect(main()).toContain('แสดงการย้าย 2 ครั้ง ยังมีอีก')
   await push('ดูครั้งก่อนหน้า')
-  expect(main()).toContain('การย้าย 3 ครั้งล่าสุด ครบแล้ว')
+  expect(main()).toContain('แสดงการย้าย 3 ครั้ง ครบแล้ว')
   expect(main()).toContain('แสดง 1 Lot ยังมีอีก')
   await push('ดูเพิ่ม')
   expect(main()).toContain('แสดง 2 Lot ครบแล้ว')
