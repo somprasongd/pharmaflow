@@ -17,20 +17,20 @@ import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails } from './bill-details'
 import { count } from './bill-words'
-import { cameWords, claimed, filtersIn, giverOf, isNotCompared, personOf, searchOf, weekTo, whatOf, type Filters } from './owner-words'
+import { cameWords, claimed, filtersIn, giverOf, isNotCompared, personOf, searchOf, topics, weekTo, whatOf, type Filters } from './owner-words'
 import { useReturns } from './return-told'
 
 /** search: the filters and the open bill as they stand in the address. inPlace: going back does not find what is shown now. rights: all of this person, so that nothing stays from before they changed. */
 type OwnerListProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; rights: string; onQueue: () => void }
-/** Who can be chosen. Everybody who gave something is in every answer, and a seller of what another name stands on only with that row. */
-type Names = Record<'staffId' | 'sellerId', Record<string, string>>
+/** Who can be chosen. Everybody who gave or confirmed something is in every answer, and a seller of what another name stands on only with that row. */
+type Names = Record<'staffId' | 'confirmerId' | 'sellerId', Record<string, string>>
 
 /** What the owner may look at afterwards. Nobody has to close any of it (docs/adr/0040-block-warn-or-review-later.md). */
 export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerListProps) {
   /** A day that somebody is still typing. */
   const [days, setDays] = useState<Partial<Pick<Filters, 'from' | 'to'>>>({})
   const [wrong, setWrong] = useState<Record<string, string>>({})
-  const [seen, setSeen] = useState<Names>({ staffId: {}, sellerId: {} })
+  const [seen, setSeen] = useState<Names>({ staffId: {}, confirmerId: {}, sellerId: {} })
   /** Every seller there can be is in seen. */
   const [hasSellers, setHasSellers] = useState(false)
   /** The rights with which the server refused. With others it is asked again. */
@@ -43,8 +43,10 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
   /** Goods are returned from the page of the bills. */
   const returns = useReturns(false)
 
-  const filters = filtersIn(search)
-  const { bill, ...asked } = filters
+  const seesCosts = rights.split(' ').includes('view-cost')
+  const filters = filtersIn(search, seesCosts)
+  // Who sold something below its cost, or said that goods had not expired, is not who gave a discount: the choice of a giver leaves only discounts.
+  const { bill, ...asked } = { ...filters, topic: filters.topic || (filters.staffId && 'discount') }
   const filter = (change: Partial<Filters>) => onSearch(searchOf({ ...filters, ...change }))
   const day = (name: 'from' | 'to', label: string, hint: string) => (
     <DateField label={label} hint={hint} value={days[name] ?? filters[name]} error={wrongYear(days[name] ?? '') ?? wrong[name]} onChange={(value) => {
@@ -54,9 +56,9 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
     }} />
   )
   // A choice from the address stays to be seen while its name is not known: the list is of that one.
-  const who = (name: keyof Names, label: string, hint?: string) => (
+  const who = (name: 'staffId' | 'sellerId', label: string, hint?: string, from: keyof Names = name) => (
     <SelectField label={label} hint={hint} value={asked[name]} onChange={(id) => filter({ [name]: id })}
-      options={[['', 'ทุกคน'], ...Object.entries({ ...(asked[name] && { [asked[name]]: personOf(Number(asked[name]), null) }), ...seen[name] })]} />
+      options={[['', 'ทุกคน'], ...Object.entries({ ...(asked[name] && { [asked[name]]: personOf(Number(asked[name]), null) }), ...seen[from] })]} />
   )
   if (refused === rights) return <Page title={title}><Empty icon={Lock}><p className="font-semibold">คุณไม่มีสิทธิ์ดูรายการนี้แล้ว</p><p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p></Empty></Page>
   const onNoRight = () => setRefused(rights)
@@ -72,14 +74,17 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
       <div ref={page} {...guard} className="flex flex-col gap-4">
         <div className="text-md text-muted-foreground">
           <p>ส่วนลดและราคาที่แก้ลงเกินเพดานโดยไม่มีคนยืนยัน กับราคาที่แก้แต่เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่</p>
-          {rights.split(' ').includes('view-cost') && <p>ของที่ขายต่ำกว่าทุนก็อยู่ในนี้ แต่ของที่ไม่ทราบทุนแม้บางส่วนไม่ได้ตรวจ จึงไม่ขึ้นรายการ</p>}
+          {seesCosts && <p>ของที่ขายต่ำกว่าทุนก็อยู่ในนี้ แต่ของที่ไม่ทราบทุนแม้บางส่วนไม่ได้ตรวจ จึงไม่ขึ้นรายการ</p>}
+          <p>ของที่คนขายยืนยันว่ากล่องในมือยังไม่หมดอายุก็อยู่ในนี้ ตอนขายในระบบมีของไม่พอ และมีล็อตหมดอายุหรือล็อตที่ข้อมูลผิด โปรแกรมไม่รู้วันบนกล่องจริง</p>
           <p>ไว้ดูย้อนหลัง บิลเหล่านี้ขายไปแล้วและไม่ได้ถูกกั้น ไม่ต้องปิดทีละข้อ</p>
           <p>ช่วงวันที่นับบิลที่ขายหรือมาถึงเซิร์ฟเวอร์ในวันนั้น บิลที่มาถึงล่าสุดอยู่บนสุด</p>
         </div>
-        <div className="grid grid-cols-2 items-start gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 items-start gap-3 lg:grid-cols-3">
           {day('from', 'ตั้งแต่วันที่', 'ไม่เลือก: ดู 7 วัน')}
           {day('to', 'ถึงวันที่', 'ไม่เลือก: ถึงวันนี้')}
-          {who('staffId', 'คนลดหรือแก้ราคา')}
+          <SelectField label="เรื่อง" value={asked.topic} onChange={(topic) => filter({ topic, staffId: '' })}
+            options={[['', 'ทุกเรื่อง'], ...Object.entries(topics).flatMap(([id, name]): [string, string][] => (name && (seesCosts || id !== 'below_cost') ? [[id, name]] : []))]} />
+          {asked.topic === 'in_date' ? who('staffId', 'คนยืนยันของ', undefined, 'confirmerId') : asked.topic !== 'below_cost' && who('staffId', 'คนลดหรือแก้ราคา')}
           {who('sellerId', 'คนขาย', hasSellers ? undefined : 'รายชื่ออาจไม่ครบ มีเฉพาะคนในรายการที่โหลดแล้ว')}
         </div>
         <Items asked={asked} rights={rights} onSeen={setSeen} onWhole={setHasSellers} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
@@ -92,7 +97,7 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
 
 type ItemsProps = { asked: Omit<Filters, 'bill'>; rights: string; onSeen: (add: (before: Names) => Names) => void; onWhole: (isWhole: boolean) => void; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: string) => void }
 /** Of the sums. */
-const ofAll = 'ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรอง · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ยอดนี้มีเฉพาะบิลที่คุณขาย'
+const ofAll = 'ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ยอดนี้มีเฉพาะบิลที่คุณขาย'
 /** One bill can have several. */
 const keyOf = ({ billId, topic, line }: OwnerListItem) => `${billId} ${topic} ${line}`
 
@@ -103,12 +108,11 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
   const end = useRef<HTMLDivElement>(null)
   const keepPlace = useFocusKept(end, { preventScroll: true })
   const asked = Object.fromEntries(Object.entries(typed).filter(([, value]) => value))
-  // Who sold something below its cost is not who gave a discount, so the choice of a giver leaves only discounts.
   // What was asked and the rights are in the key, and nothing is kept: no answer stands under another question, or before who may not see it.
   const { data, error, isFetching, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
     queryKey: [...getListForOwnerQueryKey(), 'pages', rights, asked],
     // The next page is of the days of the answer before, also after midnight.
-    queryFn: ({ pageParam, signal }) => loaded(listForOwner({ from: weekTo(typed.to, Date.now()), ...asked, ...(typed.staffId && { topic: 'discount' }), ...pageParam } as ListForOwnerParams, { signal: AbortSignal.any([signal, inTime()]) })),
+    queryFn: ({ pageParam, signal }) => loaded(listForOwner({ from: weekTo(typed.to, Date.now()), ...asked, ...pageParam } as ListForOwnerParams, { signal: AbortSignal.any([signal, inTime()]) })),
     initialPageParam: {} as Pick<ListForOwnerParams, 'from' | 'to' | 'page'>,
     getNextPageParam: ({ next, from, to }) => (next === undefined ? undefined : { page: next, from, to }),
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
@@ -118,18 +122,19 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
   useEffect(() => { onWrong(Object.fromEntries((fields ?? []).map(({ field, message }) => [field, message]))) }, [fields, onWrong])
   const last = data?.pages.at(-1)
   // Who gave something without a claim sold it too. Only a row tells who sold the rest, and not all rows are here. What was below its cost names the seller, or nobody does.
-  const hasAll = !!last && (last.people.every(({ topic, staffId, isUnproven }) => topic === 'below_cost' || (staffId !== null && !isUnproven)) || (!hasNextPage && !typed.staffId && !typed.sellerId))
+  const hasAll = !!last && (last.people.every(({ topic, staffId, isUnproven }) => topic === 'below_cost' || (staffId !== null && !isUnproven)) || (!hasNextPage && !typed.topic && !typed.sellerId))
   useEffect(() => { onWhole(hasAll) }, [hasAll, onWhole])
   useEffect(() => {
     if (!data) return
     const [items, people] = [data.pages.flatMap((each) => each.items), data.pages.flatMap((each) => each.people)]
     const named = (all: [id: number | null, name: string | null][]) => Object.fromEntries(all.flatMap(([id, name]) => (id === null ? [] : [[id, personOf(id, name)]])))
     const sellers = named([...people.filter(({ isUnproven }) => !isUnproven).map(({ staffId, staffName }) => [staffId, staffName] as [number | null, string | null]), ...items.map(({ sellerId, sellerName }) => [sellerId, sellerName] as [number | null, string | null])])
-    onSeen((before) => ({ staffId: { ...before.staffId, ...named(people.filter(({ topic }) => topic === 'discount').map(({ staffId, staffName }) => [staffId, staffName])) }, sellerId: { ...before.sellerId, ...sellers } }))
+    const of = (its: OwnerListPerson['topic']) => named(people.filter(({ topic }) => topic === its).map(({ staffId, staffName }) => [staffId, staffName]))
+    onSeen((before) => ({ staffId: { ...before.staffId, ...of('discount') }, confirmerId: { ...before.confirmerId, ...of('in_date') }, sellerId: { ...before.sellerId, ...sellers } }))
   }, [data, onSeen])
   if (code === 'forbidden') return null
 
-  const [given, below] = (['discount', 'below_cost'] as const).map((its) => last?.people.filter(({ topic }) => topic === its) ?? []) as [OwnerListPerson[], OwnerListPerson[]]
+  const [given, inDate, below] = (['discount', 'in_date', 'below_cost'] as const).map((its) => last?.people.filter(({ topic }) => topic === its) ?? []) as [OwnerListPerson[], OwnerListPerson[], OwnerListPerson[]]
   const rows = data && [...new Map(data.pages.flatMap(({ items }) => items).map((each) => [keyOf(each), each])).values()]
   return (
     <>
@@ -138,6 +143,13 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
           <h2 className="text-lg font-semibold">ยอดรวมต่อคน</h2>
           <p className="text-sm text-muted-foreground">{ofAll}</p>
           <DataTable label="ยอดรวมต่อคน" columns={sums} rows={given} rowKey={({ staffId, isUnproven }) => `${staffId} ${isUnproven}`} />
+        </section>
+      )}
+      {!!inDate.length && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold">ยืนยันว่าของยังไม่หมดอายุต่อคน</h2>
+          <p className="text-sm text-muted-foreground">{ofAll}</p>
+          <DataTable label="ยืนยันว่าของยังไม่หมดอายุต่อคน" columns={inDateSums} rows={inDate} rowKey={({ staffId, isUnproven }) => `${staffId} ${isUnproven}`} />
         </section>
       )}
       {!!below.length && (
@@ -152,7 +164,8 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
       </p>
       {rows?.length === 0 && !error && (
         <Empty>
-          <p className="font-semibold">ไม่มีรายการ{typed.staffId || typed.sellerId ? 'ของคนที่เลือก' : ''}ในช่วงวันที่ที่กำลังดู</p>
+          <p className="font-semibold">ไม่มีรายการ{typed.topic && `เรื่อง${topics[typed.topic]}`}{typed.staffId || typed.sellerId ? 'ของคนที่เลือก' : ''}ในช่วงวันที่ที่กำลังดู</p>
+          {typed.topic && <p>ดูเรื่องอื่นได้ที่ช่อง "เรื่อง"</p>}
           <p>รายการเก่ากว่าช่วงนี้ให้เลือกวัน · ส่วนลดที่ไม่เกินเพดานหรือมีคนยืนยันแล้ว และบิลที่เครื่องยังส่งไม่ถึงเซิร์ฟเวอร์ ไม่อยู่ในนี้</p>
           <p>คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นเฉพาะบิลที่ตัวเองขาย</p>
         </Empty>
@@ -181,6 +194,11 @@ const sums = sum.columns([
   sum.display({ id: 'amount', header: 'ยอดที่ลด', meta: number, cell: ({ row: { original: { amountSatang, isAmountPartial } } }) => <>{satang(amountSatang)}{isAmountPartial && <Under>มีข้อที่ไม่ทราบว่าลดหรือไม่ หรือลดเท่าไร{amountSatang !== null && ' ยอดจริงอาจมากกว่านี้'}</Under>}</> }),
 ])
 
+const inDateSums = sum.columns([
+  sum.display({ id: 'who', header: 'คนยืนยัน', cell: ({ row: { original } }) => <Giver its={original} /> }),
+  sum.accessor('billCount', { header: 'จำนวนบิล', meta: number, cell: ({ getValue }) => count(getValue()) }),
+])
+
 const belowSums = sum.columns([
   sum.display({ id: 'seller', header: 'คนขาย', cell: ({ row: { original } }) => <span className="wrap-anywhere">{giverOf(original)}</span> }),
   sum.accessor('billCount', { header: 'จำนวนบิล', meta: number, cell: ({ getValue }) => count(getValue()) }),
@@ -191,7 +209,7 @@ const item = columnsOf<OwnerListItem>()
 const columns = item.columns([
   item.display({ id: 'no', header: 'เลขบิล', cell: ({ row: { original } }) => <span className="wrap-anywhere">{called(original.no) || `${UNKNOWN}เลข`}<Under>{whatOf(original)}</Under></span> }),
   item.display({ id: 'soldAt', header: 'เวลาขาย', cell: ({ row: { original } }) => <>{formatDateTime(original.soldAt)}{cameWords(original) && <Under>{cameWords(original)}</Under>}</> }),
-  item.display({ id: 'giver', header: 'คนลดหรือแก้ราคา', cell: ({ row: { original } }) => (original.topic === 'below_cost' ? '–' : <Giver its={original} />) }),
+  item.display({ id: 'giver', header: 'คนลด แก้ราคา หรือยืนยันของ', cell: ({ row: { original } }) => (original.topic === 'below_cost' ? '–' : <Giver its={original} />) }),
   item.display({ id: 'seller', header: 'คนขาย', cell: ({ row: { original } }) => <span className="wrap-anywhere">{personOf(original.sellerId, original.sellerName)}</span> }),
-  item.display({ id: 'amount', header: 'จำนวนเงิน', meta: number, cell: ({ row: { original } }) => <>{satang(original.amountSatang)}{original.topic === 'below_cost' && <Under>ต่ำกว่าทุน</Under>}{isNotCompared(original) && <Under>เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่ เท่าไร</Under>}</> }),
+  item.display({ id: 'amount', header: 'จำนวนเงิน', meta: number, cell: ({ row: { original } }) => <>{original.topic === 'in_date' ? '–' : satang(original.amountSatang)}{original.topic === 'below_cost' && <Under>ต่ำกว่าทุน</Under>}{isNotCompared(original) && <Under>เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่ เท่าไร</Under>}</> }),
 ])
