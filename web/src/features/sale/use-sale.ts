@@ -2,14 +2,14 @@ import { isPharmacistHere, priceLine } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
 import { isInTime, type Proof, type Proven } from '@/local/approval'
 import { approveAs, approversOf, contentOf, gatesOfDrugs, lossesNow, noLosses, stillHeld, toApprove, withDuty, withoutLeft, withPins, type Approved, type CheckPin, type Losses, type PinAnswer } from '@/local/approve'
-import { addProduct, isSeller, lotsFor, newCart, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
+import { addProduct, isSeller, lotsFor, newCart, removeLine, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
 import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount, type Tried } from '@/local/give'
 import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/noted'
 import { newKey } from '@/local/new-key'
-import { shownOf, withReal } from '@/local/added-products'
+import { shownOf, withReal, withWas } from '@/local/added-products'
 import type { NewProduct } from '@/local/new-product'
 import type { OpenBill, OpenBills } from '@/local/open-bill'
 import type { OtherPaid } from '@/local/paid'
@@ -17,7 +17,7 @@ import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
 import type { Saved } from '@/local/sale-store'
 import { UNKNOWN } from '@/ui/unknown'
-import { clearedWords, cut, nameInSale, notPaying, refusals, wasWords, whyNot } from './sale-words'
+import { clearedWords, cut, nameInSale, notPaying, refusals, soldAs, wasWords, whyNot } from './sale-words'
 
 /** What the page needs from whoever shows it. It asks no server and keeps nothing itself. */
 export interface SaleInput {
@@ -41,7 +41,7 @@ export interface SaleInput {
   /** Where the bill is while this page is away. Missing: it goes with the page. */
   bills?: OpenBills | undefined
   /** Keeps a product that somebody adds while they sell, and gives a set that has it. Missing: none can be added here. */
-  onNewProduct?: ((its: NewProduct) => Promise<Saved>) | undefined
+  onNewProduct?: ((its: NewProduct, isDrug: Promise<boolean>) => Promise<Saved | { is: 'drug' }>) | undefined
 }
 
 /** What was put in, taken out or put together last. key: its line. */
@@ -105,7 +105,9 @@ function turnReal(now: State, { products }: Now): State {
     const [before, after] = [now.cart.lines[i]!, l].map(({ productId }) => { const its = products.get(productId); return its ? nameInSale(its) : '' })
     return before && after && before !== after ? [`${before} เป็น ${after}`] : []
   }))
-  return names.size ? tell({ ...now, cart }, { kind: 'warn', title: 'ชื่อสินค้าในบิลเปลี่ยนตามรายการของร้าน', text: [...names].join(' · ') }) : { ...now, cart }
+  const uncounted = now.cart.lines.filter((l, i) => l.productId !== cart.lines[i]!.productId && l.quantity === cart.lines[i]!.quantity && products.get(l.productId)?.units.some(({ id, factor }) => id === l.unitId && factor !== 1))
+  const next = uncounted.length ? tell({ ...now, cart }, { kind: 'warn', title: 'จำนวนในบิลยังเป็นของหน่วยเดิม นับใหม่ก่อนขาย', text: `เปลี่ยนเป็นหน่วยเล็กที่สุดแล้วเกิน 9,999 · ${uncounted.map(({ productId, quantity }) => `${nameInSale(products.get(productId)!)} ${quantity.toLocaleString('en-US')}`).join(' · ')}` }) : { ...now, cart }
+  return names.size ? tell(next, { kind: 'warn', title: 'ชื่อสินค้าในบิลเปลี่ยนตามรายการของร้าน', text: [...names].join(' · ') }) : next
 }
 
 const turnWords = { put: 'พักบิลแล้ว', back: 'เรียกบิลกลับมาแล้ว', swapped: 'เรียกบิลกลับมาแล้ว บิลที่อยู่บนจอพักไว้แทน' }
@@ -178,8 +180,13 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   function run(what: string, command: (cart: Cart, around: Around) => Did, said?: (did: Did, before: Cart) => Said | null, adds?: number, note = '', whatWent = what) {
     if (bills.stateOf(cart.id)) return warn({ kind: 'block', title: 'ไม่ได้เปลี่ยนตะกร้า เพราะบิลนี้อยู่ที่หน้ารับเงินหรือขายแล้ว', text: note ? `${what} · ${note}` : what })
     const its = present()
+    const isSold = bills.mayBeSold(cart.id)
     act((before) => {
-      const did = command(before.cart, withLotsOf(its, before.cart, adds === undefined ? [] : [adds]))
+      const changed = command(before.cart, withLotsOf(its, before.cart, adds === undefined ? [] : [adds]))
+      const did = changed.refused ? changed : { ...changed, cart: withWas(changed.cart, before.cart, its.products, isSold) }
+      // The one place for whatever changes a line. The same thing under another number would be paid twice, or nobody would see any more that it was sold.
+      const sold = isSold && did.cart.lines.flatMap((l) => (l.quantity > (before.cart.lines.find(({ key }) => key === l.key)?.quantity ?? 0) ? before.cart.lines.filter(({ productId }) => productId === l.was) : []))[0]
+      if (sold) return tell(before, { kind: 'block', title: 'ไม่ได้เปลี่ยนตะกร้า: ของนี้อาจขายไปแล้ว', text: `${what} · ${soldAs(nameOf(sold.productId), bills.isUnsure(cart.id))}` })
       if (did.refused) return tell(before, { kind: 'block', title: `ไม่ได้เปลี่ยนตะกร้า: ${refusals[did.refused]}`, text: note ? `${what} · ${note}` : what })
       const next = settle({ ...before, cart: did.cart, said: said ? said(did, before.cart) : before.said }, its)
       const after = did.cleared.length ? tell(next, { kind: 'warn', title: clearedWords(did.cleared), text: [whatWent, wasWords(did.cleared)].filter(Boolean).join(' · ') }) : next
@@ -195,6 +202,16 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
       const line = did.cart.lines.find((l) => l !== before.lines.find(({ key }) => key === l.key))
       return { text: `ใส่ ${what}${line && line.quantity !== quantity ? ` · ในบิลเป็น ${line.quantity.toLocaleString('en-US')} ${unit.name}` : ''}`, line: line?.key ?? null }
     }, product.id, note)
+  }
+
+  /** Another product in place of a line. First that one goes in, or what was asked of the person would go with the last line. */
+  function swap(key: number, { product, unit }: Pick<Place, 'product' | 'unit'>, quantity: number) {
+    const what = `${nameInSale(product)} ${quantity.toLocaleString('en-US')} ${unit.name}`
+    run(what, (its, now) => {
+      const both = addProduct(its, now, product.id, unit.id, quantity)
+      const out = removeLine(both.cart, now, key)
+      return both.refused ? both : { ...out, cleared: [...both.cleared, ...out.cleared] }
+    }, () => ({ text: `ใส่ ${what} แทนแล้ว`, line: null }), product.id)
   }
 
   const warn = (trouble: Omit<Trouble, 'id'>) => act((now) => tell(now, trouble))
@@ -315,6 +332,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, choose, take, takeScan, refuseScan, offerOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
+  return { ...state, mayBeSold, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, swap, choose, take, takeScan, refuseScan, offerOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
 }
 export type Sale = ReturnType<typeof useSale>

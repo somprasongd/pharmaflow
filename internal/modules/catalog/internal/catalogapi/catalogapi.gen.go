@@ -235,7 +235,7 @@ type BarcodeTaken struct {
 // CannotSell not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
 type CannotSell string
 
-// CentralItem Null: the central data does not know it
+// CentralItem Null: the central data does not know it, or whoever asks may not edit products. They get id, kind, the names, strengthText, dosageForm and productId, and unknown in classSources and ingredientsKnown
 type CentralItem struct {
 	// BaseUnit Null: somebody has to say it to copy this
 	BaseUnit *string `json:"baseUnit"`
@@ -290,6 +290,9 @@ type CentralItemCopied struct {
 // CentralItemPage defines model for CentralItemPage.
 type CentralItemPage struct {
 	Items []CentralItem `json:"items"`
+
+	// NamesDrug true: q is the whole name of a drug or an ingredient, with or without a strength, by the rule for what a till adds. Only on the first page
+	NamesDrug *bool `json:"namesDrug,omitempty"`
 
 	// Next The page after this one. Not there: this was the last. It means nothing by itself
 	Next *string `json:"next,omitempty"`
@@ -1079,7 +1082,7 @@ type ServerInterface interface {
 	// FindBarcode What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products
 	// (GET /api/barcode)
 	FindBarcode(c fiber.Ctx, params FindBarcodeParams) error
-	// FindCentralItems Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
+	// FindCentralItems Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it. Only for who may sell or edit products
 	// (GET /api/central-items)
 	FindCentralItems(c fiber.Ctx, params FindCentralItemsParams) error
 	// CopyCentralItems Add products that are copies of central items. Every shop of the group has them
@@ -2995,7 +2998,7 @@ type StrictServerInterface interface {
 	// FindBarcode What a scanned barcode is on, and whether this shop can sell it. For the page that sells, so nothing here is only for who edits products
 	// (GET /api/barcode)
 	FindBarcode(ctx context.Context, request FindBarcodeRequestObject) (FindBarcodeResponseObject, error)
-	// FindCentralItems Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
+	// FindCentralItems Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it. Only for who may sell or edit products
 	// (GET /api/central-items)
 	FindCentralItems(ctx context.Context, request FindCentralItemsRequestObject) (FindCentralItemsResponseObject, error)
 	// CopyCentralItems Add products that are copies of central items. Every shop of the group has them

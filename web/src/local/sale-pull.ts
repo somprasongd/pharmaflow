@@ -57,7 +57,7 @@ export const keeping = () => keepers
 
 /** For as long as a page needs the data. tell: everything that is known, whenever something of it changed. shopId: of whoever is
  *  signed in. For another shop stop this and begin anew. hear: a time that the server has just said, for the clock. within: how long to wait for one answer. Gives what stops it.
- *  again: ask again, though not before wait is over since the last time. add: keeps a product that somebody added, and sells it from then on. */
+ *  again: ask again, though not before wait is over since the last time. now: at once. add: keeps a product that somebody added, and sells it from then on. */
 export function keepSaleData({ store, shopId, tell, hear, wait = apart, within = patience }: { store: ReturnType<typeof saleStore>; shopId: number; tell: (held: Held) => void; hear?: (server: number) => void; wait?: number; within?: number }) {
   const stopped = new AbortController()
   const { signal } = stopped
@@ -251,5 +251,5 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     }
     return saved
   }
-  return Object.assign(stop, { again: back, add })
+  return Object.assign(stop, { again: back, now: () => void turn(), add })
 }

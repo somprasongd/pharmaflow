@@ -44,7 +44,7 @@ const listOf = (x: unknown) => (Array.isArray(x) ? (x as unknown[]) : [])
 /** Each field is named here, so that a new one is not kept by itself. Never who takes the drug, what they answered, or that somebody confirmed anything (ADR 0039). */
 const formOf = ({ version, id, sellerId, lines, discount, seen }: Cart) => ({
   version, id, sellerId, discount: onlyGiven(discount), seen: seen.map(onlySeen),
-  lines: lines.map(({ productId, unitId, quantity, given, picked, newLotExpiresOn }) => ({ productId, unitId, quantity, given: onlyGiven(given), picked: picked && picked.map((p) => ({ lotId: p.lotId, quantity: p.quantity })), newLotExpiresOn: isDay(newLotExpiresOn) ? newLotExpiresOn : null })),
+  lines: lines.map(({ productId, unitId, quantity, given, picked, newLotExpiresOn, was }) => ({ productId, unitId, quantity, given: onlyGiven(given), picked: picked && picked.map((p) => ({ lotId: p.lotId, quantity: p.quantity })), newLotExpiresOn: isDay(newLotExpiresOn) ? newLotExpiresOn : null, ...(was !== undefined && { was }) })),
 })
 
 /** What can be sold on. missing: lines that did not come back, by the name of the product. products: null when it does not matter what the device has now. */

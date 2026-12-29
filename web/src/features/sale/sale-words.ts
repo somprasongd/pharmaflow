@@ -20,7 +20,7 @@ const reasons: Record<Place['because'][number] | SaleProduct['cannotSellBecause'
   kind_unknown: 'ยังไม่ระบุว่าเป็นยาหรือสินค้าชนิดใด',
   legal_class_unknown: 'ยังไม่ระบุประเภทยาตามกฎหมาย',
   not_confirmed: 'รอเภสัชกรยืนยัน',
-  named_like_drug: 'ชื่อหรือเลขทะเบียนตรงกับยา ต้องให้เภสัชกรยืนยัน',
+  named_like_drug: 'ชื่อ เลขทะเบียน หรือ Barcode ตรงกับยา ต้องให้เภสัชกรยืนยัน',
 }
 /** because: of a scan. It lacks what does not stop the scan and is for the gates, which is said all the same. */
 export const whyNot = ({ cannotSellBecause }: SaleProduct, because: Place['because'] = []) => [...new Set([...cannotSellBecause, ...because])].map((each) => reasons[each]).join(' · ')
@@ -51,6 +51,8 @@ export const refusals: Record<Refusal, string> = {
 }
 
 /** What came from a scanner may be as long as a page. */
+/** Of what may have been sold under another number. isUnsure: nobody knows that yet. */
+export const soldAs = (name: string, isUnsure: boolean) => `${name} ในบิลนี้อาจขายไปแล้ว ${isUnsure ? 'กดรับเงินบิลนี้อีกครั้งเพื่อดูผลก่อน' : 'ดูบิลเดิม แล้วเอาออกก่อน'}`
 export const cut = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}…` : text)
 
 const cleared: Record<Cleared['what'], string> = { given: 'ราคาหรือส่วนลดของบรรทัด', picked: 'Lot ที่เลือกไว้', newLotExpiresOn: 'วันหมดอายุบนกล่อง', discount: 'ส่วนลดท้ายบิล' }
