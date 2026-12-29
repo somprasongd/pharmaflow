@@ -106,7 +106,7 @@ test.each([
 test('POS-01/S6 the name does not count against the strength, but may say how much is in the bottle', () => {
   const catalogue = catalogueOf([product('Sham 5 mg 60 ml', { strengthText: '10 mg' }), product('Sham 5 mg', { strengthText: '10' })])
   expect(['5 mg', '10 mg', '60 ml'].map((q) => catalogue.search(`sham ${q}`).hits.map((hit) => [hit.product.strengthText, hit.nearBecause.join()]))).toEqual([
-    [['10', unclear], ['10 mg', differs]], [['10 mg', same], ['10', unclear]], [['10 mg', same], ['10', unclear]],
+    [['10', same], ['10 mg', differs]], [['10 mg', same], ['10', unclear]], [['10 mg', same], ['10', unclear]],
   ])
 })
 test('POS-01/S6 the right strength comes first, though it is out and sold less', () => {
@@ -156,6 +156,33 @@ test('POS-01/S41 what is only near stays behind, one that is stopped is no hit, 
   expect(namesOf([['Madeupol'], ['Pre madeupox']], 'madeupox')).toEqual([['Pre madeupox', same], ['Madeupol', 'name']])
   expect(namesOf([['Trial', { cannotSellBecause: ['suspended'] }], ['Trial Bee']], 'trial')).toEqual([['Trial Bee', same]])
   expect(namesOf([['Trial'], ['Trial Bee'], ['Pretrial']], 'ะพรฟส')).toEqual([['Trial', 'other_layout'], ['Trial Bee', 'other_layout'], ['Pretrial', 'other_layout']])
+})
+
+test.each<[string, Row[]]>([
+  // The strength beside the name is written in another way, says nothing, or is another one.
+  ['trial 0.9%', [['Trial 0.9%', mg('0.9 g/100 mL')], ['Trial', mg('0.9 %')]]], ['trial 500 mg.', [['Trial 500 mg.', mg('500 mg/2 mL')], ['Trial', mg('500 mg')], ['Pre Trial 500 mg.']]], ['trial 1:1000', [['Trial 1:1000', mg('1 mg/1 mL')], ['Trial 1:1000 Plus']]],
+  ['trial 3%', [['Trial 3%'], ['3% Trial']]], ['trial (275 mg)', [['Trial (275 mg)', mg('250 mg')], ['Trial', mg('275 mg')]]], ['สมมติ 0.9%', [['Sham', { nameTh: 'สมมติ 0.9%', ...mg('0.9 g/100 mL') }], ['สมมติ', mg('0.9 %')]]],
+  // To the letter, then but for a space, then the same name with that strength.
+  ['trial-s', [['Trial-S'], ['Trial - S']]], ['trial - s', [['Trial - S'], ['Trial-S']]], ['บี6 - 50', [['Sham', { nameTh: 'บี6 - 50' }], ['Sham', { nameTh: 'บี 6 - 50' }]]], ['trial 500mg', [['Trial 500 mg', mg('500 mg/2 mL')], ['Trial', mg('500 mg')]]],
+])('POS-01/S42 %s: all of a name is that product, though it is out and sold less: %j', (typed, rows) => {
+  const wanted = rows.map(([name, more], i) => product(name, { stock: { sellable: i, expired: 0, keptApart: 0 }, timesSold: i, ...more }))
+  const { hits } = catalogueOf(wanted.toReversed()).search(typed)
+  expect([hits[0]?.nearBecause, hits.map((hit) => hit.product.id)]).toEqual([[], wanted.map(({ id }) => id)])
+})
+const strengthsOf = (rows: Partial<SaleProduct>[]) => catalogueOf(rows.map((more, i) => product('Trial 5 mg', { stock: { sellable: i, expired: 0, keptApart: 0 }, timesSold: i, ...more }))).search('trial 5 mg').hits.map((hit) => [hit.product.strengthText, hit.nearBecause.join()])
+test('POS-01/S43 one name on more than one, and a strength or a name that is not all of it', () => {
+  expect(namesOf([['Trial 5 mg', mg('5 mg/1 mL')], ['Trial 5 mg', mg('10 mg')]], 'trial 5 mg')).toEqual([['Trial 5 mg', same], ['Trial 5 mg', same]])
+  // The one whose strength is that of the name, though it is out and sold less. Two that say the same are in the order of S5.
+  expect(strengthsOf([mg('5 mg'), mg('5 mg/1 mL'), {}, mg('10 mg')])).toEqual([['5 mg', same], ['5 mg/1 mL', same], [null, same], ['10 mg', same]])
+  expect(strengthsOf([mg('5 mg'), mg('5000 mcg')])).toEqual([['5000 mcg', same], ['5 mg', same]])
+  for (const both of ['500/125 mg', '500-125 mg']) expect(namesOf([['Trial', mg('500 mg')], ['Trial 500', mg(both)]], 'trial 500'), both).toEqual([['Trial', same], ['Trial 500', same]])
+  for (const typed of ['trial 250 mg', 'trial 5 mg', 'tria 0.9%']) expect(namesOf([['Trial 0.9%', mg('0.9 g/100 mL')], ['Trial 5 mg extra', mg('10 mg')]], typed).filter(([, why]) => why === same), typed).toEqual([])
+})
+test('POS-01/S44 all of any name of an ingredient is that one, and another name of a product is not its own', () => {
+  const both = [product('Shamine', { otherNames: ['shamine 95% granule', 'shamine:sham (1:1)'] }), product('Shamine 95%', { otherNames: ['pre shamine 95% granule'], timesSold: 9 })]
+  const ofThem = catalogueOf(both, { areOthersOwn: true })
+  for (const [typed, first] of [['shamine 95% granule', 0], ['shamine:sham (1:1)', 0], ['shamine 95%', 1]] as const) expect(ofThem.search(typed).hits[0], typed).toMatchObject({ product: { id: both[first]!.id }, nearBecause: [] })
+  expect(namesOf([['Combo', { otherNames: ['trial 1%'] }], ['Trial 1%', { stock: null }]], 'trial 1%')[0]).toEqual(['Trial 1%', same])
 })
 
 test.each([
