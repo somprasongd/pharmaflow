@@ -18,7 +18,7 @@ let isLikeDrug: boolean
 let hasUnits: boolean
 let units: ProductUnit[]
 
-const nothing: ProductDetails = { kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: '' }
+const nothing: ProductDetails = { kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, bottleMl: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: '' }
 const one = { code: 'ING-90001', name: 'Made-up A', strength: '5', strengthUnit: 'mg', perAmount: null, perUnit: null }
 const drug: ProductDetails = { ...nothing, kind: 'drug', legalClass: 'made-up-class', tradeName: 'Sommut', baseUnit: 'เม็ด', dosageForm: 'made-up-form', ingredientsKnown: 'complete', ingredients: [one] }
 const made = (details: Partial<ProductDetails> = {}, rest: Partial<Product> = {}): Product => ({ id: 1, version: 3, details: { ...drug, ...details }, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null }, ...rest })
@@ -463,6 +463,26 @@ test('PRD-03/S28 what somebody else changed comes into the form, what was typed 
   for (const line of ['ชื่อไทย ตอนนี้: ชื่อของเขา · ที่คุณพิมพ์: ชื่อของฉัน', 'ผู้ผลิต ตอนนี้: โรงงานใหม่']) expect(text()).toContain(line)
   await push(save)
   expect(sent[1]?.body).toEqual({ version: 8, confirm: false, details: { ...drug, nameTh: 'ชื่อของฉัน', manufacturer: 'โรงงานใหม่' } })
+})
+
+test('PRD-01/S124 the form has no field for how much is in a bottle, and never takes it away', async () => {
+  await openChange({}, { bottleMl: 60 }, true)
+  expect(labels().some((each) => each.startsWith('มิลลิลิตร'))).toBe(false)
+  await type('ชื่อไทย', 'ชื่อของฉัน')
+  expect(text()).toContain('มิลลิลิตรต่อขวด: 60 มล.')
+  replies = [refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')]
+  product = made({ bottleMl: 120 }, { version: 8 })
+  await push(save)
+  await push('โหลดค่าตอนนี้')
+  expect(text()).toContain('มิลลิลิตรต่อขวด ตอนนี้: 120 มล.')
+  await push(save)
+  expect(sent.map(({ body }) => body.details.bottleMl)).toEqual([60, 120])
+})
+
+test.each([['dangerous', true], ['general', false]])('PRD-01/S124 another form of a drug of class %s: it says before saving that this may stop the sale', async (legalClass, mayStop) => {
+  await openChange({}, { legalClass })
+  await type('รูปแบบยา', '')
+  expect([text().includes('ถ้ากฎหมายจำกัดจำนวนที่ขายของยานี้ จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน'), text().includes('การแก้นี้ไม่ทำให้หยุดขาย')]).toEqual([mayStop, !mayStop])
 })
 
 test('PRD-03/S28 after no answer it is loaded first, and says when it was saved after all', async () => {

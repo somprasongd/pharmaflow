@@ -15,7 +15,7 @@ import (
 const pharm = 5
 
 const madeUpDrug = `{"confirm": false, "details": {"kind": "drug", "legalClass": "general", "tradeName": "Made-up Tab", "nameTh": null, "genericName": null, "strengthText": null,
-	"dosageForm": null, "route": null, "isKit": false, "ingredientsKnown": "unknown", "ingredients": [], "manufacturer": null, "registrationNo": null, "baseUnit": "เม็ด"}}`
+	"dosageForm": null, "bottleMl": null, "route": null, "isKit": false, "ingredientsKnown": "unknown", "ingredients": [], "manufacturer": null, "registrationNo": null, "baseUnit": "เม็ด"}}`
 
 func TestProductsThroughHTTP(t *testing.T) {
 	c, owner := start(t, api.Spec)

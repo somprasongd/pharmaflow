@@ -1070,6 +1070,8 @@ type ProductDrugs struct {
 
 // ProductInSet defines model for ProductInSet.
 type ProductInSet struct {
+	// BottleMl As in ProductDetails. What a device kept before this field was there is of use without it
+	BottleMl          *int32       `json:"bottleMl"`
 	CannotSellBecause []CannotSell `json:"cannotSellBecause"`
 
 	// DosageForm A code of GET /api/product-choices
