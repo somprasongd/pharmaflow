@@ -337,3 +337,56 @@ func TestADutyComesWhileABillIsRecorded(t *testing.T) {
 	d.run(t, "alter table org.away rename to pharmacist_post")
 	equal(t, "SYS-04/S70 the database fails", d.duty(t)+" "+strings.Fields(said)[0], "? recorded")
 }
+
+// The whole way of a bill that is right: what the terminal says, the PIN, the duty and the queue.
+func TestABillOfADrugThatIsRightWaitsForNobody(t *testing.T) {
+	d := newTills(t)
+	d.receive(t, 2, 1, 500, new("2099-12-31"), nil)
+	d.run(t, `insert into drugref.ingredient (code, name_en, name_th, warning_sources) values ('ING-00752', 'Tramadol', 'สมมติ', 1), ('ING-00788', 'Warfarin', 'สมมติ', 1), ('ING-90004', 'Madeup D', 'สมมติ', 1); update stock.lot set created_at = '2026-01-01Z';
+		alter table org.staff_shop disable trigger user; insert into org.staff_shop (shop_id, staff_id, role, updated_at) values (1, 5, 'assistant', '2026-01-01Z') on conflict do nothing; alter table org.staff_shop enable trigger user;`+has("ING-90004"))
+	for _, c := range []struct {
+		what, class, steps string
+		seller             int64
+		gates              []int
+		asked              string
+		isApproved         bool
+		change             func(*Bill)
+		want               string
+	}{
+		{"BIL-01/S204 a dangerous drug that the pharmacist on duty sells", "dangerous", "on4", 4, claimable, allAsked, false, nil, ""},
+		{"BIL-01/S203 BIL-01/S204 and nobody was asked", "dangerous", "on4", 4, claimable, noneAsked, false, nil, ""},
+		{"BIL-01/S204 an assistant sells it, and the pharmacist gave the PIN", "dangerous", "on4", 5, claimable, someAsked, true, nil, ""},
+		{"BIL-01/S204 a general drug with nobody on duty", "general", "", 5, []int{6, 7, 8, 25}, allAsked, false, nil, ""},
+		{"BIL-01/S203 a general drug, and nobody was asked", "general", "", 5, []int{6, 7, 8, 25}, noneAsked, false, nil, ""},
+		{"BIL-01/S204 nobody approved it", "dangerous", "on4", 5, claimable, allAsked, false, nil, "needs_pharmacist"},
+		{"BIL-01/S204 nobody is on duty", "dangerous", "revoked@2 lock", 4, claimable, allAsked, false, nil, "no_pharmacist_on_duty"},
+		{"BIL-01/S204 another price", "general", "", 5, []int{6, 7, 8, 25}, allAsked, false, func(b *Bill) { b.Lines[0].Normal = new(int64(1)) }, "line_total_other"},
+		{"BIL-01/S204 nobody said what it is", "", "on4", 4, claimable, allAsked, false, nil, "legal_class_unknown not_confirmed drug_rules_unchecked"},
+	} {
+		d.begin(t)
+		d.run(t, "update catalog.product set legal_class = nullif('"+c.class+"', ''), needs_pharmacist = '"+c.class+"' = '', updated_at = '2026-01-01Z' where id = 1")
+		d.does(t, c.steps)
+		d.seqs[1]++
+		d.run(t, fmt.Sprintf(`insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result) values (1, 1, gen_random_uuid(), 'A', %d, 'unlock', '%s', %d, sha256('x'), 'right')`,
+			d.seqs[1], d.at.Add(time.Minute).Format(time.RFC3339), c.seller))
+		d.at = d.at.Add(2 * time.Minute)
+		d.bills++
+		b := with(bill(d.bills, box()), func(b *Bill) {
+			b.No, b.SoldAt, b.Seller, b.Approvals, b.Checked = fmt.Sprintf("RX-2569-12-A-%06d", d.bills), d.at.Format(time.RFC3339), &c.seller, []Approval{}, &Checked{[]*CheckedLine{{c.gates, 1}}, c.asked}
+			if c.change != nil {
+				c.change(b)
+			}
+		})
+		if c.isApproved {
+			of := asSeen(event(d.bills), b, 4, ofControlled)
+			d.entered(t, d.bills, 4, b.SoldAt, "right", false, body(of))
+			b.Approvals = of.with(d.bills)
+		}
+		is, err := d.Send(t.Context(), db.Actor{Shop: 1, Device: 1}, event(d.bills), "A", strconv.Itoa(d.seqs[1]+1), SoldWith{}, "", []byte(body(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, c.what, d.rows(t, fmt.Sprintf("select coalesce(string_agg(c.why, ' ' order by c.id), '') from sale.sale s left join sale.sale_check c on c.sale_id = s.id where s.event_id = '%s'", event(d.bills))), c.want)
+		equal(t, c.what+", as the device hears", fmt.Sprint(is.Result, is.Checks == 0), fmt.Sprint("recorded", c.want == "" || c.want == NoPharmacist)) // which is not told of the duty
+	}
+}
