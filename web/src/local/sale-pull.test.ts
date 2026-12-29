@@ -588,8 +588,8 @@ test('OFF-01/S374 the set to sell with does not wait for labels that do not come
   }
   expect(labels).toHaveBeenCalledTimes(2)
 })
+const chose = (mark: string) => (id: number, key: string | null | undefined) => (id === 3 ? `${key}.${mark}` : key)
 test('OFF-01/S374 OFF-01/S386 a pharmacist chose a label and then the labels do not come: those of before are still there for both products, and it asks until they come', async () => {
-  const chose = (mark: string) => (id: number, key: string | null | undefined) => (id === 3 ? `${key}.${mark}` : key)
   const goodsOf = (mark: string) => ({ products: file.set.products.map((p) => ({ ...p, labelKey: chose(mark)(p.id, p.labelKey) })) })
   const labelsOf = (mark: string, more = {}) => labelsHere({ products: labelsHere().products!.map((p) => ({ ...p, labelKey: chose(mark)(p.id, p.labelKey), ...(p.id === 3 && { chosen: [{ code: 'LBL-90001', audience: 'any', symptom: null, version: 1 }] }) })), ...more })
   drugs.mockImplementation(gives())

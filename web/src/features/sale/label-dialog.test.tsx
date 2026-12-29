@@ -463,9 +463,11 @@ test('OFF-01/S383 the one that comes up by itself says that nobody knows the age
   }
 })
 
+/** The set to sell with after a choice of the shop. */
+const isOf = (mark: string) => ({ ...set, serverTime: at + mark.charCodeAt(0), products: set.products.map((p) => ({ ...p, labelKey: p.labelKey && `${p.labelKey}.${mark}` })) }) as SaleSet
+const its = (name: string, what: string) => { const within = find(`section[aria-label="${name}"]`); return document.getElementById([...within.querySelectorAll('label')].find((each) => each.textContent === what)!.htmlFor) as HTMLInputElement }
 test.each([['on the one that comes up by itself', true], ['on no label', false]])('OFF-01/S387 a pharmacist chooses another label while the labels are open: what was written %s stays, and the other drug has the new one as soon as it is here', async (_, isOnLabel) => {
   const [first, second] = ['FIRST', 'SECOND'].map((code) => someLabel(code, { ...none, name: `ฉบับ ${code}`, lines: [line('dose', `ขนาดสมมติ ${code}`), line('warning', `คำเตือนสมมติ ${code}`)] })) as [DrugLabel, DrugLabel]
-  const isOf = (mark: string) => ({ ...set, serverTime: at + mark.charCodeAt(0), products: set.products.map((p) => ({ ...p, labelKey: p.labelKey && `${p.labelKey}.${mark}` })) }) as SaleSet
   /** Of both drugs. */
   const choice = async (mark: string, code?: string) => {
     const opened = openStore()
@@ -477,7 +479,6 @@ test.each([['on the one that comes up by itself', true], ['on no label', false]]
     expect(await store.take(labelSet({ deviceId: 1, texts: [first, second], productsVersion: mark, products }), asked)).toEqual({ is: 'saved' })
     opened.db.close()
   }
-  const its = (name: string, what: string) => { const within = find(`section[aria-label="${name}"]`); return document.getElementById([...within.querySelectorAll('label')].find((each) => each.textContent === what)!.htmlFor) as HTMLInputElement }
   const both = () => [full!, simple!].map(({ tradeName }) => ['ข้อความจาก', 'ขนาด', 'คำเตือน'].map((what) => its(tradeName, what).value))
   const [mine, untouchedOne] = [isOnLabel ? ['FIRST', 'ขนาดที่พิมพ์เอง', 'คำเตือนสมมติ FIRST'] : ['', 'ขนาดที่พิมพ์เอง', ''], (code: string) => [code, `ขนาดสมมติ ${code}`, `คำเตือนสมมติ ${code}`]]
   const page = (mark: string) => <LabelDialog bill={bill} set={isOf(mark)} now={() => Date.now()} focusAfter={() => null} onClose={() => {}} />
