@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ExpiringLot } from '@/api/api.gen.schemas'
 import { getListExpiringLotsQueryKey, listExpiringLots } from '@/api/stock'
 import { inTime, loaded } from '@/ui/answers'
@@ -15,13 +15,17 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { CorrectLot } from './correct-lot'
 import { CountSheet } from './count-sheet'
 import { daysText, groupIn, groups, hasChanged, nameOf, quantities } from './lot-words'
+import { MoveLot } from './move-lot'
 
 /** What expires soon in this shop. The group is in the address. */
-export function LotsPage({ title, search, onSearch, mayCorrect = false, onVoided }: { title: string; search: string; onSearch: (search: string) => void; /** Receives goods. Who only counts does not. */ mayCorrect?: boolean; /** Shows the receipts that were voided. */ onVoided?: () => void }) {
+export function LotsPage({ title, search, onSearch, mayCorrect = false, holder, onVoided }: { title: string; search: string; onSearch: (search: string) => void; /** Receives goods. Who only counts does not. */ mayCorrect?: boolean; /** Who is here, when they may adjust the stock. */ holder?: number; /** Shows the receipts that were voided. */ onVoided?: () => void }) {
   const group = groupIn(search)
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
   const [open, setOpen] = useState<ExpiringLot>()
+  const [toHold, setToHold] = useState<ExpiringLot>()
+  const mayHold = holder !== undefined
+  const shown = useMemo(() => [...columns, ...(mayCorrect ? correctColumn : []), ...(mayHold ? holdColumn : [])], [mayCorrect, mayHold])
   const [saved, setSaved] = useState<string>()
   const [day, setDay] = useState(0) // a new one begins again: nothing of yesterday stays
   const { data, dataUpdatedAt, error, isFetching, isPlaceholderData, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
@@ -58,16 +62,17 @@ export function LotsPage({ title, search, onSearch, mayCorrect = false, onVoided
       <p role="status" className="font-semibold wrap-anywhere empty:absolute">{saved}</p>
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{!rows ? !error && 'กำลังโหลด…' : `${nameOf(group)} แสดง ${rows.length} Lot ${isChanged ? 'อาจไม่ครบ' : isMore ? 'ยังมีอีก' : 'ครบแล้ว'} · ข้อมูลเมื่อ ${formatDateTime(data?.pages[0]?.asOf ?? null)}`}</p>
       {rows?.length === 0 && !error && <Empty><p>ไม่มี Lot ในกลุ่ม “{nameOf(group)}”</p>{group !== 'unknown' && !!counts?.unknown && <p>แต่มี {counts.unknown} Lot ที่ไม่ทราบวันหมดอายุ ซึ่งอาจหมดอายุแล้ว</p>}</Empty>}
-      {!!rows?.length && <DataTable label={`Lot ${nameOf(group)}`} columns={mayCorrect ? withCorrect : columns} rows={rows.map((lot) => ({ ...lot, onCorrect: () => { keepFocus(); setSaved(undefined); setOpen(lot) } }))} rowKey={({ id }) => `${id}`} />}
+      {!!rows?.length && <DataTable label={`Lot ${nameOf(group)}`} columns={shown} rows={rows.map((lot) => ({ ...lot, onCorrect: () => { keepFocus(); setSaved(undefined); setOpen(lot) }, onHold: () => { keepFocus(); setSaved(undefined); setToHold(lot) } }))} rowKey={({ id }) => `${id}`} />}
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>{rows ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามี Lot ใกล้หมดอายุหรือไม่'}</Notice>}
       {isChanged && !error && <Notice kind="warn" title="ของในสต็อกเปลี่ยนระหว่างโหลด" actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch() }}>โหลดใหม่</Button>}>รายการที่เห็นอาจขาดบาง Lot</Notice>}
       {isMore && !isChanged && !error && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
       {open && <CorrectLot lotId={open.id} name={open.tradeName} onVoided={onVoided} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
+      {toHold && mayHold && <MoveLot lot={toHold} way="hold" available={toHold.sellable} staffId={holder} onClose={(what) => { setToHold(undefined); setSaved(what) }} />}
     </Page>
   )
 }
 
-const column = columnsOf<ExpiringLot & { onCorrect: () => void }>()
+const column = columnsOf<ExpiringLot & { onCorrect: () => void; onHold: () => void }>()
 const columns = column.columns([
   column.accessor('tradeName', { header: 'สินค้า', cell: ({ row: { original } }) => <span className="wrap-anywhere">{original.tradeName}<span className="block text-sm font-normal text-muted-foreground">ความแรง {original.strengthText ?? UNKNOWN}</span></span> }),
   column.accessor('lotNo', { header: 'Lot', cell: ({ getValue }) => <span className="wrap-anywhere">{getValue()}</span> }),
@@ -75,4 +80,5 @@ const columns = column.columns([
   column.display({ id: 'qty', header: 'จำนวน', cell: ({ row: { original } }) => quantities(original).map((each) => <span key={each} className="block tabular-nums md:whitespace-nowrap">{each}</span>) }),
   column.accessor('storagePlace', { header: 'ที่เก็บ' }),
 ])
-const withCorrect = [...columns, ...column.columns([column.display({ id: 'correct', header: 'แก้ Lot', cell: ({ row: { original } }) => <Button variant="outline" size="sm" aria-label={`แก้ Lot ${original.tradeName} ${original.lotNo ?? UNKNOWN}`} onClick={original.onCorrect}>แก้ Lot</Button> })])]
+const correctColumn = column.columns([column.display({ id: 'correct', header: 'แก้ Lot', cell: ({ row: { original } }) => <Button variant="outline" size="sm" aria-label={`แก้ Lot ${original.tradeName} ${original.lotNo ?? UNKNOWN}`} onClick={original.onCorrect}>แก้ Lot</Button> })])
+const holdColumn = column.columns([column.display({ id: 'hold', header: 'กัก', cell: ({ row: { original } }) => (original.sellable > 0 ? <Button variant="outline" size="sm" aria-label={`กัก ${original.tradeName} ${original.lotNo ?? UNKNOWN}`} onClick={original.onHold}>กัก</Button> : <span className="text-muted-foreground">ไม่เหลือให้กัก</span>) })])
