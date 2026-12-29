@@ -75,6 +75,40 @@ func (q *Queries) AddLot(ctx context.Context, arg AddLotParams) (int64, error) {
 	return id, err
 }
 
+const addLotMove = `-- name: AddLotMove :one
+insert into stock.lot_move (lot_id, event_id, from_status, to_status, qty, reason) values ($1, $2, $3, $4, $5, $6)
+on conflict (shop_id, event_id) do nothing returning id, created_at
+`
+
+type AddLotMoveParams struct {
+	Lot        int64
+	Event      pgtype.UUID
+	FromStatus string
+	ToStatus   string
+	Qty        int32
+	Reason     string
+}
+
+type AddLotMoveRow struct {
+	ID        int64
+	CreatedAt pgtype.Timestamptz
+}
+
+// No row: this shop has another one with this event.
+func (q *Queries) AddLotMove(ctx context.Context, arg AddLotMoveParams) (AddLotMoveRow, error) {
+	row := q.db.QueryRow(ctx, addLotMove,
+		arg.Lot,
+		arg.Event,
+		arg.FromStatus,
+		arg.ToStatus,
+		arg.Qty,
+		arg.Reason,
+	)
+	var i AddLotMoveRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
 const addMovement = `-- name: AddMovement :exec
 insert into stock.stock_movement (lot_id, status, qty_delta, type, ref, reason, created_by)
 values ($1, $2, $3, $4, $5, $6, $7)
@@ -288,6 +322,40 @@ func (q *Queries) CountExpiring(ctx context.Context, arg CountExpiringParams) (C
 		&i.Within60,
 		&i.Within90,
 		&i.Version,
+	)
+	return i, err
+}
+
+const findLotMove = `-- name: FindLotMove :one
+select d.id, d.lot_id, d.from_status, d.to_status, d.qty, d.reason, d.created_at from stock.lot_move d where d.shop_id = $1::bigint and d.event_id = $2
+`
+
+type FindLotMoveParams struct {
+	Shop  int64
+	Event pgtype.UUID
+}
+
+type FindLotMoveRow struct {
+	ID         int64
+	LotID      int64
+	FromStatus string
+	ToStatus   string
+	Qty        int32
+	Reason     string
+	CreatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) FindLotMove(ctx context.Context, arg FindLotMoveParams) (FindLotMoveRow, error) {
+	row := q.db.QueryRow(ctx, findLotMove, arg.Shop, arg.Event)
+	var i FindLotMoveRow
+	err := row.Scan(
+		&i.ID,
+		&i.LotID,
+		&i.FromStatus,
+		&i.ToStatus,
+		&i.Qty,
+		&i.Reason,
+		&i.CreatedAt,
 	)
 	return i, err
 }
