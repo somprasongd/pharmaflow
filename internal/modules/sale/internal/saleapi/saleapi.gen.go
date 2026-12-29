@@ -159,6 +159,21 @@ func (e IngredientsKnown) Valid() bool {
 	}
 }
 
+// Defines values for OwnerListItemTopic.
+const (
+	Discount OwnerListItemTopic = "discount"
+)
+
+// Valid indicates whether the value is a known member of the OwnerListItemTopic enum.
+func (e OwnerListItemTopic) Valid() bool {
+	switch e {
+	case Discount:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PatientTopicKind.
 const (
 	TopicAge     PatientTopicKind = "age"
@@ -957,6 +972,72 @@ type LotInSet struct {
 	ToDestroy int32 `json:"toDestroy"`
 }
 
+// OwnerListItem Null is not known. One bill can have several
+type OwnerListItem struct {
+	// AmountSatang How much less than the normal price, as the server made it
+	AmountSatang *int64 `json:"amountSatang"`
+	BillId       int64  `json:"billId"`
+	DeviceId     int64  `json:"deviceId"`
+	DeviceName   string `json:"deviceName"`
+
+	// Line Whose price somebody set, from 1. Null: the discount of the whole bill
+	Line *int32  `json:"line"`
+	No   *string `json:"no"`
+
+	// SellerId As the device said
+	SellerId *int64 `json:"sellerId"`
+
+	// SellerName As staffName
+	SellerName *string `json:"sellerName"`
+
+	// SoldAt By the clock of the device
+	SoldAt *time.Time `json:"soldAt"`
+
+	// StaffId Who gave it, as the bill says. When that is not the seller nothing proves it
+	StaffId *int64 `json:"staffId"`
+
+	// StaffName Null also when nobody with this number ever had a role in this shop
+	StaffName *string `json:"staffName"`
+
+	// Topic More may come
+	Topic OwnerListItemTopic `json:"topic"`
+}
+
+// OwnerListItemTopic More may come
+type OwnerListItemTopic string
+
+// OwnerListPage defines model for OwnerListPage.
+type OwnerListPage struct {
+	// From The first day that was looked at, such as 2026-12-31
+	From  string          `json:"from"`
+	Items []OwnerListItem `json:"items"`
+
+	// Next The page after this one. Not there: this was the last. It means nothing by itself
+	Next *string `json:"next,omitempty"`
+
+	// People Everybody with a discount from from to to, on whatever page, the largest amount first
+	People []OwnerListPerson `json:"people"`
+
+	// To The last day
+	To string `json:"to"`
+}
+
+// OwnerListPerson defines model for OwnerListPerson.
+type OwnerListPerson struct {
+	// AmountSatang All of it that is known. Null: none is
+	AmountSatang *int64 `json:"amountSatang"`
+	BillCount    int64  `json:"billCount"`
+
+	// IsAmountPartial Some of it is not known, so it is more than amountSatang
+	IsAmountPartial bool `json:"isAmountPartial"`
+
+	// StaffId Null: the bills do not say who
+	StaffId *int64 `json:"staffId"`
+
+	// StaffName As in OwnerListItem
+	StaffName *string `json:"staffName"`
+}
+
 // PatientTopic Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. But each one that is for another area means that not all is checked, also beside one that counts, as that one may be for another age or trimester. Whoever reads them compares the age and the trimester with the answer: a warning for another age is here too
 type PatientTopic struct {
 	// Code Of a disease and of a gene the same as in conditions
@@ -1488,6 +1569,21 @@ type ReturnGoodsParams struct {
 	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
 }
 
+// ListForOwnerParams defines parameters for ListForOwner.
+type ListForOwnerParams struct {
+	// From As in listBills
+	From *string `form:"from,omitempty" json:"from,omitempty"`
+
+	// To As in listBills
+	To *string `form:"to,omitempty" json:"to,omitempty"`
+
+	// StaffId Only what this person did. people stays as it is
+	StaffId *int64 `form:"staffId,omitempty" json:"staffId,omitempty"`
+
+	// Page next of the answer before, with the same staffId and with from and to of that answer
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
+
 // GetDrugSetParams defines parameters for GetDrugSet.
 type GetDrugSetParams struct {
 	// Have The version that the device keeps. With the same one there is no data in the answer, and with any other text there is
@@ -1554,6 +1650,9 @@ type ServerInterface interface {
 	// ReturnGoods Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
 	// (POST /api/bills/{id}/returns)
 	ReturnGoods(c fiber.Ctx, id Id, params ReturnGoodsParams) error
+	// ListForOwner What happened in the sales of this shop that the owner may want to look at, the newest bill first
+	// (GET /api/owner-list)
+	ListForOwner(c fiber.Ctx, params ListForOwnerParams) error
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(c fiber.Ctx) error
@@ -1870,6 +1969,64 @@ func (siw *ServerInterfaceWrapper) ReturnGoods(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListForOwner operation middleware
+func (siw *ServerInterfaceWrapper) ListForOwner(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListForOwnerParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", query, &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter from: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", query, &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter to: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "staffId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "staffId", query, &params.StaffId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter staffId: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListForOwner(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // GetSaleSet operation middleware
 func (siw *ServerInterfaceWrapper) GetSaleSet(c fiber.Ctx) error {
 
@@ -2119,6 +2276,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
 
+	router.Get(options.BaseURL+"/api/owner-list", wrapper.ListForOwner)
+
 	router.Get(options.BaseURL+"/api/shifts", wrapper.ListShifts)
 
 	router.Get(options.BaseURL+"/api/shifts/:id", wrapper.GetShift)
@@ -2353,6 +2512,35 @@ func (response ReturnGoodsdefaultJSONResponse) VisitReturnGoodsResponse(ctx fibe
 	return ctx.JSON(&response.Body)
 }
 
+type ListForOwnerRequestObject struct {
+	Params ListForOwnerParams
+}
+
+type ListForOwnerResponseObject interface {
+	VisitListForOwnerResponse(ctx fiber.Ctx) error
+}
+
+type ListForOwner200JSONResponse OwnerListPage
+
+func (response ListForOwner200JSONResponse) VisitListForOwnerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListForOwnerdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListForOwnerdefaultJSONResponse) VisitListForOwnerResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type GetSaleSetRequestObject struct {
 }
 
@@ -2578,6 +2766,9 @@ type StrictServerInterface interface {
 	// ReturnGoods Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
 	// (POST /api/bills/{id}/returns)
 	ReturnGoods(ctx context.Context, request ReturnGoodsRequestObject) (ReturnGoodsResponseObject, error)
+	// ListForOwner What happened in the sales of this shop that the owner may want to look at, the newest bill first
+	// (GET /api/owner-list)
+	ListForOwner(ctx context.Context, request ListForOwnerRequestObject) (ListForOwnerResponseObject, error)
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(ctx context.Context, request GetSaleSetRequestObject) (GetSaleSetResponseObject, error)
@@ -2842,6 +3033,33 @@ func (sh *strictHandler) ReturnGoods(ctx fiber.Ctx, id Id, params ReturnGoodsPar
 		return err
 	} else if validResponse, ok := response.(ReturnGoodsResponseObject); ok {
 		if err := validResponse.VisitReturnGoodsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListForOwner operation middleware
+func (sh *strictHandler) ListForOwner(ctx fiber.Ctx, params ListForOwnerParams) error {
+	var request ListForOwnerRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListForOwner(ctx.Context(), request.(ListForOwnerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListForOwner")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListForOwnerResponseObject); ok {
+		if err := validResponse.VisitListForOwnerResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

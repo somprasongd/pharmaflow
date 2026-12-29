@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -189,6 +190,17 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 			made.Lines[i] = ids[line]
 		}
 		if err := q.AddPriced(ctx, made); err != nil {
+			return Recorded{}, err
+		}
+		review := saledb.AddReviewsParams{Sale: bill, Topic: string(saleapi.Discount)}
+		for _, g := range more.given {
+			by := amount(g.by)
+			if slices.Contains(others, by) {
+				by = 0 // not whom the bill means
+			}
+			review.Lines, review.Staff, review.Amounts = append(review.Lines, ids[g.line]), append(review.Staff, by), append(review.Amounts, amount(g.satang))
+		}
+		if err := q.AddReviews(ctx, review); err != nil {
 			return Recorded{}, err
 		}
 	}
