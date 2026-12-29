@@ -227,6 +227,9 @@ var (
 			insert into sale.sale_return_payment (shop_id, return_id, method, channel, amount) select 1, id, 'cash', 'made up', 1 from sale.sale_return;`,
 		85: `insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, checked_at, duty_why) select 1, min(id), gen_random_uuid(), 'A', 4, 'duty', now(), 1, sha256('v'), 'right', now(), 'not_in_charge' from org.device where shop_id = 1;
 			insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content) select 1, min(id), gen_random_uuid(), 'A', 5, 'off_duty', now(), 1, sha256('u') from org.device where shop_id = 1;`,
+		86: `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, amount, unanswered) select 1, min(id), 'u', gen_random_uuid(), gen_random_uuid(), 3, 'count', 1, array[gen_random_uuid()] from org.device where shop_id = 1;`,
+		87: `select set_config('pf.staff_id', '1', true), set_config('pf.action', 'made.up', true); insert into stock.lot_move (shop_id, lot_id, event_id, from_status, to_status, qty, reason) select shop_id, id, gen_random_uuid(), 'sellable', 'to_destroy', 1, 'made up' from stock.lot where shop_id = 1 order by id limit 1;
+			insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason, created_by) select shop_id, lot_id, 'to_destroy', 1, 'to_destroy', 'stock.lot_move:' || id, 'made up', 1 from stock.lot_move;`,
 	}
 )
 

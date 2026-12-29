@@ -196,6 +196,7 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
         {seen?.is === 'none' && <p>ยังไม่เปิดรอบขาย ถ้าไม่เปิดเอง โปรแกรมเปิดให้ตอนรับเงินบิลแรก</p>}
         {seen?.is === 'left_out' && <p>โปรแกรมเปิดรอบให้ตอนขายบิลล่าสุดไม่ได้ เปิดเองได้ที่นี่ หรือขายต่อได้</p>}
         {view && seen?.is === 'open' && <Summary view={view} shift={seen.shift} seesExpected={seesExpected} counted={kind !== 'close' || done ? undefined : isSummed ? satang : null} who={who} />}
+        {!done && !!view?.unknownReturns && <Notice kind="warn" title={`มีการคืนของ ${view.unknownReturns.toLocaleString('en-US')} ครั้งที่ยังไม่รู้ผล`}>ยังไม่อยู่ในยอดของรอบ อย่าเพิ่งจ่ายเงินคืนจนกว่าจะรู้ผล โปรแกรมถามเซิร์ฟเวอร์เองเมื่อต่อได้{seen?.is === 'open' && ' · ปิดรอบได้'}</Notice>}
         {seen && !done && isSummed && <>
           {seesExpected && <p className="text-lg font-semibold">{offWords({ satang, expected: expectedSatang })}</p>}
           <div onKeyDown={onEnter} className="flex flex-col gap-4">
