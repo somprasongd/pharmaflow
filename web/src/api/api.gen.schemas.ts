@@ -787,6 +787,8 @@ export interface BillReturns {
      * @nullable
      */
   leftSatang: number | null;
+  /** What comes back in cash is raised to a whole number of these, but never to more in all than paidSatang. What the shop rounds by now, or 25 when it does not */
+  cashStepSatang: number;
   lines: BillReturnable[];
   /** The first one first */
   returns: BillReturn[];
@@ -808,7 +810,7 @@ export interface BillReturnLine {
 export interface BillReturnRequest {
   /** Up to 200 characters. It may say something about health, so no answer has it */
   reason: string;
-  /** What the screen showed that the customer gets */
+  /** What the screen showed that the customer gets: what the goods come to, with or without what the cash was raised by, see cashStepSatang of BillReturns. Anything else is amount_changed */
   amountSatang: number;
   /**
      * A line of the bill may be here more than once, as for two lots or two conditions
@@ -848,7 +850,7 @@ export interface BillReturnConflict {
   message: string;
   /** The line of the bill that it is about. Not there: the whole bill */
   line?: number;
-  /** Of amount_changed */
+  /** Of amount_changed: what the goods come to, before the cash is raised */
   amountSatang?: number;
 }
 
