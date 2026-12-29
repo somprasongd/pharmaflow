@@ -2732,11 +2732,12 @@ components:
         confirmerName: { type: [string, "null"] }
     BillReturns:
       type: object
-      required: [why, paidSatang, leftSatang, lines, returns]
+      required: [why, paidSatang, leftSatang, cashStepSatang, lines, returns]
       properties:
         why: { type: [string, "null"], description: "Why nothing of the bill can be returned: bill_amount_unknown when it does not say every quantity and amount, bill_amount_wrong when they do not add up. Then no amount below is known. Null: the amounts are known, which does not say that something can: every line may wait for goods, or have come back. See why and leftQty of the lines" }
         paidSatang: { type: [integer, "null"], format: int64, description: "What the customer paid, after all discounts and rounding" }
         leftSatang: { type: [integer, "null"], format: int64, description: "What they get when all that still can comes back at once. The last of the bill comes with what it was rounded by, so this may differ from what the lines make" }
+        cashStepSatang: { type: integer, format: int64, description: "What comes back in cash is raised to a whole number of these, but never to more in all than paidSatang. What the shop rounds by now, or 25 when it does not" }
         lines: { type: array, items: { $ref: "#/components/schemas/BillReturnable" } }
         returns: { type: array, items: { $ref: "#/components/schemas/BillReturn" }, description: The first one first }
     BillReturnable:
@@ -2797,7 +2798,7 @@ components:
       required: [reason, amountSatang, isVoid, lines, payments]
       properties:
         reason: { type: string, description: "Up to 200 characters. It may say something about health, so no answer has it" }
-        amountSatang: { type: integer, format: int64, description: What the screen showed that the customer gets }
+        amountSatang: { type: integer, format: int64, description: "What the screen showed that the customer gets: what the goods come to, with or without what the cash was raised by, see cashStepSatang of BillReturns. Anything else is amount_changed" }
         lines: { type: array, items: { $ref: "#/components/schemas/BillReturnLine" }, minItems: 1, maxItems: 1000, description: "A line of the bill may be here more than once, as for two lots or two conditions" }
         payments: { type: array, items: { $ref: "#/components/schemas/BillReturnedPayment" }, maxItems: 10, description: "Together amountSatang. Empty when that is 0. Each is above 0, and its channel up to 100 characters" }
         isVoid: { type: boolean, description: "The whole bill is cancelled: lines has all that is left of it" }
@@ -2828,7 +2829,7 @@ components:
         code: { type: string, description: As in Problem }
         message: { type: string, description: Thai text for the user }
         line: { type: integer, format: int32, description: "The line of the bill that it is about. Not there: the whole bill" }
-        amountSatang: { type: integer, format: int64, description: Of amount_changed }
+        amountSatang: { type: integer, format: int64, description: "Of amount_changed: what the goods come to, before the cash is raised" }
     BillReturnedLineCondition:
       type: string
       enum: [sellable, unchecked, unsellable]

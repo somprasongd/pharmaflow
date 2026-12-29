@@ -36,7 +36,7 @@ beforeEach(() => {
     if (path === '/api/me') return answer({ name: `สมมติ ${me.id}`, roles: ['owner'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', ...me })
     if (!/^\/api\/(bills|devices|staff)/.test(path)) return answer(503)
     // What came back of a bill has tests of its own: bill-return.test.tsx.
-    if (path.endsWith('/returns')) return answer({ why: null, paidSatang: 0, leftSatang: 0, lines: [], returns: [] })
+    if (path.endsWith('/returns')) return answer({ why: null, paidSatang: 0, leftSatang: 0, cashStepSatang: 25, lines: [], returns: [] })
     asked.push(decodeURIComponent(path))
     if (isListAway && /devices|staff/.test(path)) return answer(503)
     if (path === '/api/devices') return answer([{ id: 7, code: 'A', name: 'หน้าร้าน' }])

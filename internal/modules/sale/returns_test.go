@@ -1,8 +1,12 @@
 package sale
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +60,7 @@ func TestWhatCanComeBack(t *testing.T) {
 	const one, two = `"expiresOn":"2099-12-31"|"สมมติ-1"`, `"expiresOn":null|null`
 	last := line(3, 1, `"line_not_in_stock"`, 970, 0)
 	is := s.returnsOf(t, 1)
-	equal(t, "BIL-03/S1 BIL-03/S2 BIL-03/S3 BIL-03/S4 nothing came back", body(is), fmt.Sprintf(`{"leftSatang":5900,"lines":[%s,%s,%s],"paidSatang":%d,"returns":[],"why":null}`,
+	equal(t, "BIL-03/S1 BIL-03/S2 BIL-03/S3 BIL-03/S4 nothing came back", body(is), fmt.Sprintf(`{"cashStepSatang":25,"leftSatang":5900,"lines":[%s,%s,%s],"paidSatang":%d,"returns":[],"why":null}`,
 		line(1, 6, "null", 5900, 0, lot(1, one, false, 2, 0), lot(2, two, false, 4, 0)), line(2, 5, `"goods_not_received"`, 4930, 5), last, paid))
 
 	s.run(t, cameBack(1, 983, "(1, 1, 1, 'sellable', 983)")) // 5900 ÷ 6 is 983.33
@@ -158,6 +162,43 @@ func TestEveryOrderComesToWhatWasPaid(t *testing.T) {
 		}
 		if last := refunded[states[len(states)-1]]; last != is.paid {
 			t.Errorf("BIL-03/S5 %s: %d in all, paid %d", name, last, is.paid)
+		}
+	}
+}
+
+func TestCashThatComesBackAsOnTheScreen(t *testing.T) {
+	text, err := os.ReadFile("../../../test/cases/return-cash.json")
+	var file struct {
+		About []string
+		Cases []struct {
+			Name       string
+			Paid, Step int64
+			Lines      [][2]int32
+			Returns    []struct {
+				Line, Qty           int32
+				Other, Amount, Cash int64
+			}
+		}
+	}
+	in := json.NewDecoder(bytes.NewReader(text))
+	in.DisallowUnknownFields()
+	if err := errors.Join(err, in.Decode(&file)); err != nil || len(file.Cases) == 0 {
+		t.Fatal("BIL-03/S57 no cases ", err)
+	}
+	for _, c := range file.Cases {
+		b := returnable{paid: c.Paid, step: c.Step}
+		for _, l := range c.Lines {
+			b.lines = append(b.lines, returnableLine{net: int64(l[0]), qty: l[1]})
+		}
+		for i, r := range c.Returns {
+			satang, _ := b.comesTo([]part{{line: int(r.Line) - 1, qty: r.Qty}})
+			up := b.cashUp(satang-r.Other, satang)
+			equal(t, fmt.Sprintf("BIL-03/S57 BIL-03/S58 BIL-03/S59 %s, return %d", c.Name, i+1), fmt.Sprint(satang, satang-r.Other+up), fmt.Sprint(r.Amount, r.Cash))
+			b.refunded += satang + up
+			b.lines[r.Line-1].back += r.Qty
+		}
+		if len(c.Returns) > 1 {
+			equal(t, "BIL-03/S58 in all, "+c.Name, fmt.Sprint(b.refunded), fmt.Sprint(c.Paid))
 		}
 	}
 }
