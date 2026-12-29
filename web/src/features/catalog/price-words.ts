@@ -34,8 +34,8 @@ export function priceKnown(of?: ProductPrices): PriceKnown {
 /** When the first price that priceKnown would count begins. Null: none is to come. */
 export const priceStart = (of?: ProductPrices) =>
   of?.units?.flatMap(({ later }) => later).filter((each) => each.priceSatang !== null && each.priceType === 'retail' && isUsedBy(of)(each)).map(({ startsAt }) => startsAt).toSorted((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null
-/** What the list says of it. Undefined: it says nothing. */
-export const priceInList = (state?: RetailState): PriceKnown | undefined => state && (state.hasPrice ? 'some' : 'none')
+/** What came with the product. Not every way to a product brings it. */
+export const priceInList = (state?: RetailState): PriceKnown => (!state ? 'unknown' : state.hasPrice ? 'some' : 'none')
 
 /** Every unit is counted in it. */
 export const baseOf = (units: UnitPrices[]) => units.find(({ isBase }) => isBase)?.name ?? UNKNOWN

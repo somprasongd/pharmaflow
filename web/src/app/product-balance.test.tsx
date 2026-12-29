@@ -56,6 +56,7 @@ test('STK-05/S39 STK-05/S41 every part that there is stands by itself, never rec
   expect(button('ดูทุก Lot ของสินค้านี้')).toBeUndefined()
 })
 
+const focused = () => document.activeElement?.closest('[role=status]')?.textContent
 test('STK-05/S40 the list is there before the balances, and without them it still works', async () => {
   const gate = new EventTarget()
   wait = new Promise((done) => { gate.addEventListener('open', () => done()) })
@@ -67,11 +68,13 @@ test('STK-05/S40 the list is there before the balances, and without them it stil
   await settle()
   expect(lines().map((each) => [each.includes('ยอดยังไม่ทราบ'), /มี \d|ไม่เหลือ|ไม่เคยรับ/.test(each)])).toEqual([[true, false], [true, false], [true, false]])
   await push('Made-up 1')
-  expect(details()).toContain('ยอดยังไม่ทราบ')
+  wait = new Promise((done) => { setTimeout(done, 20) })
+  await push('โหลดยอดใหม่') // the one in the details, and again without an answer
+  expect([details().includes('ยอดยังไม่ทราบ'), focused()]).toEqual([true, ''])
   await push('ปิด')
   balances = there
   await push('โหลดยอดใหม่')
-  expect([lines()[0]?.includes('มี 1,200 ชิ้น'), find('main').textContent.includes('ยังไม่ทราบ')]).toEqual([true, false])
+  expect([lines()[0]?.includes('มี 1,200 ชิ้น'), find('main').textContent.includes('ยังไม่ทราบ'), focused()]).toEqual([true, false, 'โหลดยอดแล้ว'])
   // What was loaded before is old when the next answer does not come.
   balances = undefined
   await push('Made-up 1')
@@ -119,5 +122,5 @@ test('PRD-01/S133 PRD-01/S134 the filter stands in the address, the button goes 
   await choose(find<HTMLInputElement>('input[inputmode=decimal]'), '5')
   await push('บันทึกราคา')
   await push('ปิด')
-  expect(lines()).toEqual([])
+  expect([lines(), document.activeElement?.textContent]).toEqual([[], 'แสดง 0 รายการ ครบแล้ว'])
 })

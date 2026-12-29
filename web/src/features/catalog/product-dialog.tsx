@@ -99,9 +99,8 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   /** No answer came to a price that was sent. */
   const [isPriceUnsure, setPriceUnsure] = useState(false)
   const canPrice = mayPrice && problemOf(prices.error).code !== 'forbidden'
-  const inList = priceInList(listed.price)
   // What was loaded before something went wrong may be old, and so may the list.
-  const price = canPrice ? priceKnown(prices.error || isPriceUnsure ? undefined : prices.data) : inList && (isCurrent ? inList : 'unknown')
+  const price = canPrice ? priceKnown(prices.error || isPriceUnsure ? undefined : prices.data) : isCurrent ? priceInList(listed.price) : 'unknown'
   const priceFrom = canPrice ? priceStart(prices.data) : listed.price?.startsAt
   const hasPriced = useRef(false)
   const whole = useRef<HTMLDivElement>(null)
@@ -257,7 +256,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   const mustSeePicture = !!product?.pictureToCheck && !isBusy && !isLooking
   const steps = ({ shop: here, units }: ProductSeen): NextStep[] => [
     { name: 'เปิดขายในสาขานี้', isDone: !!here, act: ['เปิดขาย', () => ask({ form: 'shop' })] },
-    { name: 'ราคาขาย', isDone: price && price !== 'unknown' ? price === 'some' : undefined, act: canPrice ? ['ไปตั้งราคา', toPrice] : 'ให้คนที่มีสิทธิ์แก้ราคาขายตั้ง' },
+    { name: 'ราคาขาย', isDone: price === 'unknown' ? undefined : price === 'some', act: canPrice ? ['ไปตั้งราคา', toPrice] : 'ให้คนที่มีสิทธิ์แก้ราคาขายตั้ง' },
     { name: 'บาร์โค้ด', isOptional: true, isDone: units && units.some(({ barcodes }) => barcodes.some(({ confirmedAt }) => confirmedAt)), act: ['ไปยิงบาร์โค้ด', () => goTo('[aria-label^="ยิงบาร์โค้ด"]')] },
     ...(onReceive === null ? [] : [{ name: 'รับของเข้าสต็อก', isDone: false, act: onReceive ? ['ไปหน้ารับเข้า', onReceive] : 'ให้คนที่มีสิทธิ์รับเข้าทำ' } satisfies NextStep]),
   ]
@@ -323,7 +322,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
 const isUnitAsk = <What extends Ask>(what: What): what is Extract<What, UnitAsk> => what.form !== 'shop' && what.form !== 'suspend' && what.form !== 'confirm'
 
 /** missing: why something is not here that the list does not say. That is not the same as unknown. */
-function Facts({ price, priceFrom, onPrice, stock, row, isCurrent, isOld, loading, product, picture, missing, children }: { price?: PriceKnown; priceFrom?: string | null; /** To where the price is set. */ onPrice?: () => void; stock?: ReactNode; row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: ProductSeen; picture: ReactNode; missing: string; /** The units, when they are known. */ children?: ReactNode }) {
+function Facts({ price, priceFrom, onPrice, stock, row, isCurrent, isOld, loading, product, picture, missing, children }: { price: PriceKnown; priceFrom?: string | null; /** To where the price is set. */ onPrice?: () => void; stock?: ReactNode; row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: ProductSeen; picture: ReactNode; missing: string; /** The units, when they are known. */ children?: ReactNode }) {
   const { details, shop, checkedAt, checkedBy, needsPharmacist, conditionText } = product ?? {}
   const now = details ?? row
   const only = (value?: string | null) => (product ? value || UNKNOWN : missing)

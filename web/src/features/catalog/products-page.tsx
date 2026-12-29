@@ -44,8 +44,8 @@ type ProductsPageProps = {
 /** among: the ids of the page of the list that the product is on, to ask for all of them at once. */
 export type ProductStock = {
   inRow: (product: ProductToSell, among: number[]) => ReactNode
-  /** typed: what stands in the search now, to come back to. */
-  inDetails: (product: ProductToSell, among: number[], typed: string) => ReactNode
+  /** typed: what stands in the search now, to come back to. Without it there is no way to the lots: something else would be lost. */
+  inDetails: (product: ProductToSell, among: number[], typed?: string) => ReactNode
   problem: (pages: number[][]) => ReactNode
 }
 
@@ -93,7 +93,10 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, o
 
   function show(row?: ProductToSell, toPrice = false) {
     // From another product: where the first one was opened.
-    if (!open) opener.current = document.activeElement
+    if (!open) {
+      opener.current = document.activeElement
+      keepFocus() // with a price the row or its button may go from the list
+    }
     setAdded(undefined)
     setAtPrice(toPrice)
     setOpen(row)
@@ -130,7 +133,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, o
       {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={stock ? withStock : columns} rows={rows.map((row) => ({ ...row, stock: stock?.inRow(row, among(row.id)), onPrice: mayPrice ? () => show(row, true) : undefined }))} rowKey={({ id }) => `${id}`} onSelect={(key) => show(rows.find(({ id }) => `${id}` === key))} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
-      {isAdding && <CentralItems onReceive={onReceive} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} onClose={() => setIsAdding(false)} onAdded={(id, details, asConfirmed) => {
+      {isAdding && <CentralItems stock={stock && ((product) => stock.inDetails(product, [product.id]))} onReceive={onReceive} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} onClose={() => setIsAdding(false)} onAdded={(id, details, asConfirmed) => {
         setIsAdding(false)
         setAdded({ text: typedWords, asConfirmed })
         setAtPrice(false)

@@ -4,7 +4,7 @@ import { formatDateTime } from '@/ui/dates'
 import type { PriceKnown } from './price-words'
 import { whyNot, type Reason } from './words'
 
-type SellStatusProps = { product: Pick<ProductToSell, 'canSell' | 'cannotSellBecause'>; /** A pharmacist confirmed it as it is now. */ isChecked: boolean; /** Not there: this place does not ask, and says nothing of it. */ price?: PriceKnown; /** When there is none: when the first begins that was set for later. */ priceFrom?: string | null; className?: string }
+type SellStatusProps = { product: Pick<ProductToSell, 'canSell' | 'cannotSellBecause'>; /** A pharmacist confirmed it as it is now. */ isChecked: boolean; price: PriceKnown; /** When there is none: when the first begins that was set for later. */ priceFrom?: string | null; className?: string }
 
 /** Whether this shop can sell it now, and every reason why not. Apart from that: whether a pharmacist checked it, which alone stops nothing. A broken line is for what nobody knows. */
 export function SellStatus({ product, isChecked, price, priceFrom, className = '' }: SellStatusProps) {

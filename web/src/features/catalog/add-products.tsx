@@ -6,7 +6,7 @@ import { ProductDialog, type Done } from './product-dialog'
 import type { ProductSeen } from './queries'
 import { searchFor } from './words'
 
-type AddProductsProps = Pick<CentralItemsProps, 'mayEdit' | 'mayClassify' | 'mayPrice'> & {
+type AddProductsProps = Pick<CentralItemsProps, 'mayEdit' | 'mayClassify' | 'mayPrice' | 'stock'> & {
   /** What somebody searched for before. */
   q?: string
   /** What somebody scanned, and no product has. Nothing binds it but a scan in the page of the product. */
@@ -25,7 +25,7 @@ type AddProductsProps = Pick<CentralItemsProps, 'mayEdit' | 'mayClassify' | 'may
 }
 
 /** Adds products from another page, which gets to know which ones. */
-export function AddProducts({ q, code, product, onAdded, onClose, focusAfter, ...rights }: AddProductsProps) {
+export function AddProducts({ q, code, product, onAdded, onClose, focusAfter, stock, ...rights }: AddProductsProps) {
   const [open, setOpen] = useState<{ row: ProductToSell; done?: Done } | undefined>(product && { row: product })
   const added = useRef(new Map<number, AddedProduct>())
   const isUnsure = useRef(false)
@@ -48,9 +48,9 @@ export function AddProducts({ q, code, product, onAdded, onClose, focusAfter, ..
   }
   const close = () => onClose([...added.current.values()], isUnsure.current, [...maybe.current.values()], leftOut.current.size > 0)
 
-  if (open) return <ProductDialog key={open.row.id} row={open.row} isNew={!!open.done} begunWith={open.done} isCurrent={false} {...rights} onReceive={null} focusAfter={focusAfter} onOpen={(row, now) => { seen(open.row.id, now); setOpen({ row }) }} onClose={(now) => { seen(open.row.id, now); close() }} />
+  if (open) return <ProductDialog key={open.row.id} row={open.row} stock={stock?.(open.row)} isNew={!!open.done} begunWith={open.done} isCurrent={false} {...rights} onReceive={null} focusAfter={focusAfter} onOpen={(row, now) => { seen(open.row.id, now); setOpen({ row }) }} onClose={(now) => { seen(open.row.id, now); close() }} />
   return (
-    <CentralItems {...rights} onReceive={null} start={q} code={code} focusAfter={focusAfter} onProducts={add} onSeen={seen} onMaybe={(key, sent) => { if (sent) maybe.current.set(key, { name: nameOf(sent), q: searchFor(sent.tradeName) }); else maybe.current.delete(key) }} onLeftOut={(ids, isLeftOut) => { for (const id of ids) if (isLeftOut) leftOut.current.add(id); else leftOut.current.delete(id) }} onClose={close} onAdded={(id, details, asConfirmed) => {
+    <CentralItems {...rights} stock={stock} onReceive={null} start={q} code={code} focusAfter={focusAfter} onProducts={add} onSeen={seen} onMaybe={(key, sent) => { if (sent) maybe.current.set(key, { name: nameOf(sent), q: searchFor(sent.tradeName) }); else maybe.current.delete(key) }} onLeftOut={(ids, isLeftOut) => { for (const id of ids) if (isLeftOut) leftOut.current.add(id); else leftOut.current.delete(id) }} onClose={close} onAdded={(id, details, asConfirmed) => {
       add([{ id, name: nameOf(details), isSoldHere: false, isChecked: asConfirmed ? undefined : false }])
       setOpen({ row: justTyped(id, details), done: { text: [typedWords, code && notBound(code)].filter(Boolean).join(' · '), asConfirmed } })
     }} />

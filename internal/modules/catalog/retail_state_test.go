@@ -94,7 +94,7 @@ func TestProductsWithoutPrice(t *testing.T) {
 	inShop(t, s, branch, e)
 	check("PRD-01/S131 the price of another shop", branch, e, "false")
 	if got := found(t, s, stranger, catalogapi.ListProductsParams{NoPrice: new(true)}); got != "" {
-		t.Errorf("PRD-01/S135 another group: %s", got)
+		t.Errorf("PRD-01/S13 another group: %s", got)
 	}
 }
 

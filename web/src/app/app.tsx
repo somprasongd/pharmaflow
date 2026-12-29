@@ -66,12 +66,12 @@ export function App(props: AppProps) {
 }
 
 /** What the page that receives goods opens to add a product. */
-const adderFor = (rights: ReadonlySet<Right>): Adder => (asked) => <AddProducts {...asked} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} mayPrice={rights.has('edit-prices')} />
+const adderFor = (rights: ReadonlySet<Right>): Adder => (asked) => <AddProducts {...asked} stock={(product) => stockOf().inDetails(product, [product.id])} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} mayPrice={rights.has('edit-prices')} />
 
 /** How many there are, in the list of products and in the details. */
 const stockOf = (toLots?: (product: ProductToSell, typed: string) => void): ProductStock => ({
   inRow: (product, among) => <BalanceInRow product={product} among={among} />,
-  inDetails: (product, among, typed) => <BalanceInDetails product={product} among={among} onLots={toLots && (() => toLots(product, typed))} />,
+  inDetails: (product, among, typed) => <BalanceInDetails product={product} among={among} onLots={toLots && typed !== undefined ? () => toLots(product, typed) : undefined} />,
   problem: (pages) => <BalancesProblem pages={pages} />,
 })
 

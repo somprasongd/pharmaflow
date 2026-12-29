@@ -32,7 +32,7 @@ function made(id: number, rest: Partial<Product> = {}, details: Partial<ProductD
   }
 }
 const rowOf = ({ id, details: { tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit }, shop, canSell, cannotSellBecause, checkedAt }: Product) =>
-  ({ id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause, isChecked: checkedAt !== null })
+  ({ id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause, isChecked: checkedAt !== null, price: { hasPrice: true, startsAt: null } })
 
 function answer(url: URL, body?: Record<string, unknown>): Reply {
   const [, id, what] = /^\/api\/products\/(\d+)\/?(\w*)$/.exec(url.pathname) ?? []
