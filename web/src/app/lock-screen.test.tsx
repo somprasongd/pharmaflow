@@ -14,6 +14,7 @@ import { choose as fill, click, find, mount, pass, press, scan, settled, until }
 import { lastUse } from './between-tabs'
 import { navigate } from './location'
 import { Program } from './program'
+import css from './styles.css?raw'
 
 // The whole program and its own stores, with a server that is made up, as is everybody in it.
 const [till, code, day] = [{ shopId: 1, deviceId: 1 }, codeOf(1), 86_400_000]
@@ -765,6 +766,97 @@ test('SYS-04/S36 the key to go on duty says what to do while something else is o
   await see('ปิดหน้าต่างที่เปิดอยู่ก่อน แล้วกดอีกครั้ง')
   expect(panel()).not.toContain('ใส่ PIN')
 })
+const isToldOver = () => [...document.querySelectorAll('[role=dialog]')].at(-1)!.textContent.includes('ยังเปิดหน้าต่างลงเวรไม่ได้')
+test.each<[string, opens: () => Promise<unknown>, back: () => Promise<unknown>]>([
+  ['the page to pay on', () => press('F4'), () => press('Escape')],
+  ['a price', () => click(find('[data-does=price]')), () => push('กลับไปหน้าต่างเดิม')],
+])('SYS-04/S46 a PIN typed after the key to go on duty goes nowhere in %s, and then all is as it was', async (_, opens, back) => {
+  await withPharmacist()
+  await scan(code)
+  await opens()
+  await pass(750)
+  const field = find<HTMLInputElement>('[role=dialog] input')
+  await act(async () => { field.focus() })
+  // Somebody is about to add to it.
+  await fill(field, '5')
+  await act(async () => { field.setSelectionRange(1, 1) })
+  const before = field.value
+  // At once, before the dialog takes the focus itself, and the key once more.
+  for (const [i, key] of ['w', ...pin, 'Enter', 'w'].entries()) await press(key, { after: i ? 60 : 300, ...(key === 'w' && { alt: true, code: 'KeyW' }) })
+  expect([isToldOver(), document.querySelectorAll('[role=dialog]').length, field.value, await sold()]).toEqual([true, 2, before, []])
+  await back()
+  await pass(50)
+  expect([isToldOver(), document.querySelectorAll('[role=dialog]').length, document.activeElement === field, field.value, field.selectionStart, field.selectionEnd]).toEqual([false, 1, true, before, 1, 1])
+})
+test('SYS-04/S46 over a sale that is done, Enter begins a new bill after it', async () => {
+  await withPharmacist()
+  await scan(code)
+  for (const key of ['F4', 'Enter']) await press(key)
+  await see('เริ่มบิลใหม่')
+  const at = document.activeElement
+  await pass(750)
+  await altW()
+  expect(isToldOver()).toBe(true)
+  await press('Escape')
+  await pass(50)
+  expect([isToldOver(), document.activeElement === at]).toEqual([false, true])
+  await press('Enter')
+  await shows(() => expect([panel(), text().includes('ยิง Barcode หรือพิมพ์ชื่อสินค้าได้เลย')]).toEqual(['', true]))
+})
+test('SYS-04/S46 over the menu it says why too', async () => {
+  await withPharmacist()
+  await push('เปิด Menu')
+  await altW()
+  expect(isToldOver()).toBe(true)
+  await push('กลับไปหน้าต่างเดิม')
+  await pass(50)
+  expect([isToldOver(), document.querySelectorAll('[role=dialog]').length]).toEqual([false, 1])
+})
+test('SYS-04/S46 the PIN is not for the pad of another person either', async () => {
+  await withPharmacist()
+  await scan(codeOf(10))
+  await looks()
+  await push(given)
+  await pass(750)
+  await altW()
+  await enter()
+  expect([isToldOver(), await duties()]).toEqual([true, []])
+  await press('Escape')
+  await pass(50)
+  expect(find('[role=dialog] [role=img]').getAttribute('aria-label')).toBe('ใส่แล้ว 0 หลัก')
+})
+test('SYS-04/S46 SYS-04/S47 over the keys it says why too, but not while a key is set', async () => {
+  await withPharmacist()
+  await scan(code)
+  await press('k', { alt: true, code: 'KeyK' })
+  await altW()
+  expect(isToldOver()).toBe(true)
+  await push('กลับไปหน้าต่างเดิม')
+  await pass(50)
+  const its = [...document.querySelectorAll<HTMLElement>('[role=dialog] button')].find((b) => b.getAttribute('aria-label')?.startsWith('พักบิล'))!
+  await act(async () => { its.focus() })
+  await click(its)
+  await altW()
+  expect([isToldOver(), panel().includes('ยังไม่ได้เปลี่ยน: Alt+W ใช้กับ')]).toEqual([false, true])
+})
+const onPage = () => [...document.body.children].filter((its) => getComputedStyle(its).display !== 'none').map((its) => its.className)
+test('SYS-04/S44 SYS-04/S45 on A4 paper there is the sign and nothing of the screen, in the light scheme', async () => {
+  const style = document.head.appendChild(document.createElement('style'))
+  const { device } = (window as unknown as { happyDOM: { settings: { device: { mediaType: string } } } }).happyDOM.settings
+  onTestFinished(() => { style.remove(); device.mediaType = 'screen' })
+  /** The rules once more: happy-dom keeps what it made of them for the other kind. */
+  const onto = (type: string) => { device.mediaType = type; style.textContent = css.slice(css.indexOf('@page paper')) }
+  await withPharmacist()
+  await altW()
+  await see('พิมพ์ป้าย')
+  onto('screen')
+  expect(onPage()).not.toContain('paper')
+  onto('print')
+  expect(onPage()).toEqual(['paper'])
+  // happy-dom reads no Canvas or CanvasText, which are dark on light in this scheme.
+  expect(getComputedStyle(find('.paper')).colorScheme).toBe('light')
+  expect(style.textContent).toMatch(/^@page paper \{\s+size: A4;/)
+})
 test('SYS-04/S37 whoever leaves is asked once and for no PIN, and the bill stays', async () => {
   await withPharmacist()
   await scan(code)
@@ -776,6 +868,10 @@ test('SYS-04/S37 whoever leaves is asked once and for no PIN, and the bill stays
   await pass(750)
   expect([panel().includes('PIN'), (await duties()).length]).toEqual([false, 1])
   await push(`ให้ ${names[2]!} ออกเวร`)
+  // Nobody is left, so it stays open to say so (S41). One press ends that.
+  await see('ให้ปิดชั้นยาและติดป้าย')
+  await pass(750)
+  await push('กลับไปขายต่อ')
   await shows(() => expect([bar(), panel(), cart()]).toEqual([only, '', '45.00']))
   expect(await duties()).toEqual([])
   await heardDuty('duty', 'off_duty')
