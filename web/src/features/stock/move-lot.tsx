@@ -68,7 +68,7 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
     if (isLost) return setRefused(undefined)
     if (isSure(problem.code)) setIsUnsure(false)
     if (problem.code === 'request_reused') sent.current = undefined
-    const { available: now } = answer?.data as Partial<LotMoveConflict>
+    const now = (answer?.data as Partial<LotMoveConflict> | undefined)?.available
     if (now !== undefined) setLeft(now)
     setRefused(now === undefined ? problem.message : `ตอนนี้มีแค่ ${n(now)} อาจมีคนย้ายหรือขายไปก่อน`)
     const under = (field: string) => problem.fields?.find((each) => each.field === field)?.message

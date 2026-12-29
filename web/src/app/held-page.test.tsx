@@ -19,6 +19,8 @@ const move = (id: number, rest: Partial<LotMove> = {}): LotMove => ({ id, at: '2
 const back = (id: number, condition?: string): LotMove => move(id, { from: null, document: `sale.sale_return_line:${id}`, reason: 'ลูกค้าคืน', ...(condition && { customerReturn: { billId: 41, billNo: 'A-000041', no: 'CN-1', condition } }) })
 const held: HeldLot = { id: 7, productId: 1, tradeName: 'Made-up A', strengthText: '1 สมมติ', baseUnit: 'เม็ด', storagePlace: null, lotNo: 'MADE-UP 1', expiresOn: '2099-12-31', isExpired: false, quarantined: 1200, toDestroy: 3, moves: [move(9)], hasMoreMoves: false }
 const expiring = { id: 7, tradeName: 'Made-up A', strengthText: null, baseUnit: 'เม็ด', storagePlace: null, lotNo: 'MADE-UP 1', expiresOn: '2026-12-31', isExpired: false, daysLeft: 3, sellable: 10, quarantined: 0, toDestroy: 0 }
+/** Without a body: the server is busy. */
+const of = (body: unknown, status = body ? 200 : 503) => new Response(JSON.stringify(body ?? { code: 'busy', message: 'ไม่ว่าง' }), { status })
 
 beforeEach(() => {
   lots = { '': { lots: [held] } }
@@ -27,7 +29,6 @@ beforeEach(() => {
   replies = []
   sent = []
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
-    const of = (body: unknown, status = body ? 200 : 503) => new Response(JSON.stringify(body ?? { code: 'busy', message: 'ไม่ว่าง' }), { status })
     if (init.method === 'POST') {
       sent.push({ path, key: new Headers(init.headers).get('Idempotency-Key')!, body: JSON.parse(init.body as string) })
       const reply = replies.shift() ?? 'no answer'
