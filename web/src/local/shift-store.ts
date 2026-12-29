@@ -4,8 +4,9 @@ import { isTime } from './clock'
 import { isOfOther, isSameHere, originOf, originTables, type Here } from './origin'
 import { formKey, type SetInfo, type Till } from './sale-data'
 import { isSame, type TillRow } from './sale-store'
-import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
-import { addRow, floatOf, isApart, join, netOf, openOf, rowFrom, rowsOf, shiftsOf, unreadOf, type HereNow, type ShiftRow, type What } from './shift'
+import { isAnswered, keepNumber, nextPlace, seriesTables } from './series-store'
+import { addRow, floatOf, isApart, isUnknown, join, netOf, openOf, rowFrom, rowsOf, shiftsOf, unreadOf, type HereNow, type ShiftRow, type What } from './shift'
+import type { Dexie } from 'dexie'
 import type { Failed, openStore, Store } from './store'
 
 // The shift of this device: whether one is open, its cash, and what is to be sent of it (test/scenarios/PAY-03.md, from S41 on). A bill opens
@@ -19,8 +20,9 @@ export type ShiftSeen = { is: 'open'; shift: Shift } | { is: 'none' | 'left_out'
 interface Moved { id: string; kind: 'cash_in' | 'cash_out'; amountSatang: number; reason: string | null; staffId: number; at: number }
 /** isCounted: the float comes of a count. isShort: some of moved cannot be read. expectedSatang: how much there should be. Null: not known, as the float is not (no_float), or as something of the shift is gone (gap).
  *  netSatang: the same without the float. mark: see netOf. unsent: how much of what happened to the shifts of this device the server does not have.
+ *  unknownReturns: how many returns of this device the server did not answer yet, of any shift. Their cash is not in the sums.
  *  Whoever may not see that gets none of these sums, nor a float that comes of a count: with what they counted it says the same. */
-export interface ShiftView { seen: ShiftSeen; isCounted: boolean; moved: Moved[]; isShort: boolean; mark: string; unsent: number; netSatang?: number | null; expectedSatang?: number | null; because?: 'no_float' | 'gap' }
+export interface ShiftView { seen: ShiftSeen; isCounted: boolean; moved: Moved[]; isShort: boolean; mark: string; unsent: number; unknownReturns: number; netSatang?: number | null; expectedSatang?: number | null; because?: 'no_float' | 'gap' }
 /** not_open: also when another tab closed it since, or when nobody can read whether it is. changed: there is more in the shift than whoever closes it saw. */
 type Because = 'is_open' | 'not_open' | 'changed' | 'other_till' | 'number_unknown' | 'wrong'
 /** expectedSatang: only of a count, and for whoever may see it: how much there should have been. Null: not known. */
@@ -39,7 +41,10 @@ function reasonIn(text: string) {
   try { const its: unknown = JSON.parse(text); return isObject(its) && typeof its.reason === 'string' ? its.reason : null } catch { return null }
 }
 /** What goes to the server that is there now, also what is damaged here: its text may not be. */
-const goingOf = ({ rows, damaged }: { rows: ShiftRow[]; damaged: ShiftRow[] }, here: HereNow | null) => (here ? [...rows, ...damaged.filter((r) => isSame(r, here) && typeof r.text === 'string')].filter((r) => r.sentTo !== here.epoch) : [])
+const goingOf = ({ rows, damaged }: { rows: ShiftRow[]; damaged: ShiftRow[] }, here: HereNow | null) => (here ? [...rows, ...damaged.filter((r) => isSame(r, here) && typeof r.text === 'string')].filter((r) => r.text && r.sentTo !== here.epoch) : [])
+/** In a transaction with sale and server. Null: nobody knows whose browser this is now. Not async, as in origin.ts. */
+export const hereNow = (db: Dexie) => Promise.all([db.table<TillRow, string>('sale').get('till'), db.table<SetInfo, string>('sale').get(formKey), originOf(originTables(db))]).then(([till, info, from]): HereNow | null =>
+  (!till || !info || !from || from.isOut ? null : { shopId: till.shopId, deviceId: till.deviceId, installation: from.installation, deviceAddedAt: from.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }))
 const isMoved = (kind: ShiftRow['kind']) => kind === 'cash_in' || kind === 'cash_out'
 const sumOf = (float: number | null, net: number | null) => (float === null || net === null ? null : float + net)
 
@@ -50,15 +55,13 @@ export function shiftStore({ db, inOne, watch }: Store) {
   const [sale, bills] = [db.table<TillRow, string>('sale'), db.table<KeptBill, string>('bills')]
   const all = [sale, bills, shifts, origin.server, numbers.held, numbers.numbers, db.table('events')]
 
-  /** Null: nobody knows whose browser this is now. Not async, as in origin.ts. */
-  const whose = () => Promise.all([sale.get('till'), db.table<SetInfo, string>('sale').get(formKey), originOf(origin)]).then(([till, info, from]): HereNow | null =>
-    (!till || !info || !from || from.isOut ? null : { shopId: till.shopId, deviceId: till.deviceId, installation: from.installation, deviceAddedAt: from.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }))
+  const whose = () => hereNow(db)
 
-  async function look(): Promise<{ seen: ShiftSeen; rows: ShiftRow[]; damaged: ShiftRow[]; open: ShiftRow | null; unsent: number }> {
+  async function look(): Promise<{ seen: ShiftSeen; rows: ShiftRow[]; damaged: ShiftRow[]; open: ShiftRow | null; unsent: number; unknownReturns: number }> {
     const here = await whose()
     const { rows, damaged } = here ? await rowsOf(db, here) : { rows: [], damaged: [] }
     const open = openOf(rows)
-    const as = (seen: ShiftSeen) => ({ seen, rows, damaged, open, unsent: goingOf({ rows, damaged }, here).length })
+    const as = (seen: ShiftSeen) => ({ seen, rows, damaged, open, unsent: goingOf({ rows, damaged }, here).length, unknownReturns: [...rows, ...damaged].filter(isUnknown).length })
     if (!here) return as({ is: 'none' })
     if (unreadOf(rows, damaged).length) return as({ is: 'unread' })
     if (open) return as({ is: 'open', shift: { id: open.shiftId, openedAt: open.at, staffId: open.staffId, isByProgram: open.isByProgram === true, floatSatang: floatOf(rows, open) } })
@@ -71,12 +74,12 @@ export function shiftStore({ db, inOne, watch }: Store) {
     now: () => inOne('r', all, () => look().then(({ seen }) => seen)),
     /** For the dialog of the shift. seesExpected: whoever looks may see how much there should be (docs/design/03, section 3). */
     view: (seesExpected: boolean) => inOne('r', all, async (): Promise<ShiftView> => {
-      const { seen, rows, damaged, open, unsent } = await look()
-      if (seen.is !== 'open' || !open) return { seen, isCounted: false, moved: [], isShort: false, mark: '', unsent }
+      const { seen, rows, damaged, open, ...waits } = await look()
+      if (seen.is !== 'open' || !open) return { seen, isCounted: false, moved: [], isShort: false, mark: '', ...waits }
       const { satang: net, mark } = await netOf(db, rows, open)
       const [{ floatSatang }, given] = [seen.shift, open.amountSatang]
       const its = {
-        mark, unsent, isCounted: given === null && floatSatang !== null, isShort: damaged.some((r) => isMoved(r.kind) && r.shiftId === open.shiftId),
+        mark, ...waits, isCounted: given === null && floatSatang !== null, isShort: damaged.some((r) => isMoved(r.kind) && r.shiftId === open.shiftId),
         moved: rows.flatMap(({ id, shiftId, kind, amountSatang, text, staffId, at }) => ((kind === 'cash_in' || kind === 'cash_out') && shiftId === open.shiftId ? [{ id, kind, amountSatang: amountSatang!, reason: reasonIn(text), staffId, at }] : [])),
       }
       if (!seesExpected) return { ...its, seen: { is: 'open', shift: { ...seen.shift, floatSatang: given } } }
@@ -108,11 +111,12 @@ export function shiftStore({ db, inOne, watch }: Store) {
         if ((mark !== undefined && mark !== now) || (seesExpected && (what.shownExpectedSatang !== expected || what.shownCashSatang !== net))) return refused('changed')
         if (seesExpected && expected !== null && expected !== what.amountSatang && !what.reason?.trim()) return refused('wrong')
       }
-      const last = await lastNumberOf(numbers, here)
-      if (!last) return refused('number_unknown')
-      const next = { series: last.series, seq: last.seq + 1 }
-      if (await isGiven(db, here, next)) { await dropSeries(numbers, here); return refused('number_unknown') }
-      const row = rowFrom(here, next, { ...by, id, ...(open && what.kind !== 'open' && { shiftId: open.shiftId }) }, what)
+      const place = await nextPlace(db, numbers, here)
+      if (!place) return refused('number_unknown')
+      const { last, next } = place
+      // The float is what was counted without the cash of the shift so far, and the cash of these is still in the drawer. So the server has to know which they are (PAY-03/S150).
+      const waiting = what.kind === 'count' && float === null ? rows.filter((r) => isUnknown(r) && r.shiftId === shiftId).map((r) => r.id) : []
+      const row = rowFrom(here, next, { ...by, id, ...(open && what.kind !== 'open' && { shiftId: open.shiftId }) }, what.kind === 'count' && waiting.length ? { ...what, unknownReturns: waiting } : what)
       if (!row) return refused('wrong')
       if (what.kind === 'count' && float === null) row.floatSatang = net === null ? null : what.amountSatang - net
       await addRow(db, rows, row, ...(isAnew ? [damaged.map((r) => r.id)] : []))
@@ -126,7 +130,7 @@ export function shiftStore({ db, inOne, watch }: Store) {
     /** How many no server is known to have, of any till, also once somebody has to sign in. left: those of another installation, which this one never takes, until somebody was told. Should the other one come back, they count again. */
     unsent: () => inOne('r', [shifts, origin.server], async () => {
       const from = await originOf(origin)
-      const waiting = await shifts.filter((r) => typeof r.sentTo !== 'string' || (!!from?.epoch && isSameHere(r, from as Here) && r.sentTo !== from.epoch)).toArray()
+      const waiting = await shifts.filter((r) => typeof r.sentTo !== 'string' || (!!r.text && !!from?.epoch && isSameHere(r, from as Here) && r.sentTo !== from.epoch)).toArray()
       const left = waiting.filter((r) => isOfOther(r, from))
       const seen = left.filter((r) => r.isLeft).length
       return { all: waiting.length - seen, left: left.length - seen }

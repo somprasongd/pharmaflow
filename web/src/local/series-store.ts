@@ -61,6 +61,16 @@ export const isGiven = (db: Dexie, till: Till, { series, seq }: Place) => Promis
   ...['bills', 'events'].map((its) => db.table(its).where('[shopId+deviceId+series+seq]').between([till.shopId, till.deviceId, series, seq], [till.shopId, till.deviceId, series, Infinity]).count()),
 ]).then((all) => all.some(Boolean))
 
+/** In a transaction. The last number of the series that this device uses, and the place after it. Null: nobody can tell which that is, and then it asks for another series. */
+export async function nextPlace(db: Dexie, tables: Tables, till: Till) {
+  const last = await lastNumberOf(tables, till)
+  if (!last) return null
+  const next = { series: last.series, seq: last.seq + 1 }
+  if (!(await isGiven(db, till, next))) return { last, next }
+  await dropSeries(tables, till)
+  return null
+}
+
 /** A bill has its number twice. One from before there were series was of the first, so when no number of it can be read it may be any of that. */
 function mayBeOf({ series: its, no, content }: KeptBill, series: string) {
   const read = [no, isObject(content) ? content.no : null].flatMap((each) => readNumber(each)?.series ?? [])

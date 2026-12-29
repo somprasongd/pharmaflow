@@ -437,9 +437,9 @@ func (q *Queries) AddSeries(ctx context.Context, arg AddSeriesParams) error {
 }
 
 const addShiftEvent = `-- name: AddShiftEvent :exec
-insert into sale.shift_event (content, why, event_id, shift_id, series, device_seq, kind, happened_at, staff_id, is_by_program, amount, removed, reason, pieces, shown_expected, shown_cash, checks)
+insert into sale.shift_event (content, why, event_id, shift_id, series, device_seq, kind, happened_at, staff_id, is_by_program, amount, removed, reason, pieces, shown_expected, shown_cash, checks, unanswered)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-  $11, $12, $13, $14, $15, $16, $17)
+  $11, $12, $13, $14, $15, $16, $17, $18::uuid[])
 `
 
 type AddShiftEventParams struct {
@@ -460,6 +460,7 @@ type AddShiftEventParams struct {
 	ShownExpected *int64
 	ShownCash     *int64
 	Checks        []string
+	Unanswered    []pgtype.UUID
 }
 
 func (q *Queries) AddShiftEvent(ctx context.Context, arg AddShiftEventParams) error {
@@ -481,6 +482,7 @@ func (q *Queries) AddShiftEvent(ctx context.Context, arg AddShiftEventParams) er
 		arg.ShownExpected,
 		arg.ShownCash,
 		arg.Checks,
+		arg.Unanswered,
 	)
 	return err
 }
@@ -1061,7 +1063,7 @@ func (q *Queries) EntryThings(ctx context.Context, arg EntryThingsParams) ([]Ent
 
 const eventsOfShifts = `-- name: EventsOfShifts :many
 with opens as materialized (select o.device_id, o.shift_id, o.series, o.device_seq, o.happened_at, og.n from sale.shift_event o left join sale.bill_series og on og.shop_id = o.shop_id and og.device_id = o.device_id and og.name = o.series where o.shop_id = $1::bigint and o.kind = 'open' and o.why is null)
-select e.id, e.device_id, e.shift_id, coalesce(e.series, '')::text as series, e.device_seq::bigint as seq, e.kind::text as kind, e.happened_at, e.created_at, e.staff_id, e.is_by_program, e.amount, e.removed, e.reason, e.pieces, e.shown_expected, e.shown_cash, e.checks,
+select e.id, e.device_id, coalesce(e.shift_id, w.shift_id)::uuid as shift_id, coalesce(e.series, '')::text as series, e.device_seq::bigint as seq, e.kind::text as kind, e.happened_at, e.created_at, e.staff_id, e.is_by_program, e.amount, e.removed, e.reason, e.pieces, e.shown_expected, e.shown_cash, e.checks,
   coalesce(n.seq, 0)::bigint as next_seq, coalesce(n.at, 'infinity')::timestamptz as next_at, coalesce(n.any_at, 'infinity')::timestamptz as next_any, n.given::bigint[] as next_given, coalesce(g.n, 0)::bigint as series_n,
   (p.shift_id is not null and not exists (select from sale.shift_event c left join sale.bill_series cg on cg.shop_id = c.shop_id and cg.device_id = c.device_id and cg.name = c.series where c.shop_id = e.shop_id and c.device_id = e.device_id and c.shift_id = p.shift_id and c.kind = 'close' and c.why is null
     and case when c.series is not distinct from e.series then c.device_seq < e.device_seq when cg.n is not null and g.n is not null then cg.n < g.n else c.happened_at <= e.happened_at end))::boolean as is_over,
@@ -1073,7 +1075,9 @@ from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id an
     from opens o where e.kind = 'open' and o.device_id = e.device_id and o.shift_id <> e.shift_id) n on true
   left join lateral (select o.shift_id from opens o where e.kind = 'open' and o.device_id = e.device_id and o.shift_id <> e.shift_id and case when o.series is not distinct from e.series then o.device_seq < e.device_seq when o.n is not null and g.n is not null then o.n < g.n else o.happened_at < e.happened_at end
     order by o.series is not distinct from e.series desc, case when g.n is not null then o.n end desc nulls last, case when o.series is not distinct from e.series or o.n is not null and g.n is not null then o.device_seq end desc nulls last, o.happened_at desc limit 1) p on true
-where e.shop_id = $1::bigint and e.why is null and e.shift_id = any ($2::uuid[]) order by e.series is not null, g.n nulls last, e.series, e.device_seq, e.device_id
+  left join lateral (select o.shift_id from (select o.shift_id, o.device_seq from sale.shift_event o where e.shift_id is null and o.shop_id = e.shop_id and o.device_id = e.device_id and o.series is not distinct from e.series and o.kind = 'open' and o.why is null and o.device_seq < e.device_seq order by o.device_seq desc limit 1) o
+    where not exists (select from sale.shift_event c where c.shop_id = e.shop_id and c.device_id = e.device_id and c.shift_id = o.shift_id and c.series is not distinct from e.series and c.kind = 'close' and c.why is null and c.device_seq > o.device_seq and c.device_seq < e.device_seq)) w on true
+where e.shop_id = $1::bigint and e.why is null and (e.shift_id is null or e.shift_id = any ($2::uuid[])) and (e.shift_id = any ($2::uuid[]) or e.shift_id is null and w.shift_id = any ($2::uuid[])) order by e.series is not null, g.n nulls last, e.series, e.device_seq, e.device_id
 `
 
 type EventsOfShiftsParams struct {
@@ -1110,6 +1114,8 @@ type EventsOfShiftsRow struct {
 
 // By their numbers, one series after the other as the device got them, and last those that it never got. Only for an opening, of the other shifts of the device: next_seq: of the one
 // opened next in the series, or 0. next_given: the place of the series, as series_n, and the number of the one opened next in a series that the server gave later. next_at: of the one opened next in another series, by the clock, where not both series were given. next_any: also where they were. is_over: the one opened just before was not closed yet. is_given: the server gave the series to this device. opens: read once.
+// A number that was not used and says no shift is of the one that has its place, so that whoever looks at that sees who filled the gap.
+// shift_id is asked for twice at the end: the first time without w, so that the events of other shifts are left out before n and p look through all opens.
 func (q *Queries) EventsOfShifts(ctx context.Context, arg EventsOfShiftsParams) ([]EventsOfShiftsRow, error) {
 	rows, err := q.db.Query(ctx, eventsOfShifts, arg.Shop, arg.Shifts)
 	if err != nil {
@@ -1273,6 +1279,33 @@ type IsSeriesReplacedParams struct {
 // The device got another series after this one. Their ids are in that order, because LockDevice comes first.
 func (q *Queries) IsSeriesReplaced(ctx context.Context, arg IsSeriesReplacedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, isSeriesReplaced, arg.Shop, arg.Device, arg.Series)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const isUnused = `-- name: IsUnused :one
+select exists (select from sale.shift_event e where e.shop_id = $1::bigint and e.device_id = $2 and e.kind = 'unused' and e.why is null
+  and (e.event_id = $3 or e.series = $4::text and e.device_seq = $5::bigint))
+`
+
+type IsUnusedParams struct {
+	Shop   int64
+	Device int64
+	Event  pgtype.UUID
+	Series *string
+	Seq    *int64
+}
+
+// After LockDevice. Whether the device said that the return with this event, or this number, is none (PAY-03/S145).
+func (q *Queries) IsUnused(ctx context.Context, arg IsUnusedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isUnused,
+		arg.Shop,
+		arg.Device,
+		arg.Event,
+		arg.Series,
+		arg.Seq,
+	)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -1629,7 +1662,7 @@ with s as (
   select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') as is_closed,
     max(e.happened_at) filter (where e.kind = 'open' and e.happened_at <= e.created_at + interval '5 minutes') as opened,
     (array_agg(e.id order by e.kind = 'open' desc, e.series is not null, g.n nulls last, e.series, e.device_seq))[1] as first
-  from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series where e.shop_id = $1::bigint and e.why is null and ($2::bigint is null or e.device_id = $2::bigint)
+  from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series where e.shop_id = $1::bigint and e.why is null and e.shift_id is not null and ($2::bigint is null or e.device_id = $2::bigint)
     and ($3::bigint is null or (e.device_id, e.shift_id) = (select f.device_id, f.shift_id from sale.shift_event f where f.shop_id = $1::bigint and f.id = $3::bigint and f.why is null))
   group by e.device_id, e.shift_id)
 select s.id, s.device_id, s.shift_id, t.by_clock, coalesce(t.by_clock, f.created_at)::timestamptz as began, p.is_passed, a.created_at as ack_at, a.created_by as ack_by, a.reason as ack_reason, count(*) over () as total
@@ -2167,11 +2200,12 @@ func (q *Queries) QueueReasonCounts(ctx context.Context, arg QueueReasonCountsPa
 
 const returnsOfShifts = `-- name: ReturnsOfShifts :many
 with x as materialized (
-  select ($1::bigint[])[i] as place, o.id, o.device_id, o.series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at,
+  select ($1::bigint[])[i] as place, o.id, o.device_id, o.series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at, coalesce(c.unanswered, '{}') as unanswered,
     coalesce((select min(n.device_seq) from sale.shift_event n where n.shop_id = o.shop_id and n.device_id = o.device_id and n.series is not distinct from o.series and n.kind = 'open' and n.why is null and n.device_seq > o.device_seq), 9007199254740992) as next_seq
   from generate_subscripts($2::bigint[], 1) i join sale.shift_event o on o.shop_id = $3::bigint and o.id = ($2::bigint[])[i]
     left join sale.shift_event c on c.shop_id = o.shop_id and c.id = ($4::bigint[])[i])
-select x.place::bigint as place, v.return_id, v.is_by_time::boolean as is_by_time, v.is_given::boolean as is_given, coalesce(case when v.is_by_time then v.created_at < x.count_at else v.device_seq < x.count_seq end, false)::boolean as is_before, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+select x.place::bigint as place, v.return_id, v.is_by_time::boolean as is_by_time, v.is_given::boolean as is_given, (coalesce(case when v.is_by_time then v.created_at < x.count_at else v.device_seq < x.count_seq end, false)
+  and not exists (select from sale.sale_return r where r.shop_id = $3::bigint and r.id = v.return_id and r.event_id = any (x.unanswered)))::boolean as is_before, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
 from x cross join lateral (
   select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq > x.seq and a.device_seq < x.next_seq and not a.is_by_time
   union all select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq is not null and a.series <> coalesce(x.series, '') and a.created_at >= x.at and a.is_by_time offset 0) v
@@ -2196,7 +2230,7 @@ type ReturnsOfShiftsRow struct {
 	Amount   int64
 }
 
-// As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_before: that count came after it.
+// As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_before: that count came after it, and did not say that its cash was still there.
 func (q *Queries) ReturnsOfShifts(ctx context.Context, arg ReturnsOfShiftsParams) ([]ReturnsOfShiftsRow, error) {
 	rows, err := q.db.Query(ctx, returnsOfShifts,
 		arg.Places,

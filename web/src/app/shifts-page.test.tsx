@@ -265,6 +265,13 @@ test('PAY-03/S110 one shift tells all that happened in the order of the server, 
   expect([document.querySelector('[role=dialog]'), document.activeElement === row]).toEqual([null, true])
 })
 
+test('PAY-03/S152 a number that was given up is told in Thai, and has no sum that anybody could know', async () => {
+  one = (id) => ({ shift: shift(id), events: [event('unused', { amountSatang: null })] })
+  await open('/sale/shifts?shift=1')
+  const row = find('[role=dialog] tbody tr').textContent
+  expect(row).toContain('ไม่ได้คืนของ')
+  expect([row.includes('ไม่มี'), row.includes('ไม่ทราบ')]).toEqual([true, false])
+})
 test.each([[404, 'ไม่พบรอบขายนี้'], [503, 'โหลดรอบขายนี้ไม่ได้']])('PAY-03/S110 an address opens one shift, and %i is told as such', async (status, words) => {
   one = () => status
   await open('/sale/shifts?shift=9')
