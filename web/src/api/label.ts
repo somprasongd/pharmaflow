@@ -393,7 +393,7 @@ export const getChooseProductLabelUrl = (id: number,) => {
 }
 
 /**
- * It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. 409 changed: somebody else chose or stopped since version. Only what is in its labels or toChoose may be chosen
+ * It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. 409 changed: somebody else chose or stopped since version. 409 label_changed: the label has another text than the one that the person saw. Only what is in its labels or toChoose may be chosen
  * @summary Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
  */
 export const chooseProductLabel = async (id: number,
@@ -454,7 +454,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type ChooseProductLabelMutationVariables = {id: number;data: LabelChoice}
 
     /**
- * It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. 409 changed: somebody else chose or stopped since version. Only what is in its labels or toChoose may be chosen
+ * It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. 409 changed: somebody else chose or stopped since version. 409 label_changed: the label has another text than the one that the person saw. Only what is in its labels or toChoose may be chosen
  * @summary Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
  */
 export const useChooseProductLabel = <TError = ProblemResponse,

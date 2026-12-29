@@ -6,6 +6,7 @@ import (
 	"github.com/oapi-codegen/runtime/types"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/label"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
@@ -42,10 +43,7 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 				return err
 			}
 		}
-		if out.Settings.CashRounding, err = org.CashRoundingOf(ctx, r); err != nil {
-			return err
-		}
-		if out.Settings.ShowPictures, err = org.ShowsPictures(ctx, r); err != nil {
+		if out.Settings.CashRounding, out.Settings.ShowPictures, err = org.SaleSettingsOf(ctx, r); err != nil {
 			return err
 		}
 		channels, err := org.PayChannelsOf(ctx, r)
@@ -65,7 +63,7 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 		if err != nil {
 			return err
 		}
-		keys, err := catalog.LabelKeys(ctx, r)
+		keys, err := label.Keys(ctx, r)
 		if err != nil {
 			return err
 		}

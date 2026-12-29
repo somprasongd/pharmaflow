@@ -10,6 +10,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/label/internal/labelapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/label/internal/labeldb"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -59,7 +60,7 @@ func (s *Service) ofProducts(ctx context.Context, r db.Reader) ([]labelapi.Label
 	if err != nil {
 		return nil, err
 	}
-	keys, err := catalog.LabelKeys(ctx, r)
+	keys, err := Keys(ctx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -78,6 +79,21 @@ func (s *Service) ofProducts(ctx context.Context, r db.Reader) ([]labelapi.Label
 		all = append(all, one)
 	}
 	return all, err
+}
+
+// Keys is catalog.LabelKeys, with another key also whenever a pharmacist chooses a label or stops using it, so that a device asks for the labels again.
+func Keys(ctx context.Context, r db.Reader) (map[int64]string, error) {
+	keys, err := catalog.LabelKeys(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	marks, err := labeldb.New(r).ListMarks(ctx)
+	for _, m := range marks {
+		if keys[m.ProductID] != "" {
+			keys[m.ProductID] += "." + m.Mark
+		}
+	}
+	return keys, err
 }
 
 // unlessKept is the version of a part, and the part if the device has another one. It comes from what is sent, so nobody who changes something has to think of it.

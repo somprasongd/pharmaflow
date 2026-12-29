@@ -51,7 +51,7 @@ test('LBL-01/S7 LBL-01/S8 what does not say for whom it is and how often to take
   for (const age of [null, of(30)]) expect(choose(age, [], [plain])).toEqual(['PLAIN', undefined])
 })
 
-test('OFF-01/S382 what the pharmacist chose comes first and is used, for them and never for a child what is for adults', () => {
+test('LBL-01/S42 OFF-01/S382 what the pharmacist chose comes first and is used, for them and never for a child what is for adults', () => {
   type Slot = [string, DrugLabel['audience'], string?]
   const pick = (age: Age | null, labels: DrugLabel[], unsure: DrugLabel[], ...slots: Slot[]) => {
     const { auto, ...its } = choicesOf({ ...here(labels, unsure), chosen: slots.map(([code, audience, symptom = null]) => ({ code, audience, symptom })) } as LabelsHere, age)
@@ -72,6 +72,15 @@ test('OFF-01/S382 what the pharmacist chose comes first and is used, for them an
   // For a symptom a person chooses.
   expect(pick(of(30), [plain], [], ['PLAIN', 'any', 'อาการสมมติ'])).toEqual(['PLAIN', undefined])
   expect(pick(of(30), [all, plain], [], ['PLAIN', 'any', 'อาการสมมติ'], ['SECOND', 'any'])).toEqual(['SECOND PLAIN', 'SECOND'])
+})
+
+test('OFF-01/S388 while this device does not know what the shop chose nothing comes up by itself, also of one label, and all that fit the age may be chosen', () => {
+  for (const [labels, unsure, forChild] of [[[plain], [], 'PLAIN'], [[plain, all], [], 'PLAIN SECOND'], [[], [plain], 'PLAIN'], [[plain, adult], [], 'PLAIN']] as const) {
+    for (const age of [of(5), of(30), null]) {
+      const { exact, unsure: others, auto } = choicesOf({ ...here([...labels], [...unsure]), chosen: null } as LabelsHere, age)
+      expect([[...exact, ...others].map(({ code }) => code).join(' '), auto]).toEqual([age?.years === 5 ? forChild : [...labels, ...unsure].map(({ code }) => code).join(' '), undefined])
+    }
+  }
 })
 
 test('LBL-01/S1 LBL-01/S9 a drug is whatever is not surely none, and nothing is said of one that has another name now', () => {

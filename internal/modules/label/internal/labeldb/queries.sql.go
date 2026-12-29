@@ -133,6 +133,39 @@ func (q *Queries) ListDrugChanges(ctx context.Context, products []int64) ([]List
 	return items, nil
 }
 
+const listMarks = `-- name: ListMarks :many
+select x.product_id, left(md5(string_agg(x.said, ' ' order by x.said)), 12)::text as mark from (
+  select l.product_id, 'chosen ' || l.id || ' ' || l.version as said, true as is_label from label.product_label l where l.code is not null
+  union all select d.product_id, 'drug ' || max(d.id), false from label.drug_change d group by d.product_id) x
+group by x.product_id having bool_or(x.is_label) order by x.product_id
+`
+
+type ListMarksRow struct {
+	ProductID int64
+	Mark      string
+}
+
+// For each product for which a label was chosen, a text that is another one whenever that is, or the drug.
+func (q *Queries) ListMarks(ctx context.Context) ([]ListMarksRow, error) {
+	rows, err := q.db.Query(ctx, listMarks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarksRow
+	for rows.Next() {
+		var i ListMarksRow
+		if err := rows.Scan(&i.ProductID, &i.Mark); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const stopChoosing = `-- name: StopChoosing :execrows
 update label.product_label l set code = null, version = l.version + 1, chosen_at = now(), chosen_by = $1
 where l.product_id = $2 and l.audience = $3 and l.symptom is not distinct from $4::text and l.code is not null and l.version = $5

@@ -54,6 +54,7 @@ async function signersOf(opened: Store, set: SaleSet, soldAt: number) {
 function whyNone(here: LabelsHere, { exact, unsure, isLeftOut }: ReturnType<typeof choicesOf>, isNoAge: boolean): [title: string, text: string] {
   if (here.is === 'unknown') return [unknownWords[here.because], own]
   if (isNoAge && (isLeftOut || exact.length || unsure.length)) return ['อ่านอายุไม่ได้ จึงยังไม่ใช้ฉบับใด', 'แก้หรือล้างช่องอายุก่อน']
+  if (here.chosen === null && (exact.length || unsure.length)) return ['เครื่องนี้ยังไม่รู้ว่าร้านเลือกฉลากใดให้ยานี้', 'ร้านเพิ่งเปลี่ยนฉลากที่เลือก ระหว่างนี้เลือกฉบับที่ตรงกับคนใช้ยาและอาการเอง']
   if (exact.length) return [`มี ${exact.length} ฉบับ โปรแกรมไม่เลือกให้`, 'เลือกฉบับที่ตรงกับคนใช้ยาและอาการ']
   if (unsure.length) return ['ตรงตัวยา แต่ยังยืนยันความแรงไม่ได้', 'อ่านชื่อฉลากเทียบกับกล่องแล้วเลือกเอง']
   if (isLeftOut) return ['ไม่มีฉลากสำหรับอายุนี้', `ใช้ฉลากของอายุอื่นแทนไม่ได้ ${own}`]
@@ -68,13 +69,17 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
   const [read, setRead] = useState<{ labels: ReadonlyMap<number, LabelsHere>; signers: Awaited<ReturnType<typeof signersOf>>; oldSince: number | undefined }>()
   const clock = useRef(now)
   useEffect(() => {
-    let isHere = true
+    let turn = 0
     const opened = openStore()
     const store = labelStore(opened)
-    const texts = Promise.all(drugs.map(async ({ at, product }): Promise<[number, LabelsHere]> => [at, product ? await store.read(set, product.id) : { is: 'unknown', because: 'other_product' }]))
-    void Promise.all([texts, signersOf(opened, set, Date.parse(soldAt ?? '')).catch(() => [])])
-      .then(([all, signers]) => { if (isHere) setRead({ labels: new Map(all), signers, oldSince: all.flatMap(([, its]) => (its.is === 'known' && clock.current() - its.asOf > dayLong ? [its.asOf] : []))[0] }) }).finally(() => opened.db.close())
-    return () => { isHere = false }
+    // Now, and again as soon as others are kept.
+    const stop = opened.watch(['labels'], () => {
+      const mine = ++turn
+      const texts = Promise.all(drugs.map(async ({ at, product }): Promise<[number, LabelsHere]> => [at, product ? await store.read(set, product.id) : { is: 'unknown', because: 'other_product' }]))
+      void Promise.all([texts, signersOf(opened, set, Date.parse(soldAt ?? '')).catch(() => [])])
+        .then(([all, signers]) => { if (mine === turn) setRead({ labels: new Map(all), signers, oldSince: all.flatMap(([, its]) => (its.is === 'known' && clock.current() - its.asOf > dayLong ? [its.asOf] : []))[0] }) })
+    })
+    return () => { turn = -1; stop(); opened.db.close() }
   }, [drugs, set, soldAt])
   const { labels, signers = [], oldSince } = read ?? {}
   // Measured again with the letters that it is printed in: until they are here, others stand there.
@@ -117,7 +122,11 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
     const here = labels?.get(drug.at)
     const at = ofCart?.keys?.[drug.at] ?? drug.at
     const choices = choicesOf(here, age)
-    const label = [...choices.exact, ...choices.unsure].find(({ code }) => code === picks[at]) ?? (picks[at] === '' ? undefined : choices.auto)
+    const offered = [...choices.exact, ...choices.unsure]
+    // What somebody wrote for this age stays when the shop chooses another one meanwhile, also what stands on no label.
+    const isWritten = (code: string) => fields.some((field) => (code ? edits[`${at} ${code}`]?.[field] !== undefined : edits[`${at} `]?.[field]?.trim()) && wroteFor[`${at} ${code} ${field}`]?.[0] === ageNow)
+    const pick = picks[at] ?? ['', ...offered.map(({ code }) => code)].find(isWritten)
+    const label = offered.find(({ code }) => code === pick) ?? (pick === '' ? undefined : choices.auto)
     const key = `${at} ${label?.code ?? ''}`
     const written = { ...textsOf(label), ...edits[key] }
     const texts = Object.fromEntries(fields.map((field) => [field, said(written[field])])) as Texts

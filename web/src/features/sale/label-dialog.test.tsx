@@ -5,6 +5,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
 import { labelSet, ofProduct, someLabel } from '@/local/label-sample'
+import type { AskedLabels } from '@/local/label-store'
 import type { DrugLabel } from '@/local/label-words'
 import { openBills } from '@/local/open-bill'
 import type { SaleSet } from '@/local/sale-data'
@@ -461,6 +462,67 @@ test('OFF-01/S383 the one that comes up by itself says that nobody knows the age
     await write('อายุ (ปี)', '30')
     expect([chosen()?.startsWith(labels[0].name), box().textContent.includes(told)]).toEqual([true, false])
   }
+})
+
+/** The set to sell with after a choice of the shop. */
+const setAfter = (mark: string) => ({ ...set, serverTime: at + mark.charCodeAt(0), products: set.products.map((p) => ({ ...p, labelKey: p.labelKey && `${p.labelKey}.${mark}` })) }) as SaleSet
+const fieldOf = (name: string, what: string) => { const within = find(`section[aria-label="${name}"]`); return document.getElementById([...within.querySelectorAll('label')].find((each) => each.textContent === what)!.htmlFor) as HTMLInputElement }
+test.each([['on the one that comes up by itself', true], ['on no label', false]])('OFF-01/S387 a pharmacist chooses another label while the labels are open: what was written %s stays, and the other drug has the new one as soon as it is here', async (_, isOnLabel) => {
+  const [first, second] = ['FIRST', 'SECOND'].map((code) => someLabel(code, { ...none, name: `ฉบับ ${code}`, lines: [line('dose', `ขนาดสมมติ ${code}`), line('warning', `คำเตือนสมมติ ${code}`)] })) as [DrugLabel, DrugLabel]
+  /** Of both drugs. */
+  const choice = async (mark: string, code?: string) => {
+    const opened = openStore()
+    const { belongTo, labels: store } = saleStore(opened)
+    await belongTo({ shopId: 1, deviceId: 1 })
+    const asked = await store.asking(setAfter(mark), null)
+    if (!asked || 'is' in asked) throw new Error('nothing is due')
+    const products = [10, 20].map((id) => ofProduct(id, ['FIRST', 'SECOND'], [], { labelKey: `k${id}.${mark}`, chosen: code ? [{ code, audience: 'any', symptom: null, version: 1 }] : [] }))
+    expect(await store.take(labelSet({ deviceId: 1, texts: [first, second], productsVersion: mark, products }), asked)).toEqual({ is: 'saved' })
+    opened.db.close()
+  }
+  const both = () => [full!, simple!].map(({ tradeName }) => ['ข้อความจาก', 'ขนาด', 'คำเตือน'].map((what) => fieldOf(tradeName, what).value))
+  const [mine, untouchedOne] = [isOnLabel ? ['FIRST', 'ขนาดที่พิมพ์เอง', 'คำเตือนสมมติ FIRST'] : ['', 'ขนาดที่พิมพ์เอง', ''], (code: string) => [code, `ขนาดสมมติ ${code}`, `คำเตือนสมมติ ${code}`]]
+  const page = (mark: string) => <LabelDialog bill={bill} set={setAfter(mark)} now={() => Date.now()} focusAfter={() => null} onClose={() => {}} />
+  const bill = billOf(ofFull!, ofSimple!)
+  await choice('a', isOnLabel ? 'FIRST' : undefined)
+  const show = await mount(page('a'))
+  await shows(() => expect(both()[1]).toEqual(isOnLabel ? untouchedOne('FIRST') : ['', '', '']))
+  await choose(fieldOf(full!.tradeName, 'ขนาด'), 'ขนาดที่พิมพ์เอง')
+  expect(both()[0]).toEqual(mine)
+  // The set to sell with is here, and its labels are not.
+  await show(page('b'))
+  await shows(() => expect(both()).toEqual([mine, ['', '', '']]))
+  expect(box().textContent).not.toContain('ไม่ตรงกับ')
+  await act(() => choice('b', 'SECOND'))
+  await shows(() => expect(both()).toEqual([mine, untouchedOne('SECOND')]))
+  // What was written over a label is not there for a child, and what was written on none is to be read again.
+  await write('อายุ (ปี)', '5')
+  expect([both(), box().textContent.includes('เปลี่ยนหลังเขียนข้อความนี้')]).toEqual([[['', isOnLabel ? '' : 'ขนาดที่พิมพ์เอง', ''], ['', '', '']], !isOnLabel])
+})
+
+test.each([['5'], ['30'], ['']])('OFF-01/S388 the labels are not here yet after a choice of the shop, for the age "%s": nothing comes up by itself, for a drug with one label and one with two, it says why, and what a person chose stays', async (years) => {
+  const [one, two] = ['ONE', 'TWO'].map((code) => someLabel(code, { ...none, name: `ฉบับ ${code}`, minAgeMonths: 24, hasDose: true, lines: [line('dose', `ขนาดสมมติ ${code}`)] })) as [DrugLabel, DrugLabel]
+  const opened = openStore()
+  const { belongTo, labels: store } = saleStore(opened)
+  await belongTo({ shopId: 1, deviceId: 1 })
+  const forAdults = [{ code: 'ONE', audience: 'adult' as const, symptom: null, version: 1 }]
+  const products = [ofProduct(10, ['ONE'], [], { labelKey: 'k10.a', chosen: forAdults }), ofProduct(20, ['ONE', 'TWO'], [], { labelKey: 'k20.a', chosen: forAdults })]
+  expect(await store.take(labelSet({ deviceId: 1, texts: [one, two], products }), (await store.asking(setAfter('a'), null)) as AskedLabels)).toEqual({ is: 'saved' })
+  opened.db.close()
+  const bill = billOf(ofFull!, ofSimple!)
+  const page = (mark: string) => <LabelDialog bill={bill} set={setAfter(mark)} now={() => Date.now()} focusAfter={() => null} onClose={() => {}} />
+  const both = () => [full!, simple!].map(({ tradeName }) => ['ข้อความจาก', 'ขนาด'].map((what) => fieldOf(tradeName, what).value))
+  const show = await mount(page('b'))
+  await shows(() => expect(box().textContent).not.toContain('กำลังอ่านฉลาก'))
+  if (years) await write('อายุ (ปี)', years)
+  expect(both()).toEqual([['', ''], ['', '']])
+  for (const { tradeName } of [full!, simple!]) expect(section(tradeName)).toContain('เครื่องนี้ยังไม่รู้ว่าร้านเลือกฉลากใดให้ยานี้')
+  await choose(fieldOf(simple!.tradeName, 'ข้อความจาก'), 'TWO')
+  expect(both()).toEqual([['', ''], ['TWO', 'ขนาดสมมติ TWO']])
+  // Once both sets are of the same choice it comes up again, and not for a child.
+  await show(page('a'))
+  await shows(() => expect(section(full!.tradeName)).not.toContain('ยังไม่รู้ว่าร้านเลือก'))
+  expect(both()).toEqual([years === '5' ? ['', ''] : ['ONE', 'ขนาดสมมติ ONE'], ['TWO', 'ขนาดสมมติ TWO']])
 })
 
 test('LBL-01/S34 with somebody off duty since the sale the one who is left is not taken without asking', async () => {
