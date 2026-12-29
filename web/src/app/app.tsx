@@ -45,7 +45,7 @@ import { Shell } from './shell'
 type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: number; selling?: Selling; server?: Server; onLock?: () => void }
 
 /** What the details of a product show of its labels. */
-const renderLabels = (productId: number, version: number) => <ProductLabels productId={productId} version={version} />
+const renderLabels = (productId: number, version?: number) => <ProductLabels productId={productId} version={version} />
 
 /** What a receipt opens to correct a lot. */
 const lotEditor: LotEditor = (asked) => <CorrectLot {...asked} />

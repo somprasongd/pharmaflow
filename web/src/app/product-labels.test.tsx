@@ -17,18 +17,24 @@ const row: ProductToSell = { id: 12, version: 1, tradeName: 'Made-up A', nameTh:
 const details = { kind: 'drug', legalClass: null, tradeName: 'Made-up A', nameTh: null, genericName: null, strengthText: null, dosageForm: null, bottleMl: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด' } as const
 const product = (): Product => ({ id: 12, version, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, details: { ...details, ingredients: [] } })
 let version: number
+/** Holds the answer about the product itself. */
+let wait: Promise<void> | undefined
+let isProductBusy: boolean
 /** Undefined: the server is busy. */
 let answer: ProductLabels | undefined
 let asked: string[]
 
 beforeEach(() => {
   version = 1
+  wait = undefined
+  isProductBusy = false
   answer = { labels: [label], toChoose: [], noneBecause: null }
   asked = []
   vi.stubGlobal('fetch', async (path: string) => {
     asked.push(path)
     const { pathname } = new URL(path, 'http://localhost')
-    const body = { '/api/products': { products: [row] }, '/api/products/12': product(), '/api/products/12/labels': answer }[pathname]
+    if (pathname === '/api/products/12') await wait
+    const body = { '/api/products': { products: [row] }, '/api/products/12': isProductBusy ? undefined : product(), '/api/products/12/labels': answer }[pathname]
     return new Response(JSON.stringify(body ?? { code: 'busy', message: 'ไม่ว่าง' }), { status: body ? 200 : 503 })
   })
 })
@@ -63,15 +69,16 @@ test('LBL-03/S10 nothing is asked before somebody opens it, and then a label is 
 })
 
 test.each(['document', 'prescriber', 'registered_label'] as const)('LBL-03/S11 no line has the dose, and it comes from %s', async (doseSource) => {
-  answer!.labels = [other({ doseSource, hasDose: false, lines: [], hasUnsourced: true, note: 'หมายเหตุสมมติ' })]
+  answer!.labels = [other({ doseSource, hasDose: false, lines: [], hasUnsourced: true, note: 'หมายเหตุสมมติ', notice: null })]
   await look()
-  await says('คนจ่ายต้องใส่เอง', 'มีข้อความที่ไม่มีเอกสารอ้างอิง', 'หมายเหตุสมมติ')
+  await says('บรรทัดที่พิมพ์ไม่มีขนาดยา คนจ่ายต้องใส่เอง', 'อ่านข้อความเต็ม', 'คำเตือน: ต้นฉบับไม่บอก', 'มีข้อความที่ไม่มีเอกสารอ้างอิง', 'หมายเหตุสมมติ')
+  expect(part()!.textContent).not.toContain('ประกาศที่ให้มีคำเตือน')
 })
 
 test('LBL-03/S12 the ones to choose from are apart, with their whole names, and none is recommended', async () => {
   answer = { labels: [label], toChoose: [other({ name: 'ฉลากสมมติ ข 5 สมมติ' }), other({ code: 'LBL-MADE-UP-3', name: 'ฉลากสมมติ ข 10 สมมติ' })], noneBecause: null }
   await look()
-  await says('ยังยืนยันความแรงไม่ได้ 2 ฉบับ', 'เทียบกับกล่องแล้วเลือกเอง', 'ไม่ได้แนะนำฉบับใด')
+  await says('ยังยืนยันความแรงไม่ได้ 2 ฉบับ', 'เทียบกับกล่องแล้วเลือกเอง', 'ไม่ได้แนะนำฉบับใด', 'อาจมีฉบับอื่น')
   expect(cards().map((each) => [each.querySelector('h4')!.textContent, each.textContent!.includes('ยังยืนยันความแรงไม่ได้')])).toEqual([['ฉลากสมมติ ก 1 สมมติ', false], ['ฉลากสมมติ ข 5 สมมติ', true], ['ฉลากสมมติ ข 10 สมมติ', true]])
 })
 
@@ -115,6 +122,26 @@ test('LBL-03/S15 after a change of the product the labels are asked for again, a
   await until(() => expect(labelsAsked()).toBe(2))
   await says('ยังไม่รู้ว่ายานี้มีฉลากหรือไม่')
   expect(cards()).toEqual([])
+})
+
+test('LBL-03/S15 while nobody knows how the product is now, no label of before is there', async () => {
+  await look()
+  await says('ฉลากสมมติ ก')
+  version = 2
+  isProductBusy = true
+  const waiting: (() => void)[] = []
+  wait = new Promise((done) => { waiting.push(done) })
+  await push('โหลดค่าตอนนี้')
+  await says('ยังไม่รู้ว่าฉลากใดตรงกับสินค้านี้') // still loading
+  expect(cards()).toEqual([])
+  waiting[0]!()
+  await until(() => expect(find('[role=dialog]').textContent).toContain('ที่เห็นด้านบนอาจเป็นค่าเก่า')) // and it did not come
+  await says('ยังไม่รู้ว่าฉลากใดตรงกับสินค้านี้')
+  expect([cards(), labelsAsked()]).toEqual([[], 1])
+  isProductBusy = false
+  await push('โหลดค่าตอนนี้')
+  await says('ฉลากสมมติ ก')
+  expect(labelsAsked()).toBe(2)
 })
 
 test('LBL-03/S15 without the right to edit products the part is not there', async () => {

@@ -43,8 +43,8 @@ type ProductDialogProps = {
   maySend?: boolean
   /** Goes to where goods are received. Not there: this person may not. null: they are there already. */
   onReceive?: (() => void) | null
-  /** What else there is about what is in it, for who may edit it. version: another one may be another drug. */
-  renderLabels?: (productId: number, version: number) => ReactNode
+  /** What else there is about what is in it, for who may edit it. version: another one may be another drug. Not there: nobody knows how it is now. */
+  renderLabels?: (productId: number, version?: number) => ReactNode
   /** It was just added: what is left to do is listed. */
   isNew?: boolean
   /** Begins at the button that sets a price. */
@@ -289,7 +289,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
           <Facts price={price} priceFrom={priceFrom} onPrice={isNew || !canPrice ? undefined : toPrice} stock={stock} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>
-          {!isReader && renderLabels?.(row.id, row.version)}
+          {!isReader && renderLabels?.(row.id, isStale || isLooking ? undefined : row.version)}
           <PricesPart productId={row.id} mayPrice={mayPrice} mustLook={isPriceUnsure} onMustLook={setPriceUnsure} onSent={() => { hasPriced.current = true }} />
         </div>
         <div className="flex flex-col gap-2 px-5 not-empty:pb-3">

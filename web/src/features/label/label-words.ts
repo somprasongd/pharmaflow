@@ -8,9 +8,9 @@ export const noLabelWords: Record<NoLabel, [title: string, text: string]> = {
   kit: [notLooked, 'เป็นยาชุดที่มีหลายส่วนในกล่องเดียว ฉลากของฐานกลางเป็นของยาทีละตัว'],
   no_ingredient: [notLooked, 'ข้อมูลสินค้าบอกว่าไม่มีตัวยา ถ้าเป็นยา ใส่ชนิดสินค้าและตัวยาได้ที่ “แก้ข้อมูลสินค้า”'],
   ingredients_unknown: [notLooked, `ยังไม่รู้ตัวยาครบทุกตัว หรือมีตัวยาที่ไม่อยู่ในทะเบียน ${toFill}`],
-  form_unknown: [notLooked, `ยังไม่รู้รูปแบบยาหรือทางที่ใช้ ${toFill}`],
+  form_unknown: [notLooked, `ยังไม่รู้รูปแบบยาหรือทางที่ใช้ หรือทางที่ใช้เป็นแบบอื่นซึ่งฐานกลางไม่มีให้เทียบ · ถ้ายังไม่ได้ใส่ ${toFill}`],
   strength_unknown: [notSure, `ยังไม่รู้ความแรงของตัวยาครบทุกตัว ดูจากกล่องแล้ว${toFill}`],
-  strength_not_compared: [notSure, `ฐานกลางมีฉลากของตัวยา รูปแบบ และทางที่ใช้นี้ แต่เทียบความแรงไม่ได้ เพราะฉลากไม่บอกความแรง หรือใช้หน่วยคนละแบบกับสินค้า · ถ้ากล่องบอกว่าต่อกี่ mL หรือกี่ g แต่ข้อมูลสินค้ายังไม่มี ${toFill}`],
+  strength_not_compared: [notSure, `ฐานกลางมีฉลากของตัวยา รูปแบบ และทางที่ใช้นี้ แต่เทียบความแรงไม่ได้ เพราะฉลากไม่บอกความแรง หรือใช้หน่วยคนละแบบกับสินค้าซึ่งไม่ได้แสดงไว้ · ถ้ากล่องบอกว่าต่อกี่ mL หรือกี่ g แต่ข้อมูลสินค้ายังไม่มี ${toFill}`],
   other_strength: [none, 'ฐานกลางมีแต่ฉลากของความแรงอื่น จึงไม่แสดง · ถ้าความแรงในข้อมูลสินค้าไม่ตรงกับกล่อง แก้ได้ที่ “แก้ข้อมูลสินค้า”'],
   no_label: [none, 'ฐานกลางไม่มีฉลากของตัวยา รูปแบบ และทางที่ใช้นี้ ไม่ว่าความแรงใด'],
 }
@@ -24,11 +24,11 @@ export function whoFor({ audience, minAgeMonths: from, maxAgeMonths: below }: Pi
   return `${audiences[audience]} · ${ages.length ? `อายุ${ages.join(' และ')}` : 'ต้นฉบับไม่บอกอายุ'}`
 }
 
-/** What to say where no line has the dose. A document gives one, but not always in the lines that are printed. */
-export const noDoseWords: Record<LabelDoseSource, [title: string, text: string]> = {
-  document: ['บรรทัดที่พิมพ์ไม่มีขนาดยา คนจ่ายต้องใส่เอง', 'อ่านขนาดได้จากข้อความเต็มและเอกสารอ้างอิงด้านล่าง'],
-  prescriber: ['ไม่มีขนาดยา คนจ่ายต้องใส่เอง', 'ขนาดเป็นไปตามที่ผู้สั่งใช้ยากำหนด'],
-  registered_label: ['ไม่มีขนาดยา คนจ่ายต้องใส่เอง', 'ยังไม่มีเอกสารบอกขนาด ให้ดูจากฉลากที่ขึ้นทะเบียนของยานี้'],
+/** Where the dose comes from, for who has to fill it in. The whole text of any of them may say one, so nothing here says that there is none. */
+export const doseFrom: Record<LabelDoseSource, string> = {
+  document: 'ที่มาของขนาดคือเอกสารอ้างอิง',
+  prescriber: 'ขนาดเป็นไปตามที่ผู้สั่งใช้ยากำหนด',
+  registered_label: 'ขนาดให้ดูจากฉลากที่ขึ้นทะเบียนของยานี้',
 }
 
 export const fieldWords: Record<LabelLineField, string> = { used_for: 'ใช้สำหรับ', dose: 'ขนาด', frequency: 'ความถี่', meal: 'มื้ออาหาร', warning: 'คำเตือน' }
