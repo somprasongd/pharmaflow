@@ -3,9 +3,11 @@ package org
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
@@ -35,6 +37,7 @@ const (
 	answerField orgapi.TraceFieldType = "answer" // one of answerNames. The answer has the Thai, as a text
 	methodField orgapi.TraceFieldType = "method" // the same with methodNames
 	postField   orgapi.TraceFieldType = "post"   // the same with postNames
+	satangField orgapi.TraceFieldType = "satang" // the answer has it in baht, as a text
 	digitsField orgapi.TraceFieldType = "digits" // the end of a number that is not shown, and none is said as such
 )
 
@@ -62,6 +65,8 @@ var traced = map[string]tracedTable{
 		{"revoked_by", "คนที่เพิกถอน", personField}, {"color_mode", "โหมดสี", orgapi.FieldColorMode}}},
 	"org.device_session": {orgapi.TraceKindDevice, "การเข้าใช้ของเครื่อง", "device_id", []tracedField{
 		{"staff_id", "เข้าใช้ด้วยบัญชีของ", personField}, {"ended_at", "ออกเมื่อ", orgapi.FieldTime}, {"ended_by", "คนที่ให้ออก", personField}}},
+	"sale.sale_return": {orgapi.TraceKindBill, "ใบคืนสินค้า", "", []tracedField{
+		{"sale_id", "เลขภายในของบิล", orgapi.FieldText}, {"n", "ลำดับใบคืนของบิล", orgapi.FieldText}, {"amount", "คืนเงิน", satangField}, {"is_void", "ยกเลิกทั้งบิล", orgapi.FieldYesNo}}},
 
 	"org.staff":        {orgapi.TraceKindStaff, "พนักงาน", "id", nil}, // also of the shop when something happened to a person, such as pauseLifted
 	"org.account":      {orgapi.TraceKindStaff, "บัญชีของเจ้าของ", "", nil},
@@ -79,6 +84,14 @@ var showable = func() audit.List {
 			l.Tables[table] = append(l.Tables[table], f.column)
 		}
 	}
+	return l
+}()
+
+// withoutBills is showable for who cannot open every bill of the shop: nothing of a bill, not even that something is left out.
+var withoutBills = func() audit.List {
+	l := audit.List{Tables: maps.Clone(showable.Tables)}
+	maps.DeleteFunc(l.Tables, func(table string, _ []string) bool { return traced[table].kind == orgapi.TraceKindBill })
+	l.Actions = slices.DeleteFunc(slices.Clone(showable.Actions), func(action string) bool { return strings.HasPrefix(action, "bill.") })
 	return l
 }()
 
@@ -100,10 +113,15 @@ func (s *Service) trace(ctx context.Context, who db.Actor, p orgapi.ListTracePar
 		}
 	}
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		if _, err := readAuthority(ctx, orgdb.New(r), who.Staff); err != nil {
+		me, err := readAuthority(ctx, orgdb.New(r), who.Staff)
+		if err != nil {
 			return err
 		}
-		saves, next, err := audit.OfShop(ctx, r, showable, q)
+		show := showable
+		if !me.allBills || me.held[Sell] == "" && me.held[ViewSales] == "" { // the last two: as SeesBills
+			show = withoutBills
+		}
+		saves, next, err := audit.OfShop(ctx, r, show, q)
 		if errors.Is(err, audit.ErrPage) {
 			return problem.Wrong(problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
 		} else if err != nil {
@@ -225,6 +243,10 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 					*is = orNil(words[**is])
 				}
 			}
+		}
+		if f.kind == satangField { // its rows are only added
+			satang := number(after)
+			f.kind, after = orgapi.FieldText, new(fmt.Sprintf("%d.%02d บาท", satang/100, satang%100))
 		}
 		if f.kind == digitsField {
 			f.kind = orgapi.FieldText

@@ -1,0 +1,280 @@
+package sale
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/problem"
+)
+
+const goodsReturned = "bill.returned"
+
+var errNeedsPharmacist = problem.New(problem.Forbidden, "needs_pharmacist", "ยา หรือสินค้าที่อาจเป็นยา ต้องให้เภสัชกรของสาขาที่มีเลขใบอนุญาตเป็นผู้บันทึกว่าขายต่อได้ เลือก \"ยังไม่ตรวจ\" เพื่อส่งเข้าที่กักก่อนได้")
+
+var errReused = conflict(0, "request_reused", "คำขอนี้ซ้ำกับการคืนอื่น ยังไม่มีอะไรถูกบันทึก เปิดบิลใหม่แล้วลองอีกครั้ง")
+
+// notReturned is a conflict that says more than a problem does.
+type notReturned struct{ saleapi.BillReturnConflict }
+
+func (e *notReturned) Error() string { return "sale: not returned: " + e.Code }
+
+// conflict is about a line of the bill, or about all of it: line 0.
+func conflict(line int32, code, message string) *notReturned {
+	e := &notReturned{saleapi.BillReturnConflict{Code: code, Message: message}}
+	if line > 0 {
+		e.Line, e.Message = &line, fmt.Sprintf("บรรทัดที่ %d %s", line, message)
+	}
+	return e
+}
+
+// partsOf finds the lot of each line that somebody asked for, and refuses what is more than can come back.
+func (b returnable) partsOf(asked []saleapi.BillReturnLine) (parts []part, err error) {
+	wrong := []problem.Field{}
+	if len(asked) == 0 {
+		return nil, problem.Wrong(problem.Field{Name: "lines", Message: "เลือกของที่คืนอย่างน้อย 1 รายการ"})
+	}
+	for i, a := range asked {
+		refuse := func(name, message string) {
+			wrong = append(wrong, problem.Field{Name: fmt.Sprintf("lines.%d.%s", i, name), Message: message})
+		}
+		if a.Qty < 1 {
+			refuse("qty", "ใส่จำนวนตั้งแต่ 1 ขึ้นไป")
+		}
+		if !a.Condition.Valid() {
+			refuse("condition", "เลือกสภาพของ")
+		}
+		if a.Line < 1 || int(a.Line) > len(b.lines) {
+			refuse("line", "บิลนี้ไม่มีบรรทัดนี้")
+			continue
+		}
+		l, at := b.lines[a.Line-1], -1
+		switch {
+		case len(l.lots) == 0 && l.lacks > 0:
+			return nil, conflict(a.Line, goodsNotReceived, "ขายไปก่อนรับของเข้า จึงยังไม่รู้ล็อต รับของเข้าก่อนแล้วคืนอีกครั้ง")
+		case len(l.lots) == 0:
+			return nil, conflict(a.Line, lineNotInStock, "ไม่เคยตัดสต็อก จึงคืนเข้าล็อตใดไม่ได้")
+		case a.LotId != nil:
+			at = slices.IndexFunc(l.lots, func(lot returnableLot) bool { return lot.Lot == *a.LotId })
+		case len(l.lots) == 1 && l.lacks == 0:
+			at = 0
+		}
+		if at < 0 {
+			refuse("lotId", "เลือกล็อตที่ลูกค้านำมาคืนจริง จากล็อตที่บรรทัดนี้ขายไป")
+			continue
+		}
+		lot := l.lots[at]
+		left := lot.Qty - lot.back
+		for _, p := range parts {
+			if p.line == int(a.Line)-1 && p.lot == lot.Lot {
+				left -= p.qty
+				if p.condition == a.Condition { // the database takes each once
+					refuse("line", "ล็อตและสภาพนี้ซ้ำกับรายการก่อน รวมเป็นรายการเดียว")
+				}
+			}
+		}
+		if a.Qty > left {
+			return nil, conflict(a.Line, "returned_too_many", fmt.Sprintf("คืนจากล็อตนี้ได้อีกไม่เกิน %d", left))
+		}
+		if lot.IsExpired && a.Condition == saleapi.ReturnedSellable {
+			return nil, conflict(a.Line, "lot_expired", "ล็อตนี้หมดอายุแล้ว ขายต่อไม่ได้ เลือก \"ขายต่อไม่ได้\" เพื่อส่งเข้าที่กัก")
+		}
+		parts = append(parts, part{int(a.Line) - 1, lot.Lot, max(0, a.Qty), a.Condition})
+	}
+	if len(wrong) > 0 {
+		return nil, problem.Wrong(wrong...)
+	}
+	return parts, nil
+}
+
+// isAll refuses to cancel a bill when these leave something of it.
+func (b returnable) isAll(parts []part) error {
+	for i, l := range b.lines {
+		for _, p := range parts {
+			if p.line == i {
+				l.back += p.qty
+			}
+		}
+		code, message := "bill_not_whole", "ยังเหลือของที่ไม่ได้อยู่ในรายการ"
+		if l.lacks > 0 {
+			code, message = goodsNotReceived, "มีของที่ขายไปก่อนรับเข้า รับของเข้าก่อน"
+		} else if len(l.lots) == 0 {
+			code, message = lineNotInStock, "ไม่เคยตัดสต็อก"
+		}
+		if l.back != l.qty {
+			return conflict(int32(i+1), code, message+" จึงยกเลิกทั้งบิลไม่ได้")
+		}
+	}
+	return nil
+}
+
+// paysBack checks how the money goes back, which has to make up satang.
+func paysBack(all []saleapi.BillReturnedPayment, satang int64) (rows []saledb.AddReturnPaymentParams, err error) {
+	for i, p := range all {
+		channel, wrong := shortText(p.Channel), ""
+		switch {
+		case !p.Method.Valid():
+			wrong = "method"
+		case p.Channel != nil && (channel == nil || strings.TrimSpace(*channel) == ""):
+			wrong = "channel"
+		case p.AmountSatang < 1 || p.AmountSatang > satang:
+			wrong = "amountSatang"
+		}
+		if wrong != "" {
+			return nil, problem.Wrong(problem.Field{Name: fmt.Sprintf("payments.%d.%s", i, wrong), Message: "ใช้ค่านี้คืนเงินไม่ได้ จำนวนเงินต้องมากกว่า 0 และรวมกันไม่เกินยอดคืน"})
+		}
+		satang -= p.AmountSatang
+		rows = append(rows, saledb.AddReturnPaymentParams{Method: string(p.Method), Channel: channel, Amount: p.AmountSatang})
+	}
+	if satang != 0 {
+		return nil, problem.Wrong(problem.Field{Name: "payments", Message: "ใส่จำนวนเงินทุกวิธีรวมกันให้เท่ายอดคืน"})
+	}
+	return rows, nil
+}
+
+// lockSellable refuses who may not say that these can be sold again: of a drug, or what may be one, only a pharmacist may (GPP 11,
+// docs/design/04-legal.md). They record the return themselves, so it says who it was.
+func (b returnable) lockSellable(ctx context.Context, tx *db.Tx, parts []part) error {
+	products := []int64{}
+	for _, p := range parts {
+		if p.condition == saleapi.ReturnedSellable {
+			products = append(products, amount(b.lines[p.line].product)) // 0 is no product, so it may be a drug
+		}
+	}
+	units, err := catalog.UnitsOf(ctx, tx, products)
+	if err != nil {
+		return err
+	}
+	of, ids := map[int64]int64{}, []int64{} // a unit of each
+	for _, u := range units {
+		of[u.Product], ids = u.ID, append(ids, u.ID)
+	}
+	is, err := catalog.UnitsToPrice(ctx, tx, time.Now(), ids)
+	if err != nil || !slices.ContainsFunc(products, func(p int64) bool { return is[of[p]].AsDrug() }) { // one that is not there has no kind either
+		return err
+	}
+	if err = org.LockRights(ctx, tx, org.Dispense); errors.Is(err, org.ErrForbidden) {
+		return errNeedsPharmacist
+	}
+	return err
+}
+
+func (h handlers) ReturnGoods(ctx context.Context, r saleapi.ReturnGoodsRequestObject) (saleapi.ReturnGoodsResponseObject, error) {
+	out, err := h.s.returnGoods(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.IdempotencyKey, *r.Body)
+	if e, is := errors.AsType[*notReturned](err); is {
+		return saleapi.ReturnGoods409JSONResponse(e.BillReturnConflict), nil
+	}
+	return saleapi.ReturnGoods200JSONResponse(out), err
+}
+
+// returnGoods records what came back of a bill, all or nothing. Locks: the caller, the returns of the bill, and then the stock.
+func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, event [16]byte, in saleapi.BillReturnRequest) (out saleapi.BillReturned, err error) {
+	asked, _ := json.Marshal([]any{bill, in}) // of numbers and texts, which cannot fail
+	hash, id := sha256.Sum256(asked), pgtype.UUID{Bytes: event, Valid: true}
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+		if err := org.LockRights(ctx, tx, org.Refund); err != nil {
+			return err
+		}
+		everyone, err := org.Everyone(ctx, tx) // now that nobody can change what the caller may see
+		if err != nil {
+			return err
+		}
+		me := everyone[who.Staff]
+		if !me.SeesBills() {
+			return org.ErrForbidden
+		}
+		if _, _, err := viewing(me).find(ctx, tx, bill); err != nil {
+			return err
+		}
+		q := saledb.New(tx)
+		if err := q.LockReturns(ctx, saledb.LockReturnsParams{Shop: who.Shop, Sale: bill}); err != nil {
+			return err
+		}
+		if was, err := q.FindReturn(ctx, saledb.FindReturnParams{Shop: who.Shop, Event: id}); err == nil {
+			if was.SaleID != bill || !bytes.Equal(was.ContentHash, hash[:]) {
+				return errReused
+			}
+			out = saleapi.BillReturned{ReturnId: was.ID, No: was.ReturnNo, AmountSatang: was.Amount, At: was.CreatedAt.Time}
+			return nil
+		} else if !db.NoRow(err) {
+			return err
+		}
+		reason, ok := org.Detail(&in.Reason, 200)
+		if !ok || reason == nil {
+			return problem.Wrong(problem.Field{Name: "reason", Message: "ใส่เหตุผลที่คืน ไม่เกิน 200 ตัวอักษร"})
+		}
+		b, err := readReturnable(ctx, tx, bill)
+		if err != nil {
+			return err
+		}
+		if b.why != "" {
+			return conflict(0, b.why, "จำนวนหรือยอดเงินในบิลนี้ไม่ครบหรือขัดกันเอง จึงคิดเงินคืนไม่ได้")
+		}
+		parts, err := b.partsOf(in.Lines)
+		if err != nil {
+			return err
+		}
+		if in.IsVoid {
+			if err := b.isAll(parts); err != nil {
+				return err
+			}
+		}
+		if err := b.lockSellable(ctx, tx, parts); err != nil {
+			return err
+		}
+		total, each := b.comesTo(parts)
+		if total != in.AmountSatang {
+			e := conflict(0, "amount_changed", "ยอดคืนไม่ตรงกับที่เซิร์ฟเวอร์คิด ยังไม่มีอะไรถูกบันทึก ดูยอดใหม่แล้วยืนยันอีกครั้ง")
+			e.AmountSatang = &total
+			return e
+		}
+		payments, err := paysBack(in.Payments, total)
+		if err != nil {
+			return err
+		}
+		if err := audit.Do(ctx, tx, goodsReturned, ""); err != nil { // the return has the reason
+			return err
+		}
+		added, err := q.AddReturn(ctx, saledb.AddReturnParams{Shop: who.Shop, Sale: bill, N: int64(len(b.returns) + 1), Event: id, ContentHash: hash[:], Reason: *reason, Amount: total, IsVoid: in.IsVoid})
+		if db.NoRow(err) { // of another bill, at the same moment
+			return errReused
+		} else if err != nil {
+			return err
+		}
+		out = saleapi.BillReturned{ReturnId: added.ID, No: added.ReturnNo, AmountSatang: total, At: added.CreatedAt.Time}
+		for _, p := range payments {
+			p.Return = added.ID
+			if err := q.AddReturnPayment(ctx, p); err != nil {
+				return err
+			}
+		}
+		moves := make([]stock.Movement, len(parts))
+		for i, p := range parts {
+			line, err := q.AddReturnLine(ctx, saledb.AddReturnLineParams{Return: added.ID, Line: b.lines[p.line].id, Lot: p.lot, Qty: p.qty, Condition: string(p.condition), Amount: each[i]})
+			if err != nil {
+				return err
+			}
+			moves[i] = stock.Movement{Ref: fmt.Sprintf("sale.sale_return_line:%d", line), Type: stock.Return, Lot: p.lot, To: stock.Quarantined, Qty: p.qty, Reason: "ลูกค้าคืนสินค้า"}
+			if p.condition == saleapi.ReturnedSellable {
+				moves[i].To = stock.Sellable
+			}
+		}
+		return s.stock.Move(ctx, tx, moves)
+	})
+	return out, err
+}

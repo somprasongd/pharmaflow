@@ -6,6 +6,7 @@ package saleapi
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"time"
 
@@ -597,6 +598,54 @@ type BillReturn struct {
 	StaffName *string `json:"staffName"`
 }
 
+// BillReturnConflict defines model for BillReturnConflict.
+type BillReturnConflict struct {
+	// AmountSatang Of amount_changed
+	AmountSatang *int64 `json:"amountSatang,omitempty"`
+
+	// Code As in Problem
+	Code string `json:"code"`
+
+	// Line The line of the bill that it is about. Not there: the whole bill
+	Line *int32 `json:"line,omitempty"`
+
+	// Message Thai text for the user
+	Message string `json:"message"`
+}
+
+// BillReturnLine defines model for BillReturnLine.
+type BillReturnLine struct {
+	// Condition sellable goes back to its lot. The others are kept apart from what can be sold
+	Condition BillReturnedLineCondition `json:"condition"`
+
+	// Line That of BillLine
+	Line int32 `json:"line"`
+
+	// LotId The lot that came back. Null only when all of the line was sold from one
+	LotId *int64 `json:"lotId"`
+
+	// Qty In the base unit
+	Qty int32 `json:"qty"`
+}
+
+// BillReturnRequest defines model for BillReturnRequest.
+type BillReturnRequest struct {
+	// AmountSatang What the screen showed that the customer gets
+	AmountSatang int64 `json:"amountSatang"`
+
+	// IsVoid The whole bill is cancelled: lines has all that is left of it
+	IsVoid bool `json:"isVoid"`
+
+	// Lines A line of the bill may be here more than once, as for two lots or two conditions
+	Lines []BillReturnLine `json:"lines"`
+
+	// Payments Together amountSatang. Empty when that is 0. Each is above 0, and its channel up to 100 characters
+	Payments []BillReturnedPayment `json:"payments"`
+
+	// Reason Up to 200 characters. It may say something about health, so no answer has it
+	Reason string `json:"reason"`
+}
+
 // BillReturnable defines model for BillReturnable.
 type BillReturnable struct {
 	// LacksQty What still has no lot, because it was sold before the goods came in. That cannot come back yet
@@ -636,19 +685,29 @@ type BillReturnableLot struct {
 	SoldQty     int32   `json:"soldQty"`
 }
 
+// BillReturned defines model for BillReturned.
+type BillReturned struct {
+	AmountSatang int64     `json:"amountSatang"`
+	At           time.Time `json:"at"`
+
+	// No Such as RF-RX-2569-12-A-000001-1
+	No       string `json:"no"`
+	ReturnId int64  `json:"returnId"`
+}
+
 // BillReturnedLine defines model for BillReturnedLine.
 type BillReturnedLine struct {
 	// AmountSatang Its part of netSatang
 	AmountSatang int64 `json:"amountSatang"`
 
-	// Condition sellable went back to its lot. The others are kept apart from what can be sold
+	// Condition sellable goes back to its lot. The others are kept apart from what can be sold
 	Condition BillReturnedLineCondition `json:"condition"`
 	Line      int32                     `json:"line"`
 	LotId     int64                     `json:"lotId"`
 	Qty       int32                     `json:"qty"`
 }
 
-// BillReturnedLineCondition sellable went back to its lot. The others are kept apart from what can be sold
+// BillReturnedLineCondition sellable goes back to its lot. The others are kept apart from what can be sold
 type BillReturnedLineCondition string
 
 // BillReturnedPayment defines model for BillReturnedPayment.
@@ -1355,6 +1414,12 @@ type ListBillsParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// ReturnGoodsParams defines parameters for ReturnGoods.
+type ReturnGoodsParams struct {
+	// IdempotencyKey A new one for each return
+	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
+}
+
 // GetDrugSetParams defines parameters for GetDrugSet.
 type GetDrugSetParams struct {
 	// Have The version that the device keeps. With the same one there is no data in the answer, and with any other text there is
@@ -1386,6 +1451,9 @@ type CloseBillQueueEntryJSONRequestBody = BillQueueClose
 // GetBillSeriesJSONRequestBody defines body for GetBillSeries for application/json ContentType.
 type GetBillSeriesJSONRequestBody = BillSeriesAsked
 
+// ReturnGoodsJSONRequestBody defines body for ReturnGoods for application/json ContentType.
+type ReturnGoodsJSONRequestBody = BillReturnRequest
+
 // GetSaleSetChangesJSONRequestBody defines body for GetSaleSetChanges for application/json ContentType.
 type GetSaleSetChangesJSONRequestBody = KeptSet
 
@@ -1415,6 +1483,9 @@ type ServerInterface interface {
 	// GetBillReturns What came back of one bill, and what still can
 	// (GET /api/bills/{id}/returns)
 	GetBillReturns(c fiber.Ctx, id Id) error
+	// ReturnGoods Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
+	// (POST /api/bills/{id}/returns)
+	ReturnGoods(c fiber.Ctx, id Id, params ReturnGoodsParams) error
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(c fiber.Ctx) error
@@ -1678,6 +1749,59 @@ func (siw *ServerInterfaceWrapper) GetBillReturns(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ReturnGoods operation middleware
+func (siw *ServerInterfaceWrapper) ReturnGoods(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReturnGoodsParams
+
+	headers := c.GetReqHeaders()
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey openapi_types.UUID
+		n := len(valueList)
+		if n != 1 {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("Too many values for ParamName Idempotency-Key, 1 is required, but %d found", n))
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uuid"})
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err).Error())
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		return fiber.NewError(fiber.StatusBadRequest, "Header parameter Idempotency-Key is required, but not found")
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ReturnGoods(c, id, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // GetSaleSet operation middleware
 func (siw *ServerInterfaceWrapper) GetSaleSet(c fiber.Ctx) error {
 
@@ -1921,6 +2045,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bills/:id/returns", wrapper.GetBillReturns)
 
+	router.Post(options.BaseURL+"/api/bills/:id/returns", wrapper.ReturnGoods)
+
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
 
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
@@ -2113,6 +2239,46 @@ type GetBillReturnsdefaultJSONResponse struct {
 }
 
 func (response GetBillReturnsdefaultJSONResponse) VisitGetBillReturnsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ReturnGoodsRequestObject struct {
+	Id     Id `json:"id"`
+	Params ReturnGoodsParams
+	Body   *ReturnGoodsJSONRequestBody
+}
+
+type ReturnGoodsResponseObject interface {
+	VisitReturnGoodsResponse(ctx fiber.Ctx) error
+}
+
+type ReturnGoods200JSONResponse BillReturned
+
+func (response ReturnGoods200JSONResponse) VisitReturnGoodsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ReturnGoods409JSONResponse BillReturnConflict
+
+func (response ReturnGoods409JSONResponse) VisitReturnGoodsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type ReturnGoodsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ReturnGoodsdefaultJSONResponse) VisitReturnGoodsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2341,6 +2507,9 @@ type StrictServerInterface interface {
 	// GetBillReturns What came back of one bill, and what still can
 	// (GET /api/bills/{id}/returns)
 	GetBillReturns(ctx context.Context, request GetBillReturnsRequestObject) (GetBillReturnsResponseObject, error)
+	// ReturnGoods Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
+	// (POST /api/bills/{id}/returns)
+	ReturnGoods(ctx context.Context, request ReturnGoodsRequestObject) (ReturnGoodsResponseObject, error)
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(ctx context.Context, request GetSaleSetRequestObject) (GetSaleSetResponseObject, error)
@@ -2563,6 +2732,48 @@ func (sh *strictHandler) GetBillReturns(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(GetBillReturnsResponseObject); ok {
 		if err := validResponse.VisitGetBillReturnsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ReturnGoods operation middleware
+func (sh *strictHandler) ReturnGoods(ctx fiber.Ctx, id Id, params ReturnGoodsParams) error {
+	var request ReturnGoodsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body ReturnGoodsJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ReturnGoods(ctx.Context(), request.(ReturnGoodsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReturnGoods")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ReturnGoodsResponseObject); ok {
+		if err := validResponse.VisitReturnGoodsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -34,6 +34,8 @@ type returnable struct {
 }
 
 type returnableLine struct {
+	id        int64
+	product   *int64
 	net       int64 // satang, after all discounts
 	qty, back int32 // sold, and came back
 	lots      []returnableLot
@@ -45,10 +47,12 @@ type returnableLot struct {
 	back int32
 }
 
-// part is some of a line that comes back.
+// part is some of one lot that comes back to a line.
 type part struct {
-	line int // in returnable.lines
-	qty  int32
+	line      int // in returnable.lines
+	lot       int64
+	qty       int32
+	condition saleapi.BillReturnedLineCondition
 }
 
 // readReturnable is for a bill that the reader may see.
@@ -80,7 +84,7 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 		b.why = amountUnknown
 	}
 	for i, l := range rows {
-		one := returnableLine{lacks: sold[refs[i]].Lacks}
+		one := returnableLine{id: l.ID, product: l.ProductID, lacks: sold[refs[i]].Lacks}
 		if l.QtyBase == nil {
 			b.why = amountUnknown
 		} else {
@@ -150,19 +154,22 @@ func (b returnable) rest() (parts []part) {
 	for i, l := range b.lines {
 		for _, lot := range l.lots {
 			if left := lot.Qty - lot.back; left > 0 {
-				parts = append(parts, part{i, left})
+				parts = append(parts, part{line: i, lot: lot.Lot, qty: left})
 			}
 		}
 	}
 	return parts
 }
 
-// comesTo is what the customer gets when these come back too, in satang. It goes by all that came back so far, so
+// comesTo is what the customer gets when these come back too, in satang, and the part of each in its line. It goes by all that came back so far, so
 // it adds up to the same in any order and is never more than they paid. With the last of the bill they get what is left of that.
-func (b returnable) comesTo(parts []part) (total int64) {
+func (b returnable) comesTo(parts []part) (total int64, each []int64) {
 	lines, isAll := slices.Clone(b.lines), true
 	for _, p := range parts {
-		lines[p.line].back += p.qty
+		l := &lines[p.line]
+		before := l.worth()
+		l.back += p.qty
+		each = append(each, l.worth()-before)
 	}
 	for _, l := range lines {
 		total += l.worth()
@@ -171,7 +178,7 @@ func (b returnable) comesTo(parts []part) (total int64) {
 	if isAll || total > b.paid { // more: it was rounded down when they paid
 		total = b.paid
 	}
-	return total - b.refunded
+	return total - b.refunded, each
 }
 
 func (h handlers) GetBillReturns(ctx context.Context, r saleapi.GetBillReturnsRequestObject) (saleapi.GetBillReturnsResponseObject, error) {
@@ -199,7 +206,8 @@ func (s *Service) returns(ctx context.Context, who viewer, mayRefund bool, bill 
 			return err
 		}
 		if out.Why = orNull(b.why); b.why == "" {
-			out.PaidSatang, out.LeftSatang = &b.paid, new(b.comesTo(b.rest()))
+			left, _ := b.comesTo(b.rest())
+			out.PaidSatang, out.LeftSatang = &b.paid, &left
 			for i, l := range b.lines {
 				out.Lines[i].NetSatang = &l.net
 			}

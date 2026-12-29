@@ -143,12 +143,12 @@ func TestEveryOrderComesToWhatWasPaid(t *testing.T) {
 			for _, to := range states {
 				parts, isMore := []part{}, to != from
 				for i := range to {
-					parts, isMore = append(parts, part{i, to[i] - from[i]}), isMore && to[i] >= from[i]
+					parts, isMore = append(parts, part{line: i, qty: to[i] - from[i]}), isMore && to[i] >= from[i]
 				}
 				if !isMore {
 					continue
 				}
-				satang := now.comesTo(parts)
+				satang, _ := now.comesTo(parts)
 				all, isKnown := refunded[to]
 				if sum := now.refunded + satang; satang < 0 || sum > is.paid || isKnown && sum != all {
 					t.Fatalf("BIL-03/S5 %s: %d for %v after %v, %d in all and %d the other way, of %d", name, satang, to, from, sum, all, is.paid)
