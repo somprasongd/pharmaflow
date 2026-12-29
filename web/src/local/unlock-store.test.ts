@@ -530,3 +530,63 @@ test('SYS-04/S11 who is in charge can be read without a server, and what is not 
   goOn(7 * day)
   expect(await page.posts()).toBeNull()
 })
+
+/** The first two may hand over drugs, and the first is in charge of the shop until that day. */
+const [mayDispense, year] = [{ rights: [{ right: 'dispense-controlled', validUntil: null }] }, { type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }]
+const withPosts = (more = {}) => ready({ people: [person(1, mayDispense), person(2, mayDispense), person(3)], posts: [{ ...year, staffId: 1 }, { ...year, staffId: 3 }], ...more })
+const dutyOf = async (page: Page) => { const its = await page.duty(); if ('is' in its) throw new Error(its.because); return its.on }
+test('SYS-04/S31 SYS-04/S33 whoever is on duty is so in every tab and after the page is opened anew, and only their number and the time are kept', async () => {
+  expect(await dutyOf(open())).toBeNull() // nothing is known of this browser, which is not nobody
+  const page = await withPosts()
+  expect(await dutyOf(page)).toEqual([])
+  expect([await page.fits(1, right), await page.goOnDuty(1, clock)]).toEqual([{ is: 'approved', proof: null }, { is: 'on' }])
+  goOn(minute)
+  expect([await page.goOnDuty(1, clock, false), await dutyOf(open())]).toEqual([{ is: 'on' }, [{ staffId: 1, since: issued, seen: issued + minute }]])
+  const row = (await page.rows('unlock')).find((r) => r.duty)!
+  expect(Object.keys(row).toSorted()).toEqual(['deviceAddedAt', 'deviceId', 'duty', 'epoch', 'installation', 'key', 'seen', 'shopId', 'since', 'staffId'])
+  expect(await page.rows('events')).toEqual([])
+  goOn(every)
+  expect([await page.take(data({ people: [person(1)] }), await page.ask()), await dutyOf(page)]).toEqual(['kept', [{ staffId: 1, since: issued, seen: issued + minute }]])
+  expect([await open().goOffDuty(1), await dutyOf(page)]).toEqual([null, []])
+  // Somebody else said meanwhile that they left.
+  await page.goOnDuty(1, clock, false)
+  expect(await dutyOf(page)).toEqual([])
+})
+test.each([
+  ['another shop', async (page: Page) => page.pull({ shopId: shopId + 1 }), false],
+  ['another device', async (page: Page) => page.pull({ deviceId: deviceId + 1 }), false],
+  ['a device that is not allowed any more', async (page: Page) => page.sale.noteOut(), false],
+  ['a database that was put back', async (page: Page) => page.db.table('server').toCollection().modify((row: { epoch?: unknown }) => { row.epoch = 'made-up' }), false],
+  ['the same device', async (page: Page) => page.pull(), true],
+])('SYS-04/S32 with %s the duty goes, or stays only when nothing changed', async (_, becomes, stays) => {
+  const page = await withPosts()
+  await page.goOnDuty(1, clock)
+  expect(await dutyOf(page)).toHaveLength(1)
+  await becomes(page)
+  expect([(await dutyOf(page))?.length ?? 0, (await dutyOf(open()))?.length ?? 0]).toEqual(stays ? [1, 1] : [0, 0])
+})
+test('SYS-04/S35 only a pharmacist whom the list of the shop names today goes on duty', async () => {
+  const page = await withPosts({ posts: [{ ...year, staffId: 1, endsOn: '2026-12-01' }, { ...year, staffId: 3 }] })
+  const all = () => Promise.all([1, 2, 3].map(async (id) => (await page.goOnDuty(id, clock)).is))
+  expect(await all()).toEqual(['on', 'not_in_charge', 'not_in_charge'])
+  await page.goOffDuty(1)
+  goOn(day)
+  expect([await all(), await dutyOf(page)]).toEqual([['not_in_charge', 'not_in_charge', 'not_in_charge'], []])
+  const old = await ready({ people: [person(1, mayDispense)] }) // a server that says nothing of posts
+  expect(await old.goOnDuty(1, clock)).toEqual({ is: 'not_in_charge' })
+})
+test('SYS-04/S35 a PIN to go on duty counts with the others, and a right one does not end the count', async () => {
+  const page = await withPosts()
+  await miss(page, 2)
+  expect(await page.fits(1, wrong)).toEqual({ is: 'wrong', left: most - 3 })
+  expect(await page.fits(1, right)).toEqual({ is: 'approved', proof: null })
+  expect(await page.fits(1, wrong)).toEqual({ is: 'wrong', left: most - 4 })
+  expect((await page.fits(1, wrong)).is).toBe('paused')
+  expect([(await page.fits(1, right)).is, (await page.unlock(1, right)).is, (await page.fits(2, right)).is]).toEqual(['paused', 'paused', 'approved'])
+  expect(await page.rows('events')).toEqual([])
+})
+test('SYS-04/S33 what cannot be written is not on duty, and what cannot be removed still is', async () => {
+  const page = await withPosts()
+  page.db.close()
+  expect([await page.goOnDuty(1, clock), await page.goOffDuty(1), await dutyOf(open())]).toMatchObject([{ is: 'cannot' }, { is: 'failed' }, []])
+})

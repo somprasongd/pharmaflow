@@ -32,6 +32,9 @@ const dayAndTime = thai({ dateStyle: 'medium', timeStyle: 'short' })
 /** 24 ธ.ค. 2569 14:05. A day without a time shows only the day. */
 export const formatDateTime = (value: string | null) => (value?.includes('T') ? dayAndTime : formatDate)(value)
 
+/** 14:05, of a day that is known. */
+export const formatTime = thai({ timeStyle: 'short' })
+
 /** For under a field with a day: its year is not the Buddhist one, which would show as a year far away. Undefined when the year is not like that. */
 export const wrongYear = (day: string) => (day > '2400' ? 'ปีในช่องนี้เป็น ค.ศ. เช่น 2027 คือ พ.ศ. 2570' : undefined)
 /** A day that is ready to be asked for: while somebody types a year, it is one from long ago. */

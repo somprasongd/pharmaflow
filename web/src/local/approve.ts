@@ -13,7 +13,7 @@ export type PinAnswer = { proof: Proof | null } | 'wrong' | 'cannot' | { cannot:
 /** its: what the PIN is for. Null: it approves nothing, as in toApprove. */
 export type CheckPin = (staffId: number, pin: string, its: ToApprove | null, signal: AbortSignal) => Promise<PinAnswer>
 /** What a screen may say of it. now: by the clock that until goes by. */
-export function answerOf(its: TriedToApprove, now = Date.now()): PinAnswer {
+export function answerOf(its: TriedToApprove<Proof | null>, now = Date.now()): PinAnswer {
   if (its.is === 'paused') return { pausedSeconds: Math.max(1, Math.ceil((its.until - now) / 1000)) }
   return its.is === 'approved' ? { proof: its.proof } : its.is === 'wrong' ? 'wrong' : 'cannot'
 }
@@ -126,6 +126,12 @@ export function stillHeld(approvals: readonly Proven[], now: Seal | null, before
   return { approvals: held, lost: { drugs: last(false, before.drugs), discount: last(true, before.discount) } }
 }
 const has = (approvals: readonly Approval[], isDiscount: boolean) => approvals.some((a) => a.gates.some((gate) => (gate === 15) === isDiscount))
+
+/** Whoever went off duty confirms no drug any more, also when they come back. onDuty: as in Around. When that is not known nothing goes. */
+export function withoutLeft(approvals: readonly Proven[], onDuty: unknown): readonly Proven[] {
+  const isLeft = ({ staffId, gates }: Proven) => Array.isArray(onDuty) && !onDuty.includes(staffId) && gates.some((gate) => gatesOfDrugs.includes(gate))
+  return approvals.some(isLeft) ? approvals.map((a) => (isLeft(a) ? { ...a, gates: a.gates.filter((gate) => !gatesOfDrugs.includes(gate)) } : a)).filter((a) => a.gates.length) : approvals
+}
 
 /** For a gate that waits although there is an approval that holds for the bill: whoever gave it may not any more, such as when their post ended. */
 export const lossesNow = (approvals: readonly Approval[], { drugs, discount }: Losses): Losses =>

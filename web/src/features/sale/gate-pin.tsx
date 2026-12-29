@@ -82,34 +82,37 @@ function Reason({ label, value, reasons, isResting, isBusy, onChange, onDone }: 
   )
 }
 
-/** Nothing of the PIN stays when this goes, and an answer that comes after that is not heard. */
-export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, isTwice, isNotAll }, checkPin, attempt, isResting, reasons, onRight, ...names }: EnterPinProps) {
+/** Sends a PIN to be looked at. Nothing of it stays when whoever uses this goes, and an answer that comes after that is not heard. */
+export function usePinCheck(attempt: Attempt, check: (pin: string, signal: AbortSignal) => Promise<PinAnswer>, onRight: (proof: Proof | null) => void) {
   const leaving = useRef<AbortController>(undefined)
   useEffect(() => () => leaving.current?.abort(), [])
   // The page may have been drawn again while the answer was on its way.
   const latest = useRef(onRight)
   useEffect(() => { latest.current = onRight })
-  const pad = useRef<HTMLDivElement>(null)
-  const [reason, setReason] = useState('')
-  const needsReason = waiting(confirms, ...gatesWithReason).length > 0
-  useEffect(() => { if (attempt.refusal) pad.current?.scrollIntoView({ block: 'nearest' }) }, [attempt.refusal])
-
-  async function send(pin: string) {
+  return async function send(pin: string) {
     leaving.current = new AbortController()
     const [left, late] = [leaving.current.signal, inTime().signal]
     let right: Right | undefined
     await attempt.send(async () => {
       const over = AbortSignal.any([left, late])
       const gone = new Promise<undefined>((done) => { over.addEventListener('abort', () => done(undefined)) })
-      const answer = await Promise.race([checkPin(staffId, pin, result, over).catch(() => 'cannot' as const), gone])
+      const answer = await Promise.race([check(pin, over).catch(() => 'cannot' as const), gone])
       if (left.aborted) return { status: 204, data: undefined }
       if (late.aborted) return { status: 403, data: cannot }
       if (typeof answer !== 'object' || !('proof' in answer)) return { status: 403, data: refusalOf(answer) }
       right = answer
       return { status: 204, data: undefined }
     })
-    if (right && !left.aborted) latest.current(reason, right.proof)
+    if (right && !left.aborted) latest.current(right.proof)
   }
+}
+
+export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, isTwice, isNotAll }, checkPin, attempt, isResting, reasons, onRight, ...names }: EnterPinProps) {
+  const pad = useRef<HTMLDivElement>(null)
+  const [reason, setReason] = useState('')
+  const needsReason = waiting(confirms, ...gatesWithReason).length > 0
+  useEffect(() => { if (attempt.refusal) pad.current?.scrollIntoView({ block: 'nearest' }) }, [attempt.refusal])
+  const send = usePinCheck(attempt, (pin, signal) => checkPin(staffId, pin, result, signal), (proof) => onRight(reason, proof))
 
   const items = itemsOf({ ...result, checked: { ...result.checked, findings: confirms.filter((f) => f.gate !== 3) }, stops: [...confirms], listed: [], changes: [], raised: [], wrongLots: [] }, names)
   // A discount that is confirmed is among the items above.

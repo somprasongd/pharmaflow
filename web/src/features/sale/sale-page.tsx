@@ -46,6 +46,8 @@ export interface SalePageProps extends SaleInput {
   isPayOpen?: boolean
   /** Why nothing can be paid here now, whatever is in the bill. */
   whyNoPay?: string | undefined
+  /** Somebody pressed the key to go on or off duty. */
+  onDutyKey?: (() => void) | undefined
   /** Beside the search, as long as nothing is in the bill. */
   besideEmpty?: ReactNode
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
@@ -53,7 +55,7 @@ export interface SalePageProps extends SaleInput {
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, besideEmpty, onRefusedScan, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, besideEmpty, onRefusedScan, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -222,6 +224,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (does === 'search') return goBack()
     if (does === 'help') return setShowingKeys(true)
     if (does === 'park') return void park(since)
+    if (does === 'duty') return onDutyKey?.()
     if (does === 'history') return askHistory()
     if (!cart.lines.length) return choose(null, 'ยังไม่มีของในบิล')
     // As with the mouse, so that a key can do no more than the button does.
