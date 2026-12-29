@@ -60,7 +60,7 @@ func TestHeldLots(t *testing.T) {
 		asked = append(asked, lines)
 		return map[int64]CustomerReturn{17: {Bill: 5, BillNo: new("MADE-UP"), No: "RF-1", Condition: "unchecked", Reason: new("typed")}}, nil
 	})
-	run(t, pool, "update stock.lot set exp_date = '2020-12-31', lot_no = 'MADE-UP-1', unit_cost = 777 where id = 1")
+	run(t, pool, "update stock.lot set exp_date = '2020-12-31', lot_no = 'MADE-UP-1', unit_cost = 7777777 where id = 1")
 	equal(t, "STK-05/S1 nothing yet", fmt.Sprint(len(s.heldPage(t, owner, nil).Lots), len(asked)), "0 0")
 	equal(t, "STK-05/S1", s.moved(t, owner, 1, 1, sell, hold, 4, "x1")+s.moved(t, owner, 1, 2, hold, waste, 1, "x2")+s.moved(t, owner, 2, 3, sell, waste, 2, "x3")+
 		s.moved(t, owner, 4, 4, sell, hold, 1, "x4")+s.moved(t, druggist, 4, 5, hold, sell, 1, "x5"), "12345")
@@ -75,7 +75,7 @@ func TestHeldLots(t *testing.T) {
 		got = append(got, fmt.Sprint(l.Id, " ", l.ProductId, " ", l.TradeName, " ", seen(l.StrengthText), " ", l.BaseUnit, " ", seen(l.StoragePlace), " ", seen(l.LotNo), " ", seen(l.ExpiresOn), " ", l.IsExpired, " ", l.Quarantined, " ", l.ToDestroy, " ", l.HasMoreMoves))
 	}
 	equal(t, "STK-05/S1 the lots", strings.Join(got, ", "), "1 1 Made-up A 1 สมมติ เม็ดสมมติ A-2 MADE-UP-1 2020-12-31 true 4 1 false, 2 2 Made-up B ? ชิ้นสมมติ ? ? ? false 1 2 false")
-	if text, _ := json.Marshal(page); strings.Contains(strings.ToLower(string(text)), "cost") || strings.Contains(string(text), "777") {
+	if text, _ := json.Marshal(page); strings.Contains(strings.ToLower(string(text)), "cost") || strings.Contains(string(text), "7777777") {
 		t.Errorf("STK-05/S1 a cost: %s", text)
 	}
 	const by = " สมมติ เจ้าของ "
