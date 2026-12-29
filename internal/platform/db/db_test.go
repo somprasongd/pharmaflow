@@ -241,6 +241,9 @@ var (
 			insert into label.drug_change (organization_id, product_id, created_by) select 1, min(id), 1 from catalog.product;`,
 		95: `update catalog.shop_product set is_quick = true;`,
 		96: `insert into org.shop_setting (shop_id, key, value) values (1, 'show_pictures', 'off');`,
+		97: `insert into label.own_label (legal_entity_id, product_id, ended_at, ended_by) select 1, min(id), now(), 1 from catalog.product;
+			insert into label.own_revision (legal_entity_id, own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, is_accepted, reason, decided_at, decided_by) values (1, 1, 1, 'made up', 'x', 'any', 1, 2, 1, false, 'x', now(), 1);
+			insert into label.own_line (legal_entity_id, revision_id, position, field, phrase_revision_id, numbers, text_th) values (1, 1, 1, 'dose', 1, '{"n": "1"}', null), (1, 1, 2, 'dose', null, '{}', 'x');`,
 	}
 )
 

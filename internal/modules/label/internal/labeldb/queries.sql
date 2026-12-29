@@ -27,3 +27,41 @@ select x.product_id, left(md5(string_agg(x.said, ' ' order by x.said)), 12)::tex
   select l.product_id, 'chosen ' || l.id || ' ' || l.version as said, true as is_label from label.product_label l where l.code is not null
   union all select d.product_id, 'drug ' || max(d.id), false from label.drug_change d group by d.product_id) x
 group by x.product_id having bool_or(x.is_label) order by x.product_id;
+
+-- name: LockOwn :exec
+-- Before a label of the shop for this product is read to be written or decided on, so that the same request that comes twice at once saves one.
+select pg_advisory_xact_lock(hashtextextended('label.own ' || sqlc.arg(product)::bigint, 0));
+
+-- name: ListOwn :many
+-- Every revision of what the shop wrote for a product, the last one first. Not of a label that nobody wants any more.
+select w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at
+from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.ended_at is null and w.product_id = sqlc.arg(product) order by w.id, r.number desc;
+
+-- name: ListOwnLines :many
+select n.revision_id, n.field, coalesce(n.phrase_revision_id, 0)::bigint as phrase, n.numbers, n.text_th from label.own_label w join label.own_revision r on r.own_label_id = w.id join label.own_line n on n.revision_id = r.id
+where w.ended_at is null and w.product_id = sqlc.arg(product) order by n.revision_id, n.position;
+
+-- name: ListWaiting :many
+-- The products with a last revision that waits for a pharmacist.
+select w.product_id::text from label.own_label w join label.own_revision r on r.own_label_id = w.id
+where w.ended_at is null and r.is_accepted is null and not exists (select from label.own_revision o where o.own_label_id = w.id and o.number > r.number) group by w.product_id order by w.product_id;
+
+-- name: AddOwn :one
+insert into label.own_label (product_id) values (sqlc.arg(product)) returning id;
+
+-- name: ChangeOwn :execrows
+-- Before a new revision or a decision. No row: somebody else was first, or ended it.
+update label.own_label w set version = w.version + 1, ended_at = case when sqlc.arg(is_end)::boolean then now() end, ended_by = case when sqlc.arg(is_end)::boolean then sqlc.arg(by)::bigint end
+where w.id = sqlc.arg(id) and w.version = sqlc.arg(version) and w.ended_at is null;
+
+-- name: AddOwnRevision :one
+-- is_accepted: true, or null for a draft.
+insert into label.own_revision (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, is_accepted, decided_at, decided_by)
+values (sqlc.arg(label), sqlc.arg(number), sqlc.arg(drug_key), sqlc.arg(name), sqlc.arg(audience), sqlc.narg(min_age), sqlc.narg(max_age), sqlc.arg(by)::bigint, case when sqlc.arg(is_accepted)::boolean then true end,
+  case when sqlc.arg(is_accepted)::boolean then now() end, case when sqlc.arg(is_accepted)::boolean then sqlc.arg(by)::bigint end) returning id;
+
+-- name: AddOwnLine :exec
+insert into label.own_line (revision_id, position, field, phrase_revision_id, numbers, text_th) values (sqlc.arg(revision), sqlc.arg(position), sqlc.arg(field), sqlc.narg(phrase), sqlc.arg(numbers), sqlc.narg(text));
+
+-- name: DecideOwn :exec
+update label.own_revision r set is_accepted = sqlc.arg(is_accepted)::boolean, reason = sqlc.narg(reason), decided_at = now(), decided_by = sqlc.arg(by)::bigint where r.own_label_id = sqlc.arg(label) and r.number = sqlc.arg(number) and r.is_accepted is null;

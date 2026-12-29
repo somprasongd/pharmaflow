@@ -1,0 +1,69 @@
+-- +goose Up
+-- A label that the shops of a legal entity wrote themselves for a product. What it says is in its revisions. The row stays when nobody wants it any more.
+create table label.own_label (
+  id              bigint generated always as identity primary key,
+  legal_entity_id bigint not null default org.legal_entity() references org.legal_entity,
+  product_id      bigint not null references catalog.product,
+  version         int not null default 1, -- another one with every revision and every decision
+  ended_at        timestamptz, -- for good. Null: not
+  ended_by        bigint references org.staff,
+  constraint own_label_of_entity unique (legal_entity_id, id),
+  constraint own_label_ended_by_one check (num_nonnulls(ended_at, ended_by) in (0, 2))
+);
+create index on label.own_label (product_id);
+
+-- The server may not change what it says. It adds the answer of the pharmacist.
+create table label.own_revision (
+  id              bigint generated always as identity primary key,
+  legal_entity_id bigint not null default org.legal_entity() references org.legal_entity,
+  own_label_id    bigint not null,
+  number          int not null check (number > 0),
+  drug_key        text not null, -- what was in the product then, as in product_label
+  name            text not null check (org.is_detail(name, 100)),
+  audience        text not null check (audience in ('any', 'adult', 'child')),
+  min_age_months  int check (min_age_months > 0), -- as in drugref.label
+  max_age_months  int check (max_age_months > 0),
+  written_at      timestamptz not null default now(),
+  written_by      bigint not null references org.staff,
+  is_accepted     boolean, -- null: it waits for a pharmacist, or did until there was a newer one
+  reason          text check (org.is_detail(reason, 200)), -- why not
+  decided_at      timestamptz,
+  decided_by      bigint references org.staff,
+  foreign key (legal_entity_id, own_label_id) references label.own_label (legal_entity_id, id),
+  constraint own_revision_of_entity unique (legal_entity_id, id, written_at),
+  constraint own_revision_once unique (own_label_id, number),
+  constraint own_revision_decided_by_one check (num_nonnulls(is_accepted, decided_at, decided_by) in (0, 3)),
+  constraint own_revision_says_why_not check ((reason is not null) = (is_accepted is false)),
+  check (min_age_months < max_age_months)
+);
+
+-- As a line of a label of the central data. The server checks the numbers of a phrase before it saves them.
+create table label.own_line (
+  legal_entity_id    bigint not null default org.legal_entity() references org.legal_entity,
+  revision_id        bigint not null,
+  written_at         timestamptz not null default now(), -- the server may not say it: so a line only goes with a revision of the same transaction
+  position           int not null,
+  field              text not null check (field in ('used_for', 'dose', 'frequency', 'meal', 'warning')),
+  phrase_revision_id bigint references drugref.phrase,
+  numbers            jsonb not null default '{}' check (jsonb_typeof(numbers) = 'object'),
+  text_th            text check (org.is_detail(text_th, 300) and text_th !~ '[{}]'),
+  primary key (revision_id, position),
+  constraint own_line_with_its_revision foreign key (legal_entity_id, revision_id, written_at) references label.own_revision (legal_entity_id, id, written_at),
+  check (num_nonnulls(phrase_revision_id, text_th) = 1),
+  check (text_th is null or numbers = '{}')
+);
+
+create trigger trace after insert or update or delete on label.own_label for each row execute function platform.trace('product_id', 'ended_at', 'ended_by');
+create trigger trace after insert or update or delete on label.own_revision for each row execute function platform.trace('own_label_id', 'number', 'audience', 'written_at', 'written_by', 'is_accepted', 'decided_at', 'decided_by');
+alter table label.own_label enable row level security;
+alter table label.own_revision enable row level security;
+alter table label.own_line enable row level security;
+create policy share on label.own_label using (legal_entity_id = (select org.legal_entity()));
+create policy share on label.own_revision using (legal_entity_id = (select org.legal_entity()));
+create policy share on label.own_line using (legal_entity_id = (select org.legal_entity()));
+grant select, insert (product_id), update (version, ended_at, ended_by) on label.own_label to pharmaflow_app;
+grant select, insert (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, is_accepted, decided_at, decided_by), update (is_accepted, reason, decided_at, decided_by) on label.own_revision to pharmaflow_app;
+grant select, insert (revision_id, position, field, phrase_revision_id, numbers, text_th) on label.own_line to pharmaflow_app;
+
+-- +goose Down
+drop table label.own_line, label.own_revision, label.own_label;

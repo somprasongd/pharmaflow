@@ -23,7 +23,7 @@ let isProductBusy: boolean
 /** Undefined: the server is busy. */
 let answer: ProductLabels | undefined
 let asked: string[]
-const nothingChosen = { drugKey: 'k', chosen: [], toChooseAgain: [] }
+const nothingChosen = { drugKey: 'k', chosen: [], toChooseAgain: [], own: [] }
 
 beforeEach(() => {
   version = 1

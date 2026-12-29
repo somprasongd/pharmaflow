@@ -596,6 +596,43 @@ func (q *Queries) ListLabels(ctx context.Context, arg ListLabelsParams) ([]ListL
 	return items, nil
 }
 
+const listPhrases = `-- name: ListPhrases :many
+select c.code, p.revision_id, p.text_th from drugref.phrase p join drugref.content_revision r on r.id = p.revision_id join drugref.content c on c.id = r.content_id
+where p.revision_id = any ($1::bigint[]) or c.code = any ($2::text[]) and c.current_revision_id = p.revision_id and c.withdrawn_at is null
+`
+
+type ListPhrasesParams struct {
+	Revisions []int64
+	Codes     []string
+}
+
+type ListPhrasesRow struct {
+	Code       string
+	RevisionID int64
+	TextTh     string
+}
+
+// Those in use with one of these codes, and these revisions, in use or not.
+func (q *Queries) ListPhrases(ctx context.Context, arg ListPhrasesParams) ([]ListPhrasesRow, error) {
+	rows, err := q.db.Query(ctx, listPhrases, arg.Revisions, arg.Codes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPhrasesRow
+	for rows.Next() {
+		var i ListPhrasesRow
+		if err := rows.Scan(&i.Code, &i.RevisionID, &i.TextTh); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTopicsForDevice = `-- name: ListTopicsForDevice :many
 select t.code, t.name_th, t.kind, array(select distinct m.main_id from drugref.warning_gap g join drugref.ingredient_main m on m.id = g.ingredient_id
   where g.topic = t.code order by 1)::bigint[] as gaps

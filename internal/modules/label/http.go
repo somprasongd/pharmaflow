@@ -24,3 +24,12 @@ func (h handlers) ListProductLabels(ctx context.Context, r labelapi.ListProductL
 func (h handlers) ChooseProductLabel(ctx context.Context, r labelapi.ChooseProductLabelRequestObject) (labelapi.ChooseProductLabelResponseObject, error) {
 	return labelapi.ChooseProductLabel204Response{}, h.s.choose(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 }
+
+func (h handlers) WriteOwnLabel(ctx context.Context, r labelapi.WriteOwnLabelRequestObject) (labelapi.WriteOwnLabelResponseObject, error) {
+	who := org.CallerOf(ctx)
+	return labelapi.WriteOwnLabel204Response{}, h.s.write(ctx, who.Actor, who.May(org.Classify), r.Id, *r.Body)
+}
+
+func (h handlers) DecideOwnLabel(ctx context.Context, r labelapi.DecideOwnLabelRequestObject) (labelapi.DecideOwnLabelResponseObject, error) {
+	return labelapi.DecideOwnLabel204Response{}, h.s.decide(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
+}

@@ -7,6 +7,8 @@ package labeldb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addDrugChange = `-- name: AddDrugChange :exec
@@ -21,6 +23,104 @@ type AddDrugChangeParams struct {
 func (q *Queries) AddDrugChange(ctx context.Context, arg AddDrugChangeParams) error {
 	_, err := q.db.Exec(ctx, addDrugChange, arg.Product, arg.By)
 	return err
+}
+
+const addOwn = `-- name: AddOwn :one
+insert into label.own_label (product_id) values ($1) returning id
+`
+
+func (q *Queries) AddOwn(ctx context.Context, product int64) (int64, error) {
+	row := q.db.QueryRow(ctx, addOwn, product)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const addOwnLine = `-- name: AddOwnLine :exec
+insert into label.own_line (revision_id, position, field, phrase_revision_id, numbers, text_th) values ($1, $2, $3, $4, $5, $6)
+`
+
+type AddOwnLineParams struct {
+	Revision int64
+	Position int32
+	Field    string
+	Phrase   *int64
+	Numbers  []byte
+	Text     *string
+}
+
+func (q *Queries) AddOwnLine(ctx context.Context, arg AddOwnLineParams) error {
+	_, err := q.db.Exec(ctx, addOwnLine,
+		arg.Revision,
+		arg.Position,
+		arg.Field,
+		arg.Phrase,
+		arg.Numbers,
+		arg.Text,
+	)
+	return err
+}
+
+const addOwnRevision = `-- name: AddOwnRevision :one
+insert into label.own_revision (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, is_accepted, decided_at, decided_by)
+values ($1, $2, $3, $4, $5, $6, $7, $8::bigint, case when $9::boolean then true end,
+  case when $9::boolean then now() end, case when $9::boolean then $8::bigint end) returning id
+`
+
+type AddOwnRevisionParams struct {
+	Label      int64
+	Number     int32
+	DrugKey    string
+	Name       string
+	Audience   string
+	MinAge     *int32
+	MaxAge     *int32
+	By         int64
+	IsAccepted bool
+}
+
+// is_accepted: true, or null for a draft.
+func (q *Queries) AddOwnRevision(ctx context.Context, arg AddOwnRevisionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addOwnRevision,
+		arg.Label,
+		arg.Number,
+		arg.DrugKey,
+		arg.Name,
+		arg.Audience,
+		arg.MinAge,
+		arg.MaxAge,
+		arg.By,
+		arg.IsAccepted,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const changeOwn = `-- name: ChangeOwn :execrows
+update label.own_label w set version = w.version + 1, ended_at = case when $1::boolean then now() end, ended_by = case when $1::boolean then $2::bigint end
+where w.id = $3 and w.version = $4 and w.ended_at is null
+`
+
+type ChangeOwnParams struct {
+	IsEnd   bool
+	By      int64
+	ID      int64
+	Version int32
+}
+
+// Before a new revision or a decision. No row: somebody else was first, or ended it.
+func (q *Queries) ChangeOwn(ctx context.Context, arg ChangeOwnParams) (int64, error) {
+	result, err := q.db.Exec(ctx, changeOwn,
+		arg.IsEnd,
+		arg.By,
+		arg.ID,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const choose = `-- name: Choose :execrows
@@ -57,6 +157,29 @@ func (q *Queries) Choose(ctx context.Context, arg ChooseParams) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const decideOwn = `-- name: DecideOwn :exec
+update label.own_revision r set is_accepted = $1::boolean, reason = $2, decided_at = now(), decided_by = $3::bigint where r.own_label_id = $4 and r.number = $5 and r.is_accepted is null
+`
+
+type DecideOwnParams struct {
+	IsAccepted bool
+	Reason     *string
+	By         int64
+	Label      int64
+	Number     int32
+}
+
+func (q *Queries) DecideOwn(ctx context.Context, arg DecideOwnParams) error {
+	_, err := q.db.Exec(ctx, decideOwn,
+		arg.IsAccepted,
+		arg.Reason,
+		arg.By,
+		arg.Label,
+		arg.Number,
+	)
+	return err
 }
 
 const listChoices = `-- name: ListChoices :many
@@ -164,6 +287,137 @@ func (q *Queries) ListMarks(ctx context.Context) ([]ListMarksRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const listOwn = `-- name: ListOwn :many
+select w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at
+from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.ended_at is null and w.product_id = $1 order by w.id, r.number desc
+`
+
+type ListOwnRow struct {
+	LabelID      int64
+	Version      int32
+	ID           int64
+	Number       int32
+	DrugKey      string
+	Name         string
+	Audience     string
+	MinAgeMonths *int32
+	MaxAgeMonths *int32
+	WrittenAt    pgtype.Timestamptz
+	IsAccepted   *bool
+	Reason       *string
+	DecidedAt    pgtype.Timestamptz
+}
+
+// Every revision of what the shop wrote for a product, the last one first. Not of a label that nobody wants any more.
+func (q *Queries) ListOwn(ctx context.Context, product int64) ([]ListOwnRow, error) {
+	rows, err := q.db.Query(ctx, listOwn, product)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnRow
+	for rows.Next() {
+		var i ListOwnRow
+		if err := rows.Scan(
+			&i.LabelID,
+			&i.Version,
+			&i.ID,
+			&i.Number,
+			&i.DrugKey,
+			&i.Name,
+			&i.Audience,
+			&i.MinAgeMonths,
+			&i.MaxAgeMonths,
+			&i.WrittenAt,
+			&i.IsAccepted,
+			&i.Reason,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnLines = `-- name: ListOwnLines :many
+select n.revision_id, n.field, coalesce(n.phrase_revision_id, 0)::bigint as phrase, n.numbers, n.text_th from label.own_label w join label.own_revision r on r.own_label_id = w.id join label.own_line n on n.revision_id = r.id
+where w.ended_at is null and w.product_id = $1 order by n.revision_id, n.position
+`
+
+type ListOwnLinesRow struct {
+	RevisionID int64
+	Field      string
+	Phrase     int64
+	Numbers    []byte
+	TextTh     *string
+}
+
+func (q *Queries) ListOwnLines(ctx context.Context, product int64) ([]ListOwnLinesRow, error) {
+	rows, err := q.db.Query(ctx, listOwnLines, product)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnLinesRow
+	for rows.Next() {
+		var i ListOwnLinesRow
+		if err := rows.Scan(
+			&i.RevisionID,
+			&i.Field,
+			&i.Phrase,
+			&i.Numbers,
+			&i.TextTh,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaiting = `-- name: ListWaiting :many
+select w.product_id::text from label.own_label w join label.own_revision r on r.own_label_id = w.id
+where w.ended_at is null and r.is_accepted is null and not exists (select from label.own_revision o where o.own_label_id = w.id and o.number > r.number) group by w.product_id order by w.product_id
+`
+
+// The products with a last revision that waits for a pharmacist.
+func (q *Queries) ListWaiting(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listWaiting)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var w_product_id string
+		if err := rows.Scan(&w_product_id); err != nil {
+			return nil, err
+		}
+		items = append(items, w_product_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockOwn = `-- name: LockOwn :exec
+select pg_advisory_xact_lock(hashtextextended('label.own ' || $1::bigint, 0))
+`
+
+// Before a label of the shop for this product is read to be written or decided on, so that the same request that comes twice at once saves one.
+func (q *Queries) LockOwn(ctx context.Context, product int64) error {
+	_, err := q.db.Exec(ctx, lockOwn, product)
+	return err
 }
 
 const stopChoosing = `-- name: StopChoosing :execrows

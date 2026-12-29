@@ -27,6 +27,8 @@ import type {
   GetLabelSetParams,
   LabelChoice,
   LabelSet,
+  OwnLabelDecision,
+  OwnLabelWritten,
   ProblemResponse,
   ProductLabels
 } from './api.gen.schemas';
@@ -466,4 +468,208 @@ export const useChooseProductLabel = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChooseProductLabelMutationOptions(options), queryClient);
+    }
+    export type writeOwnLabelResponse204 = {
+  data: void
+  status: 204
+}
+
+export type writeOwnLabelResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type writeOwnLabelResponseSuccess = (writeOwnLabelResponse204) & {
+  headers: Headers;
+};
+export type writeOwnLabelResponseError = (writeOwnLabelResponseDefault) & {
+  headers: Headers;
+};
+
+export type writeOwnLabelResponse = (writeOwnLabelResponseSuccess | writeOwnLabelResponseError)
+
+export const getWriteOwnLabelUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/own-label`
+}
+
+/**
+ * Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel
+ * @summary Write a label for a product, or a new revision of one, for every shop of the legal entity
+ */
+export const writeOwnLabel = async (id: number,
+    ownLabelWritten: OwnLabelWritten, options?: RequestInit): Promise<writeOwnLabelResponse> => {
+
+  const res = await fetch(getWriteOwnLabelUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ownLabelWritten)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: writeOwnLabelResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as writeOwnLabelResponse
+}
+
+
+
+
+
+export const getWriteOwnLabelMutationKey = () => ['writeOwnLabel'] as const;
+
+export const getWriteOwnLabelMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeOwnLabel>>, TError,WriteOwnLabelMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof writeOwnLabel>>, TError,WriteOwnLabelMutationVariables, TContext> => {
+
+const mutationKey = getWriteOwnLabelMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof writeOwnLabel>>, WriteOwnLabelMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  writeOwnLabel(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WriteOwnLabelMutationResult = NonNullable<Awaited<ReturnType<typeof writeOwnLabel>>>
+    export type WriteOwnLabelMutationBody = OwnLabelWritten
+    export type WriteOwnLabelMutationError = ProblemResponse
+    export type WriteOwnLabelMutationVariables = {id: number;data: OwnLabelWritten}
+
+    /**
+ * Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel
+ * @summary Write a label for a product, or a new revision of one, for every shop of the legal entity
+ */
+export const useWriteOwnLabel = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeOwnLabel>>, TError,WriteOwnLabelMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof writeOwnLabel>>,
+        TError,
+        WriteOwnLabelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWriteOwnLabelMutationOptions(options), queryClient);
+    }
+    export type decideOwnLabelResponse204 = {
+  data: void
+  status: 204
+}
+
+export type decideOwnLabelResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type decideOwnLabelResponseSuccess = (decideOwnLabelResponse204) & {
+  headers: Headers;
+};
+export type decideOwnLabelResponseError = (decideOwnLabelResponseDefault) & {
+  headers: Headers;
+};
+
+export type decideOwnLabelResponse = (decideOwnLabelResponseSuccess | decideOwnLabelResponseError)
+
+export const getDecideOwnLabelUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/own-label/decision`
+}
+
+/**
+ * 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 changed: somebody was first, or nothing waits
+ * @summary Accept or refuse the last draft of a label of the shop, or end the label for good
+ */
+export const decideOwnLabel = async (id: number,
+    ownLabelDecision: OwnLabelDecision, options?: RequestInit): Promise<decideOwnLabelResponse> => {
+
+  const res = await fetch(getDecideOwnLabelUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ownLabelDecision)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: decideOwnLabelResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as decideOwnLabelResponse
+}
+
+
+
+
+
+export const getDecideOwnLabelMutationKey = () => ['decideOwnLabel'] as const;
+
+export const getDecideOwnLabelMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideOwnLabel>>, TError,DecideOwnLabelMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof decideOwnLabel>>, TError,DecideOwnLabelMutationVariables, TContext> => {
+
+const mutationKey = getDecideOwnLabelMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof decideOwnLabel>>, DecideOwnLabelMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  decideOwnLabel(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DecideOwnLabelMutationResult = NonNullable<Awaited<ReturnType<typeof decideOwnLabel>>>
+    export type DecideOwnLabelMutationBody = OwnLabelDecision
+    export type DecideOwnLabelMutationError = ProblemResponse
+    export type DecideOwnLabelMutationVariables = {id: number;data: OwnLabelDecision}
+
+    /**
+ * 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 changed: somebody was first, or nothing waits
+ * @summary Accept or refuse the last draft of a label of the shop, or end the label for good
+ */
+export const useDecideOwnLabel = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideOwnLabel>>, TError,DecideOwnLabelMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof decideOwnLabel>>,
+        TError,
+        DecideOwnLabelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDecideOwnLabelMutationOptions(options), queryClient);
     }
