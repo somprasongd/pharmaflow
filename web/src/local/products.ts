@@ -61,6 +61,8 @@ const longest = 100
 /** The words of a name without its strengths and without the signs around them. */
 const bareWords = (rest: string) => rest.split(' ').map((word) => word.replace(/^[,;+/()[\]-]+|[,;+/()[\]-]+$/g, '')).filter(Boolean)
 const bareOf = (rest: string) => squeezed(bareWords(rest).join(' '))
+/** The same for two names that differ only in capitals and spaces, and once more without the strength. */
+export const nameKeys = (name: string) => [squeezed(plainly(name).trim()), bareOf(strengthsIn(plainly(name)).rest)].filter(Boolean)
 /** As it is written, in small letters. */
 const lettersOf = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ')
 /** begins: finds it where a word begins, which is after anything but a letter, a digit or a Thai mark. bare: all but the strengths. */
@@ -183,7 +185,7 @@ const isStopped = (why: CannotSell | 'needs_update') => why === 'suspended' || w
 /** The search still shows one that needs an update, or it would look as if the shop did not have it. */
 export const isRefused = (why: CannotSell | 'needs_update') => why === 'needs_update' || isStopped(why)
 /** Zeros in front make no other barcode, as in the database (catalog.gtin). */
-const keyOf = (code: string) => (/^(\d{8}|\d{12,14})$/.test(code) ? code.padStart(14, '0') : code.toUpperCase())
+export const keyOf = (code: string) => (/^(\d{8}|\d{12,14})$/.test(code) ? code.padStart(14, '0') : code.toUpperCase())
 
 /** Reads every product once. After that change() takes only those that are new or not the same any more.
  *  areOthersOwn: the other names are names of the thing itself, as those of an ingredient are. Those of a product are what is in it. */

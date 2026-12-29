@@ -1,8 +1,8 @@
-import { Barcode, X } from 'lucide-react'
+import { Barcode, Plus, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { readEntry, type Entry } from '@/local/entry'
 import type { Catalogue, Hit } from '@/local/products'
-import { IconButton, Key } from '@/ui/button'
+import { Button, IconButton, Key } from '@/ui/button'
 import { FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { StatusBadge } from '@/ui/notice'
@@ -20,6 +20,8 @@ type SaleSearchProps = Pick<Sale, 'catalogue' | 'offerOf' | 'around' | 'unread' 
   /** A barcode that somebody typed. */
   onCode: (entry: Entry) => void
   onPick: (hit: Hit, quantity: number) => void
+  /** Of words that no product has. Missing: none can be added now. */
+  onNew?: ((words: string, quantity: number) => void) | undefined
   /** An arrow while nothing is typed: to the line before in the bill, or to the next. */
   onMove: (by: 1 | -1) => void
   /** The key that leads here. */
@@ -34,7 +36,7 @@ function entryOf(catalogue: Catalogue, typed: string): Entry {
   return entry.is === 'words' && entry.words && catalogue.scan(entry.words).is !== 'unknown' ? { is: 'code', quantity: entry.quantity, code: entry.words } : entry
 }
 
-export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onMove, shortcut, beside, turn }: SaleSearchProps) {
+export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onNew, onMove, shortcut, beside, turn }: SaleSearchProps) {
   const id = useId()
   const [typed, setTyped] = useState('')
   // What was typed for one bill, such as 3*, is not for the one that came in its place.
@@ -79,6 +81,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
     else if (isPerson && now.is === 'words' && event.currentTarget.value === shown && hits[at]) pick(hits[at], now.quantity)
   }
 
+  const isMissing = entry.is === 'words' && !!found && !found.isTooLong && !found.stopped.length && !hits.some(({ nearBecause }) => !nearBecause.length)
   const status = entry.is === 'wrong_quantity' ? 'จำนวนหน้า * ต้องเป็น 1 ถึง 9,999' : entry.is === 'code' ? `กด Enter เพื่อใส่ Barcode ${entry.code}`
     : !found ? 'ยิงหรือพิมพ์ชื่อสินค้าต่อ' : found.isTooLong ? 'คำค้นยาวเกินไป' : !hits.length ? (found.stopped.length ? 'ไม่มีตัวที่ขายได้' : `ไม่มี "${entry.words}" ในสินค้าของร้าน${unread ? `ที่อ่านได้ · มีสินค้า ${unread} ตัวที่อ่านไม่ได้` : ''}`)
       : `${found.isMore ? `แสดง ${most} รายการแรก พิมพ์เพิ่มให้แคบลง` : `พบ ${hits.length} รายการ`}${at < 0 ? `${hits[0]!.nearBecause.length ? ' มีแต่ผลใกล้เคียง' : ''} กดลูกศรลงเพื่อเลือก` : ''}`
@@ -98,6 +101,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
       <p id={`${id}status`} role="status" className="flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground empty:hidden">
         {shown.trim() && <>{quantity !== null && <strong className="text-lg font-semibold text-foreground">จะใส่จำนวน {quantity.toLocaleString('en-US')}</strong>}<span className="wrap-anywhere">{status}</span>{found?.stopped.slice(0, 3).map((each) => <span key={each.product.id} className="w-full text-foreground wrap-anywhere">ขายไม่ได้: {nameInSale(each.product)} · {whyNot(each.product)}{each.nearBecause.length > 0 && ` · ${nearWords(each)}`}</span>)}{found && found.stopped.length > 3 && <span>และอีก {found.stopped.length - 3} ตัวที่ขายไม่ได้</span>}</>}
       </p>
+      {onNew && isMissing && <Button size="sm" variant="outline" className="self-start" onClick={() => { setTyped(''); onNew(entry.words.trim(), entry.quantity) }}><Plus className="size-4" />เพิ่มเป็นสินค้าใหม่</Button>}
       <div id={`${id}list`} role="listbox" aria-label="ผลค้น" className={hits.length ? 'min-h-24 max-h-[45dvh] shrink! overflow-y-auto rounded-md border border-border bg-card' : 'hidden'}>
         {hits.map((hit, i) => (
           <button key={hit.product.id} id={`${id}${i}`} type="button" role="option" aria-selected={i === at} tabIndex={-1} onClick={() => quantity !== null && pick(hit, quantity)}

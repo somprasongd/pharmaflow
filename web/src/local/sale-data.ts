@@ -3,6 +3,7 @@ import { CannotSell } from '@/api/api.gen.schemas'
 import { isObject, isWhole, type ProductForSale, type UnitForSale } from './cart'
 import { isTime } from './clock'
 import { isOtherWay } from './paid'
+import type { Added } from './new-product'
 import { codesOf, lookIn, type Drugs } from './drug-data'
 import { isRefused, type SaleProduct, type SaleUnit } from './products'
 import { fields, id, is, list, NotRight, orNull, text, yesOrNo, type Read } from './read'
@@ -44,6 +45,8 @@ export interface ProductInShop extends Omit<SaleProduct, 'product' | 'stock' | '
   fingerprint: string
   product: Omit<ProductToSell, 'isForSale' | 'kind' | OfTheCount> & { kind: string | null }
   units: readonly UnitInShop[]
+  /** Only of one that was added here and is put to those of the server when they are read (withAdded in added-products.ts). */
+  added?: Added
 }
 export interface PayChannel {
   name: string
@@ -109,7 +112,7 @@ const isReason = (why: string): why is CannotSell => Object.values<string>(Canno
 const orNone = <T>(read: Read<T>): Read<T | undefined> => (x) => (x === undefined ? undefined : read(x))
 const price = fields<ShopPrice>({ kind: is((x) => x === 'retail' || x === 'member'), minQty: id, satang: orNull(id), isTotal: yesOrNo, isCancelled: yesOrNo, startsAt: time })
 const unit = fields<UnitInShop>({ id, name: text, factor: id, barcodes: list(fields({ barcode: text, isConfirmed: yesOrNo })), retiredAt: orNull(time), prices: list(price) })
-const product = fields<ProductInShop>({
+const product = fields<Omit<ProductInShop, 'added'>>({
   id, fingerprint: text, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text), bottleMl: orNone(orNull(id)), labelKey: orNone(orNull(text)), tillId: orNone(text), pictureId: orNone(id), isQuick: orNone(yesOrNo),
   cannotSellBecause: list(text), timesSold: orNull(count), units: list(unit),
   product: fields({ kind: orNull(text), needsPharmacist: yesOrNo, namedLikeDrug: yesOrNo, isInfantFormula: orNull(yesOrNo), legalClass: orNull(text), hasIngredient: orNull(yesOrNo) }),
@@ -197,7 +200,7 @@ function twice(what: 'product' | 'lot', all: readonly { id: number; tradeName?: 
 }
 
 /** For the search and for the cart, both without another conversion. */
-export interface ProductOnDay extends SaleProduct, ProductForSale { product: ProductToSell; units: readonly UnitInShop[]; cost: null }
+export interface ProductOnDay extends SaleProduct, ProductForSale { product: ProductToSell; units: readonly UnitInShop[]; cost: null; added?: Added }
 
 /** The ways to pay besides cash that the page to pay on shows. */
 export const channelsOf = ({ payChannels = [] }: Pick<SaleSettings, 'payChannels'>) => (payChannels.length ? payChannels.filter(({ method }) => isOtherWay(method)) : firstChannels)

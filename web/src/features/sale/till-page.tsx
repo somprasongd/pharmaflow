@@ -5,11 +5,12 @@ import { watchQueue } from '@/local/bill-send'
 import { billStore, type Queue, type Sale, type Sold } from '@/local/bill-store'
 import { saleClock, thaiDay } from '@/local/clock'
 import { newKey } from '@/local/new-key'
+import type { NewProduct } from '@/local/new-product'
 import { openBills, type OpenBills } from '@/local/open-bill'
 import { isSameHere, type Here } from '@/local/origin'
 import { channelsOf, isSame } from '@/local/sale-data'
 import { keepSaleData, type Held } from '@/local/sale-pull'
-import { saleStore } from '@/local/sale-store'
+import { saleStore, type Saved } from '@/local/sale-store'
 import { keepSeries, type Numbers } from '@/local/series-pull'
 import { seriesStore } from '@/local/series-store'
 import { shiftStore, watchShift, type Added, type ShiftSeen, type ToAdd } from '@/local/shift-store'
@@ -57,7 +58,7 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
   const [numbers, setNumbers] = useState<Numbers>({ series: null, ask: null })
   const seller = useRef<ReturnType<typeof billStore>>(undefined)
   const shifts = useRef<ReturnType<typeof shiftStore>>(undefined)
-  const asker = useRef<() => void>(undefined)
+  const asker = useRef<Pick<ReturnType<typeof keepSaleData>, 'again' | 'add'>>(undefined)
   const [isHeard, setHeard] = useState(day.isSure)
   const [isLate, setLate] = useState(false)
   // How long it has been, and the clock, change while nothing else does.
@@ -67,10 +68,10 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
     const opened = openStore()
     const hear = (time: number) => { if (clock.hear(time)) { day.tell(true); setHeard(true) } }
     const stop = keepSaleData({ store: saleStore(opened), shopId, tell: setHeld, hear })
-    asker.current = stop.again
     const stopSeries = keepSeries({ store: seriesStore(opened), who: { shopId, code: deviceCode }, tell: (its) => tellNumbers(its) })
     const [stopQueue, stopShift] = [watchQueue(opened, (its) => { setQueue(its); setQueueUnread(false) }, () => setQueueUnread(true)), watchShift(opened, setShift)]
-    let last: Promise<Sold | Added> | undefined
+    let last: Promise<Sold | Added | Saved> | undefined
+    asker.current = { again: stop.again, add: (its) => { const added = stop.add(its); last = added; return added } }
     const store = billStore(opened)
     seller.current = { ...store, sell: (sale) => { const sold = store.sell(sale); last = sold; return sold } }
     const ofShifts = shiftStore(opened)
@@ -85,8 +86,9 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
   }, [clock, day, shopId, deviceCode])
   const sell = (sale: Omit<Sale, 'code'>) => seller.current!.sell({ ...sale, code: deviceCode })
   const find = (who: { shopId: number; deviceId: number }, id: string) => seller.current!.find(who, id)
-  const again = useCallback(() => asker.current?.(), [])
-  return { held, queue, isQueueUnread, shift, shifts, numbers, sell, find, clock, isHeard, isLate, look, again }
+  const again = useCallback(() => asker.current?.again(), [])
+  const addProduct = (its: NewProduct) => asker.current!.add(its)
+  return { held, queue, isQueueUnread, shift, shifts, numbers, sell, find, clock, isHeard, isLate, look, again, addProduct }
 }
 
 /** With something in the cart that is not kept on this device, whoever presses is asked first, and the browser asks before it loads or closes the page for another reason. */
@@ -162,7 +164,7 @@ const Closable = ({ title, onClose, children }: { title: string; onClose: () => 
 const isOf = (bill: KeptBill, shopId: number, deviceCode: string) => bill.shopId === shopId && codeOf(readNumber(bill.no)?.series) === deviceCode
 
 function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = false, mayMoveCash = false, seesExpected = false, firstSteps, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; day: Day; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
-  const { held, queue, isQueueUnread, shift, shifts, numbers, sell, find, clock, isHeard, isLate, look, again } = useSaleData(shopId, deviceCode, day, onNumbers)
+  const { held, queue, isQueueUnread, shift, shifts, numbers, sell, find, clock, isHeard, isLate, look, again, addProduct } = useSaleData(shopId, deviceCode, day, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
   // Only once a bill is kept, or what waits in the cart would lose its number.
@@ -245,7 +247,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
-          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} labelSet={set} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onUnsure={lookFor} onDutyPin={duty && goOnDuty} onDutyKey={openDuty} noDuty={noDuty} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<><LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt><LastLabels set={set} now={clock.peek} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูฉลากยา" />}</LastLabels></>} firstSteps={firstSteps && held.pull && !((held.savedAt ?? 0) > set.serverTime) ? { ...firstSteps, isOld: isAway || held.pull.is !== 'saved' } : undefined} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
+          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} labelSet={set} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onNewProduct={addProduct} onUnsure={lookFor} onDutyPin={duty && goOnDuty} onDutyKey={openDuty} noDuty={noDuty} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<><LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt><LastLabels set={set} now={clock.peek} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูฉลากยา" />}</LastLabels></>} firstSteps={firstSteps && held.pull && !((held.savedAt ?? 0) > set.serverTime) ? { ...firstSteps, isOld: isAway || held.pull.is !== 'saved' } : undefined} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(its) => { if (isDay(clock.peek(), its, set.serverTime)) { day.tell(true); setSure(true) } else look() }} />}
       </div>
       {dialog}

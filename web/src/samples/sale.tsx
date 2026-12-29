@@ -7,6 +7,7 @@ import type { SaleInput, ToPay } from '@/features/sale/use-sale'
 import type { Proof, ToApprove } from '@/local/approval'
 import type { CheckPin } from '@/local/approve'
 import { ceilingOf } from '@/local/give'
+import { asProduct } from '@/local/added-products'
 import { openBills, type Paid } from '@/local/open-bill'
 import type { ProductInShop, SaleSet } from '@/local/sale-data'
 import { Button } from '@/ui/button'
@@ -89,7 +90,7 @@ export function SaleSample({ count }: { count: number }) {
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>เปิดกล่อง</Button>
         </> : <>ล็อกจออยู่ {people.map((each) => <Button key={each.id} size="sm" variant="outline" onClick={() => setPerson(each)}>เข้าเป็น {staffName(each.id)}</Button>)}</>}
       </div>
-      {person && <div className="min-h-0 flex-1"><SalePage set={set} shop={pharmacy} checkPin={demoPin} person={person} clock={clock} billId={`demo-bill-${n}`} staffName={staffName} bills={bills} isPayOpen={!!paying} onPay={(bill) => new Promise((done) => setPaying({ bill, done }))} /></div>}
+      {person && <div className="min-h-0 flex-1"><SalePage set={set} shop={pharmacy} checkPin={demoPin} person={person} clock={clock} billId={`demo-bill-${n}`} staffName={staffName} bills={bills} onNewProduct={async (added) => { setSet((now) => ({ ...now, products: [...now.products, asProduct(added)] })); return { is: 'saved' } }} isPayOpen={!!paying} onPay={(bill) => new Promise((done) => setPaying({ bill, done }))} /></div>}
       {isOpen && <ConfirmDialog title="กล่องสมมติ" description="ยิงขณะกล่องนี้เปิดอยู่ ของต้องไม่เข้าบิล" confirm="ปิดกล่อง" onConfirm={() => setOpen(false)} onCancel={() => setOpen(false)} />}
       {paying && <ConfirmDialog title={`หน้ารับเงินสมมติ ${bahtOf(paying.bill.checked.checked.priced?.totalSatang ?? 0)}`} description="ไม่มีการเก็บบิลและไม่มีการรับเงินจริง" confirm="จบบิลสมมติ" cancel="กลับไปที่บิล" onConfirm={() => { setN(n + 1); leave('sold') }} onCancel={() => leave('back')} />}
     </main>

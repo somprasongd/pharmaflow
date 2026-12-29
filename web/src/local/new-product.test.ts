@@ -1,0 +1,91 @@
+// @vitest-environment happy-dom
+import { expect, test } from 'vitest'
+import type { Drugs } from './drug-data'
+import { drugSet, made } from './drug-sample'
+import { asProduct, drugNames, isLikeDrug, shownOf, withAdded, withReal } from './added-products'
+import { approvedText } from './approval'
+import { addProduct, newCart, type Around } from './cart'
+import { checkCart } from './cart-check'
+import { barcodeIn, isNew, newId, numbersFor, numbersIn, uuidOf, type NewProduct } from './new-product'
+import { onDay, type ProductInShop } from './sale-data'
+
+// Every name and number is made up.
+const one = (more: Partial<NewProduct> = {}): NewProduct => ({ id: newId(), name: 'ของสมมติ ก', unit: 'ชิ้น', satang: 1_500, barcode: '2000000000022', by: 1, at: Date.UTC(2026, 11, 1), ...more })
+const ofServer = (id: number, more: Partial<ProductInShop> = {}): ProductInShop => ({ ...asProduct(one({ barcode: null })), id, added: undefined, units: [{ ...asProduct(one()).units[0]!, id: id * 10, barcodes: [] }], ...more } as ProductInShop)
+
+test('POS-03/S38 the number of a line and the id in the bill are the same thing, also for the smallest and the largest', () => {
+  for (const id of [2 ** 52, 2 ** 52 + 2 ** 48 - 1, newId(), newId()]) {
+    expect([isNew(id), Number.isSafeInteger(id), uuidOf(id)]).toEqual([true, true, expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-4000-8000-0{12}$/)])
+    expect(numbersIn(numbersFor(id, id))).toEqual({ product: id, unit: id })
+  }
+  expect([numbersFor(3, 4), numbersIn({ product: 3, unit: 4 }), isNew(2 ** 52 - 1)]).toEqual([{ product: 3, unit: 4 }, { product: 3, unit: 4 }, false])
+  expect(new Set(Array.from({ length: 500 }, newId)).size).toBe(500)
+})
+
+test.each([
+  ['2000000000022', { code: '2000000000022' }], ['2000 0000 00039', { code: '2000000000039' }], ['96385074', { code: '96385074' }],
+  ['9000000000002', { because: 'wrong' }], ['200000000002', { because: 'wrong' }], ['ABC', { because: 'wrong' }], ['', { because: 'wrong' }],
+])('POS-03/S34 %s as a barcode', (typed, is) => expect(barcodeIn(typed)).toEqual(is))
+/** Those that are right both as a barcode and as the number of an ID card. Counted here, so that no such number stands in this file. */
+const bothIn = (start: string) => Array.from({ length: 1_000 }, (_, i) => start + `${i}`.padStart(12 - start.length, '0')).flatMap((rest) => {
+  const [card, bar] = [(i: number) => 13 - i, (i: number) => (i % 2 ? 3 : 1)].map((weight) => [...rest].reduce((n, digit, i) => n + Number(digit) * weight(i), 0)) as [number, number]
+  return (11 - (card % 11)) % 10 === (10 - (bar % 10)) % 10 ? [`${rest}${(10 - (bar % 10)) % 10}`] : []
+})
+test('POS-03/S34 a barcode that may be the number of an ID card is told from the others, and one of 885 is not', () => {
+  for (const start of ['2000', '885', '9000', '0000']) expect([start, bothIn(start).filter((code) => 'because' in barcodeIn(code)).length]).toEqual([start, start === '2000' ? bothIn(start).length : 0])
+  expect(bothIn('2000').length).toBeGreaterThan(50)
+})
+
+test('POS-03/S32 the name of an ingredient, whatever the capitals, the spaces and a strength after it, is told, and nothing is without data of drugs', () => {
+  const { data, ...rest } = drugSet()
+  const names = drugNames({ ...rest, data: { ...data!, ingredients: [made(1, { nameEn: 'Fakecillin', nameTh: 'เฟคซิลลินสมมติ', otherNames: ['Fake Acid'] })] } } as Drugs)
+  for (const name of ['fakecillin', ' FAKE cillin ', 'Fakecillin 500 mg', 'เฟคซิลลินสมมติ', 'fake acid']) expect([name, isLikeDrug(name, names)]).toEqual([name, true])
+  for (const name of ['Fakecillin Soap', 'สบู่สมมติ', 'Fake']) expect([name, isLikeDrug(name, names)]).toEqual([name, false])
+  expect(isLikeDrug('fakecillin', drugNames(null))).toBe(false)
+})
+
+test('POS-03/S43 what cannot be read is left out, and nothing else with it', () => {
+  const [good, other] = [one(), one({ barcode: '2000000000039' })]
+  const bad = [null, 5, {}, { ...good, id: 3 }, { ...good, name: '' }, { ...good, name: ' ก' }, { ...good, unit: 'ก'.repeat(51) }, { ...good, satang: 0 }, { ...good, satang: 100_000_001 }, { ...good, barcode: '12' }, { ...good, by: 'x' }, { ...good, at: 1 }]
+  expect(withAdded([ofServer(1)], [...bad, good, ...bad, other]).map(({ id }) => id)).toEqual([1, good.id, other.id])
+  expect(withAdded([ofServer(1)], bad).map(({ id }) => id)).toEqual([1])
+})
+
+const day = '2026-12-01'
+const aroundOf = (products: readonly ProductInShop[]) => ({ ...onDay({ settings: { drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false, needsShift: false }, products, lots: [] }, day), at: Date.UTC(2026, 11, 1), person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }, isShiftOpen: true, staff: [], onDuty: [], posts: [], isOnCredit: false }) satisfies Around
+test('POS-03/S41 a cart goes on with what the server made of each new product, by its id or by its barcode, and another price waits for whoever sells', () => {
+  const [a, b, c] = [one(), one({ name: 'ของสมมติ ข', barcode: '2000000000039' }), one({ name: 'ของสมมติ ค', barcode: null })]
+  const before = aroundOf(withAdded([ofServer(1)], [a, b, c]))
+  const cart = [1, a.id, b.id, c.id].reduce((now, id) => addProduct(now, before, id, id === 1 ? 10 : id, 2).cart, newCart('made-up', before))
+  const dearer = asProduct(one({ satang: 1_900 })).units[0]!
+  const after = aroundOf(withAdded([ofServer(1), ofServer(2, { tillId: uuidOf(a.id), units: [{ ...dearer, id: 20 }] }), ofServer(3, { units: [{ ...ofServer(3).units[0]!, id: 30, barcodes: [{ barcode: '02000000000039', isConfirmed: true }] }] })], [a, b, c]))
+  const turned = withReal(cart, after.products)
+  expect(turned.lines.map(({ key, productId, unitId, quantity }) => [key, productId, unitId, quantity])).toEqual([[1, 1, 10, 2], [2, 2, 20, 2], [3, 3, 30, 2], [4, c.id, c.id, 2]])
+  const { changes, mayPay } = checkCart(turned, after)
+  expect([changes.map((each) => [each.what, 'productId' in each && each.productId]), mayPay]).toEqual([[['price', 2]], false])
+  expect([withReal(turned, after.products), withReal(cart, before.products)]).toEqual([turned, cart])
+  // With the real one in the cart already it stays, as the server makes one product of both.
+  const both = addProduct(cart, after, 2, 20).cart
+  expect(withReal(both, after.products).lines.map(({ productId }) => productId)).toEqual([1, a.id, 3, c.id, 2])
+})
+
+test('POS-03/S47 POS-03/S49 a barcode of two products changes no line, and of one that only other shops sell the one that was added here is found', () => {
+  const its = one()
+  const having = (id: number, more: Partial<ProductInShop> = {}) => ofServer(id, { units: [{ ...ofServer(id).units[0]!, barcodes: [{ barcode: its.barcode!, isConfirmed: true }] }], ...more })
+  const shown = (...products: ProductInShop[]) => { const { products: all } = aroundOf(withAdded(products, [its])); return [all.get(its.id)?.added?.real?.product, shownOf(all).map(({ id }) => id)] }
+  expect(shown(having(1))).toEqual([1, [1]])
+  expect(shown(having(1), having(2), having(3))).toEqual([undefined, [1, 2, 3, its.id]])
+  expect(shown(having(1, { cannotSellBecause: ['not_in_shop'] }), ofServer(2))).toEqual([undefined, [2, its.id]])
+  expect(shown(having(1, { cannotSellBecause: ['not_in_shop'] }), having(2))).toEqual([2, [1, 2]])
+  expect(shown(having(1, { cannotSellBecause: ['not_in_shop', 'suspended'] }))).toEqual([1, [1]])
+})
+
+test('POS-03/S38 what somebody approves with a PIN says which new product each line is of', () => {
+  const [a, b] = [one(), one({ name: 'ของสมมติ ข', barcode: null })]
+  const around = aroundOf(withAdded([ofServer(1)], [a, b]))
+  const cart = [1, b.id, a.id].reduce((now, id) => addProduct(now, around, id, id === 1 ? 10 : id, 1).cart, newCart('made-up', around))
+  const checked = checkCart(cart, around)
+  const { lines } = JSON.parse(approvedText(checked, 1, [15])) as { lines: object[] }
+  const rest = { factor: 1, qty: 1, override: null, overrideBy: null }
+  expect(lines).toEqual([{ product: 1, unit: 10, ...rest }, { product: 0, unit: 0, newProduct: uuidOf(b.id), ...rest }, { product: 0, unit: 0, newProduct: uuidOf(a.id), ...rest }])
+})
