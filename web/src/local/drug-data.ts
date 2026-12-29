@@ -98,12 +98,17 @@ export interface OfTopic {
   gaps: NotLooked[]
 }
 
+/** Of a pair, whichever comes first. */
+const keyOf = (a: number, b: number) => (a < b ? `${a} ${b}` : `${b} ${a}`)
+function add<K, T>(lists: Map<K, T[]>, key: K, ...more: T[]) {
+  const known = lists.get(key)
+  if (known) known.push(...more)
+  else lists.set(key, more)
+}
 /** For gates 7 and 8 (packages/rules). Null: this device has no data of them. mainOf: also of one that was merged. */
 function interactionsOf(its: InteractionsInSet | null | undefined, mainOf: (id: number) => number | undefined): InteractionFacts | null {
   if (!its) return null
   const [byPair, notCovered] = [new Map<string, Interaction[]>(), new Map<number, string[]>()]
-  const keyOf = (a: number, b: number) => (a < b ? `${a} ${b}` : `${b} ${a}`)
-  const add = <K, T>(all: Map<K, T[]>, key: K, ...more: T[]) => { const known = all.get(key); if (known) known.push(...more); else all.set(key, more) }
   for (const { code, isChecked, cases, ...rule } of its.rules) for (const { pairs, areasA, areasB, appliesTh, severity = rule.severity, effectTh = rule.effectTh, managementTh = rule.managementTh } of cases) for (const [a = 0, b = 0] of pairs) {
     add(byPair, keyOf(a, b), { code, severity, effect: effectTh, management: managementTh, applies: appliesTh, isChecked, sides: [{ ingredientId: a, areas: areasA }, { ingredientId: b, areas: areasB }] })
     // A document was read about both, also when nothing more is said of them.

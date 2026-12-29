@@ -46,7 +46,7 @@ func TestDrugSetOfADevice(t *testing.T) {
 	}
 	for part, want := range map[string]int{`"kind":"disease"`: 23, `"kind":"gene"`: 3, `"code":"allergy_`: 12, `"code":"WRN-`: 17, `"code":"INT-`: 316, `"code":"`: 23 + 3 + 12 + 17 + 316, `"knowsGroupMembers":false`: 1} {
 		if got := strings.Count(all, part); got != want {
-			t.Errorf("OFF-01/S82 OFF-01/S83 OFF-01/S340 of the central data: %d times %s, want %d", got, part, want)
+			t.Errorf("OFF-01/S82 OFF-01/S83 of the central data: %d times %s, want %d", got, part, want)
 		}
 	}
 	_, header, small := asks(token, "", "gzip")
