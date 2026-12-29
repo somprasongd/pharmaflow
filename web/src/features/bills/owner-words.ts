@@ -7,11 +7,13 @@ import { sellerOf } from './queue-entry'
 // What the list for the owner says (test/scenarios/BIL-01.md, from S220 on). It blames nobody: a name that a seller put on a bill proves nothing about whose it is.
 
 export const personOf = (id: number | null, name: string | null) => sellerOf({ sellerId: id, sellerName: name }, false)
-export const giverOf = ({ staffId, staffName }: Pick<OwnerListPerson, 'staffId' | 'staffName'>) => (staffId === null ? `${UNKNOWN}ว่าใครลด` : personOf(staffId, staffName))
+export const giverOf = ({ staffId, staffName }: Pick<OwnerListPerson, 'staffId' | 'staffName'>) => (staffId === null ? `${UNKNOWN}ว่าใคร` : personOf(staffId, staffName))
 export const claimed = 'คนขายใส่ชื่อนี้ ยังไม่มีการยืนยัน'
 
 /** The server may know more topics than this page, and none is left out. */
 export const whatOf = ({ topic, line }: OwnerListItem) => ((topic as string) !== 'discount' ? 'เรื่องที่หน้านี้ยังไม่มีคำอธิบาย' : line === null ? 'ส่วนลดท้ายบิล' : `ราคาของรายการที่ ${line}`)
+/** Nobody could compare the price that somebody set, so it may be higher than the normal one, or the same. */
+export const isNotCompared = ({ topic, line, amountSatang }: OwnerListItem) => topic === 'discount' && line !== null && amountSatang === null
 /** Only when it is not of the day of the sale, or nobody knows that day. */
 export const cameWords = ({ soldAt, receivedAt }: OwnerListItem) => (soldAt !== null && formatDate(soldAt) === formatDate(receivedAt) ? undefined : `มาถึงเซิร์ฟเวอร์ ${formatDateTime(receivedAt)}`)
 

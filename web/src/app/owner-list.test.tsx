@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { OwnerListItem, OwnerListPage, OwnerListPerson } from '@/api/api.gen.schemas'
@@ -13,6 +14,7 @@ const item = (id: number, more: Partial<OwnerListItem> = {}): OwnerListItem => (
 const person = (id: number | null, more: Partial<OwnerListPerson> = {}): OwnerListPerson => ({ staffId: id, staffName: id && ['', 'สมมติ หนึ่ง', 'สมมติ สอง'][id] || null, isUnproven: false, billCount: 1, amountSatang: 1500, isAmountPartial: false, ...more })
 const days = { from: '2026-12-23', to: '2026-12-29' }
 const claim = 'คนขายใส่ชื่อนี้ ยังไม่มีการยืนยัน'
+const part = 'รายชื่ออาจไม่ครบ มีเฉพาะคนในรายการที่โหลดแล้ว'
 const week = 'from=2026-12-23'
 
 let rights: string[]
@@ -30,7 +32,7 @@ beforeEach(() => {
   list = () => ({ items: [item(2), item(1)], people: [person(2, { billCount: 2, amountSatang: 3000 })], ...days })
   vi.stubGlobal('fetch', async (path: string) => {
     if (path === '/api/me') return answer({ id: 1, name: 'สมมติ หนึ่ง', roles: ['owner'], rights, shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light' })
-    if (path.endsWith('/returns')) return answer({ why: null, paidSatang: 0, leftSatang: 0, cashStepSatang: 25, lines: [], returns: [] })
+    if (path.endsWith('/returns')) return answer({ why: null, paidSatang: 12050, leftSatang: 12050, cashStepSatang: 25, lines: [{ line: 1, why: null, qtyBase: 1, netSatang: 12050, lacksQty: 0, lots: [{ lotId: 1, lotNo: 'L-1', expiresOn: '2099-12-31', isExpired: false, soldQty: 1, returnedQty: 0, leftQty: 1 }] }], returns: [] })
     const bill = /^\/api\/bills\/(\d+)$/.exec(path)
     if (bill) return answer({ bill: { ...item(Number(bill[1])), series: 'A', listedAt: '2026-12-28T03:00:00Z', totalSatang: 12050, itemCount: 0, methods: [] }, roundingSatang: 0, lines: [], payments: [] })
     if (!path.startsWith('/api/owner-list')) return answer(503)
@@ -75,24 +77,27 @@ test('BIL-01/S221 BIL-01/S222 the sums stand above the list, a claimed name is a
   list = () => ({ items: [item(1)], people: [person(1, { billCount: 3, amountSatang: 125000, isAmountPartial: true }), person(1, { isUnproven: true }), person(2, { amountSatang: null, isAmountPartial: true }), person(null)], ...days })
   await open()
   expect(rowsOf('ยอดรวมต่อคน')).toEqual([
-    ['สมมติ หนึ่ง', '3', '1,250.00มีข้อที่ไม่ทราบจำนวนเงิน ยอดจริงมากกว่านี้'], [`สมมติ หนึ่ง${claim}`, '1', '15.00'], ['สมมติ สอง', '1', 'ไม่ทราบ'], ['ไม่ทราบว่าใครลด', '1', '15.00'],
+    ['สมมติ หนึ่ง', '3', '1,250.00มีข้อที่ไม่ทราบว่าลดหรือไม่ หรือลดเท่าไร ยอดจริงอาจมากกว่านี้'], [`สมมติ หนึ่ง${claim}`, '1', '15.00'], ['สมมติ สอง', '1', 'ไม่ทราบมีข้อที่ไม่ทราบว่าลดหรือไม่ หรือลดเท่าไร'], ['ไม่ทราบว่าใคร', '1', '15.00'],
   ])
   expect(main().indexOf('ยอดรวมต่อคน')).toBeLessThan(main().indexOf(no(1)))
-  expect(main()).toContain('ทุกคนในช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรอง')
+  for (const words of ['ไม่เปลี่ยนตามคนที่กรอง', 'ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ยอดนี้มีเฉพาะบิลที่คุณขาย']) expect(main()).toContain(words)
 })
 
 test('BIL-01/S222 BIL-01/S223 each row says what the server knows, when a bill came late, and that the rest is not known', async () => {
   const lost = { no: null, soldAt: null, staffId: null, staffName: null, sellerId: 9, sellerName: null, amountSatang: null }
   // The first came on the next day in Thailand, which is the same day in UTC.
-  list = () => ({ items: [item(5, { soldAt: '2026-12-28T16:30:00Z', receivedAt: '2026-12-28T17:10:00Z' }), item(4, { line: 2, staffId: 1, staffName: 'สมมติ หนึ่ง', isUnproven: true }), item(4), item(3, lost), item(2, { topic: 'made_up' as 'discount' })], people: [], ...days })
+  list = () => ({ items: [item(5, { soldAt: '2026-12-28T16:30:00Z', receivedAt: '2026-12-28T17:10:00Z' }), item(4, { line: 2, staffId: 1, staffName: 'สมมติ หนึ่ง', isUnproven: true }), item(4), item(3, lost), item(6, { line: 1, amountSatang: null }), item(2, { topic: 'made_up' as 'discount' })], people: [], ...days })
   await open()
   expect(rows()).toEqual([
     [`${no(5)}ส่วนลดท้ายบิล`, '28 ธ.ค. 2569 23:30มาถึงเซิร์ฟเวอร์ 29 ธ.ค. 2569 00:10', 'สมมติ สอง', 'สมมติ สอง', '15.00'],
     [`${no(4)}ราคาของรายการที่ 2`, '28 ธ.ค. 2569 10:00', `สมมติ หนึ่ง${claim}`, 'สมมติ สอง', '15.00'],
     [`${no(4)}ส่วนลดท้ายบิล`, '28 ธ.ค. 2569 10:00', 'สมมติ สอง', 'สมมติ สอง', '15.00'],
-    ['ไม่ทราบเลขส่วนลดท้ายบิล', 'ไม่ทราบมาถึงเซิร์ฟเวอร์ 28 ธ.ค. 2569 10:01', 'ไม่ทราบว่าใครลด', 'ไม่ทราบชื่อ (เลข 9)', 'ไม่ทราบ'],
+    ['ไม่ทราบเลขส่วนลดท้ายบิล', 'ไม่ทราบมาถึงเซิร์ฟเวอร์ 28 ธ.ค. 2569 10:01', 'ไม่ทราบว่าใคร', 'ไม่ทราบชื่อ (เลข 9)', 'ไม่ทราบ'],
+    [`${no(6)}ราคาของรายการที่ 1`, '28 ธ.ค. 2569 10:00', 'สมมติ สอง', 'สมมติ สอง', 'ไม่ทราบเทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่ เท่าไร'],
     [`${no(2)}เรื่องที่หน้านี้ยังไม่มีคำอธิบาย`, '28 ธ.ค. 2569 10:00', 'สมมติ สอง', 'สมมติ สอง', '15.00'],
   ])
+  // The price may have been set higher, so no heading or field calls anybody the one who gave a discount.
+  expect([[...document.querySelectorAll('main :is(th, label)')].filter((each) => each.textContent === 'คนลด'), main().includes('กับราคาที่แก้แต่เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่')]).toEqual([[], true])
 })
 
 test('BIL-01/S224 BIL-01/S226 the bill opens above the list without a way to return goods, and going back finds the filters, all that was loaded and the focus', async () => {
@@ -104,12 +109,13 @@ test('BIL-01/S224 BIL-01/S226 the bill opens above the list without a way to ret
   await push('ดูเพิ่ม')
   expect([asked.at(-1), rows().length, main().includes('ที่เห็นอาจไม่ครบ')]).toEqual([`${week}&staffId=2&page=9.2&to=${days.to}`, 2, true])
   isDown = false
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus')
   await push('ลองใหม่')
-  expect([rows().length, main().includes('โหลดแล้ว 3 ข้อ ครบแล้ว'), document.activeElement?.textContent]).toEqual([3, true, 'หมดรายการแล้ว'])
+  expect([rows().length, main().includes('โหลดแล้ว 3 ข้อ ครบแล้ว'), document.activeElement?.textContent, focus.mock.lastCall]).toEqual([3, true, 'หมดรายการแล้ว', [{ preventScroll: true }]])
   const [before, name] = [asked.length, `${no(1)}ส่วนลดท้ายบิล`]
   for (const close of [() => push('ปิด'), () => act(async () => { history.back() })]) {
     await push(name)
-    expect([location.search, find('[role=dialog]').textContent.includes('ยอดบิล120.50'), /คืนสินค้า$|ยกเลิกทั้งบิล/.test(find('[role=dialog]').textContent)]).toEqual(['?staffId=2&bill=1', true, false])
+    expect([location.search, find('[role=dialog]').textContent.includes('ยอดบิล120.50'), find('[role=dialog]').textContent.includes('ยังไม่เคยคืน'), [...document.querySelectorAll('[role=dialog] button')].map((each) => each.textContent)]).toEqual(['?staffId=2&bill=1', true, true, ['', 'ปิด']])
     await close()
     await until(() => expect(location.search).toBe('?staffId=2'))
     await pass(20)
@@ -121,8 +127,8 @@ test('BIL-01/S225 days and people go to the server and stand in the address, and
   list = () => ({ items: [item(1, { staffId: 1, staffName: 'สมมติ หนึ่ง', isUnproven: true })], people: [person(1, { isUnproven: true })], ...days, next: '9.2' })
   await open()
   const names = (label: string) => [...control(label).querySelectorAll('option')].map((each) => each.textContent)
-  expect([names('คนลด'), names('คนขาย'), main().match(/บางคนอาจอยู่ในรายการที่ยังไม่ได้โหลด/g)?.length]).toEqual([['ทุกคน', 'สมมติ หนึ่ง'], ['ทุกคน', 'สมมติ สอง'], 1])
-  await pick('คนลด', '1')
+  expect([names('คนลดหรือแก้ราคา'), names('คนขาย'), main().includes(part)]).toEqual([['ทุกคน', 'สมมติ หนึ่ง'], ['ทุกคน', 'สมมติ สอง'], true])
+  await pick('คนลดหรือแก้ราคา', '1')
   await pick('คนขาย', '2')
   expect([asked.at(-1), location.search]).toEqual([`${week}&staffId=1&sellerId=2`, '?staffId=1&sellerId=2'])
   await pick('ถึงวันที่', '2026-12-10')
@@ -131,6 +137,15 @@ test('BIL-01/S225 days and people go to the server and stand in the address, and
   await pick('ตั้งแต่วันที่', '2025-01-01')
   expect(control('ตั้งแต่วันที่').getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent)).toContain('ช่วงวันสมมติว่ายาวไป')
   expect([weekTo('2027-01-03', 0), weekTo('', Date.parse('2026-12-28T16:59:59Z'))]).toEqual(['2026-12-28', '2026-12-22'])
+})
+
+test.each([
+  ['all sold their own', [person(2)], '9.2', '?sellerId=2', false], ['every row is here', [person(1, { isUnproven: true })], undefined, '', false], ['more waits', [person(1, { isUnproven: true })], '9.2', '', true],
+  ['one giver', [person(1, { isUnproven: true })], undefined, '?staffId=1', true], ['one seller', [person(1, { isUnproven: true })], undefined, '?sellerId=2', true], ['nobody knows who gave it', [person(null)], '9.2', '', true],
+])('BIL-01/S225 the names of who sold are told to be a part whenever some may be missing: %s', async (_, people, next, search, isPart) => {
+  list = () => ({ items: [item(1)], people, ...days, next })
+  await open(`/sale/owner-list${search}`)
+  expect(main().includes(part)).toBe(isPart)
 })
 
 test('BIL-01/S227 loading, nothing, no server and a refusal are told apart, and none of them says that nobody gave a discount', async () => {
