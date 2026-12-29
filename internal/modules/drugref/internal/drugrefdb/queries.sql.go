@@ -7,10 +7,12 @@ package drugrefdb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const findIngredients = `-- name: FindIngredients :many
-select i.id, m.main_id, i.code, i.name_en from drugref.ingredient i join drugref.ingredient_main m on m.id = i.id
+select i.id, m.main_id, i.code, i.name_en, v.applied_at as merged_at from drugref.ingredient i join drugref.ingredient_main m on m.id = i.id left join drugref.release v on v.id = i.merged_release_id
 where i.id = any ($1::bigint[]) or i.code = any ($2::text[])
 `
 
@@ -20,10 +22,11 @@ type FindIngredientsParams struct {
 }
 
 type FindIngredientsRow struct {
-	ID     int64
-	MainID int64
-	Code   string
-	NameEn string
+	ID       int64
+	MainID   int64
+	Code     string
+	NameEn   string
+	MergedAt pgtype.Timestamptz
 }
 
 // By the number of a row, or by the number of the register that is the same in every shop.
@@ -41,6 +44,7 @@ func (q *Queries) FindIngredients(ctx context.Context, arg FindIngredientsParams
 			&i.MainID,
 			&i.Code,
 			&i.NameEn,
+			&i.MergedAt,
 		); err != nil {
 			return nil, err
 		}

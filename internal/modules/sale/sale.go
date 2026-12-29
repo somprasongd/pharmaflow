@@ -49,7 +49,7 @@ type InDate struct {
 	Lines []int  `json:"lines"` // from 1
 }
 
-// Checked is of the gates that the server cannot look at itself (gates.go). Without Lines and Asked it could not be read, and is not kept.
+// Checked is of the gates that need the terminal (gates.go). What the server finds itself counts whatever this says (law.go). Without Lines and Asked it could not be read, and is not kept.
 type Checked struct {
 	Lines []*CheckedLine `json:"lines"` // as those of the bill. Nil: for the device nothing that may have an ingredient
 	Asked string         `json:"asked"` // how much of the history of who takes it: one of allAsked, someAsked and noneAsked
@@ -256,8 +256,17 @@ const (
 // InDateUnreadable: what the bill says of goods that had not expired cannot be read, or names a line that it has not. Nothing of it counts.
 const InDateUnreadable = "in_date_unreadable"
 
+// What the server found to be wrong when it looked itself (law.go), of a line and as it was when it was sold. The first and the last two are said in place of what
+// nobody looked at below.
+const (
+	NoPrescription   = "no_prescription"   // gate 5: a specially controlled drug, and no bill can have a prescription yet
+	TramadolSold     = "tramadol_sold"     // gate 25: whatever has it in it, and no shop can say yet that it sells it
+	OverLimit        = "over_limit"        // gate 26: all such lines together are more than one person may get at once. Of each of them
+	LimitUncountable = "limit_uncountable" // gate 26: there is a limit, and nobody can count the line, as its form, base unit or millilitres are not known or cannot be counted
+)
+
 // What nobody looked at, as the gates before payment for it have no rules yet (gates.go), so that a drug never passes in silence. Of a
-// line, and only when the bill does not say that the terminal looked, or no terminal can yet. ProductChanged, ProductUnknown, SoldAtWrong and CheckFailed stand for all of them, and for who was on duty.
+// line, and only when the bill does not say that the terminal looked, or no terminal can yet. Of gates 5 and 26 it stays when a bill does not say it, though the server found nothing wrong. ProductChanged, ProductUnknown, SoldAtWrong and CheckFailed stand for all of them, and for who was on duty.
 const (
 	PrescriptionUnchecked = "prescription_unchecked" // gate 5: whether there was a prescription for a specially controlled drug
 	HistoryUnchecked      = "history_unchecked"      // gates 6 to 8: allergies, interactions and warnings. The answers of the patient are not in a bill either (docs/adr/0039-ask-history-while-selling.md)

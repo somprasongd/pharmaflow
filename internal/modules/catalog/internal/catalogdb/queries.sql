@@ -399,8 +399,9 @@ from catalog.product_barcode b
 where b.removed_at is null order by b.product_unit_id, b.id;
 
 -- name: ListContents :many
--- What is in these products, as ListDrugsForDevice says it.
-select p.id, coalesce(p.has_ingredient = false or p.has_ingredient and p.ingredients_complete and exists (select from catalog.product_ingredient i where i.product_id = p.id)
+-- What is in these products, as ListDrugsForDevice says it, and what gate 26 counts them with.
+select p.id, p.dosage_form, p.bottle_ml, coalesce((select u.name from catalog.product_unit u where u.product_id = p.id and u.is_base), '')::text as base_unit,
+  coalesce(p.has_ingredient = false or p.has_ingredient and p.ingredients_complete and exists (select from catalog.product_ingredient i where i.product_id = p.id)
     and not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null), false)::boolean as is_all_known,
   array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids
 from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]);
