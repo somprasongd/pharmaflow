@@ -23,7 +23,17 @@ const till = { shopId: 1, deviceId: 1 }
 type Props = Partial<ComponentProps<typeof SalePage>>
 const page = (its: Props = {}) => <SalePage set={set} shop={pharmacy} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} {...its} />
 
+/** As once drugs may be sold (not-built.ts), and with no warning: only what could not be checked is left. Until then others hide what the lines say of that. */
+const built = vi.hoisted(() => ({ is: false, has: ({ because, outcome }: { because: string; outcome: string }) => because !== 'not_built' && outcome === 'unknown' }))
+vi.mock('@/local/cart-check', async (load) => {
+  const real = await load<typeof import('@/local/cart-check')>()
+  return { ...real, checkCart: (...of: Parameters<typeof real.checkCart>) => {
+    const its = real.checkCart(...of)
+    return built.is ? { ...its, checked: { ...its.checked, findings: its.checked.findings.filter(built.has) }, stops: its.stops.filter(built.has) } : its
+  } }
+})
 beforeEach(() => {
+  built.is = false
   localStorage.clear()
   vi.stubGlobal('indexedDB', new IDBFactory())
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
@@ -33,7 +43,8 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(
 const text = () => document.body.textContent
 const box = () => document.querySelector<HTMLElement>('[role=dialog]')
 const row = () => find('[aria-label=ซักประวัติของบิล]').firstChild!.textContent
-const found = () => find('[aria-label=ผลตรวจของบิล]').textContent
+/** Both lines: what was found, and how much of the drugs could be checked (SAF-04/S7). */
+const found = () => ['ผลตรวจของบิล', 'สรุปการตรวจยา'].map((name) => document.querySelector(`[aria-label=${name}]`)?.textContent).join(' ')
 const ask = () => press('a', { alt: true, code: 'KeyA' })
 const group = (label: string) => [...document.querySelectorAll<HTMLElement>('[role=radiogroup]')].find((each) => document.getElementById(each.getAttribute('aria-labelledby')!)?.textContent === label)!
 const say = (label: string, answer: string) => click([...group(label).querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === answer)!)
@@ -520,4 +531,28 @@ test('POS-05/S15 the buyer is asked for only where gate 9 misses the name, and t
   expect([cart().buyer, box()!.textContent.includes('มีเลขเหมือน Barcode จึงไม่ใช้')]).toEqual(['ผู้ซื้อสมมติ', true])
   await click(anew()!)
   expect([cart().buyer, buyer(), cart().lines.length]).toEqual([null, undefined, 2])
+})
+
+const line = () => document.querySelector('[aria-label=สรุปการตรวจยา]')
+test('SAF-04/S7 SAF-04/S9 only a bill with a drug has the line under the cart, and its button or the key opens the details', async () => {
+  await mount(page())
+  await scan(codeOf(1))
+  expect([line(), text().includes('ไม่พบคำเตือนจากข้อมูลที่มี')]).toEqual([null, true])
+  await scan(codeOf(10))
+  await until(() => !!line())
+  expect([line()!.textContent, line()!.previousElementSibling!.textContent.includes('Demo')]).toEqual([expect.stringMatching(/ จาก 1 ยา · ยังไม่ได้ตรวจ 4 เรื่อง · ควรถาม 7 ข้อดู$/), true])
+  const isOpen = () => [...box()!.querySelectorAll('details')].filter(({ open }) => open).map((each) => each.textContent.includes('ตามเรื่องที่ตรวจ'))
+  await click(find('[data-does=coverage]'))
+  expect(isOpen()).toEqual([true])
+  await close()
+  expect(box()).toBeNull()
+})
+test('SAF-04/S8 SAF-04/S9 with nothing else to tell, the line of what was found does not say that there is none, and its key opens the details', async () => {
+  built.is = true
+  await mount(page())
+  await scan(codeOf(10))
+  await until(() => !!line())
+  expect([find('[aria-label=ผลตรวจของบิล]').textContent, text().includes('ไม่พบคำเตือน')]).toEqual(['', false])
+  await press('c', { alt: true, code: 'KeyC' })
+  expect([box()!.textContent.includes('ตามเรื่องที่ตรวจ'), text().includes('ไม่พบคำเตือน')]).toEqual([true, false])
 })
