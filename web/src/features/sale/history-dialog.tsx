@@ -1,0 +1,190 @@
+import { topics, type Answer, type Topic } from '@pharmaflow/rules'
+import { X } from 'lucide-react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { askAnew, setAnswer, setNames, withoutOldAnswers } from '@/local/cart'
+import type { Drugs } from '@/local/drug-data'
+import { countOf } from '@/ui/answers'
+import { Button, IconButton } from '@/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
+import { RadioField, TextField } from '@/ui/form-fields'
+import { Notice } from '@/ui/notice'
+import { topicsAsked } from './gate-words'
+import { HistoryPicker } from './history-picker'
+import { codeWords, finderOf, hasCode, isAnyAsked, isList, isOfSomebody, listTopics, partsOf, summaryOf, withParts, type ListTopic, type Part } from './history-words'
+import type { Sale } from './use-sale'
+
+/** What was typed and does not count yet. It goes with the dialog: nothing else has it. */
+type Typed = Partial<Record<'receiver' | 'buyer' | 'years' | 'months' | ListTopic, string>>
+/** Up to this many years somebody is asked for the months too. Not from any rule: a pharmacist has to look at it. */
+const mostWithMonths = 5
+const choices: [string, string][] = [['none', 'ไม่มี'], ['yes', 'มี'], ['unknown', 'ไม่ทราบ'], ['not_asked', 'ยังไม่ได้ถาม']]
+const what = 'คำตอบซักประวัติ'
+const anew = 'เริ่มถามคนใหม่'
+
+/** undefined: it cannot be an age. null: nothing is typed. */
+function ageOf(typedYears: string, typedMonths: string) {
+  const years = countOf(typedYears)
+  const months = (years ?? Infinity) > mostWithMonths ? null : countOf(typedMonths)
+  if (years === null) return null
+  return years === undefined || years > 150 || months === undefined || (months ?? 0) > 11 ? undefined : { years, months }
+}
+
+/** drugs null: this device has none. children: what was scanned over this. */
+interface HistoryDialogProps { sale: Sale; drugs: Drugs['data'] | null; children?: ReactNode; focusAfter: () => HTMLElement | null; onClose: () => void }
+
+/** Asks who takes the drug, for this bill alone. Each answer counts at once, so there is nothing to save and nothing to lose (test/scenarios/POS-05.md, from S12 on). */
+export function HistoryDialog({ sale, drugs, children, focusAfter, onClose }: HistoryDialogProps) {
+  const { cart, cart: { answers, isForAnother }, run, result: { isSeller, checked } } = sale
+  const finder = useMemo(() => finderOf(drugs), [drugs])
+  const years = useRef<HTMLDivElement>(null)
+  const [typed, setTyped] = useState<Typed>({})
+  /** Somebody said that there is one, and not yet which. */
+  const [unnamed, setUnnamed] = useState<readonly Topic[]>([])
+  /** What stood in a list before somebody chose another answer, which one press of an arrow does. It goes with the answers. */
+  const [left, setLeft] = useState<Partial<Record<ListTopic, readonly Part[]>>>({})
+  if (cart.areAnswersCleared && Object.keys(left).length) setLeft({})
+  /** Who it was for when the answers were given, once somebody chose another one. */
+  const [askedFor, setAskedFor] = useState<boolean>()
+  const isMoved = askedFor !== undefined && askedFor !== !!isForAnother && isAnyAsked(cart)
+  const fields = useRef<HTMLDivElement>(null)
+  const type = (its: Typed) => setTyped((now) => ({ ...now, ...its }))
+
+  const shownOf = (topic: Topic) => (answers[topic].is === 'unknown' && unnamed.includes(topic) ? 'yes' : answers[topic].is)
+  const answer = (topic: Topic, to: { is: string }) => run(what, (its, now) => setAnswer(its, now, topic, to as Answer<Topic>))
+  /** With nothing in the list nobody knows what it is, which is not the same as none. */
+  function change(topic: ListTopic, to: (parts: readonly Part[]) => readonly Part[]) {
+    run(what, (its, now) => {
+      const these = to(partsOf(withoutOldAnswers(its, now).answers, topic))
+      return setAnswer(its, now, topic, (these.length ? { is: 'yes', these } : { is: 'unknown' }) as Answer<ListTopic>)
+    })
+    setUnnamed((all) => [...all, topic])
+  }
+  function choose(topic: Topic, to: string) {
+    if (isList(topic) && to === 'yes') return change(topic, (parts) => withParts(parts, left[topic] ?? []))
+    if (isList(topic) && shownOf(topic) === 'yes') setLeft((all) => ({ ...all, [topic]: partsOf(answers, topic) }))
+    type({ [topic]: undefined })
+    setUnnamed((all) => all.filter((each) => each !== topic))
+    answer(topic, { is: to })
+  }
+
+  const age = answers.age.is === 'yes' ? answers.age : null
+  const shown = { years: typed.years ?? `${age?.years ?? ''}`, months: typed.months ?? `${age?.months ?? ''}` }
+  const read = ageOf(shown.years, shown.months)
+  function takeAge() {
+    if ((typed.years === undefined && typed.months === undefined) || hasCode(shown.years) || hasCode(shown.months)) return
+    if (read) { answer('age', { is: 'yes', ...read }); type({ years: undefined, months: undefined }) }
+    // What was there before is not what somebody typed over it.
+    else if (age) answer('age', { is: 'not_asked' })
+  }
+  function chooseAge(to: string) {
+    if (to === 'yes') return years.current?.querySelector('input')?.focus()
+    type({ years: undefined, months: undefined })
+    answer('age', { is: to })
+  }
+
+  /** Only for the books of the law, so when gate 9 misses it (docs/adr/0039-ask-history-while-selling.md). What somebody is in or has filled in stays, whatever the gate says by then. */
+  const asksBuyer = !!cart.buyer || typed.buyer !== undefined || checked.findings.some(({ because }) => because === 'no_buyer')
+  function takeName(of: 'receiver' | 'buyer') {
+    const name = typed[of]?.trim() || null
+    if (typed[of] === undefined || hasCode(typed[of])) return
+    if (name !== cart[of]) run(of === 'buyer' ? 'ชื่อผู้ซื้อ' : 'ชื่อผู้รับยา', (now, around) => setNames(now, around, { ...now, [of]: name }))
+    type({ [of]: undefined })
+  }
+  function chooseWho(to: boolean) {
+    if (isAnyAsked(cart)) setAskedFor((before) => before ?? !!isForAnother)
+    run('ใครใช้ยา', (now, around) => setNames(now, around, { ...now, isForAnother: to }))
+  }
+  /** Whoever was just chosen stays. */
+  function startAnew() {
+    run(what, (now, around) => askAnew(now, around, isMoved ? isForAnother : null))
+    setTyped({})
+    setUnnamed([])
+    setLeft({})
+    setAskedFor(undefined)
+    fields.current?.querySelector<HTMLElement>('[role=radio][tabindex="0"]')?.focus()
+  }
+  /** Whoever closes it means what they typed. A lock takes the dialog away without this. */
+  function close() {
+    if (isSeller) {
+      takeName('receiver')
+      takeName('buyer')
+      takeAge()
+      for (const topic of listTopics) {
+        const text = typed[topic]?.trim()
+        if (text && !hasCode(text)) change(topic, (parts) => withParts(parts, [{ text }]))
+      }
+      if (Object.values(typed).some((text) => text && hasCode(text))) sale.warn({ kind: 'warn', title: 'ไม่ได้ใช้เลขที่อยู่ในช่องซักประวัติ', text: 'เหมือนเลข Barcode · ยังไม่ได้ใส่สินค้าในบิล ให้ยิงใหม่' })
+    }
+    onClose()
+  }
+
+  const nameField = (of: 'receiver' | 'buyer', label: string, hint: string) => {
+    const value = typed[of] ?? cart[of] ?? ''
+    return <TextField label={label} hint={hint} error={hasCode(typed[of] ?? '') ? codeWords : undefined} autoComplete="off" spellCheck={false} maxLength={100} value={value} onChange={(text) => type({ [of]: text })} onFocus={() => type({ [of]: value })} onBlur={() => takeName(of)} />
+  }
+  const number = (of: 'years' | 'months', label: string, most: number) =>
+    <TextField label={label} error={hasCode(shown[of]) ? codeWords : (countOf(shown[of]) ?? (shown[of].trim() ? Infinity : 0)) > most ? `0 ถึง ${most}` : undefined} inputMode="numeric" autoComplete="off" maxLength={100} value={shown[of]} onChange={(text) => type({ [of]: text })} onBlur={takeAge} />
+
+  return (
+    <Dialog open onOpenChange={close}>
+      <DialogContent className="sm:max-w-[46rem]!" finalFocus={focusAfter}>
+        <DialogHeader>
+          <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">ซักประวัติ</DialogTitle>
+          <IconButton label="ปิด" onClick={close}><X className="size-5" /></IconButton>
+        </DialogHeader>
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4">
+          {children}
+          {!isSeller ? <Notice kind="block" title="บิลนี้เป็นของคนอื่น จึงซักประวัติไม่ได้" quiet>รับช่วงบิลก่อน</Notice> : <>
+            <DialogDescription className="text-sm text-muted-foreground">ตอบแทนคนใช้ยา ไม่ใช่คนที่มาซื้อแทน · แต่ละคำตอบใช้กับบิลนี้ทันที และหายไปเมื่อจบบิล</DialogDescription>
+            {cart.areAnswersCleared && <Notice kind="warn" title="คำตอบเดิมถูกล้างแล้ว ให้ซักประวัติใหม่" />}
+            {!drugs && <Notice kind="unknown" title="เครื่องนี้ยังไม่มีข้อมูลตัวยา">พิมพ์ชื่อเองได้ แต่เครื่องตรวจให้ไม่ได้ ให้ต่อเน็ตเพื่อรับข้อมูล</Notice>}
+            <div ref={fields} className="grid items-start gap-x-6 gap-y-4 sm:grid-cols-2">
+              <RadioField label="ใครใช้ยา" options={[['self', 'คนที่มาซื้อ'], ['another', 'ซื้อให้คนอื่น']]} value={isForAnother ? 'another' : 'self'} onChange={(to) => chooseWho(to === 'another')} />
+              <div className="flex flex-col gap-4">
+                {nameField('receiver', 'ชื่อผู้รับยา', 'ไม่ใส่ก็ได้ ใส่ตอนพิมพ์ฉลากได้')}
+                {asksBuyer && nameField('buyer', 'ชื่อผู้ซื้อ (ไม่ใส่ก็ได้)', 'สำหรับบัญชี ขย.')}
+              </div>
+              {isMoved && <div className="sm:col-span-2"><Notice kind="warn" title="คำตอบที่ถามไว้จะใช้กับคนที่เพิ่งเลือก" actions={<Button variant="outline" onClick={startAnew}>{anew}</Button>}>ถ้าเป็นคำตอบของคนเดิม ให้เริ่มถามใหม่</Notice></div>}
+              <RadioField label={topicsAsked.age} options={[['yes', 'ใส่อายุ'], ...choices.slice(2)]} value={answers.age.is} onChange={chooseAge} />
+              <div ref={years} className="grid grid-cols-2 gap-3">
+                {number('years', 'อายุ (ปี)', 150)}
+                {shown.years.trim() !== '' && (countOf(shown.years) ?? Infinity) <= mostWithMonths && number('months', 'เดือน', 11)}
+              </div>
+              {topics.filter((topic) => topic !== 'age').map((topic) => {
+                const value = shownOf(topic)
+                return (
+                  <div key={topic} className="flex min-w-0 flex-col gap-2">
+                    <RadioField label={topicsAsked[topic]} options={choices} value={value} onChange={(to) => choose(topic, to)} />
+                    {isList(topic) && value === 'yes' && (
+                      <HistoryPicker
+                        topic={topic} label={topicsAsked[topic]} sale={sale} finder={finder} parts={partsOf(answers, topic)} onChange={(to) => change(topic, to)}
+                        typed={typed[topic] ?? ''} onType={(text) => type({ [topic]: text })}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </>}
+        </div>
+        <DialogFooter>
+          {isSeller && !isMoved && (isOfSomebody(cart) || Object.values(typed).some(Boolean)) && <Button variant="outline" className="sm:mr-auto" onClick={startAnew}>{anew}</Button>}
+          <Button onClick={close}>กลับไปขายต่อ</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** How much was asked, in words that others may see, and the way to ask. Of the same height without words, so that nothing beside it moves. */
+export function HistoryRow({ sale: { cart, around, result, run }, shortcut, isPaying, onOpen, keepFocus }: { sale: Sale; shortcut: string; isPaying: boolean; onOpen: () => void; keepFocus: () => void }) {
+  const summary = summaryOf(cart, around.codes, result.checked.findings.some(({ because }) => because === 'history_incomplete'))
+  return (
+    <div role="group" aria-label="ซักประวัติของบิล" className="flex min-h-control-sm min-w-0 grow flex-wrap items-center justify-end gap-2 text-sm">
+      {summary && <span className="min-w-0 flex-[1_1_9rem] wrap-anywhere">{summary}</span>}
+      {/* Whoever was asked may have gone without buying. With something in the bill it is in the dialog. */}
+      {!cart.lines.length && result.isSeller && isOfSomebody(cart) && <Button size="sm" variant="outline" busy={isPaying} onClick={() => { keepFocus(); run(what, askAnew) }}>{anew}</Button>}
+      <Button size="sm" variant="outline" shortcut={shortcut} busy={isPaying} onClick={onOpen}>ซักประวัติ</Button>
+    </div>
+  )
+}

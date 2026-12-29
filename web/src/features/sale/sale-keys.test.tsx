@@ -408,7 +408,7 @@ test('POS-10/S12 POS-10/S14 all keys are in one place, where anybody who sells c
   expect(isBack()).toBe(true)
   await key('Alt+1', { letter: 'ๅ' })
   expect(document.activeElement).toBe(find('[data-line] input'))
-  expect(shown()).toEqual(['F2', 'Alt+U', 'Alt+1', 'Alt+P', 'Alt+Z', 'Alt+K', 'Alt+B', 'Alt+M'])
+  expect(shown()).toEqual(['F2', 'Alt+U', 'Alt+1', 'Alt+P', 'Alt+Z', 'Alt+K', 'Alt+A', 'Alt+B', 'Alt+M'])
   // Another page of this browser, and then another tab.
   await show(null)
   await show(page())
