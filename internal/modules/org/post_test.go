@@ -1,6 +1,7 @@
 package org
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,10 @@ func postsOf(t *testing.T, s *Service, who db.Actor) (out orgapi.ListPharmacistP
 	t.Helper()
 	got, err := handlers{s}.ListPharmacistPosts(WithCaller(t.Context(), Caller{Session: Session{Actor: who}}), orgapi.ListPharmacistPostsRequestObject{})
 	return *got.(*orgapi.ListPharmacistPosts200JSONResponse), err
+}
+
+func (s *Service) addPost(ctx context.Context, who db.Actor, form postForm) error {
+	return s.savePost(ctx, who, form, postChange{})
 }
 
 func TestPharmacistPosts(t *testing.T) {
@@ -139,12 +144,140 @@ func TestPharmacistPosts(t *testing.T) {
 			t.Errorf("SYS-04/S7 %s: it should be there: %v\n%s", part, isIn, trail)
 		}
 	}
+	for id, c := range map[int64]postChange{3: {reason: "สมมติ"}, 4: {reason: "สมมติ", cancels: true}} {
+		c.of = id
+		if err := s.savePost(t.Context(), me, postForm{staff: second, kind: inCharge, starts: d(-2), ends: d(2)}, c); err != nil {
+			t.Fatal(err)
+		}
+	}
 	done := strings.Split(rows(t, owner, "select distinct action from platform.audit_log where action <> '' order by 1"), "\n")
 	if known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool { return !strings.HasPrefix(action, "pharmacist_post.") }); !slices.Equal(done, known) {
 		t.Errorf("SYS-04/S7 actions %v, sentences for %v", done, known)
 	}
 	if log := rows(t, owner, "select l::text from platform.audit_log l"); strings.Contains(log, "จภก") {
 		t.Error("SYS-04/S7 the number of the notice is in the audit log")
+	}
+}
+
+func TestChangePosts(t *testing.T) {
+	s, owner := setup(t)
+	exec(t, owner, pharmacists)
+	d, me := days(t, owner), at(1, boss)
+	is := func(what, want string, err error) {
+		t.Helper()
+		if got := said(err); got != want {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	const ok = "<nil>"
+	as := func(who db.Actor) context.Context {
+		return WithCaller(t.Context(), Caller{Session: Session{Actor: who}})
+	}
+	body := func(f postForm) orgapi.PharmacistPostInput {
+		return orgapi.PharmacistPostInput{StaffId: f.staff, Type: orgapi.PharmacistPostType(f.kind), StartsOn: f.starts, EndsOn: orNil(f.ends), NotifiedOn: orNil(f.notified), NoticeRef: orNil(f.ref)}
+	}
+	add := func(f postForm, seen int64) error {
+		_, err := handlers{s}.AddPharmacistPost(as(me), orgapi.AddPharmacistPostRequestObject{Params: orgapi.AddPharmacistPostParams{Seen: &seen}, Body: new(body(f))})
+		return err
+	}
+	change := func(who db.Actor, id int64, f postForm, reason string) error {
+		_, err := handlers{s}.ChangePharmacistPost(as(who), orgapi.ChangePharmacistPostRequestObject{Id: id, Body: &orgapi.PharmacistPostChange{Reason: reason, Details: body(f)}})
+		return err
+	}
+	cancel := func(who db.Actor, id int64, reason string) error {
+		_, err := handlers{s}.CancelPharmacistPost(as(who), orgapi.CancelPharmacistPostRequestObject{Id: id, Body: &orgapi.PharmacistPostCancel{Reason: reason}})
+		return err
+	}
+	first := postForm{staff: pharm, kind: inCharge, starts: d(-30)}
+	with := func(how func(*postForm)) postForm { f := first; how(&f); return f }
+	ends := with(func(f *postForm) { f.ends = d(5) })
+	is("a post", ok, s.addPost(t.Context(), me, first)) // 1
+	kept := rows(t, owner, "select p::text from org.pharmacist_post p where id = 1")
+
+	is("SYS-04/S20 without a reason", "invalid reason", change(me, 1, ends, " "))
+	is("SYS-04/S20 a long reason", "invalid reason", change(me, 1, ends, strings.Repeat("ก", 201)))
+	is("SYS-04/S21 without a reason", "invalid reason", cancel(me, 1, ""))
+	is("SYS-04/S20 the rules hold", "invalid details.endsOn", change(me, 1, with(func(f *postForm) { f.ends = d(-31) }), "สมมติ"))
+	is("SYS-04/S20 to somebody who is no pharmacist", "invalid details.staffId", change(me, 1, with(func(f *postForm) { f.staff = helper }), "สมมติ"))
+	is("SYS-04/S20 as it is", ok, change(me, 1, first, "สมมติ"))
+	is("SYS-04/S22 without the right", "forbidden", change(at(1, helper), 1, ends, "สมมติ"))
+	is("SYS-04/S22 without the right", "forbidden", cancel(at(1, helper), 1, "สมมติ"))
+	is("SYS-04/S22 of another shop", "not_found", change(at(2, both), 1, with(func(f *postForm) { f.staff = second }), "สมมติ"))
+	is("SYS-04/S22 of another shop", "not_found", cancel(at(2, both), 1, "สมมติ"))
+	for _, id := range []int64{99, 0, -1} {
+		is(fmt.Sprint("SYS-04/S22 of nobody: ", id), "not_found", cancel(me, id, "สมมติ"))
+		is(fmt.Sprint("SYS-04/S22 of nobody: ", id), "not_found", change(me, id, first, "สมมติ"))
+	}
+	if got := rows(t, owner, "select count(*)::text from org.pharmacist_post"); got != "1" {
+		t.Fatalf("SYS-04/S20 SYS-04/S22 %s rows", got)
+	}
+
+	is("SYS-04/S20 with an end", ok, change(me, 1, ends, "ใส่วันสิ้นสุด  สมมติ")) // 2
+	is("SYS-04/S20 sent again", ok, change(me, 1, ends, "ใส่วันสิ้นสุด สมมติ"))
+	is("SYS-04/S22 changed by somebody else", "changed", change(at(1, both), 1, ends, "ใส่วันสิ้นสุด สมมติ"))
+	is("SYS-04/S22 changed before", "changed", change(me, 1, first, "สมมติ"))
+	is("SYS-04/S22 changed before", "changed", cancel(me, 1, "สมมติ"))
+	is("SYS-04/S29 the new one sent again after somebody changed it", "ended", add(first, 0))
+	is("SYS-04/S21 cancelled", ok, cancel(me, 2, "ผิดคน สมมติ")) // 3
+	is("SYS-04/S21 sent again", ok, cancel(me, 2, "ผิดคน สมมติ"))
+	is("SYS-04/S22 cancelled before", "changed", change(me, 2, first, "สมมติ"))
+	is("SYS-04/S22 that is a cancellation", "changed", cancel(me, 3, "สมมติ"))
+	is("SYS-04/S22 sent again after it was cancelled", "changed", change(me, 1, ends, "ใส่วันสิ้นสุด สมมติ"))
+	is("SYS-04/S29 one like it was cancelled since", "ended", add(ends, 2))
+	is("SYS-04/S21 the same one again, by who knows of the end", ok, add(first, 2)) // 4
+	is("SYS-04/S29 and sent again", ok, add(first, 2))
+	if got := rows(t, owner, "select p::text from org.pharmacist_post p where id = 1"); got != kept {
+		t.Errorf("SYS-04/S20 the first one is %s, and was %s", got, kept)
+	}
+	out, err := postsOf(t, s, me)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]string{}
+	for _, p := range out.Posts {
+		of, reason := int64(0), ""
+		if p.ReplacesId != nil {
+			of, reason = *p.ReplacesId, *p.Reason
+		}
+		got[p.Id] = fmt.Sprint(p.State, " ", of, " ", reason)
+		if p.SavedAt.IsZero() || p.SavedBy != "สมมติ เจ้าของ" {
+			t.Errorf("SYS-04/S24 %d was saved by %s at %v", p.Id, p.SavedBy, p.SavedAt)
+		}
+	}
+	if want := (map[int64]string{1: "replaced 0 ", 2: "replaced 1 ใส่วันสิ้นสุด สมมติ", 3: "cancelled 2 ผิดคน สมมติ", 4: "now 0 "}); !maps.Equal(got, want) {
+		t.Errorf("SYS-04/S24 got %v, want %v", got, want)
+	}
+
+	exec(t, owner, "update org.staff set active = false where id = 2")
+	is("SYS-04/S23 left, and would go on", "invalid details.staffId", change(me, 4, with(func(f *postForm) { f.notified = d(-31) }), "สมมติ"))
+	is("SYS-04/S23 left, until tomorrow", "invalid details.staffId", change(me, 4, with(func(f *postForm) { f.ends = d(1) }), "สมมติ"))
+	is("SYS-04/S23 left, until today", ok, change(me, 4, with(func(f *postForm) { f.ends = d(0) }), "ลาออก สมมติ")) // 5
+	is("SYS-04/S23 left, and cancelled", ok, cancel(me, 5, "สมมติ"))
+	exec(t, owner, "update org.staff set active = true where id = 2")
+
+	is("another one", ok, add(first, 6)) // 7
+	if err := meanwhile(t, owner, `select from org.shop where id = 1 for no key update; insert into org.pharmacist_post (shop_id, staff_id, type, starts_on, replaces_id, is_cancelled, reason, created_by)
+		values (1, 2, 'in_charge', org.today() - 30, 7, true, 'สมมติ', 5)`, func() error { return change(me, 7, ends, "สมมติ") }); said(err) != "changed" {
+		t.Errorf("SYS-04/S22 cancelled at the same moment: %v", err)
+	}
+
+	is("one with an end", ok, add(ends, 8))  // 9
+	is("and one without", ok, add(first, 8)) // 10
+	is("SYS-04/S20 as another one that counts, but for the notice", "invalid details.staffId", change(me, 10, with(func(f *postForm) { f.ends, f.notified = d(5), d(-31) }), "สมมติ"))
+
+	trail := traceOf(t, s, me, about(orgapi.TraceKindStaff))
+	for _, part := range []string{`{"reason":"ใส่วันสิ้นสุด สมมติ","sentence":"` + Sentences[postChanged] + `"}`, `{"reason":"ผิดคน สมมติ","sentence":"` + Sentences[postCancelled] + `"}`,
+		`{"after":"true","before":null,"isKept":true,"label":"ยกเลิก","type":"yesNo"}`} {
+		if !strings.Contains(trail, part) {
+			t.Errorf("SYS-04/S25 %s is not in\n%s", part, trail)
+		}
+	}
+	saved := out.Posts[slices.IndexFunc(out.Posts, func(p orgapi.PharmacistPost) bool { return p.Id == 1 })].SavedAt.Format(time.RFC3339)
+	if !strings.Contains(trail, `{"after":"`+saved+`","before":null,"isKept":true,"label":"แทนรายการที่บันทึกเมื่อ","type":"time"}`) {
+		t.Errorf("SYS-04/S25 what was replaced is not from %s in\n%s", saved, trail)
+	}
+	if n := strings.Count(trail, "แทนรายการที่บันทึกเมื่อ"); n != 4 || strings.Contains(trail, `"after":"false","before":null,"isKept":true,"label":"ยกเลิก"`) {
+		t.Errorf("SYS-04/S25 %d of 4 replace one, or a new one says that it is not cancelled:\n%s", n, trail)
 	}
 }
 
@@ -276,7 +409,7 @@ func TestPostsForADevice(t *testing.T) {
 	charge := `{"endsOn":null,"notifiedOn":null,"staffId":2,"startsOn":"` + d(-9) + `","type":"in_charge"}`
 	others := `{"endsOn":"` + d(8) + `","notifiedOn":"` + d(0) + `","staffId":9,"startsOn":"` + d(7) + `","type":"substitute"},{"endsOn":"` + d(0) + `","notifiedOn":null,"staffId":9,"startsOn":"` + d(-5) + `","type":"in_charge"}`
 	if got, want := posts(at[1]), "["+others+","+charge+"]"; got != want {
-		t.Errorf("SYS-04/S9 got %s\nwant %s", got, want)
+		t.Errorf("SYS-04/S9 SYS-04/S24 got %s\nwant %s", got, want)
 	}
 	if got, want := posts(at[2]), `[{"endsOn":null,"notifiedOn":null,"staffId":9,"startsOn":"`+d(-1)+`","type":"in_charge"}]`; got != want {
 		t.Errorf("SYS-04/S9 another shop: %s, want %s", got, want)
@@ -293,7 +426,7 @@ func TestPostsForADevice(t *testing.T) {
 		if got := posts(at[1]); got != "["+others+"]" {
 			t.Errorf("SYS-04/S10 %s: %s", how, got)
 		}
-		if out, err := postsOf(t, s, at[1]); err != nil || len(out.Posts) != 7 {
+		if out, err := postsOf(t, s, at[1]); err != nil || len(out.Posts) != 10 {
 			t.Errorf("SYS-04/S10 %s: %d are in the list, %v", how, len(out.Posts), err)
 		}
 		exec(t, owner, sql[1])
