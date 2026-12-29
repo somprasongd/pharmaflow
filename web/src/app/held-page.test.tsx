@@ -1,0 +1,263 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { HeldLot, LotMove, LotMoveRequest } from '@/api/api.gen.schemas'
+import { Round } from '@/ui/round'
+import { choose, click, described, find, mount } from '@/ui/testing'
+import { App } from './app'
+import type { Right } from './menu'
+import type { Selling } from './selling'
+
+// The page of what is kept apart, and the lots page where it begins, as in the program. Every name and number here is made up.
+type Reply = { status: number; body: unknown } | 'no answer'
+let lots: Record<string, { lots: HeldLot[]; next?: string } | undefined>
+let older: Record<string, { moves: LotMove[]; next?: number } | undefined>
+let near: object[]
+let replies: Reply[]
+let wait: Promise<void> | undefined
+let sent: { path: string; key: string; body: LotMoveRequest }[]
+const move = (id: number, rest: Partial<LotMove> = {}): LotMove => ({ id, at: '2026-12-28T03:00:00Z', byName: 'สมมติ สอง', from: 'sellable', to: 'quarantined', qty: 2, reason: `เหตุสมมติ ${id}`, document: `stock.lot_move:${id}`, ...rest })
+const back = (id: number, condition?: string): LotMove => move(id, { from: null, document: `sale.sale_return_line:${id}`, reason: 'ลูกค้าคืน', ...(condition && { customerReturn: { billId: 41, billNo: 'A-000041', no: 'CN-1', condition } }) })
+const held: HeldLot = { id: 7, productId: 1, tradeName: 'Made-up A', strengthText: '1 สมมติ', baseUnit: 'เม็ด', storagePlace: null, lotNo: 'MADE-UP 1', expiresOn: '2099-12-31', isExpired: false, quarantined: 1200, toDestroy: 3, moves: [move(9)], hasMoreMoves: false }
+const expiring = { id: 7, tradeName: 'Made-up A', strengthText: null, baseUnit: 'เม็ด', storagePlace: null, lotNo: 'MADE-UP 1', expiresOn: '2026-12-31', isExpired: false, daysLeft: 3, sellable: 10, quarantined: 0, toDestroy: 0 }
+/** Without a body: the server is busy. */
+const of = (body: unknown, status = body ? 200 : 503) => new Response(JSON.stringify(body ?? { code: 'busy', message: 'ไม่ว่าง' }), { status })
+
+beforeEach(() => {
+  lots = { '': { lots: [held] } }
+  older = {}
+  near = [expiring]
+  replies = []
+  wait = undefined
+  sent = []
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
+    if (init.method === 'POST') {
+      sent.push({ path, key: new Headers(init.headers).get('Idempotency-Key')!, body: JSON.parse(init.body as string) })
+      const reply = replies.shift() ?? 'no answer'
+      if (reply === 'no answer') throw new TypeError('Failed to fetch')
+      return of(reply.body, reply.status)
+    }
+    if (path.startsWith('/api/held-lots')) await wait
+    if (path.startsWith('/api/held-lots')) return of(lots[path.split('page=')[1] ?? ''])
+    if (path.includes('/moves')) return of(older[path.split('before=')[1] ?? ''])
+    if (path.startsWith('/api/expiring-lots')) return of({ asOf: new Date().toISOString(), version: 'a', counts: { expired: 0, within30: near.length, within60: 0, within90: 0, unknown: 0 }, lots: near })
+    return of(path === '/api/pending' ? [] : undefined)
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 50)) })
+/** Returns how to put somebody else at the same page. */
+async function open(path: string, rights: Right[], { isPharmacist = false } = {}) {
+  history.replaceState(null, '', path)
+  const page = (id: number) => <Round><App rights={new Set(rights)} shopId={1} selling={{ me: { id, name: 'สมมติ สอง', rights: isPharmacist ? ['dispense-controlled'] : [] } } as unknown as Selling} /></Round>
+  const show = await mount(page(5))
+  await settle()
+  return (id: number) => show(page(id))
+}
+const main = () => find('main').textContent
+const dialog = () => document.querySelector('[role=dialog]')?.textContent
+// The dialog comes last in the page, and one of its buttons may have the words of the one that opened it.
+const button = (name: string) => [...document.querySelectorAll('button')].findLast((each) => (each.getAttribute('aria-label') ?? each.textContent) === name)
+const push = async (name: string) => { const one = button(name)!; one.focus(); await click(one); await settle() }
+const field = (name: string) => document.getElementById([...document.querySelectorAll('label')].find((each) => each.textContent!.startsWith(name))!.htmlFor) as HTMLInputElement
+const fill = async (qty: string, reason: string) => { await choose(field('จำนวน'), qty); await choose(field('เหตุผล'), reason) }
+const done: Reply = { status: 200, body: { moveId: 10, at: '2026-12-28T03:00:00Z' } }
+const refusal = (code: string, more: object = {}, status = 409): Reply => ({ status, body: { code, message: `คำของเซิร์ฟเวอร์ ${code}`, ...more } })
+const notes = () => [...document.querySelectorAll('[role=dialog] li')].map((each) => each.textContent)
+
+test('STK-05/S20 each lot says how much of it is held, why, and what nobody knows', async () => {
+  lots[''] = { lots: [held, { ...held, id: 8, tradeName: 'Made-up B', strengthText: null, lotNo: null, expiresOn: null, moves: [move(4, { byName: null, to: 'made-up' }), move(3, { from: 'quarantined', to: null })] }] }
+  await open('/stock/held', ['adjust-stock'])
+  for (const said of ['แสดง 2 Lot ครบแล้ว', 'Made-up A 1 สมมติ', 'Lot MADE-UP 1 · หมดอายุ 31 ธ.ค. 2642', 'กัก 1,200 · รอทำลาย 3 เม็ด', 'ขายได้ → กัก 2 เม็ด · 28 ธ.ค. 2569 10:00 · สมมติ สอง', 'เหตุ: เหตุสมมติ 9']) expect(main()).toContain(said)
+  for (const said of ['Made-up B ความแรงไม่ทราบ', 'Lot ไม่ทราบ · หมดอายุ ไม่ทราบ', 'ขายได้ → ไม่ทราบ', 'ไม่ทราบว่าใคร', 'กัก → ออกจากร้าน', 'ไม่ทราบว่าของที่เหลือมาจากครั้งใด']) expect(main()).toContain(said)
+})
+
+test('STK-05/S20 without anything held it says so, and without an answer it does not', async () => {
+  lots = {}
+  await open('/stock/held', ['adjust-stock'])
+  expect(main()).toContain('ยังไม่รู้ว่ามีของที่กักหรือไม่')
+  expect(main()).not.toContain('ไม่มีของที่กัก')
+  lots = { '': { lots: [] } }
+  await push('ลองใหม่')
+  expect(main()).toContain('ไม่มีของที่กักหรือรอทำลาย')
+})
+
+test('STK-05/S21 what a customer brought back says its bill and how it was, or that this person may not know', async () => {
+  lots[''] = { lots: [{ ...held, moves: [back(9, 'unchecked'), back(8, 'unsellable'), back(6)] }] }
+  await open('/stock/held', ['adjust-stock', 'sell'])
+  for (const said of ['นอกร้าน → กัก', 'ใบคืน CN-1 ของบิล A-000041 · สภาพที่ลงไว้: ยังไม่ตรวจ', 'สภาพที่ลงไว้: ขายต่อไม่ได้', 'มาจากใบคืน · สภาพที่ลงไว้: ไม่ทราบ เพราะคุณเปิดบิลนั้นไม่ได้']) expect(main()).toContain(said)
+  await click(button('เปิดบิล A-000041')!)
+  expect(location.pathname + location.search).toBe('/sale/bills?bill=41')
+})
+
+test('STK-05/S22 the other lots and the older moves come page by page, also after one that failed', async () => {
+  lots = { '': { lots: [{ ...held, hasMoreMoves: true }], next: 'p2' }, p2: { lots: [{ ...held, id: 8, tradeName: 'Made-up B' }] } }
+  await open('/stock/held', ['adjust-stock'])
+  await push('ดูครั้งก่อนหน้า')
+  expect(main()).toContain('ประวัติที่เห็นอาจไม่ครบ')
+  older = { 9: { moves: [move(8)], next: 8 }, 8: { moves: [move(7)] } }
+  await push('ลองใหม่')
+  expect(main()).toContain('แสดงการย้าย 2 ครั้ง ยังมีอีก')
+  await push('ดูครั้งก่อนหน้า')
+  expect(main()).toContain('แสดงการย้าย 3 ครั้ง ครบแล้ว')
+  expect(main()).toContain('แสดง 1 Lot ยังมีอีก')
+  await push('ดูเพิ่ม')
+  expect(main()).toContain('แสดง 2 Lot ครบแล้ว')
+})
+
+test('STK-05/S23 a lot is held with three presses, and nothing is sent before it has a quantity and a reason', async () => {
+  await open('/stock/lots', ['adjust-stock'])
+  await push('กัก Made-up A MADE-UP 1')
+  expect([field('จำนวน').value, document.activeElement === field('จำนวน')]).toEqual(['', true])
+  expect(described(field('เหตุผล')).join()).toContain('อย่าใส่ชื่อหรือเรื่องของลูกค้า')
+  await push('กัก')
+  expect([described(field('จำนวน')).join().includes('ใส่จำนวนเต็ม'), described(field('เหตุผล')).join().includes('ใส่เหตุผล')]).toEqual([true, true])
+  await choose(field('เหตุผล'), 'เหตุสมมติ')
+  for (const qty of ['0', '1.5', '-1']) { await choose(field('จำนวน'), qty); await push(button('กัก') ? 'กัก' : 'กัก 0 เม็ด') }
+  expect(sent).toEqual([])
+  await push('ใกล้หมดอายุ')
+  expect(field('เหตุผล').value).toBe('ใกล้หมดอายุ')
+  await push('อื่น ๆ')
+  expect([field('เหตุผล').value, document.activeElement === field('เหตุผล')]).toEqual(['', true])
+  await choose(field('จำนวน'), '4')
+  await push('ถูกเรียกคืน')
+  replies = [done]
+  await push('กัก 4 เม็ด')
+  expect(sent).toEqual([{ path: '/api/lots/7/move', key: expect.stringMatching(/^[\da-f-]{36}$/), body: { staffId: 5, from: 'sellable', to: 'quarantined', qty: 4, reason: 'ถูกเรียกคืน' } }])
+  expect(dialog()).toBeUndefined()
+  expect(main()).toContain('กักแล้ว 4 เม็ด: Made-up A Lot MADE-UP 1')
+})
+
+test('STK-05/S23 an expired lot is held as expired, and one with nothing to hold has no button', async () => {
+  near = [{ ...expiring, isExpired: true, daysLeft: -2 }, { ...expiring, id: 8, tradeName: 'Made-up B', sellable: 0, quarantined: 2 }]
+  await open('/stock/lots', ['adjust-stock'])
+  expect(button('กัก Made-up B MADE-UP 1')).toBeUndefined()
+  expect(main()).toContain('ไม่เหลือให้กัก')
+  await push('กัก Made-up A MADE-UP 1')
+  expect([!!button('หมดอายุแล้ว'), !!button('ใกล้หมดอายุ')]).toEqual([true, false])
+})
+
+test('STK-05/S23 who may not adjust the stock gets no button', async () => {
+  await open('/stock/lots', ['receive-goods'])
+  expect(main()).toContain('Made-up A')
+  expect(button('กัก Made-up A MADE-UP 1')).toBeUndefined()
+})
+
+test.each([['ปล่อยกลับไปขาย', 'quarantined', 'sellable'], ['ย้ายไปรอทำลาย', 'quarantined', 'to_destroy'], ['ย้ายกลับมากัก', 'to_destroy', 'quarantined']])('STK-05/S24 %s', async (name, from, to) => {
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  await push(name)
+  expect(dialog()).toContain(`ตอนนี้มี ${from === 'to_destroy' ? '3' : '1,200'} เม็ด`)
+  expect(notes()).toEqual([])
+  await fill('2', 'ตรวจแล้ว')
+  replies = [done]
+  await push(`${name} 2 เม็ด`)
+  expect(sent.map(({ body }) => body)).toEqual([{ staffId: 5, from, to, qty: 2, reason: 'ตรวจแล้ว' }])
+  expect(main()).toContain(`${name}แล้ว 2 เม็ด`)
+})
+
+test('STK-05/S24 who is no pharmacist reads who can release it before they press, and why the server refused', async () => {
+  lots[''] = { lots: [held, { ...held, id: 8, isExpired: true }] }
+  await open('/stock/held', ['adjust-stock'])
+  expect(main()).toContain('ปล่อยได้เฉพาะเภสัชกรของสาขา')
+  const [first, expired] = [...document.querySelectorAll('button')].filter((each) => each.textContent === 'ปล่อยกลับไปขาย')
+  expect([expired!.disabled, described(expired!)]).toEqual([true, ['ปล่อยไม่ได้ เพราะหมดอายุแล้ว']])
+  await click(first!)
+  await settle()
+  expect(notes()).toEqual([expect.stringContaining('ปล่อยได้เฉพาะเภสัชกรของสาขา')])
+  await fill('2', 'ตรวจแล้ว')
+  replies = [refusal('needs_pharmacist', {}, 403)]
+  await push('ปล่อยกลับไปขาย 2 เม็ด')
+  expect(dialog()).toContain('คำของเซิร์ฟเวอร์ needs_pharmacistครั้งนี้ยังไม่ได้ย้าย')
+})
+
+test('STK-05/S25 what speaks against releasing it stands above the button, and so does what nobody looked at', async () => {
+  lots[''] = { lots: [{ ...held, moves: [{ ...back(9, 'unsellable'), qty: 4 }, back(8, 'unchecked'), back(6)], hasMoreMoves: true }] }
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  await push('ปล่อยกลับไปขาย')
+  expect(notes()).toEqual(['ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 4 เม็ด', 'ใบคืนลงสภาพไว้ว่ายังไม่ตรวจ: CN-1 2 เม็ด', expect.stringContaining('ไม่ทราบสภาพ'), expect.stringContaining('ยังมีการย้ายก่อนหน้านี้')])
+  await push('ไม่ทำ')
+  await push('ย้ายไปรอทำลาย')
+  expect(notes()).toEqual([])
+})
+
+test('STK-05/S25 it counts the older moves that were loaded, and says nothing of others when there are none', async () => {
+  lots[''] = { lots: [{ ...held, expiresOn: null, moves: [move(9, { reason: 'ถูกเรียกคืน' }), back(8, 'made-up')], hasMoreMoves: true }] }
+  older = { 8: { moves: [back(7, 'unsellable')] } }
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  await push('ดูครั้งก่อนหน้า')
+  await push('ปล่อยกลับไปขาย')
+  expect(notes()).toEqual(['ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 2 เม็ด', 'ใบคืนลงสภาพไว้ว่าไม่ทราบ: CN-1 2 เม็ด', 'เคยแยกไว้ด้วยเหตุ “ถูกเรียกคืน”', 'ไม่ทราบวันหมดอายุ ดูวันที่กล่องก่อน'])
+})
+
+test('STK-05/S28 what came back since the page was loaded is there to read, and until then that nobody knows', async () => {
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  lots[''] = { lots: [{ ...held, quarantined: 6, moves: [back(10, 'unsellable'), move(9)] }] }
+  wait = new Promise((ready) => { addEventListener('answer', () => ready(), { once: true }) })
+  await push('ปล่อยกลับไปขาย')
+  expect(notes()).toEqual([expect.stringMatching(/กำลังดูข้อมูลล่าสุด จึงยังไม่รู้/)])
+  await fill('6', 'ตรวจแล้ว')
+  dispatchEvent(new Event('answer'))
+  await settle()
+  expect(notes()).toEqual(['ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 2 เม็ด'])
+  expect(dialog()).toContain('ตอนนี้มี 6 เม็ด')
+  expect([field('จำนวน').value, field('เหตุผล').value]).toEqual(['6', 'ตรวจแล้ว'])
+})
+
+test.each([
+  ['not_enough', { available: 4 }, { quarantined: 4, moves: [back(10, 'unsellable')] }, 'ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 2 เม็ด'],
+  ['lot_expired', {}, { isExpired: true }, 'Lot นี้หมดอายุแล้ว ไม่มีใครปล่อยได้'],
+  ['not_enough', { available: 0 }, undefined, 'ไม่พบ Lot นี้ในรายการล่าสุด จึงยังไม่รู้ว่ามีใบคืนหรือการย้ายเพิ่มหรือไม่'],
+  ['not_enough', { available: 4 }, 'busy', 'ดูข้อมูลล่าสุดไม่ได้ จึงยังไม่รู้ว่ามีใบคืนหรือการย้ายเพิ่มหรือไม่'],
+])('STK-05/S28 after %s %o it reads the lot again', async (code, more, now, said) => {
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  await push('ปล่อยกลับไปขาย')
+  await fill('20', 'ตรวจแล้ว')
+  lots[''] = now === 'busy' ? undefined : { lots: now ? [{ ...held, ...(now as object) }] : [] }
+  replies = [refusal(code, more)]
+  await push('ปล่อยกลับไปขาย 20 เม็ด')
+  expect(notes()).toEqual([said])
+  expect([field('จำนวน').value, field('เหตุผล').value]).toEqual(['20', 'ตรวจแล้ว'])
+})
+
+test('STK-05/S26 without an answer nobody knows, and the same goes again with the same key and the same person', async () => {
+  const change = await open('/stock/held', ['adjust-stock'])
+  await push('ย้ายไปรอทำลาย')
+  await fill('2', 'เสียหาย')
+  await push('ย้ายไปรอทำลาย 2 เม็ด')
+  expect(dialog()).toContain('ไม่ทราบว่าย้ายไปรอทำลายแล้วหรือยัง')
+  expect(dialog()).not.toContain('ยังไม่ได้ย้าย')
+  expect([field('จำนวน').readOnly, field('เหตุผล').readOnly]).toEqual([true, true])
+  await change(6)
+  replies = [refusal('forbidden', {}, 403), refusal('asked_before')]
+  await push('ส่งอีกครั้ง')
+  expect(dialog()).toContain('ไม่ทราบว่าย้ายไปรอทำลายแล้วหรือยัง')
+  expect(dialog()).not.toContain('ยังไม่ได้ย้าย')
+  await push('ส่งอีกครั้ง')
+  expect(sent).toEqual([sent[0], sent[0], sent[0]])
+  expect(sent[0]!.body.staffId).toBe(5)
+  expect(dialog()).toContain('ครั้งนี้ยังไม่ได้ย้าย') // the server looked for the key first
+})
+
+test('STK-05/S26 closed without an answer, the page still says that nobody knows', async () => {
+  await open('/stock/held', ['adjust-stock'])
+  await push('ย้ายไปรอทำลาย')
+  await fill('2', 'เสียหาย')
+  await push('ย้ายไปรอทำลาย 2 เม็ด')
+  await push('ไม่ทำ')
+  expect(main()).toContain('ไม่ทราบว่าย้ายไปรอทำลายแล้วหรือยัง: Made-up A Lot MADE-UP 1')
+})
+
+test('STK-05/S27 when there is less, it says how much there is now, and another request has another key', async () => {
+  await open('/stock/held', ['adjust-stock'])
+  await push('ย้ายไปรอทำลาย')
+  await fill('20', 'เสียหาย')
+  replies = [refusal('not_enough', { available: 4 }), done]
+  await push('ย้ายไปรอทำลาย 20 เม็ด')
+  for (const said of ['ตอนนี้มีแค่ 4 เม็ด', 'ครั้งนี้ยังไม่ได้ย้าย', 'ตอนนี้มี 4 เม็ด']) expect(dialog()).toContain(said)
+  expect([field('จำนวน').value, field('เหตุผล').value]).toEqual(['20', 'เสียหาย'])
+  await choose(field('จำนวน'), '4')
+  await push('ย้ายไปรอทำลาย 4 เม็ด')
+  expect(sent.map(({ body }) => body.qty)).toEqual([20, 4])
+  expect(sent[0]!.key).not.toBe(sent[1]!.key)
+})
