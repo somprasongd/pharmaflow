@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom'
 import { contentOf } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
 import { newKey } from '@/local/new-key'
+import { isRefused } from '@/local/products'
 import { openBills, type Paid } from '@/local/open-bill'
 import { isSameCash, type OtherPaid } from '@/local/paid'
 import type { SaleSet } from '@/local/sale-data'
@@ -22,12 +23,12 @@ import { countsOf, coverageIn, itemsOf, withoutCoverage, type Item, type Names }
 import { GatePanel } from './gate-panel'
 import { HistoryDialog, HistoryRow } from './history-dialog'
 import { KeysDialog } from './keys-dialog'
-import { NewProductDialog, type ToCreate } from './new-product-dialog'
+import { NewProductDialog, type Central, type ToCreate } from './new-product-dialog'
 import { ParkedDialog } from './parked-dialog'
 import { takenWords } from './pay-words'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
-import { amountOf, formOf, nameInSale, notPaying, whyNot } from './sale-words'
+import { amountOf, formOf, nameInSale, notPaying, soldAs, whyNot } from './sale-words'
 import { doubtWords, notMovedWords, notParked } from './till-words'
 import { useKeys } from './use-keys'
 import { useSale, type Payment, type SaleInput, type ToPay, type Trouble } from './use-sale'
@@ -61,12 +62,14 @@ export interface SalePageProps extends SaleInput {
   labelSet?: SaleSet
   /** Missing: what the shop still has to do is not known yet, or not told here. */
   firstSteps?: FirstStepsProps | undefined
+  /** The server is there, so the central data can be searched. pull: get the data to sell with again, now. Missing: it is not there. */
+  central?: Central | undefined
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
   onRefusedScan?: () => void
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, firstSteps, onRefusedScan, labelSet, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, firstSteps, onRefusedScan, labelSet, central, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -215,6 +218,16 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const over = asking?.since ?? listing
   const scannedOver = over === undefined ? undefined : troubles.find(({ id }) => id >= over)
   const scannedNotice = scannedOver && <Notice kind={scannedOver.kind} title={scannedOver.title}>{scannedOver.text}</Notice>
+  /** Those that were added here, and have the barcode of a drug of the shop. */
+  const likeDrugs = cart.lines.flatMap(({ key, productId, quantity }) => {
+    const added = around.products.get(productId)?.added
+    const places = added?.drugs.flatMap(({ product: id, unit: unitId }) => {
+      const product = around.products.get(id)
+      const unit = product?.units.find((each) => each.id === unitId)
+      return product && unit ? [{ product, unit, because: product.cannotSellBecause.filter(isRefused) }] : []
+    })
+    return places?.length ? [{ key, quantity, places, name: added!.name }] : []
+  })
   const [isShowingKeys, setShowingKeys] = useState(false)
   /** The line that the keys are for, and what to say of the last key. Only as long as nothing else is said of the bill, or somebody would take out another one than they think, and as the keys are those that it names.
    *  of: what was found in the bill, when the words are of that. They go with it. */
@@ -318,7 +331,9 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {coverage && <CoverageLine coverage={coverage} isPaying={!!payment} onOpen={() => setChecking('coverage')} />}
         {/* Under the bill, so that no button of a line moves when something is told or is over (POS-02/S140). */}
         <p role="status" className="min-h-6 shrink-0 font-semibold wrap-anywhere">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
-        {troubles.length + doubts.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} onNew={mayCreate ? (its) => openNew({ name: '', ...its, trouble: trouble.id }) : undefined} />)}
+        {troubles.length + doubts.length + likeDrugs.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">
+          {likeDrugs.map(({ key, quantity, places, name }) => <TroubleNotice key={`drug ${key}`} instead trouble={{ kind: 'block', title: `${name} ขายเป็นของทั่วไปต่อไม่ได้`, text: `Barcode เดียวกับ ${places.map(({ product }) => nameInSale(product)).join(' · ')} ซึ่งเป็นยาหรือยังไม่รู้ประเภท ${sale.mayBeSold ? soldAs(name, bills.isUnsure(cart.id)) : 'เทียบกับกล่องในมือ'}`, ...(!sale.mayBeSold && { choices: { code: '', places, quantity } }) }} onPick={(_, place, count) => { keepFocus(); sale.swap(key, place, count) }} />)}
+          {troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} onNew={mayCreate ? (its) => openNew({ name: '', ...its, trouble: trouble.id }) : undefined} />)}
           {doubts.map((doubt) => <TroubleNotice key={doubt.id} trouble={doubtWords(doubt)} onClose={() => { keepFocus(); bills.seeDoubt(doubt.id) }} />)}</div>}
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-sm:px-2 max-sm:pt-2 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
@@ -353,7 +368,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         </ParkedDialog>
       )}
       {asking?.labels && labelSet && <CartLabels sale={sale} set={labelSet} bills={bills} only={asking.labels === 'all' ? undefined : asking.labels} now={() => props.clock.now().at} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CartLabels>}
-      {asking?.create && props.onNewProduct && <NewProductDialog sale={sale} start={asking.create} drugs={set.drugs} now={() => props.clock.now().at} save={props.onNewProduct} focusAfter={() => search.current} onClose={(isAdded) => { if (isAdded && asking.create?.trouble !== undefined) sale.close(asking.create.trouble); setAsking(undefined) }}>{scannedNotice}</NewProductDialog>}
+      {asking?.create && props.onNewProduct && <NewProductDialog sale={sale} start={asking.create} drugs={set.drugs} central={central} now={() => props.clock.now().at} save={props.onNewProduct} focusAfter={() => search.current} onClose={(isAdded) => { if (isAdded && asking.create?.trouble !== undefined) sale.close(asking.create.trouble); setAsking(undefined) }}>{scannedNotice}</NewProductDialog>}
       {asking && !asking.labels && !asking.create && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
@@ -394,7 +409,7 @@ function FoundLine({ result, hasDrugs, isPaying, shortcut, onOpen, ...names }: N
 }
 
 type Place = NonNullable<Trouble['choices']>['places'][number]
-function TroubleNotice({ trouble: { kind, title, text, choices, missing }, onClose, onPick, onNew }: { trouble: Omit<Trouble, 'id'>; onClose: () => void; onNew?: ((its: NonNullable<Trouble['missing']>) => void) | undefined; onPick?: (code: string, place: Place, quantity: number) => void }) {
+function TroubleNotice({ trouble: { kind, title, text, choices, missing }, instead = false, onClose, onPick, onNew }: { trouble: Omit<Trouble, 'id'>; /** What is chosen comes in place of a line. */ instead?: boolean; onClose?: () => void; onNew?: ((its: NonNullable<Trouble['missing']>) => void) | undefined; onPick?: (code: string, place: Place, quantity: number) => void }) {
   return (
     <div className="flex shrink-0 items-start gap-1">
       <div className="min-w-0 flex-1"><Notice kind={kind} title={title} actions={missing && onNew ? <Button variant="outline" onClick={() => onNew(missing)}>เพิ่มเป็นสินค้าใหม่</Button> : choices && (
@@ -402,11 +417,11 @@ function TroubleNotice({ trouble: { kind, title, text, choices, missing }, onClo
           {choices.places.map((place) => {
             const words = `${nameInSale(place.product)} · ${place.unit.name} · ${formOf(place.product)}`
             return <li key={place.unit.id} className="wrap-anywhere">{place.because.length ? <>{words}: เลือกไม่ได้ {whyNot(place.product, place.because)}</>
-              : <Button variant="outline" className="h-auto! min-h-control py-1.5 text-left whitespace-normal! wrap-anywhere" onClick={() => onPick?.(choices.code, place, choices.quantity)}>ใส่ {choices.quantity.toLocaleString('en-US')} {words}</Button>}</li>
+              : <Button variant="outline" className="h-auto! min-h-control py-1.5 text-left whitespace-normal! wrap-anywhere" onClick={() => onPick?.(choices.code, place, choices.quantity)}>{instead ? 'ใช้แทน' : 'ใส่'} {choices.quantity.toLocaleString('en-US')} {words}</Button>}</li>
           })}
         </ul>
       )}>{text && <p className="wrap-anywhere">{text}</p>}</Notice></div>
-      <IconButton label={`ปิดข้อความ ${title}`} onClick={onClose}><X className="size-5" /></IconButton>
+      {onClose && <IconButton label={`ปิดข้อความ ${title}`} onClick={onClose}><X className="size-5" /></IconButton>}
     </div>
   )
 }

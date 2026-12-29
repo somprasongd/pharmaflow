@@ -47,6 +47,14 @@ export function useScans(search: RefObject<HTMLInputElement | null>, isCovered: 
       // When Space comes up: useScanGuard.
       if ((key === 'Enter' || key === ' ') && !isWriting && timeStamp - stray.current < afterStray) event.preventDefault()
       if (key !== 'Enter' || !last) return
+      // A field that is for a barcode keeps the last one, and nothing else hears of it.
+      if (field && field === last.target && field.matches('[data-takes-code]')) {
+        event.preventDefault()
+        event.stopPropagation()
+        const entry = readEntry(last.text, true)
+        // What nobody can read stays as it came, and the dialog says so.
+        return entry.is === 'words' ? undefined : put(field, entry.is === 'code' ? entry.code : last.text)
+      }
       // A scanner must not press a button, whatever it read. For the fields of the page: useScanGuard.
       if (!field) event.preventDefault()
       const isCode = readEntry(last.text, true).is !== 'words'

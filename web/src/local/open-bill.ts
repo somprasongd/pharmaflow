@@ -120,7 +120,7 @@ export function openBills() {
   let untold: SoldCart[] = []
   /** The cart with this id has goods in it that this bill sold before. word: says so once the page was closed, until the last of them is out. */
   let follows: { id: string; bill: KeptBill; word?: Unsaid } | null = null
-  const inBoth = ({ lines }: Cart) => { const all = follows?.bill.content.lines; return lines.filter((l) => all?.some((one) => numbersIn(one).product === l.productId)).map((l) => l.productId) }
+  const inBoth = ({ lines }: Cart) => { const all = follows?.bill.content.lines; return lines.filter((l) => all?.some((one) => [l.productId, l.was].includes(numbersIn(one).product))).map((l) => l.productId) }
   let leftOut: LeftOut | null = null
   let words: Words | null = null
   /** null: nobody can read which they are. */

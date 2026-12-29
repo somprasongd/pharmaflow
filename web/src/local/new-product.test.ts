@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest'
 import type { Drugs } from './drug-data'
 import { drugSet, made } from './drug-sample'
-import { asProduct, drugNames, isLikeDrug, shownOf, withAdded, withReal } from './added-products'
+import { asProduct, drugNames, isLikeDrug, shownOf, withAdded, withReal, withWas } from './added-products'
 import { approvedText } from './approval'
 import { addProduct, newCart, type Around } from './cart'
 import { checkCart } from './cart-check'
@@ -88,4 +88,48 @@ test('POS-03/S38 what somebody approves with a PIN says which new product each l
   const { lines } = JSON.parse(approvedText(checked, 1, [15])) as { lines: object[] }
   const rest = { factor: 1, qty: 1, override: null, overrideBy: null }
   expect(lines).toEqual([{ product: 1, unit: 10, ...rest }, { product: 0, unit: 0, newProduct: uuidOf(b.id), ...rest }, { product: 0, unit: 0, newProduct: uuidOf(a.id), ...rest }])
+})
+
+test('POS-03/S45 POS-03/S58 a line knows which product of this device it may be, by the server, the barcode or the name, and not once the barcode went to a drug', () => {
+  const [a, b, c] = [one({ name: 'ของสมมติ ง' }), one({ name: 'ของสมมติ ข', barcode: '2000000000039' }), one({ name: 'Demo Name (สมมติ) 5 mg', barcode: null })]
+  const coded = (id: number, barcode: string, more: Partial<ProductInShop> = {}) => ofServer(id, { units: [{ ...ofServer(id).units[0]!, id: id * 10, barcodes: [{ barcode, isConfirmed: false }] }], ...more })
+  const drug = { ...ofServer(5).product, kind: 'drug' } as const
+  const real = ofServer(2, { tillId: uuidOf(a.id), units: [{ ...ofServer(2).units[0]!, id: 20, barcodes: [] }] })
+  const wasIn = (products: ProductInShop[], mayBeSold = false) => {
+    const around = aroundOf(withAdded(products, [a, b, c]))
+    const cart = products.reduce((now, { id, units }) => addProduct(now, around, id, units[0]!.id, 1).cart, newCart('made-up', around))
+    return withWas(cart, newCart('made-up', around), around.products, mayBeSold).lines.map(({ was }) => was)
+  }
+  const [other, byCode, byName] = [ofServer(1), coded(3, '02000000000039'), ofServer(4, { tradeName: 'demo name (สมมติ)' })]
+  expect(wasIn([other, real, byCode, byName])).toEqual([undefined, a.id, b.id, c.id])
+  const moved = [real, coded(5, a.barcode!, { product: drug })]
+  expect([wasIn(moved), wasIn(moved, true)]).toEqual([[undefined, a.id], [a.id, a.id]])
+  // Nor does the new product become one of the server's while its barcode is of a drug that is another one, or of two of them.
+  const before = aroundOf(withAdded([other], [a, b]))
+  const cart = [a, b].reduce((now, { id }) => addProduct(now, before, id, id, 1).cart, newCart('made-up', before))
+  const sure = coded(6, a.barcode!, { product: drug })
+  const two = [{ ...sure, units: [{ ...sure.units[0]!, barcodes: [{ barcode: a.barcode!, isConfirmed: true }] }] }, coded(7, a.barcode!, { product: drug })]
+  const after = (...products: ProductInShop[]) => withReal(cart, aroundOf(withAdded(products, [a, b])).products).lines.map(({ productId }) => productId)
+  expect([after(...moved), after(...two), after(two[0]!)]).toEqual([[a.id, b.id], [a.id, b.id], [6, b.id]])
+})
+
+test.each([
+  ['Demo Soap 50 g', 'Demo Soap 100 g', null, false], ['Demo Soap 50 g', 'Demo Soap', '100 g', false], ['Demo Soap 3', 'Demo Soap 5', null, false], ['Demo Soap 50แผ่น', 'Demo Soap 100แผ่น', null, false],
+  ['Demo Soap 50 g', 'Demo Soap 100 ml', null, false], ['สบู่สมมติ 50 กรัม', 'สบู่สมมติ 100 กรัม', null, false],
+  ['Demo Soap 50 g', 'demo soap  50g', null, true], ['Demo Soap 500 mg', 'Demo Soap', '0.5 g', true], ['Demo Soap 50 g', 'Demo Soap', null, true], ['Demo Soap', 'Demo Soap 100 g', null, true],
+])('POS-03/S58 %s and %s %s are one thing by the name alone: %s', (name, tradeName, strengthText, isOne) => {
+  const its = one({ name, barcode: null })
+  const around = aroundOf(withAdded([ofServer(1), ofServer(2, { tradeName, strengthText, units: [{ ...ofServer(2).units[0]!, id: 20 }] })], [its]))
+  const before = [[1, 10], [its.id, its.id]].reduce((now, [id, unit]) => addProduct(now, around, id!, unit!, 1).cart, newCart('made-up', around))
+  const { lines } = withWas(addProduct(before, around, 2, 20).cart, before, around.products, true)
+  expect(lines.map(({ was }) => was)).toEqual([undefined, undefined, isOne ? its.id : undefined])
+  // Whoever asks which line changed looks at the objects.
+  expect(before.lines.every((line, i) => line === lines[i])).toBe(true)
+})
+
+test('POS-03/S58 the barcode says which one it is before the name does', () => {
+  const [near, right] = [one({ name: 'Demo Soap', barcode: null }), one({ name: 'Demo Soap 50 g' })]
+  const around = aroundOf(withAdded([ofServer(2, { tradeName: 'Demo Soap', units: [{ ...ofServer(2).units[0]!, id: 20, barcodes: [{ barcode: right.barcode!, isConfirmed: false }] }] })], [near, right]))
+  const before = [near, right].reduce((now, { id }) => addProduct(now, around, id, id, 1).cart, newCart('made-up', around))
+  expect(withWas(addProduct(before, around, 2, 20).cart, before, around.products, true).lines.map(({ was }) => was)).toEqual([undefined, undefined, right.id])
 })

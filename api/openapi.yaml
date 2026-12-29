@@ -1367,8 +1367,8 @@ paths:
     get:
       tags: [catalog]
       operationId: findCentralItems
-      x-permission: edit-products
-      summary: Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
+      x-permission: person
+      summary: Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it. Only for who may sell or edit products
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, maxLength: 100 }, description: "Up to 10 words, each somewhere in the English, Thai or generic name or in an ingredient. Or a whole registration number" }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same q" }
@@ -4822,9 +4822,10 @@ components:
           type: array
           items: { $ref: "#/components/schemas/CentralItem" }
         next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+        namesDrug: { type: boolean, description: "true: q is the whole name of a drug or an ingredient, with or without a strength, by the rule for what a till adds. Only on the first page" }
     CentralItem:
       type: object
-      description: "Null: the central data does not know it"
+      description: "Null: the central data does not know it, or whoever asks may not edit products. They get id, kind, the names, strengthText, dosageForm and productId, and unknown in classSources and ingredientsKnown"
       required: [id, kind, tradeName, nameTh, genericName, strengthText, dosageForm, route, manufacturer, registrationNo, legalClass, registeredClass, labelClass, classSources, conditionText, ingredientsKnown, baseUnit, productId]
       properties:
         id: { type: integer, format: int64 }

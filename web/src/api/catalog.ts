@@ -2911,7 +2911,7 @@ export const getFindCentralItemsUrl = (params: FindCentralItemsParams,) => {
 }
 
 /**
- * @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it
+ * @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it. Only for who may sell or edit products
  */
 export const findCentralItems = async (params: FindCentralItemsParams, options?: RequestInit): Promise<findCentralItemsResponse> => {
 
@@ -2965,7 +2965,7 @@ export type FindCentralItemsQueryResult = NonNullable<Awaited<ReturnType<typeof 
 export type FindCentralItemsQueryError = ProblemResponse
 
 
-/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it */
+/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it. Only for who may sell or edit products */
 export function useFindCentralItems<TData = Awaited<ReturnType<typeof findCentralItems>>, TError = ProblemResponse>(
  params: FindCentralItemsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof findCentralItems>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2976,7 +2976,7 @@ export function useFindCentralItems<TData = Awaited<ReturnType<typeof findCentra
       >, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findCentralItems>>, TError> }
-/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it */
+/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it. Only for who may sell or edit products */
 export function useFindCentralItems<TData = Awaited<ReturnType<typeof findCentralItems>>, TError = ProblemResponse>(
  params: FindCentralItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findCentralItems>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2987,12 +2987,12 @@ export function useFindCentralItems<TData = Awaited<ReturnType<typeof findCentra
       >, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findCentralItems>>, TError> }
-/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it */
+/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it. Only for who may sell or edit products */
 export function useFindCentralItems<TData = Awaited<ReturnType<typeof findCentralItems>>, TError = ProblemResponse>(
  params: FindCentralItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findCentralItems>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findCentralItems>>, TError> }
-/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it */
+/** @summary Find what comes with the program, to copy it to the products of the shop. No pharmacist has checked it. Only for who may sell or edit products */
 export function useFindCentralItems<TData = Awaited<ReturnType<typeof findCentralItems>>, TError = ProblemResponse>(
  params: FindCentralItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof findCentralItems>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
