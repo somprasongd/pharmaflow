@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
-import { act } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { OwnerListItem, OwnerListPage, OwnerListPerson } from '@/api/api.gen.schemas'
+import { OwnerList } from '@/features/bills/owner-list'
 import { weekTo } from '@/features/bills/owner-words'
 import { askWords } from '@/features/sale/sale-words'
 import { choose, click, find, mount, pass, settled, until } from '@/ui/testing'
@@ -204,7 +206,7 @@ test('BIL-01/S243 one topic is shown, and who can be chosen is of that topic', a
   list = (params) => ({ items: [item(1)], people, ...(!params.has('page') && { next: '9.2' }), ...days })
   rights = ['view-sales-report', 'view-cost']
   await open()
-  expect([options('เรื่อง'), main().includes('ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก')]).toEqual([['ทุกเรื่อง', 'ลดหรือแก้ราคา', 'ยืนยันว่ายังไม่หมดอายุ', 'ขายต่ำกว่าทุน'], true])
+  expect([options('เรื่อง'), main().includes('ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก')]).toEqual([['ทุกเรื่อง', 'ลดหรือแก้ราคา', 'ขายต่อทั้งที่ถูกกั้น', 'ยืนยันว่ายังไม่หมดอายุ', 'ขายต่ำกว่าทุน'], true])
   await pick('เรื่อง', 'in_date')
   expect([asked.at(-1), location.search, options('คนยืนยันของ'), rowsOf('ยอดรวมต่อคน').length]).toEqual([`${week}&topic=in_date`, '?topic=in_date', ['ทุกคน', 'สมมติ หนึ่ง'], 1])
   await pick('คนยืนยันของ', '1')
@@ -222,7 +224,7 @@ test('BIL-01/S244 nothing found of a giver is only of the discounts, when the su
 
 test('BIL-01/S243 who may not see costs finds no word of them, also with an address that asks for them', async () => {
   await open('/sale/owner-list?topic=below_cost')
-  expect([asked, control('เรื่อง').value, control('เรื่อง').querySelectorAll('option').length, main().includes('ทุน')]).toEqual([[week], '', 3, false])
+  expect([asked, control('เรื่อง').value, control('เรื่อง').querySelectorAll('option').length, main().includes('ทุน')]).toEqual([[week], '', 4, false])
 })
 
 test('BIL-01/S242 a topic that this page does not know leaves the sums of the others right, and its bill opens', async () => {
@@ -239,4 +241,61 @@ test('BIL-01/S228 once the right is gone neither the list nor the sums stay', as
   await open()
   await push('ดูเพิ่ม')
   expect([main().includes('คุณไม่มีสิทธิ์ดูรายการนี้แล้ว'), main().includes('สมมติ สอง'), main().includes(no(1))]).toEqual([true, false, false])
+})
+
+test('BIL-01/S254 who sold on past what stopped a bill is told without why, and is nobody who sold it or gave a discount', async () => {
+  const past = { topic: 'override' as const, staffId: 1, staffName: 'สมมติ หนึ่ง', amountSatang: null }
+  const people = [person(2), person(1, { ...past, billCount: 3 }), person(2, { ...past, staffId: 2, staffName: 'สมมติ สอง', isUnproven: true })]
+  list = () => ({ items: [item(2, past), item(2, { ...past, staffId: 2, staffName: 'สมมติ สอง', isUnproven: true }), item(1)], people, ...days, next: '9.2' })
+  await open()
+  const unsure = 'สมมติ สองเซิร์ฟเวอร์ยืนยันไม่ได้ว่าเป็นคนนี้'
+  expect(rows()).toEqual([
+    [`${no(2)}ขายต่อทั้งที่ถูกกั้น`, '28 ธ.ค. 2569 10:00', 'สมมติ หนึ่ง', 'สมมติ สอง', '–'], [`${no(2)}ขายต่อทั้งที่ถูกกั้น`, '28 ธ.ค. 2569 10:00', unsure, 'สมมติ สอง', '–'],
+    [`${no(1)}ส่วนลดท้ายบิล`, '28 ธ.ค. 2569 10:00', 'สมมติ สอง', 'สมมติ สอง', '15.00'],
+  ])
+  expect([rowsOf('ยอดรวมต่อคน'), rowsOf('ยืนยันให้ขายต่อทั้งที่ถูกกั้นต่อคน')]).toEqual([[['สมมติ สอง', '1', '15.00']], [['สมมติ หนึ่ง', '3'], [unsure, '1']]])
+  expect([options('คนลดหรือแก้ราคา'), options('คนขาย'), main().includes(part)]).toEqual([['ทุกคน', 'สมมติ สอง'], ['ทุกคน', 'สมมติ สอง'], true])
+  expect([main().includes('หน้านี้ไม่บอกว่ากั้นเพราะอะไรหรือยาตัวใด เพราะเป็นข้อมูลสุขภาพ'), main().includes('ปลอดภัย')]).toEqual([true, false])
+  await pick('เรื่อง', 'override')
+  await pick('คนยืนยันให้ขายต่อ', '1')
+  expect([asked.at(-1), options('คนยืนยันให้ขายต่อ')]).toEqual([`${week}&staffId=1&topic=override`, ['ทุกคน', 'สมมติ หนึ่ง', 'สมมติ สอง']])
+})
+
+const perSeller = [{ sellerId: 2, sellerName: 'สมมติ สอง', billCount: 1200, noneCount: 30, someCount: 4, unknownCount: 5 }, { sellerId: null, sellerName: null, billCount: 1, noneCount: 0, someCount: 0, unknownCount: 1 }]
+const shifts = { count: 51, latest: [{ id: 7, deviceId: 1, deviceName: 'เครื่องสมมติ', openedAt: '2026-12-28T01:00:00Z', receivedAt: '2026-12-28T01:01:00Z', staffId: 2, staffName: 'สมมติ สอง', isCounted: true }, { id: 5, deviceId: 2, deviceName: 'หลังร้านสมมติ', openedAt: null, receivedAt: '2026-12-27T01:01:00Z', staffId: null, staffName: null, isCounted: false }] }
+test('BIL-01/S255 how often history was not asked for stands next to all bills with a drug, and a shift that the program opened leads to its page', async () => {
+  rights = ['view-sales-report', 'sell']
+  list = (params) => ({ items: [item(params.has('page') ? 1 : 2)], people: [person(2)], ...days, ...(!params.has('page') && { next: '9.2', asked: perSeller, shifts }) })
+  await open()
+  await push('ดูเพิ่ม')
+  expect(rowsOf('การถามประวัติต่อคนขาย')).toEqual([['สมมติ สอง', '1,200', '30', '4', '5'], ['ไม่ทราบว่าใคร', '1', '0', '0', '1']])
+  expect(rowsOf('รอบที่โปรแกรมเปิดให้')).toEqual([['เครื่องสมมติ28 ธ.ค. 2569 08:00', 'สมมติ สอง', 'มีคนนับหลังเปิดแล้ว'], ['หลังร้านสมมติไม่ทราบมาถึงเซิร์ฟเวอร์ 27 ธ.ค. 2569 08:01', 'ไม่ทราบว่าใคร', 'ยังไม่ได้รับว่ามีการนับ']])
+  expect([rows().length, main().includes('ไม่ได้แปลว่าถามแล้ว'), main().includes('แสดง 2 รอบล่าสุดจาก 51 รอบ')]).toEqual([2, true, true])
+  await push('เครื่องสมมติ28 ธ.ค. 2569 08:00')
+  expect(location.pathname + location.search).toBe('/sale/shifts?shift=7')
+})
+
+test('BIL-01/S255 who may not open the page of the shifts sees them without a way there, and nothing is no table', async () => {
+  list = () => ({ items: [], people: [], ...days, asked: [], shifts })
+  await open()
+  expect([rowsOf('รอบที่โปรแกรมเปิดให้').length, document.querySelector('[aria-label="รอบที่โปรแกรมเปิดให้"] button'), document.querySelector('[aria-label="การถามประวัติต่อคนขาย"]')]).toEqual([2, null, null])
+  list = () => ({ items: [], people: [], ...days, asked: [], shifts: { count: 0, latest: [] } })
+  await pick('ถึงวันที่', '2026-12-10')
+  expect(document.querySelector('[aria-label="รอบที่โปรแกรมเปิดให้"]')).toBeNull()
+})
+
+test('BIL-01/S256 who sold below cost goes from the choice of sellers with the right to see costs', async () => {
+  const props = { title: 'ให้เจ้าของดู', search: '', onSearch: () => {}, onQueue: () => {}, onShift: undefined }
+  const below = { topic: 'below_cost' as const, staffId: 1, staffName: 'สมมติ หนึ่ง' }
+  const Held = () => {
+    const [its, setIts] = useState('view-sales-report view-cost')
+    return <QueryClientProvider client={client}><button onClick={() => { list = () => ({ items: [item(1)], people: [person(2)], ...days }); setIts('view-sales-report') }}>ถอนสิทธิ์</button><main><OwnerList {...props} rights={its} /></main></QueryClientProvider>
+  }
+  const client = new QueryClient()
+  list = () => ({ items: [item(1)], people: [person(2), person(1, below)], ...days })
+  await mount(<Held />)
+  await settle()
+  expect(options('คนขาย')).toEqual(['ทุกคน', 'สมมติ หนึ่ง', 'สมมติ สอง'])
+  await push('ถอนสิทธิ์')
+  expect(options('คนขาย')).toEqual(['ทุกคน', 'สมมติ สอง'])
 })
