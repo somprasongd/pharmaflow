@@ -4,32 +4,34 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
 // The gates before payment that nobody can release (docs/design/02-flows-rules.md section 1), looked at again. What a product is
-// comes with catalog.ToPrice.CannotSell, and a bill without a total has NoTotal, so what is left are the gates that have no
-// rules yet. What somebody approved is in approvals.go. Who was on duty is in duty.go. No bill says whether a shift was open or when who sold gave a PIN, so nothing
+// comes with catalog.ToPrice.CannotSell, a bill without a total has NoTotal, and what breaks gates 5, 25 and 26 is in law.go. So what is left are the gates that have no
+// rules yet, and where those three could not be looked at. What somebody approved is in approvals.go. Who was on duty is in duty.go. No bill says whether a shift was open or when who sold gave a PIN, so nothing
 // is said of those: every bill would wait for people. They need the proofs of issue 353. Of some of the others a bill says that the terminal looked,
 // and then nobody has to (Checked). That the patient was not asked is no reason either (docs/adr/0040-block-warn-or-review-later.md): who opens the
 // bill reads it. test/cases/sale-gates.json holds for the terminal and for this.
 
-// gatesWithoutRules are for the same products, and people get one word for them.
+// gatesWithoutRules are for the same products, and people get one word for them. instead: what ofLaw says of a line when it is known to be wrong.
 type gatesWithoutRules struct {
-	gates []int
-	about func(catalog.ToPrice) bool
-	why   string
+	gates   []int
+	about   func(catalog.ToPrice) bool
+	why     string
+	instead []string
 }
 
 // notBuilt is the list of packages/rules/src/gates/not-built.ts. Whoever builds one there takes its number away here too, once
 // this side looks for it or people agreed that it cannot: a test fails when only one of the two changes.
 var notBuilt = []gatesWithoutRules{
-	{[]int{5}, mayBeSpecial, PrescriptionUnchecked},
-	{[]int{6, 7, 8}, mayHaveIngredient, HistoryUnchecked},
-	{[]int{26}, mayBeControlled, LimitUnchecked},
-	{[]int{10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27}, catalog.ToPrice.AsDrug, DrugRulesUnchecked},
+	{[]int{5}, mayBeSpecial, PrescriptionUnchecked, []string{NoPrescription}},
+	{[]int{6, 7, 8}, mayHaveIngredient, HistoryUnchecked, nil},
+	{[]int{26}, mayBeControlled, LimitUnchecked, []string{OverLimit, LimitUncountable}},
+	{[]int{10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27}, catalog.ToPrice.AsDrug, DrugRulesUnchecked, nil},
 }
 
 // onCredit is in that list too. No bill can say that it is on credit: one that nobody paid has NotPaid.
@@ -99,20 +101,24 @@ func mayBeAbout(gate int, u catalog.ToPrice, in catalog.Contents, known int) boo
 
 // ofGates says which lines are of a product that a gate without rules may be about. of: what each was when it was sold, or nil
 // when nobody knows: then another reason says why on that line, and it may have been a drug for the others. Without a drug or
-// a herbal the terminal only tells it and goes on, so here it is nothing.
-func ofGates(ctx context.Context, r db.Reader, b Bill, of []*catalog.ToPrice) (all []ask, err error) {
-	if !slices.ContainsFunc(of, func(u *catalog.ToPrice) bool { return u == nil || isDrugOrHerbal(*u) }) {
-		return nil, nil
-	}
+// a herbal the terminal only tells it and goes on, so here it is nothing but what ofLaw finds, which comes first. at: when it was sold.
+func ofGates(ctx context.Context, r db.Reader, at time.Time, b Bill, units []catalog.Unit, of []*catalog.ToPrice) (all []ask, err error) {
 	var in map[int64]catalog.Contents
-	if b.isBelieved() {
+	if slices.ContainsFunc(of, func(u *catalog.ToPrice) bool { return u != nil && mayHaveIngredient(*u) }) {
 		products := make([]int64, len(b.Lines))
 		for i, l := range b.Lines {
 			products[i] = l.Product
 		}
-		if in, err = catalog.WhatIsIn(ctx, r, products, tramadol, warfarin); err != nil {
+		if in, err = catalog.WhatIsIn(ctx, r, at, products, slices.Concat([]string{tramadol, warfarin, catalog.Dextromethorphan}, catalog.Antihistamines)...); err != nil {
 			return nil, err
 		}
+	}
+	all = ofLaw(b, units, of, in)
+	if !slices.ContainsFunc(of, func(u *catalog.ToPrice) bool { return u == nil || isDrugOrHerbal(*u) }) {
+		return all, nil
+	}
+	isSaid := func(row gatesWithoutRules, line int) bool {
+		return slices.ContainsFunc(all, func(a ask) bool { return a.line == line && (a.why == row.why || slices.Contains(row.instead, a.why)) })
 	}
 	isLeft := func(row gatesWithoutRules, u catalog.ToPrice, line int) bool {
 		if !b.isBelieved() || b.Checked.Lines[line] == nil { // for the terminal it was something else
@@ -126,7 +132,7 @@ func ofGates(ctx context.Context, r db.Reader, b Bill, of []*catalog.ToPrice) (a
 	}
 	for _, row := range notBuilt {
 		for i, u := range of {
-			all = addTo(all, u != nil && row.about(*u) && isLeft(row, *u, i), i+1, row.why)
+			all = addTo(all, u != nil && row.about(*u) && !isSaid(row, i+1) && isLeft(row, *u, i), i+1, row.why)
 		}
 	}
 	return all, nil

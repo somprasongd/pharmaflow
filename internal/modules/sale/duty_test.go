@@ -342,7 +342,7 @@ func TestADutyComesWhileABillIsRecorded(t *testing.T) {
 func TestABillOfADrugThatIsRightWaitsForNobody(t *testing.T) {
 	d := newTills(t)
 	d.receive(t, 2, 1, 500, new("2099-12-31"), nil)
-	d.run(t, `insert into drugref.ingredient (code, name_en, name_th, warning_sources) values ('ING-00752', 'Tramadol', 'สมมติ', 1), ('ING-00788', 'Warfarin', 'สมมติ', 1), ('ING-90004', 'Madeup D', 'สมมติ', 1); update stock.lot set created_at = '2026-01-01Z';
+	d.run(t, regulated+`; insert into drugref.ingredient (code, name_en, name_th, warning_sources) values ('ING-90004', 'Madeup D', 'สมมติ', 1); update stock.lot set created_at = '2026-01-01Z';
 		alter table org.staff_shop disable trigger user; insert into org.staff_shop (shop_id, staff_id, role, updated_at) values (1, 5, 'assistant', '2026-01-01Z') on conflict do nothing; alter table org.staff_shop enable trigger user;`+has("ING-90004"))
 	for _, c := range []struct {
 		what, class, steps string

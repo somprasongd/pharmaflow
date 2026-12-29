@@ -1,6 +1,6 @@
 -- name: FindIngredients :many
 -- By the number of a row, or by the number of the register that is the same in every shop.
-select i.id, m.main_id, i.code, i.name_en from drugref.ingredient i join drugref.ingredient_main m on m.id = i.id
+select i.id, m.main_id, i.code, i.name_en, v.applied_at as merged_at from drugref.ingredient i join drugref.ingredient_main m on m.id = i.id left join drugref.release v on v.id = i.merged_release_id
 where i.id = any (sqlc.arg(ids)::bigint[]) or i.code = any (sqlc.arg(codes)::text[]);
 
 -- name: ListCodes :many

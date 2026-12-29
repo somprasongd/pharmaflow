@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -25,12 +26,13 @@ type gateCases struct {
 	// What is in a product is for what somebody answered, and no bill has that.
 	Ingredients json.RawMessage
 	Products    map[string]struct {
-		Kind, Class                                     json.RawMessage // null is an answer, and nothing is not
-		Waits, LikeDrug, Ingredient, NoPrice            *bool
-		Stock, Expired, Held, Cost, Pack, NoDay, BadDay *int64
-		Known, Topic                                    json.RawMessage
-		Form, Unit, Ml                                  json.RawMessage // of gate 26, which the server does not look at yet: see ahead
-		Has                                             []int64
+		Kind, Class                               json.RawMessage // null is an answer, and nothing is not
+		Waits, LikeDrug, Ingredient, NoPrice      *bool
+		Stock, Expired, Held, Cost, NoDay, BadDay *int64
+		Pack                                      *int32
+		Known, Topic                              json.RawMessage
+		Form, Unit, Ml                            json.RawMessage // of gate 26
+		Has                                       []int64
 	}
 	Bills []gateCase
 }
@@ -49,7 +51,7 @@ type gateCase struct {
 	Receiver, Buyer, ForAnother, Answers, Approved       json.RawMessage
 	Blocks                                               json.RawMessage // of a discount over the ceiling, which the server looks at itself
 	AsksPin                                              json.RawMessage // no bill says when somebody gave a PIN
-	SellsTramadol                                        json.RawMessage // the server does not look at it yet: see ahead
+	SellsTramadol                                        json.RawMessage // the server has no such setting yet, so it takes tramadol for wrong in every shop
 }
 
 func readGateCases(file []byte) (in gateCases, err error) {
@@ -94,8 +96,8 @@ var (
 		"what somebody bought before, only told (POS-07/S20)":   {"limit_earlier_unchecked"},
 		"of the cost and who gave the discount, in S30 and S31": {"below_cost", "cost_unknown", "over_ceiling", "bill_over_ceiling", "normal_unknown"},
 	}
-	// ahead is what the terminal looks at already and the server does not yet (POS-07/S10): each row of notBuilt, and what of it still has no
-	// rules there, which is now only about the drugs that it is for. Here every bill with such a drug still waits for people, which is
+	// ahead is each row of notBuilt that the terminal looks at already (POS-07/S10), and what of it still has no
+	// rules there, which is now only about the drugs that it is for. A bill that does not say so still waits here for people, which is
 	// stricter. Whoever builds one here takes it out of this list.
 	ahead = map[string]string{
 		"5":       "",
@@ -104,11 +106,12 @@ var (
 		"10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27": "16, 17, 18, 19, 20, 21, 22, 23, 27; 24",
 	}
 	// aheadSays is what the terminal finds with them, and what the server has to say of the same line until then.
-	aheadSays = map[string]string{"no_prescription": PrescriptionUnchecked, "tramadol_not_sold": DrugRulesUnchecked, "tramadol_not_ready": DrugRulesUnchecked, "tramadol_unknown": DrugRulesUnchecked, "regulated_no_data": DrugRulesUnchecked,
-		"over_limit": LimitUnchecked, "limit_form_unknown": LimitUnchecked, "limit_unit_unknown": LimitUnchecked, "limit_form_uncountable": LimitUnchecked, "limit_liquid_uncountable": LimitUnchecked}
-	// silent is where the server says nothing yet although the terminal stops: what has tramadol or warfarin in it and is no drug, as gates.go
-	// goes by the kind of a product. silentSays is all that it says of such a line. Whoever closes this takes the products out.
-	silent     = []string{"อาหารเสริมมีทรามาดอลสมมติ", "ของใช้มีทรามาดอลสมมติ", "อาหารเสริมมีวาร์ฟารินสมมติ"}
+	aheadSays = map[string]string{"tramadol_unknown": DrugRulesUnchecked, "regulated_no_data": DrugRulesUnchecked}
+	// alsoWrong is what stops a bill there and what the server finds to be wrong too, of the same lines and of no others (POS-07/S49).
+	alsoWrong = map[string]string{"no_prescription": NoPrescription, "tramadol_not_sold": TramadolSold, "tramadol_not_ready": TramadolSold,
+		"over_limit": OverLimit, "limit_form_unknown": LimitUncountable, "limit_unit_unknown": LimitUncountable, "limit_form_uncountable": LimitUncountable, "limit_liquid_uncountable": LimitUncountable}
+	// silent are compared by silentSays, which is all that the server says of such a line: gates.go goes by the kind of a product.
+	silent     = []string{"อาหารเสริมมีวาร์ฟารินสมมติ"}
 	silentSays = []string{HistoryUnchecked, TotalUnknown}
 	someGates  = regexp.MustCompile(`(\d+)(?:-(\d+))?`)
 	finding    = regexp.MustCompile(`^\d+ (?:blocked|unknown|warning) (\w+)(?:, line ([\d ]+))?(.*)$`)
@@ -155,6 +158,9 @@ func wanted(all []string) (out, atLeast []string, unbuilt []int, err error) {
 		for _, words := range notHere {
 			isLeftOut = isLeftOut || slices.Contains(words, its[1])
 		}
+		if _, is := alsoWrong[its[1]]; is { // wrongIn
+			continue
+		}
 		if says, is := aheadSays[its[1]]; is {
 			for _, line := range strings.Fields(its[2]) {
 				atLeast = append(atLeast, line+":"+says)
@@ -175,6 +181,31 @@ func wanted(all []string) (out, atLeast []string, unbuilt []int, err error) {
 	}
 	slices.Sort(out)
 	return append(out, runsOf(gates)), atLeast, unbuilt, nil
+}
+
+// wrongIn says in the words of the server which lines break gates 5, 25 and 26 at the terminal, and ofThese what the server says of that.
+func wrongIn(all []string) (out []string) {
+	for _, one := range all {
+		if its := finding.FindStringSubmatch(one); its != nil && alsoWrong[its[1]] != "" {
+			for _, line := range strings.Fields(its[2]) {
+				out = append(out, line+":"+alsoWrong[its[1]])
+			}
+		}
+	}
+	return out
+}
+
+func ofThese(reasons string) (out []string) {
+	for _, one := range strings.Fields(reasons) {
+		if _, why, _ := strings.Cut(one, ":"); slices.Contains(slices.Collect(maps.Values(alsoWrong)), why) {
+			out = append(out, one)
+		}
+	}
+	return out
+}
+
+func inOrder(all []string) string {
+	return strings.Join(slices.Compact(slices.Sorted(slices.Values(all))), " ")
 }
 
 // gatesIn is the same of what the server says, also without the gates where the terminal is ahead.
@@ -231,24 +262,35 @@ func TestGateCasesThatTheTerminalHasToo(t *testing.T) {
 	s := setup(t)
 	// The database cannot hold two of these as they are here. "Look at the registration" is no class, and what has the name of a drug has a kind.
 	s.run(t, "alter table catalog.product drop constraint product_named_like_drug, drop constraint product_needs_class; insert into drugref.legal_class (code, name_th, rank) values ('special', 'สมมติ', 98), ('narcotic2', 'สมมติ', 99) on conflict do nothing")
-	if err := dbtest.Exec(t, s.pool, `with p as (insert into catalog.product (organization_id, trade_name, kind, kind_by, kind_at, legal_class, needs_pharmacist, named_like_drug, has_ingredient, updated_at)
+	if err := dbtest.Exec(t, s.pool, `insert into drugref.dosage_form (code, name_th, route, area) select distinct value->>'form', 'สมมติ', 'oral', 'systemic' from jsonb_each($1::jsonb->'products') where value ? 'form' on conflict do nothing`, string(file)); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbtest.Exec(t, s.pool, `with i as (insert into drugref.ingredient (code, name_en, name_th, warning_sources) select 'ING-' || lpad(key, 5, '0'), value->>'name', 'สมมติ', 1 from jsonb_each($1::jsonb->'ingredients') returning id, code),
+		p as (insert into catalog.product (organization_id, trade_name, kind, kind_by, kind_at, legal_class, needs_pharmacist, named_like_drug, has_ingredient, ingredients_complete, dosage_form, bottle_ml, updated_at)
 			select 1, name, is_of->>'kind', case when is_of->>'kind' is not null then 1 end, case when is_of->>'kind' is not null then timestamptz '2026-01-01Z' end, nullif(is_of->>'class', 'unknown'), coalesce((is_of->>'waits')::boolean, false),
-				coalesce((is_of->>'likeDrug')::boolean, false), (is_of->>'ingredient')::boolean, '2026-01-01Z' from jsonb_each($1::jsonb->'products') _ (name, is_of) returning id, trade_name),
-		u as (insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) select 1, id, 'ชิ้น', 1, true from p returning id, product_id),
+				coalesce((is_of->>'likeDrug')::boolean, false), case when is_of ? 'has' then true else (is_of->>'ingredient')::boolean end, is_of ? 'has' and not is_of ? 'known', is_of->>'form', (is_of->>'ml')::integer, '2026-01-01Z' from jsonb_each($1::jsonb->'products') _ (name, is_of) returning id, trade_name),
+		u as (insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) select 1, id, coalesce($1::jsonb->'products'->trade_name->>'unit', 'ชิ้น'), 1, true from p
+			union all select 1, id, 'แพ็กสมมติ', ($1::jsonb->'products'->trade_name->>'pack')::integer, false from p where $1::jsonb->'products'->trade_name ? 'pack' returning id, product_id),
+		has as (insert into catalog.product_ingredient (organization_id, product_id, position, substance_name, ingredient_id) select 1, p.id, n, 'สมมติ', i.id
+			from p, jsonb_array_elements_text($1::jsonb->'products'->p.trade_name->'has') with ordinality its (one, n) join i on i.code = 'ING-' || lpad(its.one, 5, '0')),
 		here as (insert into catalog.shop_product (shop_id, product_id, created_at, updated_at) select 1, id, '2026-01-01Z', '2026-01-01Z' from p)
 		insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_at, created_by) select 1, u.id, 'retail', 1, 10000, '2026-01-01Z', '2026-01-01Z', 1
 			from u join p on p.id = u.product_id where $1::jsonb->'products'->p.trade_name->'noPrice' is null`, string(file)); err != nil {
 		t.Fatal(err)
 	}
-	ids := map[string][2]int64{}
-	if err := json.Unmarshal([]byte(s.rows(t, "select json_object_agg(p.trade_name, array[p.id, u.id])::text from catalog.product p join catalog.product_unit u on u.product_id = p.id where p.id > 2")), &ids); err != nil || len(ids) != len(all.Products) {
+	ids := map[string][2]int64{} // of the product and of the unit that is sold
+	if err := json.Unmarshal([]byte(s.rows(t, "select json_object_agg(trade_name, its)::text from (select distinct on (p.id) p.trade_name, array[p.id, u.id] as its from catalog.product p join catalog.product_unit u on u.product_id = p.id where p.id > 2 order by p.id, u.factor desc) _")), &ids); err != nil || len(ids) != len(all.Products) {
 		t.Fatal(err, ids)
 	}
 	wereSilent := map[string]bool{}
 	for i, one := range all.Bills {
 		b := sold()
 		for _, l := range one.Lines {
-			line := Line{Product: ids[l.Product][0], Name: l.Product, Unit: ids[l.Product][1], UnitName: "ชิ้น", Factor: 1, Qty: *l.Quantity, Override: l.Price}
+			factor := int32(1)
+			if pack := all.Products[l.Product].Pack; pack != nil {
+				factor = *pack
+			}
+			line := Line{Product: ids[l.Product][0], Name: l.Product, Unit: ids[l.Product][1], UnitName: "ชิ้น", Factor: factor, Qty: *l.Quantity, Override: l.Price}
 			if l.Price != nil {
 				line.OverrideBy = b.Seller
 			}
@@ -257,9 +299,16 @@ func TestGateCasesThatTheTerminalHasToo(t *testing.T) {
 		if b.Discount = one.Discount; b.Discount != nil {
 			b.Discount.By = b.Seller
 		}
+		wrong := wrongIn(one.Want)
+		for n, l := range one.Lines {
+			if string(one.SellsTramadol) == "true" && slices.Contains(all.Products[l.Product].Has, 752) {
+				wrong = append(wrong, fmt.Sprint(n+1, ":", TramadolSold))
+			}
+		}
 		want, atLeast, unbuilt, _ := wanted(one.Want) // which readGateCases asked too
 		says := s.everything(t, byte(i+1), b)
 		equal(t, "BIL-01/S60 BIL-01/S63 "+one.Name, strings.Join(gatesIn(says), " "), strings.Join(want, " "))
+		equal(t, "POS-07/S49 "+one.Name, inOrder(ofThese(says)), inOrder(wrong))
 		for _, gate := range unbuilt {
 			about := int64(752)
 			if gate == 24 {
@@ -267,8 +316,12 @@ func TestGateCasesThatTheTerminalHasToo(t *testing.T) {
 			}
 			before := len(atLeast)
 			for n, l := range one.Lines {
-				if slices.Contains(all.Products[l.Product].Has, about) {
-					atLeast = append(atLeast, fmt.Sprint(n+1, ":", DrugRulesUnchecked))
+				its, why := all.Products[l.Product], DrugRulesUnchecked
+				if about == 752 && string(its.Kind) != `"drug"` {
+					why = TramadolSold // gate 25 stops it first, and gates.go goes by the kind of a product
+				}
+				if slices.Contains(its.Has, about) {
+					atLeast = append(atLeast, fmt.Sprint(n+1, ":", why))
 				}
 			}
 			if len(atLeast) == before {
@@ -424,7 +477,7 @@ func TestGatesOfABill(t *testing.T) {
 		{"BIL-01/S64 a drug that waits for a pharmacist, in such a unit", "update catalog.product set updated_at = '2026-01-01Z', needs_pharmacist = true where id = 1", sold(stray), "1:unit_other 1:not_confirmed 0:no_total 1:prescription_unchecked " + controlled},
 		{"BIL-01/S61 a herbal", "update catalog.product set kind = 'herbal' where id = 2; update catalog.product set needs_pharmacist = false where id = 1", sold(soaps(1, 1000)), "1:history_unchecked "},
 		{"BIL-01/S64 a herbal in the unit of a drug", "", sold(stranger), "1:unit_other 0:no_total 1:history_unchecked "},
-		{"BIL-01/S61 a specially controlled drug", "update catalog.product set legal_class = 'special' where id = 1", sold(box()), "1:prescription_unchecked " + controlled},
+		{"BIL-01/S61 a specially controlled drug", "update catalog.product set legal_class = 'special' where id = 1", sold(box()), "1:no_prescription " + controlled},
 		{"BIL-01/S61 a general drug", "update catalog.product set legal_class = 'general' where id = 1", sold(box()), drug},
 		{"BIL-01/S64 the shop keeps it in another place since", "update catalog.shop_product set updated_at = '2026-06-02Z' where product_id = 1", sold(box()), "1:product_changed " + drug},
 		{"BIL-01/S64 so with what waits for a pharmacist", "update catalog.product set needs_pharmacist = true where id = 1", sold(box()), "1:product_changed 1:not_confirmed 1:prescription_unchecked " + controlled},
@@ -458,10 +511,15 @@ func has(codes ...string) string {
 		insert into catalog.product_ingredient (organization_id, product_id, position, substance_name, ingredient_id) select 1, 1, n, 'สมมติ', (select id from drugref.ingredient where drugref.ingredient.code = its.code) from unnest('{"%s"}'::text[]) with ordinality its (code, n)`, strings.Join(codes, `","`))
 }
 
+// regulated are the drugs with gates of their own and those with a limit, in the small register of a test.
+const regulated = `insert into drugref.ingredient (code, name_en, name_th, warning_sources) values ('ING-00752', 'Tramadol', 'สมมติ', 1), ('ING-00788', 'Warfarin', 'สมมติ', 1), ('ING-00221', 'Dextromethorphan', 'สมมติ', 1),
+	('ING-00095', 'Brompheniramine', 'สมมติ', 1), ('ING-00155', 'Chlorpheniramine', 'สมมติ', 1), ('ING-00203', 'Cyproheptadine', 'สมมติ', 1), ('ING-00238', 'Dimenhydrinate', 'สมมติ', 1), ('ING-00242', 'Diphenhydramine', 'สมมติ', 1),
+	('ING-00252', 'Doxylamine', 'สมมติ', 1), ('ING-00355', 'Hydroxyzine', 'สมมติ', 1), ('ING-00605', 'Promethazine', 'สมมติ', 1), ('ING-00764', 'Triprolidine', 'สมมติ', 1)`
+
 func TestGatesThatTheTerminalLookedAt(t *testing.T) {
 	s := setup(t)
-	s.run(t, more+`; insert into drugref.legal_class (code, name_th, rank) values ('special', 'สมมติ', 98) on conflict do nothing;
-		insert into drugref.ingredient (code, name_en, name_th, warning_sources) values ('ING-00752', 'Tramadol', 'สมมติ', 1), ('ING-00788', 'Warfarin', 'สมมติ', 1), ('ING-90004', 'Madeup D', 'สมมติ', 1), ('ING-90007', 'Madeup G', 'สมมติ', 1);
+	s.run(t, more+";"+regulated+`; insert into drugref.legal_class (code, name_th, rank) values ('special', 'สมมติ', 98) on conflict do nothing;
+		insert into drugref.ingredient (code, name_en, name_th, warning_sources) values ('ING-90004', 'Madeup D', 'สมมติ', 1), ('ING-90007', 'Madeup G', 'สมมติ', 1);
 		insert into drugref.ingredient (code, name_en, name_th, warning_sources, merged_into_id, merged_release_id) select 'ING-90005', 'Madeup E', 'สมมติ', 1, id, 1 from drugref.ingredient where code = 'ING-00752'`)
 	const all = "1:history_unchecked 1:limit_unchecked 1:drug_rules_unchecked "
 	const rules = "1:drug_rules_unchecked "
@@ -486,7 +544,7 @@ func TestGatesThatTheTerminalLookedAt(t *testing.T) {
 		{"BIL-01/S202 one that the server looks at itself", "", looked(4, 5, 6, 7, 8, 25, 26), "0:gates_unreadable " + all},
 		{"BIL-01/S202 one that nobody knows", "", looked(5, 6, 7, 8, 25, 26, 28), "0:gates_unreadable " + all},
 		{"BIL-01/S202 it could not be read", "", func(b *Bill) { b.Checked = &Checked{} }, "0:gates_unreadable " + all},
-		{"BIL-01/S198 tramadol", has("ING-90004", "ING-00752"), every, rules},
+		{"BIL-01/S198 POS-07/S44 tramadol", has("ING-90004", "ING-00752"), every, "1:tramadol_sold " + rules},
 		{"BIL-01/S198 what was merged into it", has("ING-90005"), every, rules},
 		{"BIL-01/S198 warfarin", has("ING-00788"), every, rules},
 		{"BIL-01/S198 something that is not in the register", has("ING-90004", ""), every, rules},
@@ -494,7 +552,7 @@ func TestGatesThatTheTerminalLookedAt(t *testing.T) {
 		{"BIL-01/S198 nobody knows what is in it", "delete from catalog.product_ingredient where product_id = 1; update catalog.product set has_ingredient = null, ingredients_complete = false where id = 1", every, rules},
 		{"BIL-01/S198 so of a general drug, in which neither ever is", class("general"), looked(6, 7, 8, 25), ""},
 		{"BIL-01/S198 unless a pharmacist has to look at it", "update catalog.product set needs_pharmacist = true where id = 1", every, "1:not_confirmed " + rules},
-		{"BIL-01/S198 a specially controlled drug", class("special") + ";" + has("ING-90004"), every, rules},
+		{"BIL-01/S198 a specially controlled drug", class("special") + ";" + has("ING-90004"), every, "1:no_prescription " + rules},
 		{"BIL-01/S205 a dangerous drug that the terminal knew nothing of", class("dangerous"), knew(0, 5), all},
 		{"BIL-01/S205 that the shop does not know either", "delete from catalog.product_ingredient where product_id = 1; update catalog.product set has_ingredient = null, ingredients_complete = false where id = 1", knew(0, 5), all},
 		{"BIL-01/S205 a general drug that nobody knows", class("general"), knew(0), ""},
@@ -528,7 +586,7 @@ func TestGatesThatTheTerminalLookedAt(t *testing.T) {
 		drugs := s.drugSet(t, till, nil).Data.Products
 		its := drugs[slices.IndexFunc(drugs, func(p saleapi.ProductDrugs) bool { return p.Id == 1 })]
 		got := s.everything(t, byte(110+i), with(sold(box()), knew(len(its.IngredientIds), 6, 7, 8, 25)))
-		equal(t, "BIL-01/S208 a terminal with the data of the server counts as it does: "+strings.Join(of, " "), strings.ReplaceAll(got, rules, ""), "")
+		equal(t, "BIL-01/S208 a terminal with the data of the server counts as it does: "+strings.Join(of, " "), strings.ReplaceAll(strings.ReplaceAll(got, rules, ""), "1:tramadol_sold ", ""), "")
 	}
 }
 

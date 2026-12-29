@@ -211,6 +211,9 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		return Recorded{}, err
 	}
 	for _, c := range asks {
+		if why, is := unsure[c.why]; is && before != nil {
+			c.why = why
+		}
 		add(true, ids[c.line], c.why)
 	}
 	if err := q.AddChecks(ctx, checks); err != nil {
