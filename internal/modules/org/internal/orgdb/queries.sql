@@ -516,6 +516,7 @@ where shop_id = org.shop() and id = sqlc.arg(device);
 -- The person or device that a row is about, for entries of the audit log that do not say it. Rows that are gone are not here.
 select 'org.staff_shop'::text as entity, p.id, p.staff_id as subject from org.staff_shop p where p.shop_id = org.shop() and p.id = any (sqlc.arg(ids)::bigint[])
 union all select 'org.staff_permission', c.id, c.staff_id from org.staff_permission c where c.shop_id = org.shop() and c.id = any (sqlc.arg(ids)::bigint[])
+union all select 'org.pharmacist_post', t.id, t.staff_id from org.pharmacist_post t where t.shop_id = org.shop() and t.id = any (sqlc.arg(ids)::bigint[])
 union all select 'org.device_session', e.id, e.device_id from org.device_session e where e.shop_id = org.shop() and e.id = any (sqlc.arg(ids)::bigint[]);
 
 -- name: NamesOfStaff :many
@@ -543,3 +544,20 @@ cross join lateral (
   select d.device_seq as n from org.device_event d where d.shop_id = org.shop() and d.device_id = x.device and coalesce(d.series, '') = x.series and d.device_seq between x.seq and x.until
   union select k.n from (select substring(encode(o.body, 'escape') from '(?i)"seq"\s*:\s*([0-9]{1,16})(?![0-9])')::bigint as n, coalesce(substring(encode(o.body, 'escape') from '(?i)"series"\s*:\s*"([0-9A-Za-z]{1,20})"'), '') as series
     from org.device_event_other o where o.shop_id = org.shop() and o.device_id = x.device) k where k.series = x.series and k.n between x.seq and x.until) e;
+
+-- name: ReadPosts :many
+-- Those of this shop that count, also when they are over: nothing took their place, and none is a cancellation.
+select p.id, p.staff_id, p.type, coalesce(p.replaces_staff_id, 0)::bigint as replaces_staff_id, p.starts_on::text as starts_on, coalesce(p.ends_on::text, '')::text as ends_on,
+  coalesce(p.notified_on::text, '')::text as notified_on, coalesce(p.notice_ref, '')::text as notice_ref, p.created_at, s.name as staff, coalesce(o.name, '')::text as replaces_staff, b.name as saved_by
+from org.pharmacist_post p join org.staff s on s.id = p.staff_id left join org.staff o on o.id = p.replaces_staff_id join org.staff b on b.id = p.created_by
+where p.shop_id = org.shop() and not p.is_cancelled and not exists (select from org.pharmacist_post n where n.shop_id = p.shop_id and n.replaces_id = p.id) order by p.starts_on desc, p.id desc;
+
+-- name: ListPharmacists :many
+-- Who works in this shop today as a pharmacist with a licence number.
+select s.id, s.name from org.staff s where s.active and s.licensed and exists (select from org.staff_shop p
+  where p.shop_id = org.shop() and p.staff_id = s.id and p.role = 'pharmacist' and (p.valid_until is null or p.valid_until >= org.today())) order by s.name, s.id;
+
+-- name: AddPost :exec
+insert into org.pharmacist_post (staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, notice_ref)
+values (sqlc.arg(staff), sqlc.arg(type), nullif(sqlc.arg(replaces_staff)::bigint, 0), sqlc.arg(starts_on)::text::date, nullif(sqlc.arg(ends_on)::text, '')::date, nullif(sqlc.arg(notified_on)::text, '')::date,
+  nullif(sqlc.arg(notice_ref)::text, ''));

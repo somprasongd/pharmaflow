@@ -88,6 +88,45 @@ func (e PayMethod) Valid() bool {
 	}
 }
 
+// Defines values for PharmacistPostState.
+const (
+	PostLater PharmacistPostState = "later"
+	PostNow   PharmacistPostState = "now"
+	PostOver  PharmacistPostState = "over"
+)
+
+// Valid indicates whether the value is a known member of the PharmacistPostState enum.
+func (e PharmacistPostState) Valid() bool {
+	switch e {
+	case PostLater:
+		return true
+	case PostNow:
+		return true
+	case PostOver:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PharmacistPostType.
+const (
+	InCharge   PharmacistPostType = "in_charge"
+	Substitute PharmacistPostType = "substitute"
+)
+
+// Valid indicates whether the value is a known member of the PharmacistPostType enum.
+func (e PharmacistPostType) Valid() bool {
+	switch e {
+	case InCharge:
+		return true
+	case Substitute:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Role.
 const (
 	Accountant Role = "accountant"
@@ -483,6 +522,15 @@ type OfflinePerson struct {
 	Roles  []OfflineRole  `json:"roles"`
 }
 
+// OfflinePost As the rules of a sale take it
+type OfflinePost struct {
+	EndsOn     *string            `json:"endsOn"`
+	NotifiedOn *string            `json:"notifiedOn"`
+	StaffId    int64              `json:"staffId"`
+	StartsOn   string             `json:"startsOn"`
+	Type       PharmacistPostType `json:"type"`
+}
+
 // OfflineRight defines model for OfflineRight.
 type OfflineRight struct {
 	// Right A name from GET /api/rights
@@ -512,6 +560,9 @@ type OfflineUnlock struct {
 
 	// People Everybody who can unlock a device of this shop today
 	People []OfflinePerson `json:"people"`
+
+	// Posts Who is in charge of this shop or stands in, today or from a day before expiresAt on. Empty: nobody. Not there: the server is of a version before this, and nobody knows
+	Posts *[]OfflinePost `json:"posts,omitempty"`
 }
 
 // OwnerAccount defines model for OwnerAccount.
@@ -571,6 +622,58 @@ type PayMethod string
 type PersonToUnlock struct {
 	Id   int64  `json:"id"`
 	Name string `json:"name"`
+}
+
+// PharmacistPost defines model for PharmacistPost.
+type PharmacistPost struct {
+	Id   int64               `json:"id"`
+	Post PharmacistPostInput `json:"post"`
+
+	// ReplacesStaff The name of replacesStaffId
+	ReplacesStaff *string `json:"replacesStaff"`
+
+	// SavedAt Nothing that was sold before this can go by it
+	SavedAt time.Time `json:"savedAt"`
+	SavedBy string    `json:"savedBy"`
+
+	// Staff The name of staffId
+	Staff string              `json:"staff"`
+	State PharmacistPostState `json:"state"`
+}
+
+// PharmacistPostState defines model for PharmacistPost.State.
+type PharmacistPostState string
+
+// PharmacistPostInput defines model for PharmacistPostInput.
+type PharmacistPostInput struct {
+	// EndsOn The last day. A substitute has one, and stays 60 days at most with the first one. Null: no end is known
+	EndsOn *string `json:"endsOn"`
+
+	// NoticeRef The number of that notice, at most 100 letters
+	NoticeRef *string `json:"noticeRef"`
+
+	// NotifiedOn When the authority was told, today at the latest. For a substitute before startsOn. Null: not known
+	NotifiedOn *string `json:"notifiedOn"`
+
+	// ReplacesStaffId Whom a substitute stands in for: one of pharmacists, or somebody in posts. Null for who is in charge
+	ReplacesStaffId *int64 `json:"replacesStaffId"`
+
+	// StaffId One of pharmacists
+	StaffId int64 `json:"staffId"`
+
+	// StartsOn The first day, in Thai time: 2026-12-31. It may be over
+	StartsOn string             `json:"startsOn"`
+	Type     PharmacistPostType `json:"type"`
+}
+
+// PharmacistPostType defines model for PharmacistPostType.
+type PharmacistPostType string
+
+// PharmacistPosts defines model for PharmacistPosts.
+type PharmacistPosts struct {
+	// Pharmacists Who may be in one now: a pharmacist of this shop with a licence number who works here. A post of anybody else goes to no device, whatever its state
+	Pharmacists []PersonToUnlock `json:"pharmacists"`
+	Posts       []PharmacistPost `json:"posts"`
 }
 
 // PinChange defines model for PinChange.
@@ -1124,6 +1227,9 @@ type ChangeMyPinJSONRequestBody = PinChange
 // SavePayChannelJSONRequestBody defines body for SavePayChannel for application/json ContentType.
 type SavePayChannelJSONRequestBody = PayChannelToSave
 
+// AddPharmacistPostJSONRequestBody defines body for AddPharmacistPost for application/json ContentType.
+type AddPharmacistPostJSONRequestBody = PharmacistPostInput
+
 // ChangeSettingJSONRequestBody defines body for ChangeSetting for application/json ContentType.
 type ChangeSettingJSONRequestBody = SettingChange
 
@@ -1219,6 +1325,12 @@ type ServerInterface interface {
 	// SavePayChannel Add a way to pay, change one, or take it out of use and back. None is removed, as bills have its name
 	// (POST /api/pay-channels/save)
 	SavePayChannel(c fiber.Ctx) error
+	// ListPharmacistPosts Who is or was the pharmacist in charge of this shop, or stood in for one
+	// (GET /api/pharmacist-posts)
+	ListPharmacistPosts(c fiber.Ctx) error
+	// AddPharmacistPost Save who is in charge or stands in
+	// (POST /api/pharmacist-posts)
+	AddPharmacistPost(c fiber.Ctx) error
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(c fiber.Ctx) error
@@ -1620,6 +1732,42 @@ func (siw *ServerInterfaceWrapper) SavePayChannel(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.SavePayChannel(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListPharmacistPosts operation middleware
+func (siw *ServerInterfaceWrapper) ListPharmacistPosts(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListPharmacistPosts(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// AddPharmacistPost operation middleware
+func (siw *ServerInterfaceWrapper) AddPharmacistPost(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.AddPharmacistPost(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2138,6 +2286,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/pay-channels", wrapper.ListPayChannels)
 
 	router.Post(options.BaseURL+"/api/pay-channels/save", wrapper.SavePayChannel)
+
+	router.Get(options.BaseURL+"/api/pharmacist-posts", wrapper.ListPharmacistPosts)
+
+	router.Post(options.BaseURL+"/api/pharmacist-posts", wrapper.AddPharmacistPost)
 
 	router.Get(options.BaseURL+"/api/unconfirmed", wrapper.ListUnconfirmed)
 
@@ -2700,6 +2852,62 @@ type SavePayChanneldefaultJSONResponse struct {
 }
 
 func (response SavePayChanneldefaultJSONResponse) VisitSavePayChannelResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ListPharmacistPostsRequestObject struct {
+}
+
+type ListPharmacistPostsResponseObject interface {
+	VisitListPharmacistPostsResponse(ctx fiber.Ctx) error
+}
+
+type ListPharmacistPosts200JSONResponse PharmacistPosts
+
+func (response ListPharmacistPosts200JSONResponse) VisitListPharmacistPostsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListPharmacistPostsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListPharmacistPostsdefaultJSONResponse) VisitListPharmacistPostsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type AddPharmacistPostRequestObject struct {
+	Body *AddPharmacistPostJSONRequestBody
+}
+
+type AddPharmacistPostResponseObject interface {
+	VisitAddPharmacistPostResponse(ctx fiber.Ctx) error
+}
+
+type AddPharmacistPost204Response struct {
+}
+
+func (response AddPharmacistPost204Response) VisitAddPharmacistPostResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type AddPharmacistPostdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AddPharmacistPostdefaultJSONResponse) VisitAddPharmacistPostResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -3303,6 +3511,12 @@ type StrictServerInterface interface {
 	// SavePayChannel Add a way to pay, change one, or take it out of use and back. None is removed, as bills have its name
 	// (POST /api/pay-channels/save)
 	SavePayChannel(ctx context.Context, request SavePayChannelRequestObject) (SavePayChannelResponseObject, error)
+	// ListPharmacistPosts Who is or was the pharmacist in charge of this shop, or stood in for one
+	// (GET /api/pharmacist-posts)
+	ListPharmacistPosts(ctx context.Context, request ListPharmacistPostsRequestObject) (ListPharmacistPostsResponseObject, error)
+	// AddPharmacistPost Save who is in charge or stands in
+	// (POST /api/pharmacist-posts)
+	AddPharmacistPost(ctx context.Context, request AddPharmacistPostRequestObject) (AddPharmacistPostResponseObject, error)
 	// ListRights Every right, and which roles have it, to show and to change for one person
 	// (GET /api/rights)
 	ListRights(ctx context.Context, request ListRightsRequestObject) (ListRightsResponseObject, error)
@@ -4011,6 +4225,70 @@ func (sh *strictHandler) SavePayChannel(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(SavePayChannelResponseObject); ok {
 		if err := validResponse.VisitSavePayChannelResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListPharmacistPosts operation middleware
+func (sh *strictHandler) ListPharmacistPosts(ctx fiber.Ctx) error {
+	var request ListPharmacistPostsRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListPharmacistPosts(ctx.Context(), request.(ListPharmacistPostsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPharmacistPosts")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListPharmacistPostsResponseObject); ok {
+		if err := validResponse.VisitListPharmacistPostsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// AddPharmacistPost operation middleware
+func (sh *strictHandler) AddPharmacistPost(ctx fiber.Ctx) error {
+	var request AddPharmacistPostRequestObject
+
+	var body AddPharmacistPostJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.AddPharmacistPost(ctx.Context(), request.(AddPharmacistPostRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddPharmacistPost")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(AddPharmacistPostResponseObject); ok {
+		if err := validResponse.VisitAddPharmacistPostResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
