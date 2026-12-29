@@ -1,9 +1,10 @@
 import type { ProductToSell } from '@pharmaflow/rules'
-import type { Cart } from './cart'
+import { isQuantity, type Cart, type CartLine } from './cart'
 import type { Drugs } from './drug-data'
-import { isAdded, uuidOf, type Added, type NewProduct } from './new-product'
+import { isAdded, isNew, uuidOf, type Added, type InShop, type NewProduct } from './new-product'
 import { keyOf, nameKeys } from './products'
 import type { ProductInShop } from './sale-data'
+import { compare, plainly, strengthsIn, type Strengths } from './strength'
 
 // The products that somebody added on this device, among those of the server (test/scenarios/POS-03.md, from S29 on).
 
@@ -14,10 +15,10 @@ export const isLikeDrug = (name: string, names: ReturnType<typeof drugNames>) =>
 
 const noDrug: Omit<ProductToSell, 'isForSale' | 'dosageForm' | 'baseUnit' | 'bottleMl'> = { kind: 'other', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: null, legalClass: null, hasIngredient: null }
 /** As the server makes it (AddFromTill in internal/modules/catalog). */
-export const asProduct = ({ id, name, unit, satang, barcode, by, at }: NewProduct, real: Added['real'] = null, hides: Added['hides'] = []): ProductInShop => ({
-  id, fingerprint: uuidOf(id), tradeName: name, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, bottleMl: null, labelKey: null, cannotSellBecause: [], timesSold: null, product: noDrug,
+export const asProduct = ({ id, name, unit, satang, barcode, by, at }: NewProduct, real: Added['real'] = null, hides: Added['hides'] = [], drugs: Added['drugs'] = []): ProductInShop => ({
+  id, fingerprint: uuidOf(id), tradeName: name, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, bottleMl: null, labelKey: null, cannotSellBecause: drugs.length ? ['named_like_drug'] : [], timesSold: null, product: drugs.length ? { ...noDrug, namedLikeDrug: true } : noDrug,
   units: [{ id, name: unit, factor: 1, retiredAt: null, barcodes: barcode === null ? [] : [{ barcode, isConfirmed: true }], prices: [{ kind: 'retail', minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0 }] }],
-  added: { id, name, unit, satang, barcode, by, at, real, hides },
+  added: { id, name, unit, satang, barcode, by, at, real, hides, drugs },
 })
 
 const plainKinds = ['medical_supply', 'supplement', 'food', 'cosmetic', 'household', 'other']
@@ -33,6 +34,7 @@ export function withAdded(products: readonly ProductInShop[], rows: readonly unk
   /** null: of more than one, so nobody knows of which. */
   const byKey = new Map<string, Added['real']>()
   const elsewhere = new Map<string, number[]>()
+  const drugs = new Map<string, InShop[]>()
   for (const its of products) {
     try {
       const { id, tillId, units } = its
@@ -40,6 +42,7 @@ export function withAdded(products: readonly ProductInShop[], rows: readonly unk
       const keys = [...(tillId && base ? [{ key: tillId, unit: base.id, isSure: true }] : []), ...units.flatMap((unit) => unit.barcodes.map(({ barcode, isConfirmed }) => ({ key: keyOf(barcode), unit: unit.id, isSure: isConfirmed })))]
       const isOut = isElsewhere(its)
       for (const { key, unit, isSure } of keys) {
+        if (!isPlain(its.product)) drugs.set(key, [...(drugs.get(key) ?? []), { product: id, unit }])
         if (isOut) elsewhere.set(key, [...(elsewhere.get(key) ?? []), id])
         else if (isSure) byKey.set(key, byKey.has(key) && byKey.get(key)?.product !== id ? null : { product: id, unit })
       }
@@ -47,7 +50,10 @@ export function withAdded(products: readonly ProductInShop[], rows: readonly unk
   }
   return [...products, ...right.map((row) => {
     const keys = [uuidOf(row.id), ...(row.barcode === null ? [] : [keyOf(row.barcode)])]
-    return asProduct(row, keys.map((key) => byKey.get(key)).find((real) => !!real) ?? null, keys.flatMap((key) => elsewhere.get(key) ?? []))
+    const real = keys.map((key) => byKey.get(key)).find((each) => !!each) ?? null
+    // Also the real one: a bill that has both keeps both lines (withReal).
+    const like = keys.flatMap((key) => drugs.get(key) ?? []).filter(({ product }, i, all) => all.findIndex((each) => each.product === product) === i)
+    return asProduct(row, real, keys.flatMap((key) => elsewhere.get(key) ?? []), like)
   })]
 }
 /** Those that can be found: of a new product and the one of the server only one. */
@@ -58,14 +64,48 @@ export function shownOf<Its extends Pick<ProductInShop, 'id' | 'added'>>(product
   return all.filter(({ id }) => !hidden.has(id))
 }
 
-/** The cart with what the server made of a new product. What was seen of it stays, so whoever sells has to accept another price first (compare in cart-check.ts). */
-export function withReal(cart: Cart, products: ReadonlyMap<number, Pick<ProductInShop, 'added'>>): Cart {
-  return cart.seen.reduce((now, { productId }) => {
-    const real = products.get(productId)?.added?.real
-    if (!real || !products.has(real.product) || now.seen.some((s) => s.productId === real.product)) return now
-    return {
-      ...now, lines: now.lines.map((l) => (l.productId === productId ? { ...l, productId: real.product, unitId: real.unit } : l)),
-      seen: now.seen.map((s) => (s.productId === productId ? { ...s, productId: real.product, units: s.units.map((u) => ({ ...u, id: real.unit })) } : s)),
-    }
+type Known = ReadonlyMap<number, Pick<ProductInShop, 'id' | 'tillId' | 'tradeName' | 'nameTh' | 'strengthText' | 'units' | 'added'>>
+/** The barcode is of a drug by now, and the server made something else of it before. */
+const isMoved = ({ real, drugs }: Added) => !!real && drugs.length > 0 && drugs.every(({ product }) => product !== real.product)
+/** The same name, in the same size or where nobody said which one: soap of 50 g is not that of 100 g. */
+const isSameName = (name: string, { tradeName, nameTh, strengthText }: Pick<ProductInShop, 'tradeName' | 'nameTh' | 'strengthText'>) => [tradeName, nameTh ?? ''].some((other) => {
+  const [mine, its] = [nameKeys(name), nameKeys(other)]
+  const [size, itsSize] = [name, strengthText ?? other].map((text) => strengthsIn(plainly(text)).strengths) as [Strengths[], Strengths[]]
+  return mine[0] === its[0] || (mine.at(-1) === its.at(-1) && (!size.length || !itsSize.length || size.every((each) => compare(each, itsSize, []) === 'same')))
+})
+/** Each line that changed since before with the number of the product of this device that it is, or may be: by what the server says, the barcode, or else the name. So it is known again under its other number (inBoth in open-bill.ts).
+ *  Not once its barcode went to a drug, unless it may have been sold. All other lines stay the same objects: whoever asks which one changed looks at that. */
+export function withWas(cart: Cart, before: Cart, products: Known, mayBeSold: boolean): Cart {
+  const rows = [...products.values()].flatMap(({ added }) => added ?? [])
+  const wasOf = ({ productId, was }: CartLine) => {
+    const its = products.get(productId)
+    if (was !== undefined || !its || isNew(productId)) return was
+    const codes = its.units.flatMap(({ barcodes }) => barcodes.map(({ barcode }) => keyOf(barcode)))
+    const may = rows.filter((row) => mayBeSold || !isMoved(row) || row.real!.product !== productId)
+    const sure = may.filter((row) => its.tillId === uuidOf(row.id) || (row.barcode !== null && codes.includes(keyOf(row.barcode))))
+    const all = sure.length ? sure : may.filter((row) => isSameName(row.name, its))
+    return (all.find(({ id }) => cart.lines.some((l) => l.productId === id)) ?? all[0])?.id
+  }
+  const lines = rows.length ? cart.lines.map((l) => { const was = before.lines.includes(l) ? l.was : wasOf(l); return was === l.was ? l : { ...l, was: was! } }) : cart.lines
+  return lines.some(({ was }, i) => was !== cart.lines[i]!.was) ? { ...cart, lines } : cart
+}
+
+function turned(cart: Cart, products: Known, from: number, to: InShop, was: number): Cart {
+  // More than a line can have stays as it was, and the page says so (turnReal in use-sale.ts).
+  const countOf = ({ unitId, quantity }: CartLine) => { const n = quantity * (products.get(from)?.units.find(({ id }) => id === unitId)?.factor ?? 1); return isQuantity(n) ? n : quantity }
+  return {
+    ...cart, lines: cart.lines.map((l) => (l.productId === from ? { ...l, productId: to.product, unitId: to.unit, quantity: countOf(l), was } : l)),
+    seen: cart.seen.flatMap((s) => (s.productId !== from ? [s] : cart.seen.some((its) => its.productId === to.product) ? [] : [{ ...s, productId: to.product, units: s.units.slice(0, 1).map((u) => ({ ...u, id: to.unit })) }])),
+  }
+}
+/** The cart with what the server made of a new product. What was seen of it stays, so whoever sells has to accept another price first (compare in cart-check.ts).
+ *  What was put in before the barcode went to a drug is the new product again, which is not sold (asProduct). */
+export function withReal(cart: Cart, products: Known): Cart {
+  return [...products.values()].reduce((now, { id, added }) => {
+    const real = added?.real
+    if (!real || !products.has(real.product)) return now
+    if (isMoved(added)) return now.lines.some((l) => l.productId === real.product && l.was === id) ? turned(now, products, real.product, { product: id, unit: id }, id) : now
+    const mayTurn = added.drugs.every(({ product }) => product === real.product) && !now.seen.some((s) => s.productId === real.product)
+    return mayTurn && now.seen.some((s) => s.productId === id) ? turned(now, products, id, real, id) : now
   }, cart)
 }

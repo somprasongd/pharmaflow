@@ -22,7 +22,18 @@ const (
 )
 
 func (h handlers) FindCentralItems(ctx context.Context, r catalogapi.FindCentralItemsRequestObject) (catalogapi.FindCentralItemsResponseObject, error) {
-	page, err := h.s.centralItems(ctx, org.CallerOf(ctx).Actor, r.Params)
+	who := org.CallerOf(ctx)
+	mayEdit := who.May(org.EditGoods)
+	if !mayEdit && !who.May(org.Sell) { // the contract names one right for a request
+		return nil, org.ErrForbidden
+	}
+	page, err := h.s.centralItems(ctx, who.Actor, r.Params)
+	if !mayEdit {
+		for n, i := range page.Items { // only what tells which drug it is. A field that is added later is not here until it is named
+			page.Items[n] = catalogapi.CentralItem{Id: i.Id, Kind: i.Kind, TradeName: i.TradeName, NameTh: i.NameTh, GenericName: i.GenericName, StrengthText: i.StrengthText, DosageForm: i.DosageForm,
+				ProductId: i.ProductId, ClassSources: catalogapi.ClassUnknown, IngredientsKnown: catalogapi.IngredientsUnknown}
+		}
+	}
 	return catalogapi.FindCentralItems200JSONResponse(page), err
 }
 
@@ -79,6 +90,13 @@ func (s *Service) centralItems(ctx context.Context, who db.Actor, p catalogapi.F
 				one.ProductId = &id
 			}
 			out.Items = append(out.Items, one)
+		}
+		if skip == 0 {
+			namesDrug, err := s.drugs.IsDrug(ctx, r, nil, *typed)
+			if err != nil {
+				return err
+			}
+			out.NamesDrug = &namesDrug
 		}
 		return nil
 	})

@@ -3566,7 +3566,7 @@ export const ClassSources = {
 } as const;
 
 /**
- * Null: the central data does not know it
+ * Null: the central data does not know it, or whoever asks may not edit products. They get id, kind, the names, strengthText, dosageForm and productId, and unknown in classSources and ingredientsKnown
  */
 export interface CentralItem {
   id: number;
@@ -3626,6 +3626,8 @@ export interface CentralItemPage {
   items: CentralItem[];
   /** The page after this one. Not there: this was the last. It means nothing by itself */
   next?: string;
+  /** true: q is the whole name of a drug or an ingredient, with or without a strength, by the rule for what a till adds. Only on the first page */
+  namesDrug?: boolean;
 }
 
 export interface CentralItemToCopy {

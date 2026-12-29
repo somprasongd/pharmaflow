@@ -128,6 +128,20 @@ func TestFindCentralItems(t *testing.T) {
 		}
 	}
 
+	second := "50"
+	for typed, want := range map[catalogapi.FindCentralItemsParams]string{
+		{Q: "made-up PART"}: "true", {Q: "Made-up Par"}: "false", {Q: "ของใช้สมมติ"}: "false", {Q: "nothing of this name"}: "false", {Q: "many", Page: &second}: "unsaid",
+	} {
+		page, err := s.centralItems(t.Context(), owner, typed)
+		got := "unsaid"
+		if page.NamesDrug != nil {
+			got = fmt.Sprint(*page.NamesDrug)
+		}
+		if err != nil || got != want {
+			t.Errorf("POS-03/S52 %q is the whole name of a drug: %s, want %s (%v)", typed.Q, got, want, err)
+		}
+	}
+
 	_, ids := copied(t, s, branch, false, nil, item("PART"))
 	for code, want := range map[string]string{
 		"NAM":            "unknown เฉพาะโรงพยาบาลสมมติ - - - -",

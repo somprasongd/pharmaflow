@@ -33,6 +33,8 @@ export interface CartLine {
   /** In the base unit, for the whole quantity. */
   picked: readonly PickedLot[] | null
   newLotExpiresOn: string | null
+  /** The product of this device that it is or may be (withWas in added-products.ts). */
+  was?: number
 }
 
 export const topicNames = ['drugBulkPrice', 'drugItemDiscount', 'drugBillDiscount'] as const
