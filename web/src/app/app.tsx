@@ -17,6 +17,7 @@ import { SuppliersPage } from '@/features/purchase/suppliers-page'
 import { PendingPage, usePending } from '@/features/report/pending-page'
 import { ShiftsPage } from '@/features/shifts/shifts-page'
 import { CorrectLot } from '@/features/stock/correct-lot'
+import { HeldPage } from '@/features/stock/held-page'
 import { LotsPage } from '@/features/stock/lots-page'
 import type { LotEditor } from '@/features/purchase/receipt-view'
 import type { EditorProps } from '@/features/purchase/receipt-editor'
@@ -99,7 +100,8 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} mayVoid={rights.has('adjust-stock')} seesCosts={rights.has('view-cost')} onDraft={(id) => navigate(`/stock/receive?draft=${id}`)} lotEditor={lotEditor} onDecide={rights.has('price-on-receipt') ? () => navigate('/stock/price-proposals') : undefined} />
     if (page?.path === '/stock/price-proposals') return <ProposalsPage title={page.title} onReceipt={rights.has('receive-goods') ? (id) => navigate(`/stock/receipts?receipt=${id}`) : undefined} />
     if (page?.path === '/stock/suppliers') return <SuppliersPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayEdit={rights.has('receive-goods')} mayPay={rights.has('pay-suppliers')} />
-    if (page?.path === '/stock/lots') return <LotsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayCorrect={rights.has('receive-goods')} onVoided={() => navigate('/stock/receipts?status=voided')} />
+    if (page?.path === '/stock/lots') return <LotsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayCorrect={rights.has('receive-goods')} holder={rights.has('adjust-stock') ? selling?.me.id : undefined} onVoided={() => navigate('/stock/receipts?status=voided')} />
+    if (page?.path === '/stock/held' && selling) return <HeldPage title={page.title} staffId={selling.me.id} mayRelease={selling.me.rights.includes('dispense-controlled')} onBill={mayOpen(rights, pageAt('/sale/bills')!) ? (id) => navigate(`/sale/bills?bill=${id}`) : undefined} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} top={rights.has('record-duty-pharmacists') && <DutyToday onRecord={() => navigate('/settings/duty-pharmacists')} onStaff={() => navigate('/settings/staff')} />} />
     if (page?.path === '/settings/duty-pharmacists') return <DutyPage title={page.title} {...(rights.has('manage-shop') && { onStaff: () => navigate('/settings/staff') })} />
     if (page?.path === '/settings/staff') return <StaffPage />

@@ -19,7 +19,7 @@ const everything = [
   ['วันนี้', 'Dashboard', 'งานค้าง'],
   ['ขาย', 'ขาย', 'บิล', 'รอบขาย'],
   ['สินค้า', 'รายการสินค้า', 'ฉลากยา', 'เครื่องมือข้อมูล'],
-  ['คลังและซื้อ', 'รับเข้า', 'ใบรับและเจ้าหนี้', 'ผู้ขาย', 'Lot และวันหมดอายุ'],
+  ['คลังและซื้อ', 'รับเข้า', 'ใบรับและเจ้าหนี้', 'ผู้ขาย', 'Lot และวันหมดอายุ', 'ของที่กัก'],
   ['ลูกค้า', 'ลูกค้าและสมาชิก'],
   ['กฎหมาย', 'ขย.', 'Track and Trace', 'อุณหภูมิ'],
   ['รายงานและการเงิน', 'ยอดขาย'],
@@ -35,10 +35,10 @@ const show = (path: string, rights: Iterable<Right>) => renderToStaticMarkup(
 )
 const mainOf = (html: string) => /<main.*<\/main>/.exec(html)?.[0] ?? ''
 
-test('menu/S1 all rights show the 8 groups and 19 pages of phase 1', () => {
+test('menu/S1 all rights show the 8 groups and 20 pages of phase 1', () => {
   expect(menuFor(allRights).map((group) => [group.title, ...group.pages.map((page) => page.title)])).toEqual(everything)
   const paths = menuFor(allRights).flatMap((group) => group.pages.map((page) => page.path))
-  expect(new Set(paths).size).toBe(19)
+  expect(new Set(paths).size).toBe(20)
   const html = show('/', allRights)
   for (const path of paths) expect(html).toContain(`href="${path}"`)
 })
@@ -52,7 +52,7 @@ test('menu/S3 a pharmacist', () => {
 })
 
 test('menu/S4 an assistant', () => {
-  expect(missing(assistant)).toEqual(['เครื่องมือข้อมูล', 'ขย.', 'Track and Trace', 'ร้าน เครื่อง และระบบ', 'พนักงาน'])
+  expect(missing(assistant)).toEqual(['เครื่องมือข้อมูล', 'ของที่กัก', 'ขย.', 'Track and Trace', 'ร้าน เครื่อง และระบบ', 'พนักงาน'])
 })
 
 test('menu/S5 an accountant', () => {
@@ -171,7 +171,7 @@ test('menu/S13 the whole menu opens above the page, and closes when a page is ch
   opener.focus()
   await press('Enter')
   const drawer = find('[role=dialog][aria-label=Menu]')
-  expect(drawer.querySelectorAll('a[href]')).toHaveLength(19)
+  expect(drawer.querySelectorAll('a[href]')).toHaveLength(20)
   expect(drawer.contains(document.activeElement)).toBe(true)
   await press('Escape')
   expect(document.querySelector('[role=dialog]')).toBeNull()
@@ -214,7 +214,7 @@ const pagesOf: Record<Right, string[]> = {
   'view-cost': [],
   'receive-goods': ['รับเข้า', 'ใบรับและเจ้าหนี้', 'ผู้ขาย', 'Lot และวันหมดอายุ'],
   'price-on-receipt': [], // only on a page that receive-goods opens
-  'adjust-stock': ['Lot และวันหมดอายุ'],
+  'adjust-stock': ['Lot และวันหมดอายุ', 'ของที่กัก'],
   'count-stock': ['อุณหภูมิ'],
   'pay-suppliers': ['ใบรับและเจ้าหนี้', 'ผู้ขาย'],
   'view-customers': ['ลูกค้าและสมาชิก'],
