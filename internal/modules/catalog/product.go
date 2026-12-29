@@ -52,7 +52,9 @@ type product struct {
 	picture   *int64                    // nil: none
 	// pictureToCheck: its name or strength changed since somebody looked at the picture.
 	pictureToCheck bool
-	cannotSell     []catalogapi.CannotSell // empty when it can be sold in this shop
+	cannotSell     []catalogapi.CannotSell     // empty when it can be sold in this shop
+	fromTill       *catalogapi.ProductFromTill // nil: no till added it
+	waitsFromTill  bool                        // and nobody who may edit products has saved it since
 }
 
 func isDrug(d catalogapi.ProductDetails) bool { return d.Kind != nil && *d.Kind == drugKind }
@@ -104,9 +106,20 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 	}
 	p = product{version: row.Version, wasDrug: row.WasDrug, waits: row.NeedsPharmacist, details: catalogapi.ProductDetails{Kind: row.Kind, LegalClass: row.LegalClass, TradeName: row.TradeName,
 		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, BottleMl: row.BottleMl, Route: row.Route, IsKit: row.IsKit,
-		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, picture: row.PictureFileID, pictureToCheck: row.PictureToCheck, cannotSell: reasons(row.CannotSell)}
+		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, picture: row.PictureFileID, pictureToCheck: row.PictureToCheck, cannotSell: reasons(row.CannotSell), waitsFromTill: row.WaitsFromTill}
 	if row.ShopVersion != nil {
 		p.shop = &catalogapi.ProductInShop{Version: *row.ShopVersion, StoragePlace: row.StoragePlace, ReorderPoint: row.ReorderPoint, SuspendedBecause: row.SuspendedReason}
+	}
+	if row.FromTill {
+		p.fromTill = &catalogapi.ProductFromTill{}
+		if row.SaidAt.Valid {
+			p.fromTill.SaidAt = &row.SaidAt.Time
+		}
+		if row.SaidBy != nil {
+			if p.fromTill.SaidBy, err = org.NameOf(ctx, r, *row.SaidBy); err != nil {
+				return p, err
+			}
+		}
 	}
 	if row.CheckedAt.Valid {
 		p.checkedAt = &row.CheckedAt.Time
@@ -212,7 +225,12 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 			return err
 		}
 		if reflect.DeepEqual(now.details, d) && (!confirm || now.checkedAt != nil) { // also sent again, because the first answer was lost
-			return nil
+			if !now.waitsFromTill {
+				return nil
+			} else if err := audit.Do(ctx, tx, productLooked, ""); err != nil {
+				return err
+			}
+			return q.LookAtTillProduct(ctx, catalogdb.LookAtTillProductParams{Product: id, By: who.Staff})
 		} else if version != now.version {
 			return errChanged
 		} else if len(wrong) > 0 {
@@ -266,6 +284,11 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 			StrengthText: d.StrengthText, DosageForm: d.DosageForm, BottleMl: d.BottleMl, Route: d.Route, IsKit: d.IsKit, HasIngredient: has, IngredientsComplete: complete,
 			Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
 			return err
+		}
+		if now.waitsFromTill {
+			if err := q.LookAtTillProduct(ctx, catalogdb.LookAtTillProductParams{Product: id, By: who.Staff}); err != nil {
+				return err
+			}
 		}
 		if renamed {
 			if err := q.RenameWaiting(ctx, id); err != nil {

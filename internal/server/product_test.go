@@ -128,7 +128,7 @@ func TestUnitsAndBarcodesThroughHTTP(t *testing.T) {
 		{"PRD-05/S1", boss, "POST", "/api/products/1/units/2/barcodes", code, http.StatusOK, `{"barcode":"2000000000039","id":1}`},
 		{"PRD-05/S11", boss, "POST", "/api/products/1/units/1/barcodes", `{"version": 2, "barcode": "2000000000046"}`, http.StatusConflict, `"changed"`},
 		{"PRD-05/S3", boss, "POST", "/api/products/1/units/1/barcodes", `{"version": 3, "barcode": "2000000000039"}`, http.StatusConflict, `{"at":{"productId":1,"tradeName":"Made-up Tab","unit":"แผง"},"code":"barcode_taken"`},
-		{"PRD-05/S7", helper, "GET", "/api/barcode?code=2000000000039", "", http.StatusOK, `"canSell":false,"factor":10,"isConfirmed":true,"priceSatang":null,"product":{"baseUnit":"เม็ด"`},
+		{"PRD-05/S7", helper, "GET", "/api/barcode?code=2000000000039", "", http.StatusOK, `"canScan":true,"canSell":false,"factor":10,"isConfirmed":true,"priceSatang":null,"product":{"baseUnit":"เม็ด"`},
 		{"PRD-05/S8", helper, "GET", "/api/barcode?code=2000000000046", "", http.StatusNotFound, `"barcode_not_found"`},
 		{"PRD-05/S10", 0, "GET", "/api/barcode?code=2000000000039", "", http.StatusUnauthorized, ""},
 		{"PRD-05/S10", helper, "POST", "/api/products/1/barcodes/1/remove", `{"version": 3}`, http.StatusForbidden, `"forbidden"`},
@@ -166,7 +166,7 @@ func TestWhatEverybodyReadsOfAPrice(t *testing.T) {
 		product := `{"baseUnit":"เม็ด","canSell":false,"cannotSellBecause":["not_confirmed"],"genericName":null,"id":1,"isChecked":false,"kind":"drug","legalClass":"general","nameTh":null,"pictureId":null,"pictureToCheck":false,"price":` + price + `,"storagePlace":"A-2","strengthText":null,"tradeName":"Made-up Tab","version":2}`
 		for path, want := range map[string]string{
 			"/api/products":                   `{"products":[` + product + `]}`,
-			"/api/barcode?code=2000000000039": `{"canSell":false,"factor":1,"isConfirmed":true,"priceSatang":` + satang + `,"product":` + product + `,"unit":"เม็ด","unitId":1}`,
+			"/api/barcode?code=2000000000039": `{"canScan":true,"canSell":false,"factor":1,"isConfirmed":true,"priceSatang":` + satang + `,"product":` + product + `,"unit":"เม็ด","unitId":1}`,
 		} {
 			if status, body := c.send(t, c.as(helper), "GET", path, ""); status != http.StatusOK || strings.TrimSpace(body) != want {
 				t.Errorf("PRD-01/S131 PRD-01/S135 %s: %d %s, want %s", path, status, body, want)

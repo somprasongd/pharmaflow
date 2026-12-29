@@ -32,6 +32,7 @@ var Sentences = map[string]string{
 	productCopied:      "เพิ่มสินค้าจากฐานกลาง",
 	productChanged:     "แก้ข้อมูลสินค้า",
 	productChecked:     "ยืนยันชนิด ประเภทยา และตัวยาของสินค้า",
+	productLooked:      "ดูสินค้าที่เพิ่มจากหน้าขายแล้ว ไม่ได้แก้อะไร",
 	productPutInShop:   "เปิดขายสินค้าในสาขา",
 	productShopChanged: "แก้ที่เก็บหรือจุดสั่งซื้อของสินค้า",
 	productSuspended:   "ระงับขายสินค้า",
@@ -58,6 +59,7 @@ const (
 	productCopied      = "product.copied"
 	productChanged     = "product.changed"
 	productChecked     = "product.checked"
+	productLooked      = "product.looked_at"
 	productPutInShop   = "product.put_in_shop"
 	productShopChanged = "product.shop_changed"
 	productSuspended   = "product.suspended"
