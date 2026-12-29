@@ -1173,7 +1173,8 @@ paths:
       description: >-
         Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold
         with them until somebody scans each on a pack again. Unless the pharmacist who confirmed it does it, a checked drug
-        is unchecked after any change here, and sold as before. So it is after adding a unit
+        is unchecked after any change here, and sold as before. So it is after adding a unit. But a drug of which the law may
+        limit the quantity waits for a pharmacist when somebody else adds a unit or changes a factor
       parameters:
         - $ref: "#/components/parameters/Id"
         - $ref: "#/components/parameters/Unit"

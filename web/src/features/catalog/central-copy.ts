@@ -1,5 +1,5 @@
 import type { CentralItem, CopyResult, Product, ProductDetails, ProductToSell } from '@/api/api.gen.schemas'
-import { known } from './product-draft'
+import { known, limitWarning, mayBeLimited } from './product-draft'
 import { kindOf, legalClassOf } from './words'
 import { UNKNOWN } from '@/ui/unknown'
 
@@ -22,6 +22,9 @@ export function waitsFor({ kind, legalClass, classSources, conditionText }: Cent
   return classSources === 'only_label' ? 'รู้ประเภทยาจากฉลากร่างอย่างเดียว' : conditionText ? 'ทะเบียนมีเงื่อนไขว่าขายหรือใช้ที่ใด' : undefined
 }
 
+/** Of one that somebody else than a pharmacist types the base unit of. Only the server knows whether it waits. */
+export const mayWait = (item: CentralItem) => !item.baseUnit && mayBeLimited(item) && !waitsFor(item)
+
 /** Forms that are counted one by one, as they are called in drugref.dosage_form. */
 const counted = /^(tablet|capsule|vaginal_tablet|suppository|lozenge|sublingual|gum|patch|plaster)/
 const pieces = /เม็ด|แคปซูล|tablet|capsule/i
@@ -40,9 +43,10 @@ export function doubtOf(unit: string, { dosageForm }: CentralItem, form: string)
 }
 
 /** What copying them does, before it is done. */
-export function outlookOf(items: CentralItem[], sellHere: boolean) {
+export function outlookOf(items: CentralItem[], sellHere: boolean, mayClassify: boolean) {
   const reasons = items.map((item) => waitsFor(item))
   const ready = items.filter((_, at) => !reasons[at])
+  const counted = mayClassify ? 0 : ready.filter(mayWait).length
   const others = ready.filter(({ kind }) => kind !== 'drug').length
   return [
     ready.length > 0 && `${ready.length} ตัว${sellHere ? 'ขายได้ทันที' : 'ขายได้เมื่อเปิดขายในสาขา'} พร้อมป้าย “ยังไม่ตรวจ”`,
@@ -51,6 +55,7 @@ export function outlookOf(items: CentralItem[], sellHere: boolean) {
       const count = items.filter(({ ingredientsKnown }) => ingredientsKnown === level).length
       return count > 0 && `${count} ตัว${words} เพราะ${level === 'partial' ? 'รู้ตัวยาไม่ครบ' : 'ไม่ทราบตัวยา'}`
     }),
+    counted > 0 && `${counted} ตัวใส่หน่วยฐานเอง ${limitWarning.title}`,
     others > 0 && `${others} ตัวไม่ใช่ยา ถ้าชื่อหรือเลขทะเบียนตรงกับยา ต้องรอเภสัชกรยืนยันด้วย`,
   ].filter((line): line is string => !!line)
 }

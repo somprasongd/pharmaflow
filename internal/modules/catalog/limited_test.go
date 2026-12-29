@@ -77,20 +77,27 @@ func syrup(class string, known catalogapi.IngredientsKnown, codes ...string) det
 	return d
 }
 
-func TestWhatACountIsMadeWithIsConfirmed(t *testing.T) {
-	s, d := setup(t)
-	exec(t, d.Owner, cough)
+type counted26 struct {
+	in    details
+	waits bool // when somebody else than a pharmacist says how it is counted
+}
+
+// toCount is what may be limited, and what is not. All of it needs what cough adds.
+func toCount() map[string]counted26 {
 	const all, some = catalogapi.IngredientsComplete, catalogapi.IngredientsPartial
 	food := bare(ptr("food"))
 	food.DosageForm, food.IngredientsKnown, food.Ingredients = ptr("tablet"), some, syrup("", some, "ING-00221").Ingredients
-	for what, c := range map[string]struct {
-		in    details
-		waits bool
-	}{
+	return map[string]counted26{
 		"has it": {syrup("dangerous", all, "ING-90001", "ING-00221"), true}, "has what was merged into it": {syrup("dangerous", all, "ING-90004"), true},
 		"not all is known": {syrup("dangerous", some, "ING-90001"), true}, "nothing is known": {syrup("dangerous", catalogapi.IngredientsUnknown), true}, "not in the register": {syrup("dangerous", all, "ING-90001", ""), true},
 		"dangerous without it": {syrup("dangerous", all, "ING-90001"), false}, "general": {syrup("general", all, "ING-00221"), false}, "special": {syrup("special", all, "ING-00221"), false}, "not a drug": {food, false},
-	} {
+	}
+}
+
+func TestWhatACountIsMadeWithIsConfirmed(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, cough)
+	for what, c := range toCount() {
 		scenario, after := "PRD-01/S123", "[] true"
 		if c.waits {
 			scenario, after = "PRD-01/S122", "[not_confirmed] true"
@@ -114,6 +121,82 @@ func TestWhatACountIsMadeWithIsConfirmed(t *testing.T) {
 	}
 	if limited, err := s.mayBeLimited(t.Context(), nil, details{Kind: ptr("drug"), IngredientsKnown: catalogapi.IngredientsUnknown}); err != nil || !limited {
 		t.Error("PRD-01/S122 without a class", limited, err)
+	}
+}
+
+func TestWhoSaysHowManyAUnitHolds(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, cough)
+	exec(t, d.Owner, "insert into org.staff (organization_id, name, license_no) values (1, 'สมมติ เภสัชอีกคน', 'MADE-UP-5'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'pharmacist')")
+	for what, c := range toCount() {
+		scenario, after, free, checked := "PRD-01/S129", "[] true", "[] true", "[] false"
+		if c.waits {
+			scenario, after = "PRD-01/S127", "[not_confirmed] true"
+		} else if !isDrug(c.in) {
+			after, free = checked, checked // a pharmacist confirms no units of these
+		}
+		id := inShop(t, s, owner, add(t, s, pharmacist, true, c.in))
+		step := func(doing, got, want string) {
+			t.Helper()
+			if now := state(read(t, s, owner, id)); got != "<nil>" || now != want {
+				t.Errorf("%s %s, %s: %s, and it is %s, want %s", scenario, what, doing, got, now, want)
+			}
+		}
+		unit := func(who db.Actor, unit int64, name string, factor int32) (int64, string) {
+			t.Helper()
+			return saveUnit(t, s, who, id, unit, name, factor)
+		}
+		confirm := func() {
+			t.Helper()
+			step("a pharmacist confirms", change(t, s, pharmacist, id, true, func(*details) {}), checked)
+		}
+		pack, got := unit(pharmacist, 0, "แพ็ก", 3)
+		step("a pharmacist adds one", got, checked)
+		pack, got = unit(pharmacist, pack, "แพ็ก", 4)
+		step("a pharmacist changes the factor", got, checked)
+		_, got = unit(owner, pack, "แพ็ก", 4)
+		step("sent again", got, checked)
+		_, got = unit(owner, pack, "ห่อ", 4)
+		step("only the name", got, free)
+		scan(t, s, id, pack, fmt.Sprintf("20000000000%d%d", id, (18-3*id%10)%10))
+		step("a barcode", "<nil>", free)
+		confirm()
+		box, got := unit(owner, 0, "ลัง", 12)
+		step("somebody else adds one", got, after)
+		step("and retires it", retire(t, s, owner, id, box), after)
+		pack, got = unit(pharmacist, pack, "ห่อ", 5)
+		step("a pharmacist changes another", got, after)
+		confirm()
+		pack, got = unit(owner, pack, "ห่อ", 6)
+		step("somebody else changes the factor", got, after)
+		_, got = unit(owner, pack, "ห่อ", 5)
+		step("and back", got, after)
+		confirm()
+		_, got = unit(db.Actor{Shop: 1, Staff: 5}, 0, "ลัง", 24)
+		step("another pharmacist adds one", got, free)
+	}
+}
+
+func TestWhoTypesTheBaseUnitOfACopy(t *testing.T) {
+	s, d, item := setupItems(t)
+	exec(t, d.Owner, madeUpClasses)
+	exec(t, d.Owner, `update drugref.item_revision set ingredients_complete = false where trade_name in ('Classed B', 'Classed D', 'Classed F', 'Classed G')`)
+	unit := ptr("ขวด")
+	for _, one := range []struct {
+		scenario, code string
+		who            db.Actor
+		want           string
+	}{
+		{"PRD-01/S128 may be limited", "CLASS D", owner, "[not_confirmed] true"}, {"PRD-01/S128 a pharmacist types it", "CLASS F", pharmacist, "[] true"},
+		{"PRD-01/S129 dangerous, and not limited", "CLASS A", owner, "[] true"}, {"PRD-01/S129 special", "CLASS B", owner, "[] true"}, {"PRD-01/S129 general", "CLASS G", owner, "[] true"},
+	} {
+		if got, ids := copied(t, s, one.who, true, unit, item(one.code)); got != "added" || state(read(t, s, owner, ids[0])) != one.want {
+			t.Errorf("%s: %s, want %s, got %s", one.scenario, got, one.want, state(read(t, s, owner, ids[0])))
+		}
+	}
+	exec(t, d.Owner, "insert into drugref.item_unit (item_id, name, factor, is_base) select id, 'เม็ด', 1, true from drugref.item where code = 'CLASS D'")
+	if got, ids := copied(t, s, stranger, true, nil, item("CLASS D")); got != "added" || state(read(t, s, stranger, ids[0])) != "[] true" {
+		t.Errorf("PRD-01/S128 the central data says it: %s", got)
 	}
 }
 

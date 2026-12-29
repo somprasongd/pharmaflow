@@ -7,10 +7,12 @@ import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
+import { dosageForms } from '@/ui/product-words'
 import { productName, UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { rowOf } from './central-copy'
 import { ConfirmProduct, confirmedWords, missingOf, whyNotConfirmed } from './confirm-product'
+import { bottleOf, isBottled } from './product-draft'
 import { CannotCheck, Condition, Ingredients, List, Part, ProductConflict } from './product-facts'
 import { ProductForm } from './product-form'
 import { InShopForm, SuspendForm } from './product-forms'
@@ -23,7 +25,7 @@ import { loadProduct, usePrices, type ProductSeen } from './queries'
 import { SellStatus } from './sell-status'
 import { SendPicture } from './send-picture'
 import { useMayConfirm } from './use-may-confirm'
-import { inTime, kindOf, legalClassOf, problemOf, resultOf, unitWords } from './words'
+import { inTime, kindOf, legalClassOf, problemOf, resultOf, textIn, unitWords } from './words'
 
 type ProductDialogProps = {
   /** What the list says, for who may not see more and until the rest is there. */
@@ -324,6 +326,8 @@ function Facts({ price, onPrice, row, isCurrent, isOld, loading, product, pictur
         ['ชื่อไทย', now.nameTh || UNKNOWN],
         ['ชื่อสามัญ', now.genericName || UNKNOWN],
         ['ความแรงตามกล่อง', now.strengthText || UNKNOWN],
+        ...(now.kind === 'drug' ? [['รูปแบบยา', details ? textIn(dosageForms, details.dosageForm) : missing] as [string, string]] : []),
+        ...(details && isBottled(details) ? [['มิลลิลิตรต่อขวด', bottleOf(details)] as [string, string]] : []),
         ['ชนิด', kindOf(now)],
         ['ประเภทตามกฎหมาย', legalClassOf(now, (product ?? row).cannotSellBecause)],
         ['การยืนยันของเภสัชกร', isOld ? UNKNOWN : product ? (loading ?? (checkedAt ? `ยืนยันเมื่อ ${formatDateTime(checkedAt)} โดย ${checkedBy ?? UNKNOWN}` : needsPharmacist ? 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู' : now.kind ? 'ยังไม่ยืนยัน แต่ไม่กั้นการขาย' : 'ยังไม่ยืนยัน')) : missing],

@@ -95,12 +95,12 @@ test('POS-07/S9 a specially controlled drug and tramadol say what to do, and tha
     await close()
   }
 })
-test('POS-07/S20 a limited drug says how much is too much, and never to fill in what no product can say', async () => {
+test('POS-07/S20 POS-07/S40 a limited drug says how much is too much, and what to fill in when nobody can count it', async () => {
   const around = shopWith(limitedGoods)
   await open(checkCart(cartOf(around, [[5, 21], [6, 1], [7, 1]]), around))
   expect(under('กั้น')).toMatch(/เกินจำนวนที่กฎหมายให้ขายต่อคนต่อครั้งสินค้าสมมติ 5 21 ชิ้นยาเม็ดหรือแคปซูลที่มีเดกซ์โตรเมธอร์แฟน: รวม 21 เม็ด เกิน 1 เม็ดลดให้เหลือรวมไม่เกิน 20 เม็ดทางไปต่อ: ลดจำนวนในตะกร้าตามที่บอกข้ามไม่ได้/)
   expect(under('กั้น')).toMatch(/ไม่ทราบรูปแบบยา จึงนับไม่ได้สินค้าสมมติ 7 1 ชิ้นทางไปต่อ: ให้เภสัชกรเติมรูปแบบยาในรายการสินค้า/)
-  expect(under('กั้น')).toMatch(/เครื่องนี้ยังนับยาน้ำกลุ่มนี้ไม่ได้สินค้าสมมติ 6 1 ชิ้นทางไปต่อ: เอายานี้ออกจากบิลข้ามไม่ได้/)
+  expect(under('กั้น')).toMatch(/ไม่ทราบมิลลิลิตรต่อขวด หรือหน่วยฐานไม่ใช่ขวด จึงนับไม่ได้สินค้าสมมติ 6 1 ชิ้นทางไปต่อ: ให้เภสัชกรใส่มิลลิลิตรต่อขวดในรายการสินค้า และดูว่าหน่วยฐานเป็นขวด หรือเอายานี้ออกจากบิลข้ามไม่ได้/)
   expect(under('ตรวจไม่ได้')).toMatch(/ยังไม่ได้ดูว่าซื้อยาที่จำกัดจำนวนกลุ่มนี้ไปแล้วในวันนี้หรือไม่สินค้าสมมติ 5 21 ชิ้นขายต่อได้/)
   expect([text()?.includes('ปลอดภัย'), button('ไปรับเงิน')]).toEqual([false, undefined])
   expect(limitWords({ of: 'antihistamine', count: 4, most: 3, liquid: { ml: 240, mostMl: 180 } })).toEqual(['ยาน้ำที่มียาแก้แพ้ในบัญชีของประกาศ: รวม 4 ขวด 240 มล. เกิน 1 ขวด และ 60 มล.', 'ลดให้เหลือไม่เกิน 3 ขวด และรวมไม่เกิน 180 มล.'])

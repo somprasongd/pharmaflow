@@ -11,8 +11,9 @@ import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { useScanField } from '@/ui/scan'
 import { useFocusKept } from '@/ui/use-focus-kept'
-import { doubtOf, factsOf, justTyped, mostAtOnce, nameOf, notBound, outlookOf, resultOfCopy, rowOf, startWith, typedWords, waitsFor, type AddedProduct } from './central-copy'
+import { doubtOf, factsOf, justTyped, mayWait, mostAtOnce, nameOf, notBound, outlookOf, resultOfCopy, rowOf, startWith, typedWords, waitsFor, type AddedProduct } from './central-copy'
 import { ProductDialog, type Done } from './product-dialog'
+import { limitWarning } from './product-draft'
 import { ClassConflict, Condition } from './product-facts'
 import { ProductForm } from './product-form'
 import { nameIn, useChoices, type ProductSeen } from './queries'
@@ -234,7 +235,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onReceive, onAdde
 
             {step === 'check' && (
               <>
-                <Notice kind="warn" title="ถ้ากดคัดลอก" quiet>{outlookOf(picked, sellHere).map((line) => <p key={line}>{line}</p>)}</Notice>
+                <Notice kind="warn" title="ถ้ากดคัดลอก" quiet>{outlookOf(picked, sellHere, mayClassify).map((line) => <p key={line}>{line}</p>)}</Notice>
                 <CheckboxField label="เปิดขายในสาขานี้" checked={sellHere} onChange={setSellHere} />
                 <p className="border-t border-border pt-4">หน่วยฐานคือหน่วยเล็กที่สุดที่ขายหรือจ่าย เช่น เม็ด ไม่ใช่กล่องหรือแผง ความแรงของยานับต่อหนึ่งหน่วยนี้</p>
                 {empty.length > 1 && (
@@ -269,7 +270,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onReceive, onAdde
                   {copied.rows.map(({ item, result, productId }) => (
                     <li key={item.id} className="flex flex-col gap-2 border-b border-border pb-4 last:border-0">
                       <p className="font-semibold wrap-anywhere">{nameOf(item)}</p>
-                      <p>{resultOfCopy(result)}{result === 'added' && waitsFor(item) && ` · ต้องรอเภสัชกรยืนยัน: ${waitsFor(item)}`}</p>
+                      <p>{resultOfCopy(result)}{result === 'added' && waitsFor(item) && ` · ต้องรอเภสัชกรยืนยัน: ${waitsFor(item)}`}{result === 'added' && !mayClassify && mayWait(item) && ` · ${limitWarning.title}`}</p>
                       {productId ? lookButton(productId, item) : result === 'cannot_copy' && <div><Button variant="outline" onClick={() => setOwn(startWith(item.tradeName))}>พิมพ์เอง<span className="sr-only"> {nameOf(item)}</span></Button></div>}
                     </li>
                   ))}

@@ -212,10 +212,12 @@ select p.version from catalog.product p where p.id = sqlc.arg(id);
 
 -- name: NextVersion :exec
 -- Of a product whose units or barcodes change, so a form that somebody has open does not save over it. holds: it changes what
--- a pharmacist confirmed with a drug. That stays only when the same person changes it and may still classify. It is sold as before.
+-- a pharmacist confirmed with a drug. That stays only when the same person changes it and may still classify. It is sold as before,
+-- unless waits: then it is not until a pharmacist confirms it.
 update catalog.product p set
   checked_by = case when not sqlc.arg(holds)::boolean or p.kind is distinct from 'drug' or (sqlc.arg(may_classify)::boolean and p.checked_by = sqlc.arg(by)::bigint) then p.checked_by end,
   checked_at = case when not sqlc.arg(holds)::boolean or p.kind is distinct from 'drug' or (sqlc.arg(may_classify)::boolean and p.checked_by = sqlc.arg(by)::bigint) then p.checked_at end,
+  needs_pharmacist = p.needs_pharmacist or sqlc.arg(waits)::boolean,
   version = p.version + 1, updated_at = now(), updated_by = sqlc.arg(by)::bigint where p.id = sqlc.arg(id);
 
 -- name: ListUnits :many

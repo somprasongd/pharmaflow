@@ -10,6 +10,7 @@ import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { codeOf } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
+import { limitWarning, mayBeLimited } from './product-draft'
 import { errorOf, Form } from './product-forms'
 import type { ProductSeen } from './queries'
 import { countOf, inTime, unitWords } from './words'
@@ -97,11 +98,13 @@ function UnitForm({ seen, unit, mayConfirm, onSend, onCancel }: Pick<UnitFormsPr
   const [name, setName] = useState(unit?.name ?? '')
   const [typed, setTyped] = useState(`${unit?.factor ?? ''}`)
   const [wrong, setWrong] = useState<FieldProblem[]>([])
-  const { id, version, checkedAt, checkedBy, details: { baseUnit, kind, tradeName } } = seen
+  const { id, version, checkedAt, checkedBy, needsPharmacist, details: { baseUnit, kind, tradeName } } = seen
   const factor = countOf(typed)
   const isAnother = !!unit && !!factor && factor !== unit.factor
   // The name too: with two names swapped, each says what the other held.
   const isUnchecked = (!unit || isAnother || name.trim() !== unit.name) && kind === 'drug' && !!checkedAt
+  /** One that waits already goes on waiting. */
+  const isCounted = (!unit || isAnother) && mayBeLimited(seen.details) && !needsPharmacist
 
   async function send() {
     if (factor === null || factor === undefined) return setWrong([{ field: 'factor', message: 'ใส่จำนวนเต็มตั้งแต่ 2 ไม่ต้องใส่จุลภาค' }])
@@ -122,7 +125,8 @@ function UnitForm({ seen, unit, mayConfirm, onSend, onCancel }: Pick<UnitFormsPr
             {unit.barcodes.length > 0 && <p>บาร์โค้ด {unit.barcodes.length} เลขย้ายตามมา แต่ใช้ขายไม่ได้จนกว่าจะยิงกล่องยืนยันใหม่ทีละเลข</p>}
           </Notice>
         )}
-        {isUnchecked && <Notice kind="warn" title={`${mayConfirm ? 'ถ้าคนที่ยืนยันยานี้ไว้ไม่ใช่คุณ ' : ''}บันทึกแล้วยานี้จะกลับไปขึ้นว่า “ยังไม่ตรวจ”`}>{checkedBy ?? UNKNOWN} ยืนยันไว้ตามชื่อหน่วยและตัวคูณเดิม {mayConfirm ? 'คนอื่นแก้แล้วต้องดูและยืนยันใหม่' : 'ต้องให้เภสัชกรดูและยืนยันใหม่'} การแก้นี้ไม่ทำให้หยุดขาย</Notice>}
+        {isCounted && (mayConfirm ? <Notice kind="warn" title="บันทึกแล้วถือว่าคุณยืนยันจำนวนต่อหน่วยนี้" quiet>ถ้ากฎหมายจำกัดจำนวนที่ขายของยานี้ เครื่องขายจะนับตามจำนวนนี้</Notice> : <Notice kind="warn" title={limitWarning.title}>{limitWarning.text}</Notice>)}
+        {isUnchecked && <Notice kind="warn" title={`${mayConfirm ? 'ถ้าคนที่ยืนยันยานี้ไว้ไม่ใช่คุณ ' : ''}บันทึกแล้วยานี้จะกลับไปขึ้นว่า “ยังไม่ตรวจ”`}>{checkedBy ?? UNKNOWN} ยืนยันไว้ตามชื่อหน่วยและตัวคูณเดิม {mayConfirm ? 'คนอื่นแก้แล้วต้องดูและยืนยันใหม่' : 'ต้องให้เภสัชกรดูและยืนยันใหม่'}{(!isCounted || mayConfirm) && ' การแก้นี้ไม่ทำให้หยุดขาย'}</Notice>}
       </Form>
     </ConfirmDialog>
   )
