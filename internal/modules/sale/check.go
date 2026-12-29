@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	rulesVersion      = 17   // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
+	rulesVersion      = 18   // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
 	pharmacistCeiling = 1000 // hundredths of a percent, until a shop can set it (docs/design/02-flows-rules.md section 2). An owner has none, and others may give nothing
 )
 

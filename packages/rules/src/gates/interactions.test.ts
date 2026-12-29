@@ -155,3 +155,54 @@ test('SAF-03/S10 the gates without all of their rules still stop every drug', ()
   expect([its, whatStops(bill, facts, []).map((f) => `${f.gate} ${f.because} ${f.by}`)]).toEqual([[], [6, 7, 8].map((gate) => `${gate} not_built nobody`)])
   expect(sold([one, two], [], { answers: nothingAsked }).its).toEqual([])
 })
+test('SAF-03/S16 what documents say of two drugs in the bill comes before what they say of one', () => {
+  const three = [one, two, { has: [3] }]
+  const interactions = dataOf([], { 1: ['ก', 'ข'], 2: ['ค', 'ข', 'ง'], 3: ['ง', 'จ'], 4: ['ก', 'ลับ'] })
+  // What the person takes does not count, or the order would tell of it.
+  expect(sold(three, [], { interactions, ...takes({ ingredientId: 4 }) }).gaps[0]!.notCovered).toEqual(['ข', 'ง', 'ก', 'ค', 'จ'])
+})
+test('SAF-03/S17 less of a pair needs no new approval, and more of it or other words do', () => {
+  type Bill = [lines: Line[], rules: Interaction[], more?: More]
+  const why = (was: Bill, now: Bill) => whyLost(sold(...was).seal, sold(...now).seal, 7)
+  // 11 and 12 have ingredient 1, and nobody checked 12. 13 has it too, for the eye.
+  const [a, draft, eye, b] = [{ has: [1], id: 11 }, { has: [1], id: 12, isConfirmed: false }, { has: [1], id: 13, area: 'eye' }, { has: [2], id: 21 }]
+  const stop = rule(1, 2, 'stop')
+  const taking = takes({ ingredientId: 1 })
+  expect(why([[a, draft, b], [stop]], [[a, b], [stop]]), 'only what was checked is left').toBe(null)
+  expect(why([[a, b], [stop], taking], [[b], [stop], taking]), 'only one of two reasons').toBe(null)
+  const byForm = [stop, rule(1, 2, 'avoid', { code: 'EYE', on: [['eye'], ['systemic']] })]
+  expect(why([[a, eye, b], byForm], [[eye, b], byForm]), 'a weaker rule').toBe(null)
+  const other = [stop, rule(1, 2, 'stop', { code: 'Z', on: [['eye'], ['systemic']] })]
+  expect(why([[a, eye, b], other], [[eye, b], other]), 'another rule as strong').toBe('warning')
+  const [avoid, unchecked] = [rule(1, 2, 'avoid'), rule(1, 2, 'avoid', { isChecked: false })]
+  expect([why([[a, b], [unchecked]], [[a, b], [avoid]]), why([[a, b], [avoid]], [[a, b], [unchecked]])], 'checked since, and not any more').toEqual([null, 'warning'])
+  expect(why([[a, b], [avoid]], [[a, b], [stop]]), 'stronger').toBe('warning')
+  expect(why([[a, b], [rule(1, 2, 'stop', { isChecked: false })]], [[a, b], [stop]]), 'it stops the bill now').toBe('warning')
+  expect(why([[a, b, { has: [3], id: 31 }], [stop]], [[a, b, { has: [3], id: 31 }], [stop, rule(2, 3, 'inform')]]), 'a new pair').toBe('warning')
+  // The other product was only not about it, so what stops the bill now is of the same two drugs and of a product that nobody saw in it.
+  expect(why([[a, eye, b], [stop]], [[a, eye, b], [rule(1, 2, 'stop', { on: [['systemic', 'eye'], ['systemic']] })]]), 'one more product').toBe('warning')
+})
+/** What is said about what the person takes, and how much of all stops the bill. */
+const said = (kind: string | undefined, medicines: unknown, known = 'complete') => {
+  const its = sold([{ has: known === 'complete' ? [2] : [], known, ...(kind && { kind }) }], [], { medicines })
+  return [its.all.filter((f) => f.because !== 'not_built' && /medicine|history/.test(f.because)).map((f) => `${f.because} ${f.by}`), whatStops(its.bill, its.facts, []).filter((f) => f.because !== 'not_built').length]
+}
+test('SAF-03/S18 what somebody takes and nobody can read, or nobody asked, is said once and never stops the bill', () => {
+  for (const unread of [{ is: 'yes', these: 'x' }, { is: 'yes', these: [{ made: 'up' }] }, { is: 'yes', these: [{ ingredientId: 1 }, 7] }, { is: 'made up' }]) {
+    for (const kind of [undefined, 'herbal']) expect(said(kind, unread), JSON.stringify([kind, unread])).toEqual([['history_incomplete null'], 0])
+    expect(said('supplement', unread), JSON.stringify(unread)).toEqual([[`interaction_medicine_${unread.is === 'yes' ? 'unmatched' : 'unknown'} null`], 0])
+  }
+  for (const is of ['not_asked', 'unknown']) {
+    expect([said('herbal', { is }), said('supplement', { is }), said('supplement', { is }, 'unknown'), said('supplement', { is }, 'none')], is).toEqual([[['history_incomplete null'], 0], [['interaction_medicine_unknown null'], 0], [['interaction_medicine_unknown null'], 0], [[], 0]])
+  }
+  expect(said('supplement', { is: 'none' })).toEqual([[], 0])
+})
+const answers = (between: unknown, gaps: unknown = { hasSources: true, notCovered: [] }) => words(sold([one, two], [], { interactions: { between: () => between, gapsOf: () => gaps } }).its)
+test('SAF-03/S18 data that are no list are not the same as nothing found, and the rest is still compared', () => {
+  const stop = rule(1, 2, 'stop')
+  const unread = '8 unknown interaction_unreadable null 01'
+  for (const strange of [undefined, null, {}, 'x', { length: 0 }, [null], [{ ...stop, sides: undefined }], [{ ...stop, sides: [{ ingredientId: 1 }] }]]) expect(answers(strange), JSON.stringify(strange)).toEqual([unread])
+  expect(answers([{}, stop])).toEqual(['7 blocked interaction_stop pharmacist 01 1-2 bill', unread])
+  for (const strange of [null, 'x', { hasSources: true }, { hasSources: true, notCovered: 'x' }]) expect(answers([], strange), JSON.stringify(strange)).toEqual([unread])
+  expect(answers([])).toEqual([])
+})
