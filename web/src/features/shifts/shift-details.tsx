@@ -40,11 +40,11 @@ export function ShiftDetails({ id, rights, mayAcknowledge, onNoRight, onClose, f
           {!data && !error && <p role="status">กำลังโหลด…</p>}
           {code === 'not_found' ? <Notice kind="warn" title="ไม่พบรอบขายนี้">ไม่มีรอบนี้ในสาขานี้</Notice>
             : error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>โหลดรอบขายนี้ไม่ได้</Notice>}
-          <p role="status" className="font-semibold empty:absolute">{came}</p>
           {data && !error && <Whole {...data} />}
           {data?.shift.isPassed && !data.shift.acknowledged && !error && (mayAcknowledge
             ? <Part title="ดูแล้ว ไม่ต้องอยู่ในงานค้าง"><Acknowledge id={id} of={`รอบขายของ ${deviceOf(data.shift)}`} onCame={setCame} onPress={keepFocus} /></Part>
             : <p className="text-md text-muted-foreground">รอให้คนที่จัดการเงินเข้า–ออกได้ดูแล้วกดรับทราบ</p>)}
+          <p role="status" className="font-semibold empty:absolute">{came}</p>
         </div>
         <DialogFooter><Button variant="outline" onClick={onClose}>ปิด</Button></DialogFooter>
       </DialogContent>
@@ -63,8 +63,8 @@ function Whole({ shift, events }: Details) {
         ['สถานะ', stateOf(shift)], ['เงินเริ่มต้น', floatWords(shift)],
         ['เปิดเมื่อ', formatDateTime(shift.openedAt)], ['คนเปิด', `${openerOf(shift)}${note ? ` · ${note}` : ''}`],
         ['ปิดเมื่อ', whenClosed(shift, formatDateTime(shift.closedAt))], ['คนปิด', whenClosed(shift, personOf(shift.closedById, shift.closedByName))],
-        ...(shift.acknowledged ? [['รับทราบ', ackWords(shift.acknowledged)] as [string, string]] : []),
         ['เงินที่นับตอนปิด', atClose(shift, shift.countedSatang)], ['เงินที่นำออกตอนปิด', removedWords(shift)],
+        ...(shift.acknowledged ? [['รับทราบ', ackWords(shift.acknowledged)] as [string, string]] : []),
       ]} />
       {cash && (
         <Part title="ยอดที่คิดได้ตอนนี้">

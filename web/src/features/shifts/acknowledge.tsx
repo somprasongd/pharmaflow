@@ -44,7 +44,7 @@ export function Acknowledge({ id, of, onCame, onPress }: { id: number; of: strin
     setBusy(false)
   }
   return (
-    <div role="group" aria-label={`รับทราบ ${of}`} className="flex max-w-xl flex-col items-start gap-2 text-foreground">
+    <div role="group" aria-label={`รับทราบ ${of}`} className="mt-1 flex max-w-xl flex-col items-start gap-2 text-foreground">
       <TextField label="เหตุผลที่รับทราบ" hint="บอกว่าดูแล้วพบอะไร ไม่เกิน 200 ตัวอักษร แก้ทีหลังไม่ได้ · อย่าใส่ชื่อหรือข้อมูลของลูกค้า" autoComplete="off" maxLength={200} error={wrong} value={reason} onChange={setReason} readOnly={busy || refusal === null} />
       <div role="status" className="empty:hidden">
         {refusal === null ? <Notice quiet kind="unknown" title="ไม่ทราบว่ารับทราบแล้วหรือยัง">ไม่ได้คำตอบจากเซิร์ฟเวอร์ กดรับทราบอีกครั้งได้ ผลไม่ซ้ำ</Notice> : refusal && <Notice quiet kind="block" title="ยังไม่ได้รับทราบ">{refusal}</Notice>}

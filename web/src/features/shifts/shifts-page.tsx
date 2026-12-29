@@ -150,7 +150,7 @@ function Elsewhere({ kept, acknowledge, outside }: { kept: ShiftPage['kept']; /*
               {acknowledge && <Acknowledge id={lastId} of={`${deviceOf(device)}: ${keptWords(why)}`} {...acknowledge} />}
             </li>
           ))}</ul>
-          <p>นับจากทุกวัน ไม่ใช่เฉพาะช่วงที่กำลังดู · ดูที่เครื่องนั้นและแจ้งคนที่ดูแลระบบ {acknowledge ? 'แล้วกดรับทราบ รายการที่มาหลังจากนี้ยังขึ้น' : 'แล้วให้คนที่จัดการเงินเข้า–ออกได้กดรับทราบ'}</p>
+          <p className="mt-3">นับจากทุกวัน ไม่ใช่เฉพาะช่วงที่กำลังดู · ดูที่เครื่องนั้นและแจ้งคนที่ดูแลระบบ {acknowledge ? 'แล้วกดรับทราบ รายการที่มาหลังจากนี้ยังขึ้น' : 'แล้วให้คนที่จัดการเงินเข้า–ออกได้กดรับทราบ'}</p>
         </Notice>
       )}
       {!!outside?.billCount && (
