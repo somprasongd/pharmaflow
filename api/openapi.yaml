@@ -2738,6 +2738,8 @@ components:
         lines: { type: array, items: { $ref: "#/components/schemas/BillReturnLine" }, minItems: 1, maxItems: 1000, description: "A line of the bill may be here more than once, as for two lots or two conditions" }
         payments: { type: array, items: { $ref: "#/components/schemas/BillReturnedPayment" }, maxItems: 10, description: "Together amountSatang. Empty when that is 0. Each is above 0, and its channel up to 100 characters" }
         isVoid: { type: boolean, description: "The whole bill is cancelled: lines has all that is left of it" }
+        series: { type: string, description: "With seq, the place of the return among the bills and shift events of this device, as in sendBill. So its cash goes out of the shift that was open there. Without both of them it is in no shift, and the page of shifts says so" }
+        seq: { type: integer, format: int64, description: "The number in order in series. No other bill, event or return of the device may have it" }
     BillReturnLine:
       type: object
       required: [line, lotId, qty, condition]
@@ -2880,9 +2882,10 @@ components:
         next: { type: string, description: "The page after this one. Not there: this was the last" }
     ShiftOutside:
       type: object
-      description: "Bills of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell. Not there: this person may not see it, or this is not the first page"
+      description: "Bills and returns of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell, or a return has no seq. Not there: this person may not see it, or this is not the first page"
       required: [billCount, unknownCount, cashSatang]
       properties:
+        returns: { $ref: "#/components/schemas/ShiftReturns" }
         billCount: { type: integer, format: int64 }
         unknownCount: { type: integer, format: int64, description: Those that nobody can tell the cash of }
         cashSatang: { type: integer, format: int64, description: Of the others }
@@ -2945,9 +2948,10 @@ components:
       properties:
         billCount: { type: [integer, "null"], format: int64, description: "Null, as billsSatang and netSatang: nobody opened it, so nobody can tell which bills are its own" }
         billsSatang: { type: [integer, "null"], format: int64, description: The cash of its bills without those of which nobody can tell it. unsure counts those }
+        returns: { $ref: "#/components/schemas/ShiftReturns" }
         inSatang: { type: integer, format: int64 }
         outSatang: { type: integer, format: int64 }
-        netSatang: { type: [integer, "null"], format: int64, description: The cash of the bills and what went in and out }
+        netSatang: { type: [integer, "null"], format: int64, description: "The cash of the bills and what went in and out, less the cash of returns" }
         floatSatang: { type: [integer, "null"], format: int64, description: "What was in the drawer at first, also when only a count during the shift told it" }
         isFloatFromCount: { type: boolean, description: "true: somebody counted later, so what was missing before that does not show" }
         expectedSatang: { type: [integer, "null"], format: int64, description: "What should be in the drawer. Null: nobody knows what was in it" }
@@ -2955,6 +2959,22 @@ components:
         shownExpectedSatang: { type: [integer, "null"], format: int64, description: "What the device showed when it was closed, as evidence, and the next" }
         shownCashSatang: { type: [integer, "null"], format: int64, description: As netSatang }
         unsure: { type: array, items: { $ref: "#/components/schemas/ShiftUnsure" }, description: "Why the sums may still change or be wrong. Empty: all of it is here" }
+    ShiftReturns:
+      type: object
+      description: "What customers got back at this device, whichever shift sold the goods. billsSatang and cashSatang do not go down by it. Not there: nothing came back, or billCount is null and nobody can tell"
+      required: [count, paid]
+      properties:
+        count: { type: integer, format: int64 }
+        paid:
+          type: array
+          description: "Each way that money went back once. Empty: there was none to give back. Only cash changes netSatang"
+          items: { $ref: "#/components/schemas/ShiftReturnPaid" }
+    ShiftReturnPaid:
+      type: object
+      required: [method, amountSatang]
+      properties:
+        method: { $ref: "#/components/schemas/BillPayMethod" }
+        amountSatang: { type: integer, format: int64 }
     ShiftUnsure:
       type: object
       required: [why, count]
@@ -2963,9 +2983,9 @@ components:
           type: string
           enum: [missing, unread, clash, series_not_given, cash_unknown, by_time, not_opened, opened_again, closed_again, overlap, before_open, after_close, order_unknown]
           description: >-
-            missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the
-            device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock
-            puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+            missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the
+            device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that
+            only the time of the server does. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
         count: { type: integer, format: int64 }
     ShiftDetails:
       type: object

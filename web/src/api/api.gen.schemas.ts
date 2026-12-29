@@ -823,6 +823,10 @@ export interface BillReturnRequest {
   payments: BillReturnedPayment[];
   /** The whole bill is cancelled: lines has all that is left of it */
   isVoid: boolean;
+  /** With seq, the place of the return among the bills and shift events of this device, as in sendBill. So its cash goes out of the shift that was open there. Without both of them it is in no shift, and the page of shifts says so */
+  series?: string;
+  /** The number in order in series. No other bill, event or return of the device may have it */
+  seq?: number;
 }
 
 export interface BillReturned {
@@ -1006,8 +1010,22 @@ export interface ShiftAck {
   reason?: string;
 }
 
+export interface ShiftReturnPaid {
+  method: BillPayMethod;
+  amountSatang: number;
+}
+
 /**
- * missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+ * What customers got back at this device, whichever shift sold the goods. billsSatang and cashSatang do not go down by it. Not there: nothing came back, or billCount is null and nobody can tell
+ */
+export interface ShiftReturns {
+  count: number;
+  /** Each way that money went back once. Empty: there was none to give back. Only cash changes netSatang */
+  paid: ShiftReturnPaid[];
+}
+
+/**
+ * missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only the time of the server does. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
  */
 export type ShiftUnsureWhy = typeof ShiftUnsureWhy[keyof typeof ShiftUnsureWhy];
 
@@ -1029,7 +1047,7 @@ export const ShiftUnsureWhy = {
 } as const;
 
 export interface ShiftUnsure {
-  /** missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0 */
+  /** missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only the time of the server does. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0 */
   why: ShiftUnsureWhy;
   count: number;
 }
@@ -1048,10 +1066,11 @@ export interface ShiftCash {
      * @nullable
      */
   billsSatang: number | null;
+  returns?: ShiftReturns;
   inSatang: number;
   outSatang: number;
   /**
-     * The cash of the bills and what went in and out
+     * The cash of the bills and what went in and out, less the cash of returns
      * @nullable
      */
   netSatang: number | null;
@@ -1139,9 +1158,10 @@ export interface Shift {
 }
 
 /**
- * Bills of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell. Not there: this person may not see it, or this is not the first page
+ * Bills and returns of these days that are in no shift: none was open, or the clock of the device was wrong and only that could tell, or a return has no seq. Not there: this person may not see it, or this is not the first page
  */
 export interface ShiftOutside {
+  returns?: ShiftReturns;
   billCount: number;
   /** Those that nobody can tell the cash of */
   unknownCount: number;
