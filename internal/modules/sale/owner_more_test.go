@@ -31,14 +31,14 @@ func TestTheOwnerSeesWhoSoldOnPastAGate(t *testing.T) {
 	s.run(t, more)
 	s.isUsedBy(t, 3)
 	drug, pin := sells(3, box()), 0
-	send := func(n int, b Bill, result string, staff int64, gates ...[]int) {
+	send := func(n byte, b Bill, result string, staff int64, gates ...[]int) {
 		for _, its := range gates {
 			pin++
 			of := asSeen(fmt.Sprintf("%02x000000-0000-0000-0000-000000000000", n), b, staff, its...)
 			s.entered(t, pin, staff, june, result, false, body(of))
 			b.Approvals = append(b.Approvals, of.with(pin)...)
 		}
-		s.reasons(t, byte(n), b)
+		s.reasons(t, n, b)
 	}
 	lost := with(drug, func(b *Bill) { b.SoldAt = "x" })
 	send(1, drug, "right", 4, []int{ofControlled, ofAllergy})
