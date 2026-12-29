@@ -157,6 +157,11 @@ export interface ProductInSet {
      * @nullable
      */
   dosageForm: string | null;
+  /**
+     * As in ProductDetails. What a device kept before this field was there is of use without it
+     * @nullable
+     */
+  bottleMl: number | null;
   cannotSellBecause: CannotSell[];
   /**
      * Always null for now
@@ -2431,6 +2436,11 @@ export interface ProductDetails {
      * @nullable
      */
   dosageForm: string | null;
+  /**
+     * How many millilitres are in one bottle, 1 to 5000. Null: not known, and then no device can count a liquid of which the law limits the quantity
+     * @nullable
+     */
+  bottleMl: number | null;
   /**
      * oral, oromucosal, topical, eye, ear, nasal, inhaled, vaginal, rectal, injection or other
      * @nullable

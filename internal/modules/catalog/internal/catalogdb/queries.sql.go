@@ -111,12 +111,12 @@ func (q *Queries) AddPrice(ctx context.Context, arg AddPriceParams) error {
 }
 
 const addProduct = `-- name: AddProduct :one
-insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, class_by_registration, class_by_label, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, route, is_kit,
+insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, class_by_registration, class_by_label, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, bottle_ml, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
 values ($1, $2, $3, $4::text, case when $4::text is not null then $5::bigint end, case when $4::text is not null then now() end,
   $6, $7, $8, $9, $10, case when $11::boolean then $5::bigint end, case when $11::boolean then now() end,
-  $12, $13, $14, $15, $16, $17, $18,
-  $19, $20, $21, $22, $5::bigint, $5::bigint)
+  $12, $13, $14, $15, $16, $17, $18, $19,
+  $20, $21, $22, $23, $5::bigint, $5::bigint)
 on conflict (organization_id, item_id) do nothing returning id
 `
 
@@ -137,6 +137,7 @@ type AddProductParams struct {
 	GenericName         *string
 	StrengthText        *string
 	DosageForm          *string
+	BottleMl            *int32
 	Route               *string
 	IsKit               bool
 	HasIngredient       *bool
@@ -164,6 +165,7 @@ func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, 
 		arg.GenericName,
 		arg.StrengthText,
 		arg.DosageForm,
+		arg.BottleMl,
 		arg.Route,
 		arg.IsKit,
 		arg.HasIngredient,
@@ -812,7 +814,7 @@ func (q *Queries) ListDrugsForDevice(ctx context.Context, shop int64) ([]ListDru
 }
 
 const listForDevice = `-- name: ListForDevice :many
-select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
+select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold,
   array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it
 from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint order by p.id
@@ -825,6 +827,7 @@ type ListForDeviceRow struct {
 	GenericName     *string
 	StrengthText    *string
 	DosageForm      *string
+	BottleMl        *int32
 	Kind            *string
 	LegalClass      *string
 	NeedsPharmacist bool
@@ -853,6 +856,7 @@ func (q *Queries) ListForDevice(ctx context.Context, shop int64) ([]ListForDevic
 			&i.GenericName,
 			&i.StrengthText,
 			&i.DosageForm,
+			&i.BottleMl,
 			&i.Kind,
 			&i.LegalClass,
 			&i.NeedsPharmacist,
@@ -1655,7 +1659,7 @@ func (q *Queries) ReadPicture(ctx context.Context, id int64) (ReadPictureRow, er
 }
 
 const readProduct = `-- name: ReadProduct :one
-select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.route, p.is_kit,
+select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
@@ -1684,6 +1688,7 @@ type ReadProductRow struct {
 	GenericName         *string
 	StrengthText        *string
 	DosageForm          *string
+	BottleMl            *int32
 	Route               *string
 	IsKit               bool
 	HasIngredient       *bool
@@ -1722,6 +1727,7 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 		&i.GenericName,
 		&i.StrengthText,
 		&i.DosageForm,
+		&i.BottleMl,
 		&i.Route,
 		&i.IsKit,
 		&i.HasIngredient,
@@ -1933,12 +1939,12 @@ update catalog.product p set
   checked_by = case when $7::boolean then $2::bigint when not $8::boolean then p.checked_by end,
   checked_at = case when $7::boolean then now() when not $8::boolean then p.checked_at end,
   trade_name = $9, name_th = $10, generic_name = $11, strength_text = $12,
-  dosage_form = $13, route = $14, is_kit = $15, has_ingredient = $16,
-  ingredients_complete = $17, manufacturer = $18, registration_no = $19,
-  picture_to_check = p.picture_to_check or $20::boolean and p.picture_file_id is not null,
-  named_version = case when $20::boolean then p.version + 1 else p.named_version end,
+  dosage_form = $13, bottle_ml = $14, route = $15, is_kit = $16, has_ingredient = $17,
+  ingredients_complete = $18, manufacturer = $19, registration_no = $20,
+  picture_to_check = p.picture_to_check or $21::boolean and p.picture_file_id is not null,
+  named_version = case when $21::boolean then p.version + 1 else p.named_version end,
   version = p.version + 1, updated_at = now(), updated_by = $2::bigint
-where p.id = $21
+where p.id = $22
 `
 
 type SaveProductParams struct {
@@ -1955,6 +1961,7 @@ type SaveProductParams struct {
 	GenericName         *string
 	StrengthText        *string
 	DosageForm          *string
+	BottleMl            *int32
 	Route               *string
 	IsKit               bool
 	HasIngredient       *bool
@@ -1982,6 +1989,7 @@ func (q *Queries) SaveProduct(ctx context.Context, arg SaveProductParams) error 
 		arg.GenericName,
 		arg.StrengthText,
 		arg.DosageForm,
+		arg.BottleMl,
 		arg.Route,
 		arg.IsKit,
 		arg.HasIngredient,

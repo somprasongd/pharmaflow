@@ -28,7 +28,7 @@ const inShop = (rest: Partial<ProductInShop> = {}): ProductInShop => ({ version:
 function made(id: number, rest: Partial<Product> = {}, details: Partial<ProductDetails> = {}): Product {
   return {
     id, version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: inShop(), ...rest,
-    details: { kind: 'drug', legalClass: 'dangerous', tradeName: `Sommut ${id}`, nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด', ...details },
+    details: { kind: 'drug', legalClass: 'dangerous', tradeName: `Sommut ${id}`, nameTh: null, genericName: null, strengthText: null, dosageForm: null, bottleMl: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด', ...details },
   }
 }
 const rowOf = ({ id, details: { tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit }, shop, canSell, cannotSellBecause, checkedAt }: Product) =>

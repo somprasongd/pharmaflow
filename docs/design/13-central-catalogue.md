@@ -48,7 +48,7 @@ item ─ item_revision ─ item_ingredient ─┐    product ─ product_ingredi
 |---|---|
 | ชื่อ | trade_name, name_th, generic_name, brand, model, category_id, group_id |
 | ยา | strength_text, dosage_form, route (กิน ทา ตา หู จมูก ฯลฯ), is_kit (ยาชุด), has_ingredient, ingredients_complete |
-| ขนาด | content_amount + unit (ปริมาณใน**หนึ่งขวด** เช่น 60 mL), tablets_per_base, bottles_per_base (หน่วยฐานหนึ่งหน่วยมีกี่ขวด) · ปริมาณต่อหน่วยฐาน = bottles_per_base × content_amount ใช้กับเพดานตามกฎหมาย, size_text (5 × 5 ซม., ไซซ์ M), color_text |
+| ขนาด | content_amount + unit (ปริมาณใน**หนึ่งขวด** เช่น 60 mL), tablets_per_base, bottles_per_base (หน่วยฐานหนึ่งหน่วยมีกี่ขวด) · ปริมาณต่อหน่วยฐาน = bottles_per_base × content_amount ใช้กับเพดานตามกฎหมาย · **รายการกลางยังไม่มีช่องเหล่านี้** สินค้าของร้านมี bottle_ml แล้ว (migration 00089) คัดลอกมาจึงเป็นไม่ทราบ, size_text (5 × 5 ซม., ไซซ์ M), color_text |
 | ที่มาและทะเบียน | manufacturer, importer, country, registration_kind (ยา/สมุนไพร/เครื่องมือแพทย์/อาหาร/เครื่องสำอาง/วัตถุอันตราย), registration_no, source |
 | ข้อความข้างกล่อง | pack_use_text, pack_caution_text ไว้อ่านบนจอ **ใช้กับยาและสมุนไพรไม่ได้** ต้องไปทางฉลากและคำเตือน |
 | การเก็บและติดตาม | storage (อุณหภูมิห้อง/ที่เย็น/ตู้เย็น/แช่แข็ง), has_expiry, has_serial, warranty_months |
