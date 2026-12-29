@@ -1,5 +1,5 @@
-import type { Shift, ShiftEvent, ShiftUnsure } from '@/api/api.gen.schemas'
-import { isReady } from '@/ui/dates'
+import type { Shift, ShiftAck, ShiftEvent, ShiftUnsure } from '@/api/api.gen.schemas'
+import { formatDateTime, isReady } from '@/ui/dates'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 
@@ -14,11 +14,12 @@ export const deviceOf = ({ deviceName, deviceCode }: Pick<Shift, 'deviceName' | 
 type Words = [what: string, next: string]
 const askThem = 'ถามคนที่ใช้เครื่องนั้นตามเวลาที่บันทึก'
 const tellHelp = 'แจ้งคนที่ดูแลระบบ'
+const waitForIt = 'ต่อเน็ตให้เครื่องนั้นแล้วรอให้ส่งครบ ถ้าเครื่องถูกเพิกถอนแล้ว จะไม่มีมาเพิ่ม'
 const compare = 'เปิดดูทุกเหตุการณ์ของรอบ แล้วถามคนที่ใช้เครื่องนั้น'
 
 /** Why somebody has to look at a shift or at one thing that happened in it. */
 const looks: Record<string, Words> = {
-  not_opened: ['เซิร์ฟเวอร์ยังไม่ได้รับรายการเปิดรอบ', 'ต่อเน็ตให้เครื่องนั้นแล้วรอให้ส่งครบ'],
+  not_opened: ['เซิร์ฟเวอร์ยังไม่ได้รับรายการเปิดรอบ', waitForIt],
   opened_again: ['รอบนี้ถูกเปิดมากกว่าหนึ่งครั้ง', compare],
   closed_again: ['รอบนี้ถูกปิดมากกว่าหนึ่งครั้ง อาจมีเงินที่นับอีกยอด', compare],
   overlap: ['เครื่องเปิดรอบใหม่ทั้งที่รอบก่อนยังไม่ปิด', 'ดูรอบก่อนและรอบถัดไปของเครื่องนี้คู่กัน'],
@@ -37,7 +38,7 @@ const looks: Record<string, Words> = {
 }
 /** Why the sums may still change. The others are those of looks, without a count. */
 const unsure: Record<string, (n: number) => Words> = {
-  missing: (n) => [`รายการจากเครื่องยังมาไม่ครบ ขาด ${count(n)} รายการ อาจเป็นบิลที่ยังไม่ส่ง`, 'ต่อเน็ตให้เครื่องนั้นแล้วรอให้ส่งครบ'],
+  missing: (n) => [`รายการจากเครื่องยังมาไม่ครบ ขาด ${count(n)} รายการ อาจเป็นบิลที่ยังไม่ส่ง`, waitForIt],
   unread: (n) => [`มาถึงแล้ว ${count(n)} รายการ แต่อ่านไม่ได้ ซ้ำแต่เนื้อหาไม่ตรงกัน หรือเงินที่รับไม่ตรงกับยอดบิล`, `ดูคิวตรวจบิล ถ้าไม่มีในนั้นให้${tellHelp}`],
   clash: (n) => [`เครื่องใช้ลำดับเดียวกันกับหลายรายการ ${count(n)} ลำดับ`, tellHelp],
   series_not_given: (n) => [`${count(n)} รายการใช้ชุดเลขที่เซิร์ฟเวอร์ไม่เคยให้เครื่องนี้ อาจเป็นเพราะกู้คืนข้อมูล`, tellHelp],
@@ -73,6 +74,8 @@ export const floatWords = ({ floatSatang, openedAt, cash }: Shift) =>
 
 /** One that the device left behind may have been closed there, and the server only did not hear of it. */
 export const stateOf = ({ isClosed, isPassed }: Shift) => (isClosed ? 'ปิดแล้ว' : isPassed ? 'ไม่ได้รับรายการปิด และปิดไม่ได้แล้ว' : 'เปิดอยู่')
+/** The reason is not there for who may not see it, and nobody hears of it. */
+export const ackWords = ({ at, byId, byName, reason }: ShiftAck) => `${formatDateTime(at)} โดย ${personOf(byId, byName)}${reason === undefined ? '' : ` · เหตุผล: ${called(reason)}`}`
 /** What was only known when somebody closed it. An open one is not unknown. */
 export const whenClosed = ({ isClosed, isPassed }: Shift, words: string) => (isClosed || isPassed ? words : 'ยังไม่ปิด')
 export const atClose = (shift: Shift, n: number | null) => whenClosed(shift, satang(n))

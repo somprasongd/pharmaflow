@@ -24,8 +24,8 @@ type Source struct {
 	// Count is how many there are now in the shop of the transaction. Nothing is kept about the work, so it is gone when
 	// what causes it is.
 	Count func(ctx context.Context, r db.Reader) (int64, error)
-	// List is in place of Count, of a kind whose work is told one by one: the first of them, and how many there are.
-	List func(ctx context.Context, r db.Reader) ([]Item, int64, error)
+	// List is in place of Count, of a kind whose work is told one by one: the first of them, how many there are, and what more the address of the page needs to show them.
+	List func(ctx context.Context, r db.Reader) (items []Item, n int64, more string, err error)
 }
 
 // Item is one piece of work. Since nil: nobody knows.
@@ -48,12 +48,13 @@ func (s *Service) pending(ctx context.Context, who org.Caller) []reportapi.Pendi
 			continue
 		}
 		work := reportapi.PendingWork{Kind: one.Kind, Title: one.Title, IsUrgent: one.Urgent, OpenAt: one.OpenAt}
-		if items, n, err := s.ask(inTime, who.Actor, one); err != nil {
+		if items, n, more, err := s.ask(inTime, who.Actor, one); err != nil {
 			log.Error(ctx, "pending work could not be counted, and is shown as not known", log.Job(one.Kind), log.Err(err))
 		} else if n == 0 {
 			continue
 		} else {
 			work.Count = &n
+			work.OpenAt += more
 			if one.List != nil {
 				work.Items = &[]reportapi.PendingItem{}
 			}
@@ -66,16 +67,16 @@ func (s *Service) pending(ctx context.Context, who org.Caller) []reportapi.Pendi
 	return out
 }
 
-func (s *Service) ask(ctx context.Context, who db.Actor, one Source) (items []Item, n int64, err error) {
+func (s *Service) ask(ctx context.Context, who db.Actor, one Source) (items []Item, n int64, more string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		if one.List != nil {
-			items, n, err = one.List(ctx, r)
+			items, n, more, err = one.List(ctx, r)
 		} else {
 			n, err = one.Count(ctx, r)
 		}
 		return err
 	})
-	return items, n, err
+	return items, n, more, err
 }

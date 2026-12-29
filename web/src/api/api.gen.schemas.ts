@@ -727,6 +727,18 @@ export interface BillQueueClose {
 }
 
 /**
+ * Who looked at a shift while it had isPassed, also when a closing came later. Not there: nobody did
+ */
+export interface ShiftAck {
+  at: string;
+  byId: number;
+  /** @nullable */
+  byName: string | null;
+  /** Not there: this person may not see it (view-expected-cash), as it may tell of the cash */
+  reason?: string;
+}
+
+/**
  * missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
  */
 export type ShiftUnsureWhy = typeof ShiftUnsureWhy[keyof typeof ShiftUnsureWhy];
@@ -823,6 +835,7 @@ export interface Shift {
   isClosed: boolean;
   /** No closing came and nobody can close it any more: the device opened another one after it, or was revoked. It may have been closed there */
   isPassed: boolean;
+  acknowledged?: ShiftAck;
   /** @nullable */
   openedAt: string | null;
   /** @nullable */
@@ -868,6 +881,9 @@ export interface ShiftOutside {
   cashSatang: number;
 }
 
+/**
+ * Without what somebody acknowledged
+ */
 export interface ShiftKept {
   deviceId: number;
   deviceName: string;
@@ -876,6 +892,8 @@ export interface ShiftKept {
   why: string;
   count: number;
   lastAt: string;
+  /** For acknowledgeShift */
+  lastId: number;
 }
 
 export interface ShiftPage {
@@ -3870,6 +3888,11 @@ export type ListShiftsParams = {
    * @maxLength 60
    */
   page?: string;
+};
+
+export type AcknowledgeShiftBody = {
+  /** One line of up to 200 characters */
+  reason: string;
 };
 
 export type GetDrugSetParams = {

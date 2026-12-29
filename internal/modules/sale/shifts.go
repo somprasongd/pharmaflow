@@ -105,7 +105,7 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, seesCash bool, now t
 		kept, err := q.KeptOfShifts(ctx, saledb.KeptOfShiftsParams{Shop: who.Shop, Device: p.DeviceId})
 		for _, k := range kept {
 			at := devices[k.DeviceID]
-			out.Kept = append(out.Kept, saleapi.ShiftKept{DeviceId: k.DeviceID, DeviceName: at.Name, DeviceCode: at.Code, Why: k.Why, Count: k.N, LastAt: k.Last.Time})
+			out.Kept = append(out.Kept, saleapi.ShiftKept{DeviceId: k.DeviceID, DeviceName: at.Name, DeviceCode: at.Code, Why: k.Why, Count: k.N, LastAt: k.Last.Time, LastId: k.LastID})
 		}
 		return err
 	})
@@ -186,6 +186,12 @@ func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, d
 		one := &all[i].out
 		at := devices[row.DeviceID]
 		one.Id, one.DeviceId, one.DeviceName, one.DeviceCode, one.BeganAt, one.IsPassed = row.ID, row.DeviceID, at.Name, at.Code, when(row.ByClock), row.IsPassed
+		if row.AckBy != nil {
+			one.Acknowledged = &saleapi.ShiftAck{At: row.AckAt.Time, ById: *row.AckBy}
+			if names[row.AckBy] = &one.Acknowledged.ByName; seesCash {
+				one.Acknowledged.Reason = row.AckReason
+			}
+		}
 		names[one.OpenedById], names[one.ClosedById] = &one.OpenedByName, &one.ClosedByName
 	}
 	if seesCash {
@@ -250,12 +256,14 @@ func isAfter(e, other *saledb.EventsOfShiftsRow) bool {
 
 // isPassed reports whether the device opened another shift after e opened this one and before end closed it. Nil: nothing did.
 func isPassed(e, end *saledb.EventsOfShiftsRow) bool {
-	isElsewhere := e.NextAt.InfinityModifier == pgtype.Finite // in another series, where only the clock tells
+	isGiven, isElsewhere := len(e.NextGiven) > 0, e.NextAt.InfinityModifier == pgtype.Finite // in another series: a later one of the server, or where only the clock tells
 	switch {
 	case end == nil:
-		return e.NextSeq > 0 || isElsewhere
+		return e.NextSeq > 0 || isGiven || isElsewhere
 	case end.Series == e.Series:
 		return e.NextSeq > 0 && e.NextSeq < end.Seq
+	case isGiven && end.SeriesN > 0 && slices.Compare(e.NextGiven, []int64{end.SeriesN, end.Seq}) < 0:
+		return true
 	}
 	return e.NextSeq > 0 || isElsewhere && end.HappenedAt.Valid && e.NextAt.Time.Before(end.HappenedAt.Time)
 }
