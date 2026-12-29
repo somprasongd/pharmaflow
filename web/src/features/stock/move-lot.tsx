@@ -9,6 +9,8 @@ import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
+import { useMoves } from './lot-moves'
+import { movedBy, movedWhat } from './lot-words'
 
 export type Way = keyof typeof ways
 const ways = {
@@ -41,6 +43,8 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
   const [wrong, setWrong] = useState<{ qty?: string; reason?: string }>({})
   const [refused, setRefused] = useState<string>()
   const [isUnsure, setIsUnsure] = useState(false)
+  // Whoever saw no answer may have closed this, or the screen was locked: then only the last move tells that it was done.
+  const { older: { error, isFetching, refetch }, moves: [last] } = useMoves(lot.id, undefined, true)
   const body = useRef<HTMLDivElement>(null)
   // What is to be read stands above the button, and comes into view also when it changes while the dialog is open.
   const toRead = useRef<HTMLDivElement>(null)
@@ -69,8 +73,11 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
     const { isDone, isUnsure: isLost, problem } = resultOf(answer)
     if (!isLost) void showNew(client)
     if (isDone) return onClose(`${name}แล้ว ${n(count)}: ${its}`)
-    if (isLost) setIsUnsure(true)
-    if (isLost) return setRefused(undefined)
+    if (isLost) {
+      setIsUnsure(true)
+      void refetch()
+      return setRefused(undefined)
+    }
     if (isSure(problem.code)) setIsUnsure(false)
     if (problem.code === 'request_reused') sent.current = undefined
     const now = (answer?.data as Partial<LotMoveConflict> | undefined)?.available
@@ -89,6 +96,7 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
   return (
     <ConfirmDialog title={`${name}: ${its}`} description={about} confirm={isUnsure ? 'ส่งอีกครั้ง' : count ? `${name} ${n(count)}` : name} onConfirm={send} onCancel={close}>
       <div ref={body} className="flex flex-col gap-4">
+        <p role="status" className="text-sm wrap-anywhere">{isFetching ? 'กำลังดูการย้ายล่าสุดของ Lot นี้…' : error ? 'ไม่ทราบว่ามีใครเพิ่งย้าย Lot นี้หรือไม่ ดูการย้ายล่าสุดไม่ได้' : last ? `ย้ายล่าสุด: ${movedWhat(last, lot.baseUnit)} · ${movedBy(last)}` : 'Lot นี้ยังไม่เคยย้ายเข้าหรือออกจากที่กักและรอทำลาย'}</p>
         <TextField label={`จำนวน (${lot.baseUnit})`} hint={`ตอนนี้มี ${n(left)}`} autoFocus autoComplete="off" inputMode="numeric" value={qty} error={wrong.qty} readOnly={isUnsure} onChange={(next) => { setQty(next); setWrong({ ...wrong, qty: undefined }) }} />
         <div className="flex flex-col gap-2">
           {way === 'hold' && <div role="group" aria-label="เลือกเหตุผล" className="flex flex-wrap gap-2">

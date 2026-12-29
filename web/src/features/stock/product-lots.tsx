@@ -1,0 +1,77 @@
+import { useQuery } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
+import type { ProductLot, ProductToSell } from '@/api/api.gen.schemas'
+import { listProductsToReceive } from '@/api/catalog'
+import { getListLotsQueryKey, listLots } from '@/api/stock'
+import { inTime, loaded } from '@/ui/answers'
+import { Button } from '@/ui/button'
+import { formatDate } from '@/ui/dates'
+import { Empty } from '@/ui/empty'
+import { Notice, StatusBadge } from '@/ui/notice'
+import { productName, UNKNOWN } from '@/ui/unknown'
+import { useFocusKept } from '@/ui/use-focus-kept'
+import { Moves } from './lot-moves'
+import { quantities } from './lot-words'
+import { MoveLot } from './move-lot'
+
+type Named = Pick<ProductToSell, 'tradeName' | 'strengthText' | 'baseUnit'>
+/** Whoever picks a product puts it here, as not everybody may ask for its name by its number. */
+export const nameKey = (id: number) => ['product of lots', id]
+const asked = { retry: false, networkMode: 'always', refetchOnWindowFocus: false } as const
+
+async function nameOf(id: number, signal: AbortSignal): Promise<Named | null> {
+  const { products: [one] } = await loaded(listProductsToReceive({ ids: `${id}` }, { signal }))
+  return one ? { ...one, baseUnit: one.units[0]?.baseUnit ?? 'หน่วยฐาน' } : null
+}
+
+type ProductLotsProps = { id: number; /** Receives goods, so may ask for the name. */ mayAsk: boolean; /** Who is here, when they may adjust the stock. */ holder?: number; onBill?: (id: number) => void; onBack: () => void }
+
+/** Every lot of a product with something left in this shop, however long it may still be used (test/scenarios/STK-05.md, from S29 on). */
+export function ProductLots({ id, mayAsk, holder, onBill, onBack }: ProductLotsProps) {
+  const said = useRef<HTMLParagraphElement>(null)
+  const keepFocus = useFocusKept(said)
+  const [open, setOpen] = useState<ProductLot>()
+  const [saved, setSaved] = useState<string>()
+  const named = useQuery({ queryKey: nameKey(id), queryFn: ({ signal }) => nameOf(id, AbortSignal.any([signal, inTime()])), enabled: mayAsk, staleTime: Infinity, gcTime: Infinity, ...asked })
+  const { data, error, isFetching, refetch } = useQuery({ queryKey: getListLotsQueryKey(id), queryFn: ({ signal }) => loaded(listLots(id, { signal: AbortSignal.any([signal, inTime()]) })), ...asked })
+  const product: Named = named.data ?? { tradeName: `สินค้าเลข ${id}`, strengthText: null, baseUnit: 'หน่วยฐาน' }
+  const lots = data?.lots
+  const now = open && (lots?.find((lot) => lot.id === open.id) ?? open)
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="min-w-0 text-xl font-semibold wrap-anywhere">{named.data ? productName(product) : product.tradeName}</h2>
+        <Button variant="outline" onClick={onBack}>ดูตามวันหมดอายุ</Button>
+      </div>
+      <p className="text-md text-muted-foreground">แสดงเฉพาะ Lot ที่ยังมีของในสาขานี้ รวมที่กักและรอทำลาย · โปรแกรมไม่จ่าย Lot ที่หมดอายุแล้ว</p>
+      {!named.data && !named.isFetching && <Notice kind="unknown" title="โหลดชื่อสินค้านี้ไม่ได้">ค้นสินค้าอีกครั้งที่ช่องด้านบน จึงจะเห็นชื่อและหน่วย</Notice>}
+      <p role="status" className="font-semibold wrap-anywhere empty:absolute">{saved}</p>
+      <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">{lots ? `${lots.length} Lot` : !error && 'กำลังโหลด…'}</p>
+      {lots?.length === 0 && !error && <Empty>ไม่มี Lot ที่ยังมีของในสาขานี้</Empty>}
+      {!!lots?.length && <ul className="flex flex-col gap-3">{lots.map((lot) => <LotCard key={lot.id} lot={lot} product={product} mayMove={holder !== undefined} onBill={onBill} onHold={() => { keepFocus(); setSaved(undefined); setOpen(lot) }} />)}</ul>}
+      {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch(); if (mayAsk && !named.data) void named.refetch() }}>ลองใหม่</Button>}>{lots ? 'ที่เห็นอาจไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามี Lot ใดบ้าง'}</Notice>}
+      {now && holder !== undefined && <MoveLot lot={{ ...product, ...now }} way="hold" available={now.sellable} staffId={holder} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
+    </>
+  )
+}
+
+function LotCard({ lot, product, mayMove, onBill, onHold }: { lot: ProductLot; product: Named; mayMove: boolean; onBill?: (id: number) => void; onHold: () => void }) {
+  const [isOpen, setIsOpen] = useState(false)
+  const { baseUnit } = product
+  const its = `${product.tradeName} ${lot.lotNo ?? UNKNOWN}`
+  return (
+    <li className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-col gap-1 wrap-anywhere">
+        <h3 className="flex flex-wrap items-center gap-2 font-semibold">Lot {lot.lotNo ?? UNKNOWN} · หมดอายุ {formatDate(lot.expiresOn)}{lot.isExpired && <StatusBadge kind="block">หมดอายุแล้ว</StatusBadge>}</h3>
+        <p className="tabular-nums">{quantities({ ...lot, baseUnit }).join(' · ')}</p>
+      </div>
+      {mayMove && (
+        <div className="flex flex-wrap items-center gap-2">
+          {lot.sellable > 0 ? <Button variant="outline" aria-label={`กัก ${its}`} onClick={onHold}>กัก</Button> : <span className="text-muted-foreground">ไม่เหลือให้กัก</span>}
+          <Button variant="outline" aria-expanded={isOpen} aria-label={`ประวัติการย้าย ${its}`} onClick={() => setIsOpen(!isOpen)}>ประวัติการย้าย</Button>
+        </div>
+      )}
+      {mayMove && isOpen && <Moves lot={{ ...lot, baseUnit }} onBill={onBill} />}
+    </li>
+  )
+}

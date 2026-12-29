@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { BarcodeFound, ProductToSell, SupplierInList, TaxMode } from '@/api/api.gen.schemas'
-import { findBarcode, listProducts } from '@/api/catalog'
+import { findBarcode } from '@/api/catalog'
 import { discardGoodsReceipt, getListSuppliersQueryKey, listSuppliers } from '@/api/purchase'
 import { inTime, isLikeBarcode, loaded, resultOf } from '@/ui/answers'
 import { Button } from '@/ui/button'
@@ -19,9 +19,10 @@ import { Checks, isOpen, Warnings } from './receipt-checks'
 import { ConfirmReceipt } from './receipt-confirm'
 import { codeHint, detailsOf, differences, hasVAT, headNames, lineOf, neededIn, sumOf, taxModes, typedIn, wantsTax, type LineDraft, type ReceiptDraft } from './receipt-draft'
 import { Line } from './receipt-lines'
+import { findProducts, productWords } from './product-search'
 import { NewPrices } from './receipt-prices'
 import { useProducts, useSupplier } from './receipt-view'
-import { most, SearchPick, type Found } from './search-pick'
+import { SearchPick } from './search-pick'
 import { AddSupplier } from './supplier-forms'
 import { creditOf } from './supplier-words'
 import { gotLine, hadLine, notSold, picked, useAdding, whoAdds, type Adder, type Made } from './use-adding'
@@ -30,16 +31,6 @@ import { InPlaceOf } from './void-receipt'
 
 /** How many places have something unusual that nobody accepted. */
 const openIn = ({ draft, checks, seen }: View) => [...draft.lines.map(({ key }) => checks.get(key)), seen.checks.bill].filter(isOpen).length
-
-/** Also what only waits to be sold here, so that nobody adds it again. It has room in the list next to many that are sold here. */
-async function findProducts(q: string, signal: AbortSignal): Promise<Found<ProductToSell>> {
-  const [here, waiting] = await Promise.allSettled([loaded(listProducts({ q }, { signal })), loaded(listProducts({ q, status: 'not_in_shop' }, { signal }))])
-  if (here.status === 'rejected' && waiting.status === 'rejected') throw here.reason
-  const [sold, others] = [here, waiting].map((each) => (each.status === 'fulfilled' ? each.value.products : [])) as [ProductToSell[], ProductToSell[]]
-  const room = most - Math.min(others.length, most / 2)
-  const lacks = here.status === 'rejected' ? 'ค้นตัวที่สาขานี้ขายอยู่ไม่ได้' : waiting.status === 'rejected' ? 'ค้นตัวที่สาขานี้ยังไม่ได้เปิดขายไม่ได้' : undefined
-  return { items: [...sold.slice(0, room), ...others, ...sold.slice(room)], lacks }
-}
 
 export type EditorProps = {
   /** May add products, and says that this shop sells one. */
@@ -205,7 +196,7 @@ export function ReceiptEditor({ work, mayAdd, adder, photo, maySetPrices, onBack
         </section>
         <SearchPick key={searches} label="ยิง Barcode หรือค้นสินค้าที่มีในร้าน" name="products" place={search} keyOf={({ id }: ProductToSell) => id}
           ask={findProducts}
-          textOf={(one) => [productName(one), one.nameTh, one.genericName, one.cannotSellBecause.includes('not_in_shop') && 'สาขานี้ยังไม่ได้เปิดขาย'].filter(Boolean).join(' · ')}
+          textOf={productWords}
           onPick={(one) => (one.cannotSellBecause.includes('not_in_shop') ? work.say({ code: picked(one.id), name: productName(one), ...notSold(one) }) : (add(lineOf(one.id, null), false), gotLine(work, one.id), work.boxSeen(picked(one.id))))}
           onEnter={(typed) => { if (!isLikeBarcode(typed) || isOver) return false; scan(typed.replace(/\s/g, '')); return true }}
           renderAfter={(q, { isNone, isCut, isCode }) => (isLikeBarcode(q) ? isNone && <p className="text-sm">กด Enter ในช่องนี้เพื่อหาเลขนี้อีกครั้ง</p>
