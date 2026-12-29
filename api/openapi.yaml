@@ -1950,7 +1950,7 @@ paths:
       operationId: getBillReturns
       x-permission: person
       summary: What came back of one bill, and what still can
-      description: "For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet"
+      description: "For who may read the bill with getBill, and 404 as there. No costs."
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -1959,6 +1959,38 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BillReturns" }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [sale]
+      operationId: returnGoods
+      x-permission: refund
+      summary: Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
+      description: >-
+        All of it or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 404 as for getBill. 403 needs_pharmacist: something in it is sellable and a drug, or may be one.
+        Only a pharmacist of the shop with a licence number may record that. 422 names the fields, such as lines.0.lotId when the line was sold from more than one lot and nobody said which one came back
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each return }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillReturnRequest" }
+      responses:
+        "200":
+          description: It is recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillReturned" }
+        "409":
+          description: >-
+            Nothing was saved. amount_changed: amountSatang is not what the server makes of it, and the answer has the right one. returned_too_many: more than was sold from the lot and did not come back yet. goods_not_received: the line was
+            sold before the goods were received, so receive them first. lot_expired: the day of the lot is over, so it cannot be sellable. line_not_in_stock: the line never took anything from the stock, or not all when isVoid. bill_not_whole: isVoid, and something is left. bill_amount_unknown: the bill does not say every quantity and amount. bill_amount_wrong: its amounts do
+            not add up. request_reused: the key is of another request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillReturnConflict" }
         default:
           $ref: "#/components/responses/Problem"
   /api/bill-queue:
@@ -2650,7 +2682,7 @@ components:
         line: { type: integer, format: int32 }
         lotId: { type: integer, format: int64 }
         qty: { type: integer, format: int32 }
-        condition: { type: string, enum: [sellable, unchecked, unsellable], x-enum-varnames: [ReturnedSellable, ReturnedUnchecked, ReturnedUnsellable], description: "sellable went back to its lot. The others are kept apart from what can be sold" }
+        condition: { $ref: "#/components/schemas/BillReturnedLineCondition" }
         amountSatang: { type: integer, format: int64, description: Its part of netSatang }
     BillReturnedPayment:
       type: object
@@ -2659,6 +2691,44 @@ components:
         method: { $ref: "#/components/schemas/BillPayMethod" }
         channel: { type: [string, "null"], description: What the shop called it }
         amountSatang: { type: integer, format: int64 }
+    BillReturnRequest:
+      type: object
+      required: [reason, amountSatang, isVoid, lines, payments]
+      properties:
+        reason: { type: string, description: "Up to 200 characters. It may say something about health, so no answer has it" }
+        amountSatang: { type: integer, format: int64, description: What the screen showed that the customer gets }
+        lines: { type: array, items: { $ref: "#/components/schemas/BillReturnLine" }, minItems: 1, maxItems: 1000, description: "A line of the bill may be here more than once, as for two lots or two conditions" }
+        payments: { type: array, items: { $ref: "#/components/schemas/BillReturnedPayment" }, maxItems: 10, description: "Together amountSatang. Empty when that is 0. Each is above 0, and its channel up to 100 characters" }
+        isVoid: { type: boolean, description: "The whole bill is cancelled: lines has all that is left of it" }
+    BillReturnLine:
+      type: object
+      required: [line, lotId, qty, condition]
+      properties:
+        line: { type: integer, format: int32, description: That of BillLine }
+        lotId: { type: [integer, "null"], format: int64, description: "The lot that came back. Null only when all of the line was sold from one" }
+        qty: { type: integer, format: int32, description: In the base unit }
+        condition: { $ref: "#/components/schemas/BillReturnedLineCondition" }
+    BillReturned:
+      type: object
+      required: [returnId, no, amountSatang, at]
+      properties:
+        returnId: { type: integer, format: int64 }
+        no: { type: string, description: "Such as RF-RX-2569-12-A-000001-1" }
+        amountSatang: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+    BillReturnConflict:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: As in Problem }
+        message: { type: string, description: Thai text for the user }
+        line: { type: integer, format: int32, description: "The line of the bill that it is about. Not there: the whole bill" }
+        amountSatang: { type: integer, format: int64, description: Of amount_changed }
+    BillReturnedLineCondition:
+      type: string
+      enum: [sellable, unchecked, unsellable]
+      x-enum-varnames: [ReturnedSellable, ReturnedUnchecked, ReturnedUnsellable]
+      description: "sellable goes back to its lot. The others are kept apart from what can be sold"
     BillQueuePage:
       type: object
       required: [entries]
@@ -3051,7 +3121,7 @@ components:
           items: { $ref: "#/components/schemas/RightChange" }
     TraceKind:
       type: string
-      enum: [shop, staff, device, settings]
+      enum: [shop, staff, device, settings, bill]
     TracePage:
       type: object
       required: [saves]

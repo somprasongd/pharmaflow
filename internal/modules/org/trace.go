@@ -3,6 +3,7 @@ package org
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -35,6 +36,7 @@ const (
 	answerField orgapi.TraceFieldType = "answer" // one of answerNames. The answer has the Thai, as a text
 	methodField orgapi.TraceFieldType = "method" // the same with methodNames
 	postField   orgapi.TraceFieldType = "post"   // the same with postNames
+	satangField orgapi.TraceFieldType = "satang" // the answer has it in baht, as a text
 	digitsField orgapi.TraceFieldType = "digits" // the end of a number that is not shown, and none is said as such
 )
 
@@ -62,6 +64,8 @@ var traced = map[string]tracedTable{
 		{"revoked_by", "คนที่เพิกถอน", personField}, {"color_mode", "โหมดสี", orgapi.FieldColorMode}}},
 	"org.device_session": {orgapi.TraceKindDevice, "การเข้าใช้ของเครื่อง", "device_id", []tracedField{
 		{"staff_id", "เข้าใช้ด้วยบัญชีของ", personField}, {"ended_at", "ออกเมื่อ", orgapi.FieldTime}, {"ended_by", "คนที่ให้ออก", personField}}},
+	"sale.sale_return": {orgapi.TraceKindBill, "ใบคืนสินค้า", "", []tracedField{
+		{"sale_id", "เลขภายในของบิล", orgapi.FieldText}, {"n", "ลำดับใบคืนของบิล", orgapi.FieldText}, {"amount", "คืนเงิน", satangField}, {"is_void", "ยกเลิกทั้งบิล", orgapi.FieldYesNo}}},
 
 	"org.staff":        {orgapi.TraceKindStaff, "พนักงาน", "id", nil}, // also of the shop when something happened to a person, such as pauseLifted
 	"org.account":      {orgapi.TraceKindStaff, "บัญชีของเจ้าของ", "", nil},
@@ -225,6 +229,10 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 					*is = orNil(words[**is])
 				}
 			}
+		}
+		if f.kind == satangField { // its rows are only added
+			satang := number(after)
+			f.kind, after = orgapi.FieldText, new(fmt.Sprintf("%d.%02d บาท", satang/100, satang%100))
 		}
 		if f.kind == digitsField {
 			f.kind = orgapi.FieldText

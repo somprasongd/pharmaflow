@@ -53,6 +53,7 @@ var Sentences = map[string]string{
 	channelAdded:          "เพิ่มช่องทางรับเงิน",
 	channelChanged:        "แก้ เลิกใช้ หรือเปิดใช้ช่องทางรับเงิน",
 	colorModeChanged:      "เปลี่ยนโหมดสีของเครื่อง",
+	"bill.returned":       "คืนสินค้าจากบิล", // of the package sale
 	postAdded:             "บันทึกเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
 
 	DrugItemDiscount.action(): aboutTopic + "ลดราคายาทีละรายการ",
