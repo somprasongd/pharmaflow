@@ -1,0 +1,53 @@
+import type { ProductToSell } from '@pharmaflow/rules'
+import type { KeptBill } from '@/local/bill'
+import type { LabelsHere } from '@/local/label-store'
+import type { DrugLabel, LabelLineField } from '@/local/label-words'
+import type { ProductInShop, SaleSet } from '@/local/sale-data'
+import { isNoDrug } from './sale-words'
+
+// Which text a label of a sold drug gets, and what it lacks (test/scenarios/LBL-01.md). Nothing here makes up a dose, or takes one from anywhere but the label itself.
+
+export type Texts = Record<LabelLineField, string>
+/** months: null: only the years are known. */
+export type Age = { years: number; months: number | null }
+/** product: as it is sold now. Undefined: it is not here, or has another name than in the bill, so nothing of it is said of what was sold. isOfLaw: the law says what has to be on it, or nobody knows. */
+export interface SoldDrug { at: number; line: KeptBill['content']['lines'][number]; product: ProductInShop | undefined; isOfLaw: boolean }
+
+/** Also what may be a drug. */
+export const drugsIn = ({ content: { lines } }: KeptBill, { products }: Pick<SaleSet, 'products'>) => lines.flatMap((line, at): SoldDrug[] => {
+  const its = products.find(({ id }) => id === line.product)
+  if (its && isNoDrug(its.product as Partial<ProductToSell>)) return []
+  const product = its?.tradeName === line.name ? its : undefined
+  return [{ at, line, product, isOfLaw: product?.product.legalClass !== 'general' }]
+})
+
+export function textsOf(label: DrugLabel | undefined): Texts {
+  const of = (field: LabelLineField) => (label?.lines ?? []).flatMap((line) => (line.field === field ? [line.text.trim()] : [])).join(' ')
+  return { used_for: of('used_for'), dose: of('dose'), frequency: of('frequency'), meal: of('meal'), warning: of('warning') }
+}
+
+/** In months: below it nobody gets a label for adults. */
+const childUntil = 12 * 12
+/** maybe: somebody has to look. no: it is never offered. */
+function fitOf(label: DrugLabel, { years, months }: Age): 'yes' | 'maybe' | 'no' {
+  const { audience, minAgeMonths: from, maxAgeMonths: below } = label
+  const [least, most] = [years * 12 + (months ?? 0), years * 12 + (months ?? 11)]
+  const isChild = least < childUntil
+  if (most < (from ?? 0) || least >= (below ?? Infinity)) return 'no'
+  if (isChild ? audience === 'adult' : audience === 'child' && below === null) return 'no'
+  if (least < (from ?? 0) || most >= (below ?? Infinity)) return 'maybe'
+  // It does not say for whom it is, so how much and how often may be that of an adult.
+  const { dose, frequency } = textsOf(label)
+  return isChild && audience === 'any' && from === null && below === null && (dose || frequency) ? 'maybe' : 'yes'
+}
+
+/** What may be chosen for somebody of this age. null: nobody knows it. undefined: what is typed is no age, so it may be that of a child: nothing is chosen for them, and what is only for some is not offered. auto: the only one that is for the product and for them. isLeftOut: there are others, for another age. */
+export function choicesOf(here: LabelsHere | undefined, age: Age | null | undefined) {
+  const { labels, toChoose } = here?.is === 'known' ? here : { labels: [], toChoose: [] }
+  const mayBeUsed = (label: DrugLabel) => (age === undefined ? !isForSome(label) : !age || fitOf(label, age) !== 'no')
+  const [exact, unsure] = [labels.filter(mayBeUsed), toChoose.filter(mayBeUsed)]
+  const [only, ...others] = exact
+  return { exact, unsure, auto: only && !others.length && age !== undefined && (!age || fitOf(only, age) === 'yes') ? only : undefined, isLeftOut: exact.length + unsure.length < labels.length + toChoose.length }
+}
+/** Whether it is only for some, so that the age matters. */
+export const isForSome = ({ audience, minAgeMonths, maxAgeMonths }: DrugLabel) => audience !== 'any' || minAgeMonths !== null || maxAgeMonths !== null
