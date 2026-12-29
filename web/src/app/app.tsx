@@ -6,6 +6,7 @@ import { AddProducts } from '@/features/catalog/add-products'
 import { ProductsPage } from '@/features/catalog/products-page'
 import { SendPicture, UnsentPictures } from '@/features/catalog/send-picture'
 import { WaitingPictures } from '@/features/catalog/waiting-pictures'
+import { ProductLabels } from '@/features/label/product-labels'
 import { SystemStatus } from '@/features/ops/system-status'
 import { DutyPage, DutyToday } from '@/features/org/duty-page'
 import { SettingsPage } from '@/features/org/settings-page'
@@ -37,6 +38,9 @@ import { Shell } from './shell'
 /** person: their menu, for the bar. server: whether it is there, and whether it knows this person. */
 type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: number; selling?: Selling; server?: Server; onLock?: () => void }
 
+/** What the details of a product show of its labels. */
+const renderLabels = (productId: number, version: number) => <ProductLabels productId={productId} version={version} />
+
 /** What a receipt opens to correct a lot. */
 const lotEditor: LotEditor = (asked) => <CorrectLot {...asked} />
 
@@ -60,7 +64,7 @@ export function App(props: AppProps) {
 }
 
 /** What the page that receives goods opens to add a product. */
-const adderFor = (rights: ReadonlySet<Right>): Adder => (asked) => <AddProducts {...asked} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} mayPrice={rights.has('edit-prices')} />
+const adderFor = (rights: ReadonlySet<Right>): Adder => (asked) => <AddProducts {...asked} renderLabels={renderLabels} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} mayPrice={rights.has('edit-prices')} />
 
 /** What the page that receives goods shows at a product. */
 const photo: EditorProps['photo'] = ({ id, ...product }) => <SendPicture productId={id} {...product} isSmall />
@@ -103,7 +107,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (page?.path === '/sale/shifts') return <ShiftsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesExpected={rights.has('view-expected-cash')} mayManage={rights.has('manage-shop')} mayAcknowledge={rights.has('manage-cash')} />
     if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
-    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
+    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} renderLabels={renderLabels} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/catalog/waiting-pictures') return <WaitingPictures title={page.title} />
     if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} shopId={shopId} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} maySetPrices={rights.has('price-on-receipt')} adder={adderFor(rights)} photo={rights.has('edit-products') ? undefined : photo} />
     if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} mayVoid={rights.has('adjust-stock')} seesCosts={rights.has('view-cost')} onDraft={(id) => navigate(`/stock/receive?draft=${id}`)} lotEditor={lotEditor} onDecide={rights.has('price-on-receipt') ? () => navigate('/stock/price-proposals') : undefined} />

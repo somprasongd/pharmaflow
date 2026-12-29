@@ -43,6 +43,8 @@ type ProductDialogProps = {
   maySend?: boolean
   /** Goes to where goods are received. Not there: this person may not. null: they are there already. */
   onReceive?: (() => void) | null
+  /** What else there is about what is in it, for who may edit it. version: another one may be another drug. */
+  renderLabels?: (productId: number, version: number) => ReactNode
   /** It was just added: what is left to do is listed. */
   isNew?: boolean
   /** What was done just before it opened. */
@@ -60,7 +62,7 @@ type Verb = 'บันทึก' | 'ยืนยัน'
 /** What came of the last thing that was sent, when it was not simply done. */
 type Outcome = { isUnsure: boolean; title: string; typed?: string; /** Somebody else has to do it. */ noRight?: boolean; verb: Verb }
 
-export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, maySend, onReceive, isNew, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
+export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, maySend, onReceive, renderLabels, isNew, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
   const client = useQueryClient()
   const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetProductQueryKey(listed.id), 'dialog'],
@@ -275,6 +277,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
           <Facts price={price} onPrice={isNew ? undefined : toPrice} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>
+          {!isReader && renderLabels?.(row.id, row.version)}
           <PricesPart productId={row.id} mayPrice={mayPrice} mustLook={isPriceUnsure} onMustLook={setPriceUnsure} />
         </div>
         <div className="flex flex-col gap-2 px-5 not-empty:pb-3">
