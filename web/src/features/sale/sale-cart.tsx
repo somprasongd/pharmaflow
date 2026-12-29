@@ -1,4 +1,4 @@
-import { Minus, Pencil, Plus, ScanBarcode, X } from 'lucide-react'
+import { Minus, Pencil, Plus, ScanBarcode, Tag, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isWhole, removeLine, setPrice, setQuantity, setUnit, type CartLine } from '@/local/cart'
 import { openOf } from '@/local/approve'
@@ -16,8 +16,8 @@ import { PriceDialog } from './price-dialog'
 import { amountOf, askWords, changeWords, cut, howWords, noDiscountWords, offOf, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
-/** onDone: the next thing is a scan or a search again. onRemove: a line may go, with what has the focus. search: where that is. chosen: the line that the keys are for. overEmpty: as long as nothing is in the bill. */
-interface SaleCartProps { sale: Sale; keys: SaleKeys; chosen: number | null; onDone: () => void; onRemove: () => void; search: () => HTMLElement | null; staffName: (id: number) => string; overEmpty?: ReactNode }
+/** onDone: the next thing is a scan or a search again. onRemove: a line may go, with what has the focus. search: where that is. chosen: the line that the keys are for. overEmpty: as long as nothing is in the bill. drugs: the lines that may have a label. */
+interface SaleCartProps { sale: Sale; keys: SaleKeys; chosen: number | null; onDone: () => void; onRemove: () => void; search: () => HTMLElement | null; staffName: (id: number) => string; drugs?: ReadonlySet<number>; onLabel: (line: number) => void; overEmpty?: ReactNode }
 /** In milliseconds. Nobody opens a list with a key and chooses in it this fast. */
 const quickestChoice = 300
 export function SaleCart({ sale, overEmpty, ...rest }: SaleCartProps) {
@@ -26,7 +26,7 @@ export function SaleCart({ sale, overEmpty, ...rest }: SaleCartProps) {
   return <ul aria-label="ตะกร้า" className="flex flex-col">{lines.map((line, i) => <Line key={line.key} {...{ sale, line, i, ...rest }} />)}</ul>
 }
 
-function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName }: SaleCartProps & { line: CartLine; i: number }) {
+function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName, drugs, onLabel }: SaleCartProps & { line: CartLine; i: number }) {
   const { key, productId, unitId, quantity, given } = line
   const [isPricing, setPricing] = useState(false)
   const { around, run, said, result } = sale
@@ -112,7 +112,9 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
           {isChosen && <Key name={keys.quantity} />}
         </span>
         <span className={`text-sm text-muted-foreground tabular-nums ${units.length > 1 ? '' : 'max-sm:order-first max-sm:w-full'}`}>{passed !== undefined && passed !== unitId ? `ยังเป็น ${unitName} · Enter เพื่อเปลี่ยน` : price}</span>
-        <IconButton label={`แก้ราคาหรือส่วนลด ${name}`} data-does="price" shortcut={isChosen ? keys.price : undefined} className="ml-auto" onClick={() => setPricing(true)}><Pencil className="size-5" /></IconButton>
+        {/* On a phone that would be one row more (POS-02/S145), and the button of the bill has each drug with a button to print it. */}
+        {drugs?.has(key) && <IconButton label={`ฉลากยา ${name}`} className="ml-auto max-sm:hidden" onClick={() => onLabel(key)}><Tag className="size-5" /></IconButton>}
+        <IconButton label={`แก้ราคาหรือส่วนลด ${name}`} data-does="price" shortcut={isChosen ? keys.price : undefined} className={drugs?.has(key) ? 'max-sm:ml-auto' : 'ml-auto'} onClick={() => setPricing(true)}><Pencil className="size-5" /></IconButton>
         <IconButton label={`เอา ${name} ออก`} data-does="remove" shortcut={isChosen ? keys.remove : undefined} onClick={remove}><X className="size-5" /></IconButton>
       </div>
       {given && (
