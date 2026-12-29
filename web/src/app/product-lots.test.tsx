@@ -20,6 +20,8 @@ let asked: string[]
 let sent: string[]
 /** What comes of a move. Undefined: no answer. */
 let onMove: (() => object) | undefined
+/** There: a move is refused, as there is only so much. */
+let left: number | undefined
 /** How long the moves take to come. */
 let wait: Promise<void> | undefined
 /** Without a body: the server is busy. */
@@ -31,12 +33,14 @@ beforeEach(() => {
   asked = []
   sent = []
   onMove = undefined
+  left = undefined
   wait = undefined
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
     const { pathname, searchParams } = new URL(path, 'http://localhost')
     if (init.method === 'POST') {
       sent.push(`${path} ${init.body as string}`)
       if (!onMove) throw new TypeError('Failed to fetch')
+      if (left !== undefined) return Response.json({ code: 'not_enough', message: 'ไม่พอ', available: left }, { status: 409 })
       return of(onMove())
     }
     asked.push(path)
@@ -184,4 +188,80 @@ test('STK-05/S33 until the last move is known it says so, and moving is possible
   await push('กัก 3 เม็ด')
   expect(sent).toHaveLength(1)
   expect(dialog()).toBeUndefined()
+})
+
+test('STK-05/S34 the dialog of a lot from this list has the strength of the product and the last day of the lot', async () => {
+  await open('?product=12')
+  await push('กัก Made-up A MADE-UP 1')
+  expect(dialog()).toContain('ความแรง 1 สมมติ · หมดอายุ 31 ธ.ค. 2642')
+})
+
+const reasons = () => [...main()!.matchAll(/เหตุ: เหตุสมมติ (\d+)/g)].map(([, id]) => Number(id))
+
+test('STK-05/S36 when a later page of the moves fails, trying again gives every move once, with the newest', async () => {
+  moves = { '': { moves: [move(9), move(8)], next: 8 }, 8: { moves: [move(7)], next: 7 }, 7: { moves: [move(6)] } }
+  await open('?product=12')
+  await push('ประวัติการย้าย Made-up A MADE-UP 1')
+  await push('ดูครั้งก่อนหน้า')
+  expect(reasons()).toEqual([9, 8, 7])
+  // Somebody moved some of it, and the dialog asks for all of the moves again.
+  moves = { '': { moves: [move(10), move(9)], next: 9 } }
+  await push('กัก Made-up A MADE-UP 1')
+  await push('ไม่ทำ')
+  expect(main()).toContain('ประวัติที่เห็นอาจไม่ครบ')
+  moves = { ...moves, 9: { moves: [move(8), move(7)], next: 7 }, 7: { moves: [move(6)] } }
+  await push('ลองใหม่')
+  expect(reasons()).toEqual([10, 9, 8, 7])
+  expect(main()).toContain('แสดงการย้าย 4 ครั้ง ยังมีอีก')
+  delete moves[7]
+  await push('ดูครั้งก่อนหน้า')
+  expect(main()).toContain('แสดงการย้าย 4 ครั้ง ยังมีอีก')
+  moves[7] = { moves: [move(6)] }
+  await push('ลองใหม่')
+  expect(reasons()).toEqual([10, 9, 8, 7, 6])
+  expect(main()).toContain('แสดงการย้าย 5 ครั้ง ครบแล้ว')
+})
+
+test('STK-05/S36 all moves were there, and asked for again they did not come: it does not say that these are all', async () => {
+  moves = { '': { moves: [move(9)] } }
+  await open('?product=12')
+  await push('ประวัติการย้าย Made-up A MADE-UP 1')
+  expect(main()).toContain('แสดงการย้าย 1 ครั้ง ครบแล้ว')
+  moves = {}
+  await push('กัก Made-up A MADE-UP 1')
+  await push('ไม่ทำ')
+  expect(main()).toContain('แสดงการย้าย 1 ครั้ง อาจไม่ครบ')
+})
+
+test('STK-05/S37 a lot that left the list keeps the number that was known last', async () => {
+  await open('?product=12')
+  await push('กัก Made-up A MADE-UP 1')
+  await choose(field('จำนวน'), '1200')
+  await push('เสียหาย')
+  onMove = () => ({})
+  for (const now of [1000, 0]) {
+    left = now
+    lots = now ? [{ ...lot, sellable: now }] : []
+    await push('กัก 1,200 เม็ด')
+    expect(dialog()).toContain(`ตอนนี้มีแค่ ${now.toLocaleString('en-US')} เม็ด`)
+    expect(dialog()).toContain(`ตอนนี้มี ${now.toLocaleString('en-US')} เม็ด`)
+  }
+})
+
+test('STK-05/S37 without an answer, and with nothing in the moves yet, it does not say that the lot never moved', async () => {
+  await open('?product=12')
+  await push('กัก Made-up A MADE-UP 1')
+  await choose(field('จำนวน'), '3')
+  await push('เสียหาย')
+  await push('กัก 3 เม็ด')
+  expect(dialog()).toContain('ยังไม่เห็นการย้ายของ Lot นี้ในประวัติ')
+  expect(dialog()).not.toContain('ยังไม่เคยย้าย')
+})
+
+test('STK-05/S38 the same product picked again has its numbers of now', async () => {
+  await open('?product=12')
+  lots = [{ ...lot, sellable: 5 }]
+  await search('made-up')
+  await push('Made-up A 1 สมมติ')
+  expect(main()).toContain('ขายได้ 5 เม็ด')
 })

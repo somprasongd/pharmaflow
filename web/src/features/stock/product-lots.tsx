@@ -36,7 +36,9 @@ export function ProductLots({ id, mayAsk, holder, onBill, onBack }: ProductLotsP
   const { data, error, isFetching, refetch } = useQuery({ queryKey: getListLotsQueryKey(id), queryFn: ({ signal }) => loaded(listLots(id, { signal: AbortSignal.any([signal, inTime()]) })), ...asked })
   const product: Named = named.data ?? { tradeName: `สินค้าเลข ${id}`, strengthText: null, baseUnit: 'หน่วยฐาน' }
   const lots = data?.lots
-  const now = open && (lots?.find((lot) => lot.id === open.id) ?? open)
+  const now = open && lots?.find((lot) => lot.id === open.id)
+  // What was known last stays when it leaves the list, and not what there was when the dialog opened.
+  if (now && now !== open) setOpen(now)
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -50,7 +52,7 @@ export function ProductLots({ id, mayAsk, holder, onBill, onBack }: ProductLotsP
       {lots?.length === 0 && !error && <Empty>ไม่มี Lot ที่ยังมีของในสาขานี้</Empty>}
       {!!lots?.length && <ul className="flex flex-col gap-3">{lots.map((lot) => <LotCard key={lot.id} lot={lot} product={product} mayMove={holder !== undefined} onBill={onBill} onHold={() => { keepFocus(); setSaved(undefined); setOpen(lot) }} />)}</ul>}
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch(); if (mayAsk && !named.data) void named.refetch() }}>ลองใหม่</Button>}>{lots ? 'ที่เห็นอาจไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงยังไม่รู้ว่ามี Lot ใดบ้าง'}</Notice>}
-      {now && holder !== undefined && <MoveLot lot={{ ...product, ...now }} way="hold" available={now.sellable} staffId={holder} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
+      {open && holder !== undefined && <MoveLot lot={{ ...product, ...open }} way="hold" available={open.sellable} staffId={holder} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
     </>
   )
 }
