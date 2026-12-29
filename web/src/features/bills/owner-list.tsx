@@ -97,12 +97,12 @@ function Items({ asked: typed, rights, onSeen, onMore, onWrong, onNoRight, onOpe
   /** Below the rows. Who asked for more still sees where the new ones begin: the page does not scroll there, and not to the top. */
   const end = useRef<HTMLDivElement>(null)
   const keepPlace = useFocusKept(end, { preventScroll: true })
-  const asked = Object.fromEntries(Object.entries({ ...typed, from: typed.from || weekTo(typed.to, Date.now()) }).filter(([, value]) => value))
+  const asked = Object.fromEntries(Object.entries(typed).filter(([, value]) => value))
   // What was asked and the rights are in the key, and nothing is kept: no answer stands under another question, or before who may not see it.
   const { data, error, isFetching, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
     queryKey: [...getListForOwnerQueryKey(), 'pages', rights, asked],
     // The next page is of the days of the answer before, also after midnight.
-    queryFn: ({ pageParam, signal }) => loaded(listForOwner({ ...asked, ...pageParam } as ListForOwnerParams, { signal: AbortSignal.any([signal, inTime()]) })),
+    queryFn: ({ pageParam, signal }) => loaded(listForOwner({ from: weekTo(typed.to, Date.now()), ...asked, ...pageParam } as ListForOwnerParams, { signal: AbortSignal.any([signal, inTime()]) })),
     initialPageParam: {} as Pick<ListForOwnerParams, 'from' | 'to' | 'page'>,
     getNextPageParam: ({ next, from, to }) => (next === undefined ? undefined : { page: next, from, to }),
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
