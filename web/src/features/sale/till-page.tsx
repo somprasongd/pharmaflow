@@ -212,7 +212,8 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
   if (viewed && (!canSeeShift || payment.paying)) setViewed(undefined)
   const canSeeDuty = !!duty && !!set && isBrought && mayOpen
   if (isDutyOpen && (!canSeeDuty || payment.paying)) setDutyOpen(false)
-  const openDuty = canSeeDuty ? () => { looks.current++; setRefused(false); setDutyOpen(true) } : undefined
+  // It opens with the pad, and gets the focus a frame later. Until then no digit of a PIN may go into the search, where all can read it.
+  const openDuty = canSeeDuty ? () => { looks.current++; setRefused(false); (document.activeElement as HTMLElement | null)?.blur(); setDutyOpen(true) } : undefined
   const seenDuty = duty && { duty, staff, at: clock.peek(), staffName: sale.staffName }
   const stopped = set && whyNoPay(numbers, queue?.isOut === true)
   // The numbers are here in a moment, so nothing is said of them until then.
