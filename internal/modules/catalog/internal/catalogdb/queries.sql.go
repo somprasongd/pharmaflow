@@ -202,10 +202,9 @@ func (q *Queries) AddSentPicture(ctx context.Context, arg AddSentPictureParams) 
 	return err
 }
 
-const addTillProduct = `-- name: AddTillProduct :one
-insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, said_by, said_at)
-values ($1, $2, $3, $4, $5, $6, $7)
-returning (select u.id from catalog.product_unit u where u.product_id = till_product.product_id and u.is_base)::bigint
+const addTillProduct = `-- name: AddTillProduct :exec
+insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type AddTillProductParams struct {
@@ -214,23 +213,23 @@ type AddTillProductParams struct {
 	Name        string
 	UnitName    string
 	PriceSatang int64
+	BarcodeID   *int64
 	SaidBy      *int64
 	SaidAt      pgtype.Timestamptz
 }
 
-func (q *Queries) AddTillProduct(ctx context.Context, arg AddTillProductParams) (int64, error) {
-	row := q.db.QueryRow(ctx, addTillProduct,
+func (q *Queries) AddTillProduct(ctx context.Context, arg AddTillProductParams) error {
+	_, err := q.db.Exec(ctx, addTillProduct,
 		arg.Product,
 		arg.TillID,
 		arg.Name,
 		arg.UnitName,
 		arg.PriceSatang,
+		arg.BarcodeID,
 		arg.SaidBy,
 		arg.SaidAt,
 	)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+	return err
 }
 
 const addUnit = `-- name: AddUnit :one
@@ -339,10 +338,11 @@ func (q *Queries) ConfirmBarcode(ctx context.Context, arg ConfirmBarcodeParams) 
 }
 
 const countFromTill = `-- name: CountFromTill :one
-select count(*) from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = $1::bigint where t.looked_at is null
+select count(*) from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = $1::bigint left join catalog.product_barcode b on b.id = t.barcode_id
+where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null
 `
 
-// As ListProducts with from_till: also what is suspended, as its data is missing all the same.
+// As ListProducts with from_till: nobody has saved it, or its barcode waits for somebody to confirm it. Also what is suspended, as that is missing all the same.
 func (q *Queries) CountFromTill(ctx context.Context, shop int64) (int64, error) {
 	row := q.db.QueryRow(ctx, countFromTill, shop)
 	var count int64
@@ -773,7 +773,10 @@ func (q *Queries) ListBarcodes(ctx context.Context, product int64) ([]ListBarcod
 }
 
 const listBarcodesForDevice = `-- name: ListBarcodesForDevice :many
-select b.product_unit_id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed from catalog.product_barcode b where b.removed_at is null order by b.product_unit_id, b.id
+select b.product_unit_id, b.barcode, (b.confirmed_at is not null or t.id is not null)::boolean as is_confirmed
+from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id
+  left join catalog.till_product t on t.barcode_id = b.id and t.from_shop = $1::bigint and t.unit_name = u.name and b.updated_by is null
+where b.removed_at is null order by b.product_unit_id, b.id
 `
 
 type ListBarcodesForDeviceRow struct {
@@ -782,8 +785,9 @@ type ListBarcodesForDeviceRow struct {
 	IsConfirmed   bool
 }
 
-func (q *Queries) ListBarcodesForDevice(ctx context.Context) ([]ListBarcodesForDeviceRow, error) {
-	rows, err := q.db.Query(ctx, listBarcodesForDevice)
+// is_confirmed: or a till of this shop scanned it when somebody added the product there, and since then nobody changed it or the name of its unit.
+func (q *Queries) ListBarcodesForDevice(ctx context.Context, shop int64) ([]ListBarcodesForDeviceRow, error) {
+	rows, err := q.db.Query(ctx, listBarcodesForDevice, shop)
 	if err != nil {
 		return nil, err
 	}
@@ -1206,7 +1210,7 @@ where ($3::text = '' or x.id in (select catalog.find_products($8::text[]))
       where b.gtin = catalog.gtin(replace($3::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not ($5::boolean and x.is_checked)
   and not ($10::boolean and x.picture_file_id is not null)
-  and (not $11::boolean or x.id in (select t.product_id from catalog.till_product t where t.looked_at is null))
+  and (not $11::boolean or x.id in (select t.product_id from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null))
   and x.id not in (select unnest($12::bigint[]))
   and ($13::text is null or x.kind = $13::text)
   and case $14::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended

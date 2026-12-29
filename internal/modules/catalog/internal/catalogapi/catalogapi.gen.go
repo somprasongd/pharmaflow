@@ -977,7 +977,7 @@ type ListProductsParams struct {
 	// NoPrice true: only what has no price now, as in RetailState
 	NoPrice *bool `form:"noPrice,omitempty" json:"noPrice,omitempty"`
 
-	// FromTill true: only what a till added during a sale and nobody who may edit products has saved since
+	// FromTill true: only what a till added during a sale and nobody who may edit products has saved since, or whose barcode nobody has confirmed
 	FromTill *bool `form:"fromTill,omitempty" json:"fromTill,omitempty"`
 
 	// Page next of the answer before, with the same filters

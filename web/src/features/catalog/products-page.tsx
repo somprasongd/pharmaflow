@@ -125,7 +125,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, o
       <CheckboxField label="เฉพาะที่ยังไม่ตรวจ" hint="สินค้าที่ไม่มีเภสัชกรยืนยันตามที่เป็นอยู่ตอนนี้ ตัวที่ทะเบียนยากับฉลากร่างบอกประเภทไม่ตรงกันอยู่ก่อน แล้วตามด้วยยาที่ควบคุมเข้มกว่า" checked={unchecked} onChange={(next) => filter({ unchecked: next })} />
       <CheckboxField label="เฉพาะที่ยังไม่มีรูป" checked={noPicture} onChange={(next) => filter({ noPicture: next })} />
       <CheckboxField label="เฉพาะที่ยังไม่มีราคา" checked={noPrice} onChange={(next) => filter({ noPrice: next })} />
-      <CheckboxField label="เฉพาะที่เพิ่มจากหน้าขาย และยังไม่ได้เติมข้อมูล" checked={fromTill} onChange={(next) => filter({ fromTill: next })} />
+      <CheckboxField label="เฉพาะที่เพิ่มจากหน้าขาย และยังไม่ได้เติมข้อมูลหรือยังไม่ยืนยันบาร์โค้ด" checked={fromTill} onChange={(next) => filter({ fromTill: next })} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {isSearching ? 'กำลังค้นหา…' : !rows && !error ? 'กำลังโหลด…' : rows && `แสดง ${rows.length} รายการ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>

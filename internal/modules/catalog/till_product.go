@@ -87,7 +87,18 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	if out.Product, err = insertProduct(ctx, q, nobody, drugref.Item{}, d, nil, standing{likeDrug: likeDrug}); err != nil {
 		return out, err
 	}
-	add := catalogdb.AddTillProductParams{Product: out.Product, TillID: id, Name: *name, UnitName: *unit, PriceSatang: in.Satang}
+	made, err := unitsOf(ctx, q, out.Product)
+	if err != nil {
+		return out, err
+	}
+	out.Unit = made[0].ID
+	barcode, why, err := addTillBarcode(ctx, q, out.Unit, in.Barcode)
+	if err != nil {
+		return out, err
+	} else if why != "" {
+		out.Whys = append(out.Whys, why)
+	}
+	add := catalogdb.AddTillProductParams{BarcodeID: barcode, Product: out.Product, TillID: id, Name: *name, UnitName: *unit, PriceSatang: in.Satang}
 	if in.By != nil {
 		here, err := org.NamesHere(ctx, tx, []int64{*in.By})
 		if err != nil {
@@ -99,7 +110,7 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	if in.At != nil {
 		add.SaidAt = pgtype.Timestamptz{Time: *in.At, Valid: true}
 	}
-	if out.Unit, err = q.AddTillProduct(ctx, add); err != nil {
+	if err := q.AddTillProduct(ctx, add); err != nil {
 		return out, err
 	}
 	if err := q.SellInShop(ctx, catalogdb.SellInShopParams{Product: out.Product}); err != nil {
@@ -109,35 +120,27 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	if err != nil {
 		return out, err
 	}
-	if err := q.AddPrice(ctx, catalogdb.AddPriceParams{Unit: out.Unit, PriceType: string(catalogapi.PriceRetail), MinQty: 1, PriceSatang: &in.Satang, StartsAt: now}); err != nil {
-		return out, err
-	}
-	why, err := addTillBarcode(ctx, q, out.Unit, in.Barcode)
-	if why != "" {
-		out.Whys = append(out.Whys, why)
-	}
-	return out, err
+	return out, q.AddPrice(ctx, catalogdb.AddPriceParams{Unit: out.Unit, PriceType: string(catalogapi.PriceRetail), MinQty: 1, PriceSatang: &in.Satang, StartsAt: now})
 }
 
-// addTillBarcode puts the barcode on the unit, but nobody has confirmed it yet, or says why not.
-func addTillBarcode(ctx context.Context, q *catalogdb.Queries, unit int64, typed *string) (TillWhy, error) {
+// addTillBarcode puts the barcode on the unit, or says why not. Nobody has confirmed it yet, but the tills of this shop find it.
+func addTillBarcode(ctx context.Context, q *catalogdb.Queries, unit int64, typed *string) (*int64, TillWhy, error) {
 	if typed == nil {
-		return "", nil
+		return nil, "", nil
 	}
 	code, ok, err := barcodeIn(ctx, q, *typed)
 	if err != nil || code == "" {
-		return "", err
+		return nil, "", err
 	} else if !ok {
-		return TillBarcodeWrong, nil
+		return nil, TillBarcodeWrong, nil
 	} else if likeCitizenID(code) {
-		return TillBarcodeForbidden, nil
+		return nil, TillBarcodeForbidden, nil
 	}
-	if _, err := q.AddBarcode(ctx, catalogdb.AddBarcodeParams{Unit: unit, Barcode: code}); db.NoRow(err) {
-		return TillBarcodeTaken, nil
-	} else if err != nil {
-		return "", err
+	id, err := q.AddBarcode(ctx, catalogdb.AddBarcodeParams{Unit: unit, Barcode: code})
+	if db.NoRow(err) {
+		return nil, TillBarcodeTaken, nil
 	}
-	return "", nil
+	return &id, "", err
 }
 
 // likeCitizenID says whether a barcode may be the number of a Thai ID card: 13 digits, the first from 1 to 8, with its check
@@ -154,7 +157,8 @@ func likeCitizenID(code string) bool {
 	return (11-sum%11)%10 == int(code[12]-'0')
 }
 
-// CountFromTill is how many products that a till added the shop of the transaction has, and nobody who may edit products has saved.
+// CountFromTill is how many products that a till added the shop of the transaction has that wait: nobody who may edit products has
+// saved it, or nobody has confirmed its barcode.
 func CountFromTill(ctx context.Context, r db.Reader) (int64, error) {
 	return catalogdb.New(r).CountFromTill(ctx, r.Actor().Shop)
 }

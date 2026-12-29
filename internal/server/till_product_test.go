@@ -25,7 +25,7 @@ func TestProductFromTillThroughHTTP(t *testing.T) {
 	if err := owner.QueryRow(t.Context(), "select min(id) filter (where code = 'Y'), min(id) filter (where code = 'Z') from org.device").Scan(&first, &second); err != nil {
 		t.Fatal(err)
 	}
-	const waits = `"openAt":"/catalog/products?fromTill=true","title":"สินค้าที่เพิ่มจากหน้าขาย ยังไม่ได้เติมข้อมูล"`
+	const waits = `"openAt":"/catalog/products?fromTill=true","title":"สินค้าที่เพิ่มจากหน้าขาย ยังไม่ได้เติมข้อมูลหรือยังไม่ยืนยันบาร์โค้ด"`
 	asks := func(scenario string, who *client, path string, has bool, want string) {
 		t.Helper()
 		if status, body := c.send(t, who, "GET", path, ""); status != http.StatusOK || strings.Contains(body, want) != has {

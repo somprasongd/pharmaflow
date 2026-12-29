@@ -21,7 +21,7 @@ var pending = []report.Source{
 		Needs: []org.Right{org.EditGoods}, Count: catalog.CountKindUnknown},
 	{Kind: "product.unchecked", Title: "สินค้าที่ขายได้แต่ยังไม่ตรวจ", OpenAt: "/catalog/products?status=can_sell&unchecked=true",
 		Needs: []org.Right{org.EditGoods, org.Classify}, Count: catalog.CountUnchecked},
-	{Kind: "product.from_till", Title: "สินค้าที่เพิ่มจากหน้าขาย ยังไม่ได้เติมข้อมูล", OpenAt: "/catalog/products?fromTill=true",
+	{Kind: "product.from_till", Title: "สินค้าที่เพิ่มจากหน้าขาย ยังไม่ได้เติมข้อมูลหรือยังไม่ยืนยันบาร์โค้ด", OpenAt: "/catalog/products?fromTill=true",
 		Needs: []org.Right{org.EditGoods}, Count: catalog.CountFromTill},
 	{Kind: "product.picture_waiting", Title: "รูปสินค้าที่มีคนส่งมา รอกดรับหรือไม่รับ", OpenAt: "/catalog/waiting-pictures", // the page comes with the other part of #375
 		Needs: []org.Right{org.EditGoods}, Count: catalog.CountWaitingPictures},

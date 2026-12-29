@@ -115,6 +115,12 @@ test('PRD-04/S14 every unit is written out with its barcodes and who scanned the
   expect(names().filter((each) => /^(แก้หน่วย|เลิกใช้)/.test(each ?? ''))).toEqual(['แก้หน่วย: แผง', 'เลิกใช้: แผง', 'แก้หน่วย: กล่อง', 'เลิกใช้: กล่อง'])
 })
 
+test.each([[undefined, true], [{ saidAt: null, saidBy: null }, false]])('POS-03/S7 added by a till: %j, so the page says that an unconfirmed barcode cannot be sold with: %s', async (fromTill, isSaid) => {
+  product = { ...product, fromTill }
+  await open()
+  expect([listed()[1]?.includes('ยังไม่ยิงยืนยัน'), listed()[1]?.includes('ขายด้วยเลขนี้ไม่ได้')]).toEqual([true, isSaid])
+})
+
 test.each<[string, Reply]>([['they cannot be loaded', refused(500, 'internal', 'ระบบผิดพลาด')], ['they are of another version', { status: 200, body: { version: 4, units: [] } }]])('PRD-04/S14 the units are not known when %s, and nothing is changed until they are', async (_, reply) => {
   replies['/api/products/1/units'] = [reply]
   await open()

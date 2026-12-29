@@ -18,7 +18,7 @@ import { countOf, inTime, unitWords } from './words'
 /** What somebody wants to do with the units. Without a unit: add one. */
 export type UnitAsk = { form: 'unit'; unit?: ProductUnit } | { form: 'retire' | 'scan'; unit: ProductUnit } | { form: 'remove'; unit: ProductUnit; barcode: ProductBarcode }
 
-export function Units({ units, baseUnit, isBusy, onAsk }: { units: ProductUnit[]; baseUnit: string; isBusy: boolean; onAsk: (what: UnitAsk) => void }) {
+export function Units({ units, baseUnit, isFromTill, isBusy, onAsk }: { units: ProductUnit[]; baseUnit: string; isFromTill: boolean; isBusy: boolean; onAsk: (what: UnitAsk) => void }) {
   return (
     <>
       <ul aria-label="หน่วยและบาร์โค้ด" className="flex flex-col gap-3">
@@ -27,7 +27,7 @@ export function Units({ units, baseUnit, isBusy, onAsk }: { units: ProductUnit[]
           return (
             <li key={unit.id} className="flex flex-col gap-2 rounded-md border border-border px-3 py-2.5">
               <p className="font-semibold wrap-anywhere">{unitWords(unit, baseUnit)}</p>
-              <Barcodes of={unit} isBusy={isBusy} onRemove={(barcode) => onAsk({ form: 'remove', unit, barcode })} />
+              <Barcodes of={unit} isFromTill={isFromTill} isBusy={isBusy} onRemove={(barcode) => onAsk({ form: 'remove', unit, barcode })} />
               <div className="flex flex-wrap gap-2">
                 {button('ยิงบาร์โค้ด', 'scan')}
                 {/* The base unit is in the form of the product. */}
@@ -42,7 +42,8 @@ export function Units({ units, baseUnit, isBusy, onAsk }: { units: ProductUnit[]
   )
 }
 
-function Barcodes({ of: { barcodes }, isBusy, onRemove }: { of: ProductUnit; isBusy?: boolean; onRemove?: (barcode: ProductBarcode) => void }) {
+/** isFromTill: the shop that added the product may sell with its barcode already, so nothing is said about that. */
+function Barcodes({ of: { barcodes }, isFromTill, isBusy, onRemove }: { of: ProductUnit; isFromTill?: boolean; isBusy?: boolean; onRemove?: (barcode: ProductBarcode) => void }) {
   if (barcodes.length === 0) return <p className="text-sm text-muted-foreground">ยังไม่มีบาร์โค้ด</p>
   return (
     <ul className="flex flex-col gap-1.5">
@@ -51,7 +52,7 @@ function Barcodes({ of: { barcodes }, isBusy, onRemove }: { of: ProductUnit; isB
           <span className="font-display tabular-nums">{each.barcode}</span>
           {each.confirmedAt
             ? <span className="text-sm text-muted-foreground">ยิงยืนยันแล้ว โดย {each.confirmedBy ?? UNKNOWN} เมื่อ {formatDateTime(each.confirmedAt)}</span>
-            : <span className="rounded-sm border border-dashed border-unknown-border bg-unknown-surface px-2 py-0.5 font-display text-sm font-semibold text-unknown-foreground">ยังไม่ยิงยืนยัน ขายด้วยเลขนี้ไม่ได้</span>}
+            : <span className="rounded-sm border border-dashed border-unknown-border bg-unknown-surface px-2 py-0.5 font-display text-sm font-semibold text-unknown-foreground">ยังไม่ยิงยืนยัน{!isFromTill && ' ขายด้วยเลขนี้ไม่ได้'}</span>}
           {onRemove && <Button variant="ghost" size="sm" busy={isBusy} aria-label={`ถอด ${each.barcode}`} onClick={() => onRemove(each)}>ถอด</Button>}
         </li>
       ))}
@@ -214,7 +215,7 @@ function ScanDialog({ seen, unit, onScan, onOpenOther, onClose }: ScanDialogProp
               <p>ถ้าผูกผิด ให้ถอดออกจากหน่วยนั้นก่อน</p>
             </Notice>
           )}
-          <section aria-label={`บาร์โค้ดของ ${unit.name}`}><Barcodes of={unit} /></section>
+          <section aria-label={`บาร์โค้ดของ ${unit.name}`}><Barcodes of={unit} isFromTill={Boolean(seen.fromTill)} /></section>
         </div>
         <DialogFooter>
           <Button variant="outline" busy={busy} onClick={close}>เสร็จแล้ว</Button>

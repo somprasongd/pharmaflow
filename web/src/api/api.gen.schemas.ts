@@ -79,6 +79,7 @@ export const CannotSell = {
 
 export interface BarcodeInSet {
   barcode: string;
+  /** It can be sold with: somebody confirmed it, or a till of this shop scanned it when somebody added the product there */
   isConfirmed: boolean;
 }
 
@@ -4663,7 +4664,7 @@ export type ListProductsParams = {
   noPicture?: boolean;
   /** true: only what has no price now, as in RetailState */
   noPrice?: boolean;
-  /** true: only what a till added during a sale and nobody who may edit products has saved since */
+  /** true: only what a till added during a sale and nobody who may edit products has saved since, or whose barcode nobody has confirmed */
   fromTill?: boolean;
   /**
    * next of the answer before, with the same filters

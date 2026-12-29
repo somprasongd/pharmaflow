@@ -180,7 +180,7 @@ where (sqlc.arg(typed)::text = '' or x.id in (select catalog.find_products(sqlc.
       where b.gtin = catalog.gtin(replace(sqlc.arg(typed)::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not (sqlc.arg(unchecked)::boolean and x.is_checked)
   and not (sqlc.arg(no_picture)::boolean and x.picture_file_id is not null)
-  and (not sqlc.arg(from_till)::boolean or x.id in (select t.product_id from catalog.till_product t where t.looked_at is null))
+  and (not sqlc.arg(from_till)::boolean or x.id in (select t.product_id from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null))
   and x.id not in (select unnest(sqlc.arg(priced)::bigint[]))
   and (sqlc.narg(kind)::text is null or x.kind = sqlc.narg(kind)::text)
   and case sqlc.arg(status)::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
@@ -392,7 +392,11 @@ from catalog.product p left join catalog.till_product t on t.product_id = p.id a
 select u.id, u.product_id, u.name, u.factor, u.retired_at from catalog.product_unit u order by u.product_id, u.is_base desc, u.factor, u.id;
 
 -- name: ListBarcodesForDevice :many
-select b.product_unit_id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed from catalog.product_barcode b where b.removed_at is null order by b.product_unit_id, b.id;
+-- is_confirmed: or a till of this shop scanned it when somebody added the product there, and since then nobody changed it or the name of its unit.
+select b.product_unit_id, b.barcode, (b.confirmed_at is not null or t.id is not null)::boolean as is_confirmed
+from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id
+  left join catalog.till_product t on t.barcode_id = b.id and t.from_shop = sqlc.arg(shop)::bigint and t.unit_name = u.name and b.updated_by is null
+where b.removed_at is null order by b.product_unit_id, b.id;
 
 -- name: ListContents :many
 -- What is in these products, as ListDrugsForDevice says it.
@@ -418,14 +422,14 @@ select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || sqlc.ar
 select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang from catalog.till_product t join catalog.product_unit u on u.product_id = t.product_id and u.is_base
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
 
--- name: AddTillProduct :one
-insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, said_by, said_at)
-values (sqlc.arg(product), sqlc.arg(till_id), sqlc.arg(name), sqlc.arg(unit_name), sqlc.arg(price_satang), sqlc.narg(said_by), sqlc.narg(said_at))
-returning (select u.id from catalog.product_unit u where u.product_id = till_product.product_id and u.is_base)::bigint;
+-- name: AddTillProduct :exec
+insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at)
+values (sqlc.arg(product), sqlc.arg(till_id), sqlc.arg(name), sqlc.arg(unit_name), sqlc.arg(price_satang), sqlc.narg(barcode_id), sqlc.narg(said_by), sqlc.narg(said_at));
 
 -- name: LookAtTillProduct :exec
 update catalog.till_product t set looked_at = now(), looked_by = sqlc.arg(by)::bigint where t.product_id = sqlc.arg(product) and t.looked_at is null;
 
 -- name: CountFromTill :one
--- As ListProducts with from_till: also what is suspended, as its data is missing all the same.
-select count(*) from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = sqlc.arg(shop)::bigint where t.looked_at is null;
+-- As ListProducts with from_till: nobody has saved it, or its barcode waits for somebody to confirm it. Also what is suspended, as that is missing all the same.
+select count(*) from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = sqlc.arg(shop)::bigint left join catalog.product_barcode b on b.id = t.barcode_id
+where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null;

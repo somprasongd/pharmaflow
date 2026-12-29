@@ -37,7 +37,7 @@ type UnitForDevice struct {
 
 type BarcodeForDevice struct {
 	Barcode     string
-	IsConfirmed bool
+	IsConfirmed bool // it can be sold with: somebody confirmed it, or a till of this shop added it with the product
 }
 
 type PriceForDevice struct {
@@ -60,7 +60,7 @@ func AllForDevice(ctx context.Context, r db.Reader, now time.Time) ([]ForDevice,
 	if err != nil {
 		return nil, err
 	}
-	barcodes, err := q.ListBarcodesForDevice(ctx)
+	barcodes, err := q.ListBarcodesForDevice(ctx, shop)
 	if err != nil {
 		return nil, err
 	}

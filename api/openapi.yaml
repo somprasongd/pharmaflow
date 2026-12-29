@@ -850,7 +850,7 @@ paths:
         - { name: unchecked, in: query, schema: { type: boolean }, description: "true: only what no pharmacist has checked as it is now, first those whose sources differ about the legal class, and in each part the strictest first" }
         - { name: noPicture, in: query, schema: { type: boolean }, description: "true: only what has no picture yet" }
         - { name: noPrice, in: query, schema: { type: boolean }, description: "true: only what has no price now, as in RetailState" }
-        - { name: fromTill, in: query, schema: { type: boolean }, description: "true: only what a till added during a sale and nobody who may edit products has saved since" }
+        - { name: fromTill, in: query, schema: { type: boolean }, description: "true: only what a till added during a sale and nobody who may edit products has saved since, or whose barcode nobody has confirmed" }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
         "200":
@@ -2704,7 +2704,7 @@ components:
       required: [barcode, isConfirmed]
       properties:
         barcode: { type: string }
-        isConfirmed: { type: boolean }
+        isConfirmed: { type: boolean, description: "It can be sold with: somebody confirmed it, or a till of this shop scanned it when somebody added the product there" }
     PriceInSet:
       type: object
       required: [kind, minQty, satang, isTotal, isCancelled, startsAt]
