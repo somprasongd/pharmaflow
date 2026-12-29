@@ -80,9 +80,9 @@ test('SAF-05/S3 one warning is said once with every line and ingredient, a produ
   expect(words(sold([one, { ...two, isConfirmed: false }], [rule('g6pd', [1, 2], { severity: 'stop' })], { g6pd: yes }).its)).toEqual(['7 blocked stop pharmacist 01 W0 draft'])
 })
 test('SAF-05/S4 an age counts from the first month on and below the last, and with only the years when any of that year does', () => {
-  const rules = [rule('child', [1], { maxAgeMonths: 24 }), rule('child', [1], { minAgeMonths: 24, maxAgeMonths: 30 }), rule('elderly', [1], { minAgeMonths: 780 })]
+  const rules = [rule('child', [1], { maxAgeMonths: 24 }), rule('child', [1], { minAgeMonths: 26, maxAgeMonths: 30 }), rule('elderly', [1], { minAgeMonths: 780 })]
   const at = (...age: [number, (number | null)?]) => sold([one], rules, aged(...age)).its.map((f) => f.patient?.code).join(' ')
-  expect([at(0, 0), at(1, 11), at(1), at(2, 0), at(2, 5), at(2, 6), at(2), at(3), at(64, 11), at(64), at(65, 0), at(65)]).toEqual(['W0', 'W0', 'W0', 'W1', 'W1', '', 'W1', '', '', '', 'W2', 'W2'])
+  expect([at(0, 0), at(1, 11), at(1), at(2, 1), at(2, 2), at(2, 5), at(2, 6), at(2), at(3), at(64, 11), at(64), at(65, 0), at(65)]).toEqual(['W0', 'W0', 'W0', '', 'W1', 'W1', '', 'W1', '', '', '', 'W2', 'W2'])
   expect(sold([one], rules, aged(65)).its[0]!.patient!.ages).toEqual({ from: 780, below: null })
 })
 test('SAF-05/S5 a pregnancy counts every trimester and says which, and without one only what is for who may become pregnant is told', () => {
