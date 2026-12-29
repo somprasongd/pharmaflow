@@ -37,7 +37,8 @@ const (
 
 const (
 	screenLocked = "lock"
-	screenOpened = "opened" // with the server, which looked at the PIN then
+	screenOpened = "opened"   // with the server, which looked at the PIN then
+	leftDuty     = "off_duty" // with no PIN: it only takes something away
 )
 
 // aroundUnlock is how far the clock of a device may be from the one of the server when it tells of an unlock.
@@ -68,11 +69,11 @@ func (e deviceEvent) whole() bool {
 	if !uuidForm.MatchString(e.EventID) || e.Series != nil && !seriesForm.MatchString(*e.Series) || e.Seq < 1 || e.Seq > mostSeq || e.At.IsZero() {
 		return false
 	}
-	if e.Kind == screenLocked || e.Kind == screenOpened {
-		return (e.StaffID > 0) == (e.Kind == screenOpened) && e.StaffID >= 0 && e.KeyID == "" && e.SealedPIN == nil && e.ContentHash == nil
+	if e.Kind == screenLocked || e.Kind == screenOpened || e.Kind == leftDuty {
+		return (e.StaffID > 0) == (e.Kind != screenLocked) && e.StaffID >= 0 && e.KeyID == "" && e.SealedPIN == nil && e.ContentHash == nil
 	}
 	isApproval := e.Kind == string(SealApprove)
-	return (isApproval || e.Kind == string(SealUnlock)) && isApproval == (e.ContentHash != nil) && e.sealedFor(0).whole() &&
+	return (isApproval || e.Kind == string(SealUnlock) || e.Kind == string(SealDuty)) && isApproval == (e.ContentHash != nil) && e.sealedFor(0).whole() &&
 		e.StaffID > 0 && uuidForm.MatchString(e.KeyID) && len(e.SealedPIN) == sealedSize
 }
 
@@ -85,7 +86,7 @@ func (e deviceEvent) sealedFor(device int64) SealedFor {
 	return f
 }
 
-// takeEvents keeps what a device did with its screen, and what people approved on it, and says for each what became of it. Each has its own transaction,
+// takeEvents keeps what a device did with its screen, what people approved on it and who went on or off duty, and says for each what became of it. Each has its own transaction,
 // so one that fails takes nothing from the others. Of at only the shop and the device count: nobody has to stand there.
 func (s *Service) takeEvents(ctx context.Context, at Session, texts []string) ([]orgapi.DeviceEventResult, error) {
 	all := []orgapi.DeviceEventResult{}
@@ -148,7 +149,7 @@ func (s *Service) takeEvent(ctx context.Context, at Session, text string) (out o
 			return err
 		}
 		switch e.Kind {
-		case screenLocked:
+		case screenLocked, leftDuty:
 		case screenOpened:
 			if err := findUnlock(ctx, q, who.Device, &row); err != nil {
 				return err
@@ -156,6 +157,11 @@ func (s *Service) takeEvent(ctx context.Context, at Session, text string) (out o
 		default:
 			if err := s.checkEvent(ctx, tx, e, &row); err != nil {
 				return err
+			}
+			if e.Kind == string(SealDuty) { // now, as what somebody was is forgotten when they are saved again
+				if row.DutyWhy, err = whyNoDuty(ctx, tx, e.StaffID, e.At); err != nil {
+					return err
+				}
 			}
 		}
 		out = heard(e.Kind, PINResult(row.Result), row.InPause)
@@ -178,7 +184,7 @@ func findUnlock(ctx context.Context, q *orgdb.Queries, device int64, row *orgdb.
 	return err
 }
 
-// checkEvent looks at the PIN of an unlock or an approval, or lets it wait while its person is paused. Whoever does not work here has no PIN here, and no
+// checkEvent looks at the PIN of an unlock, an approval or a duty, or lets it wait while its person is paused. Whoever does not work here has no PIN here, and no
 // device hears that they are paused. After LockPeople with that person, so of PINs that
 // arrive together each one sees the count that the one before it left.
 func (s *Service) checkEvent(ctx context.Context, tx *db.Tx, e deviceEvent, row *orgdb.AddEventParams) error {
@@ -199,7 +205,7 @@ func (s *Service) checkEvent(ctx context.Context, tx *db.Tx, e deviceEvent, row 
 	if err != nil || is == PINUnknown {
 		return err
 	}
-	try := orgdb.AddPinTryParams{Staff: e.StaffID, Device: tx.Actor().Device, Source: byUnlock, Result: "wrong"}
+	try := orgdb.AddPinTryParams{Staff: e.StaffID, Device: tx.Actor().Device, Source: byUnlock, Result: "wrong"} // also for a duty: the list of sources has none for it
 	if e.Kind == string(SealApprove) {
 		try.Source = byApprove
 	}
@@ -244,7 +250,7 @@ func heard(kind string, is PINResult, inPause bool) orgapi.DeviceEventResult {
 	switch {
 	case inPause:
 		return orgapi.Later
-	case kind == screenLocked || kind == screenOpened || is == PINRight:
+	case kind == screenLocked || kind == screenOpened || kind == leftDuty || is == PINRight:
 		return orgapi.Ok
 	case is == PINUnknown:
 		return orgapi.CannotCheck
@@ -383,7 +389,7 @@ type Spans struct {
 	Series                []string // empty: the device had none
 }
 
-// EventNumbers are the numbers that went to an unlock, a lock or an approval, each with the place of its stretch, from 1. They are for who looks for
+// EventNumbers are the numbers that went to an event of this kind, each with the place of its stretch, from 1. They are for who looks for
 // numbers of which nothing came, and tell nothing of what happened.
 func EventNumbers(ctx context.Context, r db.Reader, in Spans) (places []int32, seqs []int64, err error) {
 	rows, err := orgdb.New(r).EventNumbers(ctx, orgdb.EventNumbersParams{Devices: in.Devices, Series: in.Series, Seqs: in.Seqs, Untils: in.Untils})

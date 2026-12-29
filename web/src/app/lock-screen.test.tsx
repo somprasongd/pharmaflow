@@ -688,6 +688,8 @@ const altW = () => press('w', { alt: true, code: 'KeyW' })
 /** By the keyboard alone: with one who can go on duty the pad is there at once. */
 async function goesOnDuty(its = pin) { await says(only); await altW(); await pass(750); await enter(its) }
 const duties = async () => (await db().table('unlock').toArray()).filter((r: { duty?: boolean }) => r.duty) as { staffId: number; since: number; seen: number }[]
+/** What the server heard, but for the lock itself. */
+const heardDuty = (...kinds: string[]) => shows(async () => { await pass(100); expect(server.events.map(({ kind }) => kind).filter((kind) => !/lock|opened/.test(kind))).toEqual(kinds) })
 
 test('SYS-04/S31 SYS-04/S33 SYS-04/S35 SYS-04/S36 a pharmacist goes on duty by the keyboard, and stays so without the server, after the lock, with another seller and when the page is opened anew', async () => {
   const show = await withPharmacist()
@@ -712,7 +714,7 @@ test('SYS-04/S31 SYS-04/S33 SYS-04/S35 SYS-04/S36 a pharmacist goes on duty by t
   await sells()
   await says(since2)
   expect(await duties()).toEqual([first])
-  expect((await db().table<{ text: string }>('events').toArray()).filter(({ text: its }) => !/"(lock|unlock)"/.test(its))).toEqual([])
+  await heardDuty('duty')
   // Another tab says that they left.
   await db().table('unlock').delete('duty 2')
   await shows(() => { expect(bar()).toBe(only) })
@@ -776,6 +778,21 @@ test('SYS-04/S37 whoever leaves is asked once and for no PIN, and the bill stays
   await push(`ให้ ${names[2]!} ออกเวร`)
   await shows(() => expect([bar(), panel(), cart()]).toEqual([only, '', '45.00']))
   expect(await duties()).toEqual([])
+  await heardDuty('duty', 'off_duty')
+})
+test('SYS-04/S52 whoever cannot leave as this device has no numbers hears that in words about leaving, and stays on duty', async () => {
+  await withPharmacist()
+  await goesOnDuty()
+  await isOn()
+  await net(false)
+  await db().table('series').where('key').notEqual('store').delete()
+  await altW()
+  await pass(750)
+  await push(`ออกเวร ${names[2]!}`)
+  await pass(750)
+  await push(`ให้ ${names[2]!} ออกเวร`)
+  await see('จึงเก็บการออกเวรไม่ได้')
+  expect([text().includes('เก็บการยืนยัน'), (await duties()).length]).toEqual([false, 1])
 })
 test('SYS-04/S34 one PIN on the panel puts the pharmacist on duty and confirms the bill', async () => {
   await withPharmacist()
@@ -787,7 +804,9 @@ test('SYS-04/S34 one PIN on the panel puts the pharmacist on duty and confirms t
   await enter()
   await says(since2)
   await shows(() => { expect(panel()).not.toContain('ไม่มีเภสัชกรลงเวร'); expect(panel()).not.toContain('รอเภสัชกรยืนยัน') })
-  expect([(await duties()).map(({ staffId }) => staffId), isAsked()]).toEqual([[2], false])
+  await until(async () => expect((await duties()).map(({ staffId }) => staffId)).toEqual([2]))
+  expect(isAsked()).toBe(false)
+  await heardDuty('approve', 'duty')
 })
 test('SYS-04/S33 when this device cannot keep the duty it says so, and nobody is on duty', async () => {
   await withPharmacist()
