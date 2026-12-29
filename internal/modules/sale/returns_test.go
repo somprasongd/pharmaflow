@@ -87,6 +87,20 @@ func TestWhatCanComeBack(t *testing.T) {
 	equal(t, "BIL-03/S6 a quantity that is not known", fmt.Sprintln(*is.Why, is.PaidSatang == nil, is.LeftSatang == nil, is.Lines[0].NetSatang == nil, is.Lines[2].QtyBase == nil, len(is.Returns)), "bill_amount_unknown true true true true 2\n")
 }
 
+// A terminal says null for the part of a line that may have no discount (noShare of packages/rules/src/price/bill-discount.ts).
+func TestLineWithoutAPartOfTheDiscount(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 5, nil, nil)
+	s.receive(t, 2, 1, 5, nil, nil)
+	s.run(t, "update catalog.product set kind = 'drug', legal_class = 'general', updated_at = '2026-01-01Z' where id = 1")
+	b := off(bill(1, soaps(2, 1000), pieces(1, 1)), 100, 100, 0)
+	b.Lines[1].Discount = nil
+	s.send(t, 1, event(1), "1", body(pays(b, 0, coins(2900))))
+	equal(t, "BIL-03/S6 what the server has against it", s.rows(t, "select why from sale.sale_check where why like '%discount%' or why like '%total%'"), "")
+	is := s.returnsOf(t, 1)
+	equal(t, "BIL-03/S4 BIL-03/S6", body([]any{is.Why, is.Lines[0].NetSatang, is.Lines[1].NetSatang, is.PaidSatang, is.LeftSatang}), "[null,1900,1000,2900,2900]")
+}
+
 // allFromOne is what a bill says, when every line was sold from one lot.
 func allFromOne(b Bill) (is returnable) {
 	for i, l := range b.Lines {
@@ -104,6 +118,7 @@ func TestEveryOrderComesToWhatWasPaid(t *testing.T) {
 		"a discount":                 off(three(), 100, 31, 69, 0),
 		"a discount and rounded":     pays(off(three(), 100, 31, 68, 1), -31, coins(4334-100-31)),
 		"rounded by more than parts": pays(off(three(), 100, 31, 69, 0), -99, coins(3000), coins(4334-100-99-3000)),
+		"a drug has no part":         with(off(three(), 100, 100, 0, 0), func(b *Bill) { b.Lines[1].Discount, b.Lines[2].Discount = nil, nil }),
 		"rounded up":                 pays(three(), 25, coins(4359)),
 		"a line for nothing":         pays(off(bill(1, soaps(3, 100), soaps(4, 7), soaps(2, 0)), 28, 0, 28, 0), -75, coins(225)),
 	} {
@@ -158,6 +173,8 @@ func TestBillsWithoutAnAmount(t *testing.T) {
 		{with(plain(), func(b *Bill) { b.Total = nil }), amountUnknown},
 		{with(plain(), func(b *Bill) { b.Lines[1].Total = nil }), amountUnknown},
 		{with(less(), func(b *Bill) { b.Lines[1].Discount = nil }), amountUnknown},
+		{with(less(), func(b *Bill) { b.Lines[0].Discount, b.Lines[1].Discount = nil, nil }), amountUnknown},
+		{with(off(plain(), 100, 100, 0), func(b *Bill) { b.Lines[1].Discount = nil }), ""},
 		{with(plain(), func(b *Bill) { b.Cash = nil }), amountUnknown},
 		{pays(plain(), 0, coins(2000), Payment{Method: new("card")}), amountUnknown},
 		{with(plain(), func(b *Bill) { b.Total = new(int64(2499)) }), amountWrong},
@@ -184,6 +201,12 @@ func TestReturnStays(t *testing.T) {
 	} {
 		if err := dbtest.Exec(t, s.pool, as+sql); err == nil || !strings.Contains(err.Error(), "a return stays as it is") {
 			t.Errorf("BIL-03/S10 %s: %v", sql, err)
+		}
+	}
+	s.record(t, till, 2, bill(2, soaps(1, 1000)))
+	for parts, want := range map[string]string{"(2, 1, 1, 'unchecked', 1)": "belongs to another bill", "(1, 1, 1, 'unchecked', 1), (1, 1, 2, 'unchecked', 1)": "sale_return_line_once"} {
+		if err := dbtest.Exec(t, s.pool, cameBack(2, 1, parts)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("BIL-03/S10 %s: %v", parts, err)
 		}
 	}
 	for who, want := range map[db.Actor]int{till: 1, branch: 0} {

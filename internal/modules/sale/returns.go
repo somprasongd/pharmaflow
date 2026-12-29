@@ -106,8 +106,7 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 
 // price fills in what the customer paid, and says why nobody can tell.
 func (b *returnable) price(said Bill) (why string) {
-	given, _ := gifts(said)
-	paid, discounted := said.sum(), slices.Contains(given, 0)
+	paid, unsaid := said.sum(), false
 	if said.Total == nil || paid == nil {
 		return amountUnknown
 	}
@@ -116,16 +115,20 @@ func (b *returnable) price(said Bill) (why string) {
 		why = amountWrong
 	}
 	for i, l := range said.Lines {
-		if l.Total == nil || l.Discount == nil && discounted { // without a discount of the bill a terminal says nothing of its parts
+		if l.Total == nil {
 			return amountUnknown
 		}
-		off := amount(l.Discount)
+		off := amount(l.Discount) // null: the line may have no discount, as of a drug, so it has no part of that of the bill
+		unsaid = unsaid || l.Discount == nil
 		if off < 0 || *l.Total < off || *l.Total > money.Most {
 			why = amountWrong
 			continue
 		}
 		b.lines[i].net = *l.Total - off
 		left -= b.lines[i].net
+	}
+	if given, _ := gifts(said); why == "" && left != 0 && unsaid && slices.Contains(given, 0) { // or an older terminal did not say it
+		return amountUnknown
 	}
 	is := new(big.Int).Add(big.NewInt(*said.Total), big.NewInt(amount(said.Rounding)))
 	if why != "" || left != 0 || paid.Cmp(is) != 0 || paid.Sign() < 0 || paid.CmpAbs(big.NewInt(money.Most)) > 0 ||

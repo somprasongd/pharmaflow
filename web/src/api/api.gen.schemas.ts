@@ -700,7 +700,7 @@ export interface BillReturnable {
   /** That of BillLine */
   line: number;
   /**
-     * Why nothing of this line can be returned: goods_not_received when it was sold before the goods came in, so receive them first, or line_not_in_stock when it never took anything from the stock. Null: something could
+     * Why nothing of this line can be returned: goods_not_received when it was sold before the goods came in, so receive them first, or line_not_in_stock when it never took anything from the stock. Null: it was sold from the lots below. Those say what is left, which may be nothing
      * @nullable
      */
   why: string | null;
@@ -774,7 +774,7 @@ export interface BillReturn {
 
 export interface BillReturns {
   /**
-     * Why nothing of the bill can be returned: bill_amount_unknown when it does not say every quantity and amount, bill_amount_wrong when they do not add up. Then no amount below is known. Null: something can, or it all came back
+     * Why nothing of the bill can be returned: bill_amount_unknown when it does not say every quantity and amount, bill_amount_wrong when they do not add up. Then no amount below is known. Null: the amounts are known, which does not say that something can: every line may wait for goods, or have come back. See why and leftQty of the lines
      * @nullable
      */
   why: string | null;
