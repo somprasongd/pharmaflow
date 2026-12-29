@@ -4442,7 +4442,7 @@ components:
         id: { type: integer, format: int64 }
         at: { type: string, format: date-time }
         byName: { type: [string, "null"], description: "Null: not known, or the program did it" }
-        from: { type: [string, "null"], description: "A LotPart. Null: it was not in the shop, such as when a customer brought it back" }
+        from: { type: [string, "null"], description: "A LotPart. Null: it was not kept apart in this lot before, such as when a customer brought it back, or when its receipt was corrected: then reason says which one" }
         to: { type: [string, "null"], description: "A LotPart. Null: it left the shop, such as when its receipt was voided" }
         qty: { type: integer, format: int32 }
         reason: { type: string, description: "What somebody typed in moveLot, or what the program says about another document. Not what was typed in a return: that may say something about health, and is with the bill" }
@@ -4992,6 +4992,11 @@ components:
           items: { $ref: "#/components/schemas/GoodsReceiptLot" }
           x-go-type-skip-optional-pointer: true
           description: "Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft"
+        unkept:
+          type: array
+          items: { $ref: "#/components/schemas/GoodsReceiptUnkept" }
+          x-go-type-skip-optional-pointer: true
+          description: "As in GoodsReceiptConfirmed"
         voided: { $ref: "#/components/schemas/GoodsReceiptVoiding" }
         replaces: { $ref: "#/components/schemas/GoodsReceiptLink" }
         replacedBy: { $ref: "#/components/schemas/GoodsReceiptLink" }
@@ -5115,6 +5120,20 @@ components:
           items: { $ref: "#/components/schemas/GoodsReceiptPriceOutcome" }
           x-go-type-skip-optional-pointer: true
           description: "What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none"
+        unkept:
+          type: array
+          items: { $ref: "#/components/schemas/GoodsReceiptUnkept" }
+          x-go-type-skip-optional-pointer: true
+          description: "Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing"
+    GoodsReceiptUnkept:
+      type: object
+      required: [productId, lotNo, expiresOn, part, qty]
+      properties:
+        productId: { type: integer, format: int64 }
+        lotNo: { type: [string, "null"], description: "Of the lot in the receipt before. Null: not known, as with expiresOn" }
+        expiresOn: { type: [string, "null"], description: Such as 2026-12-31 }
+        part: { $ref: "#/components/schemas/LotPart" }
+        qty: { type: integer, format: int32, description: In the base unit }
     GoodsReceiptPage:
       type: object
       required: [receipts]

@@ -173,6 +173,10 @@ select m.ref, l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coal
 from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
 where m.shop_id = sqlc.arg(shop)::bigint and m.type = 'receive' and m.ref = any (sqlc.arg(refs)::text[]);
 
+-- name: NamesOfLots :many
+-- What tells these lots apart, as it is now. An empty day: not known.
+select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]);
+
 -- name: IncompleteLines :many
 -- The numbers of the lines of one kind of document whose lot has no number or no last day.
 select split_part(m.ref, ':', 2)::bigint as line from stock.lot l join stock.stock_movement m on m.shop_id = l.shop_id and m.lot_id = l.id and m.type = 'receive'
@@ -198,7 +202,7 @@ where l.shop_id = sqlc.arg(shop)::bigint and l.id > sqlc.arg(after)::bigint orde
 
 -- name: HeldMoves :many
 -- What went into the quarantine or what waits to be destroyed, or out of them, the newest first: up to most of each lot, before that
--- movement when there is one. One of stock.lot_move is there once, though it is two movements. An empty text: not in the shop.
+-- movement when there is one. One of stock.lot_move is there once, though it is two movements. An empty text: no part that is known here, see LotMove.
 select x.* from unnest(sqlc.arg(lots)::bigint[]) o (id) cross join lateral (
   select m.id, m.lot_id, m.ref, abs(m.qty_delta)::integer as qty, coalesce(d.from_status, case when m.qty_delta < 0 then m.status end, '')::text as from_status,
     coalesce(d.to_status, case when m.qty_delta > 0 then m.status end, '')::text as to_status, coalesce(d.reason, m.reason, '')::text as reason, m.created_at, m.created_by

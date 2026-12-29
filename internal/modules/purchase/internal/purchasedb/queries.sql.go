@@ -92,6 +92,28 @@ func (q *Queries) AddSupplier(ctx context.Context, arg AddSupplierParams) (int64
 	return id, err
 }
 
+const addUnkept = `-- name: AddUnkept :exec
+insert into purchase.goods_receipt_unkept (receipt_id, lot_id, status, qty)
+select $1::bigint, unnest($2::bigint[]), unnest($3::text[]), unnest($4::integer[])
+`
+
+type AddUnkeptParams struct {
+	Receipt    int64
+	Lots       []int64
+	Statuses   []string
+	Quantities []int32
+}
+
+func (q *Queries) AddUnkept(ctx context.Context, arg AddUnkeptParams) error {
+	_, err := q.db.Exec(ctx, addUnkept,
+		arg.Receipt,
+		arg.Lots,
+		arg.Statuses,
+		arg.Quantities,
+	)
+	return err
+}
+
 const confirmReceipt = `-- name: ConfirmReceipt :one
 with this as (select purchase.period_now()::text as period)
 update purchase.goods_receipt r set status = 'confirmed', vat_registered = $1, vat_rate = $2, is_rate_filled = r.vat_rate is null and $2::integer is not null, device_code = $3::text, period = this.period,
@@ -867,6 +889,41 @@ func (q *Queries) ListTold(ctx context.Context, arg ListToldParams) ([]ListToldR
 	for rows.Next() {
 		var i ListToldRow
 		if err := rows.Scan(&i.ProductID, &i.UnitCosts); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnkept = `-- name: ListUnkept :many
+select u.lot_id, u.status, u.qty from purchase.goods_receipt_unkept u where u.shop_id = $1::bigint and u.receipt_id = $2 order by u.lot_id, u.status
+`
+
+type ListUnkeptParams struct {
+	Shop    int64
+	Receipt int64
+}
+
+type ListUnkeptRow struct {
+	LotID  int64
+	Status string
+	Qty    int32
+}
+
+func (q *Queries) ListUnkept(ctx context.Context, arg ListUnkeptParams) ([]ListUnkeptRow, error) {
+	rows, err := q.db.Query(ctx, listUnkept, arg.Shop, arg.Receipt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnkeptRow
+	for rows.Next() {
+		var i ListUnkeptRow
+		if err := rows.Scan(&i.LotID, &i.Status, &i.Qty); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
