@@ -4,6 +4,7 @@ import { discountOf, overrideOf, toSend, type Proven, type SentApproval } from '
 import { isObject, isWhole, type Around, type ProductForSale } from './cart'
 import type { CheckedCart } from './cart-check'
 import { isTime, thaiDay, thaiTime } from './clock'
+import { numbersFor, numbersIn, sentOf, type NewProduct, type SentProduct } from './new-product'
 import type { OtherPaid, OtherWay } from './paid'
 import { tillIn, type ShopInSet, type Till } from './sale-data'
 
@@ -18,6 +19,8 @@ interface LineOfSale {
   /** The lots in hand. Null: nobody can say which. */
   picked: { lot: number; qty: number }[] | null
   onBox: string | null
+  /** The id in newProducts. Then product and unit are 0. Missing: the server gave the product. */
+  newProduct?: string
 }
 /** As the server takes it (POST /api/bills), with every name in test/cases/sent-bill.json and no other. Bills are never changed or
  *  deleted there, so nothing that somebody answered may get in here (ADR 0039). */
@@ -40,6 +43,8 @@ export interface BillContent {
   /** Who said that what was in hand had not expired, and the lines, from 1, that could not have been sold without it. Missing: there are none, or it was
    *  made before there was this, and it is sent as it is. */
   inDate?: { by: number; lines: number[] }
+  /** All of each product that is in the bill and was added here. Missing: there is none. */
+  newProducts?: SentProduct[]
 }
 
 /** settled: sent, and what it took is off the lots that the server gave since. stuck: the server did not keep it, and somebody has to look. again:
@@ -64,7 +69,7 @@ const placeOf = ({ series }: Placed) => (series === undefined ? 0 : Number(/\d*$
 export const inOrder = (a: Placed, b: Placed) => placeOf(a) - placeOf(b) || a.seq - b.seq
 
 /** What a page sells from. */
-export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<number, ProductForSale & { tradeName: string }>; cashRounding?: number | null }
+export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<number, ProductForSale & { tradeName: string; added?: NewProduct }>; cashRounding?: number | null }
 /** cash: what is left for it (cashFor). tendered: what the buyer gave in cash. */
 export interface Money { others: readonly OtherPaid[]; cash: RoundedCash; tendered: number }
 
@@ -80,6 +85,7 @@ function inDateOf({ bill, facts }: CheckedCart): BillContent['inDate'] {
 export function contentOf(sold: CheckedCart, { products, at, person }: AroundSale, shop: ShopInSet, no: string, { others, cash: { cashSatang, roundingSatang }, tendered }: Money, picks: (PickedLot[] | null)[], approvals: readonly Proven[]): BillContent {
   const { bill, checked, facts } = sold
   const [looked, inDate] = [lookedAt(bill, facts), inDateOf(sold)]
+  const added = [...new Set(bill.lines.map((l) => products.get(l.productId)!.added))].filter((its) => its !== undefined)
   const { name, legalName, addressShort, taxAddress, phone, licenseNo, taxId, taxBranch, vatRegistered, vatRate } = shop
   const total = checked.priced!.totalSatang!
   const cash = { method: 'cash' as const, channel: 'เงินสด', amount: cashSatang, reference: null, confirmedBy: null, tendered, change: tendered - cashSatang }
@@ -92,7 +98,7 @@ export function contentOf(sold: CheckedCart, { products, at, person }: AroundSal
     lines: bill.lines.map((l, i): LineOfSale => {
       const [its, priced] = [products.get(l.productId)!, checked.priced!.lines[i]!]
       return {
-        product: l.productId, name: its.tradeName, unit: l.unitId, unitName: its.units.find((u) => u.id === l.unitId)!.name, factor: l.baseUnits, qty: l.quantity,
+        ...numbersFor(l.productId, l.unitId), name: its.tradeName, unitName: its.units.find((u) => u.id === l.unitId)!.name, factor: l.baseUnits, qty: l.quantity,
         from: 'from' in priced ? priced.from : '', normal: priced.normal.totalSatang, ...overrideOf(sold, i),
         total: priced.totalSatang, discount: priced.shareSatang, picked: picks[i]?.map(({ lotId, quantity }) => ({ lot: lotId, qty: quantity })) ?? null, onBox: l.newLotExpiresOn,
       }
@@ -100,6 +106,7 @@ export function contentOf(sold: CheckedCart, { products, at, person }: AroundSal
     approvals: toSend(approvals, checked.seal),
     ...(looked && { checked: { lines: looked.lines.map((l) => l && { gates: l.gates, known: l.known }), asked: looked.asked } }),
     ...(inDate && { inDate }),
+    ...(added.length && { newProducts: added.map(sentOf) }),
   }
 }
 
@@ -107,7 +114,7 @@ export function contentOf(sold: CheckedCart, { products, at, person }: AroundSal
  *  that the rule chose make no other sale of it. */
 export function isSameSale({ content }: KeptBill, { bill, checked: { priced } }: CheckedCart) {
   const now = bill.lines.map((l, i) => [l.productId, l.unitId, l.baseUnits, l.quantity, l.newLotExpiresOn, priced?.lines[i]?.totalSatang, priced?.lines[i]?.shareSatang])
-  const then = content.lines.map((l) => [l.product, l.unit, l.factor, l.qty, l.onBox, l.total, l.discount])
+  const then = content.lines.map((l) => [numbersIn(l).product, numbersIn(l).unit, l.factor, l.qty, l.onBox, l.total, l.discount])
   const isPicked = bill.lines.every(({ picked }, i) => !picked || JSON.stringify(picked.map((p) => [p.lotId, p.quantity])) === JSON.stringify(content.lines[i]?.picked?.map((p) => [p.lot, p.qty])))
   return priced?.totalSatang === content.total && JSON.stringify(now) === JSON.stringify(then) && isPicked
 }

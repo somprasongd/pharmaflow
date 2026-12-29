@@ -401,12 +401,17 @@ var hidden = map[string]string{
 
 	"catalog.product_barcode.gtin": "PostgreSQL makes it from the barcode",
 
-	"catalog.product.named_version": "machinery: a number that follows the version. The names and the strength are in the trail themselves",
-	"catalog.till_product.till_id":  "machinery: tells a product that is sent again from another one. The row keeps it, and the server may not change it",
-	"label.product_label.symptom":   "what somebody typed. The row keeps it, also when nobody wants the choice any more, and the server may not change or delete it",
-	"label.product_label.label_key": "machinery: tells whether the label is still for the same drug, strength and ages",
-	"label.product_label.drug_key":  "machinery: tells whether the product is still what it was",
-	"catalog.sent_picture.event_id": "machinery: tells a picture that is sent again from another one. The row keeps it, and the server may not change it",
+	"catalog.product.named_version":     "machinery: a number that follows the version. The names and the strength are in the trail themselves",
+	"catalog.till_product.till_id":      "machinery: tells a product that is sent again from another one. The row keeps it, and the server may not change it",
+	"label.product_label.symptom":       "what somebody typed. The row keeps it, also when nobody wants the choice any more, and the server may not change or delete it",
+	"label.product_label.label_key":     "machinery: tells whether the label is still for the same drug, strength and ages",
+	"label.product_label.drug_key":      "machinery: tells whether the product is still what it was",
+	"label.own_revision.drug_key":       "machinery, as in label.product_label",
+	"label.own_revision.name":           "what somebody typed. The row keeps it, and the server may not change or delete it",
+	"label.own_revision.min_age_months": "a part of the text of the label. The row keeps it, and the server may not change or delete it",
+	"label.own_revision.max_age_months": "a part of the text of the label. The row keeps it, and the server may not change or delete it",
+	"label.own_revision.reason":         "what somebody typed, which may repeat the text. The row keeps it. It is written once",
+	"catalog.sent_picture.event_id":     "machinery: tells a picture that is sent again from another one. The row keeps it, and the server may not change it",
 
 	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",
 

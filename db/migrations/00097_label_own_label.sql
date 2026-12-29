@@ -31,7 +31,7 @@ create table label.own_revision (
   decided_at      timestamptz,
   decided_by      bigint references org.staff,
   foreign key (legal_entity_id, own_label_id) references label.own_label (legal_entity_id, id),
-  constraint own_revision_of_entity unique (legal_entity_id, id),
+  constraint own_revision_of_entity unique (legal_entity_id, id, written_at),
   constraint own_revision_once unique (own_label_id, number),
   constraint own_revision_decided_by_one check (num_nonnulls(is_accepted, decided_at, decided_by) in (0, 3)),
   constraint own_revision_says_why_not check ((reason is not null) = (is_accepted is false)),
@@ -42,13 +42,14 @@ create table label.own_revision (
 create table label.own_line (
   legal_entity_id    bigint not null default org.legal_entity() references org.legal_entity,
   revision_id        bigint not null,
+  written_at         timestamptz not null default now(), -- the server may not say it: so a line only goes with a revision of the same transaction
   position           int not null,
   field              text not null check (field in ('used_for', 'dose', 'frequency', 'meal', 'warning')),
   phrase_revision_id bigint references drugref.phrase,
   numbers            jsonb not null default '{}' check (drugref.values_ok(numbers)),
   text_th            text check (org.is_detail(text_th, 300) and text_th !~ '[{}]'),
   primary key (revision_id, position),
-  foreign key (legal_entity_id, revision_id) references label.own_revision (legal_entity_id, id),
+  constraint own_line_with_its_revision foreign key (legal_entity_id, revision_id, written_at) references label.own_revision (legal_entity_id, id, written_at),
   check (num_nonnulls(phrase_revision_id, text_th) = 1),
   check (text_th is null or numbers = '{}')
 );
@@ -61,12 +62,8 @@ alter table label.own_label enable row level security;
 alter table label.own_revision enable row level security;
 alter table label.own_line enable row level security;
 create policy share on label.own_label using (legal_entity_id = (select org.legal_entity()));
-create policy see on label.own_revision for select using (legal_entity_id = (select org.legal_entity()));
-create policy add on label.own_revision for insert with check (legal_entity_id = (select org.legal_entity()));
-create policy decide on label.own_revision for update using (legal_entity_id = (select org.legal_entity()) and is_accepted is null) with check (legal_entity_id = (select org.legal_entity()));
-create policy see on label.own_line for select using (legal_entity_id = (select org.legal_entity()));
--- Only together with its revision: now() is when the transaction began.
-create policy add on label.own_line for insert with check (legal_entity_id = (select org.legal_entity()) and exists (select from label.own_revision r where r.id = revision_id and r.written_at = now()));
+create policy share on label.own_revision using (legal_entity_id = (select org.legal_entity()));
+create policy share on label.own_line using (legal_entity_id = (select org.legal_entity()));
 grant select, insert (product_id), update (version, ended_at, ended_by) on label.own_label to pharmaflow_app;
 grant select, insert (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, is_accepted, decided_at, decided_by), update (is_accepted, reason, decided_at, decided_by) on label.own_revision to pharmaflow_app;
 grant select, insert (revision_id, position, field, phrase_revision_id, numbers, text_th) on label.own_line to pharmaflow_app;

@@ -149,7 +149,7 @@ func TestOwnLabels(t *testing.T) {
 	more := "เติมสมมติ"
 	if err := db.New(d.App).Write(t.Context(), pharm, func(ctx context.Context, tx *db.Tx) error {
 		return labeldb.New(tx).AddOwnLine(ctx, labeldb.AddOwnLineParams{Revision: 4, Position: 9, Field: "dose", Numbers: []byte("{}"), Text: &more})
-	}); err == nil || !strings.Contains(err.Error(), "row-level security") {
+	}); err == nil || !strings.Contains(err.Error(), "own_line_with_its_revision") {
 		t.Errorf("LBL-03/S25 one more line: %v", err)
 	}
 	trail := dbtest.Rows(t, d.Owner, "select concat_ws(' ', staff_id, action, before, after) from platform.audit_log where entity like 'label.own%' order by id")

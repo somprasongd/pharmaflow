@@ -2,6 +2,7 @@ import type { ProductToSell } from '@pharmaflow/rules'
 import type { KeptBill } from '@/local/bill'
 import type { LabelsHere } from '@/local/label-store'
 import type { DrugLabel, LabelLineField } from '@/local/label-words'
+import { numbersIn } from '@/local/new-product'
 import type { ProductInShop, SaleSet } from '@/local/sale-data'
 import { isNoDrug } from './sale-words'
 
@@ -11,13 +12,13 @@ export type Texts = Record<LabelLineField, string>
 /** months: null: only the years are known. */
 export type Age = { years: number; months: number | null }
 /** What a label needs of a bill that was sold, or of a cart, which has no number yet. */
-export interface ToLabel { content: Partial<Pick<KeptBill['content'], 'shop' | 'soldAt'>> & { no?: string | null; lines: readonly Pick<KeptBill['content']['lines'][number], 'product' | 'name' | 'unitName' | 'qty'>[] } }
+export interface ToLabel { content: Partial<Pick<KeptBill['content'], 'shop' | 'soldAt'>> & { no?: string | null; lines: readonly Pick<KeptBill['content']['lines'][number], 'product' | 'name' | 'unitName' | 'qty' | 'newProduct'>[] } }
 /** product: as it is sold now. Undefined: it is not here, or has another name than in the bill, so nothing of it is said of what was sold. isOfLaw: the law says what has to be on it, or nobody knows. */
 export interface SoldDrug { at: number; line: ToLabel['content']['lines'][number]; product: ProductInShop | undefined; isOfLaw: boolean }
 
 /** Also what may be a drug. */
 export const drugsIn = ({ content: { lines } }: ToLabel, { products }: Pick<SaleSet, 'products'>) => lines.flatMap((line, at): SoldDrug[] => {
-  const its = products.find(({ id }) => id === line.product)
+  const its = products.find(({ id }) => id === numbersIn({ unit: 0, ...line }).product)
   if (its && isNoDrug(its.product as Partial<ProductToSell>)) return []
   const product = its?.tradeName === line.name ? its : undefined
   return [{ at, line, product, isOfLaw: product?.product.legalClass !== 'general' }]

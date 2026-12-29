@@ -280,7 +280,7 @@ type LabelsOfProduct struct {
 	Chosen []ChosenLabel `json:"chosen"`
 	Id     int64         `json:"id"`
 
-	// LabelKey Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and when somebody chooses a label for the product or stops using it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength
+	// LabelKey Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and, after a dot, when somebody chooses a label for the product or stops using it. With another one in the set to sell with, ask for the labels again. When it is another one before the dot, the two are of different versions of the product, and the label may be for another strength: do not use it. When only what is after the dot is another one, the labels are still for the product, but which one is chosen is not known until they come
 	LabelKey    string   `json:"labelKey"`
 	Labels      []string `json:"labels"`
 	NoneBecause *NoLabel `json:"noneBecause"`

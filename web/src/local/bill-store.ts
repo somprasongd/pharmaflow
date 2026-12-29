@@ -9,6 +9,8 @@ import { isOfDevice, isOfOther, originOf, originTables, troublesOf, type Trouble
 import { isSame, type TillRow } from './sale-store'
 import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
 import { addRow, join, noteApart, openOf, rowFrom, rowsOf, shiftsOf } from './shift'
+import { withAdded } from './added-products'
+import type { AddedRow } from './new-product'
 import type { Failed, Store } from './store'
 
 // Finishes a sale on this device, without the server (test/scenarios/OFF-01.md, from S90 on). bill-send.ts sends it. Nothing here
@@ -79,13 +81,14 @@ async function withShift(keep: (isWithShift: boolean) => Promise<Sold>) {
 export function billStore({ db, inOne, watch }: Store) {
   const [tables, origin] = [seriesTables(db), originTables(db)]
   const [rows, products, lots, bills] = [db.table<TillRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<SaleSet['lots'][number], number>('lots'), db.table<KeptBill, string>('bills')]
+  const added = db.table<AddedRow, number>('added')
 
   /** What is kept now, when the cart would still be the same with it. Other products may have changed. Of the lots only that counts which somebody
    *  has to see first, as when one was put in quarantine since: how many there are changes all day. */
   async function stillSo({ checked, around, set, others }: Pick<Sale, 'checked' | 'around' | 'set'> & { others: readonly OtherPaid[] }) {
     const info = await db.table<SetInfo, string>('sale').get(formKey)
     const ids = checked.cart.lines.map((l) => l.productId)
-    const its = (await products.bulkGet(ids)).filter((p) => p !== undefined)
+    const its = withAdded((await products.bulkGet(ids)).filter((p) => p !== undefined), (await added.bulkGet(ids)).filter((p) => p !== undefined))
     if (!info) return refused('data_changed')
     const sold = await soldFrom(bills, set.shopId, info.epoch)
     // All of them at once, as one after the other takes much longer.
@@ -109,7 +112,7 @@ export function billStore({ db, inOne, watch }: Store) {
 
   return {
     /** The number, the bill and what it takes of the lots, or nothing. When no shift is open that is one more of these, and goes just before the bill. */
-    sell: ({ set, code, around, checked, tendered, others = [], approvals = [] }: Sale) => withShift((isWithShift) => inOne('rw', [rows, products, lots, bills, tables.held, tables.numbers, origin.server, db.table('events'), ...(isWithShift ? [shiftsOf(db)] : [])], async (): Promise<Sold> => {
+    sell: ({ set, code, around, checked, tendered, others = [], approvals = [] }: Sale) => withShift((isWithShift) => inOne('rw', [rows, products, added, lots, bills, tables.held, tables.numbers, origin.server, db.table('events'), ...(isWithShift ? [shiftsOf(db)] : [])], async (): Promise<Sold> => {
       const { id } = checked.bill
       // Before all else: what it took may be why the cart is not ready any more.
       const before = await bills.get(id)
