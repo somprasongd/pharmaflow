@@ -148,6 +148,11 @@ export interface ProductInSet {
   genericName: string | null;
   /** Another one whenever anything of the product or of its lots is another. It says nothing else, and is about 16 letters */
   fingerprint: string;
+  /**
+     * As in LabelsOfProduct. Null: this shop does not sell it, or suspended it. What a device kept before this field was there is of use without it
+     * @nullable
+     */
+  labelKey: string | null;
   /** What is in it, by which GET /api/products finds it too */
   otherNames: string[];
   /** @nullable */
@@ -4493,6 +4498,8 @@ export interface ProductLabels {
 
 export interface LabelsOfProduct {
   id: number;
+  /** Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength */
+  labelKey: string;
   labels: string[];
   toChoose: string[];
   noneBecause: NoLabel | null;

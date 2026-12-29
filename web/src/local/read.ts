@@ -12,6 +12,7 @@ export const is = <T>(isRight: (x: unknown) => boolean): Read<T> => (x) => {
   if (!isRight(x)) throw new NotRight('')
   return x as T
 }
+export const oneOf = <T extends string>(all: Record<string, T>) => is<T>((x) => Object.values<unknown>(all).includes(x))
 export const orNull = <T>(read: Read<T>): Read<T | null> => (x) => (x === null ? null : read(x))
 function at<T>(name: string | number, x: unknown, read: Read<T>) {
   try { return read(x) } catch (e) { throw e instanceof NotRight ? new NotRight(`.${name}${e.where}`) : e }

@@ -2,6 +2,7 @@ import { isOf, soldFrom, type KeptBill } from './bill'
 import { forgetTime } from './clock'
 import { drugStore } from './drug-store'
 import { dropSeals, eventsOf } from './event'
+import { labelStore } from './label-store'
 import { formKey, isSame, readChange, readSent, tillIn, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
 import { isSameHere, noteOut, noteServer, originOf, originTables, type Here } from './origin'
 import type { Failed, Store } from './store'
@@ -34,7 +35,7 @@ const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Sav
 export function saleStore({ db, inOne, watch }: Store) {
   const [rows, products, lots] = [db.table<InfoRow | TillRow | FirstRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
   /** Only these: a bill that was not sent is in another table. carts: what is being sold (cart-store.ts). unlock: what it is unlocked with (unlock-store.ts). */
-  const mine = [rows, products, lots, db.table('drugs'), db.table('carts'), db.table('unlock')]
+  const mine = [rows, products, lots, db.table('drugs'), db.table('labels'), db.table('carts'), db.table('unlock')]
   /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
   const clearOthers = (set: SetInfo) => Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), ...['carts', 'unlock'].map((its) => db.table<Here>(its).filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete())])
   const bills = db.table<KeptBill, string>('bills')
@@ -74,6 +75,8 @@ export function saleStore({ db, inOne, watch }: Store) {
   return {
     /** What drugs are checked with. It goes whenever the set to sell with goes, and is kept and read apart from it. */
     drugs: drugStore({ db, inOne }),
+    /** The same of the labels. No page holds these. */
+    labels: labelStore({ db, inOne }),
     belongTo,
 
     /** Before the server is asked. */

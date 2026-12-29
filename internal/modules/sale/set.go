@@ -60,11 +60,17 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 		if err != nil {
 			return err
 		}
+		keys, err := catalog.LabelKeys(ctx, r)
+		if err != nil {
+			return err
+		}
 		sold := []int64{}
 		for _, p := range products {
-			if out.Products = append(out.Products, productInSet(p)); p.IsSold {
-				sold = append(sold, p.ID)
+			one := productInSet(p)
+			if p.IsSold {
+				one.LabelKey, sold = new(keys[p.ID]), append(sold, p.ID)
 			}
+			out.Products = append(out.Products, one)
 		}
 		lots, err := stock.LotsForDevice(ctx, r, sold)
 		if err != nil {

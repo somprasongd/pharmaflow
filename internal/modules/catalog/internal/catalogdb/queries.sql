@@ -20,6 +20,12 @@ select p.id, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingre
 where p.id = sqlc.narg(product)::bigint
   or sqlc.narg(product)::bigint is null and exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint and not s.suspended) order by p.id;
 
+-- name: ListLabelKeys :many
+-- Of what this shop sells and has not suspended: another key whenever something is another by which a label is looked for (ListToLabel), or the name and the strength that are printed with it.
+select p.id, left(md5(jsonb_build_array(p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete, p.generic_name, p.strength_text,
+  array(select jsonb_build_array(i.ingredient_id, trim_scale(i.strength), i.strength_unit, trim_scale(i.per_amount), i.per_unit) from catalog.product_ingredient i where i.product_id = p.id order by i.position))::text), 12)::text as key
+from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not s.suspended;
+
 -- name: AddProduct :one
 -- No row: the group has a product of this item of the central data already.
 insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, class_by_registration, class_by_label, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, bottle_ml, route, is_kit,
