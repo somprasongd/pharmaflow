@@ -4,13 +4,13 @@ import { Button } from '@/ui/button'
 import { FieldError } from '@/ui/field'
 import { CheckboxField, RadioField, SelectField, TextField } from '@/ui/form-fields'
 import { UNKNOWN } from '@/ui/unknown'
-import { known } from './product-draft'
+import { isBottled, known } from './product-draft'
 import { optionsOf } from './queries'
-import { kinds } from './words'
+import { countOf, kinds } from './words'
 
 /** What is wrong, by the name of the field in ProductDetails. */
 export type Errors = Record<string, string>
-const inFold = ['genericName', 'strengthText', 'dosageForm', 'route', 'isKit', 'manufacturer', 'registrationNo'] as const
+const inFold = ['genericName', 'strengthText', 'dosageForm', 'bottleMl', 'route', 'isKit', 'manufacturer', 'registrationNo'] as const
 const shown = new RegExp(`^(tradeName|nameTh|kind|legalClass|baseUnit|ingredientsKnown|ingredients|ingredients\\.\\d+\\.(code|name|strength|strengthUnit|perAmount|perUnit)|${inFold.join('|')})$`)
 /** A newer server may find something wrong that has no field here. */
 export const hasField = (name: string) => shown.test(name)
@@ -23,7 +23,11 @@ const Wrong = ({ children }: { children?: string }) => children && <div tabIndex
 type ProductFieldsProps = { d: ProductDetails; choices?: ProductChoices; errors: Errors; put: (part: Partial<ProductDetails>) => void; onRemove: (at: number) => void; onPick: () => void }
 
 export function ProductFields({ d, choices, errors, put, onRemove, onPick }: ProductFieldsProps) {
-  const [unfolded, setUnfolded] = useState(false)
+  // Whoever comes for the bottle of a liquid has to see that field.
+  const [unfolded, setUnfolded] = useState(() => isBottled(d))
+  /** Then the field stays while somebody empties it. */
+  const [hadBottle, setHadBottle] = useState(false)
+  if (d.bottleMl != null && !hadBottle) setHadBottle(true)
   const isDrug = d.kind === 'drug'
   const text = (name: 'tradeName' | 'nameTh' | 'baseUnit' | 'genericName' | 'strengthText' | 'manufacturer' | 'registrationNo', label: string, hint?: string) =>
     <TextField label={label} hint={hint} autoComplete="off" value={d[name] ?? ''} onChange={(typed) => put({ [name]: typed })} error={errors[name]} />
@@ -53,6 +57,7 @@ export function ProductFields({ d, choices, errors, put, onRemove, onPick }: Pro
           {text('genericName', 'ชื่อสามัญ')}
           {text('strengthText', 'ข้อความความแรงบนกล่อง', 'พิมพ์ตามกล่อง')}
           <SelectField label="รูปแบบยา" options={optionsOf(choices?.dosageForms, d.dosageForm)} value={d.dosageForm ?? ''} onChange={(dosageForm) => put({ dosageForm: dosageForm || null })} error={errors.dosageForm} />
+          {(isBottled(d) || hadBottle || errors.bottleMl) && <BottleField ml={d.bottleMl} onChange={(bottleMl) => put({ bottleMl })} error={errors.bottleMl} />}
           <SelectField label="ทางให้ยา" options={optionsOf(choices?.routes, d.route)} value={d.route ?? ''} onChange={(route) => put({ route: route || null })} error={errors.route} />
           {text('manufacturer', 'ผู้ผลิต')}
           {text('registrationNo', 'เลขทะเบียน')}
@@ -61,6 +66,15 @@ export function ProductFields({ d, choices, errors, put, onRemove, onPick }: Pro
       </details>
     </>
   )
+}
+
+/** What is no whole number is 0, which is never saved, and not null, which would say that nobody knows it. */
+const mlOf = (text: string) => { const count = countOf(text); return count === undefined ? 0 : count }
+
+/** What is typed stays as it is, also when it is no whole number. */
+function BottleField({ ml, onChange, error }: { ml: number | null; onChange: (ml: number | null) => void; error?: string }) {
+  const [typed, setTyped] = useState('')
+  return <TextField label="มิลลิลิตรต่อขวด" hint="ดูจากขวดหรือกล่อง ใช้นับจำนวนที่กฎหมายจำกัด เว้นว่าง = ไม่ทราบ" autoComplete="off" inputMode="numeric" value={mlOf(typed) === ml ? typed : `${ml ?? ''}`} onChange={(text) => { setTyped(text); onChange(mlOf(text)) }} error={error} />
 }
 
 type IngredientProps = { of: ProductIngredient; baseUnit: string; choices?: ProductChoices; errorOf: (name: string) => string | undefined; put: (part: Partial<ProductIngredient>) => void; onRemove: () => void }

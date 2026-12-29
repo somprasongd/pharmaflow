@@ -40,7 +40,7 @@ const (
 var rightFor = map[int]org.Right{ofControlled: org.Dispense, ofAllergy: org.OverrideSafety, ofInteraction: org.OverrideSafety, ofWarfarin: org.Dispense, ofDiscount: org.ExceedDiscount}
 
 // byPIN are the reasons that can come or go with what the server found out about a PIN, or with whether it has it.
-var byPIN = []string{ApprovalMissing, ApprovalPINWrong, ApprovalPINUnknown, ApprovalInPause, ApprovalOther, ApprovalTimeWrong, ApproverNoRight, ApproverChanged, GiverNoRight, GiverUnproven, overCeiling}
+var byPIN = []string{ApprovalMissing, ApprovalPINWrong, ApprovalPINUnknown, ApprovalInPause, ApprovalOther, ApprovalTimeWrong, ApproverNoRight, ApproverChanged, GiverNoRight, GiverUnproven, overCeiling} // the last two only of a bill from before sale.sale_review
 
 // approved is what Approval.Content says: the bill as it was then. It has no answer, no name and no reason of anybody, and a field that
 // is not here makes all of it unreadable.
@@ -170,11 +170,11 @@ func tidyApprovals(said []json.RawMessage) []Approval {
 	return all
 }
 
-// ofApprovals says why the approvals of b do not hold. discount: the largest share that somebody approved who might. Nil: nobody did. products:
+// ofApprovals says why the approvals of b do not hold. isApproved: somebody who might approved its discounts and prices, however large. products:
 // what each line was, as in ofGates. ApprovalUnreadable is not here, as said has it.
-func ofApprovals(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b Bill, products []*catalog.ToPrice, others []int64) (all []ask, discount *limit, err error) {
+func ofApprovals(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b Bill, products []*catalog.ToPrice, others []int64) (all []ask, isApproved bool, err error) {
 	if len(b.Approvals) == 0 {
-		return nil, nil, nil
+		return nil, false, nil
 	}
 	add := func(is bool, why string) { all = addTo(all, is, 0, why) }
 	events := make([]string, len(b.Approvals))
@@ -183,7 +183,7 @@ func ofApprovals(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Ti
 	}
 	came, err := org.Approvals(ctx, r, r.Actor().Device, events)
 	if err != nil {
-		return nil, nil, err
+		return nil, false, err
 	}
 	for i, a := range b.Approvals {
 		of, isRight := a.read()
@@ -208,7 +208,7 @@ func ofApprovals(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Ti
 		add(!isInTime, ApprovalTimeWrong)
 		people, err := org.PeopleAt(ctx, r, it.At, []int64{it.Staff})
 		if err != nil {
-			return nil, nil, err
+			return nil, false, err
 		}
 		who := people[it.Staff]
 		if slices.Contains(others, it.Staff) {
@@ -220,14 +220,10 @@ func ofApprovals(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Ti
 			may, holds := who.May(rightFor[gate]), slices.Contains(of.Gates, gate) && of.holds(gate, b, products)
 			add(!may && who.Standing != org.NobodyKnows, ApproverNoRight)
 			add(!holds, ApprovalOther)
-			if gate == ofDiscount && may && holds && isOfThis && isInTime && it.PIN == org.PINRight {
-				if its := limitOf(who); discount == nil || its.why == "" || discount.why != "" && its.most > discount.most {
-					discount = &its
-				}
-			}
+			isApproved = isApproved || gate == ofDiscount && may && holds && isOfThis && isInTime && it.PIN == org.PINRight
 		}
 	}
-	return all, discount, nil
+	return all, isApproved, nil
 }
 
 // holds: what was approved for a gate is still so in the bill as it was sold. Who sold it does not matter: a discount and a price are what

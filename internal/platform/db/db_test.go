@@ -233,6 +233,9 @@ var (
 		88: `select set_config('pf.staff_id', '1', true), set_config('pf.action', 'made.up', true);
 			insert into purchase.goods_receipt_unkept (shop_id, receipt_id, lot_id, status, qty) select 1, r.id, (select min(id) from stock.lot where shop_id = 1), 'quarantined', 1 from purchase.goods_receipt r where r.shop_id = 1 and r.status = 'draft' order by r.id limit 1;`,
 		89: `update catalog.product set bottle_ml = 60;`,
+		90: `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no) select shop_id, legal_entity_id, gen_random_uuid(), device_id, '{}', 'made up' from sale.sale where shop_id = 1 limit 1;
+			insert into sale.sale_line (shop_id, sale_id, position, printed_name, unit_name, factor, qty) select 1, max(id), 1, 'x', 'x', 1, 1 from sale.sale where shop_id = 1;
+			insert into sale.sale_review (shop_id, sale_id, line_id, topic, staff_id, amount) select 1, sale_id, id, 'discount', 1, 1 from sale.sale_line where shop_id = 1 order by id desc limit 1;`,
 	}
 )
 

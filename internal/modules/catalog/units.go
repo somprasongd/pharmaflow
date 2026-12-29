@@ -126,9 +126,9 @@ func (s *Service) changeUnits(ctx context.Context, who db.Actor, product int64, 
 		if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
 			return err
 		}
-		notPharmacist := org.LockRights(ctx, tx, org.Classify)
-		if notPharmacist != nil && !errors.Is(notPharmacist, org.ErrForbidden) {
-			return notPharmacist
+		isPharmacist, err := mayClassify(ctx, tx)
+		if err != nil {
+			return err
 		}
 		q := catalogdb.New(tx)
 		if err := q.LockProduct(ctx, product); err != nil {
@@ -154,13 +154,21 @@ func (s *Service) changeUnits(ctx context.Context, who db.Actor, product int64, 
 		} else if err != nil {
 			return err
 		}
+		waits := false
+		if next.holds && !isPharmacist {
+			if its, err := s.read(ctx, tx, who.Shop, product); err != nil {
+				return err
+			} else if waits, err = s.mayBeLimited(ctx, tx, its.details); err != nil {
+				return err
+			}
+		}
 		if err := audit.Do(ctx, tx, next.action, ""); err != nil {
 			return err
 		}
 		if err := next.save(); err != nil {
 			return err
 		}
-		return q.NextVersion(ctx, catalogdb.NextVersionParams{ID: product, Holds: next.holds, MayClassify: notPharmacist == nil, By: who.Staff})
+		return q.NextVersion(ctx, catalogdb.NextVersionParams{ID: product, Holds: next.holds, MayClassify: isPharmacist, Waits: waits, By: who.Staff})
 	})
 }
 

@@ -46,7 +46,6 @@ func TestWhoSoldAndWhoGave(t *testing.T) {
 	each := with(sold(set(soaps(1, 1000), 999), set(soaps(1, 1000), 900)), func(b *Bill) {
 		b.Seller, b.Lines[0].OverrideBy, b.Lines[1].OverrideBy = new(int64(1)), new(int64(3)), new(int64(4))
 	})
-	const over, unproven, both = "1:over_ceiling 0:over_ceiling ", "1:giver_unproven 0:giver_unproven ", "1:over_ceiling 1:giver_unproven 0:over_ceiling 0:giver_unproven "
 	all := []struct {
 		what string
 		bill Bill
@@ -63,43 +62,43 @@ func TestWhoSoldAndWhoGave(t *testing.T) {
 		{"BIL-01/S35 a role that does not sell", by(plain(), 7, 7), "0:seller_no_right "},
 		{"BIL-01/S35 the right was taken away", by(plain(), 9, 9), "0:seller_no_right "},
 
-		{"BIL-01/S36 nobody says who gave a discount", nobody(less(1)), "0:giver_unknown " + over},
-		{"BIL-01/S36 nobody says who set a higher price", nobody(at(1001)), "1:price_set 1:giver_unknown "},
+		{"BIL-01/S36 nobody says who gave a discount", nobody(less(1)), "0:giver_unknown owner:0:?:1 "},
+		{"BIL-01/S36 nobody says who set a higher price", nobody(at(1001)), "1:giver_unknown "},
 		{"BIL-01/S36 a discount of nothing", nobody(less(0)), ""},
-		{"BIL-01/S36 of another shop", by(at(1001), 1, 8), "1:price_set 1:giver_not_here "},
-		{"BIL-01/S36 no such number", by(less(1), 1, 99), "0:giver_not_here " + over},
-		{"BIL-01/S36 closed", by(less(1), 1, 6), "0:giver_closed " + over},
-		{"BIL-01/S36 an assistant sets a higher price", by(at(1001), 3, 3), "1:price_set 1:giver_no_right "},
-		{"BIL-01/S36 the right was taken away", by(at(1000), 1, 11), "1:price_set 1:giver_no_right "},
-		{"BIL-01/S36 a pharmacist sets a higher price", by(at(1001), 3, 4), "1:price_set "},
-		{"BIL-01/S36 who sold is not named twice", by(at(1001), 6, 6), "1:price_set 0:seller_closed "},
+		{"BIL-01/S36 of another shop", by(at(1001), 1, 8), "1:giver_not_here "},
+		{"BIL-01/S36 no such number", by(less(1), 1, 99), "0:giver_not_here owner:0:99:1 "},
+		{"BIL-01/S36 closed", by(less(1), 1, 6), "0:giver_closed owner:0:6:1 "},
+		{"BIL-01/S36 an assistant sets a higher price", by(at(1001), 3, 3), "1:giver_no_right "},
+		{"BIL-01/S36 the right was taken away", by(at(1000), 1, 11), "1:giver_no_right "},
+		{"BIL-01/S36 a pharmacist sets a higher price", by(at(1001), 3, 4), ""},
+		{"BIL-01/S36 who sold is not named twice", by(at(1001), 6, 6), "0:seller_closed "},
 
-		{"BIL-01/S37 an assistant sells, and a pharmacist gives too much", by(less(101), 3, 4), both},
-		{"BIL-01/S37 an owner sells, and an assistant gives", by(less(1), 1, 3), over},
-		{"BIL-01/S37 two who each may", two(1, 50), "1:price_set " + unproven},
-		{"BIL-01/S37 one who gives twice", two(4, 50), "1:price_set " + both},
-		{"BIL-01/S37 the second may give nothing", two(3, 1), "1:price_set " + both},
-		{"BIL-01/S37 only the line of who may not", each, "1:price_set 2:price_set 1:giver_no_right " + over},
-		{"BIL-01/S37 an owner who may not go over a ceiling", by(less(1), 14, 14), over},
+		{"BIL-01/S37 BIL-01/S213 an assistant sells, and a pharmacist gives too much", by(less(101), 3, 4), "owner:0:4:101 "},
+		{"BIL-01/S37 an owner sells, and an assistant gives", by(less(1), 1, 3), "owner:0:3:1 "},
+		{"BIL-01/S37 two who each may", two(1, 50), "owner:1:4:100 owner:0:1:50 "},
+		{"BIL-01/S37 one who gives twice", two(4, 50), "owner:1:4:100 owner:0:4:50 "},
+		{"BIL-01/S37 the second may give nothing", two(3, 1), "owner:1:4:100 owner:0:3:1 "},
+		{"BIL-01/S37 only the line of who may not", each, "owner:1:3:1 "},
+		{"BIL-01/S37 an owner who may not go over a ceiling", by(less(1), 14, 14), "owner:0:14:1 "},
 		{"BIL-01/S37 a pharmacist who may not", by(less(100), 11, 11), ""},
 		{"BIL-01/S37 an owner who is a pharmacist too, and may not", by(less(100), 15, 15), ""},
-		{"BIL-01/S37 and more", by(less(101), 15, 15), over},
+		{"BIL-01/S37 and more", by(less(101), 15, 15), "owner:0:15:101 "},
 
-		{"BIL-01/S38 half of it by an owner, as an assistant says", by(less(500), 3, 1), unproven},
-		{"BIL-01/S38 as a pharmacist says", by(less(200), 4, 1), unproven},
-		{"BIL-01/S38 as a price", by(at(899), 4, 1), "1:price_set " + unproven},
-		{"BIL-01/S38 5% by a pharmacist, as an assistant says", by(less(50), 3, 4), unproven},
+		{"BIL-01/S38 BIL-01/S213 half of it by an owner, as an assistant says", by(less(500), 3, 1), "owner:0:1:500 "},
+		{"BIL-01/S38 as a pharmacist says", by(less(200), 4, 1), "owner:0:1:200 "},
+		{"BIL-01/S38 as a price", by(at(899), 4, 1), "owner:1:1:101 "},
+		{"BIL-01/S38 5% by a pharmacist, as an assistant says", by(less(50), 3, 4), "owner:0:4:50 "},
 		{"BIL-01/S38 5% by an owner, as a pharmacist says, who may give that", by(less(50), 4, 1), ""},
-		{"BIL-01/S38 a pharmacist gives 10%, and says that another gave 10% more", with(two(11, 90), func(b *Bill) { b.Seller = new(int64(4)) }), "1:price_set " + unproven},
-		{"BIL-01/S38 nobody knows what the seller may give", by(less(1), 5, 1), "0:seller_changed " + unproven},
-		{"BIL-01/S38 nobody says who sold", with(less(1), func(b *Bill) { b.Seller = nil }), "0:seller_unknown " + unproven},
+		{"BIL-01/S38 a pharmacist gives 10%, and says that another gave 10% more", with(two(11, 90), func(b *Bill) { b.Seller = new(int64(4)) }), "owner:1:4:100 owner:0:11:90 "},
+		{"BIL-01/S38 nobody knows what the seller may give", by(less(1), 5, 1), "0:seller_changed owner:0:1:1 "},
+		{"BIL-01/S38 nobody says who sold", with(less(1), func(b *Bill) { b.Seller = nil }), "0:seller_unknown owner:0:1:1 "},
 		{"BIL-01/S38 the owner sells", by(less(500), 1, 1), ""},
 
 		{"BIL-01/S39 the seller was saved since", by(plain(), 5, 5), "0:seller_changed "},
 		{"BIL-01/S39 a role is gone since", by(less(500), 12, 12), "0:seller_changed "},
 		{"BIL-01/S39 a right was given since", by(less(500), 13, 13), "0:seller_changed "},
 		{"BIL-01/S39 who gave a discount", by(less(500), 1, 5), "0:giver_changed "},
-		{"BIL-01/S39 who set a price", by(at(1), 1, 12), "1:price_set 1:giver_changed "},
+		{"BIL-01/S39 who set a price", by(at(1), 1, 12), "1:giver_changed "},
 	}
 	for i, one := range all {
 		equal(t, one.what, s.reasons(t, byte(i+1), one.bill), one.want)

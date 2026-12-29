@@ -1882,7 +1882,7 @@ export const getChangeProductUnitUrl = (id: number,
 }
 
 /**
- * Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold with them until somebody scans each on a pack again. Unless the pharmacist who confirmed it does it, a checked drug is unchecked after any change here, and sold as before. So it is after adding a unit
+ * Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold with them until somebody scans each on a pack again. Unless the pharmacist who confirmed it does it, a checked drug is unchecked after any change here, and sold as before. So it is after adding a unit. But a drug of which the law may limit the quantity waits for a pharmacist when somebody else adds a unit or changes its name or factor
  * @summary Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
  */
 export const changeProductUnit = async (id: number,
@@ -1944,7 +1944,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type ChangeProductUnitMutationVariables = {id: number;unit: number;data: ProductUnitSave}
 
     /**
- * Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold with them until somebody scans each on a pack again. Unless the pharmacist who confirmed it does it, a checked drug is unchecked after any change here, and sold as before. So it is after adding a unit
+ * Another factor makes a new unit in place of this one, with another id. Its barcodes come along, but nothing is sold with them until somebody scans each on a pack again. Unless the pharmacist who confirmed it does it, a checked drug is unchecked after any change here, and sold as before. So it is after adding a unit. But a drug of which the law may limit the quantity waits for a pharmacist when somebody else adds a unit or changes its name or factor
  * @summary Rename a unit, or say that it holds another number. Not the base unit, which is in the form of the product
  */
 export const useChangeProductUnit = <TError = ProblemResponse,
@@ -3030,7 +3030,7 @@ export const getCopyCentralItemsUrl = () => {
 }
 
 /**
- * A drug whose registration has a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
+ * A drug whose registration has a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. So does one of which the law may limit the quantity, when the central data has no base unit and somebody else than a pharmacist sends it. Sending this again changes nothing and gives the same products
  * @summary Add products that are copies of central items. Every shop of the group has them
  */
 export const copyCentralItems = async (centralItemsCopy: CentralItemsCopy, options?: RequestInit): Promise<copyCentralItemsResponse> => {
@@ -3090,7 +3090,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type CopyCentralItemsMutationVariables = {data: CentralItemsCopy}
 
     /**
- * A drug whose registration has a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. Sending this again changes nothing and gives the same products
+ * A drug whose registration has a legal class can be sold at once, and stays unchecked until a pharmacist confirms it. One without, or one that its registration lets only some places sell, waits for a pharmacist. So does one of which the law may limit the quantity, when the central data has no base unit and somebody else than a pharmacist sends it. Sending this again changes nothing and gives the same products
  * @summary Add products that are copies of central items. Every shop of the group has them
  */
 export const useCopyCentralItems = <TError = ProblemResponse,

@@ -29,7 +29,6 @@ func said(b Bill, costs []string) (all []ask) {
 	add(b.Checked != nil && (b.Checked.Asked == "" || b.RulesVersion == rulesVersion && !b.isBelieved()), 0, GatesUnreadable)
 	all = append(all, ofPayments(b)...)
 	for i, l := range b.Lines {
-		add(l.Override != nil, i+1, PriceSet)
 		add(l.From == catalog.FromMember, i+1, MemberPrice)
 		add(isBelow(l.Total, l.Discount, costs[i]), i+1, BelowCost)
 	}
@@ -47,6 +46,7 @@ func addTo(all []ask, is bool, line int, why string) []ask {
 type found struct {
 	asks      []ask
 	sums      sums
+	given     []given
 	needsDuty bool // something in it is, or may be, a drug that only a pharmacist on duty hands over
 }
 
@@ -71,7 +71,7 @@ func lookAgain(ctx context.Context, tx *db.Tx, event pgtype.UUID, at time.Time, 
 	})
 	if failed != nil && err == nil {
 		log.Error(ctx, "a bill could not be compared", log.Err(failed))
-		return found{asks: []ask{{0, CheckFailed}}}, nil
+		return found{asks: []ask{{0, CheckFailed}}, given: ofSetPrices(b)}, nil
 	}
 	return all, err
 }
@@ -111,17 +111,52 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b B
 			products[i] = &u
 		}
 	}
-	approvals, discount, err := ofApprovals(ctx, r, event, at, b, products, others)
+	approvals, isApproved, err := ofApprovals(ctx, r, event, at, b, products, others)
 	if err != nil {
 		return all, err
 	}
-	asks, sums := ofPrices(b, then, people, discount, units, of, prices, costs)
+	asks, sums, given := ofPrices(b, then, people, isApproved, units, of, prices, costs)
 	gates, err := ofGates(ctx, r, b, products)
 	if err != nil {
 		return all, err
 	}
 	needsDuty := slices.ContainsFunc(products, func(u *catalog.ToPrice) bool { return u != nil && mayBeControlled(*u) })
-	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, discount != nil), approvals, asks, gates, ofNobody(b, people[amount(b.Seller)], products)), sums, needsDuty}, nil
+	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, isApproved, given), approvals, asks, gates, ofNobody(b, people[amount(b.Seller)], products)), sums, given, needsDuty}, nil
+}
+
+// given is what somebody gave over a ceiling and nobody approved, for the owner to see later (docs/adr/0040-block-warn-or-review-later.md).
+type given struct {
+	line   int    // whose price somebody set. 0: the discount of the bill
+	by     *int64 // as the bill says. Nil: it does not
+	satang *int64 // less than normal. Nil: not known
+}
+
+// ofSetPrices are all prices that somebody set in a bill that nobody could compare.
+func ofSetPrices(b Bill) (all []given) {
+	for i, l := range b.Lines {
+		if l.Override != nil {
+			all = append(all, given{i + 1, l.OverrideBy, nil})
+		}
+	}
+	return all
+}
+
+func ofCeilings(b Bill, lines []pricedLine, isWhole bool, is atSale) (all []given) {
+	off, isOver := new(int64), false
+	for i, l := range lines {
+		if by := b.Lines[i].OverrideBy; b.Lines[i].Override != nil && (l.normal.Total == nil && is.mayBeOver(b, amount(by)) || amount(l.less) > 0 && slices.Contains(l.over, amount(by))) {
+			all = append(all, given{i + 1, by, l.less})
+		}
+		*off += amount(l.share)
+		isOver = isOver || l.share != nil && slices.Contains(l.over, amount(b.Discount.By))
+	}
+	if !isWhole {
+		off = nil
+	}
+	if isOver {
+		all = append(all, given{0, b.Discount.By, off})
+	}
+	return all
 }
 
 // gifts are what somebody gave: the discount of the bill, on line 0, and each price that was set for a line. By nil: it does
@@ -153,8 +188,8 @@ func named(b Bill) (all []int64) {
 }
 
 // ofPeople says who might not do what the bill says that they did. Nothing of them is told but that. isApproved: somebody who may set a price
-// approved all that were set.
-func ofPeople(b Bill, people map[int64]org.Was, isApproved bool) (all []ask) {
+// approved all that were set. listed: a lower price among them needs no right, as the owner sees it.
+func ofPeople(b Bill, people map[int64]org.Was, isApproved bool, listed []given) (all []ask) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	if b.Seller != nil { // SellerUnknown
 		who := people[*b.Seller]
@@ -181,7 +216,8 @@ func ofPeople(b Bill, people map[int64]org.Was, isApproved bool) (all []ask) {
 		add(who.Standing == org.NotHere && !isSeller, line, GiverNotHere)
 		add(who.Standing == org.Closed && !isSeller, line, GiverClosed)
 		add(who.Standing == org.NobodyKnows && !isSeller, line, GiverChanged)
-		add(who.Standing == org.Worked && line > 0 && !who.May(org.ExceedDiscount) && !isApproved, line, GiverNoRight)
+		isLower := slices.ContainsFunc(listed, func(g given) bool { return g.line == line && g.satang != nil })
+		add(who.Standing == org.Worked && line > 0 && !who.May(org.ExceedDiscount) && !isApproved && !isLower, line, GiverNoRight)
 	}
 	return all
 }
@@ -229,11 +265,11 @@ func ofRounding(b Bill, then org.Then) []ask {
 }
 
 // ofPrices compares what the lines cost and whether they could be sold. of: a unit of the product of each line, as in look.
-// approved: see ofApprovals.
-func ofPrices(b Bill, then org.Then, people map[int64]org.Was, approved *limit, units []catalog.Unit, of []int64, prices map[int64]catalog.ToPrice, costs []string) (all []ask, made sums) {
+// isApproved: see ofApprovals.
+func ofPrices(b Bill, then org.Then, people map[int64]org.Was, isApproved bool, units []catalog.Unit, of []int64, prices map[int64]catalog.ToPrice, costs []string) (all []ask, made sums, over []given) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	opened := func(t org.Topic) bool { return slices.Contains(then.Open, string(t)) }
-	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people), approved: approved}
+	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people), isApproved: isApproved}
 	if is.seller = limitOf(people[amount(b.Seller)]); people[amount(b.Seller)].Standing == org.NobodyKnows {
 		is.seller = limit{0, overCeiling} // so nobody can tell that it needs no proof
 	}
@@ -276,7 +312,7 @@ func ofPrices(b Bill, then org.Then, people map[int64]org.Was, approved *limit, 
 		add(isBelow(l.total, l.share, costs[i]), i+1, BelowCost)
 	}
 	for _, a := range asks {
-		add(true, a.line, a.why)
+		add(a.why == normalUnknown, a.line, a.why) // the others are in over, for the owner and not for the queue
 	}
 	switch {
 	case out.why == lineUnknown:
@@ -289,7 +325,7 @@ func ofPrices(b Bill, then org.Then, people map[int64]org.Was, approved *limit, 
 			made.add(0, *out.total, 0)
 		}
 	}
-	return all, made
+	return all, made, ofCeilings(b, lines, out.total != nil, is)
 }
 
 // ofShopOnly: it is not about the product, but about whether this shop sells it.

@@ -69,8 +69,8 @@ func TestWhatSomebodyApproved(t *testing.T) {
 	boxes.Qty, boxes.Normal, boxes.Total = 2, new(int64(2000)), new(int64(2000))
 	drug := sells(3, box(), soaps(1, 1000), unsure(2))
 	withLess := with(off(sold(box(), soaps(1, 1000)), 100, 100), func(b *Bill) { gave(b, 3, 3) })
-	const over, price = "1:over_ceiling 0:over_ceiling ", "1:price_set 1:giver_no_right 1:over_ceiling 0:over_ceiling "
-	const paused = "1:price_set 1:giver_no_right 0:approval_in_pause 1:over_ceiling 0:over_ceiling "
+	const over, price = "owner:0:3:100 ", "owner:1:3:100 " // for the owner to see: BIL-01/S212
+	const paused = "0:approval_in_pause " + price
 	type one struct {
 		what     string
 		bill     Bill
@@ -90,16 +90,16 @@ func TestWhatSomebodyApproved(t *testing.T) {
 	}
 	for i, c := range []one{
 		{what: "BIL-01/S170 10% by an assistant, and a pharmacist approved", bill: less(100, 3, 3), staff: 4, gates: five},
-		{what: "BIL-01/S170 more than a pharmacist may", bill: less(101, 3, 3), staff: 4, gates: five, want: over},
+		{what: "BIL-01/S170 BIL-01/S211 more than a pharmacist may give", bill: less(101, 3, 3), staff: 4, gates: five},
 		{what: "BIL-01/S170 an owner", bill: less(500, 3, 3), staff: 1, gates: five},
-		{what: "BIL-01/S170 a price", bill: at(900), staff: 4, gates: five, want: "1:price_set "},
-		{what: "BIL-01/S170 a price that is too low for a pharmacist", bill: at(899), staff: 4, gates: five, want: "1:price_set " + over},
+		{what: "BIL-01/S170 a price", bill: at(900), staff: 4, gates: five},
+		{what: "BIL-01/S170 BIL-01/S211 a price that is too low for a pharmacist to set alone", bill: at(899), staff: 4, gates: five},
 		{what: "BIL-01/S170 a discount of somebody else", bill: less(50, 3, 4), staff: 4, gates: five},
-		{what: "BIL-01/S170 too much together", bill: two, staff: 4, gates: five, want: "1:price_set 1:giver_unproven 0:giver_unproven "},
-		{what: "BIL-01/S170 which an owner may", bill: two, staff: 1, gates: five, want: "1:price_set "},
+		{what: "BIL-01/S170 BIL-01/S211 of two together", bill: two, staff: 4, gates: five},
+		{what: "BIL-01/S170 by an owner", bill: two, staff: 1, gates: five},
 
 		{what: "BIL-01/S171 no such event", bill: less(100, 3, 3), staff: 4, gates: five, isAbsent: true, want: "0:approval_missing " + over},
-		{what: "BIL-01/S171 a wrong PIN", bill: at(900), staff: 4, gates: five, result: "wrong", want: "1:price_set 1:giver_no_right 0:approval_pin_wrong 1:over_ceiling 0:over_ceiling "},
+		{what: "BIL-01/S171 BIL-01/S212 a wrong PIN", bill: at(900), staff: 4, gates: five, result: "wrong", want: "0:approval_pin_wrong " + price},
 		{what: "BIL-01/S171 the one of before", bill: less(100, 3, 3), staff: 4, gates: five, result: "old", want: "0:approval_pin_wrong " + over},
 		{what: "BIL-01/S171 nobody can tell", bill: less(100, 3, 3), staff: 4, gates: five, result: "unknown", want: "0:approval_pin_unknown " + over},
 		{what: "BIL-01/S171 5 minutes after the sale", bill: less(100, 3, 3), staff: 4, gates: five, at: "2026-06-01T10:05:00+07:00"},
@@ -118,12 +118,12 @@ func TestWhatSomebodyApproved(t *testing.T) {
 		{what: "BIL-01/S172 for another gate", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Gates = []int{ofControlled} }, want: "0:approval_other " + over},
 
 		{what: "BIL-01/S173 another seller", bill: less(100, 3, 3), staff: 4, gates: five, now: func(b *Bill) { b.Seller = new(int64(1)) }},
-		{what: "BIL-01/S173 another seller of a price", bill: at(900), staff: 4, gates: five, now: func(b *Bill) { b.Seller = new(int64(1)) }, want: "1:price_set "},
-		{what: "BIL-01/S173 another seller, and more than who approved may", bill: less(101, 1, 3), staff: 4, gates: five, now: func(b *Bill) { b.Seller = new(int64(3)) }, want: over},
+		{what: "BIL-01/S173 another seller of a price", bill: at(900), staff: 4, gates: five, now: func(b *Bill) { b.Seller = new(int64(1)) }},
+		{what: "BIL-01/S173 another seller, and more than who approved may give alone", bill: less(101, 1, 3), staff: 4, gates: five, now: func(b *Bill) { b.Seller = new(int64(3)) }},
 		{what: "BIL-01/S173 another seller and total", bill: less(100, 1, 3), staff: 4, gates: five, is: func(of *approved) { of.Total = nil }, now: func(b *Bill) { b.Seller = new(int64(3)) }, want: "0:approval_other " + over},
 		{what: "BIL-01/S173 another quantity", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Lines[0].Qty = 2 }, want: "0:approval_other " + over},
-		{what: "BIL-01/S173 another price", bill: at(900), staff: 4, gates: five, is: func(of *approved) { of.Lines[0].Override = new(int64(901)) }, want: "1:price_set 1:giver_no_right 0:approval_other 1:over_ceiling 0:over_ceiling "},
-		{what: "BIL-01/S173 set by another", bill: at(900), staff: 4, gates: five, is: func(of *approved) { of.Lines[0].OverrideBy = nil }, want: "1:price_set 1:giver_no_right 0:approval_other 1:over_ceiling 0:over_ceiling "},
+		{what: "BIL-01/S173 another price", bill: at(900), staff: 4, gates: five, is: func(of *approved) { of.Lines[0].Override = new(int64(901)) }, want: "0:approval_other " + price},
+		{what: "BIL-01/S173 set by another", bill: at(900), staff: 4, gates: five, is: func(of *approved) { of.Lines[0].OverrideBy = nil }, want: "0:approval_other " + price},
 		{what: "BIL-01/S173 another discount", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Discount = &Discount{Satang: new(int64(99)), By: of.Seller} }, want: "0:approval_other " + over},
 		{what: "BIL-01/S173 another total", bill: less(100, 3, 3), staff: 4, gates: five, is: func(of *approved) { of.Total = nil }, want: "0:approval_other " + over},
 
@@ -213,7 +213,7 @@ func TestWhatSomebodyApproved(t *testing.T) {
 	s.entered(t, 92, 1, june, "right", false, body(of))
 	cheap.Approvals = of.with(92)
 	s.reasons(t, 0xf2, cheap)
-	equal(t, "BIL-01/S170 below cost", s.rows(t, "select why from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+of.BillEvent+"' and why <> 'bill_no_used' order by c.id"), "price_set, below_cost")
+	equal(t, "BIL-01/S170 below cost", s.rows(t, "select why from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+of.BillEvent+"' and why <> 'bill_no_used' order by c.id"), "below_cost")
 	equal(t, "BIL-01/S170 and without anybody", s.reasons(t, 0xf3, at(900)), price)
 }
 
@@ -236,7 +236,7 @@ func TestADeviceHearsNothingOfAPIN(t *testing.T) {
 		heard[answer(n, b)], all = true, append(all, b)
 		found[s.rows(t, "select why from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+event(n)+"' order by c.id")] = true
 	}
-	if len(heard) != 1 || !heard[`{"result":"recorded",,"checks":2}`] || len(found) != 5 { // price_set and short. All of a pause are the same, and so are wrong and old
+	if len(heard) != 1 || !heard[`{"result":"recorded",,"checks":1}`] || len(found) != 5 { // short. All of a pause are the same, and so are wrong and old
 		t.Errorf("BIL-01/S177 the device hears %v, of %v", heard, found)
 	}
 	before := s.rows(t, "select concat_ws(' ', sale_id, why) from sale.sale_check order by id")
@@ -245,7 +245,7 @@ func TestADeviceHearsNothingOfAPIN(t *testing.T) {
 	for i, b := range all {
 		heard[answer(i+1, b)] = true
 	}
-	if len(heard) != 1 || !heard[`{"result":"same",,"checks":2}`] {
+	if len(heard) != 1 || !heard[`{"result":"same",,"checks":1}`] {
 		t.Errorf("BIL-01/S177 sent again it hears %v", heard)
 	}
 	equal(t, "BIL-01/S177 the reasons after another result", s.rows(t, "select concat_ws(' ', sale_id, why) from sale.sale_check order by id"), before)
@@ -318,7 +318,7 @@ func TestApprovalsThatCannotBeRead(t *testing.T) {
 				t.Errorf("BIL-01/S178 %s: %s", c.what, got)
 			}
 		}
-		if got := s.rows(t, "select why from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+event(n)+"' order by c.id"); !strings.Contains(got, ApprovalUnreadable) || !strings.Contains(got, overCeiling) {
+		if got := s.rows(t, "select why from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+event(n)+"' order by c.id"); !strings.Contains(got, ApprovalUnreadable) || s.rows(t, "select concat_ws(' ', r.staff_id, r.amount) from sale.sale_review r join sale.sale s on s.id = r.sale_id where s.event_id = '"+event(n)+"'") != "3 500" {
 			t.Errorf("BIL-01/S178 %s: %s", c.what, got)
 		}
 	}
