@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
+import { checkSale, type SaleBill, type SaleFacts } from '@pharmaflow/rules'
 import { expect, test } from 'vitest'
-import type { DrugData } from '@/api/api.gen.schemas'
+import type { DrugData, InteractionsInSet } from '@/api/api.gen.schemas'
 import { codesOf, lookIn, readDrugs, searchIn } from './drug-data'
-import { drugSet, made } from './drug-sample'
+import { drugSet, interactions, made } from './drug-sample'
 import { onDay } from './sale-data'
 
 const data = drugSet().data!
@@ -86,4 +87,61 @@ test('OFF-01/S330 the whole of any name of an ingredient is that ingredient, bef
   const search = searchIn({ ...data, ingredients })
   const idsOf = (typed: string) => search(typed).hits.map((h) => h.ingredient.id)
   expect(['shamin b1', 'zeta salt', 'zeta', 'สมมติ', 'old'].map(idsOf)).toEqual([[3, 5, 2, 1], [3, 4], [3, 4], [3, 6], [3]])
+})
+
+const wrongRule = (more: object, pairs?: unknown): Partial<InteractionsInSet> => ({ rules: [{ ...interactions.rules[1]!, ...more, ...(pairs !== undefined && { cases: [{ ...interactions.rules[1]!.cases[0]!, pairs: pairs as number[][] }] }) }] })
+test.each<[string, string, Partial<InteractionsInSet>]>([
+  ['two rules with one code', '.rules.1.code', { rules: [interactions.rules[0]!, interactions.rules[0]!] }],
+  ['one that is not here', '.rules.0.cases.0.pairs.0', wrongRule({}, [[1, 77]])],
+  ['one that is here only by the number that was merged', '.rules.0.cases.0.pairs.1', wrongRule({}, [[1, 2], [2, 91]])],
+  ['one with itself', '.rules.0.cases.0.pairs.0', wrongRule({}, [[1, 1]])],
+  ['three in a pair', '.rules.0.cases.0.pairs.0', wrongRule({}, [[1, 2, 3]])],
+  ['no severity', '.rules.0.severity', wrongRule({ severity: undefined })],
+  ['an empty text of its own', '.rules.0.cases.0.effectTh', wrongRule({ cases: [{ ...interactions.rules[1]!.cases[0]!, effectTh: '' }] })],
+  ['a gap of one that is not here', '.gaps.0.ingredientIds', { gaps: [{ saidTh: 'x', ingredientIds: [1, 77] }] }],
+  ['no gaps', '.gaps', { gaps: undefined as never }],
+])('OFF-01/S346 nothing is taken with %s', (_, where, more) => {
+  expect(wrongIn({ interactions })).toBeNull()
+  expect(wrongIn({ interactions: { ...interactions, ...more } })).toBe(`.data.interactions${where}`)
+})
+
+const paired = lookIn({ ...data, ingredients: [...data.ingredients, made(5)], interactions }).interactions!
+test('OFF-01/S344 every rule about two, with the words that the pair has itself, whichever is asked first and by a number that was merged', () => {
+  const both = paired.between(1, 2)
+  expect(both).toEqual([
+    { code: 'INT-90001', severity: 'stop', effect: 'ผลสมมติ INT-90001', management: 'วิธีเฉพาะคู่สมมติ', applies: 'ชนิดกินสมมติ', isChecked: false, sides: [{ ingredientId: 2, areas: ['systemic'] }, { ingredientId: 1, areas: ['systemic', 'local'] }] },
+    { code: 'INT-90002', severity: 'avoid', effect: 'ผลเฉพาะคู่สมมติ', management: 'วิธีสมมติ INT-90002', applies: null, isChecked: false, sides: [{ ingredientId: 1, areas: ['systemic'] }, { ingredientId: 2, areas: ['systemic'] }] },
+  ])
+  expect([paired.between(2, 1), paired.between(91, 2), paired.between(2, 91)]).toEqual([both, both, both])
+  expect([[1, 4], [4, 2]].map(([a, b]) => paired.between(a!, b!).map((r) => `${r.code} ${r.severity} ${r.management}`))).toEqual([['INT-90001 avoid วิธีสมมติ INT-90001'], ['INT-90001 avoid วิธีสมมติ INT-90001']])
+  expect([[1, 3], [1, 1], [1, 91], [1, 77], [77, 78]].map(([a, b]) => paired.between(a!, b!))).toEqual([[], [], [], [], []])
+})
+test('OFF-01/S345 a document was read about one that is in a pair or in a gap, whatever was read for warnings', () => {
+  const [one, other] = ['ห้ามใช้กับยากลุ่มสมมติ', 'ห้ามใช้กับยาสมมติอื่น']
+  // 2 has no document for warnings, and 5 has one.
+  expect([1, 91, 2, 3, 4, 5, 77].map((id) => { const { hasSources, notCovered } = paired.gapsOf(id); return [id, hasSources, ...notCovered] }))
+    .toEqual([[1, true, one], [91, true, one], [2, true], [3, true, one, other], [4, true], [5, false], [77, false]])
+})
+
+/** What the rules say of interactions in a bill with these two products. */
+function said(its: Parameters<typeof lookIn>[0], ...ids: number[]) {
+  const bill = { id: 'b', rulesVersion: 1, sellerId: 1, receiver: null, buyer: null, isForAnother: null, isMember: false, discount: null, answers: null, lines: ids.map((id) => ({
+    productId: id, unitId: 1, quantity: 1, baseUnits: 1, picked: null, newLotExpiresOn: null, unitRetiredAt: null, cost: null, overrideSatang: null, prices: [],
+    product: { kind: 'drug', legalClass: 'general', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: false, isForSale: true, hasIngredient: true },
+  })) } as unknown as SaleBill
+  const facts = { today: '2026-06-15', at: 0, lots: [], staff: [], onDuty: [], posts: [], codes: codesOf(its), drugs: lookIn(its) } as unknown as SaleFacts
+  return checkSale(bill, facts).findings.filter((f) => f.because.startsWith('interaction_')).map((f) => [f.because, f.interaction?.code, f.interaction?.management].filter(Boolean).join(' '))
+}
+test('OFF-01/S349 OFF-01/S347 a bill with two drugs that do not go together says so from the set, and without the data that there is none', () => {
+  const [read, { interactions: _, ...older }] = [readDrugs(JSON.parse(JSON.stringify({ ...drugs, data: { ...data, interactions } }))).its!.data!, data]
+  expect(said(read, 1, 7)).toEqual(expect.arrayContaining(['interaction_stop_unchecked INT-90001 วิธีเฉพาะคู่สมมติ']))
+  expect(said(read, 1, 7).join()).not.toContain('interaction_no_data')
+  const sent = readDrugs({ ...drugs, data: older })
+  expect([sent.where, sent.its?.data?.interactions]).toEqual([null, null])
+  for (const without of [older, sent.its!.data!]) {
+    expect([lookIn(without).interactions, lookIn(without).ofTopic('madeup_topic', 1).warnings.length]).toEqual([null, 1])
+    expect(said(without, 1, 7).join()).toContain('interaction_no_data')
+  }
+  // Empty is something else: nothing was read about any of them.
+  expect([lookIn(data).interactions!.gapsOf(1), said(data, 1, 7).join().includes('interaction_no_data')]).toEqual([{ hasSources: false, notCovered: [] }, false])
 })

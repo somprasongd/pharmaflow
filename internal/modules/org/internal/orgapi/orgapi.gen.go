@@ -321,7 +321,7 @@ type Device struct {
 	Version  int32 `json:"version"`
 }
 
-// DeviceEventResult ok: the server has it, and a PIN was right. enter_pin: the PIN did not fit, so this person has to enter it again. cannot_check: nobody can tell. later: the PIN came while this person was paused, and the device never hears more about it. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After all of these the device need not send it again. not_kept: the server does not have it, so the device keeps it
+// DeviceEventResult ok: the server has it, and a PIN was right. For lock and opened it says only that the server has it. enter_pin: the PIN did not fit, so this person has to enter it again. cannot_check: nobody can tell. later: the PIN came while this person was paused, and the device never hears more about it. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After all of these the device need not send it again. not_kept: the server does not have it, so the device keeps it
 type DeviceEventResult string
 
 // DeviceEventResults defines model for DeviceEventResults.
@@ -331,7 +331,7 @@ type DeviceEventResults struct {
 
 // DeviceEvents defines model for DeviceEvents.
 type DeviceEvents struct {
-	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills. kind: unlock, lock or approve. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And only for unlock and approve, staffId, keyId (PinKey.id) and sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does. Only for approve, contentHash (base64): SHA-256 of what was approved, the one that the PIN is sealed for
+	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills. kind: unlock (without the server), lock, approve, or opened: the server unlocked this device, and only for that this event has a staffId and nothing of a PIN. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And for unlock and approve, staffId, keyId (PinKey.id) and sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does. Only for approve, contentHash (base64): SHA-256 of what was approved, the one that the PIN is sealed for
 	Events []string `json:"events"`
 }
 
@@ -1177,7 +1177,7 @@ type ServerInterface interface {
 	// ChangeColorMode Save the colour mode of the device that asks
 	// (POST /api/device/color-mode)
 	ChangeColorMode(c fiber.Ctx) error
-	// SendDeviceEvents Give the server what this device did with its screen while it had no server, and each approval with a PIN, also when it is locked
+	// SendDeviceEvents Give the server what this device did with its screen, and each approval with a PIN, also when it is locked
 	// (POST /api/device/events)
 	SendDeviceEvents(c fiber.Ctx) error
 	// LockDevice Lock this device
@@ -3261,7 +3261,7 @@ type StrictServerInterface interface {
 	// ChangeColorMode Save the colour mode of the device that asks
 	// (POST /api/device/color-mode)
 	ChangeColorMode(ctx context.Context, request ChangeColorModeRequestObject) (ChangeColorModeResponseObject, error)
-	// SendDeviceEvents Give the server what this device did with its screen while it had no server, and each approval with a PIN, also when it is locked
+	// SendDeviceEvents Give the server what this device did with its screen, and each approval with a PIN, also when it is locked
 	// (POST /api/device/events)
 	SendDeviceEvents(ctx context.Context, request SendDeviceEventsRequestObject) (SendDeviceEventsResponseObject, error)
 	// LockDevice Lock this device

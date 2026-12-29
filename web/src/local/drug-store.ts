@@ -5,10 +5,14 @@ import type { Failed, Store } from './store'
 
 // Keeps what drugs are checked with: all of it or nothing (test/scenarios/OFF-01.md, from S86 on). It asks no server.
 
-/** The number goes up whenever something in the data is new or means something else. What was kept in another form is not used. */
+/** The number goes up whenever something in the data means something else. What was kept in another form is not used. For something new that the rest can do
+ *  without, versionOf is enough, and the rest is used until all of it came. */
 const formKey = 'drugs 1'
 /** mark: another one each time that something is kept. The version of the server says whether two are the same, and not which is newer. */
 type Row = Drugs & { key: typeof formKey; mark: number }
+/** An older page keeps the version of the server with a set that it read without the interactions. That is another set, so all of it is asked for, once: what this
+ *  page keeps always says something of them (drug-data.ts). */
+const versionOf = ({ version, data }: Row) => (data.interactions === undefined ? `${version} of an older page` : version)
 /** What was here when the server was asked. version: the one to tell the server, or null. */
 export interface AskedDrugs { mark: number | null; version: string | null }
 /** unclear: another tab kept or cleared something since the server was asked, so this may be the older one. Then ask again. where: what is
@@ -24,7 +28,7 @@ export function drugStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
     /** Before the server is asked. */
     asking: () => inOne('r', [drugs], async (): Promise<AskedDrugs> => {
       const kept = await drugs.get(formKey)
-      return { mark: kept?.mark ?? null, version: kept?.version ?? null }
+      return { mark: kept?.mark ?? null, version: kept ? versionOf(kept) : null }
     }),
 
     /** sent: what the server answered, as it came. Whose browser this is was said with the set to sell with. */
@@ -51,7 +55,7 @@ export function drugStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
       const kept = await drugs.get(formKey)
       if (!kept || !isSame(kept, who)) return null
       const { key: _, mark: __, ...its } = kept
-      return its
+      return { ...its, version: versionOf(kept) }
     }),
   }
 }

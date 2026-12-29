@@ -13,7 +13,7 @@ import { dropSeries, isGiven, keepNumber, lastNumberOf, seriesTables } from './s
 import type { Failed, Store } from './store'
 import { mayOf, personOn, readUnlock, type Person } from './unlock'
 
-// Unlocks this device while it has no server, and keeps for the server that it did (test/scenarios/OFF-01.md, from S220 on). It says who uses
+// Unlocks this device while it has no server, and keeps for the server what happened to the screen, also with it (test/scenarios/OFF-01.md, from S220 and S307 on). It says who uses
 // the device, and stops nobody who tries hard: only the server knows whether a PIN is right (docs/adr/0031). A PIN is nowhere here but
 // in its seal, and neither is ever in a log, in an error or in what a function gives to a screen.
 // It takes the PIN of an approval too, also with a server (from S279 on).
@@ -207,8 +207,10 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
       if (is.is === 'changed') return cannot('no_answer') // never, as it was asked of no data
       return is.is === 'open' ? { is: 'open', person: is.person } : is
     },
-    /** The screen was locked without the server. Never wait for it: the screen is locked whatever this says. False: it is not kept. */
+    /** The screen was locked. Never wait for it: the screen is locked whatever this says. False: it is not kept. */
     noteLock: () => record(newKey(), null, async () => ({ kind: 'lock' }), () => whose().then((here) => (here ? { is: 'kept', here: hereOf(here) } : { is: 'no_data' }))).then(({ is }) => is === 'kept', () => false),
+    /** The same of this person, who unlocked with the server. No PIN is in it: the server knows that it did. isStill: as in unlock. Whatever this says, they have the screen. */
+    noteOpened: (staffId: number, isStill: () => boolean) => record(newKey(), staffId, async () => ({ kind: 'opened', staffId }), () => whose().then((here) => (here && isStill() ? { is: 'kept', here: hereOf(here) } : { is: 'no_data' }))).then(({ is }) => is === 'kept', () => false),
     /** This person just unlocked with the server, which looked at the PIN. */
     unlockedOnline: (staffId: number) => inOne('rw', all, async () => {
       const [set, mark] = [await setRow(), await rows.get(onlineKey(staffId))]

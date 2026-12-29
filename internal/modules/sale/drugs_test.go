@@ -178,6 +178,68 @@ func TestDrugSetVersion(t *testing.T) {
 	}
 }
 
+// Made up too. A, B, which was merged into A, and C as in drugs, and D and E. INT-90001 is for A with C, for C with B, for A with B, and for D with A and
+// with C, of which all is the same. INT-90002 was withdrawn, and INT-90003 has an older revision, for D with E.
+const interactions = `insert into drugref.ingredient (code, name_en, warning_sources) values ('ING-90004', 'Madeup D', 3), ('ING-90005', 'Madeup E', 3);
+	insert into drugref.content (code, kind) values ('INT-90003', 'interaction'), ('INT-90002', 'interaction'), ('INT-90001', 'interaction');
+	insert into drugref.content_revision (content_id, kind, release_id, source) select id, 'interaction', 1, 'old' from drugref.content where code = 'INT-90003';
+	insert into drugref.content_revision (content_id, kind, release_id, source) select id, 'interaction', 1, 'new' from drugref.content where code like 'INT-9%';
+	insert into drugref.interaction (revision_id, drugs_a_th, drugs_b_th, severity, effect_th, management_th) select r.id, 'x', 'y', 'avoid', c.code || r.source, 'วิธีสมมติ' from drugref.content_revision r join drugref.content c on c.id = r.content_id where c.code like 'INT-9%';
+	update drugref.content c set current_revision_id = r.id, withdrawn_at = case when c.code = 'INT-90002' then now() end, withdrawn_reason = case when c.code = 'INT-90002' then 'x' end from drugref.content_revision r where r.content_id = c.id and r.source = 'new' and c.code like 'INT-9%';
+	insert into drugref.interaction_pair (revision_id, ingredient_a_id, ingredient_b_id, areas_a, areas_b, applies_th, named_in_source, severity, effect_th, management_th)
+		select i.revision_id, a.id, b.id, v.areas_a::text[], v.areas_b::text[], v.applies, v.named, v.severity, v.effect, v.management
+		from (values ('INT-90001new', 1, 3, '{systemic}', '{systemic,local}', 'ชนิดกินสมมติ', false, null, null, null), ('INT-90001new', 3, 2, '{eye}', '{systemic}', null, true, 'stop', 'ผลเฉพาะคู่', 'วิธีเฉพาะคู่'),
+			('INT-90001new', 1, 2, '{systemic}', '{systemic}', null, true, null, null, null), ('INT-90001new', 1, 4, '{systemic}', '{systemic}', null, true, null, null, null), ('INT-90001new', 3, 4, '{systemic}', '{systemic}', null, true, null, null, null),
+			('INT-90002new', 1, 3, '{systemic}', '{systemic}', null, true, null, null, null), ('INT-90003old', 4, 5, '{systemic}', '{systemic}', null, true, null, null, null), ('INT-90003new', 1, 4, '{systemic}', '{systemic}', null, true, null, null, null)
+		) v (rule, a, b, areas_a, areas_b, applies, named, severity, effect, management)
+		join drugref.interaction i on i.effect_th = v.rule join drugref.ingredient a on a.code = 'ING-9000' || v.a join drugref.ingredient b on b.code = 'ING-9000' || v.b;
+	insert into drugref.interaction_gap (ingredient_id, said_th) select id, 'ห้ามใช้กับยากลุ่มสมมติ' from drugref.ingredient where code in ('ING-90001', 'ING-90002', 'ING-90003');
+	insert into drugref.interaction_gap (ingredient_id, said_th) select id, 'ก่อนข้ออื่น' from drugref.ingredient where code = 'ING-90002'`
+
+func TestDrugSetInteractions(t *testing.T) {
+	s := withDrugs(t)
+	if err := dbtest.Exec(t, s.pool, interactions); err != nil {
+		t.Fatal(err)
+	}
+	var a, b, c, d int64
+	if _, err := fmt.Sscan(s.rows(t, "select string_agg(id::text, ' ' order by code) from drugref.ingredient where code between 'ING-90001' and 'ING-90004'"), &a, &b, &c, &d); err != nil {
+		t.Fatal(err)
+	}
+	out := s.drugSet(t, till, nil)
+	its := out.Data.Interactions
+	if len(its.Rules) != 2 || len(its.Rules[0].Cases) != 3 {
+		t.Fatalf("OFF-01/S340 the rules in use, and the pairs of one: %s", plain(t, its.Rules))
+	}
+	first := its.Rules[0]
+	equal(t, "OFF-01/S340 what is the same goes once", plain(t, first.Cases[0]), fmt.Sprintf(`{"appliesTh":"ชนิดกินสมมติ","areasA":["systemic"],"areasB":["systemic","local"],"isNamedInSource":false,"pairs":[[%d,%d]]}`, a, c))
+	equal(t, "OFF-01/S340 two pairs of which all is the same", plain(t, first.Cases[1]), fmt.Sprintf(`{"appliesTh":null,"areasA":["systemic"],"areasB":["systemic"],"isNamedInSource":true,"pairs":[[%d,%d],[%d,%d]]}`, a, d, c, d))
+	equal(t, "OFF-01/S340 OFF-01/S342 what a pair says itself, and one that was merged keeps its side", plain(t, first.Cases[2]),
+		fmt.Sprintf(`{"appliesTh":null,"areasA":["eye"],"areasB":["systemic"],"effectTh":"ผลเฉพาะคู่","isNamedInSource":true,"managementTh":"วิธีเฉพาะคู่","pairs":[[%d,%d]],"severity":"stop"}`, c, a))
+	second := its.Rules[1]
+	equal(t, "OFF-01/S340 the revision in use", fmt.Sprint(second.EffectTh, " ", len(second.Cases), " ", second.Cases[0].Pairs), fmt.Sprintf("INT-90003new 1 [[%d %d]]", a, d))
+	equal(t, "OFF-01/S340 the rule itself", fmt.Sprint(first.Code, " ", first.Severity, " ", first.EffectTh, " ", first.ManagementTh, " ", first.IsChecked), "INT-90001 avoid INT-90001new วิธีสมมติ false")
+	equal(t, "OFF-01/S341 OFF-01/S342 what is in no rule, each once", plain(t, its.Gaps), fmt.Sprintf(`[{"ingredientIds":[%d],"saidTh":"ก่อนข้ออื่น"},{"ingredientIds":[%d,%d],"saidTh":"ห้ามใช้กับยากลุ่มสมมติ"}]`, a, a, c))
+
+	last := out.Version
+	for _, step := range []struct{ name, sql string }{
+		{"the words of a pair", "update drugref.interaction_pair set management_th = 'ใหม่' where severity = 'stop'"},
+		{"where it works", "update drugref.interaction_pair set areas_a = '{local}' where severity = 'stop'"},
+		{"a rule is withdrawn", "update drugref.content set withdrawn_at = now(), withdrawn_reason = 'x' where code = 'INT-90003'"},
+		{"one more that is in no rule", "insert into drugref.interaction_gap (ingredient_id, said_th) select id, 'ก่อนข้ออื่น' from drugref.ingredient where code = 'ING-90005'"},
+	} {
+		if err := dbtest.Exec(t, s.pool, step.sql); err != nil {
+			t.Fatal(step.name, err)
+		}
+		if out = s.drugSet(t, till, &last); out.Version == last || out.Data == nil {
+			t.Errorf("OFF-01/S343 %s: the version stays, with data %t", step.name, out.Data != nil)
+		}
+		last = out.Version
+	}
+	if again := s.drugSet(t, till, &last); again.Version != last || again.Data != nil {
+		t.Error("OFF-01/S343 nothing changed, and there is another version")
+	}
+}
+
 func TestDrugSetWaitsForItsTurn(t *testing.T) {
 	s := stocked(t)
 	end, err := s.sets.take(t.Context(), till.Device)

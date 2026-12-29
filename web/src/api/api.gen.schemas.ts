@@ -340,6 +340,56 @@ export interface ConditionInSet {
   kind: ConditionInSetKind;
 }
 
+/**
+ * The pairs of a rule of which all of this is the same. severity, effectTh and managementTh are here only when they are not those of the rule, and then they count
+ */
+export interface InteractionCase {
+  /**
+     * Two ingredients each: areasA is of the first one, and areasB of the second
+     * @items.minItems 2
+     * @items.maxItems 2
+     */
+  pairs: number[][];
+  /** As in WarnedIngredient. Another area is not checked, and never nothing found */
+  areasA: string[];
+  areasB: string[];
+  /**
+     * Which forms it is about, in words. Null: the data say nothing of it
+     * @nullable
+     */
+  appliesTh: string | null;
+  /** False: the documents name the group only, or are about another drug of it */
+  isNamedInSource: boolean;
+  severity?: string;
+  effectTh?: string;
+  managementTh?: string;
+}
+
+export interface InteractionRule {
+  code: string;
+  /** stop, avoid, caution, separate or inform */
+  severity: string;
+  effectTh: string;
+  managementTh: string;
+  /** As in AllergyWarning */
+  isChecked: boolean;
+  cases: InteractionCase[];
+}
+
+export interface InteractionGap {
+  /** What documents say of these ingredients together with something, and is not, or not all, in the rules. So not all of it is checked */
+  saidTh: string;
+  ingredientIds: number[];
+}
+
+/**
+ * Every ingredient here is a main one. A document about interactions was read for those that are in a pair or a gap, and for no other: for any other one none here means that it cannot be checked. hasSources of an ingredient is about warnings, and says nothing of this
+ */
+export interface InteractionsInSet {
+  rules: InteractionRule[];
+  gaps: InteractionGap[];
+}
+
 export interface DrugData {
   /** Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one */
   products: ProductDrugs[];
@@ -350,6 +400,7 @@ export interface DrugData {
   knowsGroupMembers: boolean;
   /** Not G6PD, pregnancy, breastfeeding and age, which are questions of their own */
   conditions: ConditionInSet[];
+  interactions: InteractionsInSet;
 }
 
 export interface DrugSet {
@@ -1772,14 +1823,14 @@ export interface Me {
 
 export interface DeviceEvents {
   /**
-     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills. kind: unlock, lock or approve. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And only for unlock and approve, staffId, keyId (PinKey.id) and sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does. Only for approve, contentHash (base64): SHA-256 of what was approved, the one that the PIN is sealed for
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object, the very same text each time that it is sent. eventId: a UUID in small letters. series: of the bills of this store (getBillSeries), null while it has none, never left out. seq: device_seq, which counts within the series together with the bills. kind: unlock (without the server), lock, approve, or opened: the server unlocked this device, and only for that this event has a staffId and nothing of a PIN. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. And for unlock and approve, staffId, keyId (PinKey.id) and sealedPin (base64): the PIN, sealed for this event as web/src/local/pin.ts does. Only for approve, contentHash (base64): SHA-256 of what was approved, the one that the PIN is sealed for
      * @maxItems 50
      */
   events: string[];
 }
 
 /**
- * ok: the server has it, and a PIN was right. enter_pin: the PIN did not fit, so this person has to enter it again. cannot_check: nobody can tell. later: the PIN came while this person was paused, and the device never hears more about it. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After all of these the device need not send it again. not_kept: the server does not have it, so the device keeps it
+ * ok: the server has it, and a PIN was right. For lock and opened it says only that the server has it. enter_pin: the PIN did not fit, so this person has to enter it again. cannot_check: nobody can tell. later: the PIN came while this person was paused, and the device never hears more about it. kept: it could not be read, or its eventId or seq was used for something else, and people get to see it. After all of these the device need not send it again. not_kept: the server does not have it, so the device keeps it
  */
 export type DeviceEventResult = typeof DeviceEventResult[keyof typeof DeviceEventResult];
 
