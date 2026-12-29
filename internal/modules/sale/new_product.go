@@ -1,0 +1,126 @@
+package sale
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+)
+
+// productsAdded is what a bill with NewProducts does to the catalog. Whoever opens its transaction says it, before Record.
+const productsAdded = "product.added_with_bill"
+
+// newWhys are the reasons of a line for what catalog says of its product. Without a barcode the product is there all the same, and waits for people who fill
+// it in. That it is named like a drug is in catalog.ToPrice.CannotSell.
+var newWhys = map[catalog.TillWhy]string{catalog.TillNameWrong: NewNameWrong, catalog.TillUnitWrong: NewUnitWrong, catalog.TillPriceWrong: NewPriceWrong, catalog.TillDiffers: NewProductDiffers, catalog.TillBarcodeTaken: NewBarcodeTaken}
+
+var errTaken = errors.New("another product has the barcode")
+
+// added is a bill with the products that somebody added while they sold it.
+type added struct {
+	Bill                      // its lines name the products that were made
+	sent  Bill                // as the device sent it, which is what somebody approved
+	units []catalog.Unit      // of all products
+	since map[int64]time.Time // for each unit of a new product from when on the server knows it
+	asks  []ask
+	list  []given // those that this bill made, for the owner
+}
+
+// addProducts makes the products of b, or finds those that came with another bill of the device. units: of the products that the server had. What cannot be
+// made is in asks, and is no error. Locks: the products in the order of their barcodes, so that two devices never wait for each other.
+func (s *Service) addProducts(ctx context.Context, tx *db.Tx, b Bill, units []catalog.Unit, now time.Time, others []int64) (added, error) {
+	out := added{Bill: b, sent: b, units: units, since: map[int64]time.Time{}}
+	ids, isNamed := make([]pgtype.UUID, len(b.Lines)), make([]bool, len(b.Lines))
+	hasNew := len(b.NewProducts) > 0
+	for i, l := range b.Lines {
+		hasNew = hasNew || l.NewProduct != ""
+		if l.Product == 0 && l.Unit == 0 { // else it says two products, and is of neither
+			ids[i] = idOf(l.NewProduct)
+		}
+	}
+	if !hasNew {
+		return out, nil
+	}
+	out.Lines = slices.Clone(b.Lines)
+	for i, l := range b.Lines {
+		if l.NewProduct != "" || !slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == l.Product }) {
+			out.Lines[i].Product, out.Lines[i].Unit = 0, 0 // a product that is made now may get the number, as after a restore
+		}
+	}
+	all, products := slices.Clone(b.NewProducts), []int64{}
+	slices.SortStableFunc(all, func(a, b NewProduct) int {
+		return cmp.Or(strings.Compare(*cmp.Or(a.Barcode, new("")), *cmp.Or(b.Barcode, new(""))), strings.Compare(a.ID, b.ID))
+	})
+	for _, p := range all {
+		id, isFirst := idOf(p.ID), true
+		var made catalog.AddedFromTill
+		for i := range ids {
+			if !id.Valid || ids[i] != id || isNamed[i] {
+				continue
+			}
+			if isFirst {
+				var err error
+				if made, err = s.addProduct(ctx, tx, id, p, now, others); err != nil {
+					return out, err
+				}
+			}
+			if made.IsNew && isFirst {
+				out.list = append(out.list, given{i + 1, p.By, p.Satang})
+			}
+			isNamed[i], isFirst = true, false
+			out.Lines[i].Product, out.Lines[i].Unit = made.Product, made.Unit
+			for _, why := range made.Whys {
+				out.asks = addTo(out.asks, newWhys[why] != "", i+1, newWhys[why])
+			}
+		}
+		if out.asks = addTo(out.asks, isFirst, 0, NewProductWrong); made.Product != 0 {
+			products, out.since[made.Unit] = append(products, made.Product), made.Since
+		}
+	}
+	for i, l := range b.Lines {
+		out.asks = addTo(out.asks, l.NewProduct != "" && !isNamed[i], i+1, NewProductWrong)
+	}
+	more, err := catalog.KeepUnits(ctx, tx, products)
+	out.units = append(out.units, more...)
+	return out, err
+}
+
+// addProduct makes one, or nothing when another product has its barcode: nobody but people can say that it is the same.
+func (s *Service) addProduct(ctx context.Context, tx *db.Tx, id pgtype.UUID, p NewProduct, now time.Time, others []int64) (made catalog.AddedFromTill, err error) {
+	in := catalog.FromTill{ID: id.Bytes, Name: *text(&p.Name), Unit: *text(&p.Unit), Satang: amount(p.Satang), Barcode: text(p.Barcode), By: p.By}
+	if slices.Contains(others, amount(p.By)) {
+		in.By = nil
+	}
+	if at, isMoment := moment(time.RFC3339, *cmp.Or(p.At, new(""))); isMoment && !at.After(now.Add(fastClock)) {
+		in.At = &at
+	}
+	failed, err := tx.Try(ctx, func() (err error) {
+		if made, err = s.products.AddFromTill(ctx, tx, in); err == nil && slices.Contains(made.Whys, catalog.TillBarcodeTaken) {
+			made, err = catalog.AddedFromTill{Whys: []catalog.TillWhy{catalog.TillBarcodeTaken}}, errTaken
+		}
+		return err
+	})
+	if err == nil && !errors.Is(failed, errTaken) {
+		err = failed
+	}
+	return made, err
+}
+
+// barcodeOf is the barcode that came with the product of a line, when that is a new one.
+func (b Bill) barcodeOf(line int) *string {
+	if id := idOf(b.Lines[line].NewProduct); id.Valid {
+		for _, p := range b.NewProducts {
+			if idOf(p.ID) == id {
+				return p.Barcode
+			}
+		}
+	}
+	return nil
+}

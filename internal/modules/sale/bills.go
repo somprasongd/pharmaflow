@@ -278,6 +278,13 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 		all[i] = saleapi.BillLine{Line: l.Position, Name: l.PrintedName, UnitName: l.UnitName, Qty: l.Qty, QtyBase: l.QtyBase, TotalSatang: l.Total, DiscountSatang: l.Discount, Lots: []saleapi.BillLot{}}
 		if seesQueue {
 			all[i].Check = &saleapi.BillLineCheck{ServerTotalSatang: l.ServerTotal, ServerDiscountSatang: l.ServerDiscount}
+			if i < len(said.Lines) && l.ProductID == nil {
+				if barcode := said.barcodeOf(i); barcode != nil {
+					if all[i].Check.HasBarcode, err = catalog.NameByBarcode(ctx, r, *text(barcode)); err != nil {
+						return nil, nil, err
+					}
+				}
+			}
 		}
 		if c := said.Checked; c != nil && i < len(c.Lines) && c.Lines[i] != nil && !slices.Contains(c.Lines[i].Gates, 6) {
 			all[i].IsNotCompared = new(true)

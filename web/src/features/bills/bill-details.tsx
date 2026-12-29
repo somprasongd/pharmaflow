@@ -115,7 +115,7 @@ function Returned({ data, lines }: { data: BillReturns; lines: BillLine[] }) {
 const column = columnsOf<BillLine & { cost: string | null | undefined }>()
 const number = { number: true }
 const shown = [
-  column.accessor('name', { header: 'ชื่อที่พิมพ์', cell: ({ getValue, row: { original } }) => <span className="wrap-anywhere">{called(getValue()) || UNKNOWN}{original.isNotCompared && <span className="block text-sm">ตรวจกับประวัติไม่ได้ เพราะเครื่องไม่รู้ตัวยาครบ</span>}</span> }),
+  column.accessor('name', { header: 'ชื่อที่พิมพ์', cell: ({ getValue, row: { original } }) => <span className="wrap-anywhere">{called(getValue()) || UNKNOWN}{original.isNotCompared && <span className="block text-sm">ตรวจกับประวัติไม่ได้ เพราะเครื่องไม่รู้ตัวยาครบ</span>}{original.check?.hasBarcode && <span className="block text-sm">บาร์โค้ดนี้ตอนนี้เป็นของ {called(original.check.hasBarcode)}</span>}</span> }),
   column.display({ id: 'qty', header: 'จำนวน', meta: number, cell: ({ row: { original } }) => `${original.qty.toLocaleString('en-US')} ${unitOf(original)}` }),
   column.display({ id: 'price', header: 'ราคาต่อหน่วย', meta: number, cell: ({ row: { original } }) => priceOf(original) }),
   column.accessor('totalSatang', { header: 'ยอด', meta: number, cell: ({ getValue }) => satang(getValue()) }),

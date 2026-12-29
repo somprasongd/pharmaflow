@@ -68,6 +68,19 @@ func FindProductByBarcode(ctx context.Context, r db.Reader, typed string) (*int6
 	return &product, nil
 }
 
+// NameByBarcode is what the product is called that has this barcode now. Nil: as in FindProductByBarcode.
+func NameByBarcode(ctx context.Context, r db.Reader, typed string) (*string, error) {
+	id, err := FindProductByBarcode(ctx, r, typed)
+	if err != nil || id == nil {
+		return nil, err
+	}
+	found, err := catalogdb.New(r).ListNamesOf(ctx, []int64{*id})
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0].TradeName, nil
+}
+
 // addBarcode puts a barcode on a unit. Whoever does it confirms it, also one that was there. With errTaken at says where
 // the number is.
 func (s *Service) addBarcode(ctx context.Context, who db.Actor, product, unit int64, in catalogapi.ProductBarcodeAdd) (added catalogapi.ProductBarcodeAdded, at *catalogapi.BarcodePlace, err error) {

@@ -3,6 +3,7 @@ package sale
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math/big"
 	"reflect"
 	"slices"
@@ -63,21 +64,22 @@ func (s *sums) add(line int, total, share int64) {
 }
 
 // lookAgain says what the server finds when it prices the bill again as of at, when it was sold. It only reads and takes no
-// lock, and asks the database as often for one line as for a thousand. When it fails the bill stays, with CheckFailed: an
+// lock, and asks the database as often for one line as for a thousand, but for each new product once more. When it fails the bill stays, with CheckFailed: an
 // error is only that the transaction is lost. event: of the bill. others: see strangers.
-func lookAgain(ctx context.Context, tx *db.Tx, event pgtype.UUID, at time.Time, b Bill, units []catalog.Unit, others []int64) (all found, err error) {
+func lookAgain(ctx context.Context, tx *db.Tx, event pgtype.UUID, at time.Time, b added, others []int64) (all found, err error) {
 	failed, err := tx.Try(ctx, func() (err error) {
-		all, err = look(ctx, tx, event, at, b, units, others)
+		all, err = look(ctx, tx, event, at, b, others)
 		return err
 	})
 	if failed != nil && err == nil {
 		log.Error(ctx, "a bill could not be compared", log.Err(failed))
-		return found{asks: []ask{{0, CheckFailed}}, given: ofSetPrices(b)}, nil
+		return found{asks: []ask{{0, CheckFailed}}, given: ofSetPrices(b.Bill)}, nil
 	}
 	return all, err
 }
 
-func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b Bill, units []catalog.Unit, others []int64) (all found, err error) {
+func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, news added, others []int64) (all found, err error) {
+	b, units := news.Bill, news.units
 	defer func() {
 		if broke := recover(); broke != nil {
 			err = log.Caught(broke)
@@ -106,13 +108,22 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b B
 	if err != nil {
 		return all, err
 	}
+	for unit, since := range news.since {
+		if since.After(at) { // sold before the server had the product, which was then what the device said
+			first, err := catalog.UnitsToPrice(ctx, r, since, []int64{unit})
+			if err != nil {
+				return all, err
+			}
+			maps.Copy(prices, first)
+		}
+	}
 	products := make([]*catalog.ToPrice, len(b.Lines))
 	for i, unit := range of {
 		if u, isThere := prices[unit]; isThere && !u.IsChanged { // ProductChanged
 			products[i] = &u
 		}
 	}
-	approvals, isApproved, err := ofApprovals(ctx, r, event, at, b, products, others)
+	approvals, isApproved, err := ofApprovals(ctx, r, event, at, news.sent, products, others)
 	if err != nil {
 		return all, err
 	}

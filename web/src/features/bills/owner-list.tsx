@@ -23,8 +23,8 @@ import { useReturns } from './return-told'
 /** search: the filters and the open bill as they stand in the address. inPlace: going back does not find what is shown now. rights: all of this person, so that nothing stays from before they changed. onShift: only for who may open the page of the shifts. */
 type OwnerListProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; rights: string; onQueue: () => void; onShift: ((id: string) => void) | undefined }
 /** Who can be chosen. Everybody who gave or confirmed something is in every answer, and a seller of what another name stands on only with that row. */
-type Names = Record<'staffId' | 'overriderId' | 'confirmerId' | 'sellerId', Record<string, string>>
-const nobody: Names = { staffId: {}, overriderId: {}, confirmerId: {}, sellerId: {} }
+type Names = Record<'staffId' | 'overriderId' | 'confirmerId' | 'adderId' | 'sellerId', Record<string, string>>
+const nobody: Names = { staffId: {}, overriderId: {}, confirmerId: {}, adderId: {}, sellerId: {} }
 
 /** What the owner may look at afterwards. Nobody has to close any of it (docs/adr/0040-block-warn-or-review-later.md). */
 export function OwnerList({ title, search, onSearch, rights, onQueue, onShift }: OwnerListProps) {
@@ -79,6 +79,7 @@ export function OwnerList({ title, search, onSearch, rights, onQueue, onShift }:
           <p>ส่วนลดและราคาที่แก้ลงเกินเพดานโดยไม่มีคนยืนยัน กับราคาที่แก้แต่เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่</p>
           {seesCosts && <p>ของที่ขายต่ำกว่าทุนก็อยู่ในนี้ แต่ของที่ไม่ทราบทุนแม้บางส่วนไม่ได้ตรวจ จึงไม่ขึ้นรายการ</p>}
           <p>ของที่คนขายยืนยันว่ากล่องในมือยังไม่หมดอายุก็อยู่ในนี้ ตอนขายในระบบมีของไม่พอ และมีล็อตหมดอายุหรือล็อตที่ข้อมูลผิด โปรแกรมไม่รู้วันบนกล่องจริง</p>
+          <p>สินค้าที่เพิ่มระหว่างขายก็อยู่ในนี้ ขึ้นครั้งเดียวในบิลแรกที่มาถึงเซิร์ฟเวอร์ ชื่อและราคาที่ตั้งเป็นตามที่คนขายพิมพ์</p>
           <p>ไว้ดูย้อนหลัง บิลเหล่านี้ขายไปแล้วและไม่ได้ถูกกั้น ไม่ต้องปิดทีละข้อ</p>
           <p>ยกเว้นเรื่อง "ขายต่อทั้งที่ถูกกั้น" ซึ่งโปรแกรมกั้นไว้เพราะเรื่องยา แล้วมีคนใส่ PIN ยืนยันให้ขายต่อ หน้านี้ไม่บอกว่ากั้นเพราะอะไรหรือยาตัวใด เพราะเป็นข้อมูลสุขภาพของลูกค้า ให้ถามคนที่ยืนยัน · ยาที่ถูกกั้นอาจถูกเอาออกก่อนรับเงินแล้วก็ได้</p>
           <p>ช่วงวันที่นับบิลที่ขายหรือมาถึงเซิร์ฟเวอร์ในวันนั้น บิลที่มาถึงล่าสุดอยู่บนสุด</p>
@@ -88,7 +89,7 @@ export function OwnerList({ title, search, onSearch, rights, onQueue, onShift }:
           {day('to', 'ถึงวันที่', 'ไม่เลือก: ถึงวันนี้')}
           <SelectField label="เรื่อง" value={asked.topic} onChange={(topic) => filter({ topic, staffId: '' })}
             options={[['', 'ทุกเรื่อง'], ...Object.entries(topics).flatMap(([id, name]): [string, string][] => (name && (seesCosts || id !== 'below_cost') ? [[id, name]] : []))]} />
-          {asked.topic === 'in_date' ? who('staffId', 'คนยืนยันของ', undefined, 'confirmerId') : asked.topic === 'override' ? who('staffId', 'คนยืนยันให้ขายต่อ', undefined, 'overriderId') : asked.topic !== 'below_cost' && who('staffId', 'คนลดหรือแก้ราคา')}
+          {asked.topic === 'in_date' ? who('staffId', 'คนยืนยันของ', undefined, 'confirmerId') : asked.topic === 'override' ? who('staffId', 'คนยืนยันให้ขายต่อ', undefined, 'overriderId') : asked.topic === 'new_product' ? who('staffId', 'คนเพิ่มสินค้า', undefined, 'adderId') : asked.topic !== 'below_cost' && who('staffId', 'คนลดหรือแก้ราคา')}
           {who('sellerId', 'คนขาย', hasSellers ? undefined : 'รายชื่ออาจไม่ครบ มีเฉพาะคนในรายการที่โหลดแล้ว')}
         </div>
         <Items asked={asked} rights={rights} onSeen={setSeen} onWhole={setHasSellers} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} onShift={onShift} />
@@ -135,7 +136,7 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
     const named = (all: [id: number | null, name: string | null][]) => Object.fromEntries(all.flatMap(([id, name]) => (id === null ? [] : [[id, personOf(id, name)]])))
     const sellers = named([...people.filter(({ topic, isUnproven }) => topic !== 'override' && !isUnproven).map(({ staffId, staffName }) => [staffId, staffName] as [number | null, string | null]), ...items.map(({ sellerId, sellerName }) => [sellerId, sellerName] as [number | null, string | null])])
     const of = (its: OwnerListPerson['topic']) => named(people.filter(({ topic }) => topic === its).map(({ staffId, staffName }) => [staffId, staffName]))
-    onSeen((before) => ({ staffId: { ...before.staffId, ...of('discount') }, overriderId: { ...before.overriderId, ...of('override') }, confirmerId: { ...before.confirmerId, ...of('in_date') }, sellerId: { ...before.sellerId, ...sellers } }))
+    onSeen((before) => ({ staffId: { ...before.staffId, ...of('discount') }, overriderId: { ...before.overriderId, ...of('override') }, confirmerId: { ...before.confirmerId, ...of('in_date') }, adderId: { ...before.adderId, ...of('new_product') }, sellerId: { ...before.sellerId, ...sellers } }))
   }, [data, onSeen])
   if (code === 'forbidden') return null
 
@@ -147,6 +148,7 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
       <Sums title="ยอดรวมต่อคน" columns={sums} rows={its('discount')} rowKey={whose} />
       <Sums title="ยืนยันให้ขายต่อทั้งที่ถูกกั้นต่อคน" columns={confirmSums} rows={its('override')} rowKey={whose} />
       <Sums title="ยืนยันว่าของยังไม่หมดอายุต่อคน" columns={confirmSums} rows={its('in_date')} rowKey={whose} />
+      <Sums title="เพิ่มสินค้าจากหน้าขายต่อคน" columns={addedSums} rows={its('new_product')} rowKey={whose} />
       <Sums title="ขายต่ำกว่าทุนต่อคนขาย" note={`ยอดหลังส่วนลดน้อยกว่าทุนของล็อตที่ตัด แยกจากยอดที่ลด ไม่บวกกัน · ${ofAll}`} columns={belowSums} rows={its('below_cost')} rowKey={whose} />
       <Sums title="การถามประวัติต่อคนขาย" note={`นับบิลที่มียาหรือสมุนไพรตามทะเบียนสินค้าตอนนี้ และตามที่บันทึกตอนขายว่าถามหรือไม่ · "ไม่ทราบ" คือบิลไม่ได้บอก เช่นบิลเก่า หรือมีสินค้าที่เซิร์ฟเวอร์ไม่รู้จัก ไม่ได้แปลว่าถามแล้ว · ${ofAll}`} columns={asking} rows={perSeller} rowKey={({ sellerId }) => `${sellerId}`} />
       <Sums title="รอบที่โปรแกรมเปิดให้" columns={opened} rows={shifts?.latest ?? []} rowKey={({ id }) => `${id}`} onSelect={onShift}
@@ -203,6 +205,11 @@ const confirmSums = sum.columns([
   sum.accessor('billCount', { header: 'จำนวนบิล', meta: number, cell: ({ getValue }) => count(getValue()) }),
 ])
 
+const addedSums = sum.columns([
+  sum.display({ id: 'who', header: 'คนเพิ่มสินค้า', cell: ({ row: { original } }) => <Giver its={original} /> }),
+  sum.accessor('billCount', { header: 'จำนวนบิล', meta: number, cell: ({ getValue }) => count(getValue()) }),
+])
+
 const belowSums = sum.columns([
   sum.display({ id: 'seller', header: 'คนขาย', cell: ({ row: { original } }) => <span className="wrap-anywhere">{giverOf(original)}</span> }),
   sum.accessor('billCount', { header: 'จำนวนบิล', meta: number, cell: ({ getValue }) => count(getValue()) }),
@@ -229,7 +236,7 @@ const item = columnsOf<OwnerListItem>()
 const columns = item.columns([
   item.display({ id: 'no', header: 'เลขบิล', cell: ({ row: { original } }) => <span className="wrap-anywhere">{called(original.no) || `${UNKNOWN}เลข`}<Under>{whatOf(original)}</Under></span> }),
   item.display({ id: 'soldAt', header: 'เวลาขาย', cell: ({ row: { original } }) => <>{formatDateTime(original.soldAt)}{cameWords(original) && <Under>{cameWords(original)}</Under>}</> }),
-  item.display({ id: 'giver', header: 'คนลด แก้ราคา หรือยืนยัน', cell: ({ row: { original } }) => (original.topic === 'below_cost' ? '–' : <Giver its={original} />) }),
+  item.display({ id: 'giver', header: 'คนลด แก้ราคา ยืนยัน หรือเพิ่มสินค้า', cell: ({ row: { original } }) => (original.topic === 'below_cost' ? '–' : <Giver its={original} />) }),
   item.display({ id: 'seller', header: 'คนขาย', cell: ({ row: { original } }) => <span className="wrap-anywhere">{personOf(original.sellerId, original.sellerName)}</span> }),
-  item.display({ id: 'amount', header: 'จำนวนเงิน', meta: number, cell: ({ row: { original } }) => <>{original.topic === 'in_date' || original.topic === 'override' ? '–' : satang(original.amountSatang)}{original.topic === 'below_cost' && <Under>ต่ำกว่าทุน</Under>}{isNotCompared(original) && <Under>เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่ เท่าไร</Under>}</> }),
+  item.display({ id: 'amount', header: 'จำนวนเงิน', meta: number, cell: ({ row: { original } }) => <>{original.topic === 'in_date' || original.topic === 'override' ? '–' : satang(original.amountSatang)}{original.topic === 'below_cost' && <Under>ต่ำกว่าทุน</Under>}{original.topic === 'new_product' && <Under>ราคาต่อหน่วยที่ตั้ง</Under>}{isNotCompared(original) && <Under>เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่ เท่าไร</Under>}</> }),
 ])

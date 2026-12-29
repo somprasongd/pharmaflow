@@ -46,11 +46,11 @@ insert into sale.sale_review (sale_id, line_id, topic, staff_id, amount) select 
 -- of the rest the line, or 0, so that two of a bill are never the same to a page. doubts: with one of these reasons nobody can say that it was that person. Who is not
 -- in parties is not whom the bill means, as after a restore, and then nobody knows who it was. PostgreSQL reads nothing in a json that has a \u0000 anywhere, and a bill may:
 -- it reads \ufffd in its place, here and below. A \ before it is the end of another one when there is an even number of them.
-select s.id as sale_id, r.position, r.nth::integer as nth, r.topic::text as topic, r.staff_id, r.amount, r.is_unproven::boolean as is_unproven, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id
+select s.id as sale_id, r.position, r.nth::integer as nth, r.topic::text as topic, r.staff_id, r.amount, r.is_unproven::boolean as is_unproven, r.name::text as name, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id
 from sale.sale s cross join lateral (
-  select l.position, coalesce(l.position, 0) as nth, v.topic, v.staff_id, v.amount, (v.staff_id is not null and v.staff_id is distinct from s.seller_id) as is_unproven
+  select l.position, coalesce(l.position, 0) as nth, v.topic, v.staff_id, v.amount, (v.staff_id is not null and v.staff_id is distinct from s.seller_id) as is_unproven, case when v.topic = 'new_product' then l.printed_name else '' end as name
   from sale.sale_review v left join sale.sale_line l on l.shop_id = v.shop_id and l.id = v.line_id where v.shop_id = s.shop_id and v.sale_id = s.id
-  union all select null, min(a.n), 'override', p.staff, null, p.staff is not null and exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any (sqlc.arg(doubts)::text[]))
+  union all select null, min(a.n), 'override', p.staff, null, p.staff is not null and exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any (sqlc.arg(doubts)::text[])), ''
   from json_array_elements((case when strpos(s.content::text, '\u0000') > 0 then regexp_replace(s.content::text, '(?<!\\)((?:\\\\)*)\\u0000', '\1\\ufffd', 'g')::json else s.content end) -> 'approvals') with ordinality a (its, n) left join unnest(s.parties) p (staff) on p.staff = (a.its ->> 'staff')::bigint where 'override' = any (sqlc.arg(topics)::text[]) and ((a.its -> 'gates')::jsonb @> '6' or (a.its -> 'gates')::jsonb @> '7') group by 4) r
 where s.shop_id = sqlc.arg(shop)::bigint and r.topic = any (sqlc.arg(topics)::text[])
   and (s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz or s.created_at >= sqlc.arg(since)::timestamptz and s.created_at < sqlc.arg(until)::timestamptz)
