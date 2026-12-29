@@ -1,0 +1,8 @@
+package: labelapi
+output: internal/modules/label/internal/labelapi/labelapi.gen.go
+generate:
+  fiber-v3-server: true
+  strict-server: true
+  models: true
+output-options:
+  include-tags: [label]
