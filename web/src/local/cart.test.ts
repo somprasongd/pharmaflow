@@ -137,6 +137,38 @@ test.each<[string, Shop, object[]]>([
     expect(acceptChanges(cart, around({ ...now, goods: [thing(1, {}, [price(15_000)])] }), seen.changes)).toMatchObject({ cart, refused: 'changed_again' })
   }
 })
+const counted = { dosageForm: null, baseUnit: 'ชิ้น', bottleMl: null }
+/** As it comes back from the disk. thing() has none of the later fields, as a cart of an older page. */
+const fromDisk = (cart: Cart) => { const read = readCart(JSON.parse(JSON.stringify(cart))); expect(read.wrong).toBeNull(); return frozen(read.cart!) }
+test('POS-07/S23 a cart of an older page has no change by what it did not keep, and any real one is told', () => {
+  const now = around({ goods: [thing(1, counted)] })
+  const old = fromDisk(cartOf([[1, 2]]))
+  const first = checkCart(old, now)
+  expect([first.changes, first.mayPay, 'baseUnit' in old.seen[0]!.product]).toEqual([[], true, false])
+  expect(checkCart(old, around({ goods: [thing(1, { ...counted, kind: 'food' })] })).changes).toMatchObject([{ what: 'product', field: 'kind', to: 'food' }])
+  // From then on it is known, also when the next thing is an action and no check.
+  const other = around({ goods: [thing(1, { ...counted, dosageForm: 'tablet' })] })
+  for (const cart of [fromDisk(first.cart), fromDisk(ok(setQuantity(old, now, 1, 3)))]) {
+    expect(checkCart(cart, now).changes).toEqual([])
+    expect(checkCart(cart, other).changes).toMatchObject([{ what: 'product', field: 'dosageForm', from: null, to: 'tablet' }])
+  }
+})
+test('POS-07/S23 another name of the smallest unit is told once', () => {
+  const its = around({ goods: [thing(1, counted)] })
+  const now = around({ goods: [{ ...thing(1, { ...counted, baseUnit: 'ห่อ' }), units: [{ ...thing(1).units[0]!, name: 'ห่อ' }, thing(1).units[1]!] }] })
+  const changes = (unit: number) => checkCart(cartOf([[1, 1, unit]], its), now).changes
+  expect(changes(1)).toEqual([{ what: 'unit', productId: 1, unitId: 1, field: 'name', from: 'ชิ้น', to: 'ห่อ' }])
+  expect(changes(2)).toEqual([{ what: 'product', productId: 1, field: 'baseUnit', from: 'ชิ้น', to: 'ห่อ' }])
+})
+test('POS-07/S23 a cart of an older page gets no way past the limit of a quantity', () => {
+  const dextromethorphan = { id: 221, nameEn: 'Dextromethorphan', isGroup: false }
+  const drugs = { ingredient: (id: number) => (id === 221 ? dextromethorphan : null), ofTopic: () => ({ warnings: [], gaps: [] }), inProduct: () => ({ known: 'complete', ingredients: [dextromethorphan], isConfirmed: true }) } as unknown as NonNullable<Around['drugs']>
+  const drug = { kind: 'drug', legalClass: 'dangerous', hasIngredient: true } as const
+  const old = fromDisk(cartOf([[1, 21]], around({ goods: [thing(1, drug)], drugs })))
+  const of26 = (its: Around) => gates(old, its).filter((g) => g.startsWith('26'))
+  expect(of26(around({ goods: [thing(1, { ...drug, dosageForm: 'tablet', baseUnit: 'เม็ด', bottleMl: null })], drugs }))).toEqual(['26 over_limit'])
+  expect(of26({ ...around({ drugs }), products: new Map() })).toEqual(['26 limit_form_unknown'])
+})
 test('POS-02/S45 lots that the program chose may change without asking, and those that somebody picked may not', () => {
   const [few, all] = [around({ lots: [lot(11, 1, { sellable: 1 }), lot(12, 1)] }), around({ lots: [lot(11, 1, { sellable: 0 }), lot(12, 1)] })]
   for (const [its, lots] of [[few, [11, 12]], [all, [12]]] as const) {

@@ -39,7 +39,7 @@ export type Lost = 'price' | 'ceiling' | 'drug' | 'more' | 'warning' | 'answers'
 // A field that is in none of these lists has to be as it was, or the approval is lost. Whoever adds one to a bill decides here.
 const ofBill = ['lines', 'sellerId', 'receiver', 'buyer', 'isForAnother', 'answers', 'inDate', 'isMember', 'discount', 'discountBy'] satisfies (keyof SaleBill)[]
 const ofLine = ['productId', 'unitId', 'product', 'quantity', 'baseUnits', 'prices', 'unitRetiredAt', 'cost', 'picked', 'newLotExpiresOn', 'overrideSatang', 'givenBy'] satisfies (keyof SaleLine)[]
-const ofProduct = ['kind', 'needsPharmacist', 'namedLikeDrug', 'isInfantFormula', 'legalClass', 'hasIngredient', 'isForSale'] satisfies (keyof ProductToSell)[]
+const ofProduct = ['kind', 'needsPharmacist', 'namedLikeDrug', 'isInfantFormula', 'legalClass', 'hasIngredient', 'isForSale', 'dosageForm', 'baseUnit', 'bottleMl'] satisfies (keyof ProductToSell)[]
 /** Facts around a line that nobody chose. What follows from the prices is in the answer. A cost would be told to all. */
 const notOfTheBill = ['prices', 'unitRetiredAt', 'cost']
 /** Gates that say nothing about drugs, but for 4, which is what an approval is for. They look at the bill again by themselves. */
@@ -75,7 +75,8 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
   })
   const rest = without(bill, ofBill)
   const warnings = findings.filter(({ gate }) => !notOfDrugs.includes(gate)).flatMap((f) => {
-    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
+    // Less that is still over a limit is no new warning, and more is lost by the quantity.
+    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient', 'limit']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
     return products.flatMap((productId) => (f.gaps ?? [null]).map((gap) => String(written([told, f.ingredient?.id, gap, productId]))))
   })
   return {

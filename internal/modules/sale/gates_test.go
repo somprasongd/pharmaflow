@@ -28,6 +28,7 @@ type gateCases struct {
 		Waits, LikeDrug, Ingredient, NoPrice            *bool
 		Stock, Expired, Held, Cost, Pack, NoDay, BadDay *int64
 		Known, Topic                                    json.RawMessage
+		Form, Unit, Ml                                  json.RawMessage // of gate 26, which the server does not look at yet: see ahead
 		Has                                             []int64
 	}
 	Bills []gateCase
@@ -89,17 +90,20 @@ var (
 		"of what somebody answered: history_unchecked (S61)":    {"allergy", "ingredients_unchecked", "allergy_topic", "allergy_topic_unchecked", "allergy_unmatched", "cross_allergy_unknown", "allergy_no_warnings", "allergy_no_sources", "allergy_area_unknown", "allergy_other_area", "allergy_not_covered", "duplicate_with_medicine"},
 		"of the drugs in it: history_unchecked too (S61)":       {"no_drug_data", "not_in_drug_data", "ingredients_unknown", "ingredients_partial", "duplicate_in_bill", "same_group"},
 		"of the lots that were taken, in S42":                   {"short", "short_some_expired", "short_some_lot_wrong", "short_some_held", "new_lot_expired", "lot_day_unknown"},
+		"what somebody bought before, only told (POS-07/S20)":   {"limit_earlier_unchecked"},
 		"of the cost and who gave the discount, in S30 and S31": {"below_cost", "cost_unknown", "over_ceiling", "bill_over_ceiling", "normal_unknown"},
 	}
 	// ahead is what the terminal looks at already and the server does not yet (POS-07/S10): each row of notBuilt, and what of it still has no
 	// rules there, which is now only about the drugs that it is for. Here every bill with such a drug still waits for people, which is
 	// stricter. Whoever builds one here takes it out of this list.
 	ahead = map[string]string{
-		"5": "",
+		"5":  "",
+		"26": "",
 		"10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27": "16, 17, 18, 19, 20, 21, 22, 23, 27; 24",
 	}
 	// aheadSays is what the terminal finds with them, and what the server has to say of the same line until then.
-	aheadSays = map[string]string{"no_prescription": PrescriptionUnchecked, "tramadol_not_sold": DrugRulesUnchecked, "tramadol_not_ready": DrugRulesUnchecked, "tramadol_unknown": DrugRulesUnchecked}
+	aheadSays = map[string]string{"no_prescription": PrescriptionUnchecked, "tramadol_not_sold": DrugRulesUnchecked, "tramadol_not_ready": DrugRulesUnchecked, "tramadol_unknown": DrugRulesUnchecked, "regulated_no_data": DrugRulesUnchecked,
+		"over_limit": LimitUnchecked, "limit_form_unknown": LimitUnchecked, "limit_unit_unknown": LimitUnchecked, "limit_form_uncountable": LimitUnchecked, "limit_liquid_uncountable": LimitUnchecked}
 	// silent is where the server says nothing yet although the terminal stops: what has tramadol or warfarin in it and is no drug, as gates.go
 	// goes by the kind of a product. silentSays is all that it says of such a line. Whoever closes this takes the products out.
 	silent     = []string{"อาหารเสริมมีทรามาดอลสมมติ", "ของใช้มีทรามาดอลสมมติ", "อาหารเสริมมีวาร์ฟารินสมมติ"}
@@ -341,16 +345,36 @@ func TestNumbersOfTheRegulatedDrugs(t *testing.T) {
 	}
 	d := dbtest.NewWithCentralData(t)
 	its := regexp.MustCompile(`\{ id: (\d+), nameEn: '(\w+)' \}`).FindAllSubmatch(code, -1)
-	equal(t, "POS-07/S8 tramadol and warfarin", fmt.Sprint(len(its)), "2")
+	equal(t, "POS-07/S8 POS-07/S17 tramadol, warfarin, dextromethorphan and nine antihistamines", fmt.Sprint(len(its)), "12")
 	for _, one := range its {
 		id, name := string(one[1]), string(one[2])
 		// Also by the names of its salts, and of what was merged into it: all of them lead to this one.
 		equal(t, "POS-07/S8 "+name+" in the central data", dbtest.Rows(t, d.Owner, `select distinct concat_ws(' ', m.id, m.code, m.name_en) from drugref.ingredient i join drugref.ingredient m on m.id = coalesce(i.merged_into_id, i.id)
-			left join drugref.ingredient_alias a on a.ingredient_id = i.id where i.name_en ~* $1 or a.alias ~* $1`, name), id+" ING-00"+id+" "+name)
+			left join drugref.ingredient_alias a on a.ingredient_id = i.id where i.name_en ~* $1 or a.alias ~* $1`, name), fmt.Sprintf("%s ING-%05s %s", id, id, name))
+		if name != "Tramadol" && name != "Warfarin" {
+			continue // the limits are for dangerous drugs only, so a general drug may have one of these
+		}
 		// Why the terminal says nothing of a general drug of which nobody knows all that is in it.
 		equal(t, "POS-07/S6 "+name+" is in no general drug", dbtest.Rows(t, d.Owner, `select distinct (count(*) > 0 and bool_and(coalesce(g.legal_class in ('dangerous', 'special'), false)))::text from drugref.ingredient_main m
 			join drugref.item_ingredient x on x.ingredient_id = m.id join drugref.item i on i.current_revision_id = x.item_revision_id left join drugref.drug_registration g on g.id = i.registration_id where m.main_id = $1::bigint`, id), "true")
 	}
+	missing := regexp.MustCompile(`Not in the central data: (\w+), (\w+)\.`).FindSubmatch(code)
+	if missing == nil {
+		t.Fatal("POS-07/S17 law.ts does not say which of the eleven are missing")
+	}
+	for _, name := range missing[1:] {
+		equal(t, "POS-07/S17 now in the central data, so law.ts needs its number: "+string(name), dbtest.Rows(t, d.Owner, `select distinct i.code from drugref.ingredient i left join drugref.ingredient_alias a on a.ingredient_id = i.id where i.name_en ~* $1 or a.alias ~* $1`, string(name)), "")
+	}
+	forms, err := os.ReadFile("../../../packages/rules/src/gates/limit.ts") // whole, so that the gate sees that only this file is read
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := []string{"oral_powder"} // which nobody can count yet
+	for _, some := range regexp.MustCompile(`= codes\('([\w ]+)'\)`).FindAllSubmatch(forms, -1) {
+		known = append(known, strings.Fields(string(some[1]))...)
+	}
+	slices.Sort(known)
+	equal(t, "POS-07/S17 every form of the central data", strings.Join(known, " "), dbtest.Rows(t, d.Owner, `select string_agg(code, ' ' order by code collate "C") from drugref.dosage_form`))
 }
 
 // everything is what reasons gives, and the gates too.
