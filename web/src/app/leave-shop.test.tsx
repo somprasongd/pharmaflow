@@ -8,10 +8,10 @@ import { key, checks } from '../../../test/cases/sealed-pin.json'
 import type { Me } from '@/api/api.gen.schemas'
 import { addPharmacistPost, cancelPharmacistPost, changeMyPin, changePharmacistPost, listPharmacistPosts, setPin } from '@/api/org'
 import { billStore } from '@/local/bill-store'
+import { noBuckets, sampleBuckets } from '@/local/bucket-sample'
 import { saleClock } from '@/local/clock'
 import { drugSet } from '@/local/drug-sample'
 import { again } from '@/local/forget'
-import { pictureStore } from '@/local/picture-store'
 import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
@@ -46,7 +46,7 @@ beforeEach(async () => {
     sent.push(path)
     if (path === eventsUrl) screens.push((JSON.parse(options!.body as string) as { events: string[] }).events)
     await holds[path]
-    if (path.startsWith(picturesUrl)) return new Response('made up', { headers: { 'Content-Type': 'image/jpeg' } })
+    if (path.startsWith(picturesUrl)) return new Response('made up', { headers: { 'Content-Type': 'image/jpeg', Date: new Date().toUTCString() } })
     const reply = replies[path] ?? 'no answer'
     if (reply === 'no answer') throw new TypeError('net')
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
@@ -160,24 +160,30 @@ test('OFF-01/S132 also when the page was loaded again meanwhile', async () => {
   await isCleared()
 })
 
-test('OFF-01/S411 OFF-01/S412 pictures come once somebody who may sell has the screen, and go with the shop account', async () => {
-  const pictures = pictureStore(opened())
-  onTestFinished(() => pictures.db.close())
-  const kept = async () => (await pictures.db.open()).table('pictures').toCollection().primaryKeys()
+const askedFor = () => sent.filter((path) => path.startsWith(picturesUrl))
+test('OFF-01/S406 OFF-01/S411 OFF-01/S412 pictures come once somebody who may sell has the screen, for nobody else, and go with the shop account', async () => {
+  const buckets = sampleBuckets()
+  onTestFinished(noBuckets)
   const store = saleStore(opened())
   expect(await store.take({ ...file.set, products: file.set.products.map((p, i) => ({ ...p, pictureId: 70 + i })) }, (await store.asking()) as Asked)).toEqual({ is: 'saved' })
   const ids = file.set.products.map((_, i) => 70 + i)
   await open(locked)
   await act(settled)
-  expect(sent.filter((path) => path.startsWith(picturesUrl))).toEqual([])
+  expect(askedFor()).toEqual([])
+  // Whoever has the screen now may not sell.
+  replies['/api/me'] = me({ rights: [] })
+  await act(async () => { dispatchEvent(new Event('online')) })
+  await shows('งานของ สมมติ หนึ่ง')
+  await act(settled)
+  expect(askedFor()).toEqual([])
   replies['/api/me'] = me()
   await act(async () => { dispatchEvent(new Event('online')) })
-  await until(async () => { await act(async () => {}); expect(await kept()).toEqual(ids) })
-  expect(sent.filter((path) => path.startsWith(picturesUrl)).toSorted()).toEqual(ids.map((id) => `${picturesUrl}${id}`))
+  await until(async () => { await act(async () => {}); expect(await buckets.ids()).toEqual(ids) })
+  expect(askedFor().toSorted()).toEqual(ids.map((id) => `${picturesUrl}${id}`))
   replies['/api/me'] = locked
   await act(async () => { dispatchEvent(new Event('online')) })
   await leave({ status: 204 }, signedOut)
-  await until(async () => { await act(async () => {}); expect(await kept()).toEqual([]) })
+  await until(async () => { await act(async () => {}); expect(await buckets.keys()).toEqual([]) })
 })
 test('OFF-01/S130 a device that was revoked hears it on the sign-in screen, which asks each minute until it knows', async () => {
   replies[drugsUrl] = 'no answer'

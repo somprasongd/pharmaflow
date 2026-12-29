@@ -2,7 +2,7 @@ import { getGetFileUrl } from '@/api/files'
 import { billStore } from './bill-store'
 import { watchForget } from './forget'
 import { pictureStore, type Loaded } from './picture-store'
-import { openStore, roomFrom } from './store'
+import { isFailed, openStore, roomFrom } from './store'
 
 // Loads the pictures that the set to sell with names, one after the other, and throws away the others (test/scenarios/OFF-01.md, from S406 on). Bills go
 // first, and nothing that goes wrong here is told to anybody: whoever sells does it by the name and the strength.
@@ -25,12 +25,15 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((done) => {
   signal.addEventListener('abort', over)
 })
 
-async function load(id: number, signal: AbortSignal): Promise<Loaded | null> {
+/** bad: the server is there, and has no such picture. Null: no other one would come now either. */
+async function load(id: number, signal: AbortSignal): Promise<Loaded | 'bad' | null> {
   try {
     const answer = await fetch(getGetFileUrl('product_picture', id), { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]) })
     const data = await answer.blob()
-    // Something between may answer with a page of its own.
-    return answer.status === 200 && /^image\/(jpeg|png|webp)$/.test(data.type) && data.size ? { id, size: data.size, data } : null
+    if (answer.status !== 200) return answer.status === 404 ? 'bad' : null
+    // Something between may answer with a page of its own, and then says no time either. The time has no parts of a second.
+    const at = Date.parse(answer.headers.get('Date') ?? '') + 1_000
+    return /^image\/(jpeg|png|webp)$/.test(data.type) && data.size && at ? { id, size: data.size, data, at } : 'bad'
   } catch { return null }
 }
 
@@ -43,38 +46,37 @@ export function keepPictures({ main = openStore(), store = pictureStore(main), l
   let [isOpen, isGoing, isWanted] = [false, false, false]
   /** Until the store says that no bill waits, one may. */
   let isBusy = true
-  let [failures, notBefore] = [0, 0]
+  let [failures, lastAt] = [0, -Infinity]
+  /** Of those that are bad: how often each one was. */
   const tries = new Map<number, number>()
 
   async function round({ signal }: AbortController) {
     const wanted = await store.wanted()
     if ('is' in wanted || stopped.signal.aborted) return
     const kept = await store.tidy(wanted.its)
-    if (!wanted.its || !kept || 'is' in kept || kept.isFull || !isOpen || isBusy) return
+    if (!wanted.its || !kept || isFailed(kept) || !isOpen || isBusy) return
     const { ids, quick } = wanted.its
     const missing = new Set(ids.filter((id) => !kept.sizes.has(id)))
     let size = [...kept.sizes.values()].reduce((sum, each) => sum + each, 0)
     while (!signal.aborted) {
       const its = [...missing].filter((id) => size < limit || quick.has(id))
       if (!its.length) return
-      // Those that did not come go last, so that they hold nobody up.
+      // The bad ones go last and wait by themselves, so that they hold nobody up.
       const id = its.reduce((a, b) => ((tries.get(b) ?? 0) < (tries.get(a) ?? 0) ? b : a))
-      await sleep(notBefore - performance.now(), signal)
+      const inARow = failures || (tries.get(id) ?? 0)
+      await sleep(lastAt + (inARow ? Math.min(first * 2 ** (inARow - 1), longest) : gap) - performance.now(), signal)
       if (signal.aborted) return
       const picture = await load(id, signal)
       if (signal.aborted) return
-      if (!picture) {
-        tries.set(id, (tries.get(id) ?? 0) + 1)
-        notBefore = performance.now() + Math.min(first * 2 ** failures++, longest)
-        continue
-      }
+      lastAt = performance.now()
+      if (!picture) { failures++; continue }
       failures = 0
+      if (picture === 'bad') { tries.set(id, (tries.get(id) ?? 0) + 1); continue }
       const isKept = await store.keep(picture, kept.mark)
-      if (typeof isKept === 'object') { if (isKept.because === 'no_room') await store.drop(); return }
+      if (isKept === null || isFailed(isKept)) { if (isKept?.because === 'no_room') await store.drop(); return }
       if (!isKept) { isWanted = true; return }
       missing.delete(id)
       size += picture.size
-      notBefore = performance.now() + gap
     }
   }
   async function turn() {
@@ -85,7 +87,7 @@ export function keepPictures({ main = openStore(), store = pictureStore(main), l
     try { while (isWanted && !stopped.signal.aborted) { isWanted = false; await round((current = new AbortController())) } } finally { isGoing = false }
   }
 
-  const begin = () => { isOpen = true; void turn() }
+  const begin = () => { isOpen = true; void turn(); void lookAtBills() }
   let asked = 0
   async function lookAtBills() {
     const its = ++asked
@@ -100,7 +102,7 @@ export function keepPictures({ main = openStore(), store = pictureStore(main), l
   roomFrom(store.drop)
   // Products are written only when something about them is new, and whenever all of a set comes or goes.
   const stops = [main.watch(['products'], () => void turn()), main.watch(['bills'], () => void lookAtBills()), watchForget((mark) => { current.abort(); void store.forget(mark).then(turn) })]
-  const back = () => { [failures, notBefore] = [0, 0]; void turn() }
+  const back = () => { [failures, lastAt] = [0, -Infinity]; tries.clear(); void turn(); void lookAtBills() }
   addEventListener('online', back)
 
   return {
@@ -132,7 +134,7 @@ export function keepPictures({ main = openStore(), store = pictureStore(main), l
       removeEventListener('online', back)
       roomFrom(null)
       main.db.close()
-      store.db.close()
+      store.close()
     },
   }
 }
