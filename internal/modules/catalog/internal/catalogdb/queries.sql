@@ -273,6 +273,11 @@ where b.gtin = catalog.gtin(sqlc.arg(code)::text) and b.removed_at is null;
 -- Of the group, on whichever of its units. No row also when the text is no barcode.
 select u.product_id from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where b.gtin = catalog.gtin(sqlc.arg(code)::text) and b.removed_at is null;
 
+-- name: ListNamesByBarcode :many
+-- As FindProductByBarcode, for many. position: of the code, from 1.
+select c.position::bigint as position, p.trade_name from unnest(sqlc.arg(codes)::text[]) with ordinality c(code, position)
+  join catalog.product_barcode b on b.gtin = catalog.gtin(c.code) and b.removed_at is null join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id;
+
 -- name: IsBarcode :one
 select (catalog.gtin(sqlc.arg(code)::text) is not null)::boolean;
 

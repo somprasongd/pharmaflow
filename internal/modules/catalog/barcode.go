@@ -68,17 +68,17 @@ func FindProductByBarcode(ctx context.Context, r db.Reader, typed string) (*int6
 	return &product, nil
 }
 
-// NameByBarcode is what the product is called that has this barcode now. Nil: as in FindProductByBarcode.
-func NameByBarcode(ctx context.Context, r db.Reader, typed string) (*string, error) {
-	id, err := FindProductByBarcode(ctx, r, typed)
-	if err != nil || id == nil {
-		return nil, err
+// NamesByBarcode is what the products are called that have these barcodes now, by the barcode as it was given. What is no barcode, or of no product, is not there.
+func NamesByBarcode(ctx context.Context, r db.Reader, typed []string) (map[string]string, error) {
+	codes, names := make([]string, len(typed)), map[string]string{}
+	for i, one := range typed {
+		codes[i] = strings.Join(strings.Fields(one), "")
 	}
-	found, err := catalogdb.New(r).ListNamesOf(ctx, []int64{*id})
-	if err != nil || len(found) == 0 {
-		return nil, err
+	found, err := catalogdb.New(r).ListNamesByBarcode(ctx, codes)
+	for _, f := range found {
+		names[typed[f.Position-1]] = f.TradeName
 	}
-	return &found[0].TradeName, nil
+	return names, err
 }
 
 // addBarcode puts a barcode on a unit. Whoever does it confirms it, also one that was there. With errTaken at says where

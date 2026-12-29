@@ -1,17 +1,22 @@
 package sale
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
@@ -162,6 +167,17 @@ func TestNewProductsThatCannotBeMade(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "POS-03/S19 BIL-01/S262 the page says which product has it", body(bill.Lines[0].Check.HasBarcode)+body(bill.Lines[1].Check.HasBarcode), `"Made-up B"null`)
+	taken := []NewProduct{fresh(80, " 2000000 000039"), fresh(81, "2000000000046"), fresh(82, "2000000000022"), fresh(83, "2000000000022")} // one of them is of no product until now
+	seq++
+	s.sendWith(t, SoldWith{}, 2, event(seq), "", "1", body(adds(taken, taken[0].of(1), taken[1].of(1), taken[2].of(1), taken[3].of(1))))
+	if bill, err = s.bill(t.Context(), manager, int64(seq)); err != nil {
+		t.Fatal(err)
+	}
+	var names []*string
+	for _, l := range bill.Lines {
+		names = append(names, l.Check.HasBarcode)
+	}
+	equal(t, "BIL-01/S262 each line its own", body(names), `["ของสมมติ 1",null,"Made-up B","Made-up B"]`)
 }
 
 func with2(l Line, product, unit int64) Line {
@@ -242,9 +258,73 @@ func TestNewProductsOnThePages(t *testing.T) {
 			t.Errorf("BIL-01/S261 prices come to nothing together: %s", body(p))
 		}
 	}
-	if lines := s.returnsOf(t, 1).Lines; body(lines[0].Why) != body(lines[2].Why) || lines[0].LacksQty != 2 {
-		t.Errorf("POS-03/S27 it comes back as what was sold before it came in: %s", body(lines))
+}
+
+func TestNewProductsComeBack(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 9, nil, nil)
+	a, b := fresh(1, ""), fresh(2, "")
+	s.send(t, 1, event(1), "1", body(adds([]NewProduct{a, b}, a.of(3), soaps(1, 1000), b.of(1))))
+	next := adds([]NewProduct{a}, a.of(2))
+	next.No = "RX-2569-12-A-000002"
+	s.send(t, 1, event(2), "2", body(next))
+	whole := voids(asks(2300, back(1, 0, 3, sellable), back(2, 0, 1, sellable), back(3, 0, 1, sellable)))
+	equal(t, "POS-03/S27 not before it came in", s.gives(t, till, 2, 1, asks(300, back(1, 0, 1, sellable)))+", "+s.gives(t, till, 1, 2, whole), "goods_not_received 1, goods_not_received 1")
+	products := strings.Split(s.rows(t, "select product_id from catalog.till_product order by name"), ", ")
+	for i, qty := range []int32{10, 4} { // lots 2 and 3
+		product, err := strconv.ParseInt(products[i], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.receive(t, 2+i, product, qty, nil, nil)
 	}
+	if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) (err error) {
+		for i, fill := range []stock.Fill{{Lot: 2, Qty: 3}, {Lot: 3, Qty: 1}, {Lot: 2, Qty: 2}} { // as the lines were sold
+			fill.Backorder, fill.By = int64(i+1), fmt.Sprintf("purchase.goods_receipt_line:%d", fill.Lot)
+			_, one := s.stock.FillBackorder(ctx, tx, fill)
+			err = errors.Join(err, one)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "POS-03/S27 what was sold is out", s.rows(t, balances), "1 sellable 8, 2 sellable 5, 3 sellable 3")
+	equal(t, "POS-03/S27 one comes back", s.gives(t, till, 2, 3, asks(300, back(1, 0, 1, sellable))), "RF-RX-2569-12-A-000002-1 300")
+	equal(t, "POS-03/S27 the whole bill", s.gives(t, till, 1, 4, whole), "RF-RX-2569-12-A-000001-1 2300")
+	equal(t, "POS-03/S27 no more than was sold", s.gives(t, till, 1, 5, whole)+", "+s.gives(t, till, 2, 6, asks(600, back(1, 0, 2, sellable))), "returned_too_many 1, returned_too_many 1")
+	equal(t, "POS-03/S27 the goods", s.rows(t, balances), "1 sellable 9, 2 sellable 9, 3 sellable 4")
+	equal(t, "POS-03/S27 the money", s.rows(t, "select concat_ws(' ', r.sale_id, r.is_void, r.amount, (select sum(p.amount) from sale.sale_return_payment p where p.return_id = r.id)) from sale.sale_return r order by r.id"), "2 f 300 300, 1 t 2300 2300")
+}
+
+func TestABillAndItsProductsAreAllOrNothing(t *testing.T) {
+	s := setup(t)
+	text := body(adds([]NewProduct{fresh(1, "2000000000022"), fresh(2, "")}, fresh(1, "").of(1), fresh(2, "").of(1)))
+	const there = "select concat_ws(' ', (select count(*) from sale.sale), (select count(*) from catalog.till_product), (select count(*) from catalog.product where id > 2), (select count(*) from catalog.product_barcode), (select count(*) from stock.backorder))"
+	was := s.rows(t, there)
+	fail := func(code string) { // after the products were made
+		s.run(t, `create or replace function public.fail() returns trigger language plpgsql as $$ begin raise exception 'made up' using errcode = '`+code+`'; end $$;
+			create or replace trigger fail before insert on stock.backorder for each row execute function public.fail()`)
+	}
+	fail("53100") // the disk is full
+	if got := s.send(t, 1, event(1), "1", text); !strings.HasPrefix(got, "db: not available") {
+		t.Errorf("POS-03/S15 %s", got)
+	}
+	equal(t, "POS-03/S15 neither of them, and it comes again", s.rows(t, there)+"|"+s.rows(t, sent), was+"|")
+	fail("XX000")
+	equal(t, "POS-03/S15 our own mistake", s.send(t, 1, event(1), "1", text), keptAnswer)
+	equal(t, "POS-03/S15 no product without its bill, of which all is kept", s.rows(t, there)+"|"+s.rows(t, sent), was+fmt.Sprintf("|1 1 failed %d", len(text)))
+	s.run(t, "drop trigger fail on stock.backorder")
+	s.send(t, 1, event(1), "1", text)
+	equal(t, "POS-03/S15 both of them", s.rows(t, there), "1 2 2 1 2")
+}
+
+func TestWhoAddedAProductDoesNotCloseTheBill(t *testing.T) {
+	s := withClosers(t)
+	a := fresh(1, "")
+	a.By = new(int64(3))
+	s.send(t, 1, event(1), "1", body(adds([]NewProduct{a}, a.of(1))))
+	ref := s.ref(t, 3)
+	equal(t, "BIL-01/S263 who added it, who sold it and somebody else", s.closes(t, 3, ref, why)+", "+s.closes(t, 1, ref, why)+", "+s.closes(t, 4, ref, why), "own_bill, own_bill, สมมติ สี่ false")
 }
 
 func TestTheExampleOfANewProduct(t *testing.T) {

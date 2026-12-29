@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -265,7 +266,8 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 	lots, err := stock.LotsByID(ctx, r, ids)
 	var said Bill // only the prices that somebody set, how much was asked and what could not be compared go out: the rest of it may name a customer
 	all = make([]saleapi.BillLine, len(rows))
-	for i, l := range rows { // from line 1, and none is left out
+	barcodes := map[int]string{} // by line, of what was added at the till and is no product
+	for i, l := range rows {     // from line 1, and none is left out
 		if i == 0 && json.Unmarshal(l.Content, &said) != nil {
 			said.Lines = nil
 		}
@@ -280,9 +282,7 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 			all[i].Check = &saleapi.BillLineCheck{ServerTotalSatang: l.ServerTotal, ServerDiscountSatang: l.ServerDiscount}
 			if i < len(said.Lines) && l.ProductID == nil {
 				if barcode := said.barcodeOf(i); barcode != nil {
-					if all[i].Check.HasBarcode, err = catalog.NameByBarcode(ctx, r, *text(barcode)); err != nil {
-						return nil, nil, err
-					}
+					barcodes[i] = *text(barcode)
 				}
 			}
 		}
@@ -291,6 +291,15 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 		}
 		if i < len(said.Lines) {
 			all[i].SetPriceSatang = said.Lines[i].Override
+		}
+	}
+	if len(barcodes) > 0 && err == nil {
+		var names map[string]string
+		names, err = catalog.NamesByBarcode(ctx, r, slices.Collect(maps.Values(barcodes)))
+		for i, barcode := range barcodes {
+			if name, is := names[barcode]; is {
+				all[i].Check.HasBarcode = &name
+			}
 		}
 	}
 	for _, t := range taken {

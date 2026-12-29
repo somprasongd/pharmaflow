@@ -1064,6 +1064,37 @@ func (q *Queries) ListLabelKeys(ctx context.Context, shop int64) ([]ListLabelKey
 	return items, nil
 }
 
+const listNamesByBarcode = `-- name: ListNamesByBarcode :many
+select c.position::bigint as position, p.trade_name from unnest($1::text[]) with ordinality c(code, position)
+  join catalog.product_barcode b on b.gtin = catalog.gtin(c.code) and b.removed_at is null join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
+`
+
+type ListNamesByBarcodeRow struct {
+	Position  int64
+	TradeName string
+}
+
+// As FindProductByBarcode, for many. position: of the code, from 1.
+func (q *Queries) ListNamesByBarcode(ctx context.Context, codes []string) ([]ListNamesByBarcodeRow, error) {
+	rows, err := q.db.Query(ctx, listNamesByBarcode, codes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNamesByBarcodeRow
+	for rows.Next() {
+		var i ListNamesByBarcodeRow
+		if err := rows.Scan(&i.Position, &i.TradeName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNamesOf = `-- name: ListNamesOf :many
 select p.id, p.version, p.trade_name, p.strength_text from catalog.product p where p.id = any ($1::bigint[]) order by p.id
 `
