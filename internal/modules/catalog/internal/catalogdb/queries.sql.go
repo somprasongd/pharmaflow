@@ -917,7 +917,7 @@ func (q *Queries) ListDrugsForDevice(ctx context.Context, shop int64) ([]ListDru
 
 const listForDevice = `-- name: ListForDevice :many
 select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
-  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold, p.picture_file_id, coalesce(s.is_quick, false)::boolean as is_quick,
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold, p.picture_file_id, p.picture_to_check, coalesce(s.is_quick, false)::boolean as is_quick,
   array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it, t.till_id
 from catalog.product p left join catalog.till_product t on t.product_id = p.id and t.from_shop = $1::bigint and t.from_device = $2::bigint
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint order by p.id
@@ -944,6 +944,7 @@ type ListForDeviceRow struct {
 	CannotSell      []string
 	IsSold          bool
 	PictureFileID   *int64
+	PictureToCheck  bool
 	IsQuick         bool
 	InIt            []string
 	TillID          pgtype.UUID
@@ -976,6 +977,7 @@ func (q *Queries) ListForDevice(ctx context.Context, arg ListForDeviceParams) ([
 			&i.CannotSell,
 			&i.IsSold,
 			&i.PictureFileID,
+			&i.PictureToCheck,
 			&i.IsQuick,
 			&i.InIt,
 			&i.TillID,

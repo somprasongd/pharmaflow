@@ -306,7 +306,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
         </div>
         <DialogFooter>
           {/* Busy and not gone, so the button that opened a form gets the focus back. */}
-          {product && <Button variant={shop ? 'outline' : 'default'} busy={isBusy} onClick={() => ask({ form: 'shop' })}>{shop ? 'แก้ที่เก็บและจุดสั่งซื้อ' : 'เปิดขายในสาขานี้'}</Button>}
+          {product && <Button variant={shop ? 'outline' : 'default'} busy={isBusy} onClick={() => ask({ form: 'shop' })}>{shop ? 'แก้ข้อมูลของสาขานี้' : 'เปิดขายในสาขานี้'}</Button>}
           {shop && <Button variant="outline" busy={isBusy} onClick={() => ask({ form: 'suspend' })}>{shop.suspendedBecause === null ? 'ระงับขาย' : 'เลิกระงับขาย'}</Button>}
           {product && mayConfirm && !product.checkedAt && (missing ? <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>{missing}</Button> : <Button variant="outline" busy={isBusy} disabledReason={product.units ? undefined : 'ยังยืนยันไม่ได้ เพราะไม่ทราบหน่วยและตัวคูณ'} onClick={() => ask({ form: 'confirm' })}>ยืนยันชนิดและประเภทยา</Button>)}
           {product && <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>แก้ข้อมูลสินค้า</Button>}

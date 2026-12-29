@@ -109,7 +109,7 @@ const search = () => field('ค้นด้วย')
 const facts = () => Object.fromEntries([...document.querySelectorAll('[role=dialog] dt')].map((each) => [each.textContent, each.nextElementSibling?.textContent]))
 const searches = () => asked.filter((path) => !/products\/\d/.test(path)).map((path) => new URL(path, 'http://shop.test').searchParams.toString())
 const cannotCheck = 'ตรวจยาตีกันจากข้อมูลนี้ไม่ได้'
-const [edit, suspend, resume, begin, look] = ['แก้ที่เก็บและจุดสั่งซื้อ', 'ระงับขาย', 'เลิกระงับขาย', 'เปิดขายในสาขานี้', 'โหลดค่าตอนนี้']
+const [edit, suspend, resume, begin, look] = ['แก้ข้อมูลของสาขานี้', 'ระงับขาย', 'เลิกระงับขาย', 'เปิดขายในสาขานี้', 'โหลดค่าตอนนี้']
 
 test('PRD-01/S17 one search after a pause, and a late answer does not come over a newer one', async () => {
   products = [made(1, {}, { tradeName: 'Alpha made up' }), made(2, {}, { tradeName: 'Beta made up' })]

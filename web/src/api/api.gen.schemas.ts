@@ -172,7 +172,7 @@ export interface ProductInSet {
   bottleMl: number | null;
   /** Only when this device added the product during a sale: the number that it made for it */
   tillId?: string;
-  /** The picture that everybody sees, never one that waits. Not there: it has none, or showPictures is false */
+  /** The picture that everybody sees, never one that waits. Not there: it has none, its name or strength changed and nobody said yet that the picture still fits, or showPictures is false */
   pictureId?: number;
   /** True, or not there: it is one of the quick buttons of this shop. A suspended one is too */
   isQuick?: boolean;

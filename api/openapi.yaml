@@ -2676,7 +2676,7 @@ components:
         dosageForm: { type: [string, "null"], description: "A code of GET /api/product-choices" }
         bottleMl: { type: [integer, "null"], format: int32, description: "As in ProductDetails. What a device kept before this field was there is of use without it" }
         tillId: { type: string, format: uuid, description: "Only when this device added the product during a sale: the number that it made for it" }
-        pictureId: { type: integer, format: int64, description: "The picture that everybody sees, never one that waits. Not there: it has none, or showPictures is false" }
+        pictureId: { type: integer, format: int64, description: "The picture that everybody sees, never one that waits. Not there: it has none, its name or strength changed and nobody said yet that the picture still fits, or showPictures is false" }
         isQuick: { type: boolean, description: "True, or not there: it is one of the quick buttons of this shop. A suspended one is too" }
         cannotSellBecause: { type: array, items: { $ref: "#/components/schemas/CannotSell" } }
         timesSold: { type: [integer, "null"], format: int32, description: "Always null for now" }

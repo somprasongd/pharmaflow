@@ -57,6 +57,8 @@ func TestPicturesInTheSet(t *testing.T) {
 		{"OFF-01/S402 no pictures", "insert into org.shop_setting (shop_id, key, value) values (1, 'show_pictures', 'off')", "[3 4] [1 2 3] []", "false 3:quick true 4:quick true"},
 		{"OFF-01/S402 pictures again", "update org.shop_setting set value = 'on' where key = 'show_pictures'", "[3 4] [1 2 3] []", "true 3:picture 2 3:quick true 4:picture 5 4:quick true"},
 		{"OFF-01/S402 another shop shows none", "insert into org.shop_setting (shop_id, key, value) values (2, 'show_pictures', 'off')", "[] [] []", "true 3:picture 2 3:quick true 4:picture 5 4:quick true"},
+		{"OFF-01/S404 its name changed since", "update catalog.product set picture_to_check = true where id = 4", "[4] [] []", "true 3:picture 2 3:quick true 4:quick true"},
+		{"OFF-01/S404 it still fits", "update catalog.product set picture_to_check = false where id = 4", "[4] [] []", "true 3:picture 2 3:quick true 4:picture 5 4:quick true"},
 		{"OFF-01/S401 the picture goes", "update catalog.product set picture_file_id = null where id = 3", "[3] [1 2 3] []", "true 3:quick true 4:picture 5 4:quick true"},
 	} {
 		if err := dbtest.Exec(t, s.pool, step.sql); err != nil {

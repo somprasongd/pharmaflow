@@ -52,7 +52,7 @@ export function InShopForm({ seen, onSend, onCancel }: FormProps<ProductInShopSa
   }
   return (
     <ConfirmDialog
-      title={shop ? `ที่เก็บและจุดสั่งซื้อ: ${tradeName}` : `เปิดขายในสาขานี้: ${tradeName}`}
+      title={shop ? `ข้อมูลของสาขานี้: ${tradeName}` : `เปิดขายในสาขานี้: ${tradeName}`}
       description={shop ? 'เปลี่ยนเฉพาะสาขานี้' : 'เปิดเฉพาะสาขานี้ ที่เก็บและจุดสั่งซื้อใส่ทีหลังได้'}
       confirm={shop ? 'บันทึก' : 'เปิดขายในสาขานี้'} cancel="ไม่บันทึก" onConfirm={send} onCancel={onCancel}
     >

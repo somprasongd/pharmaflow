@@ -1,9 +1,11 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,11 +120,32 @@ func TestPictureOnAReceipt(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].PictureId == nil || *got[0].PictureId != taken || got[1].PictureId != nil {
 		t.Errorf("PRD-01/S142 the one that has a picture and the one of which one waits: %+v %v", got, err)
 	}
-	all := []ForDevice{}
-	if err := p.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) (err error) {
-		all, err = AllForDevice(ctx, r, time.Now())
-		return err
-	}); err != nil || len(all) != 2 || all[0].Picture == nil || *all[0].Picture != taken || all[1].Picture != nil {
-		t.Errorf("OFF-01/S400 what a device gets of both: %+v %v", all, err)
+	onDevice := func(who db.Actor) (pictures []int64) { // 0: none
+		t.Helper()
+		if err := p.db.Read(t.Context(), who, func(ctx context.Context, r db.Reader) error {
+			all, err := AllForDevice(ctx, r, time.Now())
+			for _, one := range all {
+				pictures = append(pictures, *cmp.Or(one.Picture, new(int64)))
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return pictures
 	}
+	try := func(scenario string, want ...int64) {
+		t.Helper()
+		if here := onDevice(owner); !slices.Equal(here, want) {
+			t.Errorf("%s: %v, want %v", scenario, here, want)
+		}
+	}
+	try("OFF-01/S400 one has a picture, and of the other one waits", taken, 0)
+	if got := change(t, p.Service, owner, a, false, func(d *details) { d.StrengthText = ptr("made-up 2") }); got != "<nil>" {
+		t.Fatal(got)
+	}
+	try("OFF-01/S404 another strength", 0, 0)
+	if got := said(p.keepPicture(t.Context(), owner, a, taken, read(t, p.Service, owner, a).version)); got != "<nil>" {
+		t.Fatal(got)
+	}
+	try("OFF-01/S404 somebody says that it still fits", taken, 0)
 }

@@ -1254,7 +1254,7 @@ type ProductInSet struct {
 	// OtherNames What is in it, by which GET /api/products finds it too
 	OtherNames []string `json:"otherNames"`
 
-	// PictureId The picture that everybody sees, never one that waits. Not there: it has none, or showPictures is false
+	// PictureId The picture that everybody sees, never one that waits. Not there: it has none, its name or strength changed and nobody said yet that the picture still fits, or showPictures is false
 	PictureId *int64 `json:"pictureId,omitempty"`
 
 	// Product What the rules of the sale read
