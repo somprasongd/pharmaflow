@@ -588,6 +588,25 @@ test('OFF-01/S374 the set to sell with does not wait for labels that do not come
   }
   expect(labels).toHaveBeenCalledTimes(2)
 })
+test.each<[string, () => Promise<Response>, object]>([['do not come', down, { is: 'no_answer' }], ['are being asked for already', async () => answer({ code: 'drugs_busy' }, 429), { is: 'busy' }]])('OFF-01/S374 the drugs %s: the labels are asked for all the same', async (_, says, told) => {
+  server.mockImplementation(async () => answer(sent(5)))
+  drugs.mockImplementation(says)
+  labels.mockImplementation(async () => answer(labelsHere()))
+  const its = tab()
+  await seeLabels(its, 1, saved)
+  expect([its.told.at(-1)!.drugPull, (await labelOf(its)).is]).toEqual([told, 'known'])
+})
+test('OFF-01/S375 another tab got the labels since this one could not: it does not ask, and does not say any more that it could not', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  drugs.mockImplementation(gives())
+  labels.mockImplementation(async () => answer({ code: 'labels_busy' }, 429))
+  const its = tab()
+  await seeLabels(its, 1, { is: 'busy' })
+  const other = saleStore(openStore({ name: `p${last}` })).labels
+  expect(await other.take(labelsHere(), (await other.asking(its.told.at(-1)!.set!, drugSet().centralVersion)) as never)).toEqual(saved)
+  await nextRound(its, 6)
+  await seeLabels(its, 1, saved)
+})
 test('OFF-01/S372 another tab keeps labels meanwhile: it asks once more. A device that was revoked forgets them too', async () => {
   server.mockImplementation(async () => answer(sent(5)))
   drugs.mockImplementation(gives())
@@ -720,6 +739,35 @@ test('OFF-01/S112 while all of it is wrong too, the set before stays, and it doe
   await its.see(5, { is: 'refused', because: 'wrong', wrong: [{ what: 'set', id: null, name: null, because: 'not_all', where: '.productCount' }] })
   await settled()
   expect(calls()).toEqual([2, 1])
+})
+
+test.each([['gives the keys', true], ['is from before labelKey', false]])('OFF-01/S373 a page of the version before kept the set, without the keys: the next page sells from it, and asks once for those products when the server %s', async (_, isNew) => {
+  const now = (position: number) => sent(position, { serverTime: `2026-06-15T05:00:0${position}Z`, ...(!isNew && { products: file.set.products.map(({ labelKey: _key, ...p }) => p) }) }) as Whole
+  const old = await sells()
+  await settled()
+  old.stop()
+  labels.mockClear()
+  // As that page leaves it: with every fingerprint of now.
+  await old.db.table('products').toCollection().modify((p) => { delete p.labelKey })
+  await old.db.table('sale').where('key').startsWith('set').modify((row) => { delete row.hasKeys })
+  drugs.mockImplementation(gives())
+  labels.mockImplementation(async () => answer(labelsHere()))
+  let say!: () => void
+  changes.mockImplementationOnce(() => new Promise((done) => { say = () => done(answer(changed(now(6)))) }))
+  const its = tab()
+  await until(() => expect([its.now().at, changes.mock.calls.length]).toEqual([5, 1]))
+  expect(had()).toEqual([])
+  say()
+  await its.see(6, saved)
+  await seeDrugs(its, 'v1', saved)
+  await settled()
+  const isHere = async () => (await labelOf(its)).is
+  if (isNew) await until(async () => expect(await isHere()).toBe('known'))
+  changes.mockImplementation(async () => answer(changed(now(7))))
+  online()
+  await its.see(7, saved)
+  await settled()
+  expect([had().length, changed(now(7)).products, calls(), labels.mock.calls.length, await isHere()]).toEqual([5, [], [1, 2], isNew ? 1 : 0, isNew ? 'known' : 'unknown'])
 })
 
 const at = (ms: number) => ({ serverTime: new Date(Date.parse(file.set.serverTime) + ms).toISOString() })

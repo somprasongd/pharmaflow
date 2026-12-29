@@ -35,8 +35,10 @@ async function filled() {
   expect(await store.labels.take(labelSet(), await store.ask())).toEqual(saved)
   return store
 }
-const known = { is: 'known', labels: [someLabel('LBL-90001'), someLabel('LBL-90002')], toChoose: [someLabel('LBL-90003')], noneBecause: null }
-const none = { is: 'known', labels: [], toChoose: [], noneBecause: 'no_label' }
+/** asOf: whenever the server said so. */
+const asOf = expect.any(Number) as number
+const known = { is: 'known', asOf, labels: [someLabel('LBL-90001'), someLabel('LBL-90002')], toChoose: [someLabel('LBL-90003')], noneBecause: null }
+const none = { is: 'known', asOf, labels: [], toChoose: [], noneBecause: 'no_label' }
 const unknown = (because: string) => ({ is: 'unknown', because })
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -83,6 +85,24 @@ test('OFF-01/S371 no room, also in the middle: both parts of before stay. With a
   const asked = await store.ask()
   expect([asked.haveTexts, asked.haveProducts]).toEqual([undefined, undefined])
   expect([await store.labels.take(labelSet(), asked), await store.labels.read(sold(), 1)]).toEqual([saved, known])
+})
+test('OFF-01/S371 what says which product has which cannot be read: all is asked for and takes its place, and until then nothing is told', async () => {
+  const store = await filled()
+  await store.db.table('labels').update('labels 1', { products: null })
+  expect(await store.labels.read(sold(), 1)).toEqual(unknown('unread'))
+  const asked = await store.ask()
+  expect([asked.mark, asked.haveTexts, asked.haveProducts]).toEqual(['unread', undefined, undefined])
+  expect(await store.labels.take(labelSet({ texts: null }), asked)).toMatchObject({ because: 'wrong' })
+  expect([await store.labels.take(labelSet(), asked), await store.labels.read(sold(), 1), await store.labels.asking(sold(), null)]).toEqual([saved, known, null])
+})
+test('OFF-01/S376 it says when the server last said so, also when nothing was new then', async () => {
+  const store = await filled()
+  expect(await store.labels.read(sold(), 1)).toMatchObject({ asOf: 1_000 })
+  const day = sold(undefined, { serverTime: 9e10 })
+  const asked = await store.ask(day)
+  expect(await store.labels.read(day, 1)).toMatchObject({ asOf: 1_000 })
+  await store.labels.take(labelSet({ texts: null, products: null }), asked)
+  expect([await store.labels.read(day, 1), await store.labels.read(day, 2)]).toMatchObject([{ asOf: 9e10 }, { asOf: 9e10, noneBecause: 'no_label' }])
 })
 test('OFF-01/S372 what was asked for before another tab kept or cleared something is not kept, nor what is of another device', async () => {
   const store = await filled()
