@@ -207,6 +207,7 @@ func (e TraceFieldType) Valid() bool {
 
 // Defines values for TraceKind.
 const (
+	TraceKindBill     TraceKind = "bill"
 	TraceKindDevice   TraceKind = "device"
 	TraceKindSettings TraceKind = "settings"
 	TraceKindShop     TraceKind = "shop"
@@ -216,6 +217,8 @@ const (
 // Valid indicates whether the value is a known member of the TraceKind enum.
 func (e TraceKind) Valid() bool {
 	switch e {
+	case TraceKindBill:
+		return true
 	case TraceKindDevice:
 		return true
 	case TraceKindSettings:

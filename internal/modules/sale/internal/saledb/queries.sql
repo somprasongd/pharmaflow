@@ -254,7 +254,7 @@ order by s.listed_at desc, s.id desc limit sqlc.arg(most)::integer;
 
 -- name: BillLines :many
 -- content: that of the bill, with the first line only.
-select l.id, l.position, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
+select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = sqlc.arg(sale) order by l.position;
 
@@ -271,6 +271,28 @@ select m.method, m.channel, m.amount, m.tendered, m.change, m.confirmed_by from 
 select l.position, t.why::text as why from sale.queue_thing t left join sale.sale_check c on c.shop_id = t.shop_id and c.id = t.check_id
   left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
 where t.shop_id = sqlc.arg(shop)::bigint and t.bill_id = sqlc.arg(sale)::bigint and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[]) group by l.position, t.why order by 1 nulls first, min(t.check_id), 2;
+
+-- name: LockReturns :exec
+-- One return of a bill at a time, until the transaction ends. The bill itself cannot be locked: nobody may change it.
+select pg_advisory_xact_lock(hashtextextended('sale.return ' || sqlc.arg(shop)::bigint || ' ' || sqlc.arg(sale)::bigint, 0));
+
+-- name: FindReturn :one
+select r.id, r.sale_id, r.return_no, r.content_hash, r.amount, r.created_at from sale.sale_return r where r.shop_id = sqlc.arg(shop)::bigint and r.event_id = sqlc.arg(event);
+
+-- name: AddReturn :one
+-- n: one more than BillReturns gave after LockReturns, before the lines were read. No row: this shop has a return of another bill with this event.
+insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void)
+select s.id, sqlc.arg(n)::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || sqlc.arg(n)::bigint, sqlc.arg(event), sqlc.arg(content_hash), sqlc.arg(reason), sqlc.arg(amount), sqlc.arg(is_void)
+from sale.sale s
+where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale)
+on conflict (shop_id, event_id) do nothing returning id, return_no, created_at;
+
+-- name: AddReturnLine :one
+insert into sale.sale_return_line (return_id, line_id, lot_id, qty_base, condition, amount)
+values (sqlc.arg(return), sqlc.arg(line), sqlc.arg(lot), sqlc.arg(qty), sqlc.arg(condition), sqlc.arg(amount)) returning id;
+
+-- name: AddReturnPayment :exec
+insert into sale.sale_return_payment (return_id, method, channel, amount) values (sqlc.arg(return), sqlc.arg(method), sqlc.narg(channel), sqlc.arg(amount));
 
 -- name: BillReturns :many
 select r.id, r.return_no, r.reason, r.amount, r.is_void, r.device_id, r.created_at, r.created_by from sale.sale_return r

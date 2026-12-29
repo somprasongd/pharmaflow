@@ -284,6 +284,97 @@ func (q *Queries) AddPriced(ctx context.Context, arg AddPricedParams) error {
 	return err
 }
 
+const addReturn = `-- name: AddReturn :one
+insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void)
+select s.id, $1::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || $1::bigint, $2, $3, $4, $5, $6
+from sale.sale s
+where s.shop_id = $7::bigint and s.id = $8
+on conflict (shop_id, event_id) do nothing returning id, return_no, created_at
+`
+
+type AddReturnParams struct {
+	N           int64
+	Event       pgtype.UUID
+	ContentHash []byte
+	Reason      string
+	Amount      int64
+	IsVoid      bool
+	Shop        int64
+	Sale        int64
+}
+
+type AddReturnRow struct {
+	ID        int64
+	ReturnNo  string
+	CreatedAt pgtype.Timestamptz
+}
+
+// n: one more than BillReturns gave after LockReturns, before the lines were read. No row: this shop has a return of another bill with this event.
+func (q *Queries) AddReturn(ctx context.Context, arg AddReturnParams) (AddReturnRow, error) {
+	row := q.db.QueryRow(ctx, addReturn,
+		arg.N,
+		arg.Event,
+		arg.ContentHash,
+		arg.Reason,
+		arg.Amount,
+		arg.IsVoid,
+		arg.Shop,
+		arg.Sale,
+	)
+	var i AddReturnRow
+	err := row.Scan(&i.ID, &i.ReturnNo, &i.CreatedAt)
+	return i, err
+}
+
+const addReturnLine = `-- name: AddReturnLine :one
+insert into sale.sale_return_line (return_id, line_id, lot_id, qty_base, condition, amount)
+values ($1, $2, $3, $4, $5, $6) returning id
+`
+
+type AddReturnLineParams struct {
+	Return    int64
+	Line      int64
+	Lot       int64
+	Qty       int32
+	Condition string
+	Amount    int64
+}
+
+func (q *Queries) AddReturnLine(ctx context.Context, arg AddReturnLineParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addReturnLine,
+		arg.Return,
+		arg.Line,
+		arg.Lot,
+		arg.Qty,
+		arg.Condition,
+		arg.Amount,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const addReturnPayment = `-- name: AddReturnPayment :exec
+insert into sale.sale_return_payment (return_id, method, channel, amount) values ($1, $2, $3, $4)
+`
+
+type AddReturnPaymentParams struct {
+	Return  int64
+	Method  string
+	Channel *string
+	Amount  int64
+}
+
+func (q *Queries) AddReturnPayment(ctx context.Context, arg AddReturnPaymentParams) error {
+	_, err := q.db.Exec(ctx, addReturnPayment,
+		arg.Return,
+		arg.Method,
+		arg.Channel,
+		arg.Amount,
+	)
+	return err
+}
+
 const addSent = `-- name: AddSent :exec
 insert into sale.sale_sent (series, device_seq, event_id, why, body, parties, has_all_parties)
 select $1, $2, $3, $4, $5, $6::bigint[], $7::boolean
@@ -391,7 +482,7 @@ func (q *Queries) AddShiftEvent(ctx context.Context, arg AddShiftEventParams) er
 }
 
 const billLines = `-- name: BillLines :many
-select l.id, l.position, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
+select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where l.shop_id = $1::bigint and l.sale_id = $2 order by l.position
 `
@@ -404,6 +495,7 @@ type BillLinesParams struct {
 type BillLinesRow struct {
 	ID             int64
 	Position       int32
+	ProductID      *int64
 	PrintedName    string
 	UnitName       string
 	Qty            int32
@@ -428,6 +520,7 @@ func (q *Queries) BillLines(ctx context.Context, arg BillLinesParams) ([]BillLin
 		if err := rows.Scan(
 			&i.ID,
 			&i.Position,
+			&i.ProductID,
 			&i.PrintedName,
 			&i.UnitName,
 			&i.Qty,
@@ -1079,6 +1172,38 @@ func (q *Queries) FindBill(ctx context.Context, arg FindBillParams) (FindBillRow
 	return i, err
 }
 
+const findReturn = `-- name: FindReturn :one
+select r.id, r.sale_id, r.return_no, r.content_hash, r.amount, r.created_at from sale.sale_return r where r.shop_id = $1::bigint and r.event_id = $2
+`
+
+type FindReturnParams struct {
+	Shop  int64
+	Event pgtype.UUID
+}
+
+type FindReturnRow struct {
+	ID          int64
+	SaleID      int64
+	ReturnNo    string
+	ContentHash []byte
+	Amount      int64
+	CreatedAt   pgtype.Timestamptz
+}
+
+func (q *Queries) FindReturn(ctx context.Context, arg FindReturnParams) (FindReturnRow, error) {
+	row := q.db.QueryRow(ctx, findReturn, arg.Shop, arg.Event)
+	var i FindReturnRow
+	err := row.Scan(
+		&i.ID,
+		&i.SaleID,
+		&i.ReturnNo,
+		&i.ContentHash,
+		&i.Amount,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const isNumberGood = `-- name: IsNumberGood :one
 select (coalesce((select g.name from sale.bill_series g where g.shop_id = $1::bigint and g.device_id = $2 order by g.id desc limit 1) = $3::text, false)
   and not exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.series = $3::text and t.device_seq = $4::bigint and t.event_id is distinct from $5))::boolean as is_so
@@ -1568,6 +1693,21 @@ type LockEntryParams struct {
 // One person at a time closes it, until the transaction ends. Nobody who sends a bill waits for this.
 func (q *Queries) LockEntry(ctx context.Context, arg LockEntryParams) error {
 	_, err := q.db.Exec(ctx, lockEntry, arg.Shop, arg.Entry)
+	return err
+}
+
+const lockReturns = `-- name: LockReturns :exec
+select pg_advisory_xact_lock(hashtextextended('sale.return ' || $1::bigint || ' ' || $2::bigint, 0))
+`
+
+type LockReturnsParams struct {
+	Shop int64
+	Sale int64
+}
+
+// One return of a bill at a time, until the transaction ends. The bill itself cannot be locked: nobody may change it.
+func (q *Queries) LockReturns(ctx context.Context, arg LockReturnsParams) error {
+	_, err := q.db.Exec(ctx, lockReturns, arg.Shop, arg.Sale)
 	return err
 }
 
