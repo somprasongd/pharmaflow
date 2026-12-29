@@ -389,11 +389,14 @@ func TestTheApprovalInTheExample(t *testing.T) {
 	var file struct {
 		Bill                     Bill
 		BillEvent, ContentHashes any
-		Approvals                json.RawMessage
+		Approvals, Checked       json.RawMessage
 	}
 	if err := errors.Join(err, json.Unmarshal(text, &file)); err != nil {
 		t.Fatal(err)
 	}
+	file.Bill.Checked, file.Bill.RulesVersion = new(readChecked([]json.RawMessage{file.Checked})), rulesVersion
+	equal(t, "BIL-01/S197 what the example says of the gates is believed", fmt.Sprint(file.Bill.isBelieved()), "true")
+	file.Bill.Checked = nil
 	b, why := understand(tidy([]byte(strings.Replace(body(file.Bill), "{", `{"approvals":`+string(file.Approvals)+",", 1))))
 	if why != "" || len(b.Approvals) == 0 {
 		t.Fatalf("BIL-01/S182 %s %+v", why, b.Approvals)

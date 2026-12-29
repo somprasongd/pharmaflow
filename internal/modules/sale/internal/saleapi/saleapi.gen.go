@@ -17,9 +17,10 @@ import (
 
 // Defines values for BillDetailsAsked.
 const (
-	All  BillDetailsAsked = "all"
-	None BillDetailsAsked = "none"
-	Some BillDetailsAsked = "some"
+	All     BillDetailsAsked = "all"
+	None    BillDetailsAsked = "none"
+	Some    BillDetailsAsked = "some"
+	Unknown BillDetailsAsked = "unknown"
 )
 
 // Valid indicates whether the value is a known member of the BillDetailsAsked enum.
@@ -30,6 +31,8 @@ func (e BillDetailsAsked) Valid() bool {
 	case None:
 		return true
 	case Some:
+		return true
+	case Unknown:
 		return true
 	default:
 		return false
@@ -315,7 +318,7 @@ type BillCheck struct {
 
 // BillDetails defines model for BillDetails.
 type BillDetails struct {
-	// Asked How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. Not there: the bill does not say, or has nothing to ask it for
+	// Asked How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for
 	Asked *BillDetailsAsked `json:"asked,omitempty"`
 
 	// Bill Null is not known. The names are as in BillQueueEntry
@@ -333,7 +336,7 @@ type BillDetails struct {
 	RoundingSatang *int64 `json:"roundingSatang"`
 }
 
-// BillDetailsAsked How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. Not there: the bill does not say, or has nothing to ask it for
+// BillDetailsAsked How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for
 type BillDetailsAsked string
 
 // BillInList Null is not known. The names are as in BillQueueEntry
@@ -379,7 +382,10 @@ type BillLine struct {
 
 	// DiscountSatang As the device said, its part of the discount of the bill
 	DiscountSatang *int64 `json:"discountSatang"`
-	Line           int32  `json:"line"`
+
+	// IsNotCompared True: the device did not know all that is in it, so it could not compare it with the history of who takes it. That is not nothing found. Not there: it could, there was nothing to compare, or the bill does not say
+	IsNotCompared *bool `json:"isNotCompared,omitempty"`
+	Line          int32 `json:"line"`
 
 	// Lots What it took from the stock. Together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known
 	Lots []BillLot `json:"lots"`

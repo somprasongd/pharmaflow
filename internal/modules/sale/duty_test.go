@@ -372,7 +372,7 @@ func TestABillOfADrugThatIsRightWaitsForNobody(t *testing.T) {
 		d.at = d.at.Add(2 * time.Minute)
 		d.bills++
 		b := with(bill(d.bills, box()), func(b *Bill) {
-			b.No, b.SoldAt, b.Seller, b.Approvals, b.Checked = fmt.Sprintf("RX-2569-12-A-%06d", d.bills), d.at.Format(time.RFC3339), &c.seller, []Approval{}, &Checked{c.gates, c.asked}
+			b.No, b.SoldAt, b.Seller, b.Approvals, b.Checked = fmt.Sprintf("RX-2569-12-A-%06d", d.bills), d.at.Format(time.RFC3339), &c.seller, []Approval{}, &Checked{[]*CheckedLine{{c.gates, 1}}, c.asked}
 			if c.change != nil {
 				c.change(b)
 			}

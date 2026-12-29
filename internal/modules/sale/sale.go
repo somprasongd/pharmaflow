@@ -41,10 +41,15 @@ type Bill struct {
 	Checked *Checked `json:"checked,omitzero"`
 }
 
-// Checked is of the gates that the server cannot look at itself (gates.go). Without Gates and Asked it could not be read, and is not kept.
+// Checked is of the gates that the server cannot look at itself (gates.go). Without Lines and Asked it could not be read, and is not kept.
 type Checked struct {
-	Gates []int  `json:"gates"`
-	Asked string `json:"asked"` // how much of the history of who takes it: one of allAsked, someAsked and noneAsked
+	Lines []*CheckedLine `json:"lines"` // as those of the bill. Nil: for the device nothing that may have an ingredient
+	Asked string         `json:"asked"` // how much of the history of who takes it: one of allAsked, someAsked and noneAsked
+}
+
+type CheckedLine struct {
+	Gates       []int `json:"gates"`
+	Ingredients int   `json:"ingredients"` // how many the device knew to be in the product
 }
 
 // Approval is that somebody approved gates of the bill (approvals.go).

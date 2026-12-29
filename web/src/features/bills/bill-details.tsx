@@ -72,7 +72,7 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
   )
 }
 
-const askedWords = { all: 'ถามครบทุกเรื่อง', some: 'ถามบางเรื่อง', none: 'ไม่ได้ถาม' }
+const askedWords = { all: 'ถามครบทุกเรื่อง', some: 'ถามบางเรื่อง', none: 'ไม่ได้ถาม', unknown: UNKNOWN }
 
 function Whole({ bill, lines, costs, payments, roundingSatang, reasons, asked, onQueue }: Details & { onQueue: () => void }) {
   const { check } = bill
@@ -115,7 +115,7 @@ function Returned({ data, lines }: { data: BillReturns; lines: BillLine[] }) {
 const column = columnsOf<BillLine & { cost: string | null | undefined }>()
 const number = { number: true }
 const shown = [
-  column.accessor('name', { header: 'ชื่อที่พิมพ์', cell: ({ getValue }) => <span className="wrap-anywhere">{called(getValue()) || UNKNOWN}</span> }),
+  column.accessor('name', { header: 'ชื่อที่พิมพ์', cell: ({ getValue, row: { original } }) => <span className="wrap-anywhere">{called(getValue()) || UNKNOWN}{original.isNotCompared && <span className="block text-sm">ตรวจกับประวัติไม่ได้ เพราะเครื่องไม่รู้ตัวยาครบ</span>}</span> }),
   column.display({ id: 'qty', header: 'จำนวน', meta: number, cell: ({ row: { original } }) => `${original.qty.toLocaleString('en-US')} ${unitOf(original)}` }),
   column.display({ id: 'price', header: 'ราคาต่อหน่วย', meta: number, cell: ({ row: { original } }) => priceOf(original) }),
   column.accessor('totalSatang', { header: 'ยอด', meta: number, cell: ({ getValue }) => satang(getValue()) }),

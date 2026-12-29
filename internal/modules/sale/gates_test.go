@@ -439,9 +439,16 @@ func TestGatesOfABill(t *testing.T) {
 	equal(t, "BIL-01/S61 every bill is there, and asked for its goods", s.rows(t, "select concat_ws(' ', count(distinct l.sale_id), count(*) filter (where c.why is null)) from sale.sale_line l left join sale.sale_check c on c.line_id = l.id and c.why = 'short'"), "23 2")
 }
 
-// looked is what a bill says that the terminal looked at.
-func looked(gates ...int) func(*Bill) {
-	return func(b *Bill) { b.Checked = &Checked{gates, someAsked} }
+// looked is what a bill says that the terminal looked at in every line, of which it knew no ingredient.
+func looked(gates ...int) func(*Bill) { return knew(0, gates...) }
+
+func knew(ingredients int, gates ...int) func(*Bill) {
+	return func(b *Bill) {
+		b.Checked = &Checked{Asked: someAsked}
+		for range b.Lines {
+			b.Checked.Lines = append(b.Checked.Lines, &CheckedLine{gates, ingredients})
+		}
+	}
 }
 
 // has says what is in product 1, by code. Empty: a substance that is not in the register.
@@ -487,6 +494,16 @@ func TestGatesThatTheTerminalLookedAt(t *testing.T) {
 		{"BIL-01/S198 so of a general drug, in which neither ever is", class("general"), looked(6, 7, 8, 25), ""},
 		{"BIL-01/S198 unless a pharmacist has to look at it", "update catalog.product set needs_pharmacist = true where id = 1", every, "1:not_confirmed " + rules},
 		{"BIL-01/S198 a specially controlled drug", class("special") + ";" + has("ING-90004"), every, rules},
+		{"BIL-01/S205 a dangerous drug that the terminal knew nothing of", class("dangerous"), looked(5), all},
+		{"BIL-01/S205 that the shop does not know either", "delete from catalog.product_ingredient where product_id = 1; update catalog.product set has_ingredient = null, ingredients_complete = false where id = 1", looked(5), all},
+		{"BIL-01/S205 a general drug that nobody knows", class("general"), looked(), ""},
+		{"BIL-01/S205 a herbal", "update catalog.product set kind = 'herbal', legal_class = null where id = 1", looked(), ""},
+		{"BIL-01/S205 a general drug that the shop knows", "update catalog.product set kind = 'drug', legal_class = 'general' where id = 1;" + has("ING-90004"), looked(), "1:history_unchecked " + rules},
+		{"BIL-01/S205 of which it knows more than the terminal", has("ING-90004", ""), looked(), "1:history_unchecked " + rules},
+		{"BIL-01/S205 and as much", "", knew(1), ""},
+		{"BIL-01/S206 a general drug for the terminal", class("dangerous") + ";" + has("ING-90004"), knew(1, 6, 7, 8, 25), "1:limit_unchecked "},
+		{"BIL-01/S206 nothing with an ingredient for the terminal", "", func(b *Bill) { every(b); b.Checked.Lines[0] = nil }, all},
+		{"BIL-01/S202 more lines than the bill has", "", func(b *Bill) { every(b); b.Checked.Lines = append(b.Checked.Lines, nil) }, "0:gates_unreadable " + all},
 	} {
 		if one.sql != "" {
 			s.run(t, one.sql)
@@ -497,12 +514,13 @@ func TestGatesThatTheTerminalLookedAt(t *testing.T) {
 	equal(t, "BIL-01/S198 a register without one of the two", s.everything(t, 100, with(sold(box()), every)), rules)
 	s.run(t, "update catalog.product set kind = 'herbal' where id = 2")
 	equal(t, "BIL-01/S197 BIL-01/S198 only the line that it is about", s.everything(t, 101, with(sold(soaps(1, 1000), box()), every)), "2:drug_rules_unchecked ")
+	equal(t, "BIL-01/S197 BIL-01/S206 one line that it did not look at, beside one that it did", s.everything(t, 102, with(sold(box(), box()), func(b *Bill) { every(b); b.Checked.Lines[1] = &CheckedLine{[]int{6, 7, 8, 25}, 1} })), "2:limit_unchecked 1:drug_rules_unchecked 2:drug_rules_unchecked ")
 }
 
 // What cannot be read may be what somebody answered. SECRET stands for that.
 func TestWhatABillSaysOfTheGatesThatCannotBeRead(t *testing.T) {
 	s := setup(t)
-	s.run(t, more+";"+has("")+"; update catalog.product set legal_class = 'general', has_ingredient = null, ingredients_complete = false where id = 1; delete from catalog.product_ingredient")
+	s.run(t, more+"; insert into drugref.ingredient (code, name_en, name_th, warning_sources) values ('ING-90004', 'Madeup D', 'สมมติ', 1); update catalog.product set legal_class = 'general' where id = 1;"+has("ING-90004"))
 	text := func(n int, checked string) string {
 		b := bill(n, box())
 		return strings.Replace(body(b), "{", "{"+checked, 1)
@@ -511,29 +529,34 @@ func TestWhatABillSaysOfTheGatesThatCannotBeRead(t *testing.T) {
 		return s.rows(t, "select coalesce(string_agg(why, ' ' order by c.id), '') from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+event(n)+"' and (why like 'gates%' or why like '%unchecked')")
 	}
 	const old = "history_unchecked drug_rules_unchecked"
-	const right = `"checked":{"gates":[6,7,8,25],"asked":"none"},`
+	const right = `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0}],"asked":"none"},`
 	for i, c := range []struct{ what, checked, want string }{
 		{"BIL-01/S197 right", right, ""},
 		{"BIL-01/S197 in capitals", strings.Replace(right, "checked", "CHECKED", 1), ""},
-		{"BIL-01/S199 no data of drugs", `"checked":{"gates":[],"asked":"all"},`, old},
+		{"BIL-01/S199 no data of drugs", `"checked":{"lines":[{"gates":[],"ingredients":0}],"asked":"all"},`, old},
 		{"BIL-01/S201 an older device", "", old},
 		{"nothing", `"checked":null,`, "+"},
 		{"no object", `"checked":"SECRET",`, "+"},
 		{"a list", `"checked":[6,7,8,25],`, "+"},
-		{"another field", `"checked":{"gates":[6,7,8,25],"asked":"none","answers":"SECRET"},`, "+"},
-		{"a field twice", `"checked":{"gates":["SECRET"],"gates":[6,7,8,25],"asked":"none"},`, "+"},
+		{"another field", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0}],"asked":"none","answers":"SECRET"},`, "+"},
+		{"a field twice", `"checked":{"lines":[{"gates":["SECRET"],"gates":[6,7,8,25],"ingredients":0}],"asked":"none"},`, "+"},
 		{"it is there twice", `"checked":"SECRET",` + right, "+"},
 		{"twice, once in capitals", right + `"Checked":"SECRET",`, "+"},
-		{"no gates", `"checked":{"asked":"none"},`, "+"},
-		{"gates that are nothing", `"checked":{"gates":null,"asked":"none"},`, "+"},
-		{"nothing of the history", `"checked":{"gates":[6,7,8,25]},`, "+"},
-		{"another word", `"checked":{"gates":[6,7,8,25],"asked":"SECRET"},`, "+"},
-		{"which topics", `"checked":{"gates":[6,7,8,25],"asked":["SECRET"]},`, "+"},
-		{"a gate twice", `"checked":{"gates":[6,7,8,25,25],"asked":"none"},`, "+"},
-		{"a gate as a text", `"checked":{"gates":["SECRET"],"asked":"none"},`, "+"},
-		{"half a gate", `"checked":{"gates":[6.5],"asked":"none"},`, "+"},
-		{"below any gate", `"checked":{"gates":[0],"asked":"none"},`, "+"},
-		{"a number that may be another one", `"checked":{"gates":[1112223334],"asked":"none"},`, "+"},
+		{"no lines", `"checked":{"asked":"none"},`, "+"},
+		{"lines that are nothing", `"checked":{"lines":null,"asked":"none"},`, "+"},
+		{"no gates", `"checked":{"lines":[{"ingredients":0}],"asked":"none"},`, "+"},
+		{"another field of a line", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0,"found":"SECRET"}],"asked":"none"},`, "+"},
+		{"not how many are known", `"checked":{"lines":[{"gates":[6,7,8,25]}],"asked":"none"},`, "+"},
+		{"more than any product has", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":1112223334}],"asked":"none"},`, "+"},
+		{"gates that are nothing", `"checked":{"lines":[{"gates":null,"ingredients":0}],"asked":"none"},`, "+"},
+		{"nothing of the history", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0}]},`, "+"},
+		{"another word", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0}],"asked":"SECRET"},`, "+"},
+		{"which topics", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0}],"asked":["SECRET"]},`, "+"},
+		{"a gate twice", `"checked":{"lines":[{"gates":[6,7,8,25,25],"ingredients":0}],"asked":"none"},`, "+"},
+		{"a gate as a text", `"checked":{"lines":[{"gates":["SECRET"],"ingredients":0}],"asked":"none"},`, "+"},
+		{"half a gate", `"checked":{"lines":[{"gates":[6.5],"ingredients":0}],"asked":"none"},`, "+"},
+		{"below any gate", `"checked":{"lines":[{"gates":[0],"ingredients":0}],"asked":"none"},`, "+"},
+		{"a number that may be another one", `"checked":{"lines":[{"gates":[1112223334],"ingredients":0}],"asked":"none"},`, "+"},
 	} {
 		n := i + 1
 		if c.want == "+" {
@@ -552,14 +575,18 @@ func TestWhatABillSaysOfTheGatesThatCannotBeRead(t *testing.T) {
 	}
 	s.send(t, 1, event(4), "4", text(4, right))
 	equal(t, "BIL-01/S201 a bill that is there keeps its reasons, whatever comes after it", of(4), old)
-	asked := func(id int64) string { return body(s.details(t, manager, id).Asked) }
-	first := s.rows(t, "select string_agg(id::text, ' ' order by id) from sale.sale where event_id in ('"+event(1)+"', '"+event(4)+"', '"+event(6)+"')")
+	asked := func(id int64) string {
+		d := s.details(t, manager, id)
+		return body(d.Asked) + ":" + body(d.Lines[0].IsNotCompared)
+	}
+	s.send(t, 1, event(99), "99", strings.Replace(text(99, `"checked":{"lines":[{"gates":[],"ingredients":0}],"asked":"all"},`), fmt.Sprintf(`"rulesVersion":%d`, rulesVersion), `"rulesVersion":1`, 1))
+	first := s.rows(t, "select string_agg(id::text, ' ' order by id) from sale.sale where event_id in ('"+event(1)+"', '"+event(3)+"', '"+event(4)+"', '"+event(6)+"', '"+event(99)+"')")
 	var said []string
 	for _, id := range strings.Fields(first) {
 		n, _ := strconv.ParseInt(id, 10, 64)
 		said = append(said, asked(n))
 	}
-	equal(t, "BIL-01/S203 what the page gets: it was not asked, the bill does not say, and it cannot be read", strings.Join(said, " "), `"none" null null`)
+	equal(t, "BIL-01/S203 BIL-01/S207 what the page gets: not asked, not compared, the bill does not say, it cannot be read, and other rules", strings.Join(said, " "), `"none":null "all":true null:null "unknown":null "unknown":null`)
 }
 
 func TestTheGatesThatATerminalMaySay(t *testing.T) {
@@ -567,7 +594,7 @@ func TestTheGatesThatATerminalMaySay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := regexp.MustCompile(`(?m)^  const looked: .* = \[(.+)\]$`).FindSubmatch(code)
+	line := regexp.MustCompile(`(?m)^ +const looked: .* = \[(.+)\]$`).FindSubmatch(code)
 	if line == nil {
 		t.Fatal("BIL-01/S199 looked.ts does not list its gates as this test reads them")
 	}

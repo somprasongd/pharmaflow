@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -251,18 +252,24 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 		ids[i] = t.LotID
 	}
 	lots, err := stock.LotsByID(ctx, r, ids)
-	var said Bill // only the prices that somebody set and how much was asked go out: the rest of it may name a customer
+	var said Bill // only the prices that somebody set, how much was asked and what could not be compared go out: the rest of it may name a customer
 	all = make([]saleapi.BillLine, len(rows))
 	for i, l := range rows { // from line 1, and none is left out
 		if i == 0 && json.Unmarshal(l.Content, &said) != nil {
 			said.Lines = nil
 		}
-		if c := said.Checked; i == 0 && c != nil && c.Asked != "" {
-			asked = new(saleapi.BillDetailsAsked(c.Asked))
+		if i == 0 && said.Checked != nil {
+			asked = new(saleapi.BillDetailsAsked(said.Checked.Asked))
+			if l.IsDoubted || said.Checked.Asked == "" {
+				asked, said.Checked.Lines = new(saleapi.BillDetailsAsked("unknown")), nil
+			}
 		}
 		all[i] = saleapi.BillLine{Line: l.Position, Name: l.PrintedName, UnitName: l.UnitName, Qty: l.Qty, QtyBase: l.QtyBase, TotalSatang: l.Total, DiscountSatang: l.Discount, Lots: []saleapi.BillLot{}}
 		if seesQueue {
 			all[i].Check = &saleapi.BillLineCheck{ServerTotalSatang: l.ServerTotal, ServerDiscountSatang: l.ServerDiscount}
+		}
+		if c := said.Checked; c != nil && i < len(c.Lines) && c.Lines[i] != nil && !slices.Contains(c.Lines[i].Gates, 6) {
+			all[i].IsNotCompared = new(true)
 		}
 		if i < len(said.Lines) {
 			all[i].SetPriceSatang = said.Lines[i].Override

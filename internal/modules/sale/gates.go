@@ -46,12 +46,20 @@ const (
 
 // readChecked reads what a bill says of the gates, each time that it says it. What is not all right may hide what somebody answered, so nothing of it is left.
 func readChecked(said []json.RawMessage) (c Checked) {
-	if len(said) != 1 || !says(said[0], &c) || c.Gates == nil || !slices.Contains([]string{allAsked, someAsked, noneAsked}, c.Asked) {
+	if len(said) != 1 || !says(said[0], &c) || c.Lines == nil || !slices.Contains([]string{allAsked, someAsked, noneAsked}, c.Asked) {
 		return Checked{}
 	}
-	for i, gate := range c.Gates {
-		if gate < 1 || gate > 99 || slices.Contains(c.Gates[:i], gate) {
+	for _, l := range c.Lines {
+		if l == nil {
+			continue
+		}
+		if l.Gates == nil || l.Ingredients < 0 || l.Ingredients > 99 {
 			return Checked{}
+		}
+		for i, gate := range l.Gates {
+			if gate < 1 || gate > 99 || slices.Contains(l.Gates[:i], gate) {
+				return Checked{}
+			}
 		}
 	}
 	return c
@@ -59,8 +67,10 @@ func readChecked(said []json.RawMessage) (c Checked) {
 
 // isBelieved: the bill says which gates the terminal looked at, by the rules that the server knows, and only of those that they have.
 func (b Bill) isBelieved() bool {
-	return b.Checked != nil && b.Checked.Asked != "" && b.RulesVersion == rulesVersion &&
-		!slices.ContainsFunc(b.Checked.Gates, func(gate int) bool { return !slices.Contains(claimable, gate) })
+	return b.Checked != nil && b.Checked.Asked != "" && b.RulesVersion == rulesVersion && len(b.Checked.Lines) == len(b.Lines) &&
+		!slices.ContainsFunc(b.Checked.Lines, func(l *CheckedLine) bool {
+			return l != nil && slices.ContainsFunc(l.Gates, func(gate int) bool { return !slices.Contains(claimable, gate) })
+		})
 }
 
 // The two drugs with gates of their own, by the code in the central data (packages/rules/src/gates/law.ts).
@@ -69,10 +79,13 @@ const (
 	warfarin = "ING-00788"
 )
 
-// mayBeAbout says whether a gate of a row that is about u may be about it alone. It is asked only of a bill that isBelieved: of any other all of the row counts.
-func mayBeAbout(gate int, u catalog.ToPrice, in catalog.Contents) bool {
+// mayBeAbout says whether a gate of a row that is about u, which the terminal did not look at, may be about it alone. It is asked only of a bill that
+// isBelieved: of any other all of the row counts. known: how many ingredients the terminal knew.
+func mayBeAbout(gate int, u catalog.ToPrice, in catalog.Contents, known int) bool {
 	drug := tramadol
 	switch gate {
+	case 6, 7, 8, 25: // of a general drug or a herbal that the shop does not know either there is nothing to look at, and the page of the bill tells
+		return mayBeControlled(u) || in.IsAllKnown || in.Count > known
 	case 10:
 		return mayBeSpecial(u)
 	case 24:
@@ -101,14 +114,18 @@ func ofGates(ctx context.Context, r db.Reader, b Bill, of []*catalog.ToPrice) (a
 			return nil, err
 		}
 	}
-	isLeft := func(row gatesWithoutRules, u catalog.ToPrice, product int64) bool {
-		return !b.isBelieved() || slices.ContainsFunc(row.gates, func(gate int) bool {
-			return !slices.Contains(b.Checked.Gates, gate) && mayBeAbout(gate, u, in[product])
+	isLeft := func(row gatesWithoutRules, u catalog.ToPrice, line int) bool {
+		if !b.isBelieved() || b.Checked.Lines[line] == nil { // for the terminal it was something else
+			return true
+		}
+		its := b.Checked.Lines[line]
+		return slices.ContainsFunc(row.gates, func(gate int) bool {
+			return !slices.Contains(its.Gates, gate) && mayBeAbout(gate, u, in[b.Lines[line].Product], its.Ingredients)
 		})
 	}
 	for _, row := range notBuilt {
 		for i, u := range of {
-			all = addTo(all, u != nil && row.about(*u) && isLeft(row, *u, b.Lines[i].Product), i+1, row.why)
+			all = addTo(all, u != nil && row.about(*u) && isLeft(row, *u, i), i+1, row.why)
 		}
 	}
 	return all, nil
