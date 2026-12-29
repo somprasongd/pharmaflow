@@ -169,8 +169,10 @@ test('PRD-01/S102 from the lines of a receipt, once for each product: the draft 
   await until(async () => { await pass(50); expect(details.lines[0]?.qty).toBe(78) })
 })
 
+/** Of products 1 to 3 on the receipt, whether each is said to have no picture. */
+const says = () => [1, 2, 3].map((id) => place(id)!.textContent.includes('ยังไม่มีรูป'))
+
 test('PRD-01/S142 a receipt says at the button which product has no picture yet, until one was sent', async () => {
-  const says = () => [1, 2, 3].map((id) => place(id)!.textContent.includes('ยังไม่มีรูป'))
   await openDraft()
   await shows(() => expect(says()).toEqual([false, true, true]))
   await pick(2)

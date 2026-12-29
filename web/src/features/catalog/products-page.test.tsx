@@ -359,14 +359,15 @@ test('PRD-01/S22 it is sold here, and where it is kept goes with the unit and th
   expect(sent.at(-1)?.body).toEqual({ version: 1, baseUnit: 'เม็ด', storagePlace: 'A-2', reorderPoint: 10 })
 })
 
+const box = () => find<HTMLElement>('[role=dialog] [role=checkbox]')
+// In happy-dom a click on the box itself counts twice.
+const tick = () => click(find('[role=dialog] input[type=checkbox]'))
+
 test('PRD-01/S141 the quick button is on both forms, begins as it is, and a shop that has them all keeps the form open with their names', async () => {
   products = [made(1, { canSell: false, cannotSellBecause: ['not_in_shop'], shop: null })]
   await open()
   await openProduct()
   await push(begin)
-  const box = () => find<HTMLElement>('[role=dialog] [role=checkbox]')
-  // In happy-dom a click on the box itself counts twice.
-  const tick = () => click(find('[role=dialog] input[type=checkbox]'))
   expect(box().getAttribute('aria-checked')).toBe('false')
   await tick()
   await push(begin)
