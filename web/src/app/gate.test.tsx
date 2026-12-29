@@ -691,7 +691,7 @@ test.each([[['sell'], '/sale'], [[], '/']])('SYS-03/S106 with the rights %s, beg
   history.replaceState(null, '', '/')
 })
 
-const isNeeded = (is: unknown): Reply => ({ status: 200, body: { isNeeded: is } })
+const isNeeded = (says: unknown): Reply => ({ status: 200, body: { isNeeded: says } })
 test('SYS-03/S110 SYS-03/S112 without a shop the page says how to make one, and has the form as soon as there is one', async () => {
   replies['/api/first-shop'] = isNeeded(true)
   await open(signedOut)

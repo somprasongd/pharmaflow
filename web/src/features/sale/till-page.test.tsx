@@ -669,14 +669,14 @@ test('SYS-03/S117 what a new shop still has to do is told once the server answer
   await see(todo)
   await act(settled)
   await show(null)
-  let answer = () => {}
-  server.says.mockImplementation(() => new Promise((_, no) => { answer = () => no(new TypeError('net')) }))
+  let fails!: (why: Error) => void
+  server.says.mockImplementation(() => new Promise((_, no) => { fails = no }))
   await show(steps)
   await see('ใช่ไหม')
   await click(button('ใช่ เปิดหน้าขาย')!)
   await see('ค้นหาหรือยิง Barcode')
   expect([text().includes(todo), text().includes(unsure)]).toEqual([false, false])
-  answer()
+  fails(new TypeError('net'))
   await see(unsure)
   expect(text()).not.toContain(todo)
 })
