@@ -43,13 +43,15 @@ insert into sale.sale_review (sale_id, line_id, topic, staff_id, amount) select 
 -- One page of what the owner may look at, first the bill that came last. A bill is of the days when it was sold or came. topics: that this person may know of,
 -- as the next page begins after what they saw last and says nothing of the others. Null: not asked. only_of: as in ListBills.
 -- override is not in sale.sale_review: the bill itself says who went past gate 6 or 7, and nothing here may tell which. nth: its place among the approvals, and
--- of the rest the line, or 0, so that two of a bill are never the same to a page. doubts: with one of these reasons nobody can say that it was that person.
+-- of the rest the line, or 0, so that two of a bill are never the same to a page. doubts: with one of these reasons nobody can say that it was that person. Who is not
+-- in parties is not whom the bill means, as after a restore, and then nobody knows who it was. PostgreSQL reads nothing in a json that has a \u0000 anywhere, and a bill may:
+-- it reads \ufffd in its place, here and below. A \ before it is the end of another one when there is an even number of them.
 select s.id as sale_id, r.position, r.nth::integer as nth, r.topic::text as topic, r.staff_id, r.amount, r.is_unproven::boolean as is_unproven, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id
 from sale.sale s cross join lateral (
   select l.position, coalesce(l.position, 0) as nth, v.topic, v.staff_id, v.amount, (v.staff_id is not null and v.staff_id is distinct from s.seller_id) as is_unproven
   from sale.sale_review v left join sale.sale_line l on l.shop_id = v.shop_id and l.id = v.line_id where v.shop_id = s.shop_id and v.sale_id = s.id
-  union all select null, min(a.n), 'override', (a.its ->> 'staff')::bigint, null, exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any (sqlc.arg(doubts)::text[]))
-  from json_array_elements(s.content -> 'approvals') with ordinality a (its, n) where 'override' = any (sqlc.arg(topics)::text[]) and ((a.its -> 'gates')::jsonb @> '6' or (a.its -> 'gates')::jsonb @> '7') group by 4) r
+  union all select null, min(a.n), 'override', p.staff, null, p.staff is not null and exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any (sqlc.arg(doubts)::text[]))
+  from json_array_elements((case when strpos(s.content::text, '\u0000') > 0 then regexp_replace(s.content::text, '(?<!\\)((?:\\\\)*)\\u0000', '\1\\ufffd', 'g')::json else s.content end) -> 'approvals') with ordinality a (its, n) left join unnest(s.parties) p (staff) on p.staff = (a.its ->> 'staff')::bigint where 'override' = any (sqlc.arg(topics)::text[]) and ((a.its -> 'gates')::jsonb @> '6' or (a.its -> 'gates')::jsonb @> '7') group by 4) r
 where s.shop_id = sqlc.arg(shop)::bigint and r.topic = any (sqlc.arg(topics)::text[])
   and (s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz or s.created_at >= sqlc.arg(since)::timestamptz and s.created_at < sqlc.arg(until)::timestamptz)
   and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
@@ -63,8 +65,8 @@ select r.topic::text as topic, r.staff_id, r.is_unproven::boolean as is_unproven
 from sale.sale s cross join lateral (
   select v.topic, v.staff_id, v.amount, (v.staff_id is not null and v.staff_id is distinct from s.seller_id) as is_unproven
   from sale.sale_review v where v.shop_id = s.shop_id and v.sale_id = s.id
-  union all select 'override', (a.its ->> 'staff')::bigint, null, exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any (sqlc.arg(doubts)::text[]))
-  from json_array_elements(s.content -> 'approvals') with ordinality a (its, n) where 'override' = any (sqlc.arg(topics)::text[]) and ((a.its -> 'gates')::jsonb @> '6' or (a.its -> 'gates')::jsonb @> '7') group by 2) r
+  union all select 'override', p.staff, null, p.staff is not null and exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any (sqlc.arg(doubts)::text[]))
+  from json_array_elements((case when strpos(s.content::text, '\u0000') > 0 then regexp_replace(s.content::text, '(?<!\\)((?:\\\\)*)\\u0000', '\1\\ufffd', 'g')::json else s.content end) -> 'approvals') with ordinality a (its, n) left join unnest(s.parties) p (staff) on p.staff = (a.its ->> 'staff')::bigint where 'override' = any (sqlc.arg(topics)::text[]) and ((a.its -> 'gates')::jsonb @> '6' or (a.its -> 'gates')::jsonb @> '7') group by 2) r
 where s.shop_id = sqlc.arg(shop)::bigint and r.topic = any (sqlc.arg(topics)::text[])
   and (s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz or s.created_at >= sqlc.arg(since)::timestamptz and s.created_at < sqlc.arg(until)::timestamptz)
   and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
@@ -78,9 +80,11 @@ where s.shop_id = sqlc.arg(shop)::bigint and l.product_id is not null and (s.lis
 
 -- name: SumAsked :many
 -- Of the bills of the same days with one of these products, by who sold them: of how many the bill says that nothing or only a part was asked, or nobody knows, as in BillLines. Never what.
+-- One whose only such goods may be what the server does not know as a product counts too, and then nobody knows whether anything had to be asked.
 select s.seller_id, count(*) as bills, count(*) filter (where a.asked = 'none') as none_asked, count(*) filter (where a.asked = 'some') as some_asked, count(*) filter (where a.asked not in ('all', 'some', 'none')) as unknown
-from sale.sale s cross join lateral (select case when exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why in ('gates_unreadable', 'rules_other')) then '' else coalesce(s.content -> 'checked' ->> 'asked', '') end as asked) a
-where s.shop_id = sqlc.arg(shop)::bigint and exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = any (sqlc.arg(products)::bigint[]))
+from sale.sale s cross join lateral (select bool_or(l.product_id is not null) as is_known from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and (l.product_id is null or l.product_id = any (sqlc.arg(products)::bigint[]))) i
+  cross join lateral (select case when exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why in ('gates_unreadable', 'rules_other')) or not i.is_known then '' else coalesce((case when strpos(s.content::text, '\u0000') > 0 then regexp_replace(s.content::text, '(?<!\\)((?:\\\\)*)\\u0000', '\1\\ufffd', 'g')::json else s.content end) -> 'checked' ->> 'asked', '') end as asked) a
+where s.shop_id = sqlc.arg(shop)::bigint and i.is_known is not null
   and (s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz or s.created_at >= sqlc.arg(since)::timestamptz and s.created_at < sqlc.arg(until)::timestamptz)
   and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
 group by 1 order by 3 desc, 2 desc, 1;

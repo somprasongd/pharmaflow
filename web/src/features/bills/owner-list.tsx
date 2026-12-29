@@ -148,7 +148,7 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
       <Sums title="ยืนยันให้ขายต่อทั้งที่ถูกกั้นต่อคน" columns={confirmSums} rows={its('override')} rowKey={whose} />
       <Sums title="ยืนยันว่าของยังไม่หมดอายุต่อคน" columns={confirmSums} rows={its('in_date')} rowKey={whose} />
       <Sums title="ขายต่ำกว่าทุนต่อคนขาย" note={`ยอดหลังส่วนลดน้อยกว่าทุนของล็อตที่ตัด แยกจากยอดที่ลด ไม่บวกกัน · ${ofAll}`} columns={belowSums} rows={its('below_cost')} rowKey={whose} />
-      <Sums title="การถามประวัติต่อคนขาย" note={`นับบิลที่มียาหรือสมุนไพรตามทะเบียนสินค้าตอนนี้ และตามที่บันทึกตอนขายว่าถามหรือไม่ · "ไม่ทราบ" คือบิลไม่ได้บอก เช่นบิลเก่า ไม่ได้แปลว่าถามแล้ว · ${ofAll}`} columns={asking} rows={perSeller} rowKey={({ sellerId }) => `${sellerId}`} />
+      <Sums title="การถามประวัติต่อคนขาย" note={`นับบิลที่มียาหรือสมุนไพรตามทะเบียนสินค้าตอนนี้ และตามที่บันทึกตอนขายว่าถามหรือไม่ · "ไม่ทราบ" คือบิลไม่ได้บอก เช่นบิลเก่า หรือมีสินค้าที่เซิร์ฟเวอร์ไม่รู้จัก ไม่ได้แปลว่าถามแล้ว · ${ofAll}`} columns={asking} rows={perSeller} rowKey={({ sellerId }) => `${sellerId}`} />
       <Sums title="รอบที่โปรแกรมเปิดให้" columns={opened} rows={shifts?.latest ?? []} rowKey={({ id }) => `${id}`} onSelect={onShift}
         note={`ไม่มีใครเปิดรอบก่อนรับเงินบิลแรก จึงไม่ทราบเงินเริ่มต้นจนกว่าจะมีคนนับ · ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง มีเฉพาะรอบที่เปิดในชื่อคุณ${shifts && shifts.count > shifts.latest.length ? ` · แสดง ${count(shifts.latest.length)} รอบล่าสุดจาก ${count(shifts.count)} รอบ เลือกช่วงวันให้สั้นลงเพื่อดูรอบอื่น` : ''}`} />
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">

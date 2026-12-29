@@ -1035,7 +1035,7 @@ type OwnerListItem struct {
 	// StaffName Null also when nobody with this number ever had a role in this shop
 	StaffName *string `json:"staffName"`
 
-	// Topic More may come. discount: a discount or a lower price that nobody approved. override: somebody with the right to do so sold on although the program stopped the bill. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+	// Topic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
 	Topic OwnerListTopic `json:"topic"`
 }
 
@@ -1079,7 +1079,7 @@ type OwnerListPerson struct {
 	// StaffName As in OwnerListItem
 	StaffName *string `json:"staffName"`
 
-	// Topic More may come. discount: a discount or a lower price that nobody approved. override: somebody with the right to do so sold on although the program stopped the bill. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+	// Topic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
 	Topic OwnerListTopic `json:"topic"`
 }
 
@@ -1114,7 +1114,7 @@ type OwnerListShifts struct {
 	Latest []OwnerListShift `json:"latest"`
 }
 
-// OwnerListTopic More may come. discount: a discount or a lower price that nobody approved. override: somebody with the right to do so sold on although the program stopped the bill. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+// OwnerListTopic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
 type OwnerListTopic string
 
 // PatientTopic Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. But each one that is for another area means that not all is checked, also beside one that counts, as that one may be for another age or trimester. Whoever reads them compares the age and the trimester with the answer: a warning for another age is here too
