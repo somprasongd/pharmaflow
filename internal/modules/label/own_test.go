@@ -223,7 +223,7 @@ func TestWhatAnOwnLabelMaySay(t *testing.T) {
 func TestSameOwnLabelTwiceAtOnce(t *testing.T) {
 	s, d := branched(t)
 	key := s.page(t, owner, 1).DrugKey
-	other := `select pg_advisory_xact_lock(hashtextextended('label.own 1 1', 0)); insert into label.own_label (legal_entity_id, product_id) values (1, 1);
+	other := `select pg_advisory_xact_lock(hashtextextended('label.own 1', 0)); insert into label.own_label (legal_entity_id, product_id) values (1, 1);
 		insert into label.own_revision (legal_entity_id, own_label_id, number, drug_key, name, audience, written_by) values (1, 1, 1, '` + key + `', 'ฉลากร้านสมมติ', 'any', 1);
 		insert into label.own_line (legal_entity_id, revision_id, position, field, text_th) values (1, 1, 1, 'dose', 'ร่างสมมติ')`
 	err := dbtest.Meanwhile(t, d.Owner, other, func() error {

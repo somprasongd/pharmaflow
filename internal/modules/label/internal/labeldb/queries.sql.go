@@ -411,7 +411,7 @@ func (q *Queries) ListWaiting(ctx context.Context) ([]string, error) {
 }
 
 const lockOwn = `-- name: LockOwn :exec
-select pg_advisory_xact_lock(hashtextextended('label.own ' || org.legal_entity() || ' ' || $1::bigint, 0))
+select pg_advisory_xact_lock(hashtextextended('label.own ' || $1::bigint, 0))
 `
 
 // Before a label of the shop for this product is read to be written or decided on, so that the same request that comes twice at once saves one.

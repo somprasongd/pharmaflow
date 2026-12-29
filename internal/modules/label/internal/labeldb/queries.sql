@@ -30,7 +30,7 @@ group by x.product_id having bool_or(x.is_label) order by x.product_id;
 
 -- name: LockOwn :exec
 -- Before a label of the shop for this product is read to be written or decided on, so that the same request that comes twice at once saves one.
-select pg_advisory_xact_lock(hashtextextended('label.own ' || org.legal_entity() || ' ' || sqlc.arg(product)::bigint, 0));
+select pg_advisory_xact_lock(hashtextextended('label.own ' || sqlc.arg(product)::bigint, 0));
 
 -- name: ListOwn :many
 -- Every revision of what the shop wrote for a product, the last one first. Not of a label that nobody wants any more.

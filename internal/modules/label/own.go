@@ -138,7 +138,7 @@ func (s *Service) checked(ctx context.Context, r db.Reader, typed labelapi.OwnTe
 			numbers[one.Mark] = one.Value
 		}
 		l.Numbers = numbersOf(numbers)
-		all[n] = labeldb.AddOwnLineParams{Position: int32(n + 1), Field: string(l.Field)} //nolint:gosec // 20 at most
+		all[n] = labeldb.AddOwnLineParams{Position: int32(n + 1), Field: string(l.Field)}
 		if l.Phrase != nil {
 			its := phrases[*l.Phrase]
 			if text, ok := its.With(numbers); !ok || text != l.Text {

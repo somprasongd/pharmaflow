@@ -37,7 +37,7 @@ create table label.own_revision (
   check (min_age_months < max_age_months)
 );
 
--- As drugref.label_line, with the same check of the numbers.
+-- As a line of a label of the central data. The server checks the numbers of a phrase before it saves them.
 create table label.own_line (
   legal_entity_id    bigint not null default org.legal_entity() references org.legal_entity,
   revision_id        bigint not null,
@@ -45,15 +45,13 @@ create table label.own_line (
   position           int not null,
   field              text not null check (field in ('used_for', 'dose', 'frequency', 'meal', 'warning')),
   phrase_revision_id bigint references drugref.phrase,
-  numbers            jsonb not null default '{}' check (drugref.values_ok(numbers)),
+  numbers            jsonb not null default '{}' check (jsonb_typeof(numbers) = 'object'),
   text_th            text check (org.is_detail(text_th, 300) and text_th !~ '[{}]'),
   primary key (revision_id, position),
   constraint own_line_with_its_revision foreign key (legal_entity_id, revision_id, written_at) references label.own_revision (legal_entity_id, id, written_at),
   check (num_nonnulls(phrase_revision_id, text_th) = 1),
   check (text_th is null or numbers = '{}')
 );
-create trigger line_fits before insert on label.own_line for each row execute function drugref.line_fits();
-grant execute on function drugref.values_ok(jsonb), drugref.marks(text) to pharmaflow_app;
 
 create trigger trace after insert or update or delete on label.own_label for each row execute function platform.trace('product_id', 'ended_at', 'ended_by');
 create trigger trace after insert or update or delete on label.own_revision for each row execute function platform.trace('own_label_id', 'number', 'audience', 'written_at', 'written_by', 'is_accepted', 'decided_at', 'decided_by');
@@ -68,5 +66,4 @@ grant select, insert (own_label_id, number, drug_key, name, audience, min_age_mo
 grant select, insert (revision_id, position, field, phrase_revision_id, numbers, text_th) on label.own_line to pharmaflow_app;
 
 -- +goose Down
-revoke execute on function drugref.values_ok(jsonb), drugref.marks(text) from pharmaflow_app;
 drop table label.own_line, label.own_revision, label.own_label;
