@@ -10,7 +10,7 @@ import { openBills, type OpenBills } from '@/local/open-bill'
 import { isSameHere, type Here } from '@/local/origin'
 import { channelsOf, isSame } from '@/local/sale-data'
 import { keepSaleData, type Held } from '@/local/sale-pull'
-import { saleStore } from '@/local/sale-store'
+import { saleStore, type Saved } from '@/local/sale-store'
 import { keepSeries, type Numbers } from '@/local/series-pull'
 import { seriesStore } from '@/local/series-store'
 import { shiftStore, watchShift, type Added, type ShiftSeen, type ToAdd } from '@/local/shift-store'
@@ -68,10 +68,10 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
     const opened = openStore()
     const hear = (time: number) => { if (clock.hear(time)) { day.tell(true); setHeard(true) } }
     const stop = keepSaleData({ store: saleStore(opened), shopId, tell: setHeld, hear })
-    asker.current = stop
     const stopSeries = keepSeries({ store: seriesStore(opened), who: { shopId, code: deviceCode }, tell: (its) => tellNumbers(its) })
     const [stopQueue, stopShift] = [watchQueue(opened, (its) => { setQueue(its); setQueueUnread(false) }, () => setQueueUnread(true)), watchShift(opened, setShift)]
-    let last: Promise<Sold | Added> | undefined
+    let last: Promise<Sold | Added | Saved> | undefined
+    asker.current = { again: stop.again, add: (its) => { const added = stop.add(its); last = added; return added } }
     const store = billStore(opened)
     seller.current = { ...store, sell: (sale) => { const sold = store.sell(sale); last = sold; return sold } }
     const ofShifts = shiftStore(opened)

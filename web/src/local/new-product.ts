@@ -9,8 +9,8 @@ import type { Here } from './origin'
 /** id: of this device, for the product and for its one unit. satang: for one. by and at: who added it, and when. */
 export interface NewProduct { id: number; name: string; unit: string; satang: number; barcode: string | null; by: number | null; at: number }
 export type AddedRow = Here & NewProduct
-/** real: the one that is sold in its place now. Null: there is none yet. */
-export type Added = NewProduct & { real: { product: number; unit: number } | null }
+/** real: the one that is sold in its place now. Null: there is none yet. hides: the same thing in other shops of the owner, which this one does not sell. */
+export type Added = NewProduct & { real: { product: number; unit: number } | null; hides: readonly number[] }
 /** In a bill, as the server reads it (internal/modules/sale/new_product.go). */
 export interface SentProduct { id: string; name: string; unit: string; satang: number; barcode: string | null; by: number | null; at: string }
 
@@ -41,6 +41,12 @@ export function barcodeIn(typed: string): { code: string } | { because: 'wrong' 
   return isCard ? { because: 'forbidden' } : { code }
 }
 
+/** As it is kept. Another round of plainText may still change what one gave, and then nobody could read it. */
+export function nameIn(typed: string) {
+  let [before, name] = [typed, plainText(typed)]
+  for (let i = 0; i < 9 && name !== before; i++) [before, name] = [name, plainText(name)]
+  return name
+}
 /** What is kept here and can be read. */
 export const isAdded = (x: unknown): x is AddedRow => isObject(x) && isWhole(x.id, first) && isText(x.name, longestName) && isText(x.unit, longestUnit) && isWhole(x.satang, 1, mostSatang)
   && (x.barcode === null || (typeof x.barcode === 'string' && 'code' in barcodeIn(x.barcode))) && (x.by === null || isWhole(x.by, 1)) && isTime(x.at)

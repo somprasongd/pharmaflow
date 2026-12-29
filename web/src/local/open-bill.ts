@@ -388,6 +388,8 @@ export function openBills() {
     /** For a page that is gone. It stays until the bill is paid again, or has nothing in it. */
     leaveWord(id: string, { kind, title, text }: Unsaid) { if (kind !== 'unknown') bills.seeDoubt(id); if (forgotten.has(id) || emptied === id || (its && its.cart.id !== id)) return; unsaid = { id, kind, title, text }; tell() },
     wordOf: (id: string) => (unsaid?.id === id ? unsaid : null),
+    /** Whether goods in it may have been sold: nobody knows that of this bill, or it goes on after one that sold some. Then the numbers of its products stay, as only those tell which. */
+    mayBeSold: (id: string) => unsure.has(id) || follows?.id === id || (last?.how === 'otherwise' && last.bill.id !== id),
     /** Which goods in the cart were sold before. It stays when the bill goes to the payment and comes back. */
     soldBefore: (id: string) => (follows?.id === id ? (follows.word ?? null) : null),
 

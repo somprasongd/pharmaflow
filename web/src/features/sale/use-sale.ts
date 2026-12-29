@@ -9,7 +9,7 @@ import { readEntry, type Entry } from '@/local/entry'
 import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount, type Tried } from '@/local/give'
 import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/noted'
 import { newKey } from '@/local/new-key'
-import { withReal } from '@/local/added-products'
+import { shownOf, withReal } from '@/local/added-products'
 import type { NewProduct } from '@/local/new-product'
 import type { OpenBill, OpenBills } from '@/local/open-bill'
 import type { OtherPaid } from '@/local/paid'
@@ -98,6 +98,16 @@ function settle(now: State, its: Now): State {
   return { ...now, cart: next, approvals, lost, noted, names: news.length ? new Map([...now.names, ...news]) : now.names }
 }
 
+/** With what the server made of the new products in it. Whoever sells is told of another name, as that is on the receipt. */
+function turnReal(now: State, { products }: Now): State {
+  const cart = withReal(now.cart, products)
+  const names = new Set(cart.lines.flatMap((l, i) => {
+    const [before, after] = [now.cart.lines[i]!, l].map(({ productId }) => { const its = products.get(productId); return its ? nameInSale(its) : '' })
+    return before && after && before !== after ? [`${before} เป็น ${after}`] : []
+  }))
+  return names.size ? tell({ ...now, cart }, { kind: 'warn', title: 'ชื่อสินค้าในบิลเปลี่ยนตามรายการของร้าน', text: [...names].join(' · ') }) : { ...now, cart }
+}
+
 const turnWords = { put: 'พักบิลแล้ว', back: 'เรียกบิลกลับมาแล้ว', swapped: 'เรียกบิลกลับมาแล้ว บิลที่อยู่บนจอพักไว้แทน' }
 /** What the last press to pay said was of the bill before, as was what people confirmed or noted. back: one that waited, in place of an empty one. */
 const nextBill = (now: State, id: string, its: Now, back: OpenBill | null = null, text = '') => settle({ ...now, cart: newCart(id, its), ...back, approvals: [], lost: noLosses, noted: nothingNoted, said: text ? { text, line: null } : null, troubles: now.troubles.filter(({ title }) => title !== notPaying.typing && title !== notPaying.failed) }, its)
@@ -106,7 +116,7 @@ const nextBill = (now: State, id: string, its: Now, back: OpenBill | null = null
 function readDay(set: SaleInput['set'], today: string) {
   const day = onDay(set, today)
   // One that the server has by now is found as that, and stays here for the bills that have it.
-  const catalogue = catalogueOf([...day.products.values()].filter(({ added }) => !added?.real || !day.products.has(added.real.product)))
+  const catalogue = catalogueOf(shownOf(day.products))
   for (const { id } of catalogue.wrong) day.products.delete(id)
   return { day, catalogue, unread: set.products.length - day.products.size }
 }
@@ -140,9 +150,10 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     act((now) => nextBill(now, billId, around, back && 'cart' in back ? back : null, isTurn && turn.how ? turnWords[turn.how] : ''))
   }
 
-  // Not while it may have been sold with the new product: it would look like another sale.
-  const mayTurnReal = !payment && !bills.isUnsure(cart.id) && !bills.soldBefore(cart.id)
-  useEffect(() => { act((now) => settle(mayTurnReal && now.cart.id === cart.id ? { ...now, cart: withReal(now.cart, around.products) } : now, around)); bills.ageWaiting(around) }, [around, bills, cart.id, mayTurnReal])
+  // Not while some of it may have been sold as the new product: it would look like another sale, and nobody would be told.
+  const mayBeSold = useSyncExternalStore(bills.watch, () => bills.mayBeSold(cart.id))
+  const mayTurnReal = !payment && !mayBeSold
+  useEffect(() => { act((now) => settle(mayTurnReal && now.cart.id === cart.id ? turnReal(now, around) : now, around)); bills.ageWaiting(around) }, [around, bills, cart.id, mayTurnReal])
   // Its goods are not here any more, also while it waits for the number of the next one.
   if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => nextBill(now, billId, around))
   // It may have been sold before all of it went out. What comes next is for somebody else, who has to get a bill too.

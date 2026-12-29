@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react'
 import type { Drugs } from '@/local/drug-data'
-import { drugNames, isLikeDrug } from '@/local/added-products'
-import { barcodeIn, longestName, longestUnit, mostSatang, newId, type NewProduct } from '@/local/new-product'
+import { drugNames, isLikeDrug, shownOf } from '@/local/added-products'
+import { barcodeIn, longestName, longestUnit, mostSatang, nameIn, newId, type NewProduct } from '@/local/new-product'
 import { nameKeys, type SaleProduct } from '@/local/products'
 import type { Saved } from '@/local/sale-store'
-import { plainText, withDigits } from '@/ui/answers'
+import { withDigits } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { RadioField, TextField } from '@/ui/form-fields'
@@ -29,10 +29,10 @@ interface NewProductDialogProps {
 }
 
 const byPharmacist = 'ให้เภสัชกรเพิ่มที่ สินค้า > รายการสินค้า แล้วจึงขาย'
-/** A scanner that is as slow as a person types into the field where the focus is. */
-const hasBarcode = (text: string) => /^\d{8}$|\d{12}/.test(withDigits(text).replace(/\s/g, ''))
+/** A scanner that is as slow as a person types into the field where the focus is, also behind what is there. */
+const hasBarcode = (text: string) => { const plain = withDigits(text).replace(/\s/g, ''); return /^\d{8}$|\d{12}/.test(plain) || (plain.match(/(?<!\d)\d{8}(?!\d)/g) ?? []).some((each) => 'code' in barcodeIn(each)) }
 function wrongText(typed: string, most: number, what: string) {
-  const text = plainText(typed)
+  const text = nameIn(typed)
   if (hasBarcode(text)) return 'มีเลขเหมือน Barcode ลบออกก่อน'
   return !text ? `ใส่${what}` : [...text].length > most ? `${what}ยาวได้ไม่เกิน ${most} ตัวอักษร` : null
 }
@@ -48,15 +48,19 @@ export function NewProductDialog({ sale, start: { name: first, code, quantity },
   /** The number of the one that is kept. It goes in the bill as soon as the page has it. */
   const [made, setMade] = useState<number>()
 
-  const name = plainText(typed.name)
+  const name = nameIn(typed.name)
+  const byName = useMemo(() => {
+    const all = new Map<string, SaleProduct[]>()
+    for (const product of shownOf(around.products)) for (const key of new Set([product.tradeName, product.nameTh ?? '', `${product.tradeName} ${product.strengthText ?? ''}`].flatMap((its) => nameKeys(its).slice(0, 1)))) all.set(key, [...(all.get(key) ?? []), product])
+    return all
+  }, [around.products])
   /** Those that the shop has with this barcode or this name. */
   const same = useMemo(() => {
     const scanned = code ? catalogue.scan(code) : null
     if (scanned && scanned.is !== 'unknown') return (scanned.is === 'choose' ? scanned.places : [scanned.place]).map(({ product, unit, because }) => ({ product, unit, because }))
     const [key] = nameKeys(name)
-    const { hits, stopped } = catalogue.search(name)
-    return !key ? [] : [...hits, ...stopped].flatMap(({ product }) => ([product.tradeName, product.nameTh ?? '', `${product.tradeName} ${product.strengthText ?? ''}`].some((its) => nameKeys(its)[0] === key) ? [{ product, unit: undefined, because: [] }] : [])).slice(0, 3)
-  }, [catalogue, code, name])
+    return ((key && byName.get(key)) || []).slice(0, 3).map((product) => ({ product, unit: undefined, because: [] }))
+  }, [catalogue, byName, code, name])
   const known = useMemo(() => drugNames(drugs), [drugs])
   const likeDrug = isLikeDrug(name, known)
   const price = readAmount(typed.price, 'price')
@@ -74,7 +78,7 @@ export function NewProductDialog({ sale, start: { name: first, code, quantity },
     if (made !== undefined) return
     if (isBlocked || Object.values(wrong).some(Boolean) || 'wrong' in price) return setPressed(true)
     setFailed(undefined)
-    const its: NewProduct = { id: newId(), name, unit: plainText(typed.unit), satang: price.n, barcode: barcode && 'code' in barcode ? barcode.code : null, by: around.person.id, at: now() }
+    const its: NewProduct = { id: newId(), name, unit: nameIn(typed.unit), satang: price.n, barcode: barcode && 'code' in barcode ? barcode.code : null, by: around.person.id, at: now() }
     const saved = await save(its)
     if (saved.is === 'saved') return setMade(its.id)
     setFailed(saved.is === 'failed' ? failures[saved.because] : { title: 'ข้อมูลขายของเครื่องนี้เพิ่งเปลี่ยน', text: 'ปิดกล่องนี้ แล้วลองใหม่' })
@@ -99,6 +103,7 @@ export function NewProductDialog({ sale, start: { name: first, code, quantity },
         return <li key={`${product.id} ${unit?.id}`} className="wrap-anywhere">{why ? `${words}: ${why}` : <Button variant="outline" className="h-auto! min-h-control py-1.5 text-left whitespace-normal! wrap-anywhere" onClick={() => use(product, unit)}>ใส่ {quantity.toLocaleString('en-US')} {words}</Button>}</li>
       })}</ul></Notice>}
       {!same.length && likeDrug && <Notice kind="block" title="ชื่อนี้ตรงกับชื่อตัวยา จึงเพิ่มจากหน้าขายไม่ได้">{byPharmacist}</Notice>}
+      {!drugs && <p className="text-sm text-muted-foreground">เครื่องนี้ยังไม่มีข้อมูลยา จึงตรวจไม่ได้ว่าชื่อนี้ตรงกับชื่อตัวยาหรือไม่</p>}
       <div className="grid grid-cols-2 items-start gap-4">
         <TextField label="ราคาขายต่อหน่วย (บาท)" inputMode="decimal" autoComplete="off" value={typed.price} onChange={type('price')} error={errorOf('price')} />
         <TextField label="หน่วย" autoComplete="off" value={typed.unit} onChange={type('unit')} error={errorOf('unit')} />

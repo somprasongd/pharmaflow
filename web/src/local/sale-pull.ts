@@ -244,8 +244,11 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
   async function add(its: NewProduct): Promise<Saved> {
     if (!held.set) return { is: 'refused', because: 'other_till' }
     const saved = await store.add(its, held.set)
-    // At once. What is being read now may be from before it, and the store tells that there is more to read.
-    if (saved.is === 'saved' && held.set) { reads++; say({ set: { ...held.set, products: [...held.set.products, asProduct(its)] } }) }
+    if (saved.is === 'saved' && held.set) {
+      // At once. What is being read now may be from before it, so all is read again.
+      say({ set: { ...held.set, products: [...held.set.products, asProduct(its)] } })
+      void look()
+    }
     return saved
   }
   return Object.assign(stop, { again: back, add })

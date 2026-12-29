@@ -5,32 +5,51 @@ import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { BillContent, KeptBill } from '@/local/bill'
+import type { billStore } from '@/local/bill-store'
 import { drugSet, made } from '@/local/drug-sample'
 import { asProduct } from '@/local/added-products'
-import { uuidOf, type NewProduct } from '@/local/new-product'
+import { isAdded, uuidOf, type NewProduct } from '@/local/new-product'
 import { openBills } from '@/local/open-bill'
+import { keepSaleData, type Held } from '@/local/sale-pull'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { codeOf, lot, people, price, setOf, staffName, thing } from '@/samples/sale'
 import { choose, click, find, mount, pass, press, scan, until } from '@/ui/testing'
 import { drugsIn } from './label-choice'
-import { TillPage } from './till-page'
+import { ourDay, TillPage } from './till-page'
+
+/** For the next sale, and once: the bill is kept, and no answer comes. */
+const crash = vi.hoisted(() => ({ isLost: false }))
+vi.mock('@/local/bill-store', async (original) => {
+  const real = await original<{ billStore: typeof billStore }>()
+  return { ...real, billStore: (opened: Parameters<typeof billStore>[0]) => {
+    const its = real.billStore(opened)
+    return { ...its, sell: async (sale: Parameters<typeof its.sell>[0]) => {
+      const { isLost } = crash
+      crash.isLost = false
+      const sold = await its.sell(sale)
+      if (isLost) throw new Error('made up')
+      return sold
+    } }
+  } }
+})
 
 // Every name, price and number is made up (samples/sale.tsx).
 const till = { shopId: 1, deviceId: 1 }
 const [codeA, codeB, codeC, codeD] = ['2000000000022', '2000000000039', '2000000000046', '2000000000053'] as const
 const names = { 1: 'Demo Alpha (สมมติ)', 2: 'Demo Beta (สมมติ)' }
-const server: { products: ReturnType<typeof thing>[]; isUp: boolean } = { products: [], isUp: true }
+const server: { products: ReturnType<typeof thing>[]; isUp: boolean; hasDrugs: boolean; sets: number } = { products: [], isUp: true, hasDrugs: true, sets: 1 }
 const answer = () => ({ ...setOf(server.products, server.products.map(({ id }) => lot(id, id))), serverTime: Date.now(), productCount: server.products.length, lotCount: server.products.length })
 beforeEach(() => {
   localStorage.clear()
-  Object.assign(server, { products: [thing(1, names[1]), thing(2, names[2], { cannotSellBecause: ['suspended'] })], isUp: true })
+  Object.assign(server, { products: [thing(1, names[1]), thing(2, names[2], { cannotSellBecause: ['suspended'] })], isUp: true, hasDrugs: true, sets: 1 })
+  crash.isLost = false
   vi.stubGlobal('indexedDB', new IDBFactory())
   vi.stubGlobal('fetch', (async (url: string) => {
     if (!server.isUp) throw new TypeError('net')
     const drugs = drugSet({ deviceId: 1 })
     return url === '/api/sale-set' ? new Response(JSON.stringify(answer())) : url === '/api/bill-series' ? new Response(JSON.stringify({ ...till, series: 'A', isLast: true }))
-      : url.startsWith('/api/sale-set/drugs') ? new Response(JSON.stringify({ ...drugs, data: { ...drugs.data, ingredients: [...drugs.data!.ingredients, made(99, { nameEn: 'Fakecillin' })] } })) : new Response('{}', { status: url.endsWith('changes') ? 422 : 503 })
+      : url.startsWith('/api/sale-set/drugs') && server.hasDrugs ? new Response(JSON.stringify({ ...drugs, data: { ...drugs.data, ingredients: [...drugs.data!.ingredients, made(99, { nameEn: 'Fakecillin' })] } })) : new Response('{}', { status: url.endsWith('changes') ? 422 : 503 })
   }) as typeof fetch)
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
 })
@@ -52,8 +71,8 @@ function database() {
   return { opened, added: opened.db.table('added'), bills: () => opened.db.table<KeptBill>('bills').orderBy('id').toArray().then((all) => all.toSorted((a, b) => a.seq - b.seq)) }
 }
 const ready = () => shows(() => { expect(document.querySelector('[role=combobox]')).toBeTruthy(); expect(text()).not.toContain('ชุดเลขบิล') })
-async function open({ who = 0, bills = openBills() } = {}) {
-  const page = (its: number | null) => (its === null ? null : <TillPage {...till} deviceCode="A" bills={bills} person={people[its]!} staffName={staffName} />)
+async function open({ who = 0, bills = openBills(), day = ourDay() } = {}) {
+  const page = (its: number | null) => (its === null ? null : <TillPage {...till} deviceCode="A" bills={bills} person={people[its]!} staffName={staffName} day={day} />)
   const show = await mount(page(who))
   await ready()
   return { bills, close: () => show(null), as: async (its: number) => { await show(null); await show(page(its)); await ready() } }
@@ -85,9 +104,10 @@ const time = () => /ข้อมูลขายล่าสุด [^ก-ฮ]*\S+
 /** As if another tab got it from the server. */
 async function newer(products: typeof server.products) {
   server.products = products
+  server.sets++
   const store = saleStore(database().opened)
   const before = time()
-  expect(await store.take({ ...answer(), serverTime: Date.now() + 120_000, position: 2 }, (await store.asking()) as Asked)).toEqual({ is: 'saved' })
+  expect(await store.take({ ...answer(), serverTime: Date.now() + server.sets * 60_000, position: server.sets }, (await store.asking()) as Asked)).toEqual({ is: 'saved' })
   // The page has it once it says another time.
   await shows(() => expect(time()).not.toBe(before))
 }
@@ -296,35 +316,190 @@ test('POS-03/S41 a bill that is being paid when the server has it stays what it 
   await shows(() => expect(total()).toBe('99.00'))
 })
 
-test('POS-03/S41 a bill that may have been sold already stays what it was too', async () => {
-  const { bills } = await open()
+const isLost = async () => { crash.isLost = true; for (const key of ['F4', 'Enter']) await press(key); await shows(() => expect(text()).toContain('ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง')); await click(button('กลับไปที่บิล')!) }
+test('POS-03/S41 POS-03/S45 a bill that nobody knows the end of stays what it was when the server has its product, also after the page was closed, and is not sold twice', async () => {
+  const page = await open()
   await create(codeA, 'ของสมมติ ก')
   const [its] = await database().added.toArray() as NewProduct[]
-  const unsure = vi.spyOn(bills, 'isUnsure').mockReturnValue(true)
+  await isLost()
   await newer([...server.products, ofServer(its!, 17, 9_900)])
   expect([total(), text().includes('ข้อมูลเปลี่ยนระหว่างขาย')]).toEqual(['15.00', false])
-  unsure.mockRestore()
+  await pay()
+  await page.close()
+  await open()
+  const bills = await database().bills()
+  expect([total(), bills.map(({ content }) => [content.total, content.lines.map(({ product, newProduct }) => [product, newProduct])])]).toEqual(['0.00', [[1_500, [[0, uuidOf(its!.id)]]]]])
+})
+test.each(['is closed', 'is put aside', 'is locked', 'gets another set'])('POS-03/S45 what was sold before in a new product is told until it is out, when the server has it and the page %s', async (what) => {
+  let page = await open()
+  const again = async () => { await page.close(); page = await open() }
+  await create(codeA, 'ของสมมติ ก')
+  const [its] = await database().added.toArray() as NewProduct[]
+  await isLost()
   await scan(codeOf(1))
-  await shows(() => expect(text()).toContain('ข้อมูลเปลี่ยนระหว่างขาย 1 ข้อ'))
+  for (const key of ['F4', 'Enter']) await press(key)
+  await shows(() => expect(dialog()).toContain('ของในตะกร้ายังไม่ได้ขาย'))
+  await pass(1_000)
+  await press('Enter')
+  const before = server.products
+  await newer([...before, ofServer(its!, 17, 1_500)])
+  const [sold] = await database().bills()
+  const isTold = (is = true) => shows(() => expect([text().includes('ของบางอย่างในบิลนี้ขายไปแล้ว'), text().includes(sold!.no), total()]).toEqual([is, is, is ? '60.00' : '45.00']))
+  if (what === 'is locked') await page.as(0)
+  if (what === 'gets another set') await newer([...before, ofServer(its!, 17, 1_700)])
+  if (what === 'is put aside') {
+    await click(button('พักบิล')!)
+    await shows(() => expect(total()).toBe('0.00'))
+    await click(button('ที่พัก')!)
+    await shows(() => expect(button('เรียกกลับ')).toBeTruthy())
+    await click(button('เรียกกลับ')!)
+    await isTold()
+  }
+  await again()
+  await isTold()
+  await again()
+  await isTold()
+  await click(document.querySelector<HTMLElement>('[aria-label^="เอา ของสมมติ ก"]')!)
+  await isTold(false)
+  expect(lines()).toEqual([[names[1], '1']])
+})
+
+test('POS-03/S46 one product of the shop that is damaged on the disk is left out, and the page to sell on opens with all others', async () => {
+  const page = await open()
+  await create(codeA, 'ของสมมติ ก')
+  await page.close()
+  server.isUp = false
+  await database().opened.db.table('products').put({ id: 2, tradeName: names[2] })
+  const day = ourDay()
+  day.tell(true)
+  await open({ day })
+  await scan(codeOf(1))
+  await scan(codeA)
+  expect(lines()).toEqual([['ของสมมติ ก', '2'], [names[1], '1']])
+})
+
+const told = 'ชื่อสินค้าในบิลเปลี่ยนตามรายการของร้าน'
+test('POS-03/S47 another name of the real one is told once and stops nothing, and a barcode that nobody confirmed changes no line', async () => {
+  const page = await open()
+  await create(codeA, 'ของสมมติ ก')
+  const [its] = await database().added.toArray() as NewProduct[]
+  const { tillId: _, ...other } = ofServer(its!, 17, 1_500)
+  const real = (isConfirmed: boolean) => ({ ...other, tradeName: 'กล่องสมมติ', units: [{ ...other.units[0]!, barcodes: [{ barcode: codeA, isConfirmed }] }] })
+  const before = server.products
+  await newer([...before, real(false)])
+  expect([lines(), text().includes(told)]).toEqual([[['ของสมมติ ก', '1']], false])
+  await newer([...before, real(true)])
+  await shows(() => expect([lines(), text().includes(`${told}ของสมมติ ก เป็น กล่องสมมติ`)]).toEqual([[['กล่องสมมติ', '1']], true]))
+  await page.close()
+  await open()
+  expect([lines(), text().includes(told)]).toEqual([[['กล่องสมมติ', '1']], false])
+  await pay()
+  expect((await database().bills())[0]!.content.lines.map(({ product }) => product)).toEqual([17])
+})
+
+test('POS-03/S48 a product that is added while a newer set is being read leaves that set out no more than itself', async () => {
+  await open()
+  const { opened } = database()
+  const store = saleStore(opened)
+  let [goOn, isSlow] = [() => {}, false]
+  const gate = new Promise<void>((resolve) => { goOn = resolve })
+  let held: Held | undefined
+  const slow = { ...store, read: async (who: Parameters<typeof store.read>[0]) => { const its = await store.read(who); if (isSlow) await gate; return its } }
+  const stop = keepSaleData({ store: slow, shopId: 1, tell: (its) => { held = its } })
+  onTestFinished(stop)
+  await shows(() => expect(held?.set).toBeTruthy())
+  server.isUp = false
+  isSlow = true
+  expect(await store.take({ ...answer(), position: 9 }, (await store.asking()) as Asked)).toEqual({ is: 'saved' })
+  await pass(20)
+  const its: NewProduct = { id: 2 ** 52 + 7, name: 'ของสมมติ ก', unit: 'ชิ้น', satang: 1_500, barcode: null, by: 1, at: Date.now() }
+  expect(await stop.add(its)).toEqual({ is: 'saved' })
+  expect([held?.set?.position, held?.set?.products.some(({ id }) => id === its.id)]).toEqual([1, true])
+  await pass(20)
+  goOn()
+  await shows(() => expect([held?.set?.position, held?.set?.products.some(({ id }) => id === its.id)]).toEqual([9, true]))
+})
+
+test.each([
+  ['only other shops sell', {}, {}, true], ['is a drug', {}, { kind: 'drug' }, false], ['is of a kind that nobody knows', {}, { kind: null }, false], ['has the name of a drug', {}, { namedLikeDrug: true }, false],
+  ['was suspended', { cannotSellBecause: ['suspended'] }, {}, false],
+])('POS-03/S49 when the real one %s', async (_, more, kind, maySell) => {
+  await open()
+  await create(codeA, 'ของสมมติ ก')
+  const [its] = await database().added.toArray() as NewProduct[]
+  const real = ofServer(its!, 17, 1_500)
+  await newer([...server.products, { ...real, tillId: undefined, cannotSellBecause: ['not_in_shop'], product: { ...real.product, ...kind }, ...more } as typeof real])
+  await scan(codeA)
+  if (maySell) {
+    expect(lines()).toEqual([['ของสมมติ ก', '2']])
+    await pay()
+    expect((await database().bills())[0]!.content.lines.map(({ product, newProduct }) => [product, newProduct])).toEqual([[0, uuidOf(its!.id)]])
+  } else {
+    expect(lines()).toEqual([['ของสมมติ ก', '1']])
+    await press('F4')
+    expect([dialog().includes('ยังรับเงินไม่ได้'), dialog().includes('รับเงินสด'), await database().bills()]).toEqual([true, false, []])
+  }
+})
+
+test('POS-03/S50 a barcode behind the name or the unit is refused, a name of more than 100 letters is found again, and what was typed in another order of signs is kept', async () => {
+  await open()
+  const long = `ของสมมติ ${'ก'.repeat(120)}`
+  await create(codeA, long)
+  await scan(codeB)
+  await click(button('เพิ่มเป็นสินค้าใหม่')!)
+  await fill({ name: long })
+  expect(dialog()).toContain('ร้านมีสินค้านี้แล้ว')
+  await fill({ name: 'กล่องสมมติ', unit: 'ชิ้น96385074' })
+  await confirm()
+  expect([dialog().includes('มีเลขเหมือน Barcode'), await database().added.count()]).toEqual([true, 1])
+  await fill({ name: 'กล่องสมมติ96385074', unit: 'ชิ้น' })
+  await confirm()
+  expect([dialog().includes('มีเลขเหมือน Barcode'), await database().added.count()]).toEqual([true, 1])
+  // Each round of the signs in order changes this one again.
+  await fill({ name: 'กล่องสมมติ ก\u0E48\u0E34\u0E48\u0E34' })
+  await confirm()
+  await shows(() => expect(dialog()).toBe(''))
+  expect(((await database().added.toArray()) as unknown[]).every(isAdded)).toBe(true)
+})
+
+test('POS-03/S50 without data of drugs the dialog says that it cannot compare the name, and the product is added', async () => {
+  server.hasDrugs = false
+  await open()
+  await scan(codeA)
+  await click(button('เพิ่มเป็นสินค้าใหม่')!)
+  expect(dialog()).toContain('ยังไม่มีข้อมูลยา จึงตรวจไม่ได้')
+  await fill({ name: 'ของสมมติ ก' })
+  await confirm()
+  await shows(() => expect(lines()).toEqual([['ของสมมติ ก', '1']]))
+})
+
+test('POS-03/S51 a product is still kept when the screen is locked while that goes on', async () => {
+  const page = await open()
+  await scan(codeA)
+  await click(button('เพิ่มเป็นสินค้าใหม่')!)
+  await fill({ name: 'ของสมมติ ก' })
+  button('เพิ่มแล้วใส่')!.click()
+  await page.close()
+  await shows(async () => expect(await database().added.count()).toBe(1))
 })
 
 test('POS-03/S44 a new product takes a discount, and is on the receipt', async () => {
   await open()
-  await scan(codeOf(1))
+  // Alone, so that nothing else can take it.
   await create(codeA, 'ของสมมติ ก')
   await click(button('ส่วนลดท้ายบิล')!)
   await pass(20)
   await choose(field('ส่วนลด'), '5')
   await click(button('ใช้ส่วนลด')!)
   await pass(20)
-  expect(total()).toBe('55.00')
+  expect(total()).toBe('10.00')
   for (const key of ['F4', 'Enter']) await press(key)
   await shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
   await pass(300)
   await click(button('ใบเสร็จ')!)
-  await shows(() => expect(find('[aria-label^=ตัวอย่างใบเสร็จ]').textContent).toMatch(/ของสมมติ ก.*15\.00.*55\.00/))
+  await shows(() => expect(find('[aria-label^=ตัวอย่างใบเสร็จ]').textContent).toMatch(/ของสมมติ ก.*15\.00.*10\.00/))
   const { content } = (await database().bills())[0]!
-  expect([content.total, content.newProducts?.length]).toEqual([5_500, 1])
+  expect([content.total, content.lines.map(({ normal, discount, newProduct }) => [normal, discount, newProduct === content.newProducts?.[0]?.id])]).toEqual([1_000, [[1_500, 500, true]]])
 })
 
 test('POS-03/S42 POS-03/S44 new products go with the data of a device that was revoked, a bill that was not sent still says all of them, and none of it is a drug on the labels', async () => {

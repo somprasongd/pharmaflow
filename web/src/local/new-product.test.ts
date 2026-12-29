@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest'
 import type { Drugs } from './drug-data'
 import { drugSet, made } from './drug-sample'
-import { asProduct, drugNames, isLikeDrug, withAdded, withReal } from './added-products'
+import { asProduct, drugNames, isLikeDrug, shownOf, withAdded, withReal } from './added-products'
 import { approvedText } from './approval'
 import { addProduct, newCart, type Around } from './cart'
 import { checkCart } from './cart-check'
@@ -67,6 +67,17 @@ test('POS-03/S41 a cart goes on with what the server made of each new product, b
   // With the real one in the cart already it stays, as the server makes one product of both.
   const both = addProduct(cart, after, 2, 20).cart
   expect(withReal(both, after.products).lines.map(({ productId }) => productId)).toEqual([1, a.id, 3, c.id, 2])
+})
+
+test('POS-03/S47 POS-03/S49 a barcode of two products changes no line, and of one that only other shops sell the one that was added here is found', () => {
+  const its = one()
+  const having = (id: number, more: Partial<ProductInShop> = {}) => ofServer(id, { units: [{ ...ofServer(id).units[0]!, barcodes: [{ barcode: its.barcode!, isConfirmed: true }] }], ...more })
+  const shown = (...products: ProductInShop[]) => { const { products: all } = aroundOf(withAdded(products, [its])); return [all.get(its.id)?.added?.real?.product, shownOf(all).map(({ id }) => id)] }
+  expect(shown(having(1))).toEqual([1, [1]])
+  expect(shown(having(1), having(2), having(3))).toEqual([undefined, [1, 2, 3, its.id]])
+  expect(shown(having(1, { cannotSellBecause: ['not_in_shop'] }), ofServer(2))).toEqual([undefined, [2, its.id]])
+  expect(shown(having(1, { cannotSellBecause: ['not_in_shop'] }), having(2))).toEqual([2, [1, 2]])
+  expect(shown(having(1, { cannotSellBecause: ['not_in_shop', 'suspended'] }))).toEqual([1, [1]])
 })
 
 test('POS-03/S38 what somebody approves with a PIN says which new product each line is of', () => {
