@@ -1,4 +1,4 @@
-import { isToSee, type BillLine, type Finding, type PricedLine, type ProductToSell, type SaleFacts, type TakenLots } from '@pharmaflow/rules'
+import { coverageOf, isOfCoverage, isToSee, type BillLine, type Finding, type PricedLine, type ProductToSell, type SaleFacts, type TakenLots } from '@pharmaflow/rules'
 import { isObject, isWhole, unitOf, type Cart, type Given, type LineDiscount, type topicNames } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
 import { isIn, openOf } from '@/local/approve'
@@ -22,13 +22,18 @@ export const isPatientGap = (f: Finding) => f.outcome === 'unknown' && f.because
 /** override 0: an amount off that takes all of the line (overrideOf in cart.ts). A lower price of what has no price at all: the normal price is no way on. */
 const causeOf = (line: BillLine, override: number | null): Cause => (line.normal.totalSatang !== null && override === 0 ? 'off_too_large' : line.normal.totalSatang === null ? (line.normal.why === 'no_price' ? 'no_price' : 'line_unreadable') : line.totalSatang === null && line.why === 'no_discount' ? line.because : 'line_unreadable')
 /** Never what somebody answered, as others see this screen too, but for an allergy in words: nobody else can tell what it is (saidIn). An ingredient is named only when the bill alone says it. */
-const gapsIn = ({ gaps = [] }: Finding) => (Object.keys(gapWords) as (keyof typeof gapWords)[]).flatMap((why) => {
+export const gapsIn = ({ gaps = [] }: Pick<Finding, 'gaps'>) => (Object.keys(gapWords) as (keyof typeof gapWords)[]).flatMap((why) => {
   const its = gaps.filter((g) => g.why === why)
   return its.length ? [`${gapWords[why]}: ${its.map(({ topic }) => topicsAsked[topic]).join(' · ')}`] : []
 })
 /** Of an allergy that matches nothing (docs/adr/0040-block-warn-or-review-later.md). */
 const saidIn = ({ said = [] }: Finding) => [...said.filter((words) => words !== null).map((words) => `ลูกค้าบอกว่า: ${words}`), ...(said.includes(null) ? ['มีคำตอบที่เครื่องนี้ไม่รู้จักหรืออ่านไม่ได้ ถามชื่อยาที่แพ้อีกครั้ง'] : [])]
 const together = (f: Finding) => `${f.outcome} ${f.by} ${f.lines.join()}`
+
+/** How much of the drugs could be checked. null: there is none, or nobody can read the bill. */
+export const coverageIn = ({ bill, facts, checked }: CheckedCart) => (checked.priced ? coverageOf(bill, facts) : null)
+/** Without what the line about that says (gate-coverage.tsx), so that nothing is told twice (test/scenarios/SAF-04.md, S10). */
+export const withoutCoverage = (result: CheckedCart): CheckedCart => ({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => !isOfCoverage(f, result.bill)) } })
 
 /** Nobody has to press anything for it, so it may be folded. What stops the bill never is. */
 export const isLight = ({ stops }: CheckedCart, { group, finding }: Item) => (group === 'warning' || group === 'unknown') && !(finding && (isToSee(finding) || isIn(stops, finding)))

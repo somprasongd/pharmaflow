@@ -33,7 +33,8 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(
 const text = () => document.body.textContent
 const box = () => document.querySelector<HTMLElement>('[role=dialog]')
 const row = () => find('[aria-label=ซักประวัติของบิล]').firstChild!.textContent
-const found = () => find('[aria-label=ผลตรวจของบิล]').textContent
+/** Both lines: what was found, and how much of the drugs could be checked (SAF-04/S7). */
+const found = () => ['ผลตรวจของบิล', 'สรุปการตรวจยา'].map((name) => document.querySelector(`[aria-label=${name}]`)?.textContent).join(' ')
 const ask = () => press('a', { alt: true, code: 'KeyA' })
 const group = (label: string) => [...document.querySelectorAll<HTMLElement>('[role=radiogroup]')].find((each) => document.getElementById(each.getAttribute('aria-labelledby')!)?.textContent === label)!
 const say = (label: string, answer: string) => click([...group(label).querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === answer)!)
@@ -520,4 +521,23 @@ test('POS-05/S15 the buyer is asked for only where gate 9 misses the name, and t
   expect([cart().buyer, box()!.textContent.includes('มีเลขเหมือน Barcode จึงไม่ใช้')]).toEqual(['ผู้ซื้อสมมติ', true])
   await click(anew()!)
   expect([cart().buyer, buyer(), cart().lines.length]).toEqual([null, undefined, 2])
+})
+
+test('SAF-04/S7 SAF-04/S9 only a bill with a drug has the line under the cart, and its button or the key opens the details', async () => {
+  await mount(page())
+  await scan(codeOf(1))
+  const line = () => document.querySelector('[aria-label=สรุปการตรวจยา]')
+  expect([line(), text().includes('ไม่พบคำเตือนจากข้อมูลที่มี')]).toEqual([null, true])
+  await scan(codeOf(10))
+  await until(() => !!line())
+  expect([line()!.textContent, line()!.previousElementSibling!.textContent.includes('Demo')]).toEqual([expect.stringMatching(/ จาก 1 ยา · ควรถาม 7 เรื่อง · ไม่พบคำเตือนจากข้อมูลที่มีดู$/), true])
+  const isOpen = () => [...box()!.querySelectorAll('details')].filter(({ open }) => open).map((each) => each.textContent.includes('ตามเรื่องที่ตรวจ'))
+  await click(find('[data-does=coverage]'))
+  expect(isOpen()).toEqual([true])
+  await close()
+  expect(box()).toBeNull()
+  // As once drugs may be sold (not-built.ts): there is no other thing to see, so the key has this one.
+  find('[data-does=checks]').removeAttribute('data-does')
+  await press('c', { alt: true, code: 'KeyC' })
+  expect(isOpen()).toEqual([true])
 })

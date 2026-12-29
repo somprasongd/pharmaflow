@@ -24,6 +24,8 @@ export interface CheckedCart {
   /** What is to be sold, also with who gave which discount. It has the answers in it, which a bill that is kept or sent must not (ADR 0039). */
   bill: SaleBill
   checked: CheckedSale
+  /** What it was checked with, to tell how much could be checked (coverageOf). It has data of the shop and no answers. */
+  facts: SaleFacts
   /** Gates that are not approved. */
   stops: Finding[]
   /** Discounts over the ceiling that nobody approved. They stop nothing: the owner sees them later. */
@@ -65,7 +67,7 @@ export function checkCart(was: Cart, around: Around, approvals: readonly Approva
   const inHand = isTheirs ? mayBeSaid(bill, checked.findings) : []
   const isLast = () => !leftOf({ ...bill, inDate: sayInDate(cart, around, inHand).cart.inDate }, facts, approvals).stops.length
   return {
-    cart: isTheirs ? better(cart, around) : cart, bill, checked, stops, listed, changes, raised, wrongLots, costs: facts.seesCost ? costsOf(bill, checked) : null,
+    cart: isTheirs ? better(cart, around) : cart, bill, checked, facts, stops, listed, changes, raised, wrongLots, costs: facts.seesCost ? costsOf(bill, checked) : null,
     knowsCosts: facts.seesCost === true && [...around.products.values()].some(({ cost }) => cost),
     isSeller: isTheirs, mayPay: isElseRight && !stops.length, inHand, mayPayInDate: isElseRight && inHand.length > 0 && isLast(),
   }

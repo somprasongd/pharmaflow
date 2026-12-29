@@ -8,7 +8,7 @@ import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local
 import type { ShopInSet } from '@/local/sale-data'
 import { byLaw, cartOf, limitedGoods, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
-import { itemsOf } from './gate-items'
+import { itemsOf, withoutCoverage } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { limitWords, reasons, topics as names, wordsOf } from './gate-words'
 
@@ -21,6 +21,8 @@ const text = () => find('[role=dialog]').textContent
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent?.startsWith(name))
 /** Also what is folded: a title may be there twice. */
 const under = (title: string) => [...document.querySelectorAll('section')].filter((each) => each.querySelector('h3')?.textContent?.startsWith(title)).map((each) => each.textContent).join('')
+/** What is behind the line about how much of the drugs could be checked. */
+const covered = () => [...document.querySelectorAll('details')].find((each) => / จาก \d+ ยา/.test(each.querySelector('summary')!.textContent))?.textContent ?? ''
 /** Long enough to read what is there. */
 const read = () => pass(300)
 const isOff = (name: string) => button(name)?.getAttribute('aria-disabled') === 'true'
@@ -400,8 +402,9 @@ test('POS-05/S10 what was not asked and a missing name are in words that say wha
   const words = setAnswer(setAnswer(setAnswer(bought, now, 'g6pd', { is: 'none' }).cart, now, 'medicines', { is: 'unknown' }).cart, now, 'allergies', { is: 'yes', these: [{ text: 'ยาสมมติที่จำชื่อไม่ได้' }] }).cart
   const result = checkCart(words, now)
   const { show } = await open(result)
-  const history = /ซักประวัติยังไม่ครบ.*?Demo Drug A \(สมมติ\) 1 ชิ้นยังไม่ได้ถาม: อายุ · โรคหรือภาวะ · ตั้งครรภ์ · ให้นมไม่ทราบหรือไม่ตอบ: ยาที่กินอยู่มีคำตอบที่เครื่องนี้เทียบกับข้อมูลยาไม่ได้: แพ้ยา/
-  expect(under('ตรวจไม่ได้')).toMatch(new RegExp(`${history.source}ทางไปต่อ: ถามคนใช้ยา.*?ไม่ได้คำตอบก็ขายต่อได้`))
+  // With a drug in the bill it is behind the line about how much could be checked (SAF-04/S10).
+  expect(covered()).toMatch(/ซักประวัติยังไม่ครบ.*?ทางไปต่อ: ถามคนใช้ยา.*?ไม่ได้คำตอบก็ขายต่อได้/)
+  for (const said of ['ยังไม่ได้ถาม: อายุ · โรคหรือภาวะ · ตั้งครรภ์ · ให้นม', 'ไม่ทราบหรือไม่ตอบ: ยาที่กินอยู่', 'มีคำตอบที่เครื่องนี้เทียบกับข้อมูลยาไม่ได้: แพ้ยา', 'Demo Drug A (สมมติ): ']) expect(covered()).toContain(said)
   expect(under('เตือน 2 ข้อ')).toMatch(/ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ.*ทางไปต่อ: ถามชื่อคนที่มาซื้อ.*ขายต่อได้/)
   // POS-02/S99: the one answer that is shown.
   expect(under('เตือน 2 ข้อ')).toMatch(/ลูกค้าบอกว่า: ยาสมมติที่จำชื่อไม่ได้.*รับทราบพร้อมการรับเงิน/)
@@ -435,7 +438,7 @@ test('SAF-03/S11 an interaction says what the data say and what to do, and never
   const inBill = around({})
   const first = await open(checkCart(cartOf(inBill, [[5, 1], [6, 1]]), inBill))
   expect(under('รอคนอนุญาต')).toMatch(/ห้ามใช้ร่วมกันสินค้าสมมติ 5 1 ชิ้นสินค้าสมมติ 6 1 ชิ้นตัวยา: Demo Ingredient 5 กับ Demo Ingredient 6ผล: ผลสมมติวิธีจัดการ: วิธีจัดการสมมติข้อมูลนี้ใช้กับ: รูปแบบสมมติทางไปต่อ: เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล/)
-  expect(under('ตรวจไม่ได้')).toMatch(/ยังไม่ครบทุกคู่.*เอกสารบอกว่า: เรื่องสมมติ ก.*เรื่องสมมติ จทางไปต่อ/)
+  expect(covered()).toMatch(/ยังไม่ครบทุกคู่.*เอกสารบอกว่า: เรื่องสมมติ ก.*เรื่องสมมติ จ.*ถามเภสัชกรก่อนส่งยา/)
   await first.close()
   const taken = around({ isChecked: false })
   await open(checkCart(setAnswer(cartOf(taken, [[5, 1]]), taken, 'medicines', { is: 'yes', these: [{ ingredientId: 7 }] }).cart, taken))
@@ -502,9 +505,10 @@ test('POS-02/S137 POS-02/S138 a bill with a drug says first that no drug can be 
   const list = find('[aria-label=ผลตรวจก่อนรับเงิน]')
   const [first, folds] = [list.firstElementChild!.textContent, list.querySelectorAll('details')]
   expect(first).toMatch(/โปรแกรมยังไม่เปิดให้ขายยาและสมุนไพรDemo Drug A \(สมมติ\)ทางไปต่อ: เอาออกจากบิล/)
-  expect([folds.length, folds[0]!.open, text()!.includes('ปลอดภัย')]).toEqual([1, false, false])
+  // The other one says how much could be checked (SAF-04/S10).
+  expect([folds.length, folds[0]!.open, folds[1]!.textContent, text()!.includes('ปลอดภัย')]).toEqual([2, false, covered(), false])
   // Of the drug nothing is lost, and what is wrong with something else is not folded with it.
-  const all = itemsOf(result, { productName, staffName })
+  const all = itemsOf(withoutCoverage(result), { productName, staffName })
   const ofDrug = all.filter(({ finding }) => finding)
   expect(ofDrug.length).toBeGreaterThan(3)
   for (const { title, lines } of ofDrug) for (const words of [title, ...lines]) expect(folds[0]!.textContent).toContain(words)
