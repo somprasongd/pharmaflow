@@ -31,7 +31,11 @@ const saidIn = ({ said = [] }: Finding) => [...said.filter((words) => words !== 
 const together = (f: Finding) => `${f.outcome} ${f.by} ${f.lines.join()}`
 
 /** How much of the drugs could be checked. null: there is none, or nobody can read the bill. */
-export const coverageIn = ({ bill, facts, checked }: CheckedCart) => (checked.priced ? coverageOf(bill, facts) : null)
+export function coverageIn({ bill, facts, checked }: CheckedCart) {
+  const its = checked.priced ? coverageOf(bill, facts) : null
+  // Another gate may have found something of the bill, and nobody would know which of the two lines to believe.
+  return its && { ...its, isNoneFound: its.isNoneFound && checked.findings.every((f) => f.outcome === 'unknown' || isUnbuilt(f)) }
+}
 /** Without what the line about that says (gate-coverage.tsx), so that nothing is told twice (test/scenarios/SAF-04.md, S10). */
 export const withoutCoverage = (result: CheckedCart): CheckedCart => ({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => !isOfCoverage(f, result.bill)) } })
 

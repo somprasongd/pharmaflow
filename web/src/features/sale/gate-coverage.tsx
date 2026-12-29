@@ -13,12 +13,12 @@ const ofDrug: Record<Checked, string> = { all: 'ตรวจได้ครบ',
 const ofSubject: Record<Checked, string> = { all: 'ตรวจแล้ว', part: 'ตรวจได้บางส่วน', none: 'ยังไม่ได้ตรวจ' }
 
 const countOf = ({ drugs }: Coverage) => `${(Object.keys(ofDrug) as Checked[]).flatMap((is) => { const n = drugs.filter(({ checked }) => checked === is).length; return n ? [`${ofDrug[is]} ${n}`] : [] }).join(' · ')} จาก ${drugs.length} ยา`
-/** A narrow page cuts the end off, so that there is a warning stands before what is missing, and that there is none after it. */
+/** A narrow page cuts the end off, so a warning stands before what is missing. That there is none is only said when nothing of that is missing (S7). */
 export function coverageWords(its: Coverage) {
   const missing = (why: string) => new Set(its.subjects.flatMap(({ gaps }) => gaps.flatMap((g) => (g.why === why ? [g.topic] : [])))).size
   const [toAsk, unknown] = [missing('not_asked'), missing('unknown')]
-  const isNoneFound = !its.isWarned && its.drugs.some(({ checked }) => checked !== 'none')
-  return [countOf(its), ...(its.isWarned ? ['พบคำเตือน'] : []), ...(toAsk ? [`ควรถาม ${toAsk} เรื่อง`] : []), ...(unknown ? [`ไม่ทราบคำตอบ ${unknown} เรื่อง`] : []), ...(isNoneFound ? ['ไม่พบคำเตือนจากข้อมูลที่มี'] : [])].join(' · ')
+  const isNothing = its.subjects.filter(({ checked }) => checked === 'none').length
+  return [countOf(its), ...(its.isWarned ? ['พบคำเตือน'] : []), ...(isNothing ? [`ยังไม่ได้ตรวจ ${isNothing} เรื่อง`] : []), ...(toAsk ? [`ควรถาม ${toAsk} ข้อ`] : []), ...(unknown ? [`ไม่ทราบคำตอบ ${unknown} ข้อ`] : []), ...(its.isNoneFound ? ['ไม่พบคำเตือนจากข้อมูลที่มี'] : [])].join(' · ')
 }
 /** For who confirms the bill with a PIN. */
 export const lacksWords = (its: Coverage) => [countOf(its), ...its.subjects.flatMap(({ subject, checked }) => (checked === 'all' ? [] : [`${subjectNames[subject]}: ${ofSubject[checked]}`]))]
@@ -36,9 +36,12 @@ export function CoverageLine({ coverage, isPaying, onOpen }: { coverage: Coverag
 export function CoverageFold({ coverage, result: { bill }, isOpen, productName }: Pick<Names, 'productName'> & { coverage: Coverage; result: CheckedCart; isOpen: boolean }) {
   const { drugs, subjects, contents, ask } = coverage
   const namesOf = ({ lines }: Finding) => [...new Set(lines.map((i) => productName(bill.lines[i]!.productId)))].join(' · ')
-  const why = (f: Finding) => {
+  /** The others that nobody can compare for the same reasons: the gates say those together with the drugs. */
+  const others = [...new Set(contents.flatMap(({ lines }) => lines.map((i) => bill.lines[i]!.productId)))].filter((id) => !drugs.some(({ productId }) => productId === id))
+  const whyNot = (productId: number) => contents.filter(({ lines }) => lines.some((i) => bill.lines[i]!.productId === productId)).map(({ because }) => <p key={because}>{reasons[because]?.[0]} · {reasons[because]?.[1]}</p>)
+  const why = (f: Finding, n: number) => {
     const words = `${reasons[f.because]?.[0] ?? f.because}: ${namesOf(f)}`
-    return f.notCovered?.length ? <details key={f.because}><summary className={foldLook}>{notCoveredTitle(f.notCovered)}</summary><p>{words}</p>{f.notCovered.map((said) => <p key={said}>เอกสารบอกว่า: {said}</p>)}</details> : <p key={f.because}>{words}</p>
+    return f.notCovered?.length ? <details key={n}><summary className={foldLook}>{notCoveredTitle(f.notCovered)}</summary><p>{words}</p>{f.notCovered.map((said) => <p key={said}>เอกสารบอกว่า: {said}</p>)}</details> : <p key={n}>{words}</p>
   }
   return (
     <details open={isOpen}>
@@ -58,12 +61,12 @@ export function CoverageFold({ coverage, result: { bill }, isOpen, productName }
         <section className="flex flex-col gap-3">
           <h3 className="font-semibold">ตามยาในบิล</h3>
           {drugs.map(({ productId, checked, lacks, isConfirmed }) => {
-            const its = contents.filter(({ lines }) => lines.some((i) => bill.lines[i]!.productId === productId))
+            const its = whyNot(productId)
             return (
               <div key={productId}>
                 <p>{productName(productId)}: {ofDrug[checked]}</p>
                 <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-                  {its.map(({ because }) => <p key={because}>{reasons[because]?.[0]} · {reasons[because]?.[1]}</p>)}
+                  {its}
                   {!its.length && lacks.length > 0 && <p>ข้อมูลไม่ครบเรื่อง {lacks.map((subject) => subjectNames[subject]).join(' · ')}</p>}
                   {checked !== 'none' && !isConfirmed && <p>ตัวยาของสินค้านี้ยังไม่ตรวจ ให้ตรวจสอบก่อน</p>}
                 </div>
@@ -71,6 +74,10 @@ export function CoverageFold({ coverage, result: { bill }, isOpen, productName }
             )
           })}
         </section>
+        {others.length > 0 && <section className="flex flex-col gap-3">
+          <h3 className="font-semibold">สินค้าอื่นที่ตรวจไม่ได้หรือตรวจได้ไม่ครบ</h3>
+          {others.map((id) => <div key={id}><p>{productName(id)}</p><div className="flex flex-col gap-1 text-sm text-muted-foreground">{whyNot(id)}</div></div>)}
+        </section>}
         <p className="text-sm">เรื่องที่ตรวจได้ไม่ครบไม่กั้นการขาย ไม่แน่ใจให้ถามเภสัชกรก่อนส่งยา</p>
       </div>
     </details>

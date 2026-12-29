@@ -8,7 +8,7 @@ import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local
 import type { ShopInSet } from '@/local/sale-data'
 import { byLaw, cartOf, limitedGoods, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
-import { itemsOf, withoutCoverage } from './gate-items'
+import { itemsOf } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { limitWords, reasons, topics as names, wordsOf } from './gate-words'
 
@@ -497,8 +497,8 @@ test('POS-02/S98 one button says that a warning was seen, and what may be folded
   expect([!!button('รับทราบและรับเงิน 100.00'), !!button('ไปรับเงิน 100.00')]).toEqual([true, false])
 })
 
-test('POS-02/S137 POS-02/S138 a bill with a drug says first that no drug can be sold yet, and folds the rest of the drug, all of it', async () => {
-  const around = shopWith({ person: 1 })
+test.each([['with', {}, []], ['without', { drugs: null, codes: null }, ['no_drug_data']]])('POS-02/S137 POS-02/S138 a bill with a drug says first that no drug can be sold yet, and folds the rest of the drug, all of it, %s data of drugs', async (_, more, noData) => {
+  const around = shopWith({ person: 1, ...more })
   const plain = setPrice(cartOf(around, [[2, 3], [1, 1]]), around, 2, { price: 20_000 }).cart
   const result = checkCart(plain, around)
   await open(result)
@@ -508,9 +508,15 @@ test('POS-02/S137 POS-02/S138 a bill with a drug says first that no drug can be 
   // The other one says how much could be checked (SAF-04/S10).
   expect([folds.length, folds[0]!.open, folds[1]!.textContent, text()!.includes('ปลอดภัย')]).toEqual([2, false, covered(), false])
   // Of the drug nothing is lost, and what is wrong with something else is not folded with it.
-  const all = itemsOf(withoutCoverage(result), { productName, staffName })
-  const ofDrug = all.filter(({ finding }) => finding)
-  expect(ofDrug.length).toBeGreaterThan(3)
+  // Each thing that the gates say of it is in one of the two, and not in both.
+  const all = itemsOf(result, { productName, staffName }).filter(({ finding }) => finding)
+  const isCovered = ({ title }: (typeof all)[number]) => covered().includes(title)
+  const [told, ofDrug] = [all.filter(isCovered), all.filter((item) => !isCovered(item))]
+  expect([told.map(({ finding }) => finding!.because), ofDrug.length > 3]).toEqual([[...noData, 'history_incomplete'], true])
+  for (const { title, finding } of told) {
+    expect(folds[0]!.textContent).not.toContain(title)
+    for (const i of finding!.lines) expect(covered()).toContain(productName(plain.lines[i]!.productId))
+  }
   for (const { title, lines } of ofDrug) for (const words of [title, ...lines]) expect(folds[0]!.textContent).toContain(words)
   expect(folds[0]!.querySelector('summary')!.textContent).toContain(` ${ofDrug.reduce((n, { count }) => n + count, 0)} ข้อ: กั้น `)
   expect([folds[0]!.textContent.includes('แก้ราคาสูงกว่า'), under('กั้น 1 ข้อ')]).toEqual([false, expect.stringContaining('แก้ราคาสูงกว่าราคาปกติDemo Gauze')])

@@ -1,5 +1,5 @@
 import { isToSee, type Finding } from '@pharmaflow/rules'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Proof } from '@/local/approval'
 import { gatesOfDrugs, gatesWithReason, isIn, isReason, openOf, waiting, type Approver, type Changed, type Losses, type PinAnswer } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
@@ -117,7 +117,8 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   const others = result.checked.findings.filter((f) => !openOf(result).some((s) => JSON.stringify(s) === JSON.stringify(f)))
   const warnings = itemsOf({ ...result, checked: { ...result.checked, findings: others } }, names).reduce((n, { group, count }) => (group === 'warning' ? n + count : n), 0)
   const toKnow = waiting(confirms, ...gatesOfDrugs).length ? itemsOf({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => isToKnow(f) && !isIn(confirms, f)) }, changes: [], raised: [], wrongLots: [] }, names) : []
-  const coverage = waiting(confirms, ...gatesOfDrugs).length ? coverageIn(result) : null
+  const covered = useMemo(() => coverageIn(result), [result])
+  const coverage = waiting(confirms, ...gatesOfDrugs).length ? covered : null
   const name = names.staffName(staffId)
   const until = [
     ...(needsReason || (waiting(confirms, 4).length && staffId !== result.cart.sellerId) ? ['เพิ่มยา เพิ่มจำนวนยา หรือเปลี่ยนชื่อหรือคำตอบหลังจากนี้ ต้องยืนยันเรื่องยาใหม่'] : []),

@@ -177,7 +177,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
 
   const items = itemsOf(withoutCoverage(shown), { productName, staffName })
   const coverage = useMemo(() => coverageIn(shown), [shown])
-  const covered = !asked && coverage && <CoverageFold coverage={coverage} result={shown} isOpen={isForCoverage} productName={productName} />
+  const covered = !asked && coverage && <CoverageFold coverage={coverage} result={shown} isOpen={isForCoverage || !items.length} productName={productName} />
   // Nothing that is done about a drug sells it yet, so why comes first and the rest of it is folded, all of it (POS-02/S137, S138).
   const drugLines = drugLinesOf(shown)
   const drugs = [...new Set(drugLines.map((i) => productName(shown.cart.lines[i]!.productId)))]
