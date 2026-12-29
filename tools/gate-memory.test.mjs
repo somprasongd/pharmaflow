@@ -304,6 +304,73 @@ test('gate/S61 a result of another time zone is not used', (t) => {
   assert.notEqual(key(false), key(true), 'make verify')
 })
 
+// make verify in such a repository, with the real round in Thai time and no other real step.
+const verifies = `import { does } from './tools/gate-repo.mjs'
+  import { inThaiTime } from './tools/thai-time.mjs'
+  import { verify } from './tools/verify.mjs'
+  const { ok, receipt } = await verify(process.cwd(), { main: 'main', does: { ...does().does, inThaiTime } })
+  console.log(ok && receipt ? 'has a pass' : 'has no pass')`
+const inZone = (zone) => ({
+  go: (name) => `func ${name}(t *testing.T) { if tz, _ := syscall.Getenv("TZ"); tz != "${zone}" { t.Fatal("ran in " + tz) } }\n`,
+  web: `import { expect, test } from 'vitest'\ntest('a', () => { expect(new Date(0).getHours()).toBe(${zone === 'UTC' ? 0 : 7}) })\n`,
+  tool: `import assert from 'node:assert/strict'\nimport { test } from 'node:test'\ntest('a', () => assert.equal(process.env.TZ, '${zone}'))\n`,
+})
+const goHead = 'package a\n\nimport ("syscall"; "testing")\n\n'
+const goRound = 'การทดสอบ Go ที่เพิ่มหรือแก้ ในเวลาไทย'
+const onWindows = process.platform === 'win32' && 'Go does not read TZ there'
+
+test('gate/S62 the tests that a change adds or changes run in Thai time too, and no other', (t) => {
+  const r = zones(t, {})
+  const [thai, utc] = [inZone('Asia/Bangkok'), inZone('UTC')]
+  const other = process.platform === 'linux' ? 'windows' : 'linux'
+  r.write('internal/a/old_test.go', goHead + utc.go('TestOld'))
+  r.write('web/src/old.test.ts', utc.web)
+  r.write('tools/old.test.mjs', utc.tool)
+  r.git('switch', '--quiet', '--force-create', 'main')
+  r.commit('tests that pass only in UTC')
+  r.git('switch', '--quiet', '--force-create', 'work')
+  r.write('internal/a/a.go', 'package a\n')
+  const none = r.script(false, verifies)
+  assert.ok(/has a pass/.test(none.text) && !/ในเวลาไทย/.test(none.text), none.text)
+
+  r.write('internal/a/new_test.go', `${goHead}func TestMain(m *testing.M) { m.Run() }\n${thai.go('TestNew')}${thai.go('TestNewer')}`)
+  r.write('internal/a/help_test.go', 'package a\n\nfunc help() {}\n')
+  r.write(`internal/b/b_${other}_test.go`, goHead + utc.go('TestB'))
+  r.write('web/src/new.test.ts', thai.web)
+  r.write('tools/new.test.mjs', thai.tool)
+  const { text } = r.script(false, verifies)
+  assert.match(text, /has a pass/, text)
+  if (!onWindows) {
+    assert.ok(text.includes('รัน 2 ข้อใน internal/a/new_test.go\n'), text)
+    assert.ok(text.includes(`ไม่มีการทดสอบให้เครื่องนี้รันใน internal/a/help_test.go, internal/b/b_${other}_test.go\n`), text)
+  }
+  assert.match(text, /^ผ่าน +การทดสอบเว็บที่เพิ่มหรือแก้ ในเวลาไทย .*\n +รัน web\/src\/new\.test\.ts$/m)
+  assert.match(text, /^ผ่าน +tools\/new\.test\.mjs ในเวลาไทย /m)
+  assert.doesNotMatch(text, /old/)
+  const github = r.script(true, verifies)
+  assert.ok(/has a pass/.test(github.text) && !/ในเวลาไทย/.test(github.text), github.text)
+})
+
+test('gate/S63 a new test that passes only in UTC gives no pass, and the next run goes on from there', (t) => {
+  const r = zones(t, {})
+  const [thai, utc] = [inZone('Asia/Bangkok'), inZone('UTC')]
+  const files = { 'tools/a.test.mjs': 'tool', 'web/src/a.test.ts': 'web', ...(!onWindows && { 'internal/a/a_test.go': 'go' }) }
+  const write = (file, zone) => r.write(file, files[file] === 'go' ? goHead + zone.go('TestA') : zone[files[file]])
+  const step = { tool: 'tools/a.test.mjs ในเวลาไทย', web: 'การทดสอบเว็บที่เพิ่มหรือแก้ ในเวลาไทย', go: goRound }
+  for (const file of Object.keys(files)) write(file, thai)
+  for (const [file, kind] of Object.entries(files)) {
+    write(file, utc)
+    const bad = r.script(false, verifies)
+    assert.ok(bad.text.includes('has no pass') && bad.text.split('ผ่านใน UTC แต่ไม่ผ่านในเวลาไทย (TZ=Asia/Bangkok)').length === 2, bad.text)
+    assert.match(bad.text, new RegExp(`^ไม่ผ่าน ${step[kind].replaceAll('.', '\\.')} `, 'm'))
+    const again = r.script(false, verifies)
+    assert.match(again.text, new RegExp(`^ไม่ผ่าน ${step[kind].replaceAll('.', '\\.')} `, 'm'))
+    for (const name of [...Object.values(step).filter((s) => s !== step[kind] && (s !== goRound || !onWindows)), 'การทดสอบเว็บ', 'ช่องโหว่']) assert.ok(again.text.includes(`ผ่าน    ${name} (ผลเดิม)`), `${name}: ${again.text}`)
+    write(file, thai)
+    assert.match(r.script(false, verifies).text, /has a pass/)
+  }
+})
+
 test('gate/S26 a web test file in which every test was skipped did not pass', async (t) => {
   const r = vitestRepo(t, { 'web/src/a.ts': 'export const a = 1\n', 'web/src/b.ts': 'export const a = 1\n' })
   const skipped = /ข้ามทั้งไฟล์.*: web\/src\/a\.test\.ts$/m

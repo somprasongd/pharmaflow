@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { saysGenerated } from './claimed.mjs'
+import { enoughRoom } from './disk.mjs'
 import { parseDiff, weakened } from './guard.mjs'
 import { goPackages, impact, isGenerated, namedInGo, readGoImports, readGoPackages, readWebCases, readWebImports } from './impact.mjs'
 import { govulncheck } from './pinned.mjs'
@@ -13,6 +14,7 @@ import { publishable } from './publish.mjs'
 import { git, refuse, Refused, root as here, run, testDatabase } from './run.mjs'
 import { started } from './started.mjs'
 import { checks, memory, reads, seenByWeb, today, untouched } from './steps.mjs'
+import { inThaiTime } from './thai-time.mjs'
 import { isWebTest, unstable, webTests } from './web-tests.mjs'
 
 // The Git tree of the files as they are now, committed or not. The real index is left alone.
@@ -242,6 +244,8 @@ export function gatesFor(root, change, needs, remember, does = real) {
   const left = untouched(all, change.changed)
   const goTests = needs.go ?? []
   const texts = remember.files.filter((f) => isWebTest(f) && existsSync(join(root, f))).map((f) => withoutNotes(readFileSync(join(root, f), 'utf8')))
+  const goReads = (f) => reads.go(f) || needs.goNames?.(f)
+  const thai = does.inThaiTime(root, change, step, goReads)
   const webSees = change.changed.some((f) => seenByWeb(f) || texts.some((text) => text.includes(f)))
   return [
     [{ name: 'ของที่ห้ามเผยแพร่', run: () => does.publishable(root, change) }],
@@ -253,12 +257,13 @@ export function gatesFor(root, change, needs, remember, does = real) {
       left.length > 0 && { name: 'การทดสอบของเครื่องมือที่ไม่ได้รัน', run: () => `ไม่ได้รัน ${left.length} ไฟล์ เพราะงานนี้ไม่ได้แก้ไฟล์ที่การทดสอบเหล่านี้อ่าน: ${left.map((c) => c.name).join(', ')}` },
     ].filter(Boolean),
     [
-      goTests.length > 0 && step('การทดสอบ Go', (f) => reads.go(f) || needs.goNames?.(f), () => does.goTests(root, remember.key('name of the Go results', () => false), needs.go), needs.go),
+      goTests.length > 0 && step('การทดสอบ Go', goReads, () => does.goTests(root, remember.key('name of the Go results', () => false), needs.go), needs.go),
       // Again after a change in any file: a web test may read it.
       webSees && step('การทดสอบเว็บ', () => false, (parts) => does.webTests(root, remember, needs.web === 'all' ? undefined : change.base, parts), change.tree),
       (!goTests.length || !webSees) && { name: 'การทดสอบที่ไม่ได้รัน', run: () => `งานนี้ไม่ได้แก้สิ่งที่การทดสอบเหล่านี้เห็น: ${[!goTests.length && 'Go', !webSees && 'เว็บ'].filter(Boolean).join(' และ ')}` },
       !needs.docsOnly && step('ช่องโหว่', reads.libraries, () => does.vulnerabilities(root, change.base, change.changed), change.base),
     ].filter(Boolean),
+    thai.length > 0 && thai,
     needs.build && [{ ...step('make build', reads.build, () => does.build(root)), writes: dist }],
   ].filter(Boolean)
 }
@@ -267,6 +272,7 @@ const real = {
   sameAsRepo,
   checks,
   webTests,
+  inThaiTime,
   vulnerabilities,
   generate: (root) => run(root, process.execPath, ['tools/gen.mjs']),
   goTests: async (root, name, some) => {
@@ -295,6 +301,8 @@ async function judgedByMain(root, { base, changed }, diff, imports) {
 const higher = (a, b) => ['high', 'normal', 'low'].find((risk) => [a, b].includes(risk))
 
 export async function verify(root, { main, does, log = console.log } = {}) {
+  // The tests of the gate give does, and they start nothing that fills a disk.
+  if (!does && !enoughRoom(root, log)) return { ok: false }
   const change = changeSince(root, main)
   const remember = memory(root, change.tree)
   if (!change.changed.length) {
