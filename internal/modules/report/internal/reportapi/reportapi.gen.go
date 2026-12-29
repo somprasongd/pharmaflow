@@ -6,6 +6,7 @@ package reportapi
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -19,6 +20,21 @@ type FieldProblem struct {
 	Message string `json:"message"`
 }
 
+// PendingItem defines model for PendingItem.
+type PendingItem struct {
+	// Detail In Thai, such as who began it
+	Detail string `json:"detail"`
+
+	// OpenAt As of PendingWork
+	OpenAt string `json:"openAt"`
+
+	// Since Null: not known
+	Since *time.Time `json:"since"`
+
+	// Title What it is about
+	Title string `json:"title"`
+}
+
 // PendingWork defines model for PendingWork.
 type PendingWork struct {
 	// Count Null: it could not be read. Show that it is not known, never 0 or nothing
@@ -26,6 +42,9 @@ type PendingWork struct {
 
 	// IsUrgent Something cannot go on until it is done, such as a sale
 	IsUrgent bool `json:"isUrgent"`
+
+	// Items The first 20 of them, those that wait longest first. Not there: this kind is only counted
+	Items *[]PendingItem `json:"items,omitempty"`
 
 	// Kind Such as product.waiting. A later version has more
 	Kind string `json:"kind"`

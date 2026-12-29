@@ -13,11 +13,11 @@ import { Empty } from '@/ui/empty'
 import { CheckboxField, DateField, SelectField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
-import { called, satang } from '@/ui/said'
+import { satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { ShiftDetails } from './shift-details'
-import { atClose, count, differenceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, removedWords, searchOf, type Filters } from './shift-words'
+import { atClose, count, differenceOf, deviceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, removedWords, searchOf, stateOf, type Filters } from './shift-words'
 
 /**
  * search: the filters and the open shift as they stand in the address. inPlace: going back does not find what is shown now. seesExpected: only so that
@@ -25,7 +25,6 @@ import { atClose, count, differenceOf, filtersIn, keptWords, looksOf, openerOf, 
  */
 type ShiftsPageProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; seesExpected: boolean; mayManage: boolean }
 type Names = Record<string, string>
-const nameOf = (name: string) => called(name) || `${UNKNOWN}ชื่อเครื่อง`
 
 /** The shifts of every device of this shop, the newest first (test/scenarios/PAY-03.md, from S100 on). */
 export function ShiftsPage({ title, search, onSearch, seesExpected, mayManage }: ShiftsPageProps) {
@@ -63,7 +62,7 @@ export function ShiftsPage({ title, search, onSearch, seesExpected, mayManage }:
     if (isFromList) history.back()
     else onSearch(searchOf({ ...filters, shift: '' }), true)
   }
-  const names: Names = { ...seen, ...Object.fromEntries(((mayManage && devices.data) || []).map(({ id, name, code }) => [id, `${name} (${code})`])) }
+  const names: Names = { ...seen, ...Object.fromEntries(((mayManage && devices.data) || []).map(({ id, name, code }) => [id, deviceOf({ deviceName: name, deviceCode: code })])) }
   // A choice from the address stays to be seen while its name is not known: the list is of that one.
   if (asked.deviceId) names[asked.deviceId] ??= `${UNKNOWN}ชื่อ (เลข ${asked.deviceId})`
   return (
@@ -75,6 +74,7 @@ export function ShiftsPage({ title, search, onSearch, seesExpected, mayManage }:
           {day('to', 'ถึงวันที่')}
           <SelectField label="เครื่อง" hint={!mayManage ? 'มีเฉพาะเครื่องในรายการที่โหลดแล้ว' : devices.error ? 'โหลดรายชื่อไม่ได้ มีเฉพาะเครื่องในรายการที่โหลดแล้ว' : undefined} options={[['', 'ทุกเครื่อง'], ...Object.entries(names)]} value={asked.deviceId} onChange={(deviceId) => filter({ deviceId })} />
         </div>
+        {devices.error && <div><Button variant="outline" busy={devices.isFetching} onClick={() => void devices.refetch()}>โหลดรายชื่อเครื่องใหม่</Button></div>}
         <CheckboxField label="เฉพาะที่ยังไม่ปิด" checked={!!asked.closed} onChange={(on) => filter({ closed: on ? 'false' : '' })} />
         <ShiftList asked={asked} rights={rights} onSeen={setSeen} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
       </div>
@@ -103,7 +103,7 @@ function ShiftList({ asked: typed, rights, onSeen, onWrong, onNoRight, onOpen }:
   useEffect(() => { if (code === 'forbidden') onNoRight() }, [code, onNoRight])
   useEffect(() => { onWrong(Object.fromEntries((fields ?? []).map(({ field, message }) => [field, message]))) }, [fields, onWrong])
   useEffect(() => {
-    const more = data?.pages.flatMap(({ shifts, kept }) => [...shifts, ...kept]).map(({ deviceId, deviceName }) => [deviceId, nameOf(deviceName)])
+    const more = data?.pages.flatMap(({ shifts, kept }) => [...shifts, ...kept]).map((each) => [each.deviceId, deviceOf(each)])
     if (more) onSeen((before) => ({ ...before, ...Object.fromEntries(more) }))
   }, [data, onSeen])
   if (code === 'forbidden') return null
@@ -138,7 +138,7 @@ function Elsewhere({ kept, outside }: { kept: ShiftPage['kept']; outside: ShiftP
     <>
       {kept.length > 0 && (
         <Notice kind="warn" title="มีรายการที่เครื่องส่งมาแล้วแต่ไม่อยู่ในรอบใด ต้องให้คนดู">
-          <ul className="list-disc pl-5 wrap-anywhere">{kept.map(({ deviceId, deviceName, why, count: n, lastAt }) => <li key={`${deviceId} ${why}`}>{nameOf(deviceName)}: {keptWords(why)} {count(n)} รายการ ล่าสุดมาถึง {formatDateTime(lastAt)}</li>)}</ul>
+          <ul className="list-disc pl-5 wrap-anywhere">{kept.map(({ why, count: n, lastAt, ...device }) => <li key={`${device.deviceId} ${why}`}>{deviceOf(device)}: {keptWords(why)} {count(n)} รายการ ล่าสุดมาถึง {formatDateTime(lastAt)}</li>)}</ul>
           <p>นับจากทุกวัน ไม่ใช่เฉพาะช่วงที่กำลังดู · ดูที่เครื่องนั้นและแจ้งคนที่ดูแลระบบ หน้านี้ยังกดปิดรายการเหล่านี้ไม่ได้</p>
         </Notice>
       )}
@@ -160,11 +160,11 @@ const Under = ({ children }: { children: ReactNode }) => <span className={`block
 const column = columnsOf<Shift>()
 const number = { number: true }
 const shown = [
-  column.display({ id: 'opened', header: 'เครื่องและเวลาเปิด', cell: ({ row: { original: { deviceName, openedAt, beganAt } } }) => <span className="wrap-anywhere">{nameOf(deviceName)} · {openedAt === null ? `${UNKNOWN}เวลาเปิด รายการแรก ${formatDateTime(beganAt)}` : formatDateTime(openedAt)}</span> }),
+  column.display({ id: 'opened', header: 'เครื่องและเวลาเปิด', cell: ({ row: { original: { openedAt, beganAt, ...device } } }) => <span className="wrap-anywhere">{deviceOf(device)} · {openedAt === null ? `${UNKNOWN}เวลาเปิด รายการแรก ${formatDateTime(beganAt)}` : formatDateTime(openedAt)}</span> }),
   column.display({ id: 'opener', header: 'คนเปิด', cell: ({ row: { original } }) => <span className={`${lines} md:min-w-32`}><span>{openerOf(original)}</span>{openNote(original) && <span className={small}>{openNote(original)}</span>}</span> }),
   column.display({ id: 'state', header: 'สถานะ', cell: ({ row: { original } }) => (
     <span className={`${lines} md:min-w-36`}>
-      {original.isClosed ? <><span>ปิดแล้ว {formatDateTime(original.closedAt)}</span><span>{personOf(original.closedById, original.closedByName)}</span></> : <span>เปิดอยู่</span>}
+      {original.isClosed ? <><span>ปิดแล้ว {formatDateTime(original.closedAt)}</span><span>{personOf(original.closedById, original.closedByName)}</span></> : <span>{stateOf(original)}</span>}
       {original.cash?.floatSatang === null && <StatusBadge kind="unknown">ยังไม่รู้เงินเริ่มต้น</StatusBadge>}
       {!!original.cash?.unsure.length && <StatusBadge kind="unknown">ยอดยังไม่แน่</StatusBadge>}
       {looksOf(original).length > 0 && <StatusBadge kind="warn">มีเรื่องให้ดู</StatusBadge>}

@@ -257,3 +257,23 @@ test('SYS-07/S19 while it is asked again after no answer the bar still says that
   await settle()
   expect(mark()).toBe('งานค้าง3 เรื่อง')
 })
+
+const shift = (id: number, since: string | null) => ({ title: `หน้าร้านสมมติ (${id})`, detail: 'คนเปิด: สมมติ สอง', since, openAt: `/sale/shifts?shift=${id}` })
+
+test('PAY-03/S118 PAY-03/S120 each shift that was left open is a link to it, with who and since when', async () => {
+  const all = of('shift.not_closed', { count: 25, openAt: '/sale/shifts?closed=false', items: [shift(7, '2026-01-02T02:00:00Z'), shift(8, null)] })
+  person = { ...me(1, 'สมมติ หนึ่ง'), rights: ['sell'] } as Me
+  work = [all]
+  await open()
+  const rows = [...document.querySelectorAll('main li li')].map((each) => [each.querySelector('a')?.getAttribute('href'), each.textContent])
+  expect(rows).toEqual([
+    ['/sale/shifts?shift=7', 'หน้าร้านสมมติ (7)คนเปิด: สมมติ สอง · ตั้งแต่ 2 ม.ค. 2569 09:00'],
+    ['/sale/shifts?shift=8', 'หน้าร้านสมมติ (8)คนเปิด: สมมติ สอง · ตั้งแต่ ไม่ทราบ'],
+    [undefined, 'แสดง 2 รายการที่ค้างนานที่สุด จากทั้งหมด 25'],
+  ])
+  await follow(task('(7)'))
+  expect([address(), asked.includes('/api/shifts/7')]).toEqual(['/sale/shifts?shift=7', true])
+  work = [{ ...all, count: 2 }]
+  await back()
+  expect(main()).not.toContain('จากทั้งหมด')
+})

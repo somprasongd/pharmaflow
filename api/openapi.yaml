@@ -2585,23 +2585,26 @@ components:
         cashSatang: { type: integer, format: int64, description: Of the others }
     ShiftKept:
       type: object
-      required: [deviceId, deviceName, why, count, lastAt]
+      required: [deviceId, deviceName, deviceCode, why, count, lastAt]
       properties:
         deviceId: { type: integer, format: int64 }
         deviceName: { type: string }
+        deviceCode: { type: string }
         why: { type: string, description: "unreadable, or other_content: its eventId or seq was used for something else" }
         count: { type: integer, format: int64 }
         lastAt: { type: string, format: date-time }
     Shift:
       type: object
-      description: "Null is not known. Times are by the clock of the device, apart from beganAt"
-      required: [id, deviceId, deviceName, beganAt, isClosed, openedAt, openedById, openedByName, isByProgram, floatSatang, closedAt, closedById, closedByName, countedSatang, removedSatang, checks]
+      description: "Null is not known. Times are by the clock of the device"
+      required: [id, deviceId, deviceName, deviceCode, beganAt, isClosed, isPassed, openedAt, openedById, openedByName, isByProgram, floatSatang, closedAt, closedById, closedByName, countedSatang, removedSatang, checks]
       properties:
         id: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
         deviceName: { type: string }
-        beganAt: { type: string, format: date-time, description: "What the order and the dates go by: openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it, or when that came if its clock cannot be right" }
+        deviceCode: { type: string, description: "Two devices may have one name when one of them was revoked, but never one code" }
+        beganAt: { type: [string, "null"], format: date-time, description: "openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it. The order and the dates go by it. Null: its clock cannot be right, and they go by when it came" }
         isClosed: { type: boolean }
+        isPassed: { type: boolean, description: "No closing came and nobody can close it any more: the device opened another one after it, or was revoked. It may have been closed there" }
         openedAt: { type: [string, "null"], format: date-time }
         openedById: { type: [integer, "null"], format: int64 }
         openedByName: { type: [string, "null"] }
@@ -2645,7 +2648,7 @@ components:
           type: string
           enum: [missing, unread, clash, series_not_given, cash_unknown, by_time, not_opened, opened_again, closed_again, overlap, before_open, after_close, order_unknown]
           description: >-
-            missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else too, from whatever device, and bills whose payments are not what they come to, or were rounded as no shop can. clash: numbers that the
+            missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the
             device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock
             puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
         count: { type: integer, format: int64 }
@@ -3590,6 +3593,15 @@ components:
         isUrgent: { type: boolean, description: "Something cannot go on until it is done, such as a sale" }
         count: { type: [integer, "null"], format: int64, description: "Null: it could not be read. Show that it is not known, never 0 or nothing" }
         openAt: { type: string, description: "The page of the web app where it is done, with the filters of GET /api/products when it is the list of products. That list may show more than what is counted" }
+        items: { type: array, items: { $ref: "#/components/schemas/PendingItem" }, description: "The first 20 of them, those that wait longest first. Not there: this kind is only counted" }
+    PendingItem:
+      type: object
+      required: [title, detail, since, openAt]
+      properties:
+        title: { type: string, description: What it is about }
+        detail: { type: string, description: "In Thai, such as who began it" }
+        since: { type: [string, "null"], format: date-time, description: "Null: not known" }
+        openAt: { type: string, description: As of PendingWork }
     ProductVersion:
       type: object
       required: [version]

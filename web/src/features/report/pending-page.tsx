@@ -4,9 +4,11 @@ import { useEffect, useId, useRef, type MouseEvent } from 'react'
 import type { PendingWork, Problem } from '@/api/api.gen.schemas'
 import { getListPendingQueryKey, listPending } from '@/api/report'
 import { Button } from '@/ui/button'
+import { formatDateTime } from '@/ui/dates'
 import { Empty } from '@/ui/empty'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
+import { called } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 
@@ -47,7 +49,7 @@ export function PendingPage({ title, pending: { data, error, isFetching, refetch
   const keepFocus = useFocusKept(place)
   return (
     <Page title={title}>
-      <p className="text-md text-muted-foreground">กดแล้วไปที่จุดแก้ แก้เสร็จรายการหายเอง · หน้าที่เปิดอาจแสดงมากกว่าจำนวนที่นับ เพราะมีรายการอื่นรวมอยู่ด้วย</p>
+      <p className="text-md text-muted-foreground">กดแล้วไปที่จุดแก้ แก้เสร็จรายการหายเอง เว้นเรื่องที่บอกว่ายังเอาออกไม่ได้ · หน้าที่เปิดอาจแสดงมากกว่าจำนวนที่นับ เพราะมีรายการอื่นรวมอยู่ด้วย</p>
       <p role="status" className="text-sm text-muted-foreground empty:absolute">{isFetching ? (data ? 'กำลังนับใหม่…' : 'กำลังโหลด…') : data && !error && `${data.length} เรื่อง`}</p>
       <div ref={place} tabIndex={-1} className="flex max-w-4xl flex-col gap-4 rounded-lg">
         {error && (
@@ -75,8 +77,23 @@ function Group({ title, work, linkTo, onFocus }: { title: string; work: PendingW
   return (
     <section aria-labelledby={id} className="overflow-hidden rounded-lg border border-border bg-card text-card-foreground">
       <h2 id={id} className="border-b border-border px-4 py-3 text-lg font-semibold">{title}</h2>
-      <ul className="divide-y divide-border">{work.map((one) => <li key={one.kind}><Row work={one} link={linkTo(one.openAt)} onFocus={onFocus} /></li>)}</ul>
+      <ul className="divide-y divide-border">{work.map((one) => <li key={one.kind}><Row work={one} link={linkTo(one.openAt)} onFocus={onFocus} />{!!one.items?.length && <Items work={one} linkTo={linkTo} onFocus={onFocus} />}</li>)}</ul>
     </section>
+  )
+}
+
+/** Those of a kind that is told one by one. A name in them is what somebody typed. */
+function Items({ work: { items = [], count }, linkTo, onFocus }: { work: PendingWork; linkTo: LinkTo; onFocus: () => void }) {
+  return (
+    <ul className="flex flex-col pb-2 pl-8">
+      {items.map(({ title, detail, since, openAt }) => {
+        const link = linkTo(openAt)
+        const said = <><span className="font-semibold">{called(title)}</span><span className="block text-sm text-muted-foreground">{called(detail)} · ตั้งแต่ {formatDateTime(since)}</span></>
+        const its = 'block min-h-control-sm px-4 py-1.5 wrap-anywhere'
+        return <li key={openAt}>{link ? <a {...link} onFocus={onFocus} className={`${its} -outline-offset-2 hover:bg-accent`}>{said}</a> : <div className={its}>{said}</div>}</li>
+      })}
+      {count !== null && count > items.length && <li className="px-4 py-1.5 text-sm text-muted-foreground">แสดง {items.length} รายการที่ค้างนานที่สุด จากทั้งหมด {count.toLocaleString('en-US')}</li>}
+    </ul>
   )
 }
 
