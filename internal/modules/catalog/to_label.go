@@ -3,13 +3,14 @@ package catalog
 import (
 	"context"
 
-	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
 // ToLabel is what decides which label is for a product.
 type ToLabel struct {
+	ID          int64
 	Kind        *string // nil: nobody said it
 	IsKit       bool
 	Form, Route *string
@@ -20,23 +21,50 @@ type ToLabel struct {
 
 // WhatToLabel reads a product of the group. One that is not there is refused as in its details.
 func (s *Service) WhatToLabel(ctx context.Context, r db.Reader, id int64) (ToLabel, error) {
-	p, err := s.read(ctx, r, r.Actor().Shop, id)
+	all, err := s.ListToLabel(ctx, r, &id)
 	if err != nil {
 		return ToLabel{}, err
+	} else if len(all) == 0 {
+		return ToLabel{}, errNoProduct
 	}
-	d := p.details
-	its := ToLabel{Kind: d.Kind, IsKit: d.IsKit, Form: d.DosageForm, Route: d.Route, HasNone: d.IngredientsKnown == catalogapi.IngredientsNone}
-	if d.IngredientsKnown == catalogapi.IngredientsComplete {
-		for _, i := range d.Ingredients {
-			its.Ingredients = append(its.Ingredients, drugref.ItemIngredient{Code: orNone(i.Code), Strength: orNone(i.Strength), StrengthUnit: i.StrengthUnit, PerAmount: orNone(i.PerAmount), PerUnit: i.PerUnit})
-		}
-	}
-	return its, nil
+	return all[0], nil
 }
 
-func orNone(known *string) string {
-	if known == nil {
-		return ""
+// ListToLabel reads one product of the group, or nil: every one that this shop sells and has not suspended. It asks the database as often for one as for thousands.
+func (s *Service) ListToLabel(ctx context.Context, r db.Reader, one *int64) ([]ToLabel, error) {
+	q := catalogdb.New(r)
+	rows, err := q.ListToLabel(ctx, catalogdb.ListToLabelParams{Shop: r.Actor().Shop, Product: one})
+	if err != nil {
+		return nil, err
 	}
-	return *known
+	all, at, whole := make([]ToLabel, 0, len(rows)), map[int64]int{}, []int64{}
+	for n, p := range rows {
+		all = append(all, ToLabel{ID: p.ID, Kind: p.Kind, IsKit: p.IsKit, Form: p.DosageForm, Route: p.Route, HasNone: p.HasIngredient != nil && !*p.HasIngredient})
+		if at[p.ID] = n; p.HasIngredient != nil && *p.HasIngredient && p.IngredientsComplete {
+			whole = append(whole, p.ID)
+		}
+	}
+	items, err := q.ListIngredients(ctx, whole)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, i := range items {
+		if i.IngredientID != nil {
+			ids = append(ids, *i.IngredientID)
+		}
+	}
+	found, err := s.drugs.FindIngredients(ctx, r, ids, nil)
+	codes := map[int64]string{}
+	for _, f := range found {
+		codes[f.ID] = f.Code
+	}
+	for _, i := range items {
+		its, one := &all[at[i.ProductID]], drugref.ItemIngredient{Strength: i.Strength, StrengthUnit: i.StrengthUnit, PerAmount: i.PerAmount, PerUnit: i.PerUnit}
+		if i.IngredientID != nil {
+			one.Code = codes[*i.IngredientID]
+		}
+		its.Ingredients = append(its.Ingredients, one)
+	}
+	return all, err
 }
