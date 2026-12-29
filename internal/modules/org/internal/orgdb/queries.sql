@@ -309,11 +309,13 @@ select exists (select from org.pharmacist_post p where p.shop_id = org.shop() an
 
 -- name: DutiesAt :many
 -- The last that each device said of each person until then: the last number of each series, and of those the last by the clock.
-with last as (select distinct on (e.device_id, e.staff_id, coalesce(e.series, '')) e.* from org.device_event e
-  where e.shop_id = org.shop() and e.kind in ('duty', 'off_duty') and e.happened_at <= sqlc.arg(at) order by e.device_id, e.staff_id, coalesce(e.series, ''), e.device_seq desc)
+-- In the series of what is asked about its number decides what was before it, whatever the clock said, and what that series has goes before the others.
+with last as (select distinct on (e.device_id, e.staff_id, coalesce(e.series, '')) e.*, e.device_id = sqlc.arg(device) and coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and sqlc.arg(seq)::bigint > 0 as is_same
+  from org.device_event e where e.shop_id = org.shop() and e.kind in ('duty', 'off_duty')
+  and case when e.device_id = sqlc.arg(device) and coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and sqlc.arg(seq)::bigint > 0 then e.device_seq < sqlc.arg(seq) else e.happened_at <= sqlc.arg(at) end order by e.device_id, e.staff_id, coalesce(e.series, ''), e.device_seq desc)
 select distinct on (l.device_id, l.staff_id) l.device_id, l.staff_id::bigint as staff, l.kind, coalesce(l.series, '')::text as series, l.device_seq, l.happened_at, coalesce(l.result, '')::text as result, l.in_pause,
   coalesce(l.duty_why, '')::text as why, coalesce(d.revoked_at <= sqlc.arg(at), false)::boolean as is_revoked
-from last l join org.device d on d.shop_id = l.shop_id and d.id = l.device_id order by l.device_id, l.staff_id, l.happened_at desc, l.device_seq desc, l.id desc;
+from last l join org.device d on d.shop_id = l.shop_id and d.id = l.device_id order by l.device_id, l.staff_id, l.is_same desc, l.happened_at desc, l.device_seq desc, l.id desc;
 
 -- name: UnlockToTell :one
 -- The unlock with the server that an event of this person tells of: the nearest one of which no event told yet. After LockDeviceEvents.

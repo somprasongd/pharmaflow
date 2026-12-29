@@ -83,6 +83,10 @@ func TestDutyOfADevice(t *testing.T) {
 			t.Errorf("SYS-04/S56 SYS-04/S57 it holds %s, %s wrong", got, wrongOf(t, owner, pharm))
 		}
 	}
+	// One entry of a PIN that also approves a bill is two events, and each of them counts.
+	if got := sends(t, s, till, approved(t, key, till.Device, boss, 17, wrongPIN, made), one(boss, 18, 0, wrongPIN)); got != "enter_pin enter_pin" || wrongOf(t, owner, boss) != "2" {
+		t.Errorf("SYS-04/S56 to approve and to go on duty: %s, %s wrong", got, wrongOf(t, owner, boss))
+	}
 	asUnlock := strings.Replace(unlocked(t, key, till.Device, pharm, 13, goodPIN), `"unlock"`, `"duty"`, 1)
 	noPIN, nobody := strings.Replace(offDuty(pharm, 14, now), "off_duty", "duty", 1), strings.Replace(offDuty(pharm, 15, now), `,"staffId":2`, "", 1)
 	if got := sends(t, s, till, asUnlock, noPIN, nobody, strings.Replace(one(pharm, 16, 0, goodPIN), `"duty"`, `"off_duty"`, 1)); got != "enter_pin kept kept kept" {
@@ -135,11 +139,13 @@ func TestWhoIsOnDuty(t *testing.T) {
 			device, series, seq, kind, ago, staff, n, result, inPause, waits, why))
 	}
 	missing := map[string]bool{} // device and series
+	var bill Use                 // what is asked about, but for its time
 	who := func(shop db.Actor, ago float64, people ...int64) string {
 		t.Helper()
+		bill.At = time.Now().Add(-time.Duration(ago * float64(time.Minute)))
 		out, text := Duties{}, []string{}
 		if err := dbtest.Read(t, s.db, shop, func(ctx context.Context, r db.Reader) (err error) {
-			out, err = DutiesAt(ctx, r, time.Now().Add(-time.Duration(ago*float64(time.Minute))), func(device int64, series string, after int64) (bool, error) {
+			out, err = DutiesAt(ctx, r, bill, func(device int64, series string, after int64) (bool, error) {
 				return !missing[fmt.Sprint(device, series, after)], nil
 			})
 			return err
@@ -194,6 +200,19 @@ func TestWhoIsOnDuty(t *testing.T) {
 	is("SYS-04/S58 the number goes before the clock", who(at[1], 0, pharm), "b2off 2=off")
 	says(b, pharm, 1, "C", "duty", 5, "right")
 	is("SYS-04/S58 a newer series", who(at[1], 0, pharm), "b2on 2=on")
+	forget()
+	says(b, pharm, 5, "A", "duty", 20, "right")
+	says(b, pharm, 6, "A", "off_duty", -60, "") // the clock was ahead, and somebody set it right
+	says(b, second, 3, "A", "off_duty", 30, "")
+	says(b, second, 4, "A", "duty", -60, "right")
+	says(b, second, 9, "A", "off_duty", 15, "")
+	says(b, second, 1, "C", "duty", 5, "right") // of another series: by the clock, after what this one has
+	says(a, pharm, 9, "A", "off_duty", 5, "")   // of another device
+	bill = Use{Device: b, Series: new("A"), Seq: 7}
+	is("SYS-04/S58 the number of the bill goes before the clock", who(at[1], 0, pharm, second), "a2off b2off b9on 2=off 9=on")
+	bill.Seq = 6
+	is("SYS-04/S58 a bill before they left", who(at[1], 0, pharm), "a2off b2on b9on 2=on")
+	bill = Use{}
 	for how, want := range map[string]string{"right": "on", "wrong": "off", "old": "off", "unknown": "?", "waiting!": "?", "right!": "?", "wrong!": "off", "right not_in_charge": "off", "right no_right": "off", "unknown not_here": "?", "right unknown": "?"} {
 		forget()
 		says(b, pharm, 1, "A", "duty", 20, how)

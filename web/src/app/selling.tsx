@@ -92,7 +92,7 @@ function useDuty(pins: Pins, day: Day | undefined): Pick<Duty, 'posts' | 'on' | 
   const goOff = useCallback(async (staffId: number) => {
     const failed = await pins.goOffDuty(staffId, day?.clock.now().at ?? Date.now())
     look()
-    return failed && whyNoPin(failed)
+    return failed && (failed.is === 'cannot' ? `เครื่องนี้เก็บการออกเวรไม่ได้ · ${whyNot(failed)[1]}` : failed.is === 'no_series' ? `เครื่องนี้ยังไม่มีชุดเลขบิล จึงเก็บการออกเวรไม่ได้ · ${online}` : whyNoPin(failed))
   }, [pins, look, day])
   const { posts, on } = kept
   return { posts, on: useMemo(() => (fresh.length ? [...(on ?? []), ...fresh.filter(({ staffId }) => !on?.some((o) => o.staffId === staffId))] : on), [on, fresh]), goOn, goOff }

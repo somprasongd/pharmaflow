@@ -81,10 +81,14 @@ func (all Duties) Of(staff int64) DutyState {
 	return is
 }
 
-// DutiesAt gives who was on duty in the shop of the transaction at a time, on which device, whatever order the events came in. hasAll: whether the server has all that a
+// DutiesAt gives who was on duty in the shop of the transaction at u.At, on which device, whatever order the events came in. In the series of u its number goes before
+// the clock. Without a Seq all goes by the clock. The Staff and the Slack of u do not matter. hasAll: whether the server has all that a
 // device numbered in this series after this number and until then. Only who knows the bills too can tell, and a number of which nothing came may be of somebody who left.
-func DutiesAt(ctx context.Context, r db.Reader, at time.Time, hasAll func(device int64, series string, after int64) (bool, error)) (Duties, error) {
-	rows, err := orgdb.New(r).DutiesAt(ctx, pgtype.Timestamptz{Time: at, Valid: true})
+//
+// Not yet good enough to decide about a bill. First these have to be settled (issue 485): what hasAll counts as here, also of other series and of what nobody could
+// read, a device that told nothing of a person, a duty that ended without anybody saying so, how far the clock of a device may be off, and that a post counts at the time of the sale.
+func DutiesAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64, series string, after int64) (bool, error)) (Duties, error) {
+	rows, err := orgdb.New(r).DutiesAt(ctx, orgdb.DutiesAtParams{Device: u.Device, Series: u.Series, Seq: u.Seq, At: pgtype.Timestamptz{Time: u.At, Valid: true}})
 	if err != nil {
 		return nil, err
 	}

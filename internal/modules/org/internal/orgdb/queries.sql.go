@@ -664,12 +664,20 @@ func (q *Queries) DropRoles(ctx context.Context, arg DropRolesParams) error {
 }
 
 const dutiesAt = `-- name: DutiesAt :many
-with last as (select distinct on (e.device_id, e.staff_id, coalesce(e.series, '')) e.shop_id, e.id, e.device_id, e.event_id, e.series, e.device_seq, e.kind, e.happened_at, e.staff_id, e.content, e.result, e.in_pause, e.pin_key_id, e.sealed_pin, e.checked_at, e.created_at, e.approved_hash, e.staff_unlock_id, e.duty_why from org.device_event e
-  where e.shop_id = org.shop() and e.kind in ('duty', 'off_duty') and e.happened_at <= $1 order by e.device_id, e.staff_id, coalesce(e.series, ''), e.device_seq desc)
+with last as (select distinct on (e.device_id, e.staff_id, coalesce(e.series, '')) e.shop_id, e.id, e.device_id, e.event_id, e.series, e.device_seq, e.kind, e.happened_at, e.staff_id, e.content, e.result, e.in_pause, e.pin_key_id, e.sealed_pin, e.checked_at, e.created_at, e.approved_hash, e.staff_unlock_id, e.duty_why, e.device_id = $1 and coalesce(e.series, '') = coalesce($2::text, '') and $3::bigint > 0 as is_same
+  from org.device_event e where e.shop_id = org.shop() and e.kind in ('duty', 'off_duty')
+  and case when e.device_id = $1 and coalesce(e.series, '') = coalesce($2::text, '') and $3::bigint > 0 then e.device_seq < $3 else e.happened_at <= $4 end order by e.device_id, e.staff_id, coalesce(e.series, ''), e.device_seq desc)
 select distinct on (l.device_id, l.staff_id) l.device_id, l.staff_id::bigint as staff, l.kind, coalesce(l.series, '')::text as series, l.device_seq, l.happened_at, coalesce(l.result, '')::text as result, l.in_pause,
-  coalesce(l.duty_why, '')::text as why, coalesce(d.revoked_at <= $1, false)::boolean as is_revoked
-from last l join org.device d on d.shop_id = l.shop_id and d.id = l.device_id order by l.device_id, l.staff_id, l.happened_at desc, l.device_seq desc, l.id desc
+  coalesce(l.duty_why, '')::text as why, coalesce(d.revoked_at <= $4, false)::boolean as is_revoked
+from last l join org.device d on d.shop_id = l.shop_id and d.id = l.device_id order by l.device_id, l.staff_id, l.is_same desc, l.happened_at desc, l.device_seq desc, l.id desc
 `
+
+type DutiesAtParams struct {
+	Device int64
+	Series *string
+	Seq    int64
+	At     pgtype.Timestamptz
+}
 
 type DutiesAtRow struct {
 	DeviceID   int64
@@ -685,8 +693,14 @@ type DutiesAtRow struct {
 }
 
 // The last that each device said of each person until then: the last number of each series, and of those the last by the clock.
-func (q *Queries) DutiesAt(ctx context.Context, at pgtype.Timestamptz) ([]DutiesAtRow, error) {
-	rows, err := q.db.Query(ctx, dutiesAt, at)
+// In the series of what is asked about its number decides what was before it, whatever the clock said, and what that series has goes before the others.
+func (q *Queries) DutiesAt(ctx context.Context, arg DutiesAtParams) ([]DutiesAtRow, error) {
+	rows, err := q.db.Query(ctx, dutiesAt,
+		arg.Device,
+		arg.Series,
+		arg.Seq,
+		arg.At,
+	)
 	if err != nil {
 		return nil, err
 	}
