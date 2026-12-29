@@ -64,28 +64,28 @@ test('SYS-04/S35 SYS-04/S33 what goes wrong after the PIN, or when they leave, i
 })
 
 /** The page to sell on, with a list of who is on duty that somebody else keeps, as the program does. */
-test('SYS-04/S37 SYS-04/S34 when the pharmacist leaves, what they confirmed of drugs is gone, also when they come back, and the goods stay', async () => {
+test.each([['nobody', [], [true, true]], ['another pharmacist', [4], [true, false]]])('SYS-04/S37 SYS-04/S34 when the pharmacist leaves and %s stays, what they confirmed of drugs is gone, also when they come back, and the goods stay', async (_, others, left) => {
   let set!: (ids: number[]) => void
   const [pins, bills] = [vi.fn(), openBills()]
   function Till() {
-    const [onDuty, setOnDuty] = useState<number[]>([])
+    const [onDuty, setOnDuty] = useState<number[]>(others)
     set = setOnDuty
-    return <SalePage set={withDrug()} shop={{ ...pharmacy, onDuty }} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} bills={bills} checkPin={rightPin} onDutyPin={(id, when, isNew) => { pins(id, when, isNew); if (isNew) setOnDuty((all) => [...all, id]) }} />
+    return <SalePage set={withDrug()} shop={{ ...pharmacy, staff, posts: [charge, { ...charge, staffId: 4 }], onDuty }} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} bills={bills} checkPin={rightPin} onDutyPin={(id, when, isNew) => { pins(id, when, isNew); if (isNew) setOnDuty((all) => [...all, id]) }} />
   }
   const show = async (ids: number[]) => { set(ids); await pass(50) }
   const panel = async () => { await click(button('ตรวจก่อนรับเงิน')); const its = document.querySelector('[role=dialog]')!.textContent; await press('Escape'); await pass(50); return ['รอคนอนุญาต', 'ไม่มีเภสัชกรลงเวร'].map((words) => its.includes(words)) }
   await mount(<Till />)
   await scan(codeOf(10))
-  expect(await panel()).toEqual([true, true])
+  expect(await panel()).toEqual(left)
   await click(button('ตรวจก่อนรับเงิน'))
   await pass(750)
-  await click(button('ใส่ PIN ของ'))
+  await click(button('ใส่ PIN ของ เภสัชกรสมมติ'))
   for (const key of '246810') await press(key)
   await pass(300)
   await press('Escape')
   expect([await panel(), pins.mock.calls]).toEqual([[false, false], [[3, at, true]]])
-  await show([])
-  expect(await panel()).toEqual([true, true])
-  await show([3])
+  await show(others)
+  expect(await panel()).toEqual(left)
+  await show([...others, 3])
   expect([await panel(), document.querySelectorAll('ul[aria-label=ตะกร้า] > li').length]).toEqual([[true, false], 1])
 })
