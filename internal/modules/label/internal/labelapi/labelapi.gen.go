@@ -128,6 +128,7 @@ type ChosenLabel struct {
 
 	// Symptom In the words of the shop. Null: it is the usual one
 	Symptom *string `json:"symptom"`
+	Version int32   `json:"version"`
 }
 
 // DrugLabel Every text is word for word as the central data has it, and in Thai. Null: the source does not say it
@@ -199,6 +200,9 @@ type LabelChoice struct {
 	// DrugKey As it was in ProductLabels when the person looked
 	DrugKey string  `json:"drugKey"`
 	Symptom *string `json:"symptom"`
+
+	// Version As it was in chosen or toChooseAgain for this audience and symptom when the person looked. 0: nothing was chosen
+	Version int32 `json:"version"`
 }
 
 // LabelDoseSource Where the dose comes from. It does not tell whether a line has it. hasDose does
@@ -282,7 +286,7 @@ type ProductLabels struct {
 	// Chosen What a pharmacist chose for the legal entity and may be used.
 	Chosen []ChosenLabel `json:"chosen"`
 
-	// DrugKey Another one whenever the ingredients, the form, the route or a strength became another, and never an old one again
+	// DrugKey Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again
 	DrugKey string `json:"drugKey"`
 
 	// Labels For exactly this form, route, all the ingredients and their strengths

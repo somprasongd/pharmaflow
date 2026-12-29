@@ -389,7 +389,9 @@ var hidden = map[string]string{
 
 	"catalog.product.named_version": "machinery: a number that follows the version. The names and the strength are in the trail themselves",
 	"catalog.till_product.till_id":  "machinery: tells a product that is sent again from another one. The row keeps it, and the server may not change it",
-	"label.product_label.symptom":   "what somebody typed. The row keeps it, and the server may not change it",
+	"label.product_label.symptom":   "what somebody typed. The row keeps it, also when nobody wants the choice any more, and the server may not change or delete it",
+	"label.product_label.label_key": "machinery: tells whether the label is still for the same drug, strength and ages",
+	"label.product_label.version":   "machinery: tells whether somebody else chose meanwhile",
 	"label.product_label.drug_key":  "machinery: tells whether the product is still what it was",
 	"catalog.sent_picture.event_id": "machinery: tells a picture that is sent again from another one. The row keeps it, and the server may not change it",
 

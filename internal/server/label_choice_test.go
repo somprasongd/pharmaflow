@@ -31,6 +31,7 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 			l as (insert into drugref.label (revision_id, name_th, form_th, strength_th, audience, has_unsourced, dose_source) select id, 'ฉลากสมมติ', 'สมมติ', 'สมมติ', 'any', false, 'prescriber' from r returning revision_id)
 			insert into drugref.label_target (revision_id, formula) select revision_id, 'tablet|oral|MADE-UP-1:5mg' from l;
 		update drugref.content set current_revision_id = (select id from drugref.content_revision r where r.content_id = content.id) where code = 'L5'`)
+	exec("insert into drugref.dosage_form (code, name_th, route, area) values ('capsule', 'ยาแคปซูลสมมติ', 'oral', 'systemic')")
 	app := server.New("1.2.3", d.App, fstest.MapFS{}, nil)
 	does := func(device int, method, path, body string, want int) string {
 		t.Helper()
@@ -55,20 +56,31 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 	}
 	exec("insert into catalog.shop_product (shop_id, product_id) select s, id from catalog.product, unnest(array[1, 2]) s")
 	version := 1
-	change := func(device int, strength, name string) {
+	change := func(device int, strength, name string, more ...string) { // more: what to write in place of what
 		t.Helper()
-		does(device, "POST", "/api/products/1/change", fmt.Sprintf(`{"version": %d, `, version)+details(strength, name), http.StatusNoContent)
+		body := details(strength, name)
+		if len(more) > 0 && !strings.Contains(body, more[0]) {
+			t.Fatal(more)
+		}
+		does(device, "POST", "/api/products/1/change", fmt.Sprintf(`{"version": %d, `, version)+strings.NewReplacer(more...).Replace(body), http.StatusNoContent)
 		version++
 	}
 	choose := func(device, status int) string {
 		t.Helper()
-		var now struct{ DrugKey string }
-		if err := json.Unmarshal([]byte(does(1, "GET", "/api/products/1/labels", "", http.StatusOK)), &now); err != nil {
+		var now struct {
+			DrugKey               string
+			Chosen, ToChooseAgain []struct{ Version int }
+		}
+		if err := json.Unmarshal([]byte(does(device, "GET", "/api/products/1/labels", "", http.StatusOK)), &now); err != nil {
 			t.Fatal(err)
 		}
-		return does(device, "PUT", "/api/products/1/chosen-label", `{"drugKey": "`+now.DrugKey+`", "code": "L5", "audience": "any", "symptom": null}`, status)
+		seen := 0
+		for _, c := range append(now.Chosen, now.ToChooseAgain...) {
+			seen = c.Version
+		}
+		return does(device, "PUT", "/api/products/1/chosen-label", fmt.Sprintf(`{"drugKey": %q, "code": "L5", "audience": "any", "symptom": null, "version": %d}`, now.DrugKey, seen), status)
 	}
-	const chosen = `"chosen":[{"audience":"any","code":"L5","symptom":null}]`
+	const chosen = `"chosen":[{"audience":"any","code":"L5","symptom":null,"version":`
 	is := func(what string, inUse bool, pending string) {
 		t.Helper()
 		for device := 1; device <= 2; device++ {
@@ -101,4 +113,28 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 	choose(1, http.StatusNoContent)
 	choose(2, http.StatusNoContent)
 	is("LBL-03/S19 chosen again", true, "")
+	for _, one := range [][]string{{`"dosageForm": "tablet"`, `"dosageForm": "capsule"`}, {`"route": "oral"`, `"route": "topical"`}, {`"isKit": false`, `"isKit": true`}, {`"strengthText": null`, `"strengthText": "สมมติ"`}} {
+		change(1, "5", "Made-up new", one...)
+		is("LBL-03/S19 now "+one[1], false, waits)
+		change(1, "5", "Made-up new")
+		is("LBL-03/S19 no longer "+one[1], false, waits)
+		choose(1, http.StatusNoContent)
+		choose(2, http.StatusNoContent)
+		is("LBL-03/S19 chosen again", true, "")
+	}
+	unknown := []string{`"strength": "5", "strengthUnit": "mg"`, `"strength": null, "strengthUnit": null`}
+	change(1, "5", "Made-up new", unknown...)
+	choose(1, http.StatusNoContent)
+	choose(2, http.StatusNoContent)
+	is("LBL-03/S23 nobody knows the strength", true, "")
+	change(1, "5", "Made-up new", append([]string{`"manufacturer": null`, `"manufacturer": "สมมติ"`}, unknown...)...)
+	is("LBL-03/S23 what says no strength", true, "")
+	for _, name := range [][]string{{`"tradeName": "Made-up new"`, `"tradeName": "Made-up new 10"`}, {`"nameTh": null`, `"nameTh": "สมมติ 10"`}, {`"genericName": null`, `"genericName": "Made-up 10"`}} {
+		change(1, "5", "Made-up new", append(name, unknown...)...)
+		is("LBL-03/S23 now "+name[1], false, waits)
+		change(1, "5", "Made-up new", unknown...)
+		choose(1, http.StatusNoContent)
+		choose(2, http.StatusNoContent)
+		is("LBL-03/S23 chosen again", true, "")
+	}
 }

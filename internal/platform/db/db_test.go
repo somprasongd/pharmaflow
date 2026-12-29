@@ -237,7 +237,7 @@ var (
 			insert into sale.sale_line (shop_id, sale_id, position, printed_name, unit_name, factor, qty) select 1, max(id), 1, 'x', 'x', 1, 1 from sale.sale where shop_id = 1;
 			insert into sale.sale_review (shop_id, sale_id, line_id, topic, staff_id, amount) select 1, sale_id, id, 'discount', 1, 1 from sale.sale_line where shop_id = 1 order by id desc limit 1;`,
 		92: `insert into catalog.till_product (organization_id, product_id, from_shop, from_device, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, looked_at, looked_by) select 1, (select min(id) from catalog.product), 1, min(id), gen_random_uuid(), 'made up', 'x', 1, (select min(id) from catalog.product_barcode), 1, now(), now(), 1 from org.device where shop_id = 1;`,
-		94: `insert into label.product_label (legal_entity_id, product_id, audience, symptom, code, drug_key, chosen_by) select 1, (select min(id) from catalog.product), 'any', 'x', min(code), 'made up', 1 from drugref.content;
+		94: `insert into label.product_label (legal_entity_id, product_id, audience, symptom, code, drug_key, label_key, chosen_by) select 1, (select min(id) from catalog.product), 'any', 'x', min(code), 'made up', 'made up', 1 from drugref.content;
 			insert into label.drug_change (organization_id, product_id, created_by) select 1, min(id), 1 from catalog.product;`,
 	}
 )

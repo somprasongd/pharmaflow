@@ -14,7 +14,7 @@ const label = fields<DrugLabel>({
   lines: list(fields<LabelLine>({ field: oneOf(LabelLineField), text })), hasDose: yesOrNo, usedFor: orNull(text), howToUse: orNull(text), warnings: orNull(text), notice: orNull(text),
   sources: list(fields<LabelSource>({ kind: text, title: text, url: text, section: orNull(text) })),
 })
-const chosen = list(fields<ChosenLabel>({ code: text, audience: oneOf(LabelAudience), symptom: orNull(text) }))
+const chosen = list(fields<ChosenLabel>({ code: text, audience: oneOf(LabelAudience), symptom: orNull(text), version: id }))
 const product = fields<LabelsOfProduct>({ id, labelKey: text, labels: list(text), toChoose: list(text), noneBecause: orNull(oneOf(NoLabel)), chosen: (x) => (x === undefined ? [] : chosen(x)) })
 const all = fields<LabelSet>({ shopId: id, deviceId: id, textsVersion: text, texts: orNull(list(label)), productsVersion: text, products: orNull(list(product)) })
 

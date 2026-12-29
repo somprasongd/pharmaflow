@@ -80,6 +80,11 @@ func (s *Service) pick(t *testing.T, who db.Actor, id int64, audience, symptom, 
 	if code != "" {
 		one.Code = &code
 	}
+	for _, c := range append(all.Chosen, all.ToChooseAgain...) {
+		if c.Audience == one.Audience && (c.Symptom == nil) == (one.Symptom == nil) {
+			one.Version = c.Version
+		}
+	}
 	return refusal(s.choose(t.Context(), who, id, one))
 }
 
@@ -148,9 +153,9 @@ func TestChooseALabel(t *testing.T) {
 	if after.Texts != nil || after.Products == nil || said((*after.Products)[0]) != said((*before.Products)[0]) {
 		t.Errorf("OFF-01/S380 only the products are new, and the lists of them are the same: %+v", after)
 	}
-	const trail = "select staff_id || ' ' || action || ' ' || change || ' ' || (coalesce(after, before) ->> 'code') || ' ' || (coalesce(before::text, '') || coalesce(after::text, '') like '%อาการ%') from platform.audit_log where entity = 'label.product_label' order by id"
+	const trail = "select staff_id || ' ' || action || ' ' || change || ' ' || coalesce(after ->> 'code', before ->> 'code') || ' ' || (coalesce(before::text, '') || coalesce(after::text, '') like '%อาการ%') from platform.audit_log where entity = 'label.product_label' order by id"
 	log := dbtest.Rows(t, d.Owner, trail)
-	if n := strings.Count(log, "\n") + 1; n != 7 || !strings.Contains(log, "3 label.chosen insert L1 false") || !strings.Contains(log, "3 label.choice_ended delete L4 false") {
+	if n := strings.Count(log, "\n") + 1; n != 7 || !strings.Contains(log, "3 label.chosen insert L1 false") || !strings.Contains(log, "3 label.choice_ended update L4 false") {
 		t.Errorf("LBL-03/S16 %d entries: %s", n, log)
 	}
 	if got := s.pick(t, pharm, 1, "adult", "", "L1"); got != "<nil>" || dbtest.Rows(t, d.Owner, trail) != log {
@@ -218,5 +223,97 @@ func TestChooseAgain(t *testing.T) {
 	exec(t, d, inUse)
 	if got := s.chosen(t, pharm, 1); got != " | any:L1" {
 		t.Errorf("LBL-03/S20 the new revision is for another drug: %q", got)
+	}
+}
+
+func TestNewRevisionOfAChosenLabel(t *testing.T) {
+	s, d := branched(t)
+	exec(t, d, "update catalog.product_ingredient set strength = null, strength_unit = null where product_id = 1") // so any label for the ingredient may be chosen
+	// revised publishes L1 as it is, and then with what one test changes.
+	revised := func(sql string) {
+		t.Helper()
+		exec(t, d, addLabel, "L1", "tablet|oral|MADE-UP-1:5mg")
+		if sql != "" {
+			exec(t, d, strings.ReplaceAll(sql, "$last", "(select max(revision_id) from drugref.label)"))
+		}
+		exec(t, d, inUse)
+	}
+	choose := func() {
+		t.Helper()
+		for _, who := range []db.Actor{pharm, fourth} {
+			if got := s.pick(t, who, 1, "child", "", "L1"); got != "<nil>" {
+				t.Fatal(got)
+			}
+		}
+	}
+	for _, c := range []struct {
+		name, sql string
+		isUsed    bool
+	}{
+		{"LBL-03/S22 only its words", "update drugref.label set name_th = 'ฉลากสมมติใหม่', warnings_th = 'คำเตือนสมมติใหม่', dose_source = 'document' where revision_id = $last", true},
+		{"LBL-03/S22 another strength", "update drugref.label_target set formula = 'tablet|oral|MADE-UP-1:10mg' where revision_id = $last", false},
+		{"LBL-03/S22 one more strength", "insert into drugref.label_target (revision_id, formula) values ($last, 'tablet|oral|MADE-UP-1:10mg')", false},
+		{"LBL-03/S22 the strength in words", "update drugref.label set strength_th = 'สมมติ 2' where revision_id = $last", false},
+		{"LBL-03/S22 for adults now", "update drugref.label set audience = 'adult' where revision_id = $last", false},
+		{"LBL-03/S22 from an age", "update drugref.label set min_age_months = 24 where revision_id = $last", false},
+		{"LBL-03/S22 below an age", "update drugref.label set max_age_months = 24 where revision_id = $last", false},
+	} {
+		revised("")
+		choose()
+		revised(c.sql)
+		want, ids := " | child:L1", "[1]"
+		if c.isUsed {
+			want, ids = "child:L1 | ", "[]"
+		}
+		for _, who := range []db.Actor{pharm, third, fourth} {
+			if got, now := s.chosen(t, who, 1), fmt.Sprint(again(t, d, who)); got != want || now != ids {
+				t.Errorf("%s, in shop %d: %q and %s, want %q and %s", c.name, who.Shop, got, now, want, ids)
+			}
+		}
+	}
+}
+
+func TestTwoPeopleChoose(t *testing.T) {
+	s, d := branched(t)
+	page, err := s.ofProduct(t.Context(), pharm, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every one has looked at the version that it says.
+	for _, c := range []struct {
+		name, code    string // no code: stops
+		version       int32
+		want, current string
+	}{
+		{"LBL-03/S24 the first", "L1", 0, "<nil>", "any:L1 1"},
+		{"LBL-03/S24 another one who saw none", "L2", 0, "changed", "any:L1 1"},
+		{"LBL-03/S24 the same once more, as after a lost answer", "L1", 0, "<nil>", "any:L1 1"},
+		{"LBL-03/S24 who saw the first", "L2", 1, "<nil>", "any:L2 2"},
+		{"LBL-03/S24 who stops the one before", "", 1, "changed", "any:L2 2"},
+		{"LBL-03/S24 who stops this one", "", 2, "<nil>", ""},
+		{"LBL-03/S24 it was stopped already", "", 2, "<nil>", ""},
+		{"LBL-03/S24 who still sees it", "L1", 2, "changed", ""},
+		{"LBL-03/S24 chosen anew", "L2", 0, "<nil>", "any:L2 4"},
+		{"LBL-03/S24 who saw it before it was stopped", "L1", 2, "changed", "any:L2 4"},
+	} {
+		one := labelapi.LabelChoice{DrugKey: page.DrugKey, Audience: "any", Version: c.version}
+		if c.code != "" {
+			one.Code = &c.code
+		}
+		got := refusal(s.choose(t.Context(), third, 1, one))
+		all, err := s.ofProduct(t.Context(), pharm, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current := words(all.Chosen)
+		if current != "" {
+			current += fmt.Sprint(" ", all.Chosen[0].Version)
+		}
+		if got != c.want || current != c.current {
+			t.Errorf("%s: %s and %q, want %s and %q", c.name, got, current, c.want, c.current)
+		}
+	}
+	if got := dbtest.Rows(t, d.Owner, "select count(*)::text from platform.audit_log where entity = 'label.product_label'"); got != "4" {
+		t.Errorf("LBL-03/S24 %s entries", got)
 	}
 }

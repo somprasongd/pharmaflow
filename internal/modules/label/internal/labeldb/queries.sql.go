@@ -23,11 +23,11 @@ func (q *Queries) AddDrugChange(ctx context.Context, arg AddDrugChangeParams) er
 	return err
 }
 
-const choose = `-- name: Choose :exec
-insert into label.product_label as l (product_id, audience, symptom, code, drug_key, chosen_by)
-values ($1, $2, $3, $4, $5, $6)
-on conflict on constraint product_label_one_each do update set code = excluded.code, drug_key = excluded.drug_key, chosen_at = now(), chosen_by = excluded.chosen_by
-where (l.code, l.drug_key) is distinct from (excluded.code, excluded.drug_key)
+const choose = `-- name: Choose :execrows
+insert into label.product_label as l (product_id, audience, symptom, code, drug_key, label_key, chosen_by)
+values ($1, $2, $3, $4::text, $5, $6, $7)
+on conflict on constraint product_label_one_each do update set code = excluded.code, drug_key = excluded.drug_key, label_key = excluded.label_key, version = l.version + 1, chosen_at = now(), chosen_by = excluded.chosen_by
+where case when l.code is null then 0 else l.version end = $8::int
 `
 
 type ChooseParams struct {
@@ -36,25 +36,32 @@ type ChooseParams struct {
 	Symptom  *string
 	Code     string
 	DrugKey  string
+	LabelKey string
 	By       int64
+	Version  int32
 }
 
-// The same once more changes nothing.
-func (q *Queries) Choose(ctx context.Context, arg ChooseParams) error {
-	_, err := q.db.Exec(ctx, choose,
+// No row: somebody else chose or stopped since this version. It is 0 where nothing is chosen.
+func (q *Queries) Choose(ctx context.Context, arg ChooseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, choose,
 		arg.Product,
 		arg.Audience,
 		arg.Symptom,
 		arg.Code,
 		arg.DrugKey,
+		arg.LabelKey,
 		arg.By,
+		arg.Version,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const listChoices = `-- name: ListChoices :many
-select l.product_id, l.audience, l.symptom, l.code, l.drug_key from label.product_label l
-where cardinality($1::bigint[]) = 0 or l.product_id = any ($1::bigint[]) order by l.product_id, l.symptom nulls first, l.audience, l.id
+select l.product_id, l.audience, l.symptom, l.code::text as code, l.drug_key, l.label_key, l.version from label.product_label l
+where l.code is not null and (cardinality($1::bigint[]) = 0 or l.product_id = any ($1::bigint[])) order by l.product_id, l.symptom nulls first, l.audience, l.id
 `
 
 type ListChoicesRow struct {
@@ -63,6 +70,8 @@ type ListChoicesRow struct {
 	Symptom   *string
 	Code      string
 	DrugKey   string
+	LabelKey  string
+	Version   int32
 }
 
 // Of the legal entity of the transaction. No product: of all of them.
@@ -81,6 +90,8 @@ func (q *Queries) ListChoices(ctx context.Context, products []int64) ([]ListChoi
 			&i.Symptom,
 			&i.Code,
 			&i.DrugKey,
+			&i.LabelKey,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}
@@ -122,17 +133,29 @@ func (q *Queries) ListDrugChanges(ctx context.Context, products []int64) ([]List
 	return items, nil
 }
 
-const stopChoosing = `-- name: StopChoosing :exec
-delete from label.product_label l where l.product_id = $1 and l.audience = $2 and l.symptom is not distinct from $3::text
+const stopChoosing = `-- name: StopChoosing :execrows
+update label.product_label l set code = null, version = l.version + 1, chosen_at = now(), chosen_by = $1
+where l.product_id = $2 and l.audience = $3 and l.symptom is not distinct from $4::text and l.code is not null and l.version = $5
 `
 
 type StopChoosingParams struct {
+	By       int64
 	Product  int64
 	Audience string
 	Symptom  *string
+	Version  int32
 }
 
-func (q *Queries) StopChoosing(ctx context.Context, arg StopChoosingParams) error {
-	_, err := q.db.Exec(ctx, stopChoosing, arg.Product, arg.Audience, arg.Symptom)
-	return err
+func (q *Queries) StopChoosing(ctx context.Context, arg StopChoosingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, stopChoosing,
+		arg.By,
+		arg.Product,
+		arg.Audience,
+		arg.Symptom,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

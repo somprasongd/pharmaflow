@@ -4584,6 +4584,7 @@ export interface ChosenLabel {
      * @nullable
      */
   symptom: string | null;
+  version: number;
 }
 
 export interface ProductLabels {
@@ -4593,7 +4594,7 @@ export interface ProductLabels {
   toChoose: DrugLabel[];
   /** Why labels is empty. Null: it is not */
   noneBecause: NoLabel | null;
-  /** Another one whenever the ingredients, the form, the route or a strength became another, and never an old one again */
+  /** Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again */
   drugKey: string;
   /** What a pharmacist chose for the legal entity and may be used. */
   chosen: ChosenLabel[];
@@ -4615,6 +4616,8 @@ export interface LabelChoice {
      * @nullable
      */
   symptom: string | null;
+  /** As it was in chosen or toChooseAgain for this audience and symptom when the person looked. 0: nothing was chosen */
+  version: number;
 }
 
 export interface LabelsOfProduct {

@@ -107,6 +107,16 @@ func (s *Service) ListLabels(ctx context.Context, r db.Reader, form, route strin
 	return all, fits[0].Why, err
 }
 
+// LabelAims gives for each of these labels that is in use a text that changes with the drug, the strength and the ages that it is for, and not with its words.
+func (*Service) LabelAims(ctx context.Context, r db.Reader, codes ...string) (map[string]string, error) {
+	rows, err := drugrefdb.New(r).ListLabelAims(ctx, codes)
+	aims := make(map[string]string, len(rows))
+	for _, l := range rows {
+		aims[l.Code] = l.Aim
+	}
+	return aims, err
+}
+
 // Labels gives all of those in use, or only those with one of these codes: none of them for no code. IsExact says nothing in it, as it is not about one drug.
 func (*Service) Labels(ctx context.Context, r db.Reader, isAll bool, codes ...string) ([]Label, error) {
 	q := drugrefdb.New(r)

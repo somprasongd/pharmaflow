@@ -2423,7 +2423,7 @@ paths:
       operationId: chooseProductLabel
       x-permission: classify-drugs
       summary: Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
-      description: "It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. Only what is in its labels or toChoose may be chosen"
+      description: "It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. 409 changed: somebody else chose or stopped since version. Only what is in its labels or toChoose may be chosen"
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -5420,24 +5420,26 @@ components:
         noneBecause:
           oneOf: [{ $ref: "#/components/schemas/NoLabel" }, { type: "null" }]
           description: "Why labels is empty. Null: it is not"
-        drugKey: { type: string, description: "Another one whenever the ingredients, the form, the route or a strength became another, and never an old one again" }
+        drugKey: { type: string, description: "Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again" }
         chosen: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What a pharmacist chose for the legal entity and may be used." }
         toChooseAgain: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What was chosen and is not used, because the product or the label is another one now" }
     ChosenLabel:
       type: object
-      required: [code, audience, symptom]
+      required: [code, audience, symptom, version]
       properties:
         code: { type: string }
         audience: { $ref: "#/components/schemas/LabelAudience", description: "Whom it was chosen for. The label may be for fewer, and nobody else ever gets it" }
         symptom: { type: [string, "null"], description: "In the words of the shop. Null: it is the usual one" }
+        version: { type: integer, format: int32 }
     LabelChoice:
       type: object
-      required: [drugKey, code, audience, symptom]
+      required: [drugKey, code, audience, symptom, version]
       properties:
         drugKey: { type: string, description: As it was in ProductLabels when the person looked }
         code: { type: [string, "null"], description: "Null: stop using what was chosen for this audience and symptom" }
         audience: { $ref: "#/components/schemas/LabelAudience" }
         symptom: { type: [string, "null"], maxLength: 60 }
+        version: { type: integer, format: int32, description: "As it was in chosen or toChooseAgain for this audience and symptom when the person looked. 0: nothing was chosen" }
     LabelSet:
       type: object
       required: [shopId, deviceId, textsVersion, texts, productsVersion, products]

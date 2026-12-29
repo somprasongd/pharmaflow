@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 
@@ -24,7 +25,10 @@ const labelChosen, labelNotInUse = "label.chosen", "label.choice_ended"
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
 var Sentences = map[string]string{labelChosen: "เลือกฉลากประจำสินค้า", labelNotInUse: "เลิกใช้ฉลากที่เลือกไว้ให้สินค้า"}
 
-var errDrugChanged = problem.New(problem.Conflict, "drug_changed", "ตัวยา รูปแบบ ทางที่ใช้ หรือความแรงของสินค้านี้เปลี่ยนไปแล้ว โหลดใหม่แล้วเลือกฉลากอีกครั้ง")
+var (
+	errDrugChanged = problem.New(problem.Conflict, "drug_changed", "ข้อมูลของสินค้าที่ใช้เลือกฉลากเปลี่ยนไปแล้ว โหลดใหม่แล้วเลือกฉลากอีกครั้ง")
+	errChanged     = problem.New(problem.Conflict, "changed", "มีคนเลือกหรือเลิกใช้ฉลากช่องนี้ไปก่อน โหลดใหม่แล้วเลือกอีกครั้ง")
+)
 
 // DrugChanged is for the module of the products: what was chosen for this one is not used until somebody chooses again, in every legal entity
 // of the group and also when the product is changed back.
@@ -32,14 +36,15 @@ func DrugChanged(ctx context.Context, tx *db.Tx, product int64) error {
 	return labeldb.New(tx).AddDrugChange(ctx, labeldb.AddDrugChangeParams{Product: product, By: tx.Actor().Staff})
 }
 
-// choices is what the legal entity of a transaction chose for some products, with the key of what is in each of them now.
+// choices is what the legal entity of a transaction chose for some products, with the key of what is in each of them now, and of what each of those labels is for now.
 type choices struct {
 	keys map[int64]string
+	aims map[string]string
 	made map[int64][]labeldb.ListChoicesRow
 }
 
 func choicesFor(ctx context.Context, r db.Reader, goods ...catalog.ToLabel) (choices, error) {
-	all, ids, last := choices{map[int64]string{}, map[int64][]labeldb.ListChoicesRow{}}, make([]int64, 0, len(goods)), map[int64]int64{}
+	all, ids, last := choices{map[int64]string{}, nil, map[int64][]labeldb.ListChoicesRow{}}, make([]int64, 0, len(goods)), map[int64]int64{}
 	for _, its := range goods {
 		ids = append(ids, its.ID)
 	}
@@ -60,9 +65,14 @@ func choicesFor(ctx context.Context, r db.Reader, goods ...catalog.ToLabel) (cho
 		all.keys[its.ID] = fmt.Sprintf("%s.%d", base64.RawURLEncoding.EncodeToString(sum[:12]), last[its.ID])
 	}
 	rows, err := q.ListChoices(ctx, ids)
-	for _, c := range rows {
-		all.made[c.ProductID] = append(all.made[c.ProductID], c)
+	if err != nil {
+		return all, err
 	}
+	codes := []string{}
+	for _, c := range rows {
+		all.made[c.ProductID], codes = append(all.made[c.ProductID], c), append(codes, c.Code)
+	}
+	all.aims, err = drugref.New().LabelAims(ctx, r, codes...)
 	return all, err
 }
 
@@ -70,8 +80,8 @@ func choicesFor(ctx context.Context, r db.Reader, goods ...catalog.ToLabel) (cho
 func (c choices) of(product int64, fits drugref.Match) (used, again []labelapi.ChosenLabel) {
 	used, again = []labelapi.ChosenLabel{}, []labelapi.ChosenLabel{}
 	for _, l := range c.made[product] {
-		one := labelapi.ChosenLabel{Code: l.Code, Audience: labelapi.LabelAudience(l.Audience), Symptom: l.Symptom}
-		if l.DrugKey == c.keys[product] && isOneOf(fits, l.Code) {
+		one := labelapi.ChosenLabel{Code: l.Code, Audience: labelapi.LabelAudience(l.Audience), Symptom: l.Symptom, Version: l.Version}
+		if l.DrugKey == c.keys[product] && l.LabelKey == c.aims[l.Code] && isOneOf(fits, l.Code) {
 			used = append(used, one)
 		} else {
 			again = append(again, one)
@@ -109,15 +119,23 @@ func (s *Service) choose(ctx context.Context, who db.Actor, id int64, typed labe
 			return err
 		}
 		q := labeldb.New(tx)
-		if typed.Code == nil {
-			if err := audit.Do(ctx, tx, labelNotInUse, ""); err != nil {
-				return err
-			}
-			return q.StopChoosing(ctx, labeldb.StopChoosingParams{Product: id, Audience: string(typed.Audience), Symptom: symptom})
-		}
 		made, err := choicesFor(ctx, tx, its)
 		if err != nil {
 			return err
+		}
+		var now labeldb.ListChoicesRow // nothing is chosen
+		for _, c := range made.made[id] {
+			if c.Audience == string(typed.Audience) && reflect.DeepEqual(c.Symptom, symptom) {
+				now = c
+			}
+		}
+		if typed.Code == nil {
+			if now.Version == 0 {
+				return nil
+			} else if err := audit.Do(ctx, tx, labelNotInUse, ""); err != nil {
+				return err
+			}
+			return unlessChanged(q.StopChoosing(ctx, labeldb.StopChoosingParams{Product: id, Audience: string(typed.Audience), Symptom: symptom, Version: typed.Version, By: who.Staff}))
 		} else if typed.DrugKey != made.keys[id] {
 			return errDrugChanged
 		}
@@ -133,11 +151,21 @@ func (s *Service) choose(ctx context.Context, who db.Actor, id int64, typed labe
 		} else if of := labelapi.LabelAudience(found[0].Audience); of != typed.Audience && of != labelapi.Any && typed.Audience != labelapi.Any {
 			return problem.Wrong(problem.Field{Name: "audience", Message: "ฉลากของผู้ใหญ่ใช้กับเด็กไม่ได้ และฉลากของเด็กใช้กับผู้ใหญ่ไม่ได้"})
 		}
-		if err := audit.Do(ctx, tx, labelChosen, ""); err != nil {
+		aims, err := s.drugs.LabelAims(ctx, tx, *typed.Code)
+		if err != nil || now.Code == *typed.Code && now.DrugKey == typed.DrugKey && now.LabelKey == aims[*typed.Code] { // the same once more
+			return err
+		} else if err := audit.Do(ctx, tx, labelChosen, ""); err != nil {
 			return err
 		}
-		return q.Choose(ctx, labeldb.ChooseParams{Product: id, Audience: string(typed.Audience), Symptom: symptom, Code: *typed.Code, DrugKey: typed.DrugKey, By: who.Staff})
+		return unlessChanged(q.Choose(ctx, labeldb.ChooseParams{Product: id, Audience: string(typed.Audience), Symptom: symptom, Code: *typed.Code, DrugKey: typed.DrugKey, LabelKey: aims[*typed.Code], Version: typed.Version, By: who.Staff}))
 	})
+}
+
+func unlessChanged(rows int64, err error) error {
+	if err == nil && rows == 0 {
+		return errChanged
+	}
+	return err
 }
 
 // ToChooseAgain is the ids of the products that the shop of the transaction sells and for which something was chosen that is not used any more.

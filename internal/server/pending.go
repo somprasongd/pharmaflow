@@ -27,7 +27,7 @@ var pending = []report.Source{
 		Needs: []org.Right{org.EditGoods}, Count: catalog.CountFromTill},
 	{Kind: "product.picture_waiting", Title: "รูปสินค้าที่มีคนส่งมา รอกดรับหรือไม่รับ", OpenAt: "/catalog/waiting-pictures", // the page comes with the other part of #375
 		Needs: []org.Right{org.EditGoods}, Count: catalog.CountWaitingPictures},
-	{Kind: "label.choose_again", Title: "สินค้าที่ต้องเลือกฉลากใหม่ เพราะตัวยาหรือความแรงเปลี่ยน หรือฉลากที่เลือกไว้ใช้กับสินค้านี้ไม่ได้แล้ว", OpenAt: "/catalog/products",
+	{Kind: "label.choose_again", Title: "สินค้าที่ต้องเลือกฉลากใหม่ เพราะข้อมูลสินค้าหรือฉลากกลางเปลี่ยนไปหลังเลือก", OpenAt: "/catalog/products",
 		Needs: []org.Right{org.EditGoods, org.Classify}, List: chooseAgain}, // both, as the labels of a product are in its details
 	{Kind: "topic.unconfirmed", Title: "เรื่องที่ร้านเปิดใช้แต่ยังไม่มีคนยืนยัน", OpenAt: "/settings/shop#topics",
 		Needs: []org.Right{org.ManageShop, "enable-unverified"}, Count: org.CountUnconfirmed}, // both, as saving an answer needs
