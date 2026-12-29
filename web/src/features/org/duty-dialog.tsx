@@ -53,7 +53,12 @@ export function DutyDialog({ type, was, isCancel = false, known, unsureRef, onRe
   /** Whether nobody knows the result of a change from here: the next answer may be that it was changed already. */
   const isMaybeMine = useRef(false)
   const body = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (failure) body.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus() }, [failure])
+  useEffect(() => {
+    if (!failure) return
+    const wrong = body.current?.querySelector<HTMLElement>('[aria-invalid=true]')
+    if (wrong) wrong.focus()
+    else body.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }) // the form is longer than the screen
+  }, [failure])
 
   const people = new Map(known.pharmacists.map(({ id, name }) => [id, name]))
   /** Also who left since: somebody may still stand in for them. */
@@ -113,8 +118,9 @@ export function DutyDialog({ type, was, isCancel = false, known, unsureRef, onRe
             <TextField label="เลขอ้างการแจ้ง" autoComplete="off" hint={mayStayEmpty} {...own('noticeRef')} />
           </>
         )}
-        {was && <TextField label={isCancel ? 'เหตุผลที่ยกเลิก' : 'เหตุผลที่แก้'} autoComplete="off" hint="ต้องใส่ สั้น ๆ" {...own('reason')} />}
+        {/* Above the reason, which has to be filled in, so that nobody confirms without passing it. */}
         {leavesNobody && <Notice kind="warn" title={`${isCancel ? 'ยกเลิก' : 'แก้แบบนี้'}แล้ววันนี้จะไม่มีเภสัชกรผู้มีหน้าที่ สาขานี้จะขายยาอันตรายและยาควบคุมพิเศษไม่ได้`} />}
+        {was && <TextField label={isCancel ? 'เหตุผลที่ยกเลิก' : 'เหตุผลที่แก้'} autoComplete="off" hint="ต้องใส่ สั้น ๆ" {...own('reason')} />}
         <Failed failure={failure} />
       </div>
     </ConfirmDialog>

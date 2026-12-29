@@ -355,8 +355,11 @@ test('SYS-04/S26 an end is added to one that is in use, with why, and it is not 
   expect(ofRow(atLater!, 'แก้')).toBeDefined()
   await openRow('แก้')
   expect(['เภสัชกร', 'วันเริ่ม', 'วันสิ้นสุด', 'วันที่แจ้ง', 'เลขอ้างการแจ้ง', 'เหตุผลที่แก้'].map((label) => field(label).value)).toEqual(['1', '2026-12-01', '', '2026-11-30', 'สมมติ-1', ''])
+  const shown = vi.spyOn(Element.prototype, 'scrollIntoView')
   await push('บันทึกที่แก้')
   expect(text()).toContain('ยังไม่ได้แก้อะไร')
+  expect(shown.mock.contexts.at(-1)?.textContent).toContain('ยังไม่ได้แก้อะไร')
+  shown.mockRestore()
   expect(changes).toEqual([])
   await choose(field('วันสิ้นสุด'), '2027-02-28')
   replies = [{ status: 422, body: { code: 'invalid', message: 'ข้อมูลยังไม่ถูกต้อง', fields: [{ field: 'reason', message: 'ใส่เหตุผล' }] } }, { status: 422, body: { code: 'invalid', message: 'ข้อมูลยังไม่ถูกต้อง', fields: [{ field: 'details.endsOn', message: 'วันสิ้นสุดผิด' }] } }]

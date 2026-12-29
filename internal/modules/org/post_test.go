@@ -381,7 +381,7 @@ func TestPostsForADevice(t *testing.T) {
 	charge := `{"endsOn":null,"notifiedOn":null,"staffId":2,"startsOn":"` + d(-9) + `","type":"in_charge"}`
 	others := `{"endsOn":"` + d(8) + `","notifiedOn":"` + d(0) + `","staffId":9,"startsOn":"` + d(7) + `","type":"substitute"},{"endsOn":"` + d(0) + `","notifiedOn":null,"staffId":9,"startsOn":"` + d(-5) + `","type":"in_charge"}`
 	if got, want := posts(at[1]), "["+others+","+charge+"]"; got != want {
-		t.Errorf("SYS-04/S9 got %s\nwant %s", got, want)
+		t.Errorf("SYS-04/S9 SYS-04/S24 got %s\nwant %s", got, want)
 	}
 	if got, want := posts(at[2]), `[{"endsOn":null,"notifiedOn":null,"staffId":9,"startsOn":"`+d(-1)+`","type":"in_charge"}]`; got != want {
 		t.Errorf("SYS-04/S9 another shop: %s, want %s", got, want)
