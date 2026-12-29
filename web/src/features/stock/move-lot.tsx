@@ -6,6 +6,7 @@ import { newKey } from '@/local/new-key'
 import { countOf, inTime, resultOf, same } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { formatDate } from '@/ui/dates'
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
@@ -27,22 +28,40 @@ const isSure = (code?: string) => ['not_enough', 'lot_expired', 'lot_voided', 'n
 /** Every list that shows how much there is of a lot, and where. */
 const showNew = (client: QueryClient) => client.invalidateQueries({ predicate: ({ queryKey: [path] }) => /^\/api\/(held-lots|expiring-lots|lots\/\d+\/moves|pending|products(\/.*)?)$/.test(`${path}`) })
 
-type MoveLotProps = { lot: Pick<HeldLot, 'id' | 'tradeName' | 'lotNo' | 'baseUnit' | 'isExpired'>; way: Way; /** How much there is to move, as the page shows it. */ available: number; /** Who is here. */ staffId: number; /** What to read before pressing. */ notes?: string[]; /** With what to say about it on the page. */ onClose: (said?: string) => void }
+type Sent = { key: string; request: LotMoveRequest }
+/** What was sent, until it is known what came of it. One for each person who unlocks the screen, as what was loaded: Round. */
+const all = new WeakMap<QueryClient, Map<string, Sent>>()
+function unansweredOf(client: QueryClient) {
+  const its = all.get(client) ?? new Map<string, Sent>()
+  all.set(client, its)
+  return its
+}
 
-/** The key and who asked for it live as long as this dialog, so whoever uses the device next never sends it as their own. */
+type MoveLotProps = { lot: Pick<HeldLot, 'id' | 'tradeName' | 'strengthText' | 'lotNo' | 'expiresOn' | 'baseUnit' | 'isExpired'>; way: Way; /** How much there is to move, as the page shows it. */ available: number; /** Who is here. */ staffId: number; /** What to read before pressing. */ notes?: string[]; /** With what to say about it on the page. */ onClose: (said?: string) => void }
+
+/** Opened again for the same lot, it goes on with what has no answer yet, so nothing is moved twice. The lock ends that: whoever uses the device next never sends it as their own. */
 export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: MoveLotProps) {
   const client = useQueryClient()
   const { from, to, name, about } = ways[way]
-  const [asker] = useState(staffId)
-  const sent = useRef<{ key: string; request: LotMoveRequest }>(undefined)
+  const [unanswered, place] = [unansweredOf(client), `${lot.id} ${way}`]
+  const [before] = useState(() => unanswered.get(place))
+  const [asker] = useState(before?.request.staffId ?? staffId)
+  const sent = useRef(before)
   // What a refusal said counts until the page knows something newer.
   const [told, setTold] = useState<{ when: number; left: number }>()
   const left = told?.when === available ? told.left : available
-  const [qty, setQty] = useState('')
-  const [reason, setReason] = useState('')
+  const [qty, setQty] = useState(`${before?.request.qty ?? ''}`)
+  const [reason, setReason] = useState(before?.request.reason ?? '')
   const [wrong, setWrong] = useState<{ qty?: string; reason?: string }>({})
   const [refused, setRefused] = useState<string>()
-  const [isUnsure, setIsUnsure] = useState(false)
+  const [isUnsure, setIsUnsure] = useState(!!before)
+  useEffect(() => {
+    if (!isUnsure) return
+    // Going back in the program keeps it. Leaving the program does not.
+    const ask = (event: Event) => event.preventDefault()
+    addEventListener('beforeunload', ask)
+    return () => removeEventListener('beforeunload', ask)
+  }, [isUnsure])
   // Whoever saw no answer may have closed this, or the screen was locked: then only the last move tells that it was done.
   const { older: { error, isFetching, refetch }, moves: [last] } = useMoves(lot.id, undefined, true)
   const body = useRef<HTMLDivElement>(null)
@@ -69,8 +88,10 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
     if (!count || !why) return setStops((times) => times + 1)
     const request = { staffId: asker, from, to, qty: count, reason: why }
     if (!sent.current || !same(sent.current.request, request)) sent.current = { key: newKey(), request }
+    unanswered.set(place, sent.current) // now, as the page may be left before the answer
     const answer = await moveLot(lot.id, request, { signal: inTime(), headers: { 'Idempotency-Key': sent.current.key } }).catch(() => undefined)
     const { isDone, isUnsure: isLost, problem } = resultOf(answer)
+    if (isDone || (!isLost && (isSure(problem.code) || !isUnsure))) unanswered.delete(place)
     if (!isLost) void showNew(client)
     if (isDone) return onClose(`${name}แล้ว ${n(count)}: ${its}`)
     if (isLost) {
@@ -94,9 +115,9 @@ export function MoveLot({ lot, way, available, staffId, notes = [], onClose }: M
   }
 
   return (
-    <ConfirmDialog title={`${name}: ${its}`} description={about} confirm={isUnsure ? 'ส่งอีกครั้ง' : count ? `${name} ${n(count)}` : name} onConfirm={send} onCancel={close}>
+    <ConfirmDialog title={`${name}: ${its}`} description={<><span className="block font-semibold text-foreground wrap-anywhere">ความแรง {lot.strengthText ?? UNKNOWN} · หมดอายุ {formatDate(lot.expiresOn)}</span>{about}</>} confirm={isUnsure ? 'ส่งอีกครั้ง' : count ? `${name} ${n(count)}` : name} onConfirm={send} onCancel={close}>
       <div ref={body} className="flex flex-col gap-4">
-        <p role="status" className="text-sm wrap-anywhere">{isFetching ? 'กำลังดูการย้ายล่าสุดของ Lot นี้…' : error ? 'ไม่ทราบว่ามีใครเพิ่งย้าย Lot นี้หรือไม่ ดูการย้ายล่าสุดไม่ได้' : last ? `ย้ายล่าสุด: ${movedWhat(last, lot.baseUnit)} · ${movedBy(last)}` : 'Lot นี้ยังไม่เคยย้ายเข้าหรือออกจากที่กักและรอทำลาย'}</p>
+        <p role="status" className="text-sm wrap-anywhere">{isFetching ? 'กำลังดูการย้ายล่าสุดของ Lot นี้…' : error ? 'ไม่ทราบว่ามีใครเพิ่งย้าย Lot นี้หรือไม่ ดูการย้ายล่าสุดไม่ได้' : last ? `ย้ายล่าสุด: ${movedWhat(last, lot.baseUnit)} · ${movedBy(last)}` : isUnsure ? 'ยังไม่เห็นการย้ายของ Lot นี้ในประวัติ' : 'Lot นี้ยังไม่เคยย้ายเข้าหรือออกจากที่กักและรอทำลาย'}</p>
         <TextField label={`จำนวน (${lot.baseUnit})`} hint={`ตอนนี้มี ${n(left)}`} autoFocus autoComplete="off" inputMode="numeric" value={qty} error={wrong.qty} readOnly={isUnsure} onChange={(next) => { setQty(next); setWrong({ ...wrong, qty: undefined }) }} />
         <div className="flex flex-col gap-2">
           {way === 'hold' && <div role="group" aria-label="เลือกเหตุผล" className="flex flex-wrap gap-2">

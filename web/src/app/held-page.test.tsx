@@ -13,7 +13,7 @@ type Reply = { status: number; body: unknown } | 'no answer'
 let lots: Record<string, { lots: HeldLot[]; next?: string } | undefined>
 let older: Record<string, { moves: LotMove[]; next?: number } | undefined>
 let near: object[]
-let replies: Reply[]
+let replies: (Reply | Promise<Reply>)[]
 let wait: Promise<void> | undefined
 let sent: { path: string; key: string; body: LotMoveRequest }[]
 const move = (id: number, rest: Partial<LotMove> = {}): LotMove => ({ id, at: '2026-12-28T03:00:00Z', byName: 'สมมติ สอง', from: 'sellable', to: 'quarantined', qty: 2, reason: `เหตุสมมติ ${id}`, document: `stock.lot_move:${id}`, ...rest })
@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
     if (init.method === 'POST') {
       sent.push({ path, key: new Headers(init.headers).get('Idempotency-Key')!, body: JSON.parse(init.body as string) })
-      const reply = replies.shift() ?? 'no answer'
+      const reply = await (replies.shift() ?? 'no answer')
       if (reply === 'no answer') throw new TypeError('Failed to fetch')
       return of(reply.body, reply.status)
     }
@@ -270,4 +270,75 @@ test('STK-05/S27 when there is less, it says how much there is now, and another 
   await push('ย้ายไปรอทำลาย 4 เม็ด')
   expect(sent.map(({ body }) => body.qty)).toEqual([20, 4])
   expect(sent[0]!.key).not.toBe(sent[1]!.key)
+})
+
+test('STK-05/S34 two lots without a number are told apart by their last day, also in the dialog', async () => {
+  lots[''] = { lots: [{ ...held, lotNo: null }, { ...held, id: 8, lotNo: null, strengthText: null, expiresOn: null }] }
+  await open('/stock/held', ['adjust-stock'])
+  const [first, second] = [...document.querySelectorAll('button')].filter((each) => each.textContent === 'ปล่อยกลับไปขาย')
+  await click(first!)
+  expect(dialog()).toContain('ความแรง 1 สมมติ · หมดอายุ 31 ธ.ค. 2642')
+  await push('ไม่ทำ')
+  await click(second!)
+  expect(dialog()).toContain('ความแรง ไม่ทราบ · หมดอายุ ไม่ทราบ')
+})
+
+const goTo = async (path: string) => { await act(async () => { history.pushState(null, '', path); dispatchEvent(new PopStateEvent('popstate')) }); await settle() }
+/** Whether the browser asks before the program is left. */
+const asksFirst = () => !dispatchEvent(new Event('beforeunload', { cancelable: true }))
+
+test.each<[string, Reply | Promise<Reply>]>([['there was no answer', 'no answer'], ['the answer was still on its way', new Promise<Reply>(() => {})]])('STK-05/S35 the page was left when %s: the same lot goes on with the same request, and it is moved once', async (_, reply) => {
+  await open('/stock/held', ['adjust-stock'])
+  await push('ย้ายไปรอทำลาย')
+  await fill('2', 'เสียหาย')
+  replies = [reply, done]
+  await push('ย้ายไปรอทำลาย 2 เม็ด')
+  await goTo('/stock/lots')
+  expect(dialog()).toBeUndefined()
+  await goTo('/stock/held')
+  await push('ย้ายกลับมากัก')
+  expect([field('จำนวน').value, asksFirst()]).toEqual(['', false]) // another way is another request
+  await push('ไม่ทำ')
+  await push('ย้ายไปรอทำลาย')
+  expect(dialog()).toContain('ไม่ทราบว่าย้ายไปรอทำลายแล้วหรือยัง')
+  expect([field('จำนวน').value, field('จำนวน').readOnly, field('เหตุผล').value, asksFirst()]).toEqual(['2', true, 'เสียหาย', true])
+  await push('ส่งอีกครั้ง')
+  expect(sent).toEqual([sent[0], sent[0]])
+  expect([dialog(), asksFirst()]).toEqual([undefined, false])
+  await push('ย้ายไปรอทำลาย')
+  expect([field('จำนวน').value, field('จำนวน').readOnly]).toEqual(['', false])
+})
+
+test('STK-05/S35 refused before the server looked for the key, it is still not known after the dialog was closed', async () => {
+  await open('/stock/held', ['adjust-stock'])
+  await push('ย้ายไปรอทำลาย')
+  await fill('2', 'เสียหาย')
+  replies = ['no answer', refusal('forbidden', {}, 403)]
+  await push('ย้ายไปรอทำลาย 2 เม็ด')
+  await push('ส่งอีกครั้ง')
+  await push('ไม่ทำ')
+  await push('ย้ายไปรอทำลาย')
+  expect(dialog()).toContain('ไม่ทราบว่าย้ายไปรอทำลายแล้วหรือยัง')
+})
+
+test('STK-05/S35 after a refusal nothing is left to send again', async () => {
+  await open('/stock/held', ['adjust-stock'])
+  await push('ย้ายไปรอทำลาย')
+  await fill('2', 'เสียหาย')
+  replies = [refusal('forbidden', {}, 403)]
+  await push('ย้ายไปรอทำลาย 2 เม็ด')
+  await push('ไม่ทำ')
+  await push('ย้ายไปรอทำลาย')
+  expect(field('จำนวน').value).toBe('')
+})
+
+test('STK-05/S37 a held lot that left the list keeps the number that was known last', async () => {
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  lots[''] = { lots: [{ ...held, quarantined: 1000 }] }
+  await push('ปล่อยกลับไปขาย')
+  await fill('1200', 'ตรวจแล้ว')
+  lots[''] = { lots: [] }
+  replies = [refusal('not_enough', { available: 0 })]
+  await push('ปล่อยกลับไปขาย 1,200 เม็ด')
+  for (const said of ['ตอนนี้มีแค่ 0 เม็ด', 'ตอนนี้มี 0 เม็ด']) expect(dialog()).toContain(said)
 })
