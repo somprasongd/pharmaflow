@@ -45,56 +45,101 @@ type Source struct {
 	Section          *string
 }
 
-// ListLabels finds the labels in use for a drug of which every ingredient is in the list and in the register, and why none is exact, or "".
-// A label for another strength, or for one that cannot be compared, is only a reason and never in the list.
-func (*Service) ListLabels(ctx context.Context, r db.Reader, form, route string, ingredients []ItemIngredient) ([]Label, NoLabel, error) {
-	parts := make([][]*string, 0, len(ingredients))
-	for _, i := range ingredients {
-		parts = append(parts, []*string{&i.Code, orNil(i.Strength), i.StrengthUnit, orNil(i.PerAmount), i.PerUnit})
-	}
-	said, err := json.Marshal(parts)
-	if err != nil {
-		return nil, "", err
-	}
-	q := drugrefdb.New(r)
-	rows, err := q.ListLabels(ctx, drugrefdb.ListLabelsParams{Parts: said, Form: form, Route: route})
-	if err != nil {
-		return nil, "", err
-	}
-	nearest := int32(5)
-	all, revisions := make([]Label, 0, len(rows)), make([]int64, 0, len(rows))
-	for _, l := range rows {
-		if nearest = min(nearest, l.Fit); l.Fit > 2 {
-			continue
+// Formula is what decides which label is for a drug: all that is in it, and every ingredient in the register.
+type Formula struct {
+	Form, Route string
+	Ingredients []ItemIngredient
+}
+
+// Match is the codes of the labels in use for a drug. A label for another strength, or for one that cannot be compared, is only a reason.
+type Match struct {
+	Exact, ToChoose []string
+	Why             NoLabel // why none is exact, or empty
+}
+
+// MatchLabels gives the labels for each of these. It asks the database once, also for thousands.
+func (*Service) MatchLabels(ctx context.Context, r db.Reader, formulas []Formula) ([]Match, error) {
+	asked := make([][]any, 0, len(formulas))
+	for _, f := range formulas {
+		parts := make([][]*string, 0, len(f.Ingredients))
+		for _, i := range f.Ingredients {
+			parts = append(parts, []*string{&i.Code, orNil(i.Strength), i.StrengthUnit, orNil(i.PerAmount), i.PerUnit})
 		}
-		revisions = append(revisions, l.RevisionID)
-		all = append(all, Label{IsExact: l.Fit == 1, Code: l.Code, Release: l.Version, Name: l.NameTh, Audience: l.Audience, MinAge: l.MinAgeMonths, MaxAge: l.MaxAgeMonths, DoseSource: l.DoseSource,
-			HasUnsourced: l.HasUnsourced, Note: l.NoteTh, UsedFor: l.UsedForTh, HowToUse: l.HowToUseTh, Warnings: l.WarningsTh, Notice: l.NoticeTh})
+		asked = append(asked, []any{f.Form, f.Route, parts})
 	}
-	why := [...]NoLabel{1: "", 2: StrengthNotSame, 3: StrengthNotSame, 4: OtherStrength, 5: NoLabelAtAll}[nearest]
-	if nearest == 2 && slices.ContainsFunc(ingredients, func(i ItemIngredient) bool { return i.Strength == "" }) {
-		why = StrengthNotAllSaid
+	drugs, err := json.Marshal(asked)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := drugrefdb.New(r).MatchLabels(ctx, drugs)
+	if err != nil {
+		return nil, err
+	}
+	all := slices.Repeat([]Match{{Why: NoLabelAtAll}}, len(formulas))
+	for _, l := range rows { // the nearest of each come first
+		its := &all[l.N-1]
+		if its.Why == NoLabelAtAll {
+			its.Why = [...]NoLabel{1: "", 2: StrengthNotSame, 3: StrengthNotSame, 4: OtherStrength}[l.Fit]
+			if l.Fit == 2 && slices.ContainsFunc(formulas[l.N-1].Ingredients, func(i ItemIngredient) bool { return i.Strength == "" }) {
+				its.Why = StrengthNotAllSaid
+			}
+		}
+		switch l.Fit {
+		case 1:
+			its.Exact = append(its.Exact, l.Code)
+		case 2:
+			its.ToChoose = append(its.ToChoose, l.Code)
+		}
+	}
+	return all, nil
+}
+
+// ListLabels gives the labels for one drug as MatchLabels finds them, with their text.
+func (s *Service) ListLabels(ctx context.Context, r db.Reader, form, route string, ingredients []ItemIngredient) ([]Label, NoLabel, error) {
+	fits, err := s.MatchLabels(ctx, r, []Formula{{form, route, ingredients}})
+	if err != nil {
+		return nil, "", err
+	}
+	all, err := s.Labels(ctx, r, false, append(fits[0].Exact, fits[0].ToChoose...)...)
+	for n := range all {
+		all[n].IsExact = slices.Contains(fits[0].Exact, all[n].Code)
+	}
+	return all, fits[0].Why, err
+}
+
+// Labels gives all of those in use, or only those with one of these codes: none of them for no code. IsExact says nothing in it, as it is not about one drug.
+func (*Service) Labels(ctx context.Context, r db.Reader, isAll bool, codes ...string) ([]Label, error) {
+	q := drugrefdb.New(r)
+	rows, err := q.ListLabels(ctx, drugrefdb.ListLabelsParams{IsAll: isAll, Codes: codes})
+	if err != nil {
+		return nil, err
+	}
+	all, revisions, at := make([]Label, 0, len(rows)), make([]int64, 0, len(rows)), map[int64]int{}
+	for n, l := range rows {
+		revisions, at[l.RevisionID] = append(revisions, l.RevisionID), n
+		all = append(all, Label{Code: l.Code, Release: l.Version, Name: l.NameTh, Audience: l.Audience, MinAge: l.MinAgeMonths, MaxAge: l.MaxAgeMonths, DoseSource: l.DoseSource,
+			HasUnsourced: l.HasUnsourced, Note: l.NoteTh, UsedFor: l.UsedForTh, HowToUse: l.HowToUseTh, Warnings: l.WarningsTh, Notice: l.NoticeTh})
 	}
 	lines, err := q.ListLabelLines(ctx, revisions)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	for _, n := range lines {
 		numbers := map[string]string{}
 		if err := json.Unmarshal(n.Numbers, &numbers); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		text := n.TextTh
 		for mark, number := range numbers {
 			text = strings.ReplaceAll(text, "{"+mark+"}", number)
 		}
-		its := &all[slices.Index(revisions, n.RevisionID)]
+		its := &all[at[n.RevisionID]]
 		its.Lines = append(its.Lines, LabelLine{n.Field, text})
 	}
 	sources, err := q.ListLabelSources(ctx, revisions)
 	for _, s := range sources {
-		its := &all[slices.Index(revisions, s.RevisionID)]
+		its := &all[at[s.RevisionID]]
 		its.Sources = append(its.Sources, Source{s.Kind, s.Title, s.Url, s.Section})
 	}
-	return all, why, err
+	return all, err
 }

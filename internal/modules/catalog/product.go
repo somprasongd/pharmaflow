@@ -78,7 +78,7 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 	} else if err != nil {
 		return p, err
 	}
-	items, err := q.ListIngredients(ctx, id)
+	items, err := q.ListIngredients(ctx, []int64{id})
 	if err != nil {
 		return p, err
 	}

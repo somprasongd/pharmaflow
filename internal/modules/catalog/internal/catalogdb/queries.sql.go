@@ -877,11 +877,12 @@ func (q *Queries) ListForDevice(ctx context.Context, shop int64) ([]ListForDevic
 }
 
 const listIngredients = `-- name: ListIngredients :many
-select i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text, '')::text as strength, i.strength_unit, coalesce(trim_scale(i.per_amount)::text, '')::text as per_amount, i.per_unit
-from catalog.product_ingredient i where i.product_id = $1 order by i.position
+select i.product_id, i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text, '')::text as strength, i.strength_unit, coalesce(trim_scale(i.per_amount)::text, '')::text as per_amount, i.per_unit
+from catalog.product_ingredient i where i.product_id = any ($1::bigint[]) order by i.product_id, i.position
 `
 
 type ListIngredientsRow struct {
+	ProductID     int64
 	IngredientID  *int64
 	SubstanceName string
 	Strength      string
@@ -890,8 +891,8 @@ type ListIngredientsRow struct {
 	PerUnit       *string
 }
 
-func (q *Queries) ListIngredients(ctx context.Context, product int64) ([]ListIngredientsRow, error) {
-	rows, err := q.db.Query(ctx, listIngredients, product)
+func (q *Queries) ListIngredients(ctx context.Context, products []int64) ([]ListIngredientsRow, error) {
+	rows, err := q.db.Query(ctx, listIngredients, products)
 	if err != nil {
 		return nil, err
 	}
@@ -900,6 +901,7 @@ func (q *Queries) ListIngredients(ctx context.Context, product int64) ([]ListIng
 	for rows.Next() {
 		var i ListIngredientsRow
 		if err := rows.Scan(
+			&i.ProductID,
 			&i.IngredientID,
 			&i.SubstanceName,
 			&i.Strength,
@@ -1247,6 +1249,56 @@ func (q *Queries) ListSentPictures(ctx context.Context, arg ListSentPicturesPara
 			&i.NameTh,
 			&i.GenericName,
 			&i.StrengthText,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listToLabel = `-- name: ListToLabel :many
+select p.id, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete from catalog.product p
+where p.id = $1::bigint
+  or $1::bigint is null and exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = $2::bigint and not s.suspended) order by p.id
+`
+
+type ListToLabelParams struct {
+	Product *int64
+	Shop    int64
+}
+
+type ListToLabelRow struct {
+	ID                  int64
+	Kind                *string
+	IsKit               bool
+	DosageForm          *string
+	Route               *string
+	HasIngredient       *bool
+	IngredientsComplete bool
+}
+
+// One product of the group, or without one every product that this shop sells and has not suspended.
+func (q *Queries) ListToLabel(ctx context.Context, arg ListToLabelParams) ([]ListToLabelRow, error) {
+	rows, err := q.db.Query(ctx, listToLabel, arg.Product, arg.Shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListToLabelRow
+	for rows.Next() {
+		var i ListToLabelRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.IsKit,
+			&i.DosageForm,
+			&i.Route,
+			&i.HasIngredient,
+			&i.IngredientsComplete,
 		); err != nil {
 			return nil, err
 		}

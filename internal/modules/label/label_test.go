@@ -47,7 +47,7 @@ var (
 func setup(t *testing.T) (*Service, dbtest.DB) {
 	t.Helper()
 	d := dbtest.New(t)
-	exec(t, d, people)
+	exec(t, d, people+"; "+devices)
 	for _, l := range [][2]string{
 		{"L1", "tablet|oral|MADE-UP-1:5mg"}, {"L2", "tablet|oral|MADE-UP-1:5mg"}, {"L3", "tablet|oral|MADE-UP-1:10mg"}, {"L4", "tablet|oral|MADE-UP-1"},
 		{"L5", "tablet|oral|MADE-UP-1:5mg+MADE-UP-2:10mg"}, {"L6", "tablet|vaginal|MADE-UP-1:5mg"}, {"L7", "tablet|oral|MADE-UP-1:5mg"}, {"L0", "capsule|oral|MADE-UP-2:5mg"},
@@ -98,6 +98,7 @@ func TestLabelsOfAProduct(t *testing.T) {
 	tablet := func(in string) product { return product{kind: "drug", form: "tablet", route: "oral", in: in} }
 	liquid := func(in string) product { return product{kind: "drug", form: "liquid", route: "oral", in: in} }
 	const five = `[["MADE-UP-1", 5, "mg"]]`
+	wanted := map[int64]string{} // of the whole shop at once
 	for _, c := range []struct {
 		name string
 		product
@@ -136,7 +137,9 @@ func TestLabelsOfAProduct(t *testing.T) {
 		{"LBL-03/S5 no route", product{kind: "drug", form: "tablet", in: five}, " |  | form_unknown"},
 		{"LBL-03/S5 another route than those of labels", product{kind: "drug", form: "tablet", route: "other", in: five}, " |  | form_unknown"},
 	} {
-		all, err := s.ofProduct(t.Context(), owner, c.add(t, d))
+		id := c.add(t, d)
+		wanted[id] = c.want
+		all, err := s.ofProduct(t.Context(), owner, id)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -147,6 +150,16 @@ func TestLabelsOfAProduct(t *testing.T) {
 		if got := codes(all.Labels) + " | " + codes(all.ToChoose) + " | " + why; got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+	exec(t, d, "insert into catalog.shop_product (shop_id, product_id) select 1, id from catalog.product")
+	for _, p := range *s.set(t, till, labelapi.LabelSet{}).Products {
+		if got := said(p); got != wanted[p.Id] {
+			t.Errorf("OFF-01/S361 product %d: %q, want %q", p.Id, got, wanted[p.Id])
+		}
+		delete(wanted, p.Id)
+	}
+	if len(wanted) > 0 {
+		t.Errorf("OFF-01/S360 the device does not get %v", wanted)
 	}
 }
 

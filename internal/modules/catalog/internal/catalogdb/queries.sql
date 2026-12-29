@@ -11,8 +11,14 @@ from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.id = sqlc.arg(id);
 
 -- name: ListIngredients :many
-select i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text, '')::text as strength, i.strength_unit, coalesce(trim_scale(i.per_amount)::text, '')::text as per_amount, i.per_unit
-from catalog.product_ingredient i where i.product_id = sqlc.arg(product) order by i.position;
+select i.product_id, i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text, '')::text as strength, i.strength_unit, coalesce(trim_scale(i.per_amount)::text, '')::text as per_amount, i.per_unit
+from catalog.product_ingredient i where i.product_id = any (sqlc.arg(products)::bigint[]) order by i.product_id, i.position;
+
+-- name: ListToLabel :many
+-- One product of the group, or without one every product that this shop sells and has not suspended.
+select p.id, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete from catalog.product p
+where p.id = sqlc.narg(product)::bigint
+  or sqlc.narg(product)::bigint is null and exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint and not s.suspended) order by p.id;
 
 -- name: AddProduct :one
 -- No row: the group has a product of this item of the central data already.
