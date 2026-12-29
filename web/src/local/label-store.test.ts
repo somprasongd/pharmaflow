@@ -145,9 +145,9 @@ test('OFF-01/S377 what this device does not know is not that there is no label',
   expect(await store.labels.read(sold(), 1)).toEqual(unknown('unread'))
 })
 
+const post = (staffId: number, startsOn = '2026-01-01') => ({ staffId, type: 'in_charge' as const, startsOn, endsOn: null, notifiedOn: null })
 test('OFF-01/S378 the shop and who is on duty, and what is missing', async () => {
   const at = Date.parse('2026-12-29T05:00:00Z')
-  const post = (staffId: number, startsOn = '2026-01-01') => ({ staffId, type: 'in_charge' as const, startsOn, endsOn: null, notifiedOn: null })
   const people = [1, 2, 3].map((id) => ({ id, name: `สมมติ ${id}`, mayDispense: true, mayOverrideSafety: true, mayExceedDiscount: false, shut: null }))
   const store = (on: number[] | null, more: { posts?: null; people?: null } = {}) => ({
     duty: async () => ({ posts: more.posts === null ? null : [post(1), post(2), post(3, '2027-01-01')], on: on && on.map((staffId) => ({ staffId, since: 1, seen: 1 })) }),

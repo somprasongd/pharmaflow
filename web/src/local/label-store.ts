@@ -35,6 +35,7 @@ export type SavedLabels = { is: 'saved' } | { is: 'refused'; because: 'unclear' 
 export type LabelsHere = { is: 'known'; labels: DrugLabel[]; toChoose: DrugLabel[]; noneBecause: NoLabel | null } | { is: 'unknown'; because: 'not_kept' | 'unread' | 'other_product' }
 
 const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const, because })
+const wrong = (where: string) => ({ ...refused('wrong'), where })
 const unknown = (because: Extract<LabelsHere, { is: 'unknown' }>['because']): LabelsHere => ({ is: 'unknown', because })
 
 /** Whether the labels are for what each product that is sold is now. */
@@ -61,17 +62,16 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
       const [kept, count] = [await head(), await labels.count()]
       const now = { epoch: set.epoch, central, from: set.serverTime }
       if (!kept) return { ...now, mark: null }
-      const isWhole = count === kept.texts + 1
-      if (isWhole && isSame(kept, set) && kept.epoch === now.epoch && (central ?? kept.central) === kept.central && now.from >= kept.from && now.from < kept.until && isOf(kept.products, set)) return null
-      return { ...now, mark: kept.mark, ...(isWhole && { haveTexts: kept.textsVersion, haveProducts: kept.productsVersion }) }
+      const isAll = count === kept.texts + 1
+      if (isAll && isSame(kept, set) && kept.epoch === now.epoch && (central ?? kept.central) === kept.central && now.from >= kept.from && now.from < kept.until && isOf(kept.products, set)) return null
+      return { ...now, mark: kept.mark, ...(isAll && { haveTexts: kept.textsVersion, haveProducts: kept.productsVersion }) }
     }),
 
     /** sent: what the server answered to asked, as it came. */
     async take(sent: unknown, { mark, haveTexts, haveProducts, ...now }: AskedLabels): Promise<SavedLabels> {
       let its: LabelSet
-      try { fits(its = all(sent)) } catch (e) { if (e instanceof NotRight) return { ...refused('wrong'), where: e.where }; throw e }
+      try { fits(its = all(sent)) } catch (e) { if (e instanceof NotRight) return wrong(e.where); throw e }
       const { shopId, deviceId, texts, textsVersion, productsVersion } = its
-      const wrong = (where: string) => ({ ...refused('wrong'), where })
       if (!texts && textsVersion !== haveTexts) return wrong('.textsVersion')
       if (!its.products && productsVersion !== haveProducts) return wrong('.productsVersion')
       return inOne('rw', [rows, labels], async (): Promise<SavedLabels> => {

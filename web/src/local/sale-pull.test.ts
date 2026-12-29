@@ -523,7 +523,7 @@ const labelsAsked = () => labels.mock.calls.map(([url]) => url)
 const seeLabels = (its: ReturnType<typeof tab>, times: number, labelPull: object | undefined) => until(() => expect([labels.mock.calls.length, its.told.at(-1)!.labelPull]).toEqual([times, labelPull]))
 /** What this device says of a product, for the set that the page holds. */
 const labelOf = (its: ReturnType<typeof tab>, id = 3) => saleStore(openStore({ name: `p${last}` })).labels.read(its.told.at(-1)!.set!, id)
-const turn = async (its: ReturnType<typeof tab>, position: number, more = {}) => { server.mockImplementation(async () => answer(sent(position, { serverTime: `2026-06-15T05:00:${10 + position}Z`, ...more }))); online(); await its.see(position, saved); await settled() }
+const nextRound = async (its: ReturnType<typeof tab>, position: number, more = {}) => { server.mockImplementation(async () => answer(sent(position, { serverTime: `2026-06-15T05:00:${10 + position}Z`, ...more }))); online(); await its.see(position, saved); await settled() }
 test('OFF-01/S374 OFF-01/S375 the labels come after the rest, and again only when a product, the central data or the time says so, with the versions that are here', async () => {
   server.mockImplementation(async () => { expect(labels).toHaveBeenCalledTimes(0); return answer(sent(5)) })
   drugs.mockImplementation(gives())
@@ -531,26 +531,26 @@ test('OFF-01/S374 OFF-01/S375 the labels come after the rest, and again only whe
   const its = tab()
   await seeLabels(its, 1, saved)
   expect(await labelOf(its)).toMatchObject({ is: 'known', labels: [{ code: 'LBL-90001' }] })
-  await turn(its, 6, { products: file.set.products.map((p) => ({ ...p, tradeName: `Made-up ${p.id}`, fingerprint: `other-${p.id}` })) })
+  await nextRound(its, 6, { products: file.set.products.map((p) => ({ ...p, tradeName: `Made-up ${p.id}`, fingerprint: `other-${p.id}` })) })
   expect(labelsAsked()).toEqual(['/api/sale-set/labels'])
   // 10 mg now in the set to sell with, and still 5 mg in the labels that are here.
   const other = { products: file.set.products.map((p) => (p.id === 3 ? { ...p, labelKey: 'other' } : p)) }
   labels.mockImplementation(down)
-  await turn(its, 7, other)
+  await nextRound(its, 7, other)
   await seeLabels(its, 2, { is: 'no_answer' })
   expect([labelsAsked()[1], await labelOf(its), await labelOf(its, 2)]).toEqual(['/api/sale-set/labels?haveTexts=t1&haveProducts=p1', { is: 'unknown', because: 'other_product' }, expect.objectContaining({ is: 'known' })])
   labels.mockImplementation(async () => answer(labelsHere({ texts: null, productsVersion: 'p2', products: labelsHere().products!.map((p) => (p.id === 3 ? { ...p, labelKey: 'other' } : p)) })))
-  await turn(its, 8, other)
+  await nextRound(its, 8, other)
   await seeLabels(its, 3, saved)
   expect(await labelOf(its)).toMatchObject({ is: 'known' })
   labels.mockImplementation(async () => answer(labelsHere({ texts: null, productsVersion: 'p2', products: null })))
-  await turn(its, 9, { ...other, serverTime: '2026-06-15T09:00:01Z' })
+  await nextRound(its, 9, { ...other, serverTime: '2026-06-15T09:00:01Z' })
   await seeLabels(its, 4, saved)
-  await turn(its, 10, { ...other, serverTime: '2026-06-15T09:05:00Z' })
+  await nextRound(its, 10, { ...other, serverTime: '2026-06-15T09:05:00Z' })
   expect(labels).toHaveBeenCalledTimes(4)
   // A label may be withdrawn in it.
   drugs.mockImplementation(gives({ data: null, centralVersion: 9 }))
-  await turn(its, 11, { ...other, serverTime: '2026-06-15T09:10:00Z' })
+  await nextRound(its, 11, { ...other, serverTime: '2026-06-15T09:10:00Z' })
   await seeLabels(its, 5, saved)
 })
 test.each<[string, () => Promise<Response>, object]>([
@@ -563,11 +563,11 @@ test.each<[string, () => Promise<Response>, object]>([
   const its = tab()
   await seeLabels(its, 1, saved)
   labels.mockImplementation(says)
-  await turn(its, 6, { serverTime: '2026-06-16T05:00:00Z' })
+  await nextRound(its, 6, { serverTime: '2026-06-16T05:00:00Z' })
   await seeLabels(its, 2, told)
   await seeDrugs(its, 'v1', saved)
   expect(await labelOf(its)).toMatchObject({ is: 'known' })
-  await turn(its, 7, { serverTime: '2026-06-16T05:05:00Z' })
+  await nextRound(its, 7, { serverTime: '2026-06-16T05:05:00Z' })
   await seeLabels(its, 3, told)
 })
 test('OFF-01/S374 the set to sell with does not wait for labels that do not come, and without a server nobody asks for them', async () => {
@@ -593,7 +593,7 @@ test('OFF-01/S372 another tab keeps labels meanwhile: it asks once more. A devic
   drugs.mockImplementation(gives())
   const other = saleStore(openStore({ name: `p${last}` })).labels
   const its = tab()
-  labels.mockImplementation(async () => { const asked = await other.asking({ ...its.told.at(-1)!.set!, epoch: `o${labels.mock.calls.length}` }, null); await other.take(labelsHere(), asked as never); return answer(labelsHere()) })
+  labels.mockImplementation(async () => { const before = await other.asking({ ...its.told.at(-1)!.set!, epoch: `o${labels.mock.calls.length}` }, null); await other.take(labelsHere(), before as never); return answer(labelsHere()) })
   await seeLabels(its, 2, { is: 'refused', because: 'unclear' })
   labels.mockImplementation(async () => { server.mockImplementation(async () => revoked()); return revoked() })
   online()
