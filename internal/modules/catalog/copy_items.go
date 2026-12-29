@@ -116,6 +116,10 @@ func (s *Service) copyItems(ctx context.Context, who db.Actor, in catalogapi.Cen
 		if err := org.LockRights(ctx, tx, needed(in.Confirm)...); err != nil {
 			return err
 		}
+		isPharmacist, err := mayClassify(ctx, tx)
+		if err != nil {
+			return err
+		}
 		items, err := s.drugs.ListItems(ctx, tx, ids)
 		if err != nil {
 			return err
@@ -131,7 +135,7 @@ func (s *Service) copyItems(ctx context.Context, who db.Actor, in catalogapi.Cen
 			}
 			one := catalogapi.CentralItemCopied{Id: id}
 			var product int64
-			if one.Result, product, err = s.copyItem(ctx, tx, who, item, units[id], in.Confirm); err != nil {
+			if one.Result, product, err = s.copyItem(ctx, tx, who, item, units[id], isPharmacist, in.Confirm); err != nil {
 				return err
 			}
 			if product != 0 {
@@ -177,7 +181,7 @@ func (s *Service) copyItems(ctx context.Context, who db.Actor, in catalogapi.Cen
 // copyItem adds one, or gives the product that is there. item is empty when there is none. unit is what a person says that
 // the base unit is, for when the central data does not. confirm: a pharmacist confirms it, but nobody can confirm a drug
 // without a legal class.
-func (s *Service) copyItem(ctx context.Context, tx *db.Tx, who db.Actor, item drugref.Item, unit *string, confirm bool) (catalogapi.CopyResult, int64, error) {
+func (s *Service) copyItem(ctx context.Context, tx *db.Tx, who db.Actor, item drugref.Item, unit *string, isPharmacist, confirm bool) (catalogapi.CopyResult, int64, error) {
 	if item.ID == 0 {
 		return catalogapi.CopyNotFound, 0, nil
 	}
@@ -225,7 +229,13 @@ func (s *Service) copyItem(ctx context.Context, tx *db.Tx, who db.Actor, item dr
 		return "", 0, err
 	}
 	confirm = confirm && !likeDrug // nobody has seen that yet
-	id, err := insertProduct(ctx, q, who, item, d, ids, standing{checked: confirm, likeDrug: likeDrug, waits: !confirm && (notRegistered || item.Condition != nil)})
+	waits := notRegistered || item.Condition != nil
+	if !waits && !isPharmacist && baseUnitOf(item) == "" {
+		if waits, err = s.mayBeLimited(ctx, tx, d); err != nil {
+			return "", 0, err
+		}
+	}
+	id, err := insertProduct(ctx, q, who, item, d, ids, standing{checked: confirm, likeDrug: likeDrug, waits: !confirm && waits})
 	if db.NoRow(err) { // somebody else was first, and has saved it now
 		id, err = there()
 		return catalogapi.CopyAlreadyThere, id, err

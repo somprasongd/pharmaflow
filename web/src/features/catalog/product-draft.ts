@@ -10,7 +10,11 @@ export const emptyDetails: ProductDetails = {
 }
 export const known: Record<ProductDetails['ingredientsKnown'], string> = { complete: 'ครบแล้ว', partial: 'รู้ไม่ครบ', unknown: 'ไม่ทราบ', none: 'ไม่มีตัวยา' }
 
-export const bottleOf = ({ bottleMl }: ProductDetails) => (bottleMl ? `${bottleMl} มล.` : UNKNOWN)
+type Bottle = Pick<ProductDetails, 'kind' | 'dosageForm' | 'bottleMl'>
+/** 0: what was typed is no whole number. The server refuses it, and says so at the field. */
+export const bottleOf = ({ bottleMl }: Bottle) => (bottleMl === 0 ? 'ยังไม่ใช่จำนวนเต็ม' : bottleMl ? `${bottleMl} มล.` : UNKNOWN)
+/** What is taken by mouth out of a bottle, or already has the number. For anything else nobody has to know it. */
+export const isBottled = ({ kind, dosageForm, bottleMl }: Bottle) => bottleMl != null || (kind === 'drug' && (dosageForm === 'oral_liquid' || dosageForm === 'oral_drops'))
 const textOf = (typed: string | null) => typed?.trim() || null
 const cleanIngredient = ({ code, name, strength, strengthUnit, perAmount, perUnit }: ProductIngredient): ProductIngredient =>
   ({ code, name, strength: textOf(strength), strengthUnit: strengthUnit || null, perAmount: textOf(perAmount), perUnit: perUnit || null })
@@ -76,6 +80,11 @@ const counted = ({ dosageForm, bottleMl }: ProductDetails) => ({ dosageForm, bot
 /** What the server compares with the drugs of the central data. */
 const called = ({ kind, tradeName, nameTh, genericName, registrationNo }: ProductDetails) => ({ kind, tradeName, nameTh, genericName, registrationNo })
 
+/** Of these the law may limit the quantity. The server knows the ingredients and says of which. */
+export const mayBeLimited = ({ kind, legalClass }: Pick<ProductDetails, 'kind' | 'legalClass'>) => kind === 'drug' && (!legalClass || legalClass === 'dangerous')
+/** What somebody else than a pharmacist hears before saving what such a drug is counted with. */
+export const limitWarning = { title: 'ถ้ากฎหมายจำกัดจำนวนที่ขายของยานี้ จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน', text: 'เช่น ยาแก้ไอที่มีเดกซ์โตรเมธอร์แฟน ยาแก้แพ้บางตัว หรือยาที่ยังรู้ตัวยาไม่ครบ โปรแกรมดูให้ตอนบันทึก แก้กลับทีหลังไม่พอ ยาอื่นขายต่อได้' }
+
 /** What saving without confirming does to the sale. Said before it is saved. The server decides again. */
 export function warningOf(typed: ProductDetails, seen?: Product): { title: string; text: string } | undefined {
   const d = clean(typed)
@@ -88,9 +97,7 @@ export function warningOf(typed: ProductDetails, seen?: Product): { title: strin
   const until = !d.kind ? `จะระบุชนิด${waits ? 'และเภสัชกรยืนยัน' : ''}` : !waits ? undefined : d.kind === 'drug' && !d.legalClass ? 'จะระบุประเภทยาและเภสัชกรยืนยัน' : 'เภสัชกรจะยืนยัน'
   if (stops) return { title: `บันทึกแล้วต้องให้เภสัชกรยืนยัน${seen.checkedAt ? 'ใหม่' : ''}`, text: `ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า${until} แก้กลับทีหลังไม่พอ` }
   if (until) return { title: `${d.kind === 'drug' ? 'ยาตัวนี้' : 'สินค้านี้'}ขายไม่ได้จนกว่า${until}`, text: 'บันทึกไว้ก่อนได้' }
-  if (old && d.kind === 'drug' && (!d.legalClass || d.legalClass === 'dangerous') && !same(counted(d), counted(old))) {
-    return { title: 'ถ้ากฎหมายจำกัดจำนวนที่ขายของยานี้ จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน', text: 'เช่น ยาแก้ไอที่มีเดกซ์โตรเมธอร์แฟน ยาแก้แพ้บางตัว หรือยาที่ยังรู้ตัวยาไม่ครบ โปรแกรมดูให้ตอนบันทึก แก้กลับทีหลังไม่พอ ยาอื่นขายต่อได้' }
-  }
+  if (old && mayBeLimited(d) && !same(counted(d), counted(old))) return { ...limitWarning, text: `${limitWarning.text}${seen.checkedAt ? ' แต่จะกลับไปขึ้นว่า “ยังไม่ตรวจ”' : ''}` }
   if (isNamedAnew && !seen?.checkedAt) return { title: 'ถ้าชื่อหรือเลขทะเบียนตรงกับยา จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน', text: 'โปรแกรมเทียบให้ตอนบันทึก' }
   // Everything but the manufacturer is what a pharmacist confirmed.
   if (!old || !seen.checkedAt || same({ ...d, manufacturer: null }, { ...old, manufacturer: null })) return undefined
@@ -103,7 +110,7 @@ export const missingFrom = ({ kind, legalClass }: Pick<ProductDetails, 'kind' | 
 export function confirmedBySaving(typed: ProductDetails, seen?: ProductSeen) {
   const d = clean(typed)
   const lines = [`ชนิด: ${kindOf(d)} · ประเภทยา: ${legalClassOf(d, [])}`, `ตัวยา: ${ingredientsPart.inWords(d)}`, 'รวมช่องอื่นทุกช่อง และช่องที่พับอยู่ด้วย']
-  if (d.bottleMl) lines.splice(2, 0, `มิลลิลิตรต่อขวด: ${bottleOf(d)}`)
+  if (isBottled(d)) lines.splice(2, 0, `มิลลิลิตรต่อขวด: ${bottleOf(d)}`)
   if (seen?.units) lines.splice(1, 0, `หน่วย: ${allUnits(seen.units, d.baseUnit)}`)
   if (seen?.classConflict) lines.unshift(`ประเภทยาไม่ตรงกัน ${bothClasses(seen.classConflict.registration, seen.classConflict.label)}`)
   if (seen?.conditionText) lines.unshift(`เงื่อนไขของทะเบียน: ${seen.conditionText}`)

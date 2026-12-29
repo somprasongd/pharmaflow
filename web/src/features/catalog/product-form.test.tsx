@@ -465,9 +465,8 @@ test('PRD-03/S28 what somebody else changed comes into the form, what was typed 
   expect(sent[1]?.body).toEqual({ version: 8, confirm: false, details: { ...drug, nameTh: 'ชื่อของฉัน', manufacturer: 'โรงงานใหม่' } })
 })
 
-test('PRD-01/S124 the form has no field for how much is in a bottle, and never takes it away', async () => {
+test('PRD-01/S124 another field is saved, and how much is in a bottle stays as it is now', async () => {
   await openChange({}, { bottleMl: 60 }, true)
-  expect(labels().some((each) => each.startsWith('มิลลิลิตร'))).toBe(false)
   await type('ชื่อไทย', 'ชื่อของฉัน')
   expect(text()).toContain('มิลลิลิตรต่อขวด: 60 มล.')
   replies = [refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')]
@@ -483,6 +482,55 @@ test.each([['dangerous', true], ['general', false]])('PRD-01/S124 another form o
   await openChange({}, { legalClass })
   await type('รูปแบบยา', '')
   expect([text().includes('ถ้ากฎหมายจำกัดจำนวนที่ขายของยานี้ จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน'), text().includes('การแก้นี้ไม่ทำให้หยุดขาย')]).toEqual([mayStop, !mayStop])
+})
+
+const hasBottle = () => labels().some((each) => each.startsWith(bottle))
+const bottle = 'มิลลิลิตรต่อขวด'
+test('PRD-01/S125 how much is in a bottle is asked of what is drunk from one, is never guessed, and goes only when somebody empties it', async () => {
+  await openChange({}, { legalClass: 'dangerous', tradeName: 'Made-up Syrup 60 ml', strengthText: '15 mg/5 ml, 60 มล.' })
+  expect([hasBottle(), find<HTMLDetailsElement>('form details').open]).toEqual([false, false])
+  for (const [form, isAsked] of [['oral_liquid', true], ['tablet', false], ['oral_drops', true]] as const) {
+    const option = document.createElement('option') // the server of this test knows no real form
+    option.value = form
+    field('รูปแบบยา').append(option)
+    await type('รูปแบบยา', form)
+    expect([form, hasBottle()]).toEqual([form, isAsked])
+  }
+  expect(field(bottle).value).toBe('')
+  await type(bottle, '60')
+  await type('รูปแบบยา', '')
+  expect([field(bottle).value, text().includes('ถ้ากฎหมายจำกัดจำนวนที่ขายของยานี้'), text().includes('แต่จะกลับไปขึ้นว่า “ยังไม่ตรวจ”')]).toEqual(['60', true, true])
+  await push(save)
+  expect(sent.map(({ body }) => body.details.bottleMl)).toEqual([60])
+})
+
+test('PRD-01/S125 what is no whole number stays to be seen and is not sent as not known, and an empty field is', async () => {
+  await openChange({}, { bottleMl: 60, dosageForm: 'made-up-form' })
+  expect([field(bottle).value, find<HTMLDetailsElement>('form details').open]).toEqual(['60', true])
+  const wrong = refused(422, 'invalid', 'ข้อมูลไม่ถูกต้อง', [{ field: 'details.bottleMl', message: 'ใส่จำนวนเต็ม 1 ถึง 5000 หรือเว้นว่างถ้าไม่ทราบ' }])
+  for (const [typed, isSent] of [['60.5', 0], ['5001', 5001], ['-60', 0], ['หกสิบ', 0]] as const) {
+    await type(bottle, typed)
+    replies = [wrong]
+    await push(save)
+    expect([field(bottle).value, sent.at(-1)?.body.details.bottleMl, errorAt(bottle)]).toEqual([typed, isSent, 'ใส่จำนวนเต็ม 1 ถึง 5000 หรือเว้นว่างถ้าไม่ทราบ'])
+  }
+  await type(bottle, '')
+  expect([hasBottle(), field(bottle).value]).toEqual([true, ''])
+  await push(save)
+  expect(sent.at(-1)?.body.details.bottleMl).toBe(null)
+})
+
+test.each<[string, Partial<ProductDetails>, string | undefined]>([
+  ['a liquid', { dosageForm: 'oral_liquid' }, 'ไม่ทราบ'], ['drops', { dosageForm: 'oral_drops', bottleMl: 15 }, '15 มล.'], ['something that has it already', { dosageForm: 'tablet', bottleMl: 60 }, '60 มล.'], ['a tablet', { dosageForm: 'tablet' }, undefined],
+])('PRD-01/S126 of %s the details say how much is in a bottle or that nobody knows, and so does the form before a pharmacist confirms by saving', async (_, details, ml) => {
+  product = made({ ...details, legalClass: 'dangerous' }, { checkedAt: null })
+  await open(true, true)
+  await click(find('tbody button'))
+  await settle()
+  const shown = Object.fromEntries([...document.querySelectorAll('dt')].map((each) => [each.textContent, each.nextElementSibling?.textContent]))
+  expect([shown.รูปแบบยา, shown[bottle]]).toEqual([{ oral_liquid: 'ยาน้ำกิน', oral_drops: 'ยาหยดกิน', tablet: 'ยาเม็ด' }[details.dosageForm!], ml])
+  await push(change)
+  expect([text().includes('บันทึกแล้วถือว่าคุณยืนยัน'), /มิลลิลิตรต่อขวด: (ไม่ทราบ|\d+ มล\.)/.exec(text())?.[1]]).toEqual([true, ml])
 })
 
 test('PRD-03/S28 after no answer it is loaded first, and says when it was saved after all', async () => {

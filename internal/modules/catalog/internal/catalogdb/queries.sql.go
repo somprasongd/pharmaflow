@@ -1476,23 +1476,27 @@ const nextVersion = `-- name: NextVersion :exec
 update catalog.product p set
   checked_by = case when not $1::boolean or p.kind is distinct from 'drug' or ($2::boolean and p.checked_by = $3::bigint) then p.checked_by end,
   checked_at = case when not $1::boolean or p.kind is distinct from 'drug' or ($2::boolean and p.checked_by = $3::bigint) then p.checked_at end,
-  version = p.version + 1, updated_at = now(), updated_by = $3::bigint where p.id = $4
+  needs_pharmacist = p.needs_pharmacist or $4::boolean,
+  version = p.version + 1, updated_at = now(), updated_by = $3::bigint where p.id = $5
 `
 
 type NextVersionParams struct {
 	Holds       bool
 	MayClassify bool
 	By          int64
+	Waits       bool
 	ID          int64
 }
 
 // Of a product whose units or barcodes change, so a form that somebody has open does not save over it. holds: it changes what
-// a pharmacist confirmed with a drug. That stays only when the same person changes it and may still classify. It is sold as before.
+// a pharmacist confirmed with a drug. That stays only when the same person changes it and may still classify. It is sold as before,
+// unless waits: then it is not until a pharmacist confirms it.
 func (q *Queries) NextVersion(ctx context.Context, arg NextVersionParams) error {
 	_, err := q.db.Exec(ctx, nextVersion,
 		arg.Holds,
 		arg.MayClassify,
 		arg.By,
+		arg.Waits,
 		arg.ID,
 	)
 	return err
