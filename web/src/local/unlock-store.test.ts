@@ -555,6 +555,22 @@ test('SYS-04/S31 SYS-04/S33 whoever is on duty is so in every tab and after the 
   await page.goOnDuty(1, clock, false)
   expect(await dutyOf(page)).toEqual([])
 })
+const left = async () => { const its = await open().duty(); return 'is' in its ? its : its.leftAt }
+test('LBL-01/S34 when somebody last went off duty here is known in every tab, also after the server heard of it, and not on another device', async () => {
+  const page = await withPosts()
+  await goes(page)
+  expect(await left()).toBeUndefined()
+  // Nobody was, so nobody left.
+  await page.goOffDuty(3, clock)
+  expect(await left()).toBeUndefined()
+  await page.goOffDuty(1, clock + 5)
+  expect(await left()).toBe(clock + 5)
+  await page.db.table('unlock').where('key').startsWith('duty').delete()
+  await page.db.table('events').clear()
+  expect(await left()).toBe(clock + 5)
+  await page.pull({ deviceId: deviceId + 1 })
+  expect(await left()).toBeUndefined()
+})
 test.each([
   ['another shop', async (page: Page) => page.pull({ shopId: shopId + 1 }), false],
   ['another device', async (page: Page) => page.pull({ deviceId: deviceId + 1 }), false],

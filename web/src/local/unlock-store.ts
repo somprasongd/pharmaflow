@@ -37,11 +37,13 @@ interface OnlineRow extends Here { key: string; online: number }
  *  since, seen: when they went on duty, and when they last gave a PIN since, by the clock that bills are sold by. event: the last one with a PIN for it. Without one the row is of a
  *  version that told the server nothing, and is no duty: they give their PIN once more. */
 interface DutyRow extends Here, OnDuty { key: string; duty: true; epoch: string | null; event?: string }
+/** When somebody last went off duty here, by the clock that bills are sold by. */
+interface LeftRow extends Here { key: string; leftDuty: number }
 /** What a PIN that was right on this device can still be sealed for, as long as somebody needs to go on duty with it. The PIN itself is only in seal. */
 interface ReadyDuty { here: Here; keyId: string; seal: (eventId: string, deviceSeq: number) => Promise<string> }
 export interface OnDuty { staffId: number; since: number; seen: number }
-/** posts: who is in charge of the shop or stands in. on: who is on duty here. Null: not known, which is not nobody. */
-export interface DutyHere { posts: OfflinePost[] | null; on: OnDuty[] | null }
+/** posts: who is in charge of the shop or stands in. on: who is on duty here. Null: not known, which is not nobody. leftAt: when somebody last went off duty here. Missing: not known. */
+export interface DutyHere { posts: OfflinePost[] | null; on: OnDuty[] | null; leftAt?: number | undefined }
 
 /** no_data: nothing of this device is here, or nobody knows whose it is now. */
 type Shut = { is: 'no_data' | 'expired' | 'no_role' | 'no_pin' | 'go_online' } | { is: 'cannot'; because: Failed['because'] | 'crypto' }
@@ -62,6 +64,7 @@ const hereOf = ({ shopId, deviceId, installation, deviceAddedAt }: Here): Here =
 const keyOf = (staffId: number) => `person ${staffId}`
 const onlineKey = (staffId: number) => `online ${staffId}`
 const dutyKey = (staffId: number) => `duty ${staffId}`
+const leftKey = 'left duty'
 /** Another installation may have somebody else with that number. One that does not say whose it is counts. */
 const isMarkOf = (row: OnlineRow, here: Here) => !('shopId' in row) || isSameHere(row, here)
 /** Of these the server has what it wants, and none but the second one changes anything here. */
@@ -72,7 +75,7 @@ const ofPage = elapsing()
 export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () => number; ticks: () => number }) {
   const [device, { ago, begin, since }] = [clocks?.device ?? (() => Date.now()), clocks ? elapsing(clocks) : ofPage]
   const [origin, numbers] = [originTables(db), seriesTables(db)]
-  const [sale, rows, events] = [db.table<TillRow, string>('sale'), db.table<SetRow | DueRow | PersonRow | OnlineRow | DutyRow, string>('unlock'), eventsOf(db)]
+  const [sale, rows, events] = [db.table<TillRow, string>('sale'), db.table<SetRow | DueRow | PersonRow | OnlineRow | DutyRow | LeftRow, string>('unlock'), eventsOf(db)]
   const all = [sale, origin.server, rows, events, numbers.held, numbers.numbers, origin.bills]
   const ready = new Map<number, ReadyDuty>()
   const setRow = () => rows.get('set') as PromiseLike<SetRow | undefined>
@@ -294,9 +297,9 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
     async duty(): Promise<DutyHere | Failed> {
       const [known, on] = await Promise.all([posts(), inOne('r', all, async () => {
         const [here, its] = [await whose(), await rows.toArray()]
-        return here && its.flatMap((r) => ('duty' in r && r.event && r.epoch === here.epoch && isSameHere(r, here) ? [{ staffId: r.staffId, since: r.since, seen: r.seen }] : [])).toSorted((a, b) => a.since - b.since)
+        return here && { on: its.flatMap((r) => ('duty' in r && r.event && r.epoch === here.epoch && isSameHere(r, here) ? [{ staffId: r.staffId, since: r.since, seen: r.seen }] : [])).toSorted((a, b) => a.since - b.since), leftAt: its.flatMap((r) => ('leftDuty' in r && isSameHere(r, here) ? [r.leftDuty] : []))[0] }
       })])
-      return on && 'is' in on ? on : { posts: known, on }
+      return on && 'is' in on ? on : { posts: known, on: null, ...on }
     },
     /** This person just gave their PIN, at that time by the clock that bills are sold by. isNew false: they were on duty then, and nobody who left since comes back.
      *  With isNew the server hears of it with that PIN, and they are on duty only when this device keeps both. */
@@ -335,7 +338,7 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
         const [here, row] = [await whose(), await rows.get(dutyKey(staffId))]
         return !here ? { is: 'no_data' as const } : row ? { is: 'left' as const, here: hereOf(here) } : { is: 'gone' as const }
       }
-      const is = orCannot(await record(newKey(), staffId, async () => ({ kind: 'off_duty', staffId }), may, at, () => rows.delete(dutyKey(staffId))))
+      const is = orCannot(await record(newKey(), staffId, async () => ({ kind: 'off_duty', staffId }), may, at, async () => { await rows.delete(dutyKey(staffId)); await rows.put({ key: leftKey, ...hereOf((await whose())!), leftDuty: at }) }))
       return is.is === 'left' || is.is === 'gone' ? null : is
     },
 

@@ -228,7 +228,7 @@ const titles: Record<JustSold['how'], string> = { sold: 'ขายแล้ว',
 const knownBaht = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf(satang))
 
 /** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it but at the receipt and the labels. set: what is sold now. Null: this device has none, so nobody knows what is a drug. */
-export function SoldDialog({ sold: { bill, how, isMore, isLess, taker }, set, now, isRefused, staffName, onSeen, focusAfter }: { sold: JustSold; set: SaleSet | null; now: () => number; isRefused: boolean; staffName: (id: number) => string | null; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
+export function SoldDialog({ sold: { bill, how, isMore, isLess, taker, labels }, set, now, isRefused, staffName, onSeen, focusAfter }: { sold: JustSold; set: SaleSet | null; now: () => number; isRefused: boolean; staffName: (id: number) => string | null; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
   const [shown, setShown] = useState<'receipt' | 'labels'>()
   /** What somebody was doing when they scanned. Without it: paying. */
   const [during, setDuring] = useState<string>()
@@ -285,7 +285,7 @@ export function SoldDialog({ sold: { bill, how, isMore, isLess, taker }, set, no
       </DialogContent>
       {/* Not in the one above, or its Enter would begin the next bill. */}
       {shown === 'receipt' && <ReceiptDialog of={bill.id} staffName={staffName} {...back} />}
-      {shown === 'labels' && set && <LabelDialog bill={bill} set={set} now={now} taker={taker} {...back} />}
+      {shown === 'labels' && set && <LabelDialog bill={bill} set={set} now={now} taker={taker} {...(labels && { labels })} {...back} />}
     </Dialog>
   )
 }
