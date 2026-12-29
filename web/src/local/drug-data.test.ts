@@ -81,3 +81,9 @@ test.each<[string, string, number[], string[]]>([
   const { hits } = searchIn(data)(typed)
   expect([hits.map((h) => h.ingredient.id), hits.flatMap((h) => h.nearBecause)]).toEqual([ids, near])
 })
+test('OFF-01/S307 the whole of any name of an ingredient is that ingredient, before a mixture and before what begins with it', () => {
+  const ingredients = [made(1, { nameEn: 'Shamins B1, B2, C' }), made(2, { nameEn: 'Shamin B1 forte' }), made(3, { nameEn: 'Zeta', nameTh: 'สมมติ', otherNames: ['Old', 'Shamin B1', 'Zeta salt'] }), made(4, { nameEn: 'Zeta salt tribasic' }), made(5, { nameEn: 'Ziota', otherNames: ['Shamin B1'] }), made(6, { nameEn: 'ก สมมติ' })]
+  const search = searchIn({ ...data, ingredients })
+  const idsOf = (typed: string) => search(typed).hits.map((h) => h.ingredient.id)
+  expect(['shamin b1', 'zeta salt', 'zeta', 'สมมติ', 'old'].map(idsOf)).toEqual([[3, 5, 2, 1], [3, 4], [3, 4], [3, 6], [3]])
+})

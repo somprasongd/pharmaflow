@@ -94,7 +94,7 @@ function isLike(text: string, word: string) {
   return false
 }
 
-interface Indexed { product: SaleProduct; isStopped: boolean; codes: Set<string>; name: string; text: string; /** All of its name and strength. */ whole: string; /** The trade name and the Thai one, each as it is and with the strength. */ named: string[]; /** Both without their strengths. */ bare: string[]; /** Where a word may begin with what was typed. */ own: string; strength: Strengths[]; inNames: Strengths[][] }
+interface Indexed { product: SaleProduct; isStopped: boolean; codes: Set<string>; name: string; text: string; /** All of its name and strength. */ whole: string; /** The trade name, the Thai one and any other of its own, each as it is and with the strength. */ named: string[]; /** The same without their strengths. */ bare: string[]; /** Where a word may begin with what was typed. */ own: string; strength: Strengths[]; inNames: Strengths[][] }
 
 /** Undefined: it is not what was typed. */
 function matchOf({ text, whole: itself, strength, inNames }: Indexed, { typed, words, strengths }: Typed): Near[] | undefined {
@@ -168,8 +168,9 @@ export const isRefused = (why: CannotSell | 'needs_update') => why === 'needs_up
 /** Zeros in front make no other barcode, as in the database (catalog.gtin). */
 const keyOf = (code: string) => (/^(\d{8}|\d{12,14})$/.test(code) ? code.padStart(14, '0') : code.toUpperCase())
 
-/** Reads every product once. After that change() takes only those that are new or not the same any more. */
-export function catalogueOf(products: Iterable<SaleProduct>) {
+/** Reads every product once. After that change() takes only those that are new or not the same any more.
+ *  areOthersOwn: the other names are names of the thing itself, as those of an ingredient are. Those of a product are what is in it. */
+export function catalogueOf(products: Iterable<SaleProduct>, { areOthersOwn = false } = {}) {
   const indexed = new Map<number, Indexed>()
   const byCode = new Map<string, Place[]>()
 
@@ -186,8 +187,9 @@ export function catalogueOf(products: Iterable<SaleProduct>) {
     remove(product.id)
     // Everything is read before anything is kept, so a product with wrong data leaves nothing behind.
     const names = [product.tradeName, product.nameTh ?? '', product.genericName ?? '', ...product.otherNames].map(plainly)
-    const [name = '', nameTh = ''] = names
+    const [name = ''] = names
     const parts = names.map(strengthsIn)
+    const ofItself = areOthersOwn ? names.length : 2
     const strength = plainly(product.strengthText ?? '')
     const stopped = product.cannotSellBecause.filter(isRefused)
     const found = product.units.flatMap((unit) => [...new Set(unit.barcodes.map(({ barcode }) => keyOf(barcode)))].map((key): [string, Place] => {
@@ -196,8 +198,8 @@ export function catalogueOf(products: Iterable<SaleProduct>) {
     }))
     indexed.set(product.id, {
       product, name, whole: squeezed(`${name} ${strength}`.trim()), isStopped: stopped.some(isStopped), codes: new Set(found.map(([key]) => key)), text: [...names, strength].join('\n'),
-      named: [name, nameTh].filter((each) => each.trim()).flatMap((each) => [squeezed(each.trim()), squeezed(`${each} ${strength}`.trim())]),
-      bare: parts.slice(0, 2).map(({ rest }) => bareOf(rest)).filter(Boolean), own: `${name}\n${strength}`,
+      named: names.slice(0, ofItself).filter((each) => each.trim()).flatMap((each) => [squeezed(each.trim()), squeezed(`${each} ${strength}`.trim())]),
+      bare: parts.slice(0, ofItself).map(({ rest }) => bareOf(rest)).filter(Boolean), own: `${name}\n${strength}`,
       strength: strengthsIn(strength).strengths, inNames: parts.map(({ strengths }) => strengths),
     })
     for (const [key, place] of found) byCode.set(key, [...(byCode.get(key) ?? []), place])
