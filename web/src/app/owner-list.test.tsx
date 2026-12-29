@@ -206,7 +206,7 @@ test('BIL-01/S243 one topic is shown, and who can be chosen is of that topic', a
   list = (params) => ({ items: [item(1)], people, ...(!params.has('page') && { next: '9.2' }), ...days })
   rights = ['view-sales-report', 'view-cost']
   await open()
-  expect([options('เรื่อง'), main().includes('ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก')]).toEqual([['ทุกเรื่อง', 'ลดหรือแก้ราคา', 'ขายต่อทั้งที่ถูกกั้น', 'ยืนยันว่ายังไม่หมดอายุ', 'ขายต่ำกว่าทุน'], true])
+  expect([options('เรื่อง'), main().includes('ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก')]).toEqual([['ทุกเรื่อง', 'ลดหรือแก้ราคา', 'ขายต่อทั้งที่ถูกกั้น', 'ยืนยันว่ายังไม่หมดอายุ', 'ขายต่ำกว่าทุน', 'เพิ่มสินค้าจากหน้าขาย'], true])
   await pick('เรื่อง', 'in_date')
   expect([asked.at(-1), location.search, options('คนยืนยันของ'), rowsOf('ยอดรวมต่อคน').length]).toEqual([`${week}&topic=in_date`, '?topic=in_date', ['ทุกคน', 'สมมติ หนึ่ง'], 1])
   await pick('คนยืนยันของ', '1')
@@ -224,7 +224,7 @@ test('BIL-01/S244 nothing found of a giver is only of the discounts, when the su
 
 test('BIL-01/S243 who may not see costs finds no word of them, also with an address that asks for them', async () => {
   await open('/sale/owner-list?topic=below_cost')
-  expect([asked, control('เรื่อง').value, control('เรื่อง').querySelectorAll('option').length, main().includes('ทุน')]).toEqual([[week], '', 4, false])
+  expect([asked, control('เรื่อง').value, control('เรื่อง').querySelectorAll('option').length, main().includes('ทุน')]).toEqual([[week], '', 5, false])
 })
 
 test('BIL-01/S242 a topic that this page does not know leaves the sums of the others right, and its bill opens', async () => {
@@ -262,6 +262,22 @@ test('BIL-01/S254 who sold on past what stopped a bill is told without why, and 
   list = () => ({ items: [], people: people.slice(0, 2), ...days, next: '9.2' }) // the server is sure of all of them, and still nobody says who sold it
   await pick('คนยืนยันให้ขายต่อ', '')
   expect(main().includes(part)).toBe(true)
+})
+
+test('BIL-01/S262 what somebody added while they sold is told with its name, its price and who added it', async () => {
+  const added = { topic: 'new_product' as const, line: 3, amountSatang: 4500, productName: 'ของสมมติ ก' }
+  const people = [person(2), person(1, { ...added, billCount: 2, amountSatang: null, isUnproven: true })]
+  list = () => ({ items: [item(3, { ...added, staffId: 1, staffName: 'สมมติ หนึ่ง', isUnproven: true }), item(2, { ...added, productName: undefined }), item(1)], people, ...days })
+  await open()
+  expect(rows()).toEqual([
+    [`${no(3)}เพิ่มสินค้าใหม่ ของสมมติ ก รายการที่ 3`, '28 ธ.ค. 2569 10:00', `สมมติ หนึ่ง${claim}`, 'สมมติ สอง', '45.00ราคาต่อหน่วยที่ตั้ง'],
+    [`${no(2)}เพิ่มสินค้าใหม่ ไม่ทราบชื่อ รายการที่ 3`, '28 ธ.ค. 2569 10:00', 'สมมติ สอง', 'สมมติ สอง', '45.00ราคาต่อหน่วยที่ตั้ง'],
+    [`${no(1)}ส่วนลดท้ายบิล`, '28 ธ.ค. 2569 10:00', 'สมมติ สอง', 'สมมติ สอง', '15.00'],
+  ])
+  expect([rowsOf('ยอดรวมต่อคน'), rowsOf('เพิ่มสินค้าจากหน้าขายต่อคน'), options('คนลดหรือแก้ราคา')]).toEqual([[['สมมติ สอง', '1', '15.00']], [[`สมมติ หนึ่ง${claim}`, '2']], ['ทุกคน', 'สมมติ สอง']])
+  await pick('เรื่อง', 'new_product')
+  await pick('คนเพิ่มสินค้า', '1')
+  expect([asked.at(-1), options('คนเพิ่มสินค้า')]).toEqual([`${week}&staffId=1&topic=new_product`, ['ทุกคน', 'สมมติ หนึ่ง']])
 })
 
 const perSeller = [{ sellerId: 2, sellerName: 'สมมติ สอง', billCount: 1200, noneCount: 30, someCount: 4, unknownCount: 5 }, { sellerId: null, sellerName: null, billCount: 1, noneCount: 0, someCount: 0, unknownCount: 1 }]

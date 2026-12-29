@@ -21,7 +21,7 @@ import (
 func asSeen(bill string, b Bill, staff int64, gates ...int) approved {
 	of := approved{bill, staff, gates, b.Seller, []approvedLine{}, b.Discount, b.Total}
 	for _, l := range b.Lines {
-		of.Lines = append(of.Lines, approvedLine{l.Product, l.Unit, l.Factor, l.Qty, l.Override, l.OverrideBy})
+		of.Lines = append(of.Lines, approvedLine{l.Product, l.Unit, l.Factor, l.Qty, l.Override, l.OverrideBy, l.NewProduct})
 	}
 	return of
 }

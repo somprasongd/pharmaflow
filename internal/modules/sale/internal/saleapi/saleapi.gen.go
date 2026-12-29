@@ -161,10 +161,11 @@ func (e IngredientsKnown) Valid() bool {
 
 // Defines values for OwnerListTopic.
 const (
-	BelowCost OwnerListTopic = "below_cost"
-	Discount  OwnerListTopic = "discount"
-	InDate    OwnerListTopic = "in_date"
-	Override  OwnerListTopic = "override"
+	BelowCost  OwnerListTopic = "below_cost"
+	Discount   OwnerListTopic = "discount"
+	InDate     OwnerListTopic = "in_date"
+	NewProduct OwnerListTopic = "new_product"
+	Override   OwnerListTopic = "override"
 )
 
 // Valid indicates whether the value is a known member of the OwnerListTopic enum.
@@ -175,6 +176,8 @@ func (e OwnerListTopic) Valid() bool {
 	case Discount:
 		return true
 	case InDate:
+		return true
+	case NewProduct:
 		return true
 	case Override:
 		return true
@@ -433,8 +436,10 @@ type BillLine struct {
 
 // BillLineCheck As the server made it. Not there: as in BillCheck
 type BillLineCheck struct {
-	ServerDiscountSatang *int64 `json:"serverDiscountSatang"`
-	ServerTotalSatang    *int64 `json:"serverTotalSatang"`
+	// HasBarcode The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode
+	HasBarcode           *string `json:"hasBarcode,omitempty"`
+	ServerDiscountSatang *int64  `json:"serverDiscountSatang"`
+	ServerTotalSatang    *int64  `json:"serverTotalSatang"`
 }
 
 // BillLot defines model for BillLot.
@@ -1006,7 +1011,7 @@ type OwnerListAsked struct {
 
 // OwnerListItem Null is not known. One bill can have several
 type OwnerListItem struct {
-	// AmountSatang Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
+	// AmountSatang Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of new_product: the price that was set for one of the unit. Of below_cost: how much less than the cost, of what the device and the server made it the larger
 	AmountSatang *int64 `json:"amountSatang"`
 	BillId       int64  `json:"billId"`
 	DeviceId     int64  `json:"deviceId"`
@@ -1018,6 +1023,9 @@ type OwnerListItem struct {
 	// Line From 1. Of discount: whose price somebody set, and null is the discount of the whole bill. Always null of override
 	Line *int32  `json:"line"`
 	No   *string `json:"no"`
+
+	// ProductName Only of new_product: what it was called on the receipt
+	ProductName *string `json:"productName,omitempty"`
 
 	// ReceivedAt When this server got the bill. The list goes by this. It can be days after soldAt
 	ReceivedAt time.Time `json:"receivedAt"`
@@ -1031,13 +1039,13 @@ type OwnerListItem struct {
 	// SoldAt By the clock of the device
 	SoldAt *time.Time `json:"soldAt"`
 
-	// StaffId Who gave it, as the bill says. Of in_date and override: who said it. Of below_cost: who sold it
+	// StaffId Who gave it, as the bill says. Of in_date and override: who said it. Of below_cost: who sold it. Of new_product: who added it
 	StaffId *int64 `json:"staffId"`
 
 	// StaffName Null also when nobody with this number ever had a role in this shop
 	StaffName *string `json:"staffName"`
 
-	// Topic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+	// Topic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs. new_product: somebody added the product while they sold, and this was the first bill with it
 	Topic OwnerListTopic `json:"topic"`
 }
 
@@ -1065,11 +1073,11 @@ type OwnerListPage struct {
 
 // OwnerListPerson defines model for OwnerListPerson.
 type OwnerListPerson struct {
-	// AmountSatang All of it that is known. Null: none is, and always of in_date and override
+	// AmountSatang All of it that is known. Null: none is, and always of in_date, override and new_product
 	AmountSatang *int64 `json:"amountSatang"`
 	BillCount    int64  `json:"billCount"`
 
-	// IsAmountPartial Some of it is not known, so it is more than amountSatang. Never of in_date and override
+	// IsAmountPartial Some of it is not known, so it is more than amountSatang. Never of in_date, override and new_product
 	IsAmountPartial bool `json:"isAmountPartial"`
 
 	// IsUnproven All of this is as isUnproven in OwnerListItem. The rest is another one of people
@@ -1081,7 +1089,7 @@ type OwnerListPerson struct {
 	// StaffName As in OwnerListItem
 	StaffName *string `json:"staffName"`
 
-	// Topic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+	// Topic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs. new_product: somebody added the product while they sold, and this was the first bill with it
 	Topic OwnerListTopic `json:"topic"`
 }
 
@@ -1116,7 +1124,7 @@ type OwnerListShifts struct {
 	Latest []OwnerListShift `json:"latest"`
 }
 
-// OwnerListTopic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+// OwnerListTopic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs. new_product: somebody added the product while they sold, and this was the first bill with it
 type OwnerListTopic string
 
 // PatientTopic Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. But each one that is for another area means that not all is checked, also beside one that counts, as that one may be for another age or trimester. Whoever reads them compares the age and the trimester with the answer: a warning for another age is here too

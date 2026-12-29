@@ -282,6 +282,11 @@ where b.gtin = catalog.gtin(sqlc.arg(code)::text) and b.removed_at is null;
 -- Of the group, on whichever of its units. No row also when the text is no barcode.
 select u.product_id from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where b.gtin = catalog.gtin(sqlc.arg(code)::text) and b.removed_at is null;
 
+-- name: ListNamesByBarcode :many
+-- As FindProductByBarcode, for many. position: of the code, from 1.
+select c.position::bigint as position, p.trade_name from unnest(sqlc.arg(codes)::text[]) with ordinality c(code, position)
+  join catalog.product_barcode b on b.gtin = catalog.gtin(c.code) and b.removed_at is null join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id;
+
 -- name: IsBarcode :one
 select (catalog.gtin(sqlc.arg(code)::text) is not null)::boolean;
 
@@ -428,8 +433,9 @@ from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.
 select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || sqlc.arg(shop)::bigint || ' ' || sqlc.arg(device)::bigint || ' ' || sqlc.arg(till_id)::uuid, 0));
 
 -- name: FindTillProduct :one
--- The base unit is the one that came with it: another name does not make it another one.
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, p.named_like_drug from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
+-- The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one.
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, p.named_like_drug,
+  (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
 
 -- name: AddTillProduct :exec

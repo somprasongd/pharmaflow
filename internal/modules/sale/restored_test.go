@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
@@ -18,7 +17,7 @@ func twice(t *testing.T, before func(was shop)) (restored shop, with SoldWith) {
 	d := dbtest.New(t)
 	of := func(d dbtest.DB) shop {
 		at := db.New(d.App)
-		return shop{New(at, stock.New(at)), at, d.Owner, d.App}
+		return shop{serving(at), at, d.Owner, d.App}
 	}
 	was := of(d)
 	was.run(t, people)

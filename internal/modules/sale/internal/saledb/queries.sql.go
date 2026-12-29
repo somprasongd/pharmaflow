@@ -1686,11 +1686,11 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 }
 
 const listReviews = `-- name: ListReviews :many
-select s.id as sale_id, r.position, r.nth::integer as nth, r.topic::text as topic, r.staff_id, r.amount, r.is_unproven::boolean as is_unproven, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id
+select s.id as sale_id, r.position, r.nth::integer as nth, r.topic::text as topic, r.staff_id, r.amount, r.is_unproven::boolean as is_unproven, r.name::text as name, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id
 from sale.sale s cross join lateral (
-  select l.position, coalesce(l.position, 0) as nth, v.topic, v.staff_id, v.amount, (v.staff_id is not null and v.staff_id is distinct from s.seller_id) as is_unproven
+  select l.position, coalesce(l.position, 0) as nth, v.topic, v.staff_id, v.amount, (v.staff_id is not null and v.staff_id is distinct from s.seller_id) as is_unproven, case when v.topic = 'new_product' then l.printed_name else '' end as name
   from sale.sale_review v left join sale.sale_line l on l.shop_id = v.shop_id and l.id = v.line_id where v.shop_id = s.shop_id and v.sale_id = s.id
-  union all select null, min(a.n), 'override', p.staff, null, p.staff is not null and exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any ($1::text[]))
+  union all select null, min(a.n), 'override', p.staff, null, p.staff is not null and exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any ($1::text[])), ''
   from json_array_elements((case when strpos(s.content::text, '\u0000') > 0 then regexp_replace(s.content::text, '(?<!\\)((?:\\\\)*)\\u0000', '\1\\ufffd', 'g')::json else s.content end) -> 'approvals') with ordinality a (its, n) left join unnest(s.parties) p (staff) on p.staff = (a.its ->> 'staff')::bigint where 'override' = any ($2::text[]) and ((a.its -> 'gates')::jsonb @> '6' or (a.its -> 'gates')::jsonb @> '7') group by 4) r
 where s.shop_id = $3::bigint and r.topic = any ($2::text[])
   and (s.listed_at >= $4::timestamptz and s.listed_at < $5::timestamptz or s.created_at >= $4::timestamptz and s.created_at < $5::timestamptz)
@@ -1724,6 +1724,7 @@ type ListReviewsRow struct {
 	StaffID    *int64
 	Amount     *int64
 	IsUnproven bool
+	Name       string
 	BillNo     string
 	SoldAt     pgtype.Timestamptz
 	CreatedAt  pgtype.Timestamptz
@@ -1768,6 +1769,7 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 			&i.StaffID,
 			&i.Amount,
 			&i.IsUnproven,
+			&i.Name,
 			&i.BillNo,
 			&i.SoldAt,
 			&i.CreatedAt,

@@ -68,6 +68,19 @@ func FindProductByBarcode(ctx context.Context, r db.Reader, typed string) (*int6
 	return &product, nil
 }
 
+// NamesByBarcode is what the products are called that have these barcodes now, by the barcode as it was given. What is no barcode, or of no product, is not there.
+func NamesByBarcode(ctx context.Context, r db.Reader, typed []string) (map[string]string, error) {
+	codes, names := make([]string, len(typed)), map[string]string{}
+	for i, one := range typed {
+		codes[i] = strings.Join(strings.Fields(one), "")
+	}
+	found, err := catalogdb.New(r).ListNamesByBarcode(ctx, codes)
+	for _, f := range found {
+		names[typed[f.Position-1]] = f.TradeName
+	}
+	return names, err
+}
+
 // addBarcode puts a barcode on a unit. Whoever does it confirms it, also one that was there. With errTaken at says where
 // the number is.
 func (s *Service) addBarcode(ctx context.Context, who db.Actor, product, unit int64, in catalogapi.ProductBarcodeAdd) (added catalogapi.ProductBarcodeAdded, at *catalogapi.BarcodePlace, err error) {

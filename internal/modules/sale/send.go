@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -21,7 +22,7 @@ import (
 
 const (
 	mostBody    = 256 << 10 // bytes of a bill
-	mostParts   = 1000      // lines, lots and payments together
+	mostParts   = 1000      // lines, lots, payments and new products together
 	longestText = 1000      // letters
 	mostKept    = 100       // things of one device that wait for people, apart from its bills. A device cannot fill the disk with them
 	mostSeq     = 1<<53 - 1 // what a browser can count
@@ -98,6 +99,11 @@ func (s *Service) add(ctx context.Context, who db.Actor, b Bill, with SoldWith, 
 		q := saledb.New(tx)
 		if err := q.LockDevice(ctx, saledb.LockDeviceParams{Shop: who.Shop, Device: who.Device}); err != nil {
 			return err
+		}
+		if len(b.NewProducts) > 0 {
+			if err := audit.Do(ctx, tx, productsAdded, ""); err != nil {
+				return err
+			}
 		}
 		by, err := whoSold(ctx, tx, b, with, row, isClockOther)
 		if err != nil {
@@ -185,11 +191,11 @@ func keep(ctx context.Context, tx *db.Tx, row saledb.AddSentParams, others []int
 // understand reads a bill. why is UnknownFields when it says more than a Bill can hold, and else why it is none.
 func understand(body []byte) (b Bill, why string) {
 	var count struct { // first, because a Bill of very many lines takes much memory
-		Lines    []struct{ Picked []struct{} }
-		Payments []struct{}
+		Lines                 []struct{ Picked []struct{} }
+		Payments, NewProducts []struct{}
 	}
-	_ = json.Unmarshal(body, &count)                             // what is wrong with it is wrong for a Bill too
-	parts, isShort := len(count.Lines)+len(count.Payments), true // tidy counted the approvals
+	_ = json.Unmarshal(body, &count)                                                    // what is wrong with it is wrong for a Bill too
+	parts, isShort := len(count.Lines)+len(count.Payments)+len(count.NewProducts), true // tidy counted the approvals
 	for _, l := range count.Lines {
 		parts += len(l.Picked)
 	}

@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
@@ -389,7 +388,7 @@ func (d *day) traced(t *testing.T, tracer pgx.QueryTracer) {
 	}
 	t.Cleanup(pool.Close)
 	server := db.New(pool)
-	d.Service = New(server, stock.New(server))
+	d.Service = serving(server)
 }
 
 // meanwhile does something once, when the query with this name is about to run.

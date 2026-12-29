@@ -56,6 +56,11 @@ func (s shop) isUsedBy(t *testing.T, staff int64) {
 	s.run(t, fmt.Sprintf("update org.staff_unlock set staff_id = %d where device_id = 1", staff))
 }
 
+// serving is the service of a server with this database. This module may not call drugref, and nothing of its service is needed to look for names.
+func serving(at *db.DB) *Service {
+	return New(at, stock.New(at), catalog.New(at, nil, stock.HasMoved))
+}
+
 func setup(t *testing.T) shop {
 	t.Helper()
 	s := empty(t)
@@ -72,7 +77,7 @@ func empty(t *testing.T) shop {
 		t.Fatal(err)
 	}
 	server := db.New(d.App)
-	return shop{New(server, stock.New(server)), server, d.Owner, d.App}
+	return shop{serving(server), server, d.Owner, d.App}
 }
 
 func (s shop) rows(t *testing.T, sql string) string {
@@ -280,7 +285,7 @@ func TestBillStays(t *testing.T) {
 	// Everything that a device can say, and no two alike.
 	b := Bill{No: "RX-1", SoldAt: "2026-12-01T10:00:00+07:00", Seller: n(11), RulesVersion: 4, Discount: &Discount{n(12), new(int32(13)), n(14)}, Total: n(15), Cash: &Cash{n(16), n(17), n(18)},
 		Shop:  Shop{new("ร้านสมมติ"), new("สมมติ จำกัด"), new("1 ถนนสมมติ"), new("1 ถนนสมมติ จังหวัดสมมติ"), new("00"), new("สมมติ 1"), new("0999999999999"), new("00001"), new(true), new(int32(700))},
-		Lines: []Line{{1, "Made-up", 2, "กล่อง", 10, 3, "override", n(19), n(20), n(21), n(22), n(23), []Picked{{1, 30}}, new("2099-01-31")}}}
+		Lines: []Line{{1, "Made-up", 2, "กล่อง", 10, 3, "override", n(19), n(20), n(21), n(22), n(23), []Picked{{1, 30}}, new("2099-01-31"), ""}}}
 	s.record(t, second, 1, b)
 	b.Total = nil
 	s.record(t, second, 1, b)

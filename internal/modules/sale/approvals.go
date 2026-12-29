@@ -61,6 +61,7 @@ type approvedLine struct {
 	Qty        int32  `json:"qty"`
 	Override   *int64 `json:"override"`
 	OverrideBy *int64 `json:"overrideBy"`
+	NewProduct string `json:"newProduct,omitzero"` // as in Line
 }
 
 func idOf(text string) (id pgtype.UUID) {
@@ -240,27 +241,31 @@ func (of approved) holds(gate int, b Bill, products []*catalog.ToPrice) bool {
 	if gate == ofDiscount {
 		lines := make([]approvedLine, len(b.Lines))
 		for i, l := range b.Lines {
-			lines[i] = approvedLine{l.Product, l.Unit, l.Factor, l.Qty, l.Override, l.OverrideBy}
+			lines[i] = approvedLine{l.Product, l.Unit, l.Factor, l.Qty, l.Override, l.OverrideBy, l.NewProduct}
 		}
 		return reflect.DeepEqual([]any{of.Lines, of.Discount, of.Total}, []any{lines, b.Discount, b.Total})
 	}
-	left := map[int64]int64{} // of each product, in its base unit
+	type product struct {
+		id  int64
+		new string
+	}
+	left := map[product]int64{} // of each product, in its base unit
 	for _, l := range of.Lines {
 		its := inBase(l.Qty, l.Factor)
 		if its == nil {
 			return false // an amount that cannot be is none that somebody approved
 		}
-		left[l.Product] += int64(*its)
+		left[product{l.Product, l.NewProduct}] += int64(*its)
 	}
 	for i, l := range b.Lines {
 		if isPlain(products[i]) {
 			continue
 		}
-		its := inBase(l.Qty, l.Factor)
-		if its == nil || left[l.Product] < int64(*its) {
+		its, one := inBase(l.Qty, l.Factor), product{l.Product, l.NewProduct}
+		if its == nil || left[one] < int64(*its) {
 			return false
 		}
-		left[l.Product] -= int64(*its)
+		left[one] -= int64(*its)
 	}
 	return true
 }

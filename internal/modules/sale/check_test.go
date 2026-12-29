@@ -277,7 +277,7 @@ func TestCompareThatFails(t *testing.T) {
 	equal(t, "BIL-01/S33", s.send(t, 1, event(1), "1", body(b)), `{"result":"recorded","billId":1,"checks":1}`)
 	equal(t, "BIL-01/S33 the reasons and the stock", s.rows(t, "select why from sale.sale_check order by id")+"|"+s.rows(t, left), "check_failed|1 4")
 	equal(t, "BIL-01/S33 BIL-01/S214 the price that somebody set", s.rows(t, fmt.Sprintf(listed, 1)), "owner:1:1:? ")
-	if _, err := look(t.Context(), nil, pgtype.UUID{}, time.Now(), b, nil, nil); err == nil {
+	if _, err := look(t.Context(), nil, pgtype.UUID{}, time.Now(), added{Bill: b, sent: b}, nil); err == nil {
 		t.Error("BIL-01/S33 a mistake of the program ends it")
 	}
 }
@@ -295,7 +295,7 @@ func TestCompareAsksOnce(t *testing.T) {
 		b := sold(slices.Repeat([]Line{pieces(1, 1), soaps(1, 1000), box()}, lines)...)
 		if err := dbtest.Write(t, db.New(pool), till, func(ctx context.Context, tx *db.Tx) error {
 			before := asked.n
-			_, err := lookAgain(ctx, tx, pgtype.UUID{}, time.Now(), b, nil, nil)
+			_, err := lookAgain(ctx, tx, pgtype.UUID{}, time.Now(), added{Bill: b, sent: b}, nil)
 			n = asked.n - before
 			return err
 		}); err != nil {
