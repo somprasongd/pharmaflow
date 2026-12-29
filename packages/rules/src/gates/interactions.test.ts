@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { checkSale, isToSee, nothingAsked, topics, whatStops, whyLost, type DrugFacts, type Finding, type Interaction, type InteractionFacts, type SaleBill, type SaleFacts } from '../index'
+import { checkSale, isNoWorse, isToSee, nothingAsked, pairOf, topics, whatStops, whyLost, type DrugFacts, type Finding, type Interaction, type InteractionFacts, type SaleBill, type SaleFacts } from '../index'
 
 // Every drug, effect and piece of advice here is made up.
 const [assistant, pharmacist, away] = [1, 2, 3]
@@ -181,6 +181,9 @@ test('SAF-03/S17 less of a pair needs no new approval, and more of it or other w
   expect(why([[a, b, { has: [3], id: 31 }], [stop]], [[a, b, { has: [3], id: 31 }], [stop, rule(2, 3, 'inform')]]), 'a new pair').toBe('warning')
   // The other product was only not about it, so what stops the bill now is of the same two drugs and of a product that nobody saw in it.
   expect(why([[a, eye, b], [stop]], [[a, eye, b], [rule(1, 2, 'stop', { on: [['systemic', 'eye'], ['systemic']] })]]), 'one more product').toBe('warning')
+  // Two supplements stop nothing until there is a drug in the bill, though the rule is the same.
+  const [told, stops] = [[], [{ has: [3], id: 31 }]].map((more) => pairOf(sold([{ ...a, kind: 'supplement' }, { ...b, kind: 'supplement' }, ...more], [stop]).pairs[0]!, [11, 21])!)
+  expect([isNoWorse(stops!, told!), isNoWorse(told!, stops!)]).toEqual([true, false])
 })
 /** What is said about what the person takes, and how much of all stops the bill. */
 const said = (kind: string | undefined, medicines: unknown, known = 'complete') => {
