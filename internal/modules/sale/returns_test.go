@@ -173,7 +173,7 @@ func TestCashThatComesBackAsOnTheScreen(t *testing.T) {
 		Cases []struct {
 			Name       string
 			Paid, Step int64
-			Lines      [][2]int64
+			Lines      [][2]int32
 			Returns    []struct {
 				Line, Qty           int32
 				Other, Amount, Cash int64
@@ -188,7 +188,7 @@ func TestCashThatComesBackAsOnTheScreen(t *testing.T) {
 	for _, c := range file.Cases {
 		b := returnable{paid: c.Paid, step: c.Step}
 		for _, l := range c.Lines {
-			b.lines = append(b.lines, returnableLine{net: l[0], qty: int32(l[1])})
+			b.lines = append(b.lines, returnableLine{net: int64(l[0]), qty: l[1]})
 		}
 		for i, r := range c.Returns {
 			satang, _ := b.comesTo([]part{{line: int(r.Line) - 1, qty: r.Qty}})
