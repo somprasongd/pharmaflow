@@ -63,7 +63,7 @@ function casesOf(raw: unknown) {
   const drugs: DrugFacts = {
     ingredient: (id) => medicines.find((m) => m.id === id || m.merged.includes(id)) ?? null,
     inProduct: (id) => goods[id - 1]!.drugs.in,
-    ofTopic: (_, id) => goods[id - 1]!.drugs.topic,
+    ofTopic: (_, id) => goods[id - 1]!.drugs.topic, patientTopics: [], ofPatientTopic: () => ({ warnings: [], gaps: [] }),
     // Read, and without any: what they say when there are some is in interactions.test.ts.
     interactions: { between: () => [], gapsOf: () => ({ hasSources: true, notCovered: [] }) },
   }
