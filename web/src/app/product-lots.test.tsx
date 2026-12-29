@@ -20,6 +20,8 @@ let asked: string[]
 let sent: string[]
 /** What comes of a move. Undefined: no answer. */
 let onMove: (() => object) | undefined
+/** There: a move is refused, as there is only so much. */
+let left: number | undefined
 /** How long the moves take to come. */
 let wait: Promise<void> | undefined
 /** Without a body: the server is busy. */
@@ -31,14 +33,15 @@ beforeEach(() => {
   asked = []
   sent = []
   onMove = undefined
+  left = undefined
   wait = undefined
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
     const { pathname, searchParams } = new URL(path, 'http://localhost')
     if (init.method === 'POST') {
       sent.push(`${path} ${init.body as string}`)
       if (!onMove) throw new TypeError('Failed to fetch')
-      const answer = onMove()
-      return answer instanceof Response ? answer : of(answer)
+      if (left !== undefined) return Response.json({ code: 'not_enough', message: 'ไม่พอ', available: left }, { status: 409 })
+      return of(onMove())
     }
     asked.push(path)
     if (pathname.endsWith('/moves')) await wait
@@ -235,11 +238,13 @@ test('STK-05/S37 a lot that left the list keeps the number that was known last',
   await push('กัก Made-up A MADE-UP 1')
   await choose(field('จำนวน'), '1200')
   await push('เสียหาย')
-  for (const left of [1000, 0]) {
-    onMove = () => { lots = left ? [{ ...lot, sellable: left }] : []; return Response.json({ code: 'not_enough', message: 'ไม่พอ', available: left }, { status: 409 }) }
+  onMove = () => ({})
+  for (const now of [1000, 0]) {
+    left = now
+    lots = now ? [{ ...lot, sellable: now }] : []
     await push('กัก 1,200 เม็ด')
-    expect(dialog()).toContain(`ตอนนี้มีแค่ ${left.toLocaleString('en-US')} เม็ด`)
-    expect(dialog()).toContain(`ตอนนี้มี ${left.toLocaleString('en-US')} เม็ด`)
+    expect(dialog()).toContain(`ตอนนี้มีแค่ ${now.toLocaleString('en-US')} เม็ด`)
+    expect(dialog()).toContain(`ตอนนี้มี ${now.toLocaleString('en-US')} เม็ด`)
   }
 })
 

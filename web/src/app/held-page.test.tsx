@@ -13,7 +13,9 @@ type Reply = { status: number; body: unknown } | 'no answer'
 let lots: Record<string, { lots: HeldLot[]; next?: string } | undefined>
 let older: Record<string, { moves: LotMove[]; next?: number } | undefined>
 let near: object[]
-let replies: (Reply | Promise<Reply>)[]
+let replies: Reply[]
+/** A move gets no answer for as long as the test runs. */
+let isSlow: boolean
 let wait: Promise<void> | undefined
 let sent: { path: string; key: string; body: LotMoveRequest }[]
 const move = (id: number, rest: Partial<LotMove> = {}): LotMove => ({ id, at: '2026-12-28T03:00:00Z', byName: 'สมมติ สอง', from: 'sellable', to: 'quarantined', qty: 2, reason: `เหตุสมมติ ${id}`, document: `stock.lot_move:${id}`, ...rest })
@@ -28,12 +30,14 @@ beforeEach(() => {
   older = {}
   near = [expiring]
   replies = []
+  isSlow = false
   wait = undefined
   sent = []
   vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
     if (init.method === 'POST') {
       sent.push({ path, key: new Headers(init.headers).get('Idempotency-Key')!, body: JSON.parse(init.body as string) })
-      const reply = await (replies.shift() ?? 'no answer')
+      const reply = replies.shift() ?? 'no answer'
+      if (isSlow) await new Promise(() => {})
       if (reply === 'no answer') throw new TypeError('Failed to fetch')
       return of(reply.body, reply.status)
     }
@@ -287,12 +291,14 @@ const goTo = async (path: string) => { await act(async () => { history.pushState
 /** Whether the browser asks before the program is left. */
 const asksFirst = () => !dispatchEvent(new Event('beforeunload', { cancelable: true }))
 
-test.each<[string, Reply | Promise<Reply>]>([['there was no answer', 'no answer'], ['the answer was still on its way', new Promise<Reply>(() => {})]])('STK-05/S35 the page was left when %s: the same lot goes on with the same request, and it is moved once', async (_, reply) => {
+test.each([['there was no answer', false], ['the answer was still on its way', true]])('STK-05/S35 the page was left when %s: the same lot goes on with the same request, and it is moved once', async (_, isLate) => {
   await open('/stock/held', ['adjust-stock'])
   await push('ย้ายไปรอทำลาย')
   await fill('2', 'เสียหาย')
-  replies = [reply, done]
+  isSlow = isLate
   await push('ย้ายไปรอทำลาย 2 เม็ด')
+  isSlow = false
+  replies = [done]
   await goTo('/stock/lots')
   expect(dialog()).toBeUndefined()
   await goTo('/stock/held')
