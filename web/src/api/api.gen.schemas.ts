@@ -4009,6 +4009,23 @@ export interface GoodsReceiptLot {
   isCorrected: boolean;
 }
 
+export interface GoodsReceiptUnkept {
+  productId: number;
+  /**
+     * Of the lot in the receipt before. Null: not known, as with expiresOn
+     * @nullable
+     */
+  lotNo: string | null;
+  /**
+     * Such as 2026-12-31
+     * @nullable
+     */
+  expiresOn: string | null;
+  part: LotPart;
+  /** In the base unit */
+  qty: number;
+}
+
 export interface GoodsReceiptVoiding {
   at: string;
   /**
@@ -4044,6 +4061,8 @@ export interface GoodsReceipt {
   details: GoodsReceiptDetails;
   /** Of a confirmed one: the lot of each of details.lines, whose lotNo, madeOn and expiresOn are those of the lot now. Not there: a draft */
   lots?: GoodsReceiptLot[];
+  /** As in GoodsReceiptConfirmed */
+  unkept?: GoodsReceiptUnkept[];
   voided?: GoodsReceiptVoiding;
   replaces?: GoodsReceiptLink;
   replacedBy?: GoodsReceiptLink;
@@ -4146,6 +4165,8 @@ export interface GoodsReceiptConfirmed {
   warnings: GoodsReceiptWarnings;
   /** What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none */
   priceOutcomes?: GoodsReceiptPriceOutcome[];
+  /** Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because this one has too few of the product. The rest stays apart in the new lots. Not there: nothing */
+  unkept?: GoodsReceiptUnkept[];
 }
 
 export interface GoodsReceiptPage {

@@ -173,6 +173,10 @@ select m.ref, l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coal
 from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
 where m.shop_id = sqlc.arg(shop)::bigint and m.type = 'receive' and m.ref = any (sqlc.arg(refs)::text[]);
 
+-- name: NamesOfLots :many
+-- What tells these lots apart, as it is now. An empty day: not known.
+select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]);
+
 -- name: IncompleteLines :many
 -- The numbers of the lines of one kind of document whose lot has no number or no last day.
 select split_part(m.ref, ':', 2)::bigint as line from stock.lot l join stock.stock_movement m on m.shop_id = l.shop_id and m.lot_id = l.id and m.type = 'receive'

@@ -29,6 +29,8 @@ var notInTrace = map[string]string{
 
 	"purchase.goods_receipt_told": "as purchase.goods_receipt_accepted",
 
+	"purchase.goods_receipt_unkept": "as purchase.goods_receipt, and no save has it without a row of that table. The receipt shows it (BUY-05/S45)",
+
 	"purchase.goods_receipt_price": "as purchase.goods_receipt, and no save has it without a row of that table",
 
 	"purchase.goods_receipt_price_decision": "the page has no kind for prices yet, as catalog.product_price, which is the only other table in a save with it. The page of the proposals decides what it shows (#274)",

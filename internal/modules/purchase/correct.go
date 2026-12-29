@@ -2,6 +2,7 @@ package purchase
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchaseapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase/internal/purchasedb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -140,4 +142,48 @@ func linksOf(ctx context.Context, r db.Reader, id int64) (before, after *purchas
 		}
 	}
 	return before, after, err
+}
+
+// staysApart says what of goods, of a draft that somebody confirms, has to be kept apart, because it was in the receipt that the draft replaces. It
+// writes down what has no place among them. why is for the history of the lots.
+func (r receipt) staysApart(ctx context.Context, tx *db.Tx, goods []stock.Receipt) (apart []stock.Apart, why string, err error) {
+	if r.ReplacesID == nil {
+		return nil, "", nil
+	}
+	was, err := readReceipt(ctx, tx, *r.ReplacesID)
+	if err != nil {
+		return nil, "", err
+	}
+	still, err := unkept(ctx, tx, was.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	apart, rest, err := stock.StaysApart(ctx, tx, was.refs(), still, goods)
+	for _, k := range rest {
+		if err == nil {
+			err = purchasedb.New(tx).AddUnkept(ctx, purchasedb.AddUnkeptParams{Receipt: r.ID, Lot: k.Lot, Status: string(k.Status), Qty: k.Qty})
+		}
+	}
+	return apart, fmt.Sprintf("กักหรือรอทำลายอยู่ก่อนแก้ใบรับ %s", *was.ReceiptNo), err
+}
+
+func unkept(ctx context.Context, r db.Reader, id int64) (all []stock.Kept, err error) {
+	rows, err := purchasedb.New(r).ListUnkept(ctx, purchasedb.ListUnkeptParams{Shop: r.Actor().Shop, Receipt: id})
+	for _, u := range rows {
+		all = append(all, stock.Kept{Lot: u.LotID, Status: stock.Status(u.Status), Qty: u.Qty})
+	}
+	return all, err
+}
+
+// showUnkept is what staysApart wrote down. Nil: nothing.
+func showUnkept(ctx context.Context, r db.Reader, id int64) (out []purchaseapi.GoodsReceiptUnkept, err error) {
+	all, err := unkept(ctx, r, id)
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	all, err = stock.NameKept(ctx, r, all)
+	for _, k := range all {
+		out = append(out, purchaseapi.GoodsReceiptUnkept{ProductId: k.Product, LotNo: k.LotNo, ExpiresOn: k.Expires, Part: purchaseapi.LotPart(k.Status), Qty: k.Qty})
+	}
+	return out, err
 }
