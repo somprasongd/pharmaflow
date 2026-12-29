@@ -2,7 +2,7 @@
 // takes them answered (docs/design/02-flows-rules.md section 1). A match is of the same ingredient, or of a list of what to avoid.
 // Nobody here guesses that two drugs are of one group. What is said here may tell what somebody answered, so it never goes
 // into a bill or a log (ADR 0039).
-import { contentsOf, gapsOfTopic, isDraft, readable, type Ingredient, type NotKnown } from '../checks/drug-facts'
+import { contentsOf, gapsOfTopic, isDraft, readable, type DrugFacts, type Ingredient, type NotKnown } from '../checks/drug-facts'
 import { allergiesIn, medicinesIn } from '../history/answers'
 import { isDrugOrHerbal, linesOf, mayBeDrug, mayHaveIngredient } from './kind'
 import { perLine, say, type Finding, type SaleBill, type SaleFacts } from './sale'
@@ -12,12 +12,15 @@ const notChecked: Record<string, string> = { no_warnings: 'allergy_no_warnings',
 
 const about = ({ id, nameEn: name }: Ingredient, isChecked: boolean) => ({ ingredient: { id, name }, isChecked })
 
+/** What is in each line. null: surely nothing that a drug could have in it. */
+export const contentsIn = (bill: SaleBill, drugs: DrugFacts | null) => bill.lines.map(({ productId, product }) => {
+  const its = contentsOf(drugs, productId, product.hasIngredient)
+  return mayHaveIngredient(product) || its.ingredients.length || !its.isAgreed ? { productId, ...its } : null
+})
+
 export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const drugs = readable(facts.drugs)
-  const all = bill.lines.map(({ productId, product }) => {
-    const its = contentsOf(drugs, productId, product.hasIngredient)
-    return mayHaveIngredient(product) || its.ingredients.length || !its.isAgreed ? { productId, ...its } : null
-  })
+  const all = contentsIn(bill, drugs)
   const mainOf = (ids: readonly number[]) => ids.map((id) => drugs?.ingredient(id)?.id ?? null)
   const [allergies, medicines] = [allergiesIn(bill.answers, facts.codes), medicinesIn(bill.answers, facts.codes)]
   const allergic = mainOf(allergies.ingredientIds)

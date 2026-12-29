@@ -76,8 +76,10 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
   const rest = without(bill, ofBill)
   const warnings = findings.filter(({ gate }) => !notOfDrugs.includes(gate)).flatMap((f) => {
     // Less that is still over a limit is no new warning, and more is lost by the quantity.
-    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient', 'limit']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
-    return products.flatMap((productId) => (f.gaps ?? [null]).map((gap) => String(written([told, f.ingredient?.id, gap, productId]))))
+    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient', 'limit', 'interaction', 'notCovered']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
+    // Of an interaction the numbers are enough, and one that is left with only one of two reasons is not new.
+    const pair = f.interaction && [f.interaction.code, f.interaction.severity, ...[f.interaction.inBill.id, f.interaction.other.id].toSorted((a, b) => a - b)]
+    return products.flatMap((productId) => (f.gaps ?? f.interaction?.from ?? [null]).map((each) => String(written([told, f.ingredient?.id, ...(pair ? [pair] : []), each, productId]))))
   })
   return {
     whole, drugs, warnings, rest: String(written([rest, ofPlain.toSorted()])), strange: String(written([rest, lines.map(({ more }) => more)])),
