@@ -162,6 +162,11 @@ from drugref.label l join drugref.content c on c.current_revision_id = l.revisio
 select n.revision_id, n.field, coalesce(n.text_th, p.text_th)::text as text_th, n.numbers from drugref.label_line n left join drugref.phrase p on p.revision_id = n.phrase_revision_id
 where n.revision_id = any (sqlc.arg(revisions)::bigint[]) order by n.revision_id, n.position;
 
+-- name: ListPhrases :many
+-- Those in use with one of these codes, and these revisions, in use or not.
+select c.code, p.revision_id, p.text_th from drugref.phrase p join drugref.content_revision r on r.id = p.revision_id join drugref.content c on c.id = r.content_id
+where p.revision_id = any (sqlc.arg(revisions)::bigint[]) or c.code = any (sqlc.arg(codes)::text[]) and c.current_revision_id = p.revision_id and c.withdrawn_at is null;
+
 -- name: ListLabelSources :many
 select s.revision_id, d.kind, d.title, d.url, s.section from drugref.revision_document s join drugref.document d on d.id = s.document_id
 where s.revision_id = any (sqlc.arg(revisions)::bigint[]) order by s.revision_id, s.position;

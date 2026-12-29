@@ -4607,6 +4607,74 @@ export interface ChosenLabel {
   version: number;
 }
 
+export interface OwnNumber {
+  /** Such as n, where the phrase has {n} */
+  mark: string;
+  /** Such as 1, ½ or 4-6 */
+  value: string;
+}
+
+export interface OwnLine {
+  field: LabelLineField;
+  /** As it is printed. With a phrase it has to be that phrase with its numbers, so that nobody accepts words that they did not see */
+  text: string;
+  /**
+     * The code of a phrase of the central data. Null: words of the shop
+     * @nullable
+     */
+  phrase: string | null;
+  /**
+     * One for each mark of the phrase, and none without a phrase
+     * @maxItems 10
+     */
+  numbers: OwnNumber[];
+}
+
+export interface OwnText {
+  /**
+     * How the shop tells its labels apart. It is not printed
+     * @maxLength 100
+     */
+  name: string;
+  audience: LabelAudience;
+  /** @nullable */
+  minAgeMonths: number | null;
+  /** @nullable */
+  maxAgeMonths: number | null;
+  /**
+     * All of one field together have at most 300 characters
+     * @minItems 1
+     * @maxItems 20
+     */
+  lines: OwnLine[];
+}
+
+export interface OwnRevision {
+  number: number;
+  drugKey: string;
+  text: OwnText;
+  /**
+     * Null: no pharmacist decided. Only the last revision still waits for one
+     * @nullable
+     */
+  isAccepted: boolean | null;
+  /**
+     * Why it was refused
+     * @nullable
+     */
+  reason: string | null;
+  writtenAt: string;
+  /** @nullable */
+  decidedAt: string | null;
+}
+
+export interface OwnLabel {
+  id: number;
+  version: number;
+  /** The last one first. One with another drugKey than ProductLabels has was written for the product as it was before */
+  revisions: OwnRevision[];
+}
+
 export interface ProductLabels {
   /** For exactly this form, route, all the ingredients and their strengths */
   labels: DrugLabel[];
@@ -4620,6 +4688,42 @@ export interface ProductLabels {
   chosen: ChosenLabel[];
   /** What was chosen and is not used, because the product or the label is another one now */
   toChooseAgain: ChosenLabel[];
+  /** Everything that the shop wrote and nobody ended, with the drafts. None of it is used yet: it is not in labels, cannot be chosen and no device gets it */
+  own: OwnLabel[];
+}
+
+export interface OwnLabelWritten {
+  /**
+     * Null: a new label
+     * @nullable
+     */
+  id: number | null;
+  /** As it was in OwnLabel when the person looked. 0 for a new one */
+  version: number;
+  /** As it was in ProductLabels when the person looked */
+  drugKey: string;
+  text: OwnText;
+}
+
+export type OwnLabelDecisionDecision = typeof OwnLabelDecisionDecision[keyof typeof OwnLabelDecisionDecision];
+
+
+export const OwnLabelDecisionDecision = {
+  accept: 'accept',
+  refuse: 'refuse',
+  end: 'end',
+} as const;
+
+export interface OwnLabelDecision {
+  id: number;
+  version: number;
+  decision: OwnLabelDecisionDecision;
+  /**
+     * Only to refuse, and then it has to be there
+     * @maxLength 200
+     * @nullable
+     */
+  reason: string | null;
 }
 
 export interface LabelChoice {

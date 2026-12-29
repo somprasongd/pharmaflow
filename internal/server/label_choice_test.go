@@ -138,4 +138,35 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 		choose(2, http.StatusNoContent)
 		is("LBL-03/S23 chosen again", true, "")
 	}
+	// The owner writes a draft in shop 1, and the pharmacist decides. What nobody accepted is nowhere else.
+	own := func(device int) string {
+		var now struct{ DrugKey string }
+		if err := json.Unmarshal([]byte(does(device, "GET", "/api/products/1/labels", "", http.StatusOK)), &now); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf(`{"id": null, "version": 0, "drugKey": %q, "text": {"name": "ร้านสมมติ", "audience": "any", "minAgeMonths": null, "maxAgeMonths": null, "lines": [{"field": "dose", "text": "ร่างสมมติ", "phrase": null, "numbers": []}]}}`, now.DrugKey)
+	}
+	does(3, "PUT", "/api/products/1/own-label", own(3), http.StatusNoContent)
+	const draft = `"count":1,"isUrgent":false,"items":[],"kind":"label.own_waiting","openAt":"/catalog/products?ids=1"`
+	for device, isThere := range map[int]bool{1: true, 2: false, 3: false} {
+		if work := does(device, "GET", "/api/pending", "", http.StatusOK); strings.Contains(work, draft) != isThere || strings.Contains(work, "own_waiting") != isThere {
+			t.Errorf("LBL-03/S31 of device %d: %s", device, work)
+		}
+		for _, path := range []string{"", "/labels", "/drugs"} {
+			if set := does(device, "GET", "/api/sale-set"+path, "", http.StatusOK); strings.Contains(set, "ร่างสมมติ") {
+				t.Errorf("LBL-03/S36 device %d gets the draft with %q", device, path)
+			}
+		}
+	}
+	const accept = `{"id": 1, "version": 1, "decision": "accept", "reason": null}`
+	does(3, "PUT", "/api/products/1/own-label/decision", accept, http.StatusForbidden)
+	does(2, "PUT", "/api/products/1/own-label/decision", accept, http.StatusConflict)
+	does(1, "PUT", "/api/products/1/own-label/decision", accept, http.StatusNoContent)
+	does(2, "PUT", "/api/products/1/own-label", own(2), http.StatusNoContent) // of a pharmacist
+	for device := 1; device <= 2; device++ {
+		page, work := does(device, "GET", "/api/products/1/labels", "", http.StatusOK), does(device, "GET", "/api/pending", "", http.StatusOK)
+		if strings.Count(page, `"isAccepted":true`) != 1 || strings.Contains(page, `"isAccepted":null`) || strings.Contains(work, "own_waiting") {
+			t.Errorf("LBL-03/S25 LBL-03/S26 LBL-03/S30 of device %d: %s %s", device, page, work)
+		}
+	}
 }

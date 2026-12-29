@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/oapi-codegen/runtime"
@@ -120,6 +121,27 @@ func (e NoLabel) Valid() bool {
 	}
 }
 
+// Defines values for OwnLabelDecisionDecision.
+const (
+	Accept OwnLabelDecisionDecision = "accept"
+	End    OwnLabelDecisionDecision = "end"
+	Refuse OwnLabelDecisionDecision = "refuse"
+)
+
+// Valid indicates whether the value is a known member of the OwnLabelDecisionDecision enum.
+func (e OwnLabelDecisionDecision) Valid() bool {
+	switch e {
+	case Accept:
+		return true
+	case End:
+		return true
+	case Refuse:
+		return true
+	default:
+		return false
+	}
+}
+
 // ChosenLabel defines model for ChosenLabel.
 type ChosenLabel struct {
 	// Audience Whom it was chosen for. The label may be for fewer, and nobody else ever gets it
@@ -221,7 +243,7 @@ type LabelLine struct {
 	Text string `json:"text"`
 }
 
-// LabelLineField defines model for LabelLine.Field.
+// LabelLineField defines model for LabelLineField.
 type LabelLineField string
 
 // LabelSet defines model for LabelSet.
@@ -268,6 +290,93 @@ type LabelsOfProduct struct {
 // NoLabel no_ingredient: the shop said that there is none in it, and not what kind of product it is. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known, or the route is other. The others are about the labels for the same form, route and ingredients. no_label: there is none in any strength. other_strength: each is for another strength. strength_unknown: not every strength of the product is known. strength_not_compared: a label says no strength, or the units cannot be compared, such as 125 mg without in how many mL. With strength_unknown or strength_not_compared a label that is not here at all may still be for this product, and nobody can tell
 type NoLabel string
 
+// OwnLabel defines model for OwnLabel.
+type OwnLabel struct {
+	Id int64 `json:"id"`
+
+	// Revisions The last one first. One with another drugKey than ProductLabels has was written for the product as it was before
+	Revisions []OwnRevision `json:"revisions"`
+	Version   int32         `json:"version"`
+}
+
+// OwnLabelDecision defines model for OwnLabelDecision.
+type OwnLabelDecision struct {
+	Decision OwnLabelDecisionDecision `json:"decision"`
+	Id       int64                    `json:"id"`
+
+	// Reason Only to refuse, and then it has to be there
+	Reason  *string `json:"reason"`
+	Version int32   `json:"version"`
+}
+
+// OwnLabelDecisionDecision defines model for OwnLabelDecision.Decision.
+type OwnLabelDecisionDecision string
+
+// OwnLabelWritten defines model for OwnLabelWritten.
+type OwnLabelWritten struct {
+	// DrugKey As it was in ProductLabels when the person looked
+	DrugKey string `json:"drugKey"`
+
+	// Id Null: a new label
+	Id   *int64  `json:"id"`
+	Text OwnText `json:"text"`
+
+	// Version As it was in OwnLabel when the person looked. 0 for a new one
+	Version int32 `json:"version"`
+}
+
+// OwnLine defines model for OwnLine.
+type OwnLine struct {
+	Field LabelLineField `json:"field"`
+
+	// Numbers One for each mark of the phrase, and none without a phrase
+	Numbers []OwnNumber `json:"numbers"`
+
+	// Phrase The code of a phrase of the central data. Null: words of the shop
+	Phrase *string `json:"phrase"`
+
+	// Text As it is printed. With a phrase it has to be that phrase with its numbers, so that nobody accepts words that they did not see
+	Text string `json:"text"`
+}
+
+// OwnNumber defines model for OwnNumber.
+type OwnNumber struct {
+	// Mark Such as n, where the phrase has {n}
+	Mark string `json:"mark"`
+
+	// Value Such as 1, ½ or 4-6
+	Value string `json:"value"`
+}
+
+// OwnRevision defines model for OwnRevision.
+type OwnRevision struct {
+	DecidedAt *time.Time `json:"decidedAt"`
+	DrugKey   string     `json:"drugKey"`
+
+	// IsAccepted Null: no pharmacist decided. Only the last revision still waits for one
+	IsAccepted *bool `json:"isAccepted"`
+	Number     int32 `json:"number"`
+
+	// Reason Why it was refused
+	Reason    *string   `json:"reason"`
+	Text      OwnText   `json:"text"`
+	WrittenAt time.Time `json:"writtenAt"`
+}
+
+// OwnText defines model for OwnText.
+type OwnText struct {
+	// Audience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
+	Audience LabelAudience `json:"audience"`
+
+	// Lines All of one field together have at most 300 characters
+	Lines        []OwnLine `json:"lines"`
+	MaxAgeMonths *int32    `json:"maxAgeMonths"`
+	MinAgeMonths *int32    `json:"minAgeMonths"`
+
+	// Name How the shop tells its labels apart. It is not printed
+	Name string `json:"name"`
+}
+
 // Problem defines model for Problem.
 type Problem struct {
 	// Code Stable name for the program to act on
@@ -300,6 +409,9 @@ type ProductLabels struct {
 	// NoneBecause Why labels is empty. Null: it is not
 	NoneBecause *NoLabel `json:"noneBecause"`
 
+	// Own Everything that the shop wrote and nobody ended, with the drafts. None of it is used yet: it is not in labels, cannot be chosen and no device gets it
+	Own []OwnLabel `json:"own"`
+
 	// ToChoose For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these
 	ToChoose []DrugLabel `json:"toChoose"`
 
@@ -322,6 +434,12 @@ type GetLabelSetParams struct {
 // ChooseProductLabelJSONRequestBody defines body for ChooseProductLabel for application/json ContentType.
 type ChooseProductLabelJSONRequestBody = LabelChoice
 
+// WriteOwnLabelJSONRequestBody defines body for WriteOwnLabel for application/json ContentType.
+type WriteOwnLabelJSONRequestBody = OwnLabelWritten
+
+// DecideOwnLabelJSONRequestBody defines body for DecideOwnLabel for application/json ContentType.
+type DecideOwnLabelJSONRequestBody = OwnLabelDecision
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ChooseProductLabel Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
@@ -330,6 +448,12 @@ type ServerInterface interface {
 	// ListProductLabels The labels of the central data for what is in a product as it is now
 	// (GET /api/products/{id}/labels)
 	ListProductLabels(c fiber.Ctx, id Id) error
+	// WriteOwnLabel Write a label for a product, or a new revision of one, for every shop of the legal entity
+	// (PUT /api/products/{id}/own-label)
+	WriteOwnLabel(c fiber.Ctx, id Id) error
+	// DecideOwnLabel Accept or refuse the last draft of a label of the shop, or end the label for good
+	// (PUT /api/products/{id}/own-label/decision)
+	DecideOwnLabel(c fiber.Ctx, id Id) error
 	// GetLabelSet The labels that this device may need without the server, for whoever may ask for the set to sell with
 	// (GET /api/sale-set/labels)
 	GetLabelSet(c fiber.Ctx, params GetLabelSetParams) error
@@ -389,6 +513,64 @@ func (siw *ServerInterfaceWrapper) ListProductLabels(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListProductLabels(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// WriteOwnLabel operation middleware
+func (siw *ServerInterfaceWrapper) WriteOwnLabel(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.WriteOwnLabel(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// DecideOwnLabel operation middleware
+func (siw *ServerInterfaceWrapper) DecideOwnLabel(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.DecideOwnLabel(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -475,6 +657,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Put(options.BaseURL+"/api/products/:id/chosen-label", wrapper.ChooseProductLabel)
 
+	router.Put(options.BaseURL+"/api/products/:id/own-label", wrapper.WriteOwnLabel)
+
+	router.Put(options.BaseURL+"/api/products/:id/own-label/decision", wrapper.DecideOwnLabel)
+
 }
 
 type ProblemJSONResponse Problem
@@ -537,6 +723,64 @@ func (response ListProductLabelsdefaultJSONResponse) VisitListProductLabelsRespo
 	return ctx.JSON(&response.Body)
 }
 
+type WriteOwnLabelRequestObject struct {
+	Id   Id `json:"id"`
+	Body *WriteOwnLabelJSONRequestBody
+}
+
+type WriteOwnLabelResponseObject interface {
+	VisitWriteOwnLabelResponse(ctx fiber.Ctx) error
+}
+
+type WriteOwnLabel204Response struct {
+}
+
+func (response WriteOwnLabel204Response) VisitWriteOwnLabelResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type WriteOwnLabeldefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response WriteOwnLabeldefaultJSONResponse) VisitWriteOwnLabelResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type DecideOwnLabelRequestObject struct {
+	Id   Id `json:"id"`
+	Body *DecideOwnLabelJSONRequestBody
+}
+
+type DecideOwnLabelResponseObject interface {
+	VisitDecideOwnLabelResponse(ctx fiber.Ctx) error
+}
+
+type DecideOwnLabel204Response struct {
+}
+
+func (response DecideOwnLabel204Response) VisitDecideOwnLabelResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type DecideOwnLabeldefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DecideOwnLabeldefaultJSONResponse) VisitDecideOwnLabelResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type GetLabelSetRequestObject struct {
 	Params GetLabelSetParams
 }
@@ -574,6 +818,12 @@ type StrictServerInterface interface {
 	// ListProductLabels The labels of the central data for what is in a product as it is now
 	// (GET /api/products/{id}/labels)
 	ListProductLabels(ctx context.Context, request ListProductLabelsRequestObject) (ListProductLabelsResponseObject, error)
+	// WriteOwnLabel Write a label for a product, or a new revision of one, for every shop of the legal entity
+	// (PUT /api/products/{id}/own-label)
+	WriteOwnLabel(ctx context.Context, request WriteOwnLabelRequestObject) (WriteOwnLabelResponseObject, error)
+	// DecideOwnLabel Accept or refuse the last draft of a label of the shop, or end the label for good
+	// (PUT /api/products/{id}/own-label/decision)
+	DecideOwnLabel(ctx context.Context, request DecideOwnLabelRequestObject) (DecideOwnLabelResponseObject, error)
 	// GetLabelSet The labels that this device may need without the server, for whoever may ask for the set to sell with
 	// (GET /api/sale-set/labels)
 	GetLabelSet(ctx context.Context, request GetLabelSetRequestObject) (GetLabelSetResponseObject, error)
@@ -660,6 +910,88 @@ func (sh *strictHandler) ListProductLabels(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(ListProductLabelsResponseObject); ok {
 		if err := validResponse.VisitListProductLabelsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// WriteOwnLabel operation middleware
+func (sh *strictHandler) WriteOwnLabel(ctx fiber.Ctx, id Id) error {
+	var request WriteOwnLabelRequestObject
+
+	request.Id = id
+
+	var body WriteOwnLabelJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.WriteOwnLabel(ctx.Context(), request.(WriteOwnLabelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "WriteOwnLabel")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(WriteOwnLabelResponseObject); ok {
+		if err := validResponse.VisitWriteOwnLabelResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// DecideOwnLabel operation middleware
+func (sh *strictHandler) DecideOwnLabel(ctx fiber.Ctx, id Id) error {
+	var request DecideOwnLabelRequestObject
+
+	request.Id = id
+
+	var body DecideOwnLabelJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.DecideOwnLabel(ctx.Context(), request.(DecideOwnLabelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecideOwnLabel")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(DecideOwnLabelResponseObject); ok {
+		if err := validResponse.VisitDecideOwnLabelResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
