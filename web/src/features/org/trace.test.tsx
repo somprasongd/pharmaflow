@@ -88,6 +88,11 @@ test('SYS-09/S30 an answer is not a setting that had a default before', async ()
   expect(table()[0]![3]).not.toContain('ตั้งครั้งแรก')
 })
 
+test('BIL-03/S24 SYS-06/S36 what is said of a return leads to its bill', async () => {
+  await open(save('คืนสินค้า', { rows: [row({ kind: 'bill', label: 'ใบคืนสินค้า', change: 'insert', fields: [field('เลขภายในของบิล', null, '57'), field('คืนเงิน', null, '12.50')] })] }))
+  expect([details(), [...document.querySelectorAll('tbody a')].map((each) => each.getAttribute('href'))]).toEqual([['เลขภายในของบิล: 57', 'คืนเงิน: 12.50'], ['/sale/bills?bill=57']])
+})
+
 const revoked = (before: string | null, after: string | null) => [field('เพิกถอนเมื่อ', before, after, { type: 'time' })]
 test('SYS-06/S38 a device that was not revoked yet says so, not that nobody knows', async () => {
   await open(save('เพิกถอนเครื่อง', { rows: [row({ kind: 'device', label: 'เครื่อง', change: 'insert', fields: revoked(null, null) }), row({ kind: 'device', label: 'เครื่อง', fields: revoked(null, '2026-12-26T03:00:00Z') })] }))

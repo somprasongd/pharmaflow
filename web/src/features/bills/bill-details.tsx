@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import { useEffect } from 'react'
-import type { BillDetails as Details, BillLine } from '@/api/api.gen.schemas'
-import { getBill, getGetBillQueryKey } from '@/api/sale'
+import { useEffect, useRef, useState } from 'react'
+import type { BillDetails as Details, BillLine, BillReturns } from '@/api/api.gen.schemas'
+import { getBill, getBillReturns, getGetBillQueryKey, getGetBillReturnsQueryKey } from '@/api/sale'
 import { inTime, loaded, problemOf } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { columnsOf, DataTable } from '@/ui/data-table'
@@ -14,17 +14,34 @@ import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
 import { nameOf, sellerOf, wordsIn } from './queue-entry'
+import { ReturnDialog } from './return-dialog'
+import { goodsOf, refundedOf, restOf, whyStuck } from './return-money'
+import { Before, Told, type Giver, type Returns } from './return-told'
 
-type BillDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null }
+type BillDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; returns: Returns }
 
-/** All of one bill, to look at. */
-export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfter }: BillDetailsProps) {
+/** All of one bill, to look at, and to return goods of it. */
+export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfter, giver, returns }: BillDetailsProps) {
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetBillQueryKey(id), rights], queryFn: ({ signal }) => loaded(getBill(id, { signal: AbortSignal.any([signal, inTime()]) })),
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
   })
   const { code } = problemOf(error)
   useEffect(() => { if (code === 'forbidden') onNoRight() }, [code, onNoRight])
+  const back = useQuery({
+    queryKey: [...getGetBillReturnsQueryKey(id), rights], queryFn: ({ signal }) => loaded(getBillReturns(id, { signal: AbortSignal.any([signal, inTime()]) })),
+    enabled: !!data, gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
+  })
+  const [doing, setDoing] = useState<'return' | 'void'>()
+  const region = useRef<HTMLDivElement>(null)
+  const opener = useRef<Element>(null)
+  const mine = returns.untold?.filter(({ billId }) => billId === id) ?? []
+  // One that was not known came to an end, also by itself: what can come back is not what it was.
+  const known = mine.filter(({ outcome }) => outcome.is !== 'unknown').map((each) => each.id).join()
+  const { refetch: reload } = back
+  useEffect(() => { if (known) void reload() }, [known, reload])
+  const isReady = !!giver && !!data && !!back.data && !back.error && !back.data.why && restOf(back.data).length > 0 && !!returns.untold && !mine.length
+  const begin = (what: typeof doing) => { opener.current = document.activeElement; setDoing(what) }
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[60rem]">
@@ -32,13 +49,24 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{data ? nameOf(data.bill) : 'บิล'}</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
-        <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดบิล">
+        <div ref={region} className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดบิล">
+          {!doing && mine.map((each) => <Told key={each.id} its={each} onSeen={() => returns.store()?.see(each.id)} />)}
+          {returns.failed && <Notice kind="unknown" title="อ่านผลการคืนที่เก็บในเครื่องนี้ไม่ได้ จึงยังคืนสินค้าไม่ได้">อาจมีการคืนที่ยังไม่ได้รับทราบผล โหลดหน้านี้ใหม่</Notice>}
           {!data && !error && <p role="status">กำลังโหลด…</p>}
           {code === 'not_found' ? <Notice kind="warn" title="ไม่พบบิลนี้">ไม่มีบิลนี้ในสาขานี้ หรือเป็นบิลที่คุณไม่มีสิทธิ์ดู</Notice>
             : error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>โหลดบิลนี้ไม่ได้</Notice>}
           {data && code !== 'not_found' && <Whole {...data} onQueue={onQueue} />}
+          {data && code !== 'not_found' && <Part title="การคืนสินค้า">
+            {back.error ? <Notice kind="unknown" title={back.error.message} actions={<Button variant="outline" busy={back.isFetching} onClick={() => void reload()}>ลองใหม่</Button>}>ไม่ทราบว่าบิลนี้เคยคืนหรือยัง ต้องต่อเซิร์ฟเวอร์ให้ได้ก่อนจึงคืนสินค้าได้ อย่าเพิ่งจ่ายเงินคืน</Notice>
+              : back.data ? <Returned data={back.data} lines={data.lines} /> : <p role="status">กำลังโหลด…</p>}
+          </Part>}
         </div>
-        <DialogFooter><Button variant="outline" onClick={onClose}>ปิด</Button></DialogFooter>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>ปิด</Button>
+          {isReady && <><Button variant="outline" onClick={() => begin('void')}>ยกเลิกทั้งบิล</Button><Button onClick={() => begin('return')}>คืนสินค้า</Button></>}
+        </DialogFooter>
+        {doing && giver && data && back.data && <ReturnDialog billId={id} lines={data.lines} payments={data.payments} data={back.data} isVoid={doing === 'void'} giver={giver} returns={returns} onChanged={() => void reload()} onClose={() => setDoing(undefined)}
+          focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : region.current)} />}
       </DialogContent>
     </Dialog>
   )
@@ -64,6 +92,19 @@ function Whole({ bill, lines, costs, payments, roundingSatang, reasons, onQueue 
         {payments.length ? <ul className="flex list-disc flex-col gap-1 pl-5 wrap-anywhere">{payments.map((each, i) => <li key={i}>{payWords(each)}</li>)}</ul> : <p>บิลไม่บอกว่ารับเงินเท่าไร</p>}
         <p>{roundingSatang === 0 ? 'ไม่ได้ปัดเศษ' : `ส่วนที่ปัดเศษ ${satang(roundingSatang)}`}</p>
       </Part>
+    </>
+  )
+}
+
+function Returned({ data, lines }: { data: BillReturns; lines: BillLine[] }) {
+  const { why, returns } = data
+  const stuck = data.lines.filter((each) => each.why || each.lacksQty)
+  const lotOf = (line: number, lotId: number) => data.lines.find((each) => each.line === line)?.lots.find((each) => each.lotId === lotId)
+  return (
+    <>
+      {why && <p>จำนวนหรือยอดเงินในบิลนี้ไม่ครบหรือขัดกันเอง จึงคิดเงินคืนไม่ได้ ให้เจ้าของดูบิลนี้ที่คิวตรวจบิล</p>}
+      {!why && !restOf(data).length && (stuck.length ? <><p>ไม่มีของที่คืนได้ตอนนี้</p><ul className="list-disc pl-5 wrap-anywhere">{stuck.map((each) => <li key={each.line}>{goodsOf(lines)(each.line).name}: {whyStuck(each)}</li>)}</ul></> : <p>คืนครบทั้งบิลแล้ว</p>)}
+      {returns.length ? <><p className="font-semibold">คืนเงินไปแล้ว {satang(refundedOf(returns))}</p><ul className="flex list-disc flex-col gap-2 pl-5 wrap-anywhere">{returns.map((each) => <Before key={each.returnId} its={each} goods={goodsOf(lines)} lotOf={lotOf} />)}</ul></> : <p>ยังไม่เคยคืน</p>}
     </>
   )
 }

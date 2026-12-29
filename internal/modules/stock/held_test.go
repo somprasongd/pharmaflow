@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -22,6 +23,9 @@ func seen[T any](v *T) string {
 func told(all []stockapi.LotMove) string {
 	text := []string{}
 	for _, m := range all {
+		if time.Since(m.At).Abs() > time.Minute {
+			text = append(text, fmt.Sprint("at ", m.At))
+		}
 		one := fmt.Sprint(seen(m.From), ">", seen(m.To), " ", m.Qty, " ", seen(m.ByName), " ", m.Reason, " ", m.Document)
 		if c := m.CustomerReturn; c != nil {
 			one += fmt.Sprint(" of ", c.BillId, " ", seen(c.BillNo), " ", c.No, " ", c.Condition, " ", seen(c.Reason))

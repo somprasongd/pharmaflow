@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { useState } from 'react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { act, useState } from 'react'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { PinAnswer } from '@/local/approve'
 import { openBills } from '@/local/open-bill'
 import { clock, codeOf, people, pharmacy, rightPin, staffName, withDrug } from '@/samples/sale'
@@ -21,7 +21,7 @@ const text = () => document.body.textContent
 const buttons = () => [...document.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)
 const button = (name: string) => [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent).startsWith(name))!
 const bar = (its: Duty) => <DutyBar duty={its} staff={staff} at={at} staffName={staffName} />
-const dialog = (its: Duty, more = {}) => <DutyDialog duty={its} staff={staff} at={at} staffName={staffName} now={() => at} checkPin={rightPin} isRefused={false} focusAfter={() => null} onClose={() => {}} {...more} />
+const dialog = (its: Duty, more = {}) => <DutyDialog duty={its} staff={staff} at={at} staffName={staffName} shop="สาขาสมมติ" now={() => at} checkPin={rightPin} isRefused={false} focusAfter={() => null} onClose={() => {}} {...more} />
 
 test.each<[string, Partial<Duty>, string]>([
   ['nobody', {}, only],
@@ -37,7 +37,7 @@ test.each<[string, Partial<Duty>, string]>([
 test('SYS-04/S35 only who may go on duty has a button, and the others say why and what to do', async () => {
   const pharmacists = [...duty().pharmacists, { id: 5, name: 'เภสัชกรสมมติ ค', why: 'เหตุผลสมมติ' }]
   const show = await mount(dialog(duty({ posts: [charge], on: [on(4)], pharmacists })))
-  expect(buttons()).toEqual(['ปิด', 'ออกเวร เภสัชกรสมมติ ข', 'ลงเวร ใส่ PIN ของ เภสัชกรสมมติ ก', 'กลับไปขายต่อ'])
+  expect(buttons()).toEqual(['ปิด', 'ออกเวร เภสัชกรสมมติ ข', 'ลงเวร ใส่ PIN ของ เภสัชกรสมมติ ก', 'กลับไปขายต่อ', 'พิมพ์ป้าย'])
   expect(text()).toContain('เภสัชกรสมมติ ค ลงเวรไม่ได้: เหตุผลสมมติ')
   await show(dialog(duty({ on: null, posts: null })))
   expect(buttons()).toEqual(['ปิด', 'กลับไปขายต่อ'])
@@ -94,6 +94,74 @@ test('SYS-04/S33 whoever is still there keeps the duty when that cannot be writt
   for (const digit of '246810') await press(digit)
   await pass(300)
   expect(text()).toContain('ยังบันทึกไม่ได้ว่า เภสัชกรสมมติ ก ยังอยู่เหตุสมมติ')
+})
+
+const paper = () => [...document.querySelectorAll('body > .paper')].map((its) => its.textContent)
+const sign = 'ขณะนี้ไม่มีเภสัชกรปฏิบัติหน้าที่จึงไม่ขายยาอันตรายและยาควบคุมพิเศษ'
+const [remind, printer] = ['ถ้าไม่มีเภสัชกรอยู่ที่ร้าน ให้ปิดชั้นยาและติดป้าย', 'พิมพ์ป้าย']
+/** Presses at the button to leave, and once more at what stands where it was: two presses that somebody meant as one. */
+async function leaves(name = 'เภสัชกรสมมติ ก') {
+  await pass(750)
+  await click(button(`ออกเวร ${name}`))
+  await pass(750)
+  await click(button(`ให้ ${name} ออกเวร`))
+}
+test('SYS-04/S41 SYS-04/S44 SYS-04/S45 the last to leave is told of the shelf and can print the sign, which one press closes and a second press too soon does not', async () => {
+  const [onClose, print] = [vi.fn(), vi.fn()]
+  vi.stubGlobal('print', print)
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  const show = await mount(dialog(duty({ on: [on(3)] }), { onClose }))
+  expect(paper()).toEqual([])
+  await leaves()
+  for (const its of ['กลับไปขายต่อ', printer]) await click(button(its))
+  expect([onClose.mock.calls, print.mock.calls]).toEqual([[], []])
+  for (const words of [remind, 'ด้วยวัสดุทึบ', 'เครื่องนี้ไม่รู้เวรของเครื่องอื่น']) expect(find('[role=dialog]').textContent).toContain(words)
+  // Nothing else is on the paper: no name of a person, no number and no law.
+  expect(paper()).toEqual([`${sign}สาขาสมมติ`])
+  await pass(750)
+  await click(button(printer))
+  expect([print.mock.calls.length, text().includes('เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์')]).toEqual([1, true])
+  print.mockImplementation(() => { dispatchEvent(new Event('beforeprint')) })
+  await click(button(printer))
+  expect([print.mock.calls.length, text().includes('เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์')]).toEqual([2, false])
+  await click(button('กลับไปขายต่อ'))
+  expect(onClose).toHaveBeenCalledOnce()
+  await show(null)
+  expect(paper()).toEqual([])
+})
+test.each<[string, Partial<Duty>, closes: number, isTold: boolean]>([
+  ['another one still counts', { on: [on(3), on(4)] }, 1, false],
+  ['the other one does not count any more', { on: [on(3), on(4)], posts: [charge] }, 0, true],
+  ['leaving could not be kept', { on: [on(3)], goOff: async () => 'เหตุสมมติ' }, 0, false],
+  ['the other one is here, but nobody knows who is in charge', { on: [on(3), on(4)], posts: null }, 0, false],
+])('SYS-04/S42 whoever leaves is told of the shelf only when nobody counts here: %s', async (_, its, closes, isTold) => {
+  const onClose = vi.fn()
+  await mount(dialog(duty(its), { onClose }))
+  await leaves()
+  expect([onClose.mock.calls.length, text().includes(remind), paper().length]).toEqual([closes, isTold, isTold ? 1 : 0])
+  expect(text().includes('ไม่ทราบว่ายังมีเภสัชกรที่มีหน้าที่อยู่เวรหรือไม่')).toBe(its.posts === null)
+})
+test('SYS-04/S43 SYS-04/S44 SYS-04/S45 the sign is there again as long as it is known that nobody counts, without the reminder', async () => {
+  const one = { pharmacists: [duty().pharmacists[0]!] }
+  const show = await mount(dialog(duty(one), { shop: null }))
+  // With one who can go on duty the pad is there at once.
+  expect([text().includes('ใส่ PIN เพื่อลงเวร'), buttons().includes(printer), paper(), text().includes(remind)]).toEqual([true, true, [sign], false])
+  for (const its of [{ on: [on(3)] }, { on: null }, { posts: null }, { on: [on(3)], posts: null }]) {
+    await show(dialog(duty({ ...one, ...its })))
+    expect([buttons().includes(printer), paper()]).toEqual([false, []])
+  }
+})
+test('SYS-04/S45 the sign gives way to a receipt over the dialog', async () => {
+  await mount(dialog(duty(), { isCovered: true }))
+  expect([buttons().includes(printer), paper()]).toEqual([true, []])
+})
+test('SYS-04/S48 the panel says that money may have come in, and also who is not on duty', async () => {
+  const bills = openBills()
+  await mount(<SalePage set={withDrug()} shop={{ ...pharmacy, staff, posts: [charge], onDuty: [] }} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} bills={bills} checkPin={rightPin} noDuty={{ title: 'ยังไม่ได้ลงเวรสมมติ', text: 'เหตุสมมติ' }} />)
+  await scan(codeOf(10))
+  await act(async () => { bills.take('bill-1', people[0]!.id, [{ channel: 'ช่องทางสมมติ', amount: 4_500 } as never]) })
+  await click(button('ตรวจก่อนรับเงิน'))
+  for (const words of ['เงินที่ลูกค้าโอนหรือรูดแล้ว อย่ารับซ้ำ', 'ยังไม่ได้ลงเวรสมมติ']) expect(find('[role=dialog]').textContent).toContain(words)
 })
 
 /** The page to sell on, with a list of who is on duty that somebody else keeps, as the program does. */

@@ -81,13 +81,14 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
     run(name, (cart, now) => setUnit(cart, now, key, to), ({ into }) => ({ text: into === null ? `เปลี่ยนหน่วยของ ${name} เป็น ${units.find(({ id }) => id === to)?.name ?? UNKNOWN}` : `รวม ${name} กับบรรทัดที่มีหน่วยนี้อยู่แล้ว`, line: into ?? key }))
   }
   return (
-    <li ref={row} data-line={key} className={`flex flex-col gap-2 border-b border-border px-3 py-3 ${isChosen ? 'bg-accent outline-2 -outline-offset-2 outline-primary' : isLast ? 'bg-secondary' : ''}`}>
+    // On a phone two lines have to fit over the button to pay (POS-02/S145).
+    <li ref={row} data-line={key} className={`flex flex-col gap-2 border-b border-border px-3 py-3 max-sm:gap-1 max-sm:py-1 ${isChosen ? 'bg-accent outline-2 -outline-offset-2 outline-primary' : isLast ? 'bg-secondary' : ''}`}>
       <div className="flex items-start justify-between gap-3">
         <span className="min-w-0 font-semibold wrap-anywhere">{name}</span>
         {isChosen && <span className="ml-auto shrink-0 rounded-sm bg-primary px-1.5 text-sm text-primary-foreground">เลือกอยู่</span>}
         <span className="shrink-0 text-lg font-semibold tabular-nums">{amountOf(charged?.totalSatang)}</span>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 max-sm:gap-y-0">
         {units.length > 1
           ? <NativeSelect
               className="w-auto! max-w-[12rem]" aria-label={`หน่วยของ ${name}`} value={passed ?? unitId} onBlur={() => takeUnit()}
