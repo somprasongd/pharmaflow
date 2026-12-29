@@ -5266,8 +5266,12 @@ components:
           description: "Why labels is empty. Null: it is not"
     NoLabel:
       type: string
-      enum: [not_drug, kit, ingredients_unknown, form_unknown, strength_unknown, no_label]
-      description: "The first that is true. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known. no_label: all is known, and the central data has none for it"
+      enum: [not_drug, kit, no_ingredient, ingredients_unknown, form_unknown, strength_unknown, strength_not_compared, other_strength, no_label]
+      description: >-
+        no_ingredient: the shop said that there is none in it, and not what kind of product it is. ingredients_unknown: not every ingredient is known and in the register.
+        form_unknown: the form or the route is not known. The others are about the labels for the same form, route and ingredients. no_label: there is none in any strength.
+        other_strength: each is for another strength. strength_unknown: not every strength of the product is known. strength_not_compared: a label says no strength, or the units
+        cannot be compared, such as 125 mg without in how many mL. A label that toChoose does not have is never for this product
     LabelAudience:
       type: string
       enum: [any, adult, child]
@@ -5275,11 +5279,11 @@ components:
     LabelDoseSource:
       type: string
       enum: [document, prescriber, registered_label]
-      description: "Where the dose comes from. Not document: no line has the dose, and whoever dispenses has to fill it in"
+      description: "Where the dose comes from. It does not tell whether a line has it. hasDose does"
     DrugLabel:
       type: object
       description: "Every text is word for word as the central data has it, and in Thai. Null: the source does not say it"
-      required: [code, release, isChecked, name, audience, minAgeMonths, maxAgeMonths, doseSource, hasUnsourced, note, lines, usedFor, howToUse, warnings, notice, sources]
+      required: [code, release, isChecked, name, audience, minAgeMonths, maxAgeMonths, doseSource, hasUnsourced, note, lines, usedFor, howToUse, warnings, notice, sources, hasDose]
       properties:
         code: { type: string, description: "The number of the content, such as LBL-00000" }
         release: { type: integer, format: int32, description: The release of the central data that this text came with }
@@ -5292,6 +5296,7 @@ components:
         hasUnsourced: { type: boolean, description: It has words that no document says. Say so and show note }
         note: { type: [string, "null"], description: What the writer was not sure about }
         lines: { type: array, items: { $ref: "#/components/schemas/LabelLine" }, description: "What is printed, in this order" }
+        hasDose: { type: boolean, description: "False: no line says the dose, whatever doseSource is, and whoever dispenses has to fill it in" }
         usedFor: { type: [string, "null"], description: "This and the next three are the whole text, to read" }
         howToUse: { type: [string, "null"] }
         warnings: { type: [string, "null"] }

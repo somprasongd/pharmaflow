@@ -122,8 +122,9 @@ select f.code, f.route, f.area from drugref.dosage_form f;
 select coalesce(max(v.version), 0)::integer from drugref.release v;
 
 -- name: ListLabels :many
--- The labels in use for a drug, of which every ingredient is in parts as drugref.formula takes it. is_exact: the strengths are the same too. The others
--- are for the same drug, and either the label or the drug does not say every strength. One that contradicts a strength that is known is not here.
+-- The labels in use for the form, the route and all the ingredients of a drug, which are in parts as drugref.formula takes them. fit is about the strengths:
+-- 1 the same, 2 the label says none or the drug not every one, 3 they cannot be compared, such as 125mg with 25mg/mL, and 4 another one. Only 1 and 2 may be
+-- shown. Nothing is converted here: a unit that drugref.formula does not make the same is another unit.
 with part as materialized (
     select m.code, p.said from jsonb_array_elements(sqlc.arg(parts)::jsonb) p (said) left join drugref.ingredient i on i.code = p.said ->> 0 left join drugref.ingredient_main m on m.id = i.id),
   drug as materialized (
@@ -135,11 +136,13 @@ with part as materialized (
     select t.revision_id, drugref.main_formula(t.formula) as formula from drugref.label_target t cross join drug
     where starts_with(t.formula, drug.place) and regexp_split_to_array(t.formula, '[|:+]') && drug.names),
   found as (
-    select t.revision_id, coalesce(bool_or(t.formula = drug.formula), false)::boolean as is_exact from target t cross join drug
-    where t.formula = drug.formula or array(select split_part(x, ':', 1) from unnest(string_to_array(split_part(t.formula, '|', 3), '+')) x order by 1) = drug.codes
-      and (strpos(t.formula, ':') = 0 or drug.formula is null and coalesce(drug.known <@ string_to_array(split_part(t.formula, '|', 3), '+'), true))
-    group by t.revision_id)
-select f.is_exact, l.revision_id, c.code, v.version, l.name_th, l.audience, l.min_age_months, l.max_age_months, l.dose_source, l.has_unsourced, r.note_th, l.used_for_th, l.how_to_use_th, l.warnings_th, l.notice_th
+    select t.revision_id, min(case when t.formula = drug.formula then 1
+        when strpos(t.formula, ':') = 0 or drug.formula is null and coalesce(drug.known <@ its.parts, true) then 2
+        when exists (select from unnest(drug.known) k join unnest(its.parts) x on split_part(x, ':', 1) = split_part(k, ':', 1) and ltrim(split_part(x, ':', 2), '.0123456789') = ltrim(split_part(k, ':', 2), '.0123456789')
+          where x <> k) then 4 else 3 end)::int as fit
+    from target t cross join drug cross join lateral (select string_to_array(split_part(t.formula, '|', 3), '+') as parts) its
+    where array(select split_part(x, ':', 1) from unnest(its.parts) x order by 1) = drug.codes group by t.revision_id)
+select f.fit, l.revision_id, c.code, v.version, l.name_th, l.audience, l.min_age_months, l.max_age_months, l.dose_source, l.has_unsourced, r.note_th, l.used_for_th, l.how_to_use_th, l.warnings_th, l.notice_th
 from found f join drugref.label l on l.revision_id = f.revision_id join drugref.content c on c.current_revision_id = l.revision_id and c.withdrawn_at is null
   join drugref.content_revision r on r.id = l.revision_id join drugref.release v on v.id = r.release_id order by c.code collate "C";
 

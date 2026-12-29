@@ -4334,7 +4334,7 @@ export const LabelAudience = {
 } as const;
 
 /**
- * Where the dose comes from. Not document: no line has the dose, and whoever dispenses has to fill it in
+ * Where the dose comes from. It does not tell whether a line has it. hasDose does
  */
 export type LabelDoseSource = typeof LabelDoseSource[keyof typeof LabelDoseSource];
 
@@ -4405,6 +4405,8 @@ export interface DrugLabel {
   note: string | null;
   /** What is printed, in this order */
   lines: LabelLine[];
+  /** False: no line says the dose, whatever doseSource is, and whoever dispenses has to fill it in */
+  hasDose: boolean;
   /**
      * This and the next three are the whole text, to read
      * @nullable
@@ -4423,7 +4425,7 @@ export interface DrugLabel {
 }
 
 /**
- * The first that is true. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known. no_label: all is known, and the central data has none for it
+ * no_ingredient: the shop said that there is none in it, and not what kind of product it is. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known. The others are about the labels for the same form, route and ingredients. no_label: there is none in any strength. other_strength: each is for another strength. strength_unknown: not every strength of the product is known. strength_not_compared: a label says no strength, or the units cannot be compared, such as 125 mg without in how many mL. A label that toChoose does not have is never for this product
  */
 export type NoLabel = typeof NoLabel[keyof typeof NoLabel];
 
@@ -4431,9 +4433,12 @@ export type NoLabel = typeof NoLabel[keyof typeof NoLabel];
 export const NoLabel = {
   not_drug: 'not_drug',
   kit: 'kit',
+  no_ingredient: 'no_ingredient',
   ingredients_unknown: 'ingredients_unknown',
   form_unknown: 'form_unknown',
   strength_unknown: 'strength_unknown',
+  strength_not_compared: 'strength_not_compared',
+  other_strength: 'other_strength',
   no_label: 'no_label',
 } as const;
 

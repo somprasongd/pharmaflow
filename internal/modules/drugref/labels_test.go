@@ -40,7 +40,7 @@ func TestLabelsOfCentralItems(t *testing.T) {
 				return err
 			}
 			for _, i := range found {
-				labels, err := drugs.ListLabels(ctx, r, *i.DosageForm, *i.Route, i.Ingredients)
+				labels, why, err := drugs.ListLabels(ctx, r, *i.DosageForm, *i.Route, i.Ingredients)
 				if err != nil {
 					return err
 				}
@@ -55,6 +55,9 @@ func TestLabelsOfCentralItems(t *testing.T) {
 					if slices.ContainsFunc(l.Lines, func(n drugref.LabelLine) bool { return strings.ContainsAny(n.Text, "{}") }) {
 						t.Errorf("LBL-03/S2 %s is printed without its numbers", l.Code)
 					}
+				}
+				if (why == "") != (len(got) > 0) {
+					t.Errorf("LBL-03/S5 item %d gets %v because %q", i.ID, got, why)
 				}
 				if exact += len(got); strings.Join(got, " ") != wanted[fmt.Sprint(i.ID)] {
 					t.Errorf("LBL-03/S9 item %d gets %v, want %s", i.ID, got, wanted[fmt.Sprint(i.ID)])

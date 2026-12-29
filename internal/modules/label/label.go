@@ -36,7 +36,7 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 			all.NoneBecause = &why
 			return nil
 		}
-		found, err := s.drugs.ListLabels(ctx, r, *its.Form, *its.Route, its.Ingredients)
+		found, why, err := s.drugs.ListLabels(ctx, r, *its.Form, *its.Route, its.Ingredients)
 		for _, l := range found {
 			if l.IsExact {
 				all.Labels = append(all.Labels, shown(l))
@@ -44,12 +44,8 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 				all.ToChoose = append(all.ToChoose, shown(l))
 			}
 		}
-		if len(all.Labels) == 0 {
-			why := labelapi.NoLabelNoLabel
-			if slices.ContainsFunc(its.Ingredients, func(i drugref.ItemIngredient) bool { return i.Strength == "" }) {
-				why = labelapi.NoLabelStrengthUnknown
-			}
-			all.NoneBecause = &why
+		if why != "" {
+			all.NoneBecause = new(labelapi.NoLabel(why))
 		}
 		return err
 	})
@@ -63,6 +59,8 @@ func cannotLook(its catalog.ToLabel) labelapi.NoLabel {
 		return labelapi.NoLabelNotDrug
 	case its.IsKit:
 		return labelapi.NoLabelKit
+	case its.HasNone:
+		return labelapi.NoLabelNoIngredient
 	case len(its.Ingredients) == 0 || slices.ContainsFunc(its.Ingredients, func(i drugref.ItemIngredient) bool { return i.Code == "" }):
 		return labelapi.NoLabelIngredientsUnknown
 	case its.Form == nil || its.Route == nil || *its.Route == "other":
@@ -75,6 +73,7 @@ func shown(l drugref.Label) labelapi.DrugLabel {
 	its := labelapi.DrugLabel{Code: l.Code, Release: l.Release, IsChecked: false, Name: l.Name, Audience: labelapi.LabelAudience(l.Audience), MinAgeMonths: l.MinAge, MaxAgeMonths: l.MaxAge,
 		DoseSource: labelapi.LabelDoseSource(l.DoseSource), HasUnsourced: l.HasUnsourced, Note: l.Note, Lines: []labelapi.LabelLine{}, UsedFor: l.UsedFor, HowToUse: l.HowToUse, Warnings: l.Warnings, Notice: l.Notice, Sources: []labelapi.LabelSource{}}
 	for _, n := range l.Lines {
+		its.HasDose = its.HasDose || n.Field == "dose"
 		its.Lines = append(its.Lines, labelapi.LabelLine{Field: labelapi.LabelLineField(n.Field), Text: n.Text})
 	}
 	for _, s := range l.Sources {

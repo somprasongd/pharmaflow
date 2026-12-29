@@ -82,12 +82,15 @@ func (e LabelLineField) Valid() bool {
 
 // Defines values for NoLabel.
 const (
-	NoLabelFormUnknown        NoLabel = "form_unknown"
-	NoLabelIngredientsUnknown NoLabel = "ingredients_unknown"
-	NoLabelKit                NoLabel = "kit"
-	NoLabelNoLabel            NoLabel = "no_label"
-	NoLabelNotDrug            NoLabel = "not_drug"
-	NoLabelStrengthUnknown    NoLabel = "strength_unknown"
+	NoLabelFormUnknown         NoLabel = "form_unknown"
+	NoLabelIngredientsUnknown  NoLabel = "ingredients_unknown"
+	NoLabelKit                 NoLabel = "kit"
+	NoLabelNoIngredient        NoLabel = "no_ingredient"
+	NoLabelNoLabel             NoLabel = "no_label"
+	NoLabelNotDrug             NoLabel = "not_drug"
+	NoLabelOtherStrength       NoLabel = "other_strength"
+	NoLabelStrengthNotCompared NoLabel = "strength_not_compared"
+	NoLabelStrengthUnknown     NoLabel = "strength_unknown"
 )
 
 // Valid indicates whether the value is a known member of the NoLabel enum.
@@ -99,9 +102,15 @@ func (e NoLabel) Valid() bool {
 		return true
 	case NoLabelKit:
 		return true
+	case NoLabelNoIngredient:
+		return true
 	case NoLabelNoLabel:
 		return true
 	case NoLabelNotDrug:
+		return true
+	case NoLabelOtherStrength:
+		return true
+	case NoLabelStrengthNotCompared:
 		return true
 	case NoLabelStrengthUnknown:
 		return true
@@ -118,8 +127,11 @@ type DrugLabel struct {
 	// Code The number of the content, such as LBL-00000
 	Code string `json:"code"`
 
-	// DoseSource Where the dose comes from. Not document: no line has the dose, and whoever dispenses has to fill it in
+	// DoseSource Where the dose comes from. It does not tell whether a line has it. hasDose does
 	DoseSource LabelDoseSource `json:"doseSource"`
+
+	// HasDose False: no line says the dose, whatever doseSource is, and whoever dispenses has to fill it in
+	HasDose bool `json:"hasDose"`
 
 	// HasUnsourced It has words that no document says. Say so and show note
 	HasUnsourced bool    `json:"hasUnsourced"`
@@ -165,7 +177,7 @@ type FieldProblem struct {
 // LabelAudience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
 type LabelAudience string
 
-// LabelDoseSource Where the dose comes from. Not document: no line has the dose, and whoever dispenses has to fill it in
+// LabelDoseSource Where the dose comes from. It does not tell whether a line has it. hasDose does
 type LabelDoseSource string
 
 // LabelLine defines model for LabelLine.
@@ -189,7 +201,7 @@ type LabelSource struct {
 	Url     string  `json:"url"`
 }
 
-// NoLabel The first that is true. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known. no_label: all is known, and the central data has none for it
+// NoLabel no_ingredient: the shop said that there is none in it, and not what kind of product it is. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known. The others are about the labels for the same form, route and ingredients. no_label: there is none in any strength. other_strength: each is for another strength. strength_unknown: not every strength of the product is known. strength_not_compared: a label says no strength, or the units cannot be compared, such as 125 mg without in how many mL. A label that toChoose does not have is never for this product
 type NoLabel string
 
 // Problem defines model for Problem.
