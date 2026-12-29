@@ -95,6 +95,8 @@ const neverLoaded = [
   // Dexie writes these in an error too: that the browser has no IndexedDB, and that a transaction ended too early.
   'https://tinyurl.com/y2uuvskb',
   'http://bit.ly/2kdckMn',
+  // features/label compares the scheme of a source with it, so that nothing else can be opened (LBL-03/S13). It is no address.
+  'https:',
 ]
 /** Every text in the code. A name such as wS, which the build made up, is not one, and a comment loads nothing. */
 function textsOf(node: unknown): string[] {
