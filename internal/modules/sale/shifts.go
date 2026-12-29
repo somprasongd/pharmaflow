@@ -245,7 +245,7 @@ func (one *madeShift) arrange() {
 		if e.Kind == shiftCounted && one.counted == nil && isAfter(e, begin) && !isAfter(e, end) {
 			one.counted = e
 		}
-		look(end != nil && e.Series != end.Series && e.Kind != shiftOpened && e.Kind != shiftClosed, OrderUnknown)
+		look(end != nil && e.Series != end.Series && e.Kind != shiftOpened && e.Kind != shiftClosed && e.Kind != numberUnused, OrderUnknown)
 		look(e.Kind == shiftOpened && (e.IsOver || isPassed(e, end)), Overlap)
 	}
 	if begin != nil {

@@ -30,6 +30,7 @@ func (d *day) begin(t *testing.T) {
 	t.Helper()
 	d.run(t, `truncate org.staff_unlock, org.device_event, org.device_event_other, sale.sale_sent, sale.shift_event, sale.bill_series cascade;
 		insert into sale.bill_series (shop_id, device_id, n, name, store, epoch, created_by, created_at) values (1, 1, 1, 'A', gen_random_uuid(), 'made up', 1, '2026-01-01Z')`)
+	d.run(t, "truncate sale.sale_return cascade")
 	d.series, d.seq, d.at = "A", 0, time.Now().Add(-100*time.Hour)
 }
 
@@ -37,6 +38,7 @@ func (d *day) begin(t *testing.T) {
 // each bill about who sold it. With the server: on3 (3 unlocks), and locked, idle, changed and signed_out. Without: off3/right (the PIN, and /paused), and lock.
 // opened3 is that the device tells of the last unlock of 3 of which it told nothing (/unknown: that none was found), in3 is on3 with that, and shut is locked and lock.
 // b3 is a bill by 3, shift something of a shift, gap a number of which nothing came, broken one of what nobody could read, and series another series.
+// return is one of the last bill, and again that the next thing has the number of the one before.
 func (d *day) does(t *testing.T, steps string) string {
 	t.Helper()
 	var said []string
@@ -75,6 +77,11 @@ func (d *day) does(t *testing.T, steps string) string {
 		case step == "broken":
 			d.seq++
 			d.run(t, fmt.Sprintf(`insert into org.device_event_other (shop_id, device_id, why, content, body) values (1, 1, 'unreadable', sha256('%d'), '{"series":"%s","seq":%[1]d}')`, d.seq, d.series))
+		case step == "return":
+			d.seq++
+			d.placed(t, d.series, d.seq)
+		case step == "again": // the number of before
+			d.seq--
 		case step == "gap":
 			d.seq++
 		case step == "series":
@@ -172,6 +179,8 @@ func TestWhoSoldUsedTheDevice(t *testing.T) {
 		{"BIL-01/S186 while somebody else has it", "on1 gap b3", "unproven"},
 		{"BIL-01/S186 after a wrong PIN, and during a pause", "off3/wrong gap b3 off3/right/paused gap b3", "unproven unproven"},
 		{"BIL-01/S186 but the server knows", "on1 gap b1", "-"},
+		{"BIL-03/S38 a return came with that number", "on1 b1 return b3 idle return b1", "- not_unlocked -"},
+		{"BIL-03/S38 the bill has the number of a return", "on1 b1 return again b3", "- unproven"},
 		{"BIL-01/S186 something that nobody could read", "on1 idle broken b1 off3/right broken b3", "unproven unproven"},
 		{"BIL-01/S186 a day after the server locked, and then more", "on1 idle 1440:b1 1:b1 b3", "- unproven unproven"},
 		{"BIL-01/S186 long before", "gap b1 on1 b1 idle b1", "unproven - -"},

@@ -103,7 +103,7 @@ export const changedSince = ({ expectedSatang, netSatang, shownExpectedSatang, s
 /** The server uses no count without an opening, or of another series, and nobody can count one that the device left behind. */
 export const countHelps = ({ isClosed, isPassed, cash }: Shift) => !isClosed && !isPassed && !cash?.unsure.some(({ why }) => why === 'not_opened' || why === 'by_time')
 
-const kinds: Record<string, string> = { open: 'เปิดรอบ', count: 'นับเงินระหว่างรอบ', cash_in: 'เงินเข้า', cash_out: 'เงินออก', close: 'ปิดรอบ' }
+const kinds: Record<string, string> = { open: 'เปิดรอบ', count: 'นับเงินระหว่างรอบ', cash_in: 'เงินเข้า', cash_out: 'เงินออก', close: 'ปิดรอบ', unused: 'ไม่ได้คืนของ จึงไม่ใช้ลำดับนี้' }
 export const kindOf = ({ kind }: ShiftEvent) => its(kinds, kind) ?? `${UNKNOWN}ว่าเป็นรายการใด (${called(kind)})`
 export const notesOf = ({ kind, reason, pieces, shown, checks }: ShiftEvent) => [
   ...(reason === null ? [] : [`เหตุผล: ${called(reason)}`]),
