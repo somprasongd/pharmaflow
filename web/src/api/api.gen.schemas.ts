@@ -1896,6 +1896,20 @@ export interface PharmacistPostInput {
   noticeRef: string | null;
 }
 
+export interface PharmacistPostChange {
+  /** At most 200 letters */
+  reason: string;
+  details: PharmacistPostInput;
+}
+
+export interface PharmacistPostCancel {
+  /** At most 200 letters */
+  reason: string;
+}
+
+/**
+ * replaced: another one has it as replacesId. cancelled: this one only says that replacesId was cancelled, by whom and why. Only the first three can be changed or cancelled
+ */
 export type PharmacistPostState = typeof PharmacistPostState[keyof typeof PharmacistPostState];
 
 
@@ -1903,10 +1917,13 @@ export const PharmacistPostState = {
   PostNow: 'now',
   PostLater: 'later',
   PostOver: 'over',
+  PostReplaced: 'replaced',
+  PostCancelled: 'cancelled',
 } as const;
 
 export interface PharmacistPost {
   id: number;
+  /** replaced: another one has it as replacesId. cancelled: this one only says that replacesId was cancelled, by whom and why. Only the first three can be changed or cancelled */
   state: PharmacistPostState;
   post: PharmacistPostInput;
   /** The name of staffId */
@@ -1916,6 +1933,16 @@ export interface PharmacistPost {
      * @nullable
      */
   replacesStaff: string | null;
+  /**
+     * The one that this took the place of
+     * @nullable
+     */
+  replacesId: number | null;
+  /**
+     * Why it did. Null: it is the first one
+     * @nullable
+     */
+  reason: string | null;
   /** Nothing that was sold before this can go by it */
   savedAt: string;
   savedBy: string;
@@ -4026,6 +4053,11 @@ export type ProblemResponse = Problem;
 export type ChangeShopLogoParams = {
   /** The logoId that the page shows, or 0 when there is none */
   replaces: number;
+};
+
+export type AddPharmacistPostParams = {
+  /** Only after 409 ended, when somebody wants the same one again: the id of what last took the place of one like it, or cancelled it */
+  seen?: number;
 };
 
 export type AttachToUnconfirmedParams = {

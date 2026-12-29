@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
@@ -59,7 +60,7 @@ var traced = map[string]tracedTable{
 		{"permission", "สิทธิ์", orgapi.FieldRight}, {"allowed", "ให้ทำได้", orgapi.FieldYesNo}}},
 	"org.pharmacist_post": {orgapi.TraceKindStaff, "ผู้มีหน้าที่ปฏิบัติการหรือผู้แทน", "staff_id", []tracedField{
 		{"type", "ชนิด", postField}, {"replaces_staff_id", "แทนใคร", personField}, {"starts_on", "วันเริ่ม", orgapi.FieldDay}, {"ends_on", "วันสิ้นสุด", orgapi.FieldDay},
-		{"notified_on", "วันที่แจ้ง", orgapi.FieldDay}}},
+		{"notified_on", "วันที่แจ้ง", orgapi.FieldDay}, {"replaces_id", "แทนรายการที่บันทึกเมื่อ", orgapi.FieldTime}, {"is_cancelled", "ยกเลิก", orgapi.FieldYesNo}}},
 	"org.device": {orgapi.TraceKindDevice, "เครื่อง", "id", []tracedField{
 		{"code", "รหัสเครื่อง", orgapi.FieldText}, {"name", "ชื่อเครื่อง", orgapi.FieldText}, {"revoked_at", "เพิกถอนเมื่อ", orgapi.FieldTime},
 		{"revoked_by", "คนที่เพิกถอน", personField}, {"color_mode", "โหมดสี", orgapi.FieldColorMode}}},
@@ -146,11 +147,12 @@ func (s *Service) trace(ctx context.Context, who db.Actor, p orgapi.ListTracePar
 // names are what people, devices and ways to pay are called now, by their numbers.
 type names struct {
 	people, devices, channels map[int64]string
+	replaced                  map[int64]string    // when a post was saved that another one took the place of
 	subjects                  map[audit.Row]int64 // whom or which device a row is about, when the row is still there
 }
 
 func namesFor(ctx context.Context, q *orgdb.Queries, saves []audit.Save) (n names, err error) {
-	n = names{map[int64]string{}, map[int64]string{}, map[int64]string{}, map[audit.Row]int64{}}
+	n = names{map[int64]string{}, map[int64]string{}, map[int64]string{}, map[int64]string{}, map[audit.Row]int64{}}
 	var ids []int64
 	for _, one := range saves {
 		for _, e := range one.Entries {
@@ -163,6 +165,13 @@ func namesFor(ctx context.Context, q *orgdb.Queries, saves []audit.Save) (n name
 	}
 	for _, row := range rows {
 		n.subjects[audit.Row{Table: row.Entity, ID: row.ID}] = row.Subject
+	}
+	replaced, err := q.ReplacedPosts(ctx, ids)
+	if err != nil {
+		return n, err
+	}
+	for _, one := range replaced {
+		n.replaced[one.ID] = one.CreatedAt.Time.Format(time.RFC3339)
 	}
 	staff, err := q.NamesOfStaff(ctx)
 	if err != nil {
@@ -227,11 +236,15 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 		if !had && !has && !slices.Contains(e.Other, f.column) {
 			continue
 		}
-		if e.Table == "org.pharmacist_post" && after == nil { // its rows are only added
-			if f.kind == personField { // who is in charge stands in for nobody
-				continue
+		if e.Table == "org.pharmacist_post" { // its rows are only added
+			switch {
+			case f.column == "is_cancelled" && after != nil && *after == "false", after == nil && (f.column == "replaces_id" || f.column == "replaces_staff_id"):
+				continue // the first one, or of who is in charge, who stands in for nobody
+			case f.column == "replaces_id":
+				after = called(n.replaced, number(after))
+			case after == nil:
+				f.kind = orgapi.FieldText // not known, while a day of a role that is not there means that it has no end
 			}
-			f.kind = orgapi.FieldText // not known, while a day of a role that is not there means that it has no end
 		}
 		if f.kind == personField {
 			f.kind, before, after = orgapi.FieldText, called(n.people, number(before)), called(n.people, number(after))
