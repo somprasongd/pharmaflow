@@ -99,7 +99,8 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, focusAfter, on
     if (typed.inr === undefined || hasCode(typed.inr)) return
     const hundredths = inrOf(typed.inr)
     if (hundredths) { ofWarfarin({ inr: { is: 'yes', hundredths } }); type({ inr: undefined }) }
-    else if (warfarin.inr.is === 'yes') ofWarfarin({ inr: { is: 'not_asked' } })
+    // What cannot be read is no answer, and not the one before it.
+    else if (warfarin.inr.is === 'yes' || (warfarin.inr.is === 'unknown' && hundredths === undefined)) ofWarfarin({ inr: { is: 'not_asked' } })
   }
   function chooseInr(to: string) {
     if (to === 'yes') return inr.current?.querySelector('input')?.focus()
@@ -136,6 +137,11 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, focusAfter, on
       if (shownOf('medicines') !== 'yes') change('medicines', (parts) => parts)
       setToChoose(typed.medicines)
       return fields.current?.querySelector<HTMLElement>('[data-topic=medicines] [role=combobox]')?.focus()
+    }
+    const ofInr = inr.current?.querySelector('input')
+    if (isSeller && ofInr && !hasCode(typedInr) && inrOf(typedInr) === undefined) {
+      takeInr()
+      return ofInr.focus()
     }
     if (isSeller) {
       takeName('receiver')
@@ -202,7 +208,7 @@ export function HistoryDialog({ sale, isOfTaker, drugs, children, focusAfter, on
                   <p className="font-semibold sm:col-span-2">ถามเพิ่ม เพราะยาที่กินอยู่</p>
                   {(['bleeding', 'headInjury'] as const).map((each) => <RadioField key={each} label={warfarinAsked[each]} options={choices} value={warfarin[each]} onChange={(to) => ofWarfarin({ [each]: to })} />)}
                   <RadioField label={warfarinAsked.inr} options={[['yes', 'ใส่ผล'], ...choices.slice(2)]} value={warfarin.inr.is} onChange={chooseInr} />
-                  <div ref={inr}><TextField label="ค่า INR" hint="เช่น 2.5" error={hasCode(typedInr) ? codeWords : inrOf(typedInr) === undefined ? 'ตัวเลข 0.01 ถึง 99.99' : undefined} inputMode="decimal" autoComplete="off" maxLength={100} value={typedInr} onChange={(text) => type({ inr: text })} onBlur={takeInr} /></div>
+                  <div ref={inr}><TextField label="ค่า INR" hint="เช่น 2.5" error={hasCode(typedInr) ? codeWords : inrOf(typedInr) === undefined ? 'ใส่ตัวเลข 0.01 ถึง 99.99 หรือล้างช่องนี้ก่อนปิด' : undefined} inputMode="decimal" autoComplete="off" maxLength={100} value={typedInr} onChange={(text) => type({ inr: text })} onBlur={takeInr} /></div>
                 </section>
               )}
             </div>

@@ -66,7 +66,14 @@ test.each<[string, Partial<OfWarfarin>, string]>([
   await click(button('ใส่ PIN ของ เภสัชกรสมมติ')!)
   await pass(750)
   expect([panel().includes('ยาที่กินอยู่: Warfarin'), panel().includes('ผล INR ล่าสุด: '), panel().includes('เหตุผลที่ให้ขาย')]).toEqual([true, true, false])
+  // Whoever only came for the PIN has to say it, and also after that.
+  expect(panel()).toMatch(new RegExp(`${words}.*ก่อนกินมื้อถัดไป`))
   await close()
+  const cart = billOf(its, said)
+  const after = checkCart(cart, its, [approveAs(cart, its, 3, result, []).approval!])
+  const again = await open(cart, its, { result: after })
+  expect([after.mayPay, panel().includes('ก่อนกินมื้อถัดไป')]).toEqual([true, true])
+  await again.close()
 })
 test('POS-07/S32 POS-07/S36 the note of a pharmacist lasts until an answer, a drug or who is on duty changes, and what is sent has no answer', () => {
   const its = shop()

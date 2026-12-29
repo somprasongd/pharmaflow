@@ -3,13 +3,19 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import { setAnswer } from '@/local/cart'
+import { checkCart } from '@/local/cart-check'
+import { codesOf, lookIn } from '@/local/drug-data'
 import { drugSet, made } from '@/local/drug-sample'
 import { openBills, type OpenBill } from '@/local/open-bill'
+import { catalogueOf } from '@/local/products'
 import { firstKeys, saleKeys } from '@/local/sale-keys'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
 import { clock, codeOf, drug, goods, lot, people, pharmacy, setOf, staffName, thing } from '@/samples/sale'
+import { cartOf, shopWith, thing as ware } from '@/samples/sale-gates'
 import { choose, click, find, mount, pass, press, scan, until } from '@/ui/testing'
+import { finderOf, partsOf } from './history-words'
 import { SalePage } from './sale-page'
 import { broughtBack } from './till-words'
 
@@ -279,6 +285,11 @@ test('POS-07/S30 POS-07/S31 POS-07/S33 POS-07/S34 the panel leads to the questio
       expect([answersOf(bills).warfarin?.inr, box()!.textContent.includes('0.01 ถึง 99.99')], wrong).toEqual([{ is: 'not_asked' }, wrong !== ''])
     }
   }
+  // Unknown does not stay under what cannot be read, and the dialog waits until it is put right or taken away.
+  await say('ผล INR ล่าสุด', 'ไม่ทราบ')
+  await choose(inr(), '>8')
+  await close()
+  expect([answersOf(bills).warfarin?.inr, inr().value, box()!.textContent.includes('ล้างช่องนี้ก่อนปิด')]).toEqual([{ is: 'not_asked' }, '>8', true])
   await choose(inr(), codeOf(10))
   await leave()
   expect([answersOf(bills).warfarin?.inr.is, box()!.textContent.includes('มีเลขเหมือน Barcode')]).toEqual(['not_asked', true])
@@ -334,28 +345,55 @@ test.each(['เพนิซิลลิน', 'penicillin', 'penicillin v'])('POS
   await pass(800)
   expect([onPay.mock.calls.length, box()?.textContent.includes(`ลูกค้าบอกว่า: ${words}`)]).toEqual([0, true])
 })
-test.each<[string, typed: string, added: object[], names?: string]>([
-  ['a group in Thai', 'เพนิซิลลิน', [{ group: 'allergy_penicillin' }]], ['a group in English', 'Penicillin', [{ group: 'allergy_penicillin' }]], ['a part of its name', 'เพนิซิล', [{ group: 'allergy_penicillin' }]],
-  ['a whole name', 'penicillin v', [{ ingredientId: 560 }]], ['a whole name that has the group in it', 'Benzylpenicillin', [{ ingredientId: 70 }]], ['a part of many names without a topic', 'cillin', [{ text: 'cillin' }]],
-  ['a part of one name', 'amoxi', [{ text: 'amoxi' }]], ['words that are in more than one topic', 'แพ้', [{ text: 'แพ้' }]], ['a name that the topic has too', 'แอสไพริน', [{ ingredientId: 51 }, { group: 'allergy_nsaid' }]],
-])('POS-07/S37 Enter of an allergy takes no ingredient that only has these letters: %s', async (_, typed, added) => {
+// Names as in the central data, but for Fakefen. What the topics warn against is made up, and of the topic alone.
+const named = ([[1, 'Amoxicillin', 'อะม็อกซีซิลลิน'], [51, 'Aspirin', 'แอสไพริน', 'acetylsalicylic acid'], [70, 'Benzylpenicillin', 'เบนซิลเพนิซิลลิน'], [365, 'Ibuprofen', 'ไอบูโพรเฟน'], [560, 'Phenoxymethylpenicillin', 'เพนิซิลลิน วี', 'penicillin v'], [701, 'Tamoxifen', 'ทาม็อกซิเฟน'], [727, 'Tetracycline', 'เตตราไซคลิน'], [782, 'Vitamin D', 'ดี']] as const)
+  .map(([id, nameEn, nameTh, ...otherNames]) => made(id, { nameEn, nameTh, otherNames }))
+const allergyTopics = ([['allergy_penicillin', 'แพ้เพนิซิลลิน', 1, 70, 560], ['allergy_nsaid', 'แพ้แอสไพรินหรือเอ็นเสด', 51, 365], ['allergy_tetracycline', 'แพ้เตตราไซคลีน', 727], ['allergy_iodine', 'แพ้ไอโอดีน']] as const).map(([code, nameTh, ...ids]) => (
+  { code, nameTh, notCoveredIngredientIds: [], warnings: [{ ...data.allergyTopics[0]!.warnings[0]!, warnsAgainst: ids.map((ingredientId) => ({ ingredientId, areas: ['systemic'], isNamedInSource: true })) }] }))
+const brands = [[31, 'GOFEN 200', 365], [32, 'GOFEN 400', 365], [33, 'Fakefen 200 (สมมติ)', 365], [34, 'Fakefen Plus (สมมติ)', 365, 1]] as const
+const ofNames = { ...data, ingredients: named, allergyTopics, products: [{ ...inProduct, ingredientIds: [1] }, ...brands.map(([id, , ...ingredientIds]) => ({ ...inProduct, id, ingredientIds }))] }
+const ofId = (ingredientId: number) => ({ ingredientId })
+const g = (word: string) => ({ group: `allergy_${word}` })
+/** What stops or warns when each of the drugs is sold: 3 waits for somebody else, 2 the seller has to see, 1 is only told. */
+const strengths = (these: object[]) => named.map(({ id }) => {
+  const its = { ...ofNames, products: [{ ...inProduct, ingredientIds: [id] }] }
+  const around = shopWith({ goods: [ware(10, { kind: 'drug', legalClass: 'general', hasIngredient: true })], drugs: lookIn(its), codes: codesOf(its) })
+  const { checked } = checkCart(setAnswer(cartOf(around, [[10, 1]]), around, 'allergies', { is: 'yes', these } as never).cart, around)
+  return Math.max(0, ...checked.findings.filter(({ gate, because }) => gate === 6 || because.startsWith('allergy')).map(({ outcome, by }) => (outcome === 'blocked' ? 3 : outcome === 'warning' && by === 'seller' ? 2 : 1)))
+})
+// before: what Enter took before S37, but for Penicillin, which took one drug by chance. null: nothing.
+test.each<[typed: string, added: object[] | null, before: object[]]>([
+  ['Aspirin', [ofId(51), g('nsaid')], [ofId(51)]], ['acetylsalicylic acid', [ofId(51), g('nsaid')], [ofId(51)]], ['แอสไพริน', [ofId(51), g('nsaid')], [g('nsaid')]],
+  ['Tetracycline', [ofId(727), g('tetracycline')], [ofId(727)]], ['เตตราไซคลิน', [ofId(727), g('tetracycline')], [ofId(727)]], ['ดี', [ofId(782)], [g('iodine')]],
+  ['penicillin v', [ofId(560)], [ofId(560)]], ['Benzylpenicillin', [ofId(70)], [ofId(70)]], ['เอ็นเสด', [g('nsaid')], [g('nsaid')]],
+  ['เพนิซิลลิน', [g('penicillin')], [g('penicillin')]], ['เพนิซิล', [g('penicillin')], [g('penicillin')]], ['Penicillin', [g('penicillin')], []],
+  ['GOFEN', [ofId(365)], [ofId(365)]], ['aspir', [ofId(51), g('nsaid')], [ofId(51)]], ['ไม่มีชื่อนี้', [{ text: 'ไม่มีชื่อนี้' }], [{ text: 'ไม่มีชื่อนี้' }]],
+  ['Fakefen', null, []], ['amoxi', null, []], ['cillin', null, []], ['แพ้', null, []],
+])('POS-07/S37 Enter of an allergy takes all that has this name, and guesses nothing: %s', async (typed, added, before) => {
   const bills = openBills()
-  const ingredients = [made(1, { nameEn: 'Amoxicillin' }), made(51, { nameEn: 'Aspirin', nameTh: 'แอสไพริน' }), made(70, { nameEn: 'Benzylpenicillin', nameTh: 'เบนซิลเพนิซิลลิน' }), made(560, { nameEn: 'Phenoxymethylpenicillin', nameTh: 'เพนิซิลลิน วี', otherNames: ['penicillin v', 'penicillin v potassium'] })]
-  const allergyTopics = [['allergy_penicillin', 'แพ้เพนิซิลลิน'], ['allergy_nsaid', 'แพ้แอสไพรินหรือเอ็นเสด']].map(([code, nameTh]) => ({ ...data.allergyTopics[0]!, code: code!, nameTh: nameTh!, notCoveredIngredientIds: [] }))
-  await mount(page({ bills, set: { ...set, drugs: { ...drugs, data: { ...data, ingredients, allergyTopics } } } }))
+  const products = [...set.products!, ...brands.map(([id, name]) => thing(id, name, { product: drug.product }))]
+  await mount(page({ bills, set: { ...set, products, drugs: { ...drugs, data: ofNames } } }))
   await scan(codeOf(10))
   await ask()
   await say('แพ้ยา', 'มี')
   await type(typed)
-  const isHinted = box()!.textContent.includes('กด Enter จะใส่ตามที่พิมพ์')
+  const isHinted = box()!.textContent.includes('กด Enter ยังไม่ใส่อะไร')
   await act(async () => picker().focus())
   await press('Enter')
-  expect([answersOf(bills).allergies, isHinted]).toEqual([{ is: 'yes', these: added }, 'text' in added[0]!])
-  // Another one is still taken with an arrow.
+  expect([partsOf(answersOf(bills), 'allergies'), isHinted, picker().value]).toEqual([added ?? [], !added, added ? '' : typed])
+  const [now, was] = [strengths(added ?? []), strengths(before)]
+  if (added) expect(now.every((each, n) => each >= was[n]!), `${was} ${now}`).toBe(true)
+  // Somebody may always choose: one of them with an arrow, or the words as they are.
   await type('cillin')
   await press('ArrowDown')
-  const first = box()!.querySelector('[role=option][aria-selected=true]')
-  expect([first === options()[0], first!.textContent.startsWith('ใส่ตามที่พิมพ์')]).toEqual([true, false])
+  expect(box()!.querySelector('[role=option][aria-selected=true]')).toBe(options()[0])
+  await pick('ใส่ตามที่พิมพ์')
+  expect(partsOf(answersOf(bills), 'allergies')).toEqual([...(added ?? []), { text: 'cillin' }])
+})
+test('POS-07/S37 of two drugs with the same whole name both are taken, and it says so first', () => {
+  const two = { ...ofNames, ingredients: [made(356, { nameEn: 'Hyoscine butylbromide', nameTh: 'ไฮออสซีน' }), made(357, { nameEn: 'Hyoscine hydrobromide', nameTh: 'ไฮออสซีน' })] }
+  const { options: [first], first: key } = finderOf(two).find('allergies', 'ไฮออสซีน', { catalogue: catalogueOf([]), around: { drugs: null } as never })
+  expect([first!.key, first!.adds, first!.title.includes(' และ ')]).toEqual([key, [ofId(356), ofId(357)], true])
 })
 test('POS-05/S20 a disease is there without typing, and no gene, and other words are taken', async () => {
   const bills = openBills()

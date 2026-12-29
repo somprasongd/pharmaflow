@@ -168,7 +168,6 @@ export function limitWords({ of, count, most, liquid }: OverLimit): string[] {
   return [`ยาน้ำที่มี${limited[of]}: รวม ${n(count)} ขวด ${n(liquid.ml)} มล. เกิน ${over.join(' และ ')}`, `ลดให้เหลือไม่เกิน ${n(most)} ขวด และรวมไม่เกิน ${n(liquid.mostMl)} มล.`]
 }
 
-/** Which of them the person takes: only for whoever asks. */
 /** An INR of 250 hundredths is 2.5. */
 export const inrText = (hundredths: number) => (hundredths / 100).toFixed(hundredths % 10 ? 2 : 1)
 export const warfarinAsked = { bleeding: 'มีเลือดออกหรือไม่', headInjury: 'ศีรษะกระแทกหรือไม่', inr: 'ผล INR ล่าสุด' }
@@ -233,7 +232,8 @@ export function wordsOf({ gate, outcome, because, by }: Finding, isOpen: boolean
   const isApproved = (outcome === 'blocked' || isDiscount) && !isOpen
   const group = isApproved || outcome === 'warning' ? 'warning' : outcome === 'unknown' ? 'unknown' : approvable.includes(gate) ? 'waits' : 'blocked'
   const [title, next, isNotOfTheCart] = cause ? causes[cause] : because === 'kind_unknown' && by === 'pharmacist' ? [reasons.kind_unknown![0], reasons.named_like_drug![1]] : Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
-  if (isApproved) return { group, title, next: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
+  // A pharmacist still has to say it to the person.
+  if (isApproved) return { group, title, next: because.startsWith('warfarin_') ? next : '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
   if (isDiscount) return { group, title, next: '', who: askWords(false) }
   if (outcome === 'warning' || by === null) return { group, title, next: [readBox, lookAtBox, nextOfHeld].includes(next) ? reasons.short![1] : because === 'allergy_unmatched' ? `ถามชื่อยาที่แพ้ให้ชัด และ${askPharmacist}` : because === 'interaction_stop' || because === 'patient_stop' ? askPharmacist : because === 'not_built' ? '' : next, who: isToSee({ gate, outcome, because, by, lines: [] }) ? 'รับทราบพร้อมการรับเงิน' : 'ขายต่อได้' }
   if (isNotOfTheCart) return { group, title, next, who: 'ข้ามไม่ได้' }

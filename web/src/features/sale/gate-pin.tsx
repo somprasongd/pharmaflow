@@ -56,8 +56,8 @@ export type CheckShown = (staffId: number, pin: string, shown: CheckedCart, sign
 
 /** Whoever stands for the drugs decides, so these are there in words. This PIN does not confirm them, and what stops the bill still does. */
 const isToKnow = (f: Finding) => isToSee(f) || !!f.ask || isPatientGap(f) || f.because === 'history_incomplete' || hasNoPlace(f) || isOfTaker(f) || (gatesWithReason.includes(f.gate ?? 0) && f.outcome === 'blocked')
-/** Also which drugs the person takes and what was answered: nobody can judge without that. */
-const Told = ({ items }: { items: readonly Item[] }) => items.map(({ title, lines, behind = [] }, i) => <li key={i}>{title}{[...lines, ...behind].map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)
+/** Also which drugs the person takes and what was answered: nobody can judge without that. And what has to be said to whoever takes warfarin. */
+const Told = ({ items }: { items: readonly Item[] }) => items.map(({ title, lines, behind = [], next, finding }, i) => <li key={i}>{title}{[...lines, ...behind, ...(next && finding && isOfTaker(finding) ? [`ทางไปต่อ: ${next}`] : [])].map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)
 
 type EnterPinProps = Names & { result: CheckedCart; approver: Approver; checkPin: CheckShown; attempt: Attempt; isResting: boolean; reasons: readonly string[]; onRight: (reason: string, proof: Proof | null) => void }
 
