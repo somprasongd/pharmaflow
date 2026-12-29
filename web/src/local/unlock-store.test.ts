@@ -555,6 +555,7 @@ test('SYS-04/S31 SYS-04/S33 whoever is on duty is so in every tab and after the 
 test.each([
   ['another shop', async (page: Page) => page.pull({ shopId: shopId + 1 }), false],
   ['another device', async (page: Page) => page.pull({ deviceId: deviceId + 1 }), false],
+  ['a new installation with the same numbers', async (page: Page) => page.pull({ installation: 'made-up-other' }), false],
   ['a device that is not allowed any more', async (page: Page) => page.sale.noteOut(), false],
   ['a database that was put back', async (page: Page) => page.db.table('server').toCollection().modify((row: { epoch?: unknown }) => { row.epoch = 'made-up' }), false],
   ['the same device', async (page: Page) => page.pull(), true],

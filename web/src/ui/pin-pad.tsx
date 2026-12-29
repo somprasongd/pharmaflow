@@ -1,5 +1,5 @@
 import { Delete } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Countdown, type Attempt } from './attempt'
 import { Button } from './button'
 import { quickestPerson } from './dialog'
@@ -16,6 +16,24 @@ type PinPadProps = {
   waitsFor?: string | undefined
   /** At the last digit. The digits are gone from here when it ends. Without a promise it has ended, and the next digit counts. */
   onFull: (digits: string) => Promise<void> | undefined
+}
+
+const isField = (at: unknown): at is HTMLElement => at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement
+/** For a dialog where somebody types a PIN. From the moment that it is there no field behind it gets the caret or a digit, whatever the page does meanwhile: there all could read it. */
+export function NothingBehind() {
+  const here = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const dialog = here.current?.closest<HTMLElement>('[role=dialog]')
+    if (!dialog) return
+    const over = new AbortController()
+    const comeBack = () => { const at = document.activeElement; if (isField(at) && !at.closest('[role=dialog]')) dialog.focus({ preventScroll: true }) }
+    comeBack()
+    document.addEventListener('focusin', comeBack, { signal: over.signal })
+    // Chrome puts text that comes without key presses, as from a keyboard on the screen, in the field behind that had the caret last.
+    for (const type of ['beforeinput', 'textInput']) document.addEventListener(type, (event) => { if (!isField(event.target) || !event.target.closest('[role=dialog]')) event.preventDefault() }, { capture: true, signal: over.signal })
+    return () => over.abort()
+  }, [])
+  return <span ref={here} hidden />
 }
 
 /** For a PIN or a code. The page shows only how many digits there are. */
@@ -90,6 +108,7 @@ export function PinPad({ label, length = 6, attempt, isResting = false, waitsFor
 
   return (
     <div className="flex flex-col items-center gap-3">
+      <NothingBehind />
       <p aria-live="polite" className="text-sm text-muted-foreground">{label}</p>
       <div role="img" aria-label={`ใส่แล้ว ${count} หลัก`} className="flex gap-3">
         {Array.from({ length: length }, (_, index) => <span key={index} className={`size-3.5 rounded-full border border-input ${index < count ? 'bg-primary' : 'bg-card'}`} />)}

@@ -690,6 +690,9 @@ test('SYS-04/S31 SYS-04/S33 SYS-04/S35 SYS-04/S36 a pharmacist goes on duty by t
   await see('PIN ไม่ถูกต้อง')
   await enter()
   await isOn()
+  await scan(code)
+  await push('พักบิล')
+  await shows(() => expect([cart(), bar().includes(since2)]).toEqual(['0.00', true]))
   expect([panel(), bar().includes(only), document.activeElement?.getAttribute('role')]).toEqual(['', false, 'combobox'])
   const [first] = await duties()
   await net(false)
@@ -722,6 +725,38 @@ test('SYS-04/S36 no digit of the PIN goes into the search, also when the window 
   await enter()
   await isOn()
   expect(search.value).toBe('')
+})
+/** Nothing on the page behind takes a digit, however it comes, nor the caret. */
+async function hidesPin() {
+  await shows(() => expect(panel()).toContain('ใส่ PIN เพื่อลงเวร'))
+  await pass(750)
+  const search = find<HTMLInputElement>('[role=combobox]')
+  await act(async () => { search.focus() })
+  const typed = new InputEvent('beforeinput', { data: '2', bubbles: true, cancelable: true })
+  search.dispatchEvent(typed)
+  expect([typed.defaultPrevented, document.activeElement === search]).toEqual([true, false])
+  await enter()
+  await isOn()
+  expect(find<HTMLInputElement>('[role=combobox]').value).toBe('')
+}
+test.each([
+  ['the button right after a bill is put aside', async () => act(async () => { button('พักบิล').click(); button('ลงเวร').click(); await settled() })],
+  ['the key right after that of a bill to put aside', async () => { find('[role=combobox]').focus(); for (const [i, key] of ['h', 'w'].entries()) await press(key, { alt: true, code: `Key${key.toUpperCase()}`, after: 0, at: 1e6 + i * 100 }) }],
+  ['two presses, the second beside it', async () => { await click(button('ลงเวร')); await act(async () => { for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) find('[data-slot=dialog-overlay]').dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })) }) }],
+])('SYS-04/S36 no digit of the PIN goes into the search after %s', async (_, opens) => {
+  await withPharmacist()
+  await says(only)
+  await scan(code)
+  await opens()
+  await hidesPin()
+})
+test('SYS-04/S36 the key to go on duty says what to do while something else is open', async () => {
+  await withPharmacist()
+  await scan(code)
+  await click(find('[data-does=price]'))
+  await altW()
+  await see('ปิดหน้าต่างที่เปิดอยู่ก่อน แล้วกดอีกครั้ง')
+  expect(panel()).not.toContain('ใส่ PIN')
 })
 test('SYS-04/S37 whoever leaves is asked once and for no PIN, and the bill stays', async () => {
   await withPharmacist()
@@ -764,8 +799,14 @@ test('SYS-04/S33 when this device cannot keep the duty it says so, and nobody is
   await push(given)
   await pass(750)
   await enter()
-  await shows(() => { expect(text()).toContain('ยังไม่ได้ลงเวร'); expect(bar()).toBe(only) })
+  // Also on the panel, which is over the page.
+  await shows(() => { expect(panel()).toContain(`${names[2]!} ยังไม่ได้ลงเวร`); expect(bar()).toBe(only) })
   expect(await duties()).toEqual([])
+  broken.mockRestore()
+  await push('ปิด')
+  await goesOnDuty()
+  await isOn()
+  expect(text()).not.toContain('ยังไม่ได้ลงเวร')
 })
 const listIs = (posts: unknown) => db().table('unlock').where('key').equals('set').modify((row: { set: { posts: unknown } }) => { row.set.posts = posts })
 test('SYS-04/S30 SYS-04/S39 a new list counts at once, and whoever is not in it any more says why and can still leave', async () => {

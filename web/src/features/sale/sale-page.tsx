@@ -48,6 +48,8 @@ export interface SalePageProps extends SaleInput {
   whyNoPay?: string | undefined
   /** Somebody pressed the key to go on or off duty. */
   onDutyKey?: (() => void) | undefined
+  /** Whose PIN did not put them on duty, and why. The page around this says it too, but the panel covers that. */
+  noDuty?: { title: string; text: string } | null
   /** Beside the search, as long as nothing is in the bill. */
   besideEmpty?: ReactNode
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
@@ -55,7 +57,7 @@ export interface SalePageProps extends SaleInput {
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, besideEmpty, onRefusedScan, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, onRefusedScan, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -172,7 +174,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     // A scan that comes while it is written is told, and that stays.
     const since = sale.nextId
     const why = await bills.move({ cart, names }, id, around.person.id, props.clock.now().at, set.products, props.billId)
-    if (!why) { sale.closeBefore(since); goBack() }
+    if (!why) { sale.closeBefore(since); if (!document.querySelector('[role=dialog]')) goBack() }
     return why
   }
   /** Puts the bill aside at once, and with nothing in it shows those that wait. since: as for payTyped. */
@@ -224,7 +226,6 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (does === 'search') return goBack()
     if (does === 'help') return setShowingKeys(true)
     if (does === 'park') return void park(since)
-    if (does === 'duty') return onDutyKey?.()
     if (does === 'history') return askHistory()
     if (!cart.lines.length) return choose(null, 'ยังไม่มีของในบิล')
     // As with the mouse, so that a key can do no more than the button does.
@@ -244,10 +245,19 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (field) field.focus()
     else click(row)
   }
+  /** Also while a bill is put aside. Whoever pressed it types a PIN next, so it never just does nothing. */
+  function pressDuty() {
+    if (!document.querySelector('[role=dialog]')) { takeTyped(); return onDutyKey?.() }
+    if (document.querySelector('[data-slot=duty]')) return
+    const title = 'ยังเปิดหน้าต่างลงเวรไม่ได้'
+    sale.closeOf(title)
+    sale.warn({ kind: 'warn', title, text: 'ปิดหน้าต่างที่เปิดอยู่ก่อน แล้วกดอีกครั้ง' })
+  }
   const keyNow = useRef(doKey)
   useEffect(() => { keyNow.current = doKey })
   useKeys((does, at) => {
     if (does === 'pay' && cart.lines.length) { if (onPay && !whyNoPay) pressPay(); return }
+    if (does === 'duty') return pressDuty()
     if (isCovered()) return
     const then = { before: said, inHand: lineInHand(), lines: cart.lines.length, since: sale.nextId }
     takeTyped()
@@ -330,7 +340,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
-          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'asked' ? undefined : checking} isUnsure={isUnsure} taken={takenNote} checkPin={sale.checkPin} whyNobody={props.pins?.whyNobody} productName={sale.nameOf} staffName={nameOfStaff}
+          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'asked' ? undefined : checking} isUnsure={isUnsure} taken={noDuty ?? takenNote} checkPin={sale.checkPin} whyNobody={props.pins?.whyNobody} productName={sale.nameOf} staffName={nameOfStaff}
           onAccept={sale.accept} onTakeOver={sale.takeOver} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
         />
       )}

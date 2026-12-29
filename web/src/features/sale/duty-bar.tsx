@@ -5,12 +5,12 @@ import type { CheckPin } from '@/local/approve'
 import { thaiDay } from '@/local/clock'
 import { saleKeys, watchSaleKeys } from '@/local/sale-keys'
 import type { DutyHere } from '@/local/unlock-store'
-import { useAttempt } from '@/ui/attempt'
+import { useAttempt, type Attempt } from '@/ui/attempt'
 import { Button, IconButton } from '@/ui/button'
 import { formatTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
-import { PinPad } from '@/ui/pin-pad'
+import { NothingBehind, PinPad } from '@/ui/pin-pad'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
@@ -71,6 +71,15 @@ export function DutyBar({ onOpen, ...seen }: Seen & { onOpen?: (() => void) | un
 const rest = 700
 type Step = { id: number; does: 'pin' | 'off' }
 
+/** With the number of the person as its key: whoever goes back or chooses somebody else takes it away, and then an answer to this PIN does nothing. */
+function DutyPin({ id, name, checkPin, attempt, isResting, onRight }: { id: number; name: string; checkPin: CheckPin; attempt: Attempt; isResting: boolean; onRight: () => void }) {
+  const send = usePinCheck(attempt, (pin, signal) => checkPin(id, pin, null, signal), onRight)
+  return <>
+    <DialogDescription>{name} ใส่ PIN เพื่อลงเวรที่เครื่องนี้ อยู่จนกดออกเวร</DialogDescription>
+    <PinPad label={`PIN 6 หลักของ ${name}`} attempt={attempt} isResting={isResting} onFull={send} />
+  </>
+}
+
 export function DutyDialog({ now, checkPin, isRefused, focusAfter, onClose, ...seen }: Seen & { now: () => number; checkPin: CheckPin | undefined; isRefused: boolean; focusAfter: () => HTMLElement | null; onClose: () => void }) {
   const { duty } = seen
   const { here, others } = lookAt(seen)
@@ -102,21 +111,22 @@ export function DutyDialog({ now, checkPin, isRefused, focusAfter, onClose, ...s
     setStep(undefined)
     setTold({ title, text: why })
   }
-  const send = usePinCheck(attempt, (pin, signal) => checkPin!(step!.id, pin, null, signal), () => void save(`${name} ยังไม่ได้ลงเวร`, () => duty.goOn(step!.id, now(), true)))
+  const goOn = (id: number) => void save(here.some((h) => h.id === id) ? `ยังบันทึกไม่ได้ว่า ${name} ยังอยู่` : `${name} ยังไม่ได้ลงเวร`, () => duty.goOn(id, now(), true))
+  // What comes of it is told here, so it stays until then.
+  const close = () => { if (!isSaving) onClose() }
   return (
-    <Dialog open onOpenChange={onClose}>
+    // The second of two presses that opened it may be beside it.
+    <Dialog open onOpenChange={(_, { reason }) => { if (isReady || reason !== 'outside-press') close() }}>
       <DialogContent startAtTop finalFocus={focusAfter}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">เวรเภสัชกรของเครื่องนี้</DialogTitle>
-          <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
+          <IconButton label="ปิด" onClick={close}><X className="size-5" /></IconButton>
         </DialogHeader>
-        <div ref={box} tabIndex={-1} className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4 wrap-anywhere">
+        <div ref={box} data-slot="duty" tabIndex={-1} className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4 wrap-anywhere">
+          <NothingBehind />
           {isRefused && <NotInBill during="เปิดหน้าต่างนี้" />}
           {told && <Notice kind="block" title={told.title}>{told.text}</Notice>}
-          {step?.does === 'pin' && <>
-            <DialogDescription>{name} ใส่ PIN เพื่อลงเวรที่เครื่องนี้ อยู่จนกดออกเวร</DialogDescription>
-            <PinPad key={step.id} label={`PIN 6 หลักของ ${name}`} attempt={attempt} isResting={!isReady} onFull={send} />
-          </>}
+          {step?.does === 'pin' && checkPin && <DutyPin key={step.id} id={step.id} name={name} checkPin={checkPin} attempt={attempt} isResting={!isReady} onRight={() => goOn(step.id)} />}
           {step?.does === 'off' && <DialogDescription>{name} จะออกเวรที่เครื่องนี้{here.every(({ id, why }) => id === step.id || why) && ` หลังจากนั้น${only}`} · ของในตะกร้ายังอยู่ ถ้าคนนี้ยืนยันเรื่องยาของบิลที่เปิดอยู่ไว้ ต้องให้เภสัชกรที่ลงเวรยืนยันใหม่</DialogDescription>}
           {!step && <>
             {!here.length && <DialogDescription>{duty.on ? 'ยังไม่มีเภสัชกรลงเวร' : dutyUnknown} · {only}</DialogDescription>}
@@ -136,7 +146,7 @@ export function DutyDialog({ now, checkPin, isRefused, focusAfter, onClose, ...s
           </>}
         </div>
         <DialogFooter>
-          <Button variant="outline" busy={isSaving} onClick={() => (step ? go() : onClose())}>{step ? 'ย้อนกลับ' : 'กลับไปขายต่อ'}</Button>
+          <Button variant="outline" busy={isSaving} onClick={() => (step ? go() : close())}>{step ? 'ย้อนกลับ' : 'กลับไปขายต่อ'}</Button>
           {step?.does === 'off' && <Button busy={!isReady} onClick={() => void save(`${name} ยังอยู่เวร`, () => duty.goOff(step.id))}>{`ให้ ${name} ออกเวร`}</Button>}
         </DialogFooter>
       </DialogContent>

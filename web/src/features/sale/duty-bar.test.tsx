@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { PinAnswer } from '@/local/approve'
 import { openBills } from '@/local/open-bill'
 import { clock, codeOf, people, pharmacy, rightPin, staffName, withDrug } from '@/samples/sale'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
@@ -62,6 +63,38 @@ test('SYS-04/S35 SYS-04/S33 what goes wrong after the PIN, or when they leave, i
   expect(text()).toContain('เภสัชกรสมมติ ก ยังอยู่เวรเหตุที่ออกไม่ได้สมมติ')
   expect(onClose).not.toHaveBeenCalled()
 })
+test.each(['ย้อนกลับ', 'another', 'ปิด'])('SYS-04/S35 the answer to a PIN is only for whoever typed it, after %s it does nothing', async (goes) => {
+  const answers: { id: number; is: (its: PinAnswer) => void }[] = []
+  const [goOn, onClose] = [vi.fn(async () => null), vi.fn()]
+  const checkPin = async (id: number) => new Promise<PinAnswer>((is) => { answers.push({ id, is }) })
+  const choose = async (name: string) => { await click(button(`ลงเวร ใส่ PIN ของ ${name}`)); await pass(750); for (const digit of '246810') await press(digit); await pass(300) }
+  const show = await mount(dialog(duty({ goOn }), { checkPin, onClose }))
+  await pass(750)
+  await choose('เภสัชกรสมมติ ก')
+  await click(button(goes === 'ปิด' ? 'ปิด' : 'ย้อนกลับ'))
+  if (goes === 'ปิด') { expect(onClose).toHaveBeenCalledOnce(); await show(null) }
+  await pass(750)
+  if (goes === 'another') await click(button('ลงเวร ใส่ PIN ของ เภสัชกรสมมติ ข'))
+  answers[0]!.is({ proof: null })
+  await pass(750)
+  expect([goOn.mock.calls, onClose.mock.calls.length]).toEqual([[], goes === 'ปิด' ? 1 : 0])
+  if (goes === 'ปิด') return
+  if (goes === 'another') await click(button('ย้อนกลับ'))
+  await pass(750)
+  await choose('เภสัชกรสมมติ ข')
+  answers[1]!.is({ proof: null })
+  await pass(50)
+  expect([answers.map(({ id }) => id), goOn.mock.calls]).toEqual([[3, 4], [[4, at, true]]])
+})
+test('SYS-04/S33 whoever is still there keeps the duty when that cannot be written', async () => {
+  await mount(dialog(duty({ on: [on(3, at - 24 * hour)], goOn: async () => 'เหตุสมมติ' })))
+  await pass(750)
+  await click(button('ยังอยู่ ใส่ PIN'))
+  await pass(750)
+  for (const digit of '246810') await press(digit)
+  await pass(300)
+  expect(text()).toContain('ยังบันทึกไม่ได้ว่า เภสัชกรสมมติ ก ยังอยู่เหตุสมมติ')
+})
 
 /** The page to sell on, with a list of who is on duty that somebody else keeps, as the program does. */
 test.each([['nobody', [], [true, true]], ['another pharmacist', [4], [true, false]]])('SYS-04/S37 SYS-04/S34 when the pharmacist leaves and %s stays, what they confirmed of drugs is gone, also when they come back, and the goods stay', async (_, others, left) => {
@@ -88,4 +121,20 @@ test.each([['nobody', [], [true, true]], ['another pharmacist', [4], [true, fals
   expect(await panel()).toEqual(left)
   await show([...others, 3])
   expect([await panel(), document.querySelectorAll('ul[aria-label=ตะกร้า] > li').length]).toEqual([[true, false], 1])
+})
+test('SYS-04/S34 a pharmacist who sells goes on duty with a PIN that confirms nothing else', async () => {
+  const pins = vi.fn()
+  function Till() {
+    const [onDuty, setOnDuty] = useState<number[]>([])
+    return <SalePage set={withDrug()} shop={{ ...pharmacy, staff, posts: [charge], onDuty }} person={people.find(({ id }) => id === 3)!} clock={clock} billId="bill-1" staffName={staffName} checkPin={rightPin} onDutyPin={(...its) => { pins(...its); setOnDuty([its[0]]) }} />
+  }
+  await mount(<Till />)
+  await scan(codeOf(10))
+  await click(button('ตรวจก่อนรับเงิน'))
+  await pass(750)
+  expect(text()).toContain('ไม่มีเภสัชกรลงเวร')
+  await click(button('ใส่ PIN ของ เภสัชกรสมมติ'))
+  for (const key of '246810') await press(key)
+  await pass(300)
+  expect([pins.mock.calls, text().includes('ไม่มีเภสัชกรลงเวร')]).toEqual([[[3, at, true]], false])
 })
