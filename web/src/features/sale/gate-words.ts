@@ -1,4 +1,4 @@
-import { isToSee, type Ask, type Finding, type Gap, type NoDiscount, type OverLimit, type Topic } from '@pharmaflow/rules'
+import { isToSee, type Ask, type Finding, type FoundInteraction, type Gap, type NoDiscount, type OverLimit, type Topic } from '@pharmaflow/rules'
 import { askWords } from './sale-words'
 
 // What the gates before payment say, in the words of docs/design/02-flows-rules.md section 1. gate-panel.test.tsx fails when
@@ -19,6 +19,7 @@ const byPharmacist = 'เอายานี้ออกจากบิล หร
 export const readyReasons: readonly string[] = []
 const askPharmacist = 'ถามเภสัชกรก่อนส่งยา'
 const seen = 'ดูว่าตั้งใจให้ใช้ด้วยกันหรือไม่'
+const manage = 'ทำตามวิธีจัดการที่บอกไว้ ไม่แน่ใจให้ถามเภสัชกร'
 const fillIn = 'ดูตัวยาบนกล่อง และให้เภสัชกรตรวจหรือเติมในรายการสินค้า'
 const [normal, getNew] = ['ใช้ราคาปกติ', 'ให้ต่อเน็ตเพื่อรับข้อมูลของสาขาใหม่']
 
@@ -64,10 +65,10 @@ export const reasons: Record<string, Words> = {
   cost_unknown: ['ไม่ทราบต้นทุน จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
   price_unknown: ['ไม่ทราบราคาขาย จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
   history_incomplete: ['ซักประวัติยังไม่ครบ จึงตรวจยาในบิลกับเรื่องเหล่านี้ไม่ได้', `${ask} ไม่ได้คำตอบก็ขายต่อได้`],
-  no_drug_data: ['เครื่องนี้ไม่มีข้อมูลตัวยา จึงตรวจแพ้ยาและยาซ้ำไม่ได้', getNew],
-  not_in_drug_data: ['สินค้านี้ไม่อยู่ในข้อมูลตัวยาของเครื่องนี้ จึงตรวจแพ้ยาและยาซ้ำไม่ได้', getNew],
-  ingredients_unknown: ['ไม่ทราบตัวยาของสินค้านี้ จึงตรวจแพ้ยาและยาซ้ำไม่ได้', fillIn],
-  ingredients_partial: ['ทราบตัวยาของสินค้านี้ไม่ครบ จึงตรวจแพ้ยาและยาซ้ำได้ไม่ครบ', fillIn],
+  no_drug_data: ['เครื่องนี้ไม่มีข้อมูลตัวยา จึงตรวจแพ้ยา ยาซ้ำ และยาตีกันไม่ได้', getNew],
+  not_in_drug_data: ['สินค้านี้ไม่อยู่ในข้อมูลตัวยาของเครื่องนี้ จึงตรวจแพ้ยา ยาซ้ำ และยาตีกันไม่ได้', getNew],
+  ingredients_unknown: ['ไม่ทราบตัวยาของสินค้านี้ จึงตรวจแพ้ยา ยาซ้ำ และยาตีกันไม่ได้', fillIn],
+  ingredients_partial: ['ทราบตัวยาของสินค้านี้ไม่ครบ จึงตรวจแพ้ยา ยาซ้ำ และยาตีกันได้ไม่ครบ', fillIn],
   ingredients_unchecked: ['ตัวยาของสินค้านี้ยังไม่ตรวจ จึงไม่แน่ว่าไม่มีตัวยาที่คนใช้ยาบอกว่าแพ้', fillIn],
   allergy: ['มีตัวยาที่คนใช้ยาบอกว่าแพ้', byPharmacist],
   allergy_topic: ['มีตัวยาที่ข้อมูลยาให้เลี่ยง เพราะเรื่องที่คนใช้ยาบอกว่าแพ้', byPharmacist],
@@ -82,6 +83,19 @@ export const reasons: Record<string, Words> = {
   duplicate_in_bill: ['สินค้าคนละตัวในบิลมีตัวยาเดียวกัน', seen],
   duplicate_with_medicine: ['มีตัวยาเดียวกับยาที่คนใช้ยากินอยู่', seen],
   same_group: ['มีตัวยาที่บอกได้แค่ชื่อกลุ่ม จึงไม่ทราบว่าซ้ำกันหรือซ้ำกับยาที่กินอยู่หรือไม่', askPharmacist],
+  interaction_stop: ['คู่ยาที่ข้อมูลยาห้ามใช้ร่วมกัน', byPharmacist],
+  interaction_stop_unchecked: ['ยังไม่ตรวจ: คู่ยาที่ข้อมูลยาห้ามใช้ร่วมกัน', askPharmacist],
+  interaction_avoid: ['คู่ยาที่ข้อมูลยาให้เลี่ยงใช้ร่วมกัน', askPharmacist],
+  interaction_level_unknown: ['คู่ยาที่ข้อมูลยาบอกว่าตีกัน แต่โปรแกรมรุ่นนี้ไม่รู้จักระดับ ให้ถือว่าต้องเลี่ยง', askPharmacist],
+  interaction_caution: ['คู่ยาที่ข้อมูลยาให้ระวังเมื่อใช้ร่วมกัน', manage],
+  interaction_separate: ['คู่ยาที่ข้อมูลยาให้ใช้ห่างกัน', manage],
+  interaction_inform: ['คู่ยาที่ข้อมูลยามีเรื่องให้รู้เมื่อใช้ร่วมกัน', manage],
+  interaction_no_data: ['เครื่องนี้ไม่มีข้อมูลยาตีกัน จึงตรวจยาตีกันไม่ได้', askPharmacist],
+  interaction_no_sources: ['ยังไม่มีเอกสารเรื่องยาตีกันของตัวยาบางตัวที่ใช้ร่วมกัน จึงตรวจยาตีกันได้ไม่ครบ', askPharmacist],
+  interaction_not_covered: ['เอกสารบอกว่าตัวยาบางตัวตีกับยาอื่นได้ แต่ข้อมูลในโปรแกรมยังไม่ครบทุกคู่', askPharmacist],
+  interaction_other_area: ['มีข้อมูลยาตีกันของคู่นี้ แต่เป็นของยารูปแบบอื่น จึงตรวจยาตีกันได้ไม่ครบ', askPharmacist],
+  interaction_area_unknown: ['ไม่ทราบว่ายานี้ไปถึงส่วนใดของร่างกาย จึงไม่แน่ว่ายาตีกันที่พบใช้กับยานี้', askPharmacist],
+  interaction_medicine_unmatched: ['จับคู่ยาที่กินอยู่กับตัวยาไม่ได้ จึงตรวจยาตีกันกับยานั้นไม่ได้', `ถามชื่อยาที่กินอยู่ให้ชัด และ${askPharmacist}`],
   no_receiver: ['ยังไม่มีชื่อผู้รับยา', 'ถามชื่อคนใช้ยาแล้วใส่ในบิล หรือใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้'],
   no_buyer: ['ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ', 'ถามชื่อคนที่มาซื้อแล้วใส่ในบิล เพื่อลงบัญชี ขย. ไม่ใส่ก็ได้ และเป็นงานค้างให้เติม'],
   no_prescription: ['ยาควบคุมพิเศษต้องมีใบสั่งยา และโปรแกรมยังรับใบสั่งยาไม่ได้', 'เอายานี้ออกจากบิล'],
@@ -126,6 +140,14 @@ export function limitWords({ of, count, most, liquid }: OverLimit): string[] {
   return [`ยาน้ำที่มี${limited[of]}: รวม ${n(count)} ขวด ${n(liquid.ml)} มล. เกิน ${over.join(' และ ')}`, `ลดให้เหลือไม่เกิน ${n(most)} ขวด และรวมไม่เกิน ${n(liquid.mostMl)} มล.`]
 }
 
+/** The drugs, and what the data say of them. What the person takes is not named: others see this screen too. */
+export const interactionWords = ({ inBill, other, from, effect, management, applies }: FoundInteraction): string[] => [
+  `ตัวยา: ${inBill.name} กับ${from.includes('bill') ? ` ${other.name}${from.includes('medicine') ? ' และตีกับยาที่คนใช้ยากินอยู่ด้วย' : ''}` : 'ยาที่คนใช้ยากินอยู่'}`,
+  ...(effect ? [`ผล: ${effect}`] : []), ...(management ? [`วิธีจัดการ: ${management}`] : []), ...(applies ? [`ข้อมูลนี้ใช้กับ: ${applies}`] : []),
+]
+/** One drug may have twenty of them. */
+export const notCoveredWords = (all: readonly string[]) => [...all.slice(0, 3).map((words) => `เอกสารบอกว่า: ${words}`), ...(all.length > 3 ? [`และอีก ${all.length - 3} ข้อ`] : [])]
+
 /** What a gate is about, for those that the program does not check yet. */
 export const topics: Record<number, string> = {
   6: 'ยาที่แพ้', 7: 'คู่ยาห้ามใช้ร่วม', 8: 'คำเตือนเรื่องยาระดับอื่น', 13: 'วงเงิน Credit',
@@ -148,7 +170,7 @@ const who: Record<string, string> = {
 export type Group = 'blocked' | 'changed' | 'waits' | 'unknown' | 'warning'
 
 /** Those that wait for a person in the document. The rules take an approval for no others (whatStops), and do not say so themselves. */
-const approvable: unknown[] = [4, 6, 15]
+const approvable: unknown[] = [4, 6, 7, 15]
 
 /** isOpen: nobody approved it. An outcome that is not known here blocks. */
 export function wordsOf({ gate, outcome, because, by }: Finding, isOpen: boolean, cause?: Cause): { group: Group; title: string; next: string; who: string } {
@@ -158,7 +180,7 @@ export function wordsOf({ gate, outcome, because, by }: Finding, isOpen: boolean
   const [title, next, isNotOfTheCart] = cause ? causes[cause] : because === 'kind_unknown' && by === 'pharmacist' ? [reasons.kind_unknown![0], reasons.named_like_drug![1]] : Object.hasOwn(reasons, because) ? reasons[because]! : [`ข้อที่หน้านี้ยังไม่มีคำอธิบาย (${because}${gate === null ? '' : ` ด่าน ${gate}`})`, 'แจ้งผู้ดูแลโปรแกรมพร้อมรหัสนี้']
   if (isApproved) return { group, title, next: '', who: 'มีคนยืนยันข้อนี้ของบิลนี้แล้ว' }
   if (isDiscount) return { group, title, next: '', who: askWords(false) }
-  if (outcome === 'warning' || by === null) return { group, title, next: [readBox, lookAtBox, nextOfHeld].includes(next) ? reasons.short![1] : because === 'allergy_unmatched' ? `ถามชื่อยาที่แพ้ให้ชัด และ${askPharmacist}` : because === 'not_built' ? '' : next, who: isToSee({ gate, outcome, because, by, lines: [] }) ? 'รับทราบพร้อมการรับเงิน' : 'ขายต่อได้' }
+  if (outcome === 'warning' || by === null) return { group, title, next: [readBox, lookAtBox, nextOfHeld].includes(next) ? reasons.short![1] : because === 'allergy_unmatched' ? `ถามชื่อยาที่แพ้ให้ชัด และ${askPharmacist}` : because === 'interaction_stop' ? askPharmacist : because === 'not_built' ? '' : next, who: isToSee({ gate, outcome, because, by, lines: [] }) ? 'รับทราบพร้อมการรับเงิน' : 'ขายต่อได้' }
   if (isNotOfTheCart) return { group, title, next, who: 'ข้ามไม่ได้' }
   return { group, title, next, who: (gate === 2 && by === 'pharmacist' ? ofKinds : who[by]) ?? `ไม่ทราบว่าใครทำได้ (${by})` }
 }

@@ -6,7 +6,7 @@ import { formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { dosageForms, kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
-import { gapWords, limitWords, nextOfHeld, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
+import { gapWords, interactionWords, limitWords, nextOfHeld, notCoveredWords, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
 import { howWords, isNoDrug, offOf } from './sale-words'
 
 /** One thing that the panel says. count: how many gates it stands for. finding: what it is about, when a gate found it. */
@@ -100,7 +100,7 @@ export function itemsOf({ cart, bill, checked: { findings: everything, priced, t
   const found = [...findings.filter((f) => !isUnbuilt(f)).map((f) => [f]), ...sorts].flatMap((all) => causesOf(all[0]!).map(({ cause, lines, more, next }): Item => {
     const f = all[0]!
     const about = isUnbuilt(f) ? [`เรื่องที่ตรวจไม่ได้: ${all.map(({ gate }) => topics[gate!] ?? `ด่าน ${gate}`).join(' · ')}`] : []
-    return { ...wordsOf(f, isOpen(f), cause), ...(next && { next }), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...saidIn(f), ...(f.limit ? limitWords(f.limit) : []), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length, finding: f }
+    return { ...wordsOf(f, isOpen(f), cause), ...(next && { next }), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...saidIn(f), ...(f.limit ? limitWords(f.limit) : []), ...(f.interaction ? interactionWords(f.interaction) : []), ...notCoveredWords(f.notCovered ?? []), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length, finding: f }
   }))
 
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')
