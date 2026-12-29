@@ -254,7 +254,7 @@ order by s.listed_at desc, s.id desc limit sqlc.arg(most)::integer;
 
 -- name: BillLines :many
 -- content: that of the bill, with the first line only.
-select l.position, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
+select l.id, l.position, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = sqlc.arg(sale) order by l.position;
 
@@ -271,6 +271,19 @@ select m.method, m.channel, m.amount, m.tendered, m.change, m.confirmed_by from 
 select l.position, t.why::text as why from sale.queue_thing t left join sale.sale_check c on c.shop_id = t.shop_id and c.id = t.check_id
   left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
 where t.shop_id = sqlc.arg(shop)::bigint and t.bill_id = sqlc.arg(sale)::bigint and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[]) group by l.position, t.why order by 1 nulls first, min(t.check_id), 2;
+
+-- name: BillReturns :many
+select r.id, r.return_no, r.reason, r.amount, r.is_void, r.device_id, r.created_at, r.created_by from sale.sale_return r
+where r.shop_id = sqlc.arg(shop)::bigint and r.sale_id = sqlc.arg(sale) order by r.n;
+
+-- name: BillReturnLines :many
+select t.return_id, l.position, t.lot_id, t.qty_base, t.condition, t.amount from sale.sale_return r join sale.sale_return_line t on t.shop_id = r.shop_id and t.return_id = r.id
+  join sale.sale_line l on l.shop_id = t.shop_id and l.id = t.line_id
+where r.shop_id = sqlc.arg(shop)::bigint and r.sale_id = sqlc.arg(sale) order by t.id;
+
+-- name: BillReturnPayments :many
+select p.return_id, p.method, p.channel, p.amount from sale.sale_return r join sale.sale_return_payment p on p.shop_id = r.shop_id and p.return_id = r.id
+where r.shop_id = sqlc.arg(shop)::bigint and r.sale_id = sqlc.arg(sale) order by p.id;
 
 -- name: ShiftEventBefore :one
 -- After LockDevice. What counts of the device under this event_id, or else under this number of the series.

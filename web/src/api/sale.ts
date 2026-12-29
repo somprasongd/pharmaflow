@@ -30,6 +30,7 @@ import type {
   BillQueueClose,
   BillQueueClosing,
   BillQueuePage,
+  BillReturns,
   BillSeries,
   BillSeriesAsked,
   DrugSet,
@@ -372,6 +373,146 @@ export function useGetBill<TData = Awaited<ReturnType<typeof getBill>>, TError =
   const queryOptions = getGetBillQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBill>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getBillReturnsResponse200 = {
+  data: BillReturns
+  status: 200
+}
+
+export type getBillReturnsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getBillReturnsResponseSuccess = (getBillReturnsResponse200) & {
+  headers: Headers;
+};
+export type getBillReturnsResponseError = (getBillReturnsResponseDefault) & {
+  headers: Headers;
+};
+
+export type getBillReturnsResponse = (getBillReturnsResponseSuccess | getBillReturnsResponseError)
+
+export const getGetBillReturnsUrl = (id: number,) => {
+
+
+
+
+  return `/api/bills/${id}/returns`
+}
+
+/**
+ * For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet
+ * @summary What came back of one bill, and what still can
+ */
+export const getBillReturns = async (id: number, options?: RequestInit): Promise<getBillReturnsResponse> => {
+
+  const res = await fetch(getGetBillReturnsUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getBillReturnsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getBillReturnsResponse
+}
+
+
+
+
+
+export const getGetBillReturnsQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/bills/${id}/returns`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getBillReturns>>, ProblemResponse>;
+    }
+
+
+export const getGetBillReturnsQueryOptions = <TData = Awaited<ReturnType<typeof getBillReturns>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillReturns>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBillReturnsQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBillReturns>>> = ({ signal }) => getBillReturns(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBillReturns>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillReturns>>, TError> }
+}
+
+export type GetBillReturnsQueryResult = NonNullable<Awaited<ReturnType<typeof getBillReturns>>>
+export type GetBillReturnsQueryError = ProblemResponse
+
+
+/**
+ * For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet
+ * @summary What came back of one bill, and what still can
+ */
+export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillReturns>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillReturns>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBillReturns>>,
+          TError,
+          Awaited<ReturnType<typeof getBillReturns>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillReturns>>, TError> }
+/**
+ * For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet
+ * @summary What came back of one bill, and what still can
+ */
+export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillReturns>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillReturns>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBillReturns>>,
+          TError,
+          Awaited<ReturnType<typeof getBillReturns>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillReturns>>, TError> }
+/**
+ * For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet
+ * @summary What came back of one bill, and what still can
+ */
+export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillReturns>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillReturns>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillReturns>>, TError> }
+/**
+ * For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet
+ * @summary What came back of one bill, and what still can
+ */
+export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillReturns>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillReturns>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillReturns>>, TError> } {
+
+  const queryOptions = getGetBillReturnsQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillReturns>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

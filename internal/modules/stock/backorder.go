@@ -15,6 +15,34 @@ var ErrNoBackorder = problem.New(problem.NotFound, "backorder_not_found", "ไ�
 // ErrFilled is for who comes second, or fills more than is still open.
 var ErrFilled = problem.New(problem.Conflict, "backorder_filled", "รายการนี้ค้างน้อยกว่าจำนวนที่จะปิด อาจมีคนปิดไปแล้ว")
 
+// Sold is what a line of a bill took from lots, also those that filled its backorders since.
+type Sold struct {
+	Lots  []SoldLot
+	Lacks int32 // what still waits for a lot
+}
+
+type SoldLot struct {
+	Lot       int64
+	Qty       int32
+	IsExpired bool // now, by the Thai day. A day that nobody knows is not over
+}
+
+// SoldBy gives that for each of these lines of bills. One that took nothing and lacks nothing has no entry.
+func SoldBy(ctx context.Context, r db.Reader, refs []string) (map[string]Sold, error) {
+	rows, err := stockdb.New(r).SoldLots(ctx, stockdb.SoldLotsParams{Shop: r.Actor().Shop, Refs: refs})
+	all := map[string]Sold{}
+	for _, row := range rows {
+		one := all[row.Ref]
+		if row.LotID == 0 {
+			one.Lacks = row.Qty
+		} else {
+			one.Lots = append(one.Lots, SoldLot{row.LotID, row.Qty, row.IsExpired})
+		}
+		all[row.Ref] = one
+	}
+	return all, err
+}
+
 // Fill says which lot the goods of a backorder really came from.
 type Fill struct {
 	Backorder int64
