@@ -1,0 +1,267 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act } from 'react'
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { PharmacistPost, PharmacistPostInput } from '@/api/api.gen.schemas'
+import { choose, click, find, mount } from '@/ui/testing'
+import { DutyPage, DutyToday } from './duty-page'
+
+// Everybody here, and every number, is made up.
+type Reply = { status: number; body?: unknown } | 'no answer'
+const [one, two] = [{ id: 1, name: 'สมมติ หนึ่ง' }, { id: 2, name: 'สมมติ สอง' }]
+const input = (rest: Partial<PharmacistPostInput> = {}): PharmacistPostInput => ({ staffId: 1, type: 'in_charge', replacesStaffId: null, startsOn: '2026-12-01', endsOn: null, notifiedOn: null, noticeRef: null, ...rest })
+const post = (id: number, state: PharmacistPost['state'], staff: string, rest: Partial<PharmacistPostInput> = {}, replacesStaff: string | null = null): PharmacistPost =>
+  ({ id, state, staff, replacesStaff, post: input(rest), savedAt: '2026-12-02T03:05:00Z', savedBy: 'สมมติ เจ้าของ' })
+let posts: PharmacistPost[]
+let pharmacists: { id: number; name: string }[]
+let sent: PharmacistPostInput[]
+/** What the server says to the next saves, and to the list from now on. */
+let replies: Reply[]
+let list: Reply | undefined
+/** What it does with a save, also when the answer gets lost. */
+let does: (its: PharmacistPostInput) => void
+let hold: Promise<void> | undefined
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T20:00:00Z') }) // the 29th in Thailand
+  posts = []
+  pharmacists = [one, two]
+  sent = []
+  replies = []
+  list = undefined
+  does = () => {}
+  hold = undefined
+  vi.stubGlobal('fetch', async (_: string, { method, body }: RequestInit) => {
+    let reply = list ?? { status: 200, body: { posts, pharmacists } }
+    if (method === 'POST') {
+      const its = JSON.parse(String(body)) as PharmacistPostInput
+      sent.push(its)
+      await hold
+      does(its)
+      reply = replies.shift() ?? { status: 204 }
+    }
+    if (reply === 'no answer') throw new TypeError('Failed to fetch')
+    return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
+  })
+  return () => { vi.useRealTimers() }
+})
+
+const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 30)) })
+const onStaff = vi.fn()
+const onRecord = vi.fn()
+async function open(page = <DutyPage title="เภสัชกรผู้มีหน้าที่" onStaff={onStaff} />) {
+  onStaff.mockClear()
+  onRecord.mockClear()
+  await mount(<QueryClientProvider client={new QueryClient()}>{page}</QueryClientProvider>)
+  await settle()
+}
+const text = () => document.body.textContent
+const button = (name: string) => [...document.querySelectorAll<HTMLElement>('button')].filter((each) => each.textContent === name).at(-1)
+async function push(name: string) {
+  const found = button(name)
+  if (!found) throw new Error(`no ${name} in ${text()}`)
+  await click(found)
+  await settle()
+}
+const field = (label: string) => {
+  const its = [...document.querySelectorAll('label')].find((each) => each.textContent === label)
+  if (!its) throw new Error(`no field ${label}`)
+  return find<HTMLInputElement>(`[id="${its.htmlFor}"]`)
+}
+const hears = (label: string) => (field(label).getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent)
+const options = (label: string) => [...field(label).querySelectorAll('option')].map((each) => each.textContent)
+const isOpen = () => document.querySelector('[role=dialog]') !== null
+const table = (label: string) => document.querySelector(`[aria-label="${label}"]`)?.textContent ?? ''
+const nobody = 'วันนี้ยังไม่มีเภสัชกรผู้มีหน้าที่ สาขานี้ขายยาอันตรายและยาควบคุมพิเศษไม่ได้'
+const save = 'บันทึกผู้มีหน้าที่'
+
+test('SYS-04/S12 who is in charge now, who begins later and who was, with days in Thai years and nothing made up', async () => {
+  posts = [
+    post(4, 'later', two.name, { staffId: 2, startsOn: '2027-01-05' }),
+    post(3, 'now', two.name, { staffId: 2, type: 'substitute', replacesStaffId: 1, startsOn: '2026-12-20', endsOn: '2027-01-02', notifiedOn: '2026-12-18', noticeRef: 'สมมติ-1' }, one.name),
+    post(2, 'now', one.name),
+    post(1, 'over', one.name, { startsOn: '2025-01-01', endsOn: '2025-12-31' }),
+  ]
+  await open()
+  const now = table('ผู้มีหน้าที่และผู้แทนตอนนี้')
+  expect(now).toContain('ผู้แทน แทน สมมติ หนึ่ง')
+  for (const each of ['20 ธ.ค. 2569', '2 ม.ค. 2570', '18 ธ.ค. 2569', 'เลขอ้าง สมมติ-1', 'สมมติ เจ้าของ', '2 ธ.ค. 2569 10:05']) expect(now).toContain(each)
+  const row = [...document.querySelectorAll('tbody tr')].find((each) => each.textContent.includes('ผู้มีหน้าที่ปฏิบัติการ'))
+  expect(row?.textContent.match(/ไม่ทราบ/g)).toHaveLength(3)
+  expect(text()).not.toContain('ไม่มีกำหนด')
+  expect(table('ผู้มีหน้าที่และผู้แทนที่จะเริ่ม')).toContain('5 ม.ค. 2570')
+  expect(find<HTMLDetailsElement>('details').open).toBe(false)
+  expect(find('details').textContent).toContain('ช่วงที่ผ่านมา (1)')
+  expect(find('details').textContent).toContain('31 ธ.ค. 2568')
+  expect(text()).not.toContain(nobody)
+})
+
+test('SYS-04/S13 a post of somebody who may not be in one any more is not in use, and does not count', async () => {
+  posts = [post(2, 'later', 'สมมติ สาม', { staffId: 3, startsOn: '2027-01-05' }), post(1, 'now', 'สมมติ สาม', { staffId: 3 })]
+  await open()
+  for (const label of ['ผู้มีหน้าที่และผู้แทนตอนนี้', 'ผู้มีหน้าที่และผู้แทนที่จะเริ่ม']) expect(table(label)).toContain('ใช้ไม่ได้ไม่ใช่เภสัชกรของสาขานี้ที่ทำงานอยู่และมีเลขใบประกอบ')
+  expect(text()).toContain(nobody)
+})
+
+test('SYS-04/S14 the only pharmacist is saved with two presses, from today in Thailand', async () => {
+  pharmacists = [one]
+  does = (its) => { posts = [post(1, 'now', one.name, its)] }
+  await open()
+  await push(save)
+  for (const label of ['วันสิ้นสุด', 'วันที่แจ้ง', 'เลขอ้างการแจ้ง']) expect(hears(label)).toEqual(['เว้นได้ จะขึ้นว่าไม่ทราบ'])
+  await push(save)
+  expect(sent).toEqual([input({ startsOn: '2026-12-29' })])
+  expect(isOpen()).toBe(false)
+  expect(text()).toContain('บันทึกแล้ว: สมมติ หนึ่ง เป็นผู้มีหน้าที่ปฏิบัติการ ตั้งแต่ 29 ธ.ค. 2569')
+  expect(text()).not.toContain(nobody)
+})
+
+test('SYS-04/S14 with more pharmacists nobody is chosen, and only they can be', async () => {
+  posts = [post(1, 'over', 'สมมติ สาม', { staffId: 3 })]
+  await open()
+  await push(save)
+  expect(field('เภสัชกร').value).toBe('')
+  expect(options('เภสัชกร')).toEqual(['เลือกเภสัชกร', one.name, two.name])
+})
+
+test('SYS-04/S15 a substitute is saved with whom they stand in for, the days and the number', async () => {
+  posts = [post(2, 'now', one.name), post(1, 'over', 'สมมติ สาม', { staffId: 3 })]
+  await open()
+  await push('บันทึกผู้แทน')
+  expect(field('แทนใคร').value).toBe('1')
+  expect(options('แทนใคร')).toEqual(['เลือกคนที่ถูกแทน', one.name, 'สมมติ สาม', two.name])
+  await choose(field('ผู้แทน'), '1')
+  expect(field('แทนใคร').value).toBe('')
+  expect(options('แทนใคร')).not.toContain(one.name)
+  await choose(field('ผู้แทน'), '2')
+  await choose(field('แทนใคร'), '3')
+  await choose(field('วันเริ่ม'), '2027-01-01')
+  await choose(field('วันสิ้นสุด'), '2027-01-31')
+  await choose(field('วันที่แจ้ง'), '2026-12-28')
+  expect(hears('วันสิ้นสุด')).toEqual(['คือ 31 ม.ค. 2570'])
+  await choose(field('เลขอ้างการแจ้ง'), ' สมมติ-2 ')
+  await push('บันทึกผู้แทน')
+  expect(sent).toEqual([input({ staffId: 2, type: 'substitute', replacesStaffId: 3, startsOn: '2027-01-01', endsOn: '2027-01-31', notifiedOn: '2026-12-28', noticeRef: 'สมมติ-2' })])
+})
+
+test('SYS-04/S16 what the server says stands at each field, and what was typed stays', async () => {
+  const wrong = { staffId: 'เลือกเภสัชกร', replacesStaffId: 'เลือกว่าแทนใคร', startsOn: 'ใส่วันเริ่ม', endsOn: 'ไม่เกิน 60 วัน', notifiedOn: 'ต้องแจ้งก่อนวันเริ่ม', noticeRef: 'ยาวเกิน' }
+  replies = [{ status: 422, body: { code: 'invalid', message: 'ข้อมูลยังไม่ถูกต้อง', fields: Object.entries(wrong).map(([name, message]) => ({ field: name, message })) } }]
+  await open()
+  await push('บันทึกผู้แทน')
+  await choose(field('วันสิ้นสุด'), '2027-06-30')
+  await choose(field('เลขอ้างการแจ้ง'), 'สมมติ-3')
+  await push('บันทึกผู้แทน')
+  for (const [at, label] of ['ผู้แทน', 'แทนใคร', 'วันเริ่ม', 'วันสิ้นสุด', 'วันที่แจ้ง', 'เลขอ้างการแจ้ง'].entries()) expect(hears(label)[0]).toBe(Object.values(wrong)[at])
+  expect(document.activeElement).toBe(field('ผู้แทน'))
+  expect([field('วันสิ้นสุด').value, field('เลขอ้างการแจ้ง').value]).toEqual(['2027-06-30', 'สมมติ-3'])
+  await push('บันทึกผู้แทน')
+  expect(sent).toHaveLength(2)
+  expect(isOpen()).toBe(false)
+})
+
+test('SYS-04/S17 pressed twice while it is sent, it goes once', async () => {
+  pharmacists = [one]
+  let go = () => {}
+  hold = new Promise((done) => { go = done })
+  await open()
+  await push(save)
+  await push(save)
+  await click(find('[role=dialog] button[type=submit]'))
+  go()
+  await settle()
+  expect(sent).toHaveLength(1)
+  expect(isOpen()).toBe(false)
+})
+
+test.each<Reply>(['no answer', { status: 502 }])('SYS-04/S17 the answer %j to a save that is there counts as saved, and to another one nobody knows', async (lost) => {
+  pharmacists = [one]
+  replies = [lost, lost]
+  await open()
+  await push(save)
+  await push(save)
+  expect(text()).toContain('ไม่ทราบว่าบันทึกแล้วหรือยัง')
+  does = (its) => { posts = [post(1, 'now', one.name, its)] }
+  await push(save)
+  expect(sent[1]).toEqual(sent[0])
+  expect(isOpen()).toBe(false)
+  expect(text()).toContain('บันทึกแล้ว: สมมติ หนึ่ง')
+})
+
+test('SYS-04/S17 what was changed after a lost answer is not sent before it is known what came of the first', async () => {
+  pharmacists = [one]
+  replies = ['no answer']
+  await open()
+  await push(save)
+  does = (its) => { posts = [post(1, 'now', one.name, its)]; list = 'no answer' }
+  await push(save)
+  await choose(field('วันเริ่ม'), '2026-12-01')
+  await push(save)
+  expect(text()).toContain('ยังไม่ทราบว่าครั้งก่อนบันทึกแล้วหรือยัง')
+  list = undefined
+  await push(save)
+  expect(text()).toContain('ครั้งก่อนบันทึกไว้แล้ว ที่แก้ใหม่ยังไม่ได้บันทึก')
+  expect(field('วันเริ่ม').value).toBe('2026-12-01')
+  expect(sent).toHaveLength(1)
+  await push(save)
+  expect(sent.map(({ startsOn }) => startsOn)).toEqual(['2026-12-29', '2026-12-01'])
+})
+
+test('SYS-04/S18 a day without anybody is told here and on the page of the shop, with the way to save one', async () => {
+  posts = [post(1, 'over', one.name)]
+  await open()
+  expect(text()).toContain(nobody)
+  expect(button(save)).toBeDefined()
+  await open(<DutyToday onRecord={onRecord} onStaff={onStaff} />)
+  await push('ไปบันทึกผู้มีหน้าที่')
+  expect(onRecord).toHaveBeenCalledOnce()
+})
+
+test('SYS-04/S18 a shop without a pharmacist with a licence number is sent to the page of the staff', async () => {
+  pharmacists = []
+  await open()
+  expect(text()).toContain('สาขานี้ยังไม่มีเภสัชกรที่ทำงานอยู่และมีเลขใบประกอบวิชาชีพ เพิ่มที่หน้าพนักงานก่อน')
+  expect(button(save)).toBeUndefined()
+  await push('ไปหน้าพนักงาน')
+  expect(onStaff).toHaveBeenCalledOnce()
+})
+
+test('SYS-04/S18 who may not open the page of the staff is told whom to ask', async () => {
+  pharmacists = []
+  await open(<DutyPage title="เภสัชกรผู้มีหน้าที่" />)
+  expect(text()).toContain('ให้เจ้าของเพิ่มที่หน้าพนักงานก่อน')
+  expect(button('ไปหน้าพนักงาน')).toBeUndefined()
+})
+
+test('SYS-04/S18 with somebody in charge the page of the shop says who, and does not warn', async () => {
+  posts = [post(1, 'now', one.name)]
+  await open(<DutyToday onRecord={onRecord} onStaff={onStaff} />)
+  expect(text()).toContain('เภสัชกรผู้มีหน้าที่วันนี้: สมมติ หนึ่ง')
+  expect(text()).not.toContain('ไม่ได้')
+})
+
+test('SYS-04/S19 a list that cannot be loaded says that nobody knows, and never that there is nobody', async () => {
+  list = 'no answer'
+  await open(<><DutyPage title="เภสัชกรผู้มีหน้าที่" /><DutyToday onRecord={onRecord} onStaff={onStaff} /></>)
+  expect(text().match(/ไม่ทราบว่าวันนี้ใครเป็นเภสัชกรผู้มีหน้าที่/g)).toHaveLength(2)
+  expect(text()).not.toContain(nobody)
+  list = undefined
+  posts = [post(1, 'now', one.name)]
+  await push('ลองใหม่')
+  expect(table('ผู้มีหน้าที่และผู้แทนตอนนี้')).toContain(one.name)
+})
+
+test.each<[string, Reply, string, boolean]>([
+  ['without an answer keeps what was there', 'no answer', 'ที่เห็นอาจไม่ใช่ล่าสุด', true],
+  ['after the right was taken shows nothing more', { status: 403, body: { code: 'forbidden', message: 'ไม่มีสิทธิ์' } }, 'ไม่มีสิทธิ์บันทึกเภสัชกรผู้มีหน้าที่แล้ว', false],
+])('SYS-04/S19 loading again %s', async (_, reply, words, isThere) => {
+  posts = [post(1, 'now', one.name)]
+  await open()
+  await push(save)
+  await choose(field('เภสัชกร'), '1')
+  list = reply
+  replies = [reply]
+  await push(save)
+  expect(text()).toContain(words)
+  expect(table('ผู้มีหน้าที่และผู้แทนตอนนี้').includes(one.name)).toBe(isThere)
+})

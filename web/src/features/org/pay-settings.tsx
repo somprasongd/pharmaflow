@@ -68,12 +68,12 @@ async function send(channel: PayChannelToSave) {
   return { isSaved, isLost: !isSaved && !problem?.message, isForbidden: answer?.status === 403, problem }
 }
 /** Whether the page went away since: it was left, or the screen was locked. Somebody else may use the device by now, and nothing more is sent in that name. */
-function useGone() {
+export function useGone() {
   const isGone = useRef(false)
   useLayoutEffect(() => { isGone.current = false; return () => { isGone.current = true } }, [])
   return () => isGone.current
 }
-const Failed = ({ failure }: { failure: Failure | undefined }) => failure && !Object.keys(failure.fields).length && <Notice kind="block" title={failure.title}>{failure.lines.map((line) => <p key={line}>{line}</p>)}</Notice>
+export const Failed = ({ failure }: { failure: Failure | undefined }) => failure && !Object.keys(failure.fields).length && <Notice kind="block" title={failure.title}>{failure.lines.map((line) => <p key={line}>{line}</p>)}</Notice>
 
 /** Only for who may manage the shop: the server refuses anybody else. isOpen: somebody looks at it. onNoRight: the server said so to a save, and what was typed is gone now. */
 export function PayChannels({ isOpen, onNoRight }: { isOpen: boolean; onNoRight: () => void }) {

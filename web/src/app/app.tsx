@@ -7,6 +7,7 @@ import { ProductsPage } from '@/features/catalog/products-page'
 import { SendPicture, UnsentPictures } from '@/features/catalog/send-picture'
 import { WaitingPictures } from '@/features/catalog/waiting-pictures'
 import { SystemStatus } from '@/features/ops/system-status'
+import { DutyPage, DutyToday } from '@/features/org/duty-page'
 import { SettingsPage } from '@/features/org/settings-page'
 import { StaffPage } from '@/features/org/staff-page'
 import { ProposalsPage } from '@/features/purchase/proposals-page'
@@ -99,7 +100,8 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (page?.path === '/stock/price-proposals') return <ProposalsPage title={page.title} onReceipt={rights.has('receive-goods') ? (id) => navigate(`/stock/receipts?receipt=${id}`) : undefined} />
     if (page?.path === '/stock/suppliers') return <SuppliersPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayEdit={rights.has('receive-goods')} mayPay={rights.has('pay-suppliers')} />
     if (page?.path === '/stock/lots') return <LotsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayCorrect={rights.has('receive-goods')} onVoided={() => navigate('/stock/receipts?status=voided')} />
-    if (page?.path === '/settings/shop') return <SettingsPage title={page.title} />
+    if (page?.path === '/settings/shop') return <SettingsPage title={page.title} top={rights.has('record-duty-pharmacists') && <DutyToday onRecord={() => navigate('/settings/duty-pharmacists')} onStaff={() => navigate('/settings/staff')} />} />
+    if (page?.path === '/settings/duty-pharmacists') return <DutyPage title={page.title} {...(rights.has('manage-shop') && { onStaff: () => navigate('/settings/staff') })} />
     if (page?.path === '/settings/staff') return <StaffPage />
     if (page) return <Page title={page.title}><Empty icon={Construction}>ยังไม่ได้สร้างหน้านี้</Empty></Page>
     if (!closed) return <Page><Empty>ไม่พบหน้านี้</Empty></Page>

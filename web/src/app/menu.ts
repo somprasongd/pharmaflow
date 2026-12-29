@@ -1,7 +1,7 @@
-import { Activity, BookOpen, ChartColumn, FileSearch, FileText, Image, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, BookOpen, ChartColumn, FileSearch, FileText, IdCard, Image, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
 
 // The rights in docs/design/03-screens-permissions.md section 3 that decide which pages show, and what a page offers.
-const rights = ['sell', 'refund', 'manage-cash', 'view-expected-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'receive-goods', 'price-on-receipt', 'adjust-stock', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop'] as const
+const rights = ['sell', 'refund', 'manage-cash', 'view-expected-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'receive-goods', 'price-on-receipt', 'adjust-stock', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop', 'record-duty-pharmacists'] as const
 export type Right = (typeof rights)[number]
 export const allRights: ReadonlySet<Right> = new Set(rights)
 
@@ -60,6 +60,7 @@ const others: MenuPage[] = [
   { path: '/sale/bill-queue', title: 'คิวตรวจบิล', icon: FileSearch, rights: ['refund'] },
   { path: '/stock/price-proposals', title: 'ข้อเสนอราคาขาย', icon: Tag, rights: ['price-on-receipt'] },
   { path: '/catalog/waiting-pictures', title: 'รูปสินค้าที่รอกดรับ', icon: Image, rights: ['edit-products'] },
+  { path: '/settings/duty-pharmacists', title: 'เภสัชกรผู้มีหน้าที่', icon: IdCard, rights: ['record-duty-pharmacists'] },
   { path: '/settings/system', title: 'สถานะระบบ', icon: Activity },
 ]
 
