@@ -134,7 +134,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		if !isOther && one.Product != nil && one.QtyBase != nil {
 			picked, isRight := fit(l.Picked, *one.QtyBase)
 			add(!isRight, line, PickedWrong)
-			goods, lines = append(goods, stock.Sale{Ref: fmt.Sprintf("sale.sale_line:%d", line), Product: l.Product, Qty: *one.QtyBase, Picked: picked, OnBox: l.OnBox}), append(lines, line)
+			goods, lines = append(goods, stock.Sale{Ref: refOf(line), Product: l.Product, Qty: *one.QtyBase, Picked: picked, OnBox: l.OnBox}), append(lines, line)
 		}
 	}
 	soldAt := at
@@ -195,6 +195,9 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	out.isNew, out.others, out.hasApproval = true, others, len(b.Approvals) > 0
 	return out, err
 }
+
+// refOf is what the stock calls a line of a bill.
+func refOf(line int64) string { return fmt.Sprintf("sale.sale_line:%d", line) }
 
 // again answers for an event that this shop has already, and keeps what came now when it is not the same bill.
 func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, others []int64, by proof) (Recorded, error) {

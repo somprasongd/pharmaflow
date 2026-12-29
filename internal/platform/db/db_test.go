@@ -221,6 +221,10 @@ var (
 		82: `insert into org.staff (organization_id, name, created_by, updated_by) values (1, 'made up', 1, 1);
 			insert into org.pharmacist_post (shop_id, staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, notice_ref, created_by) select 1, 1, 'substitute', max(id), '2026-12-02', '2026-12-09', '2026-12-01', 'made up', 1 from org.staff;
 			insert into org.pharmacist_post (shop_id, staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, replaces_id, is_cancelled, reason, created_by) select shop_id, staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, id, true, 'made up', 1 from org.pharmacist_post;`,
+		83: `select set_config('pf.staff_id', '1', true), set_config('pf.action', 'made.up', true);
+			insert into sale.sale_return (shop_id, legal_entity_id, sale_id, n, return_no, event_id, content_hash, reason, amount, series, device_seq, device_id) select 1, legal_entity_id, id, 1, 'RF', gen_random_uuid(), 'x', 'made up', 1, 'A', 3, device_id from sale.sale where shop_id = 1 order by id limit 1;
+			insert into sale.sale_return_line (shop_id, return_id, line_id, lot_id, qty_base, condition, amount) select 1, r.id, t.line_id, t.lot_id, 1, 'unchecked', 1 from sale.sale_return r, sale.sale_line_lot t limit 1;
+			insert into sale.sale_return_payment (shop_id, return_id, method, channel, amount) select 1, id, 'cash', 'made up', 1 from sale.sale_return;`,
 	}
 )
 
