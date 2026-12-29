@@ -1172,6 +1172,20 @@ test.each(['hears', 'shifts'] as const)('OFF-01/S304 PAY-03/S52 a server that st
   await step(between)
   await until(() => expect(has()).toHaveLength(5))
 })
+test.each(['hears', 'shifts'] as const)('OFF-01/S304 OFF-01/S147 a first bill that never gets through does not hold the good ones for ever while the server stays busy with %s', async (kind) => {
+  const page = await withScreen()
+  await page.lock()
+  for (const n of [1, 2, 3]) await page.sell(n)
+  server[kind] = busy
+  server.says = (id) => (id === uuid(1) ? broken() : undefined)
+  page.start()
+  for (let round = 1; round <= 8; round++) {
+    for (let n = 0; n < 4; n++) { await settled(); await step(between) }
+    await later()
+  }
+  await until(() => expect(has()).toEqual([2, 3].map(uuid)))
+  expect(await page.states()).toEqual(['stuck', 'sent', 'sent'])
+})
 test('OFF-01/S306 what the server does not keep of a shift goes again with a bill, not more than once a minute, and the bills do not wait', async () => {
   const page = await withScreen()
   let asks = 0

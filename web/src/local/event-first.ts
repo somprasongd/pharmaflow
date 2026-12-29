@@ -87,9 +87,10 @@ export function eventsFirst(opened: Store, stopped: AbortSignal, within: number)
         if (!then.includes('some')) return then.includes('busy') && held < holds && !stopped.aborted ? hold('server_error') : null
       }
     },
-    heard(isTaken: boolean) {
+    /** isRefused: the server is there and failed with this bill. Then the count stays, or one bad bill would begin it again each time, and the good ones behind it never go. */
+    heard(isTaken: boolean, isRefused = false) {
       for (const kind of kinds) kind.heard(isTaken, held === holds)
-      held = isTaken && held >= holds ? holds + 1 : 0
+      if (held < holds || !isRefused) held = isTaken && held >= holds ? holds + 1 : 0
     },
   }
 }

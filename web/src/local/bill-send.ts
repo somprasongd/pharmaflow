@@ -67,7 +67,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   async function ask(bill: KeptBill) {
     const its = await send(bill, AbortSignal.any([signal, AbortSignal.timeout(within)]))
     isHeard = its.is !== 'trouble' || its.because !== 'no_answer'
-    if (its.is === 'trouble') events.heard(false)
+    if (its.is === 'trouble') events.heard(false, its.because === 'server_error')
     return its
   }
 
