@@ -56,13 +56,13 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
   const head = () => labels.get(formKey) as Promise<HeadRow | undefined>
 
   return {
-    /** Before the server is asked. set: what is sold from now. Null: nothing is due. */
-    asking: (set: SaleSet) => inOne('r', [labels], async (): Promise<AskedLabels | null> => {
+    /** Before the server is asked. set: what is sold from now. central: the release of the central data that the server has now. Null: not known. Gives null when nothing is due. */
+    asking: (set: SaleSet, central: number | null) => inOne('r', [labels], async (): Promise<AskedLabels | null> => {
       const [kept, count] = [await head(), await labels.count()]
-      const now = { epoch: set.epoch, central: set.drugs?.centralVersion ?? null, from: set.serverTime }
+      const now = { epoch: set.epoch, central, from: set.serverTime }
       if (!kept) return { ...now, mark: null }
       const isWhole = count === kept.texts + 1
-      if (isWhole && isSame(kept, set) && kept.epoch === now.epoch && (now.central ?? kept.central) === kept.central && now.from >= kept.from && now.from < kept.until && isOf(kept.products, set)) return null
+      if (isWhole && isSame(kept, set) && kept.epoch === now.epoch && (central ?? kept.central) === kept.central && now.from >= kept.from && now.from < kept.until && isOf(kept.products, set)) return null
       return { ...now, mark: kept.mark, ...(isWhole && { haveTexts: kept.textsVersion, haveProducts: kept.productsVersion }) }
     }),
 

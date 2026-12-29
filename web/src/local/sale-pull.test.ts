@@ -548,6 +548,10 @@ test('OFF-01/S374 OFF-01/S375 the labels come after the rest, and again only whe
   await seeLabels(its, 4, saved)
   await turn(its, 10, { ...other, serverTime: '2026-06-15T09:05:00Z' })
   expect(labels).toHaveBeenCalledTimes(4)
+  // A label may be withdrawn in it.
+  drugs.mockImplementation(gives({ data: null, centralVersion: 9 }))
+  await turn(its, 11, { ...other, serverTime: '2026-06-15T09:10:00Z' })
+  await seeLabels(its, 5, saved)
 })
 test.each<[string, () => Promise<Response>, object]>([
   ['no net', down, { is: 'no_answer' }], ['the device is asking already', async () => answer({ code: 'labels_busy' }, 429), { is: 'busy' }], ['it fails', async () => answer({ code: 'internal' }, 500), { is: 'server_error' }],
@@ -589,7 +593,7 @@ test('OFF-01/S372 another tab keeps labels meanwhile: it asks once more. A devic
   drugs.mockImplementation(gives())
   const other = saleStore(openStore({ name: `p${last}` })).labels
   const its = tab()
-  labels.mockImplementation(async () => { const asked = await other.asking({ ...its.told.at(-1)!.set!, epoch: `o${labels.mock.calls.length}` }); await other.take(labelsHere(), asked as never); return answer(labelsHere()) })
+  labels.mockImplementation(async () => { const asked = await other.asking({ ...its.told.at(-1)!.set!, epoch: `o${labels.mock.calls.length}` }, null); await other.take(labelsHere(), asked as never); return answer(labelsHere()) })
   await seeLabels(its, 2, { is: 'refused', because: 'unclear' })
   labels.mockImplementation(async () => { server.mockImplementation(async () => revoked()); return revoked() })
   online()

@@ -20,8 +20,8 @@ let [last, later] = [0, 0]
 function open(options: Parameters<typeof openStore>[0] = {}) {
   const opened = openStore({ name: `l${++last}`, ...options })
   const store = saleStore(opened)
-  const ask = async (set = sold()) => {
-    const asked = await store.labels.asking(set)
+  const ask = async (set = sold(), central: number | null = null) => {
+    const asked = await store.labels.asking(set, central)
     if (!asked || 'is' in asked) throw new Error('nothing is due')
     return asked
   }
@@ -122,17 +122,15 @@ test('OFF-01/S373 the store of the version before gets a place for them, and all
 test('OFF-01/S375 they are due when something may be another, and otherwise two to four hours later, by the clock of the server', async () => {
   const store = open()
   await store.belongTo(here)
-  const drugs = (centralVersion: number) => ({ drugs: { centralVersion } })
-  const now = sold(undefined, drugs(3))
   for (const [random, after] of [[0, spacing], [0.999, spacing * 1.999]] as const) {
     vi.spyOn(Math, 'random').mockReturnValue(random)
-    await store.labels.take(labelSet(), await store.ask(sold({ 1: 'k1', 2: 'k2' }, { ...drugs(3), epoch: `b${random}` })))
-    await store.labels.take(labelSet(), await store.ask(now))
+    await store.labels.take(labelSet(), await store.ask(sold({ 1: 'k1', 2: 'k2' }, { epoch: `b${random}` }), 3))
+    await store.labels.take(labelSet(), await store.ask(sold(), 3))
     vi.restoreAllMocks()
-    const isDue = async (keys = {}, more = {}) => (await store.labels.asking(sold({ 1: 'k1', 2: 'k2', 9: null, ...keys }, { ...drugs(3), ...more }))) !== null
-    expect([await isDue(), await isDue({}, { serverTime: 999 + after }), await isDue({}, { drugs: null }), await isDue({ 2: null }), await isDue({ 8: null })], 'nothing').toEqual([false, false, false, false, false])
-    for (const [name, keys, more] of [['a new product', { 3: 'k3' }, {}], ['one that is sold now', { 9: 'k9' }, {}], ['another product now', { 1: 'other' }, {}], ['a set from before there were keys', { 1: undefined }, {}],
-      ['a release of the central data', {}, drugs(4)], ['another database', {}, { epoch: 'b' }], ['later', {}, { serverTime: 1_001 + after }], ['the clock of the server was put back', {}, { serverTime: 999 }]] as const) expect(await isDue(keys, more), name).toBe(true)
+    const isDue = async (keys = {}, more = {}, central: number | null = 3) => (await store.labels.asking(sold({ 1: 'k1', 2: 'k2', 9: null, ...keys }, more), central)) !== null
+    expect([await isDue(), await isDue({}, { serverTime: 999 + after }), await isDue({}, {}, null), await isDue({ 2: null }), await isDue({ 8: null })], 'nothing').toEqual([false, false, false, false, false])
+    for (const [name, keys, more, central] of [['a new product', { 3: 'k3' }, {}], ['one that is sold now', { 9: 'k9' }, {}], ['another product now', { 1: 'other' }, {}], ['a set from before there were keys', { 1: undefined }, {}],
+      ['a release of the central data', {}, {}, 4], ['another database', {}, { epoch: 'b' }], ['later', {}, { serverTime: 1_001 + after }], ['the clock of the server was put back', {}, { serverTime: 999 }]] as const) expect(await isDue(keys, more, central), name).toBe(true)
   }
 })
 test('OFF-01/S377 what this device does not know is not that there is no label', async () => {

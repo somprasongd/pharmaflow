@@ -1,4 +1,4 @@
-import type { Problem } from '@/api/api.gen.schemas'
+import type { DrugSet, Problem } from '@/api/api.gen.schemas'
 import { getGetLabelSetUrl } from '@/api/label'
 import { getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl } from '@/api/sale'
 import { askServer, json } from './ask'
@@ -174,16 +174,19 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     if (answer.status !== 200) return say({ drugPull: noData(answer.status) })
     const saved = await store.drugs.take(answer.data, asked)
     if (saved.is === 'refused' && saved.because === 'unclear' && !isAgain) return pullDrugs(true)
+    if (saved.is === 'saved') central = (answer.data as DrugSet).centralVersion
     say({ drugPull: saved })
   }
 
+  /** The release of the central data that the server had last. */
+  let central: number | null = null
   /** The labels, when they are due and the server gave the rest just now. */
   async function pullLabels(isAgain = false): Promise<void> {
     if (held.pull?.is !== 'saved' || ['no_answer', 'signed_out', 'busy'].includes(held.drugPull?.is ?? 'no_answer')) return
     // What just came may not be read yet, and a new product needs its label.
     if (held.set?.serverTime !== held.savedAt) await look()
     if (!held.set || signal.aborted) return
-    const asked = await store.labels.asking(held.set)
+    const asked = await store.labels.asking(held.set, central)
     if (!asked) return
     if ('is' in asked) return say({ labelPull: asked })
     const { haveTexts, haveProducts } = asked
