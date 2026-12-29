@@ -4,7 +4,7 @@ import type { CheckedCart } from './cart-check'
 // Which warnings whoever sells took note of with the button to pay (test/scenarios/POS-02.md, S114). It has what somebody said about health
 // in it, so it is in memory alone: never kept on the device and never in a log.
 
-/** one: all that the warning says, but for the products that it is about, and of a pair or of who takes the drug only the words. isUnchecked: nobody checked what it goes by. */
+/** one: all that the warning says, but for the products that it is about. pair: the same of a pair or of who takes the drug. isUnchecked: nobody checked what it goes by. */
 interface Note { one: string; products: readonly number[]; isUnchecked: boolean; pair: SeenPair | null }
 /** Of one bill. by: who sold it then. Nobody else saw them. who: for whom the drugs were, with their answers. null: nobody can tell. */
 export interface Noted { by: number | null; notes: readonly Note[]; who: Pick<Seal, 'answers' | 'isForAnother' | 'receiver' | 'buyer'> | null }
@@ -21,12 +21,12 @@ export function stillNoted(was: Noted, now: Noted['who']): Noted {
 
 /** Of products and not of lines, which move when something else goes out of the bill. */
 const noteOf = ({ cart }: CheckedCart, f: Finding): Note => {
-  const { lines, isChecked, interaction: its, patient, ...rest } = f
+  const { lines, isChecked, ...rest } = f
   const products = lines.map((i) => cart.lines[i]!.productId)
-  return { one: JSON.stringify(its ? [its.effect, its.management, its.applies] : patient ? { ...patient, ingredients: null } : rest), products, isUnchecked: isChecked === false, pair: pairOf(f, products) }
+  return { one: JSON.stringify(rest), products, isUnchecked: isChecked === false, pair: pairOf(f, products) }
 }
-/** The same in fewer words, or less of it. Of another rule nobody read the words, and it only counts when it is weaker. */
-const says = (was: Note, now: Note) => (was.pair && now.pair ? isNoWorse(was.pair, now.pair) && (was.one === now.one || was.pair.code !== now.pair.code)
+/** The same, or less of it. */
+const says = (was: Note, now: Note) => (was.pair && now.pair ? isNoWorse(was.pair, now.pair)
   : was.one === now.one && (was.isUnchecked || !now.isUnchecked) && now.products.every((id) => was.products.includes(id)))
 
 /** What somebody still has to take note of. A warning of fewer products than before says nothing new (test/scenarios/SAF-03.md, S17). */

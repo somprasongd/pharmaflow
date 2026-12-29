@@ -7,7 +7,7 @@ import { inTime, type Attempt, type Refusal } from '@/ui/attempt'
 import { Button } from '@/ui/button'
 import { TextField } from '@/ui/form-fields'
 import { PinPad } from '@/ui/pin-pad'
-import { discountsOf, itemsOf, type Item, type Names } from './gate-items'
+import { discountsOf, isPatientGap, itemsOf, type Item, type Names } from './gate-items'
 
 // Who confirms a bill, what they confirm, and their PIN (test/scenarios/POS-02.md, from S69 on).
 
@@ -51,7 +51,7 @@ function refusalOf(answer: Exclude<PinAnswer, Right> | undefined): Refusal {
 export type CheckShown = (staffId: number, pin: string, shown: CheckedCart, signal: AbortSignal) => Promise<PinAnswer>
 
 /** Whoever stands for the drugs decides, so these are there in words. This PIN does not confirm them, and what stops the bill still does. */
-const isToKnow = (f: Finding) => isToSee(f) || !!f.ask || f.because === 'history_incomplete' || (gatesWithReason.includes(f.gate ?? 0) && f.outcome === 'blocked')
+const isToKnow = (f: Finding) => isToSee(f) || !!f.ask || isPatientGap(f) || f.because === 'history_incomplete' || (gatesWithReason.includes(f.gate ?? 0) && f.outcome === 'blocked')
 /** Also which drugs the person takes and what was answered: nobody can judge without that. */
 const Told = ({ items }: { items: readonly Item[] }) => items.map(({ title, lines, behind = [] }, i) => <li key={i}>{title}{[...lines, ...behind].map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)
 

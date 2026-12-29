@@ -185,6 +185,12 @@ test('SAF-03/S17 less of a pair needs no new approval, and more of it or other w
   const [told, stops] = [[], [{ has: [3], id: 31 }]].map((more) => pairOf(sold([{ ...a, kind: 'supplement' }, { ...b, kind: 'supplement' }, ...more], [stop]).pairs[0]!, [11, 21])!)
   expect([isNoWorse(stops!, told!), isNoWorse(told!, stops!)]).toEqual([true, false])
 })
+test('SAF-03/S19 other words of the same pair need a new approval, and the same words of a weaker one do not', () => {
+  const [stop, more] = [rule(1, 2, 'stop'), { has: [3], id: 31 }]
+  const why = (its: Partial<Interaction>, left: Line[] = [one, two]) => whyLost(sold([{ ...one, id: 1 }, { ...two, id: 2 }, more], [stop]).seal, sold(left.map((l, i) => ({ ...l, id: i + 1 })), [{ ...stop, ...its }]).seal, 7)
+  expect([why({ effect: 'ผลอื่นสมมติ' }), why({ management: 'วิธีอื่นสมมติ' }), why({ applies: 'รูปแบบอื่นสมมติ' })]).toEqual(['warning', 'warning', 'warning'])
+  expect([why({}), why({ severity: 'avoid' })]).toEqual([null, null])
+})
 /** What is said about what the person takes, and how much of all stops the bill. */
 const said = (kind: string | undefined, medicines: unknown, known = 'complete') => {
   const its = sold([{ has: known === 'complete' ? [2] : [], known, ...(kind && { kind }) }], [], { medicines })

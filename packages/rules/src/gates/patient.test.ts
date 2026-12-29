@@ -124,6 +124,10 @@ test('SAF-05/S8 a warning for another form is told of, also when the age leaves 
   expect(words(sold([line], [rule('child', [1], { maxAgeMonths: 24 })]).its)).toEqual(['8 unknown other_area null 0'])
   expect(words(sold([line], [rule('pregnancy', [1])], { ...aged(1), pregnancy: yes }).its)).toEqual(['8 warning avoid seller 0 W0', '8 unknown other_area null 0'])
 })
+const ofGene = (...gaps: string[]) => words(sold([{ ...one, gaps: { gene_x: gaps } }], []).its)
+test('SAF-05/S7 SAF-05/S8 of what has no question, what the data know and cannot tell is said, and that they have nothing is not', () => {
+  expect([ofGene('other_area'), ofGene('not_covered'), ofGene('no_warnings', 'no_sources')]).toEqual([['8 unknown other_area null 0'], ['8 unknown not_covered null 0'], []])
+})
 test('SAF-05/S9 an approval holds when something goes out, and not when something new counts', () => {
   const rules = [rule('g6pd', [1, 2], { severity: 'stop' }), rule('child', [1], { maxAgeMonths: 24 }), rule('kidney', [1, 2]), rule('liver', [2])]
   const answers = { g6pd: yes, conditions: { is: 'unknown' } }
@@ -134,4 +138,13 @@ test('SAF-05/S9 an approval holds when something goes out, and not when somethin
   expect(whyLost(second, sold([a, b], rules, { ...answers, breastfeeding: yes }).seal, 7)).toBe('answers')
   expect(whyLost(second, sold([a, b], [{ ...rules[0]!, more: { severity: 'stop', isChecked: false } }, ...rules.slice(1)], answers).seal, 7)).toBe('warning')
   expect(whyLost(second, sold([a, b], [...rules, rule('g6pd', [2])], answers).seal, 7)).toBe('warning')
+})
+test('SAF-05/S9 an approval does not hold for other words of the same warning, and does for a weaker one in the same words', () => {
+  const [a, b] = [{ ...one, id: 1 }, { ...two, id: 2 }]
+  const why = (was: Partial<PatientWarning>, more: Partial<PatientWarning>, lines = [a, b]) => {
+    const [before, now] = [was, { ...was, ...more }].map((its) => rule('pregnancy', [1, 2], { severity: 'stop', ...its }))
+    return whyLost(sold([a, b], [before!], { pregnancy: yes }).seal, sold(lines, [now!], { pregnancy: yes }).seal, 7)
+  }
+  for (const more of [{ messageTh: 'ผลอื่นสมมติ' }, { adviceTh: 'แนะนำอื่นสมมติ' }, { minAgeMonths: 12 }, { maxAgeMonths: 600 }, { trimesters: [2, 3] }, { severity: 'avoid', messageTh: 'ผลอื่นสมมติ' }]) expect(why({ trimesters: [3] }, more), JSON.stringify(more)).toBe('warning')
+  for (const more of [{}, { severity: 'avoid' }, { severity: 'inform' }]) for (const lines of [[a, b], [a], [b]]) expect(why({ trimesters: [3] }, more, lines), JSON.stringify([more, lines])).toBeNull()
 })

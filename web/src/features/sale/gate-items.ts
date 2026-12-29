@@ -18,7 +18,7 @@ const missing = (of: TakenLots | null, line?: number) => (of && !of.lines && of.
 const fromTo = (title: string, from: string, to: string): Item => ({ group: 'changed', title, lines: [`เดิม ${from} · ตอนนี้ ${to}`], next: '', who: '', count: 1 })
 const isUnbuilt = (f: Finding) => f.because === 'not_built'
 /** Why not all about the person was checked. All of them are one thing to know, whatever the reasons. */
-const isPatientGap = (f: Finding) => f.outcome === 'unknown' && f.because.startsWith('patient_') && !f.ask
+export const isPatientGap = (f: Finding) => f.outcome === 'unknown' && f.because.startsWith('patient_') && !f.ask
 /** override 0: an amount off that takes all of the line (overrideOf in cart.ts). A lower price of what has no price at all: the normal price is no way on. */
 const causeOf = (line: BillLine, override: number | null): Cause => (line.normal.totalSatang !== null && override === 0 ? 'off_too_large' : line.normal.totalSatang === null ? (line.normal.why === 'no_price' ? 'no_price' : 'line_unreadable') : line.totalSatang === null && line.why === 'no_discount' ? line.because : 'line_unreadable')
 /** Never what somebody answered, as others see this screen too, but for an allergy in words: nobody else can tell what it is (saidIn). An ingredient is named only when the bill alone says it. */

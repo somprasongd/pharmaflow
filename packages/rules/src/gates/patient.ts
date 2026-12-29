@@ -64,6 +64,8 @@ export function patientGates(bill: SaleBill, facts: SaleFacts): Finding[] {
       else {
         const question = questionOf(topic)
         const isOpen = gaps.some((g) => g.topic === question && g.why !== 'unmatched')
+        // The data do know of something, and with no question nothing else would say so. That there is nothing yet is no news of any bill.
+        if (!question) for (const because of gapsOfTopic(its.gaps).map((gap) => notChecked[gap] ?? 'patient_not_covered')) if (because === 'patient_other_area' || because === 'patient_not_covered') cannot(because, p.lines)
         if (its.warnings.length && !question) cannot('patient_no_question', p.lines)
         else if (its.warnings.length && question && isOpen) ask.set(question, [...(ask.get(question) ?? []), ...p.lines])
         // Of a bill with a drug or a herbal askedGate says it.

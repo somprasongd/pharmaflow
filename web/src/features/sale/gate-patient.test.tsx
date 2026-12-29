@@ -74,6 +74,31 @@ test('SAF-05/S10 SAF-05/S13 what somebody answered is nowhere on the page before
   await click(button('รับทราบและรับเงิน')!)
   expect(onPay).toHaveBeenCalledOnce()
 })
+/** The title, and that nobody checked it. */
+const says = (title: string) => [title, 'ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'].map((words) => panel().includes(words))
+test('SAF-05/S13 each that nobody checked says so on the panel and on the page for the PIN, and one that was checked does not', async () => {
+  const titles = { stop: 'ยังไม่ตรวจ: ยาที่ข้อมูลยาห้ามใช้', avoid: 'ยาที่ข้อมูลยาให้เลี่ยง', caution: 'ยาที่ข้อมูลยาให้ระวัง' }
+  for (const [severity, title] of Object.entries(titles)) for (const isChecked of [false, true]) {
+    const its = shop([{ topic: 'g6pd', on: [8], severity, isChecked }])
+    const { close } = await open(billOf(its, { g6pd: yes }, 8), its)
+    expect(says(title), `${severity} ${isChecked}`).toEqual([severity !== 'stop' || !isChecked, !isChecked])
+    await close()
+  }
+  // Something else stops this one, and the PIN is for that.
+  const its = shop([{ topic: 'pregnancy', on: [5], severity: 'stop' }, { topic: 'g6pd', on: [5], severity: 'stop', isChecked: false }])
+  await open(billOf(its, { pregnancy: yes, g6pd: yes }, 5), its)
+  await click(button('ใส่ PIN ของ เภสัชกรสมมติ')!)
+  await pass(750)
+  expect(says(titles.stop)).toEqual([true, true])
+})
+test('SAF-05/S2 a bill without a drug says to ask a pharmacist, and not to have one approve where nobody can', async () => {
+  const its = shop([{ topic: 'g6pd', on: [5, 8], severity: 'stop' }])
+  const { close } = await open(billOf(its, { g6pd: yes }, 8), its)
+  expect([panel().includes('ถามเภสัชกรก่อนส่งยา'), panel().includes('ให้เภสัชกรยืนยัน'), button('ใส่ PIN')]).toEqual([true, false, undefined])
+  await close()
+  await open(billOf(its, { g6pd: yes }, 5), its)
+  expect([panel().includes('ให้เภสัชกรยืนยันพร้อมเหตุผล'), !!button('ใส่ PIN')]).toEqual([true, true])
+})
 test('SAF-05/S10 what is for anybody who may become pregnant says all without a press, and not that it is about this person', async () => {
   const its = shop([{ topic: 'pregnancy', on: [8], isForFertile: true, severity: 'stop' }])
   await open(billOf(its, {}, 8), its)
@@ -81,13 +106,13 @@ test('SAF-05/S10 what is for anybody who may become pregnant says all without a 
   expect([button('ดูว่าเป็นเรื่องใด'), !!button('ไปรับเงิน')]).toEqual([undefined, true])
 })
 test('SAF-05/S11 the page for the PIN says all of it and what to ask, and nothing of it is in what is sent', async () => {
-  const its = shop([...rules, { topic: 'g6pd', on: [5] }])
+  const its = shop([...rules, { topic: 'g6pd', on: [5] }], { pregnancy: ['other_area'] })
   const cart = billOf(its, { ...all, g6pd: { is: 'unknown' } }, 5)
   await open(cart, its)
   expect(shown()).toEqual([])
   await click(button('ใส่ PIN ของ เภสัชกรสมมติ')!)
   await pass(750)
-  for (const words of ['ภาวะสมมติ ก', 'ไตรมาสที่: 3', 'ผลสมมติ 0', 'แนะนำสมมติ 0', 'วัยสมมติ', 'ต่ำกว่า 400 เดือน', 'ผลสมมติ 1', 'ควรถาม: พร่อง G6PD', 'เหตุผลที่ให้ขายได้แม้ข้อมูลห้ามใช้ตามคำตอบของคนใช้ยา']) expect(panel(), words).toContain(words)
+  for (const words of ['ภาวะสมมติ ก', 'ไตรมาสที่: 3', 'ผลสมมติ 0', 'แนะนำสมมติ 0', 'วัยสมมติ', 'ต่ำกว่า 400 เดือน', 'ผลสมมติ 1', 'ควรถาม: พร่อง G6PD', 'ตรวจคำเตือนเรื่องอายุ โรค หรือภาวะของคนใช้ยาได้ไม่ครบ', reasons.patient_other_area![0], 'เหตุผลที่ให้ขายได้แม้ข้อมูลห้ามใช้ตามคำตอบของคนใช้ยา']) expect(panel(), words).toContain(words)
   expect(panel()).not.toMatch(/คู่ยาห้ามใช้|ปลอดภัย/)
   const now = checkCart(cart, its)
   expect(approveAs(cart, its, 3, now).refused).toBe('no_reason')
@@ -112,7 +137,7 @@ test('SAF-05/S9 less of what was noted is not asked again, and anything worse or
   for (const id of on) expect(asks(cart, without(cart, before, id)), `${id}`).toEqual([])
   expect(asks(without(cart, before, 6), cart)).toEqual(['patient_avoid'])
   const now = (more: Partial<Rule>) => asks(cart, cart, shop([{ topic: 'g6pd', on, ...more }]))
-  expect([now({ messageTh: 'ผลอื่นสมมติ' }), now({ code: 'OTHER' }), now({ isChecked: false }), now({ severity: 'stop', isChecked: false })]).toEqual([['patient_avoid'], ['patient_avoid'], ['patient_avoid'], ['patient_stop_unchecked']])
+  expect([now({ messageTh: 'ผลอื่นสมมติ' }), now({ adviceTh: 'แนะนำอื่นสมมติ' }), now({ code: 'OTHER' }), now({ isChecked: false }), now({ severity: 'stop', isChecked: false }), now({ severity: 'caution' })]).toEqual([['patient_avoid'], ['patient_avoid'], ['patient_avoid'], ['patient_avoid'], ['patient_stop_unchecked'], []])
 })
 const said = (its: Parameters<typeof lookIn>[0], answers: Partial<Answers>) => {
   const around = { ...shopWith({ goods: [thing(1, { kind: 'drug', legalClass: 'general', hasIngredient: true })], lots: [lot(1, 1)] }), codes: codesOf(its), drugs: lookIn(its) }
