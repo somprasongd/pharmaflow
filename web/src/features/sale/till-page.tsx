@@ -14,6 +14,7 @@ import { keepSeries, type Numbers } from '@/local/series-pull'
 import { seriesStore } from '@/local/series-store'
 import { shiftStore, watchShift, type Added, type ShiftSeen, type ToAdd } from '@/local/shift-store'
 import { openStore } from '@/local/store'
+import { LastLabels } from './label-dialog'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDate } from '@/ui/dates'
@@ -242,12 +243,12 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
-          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onUnsure={lookFor} onDutyPin={duty && goOnDuty} onDutyKey={openDuty} noDuty={noDuty} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt>} firstSteps={firstSteps && held.pull && !((held.savedAt ?? 0) > set.serverTime) ? { ...firstSteps, isOld: isAway || held.pull.is !== 'saved' } : undefined} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
+          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onUnsure={lookFor} onDutyPin={duty && goOnDuty} onDutyKey={openDuty} noDuty={noDuty} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<><LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt><LastLabels set={set} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูฉลากยา" />}</LastLabels></>} firstSteps={firstSteps && held.pull && !((held.savedAt ?? 0) > set.serverTime) ? { ...firstSteps, isOld: isAway || held.pull.is !== 'saved' } : undefined} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(its) => { if (isDay(clock.peek(), its, set.serverTime)) { day.tell(true); setSure(true) } else look() }} />}
       </div>
       {dialog}
       {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} isUnsure={bills.isUnsure(payment.paying.checked.bill.id)} channelsNow={set ? channelsOf(set.settings) : []} mayManageShop={mayManageShop} onTyped={(others) => bills.take(payment.paying!.checked.bill.id, sale.person.id, others)} />}
-      {sold && <SoldDialog key={sold.bill.id} sold={sold} isRefused={isRefused} staffName={sale.staffName} onSeen={() => { setRefused(false); bills.see() }} focusAfter={toSearch} />}
+      {sold && <SoldDialog key={sold.bill.id} sold={sold} set={set} isRefused={isRefused} staffName={sale.staffName} onSeen={() => { setRefused(false); bills.see() }} focusAfter={toSearch} />}
       {isDutyOpen && seenDuty && <DutyDialog {...seenDuty} shop={set?.shop.name ?? null} isCovered={!!sold} now={() => clock.now().at} checkPin={sale.checkPin} isRefused={isRefused} focusAfter={toSearch} onClose={() => setDutyOpen(false)} />}
       {viewed && canSeeShift && <ShiftDialog first={viewed} shifts={shifts.current!} till={set} staffId={sale.person.id} mayMoveCash={mayMoveCash} seesExpected={seesExpected} queue={isQueueUnread ? undefined : queue} lines={lines} parked={parked && parked.length} now={() => clock.now().at} staffName={sale.staffName} isRefused={isRefused} focusAfter={toSearch} onClose={() => setViewed(undefined)} />}
     </div>

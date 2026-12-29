@@ -1,9 +1,11 @@
 import { X } from 'lucide-react'
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type SubmitEvent } from 'react'
 import { flushSync } from 'react-dom'
+import { drugsIn } from './label-choice'
+import { LabelDialog } from './label-dialog'
 import type { JustSold } from '@/local/open-bill'
 import { longestReference, mostPayments, type OtherPaid } from '@/local/paid'
-import type { PayChannel } from '@/local/sale-data'
+import type { PayChannel, SaleSet } from '@/local/sale-data'
 import { nameOfKey } from '@/local/sale-keys'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -225,9 +227,9 @@ const titles: Record<JustSold['how'], string> = { sold: 'ขายแล้ว',
 
 const knownBaht = (satang: number | null) => (satang === null ? UNKNOWN : bahtOf(satang))
 
-/** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it but at the receipt. */
-export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, staffName, onSeen, focusAfter }: { sold: JustSold; isRefused: boolean; staffName: (id: number) => string | null; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
-  const [isReceipt, setReceipt] = useState(false)
+/** What was kept, all of it as the bill has it. Enter goes on, wherever the focus is in it but at the receipt and the labels. set: what is sold now. Null: this device has none, so nobody knows what is a drug. */
+export function SoldDialog({ sold: { bill, how, isMore, isLess, taker }, set, isRefused, staffName, onSeen, focusAfter }: { sold: JustSold; set: SaleSet | null; isRefused: boolean; staffName: (id: number) => string | null; onSeen: () => void; focusAfter: () => HTMLElement | null }) {
+  const [shown, setShown] = useState<'receipt' | 'labels'>()
   /** What somebody was doing when they scanned. Without it: paying. */
   const [during, setDuring] = useState<string>()
   const next = useRef<HTMLButtonElement>(null)
@@ -241,11 +243,17 @@ export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, sta
     const isMeant = !isStray(event)
     if (event.key !== 'Enter' || event.defaultPrevented) return
     // It presses the button that somebody went to.
-    if (isMeant && event.target instanceof Element && event.target.closest('[data-receipt]')) return
+    if (isMeant && event.target instanceof Element && event.target.closest('[data-opens]')) return
     event.preventDefault()
     if (isMeant) go()
   }
   const go = () => { if (isRested()) onSeen() }
+  function show(what: 'receipt' | 'labels', doing: string) {
+    if (!isRested()) return
+    if (!isRefused) setDuring(doing)
+    setShown(what)
+  }
+  const back = { focusAfter: () => next.current, onClose: () => { if (!isRefused) setDuring(undefined); setShown(undefined) }, children: isRefused && <NotInBill during={during} /> }
   return (
     <Dialog open onOpenChange={(_, { reason }) => { if (reason !== 'outside-press') go() }}>
       <DialogContent aria-describedby={described} finalFocus={focusAfter} onKeyDown={onKeyDown}>
@@ -270,12 +278,14 @@ export function SoldDialog({ sold: { bill, how, isMore, isLess }, isRefused, sta
           {(how === 'otherwise' || how === 'left' || isMore || isLess) && <ul aria-label="ของในบิลนี้" className="list-disc pl-5 wrap-anywhere">{lines.map((l, i) => <li key={i}>{l.name} {l.qty.toLocaleString('en-US')} {l.unitName}</li>)}</ul>}
         </div>
         <DialogFooter>
-          <Button data-receipt variant="outline" size="lg" onClick={() => { if (!isRested()) return; if (!isRefused) setDuring('ดูใบเสร็จ'); setReceipt(true) }}>ใบเสร็จ</Button>
+          {set && drugsIn(bill, set).length > 0 && <Button data-opens variant="outline" size="lg" onClick={() => show('labels', 'ดูฉลากยา')}>ฉลากยา</Button>}
+          <Button data-opens variant="outline" size="lg" onClick={() => show('receipt', 'ดูใบเสร็จ')}>ใบเสร็จ</Button>
           <Button ref={next} variant="action" onClick={go}>{how === 'otherwise' ? 'กลับไปที่ตะกร้า' : 'เริ่มบิลใหม่'}</Button>
         </DialogFooter>
       </DialogContent>
       {/* Not in the one above, or its Enter would begin the next bill. */}
-      {isReceipt && <ReceiptDialog of={bill.id} staffName={staffName} focusAfter={() => next.current} onClose={() => { if (!isRefused) setDuring(undefined); setReceipt(false) }}>{isRefused && <NotInBill during={during} />}</ReceiptDialog>}
+      {shown === 'receipt' && <ReceiptDialog of={bill.id} staffName={staffName} {...back} />}
+      {shown === 'labels' && set && <LabelDialog bill={bill} set={set} taker={taker} {...back} />}
     </Dialog>
   )
 }

@@ -16,13 +16,13 @@ import type { Sale } from './use-sale'
 /** What was typed and does not count yet. It goes with the dialog: nothing else has it. */
 type Typed = Partial<Record<'receiver' | 'buyer' | 'years' | 'months' | 'inr' | ListTopic, string>>
 /** Up to this many years somebody is asked for the months too. Not from any rule: a pharmacist has to look at it. */
-const mostWithMonths = 5
+export const mostWithMonths = 5
 const choices: [string, string][] = [['none', 'ไม่มี'], ['yes', 'มี'], ['unknown', 'ไม่ทราบ'], ['not_asked', 'ยังไม่ได้ถาม']]
 const what = 'คำตอบซักประวัติ'
 const anew = 'เริ่มถามคนใหม่'
 
 /** undefined: it cannot be an age. null: nothing is typed. */
-function ageOf(typedYears: string, typedMonths: string) {
+export function ageOf(typedYears: string, typedMonths: string) {
   const years = countOf(typedYears)
   const months = (years ?? Infinity) > mostWithMonths ? null : countOf(typedMonths)
   if (years === null) return null

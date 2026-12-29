@@ -18,8 +18,8 @@ export interface OpenBill { cart: Cart; names: ReadonlyMap<number, string> }
 export type Paid = 'sold' | 'back'
 /** A bill that is kept, for whoever is there to see. again: it was kept before, and is not sold twice. otherwise: it was kept before with other goods,
  *  and what is in the cart is not sold. left: a page that was closed kept it, and nobody saw it. isMore: something else came into the cart while nobody knew that it was sold.
- *  isLess: something of the bill went out of the cart then. */
-export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' | 'left'; isMore: boolean; isLess: boolean }
+ *  isLess: something of the bill went out of the cart then. taker: who takes the drug, for the labels (test/scenarios/LBL-01.md, S13). As the answers it is in memory alone, and it goes as soon as this was seen. Missing: nobody said. */
+export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' | 'left'; isMore: boolean; isLess: boolean; taker?: { name: string | null; age: { years: number; months: number | null } | null } }
 
 /** Why a payment sold nothing, or that nobody knows, in words for whoever comes after the page to pay on went away. */
 export interface Unsaid { kind: 'block' | 'warn' | 'unknown'; title: string; text: string }
@@ -334,7 +334,9 @@ export function openBills() {
       // The page that is gone took other money than whoever began to take it again since, and it is that which counts.
       const how = as === 'sold' && !isHere && [...attempts].some(({ id, isOld }) => id === bill.id && isOld) ? 'again' : as
       if (taken?.id === bill.id && how !== 'otherwise') taken = null
-      const here = its?.cart.id === bill.id ? its.cart.lines.map((l) => ({ product: l.productId, unit: l.unitId, qty: l.quantity })) : []
+      const cart = its?.cart.id === bill.id ? its.cart : undefined
+      const age = cart?.answers.age.is === 'yes' ? { years: cart.answers.age.years, months: cart.answers.age.months } : null
+      const here = cart?.lines.map((l) => ({ product: l.productId, unit: l.unitId, qty: l.quantity })) ?? []
       // Of the bill itself it is known now. Any other one that is sold here is for the next customer.
       doubts = how === 'otherwise' || how === 'left' || doubts.some(({ id }) => id === bill.id) ? doubts.filter(({ id }) => id !== bill.id) : []
       const { lines } = bill.content
@@ -343,7 +345,7 @@ export function openBills() {
       const hasMore = (these: readonly Goods[], those: readonly Goods[]) => how !== 'otherwise' && these.some((l) => count(these, l) > count(those, l))
       // A cart with nothing in it is not here. Somebody took all of it out only when they had the bill back before.
       const isCompared = here.length > 0 || (unsure.has(bill.id) && !forgotten.has(bill.id))
-      last = { bill, how, isMore: hasMore(here, lines), isLess: isCompared && hasMore(lines, here) }
+      last = { bill, how, isMore: hasMore(here, lines), isLess: isCompared && hasMore(lines, here), ...(cart && how !== 'otherwise' && (cart.receiver || age) && { taker: { name: cart.receiver, age } }) }
       tell()
     },
     /** A payment of it that nobody knew the end of did sell it. The page to sell on is still there. */
