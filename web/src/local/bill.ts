@@ -135,7 +135,7 @@ export function isBill(x: unknown): x is KeptBill {
 }
 
 /** The number that was given last in a series, such as A2. period: the Buddhist year and the month, or '' when no bill has one yet. n begins
- *  anew with each, seq never does. Unlocking and locking without the server take a seq too, and no n. */
+ *  anew with each, seq never does. Unlocking and locking take a seq too, and no n. */
 export interface LastNumber { series: string; seq: number; period: string; n: number }
 /** A clock that went back does not bring back a month: its numbers would come twice, or before the last one. */
 export function nextNumber({ series, seq, period, n }: LastNumber, at: number): LastNumber {

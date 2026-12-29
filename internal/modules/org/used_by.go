@@ -112,7 +112,7 @@ func (u Use) judge(last *Screen, unlocks []orgdb.UnlocksAroundRow) (is UsedBy) {
 			continue
 		}
 		if isOver && u.At.Sub(one.LockedAt.Time) > longestGoing {
-			isOld = true
+			isOld, isEnded = true, isEnded || isTold // that the device numbered it does not make it hold for longer
 			continue
 		}
 		if one.StaffID == u.Staff {

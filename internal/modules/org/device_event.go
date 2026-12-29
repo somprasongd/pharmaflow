@@ -85,7 +85,7 @@ func (e deviceEvent) sealedFor(device int64) SealedFor {
 	return f
 }
 
-// takeEvents keeps what a device did with its screen without a server, and what people approved on it, and says for each what became of it. Each has its own transaction,
+// takeEvents keeps what a device did with its screen, and what people approved on it, and says for each what became of it. Each has its own transaction,
 // so one that fails takes nothing from the others. Of at only the shop and the device count: nobody has to stand there.
 func (s *Service) takeEvents(ctx context.Context, at Session, texts []string) ([]orgapi.DeviceEventResult, error) {
 	all := []orgapi.DeviceEventResult{}

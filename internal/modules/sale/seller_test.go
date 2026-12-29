@@ -198,7 +198,11 @@ func TestTheOrderSaysWhoSold(t *testing.T) {
 		{"BIL-01/S192 and before them without the server", "off3/right 1:in1 1:b3 1:b1 1:off3/right 1:b1 1:b3", "not_unlocked - not_unlocked -"},
 		{"BIL-01/S193 the same person again", "in1 1:in1 1:b1 1:shut 1:in1 1:b1", "- -"},
 		{"BIL-01/S193 one after another", "in1 1:b1 1:in3 1:b3 1:shut 1:in1 1:b1 1:in3 1:b3", "- - - -"},
-		{"BIL-01/S193 the server locked by itself", "in1 idle b1 1500:b1 in1 changed b1", "- - -"},
+		{"BIL-01/S193 the server locked by itself", "in1 idle b1 in1 changed b1", "- -"},
+		{"BIL-01/S186 a day after that", "in1 b1 idle 1440:b1 1:b1 b3 1500:b1 in1 b1", "- - unproven unproven unproven -"},
+		{"BIL-01/S186 for whoever had it", "in1 idle 1440:b3 1:b3", "not_unlocked unproven"},
+		{"BIL-01/S186 but not after a PIN that was right", "in1 idle off1/right 3000:b1 b3", "- not_unlocked"},
+		{"BIL-01/S186 nor while the server did not lock", "in1 3000:b1 idle", "-"},
 		{"BIL-01/S193 a slow clock", "on1 -4:opened1 1:b1 5:on3 -4:opened3 1:b3 1:b1", "- - not_unlocked"},
 		{"BIL-01/S193 a fast one", "on1 4:opened1 1:b1 -3:on3 4:opened3 1:b3 1:b1", "- - not_unlocked"},
 		{"BIL-01/S194 a lock did not come", "in1 1:locked 0:gap 1:b1", "unproven"},
@@ -235,6 +239,8 @@ func TestTheOrderSaysWhoSold(t *testing.T) {
 	equal(t, "BIL-01/S194 the next one after it came", d.does(t, "1:b1"), "not_unlocked")
 	d.begin(t)
 	equal(t, "BIL-01/S195 nobody is a party", d.does(t, "in1 1:opened3/unknown 1:b3")+" "+parties(), "unproven {3} f")
+	d.begin(t)
+	equal(t, "BIL-01/S186 nor a day after the server locked", d.does(t, "in1 idle 1500:b3")+" "+parties(), "unproven {3} f")
 }
 
 func TestWhatCannotBeCompared(t *testing.T) {
