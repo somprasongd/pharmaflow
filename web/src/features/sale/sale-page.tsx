@@ -22,6 +22,7 @@ import { countsOf, coverageIn, itemsOf, withoutCoverage, type Item, type Names }
 import { GatePanel } from './gate-panel'
 import { HistoryDialog, HistoryRow } from './history-dialog'
 import { KeysDialog } from './keys-dialog'
+import { NewProductDialog, type ToCreate } from './new-product-dialog'
 import { ParkedDialog } from './parked-dialog'
 import { takenWords } from './pay-words'
 import { SaleCart } from './sale-cart'
@@ -202,12 +203,15 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     void parkNow.current(sale.nextId)
   }
   /** The bill that somebody is asked for. since: as for listing. With another bill on the screen, or once it is paid, the dialog is over. */
-  const [asking, setAsking] = useState<{ bill: string; since: number; isOfTaker?: boolean; labels?: number | 'all' }>()
+  const [asking, setAsking] = useState<{ bill: string; since: number; isOfTaker?: boolean; labels?: number | 'all'; create?: ToCreate & { trouble?: number } }>()
   if (asking && (asking.bill !== cart.id || payment)) setAsking(undefined)
   const askHistory = (isOfTaker = false) => setAsking({ bill: cart.id, since: sale.nextId, isOfTaker })
   /** What has a label: of the line with that key, or all of them. */
   const drugs = useMemo(() => (labelSet ? drugKeysOf(cart, labelSet) : undefined), [cart, labelSet])
   const openLabels = (labels: number | 'all', since = sale.nextId) => { if (!isCovered()) setAsking({ bill: cart.id, since, labels }) }
+  /** Whoever cannot change the bill adds no product to it either. */
+  const mayCreate = !!props.onNewProduct && !payment && result.isSeller
+  const openNew = (create: ToCreate & { trouble?: number }) => { if (mayCreate && !isCovered()) setAsking({ bill: cart.id, since: sale.nextId, create }) }
   const over = asking?.since ?? listing
   const scannedOver = over === undefined ? undefined : troubles.find(({ id }) => id >= over)
   const scannedNotice = scannedOver && <Notice kind={scannedOver.kind} title={scannedOver.title}>{scannedOver.text}</Notice>
@@ -303,6 +307,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       <section aria-label="ใส่สินค้า" className="flex min-h-0 min-w-0 flex-col gap-3 p-3 max-sm:gap-2 max-sm:p-2 md:p-4">
         <SaleSearch
           {...sale} input={search} shortcut={keys.search} beside={<>{!cart.lines.length && besideEmpty}{!!drugs?.size && <Button size="sm" variant="outline" shortcut={keys.labels} onClick={() => openLabels('all')}>ฉลากยา</Button>}{parking}</>} onMove={move} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
+          onNew={mayCreate ? (name, quantity) => openNew({ name, code: '', quantity }) : undefined}
           onPick={({ product }, quantity) => {
             goBack()
             // Without a unit the cart refuses it, and says so.
@@ -313,7 +318,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {coverage && <CoverageLine coverage={coverage} isPaying={!!payment} onOpen={() => setChecking('coverage')} />}
         {/* Under the bill, so that no button of a line moves when something is told or is over (POS-02/S140). */}
         <p role="status" className="min-h-6 shrink-0 font-semibold wrap-anywhere">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
-        {troubles.length + doubts.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}
+        {troubles.length + doubts.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} onNew={mayCreate ? (its) => openNew({ name: '', ...its, trouble: trouble.id }) : undefined} />)}
           {doubts.map((doubt) => <TroubleNotice key={doubt.id} trouble={doubtWords(doubt)} onClose={() => { keepFocus(); bills.seeDoubt(doubt.id) }} />)}</div>}
       </section>
       <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-sm:px-2 max-sm:pt-2 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
@@ -348,7 +353,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         </ParkedDialog>
       )}
       {asking?.labels && labelSet && <CartLabels sale={sale} set={labelSet} bills={bills} only={asking.labels === 'all' ? undefined : asking.labels} now={() => props.clock.now().at} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CartLabels>}
-      {asking && !asking.labels && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
+      {asking?.create && props.onNewProduct && <NewProductDialog sale={sale} start={asking.create} drugs={set.drugs} now={() => props.clock.now().at} save={props.onNewProduct} focusAfter={() => search.current} onClose={(isAdded) => { if (isAdded && asking.create?.trouble !== undefined) sale.close(asking.create.trouble); setAsking(undefined) }}>{scannedNotice}</NewProductDialog>}
+      {asking && !asking.labels && !asking.create && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
@@ -388,10 +394,10 @@ function FoundLine({ result, hasDrugs, isPaying, shortcut, onOpen, ...names }: N
 }
 
 type Place = NonNullable<Trouble['choices']>['places'][number]
-function TroubleNotice({ trouble: { kind, title, text, choices }, onClose, onPick }: { trouble: Omit<Trouble, 'id'>; onClose: () => void; onPick?: (code: string, place: Place, quantity: number) => void }) {
+function TroubleNotice({ trouble: { kind, title, text, choices, missing }, onClose, onPick, onNew }: { trouble: Omit<Trouble, 'id'>; onClose: () => void; onNew?: ((its: NonNullable<Trouble['missing']>) => void) | undefined; onPick?: (code: string, place: Place, quantity: number) => void }) {
   return (
     <div className="flex shrink-0 items-start gap-1">
-      <div className="min-w-0 flex-1"><Notice kind={kind} title={title} actions={choices && (
+      <div className="min-w-0 flex-1"><Notice kind={kind} title={title} actions={missing && onNew ? <Button variant="outline" onClick={() => onNew(missing)}>เพิ่มเป็นสินค้าใหม่</Button> : choices && (
         <ul className="flex flex-col items-start gap-2">
           {choices.places.map((place) => {
             const words = `${nameInSale(place.product)} · ${place.unit.name} · ${formOf(place.product)}`
