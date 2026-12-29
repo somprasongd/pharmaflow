@@ -414,6 +414,8 @@ test('PAY-03/S54 after the server was restored all go once more, but not before 
 
 /** What the dialog gets, for whoever may see how much there should be, or not. */
 const viewOf = async (page: ReturnType<typeof tab>, sees = true) => { const its = await page.shifts.view(sees); if ('is' in its) throw new Error(its.error); return its }
+/** All that it says, without the key of the shift: that is random, and may have the digits of any sum in it. */
+const saidIn = (its: unknown, shiftId: string) => JSON.stringify(its).replaceAll(shiftId, '')
 test('PAY-03/S62 PAY-03/S65 PAY-03/S71 who may not see how much there should be gets nothing that says it, and who may hears why nobody knows', async () => {
   const page = await ready()
   await page.sell(1)
@@ -425,7 +427,7 @@ test('PAY-03/S62 PAY-03/S65 PAY-03/S71 who may not see how much there should be 
   expect(await viewOf(page)).toMatchObject({ seen: { shift: { floatSatang: 50_000 } }, isCounted: true, expectedSatang: -8_800, moved: [{ kind: 'cash_out', amountSatang: 60_000, reason: 'ฝากธนาคารสมมติ', staffId: 3 }] })
   // With what they counted, a float that comes of it says how much there should be.
   const hidden = await viewOf(page, false)
-  expect([JSON.stringify(hidden).includes('expected'), JSON.stringify(hidden).includes('50000'), hidden.isCounted, hidden.seen]).toMatchObject([false, false, true, { shift: { floatSatang: null } }])
+  expect([saidIn(hidden, shiftId).includes('expected'), saidIn(hidden, shiftId).includes('50000'), hidden.isCounted, hidden.seen]).toMatchObject([false, false, true, { shift: { floatSatang: null } }])
   expect([await count(12, 0, false), await count(13, 0, true)]).toEqual([{ is: 'added', shiftId }, { is: 'added', shiftId, expectedSatang: -8_800 }])
   await page.db.table('shifts').update(uuid(11), { amountSatang: 'x' })
   expect(await viewOf(page)).toMatchObject({ seen: { is: 'open' }, moved: [], isShort: true, expectedSatang: null, because: 'gap' })
@@ -496,7 +498,7 @@ test('PAY-03/S80 PAY-03/S82 PAY-03/S84 a shift is closed only with the sums that
   const right = { kind: 'close' as const, amountSatang: 51_200, reason: null, removedSatang: null, shownExpectedSatang: 51_200, shownCashSatang: 1200 }
   const close = (its: Partial<typeof right> | object = {}, more = {}) => page.shifts.add({ till: here, id: uuid(20), shiftId, staffId: 3, at: noon, seesExpected: true, mark: before.mark, what: { ...right, ...its }, ...more })
   const hidden = await viewOf(page, false)
-  expect([hidden.mark, JSON.stringify(hidden).includes('1200'), 'netSatang' in hidden]).toEqual([before.mark, false, false])
+  expect([hidden.mark, saidIn(hidden, shiftId).includes('1200'), 'netSatang' in hidden]).toEqual([before.mark, false, false])
   for (const its of [{ amountSatang: 51_100 }, { amountSatang: 51_100, reason: ' ' }, { removedSatang: 51_201 }, { removedSatang: -1 }, { removedSatang: 0.5 }]) expect(await close(its)).toEqual(refused('wrong'))
   expect([await close({ shownExpectedSatang: 51_100 }), await close({ shownCashSatang: null })]).toEqual([refused('changed'), refused('changed')])
   // Also when what came is no cash.
