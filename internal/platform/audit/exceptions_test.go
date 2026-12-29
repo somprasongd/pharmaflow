@@ -308,6 +308,10 @@ var shown = map[string]string{
 	"stock.lot_change.old_lot_no":   "the number on a pack, not about a person",
 	"stock.lot_change.old_mfg_date": "the date on a pack",
 	"stock.lot_change.old_exp_date": "the date on a pack",
+	"stock.lot_move.lot_id":         "a number",
+	"stock.lot_move.from_status":    "one of three parts of a lot",
+	"stock.lot_move.to_status":      "one of three parts of a lot",
+	"stock.lot_move.qty":            "a number",
 	"stock.lot.unit_cost":           "what the shop paid for one. The page of the trace does not show it (notInTrace of the package org)",
 }
 
@@ -390,6 +394,8 @@ var hidden = map[string]string{
 	"purchase.goods_receipt_line.is_cost_unusual": "it says something about the cost before, which not everybody may see (BUY-02/S13). It changes once, and the row keeps it",
 	"purchase.goods_receipt_line.cost_net":        "a cost, which not everybody may see (BUY-01/S15). It changes once, and the row keeps it",
 
+	"stock.lot_move.reason":                        "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
+	"stock.lot_move.event_id":                      "a number that the screen made up. The server may not change it, and the row keeps it",
 	"stock.lot_change.reason":                      "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 	"purchase.goods_receipt.replaces_id":           "a number. The server says it once, when it begins the draft, and may not change it",
 	"purchase.goods_receipt.is_rate_filled":        "yes or no. It changes once, and the row keeps it",
