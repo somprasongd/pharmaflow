@@ -2442,7 +2442,7 @@ paths:
       operationId: writeOwnLabel
       x-permission: edit-products
       summary: Write a label for a product, or a new revision of one, for every shop of the legal entity
-      description: "Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel"
+      description: "Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel"
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -2461,7 +2461,7 @@ paths:
       operationId: decideOwnLabel
       x-permission: classify-drugs
       summary: Accept or refuse the last draft of a label of the shop, or end the label for good
-      description: "409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 changed: somebody was first, or nothing waits"
+      description: "It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits"
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -5466,7 +5466,7 @@ components:
         noneBecause:
           oneOf: [{ $ref: "#/components/schemas/NoLabel" }, { type: "null" }]
           description: "Why labels is empty. Null: it is not"
-        drugKey: { type: string, description: "Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again" }
+        drugKey: { type: string, description: "Another one whenever the ingredients, the form, the route or a strength became another, or a name or the registration number when not every ingredient and strength is known, and never an old one again" }
         chosen: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What a pharmacist chose for the legal entity and may be used." }
         toChooseAgain: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What was chosen and is not used, because the product or the label is another one now" }
         own: { type: array, items: { $ref: "#/components/schemas/OwnLabel" }, description: "Everything that the shop wrote and nobody ended, with the drafts. Of each only the last accepted revision is used, and it is in labels too as long as it is for the product as it is now" }
@@ -5479,12 +5479,13 @@ components:
         revisions: { type: array, items: { $ref: "#/components/schemas/OwnRevision" }, description: "The last one first. One with another drugKey than ProductLabels has was written for the product as it was before" }
     OwnRevision:
       type: object
-      required: [number, drugKey, text, isAccepted, reason, writtenAt, decidedAt]
+      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, decidedAt]
       properties:
         number: { type: integer, format: int32 }
         drugKey: { type: string }
         text: { $ref: "#/components/schemas/OwnText" }
         isAccepted: { type: [boolean, "null"], description: "Null: no pharmacist decided. Only the last revision still waits for one" }
+        isWithdrawn: { type: boolean, description: "The central data withdrew a phrase in it, so it is not used, also when it was accepted" }
         reason: { type: [string, "null"], description: Why it was refused }
         writtenAt: { type: string, format: date-time }
         decidedAt: { type: [string, "null"], format: date-time }

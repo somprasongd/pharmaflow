@@ -358,7 +358,10 @@ type OwnRevision struct {
 
 	// IsAccepted Null: no pharmacist decided. Only the last revision still waits for one
 	IsAccepted *bool `json:"isAccepted"`
-	Number     int32 `json:"number"`
+
+	// IsWithdrawn The central data withdrew a phrase in it, so it is not used, also when it was accepted
+	IsWithdrawn bool  `json:"isWithdrawn"`
+	Number      int32 `json:"number"`
 
 	// Reason Why it was refused
 	Reason    *string   `json:"reason"`
@@ -403,7 +406,7 @@ type ProductLabels struct {
 	// Chosen What a pharmacist chose for the legal entity and may be used.
 	Chosen []ChosenLabel `json:"chosen"`
 
-	// DrugKey Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again
+	// DrugKey Another one whenever the ingredients, the form, the route or a strength became another, or a name or the registration number when not every ingredient and strength is known, and never an old one again
 	DrugKey string `json:"drugKey"`
 
 	// Labels For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted

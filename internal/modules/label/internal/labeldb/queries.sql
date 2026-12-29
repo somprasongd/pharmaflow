@@ -23,8 +23,9 @@ where l.product_id = sqlc.arg(product) and l.audience = sqlc.arg(audience) and l
 
 -- name: ListMarks :many
 -- For each product that has a label that was chosen, or that the shop wrote and a pharmacist accepted, a text that is another one whenever one of those is, or the drug. A draft changes nothing.
+-- v2: how choicesFor makes the key of the drug. With another one there may be more to choose again, so every device asks once more.
 select x.product_id, left(md5(string_agg(x.said, ' ' order by x.said)), 12)::text as mark from (
-  select l.product_id, 'chosen ' || l.id || ' ' || l.version as said, true as is_label from label.product_label l where num_nonnulls(l.code, l.own_label_id) = 1
+  select l.product_id, 'chosen v2 ' || l.id || ' ' || l.version as said, true as is_label from label.product_label l where num_nonnulls(l.code, l.own_label_id) = 1
   union all select w.product_id, 'own ' || max(r.id), true from label.own_label w join label.own_revision r on r.own_label_id = w.id and r.is_accepted where w.ended_at is null group by w.id
   union all select d.product_id, 'drug ' || max(d.id), false from label.drug_change d group by d.product_id) x
 group by x.product_id having bool_or(x.is_label) order by x.product_id;
@@ -34,13 +35,13 @@ group by x.product_id having bool_or(x.is_label) order by x.product_id;
 select pg_advisory_xact_lock(hashtextextended('label.own ' || sqlc.arg(product)::bigint, 0));
 
 -- name: ListOwn :many
--- Every revision of what the shop wrote for each of these products, the last one first. Not of a label that nobody wants any more.
+-- Every revision of what the shop wrote for each of these products, the last one first. Of those in use, or only of those that nobody wants any more.
 select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at
-from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.ended_at is null and w.product_id = any (sqlc.arg(products)::bigint[]) order by w.product_id, w.id, r.number desc;
+from label.own_label w join label.own_revision r on r.own_label_id = w.id where (w.ended_at is not null) = sqlc.arg(is_ended)::boolean and w.product_id = any (sqlc.arg(products)::bigint[]) order by w.product_id, w.id, r.number desc;
 
 -- name: ListOwnLines :many
 select n.revision_id, n.field, coalesce(n.phrase_revision_id, 0)::bigint as phrase, n.numbers, n.text_th from label.own_label w join label.own_revision r on r.own_label_id = w.id join label.own_line n on n.revision_id = r.id
-where w.ended_at is null and w.product_id = any (sqlc.arg(products)::bigint[]) order by n.revision_id, n.position;
+where (w.ended_at is not null) = sqlc.arg(is_ended)::boolean and w.product_id = any (sqlc.arg(products)::bigint[]) order by n.revision_id, n.position;
 
 -- name: ListWaiting :many
 -- The products with a last revision that waits for a pharmacist.

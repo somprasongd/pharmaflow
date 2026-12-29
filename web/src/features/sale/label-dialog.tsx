@@ -54,7 +54,7 @@ async function signersOf(opened: Store, set: SaleSet, soldAt: number) {
 function whyNone(here: LabelsHere, { exact, unsure, isLeftOut }: ReturnType<typeof choicesOf>, isNoAge: boolean): [title: string, text: string] {
   if (here.is === 'unknown') return [unknownWords[here.because], own]
   if (isNoAge && (isLeftOut || exact.length || unsure.length)) return ['อ่านอายุไม่ได้ จึงยังไม่ใช้ฉบับใด', 'แก้หรือล้างช่องอายุก่อน']
-  if (here.isToChooseAgain && (exact.length || unsure.length)) return ['ต้องเลือกฉลากของยานี้ใหม่', 'ข้อมูลยาหรือฉลากที่ร้านใช้เปลี่ยนไป ระหว่างนี้เลือกฉบับที่ตรงกับคนใช้ยาและอาการเอง']
+  if (here.isToChooseAgain) return ['ต้องเลือกฉลากของยานี้ใหม่', `ข้อมูลยาหรือฉลากที่ร้านใช้เปลี่ยนไป ระหว่างนี้${exact.length || unsure.length ? 'เลือกฉบับที่ตรงกับคนใช้ยาและอาการเอง' : own}`]
   if (here.chosen === null && (exact.length || unsure.length)) return ['เครื่องนี้ยังไม่รู้ว่าร้านเลือกฉลากใดให้ยานี้', 'ร้านเพิ่งเปลี่ยนฉลากที่เลือก ระหว่างนี้เลือกฉบับที่ตรงกับคนใช้ยาและอาการเอง']
   if (exact.length) return [`มี ${exact.length} ฉบับ โปรแกรมไม่เลือกให้`, 'เลือกฉบับที่ตรงกับคนใช้ยาและอาการ']
   if (unsure.length) return ['ตรงตัวยา แต่ยังยืนยันความแรงไม่ได้', 'อ่านชื่อฉลากเทียบกับกล่องแล้วเลือกเอง']

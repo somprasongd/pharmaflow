@@ -31,6 +31,7 @@ var (
 	errDrugChanged   = problem.New(problem.Conflict, "drug_changed", "ข้อมูลของสินค้าที่ใช้เลือกฉลากเปลี่ยนไปแล้ว โหลดใหม่ แล้วเลือกหรือบันทึกฉลากอีกครั้ง")
 	errChanged       = problem.New(problem.Conflict, "changed", "มีคนเลือก แก้ หรือเลิกใช้ฉลากนี้ไปก่อน โหลดใหม่แล้วทำอีกครั้ง")
 	errPhraseChanged = problem.New(problem.Conflict, "phrase_changed", "ข้อความกลางในร่างนี้เปลี่ยนไปหรือถูกถอนแล้ว จึงรับไม่ได้ แก้ร่างด้วยข้อความใหม่ก่อน")
+	errEnded         = problem.New(problem.Conflict, "changed", "ฉลากที่มีชื่อและข้อความนี้ถูกเลิกใช้ไปแล้ว โหลดใหม่ ถ้าจะใช้อีกให้ตั้งชื่อฉลากใหม่")
 	errLabelChanged  = problem.New(problem.Conflict, "label_changed", "ฉลากนี้มีฉบับใหม่กว่าที่เห็น เปิดดูฉลากใหม่แล้วเลือกอีกครั้ง")
 )
 
@@ -46,7 +47,6 @@ type choices struct {
 	aims map[string]drugref.LabelAim
 	made map[int64][]labeldb.ListChoicesRow
 	own  map[int64][]labelapi.OwnLabel
-	gone map[revisionOf]bool // it has a phrase that the central data withdrew
 }
 
 func choicesFor(ctx context.Context, r db.Reader, goods ...catalog.ToLabel) (choices, error) {
@@ -63,7 +63,11 @@ func choicesFor(ctx context.Context, r db.Reader, goods ...catalog.ToLabel) (cho
 		last[c.ProductID] = c.Last
 	}
 	for _, its := range goods {
-		plain, err := json.Marshal([]any{its.Form, its.Route, its.IsKit, its.HasNone, its.Ingredients})
+		what := []any{its.Form, its.Route, its.IsKit, its.HasNone, its.Ingredients}
+		if its.Said != nil {
+			what = append(what, its.Said)
+		}
+		plain, err := json.Marshal(what)
 		if err != nil {
 			return all, err
 		}
@@ -80,7 +84,7 @@ func choicesFor(ctx context.Context, r db.Reader, goods ...catalog.ToLabel) (cho
 	}
 	if all.aims, err = drugref.New().LabelAims(ctx, r, codes...); err != nil {
 		return all, err
-	} else if all.own, all.gone, err = ownFor(ctx, r, ids); err != nil {
+	} else if all.own, err = ownFor(ctx, r, false, ids...); err != nil {
 		return all, err
 	}
 	for id := range all.own {

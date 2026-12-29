@@ -76,6 +76,17 @@ test.each(['document', 'prescriber', 'registered_label'] as const)('LBL-03/S11 n
   expect(part()!.textContent).not.toContain('ประกาศที่ให้มีคำเตือน')
 })
 
+test('LBL-03/S37 the labels of the shop are counted apart, and one without a dose does not send anybody to a text that is not there', async () => {
+  const ofShop = (n: number) => other({ code: `OWN-${n}`, name: `ฉลากร้านสมมติ ${n}`, isChecked: true, hasDose: false, sources: [] })
+  answer!.labels = [ofShop(1), ofShop(2), label]
+  await look()
+  await says('ฉลากของร้าน 2 ฉบับ · ตรงตัวยา รูปแบบ ทางที่ใช้ และความแรง 1 ฉบับ โปรแกรมไม่เลือกให้')
+  for (const each of cards().slice(0, 2)) {
+    expect(each.textContent).toContain('คนจ่ายต้องใส่เองร้านเขียนฉลากนี้ไว้โดยไม่มีบรรทัดขนาด')
+    expect(each.textContent).not.toContain('อ้างอิง')
+  }
+})
+
 test('LBL-03/S12 the ones to choose from are apart, with their whole names, and none is recommended', async () => {
   answer = { labels: [label], toChoose: [other({ name: 'ฉลากสมมติ ข 5 สมมติ' }), other({ code: 'LBL-MADE-UP-3', name: 'ฉลากสมมติ ข 10 สมมติ' })], noneBecause: null, ...nothingChosen }
   await look()

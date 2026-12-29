@@ -367,8 +367,8 @@ func onTheBox(d catalogapi.ProductDetails) catalogapi.ProductDetails {
 // labelled is what decides which label is for a product.
 func labelled(d catalogapi.ProductDetails) catalogapi.ProductDetails {
 	its := catalogapi.ProductDetails{StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit, IngredientsKnown: d.IngredientsKnown, Ingredients: d.Ingredients}
-	if slices.ContainsFunc(d.Ingredients, func(i catalogapi.ProductIngredient) bool { return i.Strength == nil }) { // often only a name says it
-		its.TradeName, its.NameTh, its.GenericName = d.TradeName, d.NameTh, d.GenericName
+	if d.IngredientsKnown != catalogapi.IngredientsComplete || slices.ContainsFunc(d.Ingredients, func(i catalogapi.ProductIngredient) bool { return i.Strength == nil }) { // often only a name says it, as in ToLabel.Said
+		its.TradeName, its.NameTh, its.GenericName, its.RegistrationNo = d.TradeName, d.NameTh, d.GenericName, d.RegistrationNo
 	}
 	return its
 }

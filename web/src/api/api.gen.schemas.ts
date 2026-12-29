@@ -4658,6 +4658,8 @@ export interface OwnRevision {
      * @nullable
      */
   isAccepted: boolean | null;
+  /** The central data withdrew a phrase in it, so it is not used, also when it was accepted */
+  isWithdrawn: boolean;
   /**
      * Why it was refused
      * @nullable
@@ -4682,7 +4684,7 @@ export interface ProductLabels {
   toChoose: DrugLabel[];
   /** Why labels is empty. Null: it is not */
   noneBecause: NoLabel | null;
-  /** Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again */
+  /** Another one whenever the ingredients, the form, the route or a strength became another, or a name or the registration number when not every ingredient and strength is known, and never an old one again */
   drugKey: string;
   /** What a pharmacist chose for the legal entity and may be used. */
   chosen: ChosenLabel[];

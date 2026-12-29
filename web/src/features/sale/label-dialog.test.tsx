@@ -556,6 +556,25 @@ test.each([['5'], ['30'], ['']])('LBL-01/S43 OFF-01/S390 a label of the shop say
   expect(section(simple!.tradeName)).toContain('ยังไม่ตรวจ')
 })
 
+test('LBL-03/S47 with nothing left to choose from it still says that somebody has to choose again, and not of a drug that never had a label', async () => {
+  const opened = openStore()
+  const { belongTo, labels: store } = saleStore(opened)
+  await belongTo({ shopId: 1, deviceId: 1 })
+  const keepWith = async (mark: string, again: number) => {
+    const products = [10, 20].map((id) => ofProduct(id, [], [], { labelKey: `k${id}.${mark}`, noneBecause: 'ingredients_unknown', isToChooseAgain: id === again }))
+    expect(await store.take(labelSet({ deviceId: 1, texts: [], productsVersion: mark, products }), (await store.asking(setAfter(mark), null)) as AskedLabels)).toEqual({ is: 'saved' })
+  }
+  await keepWith('a', 10)
+  const show = await mount(after('a'))
+  const saysAgain = () => [full!, simple!].map(({ tradeName }) => section(tradeName)!.includes('ต้องเลือกฉลากของยานี้ใหม่'))
+  await shows(() => expect(saysAgain()).toEqual([true, false]))
+  expect(section(full!.tradeName)).toContain('ระหว่างนี้เขียนวิธีใช้เอง')
+  await keepWith('b', 20)
+  opened.db.close()
+  await show(after('b'))
+  await shows(() => expect(saysAgain()).toEqual([false, true]))
+})
+
 test('LBL-01/S34 with somebody off duty since the sale the one who is left is not taken without asking', async () => {
   await keep([adult])
   for (const [left, signer] of [[at - 1, '3'], [at, ''], [at + 1, '']] as const) {

@@ -2,12 +2,17 @@ package label
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/label/internal/labelapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/label/internal/labeldb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -439,5 +444,221 @@ func TestOwnLabelSentAgain(t *testing.T) {
 	}
 	if got := refusal(s.decide(t.Context(), third, 1, labelapi.OwnLabelDecision{Id: 3, Version: 1, Decision: labelapi.Accept})); got != "<nil>" {
 		t.Errorf("LBL-03/S42 with both rights: %s", got)
+	}
+}
+
+func TestChosenOwnLabelForAnotherAge(t *testing.T) {
+	s, d := branched(t)
+	for id, product := range []int64{1, 2} {
+		code := fmt.Sprint(ofShop, id+1)
+		saves := func(from int32) {
+			t.Helper()
+			page := s.page(t, pharm, product)
+			typed := labelapi.OwnLabelWritten{DrugKey: page.DrugKey, Text: ownText("สมมติ")}
+			if typed.Text.MinAgeMonths = &from; len(page.Own) > 0 {
+				typed.Id, typed.Version = &page.Own[0].Id, page.Own[0].Version
+			}
+			if err := s.write(t.Context(), pharm, true, product, typed); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// told is from which age the device has it, what is chosen and what has to be chosen again, there and in the pending work.
+		told := func() string {
+			t.Helper()
+			set, its := s.set(t, till, labelapi.LabelSet{}), (*labelapi.LabelsOfProduct)(nil)
+			for n, p := range *set.Products {
+				if p.Id == product {
+					its = &(*set.Products)[n]
+				}
+			}
+			from := "-"
+			for _, l := range *set.Texts {
+				if l.Code == code && slices.Contains(its.Labels, code) && l.MinAgeMonths != nil {
+					from = fmt.Sprint(*l.MinAgeMonths)
+				}
+			}
+			return fmt.Sprint(from, " ", words(its.Chosen), " ", its.IsToChooseAgain, " ", slices.Contains(again(t, d, pharm), fmt.Sprint(product)))
+		}
+		chosen := " child:" + code + " false false"
+		saves(12)
+		if got := s.pick(t, pharm, product, "child", "", code) + " " + told(); got != "<nil> 12"+chosen {
+			t.Errorf("LBL-03/S38 product %d: %s", product, got)
+		}
+		if saves(24); told() != "24  true true" {
+			t.Errorf("LBL-03/S39 product %d for another age: %s", product, told())
+		}
+		if got := s.pick(t, pharm, product, "child", "", code) + " " + told(); got != "<nil> 24"+chosen {
+			t.Errorf("LBL-03/S39 product %d chosen again: %s", product, got)
+		}
+		own := s.page(t, pharm, product).Own[0]
+		if err := s.decide(t.Context(), pharm, product, labelapi.OwnLabelDecision{Id: own.Id, Version: own.Version, Decision: labelapi.End}); err != nil || told() != "-  true true" {
+			t.Errorf("LBL-03/S39 product %d ended while it is chosen: %v %s", product, err, told())
+		}
+		if got := s.pick(t, pharm, product, "child", "", "") + " " + told(); got != "<nil> -  false false" {
+			t.Errorf("LBL-03/S39 product %d not chosen any more: %s", product, got)
+		}
+	}
+}
+
+func TestPharmacistSendsOldWords(t *testing.T) {
+	s, _ := branched(t)
+	for _, product := range []int64{1, 2} {
+		first := int64(0) // the id of the first label of this product
+		// does writes in the label with this place among those of the product, or a new one for 0.
+		does := func(who db.Actor, place int64, line string) string {
+			t.Helper()
+			page := s.page(t, who, product)
+			typed := labelapi.OwnLabelWritten{DrugKey: page.DrugKey, Text: ownText(line)}
+			for _, l := range page.Own {
+				if l.Id == first+place-1 && place > 0 {
+					typed.Id, typed.Version = &l.Id, l.Version
+				}
+			}
+			got := refusal(s.write(t.Context(), who, who.Staff == pharm.Staff, product, typed))
+			if all := s.page(t, who, product).Own; first == 0 && len(all) > 0 {
+				first = all[0].Id
+			}
+			return got
+		}
+		decides := func(place int64, what labelapi.OwnLabelDecisionDecision) string {
+			t.Helper()
+			for _, l := range s.page(t, pharm, product).Own {
+				if l.Id == first+place-1 {
+					typed := labelapi.OwnLabelDecision{Id: l.Id, Version: l.Version, Decision: what}
+					if what == labelapi.Refuse {
+						typed.Reason = new("เหตุผลสมมติ")
+					}
+					return refusal(s.decide(t.Context(), pharm, product, typed))
+				}
+			}
+			return "not there"
+		}
+		has := func() string {
+			var all []string
+			for _, l := range s.page(t, pharm, product).Own {
+				one := fmt.Sprint(l.Id-first+1, ":")
+				for _, v := range l.Revisions {
+					mark := "?"
+					if v.IsAccepted != nil {
+						mark = map[bool]string{true: "+", false: "-"}[*v.IsAccepted]
+					}
+					one += v.Text.Lines[0].Text + mark
+				}
+				all = append(all, one)
+			}
+			return strings.Join(all, " ")
+		}
+		for _, c := range []struct{ name, got, want string }{
+			{"written", does(pharm, 0, "a1"), "<nil>"},
+			{"the same request again", does(pharm, 0, "a1"), "<nil>"},
+			{"a draft after it", does(owner, 1, "a2"), "<nil>"},
+			{"what is used still", does(pharm, 0, "a1") + " " + has(), "<nil> 1:a2?a1+"},
+			{"replaced", does(pharm, 1, "a3"), "<nil>"},
+			{"what was used", does(pharm, 0, "a1") + " " + has(), "changed 1:a3+a2?a1+"},
+			{"a draft that was replaced", does(pharm, 0, "a2") + " " + has(), "changed 1:a3+a2?a1+"},
+			{"the same of who wrote the draft", does(owner, 0, "a2") + " " + has(), "<nil> 1:a3+a2?a1+"},
+			{"a draft", does(owner, 0, "b1"), "<nil>"},
+			{"refused", decides(2, labelapi.Refuse), "<nil>"},
+			{"what was refused", does(pharm, 0, "b1") + does(owner, 0, "b1") + " " + has(), "changedchanged 1:a3+a2?a1+ 2:b1-"},
+			{"replaced after that", does(pharm, 2, "b2"), "<nil>"},
+			{"what was refused before", does(pharm, 0, "b1") + does(owner, 0, "b1") + " " + has(), "changedchanged 1:a3+a2?a1+ 2:b2+b1-"},
+			{"a draft that waits", does(owner, 0, "c"), "<nil>"},
+			{"the same words in another label", does(owner, 1, "c") + does(owner, 1, "a4"), "<nil><nil>"},
+			{"it accepts the one that waits", does(pharm, 0, "c") + " " + has(), "<nil> 1:a4?c?a3+a2?a1+ 2:b2+b1- 3:c+c?"},
+			{"ended", decides(3, labelapi.End), "<nil>"},
+			{"it does not come back, but for the draft of the other label", does(owner, 0, "c") + " " + has(), "<nil> 1:a4?c?a3+a2?a1+ 2:b2+b1-"},
+			{"ended too", decides(1, labelapi.End) + decides(2, labelapi.End), "<nil><nil>"},
+			{"nothing comes back", does(pharm, 0, "a3") + does(pharm, 0, "b2") + does(owner, 0, "c") + " " + has(), "changedchangedchanged "},
+			{"other words do", does(pharm, 0, "d"), "<nil>"},
+		} {
+			if c.got != c.want {
+				t.Errorf("LBL-03/S45 product %d, %s: %q, want %q", product, c.name, c.got, c.want)
+			}
+		}
+	}
+}
+
+func TestDraftThatCannotBeAccepted(t *testing.T) {
+	s, d := branched(t)
+	exec(t, d, addPhrase, "PHR-1", "ข้อความสมมติ {n}")
+	exec(t, d, newestPhrase)
+	products := []int64{1, 2}
+	for id, product := range products {
+		typed := labelapi.OwnLabelWritten{DrugKey: s.page(t, pharm, product).DrugKey, Text: ownText("สมมติ")}
+		if err := s.write(t.Context(), pharm, true, product, typed); err != nil {
+			t.Fatal(err)
+		}
+		// What no program of today writes: more in one field than can be printed.
+		exec(t, d, `with r as (insert into label.own_revision (legal_entity_id, own_label_id, number, drug_key, name, audience, written_by) values (1, $1, 2, $2, 'สมมติ', 'any', 2) returning id)
+			insert into label.own_line (legal_entity_id, revision_id, position, field, text_th) select 1, r.id, n, 'dose', repeat('ก', 200) from r, generate_series(1, 2) n`, id+1, typed.DrugKey)
+		own := s.page(t, pharm, product).Own[0]
+		if got := refusal(s.decide(t.Context(), pharm, product, labelapi.OwnLabelDecision{Id: own.Id, Version: own.Version, Decision: labelapi.Accept})); got == "phrase_changed" || got == "<nil>" {
+			t.Errorf("LBL-03/S41 product %d: no phrase changed, and it says %s", product, got)
+		}
+		phrase := "PHR-1"
+		typed.Id, typed.Version, typed.Text.Lines = &own.Id, own.Version, []labelapi.OwnLine{{Field: "dose", Text: "ข้อความสมมติ 1", Phrase: &phrase, Numbers: []labelapi.OwnNumber{{Mark: "n", Value: "1"}}}}
+		if err := s.write(t.Context(), pharm, true, product, typed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lost := func() (all string) {
+		for _, product := range products {
+			for _, v := range s.page(t, pharm, product).Own[0].Revisions {
+				all += fmt.Sprint(product, ":", v.Number, " ", v.IsWithdrawn, " ")
+			}
+		}
+		return all
+	}
+	if got := lost(); strings.Contains(got, "true") {
+		t.Errorf("LBL-03/S48 nothing was withdrawn: %s", got)
+	}
+	exec(t, d, "update drugref.content set withdrawn_at = now(), withdrawn_reason = 'สมมติ' where code = 'PHR-1'")
+	if got := lost(); got != "1:3 true 1:2 false 1:1 false 2:3 true 2:2 false 2:1 false " {
+		t.Errorf("LBL-03/S48 withdrawn: %s", got)
+	}
+}
+
+// A program of before made the key of a drug without what only the names say.
+func TestChosenBeforeTheNamesCounted(t *testing.T) {
+	s, d := branched(t)
+	partial := product{kind: "drug", form: "tablet", route: "oral", in: `[["MADE-UP-1", 5, "mg"]]`, isPartial: true}.add(t, d)
+	unsure := product{kind: "drug", form: "tablet", route: "oral", in: `[["MADE-UP-1", null, null]]`}.add(t, d)
+	exec(t, d, "insert into catalog.shop_product (shop_id, product_id) select 1, p from unnest(array[$1::bigint, $2::bigint]) p", partial, unsure)
+	all := []int64{1, 2, partial, unsure}
+	for id, product := range all {
+		if err := s.write(t.Context(), pharm, true, product, labelapi.OwnLabelWritten{DrugKey: s.page(t, pharm, product).DrugKey, Text: ownText("สมมติ")}); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.pick(t, pharm, product, "any", "", fmt.Sprint(ofShop, id+1)); got != "<nil>" {
+			t.Fatal(got)
+		}
+		var its catalog.ToLabel
+		if err := db.New(d.App).Read(t.Context(), pharm, func(ctx context.Context, r db.Reader) (err error) {
+			its, err = s.goods.WhatToLabel(ctx, r, product)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		plain, err := json.Marshal([]any{its.Form, its.Route, its.IsKit, its.HasNone, its.Ingredients})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(plain)
+		before := base64.RawURLEncoding.EncodeToString(sum[:12]) + ".0"
+		exec(t, d, "update label.product_label set drug_key = $2 where product_id = $1", product, before)
+		exec(t, d, "update label.own_revision r set drug_key = $2 from label.own_label w where w.id = r.own_label_id and w.product_id = $1", product, before)
+	}
+	if got, want := fmt.Sprint(again(t, d, pharm)), fmt.Sprint([]int64{partial, unsure}); got != want {
+		t.Errorf("LBL-03/S47 to choose again: %s, want %s", got, want)
+	}
+	for id, product := range all {
+		code, isKnown := fmt.Sprint(ofShop, id+1), product < partial
+		if got := s.page(t, pharm, product); (words(got.Chosen) == "any:"+code) != isKnown || (len(got.ToChooseAgain) == 0) != isKnown {
+			t.Errorf("LBL-03/S47 product %d chosen before: %+v", product, got.Chosen)
+		}
+		old := dbtest.Rows(t, d.Owner, fmt.Sprintf("select left(md5(string_agg(said, ' ' order by said)), 12) from (select 'chosen ' || id || ' ' || version as said from label.product_label where product_id = %d union all select 'own ' || max(r.id) from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.product_id = %d) x", product, product))
+		if key := asks(t, d, pharm, Keys)[product]; strings.HasSuffix(key, "."+strings.Trim(old, "() \n")) || !strings.Contains(key, ".") {
+			t.Errorf("LBL-03/S47 product %d: a device with the labels of before does not ask again: %s", product, key)
+		}
 	}
 }

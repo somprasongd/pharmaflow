@@ -497,7 +497,7 @@ export const getWriteOwnLabelUrl = (id: number,) => {
 }
 
 /**
- * Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel
+ * Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel
  * @summary Write a label for a product, or a new revision of one, for every shop of the legal entity
  */
 export const writeOwnLabel = async (id: number,
@@ -558,7 +558,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type WriteOwnLabelMutationVariables = {id: number;data: OwnLabelWritten}
 
     /**
- * Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel
+ * Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel
  * @summary Write a label for a product, or a new revision of one, for every shop of the legal entity
  */
 export const useWriteOwnLabel = <TError = ProblemResponse,
@@ -599,7 +599,7 @@ export const getDecideOwnLabelUrl = (id: number,) => {
 }
 
 /**
- * 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 changed: somebody was first, or nothing waits
+ * It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits
  * @summary Accept or refuse the last draft of a label of the shop, or end the label for good
  */
 export const decideOwnLabel = async (id: number,
@@ -660,7 +660,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type DecideOwnLabelMutationVariables = {id: number;data: OwnLabelDecision}
 
     /**
- * 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 changed: somebody was first, or nothing waits
+ * It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits
  * @summary Accept or refuse the last draft of a label of the shop, or end the label for good
  */
 export const useDecideOwnLabel = <TError = ProblemResponse,

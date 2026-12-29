@@ -27,6 +27,8 @@ const ownWritten, ownAccepted, ownRefused, ownEnded = "label.own_written", "labe
 // mostPrinted is how many letters the page that prints takes in one field, and likeBarcode is what it does not print (web/src/features/sale).
 const mostPrinted = 300
 
+const wrongPhrase = "ตัวเลขไม่ครบหรือเกิน หรือข้อความกลางเปลี่ยนไปแล้ว เลือกข้อความและใส่ตัวเลขใหม่"
+
 var likeBarcode = regexp.MustCompile(`[0-9]{8}|^[ ()]*([0-9][ ()]*){6,}$`)
 
 // thaiKeys is what the keys 0 to 9 write on a Thai keyboard, where a scanner presses them too.
@@ -59,22 +61,18 @@ func ownOf(code string) *int64 {
 	return &id
 }
 
-// revisionOf is one revision of a label that a shop wrote.
-type revisionOf struct {
-	label  int64
-	number int32
-}
+func isAccepted(v labelapi.OwnRevision) bool { return v.IsAccepted != nil && *v.IsAccepted }
 
-// ownFor is what the legal entity of a transaction wrote for each of these products, with the drafts, and in which revisions a phrase is that was withdrawn since. What may be used is in written.
-func ownFor(ctx context.Context, r db.Reader, products []int64) (of map[int64][]labelapi.OwnLabel, gone map[revisionOf]bool, err error) {
+// ownFor is what the legal entity of a transaction wrote for each of these products, with the drafts, or with isEnded what it wrote and nobody wants any more. What may be used is in written.
+func ownFor(ctx context.Context, r db.Reader, isEnded bool, products ...int64) (map[int64][]labelapi.OwnLabel, error) {
 	q := labeldb.New(r)
-	rows, err := q.ListOwn(ctx, products)
+	rows, err := q.ListOwn(ctx, labeldb.ListOwnParams{IsEnded: isEnded, Products: products})
 	if err != nil || len(rows) == 0 {
-		return nil, nil, err
+		return nil, err
 	}
-	lines, err := q.ListOwnLines(ctx, products)
+	lines, err := q.ListOwnLines(ctx, labeldb.ListOwnLinesParams{IsEnded: isEnded, Products: products})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var asked []int64
 	for _, n := range lines {
@@ -82,13 +80,13 @@ func ownFor(ctx context.Context, r db.Reader, products []int64) (of map[int64][]
 	}
 	_, phrases, err := drugref.New().Phrases(ctx, r, nil, asked)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	said, lost := map[int64][]labelapi.OwnLine{}, map[int64]bool{}
 	for _, n := range lines {
 		var numbers map[string]string
 		if err := json.Unmarshal(n.Numbers, &numbers); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		one := labelapi.OwnLine{Field: labelapi.LabelLineField(n.Field), Numbers: numbersOf(numbers)}
 		if n.TextTh != nil {
@@ -101,33 +99,33 @@ func ownFor(ctx context.Context, r db.Reader, products []int64) (of map[int64][]
 		}
 		said[n.RevisionID] = append(said[n.RevisionID], one)
 	}
-	of, gone = map[int64][]labelapi.OwnLabel{}, map[revisionOf]bool{}
+	of := map[int64][]labelapi.OwnLabel{}
 	for _, v := range rows { // the last revision of each comes first
 		all := of[v.ProductID]
 		if len(all) == 0 || all[len(all)-1].Id != v.LabelID {
 			all = append(all, labelapi.OwnLabel{Id: v.LabelID, Version: v.Version})
 		}
 		l := &all[len(all)-1]
-		l.Revisions = append(l.Revisions, labelapi.OwnRevision{Number: v.Number, DrugKey: v.DrugKey, IsAccepted: v.IsAccepted, Reason: v.Reason, WrittenAt: v.WrittenAt.Time,
+		l.Revisions = append(l.Revisions, labelapi.OwnRevision{Number: v.Number, DrugKey: v.DrugKey, IsAccepted: v.IsAccepted, Reason: v.Reason, WrittenAt: v.WrittenAt.Time, IsWithdrawn: lost[v.ID],
 			Text: labelapi.OwnText{Name: v.Name, Audience: labelapi.LabelAudience(v.Audience), MinAgeMonths: v.MinAgeMonths, MaxAgeMonths: v.MaxAgeMonths, Lines: said[v.ID]}})
 		if v.DecidedAt.Valid {
 			l.Revisions[len(l.Revisions)-1].DecidedAt = &v.DecidedAt.Time
 		}
-		of[v.ProductID], gone[revisionOf{v.LabelID, v.Number}] = all, lost[v.ID]
+		of[v.ProductID] = all
 	}
-	return of, gone, nil
+	return of, nil
 }
 
 // written is the labels of the shop that are used for a product: of each the last revision that a pharmacist accepted. isOld: one is not used any more, as the product is another
 // one now or a phrase in it was withdrawn.
 func (c choices) written(product int64) (used []labelapi.DrugLabel, isOld bool) {
 	for _, l := range c.own[product] {
-		at := slices.IndexFunc(l.Revisions, func(v labelapi.OwnRevision) bool { return v.IsAccepted != nil && *v.IsAccepted })
+		at := slices.IndexFunc(l.Revisions, isAccepted)
 		if at < 0 {
 			continue
 		}
 		v := l.Revisions[at]
-		if v.DrugKey != c.keys[product] || c.gone[revisionOf{l.Id, v.Number}] {
+		if v.DrugKey != c.keys[product] || v.IsWithdrawn {
 			isOld = true
 			continue
 		}
@@ -204,7 +202,7 @@ func (s *Service) checked(ctx context.Context, r db.Reader, typed labelapi.OwnTe
 		if l.Phrase != nil {
 			its := phrases[*l.Phrase]
 			if text, ok := its.With(numbers); !ok || text != l.Text {
-				no(at, "ตัวเลขไม่ครบหรือเกิน หรือข้อความกลางเปลี่ยนไปแล้ว เลือกข้อความและใส่ตัวเลขใหม่")
+				no(at, wrongPhrase)
 			}
 			all[n].Phrase = &its.Revision
 		} else if text, ok := org.Detail(&l.Text, mostPrinted); !ok || text == nil || strings.ContainsAny(l.Text, "{}") || len(l.Numbers) > 0 {
@@ -244,26 +242,34 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 		if typed.DrugKey != drugKey {
 			return errDrugChanged
 		}
-		of, number, version := int64(0), int32(1), typed.Version
+		same := func(v labelapi.OwnRevision) bool { return v.DrugKey == drugKey && reflect.DeepEqual(v.Text, text) }
+		of, number, version, isOld := int64(0), int32(1), typed.Version, false
 		for _, l := range all {
-			if typed.Id != nil && *typed.Id != l.Id {
-				continue
-			}
-			last := l.Revisions[0]
-			at := slices.IndexFunc(l.Revisions, func(v labelapi.OwnRevision) bool { return v.DrugKey == drugKey && reflect.DeepEqual(v.Text, text) })
-			isWaiting, isAccepted := last.IsAccepted == nil, last.IsAccepted != nil && *last.IsAccepted
-			if at == 0 && (isAccepted || isWaiting && !isPharmacist) || at > 0 && typed.Id == nil {
-				return nil // the same once more, also when there is a newer one since
-			} else if at == 0 && typed.Id == nil && !isWaiting {
-				return errChanged // it was refused since
-			} else if at == 0 || typed.Id != nil { // a pharmacist who writes what waits accepts it
+			last, at, used := l.Revisions[0], slices.IndexFunc(l.Revisions, same), slices.IndexFunc(l.Revisions, isAccepted)
+			isWaiting := last.IsAccepted == nil
+			switch {
+			case typed.Id != nil && *typed.Id != l.Id || typed.Id == nil && at < 0: // another label
+			case typed.Id != nil && at == 0 && (isAccepted(last) || isWaiting && !isPharmacist):
+				return nil // the same once more
+			case typed.Id != nil:
 				of, number = l.Id, last.Number+1
-			}
-			if at == 0 && typed.Id == nil {
-				version = l.Version
+			case used >= 0 && same(l.Revisions[used]) || !isPharmacist && l.Revisions[at].IsAccepted == nil:
+				return nil // it is used now, or it was a draft and still is one or was replaced
+			case at == 0 && isWaiting: // a pharmacist who writes what waits accepts it
+				of, number, version = l.Id, last.Number+1, l.Version
+			default:
+				isOld = true // it was refused or replaced since, so nobody would get these words
 			}
 		}
-		if typed.Id != nil && of == 0 {
+		if of == 0 && typed.Id == nil && !isOld {
+			ended, err := ownFor(ctx, tx, true, id)
+			if err != nil {
+				return err
+			} else if slices.ContainsFunc(ended[id], func(l labelapi.OwnLabel) bool { return slices.ContainsFunc(l.Revisions, same) }) {
+				return errEnded // the same request may come again after that
+			}
+		}
+		if of == 0 && (typed.Id != nil || isOld) {
 			return errChanged
 		} else if err := audit.Do(ctx, tx, ownWritten, ""); err != nil {
 			return err
@@ -317,7 +323,7 @@ func (s *Service) decide(ctx context.Context, who db.Actor, id int64, typed labe
 		}
 		if action == ownAccepted {
 			_, _, err := s.checked(ctx, tx, last.Text)
-			if _, isWrong := errors.AsType[*problem.Problem](err); isWrong {
+			if p, isWrong := errors.AsType[*problem.Problem](err); isWrong && slices.ContainsFunc(p.Fields, func(f problem.Field) bool { return f.Message == wrongPhrase }) {
 				return errPhraseChanged
 			} else if err != nil {
 				return err
