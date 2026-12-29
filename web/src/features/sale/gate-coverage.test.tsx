@@ -79,11 +79,11 @@ test('SAF-04/S9 behind the line is each subject and each drug, with why, and wha
   await open(billOf(its, {}, 5), its)
   expect([fold()!.open, fold(), fold()!.textContent.match(/: ตรวจแล้ว/g)]).toEqual([false, folds().at(-1), Array(4).fill(': ตรวจแล้ว')])
 })
+const isFirm = ({ finding }: Item) => finding && (finding.outcome !== 'unknown' || finding.by !== null)
 test('SAF-04/S10 SAF-04/S11 what could not be checked of a drug is told once, and what stops the bill or has to be seen stays in the list', async () => {
   const its = shop()
   const { result } = await open(billOf(its, { ...kidney, breastfeeding: { is: 'not_asked' } }, 5, 6, 7, 8), its)
   const [before, after] = [result, withoutCoverage(result)].map((each) => itemsOf(each, { productName, staffName }))
-  const isFirm = ({ finding }: Item) => finding && (finding.outcome !== 'unknown' || finding.by !== null)
   expect(after!.filter(isFirm)).toEqual(before!.filter(isFirm))
   expect([before!.length - after!.length, after!.some(({ title }) => title.includes('ยาที่ข้อมูลยาให้เลี่ยง'))]).toEqual([4, true])
   for (const words of ['ไม่ทราบตัวยาของสินค้านี้', 'ข้อมูลยาตีกันยังไม่ครบทุกคู่', 'ซักประวัติยังไม่ครบ', 'เอกสารพูดถึงตัวยา']) expect([panel().split(words).length, fold()!.textContent.includes(words)], words).toEqual([2, true])

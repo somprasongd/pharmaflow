@@ -523,10 +523,10 @@ test('POS-05/S15 the buyer is asked for only where gate 9 misses the name, and t
   expect([cart().buyer, buyer(), cart().lines.length]).toEqual([null, undefined, 2])
 })
 
+const line = () => document.querySelector('[aria-label=สรุปการตรวจยา]')
 test('SAF-04/S7 SAF-04/S9 only a bill with a drug has the line under the cart, and its button or the key opens the details', async () => {
   await mount(page())
   await scan(codeOf(1))
-  const line = () => document.querySelector('[aria-label=สรุปการตรวจยา]')
   expect([line(), text().includes('ไม่พบคำเตือนจากข้อมูลที่มี')]).toEqual([null, true])
   await scan(codeOf(10))
   await until(() => !!line())
