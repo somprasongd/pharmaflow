@@ -10,6 +10,7 @@ package drugref
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref/internal/drugrefdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -25,6 +26,8 @@ type Ingredient struct {
 	Main int64 // the ingredient that this one was merged into, or itself: two with the same Main are the same drug
 	Code string
 	Name string // in English
+	// MergedAt is when this database heard that it was merged. Zero: it was not.
+	MergedAt time.Time
 }
 
 // FindIngredients finds them by ID or by Code. What is not in the register is not in the answer.
@@ -32,7 +35,7 @@ func (*Service) FindIngredients(ctx context.Context, r db.Reader, ids []int64, c
 	found, err := drugrefdb.New(r).FindIngredients(ctx, drugrefdb.FindIngredientsParams{Ids: ids, Codes: codes})
 	all := make([]Ingredient, 0, len(found))
 	for _, i := range found {
-		all = append(all, Ingredient{ID: i.ID, Main: i.MainID, Code: i.Code, Name: i.NameEn})
+		all = append(all, Ingredient{ID: i.ID, Main: i.MainID, Code: i.Code, Name: i.NameEn, MergedAt: i.MergedAt.Time})
 	}
 	return all, err
 }

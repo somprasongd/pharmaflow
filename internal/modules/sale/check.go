@@ -117,7 +117,7 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b B
 		return all, err
 	}
 	asks, sums, given := ofPrices(b, then, people, isApproved, units, of, prices)
-	gates, err := ofGates(ctx, r, b, products)
+	gates, err := ofGates(ctx, r, at, b, units, products)
 	if err != nil {
 		return all, err
 	}
