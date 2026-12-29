@@ -6,6 +6,7 @@ import { settled, until } from '@/ui/testing'
 import { saleClock } from './clock'
 import { drugSet } from './drug-sample'
 import { forgetter } from './forget'
+import { labelSet, ofProduct } from './label-sample'
 import { every, keepSaleData, wholeEvery, type Held } from './sale-pull'
 import { readSent, type SaleSet } from './sale-data'
 import { saleStore, type Asked, type Kept } from './sale-store'
@@ -20,10 +21,10 @@ const no = (name: string) => () => { throw new DOMException('', name) }
 
 const nothing = { point: null, sent: [], products: null, sinceWhole: NaN }
 
-/** server: all of a set. changes: only what changed, which it does not take unless a test says so, and then all of it is asked for. */
-const [server, drugs, changes] = [vi.fn<typeof fetch>(), vi.fn<typeof fetch>(), vi.fn<typeof fetch>()]
+/** labels: only the tests about them say that it answers. server: all of a set. changes: only what changed, which it does not take unless a test says so, and then all of it is asked for. */
+const [server, drugs, labels, changes] = [vi.fn<typeof fetch>(), vi.fn<typeof fetch>(), vi.fn<typeof fetch>(), vi.fn<typeof fetch>()]
 let [last, stops] = [0, [] as (() => void)[]]
-beforeEach(() => { last++; localStorage.clear(); server.mockReset(); drugs.mockReset().mockImplementation(async () => answer({}, 503)); changes.mockReset().mockImplementation(async () => answer({}, 422)); vi.stubGlobal('fetch', ((url: string, init) => (url.startsWith('/api/sale-set/drugs') ? drugs : url === '/api/sale-set/changes' ? changes : server)(url, init)) as typeof fetch); vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
+beforeEach(() => { last++; localStorage.clear(); server.mockReset(); drugs.mockReset().mockImplementation(async () => answer({}, 503)); labels.mockReset().mockImplementation(async () => answer({}, 503)); changes.mockReset().mockImplementation(async () => answer({}, 422)); vi.stubGlobal('fetch', ((url: string, init) => (url.startsWith('/api/sale-set/drugs') ? drugs : url.startsWith('/api/sale-set/labels') ? labels : url === '/api/sale-set/changes' ? changes : server)(url, init)) as typeof fetch); vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
 afterEach(() => { for (const stop of stops.splice(0)) stop(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 /** A tab of this browser. Every one opens the store by itself. */
@@ -122,7 +123,7 @@ test('OFF-01/S54 a device that was revoked forgets, in every tab, and one that s
   await one.see(null, { is: 'revoked', left: null })
   await other.see(null, { is: 'revoked', left: null })
   // server: only which database the bills here are of (origin.ts).
-  expect(await Promise.all(one.db.tables.filter(({ name }) => name !== 'server').map((each) => each.count()))).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+  expect(await Promise.all(one.db.tables.filter(({ name }) => name !== 'server').map((each) => each.count()))).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
   server.mockImplementation(async () => answer(sent(6, { deviceId: 99 })))
   const late = waiting()
   dispatchEvent(new Event('online')) // the first tab asks as the old device
@@ -516,6 +517,84 @@ test('OFF-01/S87 no room for the drugs: that is told, and the set to sell with i
   online()
   await its.see(6, saved)
   await seeDrugs(its, 'v1', { is: 'failed', because: 'no_room', error: 'QuotaExceededError' })
+})
+const labelsHere = (more = {}) => labelSet({ deviceId: file.set.deviceId, products: file.set.products.flatMap((p) => (p.labelKey ? [{ ...ofProduct(p.id, ['LBL-90001']), labelKey: p.labelKey }] : [])), ...more })
+const labelsAsked = () => labels.mock.calls.map(([url]) => url)
+const seeLabels = (its: ReturnType<typeof tab>, times: number, labelPull: object | undefined) => until(() => expect([labels.mock.calls.length, its.told.at(-1)!.labelPull]).toEqual([times, labelPull]))
+/** What this device says of a product, for the set that the page holds. */
+const labelOf = (its: ReturnType<typeof tab>, id = 3) => saleStore(openStore({ name: `p${last}` })).labels.read(its.told.at(-1)!.set!, id)
+const turn = async (its: ReturnType<typeof tab>, position: number, more = {}) => { server.mockImplementation(async () => answer(sent(position, { serverTime: `2026-06-15T05:00:${10 + position}Z`, ...more }))); online(); await its.see(position, saved); await settled() }
+test('OFF-01/S374 OFF-01/S375 the labels come after the rest, and again only when a product, the central data or the time says so, with the versions that are here', async () => {
+  server.mockImplementation(async () => { expect(labels).toHaveBeenCalledTimes(0); return answer(sent(5)) })
+  drugs.mockImplementation(gives())
+  labels.mockImplementation(async () => { expect(drugs).toHaveBeenCalledTimes(1); return answer(labelsHere()) })
+  const its = tab()
+  await seeLabels(its, 1, saved)
+  expect(await labelOf(its)).toMatchObject({ is: 'known', labels: [{ code: 'LBL-90001' }] })
+  await turn(its, 6, { products: file.set.products.map((p) => ({ ...p, tradeName: `Made-up ${p.id}`, fingerprint: `other-${p.id}` })) })
+  expect(labelsAsked()).toEqual(['/api/sale-set/labels'])
+  // 10 mg now in the set to sell with, and still 5 mg in the labels that are here.
+  const other = { products: file.set.products.map((p) => (p.id === 3 ? { ...p, labelKey: 'other' } : p)) }
+  labels.mockImplementation(down)
+  await turn(its, 7, other)
+  await seeLabels(its, 2, { is: 'no_answer' })
+  expect([labelsAsked()[1], await labelOf(its), await labelOf(its, 2)]).toEqual(['/api/sale-set/labels?haveTexts=t1&haveProducts=p1', { is: 'unknown', because: 'other_product' }, expect.objectContaining({ is: 'known' })])
+  labels.mockImplementation(async () => answer(labelsHere({ texts: null, productsVersion: 'p2', products: labelsHere().products!.map((p) => (p.id === 3 ? { ...p, labelKey: 'other' } : p)) })))
+  await turn(its, 8, other)
+  await seeLabels(its, 3, saved)
+  expect(await labelOf(its)).toMatchObject({ is: 'known' })
+  labels.mockImplementation(async () => answer(labelsHere({ texts: null, productsVersion: 'p2', products: null })))
+  await turn(its, 9, { ...other, serverTime: '2026-06-15T09:00:01Z' })
+  await seeLabels(its, 4, saved)
+  await turn(its, 10, { ...other, serverTime: '2026-06-15T09:05:00Z' })
+  expect(labels).toHaveBeenCalledTimes(4)
+})
+test.each<[string, () => Promise<Response>, object]>([
+  ['no net', down, { is: 'no_answer' }], ['the device is asking already', async () => answer({ code: 'labels_busy' }, 429), { is: 'busy' }], ['it fails', async () => answer({ code: 'internal' }, 500), { is: 'server_error' }],
+  ['a wrong answer', async () => answer(labelsHere({ textsVersion: 't2', texts: [] })), { is: 'refused', because: 'wrong', where: '.products.0' }],
+])('OFF-01/S374 %s: the rest is kept all the same, the labels of before stay, and it asks again the next time', async (_, says, told) => {
+  drugs.mockImplementation(gives())
+  labels.mockImplementation(async () => answer(labelsHere()))
+  server.mockImplementation(async () => answer(sent(5)))
+  const its = tab()
+  await seeLabels(its, 1, saved)
+  labels.mockImplementation(says)
+  await turn(its, 6, { serverTime: '2026-06-16T05:00:00Z' })
+  await seeLabels(its, 2, told)
+  await seeDrugs(its, 'v1', saved)
+  expect(await labelOf(its)).toMatchObject({ is: 'known' })
+  await turn(its, 7, { serverTime: '2026-06-16T05:05:00Z' })
+  await seeLabels(its, 3, told)
+})
+test('OFF-01/S374 the set to sell with does not wait for labels that do not come, and without a server nobody asks for them', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  drugs.mockImplementation(gives())
+  labels.mockImplementation((_, init) => new Promise((_done, fail) => { init!.signal!.addEventListener('abort', () => fail(new DOMException('', 'AbortError'))) }))
+  const its = tab()
+  await until(() => expect(labels).toHaveBeenCalledTimes(1))
+  server.mockImplementation(async () => answer(sent(6)))
+  online()
+  await its.see(6, saved)
+  await until(() => expect(labels).toHaveBeenCalledTimes(2))
+  for (const says of [down, async () => answer({ code: 'signed_out' }, 401)]) {
+    server.mockImplementation(says)
+    online()
+    await until(() => expect(its.now().pull).toEqual({ is: says === down ? 'no_answer' : 'signed_out' }))
+    await settled()
+  }
+  expect(labels).toHaveBeenCalledTimes(2)
+})
+test('OFF-01/S372 another tab keeps labels meanwhile: it asks once more. A device that was revoked forgets them too', async () => {
+  server.mockImplementation(async () => answer(sent(5)))
+  drugs.mockImplementation(gives())
+  const other = saleStore(openStore({ name: `p${last}` })).labels
+  const its = tab()
+  labels.mockImplementation(async () => { const asked = await other.asking({ ...its.told.at(-1)!.set!, epoch: `o${labels.mock.calls.length}` }); await other.take(labelsHere(), asked as never); return answer(labelsHere()) })
+  await seeLabels(its, 2, { is: 'refused', because: 'unclear' })
+  labels.mockImplementation(async () => { server.mockImplementation(async () => revoked()); return revoked() })
+  online()
+  await its.see(null, { is: 'revoked', left: null })
+  expect(await its.db.table('labels').count()).toBe(0)
 })
 test('OFF-01/S55 a page that is closed while it waits does not leave the store open', async () => {
   const late = waiting()
