@@ -26,12 +26,13 @@ type gateCases struct {
 	// What is in a product is for what somebody answered, and no bill has that.
 	Ingredients json.RawMessage
 	Products    map[string]struct {
-		Kind, Class                                     json.RawMessage // null is an answer, and nothing is not
-		Waits, LikeDrug, Ingredient, NoPrice            *bool
-		Stock, Expired, Held, Cost, Pack, NoDay, BadDay *int64
-		Known, Topic                                    json.RawMessage
-		Form, Unit, Ml                                  json.RawMessage // of gate 26
-		Has                                             []int64
+		Kind, Class                               json.RawMessage // null is an answer, and nothing is not
+		Waits, LikeDrug, Ingredient, NoPrice      *bool
+		Stock, Expired, Held, Cost, NoDay, BadDay *int64
+		Pack                                      *int32
+		Known, Topic                              json.RawMessage
+		Form, Unit, Ml                            json.RawMessage // of gate 26
+		Has                                       []int64
 	}
 	Bills []gateCase
 }
@@ -278,15 +279,19 @@ func TestGateCasesThatTheTerminalHasToo(t *testing.T) {
 			from u join p on p.id = u.product_id where $1::jsonb->'products'->p.trade_name->'noPrice' is null`, string(file)); err != nil {
 		t.Fatal(err)
 	}
-	ids := map[string][3]int64{} // of the product, of the unit that is sold, and how many it holds
-	if err := json.Unmarshal([]byte(s.rows(t, "select json_object_agg(trade_name, its)::text from (select distinct on (p.id) p.trade_name, array[p.id, u.id, u.factor] as its from catalog.product p join catalog.product_unit u on u.product_id = p.id where p.id > 2 order by p.id, u.factor desc) _")), &ids); err != nil || len(ids) != len(all.Products) {
+	ids := map[string][2]int64{} // of the product and of the unit that is sold
+	if err := json.Unmarshal([]byte(s.rows(t, "select json_object_agg(trade_name, its)::text from (select distinct on (p.id) p.trade_name, array[p.id, u.id] as its from catalog.product p join catalog.product_unit u on u.product_id = p.id where p.id > 2 order by p.id, u.factor desc) _")), &ids); err != nil || len(ids) != len(all.Products) {
 		t.Fatal(err, ids)
 	}
 	wereSilent := map[string]bool{}
 	for i, one := range all.Bills {
 		b := sold()
 		for _, l := range one.Lines {
-			line := Line{Product: ids[l.Product][0], Name: l.Product, Unit: ids[l.Product][1], UnitName: "ชิ้น", Factor: int32(ids[l.Product][2]), Qty: *l.Quantity, Override: l.Price}
+			factor := int32(1)
+			if pack := all.Products[l.Product].Pack; pack != nil {
+				factor = *pack
+			}
+			line := Line{Product: ids[l.Product][0], Name: l.Product, Unit: ids[l.Product][1], UnitName: "ชิ้น", Factor: factor, Qty: *l.Quantity, Override: l.Price}
 			if l.Price != nil {
 				line.OverrideBy = b.Seller
 			}

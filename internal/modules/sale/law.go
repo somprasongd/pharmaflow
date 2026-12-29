@@ -46,12 +46,13 @@ func ofLaw(b Bill, units []catalog.Unit, of []*catalog.ToPrice, in map[int64]cat
 		isAllergy := slices.ContainsFunc(catalog.Antihistamines, func(code string) bool { return its.Has[code] })
 		isSince := its.Since[catalog.Dextromethorphan] || slices.ContainsFunc(catalog.Antihistamines, func(code string) bool { return its.Since[code] })
 		isTablet, isLiquid := its.Form != nil && slices.Contains(tablets, *its.Form), its.Form != nil && slices.Contains(liquids, *its.Form)
+		canCount := isTablet && (its.BaseUnit == "เม็ด" || its.BaseUnit == "แคปซูล") || isLiquid && its.BaseUnit == "ขวด" && its.BottleMl != nil
 		switch {
 		case !isCough && !isAllergy || !mayBeControlled(*u) || isClass(*u, "special"):
 		case its.Form != nil && slices.Contains(unlimited, *its.Form) || isTablet && !isCough: // the notice does not limit these
 		case isSince:
 			add(true, LimitUnchecked)
-		case !(isTablet && (its.BaseUnit == "เม็ด" || its.BaseUnit == "แคปซูล") || isLiquid && its.BaseUnit == "ขวด" && its.BottleMl != nil):
+		case !canCount:
 			add(true, LimitUncountable)
 		case l.Qty < 1 || !isUnitOf(units, l): // QtyWrong, UnitOther
 			add(true, LimitUnchecked)
