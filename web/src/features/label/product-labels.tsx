@@ -7,7 +7,7 @@ import { Button } from '@/ui/button'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { Part } from '@/ui/part'
 import { useFocusKept } from '@/ui/use-focus-kept'
-import { doseFrom, fieldWords, noLabelWords, whoFor } from './label-words'
+import { doseFrom, fieldWords, noLabelWords, whoFor } from '@/local/label-words'
 
 /** version: of the product. What is in it may be another drug after a change, so the labels of before are not shown for it. Not there: nobody knows how it is now. */
 type ProductLabelsProps = { productId: number; version?: number }

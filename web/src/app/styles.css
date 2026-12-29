@@ -10,6 +10,11 @@
 @source not "../**/*.test.*";
 @source not "../samples";
 
+/* One label to a page, as large as the label (label-paper.tsx). */
+@page label {
+  size: 70mm 50mm;
+  margin: 0;
+}
 /* What goes on paper is a .paper at the end of the body. The rest of the program stays on the screen. In the colours of
    paper, because the dark mode would print light text. */
 @page paper {
@@ -45,5 +50,11 @@
   /* On a roll, which is as long as the receipt: receipt-dialog.tsx says how long. */
   .paper.on-roll {
     page: receipt;
+  }
+  .paper.on-label {
+    page: label;
+  }
+  .paper.on-label > :not(:last-child) {
+    break-after: page;
   }
 }
