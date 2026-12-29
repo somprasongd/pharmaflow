@@ -489,6 +489,16 @@ test('OFF-01/S160 the sign-in screen says how many another installation did not 
   await billStore(opened()).seeLeft()
   await until(async () => { await act(settled); expect(document.body.textContent).not.toContain('มีบิล') })
 })
+test('PAY-03/S154 the sign-in screen says that returns are among what is left, and that nobody pays before the outcome is known', async () => {
+  const { db } = opened()
+  await db.table('server').put({ key: 'origin', epoch: 'e', outs: 0, isOut: true, installation: 'now' })
+  await db.table('shifts').bulkAdd([1, 2, 3].map((seq) => ({ id: `made-up-${seq}`, seq, installation: 'now', ...(seq < 3 && { kind: 'return', back: { billId: 1, asks: {}, unused: '' } }) })))
+  await open(signedOut)
+  await shows('มีรายการของรอบขาย 3 รายการที่ยังไม่ถึงเซิร์ฟเวอร์')
+  await shows('ในนี้เป็นใบคืนสินค้า 2 ใบที่ยังไม่รู้ผล ห้ามจ่ายเงินคืนจนกว่าจะรู้ผล')
+  await act(async () => { await db.table('shifts').bulkDelete(['made-up-1', 'made-up-2']) })
+  await until(async () => { await act(settled); expect(document.body.textContent).not.toContain('ใบคืน') })
+})
 test('PAY-03/S73 the sign-in screen says how much of what happened to the shifts is still in this browser, apart from the bills', async () => {
   const { db } = opened()
   await db.table('server').put({ key: 'origin', epoch: 'e', outs: 0, isOut: true, installation: 'now' })
