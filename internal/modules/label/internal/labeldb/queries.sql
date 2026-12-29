@@ -38,7 +38,7 @@ select w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audien
 from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.ended_at is null and w.product_id = sqlc.arg(product) order by w.id, r.number desc;
 
 -- name: ListOwnLines :many
-select n.revision_id, n.field, n.phrase_revision_id, n.numbers, n.text_th from label.own_label w join label.own_revision r on r.own_label_id = w.id join label.own_line n on n.revision_id = r.id
+select n.revision_id, n.field, coalesce(n.phrase_revision_id, 0)::bigint as phrase, n.numbers, n.text_th from label.own_label w join label.own_revision r on r.own_label_id = w.id join label.own_line n on n.revision_id = r.id
 where w.ended_at is null and w.product_id = sqlc.arg(product) order by n.revision_id, n.position;
 
 -- name: ListWaiting :many

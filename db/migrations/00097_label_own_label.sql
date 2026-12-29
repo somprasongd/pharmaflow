@@ -1,6 +1,5 @@
 -- +goose Up
--- A label that the shop wrote itself for a product. Every shop of the legal entity has it, and no other one sees it. What it says is in its revisions.
--- A row stays when nobody wants the label any more.
+-- A label that the shops of a legal entity wrote themselves for a product. What it says is in its revisions. The row stays when nobody wants it any more.
 create table label.own_label (
   id              bigint generated always as identity primary key,
   legal_entity_id bigint not null default org.legal_entity() references org.legal_entity,
@@ -13,7 +12,7 @@ create table label.own_label (
 );
 create index on label.own_label (product_id);
 
--- What it says never changes. Only the answer of the pharmacist is added, once.
+-- The server may not change what it says. It adds the answer of the pharmacist.
 create table label.own_revision (
   id              bigint generated always as identity primary key,
   legal_entity_id bigint not null default org.legal_entity() references org.legal_entity,

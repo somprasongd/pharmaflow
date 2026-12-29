@@ -346,16 +346,16 @@ func (q *Queries) ListOwn(ctx context.Context, product int64) ([]ListOwnRow, err
 }
 
 const listOwnLines = `-- name: ListOwnLines :many
-select n.revision_id, n.field, n.phrase_revision_id, n.numbers, n.text_th from label.own_label w join label.own_revision r on r.own_label_id = w.id join label.own_line n on n.revision_id = r.id
+select n.revision_id, n.field, coalesce(n.phrase_revision_id, 0)::bigint as phrase, n.numbers, n.text_th from label.own_label w join label.own_revision r on r.own_label_id = w.id join label.own_line n on n.revision_id = r.id
 where w.ended_at is null and w.product_id = $1 order by n.revision_id, n.position
 `
 
 type ListOwnLinesRow struct {
-	RevisionID       int64
-	Field            string
-	PhraseRevisionID *int64
-	Numbers          []byte
-	TextTh           *string
+	RevisionID int64
+	Field      string
+	Phrase     int64
+	Numbers    []byte
+	TextTh     *string
 }
 
 func (q *Queries) ListOwnLines(ctx context.Context, product int64) ([]ListOwnLinesRow, error) {
@@ -370,7 +370,7 @@ func (q *Queries) ListOwnLines(ctx context.Context, product int64) ([]ListOwnLin
 		if err := rows.Scan(
 			&i.RevisionID,
 			&i.Field,
-			&i.PhraseRevisionID,
+			&i.Phrase,
 			&i.Numbers,
 			&i.TextTh,
 		); err != nil {

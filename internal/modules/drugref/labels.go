@@ -59,14 +59,15 @@ func (p Phrase) With(numbers map[string]string) (text string, ok bool) {
 	return text, ok && !strings.Contains(text, "{")
 }
 
-// Phrases gives those in use with one of these codes, and these revisions, in use or not.
-func (*Service) Phrases(ctx context.Context, r db.Reader, codes []string, revisions []int64) ([]Phrase, error) {
+// Phrases gives those in use with one of these codes by their code, and these revisions, in use or not, by their number.
+func (*Service) Phrases(ctx context.Context, r db.Reader, codes []string, revisions []int64) (map[string]Phrase, map[int64]Phrase, error) {
 	rows, err := drugrefdb.New(r).ListPhrases(ctx, drugrefdb.ListPhrasesParams{Codes: codes, Revisions: revisions})
-	all := make([]Phrase, 0, len(rows))
+	byCode, byRevision := map[string]Phrase{}, map[int64]Phrase{}
 	for _, p := range rows {
-		all = append(all, Phrase{p.RevisionID, p.Code, p.TextTh})
+		one := Phrase{p.RevisionID, p.Code, p.TextTh}
+		byCode[p.Code], byRevision[p.RevisionID] = one, one
 	}
-	return all, err
+	return byCode, byRevision, err
 }
 
 type Source struct {

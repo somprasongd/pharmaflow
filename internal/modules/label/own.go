@@ -40,18 +40,13 @@ func ownFor(ctx context.Context, r db.Reader, product int64) (all []labelapi.Own
 	}
 	var asked []int64
 	for _, n := range lines {
-		if n.PhraseRevisionID != nil {
-			asked = append(asked, *n.PhraseRevisionID)
-		}
+		asked = append(asked, n.Phrase)
 	}
-	found, err := drugref.New().Phrases(ctx, r, nil, asked)
+	_, phrases, err := drugref.New().Phrases(ctx, r, nil, asked)
 	if err != nil {
 		return nil, err
 	}
-	phrases, said := map[int64]drugref.Phrase{}, map[int64][]labelapi.OwnLine{}
-	for _, p := range found {
-		phrases[p.Revision] = p
-	}
+	said := map[int64][]labelapi.OwnLine{}
 	for _, n := range lines {
 		var numbers map[string]string
 		if err := json.Unmarshal(n.Numbers, &numbers); err != nil {
@@ -61,7 +56,7 @@ func ownFor(ctx context.Context, r db.Reader, product int64) (all []labelapi.Own
 		if n.TextTh != nil {
 			one.Text = *n.TextTh
 		} else {
-			its := phrases[*n.PhraseRevisionID]
+			its := phrases[n.Phrase]
 			one.Phrase = &its.Code
 			one.Text, _ = its.With(numbers)
 		}
@@ -132,15 +127,11 @@ func (s *Service) checked(ctx context.Context, r db.Reader, typed labelapi.OwnTe
 			codes = append(codes, *l.Phrase)
 		}
 	}
-	found, err := s.drugs.Phrases(ctx, r, codes, nil)
+	phrases, _, err := s.drugs.Phrases(ctx, r, codes, nil)
 	if err != nil {
 		return typed, nil, err
 	}
-	phrases, fields := map[string]drugref.Phrase{}, map[labelapi.LabelLineField]string{}
-	for _, p := range found {
-		phrases[p.Code] = p
-	}
-	lines, all := slices.Clone(typed.Lines), make([]labeldb.AddOwnLineParams, len(typed.Lines))
+	fields, lines, all := map[labelapi.LabelLineField]string{}, slices.Clone(typed.Lines), make([]labeldb.AddOwnLineParams, len(typed.Lines))
 	for n := range lines {
 		l, at, numbers := &lines[n], fmt.Sprintf("lines.%d", n), map[string]string{}
 		for _, one := range l.Numbers {
