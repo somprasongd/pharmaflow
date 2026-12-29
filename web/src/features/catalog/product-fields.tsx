@@ -68,10 +68,12 @@ export function ProductFields({ d, choices, errors, put, onRemove, onPick }: Pro
   )
 }
 
-/** What is typed stays as it is, also when it is no whole number: that is 0, which is never saved, and not null, which would say that nobody knows it. */
+/** What is no whole number is 0, which is never saved, and not null, which would say that nobody knows it. */
+const mlOf = (text: string) => { const count = countOf(text); return count === undefined ? 0 : count }
+
+/** What is typed stays as it is, also when it is no whole number. */
 function BottleField({ ml, onChange, error }: { ml: number | null; onChange: (ml: number | null) => void; error?: string }) {
   const [typed, setTyped] = useState('')
-  const mlOf = (text: string) => { const count = countOf(text); return count === undefined ? 0 : count }
   return <TextField label="มิลลิลิตรต่อขวด" hint="ดูจากขวดหรือกล่อง ใช้นับจำนวนที่กฎหมายจำกัด เว้นว่าง = ไม่ทราบ" autoComplete="off" inputMode="numeric" value={mlOf(typed) === ml ? typed : `${ml ?? ''}`} onChange={(text) => { setTyped(text); onChange(mlOf(text)) }} error={error} />
 }
 

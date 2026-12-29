@@ -46,7 +46,7 @@ export function doubtOf(unit: string, { dosageForm }: CentralItem, form: string)
 export function outlookOf(items: CentralItem[], sellHere: boolean, mayClassify: boolean) {
   const reasons = items.map((item) => waitsFor(item))
   const ready = items.filter((_, at) => !reasons[at])
-  const counted = mayClassify ? 0 : ready.filter(mayWait).length
+  const typed = mayClassify ? 0 : ready.filter(mayWait).length
   const others = ready.filter(({ kind }) => kind !== 'drug').length
   return [
     ready.length > 0 && `${ready.length} ตัว${sellHere ? 'ขายได้ทันที' : 'ขายได้เมื่อเปิดขายในสาขา'} พร้อมป้าย “ยังไม่ตรวจ”`,
@@ -55,7 +55,7 @@ export function outlookOf(items: CentralItem[], sellHere: boolean, mayClassify: 
       const count = items.filter(({ ingredientsKnown }) => ingredientsKnown === level).length
       return count > 0 && `${count} ตัว${words} เพราะ${level === 'partial' ? 'รู้ตัวยาไม่ครบ' : 'ไม่ทราบตัวยา'}`
     }),
-    counted > 0 && `${counted} ตัวใส่หน่วยฐานเอง ${limitWarning.title}`,
+    typed > 0 && `${typed} ตัวใส่หน่วยฐานเอง ${limitWarning.title}`,
     others > 0 && `${others} ตัวไม่ใช่ยา ถ้าชื่อหรือเลขทะเบียนตรงกับยา ต้องรอเภสัชกรยืนยันด้วย`,
   ].filter((line): line is string => !!line)
 }
