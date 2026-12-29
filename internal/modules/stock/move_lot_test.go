@@ -70,25 +70,25 @@ func TestMoveLot(t *testing.T) {
 		want     string
 		left     string
 	}{
-		{"S5", sell, hold, 6, " " + why + " ", "1", "1 sellable 4, 1 quarantined 6"},
-		{"S5", hold, sell, 1, why, "2", "1 sellable 5, 1 quarantined 5"},
-		{"S5", sell, waste, 2, why, "3", "1 to_destroy 2, 1 sellable 3, 1 quarantined 5"},
-		{"S5", hold, waste, 1, why, "4", "1 to_destroy 3, 1 sellable 3, 1 quarantined 4"},
-		{"S5", waste, hold, 3, why, "5", "1 sellable 3, 1 quarantined 7"},
-		{"S5", waste, sell, 1, why, "invalid to", ""},
-		{"S5", hold, hold, 1, why, "invalid to", ""},
-		{"S5", hold, "made-up", 1, why, "invalid to", ""},
-		{"S5", "made-up", hold, 1, why, "invalid from", ""},
-		{"S6", sell, hold, 0, " - ", "invalid reason qty", ""},
-		{"S6", sell, hold, -1, strings.Repeat("ก", 201), "invalid reason qty", ""},
-		{"S7", sell, hold, 4, why, "short [{stock.lot_move:6 1}]", ""},
-		{"S7", waste, hold, 1, why, "short [{stock.lot_move:7 1}]", ""},
+		{"STK-05/S5", sell, hold, 6, " " + why + " ", "1", "1 sellable 4, 1 quarantined 6"},
+		{"STK-05/S5", hold, sell, 1, why, "2", "1 sellable 5, 1 quarantined 5"},
+		{"STK-05/S5", sell, waste, 2, why, "3", "1 to_destroy 2, 1 sellable 3, 1 quarantined 5"},
+		{"STK-05/S5", hold, waste, 1, why, "4", "1 to_destroy 3, 1 sellable 3, 1 quarantined 4"},
+		{"STK-05/S5", waste, hold, 3, why, "5", "1 sellable 3, 1 quarantined 7"},
+		{"STK-05/S5", waste, sell, 1, why, "invalid to", ""},
+		{"STK-05/S5", hold, hold, 1, why, "invalid to", ""},
+		{"STK-05/S5", hold, "made-up", 1, why, "invalid to", ""},
+		{"STK-05/S5", "made-up", hold, 1, why, "invalid from", ""},
+		{"STK-05/S6", sell, hold, 0, " - ", "invalid reason qty", ""},
+		{"STK-05/S6", sell, hold, -1, strings.Repeat("ก", 201), "invalid reason qty", ""},
+		{"STK-05/S7", sell, hold, 4, why, "short [{stock.lot_move:6 1}]", ""},
+		{"STK-05/S7", waste, hold, 1, why, "short [{stock.lot_move:7 1}]", ""},
 	} {
-		equal(t, fmt.Sprintf("STK-05/%s %d", one.scenario, i), s.moved(t, druggist, 1, byte(i+1), one.from, one.to, one.qty, one.reason), one.want)
+		equal(t, fmt.Sprintf("%s %d", one.scenario, i), s.moved(t, druggist, 1, byte(i+1), one.from, one.to, one.qty, one.reason), one.want)
 		if one.left == "" {
 			one.left = "1 sellable 3, 1 quarantined 7"
 		}
-		equal(t, fmt.Sprintf("STK-05/%s %d what is left", one.scenario, i), has(t, pool), one.left+", 2 sellable 5")
+		equal(t, fmt.Sprintf("%s %d what is left", one.scenario, i), has(t, pool), one.left+", 2 sellable 5")
 	}
 	equal(t, "STK-05/S9 who and why", rows(t, pool, "select distinct concat_ws(' ', created_by, reason) from stock.lot_move"), "3 "+why)
 	equal(t, "STK-05/S9 the trace", rows(t, pool, "select concat_ws(' ', action, entity, entity_id, staff_id, reason, after) from platform.audit_log order by id limit 1"),
@@ -194,24 +194,24 @@ func TestWhoMayMoveLot(t *testing.T) {
 		lot              int64
 		want             string
 	}{
-		{"S11 an assistant", "", helper, 2, "forbidden"},
-		{"S11 another shop", "", branch, 2, "lot_not_found"},
-		{"S11 no such lot", "", owner, 99, "lot_not_found"},
-		{"S12 nobody knows the kind", "", owner, 1, "needs_pharmacist"},
-		{"S12 nobody knows the kind, by a pharmacist", "", druggist, 1, "moved"},
-		{"S13 S12 nobody knows the day", "", owner, 3, "needs_pharmacist"},
-		{"S13 S12 nobody knows the day, by a pharmacist", "", druggist, 3, "moved"},
-		{"S12 a drug", "update catalog.product set kind = 'drug', kind_by = 1, kind_at = now() where id = 1", owner, 1, "needs_pharmacist"},
-		{"S12 no drug", "", owner, 2, "moved"},
-		{"S12 it may be one", "update catalog.product set trade_name = 'ยาสมมติ', named_like_drug = true where id = 2", owner, 2, "needs_pharmacist"},
-		{"S13 a pharmacist", "update stock.lot set exp_date = '2020-01-01'", druggist, 1, "lot_expired"},
-		{"S13 no drug", "update catalog.product set named_like_drug = false where id = 2", owner, 2, "lot_expired"},
-		{"S12 the licence is gone", "update stock.lot set exp_date = null; delete from org.staff_shop where staff_id = 3; update org.staff set license_no = null where id = 3; insert into org.staff_shop (shop_id, staff_id, role) values (1, 3, 'owner')", druggist, 1, "needs_pharmacist"},
+		{"STK-05/S11 an assistant", "", helper, 2, "forbidden"},
+		{"STK-05/S11 another shop", "", branch, 2, "lot_not_found"},
+		{"STK-05/S11 no such lot", "", owner, 99, "lot_not_found"},
+		{"STK-05/S12 nobody knows the kind", "", owner, 1, "needs_pharmacist"},
+		{"STK-05/S12 nobody knows the kind, by a pharmacist", "", druggist, 1, "moved"},
+		{"STK-05/S13 S12 nobody knows the day", "", owner, 3, "needs_pharmacist"},
+		{"STK-05/S13 S12 nobody knows the day, by a pharmacist", "", druggist, 3, "moved"},
+		{"STK-05/S12 a drug", "update catalog.product set kind = 'drug', kind_by = 1, kind_at = now() where id = 1", owner, 1, "needs_pharmacist"},
+		{"STK-05/S12 no drug", "", owner, 2, "moved"},
+		{"STK-05/S12 it may be one", "update catalog.product set trade_name = 'ยาสมมติ', named_like_drug = true where id = 2", owner, 2, "needs_pharmacist"},
+		{"STK-05/S13 a pharmacist", "update stock.lot set exp_date = '2020-01-01'", druggist, 1, "lot_expired"},
+		{"STK-05/S13 no drug", "update catalog.product set named_like_drug = false where id = 2", owner, 2, "lot_expired"},
+		{"STK-05/S12 the licence is gone", "update stock.lot set exp_date = null; delete from org.staff_shop where staff_id = 3; update org.staff set license_no = null where id = 3; insert into org.staff_shop (shop_id, staff_id, role) values (1, 3, 'owner')", druggist, 1, "needs_pharmacist"},
 	} {
 		if one.before != "" {
 			run(t, pool, one.before)
 		}
-		equal(t, "STK-05/"+one.scenario, move(one.who, one.lot, hold, sell), one.want)
+		equal(t, one.scenario, move(one.who, one.lot, hold, sell), one.want)
 	}
 	if err := dbtest.Meanwhile(t, pool, "update org.staff set updated_at = now() where id = 1; insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'adjust-stock', false)", func() error {
 		equal(t, "STK-05/S11 taken away on the way", move(owner, 2, sell, hold), "forbidden")
