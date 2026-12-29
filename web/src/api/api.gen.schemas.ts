@@ -4512,12 +4512,14 @@ export interface LabelSource {
 }
 
 /**
- * Every text is word for word as the central data has it, and in Thai. Null: the source does not say it
+ * Every text is word for word as the central data or the shop has it, and in Thai. Null: the source does not say it
  */
 export interface DrugLabel {
-  /** The number of the content, such as LBL-00000 */
+  /** The number of the content, such as LBL-00000, or OWN-1 for one that the shop wrote */
   code: string;
-  /** The release of the central data that this text came with */
+  /** The shop wrote it and a pharmacist accepted it */
+  isOwn: boolean;
+  /** The release of the central data that this text came with, or the number of the revision that the shop wrote. Another text of the same label has another one */
   release: number;
   /** False: no pharmacist of the shop accepted it. It is a draft of the project */
   isChecked: boolean;
@@ -4592,8 +4594,72 @@ export interface ChosenLabel {
   version: number;
 }
 
+/**
+ * What stands in place of each mark of the phrase, such as n
+ */
+export type OwnLineNumbers = {[key: string]: string};
+
+export interface OwnLine {
+  field: LabelLineField;
+  /** As it is printed. With a phrase it has to be that phrase with its numbers, so that nobody accepts words that they did not see */
+  text: string;
+  /**
+     * The code of a phrase of the central data. Null: words of the shop
+     * @nullable
+     */
+  phrase: string | null;
+  /** What stands in place of each mark of the phrase, such as n */
+  numbers: OwnLineNumbers;
+}
+
+export interface OwnText {
+  /**
+     * How the shop tells its labels apart. It is not printed
+     * @maxLength 100
+     */
+  name: string;
+  audience: LabelAudience;
+  /** @nullable */
+  minAgeMonths: number | null;
+  /** @nullable */
+  maxAgeMonths: number | null;
+  /**
+     * All of one field together have at most 300 characters
+     * @minItems 1
+     * @maxItems 20
+     */
+  lines: OwnLine[];
+}
+
+export interface OwnRevision {
+  number: number;
+  drugKey: string;
+  text: OwnText;
+  /**
+     * Null: no pharmacist decided. Only the last revision still waits for one
+     * @nullable
+     */
+  isAccepted: boolean | null;
+  /**
+     * Why it was refused
+     * @nullable
+     */
+  reason: string | null;
+  writtenAt: string;
+  /** @nullable */
+  decidedAt: string | null;
+}
+
+export interface OwnLabel {
+  /** As in DrugLabel, such as OWN-1 */
+  code: string;
+  version: number;
+  /** The last one first. The last accepted one is used, if its drugKey is that of ProductLabels. If not, a pharmacist has to save it again */
+  revisions: OwnRevision[];
+}
+
 export interface ProductLabels {
-  /** For exactly this form, route, all the ingredients and their strengths */
+  /** For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote and a pharmacist accepted for the product as it is now */
   labels: DrugLabel[];
   /** For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these */
   toChoose: DrugLabel[];
@@ -4605,6 +4671,42 @@ export interface ProductLabels {
   chosen: ChosenLabel[];
   /** What was chosen and is not used, because the product or the label is another one now */
   toChooseAgain: ChosenLabel[];
+  /** Everything that the shop wrote and nobody ended, with the drafts */
+  own: OwnLabel[];
+}
+
+export interface OwnLabelWritten {
+  /**
+     * Null: a new label
+     * @nullable
+     */
+  code: string | null;
+  /** As it was in OwnLabel when the person looked. 0 for a new one */
+  version: number;
+  /** As it was in ProductLabels when the person looked */
+  drugKey: string;
+  text: OwnText;
+}
+
+export type OwnLabelDecisionDecision = typeof OwnLabelDecisionDecision[keyof typeof OwnLabelDecisionDecision];
+
+
+export const OwnLabelDecisionDecision = {
+  accept: 'accept',
+  refuse: 'refuse',
+  end: 'end',
+} as const;
+
+export interface OwnLabelDecision {
+  code: string;
+  version: number;
+  decision: OwnLabelDecisionDecision;
+  /**
+     * Only to refuse, and then it has to be there
+     * @maxLength 200
+     * @nullable
+     */
+  reason: string | null;
 }
 
 export interface LabelChoice {
@@ -4615,8 +4717,14 @@ export interface LabelChoice {
      * @nullable
      */
   code: string | null;
+  /**
+     * As it was in the label when the person looked. Null: to stop
+     * @nullable
+     */
+  release: number | null;
   audience: LabelAudience;
   /**
+     * Null: for the usual one. Not empty, and not only marks
      * @maxLength 60
      * @nullable
      */
@@ -4642,7 +4750,7 @@ export interface LabelSet {
   /** Another one whenever anything in texts is another, and never otherwise */
   textsVersion: string;
   /**
-     * Every label of the central data that is in use, the same in every shop. Null: the device has this version
+     * Every label of the central data that is in use, and those that the legal entity wrote for what this shop sells. Null: the device has this version
      * @nullable
      */
   texts: DrugLabel[] | null;

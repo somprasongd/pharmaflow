@@ -3,6 +3,7 @@ package drugref
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -39,6 +40,34 @@ const (
 )
 
 type LabelLine struct{ Field, Text string }
+
+// Phrase is one revision of a text that many labels use, with a mark such as {n} for each number.
+type Phrase struct {
+	Revision   int64
+	Code, Text string
+}
+
+var number = regexp.MustCompile(`^[0-9¼-¾⅐-⅞]+([./–-][0-9¼-¾⅐-⅞]+)*$`) // as drugref.values_ok
+
+// With is the phrase as it is printed. Not ok: a number is missing or one too many, or it is none.
+func (p Phrase) With(numbers map[string]string) (text string, ok bool) {
+	text, ok = p.Text, p.Text != ""
+	for mark, n := range numbers {
+		ok = ok && number.MatchString(n) && strings.Contains(p.Text, "{"+mark+"}")
+		text = strings.ReplaceAll(text, "{"+mark+"}", n)
+	}
+	return text, ok && !strings.Contains(text, "{")
+}
+
+// Phrases gives those in use with one of these codes, and these revisions, in use or not.
+func (*Service) Phrases(ctx context.Context, r db.Reader, codes []string, revisions []int64) ([]Phrase, error) {
+	rows, err := drugrefdb.New(r).ListPhrases(ctx, drugrefdb.ListPhrasesParams{Codes: codes, Revisions: revisions})
+	all := make([]Phrase, 0, len(rows))
+	for _, p := range rows {
+		all = append(all, Phrase{p.RevisionID, p.Code, p.TextTh})
+	}
+	return all, err
+}
 
 type Source struct {
 	Kind, Title, URL string
@@ -139,10 +168,7 @@ func (*Service) Labels(ctx context.Context, r db.Reader, isAll bool, codes ...st
 		if err := json.Unmarshal(n.Numbers, &numbers); err != nil {
 			return nil, err
 		}
-		text := n.TextTh
-		for mark, number := range numbers {
-			text = strings.ReplaceAll(text, "{"+mark+"}", number)
-		}
+		text, _ := Phrase{Text: n.TextTh}.With(numbers)
 		its := &all[at[n.RevisionID]]
 		its.Lines = append(its.Lines, LabelLine{n.Field, text})
 	}
