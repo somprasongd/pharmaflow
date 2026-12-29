@@ -1,4 +1,4 @@
-import { Activity, KeyRound, Lock, Users, X } from 'lucide-react'
+import { Activity, IdCard, KeyRound, Lock, Users, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { Me } from '@/api/api.gen.schemas'
 import { Avatar } from '@/features/org/avatar'
@@ -16,6 +16,7 @@ export function PersonMenu({ me, without, onLock }: { me: Me; /** What is needed
   const [isChanged, setChanged] = useState(false)
   /** The focus goes to the page that was chosen, and otherwise back to the button. */
   const isLeaving = useRef(false)
+  const go = (path: string) => { isLeaving.current = true; setOpen(false); navigate(path) }
   return (
     <>
       <Button variant="bar" size="icon-sm" className="ml-auto" aria-label={`บัญชีของ ${me.name}`} title={me.name} aria-haspopup="dialog" onClick={() => { isLeaving.current = false; setChanged(false); setOpen(true) }}><Avatar name={me.name} /></Button>
@@ -30,7 +31,8 @@ export function PersonMenu({ me, without, onLock }: { me: Me; /** What is needed
             {without ? <p className="text-md">เปลี่ยน PIN และตั้งค่าได้เมื่อ{without}</p> : <Button variant="outline" onClick={() => { setChanged(false); setOpen(false); setChanging(true) }}><KeyRound className="size-5" />เปลี่ยน PIN</Button>}
             <Button variant="outline" onClick={onLock}><Users className="size-5" />สลับคน</Button>
             <Button variant="outline" onClick={onLock}><Lock className="size-5" />Lock จอ</Button>
-            <Button variant="outline" onClick={() => { isLeaving.current = true; setOpen(false); navigate('/settings/system') }}><Activity className="size-5" />สถานะระบบ</Button>
+            {!without && me.rights.includes('record-duty-pharmacists') && <Button variant="outline" onClick={() => go('/settings/duty-pharmacists')}><IdCard className="size-5" />เภสัชกรผู้มีหน้าที่</Button>}
+            <Button variant="outline" onClick={() => go('/settings/system')}><Activity className="size-5" />สถานะระบบ</Button>
             {!without && <div className="border-t border-border pt-3"><ColorModeForm /></div>}
           </div>
         </DialogContent>
