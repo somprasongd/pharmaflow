@@ -17,7 +17,7 @@ const other = product('Shamvita B12', { nameTh: 'ของสมมติ' })
 
 test.each([
   ['madeup', ['Madeupol']], ['EUPOL', ['Madeupol']], ['น้ำแก้ว', ['Madeupol']], ['Fakecil', ['Madeupol']], ['old sham', ['Madeupol']], ['ชื่อเดิม', ['Madeupol']],
-  ['sham', ['Madeupol', 'Shamvita B12']], ['sham  fake', ['Madeupol']], ['sham absent', []], ['b12', ['Shamvita B12']], ['b1', []], [' ', []], ['-', []], ['', []],
+  ['sham', ['Shamvita B12', 'Madeupol']], ['sham  fake', ['Madeupol']], ['sham absent', []], ['b12', ['Shamvita B12']], ['b1', []], [' ', []], ['-', []], ['', []],
 ])('POS-01/S1 %j finds %j', (typed, names) => {
   expect(found([madeup, other], typed)).toEqual(names)
 })
@@ -118,6 +118,32 @@ test('POS-01/S6 the right strength comes first, though it is out and sold less',
   expect(catalogueOf(all).search('ห้ฟท จใถ ทเ').hits.map((hit) => [hit.product === right, hit.nearBecause.length])).toEqual([[true, 1], [false, 2], [false, 2]])
   // Without a name only what has the strength, or it as a part.
   expect(catalogueOf([...all, product('Sham', { strengthText: '0.5 mg + 5 mg' })]).search('.5 mg').hits.map((hit) => hit.product.strengthText)).toEqual(['0.5 mg', '0.5 mg + 5 mg'])
+})
+
+type Row = [tradeName: string, more?: Partial<SaleProduct>]
+const mg = (strengthText: string) => ({ strengthText })
+test.each<[string, Row[]]>([
+  // The whole name, then what begins with every word, then the middle of a word or the name of the drug.
+  ['trial b', [['Trial B'], ['Trial Bee'], ['Pretrial B']]], ['TRIAL  b', [['Trial B'], ['B-Trial'], ['Trial AB']]], ['fakecillin', [['Fakecillin Sham'], ['Trial', { genericName: 'fakecillin' }]]],
+  ['trial b', [['Sham', { nameTh: 'Trial B' }], ['Trial B Extra']]], ['trial b', [['Sham', { otherNames: ['Old', 'Trial B'] }], ['Trial B Extra'], ['Sham', { otherNames: ['Trial B Old'] }]]],
+  // With the strength, also when it is written in another way.
+  ['trial 500 mg', [['Trial', mg('500 mg')], ['Trial Plus', mg('500 mg')], ['Pretrial', mg('500 mg')]]], ['trial 500', [['Trial', mg('500 mg')], ['Trial Plus', mg('500 mg')]]], ['.5 g trial', [['Trial', mg('500 mg')], ['Trial Plus', mg('500 mg')]]],
+  ['trial 500', [['Trial Plus', mg('500 mg')], ['Trial Plus', { genericName: 'fakecillin 500 mg' }]]], ['made', [['Sham', mg('made up')], ['Unmade']]],
+  // A number in a word, and a sign in it. No sign and no letter of the pattern does anything else.
+  ['b1', [['Trial B1'], ['Trial AB1']]], ['co-tri', [['Co-Trial'], ['Eco-Trial']]], ['a.b{x}', [['Trial A.B{X}'], ['TrialA.B{X}']]],
+  // Thai: the beginning of the name, or after a space or a sign. Nobody guesses where a word begins, and a vowel or a tone is no sign.
+  ['สมมติ', [['สมมติ'], ['สมมติแก้ว'], ['ยาสมมติ']]], ['สมมติ', [['ยา (สมมติ) ก'], ['ยาสมมติ']]], ['สมมติ', [['ยา สมมติ'], ['ที่สมมติ']]],
+])('POS-01/S41 %s: the nearer name comes first, though it is out and sold less: %j', (typed, rows) => {
+  const wanted = rows.map(([name, more], i) => product(name, { stock: { sellable: i, expired: 0, keptApart: 0 }, timesSold: i, ...more }))
+  const { hits } = catalogueOf(wanted.toReversed()).search(typed)
+  expect(hits.map((hit) => [hit.product.id, hit.nearBecause, hit.stock])).toEqual(wanted.map(({ id }, i) => [id, [], i ? 'in' : 'out']))
+})
+test('POS-01/S41 what is only near stays behind, one that is stopped is no hit, and the other layout has the same order', () => {
+  const names = (rows: Row[], typed: string) => catalogueOf(rows.map(([name, more], i) => product(name, { timesSold: i, ...more }))).search(typed).hits.map(({ product: { tradeName }, nearBecause }) => [tradeName, nearBecause.join()])
+  expect(names([['Trial', mg('250 mg')], ['Pretrial', mg('500 mg')]], 'trial 500 mg')).toEqual([['Pretrial', same], ['Trial', differs]])
+  expect(names([['Madeupol'], ['Pre madeupox']], 'madeupox')).toEqual([['Pre madeupox', same], ['Madeupol', 'name']])
+  expect(names([['Trial', { cannotSellBecause: ['suspended'] }], ['Trial Bee']], 'trial')).toEqual([['Trial Bee', same]])
+  expect(names([['Trial'], ['Trial Bee'], ['Pretrial']], 'ะพรฟส')).toEqual([['Trial', 'other_layout'], ['Trial Bee', 'other_layout'], ['Pretrial', 'other_layout']])
 })
 
 test.each([

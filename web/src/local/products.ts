@@ -58,15 +58,19 @@ const longEnough = 6
 /** As in the list of products. */
 const longest = 100
 
-interface Typed { typed: string; words: { text: string; whole?: RegExp }[]; strengths: Strengths[] }
+/** begins: finds it where a word begins, which is after anything but a letter, a digit or a Thai mark. bare: all but the strengths. */
+interface Typed { typed: string; bare: string; words: { text: string; whole?: RegExp; begins: RegExp }[]; strengths: Strengths[] }
 function read(typed: string): Typed {
   const plain = plainly(typed)
   const { strengths, rest } = strengthsIn(plain)
   const all = rest.split(' ').map((word) => word.replace(/^[,;+/()[\]-]+|[,;+/()[\]-]+$/g, ''))
   // b1 is not b12, and another number is never a typing mistake.
-  const words = [...new Set(all)].filter((word) => /[\p{L}\p{N}]/u.test(word)).map((text) =>
-    (/\d/.test(text) ? { text, whole: new RegExp(`${text.replace(/[$()*+.?[\\\]^{|}/-]/g, String.raw`\$&`)}(?!\\d|[.,]\\d)`) } : { text }))
-  return { typed: squeezed(plain.trim()), words, strengths }
+  const words = [...new Set(all)].filter((word) => /[\p{L}\p{N}]/u.test(word)).map((text) => {
+    const hasNumber = /\d/.test(text)
+    const pattern = text.replace(/[$()*+.?[\\\]^{|}/]/g, String.raw`\$&`) + (hasNumber ? String.raw`(?!\d|[.,]\d)` : '')
+    return { text, begins: new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}])${pattern}`, 'u'), ...(hasNumber && { whole: new RegExp(pattern) }) }
+  })
+  return { typed: squeezed(plain.trim()), bare: squeezed(rest.replace(/\s+/g, ' ').trim()), words, strengths }
 }
 
 /** Whether text begins with word, but for one letter: another, one too many, one too few, or two in the wrong order. */
@@ -88,7 +92,7 @@ function isLike(text: string, word: string) {
   return false
 }
 
-interface Indexed { product: SaleProduct; isStopped: boolean; codes: Set<string>; name: string; text: string; /** All of its name and strength. */ whole: string; strength: Strengths[]; inNames: Strengths[][] }
+interface Indexed { product: SaleProduct; isStopped: boolean; codes: Set<string>; name: string; text: string; /** All of its name and strength. */ whole: string; /** Each name but that of the drug, without and with the strength. */ named: string[]; /** Where a word may begin with what was typed. */ own: string; strength: Strengths[]; inNames: Strengths[][] }
 
 /** Undefined: it is not what was typed. */
 function matchOf({ text, whole: itself, strength, inNames }: Indexed, { typed, words, strengths }: Typed): Near[] | undefined {
@@ -109,13 +113,20 @@ function matchOf({ text, whole: itself, strength, inNames }: Indexed, { typed, w
   return [...near]
 }
 
-type Match = Indexed & { nearBecause: Near[] }
+/** 0: a whole name is what was typed, with its strength or without. 1: every word begins one in the trade name or the strength. 2: it is anywhere else. */
+function rankOf({ named, own, strength, inNames }: Indexed, { typed, bare, words, strengths }: Typed, nearBecause: Near[]) {
+  if (named.includes(typed)) return 0
+  if (nearBecause.length || !strengths.every((each) => compare(each, strength, inNames.slice(0, 1)) === 'same')) return 2
+  return named.includes(bare) ? 0 : words.every(({ begins }) => begins.test(own)) ? 1 : 2
+}
+
+type Match = Indexed & { nearBecause: Near[]; rank: number }
 const isSold = (each: Match) => !each.isStopped
 function lookFor(products: Iterable<Indexed>, typed: Typed) {
   const all: Match[] = []
   for (const each of typed.words.length || typed.strengths.length ? products : []) {
     const nearBecause = matchOf(each, typed)
-    if (nearBecause) all.push({ ...each, nearBecause })
+    if (nearBecause) all.push({ ...each, nearBecause, rank: rankOf(each, typed, nearBecause) })
   }
   return all
 }
@@ -157,7 +168,8 @@ export function catalogueOf(products: Iterable<SaleProduct>) {
   function add(product: SaleProduct) {
     remove(product.id)
     // Everything is read before anything is kept, so a product with wrong data leaves nothing behind.
-    const [name = '', ...others] = [product.tradeName, product.nameTh ?? '', product.genericName ?? '', ...product.otherNames].map(plainly)
+    const names = [product.tradeName, product.nameTh ?? '', ...product.otherNames, product.genericName ?? ''].map(plainly)
+    const [name = ''] = names
     const strength = plainly(product.strengthText ?? '')
     const stopped = product.cannotSellBecause.filter(isRefused)
     const found = product.units.flatMap((unit) => [...new Set(unit.barcodes.map(({ barcode }) => keyOf(barcode)))].map((key): [string, Place] => {
@@ -165,8 +177,9 @@ export function catalogueOf(products: Iterable<SaleProduct>) {
       return [key, { product, unit, because: isConfirmed ? stopped : [...stopped, 'barcode_not_confirmed'] }]
     }))
     indexed.set(product.id, {
-      product, name, whole: squeezed(`${name} ${strength}`.trim()), isStopped: stopped.some(isStopped), codes: new Set(found.map(([key]) => key)), text: [name, ...others, strength].join('\n'),
-      strength: strengthsIn(strength).strengths, inNames: [name, ...others].map((each) => strengthsIn(each).strengths),
+      product, name, whole: squeezed(`${name} ${strength}`.trim()), isStopped: stopped.some(isStopped), codes: new Set(found.map(([key]) => key)), text: [...names, strength].join('\n'),
+      named: names.slice(0, -1).filter((each) => each.trim()).flatMap((each) => [squeezed(each.trim()), squeezed(`${each} ${strength}`.trim())]), own: `${name}\n${strength}`,
+      strength: strengthsIn(strength).strengths, inNames: names.map((each) => strengthsIn(each).strengths),
     })
     for (const [key, place] of found) byCode.set(key, [...(byCode.get(key) ?? []), place])
   }
@@ -193,7 +206,7 @@ export function catalogueOf(products: Iterable<SaleProduct>) {
     const asTyped = lookFor(indexed.values(), read(typed))
     const other = asTyped.some(isSold) ? undefined : lookInOther(indexed.values(), typed)
     const { all: found, searched } = other && (!asTyped.length || other.all.some(isSold)) ? other : { all: asTyped, searched: typed }
-    found.sort((a, b) => a.nearBecause.length - b.nearBecause.length || places[stockOf(a.product)] - places[stockOf(b.product)]
+    found.sort((a, b) => a.nearBecause.length - b.nearBecause.length || a.rank - b.rank || places[stockOf(a.product)] - places[stockOf(b.product)]
       || (b.product.timesSold ?? -1) - (a.product.timesSold ?? -1) || (a.name < b.name ? -1 : a.name > b.name ? 1 : a.product.id - b.product.id))
     const all = found.filter(isSold)
     const stopped = found.filter((each) => each.isStopped && (!all.length || each.nearBecause.every((why) => why === 'other_layout'))).map(({ product, nearBecause }) => hitOf(product, nearBecause))
