@@ -58,3 +58,12 @@ test('POS-07/S39 of a made-up cough syrup of 60 ml three bottles pass gate 26, f
   }
   expect([stops(3), stops(4), stops(1, withBottle({ bottleMl: null }))]).toEqual([[], ['over_limit'], ['limit_liquid_uncountable']])
 })
+
+test('POS-03/S13 the number that this device made for a product is kept, a set without it can be used, and one that is no text is refused', () => {
+  const [one, ...others] = file.set.products
+  const read = (more: object) => readSet(timed({ ...file.set, products: [{ ...one, ...more }, ...others] }))
+  const tillId = '00000000-0000-4000-8000-000000000001'
+  expect(read({ tillId }).data?.products.map((p) => p.tillId)).toEqual([tillId, ...others.map(() => undefined)])
+  expect(read({}).data?.products.some((p) => p.tillId)).toBe(false)
+  expect(read({ tillId: 5 }).data).toBeNull()
+})

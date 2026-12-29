@@ -20,7 +20,7 @@ let holdFound: Promise<void> | undefined
 let found: Reply
 
 const [first, second, third] = ['2000000000046', '2000000000022', '2000000000039']
-const seenOn = (id: number, barcode: string): ProductBarcode => ({ id, barcode, confirmedAt: '2026-12-24T07:05:00Z', confirmedBy: 'สมมติ คนยิง' })
+const seenOn = (id: number, barcode: string): ProductBarcode => ({ id, barcode, canScan: true, confirmedAt: '2026-12-24T07:05:00Z', confirmedBy: 'สมมติ คนยิง' })
 const unit = (id: number, name: string, factor: number, barcodes: ProductBarcode[] = []): ProductUnit => ({ id, name, factor, isBase: factor === 1, barcodes })
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
 const taken = (at: object) => refused(409, 'barcode_taken', 'บาร์โค้ดนี้ผูกกับหน่วยอื่นอยู่แล้ว', { at })
@@ -55,7 +55,7 @@ beforeEach(() => {
     id: 1, version: 3, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null },
     details: { ...nameless, kind: 'drug', legalClass: 'dangerous', tradeName: 'Sommut', dosageForm: null, bottleMl: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด' },
   }
-  units = [unit(10, 'เม็ด', 1), unit(11, 'แผง', 10, [{ id: 80, barcode: second, confirmedAt: null, confirmedBy: null }]), unit(12, 'กล่อง', 1000, [seenOn(81, first)])]
+  units = [unit(10, 'เม็ด', 1), unit(11, 'แผง', 10, [{ id: 80, barcode: second, canScan: false, confirmedAt: null, confirmedBy: null }]), unit(12, 'กล่อง', 1000, [seenOn(81, first)])]
   replies = {}
   sent = []
   asked = []
@@ -113,6 +113,21 @@ test('PRD-04/S14 every unit is written out with its barcodes and who scanned the
   expect(strip).toContain(`แผง = 10 เม็ด${second}ยังไม่ยิงยืนยัน`)
   expect(box).toContain(`กล่อง = 1,000 เม็ด${first}ยิงยืนยันแล้ว โดย สมมติ คนยิง`)
   expect(names().filter((each) => /^(แก้หน่วย|เลิกใช้)/.test(each ?? ''))).toEqual(['แก้หน่วย: แผง', 'เลิกใช้: แผง', 'แก้หน่วย: กล่อง', 'เลิกใช้: กล่อง'])
+})
+
+test.each([true, false])('POS-03/S7 the tills of this shop sell with a barcode that nobody confirmed: %s, and the details say the same', async (canScan) => {
+  units = [unit(10, 'เม็ด', 1, [{ id: 80, barcode: second, canScan, confirmedAt: null, confirmedBy: null }, { id: 82, barcode: third, canScan: false, confirmedAt: null, confirmedBy: null }])]
+  await open()
+  const lines = [...document.querySelectorAll('[aria-label="หน่วยและบาร์โค้ด"] li li')].map((each) => each.textContent)
+  expect(lines.map((each) => [each.includes('ยังไม่ยิงยืนยัน'), each.includes('ขายด้วยเลขนี้ไม่ได้')])).toEqual([[true, !canScan], [true, true]])
+})
+
+test.each([true, false])('POS-03/S7 the tills of this shop sell with a barcode that nobody confirmed: %s, and who looks for it is told the same', async (canScan) => {
+  found = { status: 200, body: { product: rowOf(2, 'Other made up'), unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: false, canScan, canSell: canScan } }
+  await page()
+  await look(second)
+  const said = document.body.textContent
+  expect([said.includes('ยังไม่ยิงยืนยันเลขนี้กับกล่อง'), said.includes('จึงขายด้วยเลขนี้ไม่ได้')]).toEqual([true, !canScan])
 })
 
 test.each<[string, Reply]>([['they cannot be loaded', refused(500, 'internal', 'ระบบผิดพลาด')], ['they are of another version', { status: 200, body: { version: 4, units: [] } }]])('PRD-04/S14 the units are not known when %s, and nothing is changed until they are', async (_, reply) => {
@@ -253,7 +268,7 @@ test('PRD-05/S14 a number in use says where it is, and that product can be opene
   expect([top().includes(third), top().includes('Other made up หน่วย ขวด'), listed()[1]?.includes(third)]).toEqual([true, true, false])
   await push('เปิดดู Other made up')
   expect(top()).toContain('เปิดดูไม่ได้')
-  found = { status: 200, body: { product: rowOf(2, 'Other made up'), unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: true, canSell: true } }
+  found = { status: 200, body: { product: rowOf(2, 'Other made up'), unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: true, canScan: true, canSell: true } }
   await push('เปิดดู Other made up')
   expect([dialogs().length, find('[role=dialog] h2').textContent]).toEqual([1, 'Other made up'])
 })
@@ -310,7 +325,7 @@ test.each<[string, () => Promise<void>, number]>([
   ['the next one was scanned', async () => { field(code).focus(); await scan(second) }, 2],
 ])('PRD-05/S17 the other product does not open late, after %s', async (_, then, shown) => {
   replies['/api/products/1/units/11/barcodes'] = [taken({ productId: 2, tradeName: 'Other made up', unit: 'ขวด' })]
-  found = { status: 200, body: { product: rowOf(2, 'Other made up'), unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: true, canSell: true } }
+  found = { status: 200, body: { product: rowOf(2, 'Other made up'), unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: true, canScan: true, canSell: true } }
   await open()
   await push('ยิงบาร์โค้ด: แผง')
   await scan(third)
@@ -333,7 +348,7 @@ test('PRD-05/S16 a scan in the search finds the product, and only a number that 
   expect([document.querySelectorAll('tbody tr').length, isSelected(field('ค้นด้วย')), asked.some((path) => path.startsWith('/api/barcode'))]).toEqual([1, true, false])
   await look(third)
   expect(document.body.textContent).toContain('เลขนี้ยังไม่ได้ผูกกับสินค้าใด')
-  found = { status: 200, body: { product: rowOf(2, 'Other made up'), unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: false, canSell: false } }
+  found = { status: 200, body: { product: rowOf(2, 'Other made up'), unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: false, canScan: false, canSell: false } }
   await look(second)
   expect([document.body.textContent.includes('ยังไม่ได้ผูก'), document.body.textContent.includes('Other made up หน่วย ขวด'), document.body.textContent.includes('ยังไม่ยิงยืนยัน')]).toEqual([false, true, true])
   await push('เปิดดู Other made up')
@@ -362,7 +377,7 @@ test('PRD-05/S21 with a Thai keyboard the code is bound as the scanner read it, 
 
 test.each([true, false])('PRD-01/S131 the box of a scanned number that the list does not show says when there is no price: %s', async (hasPrice) => {
   await page()
-  found = { status: 200, body: { product: { ...rowOf(2, 'Other made up'), price: { hasPrice, startsAt: null } }, unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: true, canSell: true } }
+  found = { status: 200, body: { product: { ...rowOf(2, 'Other made up'), price: { hasPrice, startsAt: null } }, unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: true, canScan: true, canSell: true } }
   await look(second)
   expect([document.body.textContent.includes('Other made up หน่วย ขวด'), document.body.textContent.includes('ขวดยังไม่มีราคา')]).toEqual([true, !hasPrice])
 })

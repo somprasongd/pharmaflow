@@ -51,7 +51,7 @@ function Barcodes({ of: { barcodes }, isBusy, onRemove }: { of: ProductUnit; isB
           <span className="font-display tabular-nums">{each.barcode}</span>
           {each.confirmedAt
             ? <span className="text-sm text-muted-foreground">ยิงยืนยันแล้ว โดย {each.confirmedBy ?? UNKNOWN} เมื่อ {formatDateTime(each.confirmedAt)}</span>
-            : <span className="rounded-sm border border-dashed border-unknown-border bg-unknown-surface px-2 py-0.5 font-display text-sm font-semibold text-unknown-foreground">ยังไม่ยิงยืนยัน ขายด้วยเลขนี้ไม่ได้</span>}
+            : <span className="rounded-sm border border-dashed border-unknown-border bg-unknown-surface px-2 py-0.5 font-display text-sm font-semibold text-unknown-foreground">ยังไม่ยิงยืนยัน{!each.canScan && ' ขายด้วยเลขนี้ไม่ได้'}</span>}
           {onRemove && <Button variant="ghost" size="sm" busy={isBusy} aria-label={`ถอด ${each.barcode}`} onClick={() => onRemove(each)}>ถอด</Button>}
         </li>
       ))}

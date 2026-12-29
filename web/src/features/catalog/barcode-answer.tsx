@@ -28,8 +28,8 @@ export function BarcodeAnswer({ code, mayEdit, onOpen }: { code: string; mayEdit
   }
   if (error) return <Notice kind="unknown" title="ไม่ทราบว่าเลขนี้ผูกกับสินค้าใด" actions={!fields && <Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{fields?.[0]?.message ?? error.message}</Notice>
   if (!data) return <p role="status">กำลังค้นหา…</p>
-  const { product, unit, isConfirmed } = data
-  const reasons = [...(isConfirmed ? [] : ['ยังไม่ยิงยืนยันเลขนี้กับกล่อง จึงขายด้วยเลขนี้ไม่ได้']), ...whyNot(product).map(({ text }) => text), ...(priceInList(product.price) === 'none' ? ['ยังไม่มีราคา'] : [])]
+  const { product, unit, isConfirmed, canScan } = data
+  const reasons = [...(isConfirmed ? [] : [`ยังไม่ยิงยืนยันเลขนี้กับกล่อง${canScan ? '' : ' จึงขายด้วยเลขนี้ไม่ได้'}`]), ...whyNot(product).map(({ text }) => text), ...(priceInList(product.price) === 'none' ? ['ยังไม่มีราคา'] : [])]
   return (
     <Notice kind="warn" title="เลขนี้ผูกอยู่แล้ว แต่ไม่อยู่ในรายการที่กำลังดู" actions={<Button variant="outline" onClick={() => onOpen(product)}>เปิดดู {product.tradeName}</Button>}>
       <p className="wrap-anywhere">อยู่ที่ {product.tradeName} หน่วย {unit}</p>

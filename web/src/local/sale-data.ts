@@ -34,6 +34,8 @@ export interface ProductInShop extends Omit<SaleProduct, 'product' | 'stock' | '
   cannotSellBecause: readonly string[]
   /** To tell whether a label that is kept is for what this product is now (label-store.ts). Null: not sold here. Missing: as bottleMl. */
   labelKey?: string | null | undefined
+  /** The number that this device made for it, when somebody added it here during a sale. Missing: nobody did. */
+  tillId?: string | undefined
   /** Of this and its lots, as the server gave it. It goes back as it is, to ask what changed (POST /api/sale-set/changes). */
   fingerprint: string
   product: Omit<ProductToSell, 'isForSale' | 'kind' | OfTheCount> & { kind: string | null }
@@ -102,7 +104,7 @@ const orNone = <T>(read: Read<T>): Read<T | undefined> => (x) => (x === undefine
 const price = fields<ShopPrice>({ kind: is((x) => x === 'retail' || x === 'member'), minQty: id, satang: orNull(id), isTotal: yesOrNo, isCancelled: yesOrNo, startsAt: time })
 const unit = fields<UnitInShop>({ id, name: text, factor: id, barcodes: list(fields({ barcode: text, isConfirmed: yesOrNo })), retiredAt: orNull(time), prices: list(price) })
 const product = fields<ProductInShop>({
-  id, fingerprint: text, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text), bottleMl: orNone(orNull(id)), labelKey: orNone(orNull(text)),
+  id, fingerprint: text, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text), bottleMl: orNone(orNull(id)), labelKey: orNone(orNull(text)), tillId: orNone(text),
   cannotSellBecause: list(text), timesSold: orNull(count), units: list(unit),
   product: fields({ kind: orNull(text), needsPharmacist: yesOrNo, namedLikeDrug: yesOrNo, isInfantFormula: orNull(yesOrNo), legalClass: orNull(text), hasIngredient: orNull(yesOrNo) }),
 })
