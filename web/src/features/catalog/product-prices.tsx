@@ -19,7 +19,7 @@ type Ask = { form: 'set'; which: Pick<Which, 'priceType'> & { minQty?: number };
 type Said = { unitId: number; text?: string; title?: string; isUnsure?: boolean; /** What was asked for. */ what?: string; /** From what, when that is not so any more. */ before?: SeenUnit }
 
 /** mustLook: nobody knows what the server has now, so nothing else is sent until it was loaded. */
-type PricesProps = { productId: number; mustLook: boolean; onMustLook: (mustLook: boolean) => void }
+type PricesProps = { productId: number; mustLook: boolean; onMustLook: (mustLook: boolean) => void; /** Something was sent, whatever came of it. */ onSent: () => void }
 
 /** The prices of a product in this shop. mayPrice: without it nothing is asked. */
 export function PricesPart({ mayPrice, ...rest }: PricesProps & { mayPrice: boolean }) {
@@ -35,7 +35,7 @@ function RightIsGone() {
   return <p ref={words} role="status" tabIndex={-1} className="rounded-sm">สิทธิ์แก้ราคาขายของคุณถูกถอนแล้ว ถ้าเพิ่งกดบันทึกราคา ให้คนที่มีสิทธิ์ดูว่าบันทึกแล้วหรือยัง</p>
 }
 
-function Prices({ productId, mustLook, onMustLook }: PricesProps) {
+function Prices({ productId, mustLook, onMustLook, onSent }: PricesProps) {
   const client = useQueryClient()
   const { data, error, isFetching, refetch } = usePrices(productId)
   const [asking, setAsking] = useState<Ask & SeenUnit>()
@@ -65,6 +65,7 @@ function Prices({ productId, mustLook, onMustLook }: PricesProps) {
   /** Sends once. Whatever comes of it, somebody looks at what there is now before they send anything else. */
   async function send(asked: Ask & SeenUnit, request: Promise<{ status: number; data: unknown }>, what: string, done = `${what} แล้ว`): Promise<FieldProblem[] | undefined> {
     const unitId = asked.unit.id
+    onSent()
     const { isDone, isUnsure, problem } = resultOf(await request.catch(() => undefined))
     if (!isDone && !isUnsure && problem.fields?.length && asked.form === 'set') return problem.fields
     // It may be a name, which stands with the units and barcodes too. Asked only for who may see those, and a form that is open keeps what it had.

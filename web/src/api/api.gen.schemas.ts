@@ -2931,6 +2931,18 @@ export interface BarcodeTaken {
 }
 
 /**
+ * Whether somebody who is no member can buy any unit of it now, in any number, for what this shop set. canSell does not go by it. In the list of products and in BarcodeFound
+ */
+export interface RetailState {
+  hasPrice: boolean;
+  /**
+     * Without a price: when the first that was set for later begins. Null: none was
+     * @nullable
+     */
+  startsAt: string | null;
+}
+
+/**
  * Null: not known. Everybody who unlocked the device gets this: no cost, and nothing that only who edits products needs
  */
 export interface ProductToSell {
@@ -2962,6 +2974,7 @@ export interface ProductToSell {
   pictureToCheck: boolean;
   /** Of the product as this shows it, for picture/send */
   version: number;
+  price?: RetailState;
 }
 
 export interface BarcodeFound {
@@ -3063,6 +3076,27 @@ export interface ProductLots {
   /** How many can be sold, in the base unit: not what has expired or is kept apart */
   canTake: number;
   lots: ProductLot[];
+}
+
+/**
+ * All in the base unit. No cost
+ */
+export interface ProductBalance {
+  productId: number;
+  /** false: this shop never had a lot of it, which is not the same as none left */
+  wasReceived: boolean;
+  /** As in ProductLots */
+  canTake: number;
+  /** Has expired, and nobody has put it aside yet */
+  expired: number;
+  quarantined: number;
+  toDestroy: number;
+  /** Was sold, and no lot is known that it came from */
+  backordered: number;
+}
+
+export interface ProductBalances {
+  balances: ProductBalance[];
 }
 
 /**
@@ -4506,6 +4540,8 @@ export type ListProductsParams = {
   unchecked?: boolean;
   /** true: only what has no picture yet */
   noPicture?: boolean;
+  /** true: only what has no price now, as in RetailState */
+  noPrice?: boolean;
   /**
    * next of the answer before, with the same filters
    * @maxLength 30
@@ -4576,6 +4612,14 @@ export type FindCentralItemsParams = {
    * @maxLength 30
    */
   page?: string;
+};
+
+export type ListProductBalancesParams = {
+  /**
+   * The ids with a comma between them, such as 1,2. Up to 50
+   * @maxLength 1000
+   */
+  ids: string;
 };
 
 export type ListExpiringLotsParams = {

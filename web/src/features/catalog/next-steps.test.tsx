@@ -51,3 +51,14 @@ test('PRD-01/S113 opened from where goods are received, there is no step for tha
   await open({ isNew: true, onReceive: null })
   expect([steps().length, steps().some((each) => each?.includes('รับของ'))]).toEqual([3, false])
 })
+
+test.each<[string, Parameters<typeof open>[0]]>([
+  ['it came without its price', { isCurrent: true }],
+  ['the list may be old', { row: { ...row, price: { hasPrice: true, startsAt: null } } }],
+  ['the list may be old, and only the list is known', { mayEdit: false, row: { ...row, canSell: true, cannotSellBecause: [], price: { hasPrice: true, startsAt: null } } }],
+])('PRD-01/S131 who may not see prices does not read that it can be sold when nobody knows of the price: %s', async (_, props) => {
+  answers['/api/products/1'] = { ...(answers['/api/products/1'] as object), canSell: true, cannotSellBecause: [] }
+  await open(props)
+  const words = find('[aria-label="รายละเอียดสินค้า"]').textContent
+  expect([/^(ไม่ทราบ: )?ไม่ทราบว่า(มีราคาแล้วหรือยัง|ตอนนี้ขายได้หรือไม่)/.test(words), words.startsWith('ขายได้')]).toEqual([true, false])
+})

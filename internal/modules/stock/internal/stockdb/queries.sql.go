@@ -497,6 +497,66 @@ func (q *Queries) IsLotVoided(ctx context.Context, arg IsLotVoidedParams) (bool,
 	return exists, err
 }
 
+const listBalances = `-- name: ListBalances :many
+with lots as (
+  select l.product_id, coalesce(sum(b.qty) filter (where b.status = 'sellable' and not stock.is_expired(l.exp_date)), 0)::bigint as can_take,
+    coalesce(sum(b.qty) filter (where b.status = 'sellable' and stock.is_expired(l.exp_date)), 0)::bigint as expired,
+    coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::bigint as quarantined, coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::bigint as to_destroy
+  from stock.lot l left join stock.stock_balance b on b.shop_id = l.shop_id and b.lot_id = l.id
+  where l.shop_id = $1::bigint and l.product_id = any ($2::bigint[]) group by l.product_id
+), lacked as (
+  select b.product_id, sum(b.qty + coalesce((select sum(m.qty_delta) from stock.stock_movement m where m.shop_id = b.shop_id and m.backorder_id = b.id), 0))::bigint as qty
+  from stock.backorder b where b.shop_id = $1::bigint and b.product_id = any ($2::bigint[]) group by b.product_id)
+select o.id::bigint as product_id, (lots.product_id is not null)::boolean as was_received, coalesce(lots.can_take, 0)::bigint as can_take, coalesce(lots.expired, 0)::bigint as expired,
+  coalesce(lots.quarantined, 0)::bigint as quarantined, coalesce(lots.to_destroy, 0)::bigint as to_destroy, coalesce(lacked.qty, 0)::bigint as backordered
+from (select distinct unnest($2::bigint[]) as id) o left join lots on lots.product_id = o.id left join lacked on lacked.product_id = o.id order by o.id
+`
+
+type ListBalancesParams struct {
+	Shop     int64
+	Products []int64
+}
+
+type ListBalancesRow struct {
+	ProductID   int64
+	WasReceived bool
+	CanTake     int64
+	Expired     int64
+	Quarantined int64
+	ToDestroy   int64
+	Backordered int64
+}
+
+// One row for each of these products, also for one that this shop never had. backordered: what bills took that no lot is
+// known of yet.
+func (q *Queries) ListBalances(ctx context.Context, arg ListBalancesParams) ([]ListBalancesRow, error) {
+	rows, err := q.db.Query(ctx, listBalances, arg.Shop, arg.Products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBalancesRow
+	for rows.Next() {
+		var i ListBalancesRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.WasReceived,
+			&i.CanTake,
+			&i.Expired,
+			&i.Quarantined,
+			&i.ToDestroy,
+			&i.Backordered,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExpiring = `-- name: ListExpiring :many
 select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, coalesce(l.exp_date - $1::text::date, 0)::integer as days_left,
   b.sellable, b.quarantined, b.to_destroy

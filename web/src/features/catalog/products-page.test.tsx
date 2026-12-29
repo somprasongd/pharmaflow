@@ -32,7 +32,7 @@ function made(id: number, rest: Partial<Product> = {}, details: Partial<ProductD
   }
 }
 const rowOf = ({ id, details: { tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit }, shop, canSell, cannotSellBecause, checkedAt }: Product) =>
-  ({ id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause, isChecked: checkedAt !== null })
+  ({ id, tradeName, nameTh, genericName, strengthText, kind, legalClass, baseUnit, storagePlace: shop?.storagePlace ?? null, canSell, cannotSellBecause, isChecked: checkedAt !== null, price: { hasPrice: true, startsAt: null } })
 
 function answer(url: URL, body?: Record<string, unknown>): Reply {
   const [, id, what] = /^\/api\/products\/(\d+)\/?(\w*)$/.exec(url.pathname) ?? []
@@ -254,7 +254,7 @@ test('PRD-01/S73 only what has no picture is asked with the other filters and st
     await show(page())
   }
   await settle()
-  expect([address, searches().at(-1), boxes().map((each) => each.checked)]).toEqual(['?unchecked=true&noPicture=true', 'unchecked=true&noPicture=true', [true, true]])
+  expect([address, searches().at(-1), boxes().map((each) => each.checked)]).toEqual(['?unchecked=true&noPicture=true', 'unchecked=true&noPicture=true', [true, true, false]])
   expect(text()).toMatch('ไม่พบสินค้าที่ตรงกับคำค้นหรือตัวกรอง')
 })
 

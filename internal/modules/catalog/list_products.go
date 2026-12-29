@@ -23,7 +23,7 @@ const (
 // that only who edits products needs. page is the number of the last product before it,
 // and among the unchecked its place there.
 func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListProductsParams) (out catalogapi.ProductPage, err error) {
-	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Same: []int64{}, Maybe: []int64{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, NoPicture: p.NoPicture != nil && *p.NoPicture, Most: productsOnPage + 1}
+	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Same: []int64{}, Maybe: []int64{}, Priced: []int64{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, NoPicture: p.NoPicture != nil && *p.NoPicture, Most: productsOnPage + 1}
 	var wrong []problem.Field
 	var strengths []strength
 	var names []string
@@ -72,6 +72,7 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 		return out, problem.Wrong(wrong...)
 	}
 	var rows []catalogdb.ListProductsRow
+	var states map[int64]catalogapi.RetailState
 	if err := s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		q := catalogdb.New(r)
 		if ask.Strictest = []string{}; ask.Unchecked {
@@ -103,7 +104,29 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 				}
 			}
 		}
-		rows, err = q.ListProducts(ctx, ask)
+		if p.NoPrice != nil && *p.NoPrice {
+			ever, err := q.ProductsWithPrices(ctx, who.Shop)
+			if err != nil {
+				return err
+			}
+			all, err := s.retailStates(ctx, r, ever)
+			if err != nil {
+				return err
+			}
+			for id, state := range all {
+				if state.HasPrice {
+					ask.Priced = append(ask.Priced, id)
+				}
+			}
+		}
+		if rows, err = q.ListProducts(ctx, ask); err != nil {
+			return err
+		}
+		ids := make([]int64, len(rows))
+		for i, row := range rows {
+			ids[i] = row.ID
+		}
+		states, err = s.retailStates(ctx, r, ids)
 		return err
 	}); err != nil {
 		return out, err
@@ -119,9 +142,59 @@ func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListP
 	for _, row := range rows {
 		out.Products = append(out.Products, catalogapi.ProductToSell{Id: row.ID, TradeName: row.TradeName, NameTh: row.NameTh, GenericName: row.GenericName,
 			StrengthText: row.StrengthText, Kind: row.Kind, LegalClass: row.LegalClass, BaseUnit: row.BaseUnit, StoragePlace: row.StoragePlace,
-			CanSell: len(row.CannotSell) == 0, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked, PictureId: row.PictureFileID, PictureToCheck: row.PictureToCheck, Version: row.Version})
+			CanSell: len(row.CannotSell) == 0, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked, PictureId: row.PictureFileID, PictureToCheck: row.PictureToCheck, Version: row.Version, Price: new(states[row.ID])})
 	}
 	return out, nil
+}
+
+// retailStates says for each of these products whether anybody can buy it now in the shop of the transaction, whatever else
+// may stop the sale: any retail price of a unit in use that a sale would take (ToPrice.uses). Members do not count: no sale
+// knows one yet. One that was never priced has the zero value.
+func (s *Service) retailStates(ctx context.Context, r db.Reader, products []int64) (map[int64]catalogapi.RetailState, error) {
+	q, shop, all := catalogdb.New(r), r.Actor().Shop, map[int64]catalogapi.RetailState{}
+	bulk, err := org.IsOpen(ctx, r, org.DrugBulkPrice)
+	if err != nil {
+		return nil, err
+	}
+	units, err := UnitsOf(ctx, r, products)
+	if err != nil {
+		return nil, err
+	}
+	ids, productOf, usesQuantity := []int64{}, map[int64]int64{}, map[int64]bool{}
+	for _, u := range units {
+		if !u.IsRetired {
+			ids, productOf[u.ID] = append(ids, u.ID), u.Product
+		}
+	}
+	now, err := q.Clock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	priced, err := q.PricedUnits(ctx, catalogdb.PricedUnitsParams{Shop: shop, Units: ids, At: now})
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range priced {
+		_, usesQuantity[u.ID] = toPrice(u).uses(bulk)
+	}
+	rows, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: shop, Units: ids, At: now})
+	if err != nil {
+		return nil, err
+	}
+	rows = slices.DeleteFunc(rows, func(p catalogdb.PricesFromRow) bool {
+		return p.PriceType != string(catalogapi.PriceRetail) || p.MinQty > 1 && !usesQuantity[p.ProductUnitID]
+	})
+	for _, p := range prices(rows).at(now.Time) {
+		all[productOf[p.ProductUnitID]] = catalogapi.RetailState{HasPrice: true}
+	}
+	for _, p := range rows {
+		state := all[productOf[p.ProductUnitID]]
+		if at := p.StartsAt.Time; !state.HasPrice && !p.IsCancelled && p.PriceSatang != nil && at.After(now.Time) && (state.StartsAt == nil || at.Before(*state.StartsAt)) {
+			state.StartsAt = &at
+			all[productOf[p.ProductUnitID]] = state
+		}
+	}
+	return all, nil
 }
 
 // words are those that somebody typed, each once.

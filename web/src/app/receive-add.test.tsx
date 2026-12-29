@@ -44,6 +44,7 @@ function answer(method: string, url: URL, body: Record<string, unknown>): Reply 
   if (path === '/api/products-to-receive') return ok({ products: products.filter(({ id }) => searchParams.get('ids')?.split(',').includes(`${id}`)).map(({ id, name, units }) => ({ id, tradeName: name, strengthText: null, units: units.map((unit) => ({ unitId: unit.id, unitName: unit.name, unitFactor: unit.factor, baseUnit: 'เม็ด' })) })) })
   if (path === '/api/products' && method === 'GET') return ok({ products: products.filter((one) => one.isInShop === (searchParams.get('status') !== 'not_in_shop') && one.name.includes(searchParams.get('q') ?? '')).map(inList) })
   if (path === '/api/products') { const { tradeName, strengthText } = body.details as { tradeName: string; strengthText: string }; return ok({ id: make(tradeName, { isInShop: false, strength: strengthText }) }) }
+  if (path === '/api/product-balances') return ok({ balances: [{ productId: Number(searchParams.get('ids')), wasReceived: false, canTake: 0, expired: 0, quarantined: 0, toDestroy: 0, backordered: 0 }] })
   if (path === '/api/sent-pictures') return ok({ pictures: [] })
   if (path === '/api/product-choices') return ok({ dosageForms: [], routes: [], legalClasses: [], strengthUnits: [] })
   if (path === '/api/central-items') return ok({ items: central.filter(({ name }) => name.includes(searchParams.get('q') ?? '')).map(({ id, name, productId, strength = null }) => ({ id, kind: 'device', tradeName: name, nameTh: null, genericName: null, strengthText: strength, dosageForm: null, route: null, manufacturer: null, registrationNo: null, legalClass: null, registeredClass: null, labelClass: null, classSources: 'unknown', conditionText: null, ingredientsKnown: 'complete', baseUnit: 'เม็ด', productId })) })
@@ -833,6 +834,18 @@ test('BUY-01/S123 BUY-01/S57 a line that was made for another box does not answe
   await copyForBox()
   await push('ปิด')
   expect([lines(), ...waiting()]).toEqual([['1. Made-up A', '2. Made-up B'], 0, 1, 0, true])
+})
+
+test('STK-05/S39 the details that open while receiving say how many there are, and no button leaves the receipt', async () => {
+  await open()
+  await type(place, 'Made-up new')
+  await push('ไม่มีในร้าน เพิ่มสินค้าใหม่')
+  await found()
+  await push('พิมพ์เอง “Made-up new”')
+  await type('หน่วยฐาน', 'ชิ้น')
+  await push('เพิ่มสินค้า')
+  const words = document.querySelector('[aria-label="รายละเอียดสินค้า"]')?.textContent
+  expect([words?.includes('ยังไม่เคยรับเข้า'), words?.includes('ดูทุก Lot')]).toEqual([true, false])
 })
 
 test('PRD-01/S112 PRD-01/S113 a product that is typed while receiving lists what is left before it can be sold, without receiving', async () => {
