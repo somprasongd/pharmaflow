@@ -29,3 +29,9 @@ test('BIL-01/S92 what nobody looked at is not told as wrong, and an unknown reas
 test.each(['product_unknown', 'goods_other', 'product_changed', 'sold_at_wrong', 'check_failed', 'unreadable', 'too_much', 'event_wrong', 'failed', 'other_content'])('BIL-01/S104 %s says that nobody looked at it as a drug', (why) => {
   expect(wordsOf(why)[1]).toMatch(/ยังไม่ได้ตรวจเรื่องแพ้ยา ยาตีกัน .*ใบสั่งยา.* ถ้าเป็นยาให้เภสัชกรดู/)
 })
+
+test('SYS-04/S71 whether a pharmacist was on duty is told in two ways, and neither says anything of a PIN', () => {
+  const [nobody, unsure] = [wordsOf('no_pharmacist_on_duty'), wordsOf('duty_unproven')]
+  expect([nobody[0], unsure[0]]).toEqual([expect.stringContaining('ไม่พบเภสัชกร'), expect.stringMatching(/^ยังไม่ทราบ.*ไม่ได้แปลว่าผิด$/)])
+  expect([...nobody, ...unsure].filter((each) => /PIN|ปลอดภัย/.test(each))).toEqual([])
+})

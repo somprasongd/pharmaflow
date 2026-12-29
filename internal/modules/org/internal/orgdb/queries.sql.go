@@ -608,6 +608,31 @@ func (q *Queries) CreateFirstShop(ctx context.Context, arg CreateFirstShopParams
 	return column_1, err
 }
 
+const devicesAt = `-- name: DevicesAt :many
+select d.id from org.device d where d.shop_id = org.shop() and d.created_at <= $1 and (d.revoked_at is null or d.revoked_at > $1) order by d.id
+`
+
+// Those that were of the shop at a time, and not revoked by then.
+func (q *Queries) DevicesAt(ctx context.Context, at pgtype.Timestamptz) ([]int64, error) {
+	rows, err := q.db.Query(ctx, devicesAt, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const devicesOfDay = `-- name: DevicesOfDay :one
 select a.made::bigint as made, coalesce(ceil(extract(epoch from a.frees_at + interval '24 hours' - clock_timestamp()) / 3600), 0)::integer as hours,
   exists (select from org.device o where o.shop_id = org.shop() and o.revoked_at is null and o.id <> $1::bigint)::boolean as others
@@ -1532,6 +1557,32 @@ func (q *Queries) NamesOfStaff(ctx context.Context) ([]NamesOfStaffRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const nextAfter = `-- name: NextAfter :one
+select coalesce(case when bool_or(e.happened_at > e.created_at + interval '5 minutes') then 0 else min(e.device_seq) filter (where e.happened_at > $1) end, 0)::bigint as seq
+from org.device_event e where e.shop_id = org.shop() and e.device_id = $2 and coalesce(e.series, '') = $3::text and e.device_seq >= $4::bigint
+`
+
+type NextAfterParams struct {
+	At     pgtype.Timestamptz
+	Device int64
+	Series string
+	Since  int64
+}
+
+// The first number after one of a series that went to something later than a time, or 0. Also 0 when any of them came more than five
+// minutes before its own time (aroundUnlock): then the clock of the device does not say what was before.
+func (q *Queries) NextAfter(ctx context.Context, arg NextAfterParams) (int64, error) {
+	row := q.db.QueryRow(ctx, nextAfter,
+		arg.At,
+		arg.Device,
+		arg.Series,
+		arg.Since,
+	)
+	var seq int64
+	err := row.Scan(&seq)
+	return seq, err
 }
 
 const notAddedBy = `-- name: NotAddedBy :many

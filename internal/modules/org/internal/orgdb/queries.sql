@@ -317,6 +317,16 @@ select distinct on (l.device_id, l.staff_id) l.device_id, l.staff_id::bigint as 
   coalesce(l.duty_why, '')::text as why, coalesce(d.revoked_at <= sqlc.arg(at), false)::boolean as is_revoked
 from last l join org.device d on d.shop_id = l.shop_id and d.id = l.device_id order by l.device_id, l.staff_id, l.is_same desc, l.happened_at desc, l.device_seq desc, l.id desc;
 
+-- name: DevicesAt :many
+-- Those that were of the shop at a time, and not revoked by then.
+select d.id from org.device d where d.shop_id = org.shop() and d.created_at <= sqlc.arg(at) and (d.revoked_at is null or d.revoked_at > sqlc.arg(at)) order by d.id;
+
+-- name: NextAfter :one
+-- The first number after one of a series that went to something later than a time, or 0. Also 0 when any of them came more than five
+-- minutes before its own time (aroundUnlock): then the clock of the device does not say what was before.
+select coalesce(case when bool_or(e.happened_at > e.created_at + interval '5 minutes') then 0 else min(e.device_seq) filter (where e.happened_at > sqlc.arg(at)) end, 0)::bigint as seq
+from org.device_event e where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and coalesce(e.series, '') = sqlc.arg(series)::text and e.device_seq >= sqlc.arg(since)::bigint;
+
 -- name: UnlockToTell :one
 -- The unlock with the server that an event of this person tells of: the nearest one of which no event told yet. After LockDeviceEvents.
 select u.id from org.staff_unlock u where u.shop_id = org.shop() and u.device_id = sqlc.arg(device) and u.staff_id = sqlc.arg(staff) and u.unlocked_at between sqlc.arg(since) and sqlc.arg(until)

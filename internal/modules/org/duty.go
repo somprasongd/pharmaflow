@@ -84,9 +84,7 @@ func (all Duties) Of(staff int64) DutyState {
 // DutiesAt gives who was on duty in the shop of the transaction at u.At, on which device, whatever order the events came in. In the series of u its number goes before
 // the clock. Without a Seq all goes by the clock. The Staff and the Slack of u do not matter. hasAll: whether the server has all that a
 // device numbered in this series after this number and until then. Only who knows the bills too can tell, and a number of which nothing came may be of somebody who left.
-//
-// Not yet good enough to decide about a bill. First these have to be settled (issue 485): what hasAll counts as here, also of other series and of what nobody could
-// read, a device that told nothing of a person, a duty that ended without anybody saying so, how far the clock of a device may be off, and that a post counts at the time of the sale.
+// PharmacistAt decides about a bill with it.
 func DutiesAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64, series string, after int64) (bool, error)) (Duties, error) {
 	rows, err := orgdb.New(r).DutiesAt(ctx, orgdb.DutiesAtParams{Device: u.Device, Series: u.Series, Seq: u.Seq, At: pgtype.Timestamptz{Time: u.At, Valid: true}})
 	if err != nil {
@@ -115,4 +113,61 @@ func DutiesAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64,
 		all = append(all, d)
 	}
 	return all, nil
+}
+
+// PharmacistAt is whether somebody was on duty in the shop of the transaction at u.At who might hand over dangerous drugs then, and was in charge of the shop or stood in by
+// what somebody had saved by then. It goes as gate 3 of the terminal does (packages/rules/src/gates/pharmacist.ts), so a duty has no end but the one that somebody told: a
+// shop that forgot to end one yesterday sells on. DutyOff only when every device of the shop told everything until then, as else somebody may be blamed for what did not come.
+// hasAll: as in DutiesAt, and of no series and after 0 whether the server has all that the device ever numbered. The device of u is looked at first and mostly alone: a till sells
+// such a drug only when somebody is on duty on it. Something may come
+// after the duties were read and before hasAll counts it. So ask again when it is not DutyUnknown: that answer has all that was counted.
+func PharmacistAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64, series string, after int64) (bool, error)) (DutyState, error) {
+	why := map[int64]string{} // whoever could not be on duty then, whatever any device says
+	for _, isAlone := range []bool{true, false} {
+		all, err := DutiesAt(ctx, r, u, func(device int64, series string, after int64) (bool, error) {
+			if isAlone && device != u.Device {
+				return false, nil
+			}
+			return hasAll(device, series, after)
+		})
+		if err != nil {
+			return DutyUnknown, err
+		}
+		isOpen := false
+		for _, d := range all {
+			if d.Is == DutyOff || isAlone && d.Device != u.Device {
+				continue
+			}
+			no, isAsked := why[d.Staff]
+			if !isAsked {
+				if no, err = whyNoDuty(ctx, r, d.Staff, u.At); err != nil {
+					return DutyUnknown, err
+				}
+				why[d.Staff] = no
+			}
+			if d.Is == DutyOn && no == "" {
+				return DutyOn, nil
+			}
+			isOpen = isOpen || no == "" || no == dutyUnknown
+		}
+		if isOpen && !isAlone {
+			return DutyUnknown, nil
+		}
+	}
+	devices, err := orgdb.New(r).DevicesAt(ctx, pgtype.Timestamptz{Time: u.At, Valid: true})
+	if err != nil {
+		return DutyUnknown, err
+	}
+	for _, one := range devices {
+		if isWhole, err := hasAll(one, "", 0); err != nil || !isWhole {
+			return DutyUnknown, err
+		}
+	}
+	return DutyOff, nil
+}
+
+// NextAfter is the first number of a series, from since on, that a device gave to something of its screen, an approval or a duty after a time by its clock. 0: it told of
+// nothing since, or its clock cannot be believed. A device that is in use locks its screen soon, so this tells how far the server knows it.
+func NextAfter(ctx context.Context, r db.Reader, device int64, series string, since int64, at time.Time) (int64, error) {
+	return orgdb.New(r).NextAfter(ctx, orgdb.NextAfterParams{Device: device, Series: series, Since: since, At: pgtype.Timestamptz{Time: at, Valid: true}})
 }

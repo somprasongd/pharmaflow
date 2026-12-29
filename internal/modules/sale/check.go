@@ -44,8 +44,9 @@ func addTo(all []ask, is bool, line int, why string) []ask {
 
 // found is what the server makes of a bill.
 type found struct {
-	asks []ask
-	sums sums
+	asks      []ask
+	sums      sums
+	needsDuty bool // something in it is, or may be, a drug that only a pharmacist on duty hands over
 }
 
 // sums are what it comes to. Each line that has a price is there by its number, and the whole bill as line 0.
@@ -114,7 +115,8 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b B
 		return all, err
 	}
 	asks, sums := ofPrices(b, then, people, discount, units, of, prices, costs)
-	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, discount != nil), approvals, asks, ofGates(products), ofNobody(b, people[amount(b.Seller)], products)), sums}, nil
+	needsDuty := slices.ContainsFunc(products, func(u *catalog.ToPrice) bool { return u != nil && mayBeControlled(*u) })
+	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, discount != nil), approvals, asks, ofGates(products), ofNobody(b, people[amount(b.Seller)], products)), sums, needsDuty}, nil
 }
 
 // gifts are what somebody gave: the discount of the bill, on line 0, and each price that was set for a line. By nil: it does

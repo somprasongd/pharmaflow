@@ -1333,6 +1333,22 @@ func (q *Queries) LacksNumbers(ctx context.Context, arg LacksNumbersParams) (boo
 	return is_so, err
 }
 
+const lastSeries = `-- name: LastSeries :one
+select g.name from sale.bill_series g where g.shop_id = $1::bigint and g.device_id = $2 order by g.id desc limit 1
+`
+
+type LastSeriesParams struct {
+	Shop   int64
+	Device int64
+}
+
+func (q *Queries) LastSeries(ctx context.Context, arg LastSeriesParams) (string, error) {
+	row := q.db.QueryRow(ctx, lastSeries, arg.Shop, arg.Device)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const lineCosts = `-- name: LineCosts :many
 select coalesce(case when sum(t.qty_base) filter (where t.unit_cost is not null) = l.qty_base then trim_scale(sum(t.qty_base * t.unit_cost)) end::text, '')::text as cost
 from sale.sale_line l left join sale.sale_line_lot t on t.shop_id = l.shop_id and t.line_id = l.id
