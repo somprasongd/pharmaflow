@@ -60,7 +60,7 @@ const words: Record<Kind, { label: string; save: string; done: string; reasons: 
 }
 const changed = { kind: 'warn' as const, title: 'รอบขายเปลี่ยนไปแล้ว ยังไม่ได้บันทึก', text: 'อาจขายหรือทำจากอีกแท็บ ดูรอบข้างล่าง แล้วใส่ใหม่ถ้ายังต้องทำ' }
 /** The same for whoever may not see how much there should be, whatever came and whether that was cash. */
-const isMore = { kind: 'warn' as const, title: 'มีรายการใหม่หลังนับเงิน ยังไม่ได้ปิดรอบ', text: 'อาจขายหรือมีเงินเข้า–ออกจากอีกแท็บ ถ้าเงินในลิ้นชักไม่เท่าที่นับไว้ ให้กลับไปนับใหม่ แล้วจึงปิดรอบ' }
+const isMore = { kind: 'warn' as const, title: 'มีรายการใหม่หลังนับเงิน ยังไม่ได้ปิดรอบ', text: 'อาจขาย คืนเงินลูกค้า หรือมีเงินเข้า–ออกจากอีกแท็บ หรือเพิ่งรู้ผลการคืนของ ถ้าเงินในลิ้นชักไม่เท่าที่นับไว้ ให้กลับไปนับใหม่ แล้วจึงปิดรอบ' }
 function whyNotKept(is: Exclude<Added, { is: 'added' }>) {
   if (is.is === 'refused' && is.because === 'changed') return isMore
   if (is.is === 'refused' && (is.because === 'is_open' || is.because === 'not_open')) return changed
@@ -245,7 +245,7 @@ function Unfinished({ queue, unsent, lines, parked }: { unsent: number } & Pick<
 }
 
 /** counted: only while somebody closes the shift. Null: they still count, and may not see yet how much there should be. */
-function Summary({ view: { moved, isShort, isCounted, netSatang = null, expectedSatang = null, because }, shift, seesExpected, counted, who }: { view: ShiftView; shift: Extract<ShiftView['seen'], { is: 'open' }>['shift']; seesExpected: boolean; counted: number | null | undefined; who: (id: number) => string }) {
+function Summary({ view: { moved, isShort, isCounted, netSatang = null, returnedSatang, expectedSatang = null, because }, shift, seesExpected, counted, who }: { view: ShiftView; shift: Extract<ShiftView['seen'], { is: 'open' }>['shift']; seesExpected: boolean; counted: number | null | undefined; who: (id: number) => string }) {
   const float = shift.floatSatang
   return (
     <>
@@ -255,6 +255,7 @@ function Summary({ view: { moved, isShort, isCounted, netSatang = null, expected
         <dt>เงินเริ่มต้น</dt><dd>{isCounted && !seesExpected ? 'ไม่แสดง' : float === null ? UNKNOWN : `${signed(float)}${isCounted ? ' (คิดจากการนับ)' : ''}`}</dd>
         {typeof counted === 'number' && <>
           {seesExpected && <><dt>เงินสดสุทธิของรอบ</dt><dd>{netSatang === null ? UNKNOWN : signed(netSatang)}</dd></>}
+          {seesExpected && returnedSatang !== undefined && <><dt>คืนเงินสดให้ลูกค้า (หักแล้ว)</dt><dd>{bahtOf(returnedSatang)}</dd></>}
           <dt>เงินที่นับได้</dt><dd className="font-semibold">{bahtOf(counted)}</dd>
         </>}
         <dt>เงินที่ควรมี</dt><dd className="font-semibold">{!seesExpected ? 'ไม่แสดง' : counted === null ? 'แสดงหลังนับเสร็จ' : expectedSatang !== null ? signed(expectedSatang) : `${UNKNOWN} ${because === 'gap' ? 'ข้อมูลของรอบในเครื่องนี้ไม่ครบ' : 'ยังไม่รู้เงินเริ่มต้น'}`}</dd>

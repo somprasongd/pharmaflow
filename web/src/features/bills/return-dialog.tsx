@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { BillLine, BillPayment, BillPayMethod, BillReturnable, BillReturnedLineCondition, BillReturns } from '@/api/api.gen.schemas'
+import { newKey } from '@/local/new-key'
+import type { Outcome, ToReturn } from '@/local/return-store'
+import { Button } from '@/ui/button'
+import { ConfirmDialog } from '@/ui/confirm-dialog'
+import { RadioField, SelectField, TextField } from '@/ui/form-fields'
+import { bahtOf } from '@/ui/money'
+import { Notice } from '@/ui/notice'
+import { count, methods } from './bill-words'
+import { asPaid, base, comesTo, goodsOf, qtyIn, qtyWords, restOf } from './return-money'
+import { conditions, lotName, Told, waysOf, whyNotKnown, whyRefused, type Giver, type Returns } from './return-told'
+
+/** In milliseconds. The button says something else since a moment, and a second press was meant for what it said before. A slow scanner sends its Enter in the same time. */
+const rest = 600
+const reasons = ['ลูกค้าเปลี่ยนใจ', 'หยิบหรือคิดเงินผิด', 'สินค้าชำรุด', 'เปลี่ยนเป็นสินค้าอื่น']
+const goesTo: Record<BillReturnedLineCondition, string> = {
+  unchecked: 'ไปที่กักสินค้า ขายไม่ได้จนกว่าจะมีคนตรวจ', unsellable: 'ไปที่กักสินค้า รอทำลายหรือคืนผู้ขาย',
+  sellable: 'กลับล็อตเดิมและขายได้ทันที · ยา หรือของที่อาจเป็นยา ต้องให้เภสัชกรของสาขาตรวจและกดคืนเอง',
+}
+type Lot = BillReturnable['lots'][number]
+interface Typed { text: string; isBase: boolean; condition: BillReturnedLineCondition }
+const keyOf = (line: number, { lotId }: Lot) => `${line}:${lotId}`
+
+type ReturnDialogProps = {
+  billId: number; lines: BillLine[]; payments: BillPayment[]; data: BillReturns
+  /** All that is left of the bill comes back, and nothing is chosen. */
+  isVoid: boolean
+  giver: Giver; returns: Returns
+  /** The bill may not be as it was when it was loaded. */
+  onChanged: () => void
+  onClose: () => void
+  focusAfter: () => HTMLElement | null
+}
+/** Goods of one bill come back, and the customer gets money (test/scenarios/BIL-03.md, from S41 on). */
+export function ReturnDialog({ billId, lines, payments, data, isVoid, giver, returns, onChanged, onClose, focusAfter }: ReturnDialogProps) {
+  const left = restOf(data)
+  const goods = goodsOf(lines)
+  const anew = (line: number, lot: Lot): Typed => ({ text: '', isBase: lot.leftQty < goods(line).unit.per, condition: 'unchecked' })
+  const [typed, setTyped] = useState((): Record<string, Typed> => {
+    const [one, more] = left
+    // Nothing else can be meant.
+    const isOne = one && !more && data.lines.every(({ why, lacksQty }) => !why && !lacksQty) && data.lines.find(({ line }) => line === one.line)?.lots.length === 1 && one.lot.leftQty === goods(one.line).unit.per
+    return isOne ? { [keyOf(one.line, one.lot)]: { ...anew(one.line, one.lot), text: '1' } } : {}
+  })
+  const [all, setAll] = useState<BillReturnedLineCondition>('unchecked')
+  const [reason, setReason] = useState('')
+  const [chosen, setChosen] = useState<string>()
+  const [isPressed, setPressed] = useState(false)
+  const [note, setNote] = useState<{ title: string; text: string }>()
+  /** What the server says that a choice comes to, until what it says of the bill is loaded. */
+  const [said, setSaid] = useState<{ of: string; satang: number }>()
+  /** What was asked for and is not over: no answer yet, or the money is to be given. */
+  const [last, setAsked] = useState<{ its: ToReturn; outcome: Outcome }>()
+  const row = last && returns.untold?.find((each) => each.id === last.its.id)
+  // The answer may come by itself.
+  const asked = last && row && last.outcome.is === 'unknown' ? { ...last, outcome: row.outcome } : last
+  const box = useRef<HTMLDivElement>(null)
+
+  const rows = left.map(({ line, lot }) => {
+    const { unit } = goods(line)
+    const its = typed[keyOf(line, lot)] ?? anew(line, lot)
+    return { line, lot, unit, its, qty: isVoid ? lot.leftQty : qtyIn(its.text, its.isBase ? 1 : unit.per, lot.leftQty) }
+  })
+  const parts = rows.flatMap(({ line, lot, its, qty }) => (qty ? [{ line, lotId: lot.lotId, qty, condition: !isVoid ? its.condition : lot.isExpired && all === 'sellable' ? 'unchecked' as const : all }] : []))
+  const stuck = isVoid ? data.lines.filter(({ why, lacksQty }) => why || lacksQty) : []
+  const of = JSON.stringify(parts.map(({ line, lotId, qty }) => [line, lotId, qty]))
+  const amount = !parts.length ? null : said?.of === of ? said.satang : comesTo(data, parts)
+  const paid = amount === null ? null : asPaid(payments, data.returns, amount)
+  const way = (chosen === 'paid' && !paid ? undefined : chosen) ?? (paid ? 'paid' : '')
+  const wrong = {
+    goods: !parts.length ? 'ใส่จำนวนของที่ลูกค้านำมาคืน' : rows.some(({ qty }) => qty === undefined) ? 'แก้จำนวนที่ใส่ไม่ถูกก่อน' : amount === null || amount < 0 ? 'คิดเงินคืนไม่ได้ ปิดแล้วเปิดบิลใหม่' : undefined,
+    reason: /\p{L}/u.test(reason) ? undefined : 'กดเลือกหรือพิมพ์เหตุผลเป็นคำ ไม่ใช่ขีดหรือบาร์โค้ด', // a scanner may have written here
+    way: way ? undefined : 'เลือกวิธีคืนเงิน',
+  }
+  const confirm = asked ? (asked.outcome.is === 'unknown' ? 'ถามอีกครั้ง' : undefined) : stuck.length ? undefined : `${isVoid ? 'ยกเลิกบิล' : 'คืนสินค้า'}${amount === null ? '' : ` คืนเงิน ${bahtOf(Math.max(0, amount))}`}`
+  const since = useRef({ of: '', at: Infinity })
+  const now = `${said?.satang} ${asked?.outcome.is}`
+  useEffect(() => { if (since.current.of !== now) since.current = { of: now, at: performance.now() } }, [now])
+
+  /** What is not known yet stays, and what was refused can be put right here. */
+  async function settle(its: ToReturn, outcome: Outcome) {
+    if (outcome.is === 'refused') {
+      void returns.store()?.see(its.id)
+      setAsked(undefined)
+      const { code, amountSatang } = outcome.because
+      if (code === 'amount_changed' && typeof amountSatang === 'number') {
+        setSaid({ of: JSON.stringify(its.asks.lines.map(({ line, lotId, qty }) => [line, lotId, qty])), satang: amountSatang })
+        setNote({ title: `ยอดคืนเปลี่ยนเป็น ${bahtOf(Math.max(0, amountSatang))} บาท ยังไม่ได้คืน ห้ามจ่ายเงิน`, text: 'ดูยอดใหม่ แล้วกดอีกครั้งถ้าจะคืนตามนี้' })
+      } else setNote({ title: 'ยังไม่ได้คืน ห้ามจ่ายเงิน', text: whyRefused(outcome) })
+      onChanged()
+    } else if (outcome.is === 'unknown' && ['no_room', 'storage', 'newer_page', 'no_answer'].includes(outcome.because)) {
+      // What this device could not keep was never sent.
+      const kept = await returns.store()?.untold()
+      if (!box.current) return
+      if (!Array.isArray(kept) || kept.some((each) => each.id === its.id)) return setAsked({ its, outcome })
+      setAsked(undefined)
+      setNote({ title: 'ยังไม่ได้ส่ง ห้ามจ่ายเงิน', text: whyNotKnown(outcome.because === 'no_answer' ? { is: 'unknown', because: 'storage' } : outcome) })
+    } else setAsked({ its, outcome })
+    box.current?.focus()
+  }
+  async function ask(its: ToReturn) {
+    const outcome = await returns.store()?.giveBack(its)
+    // Closed meanwhile: it stays untold, and is shown with the bill.
+    if (outcome && box.current) await settle(its, outcome)
+  }
+  async function save() {
+    if (performance.now() - since.current.at < rest) return
+    if (asked) return ask(asked.its)
+    setPressed(true)
+    if (wrong.goods || wrong.reason || wrong.way || amount === null) return
+    setNote(undefined)
+    const till = await returns.store()?.till()
+    if (!till || 'is' in till || till.shopId !== giver.shopId) return setNote({ title: 'ยังไม่ได้ส่ง ห้ามจ่ายเงิน', text: 'ไม่ทราบว่าเบราว์เซอร์นี้เป็นเครื่องใดของสาขานี้ เปิดหน้าขายหนึ่งครั้งขณะต่อเซิร์ฟเวอร์ แล้วลองใหม่' })
+    await ask({ till, id: newKey(), billId, staffId: giver.staffId, at: giver.now(), asks: { reason: reason.trim(), amountSatang: amount, lines: parts, payments: way === 'paid' ? paid! : [{ method: way as BillPayMethod, channel: null, amountSatang: amount }], isVoid } })
+  }
+
+  // When it is gone, somebody was told: here, or in another tab, and then nobody may pay again.
+  const wasThere = useRef(false)
+  useEffect(() => {
+    if (row || !last) wasThere.current = !!row
+    else if (wasThere.current && returns.untold) onClose()
+  })
+
+  // Enter never gives money back, but on the button for it, and there not after a letter: a scanner ends with one, and a slow one looks like a person.
+  const letter = useRef(-Infinity)
+  function onKey(event: KeyboardEvent) {
+    const isOnButton = event.target instanceof HTMLButtonElement
+    if (event.key.length === 1 && event.key !== ' ') letter.current = event.timeStamp
+    else if (event.key === 'Enter' ? !isOnButton || event.timeStamp - letter.current < rest : event.key === ' ' && isOnButton && event.timeStamp - letter.current < rest) event.preventDefault()
+  }
+  const change = (line: number, lot: Lot, its: Typed) => { setNote(undefined); setTyped({ ...typed, [keyOf(line, lot)]: its }) }
+  const field = ({ line, lot, unit, its, qty }: (typeof rows)[number]) => {
+    const [per, name] = its.isBase ? [1, base] : [unit.per, unit.name]
+    const only = conditions.filter(([each]) => each !== 'sellable' || !lot.isExpired)
+    return (
+      <div key={lot.lotId} role="group" aria-label={`${goods(line).name} ${lotName(lot)}`} className="flex flex-col gap-2">
+        <p className="text-sm">{lotName(lot)}{!lot.expiresOn && ' ดูที่กล่อง'}</p>
+        <TextField label={`จำนวนที่คืน (${name})`} inputMode="numeric" autoComplete="off" value={its.text} onChange={(text) => change(line, lot, { ...its, text })} onFocus={(event) => event.target.select()}
+          hint={`${qty && unit.per > 1 ? `คืน ${qtyWords(qty, unit)} · ` : ''}คืนได้อีก ${qtyWords(lot.leftQty, unit)}`} error={qty === undefined ? `ใส่จำนวนเต็มตั้งแต่ 1 ไม่เกิน ${count(Math.floor(lot.leftQty / per))} ${name}` : undefined} />
+        <div className="flex flex-wrap gap-2">
+          {lot.leftQty > per && <Button size="sm" variant="outline" onClick={() => change(line, lot, { ...its, text: '1' })}>1 {name}</Button>}
+          <Button size="sm" variant="outline" onClick={() => { const isBase = its.isBase || lot.leftQty % unit.per > 0; change(line, lot, { ...its, isBase, text: `${lot.leftQty / (isBase ? 1 : unit.per)}` }) }}>ทั้งหมดที่เหลือ</Button>
+          {unit.per > 1 && <Button size="sm" variant="outline" onClick={() => change(line, lot, { ...its, isBase: !its.isBase, text: '' })}>ใส่เป็น{its.isBase ? ` ${unit.name}` : base}</Button>}
+        </div>
+        {!!qty && <RadioField label="สภาพของ" options={only} value={its.condition} hint={`${goesTo[its.condition]}${lot.isExpired ? ' · ล็อตนี้หมดอายุแล้ว จึงขายต่อไม่ได้' : ''}`} onChange={(to) => change(line, lot, { ...its, condition: to as BillReturnedLineCondition })} />}
+      </div>
+    )
+  }
+  return (
+    // Around it, as the buttons of the dialog are not among its children.
+    <div className="contents" onKeyDownCapture={onKey}>
+      <ConfirmDialog title={isVoid ? 'ยกเลิกทั้งบิล' : 'คืนสินค้า'} startAtTop confirm={confirm} cancel={asked ? 'ปิด' : 'ไม่ทำ'} onConfirm={save} onCancel={onClose} focusAfter={focusAfter}>
+        <div ref={box} tabIndex={-1} className="flex flex-col gap-4 rounded-md">
+          {asked ? (
+            <Told isFresh its={{ cashSatang: asked.its.asks.payments.reduce((sum, each) => sum + (each.method === 'cash' ? each.amountSatang : 0), 0), isShiftOver: false, billId, staffId: giver.staffId, at: asked.its.at, ...row, amountSatang: asked.outcome.is === 'returned' ? asked.outcome.amountSatang : asked.its.asks.amountSatang, outcome: asked.outcome }}
+              onSeen={async () => { if (asked.outcome.is === 'refused') return settle(asked.its, asked.outcome); const is = await returns.store()?.see(asked.its.id); if (typeof is === 'number') onClose(); return is }} />
+          ) : <>
+            {note && <Notice kind="block" title={note.title}>{note.text}</Notice>}
+            {isVoid ? <>
+              <p>ของทั้งหมดที่ยังไม่เคยคืนจะเข้าใบคืนใบเดียว บิลเดิมยังอยู่ให้ดูได้</p>
+              <ul className="list-disc pl-5 wrap-anywhere">{rows.map(({ line, lot, unit, qty }) => <li key={keyOf(line, lot)}>{goods(line).name} {qtyWords(qty ?? 0, unit)} · {lotName(lot)}</li>)}</ul>
+              {stuck.length > 0 && <Notice kind="block" title="ยกเลิกทั้งบิลยังไม่ได้"><ul className="list-disc pl-5">{stuck.map((its) => <li key={its.line}>{goods(its.line).name}: {whyStuck(its)}</li>)}</ul>ของอื่นในบิลใช้ปุ่มคืนสินค้าได้</Notice>}
+              {!stuck.length && <RadioField label="สภาพของทั้งบิล" options={conditions} value={all} hint={`${goesTo[all]}${all === 'sellable' && left.some(({ lot }) => lot.isExpired) ? ' · ล็อตที่หมดอายุแล้วไปที่กักสินค้า' : ''}`} onChange={(to) => setAll(to as BillReturnedLineCondition)} />}
+            </> : data.lines.map((its) => {
+              const mine = rows.filter(({ line }) => line === its.line)
+              const isMany = its.lots.length > 1 || its.lacksQty > 0
+              return (
+                <section key={its.line} aria-label={goods(its.line).name} className="flex flex-col gap-3 not-first:border-t not-first:border-border not-first:pt-4">
+                  <h3 className="font-semibold wrap-anywhere">{goods(its.line).name}</h3>
+                  {(its.why || its.lacksQty > 0) && <p>{whyStuck(its)}</p>}
+                  {!its.why && !its.lacksQty && !mine.length && <p>คืนครบแล้ว</p>}
+                  {isMany && mine.length > 0 && <p>ดูเลข Lot บนกล่องที่ลูกค้านำมา แล้วใส่จำนวนที่ Lot นั้น</p>}
+                  {mine.map(field)}
+                </section>
+              )
+            })}
+            {!stuck.length && <>
+              <div className="flex flex-col gap-2">
+                <TextField label={isVoid ? 'เหตุผลที่ยกเลิก' : 'เหตุผลที่คืน'} hint="ห้ามใส่ชื่อหรืออาการของลูกค้า เพราะบันทึกแล้วลบไม่ได้" error={isPressed ? wrong.reason : undefined} autoComplete="off" maxLength={200} value={reason} onChange={setReason} />
+                <div role="group" aria-label="เหตุผลที่ใช้บ่อย" className="flex flex-wrap gap-2">{reasons.map((each) => <Button key={each} size="sm" variant="outline" onClick={() => setReason(each)}>{each}</Button>)}</div>
+              </div>
+              {!!amount && amount > 0 && <SelectField label="คืนเงินเป็น" options={[...(paid ? [['paid', `ตามที่จ่ายมา: ${waysOf(paid)}`] as [string, string]] : [['', 'บิลไม่บอกวิธีจ่ายครบ เลือกวิธี'] as [string, string]]), ...methods.map(([each, name]): [string, string] => [each, `${name}ทั้งหมด`])]} value={way} error={isPressed ? wrong.way : undefined} onChange={setChosen} />}
+              {isPressed && wrong.goods && <Notice kind="block" title={wrong.goods} />}
+              <p role="status" className="text-lg font-semibold empty:absolute">{amount !== null && (amount > 0 ? `ต้องคืนเงินลูกค้า ${bahtOf(amount)} บาท จ่ายหลังกดคืนสำเร็จ` : 'ไม่มีเงินต้องคืน')}</p>
+            </>}
+          </>}
+        </div>
+      </ConfirmDialog>
+    </div>
+  )
+}
+
+const whyStuck = ({ why, lacksQty }: BillReturnable) => (why === 'line_not_in_stock' ? 'ไม่เคยตัดสต็อก จึงคืนเข้า Lot ใดไม่ได้ ให้คนที่ดูแลคลังตรวจบิลนี้'
+  : why && why !== 'goods_not_received' ? `คืนไม่ได้ (${why})` : `${why || !lacksQty ? 'ขายไปก่อนรับของเข้า' : `${count(lacksQty)} ${base}ขายไปก่อนรับของเข้า`} ให้รับของเข้าก่อนแล้วจึงคืนส่วนนี้`)

@@ -21,8 +21,9 @@ interface Moved { id: string; kind: 'cash_in' | 'cash_out'; amountSatang: number
 /** isCounted: the float comes of a count. isShort: some of moved cannot be read. expectedSatang: how much there should be. Null: not known, as the float is not (no_float), or as something of the shift is gone (gap).
  *  netSatang: the same without the float. mark: see netOf. unsent: how much of what happened to the shifts of this device the server does not have.
  *  unknownReturns: how many returns of this device the server did not answer yet, of any shift. Their cash is not in the sums.
+ *  returnedSatang: what of netSatang went back to customers in cash. Not there: nothing.
  *  Whoever may not see that gets none of these sums, nor a float that comes of a count: with what they counted it says the same. */
-export interface ShiftView { seen: ShiftSeen; isCounted: boolean; moved: Moved[]; isShort: boolean; mark: string; unsent: number; unknownReturns: number; netSatang?: number | null; expectedSatang?: number | null; because?: 'no_float' | 'gap' }
+export interface ShiftView { seen: ShiftSeen; isCounted: boolean; moved: Moved[]; isShort: boolean; mark: string; unsent: number; unknownReturns: number; netSatang?: number | null; returnedSatang?: number; expectedSatang?: number | null; because?: 'no_float' | 'gap' }
 /** not_open: also when another tab closed it since, or when nobody can read whether it is. changed: there is more in the shift than whoever closes it saw. */
 type Because = 'is_open' | 'not_open' | 'changed' | 'other_till' | 'number_unknown' | 'wrong'
 /** expectedSatang: only of a count, and for whoever may see it: how much there should have been. Null: not known. */
@@ -84,7 +85,8 @@ export function shiftStore({ db, inOne, watch }: Store) {
       }
       if (!seesExpected) return { ...its, seen: { is: 'open', shift: { ...seen.shift, floatSatang: given } } }
       const expectedSatang = sumOf(floatSatang, net)
-      return { ...its, seen, netSatang: net, expectedSatang, ...(expectedSatang === null && { because: net === null ? 'gap' : 'no_float' }) }
+      const returnedSatang = rows.reduce((sum, r) => sum + (r.kind === 'return' && !isUnknown(r) && r.shiftId === open.shiftId ? r.amountSatang! : 0), 0)
+      return { ...its, seen, netSatang: net, ...(returnedSatang > 0 && { returnedSatang }), expectedSatang, ...(expectedSatang === null && { because: net === null ? 'gap' : 'no_float' }) }
     }),
     /** What bills and people put into the drawer in this shift and took out, without what was there at first. satang null: something of it is gone or
      *  cannot be read, so say that it is not known. Only for whoever may see how much there should be (docs/design/03, section 3). */
@@ -127,13 +129,14 @@ export function shiftStore({ db, inOne, watch }: Store) {
     /** Whenever now may say something else. */
     watch: (tell: () => void) => watch(['shifts', 'numbers', 'sale', 'server', 'bills'], tell),
 
-    /** How many no server is known to have, of any till, also once somebody has to sign in. left: those of another installation, which this one never takes, until somebody was told. Should the other one come back, they count again. */
+    /** How many no server is known to have, of any till, also once somebody has to sign in. left: those of another installation, which this one never takes, until somebody was told. Should the other one come back, they count again. returns: how many of all are returns that nobody knows the outcome of. Not there: none. */
     unsent: () => inOne('r', [shifts, origin.server], async () => {
       const from = await originOf(origin)
       const waiting = await shifts.filter((r) => typeof r.sentTo !== 'string' || (!!r.text && !!from?.epoch && isSameHere(r, from as Here) && r.sentTo !== from.epoch)).toArray()
       const left = waiting.filter((r) => isOfOther(r, from))
       const seen = left.filter((r) => r.isLeft).length
-      return { all: waiting.length - seen, left: left.length - seen }
+      const returns = waiting.filter((r) => isUnknown(r) && !(r.isLeft && left.includes(r))).length
+      return { all: waiting.length - seen, left: left.length - seen, ...(returns > 0 && { returns }) }
     }),
     seeLeft: () => inOne('rw', [shifts, origin.server], async () => { const from = await originOf(origin); return shifts.filter((r) => isOfOther(r, from)).modify({ isLeft: true }) }),
     /** What the server that is there now did not get yet of this very device, in the order in which it happened, and then what is damaged here (goingOf). As bills it waits until the server said which series this device uses. */

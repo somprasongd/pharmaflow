@@ -21,6 +21,7 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails } from './bill-details'
 import { filtersIn, likely, lookFor, methods, paidBy, rangeWords, searchOf, type Filters, type LookFor } from './bill-words'
 import { sellerOf } from './queue-entry'
+import { Told, useReturns, type Giver } from './return-told'
 
 type BillsPageProps = {
   title: string
@@ -31,13 +32,17 @@ type BillsPageProps = {
   seesCosts: boolean
   /** Sees what waits for people. Nobody else is told, and nothing here may say that nothing waits. */
   mayRefund: boolean
+  /** Whoever is here. Nobody can give money back without it. */
+  giver: Giver | undefined
   /** Only these may ask for the lists of devices and people. */
   mayManage: boolean
   onQueue: () => void
 }
 
 /** The bills of this shop, the newest first (docs/design/03-screens-permissions.md section 3). */
-export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, mayManage, onQueue }: BillsPageProps) {
+export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, giver: who, mayManage, onQueue }: BillsPageProps) {
+  const giver = mayRefund ? who : undefined
+  const returns = useReturns(!!giver)
   const { q, typed, setTyped, onKeyDown, isCode } = useScanField()
   const [chosen, setChosen] = useState<{ q: string; as: LookFor }>()
   /** A day that somebody is still typing. */
@@ -102,6 +107,7 @@ export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, mayMa
   return (
     <Page title={title}>
       <div ref={page} {...guard} className="flex flex-col gap-4">
+        {returns.untold?.filter(({ billId }) => `${billId}` !== bill).map((each) => <Told key={each.id} its={each} onSeen={() => returns.store()?.see(each.id)}><Button variant="outline" onClick={() => open(each.billId)}>เปิดบิล</Button></Told>)}
         <div ref={(its) => { field.current = its?.querySelector('input') ?? null }}><TextField label="ค้นบิลด้วยท้ายเลขบิล ชื่อสินค้า หรือบาร์โค้ด" type="search" data-page-focus autoFocus autoComplete="off" maxLength={100} value={typed} onChange={setTyped} onKeyDown={onKeyDown} /></div>
         {q && <RadioField label="กำลังค้นด้วย" options={lookFor} value={as} onChange={(next) => setChosen({ q, as: next as LookFor })} />}
         <div className="grid grid-cols-2 items-start gap-3 lg:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
@@ -113,7 +119,7 @@ export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, mayMa
         {mayRefund && <CheckboxField label="เฉพาะที่รอตรวจ" checked={!!others.waiting} onChange={(on) => filter({ waiting: on ? 'true' : '' })} />}
         <BillList asked={asked} rights={rights} mayRefund={mayRefund} isTyping={typed.trim() !== q} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
       </div>
-      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} onQueue={onQueue} onNoRight={onNoRight} onClose={close}
+      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} onQueue={onQueue} onNoRight={onNoRight} onClose={close} giver={giver} returns={returns}
         focusAfter={() => (document.activeElement !== field.current && opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : field.current)} />}
     </Page>
   )

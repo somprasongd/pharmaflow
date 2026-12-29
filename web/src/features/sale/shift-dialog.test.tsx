@@ -445,6 +445,21 @@ test.each([['may see the sums', own], ['may not', {}]])('PAY-03/S84 what comes i
   await closes()
   expect(await last(rows)).toMatchObject({ kind: 'close', amountSatang: 50_000, removedSatang: 10_000, shownExpectedSatang: rights === own ? 50_000 : null })
 })
+test.each([['may see the sums', own], ['may not', {}]])('PAY-03/S153 cash that went back to a customer has a line of its own at the end of the shift, for whoever may see the sums (%s)', async (_, rights) => {
+  const { db } = await opened(rights)
+  const other = openStore()
+  onTestFinished(() => other.db.close())
+  await counted('500')
+  expect(dialog()).not.toContain('คืนเงินสดให้ลูกค้า')
+  await act(async () => {
+    const is = await returnStore(other).giveBack({ till, id: newKey(), billId: 5, staffId: 2, at: Date.now(), asks: { reason: 'สมมติ', amountSatang: 12_500, isVoid: false, lines: [{ line: 1, lotId: 1, qty: 1, condition: 'unchecked' }], payments: [{ method: 'cash', channel: null, amountSatang: 12_500 }] } })
+    expect(is).toMatchObject({ is: 'unknown' })
+    await db.table<ShiftRow, string>('shifts').filter((r) => r.kind === 'return').modify((r) => { r.back!.no = 'RF-สมมติ-1'; r.sentTo = 'made-up' })
+  })
+  await says('อาจขาย คืนเงินลูกค้า หรือมีเงินเข้า–ออก')
+  if (rights === own) await says('เงินสดสุทธิของรอบ-125.00คืนเงินสดให้ลูกค้า (หักแล้ว)125.00')
+  else expect(dialog()).not.toMatch(/คืนเงินสดให้ลูกค้า|125\.00/)
+})
 test('PAY-03/S85 PAY-03/S86 a second press, a lock just after the first and another tab close it once, and the page that comes then says that none is open', async () => {
   const { rows, lock, sees, does } = await opened(own)
   await counted('500')
