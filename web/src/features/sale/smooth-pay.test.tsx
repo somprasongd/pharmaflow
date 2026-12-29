@@ -179,7 +179,8 @@ test('POS-02/S114 what was noted of one who takes the drugs is not noted of anot
 })
 test('POS-02/S98 POS-02/S111 without a drug, what is twice in the bill is told, and what somebody takes already is asked', async () => {
   const { asks, onPay } = await selling(31, 32)
-  expect([await asks(), onPay.mock.calls.length, find('[aria-label="ผลตรวจของบิล"]').textContent]).toEqual([false, 1, 'เตือน 1ดู'])
+  // Also that nobody asked what the person takes (SAF-03/S18).
+  expect([await asks(), onPay.mock.calls.length, find('[aria-label="ผลตรวจของบิล"]').textContent]).toEqual([false, 1, 'เตือน 1 · ตรวจไม่ได้ 1ดู'])
   await act(async () => { sale.run('', (cart, around) => setAnswer(cart, around, 'medicines', { is: 'yes', these: [{ ingredientId: 1 }] })) })
   expect([await asks(), onPay.mock.calls.length]).toEqual([true, 1])
 })

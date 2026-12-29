@@ -24,9 +24,10 @@ import (
 
 // The gates that somebody can approve (docs/design/02-flows-rules.md section 1).
 const (
-	ofControlled = 4
-	ofAllergy    = 6
-	ofDiscount   = 15
+	ofControlled  = 4
+	ofAllergy     = 6
+	ofInteraction = 7
+	ofDiscount    = 15
 )
 
 const (
@@ -35,7 +36,7 @@ const (
 )
 
 // rightFor is what somebody needs to approve a gate. Another gate cannot be approved.
-var rightFor = map[int]org.Right{ofControlled: org.Dispense, ofAllergy: org.OverrideSafety, ofDiscount: org.ExceedDiscount}
+var rightFor = map[int]org.Right{ofControlled: org.Dispense, ofAllergy: org.OverrideSafety, ofInteraction: org.OverrideSafety, ofDiscount: org.ExceedDiscount}
 
 // byPIN are the reasons that can come or go with what the server found out about a PIN, or with whether it has it.
 var byPIN = []string{ApprovalMissing, ApprovalPINWrong, ApprovalPINUnknown, ApprovalInPause, ApprovalOther, ApprovalTimeWrong, ApproverNoRight, ApproverChanged, GiverNoRight, GiverUnproven, overCeiling}
