@@ -95,6 +95,6 @@ const Texts = ({ title, rows }: { title: string; rows: [name: string, text: stri
 
 /** Only a link: this page loads nothing from there, and tells nobody there where it was opened from. */
 const Source = ({ of: { kind, title, url, section } }: { of: LabelSource }) => <>
-  {URL.parse(url)?.protocol === 'https:' ? <a href={url} target="_blank" rel="noreferrer" className="text-link underline underline-offset-3">{title} (เปิดหน้าต่างใหม่)</a> : title}
+  {URL.canParse(url) && new URL(url).protocol === 'https:' ? <a href={url} target="_blank" rel="noreferrer" className="text-link underline underline-offset-3">{title} (เปิดหน้าต่างใหม่)</a> : title}
   <span className="block text-sm text-muted-foreground">{[kind, section].filter(Boolean).join(' · ')}</span>
 </>
