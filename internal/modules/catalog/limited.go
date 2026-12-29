@@ -2,10 +2,12 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
@@ -21,8 +23,18 @@ func counted(d catalogapi.ProductDetails) catalogapi.ProductDetails {
 	return catalogapi.ProductDetails{DosageForm: d.DosageForm, BottleMl: d.BottleMl}
 }
 
+// mayClassify says whether the one who saves may confirm a drug, and keeps it so until the transaction ends.
+func mayClassify(ctx context.Context, tx *db.Tx) (bool, error) {
+	err := org.LockRights(ctx, tx, org.Classify)
+	if errors.Is(err, org.ErrForbidden) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // mayBeLimited says whether a drug is one that gate 26 counts, or may be one: a dangerous drug, or one without a class, with one of limited in it or
-// without anybody knowing all that is in it.
+// without anybody knowing all that is in it. Only a pharmacist may say what it is counted with: the form, the bottle, what a unit is called and holds, and a base
+// unit that the central data does not know. When somebody else does, it waits.
 func (s *Service) mayBeLimited(ctx context.Context, r db.Reader, d catalogapi.ProductDetails) (bool, error) {
 	if !isDrug(d) || d.LegalClass != nil && *d.LegalClass != "dangerous" {
 		return false, nil

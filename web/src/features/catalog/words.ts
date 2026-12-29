@@ -10,7 +10,7 @@ export const statuses: Options<ProductStatus | ''> = [
 ]
 
 /** A code without words here stays as it is: it is known, only not to this page. */
-const textIn = (options: Options, code: string | null) => (code ? options.find(([each]) => each === code)?.[1] ?? code : UNKNOWN)
+export const textIn = (options: Options, code: string | null) => (code ? options.find(([each]) => each === code)?.[1] ?? code : UNKNOWN)
 
 export const kindOf = ({ kind }: Pick<ProductToSell, 'kind'>) => textIn(kinds, kind)
 /** Only a drug has one, so for another kind it is not unknown. But "not a drug" is said only of a kind that this page knows, and not while a pharmacist has to look at it. */

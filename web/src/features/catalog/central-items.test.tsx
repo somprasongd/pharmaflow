@@ -306,3 +306,15 @@ test('PRD-02/S32 a unit that looks like a package, or not like the form, is warn
   await push(copy)
   expect(sent[0]?.items.map(({ baseUnit }) => baseUnit)).toEqual(['เม็ด', 'เม็ด', 'เม็ด', 'แคปซูล'])
 })
+
+test.each([[false, 2, 5], [true, 0, 6]])('PRD-01/S130 whoever types the base unit hears before and after that it stops or may stop the sale, and a pharmacist (%s) that it is confirmed', async (isPharmacist, count, ready) => {
+  items = [made(1), made(2, { ...noClass }), made(3, { legalClass: 'general' }), made(4, { baseUnit: 'ขวด' }), made(5, { kind: 'food', ...noClass }), made(6, { classSources: 'only_label' }), made(7), made(8, { ingredientsKnown: 'partial' })]
+  await take([1, 2, 3, 4, 5, 6, 7, 8], isPharmacist)
+  const words = 'ถ้ากฎหมายจำกัดจำนวนที่ขายของยานี้ จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน'
+  expect(text().includes(`${count} ตัวใส่หน่วยฐานเอง ${words}`)).toBe(count > 0)
+  expect(says(`${ready} ตัวขายได้ทันที`, '1 ตัวขายไม่ได้จนกว่าเภสัชกรจะยืนยัน: ใส่หน่วยฐานเอง', '3 ตัวใส่หน่วยฐานเอง คัดลอกแล้วถือว่าคุณยืนยันหน่วยฐานนั้น')).toEqual([true, !isPharmacist, isPharmacist])
+  for (const id of [1, 2, 3, 5, 6, 7, 8]) await choose(unitOf(id), 'ขวด')
+  await push(copy)
+  expect(said().filter((each) => each.includes(words)).map((each) => each.slice(0, 8))).toEqual(count ? ['Sommut 1', 'Sommut 7'] : [])
+  expect(said().at(-1)?.includes('ต้องรอเภสัชกรยืนยัน: ใส่หน่วยฐานเอง')).toBe(!isPharmacist)
+})

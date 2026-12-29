@@ -27,7 +27,8 @@ export interface UnitInShop extends SaleUnit, UnitForSale {}
 type OfTheCount = 'dosageForm' | 'baseUnit' | 'bottleMl'
 /** Also one that this shop does not sell, so that a scan can say why. That one needs no prices and no lots. */
 export interface ProductInShop extends Omit<SaleProduct, 'product' | 'stock' | 'units' | 'cannotSellBecause'> {
-  /** How much is in one bottle. Null: not known. Missing: kept before 29 Dec 2026, or from a server before that, and then nobody knows it either. */
+  /** How much is in one bottle. Null: not known. Missing: kept by a page from before 29 Dec 2026, or from a server before that. The server may know it by now, but this
+   *  device does not until the product or a lot of it changes or the whole set comes again, and counts it as not known. */
   bottleMl?: number | null | undefined
   /** As a newer server says it, this and the kind may be ones that this page does not know. Then onDay says needs_update, and whether it is for sale. */
   cannotSellBecause: readonly string[]
