@@ -138,12 +138,13 @@ test.each<[string, Row[]]>([
   const { hits } = catalogueOf(wanted.toReversed()).search(typed)
   expect(hits.map((hit) => [hit.product.id, hit.nearBecause, hit.stock])).toEqual(wanted.map(({ id }, i) => [id, [], i ? 'in' : 'out']))
 })
+/** Each sells more than the one before it. */
+const namesOf = (rows: Row[], typed: string) => catalogueOf(rows.map(([name, more], i) => product(name, { timesSold: i, ...more }))).search(typed).hits.map(({ product: { tradeName }, nearBecause }) => [tradeName, nearBecause.join()])
 test('POS-01/S41 what is only near stays behind, one that is stopped is no hit, and the other layout has the same order', () => {
-  const names = (rows: Row[], typed: string) => catalogueOf(rows.map(([name, more], i) => product(name, { timesSold: i, ...more }))).search(typed).hits.map(({ product: { tradeName }, nearBecause }) => [tradeName, nearBecause.join()])
-  expect(names([['Trial', mg('250 mg')], ['Pretrial', mg('500 mg')]], 'trial 500 mg')).toEqual([['Pretrial', same], ['Trial', differs]])
-  expect(names([['Madeupol'], ['Pre madeupox']], 'madeupox')).toEqual([['Pre madeupox', same], ['Madeupol', 'name']])
-  expect(names([['Trial', { cannotSellBecause: ['suspended'] }], ['Trial Bee']], 'trial')).toEqual([['Trial Bee', same]])
-  expect(names([['Trial'], ['Trial Bee'], ['Pretrial']], 'ะพรฟส')).toEqual([['Trial', 'other_layout'], ['Trial Bee', 'other_layout'], ['Pretrial', 'other_layout']])
+  expect(namesOf([['Trial', mg('250 mg')], ['Pretrial', mg('500 mg')]], 'trial 500 mg')).toEqual([['Pretrial', same], ['Trial', differs]])
+  expect(namesOf([['Madeupol'], ['Pre madeupox']], 'madeupox')).toEqual([['Pre madeupox', same], ['Madeupol', 'name']])
+  expect(namesOf([['Trial', { cannotSellBecause: ['suspended'] }], ['Trial Bee']], 'trial')).toEqual([['Trial Bee', same]])
+  expect(namesOf([['Trial'], ['Trial Bee'], ['Pretrial']], 'ะพรฟส')).toEqual([['Trial', 'other_layout'], ['Trial Bee', 'other_layout'], ['Pretrial', 'other_layout']])
 })
 
 test.each([
