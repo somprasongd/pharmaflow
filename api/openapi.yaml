@@ -1998,6 +1998,30 @@ paths:
               schema: { $ref: "#/components/schemas/ShiftDetails" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/shifts/{id}/acknowledgement:
+    post:
+      tags: [sale]
+      operationId: acknowledgeShift
+      x-permission: manage-cash
+      summary: Say that somebody looked at what nobody can settle any more, so that it is no pending work
+      description: >-
+        id is that of a shift with isPassed, or lastId of a ShiftKept, which is for all of that entry and not for what came after it. Nothing else changes. The same request again gets the same answer
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, description: One line of up to 200 characters }
+      responses:
+        "204":
+          description: "It is kept with who and when. Not kept: 409 shift_not_passed when the shift is closed or can still be, 409 shift_acknowledged when somebody did it before, and 404 when this shop has no such thing"
+        default:
+          $ref: "#/components/responses/Problem"
   /api/shift-events:
     post:
       tags: [sale]
@@ -2585,7 +2609,8 @@ components:
         cashSatang: { type: integer, format: int64, description: Of the others }
     ShiftKept:
       type: object
-      required: [deviceId, deviceName, deviceCode, why, count, lastAt]
+      description: Without what somebody acknowledged
+      required: [deviceId, deviceName, deviceCode, why, count, lastAt, lastId]
       properties:
         deviceId: { type: integer, format: int64 }
         deviceName: { type: string }
@@ -2593,6 +2618,7 @@ components:
         why: { type: string, description: "unreadable, or other_content: its eventId or seq was used for something else" }
         count: { type: integer, format: int64 }
         lastAt: { type: string, format: date-time }
+        lastId: { type: integer, format: int64, description: For acknowledgeShift }
     Shift:
       type: object
       description: "Null is not known. Times are by the clock of the device"
@@ -2605,6 +2631,7 @@ components:
         beganAt: { type: [string, "null"], format: date-time, description: "openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it. The order and the dates go by it. Null: its clock cannot be right, and they go by when it came" }
         isClosed: { type: boolean }
         isPassed: { type: boolean, description: "No closing came and nobody can close it any more: the device opened another one after it, or was revoked. It may have been closed there" }
+        acknowledged: { $ref: "#/components/schemas/ShiftAck" }
         openedAt: { type: [string, "null"], format: date-time }
         openedById: { type: [integer, "null"], format: int64 }
         openedByName: { type: [string, "null"] }
@@ -2623,6 +2650,15 @@ components:
             after it was closed. order_unknown: money or a count came in another series than the close, so nobody can tell which was first
           items: { type: string }
         cash: { $ref: "#/components/schemas/ShiftCash" }
+    ShiftAck:
+      type: object
+      description: "Who looked at a shift while it had isPassed, also when a closing came later. Not there: nobody did"
+      required: [at, byId, byName]
+      properties:
+        at: { type: string, format: date-time }
+        byId: { type: integer, format: int64 }
+        byName: { type: [string, "null"] }
+        reason: { type: string, description: "Not there: this person may not see it (view-expected-cash), as it may tell of the cash" }
     ShiftCash:
       type: object
       description: "As the server works it out now. A bill that comes late changes it, but never what was counted or shown. Not there: this person may not see it (view-expected-cash). Null: not known"

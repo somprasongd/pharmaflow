@@ -51,6 +51,39 @@ func TestShiftsThroughHTTP(t *testing.T) {
 			t.Errorf("PAY-03/S117 it tells to count: %s", passed)
 		}
 	}
+	// Events 4 to 6 opened the shift that cannot be closed in shops 1 to 3. 10 to 12 are kept for people there.
+	if _, err := owner.Exec(t.Context(), "insert into sale.shift_event (shop_id, device_id, content, why) select n, n, 'x', 'unreadable' from generate_series(1, 3) n"); err != nil {
+		t.Fatal(err)
+	}
+	pending := func(who int64) string { _, body := c.send(t, c.as(who), "GET", "/api/pending", ""); return body }
+	if body := pending(cashOnly); !strings.Contains(body, `"openAt":"/sale/shifts?closed=false\u0026from=2026-01-02"`) {
+		t.Errorf("PAY-03/S131 where the kind opens: %s", body)
+	}
+	const kept, why = `"kind":"shift.kept"`, "ขาด 98765"
+	if !strings.Contains(pending(cashOnly), kept) || strings.Contains(pending(helper), kept) || strings.Contains(pending(seesOnly), kept) {
+		t.Error("PAY-03/S124 not everybody who manages the cash hears of what is kept, or somebody else does")
+	}
+	for _, one := range []struct {
+		who      *client
+		id, want int
+		scenario string
+	}{
+		{c.as(helper), 4, 403, "S128 no right"}, {c.as(seesOnly), 4, 403, "S128 only sees"}, {c.as(0), 4, 401, "S128 locked"},
+		{c.as(cashOnly), 5, 404, "S128 of another legal entity"}, {c.as(cashOnly), 6, 404, "S128 of another shop"}, {c.as(cashOnly), 11, 404, "S128 kept elsewhere"}, {c.as(cashOnly), 12, 404, "S128 kept in another shop"}, {c.as(cashOnly), 999, 404, "S128 nothing"},
+		{c.as(cashOnly), 7, 409, "S126 can be closed"}, {c.as(cashOnly), 4, 204, "S122"}, {c.as(boss), 4, 409, "S127 somebody else"}, {c.as(cashOnly), 10, 204, "S124"},
+	} {
+		if status, body := c.send(t, one.who, "POST", fmt.Sprintf("/api/shifts/%d/acknowledgement", one.id), `{"reason":"`+why+`"}`); status != one.want {
+			t.Errorf("PAY-03/%s: %d %s, want %d", one.scenario, status, body, one.want)
+		}
+	}
+	if body := pending(cashOnly); strings.Contains(body, kept) || strings.Contains(body, cannot) || !strings.Contains(body, canClose) {
+		t.Errorf("PAY-03/S122 PAY-03/S124 it still waits: %s", body)
+	}
+	for who, sees := range map[int64]bool{boss: true, seesOnly: true, cashOnly: false, helper: false} {
+		if _, body := c.send(t, c.as(who), "GET", "/api/shifts/4", ""); !strings.Contains(body, `"byId":5`) || strings.Contains(body, why) != sees {
+			t.Errorf("PAY-03/S122 %d sees who acknowledged it, and why: %s", who, body)
+		}
+	}
 	for id := 2; id <= 3; id++ {
 		if status, body := c.send(t, c.as(boss), "GET", fmt.Sprintf("/api/shifts/%d", id), ""); status != 404 {
 			t.Errorf("PAY-03/S22 shift %d of another shop: %d %s", id, status, body)

@@ -24,6 +24,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AcknowledgeShiftBody,
   BillDetails,
   BillPage,
   BillQueueClose,
@@ -915,7 +916,109 @@ export function useGetShift<TData = Awaited<ReturnType<typeof getShift>>, TError
 
 
 
-export type sendShiftEventsResponse200 = {
+export type acknowledgeShiftResponse204 = {
+  data: void
+  status: 204
+}
+
+export type acknowledgeShiftResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type acknowledgeShiftResponseSuccess = (acknowledgeShiftResponse204) & {
+  headers: Headers;
+};
+export type acknowledgeShiftResponseError = (acknowledgeShiftResponseDefault) & {
+  headers: Headers;
+};
+
+export type acknowledgeShiftResponse = (acknowledgeShiftResponseSuccess | acknowledgeShiftResponseError)
+
+export const getAcknowledgeShiftUrl = (id: number,) => {
+
+
+
+
+  return `/api/shifts/${id}/acknowledgement`
+}
+
+/**
+ * id is that of a shift with isPassed, or lastId of a ShiftKept, which is for all of that entry and not for what came after it. Nothing else changes. The same request again gets the same answer
+ * @summary Say that somebody looked at what nobody can settle any more, so that it is no pending work
+ */
+export const acknowledgeShift = async (id: number,
+    acknowledgeShiftBody: AcknowledgeShiftBody, options?: RequestInit): Promise<acknowledgeShiftResponse> => {
+
+  const res = await fetch(getAcknowledgeShiftUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(acknowledgeShiftBody)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: acknowledgeShiftResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as acknowledgeShiftResponse
+}
+
+
+
+
+
+export const getAcknowledgeShiftMutationKey = () => ['acknowledgeShift'] as const;
+
+export const getAcknowledgeShiftMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeShift>>, TError,AcknowledgeShiftMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof acknowledgeShift>>, TError,AcknowledgeShiftMutationVariables, TContext> => {
+
+const mutationKey = getAcknowledgeShiftMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acknowledgeShift>>, AcknowledgeShiftMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  acknowledgeShift(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcknowledgeShiftMutationResult = NonNullable<Awaited<ReturnType<typeof acknowledgeShift>>>
+    export type AcknowledgeShiftMutationBody = AcknowledgeShiftBody
+    export type AcknowledgeShiftMutationError = ProblemResponse
+    export type AcknowledgeShiftMutationVariables = {id: number;data: AcknowledgeShiftBody}
+
+    /**
+ * id is that of a shift with isPassed, or lastId of a ShiftKept, which is for all of that entry and not for what came after it. Nothing else changes. The same request again gets the same answer
+ * @summary Say that somebody looked at what nobody can settle any more, so that it is no pending work
+ */
+export const useAcknowledgeShift = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeShift>>, TError,AcknowledgeShiftMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof acknowledgeShift>>,
+        TError,
+        AcknowledgeShiftMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAcknowledgeShiftMutationOptions(options), queryClient);
+    }
+    export type sendShiftEventsResponse200 = {
   data: ShiftEventResults
   status: 200
 }

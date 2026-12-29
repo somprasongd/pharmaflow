@@ -216,7 +216,7 @@ func TestOneShift(t *testing.T) {
 		}
 	}
 	said := body(page.Kept)
-	equal(t, "PAY-03/S23", regexp.MustCompile(`,"lastAt":"[^"]*"`).ReplaceAllString(said, ""), `[{"count":1,"deviceCode":"A","deviceId":1,"deviceName":"หน้าร้าน","why":"other_content"},{"count":1,"deviceCode":"A","deviceId":1,"deviceName":"หน้าร้าน","why":"unreadable"}]`)
+	equal(t, "PAY-03/S23", regexp.MustCompile(`,"lastAt":"[^"]*"`).ReplaceAllString(said, ""), `[{"count":1,"deviceCode":"A","deviceId":1,"deviceName":"หน้าร้าน","lastId":6,"why":"other_content"},{"count":1,"deviceCode":"A","deviceId":1,"deviceName":"หน้าร้าน","lastId":5,"why":"unreadable"}]`)
 	if list := body(page); strings.Contains(list, "98765") || strings.Contains(list, "ทอนเงินผิด") || strings.Contains(list, "secret") {
 		t.Errorf("PAY-03/S20 PAY-03/S23 the list tells what the device showed: %s", list)
 	}

@@ -39,16 +39,22 @@ var pending = []report.Source{
 		Needs: []org.Right{org.Refund}, Count: sale.CountToClose},
 	{Kind: "shift.not_closed", Title: "รอบขายที่เปิดค้างมาตั้งแต่ก่อนวันนี้ นับเงินแล้วปิดรอบที่เครื่องขายนั้น · ถ้าปิดที่เครื่องไปแล้ว ให้ต่อเน็ตรอส่งให้ครบ", OpenAt: "/sale/shifts?closed=false",
 		AnyOf: []org.Right{org.Sell, org.ManageCash}, List: shifts(false)}, // either may close one
-	{Kind: "shift.passed", Title: "รอบขายเก่าที่เซิร์ฟเวอร์ไม่ได้รับรายการปิด และปิดที่เครื่องขายไม่ได้แล้ว · ยังเอาออกจากงานค้างไม่ได้", OpenAt: "/sale/shifts?closed=false",
+	{Kind: "shift.passed", Title: "รอบขายเก่าที่เซิร์ฟเวอร์ไม่ได้รับรายการปิด และปิดที่เครื่องขายไม่ได้แล้ว · เปิดดูแล้วกดรับทราบ", OpenAt: "/sale/shifts?closed=false",
 		Needs: []org.Right{org.ManageCash}, List: shifts(true)},
+	{Kind: "shift.kept", Title: "รายการของรอบขายที่เครื่องส่งมาแต่ใช้ไม่ได้ · ดูแล้วกดรับทราบ", OpenAt: "/sale/shifts",
+		Needs: []org.Right{org.ManageCash}, Count: sale.CountShiftsKept},
 }
 
-func shifts(passed bool) func(context.Context, db.Reader) ([]report.Item, int64, error) {
-	return func(ctx context.Context, r db.Reader) (items []report.Item, n int64, err error) {
-		all, n, err := sale.OpenShifts(ctx, r, passed, time.Now())
+func shifts(passed bool) func(context.Context, db.Reader) ([]report.Item, int64, string, error) {
+	return func(ctx context.Context, r db.Reader) (items []report.Item, n int64, more string, err error) {
+		now := time.Now()
+		all, n, err := sale.OpenShifts(ctx, r, passed, now)
 		for _, one := range all {
 			items = append(items, report.Item{Title: one.Device, Detail: one.Opener, Since: one.Since, OpenAt: fmt.Sprintf("/sale/shifts?shift=%d", one.ID)})
 		}
-		return items, n, err
+		if len(all) > 0 {
+			more = sale.DaysFrom(all[0].Day, now)
+		}
+		return items, n, more, err
 	}
 }

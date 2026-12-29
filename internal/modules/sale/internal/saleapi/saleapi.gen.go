@@ -833,6 +833,9 @@ type SettingsInSet struct {
 
 // Shift Null is not known. Times are by the clock of the device
 type Shift struct {
+	// Acknowledged Who looked at a shift while it had isPassed, also when a closing came later. Not there: nobody did
+	Acknowledged *ShiftAck `json:"acknowledged,omitempty"`
+
 	// BeganAt openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it. The order and the dates go by it. Null: its clock cannot be right, and they go by when it came
 	BeganAt *time.Time `json:"beganAt"`
 
@@ -867,6 +870,16 @@ type Shift struct {
 	OpenedById    *int64     `json:"openedById"`
 	OpenedByName  *string    `json:"openedByName"`
 	RemovedSatang *int64     `json:"removedSatang"`
+}
+
+// ShiftAck Who looked at a shift while it had isPassed, also when a closing came later. Not there: nobody did
+type ShiftAck struct {
+	At     time.Time `json:"at"`
+	ById   int64     `json:"byId"`
+	ByName *string   `json:"byName"`
+
+	// Reason Not there: this person may not see it (view-expected-cash), as it may tell of the cash
+	Reason *string `json:"reason,omitempty"`
 }
 
 // ShiftCash As the server works it out now. A bill that comes late changes it, but never what was counted or shown. Not there: this person may not see it (view-expected-cash). Null: not known
@@ -947,13 +960,16 @@ type ShiftEvents struct {
 	Events []string `json:"events"`
 }
 
-// ShiftKept defines model for ShiftKept.
+// ShiftKept Without what somebody acknowledged
 type ShiftKept struct {
 	Count      int64     `json:"count"`
 	DeviceCode string    `json:"deviceCode"`
 	DeviceId   int64     `json:"deviceId"`
 	DeviceName string    `json:"deviceName"`
 	LastAt     time.Time `json:"lastAt"`
+
+	// LastId For acknowledgeShift
+	LastId int64 `json:"lastId"`
 
 	// Why unreadable, or other_content: its eventId or seq was used for something else
 	Why string `json:"why"`
@@ -1109,6 +1125,12 @@ type ListShiftsParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// AcknowledgeShiftJSONBody defines body for AcknowledgeShift for application/json ContentType.
+type AcknowledgeShiftJSONBody struct {
+	// Reason One line of up to 200 characters
+	Reason string `json:"reason"`
+}
+
 // CloseBillQueueEntryJSONRequestBody defines body for CloseBillQueueEntry for application/json ContentType.
 type CloseBillQueueEntryJSONRequestBody = BillQueueClose
 
@@ -1120,6 +1142,9 @@ type GetSaleSetChangesJSONRequestBody = KeptSet
 
 // SendShiftEventsJSONRequestBody defines body for SendShiftEvents for application/json ContentType.
 type SendShiftEventsJSONRequestBody = ShiftEvents
+
+// AcknowledgeShiftJSONRequestBody defines body for AcknowledgeShift for application/json ContentType.
+type AcknowledgeShiftJSONRequestBody AcknowledgeShiftJSONBody
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -1156,6 +1181,9 @@ type ServerInterface interface {
 	// GetShift One shift with all that happened in it. For who may see the list
 	// (GET /api/shifts/{id})
 	GetShift(c fiber.Ctx, id int64) error
+	// AcknowledgeShift Say that somebody looked at what nobody can settle any more, so that it is no pending work
+	// (POST /api/shifts/{id}/acknowledgement)
+	AcknowledgeShift(c fiber.Ctx, id int64) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1554,6 +1582,35 @@ func (siw *ServerInterfaceWrapper) GetShift(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// AcknowledgeShift operation middleware
+func (siw *ServerInterfaceWrapper) AcknowledgeShift(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.AcknowledgeShift(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -1588,6 +1645,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/shifts", wrapper.ListShifts)
 
 	router.Get(options.BaseURL+"/api/shifts/:id", wrapper.GetShift)
+
+	router.Post(options.BaseURL+"/api/shifts/:id/acknowledgement", wrapper.AcknowledgeShift)
 
 	router.Post(options.BaseURL+"/api/shift-events", wrapper.SendShiftEvents)
 
@@ -1921,6 +1980,35 @@ func (response GetShiftdefaultJSONResponse) VisitGetShiftResponse(ctx fiber.Ctx)
 	return ctx.JSON(&response.Body)
 }
 
+type AcknowledgeShiftRequestObject struct {
+	Id   int64 `json:"id"`
+	Body *AcknowledgeShiftJSONRequestBody
+}
+
+type AcknowledgeShiftResponseObject interface {
+	VisitAcknowledgeShiftResponse(ctx fiber.Ctx) error
+}
+
+type AcknowledgeShift204Response struct {
+}
+
+func (response AcknowledgeShift204Response) VisitAcknowledgeShiftResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type AcknowledgeShiftdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AcknowledgeShiftdefaultJSONResponse) VisitAcknowledgeShiftResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListBillQueue What people have to look at about the bills of this shop, the newest first
@@ -1956,6 +2044,9 @@ type StrictServerInterface interface {
 	// GetShift One shift with all that happened in it. For who may see the list
 	// (GET /api/shifts/{id})
 	GetShift(ctx context.Context, request GetShiftRequestObject) (GetShiftResponseObject, error)
+	// AcknowledgeShift Say that somebody looked at what nobody can settle any more, so that it is no pending work
+	// (POST /api/shifts/{id}/acknowledgement)
+	AcknowledgeShift(ctx context.Context, request AcknowledgeShiftRequestObject) (AcknowledgeShiftResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -2314,6 +2405,47 @@ func (sh *strictHandler) GetShift(ctx fiber.Ctx, id int64) error {
 		return err
 	} else if validResponse, ok := response.(GetShiftResponseObject); ok {
 		if err := validResponse.VisitGetShiftResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// AcknowledgeShift operation middleware
+func (sh *strictHandler) AcknowledgeShift(ctx fiber.Ctx, id int64) error {
+	var request AcknowledgeShiftRequestObject
+
+	request.Id = id
+
+	var body AcknowledgeShiftJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.AcknowledgeShift(ctx.Context(), request.(AcknowledgeShiftRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcknowledgeShift")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(AcknowledgeShiftResponseObject); ok {
+		if err := validResponse.VisitAcknowledgeShiftResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
