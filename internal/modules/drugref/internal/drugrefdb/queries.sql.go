@@ -411,6 +411,169 @@ func (q *Queries) ListItemUnits(ctx context.Context, ids []int64) ([]ListItemUni
 	return items, nil
 }
 
+const listLabelLines = `-- name: ListLabelLines :many
+select n.revision_id, n.field, coalesce(n.text_th, p.text_th)::text as text_th, n.numbers from drugref.label_line n left join drugref.phrase p on p.revision_id = n.phrase_revision_id
+where n.revision_id = any ($1::bigint[]) order by n.revision_id, n.position
+`
+
+type ListLabelLinesRow struct {
+	RevisionID int64
+	Field      string
+	TextTh     string
+	Numbers    []byte
+}
+
+// What is printed. The numbers of a phrase are apart from its text.
+func (q *Queries) ListLabelLines(ctx context.Context, revisions []int64) ([]ListLabelLinesRow, error) {
+	rows, err := q.db.Query(ctx, listLabelLines, revisions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLabelLinesRow
+	for rows.Next() {
+		var i ListLabelLinesRow
+		if err := rows.Scan(
+			&i.RevisionID,
+			&i.Field,
+			&i.TextTh,
+			&i.Numbers,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLabelSources = `-- name: ListLabelSources :many
+select s.revision_id, d.kind, d.title, d.url, s.section from drugref.revision_document s join drugref.document d on d.id = s.document_id
+where s.revision_id = any ($1::bigint[]) order by s.revision_id, s.position
+`
+
+type ListLabelSourcesRow struct {
+	RevisionID int64
+	Kind       string
+	Title      string
+	Url        string
+	Section    *string
+}
+
+func (q *Queries) ListLabelSources(ctx context.Context, revisions []int64) ([]ListLabelSourcesRow, error) {
+	rows, err := q.db.Query(ctx, listLabelSources, revisions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLabelSourcesRow
+	for rows.Next() {
+		var i ListLabelSourcesRow
+		if err := rows.Scan(
+			&i.RevisionID,
+			&i.Kind,
+			&i.Title,
+			&i.Url,
+			&i.Section,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLabels = `-- name: ListLabels :many
+with part as materialized (
+    select m.code, p.said from jsonb_array_elements($1::jsonb) p (said) left join drugref.ingredient i on i.code = p.said ->> 0 left join drugref.ingredient_main m on m.id = i.id),
+  drug as materialized (
+    select lower($2::text) || '|' || $3::text || '|' as place, array(select part.code from part order by 1) as codes,
+      array(select i.code from drugref.ingredient_main m join drugref.ingredient i on i.id = m.id where m.code in (select part.code from part)) as names,
+      drugref.main_formula(drugref.formula($2::text, $3::text, true, false, $1::jsonb)) as formula,
+      string_to_array(split_part(drugref.main_formula(drugref.formula($2::text, $3::text, true, false, (select jsonb_agg(part.said) from part where part.said ->> 1 is not null))), '|', 3), '+') as known),
+  target as materialized (
+    select t.revision_id, drugref.main_formula(t.formula) as formula from drugref.label_target t cross join drug
+    where starts_with(t.formula, drug.place) and regexp_split_to_array(t.formula, '[|:+]') && drug.names),
+  found as (
+    select t.revision_id, min(case when t.formula = drug.formula then 1
+        when strpos(t.formula, ':') = 0 or drug.formula is null and coalesce(drug.known <@ its.parts, true) then 2
+        when exists (select from unnest(drug.known) k join unnest(its.parts) x on split_part(x, ':', 1) = split_part(k, ':', 1) and ltrim(split_part(x, ':', 2), '.0123456789') = ltrim(split_part(k, ':', 2), '.0123456789')
+          where x <> k) then 4 else 3 end)::int as fit
+    from target t cross join drug cross join lateral (select string_to_array(split_part(t.formula, '|', 3), '+') as parts) its
+    where array(select split_part(x, ':', 1) from unnest(its.parts) x order by 1) = drug.codes group by t.revision_id)
+select f.fit, l.revision_id, c.code, v.version, l.name_th, l.audience, l.min_age_months, l.max_age_months, l.dose_source, l.has_unsourced, r.note_th, l.used_for_th, l.how_to_use_th, l.warnings_th, l.notice_th
+from found f join drugref.label l on l.revision_id = f.revision_id join drugref.content c on c.current_revision_id = l.revision_id and c.withdrawn_at is null
+  join drugref.content_revision r on r.id = l.revision_id join drugref.release v on v.id = r.release_id order by c.code collate "C"
+`
+
+type ListLabelsParams struct {
+	Parts []byte
+	Form  string
+	Route string
+}
+
+type ListLabelsRow struct {
+	Fit          int32
+	RevisionID   int64
+	Code         string
+	Version      int32
+	NameTh       string
+	Audience     string
+	MinAgeMonths *int32
+	MaxAgeMonths *int32
+	DoseSource   string
+	HasUnsourced bool
+	NoteTh       *string
+	UsedForTh    *string
+	HowToUseTh   *string
+	WarningsTh   *string
+	NoticeTh     *string
+}
+
+// The labels in use for the form, the route and all the ingredients of a drug, which are in parts as drugref.formula takes them. fit is about the strengths:
+// 1 the same, 2 the label says none or the drug not every one, 3 they cannot be compared, such as 125mg with 25mg/mL, and 4 another one. Only 1 and 2 may be
+// shown. Nothing is converted here: a unit that drugref.formula does not make the same is another unit.
+func (q *Queries) ListLabels(ctx context.Context, arg ListLabelsParams) ([]ListLabelsRow, error) {
+	rows, err := q.db.Query(ctx, listLabels, arg.Parts, arg.Form, arg.Route)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLabelsRow
+	for rows.Next() {
+		var i ListLabelsRow
+		if err := rows.Scan(
+			&i.Fit,
+			&i.RevisionID,
+			&i.Code,
+			&i.Version,
+			&i.NameTh,
+			&i.Audience,
+			&i.MinAgeMonths,
+			&i.MaxAgeMonths,
+			&i.DoseSource,
+			&i.HasUnsourced,
+			&i.NoteTh,
+			&i.UsedForTh,
+			&i.HowToUseTh,
+			&i.WarningsTh,
+			&i.NoticeTh,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTopicsForDevice = `-- name: ListTopicsForDevice :many
 select t.code, t.name_th, t.kind, array(select distinct m.main_id from drugref.warning_gap g join drugref.ingredient_main m on m.id = g.ingredient_id
   where g.topic = t.code order by 1)::bigint[] as gaps
