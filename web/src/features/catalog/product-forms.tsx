@@ -39,7 +39,8 @@ export function InShopForm({ seen, onSend, onCancel }: FormProps<ProductInShopSa
   const { shop, details: { tradeName, baseUnit } } = seen
   const [place, setPlace] = useState(shop?.storagePlace ?? '')
   const [point, setPoint] = useState(`${shop?.reorderPoint ?? ''}`)
-  const wasQuick = shop?.isQuick ?? false
+  // Null: a server from before the quick buttons does not say.
+  const wasQuick = shop ? ((shop as Partial<typeof shop>).isQuick ?? null) : false
   const [isQuick, setIsQuick] = useState(wasQuick)
   const [wrong, setWrong] = useState<FieldProblem[]>([])
 
@@ -47,7 +48,7 @@ export function InShopForm({ seen, onSend, onCancel }: FormProps<ProductInShopSa
     const reorderPoint = countOf(point)
     if (reorderPoint === undefined) return setWrong([{ field: 'reorderPoint', message: 'ใส่จำนวนเต็มตั้งแต่ 0 ไม่เกิน 9 หลัก ไม่ต้องใส่จุลภาค หรือเว้นว่างถ้าไม่ได้ตั้ง' }])
     setWrong([])
-    const failed = await onSend({ version: shop?.version ?? 0, baseUnit, storagePlace: place.trim() || null, reorderPoint, ...(isQuick !== wasQuick && { isQuick }) }, `ที่เก็บ: ${place.trim() || 'เว้นว่าง'} · จุดสั่งซื้อ: ${reorderPoint === null ? 'เว้นว่าง' : `${reorderPoint} ${baseUnit}`}${isQuick === wasQuick ? '' : ` · ปุ่มขายบ่อย: ${isQuick ? 'ใช่' : 'ไม่ใช่'}`}`)
+    const failed = await onSend({ version: shop?.version ?? 0, baseUnit, storagePlace: place.trim() || null, reorderPoint, ...(isQuick !== null && isQuick !== wasQuick && { isQuick }) }, `ที่เก็บ: ${place.trim() || 'เว้นว่าง'} · จุดสั่งซื้อ: ${reorderPoint === null ? 'เว้นว่าง' : `${reorderPoint} ${baseUnit}`}${isQuick === wasQuick ? '' : ` · ปุ่มขายบ่อย: ${isQuick ? 'ใช่' : 'ไม่ใช่'}`}`)
     if (failed) setWrong(failed)
   }
   return (

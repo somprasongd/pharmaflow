@@ -32,7 +32,7 @@ function useLastSent(productId: number) {
   const isLeft = !found && all.data?.next !== undefined
   const own = useQuery({ ...askFor({ productId }), enabled: isLeft })
   const { error, isFetching, refetch } = all.error || !isLeft ? all : own
-  return { last: found ?? (isLeft ? own.data?.pictures[0] : undefined), error, isFetching, refetch }
+  return { last: found ?? (isLeft ? own.data?.pictures[0] : undefined), isKnown: !error && !!(isLeft ? own : all).data, error, isFetching, refetch }
 }
 
 const outcomes: Record<SentPicture['outcome'], string> = {
@@ -59,7 +59,7 @@ type SendPictureProps = {
 export function SendPicture({ productId, name, version, pictureId, isSmall }: SendPictureProps) {
   const { sends, unsent, sent } = useSends()
   const one = unsent.get(productId)
-  const { last: listed, error, isFetching, refetch } = useLastSent(productId)
+  const { last: listed, isKnown, error, isFetching, refetch } = useLastSent(productId)
   const [isOpening, setIsOpening] = useState(false)
   const [unusable, setUnusable] = useState<Unusable>()
   const said = useRef<HTMLParagraphElement>(null)
@@ -95,7 +95,7 @@ export function SendPicture({ productId, name, version, pictureId, isSmall }: Se
       {one ? <Picture key={one.event} blob={one.picture} words={picked} className={look} /> : last?.outcome === 'waiting' && !error && <Waiting key={last.pictureId} id={last.pictureId} className={look} />}
       {unusable ? <Notice kind="warn" title={unusable.title}>{unusable.next}</Notice> : one?.wrong && <Notice kind={kindOf(one.wrong)} title={one.wrong.title}>{one.wrong.next}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
-        {isSmall && pictureId === 0 && !one && !isSent && last?.outcome !== 'waiting' && <span className="text-sm">ยังไม่มีรูป</span>}
+        {isSmall && pictureId === 0 && !one && !isSent && isKnown && last?.outcome !== 'waiting' && last?.outcome !== 'taken' && <span className="text-sm">ยังไม่มีรูป</span>}
         {one && one.wrong?.again !== false && <Button size={size} busy={isSending || isOpening} onClick={() => { keepFocus(); setUnusable(undefined); void sends.send(productId) }}>{one.wrong ? 'ส่งอีกครั้ง' : 'ส่งรูปนี้'}</Button>}
         {!one?.wrong?.noRight && <FileButton {...files} isCamera className="pointer-fine:hidden">{one ? 'ถ่ายใหม่' : 'ถ่ายรูปสินค้า'}</FileButton>}
         {!one?.wrong?.noRight && <FileButton {...files}>{one ? 'เลือกรูปอื่น' : 'เลือกรูปสินค้า'}</FileButton>}

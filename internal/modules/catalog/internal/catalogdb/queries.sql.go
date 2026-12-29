@@ -2270,7 +2270,8 @@ const saveInShop = `-- name: SaveInShop :exec
 insert into catalog.shop_product (product_id, storage_place, reorder_point, is_quick, created_by, updated_by)
 values ($1, $2, $3, $4, $5::bigint, $5::bigint)
 on conflict (shop_id, product_id) do update set storage_place = excluded.storage_place, reorder_point = excluded.reorder_point, is_quick = excluded.is_quick,
-  version = shop_product.version + 1, updated_at = now(), updated_by = excluded.updated_by
+  version = shop_product.version + 1, updated_by = excluded.updated_by,
+  updated_at = case when (shop_product.storage_place, shop_product.reorder_point) is distinct from (excluded.storage_place, excluded.reorder_point) then now() else shop_product.updated_at end
 `
 
 type SaveInShopParams struct {
@@ -2281,7 +2282,7 @@ type SaveInShopParams struct {
 	By           int64
 }
 
-// Also begins to sell it here.
+// Also begins to sell it here. updated_at stays with only another quick button, as in SavePicture.
 func (q *Queries) SaveInShop(ctx context.Context, arg SaveInShopParams) error {
 	_, err := q.db.Exec(ctx, saveInShop,
 		arg.Product,

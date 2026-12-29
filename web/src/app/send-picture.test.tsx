@@ -182,6 +182,27 @@ test('PRD-01/S142 a receipt says at the button which product has no picture yet,
   expect(says()).toEqual([false, false, true])
 })
 
+test('PRD-01/S145 a receipt does not say that there is no picture yet of one that was taken, nor while nobody knows what became of what was sent', async () => {
+  mine = [mineOf(2, 101, { outcome: 'taken', endedAt: '2026-12-28T04:00:00Z' })]
+  let come!: () => void
+  slow = new Promise((done) => { come = done })
+  await openDraft()
+  await shows(() => expect(place(2)).not.toBeNull())
+  await act(settled)
+  expect(says()).toEqual([false, false, false])
+  come()
+  await shows(() => expect(place(2)!.textContent).toContain('รับแล้ว'))
+  expect(says()).toEqual([false, false, true])
+})
+
+test('PRD-01/S145 nor when that cannot be loaded', async () => {
+  replies['/api/sent-pictures'] = refused(503, 'busy', 'ไม่ว่าง')
+  await openDraft()
+  await shows(() => expect(place(2)).not.toBeNull())
+  await act(settled)
+  expect(says()).toEqual([false, false, false])
+})
+
 test('PRD-01/S102 who may change products has no such button in a receipt', async () => {
   await openDraft([...helper, 'edit-products'])
   await sees('อีก Lot ของตัวนี้')

@@ -149,3 +149,37 @@ func TestPictureOnAReceipt(t *testing.T) {
 	}
 	try("OFF-01/S404 somebody says that it still fits", taken, 0)
 }
+
+// A bill that was sold without the net before the change comes in after it. What the device gets of it is in sale/set_pictures_test.go.
+func TestButtonAndPictureSayNothingOfASale(t *testing.T) {
+	p := withSenders(t)
+	a := add(t, p.Service, owner, false, named("Made-up A"))
+	inShop(t, p.Service, owner, a)
+	exec(t, p.owner, "update catalog.shop_product set created_at = '2026-01-01Z', updated_at = '2026-01-01Z'; update catalog.product set updated_at = '2026-01-01Z'")
+	taken := p.waits(t, receiver, a, 1)
+	const unit = 1 // the only one
+	sold := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for _, step := range []struct {
+		scenario string
+		do       func() string
+		want     string // whether the product and what the shop does with it changed since the sale, and the version of the latter
+	}{
+		{"PRD-01/S143 a picture", func() string { return p.decide(t, owner, a, true, taken, 0, 1) }, "false false 1"},
+		{"PRD-01/S143 its button on", func() string { return quick(p.Service, t, owner, a, nil, new(true)) }, "false false 2"},
+		{"PRD-01/S143 and off", func() string { return quick(p.Service, t, owner, a, nil, new(false)) }, "false false 3"},
+		{"PRD-01/S143 the place too", func() string { return quick(p.Service, t, owner, a, ptr("A-2"), new(true)) }, "false true 4"},
+	} {
+		if got := step.do(); got != "<nil>" {
+			t.Fatal(step.scenario, got)
+		}
+		if err := p.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
+			units, err := UnitsToPrice(ctx, r, sold, []int64{unit})
+			if got := fmt.Sprint(units[unit].IsChanged, units[unit].IsShopChanged, read(t, p.Service, owner, a).shop.Version); got != step.want {
+				t.Errorf("%s: %s, want %s", step.scenario, got, step.want)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

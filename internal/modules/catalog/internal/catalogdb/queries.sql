@@ -198,11 +198,12 @@ from (select p.checked_at, catalog.cannot_sell(p.kind, p.legal_class, p.needs_ph
   from catalog.shop_product s join catalog.product p on p.id = s.product_id where s.shop_id = sqlc.arg(shop)::bigint and not s.suspended) x;
 
 -- name: SaveInShop :exec
--- Also begins to sell it here.
+-- Also begins to sell it here. updated_at stays with only another quick button, as in SavePicture.
 insert into catalog.shop_product (product_id, storage_place, reorder_point, is_quick, created_by, updated_by)
 values (sqlc.arg(product), sqlc.narg(storage_place), sqlc.narg(reorder_point), sqlc.arg(is_quick), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
 on conflict (shop_id, product_id) do update set storage_place = excluded.storage_place, reorder_point = excluded.reorder_point, is_quick = excluded.is_quick,
-  version = shop_product.version + 1, updated_at = now(), updated_by = excluded.updated_by;
+  version = shop_product.version + 1, updated_by = excluded.updated_by,
+  updated_at = case when (shop_product.storage_place, shop_product.reorder_point) is distinct from (excluded.storage_place, excluded.reorder_point) then now() else shop_product.updated_at end;
 
 -- name: LockQuick :exec
 -- Nobody else adds a quick button to this shop until the end. Always after LockProduct.

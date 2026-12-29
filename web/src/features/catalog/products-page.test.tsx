@@ -387,6 +387,19 @@ test('PRD-01/S141 the quick button is on both forms, begins as it is, and a shop
   expect([box().getAttribute('aria-checked'), box().getAttribute('aria-invalid'), field('ที่เก็บ').value, text().includes('Sommut 8 · Sommut 9')]).toEqual(['true', 'true', 'A-2', true])
 })
 
+test('PRD-01/S144 an older server does not say whether it is a quick button: nobody says no, and nothing is sent of it unless somebody chooses', async () => {
+  const { isQuick: _, ...before } = inShop()
+  products = [made(1, { shop: before as ProductInShop })]
+  await open()
+  await openProduct()
+  expect(facts()['ปุ่มขายบ่อย']).toBe('ไม่ทราบ')
+  await push(edit)
+  expect([box().getAttribute('aria-checked'), text().includes('เป็นปุ่มขายบ่อย · ไม่ทราบ')]).toEqual(['mixed', true])
+  await choose(field('ที่เก็บ'), 'A-2')
+  await push('บันทึก')
+  expect(sent.at(-1)?.body).toEqual({ version: 1, baseUnit: 'เม็ด', storagePlace: 'A-2', reorderPoint: null })
+})
+
 test('PRD-01/S23 the sale is stopped and begun again with a reason, and the list shows it', async () => {
   await open()
   await openProduct()
