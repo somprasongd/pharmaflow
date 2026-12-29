@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, useState, type ReactNode } from 'react'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { Button } from './button'
 import { ConfirmDialog } from './confirm-dialog'
 import { columnsOf, DataTable } from './data-table'
@@ -148,6 +148,19 @@ test.each(kinds)('ui/S13 a barcode does not confirm or change %s', async (_, fie
   expect(onCancel).not.toHaveBeenCalled()
 })
 
+test.each(kinds)('ui/S20 a code that begins with Enter does not confirm from %s, and a person does, once', async (_, field, control) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => { vi.useRealTimers() })
+  await mount(withField(field()))
+  find(`[role=dialog] ${control}`).focus()
+  await scan('2000000000022', ['Enter'])
+  expect(onConfirm).not.toHaveBeenCalled()
+  if (control === 'input') expect(find<HTMLInputElement>('[role=dialog] input').value).toBe('2000000000022')
+  else expect(onChange).not.toHaveBeenCalled()
+  await press('Enter')
+  expect(onConfirm).toHaveBeenCalledOnce()
+})
+
 test('ui/S13 a person can still change a checkbox and a group of choices', async () => {
   await mount(withField(kinds.slice(2).map(([name, field]) => <div key={name}>{field()}</div>)))
   await press(' ')
@@ -213,6 +226,7 @@ test.each(openers)('ui/S13 an Enter that confirmed and is still held down does n
   for (const key of control === 'button' ? ['Enter', ' '] : ['Enter']) {
     await press(key)
     expect(document.querySelector('[role=dialog]')).not.toBeNull()
+    await expect.poll(() => document.activeElement).toBe(find('[role=dialog] input'))
     await press('Enter')
     await expect.poll(() => document.activeElement).toBe(find(control))
   }
