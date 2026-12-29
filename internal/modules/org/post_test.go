@@ -29,7 +29,7 @@ const (
 
 const pharmacists = `insert into org.staff (organization_id, name, license_no, active) values (1, 'สมมติ เภสัชสอง', 'ภ.00009', true), (1, 'สมมติ เภสัชไกล', 'ภ.00010', true),
 		(1, 'สมมติ เภสัชออก', 'ภ.00011', true), (1, 'สมมติ เภสัชปิด', 'ภ.00012', false);
-	insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 9, 'pharmacist', null), (2, 9, 'pharmacist', null), (3, 10, 'pharmacist', null), (1, 11, 'pharmacist', org.today() - 1), (1, 12, 'pharmacist', null)`
+	insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 9, 'pharmacist', null), (2, 9, 'pharmacist', null), (3, 10, 'pharmacist', null), (1, 11, 'pharmacist', org.today() - 2), (1, 12, 'pharmacist', null)`
 
 // days gives the day that is so many days from today, in Thai time.
 func days(t *testing.T, owner *pgxpool.Pool) func(int) string {

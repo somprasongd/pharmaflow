@@ -164,6 +164,7 @@ const (
 	BelowCost OwnerListTopic = "below_cost"
 	Discount  OwnerListTopic = "discount"
 	InDate    OwnerListTopic = "in_date"
+	Override  OwnerListTopic = "override"
 )
 
 // Valid indicates whether the value is a known member of the OwnerListTopic enum.
@@ -174,6 +175,8 @@ func (e OwnerListTopic) Valid() bool {
 	case Discount:
 		return true
 	case InDate:
+		return true
+	case Override:
 		return true
 	default:
 		return false
@@ -978,18 +981,39 @@ type LotInSet struct {
 	ToDestroy int32 `json:"toDestroy"`
 }
 
+// OwnerListAsked How many bills with a drug or a herbal one person sold, as the products are now, and of how many the history of who takes it was not asked for. Those that are in no other count were asked everything
+type OwnerListAsked struct {
+	// BillCount All of them, also those of the other counts
+	BillCount int64 `json:"billCount"`
+
+	// NoneCount Nothing was asked
+	NoneCount int64 `json:"noneCount"`
+
+	// SellerId Null: the bills do not say who
+	SellerId *int64 `json:"sellerId"`
+
+	// SellerName As in OwnerListItem
+	SellerName *string `json:"sellerName"`
+
+	// SomeCount Only some of the topics were
+	SomeCount int64 `json:"someCount"`
+
+	// UnknownCount The bill does not say, or the server does not go by what it says. It is not known that anything was asked
+	UnknownCount int64 `json:"unknownCount"`
+}
+
 // OwnerListItem Null is not known. One bill can have several
 type OwnerListItem struct {
-	// AmountSatang Always null of in_date. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
+	// AmountSatang Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
 	AmountSatang *int64 `json:"amountSatang"`
 	BillId       int64  `json:"billId"`
 	DeviceId     int64  `json:"deviceId"`
 	DeviceName   string `json:"deviceName"`
 
-	// IsUnproven Somebody else sold it, and nothing proves that the one with staffId gave or said it
+	// IsUnproven Somebody else sold it, and nothing proves that the one with staffId gave or said it. Of override: the server could not make sure that it was that person, whoever sold it
 	IsUnproven bool `json:"isUnproven"`
 
-	// Line From 1. Of discount: whose price somebody set, and null is the discount of the whole bill
+	// Line From 1. Of discount: whose price somebody set, and null is the discount of the whole bill. Always null of override
 	Line *int32  `json:"line"`
 	No   *string `json:"no"`
 
@@ -1005,18 +1029,21 @@ type OwnerListItem struct {
 	// SoldAt By the clock of the device
 	SoldAt *time.Time `json:"soldAt"`
 
-	// StaffId Who gave it, as the bill says. Of in_date: who said it. Of below_cost: who sold it
+	// StaffId Who gave it, as the bill says. Of in_date and override: who said it. Of below_cost: who sold it
 	StaffId *int64 `json:"staffId"`
 
 	// StaffName Null also when nobody with this number ever had a role in this shop
 	StaffName *string `json:"staffName"`
 
-	// Topic More may come. discount: a discount or a lower price that nobody approved. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+	// Topic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
 	Topic OwnerListTopic `json:"topic"`
 }
 
 // OwnerListPage defines model for OwnerListPage.
 type OwnerListPage struct {
+	// Asked Everybody who sold a drug or a herbal in these days, whatever was filtered. Not there when page was asked for, as shifts
+	Asked *[]OwnerListAsked `json:"asked,omitempty"`
+
 	// From The first day that was looked at, such as 2026-12-31
 	From  string          `json:"from"`
 	Items []OwnerListItem `json:"items"`
@@ -1027,20 +1054,23 @@ type OwnerListPage struct {
 	// People Everybody of each topic from from to to, on whatever page, the largest amount first. Nothing is added up over topics. Somebody is there twice in one when some of it is unproven
 	People []OwnerListPerson `json:"people"`
 
+	// Shifts The shifts that the program opened with the first bill, as nobody had, and that were opened or came to the server in these days
+	Shifts *OwnerListShifts `json:"shifts,omitempty"`
+
 	// To The last day
 	To string `json:"to"`
 }
 
 // OwnerListPerson defines model for OwnerListPerson.
 type OwnerListPerson struct {
-	// AmountSatang All of it that is known. Null: none is, and always of in_date
+	// AmountSatang All of it that is known. Null: none is, and always of in_date and override
 	AmountSatang *int64 `json:"amountSatang"`
 	BillCount    int64  `json:"billCount"`
 
-	// IsAmountPartial Some of it is not known, so it is more than amountSatang. Never of in_date
+	// IsAmountPartial Some of it is not known, so it is more than amountSatang. Never of in_date and override
 	IsAmountPartial bool `json:"isAmountPartial"`
 
-	// IsUnproven All of this is what bills that others sold say of them. What they gave themselves is another one of people
+	// IsUnproven All of this is as isUnproven in OwnerListItem. The rest is another one of people
 	IsUnproven bool `json:"isUnproven"`
 
 	// StaffId Null: the bills do not say who
@@ -1049,11 +1079,42 @@ type OwnerListPerson struct {
 	// StaffName As in OwnerListItem
 	StaffName *string `json:"staffName"`
 
-	// Topic More may come. discount: a discount or a lower price that nobody approved. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+	// Topic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
 	Topic OwnerListTopic `json:"topic"`
 }
 
-// OwnerListTopic More may come. discount: a discount or a lower price that nobody approved. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+// OwnerListShift defines model for OwnerListShift.
+type OwnerListShift struct {
+	DeviceId   int64  `json:"deviceId"`
+	DeviceName string `json:"deviceName"`
+
+	// Id For getShift
+	Id int64 `json:"id"`
+
+	// IsCounted The server got a count of the drawer from after it was opened and before it was closed. False: it got none yet
+	IsCounted bool `json:"isCounted"`
+
+	// OpenedAt By the clock of the device
+	OpenedAt   *time.Time `json:"openedAt"`
+	ReceivedAt time.Time  `json:"receivedAt"`
+
+	// StaffId In whose name the device opened it: who took the money of the first bill
+	StaffId *int64 `json:"staffId"`
+
+	// StaffName As in OwnerListItem
+	StaffName *string `json:"staffName"`
+}
+
+// OwnerListShifts The shifts that the program opened with the first bill, as nobody had, and that were opened or came to the server in these days
+type OwnerListShifts struct {
+	// Count All of them, also those that are not in latest
+	Count int64 `json:"count"`
+
+	// Latest Up to 50, what came last first
+	Latest []OwnerListShift `json:"latest"`
+}
+
+// OwnerListTopic More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
 type OwnerListTopic string
 
 // PatientTopic Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. But each one that is for another area means that not all is checked, also beside one that counts, as that one may be for another age or trimester. Whoever reads them compares the age and the trimester with the answer: a warning for another age is here too

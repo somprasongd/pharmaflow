@@ -295,6 +295,11 @@ func UnitsOf(ctx context.Context, r db.Reader, products []int64) (all []Unit, er
 	return all, err
 }
 
+// ToAskAbout gives those of products for which who takes them is asked about allergies and the like: a drug or a herbal, or what may be one, as it is now.
+func ToAskAbout(ctx context.Context, r db.Reader, products []int64) ([]int64, error) {
+	return catalogdb.New(r).ListToAskAbout(ctx, products)
+}
+
 // AddedAfter gives those of these products and units that somebody added after a time.
 func AddedAfter(ctx context.Context, r db.Reader, products, units []int64, at time.Time) (newProducts, newUnits []int64, err error) {
 	rows, err := catalogdb.New(r).AddedAfter(ctx, catalogdb.AddedAfterParams{Products: products, Units: units, At: pgtype.Timestamptz{Time: at, Valid: true}})
