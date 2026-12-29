@@ -6,8 +6,10 @@ select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
-  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
+  (t.id is not null)::boolean as from_till, t.said_at, t.said_by, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
+  left join catalog.till_product t on t.product_id = p.id
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.id = sqlc.arg(id);
 
 -- name: ListIngredients :many
@@ -27,13 +29,13 @@ select p.id, left(md5(jsonb_build_array(p.kind, p.is_kit, p.dosage_form, p.route
 from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not s.suspended;
 
 -- name: AddProduct :one
--- No row: the group has a product of this item of the central data already.
+-- No row: the group has a product of this item of the central data already. by: 0 when a till sent it, here and in the four after it, as nobody was there.
 insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, class_by_registration, class_by_label, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, bottle_ml, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
-values (sqlc.narg(item), sqlc.narg(item_revision), sqlc.narg(seen_release), sqlc.narg(kind)::text, case when sqlc.narg(kind)::text is not null then sqlc.arg(by)::bigint end, case when sqlc.narg(kind)::text is not null then now() end,
+values (sqlc.narg(item), sqlc.narg(item_revision), sqlc.narg(seen_release), sqlc.narg(kind)::text, case when sqlc.narg(kind)::text is not null then nullif(sqlc.arg(by)::bigint, 0) end, case when sqlc.narg(kind)::text is not null then now() end,
   sqlc.arg(named_like_drug), sqlc.arg(needs_pharmacist), sqlc.narg(legal_class), sqlc.narg(class_by_registration), sqlc.narg(class_by_label), case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint end, case when sqlc.arg(checked)::boolean then now() end,
   sqlc.arg(trade_name), sqlc.narg(name_th), sqlc.narg(generic_name), sqlc.narg(strength_text), sqlc.narg(dosage_form), sqlc.narg(bottle_ml), sqlc.narg(route), sqlc.arg(is_kit),
-  sqlc.narg(has_ingredient), sqlc.arg(ingredients_complete), sqlc.narg(manufacturer), sqlc.narg(registration_no), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+  sqlc.narg(has_ingredient), sqlc.arg(ingredients_complete), sqlc.narg(manufacturer), sqlc.narg(registration_no), nullif(sqlc.arg(by)::bigint, 0), nullif(sqlc.arg(by)::bigint, 0))
 on conflict (organization_id, item_id) do nothing returning id;
 
 -- name: SaveProduct :exec
@@ -125,7 +127,7 @@ values (sqlc.arg(product), sqlc.arg(position), sqlc.narg(ingredient_id), sqlc.ar
 
 -- name: AddBaseUnit :exec
 insert into catalog.product_unit (product_id, name, factor, is_base, created_by, updated_by)
-values (sqlc.arg(product), sqlc.arg(name), 1, true, sqlc.arg(by)::bigint, sqlc.arg(by)::bigint);
+values (sqlc.arg(product), sqlc.arg(name), 1, true, nullif(sqlc.arg(by)::bigint, 0), nullif(sqlc.arg(by)::bigint, 0));
 
 -- name: RenameBaseUnit :exec
 -- Only while nothing is counted in it: see HasReorderPoint, HasPrice and what New is told about stock.
@@ -157,7 +159,7 @@ where case when cardinality(sqlc.arg(words)::text[]) = 0 then true when hit.id i
 -- name: ListProducts :many
 -- A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
 -- begins with what was typed come first. same and maybe: what FindByStrength found, and names what was typed without the
--- strengths. With has_strength those of same come before all others. priced: products to leave out. unchecked: only what no pharmacist has checked, first
+-- strengths. With has_strength those of same come before all others. priced: products to leave out. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
 -- those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 -- after_place its place then, because a pharmacist may have confirmed it since.
 with x as not materialized (
@@ -178,6 +180,7 @@ where (sqlc.arg(typed)::text = '' or x.id in (select catalog.find_products(sqlc.
       where b.gtin = catalog.gtin(replace(sqlc.arg(typed)::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not (sqlc.arg(unchecked)::boolean and x.is_checked)
   and not (sqlc.arg(no_picture)::boolean and x.picture_file_id is not null)
+  and (not sqlc.arg(from_till)::boolean or x.id in (select t.product_id from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null))
   and x.id not in (select unnest(sqlc.arg(priced)::bigint[]))
   and (sqlc.narg(kind)::text is null or x.kind = sqlc.narg(kind)::text)
   and case sqlc.arg(status)::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
@@ -217,7 +220,7 @@ values (sqlc.arg(product), sqlc.arg(name), sqlc.arg(factor), false, sqlc.narg(re
 
 -- name: SellInShop :exec
 -- What the shop says about one that it sells already stays.
-insert into catalog.shop_product (product_id, created_by, updated_by) values (sqlc.arg(product), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+insert into catalog.shop_product (product_id, created_by, updated_by) values (sqlc.arg(product), nullif(sqlc.arg(by)::bigint, 0), nullif(sqlc.arg(by)::bigint, 0))
 on conflict (shop_id, product_id) do nothing;
 
 -- name: ProductVersion :one
@@ -252,12 +255,13 @@ update catalog.product_unit u set retired_at = now(), retired_by = sqlc.arg(by):
 
 -- name: ListBarcodes :many
 -- Also those that were taken off, for who sends that again.
-select b.id, b.product_unit_id, b.barcode, b.gtin, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed
+select b.id, b.product_unit_id, b.barcode, b.gtin, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed,
+  (b.confirmed_at is not null or catalog.scanned_by_till(b.id, sqlc.arg(shop)::bigint))::boolean as can_scan
 from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where u.product_id = sqlc.arg(product) order by b.id;
 
 -- name: FindBarcode :one
 -- What it is on, and why this shop cannot sell the product. Only the whole number counts.
-select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
+select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, (b.confirmed_at is not null or catalog.scanned_by_till(b.id, sqlc.arg(shop)::bigint))::boolean as can_scan, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
   p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, p.picture_file_id, p.picture_to_check, p.version, base.name as base_unit, s.storage_place,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
 from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
@@ -273,9 +277,9 @@ select u.product_id from catalog.product_barcode b join catalog.product_unit u o
 select (catalog.gtin(sqlc.arg(code)::text) is not null)::boolean;
 
 -- name: AddBarcode :one
--- Confirmed by who adds it. No row: the group uses the number already.
+-- Confirmed by who adds it, and by nobody when a till did. No row: the group uses the number already.
 insert into catalog.product_barcode (product_unit_id, barcode, confirmed_by, confirmed_at, created_by, updated_by)
-values (sqlc.arg(unit), sqlc.arg(barcode), sqlc.arg(by)::bigint, now(), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+values (sqlc.arg(unit), sqlc.arg(barcode), nullif(sqlc.arg(by)::bigint, 0), case when sqlc.arg(by)::bigint <> 0 then now() end, nullif(sqlc.arg(by)::bigint, 0), nullif(sqlc.arg(by)::bigint, 0))
 on conflict (organization_id, gtin) where removed_at is null do nothing returning id;
 
 -- name: ConfirmBarcode :exec
@@ -287,9 +291,9 @@ update catalog.product_barcode b set product_unit_id = sqlc.arg(new_unit), confi
 where b.product_unit_id = sqlc.arg(old_unit) and b.removed_at is null;
 
 -- name: AskAgainForBarcodes :exec
--- Every unit is counted in the base unit, so with another base unit none of them is what somebody confirmed.
+-- Every unit is counted in the base unit, so with another base unit none of them is what somebody confirmed, or what a till scanned.
 update catalog.product_barcode b set confirmed_by = null, confirmed_at = null, updated_at = now(), updated_by = sqlc.arg(by)::bigint
-from catalog.product_unit u where u.id = b.product_unit_id and u.product_id = sqlc.arg(product) and b.removed_at is null and b.confirmed_at is not null;
+from catalog.product_unit u where u.id = b.product_unit_id and u.product_id = sqlc.arg(product) and b.removed_at is null and (b.confirmed_at is not null or b.updated_by is null);
 
 -- name: RemoveBarcodes :exec
 -- One, or all of a unit.
@@ -335,7 +339,7 @@ order by p.id desc limit sqlc.arg(most)::integer;
 
 -- name: AddPrice :exec
 insert into catalog.product_price (product_unit_id, price_type, min_qty, price_satang, is_total, is_cancelled, starts_at, created_by)
-values (sqlc.arg(unit), sqlc.arg(price_type), sqlc.arg(min_qty), sqlc.narg(price_satang), sqlc.arg(is_total), sqlc.arg(is_cancelled), sqlc.arg(starts_at), sqlc.arg(by)::bigint);
+values (sqlc.arg(unit), sqlc.arg(price_type), sqlc.arg(min_qty), sqlc.narg(price_satang), sqlc.arg(is_total), sqlc.arg(is_cancelled), sqlc.arg(starts_at), nullif(sqlc.arg(by)::bigint, 0));
 
 -- name: PricedUnits :many
 -- What the price of these units goes by, besides the prices, and why this shop cannot sell them. is_retired: at that time.
@@ -377,18 +381,22 @@ union all select 0, u.id from catalog.product_unit u where u.id = any (sqlc.arg(
 
 -- name: ListForDevice :many
 -- Every product of the group, for a device that sells without the server. is_sold: this shop sells it and has not suspended
--- it, whatever else is in the way. in_it: the names by which catalog.find_products finds it too.
+-- it, whatever else is in the way. till_id: only when this device added it. in_it: the names by which catalog.find_products finds it too.
 select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold,
-  array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it
-from catalog.product p left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint order by p.id;
+  array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it, t.till_id
+from catalog.product p left join catalog.till_product t on t.product_id = p.id and t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint order by p.id;
 
 -- name: ListUnitsForDevice :many
 -- Of every product of the group, also those that are retired.
 select u.id, u.product_id, u.name, u.factor, u.retired_at from catalog.product_unit u order by u.product_id, u.is_base desc, u.factor, u.id;
 
 -- name: ListBarcodesForDevice :many
-select b.product_unit_id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed from catalog.product_barcode b where b.removed_at is null order by b.product_unit_id, b.id;
+-- is_confirmed: it can be sold with, as can_scan of ListBarcodes.
+select b.product_unit_id, b.barcode, (b.confirmed_at is not null or catalog.scanned_by_till(b.id, sqlc.arg(shop)::bigint))::boolean as is_confirmed
+from catalog.product_barcode b
+where b.removed_at is null order by b.product_unit_id, b.id;
 
 -- name: ListContents :many
 -- What is in these products, as ListDrugsForDevice says it, and what gate 26 counts them with.
@@ -405,3 +413,24 @@ select p.id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, 
   exists (select from catalog.product_ingredient i where i.product_id = p.id) as has_any,
   not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null) as all_matched
 from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not s.suspended order by p.id;
+
+-- name: LockTillProduct :exec
+-- One request at a time for each product of a till, until the transaction ends, so that two that are the same see each other.
+select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || sqlc.arg(shop)::bigint || ' ' || sqlc.arg(device)::bigint || ' ' || sqlc.arg(till_id)::uuid, 0));
+
+-- name: FindTillProduct :one
+-- The base unit is the one that came with it: another name does not make it another one.
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, p.named_like_drug from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
+where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
+
+-- name: AddTillProduct :exec
+insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at)
+values (sqlc.arg(product), sqlc.arg(till_id), sqlc.arg(name), sqlc.arg(unit_name), sqlc.arg(price_satang), sqlc.narg(barcode_id), sqlc.narg(said_by), sqlc.narg(said_at));
+
+-- name: LookAtTillProduct :exec
+update catalog.till_product t set looked_at = now(), looked_by = sqlc.arg(by)::bigint where t.product_id = sqlc.arg(product) and t.looked_at is null;
+
+-- name: CountFromTill :one
+-- As ListProducts with from_till: nobody has saved it, or its barcode waits for somebody to confirm it. Also what is suspended, as that is missing all the same.
+select count(*) from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = sqlc.arg(shop)::bigint left join catalog.product_barcode b on b.id = t.barcode_id
+where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null;

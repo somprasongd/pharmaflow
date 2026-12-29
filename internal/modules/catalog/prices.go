@@ -456,15 +456,17 @@ func (s *Service) priceChanges(ctx context.Context, who db.Actor, product int64,
 	return out, err
 }
 
-// namesOf gives the names of staff, and asks once for each.
-func namesOf(ctx context.Context, r db.Reader) func(int64) (*string, error) {
+// namesOf gives the names of staff, and asks once for each. Nil: a till set the price together with the product.
+func namesOf(ctx context.Context, r db.Reader) func(*int64) (*string, error) {
 	names := map[int64]*string{}
-	return func(staff int64) (*string, error) {
-		if name, known := names[staff]; known {
+	return func(staff *int64) (*string, error) {
+		if staff == nil {
+			return nil, nil
+		} else if name, known := names[*staff]; known {
 			return name, nil
 		}
-		name, err := org.NameOf(ctx, r, staff)
-		names[staff] = name
+		name, err := org.NameOf(ctx, r, *staff)
+		names[*staff] = name
 		return name, err
 	}
 }

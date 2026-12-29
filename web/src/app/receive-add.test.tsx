@@ -59,7 +59,7 @@ function answer(method: string, url: URL, body: Record<string, unknown>): Reply 
   const unit = one.units.find(({ id }) => path.endsWith(`/units/${id}/barcodes`))
   if (unit) unit.barcode = body.barcode as string
   if (path.endsWith('/shop')) one.isInShop = true
-  if (path.endsWith('/units') && method === 'GET') return ok({ version: 1, units: one.units.map((each) => ({ ...each, isBase: each.factor === 1, barcodes: each.barcode ? [{ id: 1, barcode: each.barcode, confirmedAt: '2026-12-01T03:00:00Z', confirmedBy: 'สมมติ หนึ่ง' }] : [] })) })
+  if (path.endsWith('/units') && method === 'GET') return ok({ version: 1, units: one.units.map((each) => ({ ...each, isBase: each.factor === 1, barcodes: each.barcode ? [{ id: 1, barcode: each.barcode, canScan: true, confirmedAt: '2026-12-01T03:00:00Z', confirmedBy: 'สมมติ หนึ่ง' }] : [] })) })
   return ok({ id: one.id, version: 1, canSell: one.isInShop, cannotSellBecause: cannot(one), needsPharmacist: false, checkedAt: one.checkedAt, checkedBy: null, conditionText: null, classConflict: null, shop: one.isInShop ? { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null } : null, details: { ...inList(one), ingredientsKnown: 'unknown', ingredients: [], dosageForm: null, route: null, isKit: false, manufacturer: null, registrationNo: null } })
 }
 

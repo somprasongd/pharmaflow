@@ -327,8 +327,10 @@ type AllergyWarning struct {
 
 // BarcodeInSet defines model for BarcodeInSet.
 type BarcodeInSet struct {
-	Barcode     string `json:"barcode"`
-	IsConfirmed bool   `json:"isConfirmed"`
+	Barcode string `json:"barcode"`
+
+	// IsConfirmed It can be sold with: somebody confirmed it, or a till of this shop scanned it when somebody added the product there
+	IsConfirmed bool `json:"isConfirmed"`
 }
 
 // BillCheck Only there for who may open the queue (refund). Not there: this person is not told, so do not say that nothing waits
@@ -1263,6 +1265,9 @@ type ProductInSet struct {
 		NeedsPharmacist bool `json:"needsPharmacist"`
 	} `json:"product"`
 	StrengthText *string `json:"strengthText"`
+
+	// TillId Only when this device added the product during a sale: the number that it made for it
+	TillId *openapi_types.UUID `json:"tillId,omitempty"`
 
 	// TimesSold Always null for now
 	TimesSold *int32 `json:"timesSold"`

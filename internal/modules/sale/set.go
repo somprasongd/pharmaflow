@@ -3,6 +3,8 @@ package sale
 import (
 	"context"
 
+	"github.com/oapi-codegen/runtime/types"
+
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
@@ -108,7 +110,7 @@ func (s *Service) inTurn(ctx context.Context, who db.Actor, read func(context.Co
 }
 
 func productInSet(p catalog.ForDevice) saleapi.ProductInSet {
-	one := saleapi.ProductInSet{Id: p.ID, TradeName: p.TradeName, NameTh: p.NameTh, GenericName: p.Generic, OtherNames: append([]string{}, p.InIt...), StrengthText: p.Strength, DosageForm: p.DosageForm, BottleMl: p.BottleMl,
+	one := saleapi.ProductInSet{Id: p.ID, TradeName: p.TradeName, NameTh: p.NameTh, GenericName: p.Generic, OtherNames: append([]string{}, p.InIt...), StrengthText: p.Strength, DosageForm: p.DosageForm, BottleMl: p.BottleMl, TillId: (*types.UUID)(p.TillID),
 		CannotSellBecause: []saleapi.CannotSell{}, Units: []saleapi.UnitInSet{}}
 	one.Product.Kind, one.Product.LegalClass, one.Product.HasIngredient = p.Kind, p.LegalClass, p.HasIngredient
 	one.Product.NeedsPharmacist, one.Product.NamedLikeDrug = p.NeedsPharmacist, p.NamedLikeDrug

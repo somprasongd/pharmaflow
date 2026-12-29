@@ -79,6 +79,7 @@ export const CannotSell = {
 
 export interface BarcodeInSet {
   barcode: string;
+  /** It can be sold with: somebody confirmed it, or a till of this shop scanned it when somebody added the product there */
   isConfirmed: boolean;
 }
 
@@ -167,6 +168,8 @@ export interface ProductInSet {
      * @nullable
      */
   bottleMl: number | null;
+  /** Only when this device added the product during a sale: the number that it made for it */
+  tillId?: string;
   cannotSellBecause: CannotSell[];
   /**
      * Always null for now
@@ -2601,6 +2604,22 @@ export interface ClassConflict {
   label: string;
 }
 
+/**
+ * Only of a product that somebody added while they sold. As the till says, and nobody checked that
+ */
+export interface ProductFromTill {
+  /**
+     * When, by the clock of the till. Null: not known
+     * @nullable
+     */
+  saidAt: string | null;
+  /**
+     * The name of who added it. Null: not known
+     * @nullable
+     */
+  saidBy: string | null;
+}
+
 export interface ProductInShop {
   version: number;
   /**
@@ -2654,6 +2673,7 @@ export interface Product {
   pictureId: number | null;
   /** The name or the strength changed after the picture was put there, and nobody has looked since. Ask whether it still shows the product */
   pictureToCheck: boolean;
+  fromTill?: ProductFromTill;
   /** What this shop does with it. Null when it does not sell it */
   shop: ProductInShop | null;
 }
@@ -2835,8 +2855,10 @@ export interface ProductVersion {
 export interface ProductBarcode {
   id: number;
   barcode: string;
+  /** The tills of this shop sell with it: somebody confirmed it, or one of them scanned it when somebody added the product there */
+  canScan: boolean;
   /**
-     * When somebody saw it on a pack of this unit. Null: nobody has, so nothing is sold with it
+     * When somebody saw it on a pack of this unit. Null: nobody has
      * @nullable
      */
   confirmedAt: string | null;
@@ -3062,9 +3084,11 @@ export interface BarcodeFound {
      * @nullable
      */
   priceSatang: number | null;
-  /** false: nobody has seen it on a pack of this unit, so canSell is false until somebody scans it on the page of the product */
+  /** false: nobody has seen it on a pack of this unit, until somebody scans it on the page of the product */
   isConfirmed: boolean;
-  /** With this barcode in this shop: the product can be sold, or else it says why, and the barcode is confirmed */
+  /** As canScan of ProductBarcode. false: canSell is false too */
+  canScan: boolean;
+  /** With this barcode in this shop: the product can be sold, or else it says why, and canScan is true */
   canSell: boolean;
 }
 
@@ -4644,6 +4668,8 @@ export type ListProductsParams = {
   noPicture?: boolean;
   /** true: only what has no price now, as in RetailState */
   noPrice?: boolean;
+  /** true: only what a till added during a sale and nobody who may edit products has saved since, or whose barcode nobody has confirmed */
+  fromTill?: boolean;
   /**
    * next of the answer before, with the same filters
    * @maxLength 30
