@@ -9,11 +9,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
@@ -161,8 +159,7 @@ func paysBack(all []saleapi.BillReturnedPayment, satang int64) (rows []saledb.Ad
 	return rows, nil
 }
 
-// lockSellable refuses who may not say that these can be sold again: of a drug, or what may be one, only a pharmacist may (GPP 11,
-// docs/design/04-legal.md). They record the return themselves, so it says who it was.
+// lockSellable refuses who may not say that these can be sold again. Who may records the return themselves, so it says who it was.
 func (b returnable) lockSellable(ctx context.Context, tx *db.Tx, parts []part) error {
 	products := []int64{}
 	for _, p := range parts {
@@ -170,19 +167,8 @@ func (b returnable) lockSellable(ctx context.Context, tx *db.Tx, parts []part) e
 			products = append(products, amount(b.lines[p.line].product)) // 0 is no product, so it may be a drug
 		}
 	}
-	units, err := catalog.UnitsOf(ctx, tx, products)
-	if err != nil {
-		return err
-	}
-	of, ids := map[int64]int64{}, []int64{} // a unit of each
-	for _, u := range units {
-		of[u.Product], ids = u.ID, append(ids, u.ID)
-	}
-	is, err := catalog.UnitsToPrice(ctx, tx, time.Now(), ids)
-	if err != nil || !slices.ContainsFunc(products, func(p int64) bool { return is[of[p]].AsDrug() }) { // one that is not there has no kind either
-		return err
-	}
-	if err = org.LockRights(ctx, tx, org.Dispense); errors.Is(err, org.ErrForbidden) {
+	err := stock.LockSellAgain(ctx, tx, products)
+	if errors.Is(err, org.ErrForbidden) {
 		return errNeedsPharmacist
 	}
 	return err

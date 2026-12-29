@@ -6,11 +6,13 @@ package stockapi
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for ExpiryGroup.
@@ -55,6 +57,27 @@ func (e LotField) Valid() bool {
 	case LotMade:
 		return true
 	case LotNumber:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LotPart.
+const (
+	Quarantined LotPart = "quarantined"
+	Sellable    LotPart = "sellable"
+	ToDestroy   LotPart = "to_destroy"
+)
+
+// Valid indicates whether the value is a known member of the LotPart enum.
+func (e LotPart) Valid() bool {
+	switch e {
+	case Quarantined:
+		return true
+	case Sellable:
+		return true
+	case ToDestroy:
 		return true
 	default:
 		return false
@@ -218,6 +241,42 @@ type LotCost struct {
 // LotField defines model for LotField.
 type LotField string
 
+// LotMoveConflict defines model for LotMoveConflict.
+type LotMoveConflict struct {
+	// Available Of not_enough: what from has now
+	Available *int32 `json:"available,omitempty"`
+
+	// Code As in Problem
+	Code string `json:"code"`
+
+	// Message Thai text for the user
+	Message string `json:"message"`
+}
+
+// LotMoveRequest defines model for LotMoveRequest.
+type LotMoveRequest struct {
+	// From quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
+	From LotPart `json:"from"`
+
+	// Qty In the base unit
+	Qty int32 `json:"qty"`
+
+	// Reason Why, up to 200 characters
+	Reason string `json:"reason"`
+
+	// To quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
+	To LotPart `json:"to"`
+}
+
+// LotMoved defines model for LotMoved.
+type LotMoved struct {
+	At     time.Time `json:"at"`
+	MoveId int64     `json:"moveId"`
+}
+
+// LotPart quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
+type LotPart string
+
 // LotValues Null: not known
 type LotValues struct {
 	ExpiresOn *string `json:"expiresOn"`
@@ -311,8 +370,17 @@ type GetLotParams struct {
 	Before *int32 `form:"before,omitempty" json:"before,omitempty"`
 }
 
+// MoveLotParams defines parameters for MoveLot.
+type MoveLotParams struct {
+	// IdempotencyKey A new one for each move
+	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
+}
+
 // CorrectLotJSONRequestBody defines body for CorrectLot for application/json ContentType.
 type CorrectLotJSONRequestBody = LotCorrection
+
+// MoveLotJSONRequestBody defines body for MoveLot for application/json ContentType.
+type MoveLotJSONRequestBody = LotMoveRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -325,6 +393,9 @@ type ServerInterface interface {
 	// CorrectLot Fill in or correct the number and dates of a lot. The receipt that brought it in shows them too, and what was there before stays in its history
 	// (POST /api/lots/{id}/correct)
 	CorrectLot(c fiber.Ctx, id Id) error
+	// MoveLot Move some of a lot between what can be sold, the quarantine and what waits to be destroyed
+	// (POST /api/lots/{id}/move)
+	MoveLot(c fiber.Ctx, id Id, params MoveLotParams) error
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
 	// (GET /api/products/{id}/lots)
 	ListLots(c fiber.Ctx, id Id) error
@@ -457,6 +528,59 @@ func (siw *ServerInterfaceWrapper) CorrectLot(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// MoveLot operation middleware
+func (siw *ServerInterfaceWrapper) MoveLot(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params MoveLotParams
+
+	headers := c.GetReqHeaders()
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey openapi_types.UUID
+		n := len(valueList)
+		if n != 1 {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("Too many values for ParamName Idempotency-Key, 1 is required, but %d found", n))
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uuid"})
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter Idempotency-Key: %w", err).Error())
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		return fiber.NewError(fiber.StatusBadRequest, "Header parameter Idempotency-Key is required, but not found")
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.MoveLot(c, id, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ListLots operation middleware
 func (siw *ServerInterfaceWrapper) ListLots(c fiber.Ctx) error {
 
@@ -516,6 +640,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/lots/:id", wrapper.GetLot)
 
 	router.Post(options.BaseURL+"/api/lots/:id/correct", wrapper.CorrectLot)
+
+	router.Post(options.BaseURL+"/api/lots/:id/move", wrapper.MoveLot)
 
 }
 
@@ -619,6 +745,46 @@ func (response CorrectLotdefaultJSONResponse) VisitCorrectLotResponse(ctx fiber.
 	return ctx.JSON(&response.Body)
 }
 
+type MoveLotRequestObject struct {
+	Id     Id `json:"id"`
+	Params MoveLotParams
+	Body   *MoveLotJSONRequestBody
+}
+
+type MoveLotResponseObject interface {
+	VisitMoveLotResponse(ctx fiber.Ctx) error
+}
+
+type MoveLot200JSONResponse LotMoved
+
+func (response MoveLot200JSONResponse) VisitMoveLotResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type MoveLot409JSONResponse LotMoveConflict
+
+func (response MoveLot409JSONResponse) VisitMoveLotResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type MoveLotdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response MoveLotdefaultJSONResponse) VisitMoveLotResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type ListLotsRequestObject struct {
 	Id Id `json:"id"`
 }
@@ -659,6 +825,9 @@ type StrictServerInterface interface {
 	// CorrectLot Fill in or correct the number and dates of a lot. The receipt that brought it in shows them too, and what was there before stays in its history
 	// (POST /api/lots/{id}/correct)
 	CorrectLot(ctx context.Context, request CorrectLotRequestObject) (CorrectLotResponseObject, error)
+	// MoveLot Move some of a lot between what can be sold, the quarantine and what waits to be destroyed
+	// (POST /api/lots/{id}/move)
+	MoveLot(ctx context.Context, request MoveLotRequestObject) (MoveLotResponseObject, error)
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
 	// (GET /api/products/{id}/lots)
 	ListLots(ctx context.Context, request ListLotsRequestObject) (ListLotsResponseObject, error)
@@ -773,6 +942,48 @@ func (sh *strictHandler) CorrectLot(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(CorrectLotResponseObject); ok {
 		if err := validResponse.VisitCorrectLotResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// MoveLot operation middleware
+func (sh *strictHandler) MoveLot(ctx fiber.Ctx, id Id, params MoveLotParams) error {
+	var request MoveLotRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body MoveLotJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.MoveLot(ctx.Context(), request.(MoveLotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MoveLot")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(MoveLotResponseObject); ok {
+		if err := validResponse.VisitMoveLotResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

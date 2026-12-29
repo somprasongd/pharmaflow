@@ -38,8 +38,9 @@ const (
 	sold          Type = "sale"
 	Return        Type = "return"         // a customer brought it back
 	Void          Type = "void"           // the document that moved it does not hold any more
-	QuarantineIn  Type = "quarantine_in"  // from Sellable to Quarantined
+	QuarantineIn  Type = "quarantine_in"  // to Quarantined
 	QuarantineOut Type = "quarantine_out" // from Quarantined to Sellable
+	SetToDestroy  Type = "to_destroy"     // to ToDestroy. The goods are still here
 )
 
 // ErrOtherContent refuses a line of a document that has moved something else already.

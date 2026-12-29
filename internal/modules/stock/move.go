@@ -28,12 +28,24 @@ func (m Movement) fits() bool {
 		return m.From == "" && (m.To == Sellable || m.To == Quarantined)
 	case Void:
 		return (m.From == "") != (m.To == "")
-	case QuarantineIn:
-		return m.From == Sellable && m.To == Quarantined
-	case QuarantineOut:
-		return m.From == Quarantined && m.To == Sellable
+	case QuarantineIn, QuarantineOut, SetToDestroy:
+		return wayOf(m.From, m.To) == m.Type
 	}
 	return false
+}
+
+// wayOf is the type of a movement between two parts of a lot. Empty: nothing goes that way. What waits to be destroyed was given up, so it
+// goes back only to be looked at.
+func wayOf(from, to Status) Type {
+	switch {
+	case to == Quarantined && (from == Sellable || from == ToDestroy):
+		return QuarantineIn
+	case to == Sellable && from == Quarantined:
+		return QuarantineOut
+	case to == ToDestroy && (from == Sellable || from == Quarantined):
+		return SetToDestroy
+	}
+	return ""
 }
 
 // parts are the rows of a movement: what it takes comes first.

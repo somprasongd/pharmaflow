@@ -165,3 +165,38 @@ func TestCorrectLotThroughHTTP(t *testing.T) {
 		t.Errorf("STK-11/S10 the log:\n%s", written)
 	}
 }
+
+func TestMoveLotThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	if _, err := owner.Exec(t.Context(), madeUpLots); err != nil {
+		t.Fatal(err)
+	}
+	const key = "00000000-0000-4000-8000-00000000000"
+	for i, step := range []struct {
+		scenario, key string
+		who           *client
+		lot           int
+		body          string
+		status        int
+		want          string
+	}{
+		{"S11 an assistant", key + "1", c.as(helper), 2, `"sellable","to":"quarantined","qty":4`, 403, `"forbidden"`},
+		{"S11 a locked device", key + "1", c.as(0), 2, `"sellable","to":"quarantined","qty":4`, 401, ""},
+		{"S11 another shop", key + "1", in(2, 4), 2, `"sellable","to":"quarantined","qty":4`, 404, `"lot_not_found"`},
+		{"S8 no key", "", c.as(boss), 2, `"sellable","to":"quarantined","qty":4`, 400, `"bad_request"`},
+		{"S6", key + "1", c.as(boss), 2, `"sellable","to":"quarantined","qty":0`, 422, `"field":"qty"`},
+		{"S7", key + "1", c.as(boss), 2, `"sellable","to":"quarantined","qty":21`, 409, `"available":20,"code":"not_enough"`},
+		{"S5", key + "2", c.as(boss), 2, `"sellable","to":"quarantined","qty":4`, 200, `"moveId":`},
+		{"S8", key + "2", c.as(boss), 2, `"sellable","to":"quarantined","qty":4`, 200, `"moveId":`},
+		{"S8", key + "2", c.as(boss), 2, `"sellable","to":"quarantined","qty":5`, 409, `"request_reused"`},
+		{"S12", key + "3", c.as(boss), 2, `"quarantined","to":"sellable","qty":1`, 403, `"needs_pharmacist"`},
+		{"S13", key + "3", c.as(boss), 3, `"sellable","to":"quarantined","qty":1`, 200, `"moveId":`},
+		{"S13", key + "4", c.as(boss), 3, `"quarantined","to":"sellable","qty":1`, 409, `"lot_expired"`},
+	} {
+		step.who.key = step.key
+		status, got := c.send(t, step.who, "POST", fmt.Sprintf("/api/lots/%d/move", step.lot), `{"reason":"สมมติ","from":`+step.body+`}`)
+		if status != step.status || !strings.Contains(got, step.want) {
+			t.Errorf("STK-05/%s, step %d: %d %s, want %d %s", step.scenario, i, status, got, step.status, step.want)
+		}
+	}
+}

@@ -3078,6 +3078,41 @@ export interface LotConflict {
 }
 
 /**
+ * quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
+ */
+export type LotPart = typeof LotPart[keyof typeof LotPart];
+
+
+export const LotPart = {
+  sellable: 'sellable',
+  quarantined: 'quarantined',
+  to_destroy: 'to_destroy',
+} as const;
+
+export interface LotMoveRequest {
+  from: LotPart;
+  to: LotPart;
+  /** In the base unit */
+  qty: number;
+  /** Why, up to 200 characters */
+  reason: string;
+}
+
+export interface LotMoved {
+  moveId: number;
+  at: string;
+}
+
+export interface LotMoveConflict {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  /** Of not_enough: what from has now */
+  available?: number;
+}
+
+/**
  * within60 has what is in within30 too, and never what has expired. unknown: nobody knows the last day, so it may have expired
  */
 export type ExpiryGroup = typeof ExpiryGroup[keyof typeof ExpiryGroup];
