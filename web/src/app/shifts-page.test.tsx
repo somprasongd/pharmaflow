@@ -370,7 +370,7 @@ test('PAY-03/S122 PAY-03/S129 who manages the cash says why, once, and everythin
   await push('รับทราบ')
   expect([looked, dialog().includes('ใส่เหตุผลก่อน')]).toEqual([[], true])
   await type(why, ' ถามแล้ว ')
-  let end = (_: number) => {}
+  let end: ((status: number) => void) | undefined
   onLooked = () => new Promise((done) => { end = done })
   await push('รับทราบ')
   await push('รับทราบ')
@@ -378,7 +378,7 @@ test('PAY-03/S122 PAY-03/S129 who manages the cash says why, once, and everythin
   one = (id) => ({ shift: shift(id, { ...passed, acknowledged: by }), events: [] })
   list = () => of([shift(1, { ...passed, acknowledged: by })])
   const [before, pendingBefore] = [asked.length, pendingAsked]
-  await act(async () => end(204))
+  await act(async () => end?.(204))
   await settle()
   expect([asked.slice(before).toSorted(), pendingAsked - pendingBefore]).toEqual([['/api/shifts', '/api/shifts/1'], 1])
   expect(dialog()).toContain('รับทราบ28 ธ.ค. 2569 10:00 โดย สมมติ ห้า')

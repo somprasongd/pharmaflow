@@ -36,7 +36,7 @@ export function Acknowledge({ id, of, onCame, onPress }: { id: number; of: strin
       if (isDone) setReason('')
       await Promise.all([getListShiftsQueryKey(), getGetShiftQueryKey(id), getListPendingQueryKey()].map((queryKey) => client.invalidateQueries({ queryKey })))
     } else {
-      const field = problem.fields?.find(({ field }) => field === 'reason')?.message
+      const field = problem.fields?.find((each) => each.field === 'reason')?.message
       setWrong(field)
       if (!field) setRefusal(isUnsure ? null : problem.message)
     }
