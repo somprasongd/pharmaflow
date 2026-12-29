@@ -10,8 +10,9 @@ const ofTramadol = (line: SaleLine, facts: SaleFacts) => facts.sellsTramadol ===
 const ofWarfarin = (line: SaleLine, facts: SaleFacts) => regulatedIn(line, facts).hasWarfarin
 
 const notBuilt: [gates: number[], about: (line: SaleLine, facts: SaleFacts) => boolean][] = [
-  // drugs.ts looks for allergies and for the same drug twice. Still without rules: interactions, G6PD, pregnancy, breastfeeding, age and diseases,
-  // and what a file of a customer says. So all three stay.
+  // drugs.ts looks for allergies and for the same drug twice, and interactions.ts for interactions. All three stay. 7 goes with the next job of issue 61, when
+  // the server sends the interactions to the device and the panel lets a pharmacist go past gate 7. 6 and 8 still have no rules for
+  // G6PD, pregnancy, breastfeeding, age and diseases, nor for what a file of a customer says.
   [[6, 7, 8], ofIngredient],
   [[16, 17, 18, 19, 20, 21, 22, 23, 27], ofTramadol],
   [[24], ofWarfarin],

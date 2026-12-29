@@ -64,6 +64,8 @@ function casesOf(raw: unknown) {
     ingredient: (id) => medicines.find((m) => m.id === id || m.merged.includes(id)) ?? null,
     inProduct: (id) => goods[id - 1]!.drugs.in,
     ofTopic: (_, id) => goods[id - 1]!.drugs.topic,
+    // Read, and without any: what they say when there are some is in interactions.test.ts.
+    interactions: { between: () => [], gapsOf: () => ({ hasSources: true, notCovered: [] }) },
   }
   return (all.bills as Raw[]).map((b) => {
     const { name, lines, want, seller = 'เภสัชกรสมมติ', onDuty = ['เภสัชกรสมมติ'], shift = 'open', pinMinutes = 0, asksPin, seesCost = false, ceiling = 'unlimited', blocks, discount = null, receiver = 'ผู้รับยาสมมติ', buyer = null, forAnother = null, answers, approved = [], left, sellsTramadol } =
