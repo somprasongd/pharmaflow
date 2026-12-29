@@ -17,13 +17,16 @@ export const factsOf = (item: CentralItem, form: string) => [
 ].filter(Boolean).join(' · ')
 
 /** Why it cannot be sold before a pharmacist confirms it: this screen never copies as confirmed. The server decides by the same rule (docs/adr/0038). */
-export function waitsFor({ kind, legalClass, classSources, conditionText }: CentralItem) {
+export function waitsFor(item: CentralItem, mayClassify: boolean) {
+  const { kind, legalClass, classSources, conditionText, baseUnit, ingredientsKnown } = item
   if (kind === 'drug' && !legalClass) return 'ฐานกลางไม่บอกประเภทยา ต้องใส่ประเภทก่อน'
-  return classSources === 'only_label' ? 'รู้ประเภทยาจากฉลากร่างอย่างเดียว' : conditionText ? 'ทะเบียนมีเงื่อนไขว่าขายหรือใช้ที่ใด' : undefined
+  if (classSources === 'only_label') return 'รู้ประเภทยาจากฉลากร่างอย่างเดียว'
+  if (conditionText) return 'ทะเบียนมีเงื่อนไขว่าขายหรือใช้ที่ใด'
+  return !mayClassify && !baseUnit && mayBeLimited(item) && ingredientsKnown !== 'complete' ? 'ใส่หน่วยฐานเองขณะที่ยังรู้ตัวยาไม่ครบ' : undefined
 }
 
-/** Of one that somebody else than a pharmacist types the base unit of. Only the server knows whether it waits. */
-export const mayWait = (item: CentralItem) => !item.baseUnit && mayBeLimited(item) && !waitsFor(item)
+/** Somebody types what the law may count it in. Unless that is a pharmacist it may wait, which only the server knows. */
+export const isCountedInTyped = (item: CentralItem, mayClassify: boolean) => !item.baseUnit && mayBeLimited(item) && !waitsFor(item, mayClassify)
 
 /** Forms that are counted one by one, as they are called in drugref.dosage_form. */
 const counted = /^(tablet|capsule|vaginal_tablet|suppository|lozenge|sublingual|gum|patch|plaster)/
@@ -44,9 +47,9 @@ export function doubtOf(unit: string, { dosageForm }: CentralItem, form: string)
 
 /** What copying them does, before it is done. */
 export function outlookOf(items: CentralItem[], sellHere: boolean, mayClassify: boolean) {
-  const reasons = items.map((item) => waitsFor(item))
+  const reasons = items.map((item) => waitsFor(item, mayClassify))
   const ready = items.filter((_, at) => !reasons[at])
-  const typed = mayClassify ? 0 : ready.filter(mayWait).length
+  const typed = ready.filter((item) => isCountedInTyped(item, mayClassify)).length
   const others = ready.filter(({ kind }) => kind !== 'drug').length
   return [
     ready.length > 0 && `${ready.length} ตัว${sellHere ? 'ขายได้ทันที' : 'ขายได้เมื่อเปิดขายในสาขา'} พร้อมป้าย “ยังไม่ตรวจ”`,
@@ -55,7 +58,7 @@ export function outlookOf(items: CentralItem[], sellHere: boolean, mayClassify: 
       const count = items.filter(({ ingredientsKnown }) => ingredientsKnown === level).length
       return count > 0 && `${count} ตัว${words} เพราะ${level === 'partial' ? 'รู้ตัวยาไม่ครบ' : 'ไม่ทราบตัวยา'}`
     }),
-    typed > 0 && `${typed} ตัวใส่หน่วยฐานเอง ${limitWarning.title}`,
+    typed > 0 && `${typed} ตัวใส่หน่วยฐานเอง ${mayClassify ? 'คัดลอกแล้วถือว่าคุณยืนยันหน่วยฐานนั้น' : limitWarning.title}`,
     others > 0 && `${others} ตัวไม่ใช่ยา ถ้าชื่อหรือเลขทะเบียนตรงกับยา ต้องรอเภสัชกรยืนยันด้วย`,
   ].filter((line): line is string => !!line)
 }

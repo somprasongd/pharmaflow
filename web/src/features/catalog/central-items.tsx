@@ -11,7 +11,7 @@ import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { useScanField } from '@/ui/scan'
 import { useFocusKept } from '@/ui/use-focus-kept'
-import { doubtOf, factsOf, justTyped, mayWait, mostAtOnce, nameOf, notBound, outlookOf, resultOfCopy, rowOf, startWith, typedWords, waitsFor, type AddedProduct } from './central-copy'
+import { doubtOf, factsOf, isCountedInTyped, justTyped, mostAtOnce, nameOf, notBound, outlookOf, resultOfCopy, rowOf, startWith, typedWords, waitsFor, type AddedProduct } from './central-copy'
 import { ProductDialog, type Done } from './product-dialog'
 import { limitWarning } from './product-draft'
 import { ClassConflict, Condition } from './product-facts'
@@ -270,7 +270,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onReceive, onAdde
                   {copied.rows.map(({ item, result, productId }) => (
                     <li key={item.id} className="flex flex-col gap-2 border-b border-border pb-4 last:border-0">
                       <p className="font-semibold wrap-anywhere">{nameOf(item)}</p>
-                      <p>{resultOfCopy(result)}{result === 'added' && waitsFor(item) && ` · ต้องรอเภสัชกรยืนยัน: ${waitsFor(item)}`}{result === 'added' && !mayClassify && mayWait(item) && ` · ${limitWarning.title}`}</p>
+                      <p>{resultOfCopy(result)}{result === 'added' && waitsFor(item, mayClassify) && ` · ต้องรอเภสัชกรยืนยัน: ${waitsFor(item, mayClassify)}`}{result === 'added' && !mayClassify && isCountedInTyped(item, mayClassify) && ` · ${limitWarning.title}`}</p>
                       {productId ? lookButton(productId, item) : result === 'cannot_copy' && <div><Button variant="outline" onClick={() => setOwn(startWith(item.tradeName))}>พิมพ์เอง<span className="sr-only"> {nameOf(item)}</span></Button></div>}
                     </li>
                   ))}

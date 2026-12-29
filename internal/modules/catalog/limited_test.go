@@ -185,13 +185,16 @@ func TestWhoTypesTheBaseUnitOfACopy(t *testing.T) {
 	s, d, item := setupItems(t)
 	exec(t, d.Owner, madeUpClasses)
 	exec(t, d.Owner, `update drugref.item_revision set ingredients_complete = false where trade_name in ('Classed B', 'Classed D', 'Classed F', 'Classed G')`)
+	exec(t, d.Owner, cough+`; update drugref.drug_registration set legal_class = 'dangerous' where registration_no = 'CLASS E';
+		update drugref.item_ingredient set ingredient_id = (select id from drugref.ingredient where code = 'ING-00221') where item_revision_id = (select current_revision_id from drugref.item where code = 'CLASS E')`)
 	unit := ptr("ขวด")
 	for _, one := range []struct {
 		scenario, code string
 		who            db.Actor
 		want           string
 	}{
-		{"PRD-01/S128 may be limited", "CLASS D", owner, "[not_confirmed] true"}, {"PRD-01/S128 a pharmacist types it", "CLASS F", pharmacist, "[] true"},
+		{"PRD-01/S128 may be limited", "CLASS D", owner, "[not_confirmed] true"}, {"PRD-01/S128 all is known, and it is limited", "CLASS E", owner, "[not_confirmed] true"},
+		{"PRD-01/S128 a pharmacist types it", "CLASS F", pharmacist, "[] true"},
 		{"PRD-01/S129 dangerous, and not limited", "CLASS A", owner, "[] true"}, {"PRD-01/S129 special", "CLASS B", owner, "[] true"}, {"PRD-01/S129 general", "CLASS G", owner, "[] true"},
 	} {
 		if got, ids := copied(t, s, one.who, true, unit, item(one.code)); got != "added" || state(read(t, s, owner, ids[0])) != one.want {
