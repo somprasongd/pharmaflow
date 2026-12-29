@@ -118,9 +118,10 @@ func ofGates(ctx context.Context, r db.Reader, b Bill, of []*catalog.ToPrice) (a
 		if !b.isBelieved() || b.Checked.Lines[line] == nil { // for the terminal it was something else
 			return true
 		}
-		its := b.Checked.Lines[line]
+		its, has := b.Checked.Lines[line], in[b.Lines[line].Product]
 		return slices.ContainsFunc(row.gates, func(gate int) bool {
-			return !slices.Contains(its.Gates, gate) && mayBeAbout(gate, u, in[b.Lines[line].Product], its.Known)
+			isLooked := slices.Contains(its.Gates, gate) && (gate == 5 || has.Count <= its.Known) // more was in it when it was sold than what the terminal looked at
+			return !isLooked && mayBeAbout(gate, u, has, its.Known)
 		})
 	}
 	for _, row := range notBuilt {
