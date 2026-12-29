@@ -1,6 +1,6 @@
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ExpiringLot } from '@/api/api.gen.schemas'
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { ExpiringLot, ProductToSell } from '@/api/api.gen.schemas'
 import { getListExpiringLotsQueryKey, listExpiringLots } from '@/api/stock'
 import { inTime, loaded } from '@/ui/answers'
 import { Button } from '@/ui/button'
@@ -14,11 +14,41 @@ import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { CorrectLot } from './correct-lot'
 import { CountSheet } from './count-sheet'
-import { daysText, groupIn, groups, hasChanged, nameOf, quantities } from './lot-words'
+import { daysText, groupIn, groups, hasChanged, nameOf, productIn, quantities } from './lot-words'
 import { MoveLot } from './move-lot'
+import { nameKey, ProductLots } from './product-lots'
 
-/** What expires soon in this shop. The group is in the address. */
-export function LotsPage({ title, search, onSearch, mayCorrect = false, holder, onVoided }: { title: string; search: string; onSearch: (search: string) => void; /** Receives goods. Who only counts does not. */ mayCorrect?: boolean; /** Who is here, when they may adjust the stock. */ holder?: number; /** Shows the receipts that were voided. */ onVoided?: () => void }) {
+type ExpiringLotsProps = {
+  search: string
+  onSearch: (search: string) => void
+  /** Receives goods. Who only counts does not. */
+  mayCorrect?: boolean
+  /** Who is here, when they may adjust the stock. */
+  holder?: number
+  /** Shows the receipts that were voided. */
+  onVoided?: () => void
+}
+/** Searches a product. It belongs to another part, so the program hands it in. */
+export type ProductFinder = (onPick: (product: ProductToSell) => void) => ReactNode
+
+/** What expires soon in this shop, or every lot of one product. Which of them is in the address. */
+export function LotsPage({ title, finder, onBill, ...rest }: ExpiringLotsProps & { title: string; finder?: ProductFinder; /** Not there: this person opens no bills. */ onBill?: (id: number) => void }) {
+  const { search, onSearch, mayCorrect = false, holder } = rest
+  const client = useQueryClient()
+  const list = useRef<HTMLElement>(null)
+  const keepFocus = useFocusKept(list)
+  const product = productIn(search)
+  return (
+    <Page title={title}>
+      {finder?.((one) => { keepFocus(); client.setQueryData(nameKey(one.id), one); onSearch(`?product=${one.id}`) })}
+      <section ref={list} tabIndex={-1} aria-label={product ? 'Lot ของสินค้า' : 'Lot ตามวันหมดอายุ'} className="flex flex-col gap-4 rounded-md">
+        {product ? <ProductLots key={product} id={product} mayAsk={mayCorrect} holder={holder} onBill={onBill} onBack={() => { keepFocus(); onSearch('') }} /> : <ExpiringLots {...rest} />}
+      </section>
+    </Page>
+  )
+}
+
+function ExpiringLots({ search, onSearch, mayCorrect = false, holder, onVoided }: ExpiringLotsProps) {
   const group = groupIn(search)
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
@@ -52,7 +82,7 @@ export function LotsPage({ title, search, onSearch, mayCorrect = false, holder, 
     return () => clearInterval(timer)
   }, [asOf, dataUpdatedAt])
   return (
-    <Page title={title}>
+    <>
       <p className="text-md text-muted-foreground">Lot ที่ยังมีของในสาขานี้ รวมที่กักและรอทำลาย · โปรแกรมไม่จ่าย Lot ที่หมดอายุแล้ว</p>
       <RadioCards aria-label="กลุ่มวันหมดอายุ" value={group} onChange={(next) => onSearch(`?group=${next}`)}>
         {groups.map(([id, name]) => <RadioCard key={id} value={id}><span className="flex-1"><span className="font-semibold">{name}</span><span className="block text-sm">{counts ? `${counts[id].toLocaleString('en-US')} Lot` : `${UNKNOWN}จำนวน`}</span></span></RadioCard>)}
@@ -68,7 +98,7 @@ export function LotsPage({ title, search, onSearch, mayCorrect = false, holder, 
       {isMore && !isChanged && !error && <div><Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void fetchNextPage() }}>ดูเพิ่ม</Button></div>}
       {open && <CorrectLot lotId={open.id} name={open.tradeName} onVoided={onVoided} onClose={(what) => { setOpen(undefined); setSaved(what) }} />}
       {toHold && mayHold && <MoveLot lot={toHold} way="hold" available={toHold.sellable} staffId={holder} onClose={(what) => { setToHold(undefined); setSaved(what) }} />}
-    </Page>
+    </>
   )
 }
 
