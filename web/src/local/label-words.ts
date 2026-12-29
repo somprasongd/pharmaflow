@@ -1,5 +1,7 @@
 import type { DrugLabel, LabelDoseSource, LabelLineField, NoLabel } from '@/api/api.gen.schemas'
 
+export type { DrugLabel, LabelLineField }
+
 const toFill = 'เติมได้ที่ “แก้ข้อมูลสินค้า”'
 const [notLooked, notSure, none] = ['ยังหาฉลากให้สินค้านี้ไม่ได้', 'ยืนยันไม่ได้ว่าฉลากใดตรงกับสินค้านี้', 'ไม่มีฉลากที่ตรงกับสินค้านี้']
 /** Why no label is exactly for the product, and what somebody can do about it. Only none says that there is no label. */
