@@ -456,6 +456,12 @@ test.each([[{}, 'Alt+W'], [{ quantity: 'Alt+W', unit: 'Alt+N' }, 'Alt+M']])('SYS
   expect(saleKeys()).toEqual({ ...old, duty: free })
 })
 
+test.each([[{}, 'Alt+T'], [{ quantity: 'Alt+T', unit: 'Alt+L' }, 'Alt+G']])('LBL-01/S25 keys that were changed before there was one for the labels still count: %o', (own, free) => {
+  const { labels: _, ...old } = { ...firstKeys, ...own }
+  localStorage.setItem('pharmaflow-sale-keys', asKept(old))
+  expect(saleKeys()).toEqual({ ...old, labels: free })
+})
+
 test('POS-10/S17 what is damaged, missing, taken twice, not allowed or of a later version gives the first keys, and the page opens', async () => {
   const { help: _, ...some } = firstKeys
   for (const wrong of ['{', 'null', '5', asKept({}), '{"v":1}', asKept(some), asKept({ ...firstKeys, unit: 'Alt+Q' }), asKept({ ...firstKeys, unit: 'F5' }), asKept({ ...firstKeys, unit: 5 }), asKept({ ...firstKeys, unit: 'Alt+S' }, 2)]) {

@@ -4,6 +4,7 @@ import { readCart } from './cart-read'
 import { cartKeeper, hasMoved, readKept, type LeftCart, type NotMoved, type SoldCart, type WaitingRow } from './cart-store'
 import { goesWith, type Mark } from './forget'
 import { isSameHere, type Here } from './origin'
+import type { LabelLineField } from './label-words'
 import type { OtherPaid } from './paid'
 import { newKey } from './new-key'
 import { isSame, type SaleSet } from './sale-data'
@@ -19,7 +20,26 @@ export type Paid = 'sold' | 'back'
 /** A bill that is kept, for whoever is there to see. again: it was kept before, and is not sold twice. otherwise: it was kept before with other goods,
  *  and what is in the cart is not sold. left: a page that was closed kept it, and nobody saw it. isMore: something else came into the cart while nobody knew that it was sold.
  *  isLess: something of the bill went out of the cart then. taker: who takes the drug, for the labels (test/scenarios/LBL-01.md, S13). As the answers it is in memory alone, and it goes as soon as this was seen or the page to sell on goes, as when the screen is locked. Missing: nobody said. */
-export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' | 'left'; isMore: boolean; isLess: boolean; taker?: { name: string | null; age: { years: number; months: number | null } | null } }
+export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' | 'left'; isMore: boolean; isLess: boolean; taker?: Taker; labels?: { keys: readonly number[]; draft: LabelDraft } }
+export interface Taker { name: string | null; age: { years: number; months: number | null } | null }
+/** What somebody typed or chose in the labels before the payment (LBL-01, S26). In memory alone and never in a log, as the answers. Missing: they did not touch it. signer: '' for nobody. picks: by line, the code of a label or '' for none.
+ *  edits, wroteFor: by line, label and field, the text and the age that was typed then. A line is the key of it in the cart. After the payment keys has it for each line of the bill, or what no line had. */
+export interface LabelDraft { name?: string | undefined; years?: string | undefined; months?: string | undefined; signer?: string; picks: Readonly<Record<number, string>>; edits: Readonly<Record<string, Partial<Record<LabelLineField, string>>>>; wroteFor: Readonly<Record<string, string>> }
+
+export function takerOf({ receiver, answers }: Partial<Cart>): Taker | undefined {
+  const age = answers?.age.is === 'yes' ? { years: answers.age.years, months: answers.age.months } : null
+  return receiver || age ? { name: receiver ?? null, age } : undefined
+}
+const isAnyAsked = ({ answers }: Cart) => Object.values(answers).some((its) => !('is' in its) || its.is !== 'not_asked')
+/** What stays of the labels as the cart changes: nothing for another person, or when nobody is known any more. Another age may be of the same one, and the dialog asks to read it again. */
+function draftAfter(draft: LabelDraft, was: Cart, now: Cart): LabelDraft | null {
+  const typed = draft.name?.trim()
+  const isNamed = was.receiver !== now.receiver
+  if (isNamed && (was.receiver || (typed && typed !== now.receiver))) return null
+  if ((was.isForAnother !== null && was.isForAnother !== now.isForAnother) || (isAnyAsked(was) && !isAnyAsked(now))) return null
+  const isAged = JSON.stringify(was.answers.age) !== JSON.stringify(now.answers.age)
+  return { ...draft, ...(isNamed && { name: undefined }), ...(isAged && { years: undefined, months: undefined }) }
+}
 
 /** Why a payment sold nothing, or that nobody knows, in words for whoever comes after the page to pay on went away. */
 export interface Unsaid { kind: 'block' | 'warn' | 'unknown'; title: string; text: string }
@@ -33,7 +53,7 @@ export interface Words { unsold: Unsaid; unsure: Unsaid; waited: Unsaid; partly:
 export interface Taken { id: string; by: number; all: readonly Pick<OtherPaid, 'channel' | 'amount'>[] }
 
 /** What this page alone knows of a bill that it put aside, with names and answers about health: never kept, and never in a log. mark: see Waits. isListed: it was seen among those that wait. */
-interface Aside { till: Here; mark: string; cart: Cart; taken: Taken | null; unsaid: (Unsaid & { id: string }) | null; isListed: boolean }
+interface Aside { till: Here; mark: string; cart: Cart; labels: LabelDraft | null; taken: Taken | null; unsaid: (Unsaid & { id: string }) | null; isListed: boolean }
 /** A bill that may have been sold, and that somebody took all goods out of. asked: how much, and when. This page does not know it of one that a closed page left. */
 export interface Doubt { till: Here; id: string; asked: { at: number; total: number | null } | undefined }
 
@@ -46,6 +66,7 @@ export function openBills() {
   const attempts = new Set<Attempt>()
   /** What somebody typed on the page to pay on that did not come in cash. In memory alone, and gone once it was seen, paid or thrown away. */
   let taken: Taken | null = null
+  let labels: { id: string; draft: LabelDraft } | null = null
   const sold = new Set<string>()
   const unsure = new Set<string>()
   let last: JustSold | null = null
@@ -176,6 +197,10 @@ export function openBills() {
     keep({ shopId, deviceId, installation, deviceAddedAt }: Here, { cart, names }: OpenBill) {
       const here = { shopId, deviceId, installation, deviceAddedAt }
       const [before, followed] = [now(), follows]
+      if (labels) {
+        const draft = labels.id === cart.id && cart.lines.length ? (its?.cart.id === cart.id ? draftAfter(labels.draft, its.cart, cart) : labels.draft) : null
+        labels = draft && { id: cart.id, draft }
+      }
       // With the last of it out, what comes next is for somebody else.
       if (!cart.lines.length) {
         emptied = cart.id
@@ -236,10 +261,10 @@ export function openBills() {
       // At once: whoever opens the list now must not see the one before.
       waiting = waiting && [...(put ? [put] : []), ...waiting.filter((r) => r.id !== id && r.id !== put?.id)]
       if (isOpen) {
-        asides.set(own, { till: mine.till, mark, cart: open.cart, taken: taken?.id === own ? taken : null, unsaid: unsaid?.id === own ? unsaid : null, isListed: false })
+        asides.set(own, { till: mine.till, mark, cart: open.cart, labels: labels?.id === own ? labels.draft : null, taken: taken?.id === own ? taken : null, unsaid: unsaid?.id === own ? unsaid : null, isListed: false })
         if (unsaid?.id === own) unsaid = null
       }
-      its = taken = follows = null
+      its = taken = follows = labels = null
       if (back) {
         const { row: { id: whose, waits }, its: { open: { cart, names }, missing, isDiscountGone } } = back
         // Another tab may have had it since, and asked somebody else.
@@ -249,6 +274,7 @@ export function openBills() {
         const { receiver, buyer, isForAnother, answers, changedAt, areAnswersCleared } = known?.cart ?? cart
         show(mine.till, { cart: { ...cart, receiver, buyer, isForAnother, answers, changedAt, areAnswersCleared }, names }, back, words, known ? known.unsaid : waits?.isLeft ? words.unsold : words.waited)
         taken = known?.taken ?? null
+        labels = known?.labels ? { id: whose, draft: known.labels } : null
         if (missing.length || isDiscountGone) leftOut = { missing, isDiscountGone, others: 0 }
       }
       turn = { how: !back ? 'put' : isOpen ? 'swapped' : 'back', page, next: newKey() }
@@ -266,7 +292,7 @@ export function openBills() {
     /** Nobody knows whether what is in the cart was sold. */
     isOpenUnsure: () => !!its && left(its).isUnsure,
     /** The goods in the cart go on as another bill, as nobody can read the one with this number. */
-    renumber(id: string, next: string) { if (taken?.id === id) taken = { ...taken, id: next }; if (follows?.id === id) follows = { ...follows, id: next } },
+    renumber(id: string, next: string) { if (taken?.id === id) taken = { ...taken, id: next }; if (follows?.id === id) follows = { ...follows, id: next }; if (labels?.id === id) labels = { ...labels, id: next } },
     /** The data of a device goes from this browser (forget.ts), and with it what is here of that device. */
     forget(mark: Mark) {
       if (brought && goesWith(mark, brought.till)) { forgets++; leftOut = null; waiting = [] }
@@ -279,7 +305,7 @@ export function openBills() {
         if (mark.but) lost = left(its)
         if (unsaid?.id === its.cart.id) unsaid = null
         taken = null
-        its = null
+        its = labels = null
       }
       if (last && goesWith(mark, last.bill)) last = null
       tell()
@@ -335,8 +361,7 @@ export function openBills() {
       const how = as === 'sold' && !isHere && [...attempts].some(({ id, isOld }) => id === bill.id && isOld) ? 'again' : as
       if (taken?.id === bill.id && how !== 'otherwise') taken = null
       const cart = its?.cart.id === bill.id ? its.cart : undefined
-      const said = (cart as Partial<Cart> | undefined)?.answers?.age
-      const age = said?.is === 'yes' ? { years: said.years, months: said.months } : null
+      const taker = cart && how !== 'otherwise' ? takerOf(cart) : undefined
       const here = cart?.lines.map((l) => ({ product: l.productId, unit: l.unitId, qty: l.quantity })) ?? []
       // Of the bill itself it is known now. Any other one that is sold here is for the next customer.
       doubts = how === 'otherwise' || how === 'left' || doubts.some(({ id }) => id === bill.id) ? doubts.filter(({ id }) => id !== bill.id) : []
@@ -346,13 +371,19 @@ export function openBills() {
       const hasMore = (these: readonly Goods[], those: readonly Goods[]) => how !== 'otherwise' && these.some((l) => count(these, l) > count(those, l))
       // A cart with nothing in it is not here. Somebody took all of it out only when they had the bill back before.
       const isCompared = here.length > 0 || (unsure.has(bill.id) && !forgotten.has(bill.id))
-      last = { bill, how, isMore: hasMore(here, lines), isLess: isCompared && hasMore(lines, here), ...(cart && how !== 'otherwise' && (cart.receiver || age) && { taker: { name: cart.receiver, age } }) }
+      // In the order of the cart, but something may have gone out of it or come in since.
+      const rest = [...(cart?.lines ?? [])]
+      const keys = lines.map((l, i) => { const at = rest.findIndex((r) => r.productId === l.product && r.unitId === l.unit); return at < 0 ? -1 - i : rest.splice(at, 1)[0]!.key })
+      last = { bill, how, isMore: hasMore(here, lines), isLess: isCompared && hasMore(lines, here), ...(taker && { taker }), ...(labels?.id === bill.id && how !== 'otherwise' && { labels: { keys, draft: labels.draft } }) }
       tell()
     },
     /** A payment of it that nobody knew the end of did sell it. The page to sell on is still there. */
     tellFound(bill: KeptBill) { bills.tellSold(bill, 'again'); sold.add(bill.id); if (its?.cart.id === bill.id) its = null; tell() },
     justSold: () => last,
-    forgetTaker() { if (last?.taker) { const { taker: _, ...rest } = last; last = rest; tell() } },
+    draftOf: (id: string) => (labels?.id === id ? labels.draft : undefined),
+    /** Only before the payment. */
+    keepDraft(id: string, draft: LabelDraft) { if (its?.cart.id === id) labels = { id, draft } },
+    forgetTaker() { if (last?.taker || last?.labels) { const { taker: _, labels: __, ...rest } = last; last = rest; tell() } },
     see() { if (last) void disk.drop(last.bill.id); last = null; tellNext(); tell() },
     stateOf,
     watch(watcher: () => void) { watchers.add(watcher); return () => { watchers.delete(watcher) } },
