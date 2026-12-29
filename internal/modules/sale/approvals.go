@@ -111,15 +111,15 @@ func (a Approval) read() (of approved, isRight bool) {
 	return of, isRight
 }
 
-// tidy writes the approvals of a bill anew with only what an Approval holds, and what it says of the gates with only what a Checked holds, before
+// tidy writes the approvals of a bill anew with only what an Approval holds, and what it says of the gates and of goods in date with only what a Checked and an InDate hold, before
 // anything of the bill is kept: what somebody answered must never be (docs/adr/0039-ask-history-while-selling.md). Of one that cannot be read the
-// content goes, and it has ApprovalUnreadable or GatesUnreadable.
+// content goes, and it has ApprovalUnreadable, GatesUnreadable or InDateUnreadable.
 func tidy(body []byte) []byte {
 	var bill map[string]json.RawMessage
 	if json.Unmarshal(body, &bill) != nil || bill == nil {
 		return body
 	}
-	said, checked, d := []json.RawMessage{}, []json.RawMessage{}, json.NewDecoder(bytes.NewReader(body))
+	said, checked, inDate, d := []json.RawMessage{}, []json.RawMessage{}, []json.RawMessage{}, json.NewDecoder(bytes.NewReader(body))
 	_, _ = d.Token()
 	for d.More() { // and not over bill, which has only the last of a name
 		var its json.RawMessage
@@ -132,13 +132,19 @@ func tidy(body []byte) []byte {
 		case strings.EqualFold(text, "checked"):
 			checked = append(checked, its)
 			delete(bill, text)
+		case strings.EqualFold(text, "inDate"):
+			inDate = append(inDate, its)
+			delete(bill, text)
 		}
 	}
-	if len(said)+len(checked) == 0 {
+	if len(said)+len(checked)+len(inDate) == 0 {
 		return body
 	}
 	if len(checked) > 0 {
 		bill["checked"], _ = json.Marshal(readChecked(checked))
+	}
+	if len(inDate) > 0 {
+		bill["inDate"], _ = json.Marshal(readInDate(inDate))
 	}
 	if len(said) > 0 && (string(said[0]) != "null" || len(said) > 1) {
 		bill["approvals"], _ = json.Marshal(tidyApprovals(said)) // of numbers and texts, which cannot fail

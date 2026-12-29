@@ -73,6 +73,7 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
         <div className="text-md text-muted-foreground">
           <p>ส่วนลดและราคาที่แก้ลงเกินเพดานโดยไม่มีคนยืนยัน กับราคาที่แก้แต่เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่</p>
           {rights.split(' ').includes('view-cost') && <p>ของที่ขายต่ำกว่าทุนก็อยู่ในนี้ แต่ของที่ไม่ทราบทุนแม้บางส่วนไม่ได้ตรวจ จึงไม่ขึ้นรายการ</p>}
+          <p>ของที่คนขายยืนยันว่ากล่องในมือยังไม่หมดอายุก็อยู่ในนี้ ตอนขายในระบบมีของไม่พอ และมีล็อตหมดอายุหรือล็อตที่ข้อมูลผิด โปรแกรมไม่รู้วันบนกล่องจริง</p>
           <p>ไว้ดูย้อนหลัง บิลเหล่านี้ขายไปแล้วและไม่ได้ถูกกั้น ไม่ต้องปิดทีละข้อ</p>
           <p>ช่วงวันที่นับบิลที่ขายหรือมาถึงเซิร์ฟเวอร์ในวันนั้น บิลที่มาถึงล่าสุดอยู่บนสุด</p>
         </div>
@@ -129,7 +130,7 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
   }, [data, onSeen])
   if (code === 'forbidden') return null
 
-  const [given, below] = (['discount', 'below_cost'] as const).map((its) => last?.people.filter(({ topic }) => topic === its) ?? []) as [OwnerListPerson[], OwnerListPerson[]]
+  const [given, inDate, below] = (['discount', 'in_date', 'below_cost'] as const).map((its) => last?.people.filter(({ topic }) => topic === its) ?? []) as [OwnerListPerson[], OwnerListPerson[], OwnerListPerson[]]
   const rows = data && [...new Map(data.pages.flatMap(({ items }) => items).map((each) => [keyOf(each), each])).values()]
   return (
     <>
@@ -138,6 +139,13 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
           <h2 className="text-lg font-semibold">ยอดรวมต่อคน</h2>
           <p className="text-sm text-muted-foreground">{ofAll}</p>
           <DataTable label="ยอดรวมต่อคน" columns={sums} rows={given} rowKey={({ staffId, isUnproven }) => `${staffId} ${isUnproven}`} />
+        </section>
+      )}
+      {!!inDate.length && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold">ยืนยันว่าของยังไม่หมดอายุต่อคน</h2>
+          <p className="text-sm text-muted-foreground">{ofAll}</p>
+          <DataTable label="ยืนยันว่าของยังไม่หมดอายุต่อคน" columns={inDateSums} rows={inDate} rowKey={({ staffId, isUnproven }) => `${staffId} ${isUnproven}`} />
         </section>
       )}
       {!!below.length && (
@@ -181,6 +189,11 @@ const sums = sum.columns([
   sum.display({ id: 'amount', header: 'ยอดที่ลด', meta: number, cell: ({ row: { original: { amountSatang, isAmountPartial } } }) => <>{satang(amountSatang)}{isAmountPartial && <Under>มีข้อที่ไม่ทราบว่าลดหรือไม่ หรือลดเท่าไร{amountSatang !== null && ' ยอดจริงอาจมากกว่านี้'}</Under>}</> }),
 ])
 
+const inDateSums = sum.columns([
+  sum.display({ id: 'who', header: 'คนยืนยัน', cell: ({ row: { original } }) => <Giver its={original} /> }),
+  sum.accessor('billCount', { header: 'จำนวนบิล', meta: number, cell: ({ getValue }) => count(getValue()) }),
+])
+
 const belowSums = sum.columns([
   sum.display({ id: 'seller', header: 'คนขาย', cell: ({ row: { original } }) => <span className="wrap-anywhere">{giverOf(original)}</span> }),
   sum.accessor('billCount', { header: 'จำนวนบิล', meta: number, cell: ({ getValue }) => count(getValue()) }),
@@ -191,7 +204,7 @@ const item = columnsOf<OwnerListItem>()
 const columns = item.columns([
   item.display({ id: 'no', header: 'เลขบิล', cell: ({ row: { original } }) => <span className="wrap-anywhere">{called(original.no) || `${UNKNOWN}เลข`}<Under>{whatOf(original)}</Under></span> }),
   item.display({ id: 'soldAt', header: 'เวลาขาย', cell: ({ row: { original } }) => <>{formatDateTime(original.soldAt)}{cameWords(original) && <Under>{cameWords(original)}</Under>}</> }),
-  item.display({ id: 'giver', header: 'คนลดหรือแก้ราคา', cell: ({ row: { original } }) => (original.topic === 'below_cost' ? '–' : <Giver its={original} />) }),
+  item.display({ id: 'giver', header: 'คนลด แก้ราคา หรือยืนยันของ', cell: ({ row: { original } }) => (original.topic === 'below_cost' ? '–' : <Giver its={original} />) }),
   item.display({ id: 'seller', header: 'คนขาย', cell: ({ row: { original } }) => <span className="wrap-anywhere">{personOf(original.sellerId, original.sellerName)}</span> }),
-  item.display({ id: 'amount', header: 'จำนวนเงิน', meta: number, cell: ({ row: { original } }) => <>{satang(original.amountSatang)}{original.topic === 'below_cost' && <Under>ต่ำกว่าทุน</Under>}{isNotCompared(original) && <Under>เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่ เท่าไร</Under>}</> }),
+  item.display({ id: 'amount', header: 'จำนวนเงิน', meta: number, cell: ({ row: { original } }) => <>{original.topic === 'in_date' ? '–' : satang(original.amountSatang)}{original.topic === 'below_cost' && <Under>ต่ำกว่าทุน</Under>}{isNotCompared(original) && <Under>เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่ เท่าไร</Under>}</> }),
 ])

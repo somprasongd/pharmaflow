@@ -8,7 +8,7 @@ import file from '../../../test/cases/sent-bill.json'
 import { mostApprovals, toSend, type Proven } from './approval'
 import { approveAs, toApprove } from './approve'
 import { billStore } from './bill-store'
-import { addProduct, newCart, pickLots, sayInDate, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
+import { addProduct, newCart, pickLots, removeLine, sayInDate, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, type Around, type Cart, type Did } from './cart'
 import { checkCart, type CheckedCart } from './cart-check'
 import { keepForgetting } from './forget'
 import type { OtherPaid } from './paid'
@@ -407,6 +407,31 @@ test('OFF-01/S95 just enough money, lots that the rule chose, who set a price, a
   const picked = await soldBill(page, 4, (cart, around) => ok(pickLots(ok(addProduct(cart, around, 1, 1, 15)), around, 1, [{ lotId: 1, quantity: 15 }])))
   expect(picked).toMatchObject({ content: { lines: [{ qty: 15, picked: [{ lot: 1, qty: 15 }] }] }, took: [{ lotId: 1, quantity: 7 }] })
   expect(await page.left()).toEqual([0, 0, 0])
+})
+
+test('BIL-01/S235 a bill says who said that goods had not expired, and only of the lines that could not be sold without it', async () => {
+  const page = await ready()
+  const [drug, its] = products as [ProductInShop, ProductInShop]
+  const careful = { ...its, product: { ...goods, kind: 'supplement', hasIngredient: true } }
+  const [expired, enough] = [lot(6, 2, 3, '2026-11-30'), lot(7, 2, 50)]
+  const all = [{ productId: 2, quantity: 12, held: [] }]
+  // Line 1 has enough. Lines 2 and 3 are of the product of which all has expired.
+  const said = (cart: Cart, around: Around) => ok(sayInDate(ok(addProduct(ok(addProduct(ok(addProduct(cart, around, 1, 1, 1)), around, 2, 2, 2)), around, 2, 3, 1)), around, all))
+  const box = (...keys: number[]) => (cart: Cart, around: Around) => keys.reduce((now, key) => ok(setBoxDay(now, around, key, '2099-12-31')), said(cart, around))
+  for (const [i, [what, product, lots, fill, want]] of ([
+    ['all of the product', careful, [expired], said, { by: 1, lines: [2, 3] }],
+    ['a day on one box', careful, [expired], box(3), { by: 1, lines: [2] }],
+    ['a day on each box', careful, [expired], box(2, 3), undefined],
+    ['goods that came since', careful, [expired, enough], said, undefined],
+    ['it was taken out', careful, [expired], (cart, around) => [2, 3].reduce((now, key) => ok(removeLine(now, around, key)), said(cart, around)), undefined],
+    ['goods that are only warned of', its, [expired], said, undefined],
+    ['nobody said anything', careful, [enough], things(1), undefined],
+  ] as [string, ProductInShop, SaleSet['lots'], typeof said, { by: number; lines: number[] } | undefined][]).entries()) {
+    await page.take({ position: 10 + i, products: [drug, product], lots: [lot(1, 1, 100), ...lots] })
+    const { content } = await soldBill(page, i + 1, fill)
+    expect([content.inDate, Object.hasOwn(content, 'inDate')], what).toEqual([want, !!want])
+  }
+  expect(names({ by: 1, lines: [1] })).toEqual(names(file.inDate))
 })
 
 /** All that a page gives, with a field that nobody knows yet in each object of it. */

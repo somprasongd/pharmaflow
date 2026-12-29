@@ -563,13 +563,14 @@ export interface BillPage {
 }
 
 /**
- * More may come. discount: a discount or a lower price that nobody approved. below_cost: a line that brought in less than it cost, only for who may see costs
+ * More may come. discount: a discount or a lower price that nobody approved. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
  */
 export type OwnerListTopic = typeof OwnerListTopic[keyof typeof OwnerListTopic];
 
 
 export const OwnerListTopic = {
   discount: 'discount',
+  in_date: 'in_date',
   below_cost: 'below_cost',
 } as const;
 
@@ -596,7 +597,7 @@ export interface OwnerListItem {
      */
   line: number | null;
   /**
-     * Who gave it, as the bill says. Of below_cost: who sold it
+     * Who gave it, as the bill says. Of in_date: who said it. Of below_cost: who sold it
      * @nullable
      */
   staffId: number | null;
@@ -605,7 +606,7 @@ export interface OwnerListItem {
      * @nullable
      */
   staffName: string | null;
-  /** Somebody else sold it, and nothing proves that the one with staffId gave it */
+  /** Somebody else sold it, and nothing proves that the one with staffId gave or said it */
   isUnproven: boolean;
   /**
      * As the device said
@@ -618,7 +619,7 @@ export interface OwnerListItem {
      */
   sellerName: string | null;
   /**
-     * Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
+     * Always null of in_date. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
      * @nullable
      */
   amountSatang: number | null;
@@ -640,11 +641,11 @@ export interface OwnerListPerson {
   isUnproven: boolean;
   billCount: number;
   /**
-     * All of it that is known. Null: none is
+     * All of it that is known. Null: none is, and always of in_date
      * @nullable
      */
   amountSatang: number | null;
-  /** Some of it is not known, so it is more than amountSatang */
+  /** Some of it is not known, so it is more than amountSatang. Never of in_date */
   isAmountPartial: boolean;
 }
 
