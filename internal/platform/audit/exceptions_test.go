@@ -177,6 +177,7 @@ var shown = map[string]string{
 	"catalog.product.generic_name":          "the name of a product",
 	"catalog.product.strength_text":         "as the box says",
 	"catalog.product.dosage_form":           "about the product",
+	"catalog.product.bottle_ml":             "about the product: how much is in one bottle",
 	"catalog.product.route":                 "about the product",
 	"catalog.product.is_kit":                "about the product",
 	"catalog.product.has_ingredient":        "about the product",

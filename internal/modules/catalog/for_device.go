@@ -15,6 +15,7 @@ type ForDevice struct {
 	ID                                    int64
 	TradeName                             string
 	NameTh, Generic, Strength, DosageForm *string
+	BottleMl                              *int32   // how much is in one bottle
 	InIt                                  []string // what is in it, by which a search finds it too
 	Kind, LegalClass                      *string
 	NeedsPharmacist, NamedLikeDrug        bool
@@ -92,7 +93,7 @@ func AllForDevice(ctx context.Context, r db.Reader, now time.Time) ([]ForDevice,
 	}
 	all := make([]ForDevice, len(rows))
 	for i, p := range rows {
-		all[i] = ForDevice{ID: p.ID, TradeName: p.TradeName, NameTh: p.NameTh, Generic: p.GenericName, Strength: p.StrengthText, DosageForm: p.DosageForm, InIt: p.InIt, Kind: p.Kind, LegalClass: p.LegalClass,
+		all[i] = ForDevice{ID: p.ID, TradeName: p.TradeName, NameTh: p.NameTh, Generic: p.GenericName, Strength: p.StrengthText, DosageForm: p.DosageForm, BottleMl: p.BottleMl, InIt: p.InIt, Kind: p.Kind, LegalClass: p.LegalClass,
 			NeedsPharmacist: p.NeedsPharmacist, NamedLikeDrug: p.NamedLikeDrug, HasIngredient: p.HasIngredient, CannotSell: p.CannotSell, IsSold: p.IsSold, Units: unitsOf[p.ID]}
 	}
 	return all, nil

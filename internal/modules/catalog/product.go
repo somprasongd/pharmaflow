@@ -103,7 +103,7 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 		known = catalogapi.IngredientsPartial
 	}
 	p = product{version: row.Version, wasDrug: row.WasDrug, waits: row.NeedsPharmacist, details: catalogapi.ProductDetails{Kind: row.Kind, LegalClass: row.LegalClass, TradeName: row.TradeName,
-		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, Route: row.Route, IsKit: row.IsKit,
+		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, BottleMl: row.BottleMl, Route: row.Route, IsKit: row.IsKit,
 		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, picture: row.PictureFileID, pictureToCheck: row.PictureToCheck, cannotSell: reasons(row.CannotSell)}
 	if row.ShopVersion != nil {
 		p.shop = &catalogapi.ProductInShop{Version: *row.ShopVersion, StoragePlace: row.StoragePlace, ReorderPoint: row.ReorderPoint, SuspendedBecause: row.SuspendedReason}
@@ -173,7 +173,7 @@ type standing struct{ checked, likeDrug, waits bool }
 func insertProduct(ctx context.Context, q *catalogdb.Queries, who db.Actor, from drugref.Item, d catalogapi.ProductDetails, ids []*int64, is standing) (int64, error) {
 	has, complete := hasIngredient(d)
 	add := catalogdb.AddProductParams{Kind: d.Kind, By: who.Staff, NamedLikeDrug: is.likeDrug, NeedsPharmacist: is.waits, LegalClass: d.LegalClass, Checked: is.checked, TradeName: d.TradeName,
-		NameTh: d.NameTh, GenericName: d.GenericName, StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit,
+		NameTh: d.NameTh, GenericName: d.GenericName, StrengthText: d.StrengthText, DosageForm: d.DosageForm, BottleMl: d.BottleMl, Route: d.Route, IsKit: d.IsKit,
 		HasIngredient: has, IngredientsComplete: complete, Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}
 	if from.ID != 0 {
 		add.Item, add.ItemRevision, add.SeenRelease = &from.ID, &from.Revision, &from.Release
@@ -253,11 +253,17 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 		}
 		has, complete := hasIngredient(d)
 		wasDrug := !confirm && (isDrug(now.details) || now.wasDrug) && !isDrug(d)
-		waits := !confirm && (now.waits || (isDrug(now.details) || isDrug(d)) && !reflect.DeepEqual(gated(now.details), gated(d)))
+		stops := (isDrug(now.details) || isDrug(d)) && !reflect.DeepEqual(gated(now.details), gated(d))
+		if !stops && !reflect.DeepEqual(counted(now.details), counted(d)) { // in what decides whether it is limited, both are the same
+			if stops, err = s.mayBeLimited(ctx, tx, d); err != nil {
+				return err
+			}
+		}
+		waits := !confirm && (now.waits || stops)
 		renamed := !reflect.DeepEqual(onTheBox(now.details), onTheBox(d))
 		if err := q.SaveProduct(ctx, catalogdb.SaveProductParams{ID: id, By: who.Staff, Kind: d.Kind, WasDrug: wasDrug, NeedsPharmacist: waits, NamedLikeDrug: likeDrug && !checked, LegalClass: d.LegalClass, Checked: confirm,
 			CheckAgain: checkAgain, Renamed: renamed, TradeName: d.TradeName, NameTh: d.NameTh, GenericName: d.GenericName,
-			StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit, HasIngredient: has, IngredientsComplete: complete,
+			StrengthText: d.StrengthText, DosageForm: d.DosageForm, BottleMl: d.BottleMl, Route: d.Route, IsKit: d.IsKit, HasIngredient: has, IngredientsComplete: complete,
 			Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}); err != nil {
 			return err
 		}
@@ -313,9 +319,9 @@ func looked(d catalogapi.ProductDetails) catalogapi.ProductDetails {
 }
 
 // gated is what decides how a drug may be sold and what it is checked for: the kind, legal class, ingredients, strength and
-// base unit. The others do not stop the sale, so a field that is added later does until it is named here.
+// base unit. The others do not stop the sale, so a field that is added later does until it is named here. See also counted.
 func gated(d catalogapi.ProductDetails) catalogapi.ProductDetails {
-	d.TradeName, d.NameTh, d.GenericName, d.DosageForm, d.Route, d.IsKit, d.Manufacturer, d.RegistrationNo = "", nil, nil, nil, nil, false, nil, nil
+	d.TradeName, d.NameTh, d.GenericName, d.DosageForm, d.BottleMl, d.Route, d.IsKit, d.Manufacturer, d.RegistrationNo = "", nil, nil, nil, nil, nil, false, nil, nil
 	return d
 }
 
@@ -427,6 +433,9 @@ func (s *Service) clean(ctx context.Context, r db.Reader, d catalogapi.ProductDe
 	wrong.text("registrationNo", &d.RegistrationNo, 100)
 	wrong.needed("baseUnit", &d.BaseUnit, 50)
 	wrong.code("dosageForm", &d.DosageForm, func(c string) bool { return drugref.Has(lists.DosageForms, c) })
+	if d.BottleMl != nil && (*d.BottleMl < 1 || *d.BottleMl > mostBottleMl) {
+		wrong.add("bottleMl", fmt.Sprintf("ใส่จำนวนเต็ม 1 ถึง %d หรือเว้นว่างถ้าไม่ทราบ", mostBottleMl))
+	}
 	wrong.code("route", &d.Route, func(c string) bool { return slices.Contains(routes, c) })
 	wrong.code("kind", &d.Kind, func(c string) bool { return slices.Contains(kinds, c) })
 	wrong.code("legalClass", &d.LegalClass, func(c string) bool { return c != unknownClass && drugref.Has(lists.LegalClasses, c) })

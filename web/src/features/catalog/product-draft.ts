@@ -5,11 +5,12 @@ import { nameIn, type ProductSeen } from './queries'
 import { bothClasses, kindOf, legalClassOf, strengthOf, unitWords } from './words'
 
 export const emptyDetails: ProductDetails = {
-  kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, isKit: false,
+  kind: null, legalClass: null, tradeName: '', nameTh: null, genericName: null, strengthText: null, dosageForm: null, bottleMl: null, route: null, isKit: false,
   ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: '',
 }
 export const known: Record<ProductDetails['ingredientsKnown'], string> = { complete: 'ครบแล้ว', partial: 'รู้ไม่ครบ', unknown: 'ไม่ทราบ', none: 'ไม่มีตัวยา' }
 
+export const bottleOf = ({ bottleMl }: ProductDetails) => (bottleMl ? `${bottleMl} มล.` : UNKNOWN)
 const textOf = (typed: string | null) => typed?.trim() || null
 const cleanIngredient = ({ code, name, strength, strengthUnit, perAmount, perUnit }: ProductIngredient): ProductIngredient =>
   ({ code, name, strength: textOf(strength), strengthUnit: strengthUnit || null, perAmount: textOf(perAmount), perUnit: perUnit || null })
@@ -17,7 +18,7 @@ const cleanIngredient = ({ code, name, strength, strengthUnit, perAmount, perUni
 /** As it is sent: an empty field is not known, and only a drug has a legal class. */
 export const clean = (d: ProductDetails): ProductDetails => ({
   kind: d.kind || null, legalClass: (d.kind === 'drug' && d.legalClass) || null, tradeName: d.tradeName.trim(), nameTh: textOf(d.nameTh), genericName: textOf(d.genericName),
-  strengthText: textOf(d.strengthText), dosageForm: d.dosageForm || null, route: d.route || null, isKit: d.isKit, ingredientsKnown: d.ingredientsKnown,
+  strengthText: textOf(d.strengthText), dosageForm: d.dosageForm || null, bottleMl: d.bottleMl ?? null, route: d.route || null, isKit: d.isKit, ingredientsKnown: d.ingredientsKnown,
   ingredients: d.ingredients.map(cleanIngredient), manufacturer: textOf(d.manufacturer), registrationNo: textOf(d.registrationNo), baseUnit: d.baseUnit.trim(),
 })
 export const isChanged = (d: ProductDetails, from: ProductDetails) => !same(clean(d), clean(from))
@@ -34,6 +35,7 @@ const parts: Part[] = [
   ingredientsPart,
   text('genericName', 'ชื่อสามัญ'), text('strengthText', 'ความแรงตามกล่อง'),
   { label: 'รูปแบบยา', of: ({ dosageForm }) => ({ dosageForm }), inWords: (d, choices) => nameIn(choices?.dosageForms, d.dosageForm) },
+  { label: 'มิลลิลิตรต่อขวด', of: ({ bottleMl }) => ({ bottleMl }), inWords: bottleOf },
   { label: 'ทางให้ยา', of: ({ route }) => ({ route }), inWords: (d, choices) => nameIn(choices?.routes, d.route) },
   { label: 'ยาชุด', of: ({ isKit }) => ({ isKit }), inWords: (d) => (d.isKit ? 'ใช่' : 'ไม่ใช่') },
   text('manufacturer', 'ผู้ผลิต'), text('registrationNo', 'เลขทะเบียน'),
@@ -69,6 +71,8 @@ export function merge(typed: ProductDetails, sent: ProductDetails[], before: Pro
 /** Of a drug only a confirmation ends the wait after one of these was changed, not the old value (docs/adr/0038). */
 const gated = ({ kind, legalClass, ingredientsKnown, ingredients, strengthText, baseUnit }: ProductDetails) => ({ kind, legalClass, ingredientsKnown, ingredients, strengthText, baseUnit })
 
+/** What a device counts a drug with of which the law limits the quantity. Which drugs those are is for the server to say. */
+const counted = ({ dosageForm, bottleMl }: ProductDetails) => ({ dosageForm, bottleMl })
 /** What the server compares with the drugs of the central data. */
 const called = ({ kind, tradeName, nameTh, genericName, registrationNo }: ProductDetails) => ({ kind, tradeName, nameTh, genericName, registrationNo })
 
@@ -84,6 +88,9 @@ export function warningOf(typed: ProductDetails, seen?: Product): { title: strin
   const until = !d.kind ? `จะระบุชนิด${waits ? 'และเภสัชกรยืนยัน' : ''}` : !waits ? undefined : d.kind === 'drug' && !d.legalClass ? 'จะระบุประเภทยาและเภสัชกรยืนยัน' : 'เภสัชกรจะยืนยัน'
   if (stops) return { title: `บันทึกแล้วต้องให้เภสัชกรยืนยัน${seen.checkedAt ? 'ใหม่' : ''}`, text: `ระหว่างนั้นทุกสาขาขายไม่ได้จนกว่า${until} แก้กลับทีหลังไม่พอ` }
   if (until) return { title: `${d.kind === 'drug' ? 'ยาตัวนี้' : 'สินค้านี้'}ขายไม่ได้จนกว่า${until}`, text: 'บันทึกไว้ก่อนได้' }
+  if (old && d.kind === 'drug' && (!d.legalClass || d.legalClass === 'dangerous') && !same(counted(d), counted(old))) {
+    return { title: 'ถ้ากฎหมายจำกัดจำนวนที่ขายของยานี้ จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน', text: 'เช่น ยาแก้ไอที่มีเดกซ์โตรเมธอร์แฟน ยาแก้แพ้บางตัว หรือยาที่ยังรู้ตัวยาไม่ครบ โปรแกรมดูให้ตอนบันทึก แก้กลับทีหลังไม่พอ ยาอื่นขายต่อได้' }
+  }
   if (isNamedAnew && !seen?.checkedAt) return { title: 'ถ้าชื่อหรือเลขทะเบียนตรงกับยา จะขายไม่ได้จนกว่าเภสัชกรจะยืนยัน', text: 'โปรแกรมเทียบให้ตอนบันทึก' }
   // Everything but the manufacturer is what a pharmacist confirmed.
   if (!old || !seen.checkedAt || same({ ...d, manufacturer: null }, { ...old, manufacturer: null })) return undefined
@@ -96,6 +103,7 @@ export const missingFrom = ({ kind, legalClass }: Pick<ProductDetails, 'kind' | 
 export function confirmedBySaving(typed: ProductDetails, seen?: ProductSeen) {
   const d = clean(typed)
   const lines = [`ชนิด: ${kindOf(d)} · ประเภทยา: ${legalClassOf(d, [])}`, `ตัวยา: ${ingredientsPart.inWords(d)}`, 'รวมช่องอื่นทุกช่อง และช่องที่พับอยู่ด้วย']
+  if (d.bottleMl) lines.splice(2, 0, `มิลลิลิตรต่อขวด: ${bottleOf(d)}`)
   if (seen?.units) lines.splice(1, 0, `หน่วย: ${allUnits(seen.units, d.baseUnit)}`)
   if (seen?.classConflict) lines.unshift(`ประเภทยาไม่ตรงกัน ${bothClasses(seen.classConflict.registration, seen.classConflict.label)}`)
   if (seen?.conditionText) lines.unshift(`เงื่อนไขของทะเบียน: ${seen.conditionText}`)

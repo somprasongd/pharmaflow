@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { expect, test } from 'vitest'
+import bottle from '../../../test/cases/bottle.json'
 import file from '../../../test/cases/sale-set.json'
+import { addProduct, newCart, setQuantity, type Around } from './cart'
+import { checkCart } from './cart-check'
 import { onDay, readSent, readSet, timed } from './sale-data'
 
 const { productCount, lotCount, ...sent } = file.set
@@ -30,4 +33,28 @@ test.each<[string, object, object]>([
 ])('OFF-01/S52 not taken with %s, and it is told why', (_, more, why) => {
   expect(readSent(file.set).data).toEqual(timed(sent))
   expect(readSent({ ...file.set, ...more })).toMatchObject({ data: null, wrong: [why] })
+})
+
+/** The set with the bottle that the server sends, or with that and something else in it. */
+const withBottle = (more = {}) => readSet(timed({ ...file.set, products: [{ ...bottle.product, ...more }, file.set.products[1]], lots: [] }))
+const bottleIn = ({ data }: ReturnType<typeof withBottle>) => onDay(data!, '2026-06-15').products.get(bottle.product.id)!.product
+
+test('POS-07/S38 how much is in a bottle comes from the server, and without it nobody knows and nobody guesses', () => {
+  expect(bottleIn(withBottle()).bottleMl).toBe(60)
+  for (const bottleMl of [null, undefined]) {
+    const read = withBottle({ bottleMl, tradeName: 'Made-up Syrup 60 ml', strengthText: '15 mg/5 ml, 60 มล.' })
+    expect([read.wrong, bottleIn(read).bottleMl, read.data?.products.length]).toEqual([null, null, 2])
+  }
+  for (const bottleMl of [0, -60, 60.5, '60']) expect(withBottle({ bottleMl }), String(bottleMl)).toMatchObject({ data: null, wrong: [{ id: bottle.product.id, because: 'not_right', where: '.bottleMl' }] })
+})
+
+test('POS-07/S39 of a made-up cough syrup of 60 ml three bottles pass gate 26, four do not, and without its size not even one', () => {
+  const dextromethorphan = { id: 221, nameEn: 'Dextromethorphan', isGroup: false }
+  const drugs = { ingredient: (id: number) => (id === 221 ? dextromethorphan : null), ofTopic: () => ({ warnings: [], gaps: [] }), inProduct: () => ({ known: 'complete', ingredients: [dextromethorphan], isConfirmed: true }) } as unknown as NonNullable<Around['drugs']>
+  const stops = (quantity: number, { data } = withBottle()) => {
+    const around: Around = { ...onDay({ ...data!, drugs: null }, '2026-06-15'), drugs, at: 1, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: 1 }, isShiftOpen: true, staff: [], onDuty: [], posts: [], isOnCredit: false }
+    const { cart } = addProduct(newCart('c', around), around, bottle.product.id, bottle.product.units[0]!.id)
+    return checkCart(setQuantity(cart, around, 1, quantity).cart, around).stops.filter((stop) => stop.gate === 26).map((stop) => stop.because)
+  }
+  expect([stops(3), stops(4), stops(1, withBottle({ bottleMl: null }))]).toEqual([[], ['over_limit'], ['limit_liquid_uncountable']])
 })

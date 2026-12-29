@@ -6,7 +6,7 @@
     "shop": {"name": "ร้านสมมติ", "legalName": "สมมติ จำกัด", "addressShort": "1 ถนนสมมติ", "taxAddress": null, "phone": "00", "licenseNo": "สมมติ 1", "taxId": "0999999999999", "taxBranch": "00001", "vatRegistered": true, "vatRate": 700},
     "products": [
       {
-        "id": 1, "fingerprint": "made-up-1", "tradeName": "Made-up A", "nameTh": null, "genericName": null, "otherNames": [], "strengthText": null, "dosageForm": null, "cannotSellBecause": ["kind_unknown", "not_confirmed", "not_in_shop"], "timesSold": null,
+        "id": 1, "fingerprint": "made-up-1", "tradeName": "Made-up A", "nameTh": null, "genericName": null, "otherNames": [], "strengthText": null, "dosageForm": null, "bottleMl": null, "cannotSellBecause": ["kind_unknown", "not_confirmed", "not_in_shop"], "timesSold": null,
         "product": {"kind": null, "needsPharmacist": true, "namedLikeDrug": false, "isInfantFormula": null, "legalClass": null, "hasIngredient": null},
         "units": [
           { "id": 1, "name": "เม็ด", "factor": 1, "retiredAt": null, "barcodes": [{"barcode": "2000000000053", "isConfirmed": true}], "prices": [] },
@@ -14,14 +14,14 @@
         ]
       },
       {
-        "id": 2, "fingerprint": "made-up-2", "tradeName": "Made-up B", "nameTh": null, "genericName": null, "otherNames": [], "strengthText": null, "dosageForm": null, "cannotSellBecause": ["kind_unknown", "not_confirmed"], "timesSold": null,
+        "id": 2, "fingerprint": "made-up-2", "tradeName": "Made-up B", "nameTh": null, "genericName": null, "otherNames": [], "strengthText": null, "dosageForm": null, "bottleMl": null, "cannotSellBecause": ["kind_unknown", "not_confirmed"], "timesSold": null,
         "product": {"kind": null, "needsPharmacist": true, "namedLikeDrug": false, "isInfantFormula": null, "legalClass": null, "hasIngredient": null},
         "units": [
           { "id": 3, "name": "ชิ้น", "factor": 1, "retiredAt": null, "barcodes": [], "prices": [] }
         ]
       },
       {
-        "id": 3, "fingerprint": "made-up-3", "tradeName": "Sommut C", "nameTh": "ยาสมมติ ค", "genericName": "Made-up A", "otherNames": ["Made-up A", "Made-up B"], "strengthText": "500 mg", "dosageForm": "tablet", "cannotSellBecause": [], "timesSold": null,
+        "id": 3, "fingerprint": "made-up-3", "tradeName": "Sommut C", "nameTh": "ยาสมมติ ค", "genericName": "Made-up A", "otherNames": ["Made-up A", "Made-up B"], "strengthText": "500 mg", "dosageForm": "tablet", "bottleMl": null, "cannotSellBecause": [], "timesSold": null,
         "product": {"kind": "drug", "needsPharmacist": false, "namedLikeDrug": false, "isInfantFormula": null, "legalClass": "dangerous", "hasIngredient": true},
         "units": [
           { "id": 4, "name": "เม็ด", "factor": 1, "retiredAt": null, "barcodes": [{"barcode": "2000000000022", "isConfirmed": true}], "prices": [
@@ -39,14 +39,14 @@
         ]
       },
       {
-        "id": 4, "fingerprint": "made-up-4", "tradeName": "Sommut D", "nameTh": null, "genericName": null, "otherNames": [], "strengthText": null, "dosageForm": null, "cannotSellBecause": ["not_confirmed", "named_like_drug"], "timesSold": null,
+        "id": 4, "fingerprint": "made-up-4", "tradeName": "Sommut D", "nameTh": null, "genericName": null, "otherNames": [], "strengthText": null, "dosageForm": null, "bottleMl": null, "cannotSellBecause": ["not_confirmed", "named_like_drug"], "timesSold": null,
         "product": {"kind": "supplement", "needsPharmacist": true, "namedLikeDrug": true, "isInfantFormula": null, "legalClass": null, "hasIngredient": false},
         "units": [
           { "id": 7, "name": "เม็ด", "factor": 1, "retiredAt": null, "barcodes": [], "prices": [] }
         ]
       },
       {
-        "id": 5, "fingerprint": "made-up-5", "tradeName": "Sommut E", "nameTh": null, "genericName": null, "otherNames": [], "strengthText": null, "dosageForm": null, "cannotSellBecause": ["suspended"], "timesSold": null,
+        "id": 5, "fingerprint": "made-up-5", "tradeName": "Sommut E", "nameTh": null, "genericName": null, "otherNames": [], "strengthText": null, "dosageForm": null, "bottleMl": null, "cannotSellBecause": ["suspended"], "timesSold": null,
         "product": {"kind": "household", "needsPharmacist": false, "namedLikeDrug": false, "isInfantFormula": null, "legalClass": null, "hasIngredient": null},
         "units": [
           { "id": 8, "name": "ชิ้น", "factor": 1, "retiredAt": null, "barcodes": [], "prices": [] }
