@@ -399,7 +399,7 @@ test('POS-02/S63 what somebody else gave is said with its line and its amounts',
 
 test('POS-07/S26 who takes warfarin gets no drug, and the screen that others see says neither which medicine it is nor that nothing was found', async () => {
   const its: Parameters<typeof shopWith>[0] = { goods: [thing(5, { kind: 'drug', legalClass: 'general', hasIngredient: true }), thing(1)], lots: [lot(51, 5), lot(11, 1)], codes: { ingredients: new Set([700, 788]), groups: new Set(), conditions: new Set() },
-    drugs: { ...byLaw!.drugs!, ingredient: (id) => byLaw!.drugs!.ingredient(id === 700 ? 788 : id), inProduct: () => ({ known: 'none', ingredients: [], isConfirmed: true, area: null }) } }
+    drugs: { ...byLaw!.drugs!, ingredient: (id) => (id === 999 ? null : byLaw!.drugs!.ingredient(id === 700 ? 788 : id)), inProduct: () => ({ known: 'none', ingredients: [], isConfirmed: true, area: null }) } }
   const around = shopWith(its)
   for (const ingredientId of [788, 700]) {
     const result = checkCart(setAnswer(cartOf(around, [[5, 1]]), around, 'medicines', { is: 'yes', these: [{ ingredientId }] }).cart, around)
@@ -410,6 +410,8 @@ test('POS-07/S26 who takes warfarin gets no drug, and the screen that others see
     expect(text()).toContain('ยาที่กินอยู่: Warfarin')
     await close()
   }
+  await open(checkCart(setAnswer(cartOf(around, [[5, 1]]), around, 'medicines', { is: 'yes', these: [{ ingredientId: 999 }] }).cart, around))
+  expect([text()?.includes('ต่อเน็ตเพื่อรับข้อมูลยา หรือถามและใส่ใหม่'), !!button('ดูว่าเป็นยาตัวใด')]).toEqual([true, false])
   // Without the drug the same person buys the rest.
   expect(checkCart(setAnswer(cartOf(around, [[1, 1]]), around, 'medicines', { is: 'yes', these: [{ ingredientId: 788 }] }).cart, around).mayPay).toBe(true)
 })

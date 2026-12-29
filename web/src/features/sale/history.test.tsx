@@ -230,7 +230,7 @@ const back = async () => { await click([...box()!.querySelectorAll('button')].at
 test.each<[string, words: string, how: string, hasData: boolean, stops: boolean]>([
   ['the ingredient from the list', 'warfarin', 'Warfarin', true, true], ['a product of the shop with it', 'Part 21', 'Demo Part 21', true, true],
   ['English words as typed', 'Warfarin 3 mg', 'ใส่ตามที่พิมพ์', true, true], ['Thai words as typed', 'วาร์ฟาริน', 'ใส่ตามที่พิมพ์', true, true], ['words, and then closed', 'warfarin', '', true, true], ['Thai words, and then closed', 'วาร์ฟาริน', '', true, true],
-  ['words without data of drugs', 'Warfarin', 'ใส่ตามที่พิมพ์', false, true], ['words without data, and then closed', 'วาร์ฟาริน', '', false, true], ['a brand that matches nothing', 'ยี่ห้อสมมติ', '', true, false],
+  ['words without data of drugs', 'Warfarin', 'ใส่ตามที่พิมพ์', false, true], ['words without data, and then closed', 'วาร์ฟาริน', '', false, true], ['a brand that matches nothing', 'ยี่ห้อสมมติ', '', true, false], ['a product with it by the whole words that begin its name, and then closed', 'demo part 21', '', true, true],
 ])('POS-07/S26 on the page to sell on: %s', async (_, words, how, hasData, stops) => {
   const onPay = vi.fn()
   const products = set.products!.map((each) => (each.id === 10 ? plainDrug : each))
@@ -245,6 +245,28 @@ test.each<[string, words: string, how: string, hasData: boolean, stops: boolean]
   await press('F4')
   await pass(800)
   expect([onPay.mock.calls.length, !!box()?.textContent.includes('แต่โปรแกรมยังไม่มีที่ให้กด'), !!box()?.textContent.toLowerCase().includes('warfarin')]).toEqual([stops ? 0 : 1, stops, false])
+})
+const shelf = ([['Onebrand 5', [1]], ['Onebrand Forte', [1]], ['Twobrand A', [1]], ['Twobrand B', [3]], ['Redbrand A', [1]], ['Redbrand B', [788]], ['C+brand', [788]]] as const).map(([name, ingredientIds], i) => ({ name, ingredientIds: [...ingredientIds], id: 31 + i }))
+test.each(['แพ้ยา', 'ยาที่กินอยู่'])('POS-05/S18 POS-07/S26 %s: a name that was typed and not chosen is what all that has it gives, also before anything was found, and else only words', async (label) => {
+  const bills = openBills()
+  const its = { ...withWarfarin.data, products: [...withWarfarin.data.products, ...shelf.map(({ id, ingredientIds }) => ({ ...inProduct, id, ingredientIds }))] }
+  await mount(page({ bills, set: { ...set, products: [...set.products!, ...shelf.map(({ id, name }) => thing(id, name, { product: drug.product }))], drugs: { ...withWarfarin, data: its } } }))
+  await scan(codeOf(10))
+  const answer = async (to: string, typed?: string) => { await ask(); await say(label, to); if (typed) await choose(picker(), typed); await back() }
+  // Two drugs of one name, a part of a word, one letter off, and more than the name are nobody's to guess. Of the last ones one may be warfarin.
+  const words = ['Twobrand', 'Onebra', 'Onebrandd', 'Onebrand ทุกวัน'].map((typed) => [typed, [{ text: typed }]] as const)
+  for (const [typed, want] of [['onebrand', [{ ingredientId: 1 }]], ['ONEBRAND  forte', [{ ingredientId: 1 }]], ['C+brand 500mg', [{ ingredientId: 788 }]], ['Shamsalt', [{ ingredientId: 1 }]], ...words, ['Redbrand', null], ['Redbra', null]] as const) {
+    await answer('มี', typed)
+    expect(!!box(), typed).toBe(want === null)
+    if (!want) {
+      expect([parts(), box()!.textContent.includes('ยังปิดไม่ได้'), document.activeElement === picker()]).toEqual([[], true, true])
+      await type(typed)
+      await pick('ใส่ตามที่พิมพ์')
+      await back()
+    }
+    expect(answersOf(bills)[label === 'แพ้ยา' ? 'allergies' : 'medicines'], typed).toEqual({ is: 'yes', these: want ?? [{ text: typed }] })
+    await answer('ไม่มี')
+  }
 })
 test('POS-05/S20 a disease is there without typing, and no gene, and other words are taken', async () => {
   const bills = openBills()
