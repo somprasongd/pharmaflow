@@ -13,6 +13,8 @@ interface Found { warning: PatientWarning; topic: string; isFertile: boolean; li
 const states: readonly string[] = ['g6pd', 'pregnancy', 'breastfeeding'] satisfies Topic[]
 const notChecked: Record<string, string> = { no_warnings: 'patient_no_warnings', no_topic: 'patient_no_warnings', no_sources: 'patient_no_sources', area_unknown: 'patient_area_unknown', other_area: 'patient_other_area' }
 
+const inOrder = (its: Iterable<number>) => [...new Set(its)].toSorted((x, y) => x - y)
+
 /** Which question is about it. null: none, as for a gene. */
 const questionOf = ({ code, kind }: PatientTopic) => (kind === 'age' ? 'age' : kind === 'disease' ? 'conditions' : kind === 'state' && states.includes(code) ? (code as Topic) : null)
 
@@ -29,7 +31,6 @@ export function patientGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   if (!drugs) return [] // drugs.ts says so, and also what is not known of a product
   const products = productsIn(contentsIn(bill, drugs)).filter((p) => p.ingredients.length > 0)
   if (!products.length) return []
-  const inOrder = (its: Iterable<number>) => [...new Set(its)].toSorted((x, y) => x - y)
   const why = new Map<string, number[]>()
   const cannot = (because: string, lines: readonly number[]) => why.set(because, [...(why.get(because) ?? []), ...lines])
   const found = new Map<string, Found>()

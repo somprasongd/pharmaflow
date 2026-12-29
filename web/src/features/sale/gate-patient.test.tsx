@@ -57,12 +57,12 @@ const rules: Rule[] = [{ topic: 'pregnancy', on: [5, 8], severity: 'stop', trime
 const all = { pregnancy: yes, conditions: { is: 'yes', these: [{ code: 'kidney' }] } } as const
 const secret = [...topics.filter(({ code }) => code !== 'g6pd').map((t) => t.nameTh), 'ผลสมมติ 0', 'ผลสมมติ 1', 'ผลสมมติ 2', 'แนะนำสมมติ', 'ต่ำกว่า 400 เดือน', 'ไตรมาสที่: 3']
 const shown = () => secret.filter((words) => document.documentElement.outerHTML.includes(words))
+const buttons = () => [...document.querySelectorAll('button')].filter((each) => each.textContent === 'ดูว่าเป็นเรื่องใด')
 
 test('SAF-05/S10 SAF-05/S13 what somebody answered is nowhere on the page before somebody asks for it, and closes with anything new', async () => {
   const its = shop(rules)
   const cart = billOf(its, all, 1, 8)
   const { show, onPay } = await open(cart, its)
-  const buttons = () => [...document.querySelectorAll('button')].filter((each) => each.textContent === 'ดูว่าเป็นเรื่องใด')
   expect([panel().includes('ตัวยา: Madeup 8'), buttons().length, shown()]).toEqual([true, 3, []])
   expect(document.documentElement.outerHTML).not.toMatch(/ตั้งครรภ์|ไตรมาส|อายุ|โรค|ปลอดภัย/)
   for (const each of buttons()) await click(each)
@@ -114,12 +114,12 @@ test('SAF-05/S9 less of what was noted is not asked again, and anything worse or
   const now = (more: Partial<Rule>) => asks(cart, cart, shop([{ topic: 'g6pd', on, ...more }]))
   expect([now({ messageTh: 'ผลอื่นสมมติ' }), now({ code: 'OTHER' }), now({ isChecked: false }), now({ severity: 'stop', isChecked: false })]).toEqual([['patient_avoid'], ['patient_avoid'], ['patient_avoid'], ['patient_stop_unchecked']])
 })
+const said = (its: Parameters<typeof lookIn>[0], answers: Partial<Answers>) => {
+  const around = { ...shopWith({ goods: [thing(1, { kind: 'drug', legalClass: 'general', hasIngredient: true })], lots: [lot(1, 1)] }), codes: codesOf(its), drugs: lookIn(its) }
+  return checkCart(told(cartOf(around, [[1, 1]]), around, { ...nothingAsked, ...answers }), around).checked.findings.filter((f) => f.because.startsWith('patient_')).map((f) => [f.because, f.patient?.code].filter(Boolean).join(' '))
+}
 test('SAF-05/S14 the set of the server goes into the rules as it is, and a device that kept none says so', () => {
   const { data } = drugSet()
-  const said = (its: Parameters<typeof lookIn>[0], answers: Partial<Answers>) => {
-    const around = { ...shopWith({ goods: [thing(1, { kind: 'drug', legalClass: 'general', hasIngredient: true })], lots: [lot(1, 1)] }), codes: codesOf(its), drugs: lookIn(its) }
-    return checkCart(told(cartOf(around, [[1, 1]]), around, { ...nothingAsked, ...answers }), around).checked.findings.filter((f) => f.because.startsWith('patient_')).map((f) => [f.because, f.patient?.code].filter(Boolean).join(' '))
-  }
   const its = { ...data!, patientTopics }
   expect(said(its, { age: { is: 'yes', years: 1, months: null } })).toEqual(['patient_stop_unchecked WRN-90013', 'patient_no_question'])
   expect(said(its, {})).toEqual(['patient_ask', 'patient_no_question'])
