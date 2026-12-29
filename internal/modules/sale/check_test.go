@@ -230,7 +230,10 @@ func TestBelowCost(t *testing.T) {
 	_ = json.Unmarshal([]byte(s.record(t, till, 2, off(sold(soaps(1, 1000), soaps(1, 1000)), 4, 2, 2))), &is)
 	equal(t, "BIL-01/S31 of a bill from before", fmt.Sprint(is.Below), "[1 2]")
 
-	s.run(t, "revoke select on catalog.product_price from pharmaflow_app")
+	s.run(t, "update stock.lot set unit_cost = 666.666667 where product_id = 2") // 3 for 20 baht
+	equal(t, "BIL-01/S231 as much as it cost, and then less", s.reasons(t, 21, off(sold(set(soaps(3, 800), 700)), 100, 100))+"|"+s.reasons(t, 22, off(sold(set(soaps(3, 800), 700)), 101, 101)), "|below_cost:1:1:1 ")
+
+	s.run(t, "update stock.lot set unit_cost = 999 where product_id = 2; revoke select on catalog.product_price from pharmaflow_app")
 	equal(t, "BIL-01/S231 when nothing can be compared", s.reasons(t, 20, sold(set(soaps(1, 1000), 998))), "0:check_failed owner:1:1:? below_cost:1:1:1 ")
 }
 
@@ -243,7 +246,10 @@ func TestHowMuchBelowCost(t *testing.T) {
 		made  sums
 		want  string
 	}{
-		{"a part of a satang counts as one", n(333), "333.33333", sums{}, "1"},
+		{"less than a satang is nothing", n(333), "333.333333", sums{}, ""},
+		{"as much as it cost, which was rounded up", n(2000), "2000.000001", sums{}, ""},
+		{"a satang less than that", n(1999), "2000.000001", sums{}, "1"},
+		{"a satang less than what was rounded down", n(999), "999.999999", sums{}, "1"},
 		{"as much as it cost", n(333), "333", sums{}, ""},
 		{"the server makes it less", n(300), "333", sums{lines: []int{1}, totals: []int64{290}, shares: []int64{0}}, "43"},
 		{"the device makes it less", n(280), "333", sums{lines: []int{1}, totals: []int64{290}, shares: []int64{0}}, "53"},
@@ -252,7 +258,7 @@ func TestHowMuchBelowCost(t *testing.T) {
 		{"more than anything costs", n(math.MinInt64), "333", sums{}, "?"},
 	} {
 		got := ""
-		for _, g := range ofCosts(Bill{Seller: n(3), Lines: []Line{{Total: one.total}}}, []string{one.cost}, one.made) {
+		for _, g := range ofCosts(Bill{Seller: n(3), Lines: []Line{{Qty: 3, Factor: 1, Total: one.total}}}, []string{one.cost}, one.made) {
 			if got = "?"; g.satang != nil {
 				got = fmt.Sprint(*g.satang)
 			}

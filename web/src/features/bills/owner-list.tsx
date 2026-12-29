@@ -72,6 +72,7 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
       <div ref={page} {...guard} className="flex flex-col gap-4">
         <div className="text-md text-muted-foreground">
           <p>ส่วนลดและราคาที่แก้ลงเกินเพดานโดยไม่มีคนยืนยัน กับราคาที่แก้แต่เทียบกับราคาปกติไม่ได้ จึงไม่รู้ว่าลดหรือไม่</p>
+          {rights.split(' ').includes('view-cost') && <p>ของที่ขายต่ำกว่าทุนก็อยู่ในนี้ แต่ของที่ไม่ทราบทุนแม้บางส่วนไม่ได้ตรวจ จึงไม่ขึ้นรายการ</p>}
           <p>ไว้ดูย้อนหลัง บิลเหล่านี้ขายไปแล้วและไม่ได้ถูกกั้น ไม่ต้องปิดทีละข้อ</p>
           <p>ช่วงวันที่นับบิลที่ขายหรือมาถึงเซิร์ฟเวอร์ในวันนั้น บิลที่มาถึงล่าสุดอยู่บนสุด</p>
         </div>
@@ -90,6 +91,8 @@ export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerLis
 }
 
 type ItemsProps = { asked: Omit<Filters, 'bill'>; rights: string; onSeen: (add: (before: Names) => Names) => void; onWhole: (isWhole: boolean) => void; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: string) => void }
+/** Of the sums. */
+const ofAll = 'ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรอง · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ยอดนี้มีเฉพาะบิลที่คุณขาย'
 /** One bill can have several. */
 const keyOf = ({ billId, topic, line }: OwnerListItem) => `${billId} ${topic} ${line}`
 
@@ -114,8 +117,8 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
   useEffect(() => { if (code === 'forbidden') onNoRight() }, [code, onNoRight])
   useEffect(() => { onWrong(Object.fromEntries((fields ?? []).map(({ field, message }) => [field, message]))) }, [fields, onWrong])
   const last = data?.pages.at(-1)
-  // Who gave something without a claim sold it too. Only a row tells who sold the rest, and not all rows are here.
-  const hasAll = !!last && (last.people.every(({ staffId, isUnproven }) => staffId !== null && !isUnproven) || (!hasNextPage && !typed.staffId && !typed.sellerId))
+  // Who gave something without a claim sold it too. Only a row tells who sold the rest, and not all rows are here. What was below its cost names the seller, or nobody does.
+  const hasAll = !!last && (last.people.every(({ topic, staffId, isUnproven }) => topic === 'below_cost' || (staffId !== null && !isUnproven)) || (!hasNextPage && !typed.staffId && !typed.sellerId))
   useEffect(() => { onWhole(hasAll) }, [hasAll, onWhole])
   useEffect(() => {
     if (!data) return
@@ -133,14 +136,14 @@ function Items({ asked: typed, rights, onSeen, onWhole, onWrong, onNoRight, onOp
       {!!given.length && (
         <section className="flex flex-col gap-2">
           <h2 className="text-lg font-semibold">ยอดรวมต่อคน</h2>
-          <p className="text-sm text-muted-foreground">ของช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรอง · ถ้าร้านตั้งให้คุณเห็นเฉพาะบิลของตัวเอง ยอดนี้มีเฉพาะบิลที่คุณขาย</p>
+          <p className="text-sm text-muted-foreground">{ofAll}</p>
           <DataTable label="ยอดรวมต่อคน" columns={sums} rows={given} rowKey={({ staffId, isUnproven }) => `${staffId} ${isUnproven}`} />
         </section>
       )}
       {!!below.length && (
         <section className="flex flex-col gap-2">
           <h2 className="text-lg font-semibold">ขายต่ำกว่าทุนต่อคนขาย</h2>
-          <p className="text-sm text-muted-foreground">ยอดหลังส่วนลดน้อยกว่าทุนของล็อตที่ตัด แยกจากยอดที่ลด ไม่บวกกัน · ของที่ไม่ทราบทุนไม่อยู่ในนี้</p>
+          <p className="text-sm text-muted-foreground">ยอดหลังส่วนลดน้อยกว่าทุนของล็อตที่ตัด แยกจากยอดที่ลด ไม่บวกกัน · {ofAll}</p>
           <DataTable label="ขายต่ำกว่าทุนต่อคนขาย" columns={belowSums} rows={below} rowKey={({ staffId }) => `${staffId}`} />
         </section>
       )}

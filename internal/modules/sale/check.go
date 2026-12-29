@@ -343,29 +343,33 @@ func amount(satang *int64) int64 {
 	return *satang
 }
 
-// below is how much less than its cost a line brought in, compared as gate 14 of packages/rules does: what was paid, with VAT, and all that the
-// line cost. 0: not less, or nobody can tell. cost: empty when a part of it is not known.
-func below(total, off *int64, cost string) *big.Rat {
+// below is how many whole satang less than its cost a line brought in: what was paid, with VAT, and all that the line cost, as gate 14 of packages/rules
+// compares. 0: not less, or nobody can tell. cost: empty when a part of it is not known.
+func below(l Line, total, off *int64, cost string) *big.Int {
 	all, isKnown := new(big.Rat).SetString(cost)
 	if total == nil || !isKnown {
-		return new(big.Rat)
+		return new(big.Int)
 	}
 	paid := new(big.Rat).SetInt64(*total) // a device may say what is too much for an int64 when it is subtracted
-	if all.Sub(all, paid.Sub(paid, new(big.Rat).SetInt64(amount(off)))); all.Sign() < 0 {
-		return new(big.Rat)
+	all.Sub(all, paid.Sub(paid, new(big.Rat).SetInt64(amount(off))))
+	// stock.lot rounds the cost of one to 6 decimals. So 3 for 20 baht seem to cost a little more than that, and 3 for 10 baht a little less.
+	all.Add(all, big.NewRat(int64(l.Qty)*int64(l.Factor), 2_000_000))
+	if all.Sign() < 0 {
+		return new(big.Int)
 	}
-	return all
+	return new(big.Int).Quo(all.Num(), all.Denom())
 }
 
 // mostBelow is far more than any line costs. Of more nobody knows how much, so that what a broken device says cannot make a sum that is too large to read.
 const mostBelow = 1_000_000_000_000
 
-// ofCosts are the lines below their cost, by what the device says that they came to or by made, whichever is less. by: who sold it. A part of a satang counts as one.
+// ofCosts are the lines below their cost, by what the device says that they came to or by made, whichever is less. by: who sold it.
 func ofCosts(b Bill, costs []string, made sums) (all []given) {
 	for i, cost := range costs {
-		low := below(b.Lines[i].Total, b.Lines[i].Discount, cost)
+		l := b.Lines[i]
+		low := below(l, l.Total, l.Discount, cost)
 		if n := slices.Index(made.lines, i+1); n >= 0 {
-			if ours := below(&made.totals[n], &made.shares[n], cost); ours.Cmp(low) > 0 {
+			if ours := below(l, &made.totals[n], &made.shares[n], cost); ours.Cmp(low) > 0 {
 				low = ours
 			}
 		}
@@ -373,8 +377,8 @@ func ofCosts(b Bill, costs []string, made sums) (all []given) {
 			continue
 		}
 		one := given{i + 1, b.Seller, nil}
-		if satang, part := new(big.Int).QuoRem(low.Num(), low.Denom(), new(big.Int)); satang.IsInt64() && satang.Int64() < mostBelow {
-			one.satang = new(satang.Int64() + int64(part.Sign()))
+		if low.IsInt64() && low.Int64() < mostBelow {
+			one.satang = new(low.Int64())
 		}
 		all = append(all, one)
 	}

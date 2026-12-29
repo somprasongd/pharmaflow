@@ -163,6 +163,18 @@ func TestTheListOfTheOwner(t *testing.T) {
 		whole[i] = int32(i + 1)
 	}
 	equal(t, "BIL-01/S216 BIL-01/S230 each once", fmt.Sprint(lines), fmt.Sprint(whole))
+
+	// Two things of line 26 are the last of a page and the first of the next.
+	s.run(t, listing(1, "2026-12-10 09:00+07", "2026-12-10 09:00+07", 3, "discount", "(3, 1)"+strings.Repeat(", (3, 1)", 29))+
+		"insert into sale.sale_review (shop_id, sale_id, line_id, topic, staff_id, amount) select 1, sale_id, id, 'below_cost', 3, 1 from sale.sale_line where position > 1 and sale_id = (select max(id) from sale.sale)")
+	p = days("2026-12-10", "2026-12-10", nil)
+	first := s.forOwner(t, manager, now, p)
+	p.Page = first.Next
+	seen := map[string]bool{}
+	for _, one := range append(first.Items, s.forOwner(t, manager, now, p).Items...) {
+		seen[fmt.Sprint(one.Topic, *one.Line)] = true
+	}
+	equal(t, "BIL-01/S230 two things of a line, on two pages", fmt.Sprint(first.Items[onPage-1].Topic, *first.Items[onPage-1].Line, " ", len(seen)), "discount26 59")
 }
 
 // A made-up cost of seven digits, so that a sign of it anywhere is found.
