@@ -102,7 +102,7 @@ var (
 		"10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27": "16, 17, 18, 19, 20, 21, 22, 23, 27; 24",
 	}
 	// aheadSays is what the terminal finds with them, and what the server has to say of the same line until then.
-	aheadSays = map[string]string{"no_prescription": PrescriptionUnchecked, "tramadol_not_sold": DrugRulesUnchecked, "tramadol_not_ready": DrugRulesUnchecked, "tramadol_unknown": DrugRulesUnchecked,
+	aheadSays = map[string]string{"no_prescription": PrescriptionUnchecked, "tramadol_not_sold": DrugRulesUnchecked, "tramadol_not_ready": DrugRulesUnchecked, "tramadol_unknown": DrugRulesUnchecked, "regulated_no_data": DrugRulesUnchecked,
 		"over_limit": LimitUnchecked, "limit_form_unknown": LimitUnchecked, "limit_unit_unknown": LimitUnchecked, "limit_form_uncountable": LimitUnchecked, "limit_liquid_uncountable": LimitUnchecked}
 	// silent is where the server says nothing yet although the terminal stops: what has tramadol or warfarin in it and is no drug, as gates.go
 	// goes by the kind of a product. silentSays is all that it says of such a line. Whoever closes this takes the products out.

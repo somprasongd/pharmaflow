@@ -41,18 +41,18 @@ const contents: [name: string, its: In | null, is: 'tramadol' | 'not' | 'nobody 
   ['another one and more', known('partial', other), 'nobody knows'], ['unknown', known('unknown'), 'nobody knows'], ['not in the data', known('not_here'), 'nobody knows'], ['a word that nobody knows', known('made_up'), 'nobody knows'], ['no data of drugs', null, 'nobody knows'],
 ]
 
-test('POS-07/S1 POS-07/S2 POS-07/S3 POS-07/S4 POS-07/S5 POS-07/S6 every class, content, setting and seller', () => {
+test('POS-07/S1 POS-07/S2 POS-07/S3 POS-07/S4 POS-07/S5 POS-07/S6 POS-07/S22 every class, content, setting and seller', () => {
   for (const [className, product, isGeneral, isSpecial] of classes) for (const [content, its, is] of contents) for (const sells of [true, false, undefined, null, 'yes', 1]) for (const seller of [assistant, pharmacist]) {
     const one = `${className}, ${content}, ${String(sells)}, ${seller}`
     const five = isSpecial ? ['5 no_prescription'] : []
     const stops = is === 'tramadol' ? [sells === true ? unbuilt : `25 ${sells === false ? 'tramadol_not_sold' : 'tramadol_not_ready'}`] : []
     const { findings, says, left, stops: before } = sold({ product, its, sells, seller })
-    expect([one, says]).toEqual([one, [...five, ...stops, ...(is === 'nobody knows' && !isGeneral ? ['25 tramadol_unknown'] : [])].join(', ')])
+    expect([one, says]).toEqual([one, [...five, ...stops, ...(is === 'nobody knows' && !isGeneral ? [its ? '25 tramadol_unknown' : '25 regulated_no_data'] : [])].join(', ')])
     // Whoever gives a PIN for whatever, with a reason.
     expect([one, left]).toEqual([one, [...five, ...stops].join(', ')])
     // What may be a specially controlled drug is stopped by gate 2 or 5, and what nobody knows is seen by a pharmacist.
     if (!isGeneral && className !== 'dangerous') expect(before.some((f) => (f.gate === 2 || f.gate === 5) && f.outcome !== 'warning'), one).toBe(true)
-    const unknown = findings.filter((f) => f.because === 'tramadol_unknown')
+    const unknown = findings.filter((f) => f.because === 'tramadol_unknown' || f.because === 'regulated_no_data')
     expect(unknown.every(isToSee), one).toBe(true)
     if (unknown.length && seller === assistant) expect(before.map((f) => f.gate), one).toContain(4)
   }

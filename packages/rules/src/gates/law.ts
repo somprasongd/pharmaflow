@@ -26,7 +26,7 @@ export function regulatedIn({ productId, product }: SaleLine, facts: SaleFacts) 
   const [ofTramadol, ofWarfarin, ofDextromethorphan, ofAntihistamines] = [has(tramadol), has(warfarin), has(dextromethorphan), antihistamines.map(has)]
   return {
     hasTramadol: ofTramadol === true, hasWarfarin: ofWarfarin === true, hasDextromethorphan: ofDextromethorphan === true, hasAntihistamine: ofAntihistamines.includes(true),
-    isAllKnown: gap === null && ![ofTramadol, ofWarfarin, ofDextromethorphan, ...ofAntihistamines].includes(null),
+    hasNoData: !drugs, isAllKnown: gap === null && ![ofTramadol, ofWarfarin, ofDextromethorphan, ...ofAntihistamines].includes(null),
   }
 }
 
@@ -36,12 +36,12 @@ export function lawGates(bill: SaleBill, facts: SaleFacts): Finding[] {
     // No bill can have a prescription yet. Gate 10, which looks at what one lacks, has to come together with it.
     ...perLine(5, bill.lines.map(({ product }) => (isSpecial(product) ? [say('blocked', 'no_prescription', 'nobody')] : []))),
     ...perLine(25, bill.lines.map((line) => {
-      const { hasTramadol, isAllKnown } = regulatedIn(line, facts)
+      const { hasTramadol, hasNoData, isAllKnown } = regulatedIn(line, facts)
       if (hasTramadol) return sellsTramadol === true ? [] : [say('blocked', sellsTramadol === false ? 'tramadol_not_sold' : 'tramadol_not_ready', 'nobody')]
       // Neither is ever in a general drug: tramadol by docs/design/04-legal.md section 6, and every product with warfarin in the central data is a
       // dangerous drug, which gates_test.go of the server looks at. A pharmacist sees this before the PIN for gate 4, or sells it. It is also said for gate 26,
       // which is about the same drugs, so that there is one thing to read and not two.
-      return !isAllKnown && mayBeControlled(line.product) ? [say('warning', 'tramadol_unknown', 'seller')] : []
+      return !isAllKnown && mayBeControlled(line.product) ? [say('warning', hasNoData ? 'regulated_no_data' : 'tramadol_unknown', 'seller')] : []
     })),
   ]
 }

@@ -101,6 +101,17 @@ test('POS-07/S20 a limited drug says how much is too much, and never to fill in 
   expect(limitWords({ of: 'antihistamine', count: 4, most: 3, liquid: { ml: 240, mostMl: 180 } })).toEqual(['ยาน้ำที่มียาแก้แพ้ในบัญชีของประกาศ: รวม 4 ขวด 240 มล. เกิน 1 ขวด และ 60 มล.', 'ลดให้เหลือไม่เกิน 3 ขวด และรวมไม่เกิน 180 มล.'])
   expect(limitWords({ of: 'antihistamine', count: 2, most: 3, liquid: { ml: 200, mostMl: 180 } })[0]).toMatch(/เกิน 20 มล\.$/)
 })
+/** What gate 25 says of one drug. */
+function ofGate25(drugs: Around['drugs']) {
+  const around = shopWith({ ...limitedGoods, drugs })
+  return itemsOf(checkCart(cartOf(around, [[5, 1]]), around), { productName, staffName }).filter(({ finding }) => finding?.gate === 25)
+}
+test('POS-07/S22 a device without data of drugs says to get them, and not to fill in the product', async () => {
+  const [none, partial] = [ofGate25(null), ofGate25({ ...limitedGoods!.drugs!, inProduct: () => ({ known: 'partial', ingredients: [], isConfirmed: false }) })]
+  expect([none.length, none[0]!.next]).toEqual([1, 'ให้ต่อเน็ตเพื่อรับข้อมูลยา ระหว่างนี้ให้เภสัชกรดูตัวยาบนกล่อง'])
+  expect([partial.length, partial[0]!.next?.startsWith('ให้เภสัชกรดูตัวยาบนกล่อง'), partial[0]!.next?.includes('เติม')]).toEqual([1, true, false])
+  expect([none, partial].map(([one]) => one!.finding!.outcome)).toEqual(['warning', 'warning'])
+})
 test('POS-02/S53 what this page does not know is shown with its code, and still stops', async () => {
   const good = checkCart(cartOf(shopWith(), [[1, 1]]), shopWith())
   const strange = [{ gate: 99, outcome: 'blocked', because: 'made_up', by: 'made_up_role', lines: [0] }, { gate: 98, outcome: 'made_up_outcome', because: 'short', by: 'nobody', lines: [7] }, { gate: 97, outcome: 'unknown', because: 'not_built', by: 'nobody', lines: [] }] as unknown as CheckedCart['stops']

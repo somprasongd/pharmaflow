@@ -126,7 +126,7 @@ export interface Finding extends Told {
 }
 
 /** Whoever takes the money says with that button that these were seen (docs/adr/0040-block-warn-or-review-later.md). They stop nothing, and the others that do not stop may be folded. */
-export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 'warning' && by === 'seller' && (gate === 8 || because === 'allergy_unmatched' || because === 'tramadol_unknown')
+export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 'warning' && by === 'seller' && (gate === 8 || because === 'allergy_unmatched' || because === 'tramadol_unknown' || because === 'regulated_no_data')
 
 /** by null: it is only told. */
 export const say = (outcome: Told['outcome'], because: string, by: ReleasedBy | null): Told => ({ outcome, because, by })

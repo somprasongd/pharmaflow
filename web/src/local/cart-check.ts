@@ -1,5 +1,5 @@
 import { checkSale, leftOf, mayBeSaid, priceLines, rulesVersion, takeLots, type Approval, type CheckedSale, type Finding, type InDateItem, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
-import { better, did, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, sayInDate, takenBy, toPrice, unitOf, withoutOldAnswers, type Around, type Cart, type Did, type Given, type Seen } from './cart'
+import { better, did, isNotKept, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, sayInDate, takenBy, toPrice, unitOf, withoutOldAnswers, type Around, type Cart, type Did, type Given, type Seen } from './cart'
 
 // What a cart costs, what it takes and what stops it, with what the device knows now (test/scenarios/POS-02.md, from S40 on).
 
@@ -116,7 +116,12 @@ function compare(cart: Cart, around: Around): { changes: Change[]; wrongLots: Lo
     changes.push(...gone.map((unitId): Change => ({ what: 'gone', productId, unitId })))
     if (!now) continue
     const [was, is] = [fieldsOf(seen), fieldsOf(now)]
-    for (const field of Object.keys(is)) if (!isSame(was[field], is[field])) changes.push({ what: 'product', productId, field, from: was[field], to: is[field] })
+    // The name of the smallest unit is told once, with the unit that is sold.
+    const isRenamed = !gone.length && units.some((unitId) => {
+      const both = [unitOf(seen, { unitId })!, unitOf(now, { unitId })!]
+      return both.every((u) => u.factor === 1) && isSame(both.map((u) => u.name.trim()), [was['baseUnit'], is['baseUnit']])
+    })
+    for (const field of Object.keys(is)) if (!isSame(was[field], is[field]) && !isNotKept(seen.product, field) && !(field === 'baseUnit' && isRenamed)) changes.push({ what: 'product', productId, field, from: was[field], to: is[field] })
     if (gone.length) continue
     for (const unitId of units) {
       const [old, its] = [unitOf(seen, { unitId })!, unitOf(now, { unitId })!]
