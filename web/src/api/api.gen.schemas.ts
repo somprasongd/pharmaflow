@@ -4322,6 +4322,136 @@ export interface SupplierPage {
 }
 
 /**
+ * Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
+ */
+export type LabelAudience = typeof LabelAudience[keyof typeof LabelAudience];
+
+
+export const LabelAudience = {
+  any: 'any',
+  adult: 'adult',
+  child: 'child',
+} as const;
+
+/**
+ * Where the dose comes from. It does not tell whether a line has it. hasDose does
+ */
+export type LabelDoseSource = typeof LabelDoseSource[keyof typeof LabelDoseSource];
+
+
+export const LabelDoseSource = {
+  document: 'document',
+  prescriber: 'prescriber',
+  registered_label: 'registered_label',
+} as const;
+
+export type LabelLineField = typeof LabelLineField[keyof typeof LabelLineField];
+
+
+export const LabelLineField = {
+  used_for: 'used_for',
+  dose: 'dose',
+  frequency: 'frequency',
+  meal: 'meal',
+  warning: 'warning',
+} as const;
+
+export interface LabelLine {
+  field: LabelLineField;
+  /** With its numbers */
+  text: string;
+}
+
+export interface LabelSource {
+  kind: string;
+  title: string;
+  url: string;
+  /**
+     * Where in the document
+     * @nullable
+     */
+  section: string | null;
+}
+
+/**
+ * Every text is word for word as the central data has it, and in Thai. Null: the source does not say it
+ */
+export interface DrugLabel {
+  /** The number of the content, such as LBL-00000 */
+  code: string;
+  /** The release of the central data that this text came with */
+  release: number;
+  /** False: no pharmacist of the shop accepted it. It is a draft of the project */
+  isChecked: boolean;
+  name: string;
+  audience: LabelAudience;
+  /**
+     * From this age on
+     * @nullable
+     */
+  minAgeMonths: number | null;
+  /**
+     * Below this age
+     * @nullable
+     */
+  maxAgeMonths: number | null;
+  doseSource: LabelDoseSource;
+  /** It has words that no document says. Say so and show note */
+  hasUnsourced: boolean;
+  /**
+     * What the writer was not sure about
+     * @nullable
+     */
+  note: string | null;
+  /** What is printed, in this order */
+  lines: LabelLine[];
+  /** False: no line says the dose, whatever doseSource is, and whoever dispenses has to fill it in */
+  hasDose: boolean;
+  /**
+     * This and the next three are the whole text, to read
+     * @nullable
+     */
+  usedFor: string | null;
+  /** @nullable */
+  howToUse: string | null;
+  /** @nullable */
+  warnings: string | null;
+  /**
+     * The announcement that asks for a warning on the label
+     * @nullable
+     */
+  notice: string | null;
+  sources: LabelSource[];
+}
+
+/**
+ * no_ingredient: the shop said that there is none in it, and not what kind of product it is. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known. The others are about the labels for the same form, route and ingredients. no_label: there is none in any strength. other_strength: each is for another strength. strength_unknown: not every strength of the product is known. strength_not_compared: a label says no strength, or the units cannot be compared, such as 125 mg without in how many mL. A label that toChoose does not have is never for this product
+ */
+export type NoLabel = typeof NoLabel[keyof typeof NoLabel];
+
+
+export const NoLabel = {
+  not_drug: 'not_drug',
+  kit: 'kit',
+  no_ingredient: 'no_ingredient',
+  ingredients_unknown: 'ingredients_unknown',
+  form_unknown: 'form_unknown',
+  strength_unknown: 'strength_unknown',
+  strength_not_compared: 'strength_not_compared',
+  other_strength: 'other_strength',
+  no_label: 'no_label',
+} as const;
+
+export interface ProductLabels {
+  /** For exactly this form, route, all the ingredients and their strengths */
+  labels: DrugLabel[];
+  /** For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these */
+  toChoose: DrugLabel[];
+  /** Why labels is empty. Null: it is not */
+  noneBecause: NoLabel | null;
+}
+
+/**
  * The request failed
  */
 export type ProblemResponse = Problem;
