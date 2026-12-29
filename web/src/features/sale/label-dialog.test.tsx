@@ -35,7 +35,7 @@ const child = someLabel('CHILD', { ...none, name: 'ฉบับเด็ก', au
 /** With all that the law asks for, and one that is no dangerous drug and may be sold with nobody on duty. */
 const [full, simple] = [{ ...drug, genericName: 'fakecillin + fakezolam' }, thing(20, 'Demo Herb (สมมติ)', { product: { ...drug.product, legalClass: 'general', hasIngredient: false } })].map((its) => ({ ...its, labelKey: `k${its.id}` }))
 const set = { ...setOf([...goods, full!, simple!], [lot(1, 1), lot(10, 10), lot(20, 20)]), serverTime: at } as SaleSet
-const shop = { ...set.shop, addressShort: '1 ถนนสมมติ', phone: '000' }
+const shop = { ...set.shop, addressShort: '1 ถนนสมมติ', phone: '0812345678' }
 const billOf = (...lines: { product: number; name: string }[]) => ({ id: 'b1', no: 'RX-2569-12-A-000001', content: { no: 'RX-2569-12-A-000001', soldAt, shop, lines: lines.map((each) => ({ unitName: 'แผง', qty: 2, ...each })) } }) as unknown as KeptBill
 const [ofFull, ofSimple] = [{ product: 10, name: full!.tradeName }, { product: 20, name: simple!.tradeName }]
 
@@ -91,7 +91,7 @@ test('LBL-01/S10 LBL-01/S15 all eleven are on the label, and that nobody checked
   await keep([{ ...adult, hasUnsourced: true, note: 'หมายเหตุสมมติ' }])
   await open(billOf(ofFull!), { taker: { name: 'ผู้รับสมมติ', age: { years: 30, months: null } } })
   const its = label(full!.tradeName).textContent
-  for (const each of ['ร้านสมมติ', '1 ถนนสมมติ', 'โทร 000', 'ผู้รับสมมติ', '30 ธ.ค. 2569', full!.tradeName, 'fakecillin + fakezolam', 'ความแรง 500 mg', 'จำนวน 2 แผง', 'อาการสมมติ', 'ขนาดผู้ใหญ่สมมติ', 'ความถี่สมมติ', 'คำเตือนสมมติ', 'เภสัชกร(เภสัชกรสมมติ 3)']) expect(its).toContain(each)
+  for (const each of ['ร้านสมมติ', '1 ถนนสมมติ', 'โทร 0812345678', 'ผู้รับสมมติ', '30 ธ.ค. 2569', full!.tradeName, 'fakecillin + fakezolam', 'ความแรง 500 mg', 'จำนวน 2 แผง', 'อาการสมมติ', 'ขนาดผู้ใหญ่สมมติ', 'ความถี่สมมติ', 'คำเตือนสมมติ', 'เภสัชกร(เภสัชกรสมมติ 3)']) expect(its).toContain(each)
   expect(section(full!.tradeName)).toMatch(/พร้อมพิมพ์.*ยังไม่ตรวจ.*หมายเหตุสมมติ/)
   expect(box().textContent).not.toContain('ยังขาด')
   await click(button('พิมพ์')!)
@@ -205,6 +205,88 @@ test('LBL-01/S19 labels that came more than a day ago say when, and print as bef
   expect(out).toHaveLength(1)
 })
 
+const ofAdult = /แก้แล้ว|ผู้ใหญ่|อาการสมมติ|ความถี่สมมติ/
+test('LBL-01/S20 LBL-01/S6 what cannot be read as an age may be that of a child: no text for some is on the label until it is corrected', async () => {
+  await keep([adult, child, someLabel('PLAIN', none)])
+  await open(billOf(ofFull!))
+  await choose(field('ข้อความจาก')!, 'ADULT')
+  await write('ขนาด', 'ขนาดที่แก้แล้ว')
+  for (const [years, months] of [['6 เดือน'], ['5 ปี'], ['8.5'], ['5', '12'], ['5', '6 เดือน'], ['9000000000101'], ['89000000000101']]) {
+    await write('อายุ (ปี)', years!)
+    if (months) await write('เดือน', months)
+    expect([offered(), section(full!.tradeName).includes('อ่านอายุไม่ได้'), field('ข้อความจาก')!.value], `${years} ${months}`).toEqual([['', 'PLAIN'], true, ''])
+    await click(button('พิมพ์')!)
+    expect(out.at(-1)![0]).not.toMatch(ofAdult)
+    if (months) await write('เดือน', '')
+    // Corrected, it is a child still.
+    await write('อายุ (ปี)', '8')
+    expect([offered().includes('ADULT'), ofAdult.test(label(full!.tradeName).textContent)]).toEqual([false, false])
+  }
+  await write('อายุ (ปี)', '')
+  expect(field('ข้อความจาก')!.value).toBe('ADULT')
+})
+
+test('LBL-01/S21 the phone of the shop is on the label however the shop wrote it', async () => {
+  // Made up, as long as real ones.
+  for (const phone of ['0812345678', '021234567', '081 234 5678', '081-234-5678', '(02) 123 4567']) {
+    const bill = billOf(ofFull!)
+    await open({ ...bill, content: { ...bill.content, shop: { ...shop, phone } } })
+    expect([label(full!.tradeName).textContent.includes(`โทร ${phone}`), box().textContent.includes('เบอร์โทรร้าน')], phone).toEqual([true, false])
+  }
+})
+
+test('LBL-01/S22 what is typed and does not get on the label is told at its drug, whatever the field, and never left out on paper', async () => {
+  await keep([adult])
+  await open(billOf(ofFull!, ofSimple!), { taker: { name: 'ผู้รับสมมติ', age: { years: 30, months: null } } })
+  for (const name of ['ใช้สำหรับ', 'ขนาด', 'ความถี่', 'มื้ออาหาร', 'คำเตือน']) for (const typed of ['ข้อความสมมติ โทร 0812345678', 'ข้อความสมมติ9000000000101']) {
+    const before = field(name)!.value
+    print.mockClear()
+    await write(name, typed)
+    expect(section(full!.tradeName)).toContain(`แก้ช่อง ${name}`)
+    expect(section(full!.tradeName)).not.toContain('พร้อมพิมพ์')
+    await click(button('พิมพ์ทั้งหมด 2 ดวง')!)
+    await click(button(`พิมพ์ดวงนี้ ${full!.tradeName}`)!)
+    expect(print, `${name} ${typed}`).not.toHaveBeenCalled()
+    await write(name, before)
+  }
+  await write('คำเตือน', 'ข้อความสมมติ โทร 081-234-5678')
+  expect(section(full!.tradeName)).toContain('พร้อมพิมพ์')
+  await write('ชื่อผู้รับยา', '9000000000101')
+  expect(section(full!.tradeName)).toContain('แก้ช่อง ชื่อผู้รับยา')
+  expect(section(simple!.tradeName)).toContain('แก้ช่อง ชื่อผู้รับยา')
+  await click(button('พิมพ์ทั้งหมด 2 ดวง')!)
+  expect(out.at(-1)![0]).toContain('ข้อความสมมติ โทร 081-234-5678')
+})
+
+test('LBL-01/S23 what the one who drafted it noted is on the screen for each label that has it, and never on paper', async () => {
+  for (const hasUnsourced of [false, true]) {
+    await keep([{ ...adult, hasUnsourced, note: 'หมายเหตุสมมติก่อนพิมพ์' }])
+    await open(billOf(ofFull!))
+    expect(section(full!.tradeName).split('หมายเหตุสมมติก่อนพิมพ์')).toHaveLength(2)
+    await click(button('พิมพ์')!)
+    expect(out.at(-1)![0]).not.toContain('หมายเหตุ')
+    vi.stubGlobal('indexedDB', new IDBFactory())
+  }
+})
+
+test('LBL-01/S24 what was written for another age is to be read again, a press beside the dialog closes nothing, and no generic name is told', async () => {
+  const close = vi.fn<() => void>()
+  await keep([adult])
+  await open(billOf({ product: 10, name: 'ชื่อเดิมสมมติ' }))
+  await shut?.(<LabelDialog bill={billOf({ product: 10, name: 'ชื่อเดิมสมมติ' })} set={set} now={() => at} focusAfter={() => null} onClose={close} />)
+  expect(box().textContent).toContain('ไม่มีชื่อสามัญ')
+  await write('ขนาด', 'ที่เขียนเอง')
+  expect(box().textContent).not.toContain('อายุเปลี่ยน')
+  await write('อายุ (ปี)', '8')
+  expect([box().textContent.includes('อายุเปลี่ยน'), field('ขนาด')!.value]).toEqual([true, 'ที่เขียนเอง'])
+  await write('ขนาด', 'ที่ทวนแล้ว')
+  expect(box().textContent).not.toContain('อายุเปลี่ยน')
+  await click(document.body)
+  expect(close).not.toHaveBeenCalled()
+  await press('Escape')
+  expect(close).toHaveBeenCalled()
+})
+
 test('LBL-01/S16 long text gets smaller, and what is still too long is not printed, but the other one is', async () => {
   await keep([adult])
   height = (size, text) => (text.includes('ยาวมาก') ? 101 : size > 8 ? 101 : 100)
@@ -234,9 +316,9 @@ test('LBL-01/S17 nothing says that it was printed, a browser that refuses is tol
   expect(box().textContent).not.toContain('ปลอดภัย')
 })
 
-async function openTill() {
+async function openTill(bills = openBills()) {
   vi.stubGlobal('fetch', (async (url: string) => (url === '/api/sale-set' ? Response.json({ ...set, productCount: set.products.length, lotCount: set.lots.length }) : url === '/api/bill-series' ? Response.json({ shopId: 1, deviceId: 1, series: 'A', isLast: true }) : new Response('', { status: 503 }))) as typeof fetch)
-  const [bills, day] = [openBills(), ourDay()]
+  const day = ourDay()
   day.tell(true)
   const show = await mount(<TillPage shopId={1} deviceCode="A" person={people[0]!} staffName={staffName} bills={bills} day={day} />)
   await shows(() => { expect(button('ใบเสร็จล่าสุด')).toBeDefined(); expect(document.body.textContent).not.toContain('ชุดเลขบิล') })
@@ -288,7 +370,7 @@ test('LBL-01/S13 the name and the age that were asked for the bill are there unt
   await shows(() => expect(field('ชื่อผู้รับยา')?.value).toBe('ผู้รับลับสมมติ'))
   expect([field('อายุ (ปี)')!.value, field('เดือน')?.value]).toEqual(['4', ''])
   const { db } = openStore()
-  expect(JSON.stringify([await Promise.all(db.tables.map((each) => each.toArray())), { ...localStorage }])).not.toContain('ผู้รับลับ')
+  expect(JSON.stringify([await Promise.all(db.tables.map((each) => each.toArray())), { ...localStorage }])).not.toMatch(/ผู้รับลับ|"years"/)
   db.close()
   await press('Escape')
   await press('Enter')
@@ -296,4 +378,17 @@ test('LBL-01/S13 the name and the age that were asked for the bill are there unt
   await click(button('ฉลากยาล่าสุด')!)
   await shows(() => expect(field('ชื่อผู้รับยา')?.value).toBe(''))
   expect(field('อายุ (ปี)')!.value).toBe('')
+})
+
+test('LBL-01/S13 the name and the age are gone once the page to sell on went, as when the screen is locked', async () => {
+  const bills = openBills()
+  const close = await openTill(bills)
+  await press('a', { alt: true, code: 'KeyA' })
+  await write('ชื่อผู้รับยา', 'ผู้รับลับสมมติ')
+  await press('Escape')
+  await sell(20)
+  expect(bills.justSold()!.taker?.name).toBe('ผู้รับลับสมมติ')
+  await close()
+  expect(bills.justSold()).toMatchObject({ how: 'sold' })
+  expect(bills.justSold()).not.toHaveProperty('taker')
 })

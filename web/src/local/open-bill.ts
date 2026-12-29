@@ -18,7 +18,7 @@ export interface OpenBill { cart: Cart; names: ReadonlyMap<number, string> }
 export type Paid = 'sold' | 'back'
 /** A bill that is kept, for whoever is there to see. again: it was kept before, and is not sold twice. otherwise: it was kept before with other goods,
  *  and what is in the cart is not sold. left: a page that was closed kept it, and nobody saw it. isMore: something else came into the cart while nobody knew that it was sold.
- *  isLess: something of the bill went out of the cart then. taker: who takes the drug, for the labels (test/scenarios/LBL-01.md, S13). As the answers it is in memory alone, and it goes as soon as this was seen. Missing: nobody said. */
+ *  isLess: something of the bill went out of the cart then. taker: who takes the drug, for the labels (test/scenarios/LBL-01.md, S13). As the answers it is in memory alone, and it goes as soon as this was seen or the page to sell on goes, as when the screen is locked. Missing: nobody said. */
 export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' | 'left'; isMore: boolean; isLess: boolean; taker?: { name: string | null; age: { years: number; months: number | null } | null } }
 
 /** Why a payment sold nothing, or that nobody knows, in words for whoever comes after the page to pay on went away. */
@@ -352,6 +352,7 @@ export function openBills() {
     /** A payment of it that nobody knew the end of did sell it. The page to sell on is still there. */
     tellFound(bill: KeptBill) { bills.tellSold(bill, 'again'); sold.add(bill.id); if (its?.cart.id === bill.id) its = null; tell() },
     justSold: () => last,
+    forgetTaker() { if (last?.taker) { const { taker: _, ...rest } = last; last = rest; tell() } },
     see() { if (last) void disk.drop(last.bill.id); last = null; tellNext(); tell() },
     stateOf,
     watch(watcher: () => void) { watchers.add(watcher); return () => { watchers.delete(watcher) } },

@@ -198,6 +198,8 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
   const sold = last && isOf(last.bill, shopId, deviceCode) ? last : null
   const isOther = !!last && !sold
   useEffect(() => { if (isOther) bills.see() }, [isOther, bills])
+  // Also at the beginning: a bill may have been sold while the screen was locked.
+  useEffect(() => { bills.forgetTaker(); return () => bills.forgetTaker() }, [bills])
   /** Something was scanned over what is open now. */
   const [isRefused, setRefused] = useState(false)
   const place = useRef<HTMLDivElement>(null)

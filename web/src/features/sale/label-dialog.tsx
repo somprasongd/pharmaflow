@@ -36,8 +36,10 @@ const own = 'เขียนวิธีใช้เอง'
 const fields: readonly LabelLineField[] = ['used_for', 'dose', 'frequency', 'meal', 'warning']
 const dayLong = 24 * 3_600_000
 const mustHave: readonly LabelLineField[] = ['used_for', 'dose', 'frequency']
-/** What is kept on a device may be anything, and a code of a scanner is no words for a label. */
-const said = (x: unknown) => (typeof x === 'string' && !hasCode(x) ? x.trim() : '')
+/** What is kept on a device may be anything. A number in it is meant to be there, such as that of a phone. */
+const kept = (x: unknown) => (typeof x === 'string' ? x.trim() : '')
+/** What is typed here: a code of a scanner is no words for a label. */
+const said = (typed: string) => (hasCode(typed) ? '' : typed.trim())
 const lacks = (all: readonly [name: string, value: string][]) => all.filter(([, value]) => !value).map(([name]) => name)
 
 /** Whoever is on duty on this device and counts on the day of the bill. since: when they went on duty. Nobody when that cannot be known. */
@@ -48,8 +50,9 @@ async function signersOf(opened: Store, set: SaleSet, soldAt: number) {
 }
 
 /** Why there is no text yet, and what to do. */
-function whyNone(here: LabelsHere, { exact, unsure, isLeftOut }: ReturnType<typeof choicesOf>): [title: string, text: string] {
+function whyNone(here: LabelsHere, { exact, unsure, isLeftOut }: ReturnType<typeof choicesOf>, isNoAge: boolean): [title: string, text: string] {
   if (here.is === 'unknown') return [unknownWords[here.because], own]
+  if (isNoAge && (isLeftOut || exact.length || unsure.length)) return ['อ่านอายุไม่ได้ จึงยังไม่ใช้ฉบับใด', 'แก้หรือล้างช่องอายุก่อน']
   if (exact.length) return [`มี ${exact.length} ฉบับ โปรแกรมไม่เลือกให้`, 'เลือกฉบับที่ตรงกับคนใช้ยาและอาการ']
   if (unsure.length) return ['ตรงตัวยา แต่ยังยืนยันความแรงไม่ได้', 'อ่านชื่อฉลากเทียบกับกล่องแล้วเลือกเอง']
   if (isLeftOut) return ['ไม่มีฉลากสำหรับอายุนี้', `ใช้ฉลากของอายุอื่นแทนไม่ได้ ${own}`]
@@ -93,6 +96,9 @@ export function LabelDialog({ bill, set, now, taker, focusAfter, onClose, childr
   const [picks, setPicks] = useState<Readonly<Record<number, string>>>({})
   /** By drug and label: what was written over one for adults never comes back for a child. */
   const [edits, setEdits] = useState<Readonly<Record<string, Partial<Texts>>>>({})
+  /** The age that was typed when somebody wrote it. */
+  const [wroteFor, setWroteFor] = useState<Readonly<Record<string, string>>>({})
+  const ageNow = `${typed.years.trim()} ${typed.months.trim()}`
   const [sizes, setSizes] = useState<Readonly<Record<number, number | null>>>({})
   const fit = (at: number, size: number | null) => setSizes((was) => (was[at] === size ? was : { ...was, [at]: size }))
   /** Those that are on the paper, as they are now. */
@@ -100,7 +106,7 @@ export function LabelDialog({ bill, set, now, taker, focusAfter, onClose, childr
   const [told, setTold] = useState<'opened' | 'refused'>()
 
   const day = formatDate(soldAt ?? null)
-  const ofBill = { shop: said(shop?.name), address: said(shop?.addressShort), phone: said(shop?.phone), day: day === UNKNOWN ? '' : day, taker: said(name), pharmacist: signer?.name ?? '' }
+  const ofBill = { shop: kept(shop?.name), address: kept(shop?.addressShort), phone: kept(shop?.phone), day: day === UNKNOWN ? '' : day, taker: said(name), pharmacist: signer?.name ?? '' }
   const all = drugs.map((drug) => {
     const { at, line, product } = drug
     const here = labels?.get(at)
@@ -109,13 +115,18 @@ export function LabelDialog({ bill, set, now, taker, focusAfter, onClose, childr
     const key = `${at} ${label?.code ?? ''}`
     const written = { ...textsOf(label), ...edits[key] }
     const texts = Object.fromEntries(fields.map((field) => [field, said(written[field])])) as Texts
-    const generic = said(product?.genericName)
-    const on: OnLabel = { ...ofBill, drug: said(line.name) || `ชื่อยา${UNKNOWN}`, generic, strength: said(product?.strengthText), quantity: line.qty > 0 && said(line.unitName) ? `${line.qty.toLocaleString('en-US')} ${said(line.unitName)}` : '', texts }
+    const generic = kept(product?.genericName)
+    const on: OnLabel = { ...ofBill, drug: kept(line.name) || `ชื่อยา${UNKNOWN}`, generic, strength: kept(product?.strengthText), quantity: line.qty > 0 && kept(line.unitName) ? `${line.qty.toLocaleString('en-US')} ${kept(line.unitName)}` : '', texts }
     const missing = lacks([['ความแรง', on.strength], ['จำนวน', on.quantity], ...mustHave.map((field): [string, string] => [fieldWords[field], texts[field]])])
-    return { ...drug, here, choices, label, key, written, on, missing, size: sizes[at] }
+    const unused = fields.filter((field) => hasCode(written[field])).map((field) => fieldWords[field])
+    const size = sizes[at]
+    // What somebody wrote for whoever takes it never stays off the paper without a word.
+    const why = size === null ? 'ตัดข้อความให้สั้นลงก่อน' : unused.length ? `แก้ช่อง ${unused.join(' · ')} ก่อน` : undefined
+    const isOld = Object.values(edits[key] ?? {}).some((text) => text.trim()) && wroteFor[key] !== ageNow
+    return { ...drug, here, choices, label, key, written, on, missing, size, why, unused: [...(hasCode(name) ? ['ชื่อผู้รับยา'] : []), ...unused], isOld }
   })
   const missing = all.some(({ isOfLaw }) => isOfLaw) ? lacks([['ชื่อร้าน', ofBill.shop], ['ที่อยู่ร้าน', ofBill.address], ['เบอร์โทรร้าน', ofBill.phone], ['วันที่', ofBill.day], ['ชื่อผู้รับยา', ofBill.taker], ['ชื่อเภสัชกร', ofBill.pharmacist]]) : []
-  const tooLong = all.some(({ size }) => size === null)
+  const stopped = all.find(({ why }) => why)
 
   function print(these: readonly number[]) {
     // On the paper before the browser reads it.
@@ -123,11 +134,11 @@ export function LabelDialog({ bill, set, now, taker, focusAfter, onClose, childr
     setTold(openPrint() ? 'opened' : 'refused')
   }
   const isStray = useStray()
-  const onPaper = all.filter(({ at, size }) => out.includes(at) && size !== null)
+  const onPaper = all.filter(({ at, why }) => out.includes(at) && !why)
   const number = (of: 'years' | 'months', label: string, most: number) =>
     <TextField label={label} error={hasCode(typed[of]) ? codeWords : (countOf(typed[of]) ?? (typed[of].trim() ? Infinity : 0)) > most ? `0 ถึง ${most}` : undefined} inputMode="numeric" autoComplete="off" maxLength={100} value={typed[of]} onChange={(text) => setTyped({ ...typed, [of]: text })} />
   return (
-    <Dialog open onOpenChange={onClose}>
+    <Dialog open onOpenChange={(_, { reason }) => { if (reason !== 'outside-press') onClose() }}>
       <DialogContent startAtTop className="sm:max-w-[60rem]!" finalFocus={focusAfter} onKeyDown={(event) => { if (isStray(event) && event.target instanceof HTMLButtonElement && (event.key === 'Enter' || event.key === ' ')) event.preventDefault() }}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">ฉลากยา</DialogTitle>
@@ -146,28 +157,31 @@ export function LabelDialog({ bill, set, now, taker, focusAfter, onClose, childr
           {missing.length > 0 && <Notice kind="warn" title={`ทุกดวงยังขาด ${missing.join(' · ')}`}>เว้นบรรทัดไว้ให้เขียนมือแล้ว ยาอันตรายและยาควบคุมพิเศษต้องมีครบก่อนส่งมอบ</Notice>}
           {oldSince !== undefined && <p className="text-sm">ข้อความฉลากในเครื่องนี้มาจากเซิร์ฟเวอร์ครั้งล่าสุดเมื่อ {formatDateTime(new Date(oldSince).toISOString())} น. อาจมีฉบับใหม่กว่า</p>}
           {!labels && <p role="status">กำลังอ่านฉลากในเครื่องนี้…</p>}
-          {labels && all.map(({ at, here, choices, label, key, written, on, size, missing: lacking }) => here && (
+          {labels && all.map(({ at, here, choices, label, key, written, on, size, missing: lacking, why, unused, isOld, isOfLaw }) => here && (
             <section key={at} aria-label={on.drug} className="flex flex-col gap-3 border-t border-border pt-4">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-semibold">{on.drug}</h3>
-                {size === null ? <StatusBadge kind="block">ข้อความยาวเกินดวง</StatusBadge> : lacking.length ? <StatusBadge kind="warn">{`ขาด ${lacking.join(' · ')}`}</StatusBadge> : <StatusBadge kind="done">พร้อมพิมพ์</StatusBadge>}
+                {size === null ? <StatusBadge kind="block">ข้อความยาวเกินดวง</StatusBadge> : unused.length ? <StatusBadge kind={why ? 'block' : 'warn'}>{`แก้ช่อง ${unused.join(' · ')}`}</StatusBadge> : lacking.length ? <StatusBadge kind="warn">{`ขาด ${lacking.join(' · ')}`}</StatusBadge> : <StatusBadge kind="done">พร้อมพิมพ์</StatusBadge>}
               </div>
               <div className="flex flex-wrap items-start gap-4">
                 <div className="flex flex-col items-start gap-2">
                   <LabelPreview on={on} size={size ?? null} onFit={(its) => fit(at, its)} />
-                  {all.length > 1 && <Button variant="outline" aria-label={`พิมพ์ดวงนี้ ${on.drug}`} disabledReason={size === null ? 'ตัดข้อความให้สั้นลงก่อน' : undefined} onClick={() => print([at])}><Printer className="size-5" />พิมพ์ดวงนี้</Button>}
+                  {all.length > 1 && <Button variant="outline" aria-label={`พิมพ์ดวงนี้ ${on.drug}`} disabledReason={why} onClick={() => print([at])}><Printer className="size-5" />พิมพ์ดวงนี้</Button>}
                 </div>
                 <div className="flex min-w-60 flex-1 basis-80 flex-col gap-3">
                   {choices.exact.length + choices.unsure.length > 0 && (
                     <SelectField label="ข้อความจาก" value={label?.code ?? ''} onChange={(code) => setPicks({ ...picks, [at]: code })}
                       options={[['', own], ...[...choices.exact, ...choices.unsure].map((each): [string, string] => [each.code, `${each.name} · ${whoFor(each)}`])]} />
                   )}
-                  {label ? <About label={label} isUnsure={choices.unsure.includes(label)} isAgeKnown={!!age} /> : picks[at] !== '' && <Notice kind="unknown" title={whyNone(here, choices)[0]}>{whyNone(here, choices)[1]}</Notice>}
+                  {label ? <About label={label} isUnsure={choices.unsure.includes(label)} isAgeKnown={!!age} /> : picks[at] !== '' && <Notice kind="unknown" title={whyNone(here, choices, age === undefined)[0]}>{whyNone(here, choices, age === undefined)[1]}</Notice>}
+                  {isOld && <Notice kind="warn" quiet title="อายุเปลี่ยนหลังเขียนข้อความนี้">อ่านทวนว่ายังใช้กับคนนี้ได้</Notice>}
+                  {isOfLaw && !on.generic && <p className="text-sm">ไม่มีชื่อสามัญของยานี้ บนดวงจึงมีแต่ชื่อการค้า</p>}
                   {size === null && <Notice kind="block" title="ย่อตัวอักษรเล็กสุดแล้วยังไม่พอ">ตัดข้อความให้สั้นลง แล้วจึงพิมพ์ดวงนี้ได้</Notice>}
+                  {why && size !== null && <Notice kind="block" title="ข้อความที่มีเลขเหมือน Barcode ไม่ขึ้นบนดวง">ลบเลขนั้น ถ้าเป็นเบอร์โทรให้ใส่ขีดคั่น แล้วจึงพิมพ์ดวงนี้ได้</Notice>}
                   <div className="grid items-start gap-3 sm:grid-cols-2">
                     {fields.map((field) => (
                       <TextField key={field} label={fieldWords[field]} hint={field === 'warning' ? 'ใส่เมื่อจำเป็น' : field === 'dose' && label && !label.hasDose ? `คนจ่ายใส่เอง · ${doseFrom[label.doseSource]}` : undefined} error={hasCode(written[field]) ? codeWords : undefined}
-                        autoComplete="off" maxLength={300} value={written[field]} onChange={(text) => setEdits({ ...edits, [key]: { ...edits[key], [field]: text } })} />
+                        autoComplete="off" maxLength={300} value={written[field]} onChange={(text) => { setEdits({ ...edits, [key]: { ...edits[key], [field]: text } }); setWroteFor({ ...wroteFor, [key]: ageNow }) }} />
                     ))}
                   </div>
                 </div>
@@ -177,7 +191,7 @@ export function LabelDialog({ bill, set, now, taker, focusAfter, onClose, childr
         </div>
         <DialogFooter>
           <p role="status" className="mr-auto min-w-0 flex-1 basis-60 text-sm text-muted-foreground">{told === 'opened' && 'เปิดหน้าต่างพิมพ์ให้แล้ว โปรแกรมไม่รู้ว่ากระดาษออกหรือไม่ ถ้าไม่ออก ตรวจเครื่องพิมพ์ก่อน จากนั้นกดพิมพ์อีกครั้ง'}</p>
-          <Button size="lg" busy={!labels} disabledReason={tooLong ? 'มีดวงที่ข้อความยาวเกิน' : undefined} onClick={() => print(all.map(({ at }) => at))}><Printer className="size-5" />{all.length > 1 ? `พิมพ์ทั้งหมด ${all.length} ดวง` : 'พิมพ์'}</Button>
+          <Button size="lg" busy={!labels} disabledReason={stopped && `${stopped.on.drug}: ${stopped.why}`} onClick={() => print(all.map(({ at }) => at))}><Printer className="size-5" />{all.length > 1 ? `พิมพ์ทั้งหมด ${all.length} ดวง` : 'พิมพ์'}</Button>
         </DialogFooter>
       </DialogContent>
       {createPortal(
@@ -192,7 +206,8 @@ export function LabelDialog({ bill, set, now, taker, focusAfter, onClose, childr
 const About = ({ label, isUnsure, isAgeKnown }: { label: DrugLabel; isUnsure: boolean; isAgeKnown: boolean }) => <>
   <p className="flex flex-wrap items-center gap-2 text-sm">{!label.isChecked && <StatusBadge kind="unknown">ยังไม่ตรวจ</StatusBadge>}{isUnsure && <StatusBadge kind="warn">ยังยืนยันความแรงไม่ได้</StatusBadge>}{whoFor(label)}{!label.isChecked && ' · อ่านทวนก่อนพิมพ์'}</p>
   {!isAgeKnown && isForSome(label) && <Notice kind="warn" quiet title="ยังไม่รู้อายุคนใช้ยา">ดูว่าฉบับนี้ใช้กับคนนี้ได้หรือไม่ หรือใส่อายุ</Notice>}
-  {label.hasUnsourced && <Notice kind="warn" quiet title="มีข้อความที่ไม่มีเอกสารอ้างอิง">{label.note ?? 'ผู้ร่างไม่ได้บอกว่าเป็นส่วนใด'}</Notice>}
+  {label.note && <p className="text-sm"><span className="font-semibold">หมายเหตุของผู้ร่าง</span> {label.note}</p>}
+  {label.hasUnsourced && <Notice kind="warn" quiet title="มีข้อความที่ไม่มีเอกสารอ้างอิง">{label.note ? 'ดูหมายเหตุของผู้ร่าง' : 'ผู้ร่างไม่ได้บอกว่าเป็นส่วนใด'}</Notice>}
 </>
 
 /** The labels of the last bill of this device, when there is a drug in it. Read when it comes, which is after each sale. */

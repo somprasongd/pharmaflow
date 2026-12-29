@@ -20,10 +20,10 @@ function choose(age: Age | null | undefined, labels: DrugLabel[], toChoose?: Dru
 }
 const bill = (...lines: [number, string][]) => ({ content: { lines: lines.map(([product, name]) => ({ product, name })) } }) as KeptBill
 
-test('LBL-01/S4 LBL-01/S5 one label is used, of more those for the age are left, and what is no age chooses nothing', () => {
+test('LBL-01/S4 LBL-01/S5 LBL-01/S20 one label is used, of more those for the age are left, and what is no age chooses nothing', () => {
   for (const its of [adult, child, plain]) expect(choose(null, [its])).toEqual([its.code, its.code])
   expect(choose(null, [adult, child])).toEqual(['ADULT CHILD', undefined])
-  expect(choose(undefined, [adult])).toEqual(['ADULT', undefined])
+  expect(choose(undefined, [adult, child, plain], [adult, all])).toEqual(['PLAIN SECOND', undefined])
   expect(choose(of(30), [adult, child])).toEqual(['ADULT', 'ADULT'])
   expect(choose(of(8), [adult, child])).toEqual(['CHILD', 'CHILD'])
   expect(choose(of(30), [adult, plain, all])).toEqual(['ADULT PLAIN SECOND', undefined])

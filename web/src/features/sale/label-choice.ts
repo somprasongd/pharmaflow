@@ -41,10 +41,10 @@ function fitOf(label: DrugLabel, { years, months }: Age): 'yes' | 'maybe' | 'no'
   return isChild && audience === 'any' && from === null && below === null && (dose || frequency) ? 'maybe' : 'yes'
 }
 
-/** What may be chosen for somebody of this age. null: nobody knows it. undefined: what is typed is no age, and then nothing is chosen for them. auto: the only one that is for the product and for them. isLeftOut: there are others, for another age. */
+/** What may be chosen for somebody of this age. null: nobody knows it. undefined: what is typed is no age, so it may be that of a child: nothing is chosen for them, and what is only for some is not offered. auto: the only one that is for the product and for them. isLeftOut: there are others, for another age. */
 export function choicesOf(here: LabelsHere | undefined, age: Age | null | undefined) {
   const { labels, toChoose } = here?.is === 'known' ? here : { labels: [], toChoose: [] }
-  const mayBeUsed = (label: DrugLabel) => !age || fitOf(label, age) !== 'no'
+  const mayBeUsed = (label: DrugLabel) => (age === undefined ? !isForSome(label) : !age || fitOf(label, age) !== 'no')
   const [exact, unsure] = [labels.filter(mayBeUsed), toChoose.filter(mayBeUsed)]
   const [only, ...others] = exact
   return { exact, unsure, auto: only && !others.length && age !== undefined && (!age || fitOf(only, age) === 'yes') ? only : undefined, isLeftOut: exact.length + unsure.length < labels.length + toChoose.length }
