@@ -61,6 +61,7 @@ func TestWhatIsForTheOwnerAndWhatWaits(t *testing.T) {
 		{"BIL-01/S210 a pharmacist, all that they may", with(off(sold(soaps(1, 1000)), 100, 100), func(b *Bill) { gave(b, 4, 4) }), ""},
 		{"BIL-01/S210 a pharmacist, for more", with(sold(set(soaps(1, 1000), 5000)), func(b *Bill) { gave(b, 4, 4) }), ""},
 		{"BIL-01/S210 an assistant, for more", with(sold(set(soaps(1, 1000), 5000)), func(b *Bill) { gave(b, 3, 3) }), "1:giver_no_right "},
+		{"BIL-01/S210 a pharmacist, for more, and then too much off", with(off(sold(set(soaps(1, 1000), 2000)), 1500, 1500), func(b *Bill) { gave(b, 4, 4) }), "owner:0:4:1500 "},
 		{"BIL-01/S214 for a member", with(off(sold(soaps(1, 1000)), 101, 101), func(b *Bill) { gave(b, 4, 4); b.Lines[0].From = catalog.FromMember }), "1:member_price 1:line_total_other owner:0:4:101 "},
 		{"BIL-01/S214 a line that is not known", unknown(4), "1:unit_other 0:no_total "},
 		{"BIL-01/S214 when it was sold is not known", with(off(sold(soaps(1, 1000)), 101, 101), func(b *Bill) { gave(b, 4, 4); b.SoldAt = "x" }), "0:sold_at_wrong "},
