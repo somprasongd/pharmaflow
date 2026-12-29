@@ -270,6 +270,15 @@ test('BIL-01/S203 BIL-01/S207 a bill tells whether the person was asked and what
   }
 })
 
+test('BIL-01/S262 a bill tells which product has the barcode of what was added', async () => {
+  const check = { serverTotalSatang: null, serverDiscountSatang: null }
+  one = () => whole(bill(1), { lines: [{ ...line(1), check: { ...check, hasBarcode: 'ของเดิมสมมติ' } }, { ...line(2), check }] })
+  await open()
+  await click(document.querySelectorAll<HTMLElement>('tbody tr button')[1]!)
+  await settle()
+  expect(find('[role=dialog]').textContent.split('บาร์โค้ดนี้ตอนนี้เป็นของ').map((each) => each.startsWith(' ของเดิมสมมติ'))).toEqual([false, true])
+})
+
 test('BIL-01/S162 BIL-01/S165 an address opens one bill with every line and payment, and closing it goes to the field to scan in', async () => {
   one = () => whole(bill(1), {
     roundingSatang: -25,

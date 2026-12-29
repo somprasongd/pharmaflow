@@ -19,11 +19,11 @@ import (
 const queueClosed = "bill_queue.closed"
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
-var Sentences = map[string]string{queueClosed: "ปิดรายการในคิวตรวจบิล"}
+var Sentences = map[string]string{queueClosed: "ปิดรายการในคิวตรวจบิล", productsAdded: "เพิ่มสินค้าที่มากับบิลจากหน้าขาย"}
 
 var (
 	errOwnBillsOnly = problem.New(problem.Forbidden, "own_bills_only", "คุณดูได้เฉพาะบิลที่ตัวเองขาย จึงปิดรายการไม่ได้ ให้คนที่ดูได้ทุกบิลปิดแทน")
-	errOwnBill      = problem.New(problem.Forbidden, "own_bill", "คุณมีส่วนในบิลนี้ คือขาย ใช้เครื่องอยู่ตอนขาย ให้ส่วนลด แก้ราคา ยืนยันว่าของยังไม่หมดอายุ หรือยืนยันว่าเงินเข้า ให้คนอื่นที่มีสิทธิ์ปิดรายการแทน")
+	errOwnBill      = problem.New(problem.Forbidden, "own_bill", "คุณมีส่วนในบิลนี้ คือขาย ใช้เครื่องอยู่ตอนขาย ให้ส่วนลด แก้ราคา เพิ่มสินค้าใหม่ ยืนยันว่าของยังไม่หมดอายุ หรือยืนยันว่าเงินเข้า ให้คนอื่นที่มีสิทธิ์ปิดรายการแทน")
 	errNoEntry      = problem.New(problem.NotFound, "not_found", "ไม่พบรายการนี้ในคิวตรวจ")
 	errEntryChanged = problem.New(problem.Conflict, "entry_changed", "รายการนี้มีของเพิ่มหลังจากที่คุณเปิดดู จึงยังไม่ได้ปิด โหลดคิวใหม่แล้วดูอีกครั้ง")
 )
@@ -91,7 +91,7 @@ func readClosings(ctx context.Context, r db.Reader, ids ...int64) (map[int64]*cl
 	return all, err
 }
 
-// partiesIn is who sold, gave the discount, set a price, approved something, said that goods had not expired or saw that money came in, as a text of a bill says. isAll: it says each of them. It is read here, as in glance.
+// partiesIn is who sold, gave the discount, set a price, approved something, added a product, said that goods had not expired or saw that money came in, as a text of a bill says. isAll: it says each of them. It is read here, as in glance.
 func partiesIn(content []byte) (all []int64, isAll bool) {
 	all, isAll = []int64{}, true
 	add := func(sent json.RawMessage) {
@@ -141,6 +141,13 @@ func partiesIn(content []byte) (all []int64, isAll bool) {
 	}
 	for _, a := range approvals {
 		add(a["staff"])
+	}
+	var products []map[string]json.RawMessage
+	if isSaid(bill["newProducts"]) && json.Unmarshal(bill["newProducts"], &products) != nil {
+		isAll = false
+	}
+	for _, p := range products {
+		add(p["by"])
 	}
 	slices.Sort(all)
 	return slices.Compact(all), isAll

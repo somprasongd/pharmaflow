@@ -46,7 +46,7 @@ func (s *Service) ownerList(ctx context.Context, who viewer, now time.Time, p sa
 		nth, _ := strconv.ParseInt(at[2], 10, 32) // the pattern lets through only what fits
 		ask.BeforeNth, ask.BeforeTopic = int32(nth), at[3]
 	}
-	topics := []string{string(saleapi.Discount), string(saleapi.Override), string(saleapi.InDate)}
+	topics := []string{string(saleapi.Discount), string(saleapi.Override), string(saleapi.InDate), string(saleapi.NewProduct)}
 	if who.seesCosts {
 		topics = append(topics, string(saleapi.BelowCost))
 	}
@@ -88,14 +88,14 @@ func (s *Service) ownerList(ctx context.Context, who viewer, now time.Time, p sa
 		names := map[*int64]**string{}
 		for i, one := range rows {
 			out.Items[i] = saleapi.OwnerListItem{Topic: saleapi.OwnerListTopic(one.Topic), BillId: one.SaleID, No: orNull(one.BillNo), SoldAt: when(one.SoldAt), DeviceId: one.DeviceID, DeviceName: devices[one.DeviceID],
-				Line: one.Position, StaffId: one.StaffID, SellerId: one.SellerID, AmountSatang: one.Amount,
+				Line: one.Position, StaffId: one.StaffID, SellerId: one.SellerID, AmountSatang: one.Amount, ProductName: orNull(one.Name),
 				ReceivedAt: one.CreatedAt.Time, IsUnproven: one.IsUnproven}
 			names[one.StaffID], names[one.SellerID] = &out.Items[i].StaffName, &out.Items[i].SellerName
 		}
 		for i, one := range sums {
 			out.People[i] = saleapi.OwnerListPerson{Topic: saleapi.OwnerListTopic(one.Topic), StaffId: one.StaffID, IsUnproven: one.IsUnproven, BillCount: one.Bills,
-				IsAmountPartial: one.Unknown > 0 && one.Topic != string(saleapi.InDate) && one.Topic != string(saleapi.Override)} // which have none
-			if one.Amount > 0 {
+				IsAmountPartial: one.Unknown > 0 && one.Topic != string(saleapi.InDate) && one.Topic != string(saleapi.Override) && one.Topic != string(saleapi.NewProduct)} // which have none, or prices, which come to nothing together
+			if one.Amount > 0 && one.Topic != string(saleapi.NewProduct) {
 				out.People[i].AmountSatang = &one.Amount
 			}
 			names[one.StaffID] = &out.People[i].StaffName

@@ -25,6 +25,12 @@ test('BIL-01/S92 what nobody looked at is not told as wrong, and an unknown reas
   expect(['made_up', 'constructor', 'made_up_unchecked'].map((each) => [wordsOf(each)[0].includes(each), isUnchecked(each)])).toEqual([[true, false], [true, false], [true, false]])
 })
 
+test('BIL-01/S260 each reason of a product that was added during a sale says what was not done and what to do', () => {
+  for (const why of ['new_name_wrong', 'new_unit_wrong', 'new_price_wrong']) expect(wordsOf(why).join(), why).toMatch(/จึงยังไม่ได้เพิ่ม.*เพิ่มสินค้านี้เอง.*ปรับยอดเอง/)
+  expect(wordsOf('new_barcode_taken').join()).toMatch(/ไม่ได้เพิ่มซ้ำ.*เปิดบิลดูชื่อสินค้า/)
+  for (const why of ['new_product_differs', 'new_product_wrong']) expect(wordsOf(why).join(), why).toMatch(/ไม่ตรง/)
+})
+
 // Of a line, of the bill, or of what was only kept. Of these the server has no *_unchecked (ofGates in internal/modules/sale/gates.go, look in check.go and send.go).
 test.each(['product_unknown', 'goods_other', 'product_changed', 'sold_at_wrong', 'check_failed', 'unreadable', 'too_much', 'event_wrong', 'failed', 'other_content'])('BIL-01/S104 %s says that nobody looked at it as a drug', (why) => {
   expect(wordsOf(why)[1]).toMatch(/ยังไม่ได้ตรวจเรื่องแพ้ยา ยาตีกัน .*ใบสั่งยา.*เภสัชกรที่อยู่เวร.* ถ้าเป็นยาให้เภสัชกรดู/)

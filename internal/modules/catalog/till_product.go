@@ -40,6 +40,8 @@ const (
 // AddedFromTill is the product and its base unit, or 0 when it cannot be made. Whys about the barcode come only the first time.
 type AddedFromTill struct {
 	Product, Unit int64
+	IsNew         bool      // this call made it
+	Since         time.Time // when its first price began. What it was before that nobody but the till knows
 	Whys          []TillWhy
 }
 
@@ -55,7 +57,7 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	unit, unitOK := org.Detail(&in.Unit, 50)
 	first, err := q.FindTillProduct(ctx, catalogdb.FindTillProductParams{Shop: shop, Device: device, TillID: id})
 	if err == nil {
-		out.Product, out.Unit = first.ProductID, first.UnitID
+		out.Product, out.Unit, out.Since = first.ProductID, first.UnitID, first.Since.Time
 		if name == nil || *name != first.Name || unit == nil || *unit != first.UnitName || in.Satang != first.PriceSatang {
 			out.Whys = append(out.Whys, TillDiffers)
 		}
@@ -123,6 +125,7 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	if err != nil {
 		return out, err
 	}
+	out.IsNew, out.Since = true, now.Time
 	return out, q.AddPrice(ctx, catalogdb.AddPriceParams{Unit: out.Unit, PriceType: string(catalogapi.PriceRetail), MinQty: 1, PriceSatang: &in.Satang, StartsAt: now})
 }
 

@@ -16,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
-	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
@@ -191,7 +190,7 @@ func TestSaleSetOfACopy(t *testing.T) {
 	}
 	of := func(d dbtest.DB) string {
 		at := db.New(d.App)
-		return shop{New(at, stock.New(at)), at, d.Owner, d.App}.set(t, till).Epoch
+		return shop{serving(at), at, d.Owner, d.App}.set(t, till).Epoch
 	}
 	first := of(d)
 	equal(t, "OFF-01/S47 the cluster, the database, the line of its history and its first table", first, parts)
@@ -205,7 +204,7 @@ func TestInstallationOfARestoredServer(t *testing.T) {
 	d := dbtest.New(t)
 	of := func(d dbtest.DB) shop {
 		at := db.New(d.App)
-		return shop{New(at, stock.New(at)), at, d.Owner, d.App}
+		return shop{serving(at), at, d.Owner, d.App}
 	}
 	was := of(d)
 	was.run(t, people)
@@ -249,7 +248,7 @@ func TestSaleSetAsksOnce(t *testing.T) {
 	}
 	defer pool.Close()
 	at := db.New(pool)
-	s.Service = New(at, stock.New(at))
+	s.Service = serving(at)
 	s.set(t, till) // the first use of a connection may ask more
 	asked.n = 0
 	s.set(t, till)
