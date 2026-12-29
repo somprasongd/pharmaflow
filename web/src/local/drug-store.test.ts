@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import { until } from '@/ui/testing'
-import { drugSet } from './drug-sample'
+import { drugSet, interactions } from './drug-sample'
 import { saleStore } from './sale-store'
 import { openStore, versions } from './store'
 
@@ -105,4 +105,17 @@ test('OFF-01/S86 the store of the version before gets a place for it, and the bi
   expect([await dump(store.db), await store.db.table('drugs').count(), before[0]!.length]).toEqual([before, 0, 3])
   expect(await store.keep(drugSet())).toEqual(saved)
   expect(await dump(store.db)).toEqual(before)
+})
+
+test('OFF-01/S348 what an older page kept without the interactions is used, and asked for whole once, whatever comes', async () => {
+  const { interactions: _, ...older } = drugSet().data!
+  for (const [name, comes, kept] of [['some', { ...older, interactions }, interactions], ['none', drugSet().data!, { rules: [], gaps: [] }], ['a server that does not send them', older, null]] as const) {
+    const store = await filled()
+    await store.db.table('drugs').toCollection().modify((row: { data: object }) => { row.data = older })
+    const [asked, before] = [await asking(store.sale), await store.drugs.read(here)]
+    // Not the version of the server, or it would send nothing, and an open page would go on with what it has.
+    expect([asked.version === 'v1', before && 'data' in before && [before.data, before.version === 'v1']], name).toEqual([false, [older, false]])
+    expect(await store.drugs.take({ ...drugSet(), data: comes }, asked), name).toEqual(saved)
+    expect([(await asking(store.sale)).version, await store.drugs.read(here)], name).toEqual(['v1', { ...drugSet(), data: { ...older, interactions: kept } }])
+  }
 })

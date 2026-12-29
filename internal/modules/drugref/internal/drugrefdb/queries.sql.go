@@ -291,6 +291,96 @@ func (q *Queries) ListIngredientsForDevice(ctx context.Context) ([]ListIngredien
 	return items, nil
 }
 
+const listInteractionGaps = `-- name: ListInteractionGaps :many
+select g.said_th, array_agg(distinct m.main_id order by m.main_id)::bigint[] as main_ids from drugref.interaction_gap g join drugref.ingredient_main m on m.id = g.ingredient_id
+group by g.said_th order by g.said_th collate "C"
+`
+
+type ListInteractionGapsRow struct {
+	SaidTh  string
+	MainIds []int64
+}
+
+func (q *Queries) ListInteractionGaps(ctx context.Context) ([]ListInteractionGapsRow, error) {
+	rows, err := q.db.Query(ctx, listInteractionGaps)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInteractionGapsRow
+	for rows.Next() {
+		var i ListInteractionGapsRow
+		if err := rows.Scan(&i.SaidTh, &i.MainIds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInteractions = `-- name: ListInteractions :many
+select c.code, i.severity, i.effect_th, i.management_th, p.areas_a, p.areas_b, p.applies_th, p.named_in_source, p.severity as own_severity, p.effect_th as own_effect,
+  p.management_th as own_management, array_agg(a.main_id order by p.ingredient_a_id, p.ingredient_b_id)::bigint[] as main_a, array_agg(b.main_id order by p.ingredient_a_id, p.ingredient_b_id)::bigint[] as main_b
+from drugref.interaction i join drugref.content c on c.current_revision_id = i.revision_id and c.withdrawn_at is null join drugref.interaction_pair p on p.revision_id = i.revision_id
+  join drugref.ingredient_main a on a.id = p.ingredient_a_id join drugref.ingredient_main b on b.id = p.ingredient_b_id
+where a.main_id <> b.main_id group by i.revision_id, c.code, p.areas_a, p.areas_b, p.applies_th, p.named_in_source, p.severity, p.effect_th, p.management_th
+order by c.code collate "C", min(array[p.ingredient_a_id, p.ingredient_b_id])
+`
+
+type ListInteractionsRow struct {
+	Code          string
+	Severity      string
+	EffectTh      string
+	ManagementTh  string
+	AreasA        []string
+	AreasB        []string
+	AppliesTh     *string
+	NamedInSource bool
+	OwnSeverity   *string
+	OwnEffect     *string
+	OwnManagement *string
+	MainA         []int64
+	MainB         []int64
+}
+
+// One row for the pairs of a rule that say all the same, by their main ones: main_a and main_b belong together, one by one. Two that were merged into one are no pair.
+func (q *Queries) ListInteractions(ctx context.Context) ([]ListInteractionsRow, error) {
+	rows, err := q.db.Query(ctx, listInteractions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInteractionsRow
+	for rows.Next() {
+		var i ListInteractionsRow
+		if err := rows.Scan(
+			&i.Code,
+			&i.Severity,
+			&i.EffectTh,
+			&i.ManagementTh,
+			&i.AreasA,
+			&i.AreasB,
+			&i.AppliesTh,
+			&i.NamedInSource,
+			&i.OwnSeverity,
+			&i.OwnEffect,
+			&i.OwnManagement,
+			&i.MainA,
+			&i.MainB,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listItemIngredients = `-- name: ListItemIngredients :many
 select x.item_revision_id, g.code, coalesce(trim_scale(x.strength)::text, '')::text as strength, x.strength_unit, coalesce(trim_scale(x.per_amount)::text, '')::text as per_amount, x.per_unit
 from drugref.item_ingredient x join drugref.ingredient g on g.id = x.ingredient_id where x.item_revision_id = any ($1::bigint[]) order by x.item_revision_id, x.position

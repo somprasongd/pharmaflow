@@ -1,12 +1,24 @@
-import type { DrugSet, IngredientInSet, ProductDrugs } from '@/api/api.gen.schemas'
+import type { DrugSet, IngredientInSet, InteractionsInSet, ProductDrugs } from '@/api/api.gen.schemas'
 
 // For the tests. Every name, number and warning is made up, and none of them is about a drug that there is.
 
 export const made = (id: number, more: Partial<IngredientInSet> = {}): IngredientInSet => ({ id, mergedIds: [], nameEn: `Sample ${id}`, nameTh: null, otherNames: [], isGroup: false, hasSources: true, ...more })
 const product = (id: number, more: Partial<ProductDrugs> = {}): ProductDrugs => ({ id, ingredientsKnown: 'complete', ingredientIds: [1], area: 'systemic', isChecked: true, ...more })
 
+const interaction = (code: string) => ({ code, severity: 'avoid', effectTh: `ผลสมมติ ${code}`, managementTh: `วิธีสมมติ ${code}`, isChecked: false })
+const oral = { areasA: ['systemic'], areasB: ['systemic'], appliesTh: null, isNamedInSource: true }
+/** 1 and 2 have two rules together, each with words of its own for them. 3 has only what is in no rule, and 5 nothing. */
+export const interactions: InteractionsInSet = {
+  rules: [
+    { ...interaction('INT-90001'), cases: [{ pairs: [[1, 4], [2, 4]], ...oral }, { pairs: [[2, 1]], ...oral, areasB: ['systemic', 'local'], appliesTh: 'ชนิดกินสมมติ', severity: 'stop', managementTh: 'วิธีเฉพาะคู่สมมติ' }] },
+    { ...interaction('INT-90002'), cases: [{ pairs: [[1, 2]], ...oral, isNamedInSource: false, effectTh: 'ผลเฉพาะคู่สมมติ' }] },
+  ],
+  gaps: [{ saidTh: 'ห้ามใช้กับยากลุ่มสมมติ', ingredientIds: [1, 3] }, { saidTh: 'ห้ามใช้กับยาสมมติอื่น', ingredientIds: [3] }],
+}
+
 /** 1 is warned against where 1 works, and not where 2 does. 3 has no drug, of 4 nobody knows, 5 has one that is not in the register, 6 has three and
- *  works nobody knows where, 7 has one without documents, 8 one that nothing is said of. */
+ *  works nobody knows where, 7 has one without documents, 8 one that nothing is said of. Nothing is
+ *  said of interactions: see interactions. */
 export const drugSet = (more: Partial<DrugSet> = {}): DrugSet => ({
   shopId: 1, deviceId: 7, version: 'v1', centralVersion: 2, ...more,
   data: more.data === null ? null : {
@@ -21,6 +33,7 @@ export const drugSet = (more: Partial<DrugSet> = {}): DrugSet => ({
     }],
     knowsGroupMembers: false,
     conditions: [{ code: 'madeup_disease', nameTh: 'โรคสมมติ', kind: 'disease' }, { code: 'madeup_gene', nameTh: 'ยีนสมมติ', kind: 'gene' }],
+    interactions: { rules: [], gaps: [] },
     ...more.data,
   },
 })

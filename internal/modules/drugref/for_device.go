@@ -16,8 +16,11 @@ type ForDevice struct {
 	Ingredients []RegisterEntry
 	Allergies   []AllergyTopic
 	Conditions  []Condition
-	MainOf      map[int64]int64 // of every ingredient, also of a main one
-	forms       map[string]drugrefdb.ListAreasRow
+	// A document about interactions was read for an ingredient that is in one of these two, and for no other. HasSources is about warnings.
+	Interactions    []Interaction
+	InteractionGaps []InteractionGap
+	MainOf          map[int64]int64 // of every ingredient, also of a main one
+	forms           map[string]drugrefdb.ListAreasRow
 }
 
 type RegisterEntry struct {
@@ -48,6 +51,27 @@ type Warned struct {
 	Ingredient int64
 	Areas      []string // where the drug has to work. Another area is not checked, never nothing found
 	IsNamed    bool     // false: the documents are about another drug like it
+}
+
+// Interaction is a draft too, as AllergyWarning is.
+type Interaction struct {
+	Code, Severity, Effect, Management string
+	Cases                              []InteractionCase
+}
+
+// InteractionCase is the pairs of which all of this is the same. Severity, Effect and Management: nil as in the interaction.
+type InteractionCase struct {
+	Pairs                        [][]int64 // two each. AreasA is of the first one, and AreasB of the second
+	AreasA, AreasB               []string  // as in Warned
+	Applies                      *string   // to which forms, in words. Nil: the data say nothing of it
+	IsNamed                      bool      // false: the documents name the group only, or are about another drug of it
+	Severity, Effect, Management *string
+}
+
+// InteractionGap is what documents say of these ingredients together with something, and is not, or not all, in the interactions.
+type InteractionGap struct {
+	Said        string
+	Ingredients []int64
 }
 
 // Condition is one that somebody has, or was found in a test of genes.
@@ -118,6 +142,28 @@ func ReadForDevice(ctx context.Context, r db.Reader) (all ForDevice, err error) 
 		} else {
 			all.Conditions = append(all.Conditions, Condition{t.Code, t.NameTh, t.Kind == "gene"})
 		}
+	}
+	pairs, err := q.ListInteractions(ctx)
+	if err != nil {
+		return all, err
+	}
+	for _, p := range pairs {
+		if last := len(all.Interactions) - 1; last < 0 || all.Interactions[last].Code != p.Code {
+			all.Interactions = append(all.Interactions, Interaction{Code: p.Code, Severity: p.Severity, Effect: p.EffectTh, Management: p.ManagementTh})
+		}
+		its := &all.Interactions[len(all.Interactions)-1]
+		one := InteractionCase{AreasA: p.AreasA, AreasB: p.AreasB, Applies: p.AppliesTh, IsNamed: p.NamedInSource, Severity: p.OwnSeverity, Effect: p.OwnEffect, Management: p.OwnManagement}
+		for n, a := range p.MainA {
+			one.Pairs = append(one.Pairs, []int64{a, p.MainB[n]})
+		}
+		its.Cases = append(its.Cases, one)
+	}
+	gaps, err := q.ListInteractionGaps(ctx)
+	if err != nil {
+		return all, err
+	}
+	for _, g := range gaps {
+		all.InteractionGaps = append(all.InteractionGaps, InteractionGap{g.SaidTh, g.MainIds})
 	}
 	forms, err := q.ListAreas(ctx)
 	for _, f := range forms {
