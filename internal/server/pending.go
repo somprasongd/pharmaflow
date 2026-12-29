@@ -37,9 +37,9 @@ var pending = []report.Source{
 		Needs: []org.Right{org.PriceOnReceipt}, Count: purchase.CountProposals},
 	{Kind: "bill.to_check", Title: "บิลที่รอคนตรวจ", OpenAt: "/sale/bill-queue",
 		Needs: []org.Right{org.Refund}, Count: sale.CountToClose},
-	{Kind: "shift.not_closed", Title: "รอบขายที่เปิดค้างมาตั้งแต่ก่อนวันนี้ นับเงินแล้วปิดรอบที่เครื่องขายนั้น", OpenAt: "/sale/shifts?closed=false",
+	{Kind: "shift.not_closed", Title: "รอบขายที่เปิดค้างมาตั้งแต่ก่อนวันนี้ นับเงินแล้วปิดรอบที่เครื่องขายนั้น · ถ้าปิดที่เครื่องไปแล้ว ให้ต่อเน็ตรอส่งให้ครบ", OpenAt: "/sale/shifts?closed=false",
 		AnyOf: []org.Right{org.Sell, org.ManageCash}, List: shifts(false)}, // either may close one
-	{Kind: "shift.passed", Title: "รอบขายเก่าที่ไม่มีคนปิด และปิดที่เครื่องขายไม่ได้แล้ว", OpenAt: "/sale/shifts?closed=false",
+	{Kind: "shift.passed", Title: "รอบขายเก่าที่เซิร์ฟเวอร์ไม่ได้รับรายการปิด และปิดที่เครื่องขายไม่ได้แล้ว · ยังเอาออกจากงานค้างไม่ได้", OpenAt: "/sale/shifts?closed=false",
 		Needs: []org.Right{org.ManageCash}, List: shifts(true)},
 }
 

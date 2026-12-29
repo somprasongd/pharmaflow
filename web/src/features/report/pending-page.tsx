@@ -49,7 +49,7 @@ export function PendingPage({ title, pending: { data, error, isFetching, refetch
   const keepFocus = useFocusKept(place)
   return (
     <Page title={title}>
-      <p className="text-md text-muted-foreground">กดแล้วไปที่จุดแก้ แก้เสร็จรายการหายเอง · หน้าที่เปิดอาจแสดงมากกว่าจำนวนที่นับ เพราะมีรายการอื่นรวมอยู่ด้วย</p>
+      <p className="text-md text-muted-foreground">กดแล้วไปที่จุดแก้ แก้เสร็จรายการหายเอง เว้นเรื่องที่บอกว่ายังเอาออกไม่ได้ · หน้าที่เปิดอาจแสดงมากกว่าจำนวนที่นับ เพราะมีรายการอื่นรวมอยู่ด้วย</p>
       <p role="status" className="text-sm text-muted-foreground empty:absolute">{isFetching ? (data ? 'กำลังนับใหม่…' : 'กำลังโหลด…') : data && !error && `${data.length} เรื่อง`}</p>
       <div ref={place} tabIndex={-1} className="flex max-w-4xl flex-col gap-4 rounded-lg">
         {error && (

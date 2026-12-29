@@ -821,7 +821,7 @@ export interface Shift {
      */
   beganAt: string | null;
   isClosed: boolean;
-  /** Nobody closed it and nobody can any more: the device opened another one after it, or was revoked */
+  /** No closing came and nobody can close it any more: the device opened another one after it, or was revoked. It may have been closed there */
   isPassed: boolean;
   /** @nullable */
   openedAt: string | null;

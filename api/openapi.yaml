@@ -2604,7 +2604,7 @@ components:
         deviceCode: { type: string, description: "Two devices may have one name when one of them was revoked, but never one code" }
         beganAt: { type: [string, "null"], format: date-time, description: "openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it. The order and the dates go by it. Null: its clock cannot be right, and they go by when it came" }
         isClosed: { type: boolean }
-        isPassed: { type: boolean, description: "Nobody closed it and nobody can any more: the device opened another one after it, or was revoked" }
+        isPassed: { type: boolean, description: "No closing came and nobody can close it any more: the device opened another one after it, or was revoked. It may have been closed there" }
         openedAt: { type: [string, "null"], format: date-time }
         openedById: { type: [integer, "null"], format: int64 }
         openedByName: { type: [string, "null"] }

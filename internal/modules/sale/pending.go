@@ -16,14 +16,14 @@ import (
 // mostOpen is how many shifts the pending work tells one by one.
 const mostOpen = 20
 
-// OpenShift is one that nobody closed, for the pending work. It says nothing of its cash.
+// OpenShift is one of which no closing came, for the pending work. It says nothing of its cash.
 type OpenShift struct {
 	ID             int64
 	Device, Opener string     // in Thai
-	Since          *time.Time // by the clock of the device. Nil: not known
+	Since          *time.Time // it was opened, by the clock of the device. Nil: not known
 }
 
-// OpenShifts are those of the shop of r that began before today and that nobody closed, the oldest first, and how many there are.
+// OpenShifts are those of the shop of r that began before today and of which no closing came, the oldest first, and how many there are.
 // passed: those that nobody can close any more. Else the others.
 func OpenShifts(ctx context.Context, r db.Reader, passed bool, now time.Time) (out []OpenShift, n int64, err error) {
 	if err := db.PlanEachTime(ctx, r); err != nil {
@@ -39,7 +39,11 @@ func OpenShifts(ctx context.Context, r db.Reader, passed bool, now time.Time) (o
 	}
 	all, err := readShifts(ctx, r, rows, devices, false)
 	for _, one := range all {
-		out = append(out, OpenShift{one.out.Id, fmt.Sprintf("%s (%s)", one.out.DeviceName, one.out.DeviceCode), opener(one.out), one.out.BeganAt})
+		since := one.out.BeganAt
+		if one.begin == nil { // that is the time of something else
+			since = nil
+		}
+		out = append(out, OpenShift{one.out.Id, fmt.Sprintf("%s (%s)", one.out.DeviceName, one.out.DeviceCode), opener(one.out), since})
 	}
 	return out, rows[0].Total, err
 }

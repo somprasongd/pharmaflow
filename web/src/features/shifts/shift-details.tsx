@@ -12,7 +12,7 @@ import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
 import { satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
-import { atClose, changedSince, count, countHelps, deviceOf, differenceOf, floatWords, kindOf, looksOf, lookWords, notesOf, openerOf, openNote, personOf, removedWords, unsureWords } from './shift-words'
+import { atClose, changedSince, count, countHelps, deviceOf, differenceOf, floatWords, kindOf, looksOf, lookWords, notesOf, openerOf, openNote, personOf, removedWords, stateOf, unsureWords, whenClosed } from './shift-words'
 
 type ShiftDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null }
 
@@ -51,9 +51,9 @@ function Whole({ shift, events }: Details) {
   return (
     <>
       <List rows={[
-        ['สถานะ', shift.isClosed ? 'ปิดแล้ว' : 'เปิดอยู่'], ['เงินเริ่มต้น', floatWords(shift)],
+        ['สถานะ', stateOf(shift)], ['เงินเริ่มต้น', floatWords(shift)],
         ['เปิดเมื่อ', formatDateTime(shift.openedAt)], ['คนเปิด', `${openerOf(shift)}${note ? ` · ${note}` : ''}`],
-        ['ปิดเมื่อ', shift.isClosed ? formatDateTime(shift.closedAt) : 'ยังไม่ปิด'], ['คนปิด', shift.isClosed ? personOf(shift.closedById, shift.closedByName) : 'ยังไม่ปิด'],
+        ['ปิดเมื่อ', whenClosed(shift, formatDateTime(shift.closedAt))], ['คนปิด', whenClosed(shift, personOf(shift.closedById, shift.closedByName))],
         ['เงินที่นับตอนปิด', atClose(shift, shift.countedSatang)], ['เงินที่นำออกตอนปิด', removedWords(shift)],
       ]} />
       {cash && (
@@ -67,7 +67,7 @@ function Whole({ shift, events }: Details) {
           {changed.length > 0 && <Notice kind="warn" title="ที่คิดได้ตอนนี้ไม่เท่ากับที่เครื่องแสดงตอนปิด"><ul className="list-disc pl-5">{changed.map((each) => <li key={each}>{each}</li>)}</ul><p>บิลหรือรายการที่มาถึงทีหลังทำให้ยอดเปลี่ยนได้ ไม่ได้แปลว่าคนปิดนับผิด</p></Notice>}
         </Part>
       )}
-      {shift.isPassed && <Notice kind="warn" title="ไม่มีคนปิดรอบนี้ และปิดที่เครื่องขายไม่ได้แล้ว">เครื่องเปิดรอบใหม่ไปแล้ว หรือถูกเพิกถอน จึงไม่มีเงินที่นับตอนปิดของรอบนี้</Notice>}
+      {shift.isPassed && <Notice kind="warn" title="เซิร์ฟเวอร์ไม่ได้รับรายการปิดของรอบนี้ และปิดที่เครื่องขายไม่ได้แล้ว">เครื่องเปิดรอบใหม่ไปแล้ว หรือถูกเพิกถอน จึงไม่ทราบว่ามีคนปิดหรือไม่ และเงินที่นับตอนปิดเป็นเท่าไร</Notice>}
       {looks.length > 0 && <Notice kind="warn" title="มีเรื่องให้ดู"><Reasons all={looks.map(lookWords)} /></Notice>}
       <Part title="เหตุการณ์ในรอบ"><DataTable label="เหตุการณ์ในรอบ" columns={columns} rows={events.map((event, i) => ({ ...event, i }))} rowKey={({ i }) => `${i}`} /></Part>
     </>

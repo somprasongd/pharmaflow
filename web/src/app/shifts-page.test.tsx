@@ -333,5 +333,13 @@ test.each([[false, true], [true, false]])('PAY-03/S121 PAY-03/S117 one that the 
   me.rights = ['view-expected-cash']
   one = (id) => ({ shift: shift(id, { ...opened, isPassed, floatSatang: null, cash: cash({ floatSatang: null, expectedSatang: null, differenceSatang: null }) }), events: [] })
   await open('/sale/shifts?shift=1')
-  expect([dialog().includes('นับเงินที่เครื่องขายก่อนปิดรอบ'), dialog().includes('ปิดที่เครื่องขายไม่ได้แล้ว'), dialog().includes('เงินที่นำออกตอนปิดยังไม่ปิด')]).toEqual([isTold, isPassed, true])
+  expect([dialog().includes('นับเงินที่เครื่องขายก่อนปิดรอบ'), dialog().includes('ไม่ได้รับรายการปิดของรอบนี้ และปิดที่เครื่องขายไม่ได้แล้ว')]).toEqual([isTold, isPassed])
+  for (const what of ['ปิดเมื่อ', 'คนปิด', 'เงินที่นับตอนปิด', 'เงินที่นำออกตอนปิด', 'ผลต่าง']) expect(dialog()).toContain(`${what}${isPassed ? 'ไม่ทราบ' : 'ยังไม่ปิด'}`)
+  expect(dialog()).not.toMatch(/ไม่มีคนปิด|ไม่มีเงินที่นับ/)
+})
+
+test('PAY-03/S121 the table tells one that the device left behind from one that is open', async () => {
+  list = () => of([shift(2, opened), shift(1, { ...opened, isPassed: true })])
+  await open()
+  expect(rows().map((row) => row.slice(2, 4))).toEqual([['เปิดอยู่', 'ยังไม่ปิด'], ['ไม่ได้รับรายการปิด และปิดไม่ได้แล้ว', 'ไม่ทราบ']])
 })

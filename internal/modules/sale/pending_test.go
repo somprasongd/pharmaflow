@@ -58,7 +58,7 @@ func TestOpenShifts(t *testing.T) {
 		{"PAY-03/S116 of yesterday, a second before today", []string{open(1, 1, last)}, nil, "1, หน้าร้าน (A) 2026-09-30 23:59 คนเปิด: สมมติ เจ้าของ | 0"},
 		{"PAY-03/S116 older than 90 days", []string{open(1, 1, old)}, nil, "1, " + oldA + " | 0"},
 		{"PAY-03/S116 closed", []string{open(1, 1, old), closed(1, 2)}, nil, "0 | 0"},
-		{"PAY-03/S116 PAY-03/S118 nobody opened it", []string{at(old, ofShift(1, 2, "cash_in", `,"amountSatang":5,"reason":"x"`))}, nil, "1, หน้าร้าน (A) 2026-01-02 09:00 ยังไม่ได้รับรายการเปิดรอบ | 0"},
+		{"PAY-03/S116 PAY-03/S118 nobody opened it", []string{at(old, ofShift(1, 2, "cash_in", `,"amountSatang":5,"reason":"x"`))}, nil, "1, หน้าร้าน (A) ? ยังไม่ได้รับรายการเปิดรอบ | 0"},
 		{"PAY-03/S117 another one today", []string{open(1, 1, old), open(2, 2, midnight)}, nil, "0 | 1, " + oldA},
 		{"PAY-03/S117 another one in another series", []string{open(1, 1, old), fromSeries("A2", open(2, 2, yesterday))}, nil, "1, หน้าร้าน (A) 2026-09-30 09:00 คนเปิด: สมมติ เจ้าของ | 1, " + oldA},
 		{"PAY-03/S117 another one that is closed", []string{open(1, 1, old), open(2, 2, yesterday), closed(2, 3)}, nil, "0 | 1, " + oldA},
@@ -86,6 +86,20 @@ func TestOpenShifts(t *testing.T) {
 	got := s.openShifts(t, till)
 	if _, passed, _ := strings.Cut(got, " | "); !strings.HasPrefix(passed, "25, หน้าร้าน (A) 2026-08-01 07:01 ") || strings.Count(passed, "หน้าร้าน") != mostOpen {
 		t.Errorf("PAY-03/S118 more than are told: %s", got)
+	}
+
+	// 1 opened the first one and nobody knows who opened the next, in a series that the server gave later.
+	s.run(t, "insert into sale.bill_series (shop_id, device_id, n, name, store, epoch) values (1, 1, 2, 'A2', gen_random_uuid(), 'made up')")
+	for what, times := range map[string]string{
+		"both right": "'2026-08-01Z', '2026-08-02Z'", "the first one ahead": "'2030-01-01Z', '2026-08-02Z'", "the next one back": "'2026-08-01Z', '2020-01-01Z'",
+		"the first without a time": "null, '2026-08-02Z'", "the next without a time": "'2026-08-01Z', null",
+	} {
+		s.run(t, `truncate sale.shift_event cascade; insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, series, device_seq, kind, created_at, staff_id, happened_at)
+			select 1, 1, 'x', gen_random_uuid(), gen_random_uuid(), (array['A', 'A2'])[n], 9 - n, 'open', '2026-08-03Z', (array[1, null])[n], (array[`+times+`]::timestamptz[])[n] from generate_series(1, 2) n`)
+		can, passed, _ := strings.Cut(s.openShifts(t, till), " | ")
+		if !strings.HasPrefix(can, "1, ") || !strings.HasSuffix(can, "คนเปิด: ไม่ทราบ") || !strings.HasPrefix(passed, "1, ") || !strings.HasSuffix(passed, "คนเปิด: สมมติ เจ้าของ") {
+			t.Errorf("PAY-03/S117 the next one in a later series, the clock: %s: %s | %s", what, can, passed)
+		}
 	}
 
 	s.run(t, "truncate sale.shift_event cascade")

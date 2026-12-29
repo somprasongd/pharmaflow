@@ -17,7 +17,7 @@ import { satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { ShiftDetails } from './shift-details'
-import { atClose, count, differenceOf, deviceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, removedWords, searchOf, type Filters } from './shift-words'
+import { atClose, count, differenceOf, deviceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, removedWords, searchOf, stateOf, type Filters } from './shift-words'
 
 /**
  * search: the filters and the open shift as they stand in the address. inPlace: going back does not find what is shown now. seesExpected: only so that
@@ -164,7 +164,7 @@ const shown = [
   column.display({ id: 'opener', header: 'คนเปิด', cell: ({ row: { original } }) => <span className={`${lines} md:min-w-32`}><span>{openerOf(original)}</span>{openNote(original) && <span className={small}>{openNote(original)}</span>}</span> }),
   column.display({ id: 'state', header: 'สถานะ', cell: ({ row: { original } }) => (
     <span className={`${lines} md:min-w-36`}>
-      {original.isClosed ? <><span>ปิดแล้ว {formatDateTime(original.closedAt)}</span><span>{personOf(original.closedById, original.closedByName)}</span></> : <span>เปิดอยู่</span>}
+      {original.isClosed ? <><span>ปิดแล้ว {formatDateTime(original.closedAt)}</span><span>{personOf(original.closedById, original.closedByName)}</span></> : <span>{stateOf(original)}</span>}
       {original.cash?.floatSatang === null && <StatusBadge kind="unknown">ยังไม่รู้เงินเริ่มต้น</StatusBadge>}
       {!!original.cash?.unsure.length && <StatusBadge kind="unknown">ยอดยังไม่แน่</StatusBadge>}
       {looksOf(original).length > 0 && <StatusBadge kind="warn">มีเรื่องให้ดู</StatusBadge>}

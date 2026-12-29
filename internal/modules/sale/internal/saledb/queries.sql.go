@@ -1285,10 +1285,10 @@ with s as (
     and ($3::bigint is null or (e.device_id, e.shift_id) = (select f.device_id, f.shift_id from sale.shift_event f where f.shop_id = $1::bigint and f.id = $3::bigint and f.why is null))
   group by e.device_id, e.shift_id)
 select s.id, s.device_id, s.shift_id, t.by_clock, coalesce(t.by_clock, f.created_at)::timestamptz as began, p.is_passed, count(*) over () as total
-from s join sale.shift_event f on f.shop_id = $1::bigint and f.id = s.first
+from s join sale.shift_event f on f.shop_id = $1::bigint and f.id = s.first left join sale.bill_series fg on fg.shop_id = f.shop_id and fg.device_id = f.device_id and fg.name = f.series
   cross join lateral (select coalesce(s.opened, case when f.happened_at <= f.created_at + interval '5 minutes' then f.happened_at end)::timestamptz as by_clock) t
-  cross join lateral (select (not s.is_closed and (s.device_id = any ($4::bigint[]) or exists (select from sale.shift_event o where o.shop_id = f.shop_id and o.device_id = f.device_id and o.kind = 'open' and o.why is null and o.shift_id <> f.shift_id
-    and case when o.series is not distinct from f.series then o.device_seq > f.device_seq else o.happened_at > f.happened_at end)))::boolean as is_passed) p
+  cross join lateral (select (not s.is_closed and (s.device_id = any ($4::bigint[]) or exists (select from sale.shift_event o left join sale.bill_series og on og.shop_id = o.shop_id and og.device_id = o.device_id and og.name = o.series where o.shop_id = f.shop_id and o.device_id = f.device_id and o.kind = 'open' and o.why is null and o.shift_id <> f.shift_id
+    and case when o.series is not distinct from f.series then o.device_seq > f.device_seq when og.n is not null and fg.n is not null then og.n > fg.n else o.happened_at > f.happened_at end)))::boolean as is_passed) p
 where coalesce(t.by_clock, f.created_at) >= $5::timestamptz and coalesce(t.by_clock, f.created_at) < $6::timestamptz and ($7::boolean is null or s.is_closed = $7::boolean)
   and ($8::timestamptz is null or (coalesce(t.by_clock, f.created_at), s.id) < ($8::timestamptz, $9::bigint))
   and ($10::boolean is null or p.is_passed = $10::boolean)
@@ -1321,7 +1321,7 @@ type ListShiftsRow struct {
 
 // One page of shifts, those that began last first, or the one that has this event. id: of the first event that came, which never changes. began: when it was
 // opened, and the last time if more than once, so that one with an old clock does not hide it. Or else the time of its first number. No other event moves it to another day. By the clock of the device, or when that came if it cannot be right: then by_clock is null. closed: null for both.
-// is_passed: nobody closed it, and nobody can any more, as the device opened another one after it or was revoked. passed: not null for the pending work, which is those of one kind, the oldest first. total: of all pages from here on.
+// is_passed: no closing came, and nobody can close it any more, as the device opened another one after it or was revoked. After it: by the order in which the server gave the series, and by the clock only when it did not give one of them. passed: not null for the pending work, which is those of one kind, the oldest first. total: of all pages from here on.
 func (q *Queries) ListShifts(ctx context.Context, arg ListShiftsParams) ([]ListShiftsRow, error) {
 	rows, err := q.db.Query(ctx, listShifts,
 		arg.Shop,

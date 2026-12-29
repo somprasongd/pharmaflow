@@ -861,7 +861,7 @@ type Shift struct {
 	IsByProgram *bool `json:"isByProgram"`
 	IsClosed    bool  `json:"isClosed"`
 
-	// IsPassed Nobody closed it and nobody can any more: the device opened another one after it, or was revoked
+	// IsPassed No closing came and nobody can close it any more: the device opened another one after it, or was revoked. It may have been closed there
 	IsPassed      bool       `json:"isPassed"`
 	OpenedAt      *time.Time `json:"openedAt"`
 	OpenedById    *int64     `json:"openedById"`

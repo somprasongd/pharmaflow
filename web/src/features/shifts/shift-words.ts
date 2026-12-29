@@ -71,14 +71,17 @@ export const floatWords = ({ floatSatang, openedAt, cash }: Shift) =>
   cash ? `${satang(cash.floatSatang)}${cash.isFloatFromCount ? ' มาจากการนับระหว่างรอบ เงินที่ขาดหรือเกินก่อนนับจึงไม่เห็น' : ''}`
     : floatSatang === null && openedAt !== null ? `${UNKNOWN}ตอนเปิด` : satang(floatSatang)
 
+/** One that the device left behind may have been closed there, and the server only did not hear of it. */
+export const stateOf = ({ isClosed, isPassed }: Shift) => (isClosed ? 'ปิดแล้ว' : isPassed ? 'ไม่ได้รับรายการปิด และปิดไม่ได้แล้ว' : 'เปิดอยู่')
 /** What was only known when somebody closed it. An open one is not unknown. */
-export const atClose = ({ isClosed }: Shift, n: number | null) => (isClosed ? satang(n) : 'ยังไม่ปิด')
+export const whenClosed = ({ isClosed, isPassed }: Shift, words: string) => (isClosed || isPassed ? words : 'ยังไม่ปิด')
+export const atClose = (shift: Shift, n: number | null) => whenClosed(shift, satang(n))
 /** Whoever closes it may leave this empty, so null is what they did and not something that went missing. */
 export const removedWords = (shift: Shift) => (shift.isClosed && shift.removedSatang === null ? 'ไม่ได้ใส่' : atClose(shift, shift.removedSatang))
 
 /** That it matches is only said when nothing may change it. kind: that of the badge. */
-export function differenceOf({ isClosed }: Shift, { differenceSatang: n, unsure: why }: NonNullable<Shift['cash']>): { kind?: 'done' | 'warn' | 'unknown'; words: string; now?: string } {
-  if (!isClosed) return { words: 'ยังไม่ปิด' }
+export function differenceOf({ isClosed, isPassed }: Shift, { differenceSatang: n, unsure: why }: NonNullable<Shift['cash']>): { kind?: 'done' | 'warn' | 'unknown'; words: string; now?: string } {
+  if (!isClosed && !isPassed) return { words: 'ยังไม่ปิด' }
   if (n === null) return { kind: 'unknown', words: UNKNOWN }
   const words = n === 0 ? 'ต่าง 0.00' : n < 0 ? `ขาด ${satang(-n)}` : `เกิน ${satang(n)}`
   if (why.length) return { kind: 'unknown', words: 'ยังไม่แน่', now: ` ตอนนี้${words}` }
