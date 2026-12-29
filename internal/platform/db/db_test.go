@@ -218,6 +218,10 @@ var (
 		80: `insert into sale.shift_ack (shop_id, event_id, reason, created_by) select 1, max(id), 'made up', 1 from sale.shift_event where shop_id = 1;`,
 		81: `insert into org.staff_unlock (shop_id, device_id, session_id, staff_id, unlocked_at, locked_at, locked_why) select shop_id, device_id, id, staff_id, now(), now(), 'locked' from org.device_session where shop_id = 1 order by id limit 1;
 			insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, checked_at, staff_unlock_id) select shop_id, device_id, gen_random_uuid(), 'A', 3, 'opened', now(), staff_id, sha256('w'), 'right', now(), id from org.staff_unlock where shop_id = 1 order by id desc limit 1;`,
+		83: `select set_config('pf.staff_id', '1', true), set_config('pf.action', 'made.up', true);
+			insert into sale.sale_return (shop_id, legal_entity_id, sale_id, n, return_no, event_id, content_hash, reason, amount, series, device_seq, device_id) select 1, legal_entity_id, id, 1, 'RF', gen_random_uuid(), 'x', 'made up', 1, 'A', 3, device_id from sale.sale where shop_id = 1 order by id limit 1;
+			insert into sale.sale_return_line (shop_id, return_id, line_id, lot_id, qty_base, condition, amount) select 1, r.id, t.line_id, t.lot_id, 1, 'unchecked', 1 from sale.sale_return r, sale.sale_line_lot t limit 1;
+			insert into sale.sale_return_payment (shop_id, return_id, method, channel, amount) select 1, id, 'cash', 'made up', 1 from sale.sale_return;`,
 	}
 )
 
