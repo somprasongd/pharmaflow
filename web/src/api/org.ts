@@ -24,6 +24,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AddPharmacistPostParams,
   AfterRevoke,
   ColorModeChange,
   Device,
@@ -43,6 +44,8 @@ import type {
   PasswordChange,
   PayChannel,
   PayChannelToSave,
+  PharmacistPostCancel,
+  PharmacistPostChange,
   PharmacistPostInput,
   PharmacistPosts,
   PinChange,
@@ -1780,20 +1783,28 @@ export type addPharmacistPostResponseError = (addPharmacistPostResponseDefault) 
 
 export type addPharmacistPostResponse = (addPharmacistPostResponseSuccess | addPharmacistPostResponseError)
 
-export const getAddPharmacistPostUrl = () => {
+export const getAddPharmacistPostUrl = (params?: AddPharmacistPostParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/pharmacist-posts`
+  return stringifiedParams.length > 0 ? `/api/pharmacist-posts?${stringifiedParams}` : `/api/pharmacist-posts`
 }
 
 /**
  * @summary Save who is in charge or stands in
  */
-export const addPharmacistPost = async (pharmacistPostInput: PharmacistPostInput, options?: RequestInit): Promise<addPharmacistPostResponse> => {
+export const addPharmacistPost = async (pharmacistPostInput: PharmacistPostInput,
+    params?: AddPharmacistPostParams, options?: RequestInit): Promise<addPharmacistPostResponse> => {
 
-  const res = await fetch(getAddPharmacistPostUrl(),
+  const res = await fetch(getAddPharmacistPostUrl(params),
   {
     ...options,
     method: 'POST',
@@ -1830,9 +1841,9 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof addPharmacistPost>>, AddPharmacistPostMutationVariables> = (props) => {
-          const {data} = props ?? {};
+          const {data,params} = props ?? {};
 
-          return  addPharmacistPost(data,fetchOptions)
+          return  addPharmacistPost(data,params,fetchOptions)
         }
 
 
@@ -1845,7 +1856,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type AddPharmacistPostMutationResult = NonNullable<Awaited<ReturnType<typeof addPharmacistPost>>>
     export type AddPharmacistPostMutationBody = PharmacistPostInput
     export type AddPharmacistPostMutationError = ProblemResponse
-    export type AddPharmacistPostMutationVariables = {data: PharmacistPostInput}
+    export type AddPharmacistPostMutationVariables = {data: PharmacistPostInput;params?: AddPharmacistPostParams}
 
     /** @summary Save who is in charge or stands in */
 export const useAddPharmacistPost = <TError = ProblemResponse,
@@ -1857,6 +1868,202 @@ export const useAddPharmacistPost = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getAddPharmacistPostMutationOptions(options), queryClient);
+    }
+    export type changePharmacistPostResponse204 = {
+  data: void
+  status: 204
+}
+
+export type changePharmacistPostResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type changePharmacistPostResponseSuccess = (changePharmacistPostResponse204) & {
+  headers: Headers;
+};
+export type changePharmacistPostResponseError = (changePharmacistPostResponseDefault) & {
+  headers: Headers;
+};
+
+export type changePharmacistPostResponse = (changePharmacistPostResponseSuccess | changePharmacistPostResponseError)
+
+export const getChangePharmacistPostUrl = (id: number,) => {
+
+
+
+
+  return `/api/pharmacist-posts/${id}/change`
+}
+
+/**
+ * @summary Save another one in its place. The one from before stays in the list and does not count
+ */
+export const changePharmacistPost = async (id: number,
+    pharmacistPostChange: PharmacistPostChange, options?: RequestInit): Promise<changePharmacistPostResponse> => {
+
+  const res = await fetch(getChangePharmacistPostUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(pharmacistPostChange)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: changePharmacistPostResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as changePharmacistPostResponse
+}
+
+
+
+
+
+export const getChangePharmacistPostMutationKey = () => ['changePharmacistPost'] as const;
+
+export const getChangePharmacistPostMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePharmacistPost>>, TError,ChangePharmacistPostMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof changePharmacistPost>>, TError,ChangePharmacistPostMutationVariables, TContext> => {
+
+const mutationKey = getChangePharmacistPostMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changePharmacistPost>>, ChangePharmacistPostMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  changePharmacistPost(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangePharmacistPostMutationResult = NonNullable<Awaited<ReturnType<typeof changePharmacistPost>>>
+    export type ChangePharmacistPostMutationBody = PharmacistPostChange
+    export type ChangePharmacistPostMutationError = ProblemResponse
+    export type ChangePharmacistPostMutationVariables = {id: number;data: PharmacistPostChange}
+
+    /** @summary Save another one in its place. The one from before stays in the list and does not count */
+export const useChangePharmacistPost = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changePharmacistPost>>, TError,ChangePharmacistPostMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changePharmacistPost>>,
+        TError,
+        ChangePharmacistPostMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangePharmacistPostMutationOptions(options), queryClient);
+    }
+    export type cancelPharmacistPostResponse204 = {
+  data: void
+  status: 204
+}
+
+export type cancelPharmacistPostResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type cancelPharmacistPostResponseSuccess = (cancelPharmacistPostResponse204) & {
+  headers: Headers;
+};
+export type cancelPharmacistPostResponseError = (cancelPharmacistPostResponseDefault) & {
+  headers: Headers;
+};
+
+export type cancelPharmacistPostResponse = (cancelPharmacistPostResponseSuccess | cancelPharmacistPostResponseError)
+
+export const getCancelPharmacistPostUrl = (id: number,) => {
+
+
+
+
+  return `/api/pharmacist-posts/${id}/cancel`
+}
+
+/**
+ * @summary It does not count any more, and nothing takes its place
+ */
+export const cancelPharmacistPost = async (id: number,
+    pharmacistPostCancel: PharmacistPostCancel, options?: RequestInit): Promise<cancelPharmacistPostResponse> => {
+
+  const res = await fetch(getCancelPharmacistPostUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(pharmacistPostCancel)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: cancelPharmacistPostResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as cancelPharmacistPostResponse
+}
+
+
+
+
+
+export const getCancelPharmacistPostMutationKey = () => ['cancelPharmacistPost'] as const;
+
+export const getCancelPharmacistPostMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelPharmacistPost>>, TError,CancelPharmacistPostMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelPharmacistPost>>, TError,CancelPharmacistPostMutationVariables, TContext> => {
+
+const mutationKey = getCancelPharmacistPostMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelPharmacistPost>>, CancelPharmacistPostMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  cancelPharmacistPost(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelPharmacistPostMutationResult = NonNullable<Awaited<ReturnType<typeof cancelPharmacistPost>>>
+    export type CancelPharmacistPostMutationBody = PharmacistPostCancel
+    export type CancelPharmacistPostMutationError = ProblemResponse
+    export type CancelPharmacistPostMutationVariables = {id: number;data: PharmacistPostCancel}
+
+    /** @summary It does not count any more, and nothing takes its place */
+export const useCancelPharmacistPost = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelPharmacistPost>>, TError,CancelPharmacistPostMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancelPharmacistPost>>,
+        TError,
+        CancelPharmacistPostMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelPharmacistPostMutationOptions(options), queryClient);
     }
     export type listUnconfirmedResponse200 = {
   data: UnconfirmedTopic[]

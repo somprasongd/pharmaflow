@@ -11,10 +11,14 @@ type Reply = { status: number; body?: unknown } | 'no answer'
 const [one, two] = [{ id: 1, name: 'สมมติ หนึ่ง' }, { id: 2, name: 'สมมติ สอง' }]
 const input = (rest: Partial<PharmacistPostInput> = {}): PharmacistPostInput => ({ staffId: 1, type: 'in_charge', replacesStaffId: null, startsOn: '2026-12-01', endsOn: null, notifiedOn: null, noticeRef: null, ...rest })
 const post = (id: number, state: PharmacistPost['state'], staff: string, rest: Partial<PharmacistPostInput> = {}, replacesStaff: string | null = null): PharmacistPost =>
-  ({ id, state, staff, replacesStaff, post: input(rest), savedAt: '2026-12-02T03:05:00Z', savedBy: 'สมมติ เจ้าของ' })
+  ({ id, state, staff, replacesStaff, post: input(rest), savedAt: '2026-12-02T03:05:00Z', savedBy: 'สมมติ เจ้าของ', replacesId: null, reason: null })
 let posts: PharmacistPost[]
 let pharmacists: { id: number; name: string }[]
 let sent: PharmacistPostInput[]
+/** What was changed or cancelled: the end of the address, and what was sent. */
+let changes: [string, unknown][]
+/** What came with each of sent after the address. */
+let queries: string[]
 /** What the server says to the next saves, and to the list from now on. */
 let replies: Reply[]
 let list: Reply | undefined
@@ -27,15 +31,19 @@ beforeEach(() => {
   posts = []
   pharmacists = [one, two]
   sent = []
+  changes = []
+  queries = []
   replies = []
   list = undefined
   does = nothing
   hold = undefined
-  vi.stubGlobal('fetch', async (_: string, { method, body }: RequestInit) => {
+  vi.stubGlobal('fetch', async (url: string, { method, body }: RequestInit) => {
     let reply = list ?? { status: 200, body: { posts, pharmacists } }
     if (method === 'POST') {
       const its = JSON.parse(String(body)) as PharmacistPostInput
-      sent.push(its)
+      const [, change] = /pharmacist-posts\/(.+)$/.exec(url) ?? []
+      if (change) changes.push([change, its])
+      else { sent.push(its); queries.push(url.split('?')[1] ?? '') }
       await hold
       does(its)
       reply = replies.shift() ?? { status: 204 }
@@ -111,7 +119,7 @@ test('SYS-04/S14 the only pharmacist is saved with two presses, from today in Th
   does = (its) => { posts = [post(1, 'now', one.name, its)] }
   await open()
   await push(save)
-  for (const label of ['วันสิ้นสุด', 'วันที่แจ้ง', 'เลขอ้างการแจ้ง']) expect(hears(label)).toEqual(['เว้นได้ถ้าไม่ทราบ แต่ใส่ภายหลังยังไม่ได้'])
+  for (const label of ['วันสิ้นสุด', 'วันที่แจ้ง', 'เลขอ้างการแจ้ง']) expect(hears(label)).toEqual(['เว้นได้ถ้าไม่ทราบ ใส่ภายหลังได้'])
   await push(save)
   expect(sent).toEqual([input({ startsOn: '2026-12-29' })])
   expect(isOpen()).toBe(false)
@@ -332,4 +340,182 @@ test.each<[string, Reply, string, boolean]>([
   list = 'no answer'
   await aMinute()
   expect(table('ผู้มีหน้าที่และผู้แทนตอนนี้').includes(one.name)).toBe(isThere)
+})
+
+const ofRow = (label: string, name: string) => find<HTMLElement>(`[aria-label="${label}"] button[aria-label^="${name} "]`)
+const [atNow, atLater] = ['ผู้มีหน้าที่และผู้แทนตอนนี้', 'ผู้มีหน้าที่และผู้แทนที่จะเริ่ม']
+async function openRow(name: 'แก้' | 'ยกเลิก', label = atNow!) { await click(ofRow(label, name)); await settle() }
+const willBeNobody = 'แล้ววันนี้จะไม่มีเภสัชกรผู้มีหน้าที่ สาขานี้จะขายยาอันตรายและยาควบคุมพิเศษไม่ได้'
+/** What the server keeps when 1 is changed to these, or cancelled. */
+const replace = (reason: string, rest: Partial<PharmacistPostInput> = {}, state: PharmacistPost['state'] = 'now') => {
+  posts = [{ ...post(2, state, one.name, rest), replacesId: 1, reason, savedAt: '2026-12-28T20:00:00Z' }, { ...posts[0]!, state: 'replaced' }]
+}
+
+test('SYS-04/S26 an end is added to one that is in use, with why, and it is not lost when the server refuses', async () => {
+  posts = [post(1, 'now', one.name, { notifiedOn: '2026-11-30', noticeRef: 'สมมติ-1' }), post(3, 'later', two.name, { staffId: 2, startsOn: '2027-01-05' }), post(4, 'over', one.name, { endsOn: '2026-12-02' })]
+  await open()
+  expect(document.querySelectorAll('button[aria-label^="แก้ "], button[aria-label^="ยกเลิก "]')).toHaveLength(4)
+  expect(ofRow(atLater!, 'แก้')).toBeDefined()
+  await openRow('แก้')
+  expect(['เภสัชกร', 'วันเริ่ม', 'วันสิ้นสุด', 'วันที่แจ้ง', 'เลขอ้างการแจ้ง', 'เหตุผลที่แก้'].map((label) => field(label).value)).toEqual(['1', '2026-12-01', '', '2026-11-30', 'สมมติ-1', ''])
+  const shown = vi.spyOn(Element.prototype, 'scrollIntoView')
+  await push('บันทึกที่แก้')
+  expect(text()).toContain('ยังไม่ได้แก้อะไร')
+  expect((shown.mock.contexts.at(-1) as Element | undefined)?.textContent).toContain('ยังไม่ได้แก้อะไร')
+  shown.mockRestore()
+  expect(changes).toEqual([])
+  await choose(field('วันสิ้นสุด'), '2027-02-28')
+  replies = [{ status: 422, body: { code: 'invalid', message: 'ข้อมูลยังไม่ถูกต้อง', fields: [{ field: 'reason', message: 'ใส่เหตุผล' }] } }, { status: 422, body: { code: 'invalid', message: 'ข้อมูลยังไม่ถูกต้อง', fields: [{ field: 'details.endsOn', message: 'วันสิ้นสุดผิด' }] } }]
+  await push('บันทึกที่แก้')
+  expect([hears('เหตุผลที่แก้')[0], document.activeElement]).toEqual(['ใส่เหตุผล', field('เหตุผลที่แก้')])
+  await choose(field('เหตุผลที่แก้'), ' รู้วันสิ้นสุด  สมมติ ')
+  await push('บันทึกที่แก้')
+  expect(hears('วันสิ้นสุด')[0]).toBe('วันสิ้นสุดผิด')
+  await push('บันทึกที่แก้')
+  expect(changes.at(-1)).toEqual(['1/change', { reason: 'รู้วันสิ้นสุด สมมติ', details: input({ endsOn: '2027-02-28', notifiedOn: '2026-11-30', noticeRef: 'สมมติ-1' }) }])
+  expect(isOpen()).toBe(false)
+  expect(text()).toContain('แก้แล้ว: สมมติ หนึ่ง เป็นผู้มีหน้าที่ปฏิบัติการ ตั้งแต่ 1 ธ.ค. 2569')
+  expect(sent).toEqual([])
+})
+
+test('SYS-04/S26 who left stays in the field of their own post', async () => {
+  posts = [post(1, 'now', 'สมมติ สาม', { staffId: 3 })]
+  await open()
+  await openRow('แก้')
+  expect(field('เภสัชกร').value).toBe('3')
+  expect(options('เภสัชกร')).toEqual(['เลือกเภสัชกร', 'สมมติ สาม', one.name, two.name])
+})
+
+test('SYS-04/S27 what was changed or cancelled is folded away with who did it, when and why', async () => {
+  const [changed, cancelled] = [{ ...post(5, 'replaced', two.name, { staffId: 2 }), replacesId: 4, reason: 'ผิดวัน สมมติ', savedBy: 'สมมติ ผู้จัดการ' }, { ...post(6, 'cancelled', two.name, { staffId: 2 }), replacesId: 5, reason: 'ผิดคน สมมติ', savedAt: '2026-12-28T20:00:00Z' }]
+  posts = [cancelled, changed, post(4, 'replaced', two.name, { staffId: 2, startsOn: '2026-12-03' }), post(1, 'now', one.name)]
+  await open()
+  expect([...document.querySelectorAll('details summary')].map((each) => each.textContent)).toEqual(['ที่แก้หรือยกเลิกแล้ว (2)'])
+  const [last, before] = [...document.querySelectorAll('details tbody tr')].map((each) => each.textContent)
+  expect(last).toContain('ยกเลิก: ผิดคน สมมติสมมติ เจ้าของ 29 ธ.ค. 2569 03:00')
+  expect(before).toContain('แก้: ผิดวัน สมมติสมมติ ผู้จัดการ 2 ธ.ค. 2569 10:05')
+  expect(table(atNow!)).not.toContain(two.name)
+})
+
+test('SYS-04/S28 a day that would be without anybody is told before it is pressed', async () => {
+  posts = [post(1, 'now', one.name), post(3, 'later', two.name, { staffId: 2, startsOn: '2027-01-05' })]
+  await open()
+  await openRow('แก้')
+  expect(text()).not.toContain(willBeNobody)
+  await choose(field('วันสิ้นสุด'), '2026-12-28')
+  expect(text()).toContain(`แก้แบบนี้${willBeNobody}`)
+  await choose(field('วันสิ้นสุด'), '2026-12-29')
+  expect(text()).not.toContain(willBeNobody)
+  await choose(field('วันเริ่ม'), '2026-12-30')
+  expect(text()).toContain(willBeNobody)
+  await push('ไม่บันทึก')
+  await openRow('ยกเลิก', atLater)
+  expect(text()).not.toContain(willBeNobody)
+  await push('ไม่ยกเลิก')
+  await openRow('ยกเลิก')
+  expect(text()).toContain(`ยกเลิก${willBeNobody}`)
+  await choose(field('เหตุผลที่ยกเลิก'), 'ผิดคน สมมติ')
+  replace('ผิดคน สมมติ', {}, 'cancelled')
+  await push('ยกเลิกรายการ')
+  expect(changes).toEqual([['1/cancel', { reason: 'ผิดคน สมมติ' }]])
+  expect(text()).toContain('ยกเลิกแล้ว: สมมติ หนึ่ง')
+  expect(text()).toContain(nobody)
+  await mount(null)
+  posts = [post(1, 'now', one.name), post(2, 'now', two.name, { staffId: 2 })]
+  await open()
+  await openRow('ยกเลิก')
+  expect(text()).not.toContain(willBeNobody)
+})
+
+test('SYS-04/S29 a change or cancellation without an answer counts when it is there, and is sent as it was when it is not', async () => {
+  posts = [post(1, 'now', one.name)]
+  replies = ['no answer', 'no answer']
+  await open()
+  await openRow('ยกเลิก')
+  await choose(field('เหตุผลที่ยกเลิก'), 'ผิดคน สมมติ')
+  await push('ยกเลิกรายการ')
+  expect(text()).toContain('ไม่ทราบว่าบันทึกแล้วหรือยัง')
+  does = () => { replace('ผิดคน สมมติ', {}, 'cancelled') }
+  await push('ยกเลิกรายการ')
+  expect(changes[1]).toEqual(changes[0])
+  expect([isOpen(), text().includes('ยกเลิกแล้ว: สมมติ หนึ่ง')]).toEqual([false, true])
+  expect(text()).toContain('เครื่องขายยังนับรายการนี้จนกว่าจะดึงข้อมูลครั้งถัดไป')
+})
+
+test.each<[string, PharmacistPost['state'], boolean]>([['is there', 'now', false], ['was cancelled by somebody since', 'replaced', true]])('SYS-04/S29 a change without an answer that %s', async (_, state, isStillOpen) => {
+  posts = [post(1, 'now', one.name)]
+  replies = ['no answer']
+  await open()
+  await openRow('แก้')
+  await choose(field('วันสิ้นสุด'), '2027-01-31')
+  await choose(field('เหตุผลที่แก้'), 'สมมติ')
+  does = () => { replace('สมมติ', { endsOn: '2027-01-31' }, state) }
+  await push('บันทึกที่แก้')
+  expect([isOpen(), text().includes('แก้แล้ว: สมมติ หนึ่ง')]).toEqual([isStillOpen, !isStillOpen])
+})
+
+test('SYS-04/S29 what somebody else changed first is told, and what they did does not count as from here', async () => {
+  posts = [post(1, 'now', one.name)]
+  replies = ['no answer', { status: 409, body: { code: 'changed', message: 'รายการนี้ถูกแก้' } }]
+  does = () => { replace('ของคนอื่น สมมติ', { endsOn: '2027-01-31' }) }
+  await open()
+  await openRow('แก้')
+  await choose(field('วันสิ้นสุด'), '2027-01-31')
+  await choose(field('เหตุผลที่แก้'), 'สมมติ')
+  await push('บันทึกที่แก้')
+  expect(text()).toContain('ไม่ทราบว่าบันทึกแล้วหรือยัง')
+  await push('บันทึกที่แก้')
+  expect(text()).toContain('ครั้งนี้จึงยังไม่ได้บันทึก')
+  expect(text()).toContain('ปิดกล่องนี้แล้วดูรายการล่าสุดก่อน')
+  expect(isOpen()).toBe(true)
+})
+
+const ended = { status: 409, body: { code: 'ended', message: 'เคยบันทึกไว้แล้ว' } }
+test.each<[string, boolean, string]>([['cancelled', false, 'ยกเลิก'], ['cancelled', true, 'ยกเลิก'], ['changed', false, 'แก้']])('SYS-04/S29 a new one that somebody %s after a lost answer comes back only when asked for (opened again: %s)', async (_, isAgain, how) => {
+  pharmacists = [one]
+  replies = ['no answer', ended, 'no answer', ended]
+  await open()
+  await push(save)
+  list = 'no answer'
+  await push(save)
+  if (isAgain) { await push('ไม่บันทึก'); await push(save) }
+  list = undefined
+  posts = [post(1, 'now', one.name, { startsOn: '2026-12-29' })]
+  replace('สมมติ ก', { startsOn: '2026-12-29', ...(how === 'แก้' && { endsOn: '2026-12-30' }) }, how === 'แก้' ? 'now' : 'cancelled')
+  await push(save)
+  expect(text()).toContain(`ถูก${how}ไปแล้ว ครั้งนี้จึงยังไม่ได้บันทึก`)
+  expect(text()).toContain(`สมมติ เจ้าของ ${how}เมื่อ 29 ธ.ค. 2569 03:00 เหตุผล: สมมติ ก`)
+  await push(save)
+  posts = [{ ...post(4, 'cancelled', one.name, { startsOn: '2026-12-29' }), replacesId: 3, reason: 'สมมติ ข' }, post(3, 'replaced', one.name, { startsOn: '2026-12-29' }), ...posts]
+  await push(save)
+  expect(text()).toContain('เหตุผล: สมมติ ข')
+  await push(save)
+  expect([queries, isOpen()]).toEqual([['', '', 'seen=2', 'seen=2', 'seen=4'], false])
+})
+
+test('SYS-04/S29 another one after a lost answer waits until it is told that the first was cancelled', async () => {
+  replies = ['no answer']
+  await open()
+  await push(save)
+  await choose(field('เภสัชกร'), '1')
+  await push(save)
+  posts = [post(1, 'now', one.name, { startsOn: '2026-12-29' })]
+  replace('สมมติ', { startsOn: '2026-12-29' }, 'cancelled')
+  await choose(field('เภสัชกร'), '2')
+  await push(save)
+  expect(text()).toContain('ถูกยกเลิกไปแล้ว ครั้งนี้จึงยังไม่ได้บันทึก')
+  expect(sent).toHaveLength(1)
+  await push(save)
+  expect([sent.map(({ staffId }) => staffId), queries]).toEqual([[1, 2], ['', '']])
+})
+
+test('SYS-04/S29 a new one without an answer is not taken for the same one that was cancelled', async () => {
+  pharmacists = [one]
+  posts = [{ ...post(2, 'cancelled', one.name, { startsOn: '2026-12-29' }), replacesId: 1, reason: 'สมมติ' }, post(1, 'replaced', one.name, { startsOn: '2026-12-29' })]
+  replies = ['no answer']
+  await open()
+  await push(save)
+  await push(save)
+  expect(isOpen()).toBe(true)
+  expect(text()).toContain('ไม่ทราบว่าบันทึกแล้วหรือยัง')
 })

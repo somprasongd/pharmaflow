@@ -287,7 +287,7 @@ paths:
       summary: Who is or was the pharmacist in charge of this shop, or stood in for one
       responses:
         "200":
-          description: Also those that are over. The latest startsOn first
+          description: Everything that was ever saved, also what does not count any more. The latest startsOn first
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PharmacistPosts" }
@@ -298,6 +298,8 @@ paths:
       operationId: addPharmacistPost
       x-permission: record-duty-pharmacists
       summary: Save who is in charge or stands in
+      parameters:
+        - { name: seen, in: query, schema: { type: integer, format: int64 }, description: "Only after 409 ended, when somebody wants the same one again: the id of what last took the place of one like it, or cancelled it" }
       requestBody:
         required: true
         content:
@@ -305,7 +307,43 @@ paths:
             schema: { $ref: "#/components/schemas/PharmacistPostInput" }
       responses:
         "204":
-          description: "Saved, or there is one like it already. 422 names each field that is wrong, as they are called in the request"
+          description: "Saved, or there is one like it already. 422 names each field that is wrong, as they are called in the request. 409 ended: one like it was changed or cancelled after seen, so this may be an old one that is sent again"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/pharmacist-posts/{id}/change:
+    post:
+      tags: [org]
+      operationId: changePharmacistPost
+      x-permission: record-duty-pharmacists
+      summary: Save another one in its place. The one from before stays in the list and does not count
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PharmacistPostChange" }
+      responses:
+        "204":
+          description: "Saved, or nothing to save. 422 as when one is added, with details. before the name of a field of details. 409 changed: it does not count any more"
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/pharmacist-posts/{id}/cancel:
+    post:
+      tags: [org]
+      operationId: cancelPharmacistPost
+      x-permission: record-duty-pharmacists
+      summary: It does not count any more, and nothing takes its place
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PharmacistPostCancel" }
+      responses:
+        "204":
+          description: "Cancelled. 409 changed: it did not count any more"
         default:
           $ref: "#/components/responses/Problem"
   /api/unconfirmed:
@@ -3412,6 +3450,17 @@ components:
         endsOn: { type: [string, "null"], description: "The last day. A substitute has one, and stays 60 days at most with the first one. Null: no end is known" }
         notifiedOn: { type: [string, "null"], description: "When the authority was told, today at the latest. For a substitute before startsOn. Null: not known" }
         noticeRef: { type: [string, "null"], description: "The number of that notice, at most 100 letters" }
+    PharmacistPostChange:
+      type: object
+      required: [reason, details]
+      properties:
+        reason: { type: string, description: At most 200 letters }
+        details: { $ref: "#/components/schemas/PharmacistPostInput" }
+    PharmacistPostCancel:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, description: At most 200 letters }
     PharmacistPosts:
       type: object
       required: [posts, pharmacists]
@@ -3425,16 +3474,19 @@ components:
           items: { $ref: "#/components/schemas/PersonToUnlock" }
     PharmacistPost:
       type: object
-      required: [id, state, post, staff, replacesStaff, savedAt, savedBy]
+      required: [id, state, post, staff, replacesStaff, replacesId, reason, savedAt, savedBy]
       properties:
         id: { type: integer, format: int64 }
         state:
           type: string
-          enum: [now, later, over]
-          x-enum-varnames: [PostNow, PostLater, PostOver]
+          enum: [now, later, over, replaced, cancelled]
+          x-enum-varnames: [PostNow, PostLater, PostOver, PostReplaced, PostCancelled]
+          description: "replaced: another one has it as replacesId. cancelled: this one only says that replacesId was cancelled, by whom and why. Only the first three can be changed or cancelled"
         post: { $ref: "#/components/schemas/PharmacistPostInput" }
         staff: { type: string, description: The name of staffId }
         replacesStaff: { type: [string, "null"], description: The name of replacesStaffId }
+        replacesId: { type: [integer, "null"], format: int64, description: The one that this took the place of }
+        reason: { type: [string, "null"], description: "Why it did. Null: it is the first one" }
         savedAt: { type: string, format: date-time, description: Nothing that was sold before this can go by it }
         savedBy: { type: string }
     UnconfirmedTopic:
