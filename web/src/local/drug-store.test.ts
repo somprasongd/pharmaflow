@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, expect, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import { until } from '@/ui/testing'
-import { drugSet, interactions } from './drug-sample'
+import { drugSet, interactions, patientTopics } from './drug-sample'
 import { saleStore } from './sale-store'
 import { openStore, versions } from './store'
 
@@ -117,5 +117,17 @@ test('OFF-01/S348 what an older page kept without the interactions is used, and 
     expect([asked.version === 'v1', before && 'data' in before && [before.data, before.version === 'v1']], name).toEqual([false, [older, false]])
     expect(await store.drugs.take({ ...drugSet(), data: comes }, asked), name).toEqual(saved)
     expect([(await asking(store.sale)).version, await store.drugs.read(here)], name).toEqual(['v1', { ...drugSet(), data: { ...older, interactions: kept } }])
+  }
+})
+test('OFF-01/S355 what an older page kept without one part or without several is used, and asked for whole once', async () => {
+  const { interactions: _, patientTopics: __, ...oldest } = drugSet().data!
+  for (const [name, older] of [['one', { ...oldest, interactions }], ['two', oldest]] as const) {
+    const store = await filled()
+    await store.db.table('drugs').toCollection().modify((row: { data: object }) => { row.data = older })
+    const [asked, before] = [await asking(store.sale), await store.drugs.read(here)]
+    expect([asked.version === 'v1', before && 'data' in before && before.data], name).toEqual([false, older])
+    const whole = drugSet({ data: { ...drugSet().data!, interactions, patientTopics } })
+    expect(await store.drugs.take(whole, asked), name).toEqual(saved)
+    expect([(await asking(store.sale)).version, await store.drugs.read(here)], name).toEqual(['v1', whole])
   }
 })

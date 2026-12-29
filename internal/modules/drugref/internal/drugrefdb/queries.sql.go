@@ -127,56 +127,6 @@ func (q *Queries) IsDrug(ctx context.Context, arg IsDrugParams) (bool, error) {
 	return column_1, err
 }
 
-const listAllergyWarnings = `-- name: ListAllergyWarnings :many
-select w.topic, c.code, w.drug_group_th, w.severity, w.message_th, w.advice_th, m.main_id, array_agg(distinct a.area order by a.area)::text[] as areas, bool_or(i.named_in_source)::boolean as named_in_source
-from drugref.warning w join drugref.content c on c.current_revision_id = w.revision_id and c.withdrawn_at is null
-  join drugref.warning_ingredient i on i.revision_id = w.revision_id join drugref.ingredient_main m on m.id = i.ingredient_id cross join unnest(i.areas) a (area)
-where w.topic_kind = 'allergy' group by w.revision_id, c.code, m.main_id order by c.code collate "C", m.main_id
-`
-
-type ListAllergyWarningsRow struct {
-	Topic         string
-	Code          string
-	DrugGroupTh   string
-	Severity      string
-	MessageTh     string
-	AdviceTh      string
-	MainID        int64
-	Areas         []string
-	NamedInSource bool
-}
-
-// One row for each ingredient, by its main one.
-func (q *Queries) ListAllergyWarnings(ctx context.Context) ([]ListAllergyWarningsRow, error) {
-	rows, err := q.db.Query(ctx, listAllergyWarnings)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListAllergyWarningsRow
-	for rows.Next() {
-		var i ListAllergyWarningsRow
-		if err := rows.Scan(
-			&i.Topic,
-			&i.Code,
-			&i.DrugGroupTh,
-			&i.Severity,
-			&i.MessageTh,
-			&i.AdviceTh,
-			&i.MainID,
-			&i.Areas,
-			&i.NamedInSource,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listAreas = `-- name: ListAreas :many
 select f.code, f.route, f.area from drugref.dosage_form f
 `
@@ -293,6 +243,8 @@ func (q *Queries) ListIngredientsForDevice(ctx context.Context) ([]ListIngredien
 
 const listInteractionGaps = `-- name: ListInteractionGaps :many
 select g.said_th, array_agg(distinct m.main_id order by m.main_id)::bigint[] as main_ids from drugref.interaction_gap g join drugref.ingredient_main m on m.id = g.ingredient_id
+where g.said_th not in (select i.drugs_a_th || ' กับ ' || i.drugs_b_th || ': ' || i.effect_th from drugref.interaction i join drugref.content_revision r on r.id = i.revision_id
+  join drugref.content c on c.id = r.content_id group by 1 having bool_and(c.withdrawn_at is not null))
 group by g.said_th order by g.said_th collate "C"
 `
 
@@ -301,6 +253,7 @@ type ListInteractionGapsRow struct {
 	MainIds []int64
 }
 
+// Nothing links a sentence to the interaction that it was made from but its words (00010). So one goes when those are of withdrawn ones only, and any other stays.
 func (q *Queries) ListInteractionGaps(ctx context.Context) ([]ListInteractionGapsRow, error) {
 	rows, err := q.db.Query(ctx, listInteractionGaps)
 	if err != nil {
@@ -460,8 +413,8 @@ func (q *Queries) ListItemUnits(ctx context.Context, ids []int64) ([]ListItemUni
 
 const listTopicsForDevice = `-- name: ListTopicsForDevice :many
 select t.code, t.name_th, t.kind, array(select distinct m.main_id from drugref.warning_gap g join drugref.ingredient_main m on m.id = g.ingredient_id
-  where g.topic = t.code and t.kind = 'allergy' order by 1)::bigint[] as gaps
-from drugref.warning_topic t where t.kind in ('allergy', 'disease', 'gene') order by t.kind, t.code collate "C"
+  where g.topic = t.code order by 1)::bigint[] as gaps
+from drugref.warning_topic t where t.kind <> 'general' order by t.kind, t.code collate "C"
 `
 
 type ListTopicsForDeviceRow struct {
@@ -471,7 +424,7 @@ type ListTopicsForDeviceRow struct {
 	Gaps   []int64
 }
 
-// What somebody is allergic to, has, or was found to have in a test of genes. gaps: only of an allergy.
+// What depends on who takes the drug, and not what is said to everybody.
 func (q *Queries) ListTopicsForDevice(ctx context.Context) ([]ListTopicsForDeviceRow, error) {
 	rows, err := q.db.Query(ctx, listTopicsForDevice)
 	if err != nil {
@@ -486,6 +439,64 @@ func (q *Queries) ListTopicsForDevice(ctx context.Context) ([]ListTopicsForDevic
 			&i.NameTh,
 			&i.Kind,
 			&i.Gaps,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWarningsForDevice = `-- name: ListWarningsForDevice :many
+select w.topic, c.code, w.drug_group_th, w.severity, w.message_th, w.advice_th, w.min_age_months, w.max_age_months, w.trimesters, w.fertile, m.main_id, array_agg(distinct a.area order by a.area)::text[] as areas, bool_or(i.named_in_source)::boolean as named_in_source
+from drugref.warning w join drugref.content c on c.current_revision_id = w.revision_id and c.withdrawn_at is null
+  join drugref.warning_ingredient i on i.revision_id = w.revision_id join drugref.ingredient_main m on m.id = i.ingredient_id cross join unnest(i.areas) a (area)
+where w.topic_kind <> 'general' group by w.revision_id, c.code, m.main_id order by c.code collate "C", m.main_id
+`
+
+type ListWarningsForDeviceRow struct {
+	Topic         string
+	Code          string
+	DrugGroupTh   string
+	Severity      string
+	MessageTh     string
+	AdviceTh      string
+	MinAgeMonths  *int32
+	MaxAgeMonths  *int32
+	Trimesters    []int32
+	Fertile       bool
+	MainID        int64
+	Areas         []string
+	NamedInSource bool
+}
+
+// One row for each ingredient, by its main one.
+func (q *Queries) ListWarningsForDevice(ctx context.Context) ([]ListWarningsForDeviceRow, error) {
+	rows, err := q.db.Query(ctx, listWarningsForDevice)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWarningsForDeviceRow
+	for rows.Next() {
+		var i ListWarningsForDeviceRow
+		if err := rows.Scan(
+			&i.Topic,
+			&i.Code,
+			&i.DrugGroupTh,
+			&i.Severity,
+			&i.MessageTh,
+			&i.AdviceTh,
+			&i.MinAgeMonths,
+			&i.MaxAgeMonths,
+			&i.Trimesters,
+			&i.Fertile,
+			&i.MainID,
+			&i.Areas,
+			&i.NamedInSource,
 		); err != nil {
 			return nil, err
 		}

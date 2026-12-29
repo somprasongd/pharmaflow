@@ -87,17 +87,17 @@ select i.id, coalesce(i.merged_into_id, i.id)::bigint as main_id, i.name_en, i.n
 from drugref.ingredient i order by i.merged_into_id is not null, i.id;
 
 -- name: ListTopicsForDevice :many
--- What somebody is allergic to, has, or was found to have in a test of genes. gaps: only of an allergy.
+-- What depends on who takes the drug, and not what is said to everybody.
 select t.code, t.name_th, t.kind, array(select distinct m.main_id from drugref.warning_gap g join drugref.ingredient_main m on m.id = g.ingredient_id
-  where g.topic = t.code and t.kind = 'allergy' order by 1)::bigint[] as gaps
-from drugref.warning_topic t where t.kind in ('allergy', 'disease', 'gene') order by t.kind, t.code collate "C";
+  where g.topic = t.code order by 1)::bigint[] as gaps
+from drugref.warning_topic t where t.kind <> 'general' order by t.kind, t.code collate "C";
 
--- name: ListAllergyWarnings :many
+-- name: ListWarningsForDevice :many
 -- One row for each ingredient, by its main one.
-select w.topic, c.code, w.drug_group_th, w.severity, w.message_th, w.advice_th, m.main_id, array_agg(distinct a.area order by a.area)::text[] as areas, bool_or(i.named_in_source)::boolean as named_in_source
+select w.topic, c.code, w.drug_group_th, w.severity, w.message_th, w.advice_th, w.min_age_months, w.max_age_months, w.trimesters, w.fertile, m.main_id, array_agg(distinct a.area order by a.area)::text[] as areas, bool_or(i.named_in_source)::boolean as named_in_source
 from drugref.warning w join drugref.content c on c.current_revision_id = w.revision_id and c.withdrawn_at is null
   join drugref.warning_ingredient i on i.revision_id = w.revision_id join drugref.ingredient_main m on m.id = i.ingredient_id cross join unnest(i.areas) a (area)
-where w.topic_kind = 'allergy' group by w.revision_id, c.code, m.main_id order by c.code collate "C", m.main_id;
+where w.topic_kind <> 'general' group by w.revision_id, c.code, m.main_id order by c.code collate "C", m.main_id;
 
 -- name: ListInteractions :many
 -- One row for the pairs of a rule that say all the same, by their main ones: main_a and main_b belong together, one by one. Two that were merged into one are no pair.
@@ -109,7 +109,10 @@ where a.main_id <> b.main_id group by i.revision_id, c.code, p.areas_a, p.areas_
 order by c.code collate "C", min(array[p.ingredient_a_id, p.ingredient_b_id]);
 
 -- name: ListInteractionGaps :many
+-- Nothing links a sentence to the interaction that it was made from but its words (00010). So one goes when those are of withdrawn ones only, and any other stays.
 select g.said_th, array_agg(distinct m.main_id order by m.main_id)::bigint[] as main_ids from drugref.interaction_gap g join drugref.ingredient_main m on m.id = g.ingredient_id
+where g.said_th not in (select i.drugs_a_th || ' กับ ' || i.drugs_b_th || ': ' || i.effect_th from drugref.interaction i join drugref.content_revision r on r.id = i.revision_id
+  join drugref.content c on c.id = r.content_id group by 1 having bool_and(c.withdrawn_at is not null))
 group by g.said_th order by g.said_th collate "C";
 
 -- name: ListAreas :many

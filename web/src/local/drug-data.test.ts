@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { checkSale, type SaleBill, type SaleFacts } from '@pharmaflow/rules'
 import { expect, test } from 'vitest'
-import type { DrugData, InteractionsInSet } from '@/api/api.gen.schemas'
+import type { DrugData, InteractionsInSet, PatientTopic } from '@/api/api.gen.schemas'
 import { codesOf, lookIn, readDrugs, searchIn } from './drug-data'
-import { drugSet, interactions, made } from './drug-sample'
+import { drugSet, interactions, made, patientTopics } from './drug-sample'
 import { onDay } from './sale-data'
 
 const data = drugSet().data!
@@ -123,6 +123,13 @@ test('OFF-01/S345 a document was read about one that is in a pair or in a gap, w
     .toEqual([[1, true, one], [91, true, one], [2, true], [3, true, one, other], [4, true], [5, false], [77, false]])
 })
 
+test('OFF-01/S345 a pair with the document of another drug still warns, and is no document about the two', () => {
+  const [rule] = interactions.rules
+  const borrowed = { ...rule!, code: 'INT-90003', cases: [{ ...rule!.cases[0]!, pairs: [[4, 5]], isNamedInSource: false }] }
+  const its = lookIn({ ...data, ingredients: [...data.ingredients, made(5)], interactions: { ...interactions, rules: [...interactions.rules, borrowed] } }).interactions!
+  expect([its.between(4, 5).map((each) => each.code), its.gapsOf(5), its.gapsOf(4)]).toEqual([['INT-90003'], { hasSources: false, notCovered: [] }, { hasSources: true, notCovered: [] }])
+})
+
 /** What the rules say of interactions in a bill with these two products. */
 function said(its: Parameters<typeof lookIn>[0], ...ids: number[]) {
   const bill = { id: 'b', rulesVersion: 1, sellerId: 1, receiver: null, buyer: null, isForAnother: null, isMember: false, discount: null, answers: null, lines: ids.map((id) => ({
@@ -145,3 +152,60 @@ test('OFF-01/S349 OFF-01/S347 a bill with two drugs that do not go together says
   // Empty is something else: nothing was read about any of them.
   expect([lookIn(data).interactions!.gapsOf(1), said(data, 1, 7).join().includes('interaction_no_data')]).toEqual([{ hasSources: false, notCovered: [] }, false])
 })
+
+const asked = lookIn({ ...data, patientTopics })
+test('OFF-01/S353 every warning about a patient comes with its ages, its trimesters and who may become pregnant, and none is left out', () => {
+  const read = readDrugs(JSON.parse(JSON.stringify({ ...drugs, data: { ...data, patientTopics } })))
+  expect([read.where, read.its?.data?.patientTopics]).toEqual([null, patientTopics])
+  expect(asked.ofPatientTopic('madeup_state', 1)).toEqual({ checked: 'all', isConfirmed: true, warnings: patientTopics[0]!.warnings.map((warning) => ({ warning, ingredientId: 1 })), gaps: [] })
+  expect(asked.ofPatientTopic('madeup_age', 1).warnings.map(({ warning: w }) => [w.minAgeMonths, w.maxAgeMonths])).toEqual([[null, 24], [24, 144]])
+  expect(asked.patientTopics).toEqual([{ code: 'madeup_state', nameTh: 'ภาวะสมมติ', kind: 'state' }, { code: 'madeup_age', nameTh: 'อายุสมมติ', kind: 'age' }])
+})
+test.each<[string, string, number, string, number, string[]]>([
+  ['for another form', 'madeup_state', 2, 'part', 0, ['1 other_area']],
+  ['nothing in it', 'madeup_state', 3, 'all', 0, []],
+  ['nobody knows what is in it', 'madeup_state', 4, 'none', 0, ['null unknown']],
+  ['nobody knows where it works, and two more in it', 'madeup_state', 6, 'part', 2, ['1 area_unknown', '2 no_sources', '3 not_covered']],
+  ['no document was read about it', 'madeup_age', 7, 'none', 0, ['2 no_sources']],
+  ['it was looked for, and there is nothing', 'madeup_state', 8, 'all', 0, []],
+  ['a product that is not here', 'madeup_state', 99, 'none', 0, ['null not_here']],
+  ['a topic that is not here', 'sham', 1, 'none', 0, ['null no_topic']],
+  ['one of allergies', 'madeup_topic', 1, 'none', 0, ['null no_topic']],
+])('OFF-01/S353 OFF-01/S354 a patient and a product: %s', (_, code, id, checked, warned, gaps) => {
+  const its = asked.ofPatientTopic(code, id)
+  expect([its.checked, its.warnings.length, its.gaps.map((g) => `${g.ingredientId} ${g.why}`)]).toEqual([checked, warned, gaps])
+})
+test('OFF-01/S359 a warning for another form is told of beside one that counts, and an allergy needs one that counts', () => {
+  const [topic] = patientTopics
+  const [late, always] = topic!.warnings
+  const local = { ...late!, warnsAgainst: [{ ingredientId: 1, areas: ['eye'], isNamedInSource: true }] }
+  const its = lookIn({ ...data, patientTopics: [{ ...topic!, warnings: [local, always!] }], allergyTopics: [{ ...data.allergyTopics[0]!, warnings: [local, always!] }] })
+  const short = ({ checked, warnings, gaps }: ReturnType<typeof its.ofTopic>) => [checked, warnings.map((w) => w.warning.code), gaps.map((g) => `${g.ingredientId} ${g.why}`)]
+  // 1 works in the whole body, and 2 in the eye. What nobody knows of 6 counts all.
+  expect([1, 2].map((id) => short(its.ofPatientTopic('madeup_state', id)))).toEqual([['part', ['WRN-90012'], ['1 other_area']], ['part', ['WRN-90011'], ['1 other_area']]])
+  expect(short(its.ofPatientTopic('madeup_state', 6))).toEqual(['part', ['WRN-90011', 'WRN-90012'], ['1 area_unknown', '2 no_sources', '3 not_covered']])
+  expect([1, 2].map((id) => short(its.ofTopic('madeup_topic', id)))).toEqual([['all', ['WRN-90012'], []], ['all', ['WRN-90011'], []]])
+})
+test('OFF-01/S355 without the data about patients that is what it says, and the rest is checked as before', () => {
+  const { patientTopics: _, ...older } = { ...data, interactions }
+  const sent = readDrugs({ ...drugs, data: older })
+  expect([sent.where, sent.its?.data?.patientTopics]).toEqual([null, null])
+  for (const without of [older, sent.its!.data!]) {
+    const its = lookIn(without)
+    expect([its.patientTopics, its.ofPatientTopic('madeup_state', 1)]).toEqual([null, nothing('no_data', true)])
+    expect([its.ofTopic('madeup_topic', 1).warnings.length, its.interactions!.between(1, 2).length]).toEqual([1, 2])
+  }
+  // Empty is something else.
+  expect([here.patientTopics, here.ofPatientTopic('madeup_state', 1).gaps[0]!.why]).toEqual([[], 'no_topic'])
+})
+const wrongTopic = (more: Partial<PatientTopic>, warning?: object): PatientTopic[] => [{ ...patientTopics[0]!, ...more, ...(warning && { warnings: [{ ...patientTopics[0]!.warnings[0]!, ...warning }] }) }]
+test.each<[string, string, PatientTopic[]]>([
+  ['two topics with one code', '.1.code', [patientTopics[0]!, patientTopics[0]!]],
+  ['a kind that is not known', '.0.kind', wrongTopic({ kind: 'general' as never })],
+  ['a gap of one that is not here', '.0.notCoveredIngredientIds', wrongTopic({ notCoveredIngredientIds: [77] })],
+  ['a warning against one that is not here', '.0.warnings.0.warnsAgainst.0.ingredientId', wrongTopic({}, { warnsAgainst: [{ ingredientId: 77, areas: ['eye'], isNamedInSource: true }] })],
+  ['no word of the age', '.0.warnings.0.maxAgeMonths', wrongTopic({}, { maxAgeMonths: undefined })],
+  ['an age that ends before it begins', '.0.warnings.0.maxAgeMonths', wrongTopic({}, { minAgeMonths: 24, maxAgeMonths: 24 })],
+  ['no trimester at all', '.0.warnings.0.trimesters', wrongTopic({}, { trimesters: [] })],
+  ['a fourth trimester', '.0.warnings.0.trimesters', wrongTopic({}, { trimesters: [3, 4] })],
+])('OFF-01/S356 nothing is taken with %s', (_, where, topics) => { expect(wrongIn({ patientTopics: topics })).toBe(`.data.patientTopics${where}`) })

@@ -240,6 +240,105 @@ func TestDrugSetInteractions(t *testing.T) {
 	}
 }
 
+// Made up too, beside drugs. INT-90002, which was withdrawn, has the words of two sentences: one that INT-90003 has too, and one that nothing else says. INT-90004
+// says the same of A with C and of C with B, which was merged into A, and of A and B with D. Of A and B with E it says it for other forms.
+const moreInteractions = `update drugref.interaction set drugs_b_th = 'z', effect_th = 'INT-90003new' where effect_th = 'INT-90002new';
+	insert into drugref.content (code, kind) values ('INT-90004', 'interaction'), ('INT-90005', 'interaction');
+	insert into drugref.content_revision (content_id, kind, release_id, source) select id, 'interaction', 1, 'new' from drugref.content where code in ('INT-90004', 'INT-90005');
+	insert into drugref.interaction (revision_id, drugs_a_th, drugs_b_th, severity, effect_th, management_th) select r.id, 'x', case c.code when 'INT-90005' then 'y' else 'w' end, 'avoid', 'INT-90003new', 'วิธีสมมติ' from drugref.content_revision r join drugref.content c on c.id = r.content_id where c.code in ('INT-90004', 'INT-90005');
+	update drugref.content c set current_revision_id = r.id, withdrawn_at = case c.code when 'INT-90005' then now() end, withdrawn_reason = case c.code when 'INT-90005' then 'x' end from drugref.content_revision r where r.content_id = c.id and c.code in ('INT-90004', 'INT-90005');
+	insert into drugref.interaction_pair (revision_id, ingredient_a_id, ingredient_b_id, areas_a, areas_b, applies_th, named_in_source) select i.revision_id, a.id, b.id, v.areas_a::text[], v.areas_b::text[], v.applies, true
+		from (values (1, 3, '{systemic}', '{local,eye}', null), (3, 2, '{eye,local}', '{systemic}', null), (1, 4, '{systemic}', '{systemic}', null), (2, 4, '{systemic}', '{systemic}', null), (1, 5, '{systemic}', '{systemic}', 'ชนิดกินสมมติ'), (2, 5, '{systemic}', '{systemic}', 'ชนิดทาสมมติ')) v (a, b, areas_a, areas_b, applies)
+		join drugref.interaction i on i.drugs_b_th = 'w' join drugref.ingredient a on a.code = 'ING-9000' || v.a join drugref.ingredient b on b.code = 'ING-9000' || v.b;
+	delete from drugref.interaction_gap; insert into drugref.interaction_gap (ingredient_id, said_th) select id, said from drugref.ingredient, unnest('{x กับ z: INT-90003new,x กับ y: INT-90003new,x กับ y: INT-90003old,ห้ามใช้กับยากลุ่มสมมติ}'::text[]) said where code = 'ING-90003'`
+
+func TestDrugSetInteractionsThatWereWithdrawnOrMerged(t *testing.T) {
+	s := withDrugs(t)
+	if err := dbtest.Exec(t, s.pool, interactions+";"+moreInteractions); err != nil {
+		t.Fatal(err)
+	}
+	its, said := s.drugSet(t, till, nil).Data.Interactions, ""
+	for _, g := range its.Gaps {
+		said += g.SaidTh + "; "
+	}
+	equal(t, "OFF-01/S357 what only a withdrawn one said is not here", said, "x กับ y: INT-90003new; x กับ y: INT-90003old; ห้ามใช้กับยากลุ่มสมมติ; ")
+	names := map[int64]string{}
+	for i, name := range []string{"A", "C", "B", "D", "E"} {
+		var id int64
+		if _, err := fmt.Sscan(s.rows(t, "select id::text from drugref.ingredient where code = 'ING-9000"+[]string{"1", "3", "2", "4", "5"}[i]+"'"), &id); err != nil {
+			t.Fatal(err)
+		}
+		names[id] = name
+	}
+	pairs := []string{}
+	for _, c := range its.Rules[len(its.Rules)-1].Cases {
+		for _, p := range c.Pairs {
+			pairs = append(pairs, fmt.Sprint(names[p[0]], c.AreasA, names[p[1]], c.AreasB, c.AppliesTh != nil))
+		}
+	}
+	slices.Sort(pairs)
+	equal(t, "OFF-01/S358 what is the same goes once", fmt.Sprint(pairs), "[A[systemic]C[local eye] false A[systemic]D[systemic] false A[systemic]E[systemic] true A[systemic]E[systemic] true]")
+}
+
+// Made up too. WRN-90011 is about a state, for A and for B, which was merged into A. 12 is about an age, for C. 13 is for everybody. 14 was withdrawn, and 15 has an older revision.
+const patients = `insert into drugref.content (code, kind) select 'WRN-9001' || n, 'warning' from generate_series(1, 5) n;
+	insert into drugref.content_revision (content_id, kind, release_id, source) select id, 'warning', 1, 'old' from drugref.content where code = 'WRN-90015';
+	insert into drugref.content_revision (content_id, kind, release_id, source) select id, 'warning', 1, 'new' from drugref.content where code like 'WRN-9001_';
+	insert into drugref.warning (revision_id, topic, topic_kind, drug_group_th, severity, message_th, advice_th, min_age_months, max_age_months, trimesters, fertile)
+		select r.id, v.topic, v.kind, 'กลุ่มสมมติ', 'stop', c.code || r.source, 'คำแนะนำสมมติ', v.min, v.max, v.trimesters::int[], v.fertile
+		from (values (1, 'demo_3', 'state', null, null, '{1,3}', true), (2, 'demo_4', 'age', 24, 144, null, false), (3, 'demo_5', 'general', null, null, null, false), (4, 'demo_3', 'state', null, null, null, false), (5, 'demo_1', 'disease', null, null, null, false)) v (n, topic, kind, min, max, trimesters, fertile)
+		join drugref.content c on c.code = 'WRN-9001' || v.n join drugref.content_revision r on r.content_id = c.id;
+	insert into drugref.warning_ingredient (revision_id, ingredient_id, areas, named_in_source) select w.revision_id, i.id, case i.code when 'ING-90002' then '{local}' else '{systemic}' end::text[], i.code <> 'ING-90002'
+		from drugref.warning w join drugref.ingredient i on i.code like 'ING-9000_' and (i.code = 'ING-90003') = (w.topic <> 'demo_3') where w.message_th like 'WRN-9001_%';
+	update drugref.content c set current_revision_id = r.id, withdrawn_at = case c.code when 'WRN-90014' then now() end, withdrawn_reason = case c.code when 'WRN-90014' then 'x' end from drugref.content_revision r where r.content_id = c.id and r.source = 'new' and c.code like 'WRN-9001_';
+	insert into drugref.warning_gap (ingredient_id, topic) select id, topic from drugref.ingredient, unnest('{demo_2,demo_4,demo_5}'::text[]) topic where code in ('ING-90001', 'ING-90002')`
+
+func TestDrugSetPatients(t *testing.T) {
+	s := withDrugs(t)
+	if err := dbtest.Exec(t, s.pool, patients); err != nil {
+		t.Fatal(err)
+	}
+	var a, c int64
+	if _, err := fmt.Sscan(s.rows(t, "select string_agg(id::text, ' ' order by code) from drugref.ingredient where code in ('ING-90001', 'ING-90003')"), &a, &c); err != nil {
+		t.Fatal(err)
+	}
+	out := s.drugSet(t, till, nil)
+	topic := func(code, name, kind string, gaps string, warnings string) string {
+		return fmt.Sprintf(`{"code":"%s","kind":"%s","nameTh":"%s","notCoveredIngredientIds":[%s],"warnings":[%s]}`, code, kind, name, gaps, warnings)
+	}
+	warning := func(code, more, against string) string {
+		return fmt.Sprintf(`{"adviceTh":"คำแนะนำสมมติ","code":"%s","drugsTh":"กลุ่มสมมติ","isChecked":false,%s,"warnsAgainst":[%s]}`, code, more, against)
+	}
+	ofC := fmt.Sprintf(`{"areas":["systemic"],"ingredientId":%d,"isNamedInSource":true}`, c)
+	equal(t, "OFF-01/S350 OFF-01/S351 each warning in use with all that it says, and what has none yet", plain(t, out.Data.PatientTopics), "["+
+		topic("demo_4", "อายุสมมติ", "age", fmt.Sprint(a), warning("WRN-90012", `"isForFertile":false,"maxAgeMonths":144,"messageTh":"WRN-90012new","minAgeMonths":24,"severity":"stop","trimesters":null`, ofC))+","+
+		topic("demo_1", "โรคสมมติ", "disease", "", warning("WRN-90015", `"isForFertile":false,"maxAgeMonths":null,"messageTh":"WRN-90015new","minAgeMonths":null,"severity":"stop","trimesters":null`, ofC))+","+
+		topic("demo_2", "ยีนสมมติ", "gene", fmt.Sprint(a), "")+","+
+		topic("demo_3", "ภาวะสมมติ", "state", "", warning("WRN-90011", `"isForFertile":true,"maxAgeMonths":null,"messageTh":"WRN-90011new","minAgeMonths":null,"severity":"stop","trimesters":[1,3]`,
+			fmt.Sprintf(`{"areas":["local","systemic"],"ingredientId":%d,"isNamedInSource":true}`, a)))+"]")
+
+	last := out.Version
+	for _, step := range []struct {
+		name, sql string
+		isOther   bool
+	}{
+		{"an age", "update drugref.warning set max_age_months = 72 where topic = 'demo_4'", true},
+		{"a trimester", "update drugref.warning set trimesters = '{3}' where message_th = 'WRN-90011new'", true},
+		{"the words", "update drugref.warning set advice_th = 'ใหม่' where message_th = 'WRN-90015new'", true},
+		{"one that has no warning yet", "delete from drugref.warning_gap where topic = 'demo_2'", true},
+		{"withdrawn", "update drugref.content set withdrawn_at = now(), withdrawn_reason = 'x' where code = 'WRN-90011'", true},
+		{"what is for everybody", "update drugref.warning set advice_th = 'ใหม่' where topic = 'demo_5'; delete from drugref.warning_gap where topic = 'demo_5'", false},
+	} {
+		if err := dbtest.Exec(t, s.pool, step.sql); err != nil {
+			t.Fatal(step.name, err)
+		}
+		if out = s.drugSet(t, till, &last); (out.Version != last) != step.isOther || (out.Data != nil) != step.isOther {
+			t.Errorf("OFF-01/S352 %s: another version %t, with data %t", step.name, out.Version != last, out.Data != nil)
+		}
+		last = out.Version
+	}
+}
+
 func TestDrugSetWaitsForItsTurn(t *testing.T) {
 	s := stocked(t)
 	end, err := s.sets.take(t.Context(), till.Device)
