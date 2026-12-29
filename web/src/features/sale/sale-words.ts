@@ -34,7 +34,7 @@ export const nameInSale = (its: Pick<SaleProduct, 'tradeName' | 'strengthText' |
   its.strengthText === null && its.product && !mayHaveIngredient(its.product) ? its.tradeName : productName(its)
 
 const near: Record<Near, string> = { name: 'ชื่อต่างไปหนึ่งตัวอักษร', strength_differs: 'ความแรงไม่เท่ากัน', strength_unclear: 'ไม่ทราบว่าความแรงเท่ากันหรือไม่', other_layout: 'แปลงจากแป้นอีกภาษา' }
-export const nearWords = ({ nearBecause }: Hit) => `ไม่ใช่ผลตรง: ${nearBecause.map((each) => near[each]).join(' · ')}`
+export const nearWords = ({ nearBecause }: Pick<Hit, 'nearBecause'>) => `ไม่ใช่ผลตรง: ${nearBecause.map((each) => near[each]).join(' · ')}`
 
 export const refusals: Record<Refusal, string> = {
   not_the_seller: 'บิลนี้เป็นของคนอื่น',

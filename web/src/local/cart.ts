@@ -121,6 +121,8 @@ export function setNames(cart: Cart, around: Around, { receiver, buyer, isForAno
   const isRight = [receiver, buyer].every(isName) && isYesNo(isForAnother)
   return byTheSeller(cart, around, (now) => (isRight ? did({ ...now, receiver, buyer, isForAnother }) : refuse(now, 'answer_wrong')))
 }
+/** For somebody else. What is in the bill stays, and nothing went that the screen would have to say (areAnswersCleared). */
+export const askAnew = (cart: Cart, around: Around, isForAnother: boolean | null = null) => byTheSeller(cart, around, (now) => did({ ...now, ...notAsked, isForAnother }))
 export const isName = (x: unknown) => x === null || typeof x === 'string'
 export const isYesNo = (x: unknown) => x === null || typeof x === 'boolean'
 
