@@ -128,7 +128,7 @@ export function lookIn({ products, ingredients, allergyTopics, knowsGroupMembers
 export function searchIn({ ingredients }: DrugData) {
   const [byId, found] = [new Map(ingredients.map((i) => [i.id, i])), catalogueOf(ingredients.map((i) => ({
     id: i.id, tradeName: i.nameEn, nameTh: i.nameTh, genericName: null, otherNames: i.otherNames, strengthText: null, dosageForm: null, cannotSellBecause: [], stock: null, timesSold: null, units: [],
-  })))]
+  })), { areOthersOwn: true })]
   /** nearBecause: empty when it is what was typed. Otherwise the screen has to say so, as it may be another drug. */
   return (typed: string, most?: number): { hits: { ingredient: IngredientInSet; nearBecause: Near[] }[]; isMore: boolean; searched: string; isTooLong: boolean } => {
     const { hits, ...rest } = found.search(typed, most)
