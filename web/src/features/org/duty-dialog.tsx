@@ -48,6 +48,7 @@ export function DutyDialog({ type, was, isCancel = false, known, unsureRef, onRe
     const only = (ids: number[]) => (ids.length === 1 ? `${ids[0]}` : '')
     return { staffId: stands ? '' : only(known.pharmacists.map(({ id }) => id)), replacesStaffId: stands ? only([...inCharge]) : '', startsOn: stands ? '' : thaiDay(Date.now()), endsOn: '', notifiedOn: '', noticeRef: '', reason: '' }
   })
+  const [today] = useState(() => thaiDay(Date.now()))
   const [failure, setFailure] = useState<Failure>()
   const isGone = useGone()
   /** Whether nobody knows the result of a change from here: the next answer may be that it was changed already. */
@@ -66,7 +67,6 @@ export function DutyDialog({ type, was, isCancel = false, known, unsureRef, onRe
   // Who left stays in their own post, so that it can get an end.
   const staff = was ? new Map([[was.post.staffId, was.staff], ...people]) : people
   const confirm = isCancel ? 'ยกเลิกรายการ' : was ? 'บันทึกที่แก้' : `บันทึก${stands ? 'ผู้แทน' : 'ผู้มีหน้าที่'}`
-  const today = thaiDay(Date.now())
   const stillHolds = !isCancel && people.has(Number(typed.staffId)) && typed.startsOn <= today && (!typed.endsOn || typed.endsOn >= today)
   const working = workingIn(known)
   const leavesNobody = working.length > 0 && working.every(({ id }) => id === was?.id) && !stillHolds
