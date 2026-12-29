@@ -19,6 +19,7 @@ import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDate } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
+import { DutyBar, DutyDialog, type Duty } from './duty-bar'
 import { NotInBill, PayDialog, SoldDialog } from './pay-dialog'
 import { LastReceipt } from './receipt-dialog'
 import { SalePage, type SalePageProps } from './sale-page'
@@ -30,8 +31,6 @@ import type { SaleInput } from './use-sale'
 
 type Staff = SaleInput['shop']['staff']
 const nobody: Staff = []
-/** Nothing on this device knows the rest yet (issue 56), so it says so, and the gates stop the bill. */
-const shopWith = (staff: Staff): SaleInput['shop'] => ({ isShiftOpen: null, staff, onDuty: null, posts: null })
 const nothing: Held = { set: null, store: null, pull: null, isLasting: null }
 
 /** Long enough for the server of the shop to send all of it. Whoever is asked for the day every time says yes without looking. */
@@ -112,6 +111,8 @@ type TillPageProps = Pick<SalePageProps, 'person' | 'staffName' | 'bills' | 'che
   day?: Day
   /** Of whom this device knows what they may do, by today. Nothing is known of anybody else. */
   staff?: Staff
+  /** Who is on duty here, and who may go. Missing: nothing is known of that, and the gates stop the bill. */
+  duty?: Duty
   /** Whoever is here may change the settings of the shop. */
   mayManageShop?: boolean
   /** What whoever is here may do with the shift besides counting: put cash in and take it out, and see how much there should be. */
@@ -156,7 +157,7 @@ const Closable = ({ title, onClose, children }: { title: string; onClose: () => 
 /** The number of a bill says which device it is of, also before there is a set to sell with. */
 const isOf = (bill: KeptBill, shopId: number, deviceCode: string) => bill.shopId === shopId && codeOf(readNumber(bill.no)?.series) === deviceCode
 
-function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, mayMoveCash = false, seesExpected = false, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; day: Day; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
+function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = false, mayMoveCash = false, seesExpected = false, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; day: Day; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
   const { held, queue, isQueueUnread, shift, shifts, numbers, sell, find, clock, isHeard, isLate, look, again } = useSaleData(shopId, deviceCode, day, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
@@ -174,7 +175,14 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
   const trouble = useSyncExternalStore(bills.watch, bills.whyNotKept)
   const [lines, setLines] = useState(0)
   const { reload, dialog } = useReload(lines, bills)
-  const shop = useMemo(() => shopWith(staff), [staff])
+  const { on = null, posts = null } = duty ?? {}
+  // Nothing here says yet whether a shift is open.
+  const shop = useMemo((): SaleInput['shop'] => ({ isShiftOpen: null, staff, onDuty: on && on.map(({ staffId }) => staffId), posts }), [staff, on, posts])
+  const [isDutyOpen, setDutyOpen] = useState(false)
+  /** Why somebody whose PIN confirmed a bill is not on duty after all. */
+  const [noDuty, setNoDuty] = useState<{ id: number; title: string; text: string } | null>(null)
+  if (noDuty && on?.some(({ staffId }) => staffId === noDuty.id)) setNoDuty(null)
+  const goOnDuty = (staffId: number, at: number, isNew: boolean) => void duty?.goOn(staffId, at, isNew).then((why) => { if (isNew) setNoDuty(why === null ? null : { id: staffId, title: `${sale.staffName(staffId) ?? `คนเลข ${staffId}`} ยังไม่ได้ลงเวร`, text: why }) })
   const { onPay, ...payment } = usePayment({ sell, bills, era: era.n, isOver: !set || held.pull?.is === 'revoked' || numbers.ask?.is === 'revoked', onKept: () => setBillId(newKey()) })
   async function lookFor(id: string, isHere: () => boolean) {
     const bill = await find(set!, id)
@@ -203,6 +211,10 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
   /** Also: it is known whose shift it is (Queue). */
   const canSeeShift = !!set && isBrought && mayOpen && !queue?.isOut
   if (viewed && (!canSeeShift || payment.paying)) setViewed(undefined)
+  const canSeeDuty = !!duty && !!set && isBrought && mayOpen
+  if (isDutyOpen && (!canSeeDuty || payment.paying)) setDutyOpen(false)
+  const openDuty = canSeeDuty ? () => { looks.current++; setRefused(false); setDutyOpen(true) } : undefined
+  const seenDuty = duty && { duty, staff, at: clock.peek(), staffName: sale.staffName }
   const stopped = set && whyNoPay(numbers, queue?.isOut === true)
   // The numbers are here in a moment, so nothing is said of them until then.
   const isTold = stopped && (numbers.ask || isLate || queue?.isOut)
@@ -222,15 +234,18 @@ function Till({ shopId, deviceCode, day, staff = nobody, mayManageShop = false, 
       {/* How long it has been changes all the time, so only the titles are read out. */}
       <p role="status" className="sr-only">{[...(away ? [away] : []), ...notes].map(({ title }) => title).join(' · ')}</p>
       {set && <TillStatus away={away} isAsked={!!held.pull} waiting={isWaiting ? queue!.waiting : 0} shift={queue?.isOut ? undefined : shift} at={set.serverTime} onShift={canSeeShift ? seeShift : undefined} />}
+      {set && seenDuty && <DutyBar {...seenDuty} onOpen={openDuty} />}
+      {noDuty && <Closable title={noDuty.title} onClose={() => setNoDuty(null)}>{noDuty.text}</Closable>}
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
-          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onUnsure={lookFor} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt>} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
+          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onUnsure={lookFor} onDutyPin={duty && goOnDuty} onDutyKey={openDuty} noDuty={noDuty} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt>} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(its) => { if (isDay(clock.peek(), its, set.serverTime)) { day.tell(true); setSure(true) } else look() }} />}
       </div>
       {dialog}
       {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} isUnsure={bills.isUnsure(payment.paying.checked.bill.id)} channelsNow={set ? channelsOf(set.settings) : []} mayManageShop={mayManageShop} onTyped={(others) => bills.take(payment.paying!.checked.bill.id, sale.person.id, others)} />}
       {sold && <SoldDialog key={sold.bill.id} sold={sold} isRefused={isRefused} staffName={sale.staffName} onSeen={() => { setRefused(false); bills.see() }} focusAfter={toSearch} />}
+      {isDutyOpen && seenDuty && <DutyDialog {...seenDuty} now={() => clock.now().at} checkPin={sale.checkPin} isRefused={isRefused} focusAfter={toSearch} onClose={() => setDutyOpen(false)} />}
       {viewed && canSeeShift && <ShiftDialog first={viewed} shifts={shifts.current!} till={set} staffId={sale.person.id} mayMoveCash={mayMoveCash} seesExpected={seesExpected} queue={isQueueUnread ? undefined : queue} lines={lines} parked={parked && parked.length} now={() => clock.now().at} staffName={sale.staffName} isRefused={isRefused} focusAfter={toSearch} onClose={() => setViewed(undefined)} />}
     </div>
   )

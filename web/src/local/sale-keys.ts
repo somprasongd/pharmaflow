@@ -2,12 +2,12 @@
 
 export const saleActions = {
   search: 'ไปช่องค้นหา', quantity: 'แก้จำนวน', unit: 'เปลี่ยนหน่วย', price: 'แก้ราคาหรือส่วนลดของบรรทัด', remove: 'เอาบรรทัดออก',
-  history: 'ซักประวัติ', billDiscount: 'ส่วนลดท้ายบิล', checks: 'ดูผลตรวจของบิล', pay: 'ไปรับเงิน', park: 'พักบิล หรือดูบิลที่พักเมื่อบิลว่าง', help: 'ดูคีย์ทั้งหมด',
+  history: 'ซักประวัติ', billDiscount: 'ส่วนลดท้ายบิล', checks: 'ดูผลตรวจของบิล', pay: 'ไปรับเงิน', park: 'พักบิล หรือดูบิลที่พักเมื่อบิลว่าง', duty: 'ลงเวรหรือออกเวรเภสัชกร', help: 'ดูคีย์ทั้งหมด',
 }
 export type SaleAction = keyof typeof saleActions
 export type SaleKeys = Readonly<Record<SaleAction, string>>
 export const actions = Object.keys(saleActions) as SaleAction[]
-export const firstKeys: SaleKeys = { search: 'F2', quantity: 'Alt+Q', unit: 'Alt+U', price: 'Alt+P', remove: 'Alt+X', history: 'Alt+A', billDiscount: 'Alt+B', checks: 'Alt+C', pay: 'F4', park: 'Alt+H', help: 'Alt+K' }
+export const firstKeys: SaleKeys = { search: 'F2', quantity: 'Alt+Q', unit: 'Alt+U', price: 'Alt+P', remove: 'Alt+X', history: 'Alt+A', billDiscount: 'Alt+B', checks: 'Alt+C', pay: 'F4', park: 'Alt+H', duty: 'Alt+W', help: 'Alt+K' }
 
 type Pressed = Pick<KeyboardEvent, 'key' | 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>
 /** By the key itself and not by the letter that comes of it, which is another one on a Thai keyboard. */
@@ -32,9 +32,10 @@ const freeOf = (letters: string, taken: object) => [...letters].map((letter) => 
 function read(text: string | null): SaleKeys {
   try {
     const { v, keys: kept } = JSON.parse(text ?? '') as { v: unknown; keys: Partial<SaleKeys> }
-    // What was kept before there were these two still counts, also when it has the first key of one of them. There are more letters than other actions.
+    // What was kept before there were these three still counts, also when it has the first key of one of them. There are more letters than other actions.
     const withPark = { park: freeOf('HJLGNMRTVW', kept), ...kept }
-    const keys = { history: freeOf('ASYIOZJLGNMR', withPark), ...withPark } as SaleKeys
+    const withHistory = { history: freeOf('ASYIOZJLGNMR', withPark), ...withPark }
+    const keys = { duty: freeOf('WNMRTVGLJOIYZ', withHistory), ...withHistory } as SaleKeys
     if (v === version && actions.every((does) => typeof keys[does] === 'string' && !whyNotKey(keys[does], does, keys))) return keys
   } catch { /* Nothing was kept, or it is damaged. */ }
   return firstKeys
