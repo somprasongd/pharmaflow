@@ -51,6 +51,29 @@ test('LBL-01/S7 LBL-01/S8 what does not say for whom it is and how often to take
   for (const age of [null, of(30)]) expect(choose(age, [], [plain])).toEqual(['PLAIN', undefined])
 })
 
+test('OFF-01/S382 what the pharmacist chose comes first and is used, for them and never for a child what is for adults', () => {
+  type Slot = [string, DrugLabel['audience'], string?]
+  const pick = (age: Age | null, labels: DrugLabel[], unsure: DrugLabel[], ...slots: Slot[]) => {
+    const { auto, ...its } = choicesOf({ ...here(labels, unsure), chosen: slots.map(([code, audience, symptom = null]) => ({ code, audience, symptom })) } as LabelsHere, age)
+    return [[...its.exact, ...its.unsure].map(({ code }) => code).join(' '), auto?.code]
+  }
+  for (const age of [null, of(30)]) expect(pick(age, [plain, all], [], ['SECOND', 'any'])).toEqual(['SECOND PLAIN', 'SECOND'])
+  expect(pick(of(30), [plain], [all], ['SECOND', 'any'])).toEqual(['PLAIN SECOND', 'SECOND']) // its strength was confirmed by who chose it
+  const both: Slot[] = [['PLAIN', 'any'], ['ADULT', 'adult'], ['CHILD', 'child']]
+  expect([of(30), of(8), null].map((age) => pick(age, [all, plain, adult, child], [], ...both)[1])).toEqual(['ADULT', 'CHILD', 'PLAIN'])
+  // The age wins, whatever was chosen.
+  for (const slot of ['any', 'adult', 'child'] as const) expect(pick(of(8), [adult, child], [], ['ADULT', slot])).toEqual(['CHILD', 'CHILD'])
+  expect(pick(of(8), [adult], [], ['ADULT', 'any'])).toEqual(['', undefined])
+  expect(pick(of(8), [plain], [], ['PLAIN', 'adult'])).toEqual(['PLAIN', undefined])
+  expect(pick(of(5), [often, all], [], ['OFTEN', 'child'])).toEqual(['OFTEN SECOND', undefined])
+  // Nobody knows the age.
+  for (const slot of ['any', 'adult'] as const) expect(pick(null, [adult, child], [], ['ADULT', slot])).toEqual(['ADULT CHILD', undefined])
+  expect(pick(null, [adult], [], ['ADULT', 'any'])).toEqual(['ADULT', 'ADULT'])
+  // For a symptom a person chooses.
+  expect(pick(of(30), [plain], [], ['PLAIN', 'any', 'อาการสมมติ'])).toEqual(['PLAIN', undefined])
+  expect(pick(of(30), [all, plain], [], ['PLAIN', 'any', 'อาการสมมติ'], ['SECOND', 'any'])).toEqual(['SECOND PLAIN', 'SECOND'])
+})
+
 test('LBL-01/S1 LBL-01/S9 a drug is whatever is not surely none, and nothing is said of one that has another name now', () => {
   const herb = thing(20, 'Demo Herb (สมมติ)', { product: { ...drug.product, legalClass: 'general' } })
   const set = setOf([...goods, drug, herb])

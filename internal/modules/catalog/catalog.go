@@ -18,13 +18,22 @@ type Service struct {
 	db    *db.DB
 	drugs *drugref.Service
 	moved Moved
+	other DrugChanged // nil: nobody has to know
 }
 
 // Moved reports whether anything of a product was ever in stock. The module of the stock knows, and this one may not call
 // it, so who puts the server together passes it on.
 type Moved func(ctx context.Context, r db.Reader, product int64) (bool, error)
 
-func New(d *db.DB, drugs *drugref.Service, moved Moved) *Service { return &Service{d, drugs, moved} }
+func New(d *db.DB, drugs *drugref.Service, moved Moved) *Service {
+	return &Service{d, drugs, moved, nil}
+}
+
+// DrugChanged is told, in the transaction that saves it, that what is in a product, its form, its route or its strength is another now, or its name when no strength is known.
+type DrugChanged func(ctx context.Context, tx *db.Tx, product int64) error
+
+// Telling is the service that also tells that, for a module that this one may not call.
+func (s *Service) Telling(other DrugChanged) *Service { return &Service{s.db, s.drugs, s.moved, other} }
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
 var Sentences = map[string]string{
