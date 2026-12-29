@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -125,6 +126,43 @@ func TestEventsOfADevice(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUnlocksThatADeviceTellsOf(t *testing.T) {
+	s, owner, a, b := twoDevices(t)
+	till, second := device(t, s, a), device(t, s, b)
+	if err := s.unlock(t.Context(), till, helper, goodPIN); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.unlock(t.Context(), till, helper, goodPIN); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, owner, "update org.staff_unlock set unlocked_at = now() - interval '4 minutes' where id = (select min(id) from org.staff_unlock where staff_id = 3)")
+	told := func(staff, seq int64, ago time.Duration, more string) string {
+		return fmt.Sprintf(`{"eventId":"00000000-0000-4000-8000-%012d","series":"A","seq":%[1]d,"kind":"opened","at":"%s"%s,"staffId":%d}`, seq, time.Now().Add(-ago).Format(time.RFC3339), more, staff)
+	}
+	tries := rows(t, owner, "select count(*)::text from org.pin_attempt")
+	now3 := told(helper, 1, 0, "")
+	if got := sends(t, s, till, told(helper, 9, 10*time.Minute, ""), told(boss, 8, -6*time.Minute, ""), now3, now3, told(helper, 2, time.Minute, ""), told(helper, 3, 0, ""), told(pharm, 4, 0, ""), told(99, 5, 0, "")); got != "ok ok ok ok ok ok ok ok" {
+		t.Errorf("OFF-01/S311 %s", got)
+	}
+	if got := sends(t, s, second, told(boss, 1, 0, "")); got != "ok" {
+		t.Errorf("OFF-01/S311 of another device: %s", got)
+	}
+	const found = `select string_agg(e.device_id || ':' || e.device_seq || e.result || case when e.staff_unlock_id is null then '' else ' ' || (select count(*) from org.staff_unlock u where u.staff_id = 3 and u.id < e.staff_unlock_id) end, ', ' order by e.device_id, e.device_seq) from org.device_event e`
+	if got, want := rows(t, owner, found), fmt.Sprintf("%d:1right 1, %[1]d:2right 0, %[1]d:3unknown, %[1]d:4unknown, %[1]d:5unknown, %[1]d:8unknown, %[1]d:9unknown, %d:1unknown", till.Device, second.Device); got != want {
+		t.Errorf("OFF-01/S311 found %s, want %s", got, want)
+	}
+	if n := rows(t, owner, "select count(*)::text from org.pin_attempt"); n != tries || now(t, s, a) != "3" || now(t, s, b) != "locked" {
+		t.Errorf("OFF-01/S311 %s tries, not %s, or somebody else works there: %s, %s", n, tries, now(t, s, a), now(t, s, b))
+	}
+	nobody := strings.Replace(told(helper, 20, 0, ""), `,"staffId":3`, "", 1)
+	if got := sends(t, s, till, nobody, told(helper, 21, 0, `,"keyId":"00000000-0000-4000-8000-000000000001"`), told(helper, 22, 0, `,"sealedPin":"AAAA"`), told(helper, 23, 0, `,"contentHash":"AAAA"`), told(-1, 24, 0, "")); got != "kept kept kept kept kept" {
+		t.Errorf("OFF-01/S312 %s", got)
+	}
+	if people, err := revoke(t, s, b, second.Device, "owner-1"); err != nil || len(people) != 0 {
+		t.Errorf("OFF-01/S312 nobody entered a PIN there, and these have to change theirs: %v, %v", people, err)
 	}
 }
 

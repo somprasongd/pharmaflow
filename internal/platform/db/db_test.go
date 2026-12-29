@@ -216,6 +216,8 @@ var (
 			insert into sale.shift_event (shop_id, device_id, content, why) select 1, min(id), 'z', 'unreadable' from org.device where shop_id = 1;`,
 		77: `insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, approved_hash) select 1, min(id), gen_random_uuid(), 'A', 2, 'approve', now(), 1, sha256('z'), 'waiting', true, gen_random_uuid(), 'x', sha256('x') from org.device where shop_id = 1;`,
 		80: `insert into sale.shift_ack (shop_id, event_id, reason, created_by) select 1, max(id), 'made up', 1 from sale.shift_event where shop_id = 1;`,
+		81: `insert into org.staff_unlock (shop_id, device_id, session_id, staff_id, unlocked_at, locked_at, locked_why) select shop_id, device_id, id, staff_id, now(), now(), 'locked' from org.device_session where shop_id = 1 order by id limit 1;
+			insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, staff_id, content, result, checked_at, staff_unlock_id) select shop_id, device_id, gen_random_uuid(), 'A', 3, 'opened', now(), staff_id, sha256('w'), 'right', now(), id from org.staff_unlock where shop_id = 1 order by id desc limit 1;`,
 	}
 )
 

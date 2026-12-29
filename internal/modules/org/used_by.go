@@ -42,7 +42,7 @@ type UsedBy struct {
 	Since  time.Time // and since the last one that the device gave before this, by its clock. Zero: it does not matter
 }
 
-// WhoUsed compares a Use with the unlocks that the server did, by the time, and with those that the device did without it, by its numbers. One of the
+// WhoUsed compares a Use with what the device numbered, by those numbers, and with the unlocks of the server of which it told nothing, by the time. One of the
 // two is enough. What surely came later stands for what came before. A few queries, however much the device did. Never tell a device any of it.
 // Something may come while these run: who counts what came has to do so before the call whose answer counts.
 func WhoUsed(ctx context.Context, r db.Reader, u Use) (is UsedBy, err error) {
@@ -58,7 +58,7 @@ func WhoUsed(ctx context.Context, r db.Reader, u Use) (is UsedBy, err error) {
 		}
 		last, hasLast = screenOf(orgdb.ScreenBeforeRow(e)), err == nil
 	}
-	unlocks, err := q.UnlocksAround(ctx, orgdb.UnlocksAroundParams{Device: u.Device, Since: pgtype.Timestamptz{Time: u.At.Add(-u.Slack), Valid: true}, Until: pgtype.Timestamptz{Time: u.At.Add(u.Slack), Valid: true}})
+	unlocks, err := q.UnlocksAround(ctx, orgdb.UnlocksAroundParams{Device: u.Device, Series: u.Series, Since: pgtype.Timestamptz{Time: u.At.Add(-u.Slack), Valid: true}, Until: pgtype.Timestamptz{Time: u.At.Add(u.Slack), Valid: true}})
 	if err != nil {
 		return is, err
 	}
@@ -68,12 +68,35 @@ func WhoUsed(ctx context.Context, r db.Reader, u Use) (is UsedBy, err error) {
 	return u.judge(&last, unlocks), nil
 }
 
-// judge: last is what the device last did with its screen without the server, and unlocks are those of UnlocksAround.
-func (u Use) judge(last *OfflineScreen, unlocks []orgdb.UnlocksAroundRow) (is UsedBy) {
+// inOrder gives those of the unlocks that still count for u by what the device numbered, and what it last did. When two pages unlock at once, the device may hear of
+// them the other way round. Then the last one is the one that the server did last.
+func (u Use) inOrder(last *Screen, all []orgdb.UnlocksAroundRow) (*Screen, []orgdb.UnlocksAroundRow) {
+	still := []orgdb.UnlocksAroundRow{}
+	for _, one := range all {
+		switch {
+		case one.Seq == 0 || u.Seq == 0: // the device did not say where it belongs
+		case one.Seq > u.Seq:
+			continue
+		case last != nil && one.Seq < last.Seq:
+			if last.Unlock == 0 || one.ID < last.Unlock {
+				continue
+			}
+			later := *last
+			later.Staff, later.Unlock = one.StaffID, one.ID
+			last = &later
+		}
+		still = append(still, one)
+	}
+	return last, still
+}
+
+// judge: last is what the device last did with its screen, and unlocks are those of UnlocksAround.
+func (u Use) judge(last *Screen, unlocks []orgdb.UnlocksAroundRow) (is UsedBy) {
+	last, unlocks = u.inOrder(last, unlocks)
 	if last != nil {
 		is.After = last.Seq
 	}
-	begin, isOld := u.At.Add(-u.Slack), false
+	begin, isOld, isEnded := u.At.Add(-u.Slack), false, false
 	for _, one := range unlocks {
 		if last != nil && last.At.After(one.UnlockedAt.Time.Add(u.Slack)) {
 			continue // the device did something with its screen after it
@@ -83,7 +106,9 @@ func (u Use) judge(last *OfflineScreen, unlocks []orgdb.UnlocksAroundRow) (is Us
 		}
 		// Only what somebody locked is locked for a device without a net. What the server did by itself it does not know, and that person goes on until the next one.
 		isOver := one.LockedAt.Valid && one.LockedAt.Time.Before(begin)
+		isTold := last != nil && last.Unlock == one.ID
 		if isOver && one.Why == "locked" {
+			isEnded = isEnded || isTold
 			continue
 		}
 		if isOver && u.At.Sub(one.LockedAt.Time) > longestGoing {
@@ -91,7 +116,9 @@ func (u Use) judge(last *OfflineScreen, unlocks []orgdb.UnlocksAroundRow) (is Us
 			continue
 		}
 		if one.StaffID == u.Staff {
-			is.Proof, is.IsSure = Proven, is.IsSure || !isOver
+			// A device that numbers its unlocks numbers its locks too. When somebody ended this one around then, those numbers say what came first.
+			isClose := isTold && (one.Why == "locked" || one.Why == "next_person") && !one.LockedAt.Time.After(u.At.Add(u.Slack))
+			is.Proof, is.IsSure = Proven, is.IsSure || !isOver && !isClose
 		}
 		is.Others = append(is.Others, one.StaffID)
 	}
@@ -100,13 +127,16 @@ func (u Use) judge(last *OfflineScreen, unlocks []orgdb.UnlocksAroundRow) (is Us
 		return is
 	}
 	is.Proof = ProofOther
-	isLater := len(unlocks) > 0 && last != nil && unlocks[0].UnlockedAt.Time.After(last.At.Add(u.Slack)) && !unlocks[0].UnlockedAt.Time.After(begin)
+	isLater := len(unlocks) > 0 && last != nil && (unlocks[0].UnlockedAt.Time.After(last.At.Add(u.Slack)) || last.Unlock > 0 && unlocks[0].ID > last.Unlock) && !unlocks[0].UnlockedAt.Time.After(begin)
 	switch {
 	case last == nil:
 	case isLater:
 		if last.Staff == u.Staff && unlocks[0].StaffID == u.Staff { // the server locked again when its answer was lost, and the device went on
 			is.Proof = NotProven
 		}
+	case isEnded:
+	case !last.IsLocked && last.Staff == 0: // nobody knows whom the device let in
+		is.Proof, is.Others, is.Since = NotProven, nil, time.Time{}
 	default:
 		is.Since = time.Time{}
 		isWrong := !last.InPause && (last.PIN == PINWrong || last.PIN == PINOld)
