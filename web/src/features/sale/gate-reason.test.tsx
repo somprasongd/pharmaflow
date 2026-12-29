@@ -32,7 +32,7 @@ const atPad = async (name = enter) => { await click(button(name)!); await pass(7
 const drugs = [5, 6].map((id) => thing(id, { kind: 'drug', legalClass: 'dangerous', hasIngredient: true }))
 const around = (more: Parameters<typeof shopWith>[0] = {}) => ({ ...shopWith({ person: 1, onDuty: [3], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }], goods: drugs, lots: [lot(11, 1), lot(51, 5), lot(61, 6)], codes: { ingredients: new Set([1_005]), groups: new Set(), conditions: new Set() }, ...more }) })
 const allergic = (its = around(), lines: [number, number][] = [[5, 1], [6, 1]]) => setAnswer(cartOf(its, lines), its, 'allergies', { is: 'yes', these: [{ ingredientId: 1_005 }] }).cart
-const stops = ({ stops: all }: CheckedCart) => all.filter((f) => f.because !== 'not_built').map((f) => f.gate)
+const stops = ({ stops: all }: CheckedCart) => all.map((f) => f.gate)
 
 test('POS-02/S124 without a reason nobody goes past gate 6, and with one it is in the approval of that gate alone', () => {
   const [its, cart] = [around(), allergic()]

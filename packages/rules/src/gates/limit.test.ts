@@ -23,7 +23,7 @@ function sold(lines: Line[], register: DrugFacts['ingredient'] = ingredient) {
   const inProduct = (id: number) => { const { has = [], known = 'complete' } = lines.find((l, i) => (l.id ?? i + 1) === id)!; return { known, ingredients: has.map((each) => register(each) ?? ingredient(each)!), isConfirmed: false } }
   const facts = {
     today: '2026-06-15', at: 0, lots: lines.map((_, i) => ({ id: i + 1, productId: i + 1, expiresOn: '2026-12-31', sellable: 9_999, quarantined: 0, toDestroy: 0 })), needsShift: false, isShiftOpen: true, isOnCredit: false, sellerPinAt: 0, seesCost: false, ceiling: 0,
-    staff: [{ id: assistant, mayDispense: false, mayExceedDiscount: false }, { id: pharmacist, mayDispense: true, mayExceedDiscount: true }], onDuty: [pharmacist], posts: [{ staffId: pharmacist, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }],
+    staff: [{ id: assistant, mayDispense: false, mayOverrideSafety: false, mayExceedDiscount: false }, { id: pharmacist, mayDispense: true, mayOverrideSafety: true, mayExceedDiscount: true }], onDuty: [pharmacist], posts: [{ staffId: pharmacist, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }],
     drugs: { ingredient: register, inProduct, ofTopic: () => ({ warnings: [], gaps: [] }) },
   } as unknown as SaleFacts
   const { findings, seal } = checkSale(bill, facts)
@@ -34,7 +34,7 @@ function sold(lines: Line[], register: DrugFacts['ingredient'] = ingredient) {
   return { bill, facts, seal: seal!, findings, left, told: words(findings).filter((f) => !left.includes(f)) }
 }
 const left = (...lines: Line[]) => sold(lines).left
-const about = (lines: Line[], register?: DrugFacts['ingredient']) => sold(lines, register).findings.filter((f) => f.gate! > 9 && f.because !== 'not_built').map((f) => `${f.gate} ${f.because}`)
+const about = (lines: Line[], register?: DrugFacts['ingredient']) => sold(lines, register).findings.filter((f) => f.gate! > 9).map((f) => `${f.gate} ${f.because}`)
 
 test('POS-07/S11 tablets and capsules of every form, below, at and over 20, by one and by the strip', () => {
   for (const dosageForm of ['tablet', 'tablet_mr', 'tablet_ec', 'tablet_chew', 'tablet_odt', 'tablet_eff', 'tablet_disp', 'capsule', 'capsule_mr', 'capsule_ec']) for (const baseUnit of ['เม็ด', 'แคปซูล']) for (const has of [[221], [5, 221], [221, 155]]) {

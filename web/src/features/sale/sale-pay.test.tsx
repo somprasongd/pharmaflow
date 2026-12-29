@@ -2,12 +2,14 @@
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Cart } from '@/local/cart'
+import { drugSet, made } from '@/local/drug-sample'
 import { openBills } from '@/local/open-bill'
 import type { ProductInShop } from '@/local/sale-data'
 import { clock, codeOf, demoPin, drug, goods, lot, people, pharmacy, price, rightPin, setOf, shop, staffName, thing, withDrug } from '@/samples/sale'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Sheet, SheetContent } from '@/ui/sheet'
 import { choose, click, find, mount, pass, press, scan } from '@/ui/testing'
+import { reasons, topics as gateNames } from './gate-words'
 import { SalePage } from './sale-page'
 
 // Every name, price and number is made up (samples/sale.tsx). 1 costs 45.00 for one.
@@ -131,7 +133,7 @@ test.each<[string, Partial<Props>, words: string, inPanel: string]>([
   ['that no round is open', { shop: { ...shop, isShiftOpen: false }, set: { ...setOf(), settings: { ...setOf().settings, needsShift: true } } }, 'เตือน 1', 'ยังไม่เปิดรอบขาย'],
   ['a lot without a day', { set: setOf([goods[0]!], [lot(1, 1, { expiresOn: null })]) }, 'เตือน 1', 'ไม่ทราบวันหมดอายุ'],
   ['a lot that is wrong', { set: setOf([goods[0]!], [lot(1, 1, { sellable: -1 })]) }, 'เตือน 1 · ตรวจไม่ได้ 1', 'ข้อมูลของ Lot ในเครื่องผิด'],
-  ['gates without rules that only tell', { set: setOf([{ ...goods[0]!, product: { ...goods[0]!.product, kind: 'supplement', hasIngredient: true } }]) }, 'ตรวจไม่ได้ 4', 'คู่ยาห้ามใช้ร่วม'],
+  ['what nobody could check of a supplement', { set: setOf([{ ...goods[0]!, product: { ...goods[0]!.product, kind: 'supplement', hasIngredient: true } }]) }, 'ตรวจไม่ได้ 1', reasons.no_drug_data![0]],
 ])('POS-01/S33 POS-02/S111 %s goes on with one press, and is told in a line that opens the panel', async (_, more, words, inPanel) => {
   const { onPay, paid, end } = paying()
   await mount(page({ onPay, ...more }))
@@ -161,12 +163,14 @@ test('POS-02/S111 a discount over the ceiling goes on with one press too', async
 test('POS-02/S111 what stops the bill opens the panel, also a gate that has no rules yet', async () => {
   const { onPay, paid } = paying()
   const general = { ...drug, product: { ...drug.product, legalClass: 'general' as const } }
-  await mount(page({ onPay, set: setOf([general], [lot(10, 10)]) }))
+  const { data, ...its } = drugSet({ deviceId: 1 })
+  const drugs = { ...its, data: { ...data!, ingredients: [made(788, { nameEn: 'Warfarin' })], products: [{ ...data!.products[0]!, id: 10, ingredientIds: [788] }] } }
+  await mount(page({ onPay, set: { ...setOf([general], [lot(10, 10)]), drugs } }))
   await scan(codeOf(10))
   await click(button('ไปรับเงิน'))
   // Not folded: whoever sells has to see why it does not go on.
-  const why = [...document.querySelectorAll('[role=dialog] p')].find((each) => each.textContent.includes('โปรแกรมยังไม่เปิดให้ขายยา'))!
-  expect([paid(), why.closest('details'), panel().includes('คู่ยาห้ามใช้ร่วม'), panel().includes('ยังรับเงินไม่ได้')]).toEqual([[], null, true, true])
+  const why = [...document.querySelectorAll('[role=dialog] section')].find((each) => each.textContent.includes('แต่โปรแกรมยังไม่มีที่ให้กด'))!
+  expect([paid(), why.closest('details'), panel().includes(gateNames[24]!), panel().includes('ยังรับเงินไม่ได้')]).toEqual([[], null, true, true])
 })
 test('POS-02/S112 the panel says that something changed at the press, until somebody looks again', async () => {
   const [{ onPay, paid }, { clock: now, to }] = [paying(), going()]

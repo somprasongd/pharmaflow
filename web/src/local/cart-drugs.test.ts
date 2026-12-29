@@ -15,7 +15,7 @@ const goods = [1, 2, 4, 5, 6, 7, 8, 9].map((id) => thing(id, { kind: 'drug', leg
 const around = shopWith({ goods, lots: goods.map(({ id }) => lot(id * 10, id)), codes: codesOf(data), drugs: lookIn(data) })
 const allergic = (its: Around, lines: number[], ...these: Named[]) => setAnswer(cartOf(its, lines.map((id) => [id, 1])), its, 'allergies', these.length ? { is: 'yes', these } : { is: 'none' }).cart
 const said = (lines: number[], these: Named[] = [], its = around) =>
-  checkCart(allergic(its, lines, ...these), its).checked.findings.filter((f) => (f.gate === 6 || f.because.startsWith('allergy')) && f.because !== 'not_built').map((f) => `${f.outcome} ${f.because} ${f.lines.map((l) => lines[l])}${f.isChecked === false ? ' draft' : ''}`)
+  checkCart(allergic(its, lines, ...these), its).checked.findings.filter((f) => f.gate === 6 || f.because.startsWith('allergy')).map((f) => `${f.outcome} ${f.because} ${f.lines.map((l) => lines[l])}${f.isChecked === false ? ' draft' : ''}`)
 
 test('POS-02/S77 an ingredient, also by an older number, and a topic, whose warnings are drafts', () => {
   for (const ingredientId of [1, 91]) expect(said([1, 8], [{ ingredientId }])).toEqual(['blocked allergy 1', 'unknown cross_allergy_unknown 8'])

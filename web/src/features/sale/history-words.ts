@@ -1,4 +1,4 @@
-import { topics, type Answers, type KnownCodes, type Topic } from '@pharmaflow/rules'
+import { takesWarfarin, topics, type Answers, type KnownCodes, type SaleBill, type SaleFacts, type Topic } from '@pharmaflow/rules'
 import type { Cart } from '@/local/cart'
 import { searchIn, type Drugs } from '@/local/drug-data'
 import type { SaleProduct } from '@/local/products'
@@ -49,6 +49,12 @@ export function summaryOf(cart: Cart, codes: KnownCodes | null | undefined, hasD
 export interface Option { key: string; title: string; about: string; isNear: boolean; adds: readonly Part[] }
 const most = 8
 const plain = (text: string) => text.toLowerCase().replace(/\s/g, '')
+/** Whether it is the whole name, or the first whole words of it as a brand without its strength is. Spaces make no other name. */
+function isNamed(typed: string, names: readonly (string | null)[]) {
+  const letters = [...plain(typed.normalize('NFKC'))].map((each) => each.replace(/[\\^$.*+?()[\]{}|/]/, String.raw`\$&`))
+  const begins = new RegExp(`^${letters.join('\\s*')}(?![\\p{L}\\p{M}\\p{N}])`, 'u')
+  return names.some((name) => name && begins.test(name.normalize('NFKC').toLowerCase().trim()))
+}
 
 /** Finds in what this device has, also without a server. data null: only in words. */
 export function finderOf(data: Drugs['data'] | null) {
@@ -92,7 +98,16 @@ export function finderOf(data: Drugs['data'] | null) {
     const all = [...listed, ...named].toSorted((a, b) => Number(a.isNear) - Number(b.isNear))
     return { options: [...all, { key: 'text', title: `ใส่ตามที่พิมพ์: ${typed}`, about: unmatchedWords(topic), isNear: false, adds: [{ text: typed }] }], isMore: !!drugs?.isMore || !!products?.isMore }
   }
-  return { nameOf, find }
+  /** Whether somebody has to choose, as something with warfarin has this name. The rules know its own name in words. It looks itself, whatever the screen shows by then. */
+  function mayBeWarfarin(typed: string, { catalogue, around: { drugs } }: Pick<Sale, 'catalogue' | 'around'>) {
+    const isWarfarin = (these: readonly Part[]) => takesWarfarin({ answers: { medicines: { is: 'yes', these } } } as unknown as SaleBill, { drugs } as SaleFacts) === 'yes'
+    const { hits, stopped } = catalogue.search(typed, Infinity)
+    return !isWarfarin([{ text: typed }]) && (
+      [...hits, ...stopped].some(({ product: p }) => isNamed(typed, [nameInSale(p), p.tradeName, p.nameTh]) && isWarfarin(drugs?.inProduct(p.id).ingredients.map(({ id }) => ({ ingredientId: id })) ?? []))
+      || !!inDrugs?.(typed, Infinity).hits.some(({ ingredient: i }) => isNamed(typed, [i.nameEn, i.nameTh, ...i.otherNames]) && isWarfarin([{ ingredientId: i.id }]))
+    )
+  }
+  return { nameOf, find, mayBeWarfarin }
 }
 export type Finder = ReturnType<typeof finderOf>
 export const unmatchedWords = (topic: ListTopic) => `จับคู่กับ${topic === 'conditions' ? 'รายการโรค' : 'ตัวยา'}ไม่ได้ เครื่องจะเตือนแต่ตรวจให้ไม่ได้`

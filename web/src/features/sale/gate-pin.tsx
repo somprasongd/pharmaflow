@@ -8,7 +8,7 @@ import { Button } from '@/ui/button'
 import { TextField } from '@/ui/form-fields'
 import { PinPad } from '@/ui/pin-pad'
 import { lacksWords } from './gate-coverage'
-import { coverageIn, discountsOf, isPatientGap, itemsOf, type Item, type Names } from './gate-items'
+import { coverageIn, discountsOf, hasNoPlace, isPatientGap, itemsOf, type Item, type Names } from './gate-items'
 
 // Who confirms a bill, what they confirm, and their PIN (test/scenarios/POS-02.md, from S69 on).
 
@@ -23,14 +23,17 @@ export const lostWords: Record<Exclude<Losses['drugs'], 'unsure' | null>, string
 type ChooseProps = Pick<Names, 'staffName'> & { result: CheckedCart; approvers: readonly Approver[]; canCheck: boolean; whyNobody?: string | undefined; busy: boolean; status: string; onChoose: (approver: Approver) => void }
 
 export const nobodyWords = (why: string) => `ยังให้ใครใส่ PIN ยืนยันส่วนลดที่เครื่องนี้ไม่ได้ · ${why}`
+const ofGate: Record<number, string> = { 4: 'ยาที่ต้องมีเภสัชกร', 6: 'แพ้ยา', 7: 'ข้อมูลห้ามใช้' }
 /** Only those whose PIN helps, and otherwise why there is nobody. */
 export function Choose({ result: { stops, isSeller }, approvers, staffName, canCheck, whyNobody, busy, status, onChoose }: ChooseProps) {
   if (!isSeller) return null
   if (!canCheck) return <p>เครื่องนี้ยังตรวจ PIN ที่หน้าขายไม่ได้ จึงยังยืนยันบิลนี้ไม่ได้</p>
   const isForNobody = (gate: number) => waiting(stops, gate).length > 0 && !approvers.some((a) => waiting(a.confirms, gate).length)
+  const noOne = gatesOfDrugs.filter(isForNobody)
+  const isSomeLeft = approvers.some((a) => waiting(a.confirms, ...gatesOfDrugs).length > 0)
   return (
     <>
-      {gatesOfDrugs.some(isForNobody) && <p>ไม่พบเภสัชกรที่มีหน้าที่ปฏิบัติการของสาขานี้ในวันนี้ จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันเรื่องยาได้</p>}
+      {noOne.length > 0 && <p>ไม่พบเภสัชกรที่มีหน้าที่ปฏิบัติการของสาขานี้ในวันนี้{!noOne.includes(4) && ' และมีสิทธิ์ข้ามด่านความปลอดภัย'} จากข้อมูลในเครื่องนี้ {isSomeLeft ? `จึงยังไม่มีคนยืนยันเรื่อง${noOne.map((gate) => ofGate[gate]).join('และ')}ได้ PIN ของคนข้างล่างยืนยันได้เฉพาะเรื่องอื่น` : 'จึงยังไม่มีคนยืนยันเรื่องยาได้'}</p>}
       {isForNobody(15) && <p>{whyNobody ? nobodyWords(whyNobody) : 'ไม่พบคนที่มีสิทธิ์ให้ส่วนลดเกินเพดาน จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันส่วนลดได้'}</p>}
       <div className="flex flex-wrap gap-2">
         {approvers.map((a) => <Button key={a.staffId} className="h-auto! min-h-control py-1.5 whitespace-normal! wrap-anywhere" busy={busy} aria-describedby={status} onClick={() => onChoose(a)}>{`ใส่ PIN ของ ${staffName(a.staffId)}`}</Button>)}
@@ -52,7 +55,7 @@ function refusalOf(answer: Exclude<PinAnswer, Right> | undefined): Refusal {
 export type CheckShown = (staffId: number, pin: string, shown: CheckedCart, signal: AbortSignal) => Promise<PinAnswer>
 
 /** Whoever stands for the drugs decides, so these are there in words. This PIN does not confirm them, and what stops the bill still does. */
-const isToKnow = (f: Finding) => isToSee(f) || !!f.ask || isPatientGap(f) || f.because === 'history_incomplete' || (gatesWithReason.includes(f.gate ?? 0) && f.outcome === 'blocked')
+const isToKnow = (f: Finding) => isToSee(f) || !!f.ask || isPatientGap(f) || f.because === 'history_incomplete' || hasNoPlace(f) || (gatesWithReason.includes(f.gate ?? 0) && f.outcome === 'blocked')
 /** Also which drugs the person takes and what was answered: nobody can judge without that. */
 const Told = ({ items }: { items: readonly Item[] }) => items.map(({ title, lines, behind = [] }, i) => <li key={i}>{title}{[...lines, ...behind].map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)
 
@@ -119,7 +122,7 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   // A discount that is confirmed is among the items above.
   const others = result.checked.findings.filter((f) => !openOf(result).some((s) => JSON.stringify(s) === JSON.stringify(f)))
   const warnings = itemsOf({ ...result, checked: { ...result.checked, findings: others } }, names).reduce((n, { group, count }) => (group === 'warning' ? n + count : n), 0)
-  const toKnow = waiting(confirms, ...gatesOfDrugs).length ? itemsOf({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => isToKnow(f) && !isIn(confirms, f)) }, changes: [], raised: [], wrongLots: [] }, names) : []
+  const toKnow = waiting(confirms, ...gatesOfDrugs).length ? itemsOf({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => isToKnow(f) && !isIn(confirms, f)) }, changes: [], raised: [], wrongLots: [] }, names).map((item) => (item.finding && hasNoPlace(item.finding) ? { ...item, behind: [] } : item)) : []
   const covered = useMemo(() => coverageIn(result), [result])
   const coverage = waiting(confirms, ...gatesOfDrugs).length ? covered : null
   const name = names.staffName(staffId)

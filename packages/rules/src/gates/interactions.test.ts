@@ -33,7 +33,7 @@ function sold(lines: Line[], rules: Interaction[], { medicines = { is: 'none' },
   }
   const facts = {
     today: '2026-06-15', at: 0, lots: lines.map((l) => ({ id: idOf(l), productId: idOf(l), expiresOn: '2026-12-31', sellable: 9_999, quarantined: 0, toDestroy: 0 })), needsShift: false, isShiftOpen: true, isOnCredit: false, sellerPinAt: 0, seesCost: false, ceiling: 0,
-    staff: [assistant, pharmacist, away].map((id) => ({ id, mayDispense: id !== assistant, mayExceedDiscount: true })), onDuty: [pharmacist], posts: [{ staffId: pharmacist, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }],
+    staff: [assistant, pharmacist, away].map((id) => ({ id, mayDispense: id !== assistant, mayOverrideSafety: id !== assistant, mayExceedDiscount: true })), onDuty: [pharmacist], posts: [{ staffId: pharmacist, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }],
     codes: { ingredients: new Set([1, 91, 2, 3, 4, 5]), groups: new Set(), conditions: new Set() }, drugs,
   } as unknown as SaleFacts
   const checked = checkSale(bill, facts)
@@ -117,10 +117,10 @@ test('SAF-03/S7 why it cannot be told, once for each reason', () => {
   // With nothing to compare it with there is nothing to say, also of the same drug twice and of what has no ingredient.
   for (const lines of [[one], [one, { ...one }], [one, { has: [], known: 'none' }]]) expect(sold(lines, [], { interactions: null }).its, JSON.stringify(lines)).toEqual([])
   // What has no known ingredient is said by the gate of allergies, and may still be anything.
-  expect(sold([one, { has: [], known: 'unknown' }], [], { interactions: null }).all.map((f) => f.because).filter((b) => b !== 'not_built').toSorted()).toEqual(['ingredients_unknown', 'interaction_no_data'])
+  expect(sold([one, { has: [], known: 'unknown' }], [], { interactions: null }).all.map((f) => f.because).toSorted()).toEqual(['ingredients_unknown', 'interaction_no_data'])
 })
 test('SAF-03/S7 what is taken and cannot be matched, or was not asked, is not said twice', () => {
-  const about = (kind: string | undefined, medicines: unknown) => sold([{ has: [2], ...(kind && { kind }) }], [], { medicines }).all.filter((f) => f.because !== 'not_built').map((f) => f.because)
+  const about = (kind: string | undefined, medicines: unknown) => sold([{ has: [2], ...(kind && { kind }) }], [], { medicines }).all.map((f) => f.because)
   const inWords = takes({ text: 'ยาสมมติ' }).medicines
   expect([about(undefined, inWords), about('supplement', inWords), about(undefined, { is: 'not_asked' })]).toEqual([['history_incomplete'], ['interaction_medicine_unmatched'], ['history_incomplete']])
   // The rest of what was said is still compared.
@@ -150,9 +150,9 @@ test('SAF-03/S9 a new pair needs another look, and one that lost a reason does n
   expect(was.warnings.join()).toContain('R1-2')
   expect(was.warnings.join()).not.toMatch(/สมมติ|Madeup/)
 })
-test('SAF-03/S10 the gates without all of their rules still stop every drug', () => {
+test('SAF-03/S10 POS-07/S24 two drugs without a pair stop nothing', () => {
   const { bill, facts, its } = sold([one, two], [])
-  expect([its, whatStops(bill, facts, []).map((f) => `${f.gate} ${f.because} ${f.by}`)]).toEqual([[], [6, 7, 8].map((gate) => `${gate} not_built nobody`)])
+  expect([its, whatStops(bill, facts, [])]).toEqual([[], []])
   expect(sold([one, two], [], { answers: nothingAsked }).its).toEqual([])
 })
 test('SAF-03/S16 what documents say of two drugs in the bill comes before what they say of one', () => {
@@ -194,7 +194,7 @@ test('SAF-03/S19 other words of the same pair need a new approval, and the same 
 /** What is said about what the person takes, and how much of all stops the bill. */
 const said = (kind: string | undefined, medicines: unknown, known = 'complete') => {
   const its = sold([{ has: known === 'complete' ? [2] : [], known, ...(kind && { kind }) }], [], { medicines })
-  return [its.all.filter((f) => f.because !== 'not_built' && /medicine|history/.test(f.because)).map((f) => `${f.because} ${f.by}`), whatStops(its.bill, its.facts, []).filter((f) => f.because !== 'not_built').length]
+  return [its.all.filter((f) => /medicine|history/.test(f.because)).map((f) => `${f.because} ${f.by}`), whatStops(its.bill, its.facts, []).length]
 }
 test('SAF-03/S18 what somebody takes and nobody can read, or nobody asked, is said once and never stops the bill', () => {
   for (const unread of [{ is: 'yes', these: 'x' }, { is: 'yes', these: [{ made: 'up' }] }, { is: 'yes', these: [{ ingredientId: 1 }, 7] }, { is: 'made up' }]) {

@@ -60,6 +60,12 @@ function saidOf(topic: 'allergies' | 'medicines', answers: Answers | null | unde
 export const allergiesIn = (answers: Answers | null | undefined, codes: Codes) => saidOf('allergies', answers, codes)
 export const medicinesIn = (answers: Answers | null | undefined, codes: Codes) => saidOf('medicines', answers, codes)
 
+/** What the person takes, one by one, as it was said: also what this device does not know. */
+export function medicinesNamed(answers: Answers | null | undefined): Named[] {
+  const its: unknown = answers?.medicines
+  return isObject(its) && (its as Raw).is === 'yes' && Array.isArray((its as Raw).these) ? Array.from((its as { these: unknown[] }).these).filter((each): each is Named => isOneOf(fields.medicines!, each)) : []
+}
+
 /** The codes of what the person has, also those that this device does not know. One part that cannot be read does not hide the others. */
 export function conditionsIn(answers: Answers | null | undefined): string[] {
   const its: unknown = answers?.conditions
