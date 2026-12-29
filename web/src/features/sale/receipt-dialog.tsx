@@ -74,6 +74,15 @@ function setRoll(width: number, height: number) {
   roll.replaceSync(`@page receipt { size: ${width}mm ${mm}mm; margin: 0 }`)
 }
 
+/** False when the browser refuses. Nothing of the bill or of the page may fail with that. */
+export function openPrint() {
+  let isOpened = false
+  const onPrint = () => { isOpened = true }
+  addEventListener('beforeprint', onPrint)
+  try { window.print() } catch { /* Told as refused. */ } finally { removeEventListener('beforeprint', onPrint) }
+  return isOpened
+}
+
 /** isFirst: undefined when the dialog is gone. */
 function Printing({ bill, receipt, isFirst, children }: { bill: KeptBill; receipt: Receipt; isFirst: (id: string) => Promise<boolean | undefined>; children: ReactNode }) {
   const [size, setSize] = useState(keptPaper)
@@ -97,11 +106,8 @@ function Printing({ bill, receipt, isFirst, children }: { bill: KeptBill; receip
     flushSync(() => { setCopy(!first); setOut(true) })
     const hasSize = fit()
     flushSync(() => setUnsized(!hasSize))
-    let isOpened = false
-    const onPrint = () => { isOpened = true }
-    addEventListener('beforeprint', onPrint)
-    // A browser may refuse, and nothing of the bill or of the page may fail with that. One that comes back at once, as on a phone, may read the paper only later, so the receipt stays there, as a copy: too much of that word is safe.
-    try { window.print() } catch { /* Told as refused. */ } finally { removeEventListener('beforeprint', onPrint) }
+    const isOpened = openPrint()
+    // A browser that comes back at once, as on a phone, may read the paper only later, so the receipt stays there, as a copy: too much of that word is safe.
     flushSync(() => setCopy(true))
     fit()
     setTold(isOpened ? 'opened' : 'refused')
