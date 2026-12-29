@@ -896,7 +896,7 @@ type ShopSetting struct {
 	// IsSet False: nobody chose, and this is the default
 	IsSet bool `json:"isSet"`
 
-	// Key theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more
+	// Key theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures is on or off. A newer server may have more
 	Key     string `json:"key"`
 	Value   string `json:"value"`
 	Version int32  `json:"version"`

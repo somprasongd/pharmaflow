@@ -67,3 +67,15 @@ test('POS-03/S13 the number that this device made for a product is kept, a set w
   expect(read({}).data?.products.some((p) => p.tillId)).toBe(false)
   expect(read({ tillId: 5 }).data).toBeNull()
 })
+
+test('OFF-01/S403 pictures, quick buttons and whether the shop shows pictures are kept, a set without them can be used, and wrong ones are refused', () => {
+  const [one, two, ...others] = file.set.products
+  const read = (first: object, second: object = {}, settings: object = {}) => readSet(timed({ ...file.set, settings: { ...file.set.settings, ...settings }, products: [{ ...one, ...first }, { ...two, ...second }, ...others] }))
+  const { data } = read({ pictureId: 7 }, { isQuick: true }, { showPictures: false })
+  expect(data?.settings.showPictures).toBe(false)
+  expect(data?.products.slice(0, 3).map((p) => [p.pictureId, p.isQuick])).toEqual([[7, undefined], [undefined, true], [undefined, undefined]])
+  const before = read({}, {}, { showPictures: undefined })
+  expect([before.wrong, before.data?.settings.showPictures, before.data?.products.length]).toEqual([null, undefined, productCount])
+  for (const wrong of [{ pictureId: 0 }, { pictureId: '7' }, { pictureId: null }, { isQuick: 1 }]) expect(read(wrong).data, JSON.stringify(wrong)).toBeNull()
+  expect(read({}, {}, { showPictures: 'on' }).data).toBeNull()
+})

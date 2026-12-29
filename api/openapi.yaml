@@ -2476,13 +2476,14 @@ components:
     SettingsInSet:
       type: object
       description: "The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet"
-      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, payChannels]
+      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, showPictures, payChannels]
       properties:
         drugBulkPrice: { type: boolean }
         drugItemDiscount: { type: boolean }
         drugBillDiscount: { type: boolean }
         needsShift: { type: [boolean, "null"] }
         cashRounding: { type: integer, format: int64, description: "To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out" }
+        showPictures: { type: boolean, description: "False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId" }
         payChannels: { type: array, items: { $ref: "#/components/schemas/PayChannelInSet" }, description: "Those in use. Cash is always there and is not one of them" }
     PayChannelInSet:
       type: object
@@ -2695,6 +2696,8 @@ components:
         dosageForm: { type: [string, "null"], description: "A code of GET /api/product-choices" }
         bottleMl: { type: [integer, "null"], format: int32, description: "As in ProductDetails. What a device kept before this field was there is of use without it" }
         tillId: { type: string, format: uuid, description: "Only when this device added the product during a sale: the number that it made for it" }
+        pictureId: { type: integer, format: int64, description: "The picture that everybody sees, never one that waits. Not there: it has none, its name or strength changed and nobody said yet that the picture still fits, or showPictures is false" }
+        isQuick: { type: boolean, description: "True, or not there: it is one of the quick buttons of this shop. A suspended one is too" }
         cannotSellBecause: { type: array, items: { $ref: "#/components/schemas/CannotSell" } }
         timesSold: { type: [integer, "null"], format: int32, description: "Always null for now" }
         product:
@@ -3691,7 +3694,7 @@ components:
       type: object
       required: [key, value, isSet, version]
       properties:
-        key: { type: string, description: "theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more" }
+        key: { type: string, description: "theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures is on or off. A newer server may have more" }
         value: { type: string }
         isSet: { type: boolean, description: "False: nobody chose, and this is the default" }
         version: { type: integer, format: int32 }
@@ -4247,11 +4250,12 @@ components:
         version: { type: integer, format: int32, description: "Of Product: the name and strength that the page shows" }
     ProductInShop:
       type: object
-      required: [version, storagePlace, reorderPoint, suspendedBecause]
+      required: [version, storagePlace, reorderPoint, isQuick, suspendedBecause]
       properties:
         version: { type: integer, format: int32 }
         storagePlace: { type: [string, "null"], description: "Cabinet and shelf, such as A-2. Null: not said" }
         reorderPoint: { type: [integer, "null"], format: int32, description: "In the base unit. Null: not set, which is not 0" }
+        isQuick: { type: boolean, description: "It is one of the quick buttons of this shop, at most 24" }
         suspendedBecause: { type: [string, "null"], description: "Null: it is not suspended" }
     ProductInShopSave:
       type: object
@@ -4261,6 +4265,7 @@ components:
         baseUnit: { type: string, description: "The unit on the form, which reorderPoint is counted in. Refused when somebody has renamed it since" }
         storagePlace: { type: [string, "null"] }
         reorderPoint: { type: [integer, "null"], format: int32 }
+        isQuick: { type: boolean, description: "Not there, as from a page of before: it stays as it is" }
     ProductSuspend:
       type: object
       required: [version, suspend, reason]
@@ -4508,10 +4513,11 @@ components:
           items: { $ref: "#/components/schemas/ProductToReceive" }
     ProductToReceive:
       type: object
-      required: [id, version, tradeName, strengthText, units]
+      required: [id, version, tradeName, strengthText, pictureId, units]
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32, description: "Of the product as this shows it, for picture/send" }
+        pictureId: { type: [integer, "null"], format: int64, description: "The picture that everybody sees. Null: it has none, also when one waits" }
         tradeName: { type: string }
         strengthText: { type: [string, "null"] }
         units:

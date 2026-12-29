@@ -609,6 +609,9 @@ type ProductFromTill struct {
 
 // ProductInShop defines model for ProductInShop.
 type ProductInShop struct {
+	// IsQuick It is one of the quick buttons of this shop, at most 24
+	IsQuick bool `json:"isQuick"`
+
 	// ReorderPoint In the base unit. Null: not set, which is not 0
 	ReorderPoint *int32 `json:"reorderPoint"`
 
@@ -623,7 +626,10 @@ type ProductInShop struct {
 // ProductInShopSave defines model for ProductInShopSave.
 type ProductInShopSave struct {
 	// BaseUnit The unit on the form, which reorderPoint is counted in. Refused when somebody has renamed it since
-	BaseUnit     string  `json:"baseUnit"`
+	BaseUnit string `json:"baseUnit"`
+
+	// IsQuick Not there, as from a page of before: it stays as it is
+	IsQuick      *bool   `json:"isQuick,omitempty"`
 	ReorderPoint *int32  `json:"reorderPoint"`
 	StoragePlace *string `json:"storagePlace"`
 
@@ -761,7 +767,10 @@ type ProductSuspend struct {
 
 // ProductToReceive defines model for ProductToReceive.
 type ProductToReceive struct {
-	Id           int64   `json:"id"`
+	Id int64 `json:"id"`
+
+	// PictureId The picture that everybody sees. Null: it has none, also when one waits
+	PictureId    *int64  `json:"pictureId"`
 	StrengthText *string `json:"strengthText"`
 	TradeName    string  `json:"tradeName"`
 

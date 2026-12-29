@@ -44,7 +44,7 @@ function answer(path: string, body: unknown, version: number): Reply {
 }
 
 beforeEach(() => {
-  product = { id: 1, version: 3, details, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, pictureId: 7, pictureToCheck: false, shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null } }
+  product = { id: 1, version: 3, details, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: '2026-12-24T07:05:00Z', checkedBy: 'สมมติ เภสัช', conditionText: null, classConflict: null, pictureId: 7, pictureToCheck: false, shop: { version: 1, storagePlace: null, reorderPoint: null, isQuick: false, suspendedBecause: null } }
   mayEdit = true
   replies = {}
   meanwhile = {}

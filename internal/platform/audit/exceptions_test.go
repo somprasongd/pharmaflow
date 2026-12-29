@@ -252,6 +252,7 @@ var shown = map[string]string{
 
 	"catalog.shop_product.product_id":    "a number",
 	"catalog.shop_product.storage_place": "a cabinet and shelf",
+	"catalog.shop_product.is_quick":      "whether it is a quick button of the shop",
 	"catalog.shop_product.reorder_point": "how many",
 	"catalog.shop_product.suspended":     "about the product",
 

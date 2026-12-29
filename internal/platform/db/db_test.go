@@ -239,6 +239,8 @@ var (
 		92: `insert into catalog.till_product (organization_id, product_id, from_shop, from_device, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, looked_at, looked_by) select 1, (select min(id) from catalog.product), 1, min(id), gen_random_uuid(), 'made up', 'x', 1, (select min(id) from catalog.product_barcode), 1, now(), now(), 1 from org.device where shop_id = 1;`,
 		94: `insert into label.product_label (legal_entity_id, product_id, audience, symptom, code, drug_key, label_key, chosen_by) select 1, (select min(id) from catalog.product), 'any', 'x', min(code), 'made up', 'made up', 1 from drugref.content;
 			insert into label.drug_change (organization_id, product_id, created_by) select 1, min(id), 1 from catalog.product;`,
+		95: `update catalog.shop_product set is_quick = true;`,
+		96: `insert into org.shop_setting (shop_id, key, value) values (1, 'show_pictures', 'off');`,
 	}
 )
 

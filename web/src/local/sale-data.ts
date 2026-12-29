@@ -36,6 +36,10 @@ export interface ProductInShop extends Omit<SaleProduct, 'product' | 'stock' | '
   labelKey?: string | null | undefined
   /** The number that this device made for it, when somebody added it here during a sale. Missing: nobody did. */
   tillId?: string | undefined
+  /** The picture that everybody sees. Missing: it has none, the shop shows none, or as bottleMl. */
+  pictureId?: number | undefined
+  /** One of the quick buttons of this shop. Missing: it is not, or as bottleMl. */
+  isQuick?: boolean | undefined
   /** Of this and its lots, as the server gave it. It goes back as it is, to ask what changed (POST /api/sale-set/changes). */
   fingerprint: string
   product: Omit<ProductToSell, 'isForSale' | 'kind' | OfTheCount> & { kind: string | null }
@@ -55,6 +59,8 @@ export interface SaleSettings extends Record<'drugBulkPrice' | 'drugItemDiscount
   /** In satang, for roundCash. Missing: kept before 28 Dec 2026, or from a server before that. Then nobody here knows whether the shop rounds, and it
    *  still sells without: so this needed no other form of the set. */
   cashRounding?: number | undefined
+  /** Whether the shop wants pictures of products on the page to sell on. Missing: kept before 30 Dec 2026, or from a server before that. */
+  showPictures?: boolean | undefined
   /** Those in use, without cash. Missing as above, or none: firstChannels. method: as a newer server says it, one that this page does not know. */
   payChannels?: readonly PayChannel[] | undefined
 }
@@ -104,7 +110,7 @@ const orNone = <T>(read: Read<T>): Read<T | undefined> => (x) => (x === undefine
 const price = fields<ShopPrice>({ kind: is((x) => x === 'retail' || x === 'member'), minQty: id, satang: orNull(id), isTotal: yesOrNo, isCancelled: yesOrNo, startsAt: time })
 const unit = fields<UnitInShop>({ id, name: text, factor: id, barcodes: list(fields({ barcode: text, isConfirmed: yesOrNo })), retiredAt: orNull(time), prices: list(price) })
 const product = fields<ProductInShop>({
-  id, fingerprint: text, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text), bottleMl: orNone(orNull(id)), labelKey: orNone(orNull(text)), tillId: orNone(text),
+  id, fingerprint: text, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text), bottleMl: orNone(orNull(id)), labelKey: orNone(orNull(text)), tillId: orNone(text), pictureId: orNone(id), isQuick: orNone(yesOrNo),
   cannotSellBecause: list(text), timesSold: orNull(count), units: list(unit),
   product: fields({ kind: orNull(text), needsPharmacist: yesOrNo, namedLikeDrug: yesOrNo, isInfantFormula: orNull(yesOrNo), legalClass: orNull(text), hasIngredient: orNull(yesOrNo) }),
 })
@@ -112,7 +118,7 @@ const isLotDay = (day: unknown) => typeof day === 'string' && takeLots({ today: 
 const lot = fields<LotInShop>({ id, productId: id, expiresOn: orNull(is(isLotDay)), sellable: count, quarantined: count, toDestroy: count })
 
 const position = is<number>((x) => isWhole(x, 0))
-const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text), deviceAddedAt: orNone(id), position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo), cashRounding: orNone(count), payChannels: orNone(list(fields<PayChannel>({ name: text, method: text, needsReference: yesOrNo, promptpayId: orNone(orNull(text)) }))) }),
+const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text), deviceAddedAt: orNone(id), position, serverTime: is<number>(isTime), settings: fields<SaleSettings>({ drugBulkPrice: orNull(yesOrNo), drugItemDiscount: orNull(yesOrNo), drugBillDiscount: orNull(yesOrNo), needsShift: orNull(yesOrNo), cashRounding: orNone(count), showPictures: orNone(yesOrNo), payChannels: orNone(list(fields<PayChannel>({ name: text, method: text, needsReference: yesOrNo, promptpayId: orNone(orNull(text)) }))) }),
   shop: fields<ShopInSet>({ name: orNull(text), legalName: orNull(text), addressShort: orNull(text), taxAddress: orNull(text), phone: orNull(text), licenseNo: orNull(text), taxId: orNull(text), taxBranch: orNull(text), vatRegistered: orNull(yesOrNo), vatRate: orNull(count) }) }
 const anything = list((x) => x)
 
