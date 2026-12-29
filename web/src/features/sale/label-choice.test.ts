@@ -11,7 +11,7 @@ import { choicesOf, drugsIn, textsOf, type Age } from './label-choice'
 const any = { minAgeMonths: null, maxAgeMonths: null }
 const [adult, child, plain, all] = [someLabel('ADULT', { ...any, audience: 'adult' }), someLabel('CHILD', { audience: 'child', minAgeMonths: 24 }), someLabel('PLAIN', any), someLabel('SECOND', any)]
 const often = someLabel('OFTEN', { ...any, lines: [{ field: 'frequency', text: 'ความถี่สมมติ' }] })
-const here = (labels: DrugLabel[], toChoose: DrugLabel[] = []): LabelsHere => ({ is: 'known', labels, toChoose, noneBecause: null })
+const here = (labels: DrugLabel[], toChoose: DrugLabel[] = []): LabelsHere => ({ is: 'known', labels, toChoose, noneBecause: null, asOf: 1 })
 const of = (years: number, months: number | null = null): Age => ({ years, months })
 /** What may be chosen, and what is chosen for them. */
 function choose(age: Age | null | undefined, labels: DrugLabel[], toChoose?: DrugLabel[]) {

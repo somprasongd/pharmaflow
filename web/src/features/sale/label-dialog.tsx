@@ -134,11 +134,11 @@ export function LabelDialog({ bill, set, taker, focusAfter, onClose, children }:
           {children}
           {told === 'refused' && <Notice kind="warn" title="เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์">บิลยังอยู่และขายต่อได้ กดพิมพ์อีกครั้ง หรือโหลดหน้าใหม่แล้วเปิดฉลากยาล่าสุด</Notice>}
           <DialogDescription className="text-sm text-muted-foreground">บิล {no} · {formatDateTime(soldAt ?? null)} · ที่แก้ในหน้านี้ใช้กับการพิมพ์ครั้งนี้เท่านั้น</DialogDescription>
-          <div className="grid items-start gap-3 sm:grid-cols-[2fr_1fr_1fr_2fr]">
+          <div className="grid items-start gap-3 sm:grid-cols-[2fr_2fr_1fr_1fr]">
             <TextField label="ชื่อผู้รับยา" hint="เว้นไว้เขียนมือได้" error={hasCode(name) ? codeWords : undefined} autoComplete="off" spellCheck={false} maxLength={100} value={name} onChange={setName} />
+            {signers.length > 0 && <SelectField label="เภสัชกรที่เซ็น" options={[['', 'เว้นไว้เขียนมือ'], ...signers.map((s): [string, string] => [`${s.id}`, s.name])]} value={signer ? `${signer.id}` : ''} onChange={setChosen} />}
             {number('years', 'อายุ (ปี)', 150)}
             {typed.years.trim() !== '' && (countOf(typed.years) ?? Infinity) <= mostWithMonths && number('months', 'เดือน', 11)}
-            {signers.length > 0 && <SelectField label="เภสัชกรที่เซ็น" options={[['', 'เว้นไว้เขียนมือ'], ...signers.map((s): [string, string] => [`${s.id}`, s.name])]} value={signer ? `${signer.id}` : ''} onChange={setChosen} />}
           </div>
           {missing.length > 0 && <Notice kind="warn" title={`ทุกดวงยังขาด ${missing.join(' · ')}`}>เว้นบรรทัดไว้ให้เขียนมือแล้ว ยาอันตรายและยาควบคุมพิเศษต้องมีครบก่อนส่งมอบ</Notice>}
           {!labels && <p role="status">กำลังอ่านฉลากในเครื่องนี้…</p>}
