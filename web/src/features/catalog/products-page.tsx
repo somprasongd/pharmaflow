@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { ProductToSell } from '@/api/api.gen.schemas'
 import { getListProductsQueryKey, listProducts } from '@/api/catalog'
 import { isLikeBarcode } from '@/ui/answers'
@@ -32,6 +32,7 @@ type ProductsPageProps = {
   maySend?: boolean
   /** Goes to where goods are received, for who may. */
   onReceive?: () => void
+  renderLabels?: ComponentProps<typeof ProductDialog>['renderLabels']
   /** The filters as they stand in the address, with the names of GET /api/products. What is searched is never there: it may be the name of a product. */
   search?: string
   /** Puts other filters in the address. Without it the page keeps them itself. */
@@ -50,7 +51,7 @@ export type ProductStock = {
 }
 
 /** Everybody who sees the menu may look. mayEdit, mayClassify and mayPrice only decide which buttons there are: the server checks every request. */
-export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, onReceive, search, onSearch, stock, back }: ProductsPageProps) {
+export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, onReceive, renderLabels, search, onSearch, stock, back }: ProductsPageProps) {
   const { q, typed, setTyped, onKeyDown } = useScanField({ start: back?.typed })
   const [own, setOwn] = useState('')
   const filters = filtersIn(search ?? own)
@@ -133,14 +134,14 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, o
       {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={stock ? withStock : columns} rows={rows.map((row) => ({ ...row, stock: stock?.inRow(row, among(row.id)), onPrice: mayPrice ? () => show(row, true) : undefined }))} rowKey={({ id }) => `${id}`} onSelect={(key) => show(rows.find(({ id }) => `${id}` === key))} />}
       {isFetchNextPageError && problem}
       {hasNextPage && !error && <div><Button variant="outline" busy={isFetching} onClick={() => load(true)}>ดูเพิ่ม</Button></div>}
-      {isAdding && <CentralItems stock={stock && ((product) => stock.inDetails(product, [product.id]))} onReceive={onReceive} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} onClose={() => setIsAdding(false)} onAdded={(id, details, asConfirmed) => {
+      {isAdding && <CentralItems stock={stock && ((product) => stock.inDetails(product, [product.id]))} onReceive={onReceive} renderLabels={renderLabels} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} onClose={() => setIsAdding(false)} onAdded={(id, details, asConfirmed) => {
         setIsAdding(false)
         setAdded({ text: typedWords, asConfirmed })
         setAtPrice(false)
         setOpen(justTyped(id, details))
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
-      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} rowAt={openRow && dataUpdatedAt} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} maySend={maySend} onReceive={onReceive} isNew={!!added} atPrice={atPrice} stock={stock?.inDetails(openRow ?? open, among(open.id), typed)} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={(row) => show(row)} onClose={() => { setOpen(undefined); onSearch?.(searchOf(filters), true) }} />}
+      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} rowAt={openRow && dataUpdatedAt} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} maySend={maySend} onReceive={onReceive} renderLabels={renderLabels} isNew={!!added} atPrice={atPrice} stock={stock?.inDetails(openRow ?? open, among(open.id), typed)} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={(row) => show(row)} onClose={() => { setOpen(undefined); onSearch?.(searchOf(filters), true) }} />}
     </Page>
   )
 }
