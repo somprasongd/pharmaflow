@@ -5,6 +5,8 @@ import { askServer, json } from './ask'
 import type { SavedDrugs } from './drug-store'
 import { forgetter, owed, readMark } from './forget'
 import type { SavedLabels } from './label-store'
+import { asProduct } from './added-products'
+import type { NewProduct } from './new-product'
 import { tillIn, timed, type SaleSet } from './sale-data'
 import { isSame, type Saved, type saleStore } from './sale-store'
 import type { Failed } from './store'
@@ -55,7 +57,7 @@ export const keeping = () => keepers
 
 /** For as long as a page needs the data. tell: everything that is known, whenever something of it changed. shopId: of whoever is
  *  signed in. For another shop stop this and begin anew. hear: a time that the server has just said, for the clock. within: how long to wait for one answer. Gives what stops it.
- *  again: ask again, though not before wait is over since the last time. */
+ *  again: ask again, though not before wait is over since the last time. add: keeps a product that somebody added, and sells it from then on. */
 export function keepSaleData({ store, shopId, tell, hear, wait = apart, within = patience }: { store: ReturnType<typeof saleStore>; shopId: number; tell: (held: Held) => void; hear?: (server: number) => void; wait?: number; within?: number }) {
   const stopped = new AbortController()
   const { signal } = stopped
@@ -239,5 +241,12 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
   }, { signal })
   void Promise.resolve(navigator.storage?.persist?.()).then((is = false) => say({ isLasting: is }), () => say({ isLasting: false }))
   const stop = () => { if (!signal.aborted) keepers--; stopped.abort(); clearInterval(timer); clearTimeout(soon); stopWatching(); stopSent(); stopOut() }
-  return Object.assign(stop, { again: back })
+  async function add(its: NewProduct): Promise<Saved> {
+    if (!held.set) return { is: 'refused', because: 'other_till' }
+    const saved = await store.add(its, held.set)
+    // At once. What is being read now may be from before it, and the store tells that there is more to read.
+    if (saved.is === 'saved' && held.set) { reads++; say({ set: { ...held.set, products: [...held.set.products, asProduct(its)] } }) }
+    return saved
+  }
+  return Object.assign(stop, { again: back, add })
 }

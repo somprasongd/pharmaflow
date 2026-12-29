@@ -5,6 +5,8 @@ import { dropSeals, eventsOf } from './event'
 import { labelStore } from './label-store'
 import { formKey, isSame, readChange, readSent, tillIn, together, type ProductInShop, type SaleChange, type SaleSet, type SetInfo, type Till, type Wrong } from './sale-data'
 import { isSameHere, noteOut, noteServer, originOf, originTables, type Here } from './origin'
+import { withAdded } from './added-products'
+import type { AddedRow, NewProduct } from './new-product'
 import type { Failed, Store } from './store'
 
 // Keeps the data to sell with: all of a set or nothing of it (test/scenarios/OFF-01.md, from S27 on). It asks no server.
@@ -34,11 +36,13 @@ const isSamePoint = (a: Point, b: Point | null) => a.epoch === b?.epoch && a.pos
 const refused = (because: 'needs_all' | 'other_till' | 'older' | 'unclear'): Saved => ({ is: 'refused', because })
 
 export function saleStore({ db, inOne, watch }: Store) {
+  const added = db.table<AddedRow, number>('added')
   const [rows, products, lots] = [db.table<InfoRow | TillRow | FirstRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
-  /** Only these: a bill that was not sent is in another table. carts: what is being sold (cart-store.ts). unlock: what it is unlocked with (unlock-store.ts). */
-  const mine = [rows, products, lots, db.table('drugs'), db.table('labels'), db.table('carts'), db.table('unlock')]
+  /** Only these: a bill that was not sent is in another table. carts: what is being sold (cart-store.ts). unlock: what it is unlocked with (unlock-store.ts).
+   *  added: products that the server may not have yet. A bill that was not sent says all of those again. */
+  const mine = [rows, products, lots, db.table('drugs'), db.table('labels'), db.table('carts'), db.table('unlock'), added]
   /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
-  const clearOthers = (set: SetInfo) => Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), ...['carts', 'unlock'].map((its) => db.table<Here>(its).filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete())])
+  const clearOthers = (set: SetInfo) => Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), ...['carts', 'unlock', 'added'].map((its) => db.table<Here>(its).filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete())])
   const bills = db.table<KeptBill, string>('bills')
   const origin = originTables(db)
   const withEvents = [...mine, eventsOf(db)]
@@ -165,11 +169,18 @@ export function saleStore({ db, inOne, watch }: Store) {
       if (typeof kept === 'string') return { is: kept }
       const sold = await soldFrom(bills, kept.shopId, kept.epoch)
       const from = await originOf(origin)
-      return { is: 'ready', ...kept, ...(from?.installation !== undefined && { installation: from.installation }), ...(from?.deviceAddedAt !== undefined && { deviceAddedAt: from.deviceAddedAt }), lots: kept.lots.map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) })) }
+      return { is: 'ready', ...kept, products: withAdded(kept.products, await added.toArray()), ...(from?.installation !== undefined && { installation: from.installation }), ...(from?.deviceAddedAt !== undefined && { deviceAddedAt: from.deviceAddedAt }), lots: kept.lots.map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) })) }
     }),
 
-    /** Whenever the set, the drugs or, with the last number, the lots are not the same any more (store.ts). */
-    watch: (tell: () => void) => watch(['sale', 'drugs', 'numbers'], tell),
+    /** One that somebody added while they sold. here: the set that they sold from. */
+    add: ({ id, name, unit, satang, barcode, by, at }: NewProduct, { shopId, deviceId, installation, deviceAddedAt }: Here) => inOne('rw', [rows, added], async (): Promise<Saved> => {
+      if (!isSame(await till(), { shopId, deviceId })) return refused('other_till')
+      await added.add({ shopId, deviceId, installation, deviceAddedAt, id, name, unit, satang, barcode, by, at })
+      return { is: 'saved' }
+    }),
+
+    /** Whenever the set, what was added to it, the drugs or, with the last number, the lots are not the same any more (store.ts). */
+    watch: (tell: () => void) => watch(['sale', 'added', 'drugs', 'numbers'], tell),
 
     /** The sign-in screen is there. */
     noteOut: () => inOne('rw', [origin.server], async () => noteOut(origin)),

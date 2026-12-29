@@ -1,0 +1,343 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { readFileSync } from 'node:fs'
+import { act } from 'react'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import type { BillContent, KeptBill } from '@/local/bill'
+import { drugSet, made } from '@/local/drug-sample'
+import { asProduct } from '@/local/added-products'
+import { uuidOf, type NewProduct } from '@/local/new-product'
+import { openBills } from '@/local/open-bill'
+import { saleStore, type Asked } from '@/local/sale-store'
+import { openStore } from '@/local/store'
+import { codeOf, lot, people, price, setOf, staffName, thing } from '@/samples/sale'
+import { choose, click, find, mount, pass, press, scan, until } from '@/ui/testing'
+import { drugsIn } from './label-choice'
+import { TillPage } from './till-page'
+
+// Every name, price and number is made up (samples/sale.tsx).
+const till = { shopId: 1, deviceId: 1 }
+const [codeA, codeB, codeC, codeD] = ['2000000000022', '2000000000039', '2000000000046', '2000000000053'] as const
+const names = { 1: 'Demo Alpha (สมมติ)', 2: 'Demo Beta (สมมติ)' }
+const server: { products: ReturnType<typeof thing>[]; isUp: boolean } = { products: [], isUp: true }
+const answer = () => ({ ...setOf(server.products, server.products.map(({ id }) => lot(id, id))), serverTime: Date.now(), productCount: server.products.length, lotCount: server.products.length })
+beforeEach(() => {
+  localStorage.clear()
+  Object.assign(server, { products: [thing(1, names[1]), thing(2, names[2], { cannotSellBecause: ['suspended'] })], isUp: true })
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('fetch', (async (url: string) => {
+    if (!server.isUp) throw new TypeError('net')
+    const drugs = drugSet({ deviceId: 1 })
+    return url === '/api/sale-set' ? new Response(JSON.stringify(answer())) : url === '/api/bill-series' ? new Response(JSON.stringify({ ...till, series: 'A', isLast: true }))
+      : url.startsWith('/api/sale-set/drugs') ? new Response(JSON.stringify({ ...drugs, data: { ...drugs.data, ingredients: [...drugs.data!.ingredients, made(99, { nameEn: 'Fakecillin' })] } })) : new Response('{}', { status: url.endsWith('changes') ? 422 : 503 })
+  }) as typeof fetch)
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+const text = () => document.body.textContent
+const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? ''
+const shows = (check: () => void | Promise<void>) => until(async () => { await act(async () => {}); await check() })
+const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent.startsWith(name))
+const field = (label: string) => find<HTMLInputElement>(`#${CSS.escape([...document.querySelectorAll('[role=dialog] label')].find((each) => each.textContent.startsWith(label))!.getAttribute('for')!)}`)
+const answers = () => [...document.querySelectorAll<HTMLElement>('[role=dialog] [role=radio]')]
+const lines = () => [...document.querySelectorAll<HTMLElement>('[data-line]')].map((row) => [Object.values({ ...names, a: 'ของสมมติ ก', b: 'กล่องสมมติ' }).find((name) => row.textContent.includes(name)), row.querySelector('input')?.value])
+/** Types in the search, and waits until it looked. */
+const seek = async (typed: string) => { await choose(find<HTMLInputElement>('[role=combobox]'), typed); await pass(150) }
+const total = () => find('[aria-label=ต้องชำระ]').lastChild!.textContent
+function database() {
+  const opened = openStore()
+  onTestFinished(() => opened.db.close())
+  return { opened, added: opened.db.table('added'), bills: () => opened.db.table<KeptBill>('bills').orderBy('id').toArray().then((all) => all.toSorted((a, b) => a.seq - b.seq)) }
+}
+const ready = () => shows(() => { expect(document.querySelector('[role=combobox]')).toBeTruthy(); expect(text()).not.toContain('ชุดเลขบิล') })
+async function open({ who = 0, bills = openBills() } = {}) {
+  const page = (its: number | null) => (its === null ? null : <TillPage {...till} deviceCode="A" bills={bills} person={people[its]!} staffName={staffName} />)
+  const show = await mount(page(who))
+  await ready()
+  return { bills, close: () => show(null), as: async (its: number) => { await show(null); await show(page(its)); await ready() } }
+}
+async function fill({ name, satang = '15', unit }: { name?: string; satang?: string; unit?: string }, kind: number | null = 0) {
+  if (name !== undefined) await choose(field('ชื่อสินค้า'), name)
+  await choose(field('ราคาขาย'), satang)
+  if (unit !== undefined) await choose(field('หน่วย'), unit)
+  if (kind !== null) await click(answers()[kind]!)
+}
+const confirm = () => click(button('เพิ่มแล้วใส่')!)
+/** From a barcode that the shop does not have. */
+async function create(code: string, name: string, satang?: string) {
+  await scan(code)
+  await click(button('เพิ่มเป็นสินค้าใหม่')!)
+  await fill({ name, ...(satang && { satang }) })
+  await confirm()
+  await shows(() => expect(dialog()).toBe(''))
+}
+async function pay() {
+  for (const key of ['F4', 'Enter']) await press(key)
+  await shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
+  await press('Enter')
+  await shows(() => expect(dialog()).toBe(''))
+}
+/** What the server makes of one that was added here. */
+const ofServer = (its: NewProduct, id: number, satang: number): (typeof server.products)[number] => { const { added: _, ...real } = asProduct(its); return { ...real, id, tillId: uuidOf(its.id), units: [{ ...real.units[0]!, id: id * 10, prices: [price(satang)] }] } }
+const time = () => /ข้อมูลขายล่าสุด [^ก-ฮ]*\S+ \S+ [\d:]+/.exec(text())?.[0]
+/** As if another tab got it from the server. */
+async function newer(products: typeof server.products) {
+  server.products = products
+  const store = saleStore(database().opened)
+  const before = time()
+  expect(await store.take({ ...answer(), serverTime: Date.now() + 120_000, position: 2 }, (await store.asking()) as Asked)).toEqual({ is: 'saved' })
+  // The page has it once it says another time.
+  await shows(() => expect(time()).not.toBe(before))
+}
+
+test('POS-03/S29 POS-03/S38 POS-03/S40 without the net two new products go in the bill with what the shop has, and the next bill finds them by barcode and by name', async () => {
+  await open()
+  server.isUp = false
+  await scan(codeOf(1))
+  await create(codeA, 'ของสมมติ ก')
+  expect([lines(), text().includes('ไม่พบ Barcode')]).toEqual([[[names[1], '1'], ['ของสมมติ ก', '1']], false])
+  await seek('3*กล่องสมมติ')
+  await click(button('เพิ่มเป็นสินค้าใหม่')!)
+  expect([field('ชื่อสินค้า').value, field('หน่วย').value]).toEqual(['กล่องสมมติ', 'ชิ้น'])
+  await fill({ satang: '20.50', unit: 'ขวด' })
+  await confirm()
+  await shows(() => expect(lines()).toEqual([[names[1], '1'], ['ของสมมติ ก', '1'], ['กล่องสมมติ', '3']]))
+  await scan(codeA)
+  await pay()
+  await scan(codeA)
+  expect(text()).not.toContain('ไม่พบ Barcode')
+  await seek('กล่องสมมติ')
+  await press('Enter')
+  await click(document.querySelector<HTMLElement>('[data-line] [aria-label^="เอา "]')!)
+  await pay()
+  await scan(codeOf(1))
+  await pay()
+
+  const [first, second, third] = (await database().bills()).map(({ content }) => content)
+  const { newProductLine, newProducts: [sample] } = JSON.parse(readFileSync(`${import.meta.dirname}/../../../../test/cases/sent-bill.json`, 'utf8')) as { newProductLine: BillContent['lines'][number]; newProducts: object[] }
+  const [a, b] = first!.newProducts!
+  expect([a, b]).toEqual([{ ...sample, id: a!.id, at: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+\+07:00$/) }, { ...a, id: b!.id, name: 'กล่องสมมติ', unit: 'ขวด', satang: 2_050, barcode: null, at: b!.at }])
+  expect(a!.id).not.toBe(b!.id)
+  expect(first!.lines[0]).toMatchObject({ product: 1, unit: 10, name: names[1] })
+  expect(first!.lines[0]).not.toHaveProperty('newProduct')
+  expect(first!.lines[1]).toEqual({ ...newProductLine, newProduct: a!.id })
+  expect(first!.lines[2]).toEqual({ ...newProductLine, newProduct: b!.id, name: 'กล่องสมมติ', unitName: 'ขวด', qty: 3, normal: 6_150, total: 6_150 })
+  expect([second!.lines.map(({ newProduct }) => newProduct), second!.newProducts, 'newProducts' in third!]).toEqual([[b!.id], [b], false])
+})
+
+test('POS-03/S30 what the shop has is sold as before, and nobody is asked to add it, nor what is not sold now', async () => {
+  const { as } = await open()
+  for (const typed of ['Demo Alpha', 'Demo Beta']) {
+    await seek(typed)
+    await shows(() => expect(text()).toContain(typed === 'Demo Beta' ? 'ขายไม่ได้' : 'พบ 1 รายการ'))
+    expect(button('เพิ่มเป็นสินค้าใหม่')).toBeUndefined()
+  }
+  await seek('')
+  await scan(codeOf(1))
+  expect([lines(), dialog()]).toEqual([[[names[1], '1']], ''])
+  // Of somebody else.
+  await scan(codeA)
+  expect(button('เพิ่มเป็นสินค้าใหม่')).toBeTruthy()
+  await as(1)
+  await scan(codeA)
+  await shows(() => expect(text()).toContain('ไม่พบ Barcode'))
+  expect(button('เพิ่มเป็นสินค้าใหม่')).toBeUndefined()
+})
+
+test.each([
+  ['nobody answered', { name: 'ของสมมติ ก' }, null, 'ตอบก่อนว่าเป็นยาหรือไม่'],
+  ['it is a drug', { name: 'ของสมมติ ก' }, 1, 'ให้เภสัชกรเพิ่ม'], ['nobody is sure', { name: 'ของสมมติ ก' }, 2, 'ให้เภสัชกรเพิ่ม'],
+  ['it has the name of an ingredient', { name: 'FAKECILLIN 500 mg' }, 0, 'ให้เภสัชกรเพิ่ม'],
+  ['there is no name', { name: ' ' }, 0, 'ใส่ชื่อสินค้า'], ['the name is too long', { name: 'ก'.repeat(201) }, 0, 'ไม่เกิน 200'], ['a barcode is in the name', { name: `ของสมมติ${codeB}` }, 0, 'มีเลขเหมือน Barcode'],
+  ['there is no unit', { name: 'ของสมมติ ก', unit: '' }, 0, 'ใส่หน่วย'], ['the unit is too long', { name: 'ของสมมติ ก', unit: 'ก'.repeat(51) }, 0, 'ไม่เกิน 50'], ['a barcode is in the unit', { name: 'ของสมมติ ก', unit: codeB }, 0, 'มีเลขเหมือน Barcode'],
+  ['there is no price', { name: 'ของสมมติ ก', satang: '' }, 0, 'ใส่ราคาขาย'], ['the price is 0', { name: 'ของสมมติ ก', satang: '0' }, 0, 'ต้องมากกว่า 0'], ['the price is too high', { name: 'ของสมมติ ก', satang: '1000000.01' }, 0, 'ไม่เกิน 1,000,000'], ['a barcode is the price', { name: 'ของสมมติ ก', satang: '96385074' }, 0, 'เหมือนเลข Barcode'],
+  ['the shop has the name', { name: ' demo  alpha (สมมติ)' }, 0, 'ร้านมีสินค้านี้แล้ว'],
+] as const)('POS-03/S31 POS-03/S32 POS-03/S33 POS-03/S35 nothing is added when %s', async (_, its, kind, why) => {
+  await open()
+  await scan(codeA)
+  await click(button('เพิ่มเป็นสินค้าใหม่')!)
+  expect(answers().map((each) => each.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false'])
+  await fill(its, kind)
+  await confirm()
+  expect([dialog().includes(why), lines(), await database().added.count()]).toEqual([true, [], 0])
+})
+
+test('POS-03/S33 POS-03/S34 the longest name and unit and the highest price are taken, and a wrong barcode is left out and told before', async () => {
+  await open()
+  await scan('9000000000002')
+  await click(button('เพิ่มเป็นสินค้าใหม่')!)
+  expect(dialog()).toContain('จะเพิ่มโดยไม่มี Barcode')
+  await fill({ name: 'ก'.repeat(200), unit: 'ข'.repeat(50), satang: '1,000,000' })
+  await confirm()
+  await shows(() => expect(total()).toBe('1,000,000.00'))
+  expect(await database().added.toArray()).toEqual([expect.objectContaining({ barcode: null, satang: 100_000_000 })])
+})
+
+test('POS-03/S35 what the shop has, or was added here, is offered instead, and one that is not sold says why', async () => {
+  await open()
+  await create(codeA, 'ของสมมติ ก')
+  for (const [name, code] of [[names[1], codeB], ['ของสมมติ ก', codeC]] as const) {
+    await scan(code)
+    await click(button('เพิ่มเป็นสินค้าใหม่')!)
+    await choose(field('ชื่อสินค้า'), name)
+    await click(button('ใส่ 1 ')!)
+  }
+  expect(lines()).toEqual([['ของสมมติ ก', '2'], [names[1], '1']])
+  await scan(codeD)
+  await click(button('เพิ่มเป็นสินค้าใหม่')!)
+  await choose(field('ชื่อสินค้า'), names[2])
+  expect([dialog().includes('ร้านมีสินค้านี้แล้ว'), button('ใส่ 1 ')]).toEqual([true, undefined])
+  expect(await database().added.count()).toBe(1)
+})
+
+test.each(['ชื่อสินค้า', 'ราคาขาย', 'หน่วย'])('POS-03/S36 a scan with the focus on %s confirms nothing, leaves nothing there, and is told', async (label) => {
+  await open()
+  await scan(codeA)
+  await click(button('เพิ่มเป็นสินค้าใหม่')!)
+  await fill({ name: 'ของสมมติ ก' })
+  const before = field(label).value
+  await act(async () => field(label).focus())
+  await scan(codeB)
+  expect([field(label).value, dialog().includes('ยังไม่ได้ใส่สินค้าที่ยิง'), lines(), await database().added.count()]).toEqual([before, true, [], 0])
+  await act(async () => answers()[0]!.focus())
+  await scan(codeB)
+  expect([dialog() !== '', lines()]).toEqual([true, []])
+})
+
+test('POS-03/S37 a product that cannot be kept is not in the bill, and what was typed is still there for another try', async () => {
+  await open()
+  await scan(codeA)
+  await click(button('เพิ่มเป็นสินค้าใหม่')!)
+  await fill({ name: 'ของสมมติ ก' })
+  const real = IDBObjectStore.prototype.add
+  const spy = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, ...its) {
+    if (this.name === 'added') throw new DOMException('', 'QuotaExceededError')
+    return real.apply(this, its)
+  })
+  await confirm()
+  await shows(() => expect(dialog()).toContain('ยังไม่ได้เพิ่ม พื้นที่ของเครื่องนี้เต็ม'))
+  expect([field('ชื่อสินค้า').value, lines()]).toEqual(['ของสมมติ ก', []])
+  spy.mockRestore()
+  await confirm()
+  await shows(() => expect(lines()).toEqual([['ของสมมติ ก', '1']]))
+})
+
+test('POS-03/S39 POS-03/S43 new products stay with their lines when the bill waits, the page is closed, the screen is locked and somebody else sells on', async () => {
+  const page = await open()
+  await scan(codeOf(1))
+  await create(codeA, 'ของสมมติ ก')
+  await create(codeB, 'กล่องสมมติ', '20')
+  await scan(codeB)
+  const all = [[names[1], '1'], ['ของสมมติ ก', '1'], ['กล่องสมมติ', '2']]
+  expect(lines()).toEqual(all)
+  await click(button('พักบิล')!)
+  await shows(() => expect(total()).toBe('0.00'))
+  // One that nobody can read, as on a disk that is damaged.
+  await database().added.add({ ...till, id: 2 ** 52 + 5, name: 7 })
+  await page.close()
+  const second = await open()
+  await click(button('ที่พัก')!)
+  await shows(() => expect(button('เรียกกลับ')).toBeTruthy())
+  await click(button('เรียกกลับ')!)
+  await shows(() => expect([lines(), total()]).toEqual([all, '100.00']))
+  await second.close()
+  const again = await open()
+  await shows(() => expect(lines()).toEqual(all))
+  await again.as(1)
+  await click(button('รับช่วงบิลนี้มาขายต่อ')!)
+  await click(document.querySelector<HTMLElement>('[data-line="2"] [aria-label^="เอา "]')!)
+  await act(async () => find('[data-line="3"] input').focus())
+  await choose(find<HTMLInputElement>('[data-line="3"] input'), '5')
+  await act(async () => find('[role=combobox]').focus())
+  expect([lines(), total()]).toEqual([[[names[1], '1'], ['กล่องสมมติ', '5']], '145.00'])
+  await pay()
+  const { content } = (await database().bills())[0]!
+  expect([content.seller, content.total, content.lines.map(({ name, newProduct }) => [name, newProduct]), content.newProducts?.map(({ id, name, by }) => [id, name, by])]).toEqual([2, 14_500, [[names[1], undefined], ['กล่องสมมติ', expect.any(String)]], [[content.lines[1]!.newProduct, 'กล่องสมมติ', 1]]])
+})
+
+test('POS-03/S41 once the server has it only that one is found, the open bill goes on with it, and a new price waits for whoever sells', async () => {
+  await open()
+  await create(codeA, 'ของสมมติ ก')
+  await create(codeB, 'กล่องสมมติ')
+  const [a] = await database().added.toArray() as NewProduct[]
+  const isA = a!.barcode === codeA
+  await newer([...server.products, ofServer(a!, 17, 1_900)])
+  await shows(() => expect(text()).toContain('ข้อมูลเปลี่ยนระหว่างขาย 1 ข้อ'))
+  expect(lines()).toEqual([['ของสมมติ ก', '1'], ['กล่องสมมติ', '1']])
+  await scan(a!.barcode!)
+  expect(lines()).toEqual([['ของสมมติ ก', isA ? '2' : '1'], ['กล่องสมมติ', isA ? '1' : '2']])
+  await press('F4')
+  await pass(750)
+  await click(button('รับทราบ 1 ข้อที่เปลี่ยน')!)
+  await pass(750)
+  await press('Escape')
+  await pay()
+  const { content } = (await database().bills())[0]!
+  expect(content.lines.map(({ product, newProduct }) => [product, !!newProduct]).toSorted()).toEqual([[0, true], [17, false]])
+  expect(content.newProducts).toHaveLength(1)
+})
+
+test('POS-03/S41 a bill that is being paid when the server has it stays what it was, and is sold as the new product', async () => {
+  await open()
+  await create(codeA, 'ของสมมติ ก')
+  await create(codeB, 'กล่องสมมติ', '20')
+  await press('F4')
+  await shows(() => expect(dialog()).toContain('รับเงิน'))
+  const added = await database().added.toArray() as NewProduct[]
+  await newer([...server.products, ...added.map((its, i) => ofServer(its, 17 + i, 9_900))])
+  await press('Enter')
+  await shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
+  const { content } = (await database().bills())[0]!
+  expect([content.total, content.lines.map(({ product, newProduct }) => [product, content.newProducts?.find(({ id }) => id === newProduct)?.name])]).toEqual([3_500, [[0, 'ของสมมติ ก'], [0, 'กล่องสมมติ']]])
+  await press('Enter')
+  await scan(codeA)
+  await shows(() => expect(total()).toBe('99.00'))
+})
+
+test('POS-03/S41 a bill that may have been sold already stays what it was too', async () => {
+  const { bills } = await open()
+  await create(codeA, 'ของสมมติ ก')
+  const [its] = await database().added.toArray() as NewProduct[]
+  const unsure = vi.spyOn(bills, 'isUnsure').mockReturnValue(true)
+  await newer([...server.products, ofServer(its!, 17, 9_900)])
+  expect([total(), text().includes('ข้อมูลเปลี่ยนระหว่างขาย')]).toEqual(['15.00', false])
+  unsure.mockRestore()
+  await scan(codeOf(1))
+  await shows(() => expect(text()).toContain('ข้อมูลเปลี่ยนระหว่างขาย 1 ข้อ'))
+})
+
+test('POS-03/S44 a new product takes a discount, and is on the receipt', async () => {
+  await open()
+  await scan(codeOf(1))
+  await create(codeA, 'ของสมมติ ก')
+  await click(button('ส่วนลดท้ายบิล')!)
+  await pass(20)
+  await choose(field('ส่วนลด'), '5')
+  await click(button('ใช้ส่วนลด')!)
+  await pass(20)
+  expect(total()).toBe('55.00')
+  for (const key of ['F4', 'Enter']) await press(key)
+  await shows(() => expect(dialog()).toContain('เริ่มบิลใหม่'))
+  await pass(300)
+  await click(button('ใบเสร็จ')!)
+  await shows(() => expect(find('[aria-label^=ตัวอย่างใบเสร็จ]').textContent).toMatch(/ของสมมติ ก.*15\.00.*55\.00/))
+  const { content } = (await database().bills())[0]!
+  expect([content.total, content.newProducts?.length]).toEqual([5_500, 1])
+})
+
+test('POS-03/S42 POS-03/S44 new products go with the data of a device that was revoked, a bill that was not sent still says all of them, and none of it is a drug on the labels', async () => {
+  await open()
+  await create(codeA, 'ของสมมติ ก')
+  await create(codeB, 'กล่องสมมติ')
+  await pay()
+  const { opened, added, bills } = database()
+  const store = saleStore(opened)
+  const set = await store.read({ shopId: 1 })
+  const bill = (await bills())[0]!
+  expect(drugsIn(bill, set as Extract<typeof set, { is: 'ready' }>)).toEqual([])
+  await store.belongTo({ shopId: 1, deviceId: 2 })
+  expect([await added.count(), (await bills())[0]!.content.newProducts]).toEqual([0, bill.content.newProducts])
+  expect(bill.content.newProducts?.map(({ name }) => name)).toEqual(['ของสมมติ ก', 'กล่องสมมติ'])
+})

@@ -7,6 +7,7 @@ import { isSameHere, type Here } from './origin'
 import type { LabelLineField } from './label-words'
 import type { OtherPaid } from './paid'
 import { newKey } from './new-key'
+import { numbersIn } from './new-product'
 import { isSame, type SaleSet } from './sale-data'
 
 // The bill that is being sold, while the page to sell on is away because the screen is locked, and whether it is being paid
@@ -119,7 +120,7 @@ export function openBills() {
   let untold: SoldCart[] = []
   /** The cart with this id has goods in it that this bill sold before. word: says so once the page was closed, until the last of them is out. */
   let follows: { id: string; bill: KeptBill; word?: Unsaid } | null = null
-  const inBoth = ({ lines }: Cart) => { const all = follows?.bill.content.lines; return lines.filter((l) => all?.some(({ product }) => product === l.productId)).map((l) => l.productId) }
+  const inBoth = ({ lines }: Cart) => { const all = follows?.bill.content.lines; return lines.filter((l) => all?.some((one) => numbersIn(one).product === l.productId)).map((l) => l.productId) }
   let leftOut: LeftOut | null = null
   let words: Words | null = null
   /** null: nobody can read which they are. */
@@ -402,7 +403,7 @@ export function openBills() {
       const here = cart?.lines.map((l) => ({ product: l.productId, unit: l.unitId, qty: l.quantity })) ?? []
       // Of the bill itself it is known now. Any other one that is sold here is for the next customer.
       doubts = how === 'otherwise' || how === 'left' || doubts.some(({ id }) => id === bill.id) ? doubts.filter(({ id }) => id !== bill.id) : []
-      const { lines } = bill.content
+      const lines = bill.content.lines.map((l) => ({ ...l, ...numbersIn(l) }))
       type Goods = Pick<(typeof lines)[number], 'product' | 'unit' | 'qty'>
       const count = (all: readonly Goods[], { product, unit }: Goods) => all.reduce((n, l) => (l.product === product && l.unit === unit ? n + l.qty : n), 0)
       const hasMore = (these: readonly Goods[], those: readonly Goods[]) => how !== 'otherwise' && these.some((l) => count(these, l) > count(those, l))

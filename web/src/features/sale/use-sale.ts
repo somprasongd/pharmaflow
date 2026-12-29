@@ -9,10 +9,13 @@ import { readEntry, type Entry } from '@/local/entry'
 import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount, type Tried } from '@/local/give'
 import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/noted'
 import { newKey } from '@/local/new-key'
+import { withReal } from '@/local/added-products'
+import type { NewProduct } from '@/local/new-product'
 import type { OpenBill, OpenBills } from '@/local/open-bill'
 import type { OtherPaid } from '@/local/paid'
 import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
+import type { Saved } from '@/local/sale-store'
 import { UNKNOWN } from '@/ui/unknown'
 import { clearedWords, cut, nameInSale, notPaying, refusals, wasWords, whyNot } from './sale-words'
 
@@ -37,12 +40,14 @@ export interface SaleInput {
   onDutyPin?: ((staffId: number, at: number, isNew: boolean) => void) | undefined
   /** Where the bill is while this page is away. Missing: it goes with the page. */
   bills?: OpenBills | undefined
+  /** Keeps a product that somebody adds while they sell, and gives a set that has it. Missing: none can be added here. */
+  onNewProduct?: ((its: NewProduct) => Promise<Saved>) | undefined
 }
 
 /** What was put in, taken out or put together last. key: its line. */
 interface Said { text: string; line: number | null }
 /** Something did not go as whoever sells may think. It stays until somebody closes it, whatever is scanned next. */
-export interface Trouble { id: number; kind: 'block' | 'warn'; title: string; text?: string; choices?: { code: string; places: readonly Place[]; quantity: number } }
+export interface Trouble { id: number; kind: 'block' | 'warn'; title: string; text?: string; choices?: { code: string; places: readonly Place[]; quantity: number }; /** A barcode that the shop does not have. */ missing?: { code: string; quantity: number } }
 /** For the page to pay on: a bill, and what it was checked with. All that sell in bill-store.ts needs, but for the money. */
 export interface ToPay { set: Till; around: Now; checked: CheckedCart; approvals: readonly Proven[] }
 /** again: just before it is kept, with the time and the data of then. null: it is not as it was shown any more, and the page to sell on says what
@@ -100,7 +105,8 @@ const nextBill = (now: State, id: string, its: Now, back: OpenBill | null = null
 /** What this device knows on that day, and the products of the set that nobody can read. Those are not sold, and all others are. */
 function readDay(set: SaleInput['set'], today: string) {
   const day = onDay(set, today)
-  const catalogue = catalogueOf(day.products.values())
+  // One that the server has by now is found as that, and stays here for the bills that have it.
+  const catalogue = catalogueOf([...day.products.values()].filter(({ added }) => !added?.real || !day.products.has(added.real.product)))
   for (const { id } of catalogue.wrong) day.products.delete(id)
   return { day, catalogue, unread: set.products.length - day.products.size }
 }
@@ -134,7 +140,9 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     act((now) => nextBill(now, billId, around, back && 'cart' in back ? back : null, isTurn && turn.how ? turnWords[turn.how] : ''))
   }
 
-  useEffect(() => { act((now) => settle(now, around)); bills.ageWaiting(around) }, [around, bills])
+  // Not while it may have been sold with the new product: it would look like another sale.
+  const mayTurnReal = !payment && !bills.isUnsure(cart.id) && !bills.soldBefore(cart.id)
+  useEffect(() => { act((now) => settle(mayTurnReal && now.cart.id === cart.id ? { ...now, cart: withReal(now.cart, around.products) } : now, around)); bills.ageWaiting(around) }, [around, bills, cart.id, mayTurnReal])
   // Its goods are not here any more, also while it waits for the number of the next one.
   if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => nextBill(now, billId, around))
   // It may have been sold before all of it went out. What comes next is for somebody else, who has to get a bill too.
@@ -199,7 +207,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     if (entry.is === 'wrong_quantity') return warnWith('ยังไม่ได้ใส่ เพราะอ่านจำนวนหน้า * ไม่ได้', `อ่านได้ ${cut(entry.typed)} จำนวนต้องเป็น 1 ถึง 9,999`)
     const scanned = catalogue.scan(entry.is === 'code' ? entry.code : entry.words)
     const { quantity } = entry
-    if (scanned.is === 'unknown') return warnWith(`ไม่พบ Barcode ${cut(scanned.code)}`, `${unread ? `มีสินค้า ${unread} ตัวที่อ่านไม่ได้ จึงไม่ทราบว่าร้านมีเลขนี้หรือไม่` : 'ไม่มีเลขนี้ในสินค้าของร้าน'} จึงยังไม่ได้ใส่ในบิล`)
+    if (scanned.is === 'unknown') return warn({ kind: 'warn', title: `ไม่พบ Barcode ${cut(scanned.code)}`, missing: { code: scanned.code, quantity }, text: [`${unread ? `มีสินค้า ${unread} ตัวที่อ่านไม่ได้ จึงไม่ทราบว่าร้านมีเลขนี้หรือไม่` : 'ไม่มีเลขนี้ในสินค้าของร้าน'} จึงยังไม่ได้ใส่ในบิล`, note].filter(Boolean).join(' · ') })
     if (scanned.is === 'choose') return warnWith('Barcode นี้มีหลายรายการ เลือกให้ตรงกับของในมือ', undefined, { code: entry.is === 'code' ? entry.code : entry.words, places: scanned.places, quantity })
     put(scanned.place, quantity, note)
   }
