@@ -41,6 +41,9 @@ var untraced = map[string]string{
 	"sale.queue_closed: insert update delete":  "a part of sale.queue_closing, which leaves an entry that says who and when. The database refuses every later change (BIL-01/S56)",
 	"sale.sale_other: insert update delete":    "the row itself says who and when. The database refuses every later change (BIL-01/S12)",
 
+	"sale.sale_return_line: insert update delete":    "a part of sale.sale_return, which leaves an entry that says who and when. The database refuses every later change (BIL-03/S10)",
+	"sale.sale_return_payment: insert update delete": "a part of sale.sale_return, which leaves an entry that says who and when. The database refuses every later change (BIL-03/S10)",
+
 	"platform.file_check: insert update delete":   "machinery: how far the weekly comparison of files is, and how the last one ended. The log says that too",
 	"platform.file_loose: insert update delete":   "machinery: since when a file in the storage has no row. It changes nothing that belongs to a shop",
 	"platform.installation: insert update delete": "machinery: one random number, made by the migration. The server may only read it (OFF-01/S158)",
@@ -281,6 +284,11 @@ var shown = map[string]string{
 	"sale.queue_closing.entry":       "the number that a device made up for a bill, or a number of the server. It says nothing about the bill",
 	"sale.queue_closing.is_by_party": "yes, no or not known",
 
+	"sale.sale_return.sale_id": "a number",
+	"sale.sale_return.n":       "a number: the first return of the bill is 1",
+	"sale.sale_return.amount":  "what the customer got back, which everybody who may read the bill sees. No cost",
+	"sale.sale_return.is_void": "yes or no",
+
 	"stock.lot.product_id":          "a number",
 	"stock.lot.lot_no":              "the number on a pack, not about a person",
 	"stock.lot.mfg_date":            "the date on a pack",
@@ -378,6 +386,14 @@ var hidden = map[string]string{
 	"purchase.goods_receipt_void.reason":           "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 	"sale.queue_closing.reason":                    "free text, in which somebody may write a name or a cost. The server may not change it, and the row keeps it",
 	"purchase.goods_receipt_price_decision.reason": "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
+
+	"sale.sale_return.reason":       "free text, in which somebody may say something about health. The server may not change it, and the row keeps it",
+	"sale.sale_return.return_no":    "the number of the bill and n. The entry has n, and the row keeps it",
+	"sale.sale_return.event_id":     "a number that a device made up. The server may not change it, and the row keeps it",
+	"sale.sale_return.content_hash": "tells whether the same was asked twice. It is made from the reason too, so nobody may try to guess that",
+	"sale.sale_return.device_id":    "the entry has the device",
+	"sale.sale_return.series":       "a name of a counter. The server may not change it, and the row keeps it",
+	"sale.sale_return.device_seq":   "a number. The server may not change it, and the row keeps it",
 
 	"platform.file_object.kind":           "says something about somebody's health, as a medical certificate does. The row keeps it, and the server may not change it",
 	"platform.file_object.is_health_data": "PostgreSQL makes it from the kind",

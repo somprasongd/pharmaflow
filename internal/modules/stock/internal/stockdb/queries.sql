@@ -33,6 +33,14 @@ values (sqlc.arg(ref), sqlc.arg(product), sqlc.arg(qty), sqlc.arg(why), sqlc.nar
 select b.id, b.ref, b.product_id, b.qty, b.why, b.claimed_lot, coalesce(b.box_expires_on::text, '')::text as on_box
 from stock.backorder b where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) order by b.id;
 
+-- name: SoldLots :many
+-- What these lines of bills took from each lot, when the bill came and when a backorder was filled since. Lot 0: what still waits for a lot.
+select m.ref, m.lot_id, (-sum(m.qty_delta))::integer as qty, stock.is_expired(l.exp_date) as is_expired
+from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) and m.type = 'sale' group by m.ref, m.lot_id, l.exp_date
+union all select b.ref, 0, sum(b.qty + coalesce((select sum(m.qty_delta) from stock.stock_movement m where m.shop_id = b.shop_id and m.backorder_id = b.id), 0))::integer, false
+from stock.backorder b where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) group by b.ref order by 1, 2;
+
 -- name: ReadBackorder :many
 -- A backorder, once for each movement that filled some of it. filled 0: nothing did yet.
 select b.ref, b.product_id, b.qty, b.sold_at, coalesce(m.filled_by, '')::text as filled_by, coalesce(m.lot_id, 0)::bigint as lot_id, coalesce(-m.qty_delta, 0)::integer as filled,

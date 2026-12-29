@@ -172,22 +172,29 @@ func nameEach(ctx context.Context, r db.Reader, places map[*int64]**string) erro
 	return err
 }
 
-// bill reads all of one bill. Of one that who may not see it says the same as of none.
-func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.BillDetails, err error) {
+// find gives one bill as a list shows it, and what it was rounded by. Of one that who may not see it says the same as of none.
+func (who viewer) find(ctx context.Context, r db.Reader, id int64) (one saleapi.BillInList, rounding *int64, err error) {
 	ask := who.asks()
 	ask.Bill, ask.Most = &id, 1
 	ask.Since, ask.Until = everyDay[0], everyDay[1]
+	found, roundings, err := listBills(ctx, r, ask, who.seesQueue)
+	if err != nil {
+		return one, nil, err
+	} else if len(found) == 0 {
+		return one, nil, errNoBill
+	}
+	return found[0], roundings[0], nil
+}
+
+// bill reads all of one bill.
+func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.BillDetails, err error) {
 	err = s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
-		found, roundings, err := listBills(ctx, r, ask, who.seesQueue)
-		if err != nil {
+		if out.Bill, out.RoundingSatang, err = who.find(ctx, r, id); err != nil {
 			return err
-		} else if len(found) == 0 {
-			return errNoBill
 		}
-		out = saleapi.BillDetails{Bill: found[0], RoundingSatang: roundings[0]}
 		q := saledb.New(r)
 		if who.seesQueue {
-			reasons, err := q.BillReasons(ctx, saledb.BillReasonsParams{Shop: who.Shop, Sale: id, Hidden: ask.Hidden})
+			reasons, err := q.BillReasons(ctx, saledb.BillReasonsParams{Shop: who.Shop, Sale: id, Hidden: hiddenFrom(who.seesCosts)})
 			if err != nil {
 				return err
 			}

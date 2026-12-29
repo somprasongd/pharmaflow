@@ -391,7 +391,7 @@ func (q *Queries) AddShiftEvent(ctx context.Context, arg AddShiftEventParams) er
 }
 
 const billLines = `-- name: BillLines :many
-select l.position, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
+select l.id, l.position, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where l.shop_id = $1::bigint and l.sale_id = $2 order by l.position
 `
@@ -402,6 +402,7 @@ type BillLinesParams struct {
 }
 
 type BillLinesRow struct {
+	ID             int64
 	Position       int32
 	PrintedName    string
 	UnitName       string
@@ -425,6 +426,7 @@ func (q *Queries) BillLines(ctx context.Context, arg BillLinesParams) ([]BillLin
 	for rows.Next() {
 		var i BillLinesRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Position,
 			&i.PrintedName,
 			&i.UnitName,
@@ -556,6 +558,145 @@ func (q *Queries) BillReasons(ctx context.Context, arg BillReasonsParams) ([]Bil
 	for rows.Next() {
 		var i BillReasonsRow
 		if err := rows.Scan(&i.Position, &i.Why); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const billReturnLines = `-- name: BillReturnLines :many
+select t.return_id, l.position, t.lot_id, t.qty_base, t.condition, t.amount from sale.sale_return r join sale.sale_return_line t on t.shop_id = r.shop_id and t.return_id = r.id
+  join sale.sale_line l on l.shop_id = t.shop_id and l.id = t.line_id
+where r.shop_id = $1::bigint and r.sale_id = $2 order by t.id
+`
+
+type BillReturnLinesParams struct {
+	Shop int64
+	Sale int64
+}
+
+type BillReturnLinesRow struct {
+	ReturnID  int64
+	Position  int32
+	LotID     int64
+	QtyBase   int32
+	Condition string
+	Amount    int64
+}
+
+func (q *Queries) BillReturnLines(ctx context.Context, arg BillReturnLinesParams) ([]BillReturnLinesRow, error) {
+	rows, err := q.db.Query(ctx, billReturnLines, arg.Shop, arg.Sale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BillReturnLinesRow
+	for rows.Next() {
+		var i BillReturnLinesRow
+		if err := rows.Scan(
+			&i.ReturnID,
+			&i.Position,
+			&i.LotID,
+			&i.QtyBase,
+			&i.Condition,
+			&i.Amount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const billReturnPayments = `-- name: BillReturnPayments :many
+select p.return_id, p.method, p.channel, p.amount from sale.sale_return r join sale.sale_return_payment p on p.shop_id = r.shop_id and p.return_id = r.id
+where r.shop_id = $1::bigint and r.sale_id = $2 order by p.id
+`
+
+type BillReturnPaymentsParams struct {
+	Shop int64
+	Sale int64
+}
+
+type BillReturnPaymentsRow struct {
+	ReturnID int64
+	Method   string
+	Channel  *string
+	Amount   int64
+}
+
+func (q *Queries) BillReturnPayments(ctx context.Context, arg BillReturnPaymentsParams) ([]BillReturnPaymentsRow, error) {
+	rows, err := q.db.Query(ctx, billReturnPayments, arg.Shop, arg.Sale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BillReturnPaymentsRow
+	for rows.Next() {
+		var i BillReturnPaymentsRow
+		if err := rows.Scan(
+			&i.ReturnID,
+			&i.Method,
+			&i.Channel,
+			&i.Amount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const billReturns = `-- name: BillReturns :many
+select r.id, r.return_no, r.reason, r.amount, r.is_void, r.device_id, r.created_at, r.created_by from sale.sale_return r
+where r.shop_id = $1::bigint and r.sale_id = $2 order by r.n
+`
+
+type BillReturnsParams struct {
+	Shop int64
+	Sale int64
+}
+
+type BillReturnsRow struct {
+	ID        int64
+	ReturnNo  string
+	Reason    string
+	Amount    int64
+	IsVoid    bool
+	DeviceID  int64
+	CreatedAt pgtype.Timestamptz
+	CreatedBy int64
+}
+
+func (q *Queries) BillReturns(ctx context.Context, arg BillReturnsParams) ([]BillReturnsRow, error) {
+	rows, err := q.db.Query(ctx, billReturns, arg.Shop, arg.Sale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BillReturnsRow
+	for rows.Next() {
+		var i BillReturnsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReturnNo,
+			&i.Reason,
+			&i.Amount,
+			&i.IsVoid,
+			&i.DeviceID,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

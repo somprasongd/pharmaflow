@@ -676,6 +676,123 @@ export interface BillDetails {
   reasons?: BillQueueReason[];
 }
 
+export interface BillReturnableLot {
+  lotId: number;
+  /**
+     * As on the box, as it is now. Null: not known
+     * @nullable
+     */
+  lotNo: string | null;
+  /**
+     * As it is now, such as 2026-12-31. Null: not known
+     * @nullable
+     */
+  expiresOn: string | null;
+  /** That day is over, so it cannot be sold again. False also when the day is not known */
+  isExpired: boolean;
+  soldQty: number;
+  returnedQty: number;
+  /** What can still come back */
+  leftQty: number;
+}
+
+export interface BillReturnable {
+  /** That of BillLine */
+  line: number;
+  /**
+     * Why nothing of this line can be returned: goods_not_received when it was sold before the goods came in, so receive them first, or line_not_in_stock when it never took anything from the stock. Null: something could
+     * @nullable
+     */
+  why: string | null;
+  /**
+     * What was sold, in the base unit as every quantity here. Null: not known
+     * @nullable
+     */
+  qtyBase: number | null;
+  /**
+     * What all of the line came to, after its part of the discount of the bill. After n came back in all, the customer has netSatang × n ÷ qtyBase of it, rounded down
+     * @nullable
+     */
+  netSatang: number | null;
+  /** What still has no lot, because it was sold before the goods came in. That cannot come back yet */
+  lacksQty: number;
+  /** Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back */
+  lots: BillReturnableLot[];
+}
+
+/**
+ * sellable went back to its lot. The others are kept apart from what can be sold
+ */
+export type BillReturnedLineCondition = typeof BillReturnedLineCondition[keyof typeof BillReturnedLineCondition];
+
+
+export const BillReturnedLineCondition = {
+  ReturnedSellable: 'sellable',
+  ReturnedUnchecked: 'unchecked',
+  ReturnedUnsellable: 'unsellable',
+} as const;
+
+export interface BillReturnedLine {
+  line: number;
+  lotId: number;
+  qty: number;
+  /** sellable went back to its lot. The others are kept apart from what can be sold */
+  condition: BillReturnedLineCondition;
+  /** Its part of netSatang */
+  amountSatang: number;
+}
+
+export interface BillReturnedPayment {
+  method: BillPayMethod;
+  /**
+     * What the shop called it
+     * @nullable
+     */
+  channel: string | null;
+  amountSatang: number;
+}
+
+export interface BillReturn {
+  returnId: number;
+  /** Such as RF-RX-2569-12-A-000001-1 */
+  no: string;
+  at: string;
+  staffId: number;
+  /** @nullable */
+  staffName: string | null;
+  deviceId: number;
+  deviceName: string;
+  /** The whole bill was cancelled */
+  isVoid: boolean;
+  /** What the customer got */
+  amountSatang: number;
+  /** As somebody typed it, so it may say something about health. Not there without the right refund */
+  reason?: string;
+  lines: BillReturnedLine[];
+  payments: BillReturnedPayment[];
+}
+
+export interface BillReturns {
+  /**
+     * Why nothing of the bill can be returned: bill_amount_unknown when it does not say every quantity and amount, bill_amount_wrong when they do not add up. Then no amount below is known. Null: something can, or it all came back
+     * @nullable
+     */
+  why: string | null;
+  /**
+     * What the customer paid, after all discounts and rounding
+     * @nullable
+     */
+  paidSatang: number | null;
+  /**
+     * What they get when all that still can comes back at once. The last of the bill comes with what it was rounded by, so this may differ from what the lines make
+     * @nullable
+     */
+  leftSatang: number | null;
+  lines: BillReturnable[];
+  /** The first one first */
+  returns: BillReturn[];
+}
+
 export interface BillQueueClosing {
   at: string;
   /** @nullable */

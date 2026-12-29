@@ -1,0 +1,268 @@
+package sale
+
+import (
+	"context"
+	"encoding/json"
+	"math/big"
+	"slices"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/money"
+)
+
+// What customers bring back of a bill (docs/design/02-flows-rules.md section 3, test/scenarios/BIL-03.md).
+
+// Why something cannot come back. The codes of the answer.
+const (
+	amountUnknown    = "bill_amount_unknown" // these two: nobody can tell what a customer gets back, whatever they bring
+	amountWrong      = "bill_amount_wrong"
+	goodsNotReceived = "goods_not_received"
+	lineNotInStock   = "line_not_in_stock"
+)
+
+// returnable is what a bill sold and what came back of it, so what can still come back.
+type returnable struct {
+	lines          []returnableLine // each line of the bill, from line 1
+	paid, refunded int64            // satang
+	why            string           // amountUnknown or amountWrong. Then no net and no paid is right
+	returns        []saledb.BillReturnsRow
+	came           []saledb.BillReturnLinesRow
+}
+
+type returnableLine struct {
+	net       int64 // satang, after all discounts
+	qty, back int32 // sold, and came back
+	lots      []returnableLot
+	lacks     int32 // sold, and still without a lot
+}
+
+type returnableLot struct {
+	stock.SoldLot
+	back int32
+}
+
+// part is some of a line that comes back.
+type part struct {
+	line int // in returnable.lines
+	qty  int32
+}
+
+// readReturnable is for a bill that the reader may see.
+func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable, err error) {
+	q, shop := saledb.New(r), r.Actor().Shop
+	rows, err := q.BillLines(ctx, saledb.BillLinesParams{Shop: shop, Sale: bill})
+	if err != nil {
+		return b, err
+	}
+	refs := make([]string, len(rows))
+	for i, l := range rows {
+		refs[i] = refOf(l.ID)
+	}
+	sold, err := stock.SoldBy(ctx, r, refs)
+	if err != nil {
+		return b, err
+	}
+	if b.returns, err = q.BillReturns(ctx, saledb.BillReturnsParams{Shop: shop, Sale: bill}); err != nil {
+		return b, err
+	}
+	if b.came, err = q.BillReturnLines(ctx, saledb.BillReturnLinesParams{Shop: shop, Sale: bill}); err != nil {
+		return b, err
+	}
+	for _, one := range b.returns {
+		b.refunded += one.Amount
+	}
+	var said Bill
+	if len(rows) == 0 || json.Unmarshal(rows[0].Content, &said) != nil || len(said.Lines) != len(rows) {
+		b.why = amountUnknown
+	}
+	for i, l := range rows {
+		one := returnableLine{lacks: sold[refs[i]].Lacks}
+		if l.QtyBase == nil {
+			b.why = amountUnknown
+		} else {
+			one.qty = *l.QtyBase
+		}
+		for _, lot := range sold[refs[i]].Lots {
+			back := int32(0)
+			for _, c := range b.came {
+				if c.Position == l.Position && c.LotID == lot.Lot {
+					back += c.QtyBase
+				}
+			}
+			one.back += back
+			one.lots = append(one.lots, returnableLot{lot, back})
+		}
+		b.lines = append(b.lines, one)
+	}
+	if b.why == "" {
+		b.why = b.price(said)
+	}
+	return b, nil
+}
+
+// price fills in what the customer paid, and says why nobody can tell.
+func (b *returnable) price(said Bill) (why string) {
+	given, _ := gifts(said)
+	paid, discounted := said.sum(), slices.Contains(given, 0)
+	if said.Total == nil || paid == nil {
+		return amountUnknown
+	}
+	left := *said.Total
+	if left < 0 || left > money.Most {
+		why = amountWrong
+	}
+	for i, l := range said.Lines {
+		if l.Total == nil || l.Discount == nil && discounted { // without a discount of the bill a terminal says nothing of its parts
+			return amountUnknown
+		}
+		off := amount(l.Discount)
+		if off < 0 || *l.Total < off || *l.Total > money.Most {
+			why = amountWrong
+			continue
+		}
+		b.lines[i].net = *l.Total - off
+		left -= b.lines[i].net
+	}
+	is := new(big.Int).Add(big.NewInt(*said.Total), big.NewInt(amount(said.Rounding)))
+	if why != "" || left != 0 || paid.Cmp(is) != 0 || paid.Sign() < 0 || paid.CmpAbs(big.NewInt(money.Most)) > 0 ||
+		slices.ContainsFunc(said.paid(), func(p Payment) bool { return *p.Amount < 0 }) {
+		return amountWrong
+	}
+	b.paid = paid.Int64()
+	return ""
+}
+
+// worth is what all that came back of the line comes to, rounded down.
+func (l returnableLine) worth() int64 {
+	satang, _, _ := money.Part(l.net, int64(l.back), int64(l.qty)) // never more than net
+	return satang
+}
+
+// rest is all that can still come back.
+func (b returnable) rest() (parts []part) {
+	for i, l := range b.lines {
+		for _, lot := range l.lots {
+			if left := lot.Qty - lot.back; left > 0 {
+				parts = append(parts, part{i, left})
+			}
+		}
+	}
+	return parts
+}
+
+// comesTo is what the customer gets when these come back too, in satang. It goes by all that came back so far, so
+// it adds up to the same in any order and is never more than they paid. With the last of the bill they get what is left of that.
+func (b returnable) comesTo(parts []part) (total int64) {
+	lines, isAll := slices.Clone(b.lines), true
+	for _, p := range parts {
+		lines[p.line].back += p.qty
+	}
+	for _, l := range lines {
+		total += l.worth()
+		isAll = isAll && l.back == l.qty
+	}
+	if isAll || total > b.paid { // more: it was rounded down when they paid
+		total = b.paid
+	}
+	return total - b.refunded
+}
+
+func (h handlers) GetBillReturns(ctx context.Context, r saleapi.GetBillReturnsRequestObject) (saleapi.GetBillReturnsResponseObject, error) {
+	if err := maySeeBills(ctx); err != nil {
+		return nil, err
+	}
+	out, err := h.s.returns(ctx, viewerOf(ctx), org.CallerOf(ctx).May(org.Refund), r.Id)
+	if err != nil {
+		return nil, err
+	}
+	return saleapi.GetBillReturns200JSONResponse(out), nil
+}
+
+// returns reads what came back of a bill, and what still can. Only who mayRefund gets the reasons: they may say something about health.
+func (s *Service) returns(ctx context.Context, who viewer, mayRefund bool, bill int64) (out saleapi.BillReturns, err error) {
+	err = s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
+		if _, _, err := who.find(ctx, r, bill); err != nil {
+			return err
+		}
+		b, err := readReturnable(ctx, r, bill)
+		if err != nil {
+			return err
+		}
+		if out.Lines, err = b.shown(ctx, r); err != nil {
+			return err
+		}
+		if out.Why = orNull(b.why); b.why == "" {
+			out.PaidSatang, out.LeftSatang = &b.paid, new(b.comesTo(b.rest()))
+			for i, l := range b.lines {
+				out.Lines[i].NetSatang = &l.net
+			}
+		}
+		out.Returns, err = b.cameBack(ctx, r, bill, mayRefund)
+		return err
+	})
+	return out, err
+}
+
+// shown is the lines without any money.
+func (b returnable) shown(ctx context.Context, r db.Reader) ([]saleapi.BillReturnable, error) {
+	ids := []int64{}
+	for _, l := range b.lines {
+		for _, lot := range l.lots {
+			ids = append(ids, lot.Lot)
+		}
+	}
+	lots, err := stock.LotsByID(ctx, r, ids)
+	all := make([]saleapi.BillReturnable, len(b.lines))
+	for i, l := range b.lines {
+		all[i] = saleapi.BillReturnable{Line: int32(i + 1), LacksQty: l.lacks, Lots: make([]saleapi.BillReturnableLot, len(l.lots))}
+		if l.qty > 0 {
+			all[i].QtyBase = &l.qty
+		}
+		if len(l.lots) == 0 {
+			all[i].Why = new(lineNotInStock)
+			if l.lacks > 0 {
+				all[i].Why = new(goodsNotReceived)
+			}
+		}
+		for k, lot := range l.lots {
+			is := lots[lot.Lot]
+			all[i].Lots[k] = saleapi.BillReturnableLot{LotId: lot.Lot, LotNo: is.LotNo, ExpiresOn: is.Expires, IsExpired: lot.IsExpired, SoldQty: lot.Qty, ReturnedQty: lot.back, LeftQty: lot.Qty - lot.back}
+		}
+	}
+	return all, err
+}
+
+func (b returnable) cameBack(ctx context.Context, r db.Reader, bill int64, mayRefund bool) ([]saleapi.BillReturn, error) {
+	paid, err := saledb.New(r).BillReturnPayments(ctx, saledb.BillReturnPaymentsParams{Shop: r.Actor().Shop, Sale: bill})
+	if err != nil {
+		return nil, err
+	}
+	devices, err := org.DeviceNames(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	all, names := make([]saleapi.BillReturn, len(b.returns)), map[*int64]**string{}
+	for i, one := range b.returns {
+		all[i] = saleapi.BillReturn{ReturnId: one.ID, No: one.ReturnNo, At: one.CreatedAt.Time, StaffId: one.CreatedBy, DeviceId: one.DeviceID, DeviceName: devices[one.DeviceID], IsVoid: one.IsVoid, AmountSatang: one.Amount,
+			Lines: []saleapi.BillReturnedLine{}, Payments: []saleapi.BillReturnedPayment{}}
+		if mayRefund {
+			all[i].Reason = &one.Reason
+		}
+		names[&all[i].StaffId] = &all[i].StaffName
+		for _, c := range b.came {
+			if c.ReturnID == one.ID {
+				all[i].Lines = append(all[i].Lines, saleapi.BillReturnedLine{Line: c.Position, LotId: c.LotID, Qty: c.QtyBase, Condition: saleapi.BillReturnedLineCondition(c.Condition), AmountSatang: c.Amount})
+			}
+		}
+		for _, p := range paid {
+			if p.ReturnID == one.ID {
+				all[i].Payments = append(all[i].Payments, saleapi.BillReturnedPayment{Method: saleapi.BillPayMethod(p.Method), Channel: p.Channel, AmountSatang: p.Amount})
+			}
+		}
+	}
+	return all, nameEach(ctx, r, names)
+}
