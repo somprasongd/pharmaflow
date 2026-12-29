@@ -1,6 +1,7 @@
 package sale
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"math/big"
@@ -24,10 +25,14 @@ const (
 	lineNotInStock   = "line_not_in_stock"
 )
 
+// smallestCoin is what cash comes back in at a shop that does not round, in satang.
+const smallestCoin = 25
+
 // returnable is what a bill sold and what came back of it, so what can still come back.
 type returnable struct {
 	lines          []returnableLine // each line of the bill, from line 1
 	paid, refunded int64            // satang
+	step           int64            // cash comes back in whole steps of so many satang
 	why            string           // amountUnknown or amountWrong. Then no net and no paid is right
 	returns        []saledb.BillReturnsRow
 	came           []saledb.BillReturnLinesRow
@@ -79,6 +84,10 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 	for _, one := range b.returns {
 		b.refunded += one.Amount
 	}
+	if b.step, err = org.CashRoundingOf(ctx, r); err != nil {
+		return b, err
+	}
+	b.step = cmp.Or(b.step, smallestCoin)
 	var said Bill
 	if len(rows) == 0 || json.Unmarshal(rows[0].Content, &said) != nil || len(said.Lines) != len(rows) {
 		b.why = amountUnknown
@@ -176,7 +185,8 @@ func (b returnable) rest() (parts []part) {
 }
 
 // comesTo is what the customer gets when these come back too, in satang, and the part of each in its line. It goes by all that came back so far, so
-// it adds up to the same in any order and is never more than they paid. With the last of the bill they get what is left of that.
+// it adds up to the same in any order and is never more than they paid. With the last of the bill they get what is left of that. It is nothing, and not
+// less, when the cash of before was raised by more than these are worth.
 func (b returnable) comesTo(parts []part) (total int64, each []int64) {
 	lines, isAll := slices.Clone(b.lines), true
 	for _, p := range parts {
@@ -192,7 +202,17 @@ func (b returnable) comesTo(parts []part) (total int64, each []int64) {
 	if isAll || total > b.paid { // more: it was rounded down when they paid
 		total = b.paid
 	}
-	return total - b.refunded, each
+	return max(0, total-b.refunded), each
+}
+
+// cashUp is what is added to the cash of a return that comes to satang, so that there are coins for it, and never more in all than they paid.
+// inCoins of web/src/features/bills/return-money.ts is the same, by test/cases/return-cash.json.
+func (b returnable) cashUp(cash, satang int64) int64 {
+	off := cash % b.step
+	if off <= 0 {
+		return 0
+	}
+	return min(b.step-off, b.paid-b.refunded-satang)
 }
 
 func (h handlers) GetBillReturns(ctx context.Context, r saleapi.GetBillReturnsRequestObject) (saleapi.GetBillReturnsResponseObject, error) {
@@ -219,6 +239,7 @@ func (s *Service) returns(ctx context.Context, who viewer, mayRefund bool, bill 
 		if out.Lines, err = b.shown(ctx, r); err != nil {
 			return err
 		}
+		out.CashStepSatang = b.step
 		if out.Why = orNull(b.why); b.why == "" {
 			left, _ := b.comesTo(b.rest())
 			out.PaidSatang, out.LeftSatang = &b.paid, &left

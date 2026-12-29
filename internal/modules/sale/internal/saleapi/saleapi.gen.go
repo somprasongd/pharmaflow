@@ -600,7 +600,7 @@ type BillReturn struct {
 
 // BillReturnConflict defines model for BillReturnConflict.
 type BillReturnConflict struct {
-	// AmountSatang Of amount_changed
+	// AmountSatang Of amount_changed: what the goods come to, before the cash is raised
 	AmountSatang *int64 `json:"amountSatang,omitempty"`
 
 	// Code As in Problem
@@ -630,7 +630,7 @@ type BillReturnLine struct {
 
 // BillReturnRequest defines model for BillReturnRequest.
 type BillReturnRequest struct {
-	// AmountSatang What the screen showed that the customer gets
+	// AmountSatang What the screen showed that the customer gets: what the goods come to, with or without what the cash was raised by, see cashStepSatang of BillReturns. Anything else is amount_changed
 	AmountSatang int64 `json:"amountSatang"`
 
 	// Epoch That of the SaleSet that the device had. After a restore, as with staffId
@@ -733,6 +733,9 @@ type BillReturnedPayment struct {
 
 // BillReturns defines model for BillReturns.
 type BillReturns struct {
+	// CashStepSatang What comes back in cash is raised to a whole number of these, but never to more in all than paidSatang. What the shop rounds by now, or 25 when it does not
+	CashStepSatang int64 `json:"cashStepSatang"`
+
 	// LeftSatang What they get when all that still can comes back at once. The last of the bill comes with what it was rounded by, so this may differ from what the lines make
 	LeftSatang *int64           `json:"leftSatang"`
 	Lines      []BillReturnable `json:"lines"`

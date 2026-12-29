@@ -159,6 +159,52 @@ func TestManyReturnsComeToWhatWasPaid(t *testing.T) {
 	equal(t, "BIL-03/S14 one more", s.gives(t, till, 1, 98, asks(0, back(1, 0, 1, sellable))), "returned_too_many 1")
 }
 
+// The shop does not round, then it does by 1 baht.
+func TestCashComesBackInCoins(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 3, nil, nil)
+	s.record(t, till, 1, bill(1, soaps(3, 333)))
+	one := back(1, 0, 1, sellable)
+	in := func(cash, bank int64) saleapi.BillReturnRequest {
+		r := asks(cash+bank, one)
+		if r.Payments = nil; cash > 0 {
+			r.Payments = append(r.Payments, saleapi.BillReturnedPayment{Method: inCash, AmountSatang: cash})
+		}
+		if bank > 0 {
+			r.Payments = append(r.Payments, saleapi.BillReturnedPayment{Method: "transfer", AmountSatang: bank})
+		}
+		return r
+	}
+	for i, step := range []struct {
+		scenario   string
+		key        byte
+		cash, bank int64
+		want       string
+	}{
+		{"BIL-03/S60 not up to the step", 1, 349, 0, "amount_changed 333"},
+		{"BIL-03/S60 above the step", 1, 351, 0, "amount_changed 333"},
+		{"BIL-03/S60 the next step", 1, 375, 0, "amount_changed 333"},
+		{"BIL-03/S60 down", 1, 325, 0, "amount_changed 333"},
+		{"BIL-03/S60 a transfer", 1, 0, 350, "amount_changed 333"},
+		{"BIL-03/S60 the cash was in steps before", 1, 217, 133, "amount_changed 333"},
+		{"BIL-03/S57 BIL-03/S60", 1, 250, 100, "RF-RX-2569-12-A-000001-1 350"},
+		{"", 0, 0, 0, ""}, // now it rounds
+		{"BIL-03/S61 again", 1, 250, 100, "RF-RX-2569-12-A-000001-1 350"},
+		{"BIL-03/S61 by the step of before", 2, 325, 0, "amount_changed 316"},
+		{"BIL-03/S57 BIL-03/S59", 3, 400, 0, "RF-RX-2569-12-A-000001-2 400"},
+		{"BIL-03/S58 more than they paid", 4, 300, 0, "amount_changed 249"},
+		{"BIL-03/S58", 5, 249, 0, "RF-RX-2569-12-A-000001-3 249"},
+	} {
+		if step.key == 0 {
+			s.run(t, "insert into org.shop_setting (shop_id, key, value) values (1, 'cash_rounding', '100')")
+			equal(t, "BIL-03/S57 what the shop set", fmt.Sprint(s.returnsOf(t, 1).CashStepSatang), "100")
+			continue
+		}
+		equal(t, fmt.Sprintf("%s (%d)", step.scenario, i), s.gives(t, till, 1, step.key, in(step.cash, step.bank)), step.want)
+	}
+	equal(t, "BIL-03/S63", s.rows(t, "select concat_ws(' ', r.amount, p.method, p.amount) from sale.sale_return r join sale.sale_return_payment p on p.return_id = r.id order by p.id"), "350 cash 250, 350 transfer 100, 400 cash 400, 249 cash 249")
+}
+
 func TestReturnsAtOnce(t *testing.T) {
 	s := withClosers(t)
 	s.record(t, till, 1, bill(1, soaps(1, 1000)))

@@ -5,8 +5,9 @@ import { IDBFactory } from 'fake-indexeddb'
 import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { BillDetails, BillLine, BillReturnable, BillReturnRequest, BillReturns } from '@/api/api.gen.schemas'
+import file from '../../../test/cases/return-cash.json'
 import { BillsPage } from '@/features/bills/bills-page'
-import { asPaid, comesTo, qtyIn, qtyWords } from '@/features/bills/return-money'
+import { asPaid, comesTo, inCoins, qtyIn, qtyWords } from '@/features/bills/return-money'
 import { newKey } from '@/local/new-key'
 import { returnStore } from '@/local/return-store'
 import { saleStore, type Asked } from '@/local/sale-store'
@@ -24,7 +25,7 @@ const lot = (lotId: number, soldQty: number, more: Partial<Lot> = {}): Lot => ({
 const can = (line: number, qtyBase: number, netSatang: number, lots: Lot[], more: Partial<BillReturnable> = {}): BillReturnable => ({ line, why: null, qtyBase, netSatang, lacksQty: 0, lots, ...more })
 const sold = (line: number, qty: number, qtyBase: number, more: Partial<BillLine> = {}): BillLine => ({ line, name: `สินค้าสมมติ ${line}`, unitName: 'แผง', qty, qtyBase, setPriceSatang: null, totalSatang: 100, discountSatang: 0, lots: [], ...more })
 const pay = (method: string | null, amountSatang: number | null, channel: string | null = null) => ({ method, channel, amountSatang, tenderedSatang: null, changeSatang: null, confirmerId: null, confirmerName: null })
-const of = (paidSatang: number, lines: BillReturnable[], more: Partial<BillReturns> = {}): BillReturns => ({ why: null, paidSatang, leftSatang: paidSatang, lines, returns: [], ...more })
+const of = (paidSatang: number, lines: BillReturnable[], more: Partial<BillReturns> = {}): BillReturns => ({ why: null, paidSatang, leftSatang: paidSatang, cashStepSatang: 25, lines, returns: [], ...more })
 const before = (amountSatang: number, method: 'cash' | 'transfer' = 'cash', channel: string | null = null): BillReturns['returns'][number] => ({ returnId: 1, no: 'RF-สมมติ-0', at: '2026-12-01T01:00:00Z', staffId: 2, staffName: 'สมมติ สอง', deviceId: 1, deviceName: 'เครื่องสมมติ', isVoid: false, amountSatang, reason: 'เหตุสมมติ', lines: [{ line: 1, lotId: 1, qty: 15, condition: 'unchecked', amountSatang }], payments: [{ method, channel, amountSatang }] })
 
 let details: Pick<BillDetails, 'lines' | 'payments'>
@@ -176,6 +177,52 @@ test('BIL-03/S47 what comes back is what the server reckons: rounded down, the l
   expect(comesTo(of(100, [can(1, 2, 300, [lot(1, 2)]), can(2, 1, 0, [lot(2, 1)])]), [{ line: 1, qty: 1 }])).toBe(100)
   expect(comesTo(of(9e15, [can(1, 7, 9e15, [lot(1, 7)]), can(2, 1, 0, [lot(2, 1)])]), [{ line: 1, qty: 6 }])).toBe(Number(54_000_000_000_000_000n / 7n))
   expect([comesTo({ ...of(0, []), paidSatang: null }, []), qtyIn('๒', 10, 20), qtyIn('', 1, 5), qtyIn('3', 10, 20), qtyWords(15, { name: 'แผง', per: 10 })]).toEqual([null, 20, null, undefined, '1 แผง กับ 5 หน่วยฐาน (15 หน่วยฐาน)'])
+})
+test.each(file.cases)('BIL-03/S57 BIL-03/S58 BIL-03/S59 as on the server: $name', ({ paid, step, lines, returns }) => {
+  const [came, given] = [lines.map(() => 0), [] as number[]]
+  for (const { line, qty, other, amount, cash } of returns) {
+    const data = of(paid, lines.map(([net, all], i) => can(i + 1, all!, net!, [lot(i + 1, all!, { returnedQty: came[i]! })])), { cashStepSatang: step, returns: given.map((satang) => before(satang)) })
+    const satang = comesTo(data, [{ line, qty }])!
+    const { up, payments } = inCoins([{ method: 'transfer', channel: null, amountSatang: other }, { method: 'cash', channel: null, amountSatang: satang - other }], data)
+    expect([satang, satang - other + up, payments.map((each) => each.amountSatang)]).toEqual([amount, cash, [other, cash]])
+    came[line - 1]! += qty
+    given.push(satang + up)
+  }
+  if (returns.length > 1) expect(given.reduce((sum, each) => sum + each)).toBe(paid)
+})
+test('BIL-03/S62 BIL-03/S63 the cash that is given is shown before the press, with what it was raised by, goes by the way, and goes out of the shift', async () => {
+  details = { lines: [sold(1, 3, 3)], payments: [pay('cash', 4000)] }
+  back = of(4000, [can(1, 3, 4000, [lot(1, 3)])])
+  const shifts = shiftStore(opened())
+  expect(await shifts.add({ till, id: newKey(), shiftId: null, staffId: 1, at: noon, what: { kind: 'open', amountSatang: 0 } })).toMatchObject({ is: 'added' })
+  await open()
+  await begin()
+  await choose(field('จำนวนที่คืน'), '1')
+  for (const words of ['ต้องคืนเงินลูกค้า 13.50 บาท', 'ปัดเงินสดขึ้น 0.17 บาท', 'ตามที่จ่ายมา: เงินสด 13.50']) expect(text()).toContain(words)
+  await choose(field('คืนเงินเป็น'), 'transfer')
+  expect([text().includes('ต้องคืนเงินลูกค้า 13.33 บาท'), text().includes('ปัดเงินสดขึ้น')]).toEqual([true, false])
+  await choose(field('คืนเงินเป็น'), 'cash')
+  await push('คืนสินค้า คืนเงิน 13.50')
+  await shows('คืนแล้ว ให้เงินลูกค้า 13.50 บาท')
+  expect(text()).toContain('เงินสด 13.50 บาท')
+  expect(asked).toMatchObject([{ body: { amountSatang: 1350, payments: [{ method: 'cash', amountSatang: 1350 }] } }])
+  expect(await shifts.view(true)).toMatchObject({ returnedSatang: 1350, netSatang: -1350 })
+})
+test('BIL-03/S61 when the shop changed its step meanwhile, the new amount is shown and asked for only with another press', async () => {
+  details = { lines: [sold(1, 3, 3)], payments: [pay('cash', 4000)] }
+  back = of(4000, [can(1, 3, 4000, [lot(1, 3)])])
+  await open()
+  await begin()
+  await choose(field('จำนวนที่คืน'), '1')
+  back = { ...back, cashStepSatang: 100 }
+  says = () => refuse('amount_changed', { amountSatang: 1333 })
+  await push('คืนสินค้า คืนเงิน 13.50')
+  await shows('ยอดคืนเปลี่ยนเป็น 14.00 บาท ยังไม่ได้คืน ห้ามจ่ายเงิน')
+  expect(text()).toContain('ปัดเงินสดขึ้น 0.67 บาท')
+  says = recorded
+  await push('คืนสินค้า คืนเงิน 14.00')
+  await shows('คืนแล้ว ให้เงินลูกค้า 14.00 บาท')
+  expect([new Set(asked.map(({ key }) => key)).size, asked.map(({ body }) => body.amountSatang)]).toEqual([2, [1350, 1400]])
 })
 test('BIL-03/S48 the money goes back the ways it came, less what went back before, or in one other way, and somebody chooses when the bill does not say', async () => {
   const ways = [pay('cash', 500), pay('transfer', 1500, 'ธนาคารสมมติ')]
