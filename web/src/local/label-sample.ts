@@ -4,7 +4,7 @@ import type { DrugLabel, LabelSet, LabelsOfProduct } from '@/api/api.gen.schemas
 
 export const someLabel = (code: string, more: Partial<DrugLabel> = {}): DrugLabel => ({
   code, release: 2, isChecked: false, name: `ฉลากสมมติ ${code}`, audience: 'any', minAgeMonths: null, maxAgeMonths: 144, doseSource: 'document', hasUnsourced: false, note: null, lines: [{ field: 'used_for', text: 'ข้อความสมมติ' }, { field: 'warning', text: 'คำเตือนสมมติ' }], hasDose: false,
-  usedFor: 'ข้อความสมมติ', howToUse: null, warnings: null, notice: null, sources: [{ kind: 'made_up', title: 'เอกสารสมมติ', url: 'https://example.invalid/', section: null }], ...more,
+  usedFor: 'ข้อความสมมติ', howToUse: null, warnings: null, notice: null, sources: [{ kind: 'made_up', title: 'เอกสารสมมติ', url: 'made-up', section: null }], ...more,
 })
 export const ofProduct = (id: number, labels: string[] = [], toChoose: string[] = [], more: Partial<LabelsOfProduct> = {}): LabelsOfProduct => ({ id, labelKey: `k${id}`, labels, toChoose, noneBecause: labels.length ? null : 'no_label', ...more })
 /** The last text is of no product. */
