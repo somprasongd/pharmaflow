@@ -61,6 +61,7 @@ var notInTrace = map[string]string{
 	"org.pharmacist_post.staff_id":       "a number. The answer has the name of the person",
 	"org.pharmacist_post.replaces_id":    "a number. The page of the posts shows which one it is",
 	"org.pharmacist_post.notice_ref":     "of a notice about a person. The page of the posts has it",
+	"org.pharmacist_post.is_cancelled":   "the action says what was done",
 	"org.pharmacist_post.reason":         "the entry has it as the reason",
 	"org.device.epoch":                   "machinery: which database added it (OFF-01/S103)",
 	"org.device.revoked_reason":          "the entry has it as the reason",

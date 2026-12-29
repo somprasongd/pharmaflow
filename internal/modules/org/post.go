@@ -2,7 +2,6 @@ package org
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"time"
 
@@ -21,11 +20,6 @@ const (
 
 // postNames are the kinds of a post, with the Thai for the page of the trace.
 var postNames = map[string]string{inCharge: "ผู้มีหน้าที่ปฏิบัติการ", substitute: "ผู้แทน"}
-
-var (
-	errNoPost      = problem.New(problem.NotFound, "not_found", "ไม่พบรายการนี้")
-	errPostChanged = problem.New(problem.Conflict, "changed", "รายการนี้ถูกแก้หรือยกเลิกไปแล้ว โหลดใหม่แล้วดูอีกครั้ง")
-)
 
 // postForm is what somebody says of a pharmacist in charge of the shop, or of one who stands in. Days are Thai days, and "" or 0 is not known.
 type postForm struct {
@@ -47,7 +41,7 @@ func (f postForm) isShort() bool {
 }
 
 // clean makes one form of what was typed and says everything that is wrong at once.
-func (f *postForm) clean() (wrong []problem.Field) {
+func (f *postForm) clean(today string) (wrong []problem.Field) {
 	add := func(field, message string) { wrong = append(wrong, problem.Field{Name: field, Message: message}) }
 	stands := f.kind == substitute
 	if postNames[f.kind] == "" {
@@ -68,6 +62,8 @@ func (f *postForm) clean() (wrong []problem.Field) {
 	switch told := isThaiDay(f.notified); {
 	case f.notified != "" && !told:
 		add("notifiedOn", "ใส่วันที่แจ้งที่มีจริง")
+	case f.notified > today:
+		add("notifiedOn", "วันที่แจ้งต้องไม่เกินวันนี้")
 	case stands && (!told || starts && f.notified >= f.starts):
 		add("notifiedOn", "ผู้แทนต้องแจ้งก่อนวันเริ่ม แจ้งวันเดียวกันไม่นับ")
 	}
@@ -92,10 +88,7 @@ type post struct {
 	postForm
 }
 
-// counts reports whether nothing took its place and it is no cancellation.
-func (p post) counts() bool { return p.ReplacedBy == 0 && !p.IsCancelled }
-
-// readPosts gives all that was ever saved in this shop, and who can be in one now.
+// readPosts gives those of this shop that count, also when they are over, and who can be in one now.
 func readPosts(ctx context.Context, r db.Reader) (all []post, here []orgdb.ListPharmacistsRow, err error) {
 	q := orgdb.New(r)
 	rows, err := q.ReadPosts(ctx)
@@ -113,22 +106,8 @@ func among(here []orgdb.ListPharmacistsRow, staff int64) bool {
 	return slices.ContainsFunc(here, func(p orgdb.ListPharmacistsRow) bool { return p.ID == staff })
 }
 
-// postChange is what happens to a post that is there. of 0: none, and a new one is added.
-type postChange struct {
-	of      int64
-	reason  string
-	cancels bool
-}
-
-// savePost adds a row and changes none. Nothing is saved when it is as that already, also sent again because the first answer was lost.
-func (s *Service) savePost(ctx context.Context, who db.Actor, form postForm, c postChange) error {
-	var wrong []problem.Field
-	if c.reason = plain(c.reason); c.of != 0 && !readable(c.reason, 200) {
-		return errReason
-	}
-	if !c.cancels {
-		wrong = form.clean()
-	}
+// addPost adds one. Nothing is saved when there is one like it already, also sent again because the first answer was lost.
+func (s *Service) addPost(ctx context.Context, who db.Actor, form postForm) error {
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		held, err := lockHeld(ctx, tx, form.staff) // the person too, so that nobody closes them meanwhile
 		if err != nil {
@@ -136,7 +115,7 @@ func (s *Service) savePost(ctx context.Context, who db.Actor, form postForm, c p
 		} else if held[RecordDuty] == "" {
 			return ErrForbidden
 		}
-		q, form, wrong := orgdb.New(tx), form, slices.Clone(wrong) // this may run again
+		q := orgdb.New(tx)
 		if err := q.LockShop(ctx); err != nil {
 			return err
 		}
@@ -148,50 +127,24 @@ func (s *Service) savePost(ctx context.Context, who db.Actor, form postForm, c p
 		if err != nil {
 			return err
 		}
-		mayHaveLeft, action := false, postAdded
-		if c.of == 0 {
-			if slices.ContainsFunc(all, func(p post) bool { return p.counts() && p.postForm == form }) {
-				return nil
-			}
-		} else {
-			i := slices.IndexFunc(all, func(p post) bool { return p.ID == c.of })
-			if i < 0 {
-				return errNoPost
-			}
-			was := all[i]
-			if action = postChanged; c.cancels {
-				action, form = postCancelled, was.postForm
-			}
-			if !was.counts() {
-				if slices.ContainsFunc(all, func(p post) bool {
-					return p.ReplacesID == c.of && p.postForm == form && p.IsCancelled == c.cancels && p.Reason == c.reason && p.CreatedBy == who.Staff
-				}) {
-					return nil
-				}
-				return errPostChanged
-			}
-			if !c.cancels && was.postForm == form {
-				return nil
-			}
-			mayHaveLeft = c.cancels || form.staff == was.staff && form.ends != "" && form.ends <= today
+		form := form // this may run again
+		wrong := form.clean(today)
+		if slices.ContainsFunc(all, func(p post) bool { return p.postForm == form }) {
+			return nil
 		}
-		if !mayHaveLeft && !among(here, form.staff) {
+		if !among(here, form.staff) {
 			wrong = append(wrong, problem.Field{Name: "staffId", Message: "เลือกเภสัชกรของสาขานี้ที่ยังทำงานอยู่และมีเลขใบประกอบวิชาชีพ"})
 		}
-		if form.replaces != 0 && !among(here, form.replaces) && !slices.ContainsFunc(all, func(p post) bool { return p.staff == form.replaces || p.replaces == form.replaces }) {
+		if form.replaces != 0 && form.replaces != form.staff && !among(here, form.replaces) && !slices.ContainsFunc(all, func(p post) bool { return p.staff == form.replaces || p.replaces == form.replaces }) {
 			wrong = append(wrong, problem.Field{Name: "replacesStaffId", Message: "เลือกเภสัชกรของสาขานี้ หรือคนที่เคยมีชื่อในรายการนี้"})
-		}
-		if isThaiDay(form.notified) && form.notified > today {
-			wrong = append(wrong, problem.Field{Name: "notifiedOn", Message: "วันที่แจ้งต้องไม่เกินวันนี้"})
 		}
 		if len(wrong) > 0 {
 			return problem.Wrong(wrong...)
 		}
-		if err := audit.Do(ctx, tx, action, c.reason); err != nil {
+		if err := audit.Do(ctx, tx, postAdded, ""); err != nil {
 			return err
 		}
-		return q.AddPost(ctx, orgdb.AddPostParams{Staff: form.staff, Type: form.kind, ReplacesStaff: form.replaces, StartsOn: form.starts, EndsOn: form.ends, NotifiedOn: form.notified, NoticeRef: form.ref,
-			Replaces: c.of, IsCancelled: c.cancels, Reason: c.reason})
+		return q.AddPost(ctx, orgdb.AddPostParams{Staff: form.staff, Type: form.kind, ReplacesStaff: form.replaces, StartsOn: form.starts, EndsOn: form.ends, NotifiedOn: form.notified, NoticeRef: form.ref})
 	})
 }
 
@@ -199,7 +152,7 @@ func (s *Service) savePost(ctx context.Context, who db.Actor, form postForm, c p
 func postsUntil(all []post, here []orgdb.ListPharmacistsRow, today, last string) []orgapi.OfflinePost {
 	out := []orgapi.OfflinePost{}
 	for _, p := range all {
-		if p.counts() && among(here, p.staff) && p.starts <= last && p.holds(max(p.starts, today)) {
+		if among(here, p.staff) && p.starts <= last && p.holds(max(p.starts, today)) {
 			out = append(out, orgapi.OfflinePost{StaffId: p.staff, Type: orgapi.PharmacistPostType(p.kind), StartsOn: p.starts, EndsOn: day(p.ends), NotifiedOn: day(p.notified)})
 		}
 	}
@@ -223,22 +176,15 @@ func (h handlers) ListPharmacistPosts(ctx context.Context, _ orgapi.ListPharmaci
 		for _, p := range all {
 			state := orgapi.PostOver
 			switch {
-			case p.IsCancelled:
-				state = orgapi.PostCancelled
-			case p.ReplacedBy != 0:
-				state = orgapi.PostReplaced
 			case p.starts > today:
 				state = orgapi.PostLater
 			case p.holds(today):
 				state = orgapi.PostNow
 			}
-			one := orgapi.PharmacistPost{Id: p.ID, State: state, Staff: p.Staff, ReplacesStaff: orNil(p.ReplacesStaff), Reason: orNil(p.Reason), SavedAt: p.CreatedAt.Time, SavedBy: p.SavedBy,
+			one := orgapi.PharmacistPost{Id: p.ID, State: state, Staff: p.Staff, ReplacesStaff: orNil(p.ReplacesStaff), SavedAt: p.CreatedAt.Time, SavedBy: p.SavedBy,
 				Post: orgapi.PharmacistPostInput{StaffId: p.staff, Type: orgapi.PharmacistPostType(p.kind), StartsOn: p.starts, EndsOn: day(p.ends), NotifiedOn: day(p.notified), NoticeRef: orNil(p.ref)}}
 			if p.replaces != 0 {
 				one.Post.ReplacesStaffId = &p.replaces
-			}
-			if p.ReplacesID != 0 {
-				one.ReplacesId = &p.ReplacesID
 			}
 			out.Posts = append(out.Posts, one)
 		}
@@ -263,17 +209,5 @@ func postOf(in orgapi.PharmacistPostInput) postForm {
 }
 
 func (h handlers) AddPharmacistPost(ctx context.Context, r orgapi.AddPharmacistPostRequestObject) (orgapi.AddPharmacistPostResponseObject, error) {
-	return orgapi.AddPharmacistPost204Response{}, h.s.savePost(ctx, CallerOf(ctx).Actor, postOf(*r.Body), postChange{})
-}
-
-func (h handlers) ChangePharmacistPost(ctx context.Context, r orgapi.ChangePharmacistPostRequestObject) (orgapi.ChangePharmacistPostResponseObject, error) {
-	err := h.s.savePost(ctx, CallerOf(ctx).Actor, postOf(r.Body.Post), postChange{of: r.Id, reason: r.Body.Reason})
-	if !errors.Is(err, errReason) { // that one is not of the post
-		err = inside("post", err)
-	}
-	return orgapi.ChangePharmacistPost204Response{}, err
-}
-
-func (h handlers) CancelPharmacistPost(ctx context.Context, r orgapi.CancelPharmacistPostRequestObject) (orgapi.CancelPharmacistPostResponseObject, error) {
-	return orgapi.CancelPharmacistPost204Response{}, h.s.savePost(ctx, CallerOf(ctx).Actor, postForm{}, postChange{of: r.Id, reason: r.Body.Reason, cancels: true})
+	return orgapi.AddPharmacistPost204Response{}, h.s.addPost(ctx, CallerOf(ctx).Actor, postOf(*r.Body))
 }

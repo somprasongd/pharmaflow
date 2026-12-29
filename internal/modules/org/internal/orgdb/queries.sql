@@ -546,13 +546,11 @@ cross join lateral (
     from org.device_event_other o where o.shop_id = org.shop() and o.device_id = x.device) k where k.series = x.series and k.n between x.seq and x.until) e;
 
 -- name: ReadPosts :many
--- All that was ever saved in this shop. replaced_by 0: nothing took its place.
+-- Those of this shop that count, also when they are over: nothing took their place, and none is a cancellation.
 select p.id, p.staff_id, p.type, coalesce(p.replaces_staff_id, 0)::bigint as replaces_staff_id, p.starts_on::text as starts_on, coalesce(p.ends_on::text, '')::text as ends_on,
-  coalesce(p.notified_on::text, '')::text as notified_on, coalesce(p.notice_ref, '')::text as notice_ref, coalesce(p.replaces_id, 0)::bigint as replaces_id, p.is_cancelled, coalesce(p.reason, '')::text as reason,
-  p.created_at, p.created_by, s.name as staff, coalesce(o.name, '')::text as replaces_staff, b.name as saved_by, coalesce(n.id, 0)::bigint as replaced_by
+  coalesce(p.notified_on::text, '')::text as notified_on, coalesce(p.notice_ref, '')::text as notice_ref, p.created_at, s.name as staff, coalesce(o.name, '')::text as replaces_staff, b.name as saved_by
 from org.pharmacist_post p join org.staff s on s.id = p.staff_id left join org.staff o on o.id = p.replaces_staff_id join org.staff b on b.id = p.created_by
-  left join org.pharmacist_post n on n.shop_id = p.shop_id and n.replaces_id = p.id
-where p.shop_id = org.shop() order by p.starts_on desc, p.id desc;
+where p.shop_id = org.shop() and not p.is_cancelled and not exists (select from org.pharmacist_post n where n.shop_id = p.shop_id and n.replaces_id = p.id) order by p.starts_on desc, p.id desc;
 
 -- name: ListPharmacists :many
 -- Who works in this shop today as a pharmacist with a licence number.
@@ -560,6 +558,6 @@ select s.id, s.name from org.staff s where s.active and s.licensed and exists (s
   where p.shop_id = org.shop() and p.staff_id = s.id and p.role = 'pharmacist' and (p.valid_until is null or p.valid_until >= org.today())) order by s.name, s.id;
 
 -- name: AddPost :exec
-insert into org.pharmacist_post (staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, notice_ref, replaces_id, is_cancelled, reason)
+insert into org.pharmacist_post (staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, notice_ref)
 values (sqlc.arg(staff), sqlc.arg(type), nullif(sqlc.arg(replaces_staff)::bigint, 0), sqlc.arg(starts_on)::text::date, nullif(sqlc.arg(ends_on)::text, '')::date, nullif(sqlc.arg(notified_on)::text, '')::date,
-  nullif(sqlc.arg(notice_ref)::text, ''), nullif(sqlc.arg(replaces)::bigint, 0), sqlc.arg(is_cancelled), nullif(sqlc.arg(reason)::text, ''));
+  nullif(sqlc.arg(notice_ref)::text, ''));

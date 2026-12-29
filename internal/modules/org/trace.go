@@ -56,7 +56,7 @@ var traced = map[string]tracedTable{
 		{"permission", "สิทธิ์", orgapi.FieldRight}, {"allowed", "ให้ทำได้", orgapi.FieldYesNo}}},
 	"org.pharmacist_post": {orgapi.TraceKindStaff, "ผู้มีหน้าที่ปฏิบัติการหรือผู้แทน", "staff_id", []tracedField{
 		{"type", "ชนิด", postField}, {"replaces_staff_id", "แทนใคร", personField}, {"starts_on", "วันเริ่ม", orgapi.FieldDay}, {"ends_on", "วันสิ้นสุด", orgapi.FieldDay},
-		{"notified_on", "วันที่แจ้ง", orgapi.FieldDay}, {"is_cancelled", "ยกเลิก", orgapi.FieldYesNo}}},
+		{"notified_on", "วันที่แจ้ง", orgapi.FieldDay}}},
 	"org.device": {orgapi.TraceKindDevice, "เครื่อง", "id", []tracedField{
 		{"code", "รหัสเครื่อง", orgapi.FieldText}, {"name", "ชื่อเครื่อง", orgapi.FieldText}, {"revoked_at", "เพิกถอนเมื่อ", orgapi.FieldTime},
 		{"revoked_by", "คนที่เพิกถอน", personField}, {"color_mode", "โหมดสี", orgapi.FieldColorMode}}},
