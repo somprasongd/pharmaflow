@@ -23,8 +23,10 @@ const names = new Map([[1, 'Demo Gauze (สมมติ)'], [2, 'Demo Drug A (�
 export const productName = (id: number) => names.get(id) ?? `สินค้าสมมติ ${id}`
 export const staffName = (id: number) => ['', 'ผู้ช่วยสมมติ', 'เจ้าของสมมติ', 'เภสัชกรสมมติ'][id] ?? `คนที่ ${id}`
 
-/** The two that the rules look for, as the central data have them. Every other one here is made up. */
-const regulated: Record<number, string> = { 752: 'Tramadol', 788: 'Warfarin' }
+/** Those that the rules look for, as the central data have them. Every other one here is made up. */
+const regulated: Record<number, string> = {
+  752: 'Tramadol', 788: 'Warfarin', 221: 'Dextromethorphan', 95: 'Brompheniramine', 155: 'Chlorpheniramine', 203: 'Cyproheptadine', 238: 'Dimenhydrinate', 242: 'Diphenhydramine', 252: 'Doxylamine', 355: 'Hydroxyzine', 605: 'Promethazine', 764: 'Triprolidine',
+}
 const itsOwn = (id: number) => ({ id, nameEn: regulated[id] ?? `Sample ${id}`, isGroup: false })
 /** A product that has an ingredient has one that nothing else has, and there is nothing to say about any of them. */
 const drugsOf = (products: Around['products']): NonNullable<Around['drugs']> => ({
@@ -63,6 +65,12 @@ export const byLaw: Parameters<typeof shopWith>[0] = {
   goods: [thing(5, { kind: 'drug', legalClass: 'special' }), ...[6, 7].map((id) => thing(id, { kind: 'drug', legalClass: 'dangerous', hasIngredient: true }))], lots: [5, 6, 7].map((id) => lot(id, id)),
   drugs: { ingredient, ofTopic: () => ({ warnings: [], gaps: [] }), inProduct: (id) => ({ known: ['none', 'complete', 'partial'][id - 5]!, ingredients: [[], [ingredient(752)], [ingredient(1)]][id - 5]!, isConfirmed: false }) },
 }
+const drugOf = (dosageForm: string | null, baseUnit: string | null) => ({ kind: 'drug', legalClass: 'dangerous', hasIngredient: true, dosageForm, baseUnit }) as const
+/** Gate 26: tablets, a liquid, and one of which nobody knows the form. None is a real product. */
+export const limitedGoods: Parameters<typeof shopWith>[0] = {
+  goods: [thing(5, drugOf('tablet', 'เม็ด')), thing(6, drugOf('oral_liquid', 'ขวด')), thing(7, drugOf(null, null))], lots: [5, 6, 7].map((id) => lot(id, id)),
+  drugs: { ingredient, ofTopic: () => ({ warnings: [], gaps: [] }), inProduct: (id) => ({ known: 'complete', ingredients: [ingredient(id === 6 ? 155 : 221)], isConfirmed: true }) },
+}
 const answer = (cart: Cart, around: Around) => setAnswer(cart, around, 'allergies', { is: 'yes', these: [{ ingredientId: 1 }, { group: 'demo_topic' }, { text: 'ยาสมมติที่จำชื่อไม่ได้' }] }).cart
 
 /** Nobody knows whether these have an ingredient, so they have to be looked at. */
@@ -77,6 +85,7 @@ const cases: [title: string, lines: [number, number][], before: Partial<Around>,
   ['ด่าน: แพ้ยาและยาซ้ำ', [[5, 1], [6, 1], [7, 1]], shopWith(allergic), allergic, answer],
   ['ด่าน: คำเตือนที่ต้องรับทราบ', [[5, 1], [6, 1], [7, 1]], shopWith(allergic), allergic],
   ['ด่าน: ใบสั่งยาและทรามาดอล', [[5, 1], [6, 1], [7, 1]], shopWith(byLaw), byLaw],
+  ['ด่าน: ยาที่จำกัดจำนวน', [[5, 21], [6, 1], [7, 1]], shopWith(limitedGoods), limitedGoods],
   ['ด่าน: ข้อมูลเปลี่ยนระหว่างขาย', [[1, 2], [4, 1]], {}, { goods: dearer }],
   ['ด่าน: ขายต่อจากคนก่อนที่ให้ส่วนลด', [[1, 2], [4, 1]], {}, {}, (cart, before) => setBillDiscount(setPrice(cart, before, 1, { price: 9_000 }).cart, before, { share: 500 }).cart],
   ['ด่าน: คิดยอดไม่ได้ และหน่วยหาย', [[1, 1], [2, 1]], {}, { goods: [{ ...thing(1, { kind: 'food' }), units: [thing(1).units[1]!] }, thing(2, { kind: 'drug' })] }, (cart, before) => setPrice(cart, before, 2, { price: 5_000 }).cart],

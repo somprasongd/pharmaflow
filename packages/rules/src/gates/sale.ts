@@ -13,6 +13,12 @@ export interface ProductToSell extends ProductToPrice {
   hasIngredient: boolean | null
   /** This shop sells it and has not suspended it. Only true counts. */
   isForSale: boolean
+  /** For gate 26. A code of drugref.dosage_form. null or missing: not known, as of the next two. */
+  dosageForm?: string | null | undefined
+  /** The name of the smallest unit, of which baseUnits are in one that is sold. */
+  baseUnit?: string | null | undefined
+  /** Whole millilitres in one of the base unit, when that is a bottle. No product can say it yet (issue 59). */
+  bottleMl?: number | null | undefined
 }
 
 export interface SaleLine extends LineInBill {
@@ -96,6 +102,10 @@ export interface SaleFacts extends DutyFacts, Pick<BillToTake, 'lots'>, Pick<Bil
 /** seller: whoever sells puts it right. pharmacist: one in charge of this shop, on duty here. nobody: it cannot be skipped. */
 export type ReleasedBy = 'seller' | 'pharmacist' | 'owner_or_pharmacist' | 'nobody'
 
+export type LimitedGroup = 'dextromethorphan' | 'antihistamine'
+/** What is over the limit of gate 26, of all lines together: tablets and capsules, or bottles and the millilitres in them. */
+export interface OverLimit { of: LimitedGroup; count: number; most: number; liquid: { ml: number; mostMl: number } | null }
+
 type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: ReleasedBy | null
   /** What a finding about a drug is about, by the data of drugs. With an allergy or a medicine it is part of an answer. */
   ingredient?: { id: number; name: string }
@@ -103,6 +113,7 @@ type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: R
   isChecked?: boolean
   /** What somebody said and nobody could match, in their words. null: a code that this device does not know, or what cannot be read. */
   said?: readonly (string | null)[]
+  limit?: OverLimit
 }
 
 export interface Finding extends Told {
@@ -115,7 +126,7 @@ export interface Finding extends Told {
 }
 
 /** Whoever takes the money says with that button that these were seen (docs/adr/0040-block-warn-or-review-later.md). They stop nothing, and the others that do not stop may be folded. */
-export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 'warning' && by === 'seller' && (gate === 8 || because === 'allergy_unmatched' || because === 'tramadol_unknown')
+export const isToSee = ({ gate, outcome, because, by }: Finding) => outcome === 'warning' && by === 'seller' && (gate === 8 || because === 'allergy_unmatched' || because === 'tramadol_unknown' || because === 'regulated_no_data')
 
 /** by null: it is only told. */
 export const say = (outcome: Told['outcome'], because: string, by: ReleasedBy | null): Told => ({ outcome, because, by })

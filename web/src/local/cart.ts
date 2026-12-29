@@ -267,7 +267,10 @@ export const unitOf = (seen: Pick<Seen, 'units'>, { unitId }: Pick<CartLine, 'un
 // Only these fields get into the cart and out of it, so a cost beside them in the data of the device does not. A new field
 // of the rules does not compile until it is here.
 const namesOf = <T>(all: Record<keyof T, true>) => Object.keys(all) as (keyof T)[]
-export const productFields = namesOf<ProductToSell>({ kind: true, needsPharmacist: true, namedLikeDrug: true, isInfantFormula: true, legalClass: true, hasIngredient: true, isForSale: true })
+export const productFields = namesOf<ProductToSell>({ kind: true, needsPharmacist: true, namedLikeDrug: true, isInfantFormula: true, legalClass: true, hasIngredient: true, isForSale: true, dosageForm: true, baseUnit: true, bottleMl: true })
+/** Those that a cart of an older page does not have in what was seen. Missing is not another value, so it is no change (test/scenarios/POS-07.md, S23). */
+const laterFields = ['dosageForm', 'baseUnit', 'bottleMl'] as const satisfies (keyof ProductToSell)[]
+export const isNotKept = (product: ProductToSell, field: string) => laterFields.some((name) => name === field && product[name] === undefined)
 const priceFields = namesOf<ShopPrice>({ kind: true, minQty: true, satang: true, isTotal: true, isCancelled: true, startsAt: true })
 export const unitFields = namesOf<UnitForSale>({ id: true, name: true, factor: true, retiredAt: true, prices: true })
 const lotFields = namesOf<LotInShop>({ id: true, productId: true, expiresOn: true, sellable: true, quarantined: true, toDestroy: true })
@@ -330,12 +333,14 @@ export function isWorse(from: TakenLots, to: TakenLots) {
   return to.short.some((s) => !were.some((w) => w.line === s.line && w.lotId === s.lotId))
 }
 
-/** With lots that are as good or better as the ones that were seen, so that it is told when they get worse after that. */
+/** With lots that are as good or better as the ones that were seen, so that it is told when they get worse after that. The same for what an older page did not keep. */
 export function better(cart: Cart, around: Around): Cart {
-  const seen = cart.seen.map((s) => {
-    const lines = cart.lines.filter((l) => l.productId === s.productId)
-    const now = lookAt(around, s.productId)
-    if (!now || lines.some((l) => !unitOf(now, l))) return s
+  const seen = cart.seen.map((was) => {
+    const lines = cart.lines.filter((l) => l.productId === was.productId)
+    const now = lookAt(around, was.productId)
+    if (!now || lines.some((l) => !unitOf(now, l))) return was
+    const missing = laterFields.filter((name) => isNotKept(was.product, name) && now.product[name] !== undefined)
+    const s = missing.length ? { ...was, product: { ...was.product, ...pick(now.product, missing) } } : was
     const [from, to] = [takenBy(s, lines), takenBy(now, lines)]
     return JSON.stringify(from) === JSON.stringify(to) || isWorse(from, to) ? s : { ...s, lots: now.lots, today: now.today }
   })

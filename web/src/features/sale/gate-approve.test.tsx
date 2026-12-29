@@ -257,7 +257,7 @@ test('POS-02/S69 without anybody who may, or without a check of the PIN, it says
 test('POS-07/S9 the pharmacist sees at the PIN that nobody can tell whether it has tramadol', async () => {
   const { close } = await selling()
   await atPad()
-  expect(panel()).toMatch(/ดูก่อนยืนยัน.*ตรวจไม่ได้ว่ายานี้มีทรามาดอลหรือวาร์ฟารินหรือไม่Demo Drug A \(สมมติ\) 500 mg 1 แผง.*PIN 6 หลักของ เภสัชกรสมมติ/)
+  expect(panel()).toMatch(/ดูก่อนยืนยัน.*ตรวจไม่ได้ว่ายานี้มีทรามาดอล วาร์ฟาริน หรือตัวยาที่จำกัดจำนวนหรือไม่Demo Drug A \(สมมติ\) 500 mg 1 แผง.*PIN 6 หลักของ เภสัชกรสมมติ/)
   await close()
 })
 test('POS-02/S70 POS-02/S71 it says what is confirmed before the PIN, and one PIN does it all', async () => {

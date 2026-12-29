@@ -4,11 +4,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { addProduct, newCart, removeLine, sellAs, setAnswer, setBillDiscount, setNames, setPrice, type Around, type Cart } from '@/local/cart'
 import { approversOf } from '@/local/approve'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
-import { byLaw, cartOf, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
+import { byLaw, cartOf, limitedGoods, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
 import { itemsOf } from './gate-items'
 import { GatePanel } from './gate-panel'
-import { reasons, topics as names, wordsOf } from './gate-words'
+import { limitWords, reasons, topics as names, wordsOf } from './gate-words'
 
 // Time only goes on when a test says so, so what may not be pressed yet is not a question of how fast the machine is.
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
@@ -63,7 +63,8 @@ test('POS-02/S53 every reason in the rules has words here, and no others do', ()
   const files = import.meta.glob<string>(['/../packages/rules/src/gates/*.ts', '!/../packages/rules/src/gates/*.test.ts', '!/../packages/rules/src/gates/seal.ts'], { query: '?raw', import: 'default', eager: true })
   // Everything else in quotes there. A new one is a reason that needs words, unless it is put here.
   const others = `-0 at blocked boolean ceiling cost dangerous discount drug drugBillDiscount drugBulkPrice drugItemDiscount general herbal in_charge line lots mayDispense mayExceedDiscount nobody nothing_found
-    number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning Tramadol Warfarin`.split(/\s+/)
+    number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning Tramadol Warfarin
+    Brompheniramine Chlorpheniramine Cyproheptadine Dextromethorphan Dimenhydrinate Diphenhydramine Doxylamine Hydroxyzine Promethazine Triprolidine dextromethorphan antihistamine`.split(/\s+/)
   const quoted = Object.values(files).flatMap((file) => [...file.replace(/^(import|export \{).*$/gm, '').matchAll(/(['"`])([\w-]+)\1/g)].map(([, , word]) => word!))
   expect(Object.keys(files).length).toBeGreaterThan(7)
   // The type of Ask in the rules names these two.
@@ -84,10 +85,32 @@ test('POS-07/S9 a specially controlled drug and tramadol say what to do, and tha
     const around = shopWith({ ...byLaw, sellsTramadol })
     const { close } = await open(checkCart(cartOf(around, [[5, 1], [6, 1], [7, 1]]), around))
     expect(under('กั้น')).toMatch(new RegExp(`ต้องมีใบสั่งยา.*สินค้าสมมติ 5 1 ชิ้นทางไปต่อ: เอายานี้ออกจากบิลข้ามไม่ได้.*${words}สินค้าสมมติ 6 1 ชิ้นทางไปต่อ: เอายานี้ออกจากบิลข้ามไม่ได้`))
-    expect(under('เตือน')).toMatch(/ตรวจไม่ได้ว่ายานี้มีทรามาดอลหรือวาร์ฟารินหรือไม่สินค้าสมมติ 7 1 ชิ้นทางไปต่อ: ให้เภสัชกรดูตัวยาบนกล่อง.*รับทราบพร้อมการรับเงิน/)
+    expect(under('เตือน')).toMatch(/ตรวจไม่ได้ว่ายานี้มีทรามาดอล วาร์ฟาริน หรือตัวยาที่จำกัดจำนวนหรือไม่สินค้าสมมติ 7 1 ชิ้นทางไปต่อ: ให้เภสัชกรดูตัวยาบนกล่อง.*รับทราบพร้อมการรับเงิน/)
     expect([text()?.includes('ปลอดภัย'), button('ไปรับเงิน')]).toEqual([false, undefined])
     await close()
   }
+})
+test('POS-07/S20 a limited drug says how much is too much, and never to fill in what no product can say', async () => {
+  const around = shopWith(limitedGoods)
+  await open(checkCart(cartOf(around, [[5, 21], [6, 1], [7, 1]]), around))
+  expect(under('กั้น')).toMatch(/เกินจำนวนที่กฎหมายให้ขายต่อคนต่อครั้งสินค้าสมมติ 5 21 ชิ้นยาเม็ดหรือแคปซูลที่มีเดกซ์โตรเมธอร์แฟน: รวม 21 เม็ด เกิน 1 เม็ดลดให้เหลือรวมไม่เกิน 20 เม็ดทางไปต่อ: ลดจำนวนในตะกร้าตามที่บอกข้ามไม่ได้/)
+  expect(under('กั้น')).toMatch(/ไม่ทราบรูปแบบยา จึงนับไม่ได้สินค้าสมมติ 7 1 ชิ้นทางไปต่อ: ให้เภสัชกรเติมรูปแบบยาในรายการสินค้า/)
+  expect(under('กั้น')).toMatch(/เครื่องนี้ยังนับยาน้ำกลุ่มนี้ไม่ได้สินค้าสมมติ 6 1 ชิ้นทางไปต่อ: เอายานี้ออกจากบิลข้ามไม่ได้/)
+  expect(under('ตรวจไม่ได้')).toMatch(/ยังไม่ได้ดูว่าซื้อยาที่จำกัดจำนวนกลุ่มนี้ไปแล้วในวันนี้หรือไม่สินค้าสมมติ 5 21 ชิ้นขายต่อได้/)
+  expect([text()?.includes('ปลอดภัย'), button('ไปรับเงิน')]).toEqual([false, undefined])
+  expect(limitWords({ of: 'antihistamine', count: 4, most: 3, liquid: { ml: 240, mostMl: 180 } })).toEqual(['ยาน้ำที่มียาแก้แพ้ในบัญชีของประกาศ: รวม 4 ขวด 240 มล. เกิน 1 ขวด และ 60 มล.', 'ลดให้เหลือไม่เกิน 3 ขวด และรวมไม่เกิน 180 มล.'])
+  expect(limitWords({ of: 'antihistamine', count: 2, most: 3, liquid: { ml: 200, mostMl: 180 } })[0]).toMatch(/เกิน 20 มล\.$/)
+})
+/** What gate 25 says of one drug. */
+function ofGate25(drugs: Around['drugs']) {
+  const around = shopWith({ ...limitedGoods, drugs })
+  return itemsOf(checkCart(cartOf(around, [[5, 1]]), around), { productName, staffName }).filter(({ finding }) => finding?.gate === 25)
+}
+test('POS-07/S22 a device without data of drugs says to get them, and not to fill in the product', async () => {
+  const [none, partial] = [ofGate25(null), ofGate25({ ...limitedGoods!.drugs!, inProduct: () => ({ known: 'partial', ingredients: [], isConfirmed: false }) })]
+  expect([none.length, none[0]!.next]).toEqual([1, 'ให้ต่อเน็ตเพื่อรับข้อมูลยา ระหว่างนี้ให้เภสัชกรดูตัวยาบนกล่อง'])
+  expect([partial.length, partial[0]!.next?.startsWith('ให้เภสัชกรดูตัวยาบนกล่อง'), partial[0]!.next?.includes('เติม')]).toEqual([1, true, false])
+  expect([none, partial].map(([one]) => one!.finding!.outcome)).toEqual(['warning', 'warning'])
 })
 test('POS-02/S53 what this page does not know is shown with its code, and still stops', async () => {
   const good = checkCart(cartOf(shopWith(), [[1, 1]]), shopWith())
