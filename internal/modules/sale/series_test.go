@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -207,7 +206,7 @@ func TestFirstSeriesAfterARestore(t *testing.T) {
 	d := dbtest.New(t)
 	of := func(d dbtest.DB) shop {
 		at := db.New(d.App)
-		return shop{New(at, stock.New(at)), at, d.Owner, d.App}
+		return shop{serving(at), at, d.Owner, d.App}
 	}
 	s := of(d)
 	s.run(t, people)

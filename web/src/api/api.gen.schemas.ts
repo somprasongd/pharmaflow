@@ -571,7 +571,7 @@ export interface BillPage {
 }
 
 /**
- * More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs
+ * More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs. new_product: somebody added the product while they sold, and this was the first bill with it
  */
 export type OwnerListTopic = typeof OwnerListTopic[keyof typeof OwnerListTopic];
 
@@ -581,6 +581,7 @@ export const OwnerListTopic = {
   override: 'override',
   in_date: 'in_date',
   below_cost: 'below_cost',
+  new_product: 'new_product',
 } as const;
 
 /**
@@ -588,6 +589,8 @@ export const OwnerListTopic = {
  */
 export interface OwnerListItem {
   topic: OwnerListTopic;
+  /** Only of new_product: what it was called on the receipt */
+  productName?: string;
   billId: number;
   /** @nullable */
   no: string | null;
@@ -606,7 +609,7 @@ export interface OwnerListItem {
      */
   line: number | null;
   /**
-     * Who gave it, as the bill says. Of in_date and override: who said it. Of below_cost: who sold it
+     * Who gave it, as the bill says. Of in_date and override: who said it. Of below_cost: who sold it. Of new_product: who added it
      * @nullable
      */
   staffId: number | null;
@@ -628,7 +631,7 @@ export interface OwnerListItem {
      */
   sellerName: string | null;
   /**
-     * Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
+     * Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of new_product: the price that was set for one of the unit. Of below_cost: how much less than the cost, of what the device and the server made it the larger
      * @nullable
      */
   amountSatang: number | null;
@@ -650,11 +653,11 @@ export interface OwnerListPerson {
   isUnproven: boolean;
   billCount: number;
   /**
-     * All of it that is known. Null: none is, and always of in_date and override
+     * All of it that is known. Null: none is, and always of in_date, override and new_product
      * @nullable
      */
   amountSatang: number | null;
-  /** Some of it is not known, so it is more than amountSatang. Never of in_date and override */
+  /** Some of it is not known, so it is more than amountSatang. Never of in_date, override and new_product */
   isAmountPartial: boolean;
 }
 
@@ -753,6 +756,8 @@ export interface BillLineCheck {
   serverTotalSatang: number | null;
   /** @nullable */
   serverDiscountSatang: number | null;
+  /** The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode */
+  hasBarcode?: string;
 }
 
 export interface BillLot {

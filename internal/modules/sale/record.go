@@ -28,7 +28,7 @@ const (
 
 // Record keeps a bill that the device of tx made, and takes its goods from the stock, all in the transaction of the caller.
 // event is the event_id that the device gave the bill. An error is never about what the bill says: the caller has to try
-// again, and must not tell the device that the bill was refused. Locks: the device, the products, and then the stock.
+// again, and must not tell the device that the bill was refused. Of a bill with NewProducts the caller has said productsAdded with audit.Do. Locks: the device, the products, and then the stock.
 func (s *Service) Record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill, with SoldWith) (Recorded, error) {
 	return s.record(ctx, tx, event, b, with, proof{})
 }
@@ -109,6 +109,11 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		}
 		units = other.known(units)
 	}
+	news, err := s.addProducts(ctx, tx, b, units, now, others)
+	if err != nil {
+		return Recorded{}, err
+	}
+	b, units = news.Bill, news.units
 	goods, lines := []stock.Sale{}, []int64{} // of each of the goods
 	ids := []int64{0}                         // of the whole bill, and then of each line
 	for i, l := range b.Lines {
@@ -122,7 +127,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 			return Recorded{}, err
 		}
 		ids = append(ids, line)
-		isOther := other.has(l)
+		isOther := other.has(news.sent.Lines[i])
 		add(isOther, line, GoodsOther)
 		add(!isOther && one.Product == nil, line, ProductUnknown)
 		add(!isOther && one.Product != nil && !isUnitOf(units, l), line, UnitOther)
@@ -171,9 +176,9 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	if err != nil {
 		return Recorded{}, err
 	}
-	asks, over, made := said(b), ofSetPrices(b), sums{}
+	asks, over, made := append(said(b), news.asks...), ofSetPrices(b), sums{}
 	if isMoment && !soldAt.After(now.Add(fastClock)) {
-		more, err := lookAgain(ctx, tx, id, at, b, units, others)
+		more, err := lookAgain(ctx, tx, id, at, news, others)
 		if err != nil {
 			return Recorded{}, err
 		}
@@ -207,6 +212,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	list(saleapi.Discount, over)
 	list(saleapi.InDate, ofInDate(b))
 	list(saleapi.BelowCost, ofCosts(b, costs, made))
+	list(saleapi.NewProduct, news.list)
 	if err := q.AddReviews(ctx, review); err != nil {
 		return Recorded{}, err
 	}

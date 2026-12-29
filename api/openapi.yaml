@@ -2054,7 +2054,7 @@ paths:
       requestBody:
         required: true
         content:
-          application/vnd.pharmaflow.bill+json: { schema: { type: string, format: binary, description: "JSON with every name that test/cases/sent-bill.json has. A bill that was made before there were payments and rounding has cash in place of them, with amount, tendered and change. null for what is not known, but a bill without its no, soldAt, rulesVersion, or the product, name, unit, unitName, factor, qty or from of a line, or the lot or qty of one in hand, is only kept and not recorded. At most 1000 lines, lots and payments together, and 1000 letters in a text. The bill may also have approvals, as next to it in that file: at most 10, each with the event of POST /api/device/events that had the PIN, staff, gates (4, 6, 7 or 15, each once: those of the ones in content for which it still holds), and content, the text whose SHA-256 is the contentHash of that event. [] says that nobody approved anything. An approval that has another field, or cannot be read, does not count, and its content is not kept. The bill may also have checked, as in that file: lines, one for each of the bill and null for what cannot have an ingredient, with gates, those of 5, 6, 7, 8, 25 and 26 that the rules of the device could look at for this product, each once, and known, how many ingredients it knew to be in it (at most 99), and asked, which is all, some or none of the history of who takes the drugs. It has no other field, or nothing of it counts and none of it is kept. The bill may also have inDate, as in that file: by, who said that what was in hand had not expired, and lines, the lines of the bill that could not have been sold without that, from 1, each once. Without such a line it is not there. It has no other field, or nothing of it counts and none of it is kept. Never a PIN, or what a customer answered" } }
+          application/vnd.pharmaflow.bill+json: { schema: { type: string, format: binary, description: "JSON with every name that test/cases/sent-bill.json has. A bill that was made before there were payments and rounding has cash in place of them, with amount, tendered and change. null for what is not known, but a bill without its no, soldAt, rulesVersion, or the product, name, unit, unitName, factor, qty or from of a line, or the lot or qty of one in hand, is only kept and not recorded. At most 1000 lines, lots, payments and newProducts together, and 1000 letters in a text. The bill may also have approvals, as next to it in that file: at most 10, each with the event of POST /api/device/events that had the PIN, staff, gates (4, 6, 7 or 15, each once: those of the ones in content for which it still holds), and content, the text whose SHA-256 is the contentHash of that event. [] says that nobody approved anything. An approval that has another field, or cannot be read, does not count, and its content is not kept. The bill may also have checked, as in that file: lines, one for each of the bill and null for what cannot have an ingredient, with gates, those of 5, 6, 7, 8, 25 and 26 that the rules of the device could look at for this product, each once, and known, how many ingredients it knew to be in it (at most 99), and asked, which is all, some or none of the history of who takes the drugs. It has no other field, or nothing of it counts and none of it is kept. The bill may also have inDate, as in that file: by, who said that what was in hand had not expired, and lines, the lines of the bill that could not have been sold without that, from 1, each once. Without such a line it is not there. It has no other field, or nothing of it counts and none of it is kept. The bill may also have newProducts, as in that file: each product that somebody added at the till and that a line sells, in every bill that sells it. It is no drug. The server adds it with the bill, once for this device and its id, and the line names that id in newProduct. When it cannot be added the bill is recorded without it, and people have to look at it. Never a PIN, or what a customer answered" } }
       responses:
         "200":
           description: The server has it
@@ -2814,14 +2814,15 @@ components:
         isCounted: { type: boolean, description: "The server got a count of the drawer from after it was opened and before it was closed. False: it got none yet" }
     OwnerListTopic:
       type: string
-      enum: [discount, override, in_date, below_cost]
-      description: "More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs"
+      enum: [discount, override, in_date, below_cost, new_product]
+      description: "More may come. discount: a discount or a lower price that nobody approved. override: the bill says that this person entered a PIN so that it could be sold although the program had stopped it. isUnproven: the server could not make sure of that, or this person had no right to do so, and it does not say which. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs. new_product: somebody added the product while they sold, and this was the first bill with it"
     OwnerListItem:
       type: object
       description: "Null is not known. One bill can have several"
       required: [topic, billId, no, soldAt, receivedAt, deviceId, deviceName, line, staffId, staffName, isUnproven, sellerId, sellerName, amountSatang]
       properties:
         topic: { $ref: "#/components/schemas/OwnerListTopic" }
+        productName: { type: string, description: "Only of new_product: what it was called on the receipt" }
         billId: { type: integer, format: int64 }
         no: { type: [string, "null"] }
         soldAt: { type: [string, "null"], format: date-time, description: By the clock of the device }
@@ -2829,12 +2830,12 @@ components:
         deviceId: { type: integer, format: int64 }
         deviceName: { type: string }
         line: { type: [integer, "null"], format: int32, description: "From 1. Of discount: whose price somebody set, and null is the discount of the whole bill. Always null of override" }
-        staffId: { type: [integer, "null"], format: int64, description: "Who gave it, as the bill says. Of in_date and override: who said it. Of below_cost: who sold it" }
+        staffId: { type: [integer, "null"], format: int64, description: "Who gave it, as the bill says. Of in_date and override: who said it. Of below_cost: who sold it. Of new_product: who added it" }
         staffName: { type: [string, "null"], description: "Null also when nobody with this number ever had a role in this shop" }
         isUnproven: { type: boolean, description: "Somebody else sold it, and nothing proves that the one with staffId gave or said it. Of override: the server could not make sure that it was that person, whoever sold it" }
         sellerId: { type: [integer, "null"], format: int64, description: As the device said }
         sellerName: { type: [string, "null"], description: As staffName }
-        amountSatang: { type: [integer, "null"], format: int64, description: "Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger" }
+        amountSatang: { type: [integer, "null"], format: int64, description: "Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of new_product: the price that was set for one of the unit. Of below_cost: how much less than the cost, of what the device and the server made it the larger" }
     OwnerListPerson:
       type: object
       required: [topic, staffId, staffName, isUnproven, billCount, amountSatang, isAmountPartial]
@@ -2844,8 +2845,8 @@ components:
         staffName: { type: [string, "null"], description: As in OwnerListItem }
         isUnproven: { type: boolean, description: "All of this is as isUnproven in OwnerListItem. The rest is another one of people" }
         billCount: { type: integer, format: int64 }
-        amountSatang: { type: [integer, "null"], format: int64, description: "All of it that is known. Null: none is, and always of in_date and override" }
-        isAmountPartial: { type: boolean, description: "Some of it is not known, so it is more than amountSatang. Never of in_date and override" }
+        amountSatang: { type: [integer, "null"], format: int64, description: "All of it that is known. Null: none is, and always of in_date, override and new_product" }
+        isAmountPartial: { type: boolean, description: "Some of it is not known, so it is more than amountSatang. Never of in_date, override and new_product" }
     BillInList:
       type: object
       description: "Null is not known. The names are as in BillQueueEntry"
@@ -2906,6 +2907,7 @@ components:
       properties:
         serverTotalSatang: { type: [integer, "null"], format: int64 }
         serverDiscountSatang: { type: [integer, "null"], format: int64 }
+        hasBarcode: { type: string, description: "The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode" }
     BillLot:
       type: object
       required: [lotId, lotNo, expiresOn, isCorrected, qty]

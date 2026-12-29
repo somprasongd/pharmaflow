@@ -6,18 +6,20 @@ package sale
 import (
 	"time"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
 type Service struct {
-	db    *db.DB
-	stock *stock.Service
-	sets  turns
+	db       *db.DB
+	stock    *stock.Service
+	products *catalog.Service
+	sets     turns
 }
 
-func New(at *db.DB, s *stock.Service) *Service {
-	return &Service{db: at, stock: s, sets: turns{wait: 10 * time.Second}}
+func New(at *db.DB, s *stock.Service, products *catalog.Service) *Service {
+	return &Service{db: at, stock: s, products: products, sets: turns{wait: 10 * time.Second}}
 }
 
 // Bill is all that a device says about one. The database keeps it as it is, right or wrong, under these names for ever: a
@@ -40,6 +42,19 @@ type Bill struct {
 	// Checked is what the device says that its rules looked at. Nil: it does not say. Never what somebody answered, or what was found.
 	Checked *Checked `json:"checked,omitzero"`
 	InDate  *InDate  `json:"inDate,omitzero"` // nil: nobody had to say it, or the device does not say
+	// NewProducts are those of its lines that somebody added while they sold. Each bill with one of them says all of it, so the first that comes makes it.
+	NewProducts []NewProduct `json:"newProducts,omitzero"`
+}
+
+// NewProduct is all that the device says about one (test/scenarios/POS-03.md). It is no drug.
+type NewProduct struct {
+	ID      string  `json:"id"` // a UUID that the device made once, and the same for the product in every bill
+	Name    string  `json:"name"`
+	Unit    string  `json:"unit"`
+	Satang  *int64  `json:"satang"` // what the shop asks for one of the unit
+	Barcode *string `json:"barcode"`
+	By      *int64  `json:"by"` // who added it
+	At      *string `json:"at"` // by the clock of the device, as SoldAt
 }
 
 // InDate is that somebody said that what was in hand had not expired, though the device knew of a lot that had, or of one that it could not read (gate 12).
@@ -117,10 +132,11 @@ type Line struct {
 	Normal     *int64   `json:"normal"`   // Total without Override
 	Override   *int64   `json:"override"` // the price that somebody set for one of the unit
 	OverrideBy *int64   `json:"overrideBy"`
-	Total      *int64   `json:"total"`    // before Discount
-	Discount   *int64   `json:"discount"` // its part of the discount of the bill
-	Picked     []Picked `json:"picked"`   // the lots in hand, for all of the line. None: nobody said
-	OnBox      *string  `json:"onBox"`    // the last day on the box, such as 2026-12-31
+	Total      *int64   `json:"total"`               // before Discount
+	Discount   *int64   `json:"discount"`            // its part of the discount of the bill
+	Picked     []Picked `json:"picked"`              // the lots in hand, for all of the line. None: nobody said
+	OnBox      *string  `json:"onBox"`               // the last day on the box, such as 2026-12-31
+	NewProduct string   `json:"newProduct,omitzero"` // the ID of one of NewProducts. Then Product and Unit are 0, and Factor is 1
 }
 
 type Picked struct {
@@ -251,6 +267,16 @@ const (
 	ApproverNoRight    = "approver_no_right"    // who approved might not then, or was not here
 	ApproverChanged    = "approver_changed"     // somebody saved the person, a role or a right since, so nobody can tell
 	NeedsPharmacist    = "needs_pharmacist"     // a dangerous or specially controlled drug, who sold may not hand it over, and the bill says that no pharmacist approved it
+)
+
+// Why a product that somebody added while they sold is not in the catalog, or not as the bill says (new_product.go). Of a line, and the last also of the whole bill.
+const (
+	NewNameWrong      = "new_name_wrong" // with this one and the next three there is no product, so the line has ProductUnknown too
+	NewUnitWrong      = "new_unit_wrong"
+	NewPriceWrong     = "new_price_wrong"
+	NewBarcodeTaken   = "new_barcode_taken"   // another product has it. The page of the bill says which
+	NewProductDiffers = "new_product_differs" // the device said another name, unit or price before, and that product was sold
+	NewProductWrong   = "new_product_wrong"   // a line is of none that the bill describes, or no line is of one that it describes
 )
 
 // InDateUnreadable: what the bill says of goods that had not expired cannot be read, or names a line that it has not. Nothing of it counts.
