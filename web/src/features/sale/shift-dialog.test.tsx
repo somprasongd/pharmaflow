@@ -459,6 +459,10 @@ test.each([['may see the sums', own], ['may not', {}]])('PAY-03/S153 cash that w
   await says('อาจขาย คืนเงินลูกค้า หรือมีเงินเข้า–ออก')
   if (rights === own) await says('เงินสดสุทธิของรอบ-125.00คืนเงินสดให้ลูกค้า (หักแล้ว)125.00')
   else expect(dialog()).not.toMatch(/คืนเงินสดให้ลูกค้า|125\.00/)
+  // Its row is gone, and nobody knows how much went back.
+  await act(async () => { await db.table<ShiftRow, string>('shifts').filter((r) => r.kind === 'return').delete() })
+  if (rights === own) await says('คืนเงินสดให้ลูกค้า (หักแล้ว)ไม่ทราบ')
+  else { await act(settled); expect(dialog()).not.toContain('คืนเงินสดให้ลูกค้า') }
 })
 test('PAY-03/S85 PAY-03/S86 a second press, a lock just after the first and another tab close it once, and the page that comes then says that none is open', async () => {
   const { rows, lock, sees, does } = await opened(own)

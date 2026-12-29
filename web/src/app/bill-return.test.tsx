@@ -134,17 +134,18 @@ test('BIL-03/S42 BIL-03/S43 BIL-03/S44 BIL-03/S45 a lot is never guessed, what c
 })
 test.each([
   ['จึงคิดเงินคืนไม่ได้', { ...of(0, []), why: 'bill_amount_unknown', paidSatang: null, leftSatang: null }],
+  ['สินค้าสมมติ 1: ไม่เคยตัดสต็อก จึงคืนในโปรแกรมไม่ได้', of(2000, [can(1, 10, 2000, [], { why: 'line_not_in_stock' })])],
   ['คืนครบทั้งบิลแล้ว', of(2000, [can(1, 10, 2000, [lot(1, 10, { returnedQty: 10, leftQty: 0 })])], { returns: [before(2000)] })],
 ])('BIL-03/S43 of a bill that cannot come back it says %s, and nobody can begin', async (words, its) => {
   back = its
   await open()
-  expect([text().includes(words), begins()]).toEqual([true, []])
+  expect([text().includes(words), text().includes('ให้รับของเข้าก่อน'), begins()]).toEqual([true, false, []])
 })
 test('BIL-03/S46 BIL-03/S56 no reason, a dash or a barcode is refused, and no Enter gives money back', async () => {
   await open()
   await push('คืนสินค้า')
   await push('คืนสินค้า คืนเงิน')
-  for (const typed of ['', ' - ', '0000000000017']) { await choose(field('เหตุผลที่คืน'), typed); expect(text()).toContain('พิมพ์เหตุผลเป็นคำ'); await push('คืนสินค้า คืนเงิน') }
+  for (const typed of ['', ' - ', '0000000000017', 'จจจจจจจจจจจๅึ']) { await choose(field('เหตุผลที่คืน'), typed); expect(text()).toContain('พิมพ์เหตุผลเป็นคำ'); await push('คืนสินค้า คืนเงิน') }
   expect(text()).toContain('ห้ามใส่ชื่อหรืออาการของลูกค้า เพราะบันทึกแล้วลบไม่ได้')
   await choose(field('เหตุผลที่คืน'), 'เหตุสมมติ')
   for (const its of [field('เหตุผลที่คืน'), field('จำนวนที่คืน'), field('คืนเงินเป็น'), document.querySelector<HTMLElement>('[role=radio]')!]) { await pass(700); its.focus(); await press('Enter') }
@@ -180,6 +181,13 @@ test('BIL-03/S48 the money goes back the ways it came, less what went back befor
   const ways = [pay('cash', 500), pay('transfer', 1500, 'ธนาคารสมมติ')]
   expect(asPaid(ways, [before(400)], 800)).toEqual([{ method: 'cash', channel: null, amountSatang: 100 }, { method: 'transfer', channel: 'ธนาคารสมมติ', amountSatang: 700 }])
   expect([asPaid([pay(null, 500)], [], 100), asPaid([pay('cash', null)], [], 100), asPaid([pay(null, null)], [], 0)]).toEqual([null, null, []])
+  // As a bill of a till says it, and a return in one way does not.
+  const [bank, cash, other] = [pay('transfer', 10_000, 'ธนาคารสมมติ'), pay('cash', 10_000, 'เงินสด'), pay('transfer', 10_000, 'อีกธนาคารสมมติ')]
+  const back1 = [{ method: 'cash', channel: 'เงินสด', amountSatang: 10_000 }]
+  expect(asPaid([bank, cash], [before(10_000, 'transfer')], 10_000)).toEqual(back1)
+  expect(asPaid([bank, cash], [before(15_000, 'transfer')], 5_000)).toEqual([{ ...back1[0], amountSatang: 5_000 }])
+  expect(asPaid([bank, other, cash], [before(20_000, 'transfer')], 10_000)).toEqual(back1)
+  expect([asPaid([bank, other, cash], [before(5_000, 'transfer')], 10_000), asPaid([bank, cash], [{ ...before(100), payments: [{ method: 'card', channel: null, amountSatang: 100 }] }], 100)]).toEqual([null, null])
   details.payments = ways
   const close = await open()
   await begin()
@@ -198,6 +206,32 @@ test('BIL-03/S48 the money goes back the ways it came, less what went back befor
   await push('คืนสินค้า คืนเงิน 20.00')
   await shows('คืนแล้ว')
   expect(asked.map(({ body }) => body.payments.map((each) => [each.method, each.amountSatang]))).toEqual([[['cash', 500], ['transfer', 1500]], [['promptpay', 2000]]])
+})
+test('BIL-03/S42 the one lot that is left is not chosen when the line was sold from more, or some of it has none', async () => {
+  for (const line of [can(1, 20, 2000, [lot(1, 10, { returnedQty: 10, leftQty: 0 }), lot(2, 10)]), can(1, 20, 2000, [lot(1, 10)], { lacksQty: 10 })]) {
+    details.lines = [sold(1, 2, 20)]
+    back = of(2000, [line])
+    const close = await open()
+    await push('คืนสินค้า')
+    expect(field('จำนวนที่คืน (แผง)').value).toBe('')
+    await close()
+  }
+})
+test('BIL-03/S43 BIL-03/S48 two lines of one product are told apart, and what cost nothing comes back without a way to pay, also after one was chosen', async () => {
+  details = { lines: [sold(1, 1, 10, { name: 'ของสมมติ', totalSatang: 2000 }), sold(2, 1, 10, { name: 'ของสมมติ', totalSatang: 0 })], payments: [pay('cash', 2000)] }
+  back = of(2000, [can(1, 10, 2000, [lot(1, 10)]), can(2, 10, 0, [lot(1, 10)])])
+  await open()
+  await begin()
+  const [first, second] = [...document.querySelectorAll<HTMLInputElement>('[role=dialog] section[aria-label^="ของสมมติ (รายการที่"] input[inputmode=numeric]')]
+  expect([text().includes('ของสมมติ (รายการที่ 1: 1 แผง ยอด 20.00)'), text().includes('ของสมมติ (รายการที่ 2: 1 แผง ยอด 0.00)')]).toEqual([true, true])
+  await choose(first!, '1')
+  await choose(field('คืนเงินเป็น'), 'promptpay')
+  await choose(first!, '')
+  await choose(second!, '1')
+  expect([text().includes('ไม่มีเงินต้องคืน'), text().includes('คืนเงินเป็น')]).toEqual([true, false])
+  await push('คืนสินค้า คืนเงิน 0.00')
+  await shows('คืนสินค้าแล้ว ไม่มีเงินต้องคืน')
+  expect(asked.map(({ body }) => [body.amountSatang, body.payments])).toEqual([[0, []]])
 })
 test('BIL-03/S49 BIL-03/S51 an amount that changed or another refusal gives nothing, says so, keeps what was chosen, and the next press asks with another key', async () => {
   await open()
@@ -254,6 +288,33 @@ test('BIL-03/S52 BIL-03/S53 the answer that comes while the dialog is open is sh
   await shows('คืนแล้ว ให้เงินลูกค้า 20.00 บาท')
   await act(async () => { await other.see(asked[0]!.key) })
   await until(async () => { await act(settled); expect(text()).not.toContain('ให้เงินลูกค้า') })
+})
+test('BIL-03/S52 when another tab told it before this one heard anything, nobody pays again, and it is not said that nothing was sent', async () => {
+  await open()
+  await begin()
+  const other = returnStore(opened())
+  let fail: (() => void) | undefined
+  says = () => null
+  const { fetch } = globalThis
+  vi.stubGlobal('fetch', async (path: string, options?: RequestInit) => { if (options?.method === 'POST' && !fail) await new Promise<void>((done) => { fail = done }); return fetch(path, options) })
+  await push('คืนสินค้า คืนเงิน 20.00')
+  await until(async () => { await act(settled); expect(fail).toBeDefined() })
+  const is = await other.untold()
+  const id = 'is' in is ? '' : is[0]!.id
+  says = recorded
+  await act(async () => { await other.give([{ id }], new AbortController().signal); await other.see(id) })
+  says = () => null
+  await act(async () => fail!())
+  await shows('ห้ามจ่ายซ้ำ')
+  expect([text().includes('ยังไม่ได้ส่ง'), buttons().some((each) => /^คืนสินค้า คืนเงิน|ถามอีกครั้ง/.test(each))]).toEqual([false, false])
+})
+test('BIL-03/S53 while this device cannot read what came of returns, it says so and nobody can begin', async () => {
+  vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(() => { throw new DOMException('', 'UnknownError') })
+  vi.spyOn(IDBObjectStore.prototype, 'openCursor').mockImplementation(() => { throw new DOMException('', 'UnknownError') })
+  vi.spyOn(IDBIndex.prototype, 'getAll').mockImplementation(() => { throw new DOMException('', 'UnknownError') })
+  await open()
+  await shows('จึงยังคืนสินค้าไม่ได้')
+  expect(begins()).toEqual([])
 })
 test('BIL-03/S52 what this device could not keep was never sent, and is still there for another try', async () => {
   await open()

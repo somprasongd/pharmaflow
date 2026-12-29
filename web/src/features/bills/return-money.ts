@@ -1,6 +1,6 @@
-import type { BillLine, BillPayment, BillReturn, BillReturnedPayment, BillReturnLine, BillReturns } from '@/api/api.gen.schemas'
+import type { BillLine, BillPayment, BillReturn, BillReturnable, BillReturnedPayment, BillReturnLine, BillReturns } from '@/api/api.gen.schemas'
 import { countOf } from '@/ui/answers'
-import { called } from '@/ui/said'
+import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { count, methods } from './bill-words'
 
@@ -13,8 +13,16 @@ function unitIn({ unitName, qty, qtyBase }: Pick<BillLine, 'unitName' | 'qty' | 
   const per = qty > 0 && qtyBase !== null ? qtyBase / qty : NaN
   return unitName.trim() && Number.isSafeInteger(per) && per > 0 ? { name: unitName, per } : { name: base, per: 1 }
 }
-/** What a line is called, and how it is counted. */
-export const goodsOf = (lines: BillLine[]) => (n: number) => { const its = lines.find(({ line }) => line === n); return { name: called(its?.name ?? null) || `รายการที่ ${n} ${UNKNOWN}ชื่อ`, unit: its ? unitIn(its) : { name: base, per: 1 } } }
+/** What a line is called, and how it is counted. One product may be there twice, for another price, so then it also says which line. */
+export const goodsOf = (lines: BillLine[]) => (n: number) => {
+  const its = lines.find(({ line }) => line === n)
+  const name = called(its?.name ?? null) || `รายการที่ ${n} ${UNKNOWN}ชื่อ`
+  const isTwice = its && lines.some((each) => each !== its && called(each.name) === name)
+  return { name: isTwice ? `${name} (รายการที่ ${n}: ${count(its.qty)} ${called(its.unitName)} ยอด ${satang(its.totalSatang)})` : name, unit: its ? unitIn(its) : { name: base, per: 1 } }
+}
+/** Why some of a line cannot come back now, and what to do. */
+export const whyStuck = ({ why, lacksQty }: BillReturnable) => (why === 'line_not_in_stock' ? 'ไม่เคยตัดสต็อก จึงคืนในโปรแกรมไม่ได้ และรับของเข้าไม่ช่วย ให้ถามเจ้าของก่อนจ่ายเงินคืน'
+  : why && why !== 'goods_not_received' ? `คืนไม่ได้ (${why})` : `${why || !lacksQty ? 'ขายไปก่อนรับของเข้า' : `${count(lacksQty)} ${base}ขายไปก่อนรับของเข้า`} ให้รับของเข้าก่อนแล้วจึงคืนส่วนนี้`)
 /** 15 tablets of strips of 10: 1 strip and 5, and always how many base units that is. */
 export function qtyWords(qty: number, { name, per }: Unit) {
   const [whole, rest] = [Math.floor(qty / per), qty % per]
@@ -43,21 +51,26 @@ export function comesTo({ lines, paidSatang, returns }: BillReturns, parts: read
   return (isAll || sum > paidSatang ? paidSatang : sum) - refundedOf(returns)
 }
 
-/** Back in the ways that they paid, less what went back in each of them before. Null: the bill does not say enough for that. */
-export function asPaid(payments: readonly BillPayment[], returns: readonly BillReturn[], satang: number): BillReturnedPayment[] | null {
-  if (!satang) return []
-  const ways = new Map<string, BillReturnedPayment>()
+/** Back in the ways that they paid, less what went back before. Null: nobody can tell from the bill and its returns what is left of which way. */
+export function asPaid(payments: readonly BillPayment[], returns: readonly BillReturn[], amount: number): BillReturnedPayment[] | null {
+  if (!amount) return []
+  const ways: BillReturnedPayment[] = []
   for (const { method, channel, amountSatang } of payments) {
     const known = methods.find(([each]) => each === method)?.[0]
     if (!known || amountSatang === null || (channel !== null && !channel.trim())) return null
-    const key = JSON.stringify([known, channel])
-    ways.set(key, { method: known, channel, amountSatang: (ways.get(key)?.amountSatang ?? 0) + amountSatang })
+    const same = ways.find((way) => way.method === known && way.channel === channel)
+    if (same) same.amountSatang += amountSatang
+    else ways.push({ method: known, channel, amountSatang })
   }
-  for (const { method, channel, amountSatang } of returns.flatMap((r) => r.payments)) {
-    const way = ways.get(JSON.stringify([method, channel]))
-    if (way) way.amountSatang -= amountSatang
+  const before = returns.flatMap((r) => r.payments).map((each) => ({ ...each }))
+  // A return may not say the channel, or be in a way that nobody paid in. It is taken off what comes nearest, when that is one, or all of it.
+  const nearest: ((a: BillReturnedPayment, b: BillReturnedPayment) => boolean)[] = [(a, b) => a.method === b.method && a.channel === b.channel, (a, b) => a.method === b.method, () => true]
+  for (const isNear of nearest) for (const back of before) {
+    const open = ways.filter((way) => way.amountSatang > 0 && isNear(way, back))
+    if (back.amountSatang > 0 && open.length > 1 && back.amountSatang < open.reduce((sum, way) => sum + way.amountSatang, 0)) return null
+    for (const way of open) { const some = Math.min(way.amountSatang, back.amountSatang); way.amountSatang -= some; back.amountSatang -= some }
   }
-  let left = satang
-  const all = [...ways.values()].flatMap((way) => { const some = Math.min(left, Math.max(0, way.amountSatang)); left -= some; return some > 0 ? [{ ...way, amountSatang: some }] : [] })
+  let left = amount
+  const all = ways.flatMap((way) => { const some = Math.min(left, Math.max(0, way.amountSatang)); left -= some; return some > 0 ? [{ ...way, amountSatang: some }] : [] })
   return left ? null : all
 }

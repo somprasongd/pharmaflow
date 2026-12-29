@@ -15,7 +15,7 @@ import { UNKNOWN } from '@/ui/unknown'
 import { costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
 import { nameOf, sellerOf, wordsIn } from './queue-entry'
 import { ReturnDialog } from './return-dialog'
-import { goodsOf, refundedOf, restOf } from './return-money'
+import { goodsOf, refundedOf, restOf, whyStuck } from './return-money'
 import { Before, Told, type Giver, type Returns } from './return-told'
 
 type BillDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; returns: Returns }
@@ -98,11 +98,12 @@ function Whole({ bill, lines, costs, payments, roundingSatang, reasons, onQueue 
 
 function Returned({ data, lines }: { data: BillReturns; lines: BillLine[] }) {
   const { why, returns } = data
+  const stuck = data.lines.filter((each) => each.why || each.lacksQty)
   const lotOf = (line: number, lotId: number) => data.lines.find((each) => each.line === line)?.lots.find((each) => each.lotId === lotId)
   return (
     <>
       {why && <p>จำนวนหรือยอดเงินในบิลนี้ไม่ครบหรือขัดกันเอง จึงคิดเงินคืนไม่ได้ ให้เจ้าของดูบิลนี้ที่คิวตรวจบิล</p>}
-      {!why && !restOf(data).length && <p>{data.lines.some((each) => each.why || each.lacksQty) ? 'ไม่มีของที่คืนได้ตอนนี้ ส่วนที่ขายไปก่อนรับเข้าต้องรับของเข้าก่อน' : 'คืนครบทั้งบิลแล้ว'}</p>}
+      {!why && !restOf(data).length && (stuck.length ? <><p>ไม่มีของที่คืนได้ตอนนี้</p><ul className="list-disc pl-5 wrap-anywhere">{stuck.map((each) => <li key={each.line}>{goodsOf(lines)(each.line).name}: {whyStuck(each)}</li>)}</ul></> : <p>คืนครบทั้งบิลแล้ว</p>)}
       {returns.length ? <><p className="font-semibold">คืนเงินไปแล้ว {satang(refundedOf(returns))}</p><ul className="flex list-disc flex-col gap-2 pl-5 wrap-anywhere">{returns.map((each) => <Before key={each.returnId} its={each} goods={goodsOf(lines)} lotOf={lotOf} />)}</ul></> : <p>ยังไม่เคยคืน</p>}
     </>
   )

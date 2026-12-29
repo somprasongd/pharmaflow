@@ -255,7 +255,7 @@ function Summary({ view: { moved, isShort, isCounted, netSatang = null, returned
         <dt>เงินเริ่มต้น</dt><dd>{isCounted && !seesExpected ? 'ไม่แสดง' : float === null ? UNKNOWN : `${signed(float)}${isCounted ? ' (คิดจากการนับ)' : ''}`}</dd>
         {typeof counted === 'number' && <>
           {seesExpected && <><dt>เงินสดสุทธิของรอบ</dt><dd>{netSatang === null ? UNKNOWN : signed(netSatang)}</dd></>}
-          {seesExpected && returnedSatang !== undefined && <><dt>คืนเงินสดให้ลูกค้า (หักแล้ว)</dt><dd>{bahtOf(returnedSatang)}</dd></>}
+          {seesExpected && returnedSatang !== undefined && <><dt>คืนเงินสดให้ลูกค้า (หักแล้ว)</dt><dd>{returnedSatang === null ? UNKNOWN : bahtOf(returnedSatang)}</dd></>}
           <dt>เงินที่นับได้</dt><dd className="font-semibold">{bahtOf(counted)}</dd>
         </>}
         <dt>เงินที่ควรมี</dt><dd className="font-semibold">{!seesExpected ? 'ไม่แสดง' : counted === null ? 'แสดงหลังนับเสร็จ' : expectedSatang !== null ? signed(expectedSatang) : `${UNKNOWN} ${because === 'gap' ? 'ข้อมูลของรอบในเครื่องนี้ไม่ครบ' : 'ยังไม่รู้เงินเริ่มต้น'}`}</dd>

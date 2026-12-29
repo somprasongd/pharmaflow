@@ -21,9 +21,9 @@ interface Moved { id: string; kind: 'cash_in' | 'cash_out'; amountSatang: number
 /** isCounted: the float comes of a count. isShort: some of moved cannot be read. expectedSatang: how much there should be. Null: not known, as the float is not (no_float), or as something of the shift is gone (gap).
  *  netSatang: the same without the float. mark: see netOf. unsent: how much of what happened to the shifts of this device the server does not have.
  *  unknownReturns: how many returns of this device the server did not answer yet, of any shift. Their cash is not in the sums.
- *  returnedSatang: what of netSatang went back to customers in cash. Not there: nothing.
+ *  returnedSatang: what of netSatang went back to customers in cash. Not there: nothing. Null as netSatang: a return may be gone.
  *  Whoever may not see that gets none of these sums, nor a float that comes of a count: with what they counted it says the same. */
-export interface ShiftView { seen: ShiftSeen; isCounted: boolean; moved: Moved[]; isShort: boolean; mark: string; unsent: number; unknownReturns: number; netSatang?: number | null; returnedSatang?: number; expectedSatang?: number | null; because?: 'no_float' | 'gap' }
+export interface ShiftView { seen: ShiftSeen; isCounted: boolean; moved: Moved[]; isShort: boolean; mark: string; unsent: number; unknownReturns: number; netSatang?: number | null; returnedSatang?: number | null; expectedSatang?: number | null; because?: 'no_float' | 'gap' }
 /** not_open: also when another tab closed it since, or when nobody can read whether it is. changed: there is more in the shift than whoever closes it saw. */
 type Because = 'is_open' | 'not_open' | 'changed' | 'other_till' | 'number_unknown' | 'wrong'
 /** expectedSatang: only of a count, and for whoever may see it: how much there should have been. Null: not known. */
@@ -85,8 +85,8 @@ export function shiftStore({ db, inOne, watch }: Store) {
       }
       if (!seesExpected) return { ...its, seen: { is: 'open', shift: { ...seen.shift, floatSatang: given } } }
       const expectedSatang = sumOf(floatSatang, net)
-      const returnedSatang = rows.reduce((sum, r) => sum + (r.kind === 'return' && !isUnknown(r) && r.shiftId === open.shiftId ? r.amountSatang! : 0), 0)
-      return { ...its, seen, netSatang: net, ...(returnedSatang > 0 && { returnedSatang }), expectedSatang, ...(expectedSatang === null && { because: net === null ? 'gap' : 'no_float' }) }
+      const returnedSatang = net === null ? null : rows.reduce((sum, r) => sum + (r.kind === 'return' && !isUnknown(r) && r.shiftId === open.shiftId ? r.amountSatang! : 0), 0)
+      return { ...its, seen, netSatang: net, ...(returnedSatang !== 0 && { returnedSatang }), expectedSatang, ...(expectedSatang === null && { because: net === null ? 'gap' : 'no_float' }) }
     }),
     /** What bills and people put into the drawer in this shift and took out, without what was there at first. satang null: something of it is gone or
      *  cannot be read, so say that it is not known. Only for whoever may see how much there should be (docs/design/03, section 3). */

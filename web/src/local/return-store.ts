@@ -107,6 +107,8 @@ export function returnStore({ db, inOne, watch }: Store) {
     }),
     /** For whoever begins a return. Null: nobody knows which till this browser is now. */
     till: () => inOne('r', all, async (): Promise<Till | null> => { const here = await hereNow(db); return here && { shopId: here.shopId, deviceId: here.deviceId } }),
+    /** seen: somebody was told, also in another tab, so the money may have been given. waits: nobody was. none: it was never kept, and so never asked. */
+    standing: (id: string) => inOne('r', [shifts], async () => { const row = await shifts.get(id); return { as: !row ? 'none' as const : row.back?.isSeen ? 'seen' as const : 'waits' as const } }),
     /** Somebody was told. */
     see: (id: string) => inOne('rw', [shifts], () => shifts.where('id').equals(id).filter((r) => !!r.back && !isUnknown(r)).modify((r) => { r.back!.isSeen = true })),
     watch: (tell: () => void) => watch(['shifts'], tell),
