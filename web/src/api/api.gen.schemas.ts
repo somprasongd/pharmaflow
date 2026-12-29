@@ -1671,6 +1671,73 @@ export interface PayChannelToSave {
   version: number;
 }
 
+export type PharmacistPostType = typeof PharmacistPostType[keyof typeof PharmacistPostType];
+
+
+export const PharmacistPostType = {
+  InCharge: 'in_charge',
+  Substitute: 'substitute',
+} as const;
+
+export interface PharmacistPostInput {
+  /** One of pharmacists */
+  staffId: number;
+  type: PharmacistPostType;
+  /**
+     * Whom a substitute stands in for: one of pharmacists, or somebody in posts. Null for who is in charge
+     * @nullable
+     */
+  replacesStaffId: number | null;
+  /** The first day, in Thai time: 2026-12-31. It may be over */
+  startsOn: string;
+  /**
+     * The last day. A substitute has one, and stays 60 days at most with the first one. Null: no end is known
+     * @nullable
+     */
+  endsOn: string | null;
+  /**
+     * When the authority was told, today at the latest. For a substitute before startsOn. Null: not known
+     * @nullable
+     */
+  notifiedOn: string | null;
+  /**
+     * The number of that notice, at most 100 letters
+     * @nullable
+     */
+  noticeRef: string | null;
+}
+
+export type PharmacistPostState = typeof PharmacistPostState[keyof typeof PharmacistPostState];
+
+
+export const PharmacistPostState = {
+  PostNow: 'now',
+  PostLater: 'later',
+  PostOver: 'over',
+} as const;
+
+export interface PharmacistPost {
+  id: number;
+  state: PharmacistPostState;
+  post: PharmacistPostInput;
+  /** The name of staffId */
+  staff: string;
+  /**
+     * The name of replacesStaffId
+     * @nullable
+     */
+  replacesStaff: string | null;
+  /** Nothing that was sold before this can go by it */
+  savedAt: string;
+  savedBy: string;
+}
+
+export interface PharmacistPosts {
+  posts: PharmacistPost[];
+  /** Who may be in one now: a pharmacist of this shop with a licence number who works here. A post of anybody else goes to no device, whatever its state */
+  pharmacists: PersonToUnlock[];
+}
+
 export type UnconfirmedTopicMissingItem = typeof UnconfirmedTopicMissingItem[keyof typeof UnconfirmedTopicMissingItem];
 
 
@@ -1942,6 +2009,19 @@ export interface OfflinePerson {
   pinCheck: PinCheck | null;
 }
 
+/**
+ * As the rules of a sale take it
+ */
+export interface OfflinePost {
+  staffId: number;
+  type: PharmacistPostType;
+  startsOn: string;
+  /** @nullable */
+  endsOn: string | null;
+  /** @nullable */
+  notifiedOn: string | null;
+}
+
 export interface OfflineUnlock {
   /** A sealed PIN names it */
   deviceId: number;
@@ -1951,6 +2031,8 @@ export interface OfflineUnlock {
   key: PinKey;
   /** Everybody who can unlock a device of this shop today */
   people: OfflinePerson[];
+  /** Who is in charge of this shop or stands in, today or from a day before expiresAt on. Empty: nobody. Not there: the server is of a version before this, and nobody knows */
+  posts?: OfflinePost[];
 }
 
 export interface ProductIngredient {

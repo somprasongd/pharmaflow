@@ -224,6 +224,35 @@ func (q *Queries) AddPinTry(ctx context.Context, arg AddPinTryParams) error {
 	return err
 }
 
+const addPost = `-- name: AddPost :exec
+insert into org.pharmacist_post (staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, notice_ref)
+values ($1, $2, nullif($3::bigint, 0), $4::text::date, nullif($5::text, '')::date, nullif($6::text, '')::date,
+  nullif($7::text, ''))
+`
+
+type AddPostParams struct {
+	Staff         int64
+	Type          string
+	ReplacesStaff int64
+	StartsOn      string
+	EndsOn        string
+	NotifiedOn    string
+	NoticeRef     string
+}
+
+func (q *Queries) AddPost(ctx context.Context, arg AddPostParams) error {
+	_, err := q.db.Exec(ctx, addPost,
+		arg.Staff,
+		arg.Type,
+		arg.ReplacesStaff,
+		arg.StartsOn,
+		arg.EndsOn,
+		arg.NotifiedOn,
+		arg.NoticeRef,
+	)
+	return err
+}
+
 const addSession = `-- name: AddSession :exec
 insert into org.device_session (shop_id, device_id, staff_id, token_hash) values (org.shop(), $1, $2, $3)
 `
@@ -1009,6 +1038,37 @@ func (q *Queries) ListPermissions(ctx context.Context) ([]ListPermissionsRow, er
 	for rows.Next() {
 		var i ListPermissionsRow
 		if err := rows.Scan(&i.StaffID, &i.Permission, &i.Allowed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPharmacists = `-- name: ListPharmacists :many
+select s.id, s.name from org.staff s where s.active and s.licensed and exists (select from org.staff_shop p
+  where p.shop_id = org.shop() and p.staff_id = s.id and p.role = 'pharmacist' and (p.valid_until is null or p.valid_until >= org.today())) order by s.name, s.id
+`
+
+type ListPharmacistsRow struct {
+	ID   int64
+	Name string
+}
+
+// Who works in this shop today as a pharmacist with a licence number.
+func (q *Queries) ListPharmacists(ctx context.Context) ([]ListPharmacistsRow, error) {
+	rows, err := q.db.Query(ctx, listPharmacists)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPharmacistsRow
+	for rows.Next() {
+		var i ListPharmacistsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1967,6 +2027,62 @@ func (q *Queries) ReadPayChannels(ctx context.Context) ([]ReadPayChannelsRow, er
 	return items, nil
 }
 
+const readPosts = `-- name: ReadPosts :many
+select p.id, p.staff_id, p.type, coalesce(p.replaces_staff_id, 0)::bigint as replaces_staff_id, p.starts_on::text as starts_on, coalesce(p.ends_on::text, '')::text as ends_on,
+  coalesce(p.notified_on::text, '')::text as notified_on, coalesce(p.notice_ref, '')::text as notice_ref, p.created_at, s.name as staff, coalesce(o.name, '')::text as replaces_staff, b.name as saved_by
+from org.pharmacist_post p join org.staff s on s.id = p.staff_id left join org.staff o on o.id = p.replaces_staff_id join org.staff b on b.id = p.created_by
+where p.shop_id = org.shop() and not p.is_cancelled and not exists (select from org.pharmacist_post n where n.shop_id = p.shop_id and n.replaces_id = p.id) order by p.starts_on desc, p.id desc
+`
+
+type ReadPostsRow struct {
+	ID              int64
+	StaffID         int64
+	Type            string
+	ReplacesStaffID int64
+	StartsOn        string
+	EndsOn          string
+	NotifiedOn      string
+	NoticeRef       string
+	CreatedAt       pgtype.Timestamptz
+	Staff           string
+	ReplacesStaff   string
+	SavedBy         string
+}
+
+// Those of this shop that count, also when they are over: nothing took their place, and none is a cancellation.
+func (q *Queries) ReadPosts(ctx context.Context) ([]ReadPostsRow, error) {
+	rows, err := q.db.Query(ctx, readPosts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadPostsRow
+	for rows.Next() {
+		var i ReadPostsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StaffID,
+			&i.Type,
+			&i.ReplacesStaffID,
+			&i.StartsOn,
+			&i.EndsOn,
+			&i.NotifiedOn,
+			&i.NoticeRef,
+			&i.CreatedAt,
+			&i.Staff,
+			&i.ReplacesStaff,
+			&i.SavedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readRegister = `-- name: ReadRegister :many
 select d.id, d.code, d.name, d.version, d.revoked_at, r.name as revoked_by, d.revoked_reason,
   exists (select from org.device_session s where s.shop_id = d.shop_id and s.device_id = d.id and org.session_lives(s.shop_id, s.id))::boolean as signed_in,
@@ -2593,6 +2709,7 @@ func (q *Queries) TopicIsOpen(ctx context.Context, key string) (bool, error) {
 const tracedRows = `-- name: TracedRows :many
 select 'org.staff_shop'::text as entity, p.id, p.staff_id as subject from org.staff_shop p where p.shop_id = org.shop() and p.id = any ($1::bigint[])
 union all select 'org.staff_permission', c.id, c.staff_id from org.staff_permission c where c.shop_id = org.shop() and c.id = any ($1::bigint[])
+union all select 'org.pharmacist_post', t.id, t.staff_id from org.pharmacist_post t where t.shop_id = org.shop() and t.id = any ($1::bigint[])
 union all select 'org.device_session', e.id, e.device_id from org.device_session e where e.shop_id = org.shop() and e.id = any ($1::bigint[])
 `
 

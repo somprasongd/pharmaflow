@@ -28,7 +28,7 @@ var onDevice = map[string]string{
 // Each of these answers anybody who unlocked the device, without a right, and only about themselves, this device or what the shop prints for its customers.
 var onPerson = map[string]string{
 	"GET /api/me":                "who you are and what you may do",
-	"GET /api/device/offline":    "what unlocks this device without a server, so it is about everybody who can unlock it: names, roles and rights here, and 8 bits that find a typing mistake in a PIN. No hash and no licence number, and not on a locked screen (OFF-01/S168, S169, S170)",
+	"GET /api/device/offline":    "what unlocks this device without a server, so it is about everybody who can unlock it: names, roles and rights here, and 8 bits that find a typing mistake in a PIN. Which of them is in charge of the shop or stands in, from when until when, and when that was notified, which the gates of a sale go by, but no number of the notice and nobody who left (SYS-04/S9, S10). No hash and no licence number, and not on a locked screen (OFF-01/S168, S169, S170)",
 	"GET /api/shop":              "what receipts and labels show. The forms are only in the answer for who may manage the shop (SYS-01/S4)",
 	"GET /api/settings":          "how the page looks. The settings of the shop are only in the answer for who may manage the shop (SYS-09/S7)",
 	"POST /api/me/pin":           "your own PIN, with the one from before",

@@ -80,9 +80,9 @@ func LockOneRight(ctx context.Context, tx *db.Tx, rights ...Right) error {
 	return err
 }
 
-func lockHeld(ctx context.Context, tx *db.Tx) (map[Right]lastDay, error) {
+func lockHeld(ctx context.Context, tx *db.Tx, staff ...int64) (map[Right]lastDay, error) {
 	q := orgdb.New(tx)
-	if err := lockCaller(ctx, tx, q); err != nil {
+	if err := lockCaller(ctx, tx, q, staff...); err != nil {
 		return nil, err
 	}
 	now, err := q.Working(ctx, tx.Actor().Staff)

@@ -34,6 +34,7 @@ const (
 	personField orgapi.TraceFieldType = "person" // the number of somebody. The answer has the name, as a text
 	answerField orgapi.TraceFieldType = "answer" // one of answerNames. The answer has the Thai, as a text
 	methodField orgapi.TraceFieldType = "method" // the same with methodNames
+	postField   orgapi.TraceFieldType = "post"   // the same with postNames
 	digitsField orgapi.TraceFieldType = "digits" // the end of a number that is not shown, and none is said as such
 )
 
@@ -53,6 +54,9 @@ var traced = map[string]tracedTable{
 		{"role", "บทบาท", orgapi.FieldRole}, {"valid_until", "วันสุดท้าย", orgapi.FieldDay}}},
 	"org.staff_permission": {orgapi.TraceKindStaff, "สิทธิ์ที่ตั้งให้รายคน", "staff_id", []tracedField{
 		{"permission", "สิทธิ์", orgapi.FieldRight}, {"allowed", "ให้ทำได้", orgapi.FieldYesNo}}},
+	"org.pharmacist_post": {orgapi.TraceKindStaff, "ผู้มีหน้าที่ปฏิบัติการหรือผู้แทน", "staff_id", []tracedField{
+		{"type", "ชนิด", postField}, {"replaces_staff_id", "แทนใคร", personField}, {"starts_on", "วันเริ่ม", orgapi.FieldDay}, {"ends_on", "วันสิ้นสุด", orgapi.FieldDay},
+		{"notified_on", "วันที่แจ้ง", orgapi.FieldDay}}},
 	"org.device": {orgapi.TraceKindDevice, "เครื่อง", "id", []tracedField{
 		{"code", "รหัสเครื่อง", orgapi.FieldText}, {"name", "ชื่อเครื่อง", orgapi.FieldText}, {"revoked_at", "เพิกถอนเมื่อ", orgapi.FieldTime},
 		{"revoked_by", "คนที่เพิกถอน", personField}, {"color_mode", "โหมดสี", orgapi.FieldColorMode}}},
@@ -205,20 +209,20 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 		if !had && !has && !slices.Contains(e.Other, f.column) {
 			continue
 		}
+		if e.Table == "org.pharmacist_post" && after == nil { // its rows are only added
+			if f.kind == personField { // who is in charge stands in for nobody
+				continue
+			}
+			f.kind = orgapi.FieldText // not known, while a day of a role that is not there means that it has no end
+		}
 		if f.kind == personField {
 			f.kind, before, after = orgapi.FieldText, called(n.people, number(before)), called(n.people, number(after))
 		}
-		if f.kind == answerField { // its rows are only added, so there is none before
-			f.kind = orgapi.FieldText
-			if after != nil {
-				after = orNil(answerNames[*after])
-			}
-		}
-		if f.kind == methodField {
+		if words := map[orgapi.TraceFieldType]map[string]string{answerField: answerNames, methodField: methodNames, postField: postNames}[f.kind]; words != nil {
 			f.kind = orgapi.FieldText
 			for _, is := range []**string{&before, &after} {
 				if *is != nil {
-					*is = orNil(methodNames[**is])
+					*is = orNil(words[**is])
 				}
 			}
 		}
