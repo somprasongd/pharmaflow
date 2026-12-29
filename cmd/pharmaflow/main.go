@@ -249,6 +249,10 @@ func serve(ctx context.Context, work func(context.Context) error) error {
 // after 10, and the last lines of the log must be written before.
 var patience = 7 * time.Second
 
+// probing is how long after the stop the server waits until the check of the storage has removed its file. It counts
+// from the stop, so nothing takes longer than patience because of it.
+var probing = 5 * time.Second
+
 func start(ctx context.Context) error {
 	disk.Start(ctx, logFolder()) // first, because a full disk can be why the database does not answer
 	store, err := storage()
@@ -328,7 +332,7 @@ func listen(ctx context.Context, pool *pgxpool.Pool, store *files.Store) (err er
 	if !answers.Stop() {
 		return errLate
 	}
-	go tryStorage(ctx, store) // nobody waits for it: the shop sells without pictures
+	defer tryStorage(ctx, store)(stop) // nobody waits for the check before the stop: the shop sells without pictures
 	app := server.New(version, pool, web.Files(), store)
 	app.Hooks().OnPostShutdown(func(err error) error { // the only place where Fiber tells it
 		stopped(ctx, err)

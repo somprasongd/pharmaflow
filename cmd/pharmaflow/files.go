@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
@@ -53,8 +54,24 @@ func filesFolder() string {
 	return "/var/lib/pharmaflow/files"
 }
 
-// tryStorage says in the log whether files can be kept.
-func tryStorage(ctx context.Context, store *files.Store) {
+// tryStorage begins to try the storage. What it returns stops the server and waits until the file of the try is removed,
+// or probing is over.
+func tryStorage(ctx context.Context, store *files.Store) (end func(stop func())) {
+	tried, late, wait := make(chan struct{}), make(chan struct{}), probing
+	context.AfterFunc(ctx, func() { time.AfterFunc(wait, func() { close(late) }) })
+	go func() { defer close(tried); sayStorage(ctx, store) }()
+	return func(stop func()) {
+		stop() // also when the port is in use
+		select {
+		case <-tried:
+		case <-late:
+			log.Warn(ctx, "the check of the storage was not finished when the server stopped, and may have left a file there")
+		}
+	}
+}
+
+// sayStorage says in the log whether files can be kept.
+func sayStorage(ctx context.Context, store *files.Store) {
 	err := guarded(func() error { return store.Check(ctx) })
 	switch {
 	case ctx.Err() != nil: // the server is stopping

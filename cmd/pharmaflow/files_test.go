@@ -10,14 +10,19 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
+	"github.com/somprasongd/pharmaflow/internal/platform/files"
+	"github.com/somprasongd/pharmaflow/internal/platform/jobs"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
@@ -104,14 +109,8 @@ func TestServeWithoutTheStorage(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		good = `"it is not known whether others can get at the pictures and files"`
 	}
-	address, _, _ := prepared(t)
-	at, err := pgx.ParseConfig(address)
-	if err != nil {
-		t.Fatal("the address cannot be read")
-	}
-	if _, err := db.Migrate(t.Context(), dbtest.As(t, at.Database, "pharmaflow_owner")); err != nil {
-		t.Fatal(err)
-	}
+	database := migrated(t)
+	onlyTheCheck(t)
 	silent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		<-r.Context().Done()
@@ -135,14 +134,8 @@ func TestServeWithoutTheStorage(t *testing.T) {
 		t.Run("files/S12 "+c.name, func(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("PF_LOG_DIR", dir)
-			t.Setenv("PF_DATABASE_URL", asServer(t, at.Database))
-			l, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
-			listen := l.Addr().String()
-			_ = l.Close()
-			t.Setenv("PF_LISTEN", listen)
+			t.Setenv("PF_DATABASE_URL", asServer(t, database))
+			listen := freePort(t)
 			t.Setenv("PF_FILES_DIR", "")
 			if c.set["PF_FILES_S3_URL"] != "" {
 				t.Setenv("PF_FILES_S3_KEY_ID", "made-up-account")
@@ -178,6 +171,105 @@ func TestServeWithoutTheStorage(t *testing.T) {
 	if left, err := os.ReadDir(folder); err != nil || len(left) != 0 {
 		t.Error("files/S12 the check left a file:", err)
 	}
+}
+
+func TestStopWhileTheStorageIsTried(t *testing.T) {
+	const left = "the check of the storage was not finished when the server stopped, and may have left a file there"
+	database := migrated(t)
+	onlyTheCheck(t)
+	defer func(p time.Duration) { probing = p }(probing)
+	for _, c := range []struct {
+		name    string
+		probing time.Duration
+		removes bool
+	}{
+		{"the file is removed first", time.Hour, true}, // so only the end of the check ends the wait
+		{"the storage does not answer", 100 * time.Millisecond, false},
+	} {
+		t.Run("files/S49 "+c.name, func(t *testing.T) {
+			var there atomic.Bool
+			stored, over := make(chan bool, 1), make(chan struct{})
+			s3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				switch {
+				case r.Method == http.MethodPut:
+					there.Store(true)
+					stored <- true
+				case r.Method == http.MethodDelete && c.removes:
+					// A server that does not wait has ended long before.
+					select {
+					case <-over:
+					case <-time.After(time.Second):
+					}
+					there.Store(false)
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				<-r.Context().Done()
+			}))
+			defer func() { s3.CloseClientConnections(); s3.Close() }()
+			dir := t.TempDir()
+			t.Setenv("PF_LOG_DIR", dir)
+			t.Setenv("PF_DATABASE_URL", asServer(t, database))
+			freePort(t)
+			t.Setenv("PF_FILES_DIR", "")
+			t.Setenv("PF_FILES_S3_URL", s3.URL+"/shop")
+			t.Setenv("PF_FILES_S3_KEY_ID", "made-up-account")
+			t.Setenv("PF_FILES_S3_SECRET", "made-up-secret")
+			probing = c.probing
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			ended := make(chan bool, 1)
+			go func() {
+				run(ctx, []string{"serve"}, io.Discard, io.Discard)
+				ended <- there.Load()
+				close(over)
+			}()
+			soon.From(t, "the file of the check", stored)
+			stop()
+			if stays := soon.From(t, "the end of the server", ended); stays == c.removes {
+				t.Error("the file is in the storage when the server has ended:", stays)
+			}
+			if text := read(t, dir); strings.Contains(text, left) == c.removes || !strings.Contains(text, "server stopped") {
+				t.Error(text)
+			}
+		})
+	}
+}
+
+func migrated(t *testing.T) (database string) {
+	t.Helper()
+	address, _, _ := prepared(t)
+	at, err := pgx.ParseConfig(address)
+	if err != nil {
+		t.Fatal("the address cannot be read")
+	}
+	if _, err := db.Migrate(t.Context(), dbtest.As(t, at.Database, "pharmaflow_owner")); err != nil {
+		t.Fatal(err)
+	}
+	return at.Database
+}
+
+// onlyTheCheck leaves out the weekly comparison, which begins a moment after the start. It writes a file into the storage
+// that has to stay there (files/S48), so nobody could tell whether the check at the start left one.
+func onlyTheCheck(t *testing.T) {
+	old := kinds
+	t.Cleanup(func() { kinds = old })
+	kinds = func(pool *pgxpool.Pool, store *files.Store) []jobs.Work {
+		return slices.DeleteFunc(old(pool, store), func(one jobs.Work) bool { return one.Kind == "file.check" })
+	}
+}
+
+// freePort is where the next server of this test listens.
+func freePort(t *testing.T) (listen string) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.Close()
+	t.Setenv("PF_LISTEN", l.Addr().String())
+	return l.Addr().String()
 }
 
 // browser asks our server. One that takes the question and says nothing may not hold up a test for ever.
