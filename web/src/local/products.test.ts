@@ -125,14 +125,25 @@ const mg = (strengthText: string) => ({ strengthText })
 test.each<[string, Row[]]>([
   // The whole name, then what begins with every word, then the middle of a word or the name of the drug.
   ['trial b', [['Trial B'], ['Trial Bee'], ['Pretrial B']]], ['TRIAL  b', [['Trial B'], ['B-Trial'], ['Trial AB']]], ['fakecillin', [['Fakecillin Sham'], ['Trial', { genericName: 'fakecillin' }]]],
-  ['trial b', [['Sham', { nameTh: 'Trial B' }], ['Trial B Extra']]], ['trial b', [['Sham', { otherNames: ['Old', 'Trial B'] }], ['Trial B Extra'], ['Sham', { otherNames: ['Trial B Old'] }]]],
+  ['trial b', [['Sham', { nameTh: 'Trial B' }], ['Trial B Extra']]], 
+  // Another brand and a mixture have in them what is the whole name of this one.
+  ['fakecillin', [['Fakecillin', { otherNames: ['fakecillin'] }], ['Fakecillin Sham', { otherNames: ['fakecillin'] }], ['Combo', { otherNames: ['fakecillin', 'madeupin'] }]]],
   // With the strength, also when it is written in another way.
   ['trial 500 mg', [['Trial', mg('500 mg')], ['Trial Plus', mg('500 mg')], ['Pretrial', mg('500 mg')]]], ['trial 500', [['Trial', mg('500 mg')], ['Trial Plus', mg('500 mg')]]], ['.5 g trial', [['Trial', mg('500 mg')], ['Trial Plus', mg('500 mg')]]],
   ['trial 500', [['Trial Plus', mg('500 mg')], ['Trial Plus', { genericName: 'fakecillin 500 mg' }]]], ['made', [['Sham', mg('made up')], ['Unmade']]],
+  // The whole strength, in the name or beside it, comes before a mixture with that number in it and before another name.
+  ...[['Trial 500 mg'], ['Trial 500'], ['Trial 500 mg', mg('500 mg')], ['Trial', mg('500 mg')], ['Trial 0.5 g', mg('500 mg')], ['Trial', { genericName: 'fakecillin 500 mg' }], ['Trial (500 mg)', mg('500 mg/5 mL')], ['Trial 500 mg 60 ml']]
+    .flatMap((first) => [['Trial', mg('500/125 mg')], ['Trial Plus', mg('500 mg')]].map((then): [string, Row[]] => ['trial 500', [first as Row, then as Row]])),
+  ['trial 500 mg', [['Trial', { genericName: 'fakecillin 500 mg' }], ['Trial Plus', mg('500 mg')]]], ['trial .5 g', [['Trial 500 mg'], ['Trial Plus', mg('500 mg')]]], ['trial 500/125', [['Trial', mg('500 mg + 125 mg')], ['Trial Plus', mg('500/125 mg')]]],
+  // Without a strength the name as it is comes before the same name with a strength in it, and that before another name.
+  ['trial', [['Trial', mg('125 mg')], ['Trial 500 mg'], ['Trial Plus']]],
+  // The name to the letter, of one that has more in it than its name says.
+  ['trial 500', [['Trial', mg('500 mg')], ['Trial 500', mg('500/125 mg')], ['Trial Plus', mg('500 mg')]]], ['trial 60 ml', [['Trial 60 ml', mg('5 mg')], ['Trial Plus 60 ml', mg('5 mg')]]],
   // A number in a word, and a sign in it. No sign and no letter of the pattern does anything else.
   ['b1', [['Trial B1'], ['Trial AB1']]], ['co-tri', [['Co-Trial'], ['Eco-Trial']]], ['a.b{x}', [['Trial A.B{X}'], ['TrialA.B{X}']]],
   // Thai: the beginning of the name, or after a space or a sign. Nobody guesses where a word begins, and a vowel or a tone is no sign.
   ['สมมติ', [['สมมติ'], ['สมมติแก้ว'], ['ยาสมมติ']]], ['สมมติ', [['ยา (สมมติ) ก'], ['ยาสมมติ']]], ['สมมติ', [['ยา สมมติ'], ['ที่สมมติ']]],
+  ['สมมติ 500 มก.', [['Trial', { nameTh: 'สมมติ 500 มก.' }], ['สมมติ พลัส', mg('500 mg')]]], ['สมมติ 500', [['Trial', { nameTh: 'สมมติ 500 มก.', ...mg('500 mg') }], ['สมมติ พลัส', mg('500 mg')]]],
 ])('POS-01/S41 %s: the nearer name comes first, though it is out and sold less: %j', (typed, rows) => {
   const wanted = rows.map(([name, more], i) => product(name, { stock: { sellable: i, expired: 0, keptApart: 0 }, timesSold: i, ...more }))
   const { hits } = catalogueOf(wanted.toReversed()).search(typed)
