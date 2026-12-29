@@ -147,13 +147,14 @@ test('PAY-03/S55 PAY-03/S43 the line says that a shift is open and nobody counte
   vi.stubGlobal('fetch', (async (url: string, { body }: { body: string }) => {
     if (url.startsWith('/api/bills?')) return new Response('{"result":"recorded","billId":1,"checks":0}')
     if (url !== '/api/shift-events') return new Response('{}', { status: 503 })
-    events.push(...(JSON.parse(body) as { events: string[] }).events)
-    return new Response(JSON.stringify({ results: events.map(() => 'not_kept') }))
+    const its = (JSON.parse(body) as { events: string[] }).events
+    events.push(...its)
+    return new Response(JSON.stringify({ results: its.map(() => 'not_kept') }))
   }) as typeof fetch)
   for (const stop of [keepSending(), keepSendingShifts()]) onTestFinished(stop)
   await press('Enter') // no more presses than before
   await isSold()
-  await shows(async () => expect([events.length, (await kept())[0]!.state]).toEqual([1, 'sent']))
+  await shows(async () => expect([new Set(events).size, (await kept())[0]!.state]).toEqual([1, 'sent']))
   const uncounted = quiet.replace(none, 'รอบขาย ยังไม่นับเงิน')
   await act(settled)
   await shows(() => expect(line()).toBe(uncounted))

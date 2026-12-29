@@ -154,14 +154,17 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     sending.current = undefined
     // 401: it was locked or signed out already. The list of names finds out which.
     const isLocked = status === 204 || status === 401
+    if (status === 204) isToNote.current = false
+    // Also when the server had locked before: it does not know that somebody locked the screen.
+    else void note()
     if (isLocked) {
-      isMine.current = isToNote.current = false
+      isMine.current = false
       write(owed, null)
       write(unsure, null, 'sessionStorage')
       known.current = { at: 'who' }
       // Whoever was asked before this may still say that the person is there.
       asked.current++
-    } else void note()
+    }
     change((now) => ({ ...(isLocking(now) ? go(now, { at: isLocked ? 'who' : 'lock-failed' }) : now), isAway: !isLocked }))
   })()), [change, note])
 
@@ -226,7 +229,12 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
     pinning.current = undefined
     // It was locked meanwhile, here or in another tab.
     if (!isHere()) { if (!answer || answer.status < 300 || answer.status >= 500) keepLocked() }
-    else if (!answer || answer.status >= 500) owe() // it may have unlocked, and then a page that is loaded again would open without a PIN
+    else if (!answer || answer.status >= 500) {
+      owe() // it may have unlocked, and then a page that is loaded again would open without a PIN
+      // As in unlock, this device looks at the PIN by itself. A lock meanwhile, here or in another tab, ends that: an unlock never comes after the lock that ended it.
+      const mine = read(owed)
+      void store.unlock(staffId, pin, () => isHere() && [mine, null].includes(read(owed)))
+    }
     else if (answer.status < 300) await onChange(staffId)
     return answer ?? { status: 503, data: undefined }
   }

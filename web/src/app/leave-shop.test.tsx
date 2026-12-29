@@ -39,7 +39,8 @@ beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory())
   ;[replies, sent, holds] = [{ '/api/device': { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'mangosteen', colorMode: 'light', people: [] } }, [drugsUrl]: signedOut }, [], {}]
   screens = []
-  vi.stubGlobal('fetch', async (path: string, options?: RequestInit) => {
+  vi.stubGlobal('fetch', async (asked: string, options?: RequestInit) => {
+    const path = asked.replace(/&clock=.*/, '') // another one each time
     sent.push(path)
     if (path === eventsUrl) screens.push((JSON.parse(options!.body as string) as { events: string[] }).events)
     await holds[path]
