@@ -47,6 +47,7 @@ var notInTrace = map[string]string{
 
 	"stock.lot":        "it has the cost, which only who may see costs gets, and the page has no kind for lots. Only a correction changes one (STK-11), no save has that together with a row of another table, and GET /api/lots/{id} shows its whole history to who receives goods. The job with the page of lots decides what this page shows (#255)",
 	"stock.lot_change": "what each lot was before. The server only adds to it, which leaves no entry: one says that the owner of the database changed or removed the history",
+	"stock.lot_move":   "the page has no kind for lots, as stock.lot. No save has it together with a row of another table that the page shows, and the row keeps who, when, why and how many (STK-05/S9)",
 
 	"org.shop_option_file": "every save with it also has a row of platform.file_object, so the page does not get it yet. The page of the topics has who, when and why",
 

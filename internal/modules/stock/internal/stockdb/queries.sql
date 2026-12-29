@@ -187,3 +187,11 @@ from stock.lot l join (
     coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::integer as to_destroy
   from stock.stock_balance b where b.shop_id = sqlc.arg(shop)::bigint and b.qty > 0 group by b.lot_id) b on b.lot_id = l.id
 where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) order by l.exp_date nulls last, l.id;
+
+-- name: FindLotMove :one
+select d.id, d.lot_id, d.from_status, d.to_status, d.qty, d.reason, d.created_at from stock.lot_move d where d.shop_id = sqlc.arg(shop)::bigint and d.event_id = sqlc.arg(event);
+
+-- name: AddLotMove :one
+-- No row: this shop has another one with this event.
+insert into stock.lot_move (lot_id, event_id, from_status, to_status, qty, reason) values (sqlc.arg(lot), sqlc.arg(event), sqlc.arg(from_status), sqlc.arg(to_status), sqlc.arg(qty), sqlc.arg(reason))
+on conflict (shop_id, event_id) do nothing returning id, created_at;

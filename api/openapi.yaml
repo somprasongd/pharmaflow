@@ -1484,6 +1484,36 @@ paths:
               schema: { $ref: "#/components/schemas/LotConflict" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/lots/{id}/move:
+    post:
+      tags: [stock]
+      operationId: moveLot
+      x-permission: adjust-stock
+      summary: Move some of a lot between what can be sold, the quarantine and what waits to be destroyed
+      description: >-
+        All of qty or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 403 needs_pharmacist: to is sellable, and it is a drug or may be one.
+        Only a pharmacist of the shop with a licence number may do that. 404 lot_not_found also for a lot of another shop. 422 names the fields. From to_destroy it goes only to quarantined
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: A new one for each move }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LotMoveRequest" }
+      responses:
+        "200":
+          description: It is moved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LotMoved" }
+        "409":
+          description: "Nothing was moved. not_enough: from has less than qty, see available. lot_expired: the day of the lot is over, so nobody can make it sellable. lot_voided: the receipt that brought it in is voided. request_reused: the key is of another request"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LotMoveConflict" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/suppliers:
     get:
       tags: [purchase]
@@ -4344,6 +4374,31 @@ components:
         code: { type: string, description: As in Problem }
         message: { type: string, description: Thai text for the user }
         lot: { $ref: "#/components/schemas/Lot" }
+    LotPart:
+      type: string
+      enum: [sellable, quarantined, to_destroy]
+      description: "quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold"
+    LotMoveRequest:
+      type: object
+      required: [from, to, qty, reason]
+      properties:
+        from: { $ref: "#/components/schemas/LotPart" }
+        to: { $ref: "#/components/schemas/LotPart" }
+        qty: { type: integer, format: int32, description: In the base unit }
+        reason: { type: string, description: "Why, up to 200 characters" }
+    LotMoved:
+      type: object
+      required: [moveId, at]
+      properties:
+        moveId: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+    LotMoveConflict:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: As in Problem }
+        message: { type: string, description: Thai text for the user }
+        available: { type: integer, format: int32, description: "Of not_enough: what from has now" }
     ExpiryGroup:
       type: string
       enum: [expired, within30, within60, within90, unknown]

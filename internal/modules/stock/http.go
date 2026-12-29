@@ -3,6 +3,7 @@ package stock
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -66,6 +67,15 @@ func (h handlers) CorrectLot(ctx context.Context, r stockapi.CorrectLotRequestOb
 		}
 	}
 	return stockapi.CorrectLot200JSONResponse(out), err
+}
+
+func (h handlers) MoveLot(ctx context.Context, r stockapi.MoveLotRequestObject) (stockapi.MoveLotResponseObject, error) {
+	out, err := h.s.moveLot(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.IdempotencyKey, *r.Body)
+	if short, is := errors.AsType[*ShortError](err); is {
+		left := r.Body.Qty - short.Lines[0].Missing
+		return stockapi.MoveLot409JSONResponse{Code: "not_enough", Message: fmt.Sprintf("ส่วนนี้ของล็อตมีแค่ %d ยังไม่ได้ย้าย", left), Available: &left}, nil
+	}
+	return stockapi.MoveLot200JSONResponse(out), err
 }
 
 // known is nil for an empty text of the database.
