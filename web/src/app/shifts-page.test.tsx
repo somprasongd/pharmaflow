@@ -431,6 +431,30 @@ test.each<[string, () => number | Promise<number>, string, string]>([
   expect([control(why).value, dialog().includes('รับทราบแล้ว')]).toEqual(['', false])
 })
 
+const keptNow = (...ids: number[]) => () => of([], { kept: ids.map((lastId, i) => ({ deviceId: 7, deviceName: 'หน้าร้านสมมติ', deviceCode: 'A', why: ['unreadable', 'other_content'][i]!, count: 2, lastAt: '2026-12-27T03:00:00Z', lastId })) })
+const pressOf = async (n: number) => { await click(document.querySelectorAll<HTMLElement>('main [role=group] button')[n]!); await settle() }
+test('PAY-03/S129 PAY-03/S130 after no answer the same is sent again without what came since, and what was said of one goes with the next', async () => {
+  me.rights = ['manage-cash']
+  list = keptNow(70, 71)
+  await open()
+  await type(why, 'หนึ่ง')
+  onLooked = () => Promise.reject(new Error('made up'))
+  await pressOf(0)
+  expect([main().includes('ผลไม่ซ้ำ'), main().includes('ที่มาหลังจากนั้นยังขึ้น')]).toEqual([true, false])
+  await type(why, 'สอง', 1)
+  onLooked = () => 204
+  list = keptNow(75, 76)
+  await pressOf(1)
+  expect([main().includes('รับทราบแล้ว'), main().includes('ที่มาหลังจากนั้นยังขึ้น')]).toEqual([true, true])
+  onLooked = () => 403
+  await pressOf(0)
+  expect([main().includes('รับทราบแล้ว'), main().includes('ยังไม่ได้รับทราบ')]).toEqual([false, true])
+  await pressOf(0)
+  await type(why, 'ดูที่มาใหม่แล้ว')
+  await pressOf(0)
+  expect(looked.map(([path]) => path.split('/')[3])).toEqual(['70', '71', '70', '70', '75'])
+})
+
 test('PAY-03/S132 the button for the names keeps the focus, and is not for who may not manage the shop', async () => {
   me.rights = ['sell', 'manage-shop']
   isListAway = true

@@ -312,16 +312,17 @@ order by case when sqlc.narg(passed)::boolean is not null then coalesce(t.by_clo
 
 -- name: EventsOfShifts :many
 -- By their numbers, one series after the other as the device got them, and last those that it never got. Only for an opening, of the other shifts of the device: next_seq: of the one
--- opened next in the series, or 0. next_given: the place of the series, as series_n, and the number of the one opened next in a series that the server gave later. next_at: of the one opened next in another series, by the clock, where not both series were given. is_over: the one opened just before was not closed yet. is_given: the server gave the series to this device. opens: read once.
+-- opened next in the series, or 0. next_given: the place of the series, as series_n, and the number of the one opened next in a series that the server gave later. next_at: of the one opened next in another series, by the clock, where not both series were given. next_any: also where they were. is_over: the one opened just before was not closed yet. is_given: the server gave the series to this device. opens: read once.
 with opens as materialized (select o.device_id, o.shift_id, o.series, o.device_seq, o.happened_at, og.n from sale.shift_event o left join sale.bill_series og on og.shop_id = o.shop_id and og.device_id = o.device_id and og.name = o.series where o.shop_id = sqlc.arg(shop)::bigint and o.kind = 'open' and o.why is null)
 select e.id, e.device_id, e.shift_id, coalesce(e.series, '')::text as series, e.device_seq::bigint as seq, e.kind::text as kind, e.happened_at, e.created_at, e.staff_id, e.is_by_program, e.amount, e.removed, e.reason, e.pieces, e.shown_expected, e.shown_cash, e.checks,
-  coalesce(n.seq, 0)::bigint as next_seq, coalesce(n.at, 'infinity')::timestamptz as next_at, n.given::bigint[] as next_given, coalesce(g.n, 0)::bigint as series_n,
+  coalesce(n.seq, 0)::bigint as next_seq, coalesce(n.at, 'infinity')::timestamptz as next_at, coalesce(n.any_at, 'infinity')::timestamptz as next_any, n.given::bigint[] as next_given, coalesce(g.n, 0)::bigint as series_n,
   (p.shift_id is not null and not exists (select from sale.shift_event c left join sale.bill_series cg on cg.shop_id = c.shop_id and cg.device_id = c.device_id and cg.name = c.series where c.shop_id = e.shop_id and c.device_id = e.device_id and c.shift_id = p.shift_id and c.kind = 'close' and c.why is null
     and case when c.series is not distinct from e.series then c.device_seq < e.device_seq when cg.n is not null and g.n is not null then cg.n < g.n else c.happened_at <= e.happened_at end))::boolean as is_over,
   (e.series is null or g.n is not null)::boolean as is_given
 from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series
   left join lateral (select min(o.device_seq) filter (where o.series is not distinct from e.series and o.device_seq > e.device_seq) as seq, min(array[o.n, o.device_seq]) filter (where o.n > g.n) as given,
-      min(o.happened_at) filter (where o.series is distinct from e.series and (o.n is null or g.n is null) and o.happened_at > e.happened_at) as at
+      min(o.happened_at) filter (where o.series is distinct from e.series and (o.n is null or g.n is null) and o.happened_at > e.happened_at) as at,
+      min(o.happened_at) filter (where o.series is distinct from e.series and o.happened_at > e.happened_at) as any_at
     from opens o where e.kind = 'open' and o.device_id = e.device_id and o.shift_id <> e.shift_id) n on true
   left join lateral (select o.shift_id from opens o where e.kind = 'open' and o.device_id = e.device_id and o.shift_id <> e.shift_id and case when o.series is not distinct from e.series then o.device_seq < e.device_seq when o.n is not null and g.n is not null then o.n < g.n else o.happened_at < e.happened_at end
     order by o.series is not distinct from e.series desc, case when g.n is not null then o.n end desc nulls last, case when o.series is not distinct from e.series or o.n is not null and g.n is not null then o.device_seq end desc nulls last, o.happened_at desc limit 1) p on true

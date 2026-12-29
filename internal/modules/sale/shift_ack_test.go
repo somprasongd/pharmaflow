@@ -146,12 +146,27 @@ func TestOpenedTwice(t *testing.T) {
 func TestOverlapByTheSeries(t *testing.T) {
 	s := setup(t)
 	s.run(t, "insert into sale.bill_series (shop_id, device_id, n, name, store, epoch) values (1, 1, 2, 'A2', gen_random_uuid(), 'made up')")
+	in := func(series, when string, n, seq int, kind, more string) string {
+		return at(when, fromSeries(series, ofShift(n, seq, kind, more)))
+	}
+	const end = `,"amountSatang":1`
+	overlaps := func(what, want string, first, next []string) {
+		t.Helper()
+		s.run(t, "truncate sale.shift_event restart identity cascade")
+		s.takes(t, till, slices.Concat(first, next)...)
+		got := []string{}
+		for _, id := range []int{1, len(first) + 1} {
+			its, err := s.shift(t.Context(), till, false, int64(id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, strings.Join(slices.DeleteFunc(its.Shift.Checks, func(why string) bool { return why != Overlap }), "+"))
+		}
+		equal(t, "PAY-03/S132 "+what, strings.Join(got, " "), want)
+	}
 	const right, back, ahead = "2026-08-01T10:00:00+07:00", "2020-01-01T10:00:00+07:00", "2026-08-01T23:00:00+07:00"
 	for _, when := range [][2]string{{right, right}, {ahead, right}, {right, back}, {right, ahead}} {
-		in := func(series, when string, n, seq int, kind, more string) string {
-			return at(when, fromSeries(series, ofShift(n, seq, kind, more)))
-		}
-		first, end := in("A", when[0], 1, 8, "open", ""), `,"amountSatang":1`
+		first := in("A", when[0], 1, 8, "open", "")
 		next := []string{in("A2", when[1], 2, 1, "open", ""), in("A2", when[1], 2, 2, "close", end)}
 		for _, one := range []struct {
 			what, want string
@@ -161,17 +176,11 @@ func TestOverlapByTheSeries(t *testing.T) {
 			{"never closed", "overlap overlap", []string{first}},
 			{"closed before", " ", []string{first, in("A", when[0], 1, 9, "close", end)}},
 		} {
-			s.run(t, "truncate sale.shift_event restart identity cascade")
-			s.takes(t, till, slices.Concat(one.first, next)...)
-			got := []string{}
-			for _, id := range []int{1, len(one.first) + 1} {
-				its, err := s.shift(t.Context(), till, false, int64(id))
-				if err != nil {
-					t.Fatal(err)
-				}
-				got = append(got, strings.Join(slices.DeleteFunc(its.Shift.Checks, func(why string) bool { return why != Overlap }), "+"))
-			}
-			equal(t, fmt.Sprintf("PAY-03/S132 %s, the clock %v", one.what, when), strings.Join(got, " "), one.want)
+			overlaps(fmt.Sprintf("%s, the clock %v", one.what, when), one.want, one.first, next)
 		}
+	}
+	next := []string{in("A2", "2026-08-01T12:00:00+07:00", 2, 1, "open", "")}
+	for when, want := range map[string]string{"2026-08-01T13:00:00+07:00": "overlap overlap", "2026-08-01T11:00:00+07:00": " "} {
+		overlaps("closed in a series that the device never got, at "+when, want, []string{in("A", right, 1, 8, "open", ""), in("Z", when, 1, 3, "close", end)}, next)
 	}
 }

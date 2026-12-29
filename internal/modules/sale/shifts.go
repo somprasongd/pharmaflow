@@ -265,5 +265,9 @@ func isPassed(e, end *saledb.EventsOfShiftsRow) bool {
 	case isGiven && end.SeriesN > 0 && slices.Compare(e.NextGiven, []int64{end.SeriesN, end.Seq}) < 0:
 		return true
 	}
-	return e.NextSeq > 0 || isElsewhere && end.HappenedAt.Valid && e.NextAt.Time.Before(end.HappenedAt.Time)
+	next := e.NextAt
+	if end.SeriesN == 0 { // no place among the others, so only the clock tells what came before it
+		next = e.NextAny
+	}
+	return e.NextSeq > 0 || next.InfinityModifier == pgtype.Finite && end.HappenedAt.Valid && next.Time.Before(end.HappenedAt.Time)
 }
