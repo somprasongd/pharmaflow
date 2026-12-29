@@ -1,16 +1,20 @@
 package sale
 
 import (
+	"context"
+	"encoding/json"
 	"slices"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
 // The gates before payment that nobody can release (docs/design/02-flows-rules.md section 1), looked at again. What a product is
 // comes with catalog.ToPrice.CannotSell, and a bill without a total has NoTotal, so what is left are the gates that have no
-// rules yet. What somebody approved is in approvals.go. Who was on duty is in duty.go. No bill says whether a shift was open, when who sold gave a PIN, or what the
-// patient was asked, so nothing is said of those: every bill would wait for people. They need the proofs of issue 353. test/cases/sale-gates.json
-// holds for the terminal and for this.
+// rules yet. What somebody approved is in approvals.go. Who was on duty is in duty.go. No bill says whether a shift was open or when who sold gave a PIN, so nothing
+// is said of those: every bill would wait for people. They need the proofs of issue 353. Of some of the others a bill says that the terminal looked,
+// and then nobody has to (Checked). That the patient was not asked is no reason either (docs/adr/0040-block-warn-or-review-later.md): who opens the
+// bill reads it. test/cases/sale-gates.json holds for the terminal and for this.
 
 // gatesWithoutRules are for the same products, and people get one word for them.
 type gatesWithoutRules struct {
@@ -31,19 +35,83 @@ var notBuilt = []gatesWithoutRules{
 // onCredit is in that list too. No bill can say that it is on credit: one that nobody paid has NotPaid.
 const onCredit = 13
 
+// claimable are those of them that the rules of rulesVersion look at on the terminal: gates of packages/rules/src/gates/looked.ts. A test compares the two.
+var claimable = []int{5, 6, 7, 8, 25, 26}
+
+const (
+	allAsked  = "all"
+	someAsked = "some"
+	noneAsked = "none"
+)
+
+// readChecked reads what a bill says of the gates, each time that it says it. What is not all right may hide what somebody answered, so nothing of it is left.
+func readChecked(said []json.RawMessage) (c Checked) {
+	if len(said) != 1 || !says(said[0], &c) || c.Gates == nil || !slices.Contains([]string{allAsked, someAsked, noneAsked}, c.Asked) {
+		return Checked{}
+	}
+	for i, gate := range c.Gates {
+		if gate < 1 || gate > 99 || slices.Contains(c.Gates[:i], gate) {
+			return Checked{}
+		}
+	}
+	return c
+}
+
+// isBelieved: the bill says which gates the terminal looked at, by the rules that the server knows, and only of those that they have.
+func (b Bill) isBelieved() bool {
+	return b.Checked != nil && b.Checked.Asked != "" && b.RulesVersion == rulesVersion &&
+		!slices.ContainsFunc(b.Checked.Gates, func(gate int) bool { return !slices.Contains(claimable, gate) })
+}
+
+// The two drugs with gates of their own, by the code in the central data (packages/rules/src/gates/law.ts).
+const (
+	tramadol = "ING-00752"
+	warfarin = "ING-00788"
+)
+
+// mayBeAbout says whether a gate of a row that is about u may be about it alone. It is asked only of a bill that isBelieved: of any other all of the row counts.
+func mayBeAbout(gate int, u catalog.ToPrice, in catalog.Contents) bool {
+	drug := tramadol
+	switch gate {
+	case 10:
+		return mayBeSpecial(u)
+	case 24:
+		drug = warfarin
+	case 16, 17, 18, 19, 20, 21, 22, 23, 27:
+	default:
+		return true
+	}
+	return in.Has[drug] || !in.IsAllKnown && mayBeControlled(u) // neither is in a general drug (POS-07/S6)
+}
+
 // ofGates says which lines are of a product that a gate without rules may be about. of: what each was when it was sold, or nil
 // when nobody knows: then another reason says why on that line, and it may have been a drug for the others. Without a drug or
 // a herbal the terminal only tells it and goes on, so here it is nothing.
-func ofGates(of []*catalog.ToPrice) (all []ask) {
+func ofGates(ctx context.Context, r db.Reader, b Bill, of []*catalog.ToPrice) (all []ask, err error) {
 	if !slices.ContainsFunc(of, func(u *catalog.ToPrice) bool { return u == nil || isDrugOrHerbal(*u) }) {
-		return nil
+		return nil, nil
+	}
+	var in map[int64]catalog.Contents
+	if b.isBelieved() {
+		products := make([]int64, len(b.Lines))
+		for i, l := range b.Lines {
+			products[i] = l.Product
+		}
+		if in, err = catalog.WhatIsIn(ctx, r, products, tramadol, warfarin); err != nil {
+			return nil, err
+		}
+	}
+	isLeft := func(row gatesWithoutRules, u catalog.ToPrice, product int64) bool {
+		return !b.isBelieved() || slices.ContainsFunc(row.gates, func(gate int) bool {
+			return !slices.Contains(b.Checked.Gates, gate) && mayBeAbout(gate, u, in[product])
+		})
 	}
 	for _, row := range notBuilt {
 		for i, u := range of {
-			all = addTo(all, u != nil && row.about(*u), i+1, row.why)
+			all = addTo(all, u != nil && row.about(*u) && isLeft(row, *u, b.Lines[i].Product), i+1, row.why)
 		}
 	}
-	return all
+	return all, nil
 }
 
 // These are those of packages/rules/src/gates/kind.ts.

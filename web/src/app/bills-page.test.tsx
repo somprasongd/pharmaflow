@@ -254,6 +254,21 @@ test('BIL-01/S161 BIL-01/S162 BIL-01/S163 BIL-01/S164 two damaged bills are in t
   expect([said.includes('ไม่ทราบว่าตัดครบหรือไม่'), said.includes('0.00'), /รอคนตรวจ|รอตรวจ|ทุน/.test(said)]).toEqual([true, false, false])
 })
 
+test('BIL-01/S203 a bill tells whether the person was asked, and nothing when it does not say', async () => {
+  const said: [BillDetails['asked'], string][] = [['all', 'ซักประวัติถามครบทุกเรื่อง'], ['some', 'ซักประวัติถามบางเรื่อง'], ['none', 'ซักประวัติไม่ได้ถาม']]
+  one = (id) => whole(bill(id), said[id - 1] && { asked: said[id - 1]![0] })
+  list = () => ({ bills: [1, 2, 3, 4].map((id) => bill(id)), ...days })
+  await open()
+  for (const n of [0, 1, 2, 3]) {
+    await click(document.querySelectorAll<HTMLElement>('tbody tr button')[n]!)
+    await settle()
+    const dialog = find('[role=dialog]').textContent
+    expect([dialog.includes(said[n]?.[1] ?? 'ซักประวัติ'), told()]).toEqual([n < 3, []])
+    expect(dialog).not.toContain('ปลอดภัย')
+    await push('ปิด')
+  }
+})
+
 test('BIL-01/S162 BIL-01/S165 an address opens one bill with every line and payment, and closing it goes to the field to scan in', async () => {
   one = () => whole(bill(1), {
     roundingSatang: -25,

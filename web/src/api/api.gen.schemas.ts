@@ -558,6 +558,18 @@ export interface BillPage {
 }
 
 /**
+ * How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. Not there: the bill does not say, or has nothing to ask it for
+ */
+export type BillDetailsAsked = typeof BillDetailsAsked[keyof typeof BillDetailsAsked];
+
+
+export const BillDetailsAsked = {
+  all: 'all',
+  some: 'some',
+  none: 'none',
+} as const;
+
+/**
  * As the server made it. Not there: as in BillCheck
  */
 export interface BillLineCheck {
@@ -674,6 +686,8 @@ export interface BillDetails {
   payments: BillPayment[];
   /** All that people have to look at, first of the whole bill. Empty: isWaiting is false. Not there: as with check, this person is not told. Also other_content and other_fields: something else came as the same bill */
   reasons?: BillQueueReason[];
+  /** How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. Not there: the bill does not say, or has nothing to ask it for */
+  asked?: BillDetailsAsked;
 }
 
 export interface BillReturnableLot {

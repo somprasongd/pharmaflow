@@ -24,6 +24,44 @@ type ProductDrugs struct {
 	IsChecked   bool    // a pharmacist confirmed what is in it, as it is now
 }
 
+// Contents is what is in a product, of some ingredients that were asked for.
+type Contents struct {
+	Has        map[string]bool // by the code that was asked for, also when it was merged into another one. Only those that it surely has
+	IsAllKnown bool            // so it has none of the others
+}
+
+// WhatIsIn looks for the ingredients with these codes in products as they are now. One that the register does not have leaves nothing all known.
+func WhatIsIn(ctx context.Context, r db.Reader, products []int64, codes ...string) (map[int64]Contents, error) {
+	rows, err := catalogdb.New(r).ListContents(ctx, products)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, p := range rows {
+		ids = append(ids, p.IngredientIds...)
+	}
+	found, err := drugref.New().FindIngredients(ctx, r, ids, codes)
+	if err != nil {
+		return nil, err
+	}
+	mainOf, asked := map[int64]int64{}, map[string]int64{}
+	for _, i := range found {
+		mainOf[i.ID] = i.Main
+		if slices.Contains(codes, i.Code) {
+			asked[i.Code] = i.Main
+		}
+	}
+	all := make(map[int64]Contents, len(rows))
+	for _, p := range rows {
+		one := Contents{Has: map[string]bool{}, IsAllKnown: p.IsAllKnown && len(asked) == len(codes)}
+		for code, main := range asked {
+			one.Has[code] = slices.ContainsFunc(p.IngredientIds, func(id int64) bool { return mainOf[id] == main })
+		}
+		all[p.ID] = one
+	}
+	return all, nil
+}
+
 func DrugsForDevice(ctx context.Context, r db.Reader) (all Drugs, err error) {
 	if all.Central, err = drugref.ReadForDevice(ctx, r); err != nil {
 		return all, err

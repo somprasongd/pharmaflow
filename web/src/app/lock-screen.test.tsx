@@ -551,7 +551,7 @@ async function pays() {
   await press('Enter')
   await see('เริ่มบิลใหม่')
 }
-const sold = async () => (await db().table<KeptBill>('bills').toArray()).map(({ content }) => content as { seller: number; total: number; approvals?: { staff: number; event: string; gates: number[] }[] })
+const sold = async () => (await db().table<KeptBill>('bills').toArray()).map(({ content }) => content as { seller: number; total: number; checked?: object; approvals?: { staff: number; event: string; gates: number[] }[] })
 
 test.each([['with', true], ['without', false]])('POS-02/S146 %s the server the owner confirms with a PIN what the assistant took off, and the screen and the bill stay with the assistant', async (_, isUp) => {
   server.people = [person(1), owner(), person(3)]
@@ -1009,6 +1009,7 @@ test.each([true, false])('POS-07/S27 of a dangerous drug the assistant needs one
   await takesCash()
   const [bill] = await sold()
   expect([bill!.seller, bill!.approvals!.map(({ staff, gates }) => [staff, gates])]).toEqual([1, [[2, [4]]]])
+  expect(bill!.checked, 'BIL-01/S199 BIL-01/S200').toEqual({ gates: [5, 6, 7, 8, 25, 26], asked: 'none' })
   expect(JSON.stringify(bill)).not.toMatch(/reason|answers|allerg/i)
 })
 test.each([true, false])('POS-07/S27 a pharmacist on duty who sells a dangerous drug pays with one press, with the server: %s', async (isUp) => {

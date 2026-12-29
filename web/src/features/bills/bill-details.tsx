@@ -72,7 +72,9 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
   )
 }
 
-function Whole({ bill, lines, costs, payments, roundingSatang, reasons, onQueue }: Details & { onQueue: () => void }) {
+const askedWords = { all: 'ถามครบทุกเรื่อง', some: 'ถามบางเรื่อง', none: 'ไม่ได้ถาม' }
+
+function Whole({ bill, lines, costs, payments, roundingSatang, reasons, asked, onQueue }: Details & { onQueue: () => void }) {
   const { check } = bill
   return (
     <>
@@ -84,6 +86,7 @@ function Whole({ bill, lines, costs, payments, roundingSatang, reasons, onQueue 
       <List rows={[
         ['ยอดบิล', satang(bill.totalSatang)], ...(check && check.serverTotalSatang !== bill.totalSatang ? [['ยอดที่เซิร์ฟเวอร์คิด', satang(check.serverTotalSatang)] as [string, string]] : []),
         ['ขายเมื่อ', formatDateTime(bill.soldAt)], ['คนขาย', sellerOf(bill, false)], ['เครื่อง', called(bill.deviceName) || UNKNOWN], ['ถึงเซิร์ฟเวอร์', formatDateTime(bill.receivedAt)],
+        ...(asked ? [['ซักประวัติ', askedWords[asked]] as [string, string]] : []),
       ]} />
       <Part title="รายการ">
         {lines.length ? <DataTable label="รายการในบิล" columns={costs ? withCosts : columns} rows={lines.map((line, i) => ({ ...line, cost: costs?.[i] }))} rowKey={({ line }) => `${line}`} /> : <p>บิลไม่บอกว่ามีรายการใด</p>}

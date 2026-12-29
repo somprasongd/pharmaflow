@@ -15,6 +15,27 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for BillDetailsAsked.
+const (
+	All  BillDetailsAsked = "all"
+	None BillDetailsAsked = "none"
+	Some BillDetailsAsked = "some"
+)
+
+// Valid indicates whether the value is a known member of the BillDetailsAsked enum.
+func (e BillDetailsAsked) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case None:
+		return true
+	case Some:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BillPayMethod.
 const (
 	PaidCard      BillPayMethod = "card"
@@ -294,6 +315,9 @@ type BillCheck struct {
 
 // BillDetails defines model for BillDetails.
 type BillDetails struct {
+	// Asked How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. Not there: the bill does not say, or has nothing to ask it for
+	Asked *BillDetailsAsked `json:"asked,omitempty"`
+
 	// Bill Null is not known. The names are as in BillQueueEntry
 	Bill BillInList `json:"bill"`
 
@@ -308,6 +332,9 @@ type BillDetails struct {
 	// RoundingSatang What the payments make more than totalSatang: below 0 when it was rounded down. Null: the bill does not say
 	RoundingSatang *int64 `json:"roundingSatang"`
 }
+
+// BillDetailsAsked How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. Not there: the bill does not say, or has nothing to ask it for
+type BillDetailsAsked string
 
 // BillInList Null is not known. The names are as in BillQueueEntry
 type BillInList struct {

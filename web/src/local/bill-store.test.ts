@@ -389,7 +389,7 @@ test('OFF-01/S95 a bill is just as the one that the server takes, with no reason
   const page = await ready()
   const it = await ready2pay(page, 1, whole)
   const is = await page.bills.sell({ ...it, tendered: 2000 })
-  const want = { ...file.bill, rulesVersion, soldAt: '2026-12-01T10:15:00.000+07:00', approvals: [] } // the server has no other with this name
+  const want = { ...file.bill, rulesVersion, soldAt: '2026-12-01T10:15:00.000+07:00', approvals: [], checked: { gates: [], asked: 'none' } } // the server has no other with these names, and no data of drugs are here
   expect(is).toMatchObject({ is: 'sold', bill: { id: uuid(1), ...here } })
   expect((await list(page)).bills[0]!.content).toEqual(want)
 })
@@ -430,7 +430,8 @@ test('OFF-01/S96 no answer, name, seal, warning or cost gets into anything that 
   const approvals: Proven[] = [{ seal: it.checked.checked.seal!, staffId: 1, gates: [15], reason: 'แพ้สมมติ', proof: { event: uuid(2), ...toApprove(it.checked.cart, it.around, 1, checkCart(it.checked.cart, it.around))! } }]
   expect(await page.bills.sell({ ...it, ...salted({ checked, around: it.around, set: it.set, approvals }) })).toMatchObject({ is: 'sold' })
   const [{ content, ...row }] = (await list(page)).bills as [Awaited<ReturnType<typeof soldBill>>]
-  expect(names(content)).toEqual(names({ ...file.bill, approvals: file.approvals }))
+  expect(names(content)).toEqual(names({ ...file.bill, approvals: file.approvals, checked: { ...file.checked, gates: [] } }))
+  expect(content.checked, 'BIL-01/S200 no answer with a new field can be read').toEqual({ gates: [], asked: 'none' })
   expect(names(JSON.parse(content.approvals![0]!.content))).toEqual(names(JSON.parse(file.approvals[0]!.content)))
   expect(row).toEqual({ id: uuid(1), ...here, series: 'A', seq: placeOf(1), no: no(1), epoch: 'a', soldWith: { epoch: 'a', at: noon }, state: 'waiting', took: [{ lotId: 1, quantity: 2 }], sentAt: null })
   const all = await page.dump()

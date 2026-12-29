@@ -439,6 +439,160 @@ func TestGatesOfABill(t *testing.T) {
 	equal(t, "BIL-01/S61 every bill is there, and asked for its goods", s.rows(t, "select concat_ws(' ', count(distinct l.sale_id), count(*) filter (where c.why is null)) from sale.sale_line l left join sale.sale_check c on c.line_id = l.id and c.why = 'short'"), "23 2")
 }
 
+// looked is what a bill says that the terminal looked at.
+func looked(gates ...int) func(*Bill) {
+	return func(b *Bill) { b.Checked = &Checked{gates, someAsked} }
+}
+
+// has says what is in product 1, by code. Empty: a substance that is not in the register.
+func has(codes ...string) string {
+	return fmt.Sprintf(`delete from catalog.product_ingredient where product_id = 1; update catalog.product set has_ingredient = true, ingredients_complete = true, updated_at = '2026-01-01Z' where id = 1;
+		insert into catalog.product_ingredient (organization_id, product_id, position, substance_name, ingredient_id) select 1, 1, n, 'สมมติ', (select id from drugref.ingredient where drugref.ingredient.code = its.code) from unnest('{"%s"}'::text[]) with ordinality its (code, n)`, strings.Join(codes, `","`))
+}
+
+func TestGatesThatTheTerminalLookedAt(t *testing.T) {
+	s := setup(t)
+	s.run(t, more+`; insert into drugref.legal_class (code, name_th, rank) values ('special', 'สมมติ', 98) on conflict do nothing;
+		insert into drugref.ingredient (code, name_en, name_th, warning_sources) values ('ING-00752', 'Tramadol', 'สมมติ', 1), ('ING-00788', 'Warfarin', 'สมมติ', 1), ('ING-90004', 'Madeup D', 'สมมติ', 1);
+		insert into drugref.ingredient (code, name_en, name_th, warning_sources, merged_into_id, merged_release_id) select 'ING-90005', 'Madeup E', 'สมมติ', 1, id, 1 from drugref.ingredient where code = 'ING-00752'`)
+	const all = "1:history_unchecked 1:limit_unchecked 1:drug_rules_unchecked "
+	const rules = "1:drug_rules_unchecked "
+	class := func(is string) string {
+		return fmt.Sprintf("update catalog.product set legal_class = '%s', needs_pharmacist = false, updated_at = '2026-01-01Z' where id = 1", is)
+	}
+	every := looked(5, 6, 7, 8, 25, 26)
+	for i, one := range []struct {
+		what, sql string
+		is        func(*Bill)
+		want      string
+	}{
+		{"BIL-01/S197 a dangerous drug", has("ING-90004"), every, ""},
+		{"BIL-01/S203 nobody was asked", "", func(b *Bill) { every(b); b.Checked.Asked = noneAsked }, ""},
+		{"BIL-01/S197 all but the limit", "", looked(5, 6, 7, 8, 25), "1:limit_unchecked "},
+		{"BIL-01/S197 a part of a row", "", looked(5, 6, 7, 25, 26), "1:history_unchecked "},
+		{"BIL-01/S197 a device without data of drugs", "", looked(5), all},
+		{"BIL-01/S201 it says nothing", "", func(*Bill) {}, all},
+		{"BIL-01/S201 older rules", "", func(b *Bill) { every(b); b.RulesVersion-- }, "0:rules_other " + all},
+		{"BIL-01/S201 newer rules, with a gate that is new", "", func(b *Bill) { looked(5, 6, 7, 8, 10, 25, 26)(b); b.RulesVersion++ }, "0:rules_other " + all},
+		{"BIL-01/S202 a gate that no terminal looks at", "", looked(5, 6, 7, 8, 10, 25, 26), "0:gates_unreadable " + all},
+		{"BIL-01/S202 one that the server looks at itself", "", looked(4, 5, 6, 7, 8, 25, 26), "0:gates_unreadable " + all},
+		{"BIL-01/S202 one that nobody knows", "", looked(5, 6, 7, 8, 25, 26, 28), "0:gates_unreadable " + all},
+		{"BIL-01/S202 it could not be read", "", func(b *Bill) { b.Checked = &Checked{} }, "0:gates_unreadable " + all},
+		{"BIL-01/S198 tramadol", has("ING-90004", "ING-00752"), every, rules},
+		{"BIL-01/S198 what was merged into it", has("ING-90005"), every, rules},
+		{"BIL-01/S198 warfarin", has("ING-00788"), every, rules},
+		{"BIL-01/S198 something that is not in the register", has("ING-90004", ""), every, rules},
+		{"BIL-01/S198 not all of it was typed", has("ING-90004") + "; update catalog.product set ingredients_complete = false where id = 1", every, rules},
+		{"BIL-01/S198 nobody knows what is in it", "delete from catalog.product_ingredient where product_id = 1; update catalog.product set has_ingredient = null, ingredients_complete = false where id = 1", every, rules},
+		{"BIL-01/S198 so of a general drug, in which neither ever is", class("general"), looked(6, 7, 8, 25), ""},
+		{"BIL-01/S198 unless a pharmacist has to look at it", "update catalog.product set needs_pharmacist = true where id = 1", every, "1:not_confirmed " + rules},
+		{"BIL-01/S198 a specially controlled drug", class("special") + ";" + has("ING-90004"), every, rules},
+	} {
+		if one.sql != "" {
+			s.run(t, one.sql)
+		}
+		equal(t, one.what, s.everything(t, byte(i+1), with(sold(box()), one.is)), one.want)
+	}
+	s.run(t, class("dangerous")+"; update drugref.ingredient set code = 'ING-90006' where code = 'ING-00788'")
+	equal(t, "BIL-01/S198 a register without one of the two", s.everything(t, 100, with(sold(box()), every)), rules)
+	s.run(t, "update catalog.product set kind = 'herbal' where id = 2")
+	equal(t, "BIL-01/S197 BIL-01/S198 only the line that it is about", s.everything(t, 101, with(sold(soaps(1, 1000), box()), every)), "2:drug_rules_unchecked ")
+}
+
+// What cannot be read may be what somebody answered. SECRET stands for that.
+func TestWhatABillSaysOfTheGatesThatCannotBeRead(t *testing.T) {
+	s := setup(t)
+	s.run(t, more+";"+has("")+"; update catalog.product set legal_class = 'general', has_ingredient = null, ingredients_complete = false where id = 1; delete from catalog.product_ingredient")
+	text := func(n int, checked string) string {
+		b := bill(n, box())
+		return strings.Replace(body(b), "{", "{"+checked, 1)
+	}
+	of := func(n int) string {
+		return s.rows(t, "select coalesce(string_agg(why, ' ' order by c.id), '') from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+event(n)+"' and (why like 'gates%' or why like '%unchecked')")
+	}
+	const old = "history_unchecked drug_rules_unchecked"
+	const right = `"checked":{"gates":[6,7,8,25],"asked":"none"},`
+	for i, c := range []struct{ what, checked, want string }{
+		{"BIL-01/S197 right", right, ""},
+		{"BIL-01/S197 in capitals", strings.Replace(right, "checked", "CHECKED", 1), ""},
+		{"BIL-01/S199 no data of drugs", `"checked":{"gates":[],"asked":"all"},`, old},
+		{"BIL-01/S201 an older device", "", old},
+		{"nothing", `"checked":null,`, "+"},
+		{"no object", `"checked":"SECRET",`, "+"},
+		{"a list", `"checked":[6,7,8,25],`, "+"},
+		{"another field", `"checked":{"gates":[6,7,8,25],"asked":"none","answers":"SECRET"},`, "+"},
+		{"a field twice", `"checked":{"gates":["SECRET"],"gates":[6,7,8,25],"asked":"none"},`, "+"},
+		{"it is there twice", `"checked":"SECRET",` + right, "+"},
+		{"twice, once in capitals", right + `"Checked":"SECRET",`, "+"},
+		{"no gates", `"checked":{"asked":"none"},`, "+"},
+		{"gates that are nothing", `"checked":{"gates":null,"asked":"none"},`, "+"},
+		{"nothing of the history", `"checked":{"gates":[6,7,8,25]},`, "+"},
+		{"another word", `"checked":{"gates":[6,7,8,25],"asked":"SECRET"},`, "+"},
+		{"which topics", `"checked":{"gates":[6,7,8,25],"asked":["SECRET"]},`, "+"},
+		{"a gate twice", `"checked":{"gates":[6,7,8,25,25],"asked":"none"},`, "+"},
+		{"a gate as a text", `"checked":{"gates":["SECRET"],"asked":"none"},`, "+"},
+		{"half a gate", `"checked":{"gates":[6.5],"asked":"none"},`, "+"},
+		{"below any gate", `"checked":{"gates":[0],"asked":"none"},`, "+"},
+		{"a number that may be another one", `"checked":{"gates":[1112223334],"asked":"none"},`, "+"},
+	} {
+		n := i + 1
+		if c.want == "+" {
+			c.what, c.want = "BIL-01/S202 "+c.what, GatesUnreadable+" "+old
+		}
+		sends := text(n, c.checked) // once, as it has the time
+		for _, want := range []string{"recorded", "same"} {
+			if got := s.send(t, 1, event(n), fmt.Sprint(n), sends); !strings.HasPrefix(got, `{"result":"`+want) {
+				t.Errorf("%s: %s", c.what, got)
+			}
+		}
+		equal(t, c.what, of(n), c.want)
+	}
+	if got := s.rows(t, "select content::text from sale.sale union all select content::text from sale.sale_other union all select convert_from(body, 'UTF8') from sale.sale_sent where body is not null"); strings.Contains(got, "SECRET") || strings.Contains(got, "1112223334") || !strings.Contains(got, `"checked"`) {
+		t.Errorf("BIL-01/S202 it is kept: %s", got)
+	}
+	s.send(t, 1, event(4), "4", text(4, right))
+	equal(t, "BIL-01/S201 a bill that is there keeps its reasons, whatever comes after it", of(4), old)
+	asked := func(id int64) string { return body(s.details(t, manager, id).Asked) }
+	first := s.rows(t, "select string_agg(id::text, ' ' order by id) from sale.sale where event_id in ('"+event(1)+"', '"+event(4)+"', '"+event(6)+"')")
+	var said []string
+	for _, id := range strings.Fields(first) {
+		n, _ := strconv.ParseInt(id, 10, 64)
+		said = append(said, asked(n))
+	}
+	equal(t, "BIL-01/S203 what the page gets: it was not asked, the bill does not say, and it cannot be read", strings.Join(said, " "), `"none" null null`)
+}
+
+func TestTheGatesThatATerminalMaySay(t *testing.T) {
+	code, err := os.ReadFile("../../../packages/rules/src/gates/looked.ts") // whole, so that the gate sees that only this file is read
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := regexp.MustCompile(`(?m)^  const looked: .* = \[(.+)\]$`).FindSubmatch(code)
+	if line == nil {
+		t.Fatal("BIL-01/S199 looked.ts does not list its gates as this test reads them")
+	}
+	gates := []int{}
+	for _, one := range regexp.MustCompile(`\[(\d+), `).FindAllSubmatch(line[1], -1) {
+		gate, _ := strconv.Atoi(string(one[1]))
+		gates = append(gates, gate)
+	}
+	equal(t, "BIL-01/S199 BIL-01/S202 the server believes other gates than looked.ts can say", fmt.Sprint(claimable), fmt.Sprint(gates))
+	for _, gate := range claimable {
+		if !slices.ContainsFunc(notBuilt, func(row gatesWithoutRules) bool { return slices.Contains(row.gates, gate) }) {
+			t.Errorf("BIL-01/S204 the server looks at gate %d itself, so no bill may speak for it", gate)
+		}
+	}
+	law, err := os.ReadFile("../../../packages/rules/src/gates/law.ts") // whole, so that the gate sees that only this file is read
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, its := range map[string]string{"Tramadol": tramadol, "Warfarin": warfarin} {
+		if id := strings.TrimLeft(strings.TrimPrefix(its, "ING-"), "0"); !strings.Contains(string(law), fmt.Sprintf("{ id: %s, nameEn: '%s' }", id, name)) {
+			t.Errorf("BIL-01/S198 law.ts has another number for %s than %s", name, its)
+		}
+	}
+}
+
 func TestGatesSayNothingOfCosts(t *testing.T) {
 	s := setup(t)
 	s.run(t, more)
