@@ -10,7 +10,10 @@ interface Yes { age: { years: number; months: number | null }; allergies: { thes
 export type Topic = keyof Yes
 /** unknown: asked, and that person does not know or does not say. Everybody has an age, so it is never none. */
 export type Answer<T extends Topic> = ({ is: 'yes' } & Yes[T]) | { is: T extends 'age' ? never : 'none' } | { is: 'unknown' } | { is: 'not_asked' }
-export type Answers = { readonly [T in Topic]: Answer<T> }
+export type Answers = { readonly [T in Topic]: Answer<T> } & { /** Missing: not asked. */ readonly warfarin?: OfWarfarin }
+/** What is asked of whoever takes warfarin alone (gates/warfarin.ts). It is no topic: nobody else is asked, and nothing says that it is missing. hundredths: 250 is an INR of 2.50. */
+export interface OfWarfarin { bleeding: Said3; headInjury: Said3; inr: { is: 'yes'; hundredths: number } | { is: 'unknown' } | { is: 'not_asked' } }
+type Said3 = Answer<'g6pd'>['is']
 
 export const topics: readonly Topic[] = ['age', 'allergies', 'conditions', 'g6pd', 'pregnancy', 'breastfeeding', 'medicines']
 const notAsked = { is: 'not_asked' } as const
@@ -80,6 +83,13 @@ export function ageIn(answers: Answers | null | undefined): { from: number; belo
   return { from, below: from + (its.months === null ? 12 : 1) }
 }
 export const isSo = (answers: Answers | null | undefined, topic: Topic) => isAnswer(topic, answers?.[topic]) && answers?.[topic].is === 'yes'
+
+const nothingOfWarfarin: OfWarfarin = { bleeding: 'not_asked', headInjury: 'not_asked', inr: notAsked }
+export const isOfWarfarin = (x: unknown): x is OfWarfarin => has(x, 'bleeding', 'headInjury', 'inr') && [x.bleeding, x.headInjury].every((is) => isAnswer('g6pd', { is }))
+  && (isAnswer('age', x.inr) ? !has(x.inr, 'is', 'years', 'months') : has(x.inr, 'is', 'hundredths') && x.inr.is === 'yes' && isWhole(x.inr.hundredths as number, 1) && isUpTo(9999, x.inr.hundredths))
+/** What cannot be read was not asked. */
+export const warfarinIn = (answers: Answers | null | undefined) => (isOfWarfarin(answers?.warfarin) ? answers.warfarin : nothingOfWarfarin)
+export const isAllAsked = ({ bleeding, headInjury, inr }: OfWarfarin) => ![bleeding, headInjury, inr.is].includes('not_asked')
 
 /** What cannot be checked, and why. An older bill has no answers at all. */
 export function gapsOf(answers: Answers | null | undefined, codes: Codes): Gap[] {

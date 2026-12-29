@@ -190,12 +190,12 @@ test('POS-07/S28 also where gate 7 is all that it confirms, what was not asked a
   const [told, toKnow] = panel().split('ดูก่อนยืนยัน')
   expect([told!.includes('ผลสมมติ 12'), toKnow?.includes('แพ้ยา: ยังไม่ได้ตรวจ'), toKnow?.includes('ยังไม่ได้ถาม: อายุ · แพ้ยา')]).toEqual([true, true, true])
 })
-test('POS-07/S26 POS-07/S28 before the PIN it is there that something else has no place to press yet, and never which medicine', async () => {
+test('POS-07/S26 POS-07/S28 POS-07/S34 before the PIN for a drug it is there that something else was not asked, and of which medicine', async () => {
   const its = shop([], { legalClass: 'dangerous' })
   await open(setAnswer(billOf(its, 5), its, 'medicines', { is: 'yes', these: [{ text: 'warfarin' }] }).cart, its)
   await atPad()
   const [told, toKnow] = panel().split('ดูก่อนยืนยัน')
-  expect([told!.includes('แต่โปรแกรมยังไม่มีที่ให้กด'), toKnow!.includes('ติดเรื่องที่ต้องให้เภสัชกรยืนยัน แต่โปรแกรมยังไม่มีที่ให้กด'), /warfarin/i.test(panel())]).toEqual([false, true, false])
+  expect([told!.includes('ยังไม่ได้ถามเรื่องที่ต้องถาม'), toKnow!.includes('ยังไม่ได้ถามเรื่องที่ต้องถาม'), toKnow!.includes('ยาที่กินอยู่: Warfarin')]).toEqual([false, true, true])
 })
 const isNamed = () => document.documentElement.outerHTML.includes('Madeup 1')
 test('POS-07/S29 that the person takes the same already is told, and which ingredient it is only to whoever asks', async () => {

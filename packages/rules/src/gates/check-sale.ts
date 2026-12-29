@@ -18,6 +18,7 @@ import { isPharmacistHere, mayDo, pharmacistGates } from './pharmacist'
 import { say, type Finding, type SaleBill, type SaleFacts } from './sale'
 import { sealOf, whyLost, type Seal } from './seal'
 import { stockGates } from './stock'
+import { warfarinGate } from './warfarin'
 
 export interface CheckedSale {
   /** The worst of what was found. nothing_found: no warning from the data that there is. */
@@ -47,7 +48,7 @@ export function checkSale(bill: SaleBill, facts: SaleFacts): CheckedSale {
   const told = toldOf(toPrice, priced)
   const toTake = lines.map(({ productId, quantity, baseUnits, picked }) => ({ productId, quantity: isWhole(quantity, 1) && isWhole(baseUnits, 1) ? quantity * baseUnits : NaN, picked }))
   const taken = takeLots({ today, lots, lines: toTake })
-  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...drugGates(bill, facts), ...interactionGates(bill, facts), ...patientGates(bill, facts), ...lawGates(bill, facts), ...limitGate(bill, facts), ...askedGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told, facts), ...notBuiltGates(bill, facts)]
+  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...drugGates(bill, facts), ...interactionGates(bill, facts), ...patientGates(bill, facts), ...lawGates(bill, facts), ...limitGate(bill, facts), ...askedGate(bill, facts), ...warfarinGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told, facts), ...notBuiltGates(bill, facts)]
     .toSorted((a, b) => (a.gate ?? 0) - (b.gate ?? 0))
   const outcome = (['blocked', 'unknown', 'warning'] as const).find((o) => findings.some((f) => f.outcome === o)) ?? 'nothing_found'
   return { outcome, findings, priced, taken, seal: sealOf(bill, facts, priced, taken, findings) }
@@ -72,7 +73,7 @@ export const whatStops = (...of: Parameters<typeof leftOf>) => leftOf(...of).sto
 /** The other gates are not approved: something in the bill or around it has to change. */
 function mayRelease({ staffId, reason }: Approval, { gate, outcome, by }: Finding, facts: SaleFacts) {
   if (gate === 15) return by !== 'nobody' && mayDo(staffId, facts.staff, 'mayExceedDiscount')
-  return outcome === 'blocked' && (gate === 4 || ((gate === 6 || gate === 7) && isText(reason) && mayDo(staffId, facts.staff, 'mayOverrideSafety'))) && isPharmacistHere(staffId, facts)
+  return outcome === 'blocked' && (gate === 4 || gate === 8 || ((gate === 6 || gate === 7) && isText(reason) && mayDo(staffId, facts.staff, 'mayOverrideSafety'))) && isPharmacistHere(staffId, facts)
 }
 
 /** Gate 1. It stops nothing: a shift that is not open begins with the payment, with an amount in the drawer that nobody knows. */

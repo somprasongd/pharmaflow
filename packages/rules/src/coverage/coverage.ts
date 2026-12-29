@@ -8,6 +8,7 @@ import { linesOf, mayBeDrug } from '../gates/kind'
 import { notBuiltGates } from '../gates/not-built'
 import { patientGates } from '../gates/patient'
 import type { Finding, SaleBill, SaleFacts } from '../gates/sale'
+import { warfarinGate } from '../gates/warfarin'
 
 export type Subject = 'allergies' | 'duplicates' | 'interactions' | 'patient'
 /** all: with everything that the data should have, so never while something of it is missing. none: nothing could be compared. */
@@ -16,7 +17,7 @@ export interface DrugCovered {
   productId: number; checked: Checked
   /** false: no pharmacist checked what is in it. */
   isConfirmed: boolean
-  /** A gate that is about it has no rules yet, so it is never all checked. */
+  /** A gate that is about it has no rules yet, or a pharmacist has to look at it as the person takes warfarin, so it is never all checked. */
   isUnbuilt: boolean
   /** Those of which not all could be checked, whatever nobody asked yet. */
   lacks: readonly Subject[]
@@ -55,7 +56,7 @@ const hidesNothing = [...ofContents, 'cross_allergy_unknown', 'allergy_no_warnin
 const mayHide = (f: Finding) => isLacking(f) && !f.ask && !hidesNothing.includes(f.because)
 const subjectOf = ({ because }: Finding): Subject => (because.startsWith('interaction_') ? 'interactions' : because.startsWith('patient_') ? 'patient' : because === 'same_group' ? 'duplicates' : 'allergies')
 
-const isLacking = ({ gate, outcome, because, by }: Finding) => gate !== null && gate >= 6 && gate <= 8 && outcome === 'unknown' && by === null && because !== 'not_built'
+const isLacking = ({ gate, outcome, because, by }: Finding) => gate !== null && gate >= 6 && gate <= 8 && outcome === 'unknown' && by === null && because !== 'not_built' && because !== 'warfarin_unknown'
 /** Something that could not be checked, and that this tells of a bill with a drug: it is about at least one. What is only about other products is told where it is found. */
 export const isOfCoverage = (f: Finding, bill: SaleBill) => isLacking(f) && f.lines.some((i) => mayBeDrug(bill.lines[i]!.product))
 
@@ -81,7 +82,7 @@ export function coverageOf(bill: SaleBill, facts: SaleFacts): Coverage | null {
   const now = gates(bill)
   const everywhere = gates({ ...bill, answers: asIfAll(bill, facts, gaps.flatMap(({ topic, why }) => (why === 'unmatched' ? [] : [topic]))) }).filter((f) => isLacking(f) && !f.ask)
   const lacking = everywhere.filter((f) => isOfCoverage(f, bill))
-  const unbuilt = notBuiltGates(bill, facts).filter((f) => f.lines.length)
+  const unbuilt = [...notBuiltGates(bill, facts).filter((f) => f.lines.length), ...warfarinGate(bill, facts)]
   const products = productsIn(contentsIn(bill, readable(facts.drugs)))
   const contents = lacking.filter(({ because }) => ofContents.includes(because))
   const drugs = [...new Set(lines.map((i) => bill.lines[i]!.productId))].map((productId): DrugCovered => {

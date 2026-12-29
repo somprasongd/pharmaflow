@@ -25,11 +25,13 @@ export function HistoryPicker({ topic, label, sale, finder, parts, onChange, typ
   // As in the search of the page: to look through thousands of products for each digit would hold up a scan.
   const paused = usePaused(typed, 100)
   const text = typed.trim() && paused
-  const { options, isMore } = useMemo(() => finder.find(topic, text, { catalogue, around }), [finder, topic, text, catalogue, around])
+  const { options, isMore, first: ofAllergy } = useMemo(() => finder.find(topic, text, { catalogue, around }), [finder, topic, text, catalogue, around])
   const [chosen, setChosen] = useState<{ of: string; key: string | undefined }>()
   // The words as they are only when nothing else was found.
-  const first = text && options.find(({ isNear, key }) => !isNear && (key !== 'text' || options.length === 1))?.key
-  const at = options.findIndex(({ key }) => key === (chosen?.of === text ? chosen.key : first))
+  const first = text && (ofAllergy === undefined ? options.find(({ isNear, key }) => !isNear && (key !== 'text' || options.length === 1))?.key : ofAllergy)
+  const isChosen = chosen?.of === text
+  const at = options.findIndex(({ key }) => key === (isChosen ? chosen.key : first))
+  const toChoose = !isChosen && ofAllergy === null
 
   function add(option: (typeof options)[number]) {
     onChange((all) => withParts(all, option.adds))
@@ -67,7 +69,7 @@ export function HistoryPicker({ topic, label, sale, finder, parts, onChange, typ
           id={id} ref={input} type="text" autoComplete="off" spellCheck={false} maxLength={100} value={typed} onChange={(event) => onType(event.target.value)} onKeyDown={onKeyDown}
           role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={`${id}list`} aria-activedescendant={options[at] ? `${id}${at}` : undefined} aria-describedby={`${id}hint`}
         />
-        {hasCode(typed) ? <FieldError id={`${id}hint`}>{codeWords}</FieldError> : hasToChoose ? <FieldError id={`${id}hint`}>ยังปิดไม่ได้ ชื่อนี้อาจเป็นวาร์ฟาริน ให้เลือกจากรายการ ไม่มีที่ตรงให้เลือกใส่ตามที่พิมพ์</FieldError> : <FieldDescription id={`${id}hint`}>{isMore ? 'แสดงเฉพาะรายการแรก ๆ พิมพ์เพิ่มให้แคบลง' : parts.length ? 'เพิ่มได้อีก' : 'ใส่อย่างน้อยหนึ่งชื่อ ระหว่างนี้นับเป็นไม่ทราบ จำชื่อไม่ได้ให้พิมพ์ตามที่ลูกค้าบอก'}</FieldDescription>}
+        {hasCode(typed) ? <FieldError id={`${id}hint`}>{codeWords}</FieldError> : hasToChoose ? <FieldError id={`${id}hint`}>ยังปิดไม่ได้ ชื่อนี้อาจเป็นวาร์ฟาริน ให้เลือกจากรายการ ไม่มีที่ตรงให้เลือกใส่ตามที่พิมพ์</FieldError> : <FieldDescription id={`${id}hint`}>{toChoose || isMore ? [toChoose && 'กด Enter ยังไม่ใส่อะไร ให้เลือกจากรายการ ไม่มีที่ตรงให้เลือกใส่ตามที่พิมพ์', isMore && 'แสดงเฉพาะรายการแรก ๆ พิมพ์เพิ่มให้แคบลง'].filter(Boolean).join(' · ') : parts.length ? 'เพิ่มได้อีก' : 'ใส่อย่างน้อยหนึ่งชื่อ ระหว่างนี้นับเป็นไม่ทราบ จำชื่อไม่ได้ให้พิมพ์ตามที่ลูกค้าบอก'}</FieldDescription>}
       </Field>
       <div id={`${id}list`} role="listbox" aria-label={`ผลค้น ${label}`} className={options.length ? 'max-h-52 shrink-0 overflow-y-auto rounded-md border border-border bg-card' : 'hidden'}>
         {options.map((option, i) => (

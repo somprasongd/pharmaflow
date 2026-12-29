@@ -2,7 +2,7 @@
 import { nothingAsked, topics, type Answers } from '@pharmaflow/rules'
 import { expect, test } from 'vitest'
 import { cartOf, lot, shopWith, thing } from '@/samples/sale-gates'
-import { addProduct, newCart, pickLots, removeLine, sellAs, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, setQuantity, setUnit, type Around, type Cart, type Did } from './cart'
+import { addProduct, askAnew, newCart, pickLots, removeLine, sellAs, setAnswer, setBillDiscount, setBoxDay, setNames, setPrice, setQuantity, setUnit, setWarfarin, type Around, type Cart, type Did } from './cart'
 import { acceptChanges, checkCart } from './cart-check'
 import { readCart } from './cart-read'
 
@@ -84,6 +84,15 @@ test('POS-05/S7 every change of the bill starts the hours again, and none brings
 test('POS-05/S8 a clock that goes back a little changes nothing, and further back the answers go', () => {
   expect([-5 / 60, -5 / 60 - 1 / hour, -24 * 365].map((h) => isKept(full, at(h)))).toEqual([true, false, false])
   for (const time of [NaN, null, undefined]) expect(isKept(full, { ...shop, at: time as number })).toBe(false)
+})
+test('POS-07/S33 POS-07/S36 what is asked of whoever takes warfarin is one of the answers: read again, refused when it is none, and gone with them', () => {
+  const said = ok(setWarfarin(ok(setWarfarin(cartOf(shop, [[5, 1]]), shop, { bleeding: 'yes' })), shop, { inr: { is: 'yes', hundredths: 250 } }))
+  expect(said.answers.warfarin).toEqual({ bleeding: 'yes', headInjury: 'not_asked', inr: { is: 'yes', hundredths: 250 } })
+  expect(kept(said).cart).toEqual(said)
+  expect(readCart({ ...said, answers: { ...said.answers, warfarin: { bleeding: 'yes' } } })).toMatchObject({ cart: null, wrong: '.answers.warfarin' })
+  for (const wrong of [{ bleeding: 'maybe' }, { inr: { is: 'yes', hundredths: 2.5 } }, { inr: { is: 'yes', hundredths: 0 } }, { inr: { is: 'yes', hundredths: 10_000 } }, { inr: { is: 'yes' } }]) expect(setWarfarin(said, shop, wrong as never)).toMatchObject({ cart: said, refused: 'answer_wrong' })
+  expect(checkCart(said, at(25)).cart).toMatchObject({ answers: nothingAsked, areAnswersCleared: true })
+  for (const now of [checkCart(said, at(25)).cart, ok(askAnew(said, shop)), ok(removeLine(said, shop, said.lines[0]!.key))]) expect(now.answers).toEqual(nothingAsked)
 })
 test('POS-05/S9 a new bill has nothing of the one before', () => {
   expect(newCart('bill-2', shop)).toMatchObject({ receiver: null, buyer: null, isForAnother: null, answers: nothingAsked, areAnswersCleared: false })

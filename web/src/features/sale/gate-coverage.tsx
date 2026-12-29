@@ -68,7 +68,7 @@ export function CoverageFold({ coverage, result: { bill }, isOpen, productName }
                 <div className="flex flex-col gap-1 text-sm text-muted-foreground">
                   {its}
                   {!its.length && lacks.length > 0 && <p>ข้อมูลไม่ครบเรื่อง {lacks.map((subject) => subjectNames[subject]).join(' · ')}</p>}
-                  {isUnbuilt && <p>มีเรื่องที่โปรแกรมยังไม่มีกติกาหรือยังไม่มีที่ให้ยืนยัน จึงยังไม่นับว่าตรวจครบ</p>}
+                  {isUnbuilt && <p>มีเรื่องที่โปรแกรมยังไม่มีกติกา หรือเภสัชกรต้องดูเอง จึงยังไม่นับว่าตรวจครบ</p>}
                   {checked !== 'none' && !isConfirmed && <p>ตัวยาของสินค้านี้ยังไม่ตรวจ ให้ตรวจสอบก่อน</p>}
                 </div>
               </div>

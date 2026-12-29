@@ -98,7 +98,7 @@ var (
 	// stricter. Whoever builds one here takes it out of this list.
 	ahead = map[string]string{
 		"5":       "",
-		"6, 7, 8": "8",
+		"6, 7, 8": "",
 		"26":      "",
 		"10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27": "16, 17, 18, 19, 20, 21, 22, 23, 27; 24",
 	}

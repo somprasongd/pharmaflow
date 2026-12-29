@@ -1,4 +1,4 @@
-import { coverageOf, isOfCoverage, isToSee, takesWarfarin, type BillLine, type Finding, type PricedLine, type ProductToSell, type SaleFacts, type TakenLots } from '@pharmaflow/rules'
+import { coverageOf, isOfCoverage, isToSee, takesWarfarin, warfarinIn, type BillLine, type Finding, type PricedLine, type ProductToSell, type SaleFacts, type TakenLots } from '@pharmaflow/rules'
 import { isObject, isWhole, unitOf, type Cart, type Given, type LineDiscount, type topicNames } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
 import { isIn, openOf } from '@/local/approve'
@@ -6,7 +6,7 @@ import { formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { dosageForms, kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
-import { gapWords, interactionWords, limitWords, nextOfHeld, notCoveredTitle, patientGapsTitle, patientWords, reasons, topics, topicsAsked, takenWords, wordsOf, type Cause, type Group } from './gate-words'
+import { gapWords, interactionWords, limitWords, nextOfHeld, notCoveredTitle, patientGapsTitle, patientWords, reasons, topics, topicsAsked, takenWords, warfarinWords, wordsOf, type Cause, type Group } from './gate-words'
 import { howWords, isNoDrug, offOf } from './sale-words'
 
 /** One thing that the panel says. count: how many gates it stands for. finding: what it is about, when a gate found it. behind: what tells which drug
@@ -18,8 +18,9 @@ const missing = (of: TakenLots | null, line?: number) => (of && !of.lines && of.
 const fromTo = (title: string, from: string, to: string): Item => ({ group: 'changed', title, lines: [`เดิม ${from} · ตอนนี้ ${to}`], next: '', who: '', count: 1 })
 const isUnbuilt = (f: Finding) => f.because === 'not_built'
 /** Of these a pharmacist has to say something, and there is no place for it yet. The others have no rules at all. */
-export const hasNoPlace = (f: Finding) => isUnbuilt(f) && f.by !== null && (f.gate === 8 || f.gate === 24)
-/** Which one the person takes: only for whoever asks. */
+export const hasNoPlace = (f: Finding) => isUnbuilt(f) && f.gate === 24
+/** That the person takes warfarin, and what has to be asked then (gates/warfarin.ts in the rules). */
+export const isOfTaker = (f: Finding) => f.because.startsWith('warfarin_')
 const unknownTaken = 'เครื่องนี้ไม่รู้ว่ายาที่กินอยู่เป็นยาตัวใด ต่อเน็ตเพื่อรับข้อมูลยา หรือถามและใส่ใหม่'
 /** Why not all about the person was checked. All of them are one thing to know, whatever the reasons. */
 export const isPatientGap = (f: Finding) => f.outcome === 'unknown' && f.because.startsWith('patient_') && !f.ask
@@ -115,8 +116,8 @@ export function itemsOf({ cart, bill, facts, checked: { findings: everything, pr
     const f = all[0]!
     const about = isUnbuilt(f) ? [`เรื่องที่ตรวจไม่ได้: ${all.map(({ gate }) => topics[gate!] ?? `ด่าน ${gate}`).join(' · ')}`] : []
     const its = f.interaction ? interactionWords(f.interaction) : f.patient && patientWords(f.patient, f.because !== 'patient_fertile')
-    const warfarin = isUnbuilt(f) && f.gate === 8 ? takesWarfarin(bill, facts) : null
-    const behind = its?.behind ?? (warfarin === 'yes' ? [takenWords([{ name: 'Warfarin' }])] : f.because === 'duplicate_with_medicine' && f.ingredient ? [takenWords([f.ingredient])] : [])
+    const warfarin = isOfTaker(f) ? takesWarfarin(bill, facts) : null
+    const behind = its?.behind ?? (warfarin ? warfarinWords(warfarinIn(bill.answers), warfarin === 'yes') : f.because === 'duplicate_with_medicine' && f.ingredient ? [takenWords([f.ingredient])] : [])
     const title = f.ask ? { title: `ควรถาม: ${f.ask.map((topic) => topicsAsked[topic]).join(' · ')} เพราะยาในบิลมีคำเตือนเรื่องนี้` } : isPatientGap(f) ? { title: patientGapsTitle } : {}
     return { ...wordsOf(f, isOpen(f), cause), ...title, ...(next && { next }), ...(behind.length && { behind }), ...(f.because === 'interaction_not_covered' && { foldedAs: notCoveredTitle(f.notCovered ?? []) }), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...(warfarin === 'unknown' ? [unknownTaken] : []), ...gapsIn(f), ...saidIn(f), ...(f.limit ? limitWords(f.limit) : []), ...(its?.lines ?? []), ...(isPatientGap(f) ? ofPatient.map(({ because }) => reasons[because]?.[0] ?? because) : []), ...(f.notCovered ?? []).map((words) => `เอกสารบอกว่า: ${words}`), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length, finding: f }
   }))
