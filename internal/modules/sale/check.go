@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	rulesVersion      = 22   // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
+	rulesVersion      = 23   // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
 	pharmacistCeiling = 1000 // hundredths of a percent, until a shop can set it (docs/design/02-flows-rules.md section 2). An owner has none, and others may give nothing
 )
 
@@ -26,6 +26,7 @@ func said(b Bill, costs []string) (all []ask) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	add(b.RulesVersion != rulesVersion, 0, RulesOther)
 	add(slices.ContainsFunc(b.Approvals, func(a Approval) bool { _, isRight := a.read(); return !isRight }), 0, ApprovalUnreadable)
+	add(b.Checked != nil && (b.Checked.Asked == "" || b.RulesVersion == rulesVersion && !b.isBelieved()), 0, GatesUnreadable)
 	all = append(all, ofPayments(b)...)
 	for i, l := range b.Lines {
 		add(l.Override != nil, i+1, PriceSet)
@@ -115,8 +116,12 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b B
 		return all, err
 	}
 	asks, sums := ofPrices(b, then, people, discount, units, of, prices, costs)
+	gates, err := ofGates(ctx, r, b, products)
+	if err != nil {
+		return all, err
+	}
 	needsDuty := slices.ContainsFunc(products, func(u *catalog.ToPrice) bool { return u != nil && mayBeControlled(*u) })
-	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, discount != nil), approvals, asks, ofGates(products), ofNobody(b, people[amount(b.Seller)], products)), sums, needsDuty}, nil
+	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, discount != nil), approvals, asks, gates, ofNobody(b, people[amount(b.Seller)], products)), sums, needsDuty}, nil
 }
 
 // gifts are what somebody gave: the discount of the bill, on line 0, and each price that was set for a line. By nil: it does

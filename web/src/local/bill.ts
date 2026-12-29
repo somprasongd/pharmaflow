@@ -1,4 +1,4 @@
-import { takeLots, type PickedLot, type RoundedCash } from '@pharmaflow/rules'
+import { lookedAt, takeLots, type Looked, type PickedLot, type RoundedCash } from '@pharmaflow/rules'
 import type { Table } from 'dexie'
 import { discountOf, overrideOf, toSend, type Proven, type SentApproval } from './approval'
 import { isObject, isWhole, type Around, type ProductForSale } from './cart'
@@ -34,6 +34,9 @@ export interface BillContent {
   lines: LineOfSale[]
   /** Empty: nobody approved anything. Missing: made before there were any, and it is sent as it is. */
   approvals?: SentApproval[]
+  /** The gates that this device looked at and the server cannot, and whether it was asked what they need: never an answer. Missing: nothing in it may have
+   *  an ingredient, or it was made before there was this, and it is sent as it is. */
+  checked?: Looked
 }
 
 /** settled: sent, and what it took is off the lots that the server gave since. stuck: the server did not keep it, and somebody has to look. again:
@@ -64,7 +67,8 @@ export interface Money { others: readonly OtherPaid[]; cash: RoundedCash; tender
 
 /** Each field is named here, so that a new one in the cart or in the data does not get into a bill by itself. */
 export function contentOf(sold: CheckedCart, { products, at, person }: AroundSale, shop: ShopInSet, no: string, { others, cash: { cashSatang, roundingSatang }, tendered }: Money, picks: (PickedLot[] | null)[], approvals: readonly Proven[]): BillContent {
-  const { bill, checked } = sold
+  const { bill, checked, facts } = sold
+  const looked = lookedAt(bill, facts)
   const { name, legalName, addressShort, taxAddress, phone, licenseNo, taxId, taxBranch, vatRegistered, vatRate } = shop
   const total = checked.priced!.totalSatang!
   const cash = { method: 'cash' as const, channel: 'เงินสด', amount: cashSatang, reference: null, confirmedBy: null, tendered, change: tendered - cashSatang }
@@ -83,6 +87,7 @@ export function contentOf(sold: CheckedCart, { products, at, person }: AroundSal
       }
     }),
     approvals: toSend(approvals, checked.seal),
+    ...(looked && { checked: { lines: looked.lines.map((l) => l && { gates: l.gates, known: l.known }), asked: looked.asked } }),
   }
 }
 

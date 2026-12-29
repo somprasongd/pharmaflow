@@ -263,8 +263,9 @@ where s.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sqlc.arg(since)::tim
 order by s.listed_at desc, s.id desc limit sqlc.arg(most)::integer;
 
 -- name: BillLines :many
--- content: that of the bill, with the first line only.
-select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content
+-- content: that of the bill, with the first line only. is_doubted: what it says that the terminal looked at was not believed.
+select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content,
+  exists (select from sale.sale_check c where c.shop_id = l.shop_id and c.sale_id = l.sale_id and c.why in ('gates_unreadable', 'rules_other')) as is_doubted
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where l.shop_id = sqlc.arg(shop)::bigint and l.sale_id = sqlc.arg(sale) order by l.position;
 
