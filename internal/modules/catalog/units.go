@@ -117,7 +117,6 @@ type step struct {
 	action string
 	save   func() error
 	holds  bool // it says what a unit is called or how many it holds. A pharmacist confirms that with a drug
-	counts bool // it says how many a unit holds, which gate 26 counts with
 }
 
 // changeUnits locks a product and lets plan look at its units in use. version is the one that the person saw: when it is
@@ -156,7 +155,7 @@ func (s *Service) changeUnits(ctx context.Context, who db.Actor, product int64, 
 			return err
 		}
 		waits := false
-		if next.counts && !isPharmacist {
+		if next.holds && !isPharmacist {
 			if its, err := s.read(ctx, tx, who.Shop, product); err != nil {
 				return err
 			} else if waits, err = s.mayBeLimited(ctx, tx, its.details); err != nil {
@@ -210,7 +209,7 @@ func (s *Service) saveUnit(ctx context.Context, who db.Actor, product, unit int6
 			return step{unitAdded, func() (err error) {
 				id, err = q.AddUnit(ctx, add)
 				return err
-			}, true, true}, nil
+			}, true}, nil
 		}
 		return step{unitChanged, func() (err error) {
 			if id = unit; now.Factor == in.Factor {
@@ -224,7 +223,7 @@ func (s *Service) saveUnit(ctx context.Context, who db.Actor, product, unit int6
 				return err
 			}
 			return q.MoveBarcodes(ctx, catalogdb.MoveBarcodesParams{OldUnit: unit, NewUnit: id, By: who.Staff})
-		}, true, now.Factor != in.Factor}, nil // holds the name too: with two names swapped, each says what the other held
+		}, true}, nil // the name too: with two names swapped, each says what the other held
 	})
 	return id, err
 }
@@ -244,7 +243,7 @@ func (s *Service) retireUnit(ctx context.Context, who db.Actor, product, unit in
 				return err
 			}
 			return q.RetireUnit(ctx, catalogdb.RetireUnitParams{ID: unit, By: who.Staff})
-		}, false, false}, nil
+		}, false}, nil
 	})
 }
 

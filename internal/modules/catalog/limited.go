@@ -33,7 +33,7 @@ func mayClassify(ctx context.Context, tx *db.Tx) (bool, error) {
 }
 
 // mayBeLimited says whether a drug is one that gate 26 counts, or may be one: a dangerous drug, or one without a class, with one of limited in it or
-// without anybody knowing all that is in it. Only a pharmacist may say what it is counted with: the form, the bottle, how many a unit holds, and a base
+// without anybody knowing all that is in it. Only a pharmacist may say what it is counted with: the form, the bottle, what a unit is called and holds, and a base
 // unit that the central data does not know. When somebody else does, it waits.
 func (s *Service) mayBeLimited(ctx context.Context, r db.Reader, d catalogapi.ProductDetails) (bool, error) {
 	if !isDrug(d) || d.LegalClass != nil && *d.LegalClass != "dangerous" {

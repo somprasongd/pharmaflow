@@ -192,13 +192,16 @@ const mayStop = 'ถ้ากฎหมายจำกัดจำนวนที
 test.each<[string, boolean, Partial<Product>, Partial<Product['details']>, 'waits' | 'confirms' | undefined]>([
   ['a dangerous drug', false, {}, {}, 'waits'], ['a drug without a class', false, {}, { legalClass: null }, 'waits'], ['one that nobody checked', false, { checkedAt: null }, {}, 'waits'], ['a pharmacist', true, {}, {}, 'confirms'],
   ['one that waits already', false, { needsPharmacist: true, checkedAt: null }, {}, undefined], ['a general drug', false, {}, { legalClass: 'general' }, undefined], ['no drug', false, {}, { kind: 'food', legalClass: null }, undefined],
-])('PRD-01/S130 before it is saved how many a unit holds says whether it may stop the sale: %s', async (_, mayClassify, rest, details, says) => {
+])('PRD-01/S130 before it is saved what a unit is called or holds says whether it may stop the sale: %s', async (_, mayClassify, rest, details, says) => {
   product = { ...product, ...rest, details: { ...product.details, ...details } }
   await open(true, mayClassify)
-  const now = () => [top().includes(mayStop), top().includes('ถือว่าคุณยืนยันจำนวนต่อหน่วยนี้')]
+  const now = () => [top().includes(mayStop), top().includes('ถือว่าคุณยืนยันชื่อและจำนวนของหน่วยนี้')]
   const [some, none] = [[says === 'waits', says === 'confirms'], [false, false]]
   await push('แก้หน่วย: กล่อง')
+  expect(now()).toEqual(none)
   await choose(field(name), 'กล่องใหญ่')
+  expect([now(), says === 'waits' && top().includes('ไม่ทำให้หยุดขาย')]).toEqual([some, false])
+  await choose(field(name), 'กล่อง')
   expect(now()).toEqual(none)
   await choose(field(factor), '500')
   expect([now(), says === 'waits' && top().includes('ไม่ทำให้หยุดขาย')]).toEqual([some, false])
