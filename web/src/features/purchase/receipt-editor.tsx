@@ -37,7 +37,7 @@ export type EditorProps = {
   mayAdd: boolean
   adder: Adder
   /** To send a picture of a product, for who may not change it. It belongs to another part, so the program hands it in. */
-  photo?: (product: { id: number; version: number; name: string }) => ReactNode
+  photo?: (product: { id: number; version: number; name: string; /** 0: it has none. Undefined: not known. */ pictureId: number | undefined }) => ReactNode
   /** The new prices hold when this person takes the goods in. The server decides: this only says so before. */
   maySetPrices: boolean
   onBack: () => void
@@ -225,7 +225,7 @@ export function ReceiptEditor({ work, mayAdd, adder, photo, maySetPrices, onBack
             onLot={() => { const lot = lineOf(line.productId, line.unit); setAdded(lot.key); putLines((lines) => lines.toSpliced(index + 1, 0, line.worked === 'unitPrice' ? lot : typedIn(lot, { unitPrice: line.unitPrice }))) }}
             onAccept={onAccept}
             prices={first === index ? <NewPrices productId={line.productId} name={products.nameOf(line.productId)} view={view} maySet={maySetPrices} errorOf={errorOf} put={(change) => put({ prices: change(work.view.draft.prices) })} /> : <p className="text-sm text-muted-foreground">ราคาขายของสินค้านี้อยู่ที่บรรทัด {first + 1}</p>}
-            photo={first === index && product && photo?.({ id: product.id, version: product.version, name: productName(product) })}
+            photo={first === index && product && photo?.({ id: product.id, version: product.version, name: productName(product), pictureId: product.pictureId === null ? 0 : product.pictureId })}
             onRemove={() => { keepFocus(); putLines((lines) => lines.filter((each) => each.key !== line.key)) }} />
         ) })}
         <section aria-label="ท้ายบิล" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">

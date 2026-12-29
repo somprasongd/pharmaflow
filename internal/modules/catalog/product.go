@@ -108,7 +108,7 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, BottleMl: row.BottleMl, Route: row.Route, IsKit: row.IsKit,
 		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, picture: row.PictureFileID, pictureToCheck: row.PictureToCheck, cannotSell: reasons(row.CannotSell), waitsFromTill: row.WaitsFromTill}
 	if row.ShopVersion != nil {
-		p.shop = &catalogapi.ProductInShop{Version: *row.ShopVersion, StoragePlace: row.StoragePlace, ReorderPoint: row.ReorderPoint, SuspendedBecause: row.SuspendedReason}
+		p.shop = &catalogapi.ProductInShop{Version: *row.ShopVersion, StoragePlace: row.StoragePlace, ReorderPoint: row.ReorderPoint, IsQuick: row.IsQuick, SuspendedBecause: row.SuspendedReason}
 	}
 	if row.FromTill {
 		p.fromTill = &catalogapi.ProductFromTill{}
@@ -303,6 +303,11 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 				return err
 			}
 		}
+		if s.other != nil && !reflect.DeepEqual(labelled(now.details), labelled(d)) {
+			if err := s.other(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		if d.BaseUnit != now.details.BaseUnit {
 			if err := q.AskAgainForBarcodes(ctx, catalogdb.AskAgainForBarcodesParams{Product: id, By: who.Staff}); err != nil {
 				return err
@@ -357,6 +362,15 @@ func onTheBox(d catalogapi.ProductDetails) catalogapi.ProductDetails {
 		}
 	}
 	return box
+}
+
+// labelled is what decides which label is for a product.
+func labelled(d catalogapi.ProductDetails) catalogapi.ProductDetails {
+	its := catalogapi.ProductDetails{StrengthText: d.StrengthText, DosageForm: d.DosageForm, Route: d.Route, IsKit: d.IsKit, IngredientsKnown: d.IngredientsKnown, Ingredients: d.Ingredients}
+	if slices.ContainsFunc(d.Ingredients, func(i catalogapi.ProductIngredient) bool { return i.Strength == nil }) { // often only a name says it
+		its.TradeName, its.NameTh, its.GenericName = d.TradeName, d.NameTh, d.GenericName
+	}
+	return its
 }
 
 // called is what is compared with the drugs of the central data.

@@ -851,6 +851,7 @@ paths:
         - { name: noPicture, in: query, schema: { type: boolean }, description: "true: only what has no picture yet" }
         - { name: noPrice, in: query, schema: { type: boolean }, description: "true: only what has no price now, as in RetailState" }
         - { name: fromTill, in: query, schema: { type: boolean }, description: "true: only what a till added during a sale and nobody who may edit products has saved since, or whose barcode nobody has confirmed" }
+        - { name: ids, in: query, schema: { type: array, maxItems: 100, items: { type: integer, format: int64 } }, description: "Only these of them, such as those of one kind of pending work" }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
         "200":
@@ -2416,6 +2417,25 @@ paths:
               schema: { $ref: "#/components/schemas/ProductLabels" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/products/{id}/chosen-label:
+    put:
+      tags: [label]
+      operationId: chooseProductLabel
+      x-permission: classify-drugs
+      summary: Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
+      description: "It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. 409 changed: somebody else chose or stopped since version. Only what is in its labels or toChoose may be chosen"
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LabelChoice" }
+      responses:
+        "204":
+          description: Saved
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   parameters:
     Id:
@@ -2456,13 +2476,14 @@ components:
     SettingsInSet:
       type: object
       description: "The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet"
-      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, payChannels]
+      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, showPictures, payChannels]
       properties:
         drugBulkPrice: { type: boolean }
         drugItemDiscount: { type: boolean }
         drugBillDiscount: { type: boolean }
         needsShift: { type: [boolean, "null"] }
         cashRounding: { type: integer, format: int64, description: "To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out" }
+        showPictures: { type: boolean, description: "False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId" }
         payChannels: { type: array, items: { $ref: "#/components/schemas/PayChannelInSet" }, description: "Those in use. Cash is always there and is not one of them" }
     PayChannelInSet:
       type: object
@@ -2675,6 +2696,8 @@ components:
         dosageForm: { type: [string, "null"], description: "A code of GET /api/product-choices" }
         bottleMl: { type: [integer, "null"], format: int32, description: "As in ProductDetails. What a device kept before this field was there is of use without it" }
         tillId: { type: string, format: uuid, description: "Only when this device added the product during a sale: the number that it made for it" }
+        pictureId: { type: integer, format: int64, description: "The picture that everybody sees, never one that waits. Not there: it has none, its name or strength changed and nobody said yet that the picture still fits, or showPictures is false" }
+        isQuick: { type: boolean, description: "True, or not there: it is one of the quick buttons of this shop. A suspended one is too" }
         cannotSellBecause: { type: array, items: { $ref: "#/components/schemas/CannotSell" } }
         timesSold: { type: [integer, "null"], format: int32, description: "Always null for now" }
         product:
@@ -3671,7 +3694,7 @@ components:
       type: object
       required: [key, value, isSet, version]
       properties:
-        key: { type: string, description: "theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more" }
+        key: { type: string, description: "theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures is on or off. A newer server may have more" }
         value: { type: string }
         isSet: { type: boolean, description: "False: nobody chose, and this is the default" }
         version: { type: integer, format: int32 }
@@ -4227,11 +4250,12 @@ components:
         version: { type: integer, format: int32, description: "Of Product: the name and strength that the page shows" }
     ProductInShop:
       type: object
-      required: [version, storagePlace, reorderPoint, suspendedBecause]
+      required: [version, storagePlace, reorderPoint, isQuick, suspendedBecause]
       properties:
         version: { type: integer, format: int32 }
         storagePlace: { type: [string, "null"], description: "Cabinet and shelf, such as A-2. Null: not said" }
         reorderPoint: { type: [integer, "null"], format: int32, description: "In the base unit. Null: not set, which is not 0" }
+        isQuick: { type: boolean, description: "It is one of the quick buttons of this shop, at most 24" }
         suspendedBecause: { type: [string, "null"], description: "Null: it is not suspended" }
     ProductInShopSave:
       type: object
@@ -4241,6 +4265,7 @@ components:
         baseUnit: { type: string, description: "The unit on the form, which reorderPoint is counted in. Refused when somebody has renamed it since" }
         storagePlace: { type: [string, "null"] }
         reorderPoint: { type: [integer, "null"], format: int32 }
+        isQuick: { type: boolean, description: "Not there, as from a page of before: it stays as it is" }
     ProductSuspend:
       type: object
       required: [version, suspend, reason]
@@ -4488,10 +4513,11 @@ components:
           items: { $ref: "#/components/schemas/ProductToReceive" }
     ProductToReceive:
       type: object
-      required: [id, version, tradeName, strengthText, units]
+      required: [id, version, tradeName, strengthText, pictureId, units]
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32, description: "Of the product as this shows it, for picture/send" }
+        pictureId: { type: [integer, "null"], format: int64, description: "The picture that everybody sees. Null: it has none, also when one waits" }
         tradeName: { type: string }
         strengthText: { type: [string, "null"] }
         units:
@@ -5395,13 +5421,33 @@ components:
         licenseStatus: { $ref: "#/components/schemas/LicenseStatus" }
     ProductLabels:
       type: object
-      required: [labels, toChoose, noneBecause]
+      required: [labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain]
       properties:
         labels: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For exactly this form, route, all the ingredients and their strengths" }
         toChoose: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these" }
         noneBecause:
           oneOf: [{ $ref: "#/components/schemas/NoLabel" }, { type: "null" }]
           description: "Why labels is empty. Null: it is not"
+        drugKey: { type: string, description: "Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again" }
+        chosen: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What a pharmacist chose for the legal entity and may be used." }
+        toChooseAgain: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What was chosen and is not used, because the product or the label is another one now" }
+    ChosenLabel:
+      type: object
+      required: [code, audience, symptom, version]
+      properties:
+        code: { type: string }
+        audience: { $ref: "#/components/schemas/LabelAudience", description: "Whom it was chosen for. The label may be for fewer, and nobody else ever gets it" }
+        symptom: { type: [string, "null"], description: "In the words of the shop. Null: it is the usual one" }
+        version: { type: integer, format: int32 }
+    LabelChoice:
+      type: object
+      required: [drugKey, code, audience, symptom, version]
+      properties:
+        drugKey: { type: string, description: As it was in ProductLabels when the person looked }
+        code: { type: [string, "null"], description: "Null: stop using what was chosen for this audience and symptom" }
+        audience: { $ref: "#/components/schemas/LabelAudience" }
+        symptom: { type: [string, "null"], maxLength: 60 }
+        version: { type: integer, format: int32, description: "As it was in chosen or toChooseAgain for this audience and symptom when the person looked. 0: nothing was chosen" }
     LabelSet:
       type: object
       required: [shopId, deviceId, textsVersion, texts, productsVersion, products]
@@ -5414,13 +5460,14 @@ components:
         products: { type: [array, "null"], items: { $ref: "#/components/schemas/LabelsOfProduct" }, description: "What ProductLabels says of each that this shop sells and has not suspended, with the code of a label in place of the label. Of one that is not here nothing is known. Null: the device has this version" }
     LabelsOfProduct:
       type: object
-      required: [id, labelKey, labels, toChoose, noneBecause]
+      required: [id, labelKey, labels, toChoose, noneBecause, chosen]
       properties:
         id: { type: integer, format: int64 }
         labelKey: { type: string, description: "Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength" }
         labels: { type: array, items: { type: string } }
         toChoose: { type: array, items: { type: string } }
         noneBecause: { oneOf: [{ $ref: "#/components/schemas/NoLabel" }, { type: "null" }] }
+        chosen: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "Those that a pharmacist chose and that may be used. Each code is in labels or toChoose too" }
     NoLabel:
       type: string
       enum: [not_drug, kit, no_ingredient, ingredients_unknown, form_unknown, strength_unknown, strength_not_compared, other_strength, no_label]

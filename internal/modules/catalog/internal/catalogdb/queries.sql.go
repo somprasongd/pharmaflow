@@ -920,7 +920,7 @@ func (q *Queries) ListDrugsForDevice(ctx context.Context, shop int64) ([]ListDru
 
 const listForDevice = `-- name: ListForDevice :many
 select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
-  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold,
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold, p.picture_file_id, p.picture_to_check, coalesce(s.is_quick, false)::boolean as is_quick,
   array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it, t.till_id
 from catalog.product p left join catalog.till_product t on t.product_id = p.id and t.from_shop = $1::bigint and t.from_device = $2::bigint
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint order by p.id
@@ -946,6 +946,9 @@ type ListForDeviceRow struct {
 	HasIngredient   *bool
 	CannotSell      []string
 	IsSold          bool
+	PictureFileID   *int64
+	PictureToCheck  bool
+	IsQuick         bool
 	InIt            []string
 	TillID          pgtype.UUID
 }
@@ -976,6 +979,9 @@ func (q *Queries) ListForDevice(ctx context.Context, arg ListForDeviceParams) ([
 			&i.HasIngredient,
 			&i.CannotSell,
 			&i.IsSold,
+			&i.PictureFileID,
+			&i.PictureToCheck,
+			&i.IsQuick,
 			&i.InIt,
 			&i.TillID,
 		); err != nil {
@@ -1096,14 +1102,15 @@ func (q *Queries) ListNamesByBarcode(ctx context.Context, codes []string) ([]Lis
 }
 
 const listNamesOf = `-- name: ListNamesOf :many
-select p.id, p.version, p.trade_name, p.strength_text from catalog.product p where p.id = any ($1::bigint[]) order by p.id
+select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id from catalog.product p where p.id = any ($1::bigint[]) order by p.id
 `
 
 type ListNamesOfRow struct {
-	ID           int64
-	Version      int32
-	TradeName    string
-	StrengthText *string
+	ID            int64
+	Version       int32
+	TradeName     string
+	StrengthText  *string
+	PictureFileID *int64
 }
 
 func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListNamesOfRow, error) {
@@ -1120,6 +1127,7 @@ func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListName
 			&i.Version,
 			&i.TradeName,
 			&i.StrengthText,
+			&i.PictureFileID,
 		); err != nil {
 			return nil, err
 		}
@@ -1267,12 +1275,12 @@ where ($3::text = '' or x.id in (select catalog.find_products($8::text[]))
   and not ($5::boolean and x.is_checked)
   and not ($10::boolean and x.picture_file_id is not null)
   and (not $11::boolean or x.id in (select t.product_id from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null))
-  and x.id not in (select unnest($12::bigint[]))
-  and ($13::text is null or x.kind = $13::text)
-  and case $14::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
+  and x.id not in (select unnest($12::bigint[])) and (cardinality($13::bigint[]) = 0 or x.id = any ($13::bigint[]))
+  and ($14::text is null or x.kind = $14::text)
+  and case $15::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
-  and ($15::bigint is null or (x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id) > (select a.is_other_strength, coalesce($16::integer, a.place), a.later, lower(a.trade_name), a.id from x a where a.id = $15::bigint))
-order by x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id limit $17::integer
+  and ($16::bigint is null or (x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id) > (select a.is_other_strength, coalesce($17::integer, a.place), a.later, lower(a.trade_name), a.id from x a where a.id = $16::bigint))
+order by x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id limit $18::integer
 `
 
 type ListProductsParams struct {
@@ -1288,6 +1296,7 @@ type ListProductsParams struct {
 	NoPicture   bool
 	FromTill    bool
 	Priced      []int64
+	Ids         []int64
 	Kind        *string
 	Status      string
 	After       *int64
@@ -1315,7 +1324,7 @@ type ListProductsRow struct {
 
 // A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
 // begins with what was typed come first. same and maybe: what FindByStrength found, and names what was typed without the
-// strengths. With has_strength those of same come before all others. priced: products to leave out. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
+// strengths. With has_strength those of same come before all others. priced: products to leave out. ids: only these, or none for all. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
 // those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 // after_place its place then, because a pharmacist may have confirmed it since.
 func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error) {
@@ -1332,6 +1341,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 		arg.NoPicture,
 		arg.FromTill,
 		arg.Priced,
+		arg.Ids,
 		arg.Kind,
 		arg.Status,
 		arg.After,
@@ -1362,6 +1372,38 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 			&i.Place,
 			&i.BaseUnit,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listQuick = `-- name: ListQuick :many
+select p.trade_name, p.strength_text, s.suspended from catalog.shop_product s join catalog.product p on p.id = s.product_id
+where s.shop_id = $1::bigint and s.is_quick order by lower(p.trade_name), p.id
+`
+
+type ListQuickRow struct {
+	TradeName    string
+	StrengthText *string
+	Suspended    bool
+}
+
+// Also those that are suspended: the button says why.
+func (q *Queries) ListQuick(ctx context.Context, shop int64) ([]ListQuickRow, error) {
+	rows, err := q.db.Query(ctx, listQuick, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListQuickRow
+	for rows.Next() {
+		var i ListQuickRow
+		if err := rows.Scan(&i.TradeName, &i.StrengthText, &i.Suspended); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1466,13 +1508,14 @@ func (q *Queries) ListToAskAbout(ctx context.Context, products []int64) ([]int64
 
 const listToLabel = `-- name: ListToLabel :many
 select p.id, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete from catalog.product p
-where p.id = $1::bigint
-  or $1::bigint is null and exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = $2::bigint and not s.suspended) order by p.id
+where (cardinality($1::bigint[]) = 0 or p.id = any ($1::bigint[]))
+  and (not $2::boolean or exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = $3::bigint and not s.suspended)) order by p.id
 `
 
 type ListToLabelParams struct {
-	Product *int64
-	Shop    int64
+	Products []int64
+	OnlySold bool
+	Shop     int64
 }
 
 type ListToLabelRow struct {
@@ -1485,9 +1528,9 @@ type ListToLabelRow struct {
 	IngredientsComplete bool
 }
 
-// One product of the group, or without one every product that this shop sells and has not suspended.
+// Of the group, or with only_sold only what this shop sells and has not suspended. No product: all of them.
 func (q *Queries) ListToLabel(ctx context.Context, arg ListToLabelParams) ([]ListToLabelRow, error) {
-	rows, err := q.db.Query(ctx, listToLabel, arg.Product, arg.Shop)
+	rows, err := q.db.Query(ctx, listToLabel, arg.Products, arg.OnlySold, arg.Shop)
 	if err != nil {
 		return nil, err
 	}
@@ -1711,6 +1754,16 @@ select p.id from catalog.product p where p.id = $1 for no key update
 
 func (q *Queries) LockProduct(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, lockProduct, id)
+	return err
+}
+
+const lockQuick = `-- name: LockQuick :exec
+select pg_advisory_xact_lock(hashtextextended('catalog.quick', $1::bigint))
+`
+
+// Nobody else adds a quick button to this shop until the end. Always after LockProduct.
+func (q *Queries) LockQuick(ctx context.Context, shop int64) error {
+	_, err := q.db.Exec(ctx, lockQuick, shop)
 	return err
 }
 
@@ -1979,7 +2032,7 @@ func (q *Queries) ReadPicture(ctx context.Context, id int64) (ReadPictureRow, er
 const readProduct = `-- name: ReadProduct :one
 select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
-  s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
+  s.version as shop_version, s.storage_place, s.reorder_point, coalesce(s.is_quick, false)::boolean as is_quick, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
   (t.id is not null)::boolean as from_till, t.said_at, t.said_by, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
@@ -2022,6 +2075,7 @@ type ReadProductRow struct {
 	ShopVersion         *int32
 	StoragePlace        *string
 	ReorderPoint        *int32
+	IsQuick             bool
 	Suspended           *bool
 	SuspendedReason     *string
 	CannotSell          []string
@@ -2065,6 +2119,7 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 		&i.ShopVersion,
 		&i.StoragePlace,
 		&i.ReorderPoint,
+		&i.IsQuick,
 		&i.Suspended,
 		&i.SuspendedReason,
 		&i.CannotSell,
@@ -2215,25 +2270,28 @@ func (q *Queries) RetireUnit(ctx context.Context, arg RetireUnitParams) error {
 }
 
 const saveInShop = `-- name: SaveInShop :exec
-insert into catalog.shop_product (product_id, storage_place, reorder_point, created_by, updated_by)
-values ($1, $2, $3, $4::bigint, $4::bigint)
-on conflict (shop_id, product_id) do update set storage_place = excluded.storage_place, reorder_point = excluded.reorder_point,
-  version = shop_product.version + 1, updated_at = now(), updated_by = excluded.updated_by
+insert into catalog.shop_product (product_id, storage_place, reorder_point, is_quick, created_by, updated_by)
+values ($1, $2, $3, $4, $5::bigint, $5::bigint)
+on conflict (shop_id, product_id) do update set storage_place = excluded.storage_place, reorder_point = excluded.reorder_point, is_quick = excluded.is_quick,
+  version = shop_product.version + 1, updated_by = excluded.updated_by,
+  updated_at = case when (shop_product.storage_place, shop_product.reorder_point) is distinct from (excluded.storage_place, excluded.reorder_point) then now() else shop_product.updated_at end
 `
 
 type SaveInShopParams struct {
 	Product      int64
 	StoragePlace *string
 	ReorderPoint *int32
+	IsQuick      bool
 	By           int64
 }
 
-// Also begins to sell it here.
+// Also begins to sell it here. updated_at stays with only another quick button, as in SavePicture.
 func (q *Queries) SaveInShop(ctx context.Context, arg SaveInShopParams) error {
 	_, err := q.db.Exec(ctx, saveInShop,
 		arg.Product,
 		arg.StoragePlace,
 		arg.ReorderPoint,
+		arg.IsQuick,
 		arg.By,
 	)
 	return err

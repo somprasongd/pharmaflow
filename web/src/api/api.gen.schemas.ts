@@ -28,6 +28,8 @@ export interface SettingsInSet {
   needsShift: boolean | null;
   /** To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out */
   cashRounding: number;
+  /** False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId */
+  showPictures: boolean;
   /** Those in use. Cash is always there and is not one of them */
   payChannels: PayChannelInSet[];
 }
@@ -170,6 +172,10 @@ export interface ProductInSet {
   bottleMl: number | null;
   /** Only when this device added the product during a sale: the number that it made for it */
   tillId?: string;
+  /** The picture that everybody sees, never one that waits. Not there: it has none, its name or strength changed and nobody said yet that the picture still fits, or showPictures is false */
+  pictureId?: number;
+  /** True, or not there: it is one of the quick buttons of this shop. A suspended one is too */
+  isQuick?: boolean;
   cannotSellBecause: CannotSell[];
   /**
      * Always null for now
@@ -2000,7 +2006,7 @@ export interface ColorModeSetting {
 }
 
 export interface ShopSetting {
-  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more */
+  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures is on or off. A newer server may have more */
   key: string;
   value: string;
   /** False: nobody chose, and this is the default */
@@ -2637,6 +2643,8 @@ export interface ProductInShop {
      * @nullable
      */
   reorderPoint: number | null;
+  /** It is one of the quick buttons of this shop, at most 24 */
+  isQuick: boolean;
   /**
      * Null: it is not suspended
      * @nullable
@@ -2809,6 +2817,8 @@ export interface ProductInShopSave {
   storagePlace: string | null;
   /** @nullable */
   reorderPoint: number | null;
+  /** Not there, as from a page of before: it stays as it is */
+  isQuick?: boolean;
 }
 
 export interface ProductSuspend {
@@ -3127,6 +3137,11 @@ export interface ProductToReceive {
   id: number;
   /** Of the product as this shows it, for picture/send */
   version: number;
+  /**
+     * The picture that everybody sees. Null: it has none, also when one waits
+     * @nullable
+     */
+  pictureId: number | null;
   tradeName: string;
   /** @nullable */
   strengthText: string | null;
@@ -4580,6 +4595,18 @@ export const NoLabel = {
   no_label: 'no_label',
 } as const;
 
+export interface ChosenLabel {
+  code: string;
+  /** Whom it was chosen for. The label may be for fewer, and nobody else ever gets it */
+  audience: LabelAudience;
+  /**
+     * In the words of the shop. Null: it is the usual one
+     * @nullable
+     */
+  symptom: string | null;
+  version: number;
+}
+
 export interface ProductLabels {
   /** For exactly this form, route, all the ingredients and their strengths */
   labels: DrugLabel[];
@@ -4587,6 +4614,30 @@ export interface ProductLabels {
   toChoose: DrugLabel[];
   /** Why labels is empty. Null: it is not */
   noneBecause: NoLabel | null;
+  /** Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again */
+  drugKey: string;
+  /** What a pharmacist chose for the legal entity and may be used. */
+  chosen: ChosenLabel[];
+  /** What was chosen and is not used, because the product or the label is another one now */
+  toChooseAgain: ChosenLabel[];
+}
+
+export interface LabelChoice {
+  /** As it was in ProductLabels when the person looked */
+  drugKey: string;
+  /**
+     * Null: stop using what was chosen for this audience and symptom
+     * @nullable
+     */
+  code: string | null;
+  audience: LabelAudience;
+  /**
+     * @maxLength 60
+     * @nullable
+     */
+  symptom: string | null;
+  /** As it was in chosen or toChooseAgain for this audience and symptom when the person looked. 0: nothing was chosen */
+  version: number;
 }
 
 export interface LabelsOfProduct {
@@ -4596,6 +4647,8 @@ export interface LabelsOfProduct {
   labels: string[];
   toChoose: string[];
   noneBecause: NoLabel | null;
+  /** Those that a pharmacist chose and that may be used. Each code is in labels or toChoose too */
+  chosen: ChosenLabel[];
 }
 
 export interface LabelSet {
@@ -4675,6 +4728,11 @@ export type ListProductsParams = {
   noPrice?: boolean;
   /** true: only what a till added during a sale and nobody who may edit products has saved since, or whose barcode nobody has confirmed */
   fromTill?: boolean;
+  /**
+   * Only these of them, such as those of one kind of pending work
+   * @maxItems 100
+   */
+  ids?: number[];
   /**
    * next of the answer before, with the same filters
    * @maxLength 30

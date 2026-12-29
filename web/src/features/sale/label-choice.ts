@@ -44,13 +44,22 @@ function fitOf(label: DrugLabel, { years, months }: Age): 'yes' | 'maybe' | 'no'
   return isChild && audience === 'any' && from === null && below === null && (dose || frequency) ? 'maybe' : 'yes'
 }
 
-/** What may be chosen for somebody of this age. null: nobody knows it. undefined: what is typed is no age, so it may be that of a child: nothing is chosen for them, and what is only for some is not offered. auto: the only one that is for the product and for them. isLeftOut: there are others, for another age. */
+/** What may be chosen for somebody of this age. null: nobody knows it. undefined: what is typed is no age, so it may be that of a child: nothing is chosen for them, and what is only for some is not offered. auto: the usual one that a pharmacist chose for them, or else the only one that is for the product and for them. isLeftOut: there are others, for another age. */
 export function choicesOf(here: LabelsHere | undefined, age: Age | null | undefined) {
-  const { labels, toChoose } = here?.is === 'known' ? here : { labels: [], toChoose: [] }
+  const { labels, toChoose, chosen = [] } = here?.is === 'known' ? here : { labels: [], toChoose: [] }
   const mayBeUsed = (label: DrugLabel) => (age === undefined ? !isForSome(label) : !age || fitOf(label, age) !== 'no')
-  const [exact, unsure] = [labels.filter(mayBeUsed), toChoose.filter(mayBeUsed)]
-  const [only, ...others] = exact
-  return { exact, unsure, auto: only && !others.length && age !== undefined && (!age || fitOf(only, age) === 'yes') ? only : undefined, isLeftOut: exact.length + unsure.length < labels.length + toChoose.length }
+  const isChosen = ({ code }: DrugLabel) => chosen.some((its) => its.code === code)
+  const [exact, unsure] = [labels, toChoose].map((some) => [...some.filter(isChosen), ...some.filter((label) => !isChosen(label))].filter(mayBeUsed)) as [DrugLabel[], DrugLabel[]]
+  // The age comes first. What was chosen for adults is not chosen for a child. While nobody knows the age only what was chosen for anybody counts, and a label that is only for some comes up only when there is no other. One that is only for a symptom is for a person to choose, and then so is any other.
+  const whom = !age ? 'any' : age.years * 12 + (age.months ?? 0) < childUntil ? 'child' : 'adult'
+  const mine = chosen.filter(({ code, audience }) => (audience === 'any' || audience === whom) && [...exact, ...unsure].some((label) => label.code === code))
+  const usual = mine.filter(({ symptom }) => symptom === null)
+  const its = usual.find(({ audience }) => audience === whom) ?? usual[0]
+  const [only, ...others] = mine.length ? [...exact, ...unsure].filter(({ code }) => code === its?.code) : exact
+  const isForThem = (label: DrugLabel) => (age ? fitOf(label, age) === 'yes' && (mine.length > 0 || !isChosen(label)) : !mine.length || !isForSome(label) || exact.length + unsure.length === 1)
+  return { exact, unsure, auto: only && !others.length && age !== undefined && isForThem(only) ? only : undefined, isLeftOut: exact.length + unsure.length < labels.length + toChoose.length }
 }
+/** Whether the screen has to say that nobody knows the age: it is only for some, it has a dose, or there is one for children too. */
+export const asksAge = (label: DrugLabel, here: LabelsHere) => isForSome(label) || label.hasDose || (here.is === 'known' && [...here.labels, ...here.toChoose].some(({ audience }) => audience === 'child'))
 /** Whether it is only for some, so that the age matters. */
 export const isForSome = ({ audience, minAgeMonths, maxAgeMonths }: DrugLabel) => audience !== 'any' || minAgeMonths !== null || maxAgeMonths !== null

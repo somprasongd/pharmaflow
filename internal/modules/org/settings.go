@@ -32,12 +32,14 @@ var shopSettings = []knownSetting{
 	{lossTimes, lossTimesChanged, wrongTimes, false},
 	{quantityTimes, quantityTimesChanged, wrongTimes, false},
 	{cashRounding, cashRoundingChanged, "เลือกไม่ปัด หรือปัดลงทีละ 0.25 0.50 หรือ 1 บาท", false},
+	{showPictures, showPicturesChanged, "เลือกแสดงหรือไม่แสดง", false},
 }
 
 const (
 	costTimes, markupTimes, lossTimes, quantityTimes = "unusual_cost_times", "unusual_markup_times", "unusual_loss_times", "unusual_quantity_times"
 
 	cashRounding = "cash_rounding"
+	showPictures = "show_pictures"
 
 	wrongTimes = "ใส่จำนวนเต็ม 2 ถึง 20 เท่า ปิดการตรวจไม่ได้"
 )
@@ -70,6 +72,12 @@ func CashRoundingOf(ctx context.Context, r db.Reader) (int64, error) {
 		return 0, err
 	}
 	return strconv.ParseInt(rows[0].Value, 10, 64)
+}
+
+// ShowsPictures says whether this shop wants pictures of products on the page to sell on.
+func ShowsPictures(ctx context.Context, r db.Reader) (bool, error) {
+	rows, err := orgdb.New(r).ReadSettings(ctx, []string{showPictures})
+	return err == nil && rows[0].Value == "on", err
 }
 
 type (

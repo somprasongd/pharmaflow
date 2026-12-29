@@ -609,6 +609,9 @@ type ProductFromTill struct {
 
 // ProductInShop defines model for ProductInShop.
 type ProductInShop struct {
+	// IsQuick It is one of the quick buttons of this shop, at most 24
+	IsQuick bool `json:"isQuick"`
+
 	// ReorderPoint In the base unit. Null: not set, which is not 0
 	ReorderPoint *int32 `json:"reorderPoint"`
 
@@ -623,7 +626,10 @@ type ProductInShop struct {
 // ProductInShopSave defines model for ProductInShopSave.
 type ProductInShopSave struct {
 	// BaseUnit The unit on the form, which reorderPoint is counted in. Refused when somebody has renamed it since
-	BaseUnit     string  `json:"baseUnit"`
+	BaseUnit string `json:"baseUnit"`
+
+	// IsQuick Not there, as from a page of before: it stays as it is
+	IsQuick      *bool   `json:"isQuick,omitempty"`
 	ReorderPoint *int32  `json:"reorderPoint"`
 	StoragePlace *string `json:"storagePlace"`
 
@@ -761,7 +767,10 @@ type ProductSuspend struct {
 
 // ProductToReceive defines model for ProductToReceive.
 type ProductToReceive struct {
-	Id           int64   `json:"id"`
+	Id int64 `json:"id"`
+
+	// PictureId The picture that everybody sees. Null: it has none, also when one waits
+	PictureId    *int64  `json:"pictureId"`
 	StrengthText *string `json:"strengthText"`
 	TradeName    string  `json:"tradeName"`
 
@@ -985,6 +994,9 @@ type ListProductsParams struct {
 
 	// FromTill true: only what a till added during a sale and nobody who may edit products has saved since, or whose barcode nobody has confirmed
 	FromTill *bool `form:"fromTill,omitempty" json:"fromTill,omitempty"`
+
+	// Ids Only these of them, such as those of one kind of pending work
+	Ids *[]int64 `form:"ids,omitempty" json:"ids,omitempty"`
 
 	// Page next of the answer before, with the same filters
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
@@ -1372,6 +1384,13 @@ func (siw *ServerInterfaceWrapper) ListProducts(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "fromTill", query, &params.FromTill, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter fromTill: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ids", query, &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ids: %w", err).Error())
 	}
 
 	// ------------- Optional query parameter "page" -------------

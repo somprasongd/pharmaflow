@@ -1,5 +1,5 @@
-// Package label looks after what is printed on the label of a drug. For now it only shows the labels of the central data that are for
-// a product. Which one the shop chose, its own texts and what was printed come later (issue 63).
+// Package label looks after what is printed on the label of a drug: the labels of the central data that are for a product, and which of
+// them a pharmacist chose for it. The own texts of a shop and what was printed come later (issue 63).
 //
 // It never chooses one of several, and never gives a mixture the label of one of its drugs. Nobody has to have checked a text, and
 // the screen says so (ADR 0037).
@@ -30,23 +30,31 @@ func New(d *db.DB, goods *catalog.Service, drugs *drugref.Service) *Service {
 
 func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all labelapi.ProductLabels, err error) {
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		all = labelapi.ProductLabels{Labels: []labelapi.DrugLabel{}, ToChoose: []labelapi.DrugLabel{}} // it may run again
+		all = labelapi.ProductLabels{Labels: []labelapi.DrugLabel{}, ToChoose: []labelapi.DrugLabel{}, Chosen: []labelapi.ChosenLabel{}, ToChooseAgain: []labelapi.ChosenLabel{}} // it may run again
 		its, err := s.goods.WhatToLabel(ctx, r, id)
 		if err != nil {
 			return err
 		}
+		made, err := choicesFor(ctx, r, its)
+		if err != nil {
+			return err
+		}
+		all.DrugKey = made.keys[id]
 		if why := cannotLook(its); why != "" {
 			all.NoneBecause = &why
+			_, all.ToChooseAgain = made.of(id, drugref.Match{})
 			return nil
 		}
 		found, why, err := s.drugs.ListLabels(ctx, r, *its.Form, *its.Route, its.Ingredients)
+		var fits drugref.Match
 		for _, l := range found {
 			if l.IsExact {
-				all.Labels = append(all.Labels, shown(l))
+				all.Labels, fits.Exact = append(all.Labels, shown(l)), append(fits.Exact, l.Code)
 			} else {
-				all.ToChoose = append(all.ToChoose, shown(l))
+				all.ToChoose, fits.ToChoose = append(all.ToChoose, shown(l)), append(fits.ToChoose, l.Code)
 			}
 		}
+		all.Chosen, all.ToChooseAgain = made.of(id, fits)
 		if why != "" {
 			all.NoneBecause = new(labelapi.NoLabel(why))
 		}

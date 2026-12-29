@@ -306,7 +306,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
         </div>
         <DialogFooter>
           {/* Busy and not gone, so the button that opened a form gets the focus back. */}
-          {product && <Button variant={shop ? 'outline' : 'default'} busy={isBusy} onClick={() => ask({ form: 'shop' })}>{shop ? 'แก้ที่เก็บและจุดสั่งซื้อ' : 'เปิดขายในสาขานี้'}</Button>}
+          {product && <Button variant={shop ? 'outline' : 'default'} busy={isBusy} onClick={() => ask({ form: 'shop' })}>{shop ? 'แก้ข้อมูลของสาขานี้' : 'เปิดขายในสาขานี้'}</Button>}
           {shop && <Button variant="outline" busy={isBusy} onClick={() => ask({ form: 'suspend' })}>{shop.suspendedBecause === null ? 'ระงับขาย' : 'เลิกระงับขาย'}</Button>}
           {product && mayConfirm && !product.checkedAt && (missing ? <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>{missing}</Button> : <Button variant="outline" busy={isBusy} disabledReason={product.units ? undefined : 'ยังยืนยันไม่ได้ เพราะไม่ทราบหน่วยและตัวคูณ'} onClick={() => ask({ form: 'confirm' })}>ยืนยันชนิดและประเภทยา</Button>)}
           {product && <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>แก้ข้อมูลสินค้า</Button>}
@@ -360,6 +360,7 @@ function Facts({ price, priceFrom, onPrice, stock, row, isCurrent, isOld, loadin
           <List rows={[
             ['ที่เก็บ', (product ? shop?.storagePlace : row.storagePlace) || UNKNOWN],
             ['จุดสั่งซื้อ', only(shop?.reorderPoint == null ? null : `${shop.reorderPoint} ${now.baseUnit}`)],
+            ['ปุ่มขายบ่อย', only(shop && { true: 'ใช่', false: 'ไม่ใช่' }[`${shop.isQuick}`])],
             ...(shop?.suspendedBecause ? [['ระงับขายเพราะ', shop.suspendedBecause] as [string, string]] : []),
           ]} />
         ) : <p>สาขานี้ยังไม่ได้เปิดขาย</p>}

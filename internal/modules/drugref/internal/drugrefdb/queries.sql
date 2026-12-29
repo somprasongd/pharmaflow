@@ -151,6 +151,11 @@ from drugref.label l join drugref.content c on c.current_revision_id = l.revisio
   join drugref.content_revision r on r.id = l.revision_id join drugref.release v on v.id = r.release_id
 where sqlc.arg(is_all)::boolean or c.code = any (sqlc.arg(codes)::text[]) order by c.code collate "C";
 
+-- name: ListLabelAims :many
+-- A text for each of these labels in use, which is another one when a release makes it a label for another drug, strength or age, and the same when only its words are new.
+select c.code, md5(jsonb_build_array(l.audience, l.min_age_months, l.max_age_months, l.strength_th, array(select t.formula from drugref.label_target t where t.revision_id = l.revision_id order by t.formula collate "C"))::text) as aim
+from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id and c.withdrawn_at is null where c.code = any (sqlc.arg(codes)::text[]);
+
 -- name: ListLabelLines :many
 -- What is printed. The numbers of a phrase are apart from its text.
 select n.revision_id, n.field, coalesce(n.text_th, p.text_th)::text as text_th, n.numbers from drugref.label_line n left join drugref.phrase p on p.revision_id = n.phrase_revision_id

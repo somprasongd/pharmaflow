@@ -5,7 +5,7 @@ select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 -- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it.
 select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
-  s.version as shop_version, s.storage_place, s.reorder_point, s.suspended, s.suspended_reason,
+  s.version as shop_version, s.storage_place, s.reorder_point, coalesce(s.is_quick, false)::boolean as is_quick, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
   (t.id is not null)::boolean as from_till, t.said_at, t.said_by, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
@@ -17,10 +17,10 @@ select i.product_id, i.ingredient_id, i.substance_name, coalesce(trim_scale(i.st
 from catalog.product_ingredient i where i.product_id = any (sqlc.arg(products)::bigint[]) order by i.product_id, i.position;
 
 -- name: ListToLabel :many
--- One product of the group, or without one every product that this shop sells and has not suspended.
+-- Of the group, or with only_sold only what this shop sells and has not suspended. No product: all of them.
 select p.id, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete from catalog.product p
-where p.id = sqlc.narg(product)::bigint
-  or sqlc.narg(product)::bigint is null and exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint and not s.suspended) order by p.id;
+where (cardinality(sqlc.arg(products)::bigint[]) = 0 or p.id = any (sqlc.arg(products)::bigint[]))
+  and (not sqlc.arg(only_sold)::boolean or exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint and not s.suspended)) order by p.id;
 
 -- name: ListLabelKeys :many
 -- Of what this shop sells and has not suspended: another key whenever something is another by which a label is looked for (ListToLabel), or the name and the strength that are printed with it.
@@ -159,7 +159,7 @@ where case when cardinality(sqlc.arg(words)::text[]) = 0 then true when hit.id i
 -- name: ListProducts :many
 -- A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
 -- begins with what was typed come first. same and maybe: what FindByStrength found, and names what was typed without the
--- strengths. With has_strength those of same come before all others. priced: products to leave out. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
+-- strengths. With has_strength those of same come before all others. priced: products to leave out. ids: only these, or none for all. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
 -- those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 -- after_place its place then, because a pharmacist may have confirmed it since.
 with x as not materialized (
@@ -181,7 +181,7 @@ where (sqlc.arg(typed)::text = '' or x.id in (select catalog.find_products(sqlc.
   and not (sqlc.arg(unchecked)::boolean and x.is_checked)
   and not (sqlc.arg(no_picture)::boolean and x.picture_file_id is not null)
   and (not sqlc.arg(from_till)::boolean or x.id in (select t.product_id from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null))
-  and x.id not in (select unnest(sqlc.arg(priced)::bigint[]))
+  and x.id not in (select unnest(sqlc.arg(priced)::bigint[])) and (cardinality(sqlc.arg(ids)::bigint[]) = 0 or x.id = any (sqlc.arg(ids)::bigint[]))
   and (sqlc.narg(kind)::text is null or x.kind = sqlc.narg(kind)::text)
   and case sqlc.arg(status)::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
@@ -198,11 +198,21 @@ from (select p.checked_at, catalog.cannot_sell(p.kind, p.legal_class, p.needs_ph
   from catalog.shop_product s join catalog.product p on p.id = s.product_id where s.shop_id = sqlc.arg(shop)::bigint and not s.suspended) x;
 
 -- name: SaveInShop :exec
--- Also begins to sell it here.
-insert into catalog.shop_product (product_id, storage_place, reorder_point, created_by, updated_by)
-values (sqlc.arg(product), sqlc.narg(storage_place), sqlc.narg(reorder_point), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
-on conflict (shop_id, product_id) do update set storage_place = excluded.storage_place, reorder_point = excluded.reorder_point,
-  version = shop_product.version + 1, updated_at = now(), updated_by = excluded.updated_by;
+-- Also begins to sell it here. updated_at stays with only another quick button, as in SavePicture.
+insert into catalog.shop_product (product_id, storage_place, reorder_point, is_quick, created_by, updated_by)
+values (sqlc.arg(product), sqlc.narg(storage_place), sqlc.narg(reorder_point), sqlc.arg(is_quick), sqlc.arg(by)::bigint, sqlc.arg(by)::bigint)
+on conflict (shop_id, product_id) do update set storage_place = excluded.storage_place, reorder_point = excluded.reorder_point, is_quick = excluded.is_quick,
+  version = shop_product.version + 1, updated_by = excluded.updated_by,
+  updated_at = case when (shop_product.storage_place, shop_product.reorder_point) is distinct from (excluded.storage_place, excluded.reorder_point) then now() else shop_product.updated_at end;
+
+-- name: LockQuick :exec
+-- Nobody else adds a quick button to this shop until the end. Always after LockProduct.
+select pg_advisory_xact_lock(hashtextextended('catalog.quick', sqlc.arg(shop)::bigint));
+
+-- name: ListQuick :many
+-- Also those that are suspended: the button says why.
+select p.trade_name, p.strength_text, s.suspended from catalog.shop_product s join catalog.product p on p.id = s.product_id
+where s.shop_id = sqlc.arg(shop)::bigint and s.is_quick order by lower(p.trade_name), p.id;
 
 -- name: Suspend :exec
 -- No reason: it is sold again.
@@ -362,7 +372,7 @@ where u.id = any (sqlc.arg(units)::bigint[]);
 select p.id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id for share;
 
 -- name: ListNamesOf :many
-select p.id, p.version, p.trade_name, p.strength_text from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id;
+select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id;
 
 -- name: ListOnShelf :many
 select p.id, p.trade_name, p.strength_text, u.name as base_unit, s.storage_place
@@ -388,7 +398,7 @@ union all select 0, u.id from catalog.product_unit u where u.id = any (sqlc.arg(
 -- Every product of the group, for a device that sells without the server. is_sold: this shop sells it and has not suspended
 -- it, whatever else is in the way. till_id: only when this device added it. in_it: the names by which catalog.find_products finds it too.
 select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
-  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold,
+  catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold, p.picture_file_id, p.picture_to_check, coalesce(s.is_quick, false)::boolean as is_quick,
   array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it, t.till_id
 from catalog.product p left join catalog.till_product t on t.product_id = p.id and t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint order by p.id;

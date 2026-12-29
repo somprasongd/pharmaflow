@@ -86,7 +86,7 @@ func TestProductsOfAShopThroughHTTP(t *testing.T) {
 		{"PRD-01/S8", boss, "POST", "/api/products/1/shop", inShop, http.StatusNoContent, ""},
 		{"PRD-01/S12", helper, "POST", "/api/products/1/suspend", suspend, http.StatusForbidden, `"forbidden"`},
 		{"PRD-01/S9", boss, "POST", "/api/products/1/suspend", suspend, http.StatusNoContent, ""},
-		{"PRD-01/S9", boss, "GET", "/api/products/1", "", http.StatusOK, `"shop":{"reorderPoint":5,"storagePlace":"A-2","suspendedBecause":"สมมติ รอตรวจ","version":2}`},
+		{"PRD-01/S9", boss, "GET", "/api/products/1", "", http.StatusOK, `"shop":{"isQuick":false,"reorderPoint":5,"storagePlace":"A-2","suspendedBecause":"สมมติ รอตรวจ","version":2}`},
 		{"PRD-01/S4", helper, "GET", "/api/products?status=can_sell", "", http.StatusOK, `{"products":[]}`},
 		{"PRD-01/S4", helper, "GET", "/api/products?status=all&kind=tobacco", "", http.StatusUnprocessableEntity, `"field":"status"`},
 		{"PRD-01/S7", 0, "GET", "/api/products", "", http.StatusUnauthorized, ""},

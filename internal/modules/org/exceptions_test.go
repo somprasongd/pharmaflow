@@ -20,6 +20,8 @@ var notInTrace = map[string]string{
 	"catalog.shop_product":       "the page has no kind for products yet. Only a save that adds a product has it together with rows of other tables, all of catalog, and the page shows none of those. The job with the page of products adds it (#27)",
 	"catalog.product_price":      "the page has no kind for prices yet, and the history of the prices of a product has who and when. Only a save that confirms a receipt, takes a price from one, or adds a product from a till has it together with rows of other tables, and the page shows none of those",
 
+	"label.product_label": "of the legal entity: this reader never gets its rows, and no save has it together with a row of a shop",
+
 	"purchase.supplier":         "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"purchase.supplier_license": "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"purchase.supplier_change":  "the names, tax numbers, phones and addresses that a supplier had",

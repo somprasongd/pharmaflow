@@ -449,6 +449,20 @@ test('LBL-01/S33 the text for adults says so by itself as long as nobody knows t
   expect([box().textContent.includes(told), box().textContent.includes('ยังไม่รู้อายุคนใช้ยา')]).toEqual([false, true])
 })
 
+test('OFF-01/S383 the one that comes up by itself says that nobody knows the age when it has a dose, or when there is one for children', async () => {
+  const told = 'ยังไม่รู้อายุคนใช้ยา'
+  const plain = someLabel('PLAIN', { ...none, name: 'ฉบับทั่วไปสมมติ' })
+  const dose = someLabel('DOSE', { ...none, name: 'ฉบับมีขนาดสมมติ', hasDose: true, lines: [line('dose', 'ขนาดสมมติ')] })
+  for (const [labels, isTold] of [[[dose, plain], true], [[plain, child], true], [[plain, dose], false]] as const) {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    await keep([...labels], { chosen: [{ code: labels[0].code, audience: 'any', symptom: null, version: 1 }] })
+    await open(billOf(ofFull!))
+    expect([chosen()?.startsWith(labels[0].name), box().textContent.includes(told)]).toEqual([true, isTold])
+    await write('อายุ (ปี)', '30')
+    expect([chosen()?.startsWith(labels[0].name), box().textContent.includes(told)]).toEqual([true, false])
+  }
+})
+
 test('LBL-01/S34 with somebody off duty since the sale the one who is left is not taken without asking', async () => {
   await keep([adult])
   for (const [left, signer] of [[at - 1, '3'], [at, ''], [at + 1, '']] as const) {

@@ -8,6 +8,7 @@ import { SettingsPage } from './settings-page'
 
 type Reply = { status: number; body?: unknown } | 'no answer'
 const [theme, pharmacists, others] = ['theme', 'pharmacist_lock_minutes', 'other_lock_minutes']
+const pictures = 'show_pictures'
 let stored: Record<string, { value: string; version: number }>
 let mayManage: boolean
 let replies: Record<string, Reply>
@@ -18,7 +19,7 @@ let does: Record<string, () => void>
 const refused = (status: number, code: string, message: string): Reply => ({ status, body: { code, message } })
 const setting = (key: string) => ({ key, isSet: stored[key]!.version > 0, ...stored[key] })
 const answers: Record<string, () => unknown> = {
-  '/api/settings': () => ({ theme: stored[theme]!.value, colorMode: setting('mode'), ...(mayManage && { shop: [theme, pharmacists, others].map(setting) }) }),
+  '/api/settings': () => ({ theme: stored[theme]!.value, colorMode: setting('mode'), ...(mayManage && { shop: [theme, pharmacists, others, ...(stored[pictures] ? [pictures] : [])].map(setting) }) }),
   '/api/devices': () => [],
   '/api/rights': () => [],
   '/api/unconfirmed': () => [],
@@ -125,6 +126,22 @@ test('SYS-03/S77 SYS-05/S20 the password of the owner is with the devices, and a
     await search('password')
     expect(texts('h2')).toEqual(['รหัสผ่านของเจ้าของ'])
   } finally { history.replaceState(null, '', location.pathname) }
+})
+
+test('SYS-09/S50 a shop shows pictures on the page to sell on or not, which is found by รูป, and a server without it has no such part', async () => {
+  await open()
+  await push('การขาย')
+  expect(texts('h2')).not.toContain('แสดงรูปบนหน้าขาย')
+  stored[pictures] = { value: 'on', version: 0 }
+  await act(async () => { await client.refetchQueries() })
+  await search('รูปสินค้า')
+  expect([texts('h2'), texts('[role=radio][aria-checked=true]')]).toEqual([['แสดงรูปบนหน้าขาย'], ['แสดง']])
+  does['/api/settings/change'] = () => { stored[pictures] = { value: 'off', version: 1 } }
+  await push('ไม่แสดง')
+  expect(sent).toEqual([])
+  await push('บันทึก')
+  expect(sent).toEqual([['/api/settings/change', { key: pictures, value: 'off', version: 0 }]])
+  expect([texts('[role=radio][aria-checked=true]'), texts('section').join().includes('บันทึกแล้ว · เครื่องขายได้ค่าใหม่เมื่อดึงข้อมูลครั้งถัดไป')]).toEqual([['ไม่แสดง'], true])
 })
 
 test('SYS-09/S15 nothing is found: it says so', async () => {
