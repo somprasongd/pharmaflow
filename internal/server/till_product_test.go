@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/api"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
@@ -36,7 +37,8 @@ func TestProductFromTillThroughHTTP(t *testing.T) {
 	asks("POS-03/S9 may not edit products", c.as(helper), "/api/pending", false, "product.from_till")
 	asks("POS-03/S9 the list", c.as(boss), "/api/products?fromTill=true", true, "ของสมมติ")
 	asks("POS-03/S9 the list", c.as(boss), "/api/products?fromTill=true", false, "Made-up 2")
-	asks("POS-03/S11", c.as(boss), "/api/products/1", true, `"fromTill":{"saidAt":"2026-12-30T17:05:00Z","saidBy":"`)
+	saidAt := time.Date(2026, 12, 30, 17, 5, 0, 0, time.UTC).Local().Format(time.RFC3339) // the clock of the machine
+	asks("POS-03/S11", c.as(boss), "/api/products/1", true, `"fromTill":{"saidAt":"`+saidAt+`","saidBy":"`)
 	asks("POS-03/S11 another one", c.as(boss), "/api/products/2", false, "fromTill")
 
 	device := func(id int64) *client { return &client{who: org.Session{Actor: db.Actor{Shop: 1, Device: id}}} }

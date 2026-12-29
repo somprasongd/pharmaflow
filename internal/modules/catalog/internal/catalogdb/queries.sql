@@ -255,12 +255,13 @@ update catalog.product_unit u set retired_at = now(), retired_by = sqlc.arg(by):
 
 -- name: ListBarcodes :many
 -- Also those that were taken off, for who sends that again.
-select b.id, b.product_unit_id, b.barcode, b.gtin, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed
+select b.id, b.product_unit_id, b.barcode, b.gtin, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed,
+  (b.confirmed_at is not null or catalog.scanned_by_till(b.id, sqlc.arg(shop)::bigint))::boolean as can_scan
 from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where u.product_id = sqlc.arg(product) order by b.id;
 
 -- name: FindBarcode :one
 -- What it is on, and why this shop cannot sell the product. Only the whole number counts.
-select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
+select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, (b.confirmed_at is not null or catalog.scanned_by_till(b.id, sqlc.arg(shop)::bigint))::boolean as can_scan, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
   p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, p.picture_file_id, p.picture_to_check, p.version, base.name as base_unit, s.storage_place,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
 from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
@@ -290,9 +291,9 @@ update catalog.product_barcode b set product_unit_id = sqlc.arg(new_unit), confi
 where b.product_unit_id = sqlc.arg(old_unit) and b.removed_at is null;
 
 -- name: AskAgainForBarcodes :exec
--- Every unit is counted in the base unit, so with another base unit none of them is what somebody confirmed.
+-- Every unit is counted in the base unit, so with another base unit none of them is what somebody confirmed, or what a till scanned.
 update catalog.product_barcode b set confirmed_by = null, confirmed_at = null, updated_at = now(), updated_by = sqlc.arg(by)::bigint
-from catalog.product_unit u where u.id = b.product_unit_id and u.product_id = sqlc.arg(product) and b.removed_at is null and b.confirmed_at is not null;
+from catalog.product_unit u where u.id = b.product_unit_id and u.product_id = sqlc.arg(product) and b.removed_at is null and (b.confirmed_at is not null or b.updated_by is null);
 
 -- name: RemoveBarcodes :exec
 -- One, or all of a unit.
@@ -392,10 +393,9 @@ from catalog.product p left join catalog.till_product t on t.product_id = p.id a
 select u.id, u.product_id, u.name, u.factor, u.retired_at from catalog.product_unit u order by u.product_id, u.is_base desc, u.factor, u.id;
 
 -- name: ListBarcodesForDevice :many
--- is_confirmed: or a till of this shop scanned it when somebody added the product there, and since then nobody changed it or the name of its unit.
-select b.product_unit_id, b.barcode, (b.confirmed_at is not null or t.id is not null)::boolean as is_confirmed
-from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id
-  left join catalog.till_product t on t.barcode_id = b.id and t.from_shop = sqlc.arg(shop)::bigint and t.unit_name = u.name and b.updated_by is null
+-- is_confirmed: it can be sold with, as can_scan of ListBarcodes.
+select b.product_unit_id, b.barcode, (b.confirmed_at is not null or catalog.scanned_by_till(b.id, sqlc.arg(shop)::bigint))::boolean as is_confirmed
+from catalog.product_barcode b
 where b.removed_at is null order by b.product_unit_id, b.id;
 
 -- name: ListContents :many
@@ -419,7 +419,7 @@ select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || sqlc.ar
 
 -- name: FindTillProduct :one
 -- The base unit is the one that came with it: another name does not make it another one.
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang from catalog.till_product t join catalog.product_unit u on u.product_id = t.product_id and u.is_base
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, p.named_like_drug from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
 
 -- name: AddTillProduct :exec

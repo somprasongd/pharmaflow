@@ -63,7 +63,7 @@ func (s *Service) units(ctx context.Context, who db.Actor, product int64) (out c
 		if err != nil {
 			return err
 		}
-		barcodes, err := q.ListBarcodes(ctx, product)
+		barcodes, err := q.ListBarcodes(ctx, catalogdb.ListBarcodesParams{Shop: who.Shop, Product: product})
 		if err != nil {
 			return err
 		}
@@ -75,7 +75,7 @@ func (s *Service) units(ctx context.Context, who db.Actor, product int64) (out c
 				if b.ProductUnitID != u.ID || b.IsRemoved {
 					continue
 				}
-				shown := catalogapi.ProductBarcode{Id: b.ID, Barcode: b.Barcode}
+				shown := catalogapi.ProductBarcode{Id: b.ID, Barcode: b.Barcode, CanScan: b.CanScan}
 				if b.ConfirmedBy != nil {
 					if shown.ConfirmedBy, err = name(b.ConfirmedBy); err != nil {
 						return err

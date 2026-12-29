@@ -749,7 +749,7 @@ test.each<[string, () => void, string | undefined]>([
   expect(sent[1]?.body).toMatchObject({ version: 8, confirm: hasUnits })
 })
 
-const barcode = (id: number) => ({ id, barcode: `made-up ${id}`, confirmedAt: null, confirmedBy: null })
+const barcode = (id: number) => ({ id, barcode: `made-up ${id}`, canScan: false, confirmedAt: null, confirmedBy: null })
 test.each([['a pharmacist', true], ['somebody else', false]])('PRD-04/S20 before the base unit gets another name, %s reads that every barcode has to be scanned again', async (_, mayClassify) => {
   units = [{ ...units[0]!, barcodes: [barcode(1)] }, { ...units[1]!, barcodes: [barcode(2)] }]
   await openChange({}, {}, mayClassify)

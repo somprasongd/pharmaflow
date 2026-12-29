@@ -4290,11 +4290,12 @@ components:
           items: { $ref: "#/components/schemas/ProductBarcode" }
     ProductBarcode:
       type: object
-      required: [id, barcode, confirmedAt, confirmedBy]
+      required: [id, barcode, canScan, confirmedAt, confirmedBy]
       properties:
         id: { type: integer, format: int64 }
         barcode: { type: string }
-        confirmedAt: { type: [string, "null"], format: date-time, description: "When somebody saw it on a pack of this unit. Null: nobody has, so nothing is sold with it" }
+        canScan: { type: boolean, description: "The tills of this shop sell with it: somebody confirmed it, or one of them scanned it when somebody added the product there" }
+        confirmedAt: { type: [string, "null"], format: date-time, description: "When somebody saw it on a pack of this unit. Null: nobody has" }
         confirmedBy: { type: [string, "null"], description: The name of who did }
     ProductUnitSave:
       type: object
@@ -4423,15 +4424,16 @@ components:
         unit: { type: string }
     BarcodeFound:
       type: object
-      required: [product, unitId, unit, factor, priceSatang, isConfirmed, canSell]
+      required: [product, unitId, unit, factor, priceSatang, isConfirmed, canScan, canSell]
       properties:
         product: { $ref: "#/components/schemas/ProductToSell" }
         unitId: { type: integer, format: int64 }
         unit: { type: string }
         factor: { type: integer, format: int32, description: How many of the base unit one of it is }
         priceSatang: { type: [integer, "null"], format: int64, description: "For one of the unit in this shop now, for somebody who is no member. Null: not known, which is not 0" }
-        isConfirmed: { type: boolean, description: "false: nobody has seen it on a pack of this unit, so canSell is false until somebody scans it on the page of the product" }
-        canSell: { type: boolean, description: "With this barcode in this shop: the product can be sold, or else it says why, and the barcode is confirmed" }
+        isConfirmed: { type: boolean, description: "false: nobody has seen it on a pack of this unit, until somebody scans it on the page of the product" }
+        canScan: { type: boolean, description: "As canScan of ProductBarcode. false: canSell is false too" }
+        canSell: { type: boolean, description: "With this barcode in this shop: the product can be sold, or else it says why, and canScan is true" }
     ProductStatus:
       type: string
       enum: [can_sell, cannot_sell, suspended, not_in_shop]

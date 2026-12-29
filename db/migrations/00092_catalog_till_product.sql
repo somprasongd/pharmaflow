@@ -29,6 +29,12 @@ alter table catalog.till_product enable row level security;
 create policy share on catalog.till_product using (organization_id = (select org.organization()));
 grant select, insert (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at), update (looked_at, looked_by) on catalog.till_product to pharmaflow_app;
 
+-- Whether the tills of a shop sell with a barcode that nobody confirmed: one of them scanned it when somebody added the product there,
+-- and since then nobody changed it or the name of its unit.
+create function catalog.scanned_by_till(of_barcode bigint, of_shop bigint) returns boolean language sql stable parallel safe
+  return exists (select from catalog.till_product t join catalog.product_barcode b on b.id = t.barcode_id where t.barcode_id = of_barcode and t.from_shop = of_shop and b.updated_by is null);
+grant execute on function catalog.scanned_by_till(bigint, bigint) to pharmaflow_app;
+
 -- A till sends by itself, so the server knows nobody who said the kind or set the first price. Null says that, and only of what
 -- is in till_product, whoever writes it.
 alter table catalog.product drop constraint product_kind_said,
@@ -39,7 +45,8 @@ create function catalog.only_from_till() returns trigger language plpgsql set se
 begin
   if tg_table_name = 'product' and not exists (select from catalog.till_product t where t.product_id = new.id)
     or tg_table_name = 'product_price' and not exists (select from catalog.till_product t join catalog.product_unit u on u.product_id = t.product_id
-      where u.id = (to_jsonb(new) ->> 'product_unit_id')::pg_catalog.int8 and t.from_shop = (to_jsonb(new) ->> 'shop_id')::pg_catalog.int8 and t.price_satang = (to_jsonb(new) ->> 'price_satang')::pg_catalog.int8) then
+      where u.id = (to_jsonb(new) ->> 'product_unit_id')::pg_catalog.int8 and t.from_shop = (to_jsonb(new) ->> 'shop_id')::pg_catalog.int8 and t.price_satang = (to_jsonb(new) ->> 'price_satang')::pg_catalog.int8
+        and to_jsonb(new) ->> 'price_type' = 'retail' and to_jsonb(new) ->> 'min_qty' = '1' and to_jsonb(new) ->> 'is_total' = 'false') then
     raise exception 'only what a till sent has nobody who said it' using errcode = 'check_violation', constraint = 'only_from_till', schema = 'catalog', table = tg_table_name;
   end if;
   return null;
@@ -54,7 +61,7 @@ create constraint trigger only_from_till after insert or update on catalog.produ
 -- Refused while there are products from a till: nobody may make up who set their kind and price.
 drop trigger only_from_till on catalog.product_price;
 drop trigger only_from_till on catalog.product;
-drop function catalog.only_from_till();
+drop function catalog.only_from_till(), catalog.scanned_by_till(bigint, bigint);
 alter table catalog.product_price alter column created_by set not null;
 alter table catalog.product drop constraint product_kind_said, add constraint product_kind_said check (num_nonnulls(kind, kind_by, kind_at) in (0, 3));
 drop table catalog.till_product;

@@ -287,7 +287,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
         <div ref={whole} className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
           {isNew && product && <NextSteps steps={steps(product)} isBusy={isBusy} />}
           <Facts price={price} priceFrom={priceFrom} onPrice={isNew || !canPrice ? undefined : toPrice} stock={stock} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
-            {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isFromTill={Boolean(product.fromTill)} isBusy={isBusy} onAsk={ask} />}
+            {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>
           {!isReader && renderLabels?.(row.id, isStale || isLooking ? undefined : row.version)}
           <PricesPart productId={row.id} mayPrice={mayPrice} mustLook={isPriceUnsure} onMustLook={setPriceUnsure} onSent={() => { hasPriced.current = true }} />

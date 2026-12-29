@@ -190,8 +190,14 @@ func TestProductFromTillThatIsWrong(t *testing.T) {
 	if p := read(t, s, owner, out.Product); whys != "[named_like_drug]" || state(p) != "[named_like_drug] true" || !p.needsPharmacist() {
 		t.Errorf("POS-03/S5 %s, %+v", whys, p)
 	}
+	if again, whys := sent(t, s, till(1, 1), fromTill(6, "Made-up product a")); again.Product != out.Product || whys != "[named_like_drug]" {
+		t.Errorf("POS-03/S5 sent again: %+v", again)
+	}
 	if got := change(t, s, pharmacist, out.Product, true, func(*details) {}); got != "<nil>" || state(read(t, s, owner, out.Product)) != "[] false" {
 		t.Errorf("POS-03/S5 a pharmacist looked: %s", got)
+	}
+	if _, whys := sent(t, s, till(1, 1), fromTill(6, "Made-up product a")); whys != "[]" {
+		t.Errorf("POS-03/S5 sent again after that: %s", whys)
 	}
 }
 
@@ -250,32 +256,69 @@ func TestScanWhatATillAdded(t *testing.T) {
 	out, _ := sent(t, s, till(1, 1), in)
 	inShop(t, s, branch, out.Product)
 	exec(t, d.Owner, fmt.Sprintf("insert into catalog.product_barcode (organization_id, product_unit_id, barcode) values (1, %d, '2000000000022')", out.Unit)) // as one of the central data
+	people := map[int64]db.Actor{1: owner, 2: branch}
 	scans := func(when string, who db.Actor, want string) {
 		t.Helper()
 		if got := fmt.Sprint(onDevice(t, s, who, out.Product).Units[0].Barcodes); got != want {
 			t.Errorf("POS-03/S7 %s, a till of shop %d gets %s, want %s", when, who.Shop, got, want)
+		}
+		page, err := s.units(t.Context(), people[who.Shop], out.Product)
+		if err != nil {
+			t.Fatal(err)
+		}
+		says := []BarcodeForDevice{}
+		for _, b := range page.Units[0].Barcodes {
+			found, err := s.findBarcode(t.Context(), people[who.Shop], b.Barcode)
+			if err != nil || found.CanScan != b.CanScan || found.CanSell != b.CanScan || found.IsConfirmed != (b.ConfirmedAt != nil) {
+				t.Errorf("POS-03/S7 %s, who looks for %s in shop %d gets %+v %v", when, b.Barcode, who.Shop, found, err)
+			}
+			says = append(says, BarcodeForDevice{b.Barcode, b.CanScan})
+		}
+		if got := fmt.Sprint(says); got != want {
+			t.Errorf("POS-03/S7 %s, the page of the product in shop %d says %s, want %s", when, who.Shop, got, want)
+		}
+	}
+	yes := true
+	waits := func(when string, want int64) {
+		t.Helper()
+		page, err := s.products(t.Context(), owner, catalogapi.ListProductsParams{FromTill: &yes})
+		if n := waitsFromTill(t, s, owner); err != nil || n != want || int64(len(page.Products)) != want {
+			t.Errorf("POS-03/S9 POS-03/S10 %s: %d wait and the list has %d, want %d: %v", when, n, len(page.Products), want, err)
 		}
 	}
 	const onlyIts, none = "[{2000000000053 true} {2000000000022 false}]", "[{2000000000053 false} {2000000000022 false}]"
 	scans("at once", till(1, 1), onlyIts)
 	scans("at once", till(1, 2), onlyIts)
 	scans("at once", till(2, 3), none)
-	if found, err := s.findBarcode(t.Context(), owner, *in.Barcode); err != nil || found.IsConfirmed {
-		t.Errorf("POS-03/S7 the page of products says that somebody confirmed it: %+v %v", found, err)
-	}
 
-	if got := change(t, s, owner, out.Product, false, func(*details) {}); got != "<nil>" || waitsFromTill(t, s, owner) != 1 {
-		t.Errorf("POS-03/S10 its barcode waits: %s, %d", got, waitsFromTill(t, s, owner))
+	if got := change(t, s, owner, out.Product, false, func(*details) {}); got != "<nil>" {
+		t.Errorf("POS-03/S10 %s", got)
 	}
-	exec(t, d.Owner, "update catalog.product_unit set name = 'กล่อง'")
-	scans("with another unit", till(1, 1), none)
-	exec(t, d.Owner, "update catalog.product_unit set name = 'ชิ้น'")
-	if _, _, err := s.addBarcode(t.Context(), owner, out.Product, out.Unit, catalogapi.ProductBarcodeAdd{Version: 1, Barcode: *in.Barcode}); err != nil || waitsFromTill(t, s, owner) != 0 {
-		t.Errorf("POS-03/S10 confirmed: %v, %d", err, waitsFromTill(t, s, owner))
+	waits("saved, and nobody confirmed its barcode", 1)
+	scans("saved as it is", till(1, 1), onlyIts)
+	exec(t, d.Owner, "delete from catalog.product_price") // with a price the base unit keeps its name
+	for _, name := range []string{"กล่อง", "ชิ้น"} {
+		if got := change(t, s, owner, out.Product, false, func(d *details) { d.BaseUnit = name }); got != "<nil>" {
+			t.Fatalf("POS-03/S7 %s", got)
+		}
+		scans("the unit became "+name, till(1, 1), none)
 	}
+	version := func() int32 { return read(t, s, owner, out.Product).version }
+	added, _, err := s.addBarcode(t.Context(), owner, out.Product, out.Unit, catalogapi.ProductBarcodeAdd{Version: version(), Barcode: *in.Barcode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits("confirmed", 0)
 	scans("confirmed", till(2, 3), onlyIts)
-	exec(t, d.Owner, "update catalog.product_barcode set confirmed_by = null, confirmed_at = null, updated_by = 1") // as with another base unit
-	scans("asked again", till(1, 1), none)
+	if got := change(t, s, owner, out.Product, false, func(d *details) { d.BaseUnit = "ถุง" }); got != "<nil>" {
+		t.Fatalf("POS-03/S7 %s", got)
+	}
+	waits("to be confirmed again", 1)
+	scans("to be confirmed again", till(1, 1), none)
+	if err := s.removeBarcode(t.Context(), owner, out.Product, added.Id, version()); err != nil {
+		t.Fatal(err)
+	}
+	waits("taken off", 0)
 }
 
 func TestOnlyATillHasNobody(t *testing.T) {
@@ -296,6 +339,9 @@ func TestOnlyATillHasNobody(t *testing.T) {
 		"another price":                 {price(1, out.Product, 2600), false},
 		"a price of another shop":       {price(2, out.Product, 2500), false},
 		"its price":                     {price(1, out.Product, 2500), true},
+		"a price for members":           {strings.Replace(price(1, out.Product, 2500), "'retail'", "'member'", 1), false},
+		"a price from five on":          {strings.Replace(price(1, out.Product, 2500), "'retail', 1", "'retail', 5", 1), false},
+		"a price of five together":      {strings.NewReplacer("starts_at)", "starts_at, is_total)", "'retail', 1", "'retail', 5", "now()", "now(), true").Replace(price(1, out.Product, 2500)), false},
 		"no kind":                       {"insert into catalog.product (organization_id, trade_name) values (1, 'Made-up')", true},
 	} {
 		if _, err := d.Owner.Exec(t.Context(), one.sql); one.ok != (err == nil) || !one.ok && db.Violated(err) != "only_from_till" {

@@ -31,7 +31,7 @@ const (
 	TillUnitWrong        TillWhy = "unit_wrong"
 	TillPriceWrong       TillWhy = "price_wrong"
 	TillDiffers          TillWhy = "differs"           // it came before with another name, unit or price, and that one counts
-	TillLikeDrug         TillWhy = "named_like_drug"   // so it cannot be sold again until a pharmacist has looked
+	TillLikeDrug         TillWhy = "named_like_drug"   // so it cannot be sold again until a pharmacist has looked. Sent again: whether that is so now
 	TillBarcodeWrong     TillWhy = "barcode_wrong"     // with this one and the next two it has no barcode
 	TillBarcodeForbidden TillWhy = "barcode_forbidden" // it may be the number of an ID card
 	TillBarcodeTaken     TillWhy = "barcode_taken"
@@ -58,6 +58,9 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 		out.Product, out.Unit = first.ProductID, first.UnitID
 		if name == nil || *name != first.Name || unit == nil || *unit != first.UnitName || in.Satang != first.PriceSatang {
 			out.Whys = append(out.Whys, TillDiffers)
+		}
+		if first.NamedLikeDrug {
+			out.Whys = append(out.Whys, TillLikeDrug)
 		}
 		return out, nil
 	} else if !db.NoRow(err) {

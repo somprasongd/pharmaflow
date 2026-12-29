@@ -120,7 +120,7 @@ func (s *Service) addBarcode(ctx context.Context, who db.Actor, product, unit in
 
 func (s *Service) removeBarcode(ctx context.Context, who db.Actor, product, barcode int64, version int32) error {
 	return s.changeUnits(ctx, who, product, version, func(ctx context.Context, q *catalogdb.Queries, _ units) (step, error) {
-		all, err := q.ListBarcodes(ctx, product)
+		all, err := q.ListBarcodes(ctx, catalogdb.ListBarcodesParams{Shop: who.Shop, Product: product})
 		if err != nil {
 			return step{}, err
 		}
@@ -167,7 +167,7 @@ func (s *Service) findBarcode(ctx context.Context, who db.Actor, typed string) (
 			return err
 		}
 		sells := len(row.CannotSell) == 0
-		out = catalogapi.BarcodeFound{UnitId: row.UnitID, Unit: row.Unit, Factor: row.Factor, IsConfirmed: row.IsConfirmed, CanSell: sells && row.IsConfirmed,
+		out = catalogapi.BarcodeFound{UnitId: row.UnitID, Unit: row.Unit, Factor: row.Factor, IsConfirmed: row.IsConfirmed, CanScan: row.CanScan, CanSell: sells && row.CanScan,
 			Product: catalogapi.ProductToSell{Id: row.ProductID, TradeName: row.TradeName, NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, Kind: row.Kind,
 				LegalClass: row.LegalClass, BaseUnit: row.BaseUnit, StoragePlace: row.StoragePlace, CanSell: sells, CannotSellBecause: reasons(row.CannotSell), IsChecked: row.IsChecked, PictureId: row.PictureFileID, PictureToCheck: row.PictureToCheck, Version: row.Version, Price: new(states[row.ProductID])}}
 		out.PriceSatang = price[0].Total

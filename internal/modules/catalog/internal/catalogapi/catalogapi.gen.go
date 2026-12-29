@@ -192,13 +192,16 @@ func (e SentPictureOutcome) Valid() bool {
 
 // BarcodeFound defines model for BarcodeFound.
 type BarcodeFound struct {
-	// CanSell With this barcode in this shop: the product can be sold, or else it says why, and the barcode is confirmed
+	// CanScan As canScan of ProductBarcode. false: canSell is false too
+	CanScan bool `json:"canScan"`
+
+	// CanSell With this barcode in this shop: the product can be sold, or else it says why, and canScan is true
 	CanSell bool `json:"canSell"`
 
 	// Factor How many of the base unit one of it is
 	Factor int32 `json:"factor"`
 
-	// IsConfirmed false: nobody has seen it on a pack of this unit, so canSell is false until somebody scans it on the page of the product
+	// IsConfirmed false: nobody has seen it on a pack of this unit, until somebody scans it on the page of the product
 	IsConfirmed bool `json:"isConfirmed"`
 
 	// PriceSatang For one of the unit in this shop now, for somebody who is no member. Null: not known, which is not 0
@@ -501,7 +504,10 @@ type ProductAdded struct {
 type ProductBarcode struct {
 	Barcode string `json:"barcode"`
 
-	// ConfirmedAt When somebody saw it on a pack of this unit. Null: nobody has, so nothing is sold with it
+	// CanScan The tills of this shop sell with it: somebody confirmed it, or one of them scanned it when somebody added the product there
+	CanScan bool `json:"canScan"`
+
+	// ConfirmedAt When somebody saw it on a pack of this unit. Null: nobody has
 	ConfirmedAt *time.Time `json:"confirmedAt"`
 
 	// ConfirmedBy The name of who did

@@ -2855,8 +2855,10 @@ export interface ProductVersion {
 export interface ProductBarcode {
   id: number;
   barcode: string;
+  /** The tills of this shop sell with it: somebody confirmed it, or one of them scanned it when somebody added the product there */
+  canScan: boolean;
   /**
-     * When somebody saw it on a pack of this unit. Null: nobody has, so nothing is sold with it
+     * When somebody saw it on a pack of this unit. Null: nobody has
      * @nullable
      */
   confirmedAt: string | null;
@@ -3082,9 +3084,11 @@ export interface BarcodeFound {
      * @nullable
      */
   priceSatang: number | null;
-  /** false: nobody has seen it on a pack of this unit, so canSell is false until somebody scans it on the page of the product */
+  /** false: nobody has seen it on a pack of this unit, until somebody scans it on the page of the product */
   isConfirmed: boolean;
-  /** With this barcode in this shop: the product can be sold, or else it says why, and the barcode is confirmed */
+  /** As canScan of ProductBarcode. false: canSell is false too */
+  canScan: boolean;
+  /** With this barcode in this shop: the product can be sold, or else it says why, and canScan is true */
   canSell: boolean;
 }
 

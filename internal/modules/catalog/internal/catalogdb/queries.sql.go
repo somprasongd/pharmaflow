@@ -297,7 +297,7 @@ func (q *Queries) AddedAfter(ctx context.Context, arg AddedAfterParams) ([]Added
 
 const askAgainForBarcodes = `-- name: AskAgainForBarcodes :exec
 update catalog.product_barcode b set confirmed_by = null, confirmed_at = null, updated_at = now(), updated_by = $1::bigint
-from catalog.product_unit u where u.id = b.product_unit_id and u.product_id = $2 and b.removed_at is null and b.confirmed_at is not null
+from catalog.product_unit u where u.id = b.product_unit_id and u.product_id = $2 and b.removed_at is null and (b.confirmed_at is not null or b.updated_by is null)
 `
 
 type AskAgainForBarcodesParams struct {
@@ -305,7 +305,7 @@ type AskAgainForBarcodesParams struct {
 	Product int64
 }
 
-// Every unit is counted in the base unit, so with another base unit none of them is what somebody confirmed.
+// Every unit is counted in the base unit, so with another base unit none of them is what somebody confirmed, or what a till scanned.
 func (q *Queries) AskAgainForBarcodes(ctx context.Context, arg AskAgainForBarcodesParams) error {
 	_, err := q.db.Exec(ctx, askAgainForBarcodes, arg.By, arg.Product)
 	return err
@@ -402,7 +402,7 @@ func (q *Queries) EndSentPicture(ctx context.Context, arg EndSentPictureParams) 
 }
 
 const findBarcode = `-- name: FindBarcode :one
-select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
+select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, (b.confirmed_at is not null or catalog.scanned_by_till(b.id, $1::bigint))::boolean as can_scan, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
   p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, p.picture_file_id, p.picture_to_check, p.version, base.name as base_unit, s.storage_place,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
 from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
@@ -420,6 +420,7 @@ type FindBarcodeRow struct {
 	ID             int64
 	Barcode        string
 	IsConfirmed    bool
+	CanScan        bool
 	UnitID         int64
 	Unit           string
 	Factor         int32
@@ -447,6 +448,7 @@ func (q *Queries) FindBarcode(ctx context.Context, arg FindBarcodeParams) (FindB
 		&i.ID,
 		&i.Barcode,
 		&i.IsConfirmed,
+		&i.CanScan,
 		&i.UnitID,
 		&i.Unit,
 		&i.Factor,
@@ -586,7 +588,7 @@ func (q *Queries) FindSentPicture(ctx context.Context, arg FindSentPictureParams
 }
 
 const findTillProduct = `-- name: FindTillProduct :one
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang from catalog.till_product t join catalog.product_unit u on u.product_id = t.product_id and u.is_base
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, p.named_like_drug from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
 where t.from_shop = $1::bigint and t.from_device = $2::bigint and t.till_id = $3
 `
 
@@ -597,11 +599,12 @@ type FindTillProductParams struct {
 }
 
 type FindTillProductRow struct {
-	ProductID   int64
-	UnitID      int64
-	Name        string
-	UnitName    string
-	PriceSatang int64
+	ProductID     int64
+	UnitID        int64
+	Name          string
+	UnitName      string
+	PriceSatang   int64
+	NamedLikeDrug bool
 }
 
 // The base unit is the one that came with it: another name does not make it another one.
@@ -614,6 +617,7 @@ func (q *Queries) FindTillProduct(ctx context.Context, arg FindTillProductParams
 		&i.Name,
 		&i.UnitName,
 		&i.PriceSatang,
+		&i.NamedLikeDrug,
 	)
 	return i, err
 }
@@ -729,9 +733,15 @@ func (q *Queries) LastPrices(ctx context.Context, arg LastPricesParams) ([]LastP
 }
 
 const listBarcodes = `-- name: ListBarcodes :many
-select b.id, b.product_unit_id, b.barcode, b.gtin, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed
-from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where u.product_id = $1 order by b.id
+select b.id, b.product_unit_id, b.barcode, b.gtin, b.confirmed_at, b.confirmed_by, (b.removed_at is not null)::boolean as is_removed,
+  (b.confirmed_at is not null or catalog.scanned_by_till(b.id, $1::bigint))::boolean as can_scan
+from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where u.product_id = $2 order by b.id
 `
+
+type ListBarcodesParams struct {
+	Shop    int64
+	Product int64
+}
 
 type ListBarcodesRow struct {
 	ID            int64
@@ -741,11 +751,12 @@ type ListBarcodesRow struct {
 	ConfirmedAt   pgtype.Timestamptz
 	ConfirmedBy   *int64
 	IsRemoved     bool
+	CanScan       bool
 }
 
 // Also those that were taken off, for who sends that again.
-func (q *Queries) ListBarcodes(ctx context.Context, product int64) ([]ListBarcodesRow, error) {
-	rows, err := q.db.Query(ctx, listBarcodes, product)
+func (q *Queries) ListBarcodes(ctx context.Context, arg ListBarcodesParams) ([]ListBarcodesRow, error) {
+	rows, err := q.db.Query(ctx, listBarcodes, arg.Shop, arg.Product)
 	if err != nil {
 		return nil, err
 	}
@@ -761,6 +772,7 @@ func (q *Queries) ListBarcodes(ctx context.Context, product int64) ([]ListBarcod
 			&i.ConfirmedAt,
 			&i.ConfirmedBy,
 			&i.IsRemoved,
+			&i.CanScan,
 		); err != nil {
 			return nil, err
 		}
@@ -773,9 +785,8 @@ func (q *Queries) ListBarcodes(ctx context.Context, product int64) ([]ListBarcod
 }
 
 const listBarcodesForDevice = `-- name: ListBarcodesForDevice :many
-select b.product_unit_id, b.barcode, (b.confirmed_at is not null or t.id is not null)::boolean as is_confirmed
-from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id
-  left join catalog.till_product t on t.barcode_id = b.id and t.from_shop = $1::bigint and t.unit_name = u.name and b.updated_by is null
+select b.product_unit_id, b.barcode, (b.confirmed_at is not null or catalog.scanned_by_till(b.id, $1::bigint))::boolean as is_confirmed
+from catalog.product_barcode b
 where b.removed_at is null order by b.product_unit_id, b.id
 `
 
@@ -785,7 +796,7 @@ type ListBarcodesForDeviceRow struct {
 	IsConfirmed   bool
 }
 
-// is_confirmed: or a till of this shop scanned it when somebody added the product there, and since then nobody changed it or the name of its unit.
+// is_confirmed: it can be sold with, as can_scan of ListBarcodes.
 func (q *Queries) ListBarcodesForDevice(ctx context.Context, shop int64) ([]ListBarcodesForDeviceRow, error) {
 	rows, err := q.db.Query(ctx, listBarcodesForDevice, shop)
 	if err != nil {
