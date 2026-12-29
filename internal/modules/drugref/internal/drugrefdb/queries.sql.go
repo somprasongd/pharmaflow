@@ -489,36 +489,18 @@ func (q *Queries) ListLabelSources(ctx context.Context, revisions []int64) ([]Li
 }
 
 const listLabels = `-- name: ListLabels :many
-with part as materialized (
-    select m.code, p.said from jsonb_array_elements($1::jsonb) p (said) left join drugref.ingredient i on i.code = p.said ->> 0 left join drugref.ingredient_main m on m.id = i.id),
-  drug as materialized (
-    select lower($2::text) || '|' || $3::text || '|' as place, array(select part.code from part order by 1) as codes,
-      array(select i.code from drugref.ingredient_main m join drugref.ingredient i on i.id = m.id where m.code in (select part.code from part)) as names,
-      drugref.main_formula(drugref.formula($2::text, $3::text, true, false, $1::jsonb)) as formula,
-      string_to_array(split_part(drugref.main_formula(drugref.formula($2::text, $3::text, true, false, (select jsonb_agg(part.said) from part where part.said ->> 1 is not null))), '|', 3), '+') as known),
-  target as materialized (
-    select t.revision_id, drugref.main_formula(t.formula) as formula from drugref.label_target t cross join drug
-    where starts_with(t.formula, drug.place) and regexp_split_to_array(t.formula, '[|:+]') && drug.names),
-  found as (
-    select t.revision_id, min(case when t.formula = drug.formula then 1
-        when strpos(t.formula, ':') = 0 or drug.formula is null and coalesce(drug.known <@ its.parts, true) then 2
-        when exists (select from unnest(drug.known) k join unnest(its.parts) x on split_part(x, ':', 1) = split_part(k, ':', 1) and ltrim(split_part(x, ':', 2), '.0123456789') = ltrim(split_part(k, ':', 2), '.0123456789')
-          where x <> k) then 4 else 3 end)::int as fit
-    from target t cross join drug cross join lateral (select string_to_array(split_part(t.formula, '|', 3), '+') as parts) its
-    where array(select split_part(x, ':', 1) from unnest(its.parts) x order by 1) = drug.codes group by t.revision_id)
-select f.fit, l.revision_id, c.code, v.version, l.name_th, l.audience, l.min_age_months, l.max_age_months, l.dose_source, l.has_unsourced, r.note_th, l.used_for_th, l.how_to_use_th, l.warnings_th, l.notice_th
-from found f join drugref.label l on l.revision_id = f.revision_id join drugref.content c on c.current_revision_id = l.revision_id and c.withdrawn_at is null
-  join drugref.content_revision r on r.id = l.revision_id join drugref.release v on v.id = r.release_id order by c.code collate "C"
+select l.revision_id, c.code, v.version, l.name_th, l.audience, l.min_age_months, l.max_age_months, l.dose_source, l.has_unsourced, r.note_th, l.used_for_th, l.how_to_use_th, l.warnings_th, l.notice_th
+from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id and c.withdrawn_at is null
+  join drugref.content_revision r on r.id = l.revision_id join drugref.release v on v.id = r.release_id
+where $1::boolean or c.code = any ($2::text[]) order by c.code collate "C"
 `
 
 type ListLabelsParams struct {
-	Parts []byte
-	Form  string
-	Route string
+	IsAll bool
+	Codes []string
 }
 
 type ListLabelsRow struct {
-	Fit          int32
 	RevisionID   int64
 	Code         string
 	Version      int32
@@ -535,11 +517,9 @@ type ListLabelsRow struct {
 	NoticeTh     *string
 }
 
-// The labels in use for the form, the route and all the ingredients of a drug, which are in parts as drugref.formula takes them. fit is about the strengths:
-// 1 the same, 2 the label says none or the drug not every one, 3 they cannot be compared, such as 125mg with 25mg/mL, and 4 another one. Only 1 and 2 may be
-// shown. Nothing is converted here: a unit that drugref.formula does not make the same is another unit.
+// All of those in use, or only those with one of these codes.
 func (q *Queries) ListLabels(ctx context.Context, arg ListLabelsParams) ([]ListLabelsRow, error) {
-	rows, err := q.db.Query(ctx, listLabels, arg.Parts, arg.Form, arg.Route)
+	rows, err := q.db.Query(ctx, listLabels, arg.IsAll, arg.Codes)
 	if err != nil {
 		return nil, err
 	}
@@ -548,7 +528,6 @@ func (q *Queries) ListLabels(ctx context.Context, arg ListLabelsParams) ([]ListL
 	for rows.Next() {
 		var i ListLabelsRow
 		if err := rows.Scan(
-			&i.Fit,
 			&i.RevisionID,
 			&i.Code,
 			&i.Version,
@@ -661,6 +640,56 @@ func (q *Queries) ListWarningsForDevice(ctx context.Context) ([]ListWarningsForD
 			&i.Areas,
 			&i.NamedInSource,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const matchLabels = `-- name: MatchLabels :many
+with asked as materialized (select a.said, array_agg(a.n) as ns from jsonb_array_elements($1::jsonb) with ordinality a (said, n) group by a.said),
+  drug as materialized (
+    select d.ns, lower(d.said ->> 0) || '|' || (d.said ->> 1) || '|' as place, array_agg(m.code order by m.code) as codes,
+      drugref.main_formula(drugref.formula(d.said ->> 0, d.said ->> 1, true, false, d.said -> 2)) as formula,
+      string_to_array(split_part(drugref.main_formula(drugref.formula(d.said ->> 0, d.said ->> 1, true, false, jsonb_agg(p.said) filter (where p.said ->> 1 is not null))), '|', 3), '+') as known
+    from asked d cross join lateral jsonb_array_elements(d.said -> 2) p (said)
+      left join drugref.ingredient i on i.code = p.said ->> 0 left join drugref.ingredient_main m on m.id = i.id group by d.ns, d.said),
+  its as materialized (
+    select c.code, f.formula, f.parts, split_part(f.formula, '|', 1) || '|' || split_part(f.formula, '|', 2) || '|' as place, array(select split_part(x, ':', 1) from unnest(f.parts) x order by 1) as codes
+    from drugref.label_target t join drugref.content c on c.current_revision_id = t.revision_id and c.withdrawn_at is null
+      cross join lateral (select m.formula, string_to_array(split_part(m.formula, '|', 3), '+') as parts from (select drugref.main_formula(t.formula) as formula offset 0) m) f
+    where split_part(t.formula, '|', 1) || '|' || split_part(t.formula, '|', 2) || '|' in (select drug.place from drug) and regexp_split_to_array(t.formula, '[|:+]')
+      && array(select i.code from drugref.ingredient_main m join drugref.ingredient i on i.id = m.id where m.code in (select unnest(drug.codes) from drug)))
+select unnest(drug.ns)::bigint as n, its.code, min(case when its.formula = drug.formula then 1
+    when strpos(its.formula, ':') = 0 or drug.formula is null and coalesce(drug.known <@ its.parts, true) then 2
+    when exists (select from unnest(drug.known) k join unnest(its.parts) x on split_part(x, ':', 1) = split_part(k, ':', 1) and ltrim(split_part(x, ':', 2), '.0123456789') = ltrim(split_part(k, ':', 2), '.0123456789')
+      where x <> k) then 4 else 3 end)::int as fit
+from drug join its on its.place = drug.place and its.codes = drug.codes group by drug.ns, its.code order by n, fit, its.code collate "C"
+`
+
+type MatchLabelsRow struct {
+	N    int64
+	Code string
+	Fit  int32
+}
+
+// The labels in use for the form, the route and all the ingredients of each drug: [[form, route, parts]], with the parts as drugref.formula takes them. n: which drug, from 1 on.
+// fit is about the strengths: 1 the same, 2 the label says none or the drug not every one, 3 they cannot be compared, such as 125mg with 25mg/mL, and 4 another one. Only 1 and 2
+// may be shown. Nothing is converted here: a unit that drugref.formula does not make the same is another unit.
+func (q *Queries) MatchLabels(ctx context.Context, drugs []byte) ([]MatchLabelsRow, error) {
+	rows, err := q.db.Query(ctx, matchLabels, drugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MatchLabelsRow
+	for rows.Next() {
+		var i MatchLabelsRow
+		if err := rows.Scan(&i.N, &i.Code, &i.Fit); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

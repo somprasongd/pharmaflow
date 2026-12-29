@@ -6,6 +6,7 @@ package labelapi
 import (
 	"context"
 	"fmt"
+	"net/url"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/oapi-codegen/runtime"
@@ -191,6 +192,24 @@ type LabelLine struct {
 // LabelLineField defines model for LabelLine.Field.
 type LabelLineField string
 
+// LabelSet defines model for LabelSet.
+type LabelSet struct {
+	DeviceId int64 `json:"deviceId"`
+
+	// Products What ProductLabels says of each that this shop sells and has not suspended, with the code of a label in place of the label. Of one that is not here nothing is known. Null: the device has this version
+	Products *[]LabelsOfProduct `json:"products"`
+
+	// ProductsVersion The same for products
+	ProductsVersion string `json:"productsVersion"`
+	ShopId          int64  `json:"shopId"`
+
+	// Texts Every label of the central data that is in use, the same in every shop. Null: the device has this version
+	Texts *[]DrugLabel `json:"texts"`
+
+	// TextsVersion Another one whenever anything in texts is another, and never otherwise
+	TextsVersion string `json:"textsVersion"`
+}
+
 // LabelSource defines model for LabelSource.
 type LabelSource struct {
 	Kind string `json:"kind"`
@@ -199,6 +218,14 @@ type LabelSource struct {
 	Section *string `json:"section"`
 	Title   string  `json:"title"`
 	Url     string  `json:"url"`
+}
+
+// LabelsOfProduct defines model for LabelsOfProduct.
+type LabelsOfProduct struct {
+	Id          int64    `json:"id"`
+	Labels      []string `json:"labels"`
+	NoneBecause *NoLabel `json:"noneBecause"`
+	ToChoose    []string `json:"toChoose"`
 }
 
 // NoLabel no_ingredient: the shop said that there is none in it, and not what kind of product it is. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known, or the route is other. The others are about the labels for the same form, route and ingredients. no_label: there is none in any strength. other_strength: each is for another strength. strength_unknown: not every strength of the product is known. strength_not_compared: a label says no strength, or the units cannot be compared, such as 125 mg without in how many mL. With strength_unknown or strength_not_compared a label that is not here at all may still be for this product, and nobody can tell
@@ -237,11 +264,23 @@ type ProductLabels struct {
 // Id defines model for Id.
 type Id = int64
 
+// GetLabelSetParams defines parameters for GetLabelSet.
+type GetLabelSetParams struct {
+	// HaveTexts The version of texts that the device keeps. With the same one they are not in the answer, and with any other text they are
+	HaveTexts *string `form:"haveTexts,omitempty" json:"haveTexts,omitempty"`
+
+	// HaveProducts The same for products
+	HaveProducts *string `form:"haveProducts,omitempty" json:"haveProducts,omitempty"`
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListProductLabels The labels of the central data for what is in a product as it is now
 	// (GET /api/products/{id}/labels)
 	ListProductLabels(c fiber.Ctx, id Id) error
+	// GetLabelSet The labels that this device may need without the server, for whoever may ask for the set to sell with
+	// (GET /api/sale-set/labels)
+	GetLabelSet(c fiber.Ctx, params GetLabelSetParams) error
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -282,6 +321,50 @@ func (siw *ServerInterfaceWrapper) ListProductLabels(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// GetLabelSet operation middleware
+func (siw *ServerInterfaceWrapper) GetLabelSet(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetLabelSetParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "haveTexts" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "haveTexts", query, &params.HaveTexts, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter haveTexts: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "haveProducts" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "haveProducts", query, &params.HaveProducts, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter haveProducts: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetLabelSet(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // FiberServerOptions provides options for the Fiber server.
 type FiberServerOptions struct {
 	BaseURL            string
@@ -304,6 +387,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	for _, m := range options.Middlewares {
 		router.Use(fiber.Handler(m))
 	}
+
+	router.Get(options.BaseURL+"/api/sale-set/labels", wrapper.GetLabelSet)
 
 	router.Get(options.BaseURL+"/api/products/:id/labels", wrapper.ListProductLabels)
 
@@ -340,11 +425,43 @@ func (response ListProductLabelsdefaultJSONResponse) VisitListProductLabelsRespo
 	return ctx.JSON(&response.Body)
 }
 
+type GetLabelSetRequestObject struct {
+	Params GetLabelSetParams
+}
+
+type GetLabelSetResponseObject interface {
+	VisitGetLabelSetResponse(ctx fiber.Ctx) error
+}
+
+type GetLabelSet200JSONResponse LabelSet
+
+func (response GetLabelSet200JSONResponse) VisitGetLabelSetResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetLabelSetdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetLabelSetdefaultJSONResponse) VisitGetLabelSetResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListProductLabels The labels of the central data for what is in a product as it is now
 	// (GET /api/products/{id}/labels)
 	ListProductLabels(ctx context.Context, request ListProductLabelsRequestObject) (ListProductLabelsResponseObject, error)
+	// GetLabelSet The labels that this device may need without the server, for whoever may ask for the set to sell with
+	// (GET /api/sale-set/labels)
+	GetLabelSet(ctx context.Context, request GetLabelSetRequestObject) (GetLabelSetResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -387,6 +504,33 @@ func (sh *strictHandler) ListProductLabels(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(ListProductLabelsResponseObject); ok {
 		if err := validResponse.VisitListProductLabelsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetLabelSet operation middleware
+func (sh *strictHandler) GetLabelSet(ctx fiber.Ctx, params GetLabelSetParams) error {
+	var request GetLabelSetRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetLabelSet(ctx.Context(), request.(GetLabelSetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLabelSet")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetLabelSetResponseObject); ok {
+		if err := validResponse.VisitGetLabelSetResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -23,6 +23,7 @@ var onDevice = map[string]string{
 	"POST /api/shift-events":         "money that went in or out without a server has to reach it, also when nobody stands there. The answer has no amount and no name (PAY-03/S12)",
 	"GET /api/sale-set":              "a device has to have what it sells with before somebody unlocks it. No cost, and nothing about staff or customers. It has the name of the legal entity, and its tax number when it is registered for VAT, which for a person is that of the ID card: a tax invoice has to show them, also without the server (OFF-01/S45, S48, S74). It has the whole PromptPay number of each way to pay that is in use, which may be that of an ID card too: the till makes the QR without the server, and whoever scans that reads the number (PAY-02/S8)",
 	"GET /api/sale-set/drugs":        "the same device checks drugs without the server too. What is in the products that the shop sells, and central data that is the same in every shop. Nothing about staff or customers (OFF-01/S85)",
+	"GET /api/sale-set/labels":       "the same device prints labels without the server too. Central data that is the same in every shop, and which of it is for what the shop sells. No cost, no price, and nothing about staff or customers (OFF-01/S360, S364)",
 	"POST /api/sale-set/changes":     "the same, but only what is not as the device has it. It writes nothing (OFF-01/S75)",
 }
 

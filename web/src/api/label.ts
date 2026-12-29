@@ -20,6 +20,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  GetLabelSetParams,
+  LabelSet,
   ProblemResponse,
   ProductLabels
 } from './api.gen.schemas';
@@ -50,6 +52,153 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type getLabelSetResponse200 = {
+  data: LabelSet
+  status: 200
+}
+
+export type getLabelSetResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getLabelSetResponseSuccess = (getLabelSetResponse200) & {
+  headers: Headers;
+};
+export type getLabelSetResponseError = (getLabelSetResponseDefault) & {
+  headers: Headers;
+};
+
+export type getLabelSetResponse = (getLabelSetResponseSuccess | getLabelSetResponseError)
+
+export const getGetLabelSetUrl = (params?: GetLabelSetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/sale-set/labels?${stringifiedParams}` : `/api/sale-set/labels`
+}
+
+/**
+ * The two versions in one answer belong together: every code that a product has is in the texts of that version. So a device keeps both parts at once, and never one with another version of the other. The generic name and the strength are in the set to sell with. 401 device_revoked: the device has to forget what it kept. 429 labels_busy: it is asking already.
+ * @summary The labels that this device may need without the server, for whoever may ask for the set to sell with
+ */
+export const getLabelSet = async (params?: GetLabelSetParams, options?: RequestInit): Promise<getLabelSetResponse> => {
+
+  const res = await fetch(getGetLabelSetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getLabelSetResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getLabelSetResponse
+}
+
+
+
+
+
+export const getGetLabelSetQueryKey = (params?: GetLabelSetParams,) => {
+    const queryKey = [
+    `/api/sale-set/labels`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getLabelSet>>, ProblemResponse>;
+    }
+
+
+export const getGetLabelSetQueryOptions = <TData = Awaited<ReturnType<typeof getLabelSet>>, TError = ProblemResponse>(params?: GetLabelSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLabelSet>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLabelSetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLabelSet>>> = ({ signal }) => getLabelSet(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLabelSet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLabelSet>>, TError> }
+}
+
+export type GetLabelSetQueryResult = NonNullable<Awaited<ReturnType<typeof getLabelSet>>>
+export type GetLabelSetQueryError = ProblemResponse
+
+
+/**
+ * The two versions in one answer belong together: every code that a product has is in the texts of that version. So a device keeps both parts at once, and never one with another version of the other. The generic name and the strength are in the set to sell with. 401 device_revoked: the device has to forget what it kept. 429 labels_busy: it is asking already.
+ * @summary The labels that this device may need without the server, for whoever may ask for the set to sell with
+ */
+export function useGetLabelSet<TData = Awaited<ReturnType<typeof getLabelSet>>, TError = ProblemResponse>(
+ params: undefined |  GetLabelSetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLabelSet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLabelSet>>,
+          TError,
+          Awaited<ReturnType<typeof getLabelSet>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLabelSet>>, TError> }
+/**
+ * The two versions in one answer belong together: every code that a product has is in the texts of that version. So a device keeps both parts at once, and never one with another version of the other. The generic name and the strength are in the set to sell with. 401 device_revoked: the device has to forget what it kept. 429 labels_busy: it is asking already.
+ * @summary The labels that this device may need without the server, for whoever may ask for the set to sell with
+ */
+export function useGetLabelSet<TData = Awaited<ReturnType<typeof getLabelSet>>, TError = ProblemResponse>(
+ params?: GetLabelSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLabelSet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLabelSet>>,
+          TError,
+          Awaited<ReturnType<typeof getLabelSet>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLabelSet>>, TError> }
+/**
+ * The two versions in one answer belong together: every code that a product has is in the texts of that version. So a device keeps both parts at once, and never one with another version of the other. The generic name and the strength are in the set to sell with. 401 device_revoked: the device has to forget what it kept. 429 labels_busy: it is asking already.
+ * @summary The labels that this device may need without the server, for whoever may ask for the set to sell with
+ */
+export function useGetLabelSet<TData = Awaited<ReturnType<typeof getLabelSet>>, TError = ProblemResponse>(
+ params?: GetLabelSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLabelSet>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLabelSet>>, TError> }
+/**
+ * The two versions in one answer belong together: every code that a product has is in the texts of that version. So a device keeps both parts at once, and never one with another version of the other. The generic name and the strength are in the set to sell with. 401 device_revoked: the device has to forget what it kept. 429 labels_busy: it is asking already.
+ * @summary The labels that this device may need without the server, for whoever may ask for the set to sell with
+ */
+export function useGetLabelSet<TData = Awaited<ReturnType<typeof getLabelSet>>, TError = ProblemResponse>(
+ params?: GetLabelSetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLabelSet>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLabelSet>>, TError> } {
+
+  const queryOptions = getGetLabelSetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLabelSet>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export type listProductLabelsResponse200 = {
   data: ProductLabels

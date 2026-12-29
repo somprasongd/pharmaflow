@@ -4555,6 +4555,32 @@ export interface ProductLabels {
   noneBecause: NoLabel | null;
 }
 
+export interface LabelsOfProduct {
+  id: number;
+  labels: string[];
+  toChoose: string[];
+  noneBecause: NoLabel | null;
+}
+
+export interface LabelSet {
+  shopId: number;
+  deviceId: number;
+  /** Another one whenever anything in texts is another, and never otherwise */
+  textsVersion: string;
+  /**
+     * Every label of the central data that is in use, the same in every shop. Null: the device has this version
+     * @nullable
+     */
+  texts: DrugLabel[] | null;
+  /** The same for products */
+  productsVersion: string;
+  /**
+     * What ProductLabels says of each that this shop sells and has not suspended, with the code of a label in place of the label. Of one that is not here nothing is known. Null: the device has this version
+     * @nullable
+     */
+  products: LabelsOfProduct[] | null;
+}
+
 /**
  * The request failed
  */
@@ -4858,5 +4884,12 @@ export type AcknowledgeShiftBody = {
 export type GetDrugSetParams = {
   /** The version that the device keeps. With the same one there is no data in the answer, and with any other text there is */
   have?: string;
+};
+
+export type GetLabelSetParams = {
+  /** The version of texts that the device keeps. With the same one they are not in the answer, and with any other text they are */
+  haveTexts?: string;
+  /** The same for products */
+  haveProducts?: string;
 };
 

@@ -8,6 +8,7 @@ package label
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
@@ -19,10 +20,12 @@ type Service struct {
 	db    *db.DB
 	goods *catalog.Service
 	drugs *drugref.Service
+
+	asking sync.Map // the devices for which a set of labels is being made
 }
 
 func New(d *db.DB, goods *catalog.Service, drugs *drugref.Service) *Service {
-	return &Service{d, goods, drugs}
+	return &Service{db: d, goods: goods, drugs: drugs}
 }
 
 func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all labelapi.ProductLabels, err error) {
