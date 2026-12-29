@@ -16,24 +16,26 @@ import { Page } from '@/ui/page'
 import { satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
+import { Acknowledge } from './acknowledge'
 import { ShiftDetails } from './shift-details'
 import { atClose, count, differenceOf, deviceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, removedWords, searchOf, stateOf, type Filters } from './shift-words'
 
 /**
  * search: the filters and the open shift as they stand in the address. inPlace: going back does not find what is shown now. seesExpected: only so that
- * nothing stays from before a right changed, as what to show is what the server sent. mayManage: only these may ask for the list of devices.
+ * nothing stays from before a right changed, as what to show is what the server sent. mayManage: only these may ask for the list of devices. mayAcknowledge: who manages the cash.
  */
-type ShiftsPageProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; seesExpected: boolean; mayManage: boolean }
+type ShiftsPageProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; seesExpected: boolean; mayManage: boolean; mayAcknowledge: boolean }
 type Names = Record<string, string>
 
 /** The shifts of every device of this shop, the newest first (test/scenarios/PAY-03.md, from S100 on). */
-export function ShiftsPage({ title, search, onSearch, seesExpected, mayManage }: ShiftsPageProps) {
+export function ShiftsPage({ title, search, onSearch, seesExpected, mayManage, mayAcknowledge }: ShiftsPageProps) {
   /** A day that somebody is still typing. */
   const [days, setDays] = useState<Partial<Pick<Filters, 'from' | 'to'>>>({})
   const [wrong, setWrong] = useState<Record<string, string>>({})
   /** The devices of what was loaded so far: who may not manage the shop gets no list of them. */
   const [seen, setSeen] = useState<Names>({})
   const page = useRef<HTMLDivElement>(null)
+  const keepFocus = useFocusKept(page)
   const opener = useRef<Element>(null)
   /** The shift that was opened from the list, which is what the browser goes back to. */
   const opened = useRef<string>(undefined)
@@ -67,28 +69,29 @@ export function ShiftsPage({ title, search, onSearch, seesExpected, mayManage }:
   if (asked.deviceId) names[asked.deviceId] ??= `${UNKNOWN}ชื่อ (เลข ${asked.deviceId})`
   return (
     <Page title={title}>
-      <div ref={page} {...guard} className="flex flex-col gap-4">
-        <p className="text-md text-muted-foreground">หน้านี้ดูอย่างเดียว เปิด นับ และปิดรอบทำที่เครื่องขาย กดคำของรอบขายบนแถบสถานะในหน้าขาย</p>
+      <div ref={page} tabIndex={-1} {...guard} className="flex flex-col gap-4 rounded-lg">
+        <p className="text-md text-muted-foreground">เปิด นับ และปิดรอบทำที่เครื่องขาย ไม่ใช่หน้านี้ กดคำของรอบขายบนแถบสถานะในหน้าขาย</p>
         <div className="grid grid-cols-2 items-start gap-3 lg:grid-cols-[repeat(3,minmax(0,16rem))]">
           {day('from', 'ตั้งแต่วันที่')}
           {day('to', 'ถึงวันที่')}
           <SelectField label="เครื่อง" hint={!mayManage ? 'มีเฉพาะเครื่องในรายการที่โหลดแล้ว' : devices.error ? 'โหลดรายชื่อไม่ได้ มีเฉพาะเครื่องในรายการที่โหลดแล้ว' : undefined} options={[['', 'ทุกเครื่อง'], ...Object.entries(names)]} value={asked.deviceId} onChange={(deviceId) => filter({ deviceId })} />
         </div>
-        {devices.error && <div><Button variant="outline" busy={devices.isFetching} onClick={() => void devices.refetch()}>โหลดรายชื่อเครื่องใหม่</Button></div>}
+        {mayManage && devices.error && <div><Button variant="outline" busy={devices.isFetching} onClick={() => { keepFocus(); void devices.refetch() }}>โหลดรายชื่อเครื่องใหม่</Button></div>}
         <CheckboxField label="เฉพาะที่ยังไม่ปิด" checked={!!asked.closed} onChange={(on) => filter({ closed: on ? 'false' : '' })} />
-        <ShiftList asked={asked} rights={rights} onSeen={setSeen} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
+        <ShiftList asked={asked} rights={rights} mayAcknowledge={mayAcknowledge} onSeen={setSeen} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
       </div>
-      {shift && <ShiftDetails key={shift} id={Number(shift)} rights={rights} onNoRight={onNoRight} onClose={close}
+      {shift && <ShiftDetails key={shift} id={Number(shift)} rights={rights} mayAcknowledge={mayAcknowledge} onNoRight={onNoRight} onClose={close}
         focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : page.current?.querySelector('input') ?? null)} />}
     </Page>
   )
 }
 
-type ShiftListProps = { asked: Omit<Filters, 'shift'>; rights: string; onSeen: (add: (before: Names) => Names) => void; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: string) => void }
+type ShiftListProps = { asked: Omit<Filters, 'shift'>; rights: string; mayAcknowledge: boolean; onSeen: (add: (before: Names) => Names) => void; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: string) => void }
 
-function ShiftList({ asked: typed, rights, onSeen, onWrong, onNoRight, onOpen }: ShiftListProps) {
+function ShiftList({ asked: typed, rights, mayAcknowledge, onSeen, onWrong, onNoRight, onOpen }: ShiftListProps) {
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
+  const [came, setCame] = useState<string>()
   const asked = Object.fromEntries(Object.entries(typed).filter(([, value]) => value))
   // What was asked and the rights are in the key, and nothing is kept: no answer stands under another question, or before who may not see it.
   const { data, error, isFetching, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
@@ -118,7 +121,8 @@ function ShiftList({ asked: typed, rights, onSeen, onWrong, onNoRight, onOpen }:
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {!rows && !error ? 'กำลังโหลด…' : first && rows && `รอบที่เริ่ม ${formatDate(first.from)} ถึง ${formatDate(first.to)} · โหลดแล้ว ${count(rows.length)} รอบ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}${typed.closed && !typed.from && rows.length ? ' · รอบเก่ากว่าช่วงนี้ให้เลือกวัน' : ''}`}
       </p>
-      {first && <Elsewhere kept={first.kept} outside={rows?.length && !isSeen ? undefined : first.outside} />}
+      <p role="status" className="font-semibold empty:absolute">{came}</p>
+      {first && <Elsewhere kept={first.kept} acknowledge={mayAcknowledge ? { onCame: setCame, onPress: keepFocus } : undefined} outside={rows?.length && !isSeen ? undefined : first.outside} />}
       {rows?.length === 0 && !error && (
         <Empty>
           <p className="font-semibold">{typed.closed ? 'ไม่มีรอบที่ยังไม่ปิด' : 'ไม่มีรอบขาย'}{typed.deviceId && 'ของเครื่องที่เลือก'}ในช่วงวันที่ที่กำลังดู</p>
@@ -132,14 +136,21 @@ function ShiftList({ asked: typed, rights, onSeen, onWrong, onNoRight, onOpen }:
   )
 }
 
+type Acknowledged = Omit<Parameters<typeof Acknowledge>[0], 'id' | 'of'>
+
 /** What came and is in no shift. */
-function Elsewhere({ kept, outside }: { kept: ShiftPage['kept']; outside: ShiftPage['outside'] }) {
+function Elsewhere({ kept, acknowledge, outside }: { kept: ShiftPage['kept']; /** Undefined: this person may not. */ acknowledge?: Acknowledged; outside: ShiftPage['outside'] }) {
   return (
     <>
       {kept.length > 0 && (
         <Notice kind="warn" title="มีรายการที่เครื่องส่งมาแล้วแต่ไม่อยู่ในรอบใด ต้องให้คนดู">
-          <ul className="list-disc pl-5 wrap-anywhere">{kept.map(({ why, count: n, lastAt, ...device }) => <li key={`${device.deviceId} ${why}`}>{deviceOf(device)}: {keptWords(why)} {count(n)} รายการ ล่าสุดมาถึง {formatDateTime(lastAt)}</li>)}</ul>
-          <p>นับจากทุกวัน ไม่ใช่เฉพาะช่วงที่กำลังดู · ดูที่เครื่องนั้นและแจ้งคนที่ดูแลระบบ หน้านี้ยังกดปิดรายการเหล่านี้ไม่ได้</p>
+          <ul className="flex list-disc flex-col gap-3 pl-5 wrap-anywhere">{kept.map(({ why, count: n, lastAt, lastId, ...device }) => (
+            <li key={`${device.deviceId} ${why}`}>
+              {deviceOf(device)}: {keptWords(why)} {count(n)} รายการ ล่าสุดมาถึง {formatDateTime(lastAt)}
+              {acknowledge && <Acknowledge id={lastId} of={`${deviceOf(device)}: ${keptWords(why)}`} {...acknowledge} />}
+            </li>
+          ))}</ul>
+          <p className="mt-3">นับจากทุกวัน ไม่ใช่เฉพาะช่วงที่กำลังดู · ดูที่เครื่องนั้นและแจ้งคนที่ดูแลระบบ {acknowledge ? 'แล้วกดรับทราบ รายการที่มาหลังจากนี้ยังขึ้น' : 'แล้วให้คนที่จัดการเงินเข้า–ออกได้กดรับทราบ'}</p>
         </Notice>
       )}
       {!!outside?.billCount && (
@@ -165,6 +176,7 @@ const shown = [
   column.display({ id: 'state', header: 'สถานะ', cell: ({ row: { original } }) => (
     <span className={`${lines} md:min-w-36`}>
       {original.isClosed ? <><span>ปิดแล้ว {formatDateTime(original.closedAt)}</span><span>{personOf(original.closedById, original.closedByName)}</span></> : <span>{stateOf(original)}</span>}
+      {original.acknowledged && <span className={small}>รับทราบแล้ว</span>}
       {original.cash?.floatSatang === null && <StatusBadge kind="unknown">ยังไม่รู้เงินเริ่มต้น</StatusBadge>}
       {!!original.cash?.unsure.length && <StatusBadge kind="unknown">ยอดยังไม่แน่</StatusBadge>}
       {looksOf(original).length > 0 && <StatusBadge kind="warn">มีเรื่องให้ดู</StatusBadge>}

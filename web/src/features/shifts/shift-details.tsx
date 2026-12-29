@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ShiftDetails as Details, ShiftEvent } from '@/api/api.gen.schemas'
 import { getGetShiftQueryKey, getShift } from '@/api/sale'
 import { inTime, loaded, problemOf } from '@/ui/answers'
@@ -12,17 +12,22 @@ import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
 import { satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
-import { atClose, changedSince, count, countHelps, deviceOf, differenceOf, floatWords, kindOf, looksOf, lookWords, notesOf, openerOf, openNote, personOf, removedWords, stateOf, unsureWords, whenClosed } from './shift-words'
+import { useFocusKept } from '@/ui/use-focus-kept'
+import { Acknowledge } from './acknowledge'
+import { ackWords, atClose, changedSince, count, countHelps, deviceOf, differenceOf, floatWords, kindOf, looksOf, lookWords, notesOf, openerOf, openNote, personOf, removedWords, stateOf, unsureWords, whenClosed } from './shift-words'
 
-type ShiftDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null }
+type ShiftDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; mayAcknowledge: boolean; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null }
 
 /** All that happened in one shift, to look at. */
-export function ShiftDetails({ id, rights, onNoRight, onClose, focusAfter }: ShiftDetailsProps) {
+export function ShiftDetails({ id, rights, mayAcknowledge, onNoRight, onClose, focusAfter }: ShiftDetailsProps) {
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetShiftQueryKey(id), rights], queryFn: ({ signal }) => loaded(getShift(id, { signal: AbortSignal.any([signal, inTime()]) })),
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
   })
   const { code } = problemOf(error)
+  const [came, setCame] = useState<string>()
+  const place = useRef<HTMLDivElement>(null)
+  const keepFocus = useFocusKept(place)
   useEffect(() => { if (code === 'forbidden') onNoRight() }, [code, onNoRight])
   return (
     <Dialog open onOpenChange={onClose}>
@@ -31,11 +36,15 @@ export function ShiftDetails({ id, rights, onNoRight, onClose, focusAfter }: Shi
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{data ? `รอบขายของ ${deviceOf(data.shift)}` : 'รอบขาย'}</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
-        <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดรอบขาย">
+        <div ref={place} className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดรอบขาย">
           {!data && !error && <p role="status">กำลังโหลด…</p>}
           {code === 'not_found' ? <Notice kind="warn" title="ไม่พบรอบขายนี้">ไม่มีรอบนี้ในสาขานี้</Notice>
             : error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>โหลดรอบขายนี้ไม่ได้</Notice>}
           {data && !error && <Whole {...data} />}
+          {data?.shift.isPassed && !data.shift.acknowledged && !error && (mayAcknowledge
+            ? <Part title="ดูแล้ว ไม่ต้องอยู่ในงานค้าง"><Acknowledge id={id} of={`รอบขายของ ${deviceOf(data.shift)}`} onCame={setCame} onPress={keepFocus} /></Part>
+            : <p className="text-md text-muted-foreground">รอให้คนที่จัดการเงินเข้า–ออกได้ดูแล้วกดรับทราบ</p>)}
+          <p role="status" className="font-semibold empty:absolute">{came}</p>
         </div>
         <DialogFooter><Button variant="outline" onClick={onClose}>ปิด</Button></DialogFooter>
       </DialogContent>
@@ -55,6 +64,7 @@ function Whole({ shift, events }: Details) {
         ['เปิดเมื่อ', formatDateTime(shift.openedAt)], ['คนเปิด', `${openerOf(shift)}${note ? ` · ${note}` : ''}`],
         ['ปิดเมื่อ', whenClosed(shift, formatDateTime(shift.closedAt))], ['คนปิด', whenClosed(shift, personOf(shift.closedById, shift.closedByName))],
         ['เงินที่นับตอนปิด', atClose(shift, shift.countedSatang)], ['เงินที่นำออกตอนปิด', removedWords(shift)],
+        ...(shift.acknowledged ? [['รับทราบ', ackWords(shift.acknowledged)] as [string, string]] : []),
       ]} />
       {cash && (
         <Part title="ยอดที่คิดได้ตอนนี้">
