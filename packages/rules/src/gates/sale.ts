@@ -106,6 +106,13 @@ export type LimitedGroup = 'dextromethorphan' | 'antihistamine'
 /** What is over the limit of gate 26, of all lines together: tablets and capsules, or bottles and the millilitres in them. */
 export interface OverLimit { of: LimitedGroup; count: number; most: number; liquid: { ml: number; mostMl: number } | null }
 
+/** Two ingredients that a rule of the data speaks of. inBill is in a product of the bill, and other is where from says: in another product, or only what
+ *  the person takes. Then its name is part of an answer, and so may be the texts. They come from the data as they are. */
+export interface FoundInteraction {
+  code: string; severity: string; effect: string; management: string; applies: string | null
+  inBill: { id: number; name: string }; other: { id: number; name: string }; from: readonly ('bill' | 'medicine')[]
+}
+
 type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: ReleasedBy | null
   /** What a finding about a drug is about, by the data of drugs. With an allergy or a medicine it is part of an answer. */
   ingredient?: { id: number; name: string }
@@ -114,6 +121,9 @@ type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: R
   /** What somebody said and nobody could match, in their words. null: a code that this device does not know, or what cannot be read. */
   said?: readonly (string | null)[]
   limit?: OverLimit
+  interaction?: FoundInteraction
+  /** What documents say of a drug in the bill, and no rule has yet. */
+  notCovered?: readonly string[]
 }
 
 export interface Finding extends Told {

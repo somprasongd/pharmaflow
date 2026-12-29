@@ -5,6 +5,7 @@ import { priceBill, type PricedBill } from '../price/bill-discount'
 import { isText } from '../history/answers'
 import { isObject, isWhole } from '../price/line-price'
 import { askedGate } from './asked'
+import { interactionGates } from './interactions'
 import { kindGate, notForSale } from './kind'
 import { drugGates } from './drugs'
 import { lawGates } from './law'
@@ -32,7 +33,7 @@ export interface CheckedSale {
 /** Somebody approved these gates of the bill that had this seal. Each of them holds or is lost by itself (whyLost). */
 export interface Approval {
   seal: Seal; staffId: number; gates: readonly number[]
-  /** Why, in the words of that person. Gate 6 needs it. It may tell what somebody answered, so it is kept and sent as an answer is (ADR 0039). */
+  /** Why, in the words of that person. Gates 6 and 7 need it. It may tell what somebody answered, so it is kept and sent as an answer is (ADR 0039). */
   reason?: string
 }
 
@@ -45,7 +46,7 @@ export function checkSale(bill: SaleBill, facts: SaleFacts): CheckedSale {
   const told = toldOf(toPrice, priced)
   const toTake = lines.map(({ productId, quantity, baseUnits, picked }) => ({ productId, quantity: isWhole(quantity, 1) && isWhole(baseUnits, 1) ? quantity * baseUnits : NaN, picked }))
   const taken = takeLots({ today, lots, lines: toTake })
-  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...drugGates(bill, facts), ...lawGates(bill, facts), ...limitGate(bill, facts), ...askedGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told, facts), ...notBuiltGates(bill, facts)]
+  const findings = [...notForSale(bill), ...shiftGate(facts), ...kindGate(bill), ...pharmacistGates(bill, facts), ...drugGates(bill, facts), ...interactionGates(bill, facts), ...lawGates(bill, facts), ...limitGate(bill, facts), ...askedGate(bill, facts), ...namesGate(bill), ...stockGates(bill, facts, toTake), ...costGate(bill, facts, told), ...discountGate(priced, told, facts), ...notBuiltGates(bill, facts)]
     .toSorted((a, b) => (a.gate ?? 0) - (b.gate ?? 0))
   const outcome = (['blocked', 'unknown', 'warning'] as const).find((o) => findings.some((f) => f.outcome === o)) ?? 'nothing_found'
   return { outcome, findings, priced, taken, seal: sealOf(bill, facts, priced, taken, findings) }
@@ -70,7 +71,7 @@ export const whatStops = (...of: Parameters<typeof leftOf>) => leftOf(...of).sto
 /** The other gates are not approved: something in the bill or around it has to change. */
 function mayRelease({ staffId, reason }: Approval, { gate, outcome, by }: Finding, facts: SaleFacts) {
   if (gate === 15) return by !== 'nobody' && mayDo(staffId, facts.staff, 'mayExceedDiscount')
-  return outcome === 'blocked' && (gate === 4 || (gate === 6 && isText(reason))) && isPharmacistHere(staffId, facts)
+  return outcome === 'blocked' && (gate === 4 || ((gate === 6 || gate === 7) && isText(reason))) && isPharmacistHere(staffId, facts)
 }
 
 /** Gate 1. It stops nothing: a shift that is not open begins with the payment, with an amount in the drawer that nobody knows. */

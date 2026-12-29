@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import { nothingAsked, topics, type Named } from '@pharmaflow/rules'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { contentOf } from '@/local/bill'
 import { addProduct, newCart, removeLine, sellAs, setAnswer, setBillDiscount, setNames, setPrice, type Around, type Cart } from '@/local/cart'
 import { approversOf } from '@/local/approve'
 import { acceptChanges, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
+import type { ShopInSet } from '@/local/sale-data'
 import { byLaw, cartOf, limitedGoods, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
 import { itemsOf } from './gate-items'
@@ -64,6 +66,7 @@ test('POS-02/S53 every reason in the rules has words here, and no others do', ()
   // Everything else in quotes there. A new one is a reason that needs words, unless it is put here.
   const others = `-0 at blocked boolean ceiling cost dangerous discount drug drugBillDiscount drugBulkPrice drugItemDiscount general herbal in_charge line lots mayDispense mayExceedDiscount nobody nothing_found
     number outcome owner_or_pharmacist pharmacist prices seller share special staff string substitute supplement food today undefined unitRetiredAt unknown warning Tramadol Warfarin
+    stop avoid caution separate inform bill medicine medicines unmatched
     Brompheniramine Chlorpheniramine Cyproheptadine Dextromethorphan Dimenhydrinate Diphenhydramine Doxylamine Hydroxyzine Promethazine Triprolidine dextromethorphan antihistamine`.split(/\s+/)
   const quoted = Object.values(files).flatMap((file) => [...file.replace(/^(import|export \{).*$/gm, '').matchAll(/(['"`])([\w-]+)\1/g)].map(([, , word]) => word!))
   expect(Object.keys(files).length).toBeGreaterThan(7)
@@ -422,6 +425,32 @@ test('POS-02/S77 POS-02/S79 what an allergy and the same drug twice say, without
   expect(under('รอคนอนุญาต')).toMatch(/มีตัวยาที่คนใช้ยาบอกว่าแพ้Demo Drug A \(สมมติ\) 1 ชิ้นข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ.*พร้อมเหตุผล.*ต้องเป็นเภสัชกร/)
   expect(under('เตือน')).toMatch(/สินค้าคนละตัวในบิลมีตัวยาเดียวกันDemo Drug A.*สินค้าสมมติ 5 1 ชิ้นตัวยา: Demo Ingredient 2.*รับทราบพร้อมการรับเงิน/)
   expect(['Demo Ingredient 1', 'ปลอดภัย', 'ไม่พบคำเตือน'].filter((word) => text()?.includes(word))).toEqual([])
+})
+test('SAF-03/S11 an interaction says what the data say and what to do, and never names what somebody takes', async () => {
+  const drug = { kind: 'drug', legalClass: 'general', hasIngredient: true } as const
+  const now = shopWith({ goods: [thing(5, drug), thing(6, drug)], lots: [lot(51, 5), lot(61, 6)], codes: { ingredients: new Set([5, 6, 7]), groups: new Set(), conditions: new Set() } })
+  const rule = { code: 'R', severity: 'stop', effect: 'ผลสมมติ', management: 'วิธีจัดการสมมติ', applies: 'รูปแบบสมมติ', isChecked: true, sides: [] }
+  const around = (more: object): Around => ({ ...now, drugs: { ...now.drugs!, ingredient: ingredientOf, inProduct: (id) => ({ known: 'complete', ingredients: [ingredientOf(id)], isConfirmed: true, area: 'systemic' }), interactions: { between: () => [{ ...rule, ...more }], gapsOf: () => ({ hasSources: true, notCovered: ['ก', 'ข', 'ค', 'ง', 'จ'].map((x) => `เรื่องสมมติ ${x}`) }) } } })
+  const inBill = around({})
+  const first = await open(checkCart(cartOf(inBill, [[5, 1], [6, 1]]), inBill))
+  expect(under('รอคนอนุญาต')).toMatch(/ห้ามใช้ร่วมกันสินค้าสมมติ 5 1 ชิ้นสินค้าสมมติ 6 1 ชิ้นตัวยา: Demo Ingredient 5 กับ Demo Ingredient 6ผล: ผลสมมติวิธีจัดการ: วิธีจัดการสมมติข้อมูลนี้ใช้กับ: รูปแบบสมมติทางไปต่อ: เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล/)
+  expect(under('ตรวจไม่ได้')).toMatch(/ยังไม่ครบทุกคู่.*เอกสารบอกว่า: เรื่องสมมติ ก.*เรื่องสมมติ คและอีก 2 ข้อ/)
+  await first.close()
+  const taken = around({ isChecked: false })
+  await open(checkCart(setAnswer(cartOf(taken, [[5, 1]]), taken, 'medicines', { is: 'yes', these: [{ ingredientId: 7 }] }).cart, taken))
+  expect(under('เตือน')).toMatch(/ยังไม่ตรวจ: คู่ยาที่ข้อมูลยาห้ามใช้ร่วมกัน.*ตัวยา: Demo Ingredient 5 กับยาที่คนใช้ยากินอยู่ผล: ผลสมมติ.*ยังไม่ตรวจ ให้ตรวจสอบก่อน.*ถามเภสัชกรก่อนส่งยา.*รับทราบพร้อมการรับเงิน/)
+  expect(['Demo Ingredient 7', 'ปลอดภัย', 'ไม่พบคำเตือน'].filter((word) => text()?.includes(word))).toEqual([])
+})
+test('SAF-03/S9 nothing of an interaction gets into what is kept or sent', () => {
+  const now = shopWith({ goods: [thing(5, { kind: 'drug', legalClass: 'general', hasIngredient: true })], lots: [lot(51, 5)], codes: { ingredients: new Set([5, 7]), groups: new Set(), conditions: new Set() } })
+  const rule = { code: 'RULE-1', severity: 'stop', effect: 'ผลสมมติ', management: 'วิธีจัดการสมมติ', applies: null, isChecked: true, sides: [] }
+  const around: Around = { ...now, drugs: { ...now.drugs!, ingredient: ingredientOf, inProduct: (id) => ({ known: 'complete', ingredients: [ingredientOf(id)], isConfirmed: true }), interactions: { between: () => [rule], gapsOf: () => ({ hasSources: true, notCovered: ['เรื่องสมมติ'] }) } } }
+  const checked = checkCart(setAnswer(cartOf(around, [[5, 1]]), around, 'medicines', { is: 'yes', these: [{ ingredientId: 7 }] }).cart, around)
+  const found = JSON.stringify(checked.checked.findings)
+  const products = new Map([[5, { ...thing(5, {}), tradeName: 'สินค้าสมมติ 5' }]])
+  const bill = JSON.stringify(contentOf(checked, { ...around, products }, {} as ShopInSet, 'RX-1', { others: [], cash: { cashSatang: 100_000, roundingSatang: 0 }, tendered: 100_000 }, [null, null], []))
+  const secrets = ['interaction', 'RULE-1', 'Demo Ingredient 7', 'ผลสมมติ', 'วิธีจัดการสมมติ', 'เรื่องสมมติ']
+  expect([secrets.filter((word) => !found.includes(word)), secrets.filter((word) => bill.includes(word)), bill.includes('สินค้าสมมติ 5')]).toEqual([[], [], true])
 })
 test('POS-02/S71 POS-02/S99 whoever confirms the drugs reads before the PIN what was said, what was not asked and what is there twice', async () => {
   const drug = { kind: 'drug', legalClass: 'dangerous', hasIngredient: true } as const
