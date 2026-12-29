@@ -23,7 +23,10 @@ const (
 // that only who edits products needs. page is the number of the last product before it,
 // and among the unchecked its place there.
 func (s *Service) products(ctx context.Context, who db.Actor, p catalogapi.ListProductsParams) (out catalogapi.ProductPage, err error) {
-	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Same: []int64{}, Maybe: []int64{}, Priced: []int64{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, NoPicture: p.NoPicture != nil && *p.NoPicture, FromTill: p.FromTill != nil && *p.FromTill, Most: productsOnPage + 1}
+	ask := catalogdb.ListProductsParams{Shop: who.Shop, Words: []string{}, Same: []int64{}, Maybe: []int64{}, Priced: []int64{}, Kind: p.Kind, Unchecked: p.Unchecked != nil && *p.Unchecked, NoPicture: p.NoPicture != nil && *p.NoPicture, FromTill: p.FromTill != nil && *p.FromTill, Ids: []int64{}, Most: productsOnPage + 1}
+	if p.Ids != nil {
+		ask.Ids = *p.Ids
+	}
 	var wrong []problem.Field
 	var strengths []strength
 	var names []string

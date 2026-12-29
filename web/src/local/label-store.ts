@@ -1,4 +1,4 @@
-import { LabelAudience, LabelDoseSource, LabelLineField, NoLabel, type DrugLabel, type LabelLine, type LabelSet, type LabelSource, type LabelsOfProduct } from '@/api/api.gen.schemas'
+import { LabelAudience, LabelDoseSource, LabelLineField, NoLabel, type ChosenLabel, type DrugLabel, type LabelLine, type LabelSet, type LabelSource, type LabelsOfProduct } from '@/api/api.gen.schemas'
 import { isWhole } from './cart'
 import { fields, id, is, list, NotRight, oneOf, orNull, text, yesOrNo } from './read'
 import type { SaleSet, Till } from './sale-data'
@@ -14,7 +14,8 @@ const label = fields<DrugLabel>({
   lines: list(fields<LabelLine>({ field: oneOf(LabelLineField), text })), hasDose: yesOrNo, usedFor: orNull(text), howToUse: orNull(text), warnings: orNull(text), notice: orNull(text),
   sources: list(fields<LabelSource>({ kind: text, title: text, url: text, section: orNull(text) })),
 })
-const product = fields<LabelsOfProduct>({ id, labelKey: text, labels: list(text), toChoose: list(text), noneBecause: orNull(oneOf(NoLabel)) })
+const chosen = list(fields<ChosenLabel>({ code: text, audience: oneOf(LabelAudience), symptom: orNull(text) }))
+const product = fields<LabelsOfProduct>({ id, labelKey: text, labels: list(text), toChoose: list(text), noneBecause: orNull(oneOf(NoLabel)), chosen: (x) => (x === undefined ? [] : chosen(x)) })
 const all = fields<LabelSet>({ shopId: id, deviceId: id, textsVersion: text, texts: orNull(list(label)), productsVersion: text, products: orNull(list(product)) })
 
 /** The number goes up whenever something in it means something else. What was kept in another form is not used. */
@@ -32,7 +33,7 @@ export interface AskedLabels extends Pick<HeadRow, 'epoch' | 'central' | 'from'>
 /** As SavedDrugs (drug-store.ts). */
 export type SavedLabels = { is: 'saved' } | { is: 'refused'; because: 'unclear' | 'other_till' } | { is: 'refused'; because: 'wrong'; where: string } | Failed
 /** noneBecause: why labels is empty. asOf: when the server last said that these are the labels, by its clock. unknown is not that there is none. not_kept: they never came. unread: they are here and cannot be read. other_product: they are not for what this product is in the set to sell with, as one of the two is older. */
-export type LabelsHere = { is: 'known'; labels: DrugLabel[]; toChoose: DrugLabel[]; noneBecause: NoLabel | null; asOf: number } | { is: 'unknown'; because: 'not_kept' | 'unread' | 'other_product' }
+export type LabelsHere = { is: 'known'; labels: DrugLabel[]; toChoose: DrugLabel[]; noneBecause: NoLabel | null; asOf: number; /** What a pharmacist chose, each in labels or toChoose too. Not there: nothing, or it was kept before the server told it. */ chosen?: ChosenLabel[] } | { is: 'unknown'; because: 'not_kept' | 'unread' | 'other_product' }
 
 const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const, because })
 const wrong = (where: string) => ({ ...refused('wrong'), where })
@@ -50,6 +51,8 @@ function fits({ texts, products }: Pick<LabelSet, 'texts' | 'products'>) {
   if (products && new Set(products.map((p) => p.id)).size < products.length) throw new NotRight('.products')
   const odd = products?.findIndex((p) => (p.noneBecause === null) !== p.labels.length > 0) ?? -1
   if (odd >= 0) throw new NotRight(`.products.${odd}.noneBecause`)
+  const stray = products?.findIndex((p) => p.chosen.some(({ code }) => !p.labels.includes(code) && !p.toChoose.includes(code))) ?? -1
+  if (stray >= 0) throw new NotRight(`.products.${stray}.chosen`)
 }
 
 export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
@@ -104,7 +107,7 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
         const texts = (await labels.bulkGet([...its.labels, ...its.toChoose].map(keyOf))) as (TextRow | undefined)[]
         if (texts.includes(undefined)) return unknown('unread')
         const [exact, toChoose] = [texts.slice(0, its.labels.length), texts.slice(its.labels.length)].map((some) => some.map((row) => row!.label)) as [DrugLabel[], DrugLabel[]]
-        return { is: 'known', labels: exact, toChoose, noneBecause: its.noneBecause, asOf: kept.from }
+        return { is: 'known', labels: exact, toChoose, noneBecause: its.noneBecause, asOf: kept.from, ...((its as Partial<LabelsOfProduct>).chosen?.length && { chosen: its.chosen }) }
       })
       return found.is === 'failed' ? unknown('unread') : found
     },

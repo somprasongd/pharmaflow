@@ -5,22 +5,27 @@
  * OpenAPI spec version: 1
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
   GetLabelSetParams,
+  LabelChoice,
   LabelSet,
   ProblemResponse,
   ProductLabels
@@ -36,6 +41,26 @@ export type HTTPStatusCode5xx = 500 | 501 | 502 | 503 | 504 | 505 | 507 | 511;
 export type HTTPStatusCodes = HTTPStatusCode1xx | HTTPStatusCode2xx | HTTPStatusCode3xx | HTTPStatusCode4xx | HTTPStatusCode5xx;
 
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -340,3 +365,105 @@ export function useListProductLabels<TData = Awaited<ReturnType<typeof listProdu
 
 
 
+export type chooseProductLabelResponse204 = {
+  data: void
+  status: 204
+}
+
+export type chooseProductLabelResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type chooseProductLabelResponseSuccess = (chooseProductLabelResponse204) & {
+  headers: Headers;
+};
+export type chooseProductLabelResponseError = (chooseProductLabelResponseDefault) & {
+  headers: Headers;
+};
+
+export type chooseProductLabelResponse = (chooseProductLabelResponseSuccess | chooseProductLabelResponseError)
+
+export const getChooseProductLabelUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/chosen-label`
+}
+
+/**
+ * It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. Only what is in its labels or toChoose may be chosen
+ * @summary Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
+ */
+export const chooseProductLabel = async (id: number,
+    labelChoice: LabelChoice, options?: RequestInit): Promise<chooseProductLabelResponse> => {
+
+  const res = await fetch(getChooseProductLabelUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(labelChoice)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: chooseProductLabelResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as chooseProductLabelResponse
+}
+
+
+
+
+
+export const getChooseProductLabelMutationKey = () => ['chooseProductLabel'] as const;
+
+export const getChooseProductLabelMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof chooseProductLabel>>, TError,ChooseProductLabelMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof chooseProductLabel>>, TError,ChooseProductLabelMutationVariables, TContext> => {
+
+const mutationKey = getChooseProductLabelMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof chooseProductLabel>>, ChooseProductLabelMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  chooseProductLabel(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChooseProductLabelMutationResult = NonNullable<Awaited<ReturnType<typeof chooseProductLabel>>>
+    export type ChooseProductLabelMutationBody = LabelChoice
+    export type ChooseProductLabelMutationError = ProblemResponse
+    export type ChooseProductLabelMutationVariables = {id: number;data: LabelChoice}
+
+    /**
+ * It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. Only what is in its labels or toChoose may be chosen
+ * @summary Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
+ */
+export const useChooseProductLabel = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof chooseProductLabel>>, TError,ChooseProductLabelMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof chooseProductLabel>>,
+        TError,
+        ChooseProductLabelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChooseProductLabelMutationOptions(options), queryClient);
+    }

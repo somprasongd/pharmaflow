@@ -120,6 +120,16 @@ func (e NoLabel) Valid() bool {
 	}
 }
 
+// ChosenLabel defines model for ChosenLabel.
+type ChosenLabel struct {
+	// Audience Whom it was chosen for. The label may be for fewer, and nobody else ever gets it
+	Audience LabelAudience `json:"audience"`
+	Code     string        `json:"code"`
+
+	// Symptom In the words of the shop. Null: it is the usual one
+	Symptom *string `json:"symptom"`
+}
+
 // DrugLabel Every text is word for word as the central data has it, and in Thai. Null: the source does not say it
 type DrugLabel struct {
 	// Audience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
@@ -178,6 +188,19 @@ type FieldProblem struct {
 // LabelAudience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
 type LabelAudience string
 
+// LabelChoice defines model for LabelChoice.
+type LabelChoice struct {
+	// Audience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
+	Audience LabelAudience `json:"audience"`
+
+	// Code Null: stop using what was chosen for this audience and symptom
+	Code *string `json:"code"`
+
+	// DrugKey As it was in ProductLabels when the person looked
+	DrugKey string  `json:"drugKey"`
+	Symptom *string `json:"symptom"`
+}
+
 // LabelDoseSource Where the dose comes from. It does not tell whether a line has it. hasDose does
 type LabelDoseSource string
 
@@ -222,7 +245,9 @@ type LabelSource struct {
 
 // LabelsOfProduct defines model for LabelsOfProduct.
 type LabelsOfProduct struct {
-	Id int64 `json:"id"`
+	// Chosen Those that a pharmacist chose and that may be used. Each code is in labels or toChoose too
+	Chosen []ChosenLabel `json:"chosen"`
+	Id     int64         `json:"id"`
 
 	// LabelKey Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength
 	LabelKey    string   `json:"labelKey"`
@@ -254,6 +279,12 @@ type Problem struct {
 
 // ProductLabels defines model for ProductLabels.
 type ProductLabels struct {
+	// Chosen What a pharmacist chose for the legal entity and may be used.
+	Chosen []ChosenLabel `json:"chosen"`
+
+	// DrugKey Another one whenever the ingredients, the form, the route or a strength became another, and never an old one again
+	DrugKey string `json:"drugKey"`
+
 	// Labels For exactly this form, route, all the ingredients and their strengths
 	Labels []DrugLabel `json:"labels"`
 
@@ -262,6 +293,9 @@ type ProductLabels struct {
 
 	// ToChoose For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these
 	ToChoose []DrugLabel `json:"toChoose"`
+
+	// ToChooseAgain What was chosen and is not used, because the product or the label is another one now
+	ToChooseAgain []ChosenLabel `json:"toChooseAgain"`
 }
 
 // Id defines model for Id.
@@ -276,8 +310,14 @@ type GetLabelSetParams struct {
 	HaveProducts *string `form:"haveProducts,omitempty" json:"haveProducts,omitempty"`
 }
 
+// ChooseProductLabelJSONRequestBody defines body for ChooseProductLabel for application/json ContentType.
+type ChooseProductLabelJSONRequestBody = LabelChoice
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ChooseProductLabel Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
+	// (PUT /api/products/{id}/chosen-label)
+	ChooseProductLabel(c fiber.Ctx, id Id) error
 	// ListProductLabels The labels of the central data for what is in a product as it is now
 	// (GET /api/products/{id}/labels)
 	ListProductLabels(c fiber.Ctx, id Id) error
@@ -294,6 +334,35 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// ChooseProductLabel operation middleware
+func (siw *ServerInterfaceWrapper) ChooseProductLabel(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ChooseProductLabel(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // ListProductLabels operation middleware
 func (siw *ServerInterfaceWrapper) ListProductLabels(c fiber.Ctx) error {
@@ -395,9 +464,40 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/products/:id/labels", wrapper.ListProductLabels)
 
+	router.Put(options.BaseURL+"/api/products/:id/chosen-label", wrapper.ChooseProductLabel)
+
 }
 
 type ProblemJSONResponse Problem
+
+type ChooseProductLabelRequestObject struct {
+	Id   Id `json:"id"`
+	Body *ChooseProductLabelJSONRequestBody
+}
+
+type ChooseProductLabelResponseObject interface {
+	VisitChooseProductLabelResponse(ctx fiber.Ctx) error
+}
+
+type ChooseProductLabel204Response struct {
+}
+
+func (response ChooseProductLabel204Response) VisitChooseProductLabelResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ChooseProductLabeldefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ChooseProductLabeldefaultJSONResponse) VisitChooseProductLabelResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type ListProductLabelsRequestObject struct {
 	Id Id `json:"id"`
@@ -459,6 +559,9 @@ func (response GetLabelSetdefaultJSONResponse) VisitGetLabelSetResponse(ctx fibe
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ChooseProductLabel Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
+	// (PUT /api/products/{id}/chosen-label)
+	ChooseProductLabel(ctx context.Context, request ChooseProductLabelRequestObject) (ChooseProductLabelResponseObject, error)
 	// ListProductLabels The labels of the central data for what is in a product as it is now
 	// (GET /api/products/{id}/labels)
 	ListProductLabels(ctx context.Context, request ListProductLabelsRequestObject) (ListProductLabelsResponseObject, error)
@@ -487,6 +590,47 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// ChooseProductLabel operation middleware
+func (sh *strictHandler) ChooseProductLabel(ctx fiber.Ctx, id Id) error {
+	var request ChooseProductLabelRequestObject
+
+	request.Id = id
+
+	var body ChooseProductLabelJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ChooseProductLabel(ctx.Context(), request.(ChooseProductLabelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChooseProductLabel")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ChooseProductLabelResponseObject); ok {
+		if err := validResponse.VisitChooseProductLabelResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // ListProductLabels operation middleware
 func (sh *strictHandler) ListProductLabels(ctx fiber.Ctx, id Id) error {

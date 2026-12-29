@@ -37,6 +37,7 @@ var untraced = map[string]string{
 	"sale.sale_review: insert update delete":   "a part of sale.sale, which says who and when. The database refuses every later change (BIL-01/S215)",
 	"sale.sale_sent: insert update delete":     "the row itself says which device and when. The database refuses every later change (BIL-01/S16)",
 	"sale.shift_event: insert update delete":   "the row itself says which device, who and when. The database refuses every later change (PAY-03/S13)",
+	"label.drug_change: insert update delete":  "the row itself says who, which product and when, and the server may only add. The change of the product leaves an entry (LBL-03/S19)",
 	"sale.shift_ack: insert update delete":     "the row itself says who and when. The database refuses every later change (PAY-03/S123)",
 	"sale.bill_series: insert update delete":   "the row itself says who, which device and when. The database refuses every later change (OFF-01/S100)",
 	"sale.queue_closed: insert update delete":  "a part of sale.queue_closing, which leaves an entry that says who and when. The database refuses every later change (BIL-01/S56)",
@@ -235,6 +236,12 @@ var shown = map[string]string{
 	"catalog.till_product.looked_at":    "when",
 	"catalog.till_product.looked_by":    "a number: who saved it first",
 
+	"label.product_label.product_id": "a number",
+	"label.product_label.audience":   "adults, children or any",
+	"label.product_label.code":       "a number of the central data",
+	"label.product_label.chosen_at":  "when",
+	"label.product_label.chosen_by":  "a number: the pharmacist who chose it",
+
 	"catalog.product_price.product_unit_id": "a number",
 	"catalog.product_price.price_type":      "retail or member",
 	"catalog.product_price.min_qty":         "how many",
@@ -382,6 +389,8 @@ var hidden = map[string]string{
 
 	"catalog.product.named_version": "machinery: a number that follows the version. The names and the strength are in the trail themselves",
 	"catalog.till_product.till_id":  "machinery: tells a product that is sent again from another one. The row keeps it, and the server may not change it",
+	"label.product_label.symptom":   "what somebody typed. The row keeps it, and the server may not change it",
+	"label.product_label.drug_key":  "machinery: tells whether the product is still what it was",
 	"catalog.sent_picture.event_id": "machinery: tells a picture that is sent again from another one. The row keeps it, and the server may not change it",
 
 	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",

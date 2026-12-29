@@ -4575,6 +4575,17 @@ export const NoLabel = {
   no_label: 'no_label',
 } as const;
 
+export interface ChosenLabel {
+  code: string;
+  /** Whom it was chosen for. The label may be for fewer, and nobody else ever gets it */
+  audience: LabelAudience;
+  /**
+     * In the words of the shop. Null: it is the usual one
+     * @nullable
+     */
+  symptom: string | null;
+}
+
 export interface ProductLabels {
   /** For exactly this form, route, all the ingredients and their strengths */
   labels: DrugLabel[];
@@ -4582,6 +4593,28 @@ export interface ProductLabels {
   toChoose: DrugLabel[];
   /** Why labels is empty. Null: it is not */
   noneBecause: NoLabel | null;
+  /** Another one whenever the ingredients, the form, the route or a strength became another, and never an old one again */
+  drugKey: string;
+  /** What a pharmacist chose for the legal entity and may be used. */
+  chosen: ChosenLabel[];
+  /** What was chosen and is not used, because the product or the label is another one now */
+  toChooseAgain: ChosenLabel[];
+}
+
+export interface LabelChoice {
+  /** As it was in ProductLabels when the person looked */
+  drugKey: string;
+  /**
+     * Null: stop using what was chosen for this audience and symptom
+     * @nullable
+     */
+  code: string | null;
+  audience: LabelAudience;
+  /**
+     * @maxLength 60
+     * @nullable
+     */
+  symptom: string | null;
 }
 
 export interface LabelsOfProduct {
@@ -4591,6 +4624,8 @@ export interface LabelsOfProduct {
   labels: string[];
   toChoose: string[];
   noneBecause: NoLabel | null;
+  /** Those that a pharmacist chose and that may be used. Each code is in labels or toChoose too */
+  chosen: ChosenLabel[];
 }
 
 export interface LabelSet {
@@ -4670,6 +4705,11 @@ export type ListProductsParams = {
   noPrice?: boolean;
   /** true: only what a till added during a sale and nobody who may edit products has saved since, or whose barcode nobody has confirmed */
   fromTill?: boolean;
+  /**
+   * Only these of them, such as those of one kind of pending work
+   * @maxItems 100
+   */
+  ids?: number[];
   /**
    * next of the answer before, with the same filters
    * @maxLength 30

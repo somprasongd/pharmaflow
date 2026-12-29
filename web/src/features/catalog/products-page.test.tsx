@@ -258,6 +258,20 @@ test('PRD-01/S73 only what has no picture is asked with the other filters and st
   expect(text()).toMatch('ไม่พบสินค้าที่ตรงกับคำค้นหรือตัวกรอง')
 })
 
+test('LBL-03/S21 the link of the pending work opens only those products, and the box shows all of them again', async () => {
+  products = []
+  let address = '?ids=3&ids=12&ids=x&ids=-1'
+  const page = () => <QueryClientProvider client={client}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} search={address} onSearch={(next) => { address = next }} /></QueryClientProvider>
+  const client = new QueryClient()
+  const show = await mount(page())
+  await settle()
+  expect([searches().at(-1), text().includes('เฉพาะ 2 รายการที่มาจากงานค้าง'), text().includes('ไม่พบสินค้าที่ตรงกับคำค้นหรือตัวกรอง')]).toEqual(['ids=3&ids=12', true, true])
+  await click(boxes().find((each) => each.checked) ?? document.body)
+  await show(page())
+  await settle()
+  expect([address, searches().at(-1), boxes().some((each) => each.checked)]).toEqual(['', '', false])
+})
+
 test('POS-03/S9 the link of the pending work opens only what a till added, and the box takes that off again', async () => {
   products = []
   let address = '?fromTill=true'

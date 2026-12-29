@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
-	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/label/internal/labelapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -56,7 +55,7 @@ func (s *Service) forDevice(ctx context.Context, who db.Actor, haveTexts, havePr
 
 // ofProducts says of every product that the shop sells what ofProduct says of one, with codes.
 func (s *Service) ofProducts(ctx context.Context, r db.Reader) ([]labelapi.LabelsOfProduct, error) {
-	goods, err := s.goods.ListToLabel(ctx, r, nil)
+	goods, err := s.goods.ListToLabel(ctx, r, true)
 	if err != nil {
 		return nil, err
 	}
@@ -64,19 +63,18 @@ func (s *Service) ofProducts(ctx context.Context, r db.Reader) ([]labelapi.Label
 	if err != nil {
 		return nil, err
 	}
-	formulas := make([]drugref.Formula, len(goods)) // an empty one finds nothing
-	for n, its := range goods {
-		if cannotLook(its) == "" {
-			formulas[n] = drugref.Formula{Form: *its.Form, Route: *its.Route, Ingredients: its.Ingredients}
-		}
+	made, err := choicesFor(ctx, r, goods...)
+	if err != nil {
+		return nil, err
 	}
-	found, err := s.drugs.MatchLabels(ctx, r, formulas)
+	found, err := s.drugs.MatchLabels(ctx, r, formulasOf(goods))
 	all := make([]labelapi.LabelsOfProduct, 0, len(goods))
 	for n, f := range found {
 		one := labelapi.LabelsOfProduct{Id: goods[n].ID, LabelKey: keys[goods[n].ID], Labels: append([]string{}, f.Exact...), ToChoose: append([]string{}, f.ToChoose...)}
 		if why := cmp.Or(cannotLook(goods[n]), labelapi.NoLabel(f.Why)); why != "" {
 			one.NoneBecause = &why
 		}
+		one.Chosen, _ = made.of(one.Id, f)
 		all = append(all, one)
 	}
 	return all, err

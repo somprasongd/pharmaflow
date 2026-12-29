@@ -23,7 +23,7 @@ func TestLabelsThroughHTTP(t *testing.T) {
 		{"LBL-03/S8", 0, "/api/products/1/labels", http.StatusUnauthorized, ""},
 		{"LBL-03/S8", helper, "/api/products/1/labels", http.StatusForbidden, `"forbidden"`},
 		{"LBL-03/S8", boss, "/api/products/2/labels", http.StatusNotFound, `"not_found"`},
-		{"LBL-03/S5", boss, "/api/products/1/labels", http.StatusOK, `{"labels":[],"noneBecause":"ingredients_unknown","toChoose":[]}`},
+		{"LBL-03/S5", boss, "/api/products/1/labels", http.StatusOK, `"labels":[],"noneBecause":"ingredients_unknown","toChoose":[],"toChooseAgain":[]}`},
 	} {
 		if status, body := c.send(t, c.as(one.staff), "GET", one.path, ""); status != one.status || !strings.Contains(body, one.want) {
 			t.Errorf("%s %d %s: %d %s", one.scenario, one.staff, one.path, status, body)
