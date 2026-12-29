@@ -1258,6 +1258,31 @@ func (q *Queries) ListSentPictures(ctx context.Context, arg ListSentPicturesPara
 	return items, nil
 }
 
+const listToAskAbout = `-- name: ListToAskAbout :many
+select p.id from catalog.product p where p.id = any ($1::bigint[]) and (p.kind is null or p.kind in ('drug', 'herbal') or p.needs_pharmacist or p.named_like_drug)
+`
+
+// Those that are, or may be, a drug or a herbal, as ToPrice.AsDrug says it.
+func (q *Queries) ListToAskAbout(ctx context.Context, products []int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listToAskAbout, products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnits = `-- name: ListUnits :many
 select u.id, u.name, u.factor, u.is_base, u.replaces_id from catalog.product_unit u
 where u.product_id = $1 and u.retired_at is null order by u.is_base desc, u.factor, u.id

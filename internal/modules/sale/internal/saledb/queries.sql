@@ -42,23 +42,59 @@ insert into sale.sale_review (sale_id, line_id, topic, staff_id, amount) select 
 -- name: ListReviews :many
 -- One page of what the owner may look at, first the bill that came last. A bill is of the days when it was sold or came. topics: that this person may know of,
 -- as the next page begins after what they saw last and says nothing of the others. Null: not asked. only_of: as in ListBills.
-select r.sale_id, l.position, r.topic, r.staff_id, r.amount, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id
-from sale.sale_review r join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id left join sale.sale_line l on l.shop_id = r.shop_id and l.id = r.line_id
-where r.shop_id = sqlc.arg(shop)::bigint and r.topic = any (sqlc.arg(topics)::text[])
+-- override is not in sale.sale_review: the bill itself says who went past gate 6 or 7, and nothing here may tell which. nth: its place among the approvals, and
+-- of the rest the line, or 0, so that two of a bill are never the same to a page. doubts: with one of these reasons nobody can say that it was that person.
+select s.id as sale_id, r.position, r.nth::integer as nth, r.topic::text as topic, r.staff_id, r.amount, r.is_unproven::boolean as is_unproven, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id
+from sale.sale s cross join lateral (
+  select l.position, coalesce(l.position, 0) as nth, v.topic, v.staff_id, v.amount, (v.staff_id is not null and v.staff_id is distinct from s.seller_id) as is_unproven
+  from sale.sale_review v left join sale.sale_line l on l.shop_id = v.shop_id and l.id = v.line_id where v.shop_id = s.shop_id and v.sale_id = s.id
+  union all select null, min(a.n), 'override', (a.its ->> 'staff')::bigint, null, exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any (sqlc.arg(doubts)::text[]))
+  from json_array_elements(s.content -> 'approvals') with ordinality a (its, n) where 'override' = any (sqlc.arg(topics)::text[]) and ((a.its -> 'gates')::jsonb @> '6' or (a.its -> 'gates')::jsonb @> '7') group by 4) r
+where s.shop_id = sqlc.arg(shop)::bigint and r.topic = any (sqlc.arg(topics)::text[])
   and (s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz or s.created_at >= sqlc.arg(since)::timestamptz and s.created_at < sqlc.arg(until)::timestamptz)
   and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
   and (sqlc.narg(staff)::bigint is null or r.staff_id = sqlc.narg(staff)::bigint) and (sqlc.narg(seller)::bigint is null or s.seller_id = sqlc.narg(seller)::bigint)
-  and (sqlc.narg(before)::timestamptz is null or (s.created_at, s.id, -coalesce(l.position, 0), r.topic) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint, -sqlc.arg(before_line)::integer, sqlc.arg(before_topic)::text))
-order by s.created_at desc, s.id desc, coalesce(l.position, 0), r.topic desc limit sqlc.arg(most)::integer;
+  and (sqlc.narg(before)::timestamptz is null or (s.created_at, s.id, -r.nth, r.topic) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint, -sqlc.arg(before_nth)::integer, sqlc.arg(before_topic)::text))
+order by s.created_at desc, s.id desc, r.nth, r.topic desc limit sqlc.arg(most)::integer;
 
 -- name: SumReviews :many
--- The same for each topic and person, without the pages. amount: of what is known. unproven: the bills name them, and somebody else sold them.
-select r.topic, r.staff_id, (r.staff_id is not null and r.staff_id is distinct from s.seller_id)::boolean as unproven, count(distinct r.sale_id) as bills, coalesce(sum(r.amount), 0)::bigint as amount, count(*) filter (where r.amount is null) as unknown
-from sale.sale_review r join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
-where r.shop_id = sqlc.arg(shop)::bigint and r.topic = any (sqlc.arg(topics)::text[])
+-- The same for each topic and person, without the pages. amount: of what is known.
+select r.topic::text as topic, r.staff_id, r.is_unproven::boolean as is_unproven, count(distinct s.id) as bills, coalesce(sum(r.amount), 0)::bigint as amount, count(*) filter (where r.amount is null) as unknown
+from sale.sale s cross join lateral (
+  select v.topic, v.staff_id, v.amount, (v.staff_id is not null and v.staff_id is distinct from s.seller_id) as is_unproven
+  from sale.sale_review v where v.shop_id = s.shop_id and v.sale_id = s.id
+  union all select 'override', (a.its ->> 'staff')::bigint, null, exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why = any (sqlc.arg(doubts)::text[]))
+  from json_array_elements(s.content -> 'approvals') with ordinality a (its, n) where 'override' = any (sqlc.arg(topics)::text[]) and ((a.its -> 'gates')::jsonb @> '6' or (a.its -> 'gates')::jsonb @> '7') group by 2) r
+where s.shop_id = sqlc.arg(shop)::bigint and r.topic = any (sqlc.arg(topics)::text[])
   and (s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz or s.created_at >= sqlc.arg(since)::timestamptz and s.created_at < sqlc.arg(until)::timestamptz)
   and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
 group by 1, 2, 3 order by array_position(sqlc.arg(topics)::text[], r.topic), 5 desc, 4 desc, 2, 3;
+
+-- name: ProductsSold :many
+-- In the bills of the same days.
+select distinct l.product_id::bigint as product from sale.sale s join sale.sale_line l on l.shop_id = s.shop_id and l.sale_id = s.id
+where s.shop_id = sqlc.arg(shop)::bigint and l.product_id is not null and (s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz or s.created_at >= sqlc.arg(since)::timestamptz and s.created_at < sqlc.arg(until)::timestamptz)
+  and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint);
+
+-- name: SumAsked :many
+-- Of the bills of the same days with one of these products, by who sold them: of how many the bill says that nothing or only a part was asked, or nobody knows, as in BillLines. Never what.
+select s.seller_id, count(*) as bills, count(*) filter (where a.asked = 'none') as none_asked, count(*) filter (where a.asked = 'some') as some_asked, count(*) filter (where a.asked not in ('all', 'some', 'none')) as unknown
+from sale.sale s cross join lateral (select case when exists (select from sale.sale_check c where c.shop_id = s.shop_id and c.sale_id = s.id and c.why in ('gates_unreadable', 'rules_other')) then '' else coalesce(s.content -> 'checked' ->> 'asked', '') end as asked) a
+where s.shop_id = sqlc.arg(shop)::bigint and exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = any (sqlc.arg(products)::bigint[]))
+  and (s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz or s.created_at >= sqlc.arg(since)::timestamptz and s.created_at < sqlc.arg(until)::timestamptz)
+  and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
+group by 1 order by 3 desc, 2 desc, 1;
+
+-- name: ShiftsByProgram :many
+-- Those that the program opened with the first bill, which were opened or came from since to until, the last to come first. id: as in ListShifts. is_counted: as madeShift.counted. total: of all of them.
+select (select min(f.id) from sale.shift_event f where f.shop_id = o.shop_id and f.device_id = o.device_id and f.shift_id = o.shift_id and f.why is null)::bigint as id, o.device_id, o.staff_id, o.happened_at, o.created_at, count(*) over () as total,
+  exists (select from sale.shift_event c where c.shop_id = o.shop_id and c.device_id = o.device_id and c.shift_id = o.shift_id and c.kind = 'count' and c.why is null and c.series is not distinct from o.series and c.device_seq > o.device_seq
+    and not exists (select from sale.shift_event e where e.shop_id = o.shop_id and e.device_id = o.device_id and e.shift_id = o.shift_id and e.kind = 'close' and e.why is null and e.series is not distinct from o.series and e.device_seq > o.device_seq and e.device_seq < c.device_seq)) as is_counted
+from sale.shift_event o where o.shop_id = sqlc.arg(shop)::bigint and o.kind = 'open' and o.why is null and o.is_by_program
+  and (o.happened_at >= sqlc.arg(since)::timestamptz and o.happened_at < sqlc.arg(until)::timestamptz or o.created_at >= sqlc.arg(since)::timestamptz and o.created_at < sqlc.arg(until)::timestamptz)
+  and (sqlc.narg(only_of)::bigint is null or o.staff_id = sqlc.narg(only_of)::bigint)
+  and not exists (select from sale.shift_event f where f.shop_id = o.shop_id and f.device_id = o.device_id and f.shift_id = o.shift_id and f.kind = 'open' and f.why is null and f.id < o.id)
+order by o.created_at desc, o.id desc limit sqlc.arg(most)::integer;
 
 -- name: AddOther :exec
 insert into sale.sale_other (sale_id, content, parties, has_all_parties, content_hash) values (sqlc.arg(sale), sqlc.arg(content), sqlc.arg(parties), sqlc.arg(has_all_parties), sha256(convert_to(sqlc.arg(content)::json::text, 'UTF8'))) on conflict do nothing;

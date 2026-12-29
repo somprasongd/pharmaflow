@@ -2178,8 +2178,8 @@ paths:
       summary: What happened in the sales of this shop that the owner may want to look at, first the bill that came last
       description: >-
         Nobody has to close any of it, and it is not in the queue. It has the discounts and lower prices over the ceiling of who gave them that nobody approved, the lines of which somebody said that what was in hand had not expired, and the lines that were sold below their cost. The server finds them when a bill
-        comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none.
-        It has nothing about customers or health.
+        comes, and a PIN that turns out to be wrong approves nothing. It also has who sold on although the program stopped the bill for the safety of who takes the drugs, and on the first page how often the history was not asked for and the shifts that the program opened, which are also of bills and shifts from before. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. Who may not see costs gets no sign of below_cost: the answer is as if there were none.
+        It has nothing about customers or health: which gate or drug an override is about, and what was asked or answered, is never told.
       parameters:
         - { name: from, in: query, schema: { type: string, maxLength: 10 }, description: "As in listBills, but a bill is there when it was sold or when it came to the server from from to to" }
         - { name: to, in: query, schema: { type: string, maxLength: 10 }, description: "As in listBills" }
@@ -2736,10 +2736,42 @@ components:
         from: { type: string, description: "The first day that was looked at, such as 2026-12-31" }
         to: { type: string, description: The last day }
         next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+        asked: { type: array, items: { $ref: "#/components/schemas/OwnerListAsked" }, description: "Everybody who sold a drug or a herbal in these days, whatever was filtered. Not there when page was asked for, as shifts" }
+        shifts: { $ref: "#/components/schemas/OwnerListShifts" }
+    OwnerListAsked:
+      type: object
+      description: "How many bills with a drug or a herbal one person sold, as the products are now, and of how many the history of who takes it was not asked for. Those that are in no other count were asked everything"
+      required: [sellerId, sellerName, billCount, noneCount, someCount, unknownCount]
+      properties:
+        sellerId: { type: [integer, "null"], format: int64, description: "Null: the bills do not say who" }
+        sellerName: { type: [string, "null"], description: As in OwnerListItem }
+        billCount: { type: integer, format: int64, description: "All of them, also those of the other counts" }
+        noneCount: { type: integer, format: int64, description: Nothing was asked }
+        someCount: { type: integer, format: int64, description: Only some of the topics were }
+        unknownCount: { type: integer, format: int64, description: "The bill does not say, or the server does not go by what it says. It is not known that anything was asked" }
+    OwnerListShifts:
+      type: object
+      description: "The shifts that the program opened with the first bill, as nobody had, and that were opened or came to the server in these days"
+      required: [count, latest]
+      properties:
+        count: { type: integer, format: int64, description: "All of them, also those that are not in latest" }
+        latest: { type: array, items: { $ref: "#/components/schemas/OwnerListShift" }, description: "Up to 50, what came last first" }
+    OwnerListShift:
+      type: object
+      required: [id, deviceId, deviceName, openedAt, receivedAt, staffId, staffName, isCounted]
+      properties:
+        id: { type: integer, format: int64, description: For getShift }
+        deviceId: { type: integer, format: int64 }
+        deviceName: { type: string }
+        openedAt: { type: [string, "null"], format: date-time, description: By the clock of the device }
+        receivedAt: { type: string, format: date-time }
+        staffId: { type: [integer, "null"], format: int64, description: "In whose name the device opened it: who took the money of the first bill" }
+        staffName: { type: [string, "null"], description: As in OwnerListItem }
+        isCounted: { type: boolean, description: "The server got a count of the drawer from after it was opened and before it was closed. False: it got none yet" }
     OwnerListTopic:
       type: string
-      enum: [discount, in_date, below_cost]
-      description: "More may come. discount: a discount or a lower price that nobody approved. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs"
+      enum: [discount, override, in_date, below_cost]
+      description: "More may come. discount: a discount or a lower price that nobody approved. override: somebody with the right to do so sold on although the program stopped the bill. Of which line, gate or reason is never told. in_date: a line that could only be sold as somebody said that what was in hand had not expired. The shop had a lot that had, or one that the device could not read. below_cost: a line that brought in less than it cost, only for who may see costs"
     OwnerListItem:
       type: object
       description: "Null is not known. One bill can have several"
@@ -2752,13 +2784,13 @@ components:
         receivedAt: { type: string, format: date-time, description: "When this server got the bill. The list goes by this. It can be days after soldAt" }
         deviceId: { type: integer, format: int64 }
         deviceName: { type: string }
-        line: { type: [integer, "null"], format: int32, description: "From 1. Of discount: whose price somebody set, and null is the discount of the whole bill" }
-        staffId: { type: [integer, "null"], format: int64, description: "Who gave it, as the bill says. Of in_date: who said it. Of below_cost: who sold it" }
+        line: { type: [integer, "null"], format: int32, description: "From 1. Of discount: whose price somebody set, and null is the discount of the whole bill. Always null of override" }
+        staffId: { type: [integer, "null"], format: int64, description: "Who gave it, as the bill says. Of in_date and override: who said it. Of below_cost: who sold it" }
         staffName: { type: [string, "null"], description: "Null also when nobody with this number ever had a role in this shop" }
-        isUnproven: { type: boolean, description: "Somebody else sold it, and nothing proves that the one with staffId gave or said it" }
+        isUnproven: { type: boolean, description: "Somebody else sold it, and nothing proves that the one with staffId gave or said it. Of override: the server could not make sure that it was that person, whoever sold it" }
         sellerId: { type: [integer, "null"], format: int64, description: As the device said }
         sellerName: { type: [string, "null"], description: As staffName }
-        amountSatang: { type: [integer, "null"], format: int64, description: "Always null of in_date. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger" }
+        amountSatang: { type: [integer, "null"], format: int64, description: "Always null of in_date and override. Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger" }
     OwnerListPerson:
       type: object
       required: [topic, staffId, staffName, isUnproven, billCount, amountSatang, isAmountPartial]
@@ -2766,10 +2798,10 @@ components:
         topic: { $ref: "#/components/schemas/OwnerListTopic" }
         staffId: { type: [integer, "null"], format: int64, description: "Null: the bills do not say who" }
         staffName: { type: [string, "null"], description: As in OwnerListItem }
-        isUnproven: { type: boolean, description: "All of this is what bills that others sold say of them. What they gave themselves is another one of people" }
+        isUnproven: { type: boolean, description: "All of this is as isUnproven in OwnerListItem. The rest is another one of people" }
         billCount: { type: integer, format: int64 }
-        amountSatang: { type: [integer, "null"], format: int64, description: "All of it that is known. Null: none is, and always of in_date" }
-        isAmountPartial: { type: boolean, description: "Some of it is not known, so it is more than amountSatang. Never of in_date" }
+        amountSatang: { type: [integer, "null"], format: int64, description: "All of it that is known. Null: none is, and always of in_date and override" }
+        isAmountPartial: { type: boolean, description: "Some of it is not known, so it is more than amountSatang. Never of in_date and override" }
     BillInList:
       type: object
       description: "Null is not known. The names are as in BillQueueEntry"
