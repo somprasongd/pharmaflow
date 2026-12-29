@@ -23,8 +23,8 @@ export interface ToReturn { till: Till; id: string; billId: number; staffId: num
 /** returned: the money may be given now, amountSatang of it, and not before. refused: nothing came back, and nothing is asked any more. look_first: untold has another return of this bill. unknown: nobody knows, so give no money. It is asked again by itself, and at once when somebody presses again.
  *  because: no_answer. not_in: nobody whom the server knows is here. server_error. not_told: the server said something that leaves it open. Or the store of this device cannot be used, and then it may not be asked again. */
 export type Outcome = { is: 'returned'; no: string; amountSatang: number } | { is: 'refused'; because: Refusal } | { is: 'unknown'; because: 'no_answer' | 'not_in' | 'server_error' | 'not_told' | Failed['because'] }
-/** One whose outcome nobody was told of. */
-export interface Untold extends Pick<ShiftRow, 'id' | 'at' | 'staffId'> { billId: number; amountSatang: number; outcome: Outcome }
+/** One whose outcome nobody was told of. cashSatang: what of amountSatang is cash. isShiftOver: that cash is of a shift that somebody closed since. */
+export interface Untold extends Pick<ShiftRow, 'id' | 'at' | 'staffId'> { billId: number; amountSatang: number; cashSatang: number; isShiftOver: boolean; outcome: Outcome }
 
 const unknown = (because: Extract<Outcome, { is: 'unknown' }>['because']) => ({ is: 'unknown' as const, because })
 const refused = (code: string) => ({ is: 'refused' as const, because: { code } })
@@ -100,7 +100,15 @@ export function returnStore({ db, inOne, watch }: Store) {
       return is.is === 'kept' ? askAlone(its.id, AbortSignal.timeout(within)) : is.is === 'failed' ? unknown(is.because) : is
     },
     /** What nobody was told of yet, or nobody knows, the first one first. For a page that was closed meanwhile. */
-    untold: () => inOne('r', all, async () => (await mine()).rows.flatMap((r): Untold[] => (r.back && !r.back.isSeen ? [{ id: r.id, at: r.at, staffId: r.staffId, billId: r.back.billId, amountSatang: r.back.amountSatang, outcome: outcomeOf(r) }] : []))),
+    untold: () => inOne('r', all, async () => {
+      const { rows } = await mine()
+      const over = new Set(rows.flatMap((r) => (r.kind === 'close' ? [r.shiftId] : [])))
+      return rows.flatMap((r): Untold[] => (r.back && !r.back.isSeen ? [{ id: r.id, at: r.at, staffId: r.staffId, billId: r.back.billId, amountSatang: r.back.amountSatang, cashSatang: r.amountSatang ?? 0, isShiftOver: over.has(r.shiftId), outcome: outcomeOf(r) }] : []))
+    }),
+    /** For whoever begins a return. Null: nobody knows which till this browser is now. */
+    till: () => inOne('r', all, async (): Promise<Till | null> => { const here = await hereNow(db); return here && { shopId: here.shopId, deviceId: here.deviceId } }),
+    /** seen: somebody was told, also in another tab, so the money may have been given. waits: nobody was. none: it was never kept, and so never asked. */
+    standing: (id: string) => inOne('r', [shifts], async () => { const row = await shifts.get(id); return { as: !row ? 'none' as const : row.back?.isSeen ? 'seen' as const : 'waits' as const } }),
     /** Somebody was told. */
     see: (id: string) => inOne('rw', [shifts], () => shifts.where('id').equals(id).filter((r) => !!r.back && !isUnknown(r)).modify((r) => { r.back!.isSeen = true })),
     watch: (tell: () => void) => watch(['shifts'], tell),

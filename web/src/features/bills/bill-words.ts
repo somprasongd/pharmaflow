@@ -38,7 +38,7 @@ export function filtersIn(search: string, { mayRefund, mayManage }: { mayRefund:
 }
 export const searchOf = (filters: Filters) => { const its = `${new URLSearchParams(Object.entries(filters).filter(([, value]) => value))}`; return its && `?${its}` }
 
-const count = (n: number) => n.toLocaleString('en-US')
+export const count = (n: number) => n.toLocaleString('en-US')
 export const unitOf = ({ unitName }: Pick<BillLine, 'unitName'>) => called(unitName) || `หน่วย${UNKNOWN}`
 /** Without a price that somebody set, the price is what the total is for the quantity. */
 export function priceOf({ setPriceSatang: set, totalSatang: total, qty, unitName }: BillLine) {
