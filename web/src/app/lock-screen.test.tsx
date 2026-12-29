@@ -14,6 +14,7 @@ import { choose as fill, click, find, mount, pass, press, scan, settled, until }
 import { lastUse } from './between-tabs'
 import { navigate } from './location'
 import { Program } from './program'
+import css from './styles.css?raw'
 
 // The whole program and its own stores, with a server that is made up, as is everybody in it.
 const [till, code, day] = [{ shopId: 1, deviceId: 1 }, codeOf(1), 86_400_000]
@@ -837,6 +838,24 @@ test('SYS-04/S46 SYS-04/S47 over the keys it says why too, but not while a key i
   await click(its)
   await altW()
   expect([isToldOver(), panel().includes('ยังไม่ได้เปลี่ยน: Alt+W ใช้กับ')]).toEqual([false, true])
+})
+const onPage = () => [...document.body.children].filter((its) => getComputedStyle(its).display !== 'none').map((its) => its.className)
+test('SYS-04/S44 SYS-04/S45 on A4 paper there is the sign and nothing of the screen, in the light scheme', async () => {
+  const style = document.head.appendChild(document.createElement('style'))
+  const { device } = (window as unknown as { happyDOM: { settings: { device: { mediaType: string } } } }).happyDOM.settings
+  onTestFinished(() => { style.remove(); device.mediaType = 'screen' })
+  /** The rules once more: happy-dom keeps what it made of them for the other kind. */
+  const onto = (type: string) => { device.mediaType = type; style.textContent = css.slice(css.indexOf('@page paper')) }
+  await withPharmacist()
+  await altW()
+  await see('พิมพ์ป้าย')
+  onto('screen')
+  expect(onPage()).not.toContain('paper')
+  onto('print')
+  expect(onPage()).toEqual(['paper'])
+  // happy-dom reads no Canvas or CanvasText, which are dark on light in this scheme.
+  expect(getComputedStyle(find('.paper')).colorScheme).toBe('light')
+  expect(style.textContent).toMatch(/^@page paper \{\s+size: A4;/)
 })
 test('SYS-04/S37 whoever leaves is asked once and for no PIN, and the bill stays', async () => {
   await withPharmacist()

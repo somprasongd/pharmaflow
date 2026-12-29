@@ -3,7 +3,6 @@ import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { PinAnswer } from '@/local/approve'
 import { openBills } from '@/local/open-bill'
-import css from '@/app/styles.css?raw'
 import { clock, codeOf, people, pharmacy, rightPin, staffName, withDrug } from '@/samples/sale'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
 import { DutyBar, DutyDialog, type Duty } from './duty-bar'
@@ -152,23 +151,9 @@ test('SYS-04/S43 SYS-04/S44 SYS-04/S45 the sign is there again as long as it is 
     expect([buttons().includes(printer), paper()]).toEqual([false, []])
   }
 })
-test('SYS-04/S44 SYS-04/S45 the sign is the only thing on A4 paper, in the light scheme, and gives way to a receipt', async () => {
-  const style = document.head.appendChild(document.createElement('style'))
-  const { device } = (window as unknown as { happyDOM: { settings: { device: { mediaType: string } } } }).happyDOM.settings
-  /** The rules once more: happy-dom keeps what it made of them for the other kind. */
-  const onto = (type: string) => { device.mediaType = type; style.textContent = css.slice(css.indexOf('@page paper')) }
-  onTestFinished(() => { style.remove(); device.mediaType = 'screen' })
-  const show = await mount(dialog(duty()))
-  const shown = () => [...document.body.children].filter((its) => getComputedStyle(its).display !== 'none').map((its) => its.className)
-  onto('screen')
-  expect(shown()).not.toContain('paper')
-  onto('print')
-  expect(shown()).toEqual(['paper'])
-  // happy-dom reads no Canvas or CanvasText, which are dark on light in this scheme.
-  expect(getComputedStyle(find('.paper')).colorScheme).toBe('light')
-  expect(style.textContent).toMatch(/^@page paper \{\s+size: A4;/)
-  await show(dialog(duty(), { isCovered: true }))
-  expect(paper()).toEqual([])
+test('SYS-04/S45 the sign gives way to a receipt over the dialog', async () => {
+  await mount(dialog(duty(), { isCovered: true }))
+  expect([buttons().includes(printer), paper()]).toEqual([true, []])
 })
 test('SYS-04/S48 the panel says that money may have come in, and also who is not on duty', async () => {
   const bills = openBills()
