@@ -83,6 +83,20 @@ test('OFF-01/S388 while this device does not know what the shop chose nothing co
   }
 })
 
+const own = (audience: DrugLabel['audience'], ages: Partial<DrugLabel> = any) => someLabel('OWN-1', { ...any, audience, isChecked: true, ...ages })
+const auto = (age: Age | null, labels: DrugLabel[], ...whom: DrugLabel['audience'][]) => choicesOf({ ...here(labels), chosen: whom.map((audience) => ({ code: 'OWN-1', audience, symptom: null, version: 1 })) } as LabelsHere, age)
+test('OFF-01/S392 what the shop wrote without an age comes up for no child, chosen or not, and what is for adults is not even offered', () => {
+  for (const labels of [[own('any')], [own('child')]]) for (const whom of [[], ['any'], ['child']] as const) {
+    expect(auto(of(5), labels, ...whom)).toMatchObject({ exact: labels, auto: undefined })
+    expect(auto(of(5), [...labels, plain], ...whom).auto).toBeUndefined()
+  }
+  expect(auto(of(5), [own('child', { minAgeMonths: 24 }), plain], 'child').auto?.code).toBe('OWN-1')
+  expect(auto(of(5), [own('any'), plain], 'adult').auto).toBeUndefined()
+  expect(auto(of(5), [own('adult'), plain], 'any', 'adult')).toMatchObject({ exact: [plain], isLeftOut: true })
+  for (const age of [of(30), null]) expect(auto(age, [own('any'), plain], 'any').auto?.code).toBe('OWN-1')
+  expect([auto(of(30), [own('any')]).auto?.code, auto(of(30), [own('any'), plain]).auto]).toEqual(['OWN-1', undefined])
+})
+
 test('LBL-01/S1 LBL-01/S9 a drug is whatever is not surely none, and nothing is said of one that has another name now', () => {
   const herb = thing(20, 'Demo Herb (สมมติ)', { product: { ...drug.product, legalClass: 'general' } })
   const set = setOf([...goods, drug, herb])

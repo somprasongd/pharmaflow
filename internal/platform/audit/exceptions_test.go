@@ -249,11 +249,12 @@ var shown = map[string]string{
 	"label.own_revision.decided_at":   "when",
 	"label.own_revision.decided_by":   "a number: the pharmacist who decided",
 
-	"label.product_label.product_id": "a number",
-	"label.product_label.audience":   "adults, children or any",
-	"label.product_label.code":       "a number of the central data",
-	"label.product_label.chosen_at":  "when",
-	"label.product_label.chosen_by":  "a number: the pharmacist who chose it",
+	"label.product_label.product_id":   "a number",
+	"label.product_label.audience":     "adults, children or any",
+	"label.product_label.code":         "a number of the central data",
+	"label.product_label.own_label_id": "a number: the label that the shop wrote",
+	"label.product_label.chosen_at":    "when",
+	"label.product_label.chosen_by":    "a number: the pharmacist who chose it",
 
 	"catalog.product_price.product_unit_id": "a number",
 	"catalog.product_price.price_type":      "retail or member",

@@ -17,6 +17,9 @@ export const noLabelWords: Record<NoLabel, [title: string, text: string]> = {
   no_label: [none, 'ฐานกลางไม่มีฉลากของตัวยา รูปแบบ และทางที่ใช้นี้ ไม่ว่าความแรงใด'],
 }
 
+/** Whether the shop wrote it itself, and a pharmacist accepted it. The others are of the central data. */
+export const isOfShop = ({ code }: Pick<DrugLabel, 'code'>) => code.startsWith('OWN-')
+
 const audiences = { any: 'ไม่ได้แยกผู้ใหญ่กับเด็ก', adult: 'สำหรับผู้ใหญ่', child: 'สำหรับเด็ก' }
 const age = (months: number) => [months >= 12 && `${Math.floor(months / 12)} ปี`, months % 12 && `${months % 12} เดือน`].filter(Boolean).join(' ')
 

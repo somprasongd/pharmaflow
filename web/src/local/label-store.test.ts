@@ -203,6 +203,34 @@ test('OFF-01/S388 a page from before anybody could choose kept the labels of a p
 })
 
 const post = (staffId: number, startsOn = '2026-01-01') => ({ staffId, type: 'in_charge' as const, startsOn, endsOn: null, notifiedOn: null })
+test('OFF-01/S389 OFF-01/S390 a label of the shop is here like the others, and of a product to choose for again nothing is said to be chosen, also with one that may still be used', async () => {
+  const store = await filled()
+  const own = someLabel('OWN-5', { isChecked: true, sources: [] })
+  const chosen = [{ code: 'OWN-5', audience: 'adult' as const, symptom: null, version: 1 }]
+  const its = (isToChooseAgain: boolean) => labelSet({ textsVersion: `t${isToChooseAgain}`, productsVersion: `p${isToChooseAgain}`, texts: [own, someLabel('LBL-90001')], products: [ofProduct(1, ['OWN-5', 'LBL-90001'], [], { chosen, isToChooseAgain }), ofProduct(2, ['LBL-90001'])] })
+  for (const [isAgain, told] of [[false, { chosen }], [true, { chosen: null, isToChooseAgain: true }], [false, { chosen }]] as const) {
+    expect(await store.keep(its(isAgain))).toEqual(saved)
+    const [one, two] = [await store.labels.read(sold(), 1), await store.labels.read(sold(), 2)]
+    expect(one).toMatchObject({ labels: [own, someLabel('LBL-90001')], ...told })
+    expect('isToChooseAgain' in one).toBe(isAgain)
+    expect(two).not.toHaveProperty('chosen')
+  }
+})
+
+test('OFF-01/S391 a page that did not know of choosing again kept it: of a product with a choice this device does not know it, and asks once for all', async () => {
+  const store = open()
+  await store.belongTo(here)
+  const chosen = [{ code: 'LBL-90001', audience: 'adult' as const, symptom: null, version: 1 }]
+  const its = labelSet({ products: [ofProduct(1, ['LBL-90001', 'LBL-90002'], ['LBL-90003'], { labelKey: 'k1.a', chosen }), ofProduct(2)] })
+  await store.keep(its)
+  const set = sold({ 1: 'k1.a', 2: 'k2' }, { serverTime: later * 1e10 })
+  await store.db.table('labels').where('key').startsWith('labels').modify((row: { products: { isToChooseAgain?: unknown }[] }) => { for (const p of row.products) delete p.isToChooseAgain })
+  expect([await store.labels.read(set, 1), await store.labels.read(set, 2)]).toEqual([{ ...known, chosen: null }, none])
+  const asked = await store.ask(set)
+  expect([asked.haveTexts, asked.haveProducts]).toEqual([undefined, undefined])
+  expect([await store.labels.take(its, asked), await store.labels.read(set, 1), await store.labels.asking(set, null)]).toEqual([saved, { ...known, chosen }, null])
+})
+
 test('OFF-01/S378 the shop and who is on duty, and what is missing', async () => {
   const at = Date.parse('2026-12-29T05:00:00Z')
   const people = [1, 2, 3].map((id) => ({ id, name: `สมมติ ${id}`, mayDispense: true, mayOverrideSafety: true, mayExceedDiscount: false, shut: null }))

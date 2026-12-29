@@ -41,10 +41,11 @@ func (s *Service) forDevice(ctx context.Context, who db.Actor, haveTexts, havePr
 		for _, l := range all {
 			texts = append(texts, shown(l))
 		}
-		products, err := s.ofProducts(ctx, r)
+		products, own, err := s.ofProducts(ctx, r)
 		if err != nil {
 			return err
 		}
+		texts = append(texts, own...)
 		if out.TextsVersion, out.Texts, err = unlessKept(texts, haveTexts); err != nil {
 			return err
 		}
@@ -54,34 +55,41 @@ func (s *Service) forDevice(ctx context.Context, who db.Actor, haveTexts, havePr
 	return out, err
 }
 
-// ofProducts says of every product that the shop sells what ofProduct says of one, with codes.
-func (s *Service) ofProducts(ctx context.Context, r db.Reader) ([]labelapi.LabelsOfProduct, error) {
+// ofProducts says of every product that the shop sells what ofProduct says of one, with codes. own: the labels among them that the shop wrote.
+func (s *Service) ofProducts(ctx context.Context, r db.Reader) (all []labelapi.LabelsOfProduct, own []labelapi.DrugLabel, err error) {
 	goods, err := s.goods.ListToLabel(ctx, r, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	keys, err := Keys(ctx, r)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	made, err := choicesFor(ctx, r, goods...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	found, err := s.drugs.MatchLabels(ctx, r, formulasOf(goods))
-	all := make([]labelapi.LabelsOfProduct, 0, len(goods))
+	all = make([]labelapi.LabelsOfProduct, 0, len(goods))
 	for n, f := range found {
-		one := labelapi.LabelsOfProduct{Id: goods[n].ID, LabelKey: keys[goods[n].ID], Labels: append([]string{}, f.Exact...), ToChoose: append([]string{}, f.ToChoose...)}
-		if why := cmp.Or(cannotLook(goods[n]), labelapi.NoLabel(f.Why)); why != "" {
+		one := labelapi.LabelsOfProduct{Id: goods[n].ID, LabelKey: keys[goods[n].ID], Labels: []string{}, ToChoose: append([]string{}, f.ToChoose...)}
+		used, isOld := made.written(one.Id)
+		for _, l := range used {
+			one.Labels = append(one.Labels, l.Code)
+		}
+		own, one.Labels = append(own, used...), append(one.Labels, f.Exact...)
+		if why := cmp.Or(cannotLook(goods[n]), labelapi.NoLabel(f.Why)); why != "" && len(used) == 0 {
 			one.NoneBecause = &why
 		}
-		one.Chosen, _ = made.of(one.Id, f)
+		var again []labelapi.ChosenLabel
+		one.Chosen, again = made.of(one.Id, f)
+		one.IsToChooseAgain = isOld || len(again) > 0
 		all = append(all, one)
 	}
-	return all, err
+	return all, own, err
 }
 
-// Keys is catalog.LabelKeys, with another key also whenever a pharmacist chooses a label or stops using it, so that a device asks for the labels again.
+// Keys is catalog.LabelKeys, with another key also whenever a pharmacist chooses a label or stops using it, or accepts or ends one of the shop, so that a device asks for the labels again.
 func Keys(ctx context.Context, r db.Reader) (map[int64]string, error) {
 	keys, err := catalog.LabelKeys(ctx, r)
 	if err != nil {

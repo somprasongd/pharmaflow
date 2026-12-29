@@ -525,6 +525,37 @@ test.each([['5'], ['30'], ['']])('OFF-01/S388 the labels are not here yet after 
   expect(both()).toEqual([years === '5' ? ['', ''] : ['ONE', 'ขนาดสมมติ ONE'], ['TWO', 'ขนาดสมมติ TWO']])
 })
 
+const after = (mark: string) => <LabelDialog bill={billOf(ofFull!, ofSimple!)} set={setAfter(mark)} now={() => Date.now()} focusAfter={() => null} onClose={() => {}} />
+test.each([['5'], ['30'], ['']])('LBL-01/S43 OFF-01/S390 a label of the shop says so on the screen alone, and of a drug to choose for again nothing comes up by itself, for the age "%s"', async (years) => {
+  const [own, two] = ['OWN-1', 'TWO'].map((code) => someLabel(code, { ...none, isChecked: code === 'OWN-1', name: `ฉบับ ${code}`, minAgeMonths: 24, hasDose: true, lines: [line('dose', `ขนาดสมมติ ${code}`)] })) as [DrugLabel, DrugLabel]
+  const opened = openStore()
+  const { belongTo, labels: store } = saleStore(opened)
+  await belongTo({ shopId: 1, deviceId: 1 })
+  const ofShop = [{ code: 'OWN-1', audience: 'any' as const, symptom: null, version: 1 }]
+  const keepWith = async (mark: string, isToChooseAgain: boolean) => {
+    const products = [ofProduct(10, ['OWN-1'], [], { labelKey: `k10.${mark}`, chosen: ofShop, isToChooseAgain }), ofProduct(20, ['OWN-1', 'TWO'], [], { labelKey: `k20.${mark}`, chosen: ofShop, isToChooseAgain })]
+    expect(await store.take(labelSet({ deviceId: 1, texts: [own, two], productsVersion: mark, products }), (await store.asking(setAfter(mark), null)) as AskedLabels)).toEqual({ is: 'saved' })
+  }
+  await keepWith('a', true)
+  const both = () => [full!, simple!].map(({ tradeName }) => fieldOf(tradeName, 'ขนาด').value)
+  const show = await mount(after('a'))
+  await shows(() => expect(box().textContent).not.toContain('กำลังอ่านฉลาก'))
+  if (years) await write('อายุ (ปี)', years)
+  expect(both()).toEqual(['', ''])
+  for (const { tradeName } of [full!, simple!]) expect(section(tradeName)).toMatch(/^(?!.*ยังไม่รู้ว่าร้านเลือก).*ต้องเลือกฉลากของยานี้ใหม่/s)
+  await keepWith('b', false)
+  opened.db.close()
+  await show(after('b'))
+  // Of two, one that is only for some is for a person to choose while nobody knows the age (OFF-01/S382).
+  await shows(() => expect(both()).toEqual(['ขนาดสมมติ OWN-1', years ? 'ขนาดสมมติ OWN-1' : '']))
+  await choose(fieldOf(simple!.tradeName, 'ข้อความจาก'), 'OWN-1')
+  expect(section(simple!.tradeName)).toContain('ฉลากของร้าน')
+  expect(section(simple!.tradeName)).not.toContain('ยังไม่ตรวจ')
+  expect(label(simple!.tradeName).textContent).not.toContain('ฉลากของร้าน')
+  await choose(fieldOf(simple!.tradeName, 'ข้อความจาก'), 'TWO')
+  expect(section(simple!.tradeName)).toContain('ยังไม่ตรวจ')
+})
+
 test('LBL-01/S34 with somebody off duty since the sale the one who is left is not taken without asking', async () => {
   await keep([adult])
   for (const [left, signer] of [[at - 1, '3'], [at, ''], [at + 1, '']] as const) {

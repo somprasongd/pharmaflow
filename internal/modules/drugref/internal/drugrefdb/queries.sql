@@ -164,7 +164,7 @@ where n.revision_id = any (sqlc.arg(revisions)::bigint[]) order by n.revision_id
 
 -- name: ListPhrases :many
 -- Those in use with one of these codes, and these revisions, in use or not.
-select c.code, p.revision_id, p.text_th from drugref.phrase p join drugref.content_revision r on r.id = p.revision_id join drugref.content c on c.id = r.content_id
+select c.code, p.revision_id, p.text_th, (c.withdrawn_at is null)::boolean as is_in_use from drugref.phrase p join drugref.content_revision r on r.id = p.revision_id join drugref.content c on c.id = r.content_id
 where p.revision_id = any (sqlc.arg(revisions)::bigint[]) or c.code = any (sqlc.arg(codes)::text[]) and c.current_revision_id = p.revision_id and c.withdrawn_at is null;
 
 -- name: ListLabelSources :many

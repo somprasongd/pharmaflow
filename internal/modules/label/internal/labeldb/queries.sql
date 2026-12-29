@@ -1,7 +1,7 @@
 -- name: ListChoices :many
 -- Of the legal entity of the transaction. No product: of all of them.
-select l.product_id, l.audience, l.symptom, l.code::text as code, l.drug_key, l.label_key, l.version from label.product_label l
-where l.code is not null and (cardinality(sqlc.arg(products)::bigint[]) = 0 or l.product_id = any (sqlc.arg(products)::bigint[])) order by l.product_id, l.symptom nulls first, l.audience, l.id;
+select l.product_id, l.audience, l.symptom, coalesce(l.code, 'OWN-' || l.own_label_id)::text as code, l.drug_key, l.label_key, l.version from label.product_label l
+where num_nonnulls(l.code, l.own_label_id) = 1 and (cardinality(sqlc.arg(products)::bigint[]) = 0 or l.product_id = any (sqlc.arg(products)::bigint[])) order by l.product_id, l.symptom nulls first, l.audience, l.id;
 
 -- name: ListDrugChanges :many
 -- The last one of each of these products. One that never changed is not there.
@@ -12,19 +12,20 @@ insert into label.drug_change (product_id, created_by) values (sqlc.arg(product)
 
 -- name: Choose :execrows
 -- No row: somebody else chose or stopped since this version. It is 0 where nothing is chosen.
-insert into label.product_label as l (product_id, audience, symptom, code, drug_key, label_key, chosen_by)
-values (sqlc.arg(product), sqlc.arg(audience), sqlc.narg(symptom), sqlc.arg(code)::text, sqlc.arg(drug_key), sqlc.arg(label_key), sqlc.arg(by))
-on conflict on constraint product_label_one_each do update set code = excluded.code, drug_key = excluded.drug_key, label_key = excluded.label_key, version = l.version + 1, chosen_at = now(), chosen_by = excluded.chosen_by
-where case when l.code is null then 0 else l.version end = sqlc.arg(version)::int;
+insert into label.product_label as l (product_id, audience, symptom, code, own_label_id, drug_key, label_key, chosen_by)
+values (sqlc.arg(product), sqlc.arg(audience), sqlc.narg(symptom), sqlc.narg(code), sqlc.narg(own), sqlc.arg(drug_key), sqlc.arg(label_key), sqlc.arg(by))
+on conflict on constraint product_label_one_each do update set code = excluded.code, own_label_id = excluded.own_label_id, drug_key = excluded.drug_key, label_key = excluded.label_key, version = l.version + 1, chosen_at = now(), chosen_by = excluded.chosen_by
+where case when num_nonnulls(l.code, l.own_label_id) = 0 then 0 else l.version end = sqlc.arg(version)::int;
 
 -- name: StopChoosing :execrows
-update label.product_label l set code = null, version = l.version + 1, chosen_at = now(), chosen_by = sqlc.arg(by)
-where l.product_id = sqlc.arg(product) and l.audience = sqlc.arg(audience) and l.symptom is not distinct from sqlc.narg(symptom)::text and l.code is not null and l.version = sqlc.arg(version);
+update label.product_label l set code = null, own_label_id = null, version = l.version + 1, chosen_at = now(), chosen_by = sqlc.arg(by)
+where l.product_id = sqlc.arg(product) and l.audience = sqlc.arg(audience) and l.symptom is not distinct from sqlc.narg(symptom)::text and num_nonnulls(l.code, l.own_label_id) = 1 and l.version = sqlc.arg(version);
 
 -- name: ListMarks :many
--- For each product for which a label was chosen, a text that is another one whenever that is, or the drug.
+-- For each product that has a label that was chosen, or that the shop wrote and a pharmacist accepted, a text that is another one whenever one of those is, or the drug. A draft changes nothing.
 select x.product_id, left(md5(string_agg(x.said, ' ' order by x.said)), 12)::text as mark from (
-  select l.product_id, 'chosen ' || l.id || ' ' || l.version as said, true as is_label from label.product_label l where l.code is not null
+  select l.product_id, 'chosen ' || l.id || ' ' || l.version as said, true as is_label from label.product_label l where num_nonnulls(l.code, l.own_label_id) = 1
+  union all select w.product_id, 'own ' || max(r.id), true from label.own_label w join label.own_revision r on r.own_label_id = w.id and r.is_accepted where w.ended_at is null group by w.id
   union all select d.product_id, 'drug ' || max(d.id), false from label.drug_change d group by d.product_id) x
 group by x.product_id having bool_or(x.is_label) order by x.product_id;
 
@@ -33,17 +34,17 @@ group by x.product_id having bool_or(x.is_label) order by x.product_id;
 select pg_advisory_xact_lock(hashtextextended('label.own ' || sqlc.arg(product)::bigint, 0));
 
 -- name: ListOwn :many
--- Every revision of what the shop wrote for a product, the last one first. Not of a label that nobody wants any more.
-select w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at
-from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.ended_at is null and w.product_id = sqlc.arg(product) order by w.id, r.number desc;
+-- Every revision of what the shop wrote for each of these products, the last one first. Not of a label that nobody wants any more.
+select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at
+from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.ended_at is null and w.product_id = any (sqlc.arg(products)::bigint[]) order by w.product_id, w.id, r.number desc;
 
 -- name: ListOwnLines :many
 select n.revision_id, n.field, coalesce(n.phrase_revision_id, 0)::bigint as phrase, n.numbers, n.text_th from label.own_label w join label.own_revision r on r.own_label_id = w.id join label.own_line n on n.revision_id = r.id
-where w.ended_at is null and w.product_id = sqlc.arg(product) order by n.revision_id, n.position;
+where w.ended_at is null and w.product_id = any (sqlc.arg(products)::bigint[]) order by n.revision_id, n.position;
 
 -- name: ListWaiting :many
 -- The products with a last revision that waits for a pharmacist.
-select w.product_id::text from label.own_label w join label.own_revision r on r.own_label_id = w.id
+select w.product_id from label.own_label w join label.own_revision r on r.own_label_id = w.id
 where w.ended_at is null and r.is_accepted is null and not exists (select from label.own_revision o where o.own_label_id = w.id and o.number > r.number) group by w.product_id order by w.product_id;
 
 -- name: AddOwn :one

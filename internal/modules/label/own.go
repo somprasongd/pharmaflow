@@ -3,11 +3,13 @@ package label
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -27,16 +29,52 @@ const mostPrinted = 300
 
 var likeBarcode = regexp.MustCompile(`[0-9]{8}|^[ ()]*([0-9][ ()]*){6,}$`)
 
-// ownFor is what the legal entity of a transaction wrote for a product, with the drafts. It is for whoever writes or decides, and never for a device.
-func ownFor(ctx context.Context, r db.Reader, product int64) (all []labelapi.OwnLabel, err error) {
-	q := labeldb.New(r)
-	rows, err := q.ListOwn(ctx, product)
-	if err != nil || len(rows) == 0 {
-		return nil, err
+// thaiKeys is what the keys 0 to 9 write on a Thai keyboard, where a scanner presses them too.
+const thaiKeys = "จๅ/-ภถุึคต"
+
+// pressed is a text as the keys were pressed, as far as the digits go (english in web/src/ui/scan.ts).
+func pressed(text string) string {
+	return strings.Map(func(r rune) rune {
+		if n := slices.Index([]rune(thaiKeys), r); n >= 0 {
+			return rune("0123456789"[n])
+		} else if r == '_' {
+			return '3'
+		} else if strings.ContainsRune(`+",.()?`, r) || r >= 0x0e00 && r <= 0x0e7f {
+			return 'x'
+		}
+		return ' '
+	}, text)
+}
+
+// ofShop is what the code of a label begins with that a shop wrote. Its id follows, as in ListChoices.
+const ofShop = "OWN-"
+
+// ownOf is the id of the label that a shop wrote, or nil for a code of the central data.
+func ownOf(code string) *int64 {
+	n, isOwn := strings.CutPrefix(code, ofShop)
+	id, err := strconv.ParseInt(n, 10, 64)
+	if !isOwn || err != nil {
+		return nil
 	}
-	lines, err := q.ListOwnLines(ctx, product)
+	return &id
+}
+
+// revisionOf is one revision of a label that a shop wrote.
+type revisionOf struct {
+	label  int64
+	number int32
+}
+
+// ownFor is what the legal entity of a transaction wrote for each of these products, with the drafts, and in which revisions a phrase is that was withdrawn since. What may be used is in written.
+func ownFor(ctx context.Context, r db.Reader, products []int64) (of map[int64][]labelapi.OwnLabel, gone map[revisionOf]bool, err error) {
+	q := labeldb.New(r)
+	rows, err := q.ListOwn(ctx, products)
+	if err != nil || len(rows) == 0 {
+		return nil, nil, err
+	}
+	lines, err := q.ListOwnLines(ctx, products)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var asked []int64
 	for _, n := range lines {
@@ -44,13 +82,13 @@ func ownFor(ctx context.Context, r db.Reader, product int64) (all []labelapi.Own
 	}
 	_, phrases, err := drugref.New().Phrases(ctx, r, nil, asked)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	said := map[int64][]labelapi.OwnLine{}
+	said, lost := map[int64][]labelapi.OwnLine{}, map[int64]bool{}
 	for _, n := range lines {
 		var numbers map[string]string
 		if err := json.Unmarshal(n.Numbers, &numbers); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		one := labelapi.OwnLine{Field: labelapi.LabelLineField(n.Field), Numbers: numbersOf(numbers)}
 		if n.TextTh != nil {
@@ -59,10 +97,13 @@ func ownFor(ctx context.Context, r db.Reader, product int64) (all []labelapi.Own
 			its := phrases[n.Phrase]
 			one.Phrase = &its.Code
 			one.Text, _ = its.With(numbers)
+			lost[n.RevisionID] = lost[n.RevisionID] || !its.IsInUse
 		}
 		said[n.RevisionID] = append(said[n.RevisionID], one)
 	}
+	of, gone = map[int64][]labelapi.OwnLabel{}, map[revisionOf]bool{}
 	for _, v := range rows { // the last revision of each comes first
+		all := of[v.ProductID]
 		if len(all) == 0 || all[len(all)-1].Id != v.LabelID {
 			all = append(all, labelapi.OwnLabel{Id: v.LabelID, Version: v.Version})
 		}
@@ -72,8 +113,33 @@ func ownFor(ctx context.Context, r db.Reader, product int64) (all []labelapi.Own
 		if v.DecidedAt.Valid {
 			l.Revisions[len(l.Revisions)-1].DecidedAt = &v.DecidedAt.Time
 		}
+		of[v.ProductID], gone[revisionOf{v.LabelID, v.Number}] = all, lost[v.ID]
 	}
-	return all, nil
+	return of, gone, nil
+}
+
+// written is the labels of the shop that are used for a product: of each the last revision that a pharmacist accepted. isOld: one is not used any more, as the product is another
+// one now or a phrase in it was withdrawn.
+func (c choices) written(product int64) (used []labelapi.DrugLabel, isOld bool) {
+	for _, l := range c.own[product] {
+		at := slices.IndexFunc(l.Revisions, func(v labelapi.OwnRevision) bool { return v.IsAccepted != nil && *v.IsAccepted })
+		if at < 0 {
+			continue
+		}
+		v := l.Revisions[at]
+		if v.DrugKey != c.keys[product] || c.gone[revisionOf{l.Id, v.Number}] {
+			isOld = true
+			continue
+		}
+		one := labelapi.DrugLabel{Code: ofShop + strconv.FormatInt(l.Id, 10), Release: v.Number, IsChecked: true, Name: v.Text.Name, Audience: v.Text.Audience, MinAgeMonths: v.Text.MinAgeMonths, MaxAgeMonths: v.Text.MaxAgeMonths,
+			DoseSource: labelapi.Prescriber, Lines: []labelapi.LabelLine{}, Sources: []labelapi.LabelSource{}}
+		for _, n := range v.Text.Lines {
+			one.HasDose = one.HasDose || n.Field == labelapi.Dose
+			one.Lines = append(one.Lines, labelapi.LabelLine{Field: n.Field, Text: n.Text})
+		}
+		used = append(used, one)
+	}
+	return used, isOld
 }
 
 // numbersOf is always in the same order, so that the same line is known again.
@@ -94,11 +160,7 @@ func (s *Service) toChange(ctx context.Context, tx *db.Tx, product int64) (drugK
 		return "", nil, err
 	}
 	made, err := choicesFor(ctx, tx, its)
-	if err != nil {
-		return "", nil, err
-	}
-	own, err = ownFor(ctx, tx, product)
-	return made.keys[product], own, err
+	return made.keys[product], made.own[product], err
 }
 
 // checked cleans what somebody typed, and gives the lines as they are saved.
@@ -123,7 +185,7 @@ func (s *Service) checked(ctx context.Context, r db.Reader, typed labelapi.OwnTe
 	}
 	var codes []string
 	for _, l := range typed.Lines {
-		if l.Phrase != nil {
+		if l.Phrase != nil && !strings.ContainsRune(*l.Phrase, 0) { // the database refuses to look for that
 			codes = append(codes, *l.Phrase)
 		}
 	}
@@ -154,7 +216,7 @@ func (s *Service) checked(ctx context.Context, r db.Reader, typed labelapi.OwnTe
 			return typed, nil, err
 		}
 		fields[l.Field] = strings.TrimSpace(fields[l.Field] + " " + l.Text)
-		if whole := fields[l.Field]; !l.Field.Valid() || utf8.RuneCountInString(whole) > mostPrinted || likeBarcode.MatchString(whole) {
+		if whole := fields[l.Field]; !l.Field.Valid() || utf8.RuneCountInString(whole) > mostPrinted || likeBarcode.MatchString(whole) || likeBarcode.MatchString(pressed(whole)) {
 			no(at, "ข้อความของช่องนี้รวมกันต้องไม่เกิน 300 ตัวอักษร และไม่มีเลขเหมือน Barcode จึงจะพิมพ์ได้")
 		}
 	}
@@ -179,28 +241,36 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 		if err != nil {
 			return err
 		}
-		of, number := int64(0), int32(1)
+		if typed.DrugKey != drugKey {
+			return errDrugChanged
+		}
+		of, number, version := int64(0), int32(1), typed.Version
 		for _, l := range all {
 			if typed.Id != nil && *typed.Id != l.Id {
 				continue
 			}
 			last := l.Revisions[0]
-			if isDone := last.IsAccepted == nil && !isPharmacist || last.IsAccepted != nil && *last.IsAccepted; isDone && last.DrugKey == typed.DrugKey && reflect.DeepEqual(last.Text, text) {
-				return nil // the same once more
-			} else if typed.Id != nil {
+			at := slices.IndexFunc(l.Revisions, func(v labelapi.OwnRevision) bool { return v.DrugKey == drugKey && reflect.DeepEqual(v.Text, text) })
+			isWaiting, isAccepted := last.IsAccepted == nil, last.IsAccepted != nil && *last.IsAccepted
+			if at == 0 && (isAccepted || isWaiting && !isPharmacist) || at > 0 && typed.Id == nil {
+				return nil // the same once more, also when there is a newer one since
+			} else if at == 0 && typed.Id == nil && !isWaiting {
+				return errChanged // it was refused since
+			} else if at == 0 || typed.Id != nil { // a pharmacist who writes what waits accepts it
 				of, number = l.Id, last.Number+1
 			}
+			if at == 0 && typed.Id == nil {
+				version = l.Version
+			}
 		}
-		if typed.DrugKey != drugKey {
-			return errDrugChanged
-		} else if typed.Id != nil && of == 0 {
+		if typed.Id != nil && of == 0 {
 			return errChanged
 		} else if err := audit.Do(ctx, tx, ownWritten, ""); err != nil {
 			return err
 		}
 		q := labeldb.New(tx)
 		if of != 0 {
-			err = unlessChanged(q.ChangeOwn(ctx, labeldb.ChangeOwnParams{ID: of, Version: typed.Version, By: who.Staff}))
+			err = unlessChanged(q.ChangeOwn(ctx, labeldb.ChangeOwnParams{ID: of, Version: version, By: who.Staff}))
 		} else {
 			of, err = q.AddOwn(ctx, id)
 		}
@@ -220,7 +290,7 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 // decide is what a pharmacist says about the last draft of a label, or that nobody wants the label any more.
 func (s *Service) decide(ctx context.Context, who db.Actor, id int64, typed labelapi.OwnLabelDecision) error {
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
-		if err := org.LockRights(ctx, tx, org.Classify); err != nil {
+		if err := org.LockRights(ctx, tx, org.EditGoods, org.Classify); err != nil { // whoever may not read the words may not decide on them
 			return err
 		}
 		action := map[labelapi.OwnLabelDecisionDecision]string{labelapi.Accept: ownAccepted, labelapi.Refuse: ownRefused, labelapi.End: ownEnded}[typed.Decision]
@@ -244,7 +314,16 @@ func (s *Service) decide(ctx context.Context, who db.Actor, id int64, typed labe
 			return errChanged
 		} else if action == ownAccepted && last.DrugKey != drugKey {
 			return errDrugChanged
-		} else if err := audit.Do(ctx, tx, action, ""); err != nil { // the reason may repeat the text, and the row keeps it
+		}
+		if action == ownAccepted {
+			_, _, err := s.checked(ctx, tx, last.Text)
+			if _, isWrong := errors.AsType[*problem.Problem](err); isWrong {
+				return errPhraseChanged
+			} else if err != nil {
+				return err
+			}
+		}
+		if err := audit.Do(ctx, tx, action, ""); err != nil { // the reason may repeat the text, and the row keeps it
 			return err
 		}
 		q := labeldb.New(tx)
@@ -255,7 +334,15 @@ func (s *Service) decide(ctx context.Context, who db.Actor, id int64, typed labe
 	})
 }
 
-// ToDecide is the ids of the products with a draft that waits for a pharmacist of the legal entity.
-func ToDecide(ctx context.Context, r db.Reader) ([]string, error) {
-	return labeldb.New(r).ListWaiting(ctx)
+// ToDecide is the ids of the products that the shop of the transaction sells with a draft that waits for a pharmacist.
+func ToDecide(ctx context.Context, r db.Reader) (ids []string, err error) {
+	some, err := labeldb.New(r).ListWaiting(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all, err := sold(ctx, r, some)
+	for _, its := range all {
+		ids = append(ids, strconv.FormatInt(its.ID, 10))
+	}
+	return ids, err
 }
