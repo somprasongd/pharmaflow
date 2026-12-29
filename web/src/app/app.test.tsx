@@ -222,6 +222,7 @@ const pagesOf: Record<Right, string[]> = {
   'view-drug-register': ['ขย.'],
   'track-and-trace': ['Track and Trace'],
   'manage-shop': ['เครื่องมือข้อมูล', 'ร้าน เครื่อง และระบบ', 'พนักงาน'],
+  'record-duty-pharmacists': [], // the page is opened from the menu of the person and from that of the shop (SYS-04/S12)
 }
 test.each([...allRights])('menu/S14 the right %s is enough for every page where it does its work', (right) => {
   expect(pagesFor([right])).toEqual(['Dashboard', 'งานค้าง', ...pagesOf[right]])

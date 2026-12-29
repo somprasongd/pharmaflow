@@ -46,7 +46,7 @@ const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
 /** The end of the address names a part, such as #topics. With one that nobody knows: the first part. */
 const tabInAddress = () => (location.hash === passwordHash ? 'devices' : tabs.find(({ id }) => location.hash === `#${id}`)?.id ?? 'shop')
 
-export function SettingsPage({ title }: { title: string }) {
+export function SettingsPage({ title, top }: { title: string; /** What this person has to know first. */ top?: ReactNode }) {
   const { settings, problem, onReload } = useSettings()
   const [typed, setTyped] = useState('')
   const [picked, setPicked] = useState<string>(tabInAddress)
@@ -118,6 +118,7 @@ export function SettingsPage({ title }: { title: string }) {
   }
   return (
     <Page title={title}>
+      {top}
       <div className="w-full max-w-md"><TextField label="ค้นหาค่าตั้ง" type="search" autoComplete="off" placeholder="เช่น vat, ล็อกจอ, มืด" value={typed} onChange={setTyped} /></div>
       {problem}
       {mayNot && <NoRight />}
