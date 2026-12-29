@@ -19,7 +19,10 @@ var (
 	unlimited = strings.Fields("gum sublingual lozenge gargle mouth_paste mouth_spray eye_drops eye_ointment ear nasal inhaler nebuliser vapour cream ointment gel lotion skin_solution skin_spray skin_powder skin_paste shampoo plaster patch vaginal_tablet vaginal_cream suppository enema injection")
 )
 
-// plenty is more than any limit, and so little that no sum of all lines is too large.
+// unsure is what to say instead of a bill that was sold before the server was restored: what is here of a product may be older than what the terminal had.
+var unsure = map[string]string{NoPrescription: PrescriptionUnchecked, TramadolSold: DrugRulesUnchecked, OverLimit: LimitUnchecked, LimitUncountable: LimitUnchecked}
+
+// plenty is more millilitres than any limit, and so little that no sum of all lines is too large.
 const plenty = 1_000_000
 
 // limited is how much of a drug with a limit is in a line. ml: 0 of what is no liquid.
@@ -36,7 +39,7 @@ func ofLaw(b Bill, units []catalog.Unit, of []*catalog.ToPrice, in map[int64]cat
 		if u == nil {
 			continue
 		}
-		l, its := b.Lines[i], in[b.Lines[i].Product]
+		l, its, base := b.Lines[i], in[b.Lines[i].Product], inBase(b.Lines[i].Qty, b.Lines[i].Factor)
 		add := func(is bool, why string) { all = addTo(all, is, i+1, why) }
 		add(isClass(*u, "special"), NoPrescription) // no bill can have one yet
 		add(its.Has[tramadol] && !its.Since[tramadol], TramadolSold)
@@ -54,10 +57,10 @@ func ofLaw(b Bill, units []catalog.Unit, of []*catalog.ToPrice, in map[int64]cat
 			add(true, LimitUnchecked)
 		case !canCount:
 			add(true, LimitUncountable)
-		case l.Qty < 1 || !isUnitOf(units, l): // QtyWrong, UnitOther
+		case base == nil || !isUnitOf(units, l): // QtyWrong, UnitOther
 			add(true, LimitUnchecked)
 		default:
-			one := limited{line: i + 1, count: min(int64(l.Qty)*int64(l.Factor), plenty)}
+			one := limited{line: i + 1, count: int64(*base)}
 			if isTablet {
 				ofTablets = append(ofTablets, one)
 				continue

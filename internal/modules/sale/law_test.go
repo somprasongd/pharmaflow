@@ -3,11 +3,13 @@ package sale
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 )
@@ -25,6 +27,11 @@ const lawful = more + ";" + regulated + `; insert into drugref.legal_class (code
 // as says what product 1 is counted with.
 func as(form, base string, ml int) string {
 	return fmt.Sprintf("; update catalog.product set dosage_form = nullif('%s', ''), bottle_ml = nullif(%d, 0) where id = 1; update catalog.product_unit set name = '%s' where id = 1", form, ml, base)
+}
+
+// into merges tramadol into something that product 1 has.
+func into(release int) string {
+	return fmt.Sprintf("; update drugref.ingredient set merged_into_id = null, merged_release_id = null where code = 'ING-00752'; update drugref.ingredient set merged_into_id = (select id from drugref.ingredient where code = 'ING-90004'), merged_release_id = (select id from drugref.release where version = %d) where code = 'ING-00752'", release)
 }
 
 func class(is string) string {
@@ -84,13 +91,41 @@ func TestTheServerLooksAtTheLawItself(t *testing.T) {
 		{"POS-07/S47 since", has("ING-90027"), []Line{pieces(1, 21)}, every, "1:limit_unchecked "},
 		{"POS-07/S47 and into one for allergies", has("ING-90037") + drops(60), []Line{pieces(1, 4)}, every, "1:limit_unchecked "},
 		{"POS-07/S47 a unit that holds another number", cough + tablet, []Line{with(sold(pieces(1, 30)), func(b *Bill) { b.Lines[0].Factor = 2 }).Lines[0]}, every, "1:unit_other 0:no_total 1:limit_unchecked "},
+		{"POS-07/S47 none, and the other line is right", "", []Line{pieces(1, 0), pieces(1, 10)}, every, "1:qty_wrong 2:wrong_input 0:no_total 1:limit_unchecked "},
+		{"POS-07/S47 more than there can be, and the other line is right", "", []Line{with(sold(box()), func(b *Bill) { b.Lines[0].Qty = math.MaxInt32 }).Lines[0], pieces(1, 10)}, every, "1:qty_wrong 1:line_total_other 0:total_other 1:limit_unchecked "},
+		{"POS-07/S47 tramadol merged into what it has, since", has("ING-90004") + into(9007), []Line{box()}, every, rules},
+		{"POS-07/S44 and before", into(9001), []Line{box()}, every, "1:tramadol_sold " + rules},
 	} {
 		if one.sql != "" {
 			s.run(t, strings.TrimPrefix(one.sql, ";"))
 		}
 		equal(t, one.what, s.everything(t, byte(i+1), with(sold(one.lines...), one.is)), one.want)
 	}
-	equal(t, "POS-07/S41 every bill is there with its goods", s.rows(t, "select concat_ws(' ', count(*), (select count(*) from sale.sale_line where qty_base is null)) from sale.sale"), "35 0")
+	equal(t, "POS-07/S41 every bill is there with its goods", s.rows(t, "select concat_ws(' ', count(*), (select count(*) from sale.sale_line where qty_base is null)) from sale.sale"), "39 2")
+}
+
+func TestABillOfBeforeARestoreBreaksNoLaw(t *testing.T) {
+	s := setup(t)
+	s.run(t, lawful)
+	before := SoldWith{Epoch: "made up", SetAt: time.Now().Add(time.Minute).Format(time.RFC3339)} // so every number still means the same
+	const those = "'no_prescription', 'tramadol_sold', 'over_limit', 'limit_uncountable', 'prescription_unchecked', 'limit_unchecked', 'drug_rules_unchecked', 'goods_other'"
+	for i, one := range []struct{ what, sql, now, before string }{
+		{"too many", has("ING-90004", "ING-00221") + as("tablet", "เม็ด", 0), OverLimit, LimitUnchecked},
+		{"nobody can count it", as("", "เม็ด", 0), LimitUncountable, LimitUnchecked},
+		{"nothing wrong", as("lozenge", "เม็ด", 0), "", ""},
+		{"tramadol", has("ING-90004", "ING-00752"), "drug_rules_unchecked tramadol_sold", DrugRulesUnchecked},
+		{"specially controlled", class("special") + ";" + has("ING-90004"), "drug_rules_unchecked no_prescription", "drug_rules_unchecked prescription_unchecked"},
+	} {
+		s.run(t, strings.TrimPrefix(one.sql, ";"))
+		for n, with := range []SoldWith{{}, before} {
+			no := 2*i + n + 1
+			b := bill(no, pieces(1, 21))
+			looked(claimable...)(&b)
+			s.sendWith(t, with, 1, event(no), "A", fmt.Sprint(no), body(b))
+			got := s.rows(t, fmt.Sprintf("select coalesce(string_agg(c.why, ' ' order by c.why), '') from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '%s' and c.why in (%s)", event(no), those))
+			equal(t, "POS-07/S46 before a restore: "+one.what, got, []string{one.now, one.before}[n])
+		}
+	}
 }
 
 func TestWhatWasSavedAfterTheSaleBreaksNoLaw(t *testing.T) {

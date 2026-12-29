@@ -110,8 +110,7 @@ var (
 	// alsoWrong is what stops a bill there and what the server finds to be wrong too, of the same lines and of no others (POS-07/S49).
 	alsoWrong = map[string]string{"no_prescription": NoPrescription, "tramadol_not_sold": TramadolSold, "tramadol_not_ready": TramadolSold,
 		"over_limit": OverLimit, "limit_form_unknown": LimitUncountable, "limit_unit_unknown": LimitUncountable, "limit_form_uncountable": LimitUncountable, "limit_liquid_uncountable": LimitUncountable}
-	// silent is where the server says nothing yet although the terminal stops: what has warfarin in it and is no drug, as gates.go
-	// goes by the kind of a product. silentSays is all that it says of such a line. Whoever closes this takes the products out.
+	// silent are compared by silentSays, which is all that the server says of such a line: gates.go goes by the kind of a product.
 	silent     = []string{"อาหารเสริมมีวาร์ฟารินสมมติ"}
 	silentSays = []string{HistoryUnchecked, TotalUnknown}
 	someGates  = regexp.MustCompile(`(\d+)(?:-(\d+))?`)

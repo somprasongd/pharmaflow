@@ -42,6 +42,6 @@ test('POS-07/S50 what the server found to be wrong is told apart from what nobod
   for (const [what, next] of wrong.map(wordsOf)) {
     expect(what).toMatch(/^เซิร์ฟเวอร์ตรวจแล้วพบว่าขาย/)
     expect(next).toContain('ให้เภสัชกรผู้มีหน้าที่ดูบิลนี้')
-    expect(what + next).not.toMatch(/ยังไม่ได้ตรวจ|ปลอดภัย|แพ้|โรค|ตั้งครรภ์/)
+    expect(what + next).not.toMatch(/ยังไม่ได้ตรวจ|ปลอดภัย|แพ้ยา|โรค|ตั้งครรภ์/)
   }
 })

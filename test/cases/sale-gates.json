@@ -100,6 +100,8 @@
     "ยาเม็ดแก้แพ้สมมติ": { "kind": "drug", "class": "dangerous", "has": [203], "form": "tablet", "unit": "เม็ด" },
     "ยาน้ำแก้แพ้ขวดเล็กสมมติ": { "kind": "drug", "class": "dangerous", "has": [155], "form": "oral_drops", "unit": "ขวด", "ml": 30 },
     "ยาน้ำแก้แพ้ขวดใหญ่สมมติ": { "kind": "drug", "class": "dangerous", "has": [238], "form": "oral_liquid", "unit": "ขวด", "ml": 181 },
+    "ยาน้ำแก้แพ้ขวดกลางสมมติ": { "kind": "drug", "class": "dangerous", "has": [155], "form": "oral_liquid", "unit": "ขวด", "ml": 100 },
+    "ยาน้ำแก้ไอขวดเล็กสมมติ": { "kind": "drug", "class": "dangerous", "has": [221], "form": "oral_liquid", "unit": "ขวด", "ml": 30 },
     "ยาอมแก้ไอสมมติ": { "kind": "drug", "class": "dangerous", "has": [221], "form": "lozenge", "unit": "เม็ด" },
     "ยาทั่วไปแก้ไอเม็ดสมมติ": { "kind": "drug", "class": "general", "has": [221], "form": "tablet", "unit": "เม็ด" }
   },
@@ -215,6 +217,9 @@
     { "name": "POS-07/S42 POS-07/S49 ยาแก้แพ้ 4 ขวดที่ไม่ถึง 180 มล.", "lines": [{ "product": "ยาน้ำแก้แพ้ขวดเล็กสมมติ", "quantity": 4 }], "want": ["26 blocked over_limit, line 1, by nobody, antihistamine 4 of 3, 120 ml of 180", "26 unknown limit_earlier_unchecked, line 1"] },
     { "name": "POS-07/S42 POS-07/S49 ยาแก้แพ้ 1 ขวดที่เกิน 180 มล.", "lines": [{ "product": "ยาน้ำแก้แพ้ขวดใหญ่สมมติ", "quantity": 1 }], "want": ["26 blocked over_limit, line 1, by nobody, antihistamine 1 of 3, 181 ml of 180", "26 unknown limit_earlier_unchecked, line 1"] },
     { "name": "POS-07/S42 POS-07/S49 เม็ดรวม 21 จากแผงและเม็ด ยาน้ำไม่เกิน", "lines": [{ "product": "ยาแก้ไอแคปซูลขายเป็นแผงสมมติ", "quantity": 2 }, { "product": "ยาน้ำแก้ไอผสมยาแก้แพ้สมมติ", "quantity": 1 }, { "product": "ยาแก้ไอเม็ดสมมติ", "quantity": 1 }], "want": ["8 warning duplicate_in_bill, line 1 2 3, by seller, ingredient 221", "26 blocked over_limit, line 1 3, by nobody, dextromethorphan 21 of 20", "26 unknown limit_earlier_unchecked, line 1 2 3"] },
-    { "name": "POS-07/S45 POS-07/S49 รูปแบบที่ประกาศไม่ได้พูดถึง และยาทั่วไป จำนวนมากก็ไม่ขึ้น", "lines": [{ "product": "ยาอมแก้ไอสมมติ", "quantity": 50 }, { "product": "ยาทั่วไปแก้ไอเม็ดสมมติ", "quantity": 50 }], "want": ["8 warning duplicate_in_bill, line 1 2, by seller, ingredient 221"] }
+    { "name": "POS-07/S45 POS-07/S49 รูปแบบที่ประกาศไม่ได้พูดถึง และยาทั่วไป จำนวนมากก็ไม่ขึ้น", "lines": [{ "product": "ยาอมแก้ไอสมมติ", "quantity": 50 }, { "product": "ยาทั่วไปแก้ไอเม็ดสมมติ", "quantity": 50 }], "want": ["8 warning duplicate_in_bill, line 1 2, by seller, ingredient 221"] },
+    { "name": "POS-07/S42 POS-07/S49 สองบรรทัดไม่ถึง 3 ขวด แต่มิลลิลิตรรวมเกิน", "lines": [{ "product": "ยาน้ำแก้แพ้ขวดกลางสมมติ", "quantity": 1 }, { "product": "ยาน้ำแก้แพ้ขวดกลางสมมติ", "quantity": 1 }], "want": ["26 blocked over_limit, line 1 2, by nobody, antihistamine 2 of 3, 200 ml of 180", "26 unknown limit_earlier_unchecked, line 1 2"] },
+    { "name": "POS-07/S42 POS-07/S49 สองบรรทัดไม่ถึง 180 มล. แต่ขวดรวมเกิน", "lines": [{ "product": "ยาน้ำแก้แพ้ขวดเล็กสมมติ", "quantity": 2 }, { "product": "ยาน้ำแก้แพ้ขวดเล็กสมมติ", "quantity": 2 }], "want": ["26 blocked over_limit, line 1 2, by nobody, antihistamine 4 of 3, 120 ml of 180", "26 unknown limit_earlier_unchecked, line 1 2"] },
+    { "name": "POS-07/S42 POS-07/S49 ยาน้ำแก้ไอกับยาน้ำแก้แพ้นับแยกกัน", "lines": [{ "product": "ยาน้ำแก้ไอขวดเล็กสมมติ", "quantity": 2 }, { "product": "ยาน้ำแก้แพ้ขวดเล็กสมมติ", "quantity": 2 }], "want": ["26 unknown limit_earlier_unchecked, line 1 2"] }
   ]
 }
