@@ -61,8 +61,10 @@ const longest = 100
 /** The words of a name without its strengths and without the signs around them. */
 const bareWords = (rest: string) => rest.split(' ').map((word) => word.replace(/^[,;+/()[\]-]+|[,;+/()[\]-]+$/g, '')).filter(Boolean)
 const bareOf = (rest: string) => squeezed(bareWords(rest).join(' '))
+/** As it is written, in small letters. */
+const lettersOf = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ')
 /** begins: finds it where a word begins, which is after anything but a letter, a digit or a Thai mark. bare: all but the strengths. */
-interface Typed { typed: string; bare: string; words: { text: string; whole?: RegExp; begins: RegExp }[]; strengths: Strengths[] }
+interface Typed { letters: string; typed: string; bare: string; words: { text: string; whole?: RegExp; begins: RegExp }[]; strengths: Strengths[] }
 function read(typed: string): Typed {
   const plain = plainly(typed)
   const { strengths, rest } = strengthsIn(plain)
@@ -72,7 +74,7 @@ function read(typed: string): Typed {
     const pattern = text.replace(/[$()*+.?[\\\]^{|}/]/g, String.raw`\$&`) + (hasNumber ? String.raw`(?!\d|[.,]\d)` : '')
     return { text, begins: new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}])${pattern}`, 'u'), ...(hasNumber && { whole: new RegExp(pattern) }) }
   })
-  return { typed: squeezed(plain.trim()), bare: bareOf(rest), words, strengths }
+  return { letters: lettersOf(typed), typed: squeezed(plain.trim()), bare: bareOf(rest), words, strengths }
 }
 
 /** Whether text begins with word, but for one letter: another, one too many, one too few, or two in the wrong order. */
@@ -94,11 +96,12 @@ function isLike(text: string, word: string) {
   return false
 }
 
-interface Indexed { product: SaleProduct; isStopped: boolean; codes: Set<string>; name: string; text: string; /** All of its name and strength. */ whole: string; /** The trade name, the Thai one and any other of its own, each as it is and with the strength. */ named: string[]; /** The same without their strengths. */ bare: string[]; /** Where a word may begin with what was typed. */ own: string; strength: Strengths[]; inNames: Strengths[][] }
+interface Indexed { product: SaleProduct; isStopped: boolean; codes: Set<string>; name: string; text: string; /** The trade name, the Thai one and any other of its own, to the letter. */ full: string[]; /** The same in one way of writing. */ close: string[]; /** Each of these, as it is and with the strength. */ named: string[]; /** The same without their strengths. */ bare: string[]; /** Where a word may begin with what was typed. */ own: string; strength: Strengths[]; inNames: Strengths[][] }
 
 /** Undefined: it is not what was typed. */
-function matchOf({ text, whole: itself, strength, inNames }: Indexed, { typed, words, strengths }: Typed): Near[] | undefined {
-  if (typed === itself) return []
+function matchOf({ text, named, strength, inNames }: Indexed, { typed, words, strengths }: Typed): Near[] | undefined {
+  // Whoever typed all of a name wants that one, also when the strength beside it is written in another way: 0.9 % and 0.9 g/100 mL.
+  if (named.includes(typed)) return []
   const near = new Set<Near>()
   for (const { text: word, whole } of words) {
     if (whole ? whole.test(text) : text.includes(word)) continue
@@ -126,15 +129,29 @@ function isAll({ strength, inNames }: Indexed, typed: Strengths[]) {
     && there.every((each) => each.sort === 'volume' || there.some((other) => isEqual(each, other) && wanted.some((one) => isEqual(other, one))))
 }
 
-/** 0: the trade name or the Thai one is what was typed, and so is all of the strength, if one was typed. 1: the name is, but it has a strength that was not typed, or there is more in it.
- *  2: every word begins one in the trade name or the strength. 3: it is anywhere else, such as in the name of the drug, which other brands and mixtures have too. */
-function rankOf(product: Indexed, { typed, bare, words, strengths }: Typed, nearBecause: Near[]) {
-  const { named, own, strength, inNames } = product
+/** Whether the strength beside the name is what was typed and another one, such as 500/125 mg for 500. 500-125 mg may be that too. */
+function hasMore({ strength }: Indexed, typed: Strengths[]) {
+  const there = strength.flatMap(({ text, all }) => all ?? strengthsIn(text.replaceAll('-', '/')).strengths.flatMap((each) => each.all ?? []))
+  const wanted = typed.flatMap(({ all }) => all ?? [])
+  const isTyped = (each: Strength) => wanted.some((one) => isEqual(each, one))
+  return there.some(isTyped) && there.some((each) => each.sort !== 'volume' && !isTyped(each))
+}
+
+/** From the strength that is the one of the name to another one. */
+const verdicts = ['same', 'part', 'unclear', 'differs'] as const
+/** 0: the trade name or the Thai one is what was typed, to the letter. Of more than one with that name the strength beside it decides, by less than 1. 1: it is, but for a space or a sign. 2: it is without its strength, and all of the strength is, if one was typed.
+ *  3: the name is, but it has a strength that was not typed, or there is more in it. 4: every word begins one in the trade name or the strength. 5: it is anywhere else, such as in the name of the drug, which other brands and mixtures have too. */
+function rankOf(product: Indexed, { letters, typed, bare, words, strengths }: Typed, nearBecause: Near[]) {
+  const { full, close, named, own, strength, inNames } = product
   const [isWhole, isBare] = [named.includes(typed), !nearBecause.length && product.bare.includes(bare)]
-  if (strengths.length ? isBare && isAll(product, strengths) : isWhole) return 0
-  if (isWhole || (isBare && !strengths.length)) return 1
-  if (nearBecause.length || !strengths.every((each) => compare(each, strength, inNames.slice(0, 1)) === 'same')) return 3
-  return words.every(({ begins }) => begins.test(own)) ? 2 : 3
+  if (close.includes(typed) && !hasMore(product, strengths)) {
+    const furthest = Math.max(0, ...strengths.map((each) => verdicts.indexOf(compare(each, strength, []))))
+    return (full.includes(letters) ? 0 : 1) + furthest / verdicts.length
+  }
+  if (strengths.length ? isBare && isAll(product, strengths) : isWhole) return 2
+  if (isWhole || (isBare && !strengths.length)) return 3
+  if (nearBecause.length || !strengths.every((each) => compare(each, strength, inNames.slice(0, 1)) === 'same')) return 5
+  return words.every(({ begins }) => begins.test(own)) ? 4 : 5
 }
 
 type Match = Indexed & { nearBecause: Near[]; rank: number }
@@ -186,10 +203,12 @@ export function catalogueOf(products: Iterable<SaleProduct>, { areOthersOwn = fa
   function add(product: SaleProduct) {
     remove(product.id)
     // Everything is read before anything is kept, so a product with wrong data leaves nothing behind.
-    const names = [product.tradeName, product.nameTh ?? '', product.genericName ?? '', ...product.otherNames].map(plainly)
+    const written = [product.tradeName, product.nameTh ?? '', product.genericName ?? '', ...product.otherNames]
+    const names = written.map(plainly)
     const [name = ''] = names
     const parts = names.map(strengthsIn)
     const ofItself = areOthersOwn ? names.length : 2
+    const itsNames = names.slice(0, ofItself).map((each) => each.trim()).filter(Boolean)
     const strength = plainly(product.strengthText ?? '')
     const stopped = product.cannotSellBecause.filter(isRefused)
     const found = product.units.flatMap((unit) => [...new Set(unit.barcodes.map(({ barcode }) => keyOf(barcode)))].map((key): [string, Place] => {
@@ -197,8 +216,8 @@ export function catalogueOf(products: Iterable<SaleProduct>, { areOthersOwn = fa
       return [key, { product, unit, because: isConfirmed ? stopped : [...stopped, 'barcode_not_confirmed'] }]
     }))
     indexed.set(product.id, {
-      product, name, whole: squeezed(`${name} ${strength}`.trim()), isStopped: stopped.some(isStopped), codes: new Set(found.map(([key]) => key)), text: [...names, strength].join('\n'),
-      named: names.slice(0, ofItself).filter((each) => each.trim()).flatMap((each) => [squeezed(each.trim()), squeezed(`${each} ${strength}`.trim())]),
+      product, name, isStopped: stopped.some(isStopped), codes: new Set(found.map(([key]) => key)), text: [...names, strength].join('\n'),
+      full: written.slice(0, ofItself).map(lettersOf), close: itsNames.map(squeezed), named: itsNames.flatMap((each) => [squeezed(each), squeezed(`${each} ${strength}`.trim())]),
       bare: parts.slice(0, ofItself).map(({ rest }) => bareOf(rest)).filter(Boolean), own: `${name}\n${strength}`,
       strength: strengthsIn(strength).strengths, inNames: parts.map(({ strengths }) => strengths),
     })
