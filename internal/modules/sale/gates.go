@@ -53,7 +53,7 @@ func readChecked(said []json.RawMessage) (c Checked) {
 		if l == nil {
 			continue
 		}
-		if l.Gates == nil || l.Ingredients < 0 || l.Ingredients > 99 {
+		if l.Gates == nil || l.Known < 0 || l.Known > 99 {
 			return Checked{}
 		}
 		for i, gate := range l.Gates {
@@ -120,7 +120,7 @@ func ofGates(ctx context.Context, r db.Reader, b Bill, of []*catalog.ToPrice) (a
 		}
 		its := b.Checked.Lines[line]
 		return slices.ContainsFunc(row.gates, func(gate int) bool {
-			return !slices.Contains(its.Gates, gate) && mayBeAbout(gate, u, in[b.Lines[line].Product], its.Ingredients)
+			return !slices.Contains(its.Gates, gate) && mayBeAbout(gate, u, in[b.Lines[line].Product], its.Known)
 		})
 	}
 	for _, row := range notBuilt {

@@ -15,7 +15,7 @@ const drugs = {
   interactions: { between: () => [], gapsOf: () => ({ hasSources: true, notCovered: [] }) }, patientTopics: [], ofPatientTopic: () => ({ warnings: [], gaps: [] }),
 }
 const said = (products: object[], facts: object = { drugs }, answers: unknown = nothingAsked) => lookedAt({ lines: products.map((product, i) => ({ productId: i + 1, product })), answers } as unknown as SaleBill, facts as SaleFacts)
-const gates = (...of: Parameters<typeof said>) => said(...of)?.lines.map((l) => l && `${l.gates.join(' ')}, ${l.ingredients}`).join(' | ')
+const gates = (...of: Parameters<typeof said>) => said(...of)?.lines.map((l) => l && `${l.gates.join(' ')}, ${l.known}`).join(' | ')
 const allAre = (is: string) => Object.fromEntries(Object.keys(nothingAsked).map((topic) => [topic, { is }]))
 
 test('BIL-01/S199 only the gates that the rules can look at with this product and data', () => {

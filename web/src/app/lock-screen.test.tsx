@@ -1009,7 +1009,7 @@ test.each([true, false])('POS-07/S27 of a dangerous drug the assistant needs one
   await takesCash()
   const [bill] = await sold()
   expect([bill!.seller, bill!.approvals!.map(({ staff, gates }) => [staff, gates])]).toEqual([1, [[2, [4]]]])
-  expect(bill!.checked, 'BIL-01/S199 BIL-01/S200').toEqual({ lines: [{ gates: [5, 6, 7, 8, 25, 26], ingredients: 1 }], asked: 'none' })
+  expect(bill!.checked, 'BIL-01/S199 BIL-01/S200').toEqual({ lines: [{ gates: [5, 6, 7, 8, 25, 26], known: 1 }], asked: 'none' })
   expect(JSON.stringify(bill)).not.toMatch(/reason|answers|allerg/i)
 })
 test.each([true, false])('POS-07/S27 a pharmacist on duty who sells a dangerous drug pays with one press, with the server: %s', async (isUp) => {

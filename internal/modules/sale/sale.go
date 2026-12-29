@@ -48,8 +48,8 @@ type Checked struct {
 }
 
 type CheckedLine struct {
-	Gates       []int `json:"gates"`
-	Ingredients int   `json:"ingredients"` // how many the device knew to be in the product
+	Gates []int `json:"gates"`
+	Known int   `json:"known"` // how many ingredients the device knew to be in the product
 }
 
 // Approval is that somebody approved gates of the bill (approvals.go).

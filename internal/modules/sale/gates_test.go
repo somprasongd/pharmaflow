@@ -529,34 +529,34 @@ func TestWhatABillSaysOfTheGatesThatCannotBeRead(t *testing.T) {
 		return s.rows(t, "select coalesce(string_agg(why, ' ' order by c.id), '') from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+event(n)+"' and (why like 'gates%' or why like '%unchecked')")
 	}
 	const old = "history_unchecked drug_rules_unchecked"
-	const right = `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0}],"asked":"none"},`
+	const right = `"checked":{"lines":[{"gates":[6,7,8,25],"known":0}],"asked":"none"},`
 	for i, c := range []struct{ what, checked, want string }{
 		{"BIL-01/S197 right", right, ""},
 		{"BIL-01/S197 in capitals", strings.Replace(right, "checked", "CHECKED", 1), ""},
-		{"BIL-01/S199 no data of drugs", `"checked":{"lines":[{"gates":[],"ingredients":0}],"asked":"all"},`, old},
+		{"BIL-01/S199 no data of drugs", `"checked":{"lines":[{"gates":[],"known":0}],"asked":"all"},`, old},
 		{"BIL-01/S201 an older device", "", old},
 		{"nothing", `"checked":null,`, "+"},
 		{"no object", `"checked":"SECRET",`, "+"},
 		{"a list", `"checked":[6,7,8,25],`, "+"},
-		{"another field", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0}],"asked":"none","answers":"SECRET"},`, "+"},
-		{"a field twice", `"checked":{"lines":[{"gates":["SECRET"],"gates":[6,7,8,25],"ingredients":0}],"asked":"none"},`, "+"},
+		{"another field", `"checked":{"lines":[{"gates":[6,7,8,25],"known":0}],"asked":"none","answers":"SECRET"},`, "+"},
+		{"a field twice", `"checked":{"lines":[{"gates":["SECRET"],"gates":[6,7,8,25],"known":0}],"asked":"none"},`, "+"},
 		{"it is there twice", `"checked":"SECRET",` + right, "+"},
 		{"twice, once in capitals", right + `"Checked":"SECRET",`, "+"},
 		{"no lines", `"checked":{"asked":"none"},`, "+"},
 		{"lines that are nothing", `"checked":{"lines":null,"asked":"none"},`, "+"},
-		{"no gates", `"checked":{"lines":[{"ingredients":0}],"asked":"none"},`, "+"},
-		{"another field of a line", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0,"found":"SECRET"}],"asked":"none"},`, "+"},
+		{"no gates", `"checked":{"lines":[{"known":0}],"asked":"none"},`, "+"},
+		{"another field of a line", `"checked":{"lines":[{"gates":[6,7,8,25],"known":0,"found":"SECRET"}],"asked":"none"},`, "+"},
 		{"not how many are known", `"checked":{"lines":[{"gates":[6,7,8,25]}],"asked":"none"},`, "+"},
-		{"more than any product has", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":1112223334}],"asked":"none"},`, "+"},
-		{"gates that are nothing", `"checked":{"lines":[{"gates":null,"ingredients":0}],"asked":"none"},`, "+"},
-		{"nothing of the history", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0}]},`, "+"},
-		{"another word", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0}],"asked":"SECRET"},`, "+"},
-		{"which topics", `"checked":{"lines":[{"gates":[6,7,8,25],"ingredients":0}],"asked":["SECRET"]},`, "+"},
-		{"a gate twice", `"checked":{"lines":[{"gates":[6,7,8,25,25],"ingredients":0}],"asked":"none"},`, "+"},
-		{"a gate as a text", `"checked":{"lines":[{"gates":["SECRET"],"ingredients":0}],"asked":"none"},`, "+"},
-		{"half a gate", `"checked":{"lines":[{"gates":[6.5],"ingredients":0}],"asked":"none"},`, "+"},
-		{"below any gate", `"checked":{"lines":[{"gates":[0],"ingredients":0}],"asked":"none"},`, "+"},
-		{"a number that may be another one", `"checked":{"lines":[{"gates":[1112223334],"ingredients":0}],"asked":"none"},`, "+"},
+		{"more than any product has", `"checked":{"lines":[{"gates":[6,7,8,25],"known":1112223334}],"asked":"none"},`, "+"},
+		{"gates that are nothing", `"checked":{"lines":[{"gates":null,"known":0}],"asked":"none"},`, "+"},
+		{"nothing of the history", `"checked":{"lines":[{"gates":[6,7,8,25],"known":0}]},`, "+"},
+		{"another word", `"checked":{"lines":[{"gates":[6,7,8,25],"known":0}],"asked":"SECRET"},`, "+"},
+		{"which topics", `"checked":{"lines":[{"gates":[6,7,8,25],"known":0}],"asked":["SECRET"]},`, "+"},
+		{"a gate twice", `"checked":{"lines":[{"gates":[6,7,8,25,25],"known":0}],"asked":"none"},`, "+"},
+		{"a gate as a text", `"checked":{"lines":[{"gates":["SECRET"],"known":0}],"asked":"none"},`, "+"},
+		{"half a gate", `"checked":{"lines":[{"gates":[6.5],"known":0}],"asked":"none"},`, "+"},
+		{"below any gate", `"checked":{"lines":[{"gates":[0],"known":0}],"asked":"none"},`, "+"},
+		{"a number that may be another one", `"checked":{"lines":[{"gates":[1112223334],"known":0}],"asked":"none"},`, "+"},
 	} {
 		n := i + 1
 		if c.want == "+" {
@@ -579,7 +579,7 @@ func TestWhatABillSaysOfTheGatesThatCannotBeRead(t *testing.T) {
 		d := s.details(t, manager, id)
 		return body(d.Asked) + ":" + body(d.Lines[0].IsNotCompared)
 	}
-	s.send(t, 1, event(99), "99", strings.Replace(text(99, `"checked":{"lines":[{"gates":[],"ingredients":0}],"asked":"all"},`), fmt.Sprintf(`"rulesVersion":%d`, rulesVersion), `"rulesVersion":1`, 1))
+	s.send(t, 1, event(99), "99", strings.Replace(text(99, `"checked":{"lines":[{"gates":[],"known":0}],"asked":"all"},`), fmt.Sprintf(`"rulesVersion":%d`, rulesVersion), `"rulesVersion":1`, 1))
 	first := s.rows(t, "select string_agg(id::text, ' ' order by id) from sale.sale where event_id in ('"+event(1)+"', '"+event(3)+"', '"+event(4)+"', '"+event(6)+"', '"+event(99)+"')")
 	var said []string
 	for _, id := range strings.Fields(first) {

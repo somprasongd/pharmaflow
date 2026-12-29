@@ -87,7 +87,7 @@ export function contentOf(sold: CheckedCart, { products, at, person }: AroundSal
       }
     }),
     approvals: toSend(approvals, checked.seal),
-    ...(looked && { checked: { lines: looked.lines.map((l) => l && { gates: l.gates, ingredients: l.ingredients }), asked: looked.asked } }),
+    ...(looked && { checked: { lines: looked.lines.map((l) => l && { gates: l.gates, known: l.known }), asked: looked.asked } }),
   }
 }
 
