@@ -78,6 +78,14 @@ func (s signedIn) VisitSignInDeviceResponse(c fiber.Ctx) error {
 // that lives never gets old.
 func (s signedIn) VisitUnlockDeviceResponse(c fiber.Ctx) error { return s.VisitSignInDeviceResponse(c) }
 
+func (h handlers) GetFirstShop(ctx context.Context, _ orgapi.GetFirstShopRequestObject) (orgapi.GetFirstShopResponseObject, error) {
+	is, err := h.s.isShopNeeded(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return orgapi.GetFirstShop200JSONResponse{IsNeeded: is}, nil
+}
+
 func (h handlers) SignInDevice(ctx context.Context, r orgapi.SignInDeviceRequestObject) (orgapi.SignInDeviceResponseObject, error) {
 	b := r.Body
 	token, choices, err := h.s.signIn(ctx, tokenOf(ctx), deviceForm{b.Login, b.Password, b.ShopId, b.DeviceId, b.NewDevice, b.TakeOver})

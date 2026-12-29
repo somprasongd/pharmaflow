@@ -137,6 +137,15 @@ type FirstShop struct{ Organization, LegalEntity, Shop, Owner, Login, Password s
 
 var errHasShop = problem.New(problem.Conflict, "has_shop", "ฐานข้อมูลนี้มีร้านอยู่แล้ว จึงไม่ได้สร้างอะไร")
 
+// isShopNeeded says whether there is surely no shop yet. It answers anybody, so it may tell nothing else.
+func (s *Service) isShopNeeded(ctx context.Context) (is bool, err error) {
+	err = s.db.Unscoped(ctx, "first-shop", func(ctx context.Context, tx *db.Tx) error {
+		is, err = orgdb.New(tx).IsShopNeeded(ctx)
+		return err
+	})
+	return is, err
+}
+
 // CreateFirstShop makes the group, its legal entity, shop and owner, and the account of that owner, or nothing. Only one
 // caller ever succeeds. Every field that is wrong is in the error.
 func (s *Service) CreateFirstShop(ctx context.Context, f FirstShop) (shop int64, err error) {

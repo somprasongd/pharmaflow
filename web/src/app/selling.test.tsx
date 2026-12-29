@@ -12,7 +12,7 @@ import { codeOf, drug, lot, setOf, thing } from '@/samples/sale'
 import { click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { navigate } from './location'
 import { Program } from './program'
-import { sellerOf } from './selling'
+import { hasPost, sellerOf } from './selling'
 
 /** isLost: the store keeps the next bill, and the page never hears of it. until: or not before this. */
 const answer = vi.hoisted((): { isLost: boolean; until?: Promise<void> | undefined } => ({ isLost: false }))
@@ -316,4 +316,8 @@ test('PAY-01/S22 POS-07/S24 a bill with a dangerous drug waits for a pharmacist 
   await click(button('เอา Demo Drug A (สมมติ) 500 mg ออก'))
   await press('F4')
   expect(dialog()).toContain('รับเงินสด')
+})
+test.each([[['over', 'replaced', 'cancelled'], false], [['cancelled', 'later'], true], [['now'], true]])('SYS-03/S114 of posts that are %s, one is in charge or will be: %s', async (states, expected) => {
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ posts: states.map((state) => ({ state })), pharmacists: [] })))
+  expect(await hasPost()).toBe(expected)
 })

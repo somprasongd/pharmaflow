@@ -58,6 +58,7 @@ import type {
   Settings,
   Shop,
   ShopChange,
+  ShopNeeded,
   ShopToSignIn,
   Staff,
   StaffAdded,
@@ -2833,7 +2834,134 @@ export const useSignInDevice = <TError = ProblemResponse,
       > => {
       return useMutation(getSignInDeviceMutationOptions(options), queryClient);
     }
-    export type signOutDeviceResponse204 = {
+    export type getFirstShopResponse200 = {
+  data: ShopNeeded
+  status: 200
+}
+
+export type getFirstShopResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getFirstShopResponseSuccess = (getFirstShopResponse200) & {
+  headers: Headers;
+};
+export type getFirstShopResponseError = (getFirstShopResponseDefault) & {
+  headers: Headers;
+};
+
+export type getFirstShopResponse = (getFirstShopResponseSuccess | getFirstShopResponseError)
+
+export const getGetFirstShopUrl = () => {
+
+
+
+
+  return `/api/first-shop`
+}
+
+/**
+ * @summary Is there no shop yet, so that nobody can sign in
+ */
+export const getFirstShop = async ( options?: RequestInit): Promise<getFirstShopResponse> => {
+
+  const res = await fetch(getGetFirstShopUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getFirstShopResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getFirstShopResponse
+}
+
+
+
+
+
+export const getGetFirstShopQueryKey = () => {
+    const queryKey = [
+    `/api/first-shop`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getFirstShop>>, ProblemResponse>;
+    }
+
+
+export const getGetFirstShopQueryOptions = <TData = Awaited<ReturnType<typeof getFirstShop>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFirstShop>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFirstShopQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFirstShop>>> = ({ signal }) => getFirstShop({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFirstShop>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFirstShop>>, TError> }
+}
+
+export type GetFirstShopQueryResult = NonNullable<Awaited<ReturnType<typeof getFirstShop>>>
+export type GetFirstShopQueryError = ProblemResponse
+
+
+/** @summary Is there no shop yet, so that nobody can sign in */
+export function useGetFirstShop<TData = Awaited<ReturnType<typeof getFirstShop>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFirstShop>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFirstShop>>,
+          TError,
+          Awaited<ReturnType<typeof getFirstShop>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFirstShop>>, TError> }
+/** @summary Is there no shop yet, so that nobody can sign in */
+export function useGetFirstShop<TData = Awaited<ReturnType<typeof getFirstShop>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFirstShop>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFirstShop>>,
+          TError,
+          Awaited<ReturnType<typeof getFirstShop>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFirstShop>>, TError> }
+/** @summary Is there no shop yet, so that nobody can sign in */
+export function useGetFirstShop<TData = Awaited<ReturnType<typeof getFirstShop>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFirstShop>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFirstShop>>, TError> }
+/** @summary Is there no shop yet, so that nobody can sign in */
+export function useGetFirstShop<TData = Awaited<ReturnType<typeof getFirstShop>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFirstShop>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFirstShop>>, TError> } {
+
+  const queryOptions = getGetFirstShopQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getFirstShop>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type signOutDeviceResponse204 = {
   data: void
   status: 204
 }

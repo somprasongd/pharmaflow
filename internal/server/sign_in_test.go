@@ -77,6 +77,31 @@ func signInBody(password, shop, device, name string, takeOver bool) string {
 	return fmt.Sprintf(`{"login":%q,"password":%q,"shopId":%s,"deviceId":%s,"newDevice":%s,"takeOver":%t}`, login, password, shop, device, name, takeOver)
 }
 
+func TestIsThereNoShopYet(t *testing.T) {
+	d := dbtest.New(t)
+	b := &browser{app: New("1.2.3", d.App, fstest.MapFS{}, nil)}
+	const path, with = "/api/first-shop", `{"isNeeded":false}`
+	if got := b.must(t, 200, "GET", path, ""); got != `{"isNeeded":true}` {
+		t.Errorf("SYS-03/S109 an empty database: %s", got)
+	}
+	if _, err := org.New(db.New(d.App)).CreateFirstShop(t.Context(), org.FirstShop{Organization: "กลุ่มสมมติ", LegalEntity: "บริษัทสมมติ", Shop: "ร้านสมมติ", Owner: "สมมติ เจ้าของ", Login: login, Password: phrase}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.must(t, 200, "GET", path, ""); got != with {
+		t.Errorf("SYS-03/S109 with a shop: %s", got)
+	}
+	if _, err := d.Owner.Exec(t.Context(), "insert into org.shop (legal_entity_id, name) values (1, 'สมมติ สอง'); insert into org.staff (organization_id, name) values (1, 'สมมติ คนที่สอง')"); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.must(t, 200, "GET", path, ""); got != with {
+		t.Errorf("SYS-03/S109 with more shops and people: %s", got)
+	}
+	d.App.Close()
+	if status, got := b.send(t, "GET", path, ""); status < 500 || strings.Contains(got, "isNeeded") {
+		t.Errorf("SYS-03/S109 a database that does not answer: %d %s", status, got)
+	}
+}
+
 // The way of a new shop, from an empty database to somebody who works, through the program as it runs.
 func TestFromFirstShopToWork(t *testing.T) {
 	dir := t.TempDir()

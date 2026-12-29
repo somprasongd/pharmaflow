@@ -251,7 +251,7 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
       await events.filter((e) => e.staffId === staffId).modify({ isProven: true })
     }),
 
-    /** Somebody has another PIN now. */
+    /** Somebody has another PIN now, or somebody else is in charge of the shop. */
     askAnew: () => inOne('rw', [rows], order),
 
     /** Before the server is asked for the data. Null: nothing is due, or nobody knows whose browser this is. */

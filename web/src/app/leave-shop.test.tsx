@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import file from '../../../test/cases/sale-set.json'
 import { key, checks } from '../../../test/cases/sealed-pin.json'
 import type { Me } from '@/api/api.gen.schemas'
-import { changeMyPin, setPin } from '@/api/org'
+import { addPharmacistPost, cancelPharmacistPost, changeMyPin, changePharmacistPost, listPharmacistPosts, setPin } from '@/api/org'
 import { billStore } from '@/local/bill-store'
 import { saleClock } from '@/local/clock'
 import { drugSet } from '@/local/drug-sample'
@@ -375,7 +375,7 @@ test('OFF-01/S220 a screen that somebody unlocked gets what unlocks it without t
   await until(() => expect(sent).toContain('/api/device/offline'))
 })
 const change = () => act(async () => { await changeMyPin({ pin: '804026', newPin: '913057' }).catch(() => null) })
-test('OFF-01/S220 whoever unlocks with the server has no wrong tries here any more, and a new PIN is asked for at once', async () => {
+test('OFF-01/S220 SYS-03/S118 whoever unlocks with the server has no wrong tries here any more, and a new PIN is asked for at once', async () => {
   const db = await restored()
   const [name, offline, now] = ['สมมติ หนึ่ง', '/api/device/offline', Date.now()]
   const { salt, value } = checks[0]!
@@ -406,6 +406,15 @@ test('OFF-01/S220 whoever unlocks with the server has no wrong tries here any mo
   replies['/api/staff/1/pin'] = { status: 204 }
   await act(async () => { await setPin(1, { code: '12345678', newPin: '913057' }) })
   await isAsked(5)
+  // SYS-03/S118 who is in charge of the shop comes with it
+  const [post, posts] = [{ staffId: 1, type: 'in_charge', replacesStaffId: null, startsOn: '2026-12-24', endsOn: null, notifiedOn: null, noticeRef: null } as const, '/api/pharmacist-posts']
+  Object.assign(replies, { [posts]: { status: 204 }, [`${posts}/1/change`]: 'no answer', [`${posts}/1/cancel`]: refuse('replaced', 409) })
+  await act(async () => { await addPharmacistPost(post) })
+  await isAsked(6)
+  await act(async () => { await changePharmacistPost(1, { reason: 'สมมติ', details: post }).catch(() => null) })
+  await isAsked(7)
+  await act(async () => { await cancelPharmacistPost(1, { reason: 'สมมติ' }); await listPharmacistPosts() })
+  await isAsked(7)
 })
 /** What happened here without the server, with a made-up seal in each. */
 async function events(...seqs: number[]) {

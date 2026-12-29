@@ -13,9 +13,17 @@ import type { Numbers } from '@/local/series-pull'
 import { openStore } from '@/local/store'
 import { formatDateTime } from '@/ui/dates'
 import type { SaleSet } from '@/local/sale-data'
+import type { saleStore } from '@/local/sale-store'
+import { Round } from '@/ui/round'
 import { choose, click, find, mount, scan, settled, until } from '@/ui/testing'
 import { TillPage } from './till-page'
 import { notesOf, whyNothing } from './till-words'
+
+const reading = vi.hoisted((): { until?: Promise<void> | undefined; go: () => void } => ({ go: () => {} }))
+vi.mock('@/local/sale-store', async (original) => {
+  const real = await original<{ saleStore: typeof saleStore }>()
+  return { ...real, saleStore: (opened: Parameters<typeof saleStore>[0]) => { const its = real.saleStore(opened); return { ...its, read: async (...who: Parameters<typeof its.read>) => { await reading.until; return its.read(...who) } } } }
+})
 
 // Every name, price and number is made up (test/cases/sale-set.json). C costs 10.00 for one.
 type Sent = { units: { prices: { satang: number | null }[] }[] }
@@ -660,4 +668,42 @@ test('OFF-01/S166 the page says of bills that another device sent before a resto
   await click(button('รับทราบ')!)
   await shows(() => expect(text()).not.toContain('ที่เคยส่งแล้วก่อนกู้เซิร์ฟเวอร์'))
   expect(text()).toContain('มีบิล 1 ใบของเครื่องหรือสาขาอื่นที่ยังไม่ได้ส่ง')
+})
+const steps = <Round><TillPage shopId={1} deviceCode="A" person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} staffName={() => null} firstSteps={{ rights: ['edit-products'], onGo: () => {}, hasPost: async () => true }} /></Round>
+test('SYS-03/S117 what a new shop still has to do is told once the server answered, and not known when it is away', async () => {
+  const [todo, unsure] = ['ไปเพิ่มสินค้า', 'ไม่ทราบว่าร้านทำครบก่อนเริ่มขายแล้วหรือยัง']
+  server.says.mockImplementation(async () => said({ products: [], lots: [], productCount: 0, lotCount: 0 }))
+  const show = await mount(steps)
+  await see(todo)
+  await act(settled)
+  await show(null)
+  let fails!: (why: Error) => void
+  server.says.mockImplementation(() => new Promise((_, no) => { fails = no }))
+  await show(steps)
+  await see('ใช่ไหม')
+  await click(button('ใช่ เปิดหน้าขาย')!)
+  await see('ค้นหาหรือยิง Barcode')
+  expect([text().includes(todo), text().includes(unsure)]).toEqual([false, false])
+  fails(new TypeError('net'))
+  await see(unsure)
+  expect(text()).not.toContain(todo)
+})
+test('SYS-03/S116 what was just done is not told once more while the page still reads what the server sent', async () => {
+  server.says.mockImplementation(async () => said({ products: [], lots: [], productCount: 0, lotCount: 0 }))
+  const show = await mount(steps)
+  await see('ไปเพิ่มสินค้า')
+  await show(null)
+  ahead = minute
+  onTestFinished(() => { reading.until = undefined })
+  server.says.mockImplementation(async () => {
+    reading.until ??= new Promise((done) => { reading.go = done }) // from here on the page reads what was kept only when the test says so
+    return said({ position: 6, serverTime: new Date(start + minute).toISOString() })
+  })
+  await show(steps)
+  await see('ต่อเซิร์ฟเวอร์ได้')
+  await act(settled)
+  expect([canSell(), text().includes('ไปเพิ่มสินค้า')]).toEqual([true, false])
+  reading.go()
+  await isGone('ยังไม่มีสินค้าในเครื่องนี้')
+  expect(text()).not.toContain('ไปเพิ่มสินค้า')
 })
