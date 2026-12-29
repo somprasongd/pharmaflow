@@ -16,6 +16,7 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDiscountRow } from './bill-discount'
 import { countsOf, itemsOf, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
+import { HistoryDialog, HistoryRow } from './history-dialog'
 import { KeysDialog } from './keys-dialog'
 import { ParkedDialog } from './parked-dialog'
 import { takenWords } from './pay-words'
@@ -188,7 +189,13 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     takeTyped()
     void parkNow.current(sale.nextId)
   }
-  const scannedOver = listing === undefined ? undefined : troubles.find(({ id }) => id >= listing)
+  /** The bill that somebody is asked for. since: as for listing. With another bill on the screen, or once it is paid, the dialog is over. */
+  const [asking, setAsking] = useState<{ bill: string; since: number }>()
+  if (asking && (asking.bill !== cart.id || payment)) setAsking(undefined)
+  const askHistory = () => setAsking({ bill: cart.id, since: sale.nextId })
+  const over = asking?.since ?? listing
+  const scannedOver = over === undefined ? undefined : troubles.find(({ id }) => id >= over)
+  const scannedNotice = scannedOver && <Notice kind={scannedOver.kind} title={scannedOver.title}>{scannedOver.text}</Notice>
   const [isShowingKeys, setShowingKeys] = useState(false)
   /** The line that the keys are for, and what to say of the last key. Only as long as nothing else is said of the bill, or somebody would take out another one than they think, and as the keys are those that it names.
    *  of: what was found in the bill, when the words are of that. They go with it. */
@@ -215,6 +222,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (does === 'search') return goBack()
     if (does === 'help') return setShowingKeys(true)
     if (does === 'park') return void park(since)
+    if (does === 'history') return askHistory()
     if (!cart.lines.length) return choose(null, 'ยังไม่มีของในบิล')
     // As with the mouse, so that a key can do no more than the button does.
     const click = (where: ParentNode | null) => { const its = where?.querySelector<HTMLElement>(`[data-does=${does}]`); its?.click(); return !!its }
@@ -296,10 +304,11 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
           <p className="text-sm text-muted-foreground">ราคาและยอดคงเหลือ ณ {serverTime}{!around.products.size && ' · ยังไม่มีสินค้าในเครื่องนี้'}</p>
           <Button size="sm" variant="ghost" className="max-md:hidden pointer-coarse:hidden" shortcut={keys.help} onClick={() => setShowingKeys(true)}>คีย์ลัด</Button>
         </div>
-        {cart.lines.length > 0 && <div className={beside}>
-          <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />
-          <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />
-        </div>}
+        <div className={beside}>
+          <HistoryRow sale={sale} shortcut={keys.history} isPaying={!!payment} onOpen={() => { if (!isCovered()) askHistory() }} keepFocus={keepFocus} />
+          {cart.lines.length > 0 && <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />}
+          {cart.lines.length > 0 && <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />}
+        </div>
         <div className={beside}>
           <div className="flex flex-wrap items-end justify-between gap-x-3 max-[60rem]:flex-col max-[60rem]:items-start" role="status" aria-label="ต้องชำระ">
             <span className="font-display font-semibold">ต้องชำระ <span className="text-sm font-normal text-muted-foreground">{cart.lines.length} รายการ</span></span>
@@ -311,9 +320,10 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       </section>
       {listing !== undefined && (
         <ParkedDialog bills={bills} rows={waiting} products={set.products} totalOf={sale.totalOf} staffName={nameOfStaff} isOpen={cart.lines.length > 0} onBack={changeBill} focusAfter={() => search.current} onClose={() => setListing(undefined)}>
-          {scannedOver && <Notice kind={scannedOver.kind} title={scannedOver.title}>{scannedOver.text}</Notice>}
+          {scannedNotice}
         </ParkedDialog>
       )}
+      {asking && <HistoryDialog sale={sale} drugs={set.drugs?.data ?? null} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
