@@ -727,7 +727,8 @@ func (q *Queries) ListBarcodesForDevice(ctx context.Context) ([]ListBarcodesForD
 }
 
 const listContents = `-- name: ListContents :many
-select p.id, coalesce(p.has_ingredient = false or p.has_ingredient and p.ingredients_complete and exists (select from catalog.product_ingredient i where i.product_id = p.id)
+select p.id, p.dosage_form, p.bottle_ml, coalesce((select u.name from catalog.product_unit u where u.product_id = p.id and u.is_base), '')::text as base_unit,
+  coalesce(p.has_ingredient = false or p.has_ingredient and p.ingredients_complete and exists (select from catalog.product_ingredient i where i.product_id = p.id)
     and not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null), false)::boolean as is_all_known,
   array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids
 from catalog.product p where p.id = any ($1::bigint[])
@@ -735,11 +736,14 @@ from catalog.product p where p.id = any ($1::bigint[])
 
 type ListContentsRow struct {
 	ID            int64
+	DosageForm    *string
+	BottleMl      *int32
+	BaseUnit      string
 	IsAllKnown    bool
 	IngredientIds []int64
 }
 
-// What is in these products, as ListDrugsForDevice says it.
+// What is in these products, as ListDrugsForDevice says it, and what gate 26 counts them with.
 func (q *Queries) ListContents(ctx context.Context, products []int64) ([]ListContentsRow, error) {
 	rows, err := q.db.Query(ctx, listContents, products)
 	if err != nil {
@@ -749,7 +753,14 @@ func (q *Queries) ListContents(ctx context.Context, products []int64) ([]ListCon
 	var items []ListContentsRow
 	for rows.Next() {
 		var i ListContentsRow
-		if err := rows.Scan(&i.ID, &i.IsAllKnown, &i.IngredientIds); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.DosageForm,
+			&i.BottleMl,
+			&i.BaseUnit,
+			&i.IsAllKnown,
+			&i.IngredientIds,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
