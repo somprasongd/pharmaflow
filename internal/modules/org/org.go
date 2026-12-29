@@ -53,6 +53,7 @@ var Sentences = map[string]string{
 	channelAdded:          "เพิ่มช่องทางรับเงิน",
 	channelChanged:        "แก้ เลิกใช้ หรือเปิดใช้ช่องทางรับเงิน",
 	colorModeChanged:      "เปลี่ยนโหมดสีของเครื่อง",
+	"bill.returned":       "คืนสินค้าจากบิล", // of the package sale
 	postAdded:             "บันทึกเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
 	postChanged:           "แก้รายการเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
 	postCancelled:         "ยกเลิกรายการเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
@@ -122,6 +123,9 @@ type Caller struct {
 // May reports whether the caller has a right. Leave out of an answer what a caller may not see: hiding it on
 // the screen is not enough. A right with a Limit needs more than this.
 func (c Caller) May(r Right) bool { return c.rights[r] != "" }
+
+// SeesBills reports whether they may open bills at all: who sells, or may see the sales report, which these bills add up to.
+func (c Caller) SeesBills() bool { return c.May(Sell) || c.May(ViewSales) }
 
 var (
 	errSignedOut = problem.New(problem.SignedOut, "signed_out", "ยังไม่ได้เข้าใช้")

@@ -721,7 +721,7 @@ export interface BillReturnable {
 }
 
 /**
- * sellable went back to its lot. The others are kept apart from what can be sold
+ * sellable goes back to its lot. The others are kept apart from what can be sold
  */
 export type BillReturnedLineCondition = typeof BillReturnedLineCondition[keyof typeof BillReturnedLineCondition];
 
@@ -736,7 +736,6 @@ export interface BillReturnedLine {
   line: number;
   lotId: number;
   qty: number;
-  /** sellable went back to its lot. The others are kept apart from what can be sold */
   condition: BillReturnedLineCondition;
   /** Its part of netSatang */
   amountSatang: number;
@@ -791,6 +790,58 @@ export interface BillReturns {
   lines: BillReturnable[];
   /** The first one first */
   returns: BillReturn[];
+}
+
+export interface BillReturnLine {
+  /** That of BillLine */
+  line: number;
+  /**
+     * The lot that came back. Null only when all of the line was sold from one
+     * @nullable
+     */
+  lotId: number | null;
+  /** In the base unit */
+  qty: number;
+  condition: BillReturnedLineCondition;
+}
+
+export interface BillReturnRequest {
+  /** Up to 200 characters. It may say something about health, so no answer has it */
+  reason: string;
+  /** What the screen showed that the customer gets */
+  amountSatang: number;
+  /**
+     * A line of the bill may be here more than once, as for two lots or two conditions
+     * @minItems 1
+     * @maxItems 1000
+     */
+  lines: BillReturnLine[];
+  /**
+     * Together amountSatang. Empty when that is 0. Each is above 0, and its channel up to 100 characters
+     * @maxItems 10
+     */
+  payments: BillReturnedPayment[];
+  /** The whole bill is cancelled: lines has all that is left of it */
+  isVoid: boolean;
+}
+
+export interface BillReturned {
+  returnId: number;
+  /** Such as RF-RX-2569-12-A-000001-1 */
+  no: string;
+  amountSatang: number;
+  at: string;
+}
+
+export interface BillReturnConflict {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  /** The line of the bill that it is about. Not there: the whole bill */
+  line?: number;
+  /** Of amount_changed */
+  amountSatang?: number;
 }
 
 export interface BillQueueClosing {
@@ -1383,6 +1434,7 @@ export const TraceKind = {
   staff: 'staff',
   device: 'device',
   settings: 'settings',
+  bill: 'bill',
 } as const;
 
 export interface TraceDeed {

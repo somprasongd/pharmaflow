@@ -30,6 +30,9 @@ import type {
   BillQueueClose,
   BillQueueClosing,
   BillQueuePage,
+  BillReturnConflict,
+  BillReturnRequest,
+  BillReturned,
   BillReturns,
   BillSeries,
   BillSeriesAsked,
@@ -410,7 +413,7 @@ export const getGetBillReturnsUrl = (id: number,) => {
 }
 
 /**
- * For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet
+ * For who may read the bill with getBill, and 404 as there. No costs.
  * @summary What came back of one bill, and what still can
  */
 export const getBillReturns = async (id: number, options?: RequestInit): Promise<getBillReturnsResponse> => {
@@ -466,7 +469,7 @@ export type GetBillReturnsQueryError = ProblemResponse
 
 
 /**
- * For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet
+ * For who may read the bill with getBill, and 404 as there. No costs.
  * @summary What came back of one bill, and what still can
  */
 export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillReturns>>, TError = ProblemResponse>(
@@ -480,7 +483,7 @@ export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillRetur
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillReturns>>, TError> }
 /**
- * For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet
+ * For who may read the bill with getBill, and 404 as there. No costs.
  * @summary What came back of one bill, and what still can
  */
 export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillReturns>>, TError = ProblemResponse>(
@@ -494,7 +497,7 @@ export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillRetur
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillReturns>>, TError> }
 /**
- * For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet
+ * For who may read the bill with getBill, and 404 as there. No costs.
  * @summary What came back of one bill, and what still can
  */
 export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillReturns>>, TError = ProblemResponse>(
@@ -502,7 +505,7 @@ export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillRetur
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillReturns>>, TError> }
 /**
- * For who may read the bill with getBill, and 404 as there. No costs. Nothing can be returned here yet
+ * For who may read the bill with getBill, and 404 as there. No costs.
  * @summary What came back of one bill, and what still can
  */
 export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillReturns>>, TError = ProblemResponse>(
@@ -522,7 +525,114 @@ export function useGetBillReturns<TData = Awaited<ReturnType<typeof getBillRetur
 
 
 
-export type listBillQueueResponse200 = {
+export type returnGoodsResponse200 = {
+  data: BillReturned
+  status: 200
+}
+
+export type returnGoodsResponse409 = {
+  data: BillReturnConflict
+  status: 409
+}
+
+export type returnGoodsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200 | 409>
+}
+
+export type returnGoodsResponseSuccess = (returnGoodsResponse200) & {
+  headers: Headers;
+};
+export type returnGoodsResponseError = (returnGoodsResponse409 | returnGoodsResponseDefault) & {
+  headers: Headers;
+};
+
+export type returnGoodsResponse = (returnGoodsResponseSuccess | returnGoodsResponseError)
+
+export const getReturnGoodsUrl = (id: number,) => {
+
+
+
+
+  return `/api/bills/${id}/returns`
+}
+
+/**
+ * All of it or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 404 as for getBill. 403 needs_pharmacist: something in it is sellable and a drug, or may be one. Only a pharmacist of the shop with a licence number may record that. 422 names the fields, such as lines.0.lotId when the line was sold from more than one lot and nobody said which one came back
+ * @summary Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
+ */
+export const returnGoods = async (id: number,
+    billReturnRequest: BillReturnRequest, options?: RequestInit): Promise<returnGoodsResponse> => {
+
+  const res = await fetch(getReturnGoodsUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(billReturnRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: returnGoodsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as returnGoodsResponse
+}
+
+
+
+
+
+export const getReturnGoodsMutationKey = () => ['returnGoods'] as const;
+
+export const getReturnGoodsMutationOptions = <TError = BillReturnConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof returnGoods>>, TError,ReturnGoodsMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof returnGoods>>, TError,ReturnGoodsMutationVariables, TContext> => {
+
+const mutationKey = getReturnGoodsMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof returnGoods>>, ReturnGoodsMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  returnGoods(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReturnGoodsMutationResult = NonNullable<Awaited<ReturnType<typeof returnGoods>>>
+    export type ReturnGoodsMutationBody = BillReturnRequest
+    export type ReturnGoodsMutationError = BillReturnConflict | ProblemResponse
+    export type ReturnGoodsMutationVariables = {id: number;data: BillReturnRequest}
+
+    /**
+ * All of it or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 404 as for getBill. 403 needs_pharmacist: something in it is sellable and a drug, or may be one. Only a pharmacist of the shop with a licence number may record that. 422 names the fields, such as lines.0.lotId when the line was sold from more than one lot and nobody said which one came back
+ * @summary Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
+ */
+export const useReturnGoods = <TError = BillReturnConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof returnGoods>>, TError,ReturnGoodsMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof returnGoods>>,
+        TError,
+        ReturnGoodsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReturnGoodsMutationOptions(options), queryClient);
+    }
+    export type listBillQueueResponse200 = {
   data: BillQueuePage
   status: 200
 }

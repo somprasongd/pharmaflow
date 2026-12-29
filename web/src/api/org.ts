@@ -2518,7 +2518,7 @@ export const getListTraceUrl = (params?: ListTraceParams,) => {
 }
 
 /**
- * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
+ * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, nor anything of bills for who cannot open every bill of the shop, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
  * @summary What was changed in this shop, by whom, when and why, the last first
  */
 export const listTrace = async (params?: ListTraceParams, options?: RequestInit): Promise<listTraceResponse> => {
@@ -2574,7 +2574,7 @@ export type ListTraceQueryError = ProblemResponse
 
 
 /**
- * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
+ * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, nor anything of bills for who cannot open every bill of the shop, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
  * @summary What was changed in this shop, by whom, when and why, the last first
  */
 export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TError = ProblemResponse>(
@@ -2588,7 +2588,7 @@ export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TErr
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTrace>>, TError> }
 /**
- * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
+ * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, nor anything of bills for who cannot open every bill of the shop, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
  * @summary What was changed in this shop, by whom, when and why, the last first
  */
 export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TError = ProblemResponse>(
@@ -2602,7 +2602,7 @@ export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTrace>>, TError> }
 /**
- * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
+ * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, nor anything of bills for who cannot open every bill of the shop, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
  * @summary What was changed in this shop, by whom, when and why, the last first
  */
 export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TError = ProblemResponse>(
@@ -2610,7 +2610,7 @@ export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TErr
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTrace>>, TError> }
 /**
- * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
+ * Only what this version knows how to show. A change of the legal entity, of what all shops share about a person, of a PIN or of a file is not here, nor anything of bills for who cannot open every bill of the shop, and the answer does not say that something is left out. The page says both that, and that people and devices have the names of today, not those of the time of the change
  * @summary What was changed in this shop, by whom, when and why, the last first
  */
 export function useListTrace<TData = Awaited<ReturnType<typeof listTrace>>, TError = ProblemResponse>(
