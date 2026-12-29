@@ -526,7 +526,7 @@ select s.name from org.staff s where s.id = sqlc.arg(staff);
 select s.id, s.name from org.staff s where s.id = any (sqlc.arg(staff)::bigint[]) and exists (select from org.staff_shop r where r.shop_id = org.shop() and r.staff_id = s.id);
 
 -- name: NamesOfDevices :many
-select d.id, d.name from org.device d where d.shop_id = org.shop();
+select d.id, d.name, d.code, (d.revoked_at is not null)::boolean as is_revoked from org.device d where d.shop_id = org.shop();
 
 -- name: EventNumbers :many
 -- Those in body are of what nobody could read, or came twice.

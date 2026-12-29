@@ -831,10 +831,10 @@ type SettingsInSet struct {
 	PayChannels []PayChannelInSet `json:"payChannels"`
 }
 
-// Shift Null is not known. Times are by the clock of the device, apart from beganAt
+// Shift Null is not known. Times are by the clock of the device
 type Shift struct {
-	// BeganAt What the order and the dates go by: openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it, or when that came if its clock cannot be right
-	BeganAt time.Time `json:"beganAt"`
+	// BeganAt openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it. The order and the dates go by it. Null: its clock cannot be right, and they go by when it came
+	BeganAt *time.Time `json:"beganAt"`
 
 	// Cash As the server works it out now. A bill that comes late changes it, but never what was counted or shown. Not there: this person may not see it (view-expected-cash). Null: not known
 	Cash *ShiftCash `json:"cash,omitempty"`
@@ -847,16 +847,22 @@ type Shift struct {
 
 	// CountedSatang When it was closed. When it was closed more than once, checks says so
 	CountedSatang *int64 `json:"countedSatang"`
-	DeviceId      int64  `json:"deviceId"`
-	DeviceName    string `json:"deviceName"`
+
+	// DeviceCode Two devices may have one name when one of them was revoked, but never one code
+	DeviceCode string `json:"deviceCode"`
+	DeviceId   int64  `json:"deviceId"`
+	DeviceName string `json:"deviceName"`
 
 	// FloatSatang What was in the drawer, as whoever opened it said. Null: not known, never 0
 	FloatSatang *int64 `json:"floatSatang"`
 	Id          int64  `json:"id"`
 
 	// IsByProgram true: the program opened it with the first bill, so nobody counted
-	IsByProgram   *bool      `json:"isByProgram"`
-	IsClosed      bool       `json:"isClosed"`
+	IsByProgram *bool `json:"isByProgram"`
+	IsClosed    bool  `json:"isClosed"`
+
+	// IsPassed No closing came and nobody can close it any more: the device opened another one after it, or was revoked. It may have been closed there
+	IsPassed      bool       `json:"isPassed"`
 	OpenedAt      *time.Time `json:"openedAt"`
 	OpenedById    *int64     `json:"openedById"`
 	OpenedByName  *string    `json:"openedByName"`
@@ -903,7 +909,7 @@ type ShiftDetails struct {
 	// Events By their numbers, one series after the other
 	Events []ShiftEvent `json:"events"`
 
-	// Shift Null is not known. Times are by the clock of the device, apart from beganAt
+	// Shift Null is not known. Times are by the clock of the device
 	Shift Shift `json:"shift"`
 }
 
@@ -944,6 +950,7 @@ type ShiftEvents struct {
 // ShiftKept defines model for ShiftKept.
 type ShiftKept struct {
 	Count      int64     `json:"count"`
+	DeviceCode string    `json:"deviceCode"`
 	DeviceId   int64     `json:"deviceId"`
 	DeviceName string    `json:"deviceName"`
 	LastAt     time.Time `json:"lastAt"`
@@ -1001,11 +1008,11 @@ type ShiftShown struct {
 type ShiftUnsure struct {
 	Count int64 `json:"count"`
 
-	// Why missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else too, from whatever device, and bills whose payments are not what they come to, or were rounded as no shop can. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+	// Why missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
 	Why ShiftUnsureWhy `json:"why"`
 }
 
-// ShiftUnsureWhy missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills or events that came and could not be read, or came as something else too, from whatever device, and bills whose payments are not what they come to, or were rounded as no shop can. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+// ShiftUnsureWhy missing: numbers of which nothing came, so a bill may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock puts here. 0: the device got or used another series than that of the opening, or sent something without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
 type ShiftUnsureWhy string
 
 // ShopInSet What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown

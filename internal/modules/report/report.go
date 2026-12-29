@@ -23,8 +23,8 @@ type Service struct {
 func New(d *db.DB, sources ...Source) *Service {
 	kinds := map[string]bool{}
 	for _, one := range sources {
-		if !log.IsJob(one.Kind) || kinds[one.Kind] || one.Count == nil || len(one.Needs) == 0 || slices.ContainsFunc(one.Needs, func(r org.Right) bool { return !org.Known(r) }) {
-			panic(fmt.Sprintf("report: the source %q needs a kind of its own such as product.waiting, known rights and a count", one.Kind))
+		if !log.IsJob(one.Kind) || kinds[one.Kind] || (one.Count == nil) == (one.List == nil) || len(one.Needs)+len(one.AnyOf) == 0 || slices.ContainsFunc(slices.Concat(one.Needs, one.AnyOf), func(r org.Right) bool { return !org.Known(r) }) {
+			panic(fmt.Sprintf("report: the source %q needs a kind of its own such as product.waiting, known rights, and a count or a list", one.Kind))
 		}
 		kinds[one.Kind] = true
 	}

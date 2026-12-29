@@ -37,6 +37,20 @@ func TestShiftsThroughHTTP(t *testing.T) {
 	if _, body := c.send(t, c.as(boss), "GET", list, ""); strings.Count(body, `"beganAt"`) != 1 {
 		t.Errorf("PAY-03/S22 shifts of other shops: %s", body)
 	}
+	// Each shop has one that can be closed and one that cannot.
+	if _, err := owner.Exec(t.Context(), `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, happened_at, amount) select n, n, 'x', gen_random_uuid(), gen_random_uuid(), 1 + s, 'open', '2026-01-01Z'::timestamptz + s * interval '1 day', 98765 from generate_series(1, 3) n, generate_series(1, 2) s`); err != nil {
+		t.Fatal(err)
+	}
+	const canClose, cannot = `"kind":"shift.not_closed"`, `"kind":"shift.passed"`
+	for who, want := range map[int64][2]int{boss: {1, 1}, helper: {1, 0}, cashOnly: {1, 1}, seesOnly: {0, 0}, neither: {0, 0}, accountant: {0, 0}} {
+		status, body := c.send(t, c.as(who), "GET", "/api/pending", "")
+		if got := [2]int{strings.Count(body, canClose), strings.Count(body, cannot)}; status != 200 || got != want || strings.Count(body, `"/sale/shifts?shift=`) != want[0]+want[1] || strings.Contains(body, "98765") {
+			t.Errorf("PAY-03/S118 PAY-03/S119 the pending work of %d: %d %s", who, status, body)
+		}
+		if _, passed, isThere := strings.Cut(body, cannot); isThere && strings.Contains(passed, "นับ") {
+			t.Errorf("PAY-03/S117 it tells to count: %s", passed)
+		}
+	}
 	for id := 2; id <= 3; id++ {
 		if status, body := c.send(t, c.as(boss), "GET", fmt.Sprintf("/api/shifts/%d", id), ""); status != 404 {
 			t.Errorf("PAY-03/S22 shift %d of another shop: %d %s", id, status, body)

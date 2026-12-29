@@ -1302,12 +1302,14 @@ func (q *Queries) NameOfStaff(ctx context.Context, staff int64) ([]string, error
 }
 
 const namesOfDevices = `-- name: NamesOfDevices :many
-select d.id, d.name from org.device d where d.shop_id = org.shop()
+select d.id, d.name, d.code, (d.revoked_at is not null)::boolean as is_revoked from org.device d where d.shop_id = org.shop()
 `
 
 type NamesOfDevicesRow struct {
-	ID   int64
-	Name string
+	ID        int64
+	Name      string
+	Code      string
+	IsRevoked bool
 }
 
 func (q *Queries) NamesOfDevices(ctx context.Context) ([]NamesOfDevicesRow, error) {
@@ -1319,7 +1321,12 @@ func (q *Queries) NamesOfDevices(ctx context.Context) ([]NamesOfDevicesRow, erro
 	var items []NamesOfDevicesRow
 	for rows.Next() {
 		var i NamesOfDevicesRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Code,
+			&i.IsRevoked,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

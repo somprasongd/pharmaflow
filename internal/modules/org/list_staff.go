@@ -91,10 +91,26 @@ func NamesHere(ctx context.Context, r db.Reader, staff []int64) (map[int64]strin
 
 // DeviceNames is what the devices of this shop are called now, also those that were revoked.
 func DeviceNames(ctx context.Context, r db.Reader) (map[int64]string, error) {
-	rows, err := orgdb.New(r).NamesOfDevices(ctx)
+	all, err := Devices(ctx, r)
 	names := map[int64]string{}
-	for _, one := range rows {
-		names[one.ID] = one.Name
+	for id, one := range all {
+		names[id] = one.Name
 	}
 	return names, err
+}
+
+// Device is one of this shop. A revoked one may have the name of another, but never its code.
+type Device struct {
+	Name, Code string
+	IsRevoked  bool // nothing comes from it any more
+}
+
+// Devices are those of DeviceNames.
+func Devices(ctx context.Context, r db.Reader) (map[int64]Device, error) {
+	rows, err := orgdb.New(r).NamesOfDevices(ctx)
+	all := map[int64]Device{}
+	for _, one := range rows {
+		all[one.ID] = Device{one.Name, one.Code, one.IsRevoked}
+	}
+	return all, err
 }
