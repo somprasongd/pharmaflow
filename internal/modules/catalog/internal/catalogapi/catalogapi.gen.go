@@ -772,7 +772,7 @@ type ProductSuspend struct {
 type ProductToReceive struct {
 	Id int64 `json:"id"`
 
-	// PictureId The picture that everybody sees. Null: it has none, also when one waits
+	// PictureId The picture that everybody sees. Null: it has none, also when one waits. Only to know whether there is one: it may still wait for somebody to look at it after the name or the strength changed, and this does not say so
 	PictureId    *int64  `json:"pictureId"`
 	StrengthText *string `json:"strengthText"`
 	TradeName    string  `json:"tradeName"`

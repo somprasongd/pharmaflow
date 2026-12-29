@@ -2,11 +2,13 @@ import { Pause, X } from 'lucide-react'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { contentOf } from '@/local/approve'
+import type { CartLine } from '@/local/cart'
 import type { CheckedCart } from '@/local/cart-check'
 import { newKey } from '@/local/new-key'
 import { isRefused } from '@/local/products'
 import { openBills, type Paid } from '@/local/open-bill'
 import { isSameCash, type OtherPaid } from '@/local/paid'
+import type { Pictures } from '@/local/pictures'
 import type { SaleSet } from '@/local/sale-data'
 import { saleKeys, watchSaleKeys, type SaleAction } from '@/local/sale-keys'
 import { Button, IconButton } from '@/ui/button'
@@ -26,6 +28,7 @@ import { KeysDialog } from './keys-dialog'
 import { NewProductDialog, type Central, type ToCreate } from './new-product-dialog'
 import { ParkedDialog } from './parked-dialog'
 import { takenWords } from './pay-words'
+import { PictureDialog, pictureSlot } from './picture-dialog'
 import { SaleCart } from './sale-cart'
 import { SaleSearch } from './sale-search'
 import { amountOf, formOf, nameInSale, notPaying, soldAs, whyNot } from './sale-words'
@@ -60,6 +63,8 @@ export interface SalePageProps extends SaleInput {
   besideEmpty?: ReactNode
   /** All of the set, for the labels of what is in the cart. Missing: there are none here. */
   labelSet?: SaleSet
+  /** Missing: the shop shows none here, and then nothing keeps room for them. */
+  pictures?: Pictures | undefined
   /** Missing: what the shop still has to do is not known yet, or not told here. */
   firstSteps?: FirstStepsProps | undefined
   /** The server is there, so the central data can be searched. pull: get the data to sell with again, now. Missing: it is not there. */
@@ -69,7 +74,7 @@ export interface SalePageProps extends SaleInput {
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, firstSteps, onRefusedScan, labelSet, central, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, firstSteps, onRefusedScan, labelSet, pictures, central, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -99,9 +104,12 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   if (checking && payment === 'sold') setChecking(null)
   // A dialog says so itself, also one that is not of this page.
   const isCovered = () => !!checking || !!payment || !!document.querySelector('[role=dialog]')
+  /** Whoever compares a picture with the box goes on to scan the next one. */
+  const isScanCovered = () => !!checking || !!payment || !!document.querySelector(`[role=dialog]:not([data-slot=${pictureSlot}])`)
   function refuseScan(before?: string) { sale.refuseScan(before); onRefusedScan?.() }
-  useScans(search, isCovered, (code, before) => {
-    if (isCovered()) return refuseScan(before)
+  useScans(search, isScanCovered, (code, before) => {
+    if (isScanCovered()) return refuseScan(before)
+    if (asking?.picture) setAsking(undefined)
     // The next key is for what was just scanned (doKey).
     if (lineInHand() !== undefined) goBack()
     sale.takeScan(code, before)
@@ -206,8 +214,11 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     void parkNow.current(sale.nextId)
   }
   /** The bill that somebody is asked for. since: as for listing. With another bill on the screen, or once it is paid, the dialog is over. */
-  const [asking, setAsking] = useState<{ bill: string; since: number; isOfTaker?: boolean; labels?: number | 'all'; create?: ToCreate & { trouble?: number } }>()
-  if (asking && (asking.bill !== cart.id || payment)) setAsking(undefined)
+  const [asking, setAsking] = useState<{ bill: string; since: number; isOfTaker?: boolean; labels?: number | 'all'; create?: ToCreate & { trouble?: number }; picture?: { line: number; blob: Blob; of: string | undefined } }>()
+  /** Which picture a line has now. */
+  const pictureOf = (line?: CartLine) => line && pictures?.(line.productId)?.queryKey.join(' ')
+  const compared = asking?.picture && cart.lines.find(({ key }) => key === asking.picture!.line)
+  if (asking && (asking.bill !== cart.id || payment || (asking.picture && pictureOf(compared) !== asking.picture.of))) setAsking(undefined)
   const askHistory = (isOfTaker = false) => setAsking({ bill: cart.id, since: sale.nextId, isOfTaker })
   /** What has a label: of the line with that key, or all of them. */
   const drugs = useMemo(() => (labelSet ? drugKeysOf(cart, labelSet) : undefined), [cart, labelSet])
@@ -319,7 +330,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     <div {...useScanGuard()} className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] min-[60rem]:grid-cols-[minmax(0,1fr)_22rem] min-[60rem]:grid-rows-1">
       <section aria-label="ใส่สินค้า" className="flex min-h-0 min-w-0 flex-col gap-3 p-3 max-sm:gap-2 max-sm:p-2 md:p-4">
         <SaleSearch
-          {...sale} input={search} shortcut={keys.search} beside={<>{!cart.lines.length && besideEmpty}{!!drugs?.size && <Button size="sm" variant="outline" shortcut={keys.labels} onClick={() => openLabels('all')}>ฉลากยา</Button>}{parking}</>} onMove={move} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
+          {...sale} input={search} shortcut={keys.search} beside={<>{!cart.lines.length && besideEmpty}{!!drugs?.size && <Button size="sm" variant="outline" shortcut={keys.labels} onClick={() => openLabels('all')}>ฉลากยา</Button>}{parking}</>} pictures={pictures} onMove={move} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
           onNew={mayCreate ? (name, quantity) => openNew({ name, code: '', quantity }) : undefined}
           onPick={({ product }, quantity) => {
             goBack()
@@ -327,7 +338,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
             sale.add(product, sale.offerOf(product, quantity)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}` }, quantity)
           }}
         />
-        <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} keys={keys} chosen={chosen} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} {...(drugs && { drugs })} onLabel={openLabels} overEmpty={firstSteps && <FirstSteps sale={sale} {...firstSteps} />} /></div>
+        <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} keys={keys} chosen={chosen} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} {...(drugs && { drugs })} onLabel={openLabels} pictures={pictures} onPicture={(line, blob) => { if (!isCovered()) setAsking({ bill: cart.id, since: sale.nextId, picture: { line: line.key, blob, of: pictureOf(line) } }) }} overEmpty={firstSteps && <FirstSteps sale={sale} {...firstSteps} />} /></div>
         {coverage && <CoverageLine coverage={coverage} isPaying={!!payment} onOpen={() => setChecking('coverage')} />}
         {/* Under the bill, so that no button of a line moves when something is told or is over (POS-02/S140). */}
         <p role="status" className="min-h-6 shrink-0 font-semibold wrap-anywhere">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
@@ -369,7 +380,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       )}
       {asking?.labels && labelSet && <CartLabels sale={sale} set={labelSet} bills={bills} only={asking.labels === 'all' ? undefined : asking.labels} now={() => props.clock.now().at} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CartLabels>}
       {asking?.create && props.onNewProduct && <NewProductDialog sale={sale} start={asking.create} drugs={set.drugs} central={central} now={() => props.clock.now().at} save={props.onNewProduct} focusAfter={() => search.current} onClose={(isAdded) => { if (isAdded && asking.create?.trouble !== undefined) sale.close(asking.create.trouble); setAsking(undefined) }}>{scannedNotice}</NewProductDialog>}
-      {asking && !asking.labels && !asking.create && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
+      {asking?.picture && compared && <PictureDialog sale={sale} line={compared} picture={asking.picture.blob} focusAfter={() => search.current} onClose={() => setAsking(undefined)} />}
+      {asking && !asking.labels && !asking.create && !asking.picture && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel

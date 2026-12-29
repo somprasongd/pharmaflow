@@ -98,14 +98,16 @@ function letGo(client: QueryClient) {
   }
 }
 
-/** Where a picture is, as storedFile says it. It can also look on this device first. */
-type Source = { queryKey: readonly unknown[]; queryFn: (asked: { signal: AbortSignal }) => Promise<Blob> }
+/** Where a picture is, as storedFile says it. kept: what this device has of it, asked first and without a turn, as the others may wait for a server that is away. Null: nothing. */
+export type Source = { queryKey: readonly unknown[]; queryFn: (asked: { signal: AbortSignal }) => Promise<Blob>; kept?: () => Promise<Blob | null> }
+/** With what a press shows it larger. Only once it is there. */
+type Open = { label: string; onOpen: (picture: Blob) => void }
 
 /**
  * For a row that has the name next to it, so it only decorates. Always takes the same room, also without a picture or before it came.
  * Loads only what somebody can see, and tries again by itself without a word.
  */
-export function SmallPicture({ source }: { source?: Source }) {
+export function SmallPicture({ source, open, className = '' }: { source?: Source | undefined; open?: Open; className?: string }) {
   const place = useRef<HTMLSpanElement>(null)
   const [isNear, setIsNear] = useState(false)
   const hasSource = !!source
@@ -116,16 +118,17 @@ export function SmallPicture({ source }: { source?: Source }) {
     watcher.observe(place.current)
     return () => watcher.disconnect()
   }, [hasSource])
-  return <span ref={place} aria-hidden className="block size-9 shrink-0">{source && isNear && <Loaded source={source} />}</span>
+  return <span ref={place} aria-hidden={!open} className={`relative block size-9 shrink-0 ${className}`}>{source && isNear && <Loaded key={source.queryKey.join(' ')} source={source} open={open} />}</span>
 }
 
-function Loaded({ source: { queryKey, queryFn } }: { source: Source }) {
+function Loaded({ source: { queryKey, queryFn, kept }, open }: { source: Source; open?: Open | undefined }) {
   const client = useQueryClient()
+  const [isShown, setShown] = useState(false)
   const { data } = useQuery({
     // Not the key of the file itself: whoever opens it waits for one answer, and not for as long as it takes.
     queryKey: ['small', ...queryKey],
     queryFn: async ({ signal }) => {
-      const picture = client.getQueryData<Blob>(queryKey) ?? await lineOf(client)((stop) => queryFn({ signal: stop }), signal)
+      const picture = client.getQueryData<Blob>(queryKey) ?? await kept?.() ?? await lineOf(client)((stop) => queryFn({ signal: stop }), signal)
       client.setQueryData(queryKey, picture)
       letGo(client)
       return picture
@@ -135,5 +138,11 @@ function Loaded({ source: { queryKey, queryFn } }: { source: Source }) {
     staleTime: Infinity, // another picture has another number
     gcTime: Infinity, // until Round is over, or letGo
   })
-  return data && <Picture blob={data} height={108} className="size-full object-contain" />
+  return data && (
+    <>
+      <Picture blob={data} height={108} onShown={setShown} className="size-full object-contain" />
+      {/* Larger than the picture, for a finger, and never over what is under it. */}
+      {isShown && open && <button type="button" aria-label={open.label} className="absolute -inset-x-1 -top-1 bottom-0 rounded-sm" onClick={() => open.onOpen(data)} />}
+    </>
+  )
 }
