@@ -33,6 +33,7 @@ const (
 	cashIn       = "cash_in"
 	cashOut      = "cash_out"
 	shiftClosed  = "close"
+	numberUnused = "unused" // the number went to a return that the server refused. In no shift when none was open
 )
 
 // Why people have to look at an event that counts. The money did move, so it is in the sums all the same. Unreadable and OtherContent are of
@@ -53,7 +54,7 @@ var seriesForm = regexp.MustCompile(`^[0-9A-Za-z]{1,20}$`)
 // shiftEvent is ShiftEvents.events in openapi.yaml, which says what each field is.
 type shiftEvent struct {
 	EventID       string  `json:"eventId"`
-	ShiftID       string  `json:"shiftId"`
+	ShiftID       *string `json:"shiftId"`
 	Series        *string `json:"series"`
 	Seq           int64   `json:"seq"`
 	Kind          string  `json:"kind"`
@@ -68,6 +69,8 @@ type shiftEvent struct {
 	ShownCash     *int64  `json:"shownCashSatang"`
 	Epoch         *string `json:"epoch"`
 	SetAt         *string `json:"setAt"`
+
+	Unknown []string `json:"unknownReturns"`
 }
 
 type piece struct {
@@ -90,9 +93,11 @@ func (e shiftEvent) isWhole() bool {
 			return false
 		}
 	}
-	return (e.Kind == shiftOpened || (counted || e.movesCash()) && e.Amount != nil) && isIn(e.Amount, least) &&
+	unused := e.Kind == numberUnused
+	return (e.Kind == shiftOpened || (counted || e.movesCash()) && e.Amount != nil || unused && e.Amount == nil) && (unused || e.ShiftID != nil) && isIn(e.Amount, least) &&
 		e.Seq >= 1 && e.Seq <= mostSeq && (e.Series == nil || seriesForm.MatchString(*e.Series)) &&
 		(e.IsByProgram == nil || e.Kind == shiftOpened) && (e.Reason == nil || closed || e.movesCash()) && (e.Pieces == nil || counted) && len(e.Pieces) <= mostPieces &&
+		(e.Unknown == nil || e.Kind == shiftCounted) &&
 		(closed || e.Removed == nil && e.ShownExpected == nil && e.ShownCash == nil) &&
 		isIn(e.Removed, 0) && isIn(e.ShownExpected, -mostSeq) && isIn(e.ShownCash, -mostSeq)
 }
@@ -104,8 +109,15 @@ func asShiftEvent(said string, now time.Time) (e shiftEvent, row saledb.AddShift
 	}
 	again, err := json.Marshal(e)
 	isAll, hasMore := compare(tree([]byte(said)), tree(again), new(bool))
-	if err != nil || !isAll || !e.isWhole() || row.Event.Scan(e.EventID) != nil || row.Shift.Scan(e.ShiftID) != nil {
+	if err != nil || !isAll || !e.isWhole() || row.Event.Scan(e.EventID) != nil || e.ShiftID != nil && row.Shift.Scan(*e.ShiftID) != nil {
 		return e, row, false
+	}
+	for _, one := range e.Unknown {
+		var id pgtype.UUID
+		if id.Scan(one) != nil {
+			return e, row, false
+		}
+		row.Unanswered = append(row.Unanswered, id)
 	}
 	row.Content, row.Series, row.Seq, row.Kind, row.Staff, row.IsByProgram = []byte(said), e.Series, &e.Seq, &e.Kind, e.Staff, e.IsByProgram
 	row.Amount, row.Removed, row.Reason, row.ShownExpected, row.ShownCash = e.Amount, e.Removed, text(e.Reason), e.ShownExpected, e.ShownCash
@@ -251,6 +263,10 @@ func lookAtStaff(ctx context.Context, r db.Reader, e shiftEvent, at pgtype.Times
 		return StaffClosed, nil
 	case was.Standing == org.NobodyKnows:
 		return StaffChanged, nil
+	case e.Kind == numberUnused:
+		if !was.May(org.Refund) {
+			return StaffNoRight, nil
+		}
 	case !was.May(org.ManageCash) && (e.movesCash() || !was.May(org.Sell)):
 		return StaffNoRight, nil
 	}

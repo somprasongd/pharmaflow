@@ -2,6 +2,7 @@ import { getSendShiftEventsUrl } from '@/api/sale'
 import { first, longest, rest } from './bill-send'
 import { give, screenUrl, type Events, type One } from './event-give'
 import { shiftStore } from './shift-store'
+import { returnStore } from './return-store'
 import { openStore } from './store'
 import { unlockStore, type Unsent } from './unlock-store'
 
@@ -18,10 +19,13 @@ export const most = 50
 interface Kind<Its> { url: string; lock: string; of: (opened: ReturnType<typeof openStore>) => Events<Its> }
 const ofScreen = { url: screenUrl, lock: 'pharmaflow-send-events', of: (opened: ReturnType<typeof openStore>) => unlockStore(opened) }
 const ofShifts = { url: getSendShiftEventsUrl(), lock: 'pharmaflow-send-shifts', of: shiftStore }
+const ofReturns = { url: '', lock: 'pharmaflow-send-returns', of: returnStore }
 interface How { opened?: ReturnType<typeof openStore>; within?: number }
 /** For as long as this browser is signed in as a device, also when it is locked. Gives what stops it. */
 export const keepSendingEvents = (how?: How) => keepGiving(ofScreen, how)
 export const keepSendingShifts = (how?: How) => keepGiving(ofShifts, how)
+/** Only while somebody is here whom the server knows, as each return is of a person. */
+export const keepAskingForReturns = (how?: How) => keepGiving(ofReturns, how)
 function keepGiving<Its extends One>({ url, lock, of }: Kind<Its>, { opened = openStore(), within = patience }: How = {}) {
   const store = of(opened)
   const stopped = new AbortController()

@@ -5,6 +5,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { newKey } from '@/local/new-key'
 import { openBills } from '@/local/open-bill'
+import { returnStore } from '@/local/return-store'
 import type { ShiftRow, What } from '@/local/shift'
 import { shiftStore } from '@/local/shift-store'
 import { openStore } from '@/local/store'
@@ -371,6 +372,23 @@ test.each([['', null, 'ไม่ใส่ก็ปิดได้'], ['0', 0, '�
   expect(dialog()).toContain(words)
   await closes()
   expect(await last(rows)).toMatchObject({ amountSatang: 50_000, removedSatang: satang })
+})
+test.each([['may see the sums', own], ['may not', {}]])('PAY-03/S144 a return that nobody knows about is told in the shift, before it is closed and when none is open, without its sum (%s)', async (_, rights) => {
+  const { does, shiftId } = await opened(rights)
+  const asks = { reason: 'สมมติ', isVoid: false, amountSatang: 1234, lines: [], payments: [{ method: 'cash' as const, channel: null, amountSatang: 1234 }] }
+  const its = openStore()
+  onTestFinished(() => its.db.close())
+  const returns = returnStore(its)
+  await act(async () => { expect(await returns.giveBack({ till, id: newKey(), billId: 5, staffId: 1, at: Date.now(), asks })).toEqual({ is: 'unknown', because: 'no_answer' }) })
+  const words = 'มีการคืนของ 1 ครั้งที่ยังไม่รู้ผล'
+  await says(words)
+  await radio('ปิดรอบ')
+  await count('500')
+  await says('กลับไปนับใหม่')
+  expect([dialog().includes(words), dialog().includes('ปิดรอบได้'), dialog().includes('12.34')]).toEqual([true, true, false])
+  await does({ kind: 'close', amountSatang: 50_000 }, shiftId)
+  await says('ยังไม่เปิดรอบขาย')
+  expect([dialog().includes(words), dialog().includes('ปิดรอบได้')]).toEqual([true, false])
 })
 test('PAY-03/S83 PAY-03/S86 what waits to be sent or paid is told and stops nothing, and the next bill opens a shift that has nothing of the one before', async () => {
   const { rows } = await selling(own)
