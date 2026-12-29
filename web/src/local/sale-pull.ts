@@ -1,14 +1,16 @@
-import type { Problem } from '@/api/api.gen.schemas'
+import type { DrugSet, Problem } from '@/api/api.gen.schemas'
+import { getGetLabelSetUrl } from '@/api/label'
 import { getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl } from '@/api/sale'
 import { askServer, json } from './ask'
 import type { SavedDrugs } from './drug-store'
 import { forgetter, owed, readMark } from './forget'
+import type { SavedLabels } from './label-store'
 import { tillIn, timed, type SaleSet } from './sale-data'
 import { isSame, type Saved, type saleStore } from './sale-store'
 import type { Failed } from './store'
 
 // Gets the data to sell with from the server, keeps it, and holds what was read (test/scenarios/OFF-01.md, from S51 on). After each
-// set it asks for what drugs are checked with, and nothing that goes wrong there keeps anybody from selling (from S86 on).
+// set it asks for what drugs are checked with, and nothing that goes wrong there keeps anybody from selling (from S86 on). Last come the labels, when they are due (from S370 on).
 
 export const every = 5 * 60_000
 /** It asks for only what changed. All of it is some 10 MB in a shop with 5,000 products, and 1 MB on the line, so that is for when there is
@@ -41,6 +43,8 @@ export interface Held {
   savedAt?: number
   /** What came of asking last for what drugs are checked with, which is in set. Missing: nothing yet. */
   drugPull?: SavedDrugs | NoData
+  /** The same for the labels, which nobody holds (label-store.ts). */
+  labelPull?: SavedLabels | NoData
   /** Whether the browser promised not to delete it when the disk is nearly full. Null: not known yet. */
   isLasting: boolean | null
 }
@@ -146,6 +150,14 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     if (!(asked.sinceWhole >= 0 && asked.sinceWhole < wholeEvery)) return pull({ isAgain, isWhole: true, isExtra: true })
   }
 
+  /** Asks for what is not the set to sell with. Null: that one has to be asked for again now, or this is over. */
+  async function askAfter(url: string) {
+    waiting = new AbortController()
+    if (signal.aborted || isWanted) return null
+    const answer = await askServer(url, { cache: 'no-store', signal: AbortSignal.any([signal, waiting.signal, AbortSignal.timeout(within)]) })
+    return signal.aborted || (!answer.status && isWanted) ? null : answer
+  }
+
   /** The data of drugs, unless it could not be asked for just now, or something came between. */
   async function pullDrugs(isAgain = false): Promise<void> {
     if (['no_answer', 'signed_out', 'busy', 'server_error', 'revoked'].includes(held.pull?.is ?? 'no_answer')) {
@@ -155,16 +167,38 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     }
     const asked = await store.drugs.asking()
     if ('is' in asked) return say({ drugPull: asked })
-    waiting = new AbortController()
-    if (signal.aborted || isWanted) return
-    const answer = await askServer(getGetDrugSetUrl(asked.version === null ? undefined : { have: asked.version }), { cache: 'no-store', signal: AbortSignal.any([signal, waiting.signal, AbortSignal.timeout(within)]) })
-    if (signal.aborted || (!answer.status && isWanted)) return
+    const answer = await askAfter(getGetDrugSetUrl(asked.version === null ? undefined : { have: asked.version }))
+    if (!answer) return
     // The set to sell with is what tells whose browser this is.
     if (answer.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked') return pull()
     if (answer.status !== 200) return say({ drugPull: noData(answer.status) })
     const saved = await store.drugs.take(answer.data, asked)
     if (saved.is === 'refused' && saved.because === 'unclear' && !isAgain) return pullDrugs(true)
+    if (saved.is === 'saved') central = (answer.data as DrugSet).centralVersion
     say({ drugPull: saved })
+  }
+
+  /** The release of the central data that the server had last. */
+  let central: number | null = null
+  /** The labels, when they are due and the server gave the rest just now. */
+  async function pullLabels(isAgain = false): Promise<void> {
+    if (held.pull?.is !== 'saved' || held.drugPull?.is === 'signed_out') return
+    // What just came may not be read yet, and a new product needs its label.
+    if (held.set?.serverTime !== held.savedAt) await look()
+    // A server from before labelKey says for no product which labels are its own.
+    if (!held.set || signal.aborted || held.set.products.some((p) => p.labelKey === undefined)) return
+    const asked = await store.labels.asking(held.set, central)
+    // Another tab may have got them since this one could not.
+    if (!asked) return held.labelPull && held.labelPull.is !== 'saved' ? say({ labelPull: { is: 'saved' } }) : undefined
+    if ('is' in asked) return say({ labelPull: asked })
+    const { haveTexts, haveProducts } = asked
+    const answer = await askAfter(getGetLabelSetUrl({ haveTexts, haveProducts }))
+    if (!answer) return
+    if (answer.status === 401 && (answer.data as Problem | null)?.code === 'device_revoked') return pull()
+    if (answer.status !== 200) return say({ labelPull: noData(answer.status) })
+    const saved = await store.labels.take(answer.data, asked)
+    if (saved.is === 'refused' && saved.because === 'unclear' && !isAgain) return pullLabels(true)
+    say({ labelPull: saved })
   }
 
   let waiting: AbortController | undefined
@@ -180,7 +214,7 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     soon = undefined
     if (isGoing) return
     isGoing = true
-    try { while (isWanted && !signal.aborted) { isWanted = false; await pull(); if (!isWanted) await pullDrugs() } } finally { isGoing = false }
+    try { while (isWanted && !signal.aborted) { isWanted = false; await pull(); if (!isWanted) await pullDrugs(); if (!isWanted) await pullLabels() } } finally { isGoing = false }
   }
 
   function back() {

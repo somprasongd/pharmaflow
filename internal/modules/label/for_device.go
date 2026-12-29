@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/label/internal/labelapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
@@ -59,6 +60,10 @@ func (s *Service) ofProducts(ctx context.Context, r db.Reader) ([]labelapi.Label
 	if err != nil {
 		return nil, err
 	}
+	keys, err := catalog.LabelKeys(ctx, r)
+	if err != nil {
+		return nil, err
+	}
 	formulas := make([]drugref.Formula, len(goods)) // an empty one finds nothing
 	for n, its := range goods {
 		if cannotLook(its) == "" {
@@ -68,7 +73,7 @@ func (s *Service) ofProducts(ctx context.Context, r db.Reader) ([]labelapi.Label
 	found, err := s.drugs.MatchLabels(ctx, r, formulas)
 	all := make([]labelapi.LabelsOfProduct, 0, len(goods))
 	for n, f := range found {
-		one := labelapi.LabelsOfProduct{Id: goods[n].ID, Labels: append([]string{}, f.Exact...), ToChoose: append([]string{}, f.ToChoose...)}
+		one := labelapi.LabelsOfProduct{Id: goods[n].ID, LabelKey: keys[goods[n].ID], Labels: append([]string{}, f.Exact...), ToChoose: append([]string{}, f.ToChoose...)}
 		if why := cmp.Or(cannotLook(goods[n]), labelapi.NoLabel(f.Why)); why != "" {
 			one.NoneBecause = &why
 		}

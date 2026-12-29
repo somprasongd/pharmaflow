@@ -222,7 +222,10 @@ type LabelSource struct {
 
 // LabelsOfProduct defines model for LabelsOfProduct.
 type LabelsOfProduct struct {
-	Id          int64    `json:"id"`
+	Id int64 `json:"id"`
+
+	// LabelKey Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength
+	LabelKey    string   `json:"labelKey"`
 	Labels      []string `json:"labels"`
 	NoneBecause *NoLabel `json:"noneBecause"`
 	ToChoose    []string `json:"toChoose"`
