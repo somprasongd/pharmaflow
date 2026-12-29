@@ -48,9 +48,13 @@ func conflict(line int32, code, message string) *notReturned {
 func isOfNow(ctx context.Context, tx *db.Tx, in saleapi.BillReturnRequest) error {
 	point, err := db.PointOf(ctx, tx)
 	if err == nil && (in.StaffId != nil && *in.StaffId != tx.Actor().Staff || in.Epoch != nil && *in.Epoch != point.Epoch) {
-		return conflict(0, "asked_before", "คนที่กดคืนไม่ใช่คนที่ใช้เครื่องอยู่ตอนนี้ หรือเซิร์ฟเวอร์เพิ่งกู้ข้อมูลคืน ยังไม่มีอะไรถูกบันทึก เปิดบิลใหม่แล้วเริ่มคืนอีกครั้ง")
+		return askedBefore()
 	}
 	return err
+}
+
+func askedBefore() error {
+	return conflict(0, "asked_before", "คำขอนี้เลิกใช้แล้ว เพราะมีคนอื่นใช้เครื่องต่อ เซิร์ฟเวอร์เพิ่งกู้ข้อมูลคืน หรือเครื่องบอกแล้วว่าไม่ได้คืน ยังไม่มีอะไรถูกบันทึก เปิดบิลใหม่แล้วเริ่มคืนอีกครั้ง")
 }
 
 // partsOf finds the lot of each line that somebody asked for, and refuses what is more than can come back.
@@ -242,6 +246,12 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 			if err := q.LockDevice(ctx, saledb.LockDeviceParams{Shop: who.Shop, Device: who.Device}); err != nil {
 				return err
 			}
+		}
+		// One that was on its way when somebody asked again and was refused: nobody gives the money any more.
+		if isUnused, err := q.IsUnused(ctx, saledb.IsUnusedParams{Shop: who.Shop, Device: who.Device, Event: id, Series: in.Series, Seq: in.Seq}); err != nil {
+			return err
+		} else if isUnused {
+			return askedBefore()
 		}
 		b, err := readReturnable(ctx, tx, bill)
 		if err != nil {

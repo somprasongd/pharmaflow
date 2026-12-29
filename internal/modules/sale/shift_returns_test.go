@@ -106,6 +106,7 @@ func TestReturnsInAShift(t *testing.T) {
 		return ofShift(1, seq, kind, fmt.Sprintf(`,"amountSatang":%d,"reason":"x"`, satang))
 	}
 	unused := func(seq int) string { return ofShift(1, seq, "unused", "") }
+	counting := ofShift(1, 4, "count", `,"amountSatang":51200,"unknownReturns":["67000000-0000-0000-0000-000000000000"]`) // the key of giving(3, 1)
 	inWays, nothing := giving(3, 3), giving(3, 1)
 	inWays.in.Payments = []saleapi.BillReturnedPayment{{Method: inCash, AmountSatang: 600}, {Method: "transfer", AmountSatang: 1400}, {Method: inCash, AmountSatang: 1000}}
 	nothing.seq = 0
@@ -137,7 +138,10 @@ func TestReturnsInAShift(t *testing.T) {
 		{"PAY-03/S146 a bill was there", []any{open(1, "5000"), forCash(2, 3000), unused(2)}, "3000 none = 3000 5000 8000 null clash:1, outside none"},
 		{"PAY-03/S146 a bill comes later", []any{open(1, "5000"), unused(2), forCash(2, 3000)}, "3000 none = 3000 5000 8000 null clash:1, outside none"},
 		{"PAY-03/S146 the return was there", []any{open(1, "5000"), giving(2, 1), unused(2)}, "0 1 cash:1000 = -1000 5000 4000 null clash:1, outside none"},
-		{"PAY-03/S146 the return comes later, with the key of both", []any{open(1, "5000"), unused(2), as(2, giving(2, 1))}, "0 1 cash:1000 = -1000 5000 4000 null clash:1, outside none"},
+		{"PAY-03/S150 the server had the return", []any{open(1, "null"), forCash(2, 1200), counting, giving(3, 1), of("close", 5, 50200)}, "1200 1 cash:1000 = 200 50000 50200 0, outside none"},
+		{"PAY-03/S150 it refused that", []any{open(1, "null"), forCash(2, 1200), counting, unused(3), of("close", 5, 51200)}, "1200 none = 1200 50000 51200 0, outside none"},
+		{"PAY-03/S150 nobody knows, and it is closed", []any{open(1, "null"), forCash(2, 1200), counting, of("close", 5, 51200)}, "1200 none = 1200 50000 51200 0 missing:1, outside none"},
+		{"PAY-03/S150 it was closed before anybody knew", []any{open(1, "null"), forCash(2, 1200), counting, of("close", 5, 51200), giving(3, 1)}, "1200 1 cash:1000 = 200 50000 50200 1000, outside none"},
 		{"PAY-03/S146 money went out at that number", []any{open(1, "5000"), of("cash_out", 2, 1000), strings.Replace(unused(2), event(2), event(50), 1)}, "0 none = -1000 5000 4000 null unread:1 clash:1, outside none"},
 		{"PAY-03/S147", []any{open(1, "5000"), giving(90, 1)}, "0 1 cash:1000 = -1000 5000 4000 null missing:88, outside none"},
 		{"PAY-03/S147 it was closed", []any{open(1, "5000"), giving(90, 1), of("close", 2, 5000)}, "0 none = 0 5000 5000 0, outside 1 cash:1000"},
@@ -191,9 +195,47 @@ func TestANumberOfNoReturn(t *testing.T) {
 	equal(t, "PAY-03/S145 the shift says who", fmt.Sprint(len(page), " ", one.Events[1].Kind, " ", *one.Events[1].StaffId, " ", one.Events[1].Checks), "1 unused 3 ["+StaffNoRight+"]")
 	equal(t, "PAY-03/S146 who may give money back", s.rows(t, "select coalesce(array_to_string(checks, '+'), '') from sale.shift_event where kind = 'unused' and device_seq = 5"), "")
 
-	wrong := []string{ofShift(1, 9, "unused", `,"amountSatang":1`), ofShift(1, 9, "unused", `,"reason":"x"`), strings.Replace(ofShift(1, 9, "count", `,"amountSatang":1`), `"`+event(901)+`"`, "null", 1)}
-	equal(t, "PAY-03/S146", s.takes(t, till, wrong...), "kept kept kept")
-	equal(t, "PAY-03/S146 nothing is read out of it", s.rows(t, "select count(*)::text from sale.shift_event where why = 'unreadable' and device_seq is null"), "3")
+	wrong := []string{ofShift(1, 9, "unused", `,"amountSatang":1`), ofShift(1, 9, "unused", `,"reason":"x"`), strings.Replace(ofShift(1, 9, "count", `,"amountSatang":1`), `"`+event(901)+`"`, "null", 1),
+		ofShift(1, 9, "count", `,"amountSatang":1,"unknownReturns":["x"]`), ofShift(1, 9, "cash_in", `,"amountSatang":1,"reason":"x","unknownReturns":["`+event(1)+`"]`)}
+	equal(t, "PAY-03/S146 PAY-03/S150", s.takes(t, till, wrong...), "kept kept kept kept kept")
+	equal(t, "PAY-03/S146 nothing is read out of it", s.rows(t, "select count(*)::text from sale.shift_event where why = 'unreadable' and device_seq is null"), "5")
+}
+
+func TestANumberOfNoReturnThatSaysNoShift(t *testing.T) {
+	s := setupReturns(t)
+	alone := func(seq int) string {
+		return strings.NewReplacer(`"`+event(901)+`"`, "null", `"staffId":1`, `"staffId":99`).Replace(ofShift(1, seq, "unused", ""))
+	}
+	s.goes(t, ofShift(1, 2, "open", `,"amountSatang":5000`), ofShift(1, 4, "close", `,"amountSatang":5000`), alone(1), alone(5))
+	equal(t, "PAY-03/S151 before", s.days(t), "0 none = 0 5000 5000 0 missing:1, outside none")
+	s.goes(t, alone(3))
+	equal(t, "PAY-03/S151", s.days(t), "0 none = 0 5000 5000 0, outside none")
+	page := s.shiftsFor(t, true, saleapi.ListShiftsParams{From: new("2026-08-01"), To: new("2026-08-01"), DeviceId: new(int64(1))}).Shifts
+	one, err := s.shift(t.Context(), till, true, page[0].Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := fmt.Sprint(len(page), " ", page[0].Checks)
+	for _, e := range one.Events {
+		said += fmt.Sprint(" ", e.Kind, " ", e.At.UTC().Format("15:04"))
+	}
+	equal(t, "PAY-03/S151 the shift tells it", said, "1 ["+StaffNotHere+"] open 03:02 unused 03:03 close 03:04")
+}
+
+func TestAReturnThatTheDeviceGaveUp(t *testing.T) {
+	s := setupReturns(t)
+	const key, no = "00000-0000-0000-0000-000000000000", "RF-RX-2569-12-A-000001-1 1000"
+	gaveUp := func(seq int) string { // the return giving(seq, 1)
+		return strings.Replace(ofShift(1, seq, "unused", ""), event(seq), fmt.Sprintf("%02x0", 100+seq)+key, 1)
+	}
+	first := giving(5, 1)
+	equal(t, "BIL-03/S39 before", s.gives(t, till, 1, first.key, first.asks()), no)
+	s.goes(t, gaveUp(2), gaveUp(5))
+	for i, one := range []struct{ key, seq byte }{{102, 2}, {102, 7}, {50, 2}} {
+		equal(t, fmt.Sprint("BIL-03/S39 ", i), s.gives(t, till, 1, one.key, giving(one.seq, 1).asks()), "asked_before")
+	}
+	equal(t, "BIL-03/S39 what was recorded before", s.gives(t, till, 1, first.key, first.asks()), no)
+	equal(t, "BIL-03/S39 of another device", s.gives(t, second, 1, 102, giving(2, 1).asks()), "RF-RX-2569-12-A-000001-2 1000")
 }
 
 func TestAReturnOfASeriesThatTheDeviceNeverGot(t *testing.T) {

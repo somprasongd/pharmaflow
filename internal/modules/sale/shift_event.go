@@ -69,6 +69,8 @@ type shiftEvent struct {
 	ShownCash     *int64  `json:"shownCashSatang"`
 	Epoch         *string `json:"epoch"`
 	SetAt         *string `json:"setAt"`
+
+	Unknown []string `json:"unknownReturns"`
 }
 
 type piece struct {
@@ -95,6 +97,7 @@ func (e shiftEvent) isWhole() bool {
 	return (e.Kind == shiftOpened || (counted || e.movesCash()) && e.Amount != nil || unused && e.Amount == nil) && (unused || e.ShiftID != nil) && isIn(e.Amount, least) &&
 		e.Seq >= 1 && e.Seq <= mostSeq && (e.Series == nil || seriesForm.MatchString(*e.Series)) &&
 		(e.IsByProgram == nil || e.Kind == shiftOpened) && (e.Reason == nil || closed || e.movesCash()) && (e.Pieces == nil || counted) && len(e.Pieces) <= mostPieces &&
+		(e.Unknown == nil || e.Kind == shiftCounted) &&
 		(closed || e.Removed == nil && e.ShownExpected == nil && e.ShownCash == nil) &&
 		isIn(e.Removed, 0) && isIn(e.ShownExpected, -mostSeq) && isIn(e.ShownCash, -mostSeq)
 }
@@ -108,6 +111,13 @@ func asShiftEvent(said string, now time.Time) (e shiftEvent, row saledb.AddShift
 	isAll, hasMore := compare(tree([]byte(said)), tree(again), new(bool))
 	if err != nil || !isAll || !e.isWhole() || row.Event.Scan(e.EventID) != nil || e.ShiftID != nil && row.Shift.Scan(*e.ShiftID) != nil {
 		return e, row, false
+	}
+	for _, one := range e.Unknown {
+		var id pgtype.UUID
+		if id.Scan(one) != nil {
+			return e, row, false
+		}
+		row.Unanswered = append(row.Unanswered, id)
 	}
 	row.Content, row.Series, row.Seq, row.Kind, row.Staff, row.IsByProgram = []byte(said), e.Series, &e.Seq, &e.Kind, e.Staff, e.IsByProgram
 	row.Amount, row.Removed, row.Reason, row.ShownExpected, row.ShownCash = e.Amount, e.Removed, text(e.Reason), e.ShownExpected, e.ShownCash

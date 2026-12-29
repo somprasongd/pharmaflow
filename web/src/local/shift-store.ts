@@ -114,7 +114,9 @@ export function shiftStore({ db, inOne, watch }: Store) {
       const place = await nextPlace(db, numbers, here)
       if (!place) return refused('number_unknown')
       const { last, next } = place
-      const row = rowFrom(here, next, { ...by, id, ...(open && what.kind !== 'open' && { shiftId: open.shiftId }) }, what)
+      // The float is what was counted without the cash of the shift so far, and the cash of these is still in the drawer. So the server has to know which they are (PAY-03/S150).
+      const waiting = what.kind === 'count' && float === null ? rows.filter((r) => isUnknown(r) && r.shiftId === shiftId).map((r) => r.id) : []
+      const row = rowFrom(here, next, { ...by, id, ...(open && what.kind !== 'open' && { shiftId: open.shiftId }) }, what.kind === 'count' && waiting.length ? { ...what, unknownReturns: waiting } : what)
       if (!row) return refused('wrong')
       if (what.kind === 'count' && float === null) row.floatSatang = net === null ? null : what.amountSatang - net
       await addRow(db, rows, row, ...(isAnew ? [damaged.map((r) => r.id)] : []))

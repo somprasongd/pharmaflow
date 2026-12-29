@@ -8,6 +8,10 @@ import { Devices } from '@/features/org/devices'
 import { Gate } from './gate'
 import { Program } from './program'
 
+/** Whether the page asks by itself what became of the returns that got no answer. */
+let isAsking = false
+vi.mock('@/local/event-send', async (original) => ({ ...(await original<object>()), keepAskingForReturns: () => { isAsking = true; return () => { isAsking = false } } }))
+
 // Everybody here is made up.
 const me = (rest: Partial<Me> = {}): Me => ({ id: 1, name: 'สมมติ หนึ่ง', roles: ['assistant'], rights: ['sell'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light', ...rest })
 type Reply = { status: number; body?: unknown } | 'no answer'
@@ -81,6 +85,16 @@ test('OFF-01/S6 without the server the page says so, and shows neither the sign-
   expect(document.body.textContent).toContain('ยังขายหรือดูข้อมูลไม่ได้')
   expect(document.body.textContent).toContain('ไม่ได้แปลว่าถูกออกจากระบบ')
   expect(document.querySelectorAll('input, nav, a')).toHaveLength(0)
+})
+
+test('BIL-03/S31 the page asks for returns without an answer only while somebody is there whom the server knows', async () => {
+  await open(locked)
+  expect(isAsking).toBe(false)
+  replies['/api/me'] = is(me())
+  await comesBack()
+  expect([title(), isAsking]).toEqual(['งานของ สมมติ หนึ่ง', true])
+  await push('ล็อก')
+  expect(isAsking).toBe(false)
 })
 
 test.each([[signedOut, 'เข้าใช้ร้าน'], [locked, 'ใครใช้เครื่องนี้'], [is(me()), 'งานของ สมมติ หนึ่ง'], ['no answer', 'ติดต่อเซิร์ฟเวอร์ไม่ได้'], [{ status: 503, body: { code: 'busy', message: 'ไม่ว่าง' } }, 'ติดต่อเซิร์ฟเวอร์ไม่ได้']] as [Reply, string][])('SYS-03/S48 the server says what to show (%#)', async (reply, expected) => {

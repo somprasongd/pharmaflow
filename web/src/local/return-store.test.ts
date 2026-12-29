@@ -165,6 +165,15 @@ test.each([[409, 'amount_changed', { amountSatang: 900 }], [409, 'too_many', { l
   await page.number()
   await until(() => expect(events.filter((each) => each === events[1])).toHaveLength(2))
 })
+test('BIL-03/S31 one that gets no answer at all and one that is damaged keep no other one waiting', async () => {
+  const page = await ready()
+  says = () => null
+  for (const n of [20, 21, 22]) await page.returns.giveBack(toReturn(n))
+  await page.db.table<ShiftRow, string>('shifts').where('id').equals(uuid(21)).modify((r) => { delete r.back!.asks })
+  says = (n, body) => (n === 20 ? null : recorded(body))
+  start()
+  await until(async () => { await pass(60_000); expect(await page.untold()).toEqual([[20, 'unknown'], [21, 'unknown'], [22, 'returned']]) })
+})
 test('BIL-03/S31 pressed in two tabs while the page asks by itself, one waits for the other and it is asked once', async () => {
   const [page, other] = [await ready(), tab()]
   let line: Promise<unknown> = Promise.resolve()
@@ -244,6 +253,20 @@ test('PAY-03/S143 PAY-03/S84 only the cash that went back leaves the drawer, the
   expect(await page.shifts.add({ till: here, id: uuid(30), shiftId, staffId: 1, at: noon + 30, what: closing, seesExpected: true, mark: seen.mark })).toEqual({ is: 'refused', because: 'changed' })
   await page.db.table('shifts').delete(uuid(20))
   expect(await page.view()).toMatchObject({ netSatang: null, because: 'gap' })
+})
+test.each<[string, () => Response | null, number]>([['the server had it', () => recorded(toReturn(20).asks), 50_200], ['it refused that', () => problem(409, 'amount_changed'), 51_200], ['nobody knows', () => null, 51_200]])('PAY-03/S150 a count while nobody knows says which return that is, and then %s: what should be there is what is', async (_what, then, expected) => {
+  const page = await ready()
+  says = () => null
+  await page.returns.giveBack(toReturn(20))
+  const { shiftId } = await page.row(20)
+  expect(await page.does(30, { kind: 'count', amountSatang: 51_200 }, shiftId)).toMatchObject({ is: 'added' })
+  expect(JSON.parse((await page.row(30)).text)).toMatchObject({ seq: 4, unknownReturns: [uuid(20)] })
+  says = then
+  await page.returns.giveBack(toReturn(20))
+  expect(await page.view()).toMatchObject({ seen: { shift: { floatSatang: 50_000 } }, expectedSatang: expected })
+  // The float is known now, so no other count makes it.
+  await page.does(31, { kind: 'count', amountSatang: expected }, shiftId)
+  expect((await page.row(31)).text).not.toContain('unknownReturns')
 })
 test('PAY-03/S144 a shift with one that nobody knows can be closed, and what is known later is not of the next one', async () => {
   const page = await ready()

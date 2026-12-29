@@ -76,7 +76,8 @@ export function returnStore({ db, inOne, watch }: Store) {
     const { row, epoch } = found
     if (!row?.back) return unknown('not_told') // it is of another till, or damaged
     const { asks, unused, ...back } = row.back
-    if (!isUnknown(row) || !asks || !unused) return outcomeOf(row)
+    if (!isUnknown(row)) return outcomeOf(row)
+    if (!asks || !unused) return unknown('not_told') // damaged, so it cannot be asked
     const sent = json(asks)
     const { status, data } = await askServer(getReturnGoodsUrl(back.billId), { ...sent, headers: { ...sent.headers, 'Idempotency-Key': id }, cache: 'no-store', signal })
     const its = read(status, data)
@@ -111,7 +112,7 @@ export function returnStore({ db, inOne, watch }: Store) {
       for (const { id } of some) {
         const its = await askAlone(id, signal)
         if (its.is !== 'unknown') continue
-        if (its.because === 'server_error') return 'busy' as const
+        if (its.because === 'server_error' || its.because === 'no_answer') return 'busy' as const // the others go first then, as it may be only this one
         if (its.because !== 'not_told') return 'later' as const
         left.push(id)
       }

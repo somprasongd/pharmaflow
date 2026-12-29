@@ -15,7 +15,7 @@ interface Pieces { pieces?: { valueSatang: number; qty: number }[] | null }
 export type What =
   | { kind: 'open'; amountSatang: number | null; isByProgram?: true }
   | { kind: 'cash_in' | 'cash_out'; amountSatang: number; reason: string }
-  | ({ kind: 'count'; amountSatang: number } & Pieces)
+  | ({ kind: 'count'; amountSatang: number; unknownReturns?: string[] } & Pieces)
   | ({ kind: 'close'; amountSatang: number; reason?: string | null; removedSatang?: number | null; shownExpectedSatang?: number | null; shownCashSatang?: number | null } & Pieces)
 /** What is here of a return (return-store.ts). asks and unused: what the server is asked, and what it hears once it refused that. Neither is there any more when it is over, and with them what somebody typed and what came
  *  back. no: of the return, once the server has it. because: why it does not. isSeen: somebody was told which of the two. */
