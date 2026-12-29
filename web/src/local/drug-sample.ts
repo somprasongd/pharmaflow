@@ -1,4 +1,4 @@
-import type { DrugSet, IngredientInSet, InteractionsInSet, ProductDrugs } from '@/api/api.gen.schemas'
+import type { DrugSet, IngredientInSet, InteractionsInSet, PatientTopic, ProductDrugs } from '@/api/api.gen.schemas'
 
 // For the tests. Every name, number and warning is made up, and none of them is about a drug that there is.
 
@@ -16,9 +16,21 @@ export const interactions: InteractionsInSet = {
   gaps: [{ saidTh: 'ห้ามใช้กับยากลุ่มสมมติ', ingredientIds: [1, 3] }, { saidTh: 'ห้ามใช้กับยาสมมติอื่น', ingredientIds: [3] }],
 }
 
+const patient = (code: string, more: Partial<PatientTopic['warnings'][number]> = {}) => ({
+  code, drugsTh: 'ยาสมมติ', severity: 'stop', messageTh: `ข้อความสมมติ ${code}`, adviceTh: 'คำแนะนำสมมติ', isChecked: false, minAgeMonths: null, maxAgeMonths: null, trimesters: null, isForFertile: false,
+  warnsAgainst: [{ ingredientId: 1, areas: ['systemic'], isNamedInSource: true }], ...more,
+})
+/** For who has the state, 1 has two warnings, and one of them is about another trimester. For a child 1 has two for two ages, 4 has one for where no product here works. */
+export const patientTopics: PatientTopic[] = [
+  { code: 'madeup_state', nameTh: 'ภาวะสมมติ', kind: 'state', notCoveredIngredientIds: [3], warnings: [patient('WRN-90011', { trimesters: [3] }), patient('WRN-90012', { isForFertile: true })] },
+  { code: 'madeup_age', nameTh: 'อายุสมมติ', kind: 'age', notCoveredIngredientIds: [], warnings: [
+    patient('WRN-90013', { maxAgeMonths: 24 }), patient('WRN-90014', { minAgeMonths: 24, maxAgeMonths: 144 }), patient('WRN-90015', { minAgeMonths: 780, warnsAgainst: [{ ingredientId: 4, areas: ['eye'], isNamedInSource: false }] }),
+  ] },
+]
+
 /** 1 is warned against where 1 works, and not where 2 does. 3 has no drug, of 4 nobody knows, 5 has one that is not in the register, 6 has three and
  *  works nobody knows where, 7 has one without documents, 8 one that nothing is said of. Nothing is
- *  said of interactions: see interactions. */
+ *  said of interactions and of patients: see interactions and patientTopics. */
 export const drugSet = (more: Partial<DrugSet> = {}): DrugSet => ({
   shopId: 1, deviceId: 7, version: 'v1', centralVersion: 2, ...more,
   data: more.data === null ? null : {
@@ -34,6 +46,7 @@ export const drugSet = (more: Partial<DrugSet> = {}): DrugSet => ({
     knowsGroupMembers: false,
     conditions: [{ code: 'madeup_disease', nameTh: 'โรคสมมติ', kind: 'disease' }, { code: 'madeup_gene', nameTh: 'ยีนสมมติ', kind: 'gene' }],
     interactions: { rules: [], gaps: [] },
+    patientTopics: [],
     ...more.data,
   },
 })

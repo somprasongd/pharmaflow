@@ -2254,7 +2254,7 @@ components:
           description: "Null: the device has this version. It never means that there is nothing"
     DrugData:
       type: object
-      required: [products, ingredients, allergyTopics, knowsGroupMembers, conditions, interactions]
+      required: [products, ingredients, allergyTopics, knowsGroupMembers, conditions, interactions, patientTopics]
       properties:
         products: { type: array, items: { $ref: "#/components/schemas/ProductDrugs" }, description: "Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one" }
         ingredients: { type: array, items: { $ref: "#/components/schemas/IngredientInSet" }, description: "All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one" }
@@ -2262,6 +2262,7 @@ components:
         knowsGroupMembers: { type: boolean, description: "False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found" }
         conditions: { type: array, items: { $ref: "#/components/schemas/ConditionInSet" }, description: "Not G6PD, pregnancy, breastfeeding and age, which are questions of their own" }
         interactions: { $ref: "#/components/schemas/InteractionsInSet" }
+        patientTopics: { type: array, items: { $ref: "#/components/schemas/PatientTopic" }, description: "What depends on who takes the drug. Not driving, alcohol and the sun: those are advice for everybody, which goes on the label, and nobody is asked about them" }
     ProductDrugs:
       type: object
       required: [id, ingredientsKnown, ingredientIds, area, isChecked]
@@ -2308,6 +2309,28 @@ components:
         adviceTh: { type: string }
         isChecked: { type: boolean, description: "False: no pharmacist of the shop accepted it. It is a draft of the project" }
         warnsAgainst: { type: array, items: { $ref: "#/components/schemas/WarnedIngredient" } }
+    PatientTopic:
+      type: object
+      description: >-
+        Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. Whoever reads them compares the age and the trimester
+        with the answer: a warning for another age is here too
+      required: [code, nameTh, kind, warnings, notCoveredIngredientIds]
+      properties:
+        code: { type: string, description: "Of a disease and of a gene the same as in conditions" }
+        nameTh: { type: string }
+        kind: { type: string, enum: [state, age, disease, gene], x-enum-varnames: [TopicState, TopicAge, TopicDisease, TopicGene], description: "state: G6PD, pregnancy and breastfeeding" }
+        warnings: { type: array, items: { $ref: "#/components/schemas/PatientWarning" } }
+        notCoveredIngredientIds: { type: array, items: { type: integer, format: int64 }, description: "As in AllergyTopic" }
+    PatientWarning:
+      allOf:
+        - $ref: "#/components/schemas/AllergyWarning"
+        - type: object
+          required: [minAgeMonths, maxAgeMonths, trimesters, isForFertile]
+          properties:
+            minAgeMonths: { type: [integer, "null"], format: int32, description: "From this age on. Null: from birth. Of the kind age at least one of the two is known, and of the others none" }
+            maxAgeMonths: { type: [integer, "null"], format: int32, description: "Below this age, and not at it. Null: there is no end" }
+            trimesters: { type: [array, "null"], items: { type: integer, format: int32 }, description: "1, 2 or 3. Null: all of them, or it is not about pregnancy" }
+            isForFertile: { type: boolean, description: "True: also for somebody who may become pregnant" }
     WarnedIngredient:
       type: object
       required: [ingredientId, areas, isNamedInSource]
@@ -2318,8 +2341,8 @@ components:
     InteractionsInSet:
       type: object
       description: >-
-        Every ingredient here is a main one. A document about interactions was read for those that are in a pair or a gap, and for no other: for any other one
-        none here means that it cannot be checked. hasSources of an ingredient is about warnings, and says nothing of this
+        Every ingredient here is a main one. A document about interactions was read for those that are in a gap, or in a pair with isNamedInSource, and
+        for no other: for any other one none here means that it cannot be checked, and a pair that it is in counts all the same. hasSources of an ingredient is about warnings, and says nothing of this
       required: [rules, gaps]
       properties:
         rules: { type: array, items: { $ref: "#/components/schemas/InteractionRule" } }

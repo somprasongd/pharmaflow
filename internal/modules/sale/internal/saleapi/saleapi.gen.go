@@ -113,6 +113,30 @@ func (e IngredientsKnown) Valid() bool {
 	}
 }
 
+// Defines values for PatientTopicKind.
+const (
+	TopicAge     PatientTopicKind = "age"
+	TopicDisease PatientTopicKind = "disease"
+	TopicGene    PatientTopicKind = "gene"
+	TopicState   PatientTopicKind = "state"
+)
+
+// Valid indicates whether the value is a known member of the PatientTopicKind enum.
+func (e PatientTopicKind) Valid() bool {
+	switch e {
+	case TopicAge:
+		return true
+	case TopicDisease:
+		return true
+	case TopicGene:
+		return true
+	case TopicState:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PriceType.
 const (
 	PriceMember PriceType = "member"
@@ -573,11 +597,14 @@ type DrugData struct {
 	// Ingredients All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one
 	Ingredients []IngredientInSet `json:"ingredients"`
 
-	// Interactions Every ingredient here is a main one. A document about interactions was read for those that are in a pair or a gap, and for no other: for any other one none here means that it cannot be checked. hasSources of an ingredient is about warnings, and says nothing of this
+	// Interactions Every ingredient here is a main one. A document about interactions was read for those that are in a gap, or in a pair with isNamedInSource, and for no other: for any other one none here means that it cannot be checked, and a pair that it is in counts all the same. hasSources of an ingredient is about warnings, and says nothing of this
 	Interactions InteractionsInSet `json:"interactions"`
 
 	// KnowsGroupMembers False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found
 	KnowsGroupMembers bool `json:"knowsGroupMembers"`
+
+	// PatientTopics What depends on who takes the drug. Not driving, alcohol and the sun: those are advice for everybody, which goes on the label, and nobody is asked about them
+	PatientTopics []PatientTopic `json:"patientTopics"`
 
 	// Products Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one
 	Products []ProductDrugs `json:"products"`
@@ -668,7 +695,7 @@ type InteractionRule struct {
 	Severity string `json:"severity"`
 }
 
-// InteractionsInSet Every ingredient here is a main one. A document about interactions was read for those that are in a pair or a gap, and for no other: for any other one none here means that it cannot be checked. hasSources of an ingredient is about warnings, and says nothing of this
+// InteractionsInSet Every ingredient here is a main one. A document about interactions was read for those that are in a gap, or in a pair with isNamedInSource, and for no other: for any other one none here means that it cannot be checked, and a pair that it is in counts all the same. hasSources of an ingredient is about warnings, and says nothing of this
 type InteractionsInSet struct {
 	Gaps  []InteractionGap  `json:"gaps"`
 	Rules []InteractionRule `json:"rules"`
@@ -698,6 +725,52 @@ type LotInSet struct {
 	// Sellable In the base unit, as the other two
 	Sellable  int32 `json:"sellable"`
 	ToDestroy int32 `json:"toDestroy"`
+}
+
+// PatientTopic Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. Whoever reads them compares the age and the trimester with the answer: a warning for another age is here too
+type PatientTopic struct {
+	// Code Of a disease and of a gene the same as in conditions
+	Code string `json:"code"`
+
+	// Kind state: G6PD, pregnancy and breastfeeding
+	Kind   PatientTopicKind `json:"kind"`
+	NameTh string           `json:"nameTh"`
+
+	// NotCoveredIngredientIds As in AllergyTopic
+	NotCoveredIngredientIds []int64          `json:"notCoveredIngredientIds"`
+	Warnings                []PatientWarning `json:"warnings"`
+}
+
+// PatientTopicKind state: G6PD, pregnancy and breastfeeding
+type PatientTopicKind string
+
+// PatientWarning defines model for PatientWarning.
+type PatientWarning struct {
+	AdviceTh string `json:"adviceTh"`
+	Code     string `json:"code"`
+
+	// DrugsTh What the ingredients have in common, in words
+	DrugsTh string `json:"drugsTh"`
+
+	// IsChecked False: no pharmacist of the shop accepted it. It is a draft of the project
+	IsChecked bool `json:"isChecked"`
+
+	// IsForFertile True: also for somebody who may become pregnant
+	IsForFertile bool `json:"isForFertile"`
+
+	// MaxAgeMonths Below this age, and not at it. Null: there is no end
+	MaxAgeMonths *int32 `json:"maxAgeMonths"`
+	MessageTh    string `json:"messageTh"`
+
+	// MinAgeMonths From this age on. Null: from birth. Of the kind age at least one of the two is known, and of the others none
+	MinAgeMonths *int32 `json:"minAgeMonths"`
+
+	// Severity stop, avoid, caution or inform
+	Severity string `json:"severity"`
+
+	// Trimesters 1, 2 or 3. Null: all of them, or it is not about pregnancy
+	Trimesters   *[]int32           `json:"trimesters"`
+	WarnsAgainst []WarnedIngredient `json:"warnsAgainst"`
 }
 
 // PayChannelInSet defines model for PayChannelInSet.
