@@ -598,13 +598,13 @@ test('OFF-01/S374 OFF-01/S386 a pharmacist chose a label and then the labels do 
   labels.mockImplementation(async () => answer(labelsAfter('a')))
   const its = tab()
   await seeLabels(its, 1, saved)
-  const both = async () => (await Promise.all([labelOf(its), labelOf(its, 2)])).map((here) => (here.is === 'known' ? [here.labels.map(({ code }) => code), here.chosen?.length ?? 0] : here.because))
+  const both = async () => (await Promise.all([labelOf(its), labelOf(its, 2)])).map((here) => (here.is === 'known' ? [here.labels.map(({ code }) => code), here.chosen === null ? 'not known' : (here.chosen?.length ?? 0)] : here.because))
   expect(await both()).toEqual([[['LBL-90001'], 1], [['LBL-90001'], 0]])
   labels.mockImplementation(down)
   for (const n of [1, 2]) {
     await nextRound(its, 5 + n, goodsAfter('b'))
     await seeLabels(its, 1 + n, { is: 'no_answer' })
-    expect(await both()).toEqual([[['LBL-90001'], 0], [['LBL-90001'], 0]])
+    expect(await both()).toEqual([[['LBL-90001'], 'not known'], [['LBL-90001'], 0]])
   }
   labels.mockImplementation(async () => answer(labelsAfter('b', { texts: null, productsVersion: 'p2' })))
   await nextRound(its, 8, goodsAfter('b'))

@@ -5,6 +5,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
 import { labelSet, ofProduct, someLabel } from '@/local/label-sample'
+import type { AskedLabels } from '@/local/label-store'
 import type { DrugLabel } from '@/local/label-words'
 import { openBills } from '@/local/open-bill'
 import type { SaleSet } from '@/local/sale-data'
@@ -497,6 +498,31 @@ test.each([['on the one that comes up by itself', true], ['on no label', false]]
   // What was written over a label is not there for a child, and what was written on none is to be read again.
   await write('อายุ (ปี)', '5')
   expect([both(), box().textContent.includes('เปลี่ยนหลังเขียนข้อความนี้')]).toEqual([[['', isOnLabel ? '' : 'ขนาดที่พิมพ์เอง', ''], ['', '', '']], !isOnLabel])
+})
+
+test.each([['5'], ['30'], ['']])('OFF-01/S388 the labels are not here yet after a choice of the shop, for the age "%s": nothing comes up by itself, for a drug with one label and one with two, it says why, and what a person chose stays', async (years) => {
+  const [one, two] = ['ONE', 'TWO'].map((code) => someLabel(code, { ...none, name: `ฉบับ ${code}`, minAgeMonths: 24, hasDose: true, lines: [line('dose', `ขนาดสมมติ ${code}`)] })) as [DrugLabel, DrugLabel]
+  const opened = openStore()
+  const { belongTo, labels: store } = saleStore(opened)
+  await belongTo({ shopId: 1, deviceId: 1 })
+  const forAdults = [{ code: 'ONE', audience: 'adult' as const, symptom: null, version: 1 }]
+  const products = [ofProduct(10, ['ONE'], [], { labelKey: 'k10.a', chosen: forAdults }), ofProduct(20, ['ONE', 'TWO'], [], { labelKey: 'k20.a', chosen: forAdults })]
+  expect(await store.take(labelSet({ deviceId: 1, texts: [one, two], products }), (await store.asking(setAfter('a'), null)) as AskedLabels)).toEqual({ is: 'saved' })
+  opened.db.close()
+  const bill = billOf(ofFull!, ofSimple!)
+  const page = (mark: string) => <LabelDialog bill={bill} set={setAfter(mark)} now={() => Date.now()} focusAfter={() => null} onClose={() => {}} />
+  const both = () => [full!, simple!].map(({ tradeName }) => ['ข้อความจาก', 'ขนาด'].map((what) => fieldOf(tradeName, what).value))
+  const show = await mount(page('b'))
+  await shows(() => expect(box().textContent).not.toContain('กำลังอ่านฉลาก'))
+  if (years) await write('อายุ (ปี)', years)
+  expect(both()).toEqual([['', ''], ['', '']])
+  for (const { tradeName } of [full!, simple!]) expect(section(tradeName)).toContain('เครื่องนี้ยังไม่รู้ว่าร้านเลือกฉลากใดให้ยานี้')
+  await choose(fieldOf(simple!.tradeName, 'ข้อความจาก'), 'TWO')
+  expect(both()).toEqual([['', ''], ['TWO', 'ขนาดสมมติ TWO']])
+  // Once both sets are of the same choice it comes up again, and not for a child.
+  await show(page('a'))
+  await shows(() => expect(section(full!.tradeName)).not.toContain('ยังไม่รู้ว่าร้านเลือก'))
+  expect(both()).toEqual([years === '5' ? ['', ''] : ['ONE', 'ขนาดสมมติ ONE'], ['TWO', 'ขนาดสมมติ TWO']])
 })
 
 test('LBL-01/S34 with somebody off duty since the sale the one who is left is not taken without asking', async () => {
