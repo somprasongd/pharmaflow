@@ -98,6 +98,13 @@ from purchase.goods_receipt r left join purchase.goods_receipt_void v on v.shop_
 -- name: VoidReceipt :exec
 insert into purchase.goods_receipt_void (receipt_id, reason) values (sqlc.arg(receipt), sqlc.arg(reason));
 
+-- name: AddUnkept :exec
+insert into purchase.goods_receipt_unkept (receipt_id, lot_id, status, qty)
+select sqlc.arg(receipt)::bigint, unnest(sqlc.arg(lots)::bigint[]), unnest(sqlc.arg(statuses)::text[]), unnest(sqlc.arg(quantities)::integer[]);
+
+-- name: ListUnkept :many
+select u.lot_id, u.status, u.qty from purchase.goods_receipt_unkept u where u.shop_id = sqlc.arg(shop)::bigint and u.receipt_id = sqlc.arg(receipt) order by u.lot_id, u.status;
+
 -- name: ListSetPrices :many
 -- The new prices of a receipt that were set when it was confirmed, or decided after that: then decided_at is there.
 -- Whether a decision changed a price is for catalog.RetailBefore to say: one that was declined did not.

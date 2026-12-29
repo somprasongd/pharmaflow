@@ -28,8 +28,11 @@ export const quantities = ({ isExpired, sellable, quarantined, toDestroy, baseUn
     .filter(([, qty]) => qty > 0).map(([name, qty]) => `${name} ${qty.toLocaleString('en-US')} ${baseUnit}`)
 
 const parts: Record<string, string> = { sellable: 'ขายได้', quarantined: 'กัก', to_destroy: 'รอทำลาย' }
+/** It was apart when its receipt was corrected. What was said of it before is with the lot of the receipt that was. */
+const isOfCorrection = ({ from, to, document }: LotMove) => from === null && to !== 'sellable' && document.startsWith('purchase.goods_receipt_line:')
 /** Where some of a lot went, and from where. */
-export const wayOf = ({ from, to }: LotMove) => `${from === null ? 'นอกร้าน' : parts[from] ?? UNKNOWN} → ${to === null ? 'ออกจากร้าน' : parts[to] ?? UNKNOWN}`
+export const wayOf = (move: LotMove) => isOfCorrection(move) ? `แก้ใบรับ → ${parts[move.to ?? ''] ?? UNKNOWN}` : wayIn(move)
+const wayIn = ({ from, to }: LotMove) => `${from === null ? 'นอกร้าน' : parts[from] ?? UNKNOWN} → ${to === null ? 'ออกจากร้าน' : parts[to] ?? UNKNOWN}`
 export const conditionOf = (condition: string) => ({ sellable: 'ขายต่อได้', unchecked: 'ยังไม่ตรวจ', unsellable: 'ขายต่อไม่ได้' })[condition] ?? UNKNOWN
 /** Also for who may not open its bill. */
 export const isOfReturn = ({ document }: LotMove) => document.startsWith('sale.sale_return_line:')
@@ -44,6 +47,7 @@ export function toReadFirst({ baseUnit, expiresOn, isExpired }: HeldLot, moves: 
     ...(isExpired ? ['Lot นี้หมดอายุแล้ว ไม่มีใครปล่อยได้'] : []),
     ...back,
     ...(recalled ? [`เคยแยกไว้ด้วยเหตุ “${recalled.reason}”`] : []),
+    ...(moves.some(isOfCorrection) ? [`แยกไว้ตั้งแต่ก่อนแก้ใบรับ ${UNKNOWN}เหตุเดิม อาจเป็นของที่ถูกเรียกคืนหรือใบคืนลงว่าขายต่อไม่ได้ ให้ดูของก่อน`] : []),
     ...(moves.some((move) => isOfReturn(move) && !move.customerReturn) ? [`มีของจากใบคืนที่${UNKNOWN}สภาพ เพราะคุณเปิดบิลนั้นไม่ได้`] : []),
     ...(expiresOn === null ? [`${UNKNOWN}วันหมดอายุ ดูวันที่กล่องก่อน`] : []),
     ...(hasMore ? ['ยังมีการย้ายก่อนหน้านี้ที่ไม่ได้ดู กด “ดูครั้งก่อนหน้า” ที่ Lot นี้ก่อนปล่อย'] : []),

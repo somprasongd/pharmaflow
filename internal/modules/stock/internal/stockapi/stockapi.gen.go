@@ -287,7 +287,7 @@ type LotMove struct {
 	// Document The line of the document that moved it, such as sale.sale_return_line:17, or stock.lot_move:3 for moveLot
 	Document string `json:"document"`
 
-	// From A LotPart. Null: it was not in the shop, such as when a customer brought it back
+	// From A LotPart. Null: it was not kept apart in this lot before, such as when a customer brought it back, or when its receipt was corrected: then reason says which one
 	From *string `json:"from"`
 	Id   int64   `json:"id"`
 	Qty  int32   `json:"qty"`

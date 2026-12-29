@@ -155,6 +155,9 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 			if err := showLots(ctx, r, one, &out); err != nil {
 				return err
 			}
+			if out.Unkept, err = showUnkept(ctx, r, id); err != nil {
+				return err
+			}
 		}
 		if who.seesCost {
 			costs := []*int64{}
@@ -474,7 +477,8 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		}
 		if out.IsAgain = again; again {
 			out.ReceiptNo, out.PriceOutcomes = *now.ReceiptNo, now.became
-			return nil
+			out.Unkept, err = showUnkept(ctx, tx, id)
+			return err
 		}
 		units, wrong, err := namesIn(ctx, tx, now.details)
 		if err != nil {
@@ -523,6 +527,13 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 			goods = append(goods, stock.Receipt{Ref: refOf(l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor,
 				LotNo: l.LotNo, Made: known(l.MadeOn), Expires: known(l.ExpiresOn), Cost: cost})
 		}
+		apart, reason, err := now.staysApart(ctx, tx, goods)
+		if err != nil {
+			return err
+		}
+		if out.Unkept, err = showUnkept(ctx, tx, id); err != nil {
+			return err
+		}
 		var asks []catalog.Retail
 		if out.PriceOutcomes, asks, err = settlePrices(ctx, tx, id, pricesOf(now.details), me.setsPrices && in.SeenPrices != nil); err != nil {
 			return err
@@ -533,6 +544,9 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		lots, err := s.stock.Receive(ctx, tx, goods)
 		if slices.ContainsFunc(lots, func(l stock.Received) bool { return l.Again }) {
 			return errors.New("purchase: a line of a draft is in stock already")
+		}
+		if err == nil && len(apart) > 0 {
+			err = s.stock.KeepApart(ctx, tx, goods, lots, apart, reason)
 		}
 		if err != nil || len(asks) == 0 {
 			return err
