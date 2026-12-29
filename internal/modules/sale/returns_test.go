@@ -104,6 +104,7 @@ func TestEveryOrderComesToWhatWasPaid(t *testing.T) {
 		"a discount":                 off(three(), 100, 31, 69, 0),
 		"a discount and rounded":     pays(off(three(), 100, 31, 68, 1), -31, coins(4334-100-31)),
 		"rounded by more than parts": pays(off(three(), 100, 31, 69, 0), -99, coins(3000), coins(4334-100-99-3000)),
+		"rounded up":                 pays(three(), 25, coins(4359)),
 		"a line for nothing":         pays(off(bill(1, soaps(3, 100), soaps(4, 7), soaps(2, 0)), 28, 0, 28, 0), -75, coins(225)),
 	} {
 		is := allFromOne(b)
