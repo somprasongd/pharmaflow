@@ -43,6 +43,16 @@ func conflict(line int32, code, message string) *notReturned {
 	return e
 }
 
+// isOfNow refuses what somebody else asked for, or somebody before the server was restored, when that is not recorded: a device sends what got no answer again,
+// whoever is there by then.
+func isOfNow(ctx context.Context, tx *db.Tx, in saleapi.BillReturnRequest) error {
+	point, err := db.PointOf(ctx, tx)
+	if err == nil && (in.StaffId != nil && *in.StaffId != tx.Actor().Staff || in.Epoch != nil && *in.Epoch != point.Epoch) {
+		return conflict(0, "asked_before", "คนที่กดคืนไม่ใช่คนที่ใช้เครื่องอยู่ตอนนี้ หรือเซิร์ฟเวอร์เพิ่งกู้ข้อมูลคืน ยังไม่มีอะไรถูกบันทึก เปิดบิลใหม่แล้วเริ่มคืนอีกครั้ง")
+	}
+	return err
+}
+
 // partsOf finds the lot of each line that somebody asked for, and refuses what is more than can come back.
 func (b returnable) partsOf(asked []saleapi.BillReturnLine) (parts []part, err error) {
 	wrong := []problem.Field{}
@@ -198,21 +208,28 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 		if !me.SeesBills() {
 			return org.ErrForbidden
 		}
-		if _, _, err := viewing(me).find(ctx, tx, bill); err != nil {
-			return err
-		}
 		q := saledb.New(tx)
 		if err := q.LockReturns(ctx, saledb.LockReturnsParams{Shop: who.Shop, Sale: bill}); err != nil {
 			return err
 		}
-		if was, err := q.FindReturn(ctx, saledb.FindReturnParams{Shop: who.Shop, Event: id}); err == nil {
+		was, err := q.FindReturn(ctx, saledb.FindReturnParams{Shop: who.Shop, Event: id})
+		isThere := err == nil
+		if err != nil && !db.NoRow(err) {
+			return err
+		} else if !isThere { // before the bill, whose number may be of another one after a restore
+			if err := isOfNow(ctx, tx, in); err != nil {
+				return err
+			}
+		}
+		if _, _, err := viewing(me).find(ctx, tx, bill); err != nil {
+			return err
+		}
+		if isThere {
 			if was.SaleID != bill || !bytes.Equal(was.ContentHash, hash[:]) {
 				return errReused
 			}
 			out = saleapi.BillReturned{ReturnId: was.ID, No: was.ReturnNo, AmountSatang: was.Amount, At: was.CreatedAt.Time}
 			return nil
-		} else if !db.NoRow(err) {
-			return err
 		}
 		reason, ok := org.Detail(&in.Reason, 200)
 		if !ok || reason == nil {

@@ -176,6 +176,7 @@ func TestSeriesAfterARestore(t *testing.T) {
 		{"no name, a store that has one", "(1, 'A')", nil, 1, "x", "A"},
 		{"a bill came with it", "(1, 'A')", func() { s.sendIn(t, 1, event(1), "", "1", inSeries("A2")) }, 5, "A2", "A12"},
 		{"nobody could read what came with it", "(1, 'A')", func() { s.sendIn(t, 1, event(2), "A14", "1", "x") }, 5, "A14", "A15"},
+		{"BIL-03/S38 a return came with it", "(1, 'A')", func() { s.placed(t, "A16", 1) }, 5, "A16", "A17"},
 	} {
 		s.restored(t, one.known)
 		if one.before != nil {

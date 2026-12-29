@@ -334,7 +334,7 @@ with s as (
   select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') as is_closed,
     max(e.happened_at) filter (where e.kind = 'open' and e.happened_at <= e.created_at + interval '5 minutes') as opened,
     (array_agg(e.id order by e.kind = 'open' desc, e.series is not null, g.n nulls last, e.series, e.device_seq))[1] as first
-  from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series where e.shop_id = sqlc.arg(shop)::bigint and e.why is null and (sqlc.narg(device)::bigint is null or e.device_id = sqlc.narg(device)::bigint)
+  from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series where e.shop_id = sqlc.arg(shop)::bigint and e.why is null and e.shift_id is not null and (sqlc.narg(device)::bigint is null or e.device_id = sqlc.narg(device)::bigint)
     and (sqlc.narg(event)::bigint is null or (e.device_id, e.shift_id) = (select f.device_id, f.shift_id from sale.shift_event f where f.shop_id = sqlc.arg(shop)::bigint and f.id = sqlc.narg(event)::bigint and f.why is null))
   group by e.device_id, e.shift_id)
 select s.id, s.device_id, s.shift_id, t.by_clock, coalesce(t.by_clock, f.created_at)::timestamptz as began, p.is_passed, a.created_at as ack_at, a.created_by as ack_by, a.reason as ack_reason, count(*) over () as total

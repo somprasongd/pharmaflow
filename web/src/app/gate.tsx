@@ -10,7 +10,7 @@ import type { Leaving } from '@/features/org/who'
 import { UnsentBills } from '@/features/sale/unsent-bills'
 import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
-import { keepSendingEvents, keepSendingShifts, sendLast } from '@/local/event-send'
+import { keepAskingForReturns, keepSendingEvents, keepSendingShifts, sendLast } from '@/local/event-send'
 import { keepForgetting } from '@/local/forget'
 import { openStore } from '@/local/store'
 import { unlockStore } from '@/local/unlock-store'
@@ -317,6 +317,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   // The server gives it to whoever unlocked there.
   const isOpen = state.at === 'open' && !isOwn
   useEffect(() => (isOpen ? keepUnlockData() : undefined), [isOpen])
+  useEffect(() => (isOpen ? keepAskingForReturns() : undefined), [isOpen])
 
   // Who may not sell gets no numbers for bills, and without those none goes.
   const seller = state.at === 'open' && state.me.rights.includes('sell') ? state.me : undefined
