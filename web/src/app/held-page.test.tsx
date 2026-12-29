@@ -190,6 +190,16 @@ test('STK-05/S25 it counts the older moves that were loaded, and says nothing of
   expect(notes()).toEqual(['ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 2 เม็ด', 'ใบคืนลงสภาพไว้ว่าไม่ทราบ: CN-1 2 เม็ด', 'เคยแยกไว้ด้วยเหตุ “ถูกเรียกคืน”', 'ไม่ทราบวันหมดอายุ ดูวันที่กล่องก่อน'])
 })
 
+test('BUY-05/S48 what was apart before its receipt was corrected says that nobody knows why any more', async () => {
+  const reason = 'มาจากการแก้ใบรับ RC-1 ซึ่งกักหรือรอทำลายไว้'
+  lots[''] = { lots: [{ ...held, moves: [move(9, { from: null, document: 'purchase.goods_receipt_line:9', reason })] }] }
+  await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
+  expect(main()).toContain('แก้ใบรับ → กัก')
+  expect(main()).toContain(reason)
+  await push('ปล่อยกลับไปขาย')
+  expect(notes()).toEqual([expect.stringMatching(/^แยกไว้ตั้งแต่ก่อนแก้ใบรับ ไม่ทราบเหตุเดิม .*เรียกคืน/)])
+})
+
 test('STK-05/S28 what came back since the page was loaded is there to read, and until then that nobody knows', async () => {
   await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
   lots[''] = { lots: [{ ...held, quarantined: 6, moves: [back(10, 'unsellable'), move(9)] }] }
