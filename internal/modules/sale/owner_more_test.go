@@ -77,10 +77,10 @@ func TestTheOwnerSeesWhoSoldOnPastAGate(t *testing.T) {
 	}
 }
 
-// passed is a bill of 2 Dec 2026 in which two people went past a gate, one of them twice, and which has a discount and a line with one too.
+// passed is a bill of 2 Dec 2026 in which two people went past a gate, one of them twice, and which has a discount and four lines with one too. So a page ends between the two people, if they had the same place.
 const passed = `insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, seller_id, sold_at, created_at) select 1, 1, gen_random_uuid(), 1,
 		'{"approvals":[{"staff":4,"gates":[6]},{"staff":1,"gates":[4,7]},{"staff":4,"gates":[7]},{"staff":3,"gates":[4]},{"staff":3,"gates":null}]}', '', 3, '2026-12-02 09:00+07', '2026-12-02 09:00+07' from generate_series(1, 21);
-	insert into sale.sale_line (shop_id, sale_id, position, printed_name, unit_name, factor, qty) select 1, id, 1, 'สมมติ', 'สมมติ', 1, 1 from sale.sale;
+	insert into sale.sale_line (shop_id, sale_id, position, printed_name, unit_name, factor, qty) select 1, id, n, 'สมมติ', 'สมมติ', 1, 1 from sale.sale, generate_series(1, 4) n;
 	insert into sale.sale_review (shop_id, sale_id, line_id, topic, staff_id, amount) select 1, sale_id, id, 'discount', 3, 5 from sale.sale_line union all select 1, id, null, 'discount', 3, 7 from sale.sale`
 
 func TestPagesOfWhoSoldOnPastAGate(t *testing.T) {
@@ -103,7 +103,7 @@ func TestPagesOfWhoSoldOnPastAGate(t *testing.T) {
 			t.Errorf("BIL-01/S248 %s is there %d times", what, n)
 		}
 	}
-	equal(t, "BIL-01/S248 each once", fmt.Sprint(len(seen), " in ", sizes), "84 in 50 34 ")
+	equal(t, "BIL-01/S248 each once", fmt.Sprint(len(seen), " in ", sizes), "147 in 50 50 47 ")
 }
 
 func TestHowOftenHistoryWasNotAskedFor(t *testing.T) {

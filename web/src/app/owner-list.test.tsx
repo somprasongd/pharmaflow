@@ -259,6 +259,9 @@ test('BIL-01/S254 who sold on past what stopped a bill is told without why, and 
   await pick('เรื่อง', 'override')
   await pick('คนยืนยันให้ขายต่อ', '1')
   expect([asked.at(-1), options('คนยืนยันให้ขายต่อ')]).toEqual([`${week}&staffId=1&topic=override`, ['ทุกคน', 'สมมติ หนึ่ง', 'สมมติ สอง']])
+  list = () => ({ items: [], people: people.slice(0, 2), ...days, next: '9.2' }) // the server is sure of all of them, and still nobody says who sold it
+  await pick('คนยืนยันให้ขายต่อ', '')
+  expect(main().includes(part)).toBe(true)
 })
 
 const perSeller = [{ sellerId: 2, sellerName: 'สมมติ สอง', billCount: 1200, noneCount: 30, someCount: 4, unknownCount: 5 }, { sellerId: null, sellerName: null, billCount: 1, noneCount: 0, someCount: 0, unknownCount: 1 }]
