@@ -2254,13 +2254,14 @@ components:
           description: "Null: the device has this version. It never means that there is nothing"
     DrugData:
       type: object
-      required: [products, ingredients, allergyTopics, knowsGroupMembers, conditions]
+      required: [products, ingredients, allergyTopics, knowsGroupMembers, conditions, interactions]
       properties:
         products: { type: array, items: { $ref: "#/components/schemas/ProductDrugs" }, description: "Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one" }
         ingredients: { type: array, items: { $ref: "#/components/schemas/IngredientInSet" }, description: "All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one" }
         allergyTopics: { type: array, items: { $ref: "#/components/schemas/AllergyTopic" } }
         knowsGroupMembers: { type: boolean, description: "False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found" }
         conditions: { type: array, items: { $ref: "#/components/schemas/ConditionInSet" }, description: "Not G6PD, pregnancy, breastfeeding and age, which are questions of their own" }
+        interactions: { $ref: "#/components/schemas/InteractionsInSet" }
     ProductDrugs:
       type: object
       required: [id, ingredientsKnown, ingredientIds, area, isChecked]
@@ -2314,6 +2315,44 @@ components:
         ingredientId: { type: integer, format: int64 }
         areas: { type: array, items: { type: string }, description: "Where the drug has to work for this warning: systemic, local, eye, nasal, inhaled or mouth" }
         isNamedInSource: { type: boolean, description: "False: the documents are about another drug like it" }
+    InteractionsInSet:
+      type: object
+      description: >-
+        Every ingredient here is a main one. A document about interactions was read for those that are in a pair or a gap, and for no other: for any other one
+        none here means that it cannot be checked. hasSources of an ingredient is about warnings, and says nothing of this
+      required: [rules, gaps]
+      properties:
+        rules: { type: array, items: { $ref: "#/components/schemas/InteractionRule" } }
+        gaps: { type: array, items: { $ref: "#/components/schemas/InteractionGap" } }
+    InteractionRule:
+      type: object
+      required: [code, severity, effectTh, managementTh, isChecked, cases]
+      properties:
+        code: { type: string }
+        severity: { type: string, description: "stop, avoid, caution, separate or inform" }
+        effectTh: { type: string }
+        managementTh: { type: string }
+        isChecked: { type: boolean, description: "As in AllergyWarning" }
+        cases: { type: array, items: { $ref: "#/components/schemas/InteractionCase" } }
+    InteractionCase:
+      type: object
+      description: "The pairs of a rule of which all of this is the same. severity, effectTh and managementTh are here only when they are not those of the rule, and then they count"
+      required: [pairs, areasA, areasB, appliesTh, isNamedInSource]
+      properties:
+        pairs: { type: array, items: { type: array, items: { type: integer, format: int64 }, minItems: 2, maxItems: 2 }, description: "Two ingredients each: areasA is of the first one, and areasB of the second" }
+        areasA: { type: array, items: { type: string }, description: "As in WarnedIngredient. Another area is not checked, and never nothing found" }
+        areasB: { type: array, items: { type: string } }
+        appliesTh: { type: [string, "null"], description: "Which forms it is about, in words. Null: the data say nothing of it" }
+        isNamedInSource: { type: boolean, description: "False: the documents name the group only, or are about another drug of it" }
+        severity: { type: string }
+        effectTh: { type: string }
+        managementTh: { type: string }
+    InteractionGap:
+      type: object
+      required: [saidTh, ingredientIds]
+      properties:
+        saidTh: { type: string, description: "What documents say of these ingredients together with something, and is not, or not all, in the rules. So not all of it is checked" }
+        ingredientIds: { type: array, items: { type: integer, format: int64 } }
     ConditionInSet:
       type: object
       required: [code, nameTh, kind]

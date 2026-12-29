@@ -37,7 +37,8 @@ func (s *Service) drugs(ctx context.Context, who db.Actor, have *string) (out sa
 }
 
 func drugData(all catalog.Drugs) saleapi.DrugData {
-	data := saleapi.DrugData{Products: []saleapi.ProductDrugs{}, Ingredients: []saleapi.IngredientInSet{}, AllergyTopics: []saleapi.AllergyTopic{}, Conditions: []saleapi.ConditionInSet{}}
+	data := saleapi.DrugData{Products: []saleapi.ProductDrugs{}, Ingredients: []saleapi.IngredientInSet{}, AllergyTopics: []saleapi.AllergyTopic{}, Conditions: []saleapi.ConditionInSet{},
+		Interactions: saleapi.InteractionsInSet{Rules: []saleapi.InteractionRule{}, Gaps: []saleapi.InteractionGap{}}}
 	for _, p := range all.Products {
 		data.Products = append(data.Products, saleapi.ProductDrugs{Id: p.ID, IngredientsKnown: saleapi.IngredientsKnown(p.Known), IngredientIds: p.Ingredients, Area: p.Area, IsChecked: p.IsChecked})
 	}
@@ -61,6 +62,16 @@ func drugData(all catalog.Drugs) saleapi.DrugData {
 			kind = saleapi.ConditionGene
 		}
 		data.Conditions = append(data.Conditions, saleapi.ConditionInSet{Code: c.Code, NameTh: c.NameTh, Kind: kind})
+	}
+	for _, i := range all.Central.Interactions {
+		rule := saleapi.InteractionRule{Code: i.Code, Severity: i.Severity, EffectTh: i.Effect, ManagementTh: i.Management, Cases: []saleapi.InteractionCase{}}
+		for _, c := range i.Cases {
+			rule.Cases = append(rule.Cases, saleapi.InteractionCase{Pairs: c.Pairs, AreasA: c.AreasA, AreasB: c.AreasB, AppliesTh: c.Applies, IsNamedInSource: c.IsNamed, Severity: c.Severity, EffectTh: c.Effect, ManagementTh: c.Management})
+		}
+		data.Interactions.Rules = append(data.Interactions.Rules, rule)
+	}
+	for _, g := range all.Central.InteractionGaps {
+		data.Interactions.Gaps = append(data.Interactions.Gaps, saleapi.InteractionGap{SaidTh: g.Said, IngredientIds: g.Ingredients})
 	}
 	return data
 }

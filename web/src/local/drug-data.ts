@@ -1,14 +1,17 @@
-import type { KnownCodes } from '@pharmaflow/rules'
-import { ConditionInSetKind, IngredientsKnown, type AllergyTopic, type AllergyWarning, type ConditionInSet, type DrugData, type DrugSet, type IngredientInSet, type ProductDrugs, type WarnedIngredient } from '@/api/api.gen.schemas'
+import type { Interaction, InteractionFacts, KnownCodes } from '@pharmaflow/rules'
+import { ConditionInSetKind, IngredientsKnown, type AllergyTopic, type AllergyWarning, type ConditionInSet, type DrugData, type DrugSet, type IngredientInSet, type InteractionCase, type InteractionGap, type InteractionRule, type InteractionsInSet, type ProductDrugs, type WarnedIngredient } from '@/api/api.gen.schemas'
 import { isWhole } from './cart'
 import { catalogueOf, type Near } from './products'
-import { fields, id, is, list, NotRight, orNull, text, yesOrNo } from './read'
+import { fields, id, is, list, NotRight, orNull, text, yesOrNo, type Read } from './read'
 
 // What a device checks drugs with: how it has to look, and how to look something up in it (test/scenarios/OFF-01.md, from S86 on).
 // The server sends it in this form (GET /api/sale-set/drugs). What it means for a sale is for the gates (packages/rules).
 
 /** version: another one when the data is. centralVersion: of the central data, for a bill to say what it was checked with. */
-export interface Drugs extends DrugSet { data: DrugData }
+export interface Drugs extends Omit<DrugSet, 'data'> { data: KeptData }
+/** interactions null: the server sent none, as one from before 30 Dec 2026. Missing: a page from before that kept it, and left out what it did not know. Neither says that there are none. */
+export type KeptData = Omit<DrugData, 'interactions'> & { interactions?: InteractionsInSet | null }
+type SentSet = Omit<Drugs, 'data'> & { data: KeptData | null }
 
 const oneOf = <T extends string>(all: Record<string, T>) => is<T>((x) => Object.values<unknown>(all).includes(x))
 const product = fields<ProductDrugs>({ id, ingredientsKnown: oneOf(IngredientsKnown), ingredientIds: list(id), area: orNull(text), isChecked: yesOrNo })
@@ -19,11 +22,20 @@ const warning = fields<AllergyWarning>({
 })
 const topic = fields<AllergyTopic>({ code: text, nameTh: text, warnings: list(warning), notCoveredIngredientIds: list(id) })
 const condition = fields<ConditionInSet>({ code: text, nameTh: text, kind: oneOf(ConditionInSetKind) })
-const data = fields<DrugData>({ products: list(product), ingredients: list(ingredient), allergyTopics: list(topic), knowsGroupMembers: yesOrNo, conditions: list(condition) })
-const all = fields<DrugSet>({ shopId: id, deviceId: id, version: text, centralVersion: is((x) => isWhole(x, 0)), data: orNull(data) })
+const orLeftOut = <T>(read: Read<T>): Read<T | undefined> => (x) => (x === undefined ? undefined : read(x))
+const interactionCase = fields<InteractionCase>({
+  pairs: list(is((x) => Array.isArray(x) && x.length === 2 && x.every((each) => isWhole(each, 1)) && x[0] !== x[1])), areasA: list(text), areasB: list(text), appliesTh: orNull(text), isNamedInSource: yesOrNo,
+  severity: orLeftOut(text), effectTh: orLeftOut(text), managementTh: orLeftOut(text),
+})
+const interactions = fields<InteractionsInSet>({
+  rules: list(fields<InteractionRule>({ code: text, severity: text, effectTh: text, managementTh: text, isChecked: yesOrNo, cases: list(interactionCase) })),
+  gaps: list(fields<InteractionGap>({ saidTh: text, ingredientIds: list(id) })),
+})
+const data = fields<KeptData>({ products: list(product), ingredients: list(ingredient), allergyTopics: list(topic), knowsGroupMembers: yesOrNo, conditions: list(condition), interactions: (x) => (x === undefined ? null : interactions(x)) })
+const all = fields<SentSet>({ shopId: id, deviceId: id, version: text, centralVersion: is((x) => isWhole(x, 0)), data: orNull(data) })
 
 /** All of it is right, or none is taken. where: such as .data.products.3.area. data null: the device has this version. */
-export function readDrugs(x: unknown): { its: DrugSet; where: null } | { its: null; where: string } {
+export function readDrugs(x: unknown): { its: SentSet; where: null } | { its: null; where: string } {
   try {
     const its = all(x)
     if (its.data) fits(its.data)
@@ -42,7 +54,7 @@ function once(name: string, each: readonly (readonly (number | string)[])[], fie
   }
 }
 /** What is right alone, and not together. */
-function fits({ products, ingredients, allergyTopics, conditions }: DrugData) {
+function fits({ products, ingredients, allergyTopics, conditions, interactions: its }: KeptData) {
   once('products', products.map((p) => [p.id]), 'id')
   once('ingredients', ingredients.map((i) => [i.id, ...i.mergedIds]), 'id')
   once('allergyTopics', allergyTopics.map((t) => [t.code]), 'code')
@@ -58,10 +70,14 @@ function fits({ products, ingredients, allergyTopics, conditions }: DrugData) {
     areHere(notCoveredIngredientIds, `allergyTopics.${i}.notCoveredIngredientIds`)
     for (const [w, { warnsAgainst }] of warnings.entries()) for (const [a, { ingredientId }] of warnsAgainst.entries()) areHere([ingredientId], `allergyTopics.${i}.warnings.${w}.warnsAgainst.${a}.ingredientId`)
   }
+  if (!its) return
+  once('interactions.rules', its.rules.map((r) => [r.code]), 'code')
+  for (const [i, { cases }] of its.rules.entries()) for (const [c, { pairs }] of cases.entries()) for (const [p, pair] of pairs.entries()) areHere(pair, `interactions.rules.${i}.cases.${c}.pairs.${p}`)
+  for (const [i, { ingredientIds }] of its.gaps.entries()) areHere(ingredientIds, `interactions.gaps.${i}.ingredientIds`)
 }
 
 /** What an answer may name and this device can look up. A gene is the result of a test and not a disease, so it is not in conditions. */
-export const codesOf = ({ ingredients, allergyTopics, conditions }: DrugData): KnownCodes => ({
+export const codesOf = ({ ingredients, allergyTopics, conditions }: KeptData): KnownCodes => ({
   ingredients: new Set(ingredients.flatMap((i) => [i.id, ...i.mergedIds])),
   groups: new Set(allergyTopics.map((t) => t.code)),
   conditions: new Set(conditions.filter((c) => c.kind === 'disease').map((c) => c.code)),
@@ -82,14 +98,39 @@ export interface OfTopic {
   gaps: NotLooked[]
 }
 
+/** For gates 7 and 8 (packages/rules). Null: this device has no data of them. mainOf: also of one that was merged. */
+function interactionsOf(its: InteractionsInSet | null | undefined, mainOf: (id: number) => number | undefined): InteractionFacts | null {
+  if (!its) return null
+  const [byPair, notCovered] = [new Map<string, Interaction[]>(), new Map<number, string[]>()]
+  const keyOf = (a: number, b: number) => (a < b ? `${a} ${b}` : `${b} ${a}`)
+  const add = <K, T>(all: Map<K, T[]>, key: K, ...more: T[]) => { const known = all.get(key); if (known) known.push(...more); else all.set(key, more) }
+  for (const { code, isChecked, cases, ...rule } of its.rules) for (const { pairs, areasA, areasB, appliesTh, severity = rule.severity, effectTh = rule.effectTh, managementTh = rule.managementTh } of cases) for (const [a = 0, b = 0] of pairs) {
+    add(byPair, keyOf(a, b), { code, severity, effect: effectTh, management: managementTh, applies: appliesTh, isChecked, sides: [{ ingredientId: a, areas: areasA }, { ingredientId: b, areas: areasB }] })
+    // A document was read about both, also when nothing more is said of them.
+    for (const each of [a, b]) add(notCovered, each)
+  }
+  for (const { saidTh, ingredientIds } of its.gaps) for (const each of ingredientIds) add(notCovered, each, saidTh)
+  return {
+    between(a, b) {
+      const [one, other] = [mainOf(a), mainOf(b)]
+      return (one !== undefined && other !== undefined && byPair.get(keyOf(one, other))) || []
+    },
+    gapsOf(ingredientId) {
+      const said = notCovered.get(mainOf(ingredientId) ?? 0)
+      return { hasSources: said !== undefined, notCovered: said ?? [] }
+    },
+  }
+}
+
 /** To look things up. It says what the data has, and nothing of what somebody may be given. */
-export function lookIn({ products, ingredients, allergyTopics, knowsGroupMembers }: DrugData) {
+export function lookIn({ products, ingredients, allergyTopics, knowsGroupMembers, interactions: pairs }: KeptData) {
   const byId = new Map(ingredients.flatMap((i) => [i.id, ...i.mergedIds].map((each) => [each, i] as const)))
   const [its, topics] = [new Map(products.map((p) => [p.id, p])), new Map(allergyTopics.map((t) => [t.code, t]))]
 
   return {
     /** False: for somebody who is allergic to an ingredient, nobody can tell whether another one crosses over. That cannot be checked. */
     knowsGroupMembers,
+    interactions: interactionsOf(pairs, (ingredientId) => byId.get(ingredientId)?.id),
     /** Also by the number of one that was merged into it. */
     ingredient: (ingredientId: number) => byId.get(ingredientId) ?? null,
 
@@ -125,7 +166,7 @@ export function lookIn({ products, ingredients, allergyTopics, knowsGroupMembers
 }
 
 /** Finds an ingredient by any of its names, as products are found (products.ts). Reads all of them once. */
-export function searchIn({ ingredients }: DrugData) {
+export function searchIn({ ingredients }: Pick<DrugData, 'ingredients'>) {
   const [byId, found] = [new Map(ingredients.map((i) => [i.id, i])), catalogueOf(ingredients.map((i) => ({
     id: i.id, tradeName: i.nameEn, nameTh: i.nameTh, genericName: null, otherNames: i.otherNames, strengthText: null, dosageForm: null, cannotSellBecause: [], stock: null, timesSold: null, units: [],
   })), { areOthersOwn: true })]

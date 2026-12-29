@@ -99,6 +99,19 @@ from drugref.warning w join drugref.content c on c.current_revision_id = w.revis
   join drugref.warning_ingredient i on i.revision_id = w.revision_id join drugref.ingredient_main m on m.id = i.ingredient_id cross join unnest(i.areas) a (area)
 where w.topic_kind = 'allergy' group by w.revision_id, c.code, m.main_id order by c.code collate "C", m.main_id;
 
+-- name: ListInteractions :many
+-- One row for the pairs of a rule that say all the same, by their main ones: main_a and main_b belong together, one by one. Two that were merged into one are no pair.
+select c.code, i.severity, i.effect_th, i.management_th, p.areas_a, p.areas_b, p.applies_th, p.named_in_source, p.severity as own_severity, p.effect_th as own_effect,
+  p.management_th as own_management, array_agg(a.main_id order by p.ingredient_a_id, p.ingredient_b_id)::bigint[] as main_a, array_agg(b.main_id order by p.ingredient_a_id, p.ingredient_b_id)::bigint[] as main_b
+from drugref.interaction i join drugref.content c on c.current_revision_id = i.revision_id and c.withdrawn_at is null join drugref.interaction_pair p on p.revision_id = i.revision_id
+  join drugref.ingredient_main a on a.id = p.ingredient_a_id join drugref.ingredient_main b on b.id = p.ingredient_b_id
+where a.main_id <> b.main_id group by i.revision_id, c.code, p.areas_a, p.areas_b, p.applies_th, p.named_in_source, p.severity, p.effect_th, p.management_th
+order by c.code collate "C", min(array[p.ingredient_a_id, p.ingredient_b_id]);
+
+-- name: ListInteractionGaps :many
+select g.said_th, array_agg(distinct m.main_id order by m.main_id)::bigint[] as main_ids from drugref.interaction_gap g join drugref.ingredient_main m on m.id = g.ingredient_id
+group by g.said_th order by g.said_th collate "C";
+
 -- name: ListAreas :many
 select f.code, f.route, f.area from drugref.dosage_form f;
 
