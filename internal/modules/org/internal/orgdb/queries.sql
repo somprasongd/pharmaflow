@@ -110,6 +110,11 @@ select org.change_password(sqlc.arg(staff)::bigint, sqlc.arg(old)::text, sqlc.ar
 -- name: CreateFirstShop :one
 select org.create_first_shop(sqlc.arg(organization)::text, sqlc.arg(legal_entity)::text, sqlc.arg(shop)::text, sqlc.arg(owner)::text, sqlc.arg(login)::text, sqlc.arg(password_hash)::text)::bigint;
 
+-- name: IsShopNeeded :one
+-- Whether nothing was ever written to the table of the group. It is asked before there is a shop, when row security shows no
+-- row. The size says so without another function of the owner, and nothing about the rows. After a first shop that failed half way it is false.
+select (pg_relation_size('org.organization') = 0)::boolean as is_needed;
+
 -- name: ShopName :one
 select h.name from org.shop h where h.id = org.shop();
 

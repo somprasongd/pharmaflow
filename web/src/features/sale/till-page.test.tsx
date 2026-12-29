@@ -661,3 +661,22 @@ test('OFF-01/S166 the page says of bills that another device sent before a resto
   await shows(() => expect(text()).not.toContain('ที่เคยส่งแล้วก่อนกู้เซิร์ฟเวอร์'))
   expect(text()).toContain('มีบิล 1 ใบของเครื่องหรือสาขาอื่นที่ยังไม่ได้ส่ง')
 })
+test('SYS-03/S117 what a new shop still has to do is told once the server answered, and not known when it is away', async () => {
+  const steps = <TillPage shopId={1} deviceCode="A" person={{ id: 1, seesCost: false, ceiling: 0, sellerPinAt: null }} staffName={() => null} firstSteps={{ rights: ['edit-products'], onGo: () => {} }} />
+  const [todo, unsure] = ['ไปเพิ่มสินค้า', 'ไม่ทราบว่าร้านทำครบก่อนเริ่มขายแล้วหรือยัง']
+  server.says.mockImplementation(async () => said({ products: [], lots: [], productCount: 0, lotCount: 0 }))
+  const show = await mount(steps)
+  await see(todo)
+  await act(settled)
+  await show(null)
+  let answer = () => {}
+  server.says.mockImplementation(() => new Promise((_, no) => { answer = () => no(new TypeError('net')) }))
+  await show(steps)
+  await see('ใช่ไหม')
+  await click(button('ใช่ เปิดหน้าขาย')!)
+  await see('ค้นหาหรือยิง Barcode')
+  expect([text().includes(todo), text().includes(unsure)]).toEqual([false, false])
+  answer()
+  await see(unsure)
+  expect(text()).not.toContain(todo)
+})

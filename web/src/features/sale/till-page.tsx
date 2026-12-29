@@ -20,6 +20,7 @@ import { formatDate } from '@/ui/dates'
 import { useScanGuard } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { DutyBar, DutyDialog, type Duty } from './duty-bar'
+import type { FirstStepsProps } from './first-steps'
 import { NotInBill, PayDialog, SoldDialog } from './pay-dialog'
 import { LastReceipt } from './receipt-dialog'
 import { SalePage, type SalePageProps } from './sale-page'
@@ -117,6 +118,8 @@ type TillPageProps = Pick<SalePageProps, 'person' | 'staffName' | 'bills' | 'che
   mayManageShop?: boolean
   /** What whoever is here may do with the shift besides counting: put cash in and take it out, and see how much there should be. */
   mayMoveCash?: boolean; seesExpected?: boolean
+  /** For a new shop: what whoever is here may do, and how to go there. */
+  firstSteps?: Omit<FirstStepsProps, 'isOld'>
   /** Whether bills can get a number yet, and why not (series-pull.ts), each time that it is not the same. Without one the cart still works. */
   onNumbers?: (numbers: Numbers) => void
 }
@@ -157,7 +160,7 @@ const Closable = ({ title, onClose, children }: { title: string; onClose: () => 
 /** The number of a bill says which device it is of, also before there is a set to sell with. */
 const isOf = (bill: KeptBill, shopId: number, deviceCode: string) => bill.shopId === shopId && codeOf(readNumber(bill.no)?.series) === deviceCode
 
-function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = false, mayMoveCash = false, seesExpected = false, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; day: Day; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
+function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = false, mayMoveCash = false, seesExpected = false, firstSteps, onNumbers, onAsk, onGone, bills, ...sale }: TillPageProps & { bills: OpenBills; day: Day; onAsk: () => void; onGone: (lines: number, isUnsure: boolean) => void }) {
   const { held, queue, isQueueUnread, shift, shifts, numbers, sell, find, clock, isHeard, isLate, look, again } = useSaleData(shopId, deviceCode, day, onNumbers)
   const [isSure, setSure] = useState(false)
   const { set } = held
@@ -239,7 +242,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!set ? <div className="mx-auto max-w-[36rem] p-4"><ToldNotice told={whyNothing(held)} onAsk={onAsk} onLoad={reload} /></div>
-          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onUnsure={lookFor} onDutyPin={duty && goOnDuty} onDutyKey={openDuty} noDuty={noDuty} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt>} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
+          : !isBrought ? null : mayOpen ? <SalePage key={era.n} {...sale} bills={bills} billId={billId} onPay={(bill) => { looks.current++; setRefused(false); return onPay(bill) }} onUnsure={lookFor} onDutyPin={duty && goOnDuty} onDutyKey={openDuty} noDuty={noDuty} isPayOpen={!!payment.paying} whyNoPay={stopped?.title} onRefusedScan={() => setRefused(true)} besideEmpty={<LastReceipt till={set} staffName={sale.staffName} onOpen={() => setRefused(false)}>{isRefused && <NotInBill during="ดูใบเสร็จ" />}</LastReceipt>} firstSteps={firstSteps && held.pull ? { ...firstSteps, isOld: isAway || held.pull.is !== 'saved' } : undefined} onGone={(gone, isUnsure) => onGone(gone, !!isUnsure || payment.isKeeping())} onLines={setLines} set={set} shop={shop} clock={clock} />
             : (held.pull || isLate) && <SureOfDay at={clock.peek()} least={set.serverTime} onSure={(its) => { if (isDay(clock.peek(), its, set.serverTime)) { day.tell(true); setSure(true) } else look() }} />}
       </div>
       {dialog}

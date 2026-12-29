@@ -690,3 +690,33 @@ test.each([[['sell'], '/sale'], [[], '/']])('SYS-03/S106 with the rights %s, beg
   await expect.poll(() => document.activeElement).toBe(find('main'))
   history.replaceState(null, '', '/')
 })
+
+const isNeeded = (is: unknown): Reply => ({ status: 200, body: { isNeeded: is } })
+test('SYS-03/S110 SYS-03/S112 without a shop the page says how to make one, and has the form as soon as there is one', async () => {
+  replies['/api/first-shop'] = isNeeded(true)
+  await open(signedOut)
+  expect([title(), document.querySelectorAll('input, form').length, document.querySelectorAll('main button, section button').length]).toEqual(['ยังไม่มีร้านในเซิร์ฟเวอร์นี้', 0, 0])
+  expect(find('code').textContent).toBe('pharmaflow create-shop')
+  expect(document.body.textContent).toMatch(/ที่เครื่องเซิร์ฟเวอร์.*กลับมาที่หน้านี้ แล้วเข้าใช้ด้วยชื่อกับรหัสผ่านนั้น/)
+  replies['/api/first-shop'] = isNeeded(false)
+  await pass(5)
+  expect([title(), !!document.querySelector('input[type=password]')]).toEqual(['เข้าใช้ร้าน', true])
+  const asked = count('/api/first-shop')
+  await pass(60)
+  expect(count('/api/first-shop')).toBe(asked)
+})
+test.each<[string, Reply]>([['a shop', isNeeded(false)], ['no answer', 'no answer'], ['an error', { status: 500, body: { code: 'internal', message: 'ผิดพลาด' } }], ['another program', { status: 200, body: { isNeeded: 'true' } }], ['nothing in it', { status: 200, body: null }]])('SYS-03/S111 with %s it is the form and nothing more', async (_, reply) => {
+  replies['/api/first-shop'] = reply
+  await open(signedOut)
+  expect([title(), !!document.querySelector('input[type=password]'), document.body.textContent.includes('ยังไม่มีร้าน')]).toEqual(['เข้าใช้ร้าน', true, false])
+})
+test('SYS-03/S111 while nobody knows yet the form is there', async () => {
+  const { promise, answer } = later()
+  holds['/api/first-shop'] = promise
+  replies['/api/first-shop'] = isNeeded(true)
+  await open(signedOut)
+  expect(title()).toBe('เข้าใช้ร้าน')
+  answer()
+  await settle()
+  expect(title()).toBe('ยังไม่มีร้านในเซิร์ฟเวอร์นี้')
+})

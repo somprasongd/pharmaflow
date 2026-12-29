@@ -1433,6 +1433,11 @@ export interface Health {
   databaseVersion: string;
 }
 
+export interface ShopNeeded {
+  /** true: surely no shop yet. false: there is one, or nobody can tell */
+  isNeeded: boolean;
+}
+
 export interface FieldProblem {
   /** Where it is in the request, such as roles.0 or person.licenseNo */
   field: string;

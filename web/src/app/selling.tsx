@@ -9,6 +9,7 @@ import type { OpenBills } from '@/local/open-bill'
 import { mayOf } from '@/local/unlock'
 import type { DutyHere, OnDuty, unlockStore } from '@/local/unlock-store'
 import { Notice } from '@/ui/notice'
+import { navigate } from './location'
 import { usePeople } from './locked'
 
 // The page to sell on, for whoever the server says is here (test/scenarios/PAY-01.md, from S14 on).
@@ -112,7 +113,7 @@ export function SellPage({ me, bills, day, names, pins }: Selling) {
   const { id, name } = me
   // They stay for as long as the page, as the bill may name one who can confirm nothing any more.
   useEffect(() => { for (const [each, its] of [...others.names, [id, name] as const]) names.set(each, its) }, [names, others, id, name])
-  return <TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} duty={duty} mayManageShop={me.rights.includes('manage-shop')} mayMoveCash={me.rights.includes('manage-cash')} seesExpected={me.rights.includes('view-expected-cash')} staffName={(its) => (its === id ? name : (others.names.get(its) ?? names.get(its) ?? null))} checkPin={checkPin} pins={others.pins} bills={bills} {...(day && { day })} />
+  return <TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} duty={duty} mayManageShop={me.rights.includes('manage-shop')} mayMoveCash={me.rights.includes('manage-cash')} seesExpected={me.rights.includes('view-expected-cash')} firstSteps={{ rights: me.rights, onGo: navigate }} staffName={(its) => (its === id ? name : (others.names.get(its) ?? names.get(its) ?? null))} checkPin={checkPin} pins={others.pins} bills={bills} {...(day && { day })} />
 }
 
 const words = {

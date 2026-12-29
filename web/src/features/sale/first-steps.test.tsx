@@ -1,0 +1,79 @@
+// @vitest-environment happy-dom
+import { expect, test } from 'vitest'
+import type { ProductInShop } from '@/local/sale-data'
+import { clock, codeOf, drug, lot, people, setOf, shop, staffName, thing } from '@/samples/sale'
+import { click, mount, scan } from '@/ui/testing'
+import { SalePage } from './sale-page'
+
+// Every name, price and number is made up (samples/sale.tsx).
+const all = ['edit-products', 'edit-prices', 'receive-goods', 'record-duty-pharmacists']
+const name = 'Demo Alpha (สมมติ)'
+const noPrice = { units: thing(1, name, {}, []).units.slice(0, 1) }
+let went: string[]
+async function show(products: ProductInShop[], lots = products.map(({ id }) => lot(id, id)), { rights = all, posts = [] as typeof shop.posts | null, isOld = false } = {}) {
+  went = []
+  await mount(<SalePage set={setOf(products, lots)} shop={{ ...shop, posts }} person={people[0]!} clock={clock} billId="made-up" staffName={staffName} firstSteps={{ rights, onGo: (to) => { went.push(to) }, isOld }} />)
+}
+const part = () => document.querySelector('section[aria-label=ทำต่อเพื่อเริ่มขาย], section[aria-label=ยังมีขั้นที่ต้องทำ]')
+const steps = () => [...(part()?.querySelectorAll('li') ?? [])].map((each) => [...each.children].map(({ textContent }) => textContent).join(' > '))
+const press = async () => { for (const each of part()!.querySelectorAll('button')) await click(each) }
+const duty = 'บันทึกเภสัชกรผู้มีหน้าที่ ก่อนขายยาอันตรายและยาควบคุมพิเศษ > ไปบันทึก'
+const [products, prices, receive] = ['/catalog/products', '/catalog/products?noPrice=true', '/stock/receive']
+
+test.each<[string, ProductInShop[], ReturnType<typeof lot>[], string[], string[]]>([
+  ['nothing', [], [], ['เพิ่มสินค้า > ไปเพิ่มสินค้า', 'ตั้งราคาขาย > หลังเพิ่มสินค้า', 'รับสินค้าเข้า > หลังเพิ่มสินค้า'], [products]],
+  ['a product alone', [thing(1, name, noPrice)], [], ['ตั้งราคาขาย > ไปตั้งราคา', 'รับสินค้าเข้า > ไปรับเข้า'], [prices, receive]],
+  ['no price', [thing(1, name, noPrice)], [lot(1, 1)], ['ตั้งราคาขาย > ไปตั้งราคา'], [prices]],
+  ['nothing received', [thing(1, name)], [], ['รับสินค้าเข้า > ไปรับเข้า'], [receive]],
+  ['only what has expired', [thing(1, name)], [lot(1, 1, { expiresOn: '2020-01-31' })], ['รับสินค้าเข้า > ไปรับเข้า'], [receive]],
+  ['a price for one and the goods of another', [thing(1, name), thing(2, 'Demo Beta (สมมติ)', { units: thing(2, '', {}, []).units.slice(0, 1) })], [lot(2, 2)], ['รับสินค้าเข้า > ไปรับเข้า'], [receive]],
+  ['only what cannot be sold', [thing(1, name, { cannotSellBecause: ['kind_unknown'] })], [lot(1, 1)], ['สินค้าที่มียังขายไม่ได้สักตัว > ดูว่าขาดอะไร'], [`${products}?status=cannot_sell`]],
+])('SYS-03/S113 %s: only what is left, each with where it is done', async (_, goods, lots, left, to) => {
+  await show(goods, lots)
+  expect(steps()).toEqual(left)
+  await press()
+  expect(went).toEqual(to)
+})
+
+test('SYS-03/S114 with a drug that needs a pharmacist somebody in charge has to be there, now or later', async () => {
+  await show([thing(1, name), drug])
+  expect(steps()).toEqual([duty])
+  await press()
+  expect(went).toEqual(['/settings/duty-pharmacists'])
+})
+test.each<[string, ProductInShop[], typeof shop.posts | null]>([
+  ['no such drug', [thing(1, name)], []], ['one that cannot be sold', [thing(1, name), { ...drug, cannotSellBecause: ['suspended'] }], []],
+  ['somebody in charge', [thing(1, name), drug], [{ staffId: 3, type: 'in_charge', startsOn: '2027-01-01', endsOn: null, notifiedOn: null }] as never], ['it is not known who', [thing(1, name), drug], null],
+])('SYS-03/S114 SYS-03/S116 nothing is left with %s', async (_, goods, posts) => {
+  await show(goods, undefined, { posts })
+  expect(part()).toBeNull()
+})
+
+test('SYS-03/S115 each sees what they may do, and of the rest only who does it', async () => {
+  await show([thing(1, name, noPrice)], [], { rights: ['sell', 'receive-goods'] })
+  expect([steps(), part()!.textContent.includes('ราคา'), part()!.textContent.includes('ขั้นอื่นที่เหลือให้เจ้าของทำ')]).toEqual([['รับสินค้าเข้า > ไปรับเข้า'], false, true])
+})
+test('SYS-03/S115 who may do nothing of it hears only whom to ask', async () => {
+  await show([], [], { rights: ['sell'] })
+  expect(part()!.textContent).toBe('ทำต่อเพื่อเริ่มขายร้านยังเตรียมไม่ครบ ให้เจ้าของทำต่อ')
+})
+
+test('SYS-03/S116 it goes as soon as something is in the bill', async () => {
+  await show([thing(1, name)], [])
+  expect(part()).not.toBeNull()
+  await scan(codeOf(1))
+  expect([part(), document.querySelector('[aria-label=ตะกร้า]')?.textContent.includes(name)]).toEqual([null, true])
+})
+
+test('SYS-03/S117 without the newest data nobody says what is done or not', async () => {
+  await show([], [], { isOld: true })
+  expect([part(), document.body.textContent.includes('ไม่ทราบว่าร้านทำครบก่อนเริ่มขายแล้วหรือยัง'), document.body.textContent.includes('ยังไม่ได้ข้อมูลล่าสุดจากเซิร์ฟเวอร์')]).toEqual([null, true, true])
+})
+test('SYS-03/S117 a product that this device cannot read may be the one', async () => {
+  await show([{ ...thing(1, name), units: null as never }], [])
+  expect([part(), document.body.textContent.includes('มีสินค้า 1 ตัวที่เครื่องนี้อ่านไม่ได้')]).toEqual([null, true])
+})
+test('SYS-03/S117 a shop that can sell hears nothing, also with old data', async () => {
+  await show([thing(1, name)], undefined, { isOld: true })
+  expect([part(), document.body.textContent.includes('ไม่ทราบว่าร้าน')]).toEqual([null, false])
+})

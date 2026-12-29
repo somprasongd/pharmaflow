@@ -864,6 +864,12 @@ type ShopForms struct {
 	Shop       ShopChange `json:"shop"`
 }
 
+// ShopNeeded defines model for ShopNeeded.
+type ShopNeeded struct {
+	// IsNeeded true: surely no shop yet. false: there is one, or nobody can tell
+	IsNeeded bool `json:"isNeeded"`
+}
+
 // ShopPrinted What receipts, tax documents and labels show. Null: not known
 type ShopPrinted struct {
 	AddressShort *string `json:"addressShort"`
@@ -1353,6 +1359,9 @@ type ServerInterface interface {
 	// RevokeDevice Stop a device for good. It cannot be undone
 	// (POST /api/devices/{id}/revoke)
 	RevokeDevice(c fiber.Ctx, id Id) error
+	// GetFirstShop Is there no shop yet, so that nobody can sign in
+	// (GET /api/first-shop)
+	GetFirstShop(c fiber.Ctx) error
 	// ChangeLegalEntity Save the details of the legal entity. They hold for all its shops
 	// (POST /api/legal-entity/change)
 	ChangeLegalEntity(c fiber.Ctx) error
@@ -1691,6 +1700,24 @@ func (siw *ServerInterfaceWrapper) RevokeDevice(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.RevokeDevice(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetFirstShop operation middleware
+func (siw *ServerInterfaceWrapper) GetFirstShop(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetFirstShop(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2435,6 +2462,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/device/sign-in", wrapper.SignInDevice)
 
+	router.Get(options.BaseURL+"/api/first-shop", wrapper.GetFirstShop)
+
 	router.Post(options.BaseURL+"/api/device/sign-out", wrapper.SignOutDevice)
 
 	router.Get(options.BaseURL+"/api/device", wrapper.GetLockScreen)
@@ -2842,6 +2871,34 @@ type RevokeDevicedefaultJSONResponse struct {
 }
 
 func (response RevokeDevicedefaultJSONResponse) VisitRevokeDeviceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetFirstShopRequestObject struct {
+}
+
+type GetFirstShopResponseObject interface {
+	VisitGetFirstShopResponse(ctx fiber.Ctx) error
+}
+
+type GetFirstShop200JSONResponse ShopNeeded
+
+func (response GetFirstShop200JSONResponse) VisitGetFirstShopResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetFirstShopdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetFirstShopdefaultJSONResponse) VisitGetFirstShopResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -3685,6 +3742,9 @@ type StrictServerInterface interface {
 	// RevokeDevice Stop a device for good. It cannot be undone
 	// (POST /api/devices/{id}/revoke)
 	RevokeDevice(ctx context.Context, request RevokeDeviceRequestObject) (RevokeDeviceResponseObject, error)
+	// GetFirstShop Is there no shop yet, so that nobody can sign in
+	// (GET /api/first-shop)
+	GetFirstShop(ctx context.Context, request GetFirstShopRequestObject) (GetFirstShopResponseObject, error)
 	// ChangeLegalEntity Save the details of the legal entity. They hold for all its shops
 	// (POST /api/legal-entity/change)
 	ChangeLegalEntity(ctx context.Context, request ChangeLegalEntityRequestObject) (ChangeLegalEntityResponseObject, error)
@@ -4253,6 +4313,31 @@ func (sh *strictHandler) RevokeDevice(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(RevokeDeviceResponseObject); ok {
 		if err := validResponse.VisitRevokeDeviceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetFirstShop operation middleware
+func (sh *strictHandler) GetFirstShop(ctx fiber.Ctx) error {
+	var request GetFirstShopRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetFirstShop(ctx.Context(), request.(GetFirstShopRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFirstShop")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetFirstShopResponseObject); ok {
+		if err := validResponse.VisitGetFirstShopResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -4,6 +4,7 @@ import { getSendBillUrl } from '@/api/files'
 import { getChangeColorModeUrl, getChangeMyPinUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getLockDeviceUrl, getMe, getSendDeviceEventsUrl, getSetPinUrl, getUnlockDeviceUrl, lockDevice, unlockDevice } from '@/api/org'
 import { getGetBillSeriesUrl, getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl, getSendShiftEventsUrl } from '@/api/sale'
 import { HoldSignIn } from '@/features/org/devices'
+import { UnlessNoShop } from '@/features/org/no-shop'
 import { SignIn } from '@/features/org/sign-in'
 import type { Why } from '@/features/org/own-unlock'
 import type { Leaving } from '@/features/org/who'
@@ -401,7 +402,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
         <>
           {state.isRevokeLost && <Notice kind="unknown" title="สั่งเพิกถอนเครื่องนี้แล้วไม่ได้คำตอบ จึงไม่ทราบว่าสำเร็จหรือไม่">เข้าใช้ร้านอีกครั้งที่เครื่องใดก็ได้ แล้วดูที่ ร้าน เครื่อง และระบบ หมวดเครื่องขาย ว่าเพิกถอนแล้วหรือยัง และใครต้องเปลี่ยน PIN</Notice>}
           <UnsentBills />
-          <SignIn onTry={async () => forgetting.current?.signingIn()} onDone={(till) => { forgetting.current?.signedIn(till); return onChange() }} />
+          <UnlessNoShop><SignIn onTry={async () => forgetting.current?.signingIn()} onDone={(till) => { forgetting.current?.signedIn(till); return onChange() }} /></UnlessNoShop>
         </>
       )
       case 'who': case 'lock-failed': case 'no-answer': return (
