@@ -2,7 +2,7 @@ import { isToSee, type Finding } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Proof } from '@/local/approval'
-import { changedBy, contentOf, noLosses, openOf, waiting, type Approved, type Approver, type Losses } from '@/local/approve'
+import { changedBy, contentOf, gatesOfDrugs, noLosses, openOf, waiting, type Approved, type Approver, type Losses } from '@/local/approve'
 import type { Refusal } from '@/local/cart'
 import type { Change, CheckedCart } from '@/local/cart-check'
 import { useAttempt } from '@/ui/attempt'
@@ -32,7 +32,7 @@ type GatePanelProps = Names & {
   onInDate?: ((shown: CheckedCart, pays: boolean) => boolean) | undefined
   /** Of the same result: approversOf. */
   approvers?: readonly Approver[]
-  /** What a pharmacist may choose with one press for going past an allergy. */
+  /** What a pharmacist may choose with one press for going past an allergy or two drugs that must not be taken together. */
   reasons?: readonly string[]
   /** Why an approval that there was does not hold any more. */
   lost?: Losses
@@ -63,6 +63,13 @@ export function GatePanel(props: GatePanelProps) {
   return <Panel key={`${props.person} ${props.result.costs === null}`} {...props} />
 }
 
+const foldLook = 'min-h-control cursor-pointer content-center rounded-md border border-border px-3'
+/** Which drug the person takes, for whoever asks. It is nowhere on the page before. */
+const Behind = ({ lines, isOpen, busy, onOpen }: { lines: readonly string[]; isOpen: boolean; busy: boolean; onOpen: (is: boolean) => void }) => <>
+  <Button size="sm" variant="outline" className="my-1.5 min-h-control text-foreground" busy={busy} aria-expanded={isOpen} onClick={() => onOpen(!isOpen)}>{isOpen ? 'ซ่อนยาที่กินอยู่' : 'ดูว่าเป็นยาตัวใด'}</Button>
+  {isOpen && lines.map((line, n) => <p key={n} className="wrap-anywhere">{line}</p>)}
+</>
+
 /** In milliseconds. Longer than two presses that somebody meant as one: who confirms a bill stands for it. */
 const rest = 700
 const none: readonly Approver[] = []
@@ -84,6 +91,8 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   /** Whether what asks for no press is open. undefined: nobody pressed it. */
   const [isUnfolded, setUnfolded] = useState<boolean>()
   const [isDrugsOpen, setDrugsOpen] = useState(false)
+  /** Of which somebody asked what the person takes. Of what was found then alone, so that it closes with whatever is new (test/scenarios/SAF-03.md, S15). */
+  const [named, setNamed] = useState<readonly Finding[]>([])
   const status = useId()
   const list = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(list)
@@ -96,6 +105,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
 
   const content = contentOf(shown) + JSON.stringify(then.approvers)
   const isOld = contentOf(result) + JSON.stringify(approvers) !== content
+  if (isOld && named.length) setNamed([])
   if (accepted && accepted !== result) {
     setAccepted(undefined)
     if (isOld) showNew()
@@ -147,6 +157,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   function ask(approver?: Approver) {
     keepFocus()
     setTold(undefined)
+    setNamed([])
     if (approver && approver.staffId !== tried.current) attempt.endPause()
     else if (!attempt.secondsLeft) attempt.setRefusal(undefined)
     if (approver) tried.current = approver.staffId
@@ -175,7 +186,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   // It matters only while somebody still has to confirm.
   const { drugs: lostDrugs, discount } = then.lost
   const before = [
-    ...(lostDrugs && waiting(shown.stops, 3, 4, 6).length ? [{ title: `การยืนยันเรื่องยาใช้ไม่ได้แล้ว${because(lostDrugs)}`, text: 'ต้องให้เภสัชกรยืนยันใหม่' }] : []),
+    ...(lostDrugs && waiting(shown.stops, 3, ...gatesOfDrugs).length ? [{ title: `การยืนยันเรื่องยาใช้ไม่ได้แล้ว${because(lostDrugs)}`, text: 'ต้องให้เภสัชกรยืนยันใหม่' }] : []),
     ...(discount && waiting(openOf(shown), 15).length ? [{ title: `การยืนยันส่วนลดใช้ไม่ได้แล้ว${because(discount)}`, text: waiting(shown.stops, 15).length ? 'ต้องยืนยันใหม่' : 'จะลงรายการให้เจ้าของดู เว้นแต่มีคนยืนยันใหม่' }] : []),
   ]
   const isWaiting = items.some(({ group }) => group === 'waits')
@@ -196,14 +207,18 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   const sections = (these: readonly Item[]) => byGroup(these).map(({ group, title, all, count }) => (
     <section key={group} className="flex flex-col gap-2">
       <h3 className="font-semibold">{title} {count} ข้อ</h3>
-      {all.map((item, i) => (
-        <Notice key={i} kind={kinds[group]} title={item.title} quiet>
-          {isMarked(item) && <p className="font-semibold">ข้อใหม่ ยังไม่ได้รับทราบ</p>}
-          {item.lines.map((line, n) => <p key={n} className="wrap-anywhere">{line}</p>)}
-          {item.next && <p>ทางไปต่อ: {item.next}</p>}
-          {item.who && <p>{item.who}</p>}
-        </Notice>
-      ))}
+      {all.map((item, i) => {
+        const notice = (
+          <Notice key={i} kind={kinds[group]} title={item.title} quiet>
+            {isMarked(item) && <p className="font-semibold">ข้อใหม่ ยังไม่ได้รับทราบ</p>}
+            {item.lines.map((line, n) => <p key={n} className="wrap-anywhere">{line}</p>)}
+            {item.finding && item.behind && <Behind lines={item.behind} isOpen={named.includes(item.finding)} busy={!isReady} onOpen={(is) => setNamed((now) => (is ? [...now, item.finding!] : now.filter((f) => f !== item.finding)))} />}
+            {item.next && <p>ทางไปต่อ: {item.next}</p>}
+            {item.who && <p>{item.who}</p>}
+          </Notice>
+        )
+        return item.foldedAs ? <details key={i}><summary className={foldLook}>{item.foldedAs}</summary><div className="pt-2">{notice}</div></details> : notice
+      })}
       {group === 'blocked' && these === ofHand && inHand.length > 0 && <>
         <p>ปุ่ม "ของในมือยังไม่หมดอายุ" ยืนยันว่าดูทุกกล่องที่หยิบมาขายแล้ว:</p>
         <ul className="list-disc pl-5 wrap-anywhere">{inHand.map((line) => <li key={line}>{line}</li>)}</ul>
@@ -219,7 +234,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   const fold = (these: readonly Item[], words: string, is: boolean, onFold: (is: boolean) => void) => !asked && these.length > 0 && (
     // The event comes also when nobody pressed it, and then it is as it was drawn.
     <details open={is} onToggle={({ currentTarget }) => { if (currentTarget.open !== is) onFold(currentTarget.open) }}>
-      <summary className="min-h-control cursor-pointer content-center rounded-md border border-border px-3">{words} {these.reduce((n, { count }) => n + count, 0)} ข้อ: {countsOf(these)}</summary>
+      <summary className={foldLook}>{words} {these.reduce((n, { count }) => n + count, 0)} ข้อ: {countsOf(these)}</summary>
       <div className="flex flex-col gap-5 pt-3">{sections(these)}</div>
     </details>
   )

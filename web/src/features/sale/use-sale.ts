@@ -1,7 +1,7 @@
 import { isPharmacistHere, priceLine } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
 import { isInTime, type Proof, type Proven } from '@/local/approval'
-import { approveAs, approversOf, contentOf, lossesNow, noLosses, stillHeld, toApprove, withDuty, withPins, type Approved, type CheckPin, type Losses, type PinAnswer } from '@/local/approve'
+import { approveAs, approversOf, contentOf, gatesOfDrugs, lossesNow, noLosses, stillHeld, toApprove, withDuty, withPins, type Approved, type CheckPin, type Losses, type PinAnswer } from '@/local/approve'
 import { addProduct, isSeller, lotsFor, newCart, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
@@ -240,7 +240,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isOwnDrug = isOwn && (goesOnDuty || isPharmacistHere(staffId, forBill(its)))
     const gates = approval?.gates ?? []
     if (!refused) act((before) => settle({
-      ...before, lost: { drugs: isOwnDrug || gates.includes(4) || gates.includes(6) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval?.proof ? [...before.approvals, approval] : before.approvals,
+      ...before, lost: { drugs: isOwnDrug || gates.some((gate) => gatesOfDrugs.includes(gate)) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval?.proof ? [...before.approvals, approval] : before.approvals,
     }, its))
     return did
   }

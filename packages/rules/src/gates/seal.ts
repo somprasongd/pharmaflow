@@ -7,6 +7,7 @@ import type { TakenLots } from '../lots/take-lots'
 import { isObject, isWhole } from '../price/line-price'
 import type { PricedBill } from '../price/bill-discount'
 import { written } from '../written'
+import { levelOf } from './interactions'
 import { isDrugOrHerbal } from './kind'
 import type { Finding, ProductToSell, SaleBill, SaleFacts, SaleLine } from './sale'
 
@@ -29,9 +30,23 @@ export interface Seal {
   buyer: string | null
   /** How many of the base unit there are of each drug, over all lines that say the same of it. Also of what may have an ingredient. */
   drugs: Record<string, number>
-  /** What the gates said about drugs, each with the product. */
+  /** What the gates said about drugs, each with the product. Of two drugs together it is a SeenPair. */
   warnings: string[]
 }
+
+/** What somebody saw of two drugs together, in numbers and codes alone. strength: only told, to be seen, or it stopped the bill. */
+export interface SeenPair { ids: string; code: string; severity: string; because: string; strength: number; isChecked: boolean; from: readonly string[]; products: readonly number[] }
+/** products: of its lines. null: it is about no pair. */
+export const pairOf = ({ interaction: its, because, outcome, by, isChecked }: Finding, products: readonly number[]): SeenPair | null => its ? {
+  ids: [its.inBill.id, its.other.id].toSorted((a, b) => a - b).join(), code: its.code, severity: its.severity, because, strength: outcome === 'blocked' ? 2 : by === null ? 0 : 1, isChecked: isChecked === true, from: its.from, products,
+} : null
+/** Everything else there is a list in writing. */
+const pairIn = (warning: string) => (warning.startsWith('{') ? (JSON.parse(warning) as SeenPair) : null)
+/** Whether nothing of a pair got worse, as when something goes out of the bill. Another rule of the same level counts as worse: nobody read what it says. */
+export const isNoWorse = (was: SeenPair, now: SeenPair) =>
+  now.ids === was.ids && now.strength <= was.strength && (!was.isChecked || now.isChecked)
+  && (levelOf(now.severity) < levelOf(was.severity) || (now.code === was.code && now.severity === was.severity && now.because === was.because))
+  && now.from.every((each) => was.from.includes(each)) && now.products.every((id) => was.products.includes(id))
 
 /** Why an approval does not hold any more. more: of a drug that was there. ceiling: a discount that nobody had to approve then. other: a field that these rules do not know, or another bill. */
 export type Lost = 'price' | 'ceiling' | 'drug' | 'more' | 'warning' | 'answers' | 'who' | 'other'
@@ -75,11 +90,10 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
   })
   const rest = without(bill, ofBill)
   const warnings = findings.filter(({ gate }) => !notOfDrugs.includes(gate)).flatMap((f) => {
+    if (f.interaction) return [JSON.stringify(pairOf(f, f.lines.map((i) => bill.lines[i]!.productId)))]
     // Less that is still over a limit is no new warning, and more is lost by the quantity.
-    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient', 'limit', 'interaction', 'notCovered']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
-    // Of an interaction the numbers are enough, and one that is left with only one of two reasons is not new.
-    const pair = f.interaction && [f.interaction.code, f.interaction.severity, ...[f.interaction.inBill.id, f.interaction.other.id].toSorted((a, b) => a - b)]
-    return products.flatMap((productId) => (f.gaps ?? f.interaction?.from ?? [null]).map((each) => String(written([told, f.ingredient?.id, ...(pair ? [pair] : []), each, productId]))))
+    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient', 'limit', 'notCovered']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
+    return products.flatMap((productId) => (f.gaps ?? [null]).map((each) => String(written([told, f.ingredient?.id, each, productId]))))
   })
   return {
     whole, drugs, warnings, rest: String(written([rest, ofPlain.toSorted()])), strange: String(written([rest, lines.map(({ more }) => more)])),
@@ -104,5 +118,9 @@ export function whyLost(was: Seal, now: Seal | null, gate: number): Lost | null 
   if (its.some(([drug]) => !Object.hasOwn(was.drugs, drug))) return 'drug'
   // An amount that cannot be read is no amount that somebody approved.
   if (its.some(([drug, baseQuantity]) => !(baseQuantity <= was.drugs[drug]!))) return 'more'
-  return now.warnings.every((each) => was.warnings.includes(each)) ? null : 'warning'
+  const isSeen = (each: string) => {
+    const pair = pairIn(each)
+    return was.warnings.some((one) => { const seen = pair && pairIn(one); return seen ? isNoWorse(seen, pair) : one === each })
+  }
+  return now.warnings.every(isSeen) ? null : 'warning'
 }

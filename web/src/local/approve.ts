@@ -39,6 +39,11 @@ export function withPins<Its extends Around>(around: Its, pins: Readonly<Record<
   return { ...around, person: { ...person, sellerPinAt: mine } }
 }
 
+/** Whoever goes past what a drug may do to the person who takes it says why: an allergy, or two that must not be taken together. */
+export const gatesWithReason: readonly number[] = [6, 7]
+/** What a pharmacist confirms. */
+export const gatesOfDrugs: readonly number[] = [4, ...gatesWithReason]
+
 /** The same as in the rules (isText): not only spaces. Of health too: it stays with the approval, and is never kept or logged. */
 export const isReason = (words: string) => /[^\s\p{C}]/u.test(words)
 
@@ -48,17 +53,17 @@ function tryAs(cart: Cart, around: Around, staffId: number, was: CheckedCart, ap
   const isOwn = staffId === cart.sellerId
   const pinned = isOwn ? withPins(around, { [staffId]: around.at }) : around
   const onDuty = withDuty(pinned, [staffId])
-  const goesOnDuty = waiting(was.stops, 3, 4).length > 0 && !isPharmacistHere(staffId, around) && isPharmacistHere(staffId, onDuty)
+  const goesOnDuty = waiting(was.stops, 3, ...gatesOfDrugs).length > 0 && !isPharmacistHere(staffId, around) && isPharmacistHere(staffId, onDuty)
   const now = goesOnDuty ? onDuty : pinned
   const { checked: { seal, findings: left } } = now === around ? was : checkCart(cart, now)
   // Gate 4 may go as well when it only waited for the PIN of whoever sells.
   const isAsSeen = seal?.whole === was.checked.seal?.whole || (priced && taken && seal?.whole === wholeOf(bill, priced, taken, findings.filter((f) => f.gate !== 3 && !(isOwn && f.gate === 4))))
-  const all: Approval | null = isAsSeen && seal ? { seal, staffId, gates: [4, 6, 15], reason } : null
+  const all: Approval | null = isAsSeen && seal ? { seal, staffId, gates: [...gatesOfDrugs, 15], reason } : null
   const after = checkCart(cart, now, all ? [...approvals, all] : approvals)
   const confirms = openOf(was).filter((f) => !isIn(openOf(after), f))
   // Only what this PIN releases, which is what the panel says: not what somebody else confirmed, nor what this person may not.
   const gates = all?.gates.filter((gate) => waiting(left, gate).length && waiting(confirms, gate).length) ?? []
-  const approval: Approval | null = all && { seal: all.seal, staffId, gates, ...(gates.includes(6) && { reason }) }
+  const approval: Approval | null = all && { seal: all.seal, staffId, gates, ...(gates.some((gate) => gatesWithReason.includes(gate)) && { reason }) }
   return { goesOnDuty, approval, mayPay: after.mayPay, confirms }
 }
 
@@ -75,10 +80,10 @@ export interface Approver {
 
 /** Who can release something that waits for a person, by what this device knows now. was: of this cart, with these approvals. */
 export function approversOf(cart: Cart, around: Around, was: CheckedCart, approvals: readonly Approval[] = []): Approver[] {
-  if (!was.isSeller || !waiting(openOf(was), 3, 4, 6, 15).length || !Array.isArray(around.staff)) return []
+  if (!was.isSeller || !waiting(openOf(was), 3, ...gatesOfDrugs, 15).length || !Array.isArray(around.staff)) return []
   return [...new Set((around.staff as Around['staff']).map((s) => s?.id))].filter((id) => typeof id === 'number').flatMap((staffId) => {
     const { goesOnDuty, approval, mayPay, confirms } = tryAs(cart, around, staffId, was, approvals, 'any')
-    return waiting(confirms, 3, 4, 6, 15).length ? [{ staffId, goesOnDuty, confirms, isTwice: !approval, isNotAll: !mayPay }] : []
+    return waiting(confirms, 3, ...gatesOfDrugs, 15).length ? [{ staffId, goesOnDuty, confirms, isTwice: !approval, isNotAll: !mayPay }] : []
   })
 }
 
@@ -92,14 +97,14 @@ export function toApprove(cart: Cart, around: Around, staffId: number, shown: Ch
 }
 
 /** After the PIN was right. shown: what was on the screen when that person began with it, and only that is confirmed. proof: of the PIN, which counts only for
- *  the very bill that it was sealed for. Null: there is none, and then nothing is approved. reason: gate 6 needs one. */
+ *  the very bill that it was sealed for. Null: there is none, and then nothing is approved. reason: gates 6 and 7 need one. */
 export function approveAs(cart: Cart, around: Around, staffId: number, shown: CheckedCart, proof: Proof | null, approvals: readonly Approval[] = [], reason = ''): Approved {
   const now = checkCart(cart, around, approvals)
   const refuse = (refused: Approved['refused']) => ({ refused, goesOnDuty: false, approval: null })
   if (contentOf(now) !== contentOf(shown)) return refuse('changed')
   const its = approversOf(cart, around, now, approvals).find((a) => a.staffId === staffId)
   if (!its) return refuse('not_allowed')
-  if (waiting(its.confirms, 6).length && !isReason(reason)) return refuse('no_reason')
+  if (waiting(its.confirms, ...gatesWithReason).length && !isReason(reason)) return refuse('no_reason')
   const { goesOnDuty, approval } = tryAs(cart, around, staffId, now, approvals, reason.trim())
   if (!approval?.gates.length) return proof ? refuse('changed') : { refused: null, goesOnDuty, approval: approval && { ...approval, proof: null } }
   return proof && approvedText(now, staffId, approval.gates) === proof.content ? { refused: null, goesOnDuty, approval: { ...approval, proof } } : refuse('changed')

@@ -241,7 +241,8 @@ test('POS-02/S56 nothing found says that no warning was found, never that it is 
 test('POS-02/S56 what the program has no rules for could not be checked, also when the bill may go on', async () => {
   const around = shopWith({ goods: [thing(6, { kind: 'supplement', hasIngredient: true })], lots: [lot(61, 6)] })
   const { onPay } = await open(checkCart(cartOf(around, [[6, 1]]), around))
-  expect(under('ตรวจไม่ได้ 3 ข้อ')).toMatch(/ยาที่แพ้ · คู่ยาห้ามใช้ร่วม · คำเตือนเรื่องยาระดับอื่น.*ขายต่อได้/)
+  // What nobody asked that the person takes is one of them (SAF-03/S18).
+  expect(under('ตรวจไม่ได้ 4 ข้อ')).toMatch(/ยาที่แพ้ · คู่ยาห้ามใช้ร่วม · คำเตือนเรื่องยาระดับอื่น.*ขายต่อได้/)
   expect(text()).not.toContain('ไม่พบคำเตือน')
   await click(button('ไปรับเงิน')!)
   expect(onPay).toHaveBeenCalledOnce()
@@ -434,11 +435,11 @@ test('SAF-03/S11 an interaction says what the data say and what to do, and never
   const inBill = around({})
   const first = await open(checkCart(cartOf(inBill, [[5, 1], [6, 1]]), inBill))
   expect(under('รอคนอนุญาต')).toMatch(/ห้ามใช้ร่วมกันสินค้าสมมติ 5 1 ชิ้นสินค้าสมมติ 6 1 ชิ้นตัวยา: Demo Ingredient 5 กับ Demo Ingredient 6ผล: ผลสมมติวิธีจัดการ: วิธีจัดการสมมติข้อมูลนี้ใช้กับ: รูปแบบสมมติทางไปต่อ: เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล/)
-  expect(under('ตรวจไม่ได้')).toMatch(/ยังไม่ครบทุกคู่.*เอกสารบอกว่า: เรื่องสมมติ ก.*เรื่องสมมติ คและอีก 2 ข้อ/)
+  expect(under('ตรวจไม่ได้')).toMatch(/ยังไม่ครบทุกคู่.*เอกสารบอกว่า: เรื่องสมมติ ก.*เรื่องสมมติ จทางไปต่อ/)
   await first.close()
   const taken = around({ isChecked: false })
   await open(checkCart(setAnswer(cartOf(taken, [[5, 1]]), taken, 'medicines', { is: 'yes', these: [{ ingredientId: 7 }] }).cart, taken))
-  expect(under('เตือน')).toMatch(/ยังไม่ตรวจ: คู่ยาที่ข้อมูลยาห้ามใช้ร่วมกัน.*ตัวยา: Demo Ingredient 5 กับยาที่คนใช้ยากินอยู่ผล: ผลสมมติ.*ยังไม่ตรวจ ให้ตรวจสอบก่อน.*ถามเภสัชกรก่อนส่งยา.*รับทราบพร้อมการรับเงิน/)
+  expect(under('เตือน')).toMatch(/ยังไม่ตรวจ: คู่ยาที่ข้อมูลยาห้ามใช้ร่วมกัน.*ตัวยา: Demo Ingredient 5 กับยาที่คนใช้ยากินอยู่.*ยังไม่ตรวจ ให้ตรวจสอบก่อน.*ถามเภสัชกรก่อนส่งยา.*รับทราบพร้อมการรับเงิน/)
   expect(['Demo Ingredient 7', 'ปลอดภัย', 'ไม่พบคำเตือน'].filter((word) => text()?.includes(word))).toEqual([])
 })
 test('SAF-03/S9 nothing of an interaction gets into what is kept or sent', () => {

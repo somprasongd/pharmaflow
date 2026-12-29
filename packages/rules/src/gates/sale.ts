@@ -111,6 +111,8 @@ export interface OverLimit { of: LimitedGroup; count: number; most: number; liqu
 export interface FoundInteraction {
   code: string; severity: string; effect: string; management: string; applies: string | null
   inBill: { id: number; name: string }; other: { id: number; name: string }; from: readonly ('bill' | 'medicine')[]
+  /** Which of the two the person takes. Missing: neither. A screen that others see never names them by itself. */
+  taken?: readonly { id: number; name: string }[]
 }
 
 type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: ReleasedBy | null
@@ -122,7 +124,7 @@ type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: R
   said?: readonly (string | null)[]
   limit?: OverLimit
   interaction?: FoundInteraction
-  /** What documents say of a drug in the bill, and no rule has yet. */
+  /** What documents say of a drug in the bill, and no rule has yet. First what they say of more than one of them. */
   notCovered?: readonly string[]
 }
 
