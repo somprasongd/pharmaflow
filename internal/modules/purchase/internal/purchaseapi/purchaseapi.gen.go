@@ -132,6 +132,27 @@ func (e LicenseStatus) Valid() bool {
 	}
 }
 
+// Defines values for LotPart.
+const (
+	Quarantined LotPart = "quarantined"
+	Sellable    LotPart = "sellable"
+	ToDestroy   LotPart = "to_destroy"
+)
+
+// Valid indicates whether the value is a known member of the LotPart enum.
+func (e LotPart) Valid() bool {
+	switch e {
+	case Quarantined:
+		return true
+	case Sellable:
+		return true
+	case ToDestroy:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TaxMode.
 const (
 	TaxAdded    TaxMode = "added"
@@ -215,8 +236,11 @@ type GoodsReceipt struct {
 
 	// UnitPrices Of a draft: every unit in use of its products. Not there: none
 	UnitPrices []GoodsReceiptUnitPrice `json:"unitPrices,omitempty"`
-	Version    int32                   `json:"version"`
-	Voided     *GoodsReceiptVoiding    `json:"voided,omitempty"`
+
+	// Unkept As in GoodsReceiptConfirmed
+	Unkept  []GoodsReceiptUnkept `json:"unkept,omitempty"`
+	Version int32                `json:"version"`
+	Voided  *GoodsReceiptVoiding `json:"voided,omitempty"`
 
 	// Warnings What to look at, as it is now. None of it stops anything once the person has seen it
 	Warnings GoodsReceiptWarnings `json:"warnings"`
@@ -308,6 +332,9 @@ type GoodsReceiptConfirmed struct {
 	// PriceOutcomes What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none
 	PriceOutcomes []GoodsReceiptPriceOutcome `json:"priceOutcomes,omitempty"`
 	ReceiptNo     string                     `json:"receiptNo"`
+
+	// Unkept Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing
+	Unkept []GoodsReceiptUnkept `json:"unkept,omitempty"`
 
 	// Warnings What to look at, as it is now. None of it stops anything once the person has seen it
 	Warnings GoodsReceiptWarnings `json:"warnings"`
@@ -570,6 +597,22 @@ type GoodsReceiptUnitPrice struct {
 	Unit        GoodsReceiptUnit `json:"unit"`
 }
 
+// GoodsReceiptUnkept defines model for GoodsReceiptUnkept.
+type GoodsReceiptUnkept struct {
+	// ExpiresOn Such as 2026-12-31
+	ExpiresOn *string `json:"expiresOn"`
+
+	// LotNo Of the lot in the receipt before. Null: not known, as with expiresOn
+	LotNo *string `json:"lotNo"`
+
+	// Part quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
+	Part      LotPart `json:"part"`
+	ProductId int64   `json:"productId"`
+
+	// Qty In the base unit
+	Qty int32 `json:"qty"`
+}
+
 // GoodsReceiptUnusual defines model for GoodsReceiptUnusual.
 type GoodsReceiptUnusual struct {
 	AcceptedAt *time.Time `json:"acceptedAt"`
@@ -659,6 +702,9 @@ type LicenseFilter string
 
 // LicenseStatus Of the licences in use, by the Thai day of today. valid: one of them holds. missing: there is none. expiry_unknown: none is known to hold, and one has no day. Only a warning: it stops nothing
 type LicenseStatus string
+
+// LotPart quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
+type LotPart string
 
 // Nothing Always {}. Without a body the page sends no Content-Type, and the server takes only JSON
 type Nothing = map[string]any

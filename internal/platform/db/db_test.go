@@ -230,6 +230,8 @@ var (
 		86: `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, amount, unanswered) select 1, min(id), 'u', gen_random_uuid(), gen_random_uuid(), 3, 'count', 1, array[gen_random_uuid()] from org.device where shop_id = 1;`,
 		87: `select set_config('pf.staff_id', '1', true), set_config('pf.action', 'made.up', true); insert into stock.lot_move (shop_id, lot_id, event_id, from_status, to_status, qty, reason) select shop_id, id, gen_random_uuid(), 'sellable', 'to_destroy', 1, 'made up' from stock.lot where shop_id = 1 order by id limit 1;
 			insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason, created_by) select shop_id, lot_id, 'to_destroy', 1, 'to_destroy', 'stock.lot_move:' || id, 'made up', 1 from stock.lot_move;`,
+		88: `select set_config('pf.staff_id', '1', true), set_config('pf.action', 'made.up', true);
+			insert into purchase.goods_receipt_unkept (shop_id, receipt_id, lot_id, status, qty) select 1, r.id, (select min(id) from stock.lot where shop_id = 1), 'quarantined', 1 from purchase.goods_receipt r where r.shop_id = 1 and r.status = 'draft' order by r.id limit 1;`,
 	}
 )
 

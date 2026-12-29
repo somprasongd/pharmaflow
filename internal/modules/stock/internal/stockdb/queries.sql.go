@@ -401,7 +401,7 @@ type HeldMovesRow struct {
 }
 
 // What went into the quarantine or what waits to be destroyed, or out of them, the newest first: up to most of each lot, before that
-// movement when there is one. One of stock.lot_move is there once, though it is two movements. An empty text: not in the shop.
+// movement when there is one. One of stock.lot_move is there once, though it is two movements. An empty text: no part that is known here, see LotMove.
 func (q *Queries) HeldMoves(ctx context.Context, arg HeldMovesParams) ([]HeldMovesRow, error) {
 	rows, err := q.db.Query(ctx, heldMoves,
 		arg.Lots,
@@ -1130,6 +1130,48 @@ func (q *Queries) MovedBefore(ctx context.Context, arg MovedBeforeParams) ([]Mov
 			&i.InHand,
 			&i.Look,
 			&i.UnitCost,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const namesOfLots = `-- name: NamesOfLots :many
+select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires from stock.lot l where l.shop_id = $1::bigint and l.id = any ($2::bigint[])
+`
+
+type NamesOfLotsParams struct {
+	Shop int64
+	Lots []int64
+}
+
+type NamesOfLotsRow struct {
+	ID        int64
+	ProductID int64
+	LotNo     *string
+	Expires   string
+}
+
+// What tells these lots apart, as it is now. An empty day: not known.
+func (q *Queries) NamesOfLots(ctx context.Context, arg NamesOfLotsParams) ([]NamesOfLotsRow, error) {
+	rows, err := q.db.Query(ctx, namesOfLots, arg.Shop, arg.Lots)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NamesOfLotsRow
+	for rows.Next() {
+		var i NamesOfLotsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.LotNo,
+			&i.Expires,
 		); err != nil {
 			return nil, err
 		}

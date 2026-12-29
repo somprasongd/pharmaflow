@@ -1,4 +1,4 @@
-import { Activity, BookOpen, ChartColumn, FileSearch, FileText, IdCard, Image, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, Archive, BookOpen, ChartColumn, FileSearch, FileText, IdCard, Image, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
 
 // The rights in docs/design/03-screens-permissions.md section 3 that decide which pages show, and what a page offers.
 const rights = ['sell', 'refund', 'manage-cash', 'view-expected-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'receive-goods', 'price-on-receipt', 'adjust-stock', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop', 'record-duty-pharmacists'] as const
@@ -16,7 +16,7 @@ export type MenuPage = {
 }
 export type MenuGroup = { title: string; pages: MenuPage[] }
 
-// The 19 pages of phase 1. The server uses /api and /assets, so no page may start with those.
+// The 20 pages of phase 1. The server uses /api and /assets, so no page may start with those.
 const groups: MenuGroup[] = [
   { title: 'วันนี้', pages: [
     { path: '/dashboard', title: 'Dashboard', icon: LayoutDashboard },
@@ -37,6 +37,7 @@ const groups: MenuGroup[] = [
     { path: '/stock/receipts', title: 'ใบรับและเจ้าหนี้', icon: FileText, rights: ['receive-goods', 'pay-suppliers'] },
     { path: '/stock/suppliers', title: 'ผู้ขาย', icon: Store, rights: ['receive-goods', 'pay-suppliers'] },
     { path: '/stock/lots', title: 'Lot และวันหมดอายุ', icon: Layers, rights: ['receive-goods', 'adjust-stock'] },
+    { path: '/stock/held', title: 'ของที่กัก', icon: Archive, rights: ['adjust-stock'] },
   ] },
   { title: 'ลูกค้า', pages: [
     { path: '/customers', title: 'ลูกค้าและสมาชิก', icon: Users, rights: ['view-customers'] },

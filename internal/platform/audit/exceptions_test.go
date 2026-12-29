@@ -274,6 +274,10 @@ var shown = map[string]string{
 	"purchase.goods_receipt_accepted.kind":       "one of seven words. It does not say which way something is unusual, or by how much",
 	"purchase.goods_receipt_told.receipt_id":     "a number",
 	"purchase.goods_receipt_told.product_id":     "a number",
+	"purchase.goods_receipt_unkept.receipt_id":   "a number",
+	"purchase.goods_receipt_unkept.lot_id":       "a number",
+	"purchase.goods_receipt_unkept.status":       "one of two parts of a lot",
+	"purchase.goods_receipt_unkept.qty":          "a number",
 
 	"purchase.goods_receipt_price.receipt_id":   "a number",
 	"purchase.goods_receipt_price.product_id":   "a number",
