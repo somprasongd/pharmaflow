@@ -588,6 +588,28 @@ test('OFF-01/S374 the set to sell with does not wait for labels that do not come
   }
   expect(labels).toHaveBeenCalledTimes(2)
 })
+test('OFF-01/S374 OFF-01/S386 a pharmacist chose a label and then the labels do not come: those of before are still there for both products, and it asks until they come', async () => {
+  const chose = (mark: string) => (id: number, key: string | null | undefined) => (id === 3 ? `${key}.${mark}` : key)
+  const goodsOf = (mark: string) => ({ products: file.set.products.map((p) => ({ ...p, labelKey: chose(mark)(p.id, p.labelKey) })) })
+  const labelsOf = (mark: string, more = {}) => labelsHere({ products: labelsHere().products!.map((p) => ({ ...p, labelKey: chose(mark)(p.id, p.labelKey), ...(p.id === 3 && { chosen: [{ code: 'LBL-90001', audience: 'any', symptom: null, version: 1 }] }) })), ...more })
+  drugs.mockImplementation(gives())
+  server.mockImplementation(async () => answer(sent(5, goodsOf('a'))))
+  labels.mockImplementation(async () => answer(labelsOf('a')))
+  const its = tab()
+  await seeLabels(its, 1, saved)
+  const both = async () => (await Promise.all([labelOf(its), labelOf(its, 2)])).map((here) => (here.is === 'known' ? [here.labels.map(({ code }) => code), here.chosen?.length ?? 0] : here.because))
+  expect(await both()).toEqual([[['LBL-90001'], 1], [['LBL-90001'], 0]])
+  labels.mockImplementation(down)
+  for (const n of [1, 2]) {
+    await nextRound(its, 5 + n, goodsOf('b'))
+    await seeLabels(its, 1 + n, { is: 'no_answer' })
+    expect(await both()).toEqual([[['LBL-90001'], 0], [['LBL-90001'], 0]])
+  }
+  labels.mockImplementation(async () => answer(labelsOf('b', { texts: null, productsVersion: 'p2' })))
+  await nextRound(its, 8, goodsOf('b'))
+  await seeLabels(its, 4, saved)
+  expect(await both()).toEqual([[['LBL-90001'], 1], [['LBL-90001'], 0]])
+})
 test.each<[string, () => Promise<Response>, object]>([['do not come', down, { is: 'no_answer' }], ['are being asked for already', async () => answer({ code: 'drugs_busy' }, 429), { is: 'busy' }]])('OFF-01/S374 the drugs %s: the labels are asked for all the same', async (_, says, told) => {
   server.mockImplementation(async () => answer(sent(5)))
   drugs.mockImplementation(says)

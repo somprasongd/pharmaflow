@@ -463,6 +463,41 @@ test('OFF-01/S383 the one that comes up by itself says that nobody knows the age
   }
 })
 
+test.each([['on the one that comes up by itself', true], ['on no label', false]])('OFF-01/S387 a pharmacist chooses another label while the labels are open: what was written %s stays, and the other drug has the new one as soon as it is here', async (_, isOnLabel) => {
+  const [first, second] = ['FIRST', 'SECOND'].map((code) => someLabel(code, { ...none, name: `ฉบับ ${code}`, lines: [line('dose', `ขนาดสมมติ ${code}`), line('warning', `คำเตือนสมมติ ${code}`)] })) as [DrugLabel, DrugLabel]
+  const isOf = (mark: string) => ({ ...set, serverTime: at + mark.charCodeAt(0), products: set.products.map((p) => ({ ...p, labelKey: p.labelKey && `${p.labelKey}.${mark}` })) }) as SaleSet
+  /** Of both drugs. */
+  const choice = async (mark: string, code?: string) => {
+    const opened = openStore()
+    const { belongTo, labels: store } = saleStore(opened)
+    await belongTo({ shopId: 1, deviceId: 1 })
+    const asked = await store.asking(isOf(mark), null)
+    if (!asked || 'is' in asked) throw new Error('nothing is due')
+    const products = [10, 20].map((id) => ofProduct(id, ['FIRST', 'SECOND'], [], { labelKey: `k${id}.${mark}`, chosen: code ? [{ code, audience: 'any', symptom: null, version: 1 }] : [] }))
+    expect(await store.take(labelSet({ deviceId: 1, texts: [first, second], productsVersion: mark, products }), asked)).toEqual({ is: 'saved' })
+    opened.db.close()
+  }
+  const its = (name: string, what: string) => { const within = find(`section[aria-label="${name}"]`); return document.getElementById([...within.querySelectorAll('label')].find((each) => each.textContent === what)!.htmlFor) as HTMLInputElement }
+  const both = () => [full!, simple!].map(({ tradeName }) => ['ข้อความจาก', 'ขนาด', 'คำเตือน'].map((what) => its(tradeName, what).value))
+  const [mine, untouchedOne] = [isOnLabel ? ['FIRST', 'ขนาดที่พิมพ์เอง', 'คำเตือนสมมติ FIRST'] : ['', 'ขนาดที่พิมพ์เอง', ''], (code: string) => [code, `ขนาดสมมติ ${code}`, `คำเตือนสมมติ ${code}`]]
+  const page = (mark: string) => <LabelDialog bill={bill} set={isOf(mark)} now={() => Date.now()} focusAfter={() => null} onClose={() => {}} />
+  const bill = billOf(ofFull!, ofSimple!)
+  await choice('a', isOnLabel ? 'FIRST' : undefined)
+  const show = await mount(page('a'))
+  await shows(() => expect(both()[1]).toEqual(isOnLabel ? untouchedOne('FIRST') : ['', '', '']))
+  await choose(its(full!.tradeName, 'ขนาด'), 'ขนาดที่พิมพ์เอง')
+  expect(both()[0]).toEqual(mine)
+  // The set to sell with is here, and its labels are not.
+  await show(page('b'))
+  await shows(() => expect(both()).toEqual([mine, ['', '', '']]))
+  expect(box().textContent).not.toContain('ไม่ตรงกับ')
+  await act(() => choice('b', 'SECOND'))
+  await shows(() => expect(both()).toEqual([mine, untouchedOne('SECOND')]))
+  // What was written over a label is not there for a child, and what was written on none is to be read again.
+  await write('อายุ (ปี)', '5')
+  expect([both(), box().textContent.includes('เปลี่ยนหลังเขียนข้อความนี้')]).toEqual([[['', isOnLabel ? '' : 'ขนาดที่พิมพ์เอง', ''], ['', '', '']], !isOnLabel])
+})
+
 test('LBL-01/S34 with somebody off duty since the sale the one who is left is not taken without asking', async () => {
   await keep([adult])
   for (const [left, signer] of [[at - 1, '3'], [at, ''], [at + 1, '']] as const) {

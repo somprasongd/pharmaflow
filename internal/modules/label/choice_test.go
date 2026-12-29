@@ -341,7 +341,7 @@ func TestLabelThatSomebodySaw(t *testing.T) {
 		t.Helper()
 		return refusal(s.choose(t.Context(), pharm, 1, labelapi.LabelChoice{DrugKey: page.DrugKey, Audience: "any", Code: &code, Release: release}))
 	}
-	if got := choose("L1", nil); got != "label_changed" {
+	if got := choose("L1", nil); got != "invalid release" {
 		t.Errorf("LBL-03/S35 it does not say which one: %s", got)
 	}
 	// Only its words are new, so for whoever chose it before it stays in use.

@@ -175,6 +175,18 @@ test('OFF-01/S377 what this device does not know is not that there is no label',
   vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(() => { throw new DOMException('', 'UnknownError') })
   expect(await store.labels.read(sold(), 1)).toEqual(unknown('unread'))
 })
+test('OFF-01/S386 with another choice of the shop in one of the sets the labels are still there, and nothing says which one was chosen', async () => {
+  const store = open()
+  await store.belongTo(here)
+  const chosen = [{ code: 'LBL-90002', audience: 'any' as const, symptom: null, version: 1 }]
+  await store.keep(labelSet({ products: [ofProduct(1, ['LBL-90001', 'LBL-90002'], ['LBL-90003'], { labelKey: 'k1.a', chosen }), ofProduct(2, ['LBL-90002'], [], { labelKey: 'k2.a', chosen })] }))
+  const second = { is: 'known', asOf, labels: [someLabel('LBL-90002')], toChoose: [], noneBecause: null }
+  for (const [name, first, told] of [['the same', 'k1.a', { ...known, chosen }], ['another one was chosen', 'k1.b', known], ['kept before anybody chose', 'k1', known], ['another product with the same choice', 'other.a', unknown('other_product')], ['not sold any more', null, unknown('other_product')]] as const) {
+    const set = sold({ 1: first, 2: 'k2.a' }, { serverTime: later * 1e10 })
+    expect([await store.labels.read(set, 1), await store.labels.read(set, 2)], name).toEqual([told, { ...second, chosen }])
+    expect((await store.labels.asking(set, null)) !== null, name).toBe(first !== 'k1.a' && first !== null)
+  }
+})
 
 const post = (staffId: number, startsOn = '2026-01-01') => ({ staffId, type: 'in_charge' as const, startsOn, endsOn: null, notifiedOn: null })
 test('OFF-01/S378 the shop and who is on duty, and what is missing', async () => {

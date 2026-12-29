@@ -416,16 +416,19 @@ func (q *Queries) ListItemUnits(ctx context.Context, ids []int64) ([]ListItemUni
 }
 
 const listLabelAims = `-- name: ListLabelAims :many
-select c.code, md5(jsonb_build_array(l.audience, l.min_age_months, l.max_age_months, l.strength_th, array(select t.formula from drugref.label_target t where t.revision_id = l.revision_id order by t.formula collate "C"))::text) as aim
-from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id and c.withdrawn_at is null where c.code = any ($1::text[])
+select c.code, v.version, l.audience, md5(jsonb_build_array(l.audience, l.min_age_months, l.max_age_months, l.strength_th, array(select t.formula from drugref.label_target t where t.revision_id = l.revision_id order by t.formula collate "C"))::text) as aim
+from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id and c.withdrawn_at is null
+  join drugref.content_revision r on r.id = l.revision_id join drugref.release v on v.id = r.release_id where c.code = any ($1::text[])
 `
 
 type ListLabelAimsRow struct {
-	Code string
-	Aim  string
+	Code     string
+	Version  int32
+	Audience string
+	Aim      string
 }
 
-// A text for each of these labels in use, which is another one when a release makes it a label for another drug, strength or age, and the same when only its words are new.
+// The release and for whom each of these labels in use is, and a text which is another one when a release makes it a label for another drug, strength or age, and the same when only its words are new.
 func (q *Queries) ListLabelAims(ctx context.Context, codes []string) ([]ListLabelAimsRow, error) {
 	rows, err := q.db.Query(ctx, listLabelAims, codes)
 	if err != nil {
@@ -435,7 +438,12 @@ func (q *Queries) ListLabelAims(ctx context.Context, codes []string) ([]ListLabe
 	var items []ListLabelAimsRow
 	for rows.Next() {
 		var i ListLabelAimsRow
-		if err := rows.Scan(&i.Code, &i.Aim); err != nil {
+		if err := rows.Scan(
+			&i.Code,
+			&i.Version,
+			&i.Audience,
+			&i.Aim,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
