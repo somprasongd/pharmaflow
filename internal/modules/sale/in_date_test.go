@@ -51,7 +51,7 @@ func TestGoodsThatSomebodySaidHadNotExpired(t *testing.T) {
 	if err := errors.Join(err, json.Unmarshal(text, &file)); err != nil {
 		t.Fatal(err)
 	}
-	equal(t, "BIL-01/S236 the example can be read", body(readInDate([]json.RawMessage{file.InDate})), `{"by":1,"lines":[1]}`)
+	equal(t, "BIL-01/S236 the example can be read", body(readInDate([]json.RawMessage{file.InDate}, 1)), `{"by":1,"lines":[1]}`)
 }
 
 // SECRET stands for what somebody answered.
@@ -102,6 +102,7 @@ func TestWhatABillSaysOfGoodsInDateThatCannotBeRead(t *testing.T) {
 	if got := s.rows(t, "select content::text from sale.sale union all select content::text from sale.sale_other union all select convert_from(body, 'UTF8') from sale.sale_sent where body is not null"); strings.Contains(got, "SECRET") || strings.Contains(got, "1112223334") || !strings.Contains(got, `"inDate"`) {
 		t.Errorf("BIL-01/S238 it is kept: %s", got)
 	}
+	equal(t, "BIL-01/S238 nor whom it named, who is no party to the bill", s.rows(t, "select string_agg(distinct concat(parties, ' ', has_all_parties, ' ', content->'inDate'), '; ') from sale.sale s where exists (select from sale.sale_check where sale_id = s.id and why = '"+InDateUnreadable+"')"), `{1} f {"by":null,"lines":null}`)
 	other := strings.Replace(body(bill(2, soaps(1, 1000))), "{", `{"inDate":{"by":4,"lines":[1]},`, 1)
 	if got := s.send(t, 1, event(2), "2", other); !strings.HasPrefix(got, `{"result":"other"`) {
 		t.Errorf("BIL-01/S239 somebody else said it: %s", got)

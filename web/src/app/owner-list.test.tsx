@@ -198,6 +198,33 @@ test('BIL-01/S241 who said that goods had not expired is told of which line, wit
   expect(document.querySelector('[aria-label="ยืนยันว่าของยังไม่หมดอายุต่อคน"]')).toBeNull()
 })
 
+const options = (label: string) => [...control(label).querySelectorAll('option')].map((each) => each.textContent)
+test('BIL-01/S243 one topic is shown, and who can be chosen is of that topic', async () => {
+  const people = [person(2), person(1, { topic: 'in_date', billCount: 4, amountSatang: null }), person(2, { topic: 'below_cost' })]
+  list = (params) => ({ items: [item(1)], people, ...(!params.has('page') && { next: '9.2' }), ...days })
+  rights = ['view-sales-report', 'view-cost']
+  await open()
+  expect([options('เรื่อง'), main().includes('ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก')]).toEqual([['ทุกเรื่อง', 'ลดหรือแก้ราคา', 'ยืนยันว่ายังไม่หมดอายุ', 'ขายต่ำกว่าทุน'], true])
+  await pick('เรื่อง', 'in_date')
+  expect([asked.at(-1), location.search, options('คนยืนยันของ'), rowsOf('ยอดรวมต่อคน').length]).toEqual([`${week}&topic=in_date`, '?topic=in_date', ['ทุกคน', 'สมมติ หนึ่ง'], 1])
+  await pick('คนยืนยันของ', '1')
+  await push('ดูเพิ่ม')
+  expect(asked.at(-1)).toBe(`${week}&staffId=1&topic=in_date&page=9.2&to=${days.to}`)
+  await pick('เรื่อง', 'below_cost')
+  expect([asked.at(-1), main().includes('คนยืนยันของ'), [...document.querySelectorAll('label')].map((each) => each.textContent).includes('คนลดหรือแก้ราคา')]).toEqual([`${week}&topic=below_cost`, false, false])
+})
+
+test('BIL-01/S244 nothing found of a giver is only of the discounts, when the sums have something else of the same person', async () => {
+  list = () => ({ items: [], people: [person(2), person(1, { topic: 'in_date', billCount: 4, amountSatang: null })], ...days })
+  await open('/sale/owner-list?staffId=1')
+  expect([control('เรื่อง').value, main().includes('ไม่มีรายการเรื่องลดหรือแก้ราคาของคนที่เลือกในช่วงวันที่ที่กำลังดู'), main().includes('ดูเรื่องอื่นได้'), rowsOf('ยืนยันว่าของยังไม่หมดอายุต่อคน')]).toEqual(['discount', true, true, [['สมมติ หนึ่ง', '4']]])
+})
+
+test('BIL-01/S243 who may not see costs finds no word of them, also with an address that asks for them', async () => {
+  await open('/sale/owner-list?topic=below_cost')
+  expect([asked, control('เรื่อง').value, control('เรื่อง').querySelectorAll('option').length, main().includes('ทุน')]).toEqual([[week], '', 3, false])
+})
+
 test('BIL-01/S242 a topic that this page does not know leaves the sums of the others right, and its bill opens', async () => {
   const other = { topic: 'made_up' as 'discount', amountSatang: null }
   list = () => ({ items: [item(3, { ...other, line: 1 }), item(1)], people: [person(2), person(1, other)], ...days })

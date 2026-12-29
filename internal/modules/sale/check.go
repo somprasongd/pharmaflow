@@ -142,9 +142,9 @@ func ofSetPrices(b Bill) (all []given) {
 	return all
 }
 
-// readInDate reads what a bill says of goods that had not expired, each time that it says it. Of what is not all right nothing is left, as in readChecked.
-func readInDate(said []json.RawMessage) (d InDate) {
-	if len(said) != 1 || !says(said[0], &d) || !d.isRight(mostParts) {
+// readInDate reads what a bill of so many lines says of goods that had not expired, each time that it says it. Of what is not all right nothing is left, as in readChecked.
+func readInDate(said []json.RawMessage, lines int) (d InDate) {
+	if len(said) != 1 || !says(said[0], &d) || !d.isRight(min(lines, mostParts)) {
 		return InDate{}
 	}
 	return d

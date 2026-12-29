@@ -144,7 +144,9 @@ func tidy(body []byte) []byte {
 		bill["checked"], _ = json.Marshal(readChecked(checked))
 	}
 	if len(inDate) > 0 {
-		bill["inDate"], _ = json.Marshal(readInDate(inDate))
+		var its struct{ Lines []json.RawMessage }
+		_ = json.Unmarshal(body, &its) // then it has none, and nothing can be said of them
+		bill["inDate"], _ = json.Marshal(readInDate(inDate, len(its.Lines)))
 	}
 	if len(said) > 0 && (string(said[0]) != "null" || len(said) > 1) {
 		bill["approvals"], _ = json.Marshal(tidyApprovals(said)) // of numbers and texts, which cannot fail

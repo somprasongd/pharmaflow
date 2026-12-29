@@ -17,14 +17,18 @@ export const isNotCompared = ({ topic, line, amountSatang }: OwnerListItem) => t
 /** Only when it is not of the day of the sale, or nobody knows that day. */
 export const cameWords = ({ soldAt, receivedAt }: OwnerListItem) => (soldAt !== null && formatDate(soldAt) === formatDate(receivedAt) ? undefined : `มาถึงเซิร์ฟเวอร์ ${formatDateTime(receivedAt)}`)
 
+/** What can be chosen, by the names that the server has for it. */
+export const topics: Partial<Record<string, string>> = { discount: 'ลดหรือแก้ราคา', in_date: 'ยืนยันว่ายังไม่หมดอายุ', below_cost: 'ขายต่ำกว่าทุน' }
+
 /** With the names of GET /api/owner-list, and the bill that is open. */
-export type Filters = { from: string; to: string; staffId: string; sellerId: string; bill: string }
+export type Filters = { from: string; to: string; staffId: string; sellerId: string; topic: string; bill: string }
 const isId = (value: string) => /^[1-9]\d{0,14}$/.test(value)
-/** Anybody can type something else there. */
-export function filtersIn(search: string): Filters {
+/** Anybody can type something else there. Who may not see costs gets no word of that topic. */
+export function filtersIn(search: string, seesCosts: boolean): Filters {
   const typed = new URLSearchParams(search)
   const its = (name: keyof Filters, isRight: (value: string) => boolean) => { const value = typed.get(name) ?? ''; return isRight(value) ? value : '' }
-  return { from: its('from', isReady), to: its('to', isReady), staffId: its('staffId', isId), sellerId: its('sellerId', isId), bill: its('bill', isId) }
+  const topic = its('topic', (value) => Object.hasOwn(topics, value) && (seesCosts || value !== 'below_cost'))
+  return { from: its('from', isReady), to: its('to', isReady), staffId: topic === 'below_cost' ? '' : its('staffId', isId), sellerId: its('sellerId', isId), topic, bill: its('bill', isId) }
 }
 export const searchOf = (filters: Filters) => { const its = `${new URLSearchParams(Object.entries(filters).filter(([, value]) => value))}`; return its && `?${its}` }
 
