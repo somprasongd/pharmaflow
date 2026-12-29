@@ -51,7 +51,7 @@ test('LBL-01/S7 LBL-01/S8 what does not say for whom it is and how often to take
   for (const age of [null, of(30)]) expect(choose(age, [], [plain])).toEqual(['PLAIN', undefined])
 })
 
-test('OFF-01/S382 what the pharmacist chose comes first and is used, for them and never for a child what is for adults', () => {
+test('LBL-01/S42 OFF-01/S382 what the pharmacist chose comes first and is used, for them and never for a child what is for adults', () => {
   type Slot = [string, DrugLabel['audience'], string?]
   const pick = (age: Age | null, labels: DrugLabel[], unsure: DrugLabel[], ...slots: Slot[]) => {
     const { auto, ...its } = choicesOf({ ...here(labels, unsure), chosen: slots.map(([code, audience, symptom = null]) => ({ code, audience, symptom })) } as LabelsHere, age)

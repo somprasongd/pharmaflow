@@ -198,7 +198,12 @@ type LabelChoice struct {
 	Code *string `json:"code"`
 
 	// DrugKey As it was in ProductLabels when the person looked
-	DrugKey string  `json:"drugKey"`
+	DrugKey string `json:"drugKey"`
+
+	// Release As it was in the label when the person looked. Null: to stop
+	Release *int32 `json:"release"`
+
+	// Symptom Null: for the usual one. Not empty, and not only marks
 	Symptom *string `json:"symptom"`
 
 	// Version As it was in chosen or toChooseAgain for this audience and symptom when the person looked. 0: nothing was chosen
@@ -253,7 +258,7 @@ type LabelsOfProduct struct {
 	Chosen []ChosenLabel `json:"chosen"`
 	Id     int64         `json:"id"`
 
-	// LabelKey Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength
+	// LabelKey Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and when somebody chooses a label for the product or stops using it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength
 	LabelKey    string   `json:"labelKey"`
 	Labels      []string `json:"labels"`
 	NoneBecause *NoLabel `json:"noneBecause"`

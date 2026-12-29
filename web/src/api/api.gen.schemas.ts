@@ -4630,8 +4630,14 @@ export interface LabelChoice {
      * @nullable
      */
   code: string | null;
+  /**
+     * As it was in the label when the person looked. Null: to stop
+     * @nullable
+     */
+  release: number | null;
   audience: LabelAudience;
   /**
+     * Null: for the usual one. Not empty, and not only marks
      * @maxLength 60
      * @nullable
      */
@@ -4642,7 +4648,7 @@ export interface LabelChoice {
 
 export interface LabelsOfProduct {
   id: number;
-  /** Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength */
+  /** Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and when somebody chooses a label for the product or stops using it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength */
   labelKey: string;
   labels: string[];
   toChoose: string[];

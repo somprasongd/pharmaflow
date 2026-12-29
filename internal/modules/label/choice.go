@@ -26,8 +26,9 @@ const labelChosen, labelNotInUse = "label.chosen", "label.choice_ended"
 var Sentences = map[string]string{labelChosen: "เลือกฉลากประจำสินค้า", labelNotInUse: "เลิกใช้ฉลากที่เลือกไว้ให้สินค้า"}
 
 var (
-	errDrugChanged = problem.New(problem.Conflict, "drug_changed", "ข้อมูลของสินค้าที่ใช้เลือกฉลากเปลี่ยนไปแล้ว โหลดใหม่แล้วเลือกฉลากอีกครั้ง")
-	errChanged     = problem.New(problem.Conflict, "changed", "มีคนเลือกหรือเลิกใช้ฉลากช่องนี้ไปก่อน โหลดใหม่แล้วเลือกอีกครั้ง")
+	errDrugChanged  = problem.New(problem.Conflict, "drug_changed", "ข้อมูลของสินค้าที่ใช้เลือกฉลากเปลี่ยนไปแล้ว โหลดใหม่แล้วเลือกฉลากอีกครั้ง")
+	errChanged      = problem.New(problem.Conflict, "changed", "มีคนเลือกหรือเลิกใช้ฉลากช่องนี้ไปก่อน โหลดใหม่แล้วเลือกอีกครั้ง")
+	errLabelChanged = problem.New(problem.Conflict, "label_changed", "ฉลากนี้มีฉบับใหม่กว่าที่เห็น เปิดดูฉลากใหม่แล้วเลือกอีกครั้ง")
 )
 
 // DrugChanged is for the module of the products: what was chosen for this one is not used until somebody chooses again, in every legal entity
@@ -111,8 +112,10 @@ func (s *Service) choose(ctx context.Context, who db.Actor, id int64, typed labe
 			return err
 		}
 		symptom, ok := org.Detail(typed.Symptom, 60)
-		if !ok || !typed.Audience.Valid() {
-			return problem.Wrong(problem.Field{Name: "symptom", Message: "ใส่อาการไม่เกิน 60 ตัวอักษร หรือเว้นว่าง และเลือกว่าสำหรับใคร"})
+		if !typed.Audience.Valid() {
+			return problem.Wrong(problem.Field{Name: "audience", Message: "เลือกว่าฉลากนี้สำหรับใคร"})
+		} else if !ok || symptom == nil && typed.Symptom != nil {
+			return problem.Wrong(problem.Field{Name: "symptom", Message: "ใส่ชื่ออาการไม่เกิน 60 ตัวอักษร ถ้าเป็นฉลากประจำที่ไม่แยกอาการ ให้เลือกแบบไม่แยกอาการ"})
 		}
 		its, err := s.goods.WhatToLabel(ctx, tx, id)
 		if err != nil {
@@ -148,6 +151,8 @@ func (s *Service) choose(ctx context.Context, who db.Actor, id int64, typed labe
 		found, err := s.drugs.Labels(ctx, tx, false, *typed.Code)
 		if err != nil {
 			return err
+		} else if typed.Release == nil || *typed.Release != found[0].Release {
+			return errLabelChanged
 		} else if of := labelapi.LabelAudience(found[0].Audience); of != typed.Audience && of != labelapi.Any && typed.Audience != labelapi.Any {
 			return problem.Wrong(problem.Field{Name: "audience", Message: "ฉลากของผู้ใหญ่ใช้กับเด็กไม่ได้ และฉลากของเด็กใช้กับผู้ใหญ่ไม่ได้"})
 		}

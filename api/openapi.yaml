@@ -2423,7 +2423,7 @@ paths:
       operationId: chooseProductLabel
       x-permission: classify-drugs
       summary: Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
-      description: "It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. 409 changed: somebody else chose or stopped since version. Only what is in its labels or toChoose may be chosen"
+      description: "It takes the place of the one for the same audience and symptom. 409 drug_changed: the product is another one than when drugKey was read. 409 changed: somebody else chose or stopped since version. 409 label_changed: the label has another text than the one that the person saw. Only what is in its labels or toChoose may be chosen"
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -5441,12 +5441,13 @@ components:
         version: { type: integer, format: int32 }
     LabelChoice:
       type: object
-      required: [drugKey, code, audience, symptom, version]
+      required: [drugKey, code, release, audience, symptom, version]
       properties:
         drugKey: { type: string, description: As it was in ProductLabels when the person looked }
         code: { type: [string, "null"], description: "Null: stop using what was chosen for this audience and symptom" }
+        release: { type: [integer, "null"], format: int32, description: "As it was in the label when the person looked. Null: to stop" }
         audience: { $ref: "#/components/schemas/LabelAudience" }
-        symptom: { type: [string, "null"], maxLength: 60 }
+        symptom: { type: [string, "null"], maxLength: 60, description: "Null: for the usual one. Not empty, and not only marks" }
         version: { type: integer, format: int32, description: "As it was in chosen or toChooseAgain for this audience and symptom when the person looked. 0: nothing was chosen" }
     LabelSet:
       type: object
@@ -5463,7 +5464,7 @@ components:
       required: [id, labelKey, labels, toChoose, noneBecause, chosen]
       properties:
         id: { type: integer, format: int64 }
-        labelKey: { type: string, description: "Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength" }
+        labelKey: { type: string, description: "Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and when somebody chooses a label for the product or stops using it. With another one in the set to sell with, the two are of different versions of the product, and the label may be for another strength" }
         labels: { type: array, items: { type: string } }
         toChoose: { type: array, items: { type: string } }
         noneBecause: { oneOf: [{ $ref: "#/components/schemas/NoLabel" }, { type: "null" }] }

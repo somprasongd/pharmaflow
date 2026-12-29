@@ -78,7 +78,7 @@ func (s *Service) pick(t *testing.T, who db.Actor, id int64, audience, symptom, 
 		one.Symptom = &symptom
 	}
 	if code != "" {
-		one.Code = &code
+		one.Code, one.Release = &code, releaseOf(all, code)
 	}
 	for _, c := range append(all.Chosen, all.ToChooseAgain...) {
 		if c.Audience == one.Audience && (c.Symptom == nil) == (one.Symptom == nil) {
@@ -86,6 +86,16 @@ func (s *Service) pick(t *testing.T, who db.Actor, id int64, audience, symptom, 
 		}
 	}
 	return refusal(s.choose(t.Context(), who, id, one))
+}
+
+// releaseOf is of a label on the page of a product. Nil: it is not there.
+func releaseOf(page labelapi.ProductLabels, code string) *int32 {
+	for _, l := range append(page.Labels, page.ToChoose...) {
+		if l.Code == code {
+			return &l.Release
+		}
+	}
+	return nil
 }
 
 func refusal(err error) string {
@@ -130,7 +140,10 @@ func TestChooseALabel(t *testing.T) {
 		{"LBL-03/S17 for adults, to children", pharm, 1, "child", "", "L1", "invalid audience", "adult:L1 child:L2 adult:L4:อาการสมมติ | "},
 		{"LBL-03/S17 for children, to adults", pharm, 1, "adult", "", "L2", "invalid audience", "adult:L1 child:L2 adult:L4:อาการสมมติ | "},
 		{"LBL-03/S17 too long", pharm, 1, "any", strings.Repeat("ก", 61), "L4", "invalid symptom", "adult:L1 child:L2 adult:L4:อาการสมมติ | "},
-		{"LBL-03/S17 no audience", pharm, 1, "all", "", "L4", "invalid symptom", "adult:L1 child:L2 adult:L4:อาการสมมติ | "},
+		{"LBL-03/S34 a symptom of only marks", pharm, 1, "any", "-", "L4", "invalid symptom", "adult:L1 child:L2 adult:L4:อาการสมมติ | "},
+		{"LBL-03/S34 of only spaces", pharm, 1, "any", " ", "L4", "invalid symptom", "adult:L1 child:L2 adult:L4:อาการสมมติ | "},
+		{"LBL-03/S34 and to stop", pharm, 1, "adult", "–", "", "invalid symptom", "adult:L1 child:L2 adult:L4:อาการสมมติ | "},
+		{"LBL-03/S34 no audience", pharm, 1, "all", "", "L4", "invalid audience", "adult:L1 child:L2 adult:L4:อาการสมมติ | "},
 		{"LBL-03/S17 the owner is no pharmacist", owner, 1, "any", "", "L4", "forbidden", "adult:L1 child:L2 adult:L4:อาการสมมติ | "},
 		{"LBL-03/S16 no longer for the symptom", pharm, 1, "adult", "อาการสมมติ", "", "<nil>", "adult:L1 child:L2 | "},
 		{"LBL-03/S18 of the other product", third, 2, "any", "", "L3", "<nil>", "adult:L1 child:L2 | "},
@@ -298,7 +311,7 @@ func TestTwoPeopleChoose(t *testing.T) {
 	} {
 		one := labelapi.LabelChoice{DrugKey: page.DrugKey, Audience: "any", Version: c.version}
 		if c.code != "" {
-			one.Code = &c.code
+			one.Code, one.Release = &c.code, releaseOf(page, c.code)
 		}
 		got := refusal(s.choose(t.Context(), third, 1, one))
 		all, err := s.ofProduct(t.Context(), pharm, 1)
@@ -315,5 +328,34 @@ func TestTwoPeopleChoose(t *testing.T) {
 	}
 	if got := dbtest.Rows(t, d.Owner, "select count(*)::text from platform.audit_log where entity = 'label.product_label'"); got != "4" {
 		t.Errorf("LBL-03/S24 %s entries", got)
+	}
+}
+
+func TestLabelThatSomebodySaw(t *testing.T) {
+	s, d := branched(t)
+	page, err := s.ofProduct(t.Context(), pharm, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	choose := func(code string, release *int32) string {
+		t.Helper()
+		return refusal(s.choose(t.Context(), pharm, 1, labelapi.LabelChoice{DrugKey: page.DrugKey, Audience: "any", Code: &code, Release: release}))
+	}
+	if got := choose("L1", nil); got != "label_changed" {
+		t.Errorf("LBL-03/S35 it does not say which one: %s", got)
+	}
+	// Only its words are new, so for whoever chose it before it stays in use.
+	exec(t, d, addLabel, "L1", "tablet|oral|MADE-UP-1:5mg")
+	exec(t, d, `with v as (insert into drugref.release (version) values (900) returning id), r as (update drugref.content_revision set release_id = (select id from v) where id = (select max(revision_id) from drugref.label) returning id)
+		update drugref.label set warnings_th = 'คำเตือนสมมติใหม่' where revision_id = (select id from r)`)
+	exec(t, d, inUse)
+	if got := choose("L1", releaseOf(page, "L1")) + " " + s.chosen(t, pharm, 1); got != "label_changed  | " {
+		t.Errorf("LBL-03/S35 the page is from before: %s", got)
+	}
+	if got := s.pick(t, pharm, 2, "any", "", "L3") + " " + choose("L2", releaseOf(page, "L2")) + " " + s.chosen(t, pharm, 1); got != "<nil> <nil> any:L2 | " {
+		t.Errorf("LBL-03/S35 of the other labels nothing is new: %s", got)
+	}
+	if got := s.pick(t, pharm, 1, "any", "", "L1") + " " + s.chosen(t, third, 1); got != "<nil> any:L1 | " {
+		t.Errorf("LBL-03/S35 looked again: %s", got)
 	}
 }
