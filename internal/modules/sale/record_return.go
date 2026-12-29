@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -129,7 +130,7 @@ func paysBack(all []saleapi.BillReturnedPayment, satang int64) (rows []saledb.Ad
 		switch {
 		case !p.Method.Valid():
 			wrong = "method"
-		case p.Channel != nil && channel == nil:
+		case p.Channel != nil && (channel == nil || strings.TrimSpace(*channel) == ""):
 			wrong = "channel"
 		case p.AmountSatang < 1 || p.AmountSatang > satang:
 			wrong = "amountSatang"
@@ -174,7 +175,7 @@ func (b returnable) lockSellable(ctx context.Context, tx *db.Tx, parts []part) e
 }
 
 func (h handlers) ReturnGoods(ctx context.Context, r saleapi.ReturnGoodsRequestObject) (saleapi.ReturnGoodsResponseObject, error) {
-	out, err := h.s.returnGoods(ctx, viewerOf(ctx), r.Id, r.Params.IdempotencyKey, *r.Body)
+	out, err := h.s.returnGoods(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.IdempotencyKey, *r.Body)
 	if e, is := errors.AsType[*notReturned](err); is {
 		return saleapi.ReturnGoods409JSONResponse(e.BillReturnConflict), nil
 	}
@@ -182,14 +183,22 @@ func (h handlers) ReturnGoods(ctx context.Context, r saleapi.ReturnGoodsRequestO
 }
 
 // returnGoods records what came back of a bill, all or nothing. Locks: the caller, the returns of the bill, and then the stock.
-func (s *Service) returnGoods(ctx context.Context, who viewer, bill int64, event [16]byte, in saleapi.BillReturnRequest) (out saleapi.BillReturned, err error) {
+func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, event [16]byte, in saleapi.BillReturnRequest) (out saleapi.BillReturned, err error) {
 	asked, _ := json.Marshal([]any{bill, in}) // of numbers and texts, which cannot fail
 	hash, id := sha256.Sum256(asked), pgtype.UUID{Bytes: event, Valid: true}
-	err = s.db.Write(ctx, who.Actor, func(ctx context.Context, tx *db.Tx) error {
+	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := org.LockRights(ctx, tx, org.Refund); err != nil {
 			return err
 		}
-		if _, _, err := who.find(ctx, tx, bill); err != nil {
+		everyone, err := org.Everyone(ctx, tx) // now that nobody can change what the caller may see
+		if err != nil {
+			return err
+		}
+		me := everyone[who.Staff]
+		if !me.SeesBills() {
+			return org.ErrForbidden
+		}
+		if _, _, err := viewing(me).find(ctx, tx, bill); err != nil {
 			return err
 		}
 		q := saledb.New(tx)

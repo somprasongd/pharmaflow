@@ -120,6 +120,9 @@ type Caller struct {
 // the screen is not enough. A right with a Limit needs more than this.
 func (c Caller) May(r Right) bool { return c.rights[r] != "" }
 
+// SeesBills reports whether they may open bills at all: who sells, or may see the sales report, which these bills add up to.
+func (c Caller) SeesBills() bool { return c.May(Sell) || c.May(ViewSales) }
+
 var (
 	errSignedOut = problem.New(problem.SignedOut, "signed_out", "ยังไม่ได้เข้าใช้")
 	errNoShop    = problem.New(problem.NotFound, "not_found", "ไม่พบรายการที่เรียก")

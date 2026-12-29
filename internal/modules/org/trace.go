@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/org/internal/orgdb"
@@ -86,6 +87,14 @@ var showable = func() audit.List {
 	return l
 }()
 
+// withoutBills is showable for who cannot open every bill of the shop: nothing of a bill, not even that something is left out.
+var withoutBills = func() audit.List {
+	l := audit.List{Tables: maps.Clone(showable.Tables)}
+	maps.DeleteFunc(l.Tables, func(table string, _ []string) bool { return traced[table].kind == orgapi.TraceKindBill })
+	l.Actions = slices.DeleteFunc(slices.Clone(showable.Actions), func(action string) bool { return strings.HasPrefix(action, "bill.") })
+	return l
+}()
+
 // trace reads one page of what was changed in this shop. It asks for the right again in the transaction that reads:
 // what the request was let in with may be gone by now.
 func (s *Service) trace(ctx context.Context, who db.Actor, p orgapi.ListTraceParams) (out orgapi.TracePage, err error) {
@@ -104,10 +113,15 @@ func (s *Service) trace(ctx context.Context, who db.Actor, p orgapi.ListTracePar
 		}
 	}
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		if _, err := readAuthority(ctx, orgdb.New(r), who.Staff); err != nil {
+		me, err := readAuthority(ctx, orgdb.New(r), who.Staff)
+		if err != nil {
 			return err
 		}
-		saves, next, err := audit.OfShop(ctx, r, showable, q)
+		show := showable
+		if !me.allBills || me.held[Sell] == "" && me.held[ViewSales] == "" { // the last two: as SeesBills
+			show = withoutBills
+		}
+		saves, next, err := audit.OfShop(ctx, r, show, q)
 		if errors.Is(err, audit.ErrPage) {
 			return problem.Wrong(problem.Field{Name: "page", Message: "เปิดหน้านี้ไม่ได้ เริ่มดูใหม่ตั้งแต่หน้าแรก"})
 		} else if err != nil {

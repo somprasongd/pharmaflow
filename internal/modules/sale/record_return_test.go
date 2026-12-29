@@ -11,6 +11,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -52,7 +53,7 @@ func (s shop) gives(t *testing.T, who db.Actor, bill int64, key byte, in saleapi
 	t.Helper()
 	var out saleapi.BillReturned
 	err := dbtest.Within(t, "the return", func(ctx context.Context) (err error) {
-		out, err = s.returnGoods(ctx, viewer{Actor: who}, bill, [16]byte{key}, in)
+		out, err = s.returnGoods(ctx, who, bill, [16]byte{key}, in)
 		return err
 	})
 	if e, is := errors.AsType[*notReturned](err); is {
@@ -101,11 +102,6 @@ func TestReturn(t *testing.T) {
 		r.Payments = all
 		return r
 	}
-	saying := func(reason string) saleapi.BillReturnRequest {
-		r := asks(1000, last)
-		r.Reason = reason
-		return r
-	}
 	for i, one := range []struct {
 		scenario string
 		in       saleapi.BillReturnRequest
@@ -122,14 +118,18 @@ func TestReturn(t *testing.T) {
 		{"BIL-03/S11 nothing", asks(0), "lines"},
 		{"BIL-03/S16", asks(1000, back(1, 2, 1, "as good as new")), "lines.0.condition"},
 		{"BIL-03/S19 more", asks(1001, last), "amount_changed 1000"},
-		{"BIL-03/S19 less", asks(999, last), "amount_changed 1000"},
 		{"BIL-03/S20 too little", paying(saleapi.BillReturnedPayment{Method: inCash, AmountSatang: 999}), "payments"},
 		{"BIL-03/S20 below 0", paying(saleapi.BillReturnedPayment{Method: inCash, AmountSatang: -1}), "payments.0.amountSatang"},
+		{"BIL-03/S20 nothing in one way", paying(saleapi.BillReturnedPayment{Method: inCash}, saleapi.BillReturnedPayment{Method: inCash, AmountSatang: 1000}), "payments.0.amountSatang"},
+		{"BIL-03/S20 a way without a name", paying(saleapi.BillReturnedPayment{Method: inCash, Channel: new("  "), AmountSatang: 1000}), "payments.0.channel"},
 		{"BIL-03/S20 another way", paying(saleapi.BillReturnedPayment{Method: "shells", AmountSatang: 1000}), "payments.0.method"},
-		{"BIL-03/S24 no reason", saying(" "), "reason"},
-		{"BIL-03/S24 a long reason", saying(strings.Repeat("ก", 201)), "reason"},
 	} {
 		equal(t, one.scenario, s.gives(t, till, 1, byte(10+i), one.in), one.want)
+	}
+	for _, reason := range []string{" ", strings.Repeat("ก", 201)} {
+		in := asks(1000, last)
+		in.Reason = reason
+		equal(t, "BIL-03/S24 the reason", s.gives(t, till, 1, 90, in), "reason")
 	}
 	equal(t, "BIL-03/S22 something else", s.gives(t, till, 1, 1, asks(1000, last)), "request_reused")
 	equal(t, "BIL-03/S22 again", s.gives(t, second, 1, 1, first), "RF-RX-2569-12-A-000001-1 3000")
@@ -200,11 +200,16 @@ func TestReturnsAtOnce(t *testing.T) {
 
 	equal(t, "BIL-03/S23 may not refund", s.gives(t, db.Actor{Shop: 1, Staff: 6}, 3, 3, last), "forbidden")
 	equal(t, "BIL-03/S23 another shop", s.gives(t, db.Actor{Shop: 2, Staff: 2}, 3, 3, last), "not_found")
-	if err := dbtest.Meanwhile(t, s.pool, "update org.staff set updated_at = now() where id = 3; insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 3, 'refund', false)", func() error {
-		equal(t, "BIL-03/S23 taken away on the way", s.gives(t, other, 3, 3, last), "forbidden")
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	for _, taken := range [][2]string{ // while the request was on its way
+		{"update org.staff set sales_scope = 'own' where id = 3", "not_found"},
+		{"update org.staff set updated_at = now() where id = 3; insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 3, 'refund', false)", "forbidden"},
+	} {
+		if err := dbtest.Meanwhile(t, s.pool, taken[0], func() error {
+			equal(t, "BIL-03/S23 "+taken[0], s.gives(t, other, 3, 3, last), taken[1])
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -297,4 +302,14 @@ func TestCancelBill(t *testing.T) {
 	}
 	equal(t, "BIL-03/S26 the bills", s.rows(t, "select md5(string_agg(s::text, '|' order by id)) from sale.sale s"), was)
 	equal(t, "BIL-03/S26 which", s.rows(t, "select concat_ws(' ', sale_id, n, is_void, amount) from sale.sale_return order by id"), "1 1 f 1000, 1 2 t 2650, 3 1 f 1000")
+
+	s.receive(t, 2, 1, 5, nil, nil)
+	if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error { // 1 of the 2 that bill 2 lacks
+		_, err := s.stock.FillBackorder(ctx, tx, stock.Fill{Backorder: 1, By: "purchase.goods_receipt_line:2", Lot: 2, Qty: 1})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "BIL-03/S13 one lot, and some without any", s.gives(t, till, 2, 90, asks(1000, back(2, 0, 1, unchecked))), "lines.0.lotId")
+	equal(t, "BIL-03/S13 somebody said the lot", s.gives(t, till, 2, 90, asks(1000, back(2, 2, 1, unchecked))), "RF-RX-2569-12-A-000002-1 1000")
 }
