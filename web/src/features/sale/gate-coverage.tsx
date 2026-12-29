@@ -18,7 +18,7 @@ export function coverageWords(its: Coverage) {
   const missing = (why: string) => new Set(its.subjects.flatMap(({ gaps }) => gaps.flatMap((g) => (g.why === why ? [g.topic] : [])))).size
   const [toAsk, unknown] = [missing('not_asked'), missing('unknown')]
   const isNothing = its.subjects.filter(({ checked }) => checked === 'none').length
-  return [countOf(its), ...(its.isWarned ? ['พบคำเตือน'] : []), ...(isNothing ? [`ยังไม่ได้ตรวจ ${isNothing} เรื่อง`] : []), ...(toAsk ? [`ควรถาม ${toAsk} ข้อ`] : []), ...(unknown ? [`ไม่ทราบคำตอบ ${unknown} ข้อ`] : []), ...(its.isNoneFound ? ['ไม่พบคำเตือนจากข้อมูลที่มี'] : [])].join(' · ')
+  return [countOf(its), ...(its.isWarned ? ['พบคำเตือน'] : []), ...(isNothing ? [`ยังไม่ได้ตรวจ ${isNothing} เรื่อง`] : []), ...(toAsk ? [`ควรถาม ${toAsk} ข้อ`] : []), ...(unknown ? [`ไม่ทราบคำตอบ ${unknown} ข้อ`] : []), ...(its.undecided ? [`เทียบไม่ได้ ${its.undecided} ข้อ`] : []), ...(its.isNoneFound ? ['ไม่พบคำเตือนจากข้อมูลที่มี'] : [])].join(' · ')
 }
 /** For who confirms the bill with a PIN. */
 export const lacksWords = (its: Coverage) => [countOf(its), ...its.subjects.flatMap(({ subject, checked }) => (checked === 'all' ? [] : [`${subjectNames[subject]}: ${ofSubject[checked]}`]))]

@@ -53,9 +53,11 @@ const kidney = { conditions: { is: 'yes', these: [{ code: 'kidney' }] } } as con
 test('SAF-04/S7 SAF-04/S8 the line counts each group and says a warning before what is missing, and that there is none only when nothing of that is', () => {
   const its = shop()
   expect(wordsFor(its, {}, 5)).toBe(`ตรวจได้ครบ 1 จาก 1 ยา · ${nothing}`)
-  expect(wordsFor(its, {}, 5, 6)).toBe(`ตรวจได้ครบ 1 · ตรวจได้บางเรื่อง 1 จาก 2 ยา · ${nothing}`)
-  expect(wordsFor(its, {}, 5, 6, 7, 8, 1)).toBe(`ตรวจได้บางเรื่อง 2 · ตรวจไม่ได้ 1 จาก 3 ยา · ${nothing}`)
+  expect(wordsFor(its, {}, 5, 6)).toBe(`ตรวจได้ครบ 1 · ตรวจได้บางเรื่อง 1 จาก 2 ยา · เทียบไม่ได้ 2 ข้อ`)
+  expect(wordsFor(its, {}, 5, 6, 7, 8, 1)).toBe(`ตรวจได้บางเรื่อง 2 · ตรวจไม่ได้ 1 จาก 3 ยา · เทียบไม่ได้ 2 ข้อ`)
   expect(wordsFor(its, nothingAsked, 6)).toBe(`ตรวจได้บางเรื่อง 1 จาก 1 ยา · ยังไม่ได้ตรวจ 4 เรื่อง · ควรถาม 7 ข้อ`)
+  // Whoever said it in words is told no less than somebody whom nobody asked, and the line does not say what it is about.
+  expect(wordsFor(its, { conditions: { is: 'yes', these: [{ text: 'โรคในคำพูด' }] } }, 5)).toBe('ตรวจได้บางเรื่อง 1 จาก 1 ยา · เทียบไม่ได้ 1 ข้อ')
   expect(wordsFor(its, { medicines: { is: 'unknown' }, g6pd: { is: 'not_asked' } }, 5)).toBe(`ตรวจได้ครบ 1 จาก 1 ยา · ยังไม่ได้ตรวจ 2 เรื่อง · ควรถาม 1 ข้อ · ไม่ทราบคำตอบ 1 ข้อ`)
   // The data have a warning about it, and somebody has to ask first.
   expect(wordsFor(its, { conditions: { is: 'not_asked' } }, 5)).toBe('ตรวจได้ครบ 1 จาก 1 ยา · ควรถาม 1 ข้อ')

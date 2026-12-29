@@ -37,7 +37,9 @@ export interface Coverage {
   ask: readonly Topic[]
   /** Of gates 6 to 8. An approval does not take it away. */
   isWarned: boolean
-  /** Something was compared for every subject, no answer is waited for that a warning is about, and nothing was found. */
+  /** How many things about the drugs nobody here can judge for this person: answers that nothing matches, and what the data or a document warn about. */
+  undecided: number
+  /** Something was compared for every subject, nothing was found, and nothing is undecided, whatever the reason. */
   isNoneFound: boolean
 }
 
@@ -45,6 +47,9 @@ const asked: Record<Subject, readonly Topic[]> = { allergies: ['allergies'], dup
 /** Of one product with another, or with what somebody takes. */
 const ofPairs: readonly Subject[] = ['duplicates', 'interactions']
 const ofContents = ['no_drug_data', 'not_in_drug_data', 'ingredients_unknown', 'ingredients_partial']
+/** The data have nothing about it, so no warning of theirs can be missed. Every other reason may hide one, also a reason that is new: put it here only when it cannot. */
+const hidesNothing = [...ofContents, 'cross_allergy_unknown', 'allergy_no_warnings', 'allergy_no_sources', 'interaction_no_data', 'interaction_no_sources', 'patient_no_data', 'patient_no_warnings', 'patient_no_sources']
+const mayHide = (f: Finding) => isLacking(f) && !f.ask && !hidesNothing.includes(f.because)
 const subjectOf = ({ because }: Finding): Subject => (because.startsWith('interaction_') ? 'interactions' : because.startsWith('patient_') ? 'patient' : because === 'same_group' ? 'duplicates' : 'allergies')
 
 const isLacking = ({ gate, outcome, because, by }: Finding) => gate !== null && gate >= 6 && gate <= 8 && outcome === 'unknown' && by === null && because !== 'not_built'
@@ -93,5 +98,8 @@ export function coverageOf(bill: SaleBill, facts: SaleFacts): Coverage | null {
     return { subject, gaps: its, why, checked: isNothing ? 'none' : its.length || drugs.some(({ lacks }) => lacks.includes(subject)) || (ofPairs.includes(subject) && everywhere.some((f) => subjectOf(f) === subject)) ? 'part' : 'all' }
   })
   const [ask, isWarned] = [now.flatMap((f) => f.ask ?? []), now.some(({ outcome }) => outcome !== 'unknown')]
-  return { drugs, subjects, contents, ask, isWarned, isNoneFound: !isWarned && !ask.length && subjects.every(({ checked }) => checked !== 'none') }
+  const undecided = gaps.filter(({ why }) => why === 'unmatched').length + now.filter((f) => mayHide(f) && isOfCoverage(f, bill)).length
+  // Any drug may be the one that somebody is allergic to, or takes already. Of the other answers ask says whether a warning is about them.
+  const isOpen = undecided > 0 || ask.length > 0 || gaps.some(({ topic }) => topic === 'allergies' || topic === 'medicines') || everywhere.some(mayHide)
+  return { drugs, subjects, contents, ask, isWarned, undecided, isNoneFound: !isWarned && !isOpen && subjects.every(({ checked }) => checked !== 'none') }
 }
