@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { expect, test } from 'vitest'
-import type { ChosenLabel } from '@/api/api.gen.schemas'
 import type { KeptBill } from '@/local/bill'
 import { someLabel } from '@/local/label-sample'
 import type { LabelsHere } from '@/local/label-store'
@@ -53,7 +52,7 @@ test('LBL-01/S7 LBL-01/S8 what does not say for whom it is and how often to take
 })
 
 test('OFF-01/S382 what the pharmacist chose comes first and is used, for them and never for a child what is for adults', () => {
-  type Slot = [string, ChosenLabel['audience'], string?]
+  type Slot = [string, DrugLabel['audience'], string?]
   const pick = (age: Age | null, labels: DrugLabel[], unsure: DrugLabel[], ...slots: Slot[]) => {
     const { auto, ...its } = choicesOf({ ...here(labels, unsure), chosen: slots.map(([code, audience, symptom = null]) => ({ code, audience, symptom })) } as LabelsHere, age)
     return [[...its.exact, ...its.unsure].map(({ code }) => code).join(' '), auto?.code]
