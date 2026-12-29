@@ -240,10 +240,10 @@ test('POS-02/S56 nothing found says that no warning was found, never that it is 
   await click(button('ไปรับเงิน 200.00')!)
   expect(onPay).toHaveBeenCalledOnce()
 })
-test('POS-02/S56 what the program has no rules for could not be checked, also when the bill may go on', async () => {
+test('POS-02/S56 POS-07/S26 POS-07/S30 a supplement for somebody who takes warfarin is only told of, and the bill may go on', async () => {
   const around = shopWith({ goods: [thing(6, { kind: 'supplement', hasIngredient: true })], lots: [lot(61, 6)], codes: { ingredients: new Set([788]), groups: new Set(), conditions: new Set() } })
   const { onPay } = await open(checkCart(setAnswer(cartOf(around, [[6, 1]]), around, 'medicines', { is: 'yes', these: [{ ingredientId: 788 }] }).cart, around))
-  expect(under('ตรวจไม่ได้')).toMatch(/โปรแกรมยังไม่มีกติกา.*เพราะยาที่คนใช้ยากินอยู่.*ขายต่อได้/)
+  expect(under('เตือน')).toMatch(/ให้เภสัชกรดูยาทุกตัวในบิล เพราะยาที่คนใช้ยากินอยู่.*ขายต่อได้/)
   // POS-07/S26: which one is not on the screen that others see.
   expect(text()).not.toContain('Warfarin')
   expect(text()).not.toContain('ไม่พบคำเตือน')
@@ -397,24 +397,6 @@ test('POS-02/S63 what somebody else gave is said with its line and its amounts',
   expect(under('ข้อมูลเปลี่ยน 3 ข้อ')).toMatch(/ลด 50\.00 ทั้งบรรทัด · ปกติ 900\.00 · บิลนี้ 850\.00.*ลด 90,000\.00$|ลด 90,000\.00รับทราบ/)
 })
 
-test('POS-07/S26 who takes warfarin gets no drug, and the screen that others see says neither which medicine it is nor that nothing was found', async () => {
-  const its: Parameters<typeof shopWith>[0] = { goods: [thing(5, { kind: 'drug', legalClass: 'general', hasIngredient: true }), thing(1)], lots: [lot(51, 5), lot(11, 1)], codes: { ingredients: new Set([700, 788]), groups: new Set(), conditions: new Set() },
-    drugs: { ...byLaw!.drugs!, ingredient: (id) => (id === 999 ? null : byLaw!.drugs!.ingredient(id === 700 ? 788 : id)), inProduct: () => ({ known: 'none', ingredients: [], isConfirmed: true, area: null }) } }
-  const around = shopWith(its)
-  for (const ingredientId of [788, 700]) {
-    const result = checkCart(setAnswer(cartOf(around, [[5, 1]]), around, 'medicines', { is: 'yes', these: [{ ingredientId }] }).cart, around)
-    const { close } = await open(result)
-    expect(under('ตรวจไม่ได้')).toMatch(/ติดเรื่องที่ต้องให้เภสัชกรยืนยัน แต่โปรแกรมยังไม่มีที่ให้กดสินค้าสมมติ 5 1 ชิ้นเรื่องที่ตรวจไม่ได้: อาการและผลเลือดที่เภสัชกรต้องถามก่อน เพราะยาที่คนใช้ยากินอยู่.*ทางไปต่อ: .*ข้ามไม่ได้/)
-    expect([result.mayPay, text()?.includes('Warfarin'), text()?.includes('ไม่พบคำเตือน'), text()?.includes('ปลอดภัย')]).toEqual([false, false, false, false])
-    await click(button('ดูว่าเป็นยาตัวใด')!)
-    expect(text()).toContain('ยาที่กินอยู่: Warfarin')
-    await close()
-  }
-  await open(checkCart(setAnswer(cartOf(around, [[5, 1]]), around, 'medicines', { is: 'yes', these: [{ ingredientId: 999 }] }).cart, around))
-  expect([text()?.includes('ต่อเน็ตเพื่อรับข้อมูลยา หรือถามและใส่ใหม่'), !!button('ดูว่าเป็นยาตัวใด')]).toEqual([true, false])
-  // Without the drug the same person buys the rest.
-  expect(checkCart(setAnswer(cartOf(around, [[1, 1]]), around, 'medicines', { is: 'yes', these: [{ ingredientId: 788 }] }).cart, around).mayPay).toBe(true)
-})
 test('POS-05/S7 answers that were too old are said to be gone, only for a bill with a drug', async () => {
   const around = shopWith({ goods: [thing(1), thing(5, { kind: 'drug', legalClass: 'general', hasIngredient: false })], lots: [lot(11, 1), lot(51, 5)] })
   const seen = []

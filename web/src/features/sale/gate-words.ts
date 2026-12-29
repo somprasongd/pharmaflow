@@ -1,4 +1,4 @@
-import { isToSee, type Ask, type Finding, type FoundForPatient, type FoundInteraction, type Gap, type NoDiscount, type OverLimit, type Topic } from '@pharmaflow/rules'
+import { isToSee, type Ask, type Finding, type FoundForPatient, type FoundInteraction, type Gap, type NoDiscount, type OfWarfarin, type OverLimit, type Topic } from '@pharmaflow/rules'
 import { askWords } from './sale-words'
 
 // What the gates before payment say, in the words of docs/design/02-flows-rules.md section 1. gate-panel.test.tsx fails when
@@ -12,6 +12,8 @@ export const nextOfHeld = 'กล่องในมืออาจเป็น L
 const otherLot = 'หยิบ Lot อื่น แล้วเลือกในตะกร้าใหม่'
 const onDuty = 'เภสัชกรใส่ PIN เพื่อลงเวรที่เครื่องนี้ หรือเอายานี้ออกจากบิล'
 const ask = 'ถามคนใช้ยาหรือคนที่มาซื้อแทน'
+/** The program never says to stop a drug, nor to go on with it (docs/design/02-flows-rules.md section 11). */
+const beforeNext = 'และให้เภสัชกรบอกคนใช้ยาว่าต้องถามแพทย์หรือโรงพยาบาลก่อนกินมื้อถัดไป'
 const takeOut = 'เอาสินค้านี้ออกจากบิล'
 const less = 'ให้ยืนยันส่วนลดนี้ หรือลดให้น้อยลง'
 const byPharmacist = 'เอายานี้ออกจากบิล หรือให้เภสัชกรยืนยันพร้อมเหตุผล'
@@ -128,6 +130,12 @@ export const reasons: Record<string, Words> = {
   limit_form_uncountable: ['ยานี้มีตัวยาที่กฎหมายจำกัดจำนวน แต่เครื่องนี้ยังนับยารูปแบบนี้ไม่ได้', 'เอายานี้ออกจากบิล'],
   limit_liquid_uncountable: ['กฎหมายจำกัดจำนวนขวดและมิลลิลิตรของยาน้ำนี้ แต่เครื่องนี้ยังนับยาน้ำกลุ่มนี้ไม่ได้', 'เอายานี้ออกจากบิล'],
   limit_earlier_unchecked: ['ยังไม่ได้ดูว่าซื้อยาที่จำกัดจำนวนกลุ่มนี้ไปแล้วในวันนี้หรือไม่', ''],
+  // Others see these too: which medicine it is and what was answered are behind a button (warfarinWords).
+  warfarin_hospital: ['คนใช้ยามีเรื่องที่ต้องส่งโรงพยาบาลทันที', `ส่งโรงพยาบาลทันที ${beforeNext}`],
+  warfarin_doctor: ['คนใช้ยามีเรื่องที่ต้องติดต่อแพทย์วันนี้', `ติดต่อแพทย์วันนี้ ${beforeNext}`],
+  warfarin_not_asked: ['ยังไม่ได้ถามเรื่องที่ต้องถาม เพราะยาที่คนใช้ยากินอยู่', `${ask} แล้วใส่ในกล่องซักประวัติ`],
+  warfarin_unknown: ['ตรวจไม่ได้ เพราะไม่ทราบคำตอบเรื่องที่ต้องถาม จากยาที่คนใช้ยากินอยู่', 'ถามอีกครั้งถ้าทำได้ และบอกเภสัชกร'],
+  warfarin_review: ['ให้เภสัชกรดูยาทุกตัวในบิล เพราะยาที่คนใช้ยากินอยู่', ''],
   not_built: ['โปรแกรมยังไม่มีกติกาของเรื่องเหล่านี้', takeOut],
 }
 
@@ -161,6 +169,16 @@ export function limitWords({ of, count, most, liquid }: OverLimit): string[] {
 }
 
 /** Which of them the person takes: only for whoever asks. */
+/** An INR of 250 hundredths is 2.5. */
+export const inrText = (hundredths: number) => (hundredths / 100).toFixed(hundredths % 10 ? 2 : 1)
+export const warfarinAsked = { bleeding: 'มีเลือดออกหรือไม่', headInjury: 'ศีรษะกระแทกหรือไม่', inr: 'ผล INR ล่าสุด' }
+const answerWords = { yes: 'มี', none: 'ไม่มี', unknown: 'ไม่ทราบ', not_asked: 'ยังไม่ได้ถาม' }
+/** Only for whoever asks: which medicine it is, and what was answered. */
+export const warfarinWords = ({ bleeding, headInjury, inr }: OfWarfarin, isSure: boolean) => [
+  isSure ? takenWords([{ name: 'Warfarin' }]) : 'ยาที่กินอยู่อาจเป็น Warfarin',
+  `${warfarinAsked.bleeding}: ${answerWords[bleeding]}`, `${warfarinAsked.headInjury}: ${answerWords[headInjury]}`,
+  `${warfarinAsked.inr}: ${inr.is === 'yes' ? `${inrText(inr.hundredths)} · ไม่ทราบวันตรวจและช่วงที่แพทย์กำหนด เทียบไม่ได้` : answerWords[inr.is]}`,
+]
 export const takenWords = (its: readonly { name: string }[]) => `ยาที่กินอยู่: ${its.map(({ name }) => name).join(' · ')}`
 /** The drugs, and what the data say of them. Others see this screen too, so behind has what would name what the person takes, and what the data say when
  *  the bill alone does not tell it: their words may name it. */
@@ -187,7 +205,7 @@ export const notCoveredTitle = (all: readonly string[]) => `ข้อมูล�
 
 /** What a gate is about, for those that the program does not check yet. */
 export const topics: Record<number, string> = {
-  8: 'อาการและผลเลือดที่เภสัชกรต้องถามก่อน เพราะยาที่คนใช้ยากินอยู่', 13: 'วงเงิน Credit',
+  13: 'วงเงิน Credit',
   16: 'ทรามาดอล: เลขบัตร อายุ และจำนวนในใบสั่ง', 17: 'ทรามาดอล: อายุผู้ซื้อ', 18: 'ทรามาดอลสูตรผสม: จำนวนต่อครั้งการรักษา', 19: 'ทรามาดอลสูตรเดี่ยว: จำนวนเทียบกับใบสั่ง',
   20: 'ทรามาดอล: ลูกค้าเป็นคลินิกหรือร้านอื่น', 21: 'ทรามาดอลสูตรเดี่ยว: เกิน 20 เม็ดตามใบสั่ง', 22: 'ทรามาดอล: คนเดียวกันซื้อใน 7 วันที่ผ่านมา', 23: 'ทรามาดอล: หน่วยหนึ่งมีกี่เม็ด',
   24: 'INR และอาการของคนใช้วาร์ฟาริน', 27: 'ทรามาดอลสูตรเดี่ยว: วิชาชีพของผู้สั่ง',
@@ -207,7 +225,7 @@ const who: Record<string, string> = {
 export type Group = 'blocked' | 'changed' | 'waits' | 'unknown' | 'warning'
 
 /** Those that wait for a person in the document. The rules take an approval for no others (whatStops), and do not say so themselves. */
-const approvable: unknown[] = [4, 6, 7, 15]
+const approvable: unknown[] = [4, 6, 7, 8, 15]
 
 /** isOpen: nobody approved it. An outcome that is not known here blocks. */
 export function wordsOf({ gate, outcome, because, by }: Finding, isOpen: boolean, cause?: Cause): { group: Group; title: string; next: string; who: string } {

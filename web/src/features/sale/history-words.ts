@@ -28,7 +28,7 @@ export function isMatched(part: Part, codes: KnownCodes | null | undefined) {
 export const hasCode = (typed: string) => [typed, english(typed)].some((text) => isNumber(text) || /\d{8,}/.test(text))
 export const codeWords = 'มีเลขเหมือน Barcode จึงไม่ใช้ และยังไม่ได้ใส่สินค้าในบิล'
 
-export const isAnyAsked = ({ answers }: Pick<Cart, 'answers'>) => topics.some((topic) => answers[topic].is !== 'not_asked')
+export const isAnyAsked = ({ answers }: Pick<Cart, 'answers'>) => !!answers.warfarin || topics.some((topic) => answers[topic].is !== 'not_asked')
 export const isOfSomebody = (cart: Cart) => isAnyAsked(cart) || !!cart.receiver || !!cart.buyer || !!cart.isForAnother
 
 /** For the page to sell on, which others see too: how much was asked, and never what was answered. null: nothing to say. */
@@ -49,6 +49,7 @@ export function summaryOf(cart: Cart, codes: KnownCodes | null | undefined, hasD
 export interface Option { key: string; title: string; about: string; isNear: boolean; adds: readonly Part[] }
 const most = 8
 const plain = (text: string) => text.toLowerCase().replace(/\s/g, '')
+const one = <T>(all: readonly T[]) => (all.length === 1 ? all[0] : undefined)
 /** Whether it is the whole name, or the first whole words of it as a brand without its strength is. Spaces make no other name. */
 function isNamed(typed: string, names: readonly (string | null)[]) {
   const letters = [...plain(typed.normalize('NFKC'))].map((each) => each.replace(/[\\^$.*+?()[\]{}|/]/, String.raw`\$&`))
@@ -83,11 +84,16 @@ export function finderOf(data: Drugs['data'] | null) {
     return [{ key: `p${product.id}`, title: nameInSale(product), about: about.filter(Boolean).join(' · '), isNear, adds: [...ids.map((ingredientId) => ({ ingredientId })), ...(isAll ? [] : [{ text: nameInSale(product) }])] }]
   }
 
-  /** Those that are what was typed come first, and the words as they are last. With nothing typed: the short lists. */
-  function find(topic: ListTopic, typed: string, { catalogue, around }: Pick<Sale, 'catalogue' | 'around'>): { options: Option[]; isMore: boolean } {
+  /** Those that are what was typed come first, and the words as they are last. With nothing typed: the short lists. first: what Enter takes of an allergy, null for nothing.
+   *  One drug of a group warns of no other, so never one that only has these letters in its name (test/scenarios/POS-07.md, S37). */
+  function find(topic: ListTopic, typed: string, { catalogue, around }: Pick<Sale, 'catalogue' | 'around'>): { options: Option[]; isMore: boolean; first?: string | null } {
     if (hasCode(typed)) return { options: [], isMore: false }
     const list = topic === 'conditions' ? conditions : topic === 'allergies' ? (data?.allergyTopics ?? []) : []
-    const listed = list.filter(({ nameTh }) => plain(nameTh).includes(plain(typed)))
+    const isAllergy = topic === 'allergies'
+    /** The data has the English word of a group only in its code, such as allergy_penicillin. */
+    const isWhole = ({ code, nameTh }: { code: string; nameTh: string }) => isAllergy && ([`แพ้${plain(typed)}`, plain(typed)].includes(plain(nameTh)) || code.split('_').slice(1).includes(plain(typed)))
+    const these = list.filter((its) => plain(its.nameTh).includes(plain(typed)) || isWhole(its))
+    const listed = these
       .map(({ code, nameTh }): Option => ({ key: code, title: nameTh, about: topic === 'allergies' ? 'หัวข้อแพ้ยา' : '', isNear: false, adds: [topic === 'allergies' ? { group: code } : { code }] }))
     if (!typed) return { options: listed, isMore: false }
     const [drugs, products] = topic === 'conditions' ? [] : [inDrugs?.(typed, most), catalogue.search(typed, most)]
@@ -96,7 +102,18 @@ export function finderOf(data: Drugs['data'] | null) {
       ...[...(products?.hits ?? []), ...(products?.stopped.slice(0, most) ?? [])].flatMap(({ product, nearBecause }) => ofProduct(product, nearBecause.length > 0, nearBecause.length ? nearWords({ nearBecause }) : '', around)),
     ]
     const all = [...listed, ...named].toSorted((a, b) => Number(a.isNear) - Number(b.isNear))
-    return { options: [...all, { key: 'text', title: `ใส่ตามที่พิมพ์: ${typed}`, about: unmatchedWords(topic), isNear: false, adds: [{ text: typed }] }], isMore: !!drugs?.isMore || !!products?.isMore }
+    const [asTyped, isMore] = [{ key: 'text', title: `ใส่ตามที่พิมพ์: ${typed}`, about: unmatchedWords(topic), isNear: false, adds: [{ text: typed }] }, !!drugs?.isMore || !!products?.isMore]
+    if (!isAllergy) return { options: [...all, asTyped], isMore }
+    const isSame = (...names: (string | null)[]) => names.some((name) => name && plain(name) === plain(typed))
+    const drug = one((drugs?.hits ?? []).filter(({ ingredient: i }) => isSame(i.nameEn, i.nameTh, ...i.otherNames)))
+    const product = one((products?.hits ?? []).filter(({ product: p }) => isSame(nameInSale(p), p.tradeName, p.nameTh)))
+    const [whole, group] = [one(these.filter(isWhole)), one(these)]
+    // Such as a topic that names one of its drugs. One of the two would leave out what the other one warns of.
+    const both = !whole && drug && group && all.find(({ key }) => key === `i${drug.ingredient.id}`)
+    if (both) Object.assign(both, { about: `${both.about} และจะใส่หัวข้อ ${group.nameTh} ไว้ด้วย`, adds: [...both.adds, { group: group.code }] })
+    const keys = [whole?.code, drug && `i${drug.ingredient.id}`, group?.code, product && `p${product.product.id}`]
+    const first = keys.find((key) => all.some((option) => option.key === key)) ?? (all.length && all.every(({ isNear }) => isNear) ? null : 'text')
+    return { options: [...all, asTyped], isMore, first }
   }
   /** Whether somebody has to choose, as something with warfarin has this name. The rules know its own name in words. It looks itself, whatever the screen shows by then. */
   function mayBeWarfarin(typed: string, { catalogue, around: { drugs } }: Pick<Sale, 'catalogue' | 'around'>) {

@@ -47,6 +47,7 @@ const options = () => [...box()!.querySelectorAll<HTMLElement>('[role=option]')]
 const pick = (title: string) => click(options().find((each) => each.textContent.startsWith(title))!)
 const parts = () => [...box()!.querySelectorAll('ul[aria-label$=ที่ใส่แล้ว] li')].map((each) => each.textContent)
 const anew = () => [...document.querySelectorAll<HTMLElement>('button')].find((each) => each.textContent === 'เริ่มถามคนใหม่')
+const inr = () => field('ค่า INR')!
 const isTold = () => box()!.textContent.includes('คำตอบที่ถามไว้จะใช้กับคนที่เพิ่งเลือก')
 const close = async () => { await press('Escape'); await pass(20) }
 /** A scan as a browser gives it: every digit goes into the field that has the focus, and the page hears of it. */
@@ -227,11 +228,11 @@ test('POS-05/S18 POS-05/S19 what is only words is taken and never looks checked,
 const plainDrug = { ...drug, id: 10, product: { ...drug.product, legalClass: 'general' as const } }
 const withWarfarin = { ...drugs, data: { ...drugs.data, ingredients: [...drugs.data.ingredients, made(788, { nameEn: 'Warfarin', nameTh: 'วาร์ฟาริน', otherNames: ['warfarin sodium'] })], products: [{ ...inProduct, ingredientIds: [1] }, { ...inProduct, id: 21, ingredientIds: [788] }] } }
 const back = async () => { await click([...box()!.querySelectorAll('button')].at(-1)!); await pass(20) }
-test.each<[string, words: string, how: string, hasData: boolean, stops: boolean]>([
+test.each<[string, words: string, how: string, hasData: boolean, isAsked: boolean]>([
   ['the ingredient from the list', 'warfarin', 'Warfarin', true, true], ['a product of the shop with it', 'Part 21', 'Demo Part 21', true, true],
   ['English words as typed', 'Warfarin 3 mg', 'ใส่ตามที่พิมพ์', true, true], ['Thai words as typed', 'วาร์ฟาริน', 'ใส่ตามที่พิมพ์', true, true], ['words, and then closed', 'warfarin', '', true, true], ['Thai words, and then closed', 'วาร์ฟาริน', '', true, true],
   ['words without data of drugs', 'Warfarin', 'ใส่ตามที่พิมพ์', false, true], ['words without data, and then closed', 'วาร์ฟาริน', '', false, true], ['a brand that matches nothing', 'ยี่ห้อสมมติ', '', true, false],
-])('POS-07/S26 on the page to sell on: %s', async (_, words, how, hasData, stops) => {
+])('POS-07/S26 POS-07/S30 POS-07/S31 on the page to sell on: %s', async (_, words, how, hasData, isAsked) => {
   const onPay = vi.fn()
   const products = set.products!.map((each) => (each.id === 10 ? plainDrug : each))
   await mount(page({ onPay, set: { ...set, products, drugs: hasData ? withWarfarin : null } }))
@@ -242,9 +243,55 @@ test.each<[string, words: string, how: string, hasData: boolean, stops: boolean]
   if (how) await pick(how)
   await back()
   expect(row()).not.toContain('ยังไม่ได้ซักประวัติ')
+  await ask()
+  expect(!!ofTaker()).toBe(isAsked)
+  await back()
   await press('F4')
   await pass(800)
-  expect([onPay.mock.calls.length, !!box()?.textContent.includes('แต่โปรแกรมยังไม่มีที่ให้กด'), !!box()?.textContent.toLowerCase().includes('warfarin')]).toEqual([stops ? 0 : 1, stops, false])
+  expect([onPay.mock.calls.length, !!box()?.textContent.includes('ยังไม่ได้ถามเรื่องที่ต้องถาม'), !!box()?.textContent.toLowerCase().includes('warfarin')]).toEqual([isAsked ? 0 : 1, isAsked, false])
+})
+const ofTaker = () => document.querySelector<HTMLElement>('[role=dialog] [data-topic=warfarin]')
+test('POS-07/S30 POS-07/S31 POS-07/S33 POS-07/S34 the panel leads to the questions, an INR counts when the field is left, and then one press pays', async () => {
+  const [bills, onPay] = [openBills(), vi.fn(async () => 'back' as const)]
+  await mount(page({ bills, onPay, set: { ...set, products: set.products!.map((each) => (each.id === 10 ? plainDrug : each)), drugs: withWarfarin } }))
+  // Without a drug in the bill nobody is asked more.
+  await typeAndClose('ยาที่กินอยู่', 'warfarin')
+  await ask()
+  expect(ofTaker()).toBeNull()
+  await back()
+  await scan(codeOf(10))
+  await press('F4')
+  await pass(800)
+  await click([...box()!.querySelectorAll('button')].find((each) => each.textContent === 'ไปถาม')!)
+  await pass(20)
+  expect([!!ofTaker(), document.activeElement?.closest('[role=radiogroup]') === group('มีเลือดออกหรือไม่')]).toEqual([true, true])
+  await say('มีเลือดออกหรือไม่', 'ไม่มี')
+  await say('ศีรษะกระแทกหรือไม่', 'ไม่มี')
+  const leave = () => act(async () => { inr().focus(); inr().blur() })
+  for (const [typed, hundredths] of [['2.5', 250], ['๒,๕', 250], ['3', 300], ['4.05', 405], ['99.99', 9_999], ['0.01', 1]] as const) {
+    await choose(inr(), typed)
+    await leave()
+    expect(answersOf(bills).warfarin?.inr, typed).toEqual({ is: 'yes', hundredths })
+    // What is none is not the one before.
+    for (const wrong of ['0', '100', '2.555', '-1', 'สอง', '']) {
+      await choose(inr(), wrong)
+      await leave()
+      expect([answersOf(bills).warfarin?.inr, box()!.textContent.includes('0.01 ถึง 99.99')], wrong).toEqual([{ is: 'not_asked' }, wrong !== ''])
+    }
+  }
+  await choose(inr(), codeOf(10))
+  await leave()
+  expect([answersOf(bills).warfarin?.inr.is, box()!.textContent.includes('มีเลขเหมือน Barcode')]).toEqual(['not_asked', true])
+  await choose(inr(), '2.5')
+  await close()
+  expect(answersOf(bills).warfarin).toEqual({ bleeding: 'none', headInjury: 'none', inr: { is: 'yes', hundredths: 250 } })
+  expect([found().includes('ให้เภสัชกรดูยาในบิล'), found().includes('เตือน'), /ปลอดภัย|ไม่พบคำเตือน|อยู่ในช่วง|warfarin|INR/i.test(text())]).toEqual([true, false, false])
+  await press('F4')
+  await pass(20)
+  expect([onPay.mock.calls.length, box()]).toEqual([1, null])
+  await ask()
+  await click(anew()!)
+  expect([answersOf(bills).warfarin, ofTaker()]).toEqual([undefined, null])
 })
 /** Of somebody new, and closed before anything was found. */
 const typeAndClose = async (label: string, words: string) => { await ask(); if (anew()) await click(anew()!); await say(label, 'มี'); await choose(picker(), words); await back() }
@@ -286,6 +333,29 @@ test.each(['เพนิซิลลิน', 'penicillin', 'penicillin v'])('POS
   await press('F4')
   await pass(800)
   expect([onPay.mock.calls.length, box()?.textContent.includes(`ลูกค้าบอกว่า: ${words}`)]).toEqual([0, true])
+})
+test.each<[string, typed: string, added: object[], names?: string]>([
+  ['a group in Thai', 'เพนิซิลลิน', [{ group: 'allergy_penicillin' }]], ['a group in English', 'Penicillin', [{ group: 'allergy_penicillin' }]], ['a part of its name', 'เพนิซิล', [{ group: 'allergy_penicillin' }]],
+  ['a whole name', 'penicillin v', [{ ingredientId: 560 }]], ['a whole name that has the group in it', 'Benzylpenicillin', [{ ingredientId: 70 }]], ['a part of many names without a topic', 'cillin', [{ text: 'cillin' }]],
+  ['a part of one name', 'amoxi', [{ text: 'amoxi' }]], ['words that are in more than one topic', 'แพ้', [{ text: 'แพ้' }]], ['a name that the topic has too', 'แอสไพริน', [{ ingredientId: 51 }, { group: 'allergy_nsaid' }]],
+])('POS-07/S37 Enter of an allergy takes no ingredient that only has these letters: %s', async (_, typed, added) => {
+  const bills = openBills()
+  const ingredients = [made(1, { nameEn: 'Amoxicillin' }), made(51, { nameEn: 'Aspirin', nameTh: 'แอสไพริน' }), made(70, { nameEn: 'Benzylpenicillin', nameTh: 'เบนซิลเพนิซิลลิน' }), made(560, { nameEn: 'Phenoxymethylpenicillin', nameTh: 'เพนิซิลลิน วี', otherNames: ['penicillin v', 'penicillin v potassium'] })]
+  const allergyTopics = [['allergy_penicillin', 'แพ้เพนิซิลลิน'], ['allergy_nsaid', 'แพ้แอสไพรินหรือเอ็นเสด']].map(([code, nameTh]) => ({ ...data.allergyTopics[0]!, code: code!, nameTh: nameTh!, notCoveredIngredientIds: [] }))
+  await mount(page({ bills, set: { ...set, drugs: { ...drugs, data: { ...data, ingredients, allergyTopics } } } }))
+  await scan(codeOf(10))
+  await ask()
+  await say('แพ้ยา', 'มี')
+  await type(typed)
+  const isHinted = box()!.textContent.includes('กด Enter จะใส่ตามที่พิมพ์')
+  await act(async () => picker().focus())
+  await press('Enter')
+  expect([answersOf(bills).allergies, isHinted]).toEqual([{ is: 'yes', these: added }, 'text' in added[0]!])
+  // Another one is still taken with an arrow.
+  await type('cillin')
+  await press('ArrowDown')
+  const first = box()!.querySelector('[role=option][aria-selected=true]')
+  expect([first === options()[0], first!.textContent.startsWith('ใส่ตามที่พิมพ์')]).toEqual([true, false])
 })
 test('POS-05/S20 a disease is there without typing, and no gene, and other words are taken', async () => {
   const bills = openBills()

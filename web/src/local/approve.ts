@@ -42,7 +42,7 @@ export function withPins<Its extends Around>(around: Its, pins: Readonly<Record<
 /** Whoever goes past what a drug may do to the person who takes it says why: an allergy, or two that must not be taken together. */
 export const gatesWithReason: readonly number[] = [6, 7]
 /** What a pharmacist confirms. */
-export const gatesOfDrugs: readonly number[] = [4, ...gatesWithReason]
+export const gatesOfDrugs: readonly number[] = [4, ...gatesWithReason, 8]
 
 /** The same as in the rules (isText): not only spaces. Of health too: it stays with the approval, and is never kept or logged. */
 export const isReason = (words: string) => /[^\s\p{C}]/u.test(words)

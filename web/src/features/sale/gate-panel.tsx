@@ -13,7 +13,7 @@ import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { CoverageFold, foldLook } from './gate-coverage'
-import { byGroup, countsOf, coverageIn, inHandOf, isLight, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
+import { byGroup, countsOf, coverageIn, inHandOf, isLight, isOfTaker, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
 import { changedWords, Choose, EnterPin, lostWords, nobodyWords, type CheckShown } from './gate-pin'
 import { readyReasons, type Group } from './gate-words'
 
@@ -24,6 +24,8 @@ type GatePanelProps = Names & {
   result: CheckedCart
   /** Somebody accepts these changes, which are the ones on the screen: acceptChanges. Returns its refusal. */
   onAccept: (shown: readonly Change[]) => Refusal | null
+  /** Goes to where the person who takes the drug is asked. */
+  onAsk?: () => void
   /** Whoever is at the device now sells the bill of somebody else on. */
   onTakeOver?: () => void
   /** Where the focus goes when it closes. Without it that is where it was before. */
@@ -77,7 +79,7 @@ const rest = 700
 const none: readonly Approver[] = []
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, isForCoverage = false, taken, checkPin, whyNobody, reasons = readyReasons, productName, staffName, onAccept, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
+function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, isForCoverage = false, taken, checkPin, whyNobody, reasons = readyReasons, productName, staffName, onAccept, onAsk, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, moved: wasMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
@@ -212,7 +214,8 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
           <Notice key={i} kind={kinds[group]} title={item.title} quiet>
             {isMarked(item) && <p className="font-semibold">ข้อใหม่ ยังไม่ได้รับทราบ</p>}
             {item.lines.map((line, n) => <p key={n} className="wrap-anywhere">{line}</p>)}
-            {item.finding && item.behind && <Behind lines={item.behind} isOfPatient={!!item.finding.patient} isOpen={named.includes(item.finding)} busy={!isReady} onOpen={(is) => setNamed((now) => (is ? [...now, item.finding!] : now.filter((f) => f !== item.finding)))} />}
+            {item.finding?.because === 'warfarin_not_asked' && shown.isSeller && onAsk && <Button size="sm" variant="outline" className="my-1.5 mr-2 min-h-control text-foreground" busy={!isReady} onClick={onAsk}>ไปถาม</Button>}
+            {item.finding && item.behind && <Behind lines={item.behind} isOfPatient={!!item.finding.patient || isOfTaker(item.finding)} isOpen={named.includes(item.finding)} busy={!isReady} onOpen={(is) => setNamed((now) => (is ? [...now, item.finding!] : now.filter((f) => f !== item.finding)))} />}
             {item.next && <p>ทางไปต่อ: {item.next}</p>}
             {item.who && <p>{item.who}</p>}
           </Notice>

@@ -1,20 +1,20 @@
-import { topics, type Answer, type Topic } from '@pharmaflow/rules'
+import { asksOfWarfarin, topics, warfarinIn, type Answer, type OfWarfarin, type Topic } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { askAnew, setAnswer, setNames, withoutOldAnswers } from '@/local/cart'
+import { askAnew, setAnswer, setNames, setWarfarin, withoutOldAnswers } from '@/local/cart'
 import type { Drugs } from '@/local/drug-data'
-import { countOf } from '@/ui/answers'
+import { countOf, withDigits } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { RadioField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
-import { topicsAsked } from './gate-words'
+import { inrText, topicsAsked, warfarinAsked } from './gate-words'
 import { HistoryPicker } from './history-picker'
 import { codeWords, finderOf, hasCode, isAnyAsked, isList, isOfSomebody, listTopics, partsOf, summaryOf, withParts, type ListTopic, type Part } from './history-words'
 import type { Sale } from './use-sale'
 
 /** What was typed and does not count yet. It goes with the dialog: nothing else has it. */
-type Typed = Partial<Record<'receiver' | 'buyer' | 'years' | 'months' | ListTopic, string>>
+type Typed = Partial<Record<'receiver' | 'buyer' | 'years' | 'months' | 'inr' | ListTopic, string>>
 /** Up to this many years somebody is asked for the months too. Not from any rule: a pharmacist has to look at it. */
 const mostWithMonths = 5
 const choices: [string, string][] = [['none', 'ไม่มี'], ['yes', 'มี'], ['unknown', 'ไม่ทราบ'], ['not_asked', 'ยังไม่ได้ถาม']]
@@ -29,12 +29,19 @@ function ageOf(typedYears: string, typedMonths: string) {
   return years === undefined || years > 150 || months === undefined || (months ?? 0) > 11 ? undefined : { years, months }
 }
 
-/** drugs null: this device has none. children: what was scanned over this. */
-interface HistoryDialogProps { sale: Sale; drugs: Drugs['data'] | null; children?: ReactNode; focusAfter: () => HTMLElement | null; onClose: () => void }
+/** In hundredths. undefined: it cannot be an INR. null: nothing is typed. */
+export function inrOf(typed: string) {
+  const text = withDigits(typed.trim()).replace(',', '.')
+  const its = /^(\d{1,2})(?:\.(\d{0,2}))?$/.exec(text)
+  return text ? (its && Number(its[1]) * 100 + Number((its[2] ?? '').padEnd(2, '0'))) || undefined : null
+}
+
+/** drugs null: this device has none. children: what was scanned over this. isOfTaker: opened for what is asked of whoever takes warfarin. */
+interface HistoryDialogProps { sale: Sale; isOfTaker?: boolean | undefined; drugs: Drugs['data'] | null; children?: ReactNode; focusAfter: () => HTMLElement | null; onClose: () => void }
 
 /** Asks who takes the drug, for this bill alone. Each answer counts at once, so there is nothing to save and nothing to lose (test/scenarios/POS-05.md, from S12 on). */
-export function HistoryDialog({ sale, drugs, children, focusAfter, onClose }: HistoryDialogProps) {
-  const { cart, cart: { answers, isForAnother }, run, result: { isSeller, checked } } = sale
+export function HistoryDialog({ sale, isOfTaker, drugs, children, focusAfter, onClose }: HistoryDialogProps) {
+  const { cart, cart: { answers, isForAnother }, run, result: { isSeller, checked, bill, facts } } = sale
   const finder = useMemo(() => finderOf(drugs), [drugs])
   const years = useRef<HTMLDivElement>(null)
   const [typed, setTyped] = useState<Typed>({})
@@ -84,6 +91,22 @@ export function HistoryDialog({ sale, drugs, children, focusAfter, onClose }: Hi
     answer('age', { is: to })
   }
 
+  const warfarin = warfarinIn(answers)
+  const inr = useRef<HTMLDivElement>(null)
+  const ofWarfarin = (its: Partial<OfWarfarin>) => run(what, (now, around) => setWarfarin(now, around, its))
+  const typedInr = typed.inr ?? (warfarin.inr.is === 'yes' ? inrText(warfarin.inr.hundredths) : '')
+  function takeInr() {
+    if (typed.inr === undefined || hasCode(typed.inr)) return
+    const hundredths = inrOf(typed.inr)
+    if (hundredths) { ofWarfarin({ inr: { is: 'yes', hundredths } }); type({ inr: undefined }) }
+    else if (warfarin.inr.is === 'yes') ofWarfarin({ inr: { is: 'not_asked' } })
+  }
+  function chooseInr(to: string) {
+    if (to === 'yes') return inr.current?.querySelector('input')?.focus()
+    type({ inr: undefined })
+    ofWarfarin({ inr: { is: to } as OfWarfarin['inr'] })
+  }
+
   /** Only for the books of the law, so when gate 9 misses it (docs/adr/0039-ask-history-while-selling.md). What somebody is in or has filled in stays, whatever the gate says by then. */
   const asksBuyer = !!cart.buyer || typed.buyer !== undefined || checked.findings.some(({ because }) => because === 'no_buyer')
   function takeName(of: 'receiver' | 'buyer') {
@@ -118,6 +141,7 @@ export function HistoryDialog({ sale, drugs, children, focusAfter, onClose }: Hi
       takeName('receiver')
       takeName('buyer')
       takeAge()
+      takeInr()
       for (const topic of listTopics) {
         const text = typed[topic]?.trim()
         if (text && !hasCode(text)) change(topic, (parts) => withParts(parts, [{ text }]))
@@ -136,7 +160,7 @@ export function HistoryDialog({ sale, drugs, children, focusAfter, onClose }: Hi
 
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent className="sm:max-w-[46rem]!" finalFocus={focusAfter}>
+      <DialogContent className="sm:max-w-[46rem]!" startAt={isOfTaker ? '[data-topic=warfarin] [role=radio][tabindex="0"]' : undefined} finalFocus={focusAfter}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold">ซักประวัติ</DialogTitle>
           <IconButton label="ปิด" onClick={close}><X className="size-5" /></IconButton>
@@ -173,6 +197,14 @@ export function HistoryDialog({ sale, drugs, children, focusAfter, onClose }: Hi
                   </div>
                 )
               })}
+              {asksOfWarfarin(bill, facts) && (
+                <section data-topic="warfarin" aria-label="ถามเพิ่ม เพราะยาที่กินอยู่" className="grid items-start gap-x-6 gap-y-4 rounded-md border border-border p-3 sm:col-span-2 sm:grid-cols-2">
+                  <p className="font-semibold sm:col-span-2">ถามเพิ่ม เพราะยาที่กินอยู่</p>
+                  {(['bleeding', 'headInjury'] as const).map((each) => <RadioField key={each} label={warfarinAsked[each]} options={choices} value={warfarin[each]} onChange={(to) => ofWarfarin({ [each]: to })} />)}
+                  <RadioField label={warfarinAsked.inr} options={[['yes', 'ใส่ผล'], ...choices.slice(2)]} value={warfarin.inr.is} onChange={chooseInr} />
+                  <div ref={inr}><TextField label="ค่า INR" hint="เช่น 2.5" error={hasCode(typedInr) ? codeWords : inrOf(typedInr) === undefined ? 'ตัวเลข 0.01 ถึง 99.99' : undefined} inputMode="decimal" autoComplete="off" maxLength={100} value={typedInr} onChange={(text) => type({ inr: text })} onBlur={takeInr} /></div>
+                </section>
+              )}
             </div>
           </>}
         </div>
