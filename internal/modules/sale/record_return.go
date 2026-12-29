@@ -221,7 +221,7 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 		if (in.Series == nil) != (in.Seq == nil) || in.Seq != nil && (*in.Seq < 1 || *in.Seq > mostSeq || !seriesForm.MatchString(*in.Series)) {
 			return problem.Wrong(problem.Field{Name: "seq", Message: "ลำดับของเครื่องไม่ครบหรือใช้ไม่ได้ โหลดหน้าใหม่แล้วลองอีกครั้ง"})
 		}
-		if in.Seq != nil {
+		if in.Seq != nil { // so that a bill with this number, at the same moment, sees it
 			if err := q.LockDevice(ctx, saledb.LockDeviceParams{Shop: who.Shop, Device: who.Device}); err != nil {
 				return err
 			}
@@ -263,11 +263,6 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 			return errReused
 		} else if err != nil {
 			return err
-		}
-		if in.Seq != nil { // so this number is not missing, and nothing else has it unseen
-			if err := q.AddSent(ctx, saledb.AddSentParams{Shop: who.Shop, Device: who.Device, Series: in.Series, Seq: in.Seq, Event: id, Parties: []int64{}, HasAllParties: true}); err != nil {
-				return err
-			}
 		}
 		out = saleapi.BillReturned{ReturnId: added.ID, No: added.ReturnNo, AmountSatang: total, At: added.CreatedAt.Time}
 		for _, p := range payments {
