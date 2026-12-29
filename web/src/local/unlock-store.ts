@@ -128,7 +128,7 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
   const giveBack = (staffId: number) => inOne('rw', [rows], () => rows.where('key').equals(keyOf(staffId)).modify((row) => { (row as PersonRow).tries-- }))
 
   /** what: missing, to unlock. Both count the same tries. Null: once more, as other data came meanwhile. event: the one that was kept. */
-  async function tryOnce(staffId: number, pin: string, what?: ToApprove): Promise<{ is: 'open'; person: Person; event: string } | Shut | NotYet | null> {
+  async function tryOnce(staffId: number, pin: string, what?: ToApprove, isStill?: () => boolean): Promise<{ is: 'open'; person: Person; event: string } | Shut | NotYet | null> {
     if (!(globalThis.crypto as Crypto | undefined)?.subtle) return cannot('crypto')
     const begun = await inOne('rw', all, async () => {
       const is = await look(staffId)
@@ -159,7 +159,7 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
         kind: what ? 'approve' : 'unlock', staffId, keyId: key.id, ...(contentHash && { contentHash: toBase64(contentHash) }),
         sealedPin: await sealPin(key, { deviceId, eventId: event, ...(contentHash ? { kind: 'approve', contentHash } : { kind: 'unlock', deviceSeq }) }, pin),
       })
-      const done = orCannot(await record(event, staffId, more, (): Promise<Looked> => look(staffId, got), what?.at))
+      const done = orCannot(await record(event, staffId, more, (): Promise<Looked> => (isStill?.() === false ? Promise.resolve({ is: 'no_data' }) : look(staffId, got)), what?.at))
       if (done.is === 'open') return { is: 'open', person: done.person, event }
       await giveBack(staffId)
       return done.is === 'changed' ? null : done
@@ -183,15 +183,16 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
     }) }
   })
 
-  async function enter(staffId: number, pin: string, what?: ToApprove) {
-    for (;;) { const is = await tryOnce(staffId, pin, what); if (is) return is }
+  async function enter(staffId: number, pin: string, what?: ToApprove, isStill?: () => boolean) {
+    for (;;) { const is = await tryOnce(staffId, pin, what, isStill); if (is) return is }
   }
 
   return {
     /** Of a PIN that somebody entered. It counts before it is looked at, so closing the page meanwhile gives no try back. Only when
-     *  this device cannot do it, or does not let that person in any more, it does not count. */
-    async unlock(staffId: number, pin: string): Promise<Tried> {
-      const is = await enter(staffId, pin)
+     *  this device cannot do it, or does not let that person in any more, it does not count. isStill: asked in the transaction that keeps it, and
+     *  without it nothing is kept. A lock that is kept after that comes after it. */
+    async unlock(staffId: number, pin: string, isStill?: () => boolean): Promise<Tried> {
+      const is = await enter(staffId, pin, undefined, isStill)
       return is.is === 'open' ? { is: 'open', person: is.person } : is
     },
     /** This person approves a bill with their PIN, whether there is a server or not. It counts as in unlock, and with it, but nobody has the screen

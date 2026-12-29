@@ -44,7 +44,7 @@ function keepGiving<Its extends One>({ url, lock, of }: Kind<Its>, { opened = op
       if (!some.length) return true
       const left = await give(url, store, some, AbortSignal.any([signal, AbortSignal.timeout(within)]))
       if (signal.aborted) return true
-      if (left === 'bad') {
+      if (left === 'bad' || left === 'busy') {
         // It may be only one of them.
         if (some.length > 1) atOnce = 1
         else failed.set(some[0]!.id, fewest + 1)
