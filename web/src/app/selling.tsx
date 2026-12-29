@@ -108,7 +108,7 @@ export function SellPage({ me, bills, day, names, pins }: Selling) {
   const others = useApprovers(pins)
   const duty = { ...useDuty(pins, day), pharmacists: others.pharmacists, whyNobody: others.whyNobody }
   const checkPin = useMemo(() => checkWith(pins), [pins])
-  const staff = useMemo(() => [...own, ...others.can.filter((p) => p.id !== person.id).map(({ id, mayDispense, mayExceedDiscount }) => ({ id, mayDispense, mayExceedDiscount }))], [own, others, person])
+  const staff = useMemo(() => [...own, ...others.can.filter((p) => p.id !== person.id).map(({ id, mayDispense, mayOverrideSafety, mayExceedDiscount }) => ({ id, mayDispense, mayOverrideSafety, mayExceedDiscount }))], [own, others, person])
   const { id, name } = me
   // They stay for as long as the page, as the bill may name one who can confirm nothing any more.
   useEffect(() => { for (const [each, its] of [...others.names, [id, name] as const]) names.set(each, its) }, [names, others, id, name])

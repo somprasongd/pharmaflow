@@ -18,7 +18,7 @@ function sold({ product = {}, its = known('complete', other) as In | null, ingre
   } as unknown as SaleBill
   const facts = {
     today: '2026-06-15', at: 0, lots: [{ id: 1, productId: 9, expiresOn: null, sellable: 9, quarantined: 0, toDestroy: 0 }], needsShift: false, isShiftOpen: true, isOnCredit: false, sellsTramadol: sells, sellerPinAt: 0, seesCost: false, ceiling: 0,
-    staff: [{ id: assistant, mayDispense: false, mayExceedDiscount: false }, { id: pharmacist, mayDispense: true, mayExceedDiscount: true }], onDuty: [pharmacist], posts: [{ staffId: pharmacist, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }],
+    staff: [{ id: assistant, mayDispense: false, mayOverrideSafety: false, mayExceedDiscount: false }, { id: pharmacist, mayDispense: true, mayOverrideSafety: true, mayExceedDiscount: true }], onDuty: [pharmacist], posts: [{ staffId: pharmacist, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }],
     drugs: its && { ingredient, inProduct: () => its, ofTopic: () => ({ warnings: [], gaps: [] }) },
   } as unknown as SaleFacts
   const { findings, seal } = checkSale(bill, facts)

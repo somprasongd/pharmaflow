@@ -39,11 +39,11 @@ export const setOf = (products = goods, lots = [lot(1, 1), lot(2, 2), lot(3, 3, 
   shopId: 1, deviceId: 1, epoch: 'demo', position: 1, serverTime: Date.UTC(2026, 11, 24, 7, 5), settings: { drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false, needsShift: false }, products, lots,
   shop: { name: 'ร้านสมมติ', legalName: 'สมมติ จำกัด', addressShort: null, taxAddress: null, phone: null, licenseNo: null, taxId: null, taxBranch: null, vatRegistered: false, vatRate: null },
 })
-export const shop = { isShiftOpen: true, onDuty: [], posts: [], staff: [1, 2].map((id) => ({ id, mayDispense: false, mayExceedDiscount: id === 2 })) }
+export const shop = { isShiftOpen: true, onDuty: [], posts: [], staff: [1, 2].map((id) => ({ id, mayDispense: false, mayOverrideSafety: false, mayExceedDiscount: id === 2 })) }
 /** With a drug that needs a pharmacist, and 3 who is the one in charge of this shop and not on duty yet. */
 export const drug = thing(10, 'Demo Drug A (สมมติ)', { product: { ...goods[0]!.product, kind: 'drug', legalClass: 'dangerous', hasIngredient: true } })
 export const withDrug = (first = 100) => setOf([...goods, drug], [...setOf().lots, lot(101, 10, { sellable: first }), lot(102, 10, { expiresOn: '2099-06-30' })])
-export const pharmacy: SaleInput['shop'] = { ...shop, staff: [...shop.staff, { id: 3, mayDispense: true, mayExceedDiscount: true }], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }] }
+export const pharmacy: SaleInput['shop'] = { ...shop, staff: [...shop.staff, { id: 3, mayDispense: true, mayOverrideSafety: true, mayExceedDiscount: true }], posts: [{ staffId: 3, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }] }
 /** Of no PIN: nobody keeps an event of it. */
 export const madeUp = (what: ToApprove | null): Proof | null => what && { event: 'made-up', ...what }
 export const rightPin: CheckPin = async (_, __, what) => ({ proof: madeUp(what) })

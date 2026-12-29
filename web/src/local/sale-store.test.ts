@@ -308,7 +308,7 @@ test('POS-07/S19 the rules get the form and the smallest unit of a product, and 
   expect(of('oral_liquid', unitOf(1, 'ขวด', 1))).toEqual(['oral_liquid', 'ขวด', null])
   expect([of(null, unitOf(1, 'แผง', 10)), of('tablet', unitOf(1, 'เม็ด', 1), unitOf(2, 'แผง', 1))]).toEqual([[null, null, null], ['tablet', null, null]])
 })
-const aroundOf = (data: ReturnType<typeof onDay>): Around => ({ ...data, at: noon, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: noon }, isShiftOpen: true, staff: [{ id: 1, mayDispense: false, mayExceedDiscount: false }], onDuty: [], posts: [], isOnCredit: false })
+const aroundOf = (data: ReturnType<typeof onDay>): Around => ({ ...data, at: noon, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: noon }, isShiftOpen: true, staff: [{ id: 1, mayDispense: false, mayOverrideSafety: false, mayExceedDiscount: false }], onDuty: [], posts: [], isOnCredit: false })
 test('OFF-01/S35 the same data is for the search and for the cart, and a price begins at the time of the sale', () => {
   const data = onDay(readSet(set()).data!, '2026-06-15')
   const [place, around] = [catalogueOf(data.products.values()).search('madeupol 1').hits[0]!.product, aroundOf(data)]

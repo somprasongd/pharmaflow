@@ -38,6 +38,8 @@ export function HistoryDialog({ sale, drugs, children, focusAfter, onClose }: Hi
   const finder = useMemo(() => finderOf(drugs), [drugs])
   const years = useRef<HTMLDivElement>(null)
   const [typed, setTyped] = useState<Typed>({})
+  /** What was typed at a close that waits until somebody chooses. */
+  const [toChoose, setToChoose] = useState<string>()
   /** Somebody said that there is one, and not yet which. */
   const [unnamed, setUnnamed] = useState<readonly Topic[]>([])
   /** What stood in a list before somebody chose another answer, which one press of an arrow does. It goes with the answers. */
@@ -105,6 +107,13 @@ export function HistoryDialog({ sale, drugs, children, focusAfter, onClose }: Hi
   }
   /** Whoever closes it means what they typed. A lock takes the dialog away without this. */
   function close() {
+    const taken = typed.medicines?.trim()
+    if (isSeller && taken && !hasCode(taken) && finder.mayBeWarfarin(taken, sale)) {
+      // The answers may have become too old, and the field went with them.
+      if (shownOf('medicines') !== 'yes') change('medicines', (parts) => parts)
+      setToChoose(typed.medicines)
+      return fields.current?.querySelector<HTMLElement>('[data-topic=medicines] [role=combobox]')?.focus()
+    }
     if (isSeller) {
       takeName('receiver')
       takeName('buyer')
@@ -153,12 +162,12 @@ export function HistoryDialog({ sale, drugs, children, focusAfter, onClose }: Hi
               {topics.filter((topic) => topic !== 'age').map((topic) => {
                 const value = shownOf(topic)
                 return (
-                  <div key={topic} className="flex min-w-0 flex-col gap-2">
+                  <div key={topic} data-topic={topic} className="flex min-w-0 flex-col gap-2">
                     <RadioField label={topicsAsked[topic]} options={choices} value={value} onChange={(to) => choose(topic, to)} />
                     {isList(topic) && value === 'yes' && (
                       <HistoryPicker
                         topic={topic} label={topicsAsked[topic]} sale={sale} finder={finder} parts={partsOf(answers, topic)} onChange={(to) => change(topic, to)}
-                        typed={typed[topic] ?? ''} onType={(text) => type({ [topic]: text })}
+                        typed={typed[topic] ?? ''} hasToChoose={topic === 'medicines' && !!toChoose && typed.medicines === toChoose} onType={(text) => type({ [topic]: text })}
                       />
                     )}
                   </div>

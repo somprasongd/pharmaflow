@@ -378,12 +378,12 @@ test('OFF-01/S246 it says who could unlock it now, with a name and roles only', 
   goOn(7 * day)
   expect(await page.people()).toEqual({ is: 'expired' })
 })
-test('OFF-01/S291 it says who may approve a bill today, with the two rights that the gates ask for and nothing of a PIN', async () => {
+test('OFF-01/S291 POS-07/S25 it says who may approve a bill today, with the rights that the gates ask for and nothing of a PIN', async () => {
   expect(await open().approvers()).toEqual({ is: 'no_data' })
-  const [discount, dispense] = ['exceed-discount-limit', 'dispense-controlled'].map((its) => (validUntil: string | null = null) => ({ right: its, validUntil }))
-  const page = await ready({ people: [person(1), person(2, { rights: [discount!('2026-12-01'), { right: 'view-cost', validUntil: null }] }), person(3, { rights: [dispense!()], pinCheck: null }), person(4, { rights: [discount!('2026-11-30')] }), person(5, { rights: [discount!(), dispense!()] }), person(6, { rights: [discount!()], roles: [role('2026-11-30')] })] })
+  const [discount, dispense, override] = ['exceed-discount-limit', 'dispense-controlled', 'override-safety-gate'].map((its) => (validUntil: string | null = null) => ({ right: its, validUntil }))
+  const page = await ready({ people: [person(1), person(2, { rights: [discount!('2026-12-01'), { right: 'view-cost', validUntil: null }] }), person(3, { rights: [dispense!()], pinCheck: null }), person(4, { rights: [discount!('2026-11-30')] }), person(5, { rights: [discount!(), dispense!(), override!()] }), person(6, { rights: [discount!()], roles: [role('2026-11-30')] })] })
   await page.db.table('unlock').put({ key: 'online 5', online: 5 })
-  const [two, ...others] = [{ id: 2, mayDispense: false, mayExceedDiscount: true, shut: null }, { id: 3, mayDispense: true, mayExceedDiscount: false, shut: 'no_pin' }, { id: 5, mayDispense: true, mayExceedDiscount: true, shut: 'go_online' }].map((its) => ({ ...its, name: `คนสมมติ ${its.id}` }))
+  const [two, ...others] = [{ id: 2, mayDispense: false, mayOverrideSafety: false, mayExceedDiscount: true, shut: null }, { id: 3, mayDispense: true, mayOverrideSafety: false, mayExceedDiscount: false, shut: 'no_pin' }, { id: 5, mayDispense: true, mayOverrideSafety: true, mayExceedDiscount: true, shut: 'go_online' }].map((its) => ({ ...its, name: `คนสมมติ ${its.id}` }))
   expect(await page.approvers()).toEqual({ is: 'people', people: [two, ...others] })
   goOn(14 * 60 * minute) // it is the next day in Thailand
   expect(await page.approvers()).toEqual({ is: 'people', people: others })

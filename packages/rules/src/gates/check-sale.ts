@@ -72,7 +72,7 @@ export const whatStops = (...of: Parameters<typeof leftOf>) => leftOf(...of).sto
 /** The other gates are not approved: something in the bill or around it has to change. */
 function mayRelease({ staffId, reason }: Approval, { gate, outcome, by }: Finding, facts: SaleFacts) {
   if (gate === 15) return by !== 'nobody' && mayDo(staffId, facts.staff, 'mayExceedDiscount')
-  return outcome === 'blocked' && (gate === 4 || ((gate === 6 || gate === 7) && isText(reason))) && isPharmacistHere(staffId, facts)
+  return outcome === 'blocked' && (gate === 4 || ((gate === 6 || gate === 7) && isText(reason) && mayDo(staffId, facts.staff, 'mayOverrideSafety'))) && isPharmacistHere(staffId, facts)
 }
 
 /** Gate 1. It stops nothing: a shift that is not open begins with the payment, with an amount in the drawer that nobody knows. */

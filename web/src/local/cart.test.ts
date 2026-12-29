@@ -17,7 +17,7 @@ type Shop = Partial<Around> & { goods?: ProductForSale[] }
 const around = ({ goods = [], ...more }: Shop = {}): Around => ({
   products: new Map([thing(1), thing(2, {}, [price(10_000), price(8_000, { minQty: 3 })]), thing(3, { kind: 'drug', legalClass: 'general' }), ...goods].map((p) => [p.id, p])),
   lots: [lot(11, 1), lot(12, 1, { expiresOn: '2027-06-30' }), lot(21, 2), lot(31, 3)], today: '2026-06-15', at: 1_000, needsShift: false, isShiftOpen: null, isOnCredit: false, onDuty: [], posts: [],
-  staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
+  staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayOverrideSafety: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false,
   person: { id: 2, seesCost: true, ceiling: 'unlimited', sellerPinAt: null }, ...more,
 })
 const helper = { person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: null } }
@@ -364,8 +364,8 @@ test('POS-02/S119 POS-02/S120 one press is for all goods of the bill that need i
   const said = says(cart)
   expect([asked(said), said.lines.map((l) => l.newLotExpiresOn)]).toEqual([['', true, false], [null, null, null, null]])
   // Something else stops the bill too. Then it still asks, and does not pay.
-  const more = ok(addProduct(cart, looks(), 3, 1))
-  expect([asked(more), gates(says(more), looks()).some((g) => g.startsWith('12'))]).toEqual([['5:11 6:3', false, false], false])
+  const onCredit = looks({ isOnCredit: true })
+  expect([asked(cart, onCredit), gates(says(cart, onCredit), onCredit).some((g) => g.startsWith('12'))]).toEqual([['5:11 6:3', false, false], false])
   expect(asked(cart, looks({ goods: [thing(5, { hasIngredient: null }, [price(20_000)]), thing(6, { hasIngredient: null })] })), 'a price that changed').toEqual(['5:11 6:3', false, false])
   // One that needs it later keeps what was said of the other.
   const one = says(cartOf([[5, 2]], looks()))

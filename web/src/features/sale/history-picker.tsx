@@ -11,13 +11,13 @@ import type { Sale } from './use-sale'
 type HistoryPickerProps = {
   topic: ListTopic; label: string; sale: Pick<Sale, 'catalogue' | 'around'>; finder: Finder
   parts: readonly Part[]; onChange: (to: (parts: readonly Part[]) => readonly Part[]) => void
-  typed: string; onType: (text: string) => void
+  typed: string; hasToChoose: boolean; onType: (text: string) => void
 }
 
 const labels = { allergies: 'ค้นตัวยาหรือยี่ห้อที่แพ้ หรือพิมพ์เอง', conditions: 'ค้นหรือพิมพ์ชื่อโรค', medicines: 'ค้นตัวยาหรือยี่ห้อที่กินอยู่ หรือพิมพ์เอง' }
 
 /** What somebody has or takes: found by name in what this device knows, or in their words. */
-export function HistoryPicker({ topic, label, sale, finder, parts, onChange, typed, onType }: HistoryPickerProps) {
+export function HistoryPicker({ topic, label, sale, finder, parts, onChange, typed, hasToChoose, onType }: HistoryPickerProps) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const keepFocus = useFocusKept(input)
@@ -67,7 +67,7 @@ export function HistoryPicker({ topic, label, sale, finder, parts, onChange, typ
           id={id} ref={input} type="text" autoComplete="off" spellCheck={false} maxLength={100} value={typed} onChange={(event) => onType(event.target.value)} onKeyDown={onKeyDown}
           role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={`${id}list`} aria-activedescendant={options[at] ? `${id}${at}` : undefined} aria-describedby={`${id}hint`}
         />
-        {hasCode(typed) ? <FieldError id={`${id}hint`}>{codeWords}</FieldError> : <FieldDescription id={`${id}hint`}>{isMore ? 'แสดงเฉพาะรายการแรก ๆ พิมพ์เพิ่มให้แคบลง' : parts.length ? 'เพิ่มได้อีก' : 'ใส่อย่างน้อยหนึ่งชื่อ ระหว่างนี้นับเป็นไม่ทราบ จำชื่อไม่ได้ให้พิมพ์ตามที่ลูกค้าบอก'}</FieldDescription>}
+        {hasCode(typed) ? <FieldError id={`${id}hint`}>{codeWords}</FieldError> : hasToChoose ? <FieldError id={`${id}hint`}>ยังปิดไม่ได้ ชื่อนี้อาจเป็นวาร์ฟาริน ให้เลือกจากรายการ ไม่มีที่ตรงให้เลือกใส่ตามที่พิมพ์</FieldError> : <FieldDescription id={`${id}hint`}>{isMore ? 'แสดงเฉพาะรายการแรก ๆ พิมพ์เพิ่มให้แคบลง' : parts.length ? 'เพิ่มได้อีก' : 'ใส่อย่างน้อยหนึ่งชื่อ ระหว่างนี้นับเป็นไม่ทราบ จำชื่อไม่ได้ให้พิมพ์ตามที่ลูกค้าบอก'}</FieldDescription>}
       </Field>
       <div id={`${id}list`} role="listbox" aria-label={`ผลค้น ${label}`} className={options.length ? 'max-h-52 shrink-0 overflow-y-auto rounded-md border border-border bg-card' : 'hidden'}>
         {options.map((option, i) => (

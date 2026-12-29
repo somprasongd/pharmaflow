@@ -125,7 +125,7 @@ test.each([
 ] as const)('PAY-01/S15 %j with %j has the ceiling that limitOf of the server gives', (roles, rights, ceiling) => {
   const { person, staff } = sellerOf(me({ id: 7, roles: [...roles], rights: ['sell', ...rights] }))
   expect(person).toEqual({ id: 7, seesCost: false, ceiling, sellerPinAt: null })
-  expect(staff).toEqual([{ id: 7, mayDispense: false, mayExceedDiscount: rights.length > 0 }])
+  expect(staff).toEqual([{ id: 7, mayDispense: false, mayOverrideSafety: false, mayExceedDiscount: rights.length > 0 }])
 })
 
 test('PAY-01/S16 the right to sell goes during a sale: the page says that a bill is left, and it is all there when the right is back', async () => {
@@ -305,17 +305,15 @@ test('PAY-01/S20 the bill and what was sold are there when somebody comes back f
   expect([dialog(), leaves(), (await kept()).length]).toEqual(['', true, 1])
 })
 
-test('PAY-01/S22 a bill with a drug says at once that it cannot be sold, and what is left without it can', async () => {
+test('PAY-01/S22 POS-07/S24 a bill with a dangerous drug waits for a pharmacist and says so at the press, not that no drug can be sold, and what is left without it can', async () => {
   await selling()
   await scan(code)
-  expect(text()).not.toContain('ยังขายไม่ได้')
   await scan(codeOf(10))
-  await see('บิลที่มียาหรือสมุนไพรยังขายไม่ได้')
+  await shows(() => expect(text()).toContain('Demo Drug A (สมมติ) 500 mg'))
   await press('F4')
-  expect(dialog()).not.toContain('รับเงินสด')
+  expect([dialog().includes('รับเงินสด'), dialog().includes('ต้องให้เภสัชกรยืนยัน'), text().includes('ยังขายไม่ได้'), text().includes('ยังไม่เปิดให้ขาย')]).toEqual([false, true, false, false])
   await press('Escape')
   await click(button('เอา Demo Drug A (สมมติ) 500 mg ออก'))
-  await shows(() => expect(text()).not.toContain('บิลที่มียาหรือสมุนไพรยังขายไม่ได้'))
   await press('F4')
   expect(dialog()).toContain('รับเงินสด')
 })
