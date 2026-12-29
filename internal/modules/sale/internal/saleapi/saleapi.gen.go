@@ -573,6 +573,9 @@ type DrugData struct {
 	// Ingredients All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one
 	Ingredients []IngredientInSet `json:"ingredients"`
 
+	// Interactions Every ingredient here is a main one. A document about interactions was read for those that are in a pair or a gap, and for no other: for any other one none here means that it cannot be checked. hasSources of an ingredient is about warnings, and says nothing of this
+	Interactions InteractionsInSet `json:"interactions"`
+
 	// KnowsGroupMembers False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found
 	KnowsGroupMembers bool `json:"knowsGroupMembers"`
 
@@ -623,6 +626,53 @@ type IngredientInSet struct {
 
 // IngredientsKnown unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
 type IngredientsKnown string
+
+// InteractionCase The pairs of a rule of which all of this is the same. severity, effectTh and managementTh are here only when they are not those of the rule, and then they count
+type InteractionCase struct {
+	// AppliesTh Which forms it is about, in words. Null: the data say nothing of it
+	AppliesTh *string `json:"appliesTh"`
+
+	// AreasA As in WarnedIngredient. Another area is not checked, and never nothing found
+	AreasA   []string `json:"areasA"`
+	AreasB   []string `json:"areasB"`
+	EffectTh *string  `json:"effectTh,omitempty"`
+
+	// IsNamedInSource False: the documents name the group only, or are about another drug of it
+	IsNamedInSource bool    `json:"isNamedInSource"`
+	ManagementTh    *string `json:"managementTh,omitempty"`
+
+	// Pairs Two ingredients each: areasA is of the first one, and areasB of the second
+	Pairs    [][]int64 `json:"pairs"`
+	Severity *string   `json:"severity,omitempty"`
+}
+
+// InteractionGap defines model for InteractionGap.
+type InteractionGap struct {
+	IngredientIds []int64 `json:"ingredientIds"`
+
+	// SaidTh What documents say of these ingredients together with something, and is not, or not all, in the rules. So not all of it is checked
+	SaidTh string `json:"saidTh"`
+}
+
+// InteractionRule defines model for InteractionRule.
+type InteractionRule struct {
+	Cases    []InteractionCase `json:"cases"`
+	Code     string            `json:"code"`
+	EffectTh string            `json:"effectTh"`
+
+	// IsChecked As in AllergyWarning
+	IsChecked    bool   `json:"isChecked"`
+	ManagementTh string `json:"managementTh"`
+
+	// Severity stop, avoid, caution, separate or inform
+	Severity string `json:"severity"`
+}
+
+// InteractionsInSet Every ingredient here is a main one. A document about interactions was read for those that are in a pair or a gap, and for no other: for any other one none here means that it cannot be checked. hasSources of an ingredient is about warnings, and says nothing of this
+type InteractionsInSet struct {
+	Gaps  []InteractionGap  `json:"gaps"`
+	Rules []InteractionRule `json:"rules"`
+}
 
 // KeptProduct defines model for KeptProduct.
 type KeptProduct struct {
