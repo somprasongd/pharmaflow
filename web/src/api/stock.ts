@@ -30,6 +30,9 @@ import type {
   LotConflict,
   LotCorrected,
   LotCorrection,
+  LotMoveConflict,
+  LotMoveRequest,
+  LotMoved,
   LotWithHistory,
   ProblemResponse,
   ProductLots
@@ -591,4 +594,111 @@ export const useCorrectLot = <TError = LotConflict | ProblemResponse,
         TContext
       > => {
       return useMutation(getCorrectLotMutationOptions(options), queryClient);
+    }
+    export type moveLotResponse200 = {
+  data: LotMoved
+  status: 200
+}
+
+export type moveLotResponse409 = {
+  data: LotMoveConflict
+  status: 409
+}
+
+export type moveLotResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200 | 409>
+}
+
+export type moveLotResponseSuccess = (moveLotResponse200) & {
+  headers: Headers;
+};
+export type moveLotResponseError = (moveLotResponse409 | moveLotResponseDefault) & {
+  headers: Headers;
+};
+
+export type moveLotResponse = (moveLotResponseSuccess | moveLotResponseError)
+
+export const getMoveLotUrl = (id: number,) => {
+
+
+
+
+  return `/api/lots/${id}/move`
+}
+
+/**
+ * All of qty or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 403 needs_pharmacist: to is sellable, and it is a drug or may be one. Only a pharmacist of the shop with a licence number may do that. 404 lot_not_found also for a lot of another shop. 422 names the fields. From to_destroy it goes only to quarantined
+ * @summary Move some of a lot between what can be sold, the quarantine and what waits to be destroyed
+ */
+export const moveLot = async (id: number,
+    lotMoveRequest: LotMoveRequest, options?: RequestInit): Promise<moveLotResponse> => {
+
+  const res = await fetch(getMoveLotUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(lotMoveRequest)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: moveLotResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as moveLotResponse
+}
+
+
+
+
+
+export const getMoveLotMutationKey = () => ['moveLot'] as const;
+
+export const getMoveLotMutationOptions = <TError = LotMoveConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof moveLot>>, TError,MoveLotMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof moveLot>>, TError,MoveLotMutationVariables, TContext> => {
+
+const mutationKey = getMoveLotMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof moveLot>>, MoveLotMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  moveLot(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MoveLotMutationResult = NonNullable<Awaited<ReturnType<typeof moveLot>>>
+    export type MoveLotMutationBody = LotMoveRequest
+    export type MoveLotMutationError = LotMoveConflict | ProblemResponse
+    export type MoveLotMutationVariables = {id: number;data: LotMoveRequest}
+
+    /**
+ * All of qty or nothing. Send the same Idempotency-Key again when no answer came: that gives the same answer, and nothing moves twice. 403 needs_pharmacist: to is sellable, and it is a drug or may be one. Only a pharmacist of the shop with a licence number may do that. 404 lot_not_found also for a lot of another shop. 422 names the fields. From to_destroy it goes only to quarantined
+ * @summary Move some of a lot between what can be sold, the quarantine and what waits to be destroyed
+ */
+export const useMoveLot = <TError = LotMoveConflict | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof moveLot>>, TError,MoveLotMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof moveLot>>,
+        TError,
+        MoveLotMutationVariables,
+        TContext
+      > => {
+      return useMutation(getMoveLotMutationOptions(options), queryClient);
     }
