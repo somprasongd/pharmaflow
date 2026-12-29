@@ -298,6 +298,8 @@ paths:
       operationId: addPharmacistPost
       x-permission: record-duty-pharmacists
       summary: Save who is in charge or stands in
+      parameters:
+        - { name: seen, in: query, schema: { type: integer, format: int64 }, description: "Only after 409 ended, when somebody wants the same one again: the id of what last took the place of one like it, or cancelled it" }
       requestBody:
         required: true
         content:
@@ -305,7 +307,7 @@ paths:
             schema: { $ref: "#/components/schemas/PharmacistPostInput" }
       responses:
         "204":
-          description: "Saved, or there is one like it already. 422 names each field that is wrong, as they are called in the request"
+          description: "Saved, or there is one like it already. 422 names each field that is wrong, as they are called in the request. 409 ended: one like it was changed or cancelled after seen, so this may be an old one that is sent again"
         default:
           $ref: "#/components/responses/Problem"
   /api/pharmacist-posts/{id}/change:

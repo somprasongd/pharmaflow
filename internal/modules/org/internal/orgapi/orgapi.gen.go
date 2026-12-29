@@ -1198,6 +1198,12 @@ type Unlock struct {
 // Id defines model for Id.
 type Id = int64
 
+// AddPharmacistPostParams defines parameters for AddPharmacistPost.
+type AddPharmacistPostParams struct {
+	// Seen Only after 409 ended, when somebody wants the same one again: the id of what last took the place of one like it, or cancelled it
+	Seen *int64 `form:"seen,omitempty" json:"seen,omitempty"`
+}
+
 // ListTraceParams defines parameters for ListTrace.
 type ListTraceParams struct {
 	// Since From this moment on
@@ -1364,7 +1370,7 @@ type ServerInterface interface {
 	ListPharmacistPosts(c fiber.Ctx) error
 	// AddPharmacistPost Save who is in charge or stands in
 	// (POST /api/pharmacist-posts)
-	AddPharmacistPost(c fiber.Ctx) error
+	AddPharmacistPost(c fiber.Ctx, params AddPharmacistPostParams) error
 	// CancelPharmacistPost It does not count any more, and nothing takes its place
 	// (POST /api/pharmacist-posts/{id}/cancel)
 	CancelPharmacistPost(c fiber.Ctx, id Id) error
@@ -1806,8 +1812,27 @@ func (siw *ServerInterfaceWrapper) ListPharmacistPosts(c fiber.Ctx) error {
 // AddPharmacistPost operation middleware
 func (siw *ServerInterfaceWrapper) AddPharmacistPost(c fiber.Ctx) error {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AddPharmacistPostParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "seen" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "seen", query, &params.Seen, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter seen: %w", err).Error())
+	}
+
 	handler := func(c fiber.Ctx) error {
-		return siw.Handler.AddPharmacistPost(c)
+		return siw.Handler.AddPharmacistPost(c, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2989,7 +3014,8 @@ func (response ListPharmacistPostsdefaultJSONResponse) VisitListPharmacistPostsR
 }
 
 type AddPharmacistPostRequestObject struct {
-	Body *AddPharmacistPostJSONRequestBody
+	Params AddPharmacistPostParams
+	Body   *AddPharmacistPostJSONRequestBody
 }
 
 type AddPharmacistPostResponseObject interface {
@@ -4425,8 +4451,10 @@ func (sh *strictHandler) ListPharmacistPosts(ctx fiber.Ctx) error {
 }
 
 // AddPharmacistPost operation middleware
-func (sh *strictHandler) AddPharmacistPost(ctx fiber.Ctx) error {
+func (sh *strictHandler) AddPharmacistPost(ctx fiber.Ctx, params AddPharmacistPostParams) error {
 	var request AddPharmacistPostRequestObject
+
+	request.Params = params
 
 	var body AddPharmacistPostJSONRequestBody
 	var err error

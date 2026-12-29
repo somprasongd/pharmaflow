@@ -4,7 +4,7 @@ import { addPharmacistPost, cancelPharmacistPost, changePharmacistPost } from '@
 import { thaiDay } from '@/local/clock'
 import { inTime, plainText, resultOf } from '@/ui/answers'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
-import { formatDate, isDay, wrongYear } from '@/ui/dates'
+import { formatDate, formatDateTime, isDay, wrongYear } from '@/ui/dates'
 import { DateField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
@@ -22,6 +22,9 @@ const choices = (from: Map<number, string>, none: string): [string, string][] =>
 const mayStayEmpty = `เว้นได้ถ้า${UNKNOWN} ใส่ภายหลังได้`
 /** Not one that was changed or cancelled since. */
 const counts = ({ state }: PharmacistPost) => state !== 'replaced' && state !== 'cancelled'
+
+/** What took the place of one like its, or cancelled it, last. */
+const endOf = ({ posts }: PharmacistPosts, its: PharmacistPostInput) => posts.filter(({ replacesId }) => posts.some(({ id, post }) => id === replacesId && isSame(post, its))).toSorted((a, b) => b.id - a.id)[0]
 
 /** What it is opened for: to add one, or to change or cancel the one that was there. */
 export type Duty = { type: PharmacistPostType; was?: PharmacistPost; isCancel?: boolean }
@@ -48,11 +51,13 @@ export function DutyDialog({ type, was, isCancel = false, known, unsureRef, onRe
     const only = (ids: number[]) => (ids.length === 1 ? `${ids[0]}` : '')
     return { staffId: stands ? '' : only(known.pharmacists.map(({ id }) => id)), replacesStaffId: stands ? only([...inCharge]) : '', startsOn: stands ? '' : thaiDay(Date.now()), endsOn: '', notifiedOn: '', noticeRef: '', reason: '' }
   })
-  const [today] = useState(() => thaiDay(Date.now()))
+  const [today, setToday] = useState(() => thaiDay(Date.now()))
   const [failure, setFailure] = useState<Failure>()
   const isGone = useGone()
   /** Whether nobody knows the result of a change from here: the next answer may be that it was changed already. */
   const isMaybeMine = useRef(false)
+  /** The end of one like these, which was told here. Only who knows of it may save the same one again. */
+  const told = useRef<{ its: PharmacistPostInput; seen: number }>(undefined)
   const body = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!failure) return
@@ -67,11 +72,13 @@ export function DutyDialog({ type, was, isCancel = false, known, unsureRef, onRe
   // Who left stays in their own post, so that it can get an end.
   const staff = was ? new Map([[was.post.staffId, was.staff], ...people]) : people
   const confirm = isCancel ? 'ยกเลิกรายการ' : was ? 'บันทึกที่แก้' : `บันทึก${stands ? 'ผู้แทน' : 'ผู้มีหน้าที่'}`
-  const stillHolds = !isCancel && people.has(Number(typed.staffId)) && typed.startsOn <= today && (!typed.endsOn || typed.endsOn >= today)
+  const stillHolds = !isCancel && people.has(Number(typed.staffId)) && typed.startsOn <= today && (!isDay(typed.endsOn) || typed.endsOn >= today)
   const working = workingIn(known)
   const leavesNobody = working.length > 0 && working.every(({ id }) => id === was?.id) && !stillHolds
-  const own = (name: keyof typeof typed) => ({ value: typed[name], error: failure?.fields[name], onChange: (value: string) => setTyped((old) => ({ ...old, [name]: value })) })
+  const own = (name: keyof typeof typed) => ({ value: typed[name], error: failure?.fields[name], onChange: (value: string) => { setToday(thaiDay(Date.now())); setTyped((old) => ({ ...old, [name]: value })) } })
   const fail = (title: string, line: string) => setFailure({ title, lines: [line], fields: {} })
+  const failEnded = (end: PharmacistPost, more: string) => fail(`รายการเหมือนกันนี้เคยบันทึกไว้แล้ว และถูก${end.state === 'cancelled' ? 'ยกเลิก' : 'แก้'}ไปแล้ว ครั้งนี้จึงยังไม่ได้บันทึก`,
+    `${end.savedBy} ${end.state === 'cancelled' ? 'ยกเลิก' : 'แก้'}เมื่อ ${formatDateTime(end.savedAt)} เหตุผล: ${end.reason ?? UNKNOWN} · ปิดกล่องนี้ถ้าถูกแล้ว กด “${confirm}” อีกครั้ง${more}`)
 
   async function save() {
     setFailure(undefined)
@@ -90,17 +97,29 @@ export function DutyDialog({ type, was, isCancel = false, known, unsureRef, onRe
       unsureRef.current = undefined
       const found = list.posts.find((each) => counts(each) && isSame(each.post, last))
       if (found) return fail('ครั้งก่อนบันทึกไว้แล้ว ที่กรอกตอนนี้ยังไม่ได้บันทึก', `ครั้งก่อนคือ ${found.staff} เป็น${postNames[last.type]} ตั้งแต่ ${formatDate(last.startsOn)} ปิดกล่องนี้ถ้าถูกแล้ว กด “${confirm}” อีกครั้งจะเพิ่มอีกรายการตามที่กรอกไว้ตอนนี้`)
+      const end = endOf(list, last)
+      if (end) return failEnded(end, 'จะเพิ่มตามที่กรอกไว้ตอนนี้')
     }
-    const { isDone, isUnsure, problem } = resultOf(await (!was ? addPharmacistPost(next, { signal: inTime() }) : isCancel ? cancelPharmacistPost(was.id, { reason }, { signal: inTime() }) : changePharmacistPost(was.id, { reason, details: next }, { signal: inTime() })).catch(() => undefined))
+    const seen = told.current && isSame(told.current.its, next) ? told.current.seen : undefined
+    const { isDone, isUnsure, problem } = resultOf(await (!was ? addPharmacistPost(next, { seen }, { signal: inTime() }) : isCancel ? cancelPharmacistPost(was.id, { reason }, { signal: inTime() }) : changePharmacistPost(was.id, { reason, details: next }, { signal: inTime() })).catch(() => undefined))
     if (isGone()) return
     const list = await onReload()
-    const isThere = (each: PharmacistPost) => isSame(each.post, next) && (was ? each.replacesId === was.id && each.reason === reason && (each.state === 'cancelled') === isCancel : counts(each))
+    const isThere = (each: PharmacistPost) => isSame(each.post, next) && (was ? each.replacesId === was.id && each.reason === reason && each.state !== 'replaced' && (each.state === 'cancelled') === isCancel : counts(each))
     if (isDone || (isUnsure && list?.posts.some(isThere))) {
       if (!was) unsureRef.current = undefined
       return onDone(`${isCancel ? 'ยกเลิกแล้ว' : was ? 'แก้แล้ว' : 'บันทึกแล้ว'}: ${staff.get(next.staffId)} เป็น${postNames[type]} ตั้งแต่ ${formatDate(next.startsOn)}`)
     }
+    if (!was && problem?.code === 'ended') {
+      unsureRef.current = undefined
+      const end = list && endOf(list, next)
+      if (end) {
+        told.current = { its: next, seen: end.id }
+        return failEnded(end, 'ถ้าตั้งใจให้นับอีก')
+      }
+    }
     if (isUnsure && !was) unsureRef.current = next
-    setFailure(failureOf([...names, 'reason'], isUnsure ? undefined : problem, isMaybeMine.current))
+    const its = failureOf([...names, 'reason'], isUnsure ? undefined : problem, isMaybeMine.current)
+    setFailure(its.isOld ? { ...its, lines: ['ปิดกล่องนี้แล้วดูรายการล่าสุดก่อน ถ้ายังต้องแก้ ให้เริ่มจากรายการนั้น'] } : its)
     isMaybeMine.current ||= isUnsure
   }
 
@@ -120,7 +139,7 @@ export function DutyDialog({ type, was, isCancel = false, known, unsureRef, onRe
         )}
         {/* Above the reason, which has to be filled in, so that nobody confirms without passing it. */}
         {leavesNobody && <Notice kind="warn" title={`${isCancel ? 'ยกเลิก' : 'แก้แบบนี้'}แล้ววันนี้จะไม่มีเภสัชกรผู้มีหน้าที่ สาขานี้จะขายยาอันตรายและยาควบคุมพิเศษไม่ได้`} />}
-        {was && <TextField label={isCancel ? 'เหตุผลที่ยกเลิก' : 'เหตุผลที่แก้'} autoComplete="off" hint="ต้องใส่ สั้น ๆ" {...own('reason')} />}
+        {was && <TextField label={isCancel ? 'เหตุผลที่ยกเลิก' : 'เหตุผลที่แก้'} autoComplete="off" hint="ต้องใส่ สั้น ๆ · เก็บไว้ตลอด ห้ามใส่ข้อมูลสุขภาพ" {...own('reason')} />}
         <Failed failure={failure} />
       </div>
     </ConfirmDialog>

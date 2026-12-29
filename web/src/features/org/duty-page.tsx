@@ -83,7 +83,7 @@ export function DutyPage({ title, onStaff }: { title: string; onStaff?: () => vo
           {later.length > 0 && <><h2 className="text-lg font-semibold">จะเริ่ม</h2><DataTable label="ผู้มีหน้าที่และผู้แทนที่จะเริ่ม" columns={open} rows={later} rowKey={rowKey} /></>}
           <Folded title="ช่วงที่ผ่านมา" label="ผู้มีหน้าที่และผู้แทนช่วงที่ผ่านมา" columns={columns} rows={over} />
           <Folded title="ที่แก้หรือยกเลิกแล้ว" label="รายการที่แก้หรือยกเลิกแล้ว" columns={ended} rows={replaced} />
-          {asking && <DutyDialog {...asking} known={data} unsureRef={unsure} onReload={onReload} onCancel={() => setAsking(undefined)} onDone={(what) => { setAsking(undefined); setDone(`${what} · เครื่องขายได้รายการนี้เมื่อดึงข้อมูลครั้งถัดไป`) }}
+          {asking && <DutyDialog {...asking} known={data} unsureRef={unsure} onReload={onReload} onCancel={() => setAsking(undefined)} onDone={(what) => { setAsking(undefined); setDone(`${what} · ${asking.isCancel ? 'เครื่องขายยังนับรายการนี้จนกว่าจะดึงข้อมูลครั้งถัดไป' : 'เครื่องขายได้รายการนี้เมื่อดึงข้อมูลครั้งถัดไป'}`) }}
             focusAfter={() => (asking.opener instanceof HTMLElement && asking.opener.isConnected && asking.opener !== document.body ? asking.opener : said.current)} />}
         </>
       )}

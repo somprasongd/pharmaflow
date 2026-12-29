@@ -1,6 +1,7 @@
 package org
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,10 @@ func postsOf(t *testing.T, s *Service, who db.Actor) (out orgapi.ListPharmacistP
 	t.Helper()
 	got, err := handlers{s}.ListPharmacistPosts(WithCaller(t.Context(), Caller{Session: Session{Actor: who}}), orgapi.ListPharmacistPostsRequestObject{})
 	return *got.(*orgapi.ListPharmacistPosts200JSONResponse), err
+}
+
+func (s *Service) addPost(ctx context.Context, who db.Actor, form postForm) error {
+	return s.savePost(ctx, who, form, postChange{})
 }
 
 func TestPharmacistPosts(t *testing.T) {
@@ -165,11 +170,23 @@ func TestChangePosts(t *testing.T) {
 		}
 	}
 	const ok = "<nil>"
+	as := func(who db.Actor) context.Context {
+		return WithCaller(t.Context(), Caller{Session: Session{Actor: who}})
+	}
+	body := func(f postForm) orgapi.PharmacistPostInput {
+		return orgapi.PharmacistPostInput{StaffId: f.staff, Type: orgapi.PharmacistPostType(f.kind), StartsOn: f.starts, EndsOn: orNil(f.ends), NotifiedOn: orNil(f.notified), NoticeRef: orNil(f.ref)}
+	}
+	add := func(f postForm, seen int64) error {
+		_, err := handlers{s}.AddPharmacistPost(as(me), orgapi.AddPharmacistPostRequestObject{Params: orgapi.AddPharmacistPostParams{Seen: &seen}, Body: new(body(f))})
+		return err
+	}
 	change := func(who db.Actor, id int64, f postForm, reason string) error {
-		return s.savePost(t.Context(), who, f, postChange{of: id, reason: reason})
+		_, err := handlers{s}.ChangePharmacistPost(as(who), orgapi.ChangePharmacistPostRequestObject{Id: id, Body: &orgapi.PharmacistPostChange{Reason: reason, Details: body(f)}})
+		return err
 	}
 	cancel := func(who db.Actor, id int64, reason string) error {
-		return s.savePost(t.Context(), who, postForm{}, postChange{of: id, reason: reason, cancels: true})
+		_, err := handlers{s}.CancelPharmacistPost(as(who), orgapi.CancelPharmacistPostRequestObject{Id: id, Body: &orgapi.PharmacistPostCancel{Reason: reason}})
+		return err
 	}
 	first := postForm{staff: pharm, kind: inCharge, starts: d(-30)}
 	with := func(how func(*postForm)) postForm { f := first; how(&f); return f }
@@ -180,14 +197,17 @@ func TestChangePosts(t *testing.T) {
 	is("SYS-04/S20 without a reason", "invalid reason", change(me, 1, ends, " "))
 	is("SYS-04/S20 a long reason", "invalid reason", change(me, 1, ends, strings.Repeat("ก", 201)))
 	is("SYS-04/S21 without a reason", "invalid reason", cancel(me, 1, ""))
-	is("SYS-04/S20 the rules hold", "invalid endsOn", change(me, 1, with(func(f *postForm) { f.ends = d(-31) }), "สมมติ"))
-	is("SYS-04/S20 to somebody who is no pharmacist", "invalid staffId", change(me, 1, with(func(f *postForm) { f.staff = helper }), "สมมติ"))
+	is("SYS-04/S20 the rules hold", "invalid details.endsOn", change(me, 1, with(func(f *postForm) { f.ends = d(-31) }), "สมมติ"))
+	is("SYS-04/S20 to somebody who is no pharmacist", "invalid details.staffId", change(me, 1, with(func(f *postForm) { f.staff = helper }), "สมมติ"))
 	is("SYS-04/S20 as it is", ok, change(me, 1, first, "สมมติ"))
 	is("SYS-04/S22 without the right", "forbidden", change(at(1, helper), 1, ends, "สมมติ"))
 	is("SYS-04/S22 without the right", "forbidden", cancel(at(1, helper), 1, "สมมติ"))
 	is("SYS-04/S22 of another shop", "not_found", change(at(2, both), 1, with(func(f *postForm) { f.staff = second }), "สมมติ"))
 	is("SYS-04/S22 of another shop", "not_found", cancel(at(2, both), 1, "สมมติ"))
-	is("SYS-04/S22 of nobody", "not_found", cancel(me, 99, "สมมติ"))
+	for _, id := range []int64{99, 0, -1} {
+		is(fmt.Sprint("SYS-04/S22 of nobody: ", id), "not_found", cancel(me, id, "สมมติ"))
+		is(fmt.Sprint("SYS-04/S22 of nobody: ", id), "not_found", change(me, id, first, "สมมติ"))
+	}
 	if got := rows(t, owner, "select count(*)::text from org.pharmacist_post"); got != "1" {
 		t.Fatalf("SYS-04/S20 SYS-04/S22 %s rows", got)
 	}
@@ -197,11 +217,15 @@ func TestChangePosts(t *testing.T) {
 	is("SYS-04/S22 changed by somebody else", "changed", change(at(1, both), 1, ends, "ใส่วันสิ้นสุด สมมติ"))
 	is("SYS-04/S22 changed before", "changed", change(me, 1, first, "สมมติ"))
 	is("SYS-04/S22 changed before", "changed", cancel(me, 1, "สมมติ"))
+	is("SYS-04/S29 the new one sent again after somebody changed it", "ended", add(first, 0))
 	is("SYS-04/S21 cancelled", ok, cancel(me, 2, "ผิดคน สมมติ")) // 3
 	is("SYS-04/S21 sent again", ok, cancel(me, 2, "ผิดคน สมมติ"))
 	is("SYS-04/S22 cancelled before", "changed", change(me, 2, first, "สมมติ"))
 	is("SYS-04/S22 that is a cancellation", "changed", cancel(me, 3, "สมมติ"))
-	is("SYS-04/S21 the same one again", ok, s.addPost(t.Context(), me, first)) // 4
+	is("SYS-04/S22 sent again after it was cancelled", "changed", change(me, 1, ends, "ใส่วันสิ้นสุด สมมติ"))
+	is("SYS-04/S29 one like it was cancelled since", "ended", add(ends, 2))
+	is("SYS-04/S21 the same one again, by who knows of the end", ok, add(first, 2)) // 4
+	is("SYS-04/S29 and sent again", ok, add(first, 2))
 	if got := rows(t, owner, "select p::text from org.pharmacist_post p where id = 1"); got != kept {
 		t.Errorf("SYS-04/S20 the first one is %s, and was %s", got, kept)
 	}
@@ -225,17 +249,21 @@ func TestChangePosts(t *testing.T) {
 	}
 
 	exec(t, owner, "update org.staff set active = false where id = 2")
-	is("SYS-04/S23 left, and would go on", "invalid staffId", change(me, 4, with(func(f *postForm) { f.notified = d(-31) }), "สมมติ"))
-	is("SYS-04/S23 left, until tomorrow", "invalid staffId", change(me, 4, with(func(f *postForm) { f.ends = d(1) }), "สมมติ"))
+	is("SYS-04/S23 left, and would go on", "invalid details.staffId", change(me, 4, with(func(f *postForm) { f.notified = d(-31) }), "สมมติ"))
+	is("SYS-04/S23 left, until tomorrow", "invalid details.staffId", change(me, 4, with(func(f *postForm) { f.ends = d(1) }), "สมมติ"))
 	is("SYS-04/S23 left, until today", ok, change(me, 4, with(func(f *postForm) { f.ends = d(0) }), "ลาออก สมมติ")) // 5
 	is("SYS-04/S23 left, and cancelled", ok, cancel(me, 5, "สมมติ"))
 	exec(t, owner, "update org.staff set active = true where id = 2")
 
-	is("another one", ok, s.addPost(t.Context(), me, first)) // 7
+	is("another one", ok, add(first, 6)) // 7
 	if err := meanwhile(t, owner, `select from org.shop where id = 1 for no key update; insert into org.pharmacist_post (shop_id, staff_id, type, starts_on, replaces_id, is_cancelled, reason, created_by)
 		values (1, 2, 'in_charge', org.today() - 30, 7, true, 'สมมติ', 5)`, func() error { return change(me, 7, ends, "สมมติ") }); said(err) != "changed" {
 		t.Errorf("SYS-04/S22 cancelled at the same moment: %v", err)
 	}
+
+	is("one with an end", ok, add(ends, 8))  // 9
+	is("and one without", ok, add(first, 8)) // 10
+	is("SYS-04/S20 as another one that counts, but for the notice", "invalid details.staffId", change(me, 10, with(func(f *postForm) { f.ends, f.notified = d(5), d(-31) }), "สมมติ"))
 
 	trail := traceOf(t, s, me, about(orgapi.TraceKindStaff))
 	for _, part := range []string{`{"reason":"ใส่วันสิ้นสุด สมมติ","sentence":"` + Sentences[postChanged] + `"}`, `{"reason":"ผิดคน สมมติ","sentence":"` + Sentences[postCancelled] + `"}`,

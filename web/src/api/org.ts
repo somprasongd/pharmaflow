@@ -24,6 +24,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AddPharmacistPostParams,
   AfterRevoke,
   ColorModeChange,
   Device,
@@ -1782,20 +1783,28 @@ export type addPharmacistPostResponseError = (addPharmacistPostResponseDefault) 
 
 export type addPharmacistPostResponse = (addPharmacistPostResponseSuccess | addPharmacistPostResponseError)
 
-export const getAddPharmacistPostUrl = () => {
+export const getAddPharmacistPostUrl = (params?: AddPharmacistPostParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/pharmacist-posts`
+  return stringifiedParams.length > 0 ? `/api/pharmacist-posts?${stringifiedParams}` : `/api/pharmacist-posts`
 }
 
 /**
  * @summary Save who is in charge or stands in
  */
-export const addPharmacistPost = async (pharmacistPostInput: PharmacistPostInput, options?: RequestInit): Promise<addPharmacistPostResponse> => {
+export const addPharmacistPost = async (pharmacistPostInput: PharmacistPostInput,
+    params?: AddPharmacistPostParams, options?: RequestInit): Promise<addPharmacistPostResponse> => {
 
-  const res = await fetch(getAddPharmacistPostUrl(),
+  const res = await fetch(getAddPharmacistPostUrl(params),
   {
     ...options,
     method: 'POST',
@@ -1832,9 +1841,9 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof addPharmacistPost>>, AddPharmacistPostMutationVariables> = (props) => {
-          const {data} = props ?? {};
+          const {data,params} = props ?? {};
 
-          return  addPharmacistPost(data,fetchOptions)
+          return  addPharmacistPost(data,params,fetchOptions)
         }
 
 
@@ -1847,7 +1856,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type AddPharmacistPostMutationResult = NonNullable<Awaited<ReturnType<typeof addPharmacistPost>>>
     export type AddPharmacistPostMutationBody = PharmacistPostInput
     export type AddPharmacistPostMutationError = ProblemResponse
-    export type AddPharmacistPostMutationVariables = {data: PharmacistPostInput}
+    export type AddPharmacistPostMutationVariables = {data: PharmacistPostInput;params?: AddPharmacistPostParams}
 
     /** @summary Save who is in charge or stands in */
 export const useAddPharmacistPost = <TError = ProblemResponse,

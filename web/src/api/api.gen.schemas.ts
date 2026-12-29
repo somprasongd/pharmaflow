@@ -3983,6 +3983,11 @@ export type ChangeShopLogoParams = {
   replaces: number;
 };
 
+export type AddPharmacistPostParams = {
+  /** Only after 409 ended, when somebody wants the same one again: the id of what last took the place of one like it, or cancelled it */
+  seen?: number;
+};
+
 export type AttachToUnconfirmedParams = {
   /** The id of the answer */
   answer: number;
