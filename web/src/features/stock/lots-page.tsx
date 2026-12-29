@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ExpiringLot, ProductToSell } from '@/api/api.gen.schemas'
-import { getListExpiringLotsQueryKey, listExpiringLots } from '@/api/stock'
+import { getListExpiringLotsQueryKey, getListLotsQueryKey, listExpiringLots } from '@/api/stock'
 import { inTime, loaded } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { columnsOf, DataTable } from '@/ui/data-table'
@@ -40,7 +40,7 @@ export function LotsPage({ title, finder, onBill, ...rest }: ExpiringLotsProps &
   const product = productIn(search)
   return (
     <Page title={title}>
-      {finder?.((one) => { keepFocus(); client.setQueryData(nameKey(one.id), one); onSearch(`?product=${one.id}`) })}
+      {finder?.((one) => { keepFocus(); client.setQueryData(nameKey(one.id), one); void client.invalidateQueries({ queryKey: getListLotsQueryKey(one.id) }); onSearch(`?product=${one.id}`) })}
       <section ref={list} tabIndex={-1} aria-label={product ? 'Lot ของสินค้า' : 'Lot ตามวันหมดอายุ'} className="flex flex-col gap-4 rounded-md">
         {product ? <ProductLots key={product} id={product} mayAsk={mayCorrect} holder={holder} onBill={onBill} onBack={() => { keepFocus(); onSearch('') }} /> : <ExpiringLots {...rest} />}
       </section>
@@ -70,6 +70,9 @@ function ExpiringLots({ search, onSearch, mayCorrect = false, holder, onVoided }
   })
   const counts = data?.pages.at(-1)?.counts
   const rows = isPlaceholderData ? undefined : data?.pages.flatMap(({ lots }) => lots)
+  // The dialog may go on after a move, so it has the numbers of now.
+  const newest = rows?.find(({ id }) => id === toHold?.id)
+  if (newest && newest !== toHold) setToHold(newest)
   const isMore = !isPlaceholderData && hasNextPage
   const isChanged = !!rows && hasChanged(group, data?.pages ?? [])
   const asOf = rows && data?.pages.at(-1)?.asOf
