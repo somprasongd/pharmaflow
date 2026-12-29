@@ -609,12 +609,17 @@ func (q *Queries) CreateFirstShop(ctx context.Context, arg CreateFirstShopParams
 }
 
 const devicesAt = `-- name: DevicesAt :many
-select d.id from org.device d where d.shop_id = org.shop() and d.created_at <= $1 and (d.revoked_at is null or d.revoked_at > $1) order by d.id
+select d.id from org.device d where d.shop_id = org.shop() and (d.id = $1 or d.created_at <= $2 and (d.revoked_at is null or d.revoked_at > $2)) order by d.id
 `
 
-// Those that were of the shop at a time, and not revoked by then.
-func (q *Queries) DevicesAt(ctx context.Context, at pgtype.Timestamptz) ([]int64, error) {
-	rows, err := q.db.Query(ctx, devicesAt, at)
+type DevicesAtParams struct {
+	Device int64
+	At     pgtype.Timestamptz
+}
+
+// This one, whatever its clock says, and those that were of the shop at a time and not revoked by then.
+func (q *Queries) DevicesAt(ctx context.Context, arg DevicesAtParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, devicesAt, arg.Device, arg.At)
 	if err != nil {
 		return nil, err
 	}
@@ -939,6 +944,31 @@ func (q *Queries) ForgetPinKeys(ctx context.Context) error {
 	return err
 }
 
+const hasClash = `-- name: HasClash :one
+select exists (select from (select substring(encode(o.body, 'escape') from '(?i)"seq"\s*:\s*([0-9]{1,16})(?![0-9])')::bigint as n, coalesce(substring(encode(o.body, 'escape') from '(?i)"series"\s*:\s*"([0-9A-Za-z]{1,20})"'), '') as series
+  from org.device_event_other o where o.shop_id = org.shop() and o.device_id = $1) k where k.series = $2::text and k.n between $3::bigint and $4::bigint)::boolean as is_so
+`
+
+type HasClashParams struct {
+	Device int64
+	Series string
+	Since  int64
+	Until  int64
+}
+
+// Whether something from one number to another of a series was only kept, as its number or its event was used before: it may say that somebody left. Reads body as EventNumbers does.
+func (q *Queries) HasClash(ctx context.Context, arg HasClashParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasClash,
+		arg.Device,
+		arg.Series,
+		arg.Since,
+		arg.Until,
+	)
+	var is_so bool
+	err := row.Scan(&is_so)
+	return is_so, err
+}
+
 const hasDevicesFromBefore = `-- name: HasDevicesFromBefore :one
 select exists (select from org.device d where d.shop_id = org.shop() and d.epoch <> $1::text)
 `
@@ -985,6 +1015,38 @@ func (q *Queries) IdleLimits(ctx context.Context, staff *int64) ([]IdleLimitsRow
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const inChargeAt = `-- name: InChargeAt :many
+select distinct p.staff_id from org.pharmacist_post p where p.shop_id = org.shop() and not p.is_cancelled and p.created_at <= $1::timestamptz
+  and ($2::timestamptz at time zone 'Asia/Bangkok')::date between p.starts_on and coalesce(p.ends_on, 'infinity')
+  and not exists (select from org.pharmacist_post n where n.shop_id = p.shop_id and n.replaces_id = p.id and n.created_at <= $2::timestamptz)
+`
+
+type InChargeAtParams struct {
+	SavedUntil pgtype.Timestamptz
+	At         pgtype.Timestamptz
+}
+
+// Of whom a post held at a time, by what somebody had saved by then: neither a row of later nor a change of later counts.
+func (q *Queries) InChargeAt(ctx context.Context, arg InChargeAtParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, inChargeAt, arg.SavedUntil, arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var staff_id int64
+		if err := rows.Scan(&staff_id); err != nil {
+			return nil, err
+		}
+		items = append(items, staff_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -3035,26 +3097,6 @@ func (q *Queries) WaitingEvent(ctx context.Context, id int64) (WaitingEventRow, 
 		&i.SealedPin,
 	)
 	return i, err
-}
-
-const wasInCharge = `-- name: WasInCharge :one
-select exists (select from org.pharmacist_post p where p.shop_id = org.shop() and p.staff_id = $1 and not p.is_cancelled and p.created_at <= $2::timestamptz
-  and ($3::timestamptz at time zone 'Asia/Bangkok')::date between p.starts_on and coalesce(p.ends_on, 'infinity')
-  and not exists (select from org.pharmacist_post n where n.shop_id = p.shop_id and n.replaces_id = p.id and n.created_at <= $3::timestamptz))::boolean as is_so
-`
-
-type WasInChargeParams struct {
-	Staff      int64
-	SavedUntil pgtype.Timestamptz
-	At         pgtype.Timestamptz
-}
-
-// Whether a post of this person held at a time, by what somebody had saved by then: neither a row of later nor a change of later counts.
-func (q *Queries) WasInCharge(ctx context.Context, arg WasInChargeParams) (bool, error) {
-	row := q.db.QueryRow(ctx, wasInCharge, arg.Staff, arg.SavedUntil, arg.At)
-	var is_so bool
-	err := row.Scan(&is_so)
-	return is_so, err
 }
 
 const whoUsedDevice = `-- name: WhoUsedDevice :many

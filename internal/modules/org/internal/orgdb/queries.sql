@@ -301,11 +301,11 @@ insert into org.device_event (event_id, series, device_seq, kind, happened_at, s
 values (sqlc.arg(event)::text::uuid, sqlc.narg(series), sqlc.arg(seq), sqlc.arg(kind), sqlc.arg(at), nullif(sqlc.arg(staff)::bigint, 0), sqlc.arg(content), nullif(sqlc.arg(result)::text, ''),
   sqlc.arg(in_pause), sqlc.narg(key)::text::uuid, sqlc.narg(sealed), case when sqlc.arg(result)::text not in ('', 'waiting') then clock_timestamp() end, sqlc.narg(approved), sqlc.narg(unlock), nullif(sqlc.arg(duty_why)::text, ''));
 
--- name: WasInCharge :one
--- Whether a post of this person held at a time, by what somebody had saved by then: neither a row of later nor a change of later counts.
-select exists (select from org.pharmacist_post p where p.shop_id = org.shop() and p.staff_id = sqlc.arg(staff) and not p.is_cancelled and p.created_at <= sqlc.arg(saved_until)::timestamptz
+-- name: InChargeAt :many
+-- Of whom a post held at a time, by what somebody had saved by then: neither a row of later nor a change of later counts.
+select distinct p.staff_id from org.pharmacist_post p where p.shop_id = org.shop() and not p.is_cancelled and p.created_at <= sqlc.arg(saved_until)::timestamptz
   and (sqlc.arg(at)::timestamptz at time zone 'Asia/Bangkok')::date between p.starts_on and coalesce(p.ends_on, 'infinity')
-  and not exists (select from org.pharmacist_post n where n.shop_id = p.shop_id and n.replaces_id = p.id and n.created_at <= sqlc.arg(at)::timestamptz))::boolean as is_so;
+  and not exists (select from org.pharmacist_post n where n.shop_id = p.shop_id and n.replaces_id = p.id and n.created_at <= sqlc.arg(at)::timestamptz);
 
 -- name: DutiesAt :many
 -- The last that each device said of each person until then: the last number of each series, and of those the last by the clock.
@@ -318,8 +318,13 @@ select distinct on (l.device_id, l.staff_id) l.device_id, l.staff_id::bigint as 
 from last l join org.device d on d.shop_id = l.shop_id and d.id = l.device_id order by l.device_id, l.staff_id, l.is_same desc, l.happened_at desc, l.device_seq desc, l.id desc;
 
 -- name: DevicesAt :many
--- Those that were of the shop at a time, and not revoked by then.
-select d.id from org.device d where d.shop_id = org.shop() and d.created_at <= sqlc.arg(at) and (d.revoked_at is null or d.revoked_at > sqlc.arg(at)) order by d.id;
+-- This one, whatever its clock says, and those that were of the shop at a time and not revoked by then.
+select d.id from org.device d where d.shop_id = org.shop() and (d.id = sqlc.arg(device) or d.created_at <= sqlc.arg(at) and (d.revoked_at is null or d.revoked_at > sqlc.arg(at))) order by d.id;
+
+-- name: HasClash :one
+-- Whether something from one number to another of a series was only kept, as its number or its event was used before: it may say that somebody left. Reads body as EventNumbers does.
+select exists (select from (select substring(encode(o.body, 'escape') from '(?i)"seq"\s*:\s*([0-9]{1,16})(?![0-9])')::bigint as n, coalesce(substring(encode(o.body, 'escape') from '(?i)"series"\s*:\s*"([0-9A-Za-z]{1,20})"'), '') as series
+  from org.device_event_other o where o.shop_id = org.shop() and o.device_id = sqlc.arg(device)) k where k.series = sqlc.arg(series)::text and k.n between sqlc.arg(since)::bigint and sqlc.arg(until)::bigint)::boolean as is_so;
 
 -- name: NextAfter :one
 -- The first number after one of a series that went to something later than a time, or 0. Also 0 when any of them came more than five

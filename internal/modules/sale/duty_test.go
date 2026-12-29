@@ -42,7 +42,7 @@ func (d *tills) begin(t *testing.T) {
 
 // does takes one step after another, 10 minutes apart or as many as it has before a colon, on device 1, or on 2 after an @. It gives for each bill what the queue says of the duty:
 // - nothing, none NoPharmacist, ? DutyUnproven. on4 is a duty of 4 whose PIN is right (/wrong, and /right/paused), left4 its end, b a bill with the drug and soap one without,
-// lock something of the screen, later the same after all bills, ahead a duty of 4 that came before its time, shift, gap a number of which nothing came, broken one that nobody could read, series another series, and revoked the end of the device.
+// lock something of the screen, later the same after all bills, ahead a duty of 4 that came before its time, shift, gap a number of which nothing came, broken one that nobody could read, clash an off_duty with the number of what came before it, series another series, and revoked the end of the device.
 func (d *tills) does(t *testing.T, steps string) string {
 	t.Helper()
 	var said []string
@@ -86,6 +86,9 @@ func (d *tills) does(t *testing.T, steps string) string {
 				select 1, %d, 'x', gen_random_uuid(), gen_random_uuid(), '%s', %d, 'open', 0, null, null, null, null, null, '%s'`, on, d.name[on], seq, at))
 		case "broken":
 			d.run(t, fmt.Sprintf(`insert into org.device_event_other (shop_id, device_id, why, content, body) values (1, %d, 'unreadable', sha256('%d'), '{"series":"%s","seq":%[2]d}')`, on, seq, d.name[on]))
+		case "clash":
+			d.seqs[on]--
+			d.run(t, fmt.Sprintf(`insert into org.device_event_other (shop_id, device_id, why, content, body) values (1, %d, 'other_content', sha256('%d'), '{"series":"%s","seq":%[2]d,"kind":"off_duty"}')`, on, seq-1, d.name[on]))
 		case "gap":
 		case "series":
 			d.name[on], d.seqs[on] = d.name[on]+"2", 0
@@ -138,6 +141,15 @@ func TestABillNeedsAPharmacistOnDuty(t *testing.T) {
 		{"SYS-04/S64 before the duty", "gap on4 b", "-"},
 		{"SYS-04/S64 they were away before", "revoked@2 gap lock b", "?"},
 		{"SYS-04/S65 the device was cleared", "revoked@2 on4 b series b on4 b", "- ? -"},
+		{"SYS-04/S65 something of the series before did not come", "revoked@2 gap series b", "?"},
+		{"SYS-04/S65 nor when it told more since", "revoked@2 gap series lock b", "?"},
+		{"SYS-04/S65 on duty in the new one", "revoked@2 gap series on4 b left4 b", "- none"},
+		{"SYS-04/S66 the series before of the other one", "gap@2 series@2 later@2 lock b", "?"},
+		{"SYS-04/S66 which told more before the sale", "gap@2 series@2 lock@2 later@2 lock b", "?"},
+		{"SYS-04/S66 which got another after the sale", "gap@2 lock 60:series@2 later@2 -30:b", "?"},
+		{"SYS-04/S66 whoever left it in the new one", "gap@2 series@2 on4@2 left4@2 later@2 lock b", "none"},
+		{"SYS-04/S67 an end of the duty that was only kept", "on4 lock clash b on4 b", "? -"},
+		{"SYS-04/S67 with the number of the duty", "on4 clash b", "?"},
 		{"SYS-04/S66 on the other one, which told nothing since", "on4@2 lock@2 lock b", "?"},
 		{"SYS-04/S66 on the other one, which told more since", "on4@2 lock later@2 b", "-"},
 		{"SYS-04/S66 they left it", "on4@2 left4@2 lock later@2 b", "none"},
@@ -151,7 +163,7 @@ func TestABillNeedsAPharmacistOnDuty(t *testing.T) {
 		{"SYS-04/S68 no longer in charge", "revoked@2 on3 b", "none"},
 		{"SYS-04/S68 nobody who may", "revoked@2 on5 b", "none"},
 		{"SYS-04/S69 a wrong PIN", "revoked@2 on4/wrong b on4/old b", "none none"},
-		{"SYS-04/S69 nobody can tell of the PIN", "revoked@2 on4/unknown b on4/right/paused b on4/wrong/paused b", "? ? none"},
+		{"SYS-04/S69 nobody can tell of the PIN", "revoked@2 on4/unknown b on4/right/paused b on4/wrong/paused b on4/old/paused b", "? ? ? ?"},
 	} {
 		d.begin(t)
 		equal(t, c.scenario+": "+c.steps, d.does(t, c.steps), c.want)
@@ -159,6 +171,12 @@ func TestABillNeedsAPharmacistOnDuty(t *testing.T) {
 	d.begin(t)
 	d.at = time.Now().Add(-6 * 24 * time.Hour)
 	equal(t, "SYS-04/S62 nobody ended it for days", d.does(t, "on4 b 5000:b lock b"), "- - -")
+	d.begin(t)
+	d.at = time.Now().Add(-48 * time.Hour)
+	equal(t, "SYS-04/S65 somebody else was in charge too", d.does(t, "revoked@2 gap series on4 left4 b"), "?")
+	d.begin(t)
+	d.run(t, "update org.device set created_at = now() where id = 1")
+	equal(t, "SYS-04/S64 the device was added after the sale by its clock", d.does(t, "revoked@2 gap lock b"), "?")
 }
 
 // event is a duty of 4, or its end, as number seq of device 1 at a time.
@@ -200,6 +218,11 @@ func TestWhatDecidesOnDuty(t *testing.T) {
 		equal(t, "SYS-04/S67 "+what, d.duty(t), c.want)
 	}
 
+	for _, steps := range []string{"on4 left4", "on4 lock", "on4 shift"} {
+		fresh()
+		d.does(t, steps)
+		equal(t, "SYS-04/S67 the number of something else: "+steps, bill("2"), "?")
+	}
 	fresh()
 	d.event(t, "duty", 1, hours(-1), "right")
 	d.sale(t, 1, SoldWith{Epoch: "made up", SetAt: time.Now().Add(time.Minute).Format(time.RFC3339)}, "", "A", "2", true)
@@ -285,7 +308,7 @@ func TestADutyComesWhileABillIsRecorded(t *testing.T) {
 	d, at := newTills(t), &meanwhile{}
 	d.traced(t, at)
 	for _, c := range []struct{ before, comes, first string }{{"revoked@2 lock", "on4", "-"}, {"revoked@2 on4", "left4", "none"}} {
-		for _, name := range []string{"LockDevice", "IsNumberGood", "DutiesAt", "EventsBetween", "LacksNumbers", "PeopleAt", "WasInCharge", "DevicesAt", "SentBefore"} {
+		for _, name := range []string{"LockDevice", "IsNumberGood", "DutiesAt", "EventsBetween", "LacksNumbers", "PeopleAt", "InChargeAt", "DevicesAt", "SentBefore"} {
 			d.begin(t)
 			d.does(t, c.before)
 			*at = meanwhile{name, func() { d.does(t, c.comes) }}

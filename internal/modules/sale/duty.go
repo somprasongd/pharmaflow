@@ -30,24 +30,27 @@ func onDuty(b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool) 
 		if before, err := with.before(ctx, r); err != nil || before != nil {
 			return org.DutyUnknown, err
 		}
-		// A device gets another series when it was cleared, and then nobody is on duty on it any more although nobody left. So only its last series tells of anybody.
+		// A device gets another series when it was cleared, or when nobody could read its last number. Of the end of the one before nobody can tell what did not come.
 		hasAll := func(device int64, series string, after int64) (bool, error) {
-			last, until, isFromStart := *row.Series, use.Seq, series == "" && after == 0
+			isFromStart, until := series == "" && after == 0, use.Seq
+			last, err := q.LastSeries(ctx, saledb.LastSeriesParams{Shop: shop, Device: device})
+			if db.NoRow(err) {
+				return isFromStart, nil // it never numbered anything, so nobody was on duty on it
+			}
+			if err != nil || isFromStart && last.N > 1 || !isFromStart && series != last.Name {
+				return false, err
+			}
 			if device != use.Device {
-				var err error
-				if last, err = q.LastSeries(ctx, saledb.LastSeriesParams{Shop: shop, Device: device}); db.NoRow(err) {
-					return isFromStart, nil // it never numbered anything, so nobody was on duty on it
-				} else if err != nil {
+				if until, err = org.NextAfter(ctx, r, device, last.Name, after, at.Add(fastClock)); err != nil || until == 0 {
 					return false, err
 				}
-				if until, err = org.NextAfter(ctx, r, device, last, after, at.Add(fastClock)); err != nil {
-					return false, err
-				}
+			} else if isTaken, err := isTaken(ctx, r, use); err != nil || isTaken {
+				return false, err
 			}
-			if series != last && !isFromStart || until == 0 {
-				return false, nil
+			if isOther, err := org.HasClash(ctx, r, device, last.Name, after, until); err != nil || isOther {
+				return false, err
 			}
-			lacks, err := lacksBetween(ctx, r, device, last, after, until)
+			lacks, err := lacksBetween(ctx, r, device, last.Name, after, until)
 			return !lacks, err
 		}
 		if first, err := org.PharmacistAt(ctx, r, use, hasAll); err != nil || first == org.DutyUnknown {
@@ -55,6 +58,15 @@ func onDuty(b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool) 
 		}
 		return org.PharmacistAt(ctx, r, use, hasAll) // all that was counted is in this answer
 	}
+}
+
+// isTaken is whether an event of a person or of a shift has the number of the bill.
+func isTaken(ctx context.Context, r db.Reader, use org.Use) (bool, error) {
+	events, err := org.EventsBetween(ctx, r, use.Device, *use.Series, use.Seq-1, use.Seq+1)
+	if err != nil || len(events) > 0 {
+		return true, err
+	}
+	return saledb.New(r).IsOfShift(ctx, saledb.IsOfShiftParams{Shop: r.Actor().Shop, Device: use.Device, Series: *use.Series, Seq: use.Seq})
 }
 
 // ofDuty is what people have to look at then. When it fails the bill stays: an error is only that the transaction is lost.

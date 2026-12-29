@@ -2,6 +2,7 @@ package org
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -33,11 +34,15 @@ func whyNoDuty(ctx context.Context, r db.Reader, staff int64, at time.Time) (str
 	case !was.Is(Pharmacist) || !was.May(Dispense):
 		return dutyNoRight, nil
 	}
-	isInCharge, err := orgdb.New(r).WasInCharge(ctx, orgdb.WasInChargeParams{Staff: staff, At: pgtype.Timestamptz{Time: at, Valid: true}, SavedUntil: pgtype.Timestamptz{Time: at.Add(aroundUnlock), Valid: true}})
-	if err != nil || isInCharge {
+	inCharge, err := inChargeAt(ctx, r, at)
+	if err != nil || slices.Contains(inCharge, staff) {
 		return "", err
 	}
 	return dutyNotInCharge, nil
+}
+
+func inChargeAt(ctx context.Context, r db.Reader, at time.Time) ([]int64, error) {
+	return orgdb.New(r).InChargeAt(ctx, orgdb.InChargeAtParams{At: pgtype.Timestamptz{Time: at, Valid: true}, SavedUntil: pgtype.Timestamptz{Time: at.Add(aroundUnlock), Valid: true}})
 }
 
 // DutyState is whether somebody was on duty. Its zero is that nobody can tell.
@@ -104,8 +109,11 @@ func DutiesAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64,
 		switch isOn := row.Kind == string(SealDuty); {
 		case !isWhole:
 			d.Is = DutyUnknown
-		case !isOn || d.PIN == PINWrong || d.PIN == PINOld:
-		case d.PIN != PINRight || row.InPause || d.Why == dutyUnknown:
+		case !isOn:
+		case row.InPause: // whatever that PIN was, as nobody counts it
+			d.Is = DutyUnknown
+		case d.PIN == PINWrong || d.PIN == PINOld:
+		case d.PIN != PINRight || d.Why == dutyUnknown:
 			d.Is = DutyUnknown
 		case d.Why == "":
 			d.Is = DutyOn
@@ -117,12 +125,13 @@ func DutiesAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64,
 
 // PharmacistAt is whether somebody was on duty in the shop of the transaction at u.At who might hand over dangerous drugs then, and was in charge of the shop or stood in by
 // what somebody had saved by then. It goes as gate 3 of the terminal does (packages/rules/src/gates/pharmacist.ts), so a duty has no end but the one that somebody told: a
-// shop that forgot to end one yesterday sells on. DutyOff only when every device of the shop told everything until then, as else somebody may be blamed for what did not come.
+// shop that forgot to end one yesterday sells on. DutyOff only when each device of the shop told everything until then, or the last of everybody
+// who was in charge and all since: else somebody may be blamed for what did not come.
 // hasAll: as in DutiesAt, and of no series and after 0 whether the server has all that the device ever numbered. The device of u is looked at first and mostly alone: a till sells
 // such a drug only when somebody is on duty on it. Something may come
 // after the duties were read and before hasAll counts it. So ask again when it is not DutyUnknown: that answer has all that was counted.
 func PharmacistAt(ctx context.Context, r db.Reader, u Use, hasAll func(device int64, series string, after int64) (bool, error)) (DutyState, error) {
-	why := map[int64]string{} // whoever could not be on duty then, whatever any device says
+	why, isKnown := map[int64]string{}, map[[2]int64]bool{} // whoever could not be on duty then, whatever any device says, and of whom which device told the last
 	for _, isAlone := range []bool{true, false} {
 		all, err := DutiesAt(ctx, r, u, func(device int64, series string, after int64) (bool, error) {
 			if isAlone && device != u.Device {
@@ -135,6 +144,7 @@ func PharmacistAt(ctx context.Context, r db.Reader, u Use, hasAll func(device in
 		}
 		isOpen := false
 		for _, d := range all {
+			isKnown[[2]int64{d.Device, d.Staff}] = true
 			if d.Is == DutyOff || isAlone && d.Device != u.Device {
 				continue
 			}
@@ -154,16 +164,28 @@ func PharmacistAt(ctx context.Context, r db.Reader, u Use, hasAll func(device in
 			return DutyUnknown, nil
 		}
 	}
-	devices, err := orgdb.New(r).DevicesAt(ctx, pgtype.Timestamptz{Time: u.At, Valid: true})
+	inCharge, err := inChargeAt(ctx, r, u.At)
+	if err != nil {
+		return DutyUnknown, err
+	}
+	devices, err := orgdb.New(r).DevicesAt(ctx, orgdb.DevicesAtParams{Device: u.Device, At: pgtype.Timestamptz{Time: u.At, Valid: true}})
 	if err != nil {
 		return DutyUnknown, err
 	}
 	for _, one := range devices {
+		if len(inCharge) > 0 && !slices.ContainsFunc(inCharge, func(staff int64) bool { return !isKnown[[2]int64{one, staff}] }) {
+			continue
+		}
 		if isWhole, err := hasAll(one, "", 0); err != nil || !isWhole {
 			return DutyUnknown, err
 		}
 	}
 	return DutyOff, nil
+}
+
+// HasClash is whether a device used a number from since to until of a series, or an event of that number, for two things. Then nobody can tell what it said.
+func HasClash(ctx context.Context, r db.Reader, device int64, series string, since, until int64) (bool, error) {
+	return orgdb.New(r).HasClash(ctx, orgdb.HasClashParams{Device: device, Series: series, Since: since, Until: until})
 }
 
 // NextAfter is the first number of a series, from since on, that a device gave to something of its screen, an approval or a duty after a time by its clock. 0: it told of
