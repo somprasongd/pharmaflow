@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Me, PendingWork } from '@/api/api.gen.schemas'
-import { choose, click, find, mount } from '@/ui/testing'
+import { choose, click, find, mount, settled, until } from '@/ui/testing'
 import { linkTo } from './app'
 import { Program } from './program'
 
@@ -51,6 +51,8 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 30)) })
+/** Waits for what comes of an answer that was held back, however slow the machine is. */
+const comes = (check: () => void) => until(async () => { await act(async () => {}); check() })
 const open = async () => { await mount(<Program />); await settle() }
 const main = () => find('main').textContent
 const questions = () => asked.filter((path) => path === '/api/pending').length
@@ -230,8 +232,11 @@ test('SYS-07/S18 another person sees nothing of the one before, also when that a
   await settle()
   expect([!!document.querySelector('[title="สมมติ สอง"]'), main().includes('product.waiting'), mark()]).toEqual([true, false, 'งานค้าง'])
   release()
-  await settle()
-  expect(groups()).toEqual([['ทำเมื่อว่าง', 'สมมติ topic.unconfirmed2 รายการ']])
+  const own = () => expect(groups()).toEqual([['ทำเมื่อว่าง', 'สมมติ topic.unconfirmed2 รายการ']])
+  await comes(own)
+  // Nor does the answer to the one before take its place afterwards.
+  await act(settled)
+  own()
 })
 
 test('SYS-07/S19 the bar at the bottom says how many kinds there are, nothing without work, and ? when nobody knows', async () => {
@@ -254,8 +259,7 @@ test('SYS-07/S19 while it is asked again after no answer the bar still says that
   await follow(menu('/dashboard'))
   expect([questions(), mark()]).toEqual([2, 'งานค้าง? ไม่ทราบจำนวน'])
   release()
-  await settle()
-  expect(mark()).toBe('งานค้าง3 เรื่อง')
+  await comes(() => expect(mark()).toBe('งานค้าง3 เรื่อง'))
 })
 
 const shift = (id: number, since: string | null) => ({ title: `หน้าร้านสมมติ (${id})`, detail: 'คนเปิด: สมมติ สอง', since, openAt: `/sale/shifts?shift=${id}` })
