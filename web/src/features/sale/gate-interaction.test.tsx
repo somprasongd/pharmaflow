@@ -10,6 +10,7 @@ import { newIn, nothingNoted, withNoted } from '@/local/noted'
 import { approveMadeUp as approveAs, cartOf, lot, productName, shopWith, staffName, thing } from '@/samples/sale-gates'
 import { choose, click, find, mount, pass, press } from '@/ui/testing'
 import { GatePanel } from './gate-panel'
+import { reasons } from './gate-words'
 
 // Two drugs that must not be taken together, at the panel (gate 7). Every drug, effect and reason here is made up. 1 helps, 2 owns the shop, 3 is the pharmacist.
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
@@ -29,7 +30,7 @@ function shop(rules: Interaction[], { notCovered = [], legalClass = 'general', .
 const billOf = (its: Around, ...ids: number[]) => cartOf(its, ids.map((id) => [id, 1]))
 const takes = (cart: Cart, its: Around, ...ids: number[]) => setAnswer(cart, its, 'medicines', { is: 'yes', these: ids.map((ingredientId) => ({ ingredientId })) }).cart
 const without = (cart: Cart, its: Around, productId: number) => removeLine(cart, its, cart.lines.find((l) => l.productId === productId)!.key).cart
-const stops = ({ stops: its }: CheckedCart) => its.filter((f) => f.because !== 'not_built').map((f) => f.gate)
+const stops = ({ stops: its }: CheckedCart) => its.map((f) => f.gate)
 const [reason, enter] = ['เหตุผลสมมติ', 'ใส่ PIN ของ เภสัชกรสมมติ']
 
 type Props = ComponentProps<typeof GatePanel>
@@ -154,4 +155,48 @@ test('SAF-03/S17 less of what was noted is not asked again, and anything worse i
   const now = (more: Partial<Interaction>) => asks(avoid, cart, cart, shop([rule(1, 2, { severity: 'avoid', ...more })]))
   expect([now({}), now({ effect: 'ผลอื่นสมมติ' }), now({ code: 'OTHER' }), now({ isChecked: false }), now({ severity: 'stop', isChecked: false }), now({ severity: 'made_up' })])
     .toEqual([[], ['interaction_avoid'], ['interaction_avoid'], ['interaction_avoid'], ['interaction_stop_unchecked'], ['interaction_level_unknown']])
+})
+
+test('POS-07/S25 who may hand over drugs but not go past the gates confirms gate 4 alone, and the panel says whom it still needs', async () => {
+  const [may, mayNot] = [true, false].map((mayOverrideSafety) => ({ staff: [{ id: 3, mayDispense: true, mayOverrideSafety, mayExceedDiscount: false }] }))
+  const [its, one] = [shop([rule(1, 2)], { legalClass: 'dangerous', ...mayNot }), shop([rule(1, 2)], { legalClass: 'dangerous', ...may })]
+  const cart = billOf(its, 5, 6)
+  const [shown, other] = [checkCart(cart, its), checkCart(cart, one)]
+  const gates = (now: Around, result: CheckedCart) => approversOf(cart, now, result).map((a) => [a.staffId, [...new Set(a.confirms.map((f) => f.gate))]])
+  expect([gates(its, shown), gates(one, other)]).toEqual([[[3, [4]]], [[3, [4, 7]]]])
+  expect([approveAs(cart, its, 3, shown, [], reason).approval!.gates, approveAs(cart, one, 3, other, [], reason).approval!.gates]).toEqual([[4], [4, 7]])
+  const missing = 'ไม่พบเภสัชกรที่มีหน้าที่ปฏิบัติการของสาขานี้ในวันนี้ และมีสิทธิ์ข้ามด่านความปลอดภัย จากข้อมูลในเครื่องนี้'
+  const { close } = await open(cart, its)
+  expect([panel().includes(missing), !!button(enter)]).toEqual([true, true])
+  await close()
+  await open(cart, one)
+  expect([panel().includes('ไม่พบเภสัชกร'), !!button(enter)]).toEqual([false, true])
+})
+test('POS-07/S28 before the PIN every gate that it confirms is told in words, and the reason is for all that needs one', async () => {
+  const its = shop([rule(1, 2)], { legalClass: 'dangerous' })
+  const cart = setAnswer(billOf(its, 5, 6), its, 'allergies', { is: 'yes', these: [{ ingredientId: 2 }] }).cart
+  await open(cart, its)
+  await atPad()
+  const [of] = approversOf(cart, its, checkCart(cart, its))
+  expect([...new Set(of!.confirms.map((f) => f.gate))]).toEqual([4, 6, 7])
+  const [told] = panel().split('ดูก่อนยืนยัน')
+  for (const f of of!.confirms) expect(told, `${f.gate}`).toContain(reasons[f.because]![0])
+  expect(document.querySelector('[role=dialog] label')!.textContent).toBe('เหตุผลที่ให้ขายได้แม้บอกว่าแพ้และเป็นคู่ยาห้ามใช้ร่วมกัน')
+})
+test('POS-07/S28 also where gate 7 is all that it confirms, what was not asked and could not be checked is there before the PIN', async () => {
+  const its = shop([rule(1, 2)])
+  await open(billOf(its, 5, 6), its)
+  await atPad()
+  const [told, toKnow] = panel().split('ดูก่อนยืนยัน')
+  expect([told!.includes('ผลสมมติ 12'), toKnow?.includes('แพ้ยา: ยังไม่ได้ตรวจ'), toKnow?.includes('ยังไม่ได้ถาม: อายุ · แพ้ยา')]).toEqual([true, true, true])
+})
+const isNamed = () => document.documentElement.outerHTML.includes('Madeup 1')
+test('POS-07/S29 that the person takes the same already is told, and which ingredient it is only to whoever asks', async () => {
+  const its = shop([])
+  await open(takes(billOf(its, 5), its, 1), its)
+  expect([panel().includes(reasons.duplicate_with_medicine![0]), isNamed()]).toEqual([true, false])
+  await click(button('ดูว่าเป็นยาตัวใด')!)
+  expect([panel().includes('ยาที่กินอยู่: Madeup 1'), panel().includes('ปลอดภัย')]).toEqual([true, false])
+  await click(button('ซ่อนยาที่กินอยู่')!)
+  expect(isNamed()).toBe(false)
 })

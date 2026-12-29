@@ -16,4 +16,4 @@ export { priceLine, type LineToPrice, type PricedLine, type ProductToPrice, type
 export { roundCash, type CashToRound, type RoundedCash } from './price/round-cash'
 
 /** Every bill keeps it. It goes up by one whenever the rules may give another answer to the same data. */
-export const rulesVersion = 20
+export const rulesVersion = 21

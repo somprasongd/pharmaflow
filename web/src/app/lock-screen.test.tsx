@@ -6,8 +6,10 @@ import { act, StrictMode } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import pins from '../../../test/cases/sealed-pin.json'
 import type { KeptBill } from '@/local/bill'
+import { drugSet, made } from '@/local/drug-sample'
 import { openStore } from '@/local/store'
 import { codeOf, drug, lot, setOf, thing } from '@/samples/sale'
+import { regulated } from '@/samples/sale-gates'
 import { choose as fill, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { lastUse } from './between-tabs'
 import { navigate } from './location'
@@ -20,18 +22,21 @@ const wrong = pins.checks.find((c) => !c.fits && c.pin)!.pin
 const names: Record<number, string> = { 1: 'สมมติ หนึ่ง', 2: 'สมมติ สอง', 3: 'สมมติ สาม' }
 const rightsOf = (id: number) => (id === 3 ? ['receive-goods'] : ['sell', 'receive-goods'])
 const person = (id: number) => ({ id, name: names[id], idleSeconds: 600, roles: [{ role: 'assistant', validUntil: null }], rights: rightsOf(id).map((right) => ({ right, validUntil: null })), pinCheck: { salt, value } })
-/** session: whom it thinks to be here. as: in whose name each request was done. */
-let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { eventId: string; kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void>; slowPin?: Promise<void>; slowLock?: Promise<void>; noLock?: boolean; posts?: object[] }
+const general = { ...thing(11, 'Demo Drug B (สมมติ)'), product: { ...drug.product, legalClass: 'general' as const } }
+/** sellsDrugs: with a general drug too, and with what drugs are checked with. session: whom it thinks to be here. as: in whose name each request was done. */
+let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { eventId: string; kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void>; slowPin?: Promise<void>; slowLock?: Promise<void>; noLock?: boolean; posts?: object[]; sellsDrugs?: boolean }
 const refuse = (its: string, status = 401, message = 'สมมติ') => ({ status, body: { code: its, message } })
 function answer(path: string, body: unknown): { status: number; body?: unknown } {
   const { session } = server
-  if (path === '/api/me') return session ? { status: 200, body: { id: session, name: names[session], roles: ['assistant'], rights: rightsOf(session), shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light' } } : refuse('locked')
+  if (path === '/api/me') return session ? { status: 200, body: { id: session, name: names[session], roles: ['assistant'], rights: [...rightsOf(session), ...(server.sellsDrugs && session === 2 ? ['dispense-controlled'] : [])], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light' } } : refuse('locked')
   if (path === '/api/device/lock') { if (server.noLock) return refuse('internal', 500); server.session = null; return session ? { status: 204 } : refuse('locked') }
   if (path === '/api/device/unlock') { const its = body as { staffId: number; pin: string }; if (its.pin !== pin) return refuse('wrong_pin', 403, 'PIN ไม่ถูกต้อง'); server.session = its.staffId; return { status: 204 } }
   if (path === '/api/device') return { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'mangosteen', colorMode: 'light', people: [1, 2, 3].map((id) => ({ id, name: names[id] })) } }
   if (path === '/api/device/offline') return session ? { status: 200, body: { deviceId: 1, issuedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * day).toISOString(), key: pins.key, people: server.people, ...(server.posts && { posts: server.posts }) } } : refuse('locked')
   if (path === '/api/device/events') { const { events } = body as { events: string[] }; for (const e of events.map((text) => JSON.parse(text) as (typeof server.events)[number])) if (!server.events.some(({ eventId }) => eventId === e.eventId)) server.events.push(e); return { status: 200, body: { results: events.map(() => server.says) } } }
   if (path === '/api/shift-events') return { status: 200, body: { results: (body as { events: string[] }).events.map(() => 'ok') } }
+  if (server.sellsDrugs && path === '/api/sale-set') return { status: 200, body: { ...setOf([thing(1, 'Demo Alpha (สมมติ)'), drug, general], [lot(1, 1), lot(10, 10), lot(11, 11)]), ...till, serverTime: Date.now(), productCount: 3, lotCount: 3 } }
+  if (server.sellsDrugs && path.startsWith('/api/sale-set/drugs')) return { status: 200, body: drugSet({ ...till, data: { ...drugSet().data!, allergyTopics: [], ingredients: [made(1), ...Object.entries(regulated).map(([id, nameEn]) => made(Number(id), { nameEn }))], products: [1, 10, 11].map((id) => ({ id, ingredientsKnown: id === 1 ? 'none' : 'complete', ingredientIds: id === 1 ? [] : [1], area: id === 1 ? null : 'systemic', isChecked: true })) } }) }
   if (path === '/api/sale-set') return { status: 200, body: { ...(server.posts ? setOf([thing(1, 'Demo Alpha (สมมติ)'), drug], [lot(1, 1), lot(10, 10)]) : setOf([thing(1, 'Demo Alpha (สมมติ)')], [lot(1, 1)])), ...till, serverTime: Date.now(), productCount: server.posts ? 2 : 1, lotCount: server.posts ? 2 : 1 } }
   if (path === '/api/bill-series') return { status: 200, body: { ...till, series: 'A', isLast: true } }
   if (path.startsWith('/api/bills?')) { server.bills.push(path); return { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } } }
@@ -852,4 +857,54 @@ test('SYS-04/S40 without a pharmacist on duty goods that need none are sold with
   for (const key of ['F4', 'Enter']) await press(key)
   await see('เริ่มบิลใหม่')
   expect((await sold()).map(({ seller, total }) => [seller, total])).toEqual([[1, 4_500]])
+})
+
+/** With data of drugs on this device, and without the server when isUp is false. */
+async function sellsDrugs(isUp: boolean) {
+  server.sellsDrugs = true
+  await withPharmacist()
+  await shows(async () => expect(await db().table('drugs').count()).toBeGreaterThan(0))
+  if (!isUp) await net(false)
+}
+/** The one press to pay. */
+const paysOnce = async () => { await click(button('ไปรับเงิน')); await act(settled) }
+const takesCash = async () => { expect(panel()).toContain('รับเงินสด'); await pass(750); await press('Enter'); await see('เริ่มบิลใหม่') }
+test.each([true, false])('POS-07/S27 a general drug goes to the payment with one press and nobody on duty, with the server: %s', async (isUp) => {
+  await sellsDrugs(isUp)
+  await says(only)
+  await scan(codeOf(11))
+  expect(text()).not.toContain('ยังไม่เปิดให้ขาย')
+  await paysOnce()
+  await takesCash()
+  expect((await sold()).map(({ seller, approvals }) => [seller, approvals])).toEqual([[1, []]])
+})
+test.each([true, false])('POS-07/S27 of a dangerous drug the assistant needs one PIN of the pharmacist and then pays, with the server: %s', async (isUp) => {
+  await sellsDrugs(isUp)
+  await scan(codeOf(10))
+  await paysOnce()
+  expect([panel().includes('ไม่มีเภสัชกรลงเวร'), panel().includes('รับเงินสด')]).toEqual([true, false])
+  await pass(750)
+  await push(given)
+  await pass(750)
+  await enter()
+  await shows(() => expect(panel()).toContain('มีคนยืนยันข้อนี้ของบิลนี้แล้ว'))
+  await pass(750)
+  await click(button('ไปรับเงิน 45.00'))
+  await act(settled)
+  await takesCash()
+  const [bill] = await sold()
+  expect([bill!.seller, bill!.approvals!.map(({ staff, gates }) => [staff, gates])]).toEqual([1, [[2, [4]]]])
+  expect(JSON.stringify(bill)).not.toMatch(/reason|answers|allerg/i)
+})
+test.each([true, false])('POS-07/S27 a pharmacist on duty who sells a dangerous drug pays with one press, with the server: %s', async (isUp) => {
+  await sellsDrugs(isUp)
+  await goesOnDuty()
+  await isOn()
+  await lock()
+  await choose(2)
+  await sells()
+  await scan(codeOf(10))
+  await paysOnce()
+  await takesCash()
+  expect((await sold()).map(({ seller, approvals }) => [seller, approvals])).toEqual([[2, []]])
 })

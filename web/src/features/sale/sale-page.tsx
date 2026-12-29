@@ -282,7 +282,6 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const { priced } = result.checked
   const coverage = useMemo(() => coverageIn(result), [result])
   const total = cart.lines.length ? priced?.totalSatang : 0
-  const hasDrug = result.stops.some(({ because }) => because === 'not_built')
   // Over the search: beside the total they would take a line of the bill on a narrow page (POS-02/S145), and the button to pay stays where it is.
   const parking = canPark && <>
     {cart.lines.length > 0 && <Button size="sm" variant="outline" shortcut={keys.park} onMouseDown={(event) => event.preventDefault()} onClick={pressPark}><Pause className="size-4" />พักบิล</Button>}
@@ -313,7 +312,6 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {takenNote && <Notice kind="warn" title={takenNote.title} actions={<Button variant="outline" onClick={() => { keepFocus(); bills.seeTaken() }}>รับทราบ</Button>}>{takenNote.text}</Notice>}
         {payment === 'sold' && <Notice kind="block" title="บิลนี้ขายแล้ว">ยังไม่ได้เลขของบิลใหม่ จึงยังขายต่อไม่ได้</Notice>}
         {!payment && !result.isSeller && <Notice kind="block" title={`บิลนี้เป็นของ ${props.staffName(cart.sellerId) ?? `คนที่${UNKNOWN}ชื่อ`}`} actions={<Button variant="outline" onClick={() => { keepFocus(); sale.takeOver() }}>รับช่วงบิลนี้มาขายต่อ</Button>}>คนที่ใช้เครื่องอยู่ตอนนี้แก้หรือรับเงินไม่ได้จนกว่าจะรับช่วงบิล หรือให้คนเดิมกลับมาขายต่อ</Notice>}
-        {!payment && hasDrug && <Notice kind="block" title="บิลที่มียาหรือสมุนไพรยังขายไม่ได้">ยังตรวจยาได้ไม่ครบ เอาออกแล้วขายต่อได้</Notice>}
         {result.changes.length > 0 && <StatusBadge kind="warn">{`ข้อมูลเปลี่ยนระหว่างขาย ${result.changes.length} ข้อ ต้องรับทราบก่อนรับเงิน`}</StatusBadge>}
         {/* On a narrow page the line over it says the same time, and the bill needs the room (POS-02/S145). */}
         <div className={`flex items-center justify-between gap-2 ${around.products.size ? 'max-md:hidden' : ''}`}>

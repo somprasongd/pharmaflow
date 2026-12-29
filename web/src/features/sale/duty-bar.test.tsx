@@ -14,7 +14,7 @@ afterEach(() => { vi.useRealTimers() })
 const [{ at }, hour] = [clock.now(), 3_600_000]
 const only = 'ขายได้เฉพาะสินค้าที่ไม่ต้องมีเภสัชกร'
 const charge = { staffId: 3, type: 'in_charge' as const, startsOn: '2026-01-01', endsOn: null, notifiedOn: null }
-const staff = [{ id: 3, mayDispense: true, mayExceedDiscount: true }, { id: 4, mayDispense: true, mayExceedDiscount: false }]
+const staff = [{ id: 3, mayDispense: true, mayOverrideSafety: true, mayExceedDiscount: true }, { id: 4, mayDispense: true, mayOverrideSafety: true, mayExceedDiscount: false }]
 const on = (staffId: number, since = at - hour, seen = since) => ({ staffId, since, seen })
 const duty = (more: Partial<Duty> = {}): Duty => ({ posts: [charge, { ...charge, staffId: 4 }], on: [], pharmacists: [{ id: 3, name: 'เภสัชกรสมมติ ก' }, { id: 4, name: 'เภสัชกรสมมติ ข' }], goOn: async () => null, goOff: async () => null, ...more })
 const text = () => document.body.textContent

@@ -28,9 +28,10 @@ export function Choose({ result: { stops, isSeller }, approvers, staffName, canC
   if (!isSeller) return null
   if (!canCheck) return <p>เครื่องนี้ยังตรวจ PIN ที่หน้าขายไม่ได้ จึงยังยืนยันบิลนี้ไม่ได้</p>
   const isForNobody = (gate: number) => waiting(stops, gate).length > 0 && !approvers.some((a) => waiting(a.confirms, gate).length)
+  const noOne = gatesOfDrugs.filter(isForNobody)
   return (
     <>
-      {gatesOfDrugs.some(isForNobody) && <p>ไม่พบเภสัชกรที่มีหน้าที่ปฏิบัติการของสาขานี้ในวันนี้ จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันเรื่องยาได้</p>}
+      {noOne.length > 0 && <p>ไม่พบเภสัชกรที่มีหน้าที่ปฏิบัติการของสาขานี้ในวันนี้{!noOne.includes(4) && ' และมีสิทธิ์ข้ามด่านความปลอดภัย'} จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันเรื่องยาได้</p>}
       {isForNobody(15) && <p>{whyNobody ? nobodyWords(whyNobody) : 'ไม่พบคนที่มีสิทธิ์ให้ส่วนลดเกินเพดาน จากข้อมูลในเครื่องนี้ จึงยังไม่มีคนยืนยันส่วนลดได้'}</p>}
       <div className="flex flex-wrap gap-2">
         {approvers.map((a) => <Button key={a.staffId} className="h-auto! min-h-control py-1.5 whitespace-normal! wrap-anywhere" busy={busy} aria-describedby={status} onClick={() => onChoose(a)}>{`ใส่ PIN ของ ${staffName(a.staffId)}`}</Button>)}

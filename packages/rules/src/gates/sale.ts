@@ -63,7 +63,7 @@ export interface SaleBill {
 }
 
 /** The rights of docs/design/03-screens-permissions.md section 3 in this shop, now. Only true counts. */
-export interface Staff { id: number; mayDispense: boolean; mayExceedDiscount: boolean }
+export interface Staff { id: number; mayDispense: boolean; /** Past gates 6 and 7. */ mayOverrideSafety: boolean; mayExceedDiscount: boolean }
 
 /** Who is the pharmacist in charge of this shop, or stands in: the rows of pharmacist_post that hold. Days are Thai days. */
 export interface Post { staffId: number; type: 'in_charge' | 'substitute'; startsOn: string; endsOn: string | null; notifiedOn: string | null }

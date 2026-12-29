@@ -13,7 +13,7 @@ import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { CoverageFold, foldLook } from './gate-coverage'
-import { byGroup, countsOf, coverageIn, drugLinesOf, inHandOf, isLight, isOnlyOf, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
+import { byGroup, countsOf, coverageIn, inHandOf, isLight, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
 import { changedWords, Choose, EnterPin, lostWords, nobodyWords, type CheckShown } from './gate-pin'
 import { readyReasons, type Group } from './gate-words'
 
@@ -92,7 +92,6 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   const [refused, setRefused] = useState('')
   /** Whether what asks for no press is open. undefined: nobody pressed it. */
   const [isUnfolded, setUnfolded] = useState<boolean>()
-  const [isDrugsOpen, setDrugsOpen] = useState(false)
   /** Of which somebody asked what the person takes. Of what was found then alone, so that it closes with whatever is new (test/scenarios/SAF-03.md, S15). */
   const [named, setNamed] = useState<readonly Finding[]>([])
   const status = useId()
@@ -178,13 +177,9 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   const items = itemsOf(withoutCoverage(shown), { productName, staffName })
   const coverage = useMemo(() => coverageIn(shown), [shown])
   const covered = !asked && coverage && <CoverageFold coverage={coverage} result={shown} isOpen={isForCoverage || !items.length} productName={productName} />
-  // Nothing that is done about a drug sells it yet, so why comes first and the rest of it is folded, all of it (POS-02/S137, S138).
-  const drugLines = drugLinesOf(shown)
-  const drugs = [...new Set(drugLines.map((i) => productName(shown.cart.lines[i]!.productId)))]
-  const [ofDrugs, others] = [items.filter((item) => isOnlyOf(drugLines, item)), items.filter((item) => !isOnlyOf(drugLines, item))]
-  const [folded, open] = [others.filter((item) => isLight(shown, item)), others.filter((item) => !isLight(shown, item))]
-  const isOpen = isUnfolded ?? !(open.length || drugs.length)
-  const placeOf = (is: (item: Item) => boolean) => [open, folded, ofDrugs].find((these) => these.some(is))
+  const [folded, open] = [items.filter((item) => isLight(shown, item)), items.filter((item) => !isLight(shown, item))]
+  const isOpen = isUnfolded ?? !open.length
+  const placeOf = (is: (item: Item) => boolean) => [open, folded].find((these) => these.some(is))
   const toSee = shown.checked.findings.filter(isToSee)
   const isMarked = ({ finding }: Item) => !!finding && !!then.fresh && then.fresh.length < toSee.length && then.fresh.includes(finding)
   // It matters only while somebody still has to confirm.
@@ -205,7 +200,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
   const moved = then.moved ? [{ title: `${isRounding ? 'ร้านเปลี่ยนการปัดเศษเงินสด' : 'ราคา Lot หรือผลตรวจเปลี่ยน'}ตอนที่กดไปรับเงิน`, text: `${isUnsure ? '' : 'บิลนี้ยังไม่ได้ขาย '}${isRounding ? 'ยอดบิลเท่าเดิม กดไปรับเงินอีกครั้งแล้วดูยอดเงินสดใหม่' : 'ดูยอดและรายการข้างล่างก่อนรับเงิน'}` }] : []
   const unknown = isUnsure ? [{ title: 'ไม่รู้ว่าบิลนี้ขายแล้วหรือยัง', text: 'ดูก่อนว่ารับเงินจากลูกค้าแล้วหรือยัง ถ้ารับแล้วอย่ารับซ้ำ' }] : []
   const said = asked ? [] : [...unknown, ...(taken ? [taken] : []), ...moved, ...(told && (isWaiting || mayApprove || isForNobody) ? [told] : before)]
-  const summary = [shown.mayPay ? 'รับเงินได้' : paysInDate ? 'รับเงินได้เมื่อยืนยันของในมือ' : `ยังรับเงินไม่ได้${drugs.length ? ' เพราะโปรแกรมยังไม่เปิดให้ขายยา' : ''}`, ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
+  const summary = [shown.mayPay ? 'รับเงินได้' : paysInDate ? 'รับเงินได้เมื่อยืนยันของในมือ' : 'ยังรับเงินไม่ได้', ...byGroup(items).map(({ title, count }) => `${title} ${count} ข้อ`)].join(' · ')
   const total = shown.checked.priced?.totalSatang ?? null
 
   const sections = (these: readonly Item[]) => byGroup(these).map(({ group, title, all, count }) => (
@@ -235,11 +230,11 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
     </section>
   ))
 
-  const fold = (these: readonly Item[], words: string, is: boolean, onFold: (is: boolean) => void) => !asked && these.length > 0 && (
+  const fold = !asked && folded.length > 0 && (
     // The event comes also when nobody pressed it, and then it is as it was drawn.
-    <details open={is} onToggle={({ currentTarget }) => { if (currentTarget.open !== is) onFold(currentTarget.open) }}>
-      <summary className={foldLook}>{words} {these.reduce((n, { count }) => n + count, 0)} ข้อ: {countsOf(these)}</summary>
-      <div className="flex flex-col gap-5 pt-3">{sections(these)}</div>
+    <details open={isOpen} onToggle={({ currentTarget }) => { if (currentTarget.open !== isOpen) setUnfolded(currentTarget.open) }}>
+      <summary className={foldLook}>ไม่ต้องกด {folded.reduce((n, { count }) => n + count, 0)} ข้อ: {countsOf(folded)}</summary>
+      <div className="flex flex-col gap-5 pt-3">{sections(folded)}</div>
     </details>
   )
 
@@ -259,16 +254,11 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
         </div>
         <div ref={list} tabIndex={0} role="region" aria-label="ผลตรวจก่อนรับเงิน" className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4">
           {asked && checkPin && <EnterPin key={asked.staffId} result={shown} approver={asked} checkPin={checkPin} attempt={attempt} isResting={!isRested} reasons={reasons} onRight={(reason, proof) => approve(asked.staffId, reason, proof)} productName={productName} staffName={staffName} />}
-          {!asked && drugs.length > 0 && <Notice kind="block" title="โปรแกรมยังไม่เปิดให้ขายยาและสมุนไพร" quiet>
-            <p className="wrap-anywhere">{drugs.join(' · ')}</p>
-            <p>ทางไปต่อ: เอาออกจากบิล แล้วขายของอื่นต่อได้ ยืนยันหรือแก้เรื่องอื่นของยาแล้วก็ยังขายไม่ได้</p>
-          </Notice>}
           {said.map(({ title, text }) => <Notice key={title} kind="warn" title={title}>{text}</Notice>)}
           {isForCoverage && covered}
           {items.length === 0 && shown.mayPay && !coverage && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
           {!asked && sections(open)}
-          {fold(ofDrugs, 'เรื่องอื่นของยาและสมุนไพรในบิลนี้', isDrugsOpen, setDrugsOpen)}
-          {fold(folded, 'ไม่ต้องกด', isOpen, setUnfolded)}
+          {fold}
           {!isForCoverage && covered}
         </div>
         <DialogFooter>

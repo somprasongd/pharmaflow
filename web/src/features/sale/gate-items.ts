@@ -6,7 +6,7 @@ import { formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { dosageForms, kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
-import { gapWords, interactionWords, limitWords, nextOfHeld, notCoveredTitle, patientGapsTitle, patientWords, reasons, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
+import { gapWords, interactionWords, limitWords, nextOfHeld, notCoveredTitle, patientGapsTitle, patientWords, reasons, topics, topicsAsked, takenWords, wordsOf, type Cause, type Group } from './gate-words'
 import { howWords, isNoDrug, offOf } from './sale-words'
 
 /** One thing that the panel says. count: how many gates it stands for. finding: what it is about, when a gate found it. behind: what tells which drug
@@ -34,18 +34,13 @@ const together = (f: Finding) => `${f.outcome} ${f.by} ${f.lines.join()}`
 export function coverageIn({ bill, facts, checked }: CheckedCart) {
   const its = checked.priced ? coverageOf(bill, facts) : null
   // Another gate may have found something of the bill, and nobody would know which of the two lines to believe.
-  return its && { ...its, isNoneFound: its.isNoneFound && checked.findings.every((f) => f.outcome === 'unknown' || isUnbuilt(f)) }
+  return its && { ...its, isNoneFound: its.isNoneFound && checked.findings.every((f) => f.outcome === 'unknown' && !isUnbuilt(f)) }
 }
 /** Without what the line about that says (gate-coverage.tsx), so that nothing is told twice (test/scenarios/SAF-04.md, S10). */
 export const withoutCoverage = (result: CheckedCart): CheckedCart => ({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => !isOfCoverage(f, result.bill)) } })
 
 /** Nobody has to press anything for it, so it may be folded. What stops the bill never is. */
 export const isLight = ({ stops }: CheckedCart, { group, finding }: Item) => (group === 'warning' || group === 'unknown') && !(finding && (isToSee(finding) || isIn(stops, finding)))
-
-/** The lines that surely are drugs or herbs, while the program has no rules to sell those (not-built.ts). Of what has no kind yet somebody may still say that it is none. */
-export const drugLinesOf = ({ stops, bill }: CheckedCart) => (stops.some((f) => isUnbuilt(f) && f.gate !== 13) ? bill.lines.flatMap(({ product: { kind } }, i) => (kind === 'drug' || kind === 'herbal' ? [i] : [])) : [])
-/** Whether it is about these lines and no others. */
-export const isOnlyOf = (lines: readonly number[], { finding }: Item) => !!finding?.lines.length && finding.lines.every((i) => lines.includes(i))
 
 const groupNames: Record<Group, string> = { blocked: 'กั้น', changed: 'ข้อมูลเปลี่ยน', waits: 'รอคนอนุญาต', unknown: 'ตรวจไม่ได้', warning: 'เตือน' }
 /** In the order in which they matter. */
@@ -115,8 +110,9 @@ export function itemsOf({ cart, bill, checked: { findings: everything, priced, t
     const f = all[0]!
     const about = isUnbuilt(f) ? [`เรื่องที่ตรวจไม่ได้: ${all.map(({ gate }) => topics[gate!] ?? `ด่าน ${gate}`).join(' · ')}`] : []
     const its = f.interaction ? interactionWords(f.interaction) : f.patient && patientWords(f.patient, f.because !== 'patient_fertile')
+    const isTaken = f.because === 'duplicate_with_medicine' && !!f.ingredient
     const title = f.ask ? { title: `ควรถาม: ${f.ask.map((topic) => topicsAsked[topic]).join(' · ')} เพราะยาในบิลมีคำเตือนเรื่องนี้` } : isPatientGap(f) ? { title: patientGapsTitle } : {}
-    return { ...wordsOf(f, isOpen(f), cause), ...title, ...(next && { next }), ...(its?.behind.length && { behind: its.behind }), ...(f.because === 'interaction_not_covered' && { foldedAs: notCoveredTitle(f.notCovered ?? []) }), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...saidIn(f), ...(f.limit ? limitWords(f.limit) : []), ...(its?.lines ?? []), ...(isPatientGap(f) ? ofPatient.map(({ because }) => reasons[because]?.[0] ?? because) : []), ...(f.notCovered ?? []).map((words) => `เอกสารบอกว่า: ${words}`), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length, finding: f }
+    return { ...wordsOf(f, isOpen(f), cause), ...title, ...(next && { next }), ...((its?.behind.length || isTaken) && { behind: its?.behind ?? [takenWords([f.ingredient!])] }), ...(f.because === 'interaction_not_covered' && { foldedAs: notCoveredTitle(f.notCovered ?? []) }), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...saidIn(f), ...(f.limit ? limitWords(f.limit) : []), ...(its?.lines ?? []), ...(isPatientGap(f) ? ofPatient.map(({ because }) => reasons[because]?.[0] ?? because) : []), ...(f.notCovered ?? []).map((words) => `เอกสารบอกว่า: ${words}`), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length, finding: f }
   }))
 
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')

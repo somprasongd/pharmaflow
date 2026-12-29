@@ -27,10 +27,9 @@ const me = { shopId: here.shopId, code }
 const price = (satang: number) => ({ kind: 'retail' as const, minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0 })
 const unit = (id: number, name: string, factor: number, satang: number) => ({ id, name, factor, retiredAt: null, barcodes: [], prices: [price(satang)] })
 const none = { nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [], timesSold: null }
-/** No drug can be paid for yet (packages/rules/src/gates/not-built.ts), and a bill does not say what kind it is. */
 const goods = { kind: 'household', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: false, legalClass: null, hasIngredient: false }
 const products: ProductInShop[] = [
-  { ...none, id: 1, fingerprint: 'made-up-1', tradeName: 'ยาสมมติ ก', product: goods, units: [unit(1, 'เม็ด', 1, 1000)] },
+  { ...none, id: 1, fingerprint: 'made-up-1', tradeName: 'ยาสมมติ ก', product: { ...goods, kind: 'drug', legalClass: 'general' }, units: [unit(1, 'เม็ด', 1, 1000)] },
   { ...none, id: 2, fingerprint: 'made-up-2', tradeName: 'ของสมมติ ข', product: goods, units: [unit(2, 'ชิ้น', 1, 1200), unit(3, 'กล่อง', 10, 9000)] },
 ]
 const lot = (id: number, productId: number, sellable: number, expiresOn = '2099-12-31') => ({ id, productId, expiresOn, sellable, quarantined: 0, toDestroy: 0 })
@@ -77,7 +76,7 @@ const placeOf = (n: number) => n + 1
 /** As a page does it: what it holds, a cart, what was checked and approved, and the money. */
 async function ready2pay(page: Page, event: number, fill = things(1), at = noon) {
   const its = await page.kept()
-  const around = { ...onDay(its, '2026-12-01'), at, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: at }, isShiftOpen: true, staff: [{ id: 1, mayDispense: false, mayExceedDiscount: true }], onDuty: [], posts: [], isOnCredit: false }
+  const around = { ...onDay(its, '2026-12-01'), at, person: { id: 1, seesCost: false, ceiling: 0, sellerPinAt: at }, isShiftOpen: true, staff: [{ id: 1, mayDispense: false, mayOverrideSafety: false, mayExceedDiscount: true }], onDuty: [], posts: [], isOnCredit: false }
   const cart = fill(newCart(uuid(event), around), around)
   const { checked: { seal } } = checkCart(cart, around)
   const checked = checkCart(cart, around, [{ seal: seal!, staffId: 1, gates: [15] }])

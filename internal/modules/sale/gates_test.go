@@ -97,8 +97,9 @@ var (
 	// rules there, which is now only about the drugs that it is for. Here every bill with such a drug still waits for people, which is
 	// stricter. Whoever builds one here takes it out of this list.
 	ahead = map[string]string{
-		"5":  "",
-		"26": "",
+		"5":       "",
+		"6, 7, 8": "8",
+		"26":      "",
 		"10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27": "16, 17, 18, 19, 20, 21, 22, 23, 27; 24",
 	}
 	// aheadSays is what the terminal finds with them, and what the server has to say of the same line until then.

@@ -1,6 +1,7 @@
 // Gate 5, a specially controlled drug without a prescription, and gate 25, tramadol in a shop that does not sell it
 // (docs/design/02-flows-rules.md section 1, docs/design/04-legal.md section 6). Nobody can skip them. not-built.ts and limit.ts ask here what is in a product.
 import { contentsOf, readable } from '../checks/drug-facts'
+import { medicinesIn } from '../history/answers'
 import { isSpecial, mayBeControlled } from './kind'
 import { perLine, say, type Finding, type SaleBill, type SaleFacts, type SaleLine } from './sale'
 
@@ -29,6 +30,9 @@ export function regulatedIn({ productId, product }: SaleLine, facts: SaleFacts) 
     hasNoData: !drugs, isAllKnown: gap === null && ![ofTramadol, ofWarfarin, ofDextromethorphan, ...ofAntihistamines].includes(null),
   }
 }
+
+/** Whether the person who takes the drugs of this bill said so. */
+export const takesWarfarin = ({ answers }: SaleBill, { codes, drugs }: SaleFacts) => medicinesIn(answers, codes).ingredientIds.some((id) => readable(drugs)?.ingredient(id)?.nameEn === warfarin.nameEn)
 
 export function lawGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const { sellsTramadol } = facts
