@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Me } from '@/api/api.gen.schemas'
 import { whyNot, type Why } from '@/features/org/own-unlock'
+import { notInCharge, type Duty } from '@/features/sale/duty-bar'
 import { TillPage, type Day } from '@/features/sale/till-page'
 import { answerOf, type CheckPin } from '@/local/approve'
 import { ceilingOf } from '@/local/give'
 import type { OpenBills } from '@/local/open-bill'
 import { mayOf } from '@/local/unlock'
-import type { unlockStore } from '@/local/unlock-store'
+import type { DutyHere, OnDuty, unlockStore } from '@/local/unlock-store'
 import { Notice } from '@/ui/notice'
 import { usePeople } from './locked'
 
@@ -16,7 +17,7 @@ type Pins = ReturnType<typeof unlockStore>
 /** bills, day, names and pins are made above the lock. names: of those who had the page open since the program was loaded, for a bill that somebody else began. */
 export interface Selling { me: Me; bills: OpenBills; day?: Day; names: Map<number, string>; pins: Pins }
 
-/** What GET /api/me says of this person. Of a duty or a shift it says nothing, so nothing is known of those. */
+/** What GET /api/me says of this person. Of a duty or a shift it says nothing. */
 export function sellerOf({ id, roles, rights }: Pick<Me, 'id' | 'roles' | 'rights'>) {
   const may = mayOf(rights)
   return {
@@ -50,13 +51,54 @@ function useApprovers(pins: Pins) {
     const [all, can] = [its?.people ?? [], (its?.people ?? []).filter(({ shut }) => !shut)]
     const barred = all.flatMap(({ name, mayExceedDiscount, shut }) => (mayExceedDiscount && shut ? [`${name}: ${whyNoPin({ is: shut })}`] : []))
     const why = !its || can.some((p) => p.mayExceedDiscount) ? undefined : its.why ? whyNoPin(its.why) : barred.join(' · ') || noRight
-    return { can, names: new Map(all.map(({ id, name }) => [id, name])), pins: { of: can.map(({ id }) => id), whyNobody: why } }
+    const pharmacists = all.flatMap(({ id, name, mayDispense, shut }) => (mayDispense ? [{ id, name, why: shut ? whyNoPin({ is: shut }) : undefined }] : []))
+    return { can, pharmacists, whyNobody: its?.why ? whyNoPin(its.why) : undefined, names: new Map(all.map(({ id, name }) => [id, name])), pins: { of: can.map(({ id }) => id), whyNobody: why } }
   }, [its])
 }
+
+const unknown: DutyHere = { posts: null, on: null }
+const noOne: readonly OnDuty[] = []
+/** Who is on duty on this device, also when another tab says so. Whoever gave the PIN for it is at once, as the bill that they confirmed waits for that, and is not any more when it could not be kept. */
+function useDuty(pins: Pins): Pick<Duty, 'posts' | 'on' | 'goOn' | 'goOff'> {
+  const [kept, setKept] = useState(unknown)
+  const [fresh, setFresh] = useState(noOne)
+  const reads = useRef({ last: 0, writing: 0 })
+  const look = useCallback(() => {
+    const all = reads.current
+    const [mine, isAfter] = [++all.last, !all.writing]
+    void pins.duty().then((now) => {
+      // What could not be read says nothing, so what was known before stays.
+      if (mine !== all.last || 'is' in now) return
+      if (isAfter) setFresh(noOne)
+      setKept((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now))
+    })
+  }, [pins])
+  useEffect(() => {
+    const [all, stop, timer] = [reads.current, pins.watchEvents(look), setInterval(look, 30_000)]
+    return () => { all.last++; stop(); clearInterval(timer) }
+  }, [pins, look])
+  const goOn = useCallback(async (staffId: number, at: number, isNew: boolean) => {
+    const all = reads.current
+    // What is being read now does not know of it yet.
+    all.last++
+    all.writing++
+    if (isNew) setFresh((those) => [...those, { staffId, since: at, seen: at }])
+    const is = await pins.goOnDuty(staffId, at, isNew)
+    all.writing--
+    if (is.is !== 'on') setFresh(noOne)
+    look()
+    return is.is === 'on' ? null : is.is === 'not_in_charge' ? notInCharge : whyNoPin(is)
+  }, [pins, look])
+  const goOff = useCallback(async (staffId: number) => {
+    const failed = await pins.goOffDuty(staffId)
+    look()
+    return failed && whyNoPin({ is: 'cannot', because: failed.because })
+  }, [pins, look])
+  const { posts, on } = kept
+  return { posts, on: useMemo(() => (fresh.length ? [...(on ?? []), ...fresh.filter(({ staffId }) => !on?.some((o) => o.staffId === staffId))] : on), [on, fresh]), goOn, goOff }
+}
 const checkWith = (pins: Pins): CheckPin => async (staffId, pin, its) => {
-  // To go on duty is no event that the server knows yet.
-  if (!its) return 'cannot'
-  const tried = await pins.approve(staffId, pin, its)
+  const tried = await (its ? pins.approve(staffId, pin, its) : pins.fits(staffId, pin))
   const answer = answerOf(tried)
   return answer === 'cannot' && tried.is !== 'approved' && tried.is !== 'wrong' && tried.is !== 'paused' ? { cannot: whyNoPin(tried) } : answer
 }
@@ -64,12 +106,13 @@ const checkWith = (pins: Pins): CheckPin => async (staffId, pin, its) => {
 export function SellPage({ me, bills, day, names, pins }: Selling) {
   const { person, staff: own } = useMemo(() => sellerOf(me), [me])
   const others = useApprovers(pins)
+  const duty = { ...useDuty(pins), pharmacists: others.pharmacists, whyNobody: others.whyNobody }
   const checkPin = useMemo(() => checkWith(pins), [pins])
   const staff = useMemo(() => [...own, ...others.can.filter((p) => p.id !== person.id).map(({ id, mayDispense, mayExceedDiscount }) => ({ id, mayDispense, mayExceedDiscount }))], [own, others, person])
   const { id, name } = me
   // They stay for as long as the page, as the bill may name one who can confirm nothing any more.
   useEffect(() => { for (const [each, its] of [...others.names, [id, name] as const]) names.set(each, its) }, [names, others, id, name])
-  return <TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} mayManageShop={me.rights.includes('manage-shop')} mayMoveCash={me.rights.includes('manage-cash')} seesExpected={me.rights.includes('view-expected-cash')} staffName={(its) => (its === id ? name : (others.names.get(its) ?? names.get(its) ?? null))} checkPin={checkPin} pins={others.pins} bills={bills} {...(day && { day })} />
+  return <TillPage shopId={me.shopId} deviceCode={me.deviceCode} person={person} staff={staff} duty={duty} mayManageShop={me.rights.includes('manage-shop')} mayMoveCash={me.rights.includes('manage-cash')} seesExpected={me.rights.includes('view-expected-cash')} staffName={(its) => (its === id ? name : (others.names.get(its) ?? names.get(its) ?? null))} checkPin={checkPin} pins={others.pins} bills={bills} {...(day && { day })} />
 }
 
 const words = {

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import pins from '../../../test/cases/sealed-pin.json'
 import type { KeptBill } from '@/local/bill'
 import { openStore } from '@/local/store'
-import { codeOf, lot, setOf, thing } from '@/samples/sale'
+import { codeOf, drug, lot, setOf, thing } from '@/samples/sale'
 import { choose as fill, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { lastUse } from './between-tabs'
 import { navigate } from './location'
@@ -21,7 +21,7 @@ const names: Record<number, string> = { 1: 'สมมติ หนึ่ง', 2:
 const rightsOf = (id: number) => (id === 3 ? ['receive-goods'] : ['sell', 'receive-goods'])
 const person = (id: number) => ({ id, name: names[id], idleSeconds: 600, roles: [{ role: 'assistant', validUntil: null }], rights: rightsOf(id).map((right) => ({ right, validUntil: null })), pinCheck: { salt, value } })
 /** session: whom it thinks to be here. as: in whose name each request was done. */
-let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { eventId: string; kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void>; slowPin?: Promise<void>; slowLock?: Promise<void>; noLock?: boolean }
+let server: { isUp: boolean; session: number | null; asked: { path: string; as: number | null }[]; bills: string[]; events: { eventId: string; kind: string; staffId?: number }[]; says: string; people: object[]; slow?: Promise<void>; slowPin?: Promise<void>; slowLock?: Promise<void>; noLock?: boolean; posts?: object[] }
 const refuse = (its: string, status = 401, message = 'สมมติ') => ({ status, body: { code: its, message } })
 function answer(path: string, body: unknown): { status: number; body?: unknown } {
   const { session } = server
@@ -29,10 +29,10 @@ function answer(path: string, body: unknown): { status: number; body?: unknown }
   if (path === '/api/device/lock') { if (server.noLock) return refuse('internal', 500); server.session = null; return session ? { status: 204 } : refuse('locked') }
   if (path === '/api/device/unlock') { const its = body as { staffId: number; pin: string }; if (its.pin !== pin) return refuse('wrong_pin', 403, 'PIN ไม่ถูกต้อง'); server.session = its.staffId; return { status: 204 } }
   if (path === '/api/device') return { status: 200, body: { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'mangosteen', colorMode: 'light', people: [1, 2, 3].map((id) => ({ id, name: names[id] })) } }
-  if (path === '/api/device/offline') return session ? { status: 200, body: { deviceId: 1, issuedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * day).toISOString(), key: pins.key, people: server.people } } : refuse('locked')
+  if (path === '/api/device/offline') return session ? { status: 200, body: { deviceId: 1, issuedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * day).toISOString(), key: pins.key, people: server.people, ...(server.posts && { posts: server.posts }) } } : refuse('locked')
   if (path === '/api/device/events') { const { events } = body as { events: string[] }; for (const e of events.map((text) => JSON.parse(text) as (typeof server.events)[number])) if (!server.events.some(({ eventId }) => eventId === e.eventId)) server.events.push(e); return { status: 200, body: { results: events.map(() => server.says) } } }
   if (path === '/api/shift-events') return { status: 200, body: { results: (body as { events: string[] }).events.map(() => 'ok') } }
-  if (path === '/api/sale-set') return { status: 200, body: { ...setOf([thing(1, 'Demo Alpha (สมมติ)')], [lot(1, 1)]), ...till, serverTime: Date.now(), productCount: 1, lotCount: 1 } }
+  if (path === '/api/sale-set') return { status: 200, body: { ...(server.posts ? setOf([thing(1, 'Demo Alpha (สมมติ)'), drug], [lot(1, 1), lot(10, 10)]) : setOf([thing(1, 'Demo Alpha (สมมติ)')], [lot(1, 1)])), ...till, serverTime: Date.now(), productCount: server.posts ? 2 : 1, lotCount: server.posts ? 2 : 1 } }
   if (path === '/api/bill-series') return { status: 200, body: { ...till, series: 'A', isLast: true } }
   if (path.startsWith('/api/bills?')) { server.bills.push(path); return { status: 200, body: { result: 'recorded', billId: 1, checks: 0 } } }
   return path.startsWith('/api/sale-set') ? { status: 422, body: {} } : session ? { status: 200, body: [] } : refuse('locked')
@@ -669,4 +669,187 @@ test('POS-02/S152 who can confirm stays when this device cannot read it for once
   await push('ดูผลใหม่')
   await see('ข้อมูลสำหรับตรวจ PIN ในเครื่องนี้ครบอายุแล้ว')
   expect(panel()).not.toContain('มีคนยืนยันข้อนี้ของบิลนี้แล้ว')
+})
+
+/** The second person may hand over drugs, and is in charge of this shop. The first only sells. */
+const pharmacist = (more: object = {}) => ({ ...person(2), rights: ['dispense-controlled', 'sell'].map((right) => ({ right, validUntil: null })), ...more })
+const inCharge = { staffId: 2, type: 'in_charge', startsOn: '2020-01-01', endsOn: null, notifiedOn: null }
+const [only, since2] = ['ขายได้เฉพาะสินค้าที่ไม่ต้องมีเภสัชกร', `${names[2]!} ลงเวรตั้งแต่ `]
+const bar = () => find('[data-slot=duty-bar] [role=status]').textContent
+const says = (words: string) => shows(() => expect(bar()).toContain(words))
+const isOn = () => shows(() => expect([bar().includes(since2), panel()]).toEqual([true, '']))
+const withPharmacist = () => { server.people = [person(1), pharmacist(), person(3)]; server.posts = [inCharge]; return online() }
+const altW = () => press('w', { alt: true, code: 'KeyW' })
+/** By the keyboard alone: with one who can go on duty the pad is there at once. */
+async function goesOnDuty(its = pin) { await says(only); await altW(); await pass(750); await enter(its) }
+const duties = async () => (await db().table('unlock').toArray()).filter((r: { duty?: boolean }) => r.duty) as { staffId: number; since: number; seen: number }[]
+
+test('SYS-04/S31 SYS-04/S33 SYS-04/S35 SYS-04/S36 a pharmacist goes on duty by the keyboard, and stays so without the server, after the lock, with another seller and when the page is opened anew', async () => {
+  const show = await withPharmacist()
+  await goesOnDuty(wrong)
+  await see('PIN ไม่ถูกต้อง')
+  await enter()
+  await isOn()
+  await scan(code)
+  await push('พักบิล')
+  await shows(() => expect([cart(), bar().includes(since2)]).toEqual(['0.00', true]))
+  expect([panel(), bar().includes(only), document.activeElement?.getAttribute('role')]).toEqual(['', false, 'combobox'])
+  const [first] = await duties()
+  await net(false)
+  await lock()
+  await choose(2)
+  await sells()
+  await says(since2)
+  await show(null)
+  await show(program())
+  await choose(1)
+  await push('ใช่ เปิดหน้าขาย') // no server says which day it is
+  await sells()
+  await says(since2)
+  expect(await duties()).toEqual([first])
+  expect((await db().table<{ text: string }>('events').toArray()).filter(({ text: its }) => !/"(lock|unlock)"/.test(its))).toEqual([])
+  // Another tab says that they left.
+  await db().table('unlock').delete('duty 2')
+  await shows(() => { expect(bar()).toBe(only) })
+})
+test('SYS-04/S36 no digit of the PIN goes into the search, also when the window did not get the focus yet', async () => {
+  await withPharmacist()
+  await says(only)
+  const frames = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(() => 0)
+  onTestFinished(() => frames.mockRestore())
+  const search = find<HTMLInputElement>('[role=combobox]')
+  search.focus()
+  await altW()
+  expect([!!panel(), document.activeElement === search]).toEqual([true, false])
+  await pass(750)
+  await enter()
+  await isOn()
+  expect(search.value).toBe('')
+})
+/** Nothing on the page behind takes a digit, however it comes, nor the caret. */
+async function hidesPin() {
+  await shows(() => expect(panel()).toContain('ใส่ PIN เพื่อลงเวร'))
+  await pass(750)
+  const search = find<HTMLInputElement>('[role=combobox]')
+  await act(async () => { search.focus() })
+  const typed = new InputEvent('beforeinput', { data: '2', bubbles: true, cancelable: true })
+  search.dispatchEvent(typed)
+  expect([typed.defaultPrevented, document.activeElement === search]).toEqual([true, false])
+  await enter()
+  await isOn()
+  expect(find<HTMLInputElement>('[role=combobox]').value).toBe('')
+}
+test.each([
+  ['the button right after a bill is put aside', async () => act(async () => { button('พักบิล').click(); button('ลงเวร').click(); await settled() })],
+  ['the key right after that of a bill to put aside', async () => { find('[role=combobox]').focus(); for (const [i, key] of ['h', 'w'].entries()) await press(key, { alt: true, code: `Key${key.toUpperCase()}`, after: 0, at: 1e6 + i * 100 }) }],
+  ['two presses, the second beside it', async () => { await click(button('ลงเวร')); await act(async () => { for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) find('[data-slot=dialog-overlay]').dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })) }) }],
+])('SYS-04/S36 no digit of the PIN goes into the search after %s', async (_, opens) => {
+  await withPharmacist()
+  await says(only)
+  await scan(code)
+  await opens()
+  await hidesPin()
+})
+test('SYS-04/S36 the key to go on duty says what to do while something else is open', async () => {
+  await withPharmacist()
+  await scan(code)
+  await click(find('[data-does=price]'))
+  await altW()
+  await see('ปิดหน้าต่างที่เปิดอยู่ก่อน แล้วกดอีกครั้ง')
+  expect(panel()).not.toContain('ใส่ PIN')
+})
+test('SYS-04/S37 whoever leaves is asked once and for no PIN, and the bill stays', async () => {
+  await withPharmacist()
+  await scan(code)
+  await goesOnDuty()
+  await isOn()
+  await altW()
+  await pass(750)
+  await push(`ออกเวร ${names[2]!}`)
+  await pass(750)
+  expect([panel().includes('PIN'), (await duties()).length]).toEqual([false, 1])
+  await push(`ให้ ${names[2]!} ออกเวร`)
+  await shows(() => expect([bar(), panel(), cart()]).toEqual([only, '', '45.00']))
+  expect(await duties()).toEqual([])
+})
+test('SYS-04/S34 one PIN on the panel puts the pharmacist on duty and confirms the bill', async () => {
+  await withPharmacist()
+  await scan(codeOf(10))
+  await looks()
+  expect(panel()).toContain('ไม่มีเภสัชกรลงเวร')
+  await push(given)
+  await pass(750)
+  await enter()
+  await says(since2)
+  await shows(() => { expect(panel()).not.toContain('ไม่มีเภสัชกรลงเวร'); expect(panel()).not.toContain('รอเภสัชกรยืนยัน') })
+  expect([(await duties()).map(({ staffId }) => staffId), isAsked()]).toEqual([[2], false])
+})
+test('SYS-04/S33 when this device cannot keep the duty it says so, and nobody is on duty', async () => {
+  await withPharmacist()
+  const { put: real } = IDBObjectStore.prototype
+  const broken = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, row: { duty?: boolean }, key?: IDBValidKey) { if (row.duty) throw new DOMException('', 'QuotaExceededError'); return key === undefined ? real.call(this, row) : real.call(this, row, key) })
+  onTestFinished(() => broken.mockRestore())
+  await goesOnDuty()
+  await see(`${names[2]!} ยังไม่ได้ลงเวร`)
+  await shows(() => expect(bar()).toBe(only))
+  expect([panel().includes('เต็ม'), await duties()]).toEqual([true, []])
+  await push('ปิด')
+  await scan(codeOf(10))
+  await looks()
+  await push(given)
+  await pass(750)
+  await enter()
+  // Also on the panel, which is over the page.
+  await shows(() => { expect(panel()).toContain(`${names[2]!} ยังไม่ได้ลงเวร`); expect(bar()).toBe(only) })
+  expect(await duties()).toEqual([])
+  broken.mockRestore()
+  await push('ปิด')
+  await goesOnDuty()
+  await isOn()
+  expect(text()).not.toContain('ยังไม่ได้ลงเวร')
+})
+const listIs = (posts: unknown) => db().table('unlock').where('key').equals('set').modify((row: { set: { posts: unknown } }) => { row.set.posts = posts })
+test('SYS-04/S30 SYS-04/S39 a new list counts at once, and whoever is not in it any more says why and can still leave', async () => {
+  await withPharmacist()
+  await goesOnDuty()
+  await isOn()
+  await listIs([{ ...inCharge, type: 'substitute', endsOn: '2020-01-02' }])
+  await says('แต่ยังไม่นับ: วันนี้ไม่มีชื่อในรายการ')
+  expect(bar()).toContain(only)
+  await listIs(null)
+  await says('แต่ยังไม่นับ: ไม่ทราบว่าใครมีหน้าที่')
+  await listIs([inCharge])
+  await shows(() => { expect(bar()).not.toContain('ยังไม่นับ') })
+  await change((row) => { row.set.people = [person(1), pharmacist({ rights: [{ right: 'dispense-controlled', validUntil: '2020-01-01' }, { right: 'sell', validUntil: null }] })] })
+  await says('แต่ยังไม่นับ: วันนี้ไม่มีสิทธิ์')
+  await altW()
+  await pass(750)
+  await push(`ออกเวร ${names[2]!}`)
+  await pass(750)
+  await push(`ให้ ${names[2]!} ออกเวร`)
+  await shows(() => expect(bar()).toBe(only))
+})
+test('SYS-04/S38 after midnight the bar asks whether they are still there, and stops no sale, until they give a PIN', async () => {
+  await withPharmacist()
+  await goesOnDuty()
+  await isOn()
+  await db().table('unlock').where('key').equals('duty 2').modify((row: { since: number; seen: number }) => { row.since -= day; row.seen -= day })
+  await says(`${names[2]!} ยังอยู่หรือไม่`)
+  expect(bar()).not.toContain(only)
+  const { since } = (await duties())[0]!
+  await altW()
+  await pass(750)
+  await push('ยังอยู่ ใส่ PIN')
+  await pass(750)
+  await enter()
+  await shows(() => { expect(bar()).not.toContain('ยังอยู่หรือไม่'); expect(bar()).toContain(since2) })
+  expect(await duties()).toMatchObject([{ since }])
+})
+test('SYS-04/S40 without a pharmacist on duty goods that need none are sold with the same two presses', async () => {
+  await withPharmacist()
+  await says(only)
+  await scan(code)
+  for (const key of ['F4', 'Enter']) await press(key)
+  await see('เริ่มบิลใหม่')
+  expect((await sold()).map(({ seller, total }) => [seller, total])).toEqual([[1, 4_500]])
 })

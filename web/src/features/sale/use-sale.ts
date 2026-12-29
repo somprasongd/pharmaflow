@@ -1,7 +1,7 @@
 import { isPharmacistHere, priceLine } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
 import { isInTime, type Proof, type Proven } from '@/local/approval'
-import { approveAs, approversOf, contentOf, gatesOfDrugs, lossesNow, noLosses, stillHeld, toApprove, withDuty, withPins, type Approved, type CheckPin, type Losses, type PinAnswer } from '@/local/approve'
+import { approveAs, approversOf, contentOf, gatesOfDrugs, lossesNow, noLosses, stillHeld, toApprove, withDuty, withoutLeft, withPins, type Approved, type CheckPin, type Losses, type PinAnswer } from '@/local/approve'
 import { addProduct, isSeller, lotsFor, newCart, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
@@ -33,6 +33,8 @@ export interface SaleInput {
   checkPin?: CheckPin | undefined
   /** Whose PIN checkPin can look at. whyNobody: when that is nobody who may confirm a discount, why, and what to do about it. Missing: that of everybody in shop. */
   pins?: { of: readonly number[]; whyNobody?: string | undefined } | undefined
+  /** This person just gave a PIN that counts here, at that time, and isNew: went on duty with it. Then shop says at once that they are. Missing: it ends with this page. */
+  onDutyPin?: ((staffId: number, at: number, isNew: boolean) => void) | undefined
   /** Where the bill is while this page is away. Missing: it goes with the page. */
   bills?: OpenBills | undefined
 }
@@ -56,7 +58,7 @@ interface State {
   lost: Losses
   /** Warnings that whoever sells took note of. Of health too: never keep or log them. */
   noted: Noted
-  /** Pharmacists who went on duty here with a PIN. It ends with this page: nothing keeps it yet. */
+  /** Pharmacists who went on duty here with a PIN. It ends with this page, and has nobody while onDutyPin keeps them. */
   onDuty: readonly number[]
   /** When each person last gave a PIN here for a bill of their own. It ends with this page too. */
   pins: Readonly<Record<number, number>>
@@ -77,9 +79,11 @@ const withLotsOf = <Its extends Around>(its: Its, { lines }: Cart, adds: number[
  */
 function settle(now: State, its: Now): State {
   const isEmpty = !now.cart.lines.length
-  const { cart, checked } = checkCart(now.cart, withLotsOf(withState(its, now), now.cart))
+  const known = withState(its, now)
+  const { cart, checked } = checkCart(now.cart, withLotsOf(known, now.cart))
   const next = isEmpty && !isSeller(now.cart, its) ? newCart(now.cart.id, its) : cart
-  const { approvals, lost } = isEmpty ? { approvals: now.approvals.length ? [] : now.approvals, lost: noLosses } : stillHeld(now.approvals, checked.seal, now.lost, its.at)
+  const stay = withoutLeft(now.approvals, known.onDuty)
+  const { approvals, lost } = isEmpty ? { approvals: now.approvals.length ? [] : now.approvals, lost: noLosses } : stillHeld(stay, checked.seal, stay === now.approvals ? now.lost : { ...now.lost, drugs: 'unsure' }, its.at)
   const noted = isEmpty ? nothingNoted : stillNoted(now.noted, checked.seal)
   const news = next.lines.flatMap(({ productId }) => {
     const product = its.products.get(productId)
@@ -235,13 +239,15 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const its = present()
     const did = approveAs(cart, forBill(its), staffId, shown, proof, approvals, reason)
     const { goesOnDuty, approval, refused } = did
+    const { onDutyPin } = input
+    if (!refused) onDutyPin?.(staffId, its.at, goesOnDuty)
     const isOwn = staffId === cart.sellerId
     // Then gate 4 waits for nobody else.
     const isOwnDrug = isOwn && (goesOnDuty || isPharmacistHere(staffId, forBill(its)))
     const gates = approval?.gates ?? []
     if (!refused) act((before) => settle({
-      ...before, lost: { drugs: isOwnDrug || gates.some((gate) => gatesOfDrugs.includes(gate)) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty ? [...before.onDuty, staffId] : before.onDuty, approvals: approval?.proof ? [...before.approvals, approval] : before.approvals,
-    }, its))
+      ...before, lost: { drugs: isOwnDrug || gates.some((gate) => gatesOfDrugs.includes(gate)) ? null : before.lost.drugs, discount: gates.includes(15) ? null : before.lost.discount }, pins: isOwn ? { ...before.pins, [staffId]: its.at } : before.pins, onDuty: goesOnDuty && !onDutyPin ? [...before.onDuty, staffId] : before.onDuty, approvals: approval?.proof ? [...before.approvals, approval] : before.approvals,
+    }, goesOnDuty ? withDuty(its, [staffId]) : its))
     return did
   }
   /** The bill as it is at this moment, which the screen may not show yet. around: all that it was checked with. */
