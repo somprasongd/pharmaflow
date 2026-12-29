@@ -6,7 +6,7 @@ import { ProductDialog, type Done } from './product-dialog'
 import type { ProductSeen } from './queries'
 import { searchFor } from './words'
 
-type AddProductsProps = Pick<CentralItemsProps, 'mayEdit' | 'mayClassify' | 'mayPrice' | 'stock'> & {
+type AddProductsProps = Pick<CentralItemsProps, 'mayEdit' | 'mayClassify' | 'mayPrice' | 'stock' | 'renderLabels'> & {
   /** What somebody searched for before. */
   q?: string
   /** What somebody scanned, and no product has. Nothing binds it but a scan in the page of the product. */
