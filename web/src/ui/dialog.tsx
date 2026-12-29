@@ -50,30 +50,37 @@ export function DialogContent({ className = '', startAtTop = false, startAt, isT
   )
 }
 
-type Told = { title: string; text: string; from: Element | null }
+type Told = { title: string; text: string; from: Element | null; /** What is selected in that field. */ marked: [number | null, number | null] }
 /** Of each open dialog, the one on top last. */
 const tellers: ((its: Told) => void)[] = []
 /** Why a key of the page does nothing while a dialog is open, over that dialog. What somebody types next goes nowhere, and the focus comes back after. */
 export function tellOver(title: string, text: string) {
-  tellers.at(-1)?.({ title, text, from: document.activeElement })
+  const from = document.activeElement
+  tellers.at(-1)?.({ title, text, from, marked: from instanceof HTMLInputElement ? [from.selectionStart, from.selectionEnd] : [null, null] })
+}
+/** To the very place. Base UI would take the first button of a dialog that has the focus itself, and a field that selects all when it is entered would lose what somebody typed with the next key. */
+function goBack({ from, marked: [start, end] }: Told) {
+  if (!(from instanceof HTMLElement) || !from.isConnected) return
+  from.focus({ preventScroll: true })
+  if (from instanceof HTMLInputElement && start !== null) from.setSelectionRange(start, end)
 }
 /** At once: the next key may come before the dialog takes the focus itself. */
 const takeFocus = (inside: HTMLElement | null) => inside?.closest<HTMLElement>('[role=dialog]')?.focus({ preventScroll: true })
-function ToldOver() {
+/** In whatever opens over the page. */
+export function ToldOver() {
   const [told, setTold] = useState<Told>()
   useEffect(() => {
     const tell = (its: Told) => setTold((now) => now ?? its)
     tellers.push(tell)
     return () => { tellers.splice(tellers.indexOf(tell), 1) }
   }, [])
-  const { title, text, from } = told ?? {}
   const close = () => setTold(undefined)
   return told && (
     <Dialog open onOpenChange={close}>
       {/* The dialog under it hears its keys too, and would take a digit or an Enter as its own. */}
-      <DialogContent isTold startAtTop finalFocus={() => (from instanceof HTMLElement ? from : null)} onKeyDown={(event) => { if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation() }}>
-        <DialogHeader><DialogTitle className="text-lg font-semibold">{title}</DialogTitle></DialogHeader>
-        <div ref={takeFocus} className="px-5 py-4"><DialogDescription>{text}</DialogDescription></div>
+      <DialogContent isTold startAtTop finalFocus={() => { queueMicrotask(() => goBack(told)); return false }} onKeyDown={(event) => { if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation() }}>
+        <DialogHeader><DialogTitle className="text-lg font-semibold">{told.title}</DialogTitle></DialogHeader>
+        <div ref={takeFocus} className="px-5 py-4"><DialogDescription>{told.text}</DialogDescription></div>
         <DialogFooter><Button onClick={close}>กลับไปหน้าต่างเดิม</Button></DialogFooter>
       </DialogContent>
     </Dialog>

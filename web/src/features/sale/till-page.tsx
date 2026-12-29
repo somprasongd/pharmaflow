@@ -245,7 +245,7 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
       {dialog}
       {payment.paying && <PayDialog {...payment} bill={payment.paying} isRefused={isRefused} isUnsure={bills.isUnsure(payment.paying.checked.bill.id)} channelsNow={set ? channelsOf(set.settings) : []} mayManageShop={mayManageShop} onTyped={(others) => bills.take(payment.paying!.checked.bill.id, sale.person.id, others)} />}
       {sold && <SoldDialog key={sold.bill.id} sold={sold} isRefused={isRefused} staffName={sale.staffName} onSeen={() => { setRefused(false); bills.see() }} focusAfter={toSearch} />}
-      {isDutyOpen && seenDuty && <DutyDialog {...seenDuty} shop={set?.shop.name ?? null} now={() => clock.now().at} checkPin={sale.checkPin} isRefused={isRefused} focusAfter={toSearch} onClose={() => setDutyOpen(false)} />}
+      {isDutyOpen && seenDuty && <DutyDialog {...seenDuty} shop={set?.shop.name ?? null} isCovered={!!sold} now={() => clock.now().at} checkPin={sale.checkPin} isRefused={isRefused} focusAfter={toSearch} onClose={() => setDutyOpen(false)} />}
       {viewed && canSeeShift && <ShiftDialog first={viewed} shifts={shifts.current!} till={set} staffId={sale.person.id} mayMoveCash={mayMoveCash} seesExpected={seesExpected} queue={isQueueUnread ? undefined : queue} lines={lines} parked={parked && parked.length} now={() => clock.now().at} staffName={sale.staffName} isRefused={isRefused} focusAfter={toSearch} onClose={() => setViewed(undefined)} />}
     </div>
   )

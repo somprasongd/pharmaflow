@@ -3,6 +3,7 @@ import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { PinAnswer } from '@/local/approve'
 import { openBills } from '@/local/open-bill'
+import css from '@/app/styles.css?raw'
 import { clock, codeOf, people, pharmacy, rightPin, staffName, withDrug } from '@/samples/sale'
 import { click, find, mount, pass, press, scan } from '@/ui/testing'
 import { DutyBar, DutyDialog, type Duty } from './duty-bar'
@@ -133,21 +134,41 @@ test.each<[string, Partial<Duty>, closes: number, isTold: boolean]>([
   ['another one still counts', { on: [on(3), on(4)] }, 1, false],
   ['the other one does not count any more', { on: [on(3), on(4)], posts: [charge] }, 0, true],
   ['leaving could not be kept', { on: [on(3)], goOff: async () => 'เหตุสมมติ' }, 0, false],
+  ['the other one is here, but nobody knows who is in charge', { on: [on(3), on(4)], posts: null }, 0, false],
 ])('SYS-04/S42 whoever leaves is told of the shelf only when nobody counts here: %s', async (_, its, closes, isTold) => {
   const onClose = vi.fn()
   await mount(dialog(duty(its), { onClose }))
   await leaves()
   expect([onClose.mock.calls.length, text().includes(remind), paper().length]).toEqual([closes, isTold, isTold ? 1 : 0])
+  expect(text().includes('ไม่ทราบว่ายังมีเภสัชกรที่มีหน้าที่อยู่เวรหรือไม่')).toBe(its.posts === null)
 })
 test('SYS-04/S43 SYS-04/S44 SYS-04/S45 the sign is there again as long as it is known that nobody counts, without the reminder', async () => {
   const one = { pharmacists: [duty().pharmacists[0]!] }
   const show = await mount(dialog(duty(one), { shop: null }))
   // With one who can go on duty the pad is there at once.
   expect([text().includes('ใส่ PIN เพื่อลงเวร'), buttons().includes(printer), paper(), text().includes(remind)]).toEqual([true, true, [sign], false])
-  for (const its of [{ on: [on(3)] }, { on: null }]) {
+  for (const its of [{ on: [on(3)] }, { on: null }, { posts: null }, { on: [on(3)], posts: null }]) {
     await show(dialog(duty({ ...one, ...its })))
     expect([buttons().includes(printer), paper()]).toEqual([false, []])
   }
+})
+test('SYS-04/S44 SYS-04/S45 the sign is the only thing on A4 paper, in the light scheme, and gives way to a receipt', async () => {
+  const style = document.head.appendChild(document.createElement('style'))
+  const { device } = (window as unknown as { happyDOM: { settings: { device: { mediaType: string } } } }).happyDOM.settings
+  /** The rules once more: happy-dom keeps what it made of them for the other kind. */
+  const onto = (type: string) => { device.mediaType = type; style.textContent = css.slice(css.indexOf('@page paper')) }
+  onTestFinished(() => { style.remove(); device.mediaType = 'screen' })
+  const show = await mount(dialog(duty()))
+  const shown = () => [...document.body.children].filter((its) => getComputedStyle(its).display !== 'none').map((its) => its.className)
+  onto('screen')
+  expect(shown()).not.toContain('paper')
+  onto('print')
+  expect(shown()).toEqual(['paper'])
+  // happy-dom reads no Canvas or CanvasText, which are dark on light in this scheme.
+  expect(getComputedStyle(find('.paper')).colorScheme).toBe('light')
+  expect(style.textContent).toMatch(/^@page paper \{\s+size: A4;/)
+  await show(dialog(duty(), { isCovered: true }))
+  expect(paper()).toEqual([])
 })
 test('SYS-04/S48 the panel says that money may have come in, and also who is not on duty', async () => {
   const bills = openBills()

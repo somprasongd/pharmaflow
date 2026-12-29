@@ -776,13 +776,40 @@ test.each<[string, opens: () => Promise<unknown>, back: () => Promise<unknown>]>
   await pass(750)
   const field = find<HTMLInputElement>('[role=dialog] input')
   await act(async () => { field.focus() })
+  // Somebody is about to add to it.
+  await fill(field, '5')
+  await act(async () => { field.setSelectionRange(1, 1) })
   const before = field.value
   // At once, before the dialog takes the focus itself, and the key once more.
   for (const [i, key] of ['w', ...pin, 'Enter', 'w'].entries()) await press(key, { after: i ? 60 : 300, ...(key === 'w' && { alt: true, code: 'KeyW' }) })
   expect([isToldOver(), document.querySelectorAll('[role=dialog]').length, field.value, await sold()]).toEqual([true, 2, before, []])
   await back()
   await pass(50)
-  expect([isToldOver(), document.querySelectorAll('[role=dialog]').length, document.activeElement === field, field.value]).toEqual([false, 1, true, before])
+  expect([isToldOver(), document.querySelectorAll('[role=dialog]').length, document.activeElement === field, field.value, field.selectionStart, field.selectionEnd]).toEqual([false, 1, true, before, 1, 1])
+})
+test('SYS-04/S46 over a sale that is done, Enter begins a new bill after it', async () => {
+  await withPharmacist()
+  await scan(code)
+  for (const key of ['F4', 'Enter']) await press(key)
+  await see('เริ่มบิลใหม่')
+  const at = document.activeElement
+  await pass(750)
+  await altW()
+  expect(isToldOver()).toBe(true)
+  await press('Escape')
+  await pass(50)
+  expect([isToldOver(), document.activeElement === at]).toEqual([false, true])
+  await press('Enter')
+  await shows(() => expect([panel(), text().includes('ยิง Barcode หรือพิมพ์ชื่อสินค้าได้เลย')]).toEqual(['', true]))
+})
+test('SYS-04/S46 over the menu it says why too', async () => {
+  await withPharmacist()
+  await push('เปิด Menu')
+  await altW()
+  expect(isToldOver()).toBe(true)
+  await push('กลับไปหน้าต่างเดิม')
+  await pass(50)
+  expect([isToldOver(), document.querySelectorAll('[role=dialog]').length]).toEqual([false, 1])
 })
 test('SYS-04/S46 the PIN is not for the pad of another person either', async () => {
   await withPharmacist()

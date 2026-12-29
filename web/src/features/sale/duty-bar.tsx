@@ -92,8 +92,8 @@ const DutySign = ({ shop }: { shop: string | null }) => createPortal(
     </div>
   </div>, document.body)
 
-/** shop: null: this device does not know its name. */
-export function DutyDialog({ shop, now, checkPin, isRefused, focusAfter, onClose, ...props }: Seen & { shop: string | null; now: () => number; checkPin: CheckPin | undefined; isRefused: boolean; focusAfter: () => HTMLElement | null; onClose: () => void }) {
+/** shop: null: this device does not know its name. isCovered: something else is over it, which may print its own paper. */
+export function DutyDialog({ shop, isCovered = false, now, checkPin, isRefused, focusAfter, onClose, ...props }: Seen & { shop: string | null; isCovered?: boolean; now: () => number; checkPin: CheckPin | undefined; isRefused: boolean; focusAfter: () => HTMLElement | null; onClose: () => void }) {
   /** The last one who counted here, who just left. What is kept may still say that they are here. */
   const [left, setLeft] = useState<OnDuty>()
   const duty = { ...props.duty, on: props.duty.on && props.duty.on.filter(({ staffId, since }) => staffId !== left?.staffId || since !== left.since) }
@@ -130,8 +130,8 @@ export function DutyDialog({ shop, now, checkPin, isRefused, focusAfter, onClose
   }
   const goOn = (id: number) => void save(here.some((h) => h.id === id) ? `ยังบันทึกไม่ได้ว่า ${name} ยังอยู่` : `${name} ยังไม่ได้ลงเวร`, () => duty.goOn(id, now(), true))
   const goOff = (id: number) => void save(`${name} ยังอยู่เวร`, () => duty.goOff(id), here.every((h) => h.id === id || h.why) ? duty.on?.find(({ staffId }) => staffId === id) : undefined)
-  // Not when nobody knows who is on duty.
-  const mayPrint = isNobody && !!duty.on && step?.does !== 'off'
+  // Not when nobody knows who is on duty, or who is in charge: then nobody counts, but one may be here.
+  const mayPrint = isNobody && !!duty.on && !!duty.posts && step?.does !== 'off'
   const isLeft = !!left && isNobody && !step
   const print = () => setTold(openPrint() ? undefined : { kind: 'warn', title: 'เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์', text: 'กดพิมพ์อีกครั้ง ถ้ายังไม่ได้ เขียนป้ายเองก่อน' })
   // What comes of it is told here, so it stays until then.
@@ -147,7 +147,8 @@ export function DutyDialog({ shop, now, checkPin, isRefused, focusAfter, onClose
         <div ref={box} data-slot="duty" tabIndex={-1} className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4 wrap-anywhere">
           <NothingBehind />
           {isRefused && <NotInBill during="เปิดหน้าต่างนี้" />}
-          {isLeft && <Notice kind="warn" title="ถ้าไม่มีเภสัชกรอยู่ที่ร้าน ให้ปิดชั้นยาและติดป้าย">ปิดชั้นยาอันตรายและยาควบคุมพิเศษด้วยวัสดุทึบ แล้วติดป้ายแจ้ง · เครื่องนี้ไม่รู้เวรของเครื่องอื่น</Notice>}
+          {isLeft && !duty.posts && <Notice kind="unknown" title={`${UNKNOWN}ว่ายังมีเภสัชกรที่มีหน้าที่อยู่เวรหรือไม่`}>เครื่องนี้{postsUnknown}</Notice>}
+          {isLeft && duty.posts && <Notice kind="warn" title="ถ้าไม่มีเภสัชกรอยู่ที่ร้าน ให้ปิดชั้นยาและติดป้าย">ปิดชั้นยาอันตรายและยาควบคุมพิเศษด้วยวัสดุทึบ แล้วติดป้ายแจ้ง · เครื่องนี้ไม่รู้เวรของเครื่องอื่น</Notice>}
           {told && <Notice kind={told.kind ?? 'block'} title={told.title}>{told.text}</Notice>}
           {step?.does === 'pin' && checkPin && <DutyPin key={step.id} id={step.id} name={name} checkPin={checkPin} attempt={attempt} isResting={!isReady} onRight={() => goOn(step.id)} />}
           {step?.does === 'off' && <DialogDescription>{name} จะออกเวรที่เครื่องนี้{here.every(({ id, why }) => id === step.id || why) && ` หลังจากนั้น${only}`} · ของในตะกร้ายังอยู่ ถ้าคนนี้ยืนยันเรื่องยาของบิลที่เปิดอยู่ไว้ ต้องให้เภสัชกรที่ลงเวรยืนยันใหม่</DialogDescription>}
@@ -175,7 +176,7 @@ export function DutyDialog({ shop, now, checkPin, isRefused, focusAfter, onClose
           {mayPrint && <Button variant={isLeft ? undefined : 'outline'} busy={!isReady} onClick={print}><Printer className="size-5" />พิมพ์ป้าย</Button>}
         </DialogFooter>
       </DialogContent>
-      {mayPrint && <DutySign shop={shop} />}
+      {mayPrint && !isCovered && <DutySign shop={shop} />}
     </Dialog>
   )
 }
