@@ -34,6 +34,29 @@ from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i order by i on conflict 
 insert into sale.sale_priced (sale_id, line_id, total, discount) select sqlc.arg(sale)::bigint, nullif((sqlc.arg(lines)::bigint[])[i], 0), (sqlc.arg(totals)::bigint[])[i],
   case when sqlc.arg(is_whole)::boolean and (sqlc.arg(lines)::bigint[])[i] <> 0 then (sqlc.arg(discounts)::bigint[])[i] end from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i;
 
+-- name: AddReviews :exec
+-- Line 0: the whole bill. Staff 0: nobody says who. Amount 0: not known.
+insert into sale.sale_review (sale_id, line_id, topic, staff_id, amount) select sqlc.arg(sale)::bigint, nullif((sqlc.arg(lines)::bigint[])[i], 0), sqlc.arg(topic)::text,
+  nullif((sqlc.arg(staff)::bigint[])[i], 0), nullif((sqlc.arg(amounts)::bigint[])[i], 0) from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i order by i;
+
+-- name: ListReviews :many
+-- One page of what the owner may look at, the newest bill first. Null: not asked. only_of: as in ListBills.
+select r.id, r.sale_id, l.position, r.topic, r.staff_id, r.amount, s.bill_no, s.listed_at, s.sold_at, s.created_at, s.device_id, s.seller_id
+from sale.sale_review r join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id left join sale.sale_line l on l.shop_id = r.shop_id and l.id = r.line_id
+where r.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz
+  and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
+  and (sqlc.narg(staff)::bigint is null or r.staff_id = sqlc.narg(staff)::bigint) and (sqlc.narg(seller)::bigint is null or s.seller_id = sqlc.narg(seller)::bigint)
+  and (sqlc.narg(before)::timestamptz is null or (s.listed_at, r.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))
+order by s.listed_at desc, r.id desc limit sqlc.arg(most)::integer;
+
+-- name: SumReviews :many
+-- The same for each person, without the pages. amount: of what is known. unproven: the bills name them, and somebody else sold them.
+select r.staff_id, (r.staff_id is not null and r.staff_id is distinct from s.seller_id)::boolean as unproven, count(distinct r.sale_id) as bills, coalesce(sum(r.amount), 0)::bigint as amount, count(*) filter (where r.amount is null) as unknown
+from sale.sale_review r join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
+where r.shop_id = sqlc.arg(shop)::bigint and r.topic = sqlc.arg(topic)::text and s.listed_at >= sqlc.arg(since)::timestamptz and s.listed_at < sqlc.arg(until)::timestamptz
+  and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint)
+group by 1, 2 order by 4 desc, 3 desc, 1, 2;
+
 -- name: AddOther :exec
 insert into sale.sale_other (sale_id, content, parties, has_all_parties, content_hash) values (sqlc.arg(sale), sqlc.arg(content), sqlc.arg(parties), sqlc.arg(has_all_parties), sha256(convert_to(sqlc.arg(content)::json::text, 'UTF8'))) on conflict do nothing;
 

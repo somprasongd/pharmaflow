@@ -563,6 +563,103 @@ export interface BillPage {
 }
 
 /**
+ * More may come
+ */
+export type OwnerListItemTopic = typeof OwnerListItemTopic[keyof typeof OwnerListItemTopic];
+
+
+export const OwnerListItemTopic = {
+  discount: 'discount',
+} as const;
+
+/**
+ * Null is not known. One bill can have several
+ */
+export interface OwnerListItem {
+  /** More may come */
+  topic: OwnerListItemTopic;
+  billId: number;
+  /** @nullable */
+  no: string | null;
+  /**
+     * By the clock of the device
+     * @nullable
+     */
+  soldAt: string | null;
+  /** When this server got the bill. It can be days after soldAt, by which the list goes */
+  receivedAt: string;
+  deviceId: number;
+  deviceName: string;
+  /**
+     * Whose price somebody set, from 1. Null: the discount of the whole bill
+     * @nullable
+     */
+  line: number | null;
+  /**
+     * Who gave it, as the bill says
+     * @nullable
+     */
+  staffId: number | null;
+  /**
+     * Null also when nobody with this number ever had a role in this shop
+     * @nullable
+     */
+  staffName: string | null;
+  /** Somebody else sold it, and nothing proves that the one with staffId gave it */
+  isUnproven: boolean;
+  /**
+     * As the device said
+     * @nullable
+     */
+  sellerId: number | null;
+  /**
+     * As staffName
+     * @nullable
+     */
+  sellerName: string | null;
+  /**
+     * How much less than the normal price, as the server made it
+     * @nullable
+     */
+  amountSatang: number | null;
+}
+
+export interface OwnerListPerson {
+  /**
+     * Null: the bills do not say who
+     * @nullable
+     */
+  staffId: number | null;
+  /**
+     * As in OwnerListItem
+     * @nullable
+     */
+  staffName: string | null;
+  /** All of this is what bills that others sold say of them. What they gave themselves is another one of people */
+  isUnproven: boolean;
+  billCount: number;
+  /**
+     * All of it that is known. Null: none is
+     * @nullable
+     */
+  amountSatang: number | null;
+  /** Some of it is not known, so it is more than amountSatang */
+  isAmountPartial: boolean;
+}
+
+export interface OwnerListPage {
+  items: OwnerListItem[];
+  /** Everybody with a discount from from to to, on whatever page, the largest amount first. Somebody is there twice when some of it is unproven */
+  people: OwnerListPerson[];
+  /** The first day that was looked at, such as 2026-12-31 */
+  from: string;
+  /** The last day */
+  to: string;
+  /** The page after this one. Not there: this was the last. It means nothing by itself */
+  next?: string;
+}
+
+/**
  * How much of the history of who takes the drugs was asked, by what the device says, and never what was answered. unknown: the server did not believe what it says. Not there: the bill does not say, or has nothing to ask it for
  */
 export type BillDetailsAsked = typeof BillDetailsAsked[keyof typeof BillDetailsAsked];
@@ -4465,6 +4562,28 @@ export type SendBillParams = {
 export type ListBillQueueParams = {
   /**
    * next of the answer before
+   * @maxLength 60
+   */
+  page?: string;
+};
+
+export type ListForOwnerParams = {
+  /**
+   * As in listBills
+   * @maxLength 10
+   */
+  from?: string;
+  /**
+   * As in listBills
+   * @maxLength 10
+   */
+  to?: string;
+  /** Only what this person did, as the bills say. people stays as it is */
+  staffId?: number;
+  /** Only of bills that this person sold, whomever they name. people stays as it is */
+  sellerId?: number;
+  /**
+   * next of the answer before, with the same staffId and sellerId and with from and to of that answer
    * @maxLength 60
    */
   page?: string;

@@ -41,7 +41,9 @@ import type {
   KeptSet,
   ListBillQueueParams,
   ListBillsParams,
+  ListForOwnerParams,
   ListShiftsParams,
+  OwnerListPage,
   ProblemResponse,
   SaleSet,
   SaleSetChanges,
@@ -880,7 +882,154 @@ export const useCloseBillQueueEntry = <TError = ProblemResponse,
       > => {
       return useMutation(getCloseBillQueueEntryMutationOptions(options), queryClient);
     }
-    export type listShiftsResponse200 = {
+    export type listForOwnerResponse200 = {
+  data: OwnerListPage
+  status: 200
+}
+
+export type listForOwnerResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listForOwnerResponseSuccess = (listForOwnerResponse200) & {
+  headers: Headers;
+};
+export type listForOwnerResponseError = (listForOwnerResponseDefault) & {
+  headers: Headers;
+};
+
+export type listForOwnerResponse = (listForOwnerResponseSuccess | listForOwnerResponseError)
+
+export const getListForOwnerUrl = (params?: ListForOwnerParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/owner-list?${stringifiedParams}` : `/api/owner-list`
+}
+
+/**
+ * Nobody has to close any of it, and it is not in the queue. For now it has the discounts and lower prices over the ceiling of who gave them that nobody approved. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. It has nothing about customers, health or costs.
+ * @summary What happened in the sales of this shop that the owner may want to look at, the newest bill first
+ */
+export const listForOwner = async (params?: ListForOwnerParams, options?: RequestInit): Promise<listForOwnerResponse> => {
+
+  const res = await fetch(getListForOwnerUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listForOwnerResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listForOwnerResponse
+}
+
+
+
+
+
+export const getListForOwnerQueryKey = (params?: ListForOwnerParams,) => {
+    const queryKey = [
+    `/api/owner-list`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listForOwner>>, ProblemResponse>;
+    }
+
+
+export const getListForOwnerQueryOptions = <TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(params?: ListForOwnerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listForOwner>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListForOwnerQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listForOwner>>> = ({ signal }) => listForOwner(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listForOwner>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> }
+}
+
+export type ListForOwnerQueryResult = NonNullable<Awaited<ReturnType<typeof listForOwner>>>
+export type ListForOwnerQueryError = ProblemResponse
+
+
+/**
+ * Nobody has to close any of it, and it is not in the queue. For now it has the discounts and lower prices over the ceiling of who gave them that nobody approved. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. It has nothing about customers, health or costs.
+ * @summary What happened in the sales of this shop that the owner may want to look at, the newest bill first
+ */
+export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
+ params: undefined |  ListForOwnerParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listForOwner>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listForOwner>>,
+          TError,
+          Awaited<ReturnType<typeof listForOwner>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> }
+/**
+ * Nobody has to close any of it, and it is not in the queue. For now it has the discounts and lower prices over the ceiling of who gave them that nobody approved. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. It has nothing about customers, health or costs.
+ * @summary What happened in the sales of this shop that the owner may want to look at, the newest bill first
+ */
+export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
+ params?: ListForOwnerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listForOwner>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listForOwner>>,
+          TError,
+          Awaited<ReturnType<typeof listForOwner>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> }
+/**
+ * Nobody has to close any of it, and it is not in the queue. For now it has the discounts and lower prices over the ceiling of who gave them that nobody approved. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. It has nothing about customers, health or costs.
+ * @summary What happened in the sales of this shop that the owner may want to look at, the newest bill first
+ */
+export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
+ params?: ListForOwnerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listForOwner>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> }
+/**
+ * Nobody has to close any of it, and it is not in the queue. For now it has the discounts and lower prices over the ceiling of who gave them that nobody approved. The server finds them when a bill comes, and a PIN that turns out to be wrong approves nothing. Bills from before there was this list are only in the queue. Who sees only their own bills gets what is in those. It has nothing about customers, health or costs.
+ * @summary What happened in the sales of this shop that the owner may want to look at, the newest bill first
+ */
+export function useListForOwner<TData = Awaited<ReturnType<typeof listForOwner>>, TError = ProblemResponse>(
+ params?: ListForOwnerParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listForOwner>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> } {
+
+  const queryOptions = getListForOwnerQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listForOwner>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listShiftsResponse200 = {
   data: ShiftPage
   status: 200
 }

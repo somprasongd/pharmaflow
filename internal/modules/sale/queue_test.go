@@ -53,6 +53,16 @@ func (s shop) entries(t *testing.T, who viewer) string {
 	return strings.Join(all, ", ")
 }
 
+// asBefore gives the lines with a price that somebody set, or with some of the discount of the bill, the reasons that they had until there
+// was sale.sale_review. They are still there for the bills of then: BIL-01/S215.
+func (s shop) asBefore(t *testing.T) {
+	t.Helper()
+	s.run(t, `alter table sale.sale_check disable trigger keep;
+		insert into sale.sale_check (shop_id, sale_id, line_id, why) select l.shop_id, l.sale_id, l.id, w.why from sale.sale_line l join sale.sale s on s.id = l.sale_id
+			cross join lateral (values ('price_set', s.content::jsonb -> 'lines' -> (l.position - 1) ->> 'override'), ('over_ceiling', s.content::jsonb ->> 'discount')) w (why, said) where w.said is not null order by l.id on conflict do nothing;
+		alter table sale.sale_check enable trigger keep`)
+}
+
 func TestQueue(t *testing.T) {
 	s := setup(t)
 	s.receive(t, 1, 2, 100, new("2099-12-31"), nil)
@@ -63,18 +73,19 @@ func TestQueue(t *testing.T) {
 	odd.Total = new(int64(1))
 	odd.Cash = paid(odd.Total)
 	s.send(t, 1, event(2), "2", body(odd))
-	equal(t, "BIL-01/S45 every reason", s.entries(t, owner), "2 2:price_set total_other")
+	s.asBefore(t)
+	equal(t, "BIL-01/S45 BIL-01/S215 every reason", s.entries(t, owner), "2 total_other 2:price_set")
 	for range 2 {
 		s.send(t, 1, event(1), "1", strings.Replace(fine, "1000", "7", 1))
 		s.send(t, 1, event(1), "1", strings.Replace(fine, "{", `{"x":1,`, 1))
 		s.send(t, 1, event(1), "1", strings.Replace(strings.Replace(fine, "{", `{"x":1,`, 1), "1000", "8", 1))
 	}
-	equal(t, "BIL-01/S45 other contents", s.entries(t, owner), "1 +other_content +other_fields +other_content, 2 2:price_set total_other")
+	equal(t, "BIL-01/S45 other contents", s.entries(t, owner), "1 +other_content +other_fields +other_content, 2 total_other 2:price_set")
 	s.send(t, 1, event(3), "3", "x")
 	s.send(t, 2, event(3), "3", "y")
 	s.send(t, 1, "none", "4", "x")
 	s.send(t, 1, "none", "5", "x")
-	const before = ", 1 +other_content +other_fields +other_content, 2 2:price_set total_other"
+	const before = ", 1 +other_content +other_fields +other_content, 2 total_other 2:price_set"
 	equal(t, "BIL-01/S45 no bill yet, and no event", s.entries(t, owner), "-1 +event_wrong, -1 +event_wrong, -1 +unreadable +unreadable"+before)
 	s.send(t, 1, event(3), "6", strings.Replace(body(bill(3, soaps(1, 1000))), "{", `{"x":1,`, 1))
 	id := s.rows(t, "select max(id)::text from sale.sale")
@@ -94,6 +105,7 @@ func TestWhatAnEntrySays(t *testing.T) {
 	b.Total, b.Seller = new(int64(5)), new(int64(2)) // of shop 2
 	b.Cash = paid(b.Total)
 	s.sendIn(t, 1, event(1), "A", "1", body(b))
+	s.asBefore(t)
 	kept := with(bill(2), func(b *Bill) { b.Total = new(int64(77)) })
 	s.sendIn(t, 2, "none", "B", "4", body(kept))
 	s.run(t, "alter table sale.sale disable trigger keep; update sale.sale set created_at = '2026-12-01Z', sold_at = '2026-11-30Z'; alter table sale.sale_sent disable trigger keep; update sale.sale_sent set created_at = '2026-12-02Z' where body is not null")
@@ -281,6 +293,7 @@ func TestManyLinesOfABill(t *testing.T) {
 		}
 		b.Total = new(int64(1))
 		s.send(t, 1, event(lines), fmt.Sprint(lines), body(b))
+		s.asBefore(t)
 		e := s.page(t, owner, nil).Entries[0]
 		ofLines, ofBill := 0, 0
 		for _, r := range e.Reasons {
@@ -313,6 +326,7 @@ func TestEveryReasonOfALargeBill(t *testing.T) {
 	b.Lines[120], b.Lines[140].Product = set(soaps(1, 1000), 1), 99
 	b.Total = new(int64(1))
 	s.send(t, 1, event(1), "1", body(b))
+	s.asBefore(t)
 	counts := func(who viewer) (all string) {
 		for _, c := range s.page(t, who, nil).Entries[0].ReasonCounts {
 			if all += fmt.Sprint(c.Why, ":", c.Lines, " "); c.IsOfBill {

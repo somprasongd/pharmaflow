@@ -141,6 +141,10 @@ func TestPeopleOfBeforeARestore(t *testing.T) {
 	s.sendWith(t, with, 1, event(8), "A", "8", body(noTime))
 	equal(t, "BIL-01/S70 nobody knows when it was sold", s.rows(t, "select concat_ws(' ', coalesce(s.seller_id::text, '-'), s.parties, s.has_all_parties, (select string_agg(c.why, ' ' order by c.id) from sale.sale_check c where c.sale_id = s.id)) from sale.sale s where s.event_id = '"+event(8)+"'"),
 		"- {} f sold_at_wrong seller_not_here")
+	setPrice := bill(11, pieces(1, 1))
+	setPrice.SoldAt, setPrice.Lines[0].Override, setPrice.Lines[0].OverrideBy = "", new(int64(1)), new(int64(4))
+	s.sendWith(t, with, 1, event(11), "A", "11", body(setPrice))
+	equal(t, "BIL-01/S70 BIL-01/S214 the owner is told of nobody", s.rows(t, "select concat_ws(' ', coalesce(staff_id::text, '-'), coalesce(amount::text, '-')) from sale.sale_review order by id desc limit 1"), "- -")
 	kept := "select concat_ws(' ', parties, has_all_parties) from sale.sale_sent where why = 'event_wrong' order by id"
 	s.sendWith(t, with, 1, "none", "A", "9", body(noTime))
 	s.sendWith(t, now, 1, "none", "A", "10", body(noTime))
