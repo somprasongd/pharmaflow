@@ -60,6 +60,21 @@ function saidOf(topic: 'allergies' | 'medicines', answers: Answers | null | unde
 export const allergiesIn = (answers: Answers | null | undefined, codes: Codes) => saidOf('allergies', answers, codes)
 export const medicinesIn = (answers: Answers | null | undefined, codes: Codes) => saidOf('medicines', answers, codes)
 
+/** The codes of what the person has, also those that this device does not know. One part that cannot be read does not hide the others. */
+export function conditionsIn(answers: Answers | null | undefined): string[] {
+  const its: unknown = answers?.conditions
+  const parts: unknown[] = isObject(its) && (its as Raw).is === 'yes' && Array.isArray((its as Raw).these) ? Array.from((its as { these: unknown[] }).these) : []
+  return parts.flatMap((each) => (isOneOf(['code'], each) ? [(each as { code: string }).code] : []))
+}
+/** In months, from the first and below the second. Of somebody who only said the years it may be any month of that year. null: not known. */
+export function ageIn(answers: Answers | null | undefined): { from: number; below: number } | null {
+  const its = answers?.age
+  if (!its || !isAnswer('age', its) || its.is !== 'yes') return null
+  const from = its.years * 12 + (its.months ?? 0)
+  return { from, below: from + (its.months === null ? 12 : 1) }
+}
+export const isSo = (answers: Answers | null | undefined, topic: Topic) => isAnswer(topic, answers?.[topic]) && answers?.[topic].is === 'yes'
+
 /** What cannot be checked, and why. An older bill has no answers at all. */
 export function gapsOf(answers: Answers | null | undefined, codes: Codes): Gap[] {
   return topics.flatMap((topic): Gap[] => {

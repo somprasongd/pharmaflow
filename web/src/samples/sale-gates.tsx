@@ -28,9 +28,11 @@ const regulated: Record<number, string> = {
   752: 'Tramadol', 788: 'Warfarin', 221: 'Dextromethorphan', 95: 'Brompheniramine', 155: 'Chlorpheniramine', 203: 'Cyproheptadine', 238: 'Dimenhydrinate', 242: 'Diphenhydramine', 252: 'Doxylamine', 355: 'Hydroxyzine', 605: 'Promethazine', 764: 'Triprolidine',
 }
 const itsOwn = (id: number) => ({ id, nameEn: regulated[id] ?? `Sample ${id}`, isGroup: false })
+/** The data are there, and say nothing. */
+const nothingSaid = { ofTopic: () => ({ warnings: [], gaps: [] }), patientTopics: [], ofPatientTopic: () => ({ warnings: [], gaps: [] }) }
 /** A product that has an ingredient has one that nothing else has, and there is nothing to say about any of them. */
 const drugsOf = (products: Around['products']): NonNullable<Around['drugs']> => ({
-  ingredient: itsOwn, ofTopic: () => ({ warnings: [], gaps: [] }),
+  ingredient: itsOwn, ...nothingSaid,
   inProduct: (id) => {
     const has = products.get(id)?.product.hasIngredient
     return { known: has ? 'complete' : has === false ? 'none' : 'unknown', ingredients: has ? [itsOwn(id + 1_000)] : [], isConfirmed: true }
@@ -56,20 +58,20 @@ const allergic: Parameters<typeof shopWith>[0] = {
   goods: [5, 6, 7].map((id) => thing(id, { kind: 'drug', legalClass: 'general', hasIngredient: inThem[id] ? true : null })), lots: [5, 6, 7].map((id) => lot(id, id)),
   codes: { ingredients: new Set([1, 2, 3]), groups: new Set(['demo_topic']), conditions: new Set() },
   drugs: {
-    ingredient, inProduct: (id) => ({ known: inThem[id] ? 'complete' : 'unknown', ingredients: (inThem[id] ?? []).map(ingredient), isConfirmed: true }),
+    ...nothingSaid, ingredient, inProduct: (id) => ({ known: inThem[id] ? 'complete' : 'unknown', ingredients: (inThem[id] ?? []).map(ingredient), isConfirmed: true }),
     ofTopic: () => ({ warnings: [2, 3].map((id) => ({ warning: { isChecked: id === 3 }, ingredientId: id })), gaps: [] }),
   },
 }
 /** 5 needs a prescription, 6 has tramadol, and nobody knows all that is in 7. */
 export const byLaw: Parameters<typeof shopWith>[0] = {
   goods: [thing(5, { kind: 'drug', legalClass: 'special' }), ...[6, 7].map((id) => thing(id, { kind: 'drug', legalClass: 'dangerous', hasIngredient: true }))], lots: [5, 6, 7].map((id) => lot(id, id)),
-  drugs: { ingredient, ofTopic: () => ({ warnings: [], gaps: [] }), inProduct: (id) => ({ known: ['none', 'complete', 'partial'][id - 5]!, ingredients: [[], [ingredient(752)], [ingredient(1)]][id - 5]!, isConfirmed: false }) },
+  drugs: { ingredient, ...nothingSaid, inProduct: (id) => ({ known: ['none', 'complete', 'partial'][id - 5]!, ingredients: [[], [ingredient(752)], [ingredient(1)]][id - 5]!, isConfirmed: false }) },
 }
 const drugOf = (dosageForm: string | null, baseUnit: string | null) => ({ kind: 'drug', legalClass: 'dangerous', hasIngredient: true, dosageForm, baseUnit }) as const
 /** Gate 26: tablets, a liquid, and one of which nobody knows the form. None is a real product. */
 export const limitedGoods: Parameters<typeof shopWith>[0] = {
   goods: [thing(5, drugOf('tablet', 'เม็ด')), thing(6, drugOf('oral_liquid', 'ขวด')), thing(7, drugOf(null, null))], lots: [5, 6, 7].map((id) => lot(id, id)),
-  drugs: { ingredient, ofTopic: () => ({ warnings: [], gaps: [] }), inProduct: (id) => ({ known: 'complete', ingredients: [ingredient(id === 6 ? 155 : 221)], isConfirmed: true }) },
+  drugs: { ingredient, ...nothingSaid, inProduct: (id) => ({ known: 'complete', ingredients: [ingredient(id === 6 ? 155 : 221)], isConfirmed: true }) },
 }
 const answer = (cart: Cart, around: Around) => setAnswer(cart, around, 'allergies', { is: 'yes', these: [{ ingredientId: 1 }, { group: 'demo_topic' }, { text: 'ยาสมมติที่จำชื่อไม่ได้' }] }).cart
 

@@ -21,6 +21,20 @@ export interface InteractionFacts {
    *  with something, in words, that is in no rule (drugref.interaction_gap). */
   gapsOf: (ingredientId: number) => { hasSources: boolean; notCovered: readonly string[] }
 }
+/** One warning about who takes the drug, as drugref.warning has it. The texts come from the data as they are. */
+export interface PatientWarning {
+  code: string; severity: string; messageTh: string; adviceTh: string
+  /** By a pharmacist of the shop. */
+  isChecked: boolean
+  /** From the first on, and below the second. null: there is no end on that side. */
+  minAgeMonths: number | null; maxAgeMonths: number | null
+  /** 1 to 3. null: all of them, or it is not about pregnancy. */
+  trimesters: readonly number[] | null
+  /** Also for somebody who may become pregnant. */
+  isForFertile: boolean
+}
+/** kind: age, disease, gene or state, which is G6PD, pregnancy and breastfeeding. */
+export interface PatientTopic { code: string; nameTh: string; kind: string }
 export interface DrugFacts {
   /** Also by the number of one that was merged into it. null: this device does not know it. */
   ingredient: (id: number) => Ingredient | null
@@ -28,6 +42,10 @@ export interface DrugFacts {
   inProduct: (productId: number) => { known: string; ingredients: readonly Ingredient[]; isConfirmed: boolean; /** Where it works, as in drugref.dosage_form. null or missing: not known. */ area?: string | null }
   /** What the data say that somebody who is allergic to this should not get, of what is in the product. gaps: why not all of it was checked. */
   ofTopic: (code: string, productId: number) => { warnings: readonly { warning: { isChecked: boolean }; ingredientId: number }[]; gaps: readonly { why: string }[] }
+  /** What somebody can be or have that the data may warn about. Missing: this device has no data of it, as with the next one. */
+  patientTopics?: readonly PatientTopic[] | null
+  /** Every warning of the topic for where the product works, whatever its age and trimester. gaps: as in ofTopic. other_area: some are for other forms, and may be the ones that count. */
+  ofPatientTopic?: (code: string, productId: number) => { warnings: readonly { warning: PatientWarning; ingredientId: number }[]; gaps: readonly { why: string }[] }
   /** Missing: this device has no data of them, so nothing can be told. */
   interactions?: InteractionFacts | null
 }
@@ -42,6 +60,9 @@ export const readable = (x: unknown): DrugFacts | null => (isObject(x) && ['ingr
 
 /** null: this device has none, or nothing that can be asked. */
 export const interactionsIn = ({ interactions: its }: DrugFacts) => (its && typeof its.between === 'function' && typeof its.gapsOf === 'function' ? its : null)
+
+/** null: this device has nothing about patients, or nothing that can be asked. */
+export const patientsIn = ({ patientTopics: topics, ofPatientTopic: ask }: DrugFacts) => (Array.isArray(topics) && typeof ask === 'function' ? { topics: topics as readonly PatientTopic[], ask } : null)
 
 /** What each says of having an ingredient at all, as the set to sell with has it. */
 const hasOne = new Map<string, boolean | null>([['none', false], ['partial', true], ['complete', true], ['unknown', null]])
