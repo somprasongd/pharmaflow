@@ -1,6 +1,6 @@
 -- +goose Up
 -- What was in the quarantine or waited to be destroyed when a receipt was voided, and has no place in the receipt that came instead (BUY-05):
--- it has too few of the product, or none. The next receipt in place of that one looks for it again.
+-- no line that may be that lot has room for it. The next receipt in place of that one looks for it again.
 create table purchase.goods_receipt_unkept (
   shop_id    bigint not null default org.shop() references org.shop,
   id         bigint generated always as identity,

@@ -52,7 +52,7 @@ func StaysApart(ctx context.Context, r db.Reader, refs []string, still []Kept, g
 	before, held := []Kept{}, slices.Clone(still)
 	for _, m := range rows {
 		if Type(m.Type) == received {
-			before = append(before, Kept{Lot: m.LotID})
+			before = append(before, Kept{Lot: m.LotID, Qty: m.QtyDelta})
 		} else if Type(m.Type) == Void && Status(m.Status) != Sellable {
 			held = append(held, Kept{Lot: m.LotID, Status: Status(m.Status), Qty: -m.QtyDelta})
 		}
@@ -68,67 +68,109 @@ func StaysApart(ctx context.Context, r db.Reader, refs []string, still []Kept, g
 	return apart, rest, nil
 }
 
-// isOf says whether goods are surely of the same lot: only a number that somebody knows says so.
-func (k Kept) isOf(r Receipt) bool {
-	return k.Product == r.Product && k.LotNo != nil && r.LotNo != nil && *k.LotNo == *r.LotNo && (k.Expires == nil) == (r.Expires == nil) && (k.Expires == nil || *k.Expires == *r.Expires)
+// isSame says whether both say the same of the lot, also when neither knows its number.
+func (k Kept) isSame(o Kept) bool {
+	return text(k.LotNo) == text(o.LotNo) && text(k.Expires) == text(o.Expires)
 }
 
-// place finds the lines for what was kept apart. First those of the same lot. When nobody can tell which it is, each line that may be it keeps as much as
-// one lot had: rather too many wait for a pharmacist than that one is sold. before is every lot that there was.
+func text(of *string) string {
+	if of == nil {
+		return ""
+	}
+	return *of
+}
+
+// place finds the lines for what was kept apart, held. before is every lot that there was, with all that came in.
 func place(held, before []Kept, goods []Receipt) (apart []Apart, rest []Kept) {
-	free, lacks := make([]int32, len(goods)), map[int64]int32{}
+	now, products := []Kept{}, []int64{}
 	for i, g := range goods {
-		free[i] = g.Qty
+		now = append(now, Kept{Lot: int64(i), Qty: g.Qty, Product: g.Product, LotNo: g.LotNo, Expires: g.Expires})
+	}
+	for _, k := range held {
+		products = append(products, k.Product)
+	}
+	slices.Sort(products)
+	for _, product := range slices.Compact(products) {
+		// Not in the order in which somebody typed them, as that says nothing. What waits to be destroyed comes first.
+		of := func(all []Kept) []Kept {
+			all = slices.DeleteFunc(slices.Clone(all), func(k Kept) bool { return k.Product != product })
+			slices.SortStableFunc(all, func(a, b Kept) int {
+				return cmp.Or(cmp.Compare(b.Status, a.Status), cmp.Compare(b.Qty, a.Qty), cmp.Compare(text(a.LotNo), text(b.LotNo)), cmp.Compare(text(a.Expires), text(b.Expires)))
+			})
+			return all
+		}
+		some, none := placeOne(of(held), of(before), of(now))
+		apart, rest = append(apart, some...), append(rest, none...)
+	}
+	return apart, rest
+}
+
+// placeOne does it for one product. The Lot of now is the number of a line.
+//  1. What is known: the same line when nobody changed the lines of the product, and otherwise one with the same number and last day.
+//  2. The rest goes to the lines that may be it. What finds no room there is rest.
+//  3. Nobody can tell which line it is, so each of those keeps as much as all of the rest: better too many wait for a pharmacist than one is sold.
+func placeOne(held, before, now []Kept) (apart []Apart, rest []Kept) {
+	isUnchanged := slices.EqualFunc(before, now, func(a, b Kept) bool { return a.isSame(b) && a.Qty == b.Qty })
+	open, free, lost, got := []int{}, []int32{}, map[Status]int32{}, map[Apart]int32{}
+	for i, line := range now {
+		free = append(free, line.Qty)
+		if !isUnchanged && line.mayBeAnother(before, now) {
+			open = append(open, i)
+		}
 	}
 	keep := func(i int, status Status, qty int32) int32 {
 		if qty = min(qty, free[i]); qty <= 0 {
 			return 0
 		}
 		free[i] -= qty
-		lacks[goods[i].Product] -= qty
-		if at := slices.IndexFunc(apart, func(a Apart) bool { return a.Line == i && a.Status == status }); at >= 0 {
+		line := int(now[i].Lot)
+		if at := slices.IndexFunc(apart, func(a Apart) bool { return a.Line == line && a.Status == status }); at >= 0 {
 			apart[at].Qty += qty
 		} else {
-			apart = append(apart, Apart{i, status, qty})
+			apart = append(apart, Apart{line, status, qty})
 		}
 		return qty
 	}
-	held = slices.SortedFunc(slices.Values(held), func(a, b Kept) int {
-		return cmp.Or(cmp.Compare(a.Product, b.Product), cmp.Compare(a.Status, b.Status), cmp.Compare(a.Lot, b.Lot))
-	})
-	for _, k := range held {
-		lacks[k.Product] += k.Qty
+	for h := range held {
+		k := &held[h]
+		for i := range now {
+			if isUnchanged && before[i].Lot == k.Lot || !isUnchanged && k.LotNo != nil && k.isSame(now[i]) {
+				k.Qty -= keep(i, k.Status, k.Qty)
+			}
+		}
+		lost[k.Status] += k.Qty
 	}
 	for h := range held {
-		for i, g := range goods {
-			if held[h].isOf(g) {
-				held[h].Qty -= keep(i, held[h].Status, held[h].Qty)
-			}
+		k := &held[h]
+		for _, i := range open {
+			n := keep(i, k.Status, k.Qty)
+			k.Qty -= n
+			got[Apart{Line: i, Status: k.Status}] += n
 		}
 	}
-	for from, to := 0, 0; from < len(held); from = to {
-		product, status, most, left := held[from].Product, held[from].Status, int32(0), int32(0)
-		for ; to < len(held) && held[to].Product == product && held[to].Status == status; to++ {
-			most, left = max(most, held[to].Qty), left+held[to].Qty
-		}
-		for i, g := range goods {
-			if g.Product == product && !slices.ContainsFunc(before, func(b Kept) bool { return b.isOf(g) }) {
-				left -= keep(i, status, most)
-			}
-		}
-		for i, g := range goods { // it is one of these, whatever they say
-			if g.Product == product {
-				left -= keep(i, status, left)
-			}
+	for _, status := range []Status{ToDestroy, Quarantined} {
+		for _, i := range open {
+			keep(i, status, lost[status]-got[Apart{Line: i, Status: status}])
 		}
 	}
-	for _, k := range slices.Backward(held) {
-		if k.Qty = min(k.Qty, lacks[k.Product]); k.Qty > 0 {
-			lacks[k.Product] -= k.Qty
-			rest = append(rest, k)
+	return apart, slices.DeleteFunc(held, func(k Kept) bool { return k.Qty == 0 })
+}
+
+// mayBeAnother says whether a line may be another lot than it says: nobody knows its number, or there is more of that lot than there was, in
+// quantity or in lines, as when the number of one lot was corrected to that of another.
+func (k Kept) mayBeAnother(before, now []Kept) bool {
+	more, lines := int32(0), 0
+	for _, n := range now {
+		if n.isSame(k) {
+			more, lines = more+n.Qty, lines+1
 		}
 	}
-	return apart, rest
+	for _, b := range before {
+		if b.isSame(k) {
+			more, lines = more-b.Qty, lines-1
+		}
+	}
+	return k.LotNo == nil || more > 0 || lines > 0
 }
 
 // KeepApart moves some of what just came in, before anybody can sell it. lots are those of the lines.

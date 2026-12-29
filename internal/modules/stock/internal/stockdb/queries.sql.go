@@ -401,7 +401,7 @@ type HeldMovesRow struct {
 }
 
 // What went into the quarantine or what waits to be destroyed, or out of them, the newest first: up to most of each lot, before that
-// movement when there is one. One of stock.lot_move is there once, though it is two movements. An empty text: not in the shop.
+// movement when there is one. One of stock.lot_move is there once, though it is two movements. An empty text: no part that is known here, see LotMove.
 func (q *Queries) HeldMoves(ctx context.Context, arg HeldMovesParams) ([]HeldMovesRow, error) {
 	rows, err := q.db.Query(ctx, heldMoves,
 		arg.Lots,

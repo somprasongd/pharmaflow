@@ -333,7 +333,7 @@ type GoodsReceiptConfirmed struct {
 	PriceOutcomes []GoodsReceiptPriceOutcome `json:"priceOutcomes,omitempty"`
 	ReceiptNo     string                     `json:"receiptNo"`
 
-	// Unkept Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because this one has too few of the product. The rest stays apart in the new lots. Not there: nothing
+	// Unkept Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing
 	Unkept []GoodsReceiptUnkept `json:"unkept,omitempty"`
 
 	// Warnings What to look at, as it is now. None of it stops anything once the person has seen it

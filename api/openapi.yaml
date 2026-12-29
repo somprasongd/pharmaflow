@@ -4442,7 +4442,7 @@ components:
         id: { type: integer, format: int64 }
         at: { type: string, format: date-time }
         byName: { type: [string, "null"], description: "Null: not known, or the program did it" }
-        from: { type: [string, "null"], description: "A LotPart. Null: it was not in the shop, such as when a customer brought it back" }
+        from: { type: [string, "null"], description: "A LotPart. Null: it was not kept apart in this lot before, such as when a customer brought it back, or when its receipt was corrected: then reason says which one" }
         to: { type: [string, "null"], description: "A LotPart. Null: it left the shop, such as when its receipt was voided" }
         qty: { type: integer, format: int32 }
         reason: { type: string, description: "What somebody typed in moveLot, or what the program says about another document. Not what was typed in a return: that may say something about health, and is with the bill" }
@@ -5124,7 +5124,7 @@ components:
           type: array
           items: { $ref: "#/components/schemas/GoodsReceiptUnkept" }
           x-go-type-skip-optional-pointer: true
-          description: "Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because this one has too few of the product. The rest stays apart in the new lots. Not there: nothing"
+          description: "Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing"
     GoodsReceiptUnkept:
       type: object
       required: [productId, lotNo, expiresOn, part, qty]

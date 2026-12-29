@@ -3143,7 +3143,7 @@ export interface LotMove {
      */
   byName: string | null;
   /**
-     * A LotPart. Null: it was not in the shop, such as when a customer brought it back
+     * A LotPart. Null: it was not kept apart in this lot before, such as when a customer brought it back, or when its receipt was corrected: then reason says which one
      * @nullable
      */
   from: string | null;
@@ -4167,7 +4167,7 @@ export interface GoodsReceiptConfirmed {
   warnings: GoodsReceiptWarnings;
   /** What became of each of newPrices when the receipt was confirmed. Not there: a draft, or none */
   priceOutcomes?: GoodsReceiptPriceOutcome[];
-  /** Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because this one has too few of the product. The rest stays apart in the new lots. Not there: nothing */
+  /** Of one in place of another: what was in the quarantine or waited to be destroyed there, and has no place here, because no line that may be that lot has room for it. The rest stays apart in the new lots. Not there: nothing */
   unkept?: GoodsReceiptUnkept[];
 }
 

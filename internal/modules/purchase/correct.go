@@ -166,7 +166,7 @@ func (r receipt) staysApart(ctx context.Context, tx *db.Tx, goods []stock.Receip
 		}
 		err = purchasedb.New(tx).AddUnkept(ctx, add)
 	}
-	return apart, fmt.Sprintf("กักหรือรอทำลายอยู่ก่อนแก้ใบรับ %s", *was.ReceiptNo), err
+	return apart, fmt.Sprintf("มาจากการแก้ใบรับ %s ซึ่งกักหรือรอทำลายไว้", *was.ReceiptNo), err
 }
 
 func unkept(ctx context.Context, r db.Reader, id int64) (all []stock.Kept, err error) {

@@ -202,7 +202,7 @@ where l.shop_id = sqlc.arg(shop)::bigint and l.id > sqlc.arg(after)::bigint orde
 
 -- name: HeldMoves :many
 -- What went into the quarantine or what waits to be destroyed, or out of them, the newest first: up to most of each lot, before that
--- movement when there is one. One of stock.lot_move is there once, though it is two movements. An empty text: not in the shop.
+-- movement when there is one. One of stock.lot_move is there once, though it is two movements. An empty text: no part that is known here, see LotMove.
 select x.* from unnest(sqlc.arg(lots)::bigint[]) o (id) cross join lateral (
   select m.id, m.lot_id, m.ref, abs(m.qty_delta)::integer as qty, coalesce(d.from_status, case when m.qty_delta < 0 then m.status end, '')::text as from_status,
     coalesce(d.to_status, case when m.qty_delta > 0 then m.status end, '')::text as to_status, coalesce(d.reason, m.reason, '')::text as reason, m.created_at, m.created_by

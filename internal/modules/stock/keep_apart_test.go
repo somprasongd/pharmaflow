@@ -1,61 +1,111 @@
 package stock
 
 import (
+	"context"
 	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
-func TestPlaceOfWhatStaysApart(t *testing.T) {
-	const q, d = Quarantined, ToDestroy
-	line := func(product int64, no, day string, qty int32) Receipt {
-		return Receipt{Product: product, LotNo: known(no), Expires: known(day), Qty: qty}
-	}
-	lot := func(id int64, g Receipt, status Status, qty int32) Kept {
-		return Kept{Lot: id, Product: g.Product, LotNo: g.LotNo, Expires: g.Expires, Status: status, Qty: qty}
-	}
-	const day = "2099-12-31"
-	a, b, none, two := line(1, "A", day, 10), line(1, "B", day, 10), line(1, "", "", 10), line(2, "A", day, 5)
-	x, y := line(1, "X", day, 10), line(1, "Y", day, 10)
-	was := func(all ...Receipt) (lots []Kept) {
-		for i, g := range all {
-			lots = append(lots, lot(int64(i+1), g, "", 0))
-		}
-		return lots
-	}
-	for _, one := range []struct {
-		what         string
-		held, before []Kept
-		goods        []Receipt
-		apart, rest  string // line, part and quantity, and then lot, part and quantity
-	}{
-		{"S43 its own lot, in another order", []Kept{lot(1, a, q, 3), lot(1, a, d, 2)}, was(a, b), []Receipt{b, a}, "[{1 quarantined 3} {1 to_destroy 2}]", ""},
-		{"S43 the same lot on two lines", []Kept{lot(1, a, q, 10), lot(2, a, q, 2)}, was(a, a), []Receipt{a, a}, "[{0 quarantined 10} {1 quarantined 2}]", ""},
-		{"S44 another number", []Kept{lot(1, a, q, 3)}, was(a, b), []Receipt{x, b}, "[{0 quarantined 3}]", ""},
-		{"S44 another day", []Kept{lot(1, a, q, 3)}, was(a, b), []Receipt{b, line(1, "A", "2098-12-31", 10)}, "[{1 quarantined 3}]", ""},
-		{"S44 it may be both", []Kept{lot(1, a, q, 3)}, was(a), []Receipt{x, line(1, "Y", day, 2), two}, "[{0 quarantined 3} {1 quarantined 2}]", ""},
-		{"S44 two that may be both", []Kept{lot(1, a, q, 3), lot(2, b, q, 4)}, was(a, b), []Receipt{x, y}, "[{0 quarantined 4} {1 quarantined 4}]", ""},
-		{"S44 two in one", []Kept{lot(1, a, q, 3), lot(2, b, q, 4)}, was(a, b), []Receipt{x}, "[{0 quarantined 7}]", ""},
-		{"S44 it was the other one", []Kept{lot(1, a, q, 3)}, was(a, b), []Receipt{b}, "[{0 quarantined 3}]", ""},
-		{"S44 no number", []Kept{lot(1, none, q, 3)}, was(none, none, b), []Receipt{none, none, b}, "[{0 quarantined 3} {1 quarantined 3}]", ""},
-		{"S45 fewer", []Kept{lot(1, a, q, 3), lot(1, a, d, 4)}, was(a), []Receipt{line(1, "A", day, 5)}, "[{0 quarantined 3} {0 to_destroy 2}]", " 1 to_destroy 2"},
-		{"S45 another product", []Kept{lot(1, a, q, 3)}, was(a), []Receipt{two}, "[]", " 1 quarantined 3"},
-	} {
-		apart, rest := place(one.held, one.before, one.goods)
-		left := ""
-		for _, k := range rest {
-			left += fmt.Sprint(" ", k.Lot, " ", k.Status, " ", k.Qty)
-		}
-		equal(t, "BUY-05/"+one.what, fmt.Sprint(apart)+left, one.apart+one.rest)
+var lotText = regexp.MustCompile(`^(2?)([A-Z-])('?)(\d+)(?::d(\d+))?(?::q(\d+))?$`)
 
-		held, had, has := []Kept{}, map[Status]int32{}, map[Status]int32{}
-		for _, p := range apart {
-			held = append(held, lot(int64(p.Line+1), one.goods[p.Line], p.Status, p.Qty))
-			had[p.Status] += p.Qty
+// linesOf reads A10:d2:q3 as 10 of lot A, of which 2 wait to be destroyed and 3 are in the quarantine. - is a lot without a number, 2 in front is
+// another product, and ' another last day.
+func linesOf(t *testing.T, all string) (goods []Receipt, before, held []Kept) {
+	t.Helper()
+	for i, one := range strings.Fields(all) {
+		m := lotText.FindStringSubmatch(one)
+		if m == nil {
+			t.Fatal(one)
 		}
-		again, lost := place(held, was(one.goods...), one.goods)
-		for _, p := range again {
-			has[p.Status] += p.Qty
+		count := func(s string) int32 { n, _ := strconv.Atoi(s); return int32(n) } //nolint:gosec // small numbers of this file
+		k := Kept{Lot: int64(i), Product: int64(1 + len(m[1])), LotNo: known(strings.Trim(m[2], "-")), Expires: new("2099-12-3" + strconv.Itoa(len(m[3]))), Qty: count(m[4])}
+		goods, before = append(goods, Receipt{Product: k.Product, LotNo: k.LotNo, Expires: k.Expires, Qty: k.Qty}), append(before, k)
+		for status, qty := range map[Status]int32{ToDestroy: count(m[5]), Quarantined: count(m[6])} {
+			if k.Status, k.Qty = status, qty; qty > 0 {
+				held = append(held, k)
+			}
 		}
-		equal(t, "BUY-05/S46 as it is once more: "+one.what, fmt.Sprint(has, len(lost)), fmt.Sprint(had, 0))
 	}
+	return goods, before, held
+}
+
+// placed writes the lines in the same way, in the order of the text, and what has no place after them.
+func placed(t *testing.T, was, now string) string {
+	goods, _, _ := linesOf(t, now)
+	_, before, held := linesOf(t, was)
+	apart, rest := place(held, before, goods)
+	lines, kept := strings.Fields(now), map[Status]int32{}
+	for _, status := range []Status{ToDestroy, Quarantined} {
+		for _, a := range apart {
+			if a.Status == status {
+				lines[a.Line] += fmt.Sprintf(":%.1s%d", strings.TrimPrefix(string(status), "to_"), a.Qty)
+			}
+		}
+	}
+	for _, k := range rest {
+		kept[k.Status] += k.Qty
+	}
+	slices.Sort(lines)
+	if len(rest) > 0 {
+		lines = append(lines, fmt.Sprintf("without d%d q%d", kept[ToDestroy], kept[Quarantined]))
+	}
+	return strings.Join(lines, " ")
+}
+
+func TestPlaceOfWhatStaysApart(t *testing.T) {
+	turned := func(all string) string {
+		lines := strings.Fields(all)
+		slices.Reverse(lines)
+		return strings.Join(lines, " ")
+	}
+	for _, one := range []struct{ what, was, now, want string }{
+		{"S43 its own lot", "A10:d2:q3 B10", "A10 B12", "A10:d2:q3 B12"},
+		{"S43 more of its own lot", "A10:q3 B10", "A12 B12", "A12:q3 B12"},
+		{"S43 one number on two lines", "A10:q10 A5:q2 B1", "A10 A5", "A10:q10 A5:q2"},
+		{"S43 nothing is changed, nobody knows a number", "-10:q3 -5 -5:d2", "-10 -5 -5", "-10:q3 -5 -5:d2"},
+		{"S43 nothing is changed, and all is kept apart", "-3:q3 -3:d3", "-3 -3", "-3:d3 -3:q3"},
+		{"S44 another number", "B10 A10:q3 C10", "B10 X10 C10", "B10 C10 X10:q3"},
+		{"S44 another last day", "B10 A10:q3", "B10 A'10", "A'10:q3 B10"},
+		{"S44 the number of another lot", "B10 A10:q3 C10", "B10 C10 C10", "B10 C10:q3 C10:q3"},
+		{"S44 the number of another lot with some apart", "B10 A10:q3 C10:q4", "B10 C10 C10", "B10 C10:q3 C10:q7"},
+		{"S44 two in one new lot", "B10 A10:q3 C10:q4", "B10 X20", "B10 X20:q7"},
+		{"S44 two in one old lot", "B10 A10:q3 C10:q4", "B10 C20", "B10 C20:q7"},
+		{"S44 one in two", "B10 A10:d1:q3", "B10 X6 Y4", "B10 X6:d1:q3 Y4:d1:q3"},
+		{"S44 two in two", "A10:q3 B10:q4", "X10 Y10", "X10:q7 Y10:q7"},
+		{"S44 nobody knows a number", "-10:q3 -10 B10", "-10 -10 B9", "-10:q3 -10:q3 B9"},
+		{"S44 what is to be destroyed has its place first", "A6:d3:q3", "X3 Y3", "X3:d3 Y3:q3"},
+		{"S45 too little room for both", "A6:d3:q3", "X4 Y1", "X4:d3:q1 Y1:q1 without d0 q1"},
+		{"S45 fewer", "A10:d4:q3 B10", "A5 B10", "A5:d4:q1 B10 without d0 q2"},
+		{"S45 only surely another lot", "B10 A10:q3", "B10", "B10 without d0 q3"},
+		{"S45 another product", "A10:q3 2A5:q1", "2A5 2B5", "2A5:q1 2B5 without d0 q3"},
+	} {
+		for _, was := range []string{one.was, turned(one.was)} {
+			for _, now := range []string{one.now, turned(one.now)} {
+				equal(t, "BUY-05/"+one.what+", "+was+" and "+now, placed(t, was, now), one.want)
+			}
+		}
+		lines, _, _ := strings.Cut(one.want, " without")
+		equal(t, "BUY-05/S46 nothing is changed after: "+one.what, placed(t, lines, one.now), lines)
+	}
+}
+
+func TestLetGoAfterACorrection(t *testing.T) {
+	s, pool := holding(t)
+	goods := []Receipt{in(1, 1, 10, nil)}
+	if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
+		lots, err := s.Receive(ctx, tx, goods)
+		if err != nil {
+			return err
+		}
+		return s.KeepApart(ctx, tx, goods, lots, []Apart{{0, Quarantined, 3}}, "สมมติ")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "BUY-05/S43 only a pharmacist lets it go", s.moved(t, owner, 1, 1, hold, sell, 1, "x1")+" "+s.moved(t, druggist, 1, 2, hold, sell, 1, "x1")+": "+has(t, pool), "needs_pharmacist 1: 1 sellable 8, 1 quarantined 2")
 }

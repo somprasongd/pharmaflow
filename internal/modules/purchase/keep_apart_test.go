@@ -59,13 +59,13 @@ func TestCorrectWhatIsKeptApart(t *testing.T) {
 		return l[:2]
 	})
 	// Lot 5 has no number, so it may be the one that was lot 1 too.
-	equal(t, "BUY-05/S44 BUY-05/S45", rows(t, pool, inShop), "4 quarantined 4, 4 sellable 113, 4 to_destroy 3, 5 quarantined 4, 5 to_destroy 1")
+	equal(t, "BUY-05/S44 BUY-05/S45", rows(t, pool, inShop), "4 quarantined 4, 4 sellable 113, 4 to_destroy 3, 5 quarantined 2, 5 to_destroy 3")
 	const lost = "2 ? ? quarantined 2|"
 	equal(t, "BUY-05/S45 what has no place", noPlace(done.Unkept)+noPlace(s.receipt(t, first).Unkept), lost+lost)
 	sent, err := s.confirmReceipt(t.Context(), till.Actor, first, purchaseapi.GoodsReceiptConfirm{Version: s.receipt(t, first).Version})
 	equal(t, "BUY-05/S46 confirmed again", fmt.Sprint(err, sent.IsAgain, " ", noPlace(sent.Unkept)), "<nil> true "+lost)
 	equal(t, "BUY-05/S43 the history", rows(t, pool, "select distinct concat_ws(' ', type, ref, reason, created_by) from stock.stock_movement where lot_id = 4 and type <> 'receive' order by 1"),
-		fmt.Sprintf("quarantine_in purchase.goods_receipt_line:%d กักหรือรอทำลายอยู่ก่อนแก้ใบรับ %s 1, to_destroy purchase.goods_receipt_line:%[1]d กักหรือรอทำลายอยู่ก่อนแก้ใบรับ %[2]s 1", 4, *s.receipt(t, id).ReceiptNo))
+		fmt.Sprintf("quarantine_in purchase.goods_receipt_line:%d มาจากการแก้ใบรับ %s ซึ่งกักหรือรอทำลายไว้ 1, to_destroy purchase.goods_receipt_line:%[1]d มาจากการแก้ใบรับ %[2]s ซึ่งกักหรือรอทำลายไว้ 1", 4, *s.receipt(t, id).ReceiptNo))
 	equal(t, "thrown away", refused(t, s.discardReceipt(t.Context(), till.Actor, s.corrected(t, till.Actor, first).Draft.Id, 1)), "")
 	next := first
 	for _, change := range []retyped{func(l []purchaseapi.GoodsReceiptLine) []purchaseapi.GoodsReceiptLine {
@@ -73,7 +73,7 @@ func TestCorrectWhatIsKeptApart(t *testing.T) {
 	}, asTyped} {
 		next, done = s.again(t, next, change)
 		equal(t, "BUY-05/S46 with a place for all now, and once more", rows(t, pool, "select string_agg(status || ' ' || qty, ', ' order by lot_id, status) from stock.stock_balance where qty > 0")+noPlace(done.Unkept),
-			"quarantined 4, sellable 113, to_destroy 3, quarantined 4, to_destroy 1, quarantined 2, sellable 1")
+			"quarantined 4, sellable 113, to_destroy 3, quarantined 2, to_destroy 3, quarantined 2, sellable 1")
 	}
 	for sql, refusal := range map[string]string{
 		"insert into purchase.goods_receipt_unkept (receipt_id, lot_id, status, qty) values (%d, 1, 'to_destroy', 1)": "draft",
@@ -87,6 +87,21 @@ func TestCorrectWhatIsKeptApart(t *testing.T) {
 			t.Errorf("BUY-05/S47 %s: %v, want %s", sql, err, refusal)
 		}
 	}
+}
+
+func TestCorrectWithTwoLotsInOne(t *testing.T) {
+	s, pool := checking(t)
+	d := billOf(tablets(10, 100), tablets(10, 100), tablets(10, 100))
+	for i, no := range []string{"MADE-UP-B", "MADE-UP-A", "MADE-UP-C"} {
+		d.Lines[i].LotNo = &no
+	}
+	id := s.came(t, till, d)
+	run(t, pool, apart(2, "quarantined", 3, "stock.made_up:1")+apart(3, "quarantined", 4, "stock.made_up:2"))
+	_, done := s.again(t, id, func(l []purchaseapi.GoodsReceiptLine) []purchaseapi.GoodsReceiptLine {
+		l[1].LotNo, l[1].Qty = new("MADE-UP-X"), new(int32(20))
+		return l[:2]
+	})
+	equal(t, "BUY-05/S44 not in the first one, which is surely another", rows(t, pool, inShop)+noPlace(done.Unkept), "4 sellable 10, 5 quarantined 7, 5 sellable 13")
 }
 
 func TestCorrectNothingKeptApart(t *testing.T) {
