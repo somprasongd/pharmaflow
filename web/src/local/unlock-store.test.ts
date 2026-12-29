@@ -512,3 +512,21 @@ test('OFF-01/S237 what a page of before kept is still there, and unlocking goes 
   expect([await page.rows('numbers'), (await page.rows('carts')).length]).toEqual([[{ ...number, seq: 9 }], 1])
   expect(await old.inOne('r', [old.db.table('sale')], async () => true)).toMatchObject({ because: 'newer_page' })
 })
+
+test('SYS-04/S11 who is in charge can be read without a server, and what is not known is not nobody', async () => {
+  const charge = { staffId: 1, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }
+  const stands = { staffId: 2, type: 'substitute', startsOn: '2026-12-05', endsOn: '2026-12-09', notifiedOn: '2026-12-01' }
+  expect(await open().posts()).toBeNull()
+  const page = await ready() // of a server from before
+  expect(await page.posts()).toBeNull()
+  const take = async (posts: unknown) => { goOn(every); return page.take(data({ posts }), await page.ask()) }
+  expect([await take([{ ...charge, noticeRef: 'not kept' }, stands]), await page.posts(), await open().posts()]).toEqual(['kept', [charge, stands], [charge, stands]])
+  for (const odd of [null, {}, [{ ...charge, type: 'helper' }], [{ ...charge, startsOn: null }], [charge, { ...stands, staffId: 0 }], [{ ...charge, endsOn: undefined }], [{ ...stands, notifiedOn: 'x' }]]) expect(await take(odd)).toBe('wrong')
+  expect(await page.posts()).toEqual([charge, stands])
+  expect([await take([]), await page.posts()]).toEqual(['kept', []])
+  await page.db.table('unlock').where('key').equals('set').modify((row: { shopId: number }) => { row.shopId++ }) // of another shop
+  expect(await page.posts()).toBeNull()
+  expect([await take([charge]), await page.posts()]).toEqual(['kept', [charge]])
+  goOn(7 * day)
+  expect(await page.posts()).toBeNull()
+})

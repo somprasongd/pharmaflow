@@ -1,4 +1,4 @@
-import type { OfflineUnlock } from '@/api/api.gen.schemas'
+import type { OfflinePost, OfflineUnlock } from '@/api/api.gen.schemas'
 import type { Proof, ToApprove } from './approval'
 import { codeOf, inOrder } from './bill'
 import { elapsing, thaiDay, thaiTime } from './clock'
@@ -170,12 +170,12 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
   }
 
   /** Who has a role today, and nothing of their PIN but why this device cannot look at it. */
-  const everybody = () => inOne('r', all, async (): Promise<{ is: 'people'; people: (Person & { shut: 'no_pin' | 'go_online' | null })[] } | { is: 'no_data' | 'expired' }> => {
+  const everybody = () => inOne('r', all, async (): Promise<{ is: 'people'; posts: OfflinePost[] | null; people: (Person & { shut: 'no_pin' | 'go_online' | null })[] } | { is: 'no_data' | 'expired' }> => {
     const [here, row, others] = [await whose(), await setRow(), (await rows.toArray()).flatMap((r) => ('online' in r ? [r] : []))]
     if (!here || !row || !isSameHere(row, here)) return { is: 'no_data' }
     const at = Date.parse(row.set.issuedAt) + row.gone + since(row.clock).most
     if (at >= Date.parse(row.set.expiresAt)) return { is: 'expired' }
-    return { is: 'people', people: row.set.people.flatMap(({ id }) => {
+    return { is: 'people', posts: row.set.posts ?? null, people: row.set.people.flatMap(({ id }) => {
       const its = personOn(thaiDay(at), row.set, id)
       if (!its) return []
       const { pinCheck, ...person } = its
@@ -255,6 +255,12 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
     async approvers() {
       const its = await everybody()
       return its.is === 'people' ? { is: its.is, people: its.people.map(({ id, name, rights, shut }) => ({ id, name, ...mayOf(rights), shut })).filter((p) => p.mayDispense || p.mayExceedDiscount) } : its
+    },
+
+    /** Who is in charge of the shop or stands in, for the gates of a sale. Null: not known, which is not nobody. */
+    async posts() {
+      const its = await everybody()
+      return its.is === 'people' ? its.posts : null
     },
 
     /** What the server did not get yet of this very device, in the order in which it happened. */

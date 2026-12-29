@@ -279,6 +279,35 @@ paths:
           description: Saved, or nothing to save. Devices get it with the next changes of their sale set
         default:
           $ref: "#/components/responses/Problem"
+  /api/pharmacist-posts:
+    get:
+      tags: [org]
+      operationId: listPharmacistPosts
+      x-permission: record-duty-pharmacists
+      summary: Who is or was the pharmacist in charge of this shop, or stood in for one
+      responses:
+        "200":
+          description: Also those that are over. The latest startsOn first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PharmacistPosts" }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [org]
+      operationId: addPharmacistPost
+      x-permission: record-duty-pharmacists
+      summary: Save who is in charge or stands in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PharmacistPostInput" }
+      responses:
+        "204":
+          description: "Saved, or there is one like it already. 422 names each field that is wrong, as they are called in the request"
+        default:
+          $ref: "#/components/responses/Problem"
   /api/unconfirmed:
     get:
       tags: [org]
@@ -3298,6 +3327,46 @@ components:
         needsReference: { type: boolean }
         isRetired: { type: boolean }
         version: { type: integer, format: int32, description: "The one that came with it. 0 for a new one" }
+    PharmacistPostType:
+      type: string
+      enum: [in_charge, substitute]
+      x-enum-varnames: [InCharge, Substitute]
+    PharmacistPostInput:
+      type: object
+      required: [staffId, type, replacesStaffId, startsOn, endsOn, notifiedOn, noticeRef]
+      properties:
+        staffId: { type: integer, format: int64, description: One of pharmacists }
+        type: { $ref: "#/components/schemas/PharmacistPostType" }
+        replacesStaffId: { type: [integer, "null"], format: int64, description: "Whom a substitute stands in for: one of pharmacists, or somebody in posts. Null for who is in charge" }
+        startsOn: { type: string, description: "The first day, in Thai time: 2026-12-31. It may be over" }
+        endsOn: { type: [string, "null"], description: "The last day. A substitute has one, and stays 60 days at most with the first one. Null: no end is known" }
+        notifiedOn: { type: [string, "null"], description: "When the authority was told, today at the latest. For a substitute before startsOn. Null: not known" }
+        noticeRef: { type: [string, "null"], description: "The number of that notice, at most 100 letters" }
+    PharmacistPosts:
+      type: object
+      required: [posts, pharmacists]
+      properties:
+        posts:
+          type: array
+          items: { $ref: "#/components/schemas/PharmacistPost" }
+        pharmacists:
+          type: array
+          description: "Who may be in one now: a pharmacist of this shop with a licence number who works here. A post of anybody else goes to no device, whatever its state"
+          items: { $ref: "#/components/schemas/PersonToUnlock" }
+    PharmacistPost:
+      type: object
+      required: [id, state, post, staff, replacesStaff, savedAt, savedBy]
+      properties:
+        id: { type: integer, format: int64 }
+        state:
+          type: string
+          enum: [now, later, over]
+          x-enum-varnames: [PostNow, PostLater, PostOver]
+        post: { $ref: "#/components/schemas/PharmacistPostInput" }
+        staff: { type: string, description: The name of staffId }
+        replacesStaff: { type: [string, "null"], description: The name of replacesStaffId }
+        savedAt: { type: string, format: date-time, description: Nothing that was sold before this can go by it }
+        savedBy: { type: string }
     UnconfirmedTopic:
       type: object
       required: [key, title, whileClosed, careful, unknown, ask, sources, needsPharmacist, isOpen, lastAnswer, isConfirmed, missing, lastChange, answers, version]
@@ -3505,6 +3574,20 @@ components:
           type: array
           description: Everybody who can unlock a device of this shop today
           items: { $ref: "#/components/schemas/OfflinePerson" }
+        posts:
+          type: array
+          description: "Who is in charge of this shop or stands in, today or from a day before expiresAt on. Empty: nobody. Not there: the server is of a version before this, and nobody knows"
+          items: { $ref: "#/components/schemas/OfflinePost" }
+    OfflinePost:
+      type: object
+      description: As the rules of a sale take it
+      required: [staffId, type, startsOn, endsOn, notifiedOn]
+      properties:
+        staffId: { type: integer, format: int64 }
+        type: { $ref: "#/components/schemas/PharmacistPostType" }
+        startsOn: { type: string }
+        endsOn: { type: [string, "null"] }
+        notifiedOn: { type: [string, "null"] }
     PinKey:
       type: object
       required: [id, publicKey]

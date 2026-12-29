@@ -36,6 +36,8 @@ const (
 type offlineUnlock struct {
 	people []orgdb.PeopleOfflineRow
 	key    orgdb.PinKeyNowRow
+	posts  []post // with everybody who can be in one now
+	here   []orgdb.ListPharmacistsRow
 }
 
 // offline reads it for somebody who unlocked the device, and makes a key first when there is none to seal with.
@@ -53,6 +55,9 @@ func (s *Service) offline(ctx context.Context, who db.Actor) (o offlineUnlock, e
 		}
 		if !slices.ContainsFunc(o.people, func(p orgdb.PeopleOfflineRow) bool { return p.ID == who.Staff }) { // closed since then
 			return ErrLocked
+		}
+		if o.posts, o.here, err = readPosts(ctx, r); err != nil {
+			return err
 		}
 		o.key, err = q.PinKeyNow(ctx)
 		return err
@@ -178,8 +183,10 @@ func (o offlineUnlock) answer(device int64) orgapi.OfflineUnlock {
 	at := o.key.At.Time
 	expires := at.Add(offlineDays * 24 * time.Hour)
 	// Everybody at the till may read this, and the list of staff needs a right. So nobody learns of an end that the till does not need.
-	last := lastDay(expires.In(time.FixedZone("", 7*60*60)).Format(time.DateOnly))
-	out := orgapi.OfflineUnlock{DeviceId: device, IssuedAt: at, ExpiresAt: expires,
+	thai := time.FixedZone("", 7*60*60)
+	last := lastDay(expires.In(thai).Format(time.DateOnly))
+	posts := postsUntil(o.posts, o.here, at.In(thai).Format(time.DateOnly), string(last))
+	out := orgapi.OfflineUnlock{DeviceId: device, IssuedAt: at, ExpiresAt: expires, Posts: &posts,
 		Key: orgapi.PinKey{Id: o.key.ID, PublicKey: o.key.PublicKey}, People: []orgapi.OfflinePerson{}}
 	for _, row := range o.people {
 		p := personOf(orgdb.WorkingRow{Licensed: row.Licensed, Roles: row.Roles, LastDays: row.LastDays, Given: row.Given, Taken: row.Taken})

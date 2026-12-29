@@ -1,0 +1,23 @@
+{
+  "about": [
+    "กรณีทดสอบเภสัชกรผู้มีหน้าที่และผู้แทนของสาขา กติกาอยู่ใน docs/design/04-legal.md ข้อ 4 ซึ่งรอเภสัชกรยืนยัน · ทุกอย่างเป็นค่าสมมติ · เครื่องขาย เซิร์ฟเวอร์ และฐานข้อมูลใช้ไฟล์เดียวกัน",
+    "holds คือวันที่รายการมีผล not คือวันที่ไม่มีผล · wrong คือช่องที่เซิร์ฟเวอร์ไม่รับ ว่างคือบันทึกได้ · รายการที่มี wrong ไม่มีผลในวันใดเลย"
+  ],
+  "cases": [
+    { "name": "ผู้มีหน้าที่ ไม่มีวันสิ้นสุด", "post": { "type": "in_charge", "startsOn": "2026-12-10", "endsOn": null, "notifiedOn": null }, "holds": ["2026-12-10", "2027-12-10"], "not": ["2026-12-09"], "wrong": [] },
+    { "name": "ผู้มีหน้าที่ มีวันสิ้นสุดเกิน 60 วัน และแจ้งหลังเริ่ม", "post": { "type": "in_charge", "startsOn": "2026-01-01", "endsOn": "2026-12-31", "notifiedOn": "2026-01-05" }, "holds": ["2026-01-01", "2026-12-31"], "not": ["2025-12-31", "2027-01-01"], "wrong": [] },
+    { "name": "ผู้มีหน้าที่ วันเดียว", "post": { "type": "in_charge", "startsOn": "2026-12-10", "endsOn": "2026-12-10", "notifiedOn": null }, "holds": ["2026-12-10"], "not": ["2026-12-09", "2026-12-11"], "wrong": [] },
+    { "name": "ผู้มีหน้าที่ สิ้นสุดก่อนเริ่ม", "post": { "type": "in_charge", "startsOn": "2026-12-10", "endsOn": "2026-12-09", "notifiedOn": null }, "holds": [], "not": ["2026-12-09", "2026-12-10"], "wrong": ["endsOn"] },
+    { "name": "ผู้แทน 60 วันพอดี แจ้งหนึ่งวันก่อน", "post": { "type": "substitute", "startsOn": "2026-12-01", "endsOn": "2027-01-29", "notifiedOn": "2026-11-30" }, "holds": ["2026-12-01", "2027-01-29"], "not": ["2026-11-30", "2027-01-30"], "wrong": [] },
+    { "name": "ผู้แทน 60 วันพอดี ข้ามวันที่ 29 กุมภาพันธ์", "post": { "type": "substitute", "startsOn": "2028-02-01", "endsOn": "2028-03-31", "notifiedOn": "2028-01-01" }, "holds": ["2028-02-29", "2028-03-31"], "not": ["2028-04-01"], "wrong": [] },
+    { "name": "ผู้แทน 61 วัน", "post": { "type": "substitute", "startsOn": "2026-12-01", "endsOn": "2027-01-30", "notifiedOn": "2026-11-30" }, "holds": [], "not": ["2026-12-01", "2027-01-30"], "wrong": ["endsOn"] },
+    { "name": "ผู้แทน ไม่มีวันสิ้นสุด", "post": { "type": "substitute", "startsOn": "2026-12-01", "endsOn": null, "notifiedOn": "2026-11-30" }, "holds": [], "not": ["2026-12-01"], "wrong": ["endsOn"] },
+    { "name": "ผู้แทน สิ้นสุดก่อนเริ่ม", "post": { "type": "substitute", "startsOn": "2026-12-10", "endsOn": "2026-12-09", "notifiedOn": "2026-11-30" }, "holds": [], "not": ["2026-12-09", "2026-12-10"], "wrong": ["endsOn"] },
+    { "name": "ผู้แทน แจ้งวันเริ่ม", "post": { "type": "substitute", "startsOn": "2026-12-01", "endsOn": "2026-12-10", "notifiedOn": "2026-12-01" }, "holds": [], "not": ["2026-12-01", "2026-12-02"], "wrong": ["notifiedOn"] },
+    { "name": "ผู้แทน แจ้งหลังเริ่ม", "post": { "type": "substitute", "startsOn": "2026-12-01", "endsOn": "2026-12-10", "notifiedOn": "2026-12-02" }, "holds": [], "not": ["2026-12-01", "2026-12-03"], "wrong": ["notifiedOn"] },
+    { "name": "ผู้แทน ไม่ได้แจ้ง และไม่มีวันสิ้นสุด", "post": { "type": "substitute", "startsOn": "2026-12-01", "endsOn": null, "notifiedOn": null }, "holds": [], "not": ["2026-12-01"], "wrong": ["endsOn", "notifiedOn"] },
+    { "name": "วันเริ่มไม่มีจริง", "post": { "type": "in_charge", "startsOn": "2026-02-29", "endsOn": null, "notifiedOn": null }, "holds": [], "not": ["2026-03-01"], "wrong": ["startsOn"] },
+    { "name": "วันสิ้นสุดไม่มีจริง", "post": { "type": "in_charge", "startsOn": "2026-01-01", "endsOn": "2026-04-31", "notifiedOn": null }, "holds": [], "not": ["2026-01-01"], "wrong": ["endsOn"] },
+    { "name": "ชนิดที่ไม่รู้จัก", "post": { "type": "helper", "startsOn": "2026-12-01", "endsOn": null, "notifiedOn": "2026-11-30" }, "holds": [], "not": ["2026-12-01"], "wrong": ["type"] }
+  ]
+}
