@@ -64,9 +64,9 @@ export function GatePanel(props: GatePanelProps) {
 }
 
 const foldLook = 'min-h-control cursor-pointer content-center rounded-md border border-border px-3'
-/** Which drug the person takes, for whoever asks. It is nowhere on the page before. */
-const Behind = ({ lines, isOpen, busy, onOpen }: { lines: readonly string[]; isOpen: boolean; busy: boolean; onOpen: (is: boolean) => void }) => <>
-  <Button size="sm" variant="outline" className="my-1.5 min-h-control text-foreground" busy={busy} aria-expanded={isOpen} onClick={() => onOpen(!isOpen)}>{isOpen ? 'ซ่อนยาที่กินอยู่' : 'ดูว่าเป็นยาตัวใด'}</Button>
+/** Which drug the person takes, or what is said of that person, for whoever asks. It is nowhere on the page before, and the button does not tell it. */
+const Behind = ({ lines, isOfPatient, isOpen, busy, onOpen }: { lines: readonly string[]; isOfPatient: boolean; isOpen: boolean; busy: boolean; onOpen: (is: boolean) => void }) => <>
+  <Button size="sm" variant="outline" className="my-1.5 min-h-control text-foreground" busy={busy} aria-expanded={isOpen} onClick={() => onOpen(!isOpen)}>{isOfPatient ? (isOpen ? 'ซ่อนเรื่องนี้' : 'ดูว่าเป็นเรื่องใด') : isOpen ? 'ซ่อนยาที่กินอยู่' : 'ดูว่าเป็นยาตัวใด'}</Button>
   {isOpen && lines.map((line, n) => <p key={n} className="wrap-anywhere">{line}</p>)}
 </>
 
@@ -212,7 +212,7 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
           <Notice key={i} kind={kinds[group]} title={item.title} quiet>
             {isMarked(item) && <p className="font-semibold">ข้อใหม่ ยังไม่ได้รับทราบ</p>}
             {item.lines.map((line, n) => <p key={n} className="wrap-anywhere">{line}</p>)}
-            {item.finding && item.behind && <Behind lines={item.behind} isOpen={named.includes(item.finding)} busy={!isReady} onOpen={(is) => setNamed((now) => (is ? [...now, item.finding!] : now.filter((f) => f !== item.finding)))} />}
+            {item.finding && item.behind && <Behind lines={item.behind} isOfPatient={!!item.finding.patient} isOpen={named.includes(item.finding)} busy={!isReady} onOpen={(is) => setNamed((now) => (is ? [...now, item.finding!] : now.filter((f) => f !== item.finding)))} />}
             {item.next && <p>ทางไปต่อ: {item.next}</p>}
             {item.who && <p>{item.who}</p>}
           </Notice>

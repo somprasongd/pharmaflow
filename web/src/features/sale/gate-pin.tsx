@@ -51,8 +51,8 @@ function refusalOf(answer: Exclude<PinAnswer, Right> | undefined): Refusal {
 export type CheckShown = (staffId: number, pin: string, shown: CheckedCart, signal: AbortSignal) => Promise<PinAnswer>
 
 /** Whoever stands for the drugs decides, so these are there in words. This PIN does not confirm them, and what stops the bill still does. */
-const isToKnow = (f: Finding) => isToSee(f) || f.because === 'history_incomplete' || (gatesWithReason.includes(f.gate ?? 0) && f.outcome === 'blocked')
-/** Also which drugs the person takes: nobody can judge two drugs by one of them. */
+const isToKnow = (f: Finding) => isToSee(f) || !!f.ask || f.because === 'history_incomplete' || (gatesWithReason.includes(f.gate ?? 0) && f.outcome === 'blocked')
+/** Also which drugs the person takes and what was answered: nobody can judge without that. */
 const Told = ({ items }: { items: readonly Item[] }) => items.map(({ title, lines, behind = [] }, i) => <li key={i}>{title}{[...lines, ...behind].map((line, n) => <p key={n} className="text-muted-foreground">{line}</p>)}</li>)
 
 type EnterPinProps = Names & { result: CheckedCart; approver: Approver; checkPin: CheckShown; attempt: Attempt; isResting: boolean; reasons: readonly string[]; onRight: (reason: string, proof: Proof | null) => void }
@@ -60,7 +60,7 @@ type EnterPinProps = Names & { result: CheckedCart; approver: Approver; checkPin
 /** As long as a PIN, which nobody may read here, or a part of a barcode. */
 const digitsInRow = /\p{Nd}{6,}/gu
 /** Of what they go past. */
-const reasonFor = (confirms: readonly Finding[]) => `เหตุผลที่ให้ขายได้แม้${[...(waiting(confirms, 6).length ? ['บอกว่าแพ้'] : []), ...(waiting(confirms, 7).length ? ['เป็นคู่ยาห้ามใช้ร่วมกัน'] : [])].join('และ')}`
+const reasonFor = (confirms: readonly Finding[], stops = waiting(confirms, 7)) => `เหตุผลที่ให้ขายได้แม้${[...(waiting(confirms, 6).length ? ['บอกว่าแพ้'] : []), ...(stops.some((f) => f.interaction) ? ['เป็นคู่ยาห้ามใช้ร่วมกัน'] : []), ...(stops.some((f) => f.patient) ? ['ข้อมูลห้ามใช้ตามคำตอบของคนใช้ยา'] : [])].join('และ')}`
 /** For whoever goes past an allergy, or two drugs that must not be taken together: one press on what is ready, or their own words. */
 function Reason({ label, value, reasons, isResting, isBusy, onChange, onDone }: { label: string; value: string; reasons: readonly string[]; isResting: boolean; isBusy: boolean; onChange: (reason: string) => void; onDone: () => void }) {
   const [hadDigits, setHadDigits] = useState(false)

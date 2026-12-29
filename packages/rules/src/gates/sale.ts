@@ -1,7 +1,7 @@
 // What the gates before payment read and say (docs/design/02-flows-rules.md section 1). Every fact may be missing, as the
 // data comes from a store in the browser. What nobody knows never counts as fine.
 import type { DrugFacts } from '../checks/drug-facts'
-import type { Answers, Gap, KnownCodes } from '../history/answers'
+import type { Answers, Gap, KnownCodes, Topic } from '../history/answers'
 import type { BillToTake, PickedLot } from '../lots/take-lots'
 import type { BillToPrice, LineInBill } from '../price/bill-discount'
 import type { ProductToPrice } from '../price/line-price'
@@ -115,6 +115,16 @@ export interface FoundInteraction {
   taken?: readonly { id: number; name: string }[]
 }
 
+/** One warning of the data about what somebody answered, with every ingredient of the bill that it is about. All but the ingredients tells the answer, so a
+ *  screen that others see does not show it by itself. The texts come from the data as they are. */
+export interface FoundForPatient {
+  code: string; severity: string; topic: string; message: string; advice: string
+  /** Whom it is for, in months as in PatientWarning. null: any age. */
+  ages: { from: number | null; below: number | null } | null
+  trimesters: readonly number[] | null
+  ingredients: readonly { id: number; name: string }[]
+}
+
 type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: ReleasedBy | null
   /** What a finding about a drug is about, by the data of drugs. With an allergy or a medicine it is part of an answer. */
   ingredient?: { id: number; name: string }
@@ -124,6 +134,7 @@ type Told = { outcome: 'blocked' | 'unknown' | 'warning'; because: string; by: R
   said?: readonly (string | null)[]
   limit?: OverLimit
   interaction?: FoundInteraction
+  patient?: FoundForPatient
   /** What documents say of a drug in the bill, and no rule has yet. First what they say of more than one of them. */
   notCovered?: readonly string[]
 }
@@ -135,6 +146,8 @@ export interface Finding extends Told {
   lines: number[]
   /** Which answers are missing, for the one finding that is about them. */
   gaps?: readonly Gap[]
+  /** What to ask, as drugs of these lines have a warning about it. */
+  ask?: readonly Topic[]
 }
 
 /** Whoever takes the money says with that button that these were seen (docs/adr/0040-block-warn-or-review-later.md). They stop nothing, and the others that do not stop may be folded. */

@@ -6,7 +6,7 @@ import { formatExpiry } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { dosageForms, kinds, legalClasses } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
-import { gapWords, interactionWords, limitWords, nextOfHeld, notCoveredTitle, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
+import { gapWords, interactionWords, limitWords, nextOfHeld, notCoveredTitle, patientGapsTitle, patientWords, reasons, topics, topicsAsked, wordsOf, type Cause, type Group } from './gate-words'
 import { howWords, isNoDrug, offOf } from './sale-words'
 
 /** One thing that the panel says. count: how many gates it stands for. finding: what it is about, when a gate found it. behind: what tells which drug
@@ -17,6 +17,8 @@ export interface Names { productName: (id: number) => string; staffName: (id: nu
 const missing = (of: TakenLots | null, line?: number) => (of && !of.lines && of.why === 'short' ? of.short.reduce((n, s) => n + (line === undefined || s.line === line ? s.missing : 0), 0) : 0)
 const fromTo = (title: string, from: string, to: string): Item => ({ group: 'changed', title, lines: [`เดิม ${from} · ตอนนี้ ${to}`], next: '', who: '', count: 1 })
 const isUnbuilt = (f: Finding) => f.because === 'not_built'
+/** Why not all about the person was checked. All of them are one thing to know, whatever the reasons. */
+const isPatientGap = (f: Finding) => f.outcome === 'unknown' && f.because.startsWith('patient_') && !f.ask
 /** override 0: an amount off that takes all of the line (overrideOf in cart.ts). A lower price of what has no price at all: the normal price is no way on. */
 const causeOf = (line: BillLine, override: number | null): Cause => (line.normal.totalSatang !== null && override === 0 ? 'off_too_large' : line.normal.totalSatang === null ? (line.normal.why === 'no_price' ? 'no_price' : 'line_unreadable') : line.totalSatang === null && line.why === 'no_discount' ? line.because : 'line_unreadable')
 /** Never what somebody answered, as others see this screen too, but for an allergy in words: nobody else can tell what it is (saidIn). An ingredient is named only when the bill alone says it. */
@@ -82,6 +84,7 @@ export function itemsOf({ cart, bill, checked: { findings: everything, priced, t
   const isOpen = (f: Finding) => openOf({ stops, listed }).some((s) => JSON.stringify(s) === JSON.stringify(f))
   // Gates without rules yet that are about the same lines are said together, or nobody would read the others.
   const unbuilt = findings.filter(isUnbuilt)
+  const ofPatient = findings.filter(isPatientGap)
   const sorts = [...new Set(unbuilt.map(together))].map((sort) => unbuilt.filter((f) => together(f) === sort))
   /** The rules say why there is no amount, for each line. */
   function causesOf(f: Finding): { cause?: Cause; lines: number[]; more?: string; next?: string }[] {
@@ -98,11 +101,13 @@ export function itemsOf({ cart, bill, checked: { findings: everything, priced, t
     const causes = lines.map((i) => causeOf(priced.lines[i]!, bill.lines[i]!.overrideSatang))
     return [...new Set(causes)].map((cause) => ({ cause, lines: lines.filter((_, n) => causes[n] === cause) }))
   }
-  const found = [...findings.filter((f) => !isUnbuilt(f)).map((f) => [f]), ...sorts].flatMap((all) => causesOf(all[0]!).map(({ cause, lines, more, next }): Item => {
+  const patientGaps = ofPatient.slice(0, 1).map((f) => [{ ...f, lines: [...new Set(ofPatient.flatMap(({ lines }) => lines))].toSorted((a, b) => a - b) }])
+  const found = [...findings.filter((f) => !isUnbuilt(f) && !isPatientGap(f)).map((f) => [f]), ...patientGaps, ...sorts].flatMap((all) => causesOf(all[0]!).map(({ cause, lines, more, next }): Item => {
     const f = all[0]!
     const about = isUnbuilt(f) ? [`เรื่องที่ตรวจไม่ได้: ${all.map(({ gate }) => topics[gate!] ?? `ด่าน ${gate}`).join(' · ')}`] : []
-    const pair = f.interaction && interactionWords(f.interaction)
-    return { ...wordsOf(f, isOpen(f), cause), ...(next && { next }), ...(pair?.behind.length && { behind: pair.behind }), ...(f.because === 'interaction_not_covered' && { foldedAs: notCoveredTitle(f.notCovered ?? []) }), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...saidIn(f), ...(f.limit ? limitWords(f.limit) : []), ...(pair?.lines ?? []), ...(f.notCovered ?? []).map((words) => `เอกสารบอกว่า: ${words}`), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length, finding: f }
+    const its = f.interaction ? interactionWords(f.interaction) : f.patient && patientWords(f.patient, f.because !== 'patient_fertile')
+    const title = f.ask ? { title: `ควรถาม: ${f.ask.map((topic) => topicsAsked[topic]).join(' · ')} เพราะยาในบิลมีคำเตือนเรื่องนี้` } : isPatientGap(f) ? { title: patientGapsTitle } : {}
+    return { ...wordsOf(f, isOpen(f), cause), ...title, ...(next && { next }), ...(its?.behind.length && { behind: its.behind }), ...(f.because === 'interaction_not_covered' && { foldedAs: notCoveredTitle(f.notCovered ?? []) }), lines: [...(lines.length ? lines.map((i) => lineOf(i, f.gate === 11 || f.gate === 12)) : ['ทั้งบิล']), ...(more ? [more] : []), ...gapsIn(f), ...saidIn(f), ...(f.limit ? limitWords(f.limit) : []), ...(its?.lines ?? []), ...(isPatientGap(f) ? ofPatient.map(({ because }) => reasons[because]?.[0] ?? because) : []), ...(f.notCovered ?? []).map((words) => `เอกสารบอกว่า: ${words}`), ...(f.because === 'duplicate_in_bill' && f.ingredient ? [`ตัวยา: ${f.ingredient.name}`] : []), ...(f.isChecked === false ? ['ข้อมูลที่ใช้ตรวจข้อนี้ยังไม่ตรวจ ให้ตรวจสอบก่อน'] : []), ...about], count: all.length, finding: f }
   }))
 
   const lotsText = (its: TakenLots, productId: number) => (its.lines ? (its.lines.flat().some((l) => l.expiresOn === null) ? 'พอ แต่ไม่ทราบวันหมดอายุ' : 'พอ') : its.why === 'short' ? `ขาด ${missing(its).toLocaleString('en-US')} ${smallest(productId)}` : 'อ่านข้อมูล Lot ไม่ได้')

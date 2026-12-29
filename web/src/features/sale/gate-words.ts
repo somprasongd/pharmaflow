@@ -1,4 +1,4 @@
-import { isToSee, type Ask, type Finding, type FoundInteraction, type Gap, type NoDiscount, type OverLimit, type Topic } from '@pharmaflow/rules'
+import { isToSee, type Ask, type Finding, type FoundForPatient, type FoundInteraction, type Gap, type NoDiscount, type OverLimit, type Topic } from '@pharmaflow/rules'
 import { askWords } from './sale-words'
 
 // What the gates before payment say, in the words of docs/design/02-flows-rules.md section 1. gate-panel.test.tsx fails when
@@ -20,6 +20,7 @@ export const readyReasons: readonly string[] = []
 const askPharmacist = 'ถามเภสัชกรก่อนส่งยา'
 const seen = 'ดูว่าตั้งใจให้ใช้ด้วยกันหรือไม่'
 const manage = 'ทำตามวิธีจัดการที่บอกไว้ ไม่แน่ใจให้ถามเภสัชกร'
+const advised = 'ทำตามคำแนะนำของข้อมูล ไม่แน่ใจให้ถามเภสัชกร'
 const fillIn = 'ดูตัวยาบนกล่อง และให้เภสัชกรตรวจหรือเติมในรายการสินค้า'
 const [normal, getNew] = ['ใช้ราคาปกติ', 'ให้ต่อเน็ตเพื่อรับข้อมูลของสาขาใหม่']
 
@@ -65,10 +66,10 @@ export const reasons: Record<string, Words> = {
   cost_unknown: ['ไม่ทราบต้นทุน จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
   price_unknown: ['ไม่ทราบราคาขาย จึงไม่ทราบว่าขายต่ำกว่าทุนหรือไม่', ''],
   history_incomplete: ['ซักประวัติยังไม่ครบ จึงตรวจยาในบิลกับเรื่องเหล่านี้ไม่ได้', `${ask} ไม่ได้คำตอบก็ขายต่อได้`],
-  no_drug_data: ['เครื่องนี้ไม่มีข้อมูลตัวยา จึงตรวจแพ้ยา ยาซ้ำ และยาตีกันไม่ได้', getNew],
-  not_in_drug_data: ['สินค้านี้ไม่อยู่ในข้อมูลตัวยาของเครื่องนี้ จึงตรวจแพ้ยา ยาซ้ำ และยาตีกันไม่ได้', getNew],
-  ingredients_unknown: ['ไม่ทราบตัวยาของสินค้านี้ จึงตรวจแพ้ยา ยาซ้ำ และยาตีกันไม่ได้', fillIn],
-  ingredients_partial: ['ทราบตัวยาของสินค้านี้ไม่ครบ จึงตรวจแพ้ยา ยาซ้ำ และยาตีกันได้ไม่ครบ', fillIn],
+  no_drug_data: ['เครื่องนี้ไม่มีข้อมูลตัวยา จึงตรวจแพ้ยา ยาซ้ำ ยาตีกัน และคำเตือนตามคนใช้ยาไม่ได้', getNew],
+  not_in_drug_data: ['สินค้านี้ไม่อยู่ในข้อมูลตัวยาของเครื่องนี้ จึงตรวจแพ้ยา ยาซ้ำ ยาตีกัน และคำเตือนตามคนใช้ยาไม่ได้', getNew],
+  ingredients_unknown: ['ไม่ทราบตัวยาของสินค้านี้ จึงตรวจแพ้ยา ยาซ้ำ ยาตีกัน และคำเตือนตามคนใช้ยาไม่ได้', fillIn],
+  ingredients_partial: ['ทราบตัวยาของสินค้านี้ไม่ครบ จึงตรวจแพ้ยา ยาซ้ำ ยาตีกัน และคำเตือนตามคนใช้ยาได้ไม่ครบ', fillIn],
   ingredients_unchecked: ['ตัวยาของสินค้านี้ยังไม่ตรวจ จึงไม่แน่ว่าไม่มีตัวยาที่คนใช้ยาบอกว่าแพ้', fillIn],
   allergy: ['มีตัวยาที่คนใช้ยาบอกว่าแพ้', byPharmacist],
   allergy_topic: ['มีตัวยาที่ข้อมูลยาให้เลี่ยง เพราะเรื่องที่คนใช้ยาบอกว่าแพ้', byPharmacist],
@@ -98,6 +99,22 @@ export const reasons: Record<string, Words> = {
   interaction_medicine_unmatched: ['จับคู่ยาที่กินอยู่กับตัวยาไม่ได้ จึงตรวจยาตีกันกับยานั้นไม่ได้', `ถามชื่อยาที่กินอยู่ให้ชัด และ${askPharmacist}`],
   interaction_medicine_unknown: ['ยังไม่ได้ถาม หรือไม่ทราบยาที่กินอยู่ จึงตรวจยาตีกันกับยานั้นไม่ได้', `${ask} ไม่ได้คำตอบก็ขายต่อได้`],
   interaction_unreadable: ['อ่านข้อมูลยาตีกันบางส่วนในเครื่องนี้ไม่ได้ จึงตรวจยาตีกันได้ไม่ครบ', askPharmacist],
+  patient_stop: ['ยาที่ข้อมูลยาห้ามใช้ ตามคำตอบของคนใช้ยา', byPharmacist],
+  patient_stop_unchecked: ['ยังไม่ตรวจ: ยาที่ข้อมูลยาห้ามใช้ ตามคำตอบของคนใช้ยา', askPharmacist],
+  patient_avoid: ['ยาที่ข้อมูลยาให้เลี่ยง ตามคำตอบของคนใช้ยา', askPharmacist],
+  patient_level_unknown: ['ยาที่ข้อมูลยาเตือน ตามคำตอบของคนใช้ยา แต่โปรแกรมรุ่นนี้ไม่รู้จักระดับ ให้ถือว่าต้องเลี่ยง', askPharmacist],
+  patient_caution: ['ยาที่ข้อมูลยาให้ระวัง ตามคำตอบของคนใช้ยา', advised],
+  patient_inform: ['ยาที่ข้อมูลยามีเรื่องให้รู้ ตามคำตอบของคนใช้ยา', advised],
+  patient_fertile: ['ยาที่มีคำเตือนของผู้ที่อาจตั้งครรภ์', 'ถ้าคนใช้ยาอาจตั้งครรภ์ ให้ถามเภสัชกรก่อนส่งยา'],
+  patient_ask: ['ยาในบิลมีคำเตือนเรื่องที่ยังไม่ทราบคำตอบ', `${ask} ไม่ได้คำตอบก็ขายต่อได้`],
+  patient_no_data: ['เครื่องนี้ไม่มีข้อมูลคำเตือนตามคนใช้ยา', askPharmacist],
+  patient_no_warnings: ['ข้อมูลยายังไม่มีคำเตือนของเรื่องที่คนใช้ยาตอบ', askPharmacist],
+  patient_no_sources: ['ตัวยาบางตัวยังไม่มีเอกสาร', askPharmacist],
+  patient_area_unknown: ['ไม่ทราบว่ายาไปถึงส่วนใดของร่างกาย', askPharmacist],
+  patient_other_area: ['มีคำเตือนที่เป็นของยารูปแบบอื่น', askPharmacist],
+  patient_not_covered: ['เอกสารพูดถึงตัวยา แต่ข้อมูลในโปรแกรมยังไม่ครบ', askPharmacist],
+  patient_no_question: ['มีคำเตือนในเรื่องที่หน้าขายยังไม่มีช่องถาม เช่น ผลตรวจยีน', askPharmacist],
+  patient_unknown: ['มีเรื่องของคนใช้ยาที่ยังไม่ได้ถาม ไม่ทราบ หรือเทียบกับข้อมูลยาไม่ได้', askPharmacist],
   no_receiver: ['ยังไม่มีชื่อผู้รับยา', 'ถามชื่อคนใช้ยาแล้วใส่ในบิล หรือใส่ตอนพิมพ์ฉลาก ไม่ใส่ก็ได้'],
   no_buyer: ['ซื้อแทน แต่ยังไม่มีชื่อผู้ซื้อ', 'ถามชื่อคนที่มาซื้อแล้วใส่ในบิล เพื่อลงบัญชี ขย. ไม่ใส่ก็ได้ และเป็นงานค้างให้เติม'],
   no_prescription: ['ยาควบคุมพิเศษต้องมีใบสั่งยา และโปรแกรมยังรับใบสั่งยาไม่ได้', 'เอายานี้ออกจากบิล'],
@@ -152,6 +169,16 @@ export function interactionWords({ inBill, other, from, taken = [], effect, mana
     behind: [...(taken.length ? [`ยาที่กินอยู่: ${taken.map(({ name }) => name).join(' · ')}`] : []), ...(isOfBill ? [] : said)],
   }
 }
+const ageOf = (months: number) => (months % 12 ? `${months} เดือน` : `${months / 12} ปี`)
+/** What the data say of who takes the drug. All of it but the drug tells what that person answered, so it is behind, but for what is said to anybody who may become pregnant. */
+export function patientWords({ topic, message, advice, ages, trimesters, ingredients }: FoundForPatient, isOfAnswer: boolean): { lines: string[]; behind: string[] } {
+  const range = ages && [ages.from !== null && `ตั้งแต่ ${ageOf(ages.from)}`, ages.below !== null && `ต่ำกว่า ${ageOf(ages.below)}`].filter(Boolean).join(' และ')
+  const said = [...(isOfAnswer ? [`เรื่อง: ${topic}`] : []), ...(range ? [`ใช้กับอายุ: ${range}`] : []), ...(trimesters ? [`ใช้กับไตรมาสที่: ${trimesters.join(', ')} (หน้าขายไม่ได้ถามไตรมาส)`] : []), `ผล: ${message}`, `คำแนะนำ: ${advice}`]
+  const drugs = `ตัวยา: ${ingredients.map(({ name }) => name).join(' · ')}`
+  return isOfAnswer ? { lines: [drugs], behind: said } : { lines: [drugs, ...said], behind: [] }
+}
+export const patientGapsTitle = 'ตรวจคำเตือนเรื่องอายุ โรค หรือภาวะของคนใช้ยาได้ไม่ครบ'
+
 /** Nearly every bill has them, and one drug may have twenty: one line, and all of them behind it. */
 export const notCoveredTitle = (all: readonly string[]) => `ข้อมูลยาตีกันยังไม่ครบทุกคู่${all.length ? ` · ${all.length} ข้อ` : ''}`
 

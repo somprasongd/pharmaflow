@@ -28,7 +28,7 @@ function sold(lines: Line[], rules: Interaction[], { medicines = { is: 'none' },
     })),
   } as unknown as SaleBill
   const drugs: DrugFacts = {
-    ingredient, ofTopic: () => ({ warnings: [], gaps: [] }), interactions: ('interactions' in more ? more.interactions : dataOf(rules)) as InteractionFacts,
+    ingredient, ofTopic: () => ({ warnings: [], gaps: [] }), patientTopics: [], ofPatientTopic: () => ({ warnings: [], gaps: [] }), interactions: ('interactions' in more ? more.interactions : dataOf(rules)) as InteractionFacts,
     inProduct: (id) => { const { has, known = 'complete', area = 'systemic', isConfirmed = true } = lines.find((l) => idOf(l) === id)!; return { known, area, isConfirmed, ingredients: has.map((each) => ingredient(each)!) } },
   }
   const facts = {

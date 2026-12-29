@@ -3,7 +3,7 @@
 // comes from the data, never from here. It may tell what somebody answered, so it never goes into a bill or a log (ADR 0039).
 import { interactionsIn, readable, type Ingredient, type Interaction } from '../checks/drug-facts'
 import { gapsOf, medicinesIn } from '../history/answers'
-import { contentsIn } from './drugs'
+import { contentsIn, productsIn } from './drugs'
 import { isObject } from '../price/line-price'
 import { isDrugOrHerbal, linesOf } from './kind'
 import { say, type Finding, type SaleBill, type SaleFacts } from './sale'
@@ -36,9 +36,7 @@ const nameOf = ({ ingredient: { id, nameEn: name } }: Part) => ({ id, name })
 export function interactionGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const drugs = readable(facts.drugs)
   if (!drugs) return [] // drugs.ts says so
-  const all = contentsIn(bill, drugs)
-  const products = [...new Set(all.flatMap((its) => its?.productId ?? []))].map((id) => ({ ...all.find((its) => its?.productId === id)!, lines: all.flatMap((its, n) => (its?.productId === id ? [n] : [])) }))
-    .filter((p) => p.ingredients.length > 0 || p.gap !== null)
+  const products = productsIn(contentsIn(bill, drugs)).filter((p) => p.ingredients.length > 0 || p.gap !== null)
   const medicines = medicinesIn(bill.answers, facts.codes)
   const taken = [...new Set(medicines.ingredientIds)].map((id) => drugs.ingredient(id))
   const isAllMatched = medicines.isAll && !taken.includes(null)

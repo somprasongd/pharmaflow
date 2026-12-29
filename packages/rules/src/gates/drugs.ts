@@ -18,6 +18,10 @@ export const contentsIn = (bill: SaleBill, drugs: DrugFacts | null) => bill.line
   return mayHaveIngredient(product) || its.ingredients.length || !its.isAgreed ? { productId, ...its } : null
 })
 
+/** Each product once, with all of its lines. */
+export const productsIn = (all: ReturnType<typeof contentsIn>) => [...new Set(all.flatMap((its) => its?.productId ?? []))]
+  .map((id) => ({ ...all.find((its) => its?.productId === id)!, lines: all.flatMap((its, n) => (its?.productId === id ? [n] : [])) }))
+
 export function drugGates(bill: SaleBill, facts: SaleFacts): Finding[] {
   const drugs = readable(facts.drugs)
   const all = contentsIn(bill, drugs)

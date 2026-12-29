@@ -34,12 +34,15 @@ export interface Seal {
   warnings: string[]
 }
 
-/** What somebody saw of two drugs together, in numbers and codes alone. strength: only told, to be seen, or it stopped the bill. */
+/** What somebody saw of two drugs together, or of a drug and who takes it, in numbers and codes alone. strength: only told, to be seen, or it stopped the bill. */
 export interface SeenPair { ids: string; code: string; severity: string; because: string; strength: number; isChecked: boolean; from: readonly string[]; products: readonly number[] }
-/** products: of its lines. null: it is about no pair. */
-export const pairOf = ({ interaction: its, because, outcome, by, isChecked }: Finding, products: readonly number[]): SeenPair | null => its ? {
-  ids: [its.inBill.id, its.other.id].toSorted((a, b) => a - b).join(), code: its.code, severity: its.severity, because, strength: outcome === 'blocked' ? 2 : by === null ? 0 : 1, isChecked: isChecked === true, from: its.from, products,
-} : null
+/** products: of its lines. A warning about the person is one too, from each ingredient that it is about. null: it is neither. */
+export function pairOf({ interaction, patient, because, outcome, by, isChecked }: Finding, products: readonly number[]): SeenPair | null {
+  const its = interaction ?? patient
+  if (!its) return null
+  const [ids, from] = interaction ? [[interaction.inBill.id, interaction.other.id].toSorted((a, b) => a - b).join(), interaction.from] : [its.code, patient!.ingredients.map(({ id }) => `${id}`)]
+  return { ids, code: its.code, severity: its.severity, because, strength: outcome === 'blocked' ? 2 : by === null ? 0 : 1, isChecked: isChecked === true, from, products }
+}
 /** Everything else there is a list in writing. */
 const pairIn = (warning: string) => (warning.startsWith('{') ? (JSON.parse(warning) as SeenPair) : null)
 /** Whether nothing of a pair got worse, as when something goes out of the bill. Another rule of the same level counts as worse: nobody read what it says. */
@@ -90,9 +93,10 @@ export function sealOf(bill: SaleBill, facts: SaleFacts, priced: PricedBill, tak
   })
   const rest = without(bill, ofBill)
   const warnings = findings.filter(({ gate }) => !notOfDrugs.includes(gate)).flatMap((f) => {
-    if (f.interaction) return [JSON.stringify(pairOf(f, f.lines.map((i) => bill.lines[i]!.productId)))]
+    const pair = pairOf(f, f.lines.map((i) => bill.lines[i]!.productId))
+    if (pair) return [JSON.stringify(pair)]
     // Less that is still over a limit is no new warning, and more is lost by the quantity.
-    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient', 'limit', 'notCovered']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
+    const [told, products] = [without(f, ['lines', 'by', 'gaps', 'ingredient', 'limit', 'notCovered', 'ask']), f.lines.length ? f.lines.map((i) => bill.lines[i]!.productId) : [null]]
     return products.flatMap((productId) => (f.gaps ?? [null]).map((each) => String(written([told, f.ingredient?.id, each, productId]))))
   })
   return {
