@@ -48,7 +48,15 @@ export function comesTo({ lines, paidSatang, returns }: BillReturns, parts: read
     sum += Number((BigInt(netSatang) * BigInt(back)) / BigInt(qtyBase)) // rounded down
     isAll &&= back === qtyBase
   }
-  return (isAll || sum > paidSatang ? paidSatang : sum) - refundedOf(returns)
+  return Math.max(0, (isAll || sum > paidSatang ? paidSatang : sum) - refundedOf(returns)) // the cash of before may have been raised by more
+}
+/** The same money with its cash raised by up, so that there are coins for it, just as cashUp of internal/modules/sale/returns.go. Never more in all than they paid. */
+export function inCoins(payments: readonly BillReturnedPayment[], { paidSatang, cashStepSatang: step, returns }: BillReturns) {
+  const [cash, all] = [payments.filter(({ method }) => method === 'cash'), payments].map((some) => some.reduce((sum, { amountSatang }) => sum + amountSatang, 0)) as [number, number]
+  const off = cash % step
+  const up = off ? Math.max(0, Math.min(step - off, (paidSatang ?? 0) - refundedOf(returns) - all)) : 0
+  const first = payments.findIndex(({ method }) => method === 'cash')
+  return { up, payments: payments.map((each, i) => (i === first ? { ...each, amountSatang: each.amountSatang + up } : each)) }
 }
 
 /** Back in the ways that they paid, less what went back before. Null: nobody can tell from the bill and its returns what is left of which way. */

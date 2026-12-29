@@ -259,11 +259,18 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 			return err
 		}
 		total, each := b.comesTo(parts)
-		if total != in.AmountSatang {
+		up, cash := in.AmountSatang-total, int64(0)
+		for _, p := range in.Payments { // paysBack refuses those that are too much to add
+			if p.Method == inCash {
+				cash += p.AmountSatang
+			}
+		}
+		if up != 0 && up != b.cashUp(cash-up, total) {
 			e := conflict(0, "amount_changed", "ยอดคืนไม่ตรงกับที่เซิร์ฟเวอร์คิด ยังไม่มีอะไรถูกบันทึก ดูยอดใหม่แล้วยืนยันอีกครั้ง")
 			e.AmountSatang = &total
 			return e
 		}
+		total += up
 		payments, err := paysBack(in.Payments, total)
 		if err != nil {
 			return err
