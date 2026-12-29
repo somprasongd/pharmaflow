@@ -16,6 +16,7 @@ type madeShift struct {
 	events              []saledb.EventsOfShiftsRow
 	begin, end, counted *saledb.EventsOfShiftsRow // counted: the first count while it was open. Nil: there is none
 	bills               saledb.BillsOfShiftsRow
+	back                []saledb.ReturnsOfShiftsRow
 	isElsewhere         bool // the numbers of the series that it was opened in do not prove that nothing is missing
 }
 
@@ -54,6 +55,13 @@ func addCash(ctx context.Context, r db.Reader, all []madeShift) error {
 	for _, b := range bills {
 		all[b.Place].bills = b
 	}
+	back, err := q.ReturnsOfShifts(ctx, saledb.ReturnsOfShiftsParams(asks))
+	if err != nil {
+		return err
+	}
+	for _, b := range back {
+		all[b.Place].back = append(all[b.Place].back, b)
+	}
 	at, others, err := org.EventNumbers(ctx, r, in)
 	if err != nil {
 		return err
@@ -81,10 +89,54 @@ func (one *madeShift) unsure(is bool, why saleapi.ShiftUnsureWhy, n int64) {
 	}
 }
 
+// give adds one way that money of a return went back. The rows of a return come one after the other. method "": there was no money.
+func give(to *saleapi.ShiftReturns, last *int64, id int64, method string, satang int64) *saleapi.ShiftReturns {
+	if to == nil {
+		to = &saleapi.ShiftReturns{Paid: []saleapi.ShiftReturnPaid{}}
+	}
+	if id != *last {
+		*last = id
+		to.Count++
+	}
+	if method == "" {
+		return to
+	}
+	at := slices.IndexFunc(to.Paid, func(p saleapi.ShiftReturnPaid) bool { return string(p.Method) == method })
+	if at < 0 {
+		at, to.Paid = len(to.Paid), append(to.Paid, saleapi.ShiftReturnPaid{Method: saleapi.BillPayMethod(method)})
+	}
+	to.Paid[at].AmountSatang += satang
+	return to
+}
+
+// giveBack adds what went back, and says how much of it was cash, in all and before the count, and how many returns are of a series that is not of the device or
+// are here by the time only.
+func (one *madeShift) giveBack() (cash, before, notGiven, byTime int64) {
+	last := int64(0)
+	for _, b := range one.back {
+		if b.ReturnID != last {
+			notGiven, byTime = notGiven+oneIf(!b.IsGiven), byTime+oneIf(b.IsByTime)
+		}
+		if one.out.Cash.Returns = give(one.out.Cash.Returns, &last, b.ReturnID, b.Method, b.Amount); b.Method == inCash {
+			cash, before = cash+b.Amount, before+b.Amount*oneIf(b.IsBefore)
+		}
+	}
+	return cash, before, notGiven, byTime
+}
+
+func oneIf(is bool) int64 {
+	if is {
+		return 1
+	}
+	return 0
+}
+
 // addUp adds what was in the drawer, the cash of the bills, and what went in and out until it was closed. Nothing that is not known counts as 0.
 func (one *madeShift) addUp() {
 	begin, end, bills, to := one.begin, one.end, one.bills, one.out.Cash
-	before, notGiven, unknown := bills.CashBefore, bills.NotGiven, bills.Unknown // before: until somebody counted
+	back, before, notGiven, byTime := one.giveBack()
+	before, notGiven, byTime = bills.CashBefore-before, bills.NotGiven+notGiven, bills.ByTime+byTime // before: until somebody counted
+	unknown := bills.Unknown
 	for i := range one.events {
 		e := &one.events[i]
 		if !e.IsGiven {
@@ -110,7 +162,7 @@ func (one *madeShift) addUp() {
 	}
 	one.unsure(unknown > 0, saleapi.CashUnknown, unknown)
 	one.unsure(notGiven > 0, saleapi.SeriesNotGiven, notGiven)
-	one.unsure(bills.ByTime > 0 || one.isElsewhere, saleapi.ByTime, bills.ByTime)
+	one.unsure(byTime > 0 || one.isElsewhere, saleapi.ByTime, byTime)
 	for _, why := range []string{NotOpened, OpenedAgain, ClosedAgain, Overlap, BeforeOpen, AfterClose, OrderUnknown} {
 		one.unsure(slices.Contains(one.out.Checks, why), saleapi.ShiftUnsureWhy(why), 0)
 	}
@@ -120,7 +172,7 @@ func (one *madeShift) addUp() {
 	if begin == nil {
 		return
 	}
-	net := bills.Cash + to.InSatang - to.OutSatang
+	net := bills.Cash - back + to.InSatang - to.OutSatang
 	to.BillCount, to.BillsSatang, to.NetSatang, to.FloatSatang = &bills.Bills, &bills.Cash, &net, begin.Amount
 	if begin.Amount == nil && one.counted != nil {
 		to.FloatSatang, to.IsFloatFromCount = new(*one.counted.Amount-before), true

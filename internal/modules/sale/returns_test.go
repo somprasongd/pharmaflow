@@ -13,7 +13,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
-// cameBack is a return of bill 1, as nothing can record one yet. parts: line, lot, quantity, condition and satang of each.
+// cameBack writes a return of bill 1 past the checks of returnGoods. parts: line, lot, quantity, condition and satang of each.
 func cameBack(n int, satang int64, parts string) string {
 	return fmt.Sprintf(`select set_config('pf.staff_id', '1', true), set_config('pf.shop_id', '1', true), set_config('pf.device_id', '2', true), set_config('pf.action', 'bill.returned', true);
 		insert into sale.sale_return (legal_entity_id, sale_id, n, return_no, event_id, content_hash, reason, amount) values (1, 1, %d, 'RF-MADE-UP-%[1]d', gen_random_uuid(), '', 'สมมติ แพ้ยา', %d);

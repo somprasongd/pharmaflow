@@ -182,7 +182,7 @@ func (h handlers) ReturnGoods(ctx context.Context, r saleapi.ReturnGoodsRequestO
 	return saleapi.ReturnGoods200JSONResponse(out), err
 }
 
-// returnGoods records what came back of a bill, all or nothing. Locks: the caller, the returns of the bill, and then the stock.
+// returnGoods records what came back of a bill, all or nothing. Locks: the caller, the returns of the bill, the numbers of the device, and then the stock.
 func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, event [16]byte, in saleapi.BillReturnRequest) (out saleapi.BillReturned, err error) {
 	asked, _ := json.Marshal([]any{bill, in}) // of numbers and texts, which cannot fail
 	hash, id := sha256.Sum256(asked), pgtype.UUID{Bytes: event, Valid: true}
@@ -218,6 +218,14 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 		if !ok || reason == nil {
 			return problem.Wrong(problem.Field{Name: "reason", Message: "ใส่เหตุผลที่คืน ไม่เกิน 200 ตัวอักษร"})
 		}
+		if (in.Series == nil) != (in.Seq == nil) || in.Seq != nil && (*in.Seq < 1 || *in.Seq > mostSeq || !seriesForm.MatchString(*in.Series)) {
+			return problem.Wrong(problem.Field{Name: "seq", Message: "ลำดับของเครื่องไม่ครบหรือใช้ไม่ได้ โหลดหน้าใหม่แล้วลองอีกครั้ง"})
+		}
+		if in.Seq != nil {
+			if err := q.LockDevice(ctx, saledb.LockDeviceParams{Shop: who.Shop, Device: who.Device}); err != nil {
+				return err
+			}
+		}
 		b, err := readReturnable(ctx, tx, bill)
 		if err != nil {
 			return err
@@ -250,11 +258,16 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 		if err := audit.Do(ctx, tx, goodsReturned, ""); err != nil { // the return has the reason
 			return err
 		}
-		added, err := q.AddReturn(ctx, saledb.AddReturnParams{Shop: who.Shop, Sale: bill, N: int64(len(b.returns) + 1), Event: id, ContentHash: hash[:], Reason: *reason, Amount: total, IsVoid: in.IsVoid})
+		added, err := q.AddReturn(ctx, saledb.AddReturnParams{Shop: who.Shop, Sale: bill, N: int64(len(b.returns) + 1), Event: id, ContentHash: hash[:], Reason: *reason, Amount: total, IsVoid: in.IsVoid, Series: in.Series, Seq: in.Seq})
 		if db.NoRow(err) { // of another bill, at the same moment
 			return errReused
 		} else if err != nil {
 			return err
+		}
+		if in.Seq != nil { // so this number is not missing, and nothing else has it unseen
+			if err := q.AddSent(ctx, saledb.AddSentParams{Shop: who.Shop, Device: who.Device, Series: in.Series, Seq: in.Seq, Event: id, Parties: []int64{}, HasAllParties: true}); err != nil {
+				return err
+			}
 		}
 		out = saleapi.BillReturned{ReturnId: added.ID, No: added.ReturnNo, AmountSatang: total, At: added.CreatedAt.Time}
 		for _, p := range payments {

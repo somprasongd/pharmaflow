@@ -281,8 +281,8 @@ select r.id, r.sale_id, r.return_no, r.content_hash, r.amount, r.created_at from
 
 -- name: AddReturn :one
 -- n: one more than BillReturns gave after LockReturns, before the lines were read. No row: this shop has a return of another bill with this event.
-insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void)
-select s.id, sqlc.arg(n)::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || sqlc.arg(n)::bigint, sqlc.arg(event), sqlc.arg(content_hash), sqlc.arg(reason), sqlc.arg(amount), sqlc.arg(is_void)
+insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void, series, device_seq)
+select s.id, sqlc.arg(n)::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || sqlc.arg(n)::bigint, sqlc.arg(event), sqlc.arg(content_hash), sqlc.arg(reason), sqlc.arg(amount), sqlc.arg(is_void), sqlc.narg(series), sqlc.narg(seq)::bigint
 from sale.sale s
 where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale)
 on conflict (shop_id, event_id) do nothing returning id, return_no, created_at;
@@ -430,3 +430,24 @@ from x join numbers n on n.at = x.at group by x.at, x.seq, x.until, x.is_open, x
 select count(*) as bills, count(*) filter (where o.satang is null) as unknown, coalesce(sum(o.satang), 0)::bigint as cash from (
   select sale.cash_of(v.shop_id, v.sale_id) as satang from sale.bill_in_shift v
   where v.shop_id = sqlc.arg(shop)::bigint and v.listed_at >= sqlc.arg(since)::timestamptz and v.listed_at < sqlc.arg(until)::timestamptz and (sqlc.narg(device)::bigint is null or v.device_id = sqlc.narg(device)::bigint) and v.opened is null) o;
+
+-- name: ReturnsOfShifts :many
+-- As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_before: that count came after it.
+with x as materialized (
+  select (sqlc.arg(places)::bigint[])[i] as place, o.id, o.device_id, o.series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at,
+    coalesce((select min(n.device_seq) from sale.shift_event n where n.shop_id = o.shop_id and n.device_id = o.device_id and n.series is not distinct from o.series and n.kind = 'open' and n.why is null and n.device_seq > o.device_seq), 9007199254740992) as next_seq
+  from generate_subscripts(sqlc.arg(openings)::bigint[], 1) i join sale.shift_event o on o.shop_id = sqlc.arg(shop)::bigint and o.id = (sqlc.arg(openings)::bigint[])[i]
+    left join sale.shift_event c on c.shop_id = o.shop_id and c.id = (sqlc.arg(counts)::bigint[])[i])
+select x.place::bigint as place, v.return_id, v.is_by_time::boolean as is_by_time, v.is_given::boolean as is_given, coalesce(case when v.is_by_time then v.created_at < x.count_at else v.device_seq < x.count_seq end, false)::boolean as is_before, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+from x cross join lateral (
+  select a.* from sale.return_in_shift a where a.shop_id = sqlc.arg(shop)::bigint and a.device_id = x.device_id and a.device_seq > x.seq and a.device_seq < x.next_seq and not a.is_by_time
+  union all select a.* from sale.return_in_shift a where a.shop_id = sqlc.arg(shop)::bigint and a.device_id = x.device_id and a.device_seq is not null and a.created_at >= x.at and a.is_by_time offset 0) v
+  left join sale.sale_return_payment p on p.shop_id = sqlc.arg(shop)::bigint and p.return_id = v.return_id
+where v.opened = x.id order by v.return_id, p.id;
+
+-- name: ReturnsOutside :many
+-- Returns of these days that are in no shift, in rows as of ReturnsOfShifts.
+select v.return_id, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+from sale.return_in_shift v left join sale.sale_return_payment p on p.shop_id = v.shop_id and p.return_id = v.return_id
+where v.shop_id = sqlc.arg(shop)::bigint and v.created_at >= sqlc.arg(since)::timestamptz and v.created_at < sqlc.arg(until)::timestamptz and (sqlc.narg(device)::bigint is null or v.device_id = sqlc.narg(device)::bigint) and v.opened is null
+order by v.return_id, p.id;
