@@ -17,7 +17,7 @@
 | รูปและไฟล์แนบ | โฟลเดอร์ในเครื่อง หรือที่เก็บแบบ S3 เช่น RustFS | เลือกตอนติดตั้ง (ข้อ 11) |
 | หน้าเว็บ | **React + TypeScript + Vite** + Tailwind + shadcn/ui + TanStack แบบ PWA ฝังในไฟล์เซิร์ฟเวอร์ | งานฟอร์มและตารางเยอะ หาคนดูแลต่อง่าย |
 | เก็บออฟไลน์ | IndexedDB ผ่าน Dexie + service worker | ตาม [06](06-offline-printing.md) |
-| โปรแกรมช่วยพิมพ์ (POS agent) | **Go** เป็นโครงการ open source แยก ใช้ [go-thai-smartcard](https://github.com/somprasongd/go-thai-smartcard) เป็น library | ขอเซ็นชื่อฟรีได้ และอ่านบัตร (CUS-08) ในตัวเดียวกัน ([ADR 0034](../adr/0034-separate-open-source-pos-agent.md)) |
+| โปรแกรมช่วยพิมพ์ (POS agent) | [RuamFlow Agent](https://github.com/ruamflow/agent) เขียนด้วย **Go** เป็นโครงการ open source แยก ใช้ [go-thai-smartcard](https://github.com/somprasongd/go-thai-smartcard) เป็น library | ขอเซ็นชื่อฟรีได้ และอ่านบัตร (CUS-08) ในตัวเดียวกัน ([ADR 0034](../adr/0034-separate-open-source-pos-agent.md)) |
 
 **รุ่น 19 อย่างเดียว (ตัดสินแล้ว):** พัฒนาและทดสอบกับ 19 รุ่นเดียว · แจกร้านจริงได้เมื่อใช้ 19.1 ขึ้นไป ([ADR 0002](../adr/0002-postgresql-only.md))
 - 19.0 ออก 19 พ.ย. 2569 ยังไม่มีรุ่นย่อย รอบถัดไป[ตามกำหนด](https://www.postgresql.org/developer/roadmap/)คือ 11 ก.พ. 2570 · [สนับสนุนถึง พ.ย. 2574](https://www.postgresql.org/support/versioning/) นานกว่า 18 หนึ่งปี ร้านจึงเปลี่ยนรุ่นใหญ่ช้าลง
