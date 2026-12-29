@@ -87,7 +87,7 @@ export function SettingsPage({ title, top }: { title: string; /** What this pers
         )}
         {rounding && <Card title="ช่องทางรับเงิน" isHidden={!shows('channels')} about="ปุ่มที่หน้ารับเงินของสาขานี้ นอกจากเงินสดซึ่งมีเสมอ · เลิกใช้ได้แต่ลบไม่ได้ เพราะบิลเก่าใช้ชื่อนั้น"><PayChannels isOpen={current === 'sale'} onNoRight={() => void onReload()} /></Card>}
         {pictures && (
-          <Card title="แสดงรูปบนหน้าขาย" isHidden={!shows('pictures')} about="ใช้กับทุกเครื่องในสาขานี้ ปิดได้ถ้าร้านไม่ใช้รูปสินค้า · รุ่นนี้ตั้งไว้ก่อนได้ หน้าขายยังไม่แสดงรูป">
+          <Card title="แสดงรูปบนหน้าขาย" isHidden={!shows('pictures')} about="ใช้กับทุกเครื่องในสาขานี้ รูปในผลค้นและตะกร้าช่วยเทียบกับกล่อง ปิดได้ถ้าร้านไม่ใช้รูปสินค้า">
             <SettingForm name="การแสดงรูปบนหน้าขาย" now={pictures} nameOf={(value) => textIn(pictureChoices, value)} later={tillsLater} save={(change) => changeSetting({ key: 'show_pictures', ...change }, inTime())} onReload={onReload} read={keyIn('show_pictures')}>
               {(value, onChange) => <RadioField label="รูปสินค้าบนหน้าขาย" options={pictureChoices} value={value} onChange={onChange} />}
             </SettingForm>

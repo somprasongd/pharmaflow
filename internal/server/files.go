@@ -81,5 +81,7 @@ func (f fileAPI) get(c fiber.Ctx) error {
 	// Opened as a page of its own, it runs no script, loads nothing and has no part in our address.
 	c.Set(fiber.HeaderContentSecurityPolicy, "default-src 'none'; sandbox; frame-ancestors 'none'")
 	c.Set("Cross-Origin-Resource-Policy", "same-origin")
+	// A till compares it with that of its sale set: after a restore the same number may be the picture of another product.
+	c.Set("PharmaFlow-Epoch", file.Epoch)
 	return c.SendStream(file, file.Len()) // closes it after the last byte, or when the browser is gone. notKept says no-store
 }
