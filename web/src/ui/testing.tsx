@@ -80,6 +80,8 @@ type Key = {
   ctrl?: boolean
   /** The key itself, whatever letter comes of it. */
   code?: string
+  /** Milliseconds until the key after it, for an Enter. The default is a person: a button has done its work by then. */
+  before?: number
 }
 
 function send(type: 'keydown' | 'keyup', key: string, time: number, { repeat = false, shift = false, alt = false, ctrl = false, code = '' }: Key) {
@@ -90,7 +92,7 @@ function send(type: 'keydown' | 'keyup', key: string, time: number, { repeat = f
 
 /** Presses a key and lets it go. */
 export async function press(key: string, options: Key = {}) {
-  const { after = 300, at, shift } = options
+  const { after = 300, at, shift, before = quickestPerson } = options
   // A made-up clock goes on with the keys, or nothing that waits for the next key would ever be too early.
   if (globalThis.setTimeout !== later) await pass(after)
   // The keys of a scanner are as far apart as they say, however long the page took for the one before.
@@ -100,10 +102,14 @@ export async function press(key: string, options: Key = {}) {
     const down = send('keydown', key, clock, options)
     // A letter goes to where the focus is after the page saw the key.
     if (down && !options.alt) whatTheBrowserDoes(key, key.length === 1 ? document.activeElement : target, shift)
+    // What the page put off until after the key comes before the finger is up.
+    await Promise.resolve()
     // A button acts when Space comes up again.
     const up = send('keyup', key, clock, options)
     if (down && up && key === ' ' && target instanceof HTMLButtonElement) target.click()
   })
+  // Also after a scan: whatever its Enter pressed would show only now.
+  if (key === 'Enter' && !options.repeat && before >= quickestPerson) await pass(before)
   // Base UI moves the focus on from the edge of a dialog a moment later.
   if (key === 'Tab') await pass(20)
 }
@@ -125,7 +131,12 @@ function whatTheBrowserDoes(key: string, target: Element | null, shift = false) 
     if (!choice) return
     target.value = choice.value
     target.dispatchEvent(new Event('change', { bubbles: true }))
-  } else if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && key === 'Enter') target.form?.requestSubmit()
+  } else if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && key === 'Enter') {
+    // A browser clicks the button that sends the form.
+    const button = target.form?.querySelector<HTMLButtonElement>('button[type=submit]')
+    if (button) button.click()
+    else target.form?.requestSubmit()
+  }
 }
 
 function nextStop(from: Element | null, back: boolean) {
@@ -135,8 +146,8 @@ function nextStop(from: Element | null, back: boolean) {
 }
 
 /** A barcode scanner that works as a keyboard: a code of digits at once, then Enter. The first key
- *  comes as long after the one before as a person's does. */
-export async function scan(code = '0000000') {
-  for (const [index, digit] of [...code].entries()) await press(digit, { after: index ? 5 : 300 })
+ *  comes as long after the one before as a person's does. start: what this one sends before the code. */
+export async function scan(code = '0000000', start: string[] = []) {
+  for (const [index, key] of [...start, ...code].entries()) await press(key, { after: index ? 5 : 300, before: 5 })
   await press('Enter', { after: 5 })
 }
