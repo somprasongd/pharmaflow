@@ -105,6 +105,22 @@ from stock.lot l cross join lateral (
 where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and b.sellable + b.quarantined + b.to_destroy > 0
 order by l.exp_date nulls last, l.id;
 
+-- name: ListBalances :many
+-- One row for each of these products, also for one that this shop never had. backordered: what bills took that no lot is
+-- known of yet.
+with lots as (
+  select l.product_id, coalesce(sum(b.qty) filter (where b.status = 'sellable' and not stock.is_expired(l.exp_date)), 0)::bigint as can_take,
+    coalesce(sum(b.qty) filter (where b.status = 'sellable' and stock.is_expired(l.exp_date)), 0)::bigint as expired,
+    coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::bigint as quarantined, coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::bigint as to_destroy
+  from stock.lot l left join stock.stock_balance b on b.shop_id = l.shop_id and b.lot_id = l.id
+  where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) group by l.product_id
+), lacked as (
+  select b.product_id, sum(b.qty + coalesce((select sum(m.qty_delta) from stock.stock_movement m where m.shop_id = b.shop_id and m.backorder_id = b.id), 0))::bigint as qty
+  from stock.backorder b where b.shop_id = sqlc.arg(shop)::bigint and b.product_id = any (sqlc.arg(products)::bigint[]) group by b.product_id)
+select o.id::bigint as product_id, (lots.product_id is not null)::boolean as was_received, coalesce(lots.can_take, 0)::bigint as can_take, coalesce(lots.expired, 0)::bigint as expired,
+  coalesce(lots.quarantined, 0)::bigint as quarantined, coalesce(lots.to_destroy, 0)::bigint as to_destroy, coalesce(lacked.qty, 0)::bigint as backordered
+from (select distinct unnest(sqlc.arg(products)::bigint[]) as id) o left join lots on lots.product_id = o.id left join lacked on lacked.product_id = o.id order by o.id;
+
 -- name: ListExpiring :many
 -- A page of the lots of this shop with something left, the first to expire first. in_group is a group of the API, and within
 -- how many days from today, the Thai day, it covers. after and after_day: the last lot of the page before, whatever happened to it since.

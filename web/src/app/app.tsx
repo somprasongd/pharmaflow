@@ -1,10 +1,11 @@
 import { Construction, Lock } from 'lucide-react'
-import { useEffect, type MouseEvent, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { BillQueue } from '@/features/bills/bill-queue'
 import { BillsPage } from '@/features/bills/bills-page'
 import { OwnerList } from '@/features/bills/owner-list'
 import { AddProducts } from '@/features/catalog/add-products'
-import { ProductsPage } from '@/features/catalog/products-page'
+import { ProductsPage, type ProductStock } from '@/features/catalog/products-page'
 import { SendPicture, UnsentPictures } from '@/features/catalog/send-picture'
 import { WaitingPictures } from '@/features/catalog/waiting-pictures'
 import { SystemStatus } from '@/features/ops/system-status'
@@ -22,12 +23,16 @@ import { ShiftsPage } from '@/features/shifts/shifts-page'
 import { CorrectLot } from '@/features/stock/correct-lot'
 import { HeldPage } from '@/features/stock/held-page'
 import { LotsPage, type ProductFinder } from '@/features/stock/lots-page'
+import { productIn } from '@/features/stock/lot-words'
+import { BalanceInDetails, BalanceInRow, BalancesProblem } from '@/features/stock/product-balance'
+import { nameKey } from '@/features/stock/product-lots'
 import type { LotEditor } from '@/features/purchase/receipt-view'
 import type { EditorProps } from '@/features/purchase/receipt-editor'
 import type { Adder } from '@/features/purchase/use-adding'
 import { Button } from '@/ui/button'
 import { Empty } from '@/ui/empty'
 import { Page } from '@/ui/page'
+import type { ProductToSell } from '@/api/api.gen.schemas'
 import type { Server } from './gate'
 import { follow, navigate, usePath, useSearch } from './location'
 import { mayOpen, menuFor, pageAt, type Right } from './menu'
@@ -61,7 +66,14 @@ export function App(props: AppProps) {
 }
 
 /** What the page that receives goods opens to add a product. */
-const adderFor = (rights: ReadonlySet<Right>): Adder => (asked) => <AddProducts {...asked} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} mayPrice={rights.has('edit-prices')} />
+const adderFor = (rights: ReadonlySet<Right>): Adder => (asked) => <AddProducts {...asked} stock={(product) => stockOf().inDetails(product, [product.id])} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} mayPrice={rights.has('edit-prices')} />
+
+/** How many there are, in the list of products and in the details. */
+const stockOf = (toLots?: (product: ProductToSell, typed: string) => void): ProductStock => ({
+  inRow: (product, among) => <BalanceInRow product={product} among={among} />,
+  inDetails: (product, among, typed) => <BalanceInDetails product={product} among={among} onLots={toLots && typed !== undefined ? () => toLots(product, typed) : undefined} />,
+  problem: (pages) => <BalancesProblem pages={pages} />,
+})
 
 /** What the page that receives goods shows at a product. */
 const photo: EditorProps['photo'] = ({ id, ...product }) => <SendPicture productId={id} {...product} isSmall />
@@ -91,6 +103,20 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
   }, [page])
   const note = isOwn && !server.isAway ? 'หน้าอื่นนอกจากขายเปิดได้เมื่อใส่ PIN กับเซิร์ฟเวอร์' : server?.isAway ? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตอนนี้ใช้ได้เฉพาะหน้าขาย' : undefined
   const toBill = mayOpen(rights, pageAt('/sale/bills')!) ? (id: number) => navigate(`/sale/bills?bill=${id}`) : undefined
+  const client = useQueryClient()
+  /** From which product somebody went to its lots. What they searched is kept only here, and goes with the lock: it may be a name. */
+  const [left, setLeft] = useState<{ product: ProductToSell; typed: string; address: string }>()
+  const back = left && productIn(search) === left.product.id ? left : undefined
+  const mayLots = mayOpen(rights, pageAt('/stock/lots')!)
+  const toLots = (product: ProductToSell, searched: string) => {
+    const at = new URLSearchParams(search)
+    at.set('product', `${product.id}`)
+    const address = `${path}?${at}`
+    setLeft({ product, typed: searched, address })
+    client.setQueryData(nameKey(product.id), product)
+    navigate(address, true) // so going back finds the product open
+    navigate(`/stock/lots?product=${product.id}`)
+  }
   return <Shell note={note} groups={groups} path={path} person={person} tasks={isUnknown ? null : pending.data?.length}>{maySend && <UnsentPictures isHidden={path === '/sale'} />}{content()}</Shell>
 
   function content() {
@@ -105,13 +131,13 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (page?.path === '/sale/shifts') return <ShiftsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesExpected={rights.has('view-expected-cash')} mayManage={rights.has('manage-shop')} mayAcknowledge={rights.has('manage-cash')} />
     if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
-    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
+    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} stock={stockOf(mayLots ? toLots : undefined)} back={back} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/catalog/waiting-pictures') return <WaitingPictures title={page.title} />
     if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} shopId={shopId} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} maySetPrices={rights.has('price-on-receipt')} adder={adderFor(rights)} photo={rights.has('edit-products') ? undefined : photo} />
     if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} mayVoid={rights.has('adjust-stock')} seesCosts={rights.has('view-cost')} onDraft={(id) => navigate(`/stock/receive?draft=${id}`)} lotEditor={lotEditor} onDecide={rights.has('price-on-receipt') ? () => navigate('/stock/price-proposals') : undefined} />
     if (page?.path === '/stock/price-proposals') return <ProposalsPage title={page.title} onReceipt={rights.has('receive-goods') ? (id) => navigate(`/stock/receipts?receipt=${id}`) : undefined} />
     if (page?.path === '/stock/suppliers') return <SuppliersPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayEdit={rights.has('receive-goods')} mayPay={rights.has('pay-suppliers')} />
-    if (page?.path === '/stock/lots') return <LotsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} finder={lotFinder} onBill={toBill} mayCorrect={rights.has('receive-goods')} holder={rights.has('adjust-stock') ? selling?.me.id : undefined} onVoided={() => navigate('/stock/receipts?status=voided')} />
+    if (page?.path === '/stock/lots') return <LotsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} finder={lotFinder} onProduct={back && (() => navigate(back.address))} onBill={toBill} mayCorrect={rights.has('receive-goods')} holder={rights.has('adjust-stock') ? selling?.me.id : undefined} onVoided={() => navigate('/stock/receipts?status=voided')} />
     if (page?.path === '/stock/held' && selling) return <HeldPage title={page.title} staffId={selling.me.id} mayRelease={selling.me.rights.includes('dispense-controlled')} onBill={toBill} />
     if (page?.path === '/settings/shop') return <SettingsPage title={page.title} top={rights.has('record-duty-pharmacists') && <DutyToday onRecord={() => navigate('/settings/duty-pharmacists')} onStaff={() => navigate('/settings/staff')} />} />
     if (page?.path === '/settings/duty-pharmacists') return <DutyPage title={page.title} {...(rights.has('manage-shop') && { onStaff: () => navigate('/settings/staff') })} />

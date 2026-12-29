@@ -61,6 +61,29 @@ func TestLotsThroughHTTP(t *testing.T) {
 	}
 }
 
+func TestBalancesThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	if _, err := owner.Exec(t.Context(), madeUpLots+"; insert into stock.lot (shop_id, product_id, lot_no, unit_cost) values (1, 2, 'MADE-UP-6', 7654321); insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) values (1, 6, 'sellable', 8, 'receive', 'purchase.made_up:6')"); err != nil {
+		t.Fatal(err)
+	}
+	// The whole answer, so nothing comes in unseen, such as a cost or the number of a lot. 99 is not there.
+	const want = `{"balances":[{"backordered":0,"canTake":21,"expired":300,"productId":1,"quarantined":5,"toDestroy":2,"wasReceived":true},` +
+		`{"backordered":0,"canTake":8,"expired":0,"productId":2,"quarantined":0,"toDestroy":0,"wasReceived":true},` +
+		`{"backordered":0,"canTake":0,"expired":0,"productId":99,"quarantined":0,"toDestroy":0,"wasReceived":false}]}`
+	for name, who := range map[string]*client{"the owner": c.as(boss), "the assistant": c.as(helper)} {
+		status, body := c.send(t, who, "GET", "/api/product-balances?ids=1,2,99", "")
+		if status != http.StatusOK || strings.TrimSpace(body) != want || strings.Contains(body, "7654321") {
+			t.Errorf("STK-05/S42 %s: %d %s", name, status, body)
+		}
+	}
+	if status, _ := c.send(t, c.as(0), "GET", "/api/product-balances?ids=1", ""); status != http.StatusUnauthorized {
+		t.Errorf("STK-05/S42 a locked device: %d", status)
+	}
+	if status, body := c.send(t, c.as(helper), "GET", "/api/product-balances?ids=1"+strings.Repeat(",1", 50), ""); status != http.StatusUnprocessableEntity || !strings.Contains(body, `"field":"ids"`) {
+		t.Errorf("STK-05/S42 more than a page: %d %s", status, body)
+	}
+}
+
 func TestExpiringLotsThroughHTTP(t *testing.T) {
 	c, owner := start(t, api.Spec)
 	if _, err := owner.Exec(t.Context(), madeUpLots+"; insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 1, 'เม็ดสมมติ', 1, true); insert into org.staff (organization_id, name) values (1, 'สมมติ บัญชี'), (1, 'สมมติ ปรับสต็อกอย่างเดียว'); insert into org.staff_shop (shop_id, staff_id, role) values (1, 5, 'accountant'), (1, 6, 'assistant'); insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 6, 'receive-goods', false), (1, 6, 'adjust-stock', true)"); err != nil {

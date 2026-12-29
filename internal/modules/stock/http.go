@@ -45,6 +45,11 @@ func (h handlers) ListLots(ctx context.Context, r stockapi.ListLotsRequestObject
 	return stockapi.ListLots200JSONResponse(out), nil
 }
 
+func (h handlers) ListProductBalances(ctx context.Context, r stockapi.ListProductBalancesRequestObject) (stockapi.ListProductBalancesResponseObject, error) {
+	out, err := h.s.balances(ctx, org.CallerOf(ctx).Actor, r.Params.Ids)
+	return stockapi.ListProductBalances200JSONResponse(out), err
+}
+
 func (h handlers) ListExpiringLots(ctx context.Context, r stockapi.ListExpiringLotsRequestObject) (stockapi.ListExpiringLotsResponseObject, error) {
 	who := org.CallerOf(ctx)
 	if !who.May(org.ReceiveGoods) && !who.May(org.AdjustStock) { // the contract names one right for a request, so this asks here

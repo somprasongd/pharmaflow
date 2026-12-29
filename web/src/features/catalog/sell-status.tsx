@@ -1,12 +1,13 @@
 import { Ban } from 'lucide-react'
 import type { ProductToSell } from '@/api/api.gen.schemas'
+import { formatDateTime } from '@/ui/dates'
 import type { PriceKnown } from './price-words'
 import { whyNot, type Reason } from './words'
 
-type SellStatusProps = { product: Pick<ProductToSell, 'canSell' | 'cannotSellBecause'>; /** A pharmacist confirmed it as it is now. */ isChecked: boolean; /** Not there: this place does not ask, and says nothing of it. */ price?: PriceKnown; className?: string }
+type SellStatusProps = { product: Pick<ProductToSell, 'canSell' | 'cannotSellBecause'>; /** A pharmacist confirmed it as it is now. */ isChecked: boolean; price: PriceKnown; /** When there is none: when the first begins that was set for later. */ priceFrom?: string | null; className?: string }
 
 /** Whether this shop can sell it now, and every reason why not. Apart from that: whether a pharmacist checked it, which alone stops nothing. A broken line is for what nobody knows. */
-export function SellStatus({ product, isChecked, price, className = '' }: SellStatusProps) {
+export function SellStatus({ product, isChecked, price, priceFrom, className = '' }: SellStatusProps) {
   const why: Reason[] = [...whyNot(product), ...(price === 'none' ? [{ text: 'ยังไม่มีราคา' }] : [])]
   return (
     <span className="flex flex-col gap-1.5">
@@ -16,6 +17,7 @@ export function SellStatus({ product, isChecked, price, className = '' }: SellSt
           {why.map(({ text, isUnknown }) => <Tag key={text} isUnknown={isUnknown}>{text}</Tag>)}
         </span>
       )}
+      {price === 'none' && priceFrom && <span className="text-sm">ราคาที่ตั้งไว้เริ่ม {formatDateTime(priceFrom)}</span>}
       {!isChecked && <span className={`inline-flex ${className}`}><Tag isUnknown>ยังไม่ตรวจ</Tag></span>}
     </span>
   )

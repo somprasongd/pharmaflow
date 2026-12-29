@@ -97,7 +97,7 @@ func TestProductsOfAShopThroughHTTP(t *testing.T) {
 		}
 	}
 	// The whole answer: a field that is added here is for everybody.
-	const all = `{"products":[{"baseUnit":"เม็ด","canSell":false,"cannotSellBecause":["not_confirmed","suspended"],"genericName":null,"id":1,"isChecked":false,"kind":"drug","legalClass":"general","nameTh":null,"pictureId":null,"pictureToCheck":false,"storagePlace":"A-2","strengthText":null,"tradeName":"Made-up Tab","version":1}]}`
+	const all = `{"products":[{"baseUnit":"เม็ด","canSell":false,"cannotSellBecause":["not_confirmed","suspended"],"genericName":null,"id":1,"isChecked":false,"kind":"drug","legalClass":"general","nameTh":null,"pictureId":null,"pictureToCheck":false,"price":{"hasPrice":false,"startsAt":null},"storagePlace":"A-2","strengthText":null,"tradeName":"Made-up Tab","version":1}]}`
 	if status, body := c.send(t, c.as(helper), "GET", "/api/products?q=made", ""); status != http.StatusOK || strings.TrimSpace(body) != all {
 		t.Errorf("PRD-01/S7 %d %s", status, body)
 	}
@@ -142,6 +142,42 @@ func TestUnitsAndBarcodesThroughHTTP(t *testing.T) {
 			t.Errorf("%s %d %s %s: %d %s", one.scenario, one.staff, one.method, one.path, status, body)
 		}
 	}
+}
+
+func TestWhatEverybodyReadsOfAPrice(t *testing.T) {
+	c, _ := start(t, api.Spec)
+	const units = "/api/products/1/units/1"
+	later := time.Now().Add(24 * time.Hour).Format(time.RFC3339) // in the time zone of this machine, as the server answers
+	set := func(version int, rest string) string {
+		return fmt.Sprintf(`{"version": %d, "readAt": %q, "unit": "เม็ด", "baseUnit": "เม็ด", "priceType": "retail", "minQty": 1, "isTotal": false, %s}`, version, time.Now().Add(time.Minute).UTC().Format(time.RFC3339), rest)
+	}
+	send := func(path, body string) {
+		t.Helper()
+		if status, answer := c.send(t, c.as(boss), "POST", path, body); status >= http.StatusBadRequest {
+			t.Fatal(path, status, answer)
+		}
+	}
+	send("/api/products", madeUpDrug)
+	send("/api/products/1/shop", `{"version": 0, "baseUnit": "เม็ด", "storagePlace": "A-2", "reorderPoint": 5}`)
+	send(units+"/barcodes", `{"version": 1, "barcode": "2000000000039"}`)
+	// The whole answer, of a product that has a price and of one that only gets one later: nothing comes in unseen.
+	check := func(price, satang string) {
+		t.Helper()
+		product := `{"baseUnit":"เม็ด","canSell":false,"cannotSellBecause":["not_confirmed"],"genericName":null,"id":1,"isChecked":false,"kind":"drug","legalClass":"general","nameTh":null,"pictureId":null,"pictureToCheck":false,"price":` + price + `,"storagePlace":"A-2","strengthText":null,"tradeName":"Made-up Tab","version":2}`
+		for path, want := range map[string]string{
+			"/api/products":                   `{"products":[` + product + `]}`,
+			"/api/barcode?code=2000000000039": `{"canSell":false,"factor":1,"isConfirmed":true,"priceSatang":` + satang + `,"product":` + product + `,"unit":"เม็ด","unitId":1}`,
+		} {
+			if status, body := c.send(t, c.as(helper), "GET", path, ""); status != http.StatusOK || strings.TrimSpace(body) != want {
+				t.Errorf("PRD-01/S131 PRD-01/S135 %s: %d %s, want %s", path, status, body, want)
+			}
+		}
+	}
+	send(units+"/prices", set(0, `"priceSatang": 7654321`))
+	check(`{"hasPrice":true,"startsAt":null}`, "7654321") // a scan always told the price of its unit to who sells
+	send(units+"/prices", set(1, `"priceSatang": null`))
+	send(units+"/prices", set(2, `"priceSatang": 8765432, "startsAt": "`+later+`"`))
+	check(`{"hasPrice":false,"startsAt":"`+later+`"}`, "null")
 }
 
 func TestPricesThroughHTTP(t *testing.T) {

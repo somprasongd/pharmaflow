@@ -359,3 +359,10 @@ test('PRD-05/S21 with a Thai keyboard the code is bound as the scanner read it, 
   await settle()
   expect([top().includes('ยังไม่ได้ผูก 2000000000039'), sent.map(({ body }) => body.barcode)]).toEqual([true, ['2000000000022', 'PFA-000123', '2000000000039']])
 })
+
+test.each([true, false])('PRD-01/S131 the box of a scanned number that the list does not show says when there is no price: %s', async (hasPrice) => {
+  await page()
+  found = { status: 200, body: { product: { ...rowOf(2, 'Other made up'), price: { hasPrice, startsAt: null } }, unitId: 20, unit: 'ขวด', factor: 1, isConfirmed: true, canSell: true } }
+  await look(second)
+  expect([document.body.textContent.includes('Other made up หน่วย ขวด'), document.body.textContent.includes('ขวดยังไม่มีราคา')]).toEqual([true, !hasPrice])
+})
