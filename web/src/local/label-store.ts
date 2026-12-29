@@ -32,8 +32,8 @@ export const spacing = 2 * 3_600_000
 export interface AskedLabels extends Pick<HeadRow, 'epoch' | 'central' | 'from'> { mark: number | null | 'unread'; haveTexts?: string; haveProducts?: string }
 /** As SavedDrugs (drug-store.ts). */
 export type SavedLabels = { is: 'saved' } | { is: 'refused'; because: 'unclear' | 'other_till' } | { is: 'refused'; because: 'wrong'; where: string } | Failed
-/** noneBecause: why labels is empty. asOf: when the server last said that these are the labels, by its clock. unknown is not that there is none. not_kept: they never came. unread: they are here and cannot be read. other_product: they are not for what this product is in the set to sell with, as one of the two is older. When only what was chosen is another one there, they are known, and chosen is not there. */
-export type LabelsHere = { is: 'known'; labels: DrugLabel[]; toChoose: DrugLabel[]; noneBecause: NoLabel | null; asOf: number; /** What a pharmacist chose, each in labels or toChoose too. Not there: nothing, or it was kept before the server told it. */ chosen?: ChosenLabel[] } | { is: 'unknown'; because: 'not_kept' | 'unread' | 'other_product' }
+/** noneBecause: why labels is empty. asOf: when the server last said that these are the labels, by its clock. unknown is not that there is none. not_kept: they never came. unread: they are here and cannot be read. other_product: they are not for what this product is in the set to sell with, as one of the two is older. */
+export type LabelsHere = { is: 'known'; labels: DrugLabel[]; toChoose: DrugLabel[]; noneBecause: NoLabel | null; asOf: number; /** What a pharmacist chose, each in labels or toChoose too. Not there: nothing. Null: this device does not know it yet, so nothing may come up by itself. */ chosen?: ChosenLabel[] | null } | { is: 'unknown'; because: 'not_kept' | 'unread' | 'other_product' }
 
 const refused = <Why extends string>(because: Why) => ({ is: 'refused' as const, because })
 const wrong = (where: string) => ({ ...refused('wrong'), where })
@@ -41,6 +41,9 @@ const unknown = (because: Extract<LabelsHere, { is: 'unknown' }>['because']): La
 
 /** What the labels are looked for with. After the dot is what was chosen, if anything was. */
 const drugIn = (key: string | null | undefined) => key?.split('.')[0]
+
+/** A page from before anybody could choose kept it, and left out what was chosen. */
+const isCut = (its: Partial<LabelsOfProduct>) => !its.chosen && !!its.labelKey?.includes('.')
 
 /** Whether the labels are for what each product that is sold is now. */
 function isOf(products: readonly LabelsOfProduct[], set: SaleSet) {
@@ -69,7 +72,7 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
       const asked = await inOne('r', [labels], async (): Promise<AskedLabels | null> => {
         const [kept, count] = [await head(), await labels.count()]
         if (!kept) return { ...now, mark: null }
-        const isAll = count === kept.texts + 1
+        const isAll = count === kept.texts + 1 && !kept.products.some(isCut)
         if (isAll && isSame(kept, set) && kept.epoch === now.epoch && (central ?? kept.central) === kept.central && now.from >= kept.from && now.from < kept.until && isOf(kept.products, set)) return null
         return { ...now, mark: kept.mark, ...(isAll && { haveTexts: kept.textsVersion, haveProducts: kept.productsVersion }) }
       })
@@ -111,7 +114,7 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
         const texts = (await labels.bulkGet([...its.labels, ...its.toChoose].map(keyOf))) as (TextRow | undefined)[]
         if (texts.includes(undefined)) return unknown('unread')
         const [exact, toChoose] = [texts.slice(0, its.labels.length), texts.slice(its.labels.length)].map((some) => some.map((row) => row!.label)) as [DrugLabel[], DrugLabel[]]
-        return { is: 'known', labels: exact, toChoose, noneBecause: its.noneBecause, asOf: kept.from, ...(its.labelKey === key && (its as Partial<LabelsOfProduct>).chosen?.length && { chosen: its.chosen }) }
+        return { is: 'known', labels: exact, toChoose, noneBecause: its.noneBecause, asOf: kept.from, ...(its.labelKey !== key || isCut(its) ? { chosen: null } : (its as Partial<LabelsOfProduct>).chosen?.length && { chosen: its.chosen }) }
       })
       return found.is === 'failed' ? unknown('unread') : found
     },

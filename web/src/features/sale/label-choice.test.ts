@@ -74,6 +74,15 @@ test('LBL-01/S42 OFF-01/S382 what the pharmacist chose comes first and is used, 
   expect(pick(of(30), [all, plain], [], ['PLAIN', 'any', 'อาการสมมติ'], ['SECOND', 'any'])).toEqual(['SECOND PLAIN', 'SECOND'])
 })
 
+test('OFF-01/S388 while this device does not know what the shop chose nothing comes up by itself, also of one label, and all that fit the age may be chosen', () => {
+  for (const [labels, unsure, forChild] of [[[plain], [], 'PLAIN'], [[plain, all], [], 'PLAIN SECOND'], [[], [plain], 'PLAIN'], [[plain, adult], [], 'PLAIN']] as const) {
+    for (const age of [of(5), of(30), null]) {
+      const { exact, unsure: others, auto } = choicesOf({ ...here([...labels], [...unsure]), chosen: null } as LabelsHere, age)
+      expect([[...exact, ...others].map(({ code }) => code).join(' '), auto]).toEqual([age?.years === 5 ? forChild : [...labels, ...unsure].map(({ code }) => code).join(' '), undefined])
+    }
+  }
+})
+
 test('LBL-01/S1 LBL-01/S9 a drug is whatever is not surely none, and nothing is said of one that has another name now', () => {
   const herb = thing(20, 'Demo Herb (สมมติ)', { product: { ...drug.product, legalClass: 'general' } })
   const set = setOf([...goods, drug, herb])
