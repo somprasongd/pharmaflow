@@ -23,7 +23,7 @@ func linesOf(t *testing.T, all string) (goods []Receipt, before, held []Kept) {
 		if m == nil {
 			t.Fatal(one)
 		}
-		count := func(s string) int32 { n, _ := strconv.Atoi(s); return int32(n) } //nolint:gosec // small numbers of this file
+		count := func(s string) int32 { n, _ := strconv.ParseInt("0"+s, 10, 32); return int32(n) }
 		k := Kept{Lot: int64(i), Product: int64(1 + len(m[1])), LotNo: known(strings.Trim(m[2], "-")), Expires: new("2099-12-3" + strconv.Itoa(len(m[3]))), Qty: count(m[4])}
 		goods, before = append(goods, Receipt{Product: k.Product, LotNo: k.LotNo, Expires: k.Expires, Qty: k.Qty}), append(before, k)
 		for status, qty := range map[Status]int32{ToDestroy: count(m[5]), Quarantined: count(m[6])} {
