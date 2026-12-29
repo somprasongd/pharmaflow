@@ -183,6 +183,57 @@ test.each([[true, ['view-sales-report', 'view-cost']], [false, ['view-sales-repo
   expect([main().includes('ไม่มีรายการในช่วงวันที่ที่กำลังดู'), main().includes('ของที่ไม่ทราบทุนแม้บางส่วนไม่ได้ตรวจ'), main().includes('ทุน')]).toEqual([true, isTold, isTold])
 })
 
+test('BIL-01/S241 who said that goods had not expired is told of which line, with no amount, and is nobody who gave a discount', async () => {
+  const said = { topic: 'in_date' as const, staffId: 1, staffName: 'สมมติ หนึ่ง', amountSatang: null }
+  list = () => ({ items: [item(2, { ...said, sellerId: 1, sellerName: 'สมมติ หนึ่ง', line: 3 }), item(1, { ...said, isUnproven: true, line: 1 }), item(1)], people: [person(2), person(1, { ...said, billCount: 4 }), person(1, { ...said, isUnproven: true })], ...days })
+  await open()
+  expect(rows()).toEqual([
+    [`${no(2)}ยืนยันว่าของยังไม่หมดอายุ รายการที่ 3`, '28 ธ.ค. 2569 10:00', 'สมมติ หนึ่ง', 'สมมติ หนึ่ง', '–'], [`${no(1)}ยืนยันว่าของยังไม่หมดอายุ รายการที่ 1`, '28 ธ.ค. 2569 10:00', `สมมติ หนึ่ง${claim}`, 'สมมติ สอง', '–'],
+    [`${no(1)}ส่วนลดท้ายบิล`, '28 ธ.ค. 2569 10:00', 'สมมติ สอง', 'สมมติ สอง', '15.00'],
+  ])
+  expect([rowsOf('ยอดรวมต่อคน'), rowsOf('ยืนยันว่าของยังไม่หมดอายุต่อคน')]).toEqual([[['สมมติ สอง', '1', '15.00']], [['สมมติ หนึ่ง', '4'], [`สมมติ หนึ่ง${claim}`, '1']]])
+  expect([[...control('คนลดหรือแก้ราคา').querySelectorAll('option')].map((each) => each.textContent), main().includes('โปรแกรมไม่รู้วันบนกล่องจริง'), main().includes('ปลอดภัย')]).toEqual([['ทุกคน', 'สมมติ สอง'], true, false])
+  list = () => ({ items: [item(1)], people: [person(2)], ...days })
+  await pick('คนขาย', '2')
+  expect(document.querySelector('[aria-label="ยืนยันว่าของยังไม่หมดอายุต่อคน"]')).toBeNull()
+})
+
+const options = (label: string) => [...control(label).querySelectorAll('option')].map((each) => each.textContent)
+test('BIL-01/S243 one topic is shown, and who can be chosen is of that topic', async () => {
+  const people = [person(2), person(1, { topic: 'in_date', billCount: 4, amountSatang: null }), person(2, { topic: 'below_cost' })]
+  list = (params) => ({ items: [item(1)], people, ...(!params.has('page') && { next: '9.2' }), ...days })
+  rights = ['view-sales-report', 'view-cost']
+  await open()
+  expect([options('เรื่อง'), main().includes('ไม่เปลี่ยนตามคนที่กรองหรือเรื่องที่เลือก')]).toEqual([['ทุกเรื่อง', 'ลดหรือแก้ราคา', 'ยืนยันว่ายังไม่หมดอายุ', 'ขายต่ำกว่าทุน'], true])
+  await pick('เรื่อง', 'in_date')
+  expect([asked.at(-1), location.search, options('คนยืนยันของ'), rowsOf('ยอดรวมต่อคน').length]).toEqual([`${week}&topic=in_date`, '?topic=in_date', ['ทุกคน', 'สมมติ หนึ่ง'], 1])
+  await pick('คนยืนยันของ', '1')
+  await push('ดูเพิ่ม')
+  expect(asked.at(-1)).toBe(`${week}&staffId=1&topic=in_date&page=9.2&to=${days.to}`)
+  await pick('เรื่อง', 'below_cost')
+  expect([asked.at(-1), main().includes('คนยืนยันของ'), [...document.querySelectorAll('label')].map((each) => each.textContent).includes('คนลดหรือแก้ราคา')]).toEqual([`${week}&topic=below_cost`, false, false])
+})
+
+test('BIL-01/S244 nothing found of a giver is only of the discounts, when the sums have something else of the same person', async () => {
+  list = () => ({ items: [], people: [person(2), person(1, { topic: 'in_date', billCount: 4, amountSatang: null })], ...days })
+  await open('/sale/owner-list?staffId=1')
+  expect([control('เรื่อง').value, main().includes('ไม่มีรายการเรื่องลดหรือแก้ราคาของคนที่เลือกในช่วงวันที่ที่กำลังดู'), main().includes('ดูเรื่องอื่นได้'), rowsOf('ยืนยันว่าของยังไม่หมดอายุต่อคน')]).toEqual(['discount', true, true, [['สมมติ หนึ่ง', '4']]])
+})
+
+test('BIL-01/S243 who may not see costs finds no word of them, also with an address that asks for them', async () => {
+  await open('/sale/owner-list?topic=below_cost')
+  expect([asked, control('เรื่อง').value, control('เรื่อง').querySelectorAll('option').length, main().includes('ทุน')]).toEqual([[week], '', 3, false])
+})
+
+test('BIL-01/S242 a topic that this page does not know leaves the sums of the others right, and its bill opens', async () => {
+  const other = { topic: 'made_up' as 'discount', amountSatang: null }
+  list = () => ({ items: [item(3, { ...other, line: 1 }), item(1)], people: [person(2), person(1, other)], ...days })
+  await open()
+  expect([rows().map(([name]) => name), rowsOf('ยอดรวมต่อคน')]).toEqual([[`${no(3)}เรื่องที่หน้านี้ยังไม่มีคำอธิบาย`, `${no(1)}ส่วนลดท้ายบิล`], [['สมมติ สอง', '1', '15.00']]])
+  await push(`${no(3)}เรื่องที่หน้านี้ยังไม่มีคำอธิบาย`)
+  expect(find('[role=dialog]').textContent).toContain('ยอดบิล120.50')
+})
+
 test('BIL-01/S228 once the right is gone neither the list nor the sums stay', async () => {
   list = (params) => (params.has('page') ? 403 : { items: [item(1)], people: [person(2)], ...days, next: '9.2' })
   await open()

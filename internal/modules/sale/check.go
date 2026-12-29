@@ -2,6 +2,7 @@ package sale
 
 import (
 	"context"
+	"encoding/json"
 	"math/big"
 	"reflect"
 	"slices"
@@ -27,6 +28,7 @@ func said(b Bill) (all []ask) {
 	add(b.RulesVersion != rulesVersion, 0, RulesOther)
 	add(slices.ContainsFunc(b.Approvals, func(a Approval) bool { _, isRight := a.read(); return !isRight }), 0, ApprovalUnreadable)
 	add(b.Checked != nil && (b.Checked.Asked == "" || b.RulesVersion == rulesVersion && !b.isBelieved()), 0, GatesUnreadable)
+	add(b.InDate != nil && !b.InDate.isRight(len(b.Lines)), 0, InDateUnreadable)
 	all = append(all, ofPayments(b)...)
 	for i, l := range b.Lines {
 		add(l.From == catalog.FromMember, i+1, MemberPrice)
@@ -136,6 +138,35 @@ func ofSetPrices(b Bill) (all []given) {
 		if l.Override != nil {
 			all = append(all, given{i + 1, l.OverrideBy, nil})
 		}
+	}
+	return all
+}
+
+// readInDate reads what a bill of so many lines says of goods that had not expired, each time that it says it. Of what is not all right nothing is left, as in readChecked.
+func readInDate(said []json.RawMessage, lines int) (d InDate) {
+	if len(said) != 1 || !says(said[0], &d) || !d.isRight(min(lines, mostParts)) {
+		return InDate{}
+	}
+	return d
+}
+
+// isRight: it says who, and each line once, of a bill with so many lines.
+func (d InDate) isRight(lines int) bool {
+	for i, line := range d.Lines {
+		if line < 1 || line > lines || slices.Contains(d.Lines[:i], line) { // so there are never more than lines
+			return false
+		}
+	}
+	return amount(d.By) > 0 && len(d.Lines) > 0
+}
+
+// ofInDate are the lines of which somebody said that. No amount goes with it.
+func ofInDate(b Bill) (all []given) {
+	if b.InDate == nil || !b.InDate.isRight(len(b.Lines)) { // InDateUnreadable
+		return nil
+	}
+	for _, line := range b.InDate.Lines {
+		all = append(all, given{line, b.InDate.By, nil})
 	}
 	return all
 }
