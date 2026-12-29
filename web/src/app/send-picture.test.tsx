@@ -37,7 +37,7 @@ function answer(url: URL, body: string): Reply {
   const { pathname: path, searchParams } = url
   if (path === '/api/pending') return ok([])
   if (path === '/api/products') return ok({ products: [1, 2, 3].map((id) => ({ ...one(id), kind: 'household', legalClass: null, baseUnit: 'กล่อง', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: true, pictureId: pictures[id] ?? null, pictureToCheck: false })) })
-  if (path === '/api/products-to-receive') return ok({ products: [1, 2, 3].map((id) => ({ ...one(id), units: [] })) })
+  if (path === '/api/products-to-receive') return ok({ products: [1, 2, 3].map((id) => ({ ...one(id), pictureId: pictures[id] ?? null, units: [] })) })
   if (path.startsWith('/api/goods-receipts/1')) {
     if (body) details = (JSON.parse(body) as { details: GoodsReceiptDetails }).details
     const none = { seen: '', unusual: [], unchecked: [], atConfirm: [] }
@@ -167,6 +167,17 @@ test('PRD-01/S102 from the lines of a receipt, once for each product: the draft 
   await shows(() => expect([1, 2, 3].map((id) => place(id)!.textContent.includes('รอคนกดรับ'))).toEqual([true, false, true]))
   expect([qty().value, location.search, sent.map(({ product }) => product), document.querySelector('[role=dialog]')]).toEqual(['78', '?draft=1', [1, 3], null])
   await until(async () => { await pass(50); expect(details.lines[0]?.qty).toBe(78) })
+})
+
+test('PRD-01/S142 a receipt says at the button which product has no picture yet, until one was sent', async () => {
+  const says = () => [1, 2, 3].map((id) => place(id)!.textContent.includes('ยังไม่มีรูป'))
+  await openDraft()
+  await shows(() => expect(says()).toEqual([false, true, true]))
+  await pick(2)
+  expect(says()).toEqual([false, false, true])
+  await push('ส่งรูปนี้', at(2))
+  await shows(() => expect(place(2)!.textContent).toContain('รอคนกดรับ'))
+  expect(says()).toEqual([false, false, true])
 })
 
 test('PRD-01/S102 who may change products has no such button in a receipt', async () => {

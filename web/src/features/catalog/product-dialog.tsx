@@ -360,6 +360,7 @@ function Facts({ price, priceFrom, onPrice, stock, row, isCurrent, isOld, loadin
           <List rows={[
             ['ที่เก็บ', (product ? shop?.storagePlace : row.storagePlace) || UNKNOWN],
             ['จุดสั่งซื้อ', only(shop?.reorderPoint == null ? null : `${shop.reorderPoint} ${now.baseUnit}`)],
+            ['ปุ่มขายบ่อย', only(shop && (shop.isQuick ? 'ใช่' : 'ไม่ใช่'))],
             ...(shop?.suspendedBecause ? [['ระงับขายเพราะ', shop.suspendedBecause] as [string, string]] : []),
           ]} />
         ) : <p>สาขานี้ยังไม่ได้เปิดขาย</p>}

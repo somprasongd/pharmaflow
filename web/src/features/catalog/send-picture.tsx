@@ -50,7 +50,7 @@ type SendPictureProps = {
   /** Of the product as the page shows it now. */
   version: number
   /** The picture that everybody sees, 0 for none. Undefined: not known here. */
-  pictureId?: number
+  pictureId?: number | undefined
   /** Between other things, such as the lines of a receipt. */
   isSmall?: boolean
 }
@@ -95,6 +95,7 @@ export function SendPicture({ productId, name, version, pictureId, isSmall }: Se
       {one ? <Picture key={one.event} blob={one.picture} words={picked} className={look} /> : last?.outcome === 'waiting' && !error && <Waiting key={last.pictureId} id={last.pictureId} className={look} />}
       {unusable ? <Notice kind="warn" title={unusable.title}>{unusable.next}</Notice> : one?.wrong && <Notice kind={kindOf(one.wrong)} title={one.wrong.title}>{one.wrong.next}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
+        {isSmall && pictureId === 0 && !one && !isSent && last?.outcome !== 'waiting' && <span className="text-sm">ยังไม่มีรูป</span>}
         {one && one.wrong?.again !== false && <Button size={size} busy={isSending || isOpening} onClick={() => { keepFocus(); setUnusable(undefined); void sends.send(productId) }}>{one.wrong ? 'ส่งอีกครั้ง' : 'ส่งรูปนี้'}</Button>}
         {!one?.wrong?.noRight && <FileButton {...files} isCamera className="pointer-fine:hidden">{one ? 'ถ่ายใหม่' : 'ถ่ายรูปสินค้า'}</FileButton>}
         {!one?.wrong?.noRight && <FileButton {...files}>{one ? 'เลือกรูปอื่น' : 'เลือกรูปสินค้า'}</FileButton>}

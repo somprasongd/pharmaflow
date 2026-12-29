@@ -24,7 +24,7 @@ const details: ProductDetails = {
 }
 const waiting = (some: Partial<ProductDetails> = {}, ...why: CannotSell[]): Product => ({
   id: 1, version: 3, details: { ...details, ...some }, canSell: why.length === 0, cannotSellBecause: why, needsPharmacist: true, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false,
-  shop: { version: 1, storagePlace: null, reorderPoint: null, suspendedBecause: null },
+  shop: { version: 1, storagePlace: null, reorderPoint: null, isQuick: false, suspendedBecause: null },
 })
 const unit = (name: string, factor: number): ProductUnit => ({ id: factor, name, factor, isBase: factor === 1, barcodes: [] })
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })

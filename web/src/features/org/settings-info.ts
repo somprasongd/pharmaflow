@@ -24,9 +24,10 @@ export const lockTimes = [
   { key: 'pharmacist_lock_minutes', label: 'เภสัชกร และคนที่ได้สิทธิ์ของเภสัชกร', options: minutes(5, 2) },
   { key: 'other_lock_minutes', label: 'คนอื่น', options: minutes(15, 10) },
 ]
+export const pictureChoices: Options = [['on', 'แสดง'], ['off', 'ไม่แสดง']]
 export const modes: Options = [['light', 'สว่าง'], ['dark', 'มืด'], ['auto', 'ตามเครื่อง']]
 
-export type SettingId = 'shop' | 'logo' | 'entity' | 'theme' | 'rounding' | 'channels' | 'lock' | 'devices' | 'password' | 'mode' | 'storage' | 'topics' | 'trace'
+export type SettingId = 'shop' | 'logo' | 'entity' | 'theme' | 'rounding' | 'channels' | 'pictures' | 'lock' | 'devices' | 'password' | 'mode' | 'storage' | 'topics' | 'trace'
 const labels = ({ fields }: { fields: { label: string }[] }) => fields.map(({ label }) => label).join(' ')
 /** What finds each of them: its name, and other words that people use. */
 const words: Record<SettingId, string> = {
@@ -36,6 +37,7 @@ const words: Record<SettingId, string> = {
   theme: `สีของร้าน ธีม theme color เขียว ฟ้า น้ำเงิน ม่วง ชมพู แดง ส้ม ทอง เหลือง น้ำตาล ดำ ${themes.map(({ name }) => name).join(' ')}`,
   rounding: 'ปัดเศษเงินสด ปัดลง สตางค์ เศษ ไม่ปัด 0.25 0.50 เงินทอน cash rounding',
   channels: 'ช่องทางรับเงิน วิธีจ่าย พร้อมเพย์ โอนเงิน บัตรเครดิต ธนาคาร เลขอ้างอิง QR promptpay transfer card payment',
+  pictures: 'แสดงรูปบนหน้าขาย รูปสินค้า รูปภาพ ซ่อนรูป ปิดรูป picture image photo',
   lock: 'ล็อกจอเมื่อไม่มีคนใช้ เวลา นาที เภสัชกร คนอื่น พักหน้าจอ หมดเวลา PIN Lock จอ timeout screen',
   devices: 'เครื่องขาย ทะเบียนเครื่อง ชื่อเครื่อง แก้ชื่อ เพิกถอน เครื่องหาย ถูกขโมย เลิกใช้ เพิ่มเครื่อง คอมพิวเตอร์ แท็บเล็ต device tablet revoke',
   password: 'รหัสผ่านของเจ้าของ เปลี่ยนรหัสผ่าน บัญชีร้าน ชื่อเข้าใช้ password account login',

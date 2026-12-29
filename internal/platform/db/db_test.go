@@ -237,6 +237,8 @@ var (
 			insert into sale.sale_line (shop_id, sale_id, position, printed_name, unit_name, factor, qty) select 1, max(id), 1, 'x', 'x', 1, 1 from sale.sale where shop_id = 1;
 			insert into sale.sale_review (shop_id, sale_id, line_id, topic, staff_id, amount) select 1, sale_id, id, 'discount', 1, 1 from sale.sale_line where shop_id = 1 order by id desc limit 1;`,
 		92: `insert into catalog.till_product (organization_id, product_id, from_shop, from_device, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, looked_at, looked_by) select 1, (select min(id) from catalog.product), 1, min(id), gen_random_uuid(), 'made up', 'x', 1, (select min(id) from catalog.product_barcode), 1, now(), now(), 1 from org.device where shop_id = 1;`,
+		95: `update catalog.shop_product set is_quick = true;`,
+		96: `insert into org.shop_setting (shop_id, key, value) values (1, 'show_pictures', 'off');`,
 	}
 )
 

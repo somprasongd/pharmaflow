@@ -1244,12 +1244,18 @@ type ProductInSet struct {
 	GenericName *string `json:"genericName"`
 	Id          int64   `json:"id"`
 
+	// IsQuick True, or not there: it is one of the quick buttons of this shop. A suspended one is too
+	IsQuick *bool `json:"isQuick,omitempty"`
+
 	// LabelKey As in LabelsOfProduct. Null: this shop does not sell it, or suspended it. What a device kept before this field was there is of use without it
 	LabelKey *string `json:"labelKey"`
 	NameTh   *string `json:"nameTh"`
 
 	// OtherNames What is in it, by which GET /api/products finds it too
 	OtherNames []string `json:"otherNames"`
+
+	// PictureId The picture that everybody sees, never one that waits. Not there: it has none, or showPictures is false
+	PictureId *int64 `json:"pictureId,omitempty"`
 
 	// Product What the rules of the sale read
 	Product struct {
@@ -1352,6 +1358,9 @@ type SettingsInSet struct {
 
 	// PayChannels Those in use. Cash is always there and is not one of them
 	PayChannels []PayChannelInSet `json:"payChannels"`
+
+	// ShowPictures False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId
+	ShowPictures bool `json:"showPictures"`
 }
 
 // Shift Null is not known. Times are by the clock of the device

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { FieldProblem, Product, ProductInShopSave, ProductSuspend } from '@/api/api.gen.schemas'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
-import { TextField } from '@/ui/form-fields'
+import { CheckboxField, TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { countOf, whyNot } from './words'
 
@@ -34,18 +34,20 @@ export function Form({ wrong, shown, children }: { wrong: FieldProblem[]; shown:
 }
 export const errorOf = (wrong: FieldProblem[], name: string) => wrong.find(({ field }) => field === name)?.message
 
-/** Begins to sell it in this shop, or changes where it is kept and when to order it. */
+/** Begins to sell it in this shop, or changes where it is kept, when to order it and whether it is a quick button. */
 export function InShopForm({ seen, onSend, onCancel }: FormProps<ProductInShopSave>) {
   const { shop, details: { tradeName, baseUnit } } = seen
   const [place, setPlace] = useState(shop?.storagePlace ?? '')
   const [point, setPoint] = useState(`${shop?.reorderPoint ?? ''}`)
+  const wasQuick = shop?.isQuick ?? false
+  const [isQuick, setIsQuick] = useState(wasQuick)
   const [wrong, setWrong] = useState<FieldProblem[]>([])
 
   async function send() {
     const reorderPoint = countOf(point)
     if (reorderPoint === undefined) return setWrong([{ field: 'reorderPoint', message: 'ใส่จำนวนเต็มตั้งแต่ 0 ไม่เกิน 9 หลัก ไม่ต้องใส่จุลภาค หรือเว้นว่างถ้าไม่ได้ตั้ง' }])
     setWrong([])
-    const failed = await onSend({ version: shop?.version ?? 0, baseUnit, storagePlace: place.trim() || null, reorderPoint }, `ที่เก็บ: ${place.trim() || 'เว้นว่าง'} · จุดสั่งซื้อ: ${reorderPoint === null ? 'เว้นว่าง' : `${reorderPoint} ${baseUnit}`}`)
+    const failed = await onSend({ version: shop?.version ?? 0, baseUnit, storagePlace: place.trim() || null, reorderPoint, ...(isQuick !== wasQuick && { isQuick }) }, `ที่เก็บ: ${place.trim() || 'เว้นว่าง'} · จุดสั่งซื้อ: ${reorderPoint === null ? 'เว้นว่าง' : `${reorderPoint} ${baseUnit}`}${isQuick === wasQuick ? '' : ` · ปุ่มขายบ่อย: ${isQuick ? 'ใช่' : 'ไม่ใช่'}`}`)
     if (failed) setWrong(failed)
   }
   return (
@@ -54,10 +56,11 @@ export function InShopForm({ seen, onSend, onCancel }: FormProps<ProductInShopSa
       description={shop ? 'เปลี่ยนเฉพาะสาขานี้' : 'เปิดเฉพาะสาขานี้ ที่เก็บและจุดสั่งซื้อใส่ทีหลังได้'}
       confirm={shop ? 'บันทึก' : 'เปิดขายในสาขานี้'} cancel="ไม่บันทึก" onConfirm={send} onCancel={onCancel}
     >
-      <Form wrong={wrong} shown={['storagePlace', 'reorderPoint']}>
+      <Form wrong={wrong} shown={['storagePlace', 'reorderPoint', 'isQuick']}>
         {!shop && <StillStopped seen={seen} of={['not_in_shop']} />}
         <TextField label="ที่เก็บ" autoComplete="off" hint="ตู้และชั้น เช่น A-2 เว้นว่างถ้าไม่ได้ตั้ง" value={place} onChange={setPlace} error={errorOf(wrong, 'storagePlace')} />
         <TextField label={`จุดสั่งซื้อ (${baseUnit})`} autoComplete="off" inputMode="numeric" hint={`นับเป็นหน่วยฐาน คือ ${baseUnit} · เว้นว่างถ้าไม่ได้ตั้ง ซึ่งไม่เหมือน 0`} value={point} onChange={setPoint} error={errorOf(wrong, 'reorderPoint')} />
+        <CheckboxField label="เป็นปุ่มขายบ่อย" hint="ไม่เกิน 24 ตัวต่อสาขา · รุ่นนี้ตั้งไว้ก่อนได้ หน้าขายยังไม่แสดงปุ่ม" checked={isQuick} onChange={setIsQuick} error={errorOf(wrong, 'isQuick')} />
       </Form>
     </ConfirmDialog>
   )

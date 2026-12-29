@@ -34,7 +34,7 @@ var Sentences = map[string]string{
 	productChecked:     "ยืนยันชนิด ประเภทยา และตัวยาของสินค้า",
 	productLooked:      "ดูสินค้าที่เพิ่มจากหน้าขายแล้ว ไม่ได้แก้อะไร",
 	productPutInShop:   "เปิดขายสินค้าในสาขา",
-	productShopChanged: "แก้ที่เก็บหรือจุดสั่งซื้อของสินค้า",
+	productShopChanged: "แก้ที่เก็บ จุดสั่งซื้อ หรือปุ่มขายบ่อยของสินค้า",
 	productSuspended:   "ระงับขายสินค้า",
 	productResumed:     "เลิกระงับขายสินค้า",
 	unitAdded:          "เพิ่มหน่วยของสินค้า",

@@ -108,7 +108,7 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 		NameTh: row.NameTh, GenericName: row.GenericName, StrengthText: row.StrengthText, DosageForm: row.DosageForm, BottleMl: row.BottleMl, Route: row.Route, IsKit: row.IsKit,
 		IngredientsKnown: known, Ingredients: []catalogapi.ProductIngredient{}, Manufacturer: row.Manufacturer, RegistrationNo: row.RegistrationNo, BaseUnit: row.BaseUnit}, picture: row.PictureFileID, pictureToCheck: row.PictureToCheck, cannotSell: reasons(row.CannotSell), waitsFromTill: row.WaitsFromTill}
 	if row.ShopVersion != nil {
-		p.shop = &catalogapi.ProductInShop{Version: *row.ShopVersion, StoragePlace: row.StoragePlace, ReorderPoint: row.ReorderPoint, SuspendedBecause: row.SuspendedReason}
+		p.shop = &catalogapi.ProductInShop{Version: *row.ShopVersion, StoragePlace: row.StoragePlace, ReorderPoint: row.ReorderPoint, IsQuick: row.IsQuick, SuspendedBecause: row.SuspendedReason}
 	}
 	if row.FromTill {
 		p.fromTill = &catalogapi.ProductFromTill{}

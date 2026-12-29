@@ -28,6 +28,8 @@ export interface SettingsInSet {
   needsShift: boolean | null;
   /** To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out */
   cashRounding: number;
+  /** False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId */
+  showPictures: boolean;
   /** Those in use. Cash is always there and is not one of them */
   payChannels: PayChannelInSet[];
 }
@@ -170,6 +172,10 @@ export interface ProductInSet {
   bottleMl: number | null;
   /** Only when this device added the product during a sale: the number that it made for it */
   tillId?: string;
+  /** The picture that everybody sees, never one that waits. Not there: it has none, or showPictures is false */
+  pictureId?: number;
+  /** True, or not there: it is one of the quick buttons of this shop. A suspended one is too */
+  isQuick?: boolean;
   cannotSellBecause: CannotSell[];
   /**
      * Always null for now
@@ -1995,7 +2001,7 @@ export interface ColorModeSetting {
 }
 
 export interface ShopSetting {
-  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more */
+  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures is on or off. A newer server may have more */
   key: string;
   value: string;
   /** False: nobody chose, and this is the default */
@@ -2632,6 +2638,8 @@ export interface ProductInShop {
      * @nullable
      */
   reorderPoint: number | null;
+  /** It is one of the quick buttons of this shop, at most 24 */
+  isQuick: boolean;
   /**
      * Null: it is not suspended
      * @nullable
@@ -2804,6 +2812,8 @@ export interface ProductInShopSave {
   storagePlace: string | null;
   /** @nullable */
   reorderPoint: number | null;
+  /** Not there, as from a page of before: it stays as it is */
+  isQuick?: boolean;
 }
 
 export interface ProductSuspend {
@@ -3122,6 +3132,11 @@ export interface ProductToReceive {
   id: number;
   /** Of the product as this shows it, for picture/send */
   version: number;
+  /**
+     * The picture that everybody sees. Null: it has none, also when one waits
+     * @nullable
+     */
+  pictureId: number | null;
   tradeName: string;
   /** @nullable */
   strengthText: string | null;

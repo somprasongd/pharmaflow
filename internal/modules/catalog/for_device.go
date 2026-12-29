@@ -23,6 +23,8 @@ type ForDevice struct {
 	CannotSell                            []string  // the reasons of catalog.cannot_sell
 	TillID                                *[16]byte // the number that this device made for it. Nil: this device did not add it
 	IsSold                                bool      // this shop sells it and has not suspended it. Only then its units have prices
+	Picture                               *int64    // the one that everybody sees. Nil: none
+	IsQuick                               bool      // one of the quick buttons of this shop
 	Units                                 []UnitForDevice
 }
 
@@ -95,7 +97,7 @@ func AllForDevice(ctx context.Context, r db.Reader, now time.Time) ([]ForDevice,
 	all := make([]ForDevice, len(rows))
 	for i, p := range rows {
 		all[i] = ForDevice{ID: p.ID, TradeName: p.TradeName, NameTh: p.NameTh, Generic: p.GenericName, Strength: p.StrengthText, DosageForm: p.DosageForm, BottleMl: p.BottleMl, InIt: p.InIt, Kind: p.Kind, LegalClass: p.LegalClass,
-			NeedsPharmacist: p.NeedsPharmacist, NamedLikeDrug: p.NamedLikeDrug, HasIngredient: p.HasIngredient, CannotSell: p.CannotSell, IsSold: p.IsSold, Units: unitsOf[p.ID]}
+			NeedsPharmacist: p.NeedsPharmacist, NamedLikeDrug: p.NamedLikeDrug, HasIngredient: p.HasIngredient, CannotSell: p.CannotSell, IsSold: p.IsSold, Picture: p.PictureFileID, IsQuick: p.IsQuick, Units: unitsOf[p.ID]}
 		if p.TillID.Valid {
 			all[i].TillID = &p.TillID.Bytes
 		}
