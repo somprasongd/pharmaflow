@@ -32,7 +32,7 @@ function sold(lines: Line[], facts: object = {}, answers: Partial<Answers> = {})
   const gatesOf = (these: typeof findings) => [...new Set(these.map((f) => f.gate))]
   /** What is left when these people approve every gate there is. */
   const after = (by: number[], reason?: string) => gatesOf(whatStops(bill, around, by.map((staffId) => ({ seal: seal!, staffId, gates: everyGate, ...(reason && { reason }) }))))
-  return { bill, findings, outcome, stops: gatesOf(whatStops(bill, around, [])), after, left: after([assistant, pharmacist], 'เหตุผลสมมติ') }
+  return { bill, facts: around, findings, outcome, stops: gatesOf(whatStops(bill, around, [])), after, left: after([assistant, pharmacist], 'เหตุผลสมมติ') }
 }
 
 const dangerous = { legalClass: 'dangerous' }
@@ -90,26 +90,52 @@ test('POS-07/S25 past an allergy or a pair goes only a pharmacist here who may o
 })
 
 const takes = (...ids: number[]) => ({ medicines: { is: 'yes', these: ids.map((ingredientId) => ({ ingredientId })) } }) as const
-test('POS-07/S26 whoever takes warfarin gets no drug yet, whoever approves it, and only then', () => {
+/** What is asked of whoever takes warfarin. inr: in hundredths, or why there is none. */
+const asked = (inr: number | 'unknown' | 'not_asked' = 250, bleeding = 'none', headInjury = 'none') => ({ warfarin: { bleeding, headInjury, inr: typeof inr === 'number' ? { is: 'yes', hundredths: inr } : { is: inr } } }) as Partial<Answers>
+const of8 = (its: ReturnType<typeof sold>) => its.findings.filter((f) => f.gate === 8 && f.because.startsWith('warfarin_')).map((f) => `${f.outcome} ${f.because} ${f.by}`)
+const [review, notAsked, unknown, hospital, doctor] = ['warning warfarin_review null', 'warning warfarin_not_asked seller', 'unknown warfarin_unknown null', 'blocked warfarin_hospital pharmacist', 'blocked warfarin_doctor pharmacist']
+test('POS-07/S26 POS-07/S31 whoever takes warfarin was not asked yet, which is told and stops nothing, and nobody else hears of it', () => {
   for (const answers of [takes(788), takes(700), takes(1, 788)]) for (const kind of ['drug', 'herbal']) {
     const its = sold([{ kind: 'household', legalClass: null, has: [] }, { kind, legalClass: kind === 'drug' ? 'general' : null }], {}, answers)
-    expect([its.stops, its.left]).toEqual([[8], [8]])
-    expect(its.findings.filter((f) => f.because === 'not_built')).toEqual([{ gate: 8, outcome: 'unknown', because: 'not_built', by: 'nobody', lines: [1] }])
+    expect([its.stops, of8(its), its.findings.find((f) => f.because === 'warfarin_not_asked')?.lines]).toEqual([[], [notAsked], [1]])
   }
-  for (const answers of [takes(1), takes(752), {}, { medicines: { is: 'none' } }, { allergies: { is: 'yes', these: [{ ingredientId: 788 }] } }] as Partial<Answers>[]) expect(sold([{ has: [2] }], {}, answers).findings.filter((f) => f.because === 'not_built'), JSON.stringify(answers)).toEqual([])
-  expect(sold([{ kind: 'supplement', legalClass: null }], {}, takes(788)).stops).toEqual([])
+  const bleeds = asked('unknown', 'yes')
+  for (const answers of [takes(1), takes(752), {}, { medicines: { is: 'none' } }, { allergies: { is: 'yes', these: [{ ingredientId: 788 }] } }] as Partial<Answers>[]) expect(of8(sold([{ has: [2] }], {}, { ...answers, ...bleeds })), JSON.stringify(answers)).toEqual([])
+  expect(of8(sold([{ kind: 'supplement', legalClass: null }], {}, { ...takes(788), ...bleeds }))).toEqual([review])
+})
+test.each<[string, Partial<Answers>, string[]]>([
+  ['bleeding', asked(250, 'yes'), [hospital]], ['a blow to the head', asked(250, 'none', 'yes'), [hospital]], ['bleeding is stronger than an INR for a doctor', asked(500, 'yes'), [hospital]],
+  ['bleeding, and the rest was not asked', asked('not_asked', 'yes', 'not_asked'), [hospital, notAsked]], ['bleeding without an INR', asked('unknown', 'yes'), [hospital, unknown]],
+  ...([[149, 'warning warfarin_doctor seller'], [150], [399], [400, 'warning warfarin_doctor seller'], [499, 'warning warfarin_doctor seller'], [500, doctor], [800, doctor], [801, hospital]] as const).map(([inr, says]): [string, Partial<Answers>, string[]] => [`an INR of ${inr / 100}`, asked(inr), [...(says ? [says] : []), ...(says?.startsWith('blocked') ? [] : [review])]]),
+  ['no INR', asked('unknown'), [unknown, review]], ['nobody knows', asked('unknown', 'unknown', 'unknown'), [unknown, review]], ['one of them was not asked', asked(250, 'not_asked'), [notAsked]],
+  ...[{ bleeding: 'yes' }, { bleeding: 'yes', headInjury: 'none', inr: { is: 'yes', hundredths: 2.5 } }, { bleeding: 'yes', headInjury: 'none', inr: { is: 'yes', hundredths: 0 } }, 'yes', null].map((warfarin): [string, Partial<Answers>, string[]] => [`unreadable: ${JSON.stringify(warfarin)}`, { warfarin } as unknown as Partial<Answers>, [notAsked]]),
+])('POS-07/S32 POS-07/S33 POS-07/S35 %s', (_, answers, says) => {
+  const stops = says.some((each) => each.startsWith('blocked')) ? [8] : []
+  // Also where the device cannot tell which medicine the number is.
+  for (const [facts, id] of [[{}, 788], [{ drugs: null, codes: null }, 788], [{}, 999]] as const) {
+    const its = sold([{}], facts, { ...takes(id), ...answers })
+    expect([of8(its), its.stops], `${id}`).toEqual([says, stops])
+  }
+})
+test('POS-07/S32 only a pharmacist in charge who is on duty takes note of it, without a reason or another right, and not of another bill', () => {
+  const answers = { ...takes(788), ...asked('unknown', 'yes') }
+  const its = sold([{}], { onDuty: [pharmacist, withoutRight] }, answers)
+  expect([its.stops, its.after([assistant]), its.after([pharmacist]), its.after([withoutRight])]).toEqual([[8], [8], [], []])
+  for (const more of [{ onDuty: [] }, { posts: [] }]) expect(sold([{}], more, answers).after([pharmacist])).toEqual([8])
+  const seals = [answers, { ...answers, ...asked('unknown', 'none', 'yes') }].map((each) => checkSale(sold([{}], {}, each).bill, sold([{}], {}, each).facts).seal)
+  expect(seals[0]).not.toBe(seals[1])
 })
 const inWords = (...these: string[]) => ({ medicines: { is: 'yes', these: these.map((text) => ({ text })) } }) as const
 const noData = { drugs: null, codes: null }
-test('POS-07/S26 however it was put in, and with or without data of drugs', () => {
+test('POS-07/S26 POS-07/S30 however it was put in, and with or without data of drugs', () => {
   const said = ['Warfarin', 'วาร์ฟาริน', ' WARFARIN ', 'war farin', 'วาร์ ฟาริน', 'warfarin 3 mg', 'Warfarin3mg', 'วาร์ฟาริน 5 มก.', 'กินวาร์ฟารินอยู่', 'กินwarfarinทุกวัน', 'Madeup 1, warfarin / Madeup 2', 'ยาสมมติ+วาร์ฟาริน', 'วาร์\u200bฟาริน', 'ｗａｒｆａｒｉｎ']
   for (const facts of [{}, noData]) {
-    for (const words of said) expect([sold([{}], facts, inWords(words)).left, sold([{}], facts, inWords('ยาสมมติ', words)).left], words).toEqual([[8], [8]])
+    for (const words of said) expect([of8(sold([{}], facts, inWords(words))), of8(sold([{}], facts, inWords('ยาสมมติ', words)))], words).toEqual([[notAsked], [notAsked]])
     // Another drug, a name that only looks like it, and a brand that matches nothing.
-    for (const words of ['Madeup 1', 'warfarinol', 'Xwarfarin', 'วาร์สมมติ', 'ฟาริน', 'ยี่ห้อสมมติ 3 mg', '?']) expect(sold([{}], facts, inWords(words)).stops, words).toEqual([])
-    expect(sold([{ kind: 'household', legalClass: null, has: [] }], facts, inWords('warfarin')).stops).toEqual([])
+    for (const words of ['Madeup 1', 'warfarinol', 'Xwarfarin', 'วาร์สมมติ', 'ฟาริน', 'ยี่ห้อสมมติ 3 mg', '?']) expect(of8(sold([{}], facts, inWords(words))), words).toEqual([])
+    expect(of8(sold([{ kind: 'household', legalClass: null, has: [] }], facts, inWords('warfarin')))).toEqual([])
   }
   // A number that this device cannot look up may be warfarin. One that it knows as something else is not.
-  for (const [facts, id] of [[noData, 788], [noData, 700], [{ drugs: {} }, 788], [{}, 999]] as const) expect(sold([{}], facts, takes(id)).left, `${id}`).toEqual([8])
-  expect([sold([{}], { codes: null }, takes(788)).left, sold([{}], { codes: null }, takes(1)).stops]).toEqual([[8], []])
+  for (const [facts, id] of [[noData, 788], [noData, 700], [{ drugs: {} }, 788], [{}, 999]] as const) expect(of8(sold([{}], facts, takes(id))), `${id}`).toEqual([notAsked])
+  expect([of8(sold([{}], { codes: null }, takes(788))), of8(sold([{}], { codes: null }, takes(1)))]).toEqual([[notAsked], []])
 })

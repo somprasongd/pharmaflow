@@ -27,10 +27,10 @@ function useRoomForKeyboard() {
 
 const field = ':is(input, select, textarea):not([aria-hidden], [type=hidden], :disabled), [role=checkbox]:not([aria-disabled=true]), [role=radio][tabindex="0"]'
 
-type DialogContentProps = Omit<DialogPrimitive.Popup.Props, 'className' | 'initialFocus' | 'onKeyDownCapture' | 'onKeyUpCapture'> & { className?: string; /** Not at a field: the fields are not what it is opened for. */ startAtTop?: boolean }
+type DialogContentProps = Omit<DialogPrimitive.Popup.Props, 'className' | 'initialFocus' | 'onKeyDownCapture' | 'onKeyUpCapture'> & { className?: string; /** Not at a field: the fields are not what it is opened for. */ startAtTop?: boolean; /** The field to start at, when it is there. */ startAt?: string | undefined }
 
 /** Starts at the first field. Without a field it starts at the dialog itself, never at a button. */
-export function DialogContent({ className = '', startAtTop = false, ...rest }: DialogContentProps) {
+export function DialogContent({ className = '', startAtTop = false, startAt, ...rest }: DialogContentProps) {
   const popup = useRef<HTMLDivElement>(null)
   useRoomForKeyboard()
   return (
@@ -41,7 +41,7 @@ export function DialogContent({ className = '', startAtTop = false, ...rest }: D
         data-slot="dialog-content"
         {...rest}
         {...useScanGuard()}
-        initialFocus={() => (startAtTop ? undefined : popup.current?.querySelector<HTMLElement>(field)) ?? popup.current}
+        initialFocus={() => (startAtTop ? undefined : (startAt && popup.current?.querySelector<HTMLElement>(startAt)) || popup.current?.querySelector<HTMLElement>(field)) ?? popup.current}
         className={`fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(94dvh-var(--covered,0px))] w-full max-w-[26rem] flex-col rounded-xl bg-popover text-popover-foreground shadow-overlay max-sm:mb-(--covered,0px) max-sm:max-w-none max-sm:rounded-b-none ${className}`}
       />
     </DialogPrimitive.Portal>

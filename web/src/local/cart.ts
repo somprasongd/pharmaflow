@@ -1,4 +1,4 @@
-import { isAnswer, nothingAsked, priceLines, takeLots, topics, type Answer, type Answers, type InDateItem, type LineOfBill, type LotInShop, type PickedLot, type PricedLine, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots, type Topic } from '@pharmaflow/rules'
+import { isAnswer, isOfWarfarin, nothingAsked, priceLines, takeLots, topics, warfarinIn, type Answer, type Answers, type InDateItem, type LineOfBill, type LotInShop, type OfWarfarin, type PickedLot, type PricedLine, type ProductToSell, type SaleBill, type SaleFacts, type SaleLine, type ShopPrice, type TakenLots, type Topic } from '@pharmaflow/rules'
 
 // The bill that is being sold (test/scenarios/POS-02.md, from S40 on). It is plain data that can be kept and read again, and
 // every action gives a new one. It holds what people chose and what they saw. Amounts, lots and gates are in cart-check.ts.
@@ -99,7 +99,7 @@ export const sellAs = (cart: Cart, { person }: Around): Cart => ({ ...cart, sell
 const [hour, slip] = [3_600_000, 5 * 60_000]
 /** The same cart, unless nobody changed it for too long. A clock may go back a little (clock.ts). Further back nobody can tell how old the answers are, and they go too. */
 export function withoutOldAnswers(cart: Cart, { at, answersHours }: Around): Cart {
-  if (topics.every((topic) => cart.answers[topic].is === 'not_asked')) return cart
+  if (!cart.answers.warfarin && topics.every((topic) => cart.answers[topic].is === 'not_asked')) return cart
   const age = isWhole(at, 0) && cart.changedAt !== null ? at - cart.changedAt : NaN
   const isNew = age >= -slip && age <= (isWhole(answersHours, 1, 24) ? answersHours : 24) * hour
   return isNew ? cart : { ...cart, answers: nothingAsked, areAnswersCleared: true }
@@ -115,6 +115,14 @@ function byTheSeller(cart: Cart, around: Around, act: (now: Cart) => Did): Did {
 /** One of the topics of the history (docs/design/02-flows-rules.md section 1). A code that this device does not know is taken: the gates say so. */
 export function setAnswer<T extends Topic>(cart: Cart, around: Around, topic: T, answer: Answer<T>): Did {
   return byTheSeller(cart, around, (now) => (topics.includes(topic) && isAnswer(topic, answer) ? did({ ...now, answers: { ...now.answers, [topic]: answer }, areAnswersCleared: now.areAnswersCleared && answer.is === 'not_asked' }) : refuse(now, 'answer_wrong')))
+}
+
+/** What is asked of whoever takes warfarin: one of the three, or more. It goes with the other answers. */
+export function setWarfarin(cart: Cart, around: Around, its: Partial<OfWarfarin>): Did {
+  return byTheSeller(cart, around, (now) => {
+    const warfarin = { ...warfarinIn(now.answers), ...its }
+    return isOfWarfarin(warfarin) ? did({ ...now, answers: { ...now.answers, warfarin } }) : refuse(now, 'answer_wrong')
+  })
 }
 
 export function setNames(cart: Cart, around: Around, { receiver, buyer, isForAnother }: Pick<Cart, 'receiver' | 'buyer' | 'isForAnother'>): Did {

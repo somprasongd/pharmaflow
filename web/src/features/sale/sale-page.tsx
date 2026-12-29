@@ -195,9 +195,9 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     void parkNow.current(sale.nextId)
   }
   /** The bill that somebody is asked for. since: as for listing. With another bill on the screen, or once it is paid, the dialog is over. */
-  const [asking, setAsking] = useState<{ bill: string; since: number }>()
+  const [asking, setAsking] = useState<{ bill: string; since: number; isOfTaker?: boolean }>()
   if (asking && (asking.bill !== cart.id || payment)) setAsking(undefined)
-  const askHistory = () => setAsking({ bill: cart.id, since: sale.nextId })
+  const askHistory = (isOfTaker = false) => setAsking({ bill: cart.id, since: sale.nextId, isOfTaker })
   const over = asking?.since ?? listing
   const scannedOver = over === undefined ? undefined : troubles.find(({ id }) => id >= over)
   const scannedNotice = scannedOver && <Notice kind={scannedOver.kind} title={scannedOver.title}>{scannedOver.text}</Notice>
@@ -337,12 +337,12 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
           {scannedNotice}
         </ParkedDialog>
       )}
-      {asking && <HistoryDialog sale={sale} drugs={set.drugs?.data ?? null} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
+      {asking && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
           person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'moved' || checking === 'rounding' ? checking : undefined} isForCoverage={checking === 'coverage'} isUnsure={isUnsure} taken={noDuty ?? takenNote} checkPin={sale.checkPin} whyNobody={props.pins?.whyNobody} productName={sale.nameOf} staffName={nameOfStaff}
-          onAccept={sale.accept} onTakeOver={sale.takeOver} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
+          onAsk={() => { setChecking(null); askHistory(true) }} onAccept={sale.accept} onTakeOver={sale.takeOver} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
         />
       )}
     </div>
@@ -358,12 +358,16 @@ function lineInHand() {
 /** One beside the other as long as both fit, on a page that is narrow. */
 const beside = 'flex flex-col gap-2 max-[60rem]:flex-row max-[60rem]:flex-wrap max-[60rem]:items-end'
 
+const isReview = ({ finding }: Item) => finding?.because === 'warfarin_review'
 /** What the panel would say, in short. This device does not have the ceiling of a seller who is not here, so then nothing is said of that. As high when that is nothing, so that nothing beside it moves. On a narrow page the end of it is
  *  cut off: the warnings are first, and what nobody could check is last. isPaying: nothing of the bill may change, nor be confirmed. hasDrugs: the line under the cart says whether a warning was found. */
 function FoundLine({ result, hasDrugs, isPaying, shortcut, onOpen, ...names }: Names & { result: CheckedCart; hasDrugs: boolean; isPaying: boolean; shortcut: string; onOpen: () => void }) {
-  const items = itemsOf(withoutCoverage(result), names)
+  const all = itemsOf(withoutCoverage(result), names)
+  const items = all.filter((i) => !isReview(i))
   const count = (isIn: (group: Item['group']) => boolean) => countsOf(items.filter(({ group }) => isIn(group)))
-  const words = [count((g) => g === 'warning'), count((g) => g !== 'warning' && g !== 'unknown'), result.isSeller && result.listed.length ? 'ส่วนลดจะลงรายการให้เจ้าของดู' : '', count((g) => g === 'unknown')].filter(Boolean).join(' · ')
+  // For a pharmacist to look at, so whoever sells has to read it here: nothing opens the panel for it.
+  const review = all.some(isReview) && 'ให้เภสัชกรดูยาในบิล'
+  const words = [review, count((g) => g === 'warning'), count((g) => g !== 'warning' && g !== 'unknown'), result.isSeller && result.listed.length ? 'ส่วนลดจะลงรายการให้เจ้าของดู' : '', count((g) => g === 'unknown')].filter(Boolean).join(' · ')
   return (
     <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm min-w-0 shrink-0 grow items-center justify-between gap-2 text-sm max-[60rem]:shrink">
       <span className="min-w-0 truncate">{words || (hasDrugs ? '' : 'ไม่พบคำเตือนจากข้อมูลที่มี')}</span>

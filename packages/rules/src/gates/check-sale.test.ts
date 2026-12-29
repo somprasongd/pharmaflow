@@ -142,14 +142,18 @@ test('POS-02/S27 what has no rule yet cannot be skipped, and a bill on credit ha
   for (const isOnCredit of [true, undefined]) expect(said(checkSale(plain.bill, { ...plain.facts, isOnCredit }))).toEqual(['not built 13'])
 })
 
-test('POS-07/S26 a supplement alone is only told of a gate without rules, and beside a drug it is named too', () => {
+test('POS-07/S26 POS-07/S30 a supplement alone is only told, and beside a drug it is named too', () => {
   const [alone, beside, herbal] = ['อาหารเสริม และของอื่น', 'อาหารเสริมกับยา', 'อาหารเสริมกับสมุนไพร'].map((words) => {
     const { bill, facts } = theCase(words)
     return [{ ...bill, answers: { ...bill.answers, medicines: { is: 'yes', these: [{ ingredientId: 788 }] } } } as SaleBill, facts] as const
   })
-  expect(checkSale(...alone!)).toMatchObject({ outcome: 'unknown', findings: [{ gate: 8, because: 'not_built', by: null, lines: [0, 1] }] })
+  expect(checkSale(...alone!)).toMatchObject({ outcome: 'warning', findings: [{ gate: 8, because: 'warfarin_review', by: null, lines: [0, 1] }] })
   expect(whatStops(...alone!, [])).toEqual([])
-  for (const its of [beside!, herbal!]) expect(whatStops(...its, [])).toMatchObject([{ gate: 8, because: 'not_built', by: 'nobody', lines: [0, 1] }])
+  for (const [bill, facts] of [beside!, herbal!]) {
+    expect(checkSale(bill, facts).findings).toMatchObject([{ gate: 8, because: 'warfarin_not_asked', by: 'seller', lines: [0, 1] }])
+    const bleeds = { ...bill, answers: { ...bill.answers, warfarin: { bleeding: 'yes', headInjury: 'none', inr: { is: 'unknown' } } } } as SaleBill
+    expect(whatStops(bleeds, facts, [])).toMatchObject([{ gate: 8, because: 'warfarin_hospital', by: 'pharmacist', lines: [0, 1] }])
+  }
 })
 
 describe('POS-02/S38 what is not known never passes', () => {
