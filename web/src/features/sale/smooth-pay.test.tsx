@@ -107,7 +107,7 @@ test('POS-02/S113 a warning comes once with one button, and what asks for no pre
   const { asks, note, onPay } = await selling(21, 22)
   expect(await asks()).toBe(true)
   const [fold] = document.querySelectorAll('details')
-  expect([fold!.open, fold!.querySelector('summary')!.textContent, fold!.textContent.includes('ซักประวัติยังไม่ครบ'), fold!.textContent.includes('Sample 1')]).toEqual([false, 'ไม่ต้องกด 1 ข้อ: ตรวจไม่ได้ 1', true, false])
+  expect([fold!.open, fold!.querySelector('summary')!.textContent, fold!.textContent.includes('ซักประวัติยังไม่ครบ'), fold!.textContent.includes('Sample 1')]).toEqual([false, 'ตรวจได้บางเรื่อง 2 จาก 2 ยา · พบคำเตือน · ยังไม่ได้ตรวจ 2 เรื่อง · ควรถาม 7 ข้อ', true, false])
   expect([panel().includes('สินค้าคนละตัวในบิลมีตัวยาเดียวกัน'), panel().match(/รับทราบและรับเงิน/g)?.length, button(`${pay} `), panel().includes('ปลอดภัย')]).toEqual([true, 1, undefined, false])
   await note()
   expect(onPay).toHaveBeenCalledOnce()

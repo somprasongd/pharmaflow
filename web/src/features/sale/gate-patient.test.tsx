@@ -124,9 +124,10 @@ test('SAF-05/S6 SAF-05/S12 what to ask is one line, and all that could not be ch
   const its = shop([{ topic: 'child', on: [5] }, { topic: 'kidney', on: [6] }], { g6pd: ['no_sources', 'other_area'], pregnancy: ['not_covered'] })
   await open(billOf(its, { age: { is: 'not_asked' }, conditions: { is: 'unknown' }, g6pd: yes, pregnancy: yes }, 5, 6), its)
   expect(panel().split('ควรถาม: อายุ · โรคหรือภาวะ เพราะยาในบิลมีคำเตือนเรื่องนี้')).toHaveLength(2)
-  const [, rest] = panel().split('ตรวจคำเตือนเรื่องอายุ โรค หรือภาวะของคนใช้ยาได้ไม่ครบ')
+  // Behind the line about how much could be checked (SAF-04/S10).
+  const [, rest] = panel().split('คำเตือนตามคนใช้ยา: ตรวจได้บางส่วน')
   for (const why of ['patient_no_sources', 'patient_other_area', 'patient_not_covered']) expect(panel().split(reasons[why]![0]), why).toHaveLength(2)
-  expect([rest!.includes('สินค้าสมมติ 5 1 ชิ้นสินค้าสมมติ 6 1 ชิ้น'), panel().split('ตรวจคำเตือนเรื่องอายุ')]).toEqual([true, expect.objectContaining({ length: 2 })])
+  expect([rest!.includes('สินค้าสมมติ 5 · สินค้าสมมติ 6'), panel().split('คำเตือนตามคนใช้ยา: ')]).toEqual([true, expect.objectContaining({ length: 2 })])
 })
 test('SAF-05/S9 less of what was noted is not asked again, and anything worse or another answer is', () => {
   const on = [5, 55, 6]
