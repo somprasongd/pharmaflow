@@ -1,10 +1,11 @@
 import { isPharmacistHere } from '@pharmaflow/rules'
-import { X } from 'lucide-react'
+import { Printer, X } from 'lucide-react'
 import { useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import type { CheckPin } from '@/local/approve'
 import { thaiDay } from '@/local/clock'
 import { saleKeys, watchSaleKeys } from '@/local/sale-keys'
-import type { DutyHere } from '@/local/unlock-store'
+import type { DutyHere, OnDuty } from '@/local/unlock-store'
 import { useAttempt, type Attempt } from '@/ui/attempt'
 import { Button, IconButton } from '@/ui/button'
 import { formatTime } from '@/ui/dates'
@@ -16,6 +17,7 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
 import { usePinCheck } from './gate-pin'
 import { NotInBill } from './pay-dialog'
+import { openPrint } from './receipt-dialog'
 import { timeOf } from './till-words'
 import type { SaleInput } from './use-sale'
 
@@ -80,13 +82,27 @@ function DutyPin({ id, name, checkPin, attempt, isResting, onRight }: { id: numb
   </>
 }
 
-export function DutyDialog({ now, checkPin, isRefused, focusAfter, onClose, ...seen }: Seen & { now: () => number; checkPin: CheckPin | undefined; isRefused: boolean; focusAfter: () => HTMLElement | null; onClose: () => void }) {
-  const { duty } = seen
-  const { here, others } = lookAt(seen)
+/** On paper alone, as long as the dialog offers it. So the menu of the browser prints this one or none, never one of before (test/scenarios/SYS-04.md, S45). The words wait for a pharmacist to confirm them. */
+const DutySign = ({ shop }: { shop: string | null }) => createPortal(
+  <div className="paper">
+    <div className="flex flex-col gap-[8mm] pt-[4mm] text-center font-display leading-[1.4] font-semibold">
+      <p className="text-[34mm]">ขณะนี้<br />ไม่มีเภสัชกร<br />ปฏิบัติหน้าที่</p>
+      <p className="text-[19mm]">จึงไม่ขาย<br />ยาอันตราย<br />และยาควบคุมพิเศษ</p>
+      {shop?.trim() && <p className="line-clamp-2 text-[8mm] wrap-anywhere">{shop}</p>}
+    </div>
+  </div>, document.body)
+
+/** shop: null: this device does not know its name. */
+export function DutyDialog({ shop, now, checkPin, isRefused, focusAfter, onClose, ...props }: Seen & { shop: string | null; now: () => number; checkPin: CheckPin | undefined; isRefused: boolean; focusAfter: () => HTMLElement | null; onClose: () => void }) {
+  /** The last one who counted here, who just left. What is kept may still say that they are here. */
+  const [left, setLeft] = useState<OnDuty>()
+  const duty = { ...props.duty, on: props.duty.on && props.duty.on.filter(({ staffId, since }) => staffId !== left?.staffId || since !== left.since) }
+  const seen = { ...props, duty }
+  const { here, others, isNobody } = lookAt(seen)
   const can = checkPin ? others.filter(({ why, noPin }) => !why && !noPin) : []
   // With one who can there is nothing to choose.
   const [step, setStep] = useState<Step | undefined>(() => (!here.length && can.length === 1 ? { id: can[0]!.id, does: 'pin' } : undefined))
-  const [told, setTold] = useState<{ title: string; text: string }>()
+  const [told, setTold] = useState<{ kind?: 'warn'; title: string; text: string }>()
   const [isSaving, setSaving] = useState(false)
   const attempt = useAttempt()
   const tried = useRef(step?.id)
@@ -102,16 +118,22 @@ export function DutyDialog({ now, checkPin, isRefused, focusAfter, onClose, ...s
     if (to?.does === 'pin' && to.id !== tried.current) { attempt.endPause(); tried.current = to.id }
     setStep(to)
   }
-  async function save(title: string, act: () => Promise<string | null>) {
+  async function save(title: string, act: () => Promise<string | null>, last?: OnDuty) {
     keepFocus()
     setSaving(true)
     const why = await act()
     setSaving(false)
-    if (why === null) return onClose()
+    if (why === null && !last) return onClose()
     setStep(undefined)
+    if (why === null) return setLeft(last)
     setTold({ title, text: why })
   }
   const goOn = (id: number) => void save(here.some((h) => h.id === id) ? `ยังบันทึกไม่ได้ว่า ${name} ยังอยู่` : `${name} ยังไม่ได้ลงเวร`, () => duty.goOn(id, now(), true))
+  const goOff = (id: number) => void save(`${name} ยังอยู่เวร`, () => duty.goOff(id), here.every((h) => h.id === id || h.why) ? duty.on?.find(({ staffId }) => staffId === id) : undefined)
+  // Not when nobody knows who is on duty.
+  const mayPrint = isNobody && !!duty.on && step?.does !== 'off'
+  const isLeft = !!left && isNobody && !step
+  const print = () => setTold(openPrint() ? undefined : { kind: 'warn', title: 'เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์', text: 'กดพิมพ์อีกครั้ง ถ้ายังไม่ได้ เขียนป้ายเองก่อน' })
   // What comes of it is told here, so it stays until then.
   const close = () => { if (!isSaving) onClose() }
   return (
@@ -125,11 +147,12 @@ export function DutyDialog({ now, checkPin, isRefused, focusAfter, onClose, ...s
         <div ref={box} data-slot="duty" tabIndex={-1} className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4 wrap-anywhere">
           <NothingBehind />
           {isRefused && <NotInBill during="เปิดหน้าต่างนี้" />}
-          {told && <Notice kind="block" title={told.title}>{told.text}</Notice>}
+          {isLeft && <Notice kind="warn" title="ถ้าไม่มีเภสัชกรอยู่ที่ร้าน ให้ปิดชั้นยาและติดป้าย">ปิดชั้นยาอันตรายและยาควบคุมพิเศษด้วยวัสดุทึบ แล้วติดป้ายแจ้ง · เครื่องนี้ไม่รู้เวรของเครื่องอื่น</Notice>}
+          {told && <Notice kind={told.kind ?? 'block'} title={told.title}>{told.text}</Notice>}
           {step?.does === 'pin' && checkPin && <DutyPin key={step.id} id={step.id} name={name} checkPin={checkPin} attempt={attempt} isResting={!isReady} onRight={() => goOn(step.id)} />}
           {step?.does === 'off' && <DialogDescription>{name} จะออกเวรที่เครื่องนี้{here.every(({ id, why }) => id === step.id || why) && ` หลังจากนั้น${only}`} · ของในตะกร้ายังอยู่ ถ้าคนนี้ยืนยันเรื่องยาของบิลที่เปิดอยู่ไว้ ต้องให้เภสัชกรที่ลงเวรยืนยันใหม่</DialogDescription>}
           {!step && <>
-            {!here.length && <DialogDescription>{duty.on ? 'ยังไม่มีเภสัชกรลงเวร' : dutyUnknown} · {only}</DialogDescription>}
+            {!here.length && <DialogDescription>{left ? 'ไม่มีเภสัชกรลงเวรที่เครื่องนี้แล้ว' : duty.on ? 'ยังไม่มีเภสัชกรลงเวร' : dutyUnknown} · {only}</DialogDescription>}
             {here.map(({ id, name: its, since, why, noPin, isAsked }) => (
               <section key={id} aria-label={its} className="flex flex-col items-start gap-2">
                 <p><span className="font-semibold">{its}</span> ลงเวรตั้งแต่ {since}</p>
@@ -146,10 +169,13 @@ export function DutyDialog({ now, checkPin, isRefused, focusAfter, onClose, ...s
           </>}
         </div>
         <DialogFooter>
-          <Button variant="outline" busy={isSaving} onClick={() => (step ? go() : close())}>{step ? 'ย้อนกลับ' : 'กลับไปขายต่อ'}</Button>
-          {step?.does === 'off' && <Button busy={!isReady} onClick={() => void save(`${name} ยังอยู่เวร`, () => duty.goOff(step.id))}>{`ให้ ${name} ออกเวร`}</Button>}
+          <Button variant="outline" busy={isSaving || (isLeft && !isReady)} onClick={() => (step ? go() : close())}>{step ? 'ย้อนกลับ' : 'กลับไปขายต่อ'}</Button>
+          {step?.does === 'off' && <Button busy={!isReady} onClick={() => goOff(step.id)}>{`ให้ ${name} ออกเวร`}</Button>}
+          {/* Last, where the button to leave was: the second of two presses comes before it is ready. */}
+          {mayPrint && <Button variant={isLeft ? undefined : 'outline'} busy={!isReady} onClick={print}><Printer className="size-5" />พิมพ์ป้าย</Button>}
         </DialogFooter>
       </DialogContent>
+      {mayPrint && <DutySign shop={shop} />}
     </Dialog>
   )
 }

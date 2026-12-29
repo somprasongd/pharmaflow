@@ -1,5 +1,6 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
+import { Button } from './button'
 import { quickestPerson } from './held-enter'
 
 export { quickestPerson }
@@ -27,10 +28,10 @@ function useRoomForKeyboard() {
 
 const field = ':is(input, select, textarea):not([aria-hidden], [type=hidden], :disabled), [role=checkbox]:not([aria-disabled=true]), [role=radio][tabindex="0"]'
 
-type DialogContentProps = Omit<DialogPrimitive.Popup.Props, 'className' | 'initialFocus' | 'onKeyDownCapture' | 'onKeyUpCapture'> & { className?: string; /** Not at a field: the fields are not what it is opened for. */ startAtTop?: boolean; /** The field to start at, when it is there. */ startAt?: string | undefined }
+type DialogContentProps = Omit<DialogPrimitive.Popup.Props, 'className' | 'initialFocus' | 'onKeyDownCapture' | 'onKeyUpCapture'> & { className?: string; /** Not at a field: the fields are not what it is opened for. */ startAtTop?: boolean; /** The field to start at, when it is there. */ startAt?: string | undefined; /** Nothing can be told over this one: it is what is told. */ isTold?: boolean }
 
 /** Starts at the first field. Without a field it starts at the dialog itself, never at a button. */
-export function DialogContent({ className = '', startAtTop = false, startAt, ...rest }: DialogContentProps) {
+export function DialogContent({ className = '', startAtTop = false, startAt, isTold = false, ...rest }: DialogContentProps) {
   const popup = useRef<HTMLDivElement>(null)
   useRoomForKeyboard()
   return (
@@ -44,7 +45,38 @@ export function DialogContent({ className = '', startAtTop = false, startAt, ...
         initialFocus={() => (startAtTop ? undefined : (startAt && popup.current?.querySelector<HTMLElement>(startAt)) || popup.current?.querySelector<HTMLElement>(field)) ?? popup.current}
         className={`fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(94dvh-var(--covered,0px))] w-full max-w-[26rem] flex-col rounded-xl bg-popover text-popover-foreground shadow-overlay max-sm:mb-(--covered,0px) max-sm:max-w-none max-sm:rounded-b-none ${className}`}
       />
+      {!isTold && <ToldOver />}
     </DialogPrimitive.Portal>
+  )
+}
+
+type Told = { title: string; text: string; from: Element | null }
+/** Of each open dialog, the one on top last. */
+const tellers: ((its: Told) => void)[] = []
+/** Why a key of the page does nothing while a dialog is open, over that dialog. What somebody types next goes nowhere, and the focus comes back after. */
+export function tellOver(title: string, text: string) {
+  tellers.at(-1)?.({ title, text, from: document.activeElement })
+}
+/** At once: the next key may come before the dialog takes the focus itself. */
+const takeFocus = (inside: HTMLElement | null) => inside?.closest<HTMLElement>('[role=dialog]')?.focus({ preventScroll: true })
+function ToldOver() {
+  const [told, setTold] = useState<Told>()
+  useEffect(() => {
+    const tell = (its: Told) => setTold((now) => now ?? its)
+    tellers.push(tell)
+    return () => { tellers.splice(tellers.indexOf(tell), 1) }
+  }, [])
+  const { title, text, from } = told ?? {}
+  const close = () => setTold(undefined)
+  return told && (
+    <Dialog open onOpenChange={close}>
+      {/* The dialog under it hears its keys too, and would take a digit or an Enter as its own. */}
+      <DialogContent isTold startAtTop finalFocus={() => (from instanceof HTMLElement ? from : null)} onKeyDown={(event) => { if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation() }}>
+        <DialogHeader><DialogTitle className="text-lg font-semibold">{title}</DialogTitle></DialogHeader>
+        <div ref={takeFocus} className="px-5 py-4"><DialogDescription>{text}</DialogDescription></div>
+        <DialogFooter><Button onClick={close}>กลับไปหน้าต่างเดิม</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

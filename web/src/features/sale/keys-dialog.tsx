@@ -44,7 +44,7 @@ export function KeysDialog({ keys, focusAfter, onClose }: { keys: SaleKeys; focu
               <li key={does} className="flex items-center justify-between gap-3">
                 <span>{saleActions[does]}</span>
                 <Button
-                  size="sm" variant={asked === does ? 'secondary' : 'outline'} className="min-w-24" aria-label={asked === does ? `กดคีย์ใหม่ของ ${saleActions[does]}` : `${saleActions[does]} ${keys[does]} กดเพื่อเปลี่ยน`}
+                  data-takes-key={asked === does || undefined} size="sm" variant={asked === does ? 'secondary' : 'outline'} className="min-w-24" aria-label={asked === does ? `กดคีย์ใหม่ของ ${saleActions[does]}` : `${saleActions[does]} ${keys[does]} กดเพื่อเปลี่ยน`}
                   onClick={() => { setAsked(does); setTold('') }} onKeyDown={(event) => hear(event, does)} onBlur={() => setAsked(undefined)}
                 >{asked === does ? 'กดคีย์ใหม่' : keys[does]}</Button>
               </li>

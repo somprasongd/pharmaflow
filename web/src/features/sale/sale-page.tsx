@@ -9,7 +9,7 @@ import { isSameCash, type OtherPaid } from '@/local/paid'
 import { saleKeys, watchSaleKeys, type SaleAction } from '@/local/sale-keys'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
-import { useScanGuard } from '@/ui/dialog'
+import { tellOver, useScanGuard } from '@/ui/dialog'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
@@ -248,11 +248,11 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   }
   /** Also while a bill is put aside. Whoever pressed it types a PIN next, so it never just does nothing. */
   function pressDuty() {
-    if (!document.querySelector('[role=dialog]')) { takeTyped(); return onDutyKey?.() }
-    if (document.querySelector('[data-slot=duty]')) return
-    const title = 'ยังเปิดหน้าต่างลงเวรไม่ได้'
-    sale.closeOf(title)
-    sale.warn({ kind: 'warn', title, text: 'ปิดหน้าต่างที่เปิดอยู่ก่อน แล้วกดอีกครั้ง' })
+    if (!onDutyKey) return
+    if (!document.querySelector('[role=dialog]')) { takeTyped(); return onDutyKey() }
+    // It is open already, or this is the new key for something.
+    if (document.querySelector('[data-slot=duty]') || document.activeElement?.matches('[data-takes-key]')) return
+    tellOver('ยังเปิดหน้าต่างลงเวรไม่ได้', 'ปิดหน้าต่างที่เปิดอยู่ก่อน แล้วกดอีกครั้ง')
   }
   const keyNow = useRef(doKey)
   useEffect(() => { keyNow.current = doKey })
@@ -290,7 +290,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const serverTime = formatDateTime(new Date(props.set.serverTime).toISOString())
   return (
     <div {...useScanGuard()} className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] min-[60rem]:grid-cols-[minmax(0,1fr)_22rem] min-[60rem]:grid-rows-1">
-      <section aria-label="ใส่สินค้า" className="flex min-h-0 min-w-0 flex-col gap-3 p-3 md:p-4">
+      <section aria-label="ใส่สินค้า" className="flex min-h-0 min-w-0 flex-col gap-3 p-3 max-sm:gap-2 max-sm:p-2 md:p-4">
         <SaleSearch
           {...sale} input={search} shortcut={keys.search} beside={<>{!cart.lines.length && besideEmpty}{parking}</>} onMove={move} onCode={(entry) => (isCovered() ? refuseScan() : sale.take(entry))}
           onPick={({ product }, quantity) => {
@@ -306,7 +306,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         {troubles.length + doubts.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}
           {doubts.map((doubt) => <TroubleNotice key={doubt.id} trouble={doubtWords(doubt)} onClose={() => { keepFocus(); bills.seeDoubt(doubt.id) }} />)}</div>}
       </section>
-      <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
+      <section aria-label="ยอดของบิล" className="flex min-h-0 flex-col gap-2 border-t border-border p-3 max-sm:px-2 max-sm:pt-2 max-[60rem]:max-h-[45dvh] max-[60rem]:overflow-y-auto md:p-4 min-[60rem]:justify-end min-[60rem]:border-t-0 min-[60rem]:border-l">
         {payment === 'paying' && !isPayOpen && <Notice kind="block" title="บิลนี้อยู่ที่หน้ารับเงิน" actions={<Button variant="outline" className="h-auto! min-h-control py-1.5 whitespace-normal!" onClick={() => { keepFocus(); bills.comeBack() }}>ยังไม่ได้รับเงิน กลับมาขายต่อ</Button>}>แก้หรือส่งไปรับเงินซ้ำไม่ได้ ถ้าหน้ารับเงินหายไปแล้ว ดูก่อนว่ารับเงินจากลูกค้าหรือยัง</Notice>}
         {!payment && [soldBefore, word].map((its) => its && <Notice key={its.title} kind={its.kind} title={its.title}>{its.text}</Notice>)}
         {takenNote && <Notice kind="warn" title={takenNote.title} actions={<Button variant="outline" onClick={() => { keepFocus(); bills.seeTaken() }}>รับทราบ</Button>}>{takenNote.text}</Notice>}
@@ -341,7 +341,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
-          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'moved' || checking === 'rounding' ? checking : undefined} isForCoverage={checking === 'coverage'} isUnsure={isUnsure} taken={noDuty ?? takenNote} checkPin={sale.checkPin} whyNobody={props.pins?.whyNobody} productName={sale.nameOf} staffName={nameOfStaff}
+          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'moved' || checking === 'rounding' ? checking : undefined} isForCoverage={checking === 'coverage'} isUnsure={isUnsure} noDuty={noDuty} taken={takenNote} checkPin={sale.checkPin} whyNobody={props.pins?.whyNobody} productName={sale.nameOf} staffName={nameOfStaff}
           onAsk={() => { setChecking(null); askHistory(true) }} onAccept={sale.accept} onTakeOver={sale.takeOver} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
         />
       )}
