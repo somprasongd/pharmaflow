@@ -55,7 +55,7 @@ func TestTheOwnerSeesADiscountOverTheCeiling(t *testing.T) {
 	equal(t, "BIL-01/S216 when it came", fmt.Sprint(page.Items[0].ReceivedAt.UnixMicro()), s.rows(t, "select (extract(epoch from created_at) * 1000000)::bigint from sale.sale"))
 	equal(t, "BIL-01/S216 one of them, all that it says", strings.NewReplacer(`"soldAt":`+at, `"soldAt":"sold"`, came, `"came"`).Replace(body(page.Items[1])),
 		`{"amountSatang":150,"billId":1,"deviceId":1,"deviceName":"หน้าร้าน","isUnproven":false,"line":2,"no":"RX-2569-12-A-000001","receivedAt":"came","sellerId":3,"sellerName":"สมมติ ผู้ช่วย","soldAt":"sold","staffId":3,"staffName":"สมมติ ผู้ช่วย","topic":"discount"}`)
-	equal(t, "BIL-01/S217 one bill", body(page.People), `[{"amountSatang":335,"billCount":1,"isAmountPartial":false,"isUnproven":false,"staffId":3,"staffName":"สมมติ ผู้ช่วย"}]`)
+	equal(t, "BIL-01/S217 one bill", body(page.People), `[{"amountSatang":335,"billCount":1,"isAmountPartial":false,"isUnproven":false,"staffId":3,"staffName":"สมมติ ผู้ช่วย","topic":"discount"}]`)
 }
 
 func TestWhatIsForTheOwnerAndWhatWaits(t *testing.T) {
@@ -91,20 +91,23 @@ func TestWhatIsForTheOwnerAndWhatWaits(t *testing.T) {
 	}
 }
 
-// listing is a bill of seller at a moment, with what is for the owner in it, such as "(4, 100)": who gave it and how much.
-func listing(shop int, sold string, seller int, all string) string {
-	return fmt.Sprintf(`insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, seller_id, sold_at, created_at) select shop_id, legal_entity_id, gen_random_uuid(), device.id, '{}', '', %d, '%s', '2026-12-28 12:00+07'
+// listing is a bill of seller, sold and come at a moment each, with what is for the owner in it, such as "(4, 100)": who gave it and how much, one for each line.
+func listing(shop int, sold, came string, seller int, topic, all string) string {
+	return fmt.Sprintf(`insert into sale.sale (shop_id, legal_entity_id, event_id, device_id, content, bill_no, seller_id, sold_at, created_at) select shop_id, legal_entity_id, gen_random_uuid(), device.id, '{}', '', %d, '%s', '%s'
 			from org.device join org.shop on shop.id = shop_id where shop_id = %d order by device.id limit 1;
-		insert into sale.sale_review (shop_id, sale_id, topic, staff_id, amount) select %[3]d, (select max(id) from sale.sale), 'discount', staff, amount from (values %[4]s) as v (staff, amount);`, seller, sold, shop, all)
+		create temp table its on commit drop as select row_number() over () as n, staff, amount from (values %s) as v (staff, amount);
+		insert into sale.sale_line (shop_id, sale_id, position, printed_name, unit_name, factor, qty) select %[4]d, (select max(id) from sale.sale), n, 'สมมติ', 'สมมติ', 1, 1 from its;
+		insert into sale.sale_review (shop_id, sale_id, line_id, topic, staff_id, amount) select %[4]d, l.sale_id, l.id, '%[6]s', staff, amount from its join sale.sale_line l on l.position = n and l.sale_id = (select max(id) from sale.sale);
+		drop table its;`, seller, sold, came, shop, all, topic)
 }
 
 func TestTheListOfTheOwner(t *testing.T) {
 	s := setup(t)
-	s.run(t, "alter table sale.sale_review drop constraint sale_review_once, disable trigger keep; "+
-		listing(1, "2026-12-27 23:59+07", 3, "(3, 100), (3, 50)")+
-		listing(1, "2026-12-28 00:00+07", 3, "(4, 1000), (3, null)")+
-		listing(1, "2026-12-28 09:00+07", 4, "(null::bigint, null::bigint), (4, 5)")+
-		listing(2, "2026-12-28 09:00+07", 2, "(2, 7)"))
+	s.run(t, "alter table sale.sale_review disable trigger keep; alter table sale.sale_line disable trigger keep; "+
+		listing(1, "2026-12-27 23:59+07", "2026-12-27 23:59+07", 3, "discount", "(3, 100), (3, 50)")+
+		listing(1, "2026-12-28 00:00+07", "2026-12-28 00:00+07", 3, "discount", "(4, 1000), (3, null)")+
+		listing(1, "2026-12-28 09:00+07", "2026-12-28 09:00+07", 4, "discount", "(null::bigint, null::bigint), (4, 5)")+
+		listing(2, "2026-12-28 09:00+07", "2026-12-28 09:00+07", 2, "discount", "(2, 7)"))
 	now := time.Date(2026, 12, 28, 23, 0, 0, 0, thai)
 	claimed := map[bool]string{true: "claimed "}
 	say := func(who viewer, p saleapi.ListForOwnerParams) (all string) {
@@ -128,34 +131,106 @@ func TestTheListOfTheOwner(t *testing.T) {
 		return saleapi.ListForOwnerParams{From: &from, To: &to, StaffId: staff}
 	}
 	const people = "| claimed 4:1:1000:false 3:2:150:true 4:1:5:false ?:1:?:true"
-	equal(t, "BIL-01/S216 BIL-01/S217 all", say(manager, saleapi.ListForOwnerParams{}), "3:4:5 3:?:? 2:3:? 2:claimed 4:1000 1:3:50 1:3:100 "+people)
-	equal(t, "BIL-01/S217 what somebody sold, whomever they name", say(manager, saleapi.ListForOwnerParams{SellerId: new(int64(3))}), "2:3:? 2:claimed 4:1000 1:3:50 1:3:100 "+people)
-	equal(t, "BIL-01/S216 BIL-01/S217 of one", say(manager, saleapi.ListForOwnerParams{StaffId: new(int64(3))}), "2:3:? 1:3:50 1:3:100 "+people)
-	equal(t, "BIL-01/S216 the day before, in Thailand", say(manager, days("2026-12-27", "2026-12-27", nil)), "1:3:50 1:3:100 | 3:1:150:false")
-	equal(t, "BIL-01/S216 the day", say(manager, days("2026-12-28", "2026-12-28", nil)), "3:4:5 3:?:? 2:3:? 2:claimed 4:1000 | claimed 4:1:1000:false 4:1:5:false 3:1:?:true ?:1:?:true")
+	equal(t, "BIL-01/S216 BIL-01/S217 all", say(manager, saleapi.ListForOwnerParams{}), "3:?:? 3:4:5 2:claimed 4:1000 2:3:? 1:3:100 1:3:50 "+people)
+	equal(t, "BIL-01/S217 what somebody sold, whomever they name", say(manager, saleapi.ListForOwnerParams{SellerId: new(int64(3))}), "2:claimed 4:1000 2:3:? 1:3:100 1:3:50 "+people)
+	equal(t, "BIL-01/S216 BIL-01/S217 of one", say(manager, saleapi.ListForOwnerParams{StaffId: new(int64(3))}), "2:3:? 1:3:100 1:3:50 "+people)
+	equal(t, "BIL-01/S216 the day before, in Thailand", say(manager, days("2026-12-27", "2026-12-27", nil)), "1:3:100 1:3:50 | 3:1:150:false")
+	equal(t, "BIL-01/S216 the day", say(manager, days("2026-12-28", "2026-12-28", nil)), "3:?:? 3:4:5 2:claimed 4:1000 2:3:? | claimed 4:1:1000:false 4:1:5:false 3:1:?:true ?:1:?:true")
 	equal(t, "BIL-01/S218 another shop", say(viewer{Actor: branch}, saleapi.ListForOwnerParams{}), "4:2:7 | 2:1:7:false")
 	own := manager
 	own.Staff, own.onlyOwn = 4, true
-	equal(t, "BIL-01/S218 only their own bills", say(own, saleapi.ListForOwnerParams{}), "3:4:5 3:?:? | 4:1:5:false ?:1:?:true")
+	equal(t, "BIL-01/S218 only their own bills", say(own, saleapi.ListForOwnerParams{}), "3:?:? 3:4:5 | 4:1:5:false ?:1:?:true")
 	for what, p := range map[string]saleapi.ListForOwnerParams{"no day": days("2026-02-30", "", nil), "backwards": days("2026-12-28", "2026-12-27", nil), "no page": {Page: new("x")}} {
 		if _, err := s.ownerList(t.Context(), manager, now, p); err == nil {
 			t.Errorf("BIL-01/S216 %s is refused", what)
 		}
 	}
 
-	s.run(t, listing(1, "2026-12-20 09:00+07", 3, "(3, 1)"+strings.Repeat(", (3, 1)", 2*onPage))) // all in one bill
-	seen, p := 0, days("2026-12-20", "2026-12-20", nil)
+	s.run(t, listing(1, "2026-12-20 09:00+07", "2026-12-20 09:00+07", 3, "discount", "(3, 1)"+strings.Repeat(", (3, 1)", 2*onPage))) // all in one bill
+	lines, p := []int32{}, days("2026-12-20", "2026-12-20", nil)
 	for i, want := range []int{onPage, onPage, 1} {
 		page := s.forOwner(t, manager, now, p)
 		for _, one := range page.Items {
-			seen += int(*one.AmountSatang)
+			lines = append(lines, *one.Line)
 		}
-		if len(page.Items) != want || (page.Next == nil) != (i == 2) || body(page.People) != `[{"amountSatang":101,"billCount":1,"isAmountPartial":false,"isUnproven":false,"staffId":3,"staffName":null}]` {
+		if len(page.Items) != want || (page.Next == nil) != (i == 2) || body(page.People) != `[{"amountSatang":101,"billCount":1,"isAmountPartial":false,"isUnproven":false,"staffId":3,"staffName":null,"topic":"discount"}]` {
 			t.Fatalf("BIL-01/S216 BIL-01/S217 page %d has %d: %s", i, len(page.Items), body(page.People))
 		}
-		if p.Page = page.Next; i < 2 && !strings.HasSuffix(*p.Page, "."+s.rows(t, fmt.Sprintf("select id from sale.sale_review order by id desc offset %d limit 1", (i+1)*onPage-1))) {
-			t.Errorf("BIL-01/S216 page %d ends at %s", i, *p.Page)
-		}
+		p.Page = page.Next
 	}
-	equal(t, "BIL-01/S216 each once", fmt.Sprint(seen), fmt.Sprint(2*onPage+1))
+	whole := make([]int32, 2*onPage+1)
+	for i := range whole {
+		whole[i] = int32(i + 1)
+	}
+	equal(t, "BIL-01/S216 BIL-01/S230 each once", fmt.Sprint(lines), fmt.Sprint(whole))
+}
+
+// A made-up cost of seven digits, so that a sign of it anywhere is found.
+const secretCost = 7654321
+
+func TestLateBillsAndCosts(t *testing.T) {
+	s := setup(t)
+	now := time.Date(2026, 12, 28, 23, 0, 0, 0, thai)
+	bills := func(topic string) string {
+		return "alter table sale.sale_review disable trigger keep; alter table sale.sale_line disable trigger keep; " +
+			listing(1, "2026-12-28 09:00+07", "2026-12-28 09:01+07", 3, "discount", "(3, 100), (3, 50)") +
+			listing(1, "2026-10-01 09:00+07", "2026-12-28 10:00+07", 4, "discount", "(4, 7), (4, null)") + // three months on the way
+			listing(1, "2026-12-27 09:00+07", "2026-12-29 09:00+07", 3, "discount", "(3, 9)") + // it came after now
+			listing(1, "2026-12-20 09:00+07", "2026-12-20 09:00+07", 3, "discount", "(3, 1)") +
+			listing(1, "2026-12-28 08:00+07", "2026-12-28 08:00+07", 3, topic, fmt.Sprintf("(3, %d), (3, 11)"+strings.Repeat(", (3, 1)", onPage), secretCost)) +
+			listing(2, "2026-12-28 08:00+07", "2026-12-28 08:00+07", 2, topic, fmt.Sprintf("(2, %d)", secretCost))
+	}
+	s.run(t, bills("below_cost"))
+	noCosts, week := manager, saleapi.ListForOwnerParams{From: new("2026-12-22"), To: new("2026-12-28")}
+	noCosts.seesCosts = false
+	say := func(p saleapi.ListForOwnerParams) (all string) {
+		for _, one := range s.forOwner(t, noCosts, now, p).Items {
+			all += fmt.Sprint(one.BillId, ":", *one.Line, " ")
+		}
+		return all
+	}
+	equal(t, "BIL-01/S229 BIL-01/S230 sold or come in the week, what came last first", say(week), "3:1 2:1 2:2 1:1 1:2 ")
+	equal(t, "BIL-01/S229 the day when it was sold", say(saleapi.ListForOwnerParams{From: new("2026-10-01"), To: new("2026-10-01")}), "2:1 2:2 ")
+	equal(t, "BIL-01/S229 the day when it came", say(saleapi.ListForOwnerParams{From: new("2026-12-29"), To: new("2026-12-29")}), "3:1 ")
+	people := func(page saleapi.OwnerListPage) (all string) {
+		for _, one := range page.People {
+			all += fmt.Sprint(one.Topic, ":", *one.StaffId, ":", one.BillCount, ":", *one.AmountSatang, ":", one.IsAmountPartial, " ")
+		}
+		return all
+	}
+	all := s.forOwner(t, manager, now, week)
+	equal(t, "BIL-01/S229 BIL-01/S233 the sums, of each topic", people(all), fmt.Sprintf("discount:3:2:159:false discount:4:1:7:true below_cost:3:1:%d:false ", secretCost+11+onPage))
+	last := all.Items[onPage-1]
+	equal(t, "BIL-01/S232 who may see costs", fmt.Sprint(len(all.Items), last.Topic, *last.Line, all.Next != nil), fmt.Sprintf("%d%s%d true", onPage, saleapi.BelowCost, onPage-5))
+	week.Page = all.Next
+	equal(t, "BIL-01/S230 and the rest", fmt.Sprint(len(s.forOwner(t, manager, now, week).Items)), "7")
+	week.Page = nil
+	week.Topic = new(saleapi.Discount)
+	equal(t, "BIL-01/S233 only discounts, and the sums stay", say(week)+people(s.forOwner(t, manager, now, week)), "3:1 2:1 2:2 1:1 1:2 "+people(all))
+	week.Topic = new(saleapi.BelowCost)
+	its := s.forOwner(t, manager, now, week)
+	equal(t, "BIL-01/S233 only what is below its cost", fmt.Sprint(len(its.Items), its.Items[0].BillId, *its.Items[0].AmountSatang, its.Next != nil), fmt.Sprintf("%d 5 %d true", onPage, secretCost))
+
+	// All that somebody without the right can ask gets the same as if there were none, letter by letter.
+	own := noCosts
+	own.Staff, own.onlyOwn = 3, true
+	asks := func() (all string) {
+		for _, who := range []viewer{noCosts, own, {Actor: branch}} {
+			for _, p := range []saleapi.ListForOwnerParams{{}, {Topic: new(saleapi.Discount)}, {Topic: new(saleapi.BelowCost)}, {StaffId: new(int64(3))}, {SellerId: new(int64(3))}, {Page: new("1798426800000000.5.3.below_cost")}} {
+				all += body(s.forOwner(t, who, now, p)) + "\n"
+			}
+		}
+		return all
+	}
+	seen := asks()
+	ownCosts := own
+	ownCosts.seesCosts = true
+	equal(t, "BIL-01/S232 only of their own bills", people(s.forOwner(t, ownCosts, now, saleapi.ListForOwnerParams{Topic: new(saleapi.BelowCost)})), fmt.Sprintf("discount:3:3:160:false below_cost:3:1:%d:false ", secretCost+11+onPage))
+	ownCosts.Staff = 4
+	equal(t, "BIL-01/S232 not of those of others", people(s.forOwner(t, ownCosts, now, saleapi.ListForOwnerParams{})), "discount:4:1:7:true ")
+	s.run(t, "delete from sale.sale_review where topic = 'below_cost'")
+	equal(t, "BIL-01/S232 no sign of a cost", seen, asks())
+	if strings.Contains(seen, "76543") || strings.Contains(seen, "below") {
+		t.Errorf("BIL-01/S232 %s", seen)
+	}
 }

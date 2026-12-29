@@ -21,8 +21,8 @@ const (
 	pharmacistCeiling = 1000 // hundredths of a percent, until a shop can set it (docs/design/02-flows-rules.md section 2). An owner has none, and others may give nothing
 )
 
-// said is what the bill says itself, whatever its time and prices were. costs: of each line, empty when not known.
-func said(b Bill, costs []string) (all []ask) {
+// said is what the bill says itself, whatever its time and prices were.
+func said(b Bill) (all []ask) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	add(b.RulesVersion != rulesVersion, 0, RulesOther)
 	add(slices.ContainsFunc(b.Approvals, func(a Approval) bool { _, isRight := a.read(); return !isRight }), 0, ApprovalUnreadable)
@@ -30,7 +30,6 @@ func said(b Bill, costs []string) (all []ask) {
 	all = append(all, ofPayments(b)...)
 	for i, l := range b.Lines {
 		add(l.From == catalog.FromMember, i+1, MemberPrice)
-		add(isBelow(l.Total, l.Discount, costs[i]), i+1, BelowCost)
 	}
 	return all
 }
@@ -64,9 +63,9 @@ func (s *sums) add(line int, total, share int64) {
 // lookAgain says what the server finds when it prices the bill again as of at, when it was sold. It only reads and takes no
 // lock, and asks the database as often for one line as for a thousand. When it fails the bill stays, with CheckFailed: an
 // error is only that the transaction is lost. event: of the bill. others: see strangers.
-func lookAgain(ctx context.Context, tx *db.Tx, event pgtype.UUID, at time.Time, b Bill, units []catalog.Unit, others []int64, costs []string) (all found, err error) {
+func lookAgain(ctx context.Context, tx *db.Tx, event pgtype.UUID, at time.Time, b Bill, units []catalog.Unit, others []int64) (all found, err error) {
 	failed, err := tx.Try(ctx, func() (err error) {
-		all, err = look(ctx, tx, event, at, b, units, others, costs)
+		all, err = look(ctx, tx, event, at, b, units, others)
 		return err
 	})
 	if failed != nil && err == nil {
@@ -76,7 +75,7 @@ func lookAgain(ctx context.Context, tx *db.Tx, event pgtype.UUID, at time.Time, 
 	return all, err
 }
 
-func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b Bill, units []catalog.Unit, others []int64, costs []string) (all found, err error) {
+func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b Bill, units []catalog.Unit, others []int64) (all found, err error) {
 	defer func() {
 		if broke := recover(); broke != nil {
 			err = log.Caught(broke)
@@ -115,7 +114,7 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, b B
 	if err != nil {
 		return all, err
 	}
-	asks, sums, given := ofPrices(b, then, people, isApproved, units, of, prices, costs)
+	asks, sums, given := ofPrices(b, then, people, isApproved, units, of, prices)
 	gates, err := ofGates(ctx, r, b, products)
 	if err != nil {
 		return all, err
@@ -266,7 +265,7 @@ func ofRounding(b Bill, then org.Then) []ask {
 
 // ofPrices compares what the lines cost and whether they could be sold. of: a unit of the product of each line, as in look.
 // isApproved: see ofApprovals.
-func ofPrices(b Bill, then org.Then, people map[int64]org.Was, isApproved bool, units []catalog.Unit, of []int64, prices map[int64]catalog.ToPrice, costs []string) (all []ask, made sums, over []given) {
+func ofPrices(b Bill, then org.Then, people map[int64]org.Was, isApproved bool, units []catalog.Unit, of []int64, prices map[int64]catalog.ToPrice) (all []ask, made sums, over []given) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	opened := func(t org.Topic) bool { return slices.Contains(then.Open, string(t)) }
 	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people), isApproved: isApproved}
@@ -309,7 +308,6 @@ func ofPrices(b Bill, then org.Then, people map[int64]org.Was, isApproved bool, 
 		made.add(i+1, *l.total, amount(l.share))
 		differs(of.Total != nil && (*of.Total != *l.total || of.From != l.from || !reflect.DeepEqual(of.Normal, l.normal.Total)), i+1, LineOther)
 		differs(out.total != nil && amount(of.Discount) != amount(l.share), i+1, DiscountOther)
-		add(isBelow(l.total, l.share, costs[i]), i+1, BelowCost)
 	}
 	for _, a := range asks {
 		add(a.why == normalUnknown, a.line, a.why) // the others are in over, for the owner and not for the queue
@@ -345,12 +343,40 @@ func amount(satang *int64) int64 {
 	return *satang
 }
 
-// isBelow compares as gate 14 of packages/rules does: what was paid, with VAT, and all that the line cost.
-func isBelow(total, off *int64, cost string) bool {
+// below is how much less than its cost a line brought in, compared as gate 14 of packages/rules does: what was paid, with VAT, and all that the
+// line cost. 0: not less, or nobody can tell. cost: empty when a part of it is not known.
+func below(total, off *int64, cost string) *big.Rat {
 	all, isKnown := new(big.Rat).SetString(cost)
 	if total == nil || !isKnown {
-		return false
+		return new(big.Rat)
 	}
 	paid := new(big.Rat).SetInt64(*total) // a device may say what is too much for an int64 when it is subtracted
-	return paid.Sub(paid, new(big.Rat).SetInt64(amount(off))).Cmp(all) < 0
+	if all.Sub(all, paid.Sub(paid, new(big.Rat).SetInt64(amount(off)))); all.Sign() < 0 {
+		return new(big.Rat)
+	}
+	return all
+}
+
+// mostBelow is far more than any line costs. Of more nobody knows how much, so that what a broken device says cannot make a sum that is too large to read.
+const mostBelow = 1_000_000_000_000
+
+// ofCosts are the lines below their cost, by what the device says that they came to or by made, whichever is less. by: who sold it. A part of a satang counts as one.
+func ofCosts(b Bill, costs []string, made sums) (all []given) {
+	for i, cost := range costs {
+		low := below(b.Lines[i].Total, b.Lines[i].Discount, cost)
+		if n := slices.Index(made.lines, i+1); n >= 0 {
+			if ours := below(&made.totals[n], &made.shares[n], cost); ours.Cmp(low) > 0 {
+				low = ours
+			}
+		}
+		if low.Sign() == 0 {
+			continue
+		}
+		one := given{i + 1, b.Seller, nil}
+		if satang, part := new(big.Int).QuoRem(low.Num(), low.Denom(), new(big.Int)); satang.IsInt64() && satang.Int64() < mostBelow {
+			one.satang = new(satang.Int64() + int64(part.Sign()))
+		}
+		all = append(all, one)
+	}
+	return all
 }

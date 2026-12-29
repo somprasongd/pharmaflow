@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -105,8 +106,8 @@ func (s shop) reasons(t *testing.T, event byte, b Bill) (all string) {
 	return all + s.rows(t, fmt.Sprintf(listed, is.ID))
 }
 
-// listed is what the owner may look at of a bill: the line, or 0 for all of it, who gave it and how much, as "owner:0:3:100 ".
-const listed = "select coalesce(string_agg(concat_ws(':', 'owner', coalesce(l.position, 0), coalesce(r.staff_id::text, '?'), coalesce(r.amount::text, '?')) || ' ', '' order by r.id), '') from sale.sale_review r left join sale.sale_line l on l.id = r.line_id where r.sale_id = %d"
+// listed is what the owner may look at of a bill: the line, or 0 for all of it, who gave it and how much, as "owner:0:3:100 ", or "below_cost:1:3:100 ".
+const listed = "select coalesce(string_agg(concat_ws(':', case r.topic when 'discount' then 'owner' else r.topic end, coalesce(l.position, 0), coalesce(r.staff_id::text, '?'), coalesce(r.amount::text, '?')) || ' ', '' order by r.id), '') from sale.sale_review r left join sale.sale_line l on l.id = r.line_id where r.sale_id = %d"
 
 func TestBillThatIsNotWhatItCosts(t *testing.T) {
 	s := setup(t)
@@ -196,7 +197,7 @@ func TestBelowCost(t *testing.T) {
 	if err := dbtest.Exec(t, s.pool, more); err != nil {
 		t.Fatal(err)
 	}
-	s.receive(t, 1, 2, 10, new("2099-12-31"), new(int64(9990))) // 9.99 baht for each
+	s.receive(t, 1, 2, 20, new("2099-12-31"), new(int64(19980))) // 9.99 baht for each
 	s.receive(t, 2, 1, 1, new("2099-12-31"), new(int64(1001)))
 	if err := dbtest.Exec(t, s.pool, "update stock.lot set created_at = '2026-01-01Z'"); err != nil {
 		t.Fatal(err)
@@ -204,30 +205,60 @@ func TestBelowCost(t *testing.T) {
 	stranger := pieces(1, 1)
 	stranger.Unit = 3
 	for i, one := range []struct {
-		what  string
-		bill  Bill
-		want  string
-		below []int32
+		what string
+		bill Bill
+		want string
 	}{
-		{"at a satang more", sold(soaps(1, 1000)), "", nil},
-		{"after a discount", off(sold(soaps(1, 1000), soaps(1, 1000)), 4, 2, 2), "", []int32{1, 2}},
-		{"by a price that somebody set", sold(soaps(1, 1000), set(soaps(1, 1000), 998)), "", []int32{2}},
-		{"the device says it is more", with(off(sold(soaps(1, 1000)), 4), func(b *Bill) { b.Total, b.Cash = new(int64(996)), paid(new(int64(996))) }), "1:discount_other ", []int32{1}},
-		{"a part has no known cost", sold(set(pieces(1, 2), 1)), "1:no_discount 0:no_total ", nil},
-		{"with a line that nobody can price, and no total of the device", with(sold(set(soaps(1, 1000), 998), stranger), func(b *Bill) { b.Lines[0].Total = nil }), "1:total_unknown 2:unit_other 0:no_total ", []int32{1}},
+		{"at a satang more", sold(soaps(1, 1000)), ""},
+		{"after a discount", off(sold(soaps(1, 1000), soaps(1, 1000)), 4, 2, 2), "below_cost:1:1:1 below_cost:2:1:1 "},
+		{"by a price that somebody set", sold(soaps(1, 1000), set(soaps(1, 1000), 998)), "below_cost:2:1:1 "},
+		{"the device says it is more", with(off(sold(soaps(1, 1000)), 4), func(b *Bill) { b.Total, b.Cash = new(int64(996)), paid(new(int64(996))) }), "1:discount_other below_cost:1:1:3 "},
+		{"a part has no known cost", sold(set(pieces(1, 2), 1)), "1:no_discount 0:no_total "},
+		{"with a line that nobody can price, and no total of the device", with(sold(set(soaps(1, 1000), 998), stranger), func(b *Bill) { b.Lines[0].Total = nil }), "1:total_unknown 2:unit_other 0:no_total below_cost:1:1:1 "},
+		{"nobody knows when", with(sold(set(soaps(1, 1000), 998)), func(b *Bill) { b.SoldAt = "x" }), "0:sold_at_wrong owner:1:1:? below_cost:1:1:1 "},
+		{"too much off as well", with(sold(set(soaps(1, 1000), 850)), func(b *Bill) { gave(b, 3, 3) }), "owner:1:3:150 below_cost:1:3:149 "},
 	} {
-		var is Recorded
-		got := s.reasons(t, byte(i+1), one.bill)
-		_ = json.Unmarshal([]byte(s.record(t, till, byte(i+1), one.bill)), &is) // the second time it was there
-		equal(t, "BIL-01/S31 "+one.what, got, one.want)
-		if !slices.Equal(is.Below, one.below) {
-			t.Errorf("BIL-01/S31 %s: %v, want %v", one.what, is.Below, one.below)
-		}
+		equal(t, "BIL-01/S31 BIL-01/S231 "+one.what, s.reasons(t, byte(i+1), one.bill), one.want)
 	}
+	equal(t, "BIL-01/S231 nothing of it waits", s.rows(t, "select count(*) from sale.sale_check where why = 'below_cost'"), "0")
 	low := off(sold(soaps(1, 1000)), 4, 4)
 	low.No, low.SoldAt = "RX-2569-12-A-000099", time.Now().Format(time.RFC3339)
-	equal(t, "BIL-01/S31 the device gets no hint", s.send(t, 1, event(9), "9", body(low)), `{"result":"recorded","billId":13,"checks":0}`)
-	equal(t, "BIL-01/S31 and it is kept", s.rows(t, "select why from sale.sale_check where sale_id = 13"), BelowCost)
+	equal(t, "BIL-01/S31 the device gets no hint", s.send(t, 1, event(9), "9", body(low)), `{"result":"recorded","billId":9,"checks":0}`)
+	equal(t, "BIL-01/S31 and it is kept", s.rows(t, fmt.Sprintf(listed, 9)), "below_cost:1:1:3 ")
+	var is Recorded
+	s.asBefore(t)
+	_ = json.Unmarshal([]byte(s.record(t, till, 2, off(sold(soaps(1, 1000), soaps(1, 1000)), 4, 2, 2))), &is)
+	equal(t, "BIL-01/S31 of a bill from before", fmt.Sprint(is.Below), "[1 2]")
+
+	s.run(t, "revoke select on catalog.product_price from pharmaflow_app")
+	equal(t, "BIL-01/S231 when nothing can be compared", s.reasons(t, 20, sold(set(soaps(1, 1000), 998))), "0:check_failed owner:1:1:? below_cost:1:1:1 ")
+}
+
+func TestHowMuchBelowCost(t *testing.T) {
+	n := func(satang int64) *int64 { return &satang }
+	for _, one := range []struct {
+		what  string
+		total *int64
+		cost  string
+		made  sums
+		want  string
+	}{
+		{"a part of a satang counts as one", n(333), "333.33333", sums{}, "1"},
+		{"as much as it cost", n(333), "333", sums{}, ""},
+		{"the server makes it less", n(300), "333", sums{lines: []int{1}, totals: []int64{290}, shares: []int64{0}}, "43"},
+		{"the device makes it less", n(280), "333", sums{lines: []int{1}, totals: []int64{290}, shares: []int64{0}}, "53"},
+		{"a cost that nobody knows", n(1), "", sums{lines: []int{1}, totals: []int64{1}, shares: []int64{0}}, ""},
+		{"nobody knows what it came to", nil, "333", sums{}, ""},
+		{"more than anything costs", n(math.MinInt64), "333", sums{}, "?"},
+	} {
+		got := ""
+		for _, g := range ofCosts(Bill{Seller: n(3), Lines: []Line{{Total: one.total}}}, []string{one.cost}, one.made) {
+			if got = "?"; g.satang != nil {
+				got = fmt.Sprint(*g.satang)
+			}
+		}
+		equal(t, "BIL-01/S231 "+one.what, got, one.want)
+	}
 }
 
 func TestCompareThatFails(t *testing.T) {
@@ -240,7 +271,7 @@ func TestCompareThatFails(t *testing.T) {
 	equal(t, "BIL-01/S33", s.send(t, 1, event(1), "1", body(b)), `{"result":"recorded","billId":1,"checks":1}`)
 	equal(t, "BIL-01/S33 the reasons and the stock", s.rows(t, "select why from sale.sale_check order by id")+"|"+s.rows(t, left), "check_failed|1 4")
 	equal(t, "BIL-01/S33 BIL-01/S214 the price that somebody set", s.rows(t, fmt.Sprintf(listed, 1)), "owner:1:1:? ")
-	if _, err := look(t.Context(), nil, pgtype.UUID{}, time.Now(), b, nil, nil, nil); err == nil {
+	if _, err := look(t.Context(), nil, pgtype.UUID{}, time.Now(), b, nil, nil); err == nil {
 		t.Error("BIL-01/S33 a mistake of the program ends it")
 	}
 }
@@ -258,7 +289,7 @@ func TestCompareAsksOnce(t *testing.T) {
 		b := sold(slices.Repeat([]Line{pieces(1, 1), soaps(1, 1000), box()}, lines)...)
 		if err := dbtest.Write(t, db.New(pool), till, func(ctx context.Context, tx *db.Tx) error {
 			before := asked.n
-			_, err := lookAgain(ctx, tx, pgtype.UUID{}, time.Now(), b, nil, nil, make([]string, len(b.Lines)))
+			_, err := lookAgain(ctx, tx, pgtype.UUID{}, time.Now(), b, nil, nil)
 			n = asked.n - before
 			return err
 		}); err != nil {

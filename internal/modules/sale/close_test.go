@@ -227,6 +227,7 @@ func TestCloseSaysNothingOfCosts(t *testing.T) {
 		low := s.cheap(t)
 		s.send(t, 1, event(1), "1", body(bill(1, low)))
 		s.send(t, 1, event(2), "2", body(wrong(2, low)))
+		s.asBefore(t)
 		if !isBelow {
 			s.run(t, "alter table sale.sale_check disable trigger keep; delete from sale.sale_check where why = 'below_cost'; alter table sale.sale_check enable trigger keep")
 		}
@@ -273,6 +274,7 @@ func TestWhoIsPartOfABill(t *testing.T) {
 
 	s = withClosers(t)
 	s.send(t, 1, event(1), "1", body(wrong(1, s.cheap(t))))
+	s.asBefore(t)
 	s.run(t, "update org.staff set active = false where id = 3")
 	equal(t, "BIL-01/S57 4 can close the reason that is not about costs", s.closes(t, 1, s.ref(t, 1), why)+" "+s.closes(t, 4, s.ref(t, 4), why), "own_bill สมมติ สี่ false")
 	equal(t, "BIL-01/S57 and nobody else sees the other", s.closes(t, 1, s.ref(t, 1), why)+"|"+s.entries(t, of(1)), "สมมติ เจ้าของ true|")
@@ -324,6 +326,7 @@ func TestCountToClose(t *testing.T) {
 	s.send(t, 1, event(2), "2", body(wrong(2, low)))
 	s.send(t, 1, event(3), "3", "x")
 	s.send(t, 1, event(3), "3", "y")
+	s.asBefore(t)
 	counts("who sold them, who sees costs, who does not, who sees only their own bills, and who has no right", "1 3 2 0 0")
 	ref := s.ref(t, 4) // of 3
 	s.closes(t, 4, ref, why)
@@ -404,9 +407,11 @@ func TestCountIsWhatCanBeClosed(t *testing.T) {
 	all.Lines[0].OverrideBy, all.Lines[1].OverrideBy = new(int64(3)), new(int64(4))
 	s.send(t, 1, event(5), "5", body(all))
 	s.send(t, 1, event(6), "6", "x")
+	s.asBefore(t)
 	s.closes(t, 3, s.ref(t, 3), why)
 	s.isUsedBy(t, 4)
 	s.send(t, 1, event(6), "6", strings.Replace(body(by(6, 4)), "{", `{"more":1,`, 1))
+	s.asBefore(t)
 	for _, one := range []struct{ staff, want int64 }{{5, 0}, {4, 3}, {1, 5}, {3, 1}} {
 		counted, closed := int64(-1), int64(0)
 		if err := dbtest.Read(t, s.db, of(one.staff).Actor, func(ctx context.Context, r db.Reader) (err error) {

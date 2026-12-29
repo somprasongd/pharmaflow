@@ -563,21 +563,21 @@ export interface BillPage {
 }
 
 /**
- * More may come
+ * More may come. discount: a discount or a lower price that nobody approved. below_cost: a line that brought in less than it cost, only for who may see costs
  */
-export type OwnerListItemTopic = typeof OwnerListItemTopic[keyof typeof OwnerListItemTopic];
+export type OwnerListTopic = typeof OwnerListTopic[keyof typeof OwnerListTopic];
 
 
-export const OwnerListItemTopic = {
+export const OwnerListTopic = {
   discount: 'discount',
+  below_cost: 'below_cost',
 } as const;
 
 /**
  * Null is not known. One bill can have several
  */
 export interface OwnerListItem {
-  /** More may come */
-  topic: OwnerListItemTopic;
+  topic: OwnerListTopic;
   billId: number;
   /** @nullable */
   no: string | null;
@@ -586,17 +586,17 @@ export interface OwnerListItem {
      * @nullable
      */
   soldAt: string | null;
-  /** When this server got the bill. It can be days after soldAt, by which the list goes */
+  /** When this server got the bill. The list goes by this. It can be days after soldAt */
   receivedAt: string;
   deviceId: number;
   deviceName: string;
   /**
-     * Whose price somebody set, from 1. Null: the discount of the whole bill
+     * From 1. Of discount: whose price somebody set, and null is the discount of the whole bill
      * @nullable
      */
   line: number | null;
   /**
-     * Who gave it, as the bill says
+     * Who gave it, as the bill says. Of below_cost: who sold it
      * @nullable
      */
   staffId: number | null;
@@ -618,13 +618,14 @@ export interface OwnerListItem {
      */
   sellerName: string | null;
   /**
-     * How much less than the normal price, as the server made it
+     * Of discount: how much less than the normal price, as the server made it. Of below_cost: how much less than the cost, of what the device and the server made it the larger
      * @nullable
      */
   amountSatang: number | null;
 }
 
 export interface OwnerListPerson {
+  topic: OwnerListTopic;
   /**
      * Null: the bills do not say who
      * @nullable
@@ -649,7 +650,7 @@ export interface OwnerListPerson {
 
 export interface OwnerListPage {
   items: OwnerListItem[];
-  /** Everybody with a discount from from to to, on whatever page, the largest amount first. Somebody is there twice when some of it is unproven */
+  /** Everybody of each topic from from to to, on whatever page, the largest amount first. Nothing is added up over topics. Somebody is there twice in one when some of it is unproven */
   people: OwnerListPerson[];
   /** The first day that was looked at, such as 2026-12-31 */
   from: string;
@@ -4699,7 +4700,7 @@ export type ListBillQueueParams = {
 
 export type ListForOwnerParams = {
   /**
-   * As in listBills
+   * As in listBills, but a bill is there when it was sold or when it came to the server from from to to
    * @maxLength 10
    */
   from?: string;
@@ -4708,12 +4709,14 @@ export type ListForOwnerParams = {
    * @maxLength 10
    */
   to?: string;
+  /** Only this. people stays as it is */
+  topic?: OwnerListTopic;
   /** Only what this person did, as the bills say. people stays as it is */
   staffId?: number;
   /** Only of bills that this person sold, whomever they name. people stays as it is */
   sellerId?: number;
   /**
-   * next of the answer before, with the same staffId and sellerId and with from and to of that answer
+   * next of the answer before, with the same topic, staffId and sellerId and with from and to of that answer
    * @maxLength 60
    */
   page?: string;
