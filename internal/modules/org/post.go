@@ -135,7 +135,7 @@ func (s *Service) addPost(ctx context.Context, who db.Actor, form postForm) erro
 		if !among(here, form.staff) {
 			wrong = append(wrong, problem.Field{Name: "staffId", Message: "เลือกเภสัชกรของสาขานี้ที่ยังทำงานอยู่และมีเลขใบประกอบวิชาชีพ"})
 		}
-		if form.replaces != 0 && form.replaces != form.staff && !among(here, form.replaces) && !slices.ContainsFunc(all, func(p post) bool { return p.staff == form.replaces || p.replaces == form.replaces }) {
+		if form.kind == substitute && form.replaces != 0 && form.replaces != form.staff && !among(here, form.replaces) && !slices.ContainsFunc(all, func(p post) bool { return p.staff == form.replaces || p.replaces == form.replaces }) {
 			wrong = append(wrong, problem.Field{Name: "replacesStaffId", Message: "เลือกเภสัชกรของสาขานี้ หรือคนที่เคยมีชื่อในรายการนี้"})
 		}
 		if len(wrong) > 0 {

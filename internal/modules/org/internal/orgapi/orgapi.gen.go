@@ -646,7 +646,7 @@ type PharmacistPostState string
 
 // PharmacistPostInput defines model for PharmacistPostInput.
 type PharmacistPostInput struct {
-	// EndsOn The last day. A substitute has one, and stays 60 days at most with the first one
+	// EndsOn The last day. A substitute has one, and stays 60 days at most with the first one. Null: no end is known
 	EndsOn *string `json:"endsOn"`
 
 	// NoticeRef The number of that notice, at most 100 letters

@@ -3260,7 +3260,7 @@ components:
         type: { $ref: "#/components/schemas/PharmacistPostType" }
         replacesStaffId: { type: [integer, "null"], format: int64, description: "Whom a substitute stands in for: one of pharmacists, or somebody in posts. Null for who is in charge" }
         startsOn: { type: string, description: "The first day, in Thai time: 2026-12-31. It may be over" }
-        endsOn: { type: [string, "null"], description: "The last day. A substitute has one, and stays 60 days at most with the first one" }
+        endsOn: { type: [string, "null"], description: "The last day. A substitute has one, and stays 60 days at most with the first one. Null: no end is known" }
         notifiedOn: { type: [string, "null"], description: "When the authority was told, today at the latest. For a substitute before startsOn. Null: not known" }
         noticeRef: { type: [string, "null"], description: "The number of that notice, at most 100 letters" }
     PharmacistPosts:

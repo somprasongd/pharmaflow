@@ -209,6 +209,12 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 		if !had && !has && !slices.Contains(e.Other, f.column) {
 			continue
 		}
+		if e.Table == "org.pharmacist_post" && after == nil { // its rows are only added
+			if f.kind == personField { // who is in charge stands in for nobody
+				continue
+			}
+			f.kind = orgapi.FieldText // not known, while a day of a role that is not there means that it has no end
+		}
 		if f.kind == personField {
 			f.kind, before, after = orgapi.FieldText, called(n.people, number(before)), called(n.people, number(after))
 		}

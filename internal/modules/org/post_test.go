@@ -75,7 +75,7 @@ func TestPharmacistPosts(t *testing.T) {
 	is("SYS-04/S2 the kind and the days", "type startsOn endsOn notifiedOn", me, postForm{staff: pharm, kind: "x", starts: "2026-02-30", ends: "x", notified: "0001-01-01"})
 	is("SYS-04/S2 nothing of a substitute", "endsOn notifiedOn replacesStaffId", me, postForm{staff: pharm, kind: substitute, starts: d(0)})
 	is("SYS-04/S2 for themselves", "replacesStaffId", me, with(func(f *postForm) { f.replaces = second }))
-	is("SYS-04/S2 in charge for somebody", "replacesStaffId", me, postForm{staff: pharm, replaces: second, kind: inCharge, starts: d(0)})
+	is("SYS-04/S2 in charge for somebody", "replacesStaffId", me, postForm{staff: pharm, replaces: helper, kind: inCharge, starts: d(0)})
 	is("SYS-04/S2 told tomorrow", "notifiedOn", me, with(func(f *postForm) { f.starts, f.notified = d(5), d(1) }))
 	is("SYS-04/S2 in charge and told tomorrow", "notifiedOn", me, postForm{staff: pharm, kind: inCharge, starts: d(5), notified: d(1)})
 	is("SYS-04/S2 a long number", "noticeRef", me, with(func(f *postForm) { f.ref = strings.Repeat("ก", 101) }))
@@ -130,9 +130,13 @@ func TestPharmacistPosts(t *testing.T) {
 	}
 
 	trail := traceOf(t, s, me, about(orgapi.TraceKindStaff))
-	for _, part := range []string{`"sentence":"บันทึกเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน"`, `"name":"สมมติ เภสัชสอง"`, `{"after":"ผู้แทน","before":null,"isKept":true,"label":"ชนิด","type":"text"}`, `{"after":"สมมติ เภสัช","before":null,"isKept":true,"label":"แทนใคร","type":"text"}`} {
-		if !strings.Contains(trail, part) {
-			t.Errorf("SYS-04/S7 %s is not in\n%s", part, trail)
+	for part, isIn := range map[string]bool{ // the page says "ไม่ทราบ" where a text has no value
+		`"sentence":"บันทึกเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน"`: true, `"name":"สมมติ เภสัชสอง"`: true, `{"after":"ผู้แทน","before":null,"isKept":true,"label":"ชนิด","type":"text"}`: true,
+		`{"after":"สมมติ เภสัช","before":null,"isKept":true,"label":"แทนใคร","type":"text"}`: true, `"after":null,"before":null,"isKept":true,"label":"แทนใคร"`: false,
+		`{"after":null,"before":null,"isKept":true,"label":"วันสิ้นสุด","type":"text"}`: true, `{"after":null,"before":null,"isKept":true,"label":"วันที่แจ้ง","type":"text"}`: true,
+	} {
+		if strings.Contains(trail, part) != isIn {
+			t.Errorf("SYS-04/S7 %s: it should be there: %v\n%s", part, isIn, trail)
 		}
 	}
 	done := strings.Split(rows(t, owner, "select distinct action from platform.audit_log where action <> '' order by 1"), "\n")
@@ -214,9 +218,8 @@ func TestPostHoldsAsOnTheDevice(t *testing.T) {
 	_, owner := setup(t)
 	for _, c := range file.Cases {
 		in := orgapi.PharmacistPostInput{StaffId: pharm, Type: orgapi.PharmacistPostType(c.Post.Type), StartsOn: c.Post.StartsOn, EndsOn: c.Post.EndsOn, NotifiedOn: c.Post.NotifiedOn}
-		stands, by := "null", new(boss)
 		if c.Post.Type == substitute {
-			in.ReplacesStaffId, stands = by, fmt.Sprint(boss)
+			in.ReplacesStaffId = new(boss)
 		}
 		f := postOf(in)
 		var wrong []string
@@ -226,8 +229,8 @@ func TestPostHoldsAsOnTheDevice(t *testing.T) {
 		if fmt.Sprint(wrong) != fmt.Sprint(c.Wrong) {
 			t.Errorf("SYS-04/S8 %s: wrong %v, want %v", c.Name, wrong, c.Wrong)
 		}
-		_, err := owner.Exec(t.Context(), "insert into org.pharmacist_post (shop_id, staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, created_by) values (1, 2, $1, "+stands+", $2::text::date, $3::text::date, $4::text::date, 1)",
-			c.Post.Type, c.Post.StartsOn, c.Post.EndsOn, c.Post.NotifiedOn)
+		_, err := owner.Exec(t.Context(), "insert into org.pharmacist_post (shop_id, staff_id, type, replaces_staff_id, starts_on, ends_on, notified_on, created_by) values (1, 2, $1, $5, $2::text::date, $3::text::date, $4::text::date, 1)",
+			c.Post.Type, c.Post.StartsOn, c.Post.EndsOn, c.Post.NotifiedOn, in.ReplacesStaffId)
 		if (err == nil) != (len(c.Wrong) == 0) {
 			t.Errorf("SYS-04/S8 %s: the database says %v", c.Name, err)
 		}

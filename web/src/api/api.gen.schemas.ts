@@ -1691,7 +1691,7 @@ export interface PharmacistPostInput {
   /** The first day, in Thai time: 2026-12-31. It may be over */
   startsOn: string;
   /**
-     * The last day. A substitute has one, and stays 60 days at most with the first one
+     * The last day. A substitute has one, and stays 60 days at most with the first one. Null: no end is known
      * @nullable
      */
   endsOn: string | null;
