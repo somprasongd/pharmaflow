@@ -1,4 +1,4 @@
-import { Activity, Archive, BookOpen, ChartColumn, FileSearch, FileText, IdCard, Image, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, Archive, BookOpen, ChartColumn, Eye, FileSearch, FileText, IdCard, Image, Layers, LayoutDashboard, ListTodo, Package, PackagePlus, ReceiptText, Send, Settings, ShoppingCart, Store, Tag, Thermometer, UserCog, Users, Wallet, Wrench, type LucideIcon } from 'lucide-react'
 
 // The rights in docs/design/03-screens-permissions.md section 3 that decide which pages show, and what a page offers.
 const rights = ['sell', 'refund', 'manage-cash', 'view-expected-cash', 'edit-products', 'edit-prices', 'classify-drugs', 'view-cost', 'receive-goods', 'price-on-receipt', 'adjust-stock', 'count-stock', 'pay-suppliers', 'view-customers', 'view-sales-report', 'view-drug-register', 'track-and-trace', 'manage-shop', 'record-duty-pharmacists'] as const
@@ -16,7 +16,7 @@ export type MenuPage = {
 }
 export type MenuGroup = { title: string; pages: MenuPage[] }
 
-// The 20 pages of phase 1. The server uses /api and /assets, so no page may start with those.
+// The 21 pages of phase 1. The server uses /api and /assets, so no page may start with those.
 const groups: MenuGroup[] = [
   { title: 'วันนี้', pages: [
     { path: '/dashboard', title: 'Dashboard', icon: LayoutDashboard },
@@ -26,6 +26,7 @@ const groups: MenuGroup[] = [
     { path: '/sale', title: 'ขาย', icon: ShoppingCart, rights: ['sell'] },
     { path: '/sale/bills', title: 'บิล', icon: ReceiptText, rights: ['sell', 'view-sales-report'] },
     { path: '/sale/shifts', title: 'รอบขาย', icon: Wallet, rights: ['sell', 'manage-cash', 'view-expected-cash'] },
+    { path: '/sale/owner-list', title: 'ให้เจ้าของดู', icon: Eye, rights: ['view-sales-report'] },
   ] },
   { title: 'สินค้า', pages: [
     { path: '/catalog/products', title: 'รายการสินค้า', icon: Package, rights: ['sell', 'edit-products', 'edit-prices', 'classify-drugs'] },

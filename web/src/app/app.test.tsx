@@ -17,7 +17,7 @@ const accountant: Right[] = ['view-cost', 'pay-suppliers', 'view-sales-report', 
 
 const everything = [
   ['วันนี้', 'Dashboard', 'งานค้าง'],
-  ['ขาย', 'ขาย', 'บิล', 'รอบขาย'],
+  ['ขาย', 'ขาย', 'บิล', 'รอบขาย', 'ให้เจ้าของดู'],
   ['สินค้า', 'รายการสินค้า', 'ฉลากยา', 'เครื่องมือข้อมูล'],
   ['คลังและซื้อ', 'รับเข้า', 'ใบรับและเจ้าหนี้', 'ผู้ขาย', 'Lot และวันหมดอายุ', 'ของที่กัก'],
   ['ลูกค้า', 'ลูกค้าและสมาชิก'],
@@ -35,10 +35,10 @@ const show = (path: string, rights: Iterable<Right>) => renderToStaticMarkup(
 )
 const mainOf = (html: string) => /<main.*<\/main>/.exec(html)?.[0] ?? ''
 
-test('menu/S1 all rights show the 8 groups and 20 pages of phase 1', () => {
+test('menu/S1 all rights show the 8 groups and 21 pages of phase 1', () => {
   expect(menuFor(allRights).map((group) => [group.title, ...group.pages.map((page) => page.title)])).toEqual(everything)
   const paths = menuFor(allRights).flatMap((group) => group.pages.map((page) => page.path))
-  expect(new Set(paths).size).toBe(20)
+  expect(new Set(paths).size).toBe(21)
   const html = show('/', allRights)
   for (const path of paths) expect(html).toContain(`href="${path}"`)
 })
@@ -52,11 +52,11 @@ test('menu/S3 a pharmacist', () => {
 })
 
 test('menu/S4 an assistant', () => {
-  expect(missing(assistant)).toEqual(['เครื่องมือข้อมูล', 'ของที่กัก', 'ขย.', 'Track and Trace', 'ร้าน เครื่อง และระบบ', 'พนักงาน'])
+  expect(missing(assistant)).toEqual(['ให้เจ้าของดู', 'เครื่องมือข้อมูล', 'ของที่กัก', 'ขย.', 'Track and Trace', 'ร้าน เครื่อง และระบบ', 'พนักงาน'])
 })
 
 test('menu/S5 an accountant', () => {
-  expect(pagesFor(accountant)).toEqual(['Dashboard', 'งานค้าง', 'บิล', 'ใบรับและเจ้าหนี้', 'ผู้ขาย', 'ขย.', 'ยอดขาย'])
+  expect(pagesFor(accountant)).toEqual(['Dashboard', 'งานค้าง', 'บิล', 'ให้เจ้าของดู', 'ใบรับและเจ้าหนี้', 'ผู้ขาย', 'ขย.', 'ยอดขาย'])
 })
 
 test('menu/S6 an owner who is a pharmacist holds both roles', () => {
@@ -171,7 +171,7 @@ test('menu/S13 the whole menu opens above the page, and closes when a page is ch
   opener.focus()
   await press('Enter')
   const drawer = find('[role=dialog][aria-label=Menu]')
-  expect(drawer.querySelectorAll('a[href]')).toHaveLength(20)
+  expect(drawer.querySelectorAll('a[href]')).toHaveLength(21)
   expect(drawer.contains(document.activeElement)).toBe(true)
   await press('Escape')
   expect(document.querySelector('[role=dialog]')).toBeNull()
@@ -218,7 +218,7 @@ const pagesOf: Record<Right, string[]> = {
   'count-stock': ['อุณหภูมิ'],
   'pay-suppliers': ['ใบรับและเจ้าหนี้', 'ผู้ขาย'],
   'view-customers': ['ลูกค้าและสมาชิก'],
-  'view-sales-report': ['บิล', 'ยอดขาย'],
+  'view-sales-report': ['บิล', 'ให้เจ้าของดู', 'ยอดขาย'],
   'view-drug-register': ['ขย.'],
   'track-and-trace': ['Track and Trace'],
   'manage-shop': ['เครื่องมือข้อมูล', 'ร้าน เครื่อง และระบบ', 'พนักงาน'],

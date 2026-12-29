@@ -1,0 +1,176 @@
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { Lock } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { ListForOwnerParams, OwnerListItem, OwnerListPerson } from '@/api/api.gen.schemas'
+import { getListForOwnerQueryKey, listForOwner } from '@/api/sale'
+import { inTime, loaded, problemOf } from '@/ui/answers'
+import { Button } from '@/ui/button'
+import { columnsOf, DataTable } from '@/ui/data-table'
+import { formatDate, formatDateTime, isReady, wrongYear } from '@/ui/dates'
+import { useScanGuard } from '@/ui/dialog'
+import { Empty } from '@/ui/empty'
+import { DateField, SelectField } from '@/ui/form-fields'
+import { Notice } from '@/ui/notice'
+import { Page } from '@/ui/page'
+import { called, satang } from '@/ui/said'
+import { UNKNOWN } from '@/ui/unknown'
+import { useFocusKept } from '@/ui/use-focus-kept'
+import { BillDetails } from './bill-details'
+import { count } from './bill-words'
+import { cameWords, claimed, filtersIn, giverOf, personOf, searchOf, weekTo, whatOf, type Filters } from './owner-words'
+import { useReturns } from './return-told'
+
+/** search: the filters and the open bill as they stand in the address. inPlace: going back does not find what is shown now. rights: all of this person, so that nothing stays from before they changed. */
+type OwnerListProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; rights: string; onQueue: () => void }
+/** Who can be chosen. Everybody who gave something is in every answer, and a seller of what another name stands on only with that row. */
+type Names = Record<'staffId' | 'sellerId', Record<string, string>>
+
+/** What the owner may look at afterwards. Nobody has to close any of it (docs/adr/0040-block-warn-or-review-later.md). */
+export function OwnerList({ title, search, onSearch, rights, onQueue }: OwnerListProps) {
+  /** A day that somebody is still typing. */
+  const [days, setDays] = useState<Partial<Pick<Filters, 'from' | 'to'>>>({})
+  const [wrong, setWrong] = useState<Record<string, string>>({})
+  const [seen, setSeen] = useState<Names>({ staffId: {}, sellerId: {} })
+  const [hasMore, setHasMore] = useState(false)
+  /** The rights with which the server refused. With others it is asked again. */
+  const [refused, setRefused] = useState<string>()
+  const page = useRef<HTMLDivElement>(null)
+  const opener = useRef<Element>(null)
+  /** The bill that was opened from the list, which is what the browser goes back to. */
+  const opened = useRef<string>(undefined)
+  const guard = useScanGuard()
+  /** Goods are returned from the page of the bills. */
+  const returns = useReturns(false)
+
+  const filters = filtersIn(search)
+  const { bill, ...asked } = filters
+  const filter = (change: Partial<Filters>) => onSearch(searchOf({ ...filters, ...change }))
+  const day = (name: 'from' | 'to', label: string, hint: string) => (
+    <DateField label={label} hint={hint} value={days[name] ?? filters[name]} error={wrongYear(days[name] ?? '') ?? wrong[name]} onChange={(value) => {
+      const isWhole = !value || isReady(value)
+      setDays({ ...days, [name]: isWhole ? undefined : value })
+      if (isWhole) filter({ [name]: value })
+    }} />
+  )
+  // A choice from the address stays to be seen while its name is not known: the list is of that one.
+  const who = (name: keyof Names, label: string, hint?: string) => (
+    <SelectField label={label} hint={hint} value={asked[name]} onChange={(id) => filter({ [name]: id })}
+      options={[['', 'ทุกคน'], ...Object.entries({ ...(asked[name] && { [asked[name]]: personOf(Number(asked[name]), null) }), ...seen[name] })]} />
+  )
+  if (refused === rights) return <Page title={title}><Empty icon={Lock}><p className="font-semibold">คุณไม่มีสิทธิ์ดูรายการนี้แล้ว</p><p>ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน หรือสลับคน</p></Empty></Page>
+  const onNoRight = () => setRefused(rights)
+  const open = (id: string) => { [opener.current, opened.current] = [document.activeElement, id]; filter({ bill: id }) }
+  function close() {
+    const isFromList = opened.current === bill
+    opened.current = undefined // a second press must not go back once more
+    if (isFromList) history.back()
+    else onSearch(searchOf({ ...filters, bill: '' }), true)
+  }
+  return (
+    <Page title={title}>
+      <div ref={page} {...guard} className="flex flex-col gap-4">
+        <div className="text-md text-muted-foreground">
+          <p>ส่วนลดและราคาที่แก้ลงเกินเพดานโดยไม่มีคนยืนยัน</p>
+          <p>ไว้ดูย้อนหลัง บิลเหล่านี้ขายไปแล้วและไม่ได้ถูกกั้น ไม่ต้องปิดทีละข้อ</p>
+        </div>
+        <div className="grid grid-cols-2 items-start gap-3 lg:grid-cols-4">
+          {day('from', 'ตั้งแต่วันที่', 'ไม่เลือก: ดู 7 วัน')}
+          {day('to', 'ถึงวันที่', 'ไม่เลือก: ถึงวันนี้')}
+          {who('staffId', 'คนลด')}
+          {who('sellerId', 'คนขาย', hasMore ? 'บางคนอาจอยู่ในรายการที่ยังไม่ได้โหลด' : undefined)}
+        </div>
+        <Items asked={asked} rights={rights} onSeen={setSeen} onMore={setHasMore} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
+      </div>
+      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} onQueue={onQueue} onNoRight={onNoRight} onClose={close} giver={undefined} returns={returns}
+        focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : page.current?.querySelector('input') ?? null)} />}
+    </Page>
+  )
+}
+
+type ItemsProps = { asked: Omit<Filters, 'bill'>; rights: string; onSeen: (add: (before: Names) => Names) => void; onMore: (hasMore: boolean) => void; onWrong: (wrong: Record<string, string>) => void; onNoRight: () => void; onOpen: (id: string) => void }
+/** One bill can have several. */
+const keyOf = ({ billId, topic, line }: OwnerListItem) => `${billId} ${topic} ${line}`
+
+function Items({ asked: typed, rights, onSeen, onMore, onWrong, onNoRight, onOpen }: ItemsProps) {
+  const said = useRef<HTMLParagraphElement>(null)
+  const keepFocus = useFocusKept(said)
+  /** Below the rows. Who asked for more still sees where the new ones begin: the page does not scroll there, and not to the top. */
+  const end = useRef<HTMLDivElement>(null)
+  const keepPlace = useFocusKept(end, { preventScroll: true })
+  const asked = Object.fromEntries(Object.entries({ ...typed, from: typed.from || weekTo(typed.to, Date.now()) }).filter(([, value]) => value))
+  // What was asked and the rights are in the key, and nothing is kept: no answer stands under another question, or before who may not see it.
+  const { data, error, isFetching, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
+    queryKey: [...getListForOwnerQueryKey(), 'pages', rights, asked],
+    // The next page is of the days of the answer before, also after midnight.
+    queryFn: ({ pageParam, signal }) => loaded(listForOwner({ ...asked, ...pageParam } as ListForOwnerParams, { signal: AbortSignal.any([signal, inTime()]) })),
+    initialPageParam: {} as Pick<ListForOwnerParams, 'from' | 'to' | 'page'>,
+    getNextPageParam: ({ next, from, to }) => (next === undefined ? undefined : { page: next, from, to }),
+    gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
+  })
+  const { code, fields } = problemOf(error)
+  useEffect(() => { if (code === 'forbidden') onNoRight() }, [code, onNoRight])
+  useEffect(() => { onWrong(Object.fromEntries((fields ?? []).map(({ field, message }) => [field, message]))) }, [fields, onWrong])
+  useEffect(() => { onMore(hasNextPage) }, [hasNextPage, onMore])
+  useEffect(() => {
+    if (!data) return
+    const [items, people] = [data.pages.flatMap((each) => each.items), data.pages.flatMap((each) => each.people)]
+    const named = (all: [id: number | null, name: string | null][]) => Object.fromEntries(all.flatMap(([id, name]) => (id === null ? [] : [[id, personOf(id, name)]])))
+    // Who gave something without a claim sold it too.
+    const sellers = named([...people.filter(({ isUnproven }) => !isUnproven).map(({ staffId, staffName }) => [staffId, staffName] as [number | null, string | null]), ...items.map(({ sellerId, sellerName }) => [sellerId, sellerName] as [number | null, string | null])])
+    onSeen((before) => ({ staffId: { ...before.staffId, ...named(people.map(({ staffId, staffName }) => [staffId, staffName])) }, sellerId: { ...before.sellerId, ...sellers } }))
+  }, [data, onSeen])
+  if (code === 'forbidden') return null
+
+  const last = data?.pages.at(-1)
+  const rows = data && [...new Map(data.pages.flatMap(({ items }) => items).map((each) => [keyOf(each), each])).values()]
+  return (
+    <>
+      {!!last?.people.length && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold">ยอดรวมต่อคน</h2>
+          <p className="text-sm text-muted-foreground">ทุกคนในช่วงวันที่ที่กำลังดู ไม่เปลี่ยนตามคนที่กรอง</p>
+          <DataTable label="ยอดรวมต่อคน" columns={sums} rows={last.people} rowKey={({ staffId, isUnproven }) => `${staffId} ${isUnproven}`} />
+        </section>
+      )}
+      <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
+        {!rows && !error ? 'กำลังโหลด…' : last && rows && `${typed.from || typed.to ? '' : '7 วันล่าสุด · '}${formatDate(last.from)} ถึง ${formatDate(last.to)} · โหลดแล้ว ${count(rows.length)} ข้อ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
+      </p>
+      {rows?.length === 0 && !error && (
+        <Empty>
+          <p className="font-semibold">ไม่มีรายการ{typed.staffId || typed.sellerId ? 'ของคนที่เลือก' : ''}ในช่วงวันที่ที่กำลังดู</p>
+          <p>รายการเก่ากว่าช่วงนี้ให้เลือกวัน · ส่วนลดที่ไม่เกินเพดานหรือมีคนยืนยันแล้ว และบิลที่เครื่องยังส่งไม่ถึงเซิร์ฟเวอร์ ไม่อยู่ในนี้</p>
+          <p>คนที่ร้านตั้งให้เห็นเฉพาะบิลของตัวเอง เห็นเฉพาะบิลที่ตัวเองขาย</p>
+        </Empty>
+      )}
+      {!!rows?.length && <DataTable label="รายการให้เจ้าของดู" columns={columns} rows={rows} rowKey={keyOf} onSelect={(key) => onOpen(key.split(' ')[0]!)} />}
+      <div ref={end} tabIndex={-1} className="flex flex-col items-start gap-3 rounded-sm text-sm text-muted-foreground empty:hidden">
+        {error && <Notice kind={rows ? 'warn' : 'unknown'} title={fields?.[0]?.message ?? error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { (rows ? keepPlace : keepFocus)(); void (isFetchNextPageError ? fetchNextPage() : refetch()) }}>ลองใหม่</Button>}>
+          {rows ? 'ที่เห็นอาจไม่ครบหรือไม่ใช่ล่าสุด' : 'โหลดรายการไม่ได้ จึงไม่ทราบว่ามีรายการหรือไม่'}{!code && ' · ดูว่าเครื่องนี้ต่อเน็ตของร้านอยู่หรือไม่'}
+        </Notice>}
+        {hasNextPage && !error && <Button variant="outline" busy={isFetching} onClick={() => { keepPlace(); void fetchNextPage() }}>ดูเพิ่ม</Button>}
+        {!!rows?.length && !hasNextPage && !error && 'หมดรายการแล้ว'}
+      </div>
+    </>
+  )
+}
+
+/** A second line in one cell. */
+const Under = ({ children }: { children: ReactNode }) => <span className="block font-sans text-sm font-normal whitespace-normal text-muted-foreground">{children}</span>
+const Giver = ({ its }: { its: Pick<OwnerListPerson, 'staffId' | 'staffName' | 'isUnproven'> }) => <span className="wrap-anywhere">{giverOf(its)}{its.isUnproven && <Under>{claimed}</Under>}</span>
+const number = { number: true }
+
+const sum = columnsOf<OwnerListPerson>()
+const sums = sum.columns([
+  sum.display({ id: 'who', header: 'คนลด', cell: ({ row: { original } }) => <Giver its={original} /> }),
+  sum.accessor('billCount', { header: 'จำนวนบิล', meta: number, cell: ({ getValue }) => count(getValue()) }),
+  sum.display({ id: 'amount', header: 'ยอดที่ลด', meta: number, cell: ({ row: { original: { amountSatang, isAmountPartial } } }) => <>{satang(amountSatang)}{isAmountPartial && amountSatang !== null && <Under>มีข้อที่ไม่ทราบจำนวนเงิน ยอดจริงมากกว่านี้</Under>}</> }),
+])
+
+const item = columnsOf<OwnerListItem>()
+const columns = item.columns([
+  item.display({ id: 'no', header: 'เลขบิล', cell: ({ row: { original } }) => <span className="wrap-anywhere">{called(original.no) || `${UNKNOWN}เลข`}<Under>{whatOf(original)}</Under></span> }),
+  item.display({ id: 'soldAt', header: 'เวลาขาย', cell: ({ row: { original } }) => <>{formatDateTime(original.soldAt)}{cameWords(original) && <Under>{cameWords(original)}</Under>}</> }),
+  item.display({ id: 'giver', header: 'คนลด', cell: ({ row: { original } }) => <Giver its={original} /> }),
+  item.display({ id: 'seller', header: 'คนขาย', cell: ({ row: { original } }) => <span className="wrap-anywhere">{personOf(original.sellerId, original.sellerName)}</span> }),
+  item.accessor('amountSatang', { header: 'ลดไป', meta: number, cell: ({ getValue }) => satang(getValue()) }),
+])
