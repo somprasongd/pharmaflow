@@ -1,8 +1,10 @@
 import type { ExpiringLot, ExpiringLotPage, ExpiryGroup, HeldLot, LotMove } from '@/api/api.gen.schemas'
-import { formatDate } from '@/ui/dates'
+import { formatDate, formatDateTime } from '@/ui/dates'
 import { UNKNOWN } from '@/ui/unknown'
 
 export const groups: [ExpiryGroup, string][] = [['expired', 'หมดอายุแล้ว'], ['within30', 'ภายใน 30 วัน'], ['within60', 'ภายใน 60 วัน'], ['within90', 'ภายใน 90 วัน'], ['unknown', 'ไม่ทราบวันหมดอายุ']]
+/** The product whose lots are shown. Its name is never in the address. */
+export const productIn = (search: string) => Number(/^[1-9]\d{0,14}$/.exec(new URLSearchParams(search).get('product') ?? '')?.[0] ?? 0) || undefined
 export const nameOf = (group: ExpiryGroup) => groups.find(([id]) => id === group)?.[1]
 export const groupIn = (search: string): ExpiryGroup => groups.find(([id]) => id === new URLSearchParams(search).get('group'))?.[0] ?? 'within30'
 
@@ -21,7 +23,7 @@ export function daysText({ isExpired, daysLeft }: ExpiringLot) {
 }
 
 /** Every part that there is, never as one number. What has expired is not sold, also when nobody has put it aside yet. */
-export const quantities = ({ isExpired, sellable, quarantined, toDestroy, baseUnit }: ExpiringLot) =>
+export const quantities = ({ isExpired, sellable, quarantined, toDestroy, baseUnit }: Pick<ExpiringLot, 'isExpired' | 'sellable' | 'quarantined' | 'toDestroy' | 'baseUnit'>) =>
   ([[isExpired ? 'ยังไม่ได้กัก' : 'ขายได้', sellable], ['กัก', quarantined], ['รอทำลาย', toDestroy]] as const)
     .filter(([, qty]) => qty > 0).map(([name, qty]) => `${name} ${qty.toLocaleString('en-US')} ${baseUnit}`)
 
@@ -51,3 +53,6 @@ export function toReadFirst({ baseUnit, expiresOn, isExpired }: HeldLot, moves: 
     ...(hasMore ? ['ยังมีการย้ายก่อนหน้านี้ที่ไม่ได้ดู กด “ดูครั้งก่อนหน้า” ที่ Lot นี้ก่อนปล่อย'] : []),
   ]
 }
+
+export const movedWhat = (move: LotMove, unit: string) => `${wayOf(move)} ${move.qty.toLocaleString('en-US')} ${unit}`
+export const movedBy = ({ at, byName }: LotMove) => `${formatDateTime(at)} · ${byName ?? `${UNKNOWN}ว่าใคร หรือโปรแกรมทำ`}`
