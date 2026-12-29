@@ -26,15 +26,17 @@ export const versions: readonly Record<string, string | null>[] = [
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */
 export interface Failed { is: 'failed'; because: 'newer_page' | 'no_answer' | 'no_room' | 'storage'; error: string }
 
+export const isFailed = (x: unknown): x is Failed => typeof x === 'object' && x !== null && (x as Partial<Failed>).is === 'failed'
+
 /** Dexie opens a store of a newer version as it is, and puts back what that took out of it. An old page may not do that. */
-const onlyMine = (whenOpen: () => void) => ({
+const onlyMine = (whenOpen: () => void, from?: IDBFactory) => ({
   open(name: string, version?: number) {
     if (!version) throw new DOMException('', 'VersionError')
-    const request = indexedDB.open(name, version)
+    const request = (from ?? indexedDB).open(name, version)
     request.addEventListener('success', () => setTimeout(whenOpen)) // after what Dexie does then
     return request
   },
-  databases: () => indexedDB.databases(),
+  databases: () => (from ?? indexedDB).databases(),
 })
 
 /** Of the error and of those in it: which one says what happened depends on where it happened. */
@@ -44,10 +46,15 @@ function namesIn(e: unknown): string[] {
   return [String(name), ...namesIn(inner), ...(Array.isArray(failures) ? namesIn(failures[0]) : [])]
 }
 
-export function openStore({ name = 'pharmaflow', versions: all = versions, wait = 10_000 }: { name?: string; versions?: typeof versions; wait?: number } = {}) {
+let giveRoom: (() => Promise<boolean>) | null = null
+/** give: throws away what can be loaded again, when the disk is full (picture-pull.ts). Whether it could. Null: there is nothing of that kind any more. */
+export const roomFrom = (give: typeof giveRoom) => { giveRoom = give }
+
+/** mayGiveRoom: false for what is thrown away then. from: where it is, when not with all the others. */
+export function openStore({ name = 'pharmaflow', versions: all = versions, wait = 10_000, mayGiveRoom = true, from }: { name?: string; versions?: typeof versions; wait?: number; mayGiveRoom?: boolean; from?: IDBFactory } = {}) {
   // strict: what was kept is on the disk, also when the power goes. No cache: it shows what is not kept yet.
   // Dexie keeps a store that opens after it was closed, so that is closed once more.
-  const db: Dexie = new Dexie(name, { indexedDB: onlyMine(() => { if (db.hasBeenClosed()) db.close() }), chromeTransactionDurability: 'strict', cache: 'disabled' })
+  const db: Dexie = new Dexie(name, { indexedDB: onlyMine(() => { if (db.hasBeenClosed()) db.close() }, from), chromeTransactionDurability: 'strict', cache: 'disabled' })
   for (const [i, tables] of all.entries()) db.version(i + 1).stores(tables)
   let isOld = false
   const listeners = new Set<() => void>()
@@ -67,8 +74,15 @@ export function openStore({ name = 'pharmaflow', versions: all = versions, wait 
     const tooLong = new Promise<never>((_, no) => { timer = setTimeout(() => no(new DOMException('', 'TimeoutError')), wait) })
     try { await Promise.race([db.open(), tooLong]) } finally { clearTimeout(timer) }
   }
-  /** All that act does is kept, or nothing. Every use of the store goes through here, and always ends with an answer. */
+  /** All that act does is kept, or nothing. Every use of the store goes through here, and always ends with an answer. On a full disk it is done
+   *  once more after there is room, so act changes nothing but the store. Also to read: Chrome does not open the store then.
+   *  UnknownError is what is left of that when Chrome made room by itself meanwhile. */
   async function inOne<T>(mode: 'r' | 'rw', tables: Table[], act: () => Promise<T>): Promise<T | Failed> {
+    const done = await once(mode, tables, act)
+    const isFull = mayGiveRoom && isFailed(done) && (done.because === 'no_room' || done.error === 'UnknownError')
+    return isFull && (await giveRoom?.()) ? once(mode, tables, act) : done
+  }
+  async function once<T>(mode: 'r' | 'rw', tables: Table[], act: () => Promise<T>): Promise<T | Failed> {
     let its: IDBTransaction | undefined
     try {
       await open()

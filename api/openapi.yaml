@@ -829,7 +829,7 @@ paths:
         - $ref: "#/components/parameters/Id"
       responses:
         "200":
-          description: The file as it was stored. No browser may keep it, run anything in it or load anything for it
+          description: The file as it was stored. No browser may keep it, run anything in it or load anything for it. Only of a product_picture the program itself keeps a copy on a device that sells, for when the net is away
           content:
             image/jpeg: { schema: { type: string, format: binary } }
             image/png: { schema: { type: string, format: binary } }
