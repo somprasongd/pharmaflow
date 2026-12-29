@@ -6,6 +6,7 @@ import pins from '../../../test/cases/sealed-pin.json'
 import bills from '../../../test/cases/sent-bill.json'
 import { settled, until } from '@/ui/testing'
 import { answerOf } from './approve'
+import { thaiTime } from './clock'
 import { forgetter, owed } from './forget'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
@@ -534,6 +535,8 @@ test('SYS-04/S11 who is in charge can be read without a server, and what is not 
 /** The first two may hand over drugs, and the first is in charge of the shop until that day. */
 const [mayDispense, year] = [{ rights: [{ right: 'dispense-controlled', validUntil: null }] }, { type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }]
 const withPosts = (more = {}) => ready({ people: [person(1, mayDispense), person(2, mayDispense), person(3)], posts: [{ ...year, staffId: 1 }, { ...year, staffId: 3 }], ...more })
+/** They give their PIN, and go on duty with it. */
+const goes = async (page: Page, id = 1) => { await page.fits(id, right); return page.goOnDuty(id, clock) }
 const dutyOf = async (page: Page) => { const its = await page.duty(); if ('is' in its) throw new Error(its.because); return its.on }
 test('SYS-04/S31 SYS-04/S33 whoever is on duty is so in every tab and after the page is opened anew, and only their number and the time are kept', async () => {
   expect(await dutyOf(open())).toBeNull() // nothing is known of this browser, which is not nobody
@@ -543,11 +546,11 @@ test('SYS-04/S31 SYS-04/S33 whoever is on duty is so in every tab and after the 
   goOn(minute)
   expect([await page.goOnDuty(1, clock, false), await dutyOf(open())]).toEqual([{ is: 'on' }, [{ staffId: 1, since: issued, seen: issued + minute }]])
   const row = (await page.rows('unlock')).find((r) => r.duty)!
-  expect(Object.keys(row).toSorted()).toEqual(['deviceAddedAt', 'deviceId', 'duty', 'epoch', 'installation', 'key', 'seen', 'shopId', 'since', 'staffId'])
-  expect(await page.rows('events')).toEqual([])
+  expect(Object.keys(row).toSorted()).toEqual(['deviceAddedAt', 'deviceId', 'duty', 'epoch', 'event', 'installation', 'key', 'seen', 'shopId', 'since', 'staffId'])
+  expect((await page.events()).map((e) => e.eventId)).toEqual([row.event])
   goOn(every)
   expect([await page.take(data({ people: [person(1)] }), await page.ask()), await dutyOf(page)]).toEqual(['kept', [{ staffId: 1, since: issued, seen: issued + minute }]])
-  expect([await open().goOffDuty(1), await dutyOf(page)]).toEqual([null, []])
+  expect([await open().goOffDuty(1, clock), await dutyOf(page)]).toEqual([null, []])
   // Somebody else said meanwhile that they left.
   await page.goOnDuty(1, clock, false)
   expect(await dutyOf(page)).toEqual([])
@@ -561,20 +564,20 @@ test.each([
   ['the same device', async (page: Page) => page.pull(), true],
 ])('SYS-04/S32 with %s the duty goes, or stays only when nothing changed', async (_, becomes, stays) => {
   const page = await withPosts()
-  await page.goOnDuty(1, clock)
+  await goes(page)
   expect(await dutyOf(page)).toHaveLength(1)
   await becomes(page)
   expect([(await dutyOf(page))?.length ?? 0, (await dutyOf(open()))?.length ?? 0]).toEqual(stays ? [1, 1] : [0, 0])
 })
 test('SYS-04/S35 only a pharmacist whom the list of the shop names today goes on duty', async () => {
   const page = await withPosts({ posts: [{ ...year, staffId: 1, endsOn: '2026-12-01' }, { ...year, staffId: 3 }] })
-  const all = () => Promise.all([1, 2, 3].map(async (id) => (await page.goOnDuty(id, clock)).is))
+  const all = () => Promise.all([1, 2, 3].map(async (id) => (await goes(page, id)).is))
   expect(await all()).toEqual(['on', 'not_in_charge', 'not_in_charge'])
-  await page.goOffDuty(1)
+  await page.goOffDuty(1, clock)
   goOn(day)
   expect([await all(), await dutyOf(page)]).toEqual([['not_in_charge', 'not_in_charge', 'not_in_charge'], []])
   const old = await ready({ people: [person(1, mayDispense)] }) // a server that says nothing of posts
-  expect(await old.goOnDuty(1, clock)).toEqual({ is: 'not_in_charge' })
+  expect(await goes(old)).toEqual({ is: 'not_in_charge' })
 })
 test('SYS-04/S35 a PIN to go on duty counts with the others, and a right one does not end the count', async () => {
   const page = await withPosts()
@@ -589,5 +592,80 @@ test('SYS-04/S35 a PIN to go on duty counts with the others, and a right one doe
 test('SYS-04/S33 what cannot be written is not on duty, and what cannot be removed still is', async () => {
   const page = await withPosts()
   page.db.close()
-  expect([await page.goOnDuty(1, clock), await page.goOffDuty(1), await dutyOf(open())]).toMatchObject([{ is: 'cannot' }, { is: 'failed' }, []])
+  expect([await page.goOnDuty(1, clock), await page.goOffDuty(1, clock), await dutyOf(open())]).toMatchObject([{ is: 'cannot' }, { is: 'cannot' }, []])
+})
+
+const kinds = async (page: Page) => (await page.events()).map((e) => e.kind)
+test('SYS-04/S50 going on duty is an event with the PIN sealed for it, and one PIN also does for the bill', async () => {
+  const page = await withPosts()
+  const bound = vi.spyOn(crypto.subtle, 'encrypt')
+  expect((await page.approve(1, right, toApprove)).is).toBe('approved')
+  goOn(minute)
+  expect(await page.goOnDuty(1, issued + 5)).toEqual({ is: 'on' })
+  await page.approve(1, right, toApprove)
+  expect(await page.goOnDuty(1, clock, false)).toEqual({ is: 'on' })
+  expect(await kinds(page)).toEqual(['approve', 'duty', 'approve'])
+  const [bill, duty] = await page.events()
+  expect(duty).toEqual({ eventId: expect.any(String), series: 'A', seq: (bill!.seq as number) + 1, kind: 'duty', at: thaiTime(issued + 5), staffId: 1, keyId: pins.key.id, sealedPin: expect.any(String) })
+  const [params, , typed] = bound.mock.calls[1]!
+  expect(Buffer.from((params as AesGcmParams).additionalData as Uint8Array).toString().split('\n')).toEqual(['duty', `${deviceId}`, duty!.eventId, `${duty!.seq as number}`])
+  expect(Buffer.from(typed as Uint8Array).toString()).toBe(right)
+  // That they are still there, with a PIN.
+  goOn(minute)
+  expect([await goes(page), (await dutyOf(page))![0]]).toEqual([{ is: 'on' }, { staffId: 1, since: issued + 5, seen: clock }])
+  expect(await kinds(page)).toEqual(['approve', 'duty', 'approve', 'duty'])
+})
+test('SYS-04/S51 leaving is an event without a PIN, once, and it ends no count of wrong ones', async () => {
+  const [page, tab] = [await withPosts(), open()]
+  await goes(page)
+  await miss(page, 2)
+  expect([await page.goOffDuty(1, clock), await tab.goOffDuty(1, clock)]).toEqual([null, null])
+  expect(await page.events()).toMatchObject([{ kind: 'duty' }, { series: 'A', seq: 2, kind: 'off_duty', at: thaiTime(clock), staffId: 1 }])
+  expect(Object.keys((await page.events())[1]!).toSorted()).toEqual(['at', 'eventId', 'kind', 'seq', 'series', 'staffId'])
+  expect(await page.fits(1, wrong)).toEqual({ is: 'wrong', left: most - 3 })
+})
+test.each([['events', 'add'], ['unlock', 'put']] as const)('SYS-04/S52 when %s cannot be written neither the event nor the duty is there', async (table, how) => {
+  const page = await withPosts()
+  await page.fits(1, right)
+  const before = IDBObjectStore.prototype[how]
+  const broken = vi.spyOn(IDBObjectStore.prototype, how).mockImplementation(function (this: IDBObjectStore, ...its) { if (this.name === table) throw new DOMException('', 'QuotaExceededError'); return before.apply(this, its) })
+  expect((await page.goOnDuty(1, clock)).is).toBe('cannot')
+  broken.mockRestore()
+  expect([await dutyOf(page), await kinds(page)]).toEqual([[], []])
+  await goes(page)
+  const removes = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(() => { throw new DOMException('', 'QuotaExceededError') })
+  expect((await page.goOffDuty(1, clock))?.is).toBe('cannot')
+  removes.mockRestore()
+  expect([(await dutyOf(page))?.length, await kinds(page)]).toEqual([1, ['duty']])
+  await page.fits(1, right)
+  await page.db.table('series').where('key').notEqual('store').delete()
+  expect([await page.goOffDuty(1, clock), await page.goOnDuty(1, clock), (await dutyOf(page))?.length]).toEqual([{ is: 'no_series' }, { is: 'no_series' }, 1])
+})
+test('SYS-04/S53 a PIN does for one duty of that person, soon after it was typed', async () => {
+  const page = await withPosts({ posts: [{ ...year, staffId: 1 }, { ...year, staffId: 2 }] })
+  const on = async (id: number) => (await page.goOnDuty(id, clock)).is
+  expect([await on(1), await goes(page), await on(1), await on(2)]).toEqual(['cannot', { is: 'on' }, 'cannot', 'cannot'])
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await page.fits(2, right)
+  vi.advanceTimersByTime(10_000)
+  vi.useRealTimers()
+  expect([await on(2), await kinds(page)]).toEqual(['cannot', ['duty']])
+  expect(JSON.stringify([await page.rows('unlock'), await page.rows('events')])).not.toContain(right)
+})
+test('SYS-04/S54 a duty of a version that sent none is no duty, stops nothing, and takes one PIN', async () => {
+  const page = await withPosts()
+  await goes(page)
+  await page.db.table('unlock').where('key').equals('duty 1').modify((row: { event?: string }) => { delete row.event })
+  expect([await dutyOf(page), (await page.duty())]).toMatchObject([[], { posts: [{ staffId: 1 }, { staffId: 3 }] }])
+  goOn(minute)
+  expect([await goes(page), await dutyOf(page)]).toEqual([{ is: 'on' }, [{ staffId: 1, since: clock, seen: clock }]])
+})
+test('SYS-04/S55 when the server says that the PIN of a duty was wrong the duty goes, unless they gave another since', async () => {
+  const page = await withPosts({ posts: [{ ...year, staffId: 1 }, { ...year, staffId: 2 }] })
+  for (const id of [1, 2, 2]) await goes(page, id)
+  const hears = async (...results: string[]) => { const its = await page.toSend(); if ('is' in its) throw new Error(its.because); return page.answered(its.slice(0, results.length), results) }
+  await hears('ok', 'enter_pin')
+  expect((await dutyOf(page))?.map((d) => d.staffId)).toEqual([1, 2])
+  await hears('enter_pin')
+  expect([(await dutyOf(page))?.map((d) => d.staffId), (await page.unlock(2, right)).is, await kinds(page)]).toEqual([[1], 'go_online', []])
 })

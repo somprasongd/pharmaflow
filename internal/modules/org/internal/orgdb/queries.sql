@@ -297,9 +297,23 @@ where e.shop_id = org.shop() and e.device_id = sqlc.arg(device) and (e.event_id 
   or coalesce(e.series, '') = coalesce(sqlc.narg(series)::text, '') and e.device_seq = sqlc.arg(seq)) order by e.event_id = sqlc.arg(event)::text::uuid desc limit 1;
 
 -- name: AddEvent :exec
-insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at, approved_hash, staff_unlock_id)
+insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at, approved_hash, staff_unlock_id, duty_why)
 values (sqlc.arg(event)::text::uuid, sqlc.narg(series), sqlc.arg(seq), sqlc.arg(kind), sqlc.arg(at), nullif(sqlc.arg(staff)::bigint, 0), sqlc.arg(content), nullif(sqlc.arg(result)::text, ''),
-  sqlc.arg(in_pause), sqlc.narg(key)::text::uuid, sqlc.narg(sealed), case when sqlc.arg(result)::text not in ('', 'waiting') then clock_timestamp() end, sqlc.narg(approved), sqlc.narg(unlock));
+  sqlc.arg(in_pause), sqlc.narg(key)::text::uuid, sqlc.narg(sealed), case when sqlc.arg(result)::text not in ('', 'waiting') then clock_timestamp() end, sqlc.narg(approved), sqlc.narg(unlock), nullif(sqlc.arg(duty_why)::text, ''));
+
+-- name: WasInCharge :one
+-- Whether a post of this person held at a time, by what somebody had saved by then: neither a row of later nor a change of later counts.
+select exists (select from org.pharmacist_post p where p.shop_id = org.shop() and p.staff_id = sqlc.arg(staff) and not p.is_cancelled and p.created_at <= sqlc.arg(saved_until)::timestamptz
+  and (sqlc.arg(at)::timestamptz at time zone 'Asia/Bangkok')::date between p.starts_on and coalesce(p.ends_on, 'infinity')
+  and not exists (select from org.pharmacist_post n where n.shop_id = p.shop_id and n.replaces_id = p.id and n.created_at <= sqlc.arg(at)::timestamptz))::boolean as is_so;
+
+-- name: DutiesAt :many
+-- The last that each device said of each person until then: the last number of each series, and of those the last by the clock.
+with last as (select distinct on (e.device_id, e.staff_id, coalesce(e.series, '')) e.* from org.device_event e
+  where e.shop_id = org.shop() and e.kind in ('duty', 'off_duty') and e.happened_at <= sqlc.arg(at) order by e.device_id, e.staff_id, coalesce(e.series, ''), e.device_seq desc)
+select distinct on (l.device_id, l.staff_id) l.device_id, l.staff_id::bigint as staff, l.kind, coalesce(l.series, '')::text as series, l.device_seq, l.happened_at, coalesce(l.result, '')::text as result, l.in_pause,
+  coalesce(l.duty_why, '')::text as why, coalesce(d.revoked_at <= sqlc.arg(at), false)::boolean as is_revoked
+from last l join org.device d on d.shop_id = l.shop_id and d.id = l.device_id order by l.device_id, l.staff_id, l.happened_at desc, l.device_seq desc, l.id desc;
 
 -- name: UnlockToTell :one
 -- The unlock with the server that an event of this person tells of: the nearest one of which no event told yet. After LockDeviceEvents.

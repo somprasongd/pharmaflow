@@ -65,9 +65,9 @@ func (q *Queries) AddDevice(ctx context.Context, arg AddDeviceParams) (int64, er
 }
 
 const addEvent = `-- name: AddEvent :exec
-insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at, approved_hash, staff_unlock_id)
+insert into org.device_event (event_id, series, device_seq, kind, happened_at, staff_id, content, result, in_pause, pin_key_id, sealed_pin, checked_at, approved_hash, staff_unlock_id, duty_why)
 values ($1::text::uuid, $2, $3, $4, $5, nullif($6::bigint, 0), $7, nullif($8::text, ''),
-  $9, $10::text::uuid, $11, case when $8::text not in ('', 'waiting') then clock_timestamp() end, $12, $13)
+  $9, $10::text::uuid, $11, case when $8::text not in ('', 'waiting') then clock_timestamp() end, $12, $13, nullif($14::text, ''))
 `
 
 type AddEventParams struct {
@@ -84,6 +84,7 @@ type AddEventParams struct {
 	Sealed   []byte
 	Approved []byte
 	Unlock   *int64
+	DutyWhy  string
 }
 
 func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
@@ -101,6 +102,7 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
 		arg.Sealed,
 		arg.Approved,
 		arg.Unlock,
+		arg.DutyWhy,
 	)
 	return err
 }
@@ -659,6 +661,59 @@ type DropRolesParams struct {
 func (q *Queries) DropRoles(ctx context.Context, arg DropRolesParams) error {
 	_, err := q.db.Exec(ctx, dropRoles, arg.Staff, arg.Keep)
 	return err
+}
+
+const dutiesAt = `-- name: DutiesAt :many
+with last as (select distinct on (e.device_id, e.staff_id, coalesce(e.series, '')) e.shop_id, e.id, e.device_id, e.event_id, e.series, e.device_seq, e.kind, e.happened_at, e.staff_id, e.content, e.result, e.in_pause, e.pin_key_id, e.sealed_pin, e.checked_at, e.created_at, e.approved_hash, e.staff_unlock_id, e.duty_why from org.device_event e
+  where e.shop_id = org.shop() and e.kind in ('duty', 'off_duty') and e.happened_at <= $1 order by e.device_id, e.staff_id, coalesce(e.series, ''), e.device_seq desc)
+select distinct on (l.device_id, l.staff_id) l.device_id, l.staff_id::bigint as staff, l.kind, coalesce(l.series, '')::text as series, l.device_seq, l.happened_at, coalesce(l.result, '')::text as result, l.in_pause,
+  coalesce(l.duty_why, '')::text as why, coalesce(d.revoked_at <= $1, false)::boolean as is_revoked
+from last l join org.device d on d.shop_id = l.shop_id and d.id = l.device_id order by l.device_id, l.staff_id, l.happened_at desc, l.device_seq desc, l.id desc
+`
+
+type DutiesAtRow struct {
+	DeviceID   int64
+	Staff      int64
+	Kind       string
+	Series     string
+	DeviceSeq  int64
+	HappenedAt pgtype.Timestamptz
+	Result     string
+	InPause    bool
+	Why        string
+	IsRevoked  bool
+}
+
+// The last that each device said of each person until then: the last number of each series, and of those the last by the clock.
+func (q *Queries) DutiesAt(ctx context.Context, at pgtype.Timestamptz) ([]DutiesAtRow, error) {
+	rows, err := q.db.Query(ctx, dutiesAt, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DutiesAtRow
+	for rows.Next() {
+		var i DutiesAtRow
+		if err := rows.Scan(
+			&i.DeviceID,
+			&i.Staff,
+			&i.Kind,
+			&i.Series,
+			&i.DeviceSeq,
+			&i.HappenedAt,
+			&i.Result,
+			&i.InPause,
+			&i.Why,
+			&i.IsRevoked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const endPassword = `-- name: EndPassword :exec
@@ -2915,6 +2970,26 @@ func (q *Queries) WaitingEvent(ctx context.Context, id int64) (WaitingEventRow, 
 		&i.SealedPin,
 	)
 	return i, err
+}
+
+const wasInCharge = `-- name: WasInCharge :one
+select exists (select from org.pharmacist_post p where p.shop_id = org.shop() and p.staff_id = $1 and not p.is_cancelled and p.created_at <= $2::timestamptz
+  and ($3::timestamptz at time zone 'Asia/Bangkok')::date between p.starts_on and coalesce(p.ends_on, 'infinity')
+  and not exists (select from org.pharmacist_post n where n.shop_id = p.shop_id and n.replaces_id = p.id and n.created_at <= $3::timestamptz))::boolean as is_so
+`
+
+type WasInChargeParams struct {
+	Staff      int64
+	SavedUntil pgtype.Timestamptz
+	At         pgtype.Timestamptz
+}
+
+// Whether a post of this person held at a time, by what somebody had saved by then: neither a row of later nor a change of later counts.
+func (q *Queries) WasInCharge(ctx context.Context, arg WasInChargeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, wasInCharge, arg.Staff, arg.SavedUntil, arg.At)
+	var is_so bool
+	err := row.Scan(&is_so)
+	return is_so, err
 }
 
 const whoUsedDevice = `-- name: WhoUsedDevice :many

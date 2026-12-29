@@ -59,7 +59,7 @@ function useApprovers(pins: Pins) {
 const unknown: DutyHere = { posts: null, on: null }
 const noOne: readonly OnDuty[] = []
 /** Who is on duty on this device, also when another tab says so. Whoever gave the PIN for it is at once, as the bill that they confirmed waits for that, and is not any more when it could not be kept. */
-function useDuty(pins: Pins): Pick<Duty, 'posts' | 'on' | 'goOn' | 'goOff'> {
+function useDuty(pins: Pins, day: Day | undefined): Pick<Duty, 'posts' | 'on' | 'goOn' | 'goOff'> {
   const [kept, setKept] = useState(unknown)
   const [fresh, setFresh] = useState(noOne)
   const reads = useRef({ last: 0, writing: 0 })
@@ -90,10 +90,10 @@ function useDuty(pins: Pins): Pick<Duty, 'posts' | 'on' | 'goOn' | 'goOff'> {
     return is.is === 'on' ? null : is.is === 'not_in_charge' ? notInCharge : whyNoPin(is)
   }, [pins, look])
   const goOff = useCallback(async (staffId: number) => {
-    const failed = await pins.goOffDuty(staffId)
+    const failed = await pins.goOffDuty(staffId, day?.clock.now().at ?? Date.now())
     look()
-    return failed && whyNoPin({ is: 'cannot', because: failed.because })
-  }, [pins, look])
+    return failed && whyNoPin(failed)
+  }, [pins, look, day])
   const { posts, on } = kept
   return { posts, on: useMemo(() => (fresh.length ? [...(on ?? []), ...fresh.filter(({ staffId }) => !on?.some((o) => o.staffId === staffId))] : on), [on, fresh]), goOn, goOff }
 }
@@ -106,7 +106,7 @@ const checkWith = (pins: Pins): CheckPin => async (staffId, pin, its) => {
 export function SellPage({ me, bills, day, names, pins }: Selling) {
   const { person, staff: own } = useMemo(() => sellerOf(me), [me])
   const others = useApprovers(pins)
-  const duty = { ...useDuty(pins), pharmacists: others.pharmacists, whyNobody: others.whyNobody }
+  const duty = { ...useDuty(pins, day), pharmacists: others.pharmacists, whyNobody: others.whyNobody }
   const checkPin = useMemo(() => checkWith(pins), [pins])
   const staff = useMemo(() => [...own, ...others.can.filter((p) => p.id !== person.id).map(({ id, mayDispense, mayExceedDiscount }) => ({ id, mayDispense, mayExceedDiscount }))], [own, others, person])
   const { id, name } = me
