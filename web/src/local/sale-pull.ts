@@ -37,6 +37,8 @@ export interface Held {
   store: Failed | { is: 'broken' | 'other' } | null
   /** What came of asking last. Null: nothing yet. left: why the data of a device that was revoked is still on the disk. */
   pull: Saved | NoData | { is: 'revoked'; left: Failed | null } | null
+  /** What the server said the time was in the last answer that was kept. set is older until it is read again. */
+  savedAt?: number
   /** What came of asking last for what drugs are checked with, which is in set. Missing: nothing yet. */
   drugPull?: SavedDrugs | NoData
   /** Whether the browser promised not to delete it when the disk is nearly full. Null: not known yet. */
@@ -138,7 +140,7 @@ export function keepSaleData({ store, shopId, tell, hear, wait = apart, within =
     if ((because === 'other_till' || because === 'unclear') && !isAgain) return pull({ isAgain: true, isWhole, isExtra })
     // As when a row here is damaged.
     if (had && saved.is === 'failed' && saved.because === 'storage' && ++failures >= tries) return pull({ isAgain, isWhole: true })
-    say({ pull: because === 'older' ? { is: 'saved' } : saved })
+    say({ pull: because === 'older' ? { is: 'saved' } : saved, ...(saved.is === 'saved' && { savedAt: (timed({ serverTime: (answer.data as SaleSet).serverTime }) as { serverTime: number }).serverTime }) })
     if (!had || isUnknown || saved.is !== 'saved') return
     failures = 0
     if (!(asked.sinceWhole >= 0 && asked.sinceWhole < wholeEvery)) return pull({ isAgain, isWhole: true, isExtra: true })

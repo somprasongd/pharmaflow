@@ -509,6 +509,20 @@ paths:
           description: Signed in. The cookie holds the session, and no script can read it
         default:
           $ref: "#/components/responses/Problem"
+  /api/first-shop:
+    get:
+      tags: [org]
+      operationId: getFirstShop
+      x-permission: public
+      summary: Is there no shop yet, so that nobody can sign in
+      responses:
+        "200":
+          description: Nothing else about what there is
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShopNeeded" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/device/sign-out:
     post:
       tags: [org]
@@ -3259,6 +3273,11 @@ components:
       properties:
         version: { type: string, description: Program version }
         databaseVersion: { type: string, description: PostgreSQL version }
+    ShopNeeded:
+      type: object
+      required: [isNeeded]
+      properties:
+        isNeeded: { type: boolean, description: "true: surely no shop yet. false: there is one, or nobody can tell" }
     Problem:
       type: object
       required: [code, message]

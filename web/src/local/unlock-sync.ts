@@ -53,5 +53,5 @@ async function once(act: (store: ReturnType<typeof unlockStore>) => Promise<unkn
 }
 /** This person just unlocked this device with the server. */
 export const unlockedOnline = (staffId: number) => once((store) => store.unlockedOnline(staffId))
-/** Somebody has another PIN now, or may have. The server was there, so it is asked at once. */
+/** Somebody has another PIN now, or somebody else is in charge of the shop, or may be. The server was there, so it is asked at once. */
 export const newPin = () => { askSoon(); return once((store) => store.askAnew()) }

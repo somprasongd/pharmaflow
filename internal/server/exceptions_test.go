@@ -6,6 +6,7 @@ package server
 // Each of these answers anybody on the network. A reviewer reads why before one is added.
 var open = map[string]string{
 	"GET /api/health":          "says that the program and the database work, and their versions",
+	"GET /api/first-shop":      "only yes or no: whether there is surely no shop yet, so that the page can say how to make one. With a shop it is always the same (SYS-03/S109)",
 	"POST /api/device/sign-in": "there is no other way in. It takes a name and a password, says the same for every wrong one, and is slowed down (SYS-03/S5, S6)",
 }
 
