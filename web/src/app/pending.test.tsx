@@ -232,11 +232,11 @@ test('SYS-07/S18 another person sees nothing of the one before, also when that a
   await settle()
   expect([!!document.querySelector('[title="สมมติ สอง"]'), main().includes('product.waiting'), mark()]).toEqual([true, false, 'งานค้าง'])
   release()
-  const own = () => expect(groups()).toEqual([['ทำเมื่อว่าง', 'สมมติ topic.unconfirmed2 รายการ']])
-  await comes(own)
+  const own = [['ทำเมื่อว่าง', 'สมมติ topic.unconfirmed2 รายการ']]
+  await comes(() => expect(groups()).toEqual(own))
   // Nor does the answer to the one before take its place afterwards.
   await act(settled)
-  own()
+  expect(groups()).toEqual(own)
 })
 
 test('SYS-07/S19 the bar at the bottom says how many kinds there are, nothing without work, and ? when nobody knows', async () => {
