@@ -1,6 +1,7 @@
 // make test: Go tests against a real PostgreSQL, and web tests. Each Go test makes its own database.
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { enoughRoom } from './disk.mjs'
 import { goResults } from './go-results.mjs'
 import { root, testDatabase, testZone, together } from './run.mjs'
 import { vitestRun } from './web-tests.mjs'
@@ -9,6 +10,8 @@ import { vitestRun } from './web-tests.mjs'
 // new name starts from nothing and the same name goes on with what has not passed yet. No test has this name.
 // make test gives none, and then it is the time zone: Go does not notice that it changed, and would take results of another one.
 const [name, ...some] = process.argv.slice(2)
+// make verify has looked before it began.
+if (!name && !enoughRoom(root)) process.exit(1)
 // go test fails on a package that it gets by name when every file in it is for another system. Of ./... it leaves those out.
 const nothingHere = '{{if not (or .GoFiles .CgoFiles .TestGoFiles .XTestGoFiles .InvalidGoFiles)}}{{join .IgnoredGoFiles ", "}}{{end}}'
 const list = (format, wanted, env = {}) => spawnSync('go', ['list', '-e', '-f', format, ...wanted], { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } }).stdout.trim().split(/\r?\n/).filter(Boolean)
