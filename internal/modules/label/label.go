@@ -1,0 +1,84 @@
+// Package label looks after what is printed on the label of a drug. For now it only shows the labels of the central data that are for
+// a product. Which one the shop chose, its own texts and what was printed come later (issue 63).
+//
+// It never chooses one of several, and never gives a mixture the label of one of its drugs. Nobody has to have checked a text, and
+// the screen says so (ADR 0037).
+package label
+
+import (
+	"context"
+	"slices"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
+	"github.com/somprasongd/pharmaflow/internal/modules/label/internal/labelapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+)
+
+type Service struct {
+	db    *db.DB
+	goods *catalog.Service
+	drugs *drugref.Service
+}
+
+func New(d *db.DB, goods *catalog.Service, drugs *drugref.Service) *Service {
+	return &Service{d, goods, drugs}
+}
+
+func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all labelapi.ProductLabels, err error) {
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		all = labelapi.ProductLabels{Labels: []labelapi.DrugLabel{}, ToChoose: []labelapi.DrugLabel{}} // it may run again
+		its, err := s.goods.WhatToLabel(ctx, r, id)
+		if err != nil {
+			return err
+		}
+		if why := cannotLook(its); why != "" {
+			all.NoneBecause = &why
+			return nil
+		}
+		found, err := s.drugs.ListLabels(ctx, r, *its.Form, *its.Route, its.Ingredients)
+		for _, l := range found {
+			if l.IsExact {
+				all.Labels = append(all.Labels, shown(l))
+			} else {
+				all.ToChoose = append(all.ToChoose, shown(l))
+			}
+		}
+		if len(all.Labels) == 0 {
+			why := labelapi.NoLabelNoLabel
+			if slices.ContainsFunc(its.Ingredients, func(i drugref.ItemIngredient) bool { return i.Strength == "" }) {
+				why = labelapi.NoLabelStrengthUnknown
+			}
+			all.NoneBecause = &why
+		}
+		return err
+	})
+	return all, err
+}
+
+// cannotLook is why no label can be looked for, or "". A label is for a whole drug, so what is known in part finds none.
+func cannotLook(its catalog.ToLabel) labelapi.NoLabel {
+	switch {
+	case its.Kind != nil && *its.Kind != "drug":
+		return labelapi.NoLabelNotDrug
+	case its.IsKit:
+		return labelapi.NoLabelKit
+	case len(its.Ingredients) == 0 || slices.ContainsFunc(its.Ingredients, func(i drugref.ItemIngredient) bool { return i.Code == "" }):
+		return labelapi.NoLabelIngredientsUnknown
+	case its.Form == nil || its.Route == nil || *its.Route == "other":
+		return labelapi.NoLabelFormUnknown
+	}
+	return ""
+}
+
+func shown(l drugref.Label) labelapi.DrugLabel {
+	its := labelapi.DrugLabel{Code: l.Code, Release: l.Release, IsChecked: false, Name: l.Name, Audience: labelapi.LabelAudience(l.Audience), MinAgeMonths: l.MinAge, MaxAgeMonths: l.MaxAge,
+		DoseSource: labelapi.LabelDoseSource(l.DoseSource), HasUnsourced: l.HasUnsourced, Note: l.Note, Lines: []labelapi.LabelLine{}, UsedFor: l.UsedFor, HowToUse: l.HowToUse, Warnings: l.Warnings, Notice: l.Notice, Sources: []labelapi.LabelSource{}}
+	for _, n := range l.Lines {
+		its.Lines = append(its.Lines, labelapi.LabelLine{Field: labelapi.LabelLineField(n.Field), Text: n.Text})
+	}
+	for _, s := range l.Sources {
+		its.Sources = append(its.Sources, labelapi.LabelSource{Kind: s.Kind, Title: s.Title, Url: s.URL, Section: s.Section})
+	}
+	return its
+}

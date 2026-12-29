@@ -120,3 +120,34 @@ select f.code, f.route, f.area from drugref.dosage_form f;
 
 -- name: ReadNewestRelease :one
 select coalesce(max(v.version), 0)::integer from drugref.release v;
+
+-- name: ListLabels :many
+-- The labels in use for a drug, of which every ingredient is in parts as drugref.formula takes it. is_exact: the strengths are the same too. The others
+-- are for the same drug, and either the label or the drug does not say every strength. One that contradicts a strength that is known is not here.
+with part as materialized (
+    select m.code, p.said from jsonb_array_elements(sqlc.arg(parts)::jsonb) p (said) left join drugref.ingredient i on i.code = p.said ->> 0 left join drugref.ingredient_main m on m.id = i.id),
+  drug as materialized (
+    select lower(sqlc.arg(form)::text) || '|' || sqlc.arg(route)::text || '|' as place, array(select part.code from part order by 1) as codes,
+      array(select i.code from drugref.ingredient_main m join drugref.ingredient i on i.id = m.id where m.code in (select part.code from part)) as names,
+      drugref.main_formula(drugref.formula(sqlc.arg(form)::text, sqlc.arg(route)::text, true, false, sqlc.arg(parts)::jsonb)) as formula,
+      string_to_array(split_part(drugref.main_formula(drugref.formula(sqlc.arg(form)::text, sqlc.arg(route)::text, true, false, (select jsonb_agg(part.said) from part where part.said ->> 1 is not null))), '|', 3), '+') as known),
+  target as materialized (
+    select t.revision_id, drugref.main_formula(t.formula) as formula from drugref.label_target t cross join drug
+    where starts_with(t.formula, drug.place) and regexp_split_to_array(t.formula, '[|:+]') && drug.names),
+  found as (
+    select t.revision_id, coalesce(bool_or(t.formula = drug.formula), false)::boolean as is_exact from target t cross join drug
+    where t.formula = drug.formula or array(select split_part(x, ':', 1) from unnest(string_to_array(split_part(t.formula, '|', 3), '+')) x order by 1) = drug.codes
+      and (strpos(t.formula, ':') = 0 or drug.formula is null and coalesce(drug.known <@ string_to_array(split_part(t.formula, '|', 3), '+'), true))
+    group by t.revision_id)
+select f.is_exact, l.revision_id, c.code, v.version, l.name_th, l.audience, l.min_age_months, l.max_age_months, l.dose_source, l.has_unsourced, r.note_th, l.used_for_th, l.how_to_use_th, l.warnings_th, l.notice_th
+from found f join drugref.label l on l.revision_id = f.revision_id join drugref.content c on c.current_revision_id = l.revision_id and c.withdrawn_at is null
+  join drugref.content_revision r on r.id = l.revision_id join drugref.release v on v.id = r.release_id order by c.code collate "C";
+
+-- name: ListLabelLines :many
+-- What is printed. The numbers of a phrase are apart from its text.
+select n.revision_id, n.field, coalesce(n.text_th, p.text_th)::text as text_th, n.numbers from drugref.label_line n left join drugref.phrase p on p.revision_id = n.phrase_revision_id
+where n.revision_id = any (sqlc.arg(revisions)::bigint[]) order by n.revision_id, n.position;
+
+-- name: ListLabelSources :many
+select s.revision_id, d.kind, d.title, d.url, s.section from drugref.revision_document s join drugref.document d on d.id = s.document_id
+where s.revision_id = any (sqlc.arg(revisions)::bigint[]) order by s.revision_id, s.position;
