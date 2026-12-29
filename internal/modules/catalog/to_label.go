@@ -32,7 +32,7 @@ type ToLabel struct {
 
 // WhatToLabel reads a product of the group. One that is not there is refused as in its details.
 func (s *Service) WhatToLabel(ctx context.Context, r db.Reader, id int64) (ToLabel, error) {
-	all, err := s.ListToLabel(ctx, r, &id)
+	all, err := s.ListToLabel(ctx, r, false, id)
 	if err != nil {
 		return ToLabel{}, err
 	} else if len(all) == 0 {
@@ -41,10 +41,10 @@ func (s *Service) WhatToLabel(ctx context.Context, r db.Reader, id int64) (ToLab
 	return all[0], nil
 }
 
-// ListToLabel reads one product of the group, or nil: every one that this shop sells and has not suspended. It asks the database as often for one as for thousands.
-func (s *Service) ListToLabel(ctx context.Context, r db.Reader, one *int64) ([]ToLabel, error) {
+// ListToLabel reads these products of the group, or for no id all of them. onlySold: only what this shop sells and has not suspended. It asks the database as often for one as for thousands.
+func (s *Service) ListToLabel(ctx context.Context, r db.Reader, onlySold bool, ids ...int64) ([]ToLabel, error) {
 	q := catalogdb.New(r)
-	rows, err := q.ListToLabel(ctx, catalogdb.ListToLabelParams{Shop: r.Actor().Shop, Product: one})
+	rows, err := q.ListToLabel(ctx, catalogdb.ListToLabelParams{Shop: r.Actor().Shop, OnlySold: onlySold, Products: append([]int64{}, ids...)})
 	if err != nil {
 		return nil, err
 	}
@@ -59,13 +59,13 @@ func (s *Service) ListToLabel(ctx context.Context, r db.Reader, one *int64) ([]T
 	if err != nil {
 		return nil, err
 	}
-	var ids []int64
+	var known []int64
 	for _, i := range items {
 		if i.IngredientID != nil {
-			ids = append(ids, *i.IngredientID)
+			known = append(known, *i.IngredientID)
 		}
 	}
-	found, err := s.drugs.FindIngredients(ctx, r, ids, nil)
+	found, err := s.drugs.FindIngredients(ctx, r, known, nil)
 	codes := map[int64]string{}
 	for _, f := range found {
 		codes[f.ID] = f.Code

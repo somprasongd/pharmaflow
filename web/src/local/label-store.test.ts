@@ -58,7 +58,18 @@ test('OFF-01/S370 only one part comes: it goes with the other one that is here, 
   expect(await store.keep(labelSet({ textsVersion: 't2', texts: [next], productsVersion: 'p2', products: null }))).toEqual(saved)
   expect([await store.labels.read(sold(), 1), await store.db.table('labels').count()]).toEqual([{ ...known, labels: [next], toChoose: [] }, 2])
 })
+test('OFF-01/S381 what the shop chose comes with the labels, and a set from before anybody could choose is as if nobody did', async () => {
+  const store = await filled()
+  const chosen = [{ code: 'LBL-90003', audience: 'child' as const, symptom: 'อาการสมมติ', version: 1 }]
+  expect(await store.keep(labelSet({ productsVersion: 'p2', products: [ofProduct(1, ['LBL-90001', 'LBL-90002'], ['LBL-90003'], { chosen })] }))).toEqual(saved)
+  expect(await store.labels.read(sold(), 1)).toEqual({ ...known, chosen })
+  const { chosen: _, ...before } = ofProduct(1, ['LBL-90001', 'LBL-90002'], ['LBL-90003'])
+  expect(await store.keep(labelSet({ productsVersion: 'p3', products: [before as never] }))).toEqual(saved)
+  expect(await store.labels.read(sold(), 1)).toEqual(known)
+})
 test.each<[string, Partial<LabelSet>, string]>([
+  ['chosen, and not one of the product', { products: [ofProduct(1, ['LBL-90001'], [], { chosen: [{ code: 'LBL-90002', audience: 'any', symptom: null, version: 1 }] })] }, '.products.0.chosen'],
+  ['chosen for whom is not said', { products: [ofProduct(1, ['LBL-90001'], [], { chosen: [{ code: 'LBL-90001', audience: null as never, symptom: null, version: 1 }] })] }, '.products.0.chosen.0.audience'],
   ['a code without its text', { products: [ofProduct(2), ofProduct(1, ['LBL-90001', 'LBL-99999'])] }, '.products.1'],
   ['one to choose without its text', { products: [ofProduct(1, [], ['LBL-99999'])] }, '.products.0'],
   ['new texts without one that a product here has', { textsVersion: 't2', texts: [someLabel('LBL-90001')], productsVersion: 'p1', products: null }, '.products.0'],

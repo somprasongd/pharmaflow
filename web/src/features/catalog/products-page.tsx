@@ -67,7 +67,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, o
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
 
-  const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }), ...(unchecked && { unchecked }), ...(noPicture && { noPicture }), ...(noPrice && { noPrice }), ...(fromTill && { fromTill }) }
+  const asked = { ...(q && { q }), ...(kind && { kind }), ...(status && { status }), ...(unchecked && { unchecked }), ...(noPicture && { noPicture }), ...(noPrice && { noPrice }), ...(fromTill && { fromTill }), ...(filters.ids.length && { ids: filters.ids }) }
   // What was asked is in the key, so an answer that comes late never stands under another question.
   // The server may be this machine or in the shop, so it also answers when the browser says that there is no internet.
   const { data, dataUpdatedAt, error, isFetching, isPlaceholderData, isFetchNextPageError, isRefetching, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
@@ -126,11 +126,12 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, o
       <CheckboxField label="เฉพาะที่ยังไม่มีรูป" checked={noPicture} onChange={(next) => filter({ noPicture: next })} />
       <CheckboxField label="เฉพาะที่ยังไม่มีราคา" checked={noPrice} onChange={(next) => filter({ noPrice: next })} />
       <CheckboxField label="เฉพาะที่เพิ่มจากหน้าขาย และยังไม่ได้เติมข้อมูลหรือยังไม่ยืนยันบาร์โค้ด" checked={fromTill} onChange={(next) => filter({ fromTill: next })} />
+      {filters.ids.length > 0 && <CheckboxField label={`เฉพาะ ${filters.ids.length} รายการที่มาจากงานค้าง`} checked onChange={() => filter({ ids: [] })} />}
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
         {isSearching ? 'กำลังค้นหา…' : !rows && !error ? 'กำลังโหลด…' : rows && `แสดง ${rows.length} รายการ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}`}
       </p>
       {!isFetchNextPageError && problem}
-      {rows?.length === 0 && !isSearching && !error && (isLikeBarcode(q) ? <BarcodeAnswer key={q} code={q} mayEdit={mayEdit} onOpen={show} /> : <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status || unchecked || noPicture || noPrice || fromTill)} />)}
+      {rows?.length === 0 && !isSearching && !error && (isLikeBarcode(q) ? <BarcodeAnswer key={q} code={q} mayEdit={mayEdit} onOpen={show} /> : <Nothing mayEdit={mayEdit} isFiltered={!!(q || kind || status || unchecked || noPicture || noPrice || fromTill || filters.ids.length)} />)}
       {stock?.problem(pages)}
       {rows && rows.length > 0 && <DataTable label="รายการสินค้า" columns={stock ? withStock : columns} rows={rows.map((row) => ({ ...row, stock: stock?.inRow(row, among(row.id)), onPrice: mayPrice ? () => show(row, true) : undefined }))} rowKey={({ id }) => `${id}`} onSelect={(key) => show(rows.find(({ id }) => `${id}` === key))} />}
       {isFetchNextPageError && problem}

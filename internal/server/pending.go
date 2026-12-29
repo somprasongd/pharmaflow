@@ -3,9 +3,11 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/label"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/purchase"
 	"github.com/somprasongd/pharmaflow/internal/modules/report"
@@ -25,6 +27,8 @@ var pending = []report.Source{
 		Needs: []org.Right{org.EditGoods}, Count: catalog.CountFromTill},
 	{Kind: "product.picture_waiting", Title: "รูปสินค้าที่มีคนส่งมา รอกดรับหรือไม่รับ", OpenAt: "/catalog/waiting-pictures", // the page comes with the other part of #375
 		Needs: []org.Right{org.EditGoods}, Count: catalog.CountWaitingPictures},
+	{Kind: "label.choose_again", Title: "สินค้าที่ต้องเลือกฉลากใหม่ เพราะข้อมูลสินค้าหรือฉลากกลางเปลี่ยนไปหลังเลือก", OpenAt: "/catalog/products",
+		Needs: []org.Right{org.EditGoods, org.Classify}, List: chooseAgain}, // both, as the labels of a product are in its details
 	{Kind: "topic.unconfirmed", Title: "เรื่องที่ร้านเปิดใช้แต่ยังไม่มีคนยืนยัน", OpenAt: "/settings/shop#topics",
 		Needs: []org.Right{org.ManageShop, "enable-unverified"}, Count: org.CountUnconfirmed}, // both, as saving an answer needs
 	{Kind: "topic.needs_pharmacist", Title: "เรื่องที่ร้านเปิดใช้แต่ยังไม่มีคนยืนยัน บันทึกคำตอบด้วย PIN เภสัชกร", OpenAt: "/settings/shop#topics",
@@ -45,6 +49,15 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ManageCash}, List: shifts(true)},
 	{Kind: "shift.kept", Title: "รายการของรอบขายที่เครื่องส่งมาแต่ใช้ไม่ได้ · ดูแล้วกดรับทราบ", OpenAt: "/sale/shifts",
 		Needs: []org.Right{org.ManageCash}, Count: sale.CountShiftsKept},
+}
+
+// chooseAgain tells of no product by itself. The page shows them: the first ones, as many as fit in an address.
+func chooseAgain(ctx context.Context, r db.Reader) (_ []report.Item, n int64, more string, err error) {
+	ids, err := label.ToChooseAgain(ctx, r)
+	if len(ids) > 0 {
+		more = "?" + url.Values{"ids": ids[:min(len(ids), 100)]}.Encode()
+	}
+	return nil, int64(len(ids)), more, err
 }
 
 func shifts(passed bool) func(context.Context, db.Reader) ([]report.Item, int64, string, error) {

@@ -415,6 +415,37 @@ func (q *Queries) ListItemUnits(ctx context.Context, ids []int64) ([]ListItemUni
 	return items, nil
 }
 
+const listLabelAims = `-- name: ListLabelAims :many
+select c.code, md5(jsonb_build_array(l.audience, l.min_age_months, l.max_age_months, l.strength_th, array(select t.formula from drugref.label_target t where t.revision_id = l.revision_id order by t.formula collate "C"))::text) as aim
+from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id and c.withdrawn_at is null where c.code = any ($1::text[])
+`
+
+type ListLabelAimsRow struct {
+	Code string
+	Aim  string
+}
+
+// A text for each of these labels in use, which is another one when a release makes it a label for another drug, strength or age, and the same when only its words are new.
+func (q *Queries) ListLabelAims(ctx context.Context, codes []string) ([]ListLabelAimsRow, error) {
+	rows, err := q.db.Query(ctx, listLabelAims, codes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLabelAimsRow
+	for rows.Next() {
+		var i ListLabelAimsRow
+		if err := rows.Scan(&i.Code, &i.Aim); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLabelLines = `-- name: ListLabelLines :many
 select n.revision_id, n.field, coalesce(n.text_th, p.text_th)::text as text_th, n.numbers from drugref.label_line n left join drugref.phrase p on p.revision_id = n.phrase_revision_id
 where n.revision_id = any ($1::bigint[]) order by n.revision_id, n.position

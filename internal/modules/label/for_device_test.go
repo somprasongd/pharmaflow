@@ -194,7 +194,7 @@ func TestLabelSetOfCentralItems(t *testing.T) {
 	}
 	compare := func(p labelapi.LabelsOfProduct) {
 		one, err := s.ofProduct(t.Context(), owner, p.Id)
-		page := labelapi.LabelsOfProduct{Id: p.Id, LabelKey: p.LabelKey, Labels: []string{}, ToChoose: []string{}, NoneBecause: one.NoneBecause}
+		page := labelapi.LabelsOfProduct{Id: p.Id, LabelKey: p.LabelKey, Labels: []string{}, ToChoose: []string{}, NoneBecause: one.NoneBecause, Chosen: one.Chosen}
 		for _, l := range one.Labels {
 			page.Labels = append(page.Labels, l.Code)
 		}

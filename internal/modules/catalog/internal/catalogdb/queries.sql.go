@@ -1275,12 +1275,12 @@ where ($3::text = '' or x.id in (select catalog.find_products($8::text[]))
   and not ($5::boolean and x.is_checked)
   and not ($10::boolean and x.picture_file_id is not null)
   and (not $11::boolean or x.id in (select t.product_id from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null))
-  and x.id not in (select unnest($12::bigint[]))
-  and ($13::text is null or x.kind = $13::text)
-  and case $14::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
+  and x.id not in (select unnest($12::bigint[])) and (cardinality($13::bigint[]) = 0 or x.id = any ($13::bigint[]))
+  and ($14::text is null or x.kind = $14::text)
+  and case $15::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
-  and ($15::bigint is null or (x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id) > (select a.is_other_strength, coalesce($16::integer, a.place), a.later, lower(a.trade_name), a.id from x a where a.id = $15::bigint))
-order by x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id limit $17::integer
+  and ($16::bigint is null or (x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id) > (select a.is_other_strength, coalesce($17::integer, a.place), a.later, lower(a.trade_name), a.id from x a where a.id = $16::bigint))
+order by x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id limit $18::integer
 `
 
 type ListProductsParams struct {
@@ -1296,6 +1296,7 @@ type ListProductsParams struct {
 	NoPicture   bool
 	FromTill    bool
 	Priced      []int64
+	Ids         []int64
 	Kind        *string
 	Status      string
 	After       *int64
@@ -1323,7 +1324,7 @@ type ListProductsRow struct {
 
 // A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
 // begins with what was typed come first. same and maybe: what FindByStrength found, and names what was typed without the
-// strengths. With has_strength those of same come before all others. priced: products to leave out. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
+// strengths. With has_strength those of same come before all others. priced: products to leave out. ids: only these, or none for all. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
 // those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 // after_place its place then, because a pharmacist may have confirmed it since.
 func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error) {
@@ -1340,6 +1341,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 		arg.NoPicture,
 		arg.FromTill,
 		arg.Priced,
+		arg.Ids,
 		arg.Kind,
 		arg.Status,
 		arg.After,
@@ -1506,13 +1508,14 @@ func (q *Queries) ListToAskAbout(ctx context.Context, products []int64) ([]int64
 
 const listToLabel = `-- name: ListToLabel :many
 select p.id, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete from catalog.product p
-where p.id = $1::bigint
-  or $1::bigint is null and exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = $2::bigint and not s.suspended) order by p.id
+where (cardinality($1::bigint[]) = 0 or p.id = any ($1::bigint[]))
+  and (not $2::boolean or exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = $3::bigint and not s.suspended)) order by p.id
 `
 
 type ListToLabelParams struct {
-	Product *int64
-	Shop    int64
+	Products []int64
+	OnlySold bool
+	Shop     int64
 }
 
 type ListToLabelRow struct {
@@ -1525,9 +1528,9 @@ type ListToLabelRow struct {
 	IngredientsComplete bool
 }
 
-// One product of the group, or without one every product that this shop sells and has not suspended.
+// Of the group, or with only_sold only what this shop sells and has not suspended. No product: all of them.
 func (q *Queries) ListToLabel(ctx context.Context, arg ListToLabelParams) ([]ListToLabelRow, error) {
-	rows, err := q.db.Query(ctx, listToLabel, arg.Product, arg.Shop)
+	rows, err := q.db.Query(ctx, listToLabel, arg.Products, arg.OnlySold, arg.Shop)
 	if err != nil {
 		return nil, err
 	}

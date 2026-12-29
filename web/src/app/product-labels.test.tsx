@@ -23,12 +23,13 @@ let isProductBusy: boolean
 /** Undefined: the server is busy. */
 let answer: ProductLabels | undefined
 let asked: string[]
+const nothingChosen = { drugKey: 'k', chosen: [], toChooseAgain: [] }
 
 beforeEach(() => {
   version = 1
   wait = undefined
   isProductBusy = false
-  answer = { labels: [label], toChoose: [], noneBecause: null }
+  answer = { labels: [label], toChoose: [], noneBecause: null, ...nothingChosen }
   asked = []
   vi.stubGlobal('fetch', async (path: string) => {
     asked.push(path)
@@ -76,7 +77,7 @@ test.each(['document', 'prescriber', 'registered_label'] as const)('LBL-03/S11 n
 })
 
 test('LBL-03/S12 the ones to choose from are apart, with their whole names, and none is recommended', async () => {
-  answer = { labels: [label], toChoose: [other({ name: 'ฉลากสมมติ ข 5 สมมติ' }), other({ code: 'LBL-MADE-UP-3', name: 'ฉลากสมมติ ข 10 สมมติ' })], noneBecause: null }
+  answer = { labels: [label], toChoose: [other({ name: 'ฉลากสมมติ ข 5 สมมติ' }), other({ code: 'LBL-MADE-UP-3', name: 'ฉลากสมมติ ข 10 สมมติ' })], noneBecause: null, ...nothingChosen }
   await look()
   await says('ยังยืนยันความแรงไม่ได้ 2 ฉบับ', 'เทียบกับกล่องแล้วเลือกเอง', 'ไม่ได้แนะนำฉบับใด', 'อาจมีฉบับอื่น')
   expect(cards().map((each) => [each.querySelector('h4')!.textContent, each.textContent!.includes('ยังยืนยันความแรงไม่ได้')])).toEqual([['ฉลากสมมติ ก 1 สมมติ', false], ['ฉลากสมมติ ข 5 สมมติ', true], ['ฉลากสมมติ ข 10 สมมติ', true]])
@@ -84,7 +85,7 @@ test('LBL-03/S12 the ones to choose from are apart, with their whole names, and 
 
 const mayFill: NoLabel[] = ['not_drug', 'no_ingredient', 'ingredients_unknown', 'form_unknown', 'strength_unknown', 'strength_not_compared', 'other_strength']
 test.each(Object.values(NoLabel))('LBL-03/S12 why none fits: %s', async (noneBecause) => {
-  answer = { labels: [], toChoose: [], noneBecause }
+  answer = { labels: [], toChoose: [], noneBecause, ...nothingChosen }
   await look()
   const said = await until(() => { const one = part()!.querySelector('[role=status].border-dashed'); expect(one).toBeTruthy(); return one!.textContent! })
   expect(said.includes('แก้ข้อมูลสินค้า')).toBe(mayFill.includes(noneBecause))

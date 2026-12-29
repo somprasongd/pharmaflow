@@ -19,7 +19,7 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { ageOf, mostWithMonths } from './history-dialog'
 import { codeWords, hasCode } from './history-words'
-import { choicesOf, drugsIn, isForSome, textsOf, type Texts, type ToLabel } from './label-choice'
+import { asksAge, choicesOf, drugsIn, textsOf, type Texts, type ToLabel } from './label-choice'
 import { LabelPaper, LabelPreview, smallest, type OnLabel } from './label-paper'
 import { openPrint } from './receipt-dialog'
 import { useStray } from './use-scans'
@@ -180,7 +180,7 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
                     <SelectField label="ข้อความจาก" value={label?.code ?? ''} onChange={(code) => write({ picks: { ...picks, [at]: code } })}
                       options={[['', own], ...[...choices.exact, ...choices.unsure].map((each): [string, string] => [each.code, `${each.name} · ${whoFor(each)}`])]} />
                   )}
-                  {label ? <About label={label} isUnsure={choices.unsure.includes(label)} isAgeKnown={!!age} /> : picks[at] !== '' && <Notice kind="unknown" title={whyNone(here, choices, age === undefined)[0]}>{whyNone(here, choices, age === undefined)[1]}</Notice>}
+                  {label ? <About label={label} isUnsure={choices.unsure.includes(label)} isAgeMissing={!age && asksAge(label, here)} /> : picks[at] !== '' && <Notice kind="unknown" title={whyNone(here, choices, age === undefined)[0]}>{whyNone(here, choices, age === undefined)[1]}</Notice>}
                   {!edits[key] && draft.unsure?.includes(line.product) && <Notice kind="warn" quiet title="ไม่ได้ใช้ข้อความที่แก้ไว้ของยานี้">ยานี้มีหลายบรรทัด ไม่รู้ว่าเป็นของบรรทัดใด ให้เขียนใหม่</Notice>}
                   {old.length > 0 && <Notice kind="warn" quiet title="ชื่อหรืออายุเปลี่ยนหลังเขียนข้อความนี้" actions={<Button size="sm" variant="outline" onClick={() => write({ wroteFor: { ...wroteFor, ...Object.fromEntries(old.map((field) => [`${key} ${field}`, forNow])) } })}>ทวนแล้ว</Button>}>อ่านทวนว่ายังใช้กับคนนี้ได้: {old.map((field) => fieldWords[field]).join(' · ')}</Notice>}
                   {isOfLaw && !on.generic && <p className="text-sm">ไม่มีชื่อสามัญของยานี้ บนดวงจึงมีแต่ชื่อการค้า</p>}
@@ -212,9 +212,9 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
 }
 
 /** For whoever hands it over, and never on the label. */
-const About = ({ label, isUnsure, isAgeKnown }: { label: DrugLabel; isUnsure: boolean; isAgeKnown: boolean }) => <>
+const About = ({ label, isUnsure, isAgeMissing }: { label: DrugLabel; isUnsure: boolean; isAgeMissing: boolean }) => <>
   <p className="flex flex-wrap items-center gap-2 text-sm">{!label.isChecked && <StatusBadge kind="unknown">ยังไม่ตรวจ</StatusBadge>}{isUnsure && <StatusBadge kind="warn">ยังยืนยันความแรงไม่ได้</StatusBadge>}{whoFor(label)}{!label.isChecked && ' · อ่านทวนก่อนพิมพ์'}</p>
-  {!isAgeKnown && isForSome(label) && <Notice kind="warn" quiet={label.audience !== 'adult'} title={`${label.audience === 'adult' ? 'ฉบับนี้สำหรับผู้ใหญ่ · ' : ''}ยังไม่รู้อายุคนใช้ยา`}>ดูว่าฉบับนี้ใช้กับคนนี้ได้หรือไม่ หรือใส่อายุ</Notice>}
+  {isAgeMissing && <Notice kind="warn" quiet={label.audience !== 'adult'} title={`${label.audience === 'adult' ? 'ฉบับนี้สำหรับผู้ใหญ่ · ' : ''}ยังไม่รู้อายุคนใช้ยา`}>ดูว่าฉบับนี้ใช้กับคนนี้ได้หรือไม่ หรือใส่อายุ</Notice>}
   {label.note && <p className="text-sm"><span className="font-semibold">หมายเหตุของผู้ร่าง</span> {label.note}</p>}
   {label.hasUnsourced && <Notice kind="warn" quiet title="มีข้อความที่ไม่มีเอกสารอ้างอิง">{label.note ? 'ดูหมายเหตุของผู้ร่าง' : 'ผู้ร่างไม่ได้บอกว่าเป็นส่วนใด'}</Notice>}
 </>
