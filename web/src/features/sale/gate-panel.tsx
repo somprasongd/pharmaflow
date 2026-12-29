@@ -1,6 +1,6 @@
 import { isToSee, type Finding } from '@pharmaflow/rules'
 import { X } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Proof } from '@/local/approval'
 import { changedBy, contentOf, gatesOfDrugs, noLosses, openOf, waiting, type Approved, type Approver, type Losses } from '@/local/approve'
 import type { Refusal } from '@/local/cart'
@@ -12,7 +12,8 @@ import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { usePaused } from '@/ui/use-paused'
-import { byGroup, countsOf, drugLinesOf, inHandOf, isLight, isOnlyOf, itemsOf, type Item, type Names } from './gate-items'
+import { CoverageFold, foldLook } from './gate-coverage'
+import { byGroup, countsOf, coverageIn, drugLinesOf, inHandOf, isLight, isOnlyOf, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
 import { changedWords, Choose, EnterPin, lostWords, nobodyWords, type CheckShown } from './gate-pin'
 import { readyReasons, type Group } from './gate-words'
 
@@ -40,6 +41,8 @@ type GatePanelProps = Names & {
   fresh?: readonly Finding[]
   /** Somebody pressed to pay, and it was not as the page had shown it any more. rounding: only the cash to pay, which is not in the result. */
   moved?: 'moved' | 'rounding' | undefined
+  /** It was opened to see how much could be checked, so that comes first and is open. */
+  isForCoverage?: boolean
   /** Of money that somebody typed before, which may have come in. */
   taken?: { title: string; text: string } | null
   /** A payment of this bill was begun, and nobody knows how that ended. */
@@ -63,7 +66,6 @@ export function GatePanel(props: GatePanelProps) {
   return <Panel key={`${props.person} ${props.result.costs === null}`} {...props} />
 }
 
-const foldLook = 'min-h-control cursor-pointer content-center rounded-md border border-border px-3'
 /** Which drug the person takes, or what is said of that person, for whoever asks. It is nowhere on the page before, and the button does not tell it. */
 const Behind = ({ lines, isOfPatient, isOpen, busy, onOpen }: { lines: readonly string[]; isOfPatient: boolean; isOpen: boolean; busy: boolean; onOpen: (is: boolean) => void }) => <>
   <Button size="sm" variant="outline" className="my-1.5 min-h-control text-foreground" busy={busy} aria-expanded={isOpen} onClick={() => onOpen(!isOpen)}>{isOfPatient ? (isOpen ? 'ซ่อนเรื่องนี้' : 'ดูว่าเป็นเรื่องใด') : isOpen ? 'ซ่อนยาที่กินอยู่' : 'ดูว่าเป็นยาตัวใด'}</Button>
@@ -75,7 +77,7 @@ const rest = 700
 const none: readonly Approver[] = []
 const because = (why: NonNullable<Losses['drugs']>) => (why === 'unsure' ? '' : ` เพราะ${lostWords[why]}`)
 
-function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, taken, checkPin, whyNobody, reasons = readyReasons, productName, staffName, onAccept, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
+function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMoved, isUnsure = false, isForCoverage = false, taken, checkPin, whyNobody, reasons = readyReasons, productName, staffName, onAccept, onTakeOver, onInDate, onApprove, onPay, onClose, focusAfter }: GatePanelProps) {
   const [{ shown, ...then }, setShown] = useState({ shown: result, approvers, lost, fresh, moved: wasMoved })
   /** Who is giving a PIN now, for what is shown. */
   const [asked, setAsked] = useState<Approver>()
@@ -173,7 +175,9 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
     if (!did.approval) setTold({ title: 'ลงเวรแล้ว แต่ยังไม่ได้ยืนยันบิล', text: 'ผลตรวจเปลี่ยนไปเมื่อลงเวร ดูผลใหม่ข้างล่าง แล้วใส่ PIN อีกครั้งถ้ายังมีข้อที่รอ' })
   }
 
-  const items = itemsOf(shown, { productName, staffName })
+  const items = itemsOf(withoutCoverage(shown), { productName, staffName })
+  const coverage = useMemo(() => coverageIn(shown), [shown])
+  const covered = !asked && coverage && <CoverageFold coverage={coverage} result={shown} isOpen={isForCoverage || !items.length} productName={productName} />
   // Nothing that is done about a drug sells it yet, so why comes first and the rest of it is folded, all of it (POS-02/S137, S138).
   const drugLines = drugLinesOf(shown)
   const drugs = [...new Set(drugLines.map((i) => productName(shown.cart.lines[i]!.productId)))]
@@ -260,10 +264,12 @@ function Panel({ result, approvers = none, lost = noLosses, fresh, moved: wasMov
             <p>ทางไปต่อ: เอาออกจากบิล แล้วขายของอื่นต่อได้ ยืนยันหรือแก้เรื่องอื่นของยาแล้วก็ยังขายไม่ได้</p>
           </Notice>}
           {said.map(({ title, text }) => <Notice key={title} kind="warn" title={title}>{text}</Notice>)}
-          {items.length === 0 && shown.mayPay && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
+          {isForCoverage && covered}
+          {items.length === 0 && shown.mayPay && !coverage && <p className="rounded-md border border-border bg-card px-3 py-2.5 text-md text-muted-foreground">ไม่พบคำเตือนจากข้อมูลที่มี</p>}
           {!asked && sections(open)}
           {fold(ofDrugs, 'เรื่องอื่นของยาและสมุนไพรในบิลนี้', isDrugsOpen, setDrugsOpen)}
           {fold(folded, 'ไม่ต้องกด', isOpen, setUnfolded)}
+          {!isForCoverage && covered}
         </div>
         <DialogFooter>
           {asked ? <Button key="back" variant="outline" onClick={() => ask()}>ย้อนกลับ</Button> : <Button key="close" variant="outline" onClick={onClose}>กลับไปแก้ตะกร้า</Button>}

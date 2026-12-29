@@ -1,5 +1,5 @@
 import { isToSee, type Finding } from '@pharmaflow/rules'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Proof } from '@/local/approval'
 import { gatesOfDrugs, gatesWithReason, isIn, isReason, openOf, waiting, type Approver, type Changed, type Losses, type PinAnswer } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
@@ -7,7 +7,8 @@ import { inTime, type Attempt, type Refusal } from '@/ui/attempt'
 import { Button } from '@/ui/button'
 import { TextField } from '@/ui/form-fields'
 import { PinPad } from '@/ui/pin-pad'
-import { discountsOf, isPatientGap, itemsOf, type Item, type Names } from './gate-items'
+import { lacksWords } from './gate-coverage'
+import { coverageIn, discountsOf, isPatientGap, itemsOf, type Item, type Names } from './gate-items'
 
 // Who confirms a bill, what they confirm, and their PIN (test/scenarios/POS-02.md, from S69 on).
 
@@ -119,6 +120,8 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
   const others = result.checked.findings.filter((f) => !openOf(result).some((s) => JSON.stringify(s) === JSON.stringify(f)))
   const warnings = itemsOf({ ...result, checked: { ...result.checked, findings: others } }, names).reduce((n, { group, count }) => (group === 'warning' ? n + count : n), 0)
   const toKnow = waiting(confirms, ...gatesOfDrugs).length ? itemsOf({ ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => isToKnow(f) && !isIn(confirms, f)) }, changes: [], raised: [], wrongLots: [] }, names) : []
+  const covered = useMemo(() => coverageIn(result), [result])
+  const coverage = waiting(confirms, ...gatesOfDrugs).length ? covered : null
   const name = names.staffName(staffId)
   const until = [
     ...(needsReason || (waiting(confirms, 4).length && staffId !== result.cart.sellerId) ? ['เพิ่มยา เพิ่มจำนวนยา หรือเปลี่ยนชื่อหรือคำตอบหลังจากนี้ ต้องยืนยันเรื่องยาใหม่'] : []),
@@ -137,9 +140,9 @@ export function EnterPin({ result, approver: { staffId, goesOnDuty, confirms, is
           <h4 className="font-semibold">เป็นเงิน</h4>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere tabular-nums">{discountsOf(result, names.productName).map((line, i) => <li key={i}>{line}</li>)}</ul>
         </>}
-        {toKnow.length > 0 && <>
+        {(toKnow.length > 0 || coverage) && <>
           <h4 className="font-semibold">ดูก่อนยืนยัน</h4>
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere"><Told items={toKnow} /></ul>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-md wrap-anywhere">{coverage && <li>{lacksWords(coverage).map((line) => <p key={line}>{line}</p>)}</li>}<Told items={toKnow} /></ul>
         </>}
         <p className="text-sm">{[...(isTwice ? ['ผลตรวจจะเปลี่ยนเมื่อลงเวร'] : until), ...(isNotAll ? ['ยังมีเรื่องอื่นที่ทำให้รับเงินไม่ได้ ใส่ PIN แล้วยังรับเงินไม่ได้'] : []), ...(warnings > 0 ? [`มีคำเตือนที่ไม่กั้น ${warnings} ข้อ`] : [])].join(' · ')}</p>
       </section>

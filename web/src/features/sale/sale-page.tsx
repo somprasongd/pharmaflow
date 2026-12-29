@@ -1,5 +1,5 @@
 import { Pause, X } from 'lucide-react'
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { contentOf } from '@/local/approve'
 import type { CheckedCart } from '@/local/cart-check'
@@ -14,7 +14,8 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDiscountRow } from './bill-discount'
-import { countsOf, itemsOf, type Item, type Names } from './gate-items'
+import { CoverageLine } from './gate-coverage'
+import { countsOf, coverageIn, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
 import { HistoryDialog, HistoryRow } from './history-dialog'
 import { KeysDialog } from './keys-dialog'
@@ -73,8 +74,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
   const keepFocus = useFocusKept(search)
   const goBack = () => search.current?.focus()
 
-  /** moved: it was opened by a press to pay, and the bill was not as the page had shown it. rounding: only what is to be paid in cash was not. */
-  const [checking, setChecking] = useState<'asked' | 'moved' | 'rounding' | null>(null)
+  /** moved: it was opened by a press to pay, and the bill was not as the page had shown it. rounding: only what is to be paid in cash was not. coverage: to see how much could be checked. */
+  const [checking, setChecking] = useState<'asked' | 'coverage' | 'moved' | 'rounding' | null>(null)
   const isUnsure = bills.isUnsure(cart.id)
   // What is on the panel may be a price of after the sale.
   const look = useEffectEvent((id: string, isHere: () => boolean) => { void onUnsure?.(id, isHere) })
@@ -229,8 +230,8 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
     if (does === 'history') return askHistory()
     if (!cart.lines.length) return choose(null, 'ยังไม่มีของในบิล')
     // As with the mouse, so that a key can do no more than the button does.
-    const click = (where: ParentNode | null) => { const its = where?.querySelector<HTMLElement>(`[data-does=${does}]`); its?.click(); return !!its }
-    if (does === 'billDiscount' || does === 'checks') return void (click(document) || choose(null, 'ไม่พบคำเตือนจากข้อมูลที่มี', result))
+    const click = (where: ParentNode | null, what: string = does) => { const its = where?.querySelector<HTMLElement>(`[data-does=${what}]`); its?.click(); return !!its }
+    if (does === 'billDiscount' || does === 'checks') return void (click(document) || (does === 'checks' && click(document, 'coverage')) || choose(null, 'ไม่พบคำเตือนจากข้อมูลที่มี', result))
     const keyOf = (which: number | null | undefined) => cart.lines.find(({ key }) => key === which)?.key
     const line = keyOf(inHand) ?? chosen ?? keyOf(said?.line) ?? cart.lines.at(-1)!.key
     if (does === 'remove') {
@@ -279,6 +280,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
 
   const nameOfStaff = (id: number) => props.staffName(id) ?? `คนเลข ${id} ชื่อ${UNKNOWN}`
   const { priced } = result.checked
+  const coverage = useMemo(() => coverageIn(result), [result])
   const total = cart.lines.length ? priced?.totalSatang : 0
   const hasDrug = result.stops.some(({ because }) => because === 'not_built')
   // Over the search: beside the total they would take a line of the bill on a narrow page (POS-02/S145), and the button to pay stays where it is.
@@ -299,6 +301,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
           }}
         />
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} keys={keys} chosen={chosen} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} /></div>
+        {coverage && <CoverageLine coverage={coverage} isPaying={!!payment} onOpen={() => setChecking('coverage')} />}
         {/* Under the bill, so that no button of a line moves when something is told or is over (POS-02/S140). */}
         <p role="status" className="min-h-6 shrink-0 font-semibold wrap-anywhere">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>
         {troubles.length + doubts.length > 0 && <div className="flex max-h-[40%] min-h-16 shrink-4 flex-col gap-2 overflow-y-auto">{troubles.map((trouble) => <TroubleNotice key={trouble.id} trouble={trouble} onClose={() => { keepFocus(); sale.close(trouble.id) }} onPick={(code, place, quantity) => { keepFocus(); sale.close(trouble.id); sale.choose(code, place, quantity) }} />)}
@@ -320,7 +323,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
         <div className={beside}>
           <HistoryRow sale={sale} shortcut={keys.history} isPaying={!!payment} onOpen={() => { if (!isCovered()) askHistory() }} keepFocus={keepFocus} />
           {cart.lines.length > 0 && <BillDiscountRow sale={sale} shortcut={keys.billDiscount} staffName={nameOfStaff} search={() => search.current} />}
-          {cart.lines.length > 0 && <FoundLine result={result} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />}
+          {cart.lines.length > 0 && <FoundLine result={result} hasDrugs={!!coverage} productName={sale.nameOf} staffName={nameOfStaff} isPaying={!!payment} shortcut={keys.checks} onOpen={() => setChecking('asked')} />}
         </div>
         <div className={beside}>
           <div className="flex flex-wrap items-end justify-between gap-x-3 max-[60rem]:flex-col max-[60rem]:items-start" role="status" aria-label="ต้องชำระ">
@@ -340,7 +343,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
       {isShowingKeys && <KeysDialog keys={keys} focusAfter={() => search.current} onClose={() => setShowingKeys(false)} />}
       {checking && (
         <GatePanel
-          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'asked' ? undefined : checking} isUnsure={isUnsure} taken={noDuty ?? takenNote} checkPin={sale.checkPin} whyNobody={props.pins?.whyNobody} productName={sale.nameOf} staffName={nameOfStaff}
+          person={around.person.id} result={result} approvers={sale.approvers()} lost={sale.lost} fresh={sale.newOf(result)} moved={checking === 'moved' || checking === 'rounding' ? checking : undefined} isForCoverage={checking === 'coverage'} isUnsure={isUnsure} taken={noDuty ?? takenNote} checkPin={sale.checkPin} whyNobody={props.pins?.whyNobody} productName={sale.nameOf} staffName={nameOfStaff}
           onAccept={sale.accept} onTakeOver={sale.takeOver} onInDate={confirmInDate} onApprove={sale.approve} onPay={onPay && ((shown) => void pay(shown, true))} onClose={() => setChecking(null)} focusAfter={() => search.current}
         />
       )}
@@ -358,14 +361,14 @@ function lineInHand() {
 const beside = 'flex flex-col gap-2 max-[60rem]:flex-row max-[60rem]:flex-wrap max-[60rem]:items-end'
 
 /** What the panel would say, in short. This device does not have the ceiling of a seller who is not here, so then nothing is said of that. As high when that is nothing, so that nothing beside it moves. On a narrow page the end of it is
- *  cut off: the warnings are first, and what nobody could check is last. isPaying: nothing of the bill may change, nor be confirmed. */
-function FoundLine({ result, isPaying, shortcut, onOpen, ...names }: Names & { result: CheckedCart; isPaying: boolean; shortcut: string; onOpen: () => void }) {
-  const items = itemsOf(result, names)
+ *  cut off: the warnings are first, and what nobody could check is last. isPaying: nothing of the bill may change, nor be confirmed. hasDrugs: the line under the cart says whether a warning was found. */
+function FoundLine({ result, hasDrugs, isPaying, shortcut, onOpen, ...names }: Names & { result: CheckedCart; hasDrugs: boolean; isPaying: boolean; shortcut: string; onOpen: () => void }) {
+  const items = itemsOf(withoutCoverage(result), names)
   const count = (isIn: (group: Item['group']) => boolean) => countsOf(items.filter(({ group }) => isIn(group)))
   const words = [count((g) => g === 'warning'), count((g) => g !== 'warning' && g !== 'unknown'), result.isSeller && result.listed.length ? 'ส่วนลดจะลงรายการให้เจ้าของดู' : '', count((g) => g === 'unknown')].filter(Boolean).join(' · ')
   return (
     <div role="group" aria-label="ผลตรวจของบิล" className="flex h-control-sm min-w-0 shrink-0 grow items-center justify-between gap-2 text-sm max-[60rem]:shrink">
-      <span className="min-w-0 truncate">{words || 'ไม่พบคำเตือนจากข้อมูลที่มี'}</span>
+      <span className="min-w-0 truncate">{words || (hasDrugs ? '' : 'ไม่พบคำเตือนจากข้อมูลที่มี')}</span>
       {words && <Button size="sm" variant="outline" data-does="checks" shortcut={shortcut} aria-label="ดูผลตรวจของบิล" busy={isPaying} onClick={onOpen}>ดู</Button>}
     </div>
   )
