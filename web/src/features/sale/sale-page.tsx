@@ -14,6 +14,7 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDiscountRow } from './bill-discount'
+import { FirstSteps, type FirstStepsProps } from './first-steps'
 import { CoverageLine } from './gate-coverage'
 import { countsOf, coverageIn, itemsOf, withoutCoverage, type Item, type Names } from './gate-items'
 import { GatePanel } from './gate-panel'
@@ -53,12 +54,14 @@ export interface SalePageProps extends SaleInput {
   noDuty?: { title: string; text: string } | null
   /** Beside the search, as long as nothing is in the bill. */
   besideEmpty?: ReactNode
+  /** Missing: what the shop still has to do is not known yet, or not told here. */
+  firstSteps?: FirstStepsProps | undefined
   /** Something was scanned that is not in the bill, as something is open over this page. What is open says so too: this page is behind it. */
   onRefusedScan?: () => void
 }
 
 /** Scan or search, and the cart (docs/design/03-screens-permissions.md section 2). As high as what it is in. */
-export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, onRefusedScan, ...props }: SalePageProps) {
+export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay, onDutyKey, noDuty, besideEmpty, firstSteps, onRefusedScan, ...props }: SalePageProps) {
   const [own] = useState(openBills)
   const { bills = own, set } = props
   const sale = useSale({ ...props, bills })
@@ -298,7 +301,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
             sale.add(product, sale.offerOf(product, quantity)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}` }, quantity)
           }}
         />
-        <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} keys={keys} chosen={chosen} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} /></div>
+        <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} keys={keys} chosen={chosen} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} overEmpty={firstSteps && <FirstSteps sale={sale} {...firstSteps} />} /></div>
         {coverage && <CoverageLine coverage={coverage} isPaying={!!payment} onOpen={() => setChecking('coverage')} />}
         {/* Under the bill, so that no button of a line moves when something is told or is over (POS-02/S140). */}
         <p role="status" className="min-h-6 shrink-0 font-semibold wrap-anywhere">{(isPicked && (!picked.of || picked.of === result) && picked.text) || said?.text}</p>

@@ -1082,6 +1082,19 @@ func (q *Queries) IsRevoked(ctx context.Context, tokenHash []byte) (bool, error)
 	return is_revoked, err
 }
 
+const isShopNeeded = `-- name: IsShopNeeded :one
+select (pg_relation_size('org.organization') = 0)::boolean as is_needed
+`
+
+// Whether nothing was ever written to the table of the group. It is asked before there is a shop, when row security shows no
+// row. The size says so without another function of the owner, and nothing about the rows. After a first shop that failed half way it is false.
+func (q *Queries) IsShopNeeded(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, isShopNeeded)
+	var is_needed bool
+	err := row.Scan(&is_needed)
+	return is_needed, err
+}
+
 const keepPinKey = `-- name: KeepPinKey :exec
 select org.keep_pin_key($1::bytea, $2::bytea)
 `

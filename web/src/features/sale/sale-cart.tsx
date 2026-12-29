@@ -1,5 +1,5 @@
 import { Minus, Pencil, Plus, ScanBarcode, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isWhole, removeLine, setPrice, setQuantity, setUnit, type CartLine } from '@/local/cart'
 import { openOf } from '@/local/approve'
 import { asksFor } from '@/local/give'
@@ -16,13 +16,13 @@ import { PriceDialog } from './price-dialog'
 import { amountOf, askWords, changeWords, cut, howWords, noDiscountWords, offOf, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
-/** onDone: the next thing is a scan or a search again. onRemove: a line may go, with what has the focus. search: where that is. chosen: the line that the keys are for. */
-interface SaleCartProps { sale: Sale; keys: SaleKeys; chosen: number | null; onDone: () => void; onRemove: () => void; search: () => HTMLElement | null; staffName: (id: number) => string }
+/** onDone: the next thing is a scan or a search again. onRemove: a line may go, with what has the focus. search: where that is. chosen: the line that the keys are for. overEmpty: as long as nothing is in the bill. */
+interface SaleCartProps { sale: Sale; keys: SaleKeys; chosen: number | null; onDone: () => void; onRemove: () => void; search: () => HTMLElement | null; staffName: (id: number) => string; overEmpty?: ReactNode }
 /** In milliseconds. Nobody opens a list with a key and chooses in it this fast. */
 const quickestChoice = 300
-export function SaleCart({ sale, ...rest }: SaleCartProps) {
+export function SaleCart({ sale, overEmpty, ...rest }: SaleCartProps) {
   const { lines } = sale.cart
-  if (!lines.length) return <Empty icon={ScanBarcode}><p className="font-semibold">ยิง Barcode หรือพิมพ์ชื่อสินค้าได้เลย</p><p className="text-sm">ใส่จำนวนก่อนได้ เช่น 3* แล้วยิง</p></Empty>
+  if (!lines.length) return <>{overEmpty}<Empty icon={ScanBarcode}><p className="font-semibold">ยิง Barcode หรือพิมพ์ชื่อสินค้าได้เลย</p><p className="text-sm">ใส่จำนวนก่อนได้ เช่น 3* แล้วยิง</p></Empty></>
   return <ul aria-label="ตะกร้า" className="flex flex-col">{lines.map((line, i) => <Line key={line.key} {...{ sale, line, i, ...rest }} />)}</ul>
 }
 
