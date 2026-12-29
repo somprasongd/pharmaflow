@@ -299,6 +299,12 @@ export async function merge(root, options) {
     takeMain(root)
     return again(round + 1)
   }
+  // Before the reviews are asked for: a review of the code without main would have to be confirmed right after. The
+  // first time the author has to have a pass, which review looks at.
+  if (!isIn(root, main, 'HEAD')) {
+    if (round === 1) review(root, main)
+    return next()
+  }
   // Main came in a moment ago, so only the gate has to run again. Before that the author runs it.
   if (round > 1 && !receiptFor(root, changeSince(root, main)) && !(await verify(root, { main, does, log })).ok) refuse('ด่านไม่ผ่าน ยังไม่ได้ส่งอะไรขึ้น GitHub')
   const work = evidence(root)

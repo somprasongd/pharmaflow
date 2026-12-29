@@ -129,6 +129,19 @@ test('merge/S22 what main changed that needs another look, and the order for onl
   assert.ok(!readdirSync(join(c.root, '.verify')).some((f) => f.includes('.confirm-')))
 })
 
+test('merge/S24 a new brief removes the short orders about other code, and nothing else', async (t) => {
+  const w = await ready(t)
+  const now = review(w.root)
+  const other = 'a'.repeat(40)
+  const old = now.reviewers.map((who) => `${other}.confirm-${who}.md`)
+  const stay = [`${now.tree}.confirm-code-review.md`, `${other}.review.md`, `${other}.${'b'.repeat(12)}.code-review.md`, `${other}.json`, `${other}.confirm-mine.md`, 'x.confirm-code-review.md', 'owner.md', 'task.md', 'notes.md']
+  for (const file of [...old, ...stay]) w.write(`.verify/${file}`, 'x\n')
+  const before = readdirSync(join(w.root, '.verify'))
+  writeBrief(w.root, now)
+  assert.equal(old.length, 2)
+  assert.deepEqual(readdirSync(join(w.root, '.verify')), before.filter((f) => !old.includes(f)))
+})
+
 test('merge/S22 the short order is only for a job that says the same is done as the reviewers were told', async (t) => {
   const pr = (w, ...done) => w.write('.verify/pr.md', `Add sale\n\n${done.map((d) => `- [x] ${d}\n`).join('')}`)
   const confirmations = (w) => readdirSync(join(w.root, '.verify')).filter((f) => f.includes('.confirm-'))

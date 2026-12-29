@@ -1,7 +1,8 @@
 // Tests of make merge when main moves. See test/scenarios/merge.md.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ready, stopped } from './merge-repo.mjs'
+import { ready, stopped, work } from './merge-repo.mjs'
+import { reportOf, review } from './review.mjs'
 
 test('merge/S4 main is brought in and everything is checked again', async (t) => {
   const w = await ready(t)
@@ -29,6 +30,35 @@ test('merge/S4 a conflict or a gate that fails stops the merge', async (t) => {
   f.onMain({ 'internal/modules/stock/stock.go': 'package stock\n\nconst A = 1\n' })
   f.does.goTests = async () => { throw new Error('broken by main') }
   await stopped(f, /ด่านไม่ผ่าน/)
+})
+
+test('merge/S23 main comes in before the reviews are asked for, so they look once', async (t) => {
+  // It changes what the job has to do with, so a review of before would not count.
+  const main = { 'web/src/a.mjs': "run('internal/modules/sale/sale.go')\n" }
+  const w = await ready(t)
+  const before = review(w.root)
+  for (const who of before.reviewers) w.remove(reportOf(before, who))
+  w.onMain(main)
+  await stopped(w, /รีวิวยังไม่ครบ[\s\S]*code-review: ยังไม่มีผล/)
+  assert.equal(w.git('show', 'HEAD:web/src/a.mjs'), main['web/src/a.mjs'])
+  assert.notEqual(review(w.root).tree, before.tree)
+  w.reviewed()
+  await w.merge()
+
+  const c = await ready(t)
+  const own = review(c.root)
+  for (const who of own.reviewers) c.remove(reportOf(own, who))
+  c.onMain({ 'internal/modules/sale/sale.go': 'package other\n' })
+  const head = c.git('rev-parse', 'HEAD')
+  await stopped(c, /รวม main เองไม่ได้[\s\S]*sale\.go/)
+  assert.deepEqual([c.git('rev-parse', 'HEAD'), c.git('status', '--porcelain')], [head, ''])
+
+  // The author has not run the gate, so nobody waits for it here either.
+  const n = work(t)
+  n.onMain(main)
+  const mine = n.git('rev-parse', 'HEAD')
+  await stopped(n, /make verify ก่อน/)
+  assert.deepEqual([n.git('rev-parse', 'HEAD'), n.ran], [mine, []])
 })
 
 test('merge/S8 others who push at the same time', async (t) => {
