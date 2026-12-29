@@ -835,6 +835,7 @@ paths:
         - { name: status, in: query, schema: { $ref: "#/components/schemas/ProductStatus" }, description: "Without it: all that this shop has, also what is suspended" }
         - { name: unchecked, in: query, schema: { type: boolean }, description: "true: only what no pharmacist has checked as it is now, first those whose sources differ about the legal class, and in each part the strictest first" }
         - { name: noPicture, in: query, schema: { type: boolean }, description: "true: only what has no picture yet" }
+        - { name: noPrice, in: query, schema: { type: boolean }, description: "true: only what has no price now, as in RetailState" }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
         "200":
@@ -1418,6 +1419,22 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ProductLots" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/product-balances:
+    get:
+      tags: [stock]
+      operationId: listProductBalances
+      x-permission: person
+      summary: How many this shop has of some products, such as those of one page of the list
+      parameters:
+        - { name: ids, in: query, required: true, schema: { type: string, maxLength: 1000 }, description: "The ids with a comma between them, such as 1,2. Up to 50" }
+      responses:
+        "200":
+          description: One for each id, also for one that this shop never had or that is not there. Nothing says which of these it is
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductBalances" }
         default:
           $ref: "#/components/responses/Problem"
   /api/expiring-lots:
@@ -4343,6 +4360,14 @@ components:
         pictureId: { type: [integer, "null"], format: int64, description: "For GET /api/files/product_picture/{id}. Another picture has another number. Null: it has none" }
         pictureToCheck: { type: boolean, description: "The name or the strength changed after the picture was put there, and nobody has looked since. Say that it may show something else. false also without a picture" }
         version: { type: integer, format: int32, description: "Of the product as this shows it, for picture/send" }
+        price: { $ref: "#/components/schemas/RetailState" }
+    RetailState:
+      type: object
+      description: "Whether somebody who is no member can buy any unit of it now, in any number, for what this shop set. canSell does not go by it. In the list of products and in BarcodeFound"
+      required: [hasPrice, startsAt]
+      properties:
+        hasPrice: { type: boolean }
+        startsAt: { type: [string, "null"], format: date-time, description: "Without a price: when the first that was set for later begins. Null: none was" }
     ProductsToReceive:
       type: object
       required: [products]
@@ -4370,6 +4395,25 @@ components:
         lots:
           type: array
           items: { $ref: "#/components/schemas/ProductLot" }
+    ProductBalances:
+      type: object
+      required: [balances]
+      properties:
+        balances:
+          type: array
+          items: { $ref: "#/components/schemas/ProductBalance" }
+    ProductBalance:
+      type: object
+      description: "All in the base unit. No cost"
+      required: [productId, wasReceived, canTake, expired, quarantined, toDestroy, backordered]
+      properties:
+        productId: { type: integer, format: int64 }
+        wasReceived: { type: boolean, description: "false: this shop never had a lot of it, which is not the same as none left" }
+        canTake: { type: integer, format: int64, description: "As in ProductLots" }
+        expired: { type: integer, format: int64, description: "Has expired, and nobody has put it aside yet" }
+        quarantined: { type: integer, format: int64 }
+        toDestroy: { type: integer, format: int64 }
+        backordered: { type: integer, format: int64, description: "Was sold, and no lot is known that it came from" }
     ProductLot:
       type: object
       description: "Quantities are in the base unit. Null: not known"

@@ -254,7 +254,7 @@ test('PRD-01/S73 only what has no picture is asked with the other filters and st
     await show(page())
   }
   await settle()
-  expect([address, searches().at(-1), boxes().map((each) => each.checked)]).toEqual(['?unchecked=true&noPicture=true', 'unchecked=true&noPicture=true', [true, true]])
+  expect([address, searches().at(-1), boxes().map((each) => each.checked)]).toEqual(['?unchecked=true&noPicture=true', 'unchecked=true&noPicture=true', [true, true, false]])
   expect(text()).toMatch('ไม่พบสินค้าที่ตรงกับคำค้นหรือตัวกรอง')
 })
 

@@ -24,10 +24,10 @@ async function nameOf(id: number, signal: AbortSignal): Promise<Named | null> {
   return one ? { ...one, baseUnit: one.units[0]?.baseUnit ?? 'หน่วยฐาน' } : null
 }
 
-type ProductLotsProps = { id: number; /** Receives goods, so may ask for the name. */ mayAsk: boolean; /** Who is here, when they may adjust the stock. */ holder?: number; onBill?: (id: number) => void; onBack: () => void }
+type ProductLotsProps = { id: number; /** Receives goods, so may ask for the name. */ mayAsk: boolean; /** Who is here, when they may adjust the stock. */ holder?: number; onBill?: (id: number) => void; onBack: () => void; /** Back to the product, for who came from there. */ onProduct?: () => void }
 
 /** Every lot of a product with something left in this shop, however long it may still be used (test/scenarios/STK-05.md, from S29 on). */
-export function ProductLots({ id, mayAsk, holder, onBill, onBack }: ProductLotsProps) {
+export function ProductLots({ id, mayAsk, holder, onBill, onBack, onProduct }: ProductLotsProps) {
   const said = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(said)
   const [open, setOpen] = useState<ProductLot>()
@@ -43,7 +43,10 @@ export function ProductLots({ id, mayAsk, holder, onBill, onBack }: ProductLotsP
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="min-w-0 text-xl font-semibold wrap-anywhere">{named.data ? productName(product) : product.tradeName}</h2>
-        <Button variant="outline" onClick={onBack}>ดูตามวันหมดอายุ</Button>
+        <div className="flex flex-wrap gap-2">
+          {onProduct && <Button onClick={onProduct}>กลับไปที่สินค้า</Button>}
+          <Button variant="outline" onClick={onBack}>ดูตามวันหมดอายุ</Button>
+        </div>
       </div>
       <p className="text-md text-muted-foreground">แสดงเฉพาะ Lot ที่ยังมีของในสาขานี้ รวมที่กักและรอทำลาย · โปรแกรมไม่จ่าย Lot ที่หมดอายุแล้ว</p>
       {!named.data && !named.isFetching && <Notice kind="unknown" title="โหลดชื่อสินค้านี้ไม่ได้">ค้นสินค้าอีกครั้งที่ช่องด้านบน จึงจะเห็นชื่อและหน่วย</Notice>}

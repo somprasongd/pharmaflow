@@ -400,6 +400,29 @@ type Problem struct {
 	RetryAfterSeconds *int `json:"retryAfterSeconds,omitempty"`
 }
 
+// ProductBalance All in the base unit. No cost
+type ProductBalance struct {
+	// Backordered Was sold, and no lot is known that it came from
+	Backordered int64 `json:"backordered"`
+
+	// CanTake As in ProductLots
+	CanTake int64 `json:"canTake"`
+
+	// Expired Has expired, and nobody has put it aside yet
+	Expired     int64 `json:"expired"`
+	ProductId   int64 `json:"productId"`
+	Quarantined int64 `json:"quarantined"`
+	ToDestroy   int64 `json:"toDestroy"`
+
+	// WasReceived false: this shop never had a lot of it, which is not the same as none left
+	WasReceived bool `json:"wasReceived"`
+}
+
+// ProductBalances defines model for ProductBalances.
+type ProductBalances struct {
+	Balances []ProductBalance `json:"balances"`
+}
+
 // ProductLot Quantities are in the base unit. Null: not known
 type ProductLot struct {
 	// Cost Only there for who may see costs (view-cost)
@@ -474,6 +497,12 @@ type ListLotMovesParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
 }
 
+// ListProductBalancesParams defines parameters for ListProductBalances.
+type ListProductBalancesParams struct {
+	// Ids The ids with a comma between them, such as 1,2. Up to 50
+	Ids string `form:"ids" json:"ids"`
+}
+
 // CorrectLotJSONRequestBody defines body for CorrectLot for application/json ContentType.
 type CorrectLotJSONRequestBody = LotCorrection
 
@@ -500,6 +529,9 @@ type ServerInterface interface {
 	// ListLotMoves What of a lot went into the quarantine or what waits to be destroyed, or out of them, also when nothing is left there
 	// (GET /api/lots/{id}/moves)
 	ListLotMoves(c fiber.Ctx, id Id, params ListLotMovesParams) error
+	// ListProductBalances How many this shop has of some products, such as those of one page of the list
+	// (GET /api/product-balances)
+	ListProductBalances(c fiber.Ctx, params ListProductBalancesParams) error
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
 	// (GET /api/products/{id}/lots)
 	ListLots(c fiber.Ctx, id Id) error
@@ -767,6 +799,43 @@ func (siw *ServerInterfaceWrapper) ListLotMoves(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListProductBalances operation middleware
+func (siw *ServerInterfaceWrapper) ListProductBalances(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListProductBalancesParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "ids", query, &params.Ids, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ids: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListProductBalances(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ListLots operation middleware
 func (siw *ServerInterfaceWrapper) ListLots(c fiber.Ctx) error {
 
@@ -820,6 +889,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	}
 
 	router.Get(options.BaseURL+"/api/products/:id/lots", wrapper.ListLots)
+
+	router.Get(options.BaseURL+"/api/product-balances", wrapper.ListProductBalances)
 
 	router.Get(options.BaseURL+"/api/expiring-lots", wrapper.ListExpiringLots)
 
@@ -1034,6 +1105,35 @@ func (response ListLotMovesdefaultJSONResponse) VisitListLotMovesResponse(ctx fi
 	return ctx.JSON(&response.Body)
 }
 
+type ListProductBalancesRequestObject struct {
+	Params ListProductBalancesParams
+}
+
+type ListProductBalancesResponseObject interface {
+	VisitListProductBalancesResponse(ctx fiber.Ctx) error
+}
+
+type ListProductBalances200JSONResponse ProductBalances
+
+func (response ListProductBalances200JSONResponse) VisitListProductBalancesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListProductBalancesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListProductBalancesdefaultJSONResponse) VisitListProductBalancesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type ListLotsRequestObject struct {
 	Id Id `json:"id"`
 }
@@ -1083,6 +1183,9 @@ type StrictServerInterface interface {
 	// ListLotMoves What of a lot went into the quarantine or what waits to be destroyed, or out of them, also when nothing is left there
 	// (GET /api/lots/{id}/moves)
 	ListLotMoves(ctx context.Context, request ListLotMovesRequestObject) (ListLotMovesResponseObject, error)
+	// ListProductBalances How many this shop has of some products, such as those of one page of the list
+	// (GET /api/product-balances)
+	ListProductBalances(ctx context.Context, request ListProductBalancesRequestObject) (ListProductBalancesResponseObject, error)
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
 	// (GET /api/products/{id}/lots)
 	ListLots(ctx context.Context, request ListLotsRequestObject) (ListLotsResponseObject, error)
@@ -1294,6 +1397,33 @@ func (sh *strictHandler) ListLotMoves(ctx fiber.Ctx, id Id, params ListLotMovesP
 		return err
 	} else if validResponse, ok := response.(ListLotMovesResponseObject); ok {
 		if err := validResponse.VisitListLotMovesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListProductBalances operation middleware
+func (sh *strictHandler) ListProductBalances(ctx fiber.Ctx, params ListProductBalancesParams) error {
+	var request ListProductBalancesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListProductBalances(ctx.Context(), request.(ListProductBalancesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProductBalances")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListProductBalancesResponseObject); ok {
+		if err := validResponse.VisitListProductBalancesResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

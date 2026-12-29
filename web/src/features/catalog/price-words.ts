@@ -1,4 +1,4 @@
-import type { PriceType, ProductPrice, ProductPrices, UnitPrices } from '@/api/api.gen.schemas'
+import type { PriceType, ProductPrice, ProductPrices, RetailState, UnitPrices } from '@/api/api.gen.schemas'
 import { formatDateTime } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { UNKNOWN } from '@/ui/unknown'
@@ -30,6 +30,12 @@ export function priceKnown(of?: ProductPrices): PriceKnown {
   if (!of?.units) return 'unknown'
   return of.units.some(({ now }) => now.some((each) => each.priceSatang !== null && each.priceType === 'retail' && isUsedBy(of)(each))) ? 'some' : 'none'
 }
+
+/** When the first price that priceKnown would count begins. Null: none is to come. */
+export const priceStart = (of?: ProductPrices) =>
+  of?.units?.flatMap(({ later }) => later).filter((each) => each.priceSatang !== null && each.priceType === 'retail' && isUsedBy(of)(each)).map(({ startsAt }) => startsAt).toSorted((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null
+/** What the list says of it. Undefined: it says nothing. */
+export const priceInList = (state?: RetailState): PriceKnown | undefined => state && (state.hasPrice ? 'some' : 'none')
 
 /** Every unit is counted in it. */
 export const baseOf = (units: UnitPrices[]) => units.find(({ isBase }) => isBase)?.name ?? UNKNOWN

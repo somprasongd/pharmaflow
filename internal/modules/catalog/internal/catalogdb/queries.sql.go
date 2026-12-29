@@ -1088,11 +1088,12 @@ where ($3::text = '' or x.id in (select catalog.find_products($8::text[]))
       where b.gtin = catalog.gtin(replace($3::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not ($5::boolean and x.is_checked)
   and not ($10::boolean and x.picture_file_id is not null)
-  and ($11::text is null or x.kind = $11::text)
-  and case $12::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
+  and x.id not in (select unnest($11::bigint[]))
+  and ($12::text is null or x.kind = $12::text)
+  and case $13::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
-  and ($13::bigint is null or (x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id) > (select a.is_other_strength, coalesce($14::integer, a.place), a.later, lower(a.trade_name), a.id from x a where a.id = $13::bigint))
-order by x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id limit $15::integer
+  and ($14::bigint is null or (x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id) > (select a.is_other_strength, coalesce($15::integer, a.place), a.later, lower(a.trade_name), a.id from x a where a.id = $14::bigint))
+order by x.is_other_strength, x.place, x.later, lower(x.trade_name), x.id limit $16::integer
 `
 
 type ListProductsParams struct {
@@ -1106,6 +1107,7 @@ type ListProductsParams struct {
 	Words       []string
 	Maybe       []int64
 	NoPicture   bool
+	Priced      []int64
 	Kind        *string
 	Status      string
 	After       *int64
@@ -1133,7 +1135,7 @@ type ListProductsRow struct {
 
 // A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
 // begins with what was typed come first. same and maybe: what FindByStrength found, and names what was typed without the
-// strengths. With has_strength those of same come before all others. unchecked: only what no pharmacist has checked, first
+// strengths. With has_strength those of same come before all others. priced: products to leave out. unchecked: only what no pharmacist has checked, first
 // those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 // after_place its place then, because a pharmacist may have confirmed it since.
 func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error) {
@@ -1148,6 +1150,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 		arg.Words,
 		arg.Maybe,
 		arg.NoPicture,
+		arg.Priced,
 		arg.Kind,
 		arg.Status,
 		arg.After,
@@ -1636,6 +1639,31 @@ func (q *Queries) ProductVersion(ctx context.Context, id int64) (int32, error) {
 	var version int32
 	err := row.Scan(&version)
 	return version, err
+}
+
+const productsWithPrices = `-- name: ProductsWithPrices :many
+select distinct u.product_id from catalog.product_unit u join catalog.product_price p on p.product_unit_id = u.id where p.shop_id = $1::bigint
+`
+
+// Those for which this shop ever set a price, whatever became of it.
+func (q *Queries) ProductsWithPrices(ctx context.Context, shop int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, productsWithPrices, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var product_id int64
+		if err := rows.Scan(&product_id); err != nil {
+			return nil, err
+		}
+		items = append(items, product_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const readPicture = `-- name: ReadPicture :one

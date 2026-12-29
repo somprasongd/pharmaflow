@@ -17,7 +17,7 @@ import { CannotCheck, Condition, Ingredients, List, Part, ProductConflict } from
 import { ProductForm } from './product-form'
 import { InShopForm, SuspendForm } from './product-forms'
 import { NextSteps, type NextStep } from './next-steps'
-import { priceKnown, type PriceKnown } from './price-words'
+import { priceInList, priceKnown, priceStart, type PriceKnown } from './price-words'
 import { ProductPicture } from './product-picture'
 import { PricesPart } from './product-prices'
 import { UnitForms, Units, type Scanned, type UnitAsk } from './product-units'
@@ -45,6 +45,10 @@ type ProductDialogProps = {
   onReceive?: (() => void) | null
   /** It was just added: what is left to do is listed. */
   isNew?: boolean
+  /** Begins at the button that sets a price. */
+  atPrice?: boolean
+  /** How many there are, from the part that knows. */
+  stock?: ReactNode
   /** What was done just before it opened. */
   begunWith?: Done
   /** Where the focus goes when it closes. true: where it was before. */
@@ -60,7 +64,9 @@ type Verb = 'บันทึก' | 'ยืนยัน'
 /** What came of the last thing that was sent, when it was not simply done. */
 type Outcome = { isUnsure: boolean; title: string; typed?: string; /** Somebody else has to do it. */ noRight?: boolean; verb: Verb }
 
-export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, maySend, onReceive, isNew, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
+const priceButton = '[aria-label="ราคาของแต่ละหน่วย"] button'
+
+export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, maySend, onReceive, isNew, atPrice, stock, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
   const client = useQueryClient()
   const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetProductQueryKey(listed.id), 'dialog'],
@@ -92,12 +98,18 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   const prices = usePrices(listed.id, mayPrice)
   /** No answer came to a price that was sent. */
   const [isPriceUnsure, setPriceUnsure] = useState(false)
-  // What was loaded before something went wrong may be old.
-  const price = mayPrice && problemOf(prices.error).code !== 'forbidden' ? priceKnown(prices.error || isPriceUnsure ? undefined : prices.data) : undefined
+  const canPrice = mayPrice && problemOf(prices.error).code !== 'forbidden'
+  const inList = priceInList(listed.price)
+  // What was loaded before something went wrong may be old, and so may the list.
+  const price = canPrice ? priceKnown(prices.error || isPriceUnsure ? undefined : prices.data) : inList && (isCurrent ? inList : 'unknown')
+  const priceFrom = canPrice ? priceStart(prices.data) : listed.price?.startsAt
+  const hasPriced = useRef(false)
   const whole = useRef<HTMLDivElement>(null)
   /** To the first button that does it, which stands further down. */
   const goTo = (button: string) => whole.current?.querySelector<HTMLElement>(button)?.focus()
-  const toPrice = () => goTo('[aria-label="ราคาของแต่ละหน่วย"] button')
+  const toPrice = () => goTo(priceButton)
+  const mustGo = !!atPrice && !!prices.data
+  useEffect(() => { if (mustGo) whole.current?.querySelector<HTMLElement>(priceButton)?.focus() }, [mustGo, whole])
 
   const isReader = !mayEdit || problemOf(error).code === 'forbidden'
   const product = isReader ? undefined : data
@@ -180,6 +192,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
     const answer = await findBarcode({ code }, { signal: inTime() }).catch(() => undefined)
     if (!isWanted()) return undefined
     if (answer?.status !== 200) return 'เปิดดูไม่ได้ ลองอีกครั้ง หรือยิงเลขนี้ที่ช่องค้นในหน้ารายการ'
+    if (hasPriced.current) void lookAtList()
     onOpen(answer.data.product, known())
     return undefined
   }
@@ -221,7 +234,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   const known = () => (isSending || isStale || isFetching ? undefined : product)
   /** The server may have been slower than the list that was loaded then. */
   function onClose() {
-    if (mustLook) void lookAtList()
+    if (mustLook || hasPriced.current) void lookAtList()
     leave(known())
   }
 
@@ -244,7 +257,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   const mustSeePicture = !!product?.pictureToCheck && !isBusy && !isLooking
   const steps = ({ shop: here, units }: ProductSeen): NextStep[] => [
     { name: 'เปิดขายในสาขานี้', isDone: !!here, act: ['เปิดขาย', () => ask({ form: 'shop' })] },
-    { name: 'ราคาขาย', isDone: price && price !== 'unknown' ? price === 'some' : undefined, act: price ? ['ไปตั้งราคา', toPrice] : 'ให้คนที่มีสิทธิ์แก้ราคาขายตั้ง' },
+    { name: 'ราคาขาย', isDone: price && price !== 'unknown' ? price === 'some' : undefined, act: canPrice ? ['ไปตั้งราคา', toPrice] : 'ให้คนที่มีสิทธิ์แก้ราคาขายตั้ง' },
     { name: 'บาร์โค้ด', isOptional: true, isDone: units && units.some(({ barcodes }) => barcodes.some(({ confirmedAt }) => confirmedAt)), act: ['ไปยิงบาร์โค้ด', () => goTo('[aria-label^="ยิงบาร์โค้ด"]')] },
     ...(onReceive === null ? [] : [{ name: 'รับของเข้าสต็อก', isDone: false, act: onReceive ? ['ไปหน้ารับเข้า', onReceive] : 'ให้คนที่มีสิทธิ์รับเข้าทำ' } satisfies NextStep]),
   ]
@@ -272,10 +285,10 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
         </DialogHeader>
         <div ref={whole} className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
           {isNew && product && <NextSteps steps={steps(product)} isBusy={isBusy} />}
-          <Facts price={price} onPrice={isNew ? undefined : toPrice} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
+          <Facts price={price} priceFrom={priceFrom} onPrice={isNew || !canPrice ? undefined : toPrice} stock={stock} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>
-          <PricesPart productId={row.id} mayPrice={mayPrice} mustLook={isPriceUnsure} onMustLook={setPriceUnsure} />
+          <PricesPart productId={row.id} mayPrice={mayPrice} mustLook={isPriceUnsure} onMustLook={setPriceUnsure} onSent={() => { hasPriced.current = true }} />
         </div>
         <div className="flex flex-col gap-2 px-5 not-empty:pb-3">
           {outcome && (
@@ -310,15 +323,16 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
 const isUnitAsk = <What extends Ask>(what: What): what is Extract<What, UnitAsk> => what.form !== 'shop' && what.form !== 'suspend' && what.form !== 'confirm'
 
 /** missing: why something is not here that the list does not say. That is not the same as unknown. */
-function Facts({ price, onPrice, row, isCurrent, isOld, loading, product, picture, missing, children }: { price?: PriceKnown; /** To where the price is set. */ onPrice?: () => void; row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: ProductSeen; picture: ReactNode; missing: string; /** The units, when they are known. */ children?: ReactNode }) {
+function Facts({ price, priceFrom, onPrice, stock, row, isCurrent, isOld, loading, product, picture, missing, children }: { price?: PriceKnown; priceFrom?: string | null; /** To where the price is set. */ onPrice?: () => void; stock?: ReactNode; row: ProductToSell; isCurrent: boolean; /** What is in product may have changed: nobody could load it again. */ isOld: boolean; loading?: string; product?: ProductSeen; picture: ReactNode; missing: string; /** The units, when they are known. */ children?: ReactNode }) {
   const { details, shop, checkedAt, checkedBy, needsPharmacist, conditionText } = product ?? {}
   const now = details ?? row
   const only = (value?: string | null) => (product ? value || UNKNOWN : missing)
   const isInShop = product ? !!shop : !row.cannotSellBecause.includes('not_in_shop')
   return (
     <>
-      {loading ? <p>{loading}</p> : !isOld && (product || isCurrent) ? <SellStatus product={product ?? row} price={price} isChecked={product ? !!product.checkedAt : row.isChecked} /> : <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ขายได้หรือไม่">{isOld ? 'รายละเอียดนี้อาจเป็นค่าเก่า โหลดค่าตอนนี้มาดูก่อน' : 'ที่เห็นด้านล่างอาจเป็นค่าเก่า ปิดแล้วค้นใหม่เพื่อดูค่าตอนนี้'}</Notice>}
+      {loading ? <p>{loading}</p> : !isOld && (product || isCurrent) ? <SellStatus product={product ?? row} price={price} priceFrom={priceFrom} isChecked={product ? !!product.checkedAt : row.isChecked} /> : <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ขายได้หรือไม่">{isOld ? 'รายละเอียดนี้อาจเป็นค่าเก่า โหลดค่าตอนนี้มาดูก่อน' : 'ที่เห็นด้านล่างอาจเป็นค่าเก่า ปิดแล้วค้นใหม่เพื่อดูค่าตอนนี้'}</Notice>}
       {price === 'none' && onPrice && <div><Button variant="outline" size="sm" onClick={onPrice}>ไปตั้งราคา</Button></div>}
+      {stock}
       {product ? <Condition text={conditionText} /> : <p>เงื่อนไขของทะเบียน: {missing}</p>}
       {product ? <ProductConflict of={product.classConflict} /> : row.kind === 'drug' && <p>ไม่ทราบว่าทะเบียนยากับฉลากร่างบอกประเภทยาตรงกันหรือไม่: {missing}</p>}
       <List rows={[
