@@ -151,7 +151,7 @@ func ReadForDevice(ctx context.Context, r db.Reader) (all ForDevice, err error) 
 		one := InteractionCase{AreasA: p.AreasA, AreasB: p.AreasB, Applies: p.AppliesTh, IsNamed: p.NamedInSource, Severity: p.OwnSeverity, Effect: p.OwnEffect, Management: p.OwnManagement}
 		same, _ := json.Marshal([]any{p.Code, p.AppliesTh, p.NamedInSource, p.OwnSeverity, p.OwnEffect, p.OwnManagement})
 		for n, a := range p.MainA {
-			sides := []string{fmt.Sprint(a, p.AreasA), fmt.Sprint(p.MainB[n], p.AreasB)}
+			sides := []string{fmt.Sprint(a, slices.Sorted(slices.Values(p.AreasA))), fmt.Sprint(p.MainB[n], slices.Sorted(slices.Values(p.AreasB)))}
 			slices.Sort(sides)
 			if key := fmt.Sprint(string(same), sides); !sent[key] {
 				sent[key] = true

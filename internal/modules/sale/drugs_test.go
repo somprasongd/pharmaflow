@@ -248,7 +248,7 @@ const moreInteractions = `update drugref.interaction set drugs_b_th = 'z', effec
 	insert into drugref.interaction (revision_id, drugs_a_th, drugs_b_th, severity, effect_th, management_th) select r.id, 'x', case c.code when 'INT-90005' then 'y' else 'w' end, 'avoid', 'INT-90003new', 'วิธีสมมติ' from drugref.content_revision r join drugref.content c on c.id = r.content_id where c.code in ('INT-90004', 'INT-90005');
 	update drugref.content c set current_revision_id = r.id, withdrawn_at = case c.code when 'INT-90005' then now() end, withdrawn_reason = case c.code when 'INT-90005' then 'x' end from drugref.content_revision r where r.content_id = c.id and c.code in ('INT-90004', 'INT-90005');
 	insert into drugref.interaction_pair (revision_id, ingredient_a_id, ingredient_b_id, areas_a, areas_b, applies_th, named_in_source) select i.revision_id, a.id, b.id, v.areas_a::text[], v.areas_b::text[], v.applies, true
-		from (values (1, 3, '{systemic}', '{local}', null), (3, 2, '{local}', '{systemic}', null), (1, 4, '{systemic}', '{systemic}', null), (2, 4, '{systemic}', '{systemic}', null), (1, 5, '{systemic}', '{systemic}', 'ชนิดกินสมมติ'), (2, 5, '{systemic}', '{systemic}', 'ชนิดทาสมมติ')) v (a, b, areas_a, areas_b, applies)
+		from (values (1, 3, '{systemic}', '{local,eye}', null), (3, 2, '{eye,local}', '{systemic}', null), (1, 4, '{systemic}', '{systemic}', null), (2, 4, '{systemic}', '{systemic}', null), (1, 5, '{systemic}', '{systemic}', 'ชนิดกินสมมติ'), (2, 5, '{systemic}', '{systemic}', 'ชนิดทาสมมติ')) v (a, b, areas_a, areas_b, applies)
 		join drugref.interaction i on i.drugs_b_th = 'w' join drugref.ingredient a on a.code = 'ING-9000' || v.a join drugref.ingredient b on b.code = 'ING-9000' || v.b;
 	delete from drugref.interaction_gap; insert into drugref.interaction_gap (ingredient_id, said_th) select id, said from drugref.ingredient, unnest('{x กับ z: INT-90003new,x กับ y: INT-90003new,x กับ y: INT-90003old,ห้ามใช้กับยากลุ่มสมมติ}'::text[]) said where code = 'ING-90003'`
 
@@ -277,7 +277,7 @@ func TestDrugSetInteractionsThatWereWithdrawnOrMerged(t *testing.T) {
 		}
 	}
 	slices.Sort(pairs)
-	equal(t, "OFF-01/S358 what is the same goes once", fmt.Sprint(pairs), "[A[systemic]C[local] false A[systemic]D[systemic] false A[systemic]E[systemic] true A[systemic]E[systemic] true]")
+	equal(t, "OFF-01/S358 what is the same goes once", fmt.Sprint(pairs), "[A[systemic]C[local eye] false A[systemic]D[systemic] false A[systemic]E[systemic] true A[systemic]E[systemic] true]")
 }
 
 // Made up too. WRN-90011 is about a state, for A and for B, which was merged into A. 12 is about an age, for C. 13 is for everybody. 14 was withdrawn, and 15 has an older revision.

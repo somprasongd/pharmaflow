@@ -727,7 +727,7 @@ type LotInSet struct {
 	ToDestroy int32 `json:"toDestroy"`
 }
 
-// PatientTopic Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. Whoever reads them compares the age and the trimester with the answer: a warning for another age is here too
+// PatientTopic Its warnings are read as those of an AllergyTopic, with areas and notCoveredIngredientIds. But each one that is for another area means that not all is checked, also beside one that counts, as that one may be for another age or trimester. Whoever reads them compares the age and the trimester with the answer: a warning for another age is here too
 type PatientTopic struct {
 	// Code Of a disease and of a gene the same as in conditions
 	Code string `json:"code"`

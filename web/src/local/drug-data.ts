@@ -102,7 +102,7 @@ export const codesOf = ({ ingredients, allergyTopics, conditions }: KeptData): K
 
 /** not_here: the set to sell with has it and this one does not, so nothing of it can be checked. */
 export interface InProduct { known: IngredientsKnown | 'not_here'; ingredients: IngredientInSet[]; /** Null: not known. */ area: string | null; /** By a pharmacist. False: it still counts, and the screen has to say that nobody checked it (docs/adr/0038-saving-a-drug-is-enough-to-sell-it.md). */ isConfirmed: boolean }
-/** no_data: this device has nothing about patients (KeptData). no_warnings: there are none for this topic yet, against anything. no_sources: no document was read about it. other_area: the warnings are for other forms than this one. not_covered: a document says
+/** no_data: this device has nothing about patients (KeptData). no_warnings: there are none for this topic yet, against anything. no_sources: no document was read about it. other_area: the warnings are for other forms than this one. About a patient also when only some are: what counts may be for another age or trimester. not_covered: a document says
  *  something that is not in the warnings yet. ingredientId null: about the product or the topic. */
 export interface NotLooked { why: 'not_here' | 'no_data' | 'no_topic' | 'no_warnings' | 'unknown' | 'partial' | 'no_sources' | 'area_unknown' | 'other_area' | 'not_covered'; ingredientId: number | null }
 export interface OfTopic<W = AllergyWarning> {
@@ -149,7 +149,8 @@ export function lookIn({ products, ingredients, allergyTopics, knowsGroupMembers
   const byId = new Map(ingredients.flatMap((i) => [i.id, ...i.mergedIds].map((each) => [each, i] as const)))
   const its = new Map(products.map((p) => [p.id, p]))
 
-  const askIn = <W extends AllergyWarning>(given: readonly { code: string; warnings: W[]; notCoveredIngredientIds: number[] }[] | null | undefined) => {
+  /** isOneEnough: a warning that counts says all, whatever the others are for. */
+  const askIn = <W extends AllergyWarning>(given: readonly { code: string; warnings: W[]; notCoveredIngredientIds: number[] }[] | null | undefined, isOneEnough: boolean) => {
     const topics = new Map(given?.map((t) => [t.code, t]))
     return (code: string, productId: number): OfTopic<W> => {
       const [p, about] = [its.get(productId), topics.get(code)]
@@ -168,7 +169,7 @@ export function lookIn({ products, ingredients, allergyTopics, knowsGroupMembers
         if (hasSources || counting.length) isSome = true
         if (!hasSources) gaps.push({ why: 'no_sources', ingredientId })
         if (against.length && p.area === null) gaps.push({ why: 'area_unknown', ingredientId })
-        if (against.length && !counting.length) gaps.push({ why: 'other_area', ingredientId })
+        if (isOneEnough ? against.length && !counting.length : counting.length < against.length) gaps.push({ why: 'other_area', ingredientId })
         if (about.notCoveredIngredientIds.includes(ingredientId)) gaps.push({ why: 'not_covered', ingredientId })
       }
       return { checked: !gaps.length ? 'all' : isSome ? 'part' : 'none', isConfirmed: p.isChecked, warnings, gaps }
@@ -189,11 +190,11 @@ export function lookIn({ products, ingredients, allergyTopics, knowsGroupMembers
     },
 
     /** What the warnings of an allergy topic say of a product. The topic is what somebody is allergic to: never one that was guessed from an ingredient. */
-    ofTopic: askIn(allergyTopics),
+    ofTopic: askIn(allergyTopics, true),
     /** Those to ask of, also by kind: whoever knows an age needs all of the kind age. Null: this device has no data of them. */
     patientTopics: patientTopics?.map(({ code, nameTh, kind }) => ({ code, nameTh, kind })) ?? null,
-    /** The same of what somebody has or is. Every warning is here, also one for another age or trimester: only who knows the answers can tell. */
-    ofPatientTopic: askIn(patientTopics),
+    /** The same of what somebody has or is. Every warning for its area is here, also one for another age or trimester: only who knows the answers can tell. */
+    ofPatientTopic: askIn(patientTopics, false),
   }
 }
 

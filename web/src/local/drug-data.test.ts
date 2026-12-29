@@ -175,6 +175,17 @@ test.each<[string, string, number, string, number, string[]]>([
   const its = asked.ofPatientTopic(code, id)
   expect([its.checked, its.warnings.length, its.gaps.map((g) => `${g.ingredientId} ${g.why}`)]).toEqual([checked, warned, gaps])
 })
+test('OFF-01/S359 a warning for another form is told of beside one that counts, and an allergy needs one that counts', () => {
+  const [topic] = patientTopics
+  const [late, always] = topic!.warnings
+  const local = { ...late!, warnsAgainst: [{ ingredientId: 1, areas: ['eye'], isNamedInSource: true }] }
+  const its = lookIn({ ...data, patientTopics: [{ ...topic!, warnings: [local, always!] }], allergyTopics: [{ ...data.allergyTopics[0]!, warnings: [local, always!] }] })
+  const said = ({ checked, warnings, gaps }: ReturnType<typeof its.ofTopic>) => [checked, warnings.map((w) => w.warning.code), gaps.map((g) => `${g.ingredientId} ${g.why}`)]
+  // 1 works in the whole body, and 2 in the eye. What nobody knows of 6 counts all.
+  expect([1, 2].map((id) => said(its.ofPatientTopic('madeup_state', id)))).toEqual([['part', ['WRN-90012'], ['1 other_area']], ['part', ['WRN-90011'], ['1 other_area']]])
+  expect(said(its.ofPatientTopic('madeup_state', 6))).toEqual(['part', ['WRN-90011', 'WRN-90012'], ['1 area_unknown', '2 no_sources', '3 not_covered']])
+  expect([1, 2].map((id) => said(its.ofTopic('madeup_topic', id)))).toEqual([['all', ['WRN-90012'], []], ['all', ['WRN-90011'], []]])
+})
 test('OFF-01/S355 without the data about patients that is what it says, and the rest is checked as before', () => {
   const { patientTopics: _, ...older } = { ...data, interactions }
   const sent = readDrugs({ ...drugs, data: older })
