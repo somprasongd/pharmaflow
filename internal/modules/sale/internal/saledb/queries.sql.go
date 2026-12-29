@@ -380,14 +380,14 @@ func (q *Queries) AddReturnPayment(ctx context.Context, arg AddReturnPaymentPara
 }
 
 const addReviews = `-- name: AddReviews :exec
-insert into sale.sale_review (sale_id, line_id, topic, staff_id, amount) select $1::bigint, nullif(($2::bigint[])[i], 0), $3::text,
+insert into sale.sale_review (sale_id, line_id, topic, staff_id, amount) select $1::bigint, nullif(($2::bigint[])[i], 0), ($3::text[])[i],
   nullif(($4::bigint[])[i], 0), nullif(($5::bigint[])[i], 0) from generate_subscripts($2::bigint[], 1) i order by i
 `
 
 type AddReviewsParams struct {
 	Sale    int64
 	Lines   []int64
-	Topic   string
+	Topics  []string
 	Staff   []int64
 	Amounts []int64
 }
@@ -397,7 +397,7 @@ func (q *Queries) AddReviews(ctx context.Context, arg AddReviewsParams) error {
 	_, err := q.db.Exec(ctx, addReviews,
 		arg.Sale,
 		arg.Lines,
-		arg.Topic,
+		arg.Topics,
 		arg.Staff,
 		arg.Amounts,
 	)
@@ -1686,46 +1686,50 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 }
 
 const listReviews = `-- name: ListReviews :many
-select r.id, r.sale_id, l.position, r.topic, r.staff_id, r.amount, s.bill_no, s.listed_at, s.sold_at, s.created_at, s.device_id, s.seller_id
+select r.sale_id, l.position, r.topic, r.staff_id, r.amount, s.bill_no, s.sold_at, s.created_at, s.device_id, s.seller_id
 from sale.sale_review r join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id left join sale.sale_line l on l.shop_id = r.shop_id and l.id = r.line_id
-where r.shop_id = $1::bigint and s.listed_at >= $2::timestamptz and s.listed_at < $3::timestamptz
-  and ($4::bigint is null or s.seller_id = $4::bigint)
-  and ($5::bigint is null or r.staff_id = $5::bigint) and ($6::bigint is null or s.seller_id = $6::bigint)
-  and ($7::timestamptz is null or (s.listed_at, r.id) < ($7::timestamptz, $8::bigint))
-order by s.listed_at desc, r.id desc limit $9::integer
+where r.shop_id = $1::bigint and r.topic = any ($2::text[])
+  and (s.listed_at >= $3::timestamptz and s.listed_at < $4::timestamptz or s.created_at >= $3::timestamptz and s.created_at < $4::timestamptz)
+  and ($5::bigint is null or s.seller_id = $5::bigint)
+  and ($6::bigint is null or r.staff_id = $6::bigint) and ($7::bigint is null or s.seller_id = $7::bigint)
+  and ($8::timestamptz is null or (s.created_at, s.id, -coalesce(l.position, 0), r.topic) < ($8::timestamptz, $9::bigint, -$10::integer, $11::text))
+order by s.created_at desc, s.id desc, coalesce(l.position, 0), r.topic desc limit $12::integer
 `
 
 type ListReviewsParams struct {
-	Shop     int64
-	Since    pgtype.Timestamptz
-	Until    pgtype.Timestamptz
-	OnlyOf   *int64
-	Staff    *int64
-	Seller   *int64
-	Before   pgtype.Timestamptz
-	BeforeID int64
-	Most     int32
+	Shop        int64
+	Topics      []string
+	Since       pgtype.Timestamptz
+	Until       pgtype.Timestamptz
+	OnlyOf      *int64
+	Staff       *int64
+	Seller      *int64
+	Before      pgtype.Timestamptz
+	BeforeID    int64
+	BeforeLine  int32
+	BeforeTopic string
+	Most        int32
 }
 
 type ListReviewsRow struct {
-	ID        int64
 	SaleID    int64
 	Position  *int32
 	Topic     string
 	StaffID   *int64
 	Amount    *int64
 	BillNo    string
-	ListedAt  pgtype.Timestamptz
 	SoldAt    pgtype.Timestamptz
 	CreatedAt pgtype.Timestamptz
 	DeviceID  int64
 	SellerID  *int64
 }
 
-// One page of what the owner may look at, the newest bill first. Null: not asked. only_of: as in ListBills.
+// One page of what the owner may look at, first the bill that came last. A bill is of the days when it was sold or came. topics: that this person may know of,
+// as the next page begins after what they saw last and says nothing of the others. Null: not asked. only_of: as in ListBills.
 func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]ListReviewsRow, error) {
 	rows, err := q.db.Query(ctx, listReviews,
 		arg.Shop,
+		arg.Topics,
 		arg.Since,
 		arg.Until,
 		arg.OnlyOf,
@@ -1733,6 +1737,8 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 		arg.Seller,
 		arg.Before,
 		arg.BeforeID,
+		arg.BeforeLine,
+		arg.BeforeTopic,
 		arg.Most,
 	)
 	if err != nil {
@@ -1743,14 +1749,12 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 	for rows.Next() {
 		var i ListReviewsRow
 		if err := rows.Scan(
-			&i.ID,
 			&i.SaleID,
 			&i.Position,
 			&i.Topic,
 			&i.StaffID,
 			&i.Amount,
 			&i.BillNo,
-			&i.ListedAt,
 			&i.SoldAt,
 			&i.CreatedAt,
 			&i.DeviceID,
@@ -2699,22 +2703,24 @@ func (q *Queries) ShiftEventsKept(ctx context.Context, arg ShiftEventsKeptParams
 }
 
 const sumReviews = `-- name: SumReviews :many
-select r.staff_id, (r.staff_id is not null and r.staff_id is distinct from s.seller_id)::boolean as unproven, count(distinct r.sale_id) as bills, coalesce(sum(r.amount), 0)::bigint as amount, count(*) filter (where r.amount is null) as unknown
+select r.topic, r.staff_id, (r.staff_id is not null and r.staff_id is distinct from s.seller_id)::boolean as unproven, count(distinct r.sale_id) as bills, coalesce(sum(r.amount), 0)::bigint as amount, count(*) filter (where r.amount is null) as unknown
 from sale.sale_review r join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
-where r.shop_id = $1::bigint and r.topic = $2::text and s.listed_at >= $3::timestamptz and s.listed_at < $4::timestamptz
+where r.shop_id = $1::bigint and r.topic = any ($2::text[])
+  and (s.listed_at >= $3::timestamptz and s.listed_at < $4::timestamptz or s.created_at >= $3::timestamptz and s.created_at < $4::timestamptz)
   and ($5::bigint is null or s.seller_id = $5::bigint)
-group by 1, 2 order by 4 desc, 3 desc, 1, 2
+group by 1, 2, 3 order by array_position($2::text[], r.topic), 5 desc, 4 desc, 2, 3
 `
 
 type SumReviewsParams struct {
 	Shop   int64
-	Topic  string
+	Topics []string
 	Since  pgtype.Timestamptz
 	Until  pgtype.Timestamptz
 	OnlyOf *int64
 }
 
 type SumReviewsRow struct {
+	Topic    string
 	StaffID  *int64
 	Unproven bool
 	Bills    int64
@@ -2722,11 +2728,11 @@ type SumReviewsRow struct {
 	Unknown  int64
 }
 
-// The same for each person, without the pages. amount: of what is known. unproven: the bills name them, and somebody else sold them.
+// The same for each topic and person, without the pages. amount: of what is known. unproven: the bills name them, and somebody else sold them.
 func (q *Queries) SumReviews(ctx context.Context, arg SumReviewsParams) ([]SumReviewsRow, error) {
 	rows, err := q.db.Query(ctx, sumReviews,
 		arg.Shop,
-		arg.Topic,
+		arg.Topics,
 		arg.Since,
 		arg.Until,
 		arg.OnlyOf,
@@ -2739,6 +2745,7 @@ func (q *Queries) SumReviews(ctx context.Context, arg SumReviewsParams) ([]SumRe
 	for rows.Next() {
 		var i SumReviewsRow
 		if err := rows.Scan(
+			&i.Topic,
 			&i.StaffID,
 			&i.Unproven,
 			&i.Bills,

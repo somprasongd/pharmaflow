@@ -213,8 +213,8 @@ func TestWhatSomebodyApproved(t *testing.T) {
 	s.entered(t, 92, 1, june, "right", false, body(of))
 	cheap.Approvals = of.with(92)
 	s.reasons(t, 0xf2, cheap)
-	equal(t, "BIL-01/S170 below cost", s.rows(t, "select why from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id = '"+of.BillEvent+"' and why <> 'bill_no_used' order by c.id"), "below_cost")
-	equal(t, "BIL-01/S170 and without anybody", s.reasons(t, 0xf3, at(900)), price)
+	equal(t, "BIL-01/S170 below cost", s.rows(t, "select topic || ' ' || amount from sale.sale_review r join sale.sale s on s.id = r.sale_id where s.event_id = '"+of.BillEvent+"'"), "below_cost 9100")
+	equal(t, "BIL-01/S170 and without anybody", s.reasons(t, 0xf3, at(900)), price+"below_cost:1:3:9100 ")
 }
 
 func TestADeviceHearsNothingOfAPIN(t *testing.T) {

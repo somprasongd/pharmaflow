@@ -642,5 +642,5 @@ func TestGatesSayNothingOfCosts(t *testing.T) {
 	s.receive(t, 1, 1, 5, new("2099-12-31"), new(int64(50_000)))
 	s.run(t, "update stock.lot set created_at = '2026-01-01Z'")
 	equal(t, "BIL-01/S61 the same for a drug that cost more than it brought in", s.everything(t, 2, sold(pieces(1, 1))), before)
-	equal(t, "BIL-01/S61 which is only for who may see costs", s.rows(t, "select string_agg(sale_id::text, ' ') from sale.sale_check where why = 'below_cost'"), "2")
+	equal(t, "BIL-01/S61 which is only for who may see costs", s.rows(t, "select string_agg(sale_id::text, ' ') from sale.sale_review where topic = 'below_cost'"), "2")
 }

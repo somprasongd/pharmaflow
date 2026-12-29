@@ -54,10 +54,12 @@ func (s shop) entries(t *testing.T, who viewer) string {
 }
 
 // asBefore gives the lines with a price that somebody set, or with some of the discount of the bill, the reasons that they had until there
-// was sale.sale_review. They are still there for the bills of then: BIL-01/S215.
+// was sale.sale_review, and what was below its cost the reason that it had until that was there too. They are still there for the bills of then: BIL-01/S215.
 func (s shop) asBefore(t *testing.T) {
 	t.Helper()
-	s.run(t, `alter table sale.sale_check disable trigger keep;
+	s.run(t, `alter table sale.sale_check disable trigger keep; alter table sale.sale_review disable trigger keep;
+		insert into sale.sale_check (shop_id, sale_id, line_id, why) select shop_id, sale_id, line_id, topic from sale.sale_review where topic = 'below_cost' order by id on conflict do nothing;
+		delete from sale.sale_review where topic = 'below_cost'; alter table sale.sale_review enable trigger keep;
 		insert into sale.sale_check (shop_id, sale_id, line_id, why) select l.shop_id, l.sale_id, l.id, w.why from sale.sale_line l join sale.sale s on s.id = l.sale_id
 			cross join lateral (values ('price_set', s.content::jsonb -> 'lines' -> (l.position - 1) ->> 'override'), ('over_ceiling', s.content::jsonb ->> 'discount')) w (why, said) where w.said is not null order by l.id on conflict do nothing;
 		alter table sale.sale_check enable trigger keep`)
@@ -253,6 +255,8 @@ func TestQueueSaysNothingOfCosts(t *testing.T) {
 	low.Override, low.From, low.Normal, low.Total = nil, "retail", new(int64(400)), new(int64(400))
 	s.run(t, "update catalog.product_price set price_satang = 400 where product_unit_id = 3")
 	s.send(t, 1, event(1), "1", body(bill(1, low)))
+	equal(t, "BIL-01/S231 a new one does not wait", s.entries(t, owner), "")
+	s.asBefore(t)
 	equal(t, "BIL-01/S49 who may see costs", s.entries(t, owner), "1 1:below_cost")
 	helper := viewer{Actor: till}
 	equal(t, "BIL-01/S49 who may not", body(s.page(t, helper, nil)), `{"entries":[]}`)
@@ -267,6 +271,7 @@ func TestQueueSaysNothingOfCosts(t *testing.T) {
 		s.send(t, 1, event(100+i), "", "x")
 	}
 	s.send(t, 1, event(5), "5", body(bill(5, low)))
+	s.asBefore(t)
 	if p := s.page(t, owner, nil); p.Next == nil || p.Entries[0].Lines[0].Line != 1 {
 		t.Error("BIL-01/S49 there are more than a page, for who may see costs")
 	}

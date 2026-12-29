@@ -129,7 +129,7 @@ type Recorded struct {
 	IsOther     bool      // the event came before with another content. That bill stays, this one is kept apart, and nothing moved
 	Costs       []*string // satang for all of each line. Nil: not known, also when only a part is. Only for who may see costs
 	Checks      []Check   // without BelowCost, which says something about costs
-	Below       []int32   // the lines with BelowCost. Only for who may see costs
+	Below       []int32   // the lines with BelowCost, of a bill from before it went to the list for the owner. Only for who may see costs
 }
 
 // Check is why somebody has to look at a bill.
@@ -181,7 +181,7 @@ const (
 	ChangeUnknown  = "change_unknown"   // it does not say both, so nobody can tell
 	PriceSet       = "price_set"        // somebody set a price for the line. Only of a bill from before sale.sale_review
 	MemberPrice    = "member_price"     // it says that a member bought it, and no bill says who
-	BelowCost      = "below_cost"       // after the discounts. Not there when a part of the cost is not known. Only for who may see costs
+	BelowCost      = "below_cost"       // after the discounts. Only for who may see costs, and only of a bill from before sale.sale_review had this topic
 	TotalOther     = "total_other"      // the bill comes to another amount
 	LineOther      = "line_total_other" // the line comes to another amount, before or after somebody set a price, or its price is another one
 	DiscountOther  = "discount_other"   // its part of the discount of the bill is another one
