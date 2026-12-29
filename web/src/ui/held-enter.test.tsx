@@ -9,14 +9,14 @@ const onPress = vi.fn()
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
 afterEach(() => { vi.useRealTimers(); onPress.mockReset() })
 
-const places: [name: string, page: ReactNode, selector: string][] = [
-  ['a button of the page', <Button onClick={onPress}>รับเข้า</Button>, 'button'],
-  ['a button that is none of ours', <button type="button" onClick={onPress}>บิล 1</button>, 'button'],
-  ['the button that confirms', <ConfirmDialog title="?" confirm="รับเงิน" onConfirm={onPress} onCancel={onPress} />, 'button[type=submit]'],
+const places: [name: string, page: () => ReactNode, selector: string][] = [
+  ['a button of the page', () => <Button onClick={onPress}>รับเข้า</Button>, 'button'],
+  ['a button that is none of ours', () => <button type="button" onClick={onPress}>บิล 1</button>, 'button'],
+  ['the button that confirms', () => <ConfirmDialog title="?" confirm="รับเงิน" onConfirm={onPress} onCancel={onPress} />, 'button[type=submit]'],
 ]
 
 test.each(places)('ui/S18 a code that begins with Enter does not press %s, and a person does, once', async (_, page, selector) => {
-  await mount(page)
+  await mount(page())
   find(selector).focus()
   await scan('2000000000022', ['Enter'])
   await scan('2000000000039', ['Enter', 'Shift'])
