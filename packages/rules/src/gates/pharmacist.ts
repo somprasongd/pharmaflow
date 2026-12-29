@@ -2,7 +2,7 @@
 import { dayNumber, isDay } from '../lots/take-lots'
 import { isObject, isWhole } from '../price/line-price'
 import { linesOf, mayBeControlled } from './kind'
-import { say, type DutyFacts, type Finding, type Post, type SaleBill, type SaleFacts } from './sale'
+import { say, type DutyFacts, type Finding, type Post, type SaleBill, type SaleFacts, type Staff } from './sale'
 
 const halfHour = 30 * 60_000
 
@@ -20,7 +20,7 @@ export function isPharmacistHere(id: number, { staff, onDuty, posts, today }: Du
   return mayDo(id, staff, 'mayDispense') && Array.isArray(onDuty) && onDuty.includes(id) && Array.isArray(posts) && posts.some((p: Post) => holds(p, today) && p.staffId === id)
 }
 
-export function mayDo(id: number, staff: SaleFacts['staff'], right: 'mayDispense' | 'mayExceedDiscount') {
+export function mayDo(id: number, staff: SaleFacts['staff'], right: Exclude<keyof Staff, 'id'>) {
   const these = Array.isArray(staff) ? staff.filter((s) => isObject(s) && s.id === id) : []
   return these.length === 1 && these[0][right] === true
 }

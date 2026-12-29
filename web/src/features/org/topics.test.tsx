@@ -103,7 +103,7 @@ async function askPharmacist() {
 test('SYS-09/S33 every topic says what holds, that it is not confirmed, and the last answer', async () => {
   stored = [topic('price', { ...opened, ...answered({ answer: 'conditional', condition: 'สมมติ เงื่อนไข' }) }), topic('drug', answered({ letterNo: 'สมมติ 1/2569' })), topic('new')]
   await open()
-  expect(text()).toContain('จะมีผลเมื่อมีงานขาย')
+  expect(text()).toContain('ทรามาดอลยังขายไม่ได้แม้เปิดแล้ว')
   for (const words of ['เปิดอยู่', 'ยังไม่ยืนยัน', 'เปิดโดย สมมติ เจ้าของ', '26 ธ.ค. 2569', 'เหตุผล: สมมติ เหตุผล', 'มีเงื่อนไข', 'สมมติ เงื่อนไข', 'สมมติ เจ้าหน้าที่', '31 ม.ค. 2569', 'เลขที่หนังสือ: ไม่ทราบ']) expect(row()).toContain(words)
   for (const words of ['ปิดอยู่', 'ยังไม่ยืนยัน', 'สมมติ ตอนปิด', 'ทำได้', 'เลขที่หนังสือ: สมมติ 1/2569']) expect(row(1)).toContain(words)
   expect(row(2)).toContain('ยังไม่มีคำตอบ')

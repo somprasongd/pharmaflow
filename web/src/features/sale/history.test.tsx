@@ -23,17 +23,7 @@ const till = { shopId: 1, deviceId: 1 }
 type Props = Partial<ComponentProps<typeof SalePage>>
 const page = (its: Props = {}) => <SalePage set={set} shop={pharmacy} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} {...its} />
 
-/** As once drugs may be sold (not-built.ts), and with no warning: only what could not be checked is left. Until then others hide what the lines say of that. */
-const built = vi.hoisted(() => ({ is: false, has: ({ because, outcome }: { because: string; outcome: string }) => because !== 'not_built' && outcome === 'unknown' }))
-vi.mock('@/local/cart-check', async (load) => {
-  const real = await load<typeof import('@/local/cart-check')>()
-  return { ...real, checkCart: (...of: Parameters<typeof real.checkCart>) => {
-    const its = real.checkCart(...of)
-    return built.is ? { ...its, checked: { ...its.checked, findings: its.checked.findings.filter(built.has) }, stops: its.stops.filter(built.has) } : its
-  } }
-})
 beforeEach(() => {
-  built.is = false
   localStorage.clear()
   vi.stubGlobal('indexedDB', new IDBFactory())
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
@@ -234,6 +224,69 @@ test('POS-05/S18 POS-05/S19 what is only words is taken and never looks checked,
   expect(answersOf(bills).allergies).toEqual({ is: 'unknown' })
 })
 
+const plainDrug = { ...drug, id: 10, product: { ...drug.product, legalClass: 'general' as const } }
+const withWarfarin = { ...drugs, data: { ...drugs.data, ingredients: [...drugs.data.ingredients, made(788, { nameEn: 'Warfarin', nameTh: 'วาร์ฟาริน', otherNames: ['warfarin sodium'] })], products: [{ ...inProduct, ingredientIds: [1] }, { ...inProduct, id: 21, ingredientIds: [788] }] } }
+const back = async () => { await click([...box()!.querySelectorAll('button')].at(-1)!); await pass(20) }
+test.each<[string, words: string, how: string, hasData: boolean, stops: boolean]>([
+  ['the ingredient from the list', 'warfarin', 'Warfarin', true, true], ['a product of the shop with it', 'Part 21', 'Demo Part 21', true, true],
+  ['English words as typed', 'Warfarin 3 mg', 'ใส่ตามที่พิมพ์', true, true], ['Thai words as typed', 'วาร์ฟาริน', 'ใส่ตามที่พิมพ์', true, true], ['words, and then closed', 'warfarin', '', true, true], ['Thai words, and then closed', 'วาร์ฟาริน', '', true, true],
+  ['words without data of drugs', 'Warfarin', 'ใส่ตามที่พิมพ์', false, true], ['words without data, and then closed', 'วาร์ฟาริน', '', false, true], ['a brand that matches nothing', 'ยี่ห้อสมมติ', '', true, false],
+])('POS-07/S26 on the page to sell on: %s', async (_, words, how, hasData, stops) => {
+  const onPay = vi.fn()
+  const products = set.products!.map((each) => (each.id === 10 ? plainDrug : each))
+  await mount(page({ onPay, set: { ...set, products, drugs: hasData ? withWarfarin : null } }))
+  await scan(codeOf(10))
+  await ask()
+  await say('ยาที่กินอยู่', 'มี')
+  await type(words)
+  if (how) await pick(how)
+  await back()
+  expect(row()).not.toContain('ยังไม่ได้ซักประวัติ')
+  await press('F4')
+  await pass(800)
+  expect([onPay.mock.calls.length, !!box()?.textContent.includes('แต่โปรแกรมยังไม่มีที่ให้กด'), !!box()?.textContent.toLowerCase().includes('warfarin')]).toEqual([stops ? 0 : 1, stops, false])
+})
+/** Of somebody new, and closed before anything was found. */
+const typeAndClose = async (label: string, words: string) => { await ask(); if (anew()) await click(anew()!); await say(label, 'มี'); await choose(picker(), words); await back() }
+test('POS-07/S26 what is taken and begins as a product with warfarin does waits for somebody to choose, also before anything was found, and nothing else does', async () => {
+  const bills = openBills()
+  let hours = 0
+  await mount(page({ bills, set: { ...set, drugs: withWarfarin }, clock: { now: () => ({ ...clock.now(), at: clock.now().at + hours * 3_600_000 }) } }))
+  await scan(codeOf(10))
+  for (const [typed, option, these] of [['demo  part 21', 'Demo Part 21', [{ ingredientId: 788 }]], ['Demo Part', 'ใส่ตามที่พิมพ์', [{ text: 'Demo Part' }]]] as const) {
+    await typeAndClose('ยาที่กินอยู่', typed)
+    expect([parts(), box()!.textContent.includes('ยังปิดไม่ได้'), document.activeElement === picker()], typed).toEqual([[], true, true])
+    await type(typed)
+    await pick(option)
+    await back()
+    expect([box(), answersOf(bills).medicines]).toEqual([null, { is: 'yes', these }])
+  }
+  // A wide word, a part of a word, its own name, and the same in the other lists.
+  for (const [label, topic, words] of [...['sodium', 'Demo Par', 'Part 21', 'warfarin'].map((each) => ['ยาที่กินอยู่', 'medicines', each] as const), ['แพ้ยา', 'allergies', 'Demo Part 21'], ['โรคหรือภาวะ', 'conditions', 'โรคสมมติ']] as const) {
+    await typeAndClose(label, words)
+    expect([box(), answersOf(bills)[topic]], words).toEqual([null, { is: 'yes', these: [{ text: words }] }])
+  }
+  // Answers that become too old meanwhile take the field away, and it comes back, so that nobody is stuck.
+  await typeAndClose('ยาที่กินอยู่', 'Demo Part 21')
+  hours = 25
+  await pass(60_000)
+  expect(said().at(-1)).toBe(none)
+  await back()
+  expect(picker().value).toBe('Demo Part 21')
+})
+// The names are those of the central data, where only one of them begins so. What is warned against is made up, and says nothing of these drugs.
+test.each(['เพนิซิลลิน', 'penicillin', 'penicillin v'])('POS-05/S18 an allergy to %s that was typed and not chosen is no guess at one ingredient, so it is still warned of', async (words) => {
+  const [bills, onPay] = [openBills(), vi.fn()]
+  const ingredients = [made(1, { nameEn: 'Amoxicillin' }), made(70, { nameEn: 'Benzylpenicillin', nameTh: 'เบนซิลเพนิซิลลิน' }), made(560, { nameEn: 'Phenoxymethylpenicillin', nameTh: 'เพนิซิลลิน วี', otherNames: ['penicillin v', 'penicillin v potassium'] })]
+  const its = { ...data, ingredients, products: [{ ...inProduct, ingredientIds: [1] }], allergyTopics: [{ ...data.allergyTopics[0]!, nameTh: 'แพ้เพนิซิลลิน', notCoveredIngredientIds: [] }] }
+  await mount(page({ bills, onPay, set: { ...set, products: set.products!.map((each) => (each.id === 10 ? plainDrug : each)), drugs: { ...drugs, data: its } } }))
+  await scan(codeOf(10))
+  await typeAndClose('แพ้ยา', words)
+  expect(answersOf(bills).allergies).toEqual({ is: 'yes', these: [{ text: words }] })
+  await press('F4')
+  await pass(800)
+  expect([onPay.mock.calls.length, box()?.textContent.includes(`ลูกค้าบอกว่า: ${words}`)]).toEqual([0, true])
+})
 test('POS-05/S20 a disease is there without typing, and no gene, and other words are taken', async () => {
   const bills = openBills()
   await mount(page({ bills }))
@@ -548,8 +601,8 @@ test('SAF-04/S7 SAF-04/S9 only a bill with a drug has the line under the cart, a
   expect(box()).toBeNull()
 })
 test('SAF-04/S8 SAF-04/S9 with nothing else to tell, the line of what was found does not say that there is none, and its key opens the details', async () => {
-  built.is = true
-  await mount(page())
+  const general = { ...drug, product: { ...drug.product, legalClass: 'general' as const } }
+  await mount(page({ set: { ...set, products: [general] } }))
   await scan(codeOf(10))
   await until(() => !!line())
   expect([find('[aria-label=ผลตรวจของบิล]').textContent, text().includes('ไม่พบคำเตือน')]).toEqual(['', false])

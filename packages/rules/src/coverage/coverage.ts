@@ -5,6 +5,7 @@ import { gapsOf, type Answers, type Gap, type Topic } from '../history/answers'
 import { contentsIn, drugGates, productsIn } from '../gates/drugs'
 import { interactionGates } from '../gates/interactions'
 import { linesOf, mayBeDrug } from '../gates/kind'
+import { notBuiltGates } from '../gates/not-built'
 import { patientGates } from '../gates/patient'
 import type { Finding, SaleBill, SaleFacts } from '../gates/sale'
 
@@ -15,6 +16,8 @@ export interface DrugCovered {
   productId: number; checked: Checked
   /** false: no pharmacist checked what is in it. */
   isConfirmed: boolean
+  /** A gate that is about it has no rules yet, so it is never all checked. */
+  isUnbuilt: boolean
   /** Those of which not all could be checked, whatever nobody asked yet. */
   lacks: readonly Subject[]
 }
@@ -78,6 +81,7 @@ export function coverageOf(bill: SaleBill, facts: SaleFacts): Coverage | null {
   const now = gates(bill)
   const everywhere = gates({ ...bill, answers: asIfAll(bill, facts, gaps.flatMap(({ topic, why }) => (why === 'unmatched' ? [] : [topic]))) }).filter((f) => isLacking(f) && !f.ask)
   const lacking = everywhere.filter((f) => isOfCoverage(f, bill))
+  const unbuilt = notBuiltGates(bill, facts).filter((f) => f.lines.length)
   const products = productsIn(contentsIn(bill, readable(facts.drugs)))
   const contents = lacking.filter(({ because }) => ofContents.includes(because))
   const drugs = [...new Set(lines.map((i) => bill.lines[i]!.productId))].map((productId): DrugCovered => {
@@ -86,7 +90,8 @@ export function coverageOf(bill: SaleBill, facts: SaleFacts): Coverage | null {
     const isBlind = products.some((p) => p !== its && p.gap)
     const isIn = (all: readonly Finding[]) => all.some((f) => f.lines.some((i) => bill.lines[i]!.productId === productId))
     const lacks = (Object.keys(asked) as Subject[]).filter((subject) => its.gap || (isBlind && ofPairs.includes(subject)) || isIn(lacking.filter((f) => subjectOf(f) === subject)) || gaps.some(({ topic, why }) => why === 'unmatched' && asked[subject].includes(topic)))
-    return { productId, isConfirmed: its.isConfirmed, lacks, checked: its.gap && !its.ingredients.length ? 'none' : lacks.length ? 'part' : 'all' }
+    const isUnbuilt = isIn(unbuilt)
+    return { productId, isConfirmed: its.isConfirmed, isUnbuilt, lacks, checked: its.gap && !its.ingredients.length ? 'none' : lacks.length || isUnbuilt ? 'part' : 'all' }
   })
   const isAlone = products.filter((p) => p.ingredients.length).length < 2
   const subjects = (Object.keys(asked) as Subject[]).map((subject): SubjectCovered => {
@@ -100,6 +105,6 @@ export function coverageOf(bill: SaleBill, facts: SaleFacts): Coverage | null {
   const [ask, isWarned] = [now.flatMap((f) => f.ask ?? []), now.some(({ outcome }) => outcome !== 'unknown')]
   const undecided = gaps.filter(({ why }) => why === 'unmatched').length + now.filter((f) => mayHide(f) && isOfCoverage(f, bill)).length
   // Any drug may be the one that somebody is allergic to, or takes already. Of the other answers ask says whether a warning is about them.
-  const isOpen = undecided > 0 || ask.length > 0 || gaps.some(({ topic }) => topic === 'allergies' || topic === 'medicines') || everywhere.some(mayHide)
+  const isOpen = undecided > 0 || unbuilt.length > 0 || ask.length > 0 || gaps.some(({ topic }) => topic === 'allergies' || topic === 'medicines') || everywhere.some(mayHide)
   return { drugs, subjects, contents, ask, isWarned, undecided, isNoneFound: !isWarned && !isOpen && subjects.every(({ checked }) => checked !== 'none') }
 }

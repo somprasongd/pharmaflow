@@ -35,7 +35,7 @@ function sold(lines: Line[], rules: Rule[], answers: object | null = {}, drugsMo
   }
   const facts = {
     today: '2026-06-15', at: 0, lots: lines.map((l) => ({ id: idOf(l), productId: idOf(l), expiresOn: '2026-12-31', sellable: 9_999, quarantined: 0, toDestroy: 0 })), needsShift: false, isShiftOpen: true, isOnCredit: false, sellerPinAt: 0, seesCost: false, ceiling: 0,
-    staff: [assistant, pharmacist, away].map((id) => ({ id, mayDispense: id !== assistant, mayExceedDiscount: true })), onDuty: [pharmacist], posts: [{ staffId: pharmacist, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }],
+    staff: [assistant, pharmacist, away].map((id) => ({ id, mayDispense: id !== assistant, mayOverrideSafety: id !== assistant, mayExceedDiscount: true })), onDuty: [pharmacist], posts: [{ staffId: pharmacist, type: 'in_charge', startsOn: '2026-01-01', endsOn: null, notifiedOn: null }],
     codes: { ingredients: new Set([1, 2]), groups: new Set(), conditions: new Set(['kidney', 'liver']) }, drugs,
   } as unknown as SaleFacts
   const checked = checkSale(bill, facts)

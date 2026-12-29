@@ -70,12 +70,18 @@ test('SAF-04/S7 SAF-04/S8 the line counts each group and says a warning before w
   expect(wordsFor(shop({ drugs: null, codes: null }), {}, 5, 6)).toBe('ตรวจไม่ได้ 2 จาก 2 ยา · ยังไม่ได้ตรวจ 4 เรื่อง')
   expect(wordsFor(its, {}, 8, 1)).toBeNull()
 })
+test('POS-07/S26 of a drug for somebody who takes warfarin not all is checked, and behind the line is why', async () => {
+  const taken = { medicines: { is: 'yes', these: [{ ingredientId: 66 }] } } as const
+  const its = shop()
+  const around = { ...its, drugs: { ...its.drugs!, ingredient: (id: number) => ({ ...ingredient(id), ...(id === 66 && { nameEn: 'Warfarin' }) }) } }
+  expect([wordsFor(around, taken, 5), wordsFor(its, taken, 5)]).toEqual(['ตรวจได้บางเรื่อง 1 จาก 1 ยา', `ตรวจได้ครบ 1 จาก 1 ยา · ${nothing}`])
+  await open(billOf(around, taken, 5), around)
+  expect(fold()!.textContent).toContain('ยังไม่มีที่ให้ยืนยัน จึงยังไม่นับว่าตรวจครบ')
+})
 test('SAF-04/S8 a drug that nobody can check is never told as one without a warning', async () => {
   const its = shop({ drugs: null, codes: null })
-  const result = checkCart(billOf(its, {}, 5), its)
-  // As it is once every gate has its rules: nothing else is left to tell.
-  const built = { ...result, checked: { ...result.checked, findings: result.checked.findings.filter((f) => f.because === 'no_drug_data') }, stops: [], mayPay: true }
-  await open(result.cart, its, { result: built })
+  const { result } = await open(billOf(its, {}, 5), its)
+  expect([result.mayPay, result.checked.findings.map((f) => f.because)]).toEqual([true, ['no_drug_data']])
   expect(fold()!.open).toBe(true) // nothing else is in the panel (S11)
   expect([panel().includes('ตรวจไม่ได้ 1 จาก 1 ยา'), panel().includes('เครื่องนี้ไม่มีข้อมูลตัวยา'), panel().includes('ไม่พบคำเตือน')]).toEqual([true, true, false])
 })
@@ -87,8 +93,13 @@ test('SAF-04/S9 behind the line is each subject and each drug, with why, and wha
   for (const words of ['ควรถาม: โรคหรือภาวะ เพราะยาในบิลมีคำเตือนเรื่องนี้', 'แพ้ยา: ตรวจได้บางส่วน', 'ยังไม่ได้ถาม: โรคหรือภาวะ', 'ไม่ทราบหรือไม่ตอบ: ยาที่กินอยู่', 'ข้อมูลยาตีกันยังไม่ครบทุกคู่ · 2 ข้อ', 'เอกสารบอกว่า: เรื่องสมมติ ข', 'เอกสารพูดถึงตัวยา แต่ข้อมูลในโปรแกรมยังไม่ครบ: สินค้าสมมติ 6',
     'สินค้าสมมติ 5: ตรวจได้บางเรื่องข้อมูลไม่ครบเรื่อง ยาซ้ำ · ยาตีกันตัวยาของสินค้านี้ยังไม่ตรวจ', 'สินค้าสมมติ 6: ตรวจได้บางเรื่องข้อมูลไม่ครบเรื่อง ยาซ้ำ · ยาตีกัน · คำเตือนตามคนใช้ยา', 'สินค้าสมมติ 7: ตรวจไม่ได้ไม่ทราบตัวยาของสินค้านี้']) expect(all).toContain(words)
   await close()
-  await open(billOf(its, {}, 5), its)
-  expect([fold()!.open, fold(), fold()!.textContent.match(/: ตรวจแล้ว/g)]).toEqual([false, folds().at(-1), Array(4).fill(': ตรวจแล้ว')])
+  // Folded under what stops the bill, and open when there is nothing else to read.
+  for (const isOnCredit of [true, false]) {
+    const now = shop({ isOnCredit })
+    const page = await open(billOf(now, {}, 5), now)
+    expect([fold()!.open, fold(), fold()!.textContent.match(/: ตรวจแล้ว/g)]).toEqual([!isOnCredit, folds().at(-1), Array(4).fill(': ตรวจแล้ว')])
+    await page.close()
+  }
 })
 const isFirm = ({ finding }: Item) => finding && (finding.outcome !== 'unknown' || finding.by !== null)
 test('SAF-04/S10 SAF-04/S11 what could not be checked of a drug is told once, and what stops the bill or has to be seen stays in the list', async () => {
@@ -107,7 +118,7 @@ test('SAF-04/S10 SAF-04/S11 what could not be checked of a drug is told once, an
 /** Each thing that the gates could not check, and every product of it, as the gates themselves say it. A place is one part of the list, or one of the summary. */
 function expectAllShown({ checked: { findings }, bill }: CheckedCart) {
   const places = [...document.querySelectorAll('[role=dialog] section > div, [role=dialog] section p, [role=dialog] details')].map((each) => each.textContent)
-  const its = findings.filter((f) => f.outcome === 'unknown' && f.gate !== null && f.gate >= 6 && f.gate <= 8 && f.because !== 'not_built' && !f.ask && !f.gaps)
+  const its = findings.filter((f) => f.outcome === 'unknown' && f.gate !== null && f.gate >= 6 && f.gate <= 8 && !f.ask && !f.gaps)
   for (const f of its) for (const i of f.lines) {
     const words = [reasons[f.because]![0], productName(bill.lines[i]!.productId), ...(f.notCovered ?? [])]
     expect(places.some((place) => words.every((each) => place.includes(each))), words.join()).toBe(true)

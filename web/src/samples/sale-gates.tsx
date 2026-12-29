@@ -1,4 +1,4 @@
-import type { Approval, Finding, LotInShop, ShopPrice } from '@pharmaflow/rules'
+import type { Approval, LotInShop, ShopPrice } from '@pharmaflow/rules'
 import { useState } from 'react'
 import { GatePanel } from '@/features/sale/gate-panel'
 import type { Proven } from '@/local/approval'
@@ -24,7 +24,7 @@ export const productName = (id: number) => names.get(id) ?? `สินค้า�
 export const staffName = (id: number) => ['', 'ผู้ช่วยสมมติ', 'เจ้าของสมมติ', 'เภสัชกรสมมติ'][id] ?? `คนที่ ${id}`
 
 /** Those that the rules look for, as the central data have them. Every other one here is made up. */
-const regulated: Record<number, string> = {
+export const regulated: Record<number, string> = {
   752: 'Tramadol', 788: 'Warfarin', 221: 'Dextromethorphan', 95: 'Brompheniramine', 155: 'Chlorpheniramine', 203: 'Cyproheptadine', 238: 'Dimenhydrinate', 242: 'Diphenhydramine', 252: 'Doxylamine', 355: 'Hydroxyzine', 605: 'Promethazine', 764: 'Triprolidine',
 }
 const itsOwn = (id: number) => ({ id, nameEn: regulated[id] ?? `Sample ${id}`, isGroup: false })
@@ -44,7 +44,7 @@ export function shopWith({ goods = [], person = 2, ...more }: Partial<Omit<Aroun
   return {
     products,
     lots: [lot(11, 1), lot(21, 2, { expiresOn: '2026-01-31' }), lot(31, 3), lot(41, 4, { sellable: 2 })], today: '2026-06-15', at: 1_000, needsShift: true, isShiftOpen: true, isOnCredit: false, onDuty: [], posts: [],
-    staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false, drugs: drugsOf(products),
+    staff: [1, 2, 3].map((id) => ({ id, mayDispense: id === 3, mayOverrideSafety: id === 3, mayExceedDiscount: id > 1 })), drugBulkPrice: false, drugItemDiscount: false, drugBillDiscount: false, drugs: drugsOf(products),
     person: { id: person, seesCost: person === 2, ceiling: person === 1 ? 0 : 'unlimited', sellerPinAt: null }, ...more,
   }
 }
@@ -97,18 +97,10 @@ const cases: [title: string, lines: [number, number][], before: Partial<Around>,
 export const approveMadeUp = (cart: Cart, around: Around, staffId: number, shown: CheckedCart, approvals: readonly Approval[] = [], reason = '', proof = madeUp(toApprove(cart, around, staffId, shown, approvals))) =>
   approveAs(cart, around, staffId, shown, proof, approvals, reason) as Approved & { approval: Proven | null }
 
-const isBuilt = (f: Finding) => f.because !== 'not_built'
-/** The day that every gate has its rules (not-built.ts): until then no bill with a drug can be paid, and nobody sees the button for a warning. */
-function asBuilt(its: CheckedCart): CheckedCart {
-  const stops = its.stops.filter(isBuilt)
-  return { ...its, checked: { ...its.checked, findings: its.checked.findings.filter(isBuilt) }, stops, mayPay: its.isSeller && !stops.length && !its.changes.length && !its.raised.length }
-}
-
 export function SaleGates() {
   const [open, setOpen] = useState<{ cart: Cart; around: Around; approvals?: Proven[] }>()
   const [isHelper, setIsHelper] = useState(false)
   const [isBusyShop, setIsBusyShop] = useState(false)
-  const [isAsBuilt, setIsAsBuilt] = useState(false)
   const [hasReasons, setHasReasons] = useState(false)
   const result = open && checkCart(open.cart, open.around, open.approvals)
   function show([, lines, before, now, act]: (typeof cases)[number]) {
@@ -125,11 +117,10 @@ export function SaleGates() {
       {cases.map((each) => <Button key={each[0]} variant="outline" onClick={() => show(each)}>{each[0]}</Button>)}
       <CheckboxField label="ด่าน: เป็นผู้ช่วยที่ไม่เห็นทุน" checked={isHelper} onChange={setIsHelper} />
       <CheckboxField label="ด่าน: เครื่องอื่นขายของหมดหลังเปิด 3 วินาที" checked={isBusyShop} onChange={setIsBusyShop} />
-      <CheckboxField label="ด่าน: สมมติว่าทุกด่านมีกติกาแล้ว" checked={isAsBuilt} onChange={setIsAsBuilt} />
       <CheckboxField label="ด่าน: มีเหตุผลสำเร็จรูป (สมมติ)" checked={hasReasons} onChange={setHasReasons} />
       {open && result && (
         <GatePanel
-          person={open.around.person.id} result={isAsBuilt ? asBuilt(result) : result} approvers={isAsBuilt ? [] : approversOf(open.cart, open.around, result, open.approvals)} checkPin={(id, pin, shown, signal) => demoPin(id, pin, toApprove(open.cart, open.around, id, shown, open.approvals), signal)} {...(hasReasons && { reasons: ['เหตุผลสมมติ ก', 'เหตุผลสมมติ ข'] })} productName={productName} staffName={staffName}
+          person={open.around.person.id} result={result} approvers={approversOf(open.cart, open.around, result, open.approvals)} checkPin={(id, pin, shown, signal) => demoPin(id, pin, toApprove(open.cart, open.around, id, shown, open.approvals), signal)} {...(hasReasons && { reasons: ['เหตุผลสมมติ ก', 'เหตุผลสมมติ ข'] })} productName={productName} staffName={staffName}
           onAccept={(shown) => {
             const { cart, refused } = acceptChanges(open.cart, open.around, shown)
             setOpen({ ...open, cart })

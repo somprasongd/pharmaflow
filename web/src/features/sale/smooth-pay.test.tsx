@@ -9,22 +9,14 @@ import { setAnswer, setNames, setPrice } from '@/local/cart'
 import { drugSet, made } from '@/local/drug-sample'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { openStore } from '@/local/store'
-import { clock, codeOf, goods, lot, madeUp, people, pharmacy, setOf, staffName, thing } from '@/samples/sale'
-import { click, find, mount, pass, press, scan, until } from '@/ui/testing'
+import { clock, codeOf, goods, lot, madeUp, people, pharmacy, rightPin, setOf, staffName, thing } from '@/samples/sale'
+import { choose, click, find, mount, pass, press, scan, until } from '@/ui/testing'
+import { lostWords } from './gate-pin'
 import { SalePage } from './sale-page'
 import { broughtBack } from './till-words'
 import type { Sale } from './use-sale'
 
-// The way to the payment when a bill has warnings that somebody has to take note of. The rules give them for drugs alone, and no bill with a
-// drug can be paid until every gate has its rules (not-built.ts). So those gates are taken away here, and nowhere else.
-vi.mock(import('@pharmaflow/rules'), async (load) => {
-  const its = await load()
-  return {
-    ...its,
-    checkSale: (...of) => { const checked = its.checkSale(...of); return { ...checked, findings: checked.findings.filter((f) => f.because !== 'not_built') } },
-    leftOf: (...of) => { const { stops, listed } = its.leftOf(...of); return { stops: stops.filter((f) => f.because !== 'not_built'), listed } },
-  }
-})
+// The way to the payment when a bill has warnings that somebody has to take note of. The rules give them for drugs alone.
 // The page has no place for names and answers yet, so they go in by what the page itself would use.
 let sale: Sale
 vi.mock(import('./bill-discount'), async (load) => ({ ...await load(), BillDiscountRow: (its) => { sale = its.sale; return <></> } }))
@@ -226,4 +218,46 @@ test('POS-02/S115 two presses meant as one do not take note, nor pay', async () 
   button(noted).focus()
   await press('Enter')
   expect(onPay).toHaveBeenCalledOnce()
+})
+
+const gates = () => sale.result.stops.map((f) => f.gate)
+test.each([['alone', 'general' as const], ['beside gate 4, which this person may not confirm', 'dangerous' as const]])('POS-07/S28 an answer that comes after somebody went past a pair says that they have to again, of gate 7 %s, and not once they did', async (_, legalClass) => {
+  const set = setWith()
+  const products = set.products.map((p) => (p.id === 21 || p.id === 23 ? { ...p, product: { ...p.product, legalClass } } : p))
+  const interactions = { gaps: [], rules: [{ code: 'INT-90001', severity: 'stop', effectTh: 'ผลสมมติ', managementTh: 'วิธีสมมติ', isChecked: true, cases: [{ pairs: [[1, 2]], areasA: ['systemic'], areasB: ['systemic'], appliesTh: null, isNamedInSource: true }] }] }
+  const staff = [{ id: 3, mayDispense: true, mayOverrideSafety: true, mayExceedDiscount: false }]
+  const [lost, given] = ['การยืนยันเรื่องยาใช้ไม่ได้แล้ว', 'ใส่ PIN ของ เภสัชกรสมมติ']
+  const page = (posts = pharmacy.posts!) => <SalePage set={{ ...set, products, drugs: { ...set.drugs, data: { ...set.drugs.data, interactions } } }} shop={{ ...pharmacy, staff, onDuty: [3], posts }} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} checkPin={rightPin} onPay={async () => 'back'} />
+  const show = await mount(page())
+  for (const id of [21, 23]) await scan(codeOf(id))
+  const all = legalClass === 'general' ? [7] : [4, 7]
+  expect(gates()).toEqual(all)
+  const goesPast = async () => {
+    await click(button(given))
+    await pass(750)
+    await choose(find<HTMLInputElement>('[role=dialog] input'), 'เหตุผลสมมติ')
+    find('[role=dialog] input').focus()
+    await press('Enter')
+    for (const key of '246810') await press(key)
+    await pass(120)
+  }
+  await click(button(pay))
+  await pass(750)
+  await goesPast()
+  expect([gates(), panel().includes(lost)]).toEqual([[], false])
+  await press('Escape')
+  await answered('none')
+  expect(gates()).toEqual(all)
+  await click(button(pay))
+  await pass(750)
+  expect(panel()).toContain(lost)
+  await goesPast()
+  expect([gates(), panel().includes(lost)]).toEqual([[], false])
+  // Whoever did it has no post here any more. That is why, and not the answer from before.
+  await press('Escape')
+  await show(page([]))
+  expect(gates()).toContain(7)
+  await click(button(pay))
+  await pass(750)
+  expect(panel()).not.toContain(lostWords.answers)
 })

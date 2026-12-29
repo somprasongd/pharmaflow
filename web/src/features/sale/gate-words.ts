@@ -132,7 +132,7 @@ export const reasons: Record<string, Words> = {
 }
 
 /** Of a reason that has more than one cause: what it is, and what helps. */
-export type Cause = NoDiscount | 'no_price' | 'line_unreadable' | 'off_too_large' | 'too_large' | 'nothing_to_lower' | 'ceiling_unreadable' | 'total_too_large' | 'empty' | 'bill_unreadable' | 'day_or_lots_unreadable' | 'on_credit'
+export type Cause = NoDiscount | 'no_price' | 'line_unreadable' | 'off_too_large' | 'too_large' | 'nothing_to_lower' | 'ceiling_unreadable' | 'total_too_large' | 'empty' | 'bill_unreadable' | 'day_or_lots_unreadable' | 'on_credit' | 'no_place'
 const causes: Record<Cause, Words> = {
   drug: ['คิดยอดไม่ได้: ร้านไม่ได้เปิดส่วนลดรายการของยา', normal],
   infant_formula: ['คิดยอดไม่ได้: นมผงทารกลดราคาไม่ได้', normal],
@@ -148,6 +148,7 @@ const causes: Record<Cause, Words> = {
   bill_unreadable: ['อ่านข้อมูลของบิลไม่ได้', 'เริ่มบิลใหม่', true],
   day_or_lots_unreadable: ['อ่านวันของเครื่องหรือรายการ Lot ไม่ได้', `ตั้งวันและเวลาของเครื่องนี้ให้ถูก ถ้าถูกแล้ว ${getNew}`, true],
   on_credit: [reasons.not_built![0], 'ไม่ขายบิลนี้เป็น Credit', true],
+  no_place: ['ติดเรื่องที่ต้องให้เภสัชกรยืนยัน แต่โปรแกรมยังไม่มีที่ให้กด', takeOut],
 }
 
 const limited: Record<OverLimit['of'], string> = { dextromethorphan: 'เดกซ์โตรเมธอร์แฟน', antihistamine: 'ยาแก้แพ้ในบัญชีของประกาศ' }
@@ -159,6 +160,8 @@ export function limitWords({ of, count, most, liquid }: OverLimit): string[] {
   return [`ยาน้ำที่มี${limited[of]}: รวม ${n(count)} ขวด ${n(liquid.ml)} มล. เกิน ${over.join(' และ ')}`, `ลดให้เหลือไม่เกิน ${n(most)} ขวด และรวมไม่เกิน ${n(liquid.mostMl)} มล.`]
 }
 
+/** Which of them the person takes: only for whoever asks. */
+export const takenWords = (its: readonly { name: string }[]) => `ยาที่กินอยู่: ${its.map(({ name }) => name).join(' · ')}`
 /** The drugs, and what the data say of them. Others see this screen too, so behind has what would name what the person takes, and what the data say when
  *  the bill alone does not tell it: their words may name it. */
 export function interactionWords({ inBill, other, from, taken = [], effect, management, applies }: FoundInteraction): { lines: string[]; behind: string[] } {
@@ -166,7 +169,7 @@ export function interactionWords({ inBill, other, from, taken = [], effect, mana
   const said = [...(effect ? [`ผล: ${effect}`] : []), ...(management ? [`วิธีจัดการ: ${management}`] : []), ...(applies ? [`ข้อมูลนี้ใช้กับ: ${applies}`] : [])]
   return {
     lines: [`ตัวยา: ${inBill.name} กับ${isOfBill ? ` ${other.name}${taken.length ? ' และตีกับยาที่คนใช้ยากินอยู่ด้วย' : ''}` : 'ยาที่คนใช้ยากินอยู่'}`, ...(isOfBill ? said : [])],
-    behind: [...(taken.length ? [`ยาที่กินอยู่: ${taken.map(({ name }) => name).join(' · ')}`] : []), ...(isOfBill ? [] : said)],
+    behind: [...(taken.length ? [takenWords(taken)] : []), ...(isOfBill ? [] : said)],
   }
 }
 const ageOf = (months: number) => (months % 12 ? `${months} เดือน` : `${months / 12} ปี`)
@@ -184,7 +187,7 @@ export const notCoveredTitle = (all: readonly string[]) => `ข้อมูล�
 
 /** What a gate is about, for those that the program does not check yet. */
 export const topics: Record<number, string> = {
-  6: 'ยาที่แพ้', 7: 'คู่ยาห้ามใช้ร่วม', 8: 'คำเตือนเรื่องยาระดับอื่น', 13: 'วงเงิน Credit',
+  8: 'อาการและผลเลือดที่เภสัชกรต้องถามก่อน เพราะยาที่คนใช้ยากินอยู่', 13: 'วงเงิน Credit',
   16: 'ทรามาดอล: เลขบัตร อายุ และจำนวนในใบสั่ง', 17: 'ทรามาดอล: อายุผู้ซื้อ', 18: 'ทรามาดอลสูตรผสม: จำนวนต่อครั้งการรักษา', 19: 'ทรามาดอลสูตรเดี่ยว: จำนวนเทียบกับใบสั่ง',
   20: 'ทรามาดอล: ลูกค้าเป็นคลินิกหรือร้านอื่น', 21: 'ทรามาดอลสูตรเดี่ยว: เกิน 20 เม็ดตามใบสั่ง', 22: 'ทรามาดอล: คนเดียวกันซื้อใน 7 วันที่ผ่านมา', 23: 'ทรามาดอล: หน่วยหนึ่งมีกี่เม็ด',
   24: 'INR และอาการของคนใช้วาร์ฟาริน', 27: 'ทรามาดอลสูตรเดี่ยว: วิชาชีพของผู้สั่ง',
