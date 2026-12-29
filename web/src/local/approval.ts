@@ -1,5 +1,6 @@
 import { whyLost, type Approval, type Seal } from '@pharmaflow/rules'
 import type { CheckedCart } from './cart-check'
+import { numbersFor } from './new-product'
 
 // What people approved with their PIN, as the server compares it with the bill (test/scenarios/OFF-01.md, from S279 on, and BIL-01.md, from S170 on).
 // internal/modules/sale/approvals.go reads it, and test/cases/sent-bill.json holds both to the same. Bills are never deleted there, so no
@@ -31,7 +32,7 @@ export const overrideOf = ({ cart, bill }: Sold, i: number) => {
 /** Each field is named here, and the server cannot read it with one more or one less. */
 export function approvedText(its: Sold, staffId: number, gates: readonly number[]) {
   const { bill, checked } = its
-  const lines = bill.lines.map((l, i) => ({ product: l.productId, unit: l.unitId, factor: l.baseUnits, qty: l.quantity, ...overrideOf(its, i) }))
+  const lines = bill.lines.map((l, i) => ({ ...numbersFor(l.productId, l.unitId), factor: l.baseUnits, qty: l.quantity, ...overrideOf(its, i) }))
   return JSON.stringify({ billEvent: bill.id, staff: staffId, gates, seller: bill.sellerId, lines, discount: discountOf(its), total: checked.priced?.totalSatang ?? null })
 }
 
