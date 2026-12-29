@@ -143,6 +143,7 @@ async function strike(typed: string[], gap: number) {
     const down = Object.defineProperty(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }), 'timeStamp', { value: at })
     await act(async () => { target.dispatchEvent(down) })
     if (key.length === 1 && !down.defaultPrevented) await choose(target, target.value + key)
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }))
   }
   await settle()
 }

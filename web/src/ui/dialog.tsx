@@ -1,6 +1,8 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent } from 'react'
-import './held-enter'
+import { quickestPerson } from './held-enter'
+
+export { quickestPerson }
 
 export const Dialog = DialogPrimitive.Root
 export const DialogTitle = DialogPrimitive.Title
@@ -54,12 +56,9 @@ export function DialogFooter({ className = '', ...rest }: ComponentProps<'div'>)
   return <div data-slot="dialog-footer" {...rest} className={`flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3 max-sm:[&>button]:flex-1 ${className}`} />
 }
 
-/** In milliseconds. A scanner that works as a keyboard is faster between two keys, a person is slower. */
-export const quickestPerson = 50
-
 /**
  * Keeps a barcode scanner from confirming and from changing a choice. Only a key that a person
- * presses may do that. The Enter that opened the dialog and is still held down: held-enter.ts.
+ * presses may do that. The Enter that opened the dialog and is still held down, and one that comes before a code: held-enter.ts.
  * Also for a form on a page, where Enter saves.
  */
 export function useScanGuard() {
