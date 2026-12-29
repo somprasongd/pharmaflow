@@ -149,13 +149,13 @@ export function lookIn({ products, ingredients, allergyTopics, knowsGroupMembers
   const byId = new Map(ingredients.flatMap((i) => [i.id, ...i.mergedIds].map((each) => [each, i] as const)))
   const its = new Map(products.map((p) => [p.id, p]))
 
-  const askIn = <W extends AllergyWarning>(all: readonly { code: string; warnings: W[]; notCoveredIngredientIds: number[] }[] | null | undefined) => {
-    const topics = new Map(all?.map((t) => [t.code, t]))
+  const askIn = <W extends AllergyWarning>(given: readonly { code: string; warnings: W[]; notCoveredIngredientIds: number[] }[] | null | undefined) => {
+    const topics = new Map(given?.map((t) => [t.code, t]))
     return (code: string, productId: number): OfTopic<W> => {
       const [p, about] = [its.get(productId), topics.get(code)]
       const nothing = (why: NotLooked['why']): OfTopic<W> => ({ checked: 'none', isConfirmed: p?.isChecked === true, warnings: [], gaps: [{ why, ingredientId: null }] })
       if (!p) return nothing('not_here')
-      if (!all) return nothing('no_data')
+      if (!given) return nothing('no_data')
       if (!about) return nothing('no_topic')
       if (!about.warnings.length) return nothing('no_warnings')
       if (p.ingredientsKnown === 'unknown') return nothing('unknown')
