@@ -19,6 +19,7 @@ const isSame = (a: PharmacistPostInput, b: PharmacistPostInput) => a.type === b.
 /** As the server writes it. */
 const plain = (text: string) => text.normalize('NFC').trim().replace(/\s+/g, ' ')
 const dayHint = (day: string, without: string) => wrongYear(day) ?? (isDay(day) ? `คือ ${formatDate(day)}` : without)
+const choices = (from: Map<number, string>, none: string): [string, string][] => [['', none], ...[...from].map(([id, name]): [string, string] => [`${id}`, name])]
 const mayStayEmpty = `เว้นได้ จะขึ้นว่า${UNKNOWN}`
 
 type DutyDialogProps = {
@@ -49,7 +50,6 @@ export function DutyDialog({ type, known, onReload, onDone, onCancel, focusAfter
   const people = new Map(known.pharmacists.map(({ id, name }) => [id, name]))
   /** Also who left since: somebody may still stand in for them. */
   const everybody = new Map([...known.posts.flatMap(({ post, staff, replacesStaff }): [number, string][] => [[post.staffId, staff], ...(post.replacesStaffId && replacesStaff ? [[post.replacesStaffId, replacesStaff] as [number, string]] : [])]), ...people])
-  const choices = (from: Map<number, string>, none: string): [string, string][] => [['', none], ...[...from].map(([id, name]): [string, string] => [`${id}`, name])]
   const confirm = `บันทึก${stands ? 'ผู้แทน' : 'ผู้มีหน้าที่'}`
   const own = (name: (typeof names)[number]) => ({ value: typed[name], error: failure?.fields[name], onChange: (value: string) => setTyped((old) => ({ ...old, [name]: value })) })
   const fail = (title: string, line: string) => setFailure({ title, lines: [line], fields: {} })

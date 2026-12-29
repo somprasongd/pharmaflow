@@ -29,7 +29,7 @@ beforeEach(() => {
   sent = []
   replies = []
   list = undefined
-  does = () => {}
+  does = nothing
   hold = undefined
   vi.stubGlobal('fetch', async (_: string, { method, body }: RequestInit) => {
     let reply = list ?? { status: 200, body: { posts, pharmacists } }
@@ -72,6 +72,7 @@ const hears = (label: string) => (field(label).getAttribute('aria-describedby') 
 const options = (label: string) => [...field(label).querySelectorAll('option')].map((each) => each.textContent)
 const isOpen = () => document.querySelector('[role=dialog]') !== null
 const table = (label: string) => document.querySelector(`[aria-label="${label}"]`)?.textContent ?? ''
+const nothing = () => {}
 const nobody = 'วันนี้ยังไม่มีเภสัชกรผู้มีหน้าที่ สาขานี้ขายยาอันตรายและยาควบคุมพิเศษไม่ได้'
 const save = 'บันทึกผู้มีหน้าที่'
 
@@ -162,7 +163,7 @@ test('SYS-04/S16 what the server says stands at each field, and what was typed s
 
 test('SYS-04/S17 pressed twice while it is sent, it goes once', async () => {
   pharmacists = [one]
-  let go = () => {}
+  let go = nothing
   hold = new Promise((done) => { go = done })
   await open()
   await push(save)
