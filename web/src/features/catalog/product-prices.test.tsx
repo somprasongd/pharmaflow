@@ -22,7 +22,7 @@ const of = (each: ProductPrice, rest: Partial<PriceChange> = {}): PriceChange =>
 const refused = (status: number, code: string, message: string, rest = {}): Reply => ({ status, body: { code, message, ...rest } })
 const changed = refused(409, 'changed', 'มีคนแก้ข้อมูลนี้ไปก่อน')
 const [list, base, strip] = ['/api/products/1/prices', '/api/products/1/units/10/prices', '/api/products/1/units/11/prices']
-const row = { id: 1, tradeName: 'Sommut', nameTh: null, genericName: null, strengthText: null, kind: 'food', legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false }
+const row = { id: 1, tradeName: 'Sommut', nameTh: null, genericName: null, strengthText: null, kind: 'food', legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false, price: { hasPrice: true, startsAt: null } }
 const readAt = '2026-12-24T08:00:00.123456Z'
 const later = price(94, 1, 13_000, { startsAt: '2027-01-31T17:00:00.123456Z', setBy: null })
 

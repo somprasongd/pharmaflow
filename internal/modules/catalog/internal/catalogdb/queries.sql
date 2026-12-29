@@ -145,7 +145,7 @@ where case when cardinality(sqlc.arg(words)::text[]) = 0 then true when hit.id i
 -- name: ListProducts :many
 -- A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
 -- begins with what was typed come first. same and maybe: what FindByStrength found, and names what was typed without the
--- strengths. With has_strength those of same come before all others. unchecked: only what no pharmacist has checked, first
+-- strengths. With has_strength those of same come before all others. priced: products to leave out. unchecked: only what no pharmacist has checked, first
 -- those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 -- after_place its place then, because a pharmacist may have confirmed it since.
 with x as not materialized (
@@ -166,6 +166,7 @@ where (sqlc.arg(typed)::text = '' or x.id in (select catalog.find_products(sqlc.
       where b.gtin = catalog.gtin(replace(sqlc.arg(typed)::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
   and not (sqlc.arg(unchecked)::boolean and x.is_checked)
   and not (sqlc.arg(no_picture)::boolean and x.picture_file_id is not null)
+  and x.id not in (select unnest(sqlc.arg(priced)::bigint[]))
   and (sqlc.narg(kind)::text is null or x.kind = sqlc.narg(kind)::text)
   and case sqlc.arg(status)::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
@@ -298,6 +299,10 @@ select y.id, y.product_unit_id, y.price_type, y.min_qty, y.price_satang, y.is_to
 from (select x.*, max(x.starts_at) filter (where not x.is_cancelled and x.starts_at <= sqlc.arg(at)::timestamptz) over (partition by x.product_unit_id, x.price_type, x.min_qty) as holds from x) y
 where y.starts_at > sqlc.arg(at)::timestamptz or y.starts_at = y.holds
 order by y.product_unit_id, y.price_type, y.min_qty, y.starts_at;
+
+-- name: ProductsWithPrices :many
+-- Those for which this shop ever set a price, whatever became of it.
+select distinct u.product_id from catalog.product_unit u join catalog.product_price p on p.product_unit_id = u.id where p.shop_id = sqlc.arg(shop)::bigint;
 
 -- name: RetailAdded :one
 -- When the price began that a transaction added for one of a unit. created_at is when that transaction began.

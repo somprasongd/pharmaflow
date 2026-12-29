@@ -30,6 +30,7 @@ import type {
   ListExpiringLotsParams,
   ListHeldLotsParams,
   ListLotMovesParams,
+  ListProductBalancesParams,
   LotConflict,
   LotCorrected,
   LotCorrection,
@@ -39,6 +40,7 @@ import type {
   LotMoved,
   LotWithHistory,
   ProblemResponse,
+  ProductBalances,
   ProductLots
 } from './api.gen.schemas';
 
@@ -207,6 +209,140 @@ export function useListLots<TData = Awaited<ReturnType<typeof listLots>>, TError
   const queryOptions = getListLotsQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLots>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listProductBalancesResponse200 = {
+  data: ProductBalances
+  status: 200
+}
+
+export type listProductBalancesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listProductBalancesResponseSuccess = (listProductBalancesResponse200) & {
+  headers: Headers;
+};
+export type listProductBalancesResponseError = (listProductBalancesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listProductBalancesResponse = (listProductBalancesResponseSuccess | listProductBalancesResponseError)
+
+export const getListProductBalancesUrl = (params: ListProductBalancesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/product-balances?${stringifiedParams}` : `/api/product-balances`
+}
+
+/**
+ * @summary How many this shop has of some products, such as those of one page of the list
+ */
+export const listProductBalances = async (params: ListProductBalancesParams, options?: RequestInit): Promise<listProductBalancesResponse> => {
+
+  const res = await fetch(getListProductBalancesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listProductBalancesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listProductBalancesResponse
+}
+
+
+
+
+
+export const getListProductBalancesQueryKey = (params?: ListProductBalancesParams,) => {
+    const queryKey = [
+    `/api/product-balances`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listProductBalances>>, ProblemResponse>;
+    }
+
+
+export const getListProductBalancesQueryOptions = <TData = Awaited<ReturnType<typeof listProductBalances>>, TError = ProblemResponse>(params: ListProductBalancesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductBalances>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProductBalancesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProductBalances>>> = ({ signal }) => listProductBalances(params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProductBalances>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductBalances>>, TError> }
+}
+
+export type ListProductBalancesQueryResult = NonNullable<Awaited<ReturnType<typeof listProductBalances>>>
+export type ListProductBalancesQueryError = ProblemResponse
+
+
+/** @summary How many this shop has of some products, such as those of one page of the list */
+export function useListProductBalances<TData = Awaited<ReturnType<typeof listProductBalances>>, TError = ProblemResponse>(
+ params: ListProductBalancesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductBalances>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductBalances>>,
+          TError,
+          Awaited<ReturnType<typeof listProductBalances>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductBalances>>, TError> }
+/** @summary How many this shop has of some products, such as those of one page of the list */
+export function useListProductBalances<TData = Awaited<ReturnType<typeof listProductBalances>>, TError = ProblemResponse>(
+ params: ListProductBalancesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductBalances>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProductBalances>>,
+          TError,
+          Awaited<ReturnType<typeof listProductBalances>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductBalances>>, TError> }
+/** @summary How many this shop has of some products, such as those of one page of the list */
+export function useListProductBalances<TData = Awaited<ReturnType<typeof listProductBalances>>, TError = ProblemResponse>(
+ params: ListProductBalancesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductBalances>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductBalances>>, TError> }
+/** @summary How many this shop has of some products, such as those of one page of the list */
+export function useListProductBalances<TData = Awaited<ReturnType<typeof listProductBalances>>, TError = ProblemResponse>(
+ params: ListProductBalancesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProductBalances>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductBalances>>, TError> } {
+
+  const queryOptions = getListProductBalancesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductBalances>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

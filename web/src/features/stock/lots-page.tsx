@@ -32,7 +32,7 @@ type ExpiringLotsProps = {
 export type ProductFinder = (onPick: (product: ProductToSell) => void) => ReactNode
 
 /** What expires soon in this shop, or every lot of one product. Which of them is in the address. */
-export function LotsPage({ title, finder, onBill, ...rest }: ExpiringLotsProps & { title: string; finder?: ProductFinder; /** Not there: this person opens no bills. */ onBill?: (id: number) => void }) {
+export function LotsPage({ title, finder, onBill, onProduct, ...rest }: ExpiringLotsProps & { /** As in ProductLots. */ onProduct?: () => void; title: string; finder?: ProductFinder; /** Not there: this person opens no bills. */ onBill?: (id: number) => void }) {
   const { search, onSearch, mayCorrect = false, holder } = rest
   const client = useQueryClient()
   const list = useRef<HTMLElement>(null)
@@ -42,7 +42,7 @@ export function LotsPage({ title, finder, onBill, ...rest }: ExpiringLotsProps &
     <Page title={title}>
       {finder?.((one) => { keepFocus(); client.setQueryData(nameKey(one.id), one); void client.invalidateQueries({ queryKey: getListLotsQueryKey(one.id) }); onSearch(`?product=${one.id}`) })}
       <section ref={list} tabIndex={-1} aria-label={product ? 'Lot ของสินค้า' : 'Lot ตามวันหมดอายุ'} className="flex flex-col gap-4 rounded-md">
-        {product ? <ProductLots key={product} id={product} mayAsk={mayCorrect} holder={holder} onBill={onBill} onBack={() => { keepFocus(); onSearch('') }} /> : <ExpiringLots {...rest} />}
+        {product ? <ProductLots key={product} id={product} mayAsk={mayCorrect} holder={holder} onBill={onBill} onProduct={onProduct} onBack={() => { keepFocus(); onSearch('') }} /> : <ExpiringLots {...rest} />}
       </section>
     </Page>
   )

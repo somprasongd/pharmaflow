@@ -772,10 +772,13 @@ type ProductToSell struct {
 	PictureId *int64 `json:"pictureId"`
 
 	// PictureToCheck The name or the strength changed after the picture was put there, and nobody has looked since. Say that it may show something else. false also without a picture
-	PictureToCheck bool    `json:"pictureToCheck"`
-	StoragePlace   *string `json:"storagePlace"`
-	StrengthText   *string `json:"strengthText"`
-	TradeName      string  `json:"tradeName"`
+	PictureToCheck bool `json:"pictureToCheck"`
+
+	// Price Whether somebody who is no member can buy any unit of it now, in any number, for what this shop set. canSell does not go by it. In the list of products and in BarcodeFound
+	Price        *RetailState `json:"price,omitempty"`
+	StoragePlace *string      `json:"storagePlace"`
+	StrengthText *string      `json:"strengthText"`
+	TradeName    string       `json:"tradeName"`
 
 	// Version Of the product as this shows it, for picture/send
 	Version int32 `json:"version"`
@@ -826,6 +829,14 @@ type ProductVersion struct {
 // ProductsToReceive defines model for ProductsToReceive.
 type ProductsToReceive struct {
 	Products []ProductToReceive `json:"products"`
+}
+
+// RetailState Whether somebody who is no member can buy any unit of it now, in any number, for what this shop set. canSell does not go by it. In the list of products and in BarcodeFound
+type RetailState struct {
+	HasPrice bool `json:"hasPrice"`
+
+	// StartsAt Without a price: when the first that was set for later begins. Null: none was
+	StartsAt *time.Time `json:"startsAt"`
 }
 
 // SentPicture The product as it is now
@@ -950,6 +961,9 @@ type ListProductsParams struct {
 
 	// NoPicture true: only what has no picture yet
 	NoPicture *bool `form:"noPicture,omitempty" json:"noPicture,omitempty"`
+
+	// NoPrice true: only what has no price now, as in RetailState
+	NoPrice *bool `form:"noPrice,omitempty" json:"noPrice,omitempty"`
 
 	// Page next of the answer before, with the same filters
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
@@ -1323,6 +1337,13 @@ func (siw *ServerInterfaceWrapper) ListProducts(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "noPicture", query, &params.NoPicture, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter noPicture: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "noPrice" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "noPrice", query, &params.NoPrice, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter noPrice: %w", err).Error())
 	}
 
 	// ------------- Optional query parameter "page" -------------

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState, type ComponentProps } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { CentralItem, CentralItemCopied, ProductDetails, ProductToSell } from '@/api/api.gen.schemas'
 import { copyCentralItems, findCentralItems, getFindCentralItemsQueryKey, getListProductsQueryKey, getProduct } from '@/api/catalog'
 import { Button, IconButton } from '@/ui/button'
@@ -23,6 +23,8 @@ export type CentralItemsProps = {
   mayEdit: boolean
   mayClassify: boolean
   mayPrice?: boolean
+  /** How many there are, in the details of a product. */
+  stock?: (product: ProductToSell) => ReactNode
   /** As in the details of a product. */
   onReceive?: (() => void) | null
   renderLabels?: ComponentProps<typeof ProductDialog>['renderLabels']
@@ -49,7 +51,7 @@ const noUnit = 'ใส่หน่วยเล็กที่สุดที่�
 const unsure = 'ไม่ทราบว่าคัดลอกแล้วหรือยัง'
 
 /** Adds products: copies of what comes with the program, or else one that somebody types. */
-export function CentralItems({ mayEdit, mayClassify, mayPrice, onReceive, renderLabels, onAdded, onClose, start = '', code: scanned, onProducts, onSeen, onMaybe, onLeftOut, focusAfter }: CentralItemsProps) {
+export function CentralItems({ mayEdit, mayClassify, mayPrice, stock, onReceive, renderLabels, onAdded, onClose, start = '', code: scanned, onProducts, onSeen, onMaybe, onLeftOut, focusAfter }: CentralItemsProps) {
   const client = useQueryClient()
   const choices = useChoices().data
   const { q, typed, setTyped, onKeyDown, isCode } = useScanField({ isWords: true, start })
@@ -295,7 +297,7 @@ export function CentralItems({ mayEdit, mayClassify, mayPrice, onReceive, render
           {step === 'done' && <><Button variant="outline" onClick={() => go('pick')}>เพิ่มอีก</Button><Button onClick={onClose}>เสร็จแล้ว</Button></>}
         </DialogFooter>
         {own && <ProductForm start={own} mayEdit={mayEdit} mayClassify={mayClassify} onMaybe={onMaybe} onCancel={() => setOwn(undefined)} onSaved={added} />}
-        {opened && <ProductDialog key={opened.row.id} row={opened.row} isNew={!!opened.done || copied?.rows.some(({ productId, result }) => productId === opened.row.id && result === 'added')} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} onReceive={onReceive} renderLabels={renderLabels} focusAfter={() => true} onOpen={(row, now) => { onSeen?.(opened.row.id, now); setOpened({ row }) }} onClose={(now) => { onSeen?.(opened.row.id, now); setOpened(undefined) }} />}
+        {opened && <ProductDialog key={opened.row.id} row={opened.row} stock={stock?.(opened.row)} isNew={!!opened.done || copied?.rows.some(({ productId, result }) => productId === opened.row.id && result === 'added')} begunWith={opened.done} isCurrent={false} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} onReceive={onReceive} renderLabels={renderLabels} focusAfter={() => true} onOpen={(row, now) => { onSeen?.(opened.row.id, now); setOpened({ row }) }} onClose={(now) => { onSeen?.(opened.row.id, now); setOpened(undefined) }} />}
         {isLeaving && <ConfirmDialog title={isUnsure ? unsure : 'ยังไม่ได้คัดลอก'} description={[isUnsure && 'บางตัวอาจเพิ่มไปแล้ว ดูได้ในรายการสินค้า', picked.length > 0 && `ออกแล้วที่เลือกไว้ ${picked.length} รายการจะหาย`].filter(Boolean).join(' ')} confirm={picked.length > 0 ? 'ทิ้งที่เลือกไว้' : 'ออก'} cancel="กลับไปทำต่อ" onConfirm={() => { onLeftOut?.(picked.map(({ id }) => id), true); onClose() }} onCancel={() => setIsLeaving(false)} />}
       </DialogContent>
     </Dialog>
