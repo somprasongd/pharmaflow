@@ -371,6 +371,72 @@ func (q *Queries) HasMoved(ctx context.Context, product int64) (bool, error) {
 	return column_1, err
 }
 
+const heldMoves = `-- name: HeldMoves :many
+select x.id, x.lot_id, x.ref, x.qty, x.from_status, x.to_status, x.reason, x.created_at, x.created_by from unnest($1::bigint[]) o (id) cross join lateral (
+  select m.id, m.lot_id, m.ref, abs(m.qty_delta)::integer as qty, coalesce(d.from_status, case when m.qty_delta < 0 then m.status end, '')::text as from_status,
+    coalesce(d.to_status, case when m.qty_delta > 0 then m.status end, '')::text as to_status, coalesce(d.reason, m.reason, '')::text as reason, m.created_at, m.created_by
+  from stock.stock_movement m left join stock.lot_move d on d.shop_id = m.shop_id and d.id = case when m.ref like 'stock.lot\_move:%' then split_part(m.ref, ':', 2)::bigint end
+  where m.shop_id = $2::bigint and m.lot_id = o.id and m.status <> 'sellable' and (d.id is null or m.status = case d.to_status when 'sellable' then d.from_status else d.to_status end)
+    and ($3::bigint is null or m.id < $3::bigint)
+  order by m.id desc limit $4::integer) x order by x.lot_id, x.id desc
+`
+
+type HeldMovesParams struct {
+	Lots   []int64
+	Shop   int64
+	Before *int64
+	Most   int32
+}
+
+type HeldMovesRow struct {
+	ID         int64
+	LotID      int64
+	Ref        string
+	Qty        int32
+	FromStatus string
+	ToStatus   string
+	Reason     string
+	CreatedAt  pgtype.Timestamptz
+	CreatedBy  *int64
+}
+
+// What went into the quarantine or what waits to be destroyed, or out of them, the newest first: up to most of each lot, before that
+// movement when there is one. One of stock.lot_move is there once, though it is two movements. An empty text: not in the shop.
+func (q *Queries) HeldMoves(ctx context.Context, arg HeldMovesParams) ([]HeldMovesRow, error) {
+	rows, err := q.db.Query(ctx, heldMoves,
+		arg.Lots,
+		arg.Shop,
+		arg.Before,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HeldMovesRow
+	for rows.Next() {
+		var i HeldMovesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LotID,
+			&i.Ref,
+			&i.Qty,
+			&i.FromStatus,
+			&i.ToStatus,
+			&i.Reason,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const incompleteLines = `-- name: IncompleteLines :many
 select split_part(m.ref, ':', 2)::bigint as line from stock.lot l join stock.stock_movement m on m.shop_id = l.shop_id and m.lot_id = l.id and m.type = 'receive'
 where l.shop_id = $1::bigint and (l.lot_no is null or l.exp_date is null) and split_part(m.ref, ':', 1) = $2::text
@@ -494,6 +560,59 @@ func (q *Queries) ListExpiring(ctx context.Context, arg ListExpiringParams) ([]L
 			&i.IsExpired,
 			&i.DaysLeft,
 			&i.Sellable,
+			&i.Quarantined,
+			&i.ToDestroy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHeld = `-- name: ListHeld :many
+select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, b.quarantined, b.to_destroy
+from stock.lot l join (
+  select b.lot_id, coalesce(sum(b.qty) filter (where b.status = 'quarantined'), 0)::integer as quarantined, coalesce(sum(b.qty) filter (where b.status = 'to_destroy'), 0)::integer as to_destroy
+  from stock.stock_balance b where b.shop_id = $1::bigint and b.status <> 'sellable' and b.qty > 0 group by b.lot_id) b on b.lot_id = l.id
+where l.shop_id = $1::bigint and l.id > $2::bigint order by l.id limit $3::integer
+`
+
+type ListHeldParams struct {
+	Shop  int64
+	After int64
+	Most  int32
+}
+
+type ListHeldRow struct {
+	ID          int64
+	ProductID   int64
+	LotNo       *string
+	Expires     string
+	IsExpired   bool
+	Quarantined int32
+	ToDestroy   int32
+}
+
+// A page of the lots of this shop with something in the quarantine or waiting to be destroyed, by their numbers. An empty text: not known.
+func (q *Queries) ListHeld(ctx context.Context, arg ListHeldParams) ([]ListHeldRow, error) {
+	rows, err := q.db.Query(ctx, listHeld, arg.Shop, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHeldRow
+	for rows.Next() {
+		var i ListHeldRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.LotNo,
+			&i.Expires,
+			&i.IsExpired,
 			&i.Quarantined,
 			&i.ToDestroy,
 		); err != nil {

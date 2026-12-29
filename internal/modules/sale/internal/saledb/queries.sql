@@ -318,6 +318,12 @@ select t.return_id, l.position, t.lot_id, t.qty_base, t.condition, t.amount from
   join sale.sale_line l on l.shop_id = t.shop_id and l.id = t.line_id
 where r.shop_id = sqlc.arg(shop)::bigint and r.sale_id = sqlc.arg(sale) order by t.id;
 
+-- name: ReturnsOfLines :many
+-- The bill and the return of each of these lines. only_of: as in ListBills. The reason is empty for who may not see it, and an empty number of a bill is not known.
+select t.id, t.condition, r.return_no, r.sale_id, coalesce(s.bill_no, '')::text as bill_no, case when sqlc.arg(sees_reason)::boolean then r.reason else '' end::text as reason
+from sale.sale_return_line t join sale.sale_return r on r.shop_id = t.shop_id and r.id = t.return_id join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
+where t.shop_id = sqlc.arg(shop)::bigint and t.id = any (sqlc.arg(lines)::bigint[]) and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint);
+
 -- name: BillReturnPayments :many
 select p.return_id, p.method, p.channel, p.amount from sale.sale_return r join sale.sale_return_payment p on p.shop_id = r.shop_id and p.return_id = r.id
 where r.shop_id = sqlc.arg(shop)::bigint and r.sale_id = sqlc.arg(sale) order by p.id;

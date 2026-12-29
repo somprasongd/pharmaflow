@@ -69,6 +69,16 @@ func (h handlers) CorrectLot(ctx context.Context, r stockapi.CorrectLotRequestOb
 	return stockapi.CorrectLot200JSONResponse(out), err
 }
 
+func (h handlers) ListHeldLots(ctx context.Context, r stockapi.ListHeldLotsRequestObject) (stockapi.ListHeldLotsResponseObject, error) {
+	out, err := h.s.held(ctx, org.CallerOf(ctx).Actor, r.Params.Page)
+	return stockapi.ListHeldLots200JSONResponse(out), err
+}
+
+func (h handlers) ListLotMoves(ctx context.Context, r stockapi.ListLotMovesRequestObject) (stockapi.ListLotMovesResponseObject, error) {
+	out, err := h.s.moves(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.Before)
+	return stockapi.ListLotMoves200JSONResponse(out), err
+}
+
 func (h handlers) MoveLot(ctx context.Context, r stockapi.MoveLotRequestObject) (stockapi.MoveLotResponseObject, error) {
 	out, err := h.s.moveLot(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.IdempotencyKey, *r.Body)
 	if short, is := errors.AsType[*ShortError](err); is {

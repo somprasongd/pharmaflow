@@ -142,6 +142,41 @@ type FieldProblem struct {
 	Message string `json:"message"`
 }
 
+// HeldLot Quantities are in the base unit. Null: not known
+type HeldLot struct {
+	BaseUnit string `json:"baseUnit"`
+
+	// ExpiresOn Such as 2026-12-31: the last day on which it may be used
+	ExpiresOn *string `json:"expiresOn"`
+
+	// HasMoreMoves listLotMoves has the others
+	HasMoreMoves bool  `json:"hasMoreMoves"`
+	Id           int64 `json:"id"`
+
+	// IsExpired As in ProductLot
+	IsExpired bool    `json:"isExpired"`
+	LotNo     *string `json:"lotNo"`
+
+	// Moves Up to 5, the newest first. Nobody knows which of them what is left came with
+	Moves       []LotMove `json:"moves"`
+	ProductId   int64     `json:"productId"`
+	Quarantined int32     `json:"quarantined"`
+
+	// StoragePlace As in ExpiringLot
+	StoragePlace *string `json:"storagePlace"`
+	StrengthText *string `json:"strengthText"`
+	ToDestroy    int32   `json:"toDestroy"`
+	TradeName    string  `json:"tradeName"`
+}
+
+// HeldLotPage defines model for HeldLotPage.
+type HeldLotPage struct {
+	Lots []HeldLot `json:"lots"`
+
+	// Next The page after this one. Not there: this was the last. It means nothing by itself
+	Next *string `json:"next,omitempty"`
+}
+
 // Lot Null: not known
 type Lot struct {
 	// ExpiresOn Such as 2026-12-31: the last day on which it may be used
@@ -241,6 +276,29 @@ type LotCost struct {
 // LotField defines model for LotField.
 type LotField string
 
+// LotMove customerReturn is there for a document sale.sale_return_line, and only for who may open its bill
+type LotMove struct {
+	At time.Time `json:"at"`
+
+	// ByName Null: not known, or the program did it
+	ByName         *string        `json:"byName"`
+	CustomerReturn *LotMoveReturn `json:"customerReturn,omitempty"`
+
+	// Document The line of the document that moved it, such as sale.sale_return_line:17, or stock.lot_move:3 for moveLot
+	Document string `json:"document"`
+
+	// From A LotPart. Null: it was not in the shop, such as when a customer brought it back
+	From *string `json:"from"`
+	Id   int64   `json:"id"`
+	Qty  int32   `json:"qty"`
+
+	// Reason What somebody typed in moveLot, or what the program says about another document. Not what was typed in a return: that may say something about health, and is with the bill
+	Reason string `json:"reason"`
+
+	// To A LotPart. Null: it left the shop, such as when its receipt was voided
+	To *string `json:"to"`
+}
+
 // LotMoveConflict defines model for LotMoveConflict.
 type LotMoveConflict struct {
 	// Available Of not_enough: what from has now
@@ -251,6 +309,14 @@ type LotMoveConflict struct {
 
 	// Message Thai text for the user
 	Message string `json:"message"`
+}
+
+// LotMovePage defines model for LotMovePage.
+type LotMovePage struct {
+	Moves []LotMove `json:"moves"`
+
+	// Next before of the page after this one. Not there: this was the last
+	Next *int64 `json:"next,omitempty"`
 }
 
 // LotMoveRequest defines model for LotMoveRequest.
@@ -264,8 +330,28 @@ type LotMoveRequest struct {
 	// Reason Why, up to 200 characters
 	Reason string `json:"reason"`
 
+	// StaffId Who asked for it, as in BillReturnRequest: the history never names who only sent it again
+	StaffId int64 `json:"staffId"`
+
 	// To quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold
 	To LotPart `json:"to"`
+}
+
+// LotMoveReturn defines model for LotMoveReturn.
+type LotMoveReturn struct {
+	BillId int64 `json:"billId"`
+
+	// BillNo Null: not known
+	BillNo *string `json:"billNo"`
+
+	// Condition A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold
+	Condition string `json:"condition"`
+
+	// No That of BillReturn
+	No string `json:"no"`
+
+	// Reason As in BillReturn: not there without the right refund
+	Reason *string `json:"reason,omitempty"`
 }
 
 // LotMoved defines model for LotMoved.
@@ -364,6 +450,12 @@ type ListExpiringLotsParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// ListHeldLotsParams defines parameters for ListHeldLots.
+type ListHeldLotsParams struct {
+	// Page next of the answer before
+	Page *string `form:"page,omitempty" json:"page,omitempty"`
+}
+
 // GetLotParams defines parameters for GetLot.
 type GetLotParams struct {
 	// Before next of the answer before
@@ -374,6 +466,12 @@ type GetLotParams struct {
 type MoveLotParams struct {
 	// IdempotencyKey A new one for each move
 	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
+}
+
+// ListLotMovesParams defines parameters for ListLotMoves.
+type ListLotMovesParams struct {
+	// Before next of the answer before, or the id of the last of moves in listHeldLots
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
 }
 
 // CorrectLotJSONRequestBody defines body for CorrectLot for application/json ContentType.
@@ -387,6 +485,9 @@ type ServerInterface interface {
 	// ListExpiringLots The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
 	// (GET /api/expiring-lots)
 	ListExpiringLots(c fiber.Ctx, params ListExpiringLotsParams) error
+	// ListHeldLots The lots of this shop with something in the quarantine or waiting to be destroyed. No cost, for nobody
+	// (GET /api/held-lots)
+	ListHeldLots(c fiber.Ctx, params ListHeldLotsParams) error
 	// GetLot A lot of this shop as it is now, and what was corrected since it came in. No cost
 	// (GET /api/lots/{id})
 	GetLot(c fiber.Ctx, id Id, params GetLotParams) error
@@ -396,6 +497,9 @@ type ServerInterface interface {
 	// MoveLot Move some of a lot between what can be sold, the quarantine and what waits to be destroyed
 	// (POST /api/lots/{id}/move)
 	MoveLot(c fiber.Ctx, id Id, params MoveLotParams) error
+	// ListLotMoves What of a lot went into the quarantine or what waits to be destroyed, or out of them, also when nothing is left there
+	// (GET /api/lots/{id}/moves)
+	ListLotMoves(c fiber.Ctx, id Id, params ListLotMovesParams) error
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
 	// (GET /api/products/{id}/lots)
 	ListLots(c fiber.Ctx, id Id) error
@@ -441,6 +545,43 @@ func (siw *ServerInterfaceWrapper) ListExpiringLots(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListExpiringLots(c, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ListHeldLots operation middleware
+func (siw *ServerInterfaceWrapper) ListHeldLots(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListHeldLotsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", query, &params.Page, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter page: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListHeldLots(c, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -581,6 +722,51 @@ func (siw *ServerInterfaceWrapper) MoveLot(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListLotMoves operation middleware
+func (siw *ServerInterfaceWrapper) ListLotMoves(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListLotMovesParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", query, &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter before: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListLotMoves(c, id, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ListLots operation middleware
 func (siw *ServerInterfaceWrapper) ListLots(c fiber.Ctx) error {
 
@@ -643,6 +829,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/lots/:id/move", wrapper.MoveLot)
 
+	router.Get(options.BaseURL+"/api/lots/:id/moves", wrapper.ListLotMoves)
+
+	router.Get(options.BaseURL+"/api/held-lots", wrapper.ListHeldLots)
+
 }
 
 type ProblemJSONResponse Problem
@@ -670,6 +860,35 @@ type ListExpiringLotsdefaultJSONResponse struct {
 }
 
 func (response ListExpiringLotsdefaultJSONResponse) VisitListExpiringLotsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ListHeldLotsRequestObject struct {
+	Params ListHeldLotsParams
+}
+
+type ListHeldLotsResponseObject interface {
+	VisitListHeldLotsResponse(ctx fiber.Ctx) error
+}
+
+type ListHeldLots200JSONResponse HeldLotPage
+
+func (response ListHeldLots200JSONResponse) VisitListHeldLotsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListHeldLotsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListHeldLotsdefaultJSONResponse) VisitListHeldLotsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -785,6 +1004,36 @@ func (response MoveLotdefaultJSONResponse) VisitMoveLotResponse(ctx fiber.Ctx) e
 	return ctx.JSON(&response.Body)
 }
 
+type ListLotMovesRequestObject struct {
+	Id     Id `json:"id"`
+	Params ListLotMovesParams
+}
+
+type ListLotMovesResponseObject interface {
+	VisitListLotMovesResponse(ctx fiber.Ctx) error
+}
+
+type ListLotMoves200JSONResponse LotMovePage
+
+func (response ListLotMoves200JSONResponse) VisitListLotMovesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListLotMovesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListLotMovesdefaultJSONResponse) VisitListLotMovesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type ListLotsRequestObject struct {
 	Id Id `json:"id"`
 }
@@ -819,6 +1068,9 @@ type StrictServerInterface interface {
 	// ListExpiringLots The lots of this shop that have something left, by how soon they expire, the first to expire first. For who receives goods or adjusts the stock
 	// (GET /api/expiring-lots)
 	ListExpiringLots(ctx context.Context, request ListExpiringLotsRequestObject) (ListExpiringLotsResponseObject, error)
+	// ListHeldLots The lots of this shop with something in the quarantine or waiting to be destroyed. No cost, for nobody
+	// (GET /api/held-lots)
+	ListHeldLots(ctx context.Context, request ListHeldLotsRequestObject) (ListHeldLotsResponseObject, error)
 	// GetLot A lot of this shop as it is now, and what was corrected since it came in. No cost
 	// (GET /api/lots/{id})
 	GetLot(ctx context.Context, request GetLotRequestObject) (GetLotResponseObject, error)
@@ -828,6 +1080,9 @@ type StrictServerInterface interface {
 	// MoveLot Move some of a lot between what can be sold, the quarantine and what waits to be destroyed
 	// (POST /api/lots/{id}/move)
 	MoveLot(ctx context.Context, request MoveLotRequestObject) (MoveLotResponseObject, error)
+	// ListLotMoves What of a lot went into the quarantine or what waits to be destroyed, or out of them, also when nothing is left there
+	// (GET /api/lots/{id}/moves)
+	ListLotMoves(ctx context.Context, request ListLotMovesRequestObject) (ListLotMovesResponseObject, error)
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
 	// (GET /api/products/{id}/lots)
 	ListLots(ctx context.Context, request ListLotsRequestObject) (ListLotsResponseObject, error)
@@ -873,6 +1128,33 @@ func (sh *strictHandler) ListExpiringLots(ctx fiber.Ctx, params ListExpiringLots
 		return err
 	} else if validResponse, ok := response.(ListExpiringLotsResponseObject); ok {
 		if err := validResponse.VisitListExpiringLotsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListHeldLots operation middleware
+func (sh *strictHandler) ListHeldLots(ctx fiber.Ctx, params ListHeldLotsParams) error {
+	var request ListHeldLotsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListHeldLots(ctx.Context(), request.(ListHeldLotsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListHeldLots")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListHeldLotsResponseObject); ok {
+		if err := validResponse.VisitListHeldLotsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
@@ -984,6 +1266,34 @@ func (sh *strictHandler) MoveLot(ctx fiber.Ctx, id Id, params MoveLotParams) err
 		return err
 	} else if validResponse, ok := response.(MoveLotResponseObject); ok {
 		if err := validResponse.VisitMoveLotResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListLotMoves operation middleware
+func (sh *strictHandler) ListLotMoves(ctx fiber.Ctx, id Id, params ListLotMovesParams) error {
+	var request ListLotMovesRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListLotMoves(ctx.Context(), request.(ListLotMovesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListLotMoves")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListLotMovesResponseObject); ok {
+		if err := validResponse.VisitListLotMovesResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

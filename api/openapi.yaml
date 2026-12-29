@@ -1508,10 +1508,43 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/LotMoved" }
         "409":
-          description: "Nothing was moved. not_enough: from has less than qty, see available. lot_expired: the day of the lot is over, so nobody can make it sellable. lot_voided: the receipt that brought it in is voided. request_reused: the key is of another request"
+          description: "Nothing was moved. not_enough: from has less than qty, see available. lot_expired: the day of the lot is over, so nobody can make it sellable. lot_voided: the receipt that brought it in is voided. request_reused: the key is of another request. asked_before: staffId is not who works here now, and nothing was recorded with this key"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LotMoveConflict" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/lots/{id}/moves:
+    get:
+      tags: [stock]
+      operationId: listLotMoves
+      x-permission: adjust-stock
+      summary: What of a lot went into the quarantine or what waits to be destroyed, or out of them, also when nothing is left there
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: before, in: query, schema: { type: integer, format: int64 }, description: "next of the answer before, or the id of the last of moves in listHeldLots" }
+      responses:
+        "200":
+          description: One page, the newest first. 404 lot_not_found also for a lot of another shop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LotMovePage" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/held-lots:
+    get:
+      tags: [stock]
+      operationId: listHeldLots
+      x-permission: adjust-stock
+      summary: The lots of this shop with something in the quarantine or waiting to be destroyed. No cost, for nobody
+      parameters:
+        - { name: page, in: query, schema: { type: string, maxLength: 20 }, description: next of the answer before }
+      responses:
+        "200":
+          description: One page, the lot that came in first is first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HeldLotPage" }
         default:
           $ref: "#/components/responses/Problem"
   /api/suppliers:
@@ -4380,8 +4413,9 @@ components:
       description: "quarantined: kept apart, such as returned, damaged or recalled. to_destroy: waits to be destroyed. Only sellable can be sold"
     LotMoveRequest:
       type: object
-      required: [from, to, qty, reason]
+      required: [staffId, from, to, qty, reason]
       properties:
+        staffId: { type: integer, format: int64, description: "Who asked for it, as in BillReturnRequest: the history never names who only sent it again" }
         from: { $ref: "#/components/schemas/LotPart" }
         to: { $ref: "#/components/schemas/LotPart" }
         qty: { type: integer, format: int32, description: In the base unit }
@@ -4399,6 +4433,59 @@ components:
         code: { type: string, description: As in Problem }
         message: { type: string, description: Thai text for the user }
         available: { type: integer, format: int32, description: "Of not_enough: what from has now" }
+    LotMove:
+      type: object
+      required: [id, at, byName, from, to, qty, reason, document]
+      description: "customerReturn is there for a document sale.sale_return_line, and only for who may open its bill"
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        byName: { type: [string, "null"], description: "Null: not known, or the program did it" }
+        from: { type: [string, "null"], description: "A LotPart. Null: it was not in the shop, such as when a customer brought it back" }
+        to: { type: [string, "null"], description: "A LotPart. Null: it left the shop, such as when its receipt was voided" }
+        qty: { type: integer, format: int32 }
+        reason: { type: string, description: "What somebody typed in moveLot, or what the program says about another document. Not what was typed in a return: that may say something about health, and is with the bill" }
+        document: { type: string, description: "The line of the document that moved it, such as sale.sale_return_line:17, or stock.lot_move:3 for moveLot" }
+        customerReturn: { $ref: "#/components/schemas/LotMoveReturn" }
+    LotMoveReturn:
+      type: object
+      required: [billId, billNo, no, condition]
+      properties:
+        billId: { type: integer, format: int64 }
+        billNo: { type: [string, "null"], description: "Null: not known" }
+        no: { type: string, description: That of BillReturn }
+        condition: { type: string, description: "A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold" }
+        reason: { type: string, description: "As in BillReturn: not there without the right refund" }
+    LotMovePage:
+      type: object
+      required: [moves]
+      properties:
+        moves: { type: array, items: { $ref: "#/components/schemas/LotMove" } }
+        next: { type: integer, format: int64, description: "before of the page after this one. Not there: this was the last" }
+    HeldLotPage:
+      type: object
+      required: [lots]
+      properties:
+        lots: { type: array, items: { $ref: "#/components/schemas/HeldLot" } }
+        next: { type: string, description: "The page after this one. Not there: this was the last. It means nothing by itself" }
+    HeldLot:
+      type: object
+      description: "Quantities are in the base unit. Null: not known"
+      required: [id, productId, tradeName, strengthText, baseUnit, storagePlace, lotNo, expiresOn, isExpired, quarantined, toDestroy, moves, hasMoreMoves]
+      properties:
+        id: { type: integer, format: int64 }
+        productId: { type: integer, format: int64 }
+        tradeName: { type: string }
+        strengthText: { type: [string, "null"] }
+        baseUnit: { type: string }
+        storagePlace: { type: [string, "null"], description: As in ExpiringLot }
+        lotNo: { type: [string, "null"] }
+        expiresOn: { type: [string, "null"], description: "Such as 2026-12-31: the last day on which it may be used" }
+        isExpired: { type: boolean, description: "As in ProductLot" }
+        quarantined: { type: integer, format: int32 }
+        toDestroy: { type: integer, format: int32 }
+        moves: { type: array, items: { $ref: "#/components/schemas/LotMove" }, description: "Up to 5, the newest first. Nobody knows which of them what is left came with" }
+        hasMoreMoves: { type: boolean, description: "listLotMoves has the others" }
     ExpiryGroup:
       type: string
       enum: [expired, within30, within60, within90, unknown]
