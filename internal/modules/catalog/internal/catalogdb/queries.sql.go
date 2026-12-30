@@ -113,10 +113,10 @@ func (q *Queries) AddPrice(ctx context.Context, arg AddPriceParams) error {
 const addProduct = `-- name: AddProduct :one
 insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, class_by_registration, class_by_label, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, bottle_ml, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
-values ($1, $2, $3, $4::text, case when $4::text is not null then nullif($5::bigint, 0) end, case when $4::text is not null then now() end,
-  $6, $7, $8, $9, $10, case when $11::boolean then $5::bigint end, case when $11::boolean then now() end,
-  $12, $13, $14, $15, $16, $17, $18, $19,
-  $20, $21, $22, $23, nullif($5::bigint, 0), nullif($5::bigint, 0))
+values ($1, $2, $3, $4::text, case when $4::text is not null then coalesce(nullif($5::bigint, 0), $6) end, case when $4::text is not null then now() end,
+  $7, $8, $9, $10, $11, case when $12::boolean then coalesce(nullif($5::bigint, 0), $6) end, case when $12::boolean then coalesce($13::timestamptz, now()) end,
+  $14, $15, $16, $17, $18, $19, $20, $21,
+  $22, $23, $24, $25, nullif($5::bigint, 0), nullif($5::bigint, 0))
 on conflict (organization_id, item_id) do nothing returning id
 `
 
@@ -126,12 +126,14 @@ type AddProductParams struct {
 	SeenRelease         *int64
 	Kind                *string
 	By                  int64
+	SaidBy              any
 	NamedLikeDrug       bool
 	NeedsPharmacist     bool
 	LegalClass          *string
 	ClassByRegistration *string
 	ClassByLabel        *string
 	Checked             bool
+	SaidAt              pgtype.Timestamptz
 	TradeName           string
 	NameTh              *string
 	GenericName         *string
@@ -147,6 +149,7 @@ type AddProductParams struct {
 }
 
 // No row: the group has a product of this item of the central data already. by: 0 when a till sent it, here and in the four after it, as nobody was there.
+// said_by, said_at: then who confirmed its kind and class at the till, and when.
 func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, error) {
 	row := q.db.QueryRow(ctx, addProduct,
 		arg.Item,
@@ -154,12 +157,14 @@ func (q *Queries) AddProduct(ctx context.Context, arg AddProductParams) (int64, 
 		arg.SeenRelease,
 		arg.Kind,
 		arg.By,
+		arg.SaidBy,
 		arg.NamedLikeDrug,
 		arg.NeedsPharmacist,
 		arg.LegalClass,
 		arg.ClassByRegistration,
 		arg.ClassByLabel,
 		arg.Checked,
+		arg.SaidAt,
 		arg.TradeName,
 		arg.NameTh,
 		arg.GenericName,
@@ -203,8 +208,8 @@ func (q *Queries) AddSentPicture(ctx context.Context, arg AddSentPictureParams) 
 }
 
 const addTillProduct = `-- name: AddTillProduct :exec
-insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
+insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type AddTillProductParams struct {
@@ -216,6 +221,9 @@ type AddTillProductParams struct {
 	BarcodeID   *int64
 	SaidBy      *int64
 	SaidAt      pgtype.Timestamptz
+	ClassSaid   *string
+	ClassBy     *int64
+	ClassAt     pgtype.Timestamptz
 }
 
 func (q *Queries) AddTillProduct(ctx context.Context, arg AddTillProductParams) error {
@@ -228,6 +236,9 @@ func (q *Queries) AddTillProduct(ctx context.Context, arg AddTillProductParams) 
 		arg.BarcodeID,
 		arg.SaidBy,
 		arg.SaidAt,
+		arg.ClassSaid,
+		arg.ClassBy,
+		arg.ClassAt,
 	)
 	return err
 }
@@ -588,7 +599,7 @@ func (q *Queries) FindSentPicture(ctx context.Context, arg FindSentPictureParams
 }
 
 const findTillProduct = `-- name: FindTillProduct :one
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, p.named_like_drug,
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
 where t.from_shop = $1::bigint and t.from_device = $2::bigint and t.till_id = $3
 `
@@ -605,7 +616,11 @@ type FindTillProductRow struct {
 	Name          string
 	UnitName      string
 	PriceSatang   int64
+	ClassSaid     *string
 	NamedLikeDrug bool
+	Kind          *string
+	LegalClass    *string
+	IsChecked     bool
 	Since         pgtype.Timestamptz
 }
 
@@ -619,7 +634,11 @@ func (q *Queries) FindTillProduct(ctx context.Context, arg FindTillProductParams
 		&i.Name,
 		&i.UnitName,
 		&i.PriceSatang,
+		&i.ClassSaid,
 		&i.NamedLikeDrug,
+		&i.Kind,
+		&i.LegalClass,
+		&i.IsChecked,
 		&i.Since,
 	)
 	return i, err
@@ -1071,13 +1090,15 @@ func (q *Queries) ListLabelKeys(ctx context.Context, shop int64) ([]ListLabelKey
 }
 
 const listNamesByBarcode = `-- name: ListNamesByBarcode :many
-select c.position::bigint as position, p.trade_name from unnest($1::text[]) with ordinality c(code, position)
+select c.position::bigint as position, p.trade_name, p.kind, p.legal_class from unnest($1::text[]) with ordinality c(code, position)
   join catalog.product_barcode b on b.gtin = catalog.gtin(c.code) and b.removed_at is null join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
 `
 
 type ListNamesByBarcodeRow struct {
-	Position  int64
-	TradeName string
+	Position   int64
+	TradeName  string
+	Kind       *string
+	LegalClass *string
 }
 
 // As FindProductByBarcode, for many. position: of the code, from 1.
@@ -1090,7 +1111,12 @@ func (q *Queries) ListNamesByBarcode(ctx context.Context, codes []string) ([]Lis
 	var items []ListNamesByBarcodeRow
 	for rows.Next() {
 		var i ListNamesByBarcodeRow
-		if err := rows.Scan(&i.Position, &i.TradeName); err != nil {
+		if err := rows.Scan(
+			&i.Position,
+			&i.TradeName,
+			&i.Kind,
+			&i.LegalClass,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1102,7 +1128,7 @@ func (q *Queries) ListNamesByBarcode(ctx context.Context, codes []string) ([]Lis
 }
 
 const listNamesOf = `-- name: ListNamesOf :many
-select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id from catalog.product p where p.id = any ($1::bigint[]) order by p.id
+select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id, p.kind, p.legal_class from catalog.product p where p.id = any ($1::bigint[]) order by p.id
 `
 
 type ListNamesOfRow struct {
@@ -1111,6 +1137,8 @@ type ListNamesOfRow struct {
 	TradeName     string
 	StrengthText  *string
 	PictureFileID *int64
+	Kind          *string
+	LegalClass    *string
 }
 
 func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListNamesOfRow, error) {
@@ -1128,6 +1156,8 @@ func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListName
 			&i.TradeName,
 			&i.StrengthText,
 			&i.PictureFileID,
+			&i.Kind,
+			&i.LegalClass,
 		); err != nil {
 			return nil, err
 		}
@@ -1521,7 +1551,7 @@ func (q *Queries) ListSentPictures(ctx context.Context, arg ListSentPicturesPara
 }
 
 const listTillAdds = `-- name: ListTillAdds :many
-select t.product_id, t.from_device, t.said_at, t.said_by, t.name, t.unit_name, t.price_satang, b.barcode
+select t.product_id, t.from_device, t.said_at, t.said_by, t.name, t.unit_name, t.price_satang, b.barcode, t.class_said, t.class_by, t.class_at
 from catalog.till_product its join catalog.till_product t on t.product_id = its.product_id or lower(t.name) = lower(its.name) left join catalog.product_barcode b on b.id = t.barcode_id
 where its.product_id = $1 and t.from_shop = $2::bigint order by t.product_id <> its.product_id, t.id limit 21
 `
@@ -1540,6 +1570,9 @@ type ListTillAddsRow struct {
 	UnitName    string
 	PriceSatang int64
 	Barcode     *string
+	ClassSaid   *string
+	ClassBy     *int64
+	ClassAt     pgtype.Timestamptz
 }
 
 // What the tills of this shop sent with this product, and after it with others that they called the same. One more than a page shows.
@@ -1561,6 +1594,9 @@ func (q *Queries) ListTillAdds(ctx context.Context, arg ListTillAddsParams) ([]L
 			&i.UnitName,
 			&i.PriceSatang,
 			&i.Barcode,
+			&i.ClassSaid,
+			&i.ClassBy,
+			&i.ClassAt,
 		); err != nil {
 			return nil, err
 		}
@@ -2137,7 +2173,8 @@ select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, coalesce(s.is_quick, false)::boolean as is_quick, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
-  (t.id is not null)::boolean as from_till, (t.id is not null and h.id is null)::boolean as till_elsewhere, h.said_at, h.said_by, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
+  (t.id is not null)::boolean as from_till, (t.id is not null and h.id is null)::boolean as till_elsewhere, h.said_at, h.said_by, h.class_said, h.class_by, h.class_at,
+  coalesce(h.id is null and p.checked_at = t.class_at and p.checked_by = t.class_by, false)::boolean as checked_elsewhere, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.till_product t on t.product_id = p.id left join catalog.till_product h on h.id = t.id and h.from_shop = $1::bigint -- another shop does not hear who added it
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where p.id = $2
@@ -2186,10 +2223,14 @@ type ReadProductRow struct {
 	TillElsewhere       bool
 	SaidAt              pgtype.Timestamptz
 	SaidBy              *int64
+	ClassSaid           *string
+	ClassBy             *int64
+	ClassAt             pgtype.Timestamptz
+	CheckedElsewhere    bool
 	WaitsFromTill       bool
 }
 
-// With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it.
+// With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it. checked_elsewhere: at the till of another shop.
 func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadProductRow, error) {
 	row := q.db.QueryRow(ctx, readProduct, arg.Shop, arg.ID)
 	var i ReadProductRow
@@ -2231,6 +2272,10 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 		&i.TillElsewhere,
 		&i.SaidAt,
 		&i.SaidBy,
+		&i.ClassSaid,
+		&i.ClassBy,
+		&i.ClassAt,
+		&i.CheckedElsewhere,
 		&i.WaitsFromTill,
 	)
 	return i, err

@@ -121,6 +121,9 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, new
 	for i, unit := range of {
 		if u, isThere := prices[unit]; isThere && !u.IsChanged { // ProductChanged
 			products[i] = &u
+			if slices.Contains(news.other, i) { // so nobody can tell which class is right
+				u.Kind, u.NeedsPharmacist = new("drug"), true
+			}
 		}
 	}
 	approvals, isApproved, err := ofApprovals(ctx, r, event, at, news.sent, products, others)

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
@@ -19,7 +20,8 @@ const productsAdded = "product.added_with_bill"
 
 // newWhys are the reasons of a line for what catalog says of its product. Without a barcode the product is there all the same, and waits for people who fill
 // it in. That it is named like a drug is in catalog.ToPrice.CannotSell.
-var newWhys = map[catalog.TillWhy]string{catalog.TillNameWrong: NewNameWrong, catalog.TillUnitWrong: NewUnitWrong, catalog.TillPriceWrong: NewPriceWrong, catalog.TillDiffers: NewProductDiffers, catalog.TillBarcodeTaken: NewBarcodeTaken}
+var newWhys = map[catalog.TillWhy]string{catalog.TillNameWrong: NewNameWrong, catalog.TillUnitWrong: NewUnitWrong, catalog.TillPriceWrong: NewPriceWrong, catalog.TillDiffers: NewProductDiffers, catalog.TillBarcodeTaken: NewBarcodeTaken,
+	catalog.TillClassWrong: NewClassWrong, catalog.TillClassDiffers: NewClassDiffers, catalog.TillBarcodeOfDrug: NewBarcodeOfDrug}
 
 var errTaken = errors.New("another product has the barcode")
 
@@ -31,11 +33,12 @@ type added struct {
 	since map[int64]time.Time // for each unit of a new product from when on the server knows it
 	asks  []ask
 	list  []given // those that this bill made, for the owner
+	other []int   // the lines, from 0, of a product that is not the drug that the bill says it is
 }
 
 // addProducts makes the products of b, or finds those that came with another bill of the device. units: of the products that the server had. What cannot be
 // made is in asks, and is no error. Locks: the products in the order of their barcodes, so that two devices never wait for each other.
-func (s *Service) addProducts(ctx context.Context, tx *db.Tx, b Bill, units []catalog.Unit, now time.Time, others []int64) (added, error) {
+func (s *Service) addProducts(ctx context.Context, tx *db.Tx, b Bill, units []catalog.Unit, now time.Time, others []int64, by proof) (added, error) {
 	out := added{Bill: b, sent: b, units: units, since: map[int64]time.Time{}}
 	ids, isNamed := make([]pgtype.UUID, len(b.Lines)), make([]bool, len(b.Lines))
 	hasNew := len(b.NewProducts) > 0
@@ -61,13 +64,14 @@ func (s *Service) addProducts(ctx context.Context, tx *db.Tx, b Bill, units []ca
 	for _, p := range all {
 		id, isFirst := idOf(p.ID), true
 		var made catalog.AddedFromTill
+		var doubt string
 		for i := range ids {
 			if !id.Valid || ids[i] != id || isNamed[i] {
 				continue
 			}
 			if isFirst {
 				var err error
-				if made, err = s.addProduct(ctx, tx, id, p, now, others); err != nil {
+				if made, doubt, err = s.addProduct(ctx, tx, id, b, p, now, others, by); err != nil {
 					return out, err
 				}
 			}
@@ -78,6 +82,10 @@ func (s *Service) addProducts(ctx context.Context, tx *db.Tx, b Bill, units []ca
 			out.Lines[i].Product, out.Lines[i].Unit = made.Product, made.Unit
 			for _, why := range made.Whys {
 				out.asks = addTo(out.asks, newWhys[why] != "", i+1, newWhys[why])
+			}
+			out.asks = addTo(out.asks, doubt != "", i+1, doubt)
+			if p.Drug != nil && slices.Contains(made.Whys, catalog.TillClassDiffers) {
+				out.other = append(out.other, i)
 			}
 		}
 		if out.asks = addTo(out.asks, isFirst, 0, NewProductWrong); made.Product != 0 {
@@ -92,33 +100,75 @@ func (s *Service) addProducts(ctx context.Context, tx *db.Tx, b Bill, units []ca
 	return out, err
 }
 
-// addProduct makes one, or nothing when another product has its barcode: nobody but people can say that it is the same.
-func (s *Service) addProduct(ctx context.Context, tx *db.Tx, id pgtype.UUID, p NewProduct, now time.Time, others []int64) (made catalog.AddedFromTill, err error) {
+// addProduct makes one, or nothing when another product has its barcode: nobody but people can say that it is the same. why: what is wrong with who said
+// its class. That is told until a pharmacist has confirmed the product.
+func (s *Service) addProduct(ctx context.Context, tx *db.Tx, id pgtype.UUID, b Bill, p NewProduct, now time.Time, others []int64, by proof) (made catalog.AddedFromTill, why string, err error) {
 	in := catalog.FromTill{ID: id.Bytes, Name: *text(&p.Name), Unit: *text(&p.Unit), Satang: amount(p.Satang), Barcode: text(p.Barcode), By: p.By}
 	if slices.Contains(others, amount(p.By)) {
 		in.By = nil
 	}
-	if at, isMoment := moment(time.RFC3339, *cmp.Or(p.At, new(""))); isMoment && !at.After(now.Add(fastClock)) {
-		in.At = &at
-	}
+	in.At = pastOf(p.At, now)
 	failed, err := tx.Try(ctx, func() (err error) {
+		if p.Drug != nil {
+			in.Drug = &catalog.TillDrug{Class: *text(&p.Drug.Class), By: p.Drug.By, At: pastOf(p.Drug.At, now)}
+			if slices.Contains(others, amount(p.Drug.By)) {
+				in.Drug.By = nil
+			}
+			if why, err = whoClassed(ctx, tx, b, in, by); err != nil {
+				return err
+			}
+			in.Drug.IsRight = why == ""
+		}
 		if made, err = s.products.AddFromTill(ctx, tx, in); err == nil && slices.Contains(made.Whys, catalog.TillBarcodeTaken) {
-			made, err = catalog.AddedFromTill{Whys: []catalog.TillWhy{catalog.TillBarcodeTaken}}, errTaken
+			made, err = catalog.AddedFromTill{Whys: made.Whys}, errTaken
 		}
 		return err
 	})
 	if err == nil && !errors.Is(failed, errTaken) {
 		err = failed
 	}
-	return made, err
+	if made.IsChecked {
+		why = ""
+	}
+	return made, why, err
 }
 
-// barcodeOf is the barcode that came with the product of a line, when that is a new one.
-func (b Bill) barcodeOf(line int) *string {
+// pastOf reads a time of a device. Nil: it cannot be read, or is still to come.
+func pastOf(said *string, now time.Time) *time.Time {
+	at, isMoment := moment(time.RFC3339, *cmp.Or(said, new("")))
+	if !isMoment || at.After(now.Add(fastClock)) {
+		return nil
+	}
+	return &at
+}
+
+// whoClassed says why the class of a new product does not count as confirmed by who said it. Empty: that person might say so then, as ofApprovals looks at who
+// approved. A time after the sale, or from before somebody added the product, cannot be right.
+func whoClassed(ctx context.Context, r db.Reader, b Bill, p catalog.FromTill, by proof) (string, error) {
+	at := p.Drug.At
+	sold, isSold := moment(time.RFC3339, b.SoldAt)
+	if p.Drug.By == nil || at == nil || by.isClockOther || !isSold || at.After(sold.Add(fastClock)) || p.At != nil && at.Before(p.At.Add(-fastClock)) {
+		return NewClassUnproven, nil
+	}
+	people, err := org.PeopleAt(ctx, r, *at, []int64{*p.Drug.By})
+	if err != nil {
+		return "", err
+	}
+	switch who := people[*p.Drug.By]; {
+	case who.Standing == org.NobodyKnows:
+		return NewClassUnproven, nil
+	case !who.May(org.Classify):
+		return NewClassNoRight, nil
+	}
+	return "", nil
+}
+
+// newOf is what the bill says of the product of a line, when that is a new one.
+func (b Bill) newOf(line int) *NewProduct {
 	if id := idOf(b.Lines[line].NewProduct); id.Valid {
-		for _, p := range b.NewProducts {
+		for i, p := range b.NewProducts {
 			if idOf(p.ID) == id {
-				return p.Barcode
+				return &b.NewProducts[i]
 			}
 		}
 	}

@@ -345,7 +345,7 @@ func TestTheExampleOfANewProduct(t *testing.T) {
 	file.Bill["rulesVersion"] = json.RawMessage(fmt.Sprint(rulesVersion))
 	file.Bill["newProducts"], file.Bill["lines"] = file.NewProducts, json.RawMessage("["+string(file.NewProductLine)+"]")
 	b, why := understand([]byte(body(file.Bill)))
-	if why != "" || len(b.NewProducts) != 1 || b.barcodeOf(0) == nil || *b.barcodeOf(0) != "2000000000022" {
+	if why != "" || len(b.NewProducts) != 1 || b.newOf(0) == nil || *b.newOf(0).Barcode != "2000000000022" {
 		t.Errorf("POS-03/S15 the example: %s %+v", why, b)
 	}
 	s := setup(t)

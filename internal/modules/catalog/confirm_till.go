@@ -51,6 +51,9 @@ func (s *Service) tillProduct(ctx context.Context, who db.Actor, id int64) (out 
 			if a.SaidBy != nil {
 				staff = append(staff, *a.SaidBy)
 			}
+			if a.ClassBy != nil {
+				staff = append(staff, *a.ClassBy)
+			}
 		}
 		people, err := org.NamesHere(ctx, r, staff)
 		if err != nil {
@@ -72,7 +75,10 @@ func (s *Service) tillProduct(ctx context.Context, who db.Actor, id int64) (out 
 		}
 		out = catalogapi.TillProduct{Adds: []catalogapi.TillAdd{}, LookedAt: timeOf(row.LookedAt), LookedBy: nameOf(row.LookedBy), HasMore: hasMore, MustScan: row.Waits && !row.MayConfirm}
 		for _, a := range adds {
-			out.Adds = append(out.Adds, catalogapi.TillAdd{ProductId: a.ProductID, Shop: shop.Name, Device: devices[a.FromDevice], SaidAt: timeOf(a.SaidAt), SaidBy: nameOf(a.SaidBy), Name: a.Name, Unit: a.UnitName, Satang: a.PriceSatang, Barcode: a.Barcode})
+			out.Adds = append(out.Adds, catalogapi.TillAdd{ProductId: a.ProductID, Shop: shop.Name, Device: devices[a.FromDevice], SaidAt: timeOf(a.SaidAt), SaidBy: nameOf(a.SaidBy), Name: a.Name, Unit: a.UnitName, Satang: a.PriceSatang, Barcode: a.Barcode, ClassSaid: classSaid(a.ClassSaid, a.ClassAt)})
+			if a.ClassSaid != nil {
+				out.Adds[len(out.Adds)-1].ClassSaid.SaidBy = nameOf(a.ClassBy)
+			}
 		}
 		if row.MayConfirm {
 			out.ToConfirm = row.Barcode
@@ -148,6 +154,14 @@ func tillPriceIs(ctx context.Context, q *catalogdb.Queries, shop int64, all unit
 	return slices.ContainsFunc(prices(rows).at(at.Time), func(p catalogdb.PricesFromRow) bool {
 		return p.PriceType == string(catalogapi.PriceRetail) && p.MinQty == 1 && *p.PriceSatang == *satang
 	}), err
+}
+
+// classSaid is the legal class that somebody said at a till, without who. Nil: nobody did.
+func classSaid(class *string, at pgtype.Timestamptz) *catalogapi.ClassSaid {
+	if class == nil {
+		return nil
+	}
+	return &catalogapi.ClassSaid{LegalClass: *class, SaidAt: timeOf(at)}
 }
 
 func timeOf(at pgtype.Timestamptz) *time.Time {

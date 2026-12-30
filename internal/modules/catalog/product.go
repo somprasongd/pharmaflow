@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
@@ -120,9 +122,16 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 				return p, err
 			}
 		}
+		if p.fromTill.ClassSaid = classSaid(row.ClassSaid, row.ClassAt); row.ClassBy != nil {
+			if p.fromTill.ClassSaid.SaidBy, err = org.NameOf(ctx, r, *row.ClassBy); err != nil {
+				return p, err
+			}
+		}
 	}
 	if row.CheckedAt.Valid {
 		p.checkedAt = &row.CheckedAt.Time
+	}
+	if row.CheckedAt.Valid && !row.CheckedElsewhere {
 		if p.checkedBy, err = org.NameOf(ctx, r, *row.CheckedBy); err != nil {
 			return p, err
 		}
@@ -179,13 +188,18 @@ func (s *Service) addProduct(ctx context.Context, who db.Actor, confirm bool, ty
 }
 
 // standing is what is known about a new product apart from the form. waits: a pharmacist has to confirm it before it is sold.
-type standing struct{ checked, likeDrug, waits bool }
+// by and at: who confirmed it at a till, and when.
+type standing struct {
+	checked, likeDrug, waits bool
+	by                       *int64
+	at                       pgtype.Timestamptz
+}
 
 // insertProduct adds a product with its base unit. from is what it is a copy of, or empty. When the group has a copy of that
 // already, nothing is added and db.NoRow knows the error.
 func insertProduct(ctx context.Context, q *catalogdb.Queries, who db.Actor, from drugref.Item, d catalogapi.ProductDetails, ids []*int64, is standing) (int64, error) {
 	has, complete := hasIngredient(d)
-	add := catalogdb.AddProductParams{Kind: d.Kind, By: who.Staff, NamedLikeDrug: is.likeDrug, NeedsPharmacist: is.waits, LegalClass: d.LegalClass, Checked: is.checked, TradeName: d.TradeName,
+	add := catalogdb.AddProductParams{Kind: d.Kind, By: who.Staff, NamedLikeDrug: is.likeDrug, NeedsPharmacist: is.waits, LegalClass: d.LegalClass, Checked: is.checked, SaidBy: is.by, SaidAt: is.at, TradeName: d.TradeName,
 		NameTh: d.NameTh, GenericName: d.GenericName, StrengthText: d.StrengthText, DosageForm: d.DosageForm, BottleMl: d.BottleMl, Route: d.Route, IsKit: d.IsKit,
 		HasIngredient: has, IngredientsComplete: complete, Manufacturer: d.Manufacturer, RegistrationNo: d.RegistrationNo}
 	if from.ID != 0 {

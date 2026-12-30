@@ -627,7 +627,7 @@ func (q *Queries) AddShiftEvent(ctx context.Context, arg AddShiftEventParams) er
 }
 
 const billLines = `-- name: BillLines :many
-select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(case when l.position = 1 then s.content end, 'null')::json as content,
+select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, s.created_at, coalesce(case when l.position = 1 then s.content end, 'null')::json as content,
   exists (select from sale.sale_check c where c.shop_id = l.shop_id and c.sale_id = l.sale_id and c.why in ('gates_unreadable', 'rules_other')) as is_doubted
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where l.shop_id = $1::bigint and l.sale_id = $2 order by l.position
@@ -650,6 +650,7 @@ type BillLinesRow struct {
 	Discount       *int64
 	ServerTotal    *int64
 	ServerDiscount *int64
+	CreatedAt      pgtype.Timestamptz
 	Content        []byte
 	IsDoubted      bool
 }
@@ -676,6 +677,7 @@ func (q *Queries) BillLines(ctx context.Context, arg BillLinesParams) ([]BillLin
 			&i.Discount,
 			&i.ServerTotal,
 			&i.ServerDiscount,
+			&i.CreatedAt,
 			&i.Content,
 			&i.IsDoubted,
 		); err != nil {
