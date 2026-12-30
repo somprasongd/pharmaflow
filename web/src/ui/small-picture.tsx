@@ -137,7 +137,7 @@ function Loaded({ source: { queryKey: its, queryFn, kept }, open }: { source: So
   const [isShown, setShown] = useState(false)
   /** What this device has of it cannot be opened. */
   const isBad = useRef(false)
-  const { data, dataUpdatedAt, refetch } = useQuery({
+  const { data, refetch } = useQuery({
     // Not the key of the file itself: whoever opens it waits for one answer, and not for as long as it takes.
     queryKey: ['small', ...queryKey],
     queryFn: async ({ signal }) => {
@@ -160,7 +160,8 @@ function Loaded({ source: { queryKey: its, queryFn, kept }, open }: { source: So
   }, [client, data, queryKey, refetch])
   return data && (
     <>
-      <Picture key={dataUpdatedAt} blob={data} height={108} onShown={tell} className="size-full object-contain" />
+      {/* One that did not open stays so. Not by the time: the one of the server can come in the same millisecond. */}
+      <Picture key={fromDevice.has(data) ? 'device' : 'server'} blob={data} height={108} onShown={tell} className="size-full object-contain" />
       {/* Larger than the picture, for a finger, and never over what is under it. */}
       {isShown && open && <button type="button" aria-label={open.label} className="absolute -inset-1 rounded-sm" onClick={() => open.onOpen(data)} />}
     </>
