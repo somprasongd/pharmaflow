@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -278,7 +279,9 @@ func TestCorrectAtOnce(t *testing.T) {
 	}); err != nil {
 		t.Fatal("STK-11/S6 ", err)
 	}
-	equal(t, "STK-11/S6 at the same moment", soon.From(t, "one", answers)+" "+soon.From(t, "the other", answers), "1 changed")
+	both := []string{soon.From(t, "one", answers), soon.From(t, "the other", answers)}
+	slices.Sort(both) // the one that was first can say so last
+	equal(t, "STK-11/S6 at the same moment", strings.Join(both, " "), "1 changed")
 	equal(t, "STK-11/S6 once", changes(t, pool), "1")
 }
 
