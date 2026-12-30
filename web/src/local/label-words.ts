@@ -20,13 +20,17 @@ export const noLabelWords: Record<NoLabel, [title: string, text: string]> = {
 /** Whether the shop wrote it itself, and a pharmacist accepted it. The others are of the central data. */
 export const isOfShop = ({ code }: Pick<DrugLabel, 'code'>) => code.startsWith('OWN-')
 
+/** Whether it does not say for which children it is, so how much and how often may be that of an adult: the till leaves it to a person below 12 years. What the shop wrote does not say why, also when it is for children. */
+export const mayBeForAdults = (label: Pick<DrugLabel, 'code' | 'audience' | 'minAgeMonths' | 'maxAgeMonths' | 'lines'>) => label.minAgeMonths === null && label.maxAgeMonths === null
+  && (isOfShop(label) || (label.audience === 'any' && label.lines.some(({ field, text }) => (field === 'dose' || field === 'frequency') && text.trim() !== '')))
+
 const audiences = { any: 'ไม่ได้แยกผู้ใหญ่กับเด็ก', adult: 'สำหรับผู้ใหญ่', child: 'สำหรับเด็ก' }
 const age = (months: number) => [months >= 12 && `${Math.floor(months / 12)} ปี`, months % 12 && `${months % 12} เดือน`].filter(Boolean).join(' ')
 
 /** Whom the label is for. The source may name no age, and that is not the same as for every age. */
-export function whoFor({ audience, minAgeMonths: from, maxAgeMonths: below }: Pick<DrugLabel, 'audience' | 'minAgeMonths' | 'maxAgeMonths'>) {
+export function whoFor({ code, audience, minAgeMonths: from, maxAgeMonths: below }: Pick<DrugLabel, 'code' | 'audience' | 'minAgeMonths' | 'maxAgeMonths'>) {
   const ages = [from !== null && `ตั้งแต่ ${age(from)}`, below !== null && `ต่ำกว่า ${age(below)}`].filter(Boolean)
-  return `${audiences[audience]} · ${ages.length ? `อายุ${ages.join(' และ')}` : 'ต้นฉบับไม่บอกอายุ'}`
+  return `${audiences[audience]} · ${ages.length ? `อายุ${ages.join(' และ')}` : isOfShop({ code }) ? 'ร้านไม่ได้ระบุอายุ' : 'ต้นฉบับไม่บอกอายุ'}`
 }
 
 /** Where the dose comes from, for who has to fill it in. The whole text of any of them may say one, so nothing here says that there is none. */

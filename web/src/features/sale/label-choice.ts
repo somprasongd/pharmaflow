@@ -1,7 +1,7 @@
 import type { ProductToSell } from '@pharmaflow/rules'
 import type { KeptBill } from '@/local/bill'
 import type { LabelsHere } from '@/local/label-store'
-import { isOfShop, type DrugLabel, type LabelLineField } from '@/local/label-words'
+import { mayBeForAdults, type DrugLabel, type LabelLineField } from '@/local/label-words'
 import { numbersIn } from '@/local/new-product'
 import type { ProductInShop, SaleSet } from '@/local/sale-data'
 import { isNoDrug } from './sale-words'
@@ -39,10 +39,7 @@ function fitOf(label: DrugLabel, { years, months }: Age): 'yes' | 'maybe' | 'no'
   if (most < (from ?? 0) || least >= (below ?? Infinity)) return 'no'
   if (isChild ? audience === 'adult' : audience === 'child' && below === null) return 'no'
   if (least < (from ?? 0) || most >= (below ?? Infinity)) return 'maybe'
-  if (!isChild || from !== null || below !== null) return 'yes'
-  // It does not say for whom it is, so how much and how often may be that of an adult. What the shop wrote does not say why, also when it is for children.
-  const { dose, frequency } = textsOf(label)
-  return isOfShop(label) || (audience === 'any' && (dose || frequency)) ? 'maybe' : 'yes'
+  return isChild && mayBeForAdults(label) ? 'maybe' : 'yes'
 }
 
 /** What may be chosen for somebody of this age. null: nobody knows it. undefined: what is typed is no age, so it may be that of a child: nothing is chosen for them, and what is only for some is not offered. auto: the usual one that a pharmacist chose for them, or else the only one that is for the product and for them. None while this device does not know what they chose: what is here may be for others. isLeftOut: there are others, for another age. */

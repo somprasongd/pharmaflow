@@ -4691,6 +4691,40 @@ export interface ChosenLabel {
   version: number;
 }
 
+/**
+ * Why it is in toChooseAgain. label_changed: it is for other people or another drug now. label_gone: it is not in use, or not for this product
+ */
+export type ChoiceStopped = typeof ChoiceStopped[keyof typeof ChoiceStopped];
+
+
+export const ChoiceStopped = {
+  drug_changed: 'drug_changed',
+  label_changed: 'label_changed',
+  phrase_withdrawn: 'phrase_withdrawn',
+  label_gone: 'label_gone',
+} as const;
+
+export interface MadeChoice {
+  code: string;
+  audience: LabelAudience;
+  /** @nullable */
+  symptom: string | null;
+  version: number;
+  /**
+     * Of the label now. Null: it is not in use
+     * @nullable
+     */
+  name: string | null;
+  chosenAt: string;
+  /**
+     * Null: they never worked in this shop
+     * @nullable
+     */
+  chosenBy: string | null;
+  /** Null: it may be used */
+  stopped: ChoiceStopped | null;
+}
+
 export interface OwnNumber {
   /** Such as n, where the phrase has {n} */
   mark: string;
@@ -4762,6 +4796,8 @@ export interface OwnLabel {
 }
 
 export interface ProductLabels {
+  /** Of the product that all of it is for. Whoever shows another version of the product shows these labels for something else */
+  forVersion: number;
   /** For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted */
   labels: DrugLabel[];
   /** For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these */
@@ -4774,6 +4810,8 @@ export interface ProductLabels {
   chosen: ChosenLabel[];
   /** What was chosen and is not used, because the product or the label is another one now */
   toChooseAgain: ChosenLabel[];
+  /** The same as chosen and then toChooseAgain, with what a person sees of each. A device never gets it */
+  choices: MadeChoice[];
   /** Everything that the shop wrote and nobody ended, with the drafts. Of each only the last accepted revision is used, and it is in labels too as long as it is for the product as it is now */
   own: OwnLabel[];
 }
@@ -4815,6 +4853,11 @@ export interface OwnLabelDecision {
 export interface LabelChoice {
   /** As it was in ProductLabels when the person looked */
   drugKey: string;
+  /**
+     * Of the product that the person saw. When it is another one now nothing is chosen. To stop it does not matter
+     * @nullable
+     */
+  forVersion?: number | null;
   /**
      * Null: stop using what was chosen for this audience and symptom
      * @nullable

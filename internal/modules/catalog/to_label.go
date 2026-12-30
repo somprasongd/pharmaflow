@@ -23,6 +23,7 @@ func LabelKeys(ctx context.Context, r db.Reader) (map[int64]string, error) {
 // ToLabel is what decides which label is for a product.
 type ToLabel struct {
 	ID          int64
+	Version     int32
 	Kind        *string // nil: nobody said it
 	IsKit       bool
 	Form, Route *string
@@ -53,7 +54,7 @@ func (s *Service) ListToLabel(ctx context.Context, r db.Reader, onlySold bool, i
 	}
 	all, at, whole := make([]ToLabel, 0, len(rows)), map[int64]int{}, []int64{}
 	for n, p := range rows {
-		all = append(all, ToLabel{ID: p.ID, Kind: p.Kind, IsKit: p.IsKit, Form: p.DosageForm, Route: p.Route, HasNone: p.HasIngredient != nil && !*p.HasIngredient,
+		all = append(all, ToLabel{ID: p.ID, Version: p.Version, Kind: p.Kind, IsKit: p.IsKit, Form: p.DosageForm, Route: p.Route, HasNone: p.HasIngredient != nil && !*p.HasIngredient,
 			Said: []*string{&p.TradeName, p.NameTh, p.GenericName, p.RegistrationNo, p.StrengthText}})
 		if at[p.ID] = n; p.HasIngredient != nil && *p.HasIngredient && p.IngredientsComplete {
 			whole = append(whole, p.ID)

@@ -1,6 +1,6 @@
 -- name: ListChoices :many
 -- Of the legal entity of the transaction. No product: of all of them.
-select l.product_id, l.audience, l.symptom, coalesce(l.code, 'OWN-' || l.own_label_id)::text as code, l.drug_key, l.label_key, l.version from label.product_label l
+select l.product_id, l.audience, l.symptom, coalesce(l.code, 'OWN-' || l.own_label_id)::text as code, l.drug_key, l.label_key, l.version, l.chosen_at, l.chosen_by from label.product_label l
 where num_nonnulls(l.code, l.own_label_id) = 1 and (cardinality(sqlc.arg(products)::bigint[]) = 0 or l.product_id = any (sqlc.arg(products)::bigint[])) order by l.product_id, l.symptom nulls first, l.audience, l.id;
 
 -- name: ListDrugChanges :many
