@@ -1139,6 +1139,45 @@ func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListName
 	return items, nil
 }
 
+const listNamesOfDrugs = `-- name: ListNamesOfDrugs :many
+select p.id, p.trade_name, p.generic_name, p.strength_text, array[coalesce(p.generic_name, ''), p.trade_name, coalesce(p.name_th, '')]::text[] as names from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where p.kind = 'drug' order by p.id
+`
+
+type ListNamesOfDrugsRow struct {
+	ID           int64
+	TradeName    string
+	GenericName  *string
+	StrengthText *string
+	Names        []string
+}
+
+// The names of the drugs that this shop has. The first of names is generic_name.
+func (q *Queries) ListNamesOfDrugs(ctx context.Context, shop int64) ([]ListNamesOfDrugsRow, error) {
+	rows, err := q.db.Query(ctx, listNamesOfDrugs, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNamesOfDrugsRow
+	for rows.Next() {
+		var i ListNamesOfDrugsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TradeName,
+			&i.GenericName,
+			&i.StrengthText,
+			&i.Names,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOnShelf = `-- name: ListOnShelf :many
 select p.id, p.trade_name, p.strength_text, u.name as base_unit, s.storage_place
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
