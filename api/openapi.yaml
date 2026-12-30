@@ -2536,7 +2536,7 @@ paths:
       operationId: decideOwnLabel
       x-permission: classify-drugs
       summary: Accept or refuse the last draft of a label of the shop, or end the label for good
-      description: "It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits"
+      description: "It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits. The same decision of the same person once more is no error"
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -2589,7 +2589,7 @@ components:
     SettingsInSet:
       type: object
       description: "The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet"
-      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, showPictures, payChannels]
+      required: [drugBulkPrice, drugItemDiscount, drugBillDiscount, needsShift, cashRounding, showPictures, blocksOverCeiling, asksPinAgain, payChannels]
       properties:
         drugBulkPrice: { type: boolean }
         drugItemDiscount: { type: boolean }
@@ -2597,6 +2597,8 @@ components:
         needsShift: { type: [boolean, "null"] }
         cashRounding: { type: integer, format: int64, description: "To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out" }
         showPictures: { type: boolean, description: "False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId" }
+        blocksOverCeiling: { type: boolean, description: "True: a discount over the ceiling of whoever sells stops the sale until an owner or a pharmacist gives a PIN. Whoever does not know this, or cannot read it, sells as with false. The server takes the bill either way" }
+        asksPinAgain: { type: boolean, description: "True: a pharmacist who sells dangerous or specially controlled drugs gives the PIN again after half an hour. Not known: as blocksOverCeiling" }
         payChannels: { type: array, items: { $ref: "#/components/schemas/PayChannelInSet" }, description: "Those in use. Cash is always there and is not one of them" }
     PayChannelInSet:
       type: object
@@ -3898,7 +3900,7 @@ components:
       type: object
       required: [key, value, isSet, version]
       properties:
-        key: { type: string, description: "theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures is on or off. A newer server may have more" }
+        key: { type: string, description: "theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures, block_over_ceiling and ask_pin_again are on or off. A newer server may have more" }
         value: { type: string }
         isSet: { type: boolean, description: "False: nobody chose, and this is the default" }
         version: { type: integer, format: int32 }
@@ -5681,7 +5683,7 @@ components:
         licenseStatus: { $ref: "#/components/schemas/LicenseStatus" }
     ProductLabels:
       type: object
-      required: [forVersion, labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain, choices, own]
+      required: [forVersion, labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain, choices, own, ended]
       properties:
         forVersion: { type: integer, format: int32, description: "Of the product that all of it is for. Whoever shows another version of the product shows these labels for something else" }
         labels: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted" }
@@ -5694,17 +5696,22 @@ components:
         toChooseAgain: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What was chosen and is not used, because the product or the label is another one now" }
         choices: { type: array, items: { $ref: "#/components/schemas/MadeChoice" }, description: "The same as chosen and then toChooseAgain, with what a person sees of each. A device never gets it" }
         own: { type: array, items: { $ref: "#/components/schemas/OwnLabel" }, description: "Everything that the shop wrote and nobody ended, with the drafts. Of each only the last accepted revision is used, and it is in labels too as long as it is for the product as it is now" }
+        ended: { type: array, items: { $ref: "#/components/schemas/OwnLabel" }, description: "What the shop wrote and somebody ended for good. Only to look at" }
     OwnLabel:
       type: object
-      required: [id, version, revisions]
+      required: [id, version, revisions, endedAt, endedBy]
       properties:
+        endedAt: { type: [string, "null"], format: date-time, description: "Null: nobody ended it" }
+        endedBy: { type: [string, "null"], description: "Null: nobody ended it, or nobody knows here who did" }
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
         revisions: { type: array, items: { $ref: "#/components/schemas/OwnRevision" }, description: "The last one first. One with another drugKey than ProductLabels has was written for the product as it was before" }
     OwnRevision:
       type: object
-      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, decidedAt]
+      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, writtenBy, decidedAt, decidedBy]
       properties:
+        writtenBy: { type: [string, "null"], description: "Null: nobody knows here, such as for somebody of another shop" }
+        decidedBy: { type: [string, "null"], description: "Null: no pharmacist decided, or nobody knows here who did" }
         number: { type: integer, format: int32 }
         drugKey: { type: string }
         text: { $ref: "#/components/schemas/OwnText" }
@@ -5750,6 +5757,7 @@ components:
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
+        forVersion: { type: [integer, "null"], format: int32, description: "Of the product that the person saw. When it is another one now nothing is accepted. To refuse or to end it does not matter" }
         decision: { type: string, enum: [accept, refuse, end] }
         reason: { type: [string, "null"], maxLength: 200, description: "Only to refuse, and then it has to be there" }
     ChosenLabel:

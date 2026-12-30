@@ -82,7 +82,7 @@ export interface SaleFacts extends DutyFacts, Pick<BillToTake, 'lots'>, Pick<Bil
   needsShift: boolean | undefined
   isShiftOpen: boolean | null
   /** A pharmacist who sells such drugs is asked for a PIN again after half an hour. Only true does: otherwise the screen that locks itself is
-   *  enough (docs/adr/0040-block-warn-or-review-later.md row 10). The set to sell with does not say it yet (issue 392). */
+   *  enough (docs/adr/0040-block-warn-or-review-later.md row 10). */
   asksPinAgain?: boolean | undefined
   /** When the seller last gave a PIN on this device, in milliseconds since 1970. */
   sellerPinAt: number | null
@@ -91,7 +91,7 @@ export interface SaleFacts extends DutyFacts, Pick<BillToTake, 'lots'>, Pick<Bil
   isOnCredit: boolean | undefined
   /** The shop sells tramadol. Only true does, and false says that somebody chose not to. The set to sell with does not say it yet (issue 59). */
   sellsTramadol?: boolean | undefined
-  /** The shop wants somebody to approve a discount over the ceiling before payment. Only true does. The set to sell with does not say it yet (issue 392). */
+  /** The shop wants somebody to approve a discount over the ceiling before payment. Only true does. */
   blocksOverCeiling?: boolean | undefined
   /** Missing: this device has no data of drugs, so no code in an answer can be checked. */
   codes?: KnownCodes | null | undefined

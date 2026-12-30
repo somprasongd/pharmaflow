@@ -79,3 +79,18 @@ test('OFF-01/S403 pictures, quick buttons and whether the shop shows pictures ar
   for (const wrong of [{ pictureId: 0 }, { pictureId: '7' }, { pictureId: null }, { isQuick: 1 }]) expect(read(wrong).data, JSON.stringify(wrong)).toBeNull()
   expect(read({}, {}, { showPictures: 'on' }).data).toBeNull()
 })
+
+const strict = (more: object) => {
+  const { wrong, data } = readSent({ ...file.set, settings: { ...file.set.settings, ...more } })
+  const day = onDay(data!, '2026-06-15')
+  return [wrong, data!.products.length, day.cashRounding, day.blocksOverCeiling === true, day.asksPinAgain === true]
+}
+const isStrict = (...on: boolean[]) => [null, productCount, 50, ...on]
+test('OFF-01/S421 what the shop wants stricter is what the server says, and what is missing or cannot be read is off without losing anything else', () => {
+  for (const blocksOverCeiling of [true, false]) for (const asksPinAgain of [true, false]) expect(strict({ blocksOverCeiling, asksPinAgain })).toEqual(isStrict(blocksOverCeiling, asksPinAgain))
+  for (const odd of [undefined, null, 'on', 'true', 1, 0, {}, [true]]) {
+    expect(strict({ blocksOverCeiling: odd, asksPinAgain: odd }), JSON.stringify(odd)).toEqual(isStrict(false, false))
+    expect(strict({ blocksOverCeiling: odd, asksPinAgain: true }), JSON.stringify(odd)).toEqual(isStrict(false, true))
+    expect(strict({ blocksOverCeiling: true, asksPinAgain: odd }), JSON.stringify(odd)).toEqual(isStrict(true, false))
+  }
+})

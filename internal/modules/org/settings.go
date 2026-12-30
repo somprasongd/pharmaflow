@@ -33,6 +33,8 @@ var shopSettings = []knownSetting{
 	{quantityTimes, quantityTimesChanged, wrongTimes, false},
 	{cashRounding, cashRoundingChanged, "เลือกไม่ปัด หรือปัดลงทีละ 0.25 0.50 หรือ 1 บาท", false},
 	{showPictures, showPicturesChanged, "เลือกแสดงหรือไม่แสดง", false},
+	{blockOverCeiling, overCeilingChanged, "เลือกเปิดหรือปิด", false},
+	{askPinAgain, pinAgainChanged, "เลือกเปิดหรือปิด", false},
 }
 
 const (
@@ -40,6 +42,9 @@ const (
 
 	cashRounding = "cash_rounding"
 	showPictures = "show_pictures"
+
+	blockOverCeiling = "block_over_ceiling"
+	askPinAgain      = "ask_pin_again"
 
 	wrongTimes = "ใส่จำนวนเต็ม 2 ถึง 20 เท่า ปิดการตรวจไม่ได้"
 )
@@ -67,18 +72,26 @@ func UnusualTimesOf(ctx context.Context, r db.Reader) (t UnusualTimes, err error
 
 // CashRoundingOf is to what this shop rounds cash down, in satang. 0: not at all.
 func CashRoundingOf(ctx context.Context, r db.Reader) (int64, error) {
-	step, _, err := SaleSettingsOf(ctx, r)
-	return step, err
+	its, err := SaleSettingsOf(ctx, r)
+	return its.CashRounding, err
 }
 
-// SaleSettingsOf is CashRoundingOf, and whether this shop wants pictures of products on the page to sell on.
-func SaleSettingsOf(ctx context.Context, r db.Reader) (step int64, showsPictures bool, err error) {
-	rows, err := orgdb.New(r).ReadSettings(ctx, []string{cashRounding, showPictures})
+// SaleSettings are those that a device has to know to sell in this shop.
+type SaleSettings struct {
+	CashRounding      int64 // as CashRoundingOf
+	ShowsPictures     bool  // of products, on the page to sell on
+	BlocksOverCeiling bool  // a discount over the ceiling waits for whoever may approve it
+	AsksPinAgain      bool  // of a pharmacist who sells, after half an hour
+}
+
+func SaleSettingsOf(ctx context.Context, r db.Reader) (its SaleSettings, err error) {
+	rows, err := orgdb.New(r).ReadSettings(ctx, []string{cashRounding, showPictures, blockOverCeiling, askPinAgain})
 	if err != nil {
-		return 0, false, err
+		return its, err
 	}
-	step, err = strconv.ParseInt(rows[0].Value, 10, 64)
-	return step, rows[1].Value == "on", err
+	its.ShowsPictures, its.BlocksOverCeiling, its.AsksPinAgain = rows[1].Value == "on", rows[2].Value == "on", rows[3].Value == "on"
+	its.CashRounding, err = strconv.ParseInt(rows[0].Value, 10, 64)
+	return its, err
 }
 
 type (

@@ -30,7 +30,7 @@ func New(d *db.DB, goods *catalog.Service, drugs *drugref.Service) *Service {
 
 func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all labelapi.ProductLabels, err error) {
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		all = labelapi.ProductLabels{Labels: []labelapi.DrugLabel{}, ToChoose: []labelapi.DrugLabel{}, Chosen: []labelapi.ChosenLabel{}, ToChooseAgain: []labelapi.ChosenLabel{}, Own: []labelapi.OwnLabel{}} // it may run again
+		all = labelapi.ProductLabels{Labels: []labelapi.DrugLabel{}, ToChoose: []labelapi.DrugLabel{}, Chosen: []labelapi.ChosenLabel{}, ToChooseAgain: []labelapi.ChosenLabel{}, Own: []labelapi.OwnLabel{}, Ended: []labelapi.OwnLabel{}} // it may run again
 		its, err := s.goods.WhatToLabel(ctx, r, id)
 		if err != nil {
 			return err
@@ -61,8 +61,15 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 		if err != nil {
 			return err
 		}
-		all.Choices, err = made.toShow(ctx, r, id, all.ToChooseAgain)
-		return err
+		if all.Choices, err = made.toShow(ctx, r, id, all.ToChooseAgain); err != nil {
+			return err
+		}
+		ended, err := ownFor(ctx, r, true, id)
+		if err != nil {
+			return err
+		}
+		all.Ended = append(all.Ended, ended[id]...)
+		return namePeople(ctx, r, id, all.Own, all.Ended)
 	})
 	return all, err
 }
