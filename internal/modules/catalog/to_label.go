@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"slices"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
@@ -28,6 +29,8 @@ type ToLabel struct {
 	HasNone     bool // the shop said that there is no ingredient in it
 	// Ingredients are all that are in it, in the register or not: without a Code. Nil: they are not all known.
 	Ingredients []drugref.ItemIngredient
+	// Said is all else that may say what is in it and how strong it is: the names, the registration number and the strength in words. Nil: Ingredients say it all.
+	Said []*string
 }
 
 // WhatToLabel reads a product of the group. One that is not there is refused as in its details.
@@ -50,7 +53,8 @@ func (s *Service) ListToLabel(ctx context.Context, r db.Reader, onlySold bool, i
 	}
 	all, at, whole := make([]ToLabel, 0, len(rows)), map[int64]int{}, []int64{}
 	for n, p := range rows {
-		all = append(all, ToLabel{ID: p.ID, Kind: p.Kind, IsKit: p.IsKit, Form: p.DosageForm, Route: p.Route, HasNone: p.HasIngredient != nil && !*p.HasIngredient})
+		all = append(all, ToLabel{ID: p.ID, Kind: p.Kind, IsKit: p.IsKit, Form: p.DosageForm, Route: p.Route, HasNone: p.HasIngredient != nil && !*p.HasIngredient,
+			Said: []*string{&p.TradeName, p.NameTh, p.GenericName, p.RegistrationNo, p.StrengthText}})
 		if at[p.ID] = n; p.HasIngredient != nil && *p.HasIngredient && p.IngredientsComplete {
 			whole = append(whole, p.ID)
 		}
@@ -76,6 +80,11 @@ func (s *Service) ListToLabel(ctx context.Context, r db.Reader, onlySold bool, i
 			one.Code = codes[*i.IngredientID]
 		}
 		its.Ingredients = append(its.Ingredients, one)
+	}
+	for n, its := range all {
+		if len(its.Ingredients) > 0 && !slices.ContainsFunc(its.Ingredients, func(i drugref.ItemIngredient) bool { return i.Strength == "" }) {
+			all[n].Said = nil
+		}
 	}
 	return all, err
 }

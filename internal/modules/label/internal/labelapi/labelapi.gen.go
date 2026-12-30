@@ -158,7 +158,7 @@ type DrugLabel struct {
 	// Audience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
 	Audience LabelAudience `json:"audience"`
 
-	// Code The number of the content, such as LBL-00000
+	// Code The number of the content, such as LBL-00000, or of a label that the shop wrote: OWN- and its id in own
 	Code string `json:"code"`
 
 	// DoseSource Where the dose comes from. It does not tell whether a line has it. hasDose does
@@ -190,7 +190,7 @@ type DrugLabel struct {
 	// Notice The announcement that asks for a warning on the label
 	Notice *string `json:"notice"`
 
-	// Release The release of the central data that this text came with
+	// Release The release of the central data that this text came with, or the number of the revision that the shop wrote
 	Release int32         `json:"release"`
 	Sources []LabelSource `json:"sources"`
 
@@ -257,7 +257,7 @@ type LabelSet struct {
 	ProductsVersion string `json:"productsVersion"`
 	ShopId          int64  `json:"shopId"`
 
-	// Texts Every label of the central data that is in use, the same in every shop. Null: the device has this version
+	// Texts Every label of the central data that is in use, the same in every shop, and those that the shop wrote and that may be used. Null: the device has this version
 	Texts *[]DrugLabel `json:"texts"`
 
 	// TextsVersion Another one whenever anything in texts is another, and never otherwise
@@ -280,7 +280,10 @@ type LabelsOfProduct struct {
 	Chosen []ChosenLabel `json:"chosen"`
 	Id     int64         `json:"id"`
 
-	// LabelKey Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and, after a dot, when somebody chooses a label for the product or stops using it. With another one in the set to sell with, ask for the labels again. When it is another one before the dot, the two are of different versions of the product, and the label may be for another strength: do not use it. When only what is after the dot is another one, the labels are still for the product, but which one is chosen is not known until they come
+	// IsToChooseAgain Something was chosen or written and is not used any more. Until somebody chooses again no label may come up by itself, also not one in chosen
+	IsToChooseAgain bool `json:"isToChooseAgain"`
+
+	// LabelKey Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and, after a dot, when somebody chooses a label for the product or stops using it, or a pharmacist accepts or ends one that the shop wrote. With another one in the set to sell with, ask for the labels again. When it is another one before the dot, the two are of different versions of the product, and the label may be for another strength: do not use it. When only what is after the dot is another one, the labels are still for the product, but which one is chosen is not known until they come
 	LabelKey    string   `json:"labelKey"`
 	Labels      []string `json:"labels"`
 	NoneBecause *NoLabel `json:"noneBecause"`
@@ -355,7 +358,10 @@ type OwnRevision struct {
 
 	// IsAccepted Null: no pharmacist decided. Only the last revision still waits for one
 	IsAccepted *bool `json:"isAccepted"`
-	Number     int32 `json:"number"`
+
+	// IsWithdrawn The central data withdrew a phrase in it, so it is not used, also when it was accepted
+	IsWithdrawn bool  `json:"isWithdrawn"`
+	Number      int32 `json:"number"`
 
 	// Reason Why it was refused
 	Reason    *string   `json:"reason"`
@@ -400,16 +406,16 @@ type ProductLabels struct {
 	// Chosen What a pharmacist chose for the legal entity and may be used.
 	Chosen []ChosenLabel `json:"chosen"`
 
-	// DrugKey Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again
+	// DrugKey Another one whenever the ingredients, the form, the route or a strength became another, or a name or the registration number when not every ingredient and strength is known, and never an old one again
 	DrugKey string `json:"drugKey"`
 
-	// Labels For exactly this form, route, all the ingredients and their strengths
+	// Labels For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted
 	Labels []DrugLabel `json:"labels"`
 
 	// NoneBecause Why labels is empty. Null: it is not
 	NoneBecause *NoLabel `json:"noneBecause"`
 
-	// Own Everything that the shop wrote and nobody ended, with the drafts. None of it is used yet: it is not in labels, cannot be chosen and no device gets it
+	// Own Everything that the shop wrote and nobody ended, with the drafts. Of each only the last accepted revision is used, and it is in labels too as long as it is for the product as it is now
 	Own []OwnLabel `json:"own"`
 
 	// ToChoose For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these

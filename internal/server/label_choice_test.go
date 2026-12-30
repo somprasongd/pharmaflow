@@ -169,4 +169,102 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 			t.Errorf("LBL-03/S25 LBL-03/S26 LBL-03/S30 of device %d: %s %s", device, page, work)
 		}
 	}
+
+	// With what is in it known in part or not at all, only words say which drug it is. Of the product 2 the shop knows everything until its turn.
+	versions, legal := map[int]int{1: version, 2: 1}, map[int]int{}
+	saves := func(product int, name string, more ...string) {
+		t.Helper()
+		does(1, "POST", fmt.Sprintf("/api/products/%d/change", product), fmt.Sprintf(`{"version": %d, `, versions[product])+strings.NewReplacer(more...).Replace(details("5", name)), http.StatusNoContent)
+		versions[product]++
+	}
+	type told struct {
+		Products []struct {
+			ID              int
+			LabelKey        string
+			Labels          []string
+			Chosen          []struct{ Code string }
+			IsToChooseAgain bool
+		}
+	}
+	// writes saves the label of the shop again and chooses it, in both legal entities.
+	writes := func(product int) {
+		t.Helper()
+		for device := 1; device <= 2; device++ {
+			var page struct {
+				DrugKey string
+				Labels  []struct {
+					Code    string
+					Release int
+				}
+				Chosen, ToChooseAgain []struct{ Version int }
+				Own                   []struct{ ID, Version int }
+			}
+			path := fmt.Sprintf("/api/products/%d/", product)
+			reads := func() {
+				if err := json.Unmarshal([]byte(does(device, "GET", path+"labels", "", http.StatusOK)), &page); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reads()
+			id, at := "null", 0
+			if len(page.Own) > 0 {
+				id, at = fmt.Sprint(page.Own[0].ID), page.Own[0].Version
+			}
+			does(device, "PUT", path+"own-label", fmt.Sprintf(`{"id": %s, "version": %d, "drugKey": %q, "text": {"name": "ร้านสมมติ", "audience": "any", "minAgeMonths": null, "maxAgeMonths": null, "lines": [{"field": "dose", "text": "ข้อความสมมติ", "phrase": null, "numbers": []}]}}`, id, at, page.DrugKey), http.StatusNoContent)
+			reads()
+			seen := 0
+			for _, c := range append(page.Chosen, page.ToChooseAgain...) {
+				seen = c.Version
+			}
+			does(device, "PUT", path+"chosen-label", fmt.Sprintf(`{"drugKey": %q, "code": %q, "release": %d, "audience": "any", "symptom": null, "version": %d}`, page.DrugKey, page.Labels[0].Code, page.Labels[0].Release, seen), http.StatusNoContent)
+			legal[device] = page.Own[0].ID
+		}
+	}
+	// used is whether every device has the label of the shop as the one that was chosen. If not, nothing is chosen and the pending work has it.
+	used := func(what string, product int, want bool) (keys string) {
+		t.Helper()
+		for device := 1; device <= 2; device++ {
+			var labels, sale told
+			if json.Unmarshal([]byte(does(device, "GET", "/api/sale-set/labels", "", http.StatusOK)), &labels) != nil || json.Unmarshal([]byte(does(device, "GET", "/api/sale-set", "", http.StatusOK)), &sale) != nil {
+				t.Fatal("cannot be read")
+			}
+			its, code, work := labels.Products[product-1], fmt.Sprint("OWN-", legal[device]), does(device, "GET", "/api/pending", "", http.StatusOK)
+			isUsed, isWaiting := strings.Contains(fmt.Sprint(its.Labels), code) && strings.Contains(fmt.Sprint(its.Chosen), code), strings.Contains(work, "label.choose_again")
+			if isUsed != want || its.IsToChooseAgain == want || isWaiting == want || !want && strings.Contains(fmt.Sprint(its.Labels), code) || sale.Products[product-1].LabelKey != its.LabelKey {
+				t.Errorf("LBL-03/S47 product %d, %s, device %d: %+v, and it waits: %t", product, what, device, its, isWaiting)
+			}
+			keys += its.LabelKey + " "
+		}
+		return keys
+	}
+	in := `[{"code": "MADE-UP-1", "name": null, "strength": "5", "strengthUnit": "mg", "perAmount": null, "perUnit": null}]`
+	for product := 1; product <= 2; product++ {
+		saves(product, "Demo 5 mg")
+		writes(product)
+		used("all known", product, true)
+		saves(product, "Demo 10 mg", `"registrationNo": null`, `"registrationNo": "สมมติ 10"`, `"nameTh": null`, `"nameTh": "สมมติ 10"`)
+		used("all known, with other names", product, true)
+		for what, some := range map[string][]string{"nothing known": {`"ingredientsKnown": "complete", "ingredients": ` + in, `"ingredientsKnown": "unknown", "ingredients": []`}, "known in part": {`"ingredientsKnown": "complete"`, `"ingredientsKnown": "partial"`},
+			"no strength": unknown} {
+			saves(product, "Demo 5 mg", some...)
+			writes(product)
+			before := used(what, product, true)
+			saves(product, "Demo 5 mg", append([]string{`"manufacturer": null`, `"manufacturer": "สมมติ"`}, some...)...)
+			if used(what+", another manufacturer", product, true) != before {
+				t.Errorf("LBL-03/S47 %s: a manufacturer says nothing of the drug", what)
+			}
+			for _, field := range [][]string{{`"Demo 5 mg"`, `"Demo 10 mg"`}, {`"nameTh": null`, `"nameTh": "สมมติ 10"`}, {`"genericName": null`, `"genericName": "Made-up 10"`}, {`"registrationNo": null`, `"registrationNo": "สมมติ 10"`}, {`"strengthText": null`, `"strengthText": "10 mg"`}} {
+				saves(product, "Demo 5 mg", append(field, some...)...)
+				if used(what+", now "+field[1], product, false) == before {
+					t.Errorf("LBL-03/S47 %s, now %s: no device asks again", what, field[1])
+				}
+				saves(product, "Demo 5 mg", some...)
+				used(what+", no longer "+field[1], product, false)
+				writes(product)
+				before = used(what+", written again", product, true)
+			}
+		}
+		saves(product, "Demo 5 mg")
+		writes(product)
+	}
 }

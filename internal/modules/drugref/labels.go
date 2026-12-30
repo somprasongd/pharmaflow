@@ -45,16 +45,19 @@ type LabelLine struct{ Field, Text string }
 type Phrase struct {
 	Revision   int64
 	Code, Text string
+	IsInUse    bool // false: it was withdrawn. An older revision is still in use
 }
+
+var mark = regexp.MustCompile(`^[a-z_]+$`) // as drugref.marks
 
 var number = regexp.MustCompile(`^[0-9¼-¾⅐-⅞]+([./–-][0-9¼-¾⅐-⅞]+)*$`) // as drugref.values_ok
 
 // With is the phrase as it is printed. Not ok: a number is missing or one too many, or it is none.
 func (p Phrase) With(numbers map[string]string) (text string, ok bool) {
 	text, ok = p.Text, p.Text != ""
-	for mark, n := range numbers {
-		ok = ok && number.MatchString(n) && strings.Contains(p.Text, "{"+mark+"}")
-		text = strings.ReplaceAll(text, "{"+mark+"}", n)
+	for name, n := range numbers {
+		ok = ok && mark.MatchString(name) && number.MatchString(n) && strings.Contains(p.Text, "{"+name+"}")
+		text = strings.ReplaceAll(text, "{"+name+"}", n)
 	}
 	return text, ok && !strings.Contains(text, "{")
 }
@@ -64,7 +67,7 @@ func (*Service) Phrases(ctx context.Context, r db.Reader, codes []string, revisi
 	rows, err := drugrefdb.New(r).ListPhrases(ctx, drugrefdb.ListPhrasesParams{Codes: codes, Revisions: revisions})
 	byCode, byRevision := map[string]Phrase{}, map[int64]Phrase{}
 	for _, p := range rows {
-		one := Phrase{p.RevisionID, p.Code, p.TextTh}
+		one := Phrase{p.RevisionID, p.Code, p.TextTh, p.IsInUse}
 		byCode[p.Code], byRevision[p.RevisionID] = one, one
 	}
 	return byCode, byRevision, err

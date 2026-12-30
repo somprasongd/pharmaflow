@@ -7,7 +7,7 @@ import { Button } from '@/ui/button'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { Part } from '@/ui/part'
 import { useFocusKept } from '@/ui/use-focus-kept'
-import { doseFrom, fieldWords, noLabelWords, whoFor } from '@/local/label-words'
+import { doseFrom, fieldWords, isOfShop, noLabelWords, whoFor } from '@/local/label-words'
 
 /** version: of the product. What is in it may be another drug after a change, so the labels of before are not shown for it. Not there: nobody knows how it is now. */
 type ProductLabelsProps = { productId: number; version?: number }
@@ -35,10 +35,12 @@ function Labels({ productId, version }: Required<ProductLabelsProps>) {
     gcTime: 0, // opened again, it shows nothing of before
   })
   const { labels = [], toChoose = [], noneBecause } = data ?? {}
+  const central = labels.filter((each) => !isOfShop(each)).length
+  const counted = [labels.length > central && `ฉลากของร้าน ${labels.length - central} ฉบับ`, central && `ตรงตัวยา รูปแบบ ทางที่ใช้ และความแรง ${central} ฉบับ`].filter(Boolean).join(' · ')
   return (
     <>
       <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">
-        {!data ? !error && 'กำลังโหลดฉลาก…' : labels.length > 0 && `ตรงตัวยา รูปแบบ ทางที่ใช้ และความแรง ${labels.length} ฉบับ${labels.length > 1 ? ' โปรแกรมไม่เลือกให้ ดูว่าฉบับใดเหมาะ' : ''}`}
+        {!data ? !error && 'กำลังโหลดฉลาก…' : labels.length > 0 && `${counted}${labels.length > 1 ? ' โปรแกรมไม่เลือกให้ ดูว่าฉบับใดเหมาะ' : ''}`}
       </p>
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch() }}>ลองใหม่</Button>}>โหลดฉลากไม่ได้ จึงยังไม่รู้ว่ายานี้มีฉลากหรือไม่</Notice>}
       {noneBecause && <Notice kind="unknown" title={noLabelWords[noneBecause][0]}>{noLabelWords[noneBecause][1]}</Notice>}
@@ -62,14 +64,14 @@ function Card({ label, isUnsure }: { label: DrugLabel; isUnsure?: boolean }) {
     <li aria-labelledby={name} className="flex flex-col gap-3 rounded-lg border border-border p-4 wrap-anywhere">
       <div className="flex flex-col gap-1">
         <h4 id={name} className="font-semibold">{label.name}</h4>
-        <p className="flex flex-wrap items-center gap-2">{!label.isChecked && <StatusBadge kind="unknown">ยังไม่ตรวจ</StatusBadge>}{isUnsure && <StatusBadge kind="warn">ยังยืนยันความแรงไม่ได้</StatusBadge>}{whoFor(label)}</p>
+        <p className="flex flex-wrap items-center gap-2">{isOfShop(label) && <StatusBadge kind="done">ฉลากของร้าน</StatusBadge>}{!label.isChecked && <StatusBadge kind="unknown">ยังไม่ตรวจ</StatusBadge>}{isUnsure && <StatusBadge kind="warn">ยังยืนยันความแรงไม่ได้</StatusBadge>}{whoFor(label)}</p>
         {!label.isChecked && <p className="text-sm text-muted-foreground">ยังไม่มีเภสัชกรของร้านตรวจข้อความนี้ ให้ตรวจสอบก่อนใช้</p>}
       </div>
-      {!label.hasDose && <Notice kind="warn" quiet title="บรรทัดที่พิมพ์ไม่มีขนาดยา คนจ่ายต้องใส่เอง">อ่านข้อความเต็มและแหล่งอ้างอิงด้านล่างก่อนใส่ · {doseFrom[label.doseSource]}</Notice>}
+      {!label.hasDose && <Notice kind="warn" quiet title="บรรทัดที่พิมพ์ไม่มีขนาดยา คนจ่ายต้องใส่เอง">{isOfShop(label) ? 'ร้านเขียนฉลากนี้ไว้โดยไม่มีบรรทัดขนาด' : `อ่านข้อความเต็มและแหล่งอ้างอิงด้านล่างก่อนใส่ · ${doseFrom[label.doseSource]}`}</Notice>}
       {label.hasUnsourced && <Notice kind="warn" quiet title="มีข้อความที่ไม่มีเอกสารอ้างอิง">ดูหมายเหตุของผู้ร่างว่าเป็นส่วนใด</Notice>}
       <Texts title="บรรทัดที่พิมพ์" rows={lines.map(({ field, text }) => [fieldWords[field], text])} />
       {note && <Texts title="หมายเหตุของผู้ร่าง" rows={[['', note]]} />}
-      <details>
+      {!isOfShop(label) && <details>
         <summary className="min-h-control cursor-pointer content-center rounded-md border border-border px-3">ข้อความเต็มและแหล่งอ้างอิง</summary>
         <div className="flex flex-col gap-3 pt-3">
           <Texts title="ข้อความเต็ม" rows={whole} />
@@ -79,7 +81,7 @@ function Card({ label, isUnsure }: { label: DrugLabel; isUnsure?: boolean }) {
           </div>
           <p className="text-sm text-muted-foreground">เลขเนื้อหา {label.code} · ข้อมูลกลางรุ่น {label.release}</p>
         </div>
-      </details>
+      </details>}
     </li>
   )
 }

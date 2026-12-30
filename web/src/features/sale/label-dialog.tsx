@@ -4,7 +4,7 @@ import { createPortal, flushSync } from 'react-dom'
 import type { KeptBill } from '@/local/bill'
 import { shopOnLabel } from '@/local/label-shop'
 import { labelStore, type LabelsHere } from '@/local/label-store'
-import { doseFrom, fieldWords, noLabelWords, whoFor, type DrugLabel, type LabelLineField } from '@/local/label-words'
+import { doseFrom, fieldWords, isOfShop, noLabelWords, whoFor, type DrugLabel, type LabelLineField } from '@/local/label-words'
 import type { LabelDraft, Taker } from '@/local/open-bill'
 import { receiptStore } from '@/local/receipt'
 import type { SaleSet } from '@/local/sale-data'
@@ -54,6 +54,7 @@ async function signersOf(opened: Store, set: SaleSet, soldAt: number) {
 function whyNone(here: LabelsHere, { exact, unsure, isLeftOut }: ReturnType<typeof choicesOf>, isNoAge: boolean): [title: string, text: string] {
   if (here.is === 'unknown') return [unknownWords[here.because], own]
   if (isNoAge && (isLeftOut || exact.length || unsure.length)) return ['อ่านอายุไม่ได้ จึงยังไม่ใช้ฉบับใด', 'แก้หรือล้างช่องอายุก่อน']
+  if (here.isToChooseAgain) return ['ต้องเลือกฉลากของยานี้ใหม่', `ข้อมูลยาหรือฉลากที่ร้านใช้เปลี่ยนไป ระหว่างนี้${exact.length || unsure.length ? 'เลือกฉบับที่ตรงกับคนใช้ยาและอาการเอง' : own}`]
   if (here.chosen === null && (exact.length || unsure.length)) return ['เครื่องนี้ยังไม่รู้ว่าร้านเลือกฉลากใดให้ยานี้', 'ร้านเพิ่งเปลี่ยนฉลากที่เลือก ระหว่างนี้เลือกฉบับที่ตรงกับคนใช้ยาและอาการเอง']
   if (exact.length) return [`มี ${exact.length} ฉบับ โปรแกรมไม่เลือกให้`, 'เลือกฉบับที่ตรงกับคนใช้ยาและอาการ']
   if (unsure.length) return ['ตรงตัวยา แต่ยังยืนยันความแรงไม่ได้', 'อ่านชื่อฉลากเทียบกับกล่องแล้วเลือกเอง']
@@ -187,7 +188,7 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
                   {whyNotYet?.(at) && <Notice kind="warn" title="ยังขายยานี้ไม่ได้">{whyNotYet(at)} · พิมพ์ได้ แต่อย่าเพิ่งส่งมอบ</Notice>}
                   {choices.exact.length + choices.unsure.length > 0 && (
                     <SelectField label="ข้อความจาก" value={label?.code ?? ''} onChange={(code) => write({ picks: { ...picks, [at]: code } })}
-                      options={[['', own], ...[...choices.exact, ...choices.unsure].map((each): [string, string] => [each.code, `${each.name} · ${whoFor(each)}`])]} />
+                      options={[['', own], ...[...choices.exact, ...choices.unsure].map((each): [string, string] => [each.code, `${isOfShop(each) ? 'ฉลากของร้าน · ' : ''}${each.name} · ${whoFor(each)}`])]} />
                   )}
                   {label ? <About label={label} isUnsure={choices.unsure.includes(label)} isAgeMissing={!age && asksAge(label, here)} /> : picks[at] !== '' && <Notice kind="unknown" title={whyNone(here, choices, age === undefined)[0]}>{whyNone(here, choices, age === undefined)[1]}</Notice>}
                   {!edits[key] && draft.unsure?.includes(line.product) && <Notice kind="warn" quiet title="ไม่ได้ใช้ข้อความที่แก้ไว้ของยานี้">ยานี้มีหลายบรรทัด ไม่รู้ว่าเป็นของบรรทัดใด ให้เขียนใหม่</Notice>}
@@ -222,7 +223,7 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
 
 /** For whoever hands it over, and never on the label. */
 const About = ({ label, isUnsure, isAgeMissing }: { label: DrugLabel; isUnsure: boolean; isAgeMissing: boolean }) => <>
-  <p className="flex flex-wrap items-center gap-2 text-sm">{!label.isChecked && <StatusBadge kind="unknown">ยังไม่ตรวจ</StatusBadge>}{isUnsure && <StatusBadge kind="warn">ยังยืนยันความแรงไม่ได้</StatusBadge>}{whoFor(label)}{!label.isChecked && ' · อ่านทวนก่อนพิมพ์'}</p>
+  <p className="flex flex-wrap items-center gap-2 text-sm">{isOfShop(label) && <StatusBadge kind="done">ฉลากของร้าน</StatusBadge>}{!label.isChecked && <StatusBadge kind="unknown">ยังไม่ตรวจ</StatusBadge>}{isUnsure && <StatusBadge kind="warn">ยังยืนยันความแรงไม่ได้</StatusBadge>}{whoFor(label)}{!label.isChecked && ' · อ่านทวนก่อนพิมพ์'}</p>
   {isAgeMissing && <Notice kind="warn" quiet={label.audience !== 'adult'} title={`${label.audience === 'adult' ? 'ฉบับนี้สำหรับผู้ใหญ่ · ' : ''}ยังไม่รู้อายุคนใช้ยา`}>ดูว่าฉบับนี้ใช้กับคนนี้ได้หรือไม่ หรือใส่อายุ</Notice>}
   {label.note && <p className="text-sm"><span className="font-semibold">หมายเหตุของผู้ร่าง</span> {label.note}</p>}
   {label.hasUnsourced && <Notice kind="warn" quiet title="มีข้อความที่ไม่มีเอกสารอ้างอิง">{label.note ? 'ดูหมายเหตุของผู้ร่าง' : 'ผู้ร่างไม่ได้บอกว่าเป็นส่วนใด'}</Notice>}

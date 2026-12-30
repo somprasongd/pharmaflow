@@ -244,6 +244,7 @@ var (
 		97: `insert into label.own_label (legal_entity_id, product_id, ended_at, ended_by) select 1, min(id), now(), 1 from catalog.product;
 			insert into label.own_revision (legal_entity_id, own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, is_accepted, reason, decided_at, decided_by) values (1, 1, 1, 'made up', 'x', 'any', 1, 2, 1, false, 'x', now(), 1);
 			insert into label.own_line (legal_entity_id, revision_id, position, field, phrase_revision_id, numbers, text_th) values (1, 1, 1, 'dose', 1, '{"n": "1"}', null), (1, 1, 2, 'dose', null, '{}', 'x');`,
+		98: `insert into label.product_label (legal_entity_id, product_id, audience, symptom, own_label_id, drug_key, label_key, chosen_by) select legal_entity_id, product_id, 'any', 'y', id, 'made up', 'made up', 1 from label.own_label;`,
 	}
 )
 
