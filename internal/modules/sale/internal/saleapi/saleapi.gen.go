@@ -159,6 +159,33 @@ func (e IngredientsKnown) Valid() bool {
 	}
 }
 
+// Defines values for LabelLineField.
+const (
+	Dose      LabelLineField = "dose"
+	Frequency LabelLineField = "frequency"
+	Meal      LabelLineField = "meal"
+	UsedFor   LabelLineField = "used_for"
+	Warning   LabelLineField = "warning"
+)
+
+// Valid indicates whether the value is a known member of the LabelLineField enum.
+func (e LabelLineField) Valid() bool {
+	switch e {
+	case Dose:
+		return true
+	case Frequency:
+		return true
+	case Meal:
+		return true
+	case UsedFor:
+		return true
+	case Warning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LabelPrintResult.
 const (
 	LabelsFailed  LabelPrintResult = "failed"
@@ -429,6 +456,16 @@ type BillInList struct {
 
 	// TotalSatang What the device says that the bill comes to
 	TotalSatang *int64 `json:"totalSatang"`
+}
+
+// BillLabels defines model for BillLabels.
+type BillLabels struct {
+	// IsVoid The whole bill was cancelled, so warn before a label is printed again
+	IsVoid bool         `json:"isVoid"`
+	Prints []LabelPrint `json:"prints"`
+
+	// ReturnedLines The lines of which something came back, perhaps not all, also when isVoid. Warn for these too
+	ReturnedLines []int32 `json:"returnedLines"`
 }
 
 // BillLine Null: not known
@@ -1002,6 +1039,51 @@ type KeptSet struct {
 	Products []KeptProduct `json:"products"`
 }
 
+// LabelLineField defines model for LabelLineField.
+type LabelLineField string
+
+// LabelPerson For whom it was, as somebody entered it. Null: nobody entered anything, or isPersonRemoved
+type LabelPerson struct {
+	Months *int32  `json:"months"`
+	Name   *string `json:"name"`
+	Years  *int32  `json:"years"`
+}
+
+// LabelPrint As of LabelPrints. Null for a text: it was left to write by hand
+type LabelPrint struct {
+	// Checks Why something of it may not be right. time_wrong: when it was printed. clock_other: the clock of the device was wrong when it sent this. staff_unknown, staff_not_here, staff_closed, staff_changed and staff_no_right: who printed, as in checks of ShiftEvent. bill_other: more than one thing came under the number of the bill, so a line may be of the other one
+	Checks []string `json:"checks"`
+	Day    *string  `json:"day"`
+
+	// DeviceId That sent it
+	DeviceId   int64  `json:"deviceId"`
+	DeviceName string `json:"deviceName"`
+
+	// IsBeforeSale Printed from the cart, before the payment
+	IsBeforeSale bool `json:"isBeforeSale"`
+
+	// IsPersonRemoved There was a name or an age, and it was removed since. Say so, and not that it is not known
+	IsPersonRemoved bool           `json:"isPersonRemoved"`
+	Labels          []PrintedLabel `json:"labels"`
+
+	// Person For whom it was, as somebody entered it. Null: nobody entered anything, or isPersonRemoved
+	Person     *LabelPerson `json:"person"`
+	Pharmacist *string      `json:"pharmacist"`
+
+	// PrintedAt By the clock of the device. Null: not known
+	PrintedAt   *time.Time `json:"printedAt"`
+	ReceivedAt  time.Time  `json:"receivedAt"`
+	ShopAddress *string    `json:"shopAddress"`
+	ShopName    *string    `json:"shopName"`
+	ShopPhone   *string    `json:"shopPhone"`
+
+	// StaffId Who printed, as the device said
+	StaffId *int64 `json:"staffId"`
+
+	// StaffName Null: nobody of this shop has that number, or the device did not say
+	StaffName *string `json:"staffName"`
+}
+
 // LabelPrintResult ok: the server has it. other: it has another print with this printId, and that one stays, so sending it again changes nothing. no_bill: the bill did not come to this shop yet, so send the print again after the bill. refused: nobody can read it, it says something that cannot be, it leaves a field out, or the bill has no such line and nothing else came under its number, so sending it again changes nothing. failed: the server could not keep it now, so send it again later
 type LabelPrintResult string
 
@@ -1249,6 +1331,34 @@ type PriceInSet struct {
 
 // PriceType Prices by quantity are retail with a minQty from 2, at most 5 of a unit at one time. A drug uses only retail of minQty 1, unless the shop opened that topic (GET /api/unconfirmed)
 type PriceType string
+
+// PrintedLabel defines model for PrintedLabel.
+type PrintedLabel struct {
+	Code   *string `json:"code"`
+	Copies int32   `json:"copies"`
+	Dose   *string `json:"dose"`
+	Drug   string  `json:"drug"`
+
+	// Edited What somebody wrote over the text of the label
+	Edited    []LabelLineField `json:"edited"`
+	Frequency *string          `json:"frequency"`
+	Generic   *string          `json:"generic"`
+
+	// IsChecked Whether a pharmacist of the shop had accepted the text when it was printed. Null: somebody wrote all of it
+	IsChecked *bool `json:"isChecked"`
+
+	// IsReprint The device had printed one for the line before
+	IsReprint bool `json:"isReprint"`
+
+	// Line That of BillLine. Null: it was taken out of the cart after it was printed
+	Line     *int32  `json:"line"`
+	Meal     *string `json:"meal"`
+	Quantity *string `json:"quantity"`
+	Release  *int32  `json:"release"`
+	Strength *string `json:"strength"`
+	UsedFor  *string `json:"usedFor"`
+	Warning  *string `json:"warning"`
+}
 
 // Problem defines model for Problem.
 type Problem struct {
@@ -1803,6 +1913,9 @@ type ServerInterface interface {
 	// GetBill All of one bill of this shop. For who may see the list
 	// (GET /api/bills/{id})
 	GetBill(c fiber.Ctx, id int64) error
+	// GetBillLabels The labels that were printed for one bill, as they were
+	// (GET /api/bills/{id}/labels)
+	GetBillLabels(c fiber.Ctx, id Id) error
 	// GetBillReturns What came back of one bill, and what still can
 	// (GET /api/bills/{id}/returns)
 	GetBillReturns(c fiber.Ctx, id Id) error
@@ -2036,6 +2149,35 @@ func (siw *ServerInterfaceWrapper) GetBill(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.GetBill(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetBillLabels operation middleware
+func (siw *ServerInterfaceWrapper) GetBillLabels(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetBillLabels(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2466,6 +2608,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/bills/:id/returns", wrapper.ReturnGoods)
 
+	router.Get(options.BaseURL+"/api/bills/:id/labels", wrapper.GetBillLabels)
+
 	router.Post(options.BaseURL+"/api/label-prints", wrapper.SendLabelPrints)
 
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
@@ -2633,6 +2777,35 @@ type GetBilldefaultJSONResponse struct {
 }
 
 func (response GetBilldefaultJSONResponse) VisitGetBillResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetBillLabelsRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetBillLabelsResponseObject interface {
+	VisitGetBillLabelsResponse(ctx fiber.Ctx) error
+}
+
+type GetBillLabels200JSONResponse BillLabels
+
+func (response GetBillLabels200JSONResponse) VisitGetBillLabelsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetBillLabelsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetBillLabelsdefaultJSONResponse) VisitGetBillLabelsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2985,6 +3158,9 @@ type StrictServerInterface interface {
 	// GetBill All of one bill of this shop. For who may see the list
 	// (GET /api/bills/{id})
 	GetBill(ctx context.Context, request GetBillRequestObject) (GetBillResponseObject, error)
+	// GetBillLabels The labels that were printed for one bill, as they were
+	// (GET /api/bills/{id}/labels)
+	GetBillLabels(ctx context.Context, request GetBillLabelsRequestObject) (GetBillLabelsResponseObject, error)
 	// GetBillReturns What came back of one bill, and what still can
 	// (GET /api/bills/{id}/returns)
 	GetBillReturns(ctx context.Context, request GetBillReturnsRequestObject) (GetBillReturnsResponseObject, error)
@@ -3192,6 +3368,33 @@ func (sh *strictHandler) GetBill(ctx fiber.Ctx, id int64) error {
 		return err
 	} else if validResponse, ok := response.(GetBillResponseObject); ok {
 		if err := validResponse.VisitGetBillResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetBillLabels operation middleware
+func (sh *strictHandler) GetBillLabels(ctx fiber.Ctx, id Id) error {
+	var request GetBillLabelsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetBillLabels(ctx.Context(), request.(GetBillLabelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBillLabels")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetBillLabelsResponseObject); ok {
+		if err := validResponse.VisitGetBillLabelsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

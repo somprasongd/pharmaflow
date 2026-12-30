@@ -1492,6 +1492,120 @@ export interface LabelPrintResults {
   results: LabelPrintResult[];
 }
 
+/**
+ * For whom it was, as somebody entered it. Null: nobody entered anything, or isPersonRemoved
+ * @nullable
+ */
+export type LabelPerson = {
+  /** @nullable */
+  name: string | null;
+  /** @nullable */
+  years: number | null;
+  /** @nullable */
+  months: number | null;
+} | null;
+
+export type LabelLineField = typeof LabelLineField[keyof typeof LabelLineField];
+
+
+export const LabelLineField = {
+  used_for: 'used_for',
+  dose: 'dose',
+  frequency: 'frequency',
+  meal: 'meal',
+  warning: 'warning',
+} as const;
+
+export interface PrintedLabel {
+  /**
+     * That of BillLine. Null: it was taken out of the cart after it was printed
+     * @nullable
+     */
+  line: number | null;
+  copies: number;
+  /** The device had printed one for the line before */
+  isReprint: boolean;
+  drug: string;
+  /** @nullable */
+  generic: string | null;
+  /** @nullable */
+  strength: string | null;
+  /** @nullable */
+  quantity: string | null;
+  /** @nullable */
+  usedFor: string | null;
+  /** @nullable */
+  dose: string | null;
+  /** @nullable */
+  frequency: string | null;
+  /** @nullable */
+  meal: string | null;
+  /** @nullable */
+  warning: string | null;
+  /** What somebody wrote over the text of the label */
+  edited: LabelLineField[];
+  /** @nullable */
+  code: string | null;
+  /** @nullable */
+  release: number | null;
+  /**
+     * Whether a pharmacist of the shop had accepted the text when it was printed. Null: somebody wrote all of it
+     * @nullable
+     */
+  isChecked: boolean | null;
+}
+
+/**
+ * As of LabelPrints. Null for a text: it was left to write by hand
+ */
+export interface LabelPrint {
+  /**
+     * By the clock of the device. Null: not known
+     * @nullable
+     */
+  printedAt: string | null;
+  receivedAt: string;
+  /** Printed from the cart, before the payment */
+  isBeforeSale: boolean;
+  /** That sent it */
+  deviceId: number;
+  deviceName: string;
+  /**
+     * Who printed, as the device said
+     * @nullable
+     */
+  staffId: number | null;
+  /**
+     * Null: nobody of this shop has that number, or the device did not say
+     * @nullable
+     */
+  staffName: string | null;
+  /** Why something of it may not be right. time_wrong: when it was printed. clock_other: the clock of the device was wrong when it sent this. staff_unknown, staff_not_here, staff_closed, staff_changed and staff_no_right: who printed, as in checks of ShiftEvent. bill_other: more than one thing came under the number of the bill, so a line may be of the other one */
+  checks: string[];
+  /** @nullable */
+  shopName: string | null;
+  /** @nullable */
+  shopAddress: string | null;
+  /** @nullable */
+  shopPhone: string | null;
+  /** @nullable */
+  day: string | null;
+  /** @nullable */
+  pharmacist: string | null;
+  person: LabelPerson | null;
+  /** There was a name or an age, and it was removed since. Say so, and not that it is not known */
+  isPersonRemoved: boolean;
+  labels: PrintedLabel[];
+}
+
+export interface BillLabels {
+  /** The whole bill was cancelled, so warn before a label is printed again */
+  isVoid: boolean;
+  /** The lines of which something came back, perhaps not all, also when isVoid. Warn for these too */
+  returnedLines: number[];
+  prints: LabelPrint[];
+}
+
 export interface ShiftEvents {
   /**
      * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close or unused. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return of the shift that returnGoods did not answer yet, so its cash was still in what was counted. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
@@ -4611,17 +4725,6 @@ export const LabelDoseSource = {
   document: 'document',
   prescriber: 'prescriber',
   registered_label: 'registered_label',
-} as const;
-
-export type LabelLineField = typeof LabelLineField[keyof typeof LabelLineField];
-
-
-export const LabelLineField = {
-  used_for: 'used_for',
-  dose: 'dose',
-  frequency: 'frequency',
-  meal: 'meal',
-  warning: 'warning',
 } as const;
 
 export interface LabelLine {

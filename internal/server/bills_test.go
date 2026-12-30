@@ -135,7 +135,14 @@ func TestBillsOfADevice(t *testing.T) {
 		asks("BIL-01/S135 what is searched is in no log", token, "/api/bills?no="+url.QueryEscape(madeUp[0]), "", "", one.status, one.want)
 		asks("BIL-01/S149 what is searched is in no log", token, "/api/bills?product="+url.QueryEscape(madeUp[0]), "", "", one.status, one.want)
 		asks("BIL-01/S149 what is searched is in no log", token, "/api/bills?barcode="+url.QueryEscape(madeUp[0]), "", "", 200, `"bills":[]`)
+		if one.status == 200 {
+			asks("LBL-04/S18 for whom a label was is in no log", token, "/api/bills/1/labels", "", "", 200, `"name":"`+madeUp[1]+`"`)
+		}
 	}
+	if err := dbtest.Exec(t, d.Owner, "create function public.fail_trace() returns trigger language plpgsql as $$ begin raise exception '%', (select string_agg(name, '') from sale.label_print_person); end $$; create trigger fail before insert on platform.audit_log for each row when (new.action = 'label.person_seen') execute function public.fail_trace()"); err != nil {
+		t.Fatal(err)
+	}
+	asks("LBL-04/S18 also when nobody can write down who looked", token, "/api/bills/1/labels", "", "", 500, `"requestId"`)
 	for event, at := range map[string]string{"0": "2020-01-01T00:00:00Z", "9": "2099-01-01T00:00:00Z"} { // before and after person 1 was added
 		asks("BIL-01/S70", token, strings.Replace(bills, "?", "?epoch=another&setAt="+at+"&", 1)+event, "application/vnd.pharmaflow.bill+json", strings.Replace(bill, "{", `{"seller":1,`, 1), 200, `"recorded"`)
 	}
