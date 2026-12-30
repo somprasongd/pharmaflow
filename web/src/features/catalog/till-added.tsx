@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
-import type { TillAdd, TillProduct, TillProductConfirm } from '@/api/api.gen.schemas'
+import { useState, type ReactNode } from 'react'
+import type { LikeDrug, TillAdd, TillProduct, TillProductConfirm } from '@/api/api.gen.schemas'
 import { getGetTillProductQueryKey, getTillProduct } from '@/api/catalog'
 import { Button } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
@@ -44,7 +44,7 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
   const [said, setSaid] = useState<string>()
   const open = (productId: number, name: string) => <Button key={productId} variant="outline" size="sm" busy={isBusy} onClick={async () => { setSaid('กำลังเปิด…'); setSaid(await onOpen(productId)) }}>เปิดดู {name}</Button>
   if (!data) return <Part title="เพิ่มจากหน้าขาย">{error ? <Notice kind="unknown" title="อ่านข้อมูลที่เครื่องขายส่งมาไม่ได้" actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>จึงยังยืนยันไม่ได้</Notice> : <p>กำลังโหลด…</p>}</Part>
-  const { adds, hasMore, lookedAt, lookedBy, toConfirm, mustScan, barcodeAt } = data
+  const { adds, hasMore, lookedAt, lookedBy, toConfirm, mustScan, barcodeAt, likeDrugs } = data
   const isSeen = typeof price === 'number'
   const own = adds.filter(({ productId }) => productId === id)
   const others = adds.filter(({ productId }) => productId !== id)
@@ -52,6 +52,7 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
     <Part title="เพิ่มจากหน้าขาย">
       {own.length === 0 && <p>เพิ่มที่สาขาอื่น จึงไม่แสดงว่าใครเพิ่มและเมื่อไร</p>}
       {own.map((add) => <List key={add.productId} rows={saidIn(add)} />)}
+      {Array.isArray(likeDrugs) ? <LikeDrugs drugs={likeDrugs} open={open} /> : <Notice kind="unknown" title="ยังเทียบชื่อยาไม่ได้">ดูเองก่อนยืนยันว่าเป็นยาหรือไม่</Notice>}
       {barcodeAt && (
         <Notice kind="warn" title={`บาร์โค้ดที่ใส่ไว้เป็นของ ${called(barcodeAt.tradeName)} หน่วย ${called(barcodeAt.unit)} แล้ว`} actions={open(barcodeAt.productId, called(barcodeAt.tradeName))}>
           จึงยืนยันบาร์โค้ดพร้อมกันไม่ได้ ถ้าเป็นของสินค้านี้ ให้ถอดจากตัวนั้น แล้วยิงที่หน่วยด้านล่าง
@@ -80,6 +81,21 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
       )}
       <p className="text-sm text-muted-foreground">ที่นี่ไม่มีการเพิ่มที่บาร์โค้ดซ้ำกับสินค้าในร้าน เพราะไม่ได้สร้างเป็นสินค้า ให้ดูที่บิลที่รอคนตรวจ</p>
     </Part>
+  )
+}
+
+/** What to look at first. It stops nothing. */
+function LikeDrugs({ drugs, open }: { drugs: LikeDrug[]; open: (productId: number, name: string) => ReactNode }) {
+  const [nearest] = drugs
+  if (!nearest) return null
+  const shown = drugs.slice(0, 3)
+  const how = !nearest.isEveryday ? 'ชื่อคล้ายยา' : nearest.isTradeName ? 'มีคำที่ตรงกับชื่อการค้าของยา' : 'มีคำที่ตรงกับชื่อตัวยา'
+  return (
+    <Notice kind="warn" title={`${how} ${called(nearest.name)}`} actions={shown.map(({ productId, name, strengthText }) => productId && open(productId, [called(name), strengthText].filter(Boolean).join(' ')))}>
+      <ul className="list-disc pl-5 wrap-anywhere">{shown.map(({ name, ingredient, strengthText, productId, isTradeName }) => <li key={`${productId} ${name}`}>{called(name)}{ingredient && ` · ตัวยา ${ingredient}`}{strengthText ? ` · ความแรง ${strengthText}` : (isTradeName || productId) && ' · ไม่ทราบว่าความแรงใด'} · {productId ? 'ยาของร้าน' : 'จากข้อมูลกลาง'}</li>)}</ul>
+      {drugs.length > shown.length && <p>มีอีก {drugs.length - shown.length} ตัว ค้นชื่อยาในรายการสินค้าเพื่อดูที่เหลือ</p>}
+      <p>{nearest.isEveryday && 'คำสั้นหรือคำทั่วไปแบบนี้อาจอยู่ในชื่อของที่ไม่ใช่ยา '}ถ้าเป็นยาหรือไม่แน่ใจ ให้กด “แก้ข้อมูลสินค้า” แล้วเปลี่ยนชนิดก่อนยืนยัน</p>
+    </Notice>
   )
 }
 

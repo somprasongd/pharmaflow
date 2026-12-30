@@ -38,6 +38,7 @@ func (a Actor) valid() bool {
 type Reader interface {
 	accountdb.DBTX // for what sqlc generated
 	Actor() Actor
+	Try(ctx context.Context, fn func() error) (failed, err error)
 }
 
 type queries = accountdb.DBTX
@@ -131,8 +132,8 @@ func marked(err error) error {
 
 // Try runs fn, whose failure must not take away what the transaction did before. failed is why fn failed, and what it did
 // is undone. The caller goes on unless err says that the transaction itself is lost, and then it returns err.
-func (t *Tx) Try(ctx context.Context, fn func() error) (failed, err error) {
-	on, ok := t.queries.(pgx.Tx)
+func (b base) Try(ctx context.Context, fn func() error) (failed, err error) {
+	on, ok := b.queries.(pgx.Tx)
 	if !ok {
 		return nil, errors.New("db: this is no transaction")
 	}

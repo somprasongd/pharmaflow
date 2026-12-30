@@ -865,6 +865,55 @@ func (q *Queries) ListContents(ctx context.Context, products []int64) ([]ListCon
 	return items, nil
 }
 
+const listDrugsCalled = `-- name: ListDrugsCalled :many
+select p.id, p.trade_name, p.generic_name, p.strength_text, n.text::text as text, bool_and(n.is_trade)::boolean as is_trade_name from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint
+  cross join lateral (select unnest(array[lower(p.trade_name), regexp_replace(lower(p.trade_name), '\s+[0-9๐-๙].*$', ''), lower(p.name_th), regexp_replace(lower(p.name_th), '\s+[0-9๐-๙].*$', '')]) as text, true as is_trade
+    union all select unnest(array[lower(p.generic_name), regexp_replace(lower(p.generic_name), '\s+[0-9๐-๙].*$', '')]), false) n
+where p.kind = 'drug' and n.text = any ($2::text[]) group by p.id, n.text order by p.id
+`
+
+type ListDrugsCalledParams struct {
+	Shop  int64
+	Texts []string
+}
+
+type ListDrugsCalledRow struct {
+	ID           int64
+	TradeName    string
+	GenericName  *string
+	StrengthText *string
+	Text         string
+	IsTradeName  bool
+}
+
+// The drugs that this shop has whose name is one of these, also with a number after it, such as the strength.
+func (q *Queries) ListDrugsCalled(ctx context.Context, arg ListDrugsCalledParams) ([]ListDrugsCalledRow, error) {
+	rows, err := q.db.Query(ctx, listDrugsCalled, arg.Shop, arg.Texts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDrugsCalledRow
+	for rows.Next() {
+		var i ListDrugsCalledRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TradeName,
+			&i.GenericName,
+			&i.StrengthText,
+			&i.Text,
+			&i.IsTradeName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDrugsForDevice = `-- name: ListDrugsForDevice :many
 select p.id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, p.route, (p.checked_at is not null)::boolean as is_checked,
   array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids,

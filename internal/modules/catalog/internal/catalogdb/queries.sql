@@ -451,6 +451,13 @@ update catalog.till_product t set looked_at = now(), looked_by = sqlc.arg(by)::b
 select count(*) from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = sqlc.arg(shop)::bigint left join catalog.product_barcode b on b.id = t.barcode_id
 where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null;
 
+-- name: ListDrugsCalled :many
+-- The drugs that this shop has whose name is one of these, also with a number after it, such as the strength.
+select p.id, p.trade_name, p.generic_name, p.strength_text, n.text::text as text, bool_and(n.is_trade)::boolean as is_trade_name from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint
+  cross join lateral (select unnest(array[lower(p.trade_name), regexp_replace(lower(p.trade_name), '\s+[0-9๐-๙].*$', ''), lower(p.name_th), regexp_replace(lower(p.name_th), '\s+[0-9๐-๙].*$', '')]) as text, true as is_trade
+    union all select unnest(array[lower(p.generic_name), regexp_replace(lower(p.generic_name), '\s+[0-9๐-๙].*$', '')]), false) n
+where p.kind = 'drug' and n.text = any (sqlc.arg(texts)::text[]) group by p.id, n.text order by p.id;
+
 -- name: ReadTillProduct :one
 -- waits: its barcode does. may_confirm: and it is on the unit that it came with, in this shop. is_theirs: this person confirmed it. price_at: the price of then is what somebody confirmed, or confirms now.
 select p.version, t.looked_at, t.looked_by, coalesce(t.looked_at, clock_timestamp())::timestamptz as price_at, t.barcode_id, b.barcode, (b.id is not null and b.confirmed_at is null and b.removed_at is null)::boolean as waits,

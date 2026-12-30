@@ -2730,6 +2730,20 @@ export interface BarcodePlace {
   unit: string;
 }
 
+export interface LikeDrug {
+  name: string;
+  /** Not there: not known, or not the same for all with this name */
+  ingredient?: string;
+  /** As ingredient */
+  strengthText?: string;
+  /** A drug that this shop has. Not there: it is in the central data */
+  productId?: number;
+  /** true: a short or everyday word, so the product is often no drug */
+  isEveryday?: boolean;
+  /** true: what is in the name is the trade name. Not there: it is the name of an ingredient */
+  isTradeName?: boolean;
+}
+
 export interface TillProduct {
   /** What the tills of this shop sent, first of this product and then of others with the same name. Nothing of this product when another shop added it */
   adds: TillAdd[];
@@ -2750,6 +2764,8 @@ export interface TillProduct {
   /** true: there are more adds than these */
   hasMore?: boolean;
   barcodeAt?: BarcodePlace;
+  /** Drugs whose whole name is in the name of the product, the nearest first. It stops nothing. Not there: the names could not be compared */
+  likeDrugs?: LikeDrug[];
 }
 
 export interface TillProductConfirm {

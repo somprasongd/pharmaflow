@@ -108,6 +108,54 @@ func (q *Queries) FindItems(ctx context.Context, arg FindItemsParams) ([]int64, 
 	return items, nil
 }
 
+const findNames = `-- name: FindNames :many
+select k.text::text as text, coalesce(min(n.name) filter (where not n.is_trade), min(n.name))::text as name, bool_and(n.is_trade)::boolean as is_trade_name,
+  (case when count(distinct coalesce(n.ingredient, '')) = 1 then coalesce(min(n.ingredient), '') else '' end)::text as ingredient,
+  (case when count(distinct coalesce(n.strength, '')) = 1 then coalesce(min(n.strength), '') else '' end)::text as strength_text
+from (
+  select drugref.name_keys(v.trade_name, v.name_th, null) as keys, v.trade_name || coalesce(' (' || v.name_th || ')', '') as name, v.generic_name as ingredient, v.strength_text as strength, true as is_trade from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug' and drugref.name_keys(v.trade_name, v.name_th, v.generic_name) && $1::text[]
+  union all select distinct drugref.name_keys(v.generic_name, null, null), v.generic_name, null, null, false from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug' and drugref.name_keys(v.trade_name, v.name_th, v.generic_name) && $1::text[]
+  union all select drugref.name_keys(g.name_en, g.name_th, null), g.name_en || coalesce(' (' || g.name_th || ')', ''), null, null, false from drugref.ingredient g where drugref.name_keys(g.name_en, g.name_th, null) && $1::text[]
+  union all select drugref.name_keys(a.alias, null, null), a.alias, g.name_en, null, false from drugref.ingredient_alias a join drugref.ingredient g on g.id = a.ingredient_id where drugref.name_keys(a.alias, null, null) && $1::text[]) n
+  cross join lateral (select distinct unnest(n.keys)) k (text)
+where k.text = any ($1::text[]) group by k.text
+`
+
+type FindNamesRow struct {
+	Text         string
+	Name         string
+	IsTradeName  bool
+	Ingredient   string
+	StrengthText string
+}
+
+// Which of these are the whole name of a drug or an ingredient, in the way of IsDrug and with its indexes. What is in it and how strong it is are ” when they are not the same for all that go by the name.
+func (q *Queries) FindNames(ctx context.Context, texts []string) ([]FindNamesRow, error) {
+	rows, err := q.db.Query(ctx, findNames, texts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindNamesRow
+	for rows.Next() {
+		var i FindNamesRow
+		if err := rows.Scan(
+			&i.Text,
+			&i.Name,
+			&i.IsTradeName,
+			&i.Ingredient,
+			&i.StrengthText,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const isDrug = `-- name: IsDrug :one
 with typed as (select array_agg(k) as names, drugref.registration_key($1::text) as number from unnest($2::text[]) n cross join lateral unnest(drugref.name_keys(n, null, null)) k)
 select (select count(*) from drugref.drug_registration r where drugref.name_keys(r.trade_name, r.name_th, null) && (select t.names from typed t) or drugref.registration_key(r.registration_no) = (select t.number from typed t))
