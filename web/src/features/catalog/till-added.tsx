@@ -52,7 +52,7 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
     <Part title="เพิ่มจากหน้าขาย">
       {own.length === 0 && <p>เพิ่มที่สาขาอื่น จึงไม่แสดงว่าใครเพิ่มและเมื่อไร</p>}
       {own.map((add) => <List key={add.productId} rows={saidIn(add)} />)}
-      {Array.isArray(likeDrugs) ? <LikeDrugs drugs={likeDrugs} open={open} /> : <Notice kind="unknown" title="ยังเทียบชื่อยาไม่ได้">ดูเองก่อนยืนยันว่าเป็นยาหรือไม่</Notice>}
+      {Array.isArray(likeDrugs) ? <LikeDrugs drugs={likeDrugs} isDone={!!lookedAt && !toConfirm} open={open} /> : <Notice kind="unknown" title="ยังเทียบชื่อยาไม่ได้">ดูเอง{(!lookedAt || toConfirm) && 'ก่อนยืนยัน'}ว่าเป็นยาหรือไม่</Notice>}
       {barcodeAt && (
         <Notice kind="warn" title={`บาร์โค้ดที่ใส่ไว้เป็นของ ${called(barcodeAt.tradeName)} หน่วย ${called(barcodeAt.unit)} แล้ว`} actions={open(barcodeAt.productId, called(barcodeAt.tradeName))}>
           จึงยืนยันบาร์โค้ดพร้อมกันไม่ได้ ถ้าเป็นของสินค้านี้ ให้ถอดจากตัวนั้น แล้วยิงที่หน่วยด้านล่าง
@@ -84,17 +84,19 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
   )
 }
 
-/** What to look at first. It stops nothing. */
-function LikeDrugs({ drugs, open }: { drugs: LikeDrug[]; open: (productId: number, name: string) => ReactNode }) {
+/** What to look at first. It stops nothing. isDone: there is no button to confirm it. its: name is a trade name, also when what is the same is what is in it. */
+function LikeDrugs({ drugs, isDone, open }: { drugs: LikeDrug[]; isDone: boolean; open: (productId: number, name: string) => ReactNode }) {
   const [nearest] = drugs
   if (!nearest) return null
   const shown = drugs.slice(0, 3)
+  const own = shown.flatMap(({ productId, name, strengthText }) => productId ? open(productId, [called(name), strengthText].filter(Boolean).join(' ')) : [])
+  const its = nearest.isEveryday && !nearest.isTradeName && nearest.productId && nearest.ingredient || nearest.name
   const how = !nearest.isEveryday ? 'ชื่อคล้ายยา' : nearest.isTradeName ? 'มีคำที่ตรงกับชื่อการค้าของยา' : 'มีคำที่ตรงกับชื่อตัวยา'
   return (
-    <Notice kind="warn" title={`${how} ${called(nearest.name)}`} actions={shown.map(({ productId, name, strengthText }) => productId && open(productId, [called(name), strengthText].filter(Boolean).join(' ')))}>
-      <ul className="list-disc pl-5 wrap-anywhere">{shown.map(({ name, ingredient, strengthText, productId, isTradeName }) => <li key={`${productId} ${name}`}>{called(name)}{ingredient && ` · ตัวยา ${ingredient}`}{strengthText ? ` · ความแรง ${strengthText}` : (isTradeName || productId) && ' · ไม่ทราบว่าความแรงใด'} · {productId ? 'ยาของร้าน' : 'จากข้อมูลกลาง'}</li>)}</ul>
-      {drugs.length > shown.length && <p>มีอีก {drugs.length - shown.length} ตัว ค้นชื่อยาในรายการสินค้าเพื่อดูที่เหลือ</p>}
-      <p>{nearest.isEveryday && 'คำสั้นหรือคำทั่วไปแบบนี้อาจอยู่ในชื่อของที่ไม่ใช่ยา '}ถ้าเป็นยาหรือไม่แน่ใจ ให้กด “แก้ข้อมูลสินค้า” แล้วเปลี่ยนชนิดก่อนยืนยัน</p>
+    <Notice kind="warn" title={`${how} ${called(its)}`} actions={own.length > 0 && own}>
+      <ul className="list-disc pl-5 wrap-anywhere">{shown.map(({ name, ingredient, strengthText, productId, isTradeName }) => <li key={`${productId} ${name}`}>{called(name)}{ingredient ? ` · ตัวยา ${ingredient}` : (isTradeName || productId) && ` · ตัวยา ${UNKNOWN}`}{strengthText ? ` · ความแรง ${strengthText}` : (isTradeName || productId) && ' · ไม่ทราบว่าความแรงใด'} · {productId ? 'ยาของร้าน' : 'จากข้อมูลกลาง'}</li>)}</ul>
+      {drugs.length > shown.length && <p>มีอีก {drugs.length - shown.length} ตัว{drugs.slice(shown.length).every(({ productId }) => productId) && ' ค้นชื่อยาในรายการสินค้าเพื่อดูที่เหลือ'}</p>}
+      <p>{nearest.isEveryday && 'คำสั้นหรือคำทั่วไปแบบนี้อาจอยู่ในชื่อของที่ไม่ใช่ยา '}ถ้าเป็นยาหรือไม่แน่ใจ ให้กด “แก้ข้อมูลสินค้า” แล้วเปลี่ยนชนิด{!isDone && 'ก่อนยืนยัน'}</p>
     </Notice>
   )
 }

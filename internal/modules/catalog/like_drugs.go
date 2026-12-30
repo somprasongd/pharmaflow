@@ -19,31 +19,44 @@ func (s *Service) likeDrugs(ctx context.Context, r db.Reader, d catalogapi.Produ
 	if isDrug(d) {
 		return &like, nil
 	}
-	var of [][]drugref.Part // of each name
-	texts := []string{}
+	var names []string
 	for _, name := range []*string{&d.TradeName, d.NameTh, d.GenericName} {
 		if name != nil {
-			of = append(of, drugref.PartsOf(*name))
-			for _, part := range of[len(of)-1] {
-				texts = append(texts, part.Text)
-			}
+			names = append(names, *name)
 		}
 	}
-	found := map[string][]catalogapi.LikeDrug{}
-	failed, err := r.Try(ctx, func() error {
-		own, err := catalogdb.New(r).ListDrugsCalled(ctx, catalogdb.ListDrugsCalledParams{Shop: r.Actor().Shop, Texts: texts})
+	failed, err := r.TryWithin(ctx, "2s", func() error {
+		own, err := catalogdb.New(r).ListNamesOfDrugs(ctx, r.Actor().Shop)
 		if err != nil {
 			return err
 		}
+		all, most := slices.Clone(names), len(names)
 		for _, one := range own {
-			found[one.Text] = append(found[one.Text], catalogapi.LikeDrug{Name: one.TradeName, Ingredient: one.GenericName, StrengthText: one.StrengthText, ProductId: &one.ID, IsTradeName: one.IsTradeName})
+			all = append(all, one.Names...)
 		}
-		central, err := s.drugs.FindNames(ctx, r, texts)
-		for _, one := range central {
-			if len(found[one.Text]) == 0 {
-				found[one.Text] = []catalogapi.LikeDrug{{Name: one.Name, Ingredient: one.Ingredient, StrengthText: one.StrengthText, IsTradeName: one.IsTradeName}}
+		clean, err := s.drugs.CleanNames(ctx, r, all)
+		if err != nil {
+			return err
+		}
+		within := ""
+		for i, name := range clean[:most] {
+			names[i] = name.Clean
+			within += drugref.Key(name.Clean) + "\n"
+		}
+		found := map[string][]catalogapi.LikeDrug{}
+		for i, name := range clean[most:] {
+			one := own[i/3]
+			for _, key := range []string{drugref.Key(name.Clean), drugref.Key(name.Short)} {
+				found[key] = append(found[key], catalogapi.LikeDrug{Name: one.TradeName, Ingredient: one.GenericName, StrengthText: one.StrengthText, ProductId: &one.ID, IsTradeName: i%3 > 0})
 			}
 		}
+		central, err := s.drugs.FindNames(ctx, r, within)
+		for _, one := range central {
+			if len(found[one.Key]) == 0 {
+				found[one.Key] = []catalogapi.LikeDrug{{Name: one.Name, Ingredient: one.Ingredient, StrengthText: one.StrengthText, IsTradeName: one.IsTradeName}}
+			}
+		}
+		like = nearest(names, found)
 		return err
 	})
 	if err != nil {
@@ -52,22 +65,22 @@ func (s *Service) likeDrugs(ctx context.Context, r db.Reader, d catalogapi.Produ
 		log.Error(ctx, "the name of a product could not be compared with those of drugs", log.Err(failed))
 		return nil, nil
 	}
-	for _, parts := range of {
-		var taken []drugref.Part
-		for _, part := range parts {
-			// Inside a longer name another one is there by chance.
-			if len(found[part.Text]) == 0 || slices.ContainsFunc(taken, func(t drugref.Part) bool {
-				return t.From < part.To && part.From < t.To && (t.From != part.From || t.To != part.To)
-			}) {
-				continue
-			}
-			taken = append(taken, part)
-			for _, one := range found[part.Text] {
+	return &like, nil
+}
+
+// nearest gives each drug whose name is in one of these clean names once. Found has the drugs by their drugref.Key.
+func nearest(names []string, found map[string][]catalogapi.LikeDrug) []catalogapi.LikeDrug {
+	like := []catalogapi.LikeDrug{}
+	for _, name := range names {
+		for _, part := range drugref.PartsOf(name, func(key string) bool { return len(found[key]) > 0 }) {
+			for _, one := range found[part.Key] {
 				one.IsEveryday = drugref.IsEveryday(part.Text)
-				if !slices.ContainsFunc(like, func(o catalogapi.LikeDrug) bool {
+				if at := slices.IndexFunc(like, func(o catalogapi.LikeDrug) bool {
 					return o.Name == one.Name && reflect.DeepEqual(o.ProductId, one.ProductId)
-				}) {
+				}); at < 0 {
 					like = append(like, one)
+				} else if like[at].IsEveryday && !one.IsEveryday {
+					like[at] = one
 				}
 			}
 		}
@@ -80,5 +93,5 @@ func (s *Service) likeDrugs(ctx context.Context, r db.Reader, d catalogapi.Produ
 		}
 		return 1
 	})
-	return &like, nil
+	return like
 }

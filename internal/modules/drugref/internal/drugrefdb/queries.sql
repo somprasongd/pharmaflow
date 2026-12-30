@@ -38,17 +38,23 @@ select (select count(*) from drugref.drug_registration r where drugref.name_keys
   + (select count(*) from drugref.ingredient_alias a where drugref.name_keys(a.alias, null, null) && (select t.names from typed t)) > 0;
 
 -- name: FindNames :many
--- Which of these are the whole name of a drug or an ingredient, in the way of IsDrug and with its indexes. What is in it and how strong it is are '' when they are not the same for all that go by the name.
-select k.text::text as text, coalesce(min(n.name) filter (where not n.is_trade), min(n.name))::text as name, bool_and(n.is_trade)::boolean as is_trade_name,
+-- What has its whole name in this key, without spaces and dashes, also when that is without the strength at its end. It reads every name once, so a long key takes no longer. The names are those of drugref.name_key, as the search has them. What is in it and how strong it is are '' when they are not the same for all that go by the name. If their names are not, it gives what they go by, without a strength.
+select k.key::text as key, coalesce(min(n.name) filter (where not n.is_trade), case when count(distinct n.name) = 1 then min(n.name) else min(left(n.called, length(n.called) - length(n.clean) + length(c.short))) end)::text as name, bool_and(n.is_trade)::boolean as is_trade_name,
   (case when count(distinct coalesce(n.ingredient, '')) = 1 then coalesce(min(n.ingredient), '') else '' end)::text as ingredient,
   (case when count(distinct coalesce(n.strength, '')) = 1 then coalesce(min(n.strength), '') else '' end)::text as strength_text
 from (
-  select drugref.name_keys(v.trade_name, v.name_th, null) as keys, v.trade_name || coalesce(' (' || v.name_th || ')', '') as name, v.generic_name as ingredient, v.strength_text as strength, true as is_trade from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug' and drugref.name_keys(v.trade_name, v.name_th, v.generic_name) && sqlc.arg(texts)::text[]
-  union all select distinct drugref.name_keys(v.generic_name, null, null), v.generic_name, null, null, false from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug' and drugref.name_keys(v.trade_name, v.name_th, v.generic_name) && sqlc.arg(texts)::text[]
-  union all select drugref.name_keys(g.name_en, g.name_th, null), g.name_en || coalesce(' (' || g.name_th || ')', ''), null, null, false from drugref.ingredient g where drugref.name_keys(g.name_en, g.name_th, null) && sqlc.arg(texts)::text[]
-  union all select drugref.name_keys(a.alias, null, null), a.alias, g.name_en, null, false from drugref.ingredient_alias a join drugref.ingredient g on g.id = a.ingredient_id where drugref.name_keys(a.alias, null, null) && sqlc.arg(texts)::text[]) n
-  cross join lateral (select distinct unnest(n.keys)) k (text)
-where k.text = any (sqlc.arg(texts)::text[]) group by k.text;
+  select v.trade_name as called, split_part(v.search_text, e'\n', 1) as clean, v.trade_name || coalesce(' (' || v.name_th || ')', '') as name, v.generic_name as ingredient, v.strength_text as strength, true as is_trade from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug'
+  union all select v.name_th, split_part(v.search_text, e'\n', 2), v.trade_name || coalesce(' (' || v.name_th || ')', ''), v.generic_name, v.strength_text, true from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug'
+  union all select distinct v.generic_name, split_part(v.search_text, e'\n', 3), v.generic_name, null, null, false from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug'
+  union all select g.name_en, drugref.name_key(g.name_en), g.name_en || coalesce(' (' || g.name_th || ')', ''), null, null, false from drugref.ingredient g
+  union all select g.name_th, drugref.name_key(g.name_th), g.name_en || coalesce(' (' || g.name_th || ')', ''), null, null, false from drugref.ingredient g
+  union all select a.alias, drugref.name_key(a.alias), a.alias, g.name_en, null, false from drugref.ingredient_alias a join drugref.ingredient g on g.id = a.ingredient_id) n
+  cross join lateral (select unnest(array[n.clean, drugref.short_name(n.clean)]) as short) c
+  cross join lateral (select translate(c.short, '๐๑๒๓๔๕๖๗๘๙ -‐–', '0123456789') as key) k
+where length(k.key) > 2 and strpos(sqlc.arg(within)::text, k.key) > 0 group by k.key;
+
+-- name: CleanNames :many
+select drugref.name_key(n.name)::text as clean, drugref.short_name(drugref.name_key(n.name))::text as short from unnest(sqlc.arg(names)::text[]) with ordinality n (name, place) order by n.place;
 
 -- name: FindItems :many
 -- The items to copy that have every one of these words somewhere in their names or ingredients, or whose registration

@@ -11,6 +11,35 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const cleanNames = `-- name: CleanNames :many
+select drugref.name_key(n.name)::text as clean, drugref.short_name(drugref.name_key(n.name))::text as short from unnest($1::text[]) with ordinality n (name, place) order by n.place
+`
+
+type CleanNamesRow struct {
+	Clean string
+	Short string
+}
+
+func (q *Queries) CleanNames(ctx context.Context, names []string) ([]CleanNamesRow, error) {
+	rows, err := q.db.Query(ctx, cleanNames, names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CleanNamesRow
+	for rows.Next() {
+		var i CleanNamesRow
+		if err := rows.Scan(&i.Clean, &i.Short); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findIngredients = `-- name: FindIngredients :many
 select i.id, m.main_id, i.code, i.name_en, v.applied_at as merged_at from drugref.ingredient i join drugref.ingredient_main m on m.id = i.id left join drugref.release v on v.id = i.merged_release_id
 where i.id = any ($1::bigint[]) or i.code = any ($2::text[])
@@ -109,29 +138,32 @@ func (q *Queries) FindItems(ctx context.Context, arg FindItemsParams) ([]int64, 
 }
 
 const findNames = `-- name: FindNames :many
-select k.text::text as text, coalesce(min(n.name) filter (where not n.is_trade), min(n.name))::text as name, bool_and(n.is_trade)::boolean as is_trade_name,
+select k.key::text as key, coalesce(min(n.name) filter (where not n.is_trade), case when count(distinct n.name) = 1 then min(n.name) else min(left(n.called, length(n.called) - length(n.clean) + length(c.short))) end)::text as name, bool_and(n.is_trade)::boolean as is_trade_name,
   (case when count(distinct coalesce(n.ingredient, '')) = 1 then coalesce(min(n.ingredient), '') else '' end)::text as ingredient,
   (case when count(distinct coalesce(n.strength, '')) = 1 then coalesce(min(n.strength), '') else '' end)::text as strength_text
 from (
-  select drugref.name_keys(v.trade_name, v.name_th, null) as keys, v.trade_name || coalesce(' (' || v.name_th || ')', '') as name, v.generic_name as ingredient, v.strength_text as strength, true as is_trade from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug' and drugref.name_keys(v.trade_name, v.name_th, v.generic_name) && $1::text[]
-  union all select distinct drugref.name_keys(v.generic_name, null, null), v.generic_name, null, null, false from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug' and drugref.name_keys(v.trade_name, v.name_th, v.generic_name) && $1::text[]
-  union all select drugref.name_keys(g.name_en, g.name_th, null), g.name_en || coalesce(' (' || g.name_th || ')', ''), null, null, false from drugref.ingredient g where drugref.name_keys(g.name_en, g.name_th, null) && $1::text[]
-  union all select drugref.name_keys(a.alias, null, null), a.alias, g.name_en, null, false from drugref.ingredient_alias a join drugref.ingredient g on g.id = a.ingredient_id where drugref.name_keys(a.alias, null, null) && $1::text[]) n
-  cross join lateral (select distinct unnest(n.keys)) k (text)
-where k.text = any ($1::text[]) group by k.text
+  select v.trade_name as called, split_part(v.search_text, e'\n', 1) as clean, v.trade_name || coalesce(' (' || v.name_th || ')', '') as name, v.generic_name as ingredient, v.strength_text as strength, true as is_trade from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug'
+  union all select v.name_th, split_part(v.search_text, e'\n', 2), v.trade_name || coalesce(' (' || v.name_th || ')', ''), v.generic_name, v.strength_text, true from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug'
+  union all select distinct v.generic_name, split_part(v.search_text, e'\n', 3), v.generic_name, null, null, false from drugref.item_revision v join drugref.item i on i.current_revision_id = v.id where i.kind = 'drug'
+  union all select g.name_en, drugref.name_key(g.name_en), g.name_en || coalesce(' (' || g.name_th || ')', ''), null, null, false from drugref.ingredient g
+  union all select g.name_th, drugref.name_key(g.name_th), g.name_en || coalesce(' (' || g.name_th || ')', ''), null, null, false from drugref.ingredient g
+  union all select a.alias, drugref.name_key(a.alias), a.alias, g.name_en, null, false from drugref.ingredient_alias a join drugref.ingredient g on g.id = a.ingredient_id) n
+  cross join lateral (select unnest(array[n.clean, drugref.short_name(n.clean)]) as short) c
+  cross join lateral (select translate(c.short, '๐๑๒๓๔๕๖๗๘๙ -‐–', '0123456789') as key) k
+where length(k.key) > 2 and strpos($1::text, k.key) > 0 group by k.key
 `
 
 type FindNamesRow struct {
-	Text         string
+	Key          string
 	Name         string
 	IsTradeName  bool
 	Ingredient   string
 	StrengthText string
 }
 
-// Which of these are the whole name of a drug or an ingredient, in the way of IsDrug and with its indexes. What is in it and how strong it is are ” when they are not the same for all that go by the name.
-func (q *Queries) FindNames(ctx context.Context, texts []string) ([]FindNamesRow, error) {
-	rows, err := q.db.Query(ctx, findNames, texts)
+// What has its whole name in this key, without spaces and dashes, also when that is without the strength at its end. It reads every name once, so a long key takes no longer. The names are those of drugref.name_key, as the search has them. What is in it and how strong it is are ” when they are not the same for all that go by the name. If their names are not, it gives what they go by, without a strength.
+func (q *Queries) FindNames(ctx context.Context, within string) ([]FindNamesRow, error) {
+	rows, err := q.db.Query(ctx, findNames, within)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +172,7 @@ func (q *Queries) FindNames(ctx context.Context, texts []string) ([]FindNamesRow
 	for rows.Next() {
 		var i FindNamesRow
 		if err := rows.Scan(
-			&i.Text,
+			&i.Key,
 			&i.Name,
 			&i.IsTradeName,
 			&i.Ingredient,

@@ -242,12 +242,12 @@ func (q *Queries) SetJob(ctx context.Context, job string) error {
 }
 
 const setLimit = `-- name: SetLimit :exec
-select set_config('statement_timeout', '30s', true)
+select set_config('statement_timeout', $1::text, true)
 `
 
-// How long one statement may take, for a transaction without a scope.
-func (q *Queries) SetLimit(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, setLimit)
+// How long one statement may take, such as 30s.
+func (q *Queries) SetLimit(ctx context.Context, most string) error {
+	_, err := q.db.Exec(ctx, setLimit, most)
 	return err
 }
 

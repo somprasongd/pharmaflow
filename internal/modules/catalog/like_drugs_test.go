@@ -1,9 +1,17 @@
 package catalog
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+	"unicode"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
@@ -46,10 +54,18 @@ func TestProductThatIsNamedLikeADrug(t *testing.T) {
 	nine := add(t, s, owner, false, own("Nine9lol", "Ibuprofen", "9 mg"))
 	next := add(t, s, owner, false, own("Otherbranchol", "สมมติซาริน", "2 mg")) // only the shop of the other legal entity has it
 	theirs := add(t, s, stranger, false, own("Farmadeup", "สมมติไกลซิน", "1 mg"))
-	exec(t, d.Owner, fmt.Sprintf("insert into catalog.shop_product (shop_id, product_id) values (1, %d), (1, %d), (1, %d), (2, %d), (3, %d)", first, second, nine, next, theirs))
+	others := ""
+	for _, name := range [][2]string{{"Made-down 10 mg"}, {"Thaione", "มดสมมติ๙เอ"}, {"Thaitwo", "สมมติ๑๒ฟอร์ต"}, {"Thaithree", "ยาสมมติน้ำดำ 5 มก."}, {"Ｗｉｄｅｕｐｏｌ"}, {"Upolmade 12 500 mg"}} {
+		one := bare(ptr("drug"))
+		if one.TradeName = name[0]; name[1] != "" {
+			one.NameTh = &name[1]
+		}
+		others += fmt.Sprintf(", (1, %d)", add(t, s, owner, false, one))
+	}
+	exec(t, d.Owner, fmt.Sprintf("insert into catalog.shop_product (shop_id, product_id) values (1, %d), (1, %d), (1, %d), (2, %d), (3, %d)%s", first, second, nine, next, theirs, others))
 	const madeUp = "[like trade own|Madeupol 250 mg|สมมติฟอร์มิน|250 mg][like trade own|Madeupol|สมมติฟอร์มิน|500 mg]"
 	const paracetamol, inThai = "[like central|Paracetamol|-|-]", "[like central|Paracetamol (พาราเซตามอล)|-|-]"
-	const vitamin = "[word trade central|ASCORBIC ACID TABLETS (วิตามินซี)|Vitamin c|-]"
+	const vitamin = "[word trade central|วิตามิน ซี|Vitamin c|-]"
 	for i, c := range []struct{ name, want string }{
 		{"แผงparacetamol500เม็ด", paracetamol},
 		{"ยาแก้ปวดพาราเซตามอลกล่องใหม่", inThai},
@@ -63,6 +79,25 @@ func TestProductThatIsNamedLikeADrug(t *testing.T) {
 		{"ครีมวิตามินซีหน้าใส", vitamin},
 		{"ซาร่าแผง", "[word trade central|SARA (ซาร่า)|Paracetamol|-]"},
 		{"วิตามินซี madeupol", madeUp + vitamin},
+		{"Ibumed 400 แผง", "[like trade central|IBUMED 400 (ไอบูเมด 400)|Ibuprofen|400 mg]"},
+		{"vitamin b12 เม็ด", "[word central|vitamin b12|Cyanocobalamin|-]"},
+		{"น้ำมันยูคาลิปตัส ขวด", "[like central|Eucalyptus oil (น้ำมันยูคาลิปตัส)|-|-]"},
+		{"ยาน้ำไพราคอน", "[like trade central|PYRACON LIQUID (ยาน้ำไพราคอน)|Paracetamol|0.12 g/5 mL]"},
+		{"ＰＡＲＡＣＥＴＡＭＯＬ แผง", paracetamol},
+		{"timomac ขวด", "[like trade central|TIMO-MAC|Timolol|0.5 %]"},
+		{"Atorvastatin calcium 20 mg แผง", "[like central|atorvastatin calcium|Atorvastatin|-]"},
+		{"Omeprazole magnesium", "[like central|omeprazole magnesium|Omeprazole|-]"},
+		{"Zinc oxide ผง", "[word central|Zinc oxide|-|-]"},
+		{"Lispril แผง", "[like trade central|LISPRIL|Lisinopril|-]"},
+		{"Lispril 10 mg แผง", "[like trade central|LISPRIL 10 MG (ลิสพริล 10 มก.)|Lisinopril|10 mg]"},
+		{"ลิสพริล แผง", "[like trade central|ลิสพริล|Lisinopril|-]"},
+		{"Partamol แผง", "[like trade central|PARTAMOL|Paracetamol|-]"},
+		{"madedown แผง", "[like trade own|Made-down 10 mg|-|-]"},
+		{"มดสมมติ๙เอ แผง", "[like trade own|Thaione|-|-]"},
+		{"กล่อง สมมติ12ฟอร์ต", "[like trade own|Thaitwo|-|-]"},
+		{"ยาสมมตินํ้าดำ แผง", "[like trade own|Thaithree|-|-]"},
+		{"wideupol แผง", "[like trade own|Ｗｉｄｅｕｐｏｌ|-|-]"},
+		{"upolmade-12 แผง", "[like trade own|Upolmade 12 500 mg|-|-]"},
 		{"แปรงสีฟันเด็ก", ""},
 		{"ผ้าก๊อซพันแผล", ""},
 		{"Madeupolish ขวด", ""},
@@ -74,6 +109,68 @@ func TestProductThatIsNamedLikeADrug(t *testing.T) {
 		if got != c.want {
 			t.Errorf("POS-03/S63 POS-03/S73 %s: %s, want %s", c.name, got, c.want)
 		}
+	}
+}
+
+// Every name of the central data is found when it is the name of a product, and with a word after it. In less than three
+// letters, or four in Thai, there is no name.
+func TestEveryCentralNameIsFound(t *testing.T) {
+	d := dbtest.NewWithCentralData(t)
+	exec(t, d.Owner, people)
+	s := New(db.New(d.App), drugref.New(), nothingMoved)
+	rows, _ := d.Owner.Query(t.Context(), `select distinct n from drugref.item i join drugref.item_revision v on v.id = i.current_revision_id, unnest(array[v.trade_name, v.name_th, v.generic_name]) n where i.kind = 'drug' and n is not null
+		union select n from drugref.ingredient, unnest(array[name_en, name_th]) n where n is not null union select alias from drugref.ingredient_alias`)
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(names) < 20000 {
+		t.Fatalf("%d names: %v", len(names), err)
+	}
+	var short atomic.Int32
+	var all sync.WaitGroup
+	for some := range slices.Chunk(names, len(names)/8+1) {
+		all.Go(func() {
+			if err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) error {
+				clean, err := s.drugs.CleanNames(ctx, r, some)
+				if err != nil {
+					return err
+				}
+				within := ""
+				for _, name := range clean {
+					within += drugref.Key(name.Clean) + "\n"
+				}
+				central, err := s.drugs.FindNames(ctx, r, within)
+				if err != nil {
+					return err
+				}
+				found, called := map[string][]catalogapi.LikeDrug{}, []string{}
+				for _, one := range central {
+					found[one.Key], called = []catalogapi.LikeDrug{{Name: one.Name}}, append(called, one.Name)
+				}
+				its, err := s.drugs.CleanNames(ctx, r, called)
+				keys := map[string]string{}
+				for i, name := range its {
+					keys[called[i]] = drugref.Key(name.Clean)
+				}
+				for i, name := range clean {
+					key := drugref.Key(name.Clean)
+					if n := len([]rune(key)); n < 3 || n < 4 && strings.ContainsFunc(key, func(c rune) bool { return unicode.Is(unicode.Thai, c) }) {
+						short.Add(1)
+						continue
+					}
+					for _, product := range []string{name.Clean, name.Clean + " แผง"} {
+						if !slices.ContainsFunc(nearest([]string{product}, found), func(o catalogapi.LikeDrug) bool { return strings.Contains(keys[o.Name], key) }) {
+							t.Errorf("POS-03/S63 %q of %q is like %v", product, some[i], nearest([]string{product}, found))
+						}
+					}
+				}
+				return err
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	all.Wait()
+	if t.Logf("%d names, and %d of them are too short", len(names), short.Load()); short.Load() > 20 {
+		t.Errorf("POS-03/S63 %d names are too short to be found", short.Load())
 	}
 }
 
@@ -96,6 +193,20 @@ func TestNamedLikeADrugStopsNothing(t *testing.T) {
 		t.Errorf("POS-03/S63 POS-03/S74 confirming it: %s", got)
 	}
 	exec(t, d.Owner, "grant select on drugref.ingredient_alias to pharmaflow_app")
+	other, err := d.Owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Exec(t.Context(), "lock table drugref.ingredient_alias"); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	if got := namedLike(whatTillsSaid(t, s, owner, id).LikeDrugs); got != "not compared" || time.Since(began) > 8*time.Second {
+		t.Errorf("POS-03/S74 when it takes too long: %s after %v", got, time.Since(began))
+	}
+	if err := other.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if got := change(t, s, owner, id, false, func(d *details) { d.Kind = ptr("drug") }); got != "<nil>" {
 		t.Fatal(got)
 	}

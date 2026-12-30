@@ -199,6 +199,7 @@ const likeTwo: LikeDrug = { name: 'Made-up two', ingredient: 'สมมติฟ
 test.each<[string, string, LikeDrug]>([
   ['63 a drug', 'ชื่อคล้ายยา Made-up two', likeTwo],
   ['73 an everyday word that is a trade name', 'มีคำที่ตรงกับชื่อการค้าของยา Made-up two', { ...likeTwo, isEveryday: true }],
+  ['73 an everyday word that is in a drug of the shop', 'มีคำที่ตรงกับชื่อตัวยา สมมติฟอร์มิน', { ...likeTwo, isEveryday: true, isTradeName: false }],
   ['73 an everyday word that is an ingredient', 'มีคำที่ตรงกับชื่อตัวยา สมมติซี', { name: 'สมมติซี', isEveryday: true }],
 ])('POS-03/S%s is named, and it can still be confirmed', async (_, title, like) => {
   said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null, likeDrugs: [like] } satisfies TillProduct
@@ -214,7 +215,7 @@ test.each<[string, string, LikeDrug]>([
 test('POS-03/S63 a drug of the shop can be opened, and it says how many more there are', async () => {
   said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null, likeDrugs: [likeTwo, ...[3, 4, 5, 6].map((productId) => ({ name: `Made-up ${productId}`, productId }))] } satisfies TillProduct
   await open('Made-up one')
-  expect(part()?.textContent).toContain('Made-up 3 · ไม่ทราบว่าความแรงใด · ยาของร้าน')
+  expect(part()?.textContent).toContain('Made-up 3 · ตัวยา ไม่ทราบ · ไม่ทราบว่าความแรงใด · ยาของร้าน')
   expect([part()?.textContent.includes('มีอีก 2 ตัว'), button('เปิดดู Made-up 5')]).toEqual([true, undefined])
   await push('เปิดดู Made-up two 500 mg')
   expect(dialog()?.querySelector('h2')?.textContent).toBe('Made-up two')
@@ -226,6 +227,15 @@ test.each([['not there', {}], ['of another shape', { likeDrugs: 'x' }], ['null',
   expect([part()?.textContent.includes('ยังเทียบชื่อยาไม่ได้'), facts()['ชื่อที่ใส่ไว้']]).toEqual([true, 'ของสมมติ 1'])
   await push('ข้อมูลถูกแล้ว')
   expect(sent).toHaveLength(1)
+})
+
+test('POS-03/S63 when it was confirmed it says nothing of confirming, and drugs of the central data have no buttons', async () => {
+  const central = [1, 2, 3, 4].map((n) => ({ name: `Made-up central ${n}`, isTradeName: true }))
+  said[1] = { adds: [add(1)], lookedAt: '2026-12-29T03:00:00Z', lookedBy: 'คนสมมติ', likeDrugs: central } satisfies TillProduct
+  await open('Made-up one')
+  const text = part()?.textContent
+  expect([text?.includes('แล้วเปลี่ยนชนิด'), text?.includes('ก่อนยืนยัน'), text?.includes('มีอีก 1 ตัว'), text?.includes('ค้นชื่อยา')]).toEqual([true, false, true, false])
+  expect([...part()?.querySelectorAll('div') ?? []].filter((box) => !box.textContent)).toEqual([])
 })
 
 test('POS-03/S63 a name like no drug says nothing of drugs', async () => {
