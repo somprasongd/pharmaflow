@@ -18,7 +18,7 @@ export function useStray() {
 }
 
 /** As if somebody had typed it, so that React knows. */
-function put(field: HTMLInputElement, text: string) {
+export function put(field: HTMLInputElement, text: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
   field.dispatchEvent(new Event('input', { bubbles: true }))
 }

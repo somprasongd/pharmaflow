@@ -84,7 +84,7 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
   }
   return (
     // On a phone two lines have to fit over the button to pay (POS-02/S145).
-    <li ref={row} data-line={key} className={`flex flex-col gap-2 border-b border-border px-3 py-3 max-sm:gap-1 max-sm:py-1 ${isChosen ? 'bg-accent outline-2 -outline-offset-2 outline-primary' : isLast ? 'bg-secondary' : ''}`}>
+    <li ref={row} data-line={key} className={`flex flex-col gap-2 border-b border-border px-3 py-3 max-sm:py-1 ${isChosen ? 'bg-accent outline-2 -outline-offset-2 outline-primary' : isLast ? 'bg-secondary' : ''}`}>
       <div className="flex items-start justify-between gap-3">
         {/* No higher than the amount, so that a line with one is not higher than another. */}
         {pictures && <SmallPicture className="-my-1" source={pictures(productId)} open={{ label: `ดูรูป ${name}`, onOpen: (picture) => onPicture(line, picture) }} />}

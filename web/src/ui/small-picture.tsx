@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { problemOf } from './answers'
 import { Picture } from './stored-file'
 
@@ -8,8 +8,9 @@ const atOnce = 2
 /** How long to wait after each time in a row that it did not work. The last one again and again. */
 const pauses = [1_000, 2_000, 5_000, 10_000, 30_000]
 const pauseAfter = (failed: number) => pauses[Math.min(failed, pauses.length) - 1]
-/** Of the server and not of one picture, as no answer at all: every other one would get the same. */
-const forAll = ['files_busy', 'database_unavailable']
+/** Of the server and not of one picture, as no answer at all: every other one would get the same. locked: this device let somebody in by itself, and
+ *  the server knows of nobody until the next PIN (gate.tsx). Then they come. */
+const forAll = ['files_busy', 'database_unavailable', 'locked']
 
 const sleep = (ms: number | undefined, signal: AbortSignal) => new Promise<void>((go, stop) => {
   signal.throwIfAborted()
@@ -121,14 +122,26 @@ export function SmallPicture({ source, open, className = '' }: { source?: Source
   return <span ref={place} aria-hidden={!open} className={`relative block size-9 shrink-0 ${className}`}>{source && isNear && <Loaded key={source.queryKey.join(' ')} source={source} open={open} />}</span>
 }
 
-function Loaded({ source: { queryKey, queryFn, kept }, open }: { source: Source; open?: Open | undefined }) {
+/** Those that this device had. The server may have a good one in place of one that does not open. */
+const fromDevice = new WeakSet<Blob>()
+async function ofDevice(kept: Source['kept']) {
+  const picture = await kept?.()
+  if (picture) fromDevice.add(picture)
+  return picture
+}
+
+function Loaded({ source: { queryKey: its, queryFn, kept }, open }: { source: Source; open?: Open | undefined }) {
   const client = useQueryClient()
+  // The same one each time, or the picture is drawn again. Another one has another Loaded.
+  const [queryKey] = useState(its)
   const [isShown, setShown] = useState(false)
-  const { data } = useQuery({
+  /** What this device has of it cannot be opened. */
+  const isBad = useRef(false)
+  const { data, dataUpdatedAt, refetch } = useQuery({
     // Not the key of the file itself: whoever opens it waits for one answer, and not for as long as it takes.
     queryKey: ['small', ...queryKey],
     queryFn: async ({ signal }) => {
-      const picture = client.getQueryData<Blob>(queryKey) ?? await kept?.() ?? await lineOf(client)((stop) => queryFn({ signal: stop }), signal)
+      const picture = client.getQueryData<Blob>(queryKey) ?? (isBad.current ? null : await ofDevice(kept)) ?? await lineOf(client)((stop) => queryFn({ signal: stop }), signal)
       client.setQueryData(queryKey, picture)
       letGo(client)
       return picture
@@ -138,11 +151,18 @@ function Loaded({ source: { queryKey, queryFn, kept }, open }: { source: Source;
     staleTime: Infinity, // another picture has another number
     gcTime: Infinity, // until Round is over, or letGo
   })
+  const tell = useCallback((is: boolean) => {
+    setShown(is)
+    if (is || !data || !fromDevice.has(data) || isBad.current) return
+    isBad.current = true
+    client.removeQueries({ queryKey, exact: true })
+    void refetch()
+  }, [client, data, queryKey, refetch])
   return data && (
     <>
-      <Picture blob={data} height={108} onShown={setShown} className="size-full object-contain" />
+      <Picture key={dataUpdatedAt} blob={data} height={108} onShown={tell} className="size-full object-contain" />
       {/* Larger than the picture, for a finger, and never over what is under it. */}
-      {isShown && open && <button type="button" aria-label={open.label} className="absolute -inset-x-1 -top-1 bottom-0 rounded-sm" onClick={() => open.onOpen(data)} />}
+      {isShown && open && <button type="button" aria-label={open.label} className="absolute -inset-1 rounded-sm" onClick={() => open.onOpen(data)} />}
     </>
   )
 }

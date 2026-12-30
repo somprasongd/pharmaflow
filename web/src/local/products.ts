@@ -176,7 +176,7 @@ function lookInOther(products: Iterable<Indexed>, typed: string) {
 
 /** Null: not known, also when it is no number that a stock can have. */
 const isSome = (count?: number) => (typeof count === 'number' && count >= 0 ? count > 0 : null)
-const stockOf = ({ stock }: SaleProduct) => ({ true: 'in', false: 'out', null: 'unknown' } as const)[`${isSome(stock?.sellable)}`]
+export const stockOf = ({ stock }: SaleProduct) => ({ true: 'in', false: 'out', null: 'unknown' } as const)[`${isSome(stock?.sellable)}`]
 const places = { in: 0, unknown: 1, out: 2 }
 const hitOf = (product: SaleProduct, nearBecause: Near[]): Hit =>
   ({ product, nearBecause, stock: stockOf(product), hasExpired: isSome(product.stock?.expired), hasKeptApart: isSome(product.stock?.keptApart) })

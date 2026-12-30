@@ -13,7 +13,7 @@ import { shownOf, withReal, withWas } from '@/local/added-products'
 import type { NewProduct } from '@/local/new-product'
 import type { OpenBill, OpenBills } from '@/local/open-bill'
 import type { OtherPaid } from '@/local/paid'
-import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
+import { catalogueOf, isRefused, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
 import type { Saved } from '@/local/sale-store'
 import { UNKNOWN } from '@/ui/unknown'
@@ -220,6 +220,16 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     if (!because.length) return add(product, unit, quantity, note)
     warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${nameInSale(product)} (${unit.name})`, text: [whyNot(product, because), note].filter(Boolean).join(' · ') })
   }
+  /** A quick button. before: what stood in the search. A quantity that waits there is for this one, as for a scan. */
+  function press(id: number, before: string) {
+    const entry = readEntry(before)
+    if (entry.is === 'wrong_quantity') return take(entry)
+    const isCount = entry.is === 'words' && !entry.words
+    const [quantity, note] = isCount ? [entry.quantity, ''] : [1, unusedNote(before.trim())]
+    const product = around.products.get(id)
+    if (!product) return warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${nameOf(id)}`, text: ['เครื่องนี้อ่านข้อมูลของสินค้านี้ไม่ได้', note].filter(Boolean).join(' · ') })
+    put({ product, unit: unitOf(product, quantity), because: product.cannotSellBecause.filter(isRefused) }, quantity, note)
+  }
   /** Of a number that is on several, as they are now: that may be other than when it was scanned. */
   function choose(code: string, { product, unit }: Place, quantity: number) {
     const now = catalogue.scan(code)
@@ -247,6 +257,9 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
       .map((unit) => ({ unit, priced: priceLine({ product: its!.product, unitRetiredAt: unit.retiredAt, prices: unit.prices, quantity, isMember: false, drugBulkPrice: around.drugBulkPrice, at: around.at }) }))
     return all.find(({ priced }) => priced.totalSatang !== null) ?? all[0]
   }
+
+  /** Without a unit the cart refuses it, and says so. */
+  const unitOf = (product: SaleProduct, quantity: number) => offerOf(product, quantity)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}`, factor: 1, barcodes: [] }
 
   const close = (id: number) => act((now) => ({ ...now, troubles: now.troubles.filter((each) => each.id !== id) }))
   /** What it said is not so any more. still: the text of what is. */
@@ -332,6 +345,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, mayBeSold, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, swap, choose, take, takeScan, refuseScan, offerOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
+  return { ...state, mayBeSold, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, swap, choose, take, press, takeScan, refuseScan, offerOf, unitOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
 }
 export type Sale = ReturnType<typeof useSale>

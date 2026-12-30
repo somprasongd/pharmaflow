@@ -11,6 +11,7 @@ import type { ProductInShop } from '@/local/sale-data'
 import { every } from '@/local/sale-pull'
 import { openStore } from '@/local/store'
 import { codeOf, lot, people, setOf, staffName, thing } from '@/samples/sale'
+import { tellOver } from '@/ui/dialog'
 import { Round } from '@/ui/round'
 import { choose, click, find, mount, pass, scan, settled, until } from '@/ui/testing'
 import { TillPage } from './till-page'
@@ -77,7 +78,8 @@ async function open() {
 }
 async function selling(...ids: number[]) { const close = await open(); for (const id of ids) await scan(codeOf(id)); return close }
 /** As the program does before, for a set that came since (picture-pull.ts). The store of the test cannot copy a Blob of happy-dom. */
-async function keep(...ids: number[]) {
+async function keep(...ids: number[]) { return keepAs((id) => `picture ${id} of this device`, ...ids) }
+async function keepAs(what: (id: number) => string, ...ids: number[]) {
   const main = openStore()
   const store = pictureStore(main)
   onTestFinished(() => { store.close(); main.db.close() })
@@ -85,7 +87,7 @@ async function keep(...ids: number[]) {
   if ('is' in wanted) throw new Error('no set')
   const kept = await store.tidy(wanted.its)
   if (!kept || 'is' in kept) throw new Error('nothing can be kept')
-  for (const id of ids) expect(await store.keep({ id, size: 9, data: new RealBlob([`picture ${id} of this device`]) as Blob, at: 1 }, kept.mark)).toBe(true)
+  for (const id of ids) expect(await store.keep({ id, size: 9, data: new RealBlob([what(id)]) as Blob, at: 1 }, kept.mark)).toBe(true)
 }
 
 test('POS-01/S45 a row of the search has the picture of its own product, and one without a picture has empty room', async () => {
@@ -157,6 +159,31 @@ test('POS-01/S48 a picture of another database than the set is not shown, nor on
   await shows(() => expect(cart()).toEqual([[name(1), 'picture 71'], [name(2), 'picture 70']]))
 })
 
+const asButtons = () => products.map((each) => ({ ...each, isQuick: each.id !== 2 }))
+const quick = () => seen('[data-slot=quick-buttons] button').map(([its, of]) => [its?.split(' ')[1], of])
+test('POS-01/S49 POS-01/S50 a quick button has the picture of its own product, or empty room, and no room when the shop shows none', async () => {
+  server.set.mockImplementation(async () => answer(set({}, asButtons())))
+  await selling(2, 1)
+  await shows(() => expect(quick()).toEqual([['Alpha', 'picture 90'], ['Gamma', 'empty'], ['Alpha', 'picture 60']]))
+  server.set.mockImplementation(async () => answer(set({ settings: { ...set().settings, showPictures: false } }, asButtons().map((each) => ({ ...each, pictureId: undefined })))))
+  await pass(every)
+  await shows(() => expect(quick()).toEqual([['Alpha', 'no room'], ['Gamma', 'no room'], ['Alpha', 'no room']]))
+  await click(find('[data-slot=quick-buttons] button'))
+  expect(find<HTMLInputElement>(`[aria-label="จำนวน ${name(1)}"]`).value).toBe('2')
+})
+test('POS-01/S53 a picture of this device that does not open is asked for at the server, once', async () => {
+  const close = await selling(1)
+  await keepAs(() => 'broken', 90)
+  server.set.mockImplementation(async () => answer(set({ serverTime: Date.now() + 60_000 })))
+  await pass(every)
+  await act(settled)
+  await close()
+  server.picture.mockClear()
+  await selling(1)
+  await shows(() => expect(cart()).toEqual([[name(1), 'picture 90']]))
+  expect(server.picture.mock.calls).toEqual([[90]])
+})
+
 test('POS-02/S153 a picture stays with its product when a line goes, comes in another order, and after the bill was put aside', async () => {
   await selling(1, 2, 3)
   const all = [[name(1), 'picture 90'], [name(2), 'picture 70'], [name(3), 'empty']]
@@ -216,6 +243,15 @@ test('POS-02/S155 a scan over a picture goes into the bill, closes it, and press
   expect(other).toBeTruthy()
   await scan(codeOf(3))
   expect([dialog(), cart().length]).toEqual([other, 2])
+})
+test('POS-02/S163 a scan while something else is open over a picture is not in the bill, and the picture says so', async () => {
+  await selling(1)
+  await shows(() => expect(button('ดูรูป')).toBeTruthy())
+  await click(button(`ดูรูป ${name(1)}`)!)
+  await act(async () => tellOver('หน้าต่างสมมติ', 'ปิดก่อน'))
+  expect(document.querySelectorAll('[role=dialog]')).toHaveLength(2)
+  await scan(codeOf(2))
+  expect([cart().length, find('[data-slot=product-picture]').textContent.includes('ยังไม่ได้ใส่สินค้าที่ยิง')]).toEqual([1, true])
 })
 test('POS-02/S156 while no picture comes, the next scan, a change and the payment go on', async () => {
   server.picture.mockImplementation(() => new Promise(() => {}))

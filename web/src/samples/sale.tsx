@@ -16,7 +16,7 @@ import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { bahtOf } from '@/ui/money'
 
-// The page to sell on, with a shop that is made up: /samples.html?sale, and ?sale=5000 for so many products. With &pictures two of three products have one.
+// The page to sell on, with a shop that is made up: /samples.html?sale, and ?sale=5000 for so many products. With &pictures two of three products have one, and with &quick=24 so many are quick buttons.
 
 export const price = (satang: number, more: Partial<ShopPrice> = {}): ShopPrice => ({ kind: 'retail', minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0, ...more })
 export const lot = (id: number, productId: number, more: Partial<LotInShop> = {}): LotInShop => ({ id, productId, expiresOn: '2099-01-31', sellable: 100, quarantined: 0, toDestroy: 0, ...more })
@@ -87,14 +87,14 @@ async function drawnBox(_: unknown, id: number): Promise<Blob | null> {
 const client = new QueryClient()
 
 /** The whole way of a bill. The page to pay on, the lock and the new data are made up here (issues 45 and 304). */
-export function SaleSample({ count, hasPictures = false }: { count: number; hasPictures?: boolean }) {
+export function SaleSample({ count, hasPictures = false, quick = 0 }: { count: number; hasPictures?: boolean; quick?: number }) {
   const [bills] = useState(openBills)
   const [person, setPerson] = useState<SaleInput['person'] | null>(people[0]!)
   const [n, setN] = useState(1)
   const [isOpen, setOpen] = useState(false)
   const [paying, setPaying] = useState<{ bill: ToPay; done: (how: Paid) => void }>()
   const leave = (how: Paid) => { paying?.done(how); setPaying(undefined) }
-  const [set, setSet] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...priced, ...rest], [...first.lots, ...priced.map(({ id }) => lot(id, id)), ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
+  const [set, setSet] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...priced, ...rest].map((each, i) => (i < quick ? { ...each, isQuick: true } : each)), [...first.lots, ...priced.map(({ id }) => lot(id, id)), ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
   const pictures = useMemo(() => (hasPictures ? picturesOf({ ...set, products: set.products.map((each) => (each.id % 3 ? { ...each, pictureId: each.id } : each)) }, drawnBox) : undefined), [set, hasPictures])
   return (
     <main className="flex h-dvh flex-col">

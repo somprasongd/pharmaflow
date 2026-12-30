@@ -61,7 +61,7 @@ export function InShopForm({ seen, onSend, onCancel }: FormProps<ProductInShopSa
         {!shop && <StillStopped seen={seen} of={['not_in_shop']} />}
         <TextField label="ที่เก็บ" autoComplete="off" hint="ตู้และชั้น เช่น A-2 เว้นว่างถ้าไม่ได้ตั้ง" value={place} onChange={setPlace} error={errorOf(wrong, 'storagePlace')} />
         <TextField label={`จุดสั่งซื้อ (${baseUnit})`} autoComplete="off" inputMode="numeric" hint={`นับเป็นหน่วยฐาน คือ ${baseUnit} · เว้นว่างถ้าไม่ได้ตั้ง ซึ่งไม่เหมือน 0`} value={point} onChange={setPoint} error={errorOf(wrong, 'reorderPoint')} />
-        <CheckboxField label="เป็นปุ่มขายบ่อย" hint="ไม่เกิน 24 ตัวต่อสาขา · รุ่นนี้ตั้งไว้ก่อนได้ หน้าขายยังไม่แสดงปุ่ม" checked={isQuick} onChange={setIsQuick} error={errorOf(wrong, 'isQuick')} />
+        <CheckboxField label="เป็นปุ่มขายบ่อย" hint="ขึ้นเป็นปุ่มใต้ช่องค้นหาของหน้าขาย · ไม่เกิน 24 ตัวต่อสาขา" checked={isQuick} onChange={setIsQuick} error={errorOf(wrong, 'isQuick')} />
       </Form>
     </ConfirmDialog>
   )

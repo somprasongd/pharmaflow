@@ -31,6 +31,8 @@ type SaleSearchProps = Pick<Sale, 'catalogue' | 'offerOf' | 'around' | 'unread' 
   /** On the line of the label. */
   beside?: ReactNode
   pictures?: Pictures | undefined
+  /** Under the search, as long as it finds nothing: the bill needs the room. */
+  quick?: ReactNode
 }
 
 /** What is typed, as scan() of the products takes it when it is a barcode, also one with letters. */
@@ -39,7 +41,7 @@ function entryOf(catalogue: Catalogue, typed: string): Entry {
   return entry.is === 'words' && entry.words && catalogue.scan(entry.words).is !== 'unknown' ? { is: 'code', quantity: entry.quantity, code: entry.words } : entry
 }
 
-export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onNew, onMove, shortcut, beside, turn, pictures }: SaleSearchProps) {
+export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onNew, onMove, shortcut, beside, turn, pictures, quick }: SaleSearchProps) {
   const id = useId()
   const [typed, setTyped] = useState('')
   // What was typed for one bill, such as 3*, is not for the one that came in its place.
@@ -114,6 +116,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
           </button>
         ))}
       </div>
+      {!hits.length && quick}
     </div>
   )
 }
