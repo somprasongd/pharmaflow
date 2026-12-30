@@ -13,6 +13,30 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ChoiceStopped.
+const (
+	DrugChanged     ChoiceStopped = "drug_changed"
+	LabelChanged    ChoiceStopped = "label_changed"
+	LabelGone       ChoiceStopped = "label_gone"
+	PhraseWithdrawn ChoiceStopped = "phrase_withdrawn"
+)
+
+// Valid indicates whether the value is a known member of the ChoiceStopped enum.
+func (e ChoiceStopped) Valid() bool {
+	switch e {
+	case DrugChanged:
+		return true
+	case LabelChanged:
+		return true
+	case LabelGone:
+		return true
+	case PhraseWithdrawn:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LabelAudience.
 const (
 	Adult LabelAudience = "adult"
@@ -141,6 +165,9 @@ func (e OwnLabelDecisionDecision) Valid() bool {
 		return false
 	}
 }
+
+// ChoiceStopped Why it is in toChooseAgain. label_changed: it is for other people or another drug now. label_gone: it is not in use, or not for this product
+type ChoiceStopped string
 
 // ChosenLabel defines model for ChosenLabel.
 type ChosenLabel struct {
@@ -290,6 +317,25 @@ type LabelsOfProduct struct {
 	ToChoose    []string `json:"toChoose"`
 }
 
+// MadeChoice defines model for MadeChoice.
+type MadeChoice struct {
+	// Audience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
+	Audience LabelAudience `json:"audience"`
+	ChosenAt time.Time     `json:"chosenAt"`
+
+	// ChosenBy Null: they never worked in this shop
+	ChosenBy *string `json:"chosenBy"`
+	Code     string  `json:"code"`
+
+	// Name Of the label now. Null: it is not in use
+	Name *string `json:"name"`
+
+	// Stopped Null: it may be used
+	Stopped *ChoiceStopped `json:"stopped"`
+	Symptom *string        `json:"symptom"`
+	Version int32          `json:"version"`
+}
+
 // NoLabel no_ingredient: the shop said that there is none in it, and not what kind of product it is. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known, or the route is other. The others are about the labels for the same form, route and ingredients. no_label: there is none in any strength. other_strength: each is for another strength. strength_unknown: not every strength of the product is known. strength_not_compared: a label says no strength, or the units cannot be compared, such as 125 mg without in how many mL. With strength_unknown or strength_not_compared a label that is not here at all may still be for this product, and nobody can tell
 type NoLabel string
 
@@ -403,6 +449,9 @@ type Problem struct {
 
 // ProductLabels defines model for ProductLabels.
 type ProductLabels struct {
+	// Choices The same as chosen and then toChooseAgain, with what a person sees of each. A device never gets it
+	Choices []MadeChoice `json:"choices"`
+
 	// Chosen What a pharmacist chose for the legal entity and may be used.
 	Chosen []ChosenLabel `json:"chosen"`
 

@@ -24,9 +24,9 @@ const audiences = { any: 'ไม่ได้แยกผู้ใหญ่กั
 const age = (months: number) => [months >= 12 && `${Math.floor(months / 12)} ปี`, months % 12 && `${months % 12} เดือน`].filter(Boolean).join(' ')
 
 /** Whom the label is for. The source may name no age, and that is not the same as for every age. */
-export function whoFor({ audience, minAgeMonths: from, maxAgeMonths: below }: Pick<DrugLabel, 'audience' | 'minAgeMonths' | 'maxAgeMonths'>) {
+export function whoFor({ code, audience, minAgeMonths: from, maxAgeMonths: below }: Pick<DrugLabel, 'code' | 'audience' | 'minAgeMonths' | 'maxAgeMonths'>) {
   const ages = [from !== null && `ตั้งแต่ ${age(from)}`, below !== null && `ต่ำกว่า ${age(below)}`].filter(Boolean)
-  return `${audiences[audience]} · ${ages.length ? `อายุ${ages.join(' และ')}` : 'ต้นฉบับไม่บอกอายุ'}`
+  return `${audiences[audience]} · ${ages.length ? `อายุ${ages.join(' และ')}` : isOfShop({ code }) ? 'ร้านไม่ได้ระบุอายุ' : 'ต้นฉบับไม่บอกอายุ'}`
 }
 
 /** Where the dose comes from, for who has to fill it in. The whole text of any of them may say one, so nothing here says that there is none. */

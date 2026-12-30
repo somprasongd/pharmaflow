@@ -94,7 +94,7 @@ func choicesFor(ctx context.Context, r db.Reader, goods ...catalog.ToLabel) (cho
 			if err != nil {
 				return all, err
 			}
-			all.aims[l.Code] = drugref.LabelAim{Release: l.Release, Audience: string(l.Audience), Aim: string(aim)}
+			all.aims[l.Code] = drugref.LabelAim{Release: l.Release, Name: l.Name, Audience: string(l.Audience), Aim: string(aim)}
 		}
 	}
 	return all, nil
@@ -112,6 +112,53 @@ func (c choices) of(product int64, fits drugref.Match) (used, again []labelapi.C
 		}
 	}
 	return used, again
+}
+
+// whyStopped is for a choice that is not used any more. A label of the shop with a withdrawn phrase has no aim.
+func (c choices) whyStopped(product int64, l labeldb.ListChoicesRow) labelapi.ChoiceStopped {
+	if l.DrugKey != c.keys[product] {
+		return labelapi.DrugChanged
+	} else if aim := c.aims[l.Code].Aim; aim != "" && aim != l.LabelKey {
+		return labelapi.LabelChanged
+	}
+	for _, o := range c.own[product] {
+		at := slices.IndexFunc(o.Revisions, isAccepted)
+		if own := ownOf(l.Code); own != nil && *own == o.Id && at >= 0 && o.Revisions[at].IsWithdrawn {
+			return labelapi.PhraseWithdrawn
+		}
+	}
+	return labelapi.LabelGone
+}
+
+// toShow is what a person sees of what of gave: the name of the label, who chose it and when, and why it is not used any more. A device never gets it.
+func (c choices) toShow(ctx context.Context, r db.Reader, product int64, again []labelapi.ChosenLabel) ([]labelapi.MadeChoice, error) {
+	var people []int64
+	for _, l := range c.made[product] {
+		people = append(people, l.ChosenBy)
+	}
+	names, err := org.NamesHere(ctx, r, people)
+	used, stopped := []labelapi.MadeChoice{}, []labelapi.MadeChoice(nil)
+	for _, l := range c.made[product] {
+		one := labelapi.MadeChoice{Code: l.Code, Audience: labelapi.LabelAudience(l.Audience), Symptom: l.Symptom, Version: l.Version, Name: known(c.aims[l.Code].Name), ChosenAt: l.ChosenAt.Time, ChosenBy: known(names[l.ChosenBy])}
+		if slices.ContainsFunc(again, func(a labelapi.ChosenLabel) bool {
+			return a.Audience == one.Audience && reflect.DeepEqual(a.Symptom, one.Symptom)
+		}) {
+			why := c.whyStopped(product, l)
+			one.Stopped = &why
+			stopped = append(stopped, one)
+		} else {
+			used = append(used, one)
+		}
+	}
+	return append(used, stopped...), err
+}
+
+// known is nil for a text that nobody knows.
+func known(text string) *string {
+	if text == "" {
+		return nil
+	}
+	return &text
 }
 
 // isOneOf is whether a label may be chosen for the product that fits is of. One that the shop wrote is of one product only.

@@ -58,6 +58,10 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 		if why != "" && len(all.Labels) == 0 {
 			all.NoneBecause = &why
 		}
+		if err != nil {
+			return err
+		}
+		all.Choices, err = made.toShow(ctx, r, id, all.ToChooseAgain)
 		return err
 	})
 	return all, err
