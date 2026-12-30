@@ -1,0 +1,18 @@
+{
+  "about": [
+    "การพิมพ์ฉลากหนึ่งครั้งที่มีครบทุกช่องตามที่เครื่องขายส่งให้ POST /api/label-prints เซิร์ฟเวอร์และเครื่องขายใช้ไฟล์นี้ไฟล์เดียวกัน กติกาอยู่ใน test/scenarios/LBL-04.md · ทุกอย่างเป็นค่าสมมติ ไม่ใช่วิธีใช้ยาจริง",
+    "ในคำขอ print เป็นข้อความ JSON หนึ่งตัวในรายการ prints และต้องเป็นข้อความเดิมทุกครั้งที่ส่งซ้ำ · ช่องที่เว้นไว้เขียนมือเป็น null · ฉลากดวงแรกมาจากฉลากกลางและมีคนแก้หนึ่งช่อง ดวงที่สองคนเขียนเองทั้งดวง"
+  ],
+  "print": {
+    "printId": "00000000-0000-4000-8000-000000000501", "billEventId": "00000000-0000-4000-8000-000000000001",
+    "at": "2026-08-01T10:05:00+07:00", "isBeforeSale": false, "staffId": 1, "epoch": null, "setAt": null,
+    "shopName": "ร้านสมมติ", "shopAddress": "ที่อยู่สมมติ", "shopPhone": "02-000-0000", "day": "1 ส.ค. 2569", "pharmacist": "สมมติ เภสัชกร",
+    "person": { "name": "สมมติ ผู้รับยา", "years": 5, "months": 6 },
+    "labels": [
+      { "line": 1, "copies": 2, "isReprint": false, "drug": "ยาสมมติ ก", "generic": "ตัวยาสมมติ", "strength": "ความแรงสมมติ", "quantity": "1 เม็ด",
+        "usedFor": "ใช้สำหรับสมมติ", "dose": "ขนาดสมมติ", "frequency": "ความถี่สมมติ", "meal": "มื้อสมมติ", "warning": "คำเตือนสมมติ", "edited": ["warning"], "code": "LBL-00000", "release": 3, "isChecked": false },
+      { "line": 2, "copies": 1, "isReprint": true, "drug": "ยาสมมติ ข", "generic": null, "strength": null, "quantity": null,
+        "usedFor": null, "dose": "เขียนเองสมมติ", "frequency": null, "meal": null, "warning": null, "edited": ["dose"], "code": null, "release": null, "isChecked": null }
+    ]
+  }
+}

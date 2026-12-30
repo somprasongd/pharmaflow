@@ -267,6 +267,10 @@ func lookAtStaff(ctx context.Context, r db.Reader, e shiftEvent, at pgtype.Times
 		if !was.May(org.Refund) {
 			return StaffNoRight, nil
 		}
+	case e.Kind == labelsPrinted: // of who may only move cash too
+		if !was.May(org.Sell) {
+			return StaffNoRight, nil
+		}
 	case !was.May(org.ManageCash) && (e.movesCash() || !was.May(org.Sell)):
 		return StaffNoRight, nil
 	}

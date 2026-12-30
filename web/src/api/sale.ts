@@ -39,6 +39,8 @@ import type {
   DrugSet,
   GetDrugSetParams,
   KeptSet,
+  LabelPrintResults,
+  LabelPrints,
   ListBillQueueParams,
   ListBillsParams,
   ListForOwnerParams,
@@ -633,6 +635,107 @@ export const useReturnGoods = <TError = BillReturnConflict | ProblemResponse,
         TContext
       > => {
       return useMutation(getReturnGoodsMutationOptions(options), queryClient);
+    }
+    export type sendLabelPrintsResponse200 = {
+  data: LabelPrintResults
+  status: 200
+}
+
+export type sendLabelPrintsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type sendLabelPrintsResponseSuccess = (sendLabelPrintsResponse200) & {
+  headers: Headers;
+};
+export type sendLabelPrintsResponseError = (sendLabelPrintsResponseDefault) & {
+  headers: Headers;
+};
+
+export type sendLabelPrintsResponse = (sendLabelPrintsResponseSuccess | sendLabelPrintsResponseError)
+
+export const getSendLabelPrintsUrl = () => {
+
+
+
+
+  return `/api/label-prints`
+}
+
+/**
+ * Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill. The shop and the device are those that signed in. After the server was restored send again what goes with the bills that are sent again.
+ * @summary Give the server the labels that this device printed for bills, also when it is locked
+ */
+export const sendLabelPrints = async (labelPrints: LabelPrints, options?: RequestInit): Promise<sendLabelPrintsResponse> => {
+
+  const res = await fetch(getSendLabelPrintsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(labelPrints)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sendLabelPrintsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as sendLabelPrintsResponse
+}
+
+
+
+
+
+export const getSendLabelPrintsMutationKey = () => ['sendLabelPrints'] as const;
+
+export const getSendLabelPrintsMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendLabelPrints>>, TError,SendLabelPrintsMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof sendLabelPrints>>, TError,SendLabelPrintsMutationVariables, TContext> => {
+
+const mutationKey = getSendLabelPrintsMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendLabelPrints>>, SendLabelPrintsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendLabelPrints(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendLabelPrintsMutationResult = NonNullable<Awaited<ReturnType<typeof sendLabelPrints>>>
+    export type SendLabelPrintsMutationBody = LabelPrints
+    export type SendLabelPrintsMutationError = ProblemResponse
+    export type SendLabelPrintsMutationVariables = {data: LabelPrints}
+
+    /**
+ * Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill. The shop and the device are those that signed in. After the server was restored send again what goes with the bills that are sent again.
+ * @summary Give the server the labels that this device printed for bills, also when it is locked
+ */
+export const useSendLabelPrints = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendLabelPrints>>, TError,SendLabelPrintsMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendLabelPrints>>,
+        TError,
+        SendLabelPrintsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendLabelPrintsMutationOptions(options), queryClient);
     }
     export type listBillQueueResponse200 = {
   data: BillQueuePage

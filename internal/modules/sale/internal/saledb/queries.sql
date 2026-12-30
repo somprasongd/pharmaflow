@@ -548,3 +548,32 @@ select v.return_id, coalesce(p.method, '')::text as method, coalesce(p.amount, 0
 from sale.return_in_shift v left join sale.sale_return_payment p on p.shop_id = v.shop_id and p.return_id = v.return_id
 where v.shop_id = sqlc.arg(shop)::bigint and v.created_at >= sqlc.arg(since)::timestamptz and v.created_at < sqlc.arg(until)::timestamptz and (sqlc.narg(device)::bigint is null or v.device_id = sqlc.narg(device)::bigint) and v.opened is null
 order by v.return_id, p.id;
+
+-- name: BillOfLabels :one
+-- What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one. has_other: something else came under its number too.
+select exists (select from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill)) as is_recorded,
+  exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.event_id = sqlc.arg(bill)) as has_come,
+  (exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.event_id = sqlc.arg(bill) and t.why <> 'unknown_fields')
+    or exists (select from sale.sale s join sale.sale_other o on o.shop_id = s.shop_id and o.sale_id = s.id where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill)))::boolean as has_other,
+  (select count(*) from sale.sale s join sale.sale_line l on l.shop_id = s.shop_id and l.sale_id = s.id where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill))::integer as lines;
+
+-- name: AddLabelPrint :one
+-- No row: this shop has this print already, also when another device sends it at the same moment.
+insert into sale.label_print (print_id, content_hash, bill_event_id, printed_at, is_before_sale, staff_id, checks, shop_name, shop_address, shop_phone, printed_day, pharmacist, has_person)
+values (sqlc.arg(print), sqlc.arg(content_hash), sqlc.arg(bill), sqlc.narg(printed_at), sqlc.arg(is_before_sale), sqlc.narg(staff), sqlc.arg(checks)::text[], sqlc.narg(shop_name), sqlc.narg(shop_address), sqlc.narg(shop_phone), sqlc.narg(printed_day), sqlc.narg(pharmacist), sqlc.arg(has_person))
+on conflict (shop_id, print_id) do nothing returning id;
+
+-- name: AddPrintedLabel :exec
+insert into sale.label_printed (print, line, copies, is_reprint, drug, generic, strength, quantity, used_for, dose, frequency, meal, warning, edited, label_code, label_release, is_checked)
+values (sqlc.arg(print), sqlc.narg(line), sqlc.arg(copies), sqlc.arg(is_reprint), sqlc.arg(drug), sqlc.narg(generic), sqlc.narg(strength), sqlc.narg(quantity), sqlc.narg(used_for), sqlc.narg(dose), sqlc.narg(frequency), sqlc.narg(meal), sqlc.narg(warning),
+  sqlc.arg(edited)::text[], sqlc.narg(code), sqlc.narg(release), sqlc.narg(is_checked));
+
+-- name: AddLabelPerson :exec
+insert into sale.label_print_person (id, name, years, months) values (sqlc.arg(print), sqlc.narg(name), sqlc.narg(years), sqlc.narg(months));
+
+-- name: IsSamePrint :one
+-- Whether the print with this number is this one. Of a person who was removed only that there was one can be compared.
+select (p.content_hash = sqlc.arg(content_hash) and p.has_person = sqlc.arg(has_person)
+  and (o.id is null or (o.name, o.years, o.months) is not distinct from (sqlc.narg(name)::text, sqlc.narg(years)::integer, sqlc.narg(months)::integer)))::boolean as is_same
+from sale.label_print p left join sale.label_print_person o on o.shop_id = p.shop_id and o.id = p.id
+where p.shop_id = sqlc.arg(shop)::bigint and p.print_id = sqlc.arg(print);
