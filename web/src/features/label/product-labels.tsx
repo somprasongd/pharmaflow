@@ -28,6 +28,7 @@ export function ProductLabels({ productId, version, mayChoose, isAsked }: Produc
 }
 
 const refusals: Record<string, string> = {
+  forbidden: 'คุณไม่มีสิทธิ์ของเภสัชกรในสาขานี้แล้ว',
   drug_changed: 'ข้อมูลยาของสินค้านี้เปลี่ยนไปก่อน',
   changed: 'มีคนเลือกหรือเลิกเลือกฉลากให้คนกลุ่มนี้ไปก่อน',
   label_changed: 'ฉลากนี้มีฉบับใหม่กว่าที่คุณเห็น',
@@ -46,12 +47,14 @@ function Labels({ productId, version, mayChoose, isAsked }: Required<ProductLabe
   })
   const client = useQueryClient()
   const [asking, setAsking] = useState<Asking>()
+  /** Where the focus goes after the dialog: what came of it stands above the labels, out of sight of the button that opened it. */
+  const back = useRef<HTMLElement>(null)
   /** What came of the last choice. */
   const [came, setCame] = useState<{ done?: string; title?: string; isUnsure?: boolean }>({})
   const [hasNoRight, setHasNoRight] = useState(false)
   // Nobody chooses from what may be old.
   const isBusy = isFetching || !!error
-  const onAsk = mayChoose && !hasNoRight && data ? (what: Omit<Asking, 'seen'>) => { keepFocus(); setCame({}); setAsking({ ...what, seen: data }) } : undefined
+  const onAsk = mayChoose && !hasNoRight && data ? (what: Omit<Asking, 'seen'>) => { back.current = document.activeElement as HTMLElement; setCame({}); setAsking({ ...what, seen: data }) } : undefined
   const mustGo = useRef(isAsked)
   useEffect(() => { if (mustGo.current && data) { mustGo.current = false; said.current?.focus() } }, [data])
 
@@ -66,6 +69,7 @@ function Labels({ productId, version, mayChoose, isAsked }: Required<ProductLabe
     setCame(isDone ? { done: `${what}ฉลากให้${chosenFor(body)}แล้ว ทุกสาขา` }
       : isUnsure ? { isUnsure, title: `ไม่ทราบว่า${what}ฉลากให้${chosenFor(body)}แล้วหรือยัง` }
       : { title: `ยังไม่ได้${what}ฉลาก ${refusals[problem.code ?? ''] ?? problem.fields?.[0]?.message ?? problem.message}` })
+    back.current = said.current
     setAsking(undefined)
     void client.invalidateQueries({ queryKey: getListPendingQueryKey() })
     if (problem.code === 'drug_changed') void client.invalidateQueries({ queryKey: getGetProductQueryKey(productId) }) // it may show another drug
@@ -90,7 +94,7 @@ function Labels({ productId, version, mayChoose, isAsked }: Required<ProductLabe
         <Notice kind="warn" title={`ตรงตัวยา แต่ยังยืนยันความแรงไม่ได้ ${toChoose.length} ฉบับ`}>แต่ละฉบับอาจเป็นของคนละความแรงและขนาดยาไม่เท่ากัน อ่านชื่อฉลากเทียบกับกล่องแล้วเลือกเอง · อาจมีฉบับอื่นที่เทียบหน่วยของความแรงไม่ได้และไม่ได้แสดงไว้ · เรียงตามเลขเนื้อหา ไม่ได้แนะนำฉบับใด</Notice>
         <Cards {...cards} labels={toChoose} isUnsure />
       </>}
-      {asking && <AskChoice asking={asking} onSend={send} onCancel={() => setAsking(undefined)} />}
+      {asking && <AskChoice asking={asking} focusAfter={() => back.current} onSend={send} onCancel={() => setAsking(undefined)} />}
     </>
   )
 }
