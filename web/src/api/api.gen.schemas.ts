@@ -2629,6 +2629,8 @@ export interface ProductFromTill {
      * @nullable
      */
   saidBy: string | null;
+  /** true: another shop of the group added it, so both are null here though that shop knows them */
+  isElsewhere?: boolean;
 }
 
 export interface ProductInShop {
@@ -2737,12 +2739,16 @@ export interface TillProduct {
      */
   lookedAt: string | null;
   /**
-     * Who did. Null: nobody, or not known in this shop
+     * Who did. Null with lookedAt: somebody of another shop, whose name is not said here
      * @nullable
      */
   lookedBy: string | null;
   /** The barcode that waits and is confirmed with the product. Not there: none, or it has to be scanned */
   toConfirm?: string;
+  /** true: the barcode that came with it waits until somebody scans it */
+  mustScan?: boolean;
+  /** true: there are more adds than these */
+  hasMore?: boolean;
   barcodeAt?: BarcodePlace;
 }
 
@@ -2754,6 +2760,10 @@ export interface TillProductConfirm {
      * @maxLength 30
      */
   barcode?: string;
+  /** true: the page said that the product itself was looked at before */
+  barcodeOnly?: boolean;
+  /** The retail price of one of the base unit in this shop, as the page shows it. Only of who may edit prices. Not there: nobody says that the price is right */
+  priceSatang?: number;
 }
 
 export interface PictureSaved {

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { FieldProblem, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
+import type { FieldProblem, ProductToSell, ProductUnit, TillProductConfirm } from '@/api/api.gen.schemas'
 import { addProductBarcode, changeProduct, confirmTillProduct, findBarcode, getGetProductQueryKey, getListProductPricesQueryKey, getListProductsQueryKey, keepProductPicture, saveProductInShop, suspendProduct } from '@/api/catalog'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
@@ -17,7 +17,7 @@ import { CannotCheck, Condition, Ingredients, List, Part, ProductConflict } from
 import { ProductForm } from './product-form'
 import { InShopForm, SuspendForm } from './product-forms'
 import { NextSteps, type NextStep } from './next-steps'
-import { priceInList, priceKnown, priceStart, type PriceKnown } from './price-words'
+import { priceInList, priceKnown, priceStart, same as samePrice, type PriceKnown } from './price-words'
 import { ProductPicture } from './product-picture'
 import { PricesPart } from './product-prices'
 import { UnitForms, Units, type Scanned, type UnitAsk } from './product-units'
@@ -105,6 +105,8 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   // What was loaded before something went wrong may be old, and so may the list.
   const price = canPrice ? priceKnown(prices.error || isPriceUnsure ? undefined : prices.data) : isCurrent ? priceInList(listed.price) : 'unknown'
   const priceFrom = canPrice ? priceStart(prices.data) : listed.price?.startsAt
+  const tillPrice = !canPrice ? 'คุณไม่มีสิทธิ์แก้ราคาขาย' : prices.error || isPriceUnsure || !prices.data ? 'โหลดราคาไม่ได้'
+    : prices.data.units?.find(({ isBase }) => isBase)?.now.find(samePrice({ priceType: 'retail', minQty: 1 }))?.priceSatang ?? 'ยังไม่ได้ตั้งราคาปลีก'
   const hasPriced = useRef(false)
   const whole = useRef<HTMLDivElement>(null)
   /** To the first button that does it, which stands further down. */
@@ -199,18 +201,23 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
     return undefined
   }
 
+  /** Counts what was pressed. Another product does not come over something that was begun since. */
+  const pressed = useRef(0)
   async function openProduct(id: number) {
+    const mine = pressed.current
     const other = await loadProduct(id, inTime()).catch(() => undefined)
     if (isGone.current) return undefined
+    if (mine !== pressed.current) return 'ไม่ได้เปิดให้ เพราะคุณกดอย่างอื่นก่อน'
     if (!other) return 'เปิดดูไม่ได้ ลองอีกครั้ง'
+    if (hasPriced.current) void lookAtList()
     onOpen(rowOf(other), known())
     return undefined
   }
 
-  function confirmTill({ version }: ProductSeen, barcode?: string) {
+  function confirmTill({ version }: ProductSeen, what: Omit<TillProductConfirm, 'version'>) {
     keepFocus()
     startPicture()
-    void send(confirmTillProduct(row.id, { version, barcode }, { signal: inTime() }), 'ยืนยันแล้วว่าข้อมูลถูก')
+    void send(confirmTillProduct(row.id, { version, ...what }, { signal: inTime() }), what.barcodeOnly ? 'ยืนยันบาร์โค้ดแล้ว' : `ยืนยันแล้วว่าข้อมูลถูก${what.priceSatang ? '' : ' ราคายังไม่ได้ดู'}`)
   }
 
   function ask(what: Ask) {
@@ -294,14 +301,14 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   </>
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[46rem]">
+      <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[46rem]" onClickCapture={() => { pressed.current += 1 }}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{(product?.details ?? row).tradeName}</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>
         </DialogHeader>
         <div ref={whole} className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
           {isNew && product && <NextSteps steps={steps(product)} isBusy={isBusy} />}
-          {product?.fromTill && <TillAdded product={product} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending} onConfirm={(barcode) => confirmTill(product, barcode)} onOpen={openProduct} />}
+          {product?.fromTill && <TillAdded product={product} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending || (canPrice && prices.isFetching)} price={tillPrice} onConfirm={(what) => confirmTill(product, what)} onOpen={openProduct} />}
           <Facts price={price} priceFrom={priceFrom} onPrice={isNew || !canPrice ? undefined : toPrice} stock={stock} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>
@@ -363,7 +370,7 @@ function Facts({ price, priceFrom, onPrice, stock, row, isCurrent, isOld, loadin
         ['ชนิด', kindOf(now)],
         ['ประเภทตามกฎหมาย', legalClassOf(now, (product ?? row).cannotSellBecause)],
         ['การยืนยันของเภสัชกร', isOld ? UNKNOWN : product ? (loading ?? (checkedAt ? `ยืนยันเมื่อ ${formatDateTime(checkedAt)} โดย ${checkedBy ?? UNKNOWN}` : needsPharmacist ? 'ยังไม่ยืนยัน ต้องให้เภสัชกรดู' : now.kind ? 'ยังไม่ยืนยัน แต่ไม่กั้นการขาย' : 'ยังไม่ยืนยัน')) : missing],
-        ...(fromTill ? [['เพิ่มจากหน้าขาย', `เมื่อ ${fromTill.saidAt ? formatDateTime(fromTill.saidAt) : UNKNOWN} · เครื่องบอกว่าคนเพิ่มคือ ${fromTill.saidBy ?? UNKNOWN}`] as [string, string]] : []),
+        ...(fromTill ? [['เพิ่มจากหน้าขาย', fromTill.isElsewhere ? 'เพิ่มที่สาขาอื่น' : `เมื่อ ${fromTill.saidAt ? formatDateTime(fromTill.saidAt) : UNKNOWN} · เครื่องบอกว่าคนเพิ่มคือ ${fromTill.saidBy ?? UNKNOWN}`] as [string, string]] : []),
         ['หน่วยฐาน', now.baseUnit],
         ['ผู้ผลิต', only(details?.manufacturer)],
         ['เลขทะเบียน', only(details?.registrationNo)],

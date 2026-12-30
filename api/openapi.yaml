@@ -995,7 +995,7 @@ paths:
             schema: { $ref: "#/components/schemas/TillProductConfirm" }
       responses:
         "204":
-          description: Kept, also when the same person sent it before. 409 already_confirmed when somebody else was first, and changed when somebody saved the product since
+          description: Kept, also when the same person sent the same before and nobody changed the product since. 409 already_confirmed when somebody else was first, and changed when the product, its barcode or the price is not what was sent
         default:
           $ref: "#/components/responses/Problem"
   /api/products/{id}/picture/change:
@@ -4243,14 +4243,17 @@ components:
       properties:
         saidAt: { type: [string, "null"], format: date-time, description: "When, by the clock of the till. Null: not known" }
         saidBy: { type: [string, "null"], description: "The name of who added it. Null: not known" }
+        isElsewhere: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: another shop of the group added it, so both are null here though that shop knows them" }
     TillProduct:
       type: object
       required: [adds, lookedAt, lookedBy]
       properties:
         adds: { type: array, items: { $ref: "#/components/schemas/TillAdd" }, description: "What the tills of this shop sent, first of this product and then of others with the same name. Nothing of this product when another shop added it" }
         lookedAt: { type: [string, "null"], format: date-time, description: "When somebody who may edit products confirmed or saved it first. Null: nobody has" }
-        lookedBy: { type: [string, "null"], description: "Who did. Null: nobody, or not known in this shop" }
+        lookedBy: { type: [string, "null"], description: "Who did. Null with lookedAt: somebody of another shop, whose name is not said here" }
         toConfirm: { type: string, description: "The barcode that waits and is confirmed with the product. Not there: none, or it has to be scanned" }
+        mustScan: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: the barcode that came with it waits until somebody scans it" }
+        hasMore: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: there are more adds than these" }
         barcodeAt: { $ref: "#/components/schemas/BarcodePlace" }
     TillAdd:
       type: object
@@ -4272,6 +4275,8 @@ components:
       properties:
         version: { type: integer, format: int32, description: Of Product }
         barcode: { type: string, maxLength: 30, description: "toConfirm as the page shows it. Not there: only the product" }
+        barcodeOnly: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: the page said that the product itself was looked at before" }
+        priceSatang: { type: integer, format: int64, description: "The retail price of one of the base unit in this shop, as the page shows it. Only of who may edit prices. Not there: nobody says that the price is right" }
     PictureSaved:
       type: object
       required: [pictureId, pictureToCheck]

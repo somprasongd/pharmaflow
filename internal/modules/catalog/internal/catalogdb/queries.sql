@@ -7,7 +7,7 @@ select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, coalesce(s.is_quick, false)::boolean as is_quick, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
-  (t.id is not null)::boolean as from_till, h.said_at, h.said_by, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
+  (t.id is not null)::boolean as from_till, (t.id is not null and h.id is null)::boolean as till_elsewhere, h.said_at, h.said_by, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.till_product t on t.product_id = p.id left join catalog.till_product h on h.id = t.id and h.from_shop = sqlc.arg(shop)::bigint -- another shop does not hear who added it
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.id = sqlc.arg(id);
@@ -452,12 +452,14 @@ select count(*) from catalog.till_product t join catalog.shop_product s on s.pro
 where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null;
 
 -- name: ReadTillProduct :one
--- may_confirm: its barcode waits, and is on the unit that it came with, in this shop.
-select t.name, t.looked_at, t.looked_by, t.barcode_id, b.barcode, coalesce(b.confirmed_at is null and b.removed_at is null and catalog.scanned_by_till(b.id, sqlc.arg(shop)::bigint), false)::boolean as may_confirm
-from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.product_id = sqlc.arg(product);
+-- waits: its barcode does. may_confirm: and it is on the unit that it came with, in this shop. is_theirs: this person confirmed it. price_at: the price of then is what somebody confirmed, or confirms now.
+select p.version, t.looked_at, t.looked_by, coalesce(t.looked_at, clock_timestamp())::timestamptz as price_at, t.barcode_id, b.barcode, (b.id is not null and b.confirmed_at is null and b.removed_at is null)::boolean as waits,
+  coalesce(b.confirmed_at is null and b.removed_at is null and catalog.scanned_by_till(b.id, sqlc.arg(shop)::bigint), false)::boolean as may_confirm,
+  coalesce(b.removed_at is null and b.confirmed_by = sqlc.arg(staff)::bigint, false)::boolean as is_theirs
+from catalog.till_product t join catalog.product p on p.id = t.product_id left join catalog.product_barcode b on b.id = t.barcode_id where t.product_id = sqlc.arg(product);
 
 -- name: ListTillAdds :many
--- What the tills of this shop sent with this product, and after it with others that they called the same.
+-- What the tills of this shop sent with this product, and after it with others that they called the same. One more than a page shows.
 select t.product_id, t.from_device, t.said_at, t.said_by, t.name, t.unit_name, t.price_satang, b.barcode
 from catalog.till_product its join catalog.till_product t on t.product_id = its.product_id or lower(t.name) = lower(its.name) left join catalog.product_barcode b on b.id = t.barcode_id
-where its.product_id = sqlc.arg(product) and t.from_shop = sqlc.arg(shop)::bigint order by t.product_id <> its.product_id, t.id limit 20;
+where its.product_id = sqlc.arg(product) and t.from_shop = sqlc.arg(shop)::bigint order by t.product_id <> its.product_id, t.id limit 21;

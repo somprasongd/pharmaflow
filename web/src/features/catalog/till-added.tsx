@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import type { TillAdd, TillProduct } from '@/api/api.gen.schemas'
+import type { TillAdd, TillProduct, TillProductConfirm } from '@/api/api.gen.schemas'
 import { getGetTillProductQueryKey, getTillProduct } from '@/api/catalog'
 import { Button } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
@@ -16,7 +16,9 @@ type TillAddedProps = {
   /** When product was loaded: this is asked again with it, so both are of the same time. */
   loadedAt: number
   isBusy: boolean
-  onConfirm: (barcode?: string) => void
+  /** The retail price of one of the base unit in satang as this page shows it, or why it shows none. Nobody confirms what they do not see. */
+  price: number | string
+  onConfirm: (what: Omit<TillProductConfirm, 'version'>) => void
   /** Shows another product. Gives what went wrong. */
   onOpen: (productId: number) => Promise<string | undefined>
 }
@@ -29,7 +31,7 @@ async function load(id: number, signal: AbortSignal) {
 }
 
 /** What somebody said at a till when they added this product, what to look at first, and the button that says it is right. */
-export function TillAdded({ product: { id, version, details, units }, loadedAt, isBusy, onConfirm, onOpen }: TillAddedProps) {
+export function TillAdded({ product: { id, version, details, shop }, loadedAt, isBusy, price, onConfirm, onOpen }: TillAddedProps) {
   const { data, error, isFetching, isPlaceholderData, refetch } = useQuery({
     queryKey: [...getGetTillProductQueryKey(id), version, loadedAt],
     queryFn: ({ signal }) => load(id, signal),
@@ -39,13 +41,13 @@ export function TillAdded({ product: { id, version, details, units }, loadedAt, 
     refetchOnWindowFocus: false,
     gcTime: 0,
   })
-  const [wrong, setWrong] = useState<string>()
-  const open = (productId: number, name: string) => <Button key={productId} variant="outline" size="sm" busy={isBusy} onClick={async () => setWrong(await onOpen(productId))}>เปิดดู {name}</Button>
+  const [said, setSaid] = useState<string>()
+  const open = (productId: number, name: string) => <Button key={productId} variant="outline" size="sm" busy={isBusy} onClick={async () => { setSaid('กำลังเปิด…'); setSaid(await onOpen(productId)) }}>เปิดดู {name}</Button>
   if (!data) return <Part title="เพิ่มจากหน้าขาย">{error ? <Notice kind="unknown" title="อ่านข้อมูลที่เครื่องขายส่งมาไม่ได้" actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>จึงยังยืนยันไม่ได้</Notice> : <p>กำลังโหลด…</p>}</Part>
-  const { adds, lookedAt, lookedBy, toConfirm, barcodeAt } = data
+  const { adds, hasMore, lookedAt, lookedBy, toConfirm, mustScan, barcodeAt } = data
+  const isSeen = typeof price === 'number'
   const own = adds.filter(({ productId }) => productId === id)
   const others = adds.filter(({ productId }) => productId !== id)
-  const mustScan = !toConfirm && units?.some(({ barcodes }) => barcodes.some(({ confirmedAt }) => !confirmedAt))
   return (
     <Part title="เพิ่มจากหน้าขาย">
       {own.length === 0 && <p>เพิ่มที่สาขาอื่น จึงไม่แสดงว่าใครเพิ่มและเมื่อไร</p>}
@@ -56,21 +58,24 @@ export function TillAdded({ product: { id, version, details, units }, loadedAt, 
         </Notice>
       )}
       {others.length > 0 && (
-        <Notice kind="warn" title={`มีชื่อเดียวกันเพิ่มจากหน้าขายอีก ${others.length} ครั้ง อาจเป็นของเดียวกัน`}>
+        <Notice kind="warn" title={`มีชื่อเดียวกันเพิ่มจากหน้าขายอีก${hasMore ? 'อย่างน้อย' : ''} ${others.length} ครั้ง อาจเป็นของเดียวกัน`}>
           <ul className="flex flex-col gap-2">{others.map((add) => <li key={add.productId}><p className="wrap-anywhere">{saidIn(add).map(([what, value]) => `${what}: ${value}`).join(' · ')}</p>{open(add.productId, called(add.name))}</li>)}</ul>
+          {hasMore && <p>มีมากกว่านี้ ค้นชื่อนี้ในรายการสินค้าเพื่อดูที่เหลือ</p>}
         </Notice>
       )}
-      {wrong && <p role="alert">{wrong}</p>}
-      {lookedAt && <p>ยืนยันหรือแก้แล้วเมื่อ {formatDateTime(lookedAt)} โดย {lookedBy ? called(lookedBy) : UNKNOWN}</p>}
-      {mustScan && <p>บาร์โค้ดยังไม่ยืนยัน ให้ยิงที่หน่วยด้านล่าง ระหว่างนี้ยังเป็นงานค้าง</p>}
+      {said && <p role="status">{said}</p>}
+      {lookedAt && <p>ยืนยันหรือแก้แล้วเมื่อ {formatDateTime(lookedAt)} โดย {lookedBy ? called(lookedBy) : 'คนของสาขาอื่น'}</p>}
+      {mustScan && <p>บาร์โค้ดยังไม่ยืนยัน ให้ยิงที่หน่วยด้านล่าง{shop && ' ระหว่างนี้ยังเป็นงานค้าง'}</p>}
       {(!lookedAt || toConfirm) && (
         <div className="flex flex-col items-start gap-2">
           <p>กดแล้วถือว่าคุณยืนยันว่า</p>
           <ul className="list-disc pl-5 wrap-anywhere">
-            {!lookedAt && <li>ชื่อ หน่วย และราคาขายที่เห็นตอนนี้ถูกแล้ว</li>}
+            {!lookedAt && <li>ชื่อและหน่วยที่เห็นตอนนี้ถูกแล้ว</li>}
+            {!lookedAt && isSeen && <li>ราคาปลีก <strong>{satang(price)} บาท</strong> ต่อ 1 {called(details.baseUnit)} ถูกแล้ว</li>}
             {toConfirm && <li>บาร์โค้ด <strong>{toConfirm}</strong> เป็นของ {called(details.tradeName)} 1 {called(details.baseUnit)}</li>}
           </ul>
-          <Button busy={isBusy || isPlaceholderData || !!error} onClick={() => onConfirm(toConfirm)}>ข้อมูลถูกแล้ว</Button>
+          {!lookedAt && !isSeen && <p>ไม่รวมราคาขาย เพราะ{price} ราคายังไม่ได้ดู</p>}
+          <Button busy={isBusy || isPlaceholderData || !!error} onClick={() => onConfirm({ barcode: toConfirm, ...(lookedAt ? { barcodeOnly: true } : isSeen && { priceSatang: price }) })}>ข้อมูลถูกแล้ว</Button>
         </div>
       )}
       <p className="text-sm text-muted-foreground">ที่นี่ไม่มีการเพิ่มที่บาร์โค้ดซ้ำกับสินค้าในร้าน เพราะไม่ได้สร้างเป็นสินค้า ให้ดูที่บิลที่รอคนตรวจ</p>

@@ -124,7 +124,8 @@ func TestConfirmProductFromTill(t *testing.T) {
 		t.Errorf("POS-03/S61 POS-03/S66 without a barcode: %s", got)
 	}
 	// Saved with the form: its barcode is left, and that is what is confirmed.
-	if got := confirmIt(t, s, pharmacist, second, read(t, s, owner, second).version, ptr(codeB)); got != "<nil>" || waitsFromTill(t, s, owner) != 0 {
+	left := catalogapi.TillProductConfirm{Version: read(t, s, owner, second).version, Barcode: ptr(codeB), BarcodeOnly: true}
+	if got := said(s.confirmTillProduct(t.Context(), pharmacist, second, left)); got != "<nil>" || waitsFromTill(t, s, owner) != 0 {
 		t.Errorf("POS-03/S61 the barcode that was left: %s", got)
 	}
 	if kept := whatTillsSaid(t, s, owner, second); text(kept.LookedBy) != "สมมติ เจ้าของ" {
@@ -148,7 +149,7 @@ func TestFormOfProductFromTill(t *testing.T) {
 	if got := confirmIt(t, s, pharmacist, drug, version, ptr(codeA)); got != "changed" || !read(t, s, owner, drug).needsPharmacist() {
 		t.Errorf("POS-03/S66 somebody saved it first: %s", got)
 	}
-	if got := confirmIt(t, s, owner, drug, read(t, s, owner, drug).version, ptr(codeA)); got != "<nil>" || !read(t, s, owner, drug).needsPharmacist() {
+	if got := said(s.confirmTillProduct(t.Context(), owner, drug, catalogapi.TillProductConfirm{Version: read(t, s, owner, drug).version, Barcode: ptr(codeA), BarcodeOnly: true})); got != "<nil>" || !read(t, s, owner, drug).needsPharmacist() {
 		t.Errorf("POS-03/S62 the barcode of the drug is confirmed (%s), and a pharmacist has to look all the same", got)
 	}
 }
@@ -160,10 +161,14 @@ func TestBarcodeThatIsNotConfirmedWithIt(t *testing.T) {
 	renamed, moved := addedAt(t, s, till(1, 1), 1, "ของสมมติ ก", 1, codeA), addedAt(t, s, till(1, 2), 2, "ของสมมติ ข", 2, codeB)
 	refuse := func(scenario string, who db.Actor, id int64, code string, left int64) {
 		t.Helper()
-		if its := whatTillsSaid(t, s, who, id); its.ToConfirm != nil {
-			t.Errorf("%s the page offers %s", scenario, *its.ToConfirm)
+		version := read(t, s, who, id).version
+		if its := whatTillsSaid(t, s, who, id); its.ToConfirm != nil || its.MustScan != (its.BarcodeAt == nil) {
+			t.Errorf("%s the page offers %+v", scenario, its)
 		}
-		if got := confirmIt(t, s, who, id, read(t, s, who, id).version, &code); got != "<nil>" || waitsFromTill(t, s, owner) != left {
+		if got := confirmIt(t, s, who, id, version, &code); got != "changed" {
+			t.Errorf("%s POS-03/S69 with the barcode: %s", scenario, got)
+		}
+		if got := confirmIt(t, s, who, id, version, nil); got != "<nil>" && got != "already_confirmed" || waitsFromTill(t, s, owner) != left {
 			t.Errorf("%s: %s, and %d wait", scenario, got, waitsFromTill(t, s, owner))
 		}
 		if got := rows(t, d.Owner, "select count(*)::text from catalog.product_barcode where confirmed_at is not null and barcode = '"+code+"' and removed_at is null and product_unit_id in (select id from catalog.product_unit where product_id = "+fmt.Sprint(id)+")"); got != "0" {
@@ -215,11 +220,11 @@ func TestWhoHearsOfProductFromTill(t *testing.T) {
 	other := db.Actor{Shop: 2, Staff: 3}
 	hidden := func(when string) {
 		t.Helper()
-		if its := whatTillsSaid(t, s, other, first); strings.Contains(addsOf(its), "one/") || its.LookedBy != nil {
+		if its := whatTillsSaid(t, s, other, first); strings.Contains(addsOf(its), "one/") || its.LookedBy != nil || its.HasMore {
 			t.Errorf("POS-03/S65 %s, the other legal entity sees %+v", when, its)
 		}
-		if p := read(t, s, other, first); p.fromTill == nil || p.fromTill.SaidAt != nil || p.fromTill.SaidBy != nil {
-			t.Errorf("POS-03/S65 %s, the product tells the other legal entity %+v", when, p.fromTill)
+		if p := read(t, s, other, first); p.fromTill == nil || !p.fromTill.IsElsewhere || p.fromTill.SaidAt != nil || p.fromTill.SaidBy != nil {
+			t.Errorf("POS-03/S65 POS-03/S70 %s, the product tells the other legal entity %+v", when, p.fromTill)
 		}
 	}
 	hidden("before")
@@ -227,11 +232,116 @@ func TestWhoHearsOfProductFromTill(t *testing.T) {
 		t.Errorf("POS-03/S65 shop 1 sees of the product of shop 2 %s", got)
 	}
 	got, p := confirmIt(t, s, owner, first, read(t, s, owner, first).version, ptr(codeA)), read(t, s, owner, first)
-	if got != "<nil>" || p.fromTill.SaidAt == nil || p.fromTill.SaidBy == nil {
+	if got != "<nil>" || p.fromTill.SaidAt == nil || p.fromTill.SaidBy == nil || p.fromTill.IsElsewhere {
 		t.Errorf("POS-03/S65 its own shop: %s, and it sees %+v", got, p.fromTill)
 	}
 	hidden("after")
 	if said(tillOnly(s.tillProduct(t.Context(), stranger, first))) != "not_found" || confirmIt(t, s, stranger, again, 1, nil) != "not_found" {
 		t.Error("POS-03/S65 another group finds it")
+	}
+}
+
+// Whatever became of the product since the page was opened, nobody hears that they confirmed what they did not.
+func TestOldPageOfProductFromTill(t *testing.T) {
+	type its = catalogapi.TillProductConfirm
+	for name, one := range map[string]struct {
+		meanwhile func(t *testing.T, s *Service, id int64, page catalogapi.ProductUnits)
+		page      its
+		want      string
+		again     string // what the same request gets after that
+	}{
+		"nothing":            {nil, its{}, "<nil>", "<nil>"},
+		"nothing, old price": {nil, its{PriceSatang: new(int64(2600))}, "changed", "changed"},
+		"barcode taken off": {func(t *testing.T, s *Service, id int64, page catalogapi.ProductUnits) {
+			if err := s.removeBarcode(t.Context(), pharmacist, id, page.Units[0].Barcodes[0].Id, page.Version); err != nil {
+				t.Fatal(err)
+			}
+		}, its{}, "changed", "changed"},
+		"barcode scanned by another": {func(t *testing.T, s *Service, id int64, page catalogapi.ProductUnits) {
+			if _, _, err := s.addBarcode(t.Context(), pharmacist, id, page.Units[0].Id, catalogapi.ProductBarcodeAdd{Version: page.Version, Barcode: codeA}); err != nil {
+				t.Fatal(err)
+			}
+		}, its{}, "changed", "changed"},
+		"another name": {func(t *testing.T, s *Service, id int64, _ catalogapi.ProductUnits) {
+			change(t, s, pharmacist, id, false, func(d *details) { d.TradeName = "Made-up other" })
+		}, its{}, "changed", "changed"},
+	} {
+		for _, only := range []bool{false, true} { // whether this person saved the product before the page was opened
+			t.Run(fmt.Sprint(name, only), func(t *testing.T) {
+				s, d := setup(t)
+				exec(t, d.Owner, tills)
+				id := addedAt(t, s, till(1, 1), 0, "ของสมมติ", 1, codeA)
+				if only {
+					change(t, s, owner, id, false, func(d *details) { d.TradeName = "Made-up saved" })
+				}
+				page, err := s.units(t.Context(), owner, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if one.meanwhile != nil {
+					one.meanwhile(t, s, id, page)
+				}
+				in := one.page
+				in.Version, in.Barcode, in.BarcodeOnly = page.Version, ptr(codeA), only
+				before := rows(t, d.Owner, actions)
+				if got := said(s.confirmTillProduct(t.Context(), owner, id, in)); got != one.want || (rows(t, d.Owner, actions) == before) != (got != "<nil>") {
+					t.Errorf("POS-03/S69 %s, trace %s", got, rows(t, d.Owner, actions))
+				}
+				if got := said(s.confirmTillProduct(t.Context(), owner, id, in)); got != one.again {
+					t.Errorf("POS-03/S69 again: %s", got)
+				}
+				in.Barcode = nil // a page that shows no barcode
+				if got := said(s.confirmTillProduct(t.Context(), owner, id, in)); got != "changed" {
+					t.Errorf("POS-03/S69 without the barcode, from the old page: %s", got)
+				}
+			})
+		}
+	}
+}
+
+func TestPriceThatIsConfirmed(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, tills)
+	id, other := addedAt(t, s, till(1, 1), 0, "ของสมมติ ก", 1, codeA), addedAt(t, s, till(1, 2), 1, "ของสมมติ ข", 2, codeB)
+	set := func(satang int64) {
+		t.Helper()
+		all, err := s.productPrices(t.Context(), owner, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.savePrice(t.Context(), owner, id, all.Units[0].Id, wantedPrice{version: all.Units[0].Version, kind: catalogapi.PriceRetail, minQty: 1, satang: &satang}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	with := func(id, satang int64, barcode string) string {
+		t.Helper()
+		return said(s.confirmTillProduct(t.Context(), owner, id, catalogapi.TillProductConfirm{Version: 1, Barcode: &barcode, PriceSatang: &satang}))
+	}
+	set(2600)
+	if got := with(id, 2500, codeA); got != "changed" || waitsFromTill(t, s, owner) != 2 {
+		t.Errorf("POS-03/S71 the price changed since: %s", got)
+	}
+	if got := with(other, 2501, codeB) + with(id, 2600, codeA); got != "<nil><nil>" || waitsFromTill(t, s, owner) != 0 {
+		t.Errorf("POS-03/S71 the price of now: %s", got)
+	}
+	set(2700)
+	if got := with(id, 2600, codeA) + with(id, 2700, codeA); got != "<nil>changed" {
+		t.Errorf("POS-03/S71 sent again, and with a price that was not confirmed: %s", got)
+	}
+}
+
+func TestMoreThanAPageOfTheSameName(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, tills)
+	for i := range byte(21) {
+		if i == 20 {
+			if its := whatTillsSaid(t, s, owner, 1); len(its.Adds) != 20 || its.HasMore {
+				t.Errorf("POS-03/S72 with 20: %d, more %v", len(its.Adds), its.HasMore)
+			}
+		}
+		sent(t, s, till(1, 1), fromTill(i+1, "ของสมมติ"))
+	}
+	if its := whatTillsSaid(t, s, owner, 1); len(its.Adds) != 20 || !its.HasMore {
+		t.Errorf("POS-03/S72 with 21: %d, more %v", len(its.Adds), its.HasMore)
 	}
 }

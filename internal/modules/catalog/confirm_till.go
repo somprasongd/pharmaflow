@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -21,13 +22,16 @@ func (h handlers) GetTillProduct(ctx context.Context, r catalogapi.GetTillProduc
 }
 
 func (h handlers) ConfirmTillProduct(ctx context.Context, r catalogapi.ConfirmTillProductRequestObject) (catalogapi.ConfirmTillProductResponseObject, error) {
+	if r.Body.PriceSatang != nil && !org.CallerOf(ctx).May(org.EditPrices) {
+		return nil, org.ErrForbidden
+	}
 	return catalogapi.ConfirmTillProduct204Response{}, h.s.confirmTillProduct(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 }
 
 func (s *Service) tillProduct(ctx context.Context, who db.Actor, id int64) (out catalogapi.TillProduct, err error) {
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
 		q := catalogdb.New(r)
-		row, err := q.ReadTillProduct(ctx, catalogdb.ReadTillProductParams{Shop: who.Shop, Product: id})
+		row, err := q.ReadTillProduct(ctx, catalogdb.ReadTillProductParams{Shop: who.Shop, Staff: who.Staff, Product: id})
 		if db.NoRow(err) {
 			return errNoProduct
 		} else if err != nil {
@@ -37,6 +41,8 @@ func (s *Service) tillProduct(ctx context.Context, who db.Actor, id int64) (out 
 		if err != nil {
 			return err
 		}
+		hasMore := len(adds) > 20 // the query asks for one more
+		adds = adds[:min(len(adds), 20)]
 		staff := []int64{}
 		if row.LookedBy != nil {
 			staff = append(staff, *row.LookedBy)
@@ -64,7 +70,7 @@ func (s *Service) tillProduct(ctx context.Context, who db.Actor, id int64) (out 
 		if err != nil {
 			return err
 		}
-		out = catalogapi.TillProduct{Adds: []catalogapi.TillAdd{}, LookedAt: timeOf(row.LookedAt), LookedBy: nameOf(row.LookedBy)}
+		out = catalogapi.TillProduct{Adds: []catalogapi.TillAdd{}, LookedAt: timeOf(row.LookedAt), LookedBy: nameOf(row.LookedBy), HasMore: hasMore, MustScan: row.Waits && !row.MayConfirm}
 		for _, a := range adds {
 			out.Adds = append(out.Adds, catalogapi.TillAdd{ProductId: a.ProductID, Shop: shop.Name, Device: devices[a.FromDevice], SaidAt: timeOf(a.SaidAt), SaidBy: nameOf(a.SaidBy), Name: a.Name, Unit: a.UnitName, Satang: a.PriceSatang, Barcode: a.Barcode})
 		}
@@ -84,21 +90,31 @@ func (s *Service) tillProduct(ctx context.Context, who db.Actor, id int64) (out 
 	return out, err
 }
 
-// confirmTillProduct says that it is right as it is. Nobody saves over somebody else: who comes second hears of it.
+// confirmTillProduct says that it is right as it is. Nobody saves over somebody else: who comes second hears of it. What it
+// answers holds for all that was sent: when any of it is not so any more, nothing is saved.
 func (s *Service) confirmTillProduct(ctx context.Context, who db.Actor, id int64, in catalogapi.TillProductConfirm) error {
-	return s.changeUnits(ctx, who, id, in.Version, func(ctx context.Context, q *catalogdb.Queries, _ units) (step, error) {
-		row, err := q.ReadTillProduct(ctx, catalogdb.ReadTillProductParams{Shop: who.Shop, Product: id})
+	return s.changeUnits(ctx, who, id, in.Version, func(ctx context.Context, q *catalogdb.Queries, all units) (step, error) {
+		row, err := q.ReadTillProduct(ctx, catalogdb.ReadTillProductParams{Shop: who.Shop, Staff: who.Staff, Product: id})
 		if db.NoRow(err) {
 			return step{}, errNoProduct
 		} else if err != nil {
 			return step{}, err
 		}
-		withBarcode := row.MayConfirm && in.Barcode != nil && *in.Barcode == *row.Barcode
-		if row.LookedAt.Valid && !withBarcode {
-			if *row.LookedBy == who.Staff { // sent again, because the first answer was lost
-				return step{}, nil
-			}
+		isIts := in.Barcode != nil && row.Barcode != nil && *in.Barcode == *row.Barcode
+		withBarcode := isIts && row.MayConfirm
+		barcodeOnly := in.Barcode != nil && in.BarcodeOnly
+		isPrice, err := tillPriceIs(ctx, q, who.Shop, all, in.PriceSatang, row.PriceAt)
+		if err != nil {
+			return step{}, err
+		}
+		isMine := row.LookedAt.Valid && *row.LookedBy == who.Staff
+		switch {
+		case (isMine || barcodeOnly) && isPrice && (in.Barcode == nil && row.Version == in.Version || isIts && row.IsTheirs && row.Version == in.Version+1):
+			return step{}, nil // sent again, because the first answer was lost, and nothing else was saved since
+		case row.LookedAt.Valid && !isMine && !barcodeOnly:
 			return step{}, errConfirmed
+		case row.LookedAt.Valid != barcodeOnly, in.Barcode != nil && !withBarcode, !isPrice:
+			return step{}, errChanged
 		}
 		action := productLooked
 		if row.LookedAt.Valid {
@@ -115,6 +131,18 @@ func (s *Service) confirmTillProduct(ctx context.Context, who db.Actor, id int64
 			return q.LookAtTillProduct(ctx, catalogdb.LookAtTillProductParams{Product: id, By: who.Staff})
 		}, false}, nil
 	})
+}
+
+// tillPriceIs says whether one of the base unit costs that in this shop at a time.
+func tillPriceIs(ctx context.Context, q *catalogdb.Queries, shop int64, all units, satang *int64, at pgtype.Timestamptz) (bool, error) {
+	if satang == nil {
+		return true, nil
+	}
+	base := all[slices.IndexFunc(all, func(u catalogdb.ListUnitsRow) bool { return u.IsBase })].ID
+	rows, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: shop, Units: []int64{base}, At: at})
+	return slices.ContainsFunc(prices(rows).at(at.Time), func(p catalogdb.PricesFromRow) bool {
+		return p.PriceType == string(catalogapi.PriceRetail) && p.MinQty == 1 && *p.PriceSatang == *satang
+	}), err
 }
 
 func timeOf(at pgtype.Timestamptz) *time.Time {

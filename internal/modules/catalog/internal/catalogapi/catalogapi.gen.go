@@ -603,6 +603,9 @@ type ProductDetails struct {
 
 // ProductFromTill Only of a product that somebody added while they sold. As the till says, and nobody checked that
 type ProductFromTill struct {
+	// IsElsewhere true: another shop of the group added it, so both are null here though that shop knows them
+	IsElsewhere bool `json:"isElsewhere,omitempty"`
+
 	// SaidAt When, by the clock of the till. Null: not known
 	SaidAt *time.Time `json:"saidAt"`
 
@@ -925,11 +928,17 @@ type TillProduct struct {
 	// BarcodeAt Where the barcode is. Not there when the problem is another one
 	BarcodeAt *BarcodePlace `json:"barcodeAt,omitempty"`
 
+	// HasMore true: there are more adds than these
+	HasMore bool `json:"hasMore,omitempty"`
+
 	// LookedAt When somebody who may edit products confirmed or saved it first. Null: nobody has
 	LookedAt *time.Time `json:"lookedAt"`
 
-	// LookedBy Who did. Null: nobody, or not known in this shop
+	// LookedBy Who did. Null with lookedAt: somebody of another shop, whose name is not said here
 	LookedBy *string `json:"lookedBy"`
+
+	// MustScan true: the barcode that came with it waits until somebody scans it
+	MustScan bool `json:"mustScan,omitempty"`
 
 	// ToConfirm The barcode that waits and is confirmed with the product. Not there: none, or it has to be scanned
 	ToConfirm *string `json:"toConfirm,omitempty"`
@@ -939,6 +948,12 @@ type TillProduct struct {
 type TillProductConfirm struct {
 	// Barcode toConfirm as the page shows it. Not there: only the product
 	Barcode *string `json:"barcode,omitempty"`
+
+	// BarcodeOnly true: the page said that the product itself was looked at before
+	BarcodeOnly bool `json:"barcodeOnly,omitempty"`
+
+	// PriceSatang The retail price of one of the base unit in this shop, as the page shows it. Only of who may edit prices. Not there: nobody says that the price is right
+	PriceSatang *int64 `json:"priceSatang,omitempty"`
 
 	// Version Of Product
 	Version int32 `json:"version"`

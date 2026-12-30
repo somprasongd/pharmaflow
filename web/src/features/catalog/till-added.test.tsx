@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Product, TillAdd, TillProduct } from '@/api/api.gen.schemas'
-import { click, mount } from '@/ui/testing'
+import { choose, click, mount } from '@/ui/testing'
 import { ProductsPage } from './products-page'
 
 // Every name here is made up.
@@ -21,12 +21,20 @@ const reply = (status: number, answer?: unknown) => new Response(answer === unde
 let said: Record<number, unknown>
 let refusal: { status: number; body: unknown } | undefined
 let confirmed: ((id: number) => void) | undefined
+/** Of one of the base unit. Null: none was set. 'down': they cannot be loaded. */
+let price: number | null | 'down'
+/** Loading the second product waits for this. */
+let hold: Promise<void> | undefined
+let lists: number
 let sent: unknown[]
 beforeEach(() => {
   said = { 1: { adds: [add(1)], lookedAt: null, lookedBy: null, toConfirm: '2000000000022' }, 2: { adds: [add(2, { saidAt: null, saidBy: null, barcode: null, device: 'เครื่องสมมติ 2' })], lookedAt: null, lookedBy: null } } satisfies Record<number, TillProduct>
   refusal = undefined
   confirmed = undefined
   sent = []
+  price = 2700
+  hold = undefined
+  lists = 0
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     const [, id, what] = /^\/api\/products\/(\d+)\/?([\w-]*)$/.exec(new URL(path, 'http://shop.test').pathname) ?? []
     if (method === 'POST') {
@@ -35,6 +43,10 @@ beforeEach(() => {
       return refusal ? reply(refusal.status, refusal.body) : reply(204)
     }
     if (what === 'from-till') return said[Number(id)] === 'down' ? reply(500, { code: 'internal', message: 'ระบบขัดข้อง' }) : reply(200, said[Number(id)])
+    if (what === 'prices') return price === 'down' ? reply(500, { code: 'internal', message: 'ระบบขัดข้อง' }) : reply(200, { usesMember: true, usesQuantity: true, units: [{ id: 9, name: 'ชิ้น', factor: 1, isBase: true, version: 1, readAt: '2026-12-31T00:00:00Z', later: [],
+      now: price === null ? [] : [{ id: 1, priceType: 'member', minQty: 1, priceSatang: 100, isTotal: false, startsAt: '2026-12-30T17:05:00Z', setAt: '2026-12-30T17:05:00Z', setBy: null }, { id: 2, priceType: 'retail', minQty: 1, priceSatang: price, isTotal: false, startsAt: '2026-12-30T17:05:00Z', setAt: '2026-12-30T17:05:00Z', setBy: null }] }] })
+    if (id === '2') await hold
+    if (!id) lists += 1
     if (what === 'units') return reply(200, { version: 3, units: [] })
     return id ? reply(200, products.find((each) => `${each.id}` === id)) : reply(200, { products: products.map(row) })
   })
@@ -45,8 +57,8 @@ const dialog = () => [...document.querySelectorAll('[role=dialog]')].at(-1)
 const part = () => [...document.querySelectorAll('section')].find((each) => each.querySelector('h3')?.textContent === 'เพิ่มจากหน้าขาย')
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent === name)
 const push = async (name: string) => { await click(button(name) ?? expect.fail(`no button ${name}`)); await settle() }
-async function open(name: string) {
-  await mount(<QueryClientProvider client={new QueryClient()}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} /></QueryClientProvider>)
+async function open(name: string, mayPrice = false) {
+  await mount(<QueryClientProvider client={new QueryClient()}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} mayPrice={mayPrice} /></QueryClientProvider>)
   await settle()
   await click([...document.querySelectorAll<HTMLElement>('tbody button')].find((each) => each.textContent.startsWith(name)) ?? document.body)
   await settle()
@@ -112,4 +124,73 @@ test.each([['refused', 'down'], ['empty', {}], ['nothing', null], ['of another s
   said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null }
   await push('ลองใหม่')
   expect(facts()['ชื่อที่ใส่ไว้']).toBe('ของสมมติ 1')
+})
+
+test('POS-03/S70 of another shop, no line says that it is not known who added it or who confirmed it', async () => {
+  products[0] = { ...product(1, 'Made-up one'), fromTill: { saidAt: null, saidBy: null, isElsewhere: true } }
+  said[1] = { adds: [], lookedAt: '2026-12-31T01:00:00Z', lookedBy: null } satisfies TillProduct
+  await open('Made-up one')
+  const line = [...dialog()?.querySelectorAll('dt') ?? []].find((each) => each.textContent === 'เพิ่มจากหน้าขาย')?.nextElementSibling
+  expect([line?.textContent, part()?.textContent.includes('โดย คนของสาขาอื่น'), part()?.textContent.includes('ไม่ทราบ')]).toEqual(['เพิ่มที่สาขาอื่น', true, false])
+  products[0] = product(1, 'Made-up one')
+})
+
+test.each([
+  ['shown', true, 2700, 'ราคาปลีก 27.00 บาท ต่อ 1 ชิ้น ถูกแล้ว', { priceSatang: 2700 }, 'ยืนยันแล้วว่าข้อมูลถูก'],
+  ['of somebody without the right', false, 2700, 'ไม่รวมราคาขาย เพราะคุณไม่มีสิทธิ์แก้ราคาขาย ราคายังไม่ได้ดู', {}, 'ยืนยันแล้วว่าข้อมูลถูก ราคายังไม่ได้ดู'],
+  ['that cannot be loaded', true, 'down', 'ไม่รวมราคาขาย เพราะโหลดราคาไม่ได้ ราคายังไม่ได้ดู', {}, 'ยืนยันแล้วว่าข้อมูลถูก ราคายังไม่ได้ดู'],
+  ['that nobody set', true, null, 'ไม่รวมราคาขาย เพราะยังไม่ได้ตั้งราคาปลีก ราคายังไม่ได้ดู', {}, 'ยืนยันแล้วว่าข้อมูลถูก ราคายังไม่ได้ดู'],
+] as const)('POS-03/S71 a price %s: only what this person sees is said and sent', async (_, mayPrice, now, words, goes, done) => {
+  price = now
+  await open('Made-up one', mayPrice)
+  expect([part()?.textContent.includes(words), part()?.textContent.includes('ราคายังไม่ได้ดู')]).toEqual([true, !('priceSatang' in goes)])
+  await push('ข้อมูลถูกแล้ว')
+  expect(sent).toEqual([['/api/products/1/from-till', { version: 3, barcode: '2000000000022', ...goes }]])
+  expect([...dialog()?.querySelectorAll('[role=status]') ?? []].map((each) => each.textContent)).toContain(done)
+})
+
+test('POS-03/S69 POS-03/S71 when only the barcode is left, nothing else is said or sent', async () => {
+  said[1] = { adds: [add(1)], lookedAt: '2026-12-31T01:00:00Z', lookedBy: 'สมมติ สอง', toConfirm: '2000000000022' } satisfies TillProduct
+  await open('Made-up one', true)
+  expect(part()?.textContent).not.toMatch(/ราคาปลีก|ราคายังไม่ได้ดู|ชื่อและหน่วย/)
+  await push('ข้อมูลถูกแล้ว')
+  expect(sent).toEqual([['/api/products/1/from-till', { version: 3, barcode: '2000000000022', barcodeOnly: true }]])
+  expect(dialog()?.textContent).toContain('ยืนยันบาร์โค้ดแล้ว')
+})
+
+test('POS-03/S72 another product that comes late does not take away what somebody types', async () => {
+  said[1] = { adds: [add(1), add(2)], lookedAt: null, lookedBy: null } satisfies TillProduct
+  let come: (() => void) | undefined
+  hold = new Promise((done) => { come = done })
+  await open('Made-up one')
+  await push('เปิดดู ของสมมติ 2')
+  expect(part()?.textContent).toContain('กำลังเปิด…')
+  await push('แก้ข้อมูลสินค้า')
+  const name = [...dialog()?.querySelectorAll('input') ?? []].find((each) => each.value === 'Made-up one') ?? expect.fail('no form')
+  await choose(name, 'Made-up typed')
+  come?.()
+  await settle()
+  expect([name.isConnected, name.value]).toEqual([true, 'Made-up typed'])
+  expect(part()?.textContent).toContain('ไม่ได้เปิดให้ เพราะคุณกดอย่างอื่นก่อน')
+})
+
+test('POS-03/S72 it says when there are more, and that it waits only when its own barcode does', async () => {
+  said[1] = { adds: [add(1), add(2)], hasMore: true, lookedAt: '2026-12-31T01:00:00Z', lookedBy: null, mustScan: true } satisfies TillProduct
+  await open('Made-up one')
+  expect(part()?.textContent).toMatch(/อีกอย่างน้อย 1 ครั้ง.*มีมากกว่านี้.*ระหว่างนี้ยังเป็นงานค้าง/)
+  await click(button('ปิด') ?? document.body)
+  await settle()
+  said[1] = { adds: [add(1)], lookedAt: '2026-12-31T01:00:00Z', lookedBy: null } satisfies TillProduct
+  await open('Made-up one')
+  expect(part()?.textContent).not.toMatch(/ยังเป็นงานค้าง|มีมากกว่านี้|อย่างน้อย/)
+})
+
+test('POS-03/S72 the list is loaded again when another product is opened after a price was sent', async () => {
+  said[1] = { adds: [add(1), add(2)], lookedAt: null, lookedBy: null } satisfies TillProduct
+  await open('Made-up one', true)
+  await push('เลิกใช้')
+  await push('เลิกใช้ราคานี้')
+  const before = lists
+  await push('เปิดดู ของสมมติ 2')
+  expect([sent.length, dialog()?.querySelector('h2')?.textContent, lists]).toEqual([1, 'Made-up two', before + 1])
 })
