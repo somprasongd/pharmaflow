@@ -165,7 +165,7 @@ func (s *Service) changeUnits(ctx context.Context, who db.Actor, product int64, 
 		if err := audit.Do(ctx, tx, next.action, ""); err != nil {
 			return err
 		}
-		if err := next.save(); err != nil {
+		if err := next.save(); err != nil || next.action == productLooked { // that leaves the product as it is, so a bill that comes later is of the same
 			return err
 		}
 		return q.NextVersion(ctx, catalogdb.NextVersionParams{ID: product, Holds: next.holds, MayClassify: isPharmacist, Waits: waits, By: who.Staff})

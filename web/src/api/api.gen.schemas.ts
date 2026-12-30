@@ -2629,6 +2629,8 @@ export interface ProductFromTill {
      * @nullable
      */
   saidBy: string | null;
+  /** true: another shop of the group added it, so both are null here though that shop knows them */
+  isElsewhere?: boolean;
 }
 
 export interface ProductInShop {
@@ -2689,6 +2691,79 @@ export interface Product {
   fromTill?: ProductFromTill;
   /** What this shop does with it. Null when it does not sell it */
   shop: ProductInShop | null;
+}
+
+/**
+ * As the till sent it first. Nobody checked that, and the product may be called something else by now
+ */
+export interface TillAdd {
+  productId: number;
+  shop: string;
+  device: string;
+  /**
+     * By the clock of the till. Null: not known
+     * @nullable
+     */
+  saidAt: string | null;
+  /**
+     * Null: not known
+     * @nullable
+     */
+  saidBy: string | null;
+  name: string;
+  unit: string;
+  /** For one of the unit */
+  satang: number;
+  /**
+     * Null: none was kept. Nobody typed one, or it could not be used
+     * @nullable
+     */
+  barcode: string | null;
+}
+
+/**
+ * Where the barcode is. Not there when the problem is another one
+ */
+export interface BarcodePlace {
+  productId: number;
+  tradeName: string;
+  unit: string;
+}
+
+export interface TillProduct {
+  /** What the tills of this shop sent, first of this product and then of others with the same name. Nothing of this product when another shop added it */
+  adds: TillAdd[];
+  /**
+     * When somebody who may edit products confirmed or saved it first. Null: nobody has
+     * @nullable
+     */
+  lookedAt: string | null;
+  /**
+     * Who did. Null with lookedAt: somebody of another shop, whose name is not said here
+     * @nullable
+     */
+  lookedBy: string | null;
+  /** The barcode that waits and is confirmed with the product. Not there: none, or it has to be scanned */
+  toConfirm?: string;
+  /** true: the barcode that came with it waits until somebody scans it */
+  mustScan?: boolean;
+  /** true: there are more adds than these */
+  hasMore?: boolean;
+  barcodeAt?: BarcodePlace;
+}
+
+export interface TillProductConfirm {
+  /** Of Product */
+  version: number;
+  /**
+     * toConfirm as the page shows it. Not there: only the product
+     * @maxLength 30
+     */
+  barcode?: string;
+  /** true: the page said that the product itself was looked at before */
+  barcodeOnly?: boolean;
+  /** The retail price of one of the base unit in this shop, as the page shows it. Only of who may edit prices. Not there: nobody says that the price is right */
+  priceSatang?: number;
 }
 
 export interface PictureSaved {
@@ -3022,15 +3097,6 @@ export interface ProductPriceCancel {
   minQty: number;
   /** As in ProductPrice */
   startsAt: string;
-}
-
-/**
- * Where the barcode is. Not there when the problem is another one
- */
-export interface BarcodePlace {
-  productId: number;
-  tradeName: string;
-  unit: string;
 }
 
 export interface BarcodeTaken {
