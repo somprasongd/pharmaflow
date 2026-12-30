@@ -1461,6 +1461,37 @@ export interface ShiftDetails {
   events: ShiftEvent[];
 }
 
+export interface LabelPrints {
+  /**
+     * As clock of sendBill. More than 5 minutes off, or no time: every print is kept with that reason. Null: nothing of this is looked for
+     * @nullable
+     */
+  clock?: string | null;
+  /**
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 100000 bytes, the very same text each time that it is sent. test/cases/printed-labels.json has one. Every field has to be there, null when there is nothing: a print that leaves one out is refused. printId: a UUID that the device gave to this print. billEventId: event of sendBill. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. A time that cannot be right is kept with that reason. isBeforeSale: printed from the cart, before the payment. staffId: who printed, kept with a reason when that is nobody of this shop. epoch and setAt: as of sendBill. shopName, shopAddress, shopPhone, day and pharmacist: as on the paper. person: the name, and the age in years and months, that somebody entered, or null for none. labels: 1 to 30, so more go in another print. Each has line (of the bill, from 1, or null when isBeforeSale and it was taken out of the cart since), copies (1 to 99), isReprint (this device had printed one for the line before), drug, generic, strength, quantity, usedFor, dose, frequency, meal and warning as on the paper, and edited: which of used_for, dose, frequency, meal and warning somebody wrote over the text of the label. code, release and isChecked: of the DrugLabel that the text came from, as they were then, all null when somebody wrote all of it. Null for a text: it was left to write by hand. No text has more than 1000 letters
+     * @maxItems 8
+     */
+  prints: string[];
+}
+
+/**
+ * ok: the server has it. other: it has another print with this printId, and that one stays, so sending it again changes nothing. no_bill: the bill did not come to this shop yet, so send the print again after the bill. refused: nobody can read it, it says something that cannot be, it leaves a field out, or the bill has no such line and nothing else came under its number, so sending it again changes nothing. failed: the server could not keep it now, so send it again later
+ */
+export type LabelPrintResult = typeof LabelPrintResult[keyof typeof LabelPrintResult];
+
+
+export const LabelPrintResult = {
+  LabelsKept: 'ok',
+  LabelsOther: 'other',
+  LabelsNoBill: 'no_bill',
+  LabelsRefused: 'refused',
+  LabelsFailed: 'failed',
+} as const;
+
+export interface LabelPrintResults {
+  results: LabelPrintResult[];
+}
+
 export interface ShiftEvents {
   /**
      * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close or unused. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return of the shift that returnGoods did not answer yet, so its cash was still in what was counted. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none

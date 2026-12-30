@@ -44,6 +44,9 @@ var untraced = map[string]string{
 	"sale.queue_closed: insert update delete":  "a part of sale.queue_closing, which leaves an entry that says who and when. The database refuses every later change (BIL-01/S56)",
 	"sale.sale_other: insert update delete":    "the row itself says who and when. The database refuses every later change (BIL-01/S12)",
 
+	"sale.label_print: insert update delete":         "the row itself says who, which device and when. The database refuses every later change (LBL-04/S10)",
+	"sale.label_printed: insert update delete":       "a part of sale.label_print, which says who and when. The database refuses every later change (LBL-04/S10)",
+	"sale.label_print_person: insert update":         "a part of sale.label_print, which says who and when. The database refuses every change of it, and a removal leaves an entry (LBL-04/S11)",
 	"sale.sale_return_line: insert update delete":    "a part of sale.sale_return, which leaves an entry that says who and when. The database refuses every later change (BIL-03/S10)",
 	"sale.sale_return_payment: insert update delete": "a part of sale.sale_return, which leaves an entry that says who and when. The database refuses every later change (BIL-03/S10)",
 
@@ -452,6 +455,10 @@ var hidden = map[string]string{
 	"purchase.goods_receipt_void.reason":           "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
 	"sale.queue_closing.reason":                    "free text, in which somebody may write a name or a cost. The server may not change it, and the row keeps it",
 	"purchase.goods_receipt_price_decision.reason": "free text, in which somebody may write a name. The server may not change it, and the row keeps it",
+
+	"sale.label_print_person.name":   "private: for whom a label was. It can be removed, and an entry stays for ever",
+	"sale.label_print_person.years":  "private, as the name",
+	"sale.label_print_person.months": "private, as the name",
 
 	"sale.sale_return.reason":       "free text, in which somebody may say something about health. The server may not change it, and the row keeps it",
 	"sale.sale_return.return_no":    "the number of the bill and n. The entry has n, and the row keeps it",
