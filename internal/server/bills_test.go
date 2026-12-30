@@ -90,16 +90,15 @@ func TestBillsOfADevice(t *testing.T) {
 	asks("PAY-03/S12 one that fails", token, shifts, "application/json", out("2"), 200, `{"results":["not_kept"]}`)
 
 	const prints = "/api/label-prints"
-	printed := func(id, bill, name string) string {
-		text, _ := json.Marshal(`{"printId":"00000000-0000-4000-8000-00000000050` + id + `","billEventId":"00000000-0000-4000-8000-00000000000` + bill + `","at":"2026-12-28T10:00:00Z","isBeforeSale":true,"staffId":1,"shopId":2,"person":{"name":"` + name + `","years":null,"months":null},` +
-			`"labels":[{"line":null,"copies":1,"isReprint":false,"drug":"` + madeUp[2] + `","dose":"` + madeUp[3] + `","edited":["dose"]}]}`) // of a text, which cannot fail
+	printed := func(id, bill, name, more string) string {
+		text, _ := json.Marshal(`{"printId":"00000000-0000-4000-8000-00000000050` + id + `","billEventId":"00000000-0000-4000-8000-00000000000` + bill + `","at":"2026-12-28T10:00:00Z","isBeforeSale":true,"staffId":1,"epoch":null,"setAt":null,` + more +
+			`"shopName":null,"shopAddress":null,"shopPhone":null,"day":null,"pharmacist":null,"person":{"name":"` + name + `","years":null,"months":null},"labels":[{"line":null,"copies":1,"isReprint":false,"drug":"` + madeUp[2] + `","generic":null,"strength":null,` +
+			`"quantity":null,"usedFor":null,"dose":"` + madeUp[3] + `","frequency":null,"meal":null,"warning":null,"edited":["dose"],"code":null,"release":null,"isChecked":null}]}`) // of a text, which cannot fail
 		return `{"clock":null,"prints":[` + string(text) + `]}`
 	}
-	known := func(id, bill, name string) string {
-		return strings.Replace(printed(id, bill, name), `\"shopId\":2,`, "", 1)
-	}
+	known := func(id, bill, name string) string { return printed(id, bill, name, "") }
 	asks("LBL-04/S13 on a locked screen", token, prints, "application/json", known("1", "1", madeUp[1]), 200, `{"results":["ok"]}`)
-	asks("LBL-04/S13 the shop is not in what came", token, prints, "application/json", printed("2", "1", madeUp[1]), 200, `{"results":["refused"]}`)
+	asks("LBL-04/S13 the shop is not in what came", token, prints, "application/json", printed("2", "1", madeUp[1], `"shopId":2,`), 200, `{"results":["refused"]}`)
 	asks("LBL-04/S4", token, prints, "application/json", known("2", "9", madeUp[1]), 200, `{"results":["no_bill"]}`)
 	asks("LBL-04/S3", token, prints, "application/json", known("1", "1", madeUp[4]), 200, `{"results":["other"]}`)
 	asks("LBL-04/S6 too many", token, prints, "application/json", `{"prints":[`+strings.Repeat(`"",`, 8)+`""]}`, 422, `ไม่เกิน 8 รายการ`)

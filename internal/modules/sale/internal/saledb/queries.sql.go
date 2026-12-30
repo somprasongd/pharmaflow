@@ -728,6 +728,8 @@ func (q *Queries) BillLots(ctx context.Context, arg BillLotsParams) ([]BillLotsR
 const billOfLabels = `-- name: BillOfLabels :one
 select exists (select from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2) as is_recorded,
   exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2) as has_come,
+  (exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2 and t.why <> 'unknown_fields')
+    or exists (select from sale.sale s join sale.sale_other o on o.shop_id = s.shop_id and o.sale_id = s.id where s.shop_id = $1::bigint and s.event_id = $2))::boolean as has_other,
   (select count(*) from sale.sale s join sale.sale_line l on l.shop_id = s.shop_id and l.sale_id = s.id where s.shop_id = $1::bigint and s.event_id = $2)::integer as lines
 `
 
@@ -739,14 +741,20 @@ type BillOfLabelsParams struct {
 type BillOfLabelsRow struct {
 	IsRecorded bool
 	HasCome    bool
+	HasOther   bool
 	Lines      int32
 }
 
-// What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one.
+// What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one. has_other: something else came under its number too.
 func (q *Queries) BillOfLabels(ctx context.Context, arg BillOfLabelsParams) (BillOfLabelsRow, error) {
 	row := q.db.QueryRow(ctx, billOfLabels, arg.Shop, arg.Bill)
 	var i BillOfLabelsRow
-	err := row.Scan(&i.IsRecorded, &i.HasCome, &i.Lines)
+	err := row.Scan(
+		&i.IsRecorded,
+		&i.HasCome,
+		&i.HasOther,
+		&i.Lines,
+	)
 	return i, err
 }
 

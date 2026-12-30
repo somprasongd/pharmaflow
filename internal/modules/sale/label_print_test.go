@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -142,6 +143,15 @@ func TestPrintsOfAnyBill(t *testing.T) {
 	waits.Seller = new(int64(99))
 	s.send(t, 1, event(6), "6", body(waits))
 	equal(t, "LBL-04/S5 a bill that waits for people", s.rows(t, "select string_agg(c.why, ' ') from sale.sale_check c join sale.sale s on s.id = c.sale_id where s.event_id::text like '%6'"), "seller_not_here seller_unproven")
+	line3 := but(t, one, `"line":2`, `"line":3`)
+	equal(t, "LBL-04/S6 a line that the bill lacks", s.prints(t, till, "", asPrint(t, line3, 516, 6)), "refused")
+	waits.Lines = append(waits.Lines, pieces(1, 1))
+	s.send(t, 1, event(6), "6", body(waits))
+	equal(t, "LBL-04/S5 a bill with two contents", s.prints(t, till, "", asPrint(t, line3, 516, 6), asPrint(t, one, 517, 6), asPrint(t, line3, 518, 1)), "ok ok refused")
+	equal(t, "LBL-04/S5 and why", s.rows(t, "select concat_ws(' ', right(p.print_id::text, 3), array_to_string(p.checks, '+'), (select max(l.line) from sale.label_printed l where l.print = p.id)) from sale.label_print p where p.checks <> '{}' and p.shop_id = 1 and p.print_id::text like '%51_' and p.bill_event_id::text like '%6' order by p.id"), "516 bill_other 3, 517 bill_other 2")
+	s.send(t, 1, event(7), "7", `{"no":`)
+	s.send(t, 1, event(7), "7", body(bill(7, pieces(1, 1))))
+	equal(t, "LBL-04/S5 also when nobody can read one of them", s.prints(t, till, "", asPrint(t, one, 519, 7)), "ok")
 	id := func(n string) (id int64) {
 		_, _ = fmt.Sscan(s.rows(t, "select id::text from sale.sale where shop_id = 1 and event_id::text like '%"+n+"'"), &id)
 		return id
@@ -163,9 +173,22 @@ func TestWhatIsNoPrint(t *testing.T) {
 		"no JSON": `{"printId":`, "null": `null`, "a list": `[]`, "nothing in it": `{}`, "no number": but(t, one, event(501), "x"), "no number of a bill": but(t, one, event(1), "x"),
 		"it does not say before or after": but(t, one, `"isBeforeSale":false,`, ``), "it does not say how many": but(t, one, `"copies":2,`, ``), "no copy": but(t, one, `"copies":2`, `"copies":0`), "too many copies": but(t, one, `"copies":2`, `"copies":100`), "half of one": but(t, one, `"copies":2`, `"copies":1.5`),
 		"a field that nobody knows": but(t, one, `"copies":2`, `"copies":2,"answers":"x"`), "no drug": but(t, one, "ยาสมมติ ก", " "), "a line that is none": but(t, one, `"line":1`, `"line":0`), "a line that the bill does not have": but(t, one, `"line":1`, `"line":3`),
-		"edited what is no field": but(t, one, `["warning"]`, `["name"]`), "half of a source": but(t, one, `"release":3`, `"release":null`), "a source without checked": but(t, one, `"isChecked":false`, `"isChecked":null`), "older than anybody": but(t, one, `"years":5`, `"years":151`), "a month too many": but(t, one, `"months":6`, `"months":12`),
+		"edited what is no field": but(t, one, `["warning"]`, `["name"]`), "a source without a number": but(t, one, `"LBL-00000"`, `" "`), "half of a source": but(t, one, `"release":3`, `"release":null`), "a source without checked": but(t, one, `"isChecked":false`, `"isChecked":null`), "older than anybody": but(t, one, `"years":5`, `"years":151`), "a month too many": but(t, one, `"months":6`, `"months":12`),
 		"no label": one[:strings.Index(one, `"labels"`)] + `"labels":[]}`, "31 labels": many(30), "a text too long": but(t, one, "ขนาดสมมติ", strings.Repeat("ก", longestText+1)), "too large": but(t, one, `"at"`, strings.Repeat(" ", longestPrint)+`"at"`),
 	}
+	var all map[string]any
+	others := len(wrong)
+	if err := json.Unmarshal([]byte(one), &all); err != nil {
+		t.Fatal(err)
+	}
+	for in, fields := range map[string]map[string]any{"the print": all, "the person": all["person"].(map[string]any), "a label": all["labels"].([]any)[0].(map[string]any), "a label with blanks": all["labels"].([]any)[1].(map[string]any)} {
+		for name, value := range maps.Clone(fields) {
+			delete(fields, name)
+			wrong[in+" without "+name] = body(all)
+			fields[name] = value
+		}
+	}
+	equal(t, "LBL-04/S6 with every field of each", fmt.Sprint(len(wrong)-others), "49")
 	for what, text := range wrong {
 		equal(t, "LBL-04/S6 "+what, s.prints(t, till, "", text), "refused")
 	}
@@ -191,6 +214,10 @@ func TestClockAndStaffOfAPrint(t *testing.T) {
 	equal(t, "LBL-04/S7 with the time as it was said, and when it came", s.rows(t, "select concat_ws(' ', printed_at > now() + interval '50 minutes', created_at <= now()) from sale.label_print order by id desc limit 1"), "t t")
 	kept("LBL-04/S7 no time", in(0), but(t, one, at, "สิบโมง"), "1:time_wrong")
 	equal(t, "LBL-04/S7 is not known", s.rows(t, "select coalesce(printed_at::text, '-') from sale.label_print order by id desc limit 1"), "-")
+	for _, year := range []string{"1970", "1999", "2400", "2569"} { // the last one of the calendar on paper
+		kept("LBL-04/S7 the year "+year, in(0), but(t, one, `"2026-08`, `"`+year+"-08"), "1:time_wrong")
+		equal(t, "LBL-04/S7 is not known either", s.rows(t, "select coalesce(printed_at::text, '-') from sale.label_print order by id desc limit 1"), "-")
+	}
 	kept("LBL-04/S7 the clock is behind as it sends", in(-time.Hour), one, "1:clock_other")
 	kept("LBL-04/S7 ahead", in(time.Hour), one, "1:clock_other")
 	kept("LBL-04/S7 no clock can be read", "x", one, "1:clock_other")
@@ -203,6 +230,11 @@ func TestClockAndStaffOfAPrint(t *testing.T) {
 	kept("LBL-04/S8 of another shop", "", by("8"), "8:staff_not_here")
 	kept("LBL-04/S8 closed", "", by("6"), "6:staff_closed")
 	kept("LBL-04/S8 who may not sell", "", by("9"), "9:staff_no_right")
+	s.run(t, "insert into org.staff_permission (shop_id, staff_id, permission, allowed, updated_at) values (1, 11, 'sell', false, '2026-01-01Z'), (1, 14, 'sell', false, '2026-01-01Z'), (1, 7, 'sell', true, '2026-01-01Z'), (1, 15, 'manage-cash', false, '2026-01-01Z')")
+	kept("LBL-04/S8 a pharmacist who may not sell, but move cash", "", by("11"), "11:staff_no_right")
+	kept("LBL-04/S8 such an owner", "", by("14"), "14:staff_no_right")
+	kept("LBL-04/S8 an accountant who may sell", "", by("7"), "7:")
+	kept("LBL-04/S8 who may sell, but not move cash", "", by("15"), "15:")
 	kept("LBL-04/S7 LBL-04/S8 both", "x", by("99"), "99:staff_not_here+clock_other")
 
 	cart := but(t, one, `"isBeforeSale":false`, `"isBeforeSale":true`)

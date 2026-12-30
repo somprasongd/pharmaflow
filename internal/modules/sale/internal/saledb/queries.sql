@@ -550,9 +550,11 @@ where v.shop_id = sqlc.arg(shop)::bigint and v.created_at >= sqlc.arg(since)::ti
 order by v.return_id, p.id;
 
 -- name: BillOfLabels :one
--- What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one.
+-- What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one. has_other: something else came under its number too.
 select exists (select from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill)) as is_recorded,
   exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.event_id = sqlc.arg(bill)) as has_come,
+  (exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.event_id = sqlc.arg(bill) and t.why <> 'unknown_fields')
+    or exists (select from sale.sale s join sale.sale_other o on o.shop_id = s.shop_id and o.sale_id = s.id where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill)))::boolean as has_other,
   (select count(*) from sale.sale s join sale.sale_line l on l.shop_id = s.shop_id and l.sale_id = s.id where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill))::integer as lines;
 
 -- name: AddLabelPrint :one

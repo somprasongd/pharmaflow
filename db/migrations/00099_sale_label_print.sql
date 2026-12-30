@@ -11,7 +11,7 @@ create table sale.label_print (
   printed_at      timestamptz, -- by the clock of the device, which may be wrong: see checks. Null: it was no time
   is_before_sale  boolean not null, -- from the cart, so printed_at is before sold_at of the bill
   staff_id        bigint, -- who printed, as the device said. No foreign key: there may be nobody with that number
-  checks          text[] not null, -- why the time or who printed may be wrong. The constants of shift_event.go and sale.go say what each means
+  checks          text[] not null, -- why the time, who printed or the lines may be wrong. The constants of shift_event.go, sale.go and label_print.go say what each means
   shop_name text, shop_address text, shop_phone text, printed_day text, pharmacist text, -- as printed on each label. Null, here and in label_printed: it was left to write by hand
   has_person      boolean not null, -- somebody entered a name or an age. With no row in label_print_person: it was removed since
   created_at      timestamptz not null default now(),

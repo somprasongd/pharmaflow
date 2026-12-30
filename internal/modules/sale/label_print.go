@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -25,7 +26,12 @@ const (
 	longestPrint = 100_000 // bytes. It holds mostLabels of what fits on paper
 	mostLabels   = 30      // of one print
 	mostCopies   = 99
+
+	labelsPrinted = "labels" // for lookAtStaff. No event of a shift has this kind
 )
+
+// BillOther is why the line of a label may be another one: something else came under the number of the bill too, and people have to look at it.
+const BillOther = "bill_other"
 
 // labelPrint is LabelPrints.prints in openapi.yaml, which says what each field is.
 type labelPrint struct {
@@ -90,7 +96,7 @@ func (p *labelPrint) isWhole() bool {
 	}
 	for _, l := range p.Labels {
 		isOfNone := l.Code == nil
-		if l.Line == nil && !p.IsBefore || l.Line != nil && *l.Line < 1 || l.Edited == nil || l.Copies < 1 || l.Copies > mostCopies || onPaper(&l.Drug) == nil || isOfNone != (l.Release == nil) || isOfNone != (l.IsChecked == nil) ||
+		if l.Line == nil && !p.IsBefore || l.Line != nil && *l.Line < 1 || l.Edited == nil || l.Copies < 1 || l.Copies > mostCopies || onPaper(&l.Drug) == nil || !isOfNone && onPaper(l.Code) == nil || isOfNone != (l.Release == nil) || isOfNone != (l.IsChecked == nil) ||
 			slices.ContainsFunc(l.Edited, func(field string) bool {
 				return !slices.Contains([]string{"used_for", "dose", "frequency", "meal", "warning"}, field)
 			}) {
@@ -100,18 +106,19 @@ func (p *labelPrint) isWhole() bool {
 	return len(p.Labels) > 0 && len(p.Labels) <= mostLabels
 }
 
-// asLabelPrint reads what a device sent. Not read: it is no print, leaves something out, or says what this program does not know. now is when it came.
+// asLabelPrint reads what a device sent. Not read: it is no print, leaves a field out (one with nothing in it is null, so nobody takes what a device forgot for a blank), or says what this program does not know. now is when it came.
 func asLabelPrint(said string, now time.Time) (p labelPrint, row saledb.AddLabelPrintParams, isRead bool) {
 	if len(said) > longestPrint || json.Unmarshal([]byte(said), &p) != nil {
 		return p, row, false
 	}
 	again, err := json.Marshal(p)
 	all, isShort := tree([]byte(said)), true
-	isAll, hasMore := compare(all, tree(again), &isShort)
-	if err != nil || !isAll || hasMore || !isShort || !p.isWhole() || row.Print.Scan(p.PrintID) != nil || row.Bill.Scan(p.BillEventID) != nil {
+	read := tree(again)
+	compare(all, read, &isShort)
+	if err != nil || !reflect.DeepEqual(all, read) || !isShort || !p.isWhole() || row.Print.Scan(p.PrintID) != nil || row.Bill.Scan(p.BillEventID) != nil {
 		return p, row, false
 	}
-	delete(all.(map[string]any), "person") // compare found an object
+	delete(all.(map[string]any), "person") // an object, as p is
 	plain, _ := json.Marshal(all)          // of what was read from JSON, which cannot fail
 	hash := sha256.Sum256(plain)
 	row.ContentHash, row.HasPerson, row.IsBeforeSale, row.Staff, row.Checks = hash[:], p.Person != nil, p.IsBefore, p.Staff, []string{}
@@ -164,11 +171,14 @@ func takeLabelPrint(ctx context.Context, tx *db.Tx, said, whyClock string, now t
 		return "", err
 	} else if !bill.IsRecorded && !bill.HasCome {
 		return saleapi.LabelsNoBill, nil
-	} else if bill.IsRecorded && slices.ContainsFunc(p.Labels, func(l printedLabel) bool { return l.Line != nil && *l.Line > bill.Lines }) {
+	} else if bill.IsRecorded && !bill.HasOther && slices.ContainsFunc(p.Labels, func(l printedLabel) bool { return l.Line != nil && *l.Line > bill.Lines }) {
 		return saleapi.LabelsRefused, nil
 	}
-	by := shiftEvent{Kind: shiftOpened, Staff: p.Staff, Epoch: p.Epoch, SetAt: p.SetAt} // which whoever sells may do, as they may print
-	why := StaffNotHere
+	by := shiftEvent{Kind: labelsPrinted, Staff: p.Staff, Epoch: p.Epoch, SetAt: p.SetAt}
+	why, whyBill := StaffNotHere, ""
+	if bill.HasOther {
+		whyBill = BillOther
+	}
 	if isStranger, err := by.namesStranger(ctx, tx); err != nil {
 		return "", err
 	} else if isStranger {
@@ -176,7 +186,7 @@ func takeLabelPrint(ctx context.Context, tx *db.Tx, said, whyClock string, now t
 	} else if why, err = lookAtStaff(ctx, tx, by, row.PrintedAt, now); err != nil {
 		return "", err
 	}
-	row.Checks = append(row.Checks, slices.DeleteFunc([]string{why, whyClock}, func(why string) bool { return why == "" })...)
+	row.Checks = append(row.Checks, slices.DeleteFunc([]string{why, whyClock, whyBill}, func(why string) bool { return why == "" })...)
 	person := *cmp.Or(p.Person, &labelPerson{})
 	id, err := q.AddLabelPrint(ctx, row)
 	if db.NoRow(err) {
