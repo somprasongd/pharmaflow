@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -130,6 +131,17 @@ func TestPictureThroughTheServer(t *testing.T) {
 				t.Errorf("PRD-01/S48 %+v opens the picture of before: %d", from.who, status)
 			}
 		}
+	}
+	// So that a till can tell a picture of another database with the same number.
+	var point db.Point
+	if err := db.New(f.db.App).Read(t.Context(), db.Actor{Shop: 1, Staff: boss}, func(ctx context.Context, r db.Reader) (err error) {
+		point, err = db.PointOf(ctx, r)
+		return err
+	}); err != nil || point.Epoch == "" {
+		t.Fatal(point, err)
+	}
+	if _, header, _ := f.ask(t, f.as(helper), http.MethodGet, files.ProductPicture, last); header.Get("PharmaFlow-Epoch") != point.Epoch {
+		t.Errorf("POS-01/S48 the picture is of %q, and a sale set would be of %q", header.Get("PharmaFlow-Epoch"), point.Epoch)
 	}
 	if status, _, _ := f.ask(t, f.as(0), http.MethodGet, files.ProductPicture, last); status != http.StatusUnauthorized {
 		t.Error("PRD-01/S50 a locked till opens the picture:", status)

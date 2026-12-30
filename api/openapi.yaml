@@ -830,6 +830,8 @@ paths:
       responses:
         "200":
           description: The file as it was stored. No browser may keep it, run anything in it or load anything for it. Only of a product_picture the program itself keeps a copy on a device that sells, for when the net is away
+          headers:
+            PharmaFlow-Epoch: { schema: { type: string }, description: "epoch of the SaleSet, of the database that this number is of. With another one, or none, it may be the picture of another product" }
           content:
             image/jpeg: { schema: { type: string, format: binary } }
             image/png: { schema: { type: string, format: binary } }
@@ -4555,7 +4557,7 @@ components:
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32, description: "Of the product as this shows it, for picture/send" }
-        pictureId: { type: [integer, "null"], format: int64, description: "The picture that everybody sees. Null: it has none, also when one waits" }
+        pictureId: { type: [integer, "null"], format: int64, description: "The picture that everybody sees. Null: it has none, also when one waits. Only to know whether there is one: it may still wait for somebody to look at it after the name or the strength changed, and this does not say so" }
         tradeName: { type: string }
         strengthText: { type: [string, "null"] }
         units:

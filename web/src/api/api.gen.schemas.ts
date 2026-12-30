@@ -3138,7 +3138,7 @@ export interface ProductToReceive {
   /** Of the product as this shows it, for picture/send */
   version: number;
   /**
-     * The picture that everybody sees. Null: it has none, also when one waits
+     * The picture that everybody sees. Null: it has none, also when one waits. Only to know whether there is one: it may still wait for somebody to look at it after the name or the strength changed, and this does not say so
      * @nullable
      */
   pictureId: number | null;

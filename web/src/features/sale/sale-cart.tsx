@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isWhole, removeLine, setPrice, setQuantity, setUnit, type CartLine } from '@/local/cart'
 import { openOf } from '@/local/approve'
 import { asksFor } from '@/local/give'
+import type { Pictures } from '@/local/pictures'
 import type { SaleKeys } from '@/local/sale-keys'
 import { withDigits } from '@/ui/answers'
 import { Button, IconButton, Key } from '@/ui/button'
@@ -11,13 +12,14 @@ import { Input } from '@/ui/input'
 import { NativeSelect } from '@/ui/native-select'
 import { bahtOf } from '@/ui/money'
 import { StatusBadge } from '@/ui/notice'
+import { SmallPicture } from '@/ui/small-picture'
 import { UNKNOWN } from '@/ui/unknown'
 import { PriceDialog } from './price-dialog'
 import { amountOf, askWords, changeWords, cut, howWords, noDiscountWords, offOf, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
 
 /** onDone: the next thing is a scan or a search again. onRemove: a line may go, with what has the focus. search: where that is. chosen: the line that the keys are for. overEmpty: as long as nothing is in the bill. drugs: the lines that may have a label. */
-interface SaleCartProps { sale: Sale; keys: SaleKeys; chosen: number | null; onDone: () => void; onRemove: () => void; search: () => HTMLElement | null; staffName: (id: number) => string; drugs?: ReadonlySet<number>; onLabel: (line: number) => void; overEmpty?: ReactNode }
+interface SaleCartProps { sale: Sale; keys: SaleKeys; chosen: number | null; onDone: () => void; onRemove: () => void; search: () => HTMLElement | null; staffName: (id: number) => string; drugs?: ReadonlySet<number>; onLabel: (line: number) => void; overEmpty?: ReactNode; pictures?: Pictures | undefined; onPicture: (line: CartLine, picture: Blob) => void }
 /** In milliseconds. Nobody opens a list with a key and chooses in it this fast. */
 const quickestChoice = 300
 export function SaleCart({ sale, overEmpty, ...rest }: SaleCartProps) {
@@ -26,7 +28,7 @@ export function SaleCart({ sale, overEmpty, ...rest }: SaleCartProps) {
   return <ul aria-label="ตะกร้า" className="flex flex-col">{lines.map((line, i) => <Line key={line.key} {...{ sale, line, i, ...rest }} />)}</ul>
 }
 
-function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName, drugs, onLabel }: SaleCartProps & { line: CartLine; i: number }) {
+function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName, drugs, onLabel, pictures, onPicture }: SaleCartProps & { line: CartLine; i: number }) {
   const { key, productId, unitId, quantity, given } = line
   const [isPricing, setPricing] = useState(false)
   const { around, run, said, result } = sale
@@ -84,7 +86,9 @@ function Line({ sale, keys, chosen, line, i, onDone, onRemove, search, staffName
     // On a phone two lines have to fit over the button to pay (POS-02/S145).
     <li ref={row} data-line={key} className={`flex flex-col gap-2 border-b border-border px-3 py-3 max-sm:gap-1 max-sm:py-1 ${isChosen ? 'bg-accent outline-2 -outline-offset-2 outline-primary' : isLast ? 'bg-secondary' : ''}`}>
       <div className="flex items-start justify-between gap-3">
-        <span className="min-w-0 font-semibold wrap-anywhere">{name}</span>
+        {/* No higher than the amount, so that a line with one is not higher than another. */}
+        {pictures && <SmallPicture className="-my-1" source={pictures(productId)} open={{ label: `ดูรูป ${name}`, onOpen: (picture) => onPicture(line, picture) }} />}
+        <span className="min-w-0 flex-1 font-semibold wrap-anywhere">{name}</span>
         {isChosen && <span className="ml-auto shrink-0 rounded-sm bg-primary px-1.5 text-sm text-primary-foreground">เลือกอยู่</span>}
         <span className="shrink-0 text-lg font-semibold tabular-nums">{amountOf(charged?.totalSatang)}</span>
       </div>

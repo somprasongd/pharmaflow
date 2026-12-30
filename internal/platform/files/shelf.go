@@ -257,6 +257,7 @@ func (s *Shelf) enter(ctx context.Context, places chan struct{}) (leave func(), 
 type Opened struct {
 	*bytes.Reader
 	MIME  string
+	Epoch string // of the database that said which file has this number: db.Point
 	leave func()
 }
 
@@ -284,7 +285,7 @@ func (s *Shelf) Open(ctx context.Context, who db.Actor, kind Kind, id int64) (fi
 	}()
 	ctx, stop := context.WithTimeout(ctx, time.Minute) // a storage that hangs does not keep the place
 	defer stop()
-	content, mime, err := s.read(ctx, who, kind, id, secret)
+	content, mime, epoch, err := s.read(ctx, who, kind, id, secret)
 	if err == nil && secret {
 		err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 			return audit.Event(ctx, tx, fileOpened, "", audit.Row{Table: "platform.file_object", ID: id})
@@ -293,28 +294,32 @@ func (s *Shelf) Open(ctx context.Context, who db.Actor, kind Kind, id int64) (fi
 	if err != nil {
 		return nil, err
 	}
-	return &Opened{bytes.NewReader(content), mime, leave}, nil
+	return &Opened{bytes.NewReader(content), mime, epoch, leave}, nil
 }
 
-func (s *Shelf) read(ctx context.Context, who db.Actor, kind Kind, id int64, secret bool) (content []byte, mime string, err error) {
+func (s *Shelf) read(ctx context.Context, who db.Actor, kind Kind, id int64, secret bool) (content []byte, mime, epoch string, err error) {
 	var row filesdb.OpenFileRow
+	var point db.Point
 	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		row, err = filesdb.New(r).OpenFile(ctx, filesdb.OpenFileParams{ID: id, Kind: string(kind)})
+		if row, err = filesdb.New(r).OpenFile(ctx, filesdb.OpenFileParams{ID: id, Kind: string(kind)}); err != nil {
+			return err
+		}
+		point, err = db.PointOf(ctx, r)
 		return err
 	})
 	switch {
 	case db.NoRow(err):
-		return nil, "", ErrNone
+		return nil, "", "", ErrNone
 	case err != nil:
-		return nil, "", err
+		return nil, "", "", err
 	case !secret:
 		content, err = s.store.Open(ctx, row.StorageKey)
-		return content, row.Mime, err
+		return content, row.Mime, point.Epoch, err
 	}
 	key, err := KeyFrom(row.EncryptionKey)
 	if err != nil {
-		return nil, "", fmt.Errorf("file %d: %w", id, err)
+		return nil, "", "", fmt.Errorf("file %d: %w", id, err)
 	}
 	content, err = s.store.OpenSecret(ctx, row.StorageKey, key)
-	return content, row.Mime, err
+	return content, row.Mime, point.Epoch, err
 }

@@ -1,11 +1,13 @@
 import { Barcode, Plus, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { readEntry, type Entry } from '@/local/entry'
+import type { Pictures } from '@/local/pictures'
 import type { Catalogue, Hit } from '@/local/products'
 import { Button, IconButton, Key } from '@/ui/button'
 import { FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { StatusBadge } from '@/ui/notice'
+import { SmallPicture } from '@/ui/small-picture'
 import { UNKNOWN } from '@/ui/unknown'
 import { amountOf, formOf, nameInSale, nearWords, priceWords, whyNot } from './sale-words'
 import type { Sale } from './use-sale'
@@ -28,6 +30,7 @@ type SaleSearchProps = Pick<Sale, 'catalogue' | 'offerOf' | 'around' | 'unread' 
   shortcut: string
   /** On the line of the label. */
   beside?: ReactNode
+  pictures?: Pictures | undefined
 }
 
 /** What is typed, as scan() of the products takes it when it is a barcode, also one with letters. */
@@ -36,7 +39,7 @@ function entryOf(catalogue: Catalogue, typed: string): Entry {
   return entry.is === 'words' && entry.words && catalogue.scan(entry.words).is !== 'unknown' ? { is: 'code', quantity: entry.quantity, code: entry.words } : entry
 }
 
-export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onNew, onMove, shortcut, beside, turn }: SaleSearchProps) {
+export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onNew, onMove, shortcut, beside, turn, pictures }: SaleSearchProps) {
   const id = useId()
   const [typed, setTyped] = useState('')
   // What was typed for one bill, such as 3*, is not for the one that came in its place.
@@ -106,6 +109,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
         {hits.map((hit, i) => (
           <button key={hit.product.id} id={`${id}${i}`} type="button" role="option" aria-selected={i === at} tabIndex={-1} onClick={() => quantity !== null && pick(hit, quantity)}
             className={`flex w-full items-start gap-3 border-b border-border px-3 py-2.5 text-left last:border-b-0 ${i === at ? 'bg-secondary' : 'hover:bg-accent'}`}>
+            {pictures && <SmallPicture source={pictures(hit.product.id)} />}
             <HitRow hit={hit} offer={offerOf(hit.product, quantity ?? 1)} quantity={quantity ?? 1} base={around.products.get(hit.product.id)?.units.find(({ factor }) => factor === 1)?.name ?? 'หน่วยฐาน'} />
           </button>
         ))}

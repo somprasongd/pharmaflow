@@ -1,5 +1,6 @@
 import type { LotInShop, ShopPrice } from '@pharmaflow/rules'
-import { useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
 import { Gate } from '@/app/gate'
 import { SalePage } from '@/features/sale/sale-page'
 import { TillPage } from '@/features/sale/till-page'
@@ -9,12 +10,13 @@ import type { CheckPin } from '@/local/approve'
 import { ceilingOf } from '@/local/give'
 import { asProduct } from '@/local/added-products'
 import { openBills, type Paid } from '@/local/open-bill'
+import { picturesOf } from '@/local/pictures'
 import type { ProductInShop, SaleSet } from '@/local/sale-data'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { bahtOf } from '@/ui/money'
 
-// The page to sell on, with a shop that is made up: /samples.html?sale, and ?sale=5000 for so many products.
+// The page to sell on, with a shop that is made up: /samples.html?sale, and ?sale=5000 for so many products. With &pictures two of three products have one.
 
 export const price = (satang: number, more: Partial<ShopPrice> = {}): ShopPrice => ({ kind: 'retail', minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0, ...more })
 export const lot = (id: number, productId: number, more: Partial<LotInShop> = {}): LotInShop => ({ id, productId, expiresOn: '2099-01-31', sellable: 100, quarantined: 0, toDestroy: 0, ...more })
@@ -71,8 +73,21 @@ const later = (set: SaleSet): SaleSet => ({
   products: set.products.map((each) => (each.id === 1 ? thing(1, each.tradeName, {}, [price(5_000)]) : each.id === 3 ? { ...each, cannotSellBecause: ['suspended'] } : each)),
 })
 
+/** A box that nobody sells, with the number of its product. */
+async function drawnBox(_: unknown, id: number): Promise<Blob | null> {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 260 })
+  const pen = canvas.getContext('2d')!
+  pen.fillStyle = 'gray'
+  pen.fillRect(10, 10, 380, 240)
+  pen.fillStyle = 'white'
+  pen.font = 'bold 110px sans-serif'
+  pen.fillText(`${id}`, 40, 170)
+  return new Promise((done) => canvas.toBlob(done))
+}
+const client = new QueryClient()
+
 /** The whole way of a bill. The page to pay on, the lock and the new data are made up here (issues 45 and 304). */
-export function SaleSample({ count }: { count: number }) {
+export function SaleSample({ count, hasPictures = false }: { count: number; hasPictures?: boolean }) {
   const [bills] = useState(openBills)
   const [person, setPerson] = useState<SaleInput['person'] | null>(people[0]!)
   const [n, setN] = useState(1)
@@ -80,6 +95,7 @@ export function SaleSample({ count }: { count: number }) {
   const [paying, setPaying] = useState<{ bill: ToPay; done: (how: Paid) => void }>()
   const leave = (how: Paid) => { paying?.done(how); setPaying(undefined) }
   const [set, setSet] = useState(() => { const [rest, first] = [many(count), withDrug()]; return setOf([...first.products, ...priced, ...rest], [...first.lots, ...priced.map(({ id }) => lot(id, id)), ...rest.flatMap(({ id }) => [lot(id, id), lot(id + 100_000, id)])]) })
+  const pictures = useMemo(() => (hasPictures ? picturesOf({ ...set, products: set.products.map((each) => (each.id % 3 ? { ...each, pictureId: each.id } : each)) }, drawnBox) : undefined), [set, hasPictures])
   return (
     <main className="flex h-dvh flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border p-2 text-sm">
@@ -90,7 +106,7 @@ export function SaleSample({ count }: { count: number }) {
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>เปิดกล่อง</Button>
         </> : <>ล็อกจออยู่ {people.map((each) => <Button key={each.id} size="sm" variant="outline" onClick={() => setPerson(each)}>เข้าเป็น {staffName(each.id)}</Button>)}</>}
       </div>
-      {person && <div className="min-h-0 flex-1"><SalePage set={set} shop={pharmacy} checkPin={demoPin} person={person} clock={clock} billId={`demo-bill-${n}`} staffName={staffName} bills={bills} onNewProduct={async (added) => { setSet((now) => ({ ...now, products: [...now.products, asProduct(added)] })); return { is: 'saved' } }} isPayOpen={!!paying} onPay={(bill) => new Promise((done) => setPaying({ bill, done }))} /></div>}
+      {person && <div className="min-h-0 flex-1"><QueryClientProvider client={client}><SalePage set={set} pictures={pictures} shop={pharmacy} checkPin={demoPin} person={person} clock={clock} billId={`demo-bill-${n}`} staffName={staffName} bills={bills} onNewProduct={async (added) => { setSet((now) => ({ ...now, products: [...now.products, asProduct(added)] })); return { is: 'saved' } }} isPayOpen={!!paying} onPay={(bill) => new Promise((done) => setPaying({ bill, done }))} /></QueryClientProvider></div>}
       {isOpen && <ConfirmDialog title="กล่องสมมติ" description="ยิงขณะกล่องนี้เปิดอยู่ ของต้องไม่เข้าบิล" confirm="ปิดกล่อง" onConfirm={() => setOpen(false)} onCancel={() => setOpen(false)} />}
       {paying && <ConfirmDialog title={`หน้ารับเงินสมมติ ${bahtOf(paying.bill.checked.checked.priced?.totalSatang ?? 0)}`} description="ไม่มีการเก็บบิลและไม่มีการรับเงินจริง" confirm="จบบิลสมมติ" cancel="กลับไปที่บิล" onConfirm={() => { setN(n + 1); leave('sold') }} onCancel={() => leave('back')} />}
     </main>
