@@ -35,6 +35,10 @@ func TestBillReturnsThroughHTTP(t *testing.T) {
 		if status != one.status || strings.Contains(body, "MADE-UP") != (status == 200) || strings.Contains(body, "reason") != one.hasReason || strings.Contains(body, "typed-reason") != one.hasReason {
 			t.Errorf("%s %d asks for bill %s: %d %s", one.scenario, one.who.who.Staff, one.bill, status, body)
 		}
+		got, labels := c.send(t, one.who, "GET", "/api/bills/"+one.bill+"/labels", "")
+		if labels, _, _ = strings.Cut(labels, `"requestId"`); got != status || (status == 200) != strings.Contains(labels, `"prints":[]`) || status == 404 && !strings.HasPrefix(body, labels) {
+			t.Errorf("LBL-04/S17 %d asks for the labels of bill %s: %d %s", one.who.who.Staff, one.bill, got, labels)
+		}
 		if status == 404 {
 			if body, _, _ = strings.Cut(body, `"requestId"`); none == "" {
 				none = body

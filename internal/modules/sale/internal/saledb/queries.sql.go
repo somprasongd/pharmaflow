@@ -728,7 +728,8 @@ func (q *Queries) BillLots(ctx context.Context, arg BillLotsParams) ([]BillLotsR
 const billOfLabels = `-- name: BillOfLabels :one
 select exists (select from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2) as is_recorded,
   exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2) as has_come,
-  (exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2 and t.why <> 'unknown_fields')
+  ((select count(distinct t.body) from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2 and t.why <> 'unknown_fields')
+    + (select count(*) from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2) > 1
     or exists (select from sale.sale s join sale.sale_other o on o.shop_id = s.shop_id and o.sale_id = s.id where s.shop_id = $1::bigint and s.event_id = $2))::boolean as has_other,
   (select count(*) from sale.sale s join sale.sale_line l on l.shop_id = s.shop_id and l.sale_id = s.id where s.shop_id = $1::bigint and s.event_id = $2)::integer as lines
 `
@@ -745,7 +746,7 @@ type BillOfLabelsRow struct {
 	Lines      int32
 }
 
-// What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one. has_other: something else came under its number too.
+// What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one. has_other: more than one thing came under its number.
 func (q *Queries) BillOfLabels(ctx context.Context, arg BillOfLabelsParams) (BillOfLabelsRow, error) {
 	row := q.db.QueryRow(ctx, billOfLabels, arg.Shop, arg.Bill)
 	var i BillOfLabelsRow
@@ -1564,6 +1565,76 @@ func (q *Queries) KeptOfShifts(ctx context.Context, arg KeptOfShiftsParams) ([]K
 	return items, nil
 }
 
+const labelPrintsOf = `-- name: LabelPrintsOf :many
+select p.id, p.device_id, p.printed_at, p.created_at, p.is_before_sale, p.staff_id, p.checks, p.shop_name, p.shop_address, p.shop_phone, p.printed_day, p.pharmacist, p.has_person, (o.id is not null)::boolean as is_person_here, o.name, o.years, o.months
+from sale.sale s join sale.label_print p on p.shop_id = s.shop_id and p.bill_event_id = s.event_id left join sale.label_print_person o on o.shop_id = p.shop_id and o.id = p.id
+where s.shop_id = $1::bigint and s.id = $2 order by coalesce(p.printed_at, p.created_at), p.id
+`
+
+type LabelPrintsOfParams struct {
+	Shop int64
+	Sale int64
+}
+
+type LabelPrintsOfRow struct {
+	ID           int64
+	DeviceID     int64
+	PrintedAt    pgtype.Timestamptz
+	CreatedAt    pgtype.Timestamptz
+	IsBeforeSale bool
+	StaffID      *int64
+	Checks       []string
+	ShopName     *string
+	ShopAddress  *string
+	ShopPhone    *string
+	PrintedDay   *string
+	Pharmacist   *string
+	HasPerson    bool
+	IsPersonHere bool
+	Name         *string
+	Years        *int32
+	Months       *int32
+}
+
+// What was printed for a bill, the first one first. By when it came for one whose time is not known.
+func (q *Queries) LabelPrintsOf(ctx context.Context, arg LabelPrintsOfParams) ([]LabelPrintsOfRow, error) {
+	rows, err := q.db.Query(ctx, labelPrintsOf, arg.Shop, arg.Sale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LabelPrintsOfRow
+	for rows.Next() {
+		var i LabelPrintsOfRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceID,
+			&i.PrintedAt,
+			&i.CreatedAt,
+			&i.IsBeforeSale,
+			&i.StaffID,
+			&i.Checks,
+			&i.ShopName,
+			&i.ShopAddress,
+			&i.ShopPhone,
+			&i.PrintedDay,
+			&i.Pharmacist,
+			&i.HasPerson,
+			&i.IsPersonHere,
+			&i.Name,
+			&i.Years,
+			&i.Months,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lacksNumbers = `-- name: LacksNumbers :one
 select $1::bigint - $2::bigint - 1 > (select count(distinct x.n) from (
   select t.device_seq as n from sale.sale_sent t where t.shop_id = $3::bigint and t.device_id = $4 and t.series = $5::text and t.device_seq > $2::bigint and t.device_seq < $1::bigint
@@ -2209,6 +2280,56 @@ func (q *Queries) NumbersOfShifts(ctx context.Context, arg NumbersOfShiftsParams
 			&i.Clashes,
 			&i.Unread,
 			&i.IsElsewhere,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const printedLabelsOf = `-- name: PrintedLabelsOf :many
+select l.shop_id, l.id, l.print, l.line, l.copies, l.is_reprint, l.drug, l.generic, l.strength, l.quantity, l.used_for, l.dose, l.frequency, l.meal, l.warning, l.edited, l.label_code, l.label_release, l.is_checked from sale.sale s join sale.label_print p on p.shop_id = s.shop_id and p.bill_event_id = s.event_id join sale.label_printed l on l.shop_id = p.shop_id and l.print = p.id
+where s.shop_id = $1::bigint and s.id = $2 order by l.id
+`
+
+type PrintedLabelsOfParams struct {
+	Shop int64
+	Sale int64
+}
+
+func (q *Queries) PrintedLabelsOf(ctx context.Context, arg PrintedLabelsOfParams) ([]SaleLabelPrinted, error) {
+	rows, err := q.db.Query(ctx, printedLabelsOf, arg.Shop, arg.Sale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SaleLabelPrinted
+	for rows.Next() {
+		var i SaleLabelPrinted
+		if err := rows.Scan(
+			&i.ShopID,
+			&i.ID,
+			&i.Print,
+			&i.Line,
+			&i.Copies,
+			&i.IsReprint,
+			&i.Drug,
+			&i.Generic,
+			&i.Strength,
+			&i.Quantity,
+			&i.UsedFor,
+			&i.Dose,
+			&i.Frequency,
+			&i.Meal,
+			&i.Warning,
+			&i.Edited,
+			&i.LabelCode,
+			&i.LabelRelease,
+			&i.IsChecked,
 		); err != nil {
 			return nil, err
 		}
