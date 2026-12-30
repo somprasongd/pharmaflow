@@ -151,6 +151,71 @@ func (q *Queries) AddClosing(ctx context.Context, arg AddClosingParams) (int64, 
 	return id, err
 }
 
+const addLabelPerson = `-- name: AddLabelPerson :exec
+insert into sale.label_print_person (id, name, years, months) values ($1, $2, $3, $4)
+`
+
+type AddLabelPersonParams struct {
+	Print  int64
+	Name   *string
+	Years  *int32
+	Months *int32
+}
+
+func (q *Queries) AddLabelPerson(ctx context.Context, arg AddLabelPersonParams) error {
+	_, err := q.db.Exec(ctx, addLabelPerson,
+		arg.Print,
+		arg.Name,
+		arg.Years,
+		arg.Months,
+	)
+	return err
+}
+
+const addLabelPrint = `-- name: AddLabelPrint :one
+insert into sale.label_print (print_id, content_hash, bill_event_id, printed_at, is_before_sale, staff_id, checks, shop_name, shop_address, shop_phone, printed_day, pharmacist, has_person)
+values ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, $11, $12, $13)
+on conflict (shop_id, print_id) do nothing returning id
+`
+
+type AddLabelPrintParams struct {
+	Print        pgtype.UUID
+	ContentHash  []byte
+	Bill         pgtype.UUID
+	PrintedAt    pgtype.Timestamptz
+	IsBeforeSale bool
+	Staff        *int64
+	Checks       []string
+	ShopName     *string
+	ShopAddress  *string
+	ShopPhone    *string
+	PrintedDay   *string
+	Pharmacist   *string
+	HasPerson    bool
+}
+
+// No row: this shop has this print already, also when another device sends it at the same moment.
+func (q *Queries) AddLabelPrint(ctx context.Context, arg AddLabelPrintParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addLabelPrint,
+		arg.Print,
+		arg.ContentHash,
+		arg.Bill,
+		arg.PrintedAt,
+		arg.IsBeforeSale,
+		arg.Staff,
+		arg.Checks,
+		arg.ShopName,
+		arg.ShopAddress,
+		arg.ShopPhone,
+		arg.PrintedDay,
+		arg.Pharmacist,
+		arg.HasPerson,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const addLine = `-- name: AddLine :one
 insert into sale.sale_line (sale_id, position, product_id, printed_name, unit_name, factor, qty, qty_base, total, discount)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id
@@ -280,6 +345,55 @@ func (q *Queries) AddPriced(ctx context.Context, arg AddPricedParams) error {
 		arg.Totals,
 		arg.IsWhole,
 		arg.Discounts,
+	)
+	return err
+}
+
+const addPrintedLabel = `-- name: AddPrintedLabel :exec
+insert into sale.label_printed (print, line, copies, is_reprint, drug, generic, strength, quantity, used_for, dose, frequency, meal, warning, edited, label_code, label_release, is_checked)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+  $14::text[], $15, $16, $17)
+`
+
+type AddPrintedLabelParams struct {
+	Print     int64
+	Line      *int32
+	Copies    int32
+	IsReprint bool
+	Drug      string
+	Generic   *string
+	Strength  *string
+	Quantity  *string
+	UsedFor   *string
+	Dose      *string
+	Frequency *string
+	Meal      *string
+	Warning   *string
+	Edited    []string
+	Code      *string
+	Release   *int32
+	IsChecked *bool
+}
+
+func (q *Queries) AddPrintedLabel(ctx context.Context, arg AddPrintedLabelParams) error {
+	_, err := q.db.Exec(ctx, addPrintedLabel,
+		arg.Print,
+		arg.Line,
+		arg.Copies,
+		arg.IsReprint,
+		arg.Drug,
+		arg.Generic,
+		arg.Strength,
+		arg.Quantity,
+		arg.UsedFor,
+		arg.Dose,
+		arg.Frequency,
+		arg.Meal,
+		arg.Warning,
+		arg.Edited,
+		arg.Code,
+		arg.Release,
+		arg.IsChecked,
 	)
 	return err
 }
@@ -609,6 +723,31 @@ func (q *Queries) BillLots(ctx context.Context, arg BillLotsParams) ([]BillLotsR
 		return nil, err
 	}
 	return items, nil
+}
+
+const billOfLabels = `-- name: BillOfLabels :one
+select exists (select from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2) as is_recorded,
+  exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2) as has_come,
+  (select count(*) from sale.sale s join sale.sale_line l on l.shop_id = s.shop_id and l.sale_id = s.id where s.shop_id = $1::bigint and s.event_id = $2)::integer as lines
+`
+
+type BillOfLabelsParams struct {
+	Shop int64
+	Bill pgtype.UUID
+}
+
+type BillOfLabelsRow struct {
+	IsRecorded bool
+	HasCome    bool
+	Lines      int32
+}
+
+// What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one.
+func (q *Queries) BillOfLabels(ctx context.Context, arg BillOfLabelsParams) (BillOfLabelsRow, error) {
+	row := q.db.QueryRow(ctx, billOfLabels, arg.Shop, arg.Bill)
+	var i BillOfLabelsRow
+	err := row.Scan(&i.IsRecorded, &i.HasCome, &i.Lines)
+	return i, err
 }
 
 const billPayments = `-- name: BillPayments :many
@@ -1291,6 +1430,39 @@ func (q *Queries) IsOfShift(ctx context.Context, arg IsOfShiftParams) (bool, err
 	var is_so bool
 	err := row.Scan(&is_so)
 	return is_so, err
+}
+
+const isSamePrint = `-- name: IsSamePrint :one
+select (p.content_hash = $1 and p.has_person = $2
+  and (o.id is null or (o.name, o.years, o.months) is not distinct from ($3::text, $4::integer, $5::integer)))::boolean as is_same
+from sale.label_print p left join sale.label_print_person o on o.shop_id = p.shop_id and o.id = p.id
+where p.shop_id = $6::bigint and p.print_id = $7
+`
+
+type IsSamePrintParams struct {
+	ContentHash []byte
+	HasPerson   bool
+	Name        *string
+	Years       *int32
+	Months      *int32
+	Shop        int64
+	Print       pgtype.UUID
+}
+
+// Whether the print with this number is this one. Of a person who was removed only that there was one can be compared.
+func (q *Queries) IsSamePrint(ctx context.Context, arg IsSamePrintParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isSamePrint,
+		arg.ContentHash,
+		arg.HasPerson,
+		arg.Name,
+		arg.Years,
+		arg.Months,
+		arg.Shop,
+		arg.Print,
+	)
+	var is_same bool
+	err := row.Scan(&is_same)
+	return is_same, err
 }
 
 const isSeriesReplaced = `-- name: IsSeriesReplaced :one
