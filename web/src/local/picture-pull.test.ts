@@ -379,6 +379,30 @@ test('OFF-01/S411 what came just when all went is not kept, and nobody has to be
   await has(page)
   expect([await page.store.keep(one, mark), await page.ids()]).toEqual([false, []])
 })
+test('OFF-01/S411 a picture that is read while all of them go is no full disk: the next ones are kept', async () => {
+  const { page } = await loaded()
+  const set = await page.held()
+  const take = buckets.delete.bind(buckets)
+  let reading: Promise<unknown> | undefined
+  vi.spyOn(buckets, 'delete').mockImplementationOnce(async (its) => { await take(its); reading = page.reads(set, 1); await settled() })
+  await page.pull(two, { settings: { ...settings, showPictures: false } })
+  await until(async () => { await vi.advanceTimersByTimeAsync(gap); expect(reading).toBeTruthy() })
+  await reading
+  await goOn(1)
+  expect(localStorage.getItem(name)).toBeNull()
+  await page.pull(two)
+  await has(page, 11, 12)
+})
+test('OFF-01/S411 whoever still reads when the page goes opens the pictures no more', async () => {
+  const { page } = await loaded()
+  const set = await page.later()
+  const opened = vi.spyOn(buckets, 'open')
+  const reading = page.reads(set, 1)
+  page.store.close()
+  await reading
+  const before = opened.mock.calls.length
+  expect([before <= 1, await page.reads(set, 1), opened.mock.calls.length]).toEqual([true, [null], before])
+})
 test('OFF-01/S411 what could not be cleared shows no picture, and what was left when the program closed goes when it opens', async () => {
   const { page, its } = await loaded()
   const set = await page.later()

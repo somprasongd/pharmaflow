@@ -1,5 +1,5 @@
 import { Barcode, Plus, X } from 'lucide-react'
-import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { readEntry, type Entry } from '@/local/entry'
 import type { Pictures } from '@/local/pictures'
 import type { Catalogue, Hit } from '@/local/products'
@@ -31,6 +31,29 @@ type SaleSearchProps = Pick<Sale, 'catalogue' | 'offerOf' | 'around' | 'unread' 
   /** On the line of the label. */
   beside?: ReactNode
   pictures?: Pictures | undefined
+  /** Under the search, as long as it finds nothing: the bill needs the room. count: how many a press puts in. */
+  renderQuick?: ((count: number) => ReactNode) | undefined
+}
+
+/** In milliseconds, and in pixels: a second click or tap this soon and this near is still of the first one. */
+const [again, near] = [500, 40]
+/** The list goes with the choice, and what comes in its place must not get the second click of the same finger. Says which click made the choice. */
+function useOnce() {
+  const last = useRef<MouseEvent>(undefined)
+  useEffect(() => {
+    function stop(event: MouseEvent) {
+      const was = last.current
+      // One of a key is in no place.
+      if (!was || !event.detail || event.timeStamp - was.timeStamp > again || Math.hypot(event.clientX - was.clientX, event.clientY - was.clientY) > near) return
+      event.preventDefault()
+      event.stopPropagation()
+      last.current = event
+    }
+    const over = new AbortController()
+    for (const type of ['mousedown', 'click'] as const) document.addEventListener(type, stop, { capture: true, signal: over.signal })
+    return () => over.abort()
+  }, [])
+  return (event: MouseEvent) => { last.current = event }
 }
 
 /** What is typed, as scan() of the products takes it when it is a barcode, also one with letters. */
@@ -39,7 +62,7 @@ function entryOf(catalogue: Catalogue, typed: string): Entry {
   return entry.is === 'words' && entry.words && catalogue.scan(entry.words).is !== 'unknown' ? { is: 'code', quantity: entry.quantity, code: entry.words } : entry
 }
 
-export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onNew, onMove, shortcut, beside, turn, pictures }: SaleSearchProps) {
+export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, onPick, onNew, onMove, shortcut, beside, turn, pictures, renderQuick }: SaleSearchProps) {
   const id = useId()
   const [typed, setTyped] = useState('')
   // What was typed for one bill, such as 3*, is not for the one that came in its place.
@@ -61,6 +84,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
   const at = hits.findIndex(({ product }) => product.id === list.chosen)
   const quantity = entry.is === 'wrong_quantity' ? null : entry.quantity
 
+  const pickOnce = useOnce()
   const pick = (hit: Hit, count: number) => { setTyped(''); onPick(hit, count) }
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return
@@ -84,6 +108,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
     else if (isPerson && now.is === 'words' && event.currentTarget.value === shown && hits[at]) pick(hits[at], now.quantity)
   }
 
+  const now = readEntry(typed)
   const isMissing = entry.is === 'words' && !!found && !found.isTooLong && !found.stopped.length && !hits.some(({ nearBecause }) => !nearBecause.length)
   const status = entry.is === 'wrong_quantity' ? 'จำนวนหน้า * ต้องเป็น 1 ถึง 9,999' : entry.is === 'code' ? `กด Enter เพื่อใส่ Barcode ${entry.code}`
     : !found ? 'ยิงหรือพิมพ์ชื่อสินค้าต่อ' : found.isTooLong ? 'คำค้นยาวเกินไป' : !hits.length ? (found.stopped.length ? 'ไม่มีตัวที่ขายได้' : `ไม่มี "${entry.words}" ในสินค้าของร้าน${unread ? `ที่อ่านได้ · มีสินค้า ${unread} ตัวที่อ่านไม่ได้` : ''}`)
@@ -101,13 +126,15 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
         {!typed && <span className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-muted-foreground"><Key name={shortcut} /></span>}
         {typed && <div className="absolute top-1/2 right-1.5 -translate-y-1/2"><IconButton label="ล้างคำค้น" onClick={() => { setTyped(''); input.current?.focus() }}><X className="size-5" /></IconButton></div>}
       </div>
+      {/* Over what is said of the typed words, or it would move under the finger when a press takes them. */}
+      {!hits.length && renderQuick?.(now.is === 'words' && !now.words ? now.quantity : 1)}
       <p id={`${id}status`} role="status" className="flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground empty:hidden">
         {shown.trim() && <>{quantity !== null && <strong className="text-lg font-semibold text-foreground">จะใส่จำนวน {quantity.toLocaleString('en-US')}</strong>}<span className="wrap-anywhere">{status}</span>{found?.stopped.slice(0, 3).map((each) => <span key={each.product.id} className="w-full text-foreground wrap-anywhere">ขายไม่ได้: {nameInSale(each.product)} · {whyNot(each.product)}{each.nearBecause.length > 0 && ` · ${nearWords(each)}`}</span>)}{found && found.stopped.length > 3 && <span>และอีก {found.stopped.length - 3} ตัวที่ขายไม่ได้</span>}</>}
       </p>
       {onNew && isMissing && <Button size="sm" variant="outline" className="self-start" onClick={() => { setTyped(''); onNew(entry.words.trim(), entry.quantity) }}><Plus className="size-4" />เพิ่มเป็นสินค้าใหม่</Button>}
       <div id={`${id}list`} role="listbox" aria-label="ผลค้น" className={hits.length ? 'min-h-24 max-h-[45dvh] shrink! overflow-y-auto rounded-md border border-border bg-card' : 'hidden'}>
         {hits.map((hit, i) => (
-          <button key={hit.product.id} id={`${id}${i}`} type="button" role="option" aria-selected={i === at} tabIndex={-1} onClick={() => quantity !== null && pick(hit, quantity)}
+          <button key={hit.product.id} id={`${id}${i}`} type="button" role="option" aria-selected={i === at} tabIndex={-1} onClick={({ nativeEvent }) => { if (quantity !== null) { pickOnce(nativeEvent); pick(hit, quantity) } }}
             className={`flex w-full items-start gap-3 border-b border-border px-3 py-2.5 text-left last:border-b-0 ${i === at ? 'bg-secondary' : 'hover:bg-accent'}`}>
             {pictures && <SmallPicture source={pictures(hit.product.id)} />}
             <HitRow hit={hit} offer={offerOf(hit.product, quantity ?? 1)} quantity={quantity ?? 1} base={around.products.get(hit.product.id)?.units.find(({ factor }) => factor === 1)?.name ?? 'หน่วยฐาน'} />

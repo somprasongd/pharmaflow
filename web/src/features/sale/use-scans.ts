@@ -17,8 +17,31 @@ export function useStray() {
   }
 }
 
+/** A code may begin with a space, and that one looks like a person's. What it pressed beside the search waits until no other key can come from a scanner, as it does everywhere after Enter (held-enter.ts). */
+function useHeldSpace(search: RefObject<HTMLInputElement | null>) {
+  useEffect(() => {
+    const over = new AbortController()
+    let isDown = false
+    let waiting: ReturnType<typeof setTimeout> | undefined
+    document.addEventListener('keydown', ({ key, repeat, target }) => {
+      if (key === ' ' && repeat) return
+      clearTimeout(waiting)
+      isDown = key === ' ' && target instanceof HTMLButtonElement && !!search.current?.closest('section')?.contains(target)
+    }, { capture: true, signal: over.signal })
+    document.addEventListener('click', (event) => {
+      const button = event.target
+      if (!isDown || event.detail > 0 || !(button instanceof HTMLButtonElement)) return
+      isDown = false
+      event.preventDefault()
+      event.stopPropagation()
+      waiting = setTimeout(() => { if (document.activeElement === button) button.click() }, quickestPerson)
+    }, { capture: true, signal: over.signal })
+    return () => { clearTimeout(waiting); over.abort() }
+  }, [search])
+}
+
 /** As if somebody had typed it, so that React knows. */
-function put(field: HTMLInputElement, text: string) {
+export function put(field: HTMLInputElement, text: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
   field.dispatchEvent(new Event('input', { bubbles: true }))
 }
@@ -31,6 +54,7 @@ export function useScans(search: RefObject<HTMLInputElement | null>, isCovered: 
   const run = useRef<Run>(undefined)
   /** When a letter or a digit last came where nobody can type. */
   const stray = useRef(-Infinity)
+  useHeldSpace(search)
   useEffect(() => {
     // On the document, before any field or button gets the key.
     function onKeyDown(event: KeyboardEvent) {

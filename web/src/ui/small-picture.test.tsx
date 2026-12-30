@@ -125,6 +125,18 @@ test('PRD-01/S71 the database is away for a moment: the picture comes by itself'
   expect([ids().toSorted(), drawn()]).toEqual([[1, 1, 2], [true, true]])
 })
 
+test('POS-01/S54 asked for while the server knows of nobody here: the pictures come by themselves after the PIN', async () => {
+  await show([1, 2, 3])
+  await see(true, 0, 1, 2)
+  await does(() => { asked[0]?.refuse('locked'); asked[1]?.refuse('locked') })
+  await pass(1_000)
+  await does(() => last().refuse('locked'))
+  await pass(2_000)
+  await does(() => last().answer())
+  await does(() => { asked.at(-1)?.answer(); asked.at(-2)?.answer() })
+  expect(drawn()).toEqual([true, true, true])
+})
+
 test('PRD-01/S71 one that the storage cannot open waits alone, longer each time, and holds nobody up', async () => {
   await show([1, 2, 3])
   await see(true, 0)
