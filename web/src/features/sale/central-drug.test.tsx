@@ -382,6 +382,18 @@ test.each([
   expect(lines()).toEqual([['Demo Alpha', '1'], ['Demo Central B', '1']])
 })
 
+test('POS-02/S159 a quick button does not sell again what may have been sold as a new product', async () => {
+  const both = [['ของสมมติ ก', '1'], ['Demo Alpha', '1']]
+  const close = await open()
+  await create(codeA, 'ของสมมติ ก')
+  await isLost()
+  await scan(codeOf(1))
+  await goesOn(close)
+  await gets('ของสมมติ ก ขายเป็นของทั่วไปต่อไม่ได้', ...server.products, { ...withCode(drug('Demo Central B (สมมติ)'), codeA, true), isQuick: true })
+  await click(find('[data-slot=quick-buttons] button'))
+  expect([lines(), total(), isTold(), text().includes('ของนี้อาจขายไปแล้ว')]).toEqual([both, '57.50', true, true])
+})
+
 test('POS-03/S45 POS-03/S58 while nobody knows whether it was sold the drug does not take its place, and paying again finds the bill', async () => {
   await open()
   await create(codeA, 'ของสมมติ ก')

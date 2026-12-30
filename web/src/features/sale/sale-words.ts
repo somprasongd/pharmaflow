@@ -115,7 +115,19 @@ export function priceWords(priced: Priced, unit: string) {
 }
 
 /** A code that this page does not know says nothing to whoever sells. */
-export const formOf = ({ dosageForm }: Pick<SaleProduct, 'dosageForm'>) => `รูปแบบยา ${dosageForms.find(([code]) => code === dosageForm)?.[1] ?? UNKNOWN}`
+const formName = ({ dosageForm }: Pick<SaleProduct, 'dosageForm'>) => dosageForms.find(([code]) => code === dosageForm)?.[1]
+export const formOf = (its: Pick<SaleProduct, 'dosageForm'>) => `รูปแบบยา ${formName(its) ?? UNKNOWN}`
+/** Where it is next to the name. */
+export const formInShort = (its: Pick<SaleProduct, 'dosageForm'>) => formName(its) ?? `รูปแบบยา${UNKNOWN}`
+
+export type NamedInSale = Pick<SaleProduct, 'id' | 'tradeName' | 'strengthText' | 'dosageForm' | 'product'>
+/** Those of which another one has the same name and strength, and another form. */
+export function twinsOf(products: readonly NamedInSale[]): ReadonlySet<number> {
+  const word = (its: NamedInSale) => nameInSale(its).toLowerCase().replace(/\s+/g, ' ')
+  const forms = new Map<string, Set<string | null>>()
+  for (const its of products) forms.set(word(its), (forms.get(word(its)) ?? new Set()).add(its.dosageForm))
+  return new Set(products.flatMap((its) => (forms.get(word(its))!.size > 1 ? [its.id] : [])))
+}
 
 /** In short, at the line. All of it is in the panel before payment. */
 export function changeWords(change: Change): string {

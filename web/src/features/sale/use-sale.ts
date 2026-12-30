@@ -2,7 +2,7 @@ import { isPharmacistHere, priceLine } from '@pharmaflow/rules'
 import { useEffect, useEffectEvent, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
 import { isInTime, type Proof, type Proven } from '@/local/approval'
 import { approveAs, approversOf, contentOf, gatesOfDrugs, lossesNow, noLosses, stillHeld, toApprove, withDuty, withoutLeft, withPins, type Approved, type CheckPin, type Losses, type PinAnswer } from '@/local/approve'
-import { addProduct, isSeller, lotsFor, newCart, removeLine, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
+import { addProduct, isSeller, lotsFor, newCart, plainOf, removeLine, sayInDate, sellAs, type Around, type BillDiscount, type Cart, type Did, type LineDiscount } from '@/local/cart'
 import { acceptChanges, ceilingNow, checkCart, type Change, type CheckedCart } from '@/local/cart-check'
 import type { saleClock } from '@/local/clock'
 import { readEntry, type Entry } from '@/local/entry'
@@ -13,11 +13,11 @@ import { shownOf, withReal, withWas } from '@/local/added-products'
 import type { NewProduct } from '@/local/new-product'
 import type { OpenBill, OpenBills } from '@/local/open-bill'
 import type { OtherPaid } from '@/local/paid'
-import { catalogueOf, type Place, type SaleProduct } from '@/local/products'
+import { catalogueOf, isRefused, type Place, type SaleProduct } from '@/local/products'
 import { onDay, type SaleSet, type Till } from '@/local/sale-data'
 import type { Saved } from '@/local/sale-store'
 import { UNKNOWN } from '@/ui/unknown'
-import { clearedWords, cut, nameInSale, notPaying, refusals, soldAs, wasWords, whyNot } from './sale-words'
+import { clearedWords, cut, formInShort, nameInSale, notPaying, refusals, soldAs, twinsOf, wasWords, whyNot, type NamedInSale } from './sale-words'
 
 /** What the page needs from whoever shows it. It asks no server and keeps nothing itself. */
 export interface SaleInput {
@@ -194,10 +194,13 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     })
   }
 
-  const nameOf = (productId: number) => { const product = around.products.get(productId); return product ? nameInSale(product) : (names.get(productId) ?? `สินค้าเลข ${productId} ชื่อ${UNKNOWN}`) }
+  const twins = useMemo(() => twinsOf([...day.products.values()]), [day])
+  /** With the form where the name and the strength alone could be another product. */
+  const called = (product: NamedInSale) => (twins.has(product.id) ? `${nameInSale(product)} · ${formInShort(product)}` : nameInSale(product))
+  const nameOf = (productId: number) => { const product = around.products.get(productId); return product ? called(product) : (names.get(productId) ?? `สินค้าเลข ${productId} ชื่อ${UNKNOWN}`) }
 
-  function add(product: Pick<SaleProduct, 'id' | 'tradeName' | 'strengthText' | 'product'>, unit: { id: number; name: string }, quantity: number, note?: string) {
-    const what = `${nameInSale(product)} ${quantity.toLocaleString('en-US')} ${unit.name}`
+  function add(product: NamedInSale, unit: { id: number; name: string }, quantity: number, note?: string) {
+    const what = `${called(product)} ${quantity.toLocaleString('en-US')} ${unit.name}`
     run(what, (its, now) => addProduct(its, now, product.id, unit.id, quantity), (did, before) => {
       const line = did.cart.lines.find((l) => l !== before.lines.find(({ key }) => key === l.key))
       return { text: `ใส่ ${what}${line && line.quantity !== quantity ? ` · ในบิลเป็น ${line.quantity.toLocaleString('en-US')} ${unit.name}` : ''}`, line: line?.key ?? null }
@@ -206,7 +209,7 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
 
   /** Another product in place of a line. First that one goes in, or what was asked of the person would go with the last line. */
   function swap(key: number, { product, unit }: Pick<Place, 'product' | 'unit'>, quantity: number) {
-    const what = `${nameInSale(product)} ${quantity.toLocaleString('en-US')} ${unit.name}`
+    const what = `${called(product)} ${quantity.toLocaleString('en-US')} ${unit.name}`
     run(what, (its, now) => {
       const both = addProduct(its, now, product.id, unit.id, quantity)
       const out = removeLine(both.cart, now, key)
@@ -218,14 +221,24 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   /** Goes in the bill, or says why it does not. */
   function put({ product, unit, because }: Place, quantity: number, note = '') {
     if (!because.length) return add(product, unit, quantity, note)
-    warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${nameInSale(product)} (${unit.name})`, text: [whyNot(product, because), note].filter(Boolean).join(' · ') })
+    warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${called(product)} (${unit.name})`, text: [whyNot(product, because), note].filter(Boolean).join(' · ') })
+  }
+  /** A quick button. before: what stood in the search. A quantity that waits there is for this one, as for a scan. */
+  function press(id: number, before: string) {
+    const entry = readEntry(before)
+    if (entry.is === 'wrong_quantity') return take(entry)
+    const isCount = entry.is === 'words' && !entry.words
+    const [quantity, note] = isCount ? [entry.quantity, ''] : [1, unusedNote(before.trim())]
+    const product = around.products.get(id)
+    if (!product) return warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${nameOf(id)}`, text: ['เครื่องนี้อ่านข้อมูลของสินค้านี้ไม่ได้', note].filter(Boolean).join(' · ') })
+    put({ product, unit: unitOf(product, 1), because: product.cannotSellBecause.filter(isRefused) }, quantity, note)
   }
   /** Of a number that is on several, as they are now: that may be other than when it was scanned. */
   function choose(code: string, { product, unit }: Place, quantity: number) {
     const now = catalogue.scan(code)
     const place = (now.is === 'choose' ? now.places : now.is === 'unknown' ? [] : [now.place]).find((each) => each.unit.id === unit.id)
     if (place) put(place, quantity)
-    else warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${nameInSale(product)} (${unit.name})`, text: 'Barcode นี้ไม่ได้อยู่กับสินค้านี้แล้ว ยิงใหม่อีกครั้ง' })
+    else warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${called(product)} (${unit.name})`, text: 'Barcode นี้ไม่ได้อยู่กับสินค้านี้แล้ว ยิงใหม่อีกครั้ง' })
   }
 
   /** unused: what somebody typed before a scan, and nobody can tell what for. */
@@ -241,12 +254,21 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   }
 
   /** What a product costs that somebody found by its name: in its smallest unit that has a price. The seller changes it in the cart. */
-  function offerOf({ id }: SaleProduct, quantity: number) {
+  function offerOf({ id }: SaleProduct, quantity: number, unitId?: number) {
     const its = around.products.get(id)
-    const all = (its?.units ?? []).filter(({ retiredAt }) => retiredAt === null || retiredAt > around.at).toSorted((a, b) => a.factor - b.factor)
+    const all = (its?.units ?? []).filter((unit) => (unitId === undefined || unit.id === unitId) && (unit.retiredAt === null || unit.retiredAt > around.at)).toSorted((a, b) => a.factor - b.factor)
       .map((unit) => ({ unit, priced: priceLine({ product: its!.product, unitRetiredAt: unit.retiredAt, prices: unit.prices, quantity, isMember: false, drugBulkPrice: around.drugBulkPrice, at: around.at }) }))
     return all.find(({ priced }) => priced.totalSatang !== null) ?? all[0]
   }
+
+  /** What a quick button says: the unit that a press puts in, whatever the quantity, at the price that its line gets then. */
+  function quickOffer(product: SaleProduct, count: number) {
+    const unit = offerOf(product, 1)?.unit
+    return unit && offerOf(product, (plainOf(cart, product.id, unit.id)?.quantity ?? 0) + count, unit.id)
+  }
+
+  /** Without a unit the cart refuses it, and says so. */
+  const unitOf = (product: SaleProduct, quantity: number) => offerOf(product, quantity)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}`, factor: 1, barcodes: [] }
 
   const close = (id: number) => act((now) => ({ ...now, troubles: now.troubles.filter((each) => each.id !== id) }))
   /** What it said is not so any more. still: the text of what is. */
@@ -332,6 +354,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, mayBeSold, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, swap, choose, take, takeScan, refuseScan, offerOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
+  return { ...state, mayBeSold, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, swap, choose, take, press, takeScan, refuseScan, offerOf, quickOffer, unitOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
 }
 export type Sale = ReturnType<typeof useSale>

@@ -47,9 +47,12 @@ const tables = ({ db }: Store) => ({ pictures: db.table<Loaded, number>('picture
 /** main: where the set to sell with is. */
 export function pictureStore(main: Store) {
   let opened: Promise<Store | null> | null = null
+  /** Whoever still reads then opens it no more: nobody would close that. */
+  let isOver = false
   const close = () => { const its = opened; opened = null; void its?.then((store) => store?.db.close(), () => {}) }
   /** Null: nothing is kept here now. */
   async function use<T>(mode: 'r' | 'rw', act: (its: ReturnType<typeof tables>, head: OfRow | undefined) => Promise<T>, isAgain = false): Promise<T | Failed | null> {
+    if (isOver) return null
     const mine = opened ??= open()
     const store = await mine.catch(() => null)
     const its = store && tables(store)
@@ -59,27 +62,30 @@ export function pictureStore(main: Store) {
     return isFailed(done) && done.because === 'storage' && !isAgain ? use(mode, act, true) : done
   }
   /** Whether there was one, and it is gone. The browser may have been first. */
-  const clear = (then: string | null = null) => inTime((async function again(tries = 5): Promise<boolean> {
+  const clear = (then: string | null = null) => inTime((async function again(tries = 5, wasKept = noted() === 'kept'): Promise<boolean> {
     close()
     const { storageBuckets: its } = navigator as { storageBuckets?: Buckets }
     let isThere
     try {
       isThere = !!(await its?.keys())?.includes(name)
+      // First, or whoever reads meanwhile takes it for one that the browser cleared (open), and then none are kept for a day.
+      if (wasKept && !then) note(null)
       if (isThere) await its!.delete(name)
     } catch {
       // While Chrome makes room by itself.
-      if (!tries) return false
+      if (!tries) { if (wasKept) note('kept'); return false }
       await new Promise((done) => setTimeout(done, 200))
-      return again(tries - 1)
+      return again(tries - 1, wasKept)
     }
-    const was = isThere || noted() === 'kept'
-    if (was && (then || noted() === 'kept')) note(then)
+    const was = isThere || wasKept
+    // Again: another tab may have kept one until it was gone.
+    if (was) note(then)
     return was
   })(), false)
   let dropping: Promise<boolean> | null = null
 
   return {
-    close,
+    close: () => { isOver = true; close() },
     /** What the set that is here says. Null: there is none to sell from, or the shop shows no pictures. */
     wanted: () => main.inOne('r', [main.db.table('sale'), main.db.table('products')], async (): Promise<{ its: Wanted | null }> => {
       const [till, info] = [await main.db.table<Till, string>('sale').get('till'), await main.db.table<SetInfo, string>('sale').get(formKey)]
