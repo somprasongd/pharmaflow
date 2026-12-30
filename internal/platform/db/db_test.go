@@ -302,11 +302,17 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 				}
 				exec(t, d.Owner, data[from])
 			}
-			shop := dbtest.Copy(t, d)
 			t.Run(fmt.Sprint(from), func(t *testing.T) {
+				isIn := false
+				t.Cleanup(func() { // after those of the copy, so that no more than three have connections
+					if isIn {
+						<-few
+					}
+				})
+				shop := dbtest.Copy(t, d) // before the next version, and gone when this one ends
 				t.Parallel()
 				few <- struct{}{}
-				defer func() { <-few }()
+				isIn = true
 				found(from, upgrade(t, shop, versions[i+1:], changed, shared)...)
 			})
 		}

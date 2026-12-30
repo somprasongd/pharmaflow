@@ -78,10 +78,11 @@ test('gate/S36 three worktrees that start at the same moment run one after anoth
   const file = join(folder(t), 'log')
   const note = (what) => `appendFileSync(${JSON.stringify(file)}, '${what} ' + process.pid + '\\n')`
   // The first of them stays until it is killed.
-  const work = `const { appendFileSync, readFileSync } = await import('node:fs')\n${note('in')}\nif (readFileSync(${JSON.stringify(file)}, 'utf8').split('in').length === 2) await new Promise(() => setInterval(() => {}, 1000))\nawait new Promise((done) => setTimeout(done, 300))\n${note('out')}`
+  const work = `const { appendFileSync, readFileSync } = await import('node:fs')\n${note('in')}\nconsole.log('at work')\nif (readFileSync(${JSON.stringify(file)}, 'utf8').split('in').length === 2) await new Promise(() => setInterval(() => {}, 1000))\nawait new Promise((done) => setTimeout(done, 300))\n${note('out')}`
   const all = [1, 2, 3].map(() => gate(t, port, { dir: worktree(t), work }))
-  await Promise.any(all.map((g) => g.until(/started/)))
-  const first = all.find((g) => /started/.test(g.text()))
+  // Not when it has started: killed before it wrote that it is in, it would leave the next one to be the first, which stays for ever.
+  await Promise.any(all.map((g) => g.until(/at work/)))
+  const first = all.find((g) => /at work/.test(g.text()))
   const others = all.filter((g) => g !== first)
   await Promise.all(others.map((g) => g.until(/รอคิว: /)))
   // It does nothing any more. After the kill the next one could write first.
