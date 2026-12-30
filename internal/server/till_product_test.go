@@ -49,3 +49,41 @@ func TestProductFromTillThroughHTTP(t *testing.T) {
 		t.Errorf("POS-03/S12 a product that no till added has it: %s", body)
 	}
 }
+
+func TestConfirmProductFromTillThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	if _, err := owner.Exec(t.Context(), `insert into org.device (shop_id, code, name, created_by) values (1, 'Y', 'made up one', 1); insert into catalog.product (organization_id, trade_name, kind, kind_at) values (1, 'ของสมมติ ก', 'other', now()), (1, 'ของสมมติ ข', 'other', now());
+		insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) select 1, id, 'ชิ้น', 1, true from catalog.product;
+		insert into catalog.shop_product (shop_id, product_id) select 1, id from catalog.product;
+		insert into catalog.till_product (organization_id, product_id, from_shop, from_device, till_id, name, unit_name, price_satang, said_by) select 1, p.id, 1, d.id, gen_random_uuid(), p.trade_name, 'ชิ้น', 100, 1 from org.device d, catalog.product p where d.code = 'Y'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range []struct {
+		scenario     string
+		who          int64
+		method, body string
+		status       int
+		want         string
+	}{
+		{"POS-03/S65 may not edit products", helper, "GET", "", http.StatusForbidden, "forbidden"},
+		{"POS-03/S65 may not edit products", helper, "POST", `{"version":1}`, http.StatusForbidden, "forbidden"},
+		{"POS-03/S60", boss, "GET", "", http.StatusOK, `"device":"made up one"`},
+		{"POS-03/S71 a price that is not there", boss, "POST", `{"version":1,"priceSatang":100}`, http.StatusConflict, "changed"},
+		{"POS-03/S61", boss, "POST", `{"version":1}`, http.StatusNoContent, ""},
+	} {
+		if status, body := c.send(t, c.as(one.who), one.method, "/api/products/1/from-till", one.body); status != one.status || !strings.Contains(body, one.want) {
+			t.Errorf("%s: %d %s", one.scenario, status, body)
+		}
+	}
+	if _, body := c.send(t, c.as(boss), "GET", "/api/products?fromTill=true", ""); strings.Contains(body, "ของสมมติ ก") || !strings.Contains(body, "ของสมมติ ข") {
+		t.Errorf("POS-03/S61 the list has %s", body)
+	}
+	if _, err := owner.Exec(t.Context(), "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, $1, 'edit-products', true)", helper); err != nil {
+		t.Fatal(err)
+	}
+	for body, want := range map[string]int{`{"version":1,"priceSatang":100}`: http.StatusForbidden, `{"version":1}`: http.StatusNoContent} {
+		if status, answer := c.send(t, c.as(helper), "POST", "/api/products/2/from-till", body); status != want {
+			t.Errorf("POS-03/S71 of who may not edit prices: %s got %d %s", body, status, answer)
+		}
+	}
+}
