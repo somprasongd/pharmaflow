@@ -13,6 +13,7 @@ const label: DrugLabel = {
   sources: [{ kind: 'เอกสารสมมติ', title: 'สมมติ https', url: 'https://made-up.test/a', section: 'ข้อสมมติ' }, { kind: 'เอกสารสมมติ', title: 'สมมติ http', url: 'http://made-up.test/b', section: null }, { kind: 'เอกสารสมมติ', title: 'สมมติ script', url: 'javascript:void 0', section: null }],
 }
 const other = (rest: Partial<DrugLabel>): DrugLabel => ({ ...label, code: 'LBL-MADE-UP-2', name: 'ฉลากสมมติ ข', audience: 'any', minAgeMonths: null, maxAgeMonths: null, sources: [], ...rest })
+const ofShop = (n: number) => other({ code: `OWN-${n}`, name: `ฉลากร้านสมมติ ${n}`, isChecked: true, hasDose: false, sources: [] })
 const row: ProductToSell = { id: 12, version: 1, tradeName: 'Made-up A', nameTh: null, genericName: null, strengthText: null, kind: 'drug', legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false, pictureId: null, pictureToCheck: false }
 const details = { kind: 'drug', legalClass: null, tradeName: 'Made-up A', nameTh: null, genericName: null, strengthText: null, dosageForm: null, bottleMl: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด' } as const
 const product = (): Product => ({ id: 12, version, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, details: { ...details, ingredients: [] } })
@@ -74,6 +75,16 @@ test.each(['document', 'prescriber', 'registered_label'] as const)('LBL-03/S11 n
   await look()
   await says('บรรทัดที่พิมพ์ไม่มีขนาดยา คนจ่ายต้องใส่เอง', 'อ่านข้อความเต็ม', 'คำเตือน: ต้นฉบับไม่บอก', 'มีข้อความที่ไม่มีเอกสารอ้างอิง', 'หมายเหตุสมมติ')
   expect(part()!.textContent).not.toContain('ประกาศที่ให้มีคำเตือน')
+})
+
+test('LBL-03/S37 the labels of the shop are counted apart, and one without a dose does not send anybody to a text that is not there', async () => {
+  answer!.labels = [ofShop(1), ofShop(2), label]
+  await look()
+  await says('ฉลากของร้าน 2 ฉบับ · ตรงตัวยา รูปแบบ ทางที่ใช้ และความแรง 1 ฉบับ โปรแกรมไม่เลือกให้')
+  for (const each of cards().slice(0, 2)) {
+    expect(each.textContent).toContain('คนจ่ายต้องใส่เองร้านเขียนฉลากนี้ไว้โดยไม่มีบรรทัดขนาด')
+    expect(each.textContent).not.toContain('อ้างอิง')
+  }
 })
 
 test('LBL-03/S12 the ones to choose from are apart, with their whole names, and none is recommended', async () => {

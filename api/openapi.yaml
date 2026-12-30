@@ -2444,7 +2444,7 @@ paths:
       operationId: writeOwnLabel
       x-permission: edit-products
       summary: Write a label for a product, or a new revision of one, for every shop of the legal entity
-      description: "Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel"
+      description: "Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel"
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -2463,7 +2463,7 @@ paths:
       operationId: decideOwnLabel
       x-permission: classify-drugs
       summary: Accept or refuse the last draft of a label of the shop, or end the label for good
-      description: "409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 changed: somebody was first, or nothing waits"
+      description: "It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits"
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -5464,15 +5464,15 @@ components:
       type: object
       required: [labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain, own]
       properties:
-        labels: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For exactly this form, route, all the ingredients and their strengths" }
+        labels: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted" }
         toChoose: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these" }
         noneBecause:
           oneOf: [{ $ref: "#/components/schemas/NoLabel" }, { type: "null" }]
           description: "Why labels is empty. Null: it is not"
-        drugKey: { type: string, description: "Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again" }
+        drugKey: { type: string, description: "Another one whenever the ingredients, the form, the route or a strength became another, or a name or the registration number when not every ingredient and strength is known, and never an old one again" }
         chosen: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What a pharmacist chose for the legal entity and may be used." }
         toChooseAgain: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What was chosen and is not used, because the product or the label is another one now" }
-        own: { type: array, items: { $ref: "#/components/schemas/OwnLabel" }, description: "Everything that the shop wrote and nobody ended, with the drafts. None of it is used yet: it is not in labels, cannot be chosen and no device gets it" }
+        own: { type: array, items: { $ref: "#/components/schemas/OwnLabel" }, description: "Everything that the shop wrote and nobody ended, with the drafts. Of each only the last accepted revision is used, and it is in labels too as long as it is for the product as it is now" }
     OwnLabel:
       type: object
       required: [id, version, revisions]
@@ -5482,12 +5482,13 @@ components:
         revisions: { type: array, items: { $ref: "#/components/schemas/OwnRevision" }, description: "The last one first. One with another drugKey than ProductLabels has was written for the product as it was before" }
     OwnRevision:
       type: object
-      required: [number, drugKey, text, isAccepted, reason, writtenAt, decidedAt]
+      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, decidedAt]
       properties:
         number: { type: integer, format: int32 }
         drugKey: { type: string }
         text: { $ref: "#/components/schemas/OwnText" }
         isAccepted: { type: [boolean, "null"], description: "Null: no pharmacist decided. Only the last revision still waits for one" }
+        isWithdrawn: { type: boolean, description: "The central data withdrew a phrase in it, so it is not used, also when it was accepted" }
         reason: { type: [string, "null"], description: Why it was refused }
         writtenAt: { type: string, format: date-time }
         decidedAt: { type: [string, "null"], format: date-time }
@@ -5555,19 +5556,20 @@ components:
         shopId: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
         textsVersion: { type: string, description: "Another one whenever anything in texts is another, and never otherwise" }
-        texts: { type: [array, "null"], items: { $ref: "#/components/schemas/DrugLabel" }, description: "Every label of the central data that is in use, the same in every shop. Null: the device has this version" }
+        texts: { type: [array, "null"], items: { $ref: "#/components/schemas/DrugLabel" }, description: "Every label of the central data that is in use, the same in every shop, and those that the shop wrote and that may be used. Null: the device has this version" }
         productsVersion: { type: string, description: "The same for products" }
         products: { type: [array, "null"], items: { $ref: "#/components/schemas/LabelsOfProduct" }, description: "What ProductLabels says of each that this shop sells and has not suspended, with the code of a label in place of the label. Of one that is not here nothing is known. Null: the device has this version" }
     LabelsOfProduct:
       type: object
-      required: [id, labelKey, labels, toChoose, noneBecause, chosen]
+      required: [id, labelKey, labels, toChoose, noneBecause, chosen, isToChooseAgain]
       properties:
         id: { type: integer, format: int64 }
-        labelKey: { type: string, description: "Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and, after a dot, when somebody chooses a label for the product or stops using it. With another one in the set to sell with, ask for the labels again. When it is another one before the dot, the two are of different versions of the product, and the label may be for another strength: do not use it. When only what is after the dot is another one, the labels are still for the product, but which one is chosen is not known until they come" }
+        labelKey: { type: string, description: "Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and, after a dot, when somebody chooses a label for the product or stops using it, or a pharmacist accepts or ends one that the shop wrote. With another one in the set to sell with, ask for the labels again. When it is another one before the dot, the two are of different versions of the product, and the label may be for another strength: do not use it. When only what is after the dot is another one, the labels are still for the product, but which one is chosen is not known until they come" }
         labels: { type: array, items: { type: string } }
         toChoose: { type: array, items: { type: string } }
         noneBecause: { oneOf: [{ $ref: "#/components/schemas/NoLabel" }, { type: "null" }] }
         chosen: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "Those that a pharmacist chose and that may be used. Each code is in labels or toChoose too" }
+        isToChooseAgain: { type: boolean, description: "Something was chosen or written and is not used any more. Until somebody chooses again no label may come up by itself, also not one in chosen" }
     NoLabel:
       type: string
       enum: [not_drug, kit, no_ingredient, ingredients_unknown, form_unknown, strength_unknown, strength_not_compared, other_strength, no_label]
@@ -5589,8 +5591,8 @@ components:
       description: "Every text is word for word as the central data has it, and in Thai. Null: the source does not say it"
       required: [code, release, isChecked, name, audience, minAgeMonths, maxAgeMonths, doseSource, hasUnsourced, note, lines, usedFor, howToUse, warnings, notice, sources, hasDose]
       properties:
-        code: { type: string, description: "The number of the content, such as LBL-00000" }
-        release: { type: integer, format: int32, description: The release of the central data that this text came with }
+        code: { type: string, description: "The number of the content, such as LBL-00000, or of a label that the shop wrote: OWN- and its id in own" }
+        release: { type: integer, format: int32, description: "The release of the central data that this text came with, or the number of the revision that the shop wrote" }
         isChecked: { type: boolean, description: "False: no pharmacist of the shop accepted it. It is a draft of the project" }
         name: { type: string }
         audience: { $ref: "#/components/schemas/LabelAudience" }

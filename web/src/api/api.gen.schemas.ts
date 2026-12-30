@@ -4532,9 +4532,9 @@ export interface LabelSource {
  * Every text is word for word as the central data has it, and in Thai. Null: the source does not say it
  */
 export interface DrugLabel {
-  /** The number of the content, such as LBL-00000 */
+  /** The number of the content, such as LBL-00000, or of a label that the shop wrote: OWN- and its id in own */
   code: string;
-  /** The release of the central data that this text came with */
+  /** The release of the central data that this text came with, or the number of the revision that the shop wrote */
   release: number;
   /** False: no pharmacist of the shop accepted it. It is a draft of the project */
   isChecked: boolean;
@@ -4660,6 +4660,8 @@ export interface OwnRevision {
      * @nullable
      */
   isAccepted: boolean | null;
+  /** The central data withdrew a phrase in it, so it is not used, also when it was accepted */
+  isWithdrawn: boolean;
   /**
      * Why it was refused
      * @nullable
@@ -4678,19 +4680,19 @@ export interface OwnLabel {
 }
 
 export interface ProductLabels {
-  /** For exactly this form, route, all the ingredients and their strengths */
+  /** For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted */
   labels: DrugLabel[];
   /** For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these */
   toChoose: DrugLabel[];
   /** Why labels is empty. Null: it is not */
   noneBecause: NoLabel | null;
-  /** Another one whenever the ingredients, the form, the route or a strength became another, or the name when no strength is known, and never an old one again */
+  /** Another one whenever the ingredients, the form, the route or a strength became another, or a name or the registration number when not every ingredient and strength is known, and never an old one again */
   drugKey: string;
   /** What a pharmacist chose for the legal entity and may be used. */
   chosen: ChosenLabel[];
   /** What was chosen and is not used, because the product or the label is another one now */
   toChooseAgain: ChosenLabel[];
-  /** Everything that the shop wrote and nobody ended, with the drafts. None of it is used yet: it is not in labels, cannot be chosen and no device gets it */
+  /** Everything that the shop wrote and nobody ended, with the drafts. Of each only the last accepted revision is used, and it is in labels too as long as it is for the product as it is now */
   own: OwnLabel[];
 }
 
@@ -4754,13 +4756,15 @@ export interface LabelChoice {
 
 export interface LabelsOfProduct {
   id: number;
-  /** Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and, after a dot, when somebody chooses a label for the product or stops using it. With another one in the set to sell with, ask for the labels again. When it is another one before the dot, the two are of different versions of the product, and the label may be for another strength: do not use it. When only what is after the dot is another one, the labels are still for the product, but which one is chosen is not known until they come */
+  /** Another one whenever something is another by which the label is looked for, also the route and the strength of each ingredient, or the name and the strength that are printed with it, and, after a dot, when somebody chooses a label for the product or stops using it, or a pharmacist accepts or ends one that the shop wrote. With another one in the set to sell with, ask for the labels again. When it is another one before the dot, the two are of different versions of the product, and the label may be for another strength: do not use it. When only what is after the dot is another one, the labels are still for the product, but which one is chosen is not known until they come */
   labelKey: string;
   labels: string[];
   toChoose: string[];
   noneBecause: NoLabel | null;
   /** Those that a pharmacist chose and that may be used. Each code is in labels or toChoose too */
   chosen: ChosenLabel[];
+  /** Something was chosen or written and is not used any more. Until somebody chooses again no label may come up by itself, also not one in chosen */
+  isToChooseAgain: boolean;
 }
 
 export interface LabelSet {
@@ -4769,7 +4773,7 @@ export interface LabelSet {
   /** Another one whenever anything in texts is another, and never otherwise */
   textsVersion: string;
   /**
-     * Every label of the central data that is in use, the same in every shop. Null: the device has this version
+     * Every label of the central data that is in use, the same in every shop, and those that the shop wrote and that may be used. Null: the device has this version
      * @nullable
      */
   texts: DrugLabel[] | null;

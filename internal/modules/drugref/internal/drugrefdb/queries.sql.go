@@ -597,7 +597,7 @@ func (q *Queries) ListLabels(ctx context.Context, arg ListLabelsParams) ([]ListL
 }
 
 const listPhrases = `-- name: ListPhrases :many
-select c.code, p.revision_id, p.text_th from drugref.phrase p join drugref.content_revision r on r.id = p.revision_id join drugref.content c on c.id = r.content_id
+select c.code, p.revision_id, p.text_th, (c.withdrawn_at is null)::boolean as is_in_use from drugref.phrase p join drugref.content_revision r on r.id = p.revision_id join drugref.content c on c.id = r.content_id
 where p.revision_id = any ($1::bigint[]) or c.code = any ($2::text[]) and c.current_revision_id = p.revision_id and c.withdrawn_at is null
 `
 
@@ -610,6 +610,7 @@ type ListPhrasesRow struct {
 	Code       string
 	RevisionID int64
 	TextTh     string
+	IsInUse    bool
 }
 
 // Those in use with one of these codes, and these revisions, in use or not.
@@ -622,7 +623,12 @@ func (q *Queries) ListPhrases(ctx context.Context, arg ListPhrasesParams) ([]Lis
 	var items []ListPhrasesRow
 	for rows.Next() {
 		var i ListPhrasesRow
-		if err := rows.Scan(&i.Code, &i.RevisionID, &i.TextTh); err != nil {
+		if err := rows.Scan(
+			&i.Code,
+			&i.RevisionID,
+			&i.TextTh,
+			&i.IsInUse,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

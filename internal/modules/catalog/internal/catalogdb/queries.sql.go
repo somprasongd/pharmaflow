@@ -1507,7 +1507,7 @@ func (q *Queries) ListToAskAbout(ctx context.Context, products []int64) ([]int64
 }
 
 const listToLabel = `-- name: ListToLabel :many
-select p.id, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete from catalog.product p
+select p.id, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete, p.trade_name, p.name_th, p.generic_name, p.registration_no, p.strength_text from catalog.product p
 where (cardinality($1::bigint[]) = 0 or p.id = any ($1::bigint[]))
   and (not $2::boolean or exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = $3::bigint and not s.suspended)) order by p.id
 `
@@ -1526,6 +1526,11 @@ type ListToLabelRow struct {
 	Route               *string
 	HasIngredient       *bool
 	IngredientsComplete bool
+	TradeName           string
+	NameTh              *string
+	GenericName         *string
+	RegistrationNo      *string
+	StrengthText        *string
 }
 
 // Of the group, or with only_sold only what this shop sells and has not suspended. No product: all of them.
@@ -1546,6 +1551,11 @@ func (q *Queries) ListToLabel(ctx context.Context, arg ListToLabelParams) ([]Lis
 			&i.Route,
 			&i.HasIngredient,
 			&i.IngredientsComplete,
+			&i.TradeName,
+			&i.NameTh,
+			&i.GenericName,
+			&i.RegistrationNo,
+			&i.StrengthText,
 		); err != nil {
 			return nil, err
 		}
