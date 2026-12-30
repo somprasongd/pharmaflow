@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { FieldProblem, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
-import { addProductBarcode, changeProduct, findBarcode, getGetProductQueryKey, getListProductPricesQueryKey, getListProductsQueryKey, keepProductPicture, saveProductInShop, suspendProduct } from '@/api/catalog'
+import { addProductBarcode, changeProduct, confirmTillProduct, findBarcode, getGetProductQueryKey, getListProductPricesQueryKey, getListProductsQueryKey, keepProductPicture, saveProductInShop, suspendProduct } from '@/api/catalog'
 import { Button, IconButton } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -24,6 +24,7 @@ import { UnitForms, Units, type Scanned, type UnitAsk } from './product-units'
 import { loadProduct, usePrices, type ProductSeen } from './queries'
 import { SellStatus } from './sell-status'
 import { SendPicture } from './send-picture'
+import { TillAdded } from './till-added'
 import { useMayConfirm } from './use-may-confirm'
 import { inTime, kindOf, legalClassOf, problemOf, resultOf, textIn, unitWords } from './words'
 
@@ -198,6 +199,20 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
     return undefined
   }
 
+  async function openProduct(id: number) {
+    const other = await loadProduct(id, inTime()).catch(() => undefined)
+    if (isGone.current) return undefined
+    if (!other) return 'เปิดดูไม่ได้ ลองอีกครั้ง'
+    onOpen(rowOf(other), known())
+    return undefined
+  }
+
+  function confirmTill({ version }: ProductSeen, barcode?: string) {
+    keepFocus()
+    startPicture()
+    void send(confirmTillProduct(row.id, { version, barcode }, { signal: inTime() }), 'ยืนยันแล้วว่าข้อมูลถูก')
+  }
+
   function ask(what: Ask) {
     if (!product) return
     keepFocus()
@@ -286,6 +301,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
         </DialogHeader>
         <div ref={whole} className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
           {isNew && product && <NextSteps steps={steps(product)} isBusy={isBusy} />}
+          {product?.fromTill && <TillAdded product={product} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending} onConfirm={(barcode) => confirmTill(product, barcode)} onOpen={openProduct} />}
           <Facts price={price} priceFrom={priceFrom} onPrice={isNew || !canPrice ? undefined : toPrice} stock={stock} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>

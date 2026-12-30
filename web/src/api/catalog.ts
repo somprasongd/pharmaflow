@@ -63,6 +63,8 @@ import type {
   ProductVersion,
   ProductsToReceive,
   SentPicturePage,
+  TillProduct,
+  TillProductConfirm,
   WaitingPicturePage
 } from './api.gen.schemas';
 
@@ -975,6 +977,231 @@ export const useChangeProduct = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getChangeProductMutationOptions(options), queryClient);
+    }
+    export type getTillProductResponse200 = {
+  data: TillProduct
+  status: 200
+}
+
+export type getTillProductResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getTillProductResponseSuccess = (getTillProductResponse200) & {
+  headers: Headers;
+};
+export type getTillProductResponseError = (getTillProductResponseDefault) & {
+  headers: Headers;
+};
+
+export type getTillProductResponse = (getTillProductResponseSuccess | getTillProductResponseError)
+
+export const getGetTillProductUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/from-till`
+}
+
+/**
+ * @summary What the tills of this shop said about a product that somebody added while they sold, and what to look at before that is confirmed
+ */
+export const getTillProduct = async (id: number, options?: RequestInit): Promise<getTillProductResponse> => {
+
+  const res = await fetch(getGetTillProductUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getTillProductResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getTillProductResponse
+}
+
+
+
+
+
+export const getGetTillProductQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/products/${id}/from-till`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getTillProduct>>, ProblemResponse>;
+    }
+
+
+export const getGetTillProductQueryOptions = <TData = Awaited<ReturnType<typeof getTillProduct>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTillProduct>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTillProductQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTillProduct>>> = ({ signal }) => getTillProduct(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTillProduct>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTillProduct>>, TError> }
+}
+
+export type GetTillProductQueryResult = NonNullable<Awaited<ReturnType<typeof getTillProduct>>>
+export type GetTillProductQueryError = ProblemResponse
+
+
+/** @summary What the tills of this shop said about a product that somebody added while they sold, and what to look at before that is confirmed */
+export function useGetTillProduct<TData = Awaited<ReturnType<typeof getTillProduct>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTillProduct>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTillProduct>>,
+          TError,
+          Awaited<ReturnType<typeof getTillProduct>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTillProduct>>, TError> }
+/** @summary What the tills of this shop said about a product that somebody added while they sold, and what to look at before that is confirmed */
+export function useGetTillProduct<TData = Awaited<ReturnType<typeof getTillProduct>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTillProduct>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTillProduct>>,
+          TError,
+          Awaited<ReturnType<typeof getTillProduct>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTillProduct>>, TError> }
+/** @summary What the tills of this shop said about a product that somebody added while they sold, and what to look at before that is confirmed */
+export function useGetTillProduct<TData = Awaited<ReturnType<typeof getTillProduct>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTillProduct>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTillProduct>>, TError> }
+/** @summary What the tills of this shop said about a product that somebody added while they sold, and what to look at before that is confirmed */
+export function useGetTillProduct<TData = Awaited<ReturnType<typeof getTillProduct>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTillProduct>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTillProduct>>, TError> } {
+
+  const queryOptions = getGetTillProductQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTillProduct>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type confirmTillProductResponse204 = {
+  data: void
+  status: 204
+}
+
+export type confirmTillProductResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type confirmTillProductResponseSuccess = (confirmTillProductResponse204) & {
+  headers: Headers;
+};
+export type confirmTillProductResponseError = (confirmTillProductResponseDefault) & {
+  headers: Headers;
+};
+
+export type confirmTillProductResponse = (confirmTillProductResponseSuccess | confirmTillProductResponseError)
+
+export const getConfirmTillProductUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/from-till`
+}
+
+/**
+ * @summary Say that such a product is right as it is, with the barcode that waits. It changes nothing else
+ */
+export const confirmTillProduct = async (id: number,
+    tillProductConfirm: TillProductConfirm, options?: RequestInit): Promise<confirmTillProductResponse> => {
+
+  const res = await fetch(getConfirmTillProductUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(tillProductConfirm)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: confirmTillProductResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as confirmTillProductResponse
+}
+
+
+
+
+
+export const getConfirmTillProductMutationKey = () => ['confirmTillProduct'] as const;
+
+export const getConfirmTillProductMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmTillProduct>>, TError,ConfirmTillProductMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmTillProduct>>, TError,ConfirmTillProductMutationVariables, TContext> => {
+
+const mutationKey = getConfirmTillProductMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmTillProduct>>, ConfirmTillProductMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  confirmTillProduct(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmTillProductMutationResult = NonNullable<Awaited<ReturnType<typeof confirmTillProduct>>>
+    export type ConfirmTillProductMutationBody = TillProductConfirm
+    export type ConfirmTillProductMutationError = ProblemResponse
+    export type ConfirmTillProductMutationVariables = {id: number;data: TillProductConfirm}
+
+    /** @summary Say that such a product is right as it is, with the barcode that waits. It changes nothing else */
+export const useConfirmTillProduct = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmTillProduct>>, TError,ConfirmTillProductMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmTillProduct>>,
+        TError,
+        ConfirmTillProductMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmTillProductMutationOptions(options), queryClient);
     }
     export type removeProductPictureResponse204 = {
   data: void

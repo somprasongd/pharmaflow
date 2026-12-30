@@ -897,6 +897,53 @@ type SentPicturePage struct {
 	Pictures []SentPicture `json:"pictures"`
 }
 
+// TillAdd As the till sent it first. Nobody checked that, and the product may be called something else by now
+type TillAdd struct {
+	// Barcode Null: none was kept. Nobody typed one, or it could not be used
+	Barcode   *string `json:"barcode"`
+	Device    string  `json:"device"`
+	Name      string  `json:"name"`
+	ProductId int64   `json:"productId"`
+
+	// SaidAt By the clock of the till. Null: not known
+	SaidAt *time.Time `json:"saidAt"`
+
+	// SaidBy Null: not known
+	SaidBy *string `json:"saidBy"`
+
+	// Satang For one of the unit
+	Satang int64  `json:"satang"`
+	Shop   string `json:"shop"`
+	Unit   string `json:"unit"`
+}
+
+// TillProduct defines model for TillProduct.
+type TillProduct struct {
+	// Adds What the tills of this shop sent, first of this product and then of others with the same name. Nothing of this product when another shop added it
+	Adds []TillAdd `json:"adds"`
+
+	// BarcodeAt Where the barcode is. Not there when the problem is another one
+	BarcodeAt *BarcodePlace `json:"barcodeAt,omitempty"`
+
+	// LookedAt When somebody who may edit products confirmed or saved it first. Null: nobody has
+	LookedAt *time.Time `json:"lookedAt"`
+
+	// LookedBy Who did. Null: nobody, or not known in this shop
+	LookedBy *string `json:"lookedBy"`
+
+	// ToConfirm The barcode that waits and is confirmed with the product. Not there: none, or it has to be scanned
+	ToConfirm *string `json:"toConfirm,omitempty"`
+}
+
+// TillProductConfirm defines model for TillProductConfirm.
+type TillProductConfirm struct {
+	// Barcode toConfirm as the page shows it. Not there: only the product
+	Barcode *string `json:"barcode,omitempty"`
+
+	// Version Of Product
+	Version int32 `json:"version"`
+}
+
 // UnitPrices defines model for UnitPrices.
 type UnitPrices struct {
 	// Factor How many of the base unit it holds. A unit whose factor changed is a new one, without the prices of the old one
@@ -1044,6 +1091,9 @@ type RemoveProductBarcodeJSONRequestBody = ProductVersion
 // ChangeProductJSONRequestBody defines body for ChangeProduct for application/json ContentType.
 type ChangeProductJSONRequestBody = ProductChange
 
+// ConfirmTillProductJSONRequestBody defines body for ConfirmTillProduct for application/json ContentType.
+type ConfirmTillProductJSONRequestBody = TillProductConfirm
+
 // DecideProductPictureJSONRequestBody defines body for DecideProductPicture for application/json ContentType.
 type DecideProductPictureJSONRequestBody = PictureDecision
 
@@ -1112,6 +1162,12 @@ type ServerInterface interface {
 	// ChangeProduct Save a product as the form shows it
 	// (POST /api/products/{id}/change)
 	ChangeProduct(c fiber.Ctx, id Id) error
+	// GetTillProduct What the tills of this shop said about a product that somebody added while they sold, and what to look at before that is confirmed
+	// (GET /api/products/{id}/from-till)
+	GetTillProduct(c fiber.Ctx, id Id) error
+	// ConfirmTillProduct Say that such a product is right as it is, with the barcode that waits. It changes nothing else
+	// (POST /api/products/{id}/from-till)
+	ConfirmTillProduct(c fiber.Ctx, id Id) error
 	// DecideProductPicture Take or decline the picture that waits. Taken, every shop of the group has it at once, and somebody has looked at it
 	// (POST /api/products/{id}/picture/decide)
 	DecideProductPicture(c fiber.Ctx, id Id) error
@@ -1555,6 +1611,64 @@ func (siw *ServerInterfaceWrapper) ChangeProduct(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ChangeProduct(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetTillProduct operation middleware
+func (siw *ServerInterfaceWrapper) GetTillProduct(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetTillProduct(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ConfirmTillProduct operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmTillProduct(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ConfirmTillProduct(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2148,6 +2262,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/products/:id/change", wrapper.ChangeProduct)
 
+	router.Get(options.BaseURL+"/api/products/:id/from-till", wrapper.GetTillProduct)
+
+	router.Post(options.BaseURL+"/api/products/:id/from-till", wrapper.ConfirmTillProduct)
+
 	router.Post(options.BaseURL+"/api/products/:id/picture/remove", wrapper.RemoveProductPicture)
 
 	router.Post(options.BaseURL+"/api/products/:id/picture/keep", wrapper.KeepProductPicture)
@@ -2505,6 +2623,64 @@ type ChangeProductdefaultJSONResponse struct {
 }
 
 func (response ChangeProductdefaultJSONResponse) VisitChangeProductResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetTillProductRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetTillProductResponseObject interface {
+	VisitGetTillProductResponse(ctx fiber.Ctx) error
+}
+
+type GetTillProduct200JSONResponse TillProduct
+
+func (response GetTillProduct200JSONResponse) VisitGetTillProductResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetTillProductdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetTillProductdefaultJSONResponse) VisitGetTillProductResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ConfirmTillProductRequestObject struct {
+	Id   Id `json:"id"`
+	Body *ConfirmTillProductJSONRequestBody
+}
+
+type ConfirmTillProductResponseObject interface {
+	VisitConfirmTillProductResponse(ctx fiber.Ctx) error
+}
+
+type ConfirmTillProduct204Response struct {
+}
+
+func (response ConfirmTillProduct204Response) VisitConfirmTillProductResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type ConfirmTillProductdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ConfirmTillProductdefaultJSONResponse) VisitConfirmTillProductResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -3028,6 +3204,12 @@ type StrictServerInterface interface {
 	// ChangeProduct Save a product as the form shows it
 	// (POST /api/products/{id}/change)
 	ChangeProduct(ctx context.Context, request ChangeProductRequestObject) (ChangeProductResponseObject, error)
+	// GetTillProduct What the tills of this shop said about a product that somebody added while they sold, and what to look at before that is confirmed
+	// (GET /api/products/{id}/from-till)
+	GetTillProduct(ctx context.Context, request GetTillProductRequestObject) (GetTillProductResponseObject, error)
+	// ConfirmTillProduct Say that such a product is right as it is, with the barcode that waits. It changes nothing else
+	// (POST /api/products/{id}/from-till)
+	ConfirmTillProduct(ctx context.Context, request ConfirmTillProductRequestObject) (ConfirmTillProductResponseObject, error)
 	// DecideProductPicture Take or decline the picture that waits. Taken, every shop of the group has it at once, and somebody has looked at it
 	// (POST /api/products/{id}/picture/decide)
 	DecideProductPicture(ctx context.Context, request DecideProductPictureRequestObject) (DecideProductPictureResponseObject, error)
@@ -3439,6 +3621,74 @@ func (sh *strictHandler) ChangeProduct(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(ChangeProductResponseObject); ok {
 		if err := validResponse.VisitChangeProductResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetTillProduct operation middleware
+func (sh *strictHandler) GetTillProduct(ctx fiber.Ctx, id Id) error {
+	var request GetTillProductRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetTillProduct(ctx.Context(), request.(GetTillProductRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTillProduct")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetTillProductResponseObject); ok {
+		if err := validResponse.VisitGetTillProductResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ConfirmTillProduct operation middleware
+func (sh *strictHandler) ConfirmTillProduct(ctx fiber.Ctx, id Id) error {
+	var request ConfirmTillProductRequestObject
+
+	request.Id = id
+
+	var body ConfirmTillProductJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ConfirmTillProduct(ctx.Context(), request.(ConfirmTillProductRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmTillProduct")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ConfirmTillProductResponseObject); ok {
+		if err := validResponse.VisitConfirmTillProductResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -2691,6 +2691,71 @@ export interface Product {
   shop: ProductInShop | null;
 }
 
+/**
+ * As the till sent it first. Nobody checked that, and the product may be called something else by now
+ */
+export interface TillAdd {
+  productId: number;
+  shop: string;
+  device: string;
+  /**
+     * By the clock of the till. Null: not known
+     * @nullable
+     */
+  saidAt: string | null;
+  /**
+     * Null: not known
+     * @nullable
+     */
+  saidBy: string | null;
+  name: string;
+  unit: string;
+  /** For one of the unit */
+  satang: number;
+  /**
+     * Null: none was kept. Nobody typed one, or it could not be used
+     * @nullable
+     */
+  barcode: string | null;
+}
+
+/**
+ * Where the barcode is. Not there when the problem is another one
+ */
+export interface BarcodePlace {
+  productId: number;
+  tradeName: string;
+  unit: string;
+}
+
+export interface TillProduct {
+  /** What the tills of this shop sent, first of this product and then of others with the same name. Nothing of this product when another shop added it */
+  adds: TillAdd[];
+  /**
+     * When somebody who may edit products confirmed or saved it first. Null: nobody has
+     * @nullable
+     */
+  lookedAt: string | null;
+  /**
+     * Who did. Null: nobody, or not known in this shop
+     * @nullable
+     */
+  lookedBy: string | null;
+  /** The barcode that waits and is confirmed with the product. Not there: none, or it has to be scanned */
+  toConfirm?: string;
+  barcodeAt?: BarcodePlace;
+}
+
+export interface TillProductConfirm {
+  /** Of Product */
+  version: number;
+  /**
+     * toConfirm as the page shows it. Not there: only the product
+     * @maxLength 30
+     */
+  barcode?: string;
+}
+
 export interface PictureSaved {
   /** The number of the picture that was sent */
   pictureId: number;
@@ -3022,15 +3087,6 @@ export interface ProductPriceCancel {
   minQty: number;
   /** As in ProductPrice */
   startsAt: string;
-}
-
-/**
- * Where the barcode is. Not there when the problem is another one
- */
-export interface BarcodePlace {
-  productId: number;
-  tradeName: string;
-  unit: string;
 }
 
 export interface BarcodeTaken {
