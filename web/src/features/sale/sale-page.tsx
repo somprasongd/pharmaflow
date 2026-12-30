@@ -346,7 +346,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
             goBack()
             sale.add(product, sale.unitOf(product, quantity), quantity)
           }}
-          quick={quick.length > 0 && !isFolded && <QuickButtons sale={sale} ids={quick} pictures={pictures} onPress={pressQuick} />}
+          renderQuick={isFolded ? undefined : (count) => <QuickButtons sale={sale} ids={quick} count={count} pictures={pictures} onPress={pressQuick} />}
         />
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card"><SaleCart sale={sale} keys={keys} chosen={chosen} onDone={goBack} onRemove={keepFocus} search={() => search.current} staffName={nameOfStaff} {...(drugs && { drugs })} onLabel={openLabels} pictures={pictures} onPicture={(line, blob) => { if (!isCovered()) setAsking({ bill: cart.id, since: sale.nextId, picture: { line: line.key, blob, of: pictureOf(line) } }) }} overEmpty={firstSteps && <FirstSteps sale={sale} {...firstSteps} />} /></div>
         {coverage && <CoverageLine coverage={coverage} isPaying={!!payment} onOpen={() => setChecking('coverage')} />}

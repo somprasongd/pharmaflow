@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openBills } from '@/local/open-bill'
@@ -25,7 +26,7 @@ beforeEach(() => {
   bills = openBills()
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'] })
 })
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const text = () => document.body.textContent
 const search = () => find<HTMLInputElement>('[role=combobox]')
@@ -33,8 +34,10 @@ const strip = () => document.querySelector('[data-slot=quick-buttons]')
 const buttons = () => [...(strip()?.querySelectorAll('button') ?? [])]
 /** Of those with this name, the one with this strength. */
 const button = (name: string, strength = '') => buttons().find((each) => each.textContent.startsWith(`Demo ${name}`) && each.textContent.includes(strength))!
+/** With where the mouse is, and which click of a double click it is. */
+const clickAt = (element: Element | null, clientX: number, clientY: number, detail = 1) => act(async () => { for (const type of ['mousedown', 'mouseup', 'click']) element!.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, detail })) })
 const names = () => buttons().map((each) => each.querySelector('[title]')!.textContent.split(' ')[1] + each.querySelector('strong')!.textContent.split(' ')[0]!)
-const bill = () => [...document.querySelectorAll('[data-line]')].map((line) => { const [, name, , strength] = line.querySelector('span')!.textContent.split(' '); return `${name} ${strength} ${line.querySelector('input')!.value}` })
+const bill = () => [...document.querySelectorAll('[data-line]')].map((line) => { const [, name, , strength] = line.querySelector('.font-semibold')!.textContent.split(' '); return `${name} ${strength} ${line.querySelector('input')!.value}` })
 const both = ['One 500 1', 'Two 500 1']
 const isReady = () => document.activeElement === search() && search().value === ''
 async function open(more?: Partial<Props>) { const show = await mount(page(more)); await scan(codeOf(1)); await scan(codeOf(2)); expect(bill()).toEqual(both); return show }
@@ -48,10 +51,10 @@ test('POS-01/S49 POS-01/S51 the buttons are in the order of their numbers, each 
   const show = await open()
   const all = ['Alpha500', 'Stopped500', 'Free500', 'Unsure500', 'Gone500', 'Alpha250']
   expect(names()).toEqual(all)
-  expect(says()).toEqual(['45.00 ต่อแผง', 'ขายไม่ได้: ระงับขายในสาขานี้', 'ราคาต่อแผงไม่ทราบ', 'ยังรับเงินไม่ได้: รอเภสัชกรยืนยัน', '45.00 ต่อแผงหมด', '45.00 ต่อแผง'])
+  expect(says()).toEqual(['45.00 ต่อแผง', 'ขายไม่ได้: ระงับขายในสาขานี้', 'ราคาต่อแผงไม่ทราบ', '45.00 ต่อแผงยังรับเงินไม่ได้: รอเภสัชกรยืนยัน', '45.00 ต่อแผงหมด', '45.00 ต่อแผง'])
   // Others are sold more now, one is out, and one may be sold again.
   await show(page({ set: set(items.map((each) => ({ ...each, timesSold: each.id, ...(each.id === 4 && { cannotSellBecause: [] }) })), inStock.filter(({ id }) => id !== 9)) }))
-  expect([names(), says()]).toEqual([all, ['45.00 ต่อแผง', '45.00 ต่อแผงหมด', 'ราคาต่อแผงไม่ทราบ', 'ยังรับเงินไม่ได้: รอเภสัชกรยืนยัน', '45.00 ต่อแผงหมด', '45.00 ต่อแผงหมด']])
+  expect([names(), says()]).toEqual([all, ['45.00 ต่อแผง', '45.00 ต่อแผงหมด', 'ราคาต่อแผงไม่ทราบ', '45.00 ต่อแผงยังรับเงินไม่ได้: รอเภสัชกรยืนยัน', '45.00 ต่อแผงหมด', '45.00 ต่อแผงหมด']])
 })
 test('POS-01/S51 of one that this device cannot read the button stays, says so, and adds nothing', async () => {
   await open({ set: set([null as never, ...items.map((each) => (each.id === 3 ? { ...each, otherNames: null as never } : each))]) })
@@ -80,6 +83,12 @@ test('POS-01/S52 what another device changed comes by itself, and not while the 
   expect(names()).toEqual(before)
   await pass(600)
   expect(names()).toEqual(['Two500', ...before.slice(1)])
+  await point('pointerover')
+  await show(page({ set: set(items.slice(0, 2)) }))
+  expect(names().length).toBe(before.length)
+  await point('pointerout')
+  await pass(600)
+  expect(strip()).toBeNull()
 })
 
 test('POS-02/S158 a press adds one, the next press one more, and a quantity that was typed is for this one alone', async () => {
@@ -147,6 +156,7 @@ test('POS-02/S161 with the keyboard Tab goes in and out of all of them at once, 
   expect([bill(), isReady()]).toEqual([[...both, 'Alpha 500 1'], true])
   await press('Tab')
   await press(' ')
+  await pass(60)
   expect(bill()).toEqual([...both, 'Alpha 500 2'])
   await press('Tab')
   await press('Tab')
@@ -168,4 +178,84 @@ test('POS-02/S162 folded they stay folded on this device, and on a narrow screen
   localStorage.clear()
   await show(page())
   expect([strip(), toggle()!.getAttribute('aria-expanded')]).toEqual([null, 'false'])
+})
+
+test('POS-01/S55 one that waits for the pharmacist says its price, and when there is none, beside why nobody can pay for it yet', async () => {
+  await open({ set: set(items, inStock.filter(({ id }) => id !== 6)) })
+  expect(button('Unsure').lastElementChild!.textContent).toBe('45.00 ต่อแผงหมดยังรับเงินไม่ได้: รอเภสัชกรยืนยัน')
+})
+const places: [string, () => HTMLElement][] = [['a quick button', () => button('Alpha', '500')], ['the button that folds them', () => toggle()!], ['the picture of a line', () => find('[aria-label^="ดูรูป"]')]]
+const pictures = (id: number) => ({ queryKey: ['made up', id], queryFn: async () => new Blob(['x']) })
+const spaced = (code: string) => [` ${code}`, `${code.slice(0, 4)} ${code.slice(4, 9)}  ${code.slice(9)}`, `${code} `]
+test.each(places)('POS-02/S164 no space in a code presses %s, and what was scanned goes into the bill', async (_, place) => {
+  vi.stubGlobal('IntersectionObserver', class { constructor(private seen: (its: object[]) => void) {} observe() { this.seen([{ isIntersecting: true }]) } disconnect() { /* nothing to end */ } })
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close: () => {} }))
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: () => {}, drawImage: () => {} } as never)
+  await mount(<QueryClientProvider client={new QueryClient()}>{page({ pictures })}</QueryClientProvider>)
+  for (const id of [1, 2]) await scan(codeOf(id))
+  await pass(20)
+  for (const [i, code] of spaced(codeOf(2)).entries()) {
+    await act(async () => place().focus())
+    expect(document.activeElement).toBe(place())
+    await scan(code)
+    await pass(600)
+    expect([bill(), !!strip(), document.querySelector('[role=dialog]')]).toEqual([['One 500 1', `Two 500 ${i + 2}`], true, null])
+  }
+  // One that is as slow as a person.
+  await act(async () => place().focus())
+  for (const [i, key] of [...spaced(codeOf(2))[1]!].entries()) await press(key, { after: i ? 100 : 600 })
+  await pass(600)
+  expect([bill(), !!strip(), document.querySelector('[role=dialog]')]).toEqual([['One 500 1', 'Two 500 4'], true, null])
+  // A person.
+  await act(async () => place().focus())
+  await press(' ', { after: 600 })
+  await pass(60)
+  expect([bill().length, !!strip(), !!document.querySelector('[role=dialog]')]).not.toEqual([2, true, false])
+})
+test('POS-02/S165 the second click on a hit goes to nothing that came in its place, and quick buttons count every click', async () => {
+  await open()
+  await choose(search(), 'One')
+  await pass(150)
+  await clickAt(document.querySelector('[role=option]'), 100, 300)
+  await clickAt(button('Alpha', '500'), 103, 298, 2)
+  await clickAt(document.querySelector('[aria-label^="เอา Demo Two"]'), 103, 298, 3)
+  expect([bill(), isReady()]).toEqual([['One 500 2', 'Two 500 1'], true])
+  // Somewhere else at once, and there again and again.
+  for (let i = 1; i <= 4; i++) await clickAt(button('Alpha', '500'), 300, 300, i)
+  expect(bill()).toEqual(['One 500 2', 'Two 500 1', 'Alpha 500 4'])
+  await choose(search(), 'One')
+  await pass(600)
+  await clickAt(document.querySelector('[role=option]'), 100, 300)
+  await pass(600)
+  await clickAt(button('Alpha', '250'), 100, 300)
+  expect(bill()).toEqual(['One 500 3', 'Two 500 1', 'Alpha 500 4', 'Alpha 250 1'])
+})
+test('POS-02/S166 the unit and the price of the button are those of the line, with a quantity, with one that waits, and with what is there', async () => {
+  const [pack, box] = thing(3, '').units
+  const units = [{ ...pack!, prices: [price(900, { minQty: 10 })] }, { ...box!, prices: [price(40_000), price(38_000, { minQty: 3 })] }]
+  await open({ set: set(items.map((each) => (each.id === 3 ? { ...each, units } : each))) })
+  const said = () => button('Alpha', '500').lastElementChild!.textContent
+  const line = () => { const its = [...document.querySelectorAll('[data-line]')].at(-1)!; return [its.querySelector('input')!.value, its.querySelector('select')!.selectedOptions[0]!.text, its.textContent.includes(said())] }
+  expect(said()).toBe('400.00 ต่อกล่อง')
+  await click(button('Alpha', '500'))
+  expect(line()).toEqual(['1', 'กล่อง', true])
+  await click(button('Alpha', '500'))
+  expect(said()).toBe('380.00 ต่อกล่อง (ราคาตามจำนวน)')
+  await click(button('Alpha', '500'))
+  expect(line()).toEqual(['3', 'กล่อง', true])
+  await click(find('[aria-label^="เอา Demo Alpha"]'))
+  expect(said()).toBe('400.00 ต่อกล่อง')
+  await choose(search(), '10*')
+  expect(said()).toBe('380.00 ต่อกล่อง (ราคาตามจำนวน)')
+  await click(button('Alpha', '500'))
+  expect(line()).toEqual(['10', 'กล่อง', true])
+})
+test('POS-02/S167 the form is said where the name and the strength are those of another product, and nowhere else', async () => {
+  const twin = thing(8, 'demo  alpha (สมมติ)', { ...quick, dosageForm: 'capsule' })
+  await open({ set: set([...items, twin], [...inStock, lot(8, 8)]) })
+  const strengths = () => buttons().map((each) => each.querySelector('strong')!.textContent)
+  expect(strengths()).toEqual(['500 mg · ยาเม็ด', '500 mg', '500 mg', '500 mg', '500 mg', '500 mg · ยาแคปซูล', '250 mg'])
+  await click(buttons()[5]!)
+  await click(buttons()[0]!)
+  expect([row('demo  alpha').includes('500 mg · ยาแคปซูล'), row('Demo Alpha').includes('500 mg · ยาเม็ด'), row('Demo One').includes('ยาเม็ด'), text().includes('ใส่ Demo Alpha (สมมติ) 500 mg · ยาเม็ด 1 แผง')]).toEqual([true, true, false, true])
 })

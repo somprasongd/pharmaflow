@@ -240,7 +240,7 @@ export function sayInDate(cart: Cart, around: Around, items: readonly InDateItem
 }
 
 export const isSeller = (cart: Cart, { person }: Around) => person.id === cart.sellerId
-const plainOf = ({ lines }: Cart, productId: number, unitId: number) => lines.find((l) => l.productId === productId && l.unitId === unitId && !l.given && !l.picked && l.newLotExpiresOn === null)
+export const plainOf = ({ lines }: Cart, productId: number, unitId: number) => lines.find((l) => l.productId === productId && l.unitId === unitId && !l.given && !l.picked && l.newLotExpiresOn === null)
 const givenBy = <How>({ sellerId }: Cart, how: How): Given<How> => ({ how, by: sellerId, okBy: sellerId })
 
 /** now: the cart to go on with. */

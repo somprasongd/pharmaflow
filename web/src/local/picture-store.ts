@@ -78,7 +78,8 @@ export function pictureStore(main: Store) {
       return again(tries - 1, wasKept)
     }
     const was = isThere || wasKept
-    if (was && then) note(then)
+    // Again: another tab may have kept one until it was gone.
+    if (was) note(then)
     return was
   })(), false)
   let dropping: Promise<boolean> | null = null
