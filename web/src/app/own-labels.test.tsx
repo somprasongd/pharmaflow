@@ -198,3 +198,53 @@ test('LBL-03/S72 the labels are of the product that stands above them, not of a 
   await settled()
   expect([list('ร่างรอเภสัชกร'), deciding()]).toEqual(['', []])
 })
+
+const tillsLater = 'เครื่องที่เน็ตหลุดยังขึ้นและพิมพ์ฉลากเดิมได้จนกว่าจะต่อเน็ตและดึงข้อมูล'
+
+test('LBL-03/S73 what was accepted for the drug before is not said to be the same for the drug of now', async () => {
+  pages[12]!.own = [own(5, 7, [draft(2), revision(1, { drugKey: 'old' })])]
+  await open()
+  await push(accept)
+  for (const said of [list('ร่างรอเภสัชกร'), box()!.textContent]) {
+    expect(said).toMatch(/ฉบับที่ 1 รับไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน.*ขนาดยาของร่างใหม่ทั้งหมดก่อนรับ.*ขนาดสมมติเก่า \(ข้อความเหมือนฉบับก่อนยาเปลี่ยน\)/)
+    expect(said).not.toContain('(เหมือนเดิม)')
+  }
+  await push('ไม่ทำ')
+  pages[12]!.own = [own(5, 7, [draft(2), revision(1)])]
+  await push('ซ่อนฉลาก')
+  await push('ดูฉลากจากฐานกลาง')
+  await says('(เหมือนเดิม)')
+  expect(part().textContent).not.toContain('รับไว้ก่อนข้อมูลยา')
+})
+
+test.each([[accept, 'รับให้ทุกสาขา', true], [end, 'เลิกใช้ทุกสาขา', true], [end, 'เลิกใช้ทุกสาขา', false]])('LBL-03/S74 a till without a connection goes on with the old one: %s, %s (accepted before: %s)', async (ask, yes, isThere) => {
+  if (!isThere) pages[12]!.own = [own(5, 7, [draft(1)])]
+  await open()
+  await push(ask)
+  expect(box()!.textContent.includes(tillsLater)).toBe(isThere)
+  await push(yes)
+  await says('แล้ว ทุกสาขา')
+  expect(part().textContent.includes(tillsLater)).toBe(isThere)
+})
+
+const stopped = (rest: Partial<MadeChoice>) => made({ name: null, stopped: 'label_changed', chosenAt: '2026-12-28T04:00:00Z', ...rest })
+
+test('LBL-03/S75 a default that stopped comes back only for whom and for what it was chosen', async () => {
+  const forChildren = text({ audience: 'child' })
+  pages[12]!.own = [own(5, 7, [draft(3), revision(2, { text: forChildren, decidedAt: '2026-12-29T03:00:00Z' }), revision(1)])]
+  pages[12]!.choices = [stopped({}), stopped({ audience: 'any', stopped: 'drug_changed' }), stopped({ audience: 'child', chosenAt: '2026-12-29T04:00:00Z' }), stopped({ code: 'OWN-9', symptom: 'สมมติ ข' })]
+  await open()
+  await push(accept)
+  expect(box()!.textContent).toContain('ฉลากตั้งต้นให้ผู้ใหญ่ที่หยุดใช้อยู่จะกลับมาใช้เอง')
+  await push('ไม่ทำ')
+  await push(refuse)
+  expect(box()!.textContent).not.toContain('กลับมาใช้เอง')
+})
+
+test('LBL-03/S76 two labels of one name are told apart, and one that is nobody\'s default may still come up', async () => {
+  pages[12] = page(12, [own(5, 7, [revision(1)]), own(7, 2, [revision(3, { text: text({ audience: 'child', lines: [line('dose', 'ขนาดสมมติของใบที่สอง')] }) })])])
+  await open()
+  await push(end) // the last one
+  expect(box()!.textContent).toMatch(/เลข OWN-7 · ฉบับที่ 3 · รับเมื่อ 28 ธ.ค. 2569 10:00.*เด็ก.*ขนาดสมมติของใบที่สอง.*ไม่ได้เป็นฉลากตั้งต้นให้ใคร แต่ถ้าเป็นฉบับเดียวที่ตรงกับสินค้า เครื่องขายอาจขึ้นให้เองอยู่/)
+  expect(box()!.textContent).not.toContain('ขนาดสมมติเก่า')
+})

@@ -11,7 +11,7 @@ import { Part } from '@/ui/part'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { fieldWords, isOfShop, noLabelWords, whoFor } from '@/local/label-words'
 import { AskChoice, Choices, chosenFor, type Asking } from './choose-label'
-import { AskDecision, decided, draftOf, OwnLabels, type Deciding } from './own-labels'
+import { afterwards, AskDecision, decided, draftOf, OwnLabels, type Deciding } from './own-labels'
 import { Lacks, Texts } from './texts'
 
 /** version: of the product. What is in it may be another drug after a change, so the labels of before are not shown for it. Not there: nobody knows how it is now. */
@@ -83,14 +83,14 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
   useEffect(() => { if (mustGoRef.current && data) { mustGoRef.current = false; said.current?.focus() } }, [data, mustGoRef])
 
   /** Sends once, and whatever comes of it loads what there is now. what: was done, and not: for a refusal. fields: stand in the dialog. */
-  async function send(request: Promise<{ status: number; data: unknown }>, what: string, not: string, words: typeof refusals, fields: string[]): Promise<FieldProblem[] | undefined> {
+  async function send(request: Promise<{ status: number; data: unknown }>, what: string, not: string, words: typeof refusals, fields: string[], after?: string): Promise<FieldProblem[] | undefined> {
     const answer = await request.catch(() => undefined)
     const { isDone, isUnsure, problem } = resultOf(answer)
     const typed = problem.fields?.filter(({ field }) => fields.includes(field))
     if (typed?.length) return typed
     if (problem.code === 'forbidden') onNoRight()
     if (isDone) onMoved(false)
-    setCame(isDone ? { done: `${what}แล้ว ทุกสาขา` }
+    setCame(isDone ? { done: [`${what}แล้ว ทุกสาขา`, after].filter(Boolean).join(' · ') }
       : isUnsure ? { isUnsure, title: `ไม่ทราบว่า${what}แล้วหรือยัง` }
       : { title: `ยังไม่ได้${not} ${words[problem.code ?? ''] ?? problem.fields?.[0]?.message ?? problem.message}` })
     back.current = said.current
@@ -104,7 +104,7 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
     const verb = body.code === null ? 'เลิกเลือกฉลาก' : 'เลือกฉลาก'
     return send(chooseProductLabel(productId, body, { signal: inTime() }), `${verb}ให้${chosenFor(body)}`, verb, refusals, ['audience', 'symptom'])
   }
-  const decide = (what: Deciding) => (body: OwnLabelDecision) => send(decideOwnLabel(productId, body, { signal: inTime() }), decided(what), decided(what), refusedDecisions, ['reason'])
+  const decide = (what: Deciding) => (body: OwnLabelDecision) => send(decideOwnLabel(productId, body, { signal: inTime() }), decided(what), decided(what), refusedDecisions, ['reason'], afterwards(what))
   const cards = { choices: data?.choices ?? [], isBusy, onAsk }
   const { labels = [], toChoose = [], noneBecause } = data ?? {}
   const central = labels.filter((each) => !isOfShop(each)).length

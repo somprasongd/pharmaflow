@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ChoiceStopped, DrugLabel, FieldProblem, LabelAudience, LabelChoice, MadeChoice, ProductLabels } from '@/api/api.gen.schemas'
+import type { ChoiceStopped, DrugLabel, FieldProblem, LabelAudience, LabelChoice, MadeChoice, OwnLabel, ProductLabels } from '@/api/api.gen.schemas'
 import { fieldWords, isOfShop, mayBeForAdults, whoFor } from '@/local/label-words'
 import { Button } from '@/ui/button'
 import { plainText } from '@/ui/answers'
@@ -22,9 +22,12 @@ const everywhere = 'มีผลกับทุกสาขาของนิต
 /** Whom something was chosen for, and for which symptom. */
 export const chosenFor = ({ audience, symptom }: Pick<MadeChoice, 'audience' | 'symptom'>) => `${people[audience]}${symptom ? ` อาการ ${symptom}` : ''}`
 
+/** What a label of the shop said when somebody chose it. */
+export const revisionChosen = (some: OwnLabel[], { code, chosenAt }: MadeChoice) =>
+  some.find(({ id }) => code === `OWN-${id}`)?.revisions.find(({ isAccepted, decidedAt }) => isAccepted && decidedAt && new Date(decidedAt) <= new Date(chosenAt))
 /** The name now, or of what is not used any more the one that it had when somebody chose it. */
-const nameOf = ({ own, ended }: ProductLabels, { code, name, stopped, chosenAt }: MadeChoice) =>
-  (stopped && [...own, ...ended].find(({ id }) => code === `OWN-${id}`)?.revisions.find(({ isAccepted, decidedAt }) => isAccepted && decidedAt && new Date(decidedAt) <= new Date(chosenAt))?.text.name) || name || `ไม่ทราบชื่อฉบับเดิม (เลข ${code})`
+const nameOf = ({ own, ended }: ProductLabels, choice: MadeChoice) =>
+  (choice.stopped && revisionChosen([...own, ...ended], choice)?.text.name) || choice.name || `ไม่ทราบชื่อฉบับเดิม (เลข ${choice.code})`
 
 const by = ({ chosenBy, chosenAt }: MadeChoice) => `คนเลือก: ${chosenBy ?? UNKNOWN} · ${formatDateTime(chosenAt)}`
 
