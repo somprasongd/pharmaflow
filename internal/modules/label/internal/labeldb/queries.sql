@@ -39,6 +39,16 @@ select pg_advisory_xact_lock(hashtextextended('label.own ' || sqlc.arg(product):
 select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at
 from label.own_label w join label.own_revision r on r.own_label_id = w.id where (w.ended_at is not null) = sqlc.arg(is_ended)::boolean and w.product_id = any (sqlc.arg(products)::bigint[]) order by w.product_id, w.id, r.number desc;
 
+-- name: ListOwnPeople :many
+-- Who wrote and decided each revision of what the shop wrote for a product, and who ended it.
+select w.id as label_id, r.number, r.written_by, r.decided_by, w.ended_at, w.ended_by from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.product_id = sqlc.arg(product);
+
+-- name: WasDecided :one
+-- Whether this person said just this, with this version, and nothing came after it. What a pharmacist writes is accepted at that moment, and that is no decision on what was there before.
+select exists (select from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.id = sqlc.arg(id) and w.product_id = sqlc.arg(product) and w.version = sqlc.arg(version)::int + 1
+  and case when sqlc.arg(is_end)::boolean then w.ended_by = sqlc.arg(by)::bigint else w.ended_at is null and r.decided_by = sqlc.arg(by)::bigint and r.decided_at > r.written_at and r.is_accepted = sqlc.arg(is_accepted)::boolean
+    and r.reason is not distinct from sqlc.narg(reason) and not exists (select from label.own_revision o where o.own_label_id = w.id and o.number > r.number) end)::boolean;
+
 -- name: ListOwnLines :many
 select n.revision_id, n.field, coalesce(n.phrase_revision_id, 0)::bigint as phrase, n.numbers, n.text_th from label.own_label w join label.own_revision r on r.own_label_id = w.id join label.own_line n on n.revision_id = r.id
 where (w.ended_at is not null) = sqlc.arg(is_ended)::boolean and w.product_id = any (sqlc.arg(products)::bigint[]) order by n.revision_id, n.position;

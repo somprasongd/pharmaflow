@@ -2164,6 +2164,23 @@ paths:
               schema: { $ref: "#/components/schemas/BillReturnConflict" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bills/{id}/labels:
+    get:
+      tags: [sale]
+      operationId: getBillLabels
+      x-permission: person
+      summary: The labels that were printed for one bill, as they were
+      description: "For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet"
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Every print, the first one first, and what became of the bill since
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillLabels" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/label-prints:
     post:
       tags: [sale]
@@ -2519,7 +2536,7 @@ paths:
       operationId: decideOwnLabel
       x-permission: classify-drugs
       summary: Accept or refuse the last draft of a label of the shop, or end the label for good
-      description: "It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits"
+      description: "It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits. The same decision of the same person once more is no error"
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -3415,6 +3432,67 @@ components:
       description: >-
         ok: the server has it. other: it has another print with this printId, and that one stays, so sending it again changes nothing. no_bill: the bill did not come to this shop yet, so send the print again after the bill. refused: nobody can read it, it says something that cannot
         be, it leaves a field out, or the bill has no such line and nothing else came under its number, so sending it again changes nothing. failed: the server could not keep it now, so send it again later
+    BillLabels:
+      type: object
+      required: [isVoid, returnedLines, prints]
+      properties:
+        isVoid: { type: boolean, description: "The whole bill was cancelled, so warn before a label is printed again" }
+        returnedLines: { type: array, items: { type: integer, format: int32 }, description: "The lines of which something came back, perhaps not all, also when isVoid. Warn for these too" }
+        prints: { type: array, items: { $ref: "#/components/schemas/LabelPrint" } }
+    LabelPrint:
+      type: object
+      description: "As of LabelPrints. Null for a text: it was left to write by hand"
+      required: [printedAt, receivedAt, isBeforeSale, deviceId, deviceName, staffId, staffName, checks, shopName, shopAddress, shopPhone, day, pharmacist, person, isPersonRemoved, labels]
+      properties:
+        printedAt: { type: [string, "null"], format: date-time, description: "By the clock of the device. Null: not known" }
+        receivedAt: { type: string, format: date-time }
+        isBeforeSale: { type: boolean, description: "Printed from the cart, before the payment" }
+        deviceId: { type: integer, format: int64, description: That sent it }
+        deviceName: { type: string }
+        staffId: { type: [integer, "null"], format: int64, description: "Who printed, as the device said" }
+        staffName: { type: [string, "null"], description: "Null: nobody of this shop has that number, or the device did not say" }
+        checks:
+          type: array
+          items: { type: string }
+          description: >-
+            Why something of it may not be right. time_wrong: when it was printed. clock_other: the clock of the device was wrong when it sent this. staff_unknown, staff_not_here, staff_closed, staff_changed and staff_no_right: who printed, as in checks of ShiftEvent.
+            bill_other: more than one thing came under the number of the bill, so a line may be of the other one
+        shopName: { type: [string, "null"] }
+        shopAddress: { type: [string, "null"] }
+        shopPhone: { type: [string, "null"] }
+        day: { type: [string, "null"] }
+        pharmacist: { type: [string, "null"] }
+        person: { $ref: "#/components/schemas/LabelPerson" }
+        isPersonRemoved: { type: boolean, description: "There was a name or an age, and it was removed since. Say so, and not that it is not known" }
+        labels: { type: array, items: { $ref: "#/components/schemas/PrintedLabel" } }
+    LabelPerson:
+      type: [object, "null"]
+      description: "For whom it was, as somebody entered it. Null: nobody entered anything, or isPersonRemoved"
+      required: [name, years, months]
+      properties:
+        name: { type: [string, "null"] }
+        years: { type: [integer, "null"], format: int32 }
+        months: { type: [integer, "null"], format: int32 }
+    PrintedLabel:
+      type: object
+      required: [line, copies, isReprint, drug, generic, strength, quantity, usedFor, dose, frequency, meal, warning, edited, code, release, isChecked]
+      properties:
+        line: { type: [integer, "null"], format: int32, description: "That of BillLine. Null: it was taken out of the cart after it was printed" }
+        copies: { type: integer, format: int32 }
+        isReprint: { type: boolean, description: The device had printed one for the line before }
+        drug: { type: string }
+        generic: { type: [string, "null"] }
+        strength: { type: [string, "null"] }
+        quantity: { type: [string, "null"] }
+        usedFor: { type: [string, "null"] }
+        dose: { type: [string, "null"] }
+        frequency: { type: [string, "null"] }
+        meal: { type: [string, "null"] }
+        warning: { type: [string, "null"] }
+        edited: { type: array, items: { $ref: "#/components/schemas/LabelLineField" }, description: What somebody wrote over the text of the label }
+        code: { type: [string, "null"] }
+        release: { type: [integer, "null"], format: int32 }
+        isChecked: { type: [boolean, "null"], description: "Whether a pharmacist of the shop had accepted the text when it was printed. Null: somebody wrote all of it" }
     ShiftEvents:
       type: object
       required: [events]
@@ -5592,7 +5670,7 @@ components:
         licenseStatus: { $ref: "#/components/schemas/LicenseStatus" }
     ProductLabels:
       type: object
-      required: [forVersion, labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain, choices, own]
+      required: [forVersion, labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain, choices, own, ended]
       properties:
         forVersion: { type: integer, format: int32, description: "Of the product that all of it is for. Whoever shows another version of the product shows these labels for something else" }
         labels: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted" }
@@ -5605,17 +5683,22 @@ components:
         toChooseAgain: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What was chosen and is not used, because the product or the label is another one now" }
         choices: { type: array, items: { $ref: "#/components/schemas/MadeChoice" }, description: "The same as chosen and then toChooseAgain, with what a person sees of each. A device never gets it" }
         own: { type: array, items: { $ref: "#/components/schemas/OwnLabel" }, description: "Everything that the shop wrote and nobody ended, with the drafts. Of each only the last accepted revision is used, and it is in labels too as long as it is for the product as it is now" }
+        ended: { type: array, items: { $ref: "#/components/schemas/OwnLabel" }, description: "What the shop wrote and somebody ended for good. Only to look at" }
     OwnLabel:
       type: object
-      required: [id, version, revisions]
+      required: [id, version, revisions, endedAt, endedBy]
       properties:
+        endedAt: { type: [string, "null"], format: date-time, description: "Null: nobody ended it" }
+        endedBy: { type: [string, "null"], description: "Null: nobody ended it, or nobody knows here who did" }
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
         revisions: { type: array, items: { $ref: "#/components/schemas/OwnRevision" }, description: "The last one first. One with another drugKey than ProductLabels has was written for the product as it was before" }
     OwnRevision:
       type: object
-      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, decidedAt]
+      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, writtenBy, decidedAt, decidedBy]
       properties:
+        writtenBy: { type: [string, "null"], description: "Null: nobody knows here, such as for somebody of another shop" }
+        decidedBy: { type: [string, "null"], description: "Null: no pharmacist decided, or nobody knows here who did" }
         number: { type: integer, format: int32 }
         drugKey: { type: string }
         text: { $ref: "#/components/schemas/OwnText" }
@@ -5661,6 +5744,7 @@ components:
       properties:
         id: { type: integer, format: int64 }
         version: { type: integer, format: int32 }
+        forVersion: { type: [integer, "null"], format: int32, description: "Of the product that the person saw. When it is another one now nothing is accepted. To refuse or to end it does not matter" }
         decision: { type: string, enum: [accept, refuse, end] }
         reason: { type: [string, "null"], maxLength: 200, description: "Only to refuse, and then it has to be there" }
     ChosenLabel:

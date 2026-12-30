@@ -14,8 +14,8 @@ const label = (code: string, rest: Partial<DrugLabel> = {}): DrugLabel => ({
 })
 const [exact, unsure, ofShop] = [label('LBL-A', { release: 7 }), label('LBL-B', { audience: 'child' }), label('OWN-5', { isChecked: true, release: 2, name: 'ฉลากร้านสมมติ' })]
 const made = (rest: Partial<MadeChoice> = {}): MadeChoice => ({ code: 'LBL-A', audience: 'adult', symptom: null, version: 3, name: 'ฉลากสมมติ LBL-A', chosenAt: '2026-12-28T03:00:00Z', chosenBy: 'สมมติ เภสัช', stopped: null, ...rest })
-const revision = (rest: Partial<OwnRevision>): OwnRevision => ({ number: 1, drugKey: 'k12', text: { name: 'ฉลากร้านสมมติ', audience: 'any', minAgeMonths: null, maxAgeMonths: null, lines: [] }, isAccepted: true, isWithdrawn: false, reason: null, writtenAt: '2026-12-27T03:00:00Z', decidedAt: '2026-12-27T03:00:00Z', ...rest })
-const page = (id: number, labels: DrugLabel[], choices: MadeChoice[]): ProductLabels => ({ forVersion: 1, labels, toChoose: [unsure], noneBecause: null, drugKey: `k${id}`, chosen: [], toChooseAgain: [], choices, own: [] })
+const revision = (rest: Partial<OwnRevision>): OwnRevision => ({ number: 1, drugKey: 'k12', text: { name: 'ฉลากร้านสมมติ', audience: 'any', minAgeMonths: null, maxAgeMonths: null, lines: [] }, isAccepted: true, isWithdrawn: false, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: null, decidedAt: '2026-12-27T03:00:00Z', decidedBy: null, ...rest })
+const page = (id: number, labels: DrugLabel[], choices: MadeChoice[]): ProductLabels => ({ forVersion: 1, labels, toChoose: [unsure], noneBecause: null, drugKey: `k${id}`, chosen: [], toChooseAgain: [], choices, own: [], ended: [] })
 const row = (id: number) => ({ id, version: 1, tradeName: `Made-up ${id}`, nameTh: null, genericName: null, strengthText: null, kind: 'drug', legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false }) as unknown as ProductToSell
 const details = { kind: 'drug', legalClass: null, nameTh: null, genericName: null, strengthText: null, dosageForm: null, bottleMl: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด' }
 const product = (id: number) => ({ id, version: (id === 12 && change.version) || 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, details: { ...details, tradeName: (id === 12 && change.name) || `Made-up ${id}` } })
@@ -134,7 +134,7 @@ test.each([
   ['drug_changed', 'ข้อมูลยาของสินค้านี้เปลี่ยนไปแล้ว'], ['label_changed', 'ฉลากออกฉบับใหม่'], ['phrase_withdrawn', 'ข้อความกลางในฉลากนี้ถูกถอน'], ['label_gone', 'ถูกเลิกใช้ หรือไม่อยู่ในรายการ'],
 ] as const)('LBL-03/S52 it is not used any more: %s, and a person picks another one', async (stopped, words) => {
   pages[12]!.choices = [made({ code: 'OWN-9', audience: 'any', name: null, symptom: 'อาการสมมติ', stopped })]
-  pages[12]!.own = [{ id: 9, version: 1, revisions: [revision({ number: 2, isAccepted: null }), revision({ text: { ...revision({}).text, name: 'ฉลากร้านสมมติเก่า' } })] }]
+  pages[12]!.own = [{ id: 9, version: 1, endedAt: null, endedBy: null, revisions: [revision({ number: 2, isAccepted: null }), revision({ text: { ...revision({}).text, name: 'ฉลากร้านสมมติเก่า' } })] }]
   await open()
   await says('ฉลากตั้งต้นให้ทุกคน อาการ อาการสมมติ หยุดใช้แล้ว ต้องเลือกใหม่', words, 'เดิมคือ ฉลากร้านสมมติเก่า')
   await push('เลือกฉลากใหม่ให้ทุกคน')
@@ -151,7 +151,7 @@ test.each([
 })
 
 test('LBL-03/S52 without any label it can only be stopped, and a label of the shop that nobody chose says why it is not used', async () => {
-  pages[12] = { ...page(12, [], [made({ stopped: 'label_gone' })]), toChoose: [], noneBecause: 'no_label', own: [{ id: 5, version: 1, revisions: [revision({ drugKey: 'old' })] }, { id: 6, version: 1, revisions: [revision({ isWithdrawn: true, text: { ...revision({}).text, name: 'ฉลากร้านสมมติ 6' } })] }] }
+  pages[12] = { ...page(12, [], [made({ stopped: 'label_gone' })]), toChoose: [], noneBecause: 'no_label', own: [{ id: 5, version: 1, endedAt: null, endedBy: null, revisions: [revision({ drugKey: 'old' })] }, { id: 6, version: 1, endedAt: null, endedBy: null, revisions: [revision({ isWithdrawn: true, text: { ...revision({}).text, name: 'ฉลากร้านสมมติ 6' } })] }] }
   history.replaceState(null, '', '/catalog/products?ids=12')
   await mount(<Round><App rights={new Set(both)} shopId={1} /></Round>)
   await push('Made-up 12')
@@ -292,7 +292,7 @@ test('LBL-03/S62 the dialog says what the label lacks, and what the till does wi
 
 test('LBL-03/S63 what it was before is the name that somebody chose, or nobody knows it', async () => {
   pages[12]!.choices = [made({ name: null, stopped: 'label_changed' }), made({ code: 'OWN-5', audience: 'child', name: null, stopped: 'label_changed' })]
-  pages[12]!.own = [{ id: 5, version: 3, revisions: [revision({ number: 2, drugKey: 'k12', decidedAt: '2026-12-29T03:00:00Z', text: { ...revision({}).text, name: 'ฉลากร้านสมมติใหม่' } }), revision({ text: { ...revision({}).text, name: 'ฉลากร้านสมมติเดิม' } })] }]
+  pages[12]!.own = [{ id: 5, version: 3, endedAt: null, endedBy: null, revisions: [revision({ number: 2, drugKey: 'k12', decidedAt: '2026-12-29T03:00:00Z', text: { ...revision({}).text, name: 'ฉลากร้านสมมติใหม่' } }), revision({ text: { ...revision({}).text, name: 'ฉลากร้านสมมติเดิม' } })] }]
   await open()
   await says('เดิมคือ ไม่ทราบชื่อฉบับเดิม (เลข LBL-A)', 'เดิมคือ ฉลากร้านสมมติเดิม')
 })

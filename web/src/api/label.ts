@@ -599,7 +599,7 @@ export const getDecideOwnLabelUrl = (id: number,) => {
 }
 
 /**
- * It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits
+ * It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits. The same decision of the same person once more is no error
  * @summary Accept or refuse the last draft of a label of the shop, or end the label for good
  */
 export const decideOwnLabel = async (id: number,
@@ -660,7 +660,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type DecideOwnLabelMutationVariables = {id: number;data: OwnLabelDecision}
 
     /**
- * It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits
+ * It needs edit-products too, as only who has that may read the words. 409 drug_changed: the draft was written for the product as it was before, so somebody has to save it again. 409 phrase_changed: a phrase in the draft was withdrawn or has newer words, so somebody has to change the draft. 409 changed: somebody was first, or nothing waits. The same decision of the same person once more is no error
  * @summary Accept or refuse the last draft of a label of the shop, or end the label for good
  */
 export const useDecideOwnLabel = <TError = ProblemResponse,

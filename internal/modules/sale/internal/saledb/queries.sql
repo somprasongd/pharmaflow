@@ -550,10 +550,11 @@ where v.shop_id = sqlc.arg(shop)::bigint and v.created_at >= sqlc.arg(since)::ti
 order by v.return_id, p.id;
 
 -- name: BillOfLabels :one
--- What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one. has_other: something else came under its number too.
+-- What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one. has_other: more than one thing came under its number.
 select exists (select from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill)) as is_recorded,
   exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.event_id = sqlc.arg(bill)) as has_come,
-  (exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.event_id = sqlc.arg(bill) and t.why <> 'unknown_fields')
+  ((select count(distinct t.body) from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.event_id = sqlc.arg(bill) and t.why <> 'unknown_fields')
+    + (select count(*) from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill)) > 1
     or exists (select from sale.sale s join sale.sale_other o on o.shop_id = s.shop_id and o.sale_id = s.id where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill)))::boolean as has_other,
   (select count(*) from sale.sale s join sale.sale_line l on l.shop_id = s.shop_id and l.sale_id = s.id where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(bill))::integer as lines;
 
@@ -577,3 +578,13 @@ select (p.content_hash = sqlc.arg(content_hash) and p.has_person = sqlc.arg(has_
   and (o.id is null or (o.name, o.years, o.months) is not distinct from (sqlc.narg(name)::text, sqlc.narg(years)::integer, sqlc.narg(months)::integer)))::boolean as is_same
 from sale.label_print p left join sale.label_print_person o on o.shop_id = p.shop_id and o.id = p.id
 where p.shop_id = sqlc.arg(shop)::bigint and p.print_id = sqlc.arg(print);
+
+-- name: LabelPrintsOf :many
+-- What was printed for a bill, the first one first. By when it came for one whose time is not known.
+select p.id, p.device_id, p.printed_at, p.created_at, p.is_before_sale, p.staff_id, p.checks, p.shop_name, p.shop_address, p.shop_phone, p.printed_day, p.pharmacist, p.has_person, (o.id is not null)::boolean as is_person_here, o.name, o.years, o.months
+from sale.sale s join sale.label_print p on p.shop_id = s.shop_id and p.bill_event_id = s.event_id left join sale.label_print_person o on o.shop_id = p.shop_id and o.id = p.id
+where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by coalesce(p.printed_at, p.created_at), p.id;
+
+-- name: PrintedLabelsOf :many
+select l.* from sale.sale s join sale.label_print p on p.shop_id = s.shop_id and p.bill_event_id = s.event_id join sale.label_printed l on l.shop_id = p.shop_id and l.print = p.id
+where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by l.id;

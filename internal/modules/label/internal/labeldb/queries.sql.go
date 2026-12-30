@@ -404,6 +404,47 @@ func (q *Queries) ListOwnLines(ctx context.Context, arg ListOwnLinesParams) ([]L
 	return items, nil
 }
 
+const listOwnPeople = `-- name: ListOwnPeople :many
+select w.id as label_id, r.number, r.written_by, r.decided_by, w.ended_at, w.ended_by from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.product_id = $1
+`
+
+type ListOwnPeopleRow struct {
+	LabelID   int64
+	Number    int32
+	WrittenBy int64
+	DecidedBy *int64
+	EndedAt   pgtype.Timestamptz
+	EndedBy   *int64
+}
+
+// Who wrote and decided each revision of what the shop wrote for a product, and who ended it.
+func (q *Queries) ListOwnPeople(ctx context.Context, product int64) ([]ListOwnPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listOwnPeople, product)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnPeopleRow
+	for rows.Next() {
+		var i ListOwnPeopleRow
+		if err := rows.Scan(
+			&i.LabelID,
+			&i.Number,
+			&i.WrittenBy,
+			&i.DecidedBy,
+			&i.EndedAt,
+			&i.EndedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWaiting = `-- name: ListWaiting :many
 select w.product_id from label.own_label w join label.own_revision r on r.own_label_id = w.id
 where w.ended_at is null and r.is_accepted is null and not exists (select from label.own_revision o where o.own_label_id = w.id and o.number > r.number) group by w.product_id order by w.product_id
@@ -465,4 +506,36 @@ func (q *Queries) StopChoosing(ctx context.Context, arg StopChoosingParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const wasDecided = `-- name: WasDecided :one
+select exists (select from label.own_label w join label.own_revision r on r.own_label_id = w.id where w.id = $1 and w.product_id = $2 and w.version = $3::int + 1
+  and case when $4::boolean then w.ended_by = $5::bigint else w.ended_at is null and r.decided_by = $5::bigint and r.decided_at > r.written_at and r.is_accepted = $6::boolean
+    and r.reason is not distinct from $7 and not exists (select from label.own_revision o where o.own_label_id = w.id and o.number > r.number) end)::boolean
+`
+
+type WasDecidedParams struct {
+	ID         int64
+	Product    int64
+	Version    int32
+	IsEnd      bool
+	By         int64
+	IsAccepted bool
+	Reason     *string
+}
+
+// Whether this person said just this, with this version, and nothing came after it. What a pharmacist writes is accepted at that moment, and that is no decision on what was there before.
+func (q *Queries) WasDecided(ctx context.Context, arg WasDecidedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, wasDecided,
+		arg.ID,
+		arg.Product,
+		arg.Version,
+		arg.IsEnd,
+		arg.By,
+		arg.IsAccepted,
+		arg.Reason,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
