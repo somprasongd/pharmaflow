@@ -2,6 +2,7 @@ package label
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -70,7 +71,7 @@ func TestWhoChoseAndWhyItStopped(t *testing.T) {
 	exec(t, d, addPhrase, "PHR-1", "ข้อความสมมติใหม่")
 	exec(t, d, "update drugref.content set withdrawn_at = now(), withdrawn_reason = 'สมมติ' where code in ('PHR-1', 'L4')")
 	exec(t, d, "update drugref.label set min_age_months = 24 where name_th = 'ฉลากสมมติ L1'")
-	is("LBL-03/S52 each for its own reason", pharm, 1, "adult, L1, ฉลากสมมติ L1, สมมติ เภสัช, label_changed", "any, OWN-1, no name, สมมติ เภสัช, phrase_withdrawn", "child, L4, no name, nobody known, label_gone")
+	is("LBL-03/S52 each for its own reason", pharm, 1, "adult, L1, no name, สมมติ เภสัช, label_changed", "any, OWN-1, no name, สมมติ เภสัช, phrase_withdrawn", "child, L4, no name, nobody known, label_gone")
 	is("LBL-03/S52 the other product goes on", pharm, 2, "any:อาการสมมติ, L3, ฉลากสมมติ L3, nobody known, in use")
 	exec(t, d, "update catalog.product_ingredient set strength = 20 where product_id = 2")
 	is("LBL-03/S52 another strength", pharm, 2, "any:อาการสมมติ, L3, ฉลากสมมติ L3, nobody known, drug_changed")
@@ -87,5 +88,27 @@ func TestWhoChoseAndWhyItStopped(t *testing.T) {
 		if strings.Contains(string(set), never) || !strings.Contains(string(set), `"code":"L2"`) {
 			t.Errorf("LBL-03/S58 the device gets %s: %s", never, set)
 		}
+	}
+}
+
+// The key of the drug is the same for another name of a product whose strengths are all known.
+func TestProductThatSomebodySaw(t *testing.T) {
+	s, d := branched(t)
+	exec(t, d, "update catalog.product set version = 7 where id = 1")
+	all := s.page(t, pharm, 1)
+	code, saw := "L1", all.ForVersion
+	choose := func(version *int32, code *string, of int32) string {
+		return fmt.Sprint(s.choose(t.Context(), pharm, 1, labelapi.LabelChoice{DrugKey: all.DrugKey, ForVersion: version, Code: code, Release: releaseOf(all, "L1"), Audience: "adult", Version: of}))
+	}
+	exec(t, d, "update catalog.product set trade_name = 'สมมติ ชื่อใหม่', version = 8 where id = 1")
+	if got := choose(&saw, &code, 0); saw != 7 || got != fmt.Sprint(errDrugChanged) || s.seen(t, pharm, 1) != "" {
+		t.Errorf("LBL-03/S59 chosen for version %d: %s, and now %s", saw, got, s.seen(t, pharm, 1))
+	}
+	now := s.page(t, pharm, 1)
+	if got := choose(&now.ForVersion, &code, 0); got != "<nil>" || now.DrugKey != all.DrugKey {
+		t.Error("LBL-03/S59 not chosen for the version of now:", got)
+	}
+	if got := choose(&saw, nil, 1); got != "<nil>" || s.seen(t, pharm, 1) != "" {
+		t.Error("LBL-03/S59 not stopped:", got)
 	}
 }

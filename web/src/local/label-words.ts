@@ -20,6 +20,10 @@ export const noLabelWords: Record<NoLabel, [title: string, text: string]> = {
 /** Whether the shop wrote it itself, and a pharmacist accepted it. The others are of the central data. */
 export const isOfShop = ({ code }: Pick<DrugLabel, 'code'>) => code.startsWith('OWN-')
 
+/** Whether it does not say for which children it is, so how much and how often may be that of an adult: the till leaves it to a person below 12 years. What the shop wrote does not say why, also when it is for children. */
+export const mayBeForAdults = (label: Pick<DrugLabel, 'code' | 'audience' | 'minAgeMonths' | 'maxAgeMonths' | 'lines'>) => label.minAgeMonths === null && label.maxAgeMonths === null
+  && (isOfShop(label) || (label.audience === 'any' && label.lines.some(({ field, text }) => (field === 'dose' || field === 'frequency') && text.trim() !== '')))
+
 const audiences = { any: 'ไม่ได้แยกผู้ใหญ่กับเด็ก', adult: 'สำหรับผู้ใหญ่', child: 'สำหรับเด็ก' }
 const age = (months: number) => [months >= 12 && `${Math.floor(months / 12)} ปี`, months % 12 && `${months % 12} เดือน`].filter(Boolean).join(' ')
 

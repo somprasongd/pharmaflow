@@ -5529,8 +5529,9 @@ components:
         licenseStatus: { $ref: "#/components/schemas/LicenseStatus" }
     ProductLabels:
       type: object
-      required: [labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain, choices, own]
+      required: [forVersion, labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain, choices, own]
       properties:
+        forVersion: { type: integer, format: int32, description: "Of the product that all of it is for. Whoever shows another version of the product shows these labels for something else" }
         labels: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted" }
         toChoose: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these" }
         noneBecause:
@@ -5630,6 +5631,7 @@ components:
       required: [drugKey, code, release, audience, symptom, version]
       properties:
         drugKey: { type: string, description: As it was in ProductLabels when the person looked }
+        forVersion: { type: [integer, "null"], format: int32, description: "Of the product that the person saw. When it is another one now nothing is chosen. To stop it does not matter" }
         code: { type: [string, "null"], description: "Null: stop using what was chosen for this audience and symptom" }
         release: { type: [integer, "null"], format: int32, description: "As it was in the label when the person looked. Null: to stop" }
         audience: { $ref: "#/components/schemas/LabelAudience" }

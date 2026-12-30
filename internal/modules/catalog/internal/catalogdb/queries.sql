@@ -18,7 +18,7 @@ from catalog.product_ingredient i where i.product_id = any (sqlc.arg(products)::
 
 -- name: ListToLabel :many
 -- Of the group, or with only_sold only what this shop sells and has not suspended. No product: all of them.
-select p.id, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete, p.trade_name, p.name_th, p.generic_name, p.registration_no, p.strength_text from catalog.product p
+select p.id, p.version, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete, p.trade_name, p.name_th, p.generic_name, p.registration_no, p.strength_text from catalog.product p
 where (cardinality(sqlc.arg(products)::bigint[]) = 0 or p.id = any (sqlc.arg(products)::bigint[]))
   and (not sqlc.arg(only_sold)::boolean or exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint and not s.suspended)) order by p.id;
 

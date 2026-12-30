@@ -24,7 +24,7 @@ let isProductBusy: boolean
 /** Undefined: the server is busy. */
 let answer: ProductLabels | undefined
 let asked: string[]
-const nothingChosen = { drugKey: 'k', chosen: [], toChooseAgain: [], choices: [], own: [] }
+const nothingChosen = { forVersion: 1, drugKey: 'k', chosen: [], toChooseAgain: [], choices: [], own: [] }
 
 beforeEach(() => {
   version = 1
@@ -36,7 +36,7 @@ beforeEach(() => {
     asked.push(path)
     const { pathname } = new URL(path, 'http://localhost')
     if (pathname === '/api/products/12') await wait
-    const body = { '/api/products': { products: [row] }, '/api/products/12': isProductBusy ? undefined : product(), '/api/products/12/labels': answer }[pathname]
+    const body = { '/api/products': { products: [row] }, '/api/products/12': isProductBusy ? undefined : product(), '/api/products/12/labels': answer && { ...answer, forVersion: version } }[pathname]
     return new Response(JSON.stringify(body ?? { code: 'busy', message: 'ไม่ว่าง' }), { status: body ? 200 : 503 })
   })
 })

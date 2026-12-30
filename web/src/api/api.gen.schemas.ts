@@ -4780,6 +4780,8 @@ export interface OwnLabel {
 }
 
 export interface ProductLabels {
+  /** Of the product that all of it is for. Whoever shows another version of the product shows these labels for something else */
+  forVersion: number;
   /** For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted */
   labels: DrugLabel[];
   /** For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these */
@@ -4835,6 +4837,11 @@ export interface OwnLabelDecision {
 export interface LabelChoice {
   /** As it was in ProductLabels when the person looked */
   drugKey: string;
+  /**
+     * Of the product that the person saw. When it is another one now nothing is chosen. To stop it does not matter
+     * @nullable
+     */
+  forVersion?: number | null;
   /**
      * Null: stop using what was chosen for this audience and symptom
      * @nullable

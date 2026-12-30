@@ -249,6 +249,9 @@ type LabelChoice struct {
 	// DrugKey As it was in ProductLabels when the person looked
 	DrugKey string `json:"drugKey"`
 
+	// ForVersion Of the product that the person saw. When it is another one now nothing is chosen. To stop it does not matter
+	ForVersion *int32 `json:"forVersion"`
+
 	// Release As it was in the label when the person looked. Null: to stop
 	Release *int32 `json:"release"`
 
@@ -457,6 +460,9 @@ type ProductLabels struct {
 
 	// DrugKey Another one whenever the ingredients, the form, the route or a strength became another, or a name or the registration number when not every ingredient and strength is known, and never an old one again
 	DrugKey string `json:"drugKey"`
+
+	// ForVersion Of the product that all of it is for. Whoever shows another version of the product shows these labels for something else
+	ForVersion int32 `json:"forVersion"`
 
 	// Labels For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted
 	Labels []DrugLabel `json:"labels"`
