@@ -40,7 +40,7 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 			return err
 		}
 		used, _ := made.written(id)
-		all.DrugKey, all.Own, all.Labels = made.keys[id], append(all.Own, made.own[id]...), append(all.Labels, used...)
+		all.ForVersion, all.DrugKey, all.Own, all.Labels = its.Version, made.keys[id], append(all.Own, made.own[id]...), append(all.Labels, used...)
 		why, found, fits := cannotLook(its), []drugref.Label(nil), drugref.Match{}
 		if why == "" {
 			var none drugref.NoLabel
@@ -58,6 +58,10 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 		if why != "" && len(all.Labels) == 0 {
 			all.NoneBecause = &why
 		}
+		if err != nil {
+			return err
+		}
+		all.Choices, err = made.toShow(ctx, r, id, all.ToChooseAgain)
 		return err
 	})
 	return all, err

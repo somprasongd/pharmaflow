@@ -416,7 +416,7 @@ func (q *Queries) ListItemUnits(ctx context.Context, ids []int64) ([]ListItemUni
 }
 
 const listLabelAims = `-- name: ListLabelAims :many
-select c.code, v.version, l.audience, md5(jsonb_build_array(l.audience, l.min_age_months, l.max_age_months, l.strength_th, array(select t.formula from drugref.label_target t where t.revision_id = l.revision_id order by t.formula collate "C"))::text) as aim
+select c.code, v.version, l.name_th, l.audience, md5(jsonb_build_array(l.audience, l.min_age_months, l.max_age_months, l.strength_th, array(select t.formula from drugref.label_target t where t.revision_id = l.revision_id order by t.formula collate "C"))::text) as aim
 from drugref.label l join drugref.content c on c.current_revision_id = l.revision_id and c.withdrawn_at is null
   join drugref.content_revision r on r.id = l.revision_id join drugref.release v on v.id = r.release_id where c.code = any ($1::text[])
 `
@@ -424,6 +424,7 @@ from drugref.label l join drugref.content c on c.current_revision_id = l.revisio
 type ListLabelAimsRow struct {
 	Code     string
 	Version  int32
+	NameTh   string
 	Audience string
 	Aim      string
 }
@@ -441,6 +442,7 @@ func (q *Queries) ListLabelAims(ctx context.Context, codes []string) ([]ListLabe
 		if err := rows.Scan(
 			&i.Code,
 			&i.Version,
+			&i.NameTh,
 			&i.Audience,
 			&i.Aim,
 		); err != nil {
