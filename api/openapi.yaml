@@ -965,6 +965,39 @@ paths:
           description: Saved, or nothing to save. 409 changed when somebody saved after the form was read
         default:
           $ref: "#/components/responses/Problem"
+  /api/products/{id}/from-till:
+    get:
+      tags: [catalog]
+      operationId: getTillProduct
+      x-permission: edit-products
+      summary: What the tills of this shop said about a product that somebody added while they sold, and what to look at before that is confirmed
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: As it is now. 404 when no till added it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TillProduct" }
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      tags: [catalog]
+      operationId: confirmTillProduct
+      x-permission: edit-products
+      summary: Say that such a product is right as it is, with the barcode that waits. It changes nothing else
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TillProductConfirm" }
+      responses:
+        "204":
+          description: Kept, also when the same person sent the same before and nobody changed the product since. 409 already_confirmed when somebody else was first, and changed when the product, its barcode or the price is not what was sent
+        default:
+          $ref: "#/components/responses/Problem"
   /api/products/{id}/picture/change:
     post:
       tags: [files]
@@ -4210,6 +4243,40 @@ components:
       properties:
         saidAt: { type: [string, "null"], format: date-time, description: "When, by the clock of the till. Null: not known" }
         saidBy: { type: [string, "null"], description: "The name of who added it. Null: not known" }
+        isElsewhere: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: another shop of the group added it, so both are null here though that shop knows them" }
+    TillProduct:
+      type: object
+      required: [adds, lookedAt, lookedBy]
+      properties:
+        adds: { type: array, items: { $ref: "#/components/schemas/TillAdd" }, description: "What the tills of this shop sent, first of this product and then of others with the same name. Nothing of this product when another shop added it" }
+        lookedAt: { type: [string, "null"], format: date-time, description: "When somebody who may edit products confirmed or saved it first. Null: nobody has" }
+        lookedBy: { type: [string, "null"], description: "Who did. Null with lookedAt: somebody of another shop, whose name is not said here" }
+        toConfirm: { type: string, description: "The barcode that waits and is confirmed with the product. Not there: none, or it has to be scanned" }
+        mustScan: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: the barcode that came with it waits until somebody scans it" }
+        hasMore: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: there are more adds than these" }
+        barcodeAt: { $ref: "#/components/schemas/BarcodePlace" }
+    TillAdd:
+      type: object
+      description: As the till sent it first. Nobody checked that, and the product may be called something else by now
+      required: [productId, shop, device, saidAt, saidBy, name, unit, satang, barcode]
+      properties:
+        productId: { type: integer, format: int64 }
+        shop: { type: string }
+        device: { type: string }
+        saidAt: { type: [string, "null"], format: date-time, description: "By the clock of the till. Null: not known" }
+        saidBy: { type: [string, "null"], description: "Null: not known" }
+        name: { type: string }
+        unit: { type: string }
+        satang: { type: integer, format: int64, description: For one of the unit }
+        barcode: { type: [string, "null"], description: "Null: none was kept. Nobody typed one, or it could not be used" }
+    TillProductConfirm:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, format: int32, description: Of Product }
+        barcode: { type: string, maxLength: 30, description: "toConfirm as the page shows it. Not there: only the product" }
+        barcodeOnly: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: the page said that the product itself was looked at before" }
+        priceSatang: { type: integer, format: int64, description: "The retail price of one of the base unit in this shop, as the page shows it. Only of who may edit prices. Not there: nobody says that the price is right" }
     PictureSaved:
       type: object
       required: [pictureId, pictureToCheck]

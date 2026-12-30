@@ -1481,6 +1481,58 @@ func (q *Queries) ListSentPictures(ctx context.Context, arg ListSentPicturesPara
 	return items, nil
 }
 
+const listTillAdds = `-- name: ListTillAdds :many
+select t.product_id, t.from_device, t.said_at, t.said_by, t.name, t.unit_name, t.price_satang, b.barcode
+from catalog.till_product its join catalog.till_product t on t.product_id = its.product_id or lower(t.name) = lower(its.name) left join catalog.product_barcode b on b.id = t.barcode_id
+where its.product_id = $1 and t.from_shop = $2::bigint order by t.product_id <> its.product_id, t.id limit 21
+`
+
+type ListTillAddsParams struct {
+	Product int64
+	Shop    int64
+}
+
+type ListTillAddsRow struct {
+	ProductID   int64
+	FromDevice  int64
+	SaidAt      pgtype.Timestamptz
+	SaidBy      *int64
+	Name        string
+	UnitName    string
+	PriceSatang int64
+	Barcode     *string
+}
+
+// What the tills of this shop sent with this product, and after it with others that they called the same. One more than a page shows.
+func (q *Queries) ListTillAdds(ctx context.Context, arg ListTillAddsParams) ([]ListTillAddsRow, error) {
+	rows, err := q.db.Query(ctx, listTillAdds, arg.Product, arg.Shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTillAddsRow
+	for rows.Next() {
+		var i ListTillAddsRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.FromDevice,
+			&i.SaidAt,
+			&i.SaidBy,
+			&i.Name,
+			&i.UnitName,
+			&i.PriceSatang,
+			&i.Barcode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listToAskAbout = `-- name: ListToAskAbout :many
 select p.id from catalog.product p where p.id = any ($1::bigint[]) and (p.kind is null or p.kind in ('drug', 'herbal') or p.needs_pharmacist or p.named_like_drug)
 `
@@ -2044,9 +2096,9 @@ select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, coalesce(s.is_quick, false)::boolean as is_quick, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
-  (t.id is not null)::boolean as from_till, t.said_at, t.said_by, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
+  (t.id is not null)::boolean as from_till, (t.id is not null and h.id is null)::boolean as till_elsewhere, h.said_at, h.said_by, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
-  left join catalog.till_product t on t.product_id = p.id
+  left join catalog.till_product t on t.product_id = p.id left join catalog.till_product h on h.id = t.id and h.from_shop = $1::bigint -- another shop does not hear who added it
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where p.id = $2
 `
 
@@ -2090,6 +2142,7 @@ type ReadProductRow struct {
 	SuspendedReason     *string
 	CannotSell          []string
 	FromTill            bool
+	TillElsewhere       bool
 	SaidAt              pgtype.Timestamptz
 	SaidBy              *int64
 	WaitsFromTill       bool
@@ -2134,6 +2187,7 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 		&i.SuspendedReason,
 		&i.CannotSell,
 		&i.FromTill,
+		&i.TillElsewhere,
 		&i.SaidAt,
 		&i.SaidBy,
 		&i.WaitsFromTill,
@@ -2159,6 +2213,49 @@ func (q *Queries) ReadSentPicture(ctx context.Context, arg ReadSentPictureParams
 	row := q.db.QueryRow(ctx, readSentPicture, arg.Product, arg.File)
 	var i ReadSentPictureRow
 	err := row.Scan(&i.ID, &i.Outcome)
+	return i, err
+}
+
+const readTillProduct = `-- name: ReadTillProduct :one
+select p.version, t.looked_at, t.looked_by, coalesce(t.looked_at, clock_timestamp())::timestamptz as price_at, t.barcode_id, b.barcode, (b.id is not null and b.confirmed_at is null and b.removed_at is null)::boolean as waits,
+  coalesce(b.confirmed_at is null and b.removed_at is null and catalog.scanned_by_till(b.id, $1::bigint), false)::boolean as may_confirm,
+  coalesce(b.removed_at is null and b.confirmed_by = $2::bigint, false)::boolean as is_theirs
+from catalog.till_product t join catalog.product p on p.id = t.product_id left join catalog.product_barcode b on b.id = t.barcode_id where t.product_id = $3
+`
+
+type ReadTillProductParams struct {
+	Shop    int64
+	Staff   int64
+	Product int64
+}
+
+type ReadTillProductRow struct {
+	Version    int32
+	LookedAt   pgtype.Timestamptz
+	LookedBy   *int64
+	PriceAt    pgtype.Timestamptz
+	BarcodeID  *int64
+	Barcode    *string
+	Waits      bool
+	MayConfirm bool
+	IsTheirs   bool
+}
+
+// waits: its barcode does. may_confirm: and it is on the unit that it came with, in this shop. is_theirs: this person confirmed it. price_at: the price of then is what somebody confirmed, or confirms now.
+func (q *Queries) ReadTillProduct(ctx context.Context, arg ReadTillProductParams) (ReadTillProductRow, error) {
+	row := q.db.QueryRow(ctx, readTillProduct, arg.Shop, arg.Staff, arg.Product)
+	var i ReadTillProductRow
+	err := row.Scan(
+		&i.Version,
+		&i.LookedAt,
+		&i.LookedBy,
+		&i.PriceAt,
+		&i.BarcodeID,
+		&i.Barcode,
+		&i.Waits,
+		&i.MayConfirm,
+		&i.IsTheirs,
+	)
 	return i, err
 }
 
