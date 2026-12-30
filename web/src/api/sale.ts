@@ -26,6 +26,7 @@ import type {
 import type {
   AcknowledgeShiftBody,
   BillDetails,
+  BillLabels,
   BillPage,
   BillQueueClose,
   BillQueueClosing,
@@ -636,7 +637,147 @@ export const useReturnGoods = <TError = BillReturnConflict | ProblemResponse,
       > => {
       return useMutation(getReturnGoodsMutationOptions(options), queryClient);
     }
-    export type sendLabelPrintsResponse200 = {
+    export type getBillLabelsResponse200 = {
+  data: BillLabels
+  status: 200
+}
+
+export type getBillLabelsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getBillLabelsResponseSuccess = (getBillLabelsResponse200) & {
+  headers: Headers;
+};
+export type getBillLabelsResponseError = (getBillLabelsResponseDefault) & {
+  headers: Headers;
+};
+
+export type getBillLabelsResponse = (getBillLabelsResponseSuccess | getBillLabelsResponseError)
+
+export const getGetBillLabelsUrl = (id: number,) => {
+
+
+
+
+  return `/api/bills/${id}/labels`
+}
+
+/**
+ * For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
+ * @summary The labels that were printed for one bill, as they were
+ */
+export const getBillLabels = async (id: number, options?: RequestInit): Promise<getBillLabelsResponse> => {
+
+  const res = await fetch(getGetBillLabelsUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getBillLabelsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getBillLabelsResponse
+}
+
+
+
+
+
+export const getGetBillLabelsQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/bills/${id}/labels`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getBillLabels>>, ProblemResponse>;
+    }
+
+
+export const getGetBillLabelsQueryOptions = <TData = Awaited<ReturnType<typeof getBillLabels>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillLabels>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBillLabelsQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBillLabels>>> = ({ signal }) => getBillLabels(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBillLabels>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillLabels>>, TError> }
+}
+
+export type GetBillLabelsQueryResult = NonNullable<Awaited<ReturnType<typeof getBillLabels>>>
+export type GetBillLabelsQueryError = ProblemResponse
+
+
+/**
+ * For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
+ * @summary The labels that were printed for one bill, as they were
+ */
+export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillLabels>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBillLabels>>,
+          TError,
+          Awaited<ReturnType<typeof getBillLabels>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillLabels>>, TError> }
+/**
+ * For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
+ * @summary The labels that were printed for one bill, as they were
+ */
+export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillLabels>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBillLabels>>,
+          TError,
+          Awaited<ReturnType<typeof getBillLabels>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillLabels>>, TError> }
+/**
+ * For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
+ * @summary The labels that were printed for one bill, as they were
+ */
+export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillLabels>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillLabels>>, TError> }
+/**
+ * For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
+ * @summary The labels that were printed for one bill, as they were
+ */
+export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBillLabels>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillLabels>>, TError> } {
+
+  const queryOptions = getGetBillLabelsQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillLabels>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type sendLabelPrintsResponse200 = {
   data: LabelPrintResults
   status: 200
 }
