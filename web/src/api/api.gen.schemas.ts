@@ -4902,6 +4902,16 @@ export interface OwnText {
 }
 
 export interface OwnRevision {
+  /**
+     * Null: nobody knows here, such as for somebody of another shop
+     * @nullable
+     */
+  writtenBy: string | null;
+  /**
+     * Null: no pharmacist decided, or nobody knows here who did
+     * @nullable
+     */
+  decidedBy: string | null;
   number: number;
   drugKey: string;
   text: OwnText;
@@ -4923,6 +4933,16 @@ export interface OwnRevision {
 }
 
 export interface OwnLabel {
+  /**
+     * Null: nobody ended it
+     * @nullable
+     */
+  endedAt: string | null;
+  /**
+     * Null: nobody ended it, or nobody knows here who did
+     * @nullable
+     */
+  endedBy: string | null;
   id: number;
   version: number;
   /** The last one first. One with another drugKey than ProductLabels has was written for the product as it was before */
@@ -4948,6 +4968,8 @@ export interface ProductLabels {
   choices: MadeChoice[];
   /** Everything that the shop wrote and nobody ended, with the drafts. Of each only the last accepted revision is used, and it is in labels too as long as it is for the product as it is now */
   own: OwnLabel[];
+  /** What the shop wrote and somebody ended for good. Only to look at */
+  ended: OwnLabel[];
 }
 
 export interface OwnLabelWritten {
@@ -4975,6 +4997,11 @@ export const OwnLabelDecisionDecision = {
 export interface OwnLabelDecision {
   id: number;
   version: number;
+  /**
+     * Of the product that the person saw. When it is another one now nothing is accepted. To refuse or to end it does not matter
+     * @nullable
+     */
+  forVersion?: number | null;
   decision: OwnLabelDecisionDecision;
   /**
      * Only to refuse, and then it has to be there
