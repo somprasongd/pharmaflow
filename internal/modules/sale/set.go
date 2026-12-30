@@ -43,9 +43,12 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 				return err
 			}
 		}
-		if out.Settings.CashRounding, out.Settings.ShowPictures, err = org.SaleSettingsOf(ctx, r); err != nil {
+		settings, err := org.SaleSettingsOf(ctx, r)
+		if err != nil {
 			return err
 		}
+		out.Settings.CashRounding, out.Settings.ShowPictures = settings.CashRounding, settings.ShowsPictures
+		out.Settings.BlocksOverCeiling, out.Settings.AsksPinAgain = settings.BlocksOverCeiling, settings.AsksPinAgain
 		channels, err := org.PayChannelsOf(ctx, r)
 		if err != nil {
 			return err

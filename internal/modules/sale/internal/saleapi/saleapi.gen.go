@@ -1401,6 +1401,12 @@ type SaleSetChanges struct {
 
 // SettingsInSet The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
 type SettingsInSet struct {
+	// AsksPinAgain True: a pharmacist who sells dangerous or specially controlled drugs gives the PIN again after half an hour. Not known: as blocksOverCeiling
+	AsksPinAgain bool `json:"asksPinAgain"`
+
+	// BlocksOverCeiling True: a discount over the ceiling of whoever sells stops the sale until an owner or a pharmacist gives a PIN. Whoever does not know this, or cannot read it, sells as with false. The server takes the bill either way
+	BlocksOverCeiling bool `json:"blocksOverCeiling"`
+
 	// CashRounding To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out
 	CashRounding     int64 `json:"cashRounding"`
 	DrugBillDiscount bool  `json:"drugBillDiscount"`

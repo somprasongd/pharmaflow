@@ -71,8 +71,8 @@ func shows(t *testing.T, s *Service, who db.Actor) string {
 
 const allSettings = "select concat_ws(' ', shop_id, key, value, version, updated_by) from org.shop_setting union all select concat_ws(' ', 'device', id, color_mode, version, updated_by) from org.device order by 1"
 
-// unusualTimes is what nobody set about the checks of a goods receipt (BUY-02/S15), and after it the rounding of cash (PAY-05/S1) and the pictures (SYS-09/S49).
-const unusualTimes = `{"isSet":false,"key":"unusual_cost_times","value":"2","version":0},{"isSet":false,"key":"unusual_markup_times","value":"10","version":0},{"isSet":false,"key":"unusual_loss_times","value":"5","version":0},{"isSet":false,"key":"unusual_quantity_times","value":"10","version":0},{"isSet":false,"key":"cash_rounding","value":"0","version":0},{"isSet":false,"key":"show_pictures","value":"on","version":0}`
+// unusualTimes is what nobody set about the checks of a goods receipt (BUY-02/S15), and after it the rounding of cash (PAY-05/S1) the pictures (SYS-09/S49) and the two of SYS-09/S51.
+const unusualTimes = `{"isSet":false,"key":"unusual_cost_times","value":"2","version":0},{"isSet":false,"key":"unusual_markup_times","value":"10","version":0},{"isSet":false,"key":"unusual_loss_times","value":"5","version":0},{"isSet":false,"key":"unusual_quantity_times","value":"10","version":0},{"isSet":false,"key":"cash_rounding","value":"0","version":0},{"isSet":false,"key":"show_pictures","value":"on","version":0},{"isSet":false,"key":"block_over_ceiling","value":"off","version":0},{"isSet":false,"key":"ask_pin_again","value":"off","version":0}`
 
 func TestSettings(t *testing.T) {
 	s, owner, _, _ := shopWithTwoTills(t)
@@ -144,6 +144,25 @@ func TestSettings(t *testing.T) {
 	if got := rows(t, owner, "select org.setting(1, 'show_pictures') || ' ' || org.setting(3, 'show_pictures')"); got != "off on" {
 		t.Errorf("SYS-09/S49 this shop and another: %s", got)
 	}
+	strict := func() string {
+		return rows(t, owner, "select string_agg(org.setting(shop, key), ' ' order by shop, key desc) from unnest(array[1, 3]) shop, unnest(array['block_over_ceiling', 'ask_pin_again']) key")
+	}
+	if got := strict(); got != "off off off off" {
+		t.Errorf("SYS-09/S51 nobody chose: %s", got)
+	}
+	for _, step := range [][3]string{{blockOverCeiling, "on", "on off off off"}, {askPinAgain, "on", "on on off off"}, {blockOverCeiling, "off", "off on off off"}} {
+		if err := set(t, s, who, step[0], step[1]); err != nil {
+			t.Errorf("SYS-09/S51 %v: %v", step, err)
+		}
+		if got := strict(); got != step[2] {
+			t.Errorf("SYS-09/S51 %v: %s", step, got)
+		}
+	}
+	if got := rows(t, owner, "select concat_ws(' ', action, staff_id, shop_id, before, after) from platform.audit_log where action in ('settings.block_over_ceiling_changed', 'settings.ask_pin_again_changed') order by id"); got != `settings.block_over_ceiling_changed 8 1 {"key": "block_over_ceiling", "value": "on"}
+settings.ask_pin_again_changed 8 1 {"key": "ask_pin_again", "value": "on"}
+settings.block_over_ceiling_changed 8 1 {"value": "on"} {"value": "off"}` {
+		t.Errorf("SYS-09/S51 got\n%s", got)
+	}
 	done := strings.Split(rows(t, owner, "select distinct action from platform.audit_log order by 1"), "\n")
 	known := slices.DeleteFunc(slices.Sorted(maps.Keys(Sentences)), func(action string) bool { return !strings.HasPrefix(action, "settings.") })
 	if !slices.Equal(done, known) {
@@ -155,11 +174,13 @@ func TestWhatASettingMayBe(t *testing.T) {
 	s, owner, _, _ := shopWithTwoTills(t)
 	who := on(1, boss, 1)
 	for key, wrong := range map[string][]string{
-		pharmacistLock: {"0", "6", "", "-1", "1.5", "02", " 2", "2\n", "๒", "null", "2\x00"},
-		otherLock:      {"0", "16", "", "100", "1e1", "never"},
-		cashRounding:   {"", "10", "75", "200", "-25", "0.25", "025", "none", "25\n", "๒๕"}, // PAY-05/S2
-		showPictures:   {"", "On", "true", "1", "off "},                                     // SYS-09/S49
-		"theme":        {"", "Pandan", "red", "pandan ", "\x00"},
+		pharmacistLock:   {"0", "6", "", "-1", "1.5", "02", " 2", "2\n", "๒", "null", "2\x00"},
+		otherLock:        {"0", "16", "", "100", "1e1", "never"},
+		cashRounding:     {"", "10", "75", "200", "-25", "0.25", "025", "none", "25\n", "๒๕"}, // PAY-05/S2
+		showPictures:     {"", "On", "true", "1", "off "},                                     // SYS-09/S49
+		blockOverCeiling: {"", "On", "true", "1", "on ", "50"},                                // SYS-09/S51
+		askPinAgain:      {"", "ON", "true", "30", "on\n", "null"},
+		"theme":          {"", "Pandan", "red", "pandan ", "\x00"},
 	} {
 		for _, value := range wrong {
 			if err := set(t, s, who, key, value); said(err) != "invalid value" {
@@ -365,7 +386,7 @@ func TestWhoChangesSettings(t *testing.T) {
 	s, owner, first, _ := shopWithTwoTills(t)
 	before := rows(t, owner, allSettings)
 	for _, id := range []int64{pharm, helper, books, floats} {
-		for key, value := range map[string]string{"theme": "sea", pharmacistLock: "1", otherLock: "1"} {
+		for key, value := range map[string]string{"theme": "sea", pharmacistLock: "1", otherLock: "1", blockOverCeiling: "on", askPinAgain: "on"} { // the last two: SYS-09/S51
 			if err := set(t, s, on(1, id, 1), key, value); said(err) != "forbidden" {
 				t.Errorf("SYS-09/S7 %d changes %s: %v", id, key, err)
 			}

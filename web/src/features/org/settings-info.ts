@@ -25,9 +25,15 @@ export const lockTimes = [
   { key: 'other_lock_minutes', label: 'คนอื่น', options: minutes(15, 10) },
 ]
 export const pictureChoices: Options = [['on', 'แสดง'], ['off', 'ไม่แสดง']]
+export const onOrOff: Options = [['off', 'ปิด (ค่าเริ่มต้น)'], ['on', 'เปิด']]
+/** What a shop may want stricter than the program is (docs/adr/0040-block-warn-or-review-later.md rows 1 and 10). */
+export const strictSettings = [
+  { key: 'block_over_ceiling', label: 'กั้นเมื่อลดราคาเกินเพดาน', hint: 'เปิด: รับเงินไม่ได้จนเจ้าของหรือเภสัชกรใส่ PIN · ปิด: ขายต่อได้ และขึ้นรายการให้เจ้าของดู' },
+  { key: 'ask_pin_again', label: 'ให้เภสัชกรที่ขายเองใส่ PIN ใหม่ทุก 30 นาที', hint: 'เปิด: ถามเมื่อขายยาอันตรายหรือยาควบคุมพิเศษ ครั้งแรกหลังปลดล็อกจอ แล้วถามใหม่เมื่อเกิน 30 นาที สินค้าอื่นไม่ถาม · ปิด: อาศัยจอที่ล็อกเองเมื่อว่าง ถ้าเภสัชกรเดินออกไปแล้วมีคนใช้จอต่อเนื่อง จอไม่ล็อก คนนั้นขายยาเหล่านี้ในชื่อเภสัชกรได้' },
+]
 export const modes: Options = [['light', 'สว่าง'], ['dark', 'มืด'], ['auto', 'ตามเครื่อง']]
 
-export type SettingId = 'shop' | 'logo' | 'entity' | 'theme' | 'rounding' | 'channels' | 'pictures' | 'lock' | 'devices' | 'password' | 'mode' | 'storage' | 'topics' | 'trace'
+export type SettingId = 'shop' | 'logo' | 'entity' | 'theme' | 'rounding' | 'channels' | 'pictures' | 'strict' | 'lock' | 'devices' | 'password' | 'mode' | 'storage' | 'topics' | 'trace'
 const labels = ({ fields }: { fields: { label: string }[] }) => fields.map(({ label }) => label).join(' ')
 /** What finds each of them: its name, and other words that people use. */
 const words: Record<SettingId, string> = {
@@ -38,6 +44,7 @@ const words: Record<SettingId, string> = {
   rounding: 'ปัดเศษเงินสด ปัดลง สตางค์ เศษ ไม่ปัด 0.25 0.50 เงินทอน cash rounding',
   channels: 'ช่องทางรับเงิน วิธีจ่าย พร้อมเพย์ โอนเงิน บัตรเครดิต ธนาคาร เลขอ้างอิง QR promptpay transfer card payment',
   pictures: 'แสดงรูปบนหน้าขาย รูปสินค้า รูปภาพ ซ่อนรูป ปิดรูป picture image photo',
+  strict: `ความเข้มของการขาย ${strictSettings.map(({ label }) => label).join(' ')} ส่วนลด อนุมัติ ยืนยัน เข้มงวด discount approve`,
   lock: 'ล็อกจอเมื่อไม่มีคนใช้ เวลา นาที เภสัชกร คนอื่น พักหน้าจอ หมดเวลา PIN Lock จอ timeout screen',
   devices: 'เครื่องขาย ทะเบียนเครื่อง ชื่อเครื่อง แก้ชื่อ เพิกถอน เครื่องหาย ถูกขโมย เลิกใช้ เพิ่มเครื่อง คอมพิวเตอร์ แท็บเล็ต device tablet revoke',
   password: 'รหัสผ่านของเจ้าของ เปลี่ยนรหัสผ่าน บัญชีร้าน ชื่อเข้าใช้ password account login',
