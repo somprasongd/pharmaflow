@@ -44,6 +44,8 @@ var notInTrace = map[string]string{
 
 	"sale.queue_closing": "the page shows of a bill only its returns. No save has it together with a row of another table. The queue shows who and when once more comes for the same bill, and the reason may tell of a cost, so nobody gets it (BIL-01/S55)",
 
+	"sale.label_print_person": "for whom a label was: private. Nothing removes one yet, and the job that does decides what the page says of it (LBL-04/S11)",
+
 	"sale.sale_return.return_no":    "the bill shows it. The entry has the number of the bill and n",
 	"sale.sale_return.event_id":     "a number that a device made up",
 	"sale.sale_return.content_hash": "tells whether the same was asked twice. It is made from the reason too",

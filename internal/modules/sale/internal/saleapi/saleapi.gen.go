@@ -159,6 +159,33 @@ func (e IngredientsKnown) Valid() bool {
 	}
 }
 
+// Defines values for LabelPrintResult.
+const (
+	LabelsFailed  LabelPrintResult = "failed"
+	LabelsKept    LabelPrintResult = "ok"
+	LabelsNoBill  LabelPrintResult = "no_bill"
+	LabelsOther   LabelPrintResult = "other"
+	LabelsRefused LabelPrintResult = "refused"
+)
+
+// Valid indicates whether the value is a known member of the LabelPrintResult enum.
+func (e LabelPrintResult) Valid() bool {
+	switch e {
+	case LabelsFailed:
+		return true
+	case LabelsKept:
+		return true
+	case LabelsNoBill:
+		return true
+	case LabelsOther:
+		return true
+	case LabelsRefused:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OwnerListTopic.
 const (
 	BelowCost  OwnerListTopic = "below_cost"
@@ -975,6 +1002,23 @@ type KeptSet struct {
 	Products []KeptProduct `json:"products"`
 }
 
+// LabelPrintResult ok: the server has it. other: it has another print with this printId, and that one stays, so sending it again changes nothing. no_bill: the bill did not come to this shop yet, so send the print again after the bill. refused: nobody can read it, it says something that cannot be, it leaves a field out, or the bill has no such line and nothing else came under its number, so sending it again changes nothing. failed: the server could not keep it now, so send it again later
+type LabelPrintResult string
+
+// LabelPrintResults defines model for LabelPrintResults.
+type LabelPrintResults struct {
+	Results []LabelPrintResult `json:"results"`
+}
+
+// LabelPrints defines model for LabelPrints.
+type LabelPrints struct {
+	// Clock As clock of sendBill. More than 5 minutes off, or no time: every print is kept with that reason. Null: nothing of this is looked for
+	Clock *string `json:"clock"`
+
+	// Prints Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 100000 bytes, the very same text each time that it is sent. test/cases/printed-labels.json has one. Every field has to be there, null when there is nothing: a print that leaves one out is refused. printId: a UUID that the device gave to this print. billEventId: event of sendBill. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. A time that cannot be right is kept with that reason. isBeforeSale: printed from the cart, before the payment. staffId: who printed, kept with a reason when that is nobody of this shop. epoch and setAt: as of sendBill. shopName, shopAddress, shopPhone, day and pharmacist: as on the paper. person: the name, and the age in years and months, that somebody entered, or null for none. labels: 1 to 30, so more go in another print. Each has line (of the bill, from 1, or null when isBeforeSale and it was taken out of the cart since), copies (1 to 99), isReprint (this device had printed one for the line before), drug, generic, strength, quantity, usedFor, dose, frequency, meal and warning as on the paper, and edited: which of used_for, dose, frequency, meal and warning somebody wrote over the text of the label. code, release and isChecked: of the DrugLabel that the text came from, as they were then, all null when somebody wrote all of it. Null for a text: it was left to write by hand. No text has more than 1000 letters
+	Prints []string `json:"prints"`
+}
+
 // LotInSet defines model for LotInSet.
 type LotInSet struct {
 	// ExpiresOn The last day on which it may be used, such as 2026-12-31
@@ -1730,6 +1774,9 @@ type GetBillSeriesJSONRequestBody = BillSeriesAsked
 // ReturnGoodsJSONRequestBody defines body for ReturnGoods for application/json ContentType.
 type ReturnGoodsJSONRequestBody = BillReturnRequest
 
+// SendLabelPrintsJSONRequestBody defines body for SendLabelPrints for application/json ContentType.
+type SendLabelPrintsJSONRequestBody = LabelPrints
+
 // GetSaleSetChangesJSONRequestBody defines body for GetSaleSetChanges for application/json ContentType.
 type GetSaleSetChangesJSONRequestBody = KeptSet
 
@@ -1762,6 +1809,9 @@ type ServerInterface interface {
 	// ReturnGoods Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
 	// (POST /api/bills/{id}/returns)
 	ReturnGoods(c fiber.Ctx, id Id, params ReturnGoodsParams) error
+	// SendLabelPrints Give the server the labels that this device printed for bills, also when it is locked
+	// (POST /api/label-prints)
+	SendLabelPrints(c fiber.Ctx) error
 	// ListForOwner What happened in the sales of this shop that the owner may want to look at, first the bill that came last
 	// (GET /api/owner-list)
 	ListForOwner(c fiber.Ctx, params ListForOwnerParams) error
@@ -2068,6 +2118,24 @@ func (siw *ServerInterfaceWrapper) ReturnGoods(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ReturnGoods(c, id, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// SendLabelPrints operation middleware
+func (siw *ServerInterfaceWrapper) SendLabelPrints(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SendLabelPrints(c)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2398,6 +2466,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/bills/:id/returns", wrapper.ReturnGoods)
 
+	router.Post(options.BaseURL+"/api/label-prints", wrapper.SendLabelPrints)
+
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
 
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
@@ -2632,6 +2702,35 @@ type ReturnGoodsdefaultJSONResponse struct {
 }
 
 func (response ReturnGoodsdefaultJSONResponse) VisitReturnGoodsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type SendLabelPrintsRequestObject struct {
+	Body *SendLabelPrintsJSONRequestBody
+}
+
+type SendLabelPrintsResponseObject interface {
+	VisitSendLabelPrintsResponse(ctx fiber.Ctx) error
+}
+
+type SendLabelPrints200JSONResponse LabelPrintResults
+
+func (response SendLabelPrints200JSONResponse) VisitSendLabelPrintsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type SendLabelPrintsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SendLabelPrintsdefaultJSONResponse) VisitSendLabelPrintsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -2892,6 +2991,9 @@ type StrictServerInterface interface {
 	// ReturnGoods Record what a customer brought back of a bill, and the money that they get. The bill stays as it was
 	// (POST /api/bills/{id}/returns)
 	ReturnGoods(ctx context.Context, request ReturnGoodsRequestObject) (ReturnGoodsResponseObject, error)
+	// SendLabelPrints Give the server the labels that this device printed for bills, also when it is locked
+	// (POST /api/label-prints)
+	SendLabelPrints(ctx context.Context, request SendLabelPrintsRequestObject) (SendLabelPrintsResponseObject, error)
 	// ListForOwner What happened in the sales of this shop that the owner may want to look at, first the bill that came last
 	// (GET /api/owner-list)
 	ListForOwner(ctx context.Context, request ListForOwnerRequestObject) (ListForOwnerResponseObject, error)
@@ -3159,6 +3261,45 @@ func (sh *strictHandler) ReturnGoods(ctx fiber.Ctx, id Id, params ReturnGoodsPar
 		return err
 	} else if validResponse, ok := response.(ReturnGoodsResponseObject); ok {
 		if err := validResponse.VisitReturnGoodsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SendLabelPrints operation middleware
+func (sh *strictHandler) SendLabelPrints(ctx fiber.Ctx) error {
+	var request SendLabelPrintsRequestObject
+
+	var body SendLabelPrintsJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SendLabelPrints(ctx.Context(), request.(SendLabelPrintsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendLabelPrints")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SendLabelPrintsResponseObject); ok {
+		if err := validResponse.VisitSendLabelPrintsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
