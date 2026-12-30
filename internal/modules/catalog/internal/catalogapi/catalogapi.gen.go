@@ -375,6 +375,25 @@ type IngredientsFound struct {
 // IngredientsKnown unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
 type IngredientsKnown string
 
+// LikeDrug defines model for LikeDrug.
+type LikeDrug struct {
+	// Ingredient Not there: not known, or not the same for all with this name
+	Ingredient *string `json:"ingredient,omitempty"`
+
+	// IsEveryday true: a short or everyday word, so the product is often no drug
+	IsEveryday bool `json:"isEveryday,omitempty"`
+
+	// IsTradeName true: what is in the name is the trade name. Not there: it is the name of an ingredient
+	IsTradeName bool   `json:"isTradeName,omitempty"`
+	Name        string `json:"name"`
+
+	// ProductId A drug that this shop has. Not there: it is in the central data
+	ProductId *int64 `json:"productId,omitempty"`
+
+	// StrengthText As ingredient
+	StrengthText *string `json:"strengthText,omitempty"`
+}
+
 // PictureDecision defines model for PictureDecision.
 type PictureDecision struct {
 	// IsTaken false: it is declined, and its file goes
@@ -930,6 +949,9 @@ type TillProduct struct {
 
 	// HasMore true: there are more adds than these
 	HasMore bool `json:"hasMore,omitempty"`
+
+	// LikeDrugs Drugs whose whole name is in the name of the product, the nearest first. It stops nothing. Not there: the names could not be compared
+	LikeDrugs *[]LikeDrug `json:"likeDrugs,omitempty"`
 
 	// LookedAt When somebody who may edit products confirmed or saved it first. Null: nobody has
 	LookedAt *time.Time `json:"lookedAt"`

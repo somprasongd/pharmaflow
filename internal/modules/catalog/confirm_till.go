@@ -85,7 +85,12 @@ func (s *Service) tillProduct(ctx context.Context, who db.Actor, id int64) (out 
 				out.BarcodeAt = &catalogapi.BarcodePlace{ProductId: at.ProductID, TradeName: at.TradeName, Unit: at.Unit}
 			}
 		}
-		return nil
+		its, err := s.read(ctx, r, who.Shop, id)
+		if err != nil {
+			return err
+		}
+		out.LikeDrugs, err = s.likeDrugs(ctx, r, its.details)
+		return err
 	})
 	return out, err
 }
