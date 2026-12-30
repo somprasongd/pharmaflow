@@ -30,6 +30,10 @@ export interface SettingsInSet {
   cashRounding: number;
   /** False: this shop shows no pictures of products on the page to sell on, and no product here has pictureId */
   showPictures: boolean;
+  /** True: a discount over the ceiling of whoever sells stops the sale until an owner or a pharmacist gives a PIN. Whoever does not know this, or cannot read it, sells as with false. The server takes the bill either way */
+  blocksOverCeiling: boolean;
+  /** True: a pharmacist who sells dangerous or specially controlled drugs gives the PIN again after half an hour. Not known: as blocksOverCeiling */
+  asksPinAgain: boolean;
   /** Those in use. Cash is always there and is not one of them */
   payChannels: PayChannelInSet[];
 }
@@ -2151,7 +2155,7 @@ export interface ColorModeSetting {
 }
 
 export interface ShopSetting {
-  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures is on or off. A newer server may have more */
+  /** theme, pharmacist_lock_minutes, other_lock_minutes, or from how many times on a goods receipt is unusual: unusual_cost_times, unusual_markup_times (the price above the cost), unusual_loss_times (the cost above the price) and unusual_quantity_times. cash_rounding is to what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. show_pictures, block_over_ceiling and ask_pin_again are on or off. A newer server may have more */
   key: string;
   value: string;
   /** False: nobody chose, and this is the default */

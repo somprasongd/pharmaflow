@@ -710,6 +710,24 @@ test('OFF-01/S110 OFF-01/S118 after a whole set it asks for only what changed, k
   expect([had().find((p) => p.id === one!.id), its.told.at(-1)!.set!.settings.needsShift, calls()]).toEqual([{ id: one!.id, fingerprint: 'new-1' }, true, [1, 2]])
 })
 
+test('OFF-01/S422 what the shop wants stricter is kept, changes with what only changed, and does not stay when a set comes without it', async () => {
+  const its = await sells()
+  const kept = async () => { const { blocksOverCeiling, asksPinAgain } = ((await its.db.table('sale').get('set 2')) as SaleSet).settings; return [blocksOverCeiling, asksPinAgain] }
+  expect(await kept()).toEqual([false, false])
+  for (const [i, now] of [[true, false], [false, true], [undefined, undefined]].entries()) {
+    const [blocksOverCeiling, asksPinAgain] = now
+    changes.mockImplementation(async () => answer(changed(next(6 + i, { settings: { ...file.set.settings, blocksOverCeiling, asksPinAgain } }))))
+    online()
+    await its.see(6 + i, saved)
+    // A page that is opened later reads what is kept.
+    const later = tab()
+    await until(() => expect(later.told.at(-1)!.set).toBeTruthy())
+    const { settings } = later.told.find(({ set }) => set)!.set!
+    later.stop()
+    expect([await kept(), [settings.blocksOverCeiling, settings.asksPinAgain]]).toEqual([now, now])
+  }
+})
+
 test('OFF-01/S111 another tab was first: it asks for what changed once more, and not for all of it', async () => {
   const [slow, quick] = [await sells(), await sells()]
   const before = calls()

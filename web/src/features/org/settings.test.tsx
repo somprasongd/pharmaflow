@@ -9,6 +9,7 @@ import { SettingsPage } from './settings-page'
 type Reply = { status: number; body?: unknown } | 'no answer'
 const [theme, pharmacists, others] = ['theme', 'pharmacist_lock_minutes', 'other_lock_minutes']
 const pictures = 'show_pictures'
+const [ceiling, askPin] = ['block_over_ceiling', 'ask_pin_again']
 let stored: Record<string, { value: string; version: number }>
 let mayManage: boolean
 let replies: Record<string, Reply>
@@ -19,7 +20,7 @@ let does: Record<string, () => void>
 const refused = (status: number, code: string, message: string): Reply => ({ status, body: { code, message } })
 const setting = (key: string) => ({ key, isSet: stored[key]!.version > 0, ...stored[key] })
 const answers: Record<string, () => unknown> = {
-  '/api/settings': () => ({ theme: stored[theme]!.value, colorMode: setting('mode'), ...(mayManage && { shop: [theme, pharmacists, others, ...(stored[pictures] ? [pictures] : [])].map(setting) }) }),
+  '/api/settings': () => ({ theme: stored[theme]!.value, colorMode: setting('mode'), ...(mayManage && { shop: [theme, pharmacists, others, ...[pictures, ceiling, askPin].filter((key) => stored[key])].map(setting) }) }),
   '/api/devices': () => [],
   '/api/rights': () => [],
   '/api/unconfirmed': () => [],
@@ -142,6 +143,48 @@ test('SYS-09/S50 a shop shows pictures on the page to sell on or not, which is f
   await push('บันทึก')
   expect(sent).toEqual([['/api/settings/change', { key: pictures, value: 'off', version: 0 }]])
   expect([texts('[role=radio][aria-checked=true]'), texts('section').join().includes('บันทึกแล้ว · เครื่องขายได้ค่าใหม่เมื่อดึงข้อมูลครั้งถัดไป')]).toEqual([['ไม่แสดง'], true])
+})
+
+const [strict, risk] = ['ความเข้มของการขาย', 'จอของเภสัชกรเปิดค้างนานขึ้น']
+test('SYS-09/S52 what a shop wants stricter is two choices that are saved apart, says what each does, and shows only what the server knows', async () => {
+  await open()
+  await push('การขาย')
+  expect(texts('h2')).not.toContain(strict)
+  stored[ceiling] = { value: 'off', version: 0 }
+  await act(async () => { await client.refetchQueries() })
+  await search('เพดาน')
+  expect([texts('h2'), texts('[role=radio][aria-checked=true]')]).toEqual([[strict], ['ปิด (ค่าเริ่มต้น)']])
+  expect(texts('section').join()).toContain('เปิด: รับเงินไม่ได้จนเจ้าของหรือเภสัชกรใส่ PIN · ปิด: ขายต่อได้ และขึ้นรายการให้เจ้าของดู')
+  stored[askPin] = { value: 'off', version: 0 }
+  await act(async () => { await client.refetchQueries() })
+  await search('pin ใหม่')
+  expect(texts('h2')).toEqual([strict])
+  expect(texts('section').join()).toContain('ปิด: อาศัยจอที่ล็อกเองเมื่อว่าง ถ้าเภสัชกรเดินออกไปแล้วมีคนใช้จอต่อเนื่อง จอไม่ล็อก คนนั้นขายยาเหล่านี้ในชื่อเภสัชกรได้')
+  for (const [at, key, on] of [[0, ceiling, ['เปิด', 'ปิด (ค่าเริ่มต้น)']], [1, askPin, ['เปิด', 'เปิด']]] as const) {
+    does['/api/settings/change'] = () => { stored[key] = { value: 'on', version: 1 } }
+    await push('เปิด', at)
+    await push('บันทึก', at)
+    expect(sent.at(-1)).toEqual(['/api/settings/change', { key, value: 'on', version: 0 }])
+    expect([sent.length, texts('[role=radio][aria-checked=true]'), texts('section').join().includes('บันทึกแล้ว · เครื่องขายได้ค่าใหม่เมื่อดึงข้อมูลครั้งถัดไป')]).toEqual([at + 1, on, true])
+  }
+})
+const warns = () => [texts('section').join().includes(risk), texts('section').join().includes('ในส่วนความเข้มของการขาย')]
+test('SYS-09/S53 more than 2 minutes for the pharmacists says what that risks before it is saved, and points to the PIN when the server knows that', async () => {
+  await open()
+  await push('การขาย')
+  expect(warns()).toEqual([false, false])
+  await choose(list(1), '15')
+  expect(warns(), 'of the others').toEqual([false, false])
+  await choose(list(0), '3')
+  expect([warns(), sent]).toEqual([[true, false], []])
+  stored[askPin] = { value: 'off', version: 0 }
+  await act(async () => { await client.refetchQueries() })
+  await settle()
+  expect(warns()).toEqual([true, true])
+  for (const [value, is] of [['5', true], ['2', false], ['1', false]] as const) {
+    await choose(list(0), value)
+    expect(warns(), value).toEqual([is, is])
+  }
 })
 
 test('SYS-09/S15 nothing is found: it says so', async () => {

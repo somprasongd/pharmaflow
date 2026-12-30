@@ -17,7 +17,7 @@ import { card } from './card'
 import { Devices } from './devices'
 import { OwnerPassword, passwordHash } from './owner-password'
 import { PayChannels, roundingLater, RoundingField, stepName, tillsLater } from './pay-settings'
-import { isFound, lockTimes, modes, pictureChoices, textIn, themes, type SettingId } from './settings-info'
+import { isFound, lockTimes, modes, onOrOff, pictureChoices, strictSettings, textIn, themes, type SettingId } from './settings-info'
 import { failureOf, loaded, type Failure } from './shop-form'
 import { ShopLogo } from './shop-logo'
 import { NoRight, ShopForms } from './shop-page'
@@ -36,7 +36,7 @@ const keyIn = (key: string) => (from: Settings) => from.shop?.find((each) => eac
 type TabId = 'shop' | 'sale' | 'devices' | 'device' | 'topics' | 'trace'
 const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
   { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'logo', 'theme'] },
-  { id: 'sale', title: 'การขาย', holds: ['rounding', 'channels', 'pictures', 'lock'] },
+  { id: 'sale', title: 'การขาย', holds: ['rounding', 'channels', 'pictures', 'strict', 'lock'] },
   { id: 'devices', title: 'เครื่องขาย', holds: ['devices', 'password'] },
   { id: 'device', title: 'เครื่องนี้', holds: ['mode', 'storage'] },
   { id: 'topics', title: 'เรื่องที่ยังไม่มีคนยืนยัน', holds: ['topics'] },
@@ -56,7 +56,7 @@ export function SettingsPage({ title, top }: { title: string; /** What this pers
   const rounding = storedOf('cash_rounding')
   const pictures = storedOf('show_pictures')
   // A server without that setting does not know the ways to pay either.
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, pictures: !!pictures, lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, storage: !!settings, topics: !!shop, trace: !!shop }
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, pictures: !!pictures, strict: strictSettings.some(({ key }) => storedOf(key)), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, storage: !!settings, topics: !!shop, trace: !!shop }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
   const found = tabs.filter(({ holds }) => holds.some(shows))
@@ -93,12 +93,31 @@ export function SettingsPage({ title, top }: { title: string; /** What this pers
             </SettingForm>
           </Card>
         )}
+        <Card title="ความเข้มของการขาย" isHidden={!shows('strict')} about="ใช้กับทุกเครื่องในสาขานี้ เปิดได้ทีละข้อ · ข้อที่กฎหมายห้ามและยาที่ร้านไม่เปิดให้ลด กั้นเหมือนเดิมไม่ว่าตั้งอย่างไร">
+          {strictSettings.map(({ key, label, hint }) => {
+            const now = storedOf(key)
+            return now && (
+              <SettingForm key={key} name={label} now={now} nameOf={(value) => textIn(onOrOff, value)} later={tillsLater} save={(change) => changeSetting({ key, ...change }, inTime())} onReload={onReload} read={keyIn(key)}>
+                {(value, onChange) => <RadioField label={label} hint={hint} options={onOrOff} value={value} onChange={onChange} />}
+              </SettingForm>
+            )
+          })}
+        </Card>
         <Card title="ล็อกจอเมื่อไม่มีคนใช้" isHidden={!shows('lock')} about="ใช้กับทุกเครื่องในสาขานี้ ใส่ PIN แล้วใช้ต่อได้ ปิดการล็อกไม่ได้ ตั้งให้สั้นลงแล้ว จอที่ว่างเกินเวลาใหม่ล็อกด้วย">
           {lockTimes.map(({ key, label, options }) => {
             const now = storedOf(key)
             return now && (
               <SettingForm key={key} name={`เวลาล็อกจอ ${label}`} now={now} nameOf={(value) => textIn(options, value)} save={(change) => changeSetting({ key, ...change }, inTime())} onReload={onReload} read={keyIn(key)}>
-                {(value, onChange) => <SelectField label={label} options={options} value={value} onChange={onChange} />}
+                {(value, onChange) => (
+                  <>
+                    <SelectField label={label} options={options} value={value} onChange={onChange} />
+                    {key === 'pharmacist_lock_minutes' && Number(value) > 2 && (
+                      <Notice kind="warn" title="จอของเภสัชกรเปิดค้างนานขึ้น">
+                        เมื่อเภสัชกรเดินออกไป คนอื่นมีเวลานานขึ้นที่จะขายยาอันตรายในชื่อเภสัชกร และเห็นข้อมูลสุขภาพที่เภสัชกรเห็น · ถ้ามีคนใช้จอต่อเนื่อง จอไม่ล็อกไม่ว่าตั้งไว้กี่นาที{storedOf('ask_pin_again') && ' · ถ้ากังวล เปิด “ให้เภสัชกรที่ขายเองใส่ PIN ใหม่ทุก 30 นาที” ในส่วนความเข้มของการขาย'}
+                      </Notice>
+                    )}
+                  </>
+                )}
               </SettingForm>
             )
           })}
