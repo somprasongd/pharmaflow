@@ -1245,6 +1245,7 @@ test.each([['at once', 0], ['after the second try', 1], ['after two rounds', 2]]
   const numbered = await page.numbered()
   server.isAway = true
   page.start()
+  await asleep() // the first try, which finds nobody
   for (let n = 0; n < rounds; n++) {
     await pause() // the second try, and then nothing is sent
     await until(async () => expect(await page.queue()).toMatchObject({ waiting: 2, times: n + 1, because: 'no_answer' }))
