@@ -5579,8 +5579,9 @@ components:
         licenseStatus: { $ref: "#/components/schemas/LicenseStatus" }
     ProductLabels:
       type: object
-      required: [labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain, own]
+      required: [forVersion, labels, toChoose, noneBecause, drugKey, chosen, toChooseAgain, choices, own]
       properties:
+        forVersion: { type: integer, format: int32, description: "Of the product that all of it is for. Whoever shows another version of the product shows these labels for something else" }
         labels: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For exactly this form, route, all the ingredients and their strengths. First those that the shop wrote for the product and a pharmacist accepted" }
         toChoose: { type: array, items: { $ref: "#/components/schemas/DrugLabel" }, description: "For the same form, route and ingredients, but the label or the product does not say every strength. A person has to choose one of these" }
         noneBecause:
@@ -5589,6 +5590,7 @@ components:
         drugKey: { type: string, description: "Another one whenever the ingredients, the form, the route or a strength became another, or a name or the registration number when not every ingredient and strength is known, and never an old one again" }
         chosen: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What a pharmacist chose for the legal entity and may be used." }
         toChooseAgain: { type: array, items: { $ref: "#/components/schemas/ChosenLabel" }, description: "What was chosen and is not used, because the product or the label is another one now" }
+        choices: { type: array, items: { $ref: "#/components/schemas/MadeChoice" }, description: "The same as chosen and then toChooseAgain, with what a person sees of each. A device never gets it" }
         own: { type: array, items: { $ref: "#/components/schemas/OwnLabel" }, description: "Everything that the shop wrote and nobody ended, with the drafts. Of each only the last accepted revision is used, and it is in labels too as long as it is for the product as it is now" }
     OwnLabel:
       type: object
@@ -5656,11 +5658,30 @@ components:
         audience: { $ref: "#/components/schemas/LabelAudience", description: "Whom it was chosen for. The label may be for fewer, and nobody else ever gets it" }
         symptom: { type: [string, "null"], description: "In the words of the shop. Null: it is the usual one" }
         version: { type: integer, format: int32 }
+    MadeChoice:
+      type: object
+      required: [code, audience, symptom, version, name, chosenAt, chosenBy, stopped]
+      properties:
+        code: { type: string }
+        audience: { $ref: "#/components/schemas/LabelAudience" }
+        symptom: { type: [string, "null"] }
+        version: { type: integer, format: int32 }
+        name: { type: [string, "null"], description: "Of the label now. Null: it is not in use" }
+        chosenAt: { type: string, format: date-time }
+        chosenBy: { type: [string, "null"], description: "Null: they never worked in this shop" }
+        stopped:
+          oneOf: [{ $ref: "#/components/schemas/ChoiceStopped" }, { type: "null" }]
+          description: "Null: it may be used"
+    ChoiceStopped:
+      type: string
+      enum: [drug_changed, label_changed, phrase_withdrawn, label_gone]
+      description: "Why it is in toChooseAgain. label_changed: it is for other people or another drug now. label_gone: it is not in use, or not for this product"
     LabelChoice:
       type: object
       required: [drugKey, code, release, audience, symptom, version]
       properties:
         drugKey: { type: string, description: As it was in ProductLabels when the person looked }
+        forVersion: { type: [integer, "null"], format: int32, description: "Of the product that the person saw. When it is another one now nothing is chosen. To stop it does not matter" }
         code: { type: [string, "null"], description: "Null: stop using what was chosen for this audience and symptom" }
         release: { type: [integer, "null"], format: int32, description: "As it was in the label when the person looked. Null: to stop" }
         audience: { $ref: "#/components/schemas/LabelAudience" }
