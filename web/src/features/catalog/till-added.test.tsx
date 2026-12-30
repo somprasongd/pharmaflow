@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
-import type { Product, TillAdd, TillProduct } from '@/api/api.gen.schemas'
+import type { LikeDrug, Product, TillAdd, TillProduct } from '@/api/api.gen.schemas'
 import { choose, click, mount } from '@/ui/testing'
 import { ProductsPage } from './products-page'
 
@@ -128,7 +128,7 @@ test.each([['refused', 'down'], ['empty', {}], ['nothing', null], ['of another s
 
 test('POS-03/S70 of another shop, no line says that it is not known who added it or who confirmed it', async () => {
   products[0] = { ...product(1, 'Made-up one'), fromTill: { saidAt: null, saidBy: null, isElsewhere: true } }
-  said[1] = { adds: [], lookedAt: '2026-12-31T01:00:00Z', lookedBy: null } satisfies TillProduct
+  said[1] = { adds: [], lookedAt: '2026-12-31T01:00:00Z', lookedBy: null, likeDrugs: [] } satisfies TillProduct
   await open('Made-up one')
   const line = [...dialog()?.querySelectorAll('dt') ?? []].find((each) => each.textContent === 'เพิ่มจากหน้าขาย')?.nextElementSibling
   expect([line?.textContent, part()?.textContent.includes('โดย คนของสาขาอื่น'), part()?.textContent.includes('ไม่ทราบ')]).toEqual(['เพิ่มที่สาขาอื่น', true, false])
@@ -193,4 +193,53 @@ test('POS-03/S72 the list is loaded again when another product is opened after a
   const before = lists
   await push('เปิดดู ของสมมติ 2')
   expect([sent.length, dialog()?.querySelector('h2')?.textContent, lists]).toEqual([1, 'Made-up two', before + 1])
+})
+
+const likeTwo: LikeDrug = { name: 'Made-up two', ingredient: 'สมมติฟอร์มิน', strengthText: '500 mg', productId: 2, isTradeName: true }
+test.each<[string, string, LikeDrug]>([
+  ['63 a drug', 'ชื่อคล้ายยา Made-up two', likeTwo],
+  ['73 an everyday word that is a trade name', 'มีคำที่ตรงกับชื่อการค้าของยา Made-up two', { ...likeTwo, isEveryday: true }],
+  ['73 an everyday word that is in a drug of the shop', 'มีคำที่ตรงกับชื่อตัวยา สมมติฟอร์มิน', { ...likeTwo, isEveryday: true, isTradeName: false }],
+  ['73 an everyday word that is an ingredient', 'มีคำที่ตรงกับชื่อตัวยา สมมติซี', { name: 'สมมติซี', isEveryday: true }],
+])('POS-03/S%s is named, and it can still be confirmed', async (_, title, like) => {
+  said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null, likeDrugs: [like] } satisfies TillProduct
+  await open('Made-up one')
+  const text = part()?.textContent
+  expect([text?.includes(title), text?.includes('ชื่อคล้ายยา'), text?.includes('คำสั้นหรือคำทั่วไปแบบนี้')]).toEqual([true, !like.isEveryday, !!like.isEveryday])
+  expect(text).toContain(like.productId ? 'Made-up two · ตัวยา สมมติฟอร์มิน · ความแรง 500 mg · ยาของร้าน' : 'สมมติซี · จากข้อมูลกลาง')
+  expect(text).toContain('แล้วเปลี่ยนชนิดก่อนยืนยัน')
+  await push('ข้อมูลถูกแล้ว')
+  expect(sent).toHaveLength(1)
+})
+
+test('POS-03/S63 a drug of the shop can be opened, and it says how many more there are', async () => {
+  said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null, likeDrugs: [likeTwo, ...[3, 4, 5, 6].map((productId) => ({ name: `Made-up ${productId}`, productId }))] } satisfies TillProduct
+  await open('Made-up one')
+  expect(part()?.textContent).toContain('Made-up 3 · ตัวยา ไม่ทราบ · ไม่ทราบว่าความแรงใด · ยาของร้าน')
+  expect([part()?.textContent.includes('มีอีก 2 ตัว'), button('เปิดดู Made-up 5')]).toEqual([true, undefined])
+  await push('เปิดดู Made-up two 500 mg')
+  expect(dialog()?.querySelector('h2')?.textContent).toBe('Made-up two')
+})
+
+test.each([['not there', {}], ['of another shape', { likeDrugs: 'x' }], ['null', { likeDrugs: null }]])('POS-03/S74 names of drugs that are %s: it says that they were not compared, and the rest works', async (_, bad) => {
+  said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null, ...bad }
+  await open('Made-up one')
+  expect([part()?.textContent.includes('ยังเทียบชื่อยาไม่ได้'), facts()['ชื่อที่ใส่ไว้']]).toEqual([true, 'ของสมมติ 1'])
+  await push('ข้อมูลถูกแล้ว')
+  expect(sent).toHaveLength(1)
+})
+
+test('POS-03/S63 when it was confirmed it says nothing of confirming, and drugs of the central data have no buttons', async () => {
+  const central = [1, 2, 3, 4].map((n) => ({ name: `Made-up central ${n}`, isTradeName: true }))
+  said[1] = { adds: [add(1)], lookedAt: '2026-12-29T03:00:00Z', lookedBy: 'คนสมมติ', likeDrugs: central } satisfies TillProduct
+  await open('Made-up one')
+  const text = part()?.textContent
+  expect([text?.includes('แล้วเปลี่ยนชนิด'), text?.includes('ก่อนยืนยัน'), text?.includes('มีอีก 1 ตัว'), text?.includes('ค้นชื่อยา')]).toEqual([true, false, true, false])
+  expect([...part()?.querySelectorAll('div') ?? []].filter((box) => !box.textContent)).toEqual([])
+})
+
+test('POS-03/S63 a name like no drug says nothing of drugs', async () => {
+  said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null, likeDrugs: [] } satisfies TillProduct
+  await open('Made-up one')
+  expect(part()?.textContent).not.toMatch(/คล้ายยา|ชื่อยา|ชื่อตัวยา/)
 })

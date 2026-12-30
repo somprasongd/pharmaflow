@@ -14,8 +14,8 @@ select set_config('pf.organization_id', s.organization_id::text, true),
 from org.scope_of(sqlc.arg(shop)::bigint) s;
 
 -- name: SetLimit :exec
--- How long one statement may take, for a transaction without a scope.
-select set_config('statement_timeout', '30s', true);
+-- How long one statement may take, such as 30s.
+select set_config('statement_timeout', sqlc.arg(most)::text, true);
 
 -- name: PlanEachTime :exec
 select set_config('plan_cache_mode', 'force_custom_plan', true);

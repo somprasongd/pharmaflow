@@ -451,6 +451,10 @@ update catalog.till_product t set looked_at = now(), looked_by = sqlc.arg(by)::b
 select count(*) from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = sqlc.arg(shop)::bigint left join catalog.product_barcode b on b.id = t.barcode_id
 where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null;
 
+-- name: ListNamesOfDrugs :many
+-- The names of the drugs that this shop has. The first of names is generic_name.
+select p.id, p.trade_name, p.generic_name, p.strength_text, array[coalesce(p.generic_name, ''), p.trade_name, coalesce(p.name_th, '')]::text[] as names from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.kind = 'drug' order by p.id;
+
 -- name: ReadTillProduct :one
 -- waits: its barcode does. may_confirm: and it is on the unit that it came with, in this shop. is_theirs: this person confirmed it. price_at: the price of then is what somebody confirmed, or confirms now.
 select p.version, t.looked_at, t.looked_by, coalesce(t.looked_at, clock_timestamp())::timestamptz as price_at, t.barcode_id, b.barcode, (b.id is not null and b.confirmed_at is null and b.removed_at is null)::boolean as waits,

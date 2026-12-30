@@ -38,6 +38,8 @@ func (a Actor) valid() bool {
 type Reader interface {
 	accountdb.DBTX // for what sqlc generated
 	Actor() Actor
+	Try(ctx context.Context, fn func() error) (failed, err error)
+	TryWithin(ctx context.Context, most string, fn func() error) (failed, err error)
 }
 
 type queries = accountdb.DBTX
@@ -73,7 +75,7 @@ func (d *DB) ShopsOf(ctx context.Context, staff int64) (shops []int64, err error
 	}
 	err = pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		q := accountdb.New(tx)
-		if err := q.SetLimit(ctx); err != nil {
+		if err := q.SetLimit(ctx, "30s"); err != nil {
 			return err
 		}
 		shops, err = q.ShopsOf(ctx, staff)
@@ -131,8 +133,8 @@ func marked(err error) error {
 
 // Try runs fn, whose failure must not take away what the transaction did before. failed is why fn failed, and what it did
 // is undone. The caller goes on unless err says that the transaction itself is lost, and then it returns err.
-func (t *Tx) Try(ctx context.Context, fn func() error) (failed, err error) {
-	on, ok := t.queries.(pgx.Tx)
+func (b base) Try(ctx context.Context, fn func() error) (failed, err error) {
+	on, ok := b.queries.(pgx.Tx)
 	if !ok {
 		return nil, errors.New("db: this is no transaction")
 	}
@@ -144,6 +146,19 @@ func (t *Tx) Try(ctx context.Context, fn func() error) (failed, err error) {
 		return failed, point.Rollback(ctx)
 	}
 	return nil, point.Commit(ctx)
+}
+
+// TryWithin is Try for what others must not wait for: each statement of fn may take so long, such as 2s, and then fn fails.
+func (b base) TryWithin(ctx context.Context, most string, fn func() error) (failed, err error) {
+	return b.Try(ctx, func() error {
+		q := accountdb.New(b)
+		if err := q.SetLimit(ctx, most); err != nil {
+			return err
+		} else if err := fn(); err != nil {
+			return err
+		}
+		return q.SetLimit(ctx, "30s")
+	})
 }
 
 // NoRow reports whether a query for one row found none.

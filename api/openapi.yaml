@@ -4305,6 +4305,17 @@ components:
         mustScan: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: the barcode that came with it waits until somebody scans it" }
         hasMore: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: there are more adds than these" }
         barcodeAt: { $ref: "#/components/schemas/BarcodePlace" }
+        likeDrugs: { type: array, items: { $ref: "#/components/schemas/LikeDrug" }, description: "Drugs whose whole name is in the name of the product, the nearest first. It stops nothing. Not there: the names could not be compared" }
+    LikeDrug:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        ingredient: { type: string, description: "Not there: not known, or not the same for all with this name" }
+        strengthText: { type: string, description: As ingredient }
+        productId: { type: integer, format: int64, description: "A drug that this shop has. Not there: it is in the central data" }
+        isEveryday: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: a short or everyday word, so the product is often no drug" }
+        isTradeName: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: what is in the name is the trade name. Not there: it is the name of an ingredient" }
     TillAdd:
       type: object
       description: As the till sent it first. Nobody checked that, and the product may be called something else by now

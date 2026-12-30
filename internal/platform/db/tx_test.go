@@ -463,6 +463,13 @@ func TestTry(t *testing.T) {
 		if failed, err := tx.Try(ctx, func() error { return add(ctx, tx, "insert into stock.box values (1, 12, 0)") }); failed != nil || err != nil {
 			t.Errorf("db/S29 one that does not: %v, %v", failed, err)
 		}
+		for _, sql := range []string{"select pg_sleep(5)", "select 1"} {
+			failed, err := tx.TryWithin(ctx, "50ms", func() error { return add(ctx, tx, sql) })
+			var limit string
+			if failed == nil == (sql != "select 1") || err != nil || tx.QueryRow(ctx, "show statement_timeout").Scan(&limit) != nil || limit != "30s" {
+				t.Errorf("db/S30 %s in 50 ms: %v, %v, and then a statement may take %s", sql, failed, err, limit)
+			}
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
