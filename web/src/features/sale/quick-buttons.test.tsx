@@ -54,7 +54,7 @@ test('POS-01/S49 POS-01/S51 the buttons are in the order of their numbers, each 
   expect([names(), says()]).toEqual([all, ['45.00 ต่อแผง', '45.00 ต่อแผงหมด', 'ราคาต่อแผงไม่ทราบ', 'ยังรับเงินไม่ได้: รอเภสัชกรยืนยัน', '45.00 ต่อแผงหมด', '45.00 ต่อแผงหมด']])
 })
 test('POS-01/S51 of one that this device cannot read the button stays, says so, and adds nothing', async () => {
-  await open({ set: set(items.map((each) => (each.id === 3 ? { ...each, otherNames: null as never } : each))) })
+  await open({ set: set([null as never, ...items.map((each) => (each.id === 3 ? { ...each, otherNames: null as never } : each))]) })
   expect([buttons().length, buttons()[0]!.textContent]).toEqual([6, 'สินค้าเลข 3 ชื่อไม่ทราบเครื่องนี้อ่านข้อมูลของสินค้านี้ไม่ได้'])
   await click(buttons()[0]!)
   expect([bill(), text().includes('ยังไม่ได้ใส่ สินค้าเลข 3')]).toEqual([both, true])

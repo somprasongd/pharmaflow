@@ -78,8 +78,7 @@ async function open() {
 }
 async function selling(...ids: number[]) { const close = await open(); for (const id of ids) await scan(codeOf(id)); return close }
 /** As the program does before, for a set that came since (picture-pull.ts). The store of the test cannot copy a Blob of happy-dom. */
-async function keep(...ids: number[]) { return keepAs((id) => `picture ${id} of this device`, ...ids) }
-async function keepAs(what: (id: number) => string, ...ids: number[]) {
+async function keep(...ids: number[]) {
   const main = openStore()
   const store = pictureStore(main)
   onTestFinished(() => { store.close(); main.db.close() })
@@ -87,7 +86,7 @@ async function keepAs(what: (id: number) => string, ...ids: number[]) {
   if ('is' in wanted) throw new Error('no set')
   const kept = await store.tidy(wanted.its)
   if (!kept || 'is' in kept) throw new Error('nothing can be kept')
-  for (const id of ids) expect(await store.keep({ id, size: 9, data: new RealBlob([what(id)]) as Blob, at: 1 }, kept.mark)).toBe(true)
+  for (const id of ids) expect(await store.keep({ id, size: 9, data: new RealBlob([`picture ${id} of this device`]) as Blob, at: 1 }, kept.mark)).toBe(true)
 }
 
 test('POS-01/S45 a row of the search has the picture of its own product, and one without a picture has empty room', async () => {
@@ -173,7 +172,12 @@ test('POS-01/S49 POS-01/S50 a quick button has the picture of its own product, o
 })
 test('POS-01/S53 a picture of this device that does not open is asked for at the server, once', async () => {
   const close = await selling(1)
-  await keepAs(() => 'broken', 90)
+  await keep(90)
+  const opens = createImageBitmap
+  vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
+    if ((await blob.text()).endsWith('of this device')) throw new Error('broken')
+    return opens(blob)
+  })
   server.set.mockImplementation(async () => answer(set({ serverTime: Date.now() + 60_000 })))
   await pass(every)
   await act(settled)

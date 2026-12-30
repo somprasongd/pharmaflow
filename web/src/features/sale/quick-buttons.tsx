@@ -12,8 +12,8 @@ import type { Sale } from './use-sale'
 // The products that this branch sells most, to press (test/scenarios/POS-01.md, from S49 on).
 
 export const quickSlot = 'quick-buttons'
-/** By their numbers: those stay, whatever becomes of the name, the stock and how often each one is sold. */
-export const quickOf = (products: readonly ProductInShop[]) => products.flatMap(({ id, isQuick }) => (isQuick ? [id] : [])).toSorted((a, b) => a - b)
+/** By their numbers: those stay, whatever becomes of the name, the stock and how often each one is sold. null: a row that this device cannot read. */
+export const quickOf = (products: readonly (ProductInShop | null)[]) => products.flatMap((each) => (each?.isQuick ? [each.id] : [])).toSorted((a, b) => a - b)
 
 const place = 'pharmaflow-quick-folded'
 /** Each device keeps its own: their screens are not the same. */
