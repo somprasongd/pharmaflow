@@ -294,7 +294,7 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 			all[i].SetPriceSatang = said.Lines[i].Override
 			if its := said.newOf(i); its != nil && its.Drug != nil {
 				all[i].ClassSaid = &saleapi.ClassSaid{LegalClass: *text(&its.Drug.Class), SaidAt: pastOf(its.Drug.At, l.CreatedAt.Time)}
-				if its.Drug.By != nil {
+				if its.Drug.By != nil && slices.Contains(l.Parties, *its.Drug.By) { // else that number is of somebody else since a restore
 					classers[new(*its.Drug.By)] = &all[i].ClassSaid.SaidBy // two lines may be of one product
 				}
 				if l.ProductID != nil {

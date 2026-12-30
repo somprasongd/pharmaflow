@@ -256,6 +256,25 @@ func TestWhoGaveTheClassOnThePageOfABill(t *testing.T) {
 	other := fresh(1, "").as("general", 3, stated) // who was added before the restore, and is somebody else now
 	restored.sendWith(t, sold, 1, event(5), "A", "1", body(adds([]NewProduct{other}, other.of(1))))
 	equal(t, "POS-03/S80 the number of somebody else", restored.rows(t, "select concat_ws(' ', t.class_by, p.checked_by, p.needs_pharmacist) from catalog.till_product t join catalog.product p on p.id = t.product_id"), "t")
+	equal(t, "POS-03/S93 its page", body(restored.details(t, manager, 1).Lines[0].ClassSaid), `{"legalClass":"general","saidAt":"2026-06-01T09:59:30+07:00","saidBy":null}`)
+}
+
+func TestAnotherClassHidesNoPharmacist(t *testing.T) {
+	s := setup(t)
+	s.run(t, classers)
+	s.isUsedBy(t, 3)
+	is := fresh(1, "")
+	for i, p := range []NewProduct{is.as("dangerous", 11, stated), is.as("general", 11, stated), is.as("special", 11, stated), is} {
+		b := with(adds([]NewProduct{p}, p.of(1)), func(b *Bill) {
+			b.No, b.Seller, b.Approvals = fmt.Sprintf("RX-2569-06-A-%06d", i+1), new(int64(3)), []Approval{}
+		})
+		s.send(t, 1, event(i+1), fmt.Sprint(i+1), body(b))
+		want := "needs_pharmacist, new_class_differs"
+		if i == 0 {
+			want = "needs_pharmacist"
+		}
+		equal(t, fmt.Sprint("POS-03/S92 ", i), s.rows(t, fmt.Sprintf("select why from sale.sale_check where sale_id = %d and why in ('needs_pharmacist', 'new_class_differs') order by why", i+1)), want)
+	}
 }
 
 func TestAClassInTwoBillsAtOnce(t *testing.T) {
