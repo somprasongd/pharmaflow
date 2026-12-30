@@ -1,0 +1,77 @@
+package catalog
+
+import (
+	"testing"
+	"time"
+
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+)
+
+func TestClassFromTill(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, tills)
+	at := time.Date(2026, 6, 1, 3, 0, 0, 0, time.UTC)
+	adds := func(n byte, by int64, isRight bool) product {
+		t.Helper()
+		in := fromTill(n, "ของสมมติ")
+		in.By, in.At, in.Drug = new(int64(1)), &at, &TillDrug{Class: "dangerous", By: &by, At: &at, IsRight: isRight}
+		out, whys := sent(t, s, till(1, 1), in)
+		if whys != "[]" || out.IsChecked != (isRight && by == 2) {
+			t.Fatalf("POS-03/S77 %+v", out)
+		}
+		return read(t, s, owner, out.Product)
+	}
+	confirmed, waits, stranger := adds(1, 2, true), adds(2, 1, false), adds(3, 3, true) // 3 is of another shop
+	if p := confirmed; p.checkedAt == nil || !p.checkedAt.Equal(at) || p.checkedBy == nil || *p.checkedBy != "สมมติ เภสัช" || p.needsPharmacist() || len(p.cannotSell) > 0 || !p.waitsFromTill {
+		t.Errorf("POS-03/S77 %+v", p)
+	}
+	if c := confirmed.fromTill.ClassSaid; c == nil || c.LegalClass != "dangerous" || c.SaidBy == nil || *c.SaidBy != "สมมติ เภสัช" || !c.SaidAt.Equal(at) {
+		t.Errorf("POS-03/S87 %+v", c)
+	}
+	for _, p := range []product{waits, stranger} {
+		if p.checkedAt != nil || !p.needsPharmacist() || *p.details.LegalClass != "dangerous" || len(p.cannotSell) != 1 {
+			t.Errorf("POS-03/S79 %+v", p)
+		}
+	}
+	if stranger.fromTill.ClassSaid.SaidBy != nil || *waits.fromTill.ClassSaid.SaidBy != "สมมติ เจ้าของ" {
+		t.Error("POS-03/S87 who is not known")
+	}
+	if n := waitsFromTill(t, s, owner); n != 3 {
+		t.Errorf("POS-03/S77 %d wait", n)
+	}
+	if plain, _ := sent(t, s, till(1, 1), fromTill(4, "ของสมมติ")); read(t, s, owner, plain.Product).fromTill.ClassSaid != nil {
+		t.Error("POS-03/S87 nobody said it")
+	}
+
+	var id int64
+	if err := d.Owner.QueryRow(t.Context(), "select min(product_id) from catalog.till_product").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	other := db.Actor{Shop: 2, Staff: 3}
+	if p := read(t, s, other, id); p.fromTill.ClassSaid != nil || p.checkedBy != nil || p.checkedAt == nil {
+		t.Errorf("POS-03/S88 another shop sees %+v %v", p.fromTill, p.checkedBy)
+	}
+	if its := whatTillsSaid(t, s, other, id); len(its.Adds) != 0 {
+		t.Errorf("POS-03/S88 another shop sees %+v", its)
+	}
+	if its := whatTillsSaid(t, s, owner, id); its.Adds[0].ClassSaid == nil || *its.Adds[0].ClassSaid.SaidBy != "สมมติ เภสัช" {
+		t.Errorf("POS-03/S87 %+v", its)
+	}
+	if got := change(t, s, pharmacist, id, true, func(d *details) { d.TradeName = "Made-up name" }); got != "<nil>" {
+		t.Fatal(got)
+	}
+	if p := read(t, s, other, id); p.checkedBy == nil {
+		t.Error("POS-03/S88 whoever confirmed it on the page of the product is named as before")
+	}
+
+	for _, one := range [][2]string{
+		{"class_said = 'unknown'", "till_product_class"}, {"class_said = 'made up'", "till_product_class_said_fkey"},
+		{"class_said = null, class_at = null", "till_product_class"}, {"class_said = null, class_by = null", "till_product_class"},
+		{"class_by = null", ""}, {"class_said = null, class_by = null, class_at = null", ""},
+	} {
+		sql, want := one[0], one[1]
+		if _, err := d.Owner.Exec(t.Context(), "update catalog.till_product set "+sql+" where class_said is not null"); (err == nil) != (want == "") || err != nil && db.Violated(err) != want {
+			t.Errorf("POS-03/S91 %s: %v", sql, err)
+		}
+	}
+}

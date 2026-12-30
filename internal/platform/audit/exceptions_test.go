@@ -237,6 +237,9 @@ var shown = map[string]string{
 	"catalog.till_product.barcode_id":   "a number: the barcode of the product",
 	"catalog.till_product.said_by":      "a number: who added it, as the till says",
 	"catalog.till_product.said_at":      "when, as the till says",
+	"catalog.till_product.class_said":   "the legal class of the product, as the till says",
+	"catalog.till_product.class_by":     "a number: who said the class, as the till says",
+	"catalog.till_product.class_at":     "when, as the till says",
 	"catalog.till_product.looked_at":    "when",
 	"catalog.till_product.looked_by":    "a number: who saved it first",
 

@@ -3016,6 +3016,7 @@ components:
         totalSatang: { type: [integer, "null"], format: int64, description: "As the device said, before the discount of the bill" }
         discountSatang: { type: [integer, "null"], format: int64, description: "As the device said, its part of the discount of the bill" }
         check: { $ref: "#/components/schemas/BillLineCheck" }
+        classSaid: { $ref: "#/components/schemas/ClassSaid" }
         isNotCompared: { type: boolean, description: "True: the device did not know all that is in it, so it could not compare it with the history of who takes it. That is not nothing found. Not there: it could, there was nothing to compare, or the bill does not say" }
         lots: { type: array, items: { $ref: "#/components/schemas/BillLot" }, description: "What it took from the stock. Together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known" }
     BillLineCheck:
@@ -3026,6 +3027,8 @@ components:
         serverTotalSatang: { type: [integer, "null"], format: int64 }
         serverDiscountSatang: { type: [integer, "null"], format: int64 }
         hasBarcode: { type: string, description: "The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode" }
+        kindNow: { type: string, description: "What that product is now, or else what the product of the line is when classSaid is there, to compare. Not there: nothing to compare, or its kind is not known" }
+        legalClassNow: { type: string, description: "The same of its legal class. Not there also when it is no drug" }
     BillLot:
       type: object
       required: [lotId, lotNo, expiresOn, isCorrected, qty]
@@ -4355,7 +4358,7 @@ components:
           items: { $ref: "#/components/schemas/CannotSell" }
         needsPharmacist: { type: boolean, description: "It cannot be sold until a pharmacist confirms it" }
         checkedAt: { type: [string, "null"], format: date-time, description: "When a pharmacist confirmed it as it is now. Null: nobody has, so show that it is not checked, also when it can be sold" }
-        checkedBy: { type: [string, "null"], description: "The name of who confirmed it, as it is now. Null: nobody has" }
+        checkedBy: { type: [string, "null"], description: "The name of who confirmed it, as it is now. Null: nobody has. With checkedAt: somebody at a till of another shop, whose name is not said here" }
         conditionText: { type: [string, "null"], description: "Of a copy: where the registration says that it may be sold or used, such as only in hospitals. Null: it says nothing, or this is no copy" }
         classConflict:
           description: "Of a copy: the two sources said another legal class, and the stricter was taken. Show both. Null: they did not, or a pharmacist has confirmed it since"
@@ -4374,6 +4377,15 @@ components:
         saidAt: { type: [string, "null"], format: date-time, description: "When, by the clock of the till. Null: not known" }
         saidBy: { type: [string, "null"], description: "The name of who added it. Null: not known" }
         isElsewhere: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: another shop of the group added it, so both are null here though that shop knows them" }
+        classSaid: { $ref: "#/components/schemas/ClassSaid" }
+    ClassSaid:
+      type: object
+      description: "Somebody said at a till that a new product is a drug. As the till says: only checkedAt of Product tells whether a pharmacist has confirmed it. Not there: nobody said so, or it was in another shop of the group"
+      required: [legalClass, saidAt, saidBy]
+      properties:
+        legalClass: { type: string, description: "A code of the central data, such as dangerous. In a bill it may be none, as the till sent it" }
+        saidAt: { type: [string, "null"], format: date-time, description: "By the clock of the till. Null: not known" }
+        saidBy: { type: [string, "null"], description: "Null: not known" }
     TillProduct:
       type: object
       required: [adds, lookedAt, lookedBy]
@@ -4410,6 +4422,7 @@ components:
         unit: { type: string }
         satang: { type: integer, format: int64, description: For one of the unit }
         barcode: { type: [string, "null"], description: "Null: none was kept. Nobody typed one, or it could not be used" }
+        classSaid: { $ref: "#/components/schemas/ClassSaid" }
     TillProductConfirm:
       type: object
       required: [version]

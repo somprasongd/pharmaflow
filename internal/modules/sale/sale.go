@@ -46,7 +46,7 @@ type Bill struct {
 	NewProducts []NewProduct `json:"newProducts,omitzero"`
 }
 
-// NewProduct is all that the device says about one (test/scenarios/POS-03.md). It is no drug.
+// NewProduct is all that the device says about one (test/scenarios/POS-03.md).
 type NewProduct struct {
 	ID      string  `json:"id"` // a UUID that the device made once, and the same for the product in every bill
 	Name    string  `json:"name"`
@@ -55,6 +55,15 @@ type NewProduct struct {
 	Barcode *string `json:"barcode"`
 	By      *int64  `json:"by"` // who added it
 	At      *string `json:"at"` // by the clock of the device, as SoldAt
+	// Drug: somebody said that it is one. Not there: it is said to be none, as by every device with an older program.
+	Drug *SaidDrug `json:"drug,omitzero"`
+}
+
+// SaidDrug is who said that a new product is a drug, and of which legal class: a code of the central data.
+type SaidDrug struct {
+	Class string  `json:"class"`
+	By    *int64  `json:"by"`
+	At    *string `json:"at"` // as At of NewProduct
 }
 
 // InDate is that somebody said that what was in hand had not expired, though the device knew of a lot that had, or of one that it could not read (gate 12).
@@ -269,13 +278,18 @@ const (
 	NeedsPharmacist    = "needs_pharmacist"     // a dangerous or specially controlled drug, who sold may not hand it over, and the bill says that no pharmacist approved it
 )
 
-// Why a product that somebody added while they sold is not in the catalog, or not as the bill says (new_product.go). Of a line, and the last also of the whole bill.
+// Why a product that somebody added while they sold is not in the catalog, or not as the bill says, or waits (new_product.go). Of a line, and the last also of the whole bill.
 const (
 	NewNameWrong      = "new_name_wrong" // with this one and the next three there is no product, so the line has ProductUnknown too
 	NewUnitWrong      = "new_unit_wrong"
 	NewPriceWrong     = "new_price_wrong"
 	NewBarcodeTaken   = "new_barcode_taken"   // another product has it. The page of the bill says which
 	NewProductDiffers = "new_product_differs" // the device said another name, unit or price before, and that product was sold
+	NewClassWrong     = "new_class_wrong"     // the legal class that somebody said is none, so there is no product
+	NewClassNoRight   = "new_class_no_right"  // who said the class might not then, or was not here. With this one and the next nobody has confirmed the product
+	NewClassUnproven  = "new_class_unproven"  // nobody can tell whether they might: the bill does not say who or when, that time cannot be right, or somebody saved the person or a right since
+	NewClassDiffers   = "new_class_differs"   // the product, or the one that has the barcode, is not what the bill says. It stays as it is
+	NewBarcodeOfDrug  = "new_barcode_of_drug" // with NewBarcodeTaken: what has it is a drug, or may be one
 	NewProductWrong   = "new_product_wrong"   // a line is of none that the bill describes, or no line is of one that it describes
 )
 

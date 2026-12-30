@@ -21,6 +21,8 @@ type proof struct {
 	why   string                                                  // one of bySeller, or empty
 	users []int64                                                 // who used it, when that was somebody else. Not told with SellerUnproven: then nobody knows
 	duty  func(context.Context, db.Reader) (org.DutyState, error) // see onDuty. Nil: nobody asks, as nothing says from where the bill came
+	// isClockOther: the clock of the device was not that of the server when it sent the bill.
+	isClockOther bool
 }
 
 // whoSold compares a bill with the unlocks of its device, before it is recorded and after LockDevice. It takes no lock of org, as a PIN is slow to check and

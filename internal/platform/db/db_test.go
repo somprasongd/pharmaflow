@@ -249,6 +249,7 @@ var (
 			insert into sale.label_printed (shop_id, print, line, copies, is_reprint, drug, generic, strength, quantity, used_for, dose, frequency, meal, warning, edited, label_code, label_release, is_checked) select 1, id, 1, 1, false, 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', '{dose}', 'made up', 1, false from sale.label_print;
 			insert into sale.label_print_person (shop_id, id, name, years, months) select 1, id, 'made up', 1, 1 from sale.label_print;`,
 		100: `insert into org.shop_setting (shop_id, key, value) values (1, 'block_over_ceiling', 'on'), (1, 'ask_pin_again', 'on');`,
+		101: `update catalog.till_product set class_said = 'general', class_by = 1, class_at = now();`,
 	}
 )
 

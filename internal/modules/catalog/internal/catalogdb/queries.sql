@@ -2,12 +2,13 @@
 select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 
 -- name: ReadProduct :one
--- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it.
+-- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it. checked_elsewhere: at the till of another shop.
 select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.route, p.is_kit,
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, coalesce(s.is_quick, false)::boolean as is_quick, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
-  (t.id is not null)::boolean as from_till, (t.id is not null and h.id is null)::boolean as till_elsewhere, h.said_at, h.said_by, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
+  (t.id is not null)::boolean as from_till, (t.id is not null and h.id is null)::boolean as till_elsewhere, h.said_at, h.said_by, h.class_said, h.class_by, h.class_at,
+  coalesce(h.id is null and p.checked_at = t.class_at and p.checked_by = t.class_by, false)::boolean as checked_elsewhere, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.till_product t on t.product_id = p.id left join catalog.till_product h on h.id = t.id and h.from_shop = sqlc.arg(shop)::bigint -- another shop does not hear who added it
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.id = sqlc.arg(id);
@@ -30,10 +31,11 @@ from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.
 
 -- name: AddProduct :one
 -- No row: the group has a product of this item of the central data already. by: 0 when a till sent it, here and in the four after it, as nobody was there.
+-- said_by, said_at: then who confirmed its kind and class at the till, and when.
 insert into catalog.product (item_id, item_revision_id, seen_release_id, kind, kind_by, kind_at, named_like_drug, needs_pharmacist, legal_class, class_by_registration, class_by_label, checked_by, checked_at, trade_name, name_th, generic_name, strength_text, dosage_form, bottle_ml, route, is_kit,
   has_ingredient, ingredients_complete, manufacturer, registration_no, created_by, updated_by)
-values (sqlc.narg(item), sqlc.narg(item_revision), sqlc.narg(seen_release), sqlc.narg(kind)::text, case when sqlc.narg(kind)::text is not null then nullif(sqlc.arg(by)::bigint, 0) end, case when sqlc.narg(kind)::text is not null then now() end,
-  sqlc.arg(named_like_drug), sqlc.arg(needs_pharmacist), sqlc.narg(legal_class), sqlc.narg(class_by_registration), sqlc.narg(class_by_label), case when sqlc.arg(checked)::boolean then sqlc.arg(by)::bigint end, case when sqlc.arg(checked)::boolean then now() end,
+values (sqlc.narg(item), sqlc.narg(item_revision), sqlc.narg(seen_release), sqlc.narg(kind)::text, case when sqlc.narg(kind)::text is not null then coalesce(nullif(sqlc.arg(by)::bigint, 0), sqlc.narg(said_by)) end, case when sqlc.narg(kind)::text is not null then now() end,
+  sqlc.arg(named_like_drug), sqlc.arg(needs_pharmacist), sqlc.narg(legal_class), sqlc.narg(class_by_registration), sqlc.narg(class_by_label), case when sqlc.arg(checked)::boolean then coalesce(nullif(sqlc.arg(by)::bigint, 0), sqlc.narg(said_by)) end, case when sqlc.arg(checked)::boolean then coalesce(sqlc.narg(said_at)::timestamptz, now()) end,
   sqlc.arg(trade_name), sqlc.narg(name_th), sqlc.narg(generic_name), sqlc.narg(strength_text), sqlc.narg(dosage_form), sqlc.narg(bottle_ml), sqlc.narg(route), sqlc.arg(is_kit),
   sqlc.narg(has_ingredient), sqlc.arg(ingredients_complete), sqlc.narg(manufacturer), sqlc.narg(registration_no), nullif(sqlc.arg(by)::bigint, 0), nullif(sqlc.arg(by)::bigint, 0))
 on conflict (organization_id, item_id) do nothing returning id;
@@ -285,7 +287,7 @@ select u.product_id from catalog.product_barcode b join catalog.product_unit u o
 
 -- name: ListNamesByBarcode :many
 -- As FindProductByBarcode, for many. position: of the code, from 1.
-select c.position::bigint as position, p.trade_name from unnest(sqlc.arg(codes)::text[]) with ordinality c(code, position)
+select c.position::bigint as position, p.trade_name, p.kind, p.legal_class from unnest(sqlc.arg(codes)::text[]) with ordinality c(code, position)
   join catalog.product_barcode b on b.gtin = catalog.gtin(c.code) and b.removed_at is null join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id;
 
 -- name: IsBarcode :one
@@ -372,7 +374,7 @@ where u.id = any (sqlc.arg(units)::bigint[]);
 select p.id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id for share;
 
 -- name: ListNamesOf :many
-select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id;
+select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id, p.kind, p.legal_class from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]) order by p.id;
 
 -- name: ListOnShelf :many
 select p.id, p.trade_name, p.strength_text, u.name as base_unit, s.storage_place
@@ -435,13 +437,13 @@ select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || sqlc.ar
 
 -- name: FindTillProduct :one
 -- The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one.
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, p.named_like_drug,
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
 
 -- name: AddTillProduct :exec
-insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at)
-values (sqlc.arg(product), sqlc.arg(till_id), sqlc.arg(name), sqlc.arg(unit_name), sqlc.arg(price_satang), sqlc.narg(barcode_id), sqlc.narg(said_by), sqlc.narg(said_at));
+insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at)
+values (sqlc.arg(product), sqlc.arg(till_id), sqlc.arg(name), sqlc.arg(unit_name), sqlc.arg(price_satang), sqlc.narg(barcode_id), sqlc.narg(said_by), sqlc.narg(said_at), sqlc.narg(class_said), sqlc.narg(class_by), sqlc.narg(class_at));
 
 -- name: LookAtTillProduct :exec
 update catalog.till_product t set looked_at = now(), looked_by = sqlc.arg(by)::bigint where t.product_id = sqlc.arg(product) and t.looked_at is null;
@@ -464,6 +466,6 @@ from catalog.till_product t join catalog.product p on p.id = t.product_id left j
 
 -- name: ListTillAdds :many
 -- What the tills of this shop sent with this product, and after it with others that they called the same. One more than a page shows.
-select t.product_id, t.from_device, t.said_at, t.said_by, t.name, t.unit_name, t.price_satang, b.barcode
+select t.product_id, t.from_device, t.said_at, t.said_by, t.name, t.unit_name, t.price_satang, b.barcode, t.class_said, t.class_by, t.class_at
 from catalog.till_product its join catalog.till_product t on t.product_id = its.product_id or lower(t.name) = lower(its.name) left join catalog.product_barcode b on b.id = t.barcode_id
 where its.product_id = sqlc.arg(product) and t.from_shop = sqlc.arg(shop)::bigint order by t.product_id <> its.product_id, t.id limit 21;

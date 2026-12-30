@@ -473,6 +473,9 @@ type BillLine struct {
 	// Check As the server made it. Not there: as in BillCheck
 	Check *BillLineCheck `json:"check,omitempty"`
 
+	// ClassSaid Somebody said at a till that a new product is a drug. As the till says: only checkedAt of Product tells whether a pharmacist has confirmed it. Not there: nobody said so, or it was in another shop of the group
+	ClassSaid *ClassSaid `json:"classSaid,omitempty"`
+
 	// DiscountSatang As the device said, its part of the discount of the bill
 	DiscountSatang *int64 `json:"discountSatang"`
 
@@ -501,7 +504,13 @@ type BillLine struct {
 // BillLineCheck As the server made it. Not there: as in BillCheck
 type BillLineCheck struct {
 	// HasBarcode The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode
-	HasBarcode           *string `json:"hasBarcode,omitempty"`
+	HasBarcode *string `json:"hasBarcode,omitempty"`
+
+	// KindNow What that product is now, or else what the product of the line is when classSaid is there, to compare. Not there: nothing to compare, or its kind is not known
+	KindNow *string `json:"kindNow,omitempty"`
+
+	// LegalClassNow The same of its legal class. Not there also when it is no drug
+	LegalClassNow        *string `json:"legalClassNow,omitempty"`
 	ServerDiscountSatang *int64  `json:"serverDiscountSatang"`
 	ServerTotalSatang    *int64  `json:"serverTotalSatang"`
 }
@@ -899,6 +908,18 @@ type BillSeriesAsked struct {
 
 // CannotSell not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
 type CannotSell string
+
+// ClassSaid Somebody said at a till that a new product is a drug. As the till says: only checkedAt of Product tells whether a pharmacist has confirmed it. Not there: nobody said so, or it was in another shop of the group
+type ClassSaid struct {
+	// LegalClass A code of the central data, such as dangerous. In a bill it may be none, as the till sent it
+	LegalClass string `json:"legalClass"`
+
+	// SaidAt By the clock of the till. Null: not known
+	SaidAt *time.Time `json:"saidAt"`
+
+	// SaidBy Null: not known
+	SaidBy *string `json:"saidBy"`
+}
 
 // ConditionInSet defines model for ConditionInSet.
 type ConditionInSet struct {

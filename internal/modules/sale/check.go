@@ -118,9 +118,13 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, new
 		}
 	}
 	products := make([]*catalog.ToPrice, len(b.Lines))
+	inShop := make([]*catalog.ToPrice, len(b.Lines)) // as the shop has them, whatever the bill says of their class
 	for i, unit := range of {
 		if u, isThere := prices[unit]; isThere && !u.IsChanged { // ProductChanged
-			products[i] = &u
+			products[i], inShop[i] = &u, new(u)
+			if slices.Contains(news.other, i) { // so nobody can tell which class is right
+				u.Kind, u.NeedsPharmacist = new("drug"), true
+			}
 		}
 	}
 	approvals, isApproved, err := ofApprovals(ctx, r, event, at, news.sent, products, others)
@@ -133,7 +137,7 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, new
 		return all, err
 	}
 	needsDuty := slices.ContainsFunc(products, func(u *catalog.ToPrice) bool { return u != nil && mayBeControlled(*u) })
-	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, isApproved, given), approvals, asks, gates, ofNobody(b, people[amount(b.Seller)], products)), sums, given, needsDuty}, nil
+	return found{slices.Concat(ofShop(b.Shop, then), ofRounding(b, then), ofPeople(b, people, isApproved, given), approvals, asks, gates, ofNobody(b, people[amount(b.Seller)], inShop)), sums, given, needsDuty}, nil
 }
 
 // given is what somebody gave over a ceiling and nobody approved, for the owner to see later (docs/adr/0040-block-warn-or-review-later.md).

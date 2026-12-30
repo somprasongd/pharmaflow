@@ -68,17 +68,33 @@ func FindProductByBarcode(ctx context.Context, r db.Reader, typed string) (*int6
 	return &product, nil
 }
 
-// NamesByBarcode is what the products are called that have these barcodes now, by the barcode as it was given. What is no barcode, or of no product, is not there.
-func NamesByBarcode(ctx context.Context, r db.Reader, typed []string) (map[string]string, error) {
-	codes, names := make([]string, len(typed)), map[string]string{}
+// Called is what a product is called and is now, whether somebody confirmed that or not. Of LegalClass and Kind nil is not known, or no drug.
+type Called struct {
+	Name             string
+	Kind, LegalClass *string
+}
+
+// CalledByBarcode is that of the products that have these barcodes now, by the barcode as it was given. What is no barcode, or of no product, is not there.
+func CalledByBarcode(ctx context.Context, r db.Reader, typed []string) (map[string]Called, error) {
+	codes, all := make([]string, len(typed)), map[string]Called{}
 	for i, one := range typed {
 		codes[i] = strings.Join(strings.Fields(one), "")
 	}
 	found, err := catalogdb.New(r).ListNamesByBarcode(ctx, codes)
 	for _, f := range found {
-		names[typed[f.Position-1]] = f.TradeName
+		all[typed[f.Position-1]] = Called{f.TradeName, f.Kind, f.LegalClass}
 	}
-	return names, err
+	return all, err
+}
+
+// CalledNow is that of these products of the group, by their number.
+func CalledNow(ctx context.Context, r db.Reader, products []int64) (map[int64]Called, error) {
+	found, err := catalogdb.New(r).ListNamesOf(ctx, products)
+	all := make(map[int64]Called, len(found))
+	for _, f := range found {
+		all[f.ID] = Called{f.TradeName, f.Kind, f.LegalClass}
+	}
+	return all, err
 }
 
 // addBarcode puts a barcode on a unit. Whoever does it confirms it, also one that was there. With errTaken at says where

@@ -329,6 +329,18 @@ type ClassConflict struct {
 	Registration string `json:"registration"`
 }
 
+// ClassSaid Somebody said at a till that a new product is a drug. As the till says: only checkedAt of Product tells whether a pharmacist has confirmed it. Not there: nobody said so, or it was in another shop of the group
+type ClassSaid struct {
+	// LegalClass A code of the central data, such as dangerous. In a bill it may be none, as the till sent it
+	LegalClass string `json:"legalClass"`
+
+	// SaidAt By the clock of the till. Null: not known
+	SaidAt *time.Time `json:"saidAt"`
+
+	// SaidBy Null: not known
+	SaidBy *string `json:"saidBy"`
+}
+
 // ClassSources What the registration and the draft of the label say about the legal class. only_label: a copy waits for a pharmacist. unknown: neither says it, or it is not a drug
 type ClassSources string
 
@@ -478,7 +490,7 @@ type Product struct {
 	// CheckedAt When a pharmacist confirmed it as it is now. Null: nobody has, so show that it is not checked, also when it can be sold
 	CheckedAt *time.Time `json:"checkedAt"`
 
-	// CheckedBy The name of who confirmed it, as it is now. Null: nobody has
+	// CheckedBy The name of who confirmed it, as it is now. Null: nobody has. With checkedAt: somebody at a till of another shop, whose name is not said here
 	CheckedBy *string `json:"checkedBy"`
 
 	// ClassConflict Of a copy: the two sources said another legal class, and the stricter was taken. Show both. Null: they did not, or a pharmacist has confirmed it since
@@ -622,6 +634,9 @@ type ProductDetails struct {
 
 // ProductFromTill Only of a product that somebody added while they sold. As the till says, and nobody checked that
 type ProductFromTill struct {
+	// ClassSaid Somebody said at a till that a new product is a drug. As the till says: only checkedAt of Product tells whether a pharmacist has confirmed it. Not there: nobody said so, or it was in another shop of the group
+	ClassSaid *ClassSaid `json:"classSaid,omitempty"`
+
 	// IsElsewhere true: another shop of the group added it, so both are null here though that shop knows them
 	IsElsewhere bool `json:"isElsewhere,omitempty"`
 
@@ -922,10 +937,13 @@ type SentPicturePage struct {
 // TillAdd As the till sent it first. Nobody checked that, and the product may be called something else by now
 type TillAdd struct {
 	// Barcode Null: none was kept. Nobody typed one, or it could not be used
-	Barcode   *string `json:"barcode"`
-	Device    string  `json:"device"`
-	Name      string  `json:"name"`
-	ProductId int64   `json:"productId"`
+	Barcode *string `json:"barcode"`
+
+	// ClassSaid Somebody said at a till that a new product is a drug. As the till says: only checkedAt of Product tells whether a pharmacist has confirmed it. Not there: nobody said so, or it was in another shop of the group
+	ClassSaid *ClassSaid `json:"classSaid,omitempty"`
+	Device    string     `json:"device"`
+	Name      string     `json:"name"`
+	ProductId int64      `json:"productId"`
 
 	// SaidAt By the clock of the till. Null: not known
 	SaidAt *time.Time `json:"saidAt"`

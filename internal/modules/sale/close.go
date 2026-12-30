@@ -148,6 +148,12 @@ func partiesIn(content []byte) (all []int64, isAll bool) {
 	}
 	for _, p := range products {
 		add(p["by"])
+		var drug map[string]json.RawMessage
+		if isSaid(p["drug"]) && json.Unmarshal(p["drug"], &drug) != nil {
+			isAll = false
+		} else if drug != nil {
+			add(drug["by"])
+		}
 	}
 	slices.Sort(all)
 	return slices.Compact(all), isAll

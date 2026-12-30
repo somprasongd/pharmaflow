@@ -267,7 +267,8 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 	var said Bill // only the prices that somebody set, how much was asked and what could not be compared go out: the rest of it may name a customer
 	all = make([]saleapi.BillLine, len(rows))
 	barcodes := map[int]string{} // by line, of what was added at the till and is no product
-	for i, l := range rows {     // from line 1, and none is left out
+	products, classers := []int64{}, map[*int64]**string{}
+	for i, l := range rows { // from line 1, and none is left out
 		if i == 0 && json.Unmarshal(l.Content, &said) != nil {
 			said.Lines = nil
 		}
@@ -281,8 +282,8 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 		if seesQueue {
 			all[i].Check = &saleapi.BillLineCheck{ServerTotalSatang: l.ServerTotal, ServerDiscountSatang: l.ServerDiscount}
 			if i < len(said.Lines) && l.ProductID == nil {
-				if barcode := said.barcodeOf(i); barcode != nil {
-					barcodes[i] = *text(barcode)
+				if its := said.newOf(i); its != nil && its.Barcode != nil {
+					barcodes[i] = *text(its.Barcode)
 				}
 			}
 		}
@@ -291,16 +292,37 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 		}
 		if i < len(said.Lines) {
 			all[i].SetPriceSatang = said.Lines[i].Override
+			if its := said.newOf(i); its != nil && its.Drug != nil {
+				all[i].ClassSaid = &saleapi.ClassSaid{LegalClass: *text(&its.Drug.Class), SaidAt: pastOf(its.Drug.At, l.CreatedAt.Time)}
+				if its.Drug.By != nil && slices.Contains(l.Parties, *its.Drug.By) { // else that number is of somebody else since a restore
+					classers[new(*its.Drug.By)] = &all[i].ClassSaid.SaidBy // two lines may be of one product
+				}
+				if l.ProductID != nil {
+					products = append(products, *l.ProductID)
+				}
+			}
 		}
 	}
 	if len(barcodes) > 0 && err == nil {
-		var names map[string]string
-		names, err = catalog.NamesByBarcode(ctx, r, slices.Collect(maps.Values(barcodes)))
+		var called map[string]catalog.Called
+		called, err = catalog.CalledByBarcode(ctx, r, slices.Collect(maps.Values(barcodes)))
 		for i, barcode := range barcodes {
-			if name, is := names[barcode]; is {
-				all[i].Check.HasBarcode = &name
+			if its, is := called[barcode]; is {
+				all[i].Check.HasBarcode, all[i].Check.KindNow, all[i].Check.LegalClassNow = &its.Name, its.Kind, its.LegalClass
 			}
 		}
+	}
+	if len(products) > 0 && err == nil {
+		var called map[int64]catalog.Called
+		called, err = catalog.CalledNow(ctx, r, products)
+		for i, l := range rows {
+			if all[i].ClassSaid != nil && all[i].Check != nil && l.ProductID != nil {
+				all[i].Check.KindNow, all[i].Check.LegalClassNow = called[*l.ProductID].Kind, called[*l.ProductID].LegalClass
+			}
+		}
+	}
+	if err == nil {
+		err = nameEach(ctx, r, classers)
 	}
 	for _, t := range taken {
 		lot, line := lots[t.LotID], &all[t.Position-1]

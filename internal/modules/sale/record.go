@@ -109,7 +109,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		}
 		units = other.known(units)
 	}
-	news, err := s.addProducts(ctx, tx, b, units, now, others)
+	news, err := s.addProducts(ctx, tx, b, units, now, others, by)
 	if err != nil {
 		return Recorded{}, err
 	}

@@ -768,6 +768,28 @@ export interface BillLineCheck {
   serverDiscountSatang: number | null;
   /** The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode */
   hasBarcode?: string;
+  /** What that product is now, or else what the product of the line is when classSaid is there, to compare. Not there: nothing to compare, or its kind is not known */
+  kindNow?: string;
+  /** The same of its legal class. Not there also when it is no drug */
+  legalClassNow?: string;
+}
+
+/**
+ * Somebody said at a till that a new product is a drug. As the till says: only checkedAt of Product tells whether a pharmacist has confirmed it. Not there: nobody said so, or it was in another shop of the group
+ */
+export interface ClassSaid {
+  /** A code of the central data, such as dangerous. In a bill it may be none, as the till sent it */
+  legalClass: string;
+  /**
+     * By the clock of the till. Null: not known
+     * @nullable
+     */
+  saidAt: string | null;
+  /**
+     * Null: not known
+     * @nullable
+     */
+  saidBy: string | null;
 }
 
 export interface BillLot {
@@ -818,6 +840,7 @@ export interface BillLine {
      */
   discountSatang: number | null;
   check?: BillLineCheck;
+  classSaid?: ClassSaid;
   /** True: the device did not know all that is in it, so it could not compare it with the history of who takes it. That is not nothing found. Not there: it could, there was nothing to compare, or the bill does not say */
   isNotCompared?: boolean;
   /** What it took from the stock. Together less than qtyBase, or none: the rest was not taken, as when the stock had too few or the product is not known */
@@ -2780,6 +2803,7 @@ export interface ProductFromTill {
   saidBy: string | null;
   /** true: another shop of the group added it, so both are null here though that shop knows them */
   isElsewhere?: boolean;
+  classSaid?: ClassSaid;
 }
 
 export interface ProductInShop {
@@ -2819,7 +2843,7 @@ export interface Product {
      */
   checkedAt: string | null;
   /**
-     * The name of who confirmed it, as it is now. Null: nobody has
+     * The name of who confirmed it, as it is now. Null: nobody has. With checkedAt: somebody at a till of another shop, whose name is not said here
      * @nullable
      */
   checkedBy: string | null;
@@ -2868,6 +2892,7 @@ export interface TillAdd {
      * @nullable
      */
   barcode: string | null;
+  classSaid?: ClassSaid;
 }
 
 /**
