@@ -86,6 +86,11 @@ func TestProductThatIsNamedLikeADrug(t *testing.T) {
 		{"ＰＡＲＡＣＥＴＡＭＯＬ แผง", paracetamol},
 		{"timomac ขวด", "[like trade central|TIMO-MAC|Timolol|0.5 %]"},
 		{"Atorvastatin calcium 20 mg แผง", "[like central|atorvastatin calcium|Atorvastatin|-]"},
+		{"Dexa injection แผง", "[like trade central|DEXA INJECTION (เด็กซ่า ชนิดฉีด)|Dexamethasone|-]"},
+		{"Ampi-500 capsules แผง", "[like trade central|AMPI-500 CAPSULES (แอมพิ-500 แคปซูล)|Ampicillin|500 mg]"},
+		{"เมเฟค 500 แผง", "[like trade central|MEFEC 500 (เมเฟค 500)|Mefenamic acid|500 mg]"},
+		{"MOXI-250", "[like trade central|MOXI-250 (ม็อกซี่-250)|Amoxicillin|250 mg]"},
+		{"calcium carbonate tablets", "[word trade central|CALCIUM CARBONATE TABLETS (แคลเซียม คาร์บอเนต ชนิดเม็ด)|Calcium carbonate|1000 mg]"},
 		{"Omeprazole magnesium", "[like central|omeprazole magnesium|Omeprazole|-]"},
 		{"Zinc oxide ผง", "[word central|Zinc oxide|-|-]"},
 		{"Lispril แผง", "[like trade central|LISPRIL|Lisinopril|-]"},
@@ -124,7 +129,7 @@ func TestEveryCentralNameIsFound(t *testing.T) {
 	if err != nil || len(names) < 20000 {
 		t.Fatalf("%d names: %v", len(names), err)
 	}
-	var short atomic.Int32
+	var short, brief, everyday atomic.Int32
 	var all sync.WaitGroup
 	for some := range slices.Chunk(names, len(names)/8+1) {
 		all.Go(func() {
@@ -156,6 +161,13 @@ func TestEveryCentralNameIsFound(t *testing.T) {
 						short.Add(1)
 						continue
 					}
+					if drugref.IsEveryday(name.Clean) {
+						if n := len([]rune(name.Clean)); n < 5 || n < 6 && strings.ContainsFunc(name.Clean, func(c rune) bool { return unicode.Is(unicode.Thai, c) }) {
+							brief.Add(1)
+						} else {
+							everyday.Add(1)
+						}
+					}
 					for _, product := range []string{name.Clean, name.Clean + " แผง"} {
 						if !slices.ContainsFunc(nearest([]string{product}, found), func(o catalogapi.LikeDrug) bool { return strings.Contains(keys[o.Name], key) }) {
 							t.Errorf("POS-03/S63 %q of %q is like %v", product, some[i], nearest([]string{product}, found))
@@ -169,6 +181,11 @@ func TestEveryCentralNameIsFound(t *testing.T) {
 		})
 	}
 	all.Wait()
+	// The mild words are for a whole name of less than five letters, or six in Thai, and for one with an everyday word and no other
+	// of four letters. Also a new release of the central data changes how many: look at which, and correct the numbers here.
+	if got := [2]int32{brief.Load(), everyday.Load()}; got != [2]int32{329, 234} {
+		t.Errorf("POS-03/S73 %d short names and %d of everyday words get the mild words", got[0], got[1])
+	}
 	if t.Logf("%d names, and %d of them are too short", len(names), short.Load()); short.Load() > 20 {
 		t.Errorf("POS-03/S63 %d names are too short to be found", short.Load())
 	}

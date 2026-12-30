@@ -90,15 +90,21 @@ func mayEnd(a, b rune) bool {
 }
 
 // The words for what is also in food, cosmetics and things for the house. This is their only list: whole words, and Thai ones that are
-// anywhere in a name. The second line is what goes with them there. Sara am is in two letters, as CleanNames gives it.
-var everyday = regexp.MustCompile(`\b(vitamins?|multivitamins?|minerals?|water|salts?|alcohol|ethanol|oils?|glycerin|glycerol|menthol|camphor|zinc|calcium|iron|magnesium|copper|sul(f|ph)ur|glucose|caffeine|ginseng|biotin|others` +
-	`|oxide|hydroxide|carbonate|chloride|citrate|gluconate|lactate|phosphate|sul(f|ph)ate|acetate|tablets?|capsules?|syrup|injection)\b` +
-	`|วิตามิน|แร่ธาตุ|น\x{0E4D}\x{0E49}า|เกลือ|แอลกอฮอล์|เอทานอล|กลีเซอ|เมนทอล|การบูร|ซิงก์|สังกะสี|แคลเซียม|ธาตุเหล็ก|แมกนีเซียม|ทองแดง|ก\x{0E4D}ามะถัน|กลูโคส|คาเฟอีน|โสม|ขมิ้น|ไบโอติน`)
+// anywhere in a name. Sara am is in two letters, as CleanNames gives it.
+var everyday = regexp.MustCompile(`\b(vitamins?|multivitamins?|minerals?|water|salts?|alcohol|ethanol|oils?|glycerin|glycerol|menthol|camphor|zinc|calcium|iron|magnesium|copper|sul(f|ph)ur|glucose|caffeine|ginseng|biotin|others)\b` +
+	`|(มัลติ)?วิตามิน|แร่ธาตุ|น\x{0E4D}\x{0E49}า|เกลือ|แอลกอฮอล์|เอทานอล|กลีเซอ|เมนทอล|การบูร|ซิงก์|สังกะสี|แคลเซียม|ธาตุเหล็ก|แมกนีเซียม|ทองแดง|ก\x{0E4D}ามะถัน|กลูโคส|คาเฟอีน|โสม|ขมิ้น|ไบโอติน`)
 
-var letter = regexp.MustCompile(`[\pL\pM]`)
+// What goes with an everyday word and leaves it one. Without such a word these are as good as any other.
+var besides = regexp.MustCompile(`\b(oxide|hydroxide|carbonate|chloride|citrate|gluconate|lactate|phosphate|sul(f|ph)ate|acetate|tablets?|capsules?|syrup|injection)\b|เม็ด|แคปซูล|ซีรัพ|รวม`)
 
-// IsEveryday says that the text of a part is found in many names of what is no drug: it is short, also without its everyday words.
+var word = regexp.MustCompile(`[\pL\pM]{4}`)
+
+// IsEveryday says that the text of a part is found in many names of what is no drug: it is short, or has an
+// everyday word and no other of four letters.
 func IsEveryday(text string) bool {
-	n := len(letter.FindAllString(everyday.ReplaceAllString(text, " "), -1))
+	if everyday.MatchString(text) {
+		return !word.MatchString(besides.ReplaceAllString(everyday.ReplaceAllString(text, " "), " "))
+	}
+	n := len([]rune(text))
 	return n < 5 || n < 6 && strings.ContainsFunc(text, isThai)
 }
