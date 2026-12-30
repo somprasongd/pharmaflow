@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/drugref"
 	"github.com/somprasongd/pharmaflow/internal/modules/label/internal/labelapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/label/internal/labeldb"
@@ -116,6 +117,48 @@ func ownFor(ctx context.Context, r db.Reader, isEnded bool, products ...int64) (
 	return of, nil
 }
 
+// namePeople says who wrote, decided on and ended these labels of a product. Only for who looks at them: a device never gets it.
+func namePeople(ctx context.Context, r db.Reader, product int64, some ...[]labelapi.OwnLabel) error {
+	rows, err := labeldb.New(r).ListOwnPeople(ctx, product)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	var people []int64
+	for _, p := range rows {
+		people = append(people, p.WrittenBy)
+		for _, one := range []*int64{p.DecidedBy, p.EndedBy} {
+			if one != nil {
+				people = append(people, *one)
+			}
+		}
+	}
+	names, err := org.NamesHere(ctx, r, people)
+	name := func(id *int64) *string {
+		if id == nil {
+			return nil
+		}
+		return known(names[*id])
+	}
+	for _, p := range rows {
+		for _, all := range some {
+			for n := range all {
+				l := &all[n]
+				if l.Id != p.LabelID {
+					continue
+				} else if l.EndedBy = name(p.EndedBy); p.EndedAt.Valid {
+					l.EndedAt = &p.EndedAt.Time
+				}
+				for m := range l.Revisions {
+					if v := &l.Revisions[m]; v.Number == p.Number {
+						v.WrittenBy, v.DecidedBy = name(&p.WrittenBy), name(p.DecidedBy)
+					}
+				}
+			}
+		}
+	}
+	return err
+}
+
 // written is the labels of the shop that are used for a product: of each the last revision that a pharmacist accepted. isOld: one is not used any more, as the product is another
 // one now or a phrase in it was withdrawn.
 func (c choices) written(product int64) (used []labelapi.DrugLabel, isOld bool) {
@@ -149,16 +192,16 @@ func numbersOf(line map[string]string) []labelapi.OwnNumber {
 	return all
 }
 
-// toChange is the key of what is in a product now and what the shop wrote for it, which nobody else changes before the transaction ends.
-func (s *Service) toChange(ctx context.Context, tx *db.Tx, product int64) (drugKey string, own []labelapi.OwnLabel, err error) {
-	its, err := s.goods.WhatToLabel(ctx, tx, product)
+// toChange is a product, the key of what is in it now and what the shop wrote for it, which nobody else changes before the transaction ends.
+func (s *Service) toChange(ctx context.Context, tx *db.Tx, product int64) (its catalog.ToLabel, drugKey string, own []labelapi.OwnLabel, err error) {
+	its, err = s.goods.WhatToLabel(ctx, tx, product)
 	if err != nil {
-		return "", nil, err
+		return its, "", nil, err
 	} else if err := labeldb.New(tx).LockOwn(ctx, product); err != nil {
-		return "", nil, err
+		return its, "", nil, err
 	}
 	made, err := choicesFor(ctx, tx, its)
-	return made.keys[product], made.own[product], err
+	return its, made.keys[product], made.own[product], err
 }
 
 // checked cleans what somebody typed, and gives the lines as they are saved.
@@ -231,7 +274,7 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 		if err := org.LockRights(ctx, tx, rights[isPharmacist]...); err != nil {
 			return err
 		}
-		drugKey, all, err := s.toChange(ctx, tx, id)
+		_, drugKey, all, err := s.toChange(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -307,8 +350,13 @@ func (s *Service) decide(ctx context.Context, who db.Actor, id int64, typed labe
 		if !ok || (reason != nil) != (action == ownRefused) {
 			return problem.Wrong(problem.Field{Name: "reason", Message: "ไม่รับร่างต้องบอกเหตุผลไม่เกิน 200 ตัวอักษร อย่างอื่นไม่ต้องใส่"})
 		}
-		drugKey, all, err := s.toChange(ctx, tx, id)
+		its, drugKey, all, err := s.toChange(ctx, tx, id)
 		if err != nil {
+			return err
+		}
+		q := labeldb.New(tx)
+		wasDone, err := q.WasDecided(ctx, labeldb.WasDecidedParams{ID: typed.Id, Product: id, Version: typed.Version, By: who.Staff, IsEnd: action == ownEnded, IsAccepted: action == ownAccepted, Reason: reason})
+		if err != nil || wasDone {
 			return err
 		}
 		at := slices.IndexFunc(all, func(l labelapi.OwnLabel) bool { return l.Id == typed.Id })
@@ -318,7 +366,7 @@ func (s *Service) decide(ctx context.Context, who db.Actor, id int64, typed labe
 		last := all[at].Revisions[0]
 		if action != ownEnded && last.IsAccepted != nil {
 			return errChanged
-		} else if action == ownAccepted && last.DrugKey != drugKey {
+		} else if action == ownAccepted && (last.DrugKey != drugKey || typed.ForVersion != nil && *typed.ForVersion != its.Version) {
 			return errDrugChanged
 		}
 		if action == ownAccepted {
@@ -332,7 +380,6 @@ func (s *Service) decide(ctx context.Context, who db.Actor, id int64, typed labe
 		if err := audit.Do(ctx, tx, action, ""); err != nil { // the reason may repeat the text, and the row keeps it
 			return err
 		}
-		q := labeldb.New(tx)
 		if err := unlessChanged(q.ChangeOwn(ctx, labeldb.ChangeOwnParams{ID: typed.Id, Version: typed.Version, By: who.Staff, IsEnd: action == ownEnded})); err != nil || action == ownEnded {
 			return err
 		}

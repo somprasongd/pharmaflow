@@ -344,7 +344,12 @@ type NoLabel string
 
 // OwnLabel defines model for OwnLabel.
 type OwnLabel struct {
-	Id int64 `json:"id"`
+	// EndedAt Null: nobody ended it
+	EndedAt *time.Time `json:"endedAt"`
+
+	// EndedBy Null: nobody ended it, or nobody knows here who did
+	EndedBy *string `json:"endedBy"`
+	Id      int64   `json:"id"`
 
 	// Revisions The last one first. One with another drugKey than ProductLabels has was written for the product as it was before
 	Revisions []OwnRevision `json:"revisions"`
@@ -354,7 +359,10 @@ type OwnLabel struct {
 // OwnLabelDecision defines model for OwnLabelDecision.
 type OwnLabelDecision struct {
 	Decision OwnLabelDecisionDecision `json:"decision"`
-	Id       int64                    `json:"id"`
+
+	// ForVersion Of the product that the person saw. When it is another one now nothing is accepted. To refuse or to end it does not matter
+	ForVersion *int32 `json:"forVersion"`
+	Id         int64  `json:"id"`
 
 	// Reason Only to refuse, and then it has to be there
 	Reason  *string `json:"reason"`
@@ -403,7 +411,10 @@ type OwnNumber struct {
 // OwnRevision defines model for OwnRevision.
 type OwnRevision struct {
 	DecidedAt *time.Time `json:"decidedAt"`
-	DrugKey   string     `json:"drugKey"`
+
+	// DecidedBy Null: no pharmacist decided, or nobody knows here who did
+	DecidedBy *string `json:"decidedBy"`
+	DrugKey   string  `json:"drugKey"`
 
 	// IsAccepted Null: no pharmacist decided. Only the last revision still waits for one
 	IsAccepted *bool `json:"isAccepted"`
@@ -416,6 +427,9 @@ type OwnRevision struct {
 	Reason    *string   `json:"reason"`
 	Text      OwnText   `json:"text"`
 	WrittenAt time.Time `json:"writtenAt"`
+
+	// WrittenBy Null: nobody knows here, such as for somebody of another shop
+	WrittenBy *string `json:"writtenBy"`
 }
 
 // OwnText defines model for OwnText.
@@ -460,6 +474,9 @@ type ProductLabels struct {
 
 	// DrugKey Another one whenever the ingredients, the form, the route or a strength became another, or a name or the registration number when not every ingredient and strength is known, and never an old one again
 	DrugKey string `json:"drugKey"`
+
+	// Ended What the shop wrote and somebody ended for good. Only to look at
+	Ended []OwnLabel `json:"ended"`
 
 	// ForVersion Of the product that all of it is for. Whoever shows another version of the product shows these labels for something else
 	ForVersion int32 `json:"forVersion"`

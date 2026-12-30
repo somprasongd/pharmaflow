@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
-import type { DrugLabel, FieldProblem, LabelChoice, LabelSource, MadeChoice } from '@/api/api.gen.schemas'
+import type { DrugLabel, FieldProblem, LabelChoice, LabelSource, MadeChoice, OwnLabelDecision } from '@/api/api.gen.schemas'
 import { getGetProductQueryKey } from '@/api/catalog'
-import { chooseProductLabel, getListProductLabelsQueryKey, listProductLabels } from '@/api/label'
+import { chooseProductLabel, decideOwnLabel, getListProductLabelsQueryKey, listProductLabels } from '@/api/label'
 import { getListPendingQueryKey } from '@/api/report'
 import { inTime, loaded, resultOf } from '@/ui/answers'
 import { Button } from '@/ui/button'
@@ -11,6 +11,7 @@ import { Part } from '@/ui/part'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { fieldWords, isOfShop, noLabelWords, whoFor } from '@/local/label-words'
 import { AskChoice, Choices, chosenFor, type Asking } from './choose-label'
+import { AskDecision, decided, draftOf, OwnLabels, type Deciding } from './own-labels'
 import { Lacks, Texts } from './texts'
 
 /** version: of the product. What is in it may be another drug after a change, so the labels of before are not shown for it. Not there: nobody knows how it is now. */
@@ -38,6 +39,11 @@ const refusals: Record<string, string> = {
   changed: 'มีคนเลือกหรือเลิกเลือกฉลากให้คนกลุ่มนี้ไปก่อน',
   label_changed: 'ฉลากนี้มีฉบับใหม่กว่าที่คุณเห็น',
 }
+const refusedDecisions: Record<string, string> = {
+  ...refusals,
+  changed: 'มีคนแก้ ตัดสิน หรือเลิกใช้ฉลากนี้ไปก่อน',
+  phrase_changed: 'ข้อความกลางในร่างนี้เปลี่ยนไปหรือถูกถอนแล้ว ต้องเขียนร่างใหม่',
+}
 
 type LabelsProps = { productId: number; version: number; mayChoose: boolean; mustGoRef: RefObject<boolean>; isMoved: boolean; onMoved: (is: boolean) => void; onNoRight: () => void }
 
@@ -63,34 +69,42 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
     void client.invalidateQueries({ queryKey: getGetProductQueryKey(productId) })
   }, [other, client, productId, onMoved])
   const [asking, setAsking] = useState<Asking>()
+  const [deciding, setDeciding] = useState<Deciding>()
   /** Where the focus goes after the dialog: what came of it stands above the labels, out of sight of the button that opened it. */
   const back = useRef<HTMLElement>(null)
-  /** What came of the last choice. */
+  /** What came of the last choice or decision. */
   const [came, setCame] = useState<{ done?: string; title?: string; isUnsure?: boolean }>({})
   // Nobody chooses from what may be old.
   const isBusy = isFetching || !!error
-  const onAsk = mayChoose && data ? (what: Omit<Asking, 'seen'>) => { back.current = document.activeElement as HTMLElement; setCame({}); setAsking({ ...what, seen: data }) } : undefined
+  const begin = () => { back.current = document.activeElement as HTMLElement; setCame({}) }
+  const onAsk = mayChoose && data ? (what: Omit<Asking, 'seen'>) => { begin(); setAsking({ ...what, seen: data }) } : undefined
+  const onDecide = mayChoose && data ? (what: Omit<Deciding, 'seen'>) => { begin(); setDeciding({ ...what, seen: data }) } : undefined
   useEffect(() => { if (came.done || came.title) said.current?.scrollIntoView({ block: 'center' }) }, [came]) // the focus alone does not bring it into view
   useEffect(() => { if (mustGoRef.current && data) { mustGoRef.current = false; said.current?.focus() } }, [data, mustGoRef])
 
-  /** Sends once, and whatever comes of it loads what there is now. */
-  async function send(body: LabelChoice): Promise<FieldProblem[] | undefined> {
-    const answer = await chooseProductLabel(productId, body, { signal: inTime() }).catch(() => undefined)
+  /** Sends once, and whatever comes of it loads what there is now. what: was done, and not: for a refusal. fields: stand in the dialog. */
+  async function send(request: Promise<{ status: number; data: unknown }>, what: string, not: string, words: typeof refusals, fields: string[]): Promise<FieldProblem[] | undefined> {
+    const answer = await request.catch(() => undefined)
     const { isDone, isUnsure, problem } = resultOf(answer)
-    const typed = problem.fields?.filter(({ field }) => field === 'audience' || field === 'symptom')
+    const typed = problem.fields?.filter(({ field }) => fields.includes(field))
     if (typed?.length) return typed
-    const what = body.code === null ? 'เลิกเลือก' : 'เลือก'
     if (problem.code === 'forbidden') onNoRight()
     if (isDone) onMoved(false)
-    setCame(isDone ? { done: `${what}ฉลากให้${chosenFor(body)}แล้ว ทุกสาขา` }
-      : isUnsure ? { isUnsure, title: `ไม่ทราบว่า${what}ฉลากให้${chosenFor(body)}แล้วหรือยัง` }
-      : { title: `ยังไม่ได้${what}ฉลาก ${refusals[problem.code ?? ''] ?? problem.fields?.[0]?.message ?? problem.message}` })
+    setCame(isDone ? { done: `${what}แล้ว ทุกสาขา` }
+      : isUnsure ? { isUnsure, title: `ไม่ทราบว่า${what}แล้วหรือยัง` }
+      : { title: `ยังไม่ได้${not} ${words[problem.code ?? ''] ?? problem.fields?.[0]?.message ?? problem.message}` })
     back.current = said.current
     setAsking(undefined)
+    setDeciding(undefined)
     void client.invalidateQueries({ queryKey: getListPendingQueryKey() })
     void refetch()
     return undefined
   }
+  function choose(body: LabelChoice) {
+    const verb = body.code === null ? 'เลิกเลือกฉลาก' : 'เลือกฉลาก'
+    return send(chooseProductLabel(productId, body, { signal: inTime() }), `${verb}ให้${chosenFor(body)}`, verb, refusals, ['audience', 'symptom'])
+  }
+  const decide = (what: Deciding) => (body: OwnLabelDecision) => send(decideOwnLabel(productId, body, { signal: inTime() }), decided(what), decided(what), refusedDecisions, ['reason'])
   const cards = { choices: data?.choices ?? [], isBusy, onAsk }
   const { labels = [], toChoose = [], noneBecause } = data ?? {}
   const central = labels.filter((each) => !isOfShop(each)).length
@@ -103,6 +117,7 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch() }}>ลองใหม่</Button>}>{data ? 'ที่เห็นด้านล่างอาจเป็นค่าเก่า โหลดใหม่ก่อน จึงจะเลือกฉลากได้' : 'โหลดฉลากไม่ได้ จึงยังไม่รู้ว่ายานี้มีฉลากหรือไม่'}</Notice>}
       {came.title && <Notice kind={came.isUnsure ? 'unknown' : 'block'} title={came.title}>{isBusy ? 'ยังไม่ได้โหลดค่าตอนนี้' : !mayChoose ? 'ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน' : came.isUnsure ? 'ที่เห็นด้านล่างคือค่าตอนนี้ ดูก่อนว่าเป็นอย่างที่ต้องการแล้วหรือยัง ถ้ายัง ให้กดใหม่' : 'ที่เห็นด้านล่างคือค่าตอนนี้ ดูใหม่แล้วกดอีกครั้งถ้ายังต้องการ'}</Notice>}
       {isMoved && <Notice kind="warn" title="สินค้านี้ถูกแก้หลังจากที่คุณเปิดหน้านี้">{isOther ? 'กำลังโหลดข้อมูลใหม่ของสินค้า' : 'ด้านบนเป็นข้อมูลใหม่แล้ว ดูชื่อและความแรงอีกครั้งก่อนเลือกฉลาก'}</Notice>}
+      {data && <OwnLabels title="ร่างรอเภสัชกร" all={data} some={data.own.filter(draftOf)} isBusy={isBusy} onDecide={onDecide} />}
       {data && <Choices all={data} isBusy={isBusy} onAsk={onAsk} />}
       {noneBecause && <Notice kind="unknown" title={noLabelWords[noneBecause][0]}>{noLabelWords[noneBecause][1]}</Notice>}
       <Cards {...cards} labels={labels} />
@@ -110,7 +125,9 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
         <Notice kind="warn" title={`ตรงตัวยา แต่ยังยืนยันความแรงไม่ได้ ${toChoose.length} ฉบับ`}>แต่ละฉบับอาจเป็นของคนละความแรงและขนาดยาไม่เท่ากัน อ่านชื่อฉลากเทียบกับกล่องแล้วเลือกเอง · อาจมีฉบับอื่นที่เทียบหน่วยของความแรงไม่ได้และไม่ได้แสดงไว้ · เรียงตามเลขเนื้อหา ไม่ได้แนะนำฉบับใด</Notice>
         <Cards {...cards} labels={toChoose} isUnsure />
       </>}
-      {asking && <AskChoice asking={asking} focusAfter={() => back.current} onSend={send} onCancel={() => setAsking(undefined)} />}
+      {data && <OwnLabels title="ประวัติฉลากของร้าน" all={data} some={[...data.own.filter((each) => !draftOf(each)), ...data.ended]} isBusy={isBusy} onDecide={onDecide} />}
+      {asking && <AskChoice asking={asking} focusAfter={() => back.current} onSend={choose} onCancel={() => setAsking(undefined)} />}
+      {deciding && <AskDecision asking={deciding} focusAfter={() => back.current} onSend={decide(deciding)} onCancel={() => setDeciding(undefined)} />}
     </>
   )
 }

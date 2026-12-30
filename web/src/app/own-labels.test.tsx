@@ -1,0 +1,200 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { DrugLabel, MadeChoice, OwnLabel, OwnLabelDecision, OwnLine, OwnRevision, OwnText, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
+import { Round } from '@/ui/round'
+import { choose, click, mount, settled, until } from '@/ui/testing'
+import { App } from './app'
+import type { Right } from './menu'
+
+// A pharmacist decides on what the shop wrote (test/scenarios/LBL-03.md, from S64 on). Every name and text here is made up, and none is about a real drug.
+const line = (field: OwnLine['field'], text: string): OwnLine => ({ field, text, phrase: null, numbers: [] })
+const text = (rest: Partial<OwnText> = {}): OwnText => ({ name: 'ฉลากร้านสมมติ', audience: 'any', minAgeMonths: null, maxAgeMonths: null, lines: [line('dose', 'ขนาดสมมติเก่า'), line('warning', 'เตือนสมมติ')], ...rest })
+const revision = (number: number, rest: Partial<OwnRevision> = {}): OwnRevision => ({ number, drugKey: 'k12', text: text(), isAccepted: true, isWithdrawn: false, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: 'สมมติ คนเขียน', decidedAt: '2026-12-28T03:00:00Z', decidedBy: 'สมมติ เภสัช', ...rest })
+const draft = (number: number, rest: Partial<OwnRevision> = {}) => revision(number, { isAccepted: null, decidedAt: null, decidedBy: null, ...rest })
+const own = (id: number, version: number, revisions: OwnRevision[], rest: Partial<OwnLabel> = {}): OwnLabel => ({ id, version, endedAt: null, endedBy: null, revisions, ...rest })
+const label = (code: string, rest: Partial<DrugLabel> = {}): DrugLabel => ({
+  code, release: 4, isChecked: false, name: `ฉลากสมมติ ${code}`, audience: 'any', minAgeMonths: null, maxAgeMonths: null, doseSource: 'document', hasDose: true, hasUnsourced: false, note: null,
+  lines: [{ field: 'dose', text: `ขนาดสมมติของ ${code}` }], usedFor: null, howToUse: null, warnings: null, notice: null, sources: [], ...rest,
+})
+const made = (rest: Partial<MadeChoice> = {}): MadeChoice => ({ code: 'OWN-5', audience: 'adult', symptom: null, version: 3, name: 'ฉลากร้านสมมติ', chosenAt: '2026-12-28T03:00:00Z', chosenBy: null, stopped: null, ...rest })
+const page = (id: number, owned: OwnLabel[], rest: Partial<ProductLabels> = {}): ProductLabels => ({ forVersion: 1, labels: [label('OWN-5'), label('LBL-A')], toChoose: [label('LBL-B')], noneBecause: null, drugKey: `k${id}`, chosen: [], toChooseAgain: [], choices: [], own: owned, ended: [], ...rest })
+const changed = draft(2, { text: text({ lines: [line('used_for', 'ใช้สมมติ'), line('dose', 'ขนาดสมมติใหม่')] }) })
+const row = (id: number) => ({ id, version: versions.row, tradeName: `Made-up ${id}`, nameTh: null, genericName: null, strengthText: null, kind: 'drug', legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false }) as unknown as ProductToSell
+const details = { kind: 'drug', legalClass: null, nameTh: null, genericName: null, strengthText: null, dosageForm: null, bottleMl: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด' }
+const product = (id: number) => ({ id, version: versions.details, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, details: { ...details, tradeName: `Made-up ${id}` } })
+
+let pages: Record<number, ProductLabels>
+/** Of a product, in each of the three answers that tell of it. */
+let versions: { row: number; details: number; labels: number }
+let isDown: boolean
+let sent: [path: string, body: OwnLabelDecision][]
+/** What comes of a decision. 204 when it is not there, and undefined for no answer. */
+let reply: (() => { status: number; code?: string; message?: string } | undefined) | undefined
+
+beforeEach(() => {
+  pages = { 12: page(12, [own(5, 7, [changed, revision(1)])], { choices: [made()] }), 13: page(13, [own(6, 1, [draft(1, { drugKey: 'k13', writtenBy: null, text: text({ lines: [line('warning', 'เตือนสมมติ')] }) })])]) }
+  ;[versions, isDown, sent, reply] = [{ row: 1, details: 1, labels: 1 }, false, [], undefined]
+  vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit = {}) => {
+    const { pathname } = new URL(path, 'http://localhost')
+    if (method === 'PUT') {
+      sent.push([pathname, JSON.parse(body as string) as OwnLabelDecision])
+      const came = reply ? reply() : { status: 204 }
+      if (!came) throw new TypeError('Failed to fetch')
+      return new Response(came.status === 204 ? null : JSON.stringify(came), { status: came.status })
+    }
+    const [, id, isLabels] = /^\/api\/products\/(\d+)(\/labels)?$/.exec(pathname) ?? []
+    const said = pathname === '/api/products' ? { products: [row(12), row(13)] } : isLabels ? !isDown && { ...pages[Number(id)], forVersion: versions.labels } : id && product(Number(id))
+    return new Response(JSON.stringify(said || { code: 'busy', message: 'ไม่ว่าง' }), { status: said ? 200 : 503 })
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const nameOf = (each: Element) => each.getAttribute('aria-label') ?? each.textContent
+const buttons = (within: Element = document.body) => [...within.querySelectorAll('button')].map(nameOf)
+const push = async (name: string) => click(await until(() => {
+  const one = [...document.querySelectorAll('button')].findLast((each) => nameOf(each).startsWith(name))
+  if (!one || one.getAttribute('aria-disabled') === 'true') throw new Error(`no button ${name} in ${buttons().join()}`)
+  return one
+}))
+const part = () => [...document.querySelectorAll('[role=dialog] section')].find((each) => each.querySelector('h3')?.textContent === 'ฉลากยา')!
+const says = (...all: string[]) => until(() => { for (const one of all) expect(part().textContent).toContain(one) })
+const list = (name: string) => part().querySelector(`ul[aria-label="${name}"]`)?.textContent ?? ''
+const box = () => [...document.querySelectorAll<HTMLElement>('[role=dialog]')].slice(1).at(-1)
+const deciding = () => buttons(part()).filter((name) => /^(รับร่าง|ไม่รับร่าง|เลิกใช้ฉลาก)/.test(name))
+const both: Right[] = ['edit-products', 'classify-drugs']
+async function open(id = 12, rights = both) {
+  history.replaceState(null, '', `/catalog/products?ids=${id}`)
+  await mount(<Round><App rights={new Set(rights)} shopId={1} /></Round>)
+  await push(`Made-up ${id}`)
+  await says('ยังยืนยันความแรงไม่ได้')
+}
+const [accept, refuse, end] = ['รับร่าง ฉลากร้านสมมติ', 'ไม่รับร่าง ฉลากร้านสมมติ', 'เลิกใช้ฉลาก ฉลากร้านสมมติ']
+
+test('LBL-03/S64 every revision, who wrote it and who decided, and what was ended stands apart', async () => {
+  pages[12] = page(12, [
+    own(5, 9, [revision(5, { isAccepted: false, reason: 'เหตุสมมติ', decidedBy: null }), revision(4), draft(3), revision(2), revision(1, { isAccepted: false, reason: 'ก' })]),
+    own(7, 1, [revision(1, { isWithdrawn: true })]), own(9, 1, [revision(1, { drugKey: 'old' })]),
+  ], { choices: [made({ code: 'OWN-8', name: null, chosenAt: '2026-12-28T04:00:00Z', stopped: 'label_gone' })], ended: [own(8, 3, [draft(2), revision(1)], { endedAt: '2026-12-29T03:00:00Z', endedBy: 'สมมติ คนเลิก' })] })
+  await open()
+  const states = [...part().querySelectorAll('ul[aria-label="ประวัติฉลากของร้าน"] > li')].map((each) => [...each.querySelectorAll('li > p:first-child')].map((one) => one.textContent.replace('ฉบับที่ ', '')))
+  expect(states).toEqual([['5 ไม่รับ', '4 ใช้อยู่', '3 ไม่มีคนตัดสิน', '2 เคยใช้', '1 ไม่รับ'], ['1 หยุดใช้'], ['1 หยุดใช้'], ['2 ไม่มีคนตัดสิน', '1 เคยใช้']])
+  await says('เขียน: สมมติ คนเขียน · 27 ธ.ค. 2569 10:00 · ไม่รับ: ไม่ทราบ · 28 ธ.ค. 2569 10:00เหตุผลที่ไม่รับ: เหตุสมมติ', 'รับ: สมมติ เภสัช', 'เลิกใช้แล้ว: ฉลากร้านสมมติคนเลิกใช้: สมมติ คนเลิก · 29 ธ.ค. 2569 10:00')
+  await says('ฉลากนี้ถูกเลิกใช้', 'เดิมคือ ฉลากร้านสมมติ ')
+  expect([list('ร่างรอเภสัชกร'), deciding()]).toEqual(['', [end, end, end]]) // and none for the one that was ended
+})
+
+test('LBL-03/S65 a draft stands above everything else, line by line next to what is used', async () => {
+  await open()
+  const said = list('ร่างรอเภสัชกร')
+  expect(said).toMatch(/ร่างฉบับที่ 2 เทียบกับฉบับที่ 1 ที่รับล่าสุด.*ฉลากร้านสมมติ \(เหมือนเดิม\).*สำหรับ: .*\(เหมือนเดิม\).*ใช้สมมติ เพิ่ม.*ขนาดสมมติใหม่ เปลี่ยนเดิม: ขนาดสมมติเก่า.*ไม่มีในร่าง ตัดออกเดิม: เตือนสมมติ/)
+  expect(said).toContain('ร่างนี้มีบรรทัดขนาดยา')
+  expect(part().textContent.indexOf('ร่างรอเภสัชกร')).toBeLessThan(part().textContent.indexOf('ฉลากตั้งต้นให้'))
+  await until(() => expect(part().contains(document.activeElement)).toBe(true))
+})
+
+test('LBL-03/S65 LBL-03/S64 nothing was accepted before, there is no dose, and nobody knows who wrote it', async () => {
+  await open(13)
+  const said = list('ร่างรอเภสัชกร')
+  expect(said).toMatch(/ยังไม่มีฉบับที่รับแล้วให้เทียบ.*ร่างนี้ไม่มีบรรทัดขนาดยา.*เขียน: ไม่ทราบ/)
+  expect(said).not.toMatch(/เหมือนเดิม|เพิ่ม|เปลี่ยน/)
+})
+
+test('LBL-03/S66 LBL-03/S69 what stands in the dialog is what is accepted, and it says whose default changes in every shop', async () => {
+  await open()
+  await push(accept)
+  expect(box()!.textContent).toMatch(/ทุกสาขาของนิติบุคคล.*ขนาดสมมติใหม่ เปลี่ยนเดิม: ขนาดสมมติเก่า.*เป็นฉลากตั้งต้นให้ผู้ใหญ่อยู่.*เครื่องขายทุกสาขาจะเปลี่ยนเป็นของร่างนี้/)
+  pages[12]!.own = [own(5, 9, [draft(3), changed, revision(1)])] // somebody wrote another one since
+  await push('รับให้ทุกสาขา')
+  await says('รับร่างฉลาก ฉลากร้านสมมติแล้ว ทุกสาขา', 'ร่างฉบับที่ 3')
+  expect(sent).toEqual([['/api/products/12/own-label/decision', { id: 5, version: 7, forVersion: 1, decision: 'accept', reason: null }]])
+})
+
+test('LBL-03/S66 for others than before the default has to be chosen again', async () => {
+  pages[12]!.own = [own(5, 7, [draft(2, { text: text({ audience: 'child', maxAgeMonths: 72 }) }), revision(1)])]
+  await open()
+  await push(accept)
+  expect(box()!.textContent).toContain('จนกว่าจะเลือกฉลากตั้งต้นใหม่')
+  expect(box()!.textContent).not.toContain('จะเปลี่ยนเป็นของร่างนี้')
+})
+
+test('LBL-03/S66 who refuses says why, and without it nothing is sent', async () => {
+  await open()
+  await push(refuse)
+  expect(box()!.textContent).toContain('ฉบับที่ 1 ที่รับไว้แล้วไม่เปลี่ยน')
+  await push('ไม่รับร่างนี้')
+  expect([sent, box()!.textContent.includes('ใส่เหตุผลให้คนเขียนรู้')]).toEqual([[], true])
+  await choose(box()!.querySelector('input')!, 'เหตุสมมติ')
+  await push('ไม่รับร่างนี้')
+  await says('ไม่รับร่างฉลาก ฉลากร้านสมมติแล้ว')
+  expect(sent[0]![1]).toEqual({ id: 5, version: 7, forVersion: 1, decision: 'refuse', reason: 'เหตุสมมติ' })
+})
+
+test('LBL-03/S67 it asks before a label is ended for good, and says for whom it is the default', async () => {
+  pages[12]!.choices.push(made({ audience: 'child', symptom: 'สมมติ ก' }), made({ code: 'LBL-A', audience: 'any' }))
+  await open()
+  await push(end)
+  expect([sent, box()!.textContent]).toEqual([[], expect.stringMatching(/ย้อนกลับไม่ได้.*ตั้งต้นให้ผู้ใหญ่, เด็ก อาการ สมมติ กอยู่.*มีร่างที่รอเภสัชกรอยู่/)])
+  await push('ไม่ทำ')
+  expect(sent).toEqual([])
+  pages[12]!.choices = []
+  await push('ซ่อนฉลาก')
+  await push('ดูฉลากจากฐานกลาง')
+  await push(end)
+  expect(box()!.textContent).toContain('ตอนนี้ไม่ได้เป็นฉลากตั้งต้นให้ใคร')
+  await push('เลิกใช้ทุกสาขา')
+  await says('เลิกใช้ฉลาก ฉลากร้านสมมติแล้ว ทุกสาขา')
+  expect(sent.map(([, body]) => body)).toEqual([{ id: 5, version: 7, forVersion: 1, decision: 'end', reason: null }])
+})
+
+test.each([[{ drugKey: 'old' }, 'เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน'], [{ isWithdrawn: true }, 'ข้อความกลางในร่างนี้ถูกถอนแล้ว']])('LBL-03/S68 a draft that cannot be accepted says why: %o', async (rest, words) => {
+  pages[12]!.own = [own(5, 7, [draft(2, rest), revision(1)])]
+  await open()
+  await says(words, 'จึงรับไม่ได้')
+  expect(deciding()).toEqual([refuse, end])
+})
+
+test.each([
+  ['drug_changed', 'ข้อมูลของสินค้านี้ถูกแก้ไปก่อน'], ['changed', 'มีคนแก้ ตัดสิน หรือเลิกใช้ฉลากนี้ไปก่อน'], ['phrase_changed', 'ข้อความกลางในร่างนี้เปลี่ยนไป'],
+])('LBL-03/S69 %s: it says so, shows what there is now, and nobody decides for the person', async (code, words) => {
+  await open()
+  await push(accept)
+  reply = () => { pages[12]!.own = [own(5, 8, [draft(3), changed, revision(1)])]; return { status: 409, code, message: 'x' } }
+  await push('รับให้ทุกสาขา')
+  await says(`ยังไม่ได้รับร่างฉลาก ฉลากร้านสมมติ ${words}`, 'ร่างฉบับที่ 3')
+  await settled()
+  expect([sent.length, box(), part().textContent.includes('แล้ว ทุกสาขา')]).toEqual([1, undefined, false])
+})
+
+test('LBL-03/S69 without an answer nobody says that it is done, and nothing is decided before what is there now came', async () => {
+  await open()
+  await push(end)
+  reply = () => { isDown = true; return undefined }
+  const yes = [...box()!.querySelectorAll('button')].find((each) => each.textContent === 'เลิกใช้ทุกสาขา')!
+  await act(async () => { yes.click(); yes.click(); await Promise.resolve() })
+  await says('ไม่ทราบว่าเลิกใช้ฉลาก ฉลากร้านสมมติแล้วหรือยัง', 'ยังไม่ได้โหลดค่าตอนนี้')
+  expect([sent.length, part().textContent.includes('แล้ว ทุกสาขา')]).toEqual([1, false])
+  expect([...part().querySelectorAll('button')].filter((each) => deciding().includes(nameOf(each))).map((each) => each.getAttribute('aria-disabled'))).toEqual(['true', 'true', 'true'])
+})
+
+test.each([false, true])('LBL-03/S71 who is no pharmacist sees all of it and can press nothing, and so does who loses the right (lost: %s)', async (isLost) => {
+  await open(12, isLost ? both : ['edit-products'])
+  if (isLost) {
+    reply = () => ({ status: 403, code: 'forbidden', message: 'x' })
+    await push(accept)
+    await push('รับให้ทุกสาขา')
+    await says('ยังไม่ได้รับร่างฉลาก ฉลากร้านสมมติ คุณไม่มีสิทธิ์ของเภสัชกรในสาขานี้แล้ว')
+  }
+  await says('ร่างฉบับที่ 2 เทียบกับฉบับที่ 1', 'เขียน: สมมติ คนเขียน')
+  expect(deciding()).toEqual([])
+})
+
+test('LBL-03/S72 the labels are of the product that stands above them, not of a list that came later', async () => {
+  versions = { row: 2, details: 1, labels: 2 }
+  history.replaceState(null, '', '/catalog/products?ids=12')
+  await mount(<Round><App rights={new Set(both)} shopId={1} /></Round>)
+  await push('Made-up 12')
+  await says('สินค้านี้ถูกแก้หลังจากที่คุณเปิดหน้านี้')
+  await settled()
+  expect([list('ร่างรอเภสัชกร'), deciding()]).toEqual(['', []])
+})

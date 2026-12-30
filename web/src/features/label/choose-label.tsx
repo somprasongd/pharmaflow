@@ -23,8 +23,8 @@ const everywhere = 'มีผลกับทุกสาขาของนิต
 export const chosenFor = ({ audience, symptom }: Pick<MadeChoice, 'audience' | 'symptom'>) => `${people[audience]}${symptom ? ` อาการ ${symptom}` : ''}`
 
 /** The name now, or of what is not used any more the one that it had when somebody chose it. */
-const nameOf = ({ own }: ProductLabels, { code, name, stopped, chosenAt }: MadeChoice) =>
-  (stopped && own.find(({ id }) => code === `OWN-${id}`)?.revisions.find(({ isAccepted, decidedAt }) => isAccepted && decidedAt && new Date(decidedAt) <= new Date(chosenAt))?.text.name) || name || `ไม่ทราบชื่อฉบับเดิม (เลข ${code})`
+const nameOf = ({ own, ended }: ProductLabels, { code, name, stopped, chosenAt }: MadeChoice) =>
+  (stopped && [...own, ...ended].find(({ id }) => code === `OWN-${id}`)?.revisions.find(({ isAccepted, decidedAt }) => isAccepted && decidedAt && new Date(decidedAt) <= new Date(chosenAt))?.text.name) || name || `ไม่ทราบชื่อฉบับเดิม (เลข ${code})`
 
 const by = ({ chosenBy, chosenAt }: MadeChoice) => `คนเลือก: ${chosenBy ?? UNKNOWN} · ${formatDateTime(chosenAt)}`
 
