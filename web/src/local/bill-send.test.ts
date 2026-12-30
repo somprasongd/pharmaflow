@@ -71,6 +71,8 @@ function madeLocks() {
 }
 
 let [last, stops] = [0, [] as (() => void)[]]
+/** Those that the sender waits for. The store has some too, for when it does not answer. */
+const timers = new Set<unknown>()
 beforeEach(() => {
   last++
   localStorage.clear()
@@ -83,6 +85,16 @@ beforeEach(() => {
   })
   Object.defineProperty(navigator, 'locks', { value: madeLocks(), configurable: true })
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  timers.clear()
+  const { setTimeout: begin, clearTimeout: end } = globalThis
+  Object.assign(globalThis, {
+    setTimeout: (act: (...its: unknown[]) => void, ms?: number, ...its: unknown[]) => {
+      const timer = begin(() => { timers.delete(timer); act(...its) }, ms)
+      if (/\/(bill-send|event-first)\.ts/.test(new Error().stack!.split('\n')[2]!)) timers.add(timer) // who called this
+      return timer
+    },
+    clearTimeout: (timer?: ReturnType<typeof begin>) => { timers.delete(timer); end(timer) },
+  })
 })
 afterEach(() => { for (const stop of stops.splice(0)) stop(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
@@ -110,8 +122,14 @@ function tab() {
   return { db: opened.db, sale, bills, series, pull, number, sell, queue, start, states, left, shows }
 }
 async function ready() { const page = tab(); await page.pull(); await page.number(); return page }
+/** Until the sender has done all that it can and waits for the clock. Its own timer says so: what it kept before that can be read a moment too early,
+ *  and to count turns (settled) for each of many waits takes a busy machine longer than a test may take. */
+const asleep = () => until(() => expect(timers.size).toBeGreaterThan(0))
+const next = async () => { await asleep(); vi.runOnlyPendingTimers() }
 /** The next try, however long it waits. Not longer, as the store does not wait for ever either. */
 const later = async () => { vi.runOnlyPendingTimers(); await settled() }
+/** The time between two tries of what goes before a bill. */
+const pause = async () => { await asleep(); vi.advanceTimersByTime(between) }
 
 test('OFF-01/S144 OFF-01/S145 bills go by themselves in their order, as they were kept, and one whose answer was lost is there once', async () => {
   const page = await ready()
@@ -156,9 +174,12 @@ test.each([['kept', () => answer({ result: 'kept', billId: null, checks: 1 })], 
   expect(has().includes(uuid(1))).toBe(why === 'not_kept')
 })
 const broken = async () => answer({}, 500)
+/** Whether a bill still waits. If so, the sender waits for the clock by now. */
+const isLeft = (page: ReturnType<typeof tab>) => until(async () => { const { waiting } = await page.queue(); if (waiting) expect(timers.size).toBeGreaterThan(0); return waiting > 0 })
 /** Until nothing is left that waits, or it takes too many tries. */
 async function through(page: ReturnType<typeof tab>, most: number) {
-  for (let n = 0; n < most && (await page.queue()).waiting; n++) await later()
+  for (let n = 0; n < most && (await isLeft(page)); n++) vi.runOnlyPendingTimers()
+  await settled()
 }
 test('OFF-01/S147 a bill that fails each time is set apart after three tries, once the server took another one', async () => {
   const page = await ready()
@@ -279,7 +300,8 @@ test('OFF-01/S147 while the server is down it is asked twice at most each time, 
   server.says = broken
   for (let n = 0; n < 15; n++) {
     const { length } = events()
-    await later()
+    await next()
+    await asleep()
     expect(events().length - length).toBeLessThanOrEqual(2)
   }
   expect(await page.queue()).toMatchObject({ waiting: 5, stuck: [], needsPeople: false })
@@ -1128,11 +1150,10 @@ test.each((['hears', 'shifts'] as const).flatMap((kind) => [1, 3].map((rounds) =
   server[kind] = busy
   page.start()
   for (let round = 1; round <= rounds; round++) {
-    await settled()
-    await step(between)
+    await pause()
     await until(async () => expect(await page.queue()).toMatchObject({ times: round, because: 'server_error' }))
     expect(events()).toEqual([])
-    if (round < rounds) await later()
+    if (round < rounds) await next()
   }
   await page.sell(4)
   const numbered = await page.numbered()
@@ -1150,17 +1171,16 @@ test.each(['hears', 'shifts'] as const)('OFF-01/S304 PAY-03/S52 a server that st
   server[kind] = () => { asks++; return busy() }
   page.start()
   for (let round = 1; round <= 3; round++) {
-    await settled()
-    await step(between)
+    await pause()
     await until(async () => expect(await page.queue()).toMatchObject({ waiting: 3, times: round }))
     expect(events()).toEqual([])
-    await later()
+    await next()
   }
-  await step(between)
+  await pause()
   await until(() => expect(has()).toEqual([uuid(1)]))
   await settled()
   expect([has(), asks]).toEqual([[uuid(1)], 9])
-  await step(between)
+  await pause()
   await until(() => expect(has()).toEqual([1, 2, 3].map(uuid)))
   expect([asks, await page.states()]).toEqual([10, Array(3).fill('sent')])
   await page.sell(4)
@@ -1169,7 +1189,7 @@ test.each(['hears', 'shifts'] as const)('OFF-01/S304 PAY-03/S52 a server that st
   afterAMinute()
   await page.sell(5)
   await until(() => expect(asks).toBe(11))
-  await step(between)
+  await pause()
   await until(() => expect(has()).toHaveLength(5))
 })
 test.each(['hears', 'shifts'] as const)('OFF-01/S304 OFF-01/S147 a first bill that never gets through does not hold the good ones for ever while the server stays busy with %s', async (kind) => {
@@ -1180,8 +1200,8 @@ test.each(['hears', 'shifts'] as const)('OFF-01/S304 OFF-01/S147 a first bill th
   server.says = (id) => (id === uuid(1) ? broken() : undefined)
   page.start()
   for (let round = 1; round <= 8; round++) {
-    for (let n = 0; n < 4; n++) { await settled(); await step(between) }
-    await later()
+    for (let n = 0; n < 4 && (await isLeft(page)); n++) await pause()
+    if (await isLeft(page)) await next()
   }
   await until(() => expect(has()).toEqual([2, 3].map(uuid)))
   expect(await page.states()).toEqual(['stuck', 'sent', 'sent'])
@@ -1210,8 +1230,8 @@ test('OFF-01/S304 when the server is back while the first bill goes without, the
   server.hears = busy
   server.says = () => { server.hears = (ids) => { heard.push([ids, events()]); return all('ok')(ids) }; return undefined }
   page.start()
-  for (let round = 1; round <= 3; round++) { await settled(); await step(between); await until(async () => expect(await page.queue()).toMatchObject({ times: round })); await later() }
-  await step(between)
+  for (let round = 1; round <= 3; round++) { await pause(); await until(async () => expect(await page.queue()).toMatchObject({ times: round })); await next() }
+  await pause()
   await page.shows({ waiting: 0 })
   expect(heard).toEqual([[locked, [uuid(1)]]]) // between the first bill and the second one
   expect(events()).toEqual([1, 2, 3].map(uuid))
@@ -1225,11 +1245,10 @@ test.each([['at once', 0], ['after the second try', 1], ['after two rounds', 2]]
   const numbered = await page.numbered()
   server.isAway = true
   page.start()
-  await settled()
   for (let n = 0; n < rounds; n++) {
-    await step(between) // the second try, and then nothing is sent
+    await pause() // the second try, and then nothing is sent
     await until(async () => expect(await page.queue()).toMatchObject({ waiting: 2, times: n + 1, because: 'no_answer' }))
-    if (n < rounds - 1) await later()
+    if (n < rounds - 1) await next()
   }
   server.isAway = false
   await until(async () => { await later(); expect(has()).toHaveLength(2) })
@@ -1242,13 +1261,12 @@ test.each([['no answer', down], ['an error', broken]] as const)('OFF-01/S299 the
   ;[server.hears, server.me] = [says, says]
   page.start()
   for (let round = 1; round <= 3; round++) {
-    await settled()
-    await step(between)
+    await pause()
     await until(async () => expect(await page.queue()).toMatchObject({ waiting: 1, times: round }))
     expect(events()).toEqual([])
-    await later()
+    await next()
   }
-  await step(between)
+  await pause()
   await until(() => expect(has()).toEqual([uuid(1)]))
 })
 test('OFF-01/S300 before a bill that failed twice is said to be the one that is bad the server is asked, and none goes in front of it while that is away', async () => {
