@@ -1,5 +1,6 @@
 import { getSendOfflineReturnsUrl, getSendShiftEventsUrl } from '@/api/sale'
 import { first, longest, rest } from './bill-send'
+import { ofLabels } from './label-print'
 import { give, screenUrl, type Events, type One } from './event-give'
 import { shiftStore } from './shift-store'
 import { returnHereStore } from './return-here'
@@ -17,7 +18,7 @@ const patience = 30_000
 export const most = 50
 
 /** lock: only the tab that has this sends. */
-interface Kind<Its> { url: string; lock: string; /** One that does not get through goes first again. The store says when the others need not wait for it. */ isInOrder?: true; of: (opened: ReturnType<typeof openStore>) => Events<Its> }
+interface Kind<Its> { url: string; lock: string; /** One that does not get through goes first again. The store says when the others need not wait for it. */ isInOrder?: true; /** When the server takes fewer at once. */ atMost?: number; of: (opened: ReturnType<typeof openStore>) => Events<Its> }
 const ofScreen = { url: screenUrl, lock: 'pharmaflow-send-events', of: (opened: ReturnType<typeof openStore>) => unlockStore(opened) }
 const ofShifts = { url: getSendShiftEventsUrl(), lock: 'pharmaflow-send-shifts', of: shiftStore }
 const ofReturns = { url: '', lock: 'pharmaflow-send-returns', of: returnStore }
@@ -28,9 +29,11 @@ interface How { opened?: ReturnType<typeof openStore>; within?: number }
 export const keepSendingEvents = (how?: How) => keepGiving(ofScreen, how)
 export const keepSendingShifts = (how?: How) => keepGiving(ofShifts, how)
 export const keepSendingReturns = (how?: How) => keepGiving(ofReturnsHere, how)
+/** Each after its bill. */
+export const keepSendingLabels = (how?: How) => keepGiving(ofLabels, how)
 /** Only while somebody is here whom the server knows, as each return is of a person. */
 export const keepAskingForReturns = (how?: How) => keepGiving(ofReturns, how)
-function keepGiving<Its extends One>({ url, lock, of, isInOrder }: Kind<Its>, { opened = openStore(), within = patience }: How = {}) {
+function keepGiving<Its extends One>({ url, lock, of, isInOrder, atMost = most }: Kind<Its>, { opened = openStore(), within = patience }: How = {}) {
   const store = of(opened)
   const stopped = new AbortController()
   const { signal } = stopped
@@ -38,7 +41,7 @@ function keepGiving<Its extends One>({ url, lock, of, isInOrder }: Kind<Its>, { 
   const resting = new Map<string, ReturnType<typeof setTimeout>>()
   /** How often one failed that went alone. The others go first, so that no number of bad ones hides a good one. */
   const failed = new Map<string, number>()
-  let [atOnce, failures] = [most, 0]
+  let [atOnce, failures] = [atMost, 0]
 
   /** All that can go now. False: try again later. old: this page is, and a newer one can do it. */
   async function round(): Promise<boolean | 'old'> {
@@ -59,7 +62,7 @@ function keepGiving<Its extends One>({ url, lock, of, isInOrder }: Kind<Its>, { 
       }
       if (typeof left === 'string') return false
       for (const id of left) resting.set(id, setTimeout(() => { resting.delete(id); void turn() }, rest))
-      ;[atOnce, failures] = [most, 0]
+      ;[atOnce, failures] = [atMost, 0]
     }
   }
 
@@ -100,13 +103,13 @@ function keepGiving<Its extends One>({ url, lock, of, isInOrder }: Kind<Its>, { 
 /** Once, before this browser leaves the shop account: nothing of it can go after that. It always ends in time, and nobody has to know how. */
 export async function sendLast(within = 5_000, opened = openStore()) {
   const signal = AbortSignal.timeout(within)
-  async function all<Its extends One>({ url, of }: Kind<Its>) {
+  async function all<Its extends One>({ url, of, atMost = most }: Kind<Its>) {
     const store = of(opened)
     const its = await store.toSend()
     if ('is' in its) return
-    for (let i = 0; i < its.length && !signal.aborted; i += most) if (typeof (await give(url, store, its.slice(i, i + most), signal)) === 'string') return
+    for (let i = 0; i < its.length && !signal.aborted; i += atMost) if (typeof (await give(url, store, its.slice(i, i + atMost), signal)) === 'string') return
   }
-  await Promise.race([Promise.all([all(ofScreen), all(ofShifts), all(ofReturnsHere)]), new Promise((done) => signal.addEventListener('abort', done))])
+  await Promise.race([Promise.all([all(ofScreen), all(ofShifts), all(ofReturnsHere), all(ofLabels)]), new Promise((done) => signal.addEventListener('abort', done))])
   opened.db.close()
 }
 

@@ -392,7 +392,7 @@ export function SalePage({ onGone, onLines, onPay, onUnsure, isPayOpen, whyNoPay
           {scannedNotice}
         </ParkedDialog>
       )}
-      {asking?.labels && labelSet && <CartLabels sale={sale} set={labelSet} bills={bills} only={asking.labels === 'all' ? undefined : asking.labels} now={() => props.clock.now().at} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CartLabels>}
+      {asking?.labels && labelSet && <CartLabels sale={sale} by={around.person.id} set={labelSet} bills={bills} only={asking.labels === 'all' ? undefined : asking.labels} now={() => props.clock.now().at} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</CartLabels>}
       {asking?.create && props.onNewProduct && <NewProductDialog sale={sale} start={asking.create} drugs={set.drugs} central={central} now={() => props.clock.now().at} save={props.onNewProduct} checkPin={props.checkPin} staters={props.pins?.classify} focusAfter={() => search.current} onClose={(isAdded) => { if (isAdded && asking.create?.trouble !== undefined) sale.close(asking.create.trouble); setAsking(undefined) }}>{scannedNotice}</NewProductDialog>}
       {asking?.picture && compared && <PictureDialog sale={sale} line={compared} picture={asking.picture.blob} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</PictureDialog>}
       {asking && !asking.labels && !asking.create && !asking.picture && <HistoryDialog sale={sale} isOfTaker={asking.isOfTaker} drugs={set.drugs?.data ?? null} onAnew={bills.dropDraft} focusAfter={() => search.current} onClose={() => setAsking(undefined)}>{scannedNotice}</HistoryDialog>}

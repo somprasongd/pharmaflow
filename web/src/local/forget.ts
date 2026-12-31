@@ -1,5 +1,6 @@
 import type { Problem } from '@/api/api.gen.schemas'
 import { getDrugSet } from '@/api/sale'
+import { printStore } from './label-print'
 import { tillIn, type Till } from './sale-data'
 import { isSame, saleStore } from './sale-store'
 import { openStore } from './store'
@@ -80,6 +81,7 @@ export function keepForgetting() {
   const { signal } = stopped
   const opened = openStore()
   const store = saleStore(opened)
+  const prints = printStore(opened)
   const { marked, forget } = forgetter(store)
   let isOut = false
   /** That the sign-in screen came is kept. Without it nobody can tell whether the bills here are of this server (origin.ts). */
@@ -98,6 +100,7 @@ export function keepForgetting() {
     if (isOut) await note()
     const left = marked()
     if (left !== null) await forget(left)
+    await prints.sweep()
     if (isOut && !signal.aborted) await askRevoked()
   }
   void turn()

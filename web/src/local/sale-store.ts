@@ -40,10 +40,10 @@ export function saleStore({ db, inOne, watch }: Store) {
   const added = db.table<AddedRow, number>('added')
   const [rows, products, lots] = [db.table<InfoRow | TillRow | FirstRow, string>('sale'), db.table<ProductInShop, number>('products'), db.table<Lot, number>('lots')]
   /** Only these: a bill that was not sent is in another table. carts: what is being sold (cart-store.ts). unlock: what it is unlocked with (unlock-store.ts).
-   *  added: products that the server may not have yet. A bill that was not sent says all of those again. */
-  const mine = [rows, products, lots, db.table('drugs'), db.table('labels'), db.table('carts'), db.table('unlock'), added]
+   *  printed: labels, with who takes the drug (label-print.ts). added: products that the server may not have yet. A bill that was not sent says all of those again. */
+  const mine = [rows, products, lots, db.table('drugs'), db.table('labels'), db.table('carts'), db.table('unlock'), added, db.table('printed')]
   /** Of another installation, or of a device of before that had the same numbers. One that does not say whose it is stays. In the transaction of a set. */
-  const clearOthers = (set: SetInfo) => Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), ...['carts', 'unlock', 'added'].map((its) => db.table<Here>(its).filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete())])
+  const clearOthers = (set: SetInfo) => Promise.all([dropSeals(db, (e) => !isSameHere(e, set)), ...['carts', 'unlock', 'added', 'printed'].map((its) => db.table<Here>(its).filter((r) => !!tillIn(r) && !isSameHere(r, set)).delete())])
   const bills = db.table<KeptBill, string>('bills')
   const origin = originTables(db)
   const withEvents = [...mine, eventsOf(db)]

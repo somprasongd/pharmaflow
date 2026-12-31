@@ -12,7 +12,7 @@ import { UNKNOWN } from '@/ui/unknown'
 // What the page to sell on says of the data that it sells from, and of the time (test/scenarios/OFF-01.md, from S57 on).
 
 /** can: what somebody may press. ask: ask the server now. load: load the page again. seen, left, sent: say that they know. */
-export interface Told { kind: 'block' | 'warn' | 'unknown'; title: string; text: string; can?: 'ask' | 'load' | 'seen' | 'left' | 'sent' }
+export interface Told { kind: 'block' | 'warn' | 'unknown'; title: string; text: string; can?: 'ask' | 'load' | 'seen' | 'left' | 'sent' | 'labels' }
 
 export const timeOf = (at: number) => formatDateTime(new Date(at).toISOString())
 
@@ -182,6 +182,9 @@ export const ifSame = 'ถ้าเครื่องที่ขายบิล
 const count = (n: number) => n.toLocaleString('en-US')
 const billsOf = (its: Queue['stuck'], all: number) => [...its.slice(0, 3).map(({ no }) => no), all > 3 || all > its.length ? `รวม ${count(all)} ใบ` : ''].filter(Boolean).join(', ')
 const told = (n: number, title: string, text: string, can?: 'seen' | 'left' | 'sent'): Told[] => (n ? [{ kind: 'warn', title: `มีบิล ${count(n)} ใบ${title}`, text, ...(can && { can }) }] : [])
+
+/** bills: the numbers of those with a label that the server does not take. Never for whom it was. */
+export const labelNotes = (bills: readonly string[]): Told[] => (bills.length ? [{ kind: 'warn', title: `มีฉลากของบิล ${count(bills.length)} ใบที่เซิร์ฟเวอร์ไม่รับ`, text: `บิลและฉลากที่พิมพ์ไปไม่เปลี่ยน แต่ฉลากนี้ไม่อยู่กับบิลในระบบ (${bills.slice(0, 3).map((no) => no || 'ไม่ทราบเลขบิล').join(', ')}${bills.length > 3 ? ' และบิลอื่น' : ''}) แจ้งเจ้าของร้าน แล้วกดรับทราบ`, can: 'labels' }] : [])
 
 /** Of the bills that are not on the server only those that somebody has to do something about. The others go by themselves. */
 export function queueNotes(queue: Pick<Queue, 'stuck' | 'unreadable' | 'otherServer' | 'left' | 'elsewhere' | 'sentElsewhere'> | undefined, isStopped = false): Told[] {
