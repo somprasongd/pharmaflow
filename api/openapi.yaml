@@ -2173,7 +2173,7 @@ paths:
               schema: { $ref: "#/components/schemas/BillReturned" }
         "409":
           description: >-
-            Nothing was saved. amount_changed: amountSatang is not what the server makes of it, and the answer has the right one. returned_too_many: more than was sold from the lot and did not come back yet. goods_not_received: the line was
+            Nothing was saved. amount_changed: amountSatang is neither what the server makes of the goods nor that with its cash raised as cashStepSatang of BillReturns says, and the answer has the first. returned_too_many: more than was sold from the lot and did not come back yet. goods_not_received: the line was
             sold before the goods were received, so receive them first. lot_expired: the day of the lot is over, so it cannot be sellable. line_not_in_stock: the line never took anything from the stock, or not all when isVoid. bill_not_whole: isVoid, and something is left. bill_amount_unknown: the bill does not say every quantity and amount. bill_amount_wrong: its amounts do
             not add up. request_reused: the key is of another request. asked_before: nothing is recorded with this key, and who asked for it is somebody else (staffId), or it was before the server was restored (epoch), or the device said since that it is unused (ShiftEvents)
           content:
@@ -2250,7 +2250,7 @@ paths:
       summary: Say that somebody looked at an entry, and why nothing more has to be done about it
       description: >-
         It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and
-        gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, used the device then, gave its discount, set a price in it, added a product or said its legal class, approved something, said that goods had not expired or saw that its money came in, by anything that came for the entry, does not close it while somebody else in the shop can
+        gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, used the device then, gave its discount, set a price in it, added a product or said its legal class, approved something, said that goods had not expired, saw that its money came in or gave money back for it without the server, by anything that came for the entry, does not close it while somebody else in the shop can
       requestBody:
         required: true
         content:
@@ -3104,16 +3104,25 @@ components:
       properties:
         returnId: { type: integer, format: int64 }
         no: { type: string, description: "Such as RF-RX-2569-12-A-000001-1" }
-        at: { type: string, format: date-time }
-        staffId: { type: integer, format: int64 }
+        at: { type: [string, "null"], format: date-time, description: "When the customer got the money. Null: it was made without the server, and nobody knows when" }
+        receivedAt: { type: string, format: date-time, description: "When the server got it. Only there when at is null" }
+        staffId: { type: [integer, "null"], format: int64, description: "Null: it was made without the server, and nobody knows by whom" }
         staffName: { type: [string, "null"] }
         deviceId: { type: integer, format: int64 }
         deviceName: { type: string }
         isVoid: { type: boolean, description: The whole bill was cancelled }
-        amountSatang: { type: integer, format: int64, description: What the customer got }
+        amountSatang: { type: [integer, "null"], format: int64, description: "What the customer got. Null: not known, and then why of BillReturns is bill_amount_unknown" }
         reason: { type: string, description: "As somebody typed it, so it may say something about health. Not there without the right refund" }
         lines: { type: array, items: { $ref: "#/components/schemas/BillReturnedLine" } }
-        payments: { type: array, items: { $ref: "#/components/schemas/BillReturnedPayment" } }
+        payments: { type: array, items: { $ref: "#/components/schemas/BillReturnPaid" } }
+    BillReturnPaid:
+      type: object
+      description: "One way that money went back. Null is not known, only when it was made without the server"
+      required: [method, channel, amountSatang]
+      properties:
+        method: { oneOf: [{ $ref: "#/components/schemas/BillPayMethod" }, { type: "null" }] }
+        channel: { type: [string, "null"], description: What the shop called it }
+        amountSatang: { type: [integer, "null"], format: int64 }
     BillReturnedLine:
       type: object
       required: [line, lotId, qty, condition, amountSatang]
@@ -3122,7 +3131,7 @@ components:
         lotId: { type: integer, format: int64 }
         qty: { type: integer, format: int32 }
         condition: { $ref: "#/components/schemas/BillReturnedLineCondition" }
-        amountSatang: { type: integer, format: int64, description: Its part of netSatang }
+        amountSatang: { type: [integer, "null"], format: int64, description: "Its part of netSatang. Together they may differ from what the customer got by what the bill was rounded by when it was paid, and by what the cash was raised by, see cashStepSatang of BillReturns. Null: not known" }
     BillReturnedPayment:
       type: object
       required: [method, channel, amountSatang]
@@ -3368,9 +3377,10 @@ components:
       required: [count, paid]
       properties:
         count: { type: integer, format: int64 }
+        unknownCount: { type: integer, format: int64, description: "Those of which nobody can tell every way and amount, so there may be more than paid says. cash_unknown counts them too. Not there: none" }
         paid:
           type: array
-          description: "Each way that money went back once. Empty: there was none to give back. Only cash changes netSatang"
+          description: "Each way that money went back once. Empty: there was none to give back, or see unknownCount. Only cash changes netSatang"
           items: { $ref: "#/components/schemas/ShiftReturnPaid" }
     ShiftReturnPaid:
       type: object
@@ -3387,8 +3397,8 @@ components:
           enum: [missing, unread, clash, series_not_given, cash_unknown, by_time, not_opened, opened_again, closed_again, overlap, before_open, after_close, order_unknown]
           description: >-
             missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the
-            device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that
-            only the time of the server does. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+            device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills, returns and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that
+            only a time does: that of the server, or of the device for one that it made without the server. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
         count: { type: integer, format: int64 }
     ShiftDetails:
       type: object

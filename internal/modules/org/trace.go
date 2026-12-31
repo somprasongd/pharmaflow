@@ -67,7 +67,8 @@ var traced = map[string]tracedTable{
 	"org.device_session": {orgapi.TraceKindDevice, "การเข้าใช้ของเครื่อง", "device_id", []tracedField{
 		{"staff_id", "เข้าใช้ด้วยบัญชีของ", personField}, {"ended_at", "ออกเมื่อ", orgapi.FieldTime}, {"ended_by", "คนที่ให้ออก", personField}}},
 	"sale.sale_return": {orgapi.TraceKindBill, "ใบคืนสินค้า", "", []tracedField{
-		{"sale_id", "เลขภายในของบิล", orgapi.FieldText}, {"n", "ลำดับใบคืนของบิล", orgapi.FieldText}, {"amount", "คืนเงิน", satangField}, {"is_void", "ยกเลิกทั้งบิล", orgapi.FieldYesNo}}},
+		{"sale_id", "เลขภายในของบิล", orgapi.FieldText}, {"n", "ลำดับใบคืนของบิล", orgapi.FieldText}, {"amount", "คืนเงิน", satangField}, {"is_void", "ยกเลิกทั้งบิล", orgapi.FieldYesNo},
+		{"returned_by", "คนที่คืนตอนไม่มีเซิร์ฟเวอร์", personField}}},
 
 	"org.staff":        {orgapi.TraceKindStaff, "พนักงาน", "id", nil}, // also of the shop when something happened to a person, such as pauseLifted
 	"org.account":      {orgapi.TraceKindStaff, "บัญชีของเจ้าของ", "", nil},
@@ -221,19 +222,23 @@ func (n names) save(s audit.Save) orgapi.TraceSave {
 			out.Did = append(out.Did, did)
 		}
 		if e.Table != "" {
-			out.Rows = append(out.Rows, n.row(e))
+			out.Rows = append(out.Rows, n.row(e, s.Staff))
 		}
 	}
 	return out
 }
 
-func (n names) row(e audit.Entry) orgapi.TraceRow {
+// staff: who did it. 0: a job of the server.
+func (n names) row(e audit.Entry, staff int64) orgapi.TraceRow {
 	about := traced[e.Table]
 	out := orgapi.TraceRow{Kind: about.kind, Label: about.label, Name: n.subject(e), Change: orgapi.TraceRowChange(e.Change), Fields: []orgapi.TraceField{}}
 	for _, f := range about.fields {
 		before, had := e.Before[f.column]
 		after, has := e.After[f.column]
 		if !had && !has && !slices.Contains(e.Other, f.column) {
+			continue
+		}
+		if f.column == "returned_by" && before == nil && after == nil && staff != 0 { // with the server, and the save says who
 			continue
 		}
 		if e.Table == "org.pharmacist_post" { // its rows are only added
@@ -258,8 +263,11 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 			}
 		}
 		if f.kind == satangField { // its rows are only added
-			satang := number(after)
-			f.kind, after = orgapi.FieldText, new(fmt.Sprintf("%d.%02d บาท", satang/100, satang%100))
+			f.kind = orgapi.FieldText
+			if after != nil {
+				satang := number(after)
+				after = new(fmt.Sprintf("%d.%02d บาท", satang/100, satang%100))
+			}
 		}
 		if f.kind == digitsField {
 			f.kind = orgapi.FieldText

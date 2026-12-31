@@ -151,7 +151,7 @@ func paysBack(all []saleapi.BillReturnedPayment, satang int64) (rows []saledb.Ad
 			return nil, problem.Wrong(problem.Field{Name: fmt.Sprintf("payments.%d.%s", i, wrong), Message: "ใช้ค่านี้คืนเงินไม่ได้ จำนวนเงินต้องมากกว่า 0 และรวมกันไม่เกินยอดคืน"})
 		}
 		satang -= p.AmountSatang
-		rows = append(rows, saledb.AddReturnPaymentParams{Method: string(p.Method), Channel: channel, Amount: p.AmountSatang})
+		rows = append(rows, saledb.AddReturnPaymentParams{Method: new(string(p.Method)), Channel: channel, Amount: &p.AmountSatang})
 	}
 	if satang != 0 {
 		return nil, problem.Wrong(problem.Field{Name: "payments", Message: "ใส่จำนวนเงินทุกวิธีรวมกันให้เท่ายอดคืน"})
@@ -215,10 +215,10 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 			return err
 		}
 		if isThere {
-			if was.SaleID != bill || !bytes.Equal(was.ContentHash, hash[:]) {
+			if was.Amount == nil || was.SaleID != bill || !bytes.Equal(was.ContentHash, hash[:]) {
 				return errReused
 			}
-			out = saleapi.BillReturned{ReturnId: was.ID, No: was.ReturnNo, AmountSatang: was.Amount, At: was.CreatedAt.Time}
+			out = saleapi.BillReturned{ReturnId: was.ID, No: was.ReturnNo, AmountSatang: *was.Amount, At: was.CreatedAt.Time}
 			return nil
 		}
 		reason, ok := org.Detail(&in.Reason, 200)
@@ -278,31 +278,38 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 		if err := audit.Do(ctx, tx, goodsReturned, ""); err != nil { // the return has the reason
 			return err
 		}
-		added, err := q.AddReturn(ctx, saledb.AddReturnParams{Shop: who.Shop, Sale: bill, N: int64(len(b.returns) + 1), Event: id, ContentHash: hash[:], Reason: *reason, Amount: total, IsVoid: in.IsVoid, Series: in.Series, Seq: in.Seq})
-		if db.NoRow(err) { // of another bill, at the same moment
-			return errReused
-		} else if err != nil {
-			return err
-		}
-		out = saleapi.BillReturned{ReturnId: added.ID, No: added.ReturnNo, AmountSatang: total, At: added.CreatedAt.Time}
-		for _, p := range payments {
-			p.Return = added.ID
-			if err := q.AddReturnPayment(ctx, p); err != nil {
-				return err
-			}
-		}
-		moves := make([]stock.Movement, len(parts))
-		for i, p := range parts {
-			line, err := q.AddReturnLine(ctx, saledb.AddReturnLineParams{Return: added.ID, Line: b.lines[p.line].id, Lot: p.lot, Qty: p.qty, Condition: string(p.condition), Amount: each[i]})
-			if err != nil {
-				return err
-			}
-			moves[i] = stock.Movement{Ref: fmt.Sprintf("sale.sale_return_line:%d", line), Type: stock.Return, Lot: p.lot, To: stock.Quarantined, Qty: p.qty, Reason: "ลูกค้าคืนสินค้า"}
-			if p.condition == saleapi.ReturnedSellable {
-				moves[i].To = stock.Sellable
-			}
-		}
-		return s.stock.Move(ctx, tx, moves)
+		out, err = s.addReturn(ctx, tx, b, saledb.AddReturnParams{Sale: bill, Event: id, ContentHash: hash[:], Reason: reason, Amount: &total, IsVoid: in.IsVoid, Series: in.Series, Seq: in.Seq}, payments, parts, each)
+		return err
 	})
 	return out, err
+}
+
+// addReturn writes a return of b and moves its goods. each is what each of the parts comes to. errReused: this shop has a return with this event.
+func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts []part, each []int64) (out saleapi.BillReturned, err error) {
+	q := saledb.New(tx)
+	row.Shop, row.N = tx.Actor().Shop, int64(len(b.returns)+1)
+	added, err := q.AddReturn(ctx, row)
+	if db.NoRow(err) { // of another bill, at the same moment
+		return out, errReused
+	} else if err != nil {
+		return out, err
+	}
+	for _, p := range payments {
+		p.Return = added.ID
+		if err := q.AddReturnPayment(ctx, p); err != nil {
+			return out, err
+		}
+	}
+	moves := make([]stock.Movement, len(parts))
+	for i, p := range parts {
+		line, err := q.AddReturnLine(ctx, saledb.AddReturnLineParams{Return: added.ID, Line: b.lines[p.line].id, Lot: p.lot, Qty: p.qty, Condition: string(p.condition), Amount: &each[i]})
+		if err != nil {
+			return out, err
+		}
+		moves[i] = stock.Movement{Ref: fmt.Sprintf("sale.sale_return_line:%d", line), Type: stock.Return, Lot: p.lot, To: stock.Quarantined, Qty: p.qty, Reason: "ลูกค้าคืนสินค้า"}
+		if p.condition == saleapi.ReturnedSellable {
+			moves[i].To = stock.Sellable
+		}
+	}
+	return saleapi.BillReturned{ReturnId: added.ID, No: added.ReturnNo, AmountSatang: *row.Amount, At: added.CreatedAt.Time}, s.stock.Move(ctx, tx, moves)
 }

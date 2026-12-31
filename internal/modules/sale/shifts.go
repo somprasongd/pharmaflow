@@ -105,10 +105,11 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, seesCash bool, now t
 			if err != nil {
 				return err
 			}
-			last := int64(0)
+			all := givenBack{}
 			for _, b := range back {
-				out.Outside.Returns = give(out.Outside.Returns, &last, b.ReturnID, b.Method, b.Amount)
+				all.add(b.ReturnID, b.Method, b.Amount, b.IsUnknown)
 			}
+			out.Outside.Returns = all.to
 		}
 		kept, err := q.KeptOfShifts(ctx, saledb.KeptOfShiftsParams{Shop: who.Shop, Device: p.DeviceId})
 		for _, k := range kept {

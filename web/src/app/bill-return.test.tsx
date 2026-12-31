@@ -84,6 +84,21 @@ async function open({ mayRefund = true, at = '?bill=5' } = {}) {
 async function begin(what = 'คืนสินค้า') { await push(what); await click(button('ลูกค้าเปลี่ยนใจ')) }
 const untold = async () => { const is = await returnStore(opened()).untold(); if ('is' in is) throw new Error(is.error); return is.map((r) => r.outcome.is) }
 
+test('BIL-03/S67 a return that a device made alone, of nobody that anybody knows', async () => {
+  back = of(2000, [can(1, 10, 2000, [lot(1, 10, { returnedQty: 5, leftQty: 5 })])], { returns: [{ ...before(1000), staffId: null, staffName: null, lines: [{ line: 1, lotId: 1, qty: 5, condition: 'unchecked', amountSatang: null }] }] })
+  await open()
+  await shows('ไม่ทราบคนคืน · คืนเงิน 10.00')
+  expect(text()).not.toContain('ไม่ทราบเวลาที่คืน')
+})
+
+test('BIL-03/S67 a return of which nobody knows when, how or how much', async () => {
+  back = of(2000, [can(1, 10, 2000, [lot(1, 10)])], { why: 'bill_amount_unknown', paidSatang: null, leftSatang: null, returns: [{ ...before(1000), at: null, receivedAt: '2026-12-02T01:00:00Z', amountSatang: null, payments: [{ method: null, channel: null, amountSatang: null }] }] })
+  await open()
+  await shows('ไม่ทราบเวลาที่คืน (เซิร์ฟเวอร์ได้รับ 2 ธ.ค. 2569 08:00')
+  for (const words of ['คืนเงินไปแล้ว ไม่ทราบ', 'คืนเงิน ไม่ทราบ (วิธีไม่ทราบ ไม่ทราบ)']) expect(text()).toContain(words)
+  expect(begins()).toEqual([])
+})
+
 test('BIL-03/S40 whoever sees the bill sees what came back, only who may give money back can begin, and without an answer nobody can', async () => {
   back = of(2000, [can(1, 10, 2000, [lot(1, 10, { returnedQty: 5, leftQty: 5 })])], { returns: [{ ...before(1000), lines: [{ line: 1, lotId: 1, qty: 5, condition: 'unchecked', amountSatang: 1000 }] }] })
   const close = await open({ mayRefund: false })
