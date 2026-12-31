@@ -58,11 +58,11 @@ export function shiftStore({ db, inOne, watch }: Store) {
 
   const whose = () => hereNow(db)
 
-  async function look(): Promise<{ seen: ShiftSeen; rows: ShiftRow[]; damaged: ShiftRow[]; open: ShiftRow | null; unsent: number; unknownReturns: number }> {
+  async function look(): Promise<{ here: HereNow | null; seen: ShiftSeen; rows: ShiftRow[]; damaged: ShiftRow[]; open: ShiftRow | null; unsent: number; unknownReturns: number }> {
     const here = await whose()
     const { rows, damaged } = here ? await rowsOf(db, here) : { rows: [], damaged: [] }
     const open = openOf(rows)
-    const as = (seen: ShiftSeen) => ({ seen, rows, damaged, open, unsent: goingOf({ rows, damaged }, here).length, unknownReturns: [...rows, ...damaged].filter(isUnknown).length })
+    const as = (seen: ShiftSeen) => ({ here, seen, rows, damaged, open, unsent: goingOf({ rows, damaged }, here).length, unknownReturns: [...rows, ...damaged].filter(isUnknown).length })
     if (!here) return as({ is: 'none' })
     if (unreadOf(rows, damaged).length) return as({ is: 'unread' })
     if (open) return as({ is: 'open', shift: { id: open.shiftId, openedAt: open.at, staffId: open.staffId, isByProgram: open.isByProgram === true, floatSatang: floatOf(rows, open) } })
@@ -73,9 +73,11 @@ export function shiftStore({ db, inOne, watch }: Store) {
 
   return {
     now: () => inOne('r', all, () => look().then(({ seen }) => seen)),
+    /** returns: how many the server that is there now does not have yet. */
+    waits: () => inOne('r', all, () => look().then(({ seen, rows, damaged, here }) => ({ seen, returns: goingOf({ rows, damaged }, here).filter((r) => r.kind === 'return').length }))),
     /** For the dialog of the shift. seesExpected: whoever looks may see how much there should be (docs/design/03, section 3). */
     view: (seesExpected: boolean) => inOne('r', all, async (): Promise<ShiftView> => {
-      const { seen, rows, damaged, open, ...waits } = await look()
+      const { here: _, seen, rows, damaged, open, ...waits } = await look()
       if (seen.is !== 'open' || !open) return { seen, isCounted: false, moved: [], isShort: false, mark: '', ...waits }
       const { satang: net, mark } = await netOf(db, rows, open)
       const [{ floatSatang }, given] = [seen.shift, open.amountSatang]
@@ -155,13 +157,17 @@ export function shiftStore({ db, inOne, watch }: Store) {
   }
 }
 
-/** For a page that shows it: at the beginning, and whenever it may not be the same. Gives what stops it. */
-export function watchShift(opened: ReturnType<typeof openStore>, tell: (its: ShiftSeen) => void) {
+/** For a page that shows it, and how many returns wait to be sent, when that can be read: at the beginning, and whenever it may not be the same. Gives what stops it. */
+export function watchShift(opened: ReturnType<typeof openStore>, tell: (its: ShiftSeen, returns?: number) => void) {
   const store = shiftStore(opened)
   let last = 0
   const stop = store.watch(() => {
     const its = ++last
-    void store.now().then((now) => { if (its === last && !(now.is === 'failed' && now.because !== 'storage')) tell(now.is === 'failed' ? { is: 'unread' } : now) })
+    void store.waits().then((now) => {
+      if (its !== last) return
+      if ('seen' in now) tell(now.seen, now.returns)
+      else if (now.because === 'storage') tell({ is: 'unread' })
+    })
   })
   // What is still being read when it stops is told to nobody.
   return () => { last++; stop() }
