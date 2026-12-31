@@ -506,7 +506,7 @@ type BillLineCheck struct {
 	// HasBarcode The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode
 	HasBarcode *string `json:"hasBarcode,omitempty"`
 
-	// KindNow What that product is now, or else what the product of the line is when classSaid is there, to compare. Not there: nothing to compare, or its kind is not known
+	// KindNow What that product is now, or else what the product of the line is when classSaid is there or the line has new_class_differs, to compare. Not there: nothing to compare, or its kind is not known
 	KindNow *string `json:"kindNow,omitempty"`
 
 	// LegalClassNow The same of its legal class. Not there also when it is no drug

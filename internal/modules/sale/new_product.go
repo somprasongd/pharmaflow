@@ -101,7 +101,7 @@ func (s *Service) addProducts(ctx context.Context, tx *db.Tx, b Bill, units []ca
 }
 
 // addProduct makes one, or nothing when another product has its barcode: nobody but people can say that it is the same. why: what is wrong with who said
-// its class. That is told until a pharmacist has confirmed the product.
+// its class. That is told until a pharmacist has confirmed the product, once.
 func (s *Service) addProduct(ctx context.Context, tx *db.Tx, id pgtype.UUID, b Bill, p NewProduct, now time.Time, others []int64, by proof) (made catalog.AddedFromTill, why string, err error) {
 	in := catalog.FromTill{ID: id.Bytes, Name: *text(&p.Name), Unit: *text(&p.Unit), Satang: amount(p.Satang), Barcode: text(p.Barcode), By: p.By}
 	if slices.Contains(others, amount(p.By)) {
@@ -114,7 +114,7 @@ func (s *Service) addProduct(ctx context.Context, tx *db.Tx, id pgtype.UUID, b B
 			if slices.Contains(others, amount(p.Drug.By)) {
 				in.Drug.By = nil
 			}
-			if why, err = whoClassed(ctx, tx, b, in, by); err != nil {
+			if why, err = whoClassed(ctx, tx, b, p, in, by); err != nil {
 				return err
 			}
 			in.Drug.IsRight = why == ""
@@ -127,7 +127,7 @@ func (s *Service) addProduct(ctx context.Context, tx *db.Tx, id pgtype.UUID, b B
 	if err == nil && !errors.Is(failed, errTaken) {
 		err = failed
 	}
-	if made.IsChecked {
+	if made.WasChecked {
 		why = ""
 	}
 	return made, why, err
@@ -143,11 +143,12 @@ func pastOf(said *string, now time.Time) *time.Time {
 }
 
 // whoClassed says why the class of a new product does not count as confirmed by who said it. Empty: that person might say so then, as ofApprovals looks at who
-// approved. A time after the sale, or from before somebody added the product, cannot be right.
-func whoClassed(ctx context.Context, r db.Reader, b Bill, p catalog.FromTill, by proof) (string, error) {
+// approved, and their PIN proves that they did. A time after the sale, or from before somebody added the product, cannot be right. That they might not comes
+// first: it hangs on no PIN.
+func whoClassed(ctx context.Context, r db.Reader, b Bill, said NewProduct, p catalog.FromTill, by proof) (string, error) {
 	at := p.Drug.At
 	sold, isSold := moment(time.RFC3339, b.SoldAt)
-	if p.Drug.By == nil || at == nil || by.isClockOther || !isSold || at.After(sold.Add(fastClock)) || p.At != nil && at.Before(p.At.Add(-fastClock)) {
+	if p.Drug.By == nil || at == nil || p.At == nil || by.isClockOther || by.isRestored || !isSold || at.After(sold.Add(fastClock)) || at.Before(p.At.Add(-fastClock)) {
 		return NewClassUnproven, nil
 	}
 	people, err := org.PeopleAt(ctx, r, *at, []int64{*p.Drug.By})
@@ -159,6 +160,9 @@ func whoClassed(ctx context.Context, r db.Reader, b Bill, p catalog.FromTill, by
 		return NewClassUnproven, nil
 	case !who.May(org.Classify):
 		return NewClassNoRight, nil
+	}
+	if isProven, err := said.isProven(ctx, r, *at); err != nil || !isProven {
+		return NewClassUnproven, err
 	}
 	return "", nil
 }

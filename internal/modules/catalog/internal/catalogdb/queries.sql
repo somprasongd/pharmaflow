@@ -43,6 +43,7 @@ on conflict (organization_id, item_id) do nothing returning id;
 -- name: SaveProduct :exec
 -- checked: the one who saves confirms what is saved now. check_again: what a pharmacist confirmed before does not hold any more.
 -- renamed: the picture may show something else now.
+with confirmed as (update catalog.till_product t set confirmed_at = now() where sqlc.arg(checked)::boolean and t.product_id = sqlc.arg(id) and t.confirmed_at is null)
 update catalog.product p set
   kind = sqlc.narg(kind)::text,
   kind_by = case when p.kind is not distinct from sqlc.narg(kind)::text then p.kind_by when sqlc.narg(kind)::text is not null then sqlc.arg(by)::bigint end,
@@ -437,13 +438,13 @@ select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || sqlc.ar
 
 -- name: FindTillProduct :one
 -- The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one.
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked,
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
 
 -- name: AddTillProduct :exec
-insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at)
-values (sqlc.arg(product), sqlc.arg(till_id), sqlc.arg(name), sqlc.arg(unit_name), sqlc.arg(price_satang), sqlc.narg(barcode_id), sqlc.narg(said_by), sqlc.narg(said_at), sqlc.narg(class_said), sqlc.narg(class_by), sqlc.narg(class_at));
+insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at, confirmed_at)
+values (sqlc.arg(product), sqlc.arg(till_id), sqlc.arg(name), sqlc.arg(unit_name), sqlc.arg(price_satang), sqlc.narg(barcode_id), sqlc.narg(said_by), sqlc.narg(said_at), sqlc.narg(class_said), sqlc.narg(class_by), sqlc.narg(class_at), case when sqlc.arg(checked)::boolean then sqlc.narg(class_at)::timestamptz end);
 
 -- name: LookAtTillProduct :exec
 update catalog.till_product t set looked_at = now(), looked_by = sqlc.arg(by)::bigint where t.product_id = sqlc.arg(product) and t.looked_at is null;

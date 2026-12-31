@@ -243,13 +243,14 @@ func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.B
 			}
 			out.Costs = &all
 		}
-		out.Lines, out.Asked, err = linesOf(ctx, r, id, who.seesQueue)
+		out.Lines, out.Asked, err = linesOf(ctx, r, id, out.Reasons)
 		return err
 	})
 	return out, err
 }
 
-func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all []saleapi.BillLine, asked *saleapi.BillDetailsAsked, err error) {
+// linesOf reads the lines of a bill. reasons: why people look at it. Nil: whoever asks does not see the queue.
+func linesOf(ctx context.Context, r db.Reader, bill int64, reasons *[]saleapi.BillQueueReason) (all []saleapi.BillLine, asked *saleapi.BillDetailsAsked, err error) {
 	q, shop := saledb.New(r), r.Actor().Shop
 	rows, err := q.BillLines(ctx, saledb.BillLinesParams{Shop: shop, Sale: bill})
 	if err != nil {
@@ -267,7 +268,8 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 	var said Bill // only the prices that somebody set, how much was asked and what could not be compared go out: the rest of it may name a customer
 	all = make([]saleapi.BillLine, len(rows))
 	barcodes := map[int]string{} // by line, of what was added at the till and is no product
-	products, classers := []int64{}, map[*int64]**string{}
+	compared := map[int]int64{}  // by line, the product to say of what it is now
+	classers := map[*int64]**string{}
 	for i, l := range rows { // from line 1, and none is left out
 		if i == 0 && json.Unmarshal(l.Content, &said) != nil {
 			said.Lines = nil
@@ -279,12 +281,18 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 			}
 		}
 		all[i] = saleapi.BillLine{Line: l.Position, Name: l.PrintedName, UnitName: l.UnitName, Qty: l.Qty, QtyBase: l.QtyBase, TotalSatang: l.Total, DiscountSatang: l.Discount, Lots: []saleapi.BillLot{}}
-		if seesQueue {
+		if reasons != nil {
 			all[i].Check = &saleapi.BillLineCheck{ServerTotalSatang: l.ServerTotal, ServerDiscountSatang: l.ServerDiscount}
 			if i < len(said.Lines) && l.ProductID == nil {
 				if its := said.newOf(i); its != nil && its.Barcode != nil {
 					barcodes[i] = *text(its.Barcode)
 				}
+			}
+			isOther := slices.ContainsFunc(*reasons, func(c saleapi.BillQueueReason) bool {
+				return c.Why == NewClassDiffers && c.Line != nil && *c.Line == l.Position
+			})
+			if l.ProductID != nil && (isOther || i < len(said.Lines) && said.hasClass(i)) {
+				compared[i] = *l.ProductID
 			}
 		}
 		if c := said.Checked; c != nil && i < len(c.Lines) && c.Lines[i] != nil && !slices.Contains(c.Lines[i].Gates, 6) {
@@ -296,9 +304,6 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 				all[i].ClassSaid = &saleapi.ClassSaid{LegalClass: *text(&its.Drug.Class), SaidAt: pastOf(its.Drug.At, l.CreatedAt.Time)}
 				if its.Drug.By != nil && slices.Contains(l.Parties, *its.Drug.By) { // else that number is of somebody else since a restore
 					classers[new(*its.Drug.By)] = &all[i].ClassSaid.SaidBy // two lines may be of one product
-				}
-				if l.ProductID != nil {
-					products = append(products, *l.ProductID)
 				}
 			}
 		}
@@ -312,13 +317,11 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, seesQueue bool) (all 
 			}
 		}
 	}
-	if len(products) > 0 && err == nil {
+	if len(compared) > 0 && err == nil {
 		var called map[int64]catalog.Called
-		called, err = catalog.CalledNow(ctx, r, products)
-		for i, l := range rows {
-			if all[i].ClassSaid != nil && all[i].Check != nil && l.ProductID != nil {
-				all[i].Check.KindNow, all[i].Check.LegalClassNow = called[*l.ProductID].Kind, called[*l.ProductID].LegalClass
-			}
+		called, err = catalog.CalledNow(ctx, r, slices.Collect(maps.Values(compared)))
+		for i, product := range compared {
+			all[i].Check.KindNow, all[i].Check.LegalClassNow = called[product].Kind, called[product].LegalClass
 		}
 	}
 	if err == nil {

@@ -114,12 +114,13 @@ func (a Approval) read() (of approved, isRight bool) {
 
 // tidy writes the approvals of a bill anew with only what an Approval holds, and what it says of the gates and of goods in date with only what a Checked and an InDate hold, before
 // anything of the bill is kept: what somebody answered must never be (docs/adr/0039-ask-history-while-selling.md). Of one that cannot be read the
-// content goes, and it has ApprovalUnreadable, GatesUnreadable or InDateUnreadable.
+// content goes, and it has ApprovalUnreadable, GatesUnreadable or InDateUnreadable. So does that of a ClassProof (tidyProofs).
 func tidy(body []byte) []byte {
 	var bill map[string]json.RawMessage
 	if json.Unmarshal(body, &bill) != nil || bill == nil {
 		return body
 	}
+	hasProof := false
 	said, checked, inDate, d := []json.RawMessage{}, []json.RawMessage{}, []json.RawMessage{}, json.NewDecoder(bytes.NewReader(body))
 	_, _ = d.Token()
 	for d.More() { // and not over bill, which has only the last of a name
@@ -136,9 +137,12 @@ func tidy(body []byte) []byte {
 		case strings.EqualFold(text, "inDate"):
 			inDate = append(inDate, its)
 			delete(bill, text)
+		case strings.EqualFold(text, "newProducts"):
+			tidied, isOther := tidyProofs(its)
+			bill[text], hasProof = tidied, hasProof || isOther
 		}
 	}
-	if len(said)+len(checked)+len(inDate) == 0 {
+	if len(said)+len(checked)+len(inDate) == 0 && !hasProof {
 		return body
 	}
 	if len(checked) > 0 {
@@ -294,10 +298,10 @@ func ofNobody(b Bill, seller org.Was, products []*catalog.ToPrice) (all []ask) {
 }
 
 // told counts what the device hears of. Of a bill with an approval nothing that hangs on a PIN is in it, whatever became of that: the device
-// hears of a PIN only from org. Nor is it ever told that somebody looks at who sold, or at who was on duty.
+// hears of a PIN only from org. For the same reason nothing is in it of a line whose class somebody proved with one. Nor is it ever told that somebody looks at who sold, or at who was on duty.
 func (did Recorded) told() (n int) {
 	for _, c := range did.Checks {
-		if !slices.Contains(bySeller, c.Why) && !slices.Contains(byDuty, c.Why) && (!did.hasApproval || !slices.Contains(byPIN, c.Why)) {
+		if !slices.Contains(bySeller, c.Why) && !slices.Contains(byDuty, c.Why) && (!did.hasApproval || !slices.Contains(byPIN, c.Why)) && !slices.Contains(did.byClassPIN, c.Line) {
 			n++
 		}
 	}

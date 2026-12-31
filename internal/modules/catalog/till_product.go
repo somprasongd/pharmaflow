@@ -30,7 +30,7 @@ type TillDrug struct {
 	Class   string
 	By      *int64     // as in FromTill
 	At      *time.Time // as in FromTill
-	IsRight bool       // By had org.Classify in this shop at that time, so it counts as confirmed by them. Only with both. The caller has looked
+	IsRight bool       // By had org.Classify in this shop at that time and gave their PIN for it, so it counts as confirmed by them. Only with both. The caller has looked
 }
 
 // TillWhy is why somebody has to look at what a till sent. It never has what was typed.
@@ -54,7 +54,7 @@ const (
 type AddedFromTill struct {
 	Product, Unit int64
 	IsNew         bool      // this call made it
-	IsChecked     bool      // a pharmacist has confirmed what it is
+	WasChecked    bool      // a pharmacist has confirmed what it is. It stays when somebody changed the product since
 	Since         time.Time // when its first price began. What it was before that nobody but the till knows
 	Whys          []TillWhy
 }
@@ -71,7 +71,7 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	unit, unitOK := org.Detail(&in.Unit, 50)
 	first, err := q.FindTillProduct(ctx, catalogdb.FindTillProductParams{Shop: shop, Device: device, TillID: id})
 	if err == nil {
-		out.Product, out.Unit, out.Since, out.IsChecked = first.ProductID, first.UnitID, first.Since.Time, first.IsChecked
+		out.Product, out.Unit, out.Since, out.WasChecked = first.ProductID, first.UnitID, first.Since.Time, first.WasChecked
 		if name == nil || *name != first.Name || unit == nil || *unit != first.UnitName || in.Satang != first.PriceSatang {
 			out.Whys = append(out.Whys, TillDiffers)
 		}
@@ -116,7 +116,7 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 		if is.checked = in.Drug.IsRight && add.ClassBy != nil && add.ClassAt.Valid; is.checked {
 			is.by, is.at = add.ClassBy, add.ClassAt
 		}
-		is.waits, out.IsChecked = !is.checked, is.checked
+		is.waits, out.WasChecked, add.Checked = !is.checked, is.checked, is.checked
 	}
 	if is.likeDrug, err = s.namedLikeDrug(ctx, tx, d); err != nil {
 		return out, err

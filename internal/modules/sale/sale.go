@@ -64,6 +64,14 @@ type SaidDrug struct {
 	Class string  `json:"class"`
 	By    *int64  `json:"by"`
 	At    *string `json:"at"` // as At of NewProduct
+	// Proof is not in the content of a bill that does not say it.
+	Proof *ClassProof `json:"proof,omitzero"`
+}
+
+// ClassProof is the PIN of who said the class (class_proof.go).
+type ClassProof struct {
+	Event   string `json:"event"`   // that the device sent to org with the PIN, as in Approval
+	Content string `json:"content"` // the text whose hash the event has: see classText. Empty: it did not say the same as the product, and is not kept
 }
 
 // InDate is that somebody said that what was in hand had not expired, though the device knew of a lot that had, or of one that it could not read (gate 12).
@@ -158,6 +166,7 @@ type Recorded struct {
 	ID          int64
 	others      []int64   // people whom it does not mean, see strangers
 	hasApproval bool      // see told
+	byClassPIN  []int32   // the lines of what somebody gave a PIN for its class: see told
 	isNew       bool      // this call made it. Two transactions may begin at the same moment, so no time tells
 	IsOther     bool      // the event came before with another content. That bill stays, this one is kept apart, and nothing moved
 	Costs       []*string // satang for all of each line. Nil: not known, also when only a part is. Only for who may see costs
@@ -287,7 +296,7 @@ const (
 	NewProductDiffers = "new_product_differs" // the device said another name, unit or price before, and that product was sold
 	NewClassWrong     = "new_class_wrong"     // the legal class that somebody said is none, so there is no product
 	NewClassNoRight   = "new_class_no_right"  // who said the class might not then, or was not here. With this one and the next nobody has confirmed the product
-	NewClassUnproven  = "new_class_unproven"  // nobody can tell whether they might: the bill does not say who or when, that time cannot be right, or somebody saved the person or a right since
+	NewClassUnproven  = "new_class_unproven"  // nobody can tell whether they said it and might: no PIN that is right proves it, the bill does not say who or when, that time cannot be right, somebody saved the person or a right since, or the server was restored since
 	NewClassDiffers   = "new_class_differs"   // the product, or the one that has the barcode, is not what the bill says. It stays as it is
 	NewBarcodeOfDrug  = "new_barcode_of_drug" // with NewBarcodeTaken: what has it is a drug, or may be one
 	NewProductWrong   = "new_product_wrong"   // a line is of none that the bill describes, or no line is of one that it describes

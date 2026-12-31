@@ -1,6 +1,7 @@
 package sale
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,22 @@ func (p NewProduct) as(class string, by int64, at string) NewProduct {
 	return p
 }
 
+// pinned is p with the PIN that its Drug.By gave for just that on a device, which was right.
+func (s shop) pinned(t *testing.T, device int64, p NewProduct) NewProduct {
+	t.Helper()
+	if p.Drug == nil || p.Drug.By == nil {
+		return p
+	}
+	text := body(sealedOf(p))
+	proof, drug := ClassProof{Content: text}, *p.Drug
+	proof.Event = s.rows(t, fmt.Sprintf("select substr(encode(sha256(convert_to('%d' || $x$%s$x$, 'UTF8')), 'hex'), 1, 32)::uuid", device, text))
+	if _, isMoment := moment(time.RFC3339, *cmp.Or(p.Drug.At, new(""))); isMoment && s.rows(t, "select count(*) from org.device_event where event_id = '"+proof.Event+"'") == "0" {
+		s.typed(t, pin{device: device, event: proof.Event, staff: *p.Drug.By, at: *p.Drug.At, result: "right", content: text})
+	}
+	drug.Proof, p.Drug = &proof, &drug
+	return p
+}
+
 // classed gives what the product of the first line of a bill is now, who confirmed that and when, and why people look at that line.
 func (s shop) classed(t *testing.T, no int) string {
 	t.Helper()
@@ -48,7 +65,7 @@ func TestEveryClassAtTheTill(t *testing.T) {
 	s.run(t, classers)
 	reasons := map[string]string{"general": "|drug_rules history", "dangerous": "|drug_rules history limit", "special": "no_prescription|drug_rules history limit"}
 	for i, class := range classes {
-		p := fresh(i+1, "").as(class, 11, stated)
+		p := s.pinned(t, 1, fresh(i+1, "").as(class, 11, stated))
 		s.send(t, 1, event(i+1), fmt.Sprint(i+1), body(adds([]NewProduct{p}, p.of(1))))
 		want, has := reasons[class]
 		if !has {
@@ -107,6 +124,7 @@ func TestWhoGaveTheClass(t *testing.T) {
 		if one.at == "" {
 			p.Drug.At = nil
 		}
+		p = s.pinned(t, 1, p)
 		b := with(adds([]NewProduct{p}, p.of(1)), func(b *Bill) { b.No = fmt.Sprintf("RX-2569-06-A-%06d", seq) })
 		if one.day != "" {
 			b.SoldAt = one.day
@@ -118,7 +136,7 @@ func TestWhoGaveTheClass(t *testing.T) {
 		equal(t, "POS-03/"+one.what, s.classed(t, seq), one.want)
 		equal(t, "POS-03/S86 sent again: "+one.what, fmt.Sprint(first.Result, " ", again.Result, " ", again.Checks-first.Checks, " ", s.rows(t, "select count(*) from catalog.till_product")), fmt.Sprint("recorded same 0 ", seq))
 	}
-	p := fresh(90, "").as("dangerous", 11, stated)
+	p := s.pinned(t, 1, fresh(90, "").as("dangerous", 11, stated))
 	if _, err := s.Send(t.Context(), till, event(90), "A", "90", SoldWith{}, at(-time.Hour), []byte(body(adds([]NewProduct{p}, p.of(1))))); err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +149,7 @@ func TestTheSameProductWithAnotherClass(t *testing.T) {
 	seq := 0
 	sells := func(p NewProduct) string {
 		seq++
+		p = s.pinned(t, 1, p)
 		s.send(t, 1, event(seq), fmt.Sprint(seq), body(with(adds([]NewProduct{p}, p.of(1)), func(b *Bill) { b.No = fmt.Sprintf("RX-2569-06-A-%06d", seq) })))
 		return s.classed(t, seq)
 	}
@@ -160,7 +179,7 @@ func TestAClassThatIsNone(t *testing.T) {
 	s.run(t, classers+"; insert into drugref.ingredient (code, name_en, name_th, warning_sources) values ('ING-90004', 'Madeup D', 'สมมติ', 1)")
 	good := fresh(9, "")
 	for i, class := range []string{"unknown", "ยาแรง", "", "dangerous\x00x"} {
-		p := fresh(i+1, "").as(class, 11, stated)
+		p := s.pinned(t, 1, fresh(i+1, "").as(class, 11, stated))
 		s.send(t, 1, event(i+1), fmt.Sprint(i+1), body(adds([]NewProduct{good, p}, p.of(1), good.of(1))))
 		equal(t, "POS-03/S81 "+class, s.classed(t, i+1), "|new_class_wrong product_unknown")
 	}
@@ -168,7 +187,7 @@ func TestAClassThatIsNone(t *testing.T) {
 
 	named := fresh(5, "")
 	named.Name = "Madeup D"
-	named = named.as("general", 11, stated)
+	named = s.pinned(t, 1, named.as("general", 11, stated))
 	s.send(t, 1, event(5), "5", body(adds([]NewProduct{named}, named.of(1))))
 	equal(t, "POS-03/S89 the name of a drug", s.classed(t, 5), "drug general 11 06-01 02:59:30|")
 }
@@ -180,6 +199,7 @@ func TestTheBarcodeOfAnother(t *testing.T) {
 	seq := 0
 	sells := func(device int64, p NewProduct) string {
 		seq++
+		p = s.pinned(t, device, p)
 		s.send(t, device, event(seq), fmt.Sprint(seq), body(adds([]NewProduct{p}, p.of(1))))
 		return s.classed(t, seq)
 	}
@@ -221,7 +241,7 @@ func TestTheGatesOfAStatedClass(t *testing.T) {
 		{"nobody confirmed it", "general", 3, 3, "limit_unchecked new_class_no_right no_pharmacist_on_duty not_confirmed prescription_unchecked"},
 	} {
 		s.isUsedBy(t, one.seller)
-		p := fresh(i+1, "").as(one.class, one.by, stated)
+		p := s.pinned(t, 1, fresh(i+1, "").as(one.class, one.by, stated))
 		b := with(adds([]NewProduct{p}, p.of(1)), func(b *Bill) {
 			b.No, b.Seller, b.Approvals = fmt.Sprintf("RX-2569-06-A-%06d", i+1), &one.seller, []Approval{}
 		})
@@ -265,6 +285,7 @@ func TestAnotherClassHidesNoPharmacist(t *testing.T) {
 	s.isUsedBy(t, 3)
 	is := fresh(1, "")
 	for i, p := range []NewProduct{is.as("dangerous", 11, stated), is.as("general", 11, stated), is.as("special", 11, stated), is} {
+		p = s.pinned(t, 1, p)
 		b := with(adds([]NewProduct{p}, p.of(1)), func(b *Bill) {
 			b.No, b.Seller, b.Approvals = fmt.Sprintf("RX-2569-06-A-%06d", i+1), new(int64(3)), []Approval{}
 		})
@@ -280,7 +301,7 @@ func TestAnotherClassHidesNoPharmacist(t *testing.T) {
 func TestAClassInTwoBillsAtOnce(t *testing.T) {
 	s := setup(t)
 	s.run(t, classers)
-	p, answers := fresh(1, "2000000000022").as("general", 11, stated), make(chan string, 2)
+	p, answers := s.pinned(t, 1, fresh(1, "2000000000022").as("general", 11, stated)), make(chan string, 2)
 	for i := range 2 {
 		go func() { answers <- s.send(t, 1, event(i+1), fmt.Sprint(i+1), body(adds([]NewProduct{p}, p.of(1)))) }()
 	}
@@ -295,8 +316,11 @@ func TestTheExampleOfAStatedClass(t *testing.T) {
 	var file struct {
 		NewProducts []NewProduct
 		NewDrug     *SaidDrug
+
+		NewDrugProof *ClassProof
+		NewDrugHash  string
 	}
-	if err := errors.Join(err, json.Unmarshal(text, &file)); err != nil || file.NewDrug == nil {
+	if err := errors.Join(err, json.Unmarshal(text, &file)); err != nil || file.NewDrug == nil || file.NewDrugProof == nil {
 		t.Fatal(err)
 	}
 	p := file.NewProducts[0]
@@ -313,7 +337,11 @@ func TestTheExampleOfAStatedClass(t *testing.T) {
 	}
 	s := setup(t)
 	s.run(t, "update org.staff set license_no = 'สมมติ 1' where id = 1; insert into org.staff_shop (shop_id, staff_id, role, updated_at) values (1, 1, 'pharmacist', '2026-01-01Z')")
-	b.SoldAt = "2026-12-01T10:15:00+07:00"
+	b.SoldAt, b.NewProducts[0].Drug.Proof = "2026-12-01T10:15:00+07:00", file.NewDrugProof
+	if _, why := understand([]byte(body(b))); why != "" {
+		t.Errorf("POS-03/S94 the example: %q", why)
+	}
+	s.typed(t, pin{device: 1, event: file.NewDrugProof.Event, staff: 1, at: *file.NewDrug.At, result: "right", content: file.NewDrugProof.Content, hash: file.NewDrugHash})
 	s.send(t, 1, event(1), "1", body(b))
 	equal(t, "POS-03/S77 the example is taken", s.classed(t, 1), "drug dangerous 1 12-01 03:14:30|")
 }

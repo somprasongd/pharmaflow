@@ -109,6 +109,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		}
 		units = other.known(units)
 	}
+	by.isRestored = before != nil
 	news, err := s.addProducts(ctx, tx, b, units, now, others, by)
 	if err != nil {
 		return Recorded{}, err
@@ -226,7 +227,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		return Recorded{}, err
 	}
 	out, err := read(ctx, tx, bill)
-	out.isNew, out.others, out.hasApproval = true, others, len(b.Approvals) > 0
+	out.isNew, out.others, out.hasApproval, out.byClassPIN = true, others, len(b.Approvals) > 0, b.linesByClassPIN()
 	return out, err
 }
 
@@ -252,7 +253,7 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, ot
 		}
 	}
 	out, err := read(ctx, tx, was.ID)
-	out.IsOther, out.others, out.hasApproval = isOther, others, len(first.Approvals) > 0
+	out.IsOther, out.others, out.hasApproval, out.byClassPIN = isOther, others, len(first.Approvals) > 0, first.linesByClassPIN()
 	return out, err
 }
 

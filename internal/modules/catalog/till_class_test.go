@@ -16,7 +16,7 @@ func TestClassFromTill(t *testing.T) {
 		in := fromTill(n, "ของสมมติ")
 		in.By, in.At, in.Drug = new(int64(1)), &at, &TillDrug{Class: "dangerous", By: &by, At: &at, IsRight: isRight}
 		out, whys := sent(t, s, till(1, 1), in)
-		if whys != "[]" || out.IsChecked != (isRight && by == 2) {
+		if whys != "[]" || out.WasChecked != (isRight && by == 2) {
 			t.Fatalf("POS-03/S77 %+v", out)
 		}
 		return read(t, s, owner, out.Product)
@@ -72,6 +72,39 @@ func TestClassFromTill(t *testing.T) {
 		sql, want := one[0], one[1]
 		if _, err := d.Owner.Exec(t.Context(), "update catalog.till_product set "+sql+" where class_said is not null"); (err == nil) != (want == "") || err != nil && db.Violated(err) != want {
 			t.Errorf("POS-03/S91 %s: %v", sql, err)
+		}
+	}
+}
+
+func TestAProductFromATillWasConfirmed(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, tills)
+	at := time.Date(2026, 6, 1, 3, 0, 0, 0, time.UTC)
+	adds := func(n byte, by int64, isRight bool) (id int64, wasChecked bool) {
+		t.Helper()
+		in := fromTill(n, "ของสมมติ")
+		in.Drug = &TillDrug{Class: "dangerous", By: &by, At: &at, IsRight: isRight}
+		out, _ := sent(t, s, till(1, 1), in)
+		return out.Product, out.WasChecked
+	}
+	for n, isRight := range map[byte]bool{1: true, 2: false} { // confirmed at the till, or later on the page of the product
+		id, was := adds(n, 2, isRight)
+		if _, again := adds(n, 2, isRight); was != isRight || again != isRight {
+			t.Errorf("POS-03/S100 confirmed %v, and then %v", was, again)
+		}
+		if !isRight {
+			if got := change(t, s, pharmacist, id, true, func(*details) {}); got != "<nil>" {
+				t.Fatal(got)
+			}
+		}
+		if _, got := saveUnit(t, s, owner, id, 0, "กล่องสมมติ", 10); got != "" && got != "<nil>" {
+			t.Fatal(got)
+		}
+		if read(t, s, owner, id).checkedAt != nil {
+			t.Error("POS-03/S100 it has to be confirmed again")
+		}
+		if _, was := adds(n, 2, isRight); !was {
+			t.Error("POS-03/S100 nobody knows that it was confirmed once")
 		}
 	}
 }

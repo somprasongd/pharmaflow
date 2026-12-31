@@ -51,3 +51,8 @@ test('POS-07/S50 what the server found to be wrong is told apart from what nobod
     expect(what + next).not.toMatch(/ยังไม่ได้ตรวจ|ปลอดภัย|แพ้ยา|โรค|ตั้งครรภ์/)
   }
 })
+
+test.each(['new_class_no_right', 'new_class_unproven'])('POS-03/S103 what to do about %s holds whether the product is there or not', (why) => {
+  expect(wordsOf(why)[1]).toMatch(/เปิดบิล ดูประเภทที่ระบุ.*ถ้าสินค้านี้อยู่ในรายการสินค้าแล้ว/)
+  expect(wordsOf('new_class_unproven')[0]).toContain('PIN')
+})

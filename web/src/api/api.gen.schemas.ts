@@ -768,7 +768,7 @@ export interface BillLineCheck {
   serverDiscountSatang: number | null;
   /** The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode */
   hasBarcode?: string;
-  /** What that product is now, or else what the product of the line is when classSaid is there, to compare. Not there: nothing to compare, or its kind is not known */
+  /** What that product is now, or else what the product of the line is when classSaid is there or the line has new_class_differs, to compare. Not there: nothing to compare, or its kind is not known */
   kindNow?: string;
   /** The same of its legal class. Not there also when it is no drug */
   legalClassNow?: string;
@@ -1678,7 +1678,7 @@ export interface SentBill {
      * @nullable
      */
   billId: number | null;
-  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it. That people have to look at who used the device is never counted */
+  /** How many things people have to look at. Of a bill with approvals, those that may hang on an approval are never counted, whatever became of it, and neither is anything about a line of a new product whose drug has a proof. That people have to look at who used the device is never counted */
   checks: number;
 }
 
