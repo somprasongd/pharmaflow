@@ -56,7 +56,7 @@ export const rowsOf = (db: Dexie, here: HereNow) => shiftsOf(db).toArray().then(
 }))
 const nthOf = ({ nth = 0 }: ShiftRow) => nth
 /** Those that were opened, the last one first. */
-const opensOf = (rows: readonly ShiftRow[]) => rows.filter(isBegin).toSorted((a, b) => nthOf(b) - nthOf(a))
+export const opensOf = (rows: readonly ShiftRow[]) => rows.filter(isBegin).toSorted((a, b) => nthOf(b) - nthOf(a))
 /** The one that is open now: only the last one may be. */
 export function openOf(rows: readonly ShiftRow[]) {
   const [last] = opensOf(rows)

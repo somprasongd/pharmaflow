@@ -27,6 +27,8 @@ export const versions: readonly Record<string, string | null>[] = [
   { shifts: 'id, &[shopId+deviceId+series+seq]' },
   // The same, so that no page from before a device cut its shifts puts a bill into one that was cut (shift-cut.ts).
   { shifts: 'id, &[shopId+deviceId+series+seq]' },
+  // The same, so that no page from before those were counted later says that they still wait (shift-later.ts).
+  { shifts: 'id, &[shopId+deviceId+series+seq]' },
 ]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */

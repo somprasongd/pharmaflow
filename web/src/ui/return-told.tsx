@@ -59,7 +59,9 @@ const whyUnknown: Record<string, string> = {
 export const whyNotKnown = ({ because }: Extract<Outcome, { is: 'unknown' }>) => whyUnknown[because] ?? 'ยังไม่ได้คำตอบจากเซิร์ฟเวอร์ ดูว่าต่อเซิร์ฟเวอร์ได้หรือไม่'
 
 /** Whose the cash of a return is, once its shift is over. */
-export const overWords = (over: Untold['over']) => over && (over === 'closed' ? 'เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว แจ้งคนที่นับเงินรอบนั้น' : 'เงินสดนี้เป็นของรอบขายที่ตัดยอดไปแล้ว ไม่ใช่ของรอบที่เปิดอยู่ แจ้งคนที่นับเงิน')
+export const whoseWords = (over: Untold['over']) => over && (over === 'closed' ? 'เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว' : 'เงินสดนี้เป็นของรอบขายที่ตัดยอดไปแล้ว ไม่ใช่ของรอบที่เปิดอยู่')
+/** For one whose outcome came after that. */
+const overWords = (over: Untold['over']) => over && `${whoseWords(over)} แจ้งคนที่นับเงิน${over === 'closed' ? 'รอบนั้น' : ''}`
 
 type ToldProps = { its: Omit<Untold, 'id'>; isHere?: boolean | undefined; /** Whoever pressed is still here, so nobody can have given the money yet. */ isFresh?: boolean; onSeen: () => Promise<unknown> | undefined; children?: ReactNode }
 /** One return, and what to do with the money. children: more buttons. */

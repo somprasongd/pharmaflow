@@ -81,7 +81,7 @@ function whyNotKept(is: Exclude<Added, { is: 'added' }>, kind: Kind) {
 const rest = 300
 
 /** at: which shift it is for, or that there is none or that it cannot be read. id: of what is kept, so that it is there once. counted: only to close it, once the count is done: what was in the shift then (mark of
- *  ShiftView). from: only to count for shifts that were cut, the same when somebody began to count. removed: what somebody takes out of the drawer. isClosing: the shop is closed with that count. */
+ *  ShiftView). from: only for the count that closes it or that is for shifts that were cut, the same when somebody began to count. removed: what somebody takes out of the drawer. isClosing: the shop is closed with that count. */
 const anew = (at: string, kind: Kind = at === 'none' || at === 'unread' ? 'open' : 'count') => ({ at, kind, id: newKey(), total: '', pieces: null as Typed['pieces'], reason: '', removed: '', counted: undefined as string | undefined, from: undefined as string | undefined, isClosing: false, isPressed: false })
 
 /** A half count is no count, so Enter goes on to the next kind. And from a reason it may be that of a slow scanner. */
@@ -128,7 +128,7 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
   const at = !seen ? '' : seen.is === 'open' ? seen.shift.id : seen.is === 'unread' ? 'unread' : 'none'
   const isLater = seen?.is === 'open' && !!view?.uncounted.length
   /** For what is there now. While a shift that was cut waits, the whole drawer is counted for that one too, and nothing else. */
-  const again = (to?: Kind) => (isLater && (!to || to === 'settle') ? { ...anew(at, 'settle'), from: view.mark } : anew(at, to))
+  const again = (to?: Kind) => (isLater && (!to || to === 'settle') ? { ...anew(at, 'settle'), from: view.mark } : { ...anew(at, to), from: to === 'close' ? view?.mark : undefined })
   const [form, setForm] = useState(() => again())
   const [note, setNote] = useState<ReturnType<typeof whyNotKept>>()
   const [done, setDone] = useState<{ kind: Kind; satang: number | null; expected: number | null; removed: number | null }>()
@@ -140,8 +140,10 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
     // What was in the drawer for the shift before is all that is in it, and so it is for both.
     const isForBoth = isCut && isLater && (form.kind === 'count' || form.kind === 'close')
     const fresh = again()
-    setForm({ ...fresh, ...((form.kind === 'settle' || isForBoth) && { total, pieces, ...(isLater && { reason, removed, isClosing: form.isClosing || form.kind === 'close', from: from ?? fresh.from }) }) })
-    if (form.at) setNote(form.kind === 'settle' ? isKept : isForBoth ? isKeptAtCut : isCut ? wasCut : changed)
+    // What was counted is not what the next shift begins with.
+    const isStill = isForBoth || (form.kind === 'settle' && fresh.kind !== 'open')
+    setForm({ ...fresh, ...(isStill && { total, pieces, ...(isLater && { reason, removed, isClosing: form.isClosing || form.kind === 'close', from: (isForBoth ? undefined : from) ?? fresh.from }) }) })
+    if (form.at) setNote(isForBoth ? isKeptAtCut : isStill ? isKept : isCut ? wasCut : changed)
   } else if (!mayMoveCash && form.kind.startsWith('cash')) setForm(again())
   const box = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(box)

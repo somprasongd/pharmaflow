@@ -12,7 +12,7 @@ import { bahtOf } from '@/ui/money'
 import { Notice } from '@/ui/notice'
 import { Part } from '@/ui/part'
 import { ReturnDialog } from '@/ui/return-dialog'
-import { overWords } from '@/ui/return-told'
+import { whoseWords } from '@/ui/return-told'
 import { count } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
@@ -145,7 +145,7 @@ function BillsDialog({ till, by, staffName, mayRefund, mayDispense, now, onBills
           </> : <>
             <DialogDescription>{timeIn(bill)} · ยอดบิล {bahtOf(bill.content.total)} บาท</DialogDescription>
             <ul aria-label="ของในบิล" className="flex flex-col gap-2">{bill.content.lines.map((l, i) => <li key={i} className="flex justify-between gap-3"><span className="min-w-0 wrap-anywhere">{l.name} · {count(l.qty)} {l.unitName}</span><span className="shrink-0 tabular-nums">{l.total === null ? UNKNOWN : bahtOf(l.total - (l.discount ?? 0))}</span></li>)}</ul>
-            {!!data?.returns.length && <Part title="คืนที่เครื่องนี้แล้ว"><ul className="flex flex-col gap-2">{data.returns.map((r, i) => <li key={i}>{timeOf(r.at)} · คืนเงิน {bahtOf(r.amountSatang)} บาท{r.isVoid && ' · ยกเลิกทั้งบิล'} · {!r.isSent ? 'รอส่ง' : r.isKept ? 'เซิร์ฟเวอร์เก็บไว้ในคิวตรวจบิล รอคนตรวจ' : 'ส่งถึงเซิร์ฟเวอร์แล้ว'} · กดคืนโดย {staffName(r.staffId) ?? UNKNOWN}{r.over && <p className="font-semibold">{overWords(r.over)}</p>}</li>)}</ul><p className="text-sm text-muted-foreground">เครื่องนี้ไม่ได้จดว่าให้เงินลูกค้าแล้วหรือยัง ถ้าไม่แน่ใจให้ถามคนที่กดคืนก่อน</p></Part>}
+            {!!data?.returns.length && <Part title="คืนที่เครื่องนี้แล้ว"><ul className="flex flex-col gap-2">{data.returns.map((r, i) => <li key={i}>{timeOf(r.at)} · คืนเงิน {bahtOf(r.amountSatang)} บาท{r.isVoid && ' · ยกเลิกทั้งบิล'} · {!r.isSent ? 'รอส่ง' : r.isKept ? 'เซิร์ฟเวอร์เก็บไว้ในคิวตรวจบิล รอคนตรวจ' : 'ส่งถึงเซิร์ฟเวอร์แล้ว'} · กดคืนโดย {staffName(r.staffId) ?? UNKNOWN}{r.over && <p className="font-semibold">{whoseWords(r.over)}</p>}</li>)}</ul><p className="text-sm text-muted-foreground">เครื่องนี้ไม่ได้จดว่าให้เงินลูกค้าแล้วหรือยัง ถ้าไม่แน่ใจให้ถามคนที่กดคืนก่อน</p></Part>}
             {!seen || (isThere === undefined && isLeft) ? <p role="status">กำลังดูว่าคืนได้หรือไม่…</p>
               : 'is' in seen ? <Notice kind="block" title="คืนบิลนี้ที่เครื่องนี้ไม่ได้" actions={toBills}>{seen.is === 'failed' ? whyFailed(seen) : whyNot[seen.because]}</Notice>
               : !isLeft ? <p>คืนครบแล้ว</p>

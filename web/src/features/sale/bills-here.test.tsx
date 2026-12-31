@@ -290,6 +290,7 @@ test('PAY-08/S67 PAY-08/S69 BIL-03/S114 the line says the time and the returns, 
   await go('จ่ายแล้ว')
   await shows(() => expect(dialog().match(/กดคืนโดย/g)).toHaveLength(2))
   expect(dialog().match(/เงินสดนี้เป็นของรอบขายที่ตัดยอดไปแล้ว/g)).toHaveLength(1)
+  expect(dialog()).not.toContain('แจ้งคนที่นับเงิน')
 })
 
 test('BIL-03/S114 BIL-03/S117 a page that went before anybody was told shows the return when it is opened again', async () => {
