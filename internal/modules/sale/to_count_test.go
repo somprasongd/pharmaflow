@@ -134,9 +134,9 @@ func TestShiftsThatNobodyKnowsOf(t *testing.T) {
 		t.Errorf("PAY-08/S113 one with a count in it: %s", got)
 	}
 	s.forgets(t)
-	s.goes(t, ofShift(1, 1, "open", opens), cut(1, 2, 2), ofShift(1, 3, "close", opens))
+	s.goes(t, ofShift(1, 1, "open", opens), cut(1, 2, 2), ofShift(1, 3, "close", opens), ofShift(2, 4, "unused", ""))
 	s.heardAt(t, "10:03", 1)
-	equal(t, "PAY-08/S113 one with nothing in it", s.toCount(t, till, "11:00:00"), "")
+	equal(t, "PAY-08/S113 one with nothing in it but a return that was refused", s.toCount(t, till, "11:00:00"), "")
 
 	s.run(t, "truncate cash.cutoff_plan cascade")
 	s.forgets(t)
