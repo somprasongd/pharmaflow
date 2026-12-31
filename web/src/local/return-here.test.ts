@@ -182,7 +182,7 @@ test('BIL-03/S100 a bill that came back with the server needs it, one that nobod
   await page.rows.update(uuid(23), { sentTo: 'a' })
   expect(await asks(32, 73)).toMatchObject({ is: 'unknown' })
 })
-test('BIL-03/S111 BIL-03/S114 the list has the bills of this device, the last one first, with what it gave back of each, with the server or without', async () => {
+test('BIL-03/S111 BIL-03/S114 BIL-03/S115 the list has the bills of this device, the last one first, with what it gave back of each, with the server or without', async () => {
   const page = await ready()
   for (const n of [1, 2, 3]) await page.sell(n)
   await page.mark(1, 'sent', noon, 71)
@@ -196,6 +196,10 @@ test('BIL-03/S111 BIL-03/S114 the list has the bills of this device, the last on
   expect('is' in list || list.bills.map((b) => [b.bill.id, b.returnedSatang])).toEqual([[uuid(3), null], [uuid(2), 2000], [uuid(1), 1000]])
   expect((await page.look(2)).returns.map((r) => [r.isSent, r.payments])).toEqual([[true, cash(1000)], [false, cash(1000)]])
   expect([await page.returns.isKept(uuid(31)), await page.returns.isKept(uuid(33))]).toEqual([true, false])
+  // Its number is only of the server that is there now.
+  for (const [n, more] of [[2, { epoch: 'b', serverId: 72 }], [3, { state: 'again', serverId: 73 }]] as const) await page.bills.update(uuid(n), more)
+  const now = await page.returns.list(here, anybody)
+  expect('is' in now || now.bills.map((b) => b.serverId)).toEqual([undefined, undefined, 71])
 })
 test.each([['their own', { salesScope: 'own' }], ['nobody knows whose', {}]] as const)('BIL-03/S126 BIL-03/S127 BIL-03/S128 who sees %s bills gets those that they sold, and any other one is as one that is not here', async (_what, scope) => {
   const page = await ready()
@@ -207,14 +211,6 @@ test.each([['their own', { salesScope: 'own' }], ['nobody knows whose', {}]] as 
   expect([await seen(3), await seen(4)]).toEqual([[uuid(2), uuid(1)], []])
   for (const id of [1, 3, 9]) expect([await page.returns.look(uuid(id), noon, { staffId: 4, ...scope }), await page.returns.giveBack(back(20, { bill: uuid(id) }))]).toEqual([no('needs_server'), no('needs_server')])
   expect([await page.row(20), await page.returns.giveBack(back(20, { staffId: 3 }))]).toEqual([undefined, yes()])
-})
-test('BIL-03/S115 a bill has its number only from the server that is there now', async () => {
-  const page = await ready()
-  for (const n of [1, 2, 3]) { await page.sell(n); await page.mark(n, 'sent', noon, 70 + n) }
-  await page.bills.update(uuid(2), { epoch: 'b' })
-  await page.bills.update(uuid(3), { state: 'again' })
-  const list = await page.returns.list(here, anybody)
-  expect('is' in list || list.bills.map((b) => b.serverId)).toEqual([undefined, undefined, 71])
 })
 /** Asks the server for one piece of bill n, which it calls billId. */
 const online = (page: ReturnType<typeof tab>, n: number, billId: number, bill: number, more = {}) => page.online.giveBack({ till: here, id: uuid(n), billId, billNo: `RX-2569-12-A-00000${bill}`, staffId: 4, at: noon, asks: { reason: typed, amountSatang: 1000, isVoid: false, lines: [some(1)], payments: cash(1000) }, ...more })
