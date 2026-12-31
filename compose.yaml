@@ -6,7 +6,7 @@ services:
     # Not as in a shop: one gate and the tests of a few other jobs on this machine use more than the usual 100.
     # It does not wait for the disk either: the tests make and drop thousands of databases. After a power cut this one may be
     # broken, and is made again. A shop always has both of these on (docs/design/08-tech-stack.md).
-    command: postgres -c max_connections=300 -c fsync=off -c full_page_writes=off
+    command: postgres -c max_connections=300 -c fsync=off -c full_page_writes=off -c autovacuum=off
     environment:
       POSTGRES_PASSWORD: dev
     ports:
