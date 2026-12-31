@@ -46,9 +46,9 @@ create policy share on catalog.product_merge using (organization_id = (select or
 grant select, insert (product_id, into_id, into_unit_id, factor, created_by), update (undone_at, undone_by) on catalog.product_merge to pharmaflow_app;
 
 -- What each barcode in use is on now: of a product that was merged the unit of the main one that is as much. One on another unit than the base unit is on
--- none then, as nobody said how much that is.
+-- none then, as nobody said how much that is. Not coalesce: under row security PostgreSQL finds no row by its index with that, and reads every product.
 create view catalog.barcode_now with (security_invoker = true) as
-  select b.id, b.barcode, b.gtin, b.confirmed_at, coalesce(m.into_id, u.product_id) as product_id, coalesce(m.into_unit_id, u.id) as unit_id
+  select b.id, b.barcode, b.gtin, b.confirmed_at, case when m.id is null then u.product_id else m.into_id end as product_id, case when m.id is null then u.id else m.into_unit_id end as unit_id
   from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id left join catalog.product_merge m on m.product_id = u.product_id and m.undone_at is null
   where b.removed_at is null and (m.id is null or u.is_base);
 grant select on catalog.barcode_now to pharmaflow_app;
