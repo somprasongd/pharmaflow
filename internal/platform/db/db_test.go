@@ -263,8 +263,9 @@ var (
 )
 
 // upgrades tries every version from since on as the one that a shop has. It returns what went wrong. One database goes
-// from version to version and gets the rows of data after each, and every shop is a copy of it. A database that is
-// already at version since, with its rows, spares the versions before.
+// from version to version and gets the rows of data after each, and every shop is a copy of it. After a version without
+// rows of its own that database is what a shop of the version before has become, so one copy goes on for both. A database
+// that is already at version since, with its rows, spares the versions before.
 func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes, since int64) (wrong []string) {
 	t.Helper()
 	versions, err := db.Versions(d.Owner)
@@ -289,7 +290,7 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 			}
 		}
 	}
-	shared := &states{rows: map[string][]map[string]string{}}
+	shared := &states{hashes: map[string]string{}, rows: map[string][]map[string]string{}, lost: map[string][]string{}}
 	var one sync.Mutex
 	found := func(from int64, problems ...string) {
 		one.Lock()
@@ -299,12 +300,16 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 		}
 	}
 	t.Run("from", func(t *testing.T) { // ends when all shops are at the newest version
+		var shops []shop // the database is what each of them has now
 		for i, from := range versions {
 			if from < since {
 				continue
 			}
 			if from != since {
 				if err := db.MigrateTo(t.Context(), d.Owner, from); err != nil {
+					for _, one := range shops {
+						found(one.from, fmt.Sprintf("0 of %d applied, %v", len(one.left), err))
+					}
 					for _, version := range versions[i:] {
 						found(version, fmt.Sprintf("cannot get there: %v", err))
 					}
@@ -312,10 +317,38 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 				}
 				exec(t, d.Owner, data[from])
 			}
+			left := versions[i+1:]
+			if len(left) > 0 && data[left[0]] == "" {
+				one, problems := begin(t, d, from, left, shared)
+				found(from, problems...)
+				shops = append(shops, one)
+				continue
+			}
+			those := shops
+			shops = nil
 			t.Run(fmt.Sprint(from), func(t *testing.T) {
-				shop := dbtest.Copy(t, d) // before the next version, and gone when this one ends
-				t.Parallel()              // as many as dbtest lets, and has no connection while it waits
-				found(from, upgrade(t, shop, versions[i+1:], changed, shared)...)
+				its := d
+				if len(left) > 0 {
+					its = dbtest.Copy(t, d) // before the next version, and gone when this one ends
+				}
+				t.Parallel() // as many as dbtest lets, and has no connection while it waits
+				one, problems := begin(t, its, from, left, shared)
+				found(from, problems...)
+				those = append(those, one)
+				if n, err := db.Migrate(t.Context(), its.Owner); err != nil || n != len(left) {
+					for _, one := range those {
+						found(one.from, fmt.Sprintf("%d of %d applied, %v", n, len(one.left), err))
+					}
+					return
+				}
+				err := db.Check(t.Context(), its.App)
+				after := content(t, its.Owner, shared)
+				for _, one := range those {
+					if err != nil {
+						found(one.from, fmt.Sprintf("after migrate: %v", err))
+					}
+					found(one.from, one.lost(t, its, after, changed, shared)...)
+				}
 			})
 		}
 	})
@@ -323,19 +356,23 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 	return wrong
 }
 
-// upgrade takes the database of a shop over the versions in left to the newest in one go, as a shop that skips
-// versions does. A migration may add columns and rows, but every value that was there must still be there.
-func upgrade(t *testing.T, d dbtest.DB, left []int64, changed changes, shared *states) (wrong []string) {
+// shop is one before it goes over the versions in left to the newest in one go, as a shop that skips versions does.
+type shop struct {
+	from   int64
+	left   []int64
+	before map[string]string // what content said
+}
+
+func begin(t *testing.T, d dbtest.DB, from int64, left []int64, shared *states) (one shop, wrong []string) {
 	t.Helper()
-	ctx := t.Context()
 	problem := func(format string, about ...any) { wrong = append(wrong, fmt.Sprintf(format, about...)) }
 	// Without this the open right alone would make it ErrBehind, whatever the version is.
 	exec(t, d.Owner, "revoke temporary on database "+d.App.Config().ConnConfig.Database+" from public")
-	if err := db.Check(ctx, d.App); len(left) > 0 && !errors.Is(err, db.ErrBehind) {
+	if err := db.Check(t.Context(), d.App); len(left) > 0 && !errors.Is(err, db.ErrBehind) {
 		problem("got %v, want ErrBehind", err)
 	}
-	before := content(t, d.Owner)
-	for table, state := range before {
+	one = shop{from, left, content(t, d.Owner, shared)}
+	for table, state := range one.before {
 		rows := shared.of(t, d.Owner, table, state)
 		if len(rows) == 0 {
 			problem("%s is empty, add rows to data", table)
@@ -347,28 +384,35 @@ func upgrade(t *testing.T, d dbtest.DB, left []int64, changed changes, shared *s
 			}
 		}
 	}
-	if n, err := db.Migrate(ctx, d.Owner); err != nil || n != len(left) {
-		problem("%d of %d applied, %v", n, len(left), err)
-		return wrong
-	}
-	if err := db.Check(ctx, d.App); err != nil {
-		problem("after migrate: %v", err)
-	}
-	after := content(t, d.Owner)
-	for table, state := range before {
-		if after[table] == state && !changed.touch(left, table) {
+	return one, wrong
+}
+
+// lost is what is not there any more in d, which has after now. A migration may add columns and rows, but every value
+// that was there must still be there.
+func (one shop) lost(t *testing.T, d dbtest.DB, after map[string]string, changed changes, shared *states) (wrong []string) {
+	t.Helper()
+	for table, state := range one.before {
+		isTouched := changed.touch(one.left, table)
+		if after[table] == state && !isTouched {
 			continue // each row is there as it was
 		}
-		find := finder{}
-		for _, row := range shared.of(t, d.Owner, table, state) {
-			name, want, twice := changed.over(left, table, row)
-			if twice != "" {
-				problem("%s: two columns have the name %s after changed, so say what happens to each", table, twice)
-				break
+		find := func() (wrong []string) {
+			find := finder{}
+			for _, row := range shared.of(t, d.Owner, table, state) {
+				name, want, twice := changed.over(one.left, table, row)
+				if twice != "" {
+					return append(wrong, fmt.Sprintf("%s: two columns have the name %s after changed, so say what happens to each", table, twice))
+				}
+				if name != "" && !find.has(t, shared.of(t, d.Owner, name, after[name]), want) {
+					wrong = append(wrong, fmt.Sprintf("%s lost or changed %v", table, row))
+				}
 			}
-			if name != "" && !find.has(t, shared.of(t, d.Owner, name, after[name]), want) {
-				problem("%s lost or changed %v", table, row)
-			}
+			return wrong
+		}
+		if isTouched {
+			wrong = append(wrong, find()...)
+		} else {
+			wrong = append(wrong, shared.once(table+" "+state+" "+after[table], find)...)
 		}
 	}
 	return wrong
@@ -483,8 +527,33 @@ func (all changes) touch(versions []int64, table string) bool {
 // states has the rows of a table by what content says of it. Most versions leave the central data as it is, so the shops
 // share its rows: to read all of it twice for each shop takes longer with each new version.
 type states struct {
-	one  sync.Mutex
-	rows map[string][]map[string]string
+	one, two sync.Mutex
+	hashes   map[string]string // by what sameRows says
+	rows     map[string][]map[string]string
+	lost     map[string][]string // by a table and its states before and after
+}
+
+// hash returns the state that a table with these rows has, and keeps it when it is given.
+func (s *states) hash(same, state string) (string, bool) {
+	s.one.Lock()
+	defer s.one.Unlock()
+	if state != "" {
+		s.hashes[same] = state
+	}
+	state, ok := s.hashes[same]
+	return state, ok
+}
+
+// once finds what is lost between two states only for the first shop that has both.
+func (s *states) once(states string, find func() []string) []string {
+	s.two.Lock()
+	defer s.two.Unlock()
+	lost, ok := s.lost[states]
+	if !ok {
+		lost = find()
+		s.lost[states] = lost
+	}
+	return lost
 }
 
 // of returns the rows of a table that is in this state now, or was when they were asked for before. Each value is written
@@ -508,8 +577,17 @@ func (s *states) of(t *testing.T, pool *pgxpool.Pool, table, state string) []map
 	return rows
 }
 
+// sameRows is the same for a table of two shops only when the state is, and takes a tenth of the time. The shops are copies of
+// one database, and all the databases of a server count their transactions together. So a row that is at the same place and
+// was written by the same transaction is the same row: PostgreSQL never changes one where it is. What a table says without
+// its rows is here as well: the values of a new column, one that is worked out, and the names of an enum.
+const sameRows = `with r (oid, name, n, sum) as (%s) select concat(r.name, e'\n', r.oid, ' ', pg_relation_filenode(r.oid), ' ', c.all, ' ', r.n, ' ', r.sum, ' ', (select string_agg(enumtypid || enumlabel, ' ' order by enumtypid, enumsortorder) from pg_enum))
+	from r join (select a.attrelid, string_agg(concat_ws(' ', a.attnum, quote_ident(a.attname), format_type(a.atttypid, a.atttypmod), case when a.attgenerated <> '' then pg_get_expr(g.adbin, g.adrelid) end), ', ' order by a.attnum) as all
+		from pg_attribute a left join pg_attrdef g on g.adrelid = a.attrelid and g.adnum = a.attnum where a.attnum > 0 and not a.attisdropped group by a.attrelid) c on c.attrelid = r.oid`
+const rowsOf = `select '%s'::regclass::oid, '%[1]s', count(*), sum(hashtextextended(concat_ws(' ', t.tableoid, t.ctid, t.xmin), 0)) from %[2]s t`
+
 // content returns the state of every table. It is the same for two only when the columns, their types and all rows are.
-func content(t *testing.T, pool *pgxpool.Pool) map[string]string {
+func content(t *testing.T, pool *pgxpool.Pool, shared *states) map[string]string {
 	t.Helper()
 	tx, err := pool.Begin(t.Context())
 	if err != nil {
@@ -521,10 +599,23 @@ func content(t *testing.T, pool *pgxpool.Pool) map[string]string {
 		t.Fatal(err)
 	}
 	all := map[string]string{}
-	for _, table := range list(t, tx, compared) {
+	each := list(t, tx, compared)
+	for i, table := range each {
+		each[i] = fmt.Sprintf(rowsOf, strings.ReplaceAll(table, "'", "''"), table)
+	}
+	if len(each) == 0 {
+		return all
+	}
+	for _, same := range list(t, tx, fmt.Sprintf(sameRows, strings.Join(each, " union all "))) {
+		table, _, _ := strings.Cut(same, "\n")
+		if state, ok := shared.hash(same, ""); ok {
+			all[table] = state
+			continue
+		}
 		all[table] = list(t, tx, `select concat((select string_agg(quote_ident(attname) || ' ' || format_type(atttypid, atttypmod), ', ' order by attnum)
 				from pg_attribute where attrelid = '`+strings.ReplaceAll(table, "'", "''")+`'::regclass and attnum > 0 and not attisdropped), ': ',
 			encode(sha256(string_agg(one, '' order by one)), 'hex')) from (select sha256(convert_to((t.*)::text, 'UTF8')) as one from `+table+` t)`)[0]
+		shared.hash(same, all[table])
 	}
 	return all
 }
