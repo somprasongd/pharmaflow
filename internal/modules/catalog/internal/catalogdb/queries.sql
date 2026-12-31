@@ -500,9 +500,9 @@ select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.cla
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
 
 -- name: ListTillProducts :many
--- Those of a till that are there, and what each counts as now.
-select t.till_id, t.product_id, m.into_id, p.trade_name as into_name, u.name as into_unit, m.factor as into_factor
-from catalog.till_product t left join catalog.product_merge m on m.product_id = t.product_id and m.undone_at is null left join catalog.product p on p.id = m.into_id left join catalog.product_unit u on u.id = m.into_unit_id
+-- Those of a till that are there, and what each counts as now. was_checked: as in FindTillProduct.
+select t.till_id, t.product_id, m.into_id, p.trade_name as into_name, u.name as into_unit, m.factor as into_factor, p.kind as into_kind, p.legal_class as into_class, (coalesce(its.checked_at, t.confirmed_at, p.checked_at) is not null)::boolean as was_checked
+from catalog.till_product t join catalog.product its on its.id = t.product_id left join catalog.product_merge m on m.product_id = t.product_id and m.undone_at is null left join catalog.product p on p.id = m.into_id left join catalog.product_unit u on u.id = m.into_unit_id
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = any (sqlc.arg(till_ids)::uuid[]);
 
 -- name: AddTillProduct :exec

@@ -50,13 +50,21 @@ func (s *Service) tellUnmade(ctx context.Context, r db.Reader, device int64, unm
 		return err
 	}
 	for i, in := range unmade {
-		out := &saleapi.BillAddedProduct{}
+		out := &saleapi.BillAddedProduct{NextWhys: []string{}}
 		if its, isThere := made[pgtype.UUID{Bytes: in.ID, Valid: true}]; !isThere {
 			if out.CanMerge, err = s.products.CanMake(ctx, r, in); err != nil {
 				return err
 			}
-		} else if out.ProductId = &its.Product; its.Main != nil {
-			out.MergedInto = &saleapi.BillMainProduct{ProductId: its.Main.Product, TradeName: its.MainName, UnitName: its.InUnit, Factor: its.Main.Factor}
+		} else {
+			if out.ProductId = &its.Product; its.Main != nil {
+				out.MergedInto = &saleapi.BillMainProduct{ProductId: its.Main.Product, TradeName: its.MainName, UnitName: its.InUnit, Factor: its.Main.Factor}
+			}
+			if its.Differs(in.Drug) {
+				out.NextWhys = append(out.NextWhys, NewClassDiffers)
+			}
+			if in.Drug != nil && !its.WasChecked {
+				out.NextWhys = append(out.NextWhys, NewClassNoRight, NewClassUnproven)
+			}
 		}
 		lines[i].Check.AddedProduct = out
 	}

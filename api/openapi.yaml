@@ -2246,9 +2246,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ProductMerged" }
         "409":
-          description: >-
-            As mergeProduct, about the main product. merged: into another one already. Or about the line: line_has_product, not_added (no device added what it sells), cannot_be_made (canMerge is false),
-            product_exists (merge it with mergeProduct) and bill_unreadable
+          description: "As mergeProduct, about the main product. merged: into another one already. Or about the line: line_has_product, not_added (no device added what it sells), cannot_be_made (canMerge is false), product_exists (merge it with mergeProduct) and bill_unreadable"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MergeRefused" }
@@ -3220,10 +3218,11 @@ components:
     BillAddedProduct:
       type: object
       description: "Only of a line that sells what a device added, when the bill was recorded without a product for it. So nothing of the line left the stock, and nothing ever does by itself: say so, also once it is merged"
-      required: [canMerge]
+      required: [canMerge, nextWhys]
       properties:
         canMerge: { type: boolean, description: "mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product" }
-        productId: { type: integer, format: int64, description: "The product that it is now. Not there: there is none" }
+        productId: { type: integer, format: int64, description: "The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it" }
+        nextWhys: { type: array, items: { type: string }, description: "Why the next bills that say the same of this product may still wait for people, in the words of BillQueueReason. new_class_differs: mergedInto is or may be a drug, and not what the device says, until it has the new sale set. new_class_no_right and new_class_unproven: no pharmacist has confirmed the product or mergedInto, so each bill waits that does not prove who said the class. Empty: none of these, or there is no product yet" }
         mergedInto: { $ref: "#/components/schemas/BillMainProduct" }
     BillMainProduct:
       type: object

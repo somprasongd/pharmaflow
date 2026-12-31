@@ -1853,8 +1853,8 @@ func (q *Queries) ListTillAdds(ctx context.Context, arg ListTillAddsParams) ([]L
 }
 
 const listTillProducts = `-- name: ListTillProducts :many
-select t.till_id, t.product_id, m.into_id, p.trade_name as into_name, u.name as into_unit, m.factor as into_factor
-from catalog.till_product t left join catalog.product_merge m on m.product_id = t.product_id and m.undone_at is null left join catalog.product p on p.id = m.into_id left join catalog.product_unit u on u.id = m.into_unit_id
+select t.till_id, t.product_id, m.into_id, p.trade_name as into_name, u.name as into_unit, m.factor as into_factor, p.kind as into_kind, p.legal_class as into_class, (coalesce(its.checked_at, t.confirmed_at, p.checked_at) is not null)::boolean as was_checked
+from catalog.till_product t join catalog.product its on its.id = t.product_id left join catalog.product_merge m on m.product_id = t.product_id and m.undone_at is null left join catalog.product p on p.id = m.into_id left join catalog.product_unit u on u.id = m.into_unit_id
 where t.from_shop = $1::bigint and t.from_device = $2::bigint and t.till_id = any ($3::uuid[])
 `
 
@@ -1871,9 +1871,12 @@ type ListTillProductsRow struct {
 	IntoName   *string
 	IntoUnit   *string
 	IntoFactor *int32
+	IntoKind   *string
+	IntoClass  *string
+	WasChecked bool
 }
 
-// Those of a till that are there, and what each counts as now.
+// Those of a till that are there, and what each counts as now. was_checked: as in FindTillProduct.
 func (q *Queries) ListTillProducts(ctx context.Context, arg ListTillProductsParams) ([]ListTillProductsRow, error) {
 	rows, err := q.db.Query(ctx, listTillProducts, arg.Shop, arg.Device, arg.TillIds)
 	if err != nil {
@@ -1890,6 +1893,9 @@ func (q *Queries) ListTillProducts(ctx context.Context, arg ListTillProductsPara
 			&i.IntoName,
 			&i.IntoUnit,
 			&i.IntoFactor,
+			&i.IntoKind,
+			&i.IntoClass,
+			&i.WasChecked,
 		); err != nil {
 			return nil, err
 		}
