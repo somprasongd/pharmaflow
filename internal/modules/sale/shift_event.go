@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,6 +36,7 @@ const (
 	cashOut      = "cash_out"
 	shiftClosed  = "close"
 	shiftCut     = "cut"    // at a time of the shop. The next shift goes on at once
+	shiftSettled = "settle" // the whole drawer was counted, for shifts that were cut before too. The database has it as a count, or a close when the shop was closed with it
 	numberUnused = "unused" // the number went to a return that the server refused. In no shift when none was open
 )
 
@@ -51,7 +53,7 @@ const (
 	PiecesOther   = "pieces_other"   // the notes and coins do not make up what was counted
 	CutOther      = "cut_other"      // the shop does not say now that its shifts are cut then. Somebody may have changed that while the device had no server
 
-	// These four: as bySeller, of who moved cash. No device hears of them, and only who may see the cash of a shift does.
+	// These four: as bySeller, of who moved cash or counted a shift that was cut. No device hears of them, and only who may see the cash of a shift does.
 	StaffNotUnlocked = "staff_not_unlocked"
 	StaffPINWrong    = "staff_pin_wrong"
 	StaffInPause     = "staff_in_pause"
@@ -83,6 +85,9 @@ type shiftEvent struct {
 
 	Unknown []string `json:"unknownReturns"`
 
+	Settles   []string `json:"settles"`
+	IsClosing *bool    `json:"isClosing"`
+
 	next pgtype.UUID // NextID
 }
 
@@ -96,7 +101,12 @@ func (e shiftEvent) movesCash() bool { return e.Kind == cashIn || e.Kind == cash
 // isWhole reports whether e says what an event of its kind has to, and nothing of another kind.
 func (e shiftEvent) isWhole() bool {
 	isIn := func(n *int64, least int64) bool { return n == nil || *n >= least && *n <= mostSeq }
-	counted, closed := e.Kind == shiftCounted || e.Kind == shiftClosed, e.Kind == shiftClosed
+	settled := e.Kind == shiftSettled
+	closed := e.Kind == shiftClosed || settled
+	counted := e.Kind == shiftCounted || closed
+	if settled != (len(e.Settles) > 0) || settled != (e.IsClosing != nil) || settled && (e.ShownExpected != nil || e.ShownCash != nil) {
+		return false
+	}
 	least := int64(0)
 	if e.movesCash() {
 		least = 1
@@ -113,7 +123,7 @@ func (e shiftEvent) isWhole() bool {
 	return (e.Kind == shiftOpened || (counted || e.movesCash()) && e.Amount != nil || (unused || cut) && e.Amount == nil) && (unused || e.ShiftID != nil) && isIn(e.Amount, least) &&
 		e.Seq >= 1 && e.Seq <= mostSeq && (e.Series == nil || seriesForm.MatchString(*e.Series)) &&
 		(e.IsByProgram == nil || cut || e.Kind == shiftOpened) && (e.Reason == nil || closed || e.movesCash()) && (e.Pieces == nil || counted) && len(e.Pieces) <= mostPieces &&
-		(e.Unknown == nil || e.Kind == shiftCounted) &&
+		(e.Unknown == nil || e.Kind == shiftCounted || settled) &&
 		(closed || e.Removed == nil && e.ShownExpected == nil && e.ShownCash == nil) &&
 		isIn(e.Removed, 0) && isIn(e.ShownExpected, -mostSeq) && isIn(e.ShownCash, -mostSeq)
 }
@@ -128,15 +138,19 @@ func asShiftEvent(said string, now time.Time) (e shiftEvent, row saledb.AddShift
 	if err != nil || !isAll || !e.isWhole() || row.Event.Scan(e.EventID) != nil || e.ShiftID != nil && row.Shift.Scan(*e.ShiftID) != nil {
 		return e, row, false
 	}
-	for _, one := range e.Unknown {
-		var id pgtype.UUID
-		if id.Scan(one) != nil {
-			return e, row, false
-		}
-		row.Unanswered = append(row.Unanswered, id)
+	var isRight [2]bool
+	row.Unanswered, isRight[0] = uuids(e.Unknown)
+	row.Settled, isRight[1] = uuids(e.Settles)
+	if isRight != [2]bool{true, true} || slices.Contains(row.Settled, row.Shift) {
+		return e, row, false
 	}
 	row.Content, row.Series, row.Seq, row.Kind, row.Staff, row.IsByProgram = []byte(said), e.Series, &e.Seq, &e.Kind, e.Staff, e.IsByProgram
 	row.Amount, row.Removed, row.Reason, row.ShownExpected, row.ShownCash = e.Amount, e.Removed, text(e.Reason), e.ShownExpected, e.ShownCash
+	if e.IsClosing != nil {
+		if row.Kind = new(shiftCounted); *e.IsClosing {
+			row.Kind = new(shiftClosed)
+		}
+	}
 	at, isMoment := moment(time.RFC3339, e.At)
 	row.HappenedAt = pgtype.Timestamptz{Time: at, Valid: isMoment}
 	if e.CutAt != nil {
@@ -161,6 +175,17 @@ func asShiftEvent(said string, now time.Time) (e shiftEvent, row saledb.AddShift
 	}
 	look(hasMore, UnknownFields)
 	return e, row, true
+}
+
+func uuids(said []string) (all []pgtype.UUID, isRight bool) {
+	for _, one := range said {
+		var id pgtype.UUID
+		if id.Scan(one) != nil {
+			return nil, false
+		}
+		all = append(all, id)
+	}
+	return all, true
 }
 
 func (h handlers) SendShiftEvents(ctx context.Context, r saleapi.SendShiftEventsRequestObject) (saleapi.SendShiftEventsResponseObject, error) {
@@ -231,7 +256,7 @@ func takeShiftEvent(ctx context.Context, tx *db.Tx, said string, isClockOther bo
 		if why != "" {
 			row.Checks = append(row.Checks, why)
 		}
-		if e.movesCash() && why != StaffNotHere {
+		if (e.movesCash() || e.Kind == shiftSettled) && why != StaffNotHere {
 			by, err := whoSold(ctx, tx, Bill{Seller: e.Staff, SoldAt: e.At}, SoldWith{*cmp.Or(e.Epoch, new("")), *cmp.Or(e.SetAt, new(""))}, saledb.AddSentParams{Event: row.Event, Series: row.Series, Seq: row.Seq}, isClockOther)
 			if err != nil {
 				return "", err

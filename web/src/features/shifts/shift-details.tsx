@@ -56,21 +56,24 @@ const Reasons = ({ all }: { all: [string, string][] }) => <ul className="list-di
 
 function Whole({ shift, events }: Details) {
   const { cash } = shift
+  const [isLater, isOwn] = [!!shift.countedInId, !shift.differenceIn]
   const [looks, changed, note] = [looksOf(shift), cash && shift.isClosed ? changedSince(cash) : [], openNote(shift)]
   return (
     <>
       <List rows={[
         ['สถานะ', stateOf(shift)], ['เงินเริ่มต้น', floatWords(shift)],
         ['เปิดเมื่อ', formatDateTime(shift.openedAt)], ['คนเปิด', `${openerOf(shift)}${note ? ` · ${note}` : ''}`],
-        ['ปิดเมื่อ', whenClosed(shift, formatDateTime(shift.closedAt))], ['คนปิด', whenClosed(shift, personOf(shift.closedById, shift.closedByName))],
-        ['เงินที่นับตอนปิด', atClose(shift, shift.countedSatang)], ['เงินที่นำออกตอนปิด', removedWords(shift)],
+        [isLater ? 'นับเมื่อ' : 'ปิดเมื่อ', whenClosed(shift, formatDateTime(shift.closedAt))], [isLater ? 'คนนับ' : 'คนปิด', whenClosed(shift, personOf(shift.closedById, shift.closedByName))],
+        [isLater ? 'เงินที่นับทั้งลิ้นชัก' : 'เงินที่นับตอนปิด', atClose(shift, shift.countedSatang)],
+        [isLater ? 'เงินที่นำออกตอนนับ' : 'เงินที่นำออกตอนปิด', `${removedWords(shift)}${isLater && shift.removedSatang ? ' อยู่ในรอบถัดไปที่เปิดต่อจากการตัดยอดนี้' : ''}`],
         ...(shift.acknowledged ? [['รับทราบ', ackWords(shift.acknowledged)] as [string, string]] : []),
       ]} />
       {cash && (
         <Part title="ยอดที่คิดได้ตอนนี้">
           <List rows={[
             ['เงินสดจากบิล', `${satang(cash.billsSatang)} (${cash.billCount === null ? `${UNKNOWN}ว่ากี่ใบ` : `${count(cash.billCount)} ใบ`})`], ...(cash.returns ? [['คืนให้ลูกค้า', returnedWords(cash.returns)] as [string, string]] : []), ['เงินเข้า', satang(cash.inSatang)], ['เงินออก', satang(cash.outSatang)],
-            ['เงินสดสุทธิ', satang(cash.netSatang)], ['เงินที่ควรมี', satang(cash.expectedSatang)], ['ผลต่าง', Object.values({ ...differenceOf(shift, cash), kind: '' }).join('')],
+            ['เงินสดสุทธิ', satang(cash.netSatang)], ['เงินที่ควรมี', satang(cash.expectedSatang)], ...(isLater && isOwn ? [['เงินของรอบนี้ตอนตัดยอด', satang(cash.countedSatang ?? null)] as [string, string]] : []),
+            ...(cash.unpaidSatang ? [['ใบคืนที่ยังไม่จ่ายตอนนับ', `${satang(cash.unpaidSatang)} หักจากเงินที่นับก่อนเทียบแล้ว`] as [string, string]] : []), ['ผลต่าง', Object.values({ ...differenceOf(shift, cash), kind: '' }).join('')],
           ]} />
           {cash.floatSatang === null && <Notice kind="unknown" title="ยังไม่รู้เงินเริ่มต้น">จึงบอกไม่ได้ว่าควรมีเงินเท่าใด และเงินขาดหรือเกิน{countHelps(shift) && ' · นับเงินที่เครื่องขายก่อนปิดรอบแล้วจะรู้'}</Notice>}
           {cash.unsure.length > 0 && <Notice kind="unknown" title="ยอดยังไม่แน่"><Reasons all={cash.unsure.map(unsureWords)} /><p>ยอดและผลต่างอาจเปลี่ยนได้อีก ยังไม่ได้แปลว่าคนปิดนับผิด</p></Notice>}

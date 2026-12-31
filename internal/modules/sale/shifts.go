@@ -146,6 +146,12 @@ func (s *Service) shift(ctx context.Context, who db.Actor, seesCash bool, id int
 					to.Shown = &saleapi.ShiftShown{ExpectedSatang: e.ShownExpected, CashSatang: e.ShownCash, Reason: e.Reason}
 				}
 			}
+			if e.Settled != nil {
+				to.Kind, to.IsClosing, to.RemovedSatang, to.Shown = shiftSettled, new(e.Kind == shiftClosed), e.Removed, nil
+				if to.Reason = nil; seesCash {
+					to.Reason = e.Reason
+				}
+			}
 			if e.Pieces != nil {
 				if err := json.Unmarshal(e.Pieces, &to.Pieces); err != nil {
 					return err
@@ -176,6 +182,14 @@ func listShifts(ctx context.Context, r db.Reader, ask saledb.ListShiftsParams) (
 
 // readShifts makes shifts out of rows, in their order.
 func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, devices map[int64]org.Device, seesCash bool) ([]madeShift, error) {
+	later, err := countsLater(ctx, r, rows)
+	if err != nil {
+		return nil, err
+	}
+	asked := len(rows)
+	if seesCash {
+		rows = later.with(rows)
+	}
 	ids, all := make([]pgtype.UUID, len(rows)), make([]madeShift, len(rows))
 	for i, row := range rows {
 		ids[i] = row.ShiftID
@@ -195,6 +209,7 @@ func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, d
 			}
 		}
 		all[i].arrange()
+		later.tell(&all[i], shiftKey{row.DeviceID, row.ShiftID})
 		one := &all[i].out
 		at := devices[row.DeviceID]
 		one.Id, one.DeviceId, one.DeviceName, one.DeviceCode, one.BeganAt, one.IsPassed = row.ID, row.DeviceID, at.Name, at.Code, when(row.ByClock), row.IsPassed
@@ -210,8 +225,9 @@ func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, d
 		if err := addCash(ctx, r, all); err != nil {
 			return nil, err
 		}
+		later.compare(rows, all)
 	}
-	return all, nameEach(ctx, r, names)
+	return all[:asked], nameEach(ctx, r, names)
 }
 
 // arrange finds what opened and what closed or cut a shift among its events, and what is odd about it. The numbers of the events tell, never the order in
@@ -253,7 +269,7 @@ func (one *madeShift) arrange() {
 		}
 		look(isAfter(begin, e), BeforeOpen)
 		look(isAfter(e, end), AfterClose)
-		if e.Kind == shiftCounted && one.counted == nil && isAfter(e, begin) && !isAfter(e, end) {
+		if (e.Kind == shiftCounted || e.Settled != nil) && one.counted == nil && isAfter(e, begin) && !isAfter(e, end) {
 			one.counted = e
 		}
 		look(end != nil && e.Series != end.Series && !slices.Contains([]string{shiftOpened, shiftClosed, shiftCut, numberUnused}, e.Kind), OrderUnknown)

@@ -18,7 +18,7 @@ import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { Acknowledge } from './acknowledge'
 import { ShiftDetails } from './shift-details'
-import { atClose, count, differenceOf, deviceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, removedWords, returnedWords, searchOf, stateOf, type Filters } from './shift-words'
+import { atClose, count, countedWith, differenceOf, deviceOf, filtersIn, keptWords, looksOf, openerOf, openNote, personOf, removedWords, returnedWords, searchOf, stateOf, type Filters } from './shift-words'
 
 /**
  * search: the filters and the open shift as they stand in the address. inPlace: going back does not find what is shown now. seesExpected: only so that
@@ -171,6 +171,8 @@ function Elsewhere({ kept, acknowledge, outside }: { kept: ShiftPage['kept']; /*
   )
 }
 
+/** Its own money is not all that was counted, as the next shift had begun. */
+const isOwnLater = ({ countedInId, differenceIn }: Shift) => !!countedInId && !differenceIn
 const lines = 'flex flex-col items-start gap-1 wrap-anywhere max-md:items-end'
 const small = 'text-sm text-muted-foreground'
 /** A second value in one cell: a column for each does not fit on the screen of a counter. */
@@ -182,14 +184,14 @@ const shown = [
   column.display({ id: 'opener', header: 'คนเปิด', cell: ({ row: { original } }) => <span className={`${lines} md:min-w-32`}><span>{openerOf(original)}</span>{openNote(original) && <span className={small}>{openNote(original)}</span>}</span> }),
   column.display({ id: 'state', header: 'สถานะ', cell: ({ row: { original } }) => (
     <span className={`${lines} md:min-w-36`}>
-      {original.isClosed ? <><span>ปิดแล้ว {formatDateTime(original.closedAt)}</span><span>{personOf(original.closedById, original.closedByName)}</span></> : <span>{stateOf(original)}</span>}
+      {original.isClosed ? <><span>{stateOf(original)} {formatDateTime(original.closedAt)}</span><span>{personOf(original.closedById, original.closedByName)}</span></> : <span>{stateOf(original)}</span>}
       {original.acknowledged && <span className={small}>รับทราบแล้ว</span>}
       {original.cash?.floatSatang === null && <StatusBadge kind="unknown">ยังไม่รู้เงินเริ่มต้น</StatusBadge>}
       {!!original.cash?.unsure.length && <StatusBadge kind="unknown">ยอดยังไม่แน่</StatusBadge>}
       {looksOf(original).length > 0 && <StatusBadge kind="warn">มีเรื่องให้ดู</StatusBadge>}
     </span>
   ) }),
-  column.display({ id: 'counted', header: 'นับได้', meta: number, cell: ({ row: { original } }) => <>{atClose(original, original.countedSatang)}{original.isClosed && <Under>นำออก {removedWords(original)}</Under>}</> }),
+  column.display({ id: 'counted', header: 'นับได้', meta: number, cell: ({ row: { original } }) => <>{original.cash && isOwnLater(original) ? <>{satang(original.cash.countedSatang ?? null)}<Under>ทั้งลิ้นชัก {satang(original.countedSatang)}</Under></> : atClose(original, original.countedSatang)}{original.isClosed && !countedWith(original) && <Under>นำออก {removedWords(original)}</Under>}</> }),
 ]
 const columns = column.columns(shown)
 const withCash = column.columns([...shown,
