@@ -6,7 +6,7 @@ import { getListPendingQueryKey, listPending } from '@/api/report'
 import { Button } from '@/ui/button'
 import { formatDateTime } from '@/ui/dates'
 import { Empty } from '@/ui/empty'
-import { Notice } from '@/ui/notice'
+import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { called } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
@@ -83,16 +83,17 @@ function Group({ title, work, linkTo, onFocus }: { title: string; work: PendingW
 }
 
 /** Those of a kind that is told one by one. A name in them is what somebody typed. */
-function Items({ work: { items = [], count }, linkTo, onFocus }: { work: PendingWork; linkTo: LinkTo; onFocus: () => void }) {
+function Items({ work: { items = [], count, note }, linkTo, onFocus }: { work: PendingWork; linkTo: LinkTo; onFocus: () => void }) {
+  const isMore = count !== null && count > items.length
   return (
     <ul className="flex flex-col pb-2 pl-8">
-      {items.map(({ title, detail, since, openAt }) => {
+      {items.map(({ title, detail, since, openAt, badge, isElsewhere }) => {
         const link = linkTo(openAt)
-        const said = <><span className="font-semibold">{called(title)}</span><span className="block text-sm text-muted-foreground">{called(detail)} · ตั้งแต่ {formatDateTime(since)}</span></>
+        const said = <><span className="font-semibold">{called(title)}</span>{badge && <span className="block"><StatusBadge kind="warn">{called(badge)}</StatusBadge></span>}<span className="block text-sm text-muted-foreground">{called(detail)}{!isElsewhere && ` · ตั้งแต่ ${formatDateTime(since)}`}</span></>
         const its = 'block min-h-control-sm px-4 py-1.5 wrap-anywhere'
         return <li key={openAt}>{link ? <a {...link} onFocus={onFocus} className={`${its} -outline-offset-2 hover:bg-accent`}>{said}</a> : <div className={its}>{said}</div>}</li>
       })}
-      {count !== null && count > items.length && <li className="px-4 py-1.5 text-sm text-muted-foreground">แสดง {items.length} รายการที่ค้างนานที่สุด จากทั้งหมด {count.toLocaleString('en-US')}</li>}
+      {(isMore || note) && <li className="px-4 py-1.5 text-sm text-muted-foreground">{[isMore && `แสดง ${items.length} รายการ${note ? 'แรก' : 'ที่ค้างนานที่สุด'} จากทั้งหมด ${count.toLocaleString('en-US')}`, note].filter(Boolean).join(' · ')}</li>}
     </ul>
   )
 }

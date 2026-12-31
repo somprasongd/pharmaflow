@@ -103,6 +103,9 @@ func TestProductThatIsNamedLikeADrug(t *testing.T) {
 		{"ยาสมมตินํ้าดำ แผง", "[like trade own|Thaithree|-|-]"},
 		{"wideupol แผง", "[like trade own|Ｗｉｄｅｕｐｏｌ|-|-]"},
 		{"upolmade-12 แผง", "[like trade own|Upolmade 12 500 mg|-|-]"},
+		{"Zinc injection แผง", "[like central|Zinc|-|-]"}, // POS-03/S120, as the next two
+		{"วิตามินซีฉีด", strings.ReplaceAll(vitamin, "word", "like")},
+		{"ซาร่าแผง ฉีด", "[like trade central|SARA (ซาร่า)|Paracetamol|-]"},
 		{"แปรงสีฟันเด็ก", ""},
 		{"ผ้าก๊อซพันแผล", ""},
 		{"Madeupolish ขวด", ""},
@@ -112,7 +115,7 @@ func TestProductThatIsNamedLikeADrug(t *testing.T) {
 		product, _ := sent(t, s, till(1, 1), fromTill(byte(i+1), c.name))
 		got := namedLike(whatTillsSaid(t, s, owner, product.Product).LikeDrugs)
 		if got != c.want {
-			t.Errorf("POS-03/S63 POS-03/S73 %s: %s, want %s", c.name, got, c.want)
+			t.Errorf("POS-03/S63 POS-03/S73 POS-03/S120 %s: %s, want %s", c.name, got, c.want)
 		}
 	}
 }
@@ -161,7 +164,7 @@ func TestEveryCentralNameIsFound(t *testing.T) {
 						short.Add(1)
 						continue
 					}
-					if drugref.IsEveryday(name.Clean) {
+					if drugref.IsEveryday(name.Clean, name.Clean) {
 						if n := len([]rune(name.Clean)); n < 5 || n < 6 && strings.ContainsFunc(name.Clean, func(c rune) bool { return unicode.Is(unicode.Thai, c) }) {
 							brief.Add(1)
 						} else {
@@ -182,8 +185,8 @@ func TestEveryCentralNameIsFound(t *testing.T) {
 	}
 	all.Wait()
 	// The mild words are for a whole name of less than five letters, or six in Thai, and for one with an everyday word and no other
-	// of four letters. Also a new release of the central data changes how many: look at which, and correct the numbers here.
-	if got := [2]int32{brief.Load(), everyday.Load()}; got != [2]int32{329, 234} {
+	// of four letters, and not for an injection (POS-03/S120). Also a new release of the central data changes how many: look at which, and correct the numbers here.
+	if got := [2]int32{brief.Load(), everyday.Load()}; got != [2]int32{329, 220} {
 		t.Errorf("POS-03/S73 %d short names and %d of everyday words get the mild words", got[0], got[1])
 	}
 	if t.Logf("%d names, and %d of them are too short", len(names), short.Load()); short.Load() > 20 {
@@ -223,6 +226,10 @@ func TestNamedLikeADrugStopsNothing(t *testing.T) {
 	}
 	if err := other.Rollback(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	exec(t, d.Owner, fmt.Sprintf("insert into drugref.ingredient (code, name_en) values ('ING-90009', 'Zinc'); update catalog.product set trade_name = 'Zinc 10 ml', name_th = 'แบบฉีด' where id = %d", id))
+	if got := namedLike(whatTillsSaid(t, s, owner, id).LikeDrugs); got != "[like central|Zinc|-|-]" {
+		t.Errorf("POS-03/S120 the other name says it is an injection: %s", got)
 	}
 	if got := change(t, s, owner, id, false, func(d *details) { d.Kind = ptr("drug") }); got != "<nil>" {
 		t.Fatal(got)

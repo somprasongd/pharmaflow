@@ -3082,6 +3082,8 @@ export interface TillProduct {
   barcodeAt?: BarcodePlace;
   /** Drugs whose whole name is in the name of the product, the nearest first. It stops nothing. Not there: the names could not be compared */
   likeDrugs?: LikeDrug[];
+  /** true: a name of the product is so long that only its beginning was compared with those of drugs */
+  isNameCut?: boolean;
 }
 
 export interface TillProductConfirm {
@@ -3249,6 +3251,10 @@ export interface PendingItem {
   since: string | null;
   /** As of PendingWork */
   openAt: string;
+  /** In Thai: why it comes before others */
+  badge?: string;
+  /** true: it began in another shop, and nobody here hears when */
+  isElsewhere?: boolean;
 }
 
 export interface PendingWork {
@@ -3265,8 +3271,10 @@ export interface PendingWork {
   count: number | null;
   /** The page of the web app where it is done, with the filters of GET /api/products when it is the list of products. That list may show more than what is counted */
   openAt: string;
-  /** The first 20 of them, those that wait longest first. Not there: this kind is only counted */
+  /** The first 20 of them, those that wait longest first when note says nothing else. Not there: this kind is only counted */
   items?: PendingItem[];
+  /** In Thai: how items are ordered, and what is not known of them */
+  note?: string;
 }
 
 export interface ProductVersion {

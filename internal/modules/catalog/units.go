@@ -116,7 +116,8 @@ func (all units) hasName(name string, but int64) bool {
 type step struct {
 	action string
 	save   func() error
-	holds  bool // it says what a unit is called or how many it holds. A pharmacist confirms that with a drug
+	holds  bool   // it says what a unit is called or how many it holds. A pharmacist confirms that with a drug
+	why    string // for the trace. "": there is nothing to say
 }
 
 // changeUnits locks a product and lets plan look at its units in use. version is the one that the person saw: when it is
@@ -162,7 +163,7 @@ func (s *Service) changeUnits(ctx context.Context, who db.Actor, product int64, 
 				return err
 			}
 		}
-		if err := audit.Do(ctx, tx, next.action, ""); err != nil {
+		if err := audit.Do(ctx, tx, next.action, next.why); err != nil {
 			return err
 		}
 		if err := next.save(); err != nil || next.action == productLooked { // that leaves the product as it is, so a bill that comes later is of the same
@@ -209,7 +210,7 @@ func (s *Service) saveUnit(ctx context.Context, who db.Actor, product, unit int6
 			return step{unitAdded, func() (err error) {
 				id, err = q.AddUnit(ctx, add)
 				return err
-			}, true}, nil
+			}, true, ""}, nil
 		}
 		return step{unitChanged, func() (err error) {
 			if id = unit; now.Factor == in.Factor {
@@ -223,7 +224,7 @@ func (s *Service) saveUnit(ctx context.Context, who db.Actor, product, unit int6
 				return err
 			}
 			return q.MoveBarcodes(ctx, catalogdb.MoveBarcodesParams{OldUnit: unit, NewUnit: id, By: who.Staff})
-		}, true}, nil // the name too: with two names swapped, each says what the other held
+		}, true, ""}, nil // the name too: with two names swapped, each says what the other held
 	})
 	return id, err
 }
@@ -243,7 +244,7 @@ func (s *Service) retireUnit(ctx context.Context, who db.Actor, product, unit in
 				return err
 			}
 			return q.RetireUnit(ctx, catalogdb.RetireUnitParams{ID: unit, By: who.Staff})
-		}, false}, nil
+		}, false, ""}, nil
 	})
 }
 

@@ -14,6 +14,8 @@ let replies: Reply[]
 let hold: Promise<void> | undefined
 let person: Me | undefined
 let asked: string[]
+/** The list of products. What else there is of one cannot be read. */
+let goods: unknown[]
 
 const me = (id: number, name: string): Me => ({
   id, name, roles: ['owner'], shopId: 1, shop: 'ร้านสมมติ', device: 'หน้าร้าน', deviceCode: 'A1', idleSeconds: 600, theme: 'mangosteen', colorMode: 'light',
@@ -34,12 +36,13 @@ beforeEach(() => {
   hold = undefined
   person = me(1, 'สมมติ หนึ่ง')
   asked = []
+  goods = []
   vi.stubGlobal('fetch', async (path: string) => {
     asked.push(path)
     if (path === '/api/me') return person ? answer(200, person) : answer(401, { code: 'locked', message: 'ล็อกอยู่' })
     if (path === '/api/device') return answer(200, { shop: 'ร้านสมมติ', device: 'หน้าร้าน', theme: 'mangosteen', colorMode: 'light', people: [] })
     if (path === '/api/device/lock') { person = undefined; return new Response(null, { status: 204 }) }
-    if (path.startsWith('/api/products')) return answer(200, { products: [] })
+    if (path.startsWith('/api/products') && !(goods.length && path.startsWith('/api/products/'))) return answer(200, { products: goods })
     if (path === '/api/settings') return answer(200, { colorMode: { value: 'light', version: 1 }, shop: [] })
     if (path !== '/api/pending') return answer(503, { code: 'busy', message: 'ไม่ว่าง' })
     const reply = replies.shift() ?? { status: 200, body: work }
@@ -280,4 +283,28 @@ test('PAY-03/S118 PAY-03/S120 each shift that was left open is a link to it, wit
   work = [{ ...all, count: 2 }]
   await back()
   expect(main()).not.toContain('จากทั้งหมด')
+})
+
+const waitingRows = () => [...document.querySelectorAll('main li li')].map((each) => each.textContent)
+const oneOfTwo = (id: number) => `/catalog/products?fromTill=true&ids=7&ids=8&open=${id}`
+
+test('POS-03/S68 POS-03/S121 each product that a till added says why it comes first, and opens by itself without its labels', async () => {
+  const its = { since: '2026-12-30T17:05:00Z', title: 'ของสมมติ' }
+  const all = of('product.from_till', { count: 1250, note: 'ลำดับสมมติ', items: [
+    { ...its, detail: 'ราคาปลีก 25.05 บาท', badge: 'ชื่อคล้ายยา Made-up', openAt: oneOfTwo(7) },
+    { ...its, detail: 'เพิ่มที่สาขาอื่น', since: null, isElsewhere: true, openAt: oneOfTwo(8) },
+  ] })
+  goods = [{ id: 7, version: 1, tradeName: 'ของสมมติ', nameTh: null, genericName: null, strengthText: null, kind: 'other', legalClass: null, baseUnit: 'ชิ้น', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false, pictureId: null, pictureToCheck: false }]
+  work = [all]
+  await open()
+  expect(waitingRows()).toEqual(['ของสมมติชื่อคล้ายยา Made-upราคาปลีก 25.05 บาท · ตั้งแต่ 31 ธ.ค. 2569 00:05', 'ของสมมติเพิ่มที่สาขาอื่น', 'แสดง 2 รายการแรก จากทั้งหมด 1,250 · ลำดับสมมติ'])
+  await follow(task('ชื่อคล้ายยา'))
+  const dialog = find('[role=dialog]')
+  expect([address(), dialog.querySelector('h2')?.textContent, dialog.textContent.includes('ดูฉลากจากฐานกลาง')]).toEqual([oneOfTwo(7), 'ของสมมติ', true])
+  await click(button('ปิด'))
+  await settle()
+  expect([address(), document.querySelector('[role=dialog]')]).toEqual(['/catalog/products?fromTill=true&ids=7&ids=8', null])
+  work = [{ ...all, count: 2 }]
+  await follow(menu('/tasks'))
+  expect(waitingRows().at(-1)).toBe('ลำดับสมมติ')
 })
