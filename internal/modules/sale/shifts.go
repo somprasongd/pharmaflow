@@ -64,7 +64,7 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, seesCash bool, now t
 		return out, err
 	}
 	out = saleapi.ShiftPage{Shifts: []saleapi.Shift{}, Kept: []saleapi.ShiftKept{}, From: first.Format(time.DateOnly), To: last.Format(time.DateOnly)}
-	ask := saledb.ListShiftsParams{Device: p.DeviceId, Closed: p.Closed, Most: onPage + 1,
+	ask := saledb.ListShiftsParams{Device: p.DeviceId, Closed: p.Closed, Waiting: p.Waiting, Most: onPage + 1,
 		Since: pgtype.Timestamptz{Time: first, Valid: true}, Until: pgtype.Timestamptz{Time: last.AddDate(0, 0, 1), Valid: true}}
 	if p.Page != nil {
 		at := billPages.FindStringSubmatch(*p.Page)
@@ -140,7 +140,7 @@ func (s *Service) shift(ctx context.Context, who db.Actor, seesCash bool, id int
 		names := map[*int64]**string{}
 		for i, e := range all[0].events {
 			to := &out.Events[i]
-			*to = saleapi.ShiftEvent{Kind: e.Kind, At: when(e.HappenedAt), ReceivedAt: e.CreatedAt.Time, StaffId: e.StaffID, AmountSatang: e.Amount, Reason: e.Reason, Checks: e.Checks}
+			*to = saleapi.ShiftEvent{Kind: e.Kind, At: when(e.HappenedAt), ReceivedAt: e.CreatedAt.Time, StaffId: e.StaffID, AmountSatang: e.Amount, Reason: e.Reason, Checks: e.Checks, CutAt: when(e.CutAt)}
 			if e.Kind == shiftClosed {
 				if to.Reason = nil; seesCash {
 					to.Shown = &saleapi.ShiftShown{ExpectedSatang: e.ShownExpected, CashSatang: e.ShownCash, Reason: e.Reason}
@@ -188,6 +188,9 @@ func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, d
 	for i, row := range rows {
 		for _, e := range events {
 			if e.DeviceID == row.DeviceID && e.ShiftID == row.ShiftID {
+				if seesCash && e.UserCheck != nil { // nobody else hears of what the unlocks say
+					e.Checks = append(e.Checks, *e.UserCheck)
+				}
 				all[i].events = append(all[i].events, e)
 			}
 		}
@@ -211,10 +214,10 @@ func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, d
 	return all, nameEach(ctx, r, names)
 }
 
-// arrange finds what opened and closed a shift among its events, and what is odd about it. The numbers of the events tell, never the order in
+// arrange finds what opened and what closed or cut a shift among its events, and what is odd about it. The numbers of the events tell, never the order in
 // which they came. A close after the opening in the same series ends it before one of which nobody can tell that.
 func (one *madeShift) arrange() {
-	var begin, end *saledb.EventsOfShiftsRow
+	var begin, end, closed *saledb.EventsOfShiftsRow // end: closed, or what cut it before that
 	events, out, count := one.events, &one.out, map[string]int{}
 	for i := range events {
 		e := &events[i]
@@ -223,7 +226,14 @@ func (one *madeShift) arrange() {
 		}
 	}
 	for i := range events {
-		if e := &events[i]; e.Kind == shiftClosed && (end == nil || isAfter(e, begin) && !isAfter(end, begin)) {
+		e := &events[i]
+		isFirst := func(than *saledb.EventsOfShiftsRow) bool {
+			return than == nil || isAfter(e, begin) && !isAfter(than, begin)
+		}
+		if e.Kind == shiftClosed && isFirst(closed) {
+			closed = e
+		}
+		if (e.Kind == shiftClosed || e.Kind == shiftCut) && isFirst(end) {
 			end = e
 		}
 	}
@@ -235,7 +245,7 @@ func (one *madeShift) arrange() {
 	}
 	look(begin == nil, NotOpened)
 	look(count[shiftOpened] > 1, OpenedAgain)
-	look(count[shiftClosed] > 1, ClosedAgain)
+	look(count[shiftClosed]+count[shiftCut] > 1, ClosedAgain)
 	for i := range events {
 		e := &events[i]
 		for _, why := range e.Checks {
@@ -246,14 +256,18 @@ func (one *madeShift) arrange() {
 		if e.Kind == shiftCounted && one.counted == nil && isAfter(e, begin) && !isAfter(e, end) {
 			one.counted = e
 		}
-		look(end != nil && e.Series != end.Series && e.Kind != shiftOpened && e.Kind != shiftClosed && e.Kind != numberUnused, OrderUnknown)
+		look(end != nil && e.Series != end.Series && !slices.Contains([]string{shiftOpened, shiftClosed, shiftCut, numberUnused}, e.Kind), OrderUnknown)
 		look(e.Kind == shiftOpened && (e.IsOver || isPassed(e, end)), Overlap)
 	}
 	if begin != nil {
 		out.OpenedAt, out.OpenedById, out.IsByProgram, out.FloatSatang = when(begin.HappenedAt), begin.StaffID, begin.IsByProgram, begin.Amount
+		out.OpenedAtCut = when(begin.CutAt)
 	}
-	if out.IsClosed = end != nil; out.IsClosed {
-		out.ClosedAt, out.ClosedById, out.CountedSatang, out.RemovedSatang = when(end.HappenedAt), end.StaffID, end.Amount, end.Removed
+	if end != nil && end.Kind == shiftCut {
+		out.CutAt = when(end.CutAt)
+	}
+	if out.IsClosed = closed != nil; out.IsClosed {
+		out.ClosedAt, out.ClosedById, out.CountedSatang, out.RemovedSatang = when(closed.HappenedAt), closed.StaffID, closed.Amount, closed.Removed
 	}
 	one.begin, one.end = begin, end
 }

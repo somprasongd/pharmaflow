@@ -1,5 +1,5 @@
 // Package cash looks after when a shop wants its shifts cut (PAY-08). The shifts themselves and the money that goes in and out
-// belong to sale, as what a shift should have is worked out from its bills. Nothing cuts a shift yet.
+// belong to sale, as what a shift should have is worked out from its bills. No device cuts a shift yet.
 package cash
 
 import (
@@ -50,6 +50,14 @@ func (t Time) Weekdays() []int32 {
 type Cutoffs struct {
 	Mode  string
 	Times []Time // only those that are on
+}
+
+// Cuts reports whether at is one of these times, and not before that time began to count. Not when the devices only remind, and nil has none.
+func (c *Cutoffs) Cuts(at time.Time) bool {
+	here := at.In(time.FixedZone("Asia/Bangkok", 7*60*60))
+	minute, day := int16(here.Hour()*60+here.Minute()), int16(1)<<((here.Weekday()+6)%7) //nolint:gosec // of one day
+	return c != nil && c.Mode == string(cashapi.Cut) && here.Truncate(time.Minute).Equal(at) &&
+		slices.ContainsFunc(c.Times, func(t Time) bool { return t.Minute == minute && t.days&day != 0 && !at.Before(t.Since) })
 }
 
 // CutoffsOf is nil when this shop never said when.

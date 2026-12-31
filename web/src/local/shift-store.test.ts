@@ -10,6 +10,7 @@ import { billStore } from './bill-store'
 import { addProduct, newCart } from './cart'
 import { checkCart } from './cart-check'
 import { between } from './event-first'
+import { give, screenUrl } from './event-give'
 import { keepSendingShifts, most, sendLast, watchUnsent } from './event-send'
 import type { OtherPaid } from './paid'
 import { onDay } from './sale-data'
@@ -579,4 +580,13 @@ test('OFF-01/S294 whoever stops watching is told nothing more, also of what was 
   expect([tell.mock.calls.length, unread.mock.calls.length]).toEqual([0, 0])
   stops.push(watchQueue(broken, tell, unread))
   await until(() => expect(unread).toHaveBeenCalledTimes(1))
+})
+
+test('PAY-08/S43 what happened to the cash goes with what the clock of the device says now, and what happened to the screen as before', async () => {
+  const given: { events: string[]; clock?: string }[] = []
+  vi.stubGlobal('fetch', async (_: string, { body }: { body: string }) => { given.push(JSON.parse(body) as typeof given[number]); return answer({ results: ['ok'] }) })
+  const store = { toSend: async () => [], answered: async () => [], watchEvents: () => () => { /* Nothing comes. */ } }
+  for (const url of ['/api/shift-events', screenUrl]) await give(url, store, [{ id: 'a', text: 'x' }], new AbortController().signal)
+  expect(given).toEqual([{ events: ['x'], clock: expect.stringMatching(/\+07:00$/) as string }, { events: ['x'] }])
+  expect(Math.abs(Date.parse(given[0]!.clock!) - Date.now())).toBeLessThan(60_000)
 })

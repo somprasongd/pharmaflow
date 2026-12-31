@@ -391,6 +391,50 @@ test('PAY-03/S121 the table tells one that the device left behind from one that 
   expect(rows().map((row) => row.slice(2, 4))).toEqual([['เปิดอยู่', 'ยังไม่ปิด'], ['ไม่ได้รับรายการปิด และปิดไม่ได้แล้ว', 'ไม่ทราบ']])
 })
 
+const cutAt = '2026-12-28T11:00:00Z'
+const waits = { ...opened, cutAt }
+const goesOn = { ...opened, openedAt: '2026-12-28T11:20:00Z', openedAtCut: cutAt, openedById: null, openedByName: null, isByProgram: true, floatSatang: null }
+
+test('PAY-08/S35 PAY-08/S36 one that was cut waits for somebody to count, apart from the open and the closed ones, and can be asked for alone', async () => {
+  list = () => of([shift(3, goesOn), shift(2, waits), shift(1)])
+  await open()
+  expect(rows()).toEqual([
+    ['หน้าร้านสมมติ (A) · 28 ธ.ค. 2569 18:20', 'เปิดต่อจากการตัดยอด 28 ธ.ค. 2569 18:00ไม่มีคนนับเงินเริ่มต้น', 'เปิดอยู่', 'ยังไม่ปิด'],
+    ['หน้าร้านสมมติ (A) · 28 ธ.ค. 2569 09:00', 'สมมติ สอง', 'รอนับ ตัดยอด 28 ธ.ค. 2569 18:00', 'ยังไม่นับ'],
+    ['หน้าร้านสมมติ (A) · 28 ธ.ค. 2569 09:00', 'สมมติ สอง', 'ปิดแล้ว 28 ธ.ค. 2569 18:00สมมติ สาม', '1,500.00นำออก 500.00'],
+  ])
+  list = () => of([])
+  await click(control('เฉพาะที่ตัดยอดแล้วรอนับ'))
+  await settle()
+  expect([asked.at(-1), location.search, main().includes('ไม่มีรอบที่รอนับ')]).toEqual(['/api/shifts?waiting=true', '?waiting=true', true])
+  await open('/sale/shifts?waiting=false')
+  expect(asked.at(-1)).toBe('/api/shifts')
+})
+
+test('PAY-08/S36 PAY-08/S37 one shift tells what was cut and for when, and nothing of what should be there', async () => {
+  const events = [event('cut', { staffId: null, staffName: null, amountSatang: null, at: '2026-12-28T11:20:00Z', cutAt, checks: ['cut_other'] })]
+  one = () => ({ shift: shift(2, { ...waits, checks: ['cut_other'] }), events })
+  await open('/sale/shifts?shift=2')
+  for (const words of ['สถานะรอนับ ตัดยอด 28 ธ.ค. 2569 18:00', 'ปิดเมื่อยังไม่นับ', 'เงินที่นับตอนปิดยังไม่นับ', 'อาจเป็นเพราะมีคนแก้เวลาหลังเครื่องหลุดเน็ต']) expect(dialog()).toContain(words)
+  expect(dialog()).not.toMatch(/ควรมี|ผลต่าง|ไม่ทราบ|ไม่แสดง/)
+  expect(find('[role=dialog] tbody tr').textContent).toMatch(/ตัดยอด.*28 ธ\.ค\. 2569 18:20.*โปรแกรม.*ไม่มี.*เวลาปิดยอด 28 ธ\.ค\. 2569 18:00/)
+})
+
+test('PAY-08/S37 what should be there at the cut is told to who may see it, and has no difference yet', async () => {
+  me.rights = ['view-expected-cash']
+  one = () => ({ shift: shift(2, { ...waits, cash: cash({ differenceSatang: null }) }), events: [] })
+  await open('/sale/shifts?shift=2')
+  for (const words of ['เงินที่ควรมี1,500.00', 'ผลต่างยังไม่นับ']) expect(dialog()).toContain(words)
+})
+
+test('PAY-08/S25 PAY-08/S36 the shift that goes on says after which cut, and its first cash is not known and no 0', async () => {
+  me.rights = ['view-expected-cash']
+  one = () => ({ shift: shift(3, { ...goesOn, cash: cash({ floatSatang: null, expectedSatang: null, differenceSatang: null }) }), events: [event('open', { staffId: null, staffName: null, amountSatang: null, cutAt })] })
+  await open('/sale/shifts?shift=3')
+  for (const words of ['สถานะเปิดอยู่', 'เงินเริ่มต้นไม่ทราบ', 'คนเปิดเปิดต่อจากการตัดยอด 28 ธ.ค. 2569 18:00', 'เงินที่ควรมีไม่ทราบ']) expect(dialog()).toContain(words)
+  expect(find('[role=dialog] tbody tr').textContent).toMatch(/เปิดต่อจากการตัดยอด.*โปรแกรม.*ไม่ทราบ/)
+})
+
 const type = async (label: string, value: string, n = 0) => { await choose([...document.querySelectorAll('label')].filter((each) => each.textContent === label).map((each) => document.getElementById(each.htmlFor))[n] as HTMLInputElement, value) }
 const why = 'เหตุผลที่รับทราบ'
 const passed = { ...opened, isPassed: true }
