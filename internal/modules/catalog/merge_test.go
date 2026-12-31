@@ -270,6 +270,9 @@ func TestEveryShopCanSellTheMainOne(t *testing.T) {
 	price(owner, box, 4500)
 	works(t, suspend(s, t, branch, id, 1, true, "สมมติ")) // that shop does not sell what is merged
 	tries("<nil>")
+	works(t, apart(t, s, d, owner, id))
+	exec(t, d.Owner, fmt.Sprintf("insert into drugref.legal_class (code, name_th, rank) values ('narcotic', 'ประเภทสมมติ', 7); update catalog.product set kind = 'drug', legal_class = 'narcotic', kind_by = 2, kind_at = now(), needs_pharmacist = false where id = %d", main))
+	tries("main_cannot_be_sold") // no rule says how to sell that class
 	equal(t, "POS-03/S159 without a group", rows(t, d.Owner, fmt.Sprintf("select coalesce(string_agg(x::text, ' '), '') from catalog.shops_not_ready(%d, %d) x", id, box)), "")
 }
 
@@ -328,9 +331,70 @@ func TestWhoMayMergeADrug(t *testing.T) {
 				equal(t, "POS-03/S160 split by the pharmacist", apart(t, s, d, pharmacist, id), "<nil>")
 			} else if got := apart(t, s, d, owner, id); got != "<nil>" {
 				t.Errorf("POS-03/S160 split: %s", got)
+			} else {
+				splits := map[bool]string{false: "<nil>", true: "pharmacist_only"}[becomes != ""]
+				equal(t, "POS-03/S160 the pharmacist merges too", merge(t, s, pharmacist, id, asSeen(t, s, id, main, box)), one.want)
+				equal(t, "POS-03/S160 and another one splits", apart(t, s, d, owner, id), splits)
 			}
 		})
 	}
+}
+
+func TestMergeSaysWhatIsInADrug(t *testing.T) {
+	food := func(d *details) { d.Kind, d.LegalClass = new("food"), nil }
+	herbal := func(d *details) { d.Kind, d.LegalClass = new("herbal"), nil }
+	unknown := func(d *details) { d.IngredientsKnown, d.Ingredients = catalogapi.IngredientsUnknown, nil }
+	another := func(d *details) { d.Ingredients[0].Code = new("ING-90002") }
+	for what, one := range map[string]struct {
+		its, main []func(*details)
+		want      string // for who may edit products and not classify drugs
+	}{
+		"all the same":                       {nil, nil, "<nil>"},
+		"nobody knows what is in it":         {[]func(*details){unknown}, nil, "<nil>"},
+		"another ingredient":                 {nil, []func(*details){another}, "pharmacist_only"},
+		"another strength":                   {nil, []func(*details){func(d *details) { d.Ingredients[0].Strength = new("2") }}, "pharmacist_only"},
+		"not all is known":                   {nil, []func(*details){func(d *details) { d.IngredientsKnown = catalogapi.IngredientsPartial }}, "pharmacist_only"},
+		"nobody knows what the main one has": {nil, []func(*details){unknown}, "pharmacist_only"},
+		"a food with something else in it":   {[]func(*details){food}, []func(*details){another}, "pharmacist_only"},
+		"two herbals, as in the form":        {[]func(*details){herbal}, []func(*details){herbal, another}, "<nil>"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			s, d := merging(t)
+			main, _, box := forSale(t, s, "Made-up Main")
+			id := addedAt(t, s, till(1, 1), 1, "ของสมมติ ก", 1, codeA)
+			for product, hows := range map[int64][]func(*details){id: one.its, main: one.main} {
+				works(t, change(t, s, pharmacist, product, true, func(d *details) {
+					its := drug()
+					d.Kind, d.LegalClass, d.IngredientsKnown, d.Ingredients = its.Kind, its.LegalClass, its.IngredientsKnown, its.Ingredients
+					for _, how := range hows {
+						how(d)
+					}
+				}))
+			}
+			equal(t, "POS-03/S160", merge(t, s, owner, id, asSeen(t, s, id, main, box)), one.want)
+			if one.want == "pharmacist_only" {
+				if got := merge(t, s, pharmacist, id, asSeen(t, s, id, main, box)); !strings.HasPrefix(got, "<nil>") {
+					t.Fatalf("POS-03/S160 the pharmacist: %s", got)
+				}
+			}
+			equal(t, "POS-03/S160 split", apart(t, s, d, owner, id), one.want)
+		})
+	}
+}
+
+func TestMergeKnowsWhatTheTillSaid(t *testing.T) {
+	s, d := merging(t)
+	main, _, box := forSale(t, s, "Made-up Main")
+	named, _ := sent(t, s, till(1, 1), fromTill(1, "Made-up product a")) // as a drug in the central data
+	works(t, change(t, s, owner, named.Product, false, func(d *details) { d.TradeName = "Something else" }))
+	equal(t, "POS-03/S160 it had the name of a drug", merge(t, s, owner, named.Product, asSeen(t, s, named.Product, main, box)), "pharmacist_only")
+	works(t, change(t, s, pharmacist, named.Product, true, func(*details) {}))
+	equal(t, "POS-03/S160 a pharmacist looked", merge(t, s, owner, named.Product, asSeen(t, s, named.Product, main, box)), "<nil>")
+
+	id, was := addedAt(t, s, till(1, 1), 2, "ของสมมติ ข", 1, codeA), addedAt(t, s, till(1, 1), 3, "ของสมมติ ค", 1, codeB)
+	exec(t, d.Owner, fmt.Sprintf("update catalog.till_product set class_said = 'dangerous' where product_id = %d", was))
+	unit := number(t, d, fmt.Sprintf("select id::text from catalog.product_unit where product_id = %d", was))
+	equal(t, "POS-03/S160 the main one is no drug now", merge(t, s, owner, id, asSeen(t, s, id, was, unit)), "<nil>")
 }
 
 func TestBarcodesOfAMergedProduct(t *testing.T) {
