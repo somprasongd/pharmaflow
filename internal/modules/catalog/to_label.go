@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
@@ -43,6 +44,16 @@ func (s *Service) WhatToLabel(ctx context.Context, r db.Reader, id int64) (ToLab
 		return ToLabel{}, errNoProduct
 	}
 	return all[0], nil
+}
+
+// Described is a product as its details say it now, in JSON, for who keeps it with words that somebody copied from it.
+func (s *Service) Described(ctx context.Context, r db.Reader, id int64) (version int32, details []byte, err error) {
+	its, err := s.read(ctx, r, r.Actor().Shop, id)
+	if err != nil {
+		return 0, nil, err
+	}
+	details, err = json.Marshal(its.details)
+	return its.version, details, err
 }
 
 // ListToLabel reads these products of the group, or for no id all of them. onlySold: only what this shop sells and has not suspended. It asks the database as often for one as for thousands.

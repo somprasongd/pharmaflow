@@ -109,8 +109,15 @@ func ownFor(ctx context.Context, r db.Reader, isEnded bool, products ...int64) (
 		l := &all[len(all)-1]
 		l.Revisions = append(l.Revisions, labelapi.OwnRevision{Number: v.Number, DrugKey: v.DrugKey, IsAccepted: v.IsAccepted, Reason: v.Reason, WrittenAt: v.WrittenAt.Time, IsWithdrawn: lost[v.ID],
 			Text: labelapi.OwnText{Name: v.Name, Audience: labelapi.LabelAudience(v.Audience), MinAgeMonths: v.MinAgeMonths, MaxAgeMonths: v.MaxAgeMonths, Lines: said[v.ID]}})
+		last := &l.Revisions[len(l.Revisions)-1]
 		if v.DecidedAt.Valid {
-			l.Revisions[len(l.Revisions)-1].DecidedAt = &v.DecidedAt.Time
+			last.DecidedAt = &v.DecidedAt.Time
+		}
+		if v.CopiedFrom != nil {
+			last.Copied = &labelapi.OwnCopied{ProductId: *v.CopiedFrom, Version: *v.CopiedVersion}
+			if err := json.Unmarshal(v.CopiedDetails, &last.Copied.Details); err != nil {
+				return nil, err
+			}
 		}
 		of[v.ProductID] = all
 	}
@@ -267,6 +274,24 @@ func (s *Service) checked(ctx context.Context, r db.Reader, typed labelapi.OwnTe
 	return typed, all, nil
 }
 
+// copiedFrom is what is kept of the product that the words were copied from: as in an earlier revision that says the same, or as it is now.
+func (s *Service) copiedFrom(ctx context.Context, r db.Reader, typed *labelapi.CopiedFrom, before []labelapi.OwnRevision) (from *int64, version *int32, details []byte, err error) {
+	if typed == nil {
+		return nil, nil, nil, nil
+	}
+	for _, v := range before {
+		if v.Copied != nil && v.Copied.ProductId == typed.ProductId && v.Copied.Version == typed.Version {
+			details, err = json.Marshal(v.Copied.Details)
+			return &typed.ProductId, &typed.Version, details, err
+		}
+	}
+	now, details, err := s.goods.Described(ctx, r, typed.ProductId)
+	if err == nil && now != typed.Version {
+		err = errSourceChanged
+	}
+	return &typed.ProductId, &typed.Version, details, err
+}
+
 // write saves a new label, or a new revision of one. Of a pharmacist it is accepted at once.
 func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id int64, typed labelapi.OwnLabelWritten) error {
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
@@ -286,7 +311,7 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 			return errDrugChanged
 		}
 		same := func(v labelapi.OwnRevision) bool { return v.DrugKey == drugKey && reflect.DeepEqual(v.Text, text) }
-		of, number, version, isOld := int64(0), int32(1), typed.Version, false
+		of, number, version, isOld, before := int64(0), int32(1), typed.Version, false, []labelapi.OwnRevision(nil)
 		for _, l := range all {
 			last, at, used := l.Revisions[0], slices.IndexFunc(l.Revisions, same), slices.IndexFunc(l.Revisions, isAccepted)
 			isWaiting := last.IsAccepted == nil
@@ -295,11 +320,11 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 			case typed.Id != nil && at == 0 && (isAccepted(last) || isWaiting && !isPharmacist):
 				return nil // the same once more
 			case typed.Id != nil:
-				of, number = l.Id, last.Number+1
+				of, number, before = l.Id, last.Number+1, l.Revisions
 			case used >= 0 && same(l.Revisions[used]) || !isPharmacist && l.Revisions[at].IsAccepted == nil:
 				return nil // it is used now, or it was a draft and still is one or was replaced
 			case at == 0 && isWaiting: // a pharmacist who writes what waits accepts it
-				of, number, version = l.Id, last.Number+1, l.Version
+				of, number, version, before = l.Id, last.Number+1, l.Version, l.Revisions
 			default:
 				isOld = true // it was refused or replaced since, so nobody would get these words
 			}
@@ -314,6 +339,10 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 		}
 		if of == 0 && (typed.Id != nil || isOld) {
 			return errChanged
+		}
+		source, sourceVersion, details, err := s.copiedFrom(ctx, tx, typed.Copied, before)
+		if err != nil {
+			return err
 		} else if err := audit.Do(ctx, tx, ownWritten, ""); err != nil {
 			return err
 		}
@@ -326,7 +355,8 @@ func (s *Service) write(ctx context.Context, who db.Actor, isPharmacist bool, id
 		if err != nil {
 			return err
 		}
-		revision, err := q.AddOwnRevision(ctx, labeldb.AddOwnRevisionParams{Label: of, Number: number, DrugKey: typed.DrugKey, Name: text.Name, Audience: string(text.Audience), MinAge: text.MinAgeMonths, MaxAge: text.MaxAgeMonths, By: who.Staff, IsAccepted: isPharmacist})
+		revision, err := q.AddOwnRevision(ctx, labeldb.AddOwnRevisionParams{Label: of, Number: number, DrugKey: typed.DrugKey, Name: text.Name, Audience: string(text.Audience), MinAge: text.MinAgeMonths, MaxAge: text.MaxAgeMonths, By: who.Staff, IsAccepted: isPharmacist,
+			CopiedFrom: source, CopiedVersion: sourceVersion, CopiedDetails: details})
 		for _, n := range lines {
 			if n.Revision = revision; err == nil {
 				err = q.AddOwnLine(ctx, n)

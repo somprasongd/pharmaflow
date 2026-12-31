@@ -37,6 +37,30 @@ func (e ChoiceStopped) Valid() bool {
 	}
 }
 
+// Defines values for IngredientsKnown.
+const (
+	IngredientsKnownIngredientsComplete IngredientsKnown = "complete"
+	IngredientsKnownIngredientsNone     IngredientsKnown = "none"
+	IngredientsKnownIngredientsPartial  IngredientsKnown = "partial"
+	IngredientsKnownIngredientsUnknown  IngredientsKnown = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the IngredientsKnown enum.
+func (e IngredientsKnown) Valid() bool {
+	switch e {
+	case IngredientsKnownIngredientsComplete:
+		return true
+	case IngredientsKnownIngredientsNone:
+		return true
+	case IngredientsKnownIngredientsPartial:
+		return true
+	case IngredientsKnownIngredientsUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LabelAudience.
 const (
 	Adult LabelAudience = "adult"
@@ -207,6 +231,14 @@ type ChosenLabel struct {
 	Version int32   `json:"version"`
 }
 
+// CopiedFrom defines model for CopiedFrom.
+type CopiedFrom struct {
+	ProductId int64 `json:"productId"`
+
+	// Version As the person saw it, or as in OwnCopied of a revision of the same label
+	Version int32 `json:"version"`
+}
+
 // DrugLabel Every text is word for word as the central data has it, and in Thai. Null: the source does not say it
 type DrugLabel struct {
 	// Audience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
@@ -261,6 +293,9 @@ type FieldProblem struct {
 	// Message Thai text for the user
 	Message string `json:"message"`
 }
+
+// IngredientsKnown unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
+type IngredientsKnown string
 
 // LabelAudience Whose dose it is, and whom it is for. any: the source does not say, or it is for all. A child is outside adult, also when minAgeMonths is null
 type LabelAudience string
@@ -330,6 +365,9 @@ type LabelPhrasePart string
 // LabelPhrases defines model for LabelPhrases.
 type LabelPhrases struct {
 	Phrases []LabelPhrase `json:"phrases"`
+
+	// Warnings What the pharmacists of the legal entity keep. On a label they are words of the shop, without a phrase
+	Warnings []LabelWarning `json:"warnings"`
 }
 
 // LabelSet defines model for LabelSet.
@@ -358,6 +396,30 @@ type LabelSource struct {
 	Section *string `json:"section"`
 	Title   string  `json:"title"`
 	Url     string  `json:"url"`
+}
+
+// LabelWarning defines model for LabelWarning.
+type LabelWarning struct {
+	// Id Only to retire it
+	Id   int64  `json:"id"`
+	Text string `json:"text"`
+}
+
+// LabelWarningAdded defines model for LabelWarningAdded.
+type LabelWarningAdded struct {
+	Id int64 `json:"id"`
+
+	// IsNew false: it was there already
+	IsNew bool `json:"isNew"`
+
+	// Text As it is kept
+	Text string `json:"text"`
+}
+
+// LabelWarningTyped defines model for LabelWarningTyped.
+type LabelWarningTyped struct {
+	// Text At most 300 characters. 422 also when the central data has the same warning
+	Text string `json:"text"`
 }
 
 // LabelsOfProduct defines model for LabelsOfProduct.
@@ -456,6 +518,17 @@ type MadeChoice struct {
 // NoLabel no_ingredient: the shop said that there is none in it, and not what kind of product it is. ingredients_unknown: not every ingredient is known and in the register. form_unknown: the form or the route is not known, or the route is other. The others are about the labels for the same form, route and ingredients. no_label: there is none in any strength. other_strength: each is for another strength. strength_unknown: not every strength of the product is known. strength_not_compared: a label says no strength, or the units cannot be compared, such as 125 mg without in how many mL. With strength_unknown or strength_not_compared a label that is not here at all may still be for this product, and nobody can tell
 type NoLabel string
 
+// Nothing Always {}. Without a body the page sends no Content-Type, and the server takes only JSON
+type Nothing = map[string]any
+
+// OwnCopied defines model for OwnCopied.
+type OwnCopied struct {
+	// Details As that product was when the words were saved. It does not change with it
+	Details   ProductDetails `json:"details"`
+	ProductId int64          `json:"productId"`
+	Version   int32          `json:"version"`
+}
+
 // OwnLabel defines model for OwnLabel.
 type OwnLabel struct {
 	// EndedAt Null: nobody ended it
@@ -488,6 +561,9 @@ type OwnLabelDecisionDecision string
 
 // OwnLabelWritten defines model for OwnLabelWritten.
 type OwnLabelWritten struct {
+	// Copied The other product that the words were copied from. Missing: none
+	Copied *CopiedFrom `json:"copied,omitempty"`
+
 	// DrugKey As it was in ProductLabels when the person looked
 	DrugKey string `json:"drugKey"`
 
@@ -524,6 +600,8 @@ type OwnNumber struct {
 
 // OwnRevision defines model for OwnRevision.
 type OwnRevision struct {
+	// Copied Null: nobody said that it is of another product
+	Copied    *OwnCopied `json:"copied"`
 	DecidedAt *time.Time `json:"decidedAt"`
 
 	// DecidedBy Null: no pharmacist decided, or nobody knows here who did
@@ -578,6 +656,67 @@ type Problem struct {
 	RetryAfterSeconds *int `json:"retryAfterSeconds,omitempty"`
 }
 
+// ProductDetails Null: not known
+type ProductDetails struct {
+	// BaseUnit The smallest unit that is sold, such as a tablet
+	BaseUnit string `json:"baseUnit"`
+
+	// BottleMl How many millilitres are in one bottle, 1 to 5000. Null: not known, and then no device can count a liquid of which the law limits the quantity
+	BottleMl *int32 `json:"bottleMl"`
+
+	// DosageForm A code of the central data
+	DosageForm  *string             `json:"dosageForm"`
+	GenericName *string             `json:"genericName"`
+	Ingredients []ProductIngredient `json:"ingredients"`
+
+	// IngredientsKnown unknown: nobody knows what is in it. none: it has no active ingredient, and a drug cannot say that. partial: only some are in the list. complete: all are
+	IngredientsKnown IngredientsKnown `json:"ingredientsKnown"`
+
+	// IsKit Several drugs in one pack
+	IsKit bool `json:"isKit"`
+
+	// Kind drug, herbal, medical_supply, supplement, food, cosmetic, household or other. Null: not said yet, and it cannot be sold
+	Kind *string `json:"kind"`
+
+	// LegalClass Only of a drug: a code of the central data, such as dangerous. Null: not known, and it cannot be sold
+	LegalClass   *string `json:"legalClass"`
+	Manufacturer *string `json:"manufacturer"`
+
+	// NameTh Another name to find it by
+	NameTh         *string `json:"nameTh"`
+	RegistrationNo *string `json:"registrationNo"`
+
+	// Route oral, oromucosal, topical, eye, ear, nasal, inhaled, vaginal, rectal, injection or other
+	Route *string `json:"route"`
+
+	// StrengthText As the box says
+	StrengthText *string `json:"strengthText"`
+
+	// TradeName In English
+	TradeName string `json:"tradeName"`
+}
+
+// ProductIngredient defines model for ProductIngredient.
+type ProductIngredient struct {
+	// Code The number in the register, such as ING-00000. Null: it is not in the register, and cannot be checked
+	Code *string `json:"code"`
+
+	// Name Needed without a code. With one, the server puts the name of the register here
+	Name *string `json:"name"`
+
+	// PerAmount 5 for 125 mg in 5 mL. Null: in one of the base unit
+	PerAmount *string `json:"perAmount"`
+
+	// PerUnit A code of the central data
+	PerUnit *string `json:"perUnit"`
+
+	// Strength A number above 0 as text, such as 0.5: of the ingredient, never of its salt. Null: not known
+	Strength *string `json:"strength"`
+
+	// StrengthUnit A code of the central data
+	StrengthUnit *string `json:"strengthUnit"`
+}
+
 // ProductLabels defines model for ProductLabels.
 type ProductLabels struct {
 	// Choices The same as chosen and then toChooseAgain, with what a person sees of each. A device never gets it
@@ -623,6 +762,12 @@ type GetLabelSetParams struct {
 	HaveProducts *string `form:"haveProducts,omitempty" json:"haveProducts,omitempty"`
 }
 
+// AddLabelWarningJSONRequestBody defines body for AddLabelWarning for application/json ContentType.
+type AddLabelWarningJSONRequestBody = LabelWarningTyped
+
+// RetireLabelWarningJSONRequestBody defines body for RetireLabelWarning for application/json ContentType.
+type RetireLabelWarningJSONRequestBody = Nothing
+
 // ChooseProductLabelJSONRequestBody defines body for ChooseProductLabel for application/json ContentType.
 type ChooseProductLabelJSONRequestBody = LabelChoice
 
@@ -634,9 +779,15 @@ type DecideOwnLabelJSONRequestBody = OwnLabelDecision
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// ListLabelPhrases The phrases of the central data that somebody can put on a label
+	// ListLabelPhrases The phrases of the central data, and the warnings of the shop, that somebody can put on a label
 	// (GET /api/label-phrases)
 	ListLabelPhrases(c fiber.Ctx) error
+	// AddLabelWarning Keep a warning to put on labels again, for every shop of the legal entity
+	// (POST /api/label-warnings)
+	AddLabelWarning(c fiber.Ctx) error
+	// RetireLabelWarning Take a warning of the shop off the list for good. No label changes
+	// (POST /api/label-warnings/{id}/retire)
+	RetireLabelWarning(c fiber.Ctx, id Id) error
 	// ChooseProductLabel Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
 	// (PUT /api/products/{id}/chosen-label)
 	ChooseProductLabel(c fiber.Ctx, id Id) error
@@ -668,6 +819,53 @@ func (siw *ServerInterfaceWrapper) ListLabelPhrases(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListLabelPhrases(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// AddLabelWarning operation middleware
+func (siw *ServerInterfaceWrapper) AddLabelWarning(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.AddLabelWarning(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// RetireLabelWarning operation middleware
+func (siw *ServerInterfaceWrapper) RetireLabelWarning(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.RetireLabelWarning(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -870,6 +1068,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/label-phrases", wrapper.ListLabelPhrases)
 
+	router.Post(options.BaseURL+"/api/label-warnings", wrapper.AddLabelWarning)
+
+	router.Post(options.BaseURL+"/api/label-warnings/:id/retire", wrapper.RetireLabelWarning)
+
 	router.Put(options.BaseURL+"/api/products/:id/chosen-label", wrapper.ChooseProductLabel)
 
 	router.Put(options.BaseURL+"/api/products/:id/own-label", wrapper.WriteOwnLabel)
@@ -902,6 +1104,64 @@ type ListLabelPhrasesdefaultJSONResponse struct {
 }
 
 func (response ListLabelPhrasesdefaultJSONResponse) VisitListLabelPhrasesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type AddLabelWarningRequestObject struct {
+	Body *AddLabelWarningJSONRequestBody
+}
+
+type AddLabelWarningResponseObject interface {
+	VisitAddLabelWarningResponse(ctx fiber.Ctx) error
+}
+
+type AddLabelWarning200JSONResponse LabelWarningAdded
+
+func (response AddLabelWarning200JSONResponse) VisitAddLabelWarningResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type AddLabelWarningdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AddLabelWarningdefaultJSONResponse) VisitAddLabelWarningResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type RetireLabelWarningRequestObject struct {
+	Id   Id `json:"id"`
+	Body *RetireLabelWarningJSONRequestBody
+}
+
+type RetireLabelWarningResponseObject interface {
+	VisitRetireLabelWarningResponse(ctx fiber.Ctx) error
+}
+
+type RetireLabelWarning204Response struct {
+}
+
+func (response RetireLabelWarning204Response) VisitRetireLabelWarningResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type RetireLabelWarningdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RetireLabelWarningdefaultJSONResponse) VisitRetireLabelWarningResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -1055,9 +1315,15 @@ func (response GetLabelSetdefaultJSONResponse) VisitGetLabelSetResponse(ctx fibe
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
-	// ListLabelPhrases The phrases of the central data that somebody can put on a label
+	// ListLabelPhrases The phrases of the central data, and the warnings of the shop, that somebody can put on a label
 	// (GET /api/label-phrases)
 	ListLabelPhrases(ctx context.Context, request ListLabelPhrasesRequestObject) (ListLabelPhrasesResponseObject, error)
+	// AddLabelWarning Keep a warning to put on labels again, for every shop of the legal entity
+	// (POST /api/label-warnings)
+	AddLabelWarning(ctx context.Context, request AddLabelWarningRequestObject) (AddLabelWarningResponseObject, error)
+	// RetireLabelWarning Take a warning of the shop off the list for good. No label changes
+	// (POST /api/label-warnings/{id}/retire)
+	RetireLabelWarning(ctx context.Context, request RetireLabelWarningRequestObject) (RetireLabelWarningResponseObject, error)
 	// ChooseProductLabel Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
 	// (PUT /api/products/{id}/chosen-label)
 	ChooseProductLabel(ctx context.Context, request ChooseProductLabelRequestObject) (ChooseProductLabelResponseObject, error)
@@ -1113,6 +1379,86 @@ func (sh *strictHandler) ListLabelPhrases(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(ListLabelPhrasesResponseObject); ok {
 		if err := validResponse.VisitListLabelPhrasesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// AddLabelWarning operation middleware
+func (sh *strictHandler) AddLabelWarning(ctx fiber.Ctx) error {
+	var request AddLabelWarningRequestObject
+
+	var body AddLabelWarningJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.AddLabelWarning(ctx.Context(), request.(AddLabelWarningRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddLabelWarning")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(AddLabelWarningResponseObject); ok {
+		if err := validResponse.VisitAddLabelWarningResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// RetireLabelWarning operation middleware
+func (sh *strictHandler) RetireLabelWarning(ctx fiber.Ctx, id Id) error {
+	var request RetireLabelWarningRequestObject
+
+	request.Id = id
+
+	var body RetireLabelWarningJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.RetireLabelWarning(ctx.Context(), request.(RetireLabelWarningRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RetireLabelWarning")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(RetireLabelWarningResponseObject); ok {
+		if err := validResponse.VisitRetireLabelWarningResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

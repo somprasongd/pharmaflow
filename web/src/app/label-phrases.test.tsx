@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { DrugLabel, LabelPhrase, OwnLabel, OwnLabelWritten, OwnLine, ProductDetails, ProductIngredient, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
+import type { DrugLabel, LabelPhrase, LabelWarning, OwnLabel, OwnLabelWritten, OwnLine, ProductDetails, ProductIngredient, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
 import { Round } from '@/ui/round'
 import { choose, click, described, mount, press, settled, until } from '@/ui/testing'
 import { App } from './app'
+import type { Right } from './menu'
 
-// Somebody puts ready phrases on a label of the shop, or takes a label of another drug (test/scenarios/LBL-03.md, from S93 on). Every name and text here is made up, and none is about a real drug.
+// Somebody puts ready phrases on a label of the shop, or takes a label of another drug (test/scenarios/LBL-03.md, from S93 on), or a warning that the shop keeps (LBL-05.md). Every name and text here is made up, and none is about a real drug.
 const line = (field: OwnLine['field'], text: string, phrase: string | null = null, ...numbers: [string, string][]): OwnLine => ({ field, text, phrase, numbers: numbers.map(([mark, value]) => ({ mark, value })) })
 const phrase = (code: string, part: LabelPhrase['part'], text: string, ...marks: string[]): LabelPhrase => ({ code, part, text, marks })
 const [half, times, meal, sleepy, cold] = [line('dose', 'กินสมมติ ½ เม็ด', 'P-DOSE', ['n', '½']), line('frequency', 'สมมติ 4-6 ถึง 8 ครั้ง', 'P-TIMES', ['a', '8'], ['n', '4-6']), line('meal', 'หลังอาหารสมมติ', 'P-MEAL'), line('warning', 'ง่วงสมมติ', 'P-SLEEPY'), line('warning', 'แช่เย็นสมมติ', 'P-COLD')]
@@ -15,7 +16,7 @@ const label = (code: string, rest: Partial<DrugLabel> = {}): DrugLabel => ({
   code, release: 4, isChecked: false, name: `ฉลากสมมติ ${code}`, audience: 'child', minAgeMonths: 24, maxAgeMonths: null, doseSource: 'document', hasDose: true, hasUnsourced: false, note: null,
   lines: [half, sleepy, cold].map(({ field, text, phrase: its, numbers }) => ({ field, text, phrase: its!, numbers })), usedFor: null, howToUse: null, warnings: null, notice: null, sources: [], ...rest,
 })
-const own = (id: number, isAccepted: boolean | null, lines: OwnLine[], name = `ใบสมมติ ${id}`): OwnLabel => ({ id, version: 1, endedAt: null, endedBy: null, revisions: [{ number: 1, drugKey: 'k1', text: { name, audience: 'adult', minAgeMonths: null, maxAgeMonths: null, lines }, isAccepted, isWithdrawn: false, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: null, decidedAt: null, decidedBy: null }] })
+const own = (id: number, isAccepted: boolean | null, lines: OwnLine[], name = `ใบสมมติ ${id}`): OwnLabel => ({ id, version: 1, endedAt: null, endedBy: null, revisions: [{ number: 1, drugKey: 'k1', text: { name, audience: 'adult', minAgeMonths: null, maxAgeMonths: null, lines }, isAccepted, isWithdrawn: false, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: null, decidedAt: null, decidedBy: null, copied: null }] })
 const labels = (rest: Partial<ProductLabels> = {}): ProductLabels => ({ forVersion: 1, labels: [], toChoose: [], noneBecause: 'no_label', drugKey: 'k1', chosen: [], toChooseAgain: [], choices: [], own: [], ended: [], ...rest })
 const drug = (strength: string | null, code = 'ING-X'): ProductIngredient => ({ code, name: `ตัวยาสมมติ ${code}`, strength, strengthUnit: 'mg', perAmount: null, perUnit: null }) as ProductIngredient
 const details = (tradeName: string, rest: Partial<ProductDetails> = {}) => ({ tradeName, nameTh: null, genericName: null, strengthText: '7 หน่วยสมมติ', kind: 'drug', legalClass: null, dosageForm: 'tablet', bottleMl: null, route: 'oral', isKit: false, ingredientsKnown: 'complete', ingredients: [drug('7')], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด', ...rest }) as ProductDetails
@@ -26,13 +27,30 @@ const gone = /const wrongPhrase = "(.+)"/.exec(readFileSync(`${import.meta.dirna
 let has: Record<number, { details: ProductDetails; labels: ProductLabels | undefined }>
 let phrases: LabelPhrase[] | undefined
 let sent: OwnLabelWritten[]
+/** What the shop keeps, what was sent about it, and what comes of that when it is not done. undefined: no answer. */
+let warnings: LabelWarning[]
+let told: [path: string, body: unknown][]
+let fails: { status: number; answer: object | undefined } | undefined
 let refused: { status: number; code: string; message: string; fields?: { field: string; message: string }[] } | undefined
 beforeEach(() => {
   has = { 12: { details: details('Made-up 12'), labels: labels() }, 13: { details: details('Made-up 13'), labels: labels({ drugKey: 'k13', labels: [label('LBL-A')], noneBecause: null }) } }
-  ;[phrases, sent, refused] = [all, [], undefined]
+  ;[phrases, sent, refused, warnings, told, fails] = [all, [], undefined, [], [], undefined]
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit = {}) => {
     const { pathname, searchParams } = new URL(path, 'http://localhost')
     const [, id, isLabels] = /^\/api\/products\/(\d+)(\/labels)?$/.exec(pathname) ?? []
+    if (method === 'POST') {
+      const typed = JSON.parse(body as string) as { text?: string }
+      told.push([pathname, typed])
+      if (fails && !fails.answer) throw new TypeError('Failed to fetch')
+      if (fails) return new Response(JSON.stringify(fails.answer), { status: fails.status })
+      const ended = Number(/^\/api\/label-warnings\/(\d+)\/retire$/.exec(pathname)?.[1])
+      warnings = warnings.filter(({ id: each }) => each !== ended)
+      if (ended) return new Response(null, { status: 204 })
+      const old = warnings.find(({ text }) => text === typed.text)
+      const its = old ?? { id: 70 + warnings.length, text: typed.text! }
+      if (!old) warnings = [...warnings, its]
+      return new Response(JSON.stringify({ ...its, isNew: !old }), { status: 200 })
+    }
     if (method === 'PUT') {
       const asked = JSON.parse(body as string) as OwnLabelWritten
       sent.push(asked)
@@ -42,7 +60,7 @@ beforeEach(() => {
       return new Response(null, { status: 204 })
     }
     const its = has[Number(id)]
-    const said = pathname === '/api/products' ? { products: searchParams.get('status') === 'not_in_shop' ? [] : [row(12), row(13)] } : pathname === '/api/label-phrases' ? phrases && { phrases } : pathname === '/api/shop' ? { printed: { name: 'ร้านสมมติ', addressShort: '', phone: '' } }
+    const said = pathname === '/api/products' ? { products: searchParams.get('status') === 'not_in_shop' ? [] : [row(12), row(13)] } : pathname === '/api/label-phrases' ? phrases && { phrases, warnings } : pathname === '/api/shop' ? { printed: { name: 'ร้านสมมติ', addressShort: '', phone: '' } }
       : isLabels ? its?.labels : its && { id: Number(id), version: 1, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, details: its.details }
     return new Response(JSON.stringify(said ?? { code: 'busy', message: 'ไม่ว่าง' }), { status: said ? 200 : 503 })
   })
@@ -73,14 +91,14 @@ const paper = () => form()!.querySelector('[role=group][aria-label^="ตัว�
 const pick = async (name: string) => { await push(`เลือกข้อความสำเร็จรูป ${name}`); await until(() => expect(picker()?.textContent).not.toContain('กำลังโหลด')) }
 const put = async () => { await push('ใส่ในช่อง'); await until(() => expect(picker()).toBeUndefined()) }
 const save = async () => { await push('บันทึกและใช้ทุกสาขา'); await until(() => expect(form()).toBeUndefined()) }
-async function open(by = 'เขียนฉลากของร้าน') {
+async function open(by = 'เขียนฉลากของร้าน', rights: Right[] = ['edit-products', 'classify-drugs']) {
   history.replaceState(null, '', '/catalog/products?ids=12')
-  await mount(<Round><App rights={new Set(['edit-products', 'classify-drugs'] as const)} shopId={1} /></Round>)
+  await mount(<Round><App rights={new Set(rights)} shopId={1} /></Round>)
   await push('Made-up 12')
   await push(by)
 }
-async function begin() {
-  await open()
+async function begin(rights?: Right[]) {
+  await open(undefined, rights)
   await choose(field('ชื่อฉลาก (ไม่พิมพ์)'), 'ใบใหม่สมมติ')
   await click([...form()!.querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === 'ทุกคน')!)
 }
@@ -287,7 +305,7 @@ test('LBL-03/S104 of another drug only labels that are used can be taken, and it
   await says('คัดลอกจาก ฉลากสมมติ LBL-A ของ Made-up 13 7 หน่วยสมมติ', 'ตรวจตัวยา ความแรง ขนาดยา และอายุใหม่ทั้งหมดก่อนบันทึก')
   await until(() => expect(form()!.textContent).not.toContain('เทียบ'))
   await save()
-  expect(sent).toEqual([{ id: null, version: 0, drugKey: 'k1', text: { name: 'ฉลากสมมติ LBL-A', audience: 'child', minAgeMonths: 24, maxAgeMonths: null, lines: [half, sleepy, cold] } }])
+  expect(sent).toEqual([{ id: null, version: 0, drugKey: 'k1', text: { name: 'ฉลากสมมติ LBL-A', audience: 'child', minAgeMonths: 24, maxAgeMonths: null, lines: [half, sleepy, cold] }, copied: { productId: 13, version: 1 } }])
 })
 
 test.each([[undefined, 'โหลดฉลากของยานี้ไม่ได้'], [labels(), 'ยาต้นทาง']])('LBL-03/S104 no label to take: it says why', async (its, why) => {
@@ -355,4 +373,131 @@ test('LBL-03/S106 Enter in the picker puts the phrase in, and does not save the 
   await until(() => expect(picker()).toBeUndefined())
   await settled()
   expect([field('ขนาด').value, sent]).toEqual(['กินสมมติ 2 เม็ด', []])
+})
+
+const keep = 'เก็บเป็นคำเตือนของร้าน'
+const inList = (name: string) => [...picker()!.querySelectorAll(`ul[aria-label="${name}"] li label`)].map((each) => each.textContent)
+const isTicked = (name: string) => [...picker()!.querySelectorAll('li')].find((each) => each.querySelector('label')!.textContent === name)?.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked
+const hears = (words: string) => until(() => expect(picker()?.textContent).toContain(words))
+
+test('LBL-05/S1 LBL-05/S2 LBL-05/S3 a pharmacist keeps what they typed: it is ticked, apart from the phrases, and is there the next time', async () => {
+  await begin()
+  await pick('มื้ออาหาร')
+  expect(picker()!.textContent).not.toContain(keep)
+  await push('ไม่ใส่')
+  await pick('คำเตือน')
+  await tick('แช่เย็นสมมติ')
+  await choose(inside(picker(), 'พิมพ์เอง'), 'ห้ามขับรถสมมติ')
+  await push(keep)
+  await hears('เก็บเป็นคำเตือนของร้านแล้ว')
+  await until(() => expect(inList('คำเตือนของร้าน')).toEqual(['ห้ามขับรถสมมติ']))
+  expect([inList('ข้อความสำเร็จรูป'), isTicked('ห้ามขับรถสมมติ'), inside(picker(), 'พิมพ์เอง').value]).toEqual([['ง่วงสมมติ', 'งดเหล้าสมมติ', 'แช่เย็นสมมติ'], true, ''])
+  expect(picker()!.textContent).toMatch(/เภสัชกรใส่เอง.*ยังไม่ตรวจ/)
+  await tick('ง่วงสมมติ')
+  await put()
+  expect(partsIn('คำเตือน')).toHaveLength(3)
+  await pick('คำเตือน')
+  expect(picker()!.textContent!.split('อยู่ในช่องนี้แล้ว')).toHaveLength(4)
+  await push('ไม่ใส่')
+  await save()
+  expect(sent[0]!.text.lines).toEqual([cold, line('warning', 'ห้ามขับรถสมมติ'), sleepy])
+  expect(told).toEqual([['/api/label-warnings', { text: 'ห้ามขับรถสมมติ' }]])
+})
+
+test.each([[true, 'ร้านมีคำเตือนนี้อยู่แล้ว ไม่ได้เพิ่มซ้ำ'], [false, undefined]])('LBL-05/S2 LBL-05/S4 LBL-05/S9 what the shop has is there for all who write, and is ticked once. Only a pharmacist (%s) keeps and ends', async (isPharmacist, came) => {
+  warnings = [{ id: 5, text: 'ห้ามขับรถสมมติ' }]
+  await begin(isPharmacist ? undefined : ['edit-products'])
+  await pick('คำเตือน')
+  await tick('ห้ามขับรถสมมติ')
+  expect([...picker()!.querySelectorAll('button')].map(nameOf).filter((each) => /เก็บเป็น|เลิกใช้/.test(each!))).toHaveLength(isPharmacist ? 2 : 0)
+  if (came) {
+    await choose(inside(picker(), 'พิมพ์เอง'), 'ห้ามขับรถสมมติ')
+    await push(keep)
+    await hears(came)
+  }
+  await put()
+  expect(field('คำเตือน').value).toBe('ห้ามขับรถสมมติ')
+})
+
+test('LBL-05/S6 what cannot be kept stays as typed, and it says why at the field', async () => {
+  await begin()
+  await pick('คำเตือน')
+  await push(keep)
+  expect(described(inside(picker(), 'พิมพ์เอง')).join()).toContain('พิมพ์คำเตือนก่อน')
+  await choose(inside(picker(), 'พิมพ์เอง'), 'ก'.repeat(301))
+  await push(keep)
+  expect(told).toEqual([])
+  fails = { status: 422, answer: { code: 'invalid', message: 'x', fields: [{ field: 'text', message: 'มีข้อความกลางนี้สมมติ' }] } }
+  await choose(inside(picker(), 'พิมพ์เอง'), 'ง่วงสมมติ')
+  await push(keep)
+  await until(() => expect(described(inside(picker(), 'พิมพ์เอง')).join()).toContain('มีข้อความกลางนี้สมมติ'))
+  expect(inside(picker(), 'พิมพ์เอง').value).toBe('ง่วงสมมติ')
+})
+
+test('LBL-05/S7 LBL-05/S8 LBL-05/S11 a pharmacist ends one: it asks first, says when nobody knows, and what else was ticked and typed stays, also when somebody else ended it', async () => {
+  warnings = [{ id: 5, text: 'ห้ามขับรถสมมติ' }, { id: 6, text: 'งดนมสมมติ' }]
+  await begin()
+  await pick('คำเตือน')
+  await tick('งดนมสมมติ')
+  await choose(inside(picker(), 'พิมพ์เอง'), 'พิมพ์ค้างสมมติ')
+  await push('เลิกใช้คำเตือน ห้ามขับรถสมมติ')
+  await until(() => expect(boxOf('เลิกใช้คำเตือน')!.textContent).toContain('ฉลากที่เขียนหรือพิมพ์ไปแล้วไม่เปลี่ยน'))
+  expect(told).toEqual([])
+  fails = { status: 0, answer: undefined }
+  await push('เลิกใช้ทุกสาขา')
+  await hears('ไม่ทราบว่าเลิกใช้คำเตือนแล้วหรือยัง')
+  ;[fails, warnings] = [undefined, warnings.slice(0, 1)]
+  await push('เลิกใช้คำเตือน ห้ามขับรถสมมติ')
+  await push('เลิกใช้ทุกสาขา')
+  await hears('แล้ว')
+  await settled()
+  expect([inList('คำเตือนของร้าน'), isTicked('งดนมสมมติ')]).toEqual([['งดนมสมมติ'], true])
+  expect(told.map(([path]) => path)).toEqual(['/api/label-warnings/5/retire', '/api/label-warnings/5/retire'])
+  await put()
+  await save()
+  expect(sent[0]!.text.lines).toEqual([line('warning', 'งดนมสมมติ'), line('warning', 'พิมพ์ค้างสมมติ')])
+})
+
+test('LBL-05/S11 LBL-05/S12 no answer: what was typed stays, the same goes again, and Enter there puts it in the field only', async () => {
+  await begin()
+  await pick('คำเตือน')
+  fails = { status: 0, answer: undefined }
+  await choose(inside(picker(), 'พิมพ์เอง'), 'ห้ามขับรถสมมติ')
+  await push(keep)
+  await hears('ไม่ทราบว่าเก็บคำเตือนแล้วหรือยัง กดอีกครั้งได้')
+  expect(inside(picker(), 'พิมพ์เอง').value).toBe('ห้ามขับรถสมมติ')
+  inside(picker(), 'พิมพ์เอง').focus()
+  await press('Enter')
+  await until(() => expect(picker()).toBeUndefined())
+  await settled()
+  expect([field('คำเตือน').value, told.length, sent]).toEqual(['ห้ามขับรถสมมติ', 1, []])
+})
+
+test('LBL-03/S115 LBL-03/S118 a copy says of what it is. That was changed meanwhile: nothing is saved, it compares anew, and somebody has to save', async () => {
+  await other(13)
+  await push('คัดลอกใบนี้')
+  await says('ของ Made-up 13')
+  has[13]!.details = details('Made-up 13', { route: 'rectal' })
+  refused = { status: 409, code: 'source_changed', message: 'ถูกแก้สมมติ' }
+  await push('บันทึกและใช้ทุกสาขา')
+  await says('ยาต้นทางถูกแก้หลังคัดลอก', 'ทางที่ใช้ยาไม่เหมือนกัน')
+  await settled()
+  expect([sent.length, field('ขนาด').value]).toEqual([1, half.text])
+  refused = undefined
+  await save()
+  expect(sent.map(({ copied }) => copied)).toEqual([{ productId: 13, version: 1 }, { productId: 13, version: 1 }])
+})
+
+test.each<[string, boolean | null, boolean]>([['a draft', null, true], ['one that was refused', false, true], ['one that is used', true, false]])('LBL-03/S117 who goes on from %s', async (_, isAccepted, isSaid) => {
+  const its = own(5, isAccepted, [half])
+  its.revisions[0]!.copied = { productId: 13, version: 4, details: details('ชื่อเดิมสมมติ', { route: 'rectal' }) }
+  has[12]!.labels = labels({ own: [its], ...(isAccepted && { labels: [label('OWN-5', { name: 'ใบสมมติ 5' })], noneBecause: null }) })
+  await open(isSaid ? 'แก้ต่อจากฉบับที่ 1' : 'แก้ฉลาก ใบสมมติ 5')
+  await until(() => expect(form()).toBeDefined())
+  await settled()
+  expect([form()!.textContent.includes('คัดลอกจากฉลากของ ชื่อเดิมสมมติ'), form()!.textContent.includes('ทางที่ใช้ยาไม่เหมือนกัน')]).toEqual([isSaid, isSaid])
+  await choose(field('ขนาด'), 'แก้แล้วสมมติ')
+  await push('บันทึกและใช้ทุกสาขา')
+  await until(() => expect(sent).toHaveLength(1))
+  expect(sent[0]!.copied).toEqual(isSaid ? { productId: 13, version: 4 } : undefined)
 })
