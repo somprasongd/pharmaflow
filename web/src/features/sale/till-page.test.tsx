@@ -549,7 +549,7 @@ async function withStuck(says: () => Promise<Response>, sends: () => Promise<Res
   return () => server.bills.mock.calls.length
 }
 const wrong = async () => new Response(JSON.stringify({ code: 'internal' }), { status: 500 })
-test('OFF-01/S219 bills that are set apart without an answer do not say that the server is there, and one that it takes does', async () => {
+test('OFF-01/S219 bills that are set apart without an answer do not say that the server is there', async () => {
   const sent = await withStuck(down, down)
   const asked = server.says.mock.calls.length
   for (let at = 5; at <= 240; at += 5) {
@@ -560,11 +560,19 @@ test('OFF-01/S219 bills that are set apart without an answer do not say that the
   expect(sent()).toBe(6) // Three times each, and then they are set apart.
   expect(server.says.mock.calls.length - asked).toBeGreaterThanOrEqual(3)
   expect(server.says.mock.calls.length - asked).toBeLessThanOrEqual(5)
+})
+/** In steps, as the store of this device is given up after 10 seconds without an answer. And as long as they can be, as each takes a while. */
+const goOn = async (ms: number) => { for (let at = 0; at <= ms; at += 9_000) { await pass(9_000); await act(settled) } }
+// Apart from the one before: a test that takes longer than it may is cut off within act, and then the page stays empty in all those after it.
+test('OFF-01/S219 one of the bills that were set apart that the server takes says that it is there', async () => {
+  const sent = await withStuck(down, down)
+  await goOn(2 * minute)
+  expect(sent()).toBe(6)
+  expect(line()).toMatch(/^เน็ตหลุด/)
   // Only the bill hears of it.
   server.says.mockImplementation(() => new Promise(() => {}))
   server.bills.mockImplementation(async () => new Response(JSON.stringify({ result: 'recorded' })))
-  // In steps, or the store of this device takes too long to answer.
-  for (let at = 0; at <= rest; at += 5_000) { await pass(5_000); await act(settled) }
+  await goOn(rest)
   await shows(() => expect(line()).toMatch(there))
 })
 test.each([['the server fails with', wrong], ['nothing answers', down]])('OFF-01/S219 with the net, two bills that %s do not say that it is away, and are still told', async (_, sends) => {

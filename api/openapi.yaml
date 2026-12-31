@@ -2579,6 +2579,20 @@ paths:
               schema: { $ref: "#/components/schemas/ProductLabels" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/label-phrases:
+    get:
+      tags: [label]
+      operationId: listLabelPhrases
+      x-permission: edit-products
+      summary: The phrases of the central data that somebody can put on a label
+      responses:
+        "200":
+          description: Those that are in use, as they are now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LabelPhrases" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/products/{id}/chosen-label:
     put:
       tags: [label]
@@ -5989,6 +6003,19 @@ components:
         text: { type: string, description: "As it is printed. With a phrase it has to be that phrase with its numbers, so that nobody accepts words that they did not see" }
         phrase: { type: [string, "null"], description: "The code of a phrase of the central data. Null: words of the shop" }
         numbers: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/OwnNumber" }, description: "One for each mark of the phrase, and none without a phrase" }
+    LabelPhrases:
+      type: object
+      required: [phrases]
+      properties:
+        phrases: { type: array, items: { $ref: "#/components/schemas/LabelPhrase" } }
+    LabelPhrase:
+      type: object
+      required: [code, part, text, marks]
+      properties:
+        code: { type: string, description: To say it in OwnLine }
+        part: { type: string, enum: [indication, usage, time, warning, storage], description: "What it is about. usage: how much or how often, and nobody says which" }
+        text: { type: string, description: "With {n} or another mark where a number goes" }
+        marks: { type: array, items: { type: string }, description: "Such as n, each once and in the order of the text" }
     OwnNumber:
       type: object
       required: [mark, value]
