@@ -339,7 +339,7 @@ const (
 	ReturnNoLot         = "return_no_lot"         // the line has no lot, as it was sold before the goods came in, or never took anything from the stock. So nothing went back to it
 	ReturnLineWrong     = "return_line_wrong"     // the bill has no such line
 	ReturnLotUnsure     = "return_lot_unsure"     // nobody can tell from which lot of the line it is, so it is kept apart
-	ReturnHeld          = "return_held"           // it says that this can be sold again, and who said so might not, nothing proves it, or some of the lot is apart, or was since. So it is kept apart
+	ReturnHeld          = "return_held"           // it says that this can be sold again, and who said so might not, nothing proves it, or some of the lot is apart, or was since, or its day is over. So it is kept apart, but for what has no lot: that moves nothing
 	ReturnNotWhole      = "return_not_whole"      // it says that all of the bill was cancelled, and something is left
 	ReturnAmountOther   = "return_amount_other"   // what was paid is not what the server makes of it
 	ReturnPaidOther     = "return_paid_other"     // the ways do not make what was paid, or one cannot be read
