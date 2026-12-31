@@ -32,6 +32,7 @@ type Time struct {
 	Minute int16 // 1080 is 18:00
 	days   int16 // as weekdays in the database
 	isOn   bool
+	Since  time.Time // when it was saved, or the mode changed after that. No device cuts at a time of it before this. Zero in what is to be saved
 }
 
 // Weekdays are those of it: 1 is Monday and 7 is Sunday.
@@ -47,9 +48,8 @@ func (t Time) Weekdays() []int32 {
 
 // Cutoffs are what a device has to know of the plan of its shop.
 type Cutoffs struct {
-	Mode      string
-	Times     []Time // only those that are on
-	ChangedAt time.Time
+	Mode  string
+	Times []Time // only those that are on
 }
 
 // CutoffsOf is nil when this shop never said when.
@@ -58,23 +58,22 @@ func CutoffsOf(ctx context.Context, r db.Reader) (*Cutoffs, error) {
 	if err != nil || p.version == 0 {
 		return nil, err
 	}
-	return &Cutoffs{p.mode, slices.DeleteFunc(p.times, func(t Time) bool { return !t.isOn }), p.changedAt}, nil
+	return &Cutoffs{p.mode, slices.DeleteFunc(p.times, func(t Time) bool { return !t.isOn })}, nil
 }
 
 type plan struct {
 	mode         string
 	countMinutes int16
 	version      int32 // 0: nobody saved one yet
-	changedAt    time.Time
 	times        []Time
 }
 
 func planOf(ctx context.Context, q *cashdb.Queries, shop int64) (p plan, err error) {
 	rows, err := q.ReadPlan(ctx, shop)
 	for _, row := range rows {
-		p.mode, p.countMinutes, p.version, p.changedAt = row.Mode, row.CountMinutes, row.Version, row.TimesChangedAt.Time
+		p.mode, p.countMinutes, p.version = row.Mode, row.CountMinutes, row.Version
 		if row.Minute != nil {
-			p.times = append(p.times, Time{*row.Minute, *row.Weekdays, *row.IsOn})
+			p.times = append(p.times, Time{*row.Minute, *row.Weekdays, *row.IsOn, row.Since.Time})
 		}
 	}
 	return p, err
@@ -107,8 +106,7 @@ func (s *Service) save(ctx context.Context, who db.Actor, in cashapi.CutoffPlan)
 		if err := audit.Do(ctx, tx, planChanged, ""); err != nil {
 			return err
 		}
-		isOther := now.mode != want.mode || slices.ContainsFunc(slices.Concat(gone, added), func(t Time) bool { return t.isOn })
-		if err := q.SavePlan(ctx, cashdb.SavePlanParams{Mode: want.mode, CountMinutes: want.countMinutes, IsOtherTime: isOther, By: who.Staff}); err != nil {
+		if err := q.SavePlan(ctx, cashdb.SavePlanParams{Mode: want.mode, CountMinutes: want.countMinutes, By: who.Staff}); err != nil {
 			return err
 		}
 		for _, t := range gone {
@@ -127,7 +125,7 @@ func (s *Service) save(ctx context.Context, who db.Actor, in cashapi.CutoffPlan)
 
 func without(all, those []Time) (rest []Time) {
 	for _, t := range all {
-		if !slices.Contains(those, t) {
+		if !slices.ContainsFunc(those, func(o Time) bool { return o.Minute == t.Minute && o.days == t.days && o.isOn == t.isOn }) {
 			rest = append(rest, t)
 		}
 	}
@@ -180,6 +178,6 @@ func checked(in cashapi.CutoffPlan) (p plan, err error) {
 	if len(wrong) > 0 {
 		return p, problem.Wrong(wrong...)
 	}
-	p.mode, p.countMinutes = string(in.Mode), int16(in.CountMinutes) //nolint:gosec // at most 720
+	p.mode, p.countMinutes = string(in.Mode), int16(in.CountMinutes%721) // it is at most 720
 	return p, nil
 }

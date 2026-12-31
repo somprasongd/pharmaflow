@@ -62,9 +62,9 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 			return err
 		}
 		if cutoffs != nil {
-			out.Settings.Cutoffs = &saleapi.CutoffsInSet{Mode: cutoffs.Mode, Times: []saleapi.CutoffInSet{}, ChangedAt: cutoffs.ChangedAt}
+			out.Settings.Cutoffs = &saleapi.CutoffsInSet{Mode: cutoffs.Mode, Times: []saleapi.CutoffInSet{}}
 			for _, t := range cutoffs.Times {
-				out.Settings.Cutoffs.Times = append(out.Settings.Cutoffs.Times, saleapi.CutoffInSet{Minute: int32(t.Minute), Weekdays: t.Weekdays()})
+				out.Settings.Cutoffs.Times = append(out.Settings.Cutoffs.Times, saleapi.CutoffInSet{Minute: int32(t.Minute), Weekdays: t.Weekdays(), Since: t.Since})
 			}
 		}
 		its, err := org.PrintedOf(ctx, r)

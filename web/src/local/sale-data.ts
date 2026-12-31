@@ -74,8 +74,8 @@ export interface SaleSettings extends Record<'drugBulkPrice' | 'drugItemDiscount
   payChannels?: readonly PayChannel[] | undefined
 }
 
-/** When the shop wants its shifts cut (test/scenarios/PAY-08.md). minute: of the day in Thailand. weekdays: 1 is Monday and 7 is Sunday. changedAt: no till cuts at a time before it. */
-export interface Cutoffs { mode: 'cut' | 'remind'; times: readonly { minute: number; weekdays: readonly number[] }[]; changedAt: number }
+/** When the shop wants its shifts cut (test/scenarios/PAY-08.md). minute: of the day in Thailand. weekdays: 1 is Monday and 7 is Sunday. since: no till cuts at a time of it before this. */
+export interface Cutoffs { mode: 'cut' | 'remind'; times: readonly { minute: number; weekdays: readonly number[]; since: number }[] }
 
 /** For the receipt, and for shop in the bill, which has the same names. The server checks the bill against it. */
 export interface ShopInSet extends Record<'name' | 'legalName' | 'addressShort' | 'taxAddress' | 'phone' | 'licenseNo' | 'taxId' | 'taxBranch', string | null> {
@@ -121,7 +121,7 @@ const isReason = (why: string): why is CannotSell => Object.values<string>(Canno
 const orNone = <T>(read: Read<T>): Read<T | undefined> => (x) => (x === undefined ? undefined : read(x))
 /** What is neither is not known, and keeps nobody from the rest. */
 const ifYesOrNo: Read<boolean | undefined> = (x) => (typeof x === 'boolean' ? x : undefined)
-const cutoffs = fields<Cutoffs>({ mode: oneOf({ cut: 'cut', remind: 'remind' }), changedAt: is(isTime), times: list(fields({ minute: is<number>((x) => isWhole(x, 0, 1439)), weekdays: is<number[]>((x) => Array.isArray(x) && x.length > 0 && x.every((day) => isWhole(day, 1, 7))) })) })
+const cutoffs = fields<Cutoffs>({ mode: oneOf({ cut: 'cut', remind: 'remind' }), times: list(fields({ since: is<number>(isTime), minute: is<number>((x) => isWhole(x, 0, 1439)), weekdays: is<number[]>((x) => Array.isArray(x) && x.length > 0 && x.every((day) => isWhole(day, 1, 7))) })) })
 const ifCutoffs: Read<Cutoffs | undefined> = (x) => { try { return cutoffs(x) } catch { return undefined } }
 const price = fields<ShopPrice>({ kind: is((x) => x === 'retail' || x === 'member'), minQty: id, satang: orNull(id), isTotal: yesOrNo, isCancelled: yesOrNo, startsAt: time })
 const unit = fields<UnitInShop>({ id, name: text, factor: id, barcodes: list(fields({ barcode: text, isConfirmed: yesOrNo })), retiredAt: orNull(time), prices: list(price) })
@@ -138,7 +138,7 @@ const info = { shopId: id, deviceId: id, epoch: text, installation: orNone(text)
   shop: fields<ShopInSet>({ name: orNull(text), legalName: orNull(text), addressShort: orNull(text), taxAddress: orNull(text), phone: orNull(text), licenseNo: orNull(text), taxId: orNull(text), taxBranch: orNull(text), vatRegistered: orNull(yesOrNo), vatRate: orNull(count) }) }
 const anything = list((x) => x)
 
-const names = new Set(['serverTime', 'retiredAt', 'startsAt', 'changedAt'])
+const names = new Set(['serverTime', 'retiredAt', 'startsAt', 'since'])
 /** What the server sent (GET /api/sale-set), with its times as they are here. One that is no date-time becomes NaN, which nothing takes. */
 export function timed(x: unknown): unknown {
   if (Array.isArray(x)) return x.map(timed)

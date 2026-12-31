@@ -9,8 +9,8 @@ const weekday = (day: number) => (day + 3) % 7 + 1 // day 0 was a Thursday
 /** The day of the week in Thailand: 1 is Monday and 7 is Sunday. */
 export const weekdayOf = (at: number) => weekday(dayOf(at))
 
-/** The first of these times later than after, never after itself. Undefined: there is none. */
-export function nextCutoff(times: Cutoffs['times'], after: number) {
+/** The first of these times later than after, never after itself. Undefined: there is none. It does not look at since. */
+export function nextCutoff(times: readonly Pick<Cutoffs['times'][number], 'minute' | 'weekdays'>[], after: number) {
   const all = times.flatMap(({ minute, weekdays }) => Array.from({ length: 8 }, (_, ahead) => dayOf(after) + ahead)
     .filter((day) => weekdays.includes(weekday(day))).map((day) => day * aDay + minute * 60_000 - thai))
   return all.filter((at) => at > after).toSorted((a, b) => a - b)[0]

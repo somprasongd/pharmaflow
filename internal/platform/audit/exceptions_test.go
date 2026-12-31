@@ -386,7 +386,7 @@ var hidden = map[string]string{
 	"org.pharmacist_post.notice_ref": "of a notice about a person. The row is never changed",
 	"org.pharmacist_post.reason":     "the row keeps it, and the entry has it as the reason. It is never changed",
 
-	"cash.cutoff_plan.times_changed_at": "every entry has the time, so the old ones stay there",
+	"cash.cutoff_plan.mode_changed_at": "every entry has the time, so the old ones stay there",
 
 	"org.pay_channel.promptpay_id": "may be the number of an ID card. An entry says that it changed, and promptpay_last4 has the end of it",
 
