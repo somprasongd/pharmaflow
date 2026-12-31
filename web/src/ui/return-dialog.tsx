@@ -43,7 +43,7 @@ export function ReturnDialog({ billId, lines, payments, data, maySell, isVoid, g
   const [typed, setTyped] = useState((): Record<string, Typed> => {
     const [one, more] = left
     // Nothing else can be meant.
-    const isOne = one && !more && data.lines.every(({ why, lacksQty }) => !why && !lacksQty) && data.lines.find(({ line }) => line === one.line)?.lots.length === 1 && one.lot.leftQty === goods(one.line).unit.per
+    const isOne = one && !more && data.lines.every((its) => !stuckOf(its)) && data.lines.find(({ line }) => line === one.line)?.lots.length === 1 && one.lot.leftQty === goods(one.line).unit.per
     return isOne ? { [keyOf(one.line, one.lot)]: { ...anew(one.line, one.lot), text: '1' } } : {}
   })
   const [all, setAll] = useState<BillReturnedLineCondition>('unchecked')
@@ -175,7 +175,7 @@ export function ReturnDialog({ billId, lines, payments, data, maySell, isVoid, g
               {!stuck.length && <RadioField label="สภาพของทั้งบิล" options={conditions.filter(([each]) => each !== 'sellable' || left.some(({ line, lot }) => !maySell || !cannotSell(line, lot)))} value={all} hint={`${goTo(all)}${all !== 'sellable' ? '' : maySell && left.some(({ line, lot }) => cannotSell(line, lot)) ? ' · ของที่เครื่องนี้ให้ขายต่อไม่ได้เข้าที่กักสินค้าเป็น “ยังไม่ตรวจ”' : left.some(({ lot }) => lot.isExpired) ? ' · ล็อตที่หมดอายุแล้วไปที่กักสินค้า' : ''}`} onChange={(to) => setAll(to as BillReturnedLineCondition)} />}
             </> : data.lines.map((its) => {
               const mine = rows.filter(({ line }) => line === its.line)
-              const isMany = its.lots.length > 1 || its.lacksQty > 0
+              const isMany = its.lots.length > 1 || stuckOf(its) > 0
               return (
                 <section key={its.line} aria-label={goods(its.line).name} className="flex flex-col gap-3 not-first:border-t not-first:border-border not-first:pt-4">
                   <h3 className="font-semibold wrap-anywhere">{goods(its.line).name}</h3>

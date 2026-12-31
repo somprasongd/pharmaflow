@@ -129,7 +129,7 @@ func TestWrongSources(t *testing.T) {
 		"no right": func(s *Source) { s.Needs = nil }, "no such right": func(s *Source) { s.Needs = []org.Right{"sell", "sel"} }, "no kind": func(s *Source) { s.Kind = "" },
 		"a kind that the log hides": func(s *Source) { s.Kind = "test.my-kind" }, "the same kind": func(s *Source) { s.Kind = good.Kind }, "no count": func(s *Source) { s.Count = nil },
 		"a count and a list": func(s *Source) {
-			s.List = func(context.Context, db.Reader) ([]Item, int64, string, error) { return nil, 0, "", nil }
+			s.List = func(context.Context, db.Reader) (Listed, error) { return Listed{}, nil }
 		},
 		"no such right, one of which is enough": func(s *Source) { s.Needs, s.AnyOf = nil, []org.Right{"sell", "sel"} },
 	} {
