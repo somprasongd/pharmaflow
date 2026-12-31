@@ -44,6 +44,7 @@ func TestTheWorkerHasTheHeadersOfThePage(t *testing.T) {
 }
 
 func TestVersionOfThePage(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	d := dbtest.New(t)
 	token := strings.Repeat("a", 43)
 	if _, err := d.Owner.Exec(t.Context(), `insert into org.organization (name) values ('group');

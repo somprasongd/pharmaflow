@@ -57,6 +57,7 @@ func pharmacy(t *testing.T) (s *Service, owner *pgxpool.Pool, at [4]db.Actor, to
 const dutiesNow = `select string_agg(concat_ws(' ', device_seq, coalesce(result, '-') || case when in_pause then '!' else '' end || case when sealed_pin is null then '' else '?' end, duty_why), ', ' order by device_seq) from org.device_event`
 
 func TestDutyOfADevice(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	s, owner, at, token := pharmacy(t)
 	key, till, now := offline(t, s, at[1]).Key, device(t, s, token), time.Now()
 	dir := t.TempDir()

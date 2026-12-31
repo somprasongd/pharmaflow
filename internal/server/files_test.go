@@ -228,6 +228,7 @@ func TestHowAFileIsSent(t *testing.T) {
 }
 
 func TestBrowserThatStopsReading(t *testing.T) {
+	dbtest.Alone(t, "the server gives up after 200 ms")
 	f := withFiles(t)
 	f.keepIn(t.TempDir(), 200*time.Millisecond)
 	large := f.add(t, files.Logo, append(bytes.Repeat(append(madeUpPDF[:9:9], '\n'), 900_000), "%%EOF"...)) // more than the system keeps on its way
@@ -259,6 +260,7 @@ func TestBrowserThatStopsReading(t *testing.T) {
 }
 
 func TestFileThatCannotBeSent(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	f := withFiles(t)
 	secret := f.add(t, files.Prescription, madeUpPicture(t))
 	files.KnownToLog()

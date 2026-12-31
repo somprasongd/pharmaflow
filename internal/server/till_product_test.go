@@ -9,6 +9,7 @@ import (
 	"github.com/somprasongd/pharmaflow/api"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 func TestProductFromTillThroughHTTP(t *testing.T) {
@@ -90,6 +91,7 @@ func TestConfirmProductFromTillThroughHTTP(t *testing.T) {
 }
 
 func TestTillProductsOneByOneThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "comparing names has 0.9 seconds")
 	c, owner := start(t, api.Spec)
 	exec := func(sql string) {
 		t.Helper()

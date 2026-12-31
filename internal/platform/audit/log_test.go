@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
@@ -18,6 +19,7 @@ const nobody = "ลูกค้าสมมติ"
 // inLog returns what the log of the server holds about err.
 func inLog(t *testing.T, err error) string {
 	t.Helper()
+	dbtest.Alone(t, "it reads the log of the program")
 	if err == nil {
 		t.Fatal("it was not refused")
 	}
@@ -37,6 +39,7 @@ func inLog(t *testing.T, err error) string {
 }
 
 func TestLogTellsWhy(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	d, _ := setup(t)
 	const rename = "update stock.box set name = '" + nobody + "' where id = 1"
 	event := func(args string) []string { return []string{"select platform.trace_event(" + args + ")"} }
@@ -89,6 +92,7 @@ func TestLogTellsWhy(t *testing.T) {
 
 // A migration that adds a raise to a function in the schema platform must add it to audit.KnownToLog.
 func TestLogKnowsEveryRaise(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	_, pools := setup(t)
 	found := list(t, pools.Owner, raises)
 	if total := list(t, pools.Owner, countRaises); len(total) != 1 || len(found) < 9 || total[0] != strconv.Itoa(len(found)) {

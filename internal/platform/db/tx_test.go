@@ -330,6 +330,7 @@ func (c deaf) Read(b []byte) (int, error) {
 }
 
 func TestLostAnswerIsNotRunAgain(t *testing.T) {
+	dbtest.Alone(t, "it waits a second for a commit")
 	_, pools := setup(t)
 	var last atomic.Pointer[atomic.Bool] // of the newest connection, so a second attempt would work
 	conf := pools.App.Config()
@@ -367,6 +368,7 @@ func TestLostAnswerIsNotRunAgain(t *testing.T) {
 }
 
 func TestDatabaseIsBusy(t *testing.T) {
+	dbtest.Alone(t, "PostgreSQL closes the connection within 200 ms")
 	d, pools := setup(t)
 	for sql, want := range map[string]bool{
 		"set local statement_timeout = '20ms'; select pg_sleep(5)":    true,

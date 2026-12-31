@@ -519,6 +519,7 @@ func TestPageFromBeforeARename(t *testing.T) {
 }
 
 func TestPageFromBeforeAPriceBegan(t *testing.T) {
+	dbtest.Alone(t, "a price begins 2 seconds after it started")
 	s, d := setup(t)
 	id, base, unit := strip(t, s, "Made-up Strip")
 	soon := clock(t, d).Add(2 * time.Second)

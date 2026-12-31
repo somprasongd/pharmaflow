@@ -479,6 +479,7 @@ const (
 // needs puts up in place of the real versions after 3, and says which of them need the right to create.
 func needs(t *testing.T, listed map[int64][]string, up ...string) {
 	t.Helper()
+	dbtest.Alone(t, "it changes the migrations that all of them run")
 	restore, err := db.ReplaceMigrations(up...)
 	if err != nil {
 		t.Fatal(err)
@@ -606,6 +607,7 @@ func wrongNeeds(t *testing.T) (wrong []string) {
 }
 
 func TestEachVersionSaysWhetherItCreates(t *testing.T) {
+	dbtest.Alone(t, "it changes the migrations that all of them run")
 	for _, wrong := range wrongNeeds(t) {
 		t.Errorf("db/S24 %s", wrong)
 	}

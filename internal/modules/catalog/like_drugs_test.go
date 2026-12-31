@@ -41,6 +41,7 @@ func namedLike(like *[]catalogapi.LikeDrug) (all string) {
 
 // The names of the central data here are real, and what a shop calls its goods is made up.
 func TestProductThatIsNamedLikeADrug(t *testing.T) {
+	dbtest.Alone(t, "comparing names has 2 seconds")
 	d := dbtest.NewWithCentralData(t)
 	exec(t, d.Owner, people+"; "+tills)
 	s := New(db.New(d.App), drugref.New(), nothingMoved)
@@ -195,6 +196,7 @@ func TestEveryCentralNameIsFound(t *testing.T) {
 }
 
 func TestNamedLikeADrugStopsNothing(t *testing.T) {
+	dbtest.Alone(t, "comparing names has 2 seconds")
 	s, d := setup(t)
 	exec(t, d.Owner, tills)
 	id := addedAt(t, s, till(1, 1), 1, "กล่องสมมติเล็ก made-up product a", 1, codeA)
