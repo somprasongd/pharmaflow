@@ -499,9 +499,15 @@ select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.cla
   left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
 
+-- name: ListTillProducts :many
+-- Those of a till that are there, and what each counts as now.
+select t.till_id, t.product_id, m.into_id, p.trade_name as into_name, u.name as into_unit, m.factor as into_factor
+from catalog.till_product t left join catalog.product_merge m on m.product_id = t.product_id and m.undone_at is null left join catalog.product p on p.id = m.into_id left join catalog.product_unit u on u.id = m.into_unit_id
+where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = any (sqlc.arg(till_ids)::uuid[]);
+
 -- name: AddTillProduct :exec
-insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at, confirmed_at)
-values (sqlc.arg(product), sqlc.arg(till_id), sqlc.arg(name), sqlc.arg(unit_name), sqlc.arg(price_satang), sqlc.narg(barcode_id), sqlc.narg(said_by), sqlc.narg(said_at), sqlc.narg(class_said), sqlc.narg(class_by), sqlc.narg(class_at), case when sqlc.arg(checked)::boolean then sqlc.narg(class_at)::timestamptz end);
+insert into catalog.till_product (from_device, made_for, product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at, confirmed_at)
+values (sqlc.arg(device), sqlc.narg(made_for), sqlc.arg(product), sqlc.arg(till_id), sqlc.arg(name), sqlc.arg(unit_name), sqlc.arg(price_satang), sqlc.narg(barcode_id), sqlc.narg(said_by), sqlc.narg(said_at), sqlc.narg(class_said), sqlc.narg(class_by), sqlc.narg(class_at), case when sqlc.arg(checked)::boolean then sqlc.narg(class_at)::timestamptz end);
 
 -- name: LookAtTillProduct :exec
 update catalog.till_product t set looked_at = now(), looked_by = sqlc.arg(by)::bigint where t.product_id = sqlc.arg(product) and t.looked_at is null;

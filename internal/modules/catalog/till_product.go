@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -23,6 +24,8 @@ type FromTill struct {
 	By         *int64     // who added it. Nil: not known
 	At         *time.Time // by the clock of the till. Nil: not known
 	Drug       *TillDrug  // nil: the till says that it is no drug
+	Device     int64      // of the shop, that added it. 0: the one of the transaction
+	Line       *string    // of the bill from which a person makes it, such as sale.sale_line:17. Nil: it comes with the bill
 }
 
 // TillDrug is that somebody said at the till that it is a drug.
@@ -63,12 +66,12 @@ type AddedFromTill struct {
 // before. What is wrong with it is in Whys and is no error, so that the bill is kept. Nobody knows what is in it or how many there
 // are. It is no drug, or of the class that somebody said, and then it waits for a pharmacist unless that was one. The caller has said with audit.Do what it does.
 func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out AddedFromTill, err error) {
-	q, shop, device, id := catalogdb.New(tx), tx.Actor().Shop, tx.Actor().Device, pgtype.UUID{Bytes: in.ID, Valid: true}
+	q, shop, device, id := catalogdb.New(tx), tx.Actor().Shop, cmp.Or(in.Device, tx.Actor().Device), pgtype.UUID{Bytes: in.ID, Valid: true}
 	if err := q.LockTillProduct(ctx, catalogdb.LockTillProductParams{Shop: shop, Device: device, TillID: id}); err != nil {
 		return out, err
 	}
-	name, nameOK := org.Detail(&in.Name, 200)
-	unit, unitOK := org.Detail(&in.Unit, 50)
+	name, _ := org.Detail(&in.Name, 200)
+	unit, _ := org.Detail(&in.Unit, 50)
 	first, err := q.FindTillProduct(ctx, catalogdb.FindTillProductParams{Shop: shop, Device: device, TillID: id})
 	if err == nil {
 		out.Product, out.Unit, out.Since, out.WasChecked = first.ProductID, first.UnitID, first.Since.Time, first.WasChecked
@@ -89,29 +92,12 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	} else if !db.NoRow(err) {
 		return out, err
 	}
-	if !nameOK || name == nil {
-		out.Whys = append(out.Whys, TillNameWrong)
-	}
-	if !unitOK || unit == nil {
-		out.Whys = append(out.Whys, TillUnitWrong)
-	}
-	if in.Satang < 1 || in.Satang > MostSatang {
-		out.Whys = append(out.Whys, TillPriceWrong)
-	}
-	if in.Drug != nil {
-		lists, err := s.drugs.ListCodes(ctx, tx)
-		if err != nil {
-			return out, err
-		} else if in.Drug.Class == unknownClass || !drugref.Has(lists.LegalClasses, in.Drug.Class) {
-			out.Whys = append(out.Whys, TillClassWrong)
-		}
-	}
-	if len(out.Whys) > 0 {
-		return out, nil
+	if out.Whys, err = s.cannotMake(ctx, tx, in); err != nil || len(out.Whys) > 0 {
+		return out, err
 	}
 
 	d := catalogapi.ProductDetails{Kind: new("other"), TradeName: *name, BaseUnit: *unit, IngredientsKnown: catalogapi.IngredientsUnknown}
-	is, add := standing{}, catalogdb.AddTillProductParams{TillID: id, Name: *name, UnitName: *unit, PriceSatang: in.Satang}
+	is, add := standing{}, catalogdb.AddTillProductParams{Device: device, MadeFor: in.Line, TillID: id, Name: *name, UnitName: *unit, PriceSatang: in.Satang}
 	if in.Drug != nil {
 		d.Kind, d.LegalClass, add.ClassSaid = new(drugKind), &in.Drug.Class, &in.Drug.Class
 		if add.ClassBy, add.ClassAt, err = saidHere(ctx, tx, in.Drug.By, in.Drug.At); err != nil {
@@ -156,6 +142,28 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	}
 	out.IsNew, out.Since = true, now.Time
 	return out, q.AddPrice(ctx, catalogdb.AddPriceParams{Unit: out.Unit, PriceType: string(catalogapi.PriceRetail), MinQty: 1, PriceSatang: &in.Satang, StartsAt: now})
+}
+
+// cannotMake is why there can be no product of what a till says.
+func (s *Service) cannotMake(ctx context.Context, r db.Reader, in FromTill) (whys []TillWhy, err error) {
+	if name, ok := org.Detail(&in.Name, 200); !ok || name == nil {
+		whys = append(whys, TillNameWrong)
+	}
+	if unit, ok := org.Detail(&in.Unit, 50); !ok || unit == nil {
+		whys = append(whys, TillUnitWrong)
+	}
+	if in.Satang < 1 || in.Satang > MostSatang {
+		whys = append(whys, TillPriceWrong)
+	}
+	if in.Drug != nil {
+		lists, err := s.drugs.ListCodes(ctx, r)
+		if err != nil {
+			return whys, err
+		} else if in.Drug.Class == unknownClass || !drugref.Has(lists.LegalClasses, in.Drug.Class) {
+			whys = append(whys, TillClassWrong)
+		}
+	}
+	return whys, nil
 }
 
 // is: the product is what the till says.

@@ -790,6 +790,29 @@ export const BillDetailsAsked = {
 } as const;
 
 /**
+ * What productId counts as. Not there: as itself
+ */
+export interface BillMainProduct {
+  productId: number;
+  tradeName: string;
+  /** One that the device sold is as much as one of this unit */
+  unitName: string;
+  /** How many of the base unit are in that */
+  factor: number;
+}
+
+/**
+ * Only of a line that sells what a device added, when the bill was recorded without a product for it. So nothing of the line left the stock, and nothing ever does by itself: say so, also once it is merged
+ */
+export interface BillAddedProduct {
+  /** mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product */
+  canMerge: boolean;
+  /** The product that it is now. Not there: there is none */
+  productId?: number;
+  mergedInto?: BillMainProduct;
+}
+
+/**
  * As the server made it. Not there: as in BillCheck
  */
 export interface BillLineCheck {
@@ -803,6 +826,7 @@ export interface BillLineCheck {
   kindNow?: string;
   /** The same of its legal class. Not there also when it is no drug */
   legalClassNow?: string;
+  addedProduct?: BillAddedProduct;
 }
 
 /**
@@ -3131,6 +3155,18 @@ export interface ProductMerge {
   /** Of the main product */
   intoVersion: number;
   /** The unit of the main product that is as much as one base unit of this one. A person chooses it */
+  unitId: number;
+}
+
+/**
+ * Only which product it is. What was sold the server reads in the bill
+ */
+export interface BillLineMerge {
+  /** The main product */
+  intoId: number;
+  /** Of the main product, as this person saw it */
+  intoVersion: number;
+  /** The unit of the main product that is as much as one that the device sold. A person chooses it */
   unitId: number;
 }
 

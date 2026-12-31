@@ -258,6 +258,7 @@ var (
 		107: `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, is_by_program, cut_at, user_check) select 1, min(d.id), 'c', '00000000-0000-4000-8000-000000000107', gen_random_uuid(), 107, k, true, now(), 'staff_unproven' from org.device d, unnest(array['cut', 'open']) k where d.shop_id = 1 group by k;`,
 		108: `with o as (insert into catalog.product (organization_id, trade_name) values (1, 'made up twice') returning id) insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by, undone_at, undone_by)
 			select 1, o.id, u.product_id, u.id, u.factor, 1, now(), 1 from o, (select * from catalog.product_unit where organization_id = 1 and retired_at is null order by id limit 1) u;`,
+		113: `update catalog.till_product set made_for = 'sale.sale_line:1'`,
 	}
 )
 
