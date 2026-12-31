@@ -911,7 +911,7 @@ func TestRestoredWithoutRowSecurity(t *testing.T) {
 	t.Run("db/S20 everywhere", func(t *testing.T) {
 		d := dbtest.New(t)
 		exec(t, d.Owner, unguarded)
-		refusedByBoth(t, d, "db/S20", db.ErrNoRowSecurity, " catalog.product") // the first by name
+		refusedByBoth(t, d, "db/S20", db.ErrNoRowSecurity, " cash.cutoff_plan") // the first by name
 	})
 	d := dbtest.New(t)
 	for _, c := range []struct{ name, sql, table string }{

@@ -180,6 +180,6 @@ func checked(in cashapi.CutoffPlan) (p plan, err error) {
 	if len(wrong) > 0 {
 		return p, problem.Wrong(wrong...)
 	}
-	p.mode, p.countMinutes = string(in.Mode), int16(in.CountMinutes) //nolint:gosec // at most 720
+	p.mode, p.countMinutes = string(in.Mode), int16(in.CountMinutes%721) // it is at most 720
 	return p, nil
 }
