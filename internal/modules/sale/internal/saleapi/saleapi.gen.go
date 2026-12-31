@@ -1270,6 +1270,31 @@ type LotMoveReturn struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// MergedProduct defines model for MergedProduct.
+type MergedProduct struct {
+	// BillsWithMainSinceMerge All bills of this shop with the main product that came since the merge, whichever of the two the seller chose
+	BillsWithMainSinceMerge int64 `json:"billsWithMainSinceMerge"`
+
+	// Factor Of that unit
+	Factor   int32     `json:"factor"`
+	MergeId  int64     `json:"mergeId"`
+	MergedAt time.Time `json:"mergedAt"`
+
+	// MergedBy Who did. Null: somebody of another shop, whose name is not said here
+	MergedBy     *string `json:"mergedBy"`
+	ProductId    int64   `json:"productId"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
+
+	// Unit The unit of the main product that one base unit of this one counts as
+	Unit string `json:"unit"`
+}
+
+// MergedProducts defines model for MergedProducts.
+type MergedProducts struct {
+	Products []MergedProduct `json:"products"`
+}
+
 // OfflineReturnResult ok: it is recorded, also when people have to look at it. kept: it is no return of the bill, and people get to see all of it: it cannot be read, its eventId is of another one, another device sold the bill, or the bill itself could not be recorded. After both the device need not send it again. no_bill: the bill did not come to this shop yet, so send it again after the bill. not_kept: the server does not have it, so the device keeps it and sends it again later
 type OfflineReturnResult string
 
@@ -2177,6 +2202,9 @@ type ServerInterface interface {
 	// ListForOwner What happened in the sales of this shop that the owner may want to look at, first the bill that came last
 	// (GET /api/owner-list)
 	ListForOwner(c fiber.Ctx, params ListForOwnerParams) error
+	// ListMergedProducts What is merged into a product now, the first that was merged first
+	// (GET /api/products/{id}/merged)
+	ListMergedProducts(c fiber.Ctx, id Id) error
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(c fiber.Ctx) error
@@ -2630,6 +2658,35 @@ func (siw *ServerInterfaceWrapper) ListForOwner(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListMergedProducts operation middleware
+func (siw *ServerInterfaceWrapper) ListMergedProducts(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListMergedProducts(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // GetSaleSet operation middleware
 func (siw *ServerInterfaceWrapper) GetSaleSet(c fiber.Ctx) error {
 
@@ -2873,6 +2930,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	for _, m := range options.Middlewares {
 		router.Use(fiber.Handler(m))
 	}
+
+	router.Get(options.BaseURL+"/api/products/:id/merged", wrapper.ListMergedProducts)
 
 	router.Get(options.BaseURL+"/api/bills", wrapper.ListBills)
 
@@ -3244,6 +3303,35 @@ func (response ListForOwnerdefaultJSONResponse) VisitListForOwnerResponse(ctx fi
 	return ctx.JSON(&response.Body)
 }
 
+type ListMergedProductsRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type ListMergedProductsResponseObject interface {
+	VisitListMergedProductsResponse(ctx fiber.Ctx) error
+}
+
+type ListMergedProducts200JSONResponse MergedProducts
+
+func (response ListMergedProducts200JSONResponse) VisitListMergedProductsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListMergedProductsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListMergedProductsdefaultJSONResponse) VisitListMergedProductsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type GetSaleSetRequestObject struct {
 }
 
@@ -3481,6 +3569,9 @@ type StrictServerInterface interface {
 	// ListForOwner What happened in the sales of this shop that the owner may want to look at, first the bill that came last
 	// (GET /api/owner-list)
 	ListForOwner(ctx context.Context, request ListForOwnerRequestObject) (ListForOwnerResponseObject, error)
+	// ListMergedProducts What is merged into a product now, the first that was merged first
+	// (GET /api/products/{id}/merged)
+	ListMergedProducts(ctx context.Context, request ListMergedProductsRequestObject) (ListMergedProductsResponseObject, error)
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(ctx context.Context, request GetSaleSetRequestObject) (GetSaleSetResponseObject, error)
@@ -3877,6 +3968,33 @@ func (sh *strictHandler) ListForOwner(ctx fiber.Ctx, params ListForOwnerParams) 
 		return err
 	} else if validResponse, ok := response.(ListForOwnerResponseObject); ok {
 		if err := validResponse.VisitListForOwnerResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListMergedProducts operation middleware
+func (sh *strictHandler) ListMergedProducts(ctx fiber.Ctx, id Id) error {
+	var request ListMergedProductsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListMergedProducts(ctx.Context(), request.(ListMergedProductsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMergedProducts")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListMergedProductsResponseObject); ok {
+		if err := validResponse.VisitListMergedProductsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

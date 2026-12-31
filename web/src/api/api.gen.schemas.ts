@@ -3147,6 +3147,30 @@ export interface TillProductConfirm {
   priceSatang?: number;
 }
 
+export interface MergedProduct {
+  mergeId: number;
+  productId: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  /** The unit of the main product that one base unit of this one counts as */
+  unit: string;
+  /** Of that unit */
+  factor: number;
+  mergedAt: string;
+  /**
+     * Who did. Null: somebody of another shop, whose name is not said here
+     * @nullable
+     */
+  mergedBy: string | null;
+  /** All bills of this shop with the main product that came since the merge, whichever of the two the seller chose */
+  billsWithMainSinceMerge: number;
+}
+
+export interface MergedProducts {
+  products: MergedProduct[];
+}
+
 export interface PictureSaved {
   /** The number of the picture that was sent */
   pictureId: number;

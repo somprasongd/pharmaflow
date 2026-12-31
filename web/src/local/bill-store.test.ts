@@ -680,3 +680,12 @@ test('PAY-01/S13 what comes and goes all day does not stop a sale: other sales, 
   await page.take({ position: 12, lots: [{ ...lot(1, 1, 0), quarantined: 12 }, lot(2, 2, 8)] })
   expect(await page.bills.sell(held)).toMatchObject({ is: 'sold' })
 })
+
+test('POS-03/S147 a bill that stays as it was seen is kept with the lots that somebody picked, though the set has neither the product nor its lots any more', async () => {
+  const page = await ready()
+  const sale = await ready2pay(page, 1, (cart, around) => ok(pickLots(things(2)(cart, around), around, 1, [{ lotId: 3, quantity: 2 }])))
+  await page.take({ products: [products[0]!], lots: [lot(1, 1, 10)], position: 6 })
+  expect(await page.bills.sell(sale)).toMatchObject({ is: 'refused', because: 'data_changed' })
+  const around = { ...sale.around, products: new Map([...sale.around.products].map(([id, its]) => [id, id === 2 ? { ...its, isStandIn: true as const } : its])) }
+  expect(await page.bills.sell({ ...sale, around })).toMatchObject({ is: 'sold', bill: { content: { total: 2_400, lines: [{ product: 2, qty: 2, picked: [{ lot: 3, qty: 2 }] }] } } })
+})
