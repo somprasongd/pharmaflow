@@ -391,6 +391,13 @@ test('OFF-01/S291 POS-07/S25 it says who may approve a bill today, with the righ
   expect(await page.approvers()).toEqual({ is: 'expired' })
 })
 
+const classify = (validUntil: string | null = null) => ({ right: 'classify-drugs', validUntil })
+test('POS-03/S104 it says who may say the class of a drug today, also when that is all that they may', async () => {
+  const page = await ready({ people: [person(1), person(2, { rights: [classify()] }), person(3, { rights: [classify('2026-11-30')] }), person(4, { rights: [classify()], roles: [role('2026-11-30')] }), person(5, { rights: [{ right: 'dispense-controlled', validUntil: null }] })] })
+  const its = await page.approvers()
+  expect(its.is === 'people' && its.people.map(({ id, mayClassify }) => [id, mayClassify])).toEqual([[2, true], [5, undefined]])
+})
+
 const server = vi.fn<() => Promise<Response>>()
 function keep() { const stop = keepUnlockData({ opened: openStore({ name: `u${last}` }) }); stops.push(stop); return stop }
 function byHand() {

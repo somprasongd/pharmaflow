@@ -286,10 +286,10 @@ export function unlockStore({ db, inOne, watch }: Store, clocks?: { device: () =
       const its = await everybody()
       return its.is === 'people' ? { is: its.is, people: its.people.flatMap(({ id, name, roles, shut }) => (shut ? [] : [{ id, name, roles }])) } : its
     },
-    /** Who may approve something in a bill today, for the page to sell on. shut: why this device cannot look at their PIN now, and then they approve nothing here. */
+    /** Who may approve something in a bill today, or say the legal class of a new product, for the page to sell on. shut: why this device cannot look at their PIN now, and then they approve nothing here. */
     async approvers() {
       const its = await everybody()
-      return its.is === 'people' ? { is: its.is, people: its.people.map(({ id, name, rights, shut }) => ({ id, name, ...mayOf(rights), shut })).filter((p) => p.mayDispense || p.mayExceedDiscount) } : its
+      return its.is === 'people' ? { is: its.is, people: its.people.map(({ id, name, rights, shut }) => ({ id, name, ...mayOf(rights), ...(rights.includes('classify-drugs') && { mayClassify: true as const }), shut })).filter((p) => p.mayDispense || p.mayExceedDiscount || p.mayClassify) } : its
     },
 
     posts,

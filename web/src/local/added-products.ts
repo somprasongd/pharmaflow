@@ -15,16 +15,18 @@ export const isLikeDrug = (name: string, names: ReturnType<typeof drugNames>) =>
 
 const noDrug: Omit<ProductToSell, 'isForSale' | 'dosageForm' | 'baseUnit' | 'bottleMl'> = { kind: 'other', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: null, legalClass: null, hasIngredient: null }
 /** As the server makes it (AddFromTill in internal/modules/catalog). */
-export const asProduct = ({ id, name, unit, satang, barcode, by, at }: NewProduct, real: Added['real'] = null, hides: Added['hides'] = [], drugs: Added['drugs'] = []): ProductInShop => ({
-  id, fingerprint: uuidOf(id), tradeName: name, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, bottleMl: null, labelKey: null, cannotSellBecause: drugs.length ? ['named_like_drug'] : [], timesSold: null, product: drugs.length ? { ...noDrug, namedLikeDrug: true } : noDrug,
+export const asProduct = ({ id, name, unit, satang, barcode, by, at, drug }: NewProduct, real: Added['real'] = null, hides: Added['hides'] = [], drugs: Added['drugs'] = [], plain: Added['plain'] = []): ProductInShop => ({
+  id, fingerprint: uuidOf(id), tradeName: name, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, bottleMl: null, labelKey: null, cannotSellBecause: drugs.length ? ['named_like_drug'] : [], timesSold: null, product: { ...noDrug, ...(drug && { kind: 'drug', legalClass: drug.class }), namedLikeDrug: drugs.length > 0 },
   units: [{ id, name: unit, factor: 1, retiredAt: null, barcodes: barcode === null ? [] : [{ barcode, isConfirmed: true }], prices: [{ kind: 'retail', minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0 }] }],
-  added: { id, name, unit, satang, barcode, by, at, real, hides, drugs },
+  added: { id, name, unit, satang, barcode, by, at, ...(drug && { drug }), real, hides, drugs, plain },
 })
 
 const plainKinds = ['medical_supply', 'supplement', 'food', 'cosmetic', 'household', 'other']
 /** Surely no drug, and nothing that has in it what a drug has. */
 const isPlain = ({ kind, needsPharmacist, namedLikeDrug, legalClass, hasIngredient }: ProductInShop['product']) =>
   kind !== null && plainKinds.includes(kind) && !needsPharmacist && !namedLikeDrug && legalClass === null && (hasIngredient === false || (hasIngredient === null && kind !== 'supplement'))
+/** What the server made of one whose class somebody said with their PIN, and it is that and confirmed: no other drug. */
+const isMadeOf = ({ tillId, product: { kind, legalClass, needsPharmacist, namedLikeDrug } }: ProductInShop, { id, drug }: NewProduct) => !!drug && tillId === uuidOf(id) && kind === 'drug' && legalClass === drug.class && !needsPharmacist && !namedLikeDrug
 /** Only other shops sell it. The server takes a bill of the new product all the same, and a person looks at it later. */
 const isElsewhere = ({ cannotSellBecause: why, product }: ProductInShop) => why.length > 0 && why.every((each) => each === 'not_in_shop') && isPlain(product)
 /** Those of the server with those that were added here. One that nobody can read is left out, and takes nothing else with it. */
@@ -35,6 +37,7 @@ export function withAdded(products: readonly ProductInShop[], rows: readonly unk
   const byKey = new Map<string, Added['real']>()
   const elsewhere = new Map<string, number[]>()
   const drugs = new Map<string, InShop[]>()
+  const plains = new Map<string, number[]>()
   for (const its of products) {
     try {
       const { id, tillId, units } = its
@@ -43,6 +46,7 @@ export function withAdded(products: readonly ProductInShop[], rows: readonly unk
       const isOut = isElsewhere(its)
       for (const { key, unit, isSure } of keys) {
         if (!isPlain(its.product)) drugs.set(key, [...(drugs.get(key) ?? []), { product: id, unit }])
+        else if (key !== tillId) plains.set(key, [...(plains.get(key) ?? []), id])
         if (isOut) elsewhere.set(key, [...(elsewhere.get(key) ?? []), id])
         else if (isSure) byKey.set(key, byKey.has(key) && byKey.get(key)?.product !== id ? null : { product: id, unit })
       }
@@ -50,17 +54,21 @@ export function withAdded(products: readonly ProductInShop[], rows: readonly unk
   }
   return [...products, ...right.map((row) => {
     const keys = [uuidOf(row.id), ...(row.barcode === null ? [] : [keyOf(row.barcode)])]
-    const real = keys.map((key) => byKey.get(key)).find((each) => !!each) ?? null
+    // What the server made of this one is what the shop says that it is. Another product is not, and takes no class away.
+    const made = row.drug && products.find(({ tillId }) => tillId === uuidOf(row.id))?.id
+    const plain = row.drug ? [...new Set(keys.flatMap((key) => plains.get(key) ?? []))].filter((id) => id !== made) : []
+    const real = keys.map((key) => byKey.get(key)).find((each) => !!each && !plain.includes(each.product)) ?? null
     // Also the real one: a bill that has both keeps both lines (withReal).
-    const like = keys.flatMap((key) => drugs.get(key) ?? []).filter(({ product }, i, all) => all.findIndex((each) => each.product === product) === i)
-    return asProduct(row, real, keys.flatMap((key) => elsewhere.get(key) ?? []), like)
+    const own = row.drug && products.find((its) => its.id === real?.product && isMadeOf(its, row))?.id
+    const like = keys.flatMap((key) => drugs.get(key) ?? []).filter(({ product }, i, all) => product !== own && all.findIndex((each) => each.product === product) === i)
+    return asProduct(row, real, keys.flatMap((key) => elsewhere.get(key) ?? []), like, plain)
   })]
 }
 /** Those that can be found: of a new product and the one of the server only one. */
 export function shownOf<Its extends Pick<ProductInShop, 'id' | 'added'>>(products: ReadonlyMap<number, Its>): Its[] {
   const all = [...products.values()]
   const isReplaced = ({ added }: Its) => !!added?.real && products.has(added.real.product)
-  const hidden = new Set(all.flatMap((its) => (isReplaced(its) ? [its.id] : (its.added?.hides ?? []))))
+  const hidden = new Set(all.flatMap((its) => [...(isReplaced(its) ? [its.id] : (its.added?.hides ?? [])), ...(its.added?.plain ?? [])]))
   return all.filter(({ id }) => !hidden.has(id))
 }
 
@@ -99,9 +107,10 @@ function turned(cart: Cart, products: Known, from: number, to: InShop, was: numb
   }
 }
 /** The cart with what the server made of a new product. What was seen of it stays, so whoever sells has to accept another price first (compare in cart-check.ts).
- *  What was put in before the barcode went to a drug is the new product again, which is not sold (asProduct). */
+ *  What was put in before the barcode went to a drug is the new product again, which is not sold (asProduct). So is a drug that somebody stated, when the shop has no drug with its barcode any more, and that is sold. */
 export function withReal(cart: Cart, products: Known): Cart {
-  return [...products.values()].reduce((now, { id, added }) => {
+  return [...products.values()].reduce((before, { id, added }) => {
+    const now = (added?.plain ?? []).reduce((its, plain) => (its.lines.some((l) => l.productId === plain && l.was === id) ? turned(its, products, plain, { product: id, unit: id }, id) : its), before)
     const real = added?.real
     if (!real || !products.has(real.product)) return now
     if (isMoved(added)) return now.lines.some((l) => l.productId === real.product && l.was === id) ? turned(now, products, real.product, { product: id, unit: id }, id) : now

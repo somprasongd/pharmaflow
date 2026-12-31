@@ -279,6 +279,31 @@ test('BIL-01/S262 a bill tells which product has the barcode of what was added',
   expect(find('[role=dialog]').textContent.split('บาร์โค้ดนี้ตอนนี้เป็นของ').map((each) => each.startsWith(' ของเดิมสมมติ'))).toEqual([false, true])
 })
 
+test('POS-03/S112 a bill tells the class that somebody said at the till, who and when, and what the product is now, and other bills nothing of it', async () => {
+  const said = { legalClass: 'dangerous', saidBy: 'สมมติ สอง', saidAt: '2026-12-01T10:14:30+07:00' }
+  const check = { serverTotalSatang: null, serverDiscountSatang: null }
+  one = (id) => whole(bill(id), { lines: id === 1 ? [line(1)] : [
+    line(1, { classSaid: said, check: { ...check, kindNow: 'drug', legalClassNow: 'special' } }), line(2, { classSaid: { ...said, saidBy: null, saidAt: null }, check }), line(3, { classSaid: said }),
+    line(4, { check: { ...check, hasBarcode: 'ของเดิมสมมติ', kindNow: 'household' } }), line(5, { check }),
+  ] })
+  await open()
+  await click(document.querySelectorAll<HTMLElement>('tbody tr button')[0]!)
+  await settle()
+  const rows = [...document.querySelectorAll('[role=dialog] tbody tr')].map(({ textContent }) => textContent)
+  const [stated, now] = ['ระบุที่หน้าขายว่าเป็น ยาอันตราย โดย สมมติ สอง เมื่อ 1 ธ.ค. 2569 10:14', 'ตอนนี้เป็น']
+  expect(rows[0]).toContain(stated)
+  expect(rows[0]).toMatch(/สินค้านี้ตอนนี้เป็น ยา · ยาควบคุมพิเศษ/)
+  expect(rows[1]).toContain('โดย ไม่ทราบ เมื่อ ไม่ทราบ')
+  expect(rows[1]).toContain('สินค้านี้ตอนนี้เป็น ไม่ทราบ')
+  expect([rows[2]!.includes(stated), rows[2]!.includes(now)]).toEqual([true, false])
+  expect([rows[3]!.includes('ระบุที่หน้าขาย'), rows[3]!.includes('สินค้าที่มีบาร์โค้ดนี้ตอนนี้เป็น')]).toEqual([false, true])
+  expect(rows[4]).not.toMatch(/ระบุที่หน้าขาย|ตอนนี้เป็น/)
+  await push('ปิด')
+  await click(document.querySelectorAll<HTMLElement>('tbody tr button')[1]!)
+  await settle()
+  expect(find('[role=dialog]').textContent).not.toMatch(/ระบุที่หน้าขาย|ตอนนี้เป็น/)
+})
+
 test('BIL-01/S162 BIL-01/S165 an address opens one bill with every line and payment, and closing it goes to the field to scan in', async () => {
   one = () => whole(bill(1), {
     roundingSatang: -25,
