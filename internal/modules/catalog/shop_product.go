@@ -130,7 +130,7 @@ func (s *Service) suspend(ctx context.Context, who db.Actor, id int64, in catalo
 // lockInShop locks the product, because there may be no row of this shop to lock, and so that nobody renames its base unit
 // meanwhile. The shop part is nil when this shop does not sell it.
 func (s *Service) lockInShop(ctx context.Context, tx *db.Tx, shop, id int64) (product, error) {
-	if err := catalogdb.New(tx).LockProduct(ctx, id); err != nil {
+	if err := lockProduct(ctx, tx, id); err != nil {
 		return product{}, err
 	}
 	return s.read(ctx, tx, shop, id)

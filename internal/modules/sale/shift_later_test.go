@@ -182,6 +182,11 @@ func TestWhatIsOddAboutACountLater(t *testing.T) {
 	s.goes(t, forCash(3, 10))
 	equal(t, "PAY-08/S82 only after the count", s.cash(t), "2 80 490* 570 null missing:4, 0 0 500 500 -10")
 
+	// The money of a return that is only kept for people is in no shift.
+	s.forgets(t)
+	s.goes(t, ofShift(1, 1, "open", `,"amountSatang":5000`), cut(1, 2, 2), settles(2, 4, 4000, "", 1))
+	equal(t, "PAY-08/S82 a return is kept", s.brings(t, 1, "", took(3, 1, fields{"lines": nil}))+" "+s.cash(t), "kept 0 0 4000* 4000 null unread:1, 0 0 5000 5000 -1000 unread:1")
+
 	// Only a count during a shift hides what was missing before it.
 	s.forgets(t)
 	s.goes(t, ofShift(1, 1, "open", ""), cut(1, 2, 2), ofShift(2, 3, "count", `,"amountSatang":600`), cut(2, 3, 4), settles(3, 5, 600, "", 1, 2), cut(3, 4, 6), settles(4, 7, 590, "", 3))

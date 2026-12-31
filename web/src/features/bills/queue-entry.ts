@@ -11,7 +11,7 @@ const isOfReturn = (why: string) => why.startsWith('return_')
 /** Nothing here is a bill: these are returns that a device made alone, and none could be recorded. */
 export const isOnlyReturns = ({ billId, kept }: Pick<BillQueueEntry, 'billId' | 'kept'>) => billId === null && kept.length > 0 && kept.every(({ why }) => isOfReturn(why))
 /** A return with the same event was recorded, so its goods and money may be in already. */
-export const hasRecorded = ({ kept }: Pick<BillQueueEntry, 'kept'>) => kept.some(({ why }) => why === 'return_other')
+export const hasRecorded = (e: Pick<BillQueueEntry, 'billId' | 'kept'>) => isOnlyReturns(e) && e.kept.some(({ why }) => why === 'return_other')
 export const entryName = (e: BillQueueEntry) => (isOnlyReturns(e) ? `ใบคืนของ${nameOf(e)}` : nameOf(e))
 const cashOf = (n: number | undefined) => satang(n ?? null)
 /** Each return that something waits about once, with what was paid in cash and what it is about. */
@@ -22,7 +22,7 @@ export const returnsIn = ({ reasons, lines }: BillQueueEntry) => [...new Set(rea
 })
 /** What a reason says next to the others of its bill. Every page takes the words from here, so that no two say something else of one bill. */
 export const wordsIn = ({ reasonCounts, kept = [] }: { reasonCounts: { why: string }[]; kept?: BillQueueKept[] }, why: string): Words => (why === 'expired_when_sold' && reasonCounts.some((each) => each.why === 'sold_at_wrong') ? expiredByThen
-  : hasRecorded({ kept }) && kept.some((each) => each.why === why) ? [wordsOf(why)[0], wordsOf('return_other')[1]] : wordsOf(why))
+  : isOfReturn(why) && kept.some((each) => each.why === 'return_other') ? [wordsOf(why)[0], wordsOf('return_other')[1]] : wordsOf(why))
 
 /** isOfDevice: the server did not record who sold, so the name is of whoever has that number now. */
 export const sellerOf = ({ sellerId, sellerName }: Pick<BillQueueKept, 'sellerId' | 'sellerName'>, isOfDevice: boolean) =>

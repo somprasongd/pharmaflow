@@ -379,7 +379,7 @@ test.each([['may see the sums', own], ['may not', {}]])('PAY-03/S144 a return th
   const its = openStore()
   onTestFinished(() => its.db.close())
   const returns = returnStore(its)
-  await act(async () => { expect(await returns.giveBack({ till, id: newKey(), billId: 5, staffId: 1, at: Date.now(), asks })).toEqual({ is: 'unknown', because: 'no_answer' }) })
+  await act(async () => { expect(await returns.giveBack({ till, id: newKey(), billId: 5, billNo: 'RX-สมมติ-5', staffId: 1, at: Date.now(), asks })).toEqual({ is: 'unknown', because: 'no_answer' }) })
   const words = 'มีการคืนของ 1 ครั้งที่ยังไม่รู้ผล'
   await says(words)
   await radio('ปิดรอบ')
@@ -452,7 +452,7 @@ test.each([['may see the sums', own], ['may not', {}]])('PAY-03/S153 cash that w
   await counted('500')
   expect(dialog()).not.toContain('คืนเงินสดให้ลูกค้า')
   await act(async () => {
-    const is = await returnStore(other).giveBack({ till, id: newKey(), billId: 5, staffId: 2, at: Date.now(), asks: { reason: 'สมมติ', amountSatang: 12_500, isVoid: false, lines: [{ line: 1, lotId: 1, qty: 1, condition: 'unchecked' }], payments: [{ method: 'cash', channel: null, amountSatang: 12_500 }] } })
+    const is = await returnStore(other).giveBack({ till, id: newKey(), billId: 5, billNo: 'RX-สมมติ-5', staffId: 2, at: Date.now(), asks: { reason: 'สมมติ', amountSatang: 12_500, isVoid: false, lines: [{ line: 1, lotId: 1, qty: 1, condition: 'unchecked' }], payments: [{ method: 'cash', channel: null, amountSatang: 12_500 }] } })
     expect(is).toMatchObject({ is: 'unknown' })
     await db.table<ShiftRow, string>('shifts').filter((r) => r.kind === 'return').modify((r) => { r.back!.no = 'RF-สมมติ-1'; r.sentTo = 'made-up' })
   })

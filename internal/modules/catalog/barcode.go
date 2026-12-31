@@ -57,15 +57,10 @@ func digits(ctx context.Context, q *catalogdb.Queries, typed, field string) (str
 	return code, nil
 }
 
-// FindProductByBarcode gives the product that has this barcode now, also when nobody confirmed it. Nil: none has it, or it is no barcode.
-func FindProductByBarcode(ctx context.Context, r db.Reader, typed string) (*int64, error) {
-	product, err := catalogdb.New(r).FindProductByBarcode(ctx, strings.Join(strings.Fields(typed), ""))
-	if db.NoRow(err) {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
-	}
-	return &product, nil
+// FindProductsByBarcode gives the product that has this barcode now, also when nobody confirmed it, and those that were merged into it, which the bills from
+// before that name. None: no product has it, or it is no barcode.
+func FindProductsByBarcode(ctx context.Context, r db.Reader, typed string) ([]int64, error) {
+	return catalogdb.New(r).FindProductsByBarcode(ctx, strings.Join(strings.Fields(typed), ""))
 }
 
 // Called is what a product is called and is now, whether somebody confirmed that or not. Of LegalClass and Kind nil is not known, or no drug.

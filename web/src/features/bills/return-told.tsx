@@ -53,7 +53,9 @@ export function Before({ its: { no, at, receivedAt, staffId, staffName, amountSa
 /** What this device refuses by itself. The server says the rest in its own words. */
 const own: Record<string, string> = {
   wrong: 'ข้อมูลที่จะส่งไม่ถูกต้อง โหลดหน้านี้ใหม่แล้วลองอีกครั้ง', other_till: 'เบราว์เซอร์นี้เปลี่ยนสาขาหรือเครื่องไปแล้ว โหลดหน้านี้ใหม่',
-  look_first: 'มีการคืนของบิลนี้ที่ยังไม่ได้รับทราบผล ปิดหน้าต่างนี้แล้วดูผลนั้นก่อน', still_sending: 'ใบคืนของบิลนี้ที่ทำตอนเน็ตหลุดยังส่งไม่ถึงเซิร์ฟเวอร์ รอให้ส่งเสร็จแล้วลองใหม่', number_unknown: 'ไม่ทราบเลขลำดับของเครื่องนี้ ต่อเซิร์ฟเวอร์แล้วเปิดหน้าขายหนึ่งครั้ง แล้วลองใหม่',
+  look_first: 'มีการคืนของบิลนี้ที่ยังไม่ได้รับทราบผล ปิดหน้าต่างนี้แล้วดูผลนั้นก่อน', still_sending: 'ใบคืนของบิลนี้ที่ทำตอนเน็ตหลุดยังส่งไม่ถึงเซิร์ฟเวอร์ รอให้ส่งเสร็จแล้วลองใหม่',
+  waits_for_people: 'เครื่องนี้คืนเงินของบิลนี้ตอนเน็ตหลุดไปแล้ว และใบนั้นรอคนตรวจในคิวตรวจบิล ดูใบนั้นก่อน ถ้าตรวจแล้วและลูกค้าคืนของเพิ่มจริง กดคืนอีกครั้ง',
+  number_unknown: 'ไม่ทราบเลขลำดับของเครื่องนี้ ต่อเซิร์ฟเวอร์แล้วเปิดหน้าขายหนึ่งครั้ง แล้วลองใหม่',
 }
 export const whyRefused = ({ because: { code, message, fields, line } }: Extract<Outcome, { is: 'refused' }>) =>
   [line && !message?.includes(`${line}`) && `รายการที่ ${line}`, own[code] ?? message ?? `เซิร์ฟเวอร์ไม่รับ (${code}) เปิดบิลใหม่แล้วดูอีกครั้ง`, ...(fields ?? []).map((each) => each.message)].filter(Boolean).join(' · ')

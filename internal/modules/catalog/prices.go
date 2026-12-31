@@ -155,7 +155,7 @@ func (s *Service) savePrice(ctx context.Context, who db.Actor, product, unit int
 			return err
 		}
 		q := catalogdb.New(tx)
-		if err := q.LockProduct(ctx, product); err != nil { // so nobody gives the unit another factor meanwhile
+		if err := lockProduct(ctx, tx, product); err != nil { // so nobody gives the unit another factor meanwhile
 			return err
 		}
 		inUse, err := unitsOf(ctx, q, product)

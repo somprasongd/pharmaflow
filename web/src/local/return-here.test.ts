@@ -7,6 +7,7 @@ import type { BillReturnedPayment, BillReturnLine } from '@/api/api.gen.schemas'
 import { settled, until } from '@/ui/testing'
 import form from '../../../test/cases/offline-return.json'
 import money from '../../../test/cases/return-cash.json'
+import ofLots from '../../../test/cases/return-lots.json'
 import pins from '../../../test/cases/sealed-pin.json'
 import { billStore } from './bill-store'
 import type { KeptBill } from './bill'
@@ -41,14 +42,17 @@ const people = [[3, ['refund', 'dispense-controlled']], [4, ['refund']], [5, []]
 let [last, stops] = [0, [] as (() => void)[]]
 /** Which addresses the server heard, and the returns that it got, each request with its texts. says: null is that nothing comes. */
 let [heard, bodies]: [string[], string[][]] = [[], []]
+/** The number of each bill and return, as the server got them. */
+let order: number[] = []
 let says: (path: string, texts: string[]) => unknown[] | Response | null
 const away = (path: string, texts: string[]) => (path === '/api/me' ? null : texts.map(() => 'ok'))
 beforeEach(() => {
   last++
-  ;[heard, bodies, says] = [[], [], away]
+  ;[heard, bodies, says, order] = [[], [], away, []]
   vi.stubGlobal('fetch', async (url: string, { body }: { body?: unknown }) => {
     const [path, sent] = [url.split('?')[0]!, JSON.parse(typeof body === 'string' ? body : '{}') as { returns?: string[]; events?: string[] }]
     heard.push(path)
+    order.push(...(path === '/api/bills' ? [Number(new URLSearchParams(url.split('?')[1]).get('seq'))] : (sent.returns ?? []).map((text) => (JSON.parse(text) as typeof form).seq)))
     if (sent.returns) bodies.push(sent.returns)
     const its = says(path, sent.returns ?? sent.events ?? [])
     if (!its) throw new TypeError('net')
@@ -166,7 +170,7 @@ test('BIL-03/S100 what this device gave back is not there any more, sent or not'
 test('BIL-03/S100 a bill that came back with the server needs it, one that nobody knows is looked at first, and the server is not asked before it has all', async () => {
   const page = await ready()
   for (const n of [1, 2, 3]) { await page.sell(n); await page.mark(n, 'sent', noon, 70 + n) }
-  const asks = (n: number, billId: number) => page.online.giveBack({ till: here, id: uuid(n), billId, staffId: 4, at: noon, asks: { reason: typed, amountSatang: 1000, isVoid: false, lines: [some(1)], payments: cash(1000) } })
+  const asks = (n: number, billId: number) => online(page, n, billId, billId - 70)
   says = () => new Response(JSON.stringify({ no: 'RF-RX-2569-12-A-000001-1', amountSatang: 1000 }))
   expect(await asks(30, 71)).toMatchObject({ is: 'returned' })
   says = () => null
@@ -176,6 +180,30 @@ test('BIL-03/S100 a bill that came back with the server needs it, one that nobod
   expect(await asks(32, 73)).toEqual({ is: 'refused', because: { code: 'still_sending' } })
   await page.rows.update(uuid(23), { sentTo: 'a' })
   expect(await asks(32, 73)).toMatchObject({ is: 'unknown' })
+})
+/** Asks the server for one piece of bill n, which it calls billId. */
+const online = (page: ReturnType<typeof tab>, n: number, billId: number, bill: number, more = {}) => page.online.giveBack({ till: here, id: uuid(n), billId, billNo: `RX-2569-12-A-00000${bill}`, staffId: 4, at: noon, asks: { reason: typed, amountSatang: 1000, isVoid: false, lines: [some(1)], payments: cash(1000) }, ...more })
+test.each<[string, Partial<KeptBill>]>([['its answer was lost', { state: 'waiting' }], ['the server was restored', { state: 'again', serverId: 71 }], ['it is stuck', { state: 'stuck', why: 'not_kept' }]])('BIL-03/S100 a bill is known by its number in both ways when %s, and no other one waits', async (_what, more) => {
+  const page = await ready()
+  for (const n of [1, 2, 3]) await page.sell(n)
+  await page.bills.update(uuid(1), more)
+  expect(await page.returns.giveBack(back(20))).toEqual(yes())
+  says = () => null
+  expect([await online(page, 30, 80, 1), await online(page, 31, 71, 2)]).toMatchObject([{ because: { code: 'still_sending' } }, { is: 'unknown' }])
+  await page.bills.update(uuid(2), more)
+  expect([await page.returns.giveBack(back(21, { bill: uuid(2) })), await page.returns.giveBack(back(22, { bill: uuid(3) })), await online(page, 32, 82, 2)]).toEqual([no('look_first'), yes(), { is: 'refused', because: { code: 'look_first' } }])
+  await page.rows.where('id').equals(uuid(31)).modify((r) => { delete r.back!.billNo }) // of before
+  expect(await page.returns.giveBack(back(23))).toEqual(no('look_first'))
+})
+test('BIL-03/S100 one that the server only keeps for people is told as that, and who looked may go on', async () => {
+  const page = await given(2)
+  await page.mark(1)
+  await page.mark(2)
+  says = (path, texts) => (path === '/api/me' ? null : texts.map((text) => (text.includes(uuid(21)) ? 'kept' : 'ok')))
+  start()
+  await until(async () => expect([(await page.row(21)).sentTo, (await page.row(22)).sentTo]).toEqual(['a', 'a']))
+  says = () => null
+  expect([await online(page, 30, 71, 1), await online(page, 31, 72, 2), await online(page, 30, 71, 1, { isLooked: true })]).toMatchObject([{ because: { code: 'waits_for_people' } }, { is: 'unknown' }, { is: 'unknown' }])
 })
 test('BIL-03/S101 it is here with its number, says what the server reads, and the next bill has the number after it', async () => {
   const page = await ready()
@@ -197,7 +225,8 @@ test('BIL-03/S102 pressed twice, in two tabs or after the page was closed it is 
   page.db.close()
   says = () => []
   expect(await tab().returns.giveBack(back(20))).toEqual(yes(1000, true))
-  for (const more of [{ bill: uuid(2) }, { asks: { amountSatang: 1025 } }, { asks: { lines: [some(2)] } }, { asks: { isVoid: true } }]) expect(await other.returns.giveBack(back(20, more))).toEqual(no('other'))
+  for (const more of [{ bill: uuid(2) }, { asks: { amountSatang: 1025 } }, { asks: { lines: [some(2)] } }, { asks: { isVoid: true } }, { asks: { payments: [{ method: 'transfer' as const, channel: null, amountSatang: 1000 }] } }, { asks: { lines: [some(1, { condition: 'unsellable' })] } }])
+    expect(await other.returns.giveBack(back(20, more))).toEqual(no('other', { was: { amountSatang: 1000, cashSatang: 1000, lines: [some(1, { lotId: 2 })] } }))
   expect([await other.rows.count(), left(await other.look(1)), (await other.view()).netSatang]).toEqual([2, [1], 1000])
 })
 test('BIL-03/S103 what cannot be kept is not told as given back, leaves nothing, and uses no number', async () => {
@@ -258,7 +287,21 @@ test('BIL-03/S106 of more lots than one it says which, no more than was sold of 
   expect((JSON.parse((await page.row(20)).text) as typeof form).lines.map((l) => l.lotId)).toEqual([2, null])
   expect(await is(21, some(2, { lotId: 2 }))).toEqual(no('too_many', { line: 1 }))
   expect(await is(21, some(4))).toEqual(no('too_many', { line: 1 }))
-  expect(await is(21, some(1, { lotId: 2 }), some(2, { lotId: 3 }))).toEqual(yes(3000))
+  expect(await is(21, some(3, { lotId: 3 }))).toEqual(yes(3000))
+})
+test.each(ofLots.cases)('BIL-03/S106 as on the server: $name', async ({ sold, returns }) => {
+  const page = await ready()
+  await page.sell(1, [{ net: 5000, qty: sold[0]! + sold[1]!, picked: [{ lot: 3, qty: sold[1]! }, { lot: 2, qty: sold[0]! }] }], 5000)
+  for (const [i, { lines, left: want }] of returns.entries()) {
+    const now = (await page.look(1)).lines[0]!.lots.map((l) => l.leftQty)
+    expect(await page.returns.giveBack(back(20 + i, { asks: { lines: [some(now[1]! + 1, { lotId: 2 })] } }))).toEqual(no('too_many', { line: 1 }))
+    const [its, all] = [lines.map(([of, qty]) => some(qty!, { lotId: of === null ? null : of! + 2 })), lines.reduce((sum, [, qty]) => sum + qty!, 0)]
+    const amountSatang = (5000 * all) / (sold[0]! + sold[1]!)
+    expect(await page.returns.giveBack(back(20 + i, { asks: { amountSatang, lines: its.toReversed() } }))).toEqual(yes(amountSatang))
+    expect(await page.returns.giveBack(back(20 + i, { asks: { amountSatang, lines: its } }))).toEqual(yes(amountSatang, true))
+    expect((JSON.parse((await page.row(20 + i)).text) as typeof form).lines).toEqual(its)
+    expect((await page.look(1)).lines[0]).toMatchObject({ returnedNoLotQty: 0, lots: [{ lotId: 3, leftQty: want[1] }, { lotId: 2, leftQty: want[0] }] })
+  }
 })
 test.each<[string, Partial<KeptBill>, Line[]?]>([['nobody said the lot', {}, [{ net: 2000, qty: 2, picked: null }]], ['the server was restored since', { soldWith: { epoch: 'before', at: noon } }]])('BIL-03/S106 it says that the lot is not known when %s', async (_what, more, lines) => {
   const page = await ready()
@@ -307,7 +350,7 @@ test('PAY-08/S49 what comes back after the time to close the shift is of the nex
   const [open, cut, its] = await kinds()
   expect([open, cut, its]).toEqual([[1, 'open', open![2]], [4, 'cut', cut![2]], [5, 'return', cut![2]]])
   says = () => new Response(JSON.stringify({ no: 'RF-RX-2569-12-A-000002-1', amountSatang: 1000 }))
-  expect(await page.online.giveBack({ till: here, id: uuid(31), billId: 72, staffId: 4, at: later + day, asks: { reason: typed, amountSatang: 1000, isVoid: false, lines: [some(1)], payments: cash(1000) } })).toMatchObject({ is: 'returned' })
+  expect(await page.online.giveBack({ till: here, id: uuid(31), billId: 72, billNo: 'RX-2569-12-A-000002', staffId: 4, at: later + day, asks: { reason: typed, amountSatang: 1000, isVoid: false, lines: [some(1)], payments: cash(1000) } })).toMatchObject({ is: 'returned' })
   const [, , , next, online] = await kinds()
   expect([next, online]).toEqual([[6, 'cut', next![2]], [7, 'return', next![2]]])
   expect((await page.view()).uncounted.map((each) => each.id)).toEqual([open![2], cut![2]])
@@ -349,6 +392,84 @@ test('OFF-01/S423 BIL-03/S100 the bill that is sent by itself goes before its re
   await until(async () => expect((await page.row(21)).sentTo).toBe('a'))
   expect(heard.filter((path) => path === '/api/bills' || path === '/api/offline-returns')).toEqual(['/api/bills', '/api/offline-returns'])
   expect(await page.bills.get(uuid(1))).toMatchObject({ state: 'sent', serverId: 71 })
+})
+const answers = (path: string, texts: string[]) => (path === '/api/bills' ? new Response(JSON.stringify({ result: 'recorded', billId: 71, checks: 0 })) : texts.map(() => 'ok'))
+test.each<[string, (typeof keepSending)[]]>([['all are sent', [keepSending, keepSendingShifts, keepSendingReturns]], ['the bills are sent alone', [keepSending]]])('OFF-01/S423 OFF-01/S295 bills and returns go in the order of their numbers when %s', async (_what, keeps) => {
+  const page = await ready()
+  for (const n of [1, 2, 3]) await page.sell(n)
+  for (const [n, bill] of [[21, 1], [22, 3]] as const) expect(await page.returns.giveBack(back(n, { bill: uuid(bill) }))).toEqual(yes())
+  await page.sell(4)
+  ;[says, order] = [answers, []]
+  for (const keep of keeps) start(keep)
+  await until(async () => expect((await page.bills.get(uuid(4)))?.state).toBe('sent'))
+  expect([...new Set(order)]).toEqual([2, 3, 4, 5, 6, 7])
+})
+test('PAY-08/S60 a cut goes after the bill before it, then the return that is of the next shift, and then the bill after both', async () => {
+  const [later, cutoffs] = [8 * 3_600_000, { mode: 'cut', times: [{ minute: 18 * 60, weekdays: [1, 2, 3, 4, 5, 6, 7], since: noon - day }] }]
+  const page = await ready()
+  await page.pull({ settings: { ...settings, cutoffs } })
+  await page.sell(1)
+  expect(await page.returns.giveBack(back(21, { at: noon + later }))).toEqual(yes())
+  await page.sell(later + 1)
+  says = (path, texts) => { if (path === '/api/shift-events') order.push(...texts.map((text) => (JSON.parse(text) as typeof form).seq)); return path === '/api/offline-returns' ? ['kept'] : answers(path, texts) }
+  start(keepSending)
+  await until(async () => expect((await page.bills.get(uuid(later + 1)))?.state).toBe('sent'))
+  const of = (seqs: number[]) => seqs.map((seq) => order.indexOf(seq))
+  expect(new Set(order)).toEqual(new Set([1, 2, 3, 4, 5]))
+  expect(of([1, 3, 4, 5])).toEqual(of([1, 3, 4, 5]).toSorted((a, b) => a - b))
+  expect([order.indexOf(2) < order.indexOf(4), (await page.row(21)).isKept, await page.view()]).toMatchObject([true, true, { netSatang: 1000, returnedSatang: 1000 }])
+})
+test('OFF-01/S423 a return that goes before a bill waits for the events before it as well', async () => {
+  const page = await given(1)
+  await page.mark(1)
+  await page.sell(2)
+  let isBack = false
+  says = (path, texts) => (path === '/api/shift-events' && !isBack ? null : answers(path, texts))
+  start(keepSending)
+  await until(() => expect(heard).toContain('/api/shift-events'))
+  await settled()
+  expect(bodies).toEqual([])
+  isBack = true
+  await until(async () => { await pass(1000); expect((await page.bills.get(uuid(2)))?.state).toBe('sent') })
+  expect([...new Set(order)]).toEqual([3, 4])
+})
+test('OFF-01/S423 a return that the server does not take keeps no bill waiting for ever', async () => {
+  const page = await given(1)
+  await page.sell(2)
+  says = (path, texts) => (path === '/api/offline-returns' ? ['not_kept'] : answers(path, texts))
+  start(keepSending)
+  await until(async () => { await pass(1000); expect((await page.bills.get(uuid(2)))?.state).toBe('sent') })
+})
+test('OFF-01/S423 a bill that does not go keeps the returns after it waiting for some minutes while the server is there, and as long as it is away', async () => {
+  const page = await given(2)
+  await page.mark(2) // the first one still waits, and goes nowhere
+  says = away
+  start()
+  let n = 0
+  for (; n < 60; n++) await pass(8_000)
+  says = (_, texts) => texts.map(() => 'ok')
+  for (; !(await page.row(22)).sentTo && n < 150; n++) await pass(8_000)
+  expect(n).toBeGreaterThan(60 + (5 * 60) / 8)
+  expect([bodies.map(idsOf), (await page.row(21)).sentTo]).toEqual([[[22]], undefined])
+})
+test('OFF-01/S423 returns go in their order, also when the first one fails, until the others waited long enough', async () => {
+  const page = await given(3)
+  for (const n of [1, 2, 3]) await page.mark(n)
+  says = (path, texts) => (path === '/api/offline-returns' && texts.some((text) => text.includes(uuid(21))) ? new Response('{"code":"internal"}', { status: 500 }) : texts.map(() => 'ok'))
+  start()
+  await until(async () => { await pass(5_000); expect(bodies.length).toBeGreaterThan(2) })
+  expect(bodies.map(idsOf).slice(0, 3)).toEqual([[21, 22, 23], [21], [21]])
+  for (let i = 0; i < 150 && !(await page.row(23)).sentTo; i++) await pass(8_000) // in small steps, as above
+  expect((await page.row(23)).sentTo).toBe('a')
+  expect((await page.row(21)).sentTo).toBeUndefined()
+})
+test('OFF-01/S424 one that is damaged, also in which bill it is of, goes and stops no other one', async () => {
+  const page = await given(2)
+  await page.mark(1)
+  await page.mark(2)
+  await page.rows.where('id').equals(uuid(21)).modify((r) => { r.gave = { ...r.gave!, bill: null as never } })
+  start()
+  await until(async () => expect([(await page.row(21)).sentTo, (await page.row(22)).sentTo]).toEqual(['a', 'a']))
 })
 test('OFF-01/S423 many go eight at once, also just before somebody leaves the shop account', async () => {
   const page = await given(9)
