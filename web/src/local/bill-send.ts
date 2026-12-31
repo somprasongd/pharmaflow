@@ -7,6 +7,7 @@ import { isObject, isWhole } from './cart'
 import { thaiTime } from './clock'
 import { eventsFirst } from './event-first'
 import type { Trouble } from './origin'
+import { returnHereStore } from './return-here'
 import { openStore } from './store'
 
 // Sends the bills that wait on this device to the server, one after the other (test/scenarios/OFF-01.md, from S144 on). Nobody has to press
@@ -49,7 +50,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
   const store = billStore(opened)
   const stopped = new AbortController()
   const { signal } = stopped
-  const events = eventsFirst(opened, signal, within)
+  const events = eventsFirst(opened, signal, within, returnHereStore(opened).events)
   /** How often a bill did not get through, and which stuck ones had their turn since this began. */
   const [failed, retried] = [new Map<string, number>(), new Set<string>()]
   const miss = ({ id }: KeptBill) => { const times = (failed.get(id) ?? 0) + 1; failed.set(id, times); return times }
