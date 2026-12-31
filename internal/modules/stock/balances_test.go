@@ -67,3 +67,27 @@ func TestBalances(t *testing.T) {
 		}
 	}
 }
+
+func TestBackordersOfAMergedProduct(t *testing.T) {
+	s, pool := setup(t)
+	run := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(`insert into catalog.product (organization_id, trade_name) values (1, 'Made-up C');
+		insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 1, 'ชิ้น', 1, true), (1, 1, 'กล่อง', 10, false), (1, 2, 'ชิ้น', 1, true), (1, 3, 'ชิ้น', 1, true)`)
+	s.take(t, owner, out(1, 1, 2), out(2, 2, 6), out(3, 3, 5))
+	s.take(t, branch, out(4, 2, 1))
+	const apart = "1 false 0 0 0 0 2, 2 false 0 0 0 0 6, 3 false 0 0 0 0 5"
+	equal(t, "POS-03/S164 before", s.balancesOf(t, owner, "1,2,3"), apart)
+
+	run(`insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) values (1, 2, 1, 2, 10, 1), (1, 3, 1, 1, 1, 1)`)
+	equal(t, "POS-03/S164 both, each by its unit", s.balancesOf(t, owner, "1"), "1 false 0 0 0 0 67")
+	equal(t, "POS-03/S164 asked by its own number", s.balancesOf(t, owner, "1,2,3"), "1 false 0 0 0 0 67, 2 false 0 0 0 0 6, 3 false 0 0 0 0 5")
+	equal(t, "POS-03/S164 only those of the shop", s.balancesOf(t, branch, "1"), "1 false 0 0 0 0 10")
+
+	run("update catalog.product_merge set undone_at = now(), undone_by = 1")
+	equal(t, "POS-03/S164 split", s.balancesOf(t, owner, "1,2,3"), apart)
+}

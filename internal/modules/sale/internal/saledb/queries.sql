@@ -337,7 +337,7 @@ order by s.listed_at desc, s.id desc limit sqlc.arg(most)::integer;
 
 -- name: BillLines :many
 -- content: that of the bill, with the first line only. is_doubted: what it says that the terminal looked at was not believed. is_other_class: the product was no drug of the class that the bill says, also once nobody has to look at that any more.
-select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, s.created_at, s.parties, coalesce(case when l.position = 1 then s.content end, 'null')::json as content,
+select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.factor, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, s.created_at, s.parties, coalesce(case when l.position = 1 then s.content end, 'null')::json as content,
   exists (select from sale.sale_check c where c.shop_id = l.shop_id and c.sale_id = l.sale_id and c.why in ('gates_unreadable', 'rules_other')) as is_doubted,
   exists (select from sale.sale_check c where c.shop_id = l.shop_id and c.sale_id = l.sale_id and c.line_id = l.id and c.why = 'new_class_differs') as is_other_class
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
@@ -635,3 +635,9 @@ where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by coal
 -- name: PrintedLabelsOf :many
 select l.* from sale.sale s join sale.label_print p on p.shop_id = s.shop_id and p.bill_event_id = s.event_id join sale.label_printed l on l.shop_id = p.shop_id and l.print = p.id
 where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by l.id;
+
+-- name: CountBillsWith :many
+-- How many bills of this shop came with a product since each of these times, also those that were sold before it.
+select (select count(*) from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.created_at >= t.since
+  and exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = sqlc.arg(product)::bigint))::bigint as bills
+from unnest(sqlc.arg(since)::timestamptz[]) with ordinality t (since, n) order by t.n;

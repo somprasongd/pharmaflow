@@ -1233,6 +1233,55 @@ func (q *Queries) ListMergedForDevice(ctx context.Context, arg ListMergedForDevi
 	return items, nil
 }
 
+const listMergedInto = `-- name: ListMergedInto :many
+select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.created_at, m.created_by
+from catalog.product_merge m join catalog.product_unit u on u.id = m.into_unit_id join catalog.product p on p.id = m.product_id
+where m.into_id = any ($1::bigint[]) and m.undone_at is null order by m.id
+`
+
+type ListMergedIntoRow struct {
+	ID           int64
+	ProductID    int64
+	IntoID       int64
+	Factor       int32
+	Unit         string
+	TradeName    string
+	StrengthText *string
+	CreatedAt    pgtype.Timestamptz
+	CreatedBy    int64
+}
+
+// What counts as one of these products now.
+func (q *Queries) ListMergedInto(ctx context.Context, products []int64) ([]ListMergedIntoRow, error) {
+	rows, err := q.db.Query(ctx, listMergedInto, products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMergedIntoRow
+	for rows.Next() {
+		var i ListMergedIntoRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.IntoID,
+			&i.Factor,
+			&i.Unit,
+			&i.TradeName,
+			&i.StrengthText,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNamesByBarcode = `-- name: ListNamesByBarcode :many
 select c.position::bigint as position, p.trade_name, p.kind, p.legal_class from unnest($1::text[]) with ordinality c(code, position)
   join catalog.barcode_now b on b.gtin = catalog.gtin(c.code) join catalog.product p on p.id = b.product_id
