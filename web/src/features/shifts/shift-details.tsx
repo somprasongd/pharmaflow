@@ -88,7 +88,7 @@ const column = columnsOf<ShiftEvent & { i: number }>()
 const columns = column.columns([
   column.accessor(kindOf, { id: 'kind', header: 'เหตุการณ์' }),
   column.display({ id: 'at', header: 'เวลา', cell: ({ row: { original: { at, receivedAt } } }) => (at === null ? `${UNKNOWN} ถึงเซิร์ฟเวอร์ ${formatDateTime(receivedAt)}` : formatDateTime(at)) }),
-  column.display({ id: 'who', header: 'คน', cell: ({ row: { original: { staffId, staffName } } }) => <span className="wrap-anywhere">{personOf(staffId, staffName)}</span> }),
-  column.display({ id: 'amountSatang', header: 'จำนวนเงิน', meta: { number: true }, cell: ({ row: { original } }) => (original.kind === 'unused' ? 'ไม่มี' : satang(original.amountSatang)) }),
+  column.display({ id: 'who', header: 'คน', cell: ({ row: { original: { staffId, staffName, cutAt } } }) => <span className="wrap-anywhere">{cutAt ? 'โปรแกรม' : personOf(staffId, staffName)}</span> }),
+  column.display({ id: 'amountSatang', header: 'จำนวนเงิน', meta: { number: true }, cell: ({ row: { original } }) => (original.kind === 'unused' || original.kind === 'cut' ? 'ไม่มี' : satang(original.amountSatang)) }),
   column.display({ id: 'notes', header: 'รายละเอียด', cell: ({ row: { original } }) => <span className="wrap-anywhere">{notesOf(original).map((each, i) => <span key={i} className="block">{each}</span>)}</span> }),
 ])

@@ -191,7 +191,7 @@ func (s *Service) choose(ctx context.Context, who db.Actor, id int64, typed labe
 		} else if !ok || symptom == nil && typed.Symptom != nil {
 			return problem.Wrong(problem.Field{Name: "symptom", Message: "ใส่ชื่ออาการไม่เกิน 60 ตัวอักษร หรือลบให้ว่างถ้าเป็นฉลากประจำที่ไม่แยกอาการ"})
 		}
-		its, err := s.goods.WhatToLabel(ctx, tx, id)
+		its, err := s.goods.WhatToChange(ctx, tx, id)
 		if err != nil {
 			return err
 		}

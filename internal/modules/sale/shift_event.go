@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/cash"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
@@ -33,6 +34,7 @@ const (
 	cashIn       = "cash_in"
 	cashOut      = "cash_out"
 	shiftClosed  = "close"
+	shiftCut     = "cut"    // at a time of the shop. The next shift goes on at once
 	numberUnused = "unused" // the number went to a return that the server refused. In no shift when none was open
 )
 
@@ -47,6 +49,15 @@ const (
 	StaffNoRight  = "staff_no_right" // might not do this then
 	ReasonMissing = "reason_missing" // of money that went in or out
 	PiecesOther   = "pieces_other"   // the notes and coins do not make up what was counted
+	CutOther      = "cut_other"      // the shop does not say now that its shifts are cut then. Somebody may have changed that while the device had no server
+
+	// These four: as bySeller, of who moved cash. No device hears of them, and only who may see the cash of a shift does.
+	StaffNotUnlocked = "staff_not_unlocked"
+	StaffPINWrong    = "staff_pin_wrong"
+	StaffInPause     = "staff_in_pause"
+	StaffUnproven    = "staff_unproven"
+
+	untilAllCame = "waits" // only in user_check: whoMovedCash says it
 )
 
 var seriesForm = regexp.MustCompile(`^[0-9A-Za-z]{1,20}$`)
@@ -69,8 +80,12 @@ type shiftEvent struct {
 	ShownCash     *int64  `json:"shownCashSatang"`
 	Epoch         *string `json:"epoch"`
 	SetAt         *string `json:"setAt"`
+	NextID        *string `json:"nextShiftId"`
+	CutAt         *string `json:"cutAt"`
 
 	Unknown []string `json:"unknownReturns"`
+
+	next pgtype.UUID // NextID
 }
 
 type piece struct {
@@ -93,10 +108,13 @@ func (e shiftEvent) isWhole() bool {
 			return false
 		}
 	}
-	unused := e.Kind == numberUnused
-	return (e.Kind == shiftOpened || (counted || e.movesCash()) && e.Amount != nil || unused && e.Amount == nil) && (unused || e.ShiftID != nil) && isIn(e.Amount, least) &&
+	unused, cut := e.Kind == numberUnused, e.Kind == shiftCut
+	if cut && (e.IsByProgram == nil || !*e.IsByProgram || e.Staff != nil || e.NextID == nil || e.CutAt == nil) || !cut && (e.NextID != nil || e.CutAt != nil) {
+		return false
+	}
+	return (e.Kind == shiftOpened || (counted || e.movesCash()) && e.Amount != nil || (unused || cut) && e.Amount == nil) && (unused || e.ShiftID != nil) && isIn(e.Amount, least) &&
 		e.Seq >= 1 && e.Seq <= mostSeq && (e.Series == nil || seriesForm.MatchString(*e.Series)) &&
-		(e.IsByProgram == nil || e.Kind == shiftOpened) && (e.Reason == nil || closed || e.movesCash()) && (e.Pieces == nil || counted) && len(e.Pieces) <= mostPieces &&
+		(e.IsByProgram == nil || cut || e.Kind == shiftOpened) && (e.Reason == nil || closed || e.movesCash()) && (e.Pieces == nil || counted) && len(e.Pieces) <= mostPieces &&
 		(e.Unknown == nil || e.Kind == shiftCounted) &&
 		(closed || e.Removed == nil && e.ShownExpected == nil && e.ShownCash == nil) &&
 		isIn(e.Removed, 0) && isIn(e.ShownExpected, -mostSeq) && isIn(e.ShownCash, -mostSeq)
@@ -123,12 +141,17 @@ func asShiftEvent(said string, now time.Time) (e shiftEvent, row saledb.AddShift
 	row.Amount, row.Removed, row.Reason, row.ShownExpected, row.ShownCash = e.Amount, e.Removed, text(e.Reason), e.ShownExpected, e.ShownCash
 	at, isMoment := moment(time.RFC3339, e.At)
 	row.HappenedAt = pgtype.Timestamptz{Time: at, Valid: isMoment}
+	if e.CutAt != nil {
+		if row.CutAt.Time, row.CutAt.Valid = moment(time.RFC3339, *e.CutAt); !row.CutAt.Valid || e.next.Scan(*e.NextID) != nil || e.next == row.Shift {
+			return e, row, false
+		}
+	}
 	look := func(is bool, why string) {
 		if is {
 			row.Checks = append(row.Checks, why)
 		}
 	}
-	look(!isMoment || at.After(now.Add(fastClock)), TimeWrong)
+	look(!isMoment || at.After(now.Add(fastClock)) || at.Before(row.CutAt.Time), TimeWrong)
 	look(e.movesCash() && (e.Reason == nil || strings.TrimSpace(*e.Reason) == ""), ReasonMissing)
 	if e.Pieces != nil {
 		sum := int64(0)
@@ -143,18 +166,20 @@ func asShiftEvent(said string, now time.Time) (e shiftEvent, row saledb.AddShift
 }
 
 func (h handlers) SendShiftEvents(ctx context.Context, r saleapi.SendShiftEventsRequestObject) (saleapi.SendShiftEventsResponseObject, error) {
-	all, err := h.s.takeShiftEvents(ctx, org.CallerOf(ctx).Actor, r.Body.Events)
+	all, err := h.s.takeShiftEvents(ctx, org.CallerOf(ctx).Actor, *cmp.Or(r.Body.Clock, new("")), r.Body.Events)
 	return saleapi.SendShiftEvents200JSONResponse{Results: all}, err
 }
 
 // takeShiftEvents keeps what happened to the cash of the device of who, and says for each what became of it. Each has its own transaction, so
 // one that fails takes nothing from the others. Of who only the shop and the device count: nobody has to stand there.
-func (s *Service) takeShiftEvents(ctx context.Context, who db.Actor, texts []string) ([]saleapi.ShiftEventResult, error) {
+func (s *Service) takeShiftEvents(ctx context.Context, who db.Actor, clock string, texts []string) ([]saleapi.ShiftEventResult, error) {
 	who = db.Actor{Shop: who.Shop, Device: who.Device, Job: "shift-events"}
+	at, isMoment := moment(time.RFC3339, clock)
+	isClockOther := clock != "" && (!isMoment || time.Since(at).Abs() > fastClock)
 	all := make([]saleapi.ShiftEventResult, len(texts))
 	for i, said := range texts {
 		err := s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) (err error) {
-			all[i], err = takeShiftEvent(ctx, tx, said, time.Now())
+			all[i], err = takeShiftEvent(ctx, tx, said, isClockOther, time.Now())
 			return err
 		})
 		if _, isBusy := errors.AsType[*db.Unavailable](err); err != nil && (isBusy || ctx.Err() != nil) {
@@ -167,7 +192,7 @@ func (s *Service) takeShiftEvents(ctx context.Context, who db.Actor, texts []str
 	return all, nil
 }
 
-func takeShiftEvent(ctx context.Context, tx *db.Tx, said string, now time.Time) (saleapi.ShiftEventResult, error) {
+func takeShiftEvent(ctx context.Context, tx *db.Tx, said string, isClockOther bool, now time.Time) (saleapi.ShiftEventResult, error) {
 	if len(said) > longestShiftEvent {
 		return saleapi.NotKept, nil
 	}
@@ -197,6 +222,9 @@ func takeShiftEvent(ctx context.Context, tx *db.Tx, said string, now time.Time) 
 	case !db.NoRow(err):
 		return "", err
 	}
+	if e.Kind == shiftCut {
+		return saleapi.Ok, cutShift(ctx, tx, e, row)
+	}
 	if !isStranger {
 		why, err := lookAtStaff(ctx, tx, e, row.HappenedAt, now)
 		if err != nil {
@@ -205,8 +233,58 @@ func takeShiftEvent(ctx context.Context, tx *db.Tx, said string, now time.Time) 
 		if why != "" {
 			row.Checks = append(row.Checks, why)
 		}
+		if e.movesCash() && why != StaffNotHere {
+			by, err := whoSold(ctx, tx, Bill{Seller: e.Staff, SoldAt: e.At}, SoldWith{*cmp.Or(e.Epoch, new("")), *cmp.Or(e.SetAt, new(""))}, saledb.AddSentParams{Event: row.Event, Series: row.Series, Seq: row.Seq}, isClockOther)
+			if err != nil {
+				return "", err
+			}
+			switch {
+			case by.isWaiting:
+				row.UserCheck = new(untilAllCame)
+			case by.isUnsure: // no other reason of this event says that
+				row.UserCheck = new(StaffUnproven)
+			case by.why != "":
+				row.UserCheck = new(ofStaff(by))
+			}
+		}
 	}
 	return saleapi.Ok, addShiftEvent(ctx, q, row)
+}
+
+func ofStaff(by proof) string { return "staff_" + strings.TrimPrefix(by.why, "seller_") }
+
+// whoMovedCash is why the unlocks of the device do not say that it was the person of e, or nothing, by all that came until now.
+func whoMovedCash(ctx context.Context, r db.Reader, e saledb.EventsOfShiftsRow) (string, error) {
+	if *e.UserCheck != untilAllCame {
+		return *e.UserCheck, nil
+	}
+	use := org.Use{Device: e.DeviceID, Staff: *e.StaffID, Series: &e.Series, Seq: e.Seq, At: e.HappenedAt.Time, Slack: fastClock}
+	is, err := org.WhoUsed(ctx, r, use)
+	if err != nil {
+		return "", err
+	}
+	by, err := byNow(ctx, r, use, is)
+	if err != nil || by.why == "" {
+		return "", err
+	}
+	return ofStaff(by), nil
+}
+
+// cutShift keeps that the device cut a shift and went on with the next, of which nobody knows what was in the drawer. Whatever is wrong with the time, the numbers tell what is in which.
+func cutShift(ctx context.Context, tx *db.Tx, e shiftEvent, row saledb.AddShiftEventParams) error {
+	next := row
+	next.Shift, next.Kind, next.Checks = e.next, new(shiftOpened), nil
+	plan, err := cash.CutoffsOf(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !plan.Cuts(row.CutAt.Time) {
+		row.Checks = append(row.Checks, CutOther)
+	}
+	if err := addShiftEvent(ctx, saledb.New(tx), row); err != nil {
+		return err
+	}
+	return addShiftEvent(ctx, saledb.New(tx), next)
 }
 
 // namesStranger reports whether the number of who did it is of somebody else since the server was restored, as with a bill.

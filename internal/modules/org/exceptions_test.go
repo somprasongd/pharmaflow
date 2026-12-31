@@ -17,6 +17,7 @@ var notInTrace = map[string]string{
 	"catalog.product_barcode":    "of the group: this reader never gets its rows. A save that adds a product may have it together with rows of catalog.shop_product and catalog.product_price, which the page does not show either",
 	"catalog.sent_picture":       "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"catalog.till_product":       "of the group: this reader never gets its rows. A save that adds a product may have it together with rows of catalog.shop_product and catalog.product_price, which the page does not show either",
+	"catalog.product_merge":      "of the group: this reader never gets its rows, and no save has it together with a row of a shop",
 	"catalog.shop_product":       "the page has no kind for products yet. Only a save that adds a product has it together with rows of other tables, all of catalog, and the page shows none of those. The job with the page of products adds it (#27)",
 	"catalog.product_price":      "the page has no kind for prices yet, and the history of the prices of a product has who and when. Only a save that confirms a receipt, takes a price from one, or adds a product from a till has it together with rows of other tables, and the page shows none of those",
 

@@ -112,3 +112,9 @@ test('OFF-01/S421 what the shop wants stricter is what the server says, and what
     expect(strict({ blocksOverCeiling: true, asksPinAgain: odd }), JSON.stringify(odd)).toEqual(isStrict(true, false))
   }
 })
+
+test('POS-03/S129 this program knows nothing yet of what a product replaces, and takes and sells the set as before', () => {
+  const [first, ...rest] = file.set.products
+  const replaces = [{ productId: 90, tillId: '00000000-0000-4000-8000-000000000101', unitId: 4, factor: 10 }]
+  expect(readSent({ ...file.set, products: [{ ...first, replaces }, ...rest] })).toEqual({ data: timed(sent), wrong: null })
+})
