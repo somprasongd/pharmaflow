@@ -140,17 +140,19 @@ func TestAMergedProductIsWhatTheMainOneIs(t *testing.T) {
 		s.send(t, 1, event(n), fmt.Sprint(n), body(b))
 		return s.rows(t, fmt.Sprintf(whys, n))
 	}
-	drug := next(2, sold(set(pieces(1, 10), 1000)))
-	byNumber := next(3, sold(a.byNumber(3, 4, 1)))
+	drug, byNumber := next(2, sold(set(pieces(1, 10), 1000))), next(3, sold(a.byNumber(3, 4, 1)))
 	if byNumber == "" || !strings.Contains(drug, byNumber) {
 		t.Errorf("POS-03/S132 as a thing by the number of the product: %q, and the drug itself %q", byNumber, drug)
 	}
 	if got := next(4, adds([]NewProduct{a}, a.of(1))); !strings.Contains(got, "new_class_differs") {
 		t.Errorf("POS-03/S132 as a thing by the number of the till: %q", got)
 	}
-	same := s.pinned(t, 1, a.as("dangerous", 11, stated))
-	if got := next(5, adds([]NewProduct{same}, same.of(1))); strings.Contains(got, "new_class_differs") {
+	if got := next(5, adds([]NewProduct{s.pinned(t, 1, a.as("dangerous", 11, stated))}, a.of(1))); strings.Contains(got, "new_class_differs") {
 		t.Errorf("POS-03/S132 as the drug that it is: %q", got)
+	}
+	s.run(t, regulated+`; insert into drugref.dosage_form (code, name_th, route, area) values ('tablet', 'สมมติ', 'oral', 'systemic') on conflict do nothing;`+has("ING-00221")+as("tablet", "เม็ด", 0))
+	if two, three := next(7, sold(a.byNumber(3, 4, 2))), next(8, sold(a.byNumber(3, 4, 3))); strings.Contains(two, OverLimit) || !strings.Contains(three, OverLimit) {
+		t.Errorf("POS-03/S132 20 tablets of the main one are no more than may be, and 30 are: %q, %q", two, three)
 	}
 	equal(t, "POS-03/S134 no pharmacist", s.gives(t, till, 1, 1, whole), "needs_pharmacist")
 	s.run(t, splitAll)
