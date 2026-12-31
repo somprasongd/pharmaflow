@@ -3661,7 +3661,7 @@ components:
             it has no staffId and no amount. Nobody opens nextShiftId again.
             Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return of the shift that returnGoods did not answer yet, so its cash was still in what was counted.
             settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and
-            false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count but of all these shifts, and nothing was shown.
+            false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count but of all these shifts and of those before them that were counted already, as long as each was cut to begin the next: the cash of those is in the drawer still. Nothing was shown.
             Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored.
             Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
           items: { type: string }

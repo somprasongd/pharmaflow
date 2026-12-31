@@ -111,7 +111,7 @@ export function shiftStore({ db, inOne, watch }: Store) {
       const here = await whose()
       return { isCut: !!here && (await cutIfDue(here, await rowsOf(db, here), now)) !== null }
     }),
-    /** What somebody did at this device, when the shift is still as they saw it, or nothing. One that is to be cut first is, and then it goes into the next one, but for a count to close the one before. */
+    /** What somebody did at this device, when the shift is still as they saw it, or nothing. One that is to be cut first is, and then it goes into the next one, but for a count: nobody counted for the one that waits then. */
     add: (its: ToAdd) => inOne('rw', all, async (): Promise<Added> => {
       if (!isRight(its)) return refused('wrong')
       const { till, id, what, shiftId: seenId, seesExpected, mark, ...by } = its
@@ -121,17 +121,16 @@ export function shiftStore({ db, inOne, watch }: Store) {
       const kept = await rowsOf(db, here)
       const cut = what.kind !== 'open' && openOf(kept.rows)?.shiftId === seenId ? await cutIfDue(here, kept, by.at) : null
       const isAll = what.kind === 'close' || what.kind === 'settle'
-      // What was counted to close it, and what the screen showed then, is of the shift before.
-      if (cut && isAll) return refused('not_open')
+      const isCount = isAll || what.kind === 'count'
+      // What was counted, and what the screen showed then, is of the shift before.
+      if (cut && isCount) return refused('not_open')
       const [{ rows, damaged }, shiftId] = [cut ? await rowsOf(db, here) : kept, cut ?? seenId]
       const isUnread = unreadOf(rows, damaged).length > 0
       const [open, isAnew] = [isAll && isUnread ? null : openOf(rows), what.kind === 'open' && isUnread]
       if (what.kind === 'open' ? open && !isAnew : !open || open.shiftId !== shiftId) return refused(what.kind === 'open' ? 'is_open' : 'not_open')
       const waits = waitsOf(rows)
       if (what.kind === 'settle' && !waits.length) return refused('not_open')
-      // One that was cut just now is no reason: nothing waited when somebody counted.
-      if ((what.kind === 'count' || what.kind === 'close') && waits.length && !cut) return refused('waits')
-      const isCount = isAll || what.kind === 'count'
+      if ((what.kind === 'count' || what.kind === 'close') && waits.length) return refused('waits')
       const [float, { net, mark: now, cutSatang }] = open && isCount ? [floatOf(rows, open), await cashNow(db, rows, open)] : [null, { net: null, mark: '', cutSatang: null }]
       const expected = sumOf(what.kind === 'settle' ? cutSatang : float, net)
       if (isAll) {

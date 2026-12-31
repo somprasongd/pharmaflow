@@ -64,7 +64,8 @@ const words: Record<Kind, { label: string; save: string; done: string; reasons: 
 const changed = { kind: 'warn' as const, title: 'รอบขายเปลี่ยนไปแล้ว ยังไม่ได้บันทึก', text: 'อาจขายหรือทำจากอีกแท็บ ดูรอบข้างล่าง แล้วใส่ใหม่ถ้ายังต้องทำ' }
 /** For the shift that they had before them. */
 const wasCut = { kind: 'warn' as const, title: 'ถึงเวลาปิดยอดแล้ว โปรแกรมตัดยอดและเปิดรอบใหม่ให้', text: 'สิ่งที่พิมพ์ไว้ยังไม่ได้บันทึก รอบเดิมรอนับเงิน ใส่ใหม่ในรอบนี้ถ้ายังต้องทำ' }
-/** Nobody counts the whole drawer again for that. */
+/** Nobody counts the whole drawer again for either. */
+const isKeptAtCut = { ...wasCut, text: 'รอบเดิมรอนับเงิน จึงต้องนับเงินทั้งลิ้นชักให้ทั้งสองรอบ ยังไม่ได้บันทึก ถ้าพิมพ์ที่นับได้ไว้แล้ว ยังอยู่ ดูรอบข้างล่าง แล้วตรวจว่ายังเท่ากับเงินในลิ้นชัก' }
 const isKept = { kind: 'warn' as const, title: 'รอบขายเปลี่ยนไปแล้ว ยังไม่ได้บันทึก', text: 'อาจถึงเวลาปิดยอดอีกครั้ง หรืออีกแท็บนับหรือปิดรอบไปแล้ว ที่พิมพ์ไว้ยังอยู่ ดูรอบข้างล่าง แล้วตรวจว่ายังเท่ากับเงินในลิ้นชัก' }
 /** The same for whoever may not see how much there should be, whatever came and whether that was cash. */
 const isMore = { kind: 'warn' as const, title: 'มีรายการใหม่หลังนับเงิน ยังไม่ได้ปิดรอบ', text: 'อาจขาย คืนเงินลูกค้า หรือมีเงินเข้า–ออกจากอีกแท็บ หรือเพิ่งรู้ผลการคืนของ ถ้าเงินในลิ้นชักไม่เท่าที่นับไว้ ให้กลับไปนับใหม่ แล้วจึงปิดรอบ' }
@@ -134,9 +135,13 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
   const [isSaving, setSaving] = useState(false)
   // What was typed is for the shift that somebody saw, and for what they may do.
   if (!isSaving && !done && (form.at !== at || (form.kind === 'settle' && !isLater))) {
-    const { total, pieces, reason, removed, isClosing, from } = form
-    setForm({ ...again(), ...(form.kind === 'settle' && { total, pieces, ...(isLater && { reason, removed, isClosing, from }) }) })
-    if (form.at) setNote(form.kind === 'settle' ? isKept : seen?.is === 'open' && seen.shift.cut?.shiftId === form.at ? wasCut : changed)
+    const { total, pieces, reason, removed, from } = form
+    const isCut = seen?.is === 'open' && seen.shift.cut?.shiftId === form.at
+    // What was in the drawer for the shift before is all that is in it, and so it is for both.
+    const isForBoth = isCut && isLater && (form.kind === 'count' || form.kind === 'close')
+    const fresh = again()
+    setForm({ ...fresh, ...((form.kind === 'settle' || isForBoth) && { total, pieces, ...(isLater && { reason, removed, isClosing: form.isClosing || form.kind === 'close', from: from ?? fresh.from }) }) })
+    if (form.at) setNote(form.kind === 'settle' ? isKept : isForBoth ? isKeptAtCut : isCut ? wasCut : changed)
   } else if (!mayMoveCash && form.kind.startsWith('cash')) setForm(again())
   const box = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(box)

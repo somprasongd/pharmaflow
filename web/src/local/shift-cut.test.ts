@@ -89,27 +89,27 @@ test('PAY-08/S46 PAY-08/S58 PAY-08/S59 a bill that is paid after the time goes i
   expect(seen).toMatchObject({ is: 'open', shift: { floatSatang: null, staffId: null, openedAt: at('18:00'), cut: { shiftId: before.id, at: at('18:00') } } })
   expect(view).toMatchObject({ netSatang: 2400, expectedSatang: null, because: 'no_float', uncounted: [{ id: before.id, openedAt: at('17:59'), cutAt: at('18:00') }] })
 })
-test.each([['cash_in', cash], ['cash_out', { ...cash, kind: 'cash_out' }], ['count', { kind: 'count', amountSatang: 5000 }]] as [string, What][])('PAY-08/S47 PAY-08/S59 %s after the time goes into the next shift, though the screen showed the one before', async (kind, what) => {
+test.each([['cash_in', cash], ['cash_out', { ...cash, kind: 'cash_out' }]] as [string, What][])('PAY-08/S47 PAY-08/S59 %s after the time goes into the next shift, though the screen showed the one before', async (kind, what) => {
   const page = await ready()
   await page.sell(1, at('12:00'))
   const before = await page.open()
   expect(await page.does(what, at('18:01'), before.id)).toMatchObject({ is: 'added' })
   expect(await page.story()).toBe(`open, bill 1, cut 01 18:00, ${kind}`)
   const [, , its] = await page.rows()
-  expect([its!.shiftId === (await page.open()).id, its!.shiftId === before.id, (await page.open()).floatSatang]).toEqual([true, false, kind === 'count' ? 5000 : null])
+  expect([its!.shiftId === (await page.open()).id, its!.shiftId === before.id, (await page.open()).floatSatang]).toEqual([true, false, null])
 })
-test('PAY-08/S48 a count to close the shift is not kept for either once the time is over', async () => {
+test.each(['count', 'close'] as const)('PAY-08/S48 a count (%s) is not kept for either shift once the time is over', async (kind) => {
   const page = await ready()
   await page.sell(1, at('12:00'))
   const before = await page.open()
-  expect(await page.does({ kind: 'close', amountSatang: 0 }, at('18:01'), before.id)).toEqual({ is: 'refused', because: 'not_open' })
+  expect(await page.does({ kind, amountSatang: 0 }, at('18:01'), before.id)).toEqual({ is: 'refused', because: 'not_open' })
   expect(await page.story()).toBe('open, bill 1, cut 01 18:00')
   expect((await page.open()).cut?.shiftId).toBe(before.id)
   // And one before that time closes it as ever, once the one before is counted (S91).
   const other = await page.open()
   await page.does({ kind: 'settle', amountSatang: 0, isClosing: false }, at('18:09'))
   await page.sell(2, at('18:10'))
-  expect(await page.does({ kind: 'close', amountSatang: 0 }, at('18:11'), other.id)).toMatchObject({ is: 'added' })
+  expect(await page.does({ kind, amountSatang: 0 }, at('18:11'), other.id)).toMatchObject({ is: 'added' })
 })
 test('PAY-08/S50 PAY-08/S51 tabs that see the time at once, and one that sells then, cut once', async () => {
   const [page, other] = [await ready(), tab()]
@@ -240,11 +240,14 @@ test.each(counted.cases as { name: string; float: number | null; steps: Step[]; 
     if (does === 'sell') await page.sell(++sold, now, sold + 1, satang)
     else if (does === 'return') { await page.gives(700 + ++asked, now, satang, !more.isUnknown); if (more.isUnknown) unknown.push([700 + asked, satang]) }
     else if (does === 'in' || does === 'out') await page.does({ kind: `cash_${does}`, amountSatang: satang, reason: 'สมมติ' }, now)
-    // One that comes with a cut is kept, as nothing waited when somebody counted.
-    else if (does === 'count') await page.does({ kind: 'count', amountSatang: satang }, now)
+    else if (does === 'count') {
+      // No page counts one shift while another waits. What is kept may still have that.
+      const floatSatang = satang - (await page.view()).netSatang!
+      await page.does({ kind: 'cash_in', amountSatang: satang, reason: 'สมมติ' }, now)
+      await page.db.table('shifts').where('id').equals((await page.rows()).at(-1)!.id).modify({ kind: 'count', floatSatang })
+    }
     else if (does === 'cut') {
       now = at('18:00', Math.ceil((now - at('18:00')) / day))
-      if (steps[i + 1]?.do === 'count') { now -= 60_000; continue }
       expect(await page.shifts.cut(now)).toEqual({ isCut: true })
     } else {
       const cut = shifts[Math.max(...more.for!) - 1]!
