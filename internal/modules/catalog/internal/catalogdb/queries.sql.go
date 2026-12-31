@@ -715,6 +715,23 @@ func (q *Queries) IsBarcode(ctx context.Context, code string) (bool, error) {
 	return column_1, err
 }
 
+const isMain = `-- name: IsMain :one
+select exists (select from catalog.product_merge m where m.into_id = $1 and m.undone_at is null and m.into_unit_id = coalesce($2::bigint, m.into_unit_id))::boolean
+`
+
+type IsMainParams struct {
+	ID   int64
+	Unit *int64
+}
+
+// Whether something is merged into it, or with a unit only into that one. Lock the product first.
+func (q *Queries) IsMain(ctx context.Context, arg IsMainParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isMain, arg.ID, arg.Unit)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const isMerged = `-- name: IsMerged :one
 select exists (select from catalog.product_merge m where m.product_id = $1 and m.undone_at is null)::boolean
 `
@@ -1234,21 +1251,22 @@ func (q *Queries) ListMergedForDevice(ctx context.Context, arg ListMergedForDevi
 }
 
 const listMergedInto = `-- name: ListMergedInto :many
-select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.created_at, m.created_by
+select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.needs_classifier, m.created_at, m.created_by
 from catalog.product_merge m join catalog.product_unit u on u.id = m.into_unit_id join catalog.product p on p.id = m.product_id
 where m.into_id = any ($1::bigint[]) and m.undone_at is null order by m.id
 `
 
 type ListMergedIntoRow struct {
-	ID           int64
-	ProductID    int64
-	IntoID       int64
-	Factor       int32
-	Unit         string
-	TradeName    string
-	StrengthText *string
-	CreatedAt    pgtype.Timestamptz
-	CreatedBy    int64
+	ID              int64
+	ProductID       int64
+	IntoID          int64
+	Factor          int32
+	Unit            string
+	TradeName       string
+	StrengthText    *string
+	NeedsClassifier bool
+	CreatedAt       pgtype.Timestamptz
+	CreatedBy       int64
 }
 
 // What counts as one of these products now.
@@ -1269,6 +1287,7 @@ func (q *Queries) ListMergedInto(ctx context.Context, products []int64) ([]ListM
 			&i.Unit,
 			&i.TradeName,
 			&i.StrengthText,
+			&i.NeedsClassifier,
 			&i.CreatedAt,
 			&i.CreatedBy,
 		); err != nil {
@@ -1742,6 +1761,35 @@ func (q *Queries) ListSentPictures(ctx context.Context, arg ListSentPicturesPara
 	return items, nil
 }
 
+const listShopsNotReady = `-- name: ListShopsNotReady :many
+select x.shop::bigint as shop from catalog.shops_not_ready($1, $2) x (shop) order by x.shop
+`
+
+type ListShopsNotReadyParams struct {
+	Product int64
+	Unit    int64
+}
+
+func (q *Queries) ListShopsNotReady(ctx context.Context, arg ListShopsNotReadyParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listShopsNotReady, arg.Product, arg.Unit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var shop int64
+		if err := rows.Scan(&shop); err != nil {
+			return nil, err
+		}
+		items = append(items, shop)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTillAdds = `-- name: ListTillAdds :many
 select t.product_id, t.from_device, t.said_at, t.said_by, t.name, t.unit_name, t.price_satang, b.barcode, t.class_said, t.class_by, t.class_at
 from catalog.till_product its join catalog.till_product t on t.product_id = its.product_id or lower(t.name) = lower(its.name) left join catalog.product_barcode b on b.id = t.barcode_id
@@ -2138,6 +2186,32 @@ func (q *Queries) LookAtTillProduct(ctx context.Context, arg LookAtTillProductPa
 	return err
 }
 
+const mergeProduct = `-- name: MergeProduct :exec
+insert into catalog.product_merge (product_id, into_id, into_unit_id, factor, needs_classifier, created_by)
+values ($1, $2, $3, $4, $5, $6)
+`
+
+type MergeProductParams struct {
+	Product         int64
+	IntoProduct     int64
+	Unit            int64
+	Factor          int32
+	NeedsClassifier bool
+	By              int64
+}
+
+func (q *Queries) MergeProduct(ctx context.Context, arg MergeProductParams) error {
+	_, err := q.db.Exec(ctx, mergeProduct,
+		arg.Product,
+		arg.IntoProduct,
+		arg.Unit,
+		arg.Factor,
+		arg.NeedsClassifier,
+		arg.By,
+	)
+	return err
+}
+
 const moveBarcodes = `-- name: MoveBarcodes :exec
 update catalog.product_barcode b set product_unit_id = $1, confirmed_by = null, confirmed_at = null, updated_at = now(), updated_by = $2::bigint
 where b.product_unit_id = $3 and b.removed_at is null
@@ -2346,6 +2420,28 @@ func (q *Queries) ProductsWithPrices(ctx context.Context, shop int64) ([]int64, 
 	return items, nil
 }
 
+const readMerge = `-- name: ReadMerge :one
+select m.into_id, m.needs_classifier, (m.undone_at is not null)::boolean as is_undone from catalog.product_merge m where m.id = $1 and m.product_id = $2
+`
+
+type ReadMergeParams struct {
+	ID      int64
+	Product int64
+}
+
+type ReadMergeRow struct {
+	IntoID          int64
+	NeedsClassifier bool
+	IsUndone        bool
+}
+
+func (q *Queries) ReadMerge(ctx context.Context, arg ReadMergeParams) (ReadMergeRow, error) {
+	row := q.db.QueryRow(ctx, readMerge, arg.ID, arg.Product)
+	var i ReadMergeRow
+	err := row.Scan(&i.IntoID, &i.NeedsClassifier, &i.IsUndone)
+	return i, err
+}
+
 const readPicture = `-- name: ReadPicture :one
 select coalesce(p.picture_file_id, 0)::bigint as file, p.picture_to_check, p.version, p.named_version from catalog.product p where p.id = $1
 `
@@ -2551,6 +2647,47 @@ func (q *Queries) ReadTillProduct(ctx context.Context, arg ReadTillProductParams
 		&i.Waits,
 		&i.MayConfirm,
 		&i.IsTheirs,
+	)
+	return i, err
+}
+
+const readToMerge = `-- name: ReadToMerge :one
+select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, (p.checked_at is not null)::boolean as is_checked, (t.id is not null)::boolean as from_till,
+  (p.kind is null or p.kind = 'drug' or p.was_drug or p.needs_pharmacist or p.named_like_drug or t.class_said is not null)::boolean as may_be_drug,
+  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}')::boolean as can_be_sold, m.into_id, m.into_unit_id
+from catalog.product p left join catalog.till_product t on t.product_id = p.id left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null where p.id = $1
+`
+
+type ReadToMergeRow struct {
+	Version    int32
+	TradeName  string
+	Kind       *string
+	LegalClass *string
+	ClassSaid  *string
+	IsChecked  bool
+	FromTill   bool
+	MayBeDrug  bool
+	CanBeSold  bool
+	IntoID     *int64
+	IntoUnitID *int64
+}
+
+// may_be_drug: it is one, may be one, or somebody said once that it is. Only the first of those has a legal class that counts.
+func (q *Queries) ReadToMerge(ctx context.Context, id int64) (ReadToMergeRow, error) {
+	row := q.db.QueryRow(ctx, readToMerge, id)
+	var i ReadToMergeRow
+	err := row.Scan(
+		&i.Version,
+		&i.TradeName,
+		&i.Kind,
+		&i.LegalClass,
+		&i.ClassSaid,
+		&i.IsChecked,
+		&i.FromTill,
+		&i.MayBeDrug,
+		&i.CanBeSold,
+		&i.IntoID,
+		&i.IntoUnitID,
 	)
 	return i, err
 }
@@ -2805,6 +2942,22 @@ type SellInShopParams struct {
 // What the shop says about one that it sells already stays.
 func (q *Queries) SellInShop(ctx context.Context, arg SellInShopParams) error {
 	_, err := q.db.Exec(ctx, sellInShop, arg.Product, arg.By)
+	return err
+}
+
+const splitProduct = `-- name: SplitProduct :exec
+with undone as (update catalog.product_merge m set undone_at = now(), undone_by = $1::bigint where m.id = $2 returning m.product_id)
+update catalog.product p set version = p.version + 1 from undone where p.id = undone.product_id
+`
+
+type SplitProductParams struct {
+	By int64
+	ID int64
+}
+
+// Another version, so who saw the two before this does not merge them again without a look. updated_at stays, as in SavePicture.
+func (q *Queries) SplitProduct(ctx context.Context, arg SplitProductParams) error {
+	_, err := q.db.Exec(ctx, splitProduct, arg.By, arg.ID)
 	return err
 }
 

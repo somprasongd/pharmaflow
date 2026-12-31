@@ -166,3 +166,8 @@ func each(refs []string, least int32) error {
 func HasMoved(ctx context.Context, r db.Reader, product int64) (bool, error) {
 	return stockdb.New(r).HasMoved(ctx, product)
 }
+
+// HadLot reports whether any shop of the group ever had a lot of a product, also one of a document that was voided.
+func HadLot(ctx context.Context, r db.Reader, product int64) (bool, error) {
+	return stockdb.New(r).HadLot(ctx, product)
+}

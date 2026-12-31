@@ -1281,10 +1281,13 @@ type MergedProduct struct {
 	MergedAt time.Time `json:"mergedAt"`
 
 	// MergedBy Who did. Null: somebody of another shop, whose name is not said here
-	MergedBy     *string `json:"mergedBy"`
-	ProductId    int64   `json:"productId"`
-	StrengthText *string `json:"strengthText"`
-	TradeName    string  `json:"tradeName"`
+	MergedBy *string `json:"mergedBy"`
+
+	// NeedsClassifier true: only who may classify drugs can split them
+	NeedsClassifier bool    `json:"needsClassifier"`
+	ProductId       int64   `json:"productId"`
+	StrengthText    *string `json:"strengthText"`
+	TradeName       string  `json:"tradeName"`
 
 	// Unit The unit of the main product that one base unit of this one counts as
 	Unit string `json:"unit"`

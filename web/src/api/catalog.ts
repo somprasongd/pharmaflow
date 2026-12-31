@@ -38,6 +38,7 @@ import type {
   ListProductsToReceiveParams,
   ListSentPicturesParams,
   ListWaitingPicturesParams,
+  MergeRefused,
   PictureDecision,
   PictureKept,
   PictureSeen,
@@ -52,10 +53,13 @@ import type {
   ProductChange,
   ProductChoices,
   ProductInShopSave,
+  ProductMerge,
+  ProductMerged,
   ProductPage,
   ProductPriceCancel,
   ProductPriceSet,
   ProductPrices,
+  ProductSplit,
   ProductSuspend,
   ProductUnitSave,
   ProductUnitSaved,
@@ -1202,6 +1206,207 @@ export const useConfirmTillProduct = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getConfirmTillProductMutationOptions(options), queryClient);
+    }
+    export type mergeProductResponse200 = {
+  data: ProductMerged
+  status: 200
+}
+
+export type mergeProductResponse409 = {
+  data: MergeRefused
+  status: 409
+}
+
+export type mergeProductResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200 | 409>
+}
+
+export type mergeProductResponseSuccess = (mergeProductResponse200) & {
+  headers: Headers;
+};
+export type mergeProductResponseError = (mergeProductResponse409 | mergeProductResponseDefault) & {
+  headers: Headers;
+};
+
+export type mergeProductResponse = (mergeProductResponseSuccess | mergeProductResponseError)
+
+export const getMergeProductUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/merge`
+}
+
+/**
+ * @summary Say that a product from a till is the same thing as another product of the group. It counts as that one until somebody splits them
+ */
+export const mergeProduct = async (id: number,
+    productMerge: ProductMerge, options?: RequestInit): Promise<mergeProductResponse> => {
+
+  const res = await fetch(getMergeProductUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productMerge)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: mergeProductResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as mergeProductResponse
+}
+
+
+
+
+
+export const getMergeProductMutationKey = () => ['mergeProduct'] as const;
+
+export const getMergeProductMutationOptions = <TError = MergeRefused | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergeProduct>>, TError,MergeProductMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof mergeProduct>>, TError,MergeProductMutationVariables, TContext> => {
+
+const mutationKey = getMergeProductMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof mergeProduct>>, MergeProductMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  mergeProduct(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MergeProductMutationResult = NonNullable<Awaited<ReturnType<typeof mergeProduct>>>
+    export type MergeProductMutationBody = ProductMerge
+    export type MergeProductMutationError = MergeRefused | ProblemResponse
+    export type MergeProductMutationVariables = {id: number;data: ProductMerge}
+
+    /** @summary Say that a product from a till is the same thing as another product of the group. It counts as that one until somebody splits them */
+export const useMergeProduct = <TError = MergeRefused | ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergeProduct>>, TError,MergeProductMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof mergeProduct>>,
+        TError,
+        MergeProductMutationVariables,
+        TContext
+      > => {
+      return useMutation(getMergeProductMutationOptions(options), queryClient);
+    }
+    export type splitProductResponse204 = {
+  data: void
+  status: 204
+}
+
+export type splitProductResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type splitProductResponseSuccess = (splitProductResponse204) & {
+  headers: Headers;
+};
+export type splitProductResponseError = (splitProductResponseDefault) & {
+  headers: Headers;
+};
+
+export type splitProductResponse = (splitProductResponseSuccess | splitProductResponseError)
+
+export const getSplitProductUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/split`
+}
+
+/**
+ * @summary Say that a product is not the same thing as the one that it was merged into. Bills that came meanwhile stay with that one
+ */
+export const splitProduct = async (id: number,
+    productSplit: ProductSplit, options?: RequestInit): Promise<splitProductResponse> => {
+
+  const res = await fetch(getSplitProductUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(productSplit)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: splitProductResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as splitProductResponse
+}
+
+
+
+
+
+export const getSplitProductMutationKey = () => ['splitProduct'] as const;
+
+export const getSplitProductMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof splitProduct>>, TError,SplitProductMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof splitProduct>>, TError,SplitProductMutationVariables, TContext> => {
+
+const mutationKey = getSplitProductMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof splitProduct>>, SplitProductMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  splitProduct(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SplitProductMutationResult = NonNullable<Awaited<ReturnType<typeof splitProduct>>>
+    export type SplitProductMutationBody = ProductSplit
+    export type SplitProductMutationError = ProblemResponse
+    export type SplitProductMutationVariables = {id: number;data: ProductSplit}
+
+    /** @summary Say that a product is not the same thing as the one that it was merged into. Bills that came meanwhile stay with that one */
+export const useSplitProduct = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof splitProduct>>, TError,SplitProductMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof splitProduct>>,
+        TError,
+        SplitProductMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSplitProductMutationOptions(options), queryClient);
     }
     export type removeProductPictureResponse204 = {
   data: void

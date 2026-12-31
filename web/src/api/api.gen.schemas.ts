@@ -3123,6 +3123,39 @@ export interface TillProductConfirm {
   priceSatang?: number;
 }
 
+export interface ProductMerge {
+  /** Of Product */
+  version: number;
+  /** The main product */
+  intoId: number;
+  /** Of the main product */
+  intoVersion: number;
+  /** The unit of the main product that is as much as one base unit of this one. A person chooses it */
+  unitId: number;
+}
+
+export interface ProductMerged {
+  /** true: nothing said that it is a drug, and it counts as one now. Say so */
+  isNowDrug: boolean;
+}
+
+export interface MergeRefused {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  /** The names of the shops that sell this product but not that unit of the main one, or have no retail price for it. Only those that the person may enter */
+  shops?: string[];
+  /** true: also a shop that the person may not enter */
+  isElsewhere?: boolean;
+  at?: BarcodePlace;
+}
+
+export interface ProductSplit {
+  /** Of MergedProduct */
+  mergeId: number;
+}
+
 export interface MergedProduct {
   mergeId: number;
   productId: number;
@@ -3139,6 +3172,8 @@ export interface MergedProduct {
      * @nullable
      */
   mergedBy: string | null;
+  /** true: only who may classify drugs can split them */
+  needsClassifier: boolean;
   /** All bills of this shop with the main product that came since the merge, whichever of the two the seller chose */
   billsWithMainSinceMerge: number;
 }

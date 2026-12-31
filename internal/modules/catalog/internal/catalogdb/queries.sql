@@ -5,9 +5,35 @@ select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 -- Into another one, which it counts as. Lock the product first.
 select exists (select from catalog.product_merge m where m.product_id = sqlc.arg(id) and m.undone_at is null)::boolean;
 
+-- name: IsMain :one
+-- Whether something is merged into it, or with a unit only into that one. Lock the product first.
+select exists (select from catalog.product_merge m where m.into_id = sqlc.arg(id) and m.undone_at is null and m.into_unit_id = coalesce(sqlc.narg(unit)::bigint, m.into_unit_id))::boolean;
+
+-- name: ReadToMerge :one
+-- may_be_drug: it is one, may be one, or somebody said once that it is. Only the first of those has a legal class that counts.
+select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, (p.checked_at is not null)::boolean as is_checked, (t.id is not null)::boolean as from_till,
+  (p.kind is null or p.kind = 'drug' or p.was_drug or p.needs_pharmacist or p.named_like_drug or t.class_said is not null)::boolean as may_be_drug,
+  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}')::boolean as can_be_sold, m.into_id, m.into_unit_id
+from catalog.product p left join catalog.till_product t on t.product_id = p.id left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null where p.id = sqlc.arg(id);
+
+-- name: ListShopsNotReady :many
+select x.shop::bigint as shop from catalog.shops_not_ready(sqlc.arg(product), sqlc.arg(unit)) x (shop) order by x.shop;
+
+-- name: MergeProduct :exec
+insert into catalog.product_merge (product_id, into_id, into_unit_id, factor, needs_classifier, created_by)
+values (sqlc.arg(product), sqlc.arg(into_product), sqlc.arg(unit), sqlc.arg(factor), sqlc.arg(needs_classifier), sqlc.arg(by));
+
+-- name: ReadMerge :one
+select m.into_id, m.needs_classifier, (m.undone_at is not null)::boolean as is_undone from catalog.product_merge m where m.id = sqlc.arg(id) and m.product_id = sqlc.arg(product);
+
+-- name: SplitProduct :exec
+-- Another version, so who saw the two before this does not merge them again without a look. updated_at stays, as in SavePicture.
+with undone as (update catalog.product_merge m set undone_at = now(), undone_by = sqlc.arg(by)::bigint where m.id = sqlc.arg(id) returning m.product_id)
+update catalog.product p set version = p.version + 1 from undone where p.id = undone.product_id;
+
 -- name: ListMergedInto :many
 -- What counts as one of these products now.
-select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.created_at, m.created_by
+select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.needs_classifier, m.created_at, m.created_by
 from catalog.product_merge m join catalog.product_unit u on u.id = m.into_unit_id join catalog.product p on p.id = m.product_id
 where m.into_id = any (sqlc.arg(products)::bigint[]) and m.undone_at is null order by m.id;
 
