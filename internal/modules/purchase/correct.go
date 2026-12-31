@@ -3,7 +3,6 @@ package purchase
 import (
 	"context"
 	"fmt"
-	"maps"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -171,7 +170,7 @@ func (r receipt) staysApart(ctx context.Context, tx *db.Tx, goods []stock.Receip
 }
 
 func unkept(ctx context.Context, r db.Reader, id int64) (all []stock.Kept, err error) {
-	rows, err := purchasedb.New(r).ListUnkept(ctx, purchasedb.ListUnkeptParams{Shop: r.Actor().Shop, Receipt: id})
+	rows, err := purchasedb.New(r).ListUnkept(ctx, purchasedb.ListUnkeptParams{Shop: r.Actor().Shop, Receipts: []int64{id}})
 	for _, u := range rows {
 		all = append(all, stock.Kept{Lot: u.LotID, Status: stock.Status(u.Status), Qty: u.Qty})
 	}
@@ -192,32 +191,38 @@ func showUnkept(ctx context.Context, r db.Reader, id int64) (out []purchaseapi.G
 }
 
 // KeptFrom is for the module of the stock (stock.Sources), which shows why goods were kept apart before their receipt was corrected. It places them
-// once more as confirmReceipt did: nothing that this looks at changes after that.
+// once more as confirmReceipt did: nothing that this looks at changes after that. It asks the same few times however many receipts there are.
 func KeptFrom(ctx context.Context, r db.Reader, lines []int64) (map[stock.Place]stock.Source, error) {
-	q, shop, all := purchasedb.New(r), r.Actor().Shop, map[stock.Place]stock.Source{}
-	corrections, err := q.CorrectionsOfLines(ctx, purchasedb.CorrectionsOfLinesParams{Shop: shop, Lines: lines})
-	for _, c := range corrections {
-		var was receipt
-		if was.lines, err = q.ListReceiptLines(ctx, purchasedb.ListReceiptLinesParams{Shop: shop, Receipt: c.ReplacesID}); err != nil {
-			return nil, err
-		}
-		still, err := unkept(ctx, r, c.ReplacesID)
-		if err != nil {
-			return nil, err
-		}
-		now, err := q.ListReceiptLines(ctx, purchasedb.ListReceiptLinesParams{Shop: shop, Receipt: c.ID})
-		if err != nil {
-			return nil, err
-		}
-		goods := []stock.Receipt{}
-		for _, l := range now {
-			goods = append(goods, goodsOf(l, nil))
-		}
-		from, err := stock.SourcesOf(ctx, r, was.refs(), still, goods)
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(all, from)
+	q, shop := purchasedb.New(r), r.Actor().Shop
+	rows, err := q.CorrectionsOfLines(ctx, purchasedb.CorrectionsOfLinesParams{Shop: shop, Lines: lines})
+	if err != nil || len(rows) == 0 {
+		return nil, err
 	}
-	return all, err
+	receipts, linesOf, still := []int64{}, map[int64][]purchasedb.ListReceiptLinesRow{}, map[int64][]stock.Kept{}
+	for _, c := range rows {
+		receipts = append(receipts, c.ID, c.ReplacesID)
+	}
+	all, err := q.ListReceiptLines(ctx, purchasedb.ListReceiptLinesParams{Shop: shop, Receipts: receipts})
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range all {
+		linesOf[l.ReceiptID] = append(linesOf[l.ReceiptID], l)
+	}
+	left, err := q.ListUnkept(ctx, purchasedb.ListUnkeptParams{Shop: shop, Receipts: receipts})
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range left {
+		still[u.ReceiptID] = append(still[u.ReceiptID], stock.Kept{Lot: u.LotID, Status: stock.Status(u.Status), Qty: u.Qty})
+	}
+	corrections := []stock.Correction{}
+	for _, c := range rows {
+		one := stock.Correction{Refs: receipt{lines: linesOf[c.ReplacesID]}.refs(), Still: still[c.ReplacesID]}
+		for _, l := range linesOf[c.ID] {
+			one.Goods = append(one.Goods, goodsOf(l, nil))
+		}
+		corrections = append(corrections, one)
+	}
+	return stock.SourcesOf(ctx, r, corrections)
 }

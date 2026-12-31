@@ -45,32 +45,67 @@ func NameKept(ctx context.Context, r db.Reader, all []Kept) ([]Kept, error) {
 // StaysApart says what of goods, which come in place of the voided lines refs, has to be kept apart: as much as was when those were voided, and
 // still, which had no place before. rest has no place now either.
 func StaysApart(ctx context.Context, r db.Reader, refs []string, still []Kept, goods []Receipt) (apart []Apart, rest []Kept, err error) {
-	apart, _, rest, err = staysApart(ctx, r, refs, still, goods)
-	return apart, rest, err
+	all, err := placeAll(ctx, r, []Correction{{refs, still, goods}})
+	if err != nil {
+		return nil, nil, err
+	}
+	return all[0].apart, all[0].rest, nil
 }
 
-func staysApart(ctx context.Context, r db.Reader, refs []string, still []Kept, goods []Receipt) (apart []Apart, from map[piece]Source, rest []Kept, err error) {
-	rows, err := stockdb.New(r).MovedBefore(ctx, stockdb.MovedBeforeParams{Shop: r.Actor().Shop, Refs: refs})
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	before, held := []Kept{}, slices.Clone(still)
-	for _, m := range rows {
-		if Type(m.Type) == received {
-			before = append(before, Kept{Lot: m.LotID, Qty: m.QtyDelta})
-		} else if Type(m.Type) == Void && Status(m.Status) != Sellable {
-			held = append(held, Kept{Lot: m.LotID, Status: Status(m.Status), Qty: -m.QtyDelta})
+// Correction is what StaysApart gets for one receipt.
+type Correction struct {
+	Refs  []string
+	Still []Kept
+	Goods []Receipt
+}
+
+// placing is where what was kept apart went. from: the lots that each piece may be.
+type placing struct {
+	apart []Apart
+	from  map[piece]Source
+	rest  []Kept
+}
+
+func placeAll(ctx context.Context, r db.Reader, corrections []Correction) ([]placing, error) {
+	refs, at := []string{}, map[string]int{}
+	before, held := make([][]Kept, len(corrections)), make([][]Kept, len(corrections))
+	for i, c := range corrections {
+		held[i], refs = slices.Clone(c.Still), append(refs, c.Refs...)
+		for _, ref := range c.Refs {
+			at[ref] = i
 		}
 	}
-	if len(held) == 0 {
-		return nil, nil, nil, nil
-	}
-	all, err := NameKept(ctx, r, append(before, held...))
+	rows, err := stockdb.New(r).MovedBefore(ctx, stockdb.MovedBeforeParams{Shop: r.Actor().Shop, Refs: refs})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
-	apart, from, rest = placeFrom(all[len(before):], all[:len(before)], goods)
-	return apart, from, rest, nil
+	for _, m := range rows {
+		i := at[m.Ref]
+		if Type(m.Type) == received {
+			before[i] = append(before[i], Kept{Lot: m.LotID, Qty: m.QtyDelta})
+		} else if Type(m.Type) == Void && Status(m.Status) != Sellable {
+			held[i] = append(held[i], Kept{Lot: m.LotID, Status: Status(m.Status), Qty: -m.QtyDelta})
+		}
+	}
+	named := []Kept{}
+	for i := range corrections {
+		if len(held[i]) > 0 {
+			named = slices.Concat(named, before[i], held[i])
+		}
+	}
+	out := make([]placing, len(corrections))
+	if len(named) == 0 {
+		return out, nil
+	}
+	if named, err = NameKept(ctx, r, named); err != nil {
+		return nil, err
+	}
+	for i, c := range corrections {
+		if n, all := len(before[i]), len(before[i])+len(held[i]); len(held[i]) > 0 {
+			out[i], named = placeFrom(named[n:all], named[:n], c.Goods), named[all:]
+		}
+	}
+	return out, nil
 }
 
 // isSame says whether both say the same of the lot, also when neither knows its number.
@@ -87,8 +122,8 @@ func text(of *string) string {
 
 // place finds the lines for what was kept apart, held. before is every lot that there was, with all that came in.
 func place(held, before []Kept, goods []Receipt) (apart []Apart, rest []Kept) {
-	apart, _, rest = placeFrom(held, before, goods)
-	return apart, rest
+	p := placeFrom(held, before, goods)
+	return p.apart, p.rest
 }
 
 // piece is what of a line is kept apart in one way.
@@ -98,8 +133,8 @@ type piece struct {
 }
 
 // placeFrom is place, and says which lots each piece may be.
-func placeFrom(held, before []Kept, goods []Receipt) (apart []Apart, from map[piece]Source, rest []Kept) {
-	from = map[piece]Source{}
+func placeFrom(held, before []Kept, goods []Receipt) placing {
+	out := placing{from: map[piece]Source{}}
 	now, products := []Kept{}, []int64{}
 	for i, g := range goods {
 		now = append(now, Kept{Lot: int64(i), Qty: g.Qty, Product: g.Product, LotNo: g.LotNo, Expires: g.Expires})
@@ -117,10 +152,10 @@ func placeFrom(held, before []Kept, goods []Receipt) (apart []Apart, from map[pi
 			})
 			return all
 		}
-		some, none := placeOne(of(held), of(before), of(now), from)
-		apart, rest = append(apart, some...), append(rest, none...)
+		some, none := placeOne(of(held), of(before), of(now), out.from)
+		out.apart, out.rest = append(out.apart, some...), append(out.rest, none...)
 	}
-	return apart, from, rest
+	return out
 }
 
 // placeOne does it for one product. The Lot of now is the number of a line.

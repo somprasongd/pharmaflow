@@ -103,7 +103,7 @@ insert into purchase.goods_receipt_unkept (receipt_id, lot_id, status, qty)
 select sqlc.arg(receipt)::bigint, unnest(sqlc.arg(lots)::bigint[]), unnest(sqlc.arg(statuses)::text[]), unnest(sqlc.arg(quantities)::integer[]);
 
 -- name: ListUnkept :many
-select u.lot_id, u.status, u.qty from purchase.goods_receipt_unkept u where u.shop_id = sqlc.arg(shop)::bigint and u.receipt_id = sqlc.arg(receipt) order by u.lot_id, u.status;
+select u.receipt_id, u.lot_id, u.status, u.qty from purchase.goods_receipt_unkept u where u.shop_id = sqlc.arg(shop)::bigint and u.receipt_id = any (sqlc.arg(receipts)::bigint[]) order by u.receipt_id, u.lot_id, u.status;
 
 -- name: CorrectionsOfLines :many
 -- The receipts of these lines that came in place of another one.
@@ -121,9 +121,9 @@ where p.shop_id = sqlc.arg(shop)::bigint and p.receipt_id = sqlc.arg(receipt) an
 select exists (select from purchase.goods_receipt r where r.shop_id = sqlc.arg(shop)::bigint and r.id = sqlc.arg(id) and r.status = 'discarded');
 
 -- name: ListReceiptLines :many
-select l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l.qty, l.free_qty, l.unit_price, l.line_total, l.line_discount, l.cost_net, l.is_cost_unusual, l.lot_no,
+select l.receipt_id, l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l.qty, l.free_qty, l.unit_price, l.line_total, l.line_discount, l.cost_net, l.is_cost_unusual, l.lot_no,
   coalesce(to_char(l.mfg_date, 'YYYY-MM-DD'), '')::text as made_on, coalesce(to_char(l.exp_date, 'YYYY-MM-DD'), '')::text as expires_on
-from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigint and l.receipt_id = sqlc.arg(receipt) order by l.position;
+from purchase.goods_receipt_line l where l.shop_id = sqlc.arg(shop)::bigint and l.receipt_id = any (sqlc.arg(receipts)::bigint[]) order by l.receipt_id, l.position;
 
 -- name: SaveReceipt :exec
 -- is_of_others stays null when nobody knows, unless it is somebody else now.

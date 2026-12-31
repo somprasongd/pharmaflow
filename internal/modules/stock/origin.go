@@ -28,11 +28,13 @@ type Place struct {
 type Sources func(ctx context.Context, r db.Reader, lines []int64) (map[Place]Source, error)
 
 // SourcesOf is StaysApart for goods that are here already, and says what each part came from.
-func SourcesOf(ctx context.Context, r db.Reader, refs []string, still []Kept, goods []Receipt) (map[Place]Source, error) {
-	_, from, _, err := staysApart(ctx, r, refs, still, goods)
+func SourcesOf(ctx context.Context, r db.Reader, corrections []Correction) (map[Place]Source, error) {
+	placings, err := placeAll(ctx, r, corrections)
 	all := map[Place]Source{}
-	for at, source := range from {
-		all[Place{receiptLine(goods[at.line].Ref), at.status}] = source
+	for i, p := range placings {
+		for at, source := range p.from {
+			all[Place{receiptLine(corrections[i].Goods[at.line].Ref), at.status}] = source
+		}
 	}
 	return all, err
 }
@@ -118,7 +120,7 @@ func (h history) origin(at Place) *stockapi.LotMoveOrigin {
 			} else if o := h.origin(before); o != nil {
 				out.Causes, out.IsSure, out.HasMore = append(out.Causes, o.Causes...), out.IsSure && o.IsSure, out.HasMore || o.HasMore
 			} else {
-				out.IsSure = false
+				out.HasMore = true // something that nobody knows of
 			}
 		}
 	}

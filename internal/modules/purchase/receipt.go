@@ -91,7 +91,7 @@ func readReceipt(ctx context.Context, r db.Reader, id int64) (out receipt, err e
 	} else if err != nil {
 		return out, err
 	}
-	if out.lines, err = q.ListReceiptLines(ctx, purchasedb.ListReceiptLinesParams{Shop: shop, Receipt: id}); err != nil {
+	if out.lines, err = q.ListReceiptLines(ctx, purchasedb.ListReceiptLinesParams{Shop: shop, Receipts: []int64{id}}); err != nil {
 		return out, err
 	}
 	out.details = purchaseapi.GoodsReceiptDetails{SupplierId: out.SupplierID, BillNo: out.BillNo, ReceivedOn: known(out.ReceivedOn), DueOn: known(out.DueOn), TaxMode: purchaseapi.TaxMode(out.TaxMode),
