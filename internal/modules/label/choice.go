@@ -25,12 +25,14 @@ const labelChosen, labelNotInUse = "label.chosen", "label.choice_ended"
 
 // Sentences say in Thai what each action in the audit log means, for the page that shows it.
 var Sentences = map[string]string{labelChosen: "เลือกฉลากประจำสินค้า", labelNotInUse: "เลิกใช้ฉลากที่เลือกไว้ให้สินค้า",
-	ownWritten: "เขียนฉลากของร้าน", ownAccepted: "รับร่างฉลากของร้าน", ownRefused: "ไม่รับร่างฉลากของร้าน", ownEnded: "เลิกใช้ฉลากของร้าน"}
+	ownWritten: "เขียนฉลากของร้าน", ownAccepted: "รับร่างฉลากของร้าน", ownRefused: "ไม่รับร่างฉลากของร้าน", ownEnded: "เลิกใช้ฉลากของร้าน",
+	warningAdded: "เพิ่มคำเตือนของร้าน", warningEnded: "เลิกใช้คำเตือนของร้าน"}
 
 var (
 	errDrugChanged   = problem.New(problem.Conflict, "drug_changed", "ข้อมูลของสินค้าที่ใช้เลือกฉลากเปลี่ยนไปแล้ว โหลดใหม่ แล้วเลือกหรือบันทึกฉลากอีกครั้ง")
 	errChanged       = problem.New(problem.Conflict, "changed", "มีคนเลือก แก้ หรือเลิกใช้ฉลากนี้ไปก่อน โหลดใหม่แล้วทำอีกครั้ง")
 	errPhraseChanged = problem.New(problem.Conflict, "phrase_changed", "ข้อความกลางในร่างนี้เปลี่ยนไปหรือถูกถอนแล้ว จึงรับไม่ได้ แก้ร่างด้วยข้อความใหม่ก่อน")
+	errSourceChanged = problem.New(problem.Conflict, "source_changed", "ยาต้นทางที่คัดลอกฉลากมาถูกแก้ไปก่อน โหลดใหม่ ดูความต่างอีกครั้ง แล้วบันทึก")
 	errEnded         = problem.New(problem.Conflict, "changed", "ฉลากที่มีชื่อและข้อความนี้ถูกเลิกใช้ไปแล้ว โหลดใหม่ ถ้าจะใช้อีกให้ตั้งชื่อฉลากใหม่")
 	errLabelChanged  = problem.New(problem.Conflict, "label_changed", "ฉลากนี้มีฉบับใหม่กว่าที่เห็น เปิดดูฉลากใหม่แล้วเลือกอีกครั้ง")
 )

@@ -5214,6 +5214,13 @@ export interface OwnText {
   lines: OwnLine[];
 }
 
+export interface OwnCopied {
+  productId: number;
+  version: number;
+  /** As that product was when the words were saved. It does not change with it */
+  details: ProductDetails;
+}
+
 export interface OwnRevision {
   /**
      * Null: nobody knows here, such as for somebody of another shop
@@ -5243,6 +5250,8 @@ export interface OwnRevision {
   writtenAt: string;
   /** @nullable */
   decidedAt: string | null;
+  /** Null: nobody said that it is of another product */
+  copied: OwnCopied | null;
 }
 
 export interface OwnLabel {
@@ -5285,6 +5294,12 @@ export interface ProductLabels {
   ended: OwnLabel[];
 }
 
+export interface CopiedFrom {
+  productId: number;
+  /** As the person saw it, or as in OwnCopied of a revision of the same label */
+  version: number;
+}
+
 /**
  * What it is about. usage: how much or how often, and nobody says which
  */
@@ -5310,8 +5325,29 @@ export interface LabelPhrase {
   marks: string[];
 }
 
+export interface LabelWarning {
+  /** Only to retire it */
+  id: number;
+  text: string;
+}
+
 export interface LabelPhrases {
   phrases: LabelPhrase[];
+  /** What the pharmacists of the legal entity keep. On a label they are words of the shop, without a phrase */
+  warnings: LabelWarning[];
+}
+
+export interface LabelWarningTyped {
+  /** At most 300 characters. 422 also when the central data has the same warning */
+  text: string;
+}
+
+export interface LabelWarningAdded {
+  id: number;
+  /** As it is kept */
+  text: string;
+  /** false: it was there already */
+  isNew: boolean;
 }
 
 export interface OwnLabelWritten {
@@ -5325,6 +5361,8 @@ export interface OwnLabelWritten {
   /** As it was in ProductLabels when the person looked */
   drugKey: string;
   text: OwnText;
+  /** The other product that the words were copied from. Missing: none */
+  copied?: CopiedFrom;
 }
 
 export type OwnLabelDecisionDecision = typeof OwnLabelDecisionDecision[keyof typeof OwnLabelDecisionDecision];

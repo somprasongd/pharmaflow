@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { DrugLabel, MadeChoice, OwnLabel, OwnLabelDecision, OwnLine, OwnRevision, OwnText, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
+import type { DrugLabel, MadeChoice, OwnLabel, OwnLabelDecision, OwnLine, OwnRevision, OwnText, ProductDetails, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
 import { Round } from '@/ui/round'
 import { choose, click, mount, settled, until } from '@/ui/testing'
 import { App } from './app'
@@ -10,7 +10,7 @@ import type { Right } from './menu'
 // A pharmacist decides on what the shop wrote (test/scenarios/LBL-03.md, from S64 on). Every name and text here is made up, and none is about a real drug.
 const line = (field: OwnLine['field'], text: string): OwnLine => ({ field, text, phrase: null, numbers: [] })
 const text = (rest: Partial<OwnText> = {}): OwnText => ({ name: 'ฉลากร้านสมมติ', audience: 'any', minAgeMonths: null, maxAgeMonths: null, lines: [line('dose', 'ขนาดสมมติเก่า'), line('warning', 'เตือนสมมติ')], ...rest })
-const revision = (number: number, rest: Partial<OwnRevision> = {}): OwnRevision => ({ number, drugKey: 'k12', text: text(), isAccepted: true, isWithdrawn: false, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: 'สมมติ คนเขียน', decidedAt: '2026-12-28T03:00:00Z', decidedBy: 'สมมติ เภสัช', ...rest })
+const revision = (number: number, rest: Partial<OwnRevision> = {}): OwnRevision => ({ number, drugKey: 'k12', text: text(), isAccepted: true, isWithdrawn: false, copied: null, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: 'สมมติ คนเขียน', decidedAt: '2026-12-28T03:00:00Z', decidedBy: 'สมมติ เภสัช', ...rest })
 const draft = (number: number, rest: Partial<OwnRevision> = {}) => revision(number, { isAccepted: null, decidedAt: null, decidedBy: null, ...rest })
 const own = (id: number, version: number, revisions: OwnRevision[], rest: Partial<OwnLabel> = {}): OwnLabel => ({ id, version, endedAt: null, endedBy: null, revisions, ...rest })
 const label = (code: string, rest: Partial<DrugLabel> = {}): DrugLabel => ({
@@ -69,6 +69,7 @@ async function open(id = 12, rights = both) {
   await push(`Made-up ${id}`)
   await says('ยังยืนยันความแรงไม่ได้')
 }
+const from = (rest: object = {}) => ({ copied: { productId: 13, version: 4, details: { ...details, tradeName: 'ต้นทางสมมติ', strengthText: '10 สมมติ', ...rest } as ProductDetails } })
 const [accept, refuse, end] = ['รับร่าง ฉลากร้านสมมติ', 'ไม่รับร่าง ฉลากร้านสมมติ', 'เลิกใช้ฉลาก ฉลากร้านสมมติ']
 
 test('LBL-03/S64 every revision, who wrote it and who decided, and what was ended stands apart', async () => {
@@ -250,4 +251,14 @@ test('LBL-03/S76 two labels of one name are told apart, and one that is nobody\'
   await push(end) // the last one
   expect(box()!.textContent).toMatch(/เลข OWN-7 · ฉบับที่ 3 · รับเมื่อ 28 ธ.ค. 2569 10:00.*เด็ก.*ขนาดสมมติของใบที่สอง.*ไม่ได้เป็นฉลากตั้งต้นให้ใคร แต่ถ้าเป็นฉบับเดียวที่ตรงกับสินค้า เครื่องขายอาจขึ้นให้เองอยู่/)
   expect(box()!.textContent).not.toContain('ขนาดสมมติเก่า')
+})
+
+test('LBL-03/S116 a draft of another drug says of which one and how it is not this one, on its card and where somebody accepts it', async () => {
+  pages[12] = page(12, [own(5, 7, [{ ...changed, ...from({ dosageForm: 'tablet', route: 'oral' }) }, revision(1, from())])])
+  const words = ['ร่างนี้คัดลอกจากฉลากของ ต้นทางสมมติ 10 สมมติ', 'เทียบตัวยาและความแรงไม่ได้', 'ก่อนรับ']
+  await open()
+  await says(...words)
+  expect(part().textContent.split('ต้นทางสมมติ')).toHaveLength(2) // not of what is accepted
+  await push(accept)
+  await until(() => { for (const one of words) expect(box()?.textContent).toContain(one) })
 })

@@ -96,6 +96,18 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 		}
 	}
 	choose(3, http.StatusForbidden)
+	const warning = `{"text": "ง่วงสมมติ"}`
+	does(3, "POST", "/api/label-warnings", warning, http.StatusForbidden)
+	if kept := does(1, "POST", "/api/label-warnings", warning, http.StatusOK); !strings.Contains(kept, `"id":1,"isNew":true,"text":"ง่วงสมมติ"`) {
+		t.Errorf("LBL-05/S1 %s", kept)
+	}
+	if list := does(3, "GET", "/api/label-phrases", "", http.StatusOK); !strings.Contains(list, `"warnings":[{"id":1,"text":"ง่วงสมมติ"}]`) {
+		t.Errorf("LBL-05/S2 who writes drafts has %s", list)
+	}
+	does(3, "POST", "/api/label-warnings/1/retire", "{}", http.StatusForbidden) // LBL-05/S9
+	does(2, "POST", "/api/label-warnings/1/retire", "{}", http.StatusNotFound)
+	does(1, "POST", "/api/label-warnings/1/retire", "{}", http.StatusNoContent)
+	does(1, "POST", "/api/label-warnings/1/retire", "{}", http.StatusNoContent)
 	choose(1, http.StatusNoContent)
 	choose(2, http.StatusNoContent)
 	is("LBL-03/S18 chosen in both", true, "")

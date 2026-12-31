@@ -1,6 +1,9 @@
+import { useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import type { FieldProblem, OwnLabel, OwnLabelDecision, OwnRevision, OwnText, ProductLabels } from '@/api/api.gen.schemas'
+import { getGetProductQueryKey, getProduct } from '@/api/catalog'
 import { fieldWords, whoFor, type LabelLineField } from '@/local/label-words'
+import { inTime, loaded } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
@@ -8,6 +11,7 @@ import { TextField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { chosenFor, revisionChosen } from './choose-label'
+import { drugWords, FromOther } from './copy-other'
 import { Texts, tooLong } from './texts'
 
 export const lastAccepted = ({ revisions }: OwnLabel) => revisions.find(({ isAccepted }) => isAccepted)
@@ -21,12 +25,17 @@ export const printed = ({ lines }: OwnText, field: LabelLineField) => lines.filt
 export const fields = Object.keys(fieldWords) as LabelLineField[]
 
 /** What a draft says next to what a pharmacist accepted last. drugKey: of what is in the product now. */
-function Compared({ draft, used, drugKey }: { draft: OwnRevision; used: OwnRevision | undefined; drugKey: string }) {
+function Compared({ productId, all: { drugKey, forVersion }, draft, used }: { productId: number; all: ProductLabels; draft: OwnRevision; used: OwnRevision | undefined }) {
+  const { data } = useQuery({
+    queryKey: [...getGetProductQueryKey(productId), 'copied', forVersion], queryFn: ({ signal }) => loaded(getProduct(productId, { signal: AbortSignal.any([signal, inTime()]) })),
+    enabled: !!draft.copied, gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
+  })
   const isOfOldDrug = !!used && used.drugKey !== drugKey
   const rows = [['ชื่อฉลาก (ไม่พิมพ์)', ({ name }: OwnText) => name] as const, ['สำหรับ', whomOf] as const, ...fields.map((field) => [fieldWords[field], (text: OwnText) => printed(text, field)] as const)]
   return (
     <div className="flex flex-col gap-2">
       <h5 className="text-sm font-semibold text-muted-foreground">{used ? `ร่างฉบับที่ ${draft.number} เทียบกับฉบับที่ ${used.number} ที่รับล่าสุด` : `ร่างฉบับที่ ${draft.number} · ยังไม่มีฉบับที่รับแล้วให้เทียบ`}</h5>
+      {draft.copied && <FromOther here={data?.version === forVersion ? data.details : undefined} there={draft.copied.details} title={`ร่างนี้คัดลอกจากฉลากของ ${drugWords(draft.copied.details)}`} more={['ตรวจตัวยา ความแรง ขนาดยา และอายุใหม่ทั้งหมดก่อนรับ']} />}
       {isOfOldDrug && <Notice quiet kind="warn" title={`ฉบับที่ ${used.number} รับไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน`}>ข้อความเหมือนกันไม่ได้แปลว่าใช้กับยาตอนนี้ได้ ตรวจตัวยา ความแรง และขนาดยาของร่างใหม่ทั้งหมดก่อนรับ</Notice>}
       {rows.map(([title, of]) => {
         const [now, before] = [of(draft.text), used && of(used.text)]
@@ -58,7 +67,7 @@ export function stateOf(label: OwnLabel, revision: OwnRevision, drugKey: string)
 
 export type Deciding = { seen: ProductLabels; label: OwnLabel; decision: OwnLabelDecision['decision'] }
 type OnDecide = (what: Omit<Deciding, 'seen'>) => void
-type OwnLabelsProps = { all: ProductLabels; some: OwnLabel[]; title: string; isBusy: boolean; /** Not there for who may only look. */ onDecide?: OnDecide; onWrite: OnWrite }
+type OwnLabelsProps = { productId: number; all: ProductLabels; some: OwnLabel[]; title: string; isBusy: boolean; /** Not there for who may only look. */ onDecide?: OnDecide; onWrite: OnWrite }
 type OnWrite = (what: { label: OwnLabel; from: OwnText; of: OwnRevision }) => void
 
 /** What the shop wrote, with every revision and who did what. */
@@ -66,7 +75,7 @@ export const OwnLabels = ({ some, title, ...rest }: OwnLabelsProps) => some.leng
   <ul aria-label={title} className="flex flex-col gap-3">{some.map((label) => <Own key={label.id} label={label} {...rest} />)}</ul>
 )
 
-function Own({ all, label, isBusy, onDecide, onWrite }: Omit<OwnLabelsProps, 'some' | 'title'> & { label: OwnLabel }) {
+function Own({ productId, all, label, isBusy, onDecide, onWrite }: Omit<OwnLabelsProps, 'some' | 'title'> & { label: OwnLabel }) {
   const id = useId()
   const [name, draft, last] = [nameOf(label), draftOf(label), label.revisions[0]]
   const why = draft && whyNot(draft, all)
@@ -75,7 +84,7 @@ function Own({ all, label, isBusy, onDecide, onWrite }: Omit<OwnLabelsProps, 'so
     <li aria-describedby={id} className="flex flex-col gap-3 rounded-lg border border-border p-4 wrap-anywhere">
       <h4 id={id} className="font-semibold">{label.endedAt ? 'เลิกใช้แล้ว' : draft ? 'ร่างรอเภสัชกร' : 'ประวัติฉลากของร้าน'}: {name}</h4>
       {label.endedAt && <p className="text-sm text-muted-foreground">คนเลิกใช้: {label.endedBy ?? UNKNOWN} · {formatDateTime(label.endedAt)}</p>}
-      {draft && <Compared draft={draft} used={lastAccepted(label)} drugKey={all.drugKey} />}
+      {draft && <Compared productId={productId} all={all} draft={draft} used={lastAccepted(label)} />}
       {why && <Notice quiet kind="warn" title={`${why} จึงรับไม่ได้`}>ต้องเขียนร่างใหม่จากข้อมูลตอนนี้</Notice>}
       <details open={!draft}>
         <summary className="min-h-control cursor-pointer content-center rounded-md border border-border px-3">ทุกฉบับ ({label.revisions.length})</summary>
@@ -126,10 +135,10 @@ export function WhatChanges({ seen, label, text, it }: { seen: ProductLabels; la
   </>
 }
 
-type AskDecisionProps = { asking: Deciding; focusAfter: () => HTMLElement | null; /** What is wrong in the fields. Undefined: this dialog is done. */ onSend: (body: OwnLabelDecision) => Promise<FieldProblem[] | undefined>; onCancel: () => void }
+type AskDecisionProps = { productId: number; asking: Deciding; focusAfter: () => HTMLElement | null; /** What is wrong in the fields. Undefined: this dialog is done. */ onSend: (body: OwnLabelDecision) => Promise<FieldProblem[] | undefined>; onCancel: () => void }
 
 /** Asks before a pharmacist decides. What is decided on is what stands in it. */
-export function AskDecision({ asking: { seen, label, decision }, focusAfter, onSend, onCancel }: AskDecisionProps) {
+export function AskDecision({ productId, asking: { seen, label, decision }, focusAfter, onSend, onCancel }: AskDecisionProps) {
   const [reason, setReason] = useState('')
   const [wrong, setWrong] = useState<string>()
   const [draft, used, name] = [draftOf(label), lastAccepted(label), nameOf(label)]
@@ -151,7 +160,7 @@ export function AskDecision({ asking: { seen, label, decision }, focusAfter, onS
   const isAccept = decision === 'accept'
   return (
     <ConfirmDialog title={`${isAccept ? 'รับร่าง' : 'ไม่รับร่าง'} ${name}`} description={isAccept ? 'รับแล้วใช้กับทุกสาขาของนิติบุคคลนี้ ไม่ใช่เฉพาะสาขานี้' : `${used ? `ฉบับที่ ${used.number} ที่รับไว้แล้วไม่เปลี่ยน ` : ''}คนเขียนเห็นเหตุผลนี้ในหน้าสินค้า`} confirm={isAccept ? 'รับให้ทุกสาขา' : 'ไม่รับร่างนี้'} focusAfter={focusAfter} onCancel={onCancel} onConfirm={send} startAtTop>
-      {draft && <div className="wrap-anywhere"><Compared draft={draft} used={used} drugKey={seen.drugKey} /></div>}
+      {draft && <div className="wrap-anywhere"><Compared productId={productId} all={seen} draft={draft} used={used} /></div>}
       {isAccept && <WhatChanges seen={seen} label={label} text={draft?.text} it="ร่างนี้" />}
       {later && <p>{later}</p>}
       {!isAccept && <TextField label="เหตุผลที่ไม่รับ" autoComplete="off" value={reason} onChange={setReason} error={tooLong(reason, 200) ?? wrong} />}
