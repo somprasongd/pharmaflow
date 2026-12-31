@@ -7,7 +7,7 @@ import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
-import { isFilled, numberOf, ofShop, Phrases, textOf, type Phrase, type Ticked } from '@/ui/phrases'
+import { isFilled, isOne, numberOf, ofShop, Phrases, textOf, type Phrase, type Ticked } from '@/ui/phrases'
 
 /** Nobody says of a usage whether it is how much or how often, so both fields have all of them. */
 const partsOf: Record<LabelLineField, LabelPhrasePart[]> = { used_for: ['indication'], dose: ['usage'], frequency: ['usage'], meal: ['time'], warning: ['warning', 'storage'] }
@@ -25,10 +25,11 @@ export function PhrasePicker({ field, isPharmacist, list, here, onAdd, onCancel 
   const [isBusy, setBusy] = useState(false)
   const listed: Phrase[] = [...(list.data?.warnings ?? []).map(ofShop), ...(list.data?.phrases ?? [])].filter(({ part }) => partsOf[field].includes(part))
   const isEmpty = !picked.length && !plainText(own)
+  const isTwice = [...here, ...picked.map(({ phrase }) => phrase)].some(({ text }) => text === plainText(own))
 
   async function add() {
     setTried(true)
-    if (isEmpty || tooLong(own) || !picked.every(isFilled)) return
+    if (isEmpty || isTwice || tooLong(own) || !picked.every(isFilled)) return
     onAdd([...picked.map((its): OwnLine => ({
       field, phrase: its.phrase.id === undefined ? its.phrase.code : null, numbers: its.phrase.marks.map((mark) => ({ mark, value: numberOf(its.numbers[mark]) })).toSorted((x, y) => (x.mark < y.mark ? -1 : 1)), text: textOf(its),
     })), ...(plainText(own) ? [{ field, text: plainText(own), phrase: null, numbers: [] }] : [])])
@@ -47,12 +48,12 @@ export function PhrasePicker({ field, isPharmacist, list, here, onAdd, onCancel 
   const keep = () => send(addLabelWarning({ text: own }, { signal: inTime() }), 'เก็บคำเตือน', ({ id, text, isNew }) => {
     const phrase = ofShop({ id, text })
     const isHere = here.some((line) => !line.phrase && line.text === text)
-    setPicked((old) => (isHere || old.some((one) => one.phrase.code === phrase.code) ? old : [...old, { phrase, numbers: {} }]))
+    setPicked((old) => (isHere || old.some((one) => isOne(one.phrase, phrase)) ? old : [...old, { phrase, numbers: {} }]))
     setOwn((now) => (now === own ? '' : now)) // somebody may type on meanwhile
     return isNew ? 'เก็บเป็นคำเตือนของร้านแล้ว ใช้ได้ทุกสาขา' : 'ร้านมีคำเตือนนี้อยู่แล้ว ไม่ได้เพิ่มซ้ำ'
   })
   const retire = (its: Phrase) => send(retireLabelWarning(its.id!, {}, { signal: inTime() }), 'เลิกใช้คำเตือน', () => {
-    setPicked((old) => old.filter(({ phrase }) => phrase.code !== its.code))
+    setPicked((old) => old.filter(({ phrase }) => !isOne(phrase, its)))
     return `เลิกใช้คำเตือน “${its.text}” แล้ว`
   }).then(() => setEnding(undefined))
   // In place of the other one, not in it: what it sends would put the phrases in the field. What is ticked and typed stays.
@@ -63,7 +64,7 @@ export function PhrasePicker({ field, isPharmacist, list, here, onAdd, onCancel 
       <Phrases listed={listed} wait={list.error ? '' : list.data ? undefined : 'กำลังโหลดข้อความ…'} picked={picked} onPick={setPicked} isTried={isTried}
         isHere={({ id, code, text: words }) => here.some(({ phrase, text }) => (id === undefined ? phrase === code : !phrase && text === words))}
         isBusy={isBusy} onEnd={isPharmacist ? setEnding : undefined} />
-      <TextField label="พิมพ์เอง" hint="ใส่ต่อท้าย เป็นข้อความของร้าน" autoComplete="off" value={own} onChange={(typed) => { setOwn(typed); setCame(undefined) }} error={tooLong(own) ?? (came?.isWrong ? came.words : undefined) ?? (isTried && isEmpty ? 'ติ๊กหรือพิมพ์ข้อความก่อน' : undefined)} />
+      <TextField label="พิมพ์เอง" hint="ใส่ต่อท้าย เป็นข้อความของร้าน" autoComplete="off" value={own} onChange={(typed) => { setOwn(typed); setCame(undefined) }} error={tooLong(own) ?? (came?.isWrong ? came.words : undefined) ?? (!isTried ? undefined : isEmpty ? 'ติ๊กหรือพิมพ์ข้อความก่อน' : isTwice ? 'มีข้อความนี้แล้ว ไม่ต้องพิมพ์ซ้ำ' : undefined)} />
       {field === 'warning' && isPharmacist && <Button variant="outline" size="sm" className="self-start" busy={isBusy} onClick={() => { if (!plainText(own)) setCame({ words: 'พิมพ์คำเตือนก่อน', isWrong: true }); else if (!tooLong(own)) void keep() }}>เก็บเป็นคำเตือนของร้านไว้ใช้ครั้งต่อไป</Button>}
       <p role="status" className="text-sm empty:absolute">{!came?.isWrong && came?.words}</p>
     </ConfirmDialog>

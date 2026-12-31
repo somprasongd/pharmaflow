@@ -11,6 +11,8 @@ import { Notice } from './notice'
 /** What can be ticked. id: a warning that the shop keeps, which is words of the shop on the label. Not there: a phrase of the central data. */
 export type Phrase = LabelPhrase & { id?: number }
 export type Ticked = { phrase: Phrase; numbers: Record<string, string> }
+/** Somebody may keep the same words again after they were taken off the list: another number, and still one warning. */
+export const isOne = (a: Phrase, b: Phrase) => a.code === b.code || (a.id !== undefined && b.id !== undefined && a.text === b.text)
 export const ofShop = ({ id, text }: LabelWarning): Phrase => ({ code: `SHOP-${id}`, id, part: 'warning', text, marks: [] })
 
 /** As the server takes it (number in internal/modules/drugref/labels.go). */
@@ -26,15 +28,16 @@ export function Phrases({ listed, wait, picked, onPick, isHere, isTried, isBusy 
   const [q, setQ] = useState('')
   const words = plainText(q).split(' ')
   // What is ticked goes in, also when somebody took it off the list meanwhile.
-  const offered = [...picked.map(({ phrase }) => phrase).filter(({ code }) => !listed.some((each) => each.code === code)), ...listed]
-  const pickOf = ({ code }: Phrase) => picked.find(({ phrase }) => phrase.code === code)
+  const offered = [...picked.map(({ phrase }) => phrase).filter((phrase) => !listed.some((each) => isOne(each, phrase))), ...listed]
+  const pickOf = (its: Phrase) => picked.find(({ phrase }) => isOne(phrase, its))
   const found = offered.filter((each) => pickOf(each) || words.every((word) => shown(each).includes(word)))
   const groups = [true, false].map((isOfShop) => found.filter(({ id }) => (id !== undefined) === isOfShop))
   return <>
     {wait !== '' && <TextField label="ค้นข้อความสำเร็จรูป" type="search" autoComplete="off" maxLength={100} value={q} onChange={setQ} />}
     <p role="status" className="text-sm text-muted-foreground empty:absolute">{wait ?? (found.length === 0 && 'ไม่พบข้อความนี้ พิมพ์เองได้')}</p>
+    {groups[1]!.length > 0 && <Notice quiet kind="unknown" title="ข้อความสำเร็จรูปยังไม่ตรวจ">ข้อความกลาง ยังไม่มีเภสัชกรตรวจ อ่านเทียบกับยานี้ก่อนใช้</Notice>}
     {offered.length > 0 && <div className="flex max-h-[40dvh] flex-col gap-2 overflow-y-auto p-1">{groups.map((some, isCentral) => some.length > 0 && <Fragment key={isCentral}>
-      {isCentral ? <Notice quiet kind="unknown" title="ข้อความสำเร็จรูปยังไม่ตรวจ">ข้อความกลาง ยังไม่มีเภสัชกรตรวจ อ่านเทียบกับยานี้ก่อนใช้</Notice> : <p className="text-sm font-semibold">คำเตือนของร้าน เภสัชกรใส่เอง</p>}
+      <p className="text-sm font-semibold">{isCentral ? 'ข้อความกลาง ยังไม่ตรวจ' : 'คำเตือนของร้าน เภสัชกรใส่เอง'}</p>
       <ul aria-label={isCentral ? 'ข้อความสำเร็จรูป' : 'คำเตือนของร้าน'} className="flex flex-col gap-1">{some.map((each) => {
         const its = pickOf(each)
         const isThere = isHere(each)

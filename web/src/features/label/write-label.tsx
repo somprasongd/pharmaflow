@@ -112,7 +112,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
   const [seen, setSeen] = useState(writing.seen)
   const [label, setLabel] = useState(writing.label)
   /** Another product that the words are of, until a pharmacist accepted them. */
-  const [source, setSource] = useState(writing.copied?.there ?? (writing.of?.isAccepted ? undefined : writing.of?.copied))
+  const source = writing.copied?.there ?? (writing.of?.isAccepted ? undefined : writing.of?.copied)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<Message>()
   /** What was sent and got no answer. */
@@ -206,11 +206,8 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
       return look('ไม่ทราบว่าบันทึกแล้วหรือยัง', text, false)
     }
     if (problem.code === 'changed' || problem.code === 'drug_changed') return look(`ยังไม่ได้บันทึก ${refusals[problem.code]}`, undefined, problem.code === 'drug_changed')
-    if (source && problem.code === 'source_changed') {
-      const now = await loaded(getProduct(source.productId, { signal: inTime() })).catch(() => undefined)
-      if (now) setSource({ productId: now.id, version: now.version, details: now.details })
-      return setMessage({ kind: 'block', title: 'ยังไม่ได้บันทึก ยาต้นทางถูกแก้หลังคัดลอก', lines: [now ? 'ความต่างด้านล่างเทียบกับข้อมูลตอนนี้ของยาต้นทางแล้ว ตรวจใหม่ แล้วกดบันทึกอีกครั้ง' : 'โหลดข้อมูลตอนนี้ของยาต้นทางไม่ได้ กดบันทึกอีกครั้งเพื่อลองใหม่', 'ที่พิมพ์ไว้ยังอยู่'] })
-    }
+    // The words are of the drug as it was, so they are never saved as of what it is now.
+    if (problem.code === 'source_changed') return setMessage({ kind: 'block', title: 'ยังไม่ได้บันทึก ยาต้นทางถูกแก้หลังคัดลอก', lines: ['ฉลากนี้คัดลอกจากข้อมูลก่อนแก้ จึงบันทึกไม่ได้ ปิดแล้วคัดลอกจากยานั้นใหม่', 'ที่พิมพ์ไว้ยังอยู่จนกว่าจะปิด'] })
     const gone = new Set<OwnLine>()
     const found = Object.fromEntries((problem.fields ?? []).toReversed().map(({ field, message: why }) => {
       const at = field.replace(/^text\./, '')

@@ -181,7 +181,7 @@ function Cutoffs({ isOpen, onNoRight }: { isOpen: boolean; onNoRight: () => void
   if (error?.cause === 'forbidden') return <NoRight />
   return (
     <>
-      <Notice kind="warn" title="รอบที่ตัดยอดแล้วยังนับเงินที่เครื่องขายไม่ได้">เครื่องขายตัดยอดหรือเตือนตามเวลาที่ตั้งแล้ว แต่ยังไม่มีที่นับเงินของรอบที่ตัด และยังไม่บอกเจ้าของเมื่อไม่นับเงิน ถ้าต้องนับเงินทุกรอบ ให้เลือกเตือนอย่างเดียวไปก่อน</Notice>
+      <Notice kind="warn" title="โปรแกรมยังไม่บอกเจ้าของเมื่อไม่นับเงิน">ตั้งจำนวนนาทีไว้ก่อนได้ เครื่องขายเตือน ตัดยอด และนับเงินของรอบที่ตัดแล้วได้ตามที่ตั้ง</Notice>
       {!data && !error && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{data ? 'โหลดเวลาปิดยอดล่าสุดไม่ได้ ที่เห็นอาจเป็นค่าเก่า' : 'โหลดเวลาปิดยอดไม่ได้'}</Notice>}
       {data && (

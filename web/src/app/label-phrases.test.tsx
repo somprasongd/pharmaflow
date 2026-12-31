@@ -392,7 +392,8 @@ test('LBL-05/S1 LBL-05/S2 LBL-05/S3 a pharmacist keeps what they typed: it is ti
   await hears('เก็บเป็นคำเตือนของร้านแล้ว')
   await until(() => expect(inList('คำเตือนของร้าน')).toEqual(['ห้ามขับรถสมมติ']))
   expect([inList('ข้อความสำเร็จรูป'), isTicked('ห้ามขับรถสมมติ'), inside(picker(), 'พิมพ์เอง').value]).toEqual([['ง่วงสมมติ', 'งดเหล้าสมมติ', 'แช่เย็นสมมติ'], true, ''])
-  expect(picker()!.textContent).toMatch(/เภสัชกรใส่เอง.*ยังไม่ตรวจ/)
+  expect(picker()!.textContent).toMatch(/ยังไม่มีเภสัชกรตรวจ.*เภสัชกรใส่เอง.*ยังไม่ตรวจ/)
+  expect(picker()!.querySelector('ul')!.closest('.overflow-y-auto')!.textContent).not.toContain('ยังไม่มีเภสัชกรตรวจ') // so it never scrolls away with the list
   await tick('ง่วงสมมติ')
   await put()
   expect(partsIn('คำเตือน')).toHaveLength(3)
@@ -458,6 +459,24 @@ test('LBL-05/S7 LBL-05/S8 LBL-05/S11 a pharmacist ends one: it asks first, says 
   expect(sent[0]!.text.lines).toEqual([line('warning', 'งดนมสมมติ'), line('warning', 'พิมพ์ค้างสมมติ')])
 })
 
+test('LBL-05/S8 a warning that was ended and kept again while it was ticked is one, and the same words typed do not go in twice', async () => {
+  warnings = [{ id: 5, text: 'งดนมสมมติ' }]
+  await begin()
+  await pick('คำเตือน')
+  await tick('งดนมสมมติ')
+  warnings = [{ id: 9, text: 'งดนมสมมติ' }]
+  await choose(inside(picker(), 'พิมพ์เอง'), 'ห้ามขับรถสมมติ')
+  await push(keep)
+  await until(() => expect(inList('คำเตือนของร้าน')).toHaveLength(2))
+  expect(isTicked('งดนมสมมติ')).toBe(true)
+  await choose(inside(picker(), 'พิมพ์เอง'), 'งดนมสมมติ')
+  await push('ใส่ในช่อง')
+  await until(() => expect(described(inside(picker(), 'พิมพ์เอง')).join()).toContain('มีข้อความนี้แล้ว'))
+  await choose(inside(picker(), 'พิมพ์เอง'), '')
+  await put()
+  expect(partsIn('คำเตือน')).toHaveLength(2)
+})
+
 test('LBL-05/S11 LBL-05/S12 no answer: what was typed stays, the same goes again, and Enter there puts it in the field only', async () => {
   await begin()
   await pick('คำเตือน')
@@ -473,18 +492,20 @@ test('LBL-05/S11 LBL-05/S12 no answer: what was typed stays, the same goes again
   expect([field('คำเตือน').value, told.length, sent]).toEqual(['ห้ามขับรถสมมติ', 1, []])
 })
 
-test('LBL-03/S115 LBL-03/S118 a copy says of what it is. That was changed meanwhile: nothing is saved, it compares anew, and somebody has to save', async () => {
+test('LBL-03/S115 LBL-03/S118 a copy says of what it is. That was changed meanwhile: it is not saved, also not when sent again, and still says how the drug was when the words were taken', async () => {
+  has[13]!.details = details('Made-up 13', { ingredients: [drug('9')] })
   await other(13)
   await push('คัดลอกใบนี้')
-  await says('ของ Made-up 13')
-  has[13]!.details = details('Made-up 13', { route: 'rectal' })
+  await says('ของ Made-up 13', 'ต้นทาง ตัวยาสมมติ ING-X 9 mg')
+  has[13]!.details = details('ชื่อใหม่สมมติ') // as this product now
   refused = { status: 409, code: 'source_changed', message: 'ถูกแก้สมมติ' }
-  await push('บันทึกและใช้ทุกสาขา')
-  await says('ยาต้นทางถูกแก้หลังคัดลอก', 'ทางที่ใช้ยาไม่เหมือนกัน')
-  await settled()
-  expect([sent.length, field('ขนาด').value]).toEqual([1, half.text])
-  refused = undefined
-  await save()
+  for (const count of [1, 2]) {
+    await push('บันทึกและใช้ทุกสาขา')
+    await until(() => expect(sent).toHaveLength(count))
+    await says('ยาต้นทางถูกแก้หลังคัดลอก', 'คัดลอกจากยานั้นใหม่', 'ของ Made-up 13', 'ต้นทาง ตัวยาสมมติ ING-X 9 mg')
+    await settled()
+  }
+  expect(field('ขนาด').value).toBe(half.text)
   expect(sent.map(({ copied }) => copied)).toEqual([{ productId: 13, version: 1 }, { productId: 13, version: 1 }])
 })
 

@@ -1,6 +1,7 @@
 package label
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ func (s *Service) kept(t *testing.T, who db.Actor) string {
 func TestWarningsOfTheShop(t *testing.T) {
 	s, d := branched(t)
 	exec(t, d, secondPharmacist)
+	exec(t, d, "insert into org.staff_shop (shop_id, staff_id, role) values (3, 4, 'pharmacist'); insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (3, 4, 'edit-products', false)")
 	exec(t, d, addPhrase, "PHR-1", "คำเตือนกลางสมมติ")
 	exec(t, d, addPhrase, "PHR-2", "วิธีใช้กลางสมมติ")
 	exec(t, d, newestPhrase)
@@ -49,6 +51,7 @@ func TestWarningsOfTheShop(t *testing.T) {
 		list string // afterwards, in both shops of the legal entity
 	}{
 		{"LBL-05/S9 the owner is no pharmacist", adds(owner, "ง่วงสมมติ"), "forbidden", "[]"},
+		{"LBL-05/S9 a pharmacist who may not edit products", adds(db.Actor{Shop: 3, Staff: 4}, "ง่วงสมมติ"), "forbidden", "[]"},
 		{"LBL-05/S1 a pharmacist", adds(pharm, " ง่วง  สมมติ "), "1ง่วง สมมติtrue", "[{1 ง่วง สมมติ}]"},
 		{"LBL-05/S4 the same from another shop", adds(third, "ง่วง สมมติ"), "1ง่วง สมมติfalse", "[{1 ง่วง สมมติ}]"},
 		{"LBL-05/S4 the central data has it", adds(pharm, "คำเตือนกลางสมมติ"), wrong, "[{1 ง่วง สมมติ}]"},
@@ -179,6 +182,17 @@ func TestWhereADraftIsFrom(t *testing.T) {
 	// A new label is not of a revision of another one, so it is of the drug as it is now.
 	if got := writes(owner, 0, "ใบใหม่สมมติ", seen); got != "source_changed" {
 		t.Errorf("LBL-03/S118 a new label of the drug as it was: %s", got)
+	}
+	// Somebody saves it between the two questions: after the version, before the ingredients.
+	var version int32
+	var details []byte
+	if err := dbtest.Meanwhile(t, d.Owner, "lock table catalog.product_ingredient; update catalog.product_ingredient set strength = 77 where product_id = 2; update catalog.product set version = 3 where id = 2", func() error {
+		return s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) (err error) {
+			version, details, err = s.goods.Described(ctx, tx, 2)
+			return err
+		})
+	}); err != nil || version != 3 || !strings.Contains(string(details), `"77"`) {
+		t.Errorf("LBL-03/S115 the version and what is in it are not of one time: %d %s %v", version, details, err)
 	}
 }
 
