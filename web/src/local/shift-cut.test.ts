@@ -368,7 +368,7 @@ test.each([['settle', true], ['settle', false], ['close', true], ['close', false
   expect(await adds(991, before)).toEqual({ is: 'refused', because: 'changed' })
   expect(await adds(992, await page.view(seesExpected))).toMatchObject({ is: 'added' })
 })
-test.each([['nobody', null, 51_400], ['nobody (and there is a count during the shift)', null, 51_400, 52_400], ['somebody', 51_200, 52_400]] as [string, number | null, number, number?][])('PAY-08/S72 PAY-08/S70 %s said what was in the drawer after a shift was closed with a return that nobody knows about, and the count tells of it, or not', async (_, amountSatang, expected, counts) => {
+test.each([['nobody', null, 51_400], ['nobody (and there is a count during the shift)', null, 51_400, 52_400], ['somebody', 51_200, 51_400], ['somebody (and there is a count during the shift)', 51_200, 51_400, 52_400]] as [string, number | null, number, number?][])('PAY-08/S72 PAY-08/S70 %s said what was in the drawer after a shift was closed with a return that nobody knows about, and the count tells of it', async (_, amountSatang, expected, counts) => {
   const page = await ready()
   await page.does({ kind: 'open', amountSatang: 50_000 }, at('09:00'), null)
   await page.sell(1, at('12:00'))
@@ -380,10 +380,10 @@ test.each([['nobody', null, 51_400], ['nobody (and there is a count during the s
   await page.sell(3, at('18:01')) // after the cut
   expect((await page.view()).cutSatang).toBe(amountSatang || counts ? 52_400 : null)
   await page.does(settle(53_600), at('18:02'))
-  expect([text((await page.rows()).at(-1))['unknownReturns'], (await page.view()).expectedSatang]).toEqual([amountSatang ? undefined : [uuid(701)], 53_600])
+  expect([text((await page.rows()).at(-1))['unknownReturns'], (await page.view()).expectedSatang]).toEqual([[uuid(701)], 53_600])
   const { mark } = await page.view()
   await page.gives(701, at('18:03'), 1_000, true)
-  expect([(await page.view()).expectedSatang, (await page.view()).mark === mark]).toEqual([expected + 1_200, !!amountSatang])
+  expect([(await page.view()).expectedSatang, (await page.view()).mark === mark]).toEqual([expected + 1_200, false])
 })
 test('PAY-08/S75 whatever happens in whatever order, the device says what is in the drawer and what is gone from it, or that it does not know', async () => {
   let [told, toldGone] = [0, 0]
@@ -392,7 +392,7 @@ test('PAY-08/S75 whatever happens in whatever order, the device says what is in 
     const [page, story, unknown] = [tab(), [] as string[], [] as number[]]
     await page.pull(atSix)
     await page.number()
-    let [random, now, drawer, gone, cuts, isTold] = [seed, at('12:00'), 50_000, 0, 0, false]
+    let [random, now, drawer, gone, cuts, isTold, within] = [seed, at('12:00'), 50_000, 0, 0, false, [] as number[]]
     const oneOf = (n: number) => (random = (random * 48_271) % 2_147_483_647) % n // the same ones every time
     for (let n = 1; n <= 30; n++) {
       now += 60_000
@@ -407,15 +407,16 @@ test('PAY-08/S75 whatever happens in whatever order, the device says what is in 
         const [id, isGiven] = [unknown.shift()!, oneOf(3) > 0]
         await page.gives(id, now, 1_000, isGiven || 'refused')
         if (isGiven) drawer -= 1_000
+        if (isGiven && within.includes(id)) gone += 1_000
         story.push(`${id} ${isGiven ? 'given' : 'refused'}`)
       } else if (what < 3) {
         unknown.push(2_000 + n)
         await page.gives(2_000 + n, now, 1_000, false)
         story.push(`return ${2_000 + n}`)
       } else if (!open && what < 6) {
-        // Whoever says it while the money of a return is there still has it in that (BIL-03/S54).
-        await add({ kind: 'open', amountSatang: unknown.length ? null : drawer })
-        gone = 0
+        // Whoever says it while the money of a return is there still has it in that, until the next count that tells the float (BIL-03/S54).
+        await add({ kind: 'open', amountSatang: drawer })
+        ;[gone, within] = [0, [...unknown]]
       } else if (!open || what < 5) {
         await page.sell(n, now)
         drawer += 1_200
@@ -430,7 +431,7 @@ test('PAY-08/S75 whatever happens in whatever order, the device says what is in 
       } else {
         const isClosing = !oneOf(3)
         await add(uncounted.length ? settle(drawer, { isClosing }) : { kind: isClosing ? 'close' : 'count', amountSatang: drawer })
-        if (uncounted.length || open.floatSatang === null) gone = 0
+        if (uncounted.length || open.floatSatang === null) [gone, within] = [0, []]
       }
       const { seen: then, uncounted: waiting, cutSatang, netSatang, expectedSatang } = await page.view()
       const should = then.is !== 'open' ? null : waiting.length ? (cutSatang == null || netSatang == null ? null : cutSatang + netSatang) : expectedSatang ?? null

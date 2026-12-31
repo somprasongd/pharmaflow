@@ -205,7 +205,8 @@ func (c laterCounts) compare(rows []saledb.ListShiftsRow, all []madeShift) {
 			addUnsure(&to, next.upTo.out.Cash.Unsure)
 		}
 		var net int64
-		var first int // the shift of what is known farthest back
+		var first int   // the shift of what is known farthest back
+		var isSaid bool // by somebody, when it was opened
 		chain := c.chainTo(key)
 		for i, at := range chain {
 			was := places[at].out.Cash
@@ -217,7 +218,7 @@ func (c laterCounts) compare(rows []saledb.ListShiftsRow, all []madeShift) {
 			}
 			if net += *was.NetSatang; was.FloatSatang != nil { // the one farthest back stays, so that what was missing before a count during a shift is not lost
 				_, isSum := c.in[at]
-				first, to.ExpectedSatang, to.IsFloatFromCount = i, new(*was.FloatSatang+net), was.IsFloatFromCount && !isSum
+				first, to.ExpectedSatang, to.IsFloatFromCount, isSaid = i, new(*was.FloatSatang+net), was.IsFloatFromCount && !isSum, !was.IsFloatFromCount && !isSum
 			}
 		}
 		if to.IsFloatFromCount && next.counted != nil {
@@ -236,9 +237,14 @@ func (c laterCounts) compare(rows []saledb.ListShiftsRow, all []madeShift) {
 			continue // in another series than the opening, so nobody can tell what came before it
 		}
 		counted := *next.out.Cash.FloatSatang
+		var paid int64
+		if isSaid { // the money of a return from before that was in both, and the float of the next one is without it
+			paid, _ = next.stillIn(&saledb.EventsOfShiftsRow{}, append(chain[:first+1:first+1], c.after[key]), places)
+			counted += paid
+		}
 		to.CountedSatang = &counted
-		if next.counted.Unpaid > 0 {
-			to.UnpaidSatang = &next.counted.Unpaid
+		if unpaid := next.counted.Unpaid - paid; unpaid > 0 { // what was taken off
+			to.UnpaidSatang = &unpaid
 		}
 		if to.ExpectedSatang != nil {
 			to.DifferenceSatang = new(counted - *to.ExpectedSatang)
