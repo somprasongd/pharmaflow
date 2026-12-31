@@ -317,6 +317,17 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 					}
 					return
 				}
+				for _, conn := range d.Owner.AcquireAllIdle(t.Context()) {
+					var stays string
+					err := conn.QueryRow(t.Context(), staysOnConnection).Scan(&stays)
+					conn.Release()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if stays != "" {
+						found(from, "leaves on the connection: "+stays)
+					}
+				}
 				d.Owner.Reset() // a shop of this version has nothing that a migration left on the connection
 				exec(t, d.Owner, data[from])
 			}
@@ -358,6 +369,16 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 	slices.Sort(wrong)
 	return wrong
 }
+
+// staysOnConnection is what a migration left for the next one, which may then do something else in a shop that skips versions.
+// PostgreSQL does not list settings with a name of ours, so those are the ones that a function or a policy reads.
+const staysOnConnection = `select concat_ws(', ', (select string_agg(name || ' = ' || setting, ', ' order by name) from pg_settings where source = 'session'),
+	(select string_agg(distinct m[1] || ' = ' || current_setting(m[1], true), ', ') from (select concat(prosrc, pg_get_function_sqlbody(oid)) from pg_proc union all select concat(qual, with_check) from pg_policies) c (text),
+		regexp_matches(text, '''(pf\.\w+)''', 'g') m where current_setting(m[1], true) <> ''),
+	(select string_agg('temporary ' || pg_describe_object(classid, objid, 0), ', ') from pg_depend where refclassid = 'pg_namespace'::regclass and refobjid = pg_my_temp_schema()),
+	(select string_agg('prepared ' || name, ', ') from pg_prepared_statements where from_sql),
+	(select 'advisory lock' where exists (select from pg_locks where locktype = 'advisory' and pid = pg_backend_pid())),
+	(select 'account ' || current_user where current_user <> 'pharmaflow_owner'))`
 
 // shop is one before it goes over the versions in left to the newest. The last one of those that share a database goes there in
 // one go, as a shop that skips versions does. The others stop at each version up to that one, with MigrateTo.
@@ -719,13 +740,19 @@ func TestMigrateFindsLostData(t *testing.T) {
 			up:   []string{box, code + "; update org.shop set code = (select name from stock.box); alter table org.shop alter column code set not null"},
 			want: []string{"from 3: 0 of 2 applied"}},
 
-		{name: "a version needs what the one before left on the connection", up: []string{"create temp table kept as select 1", "select * from kept"},
-			want: []string{"from 3: 0 of 2 applied", "from 4: 0 of 1 applied", "from 5: cannot get there"}},
-		{name: "a version needs the search path of the one before", up: []string{"set search_path = org", "update shop set name = name"},
-			want: []string{"from 3: 0 of 2 applied", "from 4: 0 of 1 applied", "from 5: cannot get there"}},
-		{name: "what a version left on the connection stops the next one", data: map[int64]string{4: boxRow},
+		{name: "db/S31 a version needs what the one before left on the connection", up: []string{"create temp table kept as select 1", "select * from kept"},
+			want: []string{"from 3: 0 of 2 applied", "from 4: 0 of 1 applied", "from 4: leaves on the connection: temporary ", "from 5: cannot get there"}},
+		{name: "db/S31 a version needs the search path of the one before", up: []string{"set search_path = org", "update shop set name = name"},
+			want: []string{"from 3: 0 of 2 applied", "from 4: 0 of 1 applied", "from 4: leaves on the connection: search_path = org", "from 5: cannot get there"}},
+		{name: "db/S31 what a version left on the connection stops the next one", data: map[int64]string{4: boxRow},
 			up:   []string{box, "set search_path = org", "do $$ begin if current_setting('search_path') = 'org' then raise 'made up'; end if; end $$"},
-			want: []string{"from 3: 0 of 3 applied"}},
+			want: []string{"from 3: 0 of 3 applied", "from 5: leaves on the connection: search_path = org"}},
+		{name: "db/S31 rows of an earlier version changed because of it", data: map[int64]string{4: boxRow},
+			up:   []string{box, "set search_path = stock, public", "do $$ begin if to_regclass('box') is not null then update box set name = 'new'; end if; end $$"},
+			want: []string{"from 5: leaves on the connection: search_path = stock, public"}},
+		{name: "db/S31 all else that stays", up: []string{"set pf.shop_id = '1'; prepare kept as select 1; select pg_advisory_lock(1); reset session authorization"},
+			want: []string{"from 4: leaves on the connection: pf.shop_id = 1, prepared kept, advisory lock, account "}},
+		{name: "db/S31 only until the version ends", up: []string{"set local search_path = org; select set_config('pf.shop_id', '1', true), pg_advisory_xact_lock(1); create temp table own on commit drop as select 1"}},
 
 		{name: "table without rows", up: []string{box}, want: []string{"from 4: stock.box is empty"}},
 		{name: "column without a value", up: []string{code}, want: []string{"from 4: org.shop.code has no value"}},
