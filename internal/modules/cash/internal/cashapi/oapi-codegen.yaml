@@ -1,0 +1,8 @@
+package: cashapi
+output: internal/modules/cash/internal/cashapi/cashapi.gen.go
+generate:
+  fiber-v3-server: true
+  strict-server: true
+  models: true
+output-options:
+  include-tags: [cash]

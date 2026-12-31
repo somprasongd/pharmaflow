@@ -933,6 +933,25 @@ type ConditionInSet struct {
 // ConditionInSetKind gene: the result of a test, which is another question than what somebody suffers from
 type ConditionInSetKind string
 
+// CutoffInSet defines model for CutoffInSet.
+type CutoffInSet struct {
+	// Minute As in CutoffTime
+	Minute   int32   `json:"minute"`
+	Weekdays []int32 `json:"weekdays"`
+}
+
+// CutoffsInSet When this shop wants its shifts cut. Not there: it never said. Whoever cannot read it sells as if it were not there
+type CutoffsInSet struct {
+	// ChangedAt By the clock of the database, when the mode or one of these times changed last. No till cuts at a time before it
+	ChangedAt time.Time `json:"changedAt"`
+
+	// Mode As CutoffMode. A newer server may have more
+	Mode string `json:"mode"`
+
+	// Times Only those that are on
+	Times []CutoffInSet `json:"times"`
+}
+
 // DrugData defines model for DrugData.
 type DrugData struct {
 	AllergyTopics []AllergyTopic `json:"allergyTopics"`
@@ -1594,11 +1613,14 @@ type SettingsInSet struct {
 	BlocksOverCeiling bool `json:"blocksOverCeiling"`
 
 	// CashRounding To what cash is rounded down, in satang: 0 (not at all), 25, 50 or 100. A newer server may have more. roundCash in packages/rules works it out
-	CashRounding     int64 `json:"cashRounding"`
-	DrugBillDiscount bool  `json:"drugBillDiscount"`
-	DrugBulkPrice    bool  `json:"drugBulkPrice"`
-	DrugItemDiscount bool  `json:"drugItemDiscount"`
-	NeedsShift       *bool `json:"needsShift"`
+	CashRounding int64 `json:"cashRounding"`
+
+	// Cutoffs When this shop wants its shifts cut. Not there: it never said. Whoever cannot read it sells as if it were not there
+	Cutoffs          *CutoffsInSet `json:"cutoffs,omitempty"`
+	DrugBillDiscount bool          `json:"drugBillDiscount"`
+	DrugBulkPrice    bool          `json:"drugBulkPrice"`
+	DrugItemDiscount bool          `json:"drugItemDiscount"`
+	NeedsShift       *bool         `json:"needsShift"`
 
 	// PayChannels Those in use. Cash is always there and is not one of them
 	PayChannels []PayChannelInSet `json:"payChannels"`

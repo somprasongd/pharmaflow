@@ -81,6 +81,17 @@ func IsOpen(ctx context.Context, r db.Reader, key Topic) (bool, error) {
 	return err == nil && open, err
 }
 
+// OpenTopics is IsOpen for all of them at once.
+func OpenTopics(ctx context.Context, r db.Reader) (map[Topic]bool, error) {
+	keys, err := orgdb.New(r).OpenTopics(ctx)
+	open := map[Topic]bool{}
+	for _, key := range keys {
+		_, unknown := topicOf(Topic(key))
+		open[Topic(key)] = unknown == nil
+	}
+	return open, err
+}
+
 func topicOf(key Topic) (topic, error) {
 	i := slices.IndexFunc(topics, func(t topic) bool { return t.key == key })
 	if i < 0 {
