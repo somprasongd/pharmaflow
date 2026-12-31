@@ -234,7 +234,7 @@ func TestAReturnWithoutItsBill(t *testing.T) {
 		}
 	}
 	s.run(t, "drop trigger fail on sale.sale_return")
-	equal(t, "BIL-03/S94", s.brings(t, 1, "", fails)+" "+s.rows(t, last)+" "+fmt.Sprint(strings.Count(s.entries(t, owner), ReturnFailed)), "ok 1:too_many:1 amount_other | | 1000 cash 1000 1")
+	equal(t, "BIL-03/S94", s.brings(t, 1, "", fails)+" "+s.rows(t, last)+" "+fmt.Sprint(strings.Count(s.entries(t, owner), ReturnOther)), "ok 1:too_many:1 amount_other | | 1000 cash 1000 1")
 	s.run(t, "insert into sale.sale_sent (shop_id, device_id, why, body) select 1, 1, 'unreadable', convert_to(i::text, 'utf8') from generate_series(1, 100) i")
 	equal(t, "BIL-03/S82 too much waits, and the next one is still recorded", s.brings(t, 1, "", "{ ", took(9, 1, fields{"billEventId": event(1)})), "not_kept ok")
 }
