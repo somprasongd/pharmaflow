@@ -30,7 +30,7 @@ func (s shop) openShifts(t *testing.T, who db.Actor) string {
 				if one.Since != nil {
 					since = one.Since.In(thai).Format("2006-01-02 15:04")
 				}
-				said = append(said, one.Device+" "+since+" "+one.Opener)
+				said = append(said, one.Device+" "+since+" "+one.Detail)
 			}
 			kinds = append(kinds, strings.Join(said, ", "))
 			return err

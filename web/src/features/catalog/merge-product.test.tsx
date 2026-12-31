@@ -229,6 +229,35 @@ test('POS-03/S191 POS-03/S170 what comes of a choice and why it is refused are b
   expect(seen).toEqual([expect.stringContaining('รวมแล้วขายเป็น'), expect.stringContaining('เคยรับเข้าสต็อกแล้ว')])
 })
 
+test('POS-03/S229 a main product of a class without a rule to sell it is said to be that', async () => {
+  products[3] = drug(3, 'psychotropic2')
+  await pick(3, { mayClassify: true })
+  expect([says().includes('ยังไม่มีกติกาขายของยาประเภท “วัตถุออกฤทธิ์ประเภท 2”'), says().includes('ไม่ทราบเหตุผล'), button(merge)]).toEqual([true, false, undefined])
+  await push('เปิดดูตัวนั้น')
+  expect(top()?.querySelector('h2')?.textContent).toBe('Made-up drug')
+})
+
+test('POS-03/S228 closed after the server said that others are merged into it, the page has them', async () => {
+  await pick(2)
+  await take(21)
+  within[1] = [merged({ productId: 2, tradeName: 'Made-up other' })]
+  answer = refuse('is_main')
+  await push(merge)
+  await push('ไม่รวม')
+  expect([says().includes('สินค้าที่รวมอยู่กับตัวนี้'), button('แยก Made-up other ความแรงไม่ทราบ') !== undefined]).toEqual([true, true])
+})
+
+test.each<[string, string | null, string | null, string | undefined]>([
+  ['a drug into what is none', 'drug', 'other', 'หน้าขายจะขายของนี้เป็นของทั่วไปที่ไม่ตรวจยา'], ['what nobody knows into what is none', null, 'food', 'หน้าขายจะขายของนี้เป็นของทั่วไปที่ไม่ตรวจยา'],
+  ['a drug into a herbal', 'drug', 'herbal', 'ไม่ใช้ด่านตามประเภทยา'], ['a drug into a drug', 'drug', 'drug', undefined], ['no drug into none', 'food', 'other', undefined],
+])('POS-03/S227 %s: what it will not be any more is said before, and who may do it can', async (_, kind, into, words) => {
+  products[1]!.details = { ...products[1]!.details, kind, legalClass: kind === 'drug' ? 'general' : null }
+  products[2]!.details = { ...products[2]!.details, kind: into, legalClass: into === 'drug' ? 'general' : null }
+  await pick(2, { mayClassify: true })
+  await take(21)
+  expect([says().includes('รวมแล้วของนี้จะไม่นับเป็นยา'), !words || says().includes(words), isOff(merge)]).toEqual([!!words, true, false])
+})
+
 test('POS-03/S192 the shops that are not ready are named, and that there are others', async () => {
   await pick(2)
   await take(22)
@@ -272,6 +301,15 @@ test('POS-03/S194 somebody changed it: what there is now is shown, what was chos
   down.clear()
   await push('โหลดค่าตอนนี้')
   expect(isOff(merge)).toBe(false)
+})
+
+test.each([1, 2])('POS-03/S226 the smallest unit of product %s has another name now: which unit it is has to be said again', async (id) => {
+  await pick(2)
+  await take(22)
+  products[id] = { ...products[id]!, version: 9, details: { ...products[id]!.details, baseUnit: 'อัน' } }
+  answer = refuse('changed')
+  await push(merge)
+  expect([field()?.value, isOff(merge), says().includes('เลือกหน่วยใหม่')]).toEqual(['', true, true])
 })
 
 test('POS-03/S194 somebody merged it first: the page says into which', async () => {

@@ -1,12 +1,16 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
@@ -84,4 +88,14 @@ func TestPendingWorkThroughHTTP(t *testing.T) {
 	exec("insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 5, 'edit-products', false), (1, 1, 'enable-unverified', false)")
 	sees("SYS-07/S5", pharm, http.StatusOK, "")
 	sees("SYS-07/S5", boss, http.StatusOK, "product.kind_unknown 1;topic.needs_pharmacist 1;")
+}
+
+func TestPendingShiftsBeginWithTheOldest(t *testing.T) {
+	now := time.Now()
+	its, err := listed(func(context.Context, db.Reader, time.Time) ([]sale.OpenShift, int64, error) {
+		return []sale.OpenShift{{Day: now}, {Day: now.AddDate(0, 0, -3)}}, 2, nil
+	})(t.Context(), nil)
+	if want := sale.DaysFrom(now.AddDate(0, 0, -3), now); err != nil || its.More != want {
+		t.Errorf("PAY-08/S113 the list of all begins with %q, want %q: %v", its.More, want, err)
+	}
 }

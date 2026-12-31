@@ -115,11 +115,13 @@ test('POS-03/S201 POS-03/S202 POS-03/S204 what has the barcode is offered and no
 })
 
 test.each([
-  ['a drug into none', asDrug, 2, 'จะไม่นับเป็นยา', /จะนับเป็นยา/, true], ['none into a drug', {}, 3, 'จะนับเป็นยา', /จะไม่นับเป็นยา/, false], ['none into a drug, for the next bills', {}, 3, 'ขายไม่ตรงกับประเภทยาของ Made-up drug', /ไม่มีเภสัชกรยืนยัน/, false],
+  ['a drug into none', asDrug, 2, 'จะไม่นับเป็นยา', /จะนับเป็นยา|เข้าคิวตรวจ จน|ไม่ตรงกับ/, true], ['none into a drug', {}, 3, 'จะนับเป็นยา', /จะไม่นับเป็นยา/, false], ['none into a drug, for the next bills', {}, 3, 'ขายไม่ตรงกับประเภทยาของ Made-up drug', /ไม่มีเภสัชกรยืนยัน/, false],
   ['a drug into one of another class', { classSaid: { ...asDrug.classSaid, legalClass: 'controlled' } }, 3, 'ขายไม่ตรงกับประเภทยาของ Made-up drug', /นับเป็นยา/, true],
-  ['a drug into one of the same', asDrug, 3, 'บิลถัดไปของสินค้านี้', /นับเป็นยา|เข้าคิวตรวจ จน|ไม่ตรงกับ/, false], ['a drug that no pharmacist confirmed', asDrug, 2, 'บิลถัดไปที่ขายเป็นยาอาจยังเข้าคิวตรวจ', /จะนับเป็นยา/, true],
+  ['a drug into one of the same', asDrug, 3, 'บิลถัดไปของสินค้านี้', /นับเป็นยา|เข้าคิวตรวจ จน|ไม่ตรงกับ/, false], ['a drug that no pharmacist confirmed', asDrug, 6, 'บิลถัดไปที่ขายเป็นยาอาจยังเข้าคิวตรวจ', /จะนับเป็นยา/, true],
 ] as const)('POS-03/S203 before the press it says what it will count as: %s', async (_, more, id, words, not, isForPharmacist) => {
   if (isForPharmacist) me.rights.push('classify-drugs')
+  products[6] = product(6, 'Made-up drug to confirm', { kind: 'drug', legalClass: 'dangerous' })
+  units[6] = [unit(61, 'แผง')]
   lines = [line(2, free, more)]
   await pick(id)
   await take(units[id]![0]!.id)
@@ -134,6 +136,20 @@ test('POS-03/S204 POS-03/S205 one that is there without being merged leads to it
   expect([tells('ขายไม่ตรงกับประเภทยา'), tells('ยังไม่มีเภสัชกรยืนยันประเภทยา')]).toEqual([[false, true, false], [false, false, true]])
   await push('เปิดดูสินค้านี้')
   expect([location.pathname, says().startsWith('Made-up main case')]).toEqual(['/catalog/products', true])
+})
+
+test('POS-03/S230 POS-03/S233 POS-03/S234 it says when another thing is made than the line says, why the next bills wait, and why only a pharmacist may', async () => {
+  lines = [line(1, { ...into, nextWhys: ['new_product_differs'] }), line(2, { ...free, makesOther: { tradeName: 'Made-up other', unitName: 'ลัง', priceSatang: 70000 } })]
+  await open()
+  expect(rows().map((row) => [row.textContent.includes('ชื่อ หน่วย หรือราคาเหมือนบิลนี้ยังเข้าคิวตรวจ'), row.textContent.includes('สินค้าที่จะรวมคือ Made-up other หน่วย ลัง ราคา 700.00 บาท')])).toEqual([[true, false], [false, true]])
+  isTaken = false
+  answer = async () => [403, { code: 'pharmacist_only', message: 'ให้เภสัชกรที่มีเลขใบประกอบทำ เพราะบาร์โค้ดสมมติ' }]
+  await push(ask)
+  await until(async () => { await settle(); expect(button(offered(2))).toBeDefined() })
+  await push(offered(2))
+  await take(21)
+  await push(merge)
+  expect([says().includes('ให้เภสัชกรที่มีเลขใบประกอบทำเพราะบาร์โค้ดสมมติ'), button(merge)]).toEqual([true, undefined])
 })
 
 test.each([['product_exists', 409], ['line_has_product', 409], ['not_added', 409], ['cannot_be_made', 409], ['bill_unreadable', 409], ['line_not_found', 404], ['forbidden', 403]] as const)('POS-03/S206 what is about the line or the right ends it, and the line says why: %s', async (code, status) => {

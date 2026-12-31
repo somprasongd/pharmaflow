@@ -81,7 +81,11 @@ export function acceptChanges(cart: Cart, around: Around, shown: readonly Change
   const gone = new Set(changes.flatMap((c) => (c.what === 'gone' ? [c.productId] : [])))
   const ok = <How>(given: Given<How> | null) => given && { ...given, okBy: cart.sellerId }
   const seen = cart.seen.map((s) => (gone.has(s.productId) ? s : (lookAt(around, s.productId) ?? s)))
-  return did({ ...withoutOldAnswers(cart, around), changedAt: around.at, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given), saw: undefined })) })
+  return did({
+    ...withoutOldAnswers(cart, around), changedAt: around.at, seen, discount: ok(cart.discount),
+    // Of a product with a unit that is gone nobody was told yet what its other lines come to.
+    lines: cart.lines.map((l) => ({ ...l, given: ok(l.given), saw: gone.has(l.productId) ? l.saw : undefined })),
+  })
 }
 
 function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
@@ -132,7 +136,7 @@ function compare(cart: Cart, around: Around): { changes: Change[]; wrongLots: Lo
     const [before, after] = [seen, now].map((its) => priceLines(lines.map((line) => toPrice(its, line))))
     for (const [i, line] of lines.entries()) {
       const [old, to] = [before![i]!, after![i]!]
-      const from = line.saw ? { totalSatang: sawOf(line, old.totalSatang === to.totalSatang ? to.totalSatang : null) } : old
+      const from = line.saw ? { totalSatang: sawOf(line, lines, old.totalSatang === to.totalSatang ? to.totalSatang : null) } : old
       if (from.totalSatang !== to.totalSatang || (from === old && from.totalSatang === null && !isSame(from, to))) changes.push({ what: 'price', productId, key: line.key, from, to, ...(line.saw && from.totalSatang === null && { isUnsure: true }) })
     }
     const [from, to] = [takenBy(seen, lines), takenBy(now, lines)]

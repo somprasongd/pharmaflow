@@ -790,6 +790,16 @@ export const BillDetailsAsked = {
 } as const;
 
 /**
+ * What mergeBillLine makes, where that is not what the line says. Show it before somebody says what it is the same as. Not there: it is as the line says, or canMerge is false
+ */
+export interface BillMadeProduct {
+  tradeName: string;
+  unitName: string;
+  /** For one of the unit */
+  priceSatang: number;
+}
+
+/**
  * What productId counts as. Not there: as itself
  */
 export interface BillMainProduct {
@@ -809,8 +819,9 @@ export interface BillAddedProduct {
   canMerge: boolean;
   /** The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it */
   productId?: number;
-  /** Why the next bills that say the same of this product may still wait for people, in the words of BillQueueReason. new_class_differs: mergedInto is or may be a drug, and not what the device says, until it has the new sale set. new_class_no_right and new_class_unproven: no pharmacist has confirmed the product or mergedInto, so each bill waits that does not prove who said the class. Empty: none of these, or there is no product yet */
+  /** Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. Empty: none about the product, or there is none yet. What else is in a bill may still stop it */
   nextWhys: string[];
+  makesOther?: BillMadeProduct;
   mergedInto?: BillMainProduct;
 }
 
@@ -1502,7 +1513,7 @@ export interface Shift {
      */
   beganAt: string | null;
   isClosed: boolean;
-  /** No closing came and nobody can close it any more: the device opened another one after it, though it had not cut this one, or was revoked. It may have been closed there */
+  /** No closing came and nobody can close it any more: the device opened another one after it, or was revoked. One with cutAt: the device was revoked, or a shift was opened there from another browser, or after it lost what it kept, which knew of nothing to count. It may have been closed or counted there, and is not passed once the server hears of that */
   isPassed: boolean;
   acknowledged?: ShiftAck;
   /** The time of the shop at which the device cut it. Without isClosed it waits for somebody to count. With countedInId somebody did, and closedAt and closedById tell when and who. Not there: it was not cut, or closed before that */
@@ -1511,6 +1522,10 @@ export interface Shift {
   countedInId?: number;
   differenceIn?: ShiftElsewhere;
   floatFrom?: ShiftElsewhere;
+  /** Only of one without isClosed: the server last heard of the device then, so nobody here can tell whether it was cut, closed or counted there since. Not there: it can */
+  unheardSince?: string;
+  /** Only of one that waits for a count, without unheardSince: the server last heard of the device then, over 5 minutes ago, so that is how old it is that nobody counted */
+  heardAt?: string;
   /** cutAt of the shift before, when this one went on after that. Nobody opened it, and floatSatang is not known. Not there: it was opened otherwise */
   openedAtCut?: string;
   /** @nullable */
@@ -1800,7 +1815,7 @@ export interface ShiftEvents {
      */
   clock?: string | null;
   /**
-     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused, cut or settle. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and it has no staffId and no amount. Nobody opens nextShiftId again. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return that returnGoods did not answer yet, so its cash was still in what was counted: of whatever shift, also one that was closed or counted before, but not from before somebody opened a shift and said what was in the drawer, as that had it. settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused, cut or settle. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and it has no staffId and no amount. Nobody opens nextShiftId again. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return that returnGoods did not answer yet, so its cash was still in what was counted: of whatever shift, also one that was closed or counted before, or from before somebody opened a shift and said what was in the drawer. settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
      * @maxItems 50
      */
   events: string[];
@@ -5252,6 +5267,13 @@ export interface OwnText {
   lines: OwnLine[];
 }
 
+export interface OwnCopied {
+  productId: number;
+  version: number;
+  /** As that product was when the words were saved. It does not change with it */
+  details: ProductDetails;
+}
+
 export interface OwnRevision {
   /**
      * Null: nobody knows here, such as for somebody of another shop
@@ -5281,6 +5303,8 @@ export interface OwnRevision {
   writtenAt: string;
   /** @nullable */
   decidedAt: string | null;
+  /** Null: nobody said that it is of another product */
+  copied: OwnCopied | null;
 }
 
 export interface OwnLabel {
@@ -5323,6 +5347,12 @@ export interface ProductLabels {
   ended: OwnLabel[];
 }
 
+export interface CopiedFrom {
+  productId: number;
+  /** As the person saw it, or as in OwnCopied of a revision of the same label */
+  version: number;
+}
+
 /**
  * What it is about. usage: how much or how often, and nobody says which
  */
@@ -5348,8 +5378,29 @@ export interface LabelPhrase {
   marks: string[];
 }
 
+export interface LabelWarning {
+  /** Only to retire it */
+  id: number;
+  text: string;
+}
+
 export interface LabelPhrases {
   phrases: LabelPhrase[];
+  /** What the pharmacists of the legal entity keep. On a label they are words of the shop, without a phrase */
+  warnings: LabelWarning[];
+}
+
+export interface LabelWarningTyped {
+  /** At most 300 characters. 422 also when the central data has the same warning */
+  text: string;
+}
+
+export interface LabelWarningAdded {
+  id: number;
+  /** As it is kept */
+  text: string;
+  /** false: it was there already */
+  isNew: boolean;
 }
 
 export interface OwnLabelWritten {
@@ -5363,6 +5414,8 @@ export interface OwnLabelWritten {
   /** As it was in ProductLabels when the person looked */
   drugKey: string;
   text: OwnText;
+  /** The other product that the words were copied from. Missing: none */
+  copied?: CopiedFrom;
 }
 
 export type OwnLabelDecisionDecision = typeof OwnLabelDecisionDecision[keyof typeof OwnLabelDecisionDecision];
@@ -5752,7 +5805,7 @@ export type ListShiftsParams = {
   deviceId?: number;
   /** false: only those that nobody closed */
   closed?: boolean;
-  /** true: only those that were cut and that nobody closed, and false only the others */
+  /** true: only those that were cut, that nobody closed or counted and that somebody can still count, and false only the others */
   waiting?: boolean;
   /**
    * next of the answer before, with the same filters and with from and to of that answer

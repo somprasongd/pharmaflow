@@ -36,7 +36,7 @@ select pg_advisory_xact_lock(hashtextextended('label.own ' || sqlc.arg(product):
 
 -- name: ListOwn :many
 -- Every revision of what the shop wrote for each of these products, the last one first. Of those in use, or only of those that nobody wants any more.
-select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at
+select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at, r.copied_from, r.copied_version, r.copied_details
 from label.own_label w join label.own_revision r on r.own_label_id = w.id where (w.ended_at is not null) = sqlc.arg(is_ended)::boolean and w.product_id = any (sqlc.arg(products)::bigint[]) order by w.product_id, w.id, r.number desc;
 
 -- name: ListOwnPeople :many
@@ -68,8 +68,8 @@ where w.id = sqlc.arg(id) and w.version = sqlc.arg(version) and w.ended_at is nu
 
 -- name: AddOwnRevision :one
 -- is_accepted: true, or null for a draft.
-insert into label.own_revision (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, is_accepted, decided_at, decided_by)
-values (sqlc.arg(label), sqlc.arg(number), sqlc.arg(drug_key), sqlc.arg(name), sqlc.arg(audience), sqlc.narg(min_age), sqlc.narg(max_age), sqlc.arg(by)::bigint, case when sqlc.arg(is_accepted)::boolean then true end,
+insert into label.own_revision (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, copied_from, copied_version, copied_details, is_accepted, decided_at, decided_by)
+values (sqlc.arg(label), sqlc.arg(number), sqlc.arg(drug_key), sqlc.arg(name), sqlc.arg(audience), sqlc.narg(min_age), sqlc.narg(max_age), sqlc.arg(by)::bigint, sqlc.narg(copied_from), sqlc.narg(copied_version), sqlc.narg(copied_details), case when sqlc.arg(is_accepted)::boolean then true end,
   case when sqlc.arg(is_accepted)::boolean then now() end, case when sqlc.arg(is_accepted)::boolean then sqlc.arg(by)::bigint end) returning id;
 
 -- name: AddOwnLine :exec
@@ -77,3 +77,24 @@ insert into label.own_line (revision_id, position, field, phrase_revision_id, nu
 
 -- name: DecideOwn :exec
 update label.own_revision r set is_accepted = sqlc.arg(is_accepted)::boolean, reason = sqlc.narg(reason), decided_at = now(), decided_by = sqlc.arg(by)::bigint where r.own_label_id = sqlc.arg(label) and r.number = sqlc.arg(number) and r.is_accepted is null;
+
+-- name: ListWarnings :many
+-- What the pharmacists of the legal entity keep to put on labels.
+select w.id, w.text_th from label.own_warning w where w.ended_at is null order by w.id;
+
+-- name: LockWarning :exec
+-- Before somebody looks whether these words are there already, so that two who add them at once add one.
+select pg_advisory_xact_lock(hashtextextended('label.own_warning ' || sqlc.arg(text)::text, 0));
+
+-- name: FindWarning :one
+select w.id from label.own_warning w where w.ended_at is null and w.text_th = sqlc.arg(text);
+
+-- name: AddWarning :one
+insert into label.own_warning (text_th, added_by) values (sqlc.arg(text), sqlc.arg(by)) returning id;
+
+-- name: IsWarningEnded :one
+-- Locked, so that it is ended once.
+select (w.ended_at is not null)::boolean from label.own_warning w where w.id = sqlc.arg(id) for update;
+
+-- name: EndWarning :exec
+update label.own_warning w set ended_at = now(), ended_by = sqlc.arg(by)::bigint where w.id = sqlc.arg(id) and w.ended_at is null;

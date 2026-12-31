@@ -130,12 +130,14 @@ function Returned({ data, lines }: { data: BillReturns; lines: BillLine[] }) {
 }
 
 /** Of a line that sold what a device added, when the server made no product of it: what became of it, and what to do. */
-function Added({ its: { canMerge, productId, mergedInto: main, nextWhys }, came, onAsk, onProduct }: { its: BillAddedProduct; came: string | undefined; onAsk: (() => void) | undefined; onProduct: OfProducts['onProduct'] }) {
+function Added({ its: { canMerge, productId, mergedInto: main, nextWhys, makesOther }, came, onAsk, onProduct }: { its: BillAddedProduct; came: string | undefined; onAsk: (() => void) | undefined; onProduct: OfProducts['onProduct'] }) {
   const known = main?.productId ?? productId
   return (
     <span className="mt-1 flex flex-col items-start gap-1 font-sans text-sm font-normal">
       <span role="status">{main ? `รวมเข้ากับ ${called(main.tradeName)} หน่วย ${called(main.unitName)} แล้ว บิลถัดไปของสินค้านี้ลงที่ตัวนั้น` : came}</span>
       {!main && <span>{productId ? 'สินค้านี้เครื่องเพิ่มเอง มีในรายการสินค้าแล้วแต่ยังไม่ได้รวมกับตัวใด ถ้าเป็นของเดียวกับสินค้าอื่นให้รวมที่หน้าสินค้า' : canMerge ? `สินค้านี้เครื่องเพิ่มเอง ยังไม่มีในรายการสินค้า${onAsk ? '' : ' ถ้าเป็นของเดียวกับสินค้าที่มีอยู่ ให้คนที่แก้สินค้าได้กดรวมที่บิลนี้'}` : 'สินค้านี้เครื่องเพิ่มเอง แต่ชื่อ หน่วย ราคา หรือประเภทที่บิลบอกใช้ไม่ได้ ให้เพิ่มสินค้าเองที่หน้าสินค้า'}</span>}
+      {makesOther && <strong>ข้อมูลที่เครื่องส่งมาไม่ตรงกับบรรทัดนี้ สินค้าที่จะรวมคือ {called(makesOther.tradeName)} หน่วย {called(makesOther.unitName)} ราคา {satang(makesOther.priceSatang)} บาท ดูให้แน่ก่อนรวม</strong>}
+      {nextWhys.includes('new_product_differs') && <span>บิลถัดไปที่บอกชื่อ หน่วย หรือราคาเหมือนบิลนี้ยังเข้าคิวตรวจ เพราะไม่ตรงกับที่เครื่องบอกครั้งแรก</span>}
       {nextWhys.includes('new_class_differs') && <span>บิลถัดไปที่ขายไม่ตรงกับประเภทยาของตัวนั้นยังเข้าคิวตรวจ จนกว่าเครื่องจะได้ข้อมูลใหม่</span>}
       {nextWhys.includes('new_class_unproven') && <span>ยังไม่มีเภสัชกรยืนยันประเภทยา บิลถัดไปจึงอาจยังเข้าคิวตรวจ</span>}
       <span>บรรทัดนี้ไม่ได้ตัดสต็อก และไม่ตัดย้อนหลัง ให้ปรับยอดเอง แล้วปิดบิลนี้ที่คิวตรวจบิล</span>

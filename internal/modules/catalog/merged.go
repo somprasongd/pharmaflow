@@ -25,27 +25,22 @@ type TillProduct struct {
 	Main             *Main // without Unit. Nil: it counts as itself
 	MainName, InUnit string
 	WasChecked       bool // as in AddedFromTill
-	mainIs           struct{ kind, class *string }
+	Whys             []TillWhy
 }
 
-// TillProducts gives those of a device of this shop that are there, by the number that the till made.
-func TillProducts(ctx context.Context, r db.Reader, device int64, ids []pgtype.UUID) (map[pgtype.UUID]TillProduct, error) {
-	rows, err := catalogdb.New(r).ListTillProducts(ctx, catalogdb.ListTillProductsParams{Shop: r.Actor().Shop, Device: device, TillIds: ids})
-	all := make(map[pgtype.UUID]TillProduct, len(rows))
-	for _, t := range rows {
-		one := TillProduct{Product: t.ProductID, WasChecked: t.WasChecked}
-		if t.IntoID != nil {
-			one.Main, one.MainName, one.InUnit = &Main{Product: *t.IntoID, Factor: *t.IntoFactor}, *t.IntoName, *t.IntoUnit
-			one.mainIs.kind, one.mainIs.class = t.IntoKind, t.IntoClass
-		}
-		all[t.TillID] = one
+// FindFromTill gives what in.Device of this shop added, when it is there, with why people look at the next bill that says in of it. Nil: it is not there.
+func FindFromTill(ctx context.Context, r db.Reader, in FromTill) (*TillProduct, error) {
+	t, err := catalogdb.New(r).FindTillProduct(ctx, catalogdb.FindTillProductParams{Shop: r.Actor().Shop, Device: in.Device, TillID: pgtype.UUID{Bytes: in.ID, Valid: true}})
+	if db.NoRow(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
 	}
-	return all, err
-}
-
-// Differs reports whether bills that say this of its class wait, as it counts as something else: TillClassDiffers.
-func (t TillProduct) Differs(said *TillDrug) bool {
-	return t.Main != nil && isOtherDrug(t.mainIs.kind, t.mainIs.class, said)
+	its := TillProduct{Product: t.ProductID, WasChecked: t.WasChecked, Whys: in.whysAgain(t)}
+	if t.MainID != nil {
+		its.Main, its.MainName, its.InUnit = &Main{Product: *t.MainID, Factor: *t.MainFactor}, *t.MainName, *t.MainUnit
+	}
+	return &its, nil
 }
 
 // isOtherDrug: the main one is or may be a drug, and the till sold it as something else. Sold as a drug nothing was left out when that is none.

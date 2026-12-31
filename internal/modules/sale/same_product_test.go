@@ -161,6 +161,75 @@ func TestWhoMaySayWhatALineIs(t *testing.T) {
 	equal(t, "POS-03/S175 the same class, which a pharmacist confirmed", s.sameAs(t, by(15), 6, 1, isOf(1, 2)), "done false")
 }
 
+func TestTheBarcodeOfAnotherDrug(t *testing.T) {
+	s := setup(t)
+	s.run(t, taken+"; insert into catalog.product_barcode (organization_id, product_unit_id, barcode, created_by) values (1, 1, '2000000000046', 1)")
+	a, b := fresh(1, "2000000000046"), fresh(2, "2000000000046")
+	s.next(t, 1, 1, a)
+	s.next(t, 1, 2, b)
+	equal(t, "POS-03/S230 who may not give a class", s.sameAs(t, by(15), 1, 1, isOf(2, 3)), "pharmacist_only")
+	if got := s.next(t, 1, 3, a); !strings.Contains(got, NewBarcodeOfDrug) {
+		t.Errorf("POS-03/S230 the next bill: %s", got)
+	}
+	equal(t, "POS-03/S230 into what has the barcode", s.sameAs(t, by(15), 2, 1, isOf(1, 2)), "done true")
+	equal(t, "POS-03/S230 who may, and who may split them", s.sameAs(t, by(11), 1, 1, isOf(2, 3))+" "+s.rows(t, "select string_agg(into_id || ' ' || needs_classifier, ', ' order by into_id) from catalog.product_merge"), "done false 1 false, 2 true")
+	if got := s.next(t, 1, 4, a); !strings.HasPrefix(got, "1 2 ") || strings.Contains(got, "new_") {
+		t.Errorf("POS-03/S230 the next bill once somebody has: %s", got)
+	}
+}
+
+func TestWhyTheNextBillWaits(t *testing.T) {
+	s := setup(t)
+	s.run(t, taken+"; update catalog.product set checked_by = null, checked_at = null where id = 2") // nobody has to confirm what is no drug
+	drug := fresh(1, "2000000000039").as("dangerous", 11, stated)
+	thing, dear, renamed, n := drug, drug, drug, 4
+	thing.Drug, dear.Satang, renamed.Name = nil, new(int64(700)), "ของสมมติ ชื่ออื่น"
+	all := []NewProduct{drug, thing, dear, renamed}
+	for i, p := range all {
+		s.next(t, 1, i+1, p)
+	}
+	// is compares what the page of each of those bills says with what one more like it gets.
+	is := func(what string, want ...string) {
+		t.Helper()
+		for i, p := range all {
+			said := s.details(t, manager, int64(i+1)).Lines[0].Check.AddedProduct
+			n++
+			_, got, _ := strings.Cut(s.next(t, 1, n, p), "|")
+			for _, why := range []string{NewClassUnproven, NewClassDiffers, NewProductDiffers} {
+				if is := strings.Contains(want[i], why); strings.Contains(got, why) != is || slices.Contains(said.NextWhys, why) != is {
+					t.Errorf("%s: bill %d says %v, and the next one gets %s, not %s", what, i+1, said.NextWhys, got, want[i])
+				}
+			}
+		}
+	}
+	const unproven, class, other = NewClassUnproven + " ", NewClassDiffers + " ", NewProductDiffers + " "
+	equal(t, "POS-03/S231 who may give a class", s.sameAs(t, by(11), 1, 1, isOf(2, 3)), "done false")
+	is("POS-03/S231 POS-03/S233 it is no drug", "", class, other, other)
+	s.run(t, "update catalog.product set needs_pharmacist = true where id = 2")
+	is("POS-03/S231 the main one may be a drug", unproven, class, unproven+other, unproven+other)
+	s.run(t, "update catalog.product set needs_pharmacist = false where id = 2; "+splitAll)
+	is("POS-03/S231 split", unproven, class, unproven+other, unproven+other)
+	s.run(t, "update catalog.product set legal_class = 'special', needs_pharmacist = false, checked_by = 11, checked_at = now() where id = (select product_id from catalog.till_product)")
+	is("POS-03/S233 confirmed as another class", class, class, class+other, class+other)
+}
+
+func TestWhatALineMakes(t *testing.T) {
+	s := setup(t)
+	s.run(t, taken)
+	a, both := fresh(1, "2000000000039"), fresh(2, "2000000000039")
+	name, unit, price, two, own := a.of(1), a.of(1), a.of(2), both.of(1), both.of(1)
+	name.Name, unit.UnitName, price.Normal = "ของสมมติ อีกชื่อ", "ลังใหญ่", new(int64(100))
+	two.Product, two.Unit, own.Unit = 2, 3, 3
+	s.send(t, 1, event(1), "1", body(adds([]NewProduct{a, both}, a.of(2), name, unit, price, two, own)))
+	const plain, other = `{"canMerge":true,"nextWhys":[]}`, `{"canMerge":true,"makesOther":{"priceSatang":300,"tradeName":"ของสมมติ 1","unitName":"ชิ้น 1"},"nextWhys":[]}`
+	for i, want := range []string{plain, other, other, other} {
+		equal(t, fmt.Sprint("POS-03/S234 line ", i+1), s.toldOfLine(t, manager, 1, i+1), want)
+	}
+	for _, line := range []int32{5, 6} {
+		equal(t, "POS-03/S232 it says two", s.toldOfLine(t, manager, 1, int(line))+" "+s.sameAs(t, by(14), 1, line, isOf(2, 3)), "null not_added")
+	}
+}
+
 func TestTheSameBarcodeOnTwoDevices(t *testing.T) {
 	s := setup(t)
 	s.run(t, taken)

@@ -399,7 +399,8 @@ func TestWhatIsInAShiftAfterACut(t *testing.T) {
 		{"and after it", []any{open, itsCut, bill}, func() {}, left},
 		{"a return of a new series", []any{open, itsCut}, before, left},
 		{"a bill that nobody could read", []any{open, itsCut, ofBill{3, "A", "{"}}, func() {}, left},
-		{"what is in the next shift", []any{open, itsCut, fromSeries("A2", ofShift(3, 6, "open", ``)), bill}, before, next},
+		// Another store opened that one, so the first is no longer to be counted there (S114).
+		{"what is in the next shift", []any{open, itsCut, fromSeries("A2", ofShift(3, 6, "open", ``)), bill}, before, strings.TrimSuffix(next, "0") + "1, หน้าร้าน (A) 2026-08-01 10:01 คนเปิด: สมมติ เจ้าของ"},
 		{"what is in the next shift of the series", []any{open, itsCut, ofShift(3, 6, "open", ``), bill, forCash(8, 70)}, func() { s.placed(t, "A", 9); before() }, next},
 	} {
 		s.forgets(t)
@@ -408,6 +409,9 @@ func TestWhatIsInAShiftAfterACut(t *testing.T) {
 		s.goes(t, c.all...)
 		c.then()
 		equal(t, "PAY-08/S39 "+c.what, s.openShifts(t, till), c.want)
+		if told := s.toCount(t, till, "10:45:00"); strings.Contains(told, "รอนับเงิน") == strings.Contains(told, "passed: ") {
+			t.Errorf("PAY-08/S108 %s: the one that was cut is told %s", c.what, told)
+		}
 	}
 	s.forgets(t)
 	s.goes(t, ofShift(1, 1, "open", ``), forCash(2, 70))

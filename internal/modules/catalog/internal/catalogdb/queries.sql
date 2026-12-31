@@ -496,17 +496,11 @@ where s.shop_id = sqlc.arg(shop)::bigint and not s.suspended order by s.product_
 select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || sqlc.arg(shop)::bigint || ' ' || sqlc.arg(device)::bigint || ' ' || sqlc.arg(till_id)::uuid, 0));
 
 -- name: FindTillProduct :one
--- The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one. was_checked: also when it was merged into one that is.
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at, main.checked_at) is not null)::boolean as was_checked, main.id as main_id, main.kind as main_kind, main.legal_class as main_class,
+-- The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one. was_checked: also when it was merged into one that is, or when somebody who may classify drugs merged what the till called a drug into what is none. That ends with the merge.
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at, main.checked_at) is not null or coalesce(t.class_said is not null and m.needs_classifier and main.kind <> 'drug' and not main.named_like_drug and not main.needs_pharmacist, false))::boolean as was_checked, main.id as main_id, main.trade_name as main_name, into_unit.name as main_unit, m.factor as main_factor, main.kind as main_kind, main.legal_class as main_class,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
-  left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id
+  left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id left join catalog.product_unit into_unit on into_unit.id = m.into_unit_id
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
-
--- name: ListTillProducts :many
--- Those of a till that are there, and what each counts as now. was_checked: as in FindTillProduct.
-select t.till_id, t.product_id, m.into_id, p.trade_name as into_name, u.name as into_unit, m.factor as into_factor, p.kind as into_kind, p.legal_class as into_class, (coalesce(its.checked_at, t.confirmed_at, p.checked_at) is not null)::boolean as was_checked
-from catalog.till_product t join catalog.product its on its.id = t.product_id left join catalog.product_merge m on m.product_id = t.product_id and m.undone_at is null left join catalog.product p on p.id = m.into_id left join catalog.product_unit u on u.id = m.into_unit_id
-where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = any (sqlc.arg(till_ids)::uuid[]);
 
 -- name: AddTillProduct :exec
 insert into catalog.till_product (from_device, made_for, product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at, confirmed_at)

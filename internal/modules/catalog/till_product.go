@@ -57,7 +57,7 @@ const (
 type AddedFromTill struct {
 	Product, Unit int64
 	IsNew         bool      // this call made it
-	WasChecked    bool      // a pharmacist has confirmed what it is. It stays when somebody changed the product since
+	WasChecked    bool      // who may classify drugs has said what it is, or that it is the same as something that is no drug. It stays when somebody changed the product since
 	Since         time.Time // when its first price began. What it was before that nobody but the till knows
 	Whys          []TillWhy
 }
@@ -75,19 +75,7 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	first, err := q.FindTillProduct(ctx, catalogdb.FindTillProductParams{Shop: shop, Device: device, TillID: id})
 	if err == nil {
 		out.Product, out.Unit, out.Since, out.WasChecked = first.ProductID, first.UnitID, first.Since.Time, first.WasChecked
-		if name == nil || *name != first.Name || unit == nil || *unit != first.UnitName || in.Satang != first.PriceSatang {
-			out.Whys = append(out.Whys, TillDiffers)
-		}
-		isOther := in.Drug != nil && !in.Drug.is(first.Kind, first.LegalClass)
-		if first.MainID != nil { // it counts as the main one
-			isOther = isOtherDrug(first.MainKind, first.MainClass, in.Drug)
-		}
-		if isOther || in.Drug == nil && first.ClassSaid != nil {
-			out.Whys = append(out.Whys, TillClassDiffers)
-		}
-		if first.NamedLikeDrug {
-			out.Whys = append(out.Whys, TillLikeDrug)
-		}
+		out.Whys = in.whysAgain(first)
 		return out, nil
 	} else if !db.NoRow(err) {
 		return out, err
@@ -142,6 +130,26 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	}
 	out.IsNew, out.Since = true, now.Time
 	return out, q.AddPrice(ctx, catalogdb.AddPriceParams{Unit: out.Unit, PriceType: string(catalogapi.PriceRetail), MinQty: 1, PriceSatang: &in.Satang, StartsAt: now})
+}
+
+// whysAgain is why people look at a bill that says this of a product that is there.
+func (in FromTill) whysAgain(first catalogdb.FindTillProductRow) (whys []TillWhy) {
+	name, _ := org.Detail(&in.Name, 200)
+	unit, _ := org.Detail(&in.Unit, 50)
+	if name == nil || *name != first.Name || unit == nil || *unit != first.UnitName || in.Satang != first.PriceSatang {
+		whys = append(whys, TillDiffers)
+	}
+	isOther := in.Drug != nil && !in.Drug.is(first.Kind, first.LegalClass)
+	if first.MainID != nil { // it counts as the main one
+		isOther = isOtherDrug(first.MainKind, first.MainClass, in.Drug)
+	}
+	if isOther || in.Drug == nil && first.ClassSaid != nil {
+		whys = append(whys, TillClassDiffers)
+	}
+	if first.NamedLikeDrug {
+		whys = append(whys, TillLikeDrug)
+	}
+	return whys
 }
 
 // cannotMake is why there can be no product of what a till says.
@@ -209,13 +217,35 @@ func addTillBarcode(ctx context.Context, q *catalogdb.Queries, shop, unit int64,
 	if db.NoRow(err) { // somebody took it off this moment
 		return nil, whys, nil
 	}
-	if its.Kind == nil || *its.Kind == drugKind || slices.Contains(its.CannotSell, string(catalogapi.NotConfirmed)) || slices.Contains(its.CannotSell, string(catalogapi.NamedLikeDrug)) {
+	if mayBeDrug(its) {
 		whys = append(whys, TillBarcodeOfDrug)
 	}
 	if in.Drug != nil && !in.Drug.is(its.Kind, its.LegalClass) {
 		whys = append(whys, TillClassDiffers)
 	}
 	return nil, whys, err
+}
+
+// mayBeDrug: what has a barcode is a drug, or may be one.
+func mayBeDrug(its catalogdb.FindBarcodeRow) bool {
+	return its.Kind == nil || *its.Kind == drugKind || slices.Contains(its.CannotSell, string(catalogapi.NotConfirmed)) || slices.Contains(its.CannotSell, string(catalogapi.NamedLikeDrug))
+}
+
+// isOfOtherDrug: the barcode that came with it is that of another product than this one, which is a drug or may be one.
+func (in FromTill) isOfOtherDrug(ctx context.Context, tx *db.Tx, product int64) (bool, error) {
+	if in.Barcode == nil {
+		return false, nil
+	}
+	q := catalogdb.New(tx)
+	code, ok, err := barcodeIn(ctx, q, *in.Barcode)
+	if err != nil || !ok {
+		return false, err
+	}
+	its, err := q.FindBarcode(ctx, catalogdb.FindBarcodeParams{Shop: tx.Actor().Shop, Code: code})
+	if db.NoRow(err) {
+		return false, nil
+	}
+	return err == nil && its.ProductID != product && mayBeDrug(its), err
 }
 
 // likeCitizenID says whether a barcode may be the number of a Thai ID card: 13 digits, the first from 1 to 8, with its check

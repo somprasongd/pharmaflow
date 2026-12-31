@@ -1,5 +1,5 @@
 import { isPlain, mainIn, type Mains } from './added-products'
-import { isQuantity, lookAt, productFields, sawOf, topicNames, toPrice, unitOf, type Around, type Cart, type CartLine, type Cleared, type Seen } from './cart'
+import { amongOf, isQuantity, lookAt, productFields, sawOf, topicNames, toPrice, unitOf, type Around, type Cart, type CartLine, type Cleared, type Seen } from './cart'
 import { priceLines, type DrugFacts, type LotInShop } from '@pharmaflow/rules'
 import type { ProductOnDay } from './sale-data'
 
@@ -45,16 +45,18 @@ export function withMain(cart: Cart, around: Around, mains: Mains): { cart: Cart
     }
     const mine = before.seen.find((s) => s.productId === main.product)
     for (const [line, seen] of [...(mine ? totalsOf(mine, before.lines.filter((l) => l.productId === main.product)) : []), ...totalsOf(from, its)]) {
-      const [key, satang] = [turned.find((t) => t.from === line)?.into ?? line.key, sawOf(line, seen)]
+      const [key, satang] = [turned.find((t) => t.from === line)?.into ?? line.key, sawOf(line, before.lines, seen)]
       const other = saw.get(key)
       saw.set(key, other === undefined ? satang : other === null || satang === null ? null : other + satang)
     }
-    const is = new Map(totalsOf(now, lines.filter((l) => l.productId === main.product)))
-    lines = lines.map((l) => (is.has(l) ? { ...l, saw: { unitId: l.unitId, quantity: l.quantity, satang: saw.get(l.key)!, isOther: saw.get(l.key) !== is.get(l) } } : l))
-    const all = asSeen(from, mine, now, main.unit)
+    // One of a unit that the main one does not have any more has no price now, and has to go.
+    const is = new Map(totalsOf(now, lines.filter((l) => l.productId === main.product && unitOf(now, l))))
+    const all = lines
+    lines = all.map((l) => (is.has(l) ? { ...l, saw: { unitId: l.unitId, quantity: l.quantity, among: amongOf(all, l), satang: saw.get(l.key)!, isOther: saw.get(l.key) !== is.get(l) } } : l))
+    const both = asSeen(from, mine, now, main.unit)
     // That the goods in hand have not expired was said of the one before.
     const inDate = before.inDate && { ...before.inDate, items: before.inDate.items.filter((i) => i.productId !== from.productId) }
-    return { ...before, inDate, lines, seen: before.seen.flatMap((s) => (s.productId === from.productId ? (mine ? [] : [all]) : s === mine ? [all] : [s])) }
+    return { ...before, inDate, lines, seen: before.seen.flatMap((s) => (s.productId === from.productId ? (mine ? [] : [both]) : s === mine ? [both] : [s])) }
   }, cart) : cart
   return { cart: next, turned, cleared, tooMany }
 }
@@ -81,8 +83,8 @@ export function standIns<Its extends { products: ReadonlyMap<number, ProductOnDa
     const main = products.has(id) ? undefined : products.get(mainIn(mains, id)?.product ?? 0)
     if (!main) return []
     const isDrugNow = isStricter(main.product, product)
-    // Once whoever sells accepted that it waits, it was seen so. It does no longer when the main one does not, and all that is in it is known.
-    const isUnknown = product.hasIngredient === true && !!drugs && drugs.inProduct(mainOf(id)).known !== 'complete'
+    // Once whoever sells accepted that it waits, it was seen so. It does no longer when the main one does not, and all that is in it is known: a device without any data of drugs knows nothing.
+    const isUnknown = product.hasIngredient === true && (drugs ? drugs.inProduct(mainOf(id)).known !== 'complete' : product.needsPharmacist)
     return [{
       id, tradeName: names.get(id) ?? main.tradeName, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: product.dosageForm ?? null, timesSold: null, stock: null, cost: null, isStandIn: true,
       cannotSellBecause: isDrugNow ? ['named_like_drug'] : isUnknown ? ['not_confirmed'] : [], product: { ...product, namedLikeDrug: product.namedLikeDrug || isDrugNow, needsPharmacist: isUnknown || (product.needsPharmacist && main.product.needsPharmacist) }, units: units.map((u) => ({ ...u, barcodes: [] })),
