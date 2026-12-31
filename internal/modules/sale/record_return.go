@@ -92,7 +92,10 @@ func (b returnable) partsOf(asked []saleapi.BillReturnLine) (parts []part, err e
 			continue
 		}
 		lot := l.lots[at]
-		left := lot.Qty - lot.back
+		left, from, expired := lot.Qty-lot.back, "จากล็อตนี้", "ล็อตนี้หมดอายุแล้ว ขายต่อไม่ได้ เลือก \"ขายต่อไม่ได้\" เพื่อส่งเข้าที่กัก"
+		if lot.Lot == 0 {
+			from, expired = "ส่วนที่ไม่ทราบล็อต", "ของที่ไม่ทราบล็อตนี้หมดอายุแล้วตามที่คนขายบอก ขายต่อไม่ได้ เลือก \"ขายต่อไม่ได้\" แล้วแยกไว้"
+		}
 		for _, p := range parts {
 			if p.line == int(a.Line)-1 && p.lot == lot.Lot {
 				left -= p.qty
@@ -102,10 +105,10 @@ func (b returnable) partsOf(asked []saleapi.BillReturnLine) (parts []part, err e
 			}
 		}
 		if a.Qty > left {
-			return nil, conflict(a.Line, returnedTooMany, fmt.Sprintf("คืนจากล็อตนี้ได้อีกไม่เกิน %d", left))
+			return nil, conflict(a.Line, returnedTooMany, fmt.Sprintf("คืน%sได้อีกไม่เกิน %d", from, left))
 		}
 		if lot.IsExpired && a.Condition == saleapi.ReturnedSellable {
-			return nil, conflict(a.Line, "lot_expired", "ล็อตนี้หมดอายุแล้ว ขายต่อไม่ได้ เลือก \"ขายต่อไม่ได้\" เพื่อส่งเข้าที่กัก")
+			return nil, conflict(a.Line, "lot_expired", expired)
 		}
 		parts = append(parts, part{int(a.Line) - 1, lot.Lot, max(0, a.Qty), a.Condition})
 	}

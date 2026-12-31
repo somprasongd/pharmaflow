@@ -1594,11 +1594,12 @@ func (q *Queries) SameLots(ctx context.Context, arg SameLotsParams) ([]SameLotsR
 }
 
 const soldLots = `-- name: SoldLots :many
-select m.ref, m.lot_id, (-sum(m.qty_delta))::integer as qty, stock.is_expired(l.exp_date) as is_expired, 0::integer as dropped
+select m.ref, m.lot_id, (-sum(m.qty_delta))::integer as qty, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date) as is_expired, 0::integer as dropped
 from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
 where m.shop_id = $1::bigint and m.ref = any ($2::text[]) and m.type = 'sale' group by m.ref, m.lot_id, l.exp_date
-union all select b.ref, 0, sum(o.qty)::integer, false, sum(coalesce((select sum(d.qty) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id), 0))::integer
-from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id where b.shop_id = $1::bigint and b.ref = any ($2::text[]) group by b.ref order by 1, 2
+union all select b.ref, 0, sum(o.qty)::integer, coalesce(min(least(b.box_expires_on, l.exp_date))::text, ''), stock.is_expired(min(least(b.box_expires_on, l.exp_date))), sum(coalesce((select sum(d.qty) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id), 0))::integer
+from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id left join stock.lot l on l.shop_id = b.shop_id and l.id = b.claimed_lot and l.product_id = b.product_id
+where b.shop_id = $1::bigint and b.ref = any ($2::text[]) group by b.ref order by 1, 2
 `
 
 type SoldLotsParams struct {
@@ -1610,11 +1611,13 @@ type SoldLotsRow struct {
 	Ref       string
 	LotID     int64
 	Qty       int32
+	Expires   string
 	IsExpired bool
 	Dropped   int32
 }
 
 // What these lines of bills took from each lot, when the bill came and when a backorder was filled since. Lot 0: what still waits for a lot, and dropped is what came back without one.
+// Its last day is the first one that the seller said for any of the line, on the box or by a lot of that product here: nobody knows which of them came back.
 func (q *Queries) SoldLots(ctx context.Context, arg SoldLotsParams) ([]SoldLotsRow, error) {
 	rows, err := q.db.Query(ctx, soldLots, arg.Shop, arg.Refs)
 	if err != nil {
@@ -1628,6 +1631,7 @@ func (q *Queries) SoldLots(ctx context.Context, arg SoldLotsParams) ([]SoldLotsR
 			&i.Ref,
 			&i.LotID,
 			&i.Qty,
+			&i.Expires,
 			&i.IsExpired,
 			&i.Dropped,
 		); err != nil {

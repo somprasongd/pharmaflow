@@ -260,6 +260,15 @@ func TestNewProductsOnThePages(t *testing.T) {
 	}
 }
 
+func TestNewProductsComeBackBeforeTheyCameIn(t *testing.T) {
+	s := setup(t)
+	a, b := fresh(1, ""), fresh(2, "")
+	s.send(t, 1, event(1), "1", body(adds([]NewProduct{a, b}, a.of(3), b.of(1))))
+	equal(t, "POS-03/S27 some of a line", s.gives(t, till, 1, 1, asks(300, without(1, 1, unchecked)))+" "+s.rows(t, waiting), "RF-RX-2569-12-A-000001-1 300 1:2, 2:1")
+	equal(t, "POS-03/S27 the rest of the bill, and nothing waits", s.gives(t, till, 1, 2, voids(asks(1000, without(1, 2, unchecked), without(2, 1, unsellable))))+" "+s.rows(t, waiting), "RF-RX-2569-12-A-000001-2 1000 1:0, 2:0")
+	equal(t, "POS-03/S27 all of the money went back", fmt.Sprint(*s.returnsOf(t, 1).LeftSatang), "0")
+}
+
 func TestNewProductsComeBack(t *testing.T) {
 	s := setup(t)
 	s.receive(t, 1, 2, 9, nil, nil)

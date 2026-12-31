@@ -18,14 +18,15 @@ var ErrFilled = problem.New(problem.Conflict, "backorder_filled", "รายก�
 // Sold is what a line of a bill took from lots, also those that filled its backorders since.
 type Sold struct {
 	Lots    []SoldLot
-	Lacks   int32 // what still waits for a lot
-	Dropped int32 // what came back before it had one
+	Lacks   SoldLot // what still waits for a lot, by the first of the days that the seller said for it
+	Dropped int32   // what came back before it had one
 }
 
 type SoldLot struct {
 	Lot       int64
 	Qty       int32
-	IsExpired bool // now, by the Thai day. A day that nobody knows is not over
+	Expires   *string // the last day, as it is now. nil: not known
+	IsExpired bool    // now, by the Thai day. A day that nobody knows is not over
 }
 
 // SoldBy gives that for each of these lines of bills. One that took nothing and lacks nothing has no entry.
@@ -34,10 +35,10 @@ func SoldBy(ctx context.Context, r db.Reader, refs []string) (map[string]Sold, e
 	all := map[string]Sold{}
 	for _, row := range rows {
 		one := all[row.Ref]
-		if row.LotID == 0 {
-			one.Lacks, one.Dropped = row.Qty, row.Dropped
+		if is := (SoldLot{row.LotID, row.Qty, known(row.Expires), row.IsExpired}); is.Lot == 0 {
+			one.Lacks, one.Dropped = is, row.Dropped
 		} else {
-			one.Lots = append(one.Lots, SoldLot{row.LotID, row.Qty, row.IsExpired})
+			one.Lots = append(one.Lots, is)
 		}
 		all[row.Ref] = one
 	}

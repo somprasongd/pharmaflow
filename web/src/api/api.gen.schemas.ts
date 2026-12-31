@@ -951,7 +951,7 @@ export interface BillReturnableLot {
      */
   lotNo: string | null;
   /**
-     * As it is now, such as 2026-12-31. Null: not known
+     * As it is now, such as 2026-12-31. Null: not known. Of lot 0 the first day that the seller said: the one on the box, or that of the lot they named
      * @nullable
      */
   expiresOn: string | null;
