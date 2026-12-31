@@ -506,6 +506,9 @@ values (org.shop(), sqlc.arg(answer)::bigint, sqlc.arg(file)::bigint, nullif(sql
 -- name: TopicIsOpen :one
 select exists (select from org.shop_option o where o.shop_id = org.shop() and o.key = sqlc.arg(key) and o.enabled);
 
+-- name: OpenTopics :many
+select o.key from org.shop_option o where o.shop_id = org.shop() and o.enabled;
+
 -- name: AtTime :one
 -- What this shop knows of a time that is over. Only the last change of each thing has a time: one that changed since is
 -- said to be changed, and what it was is not known.
