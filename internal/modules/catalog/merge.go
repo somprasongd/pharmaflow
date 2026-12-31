@@ -71,13 +71,26 @@ func needsClassifier(its, main catalogdb.ReadToMergeRow) bool {
 	return its.MayBeDrug && !isSameDrug || is("herbal", its) && !is("herbal", main)
 }
 
-// otherContents: what is known to be in a drug is not what is in the other one, by what stops the sale after a change of the form (gated, ADR 0038).
-func otherContents(its, main catalogapi.ProductDetails) bool {
+// saysOther: the merge would say something else of a drug than what is known of it, by the rules of the form (changeProduct, ADR 0038). Or somebody changed what a
+// pharmacist confirmed, and only a pharmacist ends that.
+func (s *Service) saysOther(ctx context.Context, r db.Reader, its catalogdb.ReadToMergeRow, one, main product) (bool, error) {
+	was, is := one.details, main.details
+	if !isDrug(was) && !isDrug(is) {
+		return false, nil
+	} else if its.WasChecked && !its.IsChecked && (one.waits || !isDrug(was)) {
+		return true, nil
+	}
 	in := func(d catalogapi.ProductDetails) catalogapi.ProductDetails {
 		d.Kind, d.LegalClass, d.BaseUnit = nil, nil, "" // needsClassifier looks at the first two, and who merges says the unit
 		return gated(d)
 	}
-	return its.IngredientsKnown != catalogapi.IngredientsUnknown && (isDrug(its) || isDrug(main)) && !reflect.DeepEqual(in(its), in(main))
+	isKnown := was.IngredientsKnown != catalogapi.IngredientsUnknown
+	if isKnown && !reflect.DeepEqual(in(was), in(is)) {
+		return true, nil
+	} else if reflect.DeepEqual(counted(was), counted(is)) || !isKnown && (!its.WasChecked || was.DosageForm == nil && was.BottleMl == nil) {
+		return false, nil
+	}
+	return s.mayBeLimited(ctx, r, is)
 }
 
 // mergeProduct says that a product from a till is the same thing as another one. With a code refused says more about the error.
@@ -153,11 +166,14 @@ func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in c
 		if err != nil {
 			return err
 		}
-		needs := needsClassifier(its, main) || otherContents(a.details, b.details)
-		if needs && !isPharmacist {
+		needs, err := s.saysOther(ctx, tx, its, a, b)
+		if err != nil {
+			return err
+		}
+		if needs = needs || needsClassifier(its, main); needs && !isPharmacist {
 			return errMergeClassify
 		}
-		needs = needs || isPharmacist && done.IsNowDrug // who may say so said that it is a drug
+		needs = needs || isPharmacist && isDrug(b.details) && (done.IsNowDrug || a.details.IngredientsKnown == catalogapi.IngredientsUnknown) // who may say so said what it is
 		if names, err := q.ListUnitsWithBarcode(ctx, id); err != nil {
 			return err
 		} else if len(names) > 0 {
