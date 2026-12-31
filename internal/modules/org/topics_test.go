@@ -2,6 +2,7 @@ package org
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -34,7 +35,11 @@ func isOpen(t *testing.T, s *Service, who db.Actor, key Topic) (open bool) {
 	t.Helper()
 	if err := dbtest.Read(t, s.db, who, func(ctx context.Context, r db.Reader) (err error) {
 		open, err = IsOpen(ctx, r, key)
-		return err
+		all, wrong := OpenTopics(ctx, r)
+		if all[key] != open {
+			t.Errorf("SYS-09/S32 %s: %v alone, and %v among all", key, open, all)
+		}
+		return errors.Join(err, wrong)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -391,6 +396,14 @@ func TestTopicThatCannotBeRead(t *testing.T) {
 			open, err = IsOpen(ctx, r, key)
 			return err
 		})
+		var all map[Topic]bool
+		wrong := dbtest.Read(t, s.db, who.Actor, func(ctx context.Context, r db.Reader) (err error) {
+			all, err = OpenTopics(ctx, r)
+			return err
+		})
+		if all[key] != open || (wrong == nil) != (failed == nil) {
+			t.Errorf("SYS-09/S32 %s: %v %v alone, and %v %v among all", key, open, failed, all, wrong)
+		}
 		return open, failed
 	}
 	if open, err := ask("free_gifts"); open || err != nil {

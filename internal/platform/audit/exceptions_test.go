@@ -146,6 +146,12 @@ var shown = map[string]string{
 	"org.pay_channel.promptpay_last4": "the last four digits of the number, not more, as it may be that of an ID card (PAY-02/S6)",
 	"org.pay_channel.retired_at":      "since when the shop does not use it",
 
+	"cash.cutoff_plan.mode":          "cut or remind",
+	"cash.cutoff_plan.count_minutes": "a number of minutes",
+	"cash.shift_cutoff.minute":       "a time of the day",
+	"cash.shift_cutoff.weekdays":     "days of the week",
+	"cash.shift_cutoff.is_on":        "yes or no",
+
 	"org.shop_option.key":                   "one of the names in the check shop_option_known",
 	"org.shop_option.enabled":               "yes or no",
 	"org.shop_option.answer":                "one of three words",
@@ -339,10 +345,11 @@ var shown = map[string]string{
 	"sale.queue_closing.entry":       "the number that a device made up for a bill, or a number of the server. It says nothing about the bill",
 	"sale.queue_closing.is_by_party": "yes, no or not known",
 
-	"sale.sale_return.sale_id": "a number",
-	"sale.sale_return.n":       "a number: the first return of the bill is 1",
-	"sale.sale_return.amount":  "what the customer got back, which everybody who may read the bill sees. No cost",
-	"sale.sale_return.is_void": "yes or no",
+	"sale.sale_return.sale_id":     "a number",
+	"sale.sale_return.n":           "a number: the first return of the bill is 1",
+	"sale.sale_return.amount":      "what the customer got back, which everybody who may read the bill sees. No cost",
+	"sale.sale_return.is_void":     "yes or no",
+	"sale.sale_return.returned_by": "the number of somebody, who gave the money while the device had no server",
 
 	"stock.lot.product_id":          "a number",
 	"stock.lot.lot_no":              "the number on a pack, not about a person",
@@ -378,6 +385,8 @@ var hidden = map[string]string{
 
 	"org.pharmacist_post.notice_ref": "of a notice about a person. The row is never changed",
 	"org.pharmacist_post.reason":     "the row keeps it, and the entry has it as the reason. It is never changed",
+
+	"cash.cutoff_plan.times_changed_at": "every entry has the time, so the old ones stay there",
 
 	"org.pay_channel.promptpay_id": "may be the number of an ID card. An entry says that it changed, and promptpay_last4 has the end of it",
 
@@ -469,6 +478,9 @@ var hidden = map[string]string{
 	"sale.sale_return.event_id":     "a number that a device made up. The server may not change it, and the row keeps it",
 	"sale.sale_return.content_hash": "tells whether the same was asked twice. It is made from the reason too, so nobody may try to guess that",
 	"sale.sale_return.device_id":    "the entry has the device",
+	"sale.sale_return.content":      "every byte that a device sent, with the reason, which may say something about health. The server may not change it, and the row keeps it",
+	"sale.sale_return.happened_at":  "a time that a device said. The server may not change it, and the row keeps it",
+	"sale.sale_return.listed_at":    "the database makes it from happened_at and created_at",
 	"sale.sale_return.series":       "a name of a counter. The server may not change it, and the row keeps it",
 	"sale.sale_return.device_seq":   "a number. The server may not change it, and the row keeps it",
 

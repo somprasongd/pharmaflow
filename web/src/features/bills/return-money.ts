@@ -37,10 +37,12 @@ export function qtyIn(typed: string, per: number, left: number) {
 
 /** All that can still come back. */
 export const restOf = ({ lines }: BillReturns) => lines.flatMap(({ line, lots }) => lots.filter(({ leftQty }) => leftQty > 0).map((lot) => ({ line, lot })))
-export const refundedOf = (returns: readonly BillReturn[]) => returns.reduce((sum, { amountSatang }) => sum + amountSatang, 0)
+/** Null: nobody knows of one of them. */
+export const refundedOf = (returns: readonly BillReturn[]) => returns.reduce<number | null>((sum, { amountSatang }) => (sum === null || amountSatang === null ? null : sum + amountSatang), 0)
 /** What the customer gets when these come back too, in satang, just as comesTo of internal/modules/sale/returns.go. Null: nobody knows. */
 export function comesTo({ lines, paidSatang, returns }: BillReturns, parts: readonly Pick<BillReturnLine, 'line' | 'qty'>[]): number | null {
-  if (paidSatang === null) return null
+  const refunded = refundedOf(returns)
+  if (paidSatang === null || refunded === null) return null
   let [sum, isAll] = [0, true]
   for (const { line, qtyBase, netSatang, lots } of lines) {
     if (!qtyBase || netSatang === null) return null
@@ -48,13 +50,13 @@ export function comesTo({ lines, paidSatang, returns }: BillReturns, parts: read
     sum += Number((BigInt(netSatang) * BigInt(back)) / BigInt(qtyBase)) // rounded down
     isAll &&= back === qtyBase
   }
-  return Math.max(0, (isAll || sum > paidSatang ? paidSatang : sum) - refundedOf(returns)) // the cash of before may have been raised by more
+  return Math.max(0, (isAll || sum > paidSatang ? paidSatang : sum) - refunded) // the cash of before may have been raised by more
 }
 /** The same money with its cash raised by up, so that there are coins for it, just as cashUp of internal/modules/sale/returns.go. Never more in all than they paid. */
 export function inCoins(payments: readonly BillReturnedPayment[], { paidSatang, cashStepSatang: step, returns }: BillReturns) {
   const [cash, all] = [payments.filter(({ method }) => method === 'cash'), payments].map((some) => some.reduce((sum, { amountSatang }) => sum + amountSatang, 0)) as [number, number]
-  const off = cash % step
-  const up = off ? Math.max(0, Math.min(step - off, (paidSatang ?? 0) - refundedOf(returns) - all)) : 0
+  const [off, refunded] = [cash % step, refundedOf(returns)]
+  const up = off && paidSatang !== null && refunded !== null ? Math.max(0, Math.min(step - off, paidSatang - refunded - all)) : 0
   const first = payments.findIndex(({ method }) => method === 'cash')
   return { up, payments: payments.map((each, i) => (i === first ? { ...each, amountSatang: each.amountSatang + up } : each)) }
 }
@@ -70,7 +72,11 @@ export function asPaid(payments: readonly BillPayment[], returns: readonly BillR
     if (same) same.amountSatang += amountSatang
     else ways.push({ method: known, channel, amountSatang })
   }
-  const before = returns.flatMap((r) => r.payments).map((each) => ({ ...each }))
+  const before: BillReturnedPayment[] = []
+  for (const { method, channel, amountSatang } of returns.flatMap((r) => r.payments)) {
+    if (method === null || amountSatang === null) return null
+    before.push({ method, channel, amountSatang })
+  }
   // A return may not say the channel, or be in a way that nobody paid in. It is taken off what comes nearest, when that is one, or all of it.
   const nearest: ((a: BillReturnedPayment, b: BillReturnedPayment) => boolean)[] = [(a, b) => a.method === b.method && a.channel === b.channel, (a, b) => a.method === b.method, () => true]
   for (const isNear of nearest) for (const back of before) {

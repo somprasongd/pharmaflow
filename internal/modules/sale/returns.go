@@ -81,9 +81,6 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 	if b.came, err = q.BillReturnLines(ctx, saledb.BillReturnLinesParams{Shop: shop, Sale: bill}); err != nil {
 		return b, err
 	}
-	for _, one := range b.returns {
-		b.refunded += one.Amount
-	}
 	if b.step, err = org.CashRoundingOf(ctx, r); err != nil {
 		return b, err
 	}
@@ -110,6 +107,13 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 			one.lots = append(one.lots, returnableLot{lot, back})
 		}
 		b.lines = append(b.lines, one)
+	}
+	for _, one := range b.returns {
+		if one.Amount == nil { // then nobody can tell what is left of the money either
+			b.why = amountUnknown
+		} else {
+			b.refunded += *one.Amount
+		}
 	}
 	if b.why == "" {
 		b.why = b.price(said)
@@ -293,12 +297,15 @@ func (b returnable) cameBack(ctx context.Context, r db.Reader, bill int64, mayRe
 	}
 	all, names := make([]saleapi.BillReturn, len(b.returns)), map[*int64]**string{}
 	for i, one := range b.returns {
-		all[i] = saleapi.BillReturn{ReturnId: one.ID, No: one.ReturnNo, At: one.CreatedAt.Time, StaffId: one.CreatedBy, DeviceId: one.DeviceID, DeviceName: devices[one.DeviceID], IsVoid: one.IsVoid, AmountSatang: one.Amount,
-			Lines: []saleapi.BillReturnedLine{}, Payments: []saleapi.BillReturnedPayment{}}
-		if mayRefund {
-			all[i].Reason = &one.Reason
+		all[i] = saleapi.BillReturn{ReturnId: one.ID, No: one.ReturnNo, At: when(one.At), StaffId: one.StaffID, DeviceId: one.DeviceID, DeviceName: devices[one.DeviceID], IsVoid: one.IsVoid, AmountSatang: one.Amount,
+			Lines: []saleapi.BillReturnedLine{}, Payments: []saleapi.BillReturnPaid{}}
+		if all[i].At == nil {
+			all[i].ReceivedAt = &one.CreatedAt.Time
 		}
-		names[&all[i].StaffId] = &all[i].StaffName
+		if mayRefund {
+			all[i].Reason = one.Reason
+		}
+		names[all[i].StaffId] = &all[i].StaffName
 		for _, c := range b.came {
 			if c.ReturnID == one.ID {
 				all[i].Lines = append(all[i].Lines, saleapi.BillReturnedLine{Line: c.Position, LotId: c.LotID, Qty: c.QtyBase, Condition: saleapi.BillReturnedLineCondition(c.Condition), AmountSatang: c.Amount})
@@ -306,7 +313,7 @@ func (b returnable) cameBack(ctx context.Context, r db.Reader, bill int64, mayRe
 		}
 		for _, p := range paid {
 			if p.ReturnID == one.ID {
-				all[i].Payments = append(all[i].Payments, saleapi.BillReturnedPayment{Method: saleapi.BillPayMethod(p.Method), Channel: p.Channel, AmountSatang: p.Amount})
+				all[i].Payments = append(all[i].Payments, saleapi.BillReturnPaid{Method: (*saleapi.BillPayMethod)(p.Method), Channel: p.Channel, AmountSatang: p.Amount})
 			}
 		}
 	}

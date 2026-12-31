@@ -32,10 +32,10 @@ func (s shop) returnsOf(t *testing.T, bill int64) saleapi.BillReturns {
 		t.Fatalf("bill %d: %v", bill, err)
 	}
 	for i := range out.Returns {
-		if age := time.Since(out.Returns[i].At); age < -time.Minute || age > time.Hour {
+		if age := time.Since(*out.Returns[i].At); age < -time.Minute || age > time.Hour {
 			t.Errorf("BIL-03/S7 returned %v ago", age)
 		}
-		out.Returns[i].At = time.Time{}
+		out.Returns[i].At = &time.Time{}
 	}
 	return out
 }

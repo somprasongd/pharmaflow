@@ -53,6 +53,9 @@ var notInTrace = map[string]string{
 	"sale.sale_return.series":       "a name of a counter",
 	"sale.sale_return.device_seq":   "a number",
 	"sale.sale_return.device_id":    "the save has the device",
+	"sale.sale_return.content":      "every byte that a device sent, with the reason. Nobody gets it (BIL-03/S64)",
+	"sale.sale_return.happened_at":  "the bill shows it",
+	"sale.sale_return.listed_at":    "the database makes it from happened_at and the time of the save",
 
 	"stock.lot":        "it has the cost, which only who may see costs gets, and the page has no kind for lots. Only a correction changes one (STK-11), no save has that together with a row of another table, and GET /api/lots/{id} shows its whole history to who receives goods. The job with the page of lots decides what this page shows (#255)",
 	"stock.lot_change": "what each lot was before. The server only adds to it, which leaves no entry: one says that the owner of the database changed or removed the history",
@@ -61,6 +64,7 @@ var notInTrace = map[string]string{
 	"org.shop_option_file": "every save with it also has a row of platform.file_object, so the page does not get it yet. The page of the topics has who, when and why",
 
 	"org.shop.logo_file_id":              "a number. Every save with it also has a row of platform.file_object, so the page does not get it yet",
+	"cash.cutoff_plan.times_changed_at":  "the save has the time",
 	"org.shop_setting.key":               "the action says which setting it is",
 	"org.shop_option.key":                "the action says which topic it is",
 	"org.shop_option.reason":             "the entry has it as the reason",

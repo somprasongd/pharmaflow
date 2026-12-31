@@ -103,6 +103,8 @@ func TestSaleSetChanges(t *testing.T) {
 		{"a new product", "insert into catalog.product (organization_id, trade_name) values (1, 'Sommut F')", "[6] [] []"},
 		{"the settings and the shop", "update org.shop_option set enabled = false where shop_id = 1; update org.shop set phone = '01' where id = 1", "[] [] []"},
 		{"PAY-05/S5 to what cash is rounded", "update org.shop_setting set value = '100' where shop_id = 1", "[] [] []"},
+		{"PAY-08/S11 when shifts are cut", "delete from cash.shift_cutoff where minute = 1290; update cash.cutoff_plan set mode = 'cut', times_changed_at = now()", "[] [] []"},
+		{"PAY-08/S11 when those of another shop are", "insert into cash.cutoff_plan (shop_id, mode, count_minutes, updated_by) values (2, 'cut', 5, 2); insert into cash.shift_cutoff (shop_id, minute, weekdays, is_on, created_by) values (2, 1, 1, true, 2)", "[] [] []"},
 		{"PAY-05/S5 a channel is not in use any more", "update org.pay_channel set retired_at = now() where id = 1", "[] [] []"},
 		{"PAY-02/S8 another number", "update org.pay_channel set promptpay_id = '0000000000001' where id = 5", "[] [] []"},
 		{"PAY-02/S8 no number", "update org.pay_channel set promptpay_id = null where id = 5", "[] [] []"},
