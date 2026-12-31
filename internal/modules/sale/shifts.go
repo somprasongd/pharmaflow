@@ -203,7 +203,13 @@ func readShifts(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, d
 		for _, e := range events {
 			if e.DeviceID == row.DeviceID && e.ShiftID == row.ShiftID {
 				if seesCash && e.UserCheck != nil { // nobody else hears of what the unlocks say
-					e.Checks = append(e.Checks, *e.UserCheck)
+					why, err := whoMovedCash(ctx, r, e)
+					if err != nil {
+						return nil, err
+					}
+					if why != "" {
+						e.Checks = append(e.Checks, why)
+					}
 				}
 				all[i].events = append(all[i].events, e)
 			}
@@ -264,6 +270,10 @@ func (one *madeShift) arrange() {
 	look(count[shiftClosed]+count[shiftCut] > 1, ClosedAgain)
 	for i := range events {
 		e := &events[i]
+		if e.Kind == shiftCut && begin != nil && !slices.Contains(e.Checks, CutOther) &&
+			(begin.CutAt.Valid && e.CutAt.Time.Before(begin.CutAt.Time) || !begin.CutAt.Valid && begin.HappenedAt.Valid && e.CutAt.Time.Before(begin.HappenedAt.Time.Add(-fastClock))) {
+			e.Checks = append(e.Checks, CutOther) // no shift is cut before it began
+		}
 		for _, why := range e.Checks {
 			look(true, why)
 		}

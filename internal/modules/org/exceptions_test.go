@@ -55,6 +55,8 @@ var notInTrace = map[string]string{
 	"sale.sale_return.device_id":    "the save has the device",
 	"sale.sale_return.content":      "every byte that a device sent, with the reason. Nobody gets it (BIL-03/S64)",
 	"sale.sale_return.happened_at":  "the bill shows it",
+	"sale.sale_return.used_by":      "who used the device, when returned_by did not. It hangs on a PIN, so only the queue asks for it",
+	"sale.sale_return.is_unproven":  "as used_by: nobody can tell who that was",
 	"sale.sale_return.listed_at":    "the database makes it from happened_at and the time of the save",
 
 	"stock.lot":        "it has the cost, which only who may see costs gets, and the page has no kind for lots. Only a correction changes one (STK-11), no save has that together with a row of another table, and GET /api/lots/{id} shows its whole history to who receives goods. The job with the page of lots decides what this page shows (#255)",

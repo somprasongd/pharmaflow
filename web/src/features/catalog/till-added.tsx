@@ -16,8 +16,8 @@ type TillAddedProps = {
   /** When product was loaded: this is asked again with it, so both are of the same time. */
   loadedAt: number
   isBusy: boolean
-  /** The retail price of one of the base unit in satang as this page shows it, or why it shows none. Nobody confirms what they do not see. */
-  price: number | string
+  /** The retail price of one of the base unit in satang as this page shows it, or why it shows none. Nobody confirms what they do not see. Undefined: it comes. */
+  price: number | string | undefined
   onConfirm: (what: Omit<TillProductConfirm, 'version'>) => void
   /** Shows another product. Gives what went wrong. */
   onOpen: (productId: number) => Promise<string | undefined>
@@ -44,7 +44,7 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
   const [said, setSaid] = useState<string>()
   const open = (productId: number, name: string) => <Button key={productId} variant="outline" size="sm" busy={isBusy} onClick={async () => { setSaid('กำลังเปิด…'); setSaid(await onOpen(productId)) }}>เปิดดู {name}</Button>
   if (!data) return <Part title="เพิ่มจากหน้าขาย">{error ? <Notice kind="unknown" title="อ่านข้อมูลที่เครื่องขายส่งมาไม่ได้" actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>จึงยังยืนยันไม่ได้</Notice> : <p>กำลังโหลด…</p>}</Part>
-  const { adds, hasMore, lookedAt, lookedBy, toConfirm, mustScan, barcodeAt, likeDrugs } = data
+  const { adds, hasMore, lookedAt, lookedBy, toConfirm, mustScan, barcodeAt, likeDrugs, isNameCut } = data
   const isSeen = typeof price === 'number'
   const own = adds.filter(({ productId }) => productId === id)
   const others = adds.filter(({ productId }) => productId !== id)
@@ -53,6 +53,7 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
       {own.length === 0 && <p>เพิ่มที่สาขาอื่น จึงไม่แสดงว่าใครเพิ่มและเมื่อไร</p>}
       {own.map((add) => <List key={add.productId} rows={saidIn(add)} />)}
       {Array.isArray(likeDrugs) ? <LikeDrugs drugs={likeDrugs} isDone={!!lookedAt && !toConfirm} open={open} /> : <Notice kind="unknown" title="ยังเทียบชื่อยาไม่ได้">ดูเอง{(!lookedAt || toConfirm) && 'ก่อนยืนยัน'}ว่าเป็นยาหรือไม่</Notice>}
+      {isNameCut && <Notice kind="unknown" title="ชื่อยาวมาก เทียบชื่อยาได้เฉพาะช่วงแรกของชื่อ">ดูเอง{(!lookedAt || toConfirm) && 'ก่อนยืนยัน'}ว่าที่เหลือมีชื่อยาหรือไม่</Notice>}
       {barcodeAt && (
         <Notice kind="warn" title={`บาร์โค้ดที่ใส่ไว้เป็นของ ${called(barcodeAt.tradeName)} หน่วย ${called(barcodeAt.unit)} แล้ว`} actions={open(barcodeAt.productId, called(barcodeAt.tradeName))}>
           จึงยืนยันบาร์โค้ดพร้อมกันไม่ได้ ถ้าเป็นของสินค้านี้ ให้ถอดจากตัวนั้น แล้วยิงที่หน่วยด้านล่าง
@@ -75,7 +76,7 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
             {!lookedAt && isSeen && <li>ราคาปลีก <strong>{satang(price)} บาท</strong> ต่อ 1 {called(details.baseUnit)} ถูกแล้ว</li>}
             {toConfirm && <li>บาร์โค้ด <strong>{toConfirm}</strong> เป็นของ {called(details.tradeName)} 1 {called(details.baseUnit)}</li>}
           </ul>
-          {!lookedAt && !isSeen && <p>ไม่รวมราคาขาย เพราะ{price} ราคายังไม่ได้ดู</p>}
+          {!lookedAt && !isSeen && <p>{price ? `ไม่รวมราคาขาย เพราะ${price} ราคายังไม่ได้ดู` : 'กำลังโหลดราคา…'}</p>}
           <Button busy={isBusy || isPlaceholderData || !!error} onClick={() => onConfirm({ barcode: toConfirm, ...(lookedAt ? { barcodeOnly: true } : isSeen && { priceSatang: price }) })}>ข้อมูลถูกแล้ว</Button>
         </div>
       )}

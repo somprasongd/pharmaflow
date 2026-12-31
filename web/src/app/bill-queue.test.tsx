@@ -334,3 +334,29 @@ test('BIL-03/S89 what is no return yet is not told as a bill, with its cash and 
   await look('ไม่ทราบเลข')
   expect(dialog()).toContain('ยังไม่เป็นบิล และยังไม่ตัด Stock')
 })
+
+test('BIL-03/S89 a return with the same number as a recorded one has to be compared first, and nothing asks to record it', async () => {
+  const its = { isReadable: true, no: 'A1-7', returnedCashSatang: 0 }
+  pages = [[bill(3, { billId: null, no: 'A1-7', reasonCounts: [], kept: [kept('return_other', its), kept('return_failed', its)] })]]
+  await open()
+  const no = ['ยังไม่เป็นใบคืน', 'ยังไม่ได้บันทึก', 'ยังไม่เข้า', 'ยังไม่อยู่ในยอดรอบ', 'แล้วบันทึกการคืนในบิล', 'ไม่ได้เป็นใบคืน']
+  expect(main()).toContain('ใบคืนของบิล A1-7 มีใบที่บันทึกแล้ว ต้องเทียบ')
+  for (const text of no) expect(main()).not.toContain(text)
+  await push('ดูรายการ ใบคืนของบิล A1-7')
+  for (const text of ['มีใบคืนรหัสเดียวกันบันทึกไว้แล้ว ต้องเทียบก่อน', 'ถ้าเป็นการคืนครั้งเดียวกันไม่ต้องบันทึกอีก', 'เงินสดที่จ่าย 0.00']) expect(dialog()).toContain(text)
+  for (const text of no) expect(dialog()).not.toContain(text)
+})
+
+test('BIL-03/S88 a bill with more lines than are shown says how many, and that there may be another return', async () => {
+  const reasons = [ofReturn('RF-1', 'return_no_lot', { line: 1, qty: 1, returnedCashSatang: 2000 }), ofReturn('RF-2', 'return_no_lot', { line: 1, qty: 1 })]
+  const big = (id: number, lines: number, more = {}) => bill(id, { reasonCounts: [inLines('return_no_lot', lines)], reasons, lines: [line], lineCount: lines, ...more })
+  pages = [[big(1, 120), big(2, 120, { reasons: [] }), big(3, 1), big(4, 120, { reasonCounts: [inLines('return_no_lot', 1), inLines('short', 120)] })]]
+  await open()
+  const told: [string | undefined, boolean][] = []
+  for (const no of ['A1-1', 'A1-2', 'A1-3', 'A1-4']) {
+    await look(no)
+    told.push([document.querySelector('[role=dialog] li p + p')?.textContent.split(' · ')[0], dialog().includes('เปิดบิลดูใบคืนให้ครบก่อนปิด')])
+    await push('ยังไม่ปิด')
+  }
+  expect(told).toEqual([['120 บรรทัด เห็นเฉพาะใบคืน RF-1, ใบคืน RF-2 อาจมีใบคืนอื่น', true], ['120 บรรทัด ยังไม่เห็นว่าเป็นใบคืนใด', true], ['ใบคืน RF-1, ใบคืน RF-2', false], ['ใบคืน RF-1, ใบคืน RF-2', false]])
+})

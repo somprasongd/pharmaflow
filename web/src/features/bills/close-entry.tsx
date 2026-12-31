@@ -8,7 +8,7 @@ import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
 import { UNKNOWN } from '@/ui/unknown'
-import { addedTo, countsOf, entryName, factsOf, isOnlyReturns, keptWords, lineWords, returnsIn, wordsIn } from './queue-entry'
+import { addedTo, countsOf, entryName, factsOf, hasRecorded, isOnlyReturns, keptWords, lineWords, mayHaveMoreReturns, returnsIn, wordsIn } from './queue-entry'
 import { partyWords } from './queue-words'
 
 /** What came of it. isGone: the ref of what does not wait any more. */
@@ -82,7 +82,7 @@ export function CloseEntry({ entry, seesCosts, mayClose, onFind, onOnlyOwn, onNo
 
   const { lastClosing, kept, lines, reasons } = shown
   const unseen = shown.lineCount - lines.length
-  const [isReturn, returns] = [isOnlyReturns(shown), returnsIn(shown)]
+  const [isReturn, isRecorded, returns] = [isOnlyReturns(shown), hasRecorded(shown), returnsIn(shown)]
   const ofBill = lines.map((each) => ({ ...each, whys: reasons.filter(({ line, returnNo }) => line === each.line && !returnNo).map(({ why }) => why) })).filter(({ line: at, whys }) => whys.length > 0 || !reasons.some(({ line }) => line === at))
   const canClose = mayClose && !isMissing
   return (
@@ -92,7 +92,8 @@ export function CloseEntry({ entry, seesCosts, mayClose, onFind, onOnlyOwn, onNo
         {refused && <Notice quiet kind="block" title={refused.title}>{refused.text}</Notice>}
         {added && !refused && !isUnsure && <Notice quiet kind="warn" title={`${notClosed} เพราะมีของเพิ่มหลังเปิดดู`}>ที่เห็นคือของล่าสุด{added.length > 0 && ` ที่เพิ่มหรือเปลี่ยนคือ ${added.map((why) => wordsIn(shown, why)[0]).join(' · ')}`} ดูใหม่แล้วกดปิดอีกครั้ง</Notice>}
       </div>
-      {isReturn && <Notice kind="warn" title="ยังไม่ได้บันทึกเป็นใบคืน">ของยังไม่เข้า Stock และเงินที่จ่ายลูกค้าไปยังไม่อยู่ในยอดรอบขาย การปิดรายการไม่ทำให้เป็นใบคืน</Notice>}
+      {isRecorded && <Notice kind="warn" title="มีใบคืนรหัสเดียวกันบันทึกไว้แล้ว ต้องเทียบก่อน">ฉบับนี้เนื้อหาไม่เหมือนใบที่บันทึกไว้ อาจเป็นการคืนครั้งเดียวกัน ของและเงินอาจอยู่ในระบบแล้ว การปิดรายการไม่เปลี่ยนใบที่บันทึกไว้</Notice>}
+      {isReturn && !isRecorded && <Notice kind="warn" title="ยังไม่ได้บันทึกเป็นใบคืน">ของยังไม่เข้า Stock และเงินที่จ่ายลูกค้าไปยังไม่อยู่ในยอดรอบขาย การปิดรายการไม่ทำให้เป็นใบคืน</Notice>}
       {shown.billId === null && !isReturn && <Notice kind="warn" title="ยังไม่เป็นบิล และยังไม่ตัด Stock">เซิร์ฟเวอร์เก็บของที่เครื่องส่งมาไว้ให้ดูเท่านั้น การปิดรายการไม่ทำให้เป็นบิล และไม่ตัด Stock ให้</Notice>}
       <List rows={[...factsOf(shown), ['เซิร์ฟเวอร์ได้รับ', formatDateTime(shown.receivedAt)]]} />
       {lastClosing && <Notice kind="warn" title={`เคยปิดเมื่อ ${formatDateTime(lastClosing.at)} โดย ${lastClosing.by ?? UNKNOWN}`}>{partyWords(lastClosing.isByParty)} · ที่เห็นตอนนี้คือส่วนที่ครั้งนั้นไม่ได้ปิด{seesCosts && ' อาจมาเพิ่มทีหลัง หรือเป็นเรื่องทุนที่คนปิดไม่มีสิทธิ์เห็น'}</Notice>}
@@ -100,9 +101,9 @@ export function CloseEntry({ entry, seesCosts, mayClose, onFind, onOnlyOwn, onNo
         <ul className="flex flex-col gap-3">
           {countsOf(shown).map(([why, where]) => <li key={why}><p className="font-semibold wrap-anywhere">{wordsIn(shown, why)[0]}</p><p className="text-sm text-muted-foreground">{where} · {wordsIn(shown, why)[1]}</p></li>)}
         </ul>
-        {unseen > 0 && <Notice kind="warn" title={`อีก ${unseen.toLocaleString('en-US')} บรรทัดไม่ได้แสดง และจะถูกปิดด้วย`}>บิลใหญ่เกินกว่าจะแสดงครบ เหตุของทุกบรรทัดนับรวมไว้ข้างบนแล้ว</Notice>}
+        {unseen > 0 && <Notice kind="warn" title={`อีก ${unseen.toLocaleString('en-US')} บรรทัดไม่ได้แสดง และจะถูกปิดด้วย`}>บิลใหญ่เกินกว่าจะแสดงครบ เหตุของทุกบรรทัดนับรวมไว้ข้างบนแล้ว{mayHaveMoreReturns(shown) && ' แต่อาจมีใบคืนที่ไม่ได้แสดงที่นี่ เปิดบิลดูใบคืนให้ครบก่อนปิด'}</Notice>}
       </Part>
-      {kept.length > 0 && <Part title={`ของที่เครื่องส่งมาและไม่ได้เป็น${isReturn ? 'ใบคืน' : 'บิล'}`}><ul className="flex list-disc flex-col gap-2 pl-5 text-md wrap-anywhere">{kept.map((each, i) => <li key={i}>{wordsIn(shown, each.why)[0]} · {keptWords(each)}</li>)}</ul></Part>}
+      {kept.length > 0 && <Part title={isRecorded ? 'ฉบับที่เครื่องส่งมา และไม่เหมือนใบที่บันทึกไว้' : `ของที่เครื่องส่งมาและไม่ได้เป็น${isReturn ? 'ใบคืน' : 'บิล'}`}><ul className="flex list-disc flex-col gap-2 pl-5 text-md wrap-anywhere">{kept.map((each, i) => <li key={i}>{wordsIn(shown, each.why)[0]} · {keptWords(each)}</li>)}</ul></Part>}
       {returns.length > 0 && (
         <Part title="ใบคืนที่มีเรื่องต้องดู">
           <ul className="flex flex-col gap-2 text-md wrap-anywhere">{returns.map(({ no, cash, about }) => <li key={no}>ใบคืน {no} · เงินสดที่จ่าย {cash}{about.map((each) => <span key={each} className="block text-sm text-muted-foreground">{each}</span>)}</li>)}</ul>

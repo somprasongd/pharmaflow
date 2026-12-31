@@ -1503,7 +1503,7 @@ export interface Shift {
   countedSatang: number | null;
   /** @nullable */
   removedSatang: number | null;
-  /** Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. opened_again, closed_again: that happened more than once, so there may be another countedSatang among its events. overlap: the device opened the next shift before this one was closed, or this one before the last one was. before_open, after_close: something has a number before it was opened or after it was closed. order_unknown: money or a count came in another series than the close, so nobody can tell which was first. counted_again: somebody counted it more than once after it was cut, and the first one stays. count_skipped: a shift before this one waits, and the cash of that is in the expectedSatang of this one. count_unproven: somebody counted it, but nobody can tell what of that was its own. count_other: somebody counted here for a shift that is not there, or that nobody cut. cut_other: the shop does not say now that its shifts are cut at cutAt, and somebody may have changed that later. staff_not_unlocked, staff_pin_wrong, staff_in_pause and staff_unproven: the unlocks of the device do not say that whoever moved cash used it. These four are only there for who may see cash */
+  /** Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. opened_again, closed_again: that happened more than once, so there may be another countedSatang among its events. overlap: the device opened the next shift before this one was closed, or this one before the last one was. before_open, after_close: something has a number before it was opened or after it was closed or cut. order_unknown: money or a count came in another series than the close or the cut, so nobody can tell which was first. counted_again: somebody counted it more than once after it was cut, and the first one stays. count_skipped: a shift before this one waits, and the cash of that is in the expectedSatang of this one. count_unproven: somebody counted it, but nobody can tell what of that was its own. count_other: somebody counted here for a shift that is not there, or that nobody cut. cut_other: the shop does not say now that its shifts are cut at cutAt, and somebody may have changed that later, or that is before the shift began. staff_not_unlocked, staff_pin_wrong, staff_in_pause and staff_unproven: the unlocks of the device do not say that whoever moved cash used it. These four are only there for who may see cash */
   checks: string[];
   cash?: ShiftCash;
 }
@@ -3101,6 +3101,8 @@ export interface TillProduct {
   barcodeAt?: BarcodePlace;
   /** Drugs whose whole name is in the name of the product, the nearest first. It stops nothing. Not there: the names could not be compared */
   likeDrugs?: LikeDrug[];
+  /** true: a name of the product is so long that only its beginning was compared with those of drugs */
+  isNameCut?: boolean;
 }
 
 export interface TillProductConfirm {
@@ -3268,6 +3270,10 @@ export interface PendingItem {
   since: string | null;
   /** As of PendingWork */
   openAt: string;
+  /** In Thai: why it comes before others */
+  badge?: string;
+  /** true: it began in another shop, and nobody here hears when */
+  isElsewhere?: boolean;
 }
 
 export interface PendingWork {
@@ -3284,8 +3290,10 @@ export interface PendingWork {
   count: number | null;
   /** The page of the web app where it is done, with the filters of GET /api/products when it is the list of products. That list may show more than what is counted */
   openAt: string;
-  /** The first 20 of them, those that wait longest first. Not there: this kind is only counted */
+  /** The first 20 of them, those that wait longest first when note says nothing else. Not there: this kind is only counted */
   items?: PendingItem[];
+  /** In Thai: how items are ordered, and what is not known of them */
+  note?: string;
 }
 
 export interface ProductVersion {

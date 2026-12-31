@@ -13,7 +13,7 @@ const product = (id: number, tradeName: string): Product => ({
   fromTill: { saidAt: null, saidBy: null }, shop: { version: 1, storagePlace: null, reorderPoint: null, isQuick: false, suspendedBecause: null },
   details: { kind: 'other', legalClass: null, tradeName, nameTh: null, genericName: null, strengthText: null, dosageForm: null, bottleMl: null, route: null, isKit: false, ingredientsKnown: 'unknown', ingredients: [], manufacturer: null, registrationNo: null, baseUnit: 'ชิ้น' },
 })
-const products = [product(1, 'Made-up one'), product(2, 'Made-up two')]
+const products = [product(1, 'Made-up one'), product(2, 'Made-up two'), product(3, 'Made-up three')]
 const row = ({ id, version, details }: Product) => ({ ...details, id, version, storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false, pictureId: null, pictureToCheck: false, price: { hasPrice: true, startsAt: null } })
 
 const reply = (status: number, answer?: unknown) => new Response(answer === undefined ? null : JSON.stringify(answer), { status })
@@ -25,6 +25,12 @@ let confirmed: ((id: number) => void) | undefined
 let price: number | null | 'down'
 /** Loading the second product waits for this. */
 let hold: Promise<void> | undefined
+/** So does the list. */
+let holdList: Promise<void> | undefined
+/** So do the prices. */
+let holdPrices: Promise<void> | undefined
+/** What still waits, and so is in the list. Undefined: it cannot be loaded. */
+let waits: number[] | undefined
 let lists: number
 let sent: unknown[]
 beforeEach(() => {
@@ -33,7 +39,8 @@ beforeEach(() => {
   confirmed = undefined
   sent = []
   price = 2700
-  hold = undefined
+  hold = holdList = holdPrices = undefined
+  waits = [1, 2, 3]
   lists = 0
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit) => {
     const [, id, what] = /^\/api\/products\/(\d+)\/?([\w-]*)$/.exec(new URL(path, 'http://shop.test').pathname) ?? []
@@ -43,12 +50,17 @@ beforeEach(() => {
       return refusal ? reply(refusal.status, refusal.body) : reply(204)
     }
     if (what === 'from-till') return said[Number(id)] === 'down' ? reply(500, { code: 'internal', message: 'ระบบขัดข้อง' }) : reply(200, said[Number(id)])
+    if (what === 'prices') await holdPrices
     if (what === 'prices') return price === 'down' ? reply(500, { code: 'internal', message: 'ระบบขัดข้อง' }) : reply(200, { usesMember: true, usesQuantity: true, units: [{ id: 9, name: 'ชิ้น', factor: 1, isBase: true, version: 1, readAt: '2026-12-31T00:00:00Z', later: [],
       now: price === null ? [] : [{ id: 1, priceType: 'member', minQty: 1, priceSatang: 100, isTotal: false, startsAt: '2026-12-30T17:05:00Z', setAt: '2026-12-30T17:05:00Z', setBy: null }, { id: 2, priceType: 'retail', minQty: 1, priceSatang: price, isTotal: false, startsAt: '2026-12-30T17:05:00Z', setAt: '2026-12-30T17:05:00Z', setBy: null }] }] })
     if (id === '2') await hold
-    if (!id) lists += 1
+    if (!id) {
+      lists += 1
+      await holdList
+      if (!waits) return reply(500, { code: 'internal', message: 'ระบบขัดข้อง' })
+    }
     if (what === 'units') return reply(200, { version: 3, units: [] })
-    return id ? reply(200, products.find((each) => `${each.id}` === id)) : reply(200, { products: products.map(row) })
+    return id ? reply(200, products.find((each) => `${each.id}` === id)) : reply(200, { products: products.filter((each) => waits?.includes(each.id)).map(row) })
   })
 })
 
@@ -57,9 +69,9 @@ const dialog = () => [...document.querySelectorAll('[role=dialog]')].at(-1)
 const part = () => [...document.querySelectorAll('section')].find((each) => each.querySelector('h3')?.textContent === 'เพิ่มจากหน้าขาย')
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent === name)
 const push = async (name: string) => { await click(button(name) ?? expect.fail(`no button ${name}`)); await settle() }
+const show = async (mayPrice = false, search?: string) => { await mount(<QueryClientProvider client={new QueryClient()}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} mayPrice={mayPrice} search={search} /></QueryClientProvider>); await settle() }
 async function open(name: string, mayPrice = false) {
-  await mount(<QueryClientProvider client={new QueryClient()}><ProductsPage title="รายการสินค้า" mayEdit mayClassify={false} mayPrice={mayPrice} /></QueryClientProvider>)
-  await settle()
+  await show(mayPrice)
   await click([...document.querySelectorAll<HTMLElement>('tbody button')].find((each) => each.textContent.startsWith(name)) ?? document.body)
   await settle()
 }
@@ -238,8 +250,85 @@ test('POS-03/S63 when it was confirmed it says nothing of confirming, and drugs 
   expect([...part()?.querySelectorAll('div') ?? []].filter((box) => !box.textContent)).toEqual([])
 })
 
-test('POS-03/S63 a name like no drug says nothing of drugs', async () => {
+test('POS-03/S63 POS-03/S121 a name like no drug says nothing of drugs, unless only its beginning was compared', async () => {
   said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null, likeDrugs: [] } satisfies TillProduct
   await open('Made-up one')
   expect(part()?.textContent).not.toMatch(/คล้ายยา|ชื่อยา|ชื่อตัวยา/)
+  await push('ปิด')
+  said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null, likeDrugs: [], isNameCut: true } satisfies TillProduct
+  await open('Made-up one')
+  expect(part()?.textContent).toContain('ชื่อยาวมาก เทียบชื่อยาได้เฉพาะช่วงแรก')
+})
+
+/** From the pending work, in the order that it has there. */
+const queue = (first: number) => show(false, `?fromTill=true&ids=2&ids=3&ids=1&open=${first}`)
+const title = () => dialog()?.querySelector('h2')?.textContent
+const next = 'ตัวถัดไปในงานค้าง'
+
+test('POS-03/S68 POS-03/S75 the pressed one is open at once, and the next follow in the order of the pending work up to the last', async () => {
+  await queue(2)
+  expect(title()).toBe('Made-up two')
+  let come: (() => void) | undefined
+  holdList = new Promise((done) => { come = done })
+  await push(next)
+  await push(next) // it is busy, so this begins nothing
+  come?.()
+  await settle()
+  expect(title()).toBe('Made-up three')
+  await push(next)
+  expect([title(), button(next)]).toEqual(['Made-up one', undefined])
+  await push('ปิด')
+  expect(dialog()).toBeUndefined()
+})
+
+test('POS-03/S75 what somebody confirmed since is passed over, also after this one was', async () => {
+  await queue(2)
+  confirmed = () => { waits = [3, 1] }
+  await push('ข้อมูลถูกแล้ว')
+  waits = [1]
+  await push(next)
+  expect(title()).toBe('Made-up one')
+})
+
+test('POS-03/S75 when none waits any more, or nobody knows, this one stays and it is said', async () => {
+  await queue(2)
+  waits = undefined
+  await push(next)
+  expect([title(), dialog()?.textContent.includes('ไม่ทราบว่าตัวใดยังค้าง')]).toEqual(['Made-up two', true])
+  waits = [2]
+  await push(next)
+  expect([title(), dialog()?.textContent.includes('ไม่มีตัวถัดไปที่ยังค้างแล้ว'), button(next), dialog()?.contains(document.activeElement)]).toEqual(['Made-up two', true, undefined, true])
+  await push('ข้อมูลถูกแล้ว')
+  expect([dialog()?.textContent.includes('ยืนยันแล้วว่าข้อมูลถูก'), dialog()?.textContent.includes('ไม่มีตัวถัดไป')]).toEqual([true, false])
+})
+
+test('POS-03/S75 the next one does not come over what somebody began to type', async () => {
+  await queue(2)
+  let come: (() => void) | undefined
+  holdList = new Promise((done) => { come = done })
+  await push(next)
+  await push('แก้ข้อมูลสินค้า')
+  const name = [...dialog()?.querySelectorAll('input') ?? []].find((each) => each.value === 'Made-up two') ?? expect.fail('no form')
+  await choose(name, 'Made-up typed')
+  come?.()
+  await settle()
+  expect([name.isConnected, name.value]).toEqual([true, 'Made-up typed'])
+})
+
+test('POS-03/S68 the pressed one does not wait any more: it is said, and nothing opens. Without the pending work there is no next', async () => {
+  waits = [1]
+  await queue(2)
+  expect([dialog(), document.body.textContent.includes('สินค้าที่กดมาไม่ค้างแล้ว')]).toEqual([undefined, true])
+  await open('Made-up one')
+  expect([title(), button(next)]).toEqual(['Made-up one', undefined])
+})
+
+test('POS-03/S76 while the price is loaded for the first time it says so, and not that it could not be', async () => {
+  let come: (() => void) | undefined
+  holdPrices = new Promise((done) => { come = done })
+  await open('Made-up one', true)
+  expect([part()?.textContent.includes('กำลังโหลดราคา…'), part()?.textContent.includes('โหลดราคาไม่ได้'), button('ข้อมูลถูกแล้ว')?.getAttribute('aria-disabled')]).toEqual([true, false, 'true'])
+  come?.()
+  await settle()
+  expect([part()?.textContent.includes('กำลังโหลดราคา…'), part()?.textContent.includes('ราคาปลีก 27.00 บาท')]).toEqual([false, true])
 })
