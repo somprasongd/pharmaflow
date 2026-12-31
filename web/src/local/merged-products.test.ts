@@ -160,6 +160,19 @@ test('POS-03/S211 what is known of the main drug is said of the one that the dat
   for (const less of [[], [{ ...of, ingredientsKnown: 'unknown' as const, ingredientIds: [] }], [{ ...of, ingredientsKnown: 'partial' as const }]]) expect([look(less)[3], look(less, null)[3]]).toEqual([true, false])
 })
 
+test('POS-03/S217 what waited for a pharmacist, and was accepted so, waits only until all that is in the main one is known', () => {
+  const at = (cart: Cart, ingredientsKnown: 'partial' | 'complete', its: Partial<ProductInShop['product']> = {}) => {
+    const there = { ...around([merged(as(main, { ...drug, ...its }))], []), drugs: lookIn({ ...drugSet().data!, products: [{ id: 1, ingredientsKnown, ingredientIds: [1], area: 'systemic', isChecked: true }] }) }
+    const day = standIns(cart, new Map(), there, there.mains)
+    const { stops, changes: shown } = checkCart(cart, day)
+    return { cart: acceptChanges(cart, day, shown).cart, waits: stops.some(({ because }) => because === 'waits_for_pharmacist') }
+  }
+  const first = at(put(around([main, as(old, drug)]), [20, 200, 1]), 'partial')
+  const seen = at(first.cart, 'partial')
+  expect([first.waits, seen.waits, seen.cart.seen[0]!.product.needsPharmacist]).toEqual([true, true, true])
+  expect([at(seen.cart, 'complete').waits, at(seen.cart, 'complete', { needsPharmacist: true }).waits]).toEqual([false, true])
+})
+
 test('POS-03/S147 the main one in a bill that has the other one says that it is the same', () => {
   const [before, there] = [put(around([main, old]), [20, 200, 1]), around([merged()], [])]
   const cart = addProduct(before, there, 1, 10, 1).cart

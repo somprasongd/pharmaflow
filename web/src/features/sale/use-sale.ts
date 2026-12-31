@@ -100,8 +100,8 @@ function settle(now: State, its: Now): State {
 }
 
 const oldUnit = { kind: 'warn' as const, title: 'จำนวนในบิลยังเป็นของหน่วยเดิม นับใหม่ก่อนขาย' }
-/** With the main product in place of each that is the same as it. Whoever sells is told once of another name or unit, of lines that became one, and of what does not hold any more. */
 const tooMuch = 'ยังรับเงินไม่ได้ เพราะจำนวนมากเกินไปเมื่อนับเป็นหน่วยของร้าน'
+/** With the main product in place of each that is the same as it. Whoever sells is told once of another name or unit, of lines that became one, and of what does not hold any more. */
 function turnMain(before: State, around: Now, mains: Mains): State {
   const { cart, turned, cleared, tooMany } = withMain(before.cart, around, mains)
   const [old, over] = [before.troubles.find(({ title }) => title === tooMuch), tooMany.map(({ productId, unitId, quantity }) => {

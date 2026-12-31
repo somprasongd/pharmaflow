@@ -100,10 +100,11 @@ export function standIns<Its extends { products: ReadonlyMap<number, ProductOnDa
     const main = products.has(id) ? undefined : products.get(mainIn(mains, id)?.product ?? 0)
     if (!main) return []
     const isDrugNow = isStricter(main.product, product)
+    // Once whoever sells accepted that it waits, it was seen so. It does no longer when the main one does not, and all that is in it is known.
     const isUnknown = product.hasIngredient === true && !!drugs && drugs.inProduct(mainOf(id)).known !== 'complete'
     return [{
       id, tradeName: names.get(id) ?? main.tradeName, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: product.dosageForm ?? null, timesSold: null, stock: null, cost: null, isStandIn: true,
-      cannotSellBecause: isDrugNow ? ['named_like_drug'] : isUnknown ? ['not_confirmed'] : [], product: { ...product, namedLikeDrug: product.namedLikeDrug || isDrugNow, needsPharmacist: product.needsPharmacist || isUnknown }, units: units.map((u) => ({ ...u, barcodes: [] })),
+      cannotSellBecause: isDrugNow ? ['named_like_drug'] : isUnknown ? ['not_confirmed'] : [], product: { ...product, namedLikeDrug: product.namedLikeDrug || isDrugNow, needsPharmacist: isUnknown || (product.needsPharmacist && main.product.needsPharmacist) }, units: units.map((u) => ({ ...u, barcodes: [] })),
     }]
   }) : []
   if (!all.length) return day
