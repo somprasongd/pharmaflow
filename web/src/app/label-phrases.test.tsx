@@ -28,7 +28,7 @@ let phrases: LabelPhrase[] | undefined
 let sent: OwnLabelWritten[]
 let refused: { status: number; code: string; message: string; fields?: { field: string; message: string }[] } | undefined
 beforeEach(() => {
-  has = { 12: { details: details('Made-up 12'), labels: labels() }, 13: { details: details('Made-up 13'), labels: labels({ labels: [label('LBL-A')], noneBecause: null }) } }
+  has = { 12: { details: details('Made-up 12'), labels: labels() }, 13: { details: details('Made-up 13'), labels: labels({ drugKey: 'k13', labels: [label('LBL-A')], noneBecause: null }) } }
   ;[phrases, sent, refused] = [all, [], undefined]
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit = {}) => {
     const { pathname, searchParams } = new URL(path, 'http://localhost')
@@ -238,7 +238,7 @@ const seek = async (id: number) => {
 }
 const other = async (id: number) => { await open('คัดลอกจากยาอื่น'); await seek(id) }
 test('LBL-03/S104 of another drug only labels that are used can be taken, and it is a new label of this product', async () => {
-  has[13]!.labels = labels({ labels: [label('LBL-A'), label('OWN-7', { name: 'รับแล้วสมมติ' })], noneBecause: null, own: [own(7, true, [half], 'รับแล้วสมมติ'), own(8, null, [half], 'ร่างสมมติ'), own(9, false, [half], 'ไม่รับสมมติ')], ended: [own(6, true, [half], 'เลิกใช้สมมติ')] })
+  has[13]!.labels = labels({ drugKey: 'k13', labels: [label('LBL-A'), label('OWN-7', { name: 'รับแล้วสมมติ' })], noneBecause: null, own: [own(7, true, [half], 'รับแล้วสมมติ'), own(8, null, [half], 'ร่างสมมติ'), own(9, false, [half], 'ไม่รับสมมติ')], ended: [own(6, true, [half], 'เลิกใช้สมมติ')] })
   await other(12)
   await until(() => expect(boxOf('คัดลอกฉลาก')!.textContent).toContain('เป็นสินค้านี้เอง'))
   await seek(13)
