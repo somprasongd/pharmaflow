@@ -57,6 +57,7 @@ type Merged struct {
 	Name              string
 	Strength          *string
 	NeedsClassifier   bool // only who may classify drugs splits them
+	IsNoDrug          bool // by itself, and nothing stops the sale
 	At                time.Time
 	By                int64
 }
@@ -65,7 +66,7 @@ type Merged struct {
 func MergedInto(ctx context.Context, r db.Reader, products []int64) (all []Merged, err error) {
 	rows, err := catalogdb.New(r).ListMergedInto(ctx, products)
 	for _, m := range rows {
-		all = append(all, Merged{m.ID, m.ProductID, m.IntoID, m.Unit, m.Factor, m.TradeName, m.StrengthText, m.NeedsClassifier, m.CreatedAt.Time, m.CreatedBy})
+		all = append(all, Merged{m.ID, m.ProductID, m.IntoID, m.Unit, m.Factor, m.TradeName, m.StrengthText, m.NeedsClassifier, m.IsNoDrug, m.CreatedAt.Time, m.CreatedBy})
 	}
 	return all, err
 }

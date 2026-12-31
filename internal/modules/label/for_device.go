@@ -49,7 +49,10 @@ func (s *Service) forDevice(ctx context.Context, who db.Actor, haveTexts, havePr
 		if out.TextsVersion, out.Texts, err = unlessKept(texts, haveTexts); err != nil {
 			return err
 		}
-		out.ProductsVersion, out.Products, err = unlessKept(products, haveProducts)
+		if out.ProductsVersion, out.Products, err = unlessKept(products, haveProducts); err != nil {
+			return err
+		}
+		out.ToTick, err = s.phrasesOf(ctx, r, isWarning)
 		return err
 	})
 	return out, err

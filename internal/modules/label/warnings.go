@@ -18,6 +18,11 @@ const warningAdded, warningEnded = "label.warning_added", "label.warning_ended"
 
 var errNoWarning = problem.New(problem.NotFound, "not_found", "ไม่พบคำเตือนนี้ของร้าน")
 
+// isWarning is of the parts of the central data that go in the field for warnings.
+func isWarning(part labelapi.LabelPhrasePart) bool {
+	return part == labelapi.LabelPhrasePartWarning || part == labelapi.LabelPhrasePartStorage
+}
+
 func wrongWarning(message string) error {
 	return problem.Wrong(problem.Field{Name: "text", Message: message})
 }
@@ -46,7 +51,7 @@ func (s *Service) addWarning(ctx context.Context, who db.Actor, typed string) (o
 		if err != nil {
 			return err
 		} else if slices.ContainsFunc(central, func(p drugref.PhraseToChoose) bool {
-			return p.Text == *text && (p.Part == string(labelapi.LabelPhrasePartWarning) || p.Part == string(labelapi.LabelPhrasePartStorage))
+			return p.Text == *text && isWarning(labelapi.LabelPhrasePart(p.Part))
 		}) {
 			return wrongWarning("มีข้อความกลางนี้ให้ติ๊กอยู่แล้ว")
 		}

@@ -1,4 +1,4 @@
-import { LabelAudience, LabelDoseSource, LabelLineField, NoLabel, type ChosenLabel, type DrugLabel, type LabelLine, type LabelSet, type LabelSource, type LabelsOfProduct as SentLabels } from '@/api/api.gen.schemas'
+import { LabelAudience, LabelDoseSource, LabelLineField, LabelPhrasePart, NoLabel, type ChosenLabel, type DrugLabel, type LabelLine, type LabelPhrase, type LabelPhrases, type LabelSet, type LabelSource, type LabelsOfProduct as SentLabels, type LabelWarning } from '@/api/api.gen.schemas'
 import { isWhole } from './cart'
 import { fields, id, is, list, NotRight, oneOf, orNull, text, yesOrNo } from './read'
 import type { SaleSet, Till } from './sale-data'
@@ -18,13 +18,16 @@ const chosen = list(fields<ChosenLabel>({ code: text, audience: oneOf(LabelAudie
 /** isToChooseAgain: undefined: a server or a page from before it was said. Then nobody knows it. */
 type LabelsOfProduct = Omit<SentLabels, 'isToChooseAgain'> & { isToChooseAgain: boolean | undefined }
 const product = fields<LabelsOfProduct>({ id, labelKey: text, labels: list(text), toChoose: list(text), noneBecause: orNull(oneOf(NoLabel)), chosen: (x) => (x === undefined ? [] : chosen(x)), isToChooseAgain: (x) => (x === undefined ? x : yesOrNo(x)) })
-type Labels = Omit<LabelSet, 'products'> & { products: LabelsOfProduct[] | null }
-const all = fields<Labels>({ shopId: id, deviceId: id, textsVersion: text, texts: orNull(list(label)), productsVersion: text, products: orNull(list(product)) })
+const phrases = fields<LabelPhrases>({ phrases: list(fields<LabelPhrase>({ code: text, part: oneOf(LabelPhrasePart), text, marks: list(text) })), warnings: list(fields<LabelWarning>({ id, text })) })
+/** toTick: null: a server from before it was said. */
+type Labels = Omit<LabelSet, 'products' | 'toTick'> & { products: LabelsOfProduct[] | null; toTick: LabelPhrases | null }
+const all = fields<Labels>({ shopId: id, deviceId: id, textsVersion: text, texts: orNull(list(label)), productsVersion: text, products: orNull(list(product)), toTick: (x) => (x === undefined ? null : phrases(x)) })
 
 /** The number goes up whenever something in it means something else. What was kept in another form is not used. */
 const formKey = 'labels 1'
-/** All but the texts, and how many there have to be. mark: another one each time that something is kept. from, until: by the clock of the server, when to ask again whatever happens. */
-interface HeadRow extends Till, Pick<LabelSet, 'textsVersion' | 'productsVersion'> { key: typeof formKey; mark: number; texts: number; products: LabelsOfProduct[]; epoch: string; central: number | null; from: number; until: number }
+export type TickList = LabelPhrases
+/** All but the texts, and how many there have to be. toTick: not there: kept by a page from before it was said, so it is asked for. mark: another one each time that something is kept. from, until: by the clock of the server, when to ask again whatever happens. */
+interface HeadRow extends Till, Pick<LabelSet, 'textsVersion' | 'productsVersion'> { key: typeof formKey; mark: number; texts: number; products: LabelsOfProduct[]; toTick?: LabelPhrases | null; epoch: string; central: number | null; from: number; until: number }
 interface TextRow { key: string; label: DrugLabel }
 const keyOf = (code: string) => `text ${code}`
 
@@ -76,7 +79,7 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
         const [kept, count] = [await head(), await labels.count()]
         if (!kept) return { ...now, mark: null }
         const isAll = count === kept.texts + 1 && !kept.products.some(isCut)
-        if (isAll && isSame(kept, set) && kept.epoch === now.epoch && (central ?? kept.central) === kept.central && now.from >= kept.from && now.from < kept.until && isOf(kept.products, set)) return null
+        if (isAll && kept.toTick !== undefined && isSame(kept, set) && kept.epoch === now.epoch && (central ?? kept.central) === kept.central && now.from >= kept.from && now.from < kept.until && isOf(kept.products, set)) return null
         return { ...now, mark: kept.mark, ...(isAll && { haveTexts: kept.textsVersion, haveProducts: kept.productsVersion }) }
       })
       return asked && 'is' in asked && asked.because === 'storage' ? { ...now, mark: 'unread' } : asked
@@ -86,7 +89,7 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
     async take(sent: unknown, { mark, haveTexts, haveProducts, ...now }: AskedLabels): Promise<SavedLabels> {
       let its: Labels
       try { fits(its = all(sent)) } catch (e) { if (e instanceof NotRight) return wrong(e.where); throw e }
-      const { shopId, deviceId, texts, textsVersion, productsVersion } = its
+      const { shopId, deviceId, texts, textsVersion, productsVersion, toTick } = its
       if (!texts && textsVersion !== haveTexts) return wrong('.textsVersion')
       if (!its.products && productsVersion !== haveProducts) return wrong('.productsVersion')
       return inOne('rw', [rows, labels], async (): Promise<SavedLabels> => {
@@ -101,9 +104,15 @@ export function labelStore({ db, inOne }: Pick<Store, 'db' | 'inOne'>) {
           await labels.clear()
           await labels.bulkAdd(texts.map((each) => ({ key: keyOf(each.code), label: each })))
         }
-        await labels.put({ ...now, key: formKey, shopId, deviceId, mark: Math.random(), textsVersion, productsVersion, products, texts: texts?.length ?? kept!.texts, until: now.from + spacing * (1 + Math.random()) })
+        await labels.put({ ...now, key: formKey, shopId, deviceId, mark: Math.random(), textsVersion, productsVersion, products, toTick, texts: texts?.length ?? kept!.texts, until: now.from + spacing * (1 + Math.random()) })
         return { is: 'saved' }
       })
+    },
+
+    /** What somebody can put in the field for warnings. Null: this device does not have it, or cannot read it. */
+    async toTick(set: SaleSet): Promise<LabelPhrases | null> {
+      const kept = await inOne('r', [labels], async () => ({ is: 'read' as const, head: await head() }))
+      return kept.is === 'read' && kept.head && isSame(kept.head, set) && kept.head.epoch === set.epoch ? (kept.head.toTick ?? null) : null
     },
 
     /** Of one product of the set that is sold from now. */

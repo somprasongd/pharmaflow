@@ -25,8 +25,9 @@ export interface JustSold { bill: KeptBill; how: 'sold' | 'again' | 'otherwise' 
 export interface Taker { name: string | null; age: { years: number; months: number | null } | null }
 /** What somebody typed or chose in the labels before the payment (LBL-01, S26). In memory alone and never in a log, as the answers. Missing: they did not touch it. signer: '' for nobody. picks: by line, the code of a label or '' for none.
  *  edits, wroteFor: by line, label and field, the text, and the age and the name that were typed then. A line is the key of it in the cart, and its place in the bill after the payment.
+ *  ticked: by line and label, the warnings of the central data that somebody put in and no pharmacist checked, and the age then.
  *  unsure: products of which a text went, as nobody can tell which line it is of. */
-export interface LabelDraft { name?: string | undefined; years?: string | undefined; months?: string | undefined; signer?: string; picks: Readonly<Record<number, string>>; edits: Readonly<Record<string, Partial<Record<LabelLineField, string>>>>; wroteFor: Readonly<Record<string, readonly [age: string, name: string]>>; unsure?: readonly number[] }
+export interface LabelDraft { name?: string | undefined; years?: string | undefined; months?: string | undefined; signer?: string; picks: Readonly<Record<number, string>>; edits: Readonly<Record<string, Partial<Record<LabelLineField, string>>>>; wroteFor: Readonly<Record<string, readonly [age: string, name: string]>>; ticked?: Readonly<Record<string, { age: string; unchecked: readonly string[] }>>; unsure?: readonly number[] }
 
 export function takerOf({ receiver, answers }: Partial<Cart>): Taker | undefined {
   const age = answers?.age.is === 'yes' ? { years: answers.age.years, months: answers.age.months } : null
@@ -44,14 +45,14 @@ const byPlace = (was: readonly Line[], now: readonly Line[]) => (line: Line) => 
 /** What was typed for a drug goes with that drug, or goes away. */
 function withLines(draft: LabelDraft, was: readonly Line[], now: readonly Line[], how: typeof byKey): LabelDraft {
   const to = new Map(was.map((line) => [line.key, how(was, now)(line)?.key]))
-  const [picks, edits, wroteFor] = [draft.picks, draft.edits, draft.wroteFor].map((all) => Object.fromEntries(Object.entries(all).flatMap(([id, its]) => {
+  const [picks, edits, wroteFor, ticked] = [draft.picks, draft.edits, draft.wroteFor, draft.ticked ?? {}].map((all) => Object.fromEntries(Object.entries(all).flatMap(([id, its]) => {
     const [key, ...rest] = id.split(' ')
     const at = to.get(Number(key))
     return at === undefined ? [] : [[[at, ...rest].join(' '), its]]
-  }))) as [LabelDraft['picks'], LabelDraft['edits'], LabelDraft['wroteFor']]
+  }))) as [LabelDraft['picks'], LabelDraft['edits'], LabelDraft['wroteFor'], NonNullable<LabelDraft['ticked']>]
   const typed = new Set(Object.keys({ ...draft.picks, ...draft.edits }).map((id) => Number(id.split(' ')[0])))
   const gone = was.filter(({ key }) => typed.has(key) && to.get(key) === undefined).map(({ productId }) => productId)
-  return { ...draft, picks, edits, wroteFor, unsure: [...(draft.unsure ?? []), ...gone].filter((id) => now.some(({ productId }) => productId === id)) }
+  return { ...draft, picks, edits, wroteFor, ticked, unsure: [...(draft.unsure ?? []), ...gone].filter((id) => now.some(({ productId }) => productId === id)) }
 }
 /** The one place that says what of the labels is still of this person and these drugs, as the cart changes: nothing for another person, or once the answers were too old. Another age may be of the same one, and the dialog asks to read it again.
  *  It cannot see that somebody asks a new one of whom nothing was known: that says it itself (dropDraft). */

@@ -30,6 +30,7 @@ const cart = fields({
   lines: list(fields({
     key: id, productId: id, unitId: id, quantity: is(isQuantity), given: given(isLineDiscount),
     picked: orNull(list(fields({ lotId: id, quantity: id }))), newLotExpiresOn: orNull(is((x) => typeof x === 'string')), was: is((x) => x === undefined || isWhole(x, 1)),
+    saw: (x) => (x === undefined ? null : fields({ unitId: id, quantity: is(isQuantity), among: id, satang: orNull(is((n) => isWhole(n, 0))), isOther: is((n) => typeof n === 'boolean') })(x)),
   })),
   discount: given(isBillDiscount),
   seen: list(fields({ productId: id, at: is(Number.isSafeInteger), today: is((x) => typeof x === 'string'), topics: only(topicNames), product: only(productFields), units: list(only(unitFields)), lots: is(Array.isArray) })),

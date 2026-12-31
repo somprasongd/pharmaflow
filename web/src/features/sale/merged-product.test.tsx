@@ -71,7 +71,7 @@ test('POS-03/S146 the quick button of one that is the same as another by now sho
   expect([bill(), document.querySelector('[data-line]')!.textContent.includes('400.00')]).toEqual([['Demo Alpha 1'], true])
 })
 
-test('POS-03/S214 more than a line can have is told with what it was, and is paid once somebody changed how many', async () => {
+test('POS-03/S214 POS-03/S218 more than a line can have is told with what it was, and is paid once somebody changed how many', async () => {
   const { show, onPay } = await selling([alpha, thing(20, 'Demo Same (สมมติ)')])
   await scan(codeOf(20, 2))
   const count = document.querySelector<HTMLInputElement>('[data-line] input')!
@@ -85,6 +85,13 @@ test('POS-03/S214 more than a line can have is told with what it was, and is pai
   expect([onPay.mock.calls.length, panel().includes('ยังรับเงินไม่ได้')]).toEqual([0, true])
   await press('Escape')
   await say('999')
+  const before = document.querySelector('[aria-label=ต้องชำระ]')!.lastChild!.textContent!
   await show([same(alpha), thing(2, 'Demo Beta (สมมติ)')])
   expect([bill(), document.body.textContent.includes(told)]).toEqual([['Demo Alpha 9990'], false])
+  await press('F4')
+  expect(panel()).toContain(`เดิม ${before} · ตอนนี้ `)
+  await press('Escape')
+  await say('9000')
+  await press('F4')
+  expect([panel().includes('ตอนนี้ '), panel().includes('เดิม ')]).toEqual([true, false])
 })

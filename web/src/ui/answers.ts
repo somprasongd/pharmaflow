@@ -12,6 +12,9 @@ const early = /([\u0E48-\u0E4C]+)([\u0E31\u0E34-\u0E3A\u0E47\u0E4D]+)/g
 /** What somebody typed on one line, as the server keeps it. Only to compare: the server decides. */
 export const plainText = (typed: string) => typed.replace(invisible, '').normalize('NFC').replace(am, (_, inside = '', after = '') => `${inside}${after}\u0E33`).replace(early, '$2$1').replaceAll('\u0E40\u0E40', '\u0E41').trim().replace(/\s+/g, ' ')
 
+/** most: as the server takes it (internal/modules/label). Nothing is cut off as somebody types or pastes, because nobody would see what is not there any more. */
+export const tooLong = (words: string, most = 300) => { const n = [...plainText(words)].length; return n > most ? `ยาว ${n} ตัวอักษร เกินไป ${n - most} ช่องนี้ใส่ได้ไม่เกิน ${most}` : undefined }
+
 /** Null: left empty, so nobody knows. Undefined: not a number that can be kept. */
 export function countOf(typed: string): number | null | undefined {
   const text = withDigits(typed.trim())
