@@ -29,8 +29,8 @@ export type MainFinder = (onPick: (product: ProductToSell) => void) => ReactNode
 export type BalanceOf = (product: ProductToSell, among: number[]) => ReactNode
 
 const pharmacistOnly = 'ให้เภสัชกรที่มีเลขใบประกอบทำ'
-/** As ReadToMerge in queries.sql of the server says it, but for one that was a drug once and that a pharmacist confirmed as something else: only the server knows that. */
-const mayBeDrug = ({ details: { kind }, needsPharmacist, fromTill }: ProductSeen) => !kind || kind === 'drug' || needsPharmacist || !!fromTill?.classSaid
+/** As ReadToMerge in queries.sql of the server says it, but for one that was a drug once and that a pharmacist confirmed as something else, and for the drug that has the barcode: only the server knows those. */
+const mayBeDrug = ({ details: { kind }, needsPharmacist, fromTill }: ProductSeen) => !kind || kind === 'drug' || (needsPharmacist && !fromTill?.isBarcodeOfDrug) || !!fromTill?.classSaid
 /** As needsClassifier in merge.go. */
 function needsPharmacistTo(its: ProductSeen, main: ProductSeen) {
   const [{ kind, legalClass }, of] = [its.details, main.details]

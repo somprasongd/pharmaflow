@@ -428,12 +428,17 @@ func TestMergeKnowsWhatTheTillSaid(t *testing.T) {
 	named, _ := sent(t, s, till(1, 1), fromTill(1, "Made-up product a")) // as a drug in the central data
 	works(t, change(t, s, owner, named.Product, false, func(d *details) { d.TradeName = "Something else" }))
 	equal(t, "POS-03/S160 it had the name of a drug", merge(t, s, owner, named.Product, asSeen(t, s, named.Product, main, box)), "pharmacist_only")
+	equal(t, "POS-03/S236 it waits, and not for its barcode", fmt.Sprint(read(t, s, owner, named.Product).fromTill.IsBarcodeOfDrug), "false")
 	works(t, change(t, s, pharmacist, named.Product, true, func(*details) {}))
 	equal(t, "POS-03/S160 a pharmacist looked", merge(t, s, owner, named.Product, asSeen(t, s, named.Product, main, box)), "<nil>")
 
 	id, was := addedAt(t, s, till(1, 1), 2, "ของสมมติ ข", 1, codeA), addedAt(t, s, till(1, 1), 3, "ของสมมติ ค", 1, codeB)
 	exec(t, d.Owner, fmt.Sprintf("update catalog.till_product set class_said = 'dangerous' where product_id = %d", was))
 	unit := number(t, d, fmt.Sprintf("select id::text from catalog.product_unit where product_id = %d", was))
+	exec(t, d.Owner, fmt.Sprintf("update catalog.product set needs_pharmacist = id = %d", id))
+	_, whys := sent(t, s, till(1, 1), fromTill(2, "ของสมมติ ข"))
+	equal(t, "POS-03/S236 it waits for something else", merge(t, s, owner, id, asSeen(t, s, id, was, unit))+whys, "pharmacist_only[differs]") // from what the till said first
+	exec(t, d.Owner, "update catalog.product set needs_pharmacist = false")
 	equal(t, "POS-03/S160 the main one is no drug now", merge(t, s, owner, id, asSeen(t, s, id, was, unit)), "<nil>")
 }
 
@@ -525,5 +530,17 @@ func TestTheBarcodeOfADrugIsNotForgotten(t *testing.T) {
 	next("they have looked", "[]")
 	equal(t, "POS-03/S235 they split it, and somebody else goes on", page(pharmacist, 0, 0)+" "+page(owner, other, otherBox), "<nil> "+no)
 	next("a pharmacist split them", waits)
-	equal(t, "POS-03/S235 on its page too, only they split it", page(pharmacist, other, otherBox)+" "+page(owner, 0, 0), "<nil> "+no)
+	equal(t, "POS-03/S235 on its page too, only they split it", page(pharmacist, other, otherBox)+" "+page(owner, 0, 0)+" "+page(pharmacist, 0, 0), "<nil> "+no+" <nil>")
+
+	id := number(t, d, "select max(product_id)::text from catalog.till_product")
+	renames := func(who db.Actor, confirm bool, name string) string {
+		return fmt.Sprint(change(t, s, who, id, confirm, func(d *details) { d.TradeName = name }), " ", read(t, s, who, id).cannotSell)
+	}
+	equal(t, "POS-03/S236 it waits, whoever saves it, and the page knows why", fmt.Sprint(renames(owner, false, "Made-up Renamed"), read(t, s, owner, id).fromTill.IsBarcodeOfDrug), "<nil> [not_confirmed]true")
+	next("saved by somebody else", waits)
+	equal(t, "POS-03/S236 a pharmacist confirms it", renames(pharmacist, true, "Made-up Renamed"), "<nil> []")
+	next("a pharmacist confirmed it", "[]")
+	equal(t, "POS-03/S230 still into another thing", page(owner, other, otherBox), no)
+	equal(t, "POS-03/S236 made a drug and back, it waits again", renames(pharmacist, true, "Made-up Renamed")+change(t, s, pharmacist, id, false, func(d *details) { d.Kind, d.LegalClass = ptr("drug"), ptr("dangerous") })+renames(owner, false, "Made-up Renamed"), "<nil> []<nil><nil> [not_confirmed]")
+	next("it waits again", waits)
 }

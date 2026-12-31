@@ -13,7 +13,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
-var manager = viewer{Actor: till, seesCosts: true, seesQueue: true}
+var manager = viewer{Actor: till, seesCosts: true, seesQueue: true, seesPeople: true}
 
 func (s shop) billsAt(t *testing.T, who viewer, now time.Time, p saleapi.ListBillsParams) (out saleapi.BillPage, err error) {
 	t.Helper()

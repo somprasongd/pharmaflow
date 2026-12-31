@@ -1699,7 +1699,7 @@ export interface LabelPrintResults {
 }
 
 /**
- * For whom it was, as somebody entered it. Null: nobody entered anything, or isPersonRemoved
+ * For whom it was, as somebody entered it. Null: nobody entered anything, isPersonRemoved or isPersonHidden
  * @nullable
  */
 export type LabelPerson = {
@@ -1801,6 +1801,8 @@ export interface LabelPrint {
   person: LabelPerson | null;
   /** There was a name or an age, and it was removed since. Say so, and not that it is not known */
   isPersonRemoved: boolean;
+  /** There is a name or an age, and who asks may not see it: only who sells, or may see all health data. Say so */
+  isPersonHidden: boolean;
   labels: PrintedLabel[];
 }
 
@@ -3026,6 +3028,8 @@ export interface ProductFromTill {
   saidBy: string | null;
   /** true: another shop of the group added it, so both are null here though that shop knows them */
   isElsewhere?: boolean;
+  /** true: somebody made it from a bill with the barcode of a drug, or of what may be one. So it waits for a pharmacist, and who may not classify drugs may merge it only into that one */
+  isBarcodeOfDrug?: boolean;
   classSaid?: ClassSaid;
 }
 

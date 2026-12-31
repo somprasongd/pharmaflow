@@ -597,10 +597,10 @@ func TestDiskThatDoesNotAnswer(t *testing.T) {
 		t.Error("files/S11 it does not work again:", err)
 	}
 	// Something slow is not stuck.
-	f.wait = 200 * time.Millisecond
+	f.wait = 2 * time.Second // as in files/S47
 	if err := f.in(t.Context(), all, func(_ *os.Root, going func()) error {
-		for range 20 {
-			time.Sleep(20 * time.Millisecond)
+		for range 25 {
+			time.Sleep(100 * time.Millisecond)
 			going()
 		}
 		return nil

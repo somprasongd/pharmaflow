@@ -189,6 +189,25 @@ func TestTheBarcodeOfAnotherDrug(t *testing.T) {
 		}
 		equal(t, "POS-03/S236 the bill names the drug", ofDrug(int64(i+5)), `false "Made-up A"`)
 	}
+	var own, unit int64
+	if _, err := fmt.Sscan(s.rows(t, "select product_id || ' ' || u.id from catalog.till_product t join catalog.product_unit u using (product_id) where t.name = '"+b.Name+"'"), &own, &unit); err != nil {
+		t.Fatal(err)
+	}
+	byNumber := func(device int64, n int) string { // a bill of a till that has the product in its set
+		l := b.of(2)
+		l.NewProduct, l.Product, l.Unit = "", own, unit
+		all := s.set(t, map[int64]db.Actor{1: till, 2: second}[device]).Products
+		s.send(t, device, event(n), fmt.Sprint(n), body(with(sold(l), func(b *Bill) { b.No = fmt.Sprintf("RX-2569-06-%s-%06d", map[int64]string{1: "A", 2: "B"}[device], n) })))
+		return fmt.Sprint(all[slices.IndexFunc(all, func(p saleapi.ProductInSet) bool { return p.Id == own })].CannotSellBecause, " ", strings.Contains(s.rows(t, fmt.Sprintf(whys, n)), "not_confirmed"))
+	}
+	const saved = "update catalog.product set updated_at = '2026-01-01Z'" // before those bills, or they say only that it changed since
+	s.run(t, saved)
+	equal(t, "POS-03/S236 by its number, of both tills", byNumber(1, 7)+", "+byNumber(2, 8), "[not_confirmed] true, [not_confirmed] true")
+	s.run(t, fmt.Sprintf("update catalog.product set needs_pharmacist = false, checked_by = 11, checked_at = now() where id = %d; "+saved, own))
+	equal(t, "POS-03/S236 a pharmacist confirmed it", byNumber(1, 9)+", "+byNumber(2, 10), "[] false, [] false")
+	if got := s.next(t, 1, 11, b); strings.Contains(got, NewBarcodeOfDrug) || strings.Contains(got, "not_confirmed") {
+		t.Errorf("POS-03/S236 as the till added it: %s", got)
+	}
 }
 
 func TestWhyTheNextBillWaits(t *testing.T) {

@@ -10,10 +10,10 @@ select exists (select from catalog.product_merge m where m.product_id = sqlc.arg
 select exists (select from catalog.product_merge m where m.into_id = sqlc.arg(id) and m.undone_at is null and m.into_unit_id = coalesce(sqlc.narg(unit)::bigint, m.into_unit_id))::boolean;
 
 -- name: ReadToMerge :one
--- may_be_drug: it is one, may be one, or somebody said once that it is. Only the first of those has a legal class that counts. can_be_sold: as PricedUnits.
+-- may_be_drug: it is one, may be one, or somebody said once that it is. That it waits only for its barcode does not count: barcode_drug asks who may say more. Only the first of those has a legal class that counts. can_be_sold: as PricedUnits.
 select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, t.name as till_name, (p.checked_at is not null)::boolean as is_checked,
   (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked, (t.id is not null)::boolean as from_till,
-  (p.kind is null or p.kind = 'drug' or p.was_drug or p.needs_pharmacist or p.named_like_drug or t.class_said is not null)::boolean as may_be_drug,
+  (p.kind is null or p.kind = 'drug' or p.was_drug or p.needs_pharmacist and t.barcode_drug is null or p.named_like_drug or t.class_said is not null)::boolean as may_be_drug,
   (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}' and coalesce(p.legal_class in ('general', 'dangerous', 'special'), true))::boolean as can_be_sold,
   exists (select from catalog.product_merge o where o.into_id = p.id and o.undone_at is null)::boolean as is_main, m.into_id, m.into_unit_id, t.barcode_drug
 from catalog.product p left join catalog.till_product t on t.product_id = p.id left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null where p.id = sqlc.arg(id);
@@ -50,7 +50,7 @@ select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p
   p.has_ingredient, p.ingredients_complete, p.manufacturer, p.registration_no, p.picture_file_id, p.picture_to_check, p.version, u.name as base_unit,
   s.version as shop_version, s.storage_place, s.reorder_point, coalesce(s.is_quick, false)::boolean as is_quick, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
-  (t.id is not null)::boolean as from_till, (t.id is not null and h.id is null)::boolean as till_elsewhere, h.said_at, h.said_by, h.class_said, h.class_by, h.class_at,
+  (t.id is not null)::boolean as from_till, (t.id is not null and h.id is null)::boolean as till_elsewhere, (t.barcode_drug is not null)::boolean as is_barcode_of_drug, h.said_at, h.said_by, h.class_said, h.class_by, h.class_at,
   coalesce(h.id is null and p.checked_at = t.class_at and p.checked_by = t.class_by, false)::boolean as checked_elsewhere, (t.id is not null and t.looked_at is null)::boolean as waits_from_till,
   main.id as main_id, main.trade_name as main_name, main.strength_text as main_strength
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
@@ -499,7 +499,7 @@ select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || sqlc.ar
 
 -- name: FindTillProduct :one
 -- The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one. was_checked: also when it was merged into one that is, or when somebody who may classify drugs merged what the till called a drug into what is none. That ends with the merge.
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, t.barcode_drug, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at, main.checked_at) is not null or coalesce(t.class_said is not null and m.needs_classifier and main.kind <> 'drug' and not main.named_like_drug and not main.needs_pharmacist, false))::boolean as was_checked, main.id as main_id, main.trade_name as main_name, into_unit.name as main_unit, m.factor as main_factor, main.kind as main_kind, main.legal_class as main_class,
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, (t.barcode_drug is not null and p.needs_pharmacist)::boolean as waits_for_barcode, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at, main.checked_at) is not null or coalesce(t.class_said is not null and m.needs_classifier and main.kind <> 'drug' and not main.named_like_drug and not main.needs_pharmacist, false))::boolean as was_checked, main.id as main_id, main.trade_name as main_name, into_unit.name as main_unit, m.factor as main_factor, main.kind as main_kind, main.legal_class as main_class,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id left join catalog.product_unit into_unit on into_unit.id = m.into_unit_id
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);

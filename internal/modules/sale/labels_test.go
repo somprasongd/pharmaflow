@@ -120,7 +120,7 @@ func TestWhoOpensTheLabelsOfABill(t *testing.T) {
 	theirs := but(t, one, `"billEventId":"`+event(1)+`"`, `"billEventId":"09000000-0000-0000-0000-000000000000"`)
 	equal(t, "LBL-04/S17", s.prints(t, till, "", one, of(502, 2, `{"name":null,"years":null,"months":0}`), of(503, 3, "null"))+" "+s.prints(t, branch, "", theirs), "ok ok ok ok")
 	theirBill := s.numbered(t, 2, 0)
-	there := viewer{Actor: branch}
+	there := viewer{Actor: branch, seesPeople: true}
 	onlyOwn := manager
 	onlyOwn.onlyOwn, onlyOwn.Staff = true, 3
 	for what, ask := range map[string]struct {
@@ -183,4 +183,77 @@ func TestLabelsOfABillThatNobodyCouldRead(t *testing.T) {
 	whys("LBL-04/S19 of a bill that could be read", 1, "")
 	s.send(t, 1, event(1), "1", body(bill(1, pieces(1, 1))))
 	whys("LBL-04/S19 of one that came as something else", 1, BillOther)
+}
+
+func TestLabelsOfABillThatFailedFirst(t *testing.T) {
+	s, one := withBill(t), sample(t)
+	n := 600
+	seen := func(bill int) (out string) {
+		t.Helper()
+		got, err := s.labelsOf(t, manager, s.numbered(t, 1, bill))
+		for _, p := range got.Prints {
+			out += fmt.Sprint(p.Checks)
+		}
+		return out + fmt.Sprint(err)
+	}
+	prints := func(scenario string, bill int, want string) {
+		t.Helper()
+		n++
+		equal(t, scenario, s.prints(t, till, "", asPrint(t, one, n, bill)), "ok")
+		equal(t, scenario+", and why", s.rows(t, onlyChecks), "1:"+want)
+	}
+	texts := map[int]string{}
+	for i := 4; i <= 7; i++ {
+		texts[i] = body(bill(i, pieces(1, 1), pieces(2, 1)))
+	}
+	plain := texts[7]
+	texts[5], texts[7] = strings.Replace(texts[5], "{", `{"coupon":1,`, 1), strings.Replace(plain, "{", `{"coupon":1,`, 1)
+	s.run(t, "create function public.fail() returns trigger language plpgsql as $$ begin raise exception 'made up'; end $$; create trigger fail before insert on sale.sale_payment for each row execute function public.fail()")
+	for i := 4; i <= 7; i++ {
+		equal(t, "LBL-04/S20 it fails", s.send(t, 1, event(i), fmt.Sprint(i), texts[i]), keptAnswer)
+	}
+	s.run(t, "drop trigger fail on sale.sale_payment")
+	texts[6], texts[7] = body(bill(6, pieces(1, 2), pieces(2, 1))), plain
+	for i := 4; i <= 7; i++ {
+		if got := s.send(t, 1, event(i), fmt.Sprint(i), texts[i]); !strings.HasPrefix(got, `{"result":"recorded"`) {
+			t.Fatal(got)
+		}
+	}
+	prints("LBL-04/S20 the same bill", 4, "")
+	prints("LBL-04/S20 with a field that nobody knows", 5, "")
+	prints("LBL-04/S20 another bill", 6, BillOther)
+	prints("LBL-04/S20 other only in a field that nobody knows", 7, BillOther)
+	equal(t, "LBL-04/S20 when they are opened", seen(4)+seen(5)+seen(6), "[]<nil>[]<nil>[bill_other]<nil>")
+
+	s.send(t, 1, event(4), "4", body(bill(4, pieces(1, 3))))
+	s.send(t, 1, event(5), "5", strings.Replace(texts[5], `"coupon":1`, `"coupon":2`, 1))
+	equal(t, "LBL-04/S21", seen(4)+seen(5)+seen(6), "[bill_other]<nil>[bill_other]<nil>[bill_other]<nil>")
+	prints("LBL-04/S21 and one that comes later", 4, BillOther)
+	equal(t, "LBL-04/S21 said once", seen(4), "[bill_other][bill_other]<nil>")
+}
+
+func TestWhoSeesForWhomALabelWas(t *testing.T) {
+	s, one := withBill(t), sample(t)
+	const person = `{"name":"สมมติ ผู้รับยา","years":5,"months":6}`
+	equal(t, "LBL-04/S22", s.prints(t, till, "", one, asPrint(t, but(t, one, person, "null", `"2026-08-01`, `"2026-08-02`), 502, 1)), "ok ok")
+	seen := func(who viewer) string {
+		t.Helper()
+		got, err := s.labelsOf(t, who, 1)
+		if err != nil || len(got.Prints) != 2 || brief(got) != "false [], 0801[] false 1:2:false 2:1:true, 0802[] false 1:2:false 2:1:true" {
+			t.Fatal(brief(got), err)
+		}
+		out := ""
+		for _, p := range got.Prints {
+			out += fmt.Sprint(body(p.Person), p.IsPersonHidden, p.IsPersonRemoved, " ")
+		}
+		return out
+	}
+	other := manager
+	other.seesPeople = false
+	equal(t, "LBL-04/S22 who may not", seen(other), "nulltrue false nullfalse false ")
+	equal(t, "LBL-04/S22 no trace of a name that nobody saw", s.rows(t, whoLooked), "")
+	equal(t, "LBL-04/S22 who may", seen(manager), `{"months":6,"name":"สมมติ ผู้รับยา","years":5}false false nullfalse false `)
+	equal(t, "LBL-04/S22 and the trace", s.rows(t, whoLooked), "1 1 1 sale.sale 1 event")
+	s.run(t, "select set_config('pf.shop_id', '1', true), set_config('pf.staff_id', '1', true), set_config('pf.action', 'made.up', true); delete from sale.label_print_person where id = 1")
+	equal(t, "LBL-04/S22 removed for all of them", seen(other)+seen(manager), strings.Repeat("nullfalse true nullfalse false ", 2))
 }

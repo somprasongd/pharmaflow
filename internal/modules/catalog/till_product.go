@@ -50,7 +50,7 @@ const (
 	TillBarcodeWrong     TillWhy = "barcode_wrong"     // with this one and the next two it has no barcode
 	TillBarcodeForbidden TillWhy = "barcode_forbidden" // it may be the number of an ID card
 	TillBarcodeTaken     TillWhy = "barcode_taken"
-	TillBarcodeOfDrug    TillWhy = "barcode_of_drug" // what has it is a drug, or may be one. With TillBarcodeTaken, or alone for a product that a person made from a bill and that is merged into nothing
+	TillBarcodeOfDrug    TillWhy = "barcode_of_drug" // what has it is a drug, or may be one. With TillBarcodeTaken, or alone for a product that a person made from a bill, until it is merged or a pharmacist confirms it
 )
 
 // AddedFromTill is the product and its base unit, or 0 when it cannot be made. Whys about the barcode come only the first time.
@@ -96,6 +96,12 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 		}
 		is.waits, out.WasChecked, add.Checked = !is.checked, is.checked, is.checked
 	}
+	if in.Line != nil {
+		if add.BarcodeDrug, err = in.drugOfBarcode(ctx, q, shop); err != nil {
+			return out, err
+		}
+		is.waits = !is.checked && (is.waits || add.BarcodeDrug != nil) // else every till sells it as no drug once somebody splits it
+	}
 	if is.likeDrug, err = s.namedLikeDrug(ctx, tx, d); err != nil {
 		return out, err
 	} else if is.likeDrug {
@@ -111,15 +117,12 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 	}
 	out.Unit = made[0].ID
 	add.Product = out.Product
-	if in.Line != nil {
-		add.BarcodeDrug, err = in.drugOfBarcode(ctx, q, shop)
-	} else {
-		var whys []TillWhy
-		add.BarcodeID, whys, err = addTillBarcode(ctx, q, shop, out.Unit, in)
-		out.Whys = append(out.Whys, whys...)
-	}
-	if err != nil {
-		return out, err
+	if in.Line == nil {
+		barcode, whys, err := addTillBarcode(ctx, q, shop, out.Unit, in)
+		if err != nil {
+			return out, err
+		}
+		out.Whys, add.BarcodeID = append(out.Whys, whys...), barcode
 	}
 	if add.SaidBy, add.SaidAt, err = saidHere(ctx, tx, in.By, in.At); err != nil {
 		return out, err
@@ -155,7 +158,7 @@ func (in FromTill) whysAgain(first catalogdb.FindTillProductRow) (whys []TillWhy
 	if first.NamedLikeDrug {
 		whys = append(whys, TillLikeDrug)
 	}
-	if first.BarcodeDrug != nil && first.MainID == nil { // into another thing than that drug only who may classify drugs merges it
+	if first.WaitsForBarcode && first.MainID == nil { // into another thing than that drug only who may classify drugs merges it
 		whys = append(whys, TillBarcodeOfDrug)
 	}
 	return whys

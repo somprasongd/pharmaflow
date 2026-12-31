@@ -1205,7 +1205,7 @@ type KeptSet struct {
 // LabelLineField defines model for LabelLineField.
 type LabelLineField string
 
-// LabelPerson For whom it was, as somebody entered it. Null: nobody entered anything, or isPersonRemoved
+// LabelPerson For whom it was, as somebody entered it. Null: nobody entered anything, isPersonRemoved or isPersonHidden
 type LabelPerson struct {
 	Months *int32  `json:"months"`
 	Name   *string `json:"name"`
@@ -1225,11 +1225,14 @@ type LabelPrint struct {
 	// IsBeforeSale Printed from the cart, before the payment
 	IsBeforeSale bool `json:"isBeforeSale"`
 
+	// IsPersonHidden There is a name or an age, and who asks may not see it: only who sells, or may see all health data. Say so
+	IsPersonHidden bool `json:"isPersonHidden"`
+
 	// IsPersonRemoved There was a name or an age, and it was removed since. Say so, and not that it is not known
 	IsPersonRemoved bool           `json:"isPersonRemoved"`
 	Labels          []PrintedLabel `json:"labels"`
 
-	// Person For whom it was, as somebody entered it. Null: nobody entered anything, or isPersonRemoved
+	// Person For whom it was, as somebody entered it. Null: nobody entered anything, isPersonRemoved or isPersonHidden
 	Person     *LabelPerson `json:"person"`
 	Pharmacist *string      `json:"pharmacist"`
 
