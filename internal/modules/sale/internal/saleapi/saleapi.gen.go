@@ -1029,7 +1029,7 @@ type DrugData struct {
 	// PatientTopics What depends on who takes the drug. Not driving, alcohol and the sun: those are advice for everybody, which goes on the label, and nobody is asked about them
 	PatientTopics []PatientTopic `json:"patientTopics"`
 
-	// Products Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one
+	// Products Each that this shop sells and has not suspended. One that is the same as another product by now is here too, with what is in that one. One that is not here cannot be checked: the set to sell with may be newer than this one
 	Products []ProductDrugs `json:"products"`
 }
 

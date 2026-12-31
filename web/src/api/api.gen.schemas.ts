@@ -492,7 +492,7 @@ export interface PatientTopic {
 }
 
 export interface DrugData {
-  /** Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one */
+  /** Each that this shop sells and has not suspended. One that is the same as another product by now is here too, with what is in that one. One that is not here cannot be checked: the set to sell with may be newer than this one */
   products: ProductDrugs[];
   /** All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one */
   ingredients: IngredientInSet[];

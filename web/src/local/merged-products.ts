@@ -95,7 +95,7 @@ export function standIns<Its extends { products: ReadonlyMap<number, ProductOnDa
   const { products, lots, drugs } = day
   // Of what was seen as a thing without any drug in it nobody asked what is in it. When there may be one in the main one, that is stricter.
   const plain = new Set(cart.seen.flatMap((s) => (isPlain(s.product) ? [s.productId] : [])))
-  const mainOf = (id: number) => (!products.has(id) && !plain.has(id) && drugs?.inProduct(id).known === 'not_here' ? mainIn(mains, id)?.product : undefined) ?? id
+  const mainOf = (id: number) => (products.has(id) ? id : plain.has(id) ? 0 : drugs?.inProduct(id).known === 'not_here' ? mainIn(mains, id)?.product ?? id : id)
   const all = mains.size ? cart.seen.flatMap(({ productId: id, product, units }): ProductOnDay[] => {
     const main = products.has(id) ? undefined : products.get(mainIn(mains, id)?.product ?? 0)
     if (!main) return []
