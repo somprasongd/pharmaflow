@@ -7,7 +7,7 @@ import { Button } from '@/ui/button'
 import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
-import { conditionOf, isOfReturn, movedBy, movedWhat } from './lot-words'
+import { conditionOf, isOfCorrection, isOfReturn, movedBy, movedWhat } from './lot-words'
 
 /** The newest moves, when they came with the lot. */
 type Known = Pick<HeldLot, 'moves' | 'hasMoreMoves'>
@@ -52,7 +52,7 @@ export function Moves({ lot, known, onBill }: MovesProps) {
 }
 
 function Move({ move, unit, onBill }: { move: LotMove; unit: string; onBill?: (id: number) => void }) {
-  const { reason, customerReturn: back } = move
+  const { reason, customerReturn: back, origin } = move
   return (
     <li className="wrap-anywhere">
       <p><span className="font-semibold">{movedWhat(move, unit)}</span> · {movedBy(move)}</p>
@@ -60,6 +60,14 @@ function Move({ move, unit, onBill }: { move: LotMove; unit: string; onBill?: (i
       {back && <p>ใบคืน {back.no} ของบิล {back.billNo ?? UNKNOWN} · สภาพที่ลงไว้: <span className="font-semibold">{conditionOf(back.condition)}</span>{back.reason && ` · เหตุผลในใบคืน: ${back.reason}`}</p>}
       {back && onBill && <Button variant="outline" size="sm" className="mt-1" aria-label={`เปิดบิล ${back.billNo ?? UNKNOWN}`} onClick={() => onBill(back.billId)}>เปิดบิล</Button>}
       {!back && isOfReturn(move) && <p>มาจากใบคืน · สภาพที่ลงไว้: {UNKNOWN} เพราะคุณเปิดบิลนั้นไม่ได้</p>}
+      {!origin && isOfCorrection(move) && <p>{UNKNOWN}เหตุเดิมก่อนแก้ใบรับ</p>}
+      {origin && (
+        <div className="mt-1 flex flex-col gap-1 border-l-2 border-border pl-3">
+          <p className="font-semibold">{origin.isSure ? 'เหตุเดิมก่อนแก้ใบรับ' : 'เหตุเดิมก่อนแก้ใบรับ ไม่แน่ว่าเป็นข้อใด ที่อาจใช่:'}</p>
+          <ul aria-label="เหตุเดิม" className="flex flex-col gap-2">{origin.causes.map((each) => <Move key={each.id} move={each} unit={unit} onBill={onBill} />)}</ul>
+          {origin.hasMore && <p>ยังมีเหตุอื่นที่ไม่ได้แสดง</p>}
+        </div>
+      )}
     </li>
   )
 }

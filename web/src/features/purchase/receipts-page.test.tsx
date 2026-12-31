@@ -76,12 +76,16 @@ test('BUY-01/S30 who only pays suppliers is told why there is nothing, and nothi
 test('BUY-05/S49 a confirmed receipt tells what it could not keep apart, also of a product that it does not have', async () => {
   receipt.unkept = [{ productId: 7, lotNo: 'MADE-UP-L7', expiresOn: '2099-12-31', part: 'to_destroy', qty: 1200 }, { productId: 8, lotNo: null, expiresOn: null, part: 'quarantined', qty: 2 }]
   await open('?receipt=1')
-  expect(asked.some((path) => decodeURIComponent(path).includes('ids=1,7,8'))).toBe(true)
-  for (const said of ['กักต่อไม่ได้ 2 รายการ', 'Made-up G ความแรงไม่ทราบ · Lot MADE-UP-L7 · หมดอายุ 31 ธ.ค. 2642 · รอทำลาย 1,200 เม็ด', 'สินค้าเลข 8', 'Lot ไม่ทราบ · หมดอายุ ไม่ทราบ · กัก 2 หน่วยฐาน', 'หาของจริงในร้าน', 'กักที่หน้า Lot และวันหมดอายุ']) expect(text()).toContain(said)
+  expect(asked.some((path) => decodeURIComponent(path).endsWith('ids=7,8'))).toBe(true)
+  for (const said of ['กักต่อไม่ได้ 2 รายการ', 'Made-up G ความแรงไม่ทราบ · Lot MADE-UP-L7 · หมดอายุ 31 ธ.ค. 2642 · รอทำลาย 1,200 เม็ด', 'สินค้าเลข 8', 'Lot ไม่ทราบ · หมดอายุ ไม่ทราบ · กัก 2 หน่วยฐาน', 'หาของจริงในร้าน', 'ให้แก้ใบนี้ก่อน', 'ให้แจ้งคนที่ปรับสต็อกได้', 'กักที่หน้า Lot และวันหมดอายุ']) expect(text()).toContain(said)
 })
 
-test.each([['not in the answer', undefined], ['an empty list', []]])('BUY-05/S49 without any it says nothing of it: %s', async (_, unkept) => {
-  receipt.unkept = unkept
+test.each<[string, Partial<GoodsReceipt>]>([
+  ['not in the answer', { unkept: undefined }],
+  ['an empty list', { unkept: [] }],
+  ['a voided receipt', { status: 'voided', unkept: [{ productId: 7, lotNo: null, expiresOn: null, part: 'quarantined', qty: 2 }] }],
+])('BUY-05/S49 without any that matters it says nothing of it: %s', async (_, rest) => {
+  receipt = { ...receipt, ...rest }
   await open('?receipt=1')
   expect(text()).toContain('1. Made-up A')
   expect(text()).not.toContain('กักต่อไม่ได้')

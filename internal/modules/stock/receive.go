@@ -20,6 +20,7 @@ type Receipt struct {
 	Made    *string // 2026-12-31
 	Expires *string // the last day on which it may be used
 	Cost    *int64  // satang for all of Qty, after every discount. Nil: not known
+	Said    string  // whatever else the document says of it, only to see whether somebody changed that
 }
 
 // Received is the lot of a line. Again: the line came before, and its lot is as it was. A number, a date or a cost that

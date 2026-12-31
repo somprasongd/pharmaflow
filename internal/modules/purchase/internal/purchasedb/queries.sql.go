@@ -148,6 +148,42 @@ func (q *Queries) ConfirmReceipt(ctx context.Context, arg ConfirmReceiptParams) 
 	return r_receipt_no, err
 }
 
+const correctionsOfLines = `-- name: CorrectionsOfLines :many
+select distinct r.id, r.replaces_id::bigint as replaces_id from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
+where l.shop_id = $1::bigint and l.id = any ($2::bigint[]) and r.replaces_id is not null order by r.id
+`
+
+type CorrectionsOfLinesParams struct {
+	Shop  int64
+	Lines []int64
+}
+
+type CorrectionsOfLinesRow struct {
+	ID         int64
+	ReplacesID int64
+}
+
+// The receipts of these lines that came in place of another one.
+func (q *Queries) CorrectionsOfLines(ctx context.Context, arg CorrectionsOfLinesParams) ([]CorrectionsOfLinesRow, error) {
+	rows, err := q.db.Query(ctx, correctionsOfLines, arg.Shop, arg.Lines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CorrectionsOfLinesRow
+	for rows.Next() {
+		var i CorrectionsOfLinesRow
+		if err := rows.Scan(&i.ID, &i.ReplacesID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countProposals = `-- name: CountProposals :one
 select count(*) from purchase.goods_receipt_price p where p.shop_id = $1::bigint and p.outcome = 'proposed'
   and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id)
@@ -568,17 +604,18 @@ func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([
 }
 
 const listReceiptLines = `-- name: ListReceiptLines :many
-select l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l.qty, l.free_qty, l.unit_price, l.line_total, l.line_discount, l.cost_net, l.is_cost_unusual, l.lot_no,
+select l.receipt_id, l.id, l.product_id, l.unit_id, l.unit_name, l.unit_factor, l.base_unit, l.qty, l.free_qty, l.unit_price, l.line_total, l.line_discount, l.cost_net, l.is_cost_unusual, l.lot_no,
   coalesce(to_char(l.mfg_date, 'YYYY-MM-DD'), '')::text as made_on, coalesce(to_char(l.exp_date, 'YYYY-MM-DD'), '')::text as expires_on
-from purchase.goods_receipt_line l where l.shop_id = $1::bigint and l.receipt_id = $2 order by l.position
+from purchase.goods_receipt_line l where l.shop_id = $1::bigint and l.receipt_id = any ($2::bigint[]) order by l.receipt_id, l.position
 `
 
 type ListReceiptLinesParams struct {
-	Shop    int64
-	Receipt int64
+	Shop     int64
+	Receipts []int64
 }
 
 type ListReceiptLinesRow struct {
+	ReceiptID     int64
 	ID            int64
 	ProductID     int64
 	UnitID        *int64
@@ -598,7 +635,7 @@ type ListReceiptLinesRow struct {
 }
 
 func (q *Queries) ListReceiptLines(ctx context.Context, arg ListReceiptLinesParams) ([]ListReceiptLinesRow, error) {
-	rows, err := q.db.Query(ctx, listReceiptLines, arg.Shop, arg.Receipt)
+	rows, err := q.db.Query(ctx, listReceiptLines, arg.Shop, arg.Receipts)
 	if err != nil {
 		return nil, err
 	}
@@ -607,6 +644,7 @@ func (q *Queries) ListReceiptLines(ctx context.Context, arg ListReceiptLinesPara
 	for rows.Next() {
 		var i ListReceiptLinesRow
 		if err := rows.Scan(
+			&i.ReceiptID,
 			&i.ID,
 			&i.ProductID,
 			&i.UnitID,
@@ -900,22 +938,23 @@ func (q *Queries) ListTold(ctx context.Context, arg ListToldParams) ([]ListToldR
 }
 
 const listUnkept = `-- name: ListUnkept :many
-select u.lot_id, u.status, u.qty from purchase.goods_receipt_unkept u where u.shop_id = $1::bigint and u.receipt_id = $2 order by u.lot_id, u.status
+select u.receipt_id, u.lot_id, u.status, u.qty from purchase.goods_receipt_unkept u where u.shop_id = $1::bigint and u.receipt_id = any ($2::bigint[]) order by u.receipt_id, u.lot_id, u.status
 `
 
 type ListUnkeptParams struct {
-	Shop    int64
-	Receipt int64
+	Shop     int64
+	Receipts []int64
 }
 
 type ListUnkeptRow struct {
-	LotID  int64
-	Status string
-	Qty    int32
+	ReceiptID int64
+	LotID     int64
+	Status    string
+	Qty       int32
 }
 
 func (q *Queries) ListUnkept(ctx context.Context, arg ListUnkeptParams) ([]ListUnkeptRow, error) {
-	rows, err := q.db.Query(ctx, listUnkept, arg.Shop, arg.Receipt)
+	rows, err := q.db.Query(ctx, listUnkept, arg.Shop, arg.Receipts)
 	if err != nil {
 		return nil, err
 	}
@@ -923,7 +962,12 @@ func (q *Queries) ListUnkept(ctx context.Context, arg ListUnkeptParams) ([]ListU
 	var items []ListUnkeptRow
 	for rows.Next() {
 		var i ListUnkeptRow
-		if err := rows.Scan(&i.LotID, &i.Status, &i.Qty); err != nil {
+		if err := rows.Scan(
+			&i.ReceiptID,
+			&i.LotID,
+			&i.Status,
+			&i.Qty,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
