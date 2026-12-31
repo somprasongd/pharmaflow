@@ -159,10 +159,8 @@ func (s *Service) goodsReceipt(ctx context.Context, who receiver, id int64) (out
 			if out.Unkept, err = showUnkept(ctx, r, id); err != nil {
 				return err
 			}
-			if !one.isVoided() {
-				if out.SoldBefore, err = one.soldBefore(ctx, r); err != nil {
-					return err
-				}
+			if out.SoldBefore, err = one.soldBefore(ctx, r); err != nil {
+				return err
 			}
 		}
 		if who.seesCost {

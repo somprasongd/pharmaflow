@@ -90,13 +90,3 @@ func FilledAtReceipt(ctx context.Context, r db.Reader, refs []string, others []i
 	n, err := stockdb.New(r).FilledAtReceipt(ctx, stockdb.FilledAtReceiptParams{Shop: r.Actor().Shop, Refs: refs, Others: others})
 	return Filled(n), err
 }
-
-// SoldBefore says how many of what these lines brought in were sold before that, by Receipt.Ref. A line without any has no entry.
-func SoldBefore(ctx context.Context, r db.Reader, refs []string) (map[string]int32, error) {
-	rows, err := stockdb.New(r).SoldBefore(ctx, stockdb.SoldBeforeParams{Shop: r.Actor().Shop, Refs: refs})
-	all := map[string]int32{}
-	for _, row := range rows {
-		all[row.Ref] = row.Qty
-	}
-	return all, err
-}

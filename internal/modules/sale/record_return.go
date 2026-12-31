@@ -83,6 +83,8 @@ func (b returnable) partsOf(asked []saleapi.BillReturnLine) (parts []part, err e
 			at = slices.IndexFunc(l.lots, func(lot returnableLot) bool { return lot.Lot == *a.LotId })
 			if at < 0 && *a.LotId == 0 { // it had one when somebody asked
 				return nil, conflict(a.Line, returnedTooMany, nothingWaits)
+			} else if at < 0 && l.lacks > 0 { // that receipt was voided since
+				return nil, conflict(a.Line, returnedTooMany, lotsChanged)
 			}
 		case len(l.lots) == 1 && l.lacks == 0:
 			at = 0
@@ -259,6 +261,11 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 		}
 		if err := b.lockSellable(ctx, tx, parts); err != nil {
 			return err
+		}
+		if b, err = b.locked(ctx, tx, bill); err != nil {
+			return err
+		} else if parts, err = b.partsOf(in.Lines); err != nil { // it was right a moment ago
+			return conflict(0, returnedTooMany, lotsChanged)
 		}
 		total, each := b.comesTo(parts)
 		up, cash := in.AmountSatang-total, int64(0)

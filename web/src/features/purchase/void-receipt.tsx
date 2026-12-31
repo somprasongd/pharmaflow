@@ -107,7 +107,7 @@ export function VoidReceipt({ receipt, isCorrecting, keyRef, wasLost, onDraft, o
     if (isDone || problem.code === 'request_reused' || problem.code === 'receipt_discarded') keyRef.current = undefined
     if (isDone) {
       const { voided, draft, prices } = answer.data as GoodsReceiptVoided & Partial<GoodsReceiptCorrected>
-      if (!draft) return close({ said: `ยกเลิกใบแล้ว ของออกจากสต็อก ${n(lines.length)} บรรทัด`, now: { status: 'voided', voided }, prices })
+      if (!draft) return close({ said: `ยกเลิกใบแล้ว ของออกจากสต็อก ${n(lines.length)} บรรทัด${voided.waitAgain ? ` · ของที่ขายไปก่อนรับเข้า ${n(voided.waitAgain)} รายการกลับไปค้างรับเข้า` : ''}`, now: { status: 'voided', voided }, prices })
       // The server takes the reason again only from who voided it, so then the draft is theirs too.
       if (draft.isNew || (isUnsure && !isVoided)) { void showNew(client); return onDraft(draft.id) }
       return close({ said: `${isMaybeMine ? 'มีร่างที่มาแทนอยู่แล้ว อาจเป็นของคุณหรือของคนอื่น' : 'ไม่ได้เริ่มร่างเพิ่ม เพราะมีคนเริ่มไว้แล้ว'} เปิดดูก่อนว่าจะทำต่อหรือไม่`, now: { status: 'voided', voided, replacedBy: { id: draft.id, status: draft.status, receiptNo: null } }, prices })
@@ -135,7 +135,7 @@ export function VoidReceipt({ receipt, isCorrecting, keyRef, wasLost, onDraft, o
         {!isVoided && !isTooLate && !isNamed && noNames && <Notice kind="block" title={`โหลดชื่อสินค้าไม่ได้ จึงยัง${did}ไม่ได้`}>{noNames.message}</Notice>}
         {!error && short.length > 0 && (
           <Notice kind="block" title={`${did}ไม่ได้ ของออกจากร้านไปแล้ว ${n(short.length)} บรรทัด`}>
-            <ul className="wrap-anywhere">{short.map(({ line, productId, lotNo, missing, soldBefore, unit }) => <li key={line}>{lineOf(line, productId, lotNo)}ขาด {amountOf(missing, unit)}{soldBefore && ` · ตอนรับเข้าตัดให้ของที่ขายไปก่อนแล้ว ${amountOf(soldBefore, unit)}`}</li>)}</ul>
+            <ul className="wrap-anywhere">{short.map(({ line, productId, lotNo, missing, unit }) => <li key={line}>{lineOf(line, productId, lotNo)}ขาด {amountOf(missing, unit)}</li>)}</ul>
             <p>ยังไม่มีอะไรเปลี่ยน ทำได้เมื่อของกลับมาครบ ถ้าผิดแค่เลข Lot หรือวัน แก้ที่บรรทัดนั้นได้โดยไม่ต้องยกเลิกใบ</p>
           </Notice>
         )}
@@ -145,6 +145,7 @@ export function VoidReceipt({ receipt, isCorrecting, keyRef, wasLost, onDraft, o
               <h3 className="font-display text-sm font-semibold">ของที่จะออกจากสต็อก รวมของแถม</h3>
               <ul className="wrap-anywhere">{lines.map(({ productId, lotNo, qty, freeQty, unitId, unitName, unitFactor, baseUnit }, i) => <li key={i}>{lineOf(i, productId, lotNo)}ออก {unitId === null || !unitFactor || qty === null || freeQty === null ? UNKNOWN : amountOf((qty + freeQty) * unitFactor, { unitId, unitName: unitName ?? UNKNOWN, unitFactor, baseUnit: baseUnit ?? UNKNOWN })}</li>)}</ul>
             </section>
+            {!!data?.waitAgain && <p className="text-md">ตอนนี้จะมี {n(data.waitAgain)} รายการกลับไปค้างรับเข้า เพราะขายไปก่อนแล้วตัดจากใบนี้ จำนวนข้างบนรวมส่วนนี้ด้วย บิลไม่เปลี่ยน</p>}
             {data && <SetPrices prices={data.prices} nameOf={nameOf} />}
             <TextField label="เหตุผลที่ยกเลิก" hint="เก็บไว้กับใบ แก้ทีหลังไม่ได้ · อย่าใส่ชื่อหรือข้อมูลของลูกค้า" autoComplete="off" maxLength={200} value={reason} error={wrong} readOnly={isUnsure} onChange={(next) => { setReason(next); setWrong(undefined) }} />
           </>
@@ -168,6 +169,7 @@ export function InPlaceOf({ draft, onOpen }: { draft: GoodsReceipt; onOpen: (id:
   return (
     <Notice kind="warn" title={`ร่างนี้แทนใบ ${draft.replaces.receiptNo ?? UNKNOWN} ที่ยกเลิกแล้ว`} actions={<Button variant="outline" size="sm" onClick={() => onOpen(draft.replaces?.id ?? 0)}>เปิดใบเดิม</Button>}>
       <p>ของในร่างยังไม่อยู่ในสต็อกจนกว่าจะยืนยัน</p>
+      {!!old.data?.voided?.waitAgain && <p>ตอนยกเลิกใบเดิม {n(old.data.voided.waitAgain)} รายการกลับไปค้างรับเข้า ยืนยันร่างนี้แล้วโปรแกรมตัดให้อีกครั้งเท่าที่ตรงกัน</p>}
       {isOther && <p>อัตรา VAT ใบเดิม {rate(was?.vatRate)} ร่างนี้ {rate(now)}{isAsked && ' (อัตราของร้านตอนนี้)'} ดูบิลแล้วใส่อัตราที่ถูกในช่องอัตรา VAT</p>}
     </Notice>
   )

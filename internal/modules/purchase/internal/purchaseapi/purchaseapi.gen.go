@@ -225,7 +225,7 @@ type GoodsReceipt struct {
 	// Replaces The voided receipt that this one came in place of, or the one that came in place of this one. Not there: none, or it was discarded
 	Replaces *GoodsReceiptLink `json:"replaces,omitempty"`
 
-	// SoldBefore Not there: it is not confirmed, or voided, or nothing of these products waited
+	// SoldBefore As it was when it was confirmed, also of one that was voided since. Not there: it is a draft, or nothing of these products waited
 	SoldBefore *GoodsReceiptSoldBefore `json:"soldBefore,omitempty"`
 
 	// StalePrices Of a draft: each of newPrices whose unit or price is not any more what the person saw. The receipt cannot be confirmed. Not there: none
@@ -518,12 +518,9 @@ type GoodsReceiptShortLine struct {
 	LotNo *string `json:"lotNo"`
 
 	// Missing In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets
-	Missing   int32 `json:"missing"`
-	ProductId int64 `json:"productId"`
-
-	// SoldBefore In unit.baseUnit: how many of the line were sold before the goods came in, and were taken from it when the receipt was confirmed. Not always a part of missing, because customers may have brought some back. Not there: nothing
-	SoldBefore *int32           `json:"soldBefore,omitempty"`
-	Unit       GoodsReceiptUnit `json:"unit"`
+	Missing   int32            `json:"missing"`
+	ProductId int64            `json:"productId"`
+	Unit      GoodsReceiptUnit `json:"unit"`
 }
 
 // GoodsReceiptSoldBefore What bills sold of the products of a receipt before the goods came in, in lines of bills and as it was right after the receipt was confirmed. No cost, and nothing about the bills
@@ -685,9 +682,14 @@ type GoodsReceiptVoidConflict struct {
 // GoodsReceiptVoidPreview defines model for GoodsReceiptVoidPreview.
 type GoodsReceiptVoidPreview struct {
 	// CanVoid false: short is not empty
-	CanVoid bool                    `json:"canVoid"`
-	Prices  []GoodsReceiptSetPrice  `json:"prices"`
-	Short   []GoodsReceiptShortLine `json:"short"`
+	CanVoid bool                   `json:"canVoid"`
+	Prices  []GoodsReceiptSetPrice `json:"prices"`
+
+	// Short Not what was sold before the goods came in and then taken from them: that waits again
+	Short []GoodsReceiptShortLine `json:"short"`
+
+	// WaitAgain How many things that were sold before the goods came in would wait for goods again, as it is now. GoodsReceiptVoiding says how many did. Not there: none
+	WaitAgain int64 `json:"waitAgain,omitempty"`
 }
 
 // GoodsReceiptVoided defines model for GoodsReceiptVoided.
@@ -705,6 +707,9 @@ type GoodsReceiptVoiding struct {
 	// By The name of who voided it
 	By     *string `json:"by"`
 	Reason string  `json:"reason"`
+
+	// WaitAgain How many things that were sold before the goods came in waited for goods again right then. It stays the same, whatever comes in later. Not there: none
+	WaitAgain int64 `json:"waitAgain,omitempty"`
 }
 
 // GoodsReceiptWarnings What to look at, as it is now. None of it stops anything once the person has seen it

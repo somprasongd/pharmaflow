@@ -70,7 +70,7 @@ type Row = GoodsReceiptLine & { index: number; name: string; cost?: number | nul
 
 /** A receipt that this person cannot change: it is confirmed, or it is the draft of somebody else. Of a confirmed one only the lots. */
 export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lotEditor?: LotEditor }) {
-  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings, lots, unkept, soldBefore } = receipt
+  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings, lots, unkept, soldBefore, voided } = receipt
   const [open, setOpen] = useState<{ lotId: number; name: string }>()
   const [said, setSaid] = useState<string>()
   const place = useRef<HTMLParagraphElement>(null)
@@ -98,6 +98,7 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
       <PriceResults receipt={receipt} nameOf={nameOf} />
       <p ref={place} role="status" tabIndex={-1} className="self-start rounded-sm font-semibold wrap-anywhere empty:absolute">{said}</p>
       {status === 'confirmed' && soldBefore && <SoldBefore of={soldBefore} />}
+      {status === 'voided' && soldBefore && soldBefore.closed + soldBefore.partly > 0 && <p>ตอนรับเข้า ใบนี้ตัดให้ของที่ค้างรับเข้า {lines(soldBefore.closed + soldBefore.partly)} · ตอนยกเลิกใบ กลับไปค้าง {lines(voided?.waitAgain ?? 0)}</p>}
       {status === 'confirmed' && !!unkept?.length && (
         <Notice kind="warn" title={`กักต่อไม่ได้ ${unkept.length} รายการ`}>
           <p>เคยแยกไว้ในใบก่อนแก้ แต่ใบนี้มีสินค้านั้นไม่พอ หรือไม่มีบรรทัดที่อาจเป็น Lot นั้น</p>
