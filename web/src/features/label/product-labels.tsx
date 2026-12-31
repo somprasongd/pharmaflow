@@ -115,8 +115,8 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
   const decide = (what: Deciding) => (body: OwnLabelDecision) => send(decideOwnLabel(productId, body, { signal: inTime() }), decided(what), decided(what), refusedDecisions, ['reason'], afterwards(what))
   const cards = { choices: data?.choices ?? [], isBusy, onAsk, onCopy: (label: DrugLabel) => { if (data) write(copyOf(label, data)) }, onEdit: (label: DrugLabel) => {
     const its = data?.own.find(({ id }) => label.code === `OWN-${id}`)
-    const from = its && lastAccepted(its)?.text
-    if (from) write({ label: its, from })
+    const of = its && lastAccepted(its)
+    if (of) write({ label: its, from: of.text, of })
   } }
   const { labels = [], toChoose = [], noneBecause } = data ?? {}
   const central = labels.filter((each) => !isOfShop(each)).length
