@@ -72,6 +72,11 @@ test('gate/S51 only the Go packages that a change can reach are tested', () => {
   for (const file of ['go.mod', 'tools/test.mjs', 'tools/run.mjs', 'compose.yaml', 'Makefile', 'something/new.txt', 'internal/gone/a.go']) assert.equal(goOf(file, 'docs/a.md'), 'all', file)
 })
 
+test('gate/S51 the settings of the database run every Go test, also when one of them reads the file', () => {
+  const packages = new Map([...goCode, ['internal/reads', { code: new Set(), tests: new Set(), names: new Set(['compose.yaml']) }]])
+  assert.equal(goPackages(['compose.yaml', 'docs/a.md'], packages), 'all')
+})
+
 test('gate/S51 a test that reads the whole repository runs after every change, and hides nothing', () => {
   const packages = new Map([...goCode, ['internal/all', { code: new Set(), tests: new Set(), names: new Set(['.', 'go.mod']) }]])
   assert.deepEqual([['docs/a.md'], ['go.mod'], ['something/new.txt']].map((f) => goPackages(f, packages)), [['internal/all'], 'all', 'all'])

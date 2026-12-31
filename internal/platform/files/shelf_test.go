@@ -29,6 +29,7 @@ var who = db.Actor{Shop: 1, Staff: 7, Device: 4}
 
 func shelf(t *testing.T) (*Shelf, *pgxpool.Pool) {
 	t.Helper()
+	dbtest.Alone(t, "many tests here give the storage a part of a second")
 	d := dbtest.New(t)
 	run(t, d.Owner, shops)
 	return NewShelf(db.New(d.App), Folder(own(t))), d.Owner
