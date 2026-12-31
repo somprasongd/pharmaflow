@@ -137,7 +137,7 @@ function BillsDialog({ till, staffId, mayRefund, mayDispense, now, onBills, onCl
           </> : <>
             <DialogDescription>{timeIn(bill)} · ยอดบิล {bahtOf(bill.content.total)} บาท</DialogDescription>
             <ul aria-label="ของในบิล" className="flex flex-col gap-2">{bill.content.lines.map((l, i) => <li key={i} className="flex justify-between gap-3"><span className="min-w-0 wrap-anywhere">{l.name} · {count(l.qty)} {l.unitName}</span><span className="shrink-0 tabular-nums">{l.total === null ? UNKNOWN : bahtOf(l.total - (l.discount ?? 0))}</span></li>)}</ul>
-            {!!data?.returns.length && <Part title="คืนที่เครื่องนี้แล้ว"><ul className="flex flex-col gap-2">{data.returns.map((r, i) => <li key={i}>{timeOf(r.at)} · คืนเงิน {bahtOf(r.amountSatang)} บาท{r.isVoid && ' · ยกเลิกทั้งบิล'} · {r.isSent ? 'ส่งถึงเซิร์ฟเวอร์แล้ว' : 'รอส่ง'}</li>)}</ul></Part>}
+            {!!data?.returns.length && <Part title="คืนที่เครื่องนี้แล้ว"><ul className="flex flex-col gap-2">{data.returns.map((r, i) => <li key={i}>{timeOf(r.at)} · คืนเงิน {bahtOf(r.amountSatang)} บาท{r.isVoid && ' · ยกเลิกทั้งบิล'} · {!r.isSent ? 'รอส่ง' : r.isKept ? 'เซิร์ฟเวอร์เก็บไว้ในคิวตรวจบิล รอคนตรวจ' : 'ส่งถึงเซิร์ฟเวอร์แล้ว'}</li>)}</ul></Part>}
             {!seen || (isThere === undefined && isLeft) ? <p role="status">กำลังดูว่าคืนได้หรือไม่…</p>
               : 'is' in seen ? <Notice kind="block" title="คืนบิลนี้ที่เครื่องนี้ไม่ได้" actions={toBills}>{seen.is === 'failed' ? whyFailed(seen) : whyNot[seen.because]}</Notice>
               : !isLeft ? <p>คืนครบแล้ว</p>
@@ -146,7 +146,7 @@ function BillsDialog({ till, staffId, mayRefund, mayDispense, now, onBills, onCl
           </>}
         </div>
         {mayGive && <DialogFooter><Button variant="outline" onClick={() => setDoing('void')}>ยกเลิกทั้งบิล</Button><Button onClick={() => setDoing('return')}>คืนสินค้า</Button></DialogFooter>}
-        {doing && bill && data && store && <ReturnDialog billId={bill.serverId ?? 0} lines={goodsIn(bill)} payments={paidIn(bill)} data={toGive(data, now())} maySell={maySellOf(data, mayDispense)} isVoid={doing === 'void'} giver={{ staffId, shopId: till.shopId, now }} returns={returnsHere(store, { till, bill: bill.id, isOpen: store.isOpen })}
+        {doing && bill && data && store && <ReturnDialog billId={bill.serverId ?? 0} billNo={bill.no} lines={goodsIn(bill)} payments={paidIn(bill)} data={toGive(data, now())} maySell={maySellOf(data, mayDispense)} isVoid={doing === 'void'} giver={{ staffId, shopId: till.shopId, now }} returns={returnsHere(store, { till, bill: bill.id, isOpen: store.isOpen })}
           onChanged={() => void look(bill.id)} onClose={() => { setDoing(undefined); void look(bill.id) }} focusAfter={() => box.current} />}
       </DialogContent>
     </Dialog>

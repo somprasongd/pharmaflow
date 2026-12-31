@@ -35,7 +35,7 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
   const [doing, setDoing] = useState<'return' | 'void'>()
   const region = useRef<HTMLDivElement>(null)
   const opener = useRef<Element>(null)
-  const mine = returns.untold?.filter(({ billId }) => billId === id) ?? []
+  const mine = returns.untold?.filter(({ billId, billNo }) => (billNo && data?.bill.no ? billNo === data.bill.no : billId === id)) ?? []
   // One that was not known came to an end, also by itself: what can come back is not what it was.
   const known = mine.filter(({ outcome }) => outcome.is !== 'unknown').map((each) => each.id).join()
   const { refetch: reload } = back
@@ -65,7 +65,7 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
           <Button variant="outline" onClick={onClose}>ปิด</Button>
           {isReady && <><Button variant="outline" onClick={() => begin('void')}>ยกเลิกทั้งบิล</Button><Button onClick={() => begin('return')}>คืนสินค้า</Button></>}
         </DialogFooter>
-        {doing && giver && data && back.data && <ReturnDialog billId={id} lines={data.lines} payments={data.payments} data={back.data} isVoid={doing === 'void'} giver={giver} returns={returns} onChanged={() => void reload()} onClose={() => setDoing(undefined)}
+        {doing && giver && data && back.data && <ReturnDialog billId={id} billNo={data.bill.no} lines={data.lines} payments={data.payments} data={back.data} isVoid={doing === 'void'} giver={giver} returns={returns} onChanged={() => void reload()} onClose={() => setDoing(undefined)}
           focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : region.current)} />}
       </DialogContent>
     </Dialog>

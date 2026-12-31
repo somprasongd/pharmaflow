@@ -4,6 +4,7 @@ import { newKey } from '@/local/new-key'
 import type { Because, LineHere, ReturnableHere, returnHereStore, ToReturnHere } from '@/local/return-here'
 import type { Failed } from '@/local/store'
 import { withDigits } from '@/ui/answers'
+import { bahtOf } from '@/ui/money'
 import type { Goods, Paid, ToGive } from '@/ui/return-money'
 import { noLot, type Outcome, type Returns } from '@/ui/return-told'
 import { failures } from './till-words'
@@ -52,8 +53,8 @@ export function returnsHere(store: Pick<ReturnType<typeof returnHereStore>, 'giv
       const is = await store.giveBack({ till, id, bill, staffId, at, isOpen, asks: { reason, amountSatang, isVoid, lines, payments } })
       if (is.is === 'returned') return { is: 'returned', no: '', amountSatang: is.amountSatang }
       if (is.is === 'failed') return { is: 'unknown', because: is.because === 'no_answer' ? 'here_no_answer' : is.because }
-      const { because, line, amountSatang: right } = is
-      return { is: 'refused', because: { code: because === 'amount_changed' ? because : `here_${because}`, message: whyNot[because], ...(line !== undefined && { line }), ...(right !== undefined && { amountSatang: right }) } }
+      const { because, line, amountSatang: right, was } = is
+      return { is: 'refused', because: { code: because === 'amount_changed' ? because : `here_${because}`, message: was ? `ใบนี้คืนไปแล้วครั้งหนึ่ง คืนเงิน ${bahtOf(was.amountSatang)} บาท เป็นเงินสด ${bahtOf(was.cashSatang)} บาท ปิดหน้าต่างนี้แล้วดูใบคืนของบิล` : whyNot[because], ...(line !== undefined && { line }), ...(right !== undefined && { amountSatang: right }) } }
     },
     standing: async (id) => { const is = await store.isKept(id); return typeof is === 'boolean' ? { as: is ? 'waits' : 'none' } : { is: 'failed' } },
     // It is there with the bill, for whoever comes next.

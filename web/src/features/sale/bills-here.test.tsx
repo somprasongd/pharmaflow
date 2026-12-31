@@ -178,8 +178,10 @@ test('BIL-03/S116 BIL-03/S117 BIL-03/S123 the whole bill is cancelled with five 
 
   await pass(10_000)
   await shows(() => expect(line()).toMatch(/รอส่ง (1 บิล และ )?ใบคืน 1 ใบ/))
-  await act(async () => { await page.rows.update(its!.id, { sentTo: 'demo' }); await settled() })
+  await act(async () => { await page.rows.update(its!.id, { sentTo: 'demo', isKept: true }); await settled() })
   await shows(() => expect(line()).not.toContain('ใบคืน'))
+  await go('RX-')
+  await says('คืนเงิน 45.00 บาท · ยกเลิกทั้งบิล · เซิร์ฟเวอร์เก็บไว้ในคิวตรวจบิล รอคนตรวจ')
 })
 
 test('BIL-03/S116 BIL-03/S121 BIL-03/S122 a part comes back with five presses and its quantity, then the rest of what they paid', async () => {
@@ -202,6 +204,23 @@ test('BIL-03/S116 BIL-03/S121 BIL-03/S122 a part comes back with five presses an
   await go('ยกเลิกบิล คืนเงิน 280.00')
   await says('ให้เงินลูกค้า 280.00 บาท')
   expect((await page.returns()).map((r) => [r.gave!.lines[0]!.qty, r.gave!.isVoid]).toSorted()).toEqual([[3, false], [7, true]])
+})
+
+test('BIL-03/S114 BIL-03/S117 a page that went before anybody was told shows the return when it is opened again', async () => {
+  const page = await open()
+  await sell()
+  await toBill()
+  await go('ยกเลิกทั้งบิล')
+  await go('ลูกค้าเปลี่ยนใจ')
+  await go('ยกเลิกบิล คืนเงิน 45.00')
+  await says('ให้เงินลูกค้า 45.00 บาท')
+  await page.hide()
+  await open()
+  await go('บิลของเครื่องนี้')
+  await shows(() => expect(rowsShown()[0]).toContain('คืนที่เครื่องนี้แล้ว 45.00 บาท'))
+  await go('RX-')
+  await says('คืนที่เครื่องนี้แล้ว', 'คืนเงิน 45.00 บาท · ยกเลิกทั้งบิล · รอส่ง', 'คืนครบแล้ว')
+  expect([button('ยกเลิกทั้งบิล'), button('คืนสินค้า')]).toEqual([undefined, undefined])
 })
 
 test('BIL-03/S118 what this device refuses is not a return, and says why', async () => {
@@ -251,7 +270,7 @@ test('BIL-03/S120 BIL-03/S121 lots are told apart by the day on the box, and a d
   await go('ลูกค้าเปลี่ยนใจ')
   await go('คืนสินค้า คืนเงิน 22.50')
   await says('ให้เงินลูกค้า 22.50 บาท')
-  expect((await page.returns())[0]!.gave!.lines).toEqual([{ line: 1, lotId: 102, qty: 2 }])
+  expect((await page.returns())[0]!.gave!.lines).toMatchObject([{ line: 1, lotId: 102, qty: 2 }])
 })
 
 test('BIL-03/S121 a pharmacist may say that a drug can be sold again', async () => {
@@ -288,7 +307,7 @@ test('BIL-03/S122 BIL-03/S125 when nobody knows how it went back before, somebod
   await change(page, { qty: 3 })
   const [bill] = await page.kept.toArray()
   const [first] = (await page.rows.toArray()).filter((r) => r.kind === 'open')
-  const gave = { bill: bill!.id, amountSatang: 2000, isVoid: false, lines: [{ line: 1, lotId: null, qty: 1 }] }
+  const gave = { bill: bill!.id, no: bill!.no, amountSatang: 2000, isVoid: false, lines: [{ line: 1, lotId: null, qty: 1, condition: 'unchecked' as const }] }
   await page.rows.add({ ...first!, id: uuid(1), seq: 90, kind: 'return', amountSatang: 2000, text: '{', gave })
   await toBill()
   await go('คืนสินค้า')
