@@ -4999,10 +4999,21 @@ export const LabelDoseSource = {
   registered_label: 'registered_label',
 } as const;
 
+export interface OwnNumber {
+  /** Such as n, where the phrase has {n} */
+  mark: string;
+  /** Such as 1, ½ or 4-6 */
+  value: string;
+}
+
 export interface LabelLine {
   field: LabelLineField;
   /** With its numbers */
   text: string;
+  /** The code of the phrase of the central data that it is, to say it again in OwnLine. Not there: words of the label itself, or the answer is not that of listProductLabels */
+  phrase?: string;
+  /** One for each mark. There when phrase is */
+  numbers?: OwnNumber[];
 }
 
 export interface LabelSource {
@@ -5129,13 +5140,6 @@ export interface MadeChoice {
   chosenBy: string | null;
   /** Null: it may be used */
   stopped: ChoiceStopped | null;
-}
-
-export interface OwnNumber {
-  /** Such as n, where the phrase has {n} */
-  mark: string;
-  /** Such as 1, ½ or 4-6 */
-  value: string;
 }
 
 export interface OwnLine {

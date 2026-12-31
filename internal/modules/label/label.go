@@ -49,9 +49,9 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 		}
 		for _, l := range found {
 			if l.IsExact {
-				all.Labels, fits.Exact = append(all.Labels, shown(l)), append(fits.Exact, l.Code)
+				all.Labels, fits.Exact = append(all.Labels, shown(l, true)), append(fits.Exact, l.Code)
 			} else {
-				all.ToChoose, fits.ToChoose = append(all.ToChoose, shown(l)), append(fits.ToChoose, l.Code)
+				all.ToChoose, fits.ToChoose = append(all.ToChoose, shown(l, true)), append(fits.ToChoose, l.Code)
 			}
 		}
 		all.Chosen, all.ToChooseAgain = made.of(id, fits)
@@ -91,12 +91,18 @@ func cannotLook(its catalog.ToLabel) labelapi.NoLabel {
 	return ""
 }
 
-func shown(l drugref.Label) labelapi.DrugLabel {
+// shown is a label of the central data. withPhrases: for who may copy it. What a device keeps goes without, and stays as it is.
+func shown(l drugref.Label, withPhrases bool) labelapi.DrugLabel {
 	its := labelapi.DrugLabel{Code: l.Code, Release: l.Release, IsChecked: false, Name: l.Name, Audience: labelapi.LabelAudience(l.Audience), MinAgeMonths: l.MinAge, MaxAgeMonths: l.MaxAge,
 		DoseSource: labelapi.LabelDoseSource(l.DoseSource), HasUnsourced: l.HasUnsourced, Note: l.Note, Lines: []labelapi.LabelLine{}, UsedFor: l.UsedFor, HowToUse: l.HowToUse, Warnings: l.Warnings, Notice: l.Notice, Sources: []labelapi.LabelSource{}}
 	for _, n := range l.Lines {
 		its.HasDose = its.HasDose || n.Field == "dose"
-		its.Lines = append(its.Lines, labelapi.LabelLine{Field: labelapi.LabelLineField(n.Field), Text: n.Text})
+		one := labelapi.LabelLine{Field: labelapi.LabelLineField(n.Field), Text: n.Text}
+		if withPhrases && n.Phrase != "" {
+			numbers := numbersOf(n.Numbers)
+			one.Phrase, one.Numbers = &n.Phrase, &numbers
+		}
+		its.Lines = append(its.Lines, one)
 	}
 	for _, s := range l.Sources {
 		its.Sources = append(its.Sources, labelapi.LabelSource{Kind: s.Kind, Title: s.Title, Url: s.URL, Section: s.Section})
