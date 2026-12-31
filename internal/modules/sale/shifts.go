@@ -88,7 +88,7 @@ func (s *Service) shifts(ctx context.Context, who db.Actor, seesCash bool, now t
 			rows = rows[:onPage]
 			out.Next = new(fmt.Sprintf("%d.%d", rows[onPage-1].Began.Time.UnixMicro(), rows[onPage-1].ID))
 		}
-		all, err := readShifts(ctx, r, rows, devices, seesCash)
+		all, err := readUnheard(ctx, r, rows, devices, seesCash, now)
 		if err != nil {
 			return err
 		}
@@ -132,7 +132,7 @@ func (s *Service) shift(ctx context.Context, who db.Actor, seesCash bool, id int
 		} else if len(rows) == 0 {
 			return errNoShift
 		}
-		all, err := readShifts(ctx, r, rows, devices, seesCash)
+		all, err := readUnheard(ctx, r, rows, devices, seesCash, time.Now())
 		if err != nil {
 			return err
 		}
@@ -170,7 +170,7 @@ func listShifts(ctx context.Context, r db.Reader, ask saledb.ListShiftsParams) (
 	if err != nil {
 		return nil, nil, err
 	}
-	ask.Shop, ask.Revoked = r.Actor().Shop, []int64{}
+	ask.Shop, ask.Revoked, ask.But = r.Actor().Shop, []int64{}, append([]int64{}, ask.But...)
 	for id, one := range devices {
 		if one.IsRevoked {
 			ask.Revoked = append(ask.Revoked, id)
