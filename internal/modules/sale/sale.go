@@ -333,6 +333,33 @@ const (
 	Failed      = "failed"       // it could be read, and this program failed. The log has the cause
 )
 
+// Why people have to look at a return that a device made without the server (offline_return.go), or at its place in the bill. It is recorded with the money that was given.
+const (
+	ReturnTooMany       = "return_too_many"       // more than was left of the line or the lot, as when another device was first. What is over did not go to the stock
+	ReturnNoLot         = "return_no_lot"         // the line has no lot, as it was sold before the goods came in, or never took anything from the stock. So nothing went back to it
+	ReturnLineWrong     = "return_line_wrong"     // the bill has no such line
+	ReturnLotUnsure     = "return_lot_unsure"     // nobody can tell from which lot of the line it is, so it is kept apart
+	ReturnHeld          = "return_held"           // it says that this can be sold again, and who said so might not, or nothing proves it. So it is kept apart
+	ReturnNotWhole      = "return_not_whole"      // it says that all of the bill was cancelled, and something is left
+	ReturnAmountOther   = "return_amount_other"   // what was paid is not what the server makes of it, or not what its payments make
+	ReturnAmountUnknown = "return_amount_unknown" // the bill does not say enough to tell, or its amounts do not add up
+	ReturnTimeWrong     = "return_time_wrong"     // no time, one that is still to come, or before the sale
+	ReturnClockOther    = "return_clock_other"    // as ClockOther
+	ReturnNumberWrong   = "return_number_wrong"   // no number in order, one of a series that the device does not have now, or one that something else has
+	ReturnReasonMissing = "return_reason_missing" // or it is none that can be kept
+	ReturnUnknownFields = "return_unknown_fields" // as UnknownFields. sale.sale_return has all of it
+	ReturnByNobody      = "return_staff_unknown"  // these five: as those of lookAtStaff, of who gave the money
+	ReturnByStranger    = "return_staff_not_here" //
+	ReturnByClosed      = "return_staff_closed"   //
+	ReturnByChanged     = "return_staff_changed"  //
+	ReturnByNoRight     = "return_staff_no_right" //
+	ReturnUnreadable    = "return_unreadable"     // this and the next four are only in sale.sale_sent: nothing moved, and the money is in no shift
+	ReturnOther         = "return_other"          // another return came with this event before
+	ReturnBillUnread    = "return_bill_unread"    // its bill came, and could not be recorded
+	ReturnBillElsewhere = "return_bill_elsewhere" // another device sold the bill
+	ReturnFailed        = "return_failed"         // as Failed
+)
+
 // OtherContent is what the queue says of sale.sale_other: the event came before, and what a Bill holds was not the same. sale.sale_sent
 // has it too, when what a Bill has no field for was not the same either.
 const OtherContent = "other_content"

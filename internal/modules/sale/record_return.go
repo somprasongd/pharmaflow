@@ -284,7 +284,7 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 	return out, err
 }
 
-// addReturn writes a return of b and moves its goods. each is what each of the parts comes to. errReused: this shop has a return with this event.
+// addReturn writes a return of b and moves its goods. each is what each of the parts comes to, or nil when nobody knows. errReused: this shop has a return with this event.
 func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts []part, each []int64) (out saleapi.BillReturned, err error) {
 	q := saledb.New(tx)
 	row.Shop, row.N = tx.Actor().Shop, int64(len(b.returns)+1)
@@ -302,7 +302,11 @@ func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row sa
 	}
 	moves := make([]stock.Movement, len(parts))
 	for i, p := range parts {
-		line, err := q.AddReturnLine(ctx, saledb.AddReturnLineParams{Return: added.ID, Line: b.lines[p.line].id, Lot: p.lot, Qty: p.qty, Condition: string(p.condition), Amount: &each[i]})
+		one := saledb.AddReturnLineParams{Return: added.ID, Line: b.lines[p.line].id, Lot: p.lot, Qty: p.qty, Condition: string(p.condition)}
+		if each != nil {
+			one.Amount = &each[i]
+		}
+		line, err := q.AddReturnLine(ctx, one)
 		if err != nil {
 			return out, err
 		}

@@ -1,0 +1,354 @@
+package sale
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/log"
+)
+
+// What devices gave back while they had no server (test/scenarios/BIL-03.md, from S68 on). The customer has the money, so nothing here refuses it: returnGoods is for what the server decides first.
+
+const (
+	longestReturn = 100_000 // bytes
+	mostReturned  = 1000    // lines of one
+	mostWays      = 10      // in which its money went back
+)
+
+// offlineReturn is OfflineReturns.returns in openapi.yaml, which says what each field is.
+type offlineReturn struct {
+	EventID     string                        `json:"eventId"`
+	BillEventID string                        `json:"billEventId"`
+	BillNo      *string                       `json:"billNo"`
+	Series      *string                       `json:"series"`
+	Seq         *int64                        `json:"seq"`
+	At          string                        `json:"at"`
+	Staff       *int64                        `json:"staffId"`
+	Epoch       *string                       `json:"epoch"`
+	SetAt       *string                       `json:"setAt"`
+	Reason      *string                       `json:"reason"`
+	Amount      int64                         `json:"amountSatang"`
+	IsVoid      bool                          `json:"isVoid"`
+	Lines       []saleapi.BillReturnLine      `json:"lines"`
+	Payments    []saleapi.BillReturnedPayment `json:"payments"`
+
+	event, bill pgtype.UUID
+	hash        [sha256.Size]byte
+	hasMore     bool // it says something that this program does not know
+}
+
+// asOfflineReturn reads what a device sent. Not read: it is no return, or says what cannot have happened. Then r has what could be read.
+func asOfflineReturn(said string) (r offlineReturn, isRead bool) {
+	err := json.Unmarshal([]byte(said), &r)
+	again, _ := json.Marshal(r) // of numbers and texts, which cannot fail
+	all := tree([]byte(said))
+	isAll, hasMore := compare(all, tree(again), new(bool))
+	plain, _ := json.Marshal(all)
+	r.hash, r.hasMore = sha256.Sum256(plain), hasMore
+	if r.event.Scan(r.EventID) != nil || r.bill.Scan(r.BillEventID) != nil || err != nil || !isAll {
+		return r, false
+	}
+	qty := int64(0)
+	for _, l := range r.Lines {
+		if qty += int64(l.Qty); l.Line < 1 || l.Qty < 1 || !l.Condition.Valid() {
+			return r, false
+		}
+	}
+	return r, len(r.Lines) > 0 && len(r.Lines) <= mostReturned && qty <= math.MaxInt32 && len(r.Payments) <= mostWays && r.Amount >= 0 && r.Amount <= mostCash &&
+		!slices.ContainsFunc(r.Payments, func(p saleapi.BillReturnedPayment) bool {
+			return !p.Method.Valid() || p.AmountSatang < 1 || p.AmountSatang > mostCash
+		})
+}
+
+func (h handlers) SendOfflineReturns(ctx context.Context, r saleapi.SendOfflineReturnsRequestObject) (saleapi.SendOfflineReturnsResponseObject, error) {
+	all, err := h.s.takeOfflineReturns(ctx, org.CallerOf(ctx).Actor, *cmp.Or(r.Body.Clock, new("")), r.Body.Returns)
+	return saleapi.SendOfflineReturns200JSONResponse{Results: all}, err
+}
+
+// takeOfflineReturns says for each what became of it. Each has its own transaction, so one that fails takes nothing from the others. Of who only the shop and the device count: nobody has to stand there.
+func (s *Service) takeOfflineReturns(ctx context.Context, who db.Actor, clock string, texts []string) ([]saleapi.OfflineReturnResult, error) {
+	who = db.Actor{Shop: who.Shop, Device: who.Device, Job: "offline-returns"}
+	at, isMoment := moment(time.RFC3339, clock)
+	isClockOther := clock != "" && (!isMoment || time.Since(at).Abs() > fastClock)
+	all := make([]saleapi.OfflineReturnResult, len(texts))
+	for i, said := range texts {
+		all[i] = saleapi.ReturnNotKept
+		if len(said) > longestReturn {
+			continue
+		}
+		r, isRead := asOfflineReturn(said)
+		try := func(do func(context.Context, *db.Tx) (saleapi.OfflineReturnResult, error)) error {
+			return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
+				is, err := do(ctx, tx)
+				if err == nil {
+					all[i] = is
+				}
+				return err
+			})
+		}
+		keep := func(why string) func(context.Context, *db.Tx) (saleapi.OfflineReturnResult, error) {
+			return func(ctx context.Context, tx *db.Tx) (saleapi.OfflineReturnResult, error) {
+				return r.keep(ctx, tx, said, why)
+			}
+		}
+		err := try(func(ctx context.Context, tx *db.Tx) (saleapi.OfflineReturnResult, error) {
+			if !isRead {
+				return keep(ReturnUnreadable)(ctx, tx)
+			}
+			return s.takeOfflineReturn(ctx, tx, r, said, isClockOther, time.Now())
+		})
+		isOver := func() bool {
+			_, isBusy := errors.AsType[*db.Unavailable](err)
+			return isBusy || ctx.Err() != nil
+		}
+		if err != nil && !isOver() && !errors.Is(err, errNotKept) {
+			log.Error(ctx, "a return of a device could not be recorded", log.Err(err)) // the next one has to get through
+			err = try(keep(ReturnFailed))
+		}
+		if err != nil {
+			all[i] = saleapi.ReturnNotKept
+			if isOver() {
+				return nil, err
+			}
+		}
+	}
+	return all, nil
+}
+
+// keep leaves all of it to people. It moves nothing.
+func (r offlineReturn) keep(ctx context.Context, tx *db.Tx, said, why string) (saleapi.OfflineReturnResult, error) {
+	if err := saledb.New(tx).LockDevice(ctx, saledb.LockDeviceParams{Shop: tx.Actor().Shop, Device: tx.Actor().Device}); err != nil {
+		return "", err
+	}
+	isStranger, err := r.by().namesStranger(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	row := saledb.AddSentParams{Event: r.event, Why: &why, Body: []byte(said), Parties: []int64{}}
+	if r.isNumbered() {
+		row.Series, row.Seq = r.Series, r.Seq
+	}
+	if r.Staff != nil && !isStranger {
+		row.Parties, row.HasAllParties = []int64{*r.Staff}, true
+	}
+	return saleapi.ReturnKept, addKept(ctx, tx, row)
+}
+
+// by is for lookAtStaff and namesStranger: who may give money back may say that a number is unused.
+func (r offlineReturn) by() shiftEvent {
+	return shiftEvent{Kind: numberUnused, Staff: r.Staff, Epoch: r.Epoch, SetAt: r.SetAt}
+}
+
+func (r offlineReturn) isNumbered() bool {
+	return r.Series != nil && seriesForm.MatchString(*r.Series) && r.Seq != nil && *r.Seq >= 1 && *r.Seq <= mostSeq
+}
+
+// reason is what can be kept of what somebody typed.
+func (r offlineReturn) reason() *string {
+	if r.Reason == nil {
+		return nil
+	}
+	letters := []rune(strings.TrimSpace(*text(r.Reason)))
+	clean, _ := org.Detail(new(string(letters[:min(len(letters), 200)])), 200)
+	return clean
+}
+
+// takeOfflineReturn records what came back of a bill, and why people have to look at it. Locks: as returnGoods, without a caller.
+func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineReturn, said string, isClockOther bool, now time.Time) (saleapi.OfflineReturnResult, error) {
+	q, me := saledb.New(tx), tx.Actor()
+	bill, err := q.BillToReturn(ctx, saledb.BillToReturnParams{Shop: me.Shop, Device: me.Device, Event: r.bill})
+	switch {
+	case err != nil:
+		return "", err
+	case bill.ID == 0 && !bill.HasCome:
+		return saleapi.ReturnNoBill, nil
+	case bill.ID == 0:
+		return r.keep(ctx, tx, said, ReturnBillUnread)
+	case !bill.IsOwn:
+		return r.keep(ctx, tx, said, ReturnBillElsewhere)
+	}
+	if err := q.LockReturns(ctx, saledb.LockReturnsParams{Shop: me.Shop, Sale: bill.ID}); err != nil {
+		return "", err
+	}
+	if was, err := q.FindReturn(ctx, saledb.FindReturnParams{Shop: me.Shop, Event: r.event}); err == nil {
+		if slices.Equal(was.ContentHash, r.hash[:]) {
+			return saleapi.ReturnOk, nil
+		}
+		return r.keep(ctx, tx, said, ReturnOther)
+	} else if !db.NoRow(err) {
+		return "", err
+	}
+	if err := q.LockDevice(ctx, saledb.LockDeviceParams{Shop: me.Shop, Device: me.Device}); err != nil {
+		return "", err
+	}
+
+	checks := saledb.AddReturnChecksParams{Sale: bill.ID}
+	look := func(is bool, line int64, why string, qty int32) { // line 0: all of it
+		if !is {
+			return
+		}
+		for i := range checks.Whys {
+			if checks.Lines[i] == line && checks.Whys[i] == why {
+				checks.Qtys[i] += qty
+				return
+			}
+		}
+		checks.Lines, checks.Whys, checks.Qtys = append(checks.Lines, line), append(checks.Whys, why), append(checks.Qtys, qty)
+	}
+	row := saledb.AddReturnParams{Sale: bill.ID, Event: r.event, ContentHash: r.hash[:], Reason: r.reason(), Amount: &r.Amount, Content: []byte(said), ReturnedBy: r.Staff}
+	at, isMoment := moment(time.RFC3339, r.At)
+	isMoment = isMoment && !at.After(now.Add(fastClock))
+	row.HappenedAt = pgtype.Timestamptz{Time: at, Valid: isMoment}
+	look(!isMoment || bill.SoldAt.Valid && at.Before(bill.SoldAt.Time.Add(-fastClock)), 0, ReturnTimeWrong, 0)
+	look(isClockOther, 0, ReturnClockOther, 0)
+	isGood := r.isNumbered()
+	if isGood {
+		row.Series, row.Seq = r.Series, r.Seq
+		if isGood, err = q.IsNumberGood(ctx, saledb.IsNumberGoodParams{Shop: me.Shop, Device: me.Device, Series: *r.Series, Seq: *r.Seq}); err != nil {
+			return "", err
+		}
+		isUsed, err := isTaken(ctx, tx, org.Use{Device: me.Device, Series: r.Series, Seq: *r.Seq})
+		if err != nil {
+			return "", err
+		}
+		isGood = isGood && !isUsed
+	}
+	look(!isGood, 0, ReturnNumberWrong, 0)
+	why, isStranger := StaffNotHere, false
+	if isStranger, err = r.by().namesStranger(ctx, tx); err == nil && !isStranger {
+		why, err = lookAtStaff(ctx, tx, r.by(), row.HappenedAt, now)
+	}
+	if err != nil {
+		return "", err
+	}
+	if why == StaffNotHere {
+		row.ReturnedBy = nil
+	}
+	look(why != "", 0, "return_"+why, 0)
+	isSure := len(checks.Whys) == 0
+	look(row.Reason == nil, 0, ReturnReasonMissing, 0)
+	look(r.hasMore, 0, ReturnUnknownFields, 0)
+
+	with := SoldWith{*cmp.Or(r.Epoch, new("")), *cmp.Or(r.SetAt, new(""))}
+	before, err := with.before(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	// maySell is what lockSellable asks, as of then, and whether the device proves who that was.
+	maySell := func(product int64) (bool, error) {
+		if !isSure {
+			return false, nil
+		}
+		by, err := whoSold(ctx, tx, Bill{Seller: r.Staff, SoldAt: r.At}, with, saledb.AddSentParams{Event: r.event, Series: r.Series, Seq: r.Seq}, isClockOther)
+		if err != nil || by.why != "" {
+			return false, err
+		}
+		isDrug, err := stock.MayBeDrug(ctx, tx, []int64{product})
+		if err != nil || !isDrug {
+			return err == nil, err
+		}
+		were, err := org.PeopleAt(ctx, tx, at, []int64{*r.Staff})
+		return were[*r.Staff].May(org.Dispense), err
+	}
+	b, err := readReturnable(ctx, tx, bill.ID)
+	if err != nil {
+		return "", err
+	}
+	parts, without, room := []part{}, []part{}, make([]int32, len(b.lines)) // room: what of each line did not come back
+	for i, l := range b.lines {
+		if room[i] = l.qty - l.back; l.qty == 0 { // not known
+			room[i] = math.MaxInt32
+		}
+	}
+	for _, a := range r.Lines {
+		if int(a.Line) > len(b.lines) {
+			look(true, 0, ReturnLineWrong, a.Qty)
+			continue
+		}
+		at, rest, l := int(a.Line)-1, a.Qty, b.lines[a.Line-1]
+		if before != nil {
+			a.LotId = nil // the number may be of another lot since
+		}
+		lots, lot := l.lots, slices.IndexFunc(l.lots, func(lot returnableLot) bool {
+			return a.LotId != nil && lot.Lot == *a.LotId || a.LotId == nil && len(l.lots) == 1 && l.lacks == 0
+		})
+		if lot >= 0 {
+			lots = lots[lot : lot+1]
+		}
+		for i := range lots {
+			one := part{at, lots[i].Lot, min(rest, lots[i].Qty-lots[i].back), a.Condition}
+			if one.qty <= 0 {
+				continue
+			}
+			look(lot < 0, l.id, ReturnLotUnsure, one.qty)
+			if one.condition == saleapi.ReturnedSellable {
+				may := false
+				if lot >= 0 && !lots[i].IsExpired {
+					if may, err = maySell(amount(l.product)); err != nil {
+						return "", err
+					}
+				}
+				if !may {
+					one.condition = saleapi.ReturnedUnchecked
+					look(true, l.id, ReturnHeld, one.qty)
+				}
+			}
+			lots[i].back, rest, room[at] = lots[i].back+one.qty, rest-one.qty, room[at]-one.qty
+			if same := slices.IndexFunc(parts, func(p part) bool { return p.line == at && p.lot == one.lot && p.condition == one.condition }); same >= 0 {
+				parts[same].qty += one.qty
+			} else {
+				parts = append(parts, one)
+			}
+		}
+		if some := min(rest, room[at]); lot < 0 && some > 0 {
+			look(true, l.id, ReturnNoLot, some)
+			without, rest, room[at] = append(without, part{line: at, qty: some}), rest-some, room[at]-some
+		}
+		look(rest > 0, l.id, ReturnTooMany, rest)
+	}
+	row.IsVoid = r.IsVoid && !slices.ContainsFunc(room, func(left int32) bool { return left != 0 })
+	look(r.IsVoid && !row.IsVoid, 0, ReturnNotWhole, 0)
+
+	payments, paid, cash := []saledb.AddReturnPaymentParams{}, int64(0), int64(0)
+	for _, p := range r.Payments {
+		payments = append(payments, saledb.AddReturnPaymentParams{Method: new(string(p.Method)), Channel: shortText(p.Channel), Amount: &p.AmountSatang})
+		if paid += p.AmountSatang; p.Method == inCash {
+			cash += p.AmountSatang
+		}
+	}
+	isOther, each := paid != r.Amount, []int64(nil)
+	if look(b.why != "", 0, ReturnAmountUnknown, 0); b.why == "" {
+		total := int64(0)
+		total, each = b.comesTo(slices.Concat(parts, without))
+		up := r.Amount - total
+		isOther = isOther || up != 0 && up != b.cashUp(cash-up, total)
+	}
+	look(isOther, 0, ReturnAmountOther, 0)
+
+	if err := audit.Do(ctx, tx, goodsReturned, ""); err != nil { // the return has the reason
+		return "", err
+	}
+	out, err := s.addReturn(ctx, tx, b, row, payments, parts, each)
+	if errors.Is(err, errReused) { // of another bill, at the same moment
+		return r.keep(ctx, tx, said, ReturnOther)
+	} else if err != nil {
+		return "", err
+	}
+	checks.Return = out.ReturnId
+	return saleapi.ReturnOk, q.AddReturnChecks(ctx, checks)
+}

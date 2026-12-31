@@ -240,14 +240,14 @@ from sale.sale_check c where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = 
 -- Each of them, with its line when it is about one. A bill may have thousands, so of each only some lines, those with the reason that the
 -- fewest lines have first. line_count is how many have one. Hidden reasons count for none of this.
 with waits as materialized (
-  select c.id, c.sale_id, c.line_id, c.why from sale.sale_check c where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = any (sqlc.arg(bills)::bigint[]) and c.why <> all (sqlc.arg(hidden)::text[])
+  select c.id, c.sale_id, c.line_id, c.why, c.return_id, c.qty from sale.sale_check c where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = any (sqlc.arg(bills)::bigint[]) and c.why <> all (sqlc.arg(hidden)::text[])
     and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)),
 kinds as (select w.sale_id, w.why, count(distinct w.line_id) as lines from waits w group by w.sale_id, w.why),
 ranked as (
   select w.sale_id, w.line_id, row_number() over (partition by w.sale_id order by min(k.lines), w.line_id) as nth, count(*) over (partition by w.sale_id) as line_count
   from waits w join kinds k on k.sale_id = w.sale_id and k.why = w.why where w.line_id is not null group by w.sale_id, w.line_id)
-select w.sale_id, w.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(r.line_count, 0)::bigint as line_count
-from waits w left join ranked r on r.line_id = w.line_id left join sale.sale_line l on l.shop_id = sqlc.arg(shop)::bigint and l.id = w.line_id
+select w.sale_id, w.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(r.line_count, 0)::bigint as line_count, b.return_no, w.qty as return_qty
+from waits w left join ranked r on r.line_id = w.line_id left join sale.sale_return b on b.shop_id = sqlc.arg(shop)::bigint and b.id = w.return_id left join sale.sale_line l on l.shop_id = sqlc.arg(shop)::bigint and l.id = w.line_id
   left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where w.line_id is null or r.nth <= sqlc.arg(most)::integer order by w.id;
 
@@ -365,15 +365,15 @@ select exists (select from sale.shift_event e where e.shop_id = sqlc.arg(shop)::
 
 -- name: AddReturn :one
 -- n: one more than BillReturns gave after LockReturns, before the lines were read. No row: this shop has a return of another bill with this event.
-insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void, series, device_seq)
-select s.id, sqlc.arg(n)::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || sqlc.arg(n)::bigint, sqlc.arg(event), sqlc.arg(content_hash), sqlc.arg(reason), sqlc.arg(amount), sqlc.arg(is_void), sqlc.narg(series), sqlc.narg(seq)::bigint
+insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void, series, device_seq, content, happened_at, returned_by)
+select s.id, sqlc.arg(n)::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || sqlc.arg(n)::bigint, sqlc.arg(event), sqlc.arg(content_hash), sqlc.narg(reason), sqlc.arg(amount), sqlc.arg(is_void), sqlc.narg(series), sqlc.narg(seq)::bigint, sqlc.narg(content), sqlc.narg(happened_at), sqlc.narg(returned_by)
 from sale.sale s
 where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale)
 on conflict (shop_id, event_id) do nothing returning id, return_no, created_at;
 
 -- name: AddReturnLine :one
 insert into sale.sale_return_line (return_id, line_id, lot_id, qty_base, condition, amount)
-values (sqlc.arg(return), sqlc.arg(line), sqlc.arg(lot), sqlc.arg(qty), sqlc.arg(condition), sqlc.arg(amount)) returning id;
+values (sqlc.arg(return), sqlc.arg(line), sqlc.arg(lot), sqlc.arg(qty), sqlc.arg(condition), sqlc.narg(amount)) returning id;
 
 -- name: AddReturnPayment :exec
 insert into sale.sale_return_payment (return_id, method, channel, amount) values (sqlc.arg(return), sqlc.arg(method), sqlc.narg(channel), sqlc.arg(amount));
@@ -382,6 +382,22 @@ insert into sale.sale_return_payment (return_id, method, channel, amount) values
 -- staff_id: who gave the money. at: when. Null: nobody knows.
 select r.id, r.return_no, r.reason, r.amount, r.is_void, r.device_id, r.created_at, (case when r.content is null then r.created_at else r.happened_at end)::timestamptz as at, coalesce(r.created_by, r.returned_by) as staff_id from sale.sale_return r
 where r.shop_id = sqlc.arg(shop)::bigint and r.sale_id = sqlc.arg(sale) order by r.n;
+
+-- name: BillToReturn :one
+-- The bill with this event, for a device that says what came back of it. id 0: none is recorded. has_come: something came under its event.
+select coalesce(max(s.id), 0)::bigint as id, coalesce(bool_or(s.device_id = sqlc.arg(device)), false)::boolean as is_own, max(s.sold_at)::timestamptz as sold_at,
+  exists (select from sale.sale_sent t where t.shop_id = sqlc.arg(shop)::bigint and t.event_id = sqlc.arg(event)) as has_come
+from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.event_id = sqlc.arg(event);
+
+-- name: AddReturnChecks :exec
+-- As AddChecks, with how many of the line each is about. 0: that says nothing.
+insert into sale.sale_check (sale_id, return_id, line_id, why, qty) select sqlc.arg(sale)::bigint, sqlc.arg(return)::bigint, nullif((sqlc.arg(lines)::bigint[])[i], 0), (sqlc.arg(whys)::text[])[i], nullif((sqlc.arg(qtys)::integer[])[i], 0)
+from generate_subscripts(sqlc.arg(lines)::bigint[], 1) i order by i;
+
+-- name: ReturnedWithoutLot :many
+-- What came back of each line and had no lot then, so it is in no line of a return.
+select l.position, sum(c.qty)::integer as qty from sale.sale_check c join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
+where c.shop_id = sqlc.arg(shop)::bigint and c.sale_id = sqlc.arg(sale) and c.why = sqlc.arg(why) and c.return_id is not null group by l.position;
 
 -- name: BillReturnLines :many
 select t.return_id, l.position, t.lot_id, t.qty_base, t.condition, t.amount from sale.sale_return r join sale.sale_return_line t on t.shop_id = r.shop_id and t.return_id = r.id

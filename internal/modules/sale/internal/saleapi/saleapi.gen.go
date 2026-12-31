@@ -213,6 +213,30 @@ func (e LabelPrintResult) Valid() bool {
 	}
 }
 
+// Defines values for OfflineReturnResult.
+const (
+	ReturnKept    OfflineReturnResult = "kept"
+	ReturnNoBill  OfflineReturnResult = "no_bill"
+	ReturnNotKept OfflineReturnResult = "not_kept"
+	ReturnOk      OfflineReturnResult = "ok"
+)
+
+// Valid indicates whether the value is a known member of the OfflineReturnResult enum.
+func (e OfflineReturnResult) Valid() bool {
+	switch e {
+	case ReturnKept:
+		return true
+	case ReturnNoBill:
+		return true
+	case ReturnNotKept:
+		return true
+	case ReturnOk:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OwnerListTopic.
 const (
 	BelowCost  OwnerListTopic = "below_cost"
@@ -695,6 +719,12 @@ type BillQueuePage struct {
 type BillQueueReason struct {
 	// Line From 1. Not there: it is about the whole bill
 	Line *int32 `json:"line,omitempty"`
+
+	// Qty Of a return: about how many of the line, in the base unit
+	Qty *int32 `json:"qty,omitempty"`
+
+	// ReturnNo It is about this return of the bill, that a device made without the server
+	ReturnNo *string `json:"returnNo,omitempty"`
 
 	// Why A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too
 	Why string `json:"why"`
@@ -1204,6 +1234,23 @@ type LotMoveReturn struct {
 
 	// Reason As in BillReturn: not there without the right refund
 	Reason *string `json:"reason,omitempty"`
+}
+
+// OfflineReturnResult ok: it is recorded, also when people have to look at it. kept: it is no return of the bill, and people get to see all of it: it cannot be read, its eventId is of another one, another device sold the bill, or the bill itself could not be recorded. After both the device need not send it again. no_bill: the bill did not come to this shop yet, so send it again after the bill. not_kept: the server does not have it, so the device keeps it and sends it again later
+type OfflineReturnResult string
+
+// OfflineReturnResults defines model for OfflineReturnResults.
+type OfflineReturnResults struct {
+	Results []OfflineReturnResult `json:"results"`
+}
+
+// OfflineReturns defines model for OfflineReturns.
+type OfflineReturns struct {
+	// Clock As clock of sendBill
+	Clock *string `json:"clock"`
+
+	// Returns Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 100000 bytes, the very same text each time that it is sent. test/cases/offline-return.json has one. eventId: a UUID that the device gave to this return. billEventId: event of sendBill. billNo: for people, when the bill cannot be found. at: when, by the clock of the device. staffId: who gave the money. series, seq, epoch and setAt: as of sendBill. reason, isVoid, amountSatang and payments: as of BillReturnRequest, and what was really paid. lines: as there, with lotId null when the device cannot tell which lot came back. A field may be null or left out when it is not known, but not eventId, billEventId, at, amountSatang, isVoid, lines or payments
+	Returns []string `json:"returns"`
 }
 
 // OwnerListAsked How many bills with a drug or a herbal one person sold, as the products are now, and of how many the history of who takes it was not asked for. Those that are in no other count were asked everything
@@ -1988,6 +2035,9 @@ type ReturnGoodsJSONRequestBody = BillReturnRequest
 // SendLabelPrintsJSONRequestBody defines body for SendLabelPrints for application/json ContentType.
 type SendLabelPrintsJSONRequestBody = LabelPrints
 
+// SendOfflineReturnsJSONRequestBody defines body for SendOfflineReturns for application/json ContentType.
+type SendOfflineReturnsJSONRequestBody = OfflineReturns
+
 // GetSaleSetChangesJSONRequestBody defines body for GetSaleSetChanges for application/json ContentType.
 type GetSaleSetChangesJSONRequestBody = KeptSet
 
@@ -2026,6 +2076,9 @@ type ServerInterface interface {
 	// SendLabelPrints Give the server the labels that this device printed for bills, also when it is locked
 	// (POST /api/label-prints)
 	SendLabelPrints(c fiber.Ctx) error
+	// SendOfflineReturns Give the server the returns that this device made without it, also when it is locked
+	// (POST /api/offline-returns)
+	SendOfflineReturns(c fiber.Ctx) error
 	// ListForOwner What happened in the sales of this shop that the owner may want to look at, first the bill that came last
 	// (GET /api/owner-list)
 	ListForOwner(c fiber.Ctx, params ListForOwnerParams) error
@@ -2392,6 +2445,24 @@ func (siw *ServerInterfaceWrapper) SendLabelPrints(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// SendOfflineReturns operation middleware
+func (siw *ServerInterfaceWrapper) SendOfflineReturns(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SendOfflineReturns(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ListForOwner operation middleware
 func (siw *ServerInterfaceWrapper) ListForOwner(c fiber.Ctx) error {
 
@@ -2713,6 +2784,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/api/label-prints", wrapper.SendLabelPrints)
 
+	router.Post(options.BaseURL+"/api/offline-returns", wrapper.SendOfflineReturns)
+
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
 
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
@@ -3011,6 +3084,35 @@ func (response SendLabelPrintsdefaultJSONResponse) VisitSendLabelPrintsResponse(
 	return ctx.JSON(&response.Body)
 }
 
+type SendOfflineReturnsRequestObject struct {
+	Body *SendOfflineReturnsJSONRequestBody
+}
+
+type SendOfflineReturnsResponseObject interface {
+	VisitSendOfflineReturnsResponse(ctx fiber.Ctx) error
+}
+
+type SendOfflineReturns200JSONResponse OfflineReturnResults
+
+func (response SendOfflineReturns200JSONResponse) VisitSendOfflineReturnsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type SendOfflineReturnsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SendOfflineReturnsdefaultJSONResponse) VisitSendOfflineReturnsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type ListForOwnerRequestObject struct {
 	Params ListForOwnerParams
 }
@@ -3271,6 +3373,9 @@ type StrictServerInterface interface {
 	// SendLabelPrints Give the server the labels that this device printed for bills, also when it is locked
 	// (POST /api/label-prints)
 	SendLabelPrints(ctx context.Context, request SendLabelPrintsRequestObject) (SendLabelPrintsResponseObject, error)
+	// SendOfflineReturns Give the server the returns that this device made without it, also when it is locked
+	// (POST /api/offline-returns)
+	SendOfflineReturns(ctx context.Context, request SendOfflineReturnsRequestObject) (SendOfflineReturnsResponseObject, error)
 	// ListForOwner What happened in the sales of this shop that the owner may want to look at, first the bill that came last
 	// (GET /api/owner-list)
 	ListForOwner(ctx context.Context, request ListForOwnerRequestObject) (ListForOwnerResponseObject, error)
@@ -3604,6 +3709,45 @@ func (sh *strictHandler) SendLabelPrints(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(SendLabelPrintsResponseObject); ok {
 		if err := validResponse.VisitSendLabelPrintsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SendOfflineReturns operation middleware
+func (sh *strictHandler) SendOfflineReturns(ctx fiber.Ctx) error {
+	var request SendOfflineReturnsRequestObject
+
+	var body SendOfflineReturnsJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SendOfflineReturns(ctx.Context(), request.(SendOfflineReturnsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendOfflineReturns")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SendOfflineReturnsResponseObject); ok {
+		if err := validResponse.VisitSendOfflineReturnsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

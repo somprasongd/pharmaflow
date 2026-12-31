@@ -885,6 +885,10 @@ export interface BillPayment {
 export interface BillQueueReason {
   /** From 1. Not there: it is about the whole bill */
   line?: number;
+  /** It is about this return of the bill, that a device made without the server */
+  returnNo?: string;
+  /** Of a return: about how many of the line, in the base unit */
+  qty?: number;
   /** A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too */
   why: string;
 }
@@ -1112,6 +1116,36 @@ export interface BillReturnConflict {
   line?: number;
   /** Of amount_changed: what the goods come to, before the cash is raised */
   amountSatang?: number;
+}
+
+export interface OfflineReturns {
+  /**
+     * As clock of sendBill
+     * @nullable
+     */
+  clock?: string | null;
+  /**
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 100000 bytes, the very same text each time that it is sent. test/cases/offline-return.json has one. eventId: a UUID that the device gave to this return. billEventId: event of sendBill. billNo: for people, when the bill cannot be found. at: when, by the clock of the device. staffId: who gave the money. series, seq, epoch and setAt: as of sendBill. reason, isVoid, amountSatang and payments: as of BillReturnRequest, and what was really paid. lines: as there, with lotId null when the device cannot tell which lot came back. A field may be null or left out when it is not known, but not eventId, billEventId, at, amountSatang, isVoid, lines or payments
+     * @maxItems 8
+     */
+  returns: string[];
+}
+
+/**
+ * ok: it is recorded, also when people have to look at it. kept: it is no return of the bill, and people get to see all of it: it cannot be read, its eventId is of another one, another device sold the bill, or the bill itself could not be recorded. After both the device need not send it again. no_bill: the bill did not come to this shop yet, so send it again after the bill. not_kept: the server does not have it, so the device keeps it and sends it again later
+ */
+export type OfflineReturnResult = typeof OfflineReturnResult[keyof typeof OfflineReturnResult];
+
+
+export const OfflineReturnResult = {
+  ReturnOk: 'ok',
+  ReturnKept: 'kept',
+  ReturnNoBill: 'no_bill',
+  ReturnNotKept: 'not_kept',
+} as const;
+
+export interface OfflineReturnResults {
+  results: OfflineReturnResult[];
 }
 
 export interface BillQueueClosing {
