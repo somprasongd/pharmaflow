@@ -3289,6 +3289,7 @@ components:
         lotNo: { type: [string, "null"], description: "As on the box, as it is now. Null: not known" }
         expiresOn: { type: [string, "null"], description: "As it is now, such as 2026-12-31. Null: not known. Of lot 0 the first day that the seller said: the one on the box, or that of the lot they named" }
         isExpired: { type: boolean, description: "That day is over, so it cannot be sold again. False also when the day is not known" }
+        isHeld: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true, only of lot 0: some of a lot that the seller named is in the quarantine or waits to be destroyed now. Say so. It stops nothing" }
         soldQty: { type: integer, format: int32 }
         returnedQty: { type: integer, format: int32 }
         leftQty: { type: integer, format: int32, description: What can still come back }
@@ -6033,6 +6034,17 @@ components:
         closed: { type: integer, format: int64, description: "All that was sold there is known to come from lots now, the last of it from this receipt" }
         stillOpen: { type: integer, format: int64, description: "Nobody knows yet from which lot. Too little came in, or the lots here may not be it, such as when the last day differs from that on the box or the goods came in after the sale" }
         partly: { type: integer, format: int64, description: "Of stillOpen: some of it was taken from this receipt" }
+        toKeepApart:
+          type: array
+          items: { $ref: "#/components/schemas/GoodsReceiptToKeepApart" }
+          x-go-type-skip-optional-pointer: true
+          description: "What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. Only the first receipt since then says it. Not there: nothing"
+    GoodsReceiptToKeepApart:
+      type: object
+      required: [productId, qty]
+      properties:
+        productId: { type: integer, format: int64 }
+        qty: { type: integer, format: int32, description: In the base unit }
     GoodsReceiptUnkept:
       type: object
       required: [productId, lotNo, expiresOn, part, qty]

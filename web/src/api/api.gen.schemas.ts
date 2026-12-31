@@ -957,6 +957,8 @@ export interface BillReturnableLot {
   expiresOn: string | null;
   /** That day is over, so it cannot be sold again. False also when the day is not known */
   isExpired: boolean;
+  /** true, only of lot 0: some of a lot that the seller named is in the quarantine or waits to be destroyed now. Say so. It stops nothing */
+  isHeld?: boolean;
   soldQty: number;
   returnedQty: number;
   /** What can still come back */
@@ -4833,6 +4835,12 @@ export interface GoodsReceiptLot {
   isCorrected: boolean;
 }
 
+export interface GoodsReceiptToKeepApart {
+  productId: number;
+  /** In the base unit */
+  qty: number;
+}
+
 /**
  * What bills sold of the products of a receipt before the goods came in, in lines of bills and as it was right after the receipt was confirmed. No cost, and nothing about the bills
  */
@@ -4843,6 +4851,8 @@ export interface GoodsReceiptSoldBefore {
   stillOpen: number;
   /** Of stillOpen: some of it was taken from this receipt */
   partly: number;
+  /** What customers brought back without a lot before this receipt, and nobody may sell. The receipt counts it as for sale, so somebody has to move it to the quarantine. Only the first receipt since then says it. Not there: nothing */
+  toKeepApart?: GoodsReceiptToKeepApart[];
 }
 
 export interface GoodsReceiptUnkept {

@@ -142,3 +142,50 @@ func TestFillFailsHalfWay(t *testing.T) {
 	_, err := s.confirmReceipt(t.Context(), till.Actor, id, purchaseapi.GoodsReceiptConfirm{Version: 1})
 	equal(t, "BUY-04/S23 the database fails", fmt.Sprint(strings.Contains(fmt.Sprint(err), "made up"), " ", state(pool)), "true "+was)
 }
+
+func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
+	s, pool := checking(t)
+	back := func(document, line int, qty, apart int32) {
+		t.Helper()
+		if err := s.db.Write(t.Context(), helper, func(ctx context.Context, tx *db.Tx) error {
+			_, err := s.stock.TakeBack(ctx, tx, fmt.Sprintf("sale.made_up:%d", document), nil, []stock.Unfilled{{Ref: fmt.Sprintf("sale.made_up:%d", line), Qty: qty, Apart: apart}})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	comes := func(d purchaseapi.GoodsReceiptDetails) (int64, string) {
+		t.Helper()
+		id := s.accepted(t, d)
+		done, err := s.confirmReceipt(t.Context(), till.Actor, id, purchaseapi.GoodsReceiptConfirm{Version: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id, toMove(done.SoldBefore)
+	}
+	s.sold(t, 1, 1, 9)
+	s.sold(t, 2, 2, 4)
+	run(t, pool, "update stock.backorder set box_expires_on = '2099-01-31'") // so no receipt fills it, and each can be cancelled
+	back(3, 1, 4, 3)
+	back(4, 1, 1, 1)
+	back(5, 2, 4, 0)
+	first, says := comes(billOf(tablets(2, 200), productTwo(1, 100), tablets(3, 300)))
+	equal(t, "BUY-04/S31 of all returns, and none of what may be sold", says, "[{1 4}]")
+	back(6, 1, 1, 1)
+	second, says := comes(billOf(tablets(5, 500)))
+	equal(t, "BUY-04/S31 the next says only what came back since", says, "[{1 1}]")
+	equal(t, "BUY-04/S31 and that one is cancelled", s.voids(t, till.Actor, second, why), "")
+	third, says := comes(billOf(tablets(5, 500)))
+	equal(t, "BUY-04/S31 the next says it", says, "[{1 1}]")
+	run(t, pool, "update stock.backorder_drop set apart = null where backorder_id = 2") // as one from before 00118
+	_, says = comes(billOf(tablets(5, 500), productTwo(1, 100)))
+	equal(t, "BUY-04/S31 then nothing", says, "[]")
+	equal(t, "BUY-04/S31 opened later, and when nobody knows whether it may be sold", toMove(s.receipt(t, first).SoldBefore)+toMove(s.receipt(t, third).SoldBefore), "[{1 4} {2 4}][{1 1}]")
+}
+
+func toMove(of *purchaseapi.GoodsReceiptSoldBefore) string {
+	if of == nil {
+		return "[]"
+	}
+	return fmt.Sprint(of.ToKeepApart)
+}

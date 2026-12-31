@@ -150,7 +150,7 @@ func TestFilledAtReceipt(t *testing.T) {
 func (s *Service) allBack(t *testing.T) {
 	t.Helper()
 	if err := s.db.Write(t.Context(), owner, func(ctx context.Context, tx *db.Tx) error {
-		_, err := s.TakeBack(ctx, tx, "sale.made_up:1", nil, []Unfilled{{out(3, 1, 4).Ref, 4}})
+		_, err := s.TakeBack(ctx, tx, "sale.made_up:1", nil, []Unfilled{{out(3, 1, 4).Ref, 4, 0}})
 		return err
 	}); err != nil {
 		t.Fatal(err)

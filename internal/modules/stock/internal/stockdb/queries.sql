@@ -35,11 +35,12 @@ from stock.backorder b where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any 
 
 -- name: SoldLots :many
 -- What these lines of bills took from each lot, when the bill came and when a backorder was filled since. Lot 0: what still waits for a lot, and dropped is what came back without one.
--- Its last day is the first one that the seller said for any of the line, on the box or by a lot of that product here: nobody knows which of them came back.
-select m.ref, m.lot_id, (-sum(m.qty_delta))::integer as qty, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date) as is_expired, 0::integer as dropped
+-- Its last day is the first one that the seller said for any of the line, on the box or by a lot of that product here: nobody knows which of them came back. is_held: some of a lot that they said is kept apart now.
+select m.ref, m.lot_id, (-sum(m.qty_delta))::integer as qty, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date) as is_expired, 0::integer as dropped, false as is_held
 from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
 where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) and m.type = 'sale' group by m.ref, m.lot_id, l.exp_date
-union all select b.ref, 0, sum(o.qty)::integer, coalesce(min(least(b.box_expires_on, l.exp_date))::text, ''), stock.is_expired(min(least(b.box_expires_on, l.exp_date))), sum(coalesce((select sum(d.qty) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id), 0))::integer
+union all select b.ref, 0, sum(o.qty)::integer, coalesce(min(least(b.box_expires_on, l.exp_date))::text, ''), stock.is_expired(min(least(b.box_expires_on, l.exp_date))), sum(coalesce((select sum(d.qty) from stock.backorder_drop d where d.shop_id = b.shop_id and d.backorder_id = b.id), 0))::integer,
+  bool_or(exists (select from stock.stock_balance h where h.shop_id = l.shop_id and h.lot_id = l.id and h.status <> 'sellable' and h.qty > 0))
 from stock.backorder b join stock.backorder_left o on o.shop_id = b.shop_id and o.backorder_id = b.id left join stock.lot l on l.shop_id = b.shop_id and l.id = b.claimed_lot and l.product_id = b.product_id
 where b.shop_id = sqlc.arg(shop)::bigint and b.ref = any (sqlc.arg(refs)::text[]) group by b.ref order by 1, 2;
 
@@ -93,7 +94,17 @@ from (select (n.backorder_id is not null)::boolean as is_mine, b.qty + coalesce(
 select m.filled_by::text as ref, (-sum(m.qty_delta))::integer as qty from stock.stock_movement m where m.shop_id = sqlc.arg(shop)::bigint and m.filled_by = any (sqlc.arg(refs)::text[]) group by m.filled_by;
 
 -- name: DropBackorder :exec
-insert into stock.backorder_drop (backorder_id, qty, ref, created_by) values (sqlc.arg(backorder), sqlc.arg(qty), sqlc.arg(ref), sqlc.narg(by));
+insert into stock.backorder_drop (backorder_id, qty, apart, ref, created_by) values (sqlc.arg(backorder), sqlc.arg(qty), sqlc.arg(apart)::integer, sqlc.arg(ref), sqlc.narg(by));
+
+-- name: ApartBefore :many
+-- What came back without a lot before these lines brought its product in, and may not be sold. Only for the first lines that did since, but for those that were voided. Not known is as not checked.
+with came as (select l.product_id, min(l.created_at) as at from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+  where m.shop_id = sqlc.arg(shop)::bigint and m.ref = any (sqlc.arg(refs)::text[]) and m.type = 'receive' group by l.product_id)
+select c.product_id, sum(coalesce(d.apart, d.qty))::integer as qty
+from came c join stock.backorder b on b.shop_id = sqlc.arg(shop)::bigint and b.product_id = c.product_id join stock.backorder_drop d on d.shop_id = b.shop_id and d.backorder_id = b.id and d.created_at <= c.at
+where coalesce(d.apart, d.qty) > 0 and not exists (select from stock.lot e where e.shop_id = b.shop_id and e.product_id = c.product_id and e.created_at > d.created_at and e.created_at < c.at
+  and not exists (select from stock.stock_movement v where v.shop_id = e.shop_id and v.lot_id = e.id and v.type = 'void'))
+group by c.product_id order by c.product_id;
 
 -- name: LotsToTake :many
 -- The lots of these products with something for sale, also those that have expired, and those that the seller named, the

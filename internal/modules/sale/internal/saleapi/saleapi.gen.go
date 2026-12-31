@@ -882,6 +882,9 @@ type BillReturnableLot struct {
 	// IsExpired That day is over, so it cannot be sold again. False also when the day is not known
 	IsExpired bool `json:"isExpired"`
 
+	// IsHeld true, only of lot 0: some of a lot that the seller named is in the quarantine or waits to be destroyed now. Say so. It stops nothing
+	IsHeld bool `json:"isHeld,omitempty"`
+
 	// LeftQty What can still come back
 	LeftQty int32 `json:"leftQty"`
 	LotId   int64 `json:"lotId"`

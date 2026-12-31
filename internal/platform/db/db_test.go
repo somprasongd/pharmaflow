@@ -266,7 +266,7 @@ var (
 		116: `select set_config('pf.staff_id', '1', true), set_config('pf.action', 'made.up', true);
 			insert into sale.sale_return (shop_id, legal_entity_id, sale_id, n, return_no, event_id, content_hash, reason, amount, series, device_seq, device_id) select 1, legal_entity_id, id, 4, 'RF4', gen_random_uuid(), 'x', 'made up', 1, 'A', 9, device_id from sale.sale where shop_id = 1 order by id limit 1;
 			insert into sale.sale_return_line (shop_id, return_id, line_id, qty_base, condition, amount) select 1, r.id, l.id, 1, 'unsellable', 1 from (select max(id) as id from sale.sale_return where shop_id = 1) r, (select min(id) as id from sale.sale_line where shop_id = 1) l;`,
-		118: `insert into stock.lot (shop_id, product_id, received_on) select 1, min(id), '2026-01-31' from catalog.product;`,
+		118: `insert into stock.lot (shop_id, product_id, received_on) select 1, min(id), '2026-01-31' from catalog.product; update stock.backorder_drop set apart = 1;`,
 	}
 )
 
