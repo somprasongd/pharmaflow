@@ -559,6 +559,9 @@ type Me struct {
 	Rights []string `json:"rights"`
 	Roles  []Role   `json:"roles"`
 
+	// SalesScope Whose bills this person sees. Not there: nobody knows, and only their own are shown
+	SalesScope *SalesScope `json:"salesScope,omitempty"`
+
 	// Shop The name. It can change while somebody works
 	Shop   string `json:"shop"`
 	ShopId int64  `json:"shopId"`
@@ -587,6 +590,9 @@ type OfflinePerson struct {
 	// Rights What this person may do in this shop now
 	Rights []OfflineRight `json:"rights"`
 	Roles  []OfflineRole  `json:"roles"`
+
+	// SalesScope As in Me. Not there: the server is of a version before this
+	SalesScope *SalesScope `json:"salesScope,omitempty"`
 }
 
 // OfflinePost As the rules of a sale take it

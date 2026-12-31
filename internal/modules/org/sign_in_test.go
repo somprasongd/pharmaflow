@@ -341,6 +341,7 @@ func TestSameWorkForEveryName(t *testing.T) {
 
 // Counted, not timed: a name that nobody has costs exactly what a real one does.
 func TestEveryNameIsHashedOnce(t *testing.T) {
+	dbtest.Alone(t, "it counts what all of them hash")
 	s, owner, token := shopWithAccounts(t)
 	exec(t, owner, "insert into org.account (organization_id, staff_id, login, password_hash) select 1, 8, 'owner-8', password_hash from org.account where staff_id = 1")
 	matches("", "") // makes the hash of nobody

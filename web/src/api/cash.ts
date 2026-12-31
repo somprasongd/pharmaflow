@@ -103,7 +103,7 @@ export const getGetCutoffPlanUrl = () => {
 }
 
 /**
- * @summary When this shop wants its shifts cut. No till does that yet
+ * @summary When this shop wants its shifts cut, or people told to close them. Each till does that by itself
  */
 export const getCutoffPlan = async ( options?: RequestInit): Promise<getCutoffPlanResponse> => {
 
@@ -157,7 +157,7 @@ export type GetCutoffPlanQueryResult = NonNullable<Awaited<ReturnType<typeof get
 export type GetCutoffPlanQueryError = ProblemResponse
 
 
-/** @summary When this shop wants its shifts cut. No till does that yet */
+/** @summary When this shop wants its shifts cut, or people told to close them. Each till does that by itself */
 export function useGetCutoffPlan<TData = Awaited<ReturnType<typeof getCutoffPlan>>, TError = ProblemResponse>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCutoffPlan>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -168,7 +168,7 @@ export function useGetCutoffPlan<TData = Awaited<ReturnType<typeof getCutoffPlan
       >, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCutoffPlan>>, TError> }
-/** @summary When this shop wants its shifts cut. No till does that yet */
+/** @summary When this shop wants its shifts cut, or people told to close them. Each till does that by itself */
 export function useGetCutoffPlan<TData = Awaited<ReturnType<typeof getCutoffPlan>>, TError = ProblemResponse>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCutoffPlan>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -179,12 +179,12 @@ export function useGetCutoffPlan<TData = Awaited<ReturnType<typeof getCutoffPlan
       >, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCutoffPlan>>, TError> }
-/** @summary When this shop wants its shifts cut. No till does that yet */
+/** @summary When this shop wants its shifts cut, or people told to close them. Each till does that by itself */
 export function useGetCutoffPlan<TData = Awaited<ReturnType<typeof getCutoffPlan>>, TError = ProblemResponse>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCutoffPlan>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCutoffPlan>>, TError> }
-/** @summary When this shop wants its shifts cut. No till does that yet */
+/** @summary When this shop wants its shifts cut, or people told to close them. Each till does that by itself */
 export function useGetCutoffPlan<TData = Awaited<ReturnType<typeof getCutoffPlan>>, TError = ProblemResponse>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCutoffPlan>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient

@@ -175,7 +175,7 @@ export function goPackages(changed, packages, webCases = new Set()) {
     const readers = [...packages].filter(([, { names }]) => [...names].some((n) => isIn(n, f))).map(([dir]) => dir)
     readers.forEach((dir) => seen.add(dir))
     // What every Go test is built or run with, whoever else names it.
-    if (/^go\.(mod|sum)$|^tools\/(test|go-results|run)\.mjs$/.test(f)) return 'all'
+    if (/^(go\.(mod|sum)|compose\.yaml)$|^tools\/(test|go-results|run)\.mjs$/.test(f)) return 'all'
     // The tools have tests of their own, and what the web shows is not in a Go test: they serve files of their own.
     if (/^tools\//.test(f) || (isWeb(f) && !f.endsWith('.go'))) continue
     const own = isDoc(f) ? undefined : packageOf(f, packages)

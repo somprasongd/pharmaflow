@@ -14,6 +14,7 @@ import (
 
 // The program removes the secret half of an old key by itself, soon after it starts.
 func TestOldKeysAreForgotten(t *testing.T) {
+	dbtest.Alone(t, "the job has 20 seconds")
 	d := dbtest.New(t)
 	if err := dbtest.Exec(t, d.Owner, `insert into org.organization (name) values ('เครือสมมติ'); insert into org.legal_entity (organization_id, name) values (1, 'กิจการสมมติ');
 		insert into org.pin_key (legal_entity_id, public_key, private_key, replaced_at)
@@ -40,6 +41,7 @@ func TestOldKeysAreForgotten(t *testing.T) {
 
 // The program checks the PINs that waited for the end of a pause by itself, soon after it starts.
 func TestWaitingPINsAreChecked(t *testing.T) {
+	dbtest.Alone(t, "the job has 20 seconds")
 	d := dbtest.New(t)
 	if err := dbtest.Exec(t, d.Owner, `insert into org.organization (name) values ('เครือสมมติ'); insert into org.legal_entity (organization_id, name) values (1, 'กิจการสมมติ');
 		insert into org.shop (legal_entity_id, name) values (1, 'สาขาสมมติ'); insert into org.staff (organization_id, name) values (1, 'สมมติ หนึ่ง');

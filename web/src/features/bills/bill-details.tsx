@@ -10,13 +10,13 @@ import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
+import { ReturnDialog } from '@/ui/return-dialog'
+import { goodsOf, refundedOf, restOf, stuckOf, whyStuck } from '@/ui/return-money'
+import { Before, Told, type Giver, type Returns } from '@/ui/return-told'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { classWords, costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
 import { nameOf, sellerOf, wordsIn } from './queue-entry'
-import { ReturnDialog } from './return-dialog'
-import { goodsOf, refundedOf, restOf, stuckOf, whyStuck } from './return-money'
-import { Before, Told, type Giver, type Returns } from './return-told'
 
 /** Lets somebody say which product of the shop it is that a line sold. The program hands it in: the products belong to another part. */
 export type SameAs = (asked: { billId: number; line: BillLine; /** The line as it is now. */ onReload: () => Promise<BillLine | undefined>; onDone: (text: string) => void; onCancel: (isUnsure: boolean) => void }) => ReactNode
@@ -43,7 +43,7 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
   const [came, setCame] = useState<{ line: number; text: string }>()
   const region = useRef<HTMLDivElement>(null)
   const opener = useRef<Element>(null)
-  const mine = returns.untold?.filter(({ billId }) => billId === id) ?? []
+  const mine = returns.untold?.filter(({ billId, billNo }) => (billNo && data?.bill.no ? billNo === data.bill.no : billId === id)) ?? []
   // One that was not known came to an end, also by itself: what can come back is not what it was.
   const known = mine.filter(({ outcome }) => outcome.is !== 'unknown').map((each) => each.id).join()
   const { refetch: reload } = back
@@ -82,7 +82,7 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
           billId: id, line: asking, onDone: ended, onCancel: (isUnsure) => ended(isUnsure ? 'ไม่ทราบว่ารวมแล้วหรือยัง กดอีกครั้งได้ ไม่รวมซ้ำสองครั้ง' : undefined),
           onReload: async () => { const now = await refetch(); return now.isSuccess ? now.data.lines.find(({ line }) => line === asking.line) : undefined },
         })}
-        {doing && giver && data && back.data && <ReturnDialog billId={id} lines={data.lines} payments={data.payments} data={back.data} isVoid={doing === 'void'} giver={giver} returns={returns} onChanged={() => void reload()} onClose={() => setDoing(undefined)}
+        {doing && giver && data && back.data && <ReturnDialog billId={id} billNo={data.bill.no} lines={data.lines} payments={data.payments} data={back.data} isVoid={doing === 'void'} giver={giver} returns={returns} onChanged={() => void reload()} onClose={() => setDoing(undefined)}
           focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : region.current)} />}
       </DialogContent>
     </Dialog>

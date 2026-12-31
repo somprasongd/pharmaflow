@@ -1,0 +1,4 @@
+{
+  "about": "A cut of a shift as a device sends it (PAY-08/S60). The test of web/src/local/shift-cut.ts makes it, and that of internal/modules/sale takes it.",
+  "text": "{\"eventId\":\"00000000-0000-4000-8000-000000000001\",\"shiftId\":\"00000000-0000-4000-8000-000000000901\",\"nextShiftId\":\"00000000-0000-4000-8000-000000000902\",\"series\":\"A\",\"seq\":3,\"kind\":\"cut\",\"at\":\"2026-12-01T18:05:00.000+07:00\",\"cutAt\":\"2026-12-01T18:00:00.000+07:00\",\"isByProgram\":true,\"epoch\":\"a\",\"setAt\":\"2026-12-01T01:00:00.000Z\"}"
+}

@@ -606,6 +606,7 @@ func wrongNeeds(t *testing.T) (wrong []string) {
 }
 
 func TestEachVersionSaysWhetherItCreates(t *testing.T) {
+	dbtest.Alone(t, "it changes the migrations that all of them run")
 	for _, wrong := range wrongNeeds(t) {
 		t.Errorf("db/S24 %s", wrong)
 	}

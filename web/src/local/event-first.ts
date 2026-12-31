@@ -1,5 +1,5 @@
 import { getGetMeUrl } from '@/api/org'
-import { getSendShiftEventsUrl } from '@/api/sale'
+import { getSendOfflineReturnsUrl, getSendShiftEventsUrl } from '@/api/sale'
 import { askServer } from './ask'
 import { inOrder, type KeptBill } from './bill'
 import { give, screenUrl, type Events, type One } from './event-give'
@@ -17,22 +17,27 @@ export const [forAnswer, between] = [3_000, 1_000]
 const calm = 60_000
 /** At once. Fewer than event-send.ts, as the server takes a while for each PIN and has to answer in time. */
 const most = 20
+/** The server takes no more returns at once. */
+export const mostReturns = 8
 /** After so many rounds in a row that the server was away or busy a bill goes without, or it might wait for ever. */
 const holds = 3
 
 type Placed = Pick<KeptBill, 'series' | 'seq'>
+/** A bill, or a return that this device made (return-here.ts). */
+type Going = Placed & { content: Pick<KeptBill['content'], 'approvals'> }
 /** done: nothing has to go before the bill any more. calm: something does, and nobody waits for it now. some: not all got through. none: nothing did. busy: nor did it, and the server said that it cannot now. */
 type Went = 'done' | 'calm' | 'some' | 'none' | 'busy'
+const isOver = (went: Went) => went === 'done' || went === 'calm'
 
 /** What happened to the screen, or to the shifts: when one does not get through the other one still goes. */
-function kindOf<Its extends One & Placed>(url: string, store: Events<Its>, isFor: (its: Its, bill: KeptBill) => boolean = () => true) {
+function kindOf<Its extends One & Placed>(url: string, store: Events<Its>, isFor: (its: Its, bill: Going) => boolean = () => true, atOnce = most) {
   /** Those that the server did not want, each until then. */
   const refused = new Map<string, number>()
   /** What a bill went without, and until when no other one waits, as long as none of it got through. */
   let [missed, silent] = [[] as string[], undefined as { ids: string[]; until: number } | undefined]
   return {
     /** limit: for the first answer. The others have their own. */
-    async send(bill: KeptBill, limit: () => AbortSignal, stopped: AbortSignal): Promise<Went> {
+    async send(bill: Going, limit: () => AbortSignal, stopped: AbortSignal): Promise<Went> {
       for (let went: Went = 'none'; ; went = 'some') {
         missed = []
         const [its, now] = [await store.toSend(), performance.now()]
@@ -42,7 +47,7 @@ function kindOf<Its extends One & Placed>(url: string, store: Events<Its>, isFor
         if (!ids.length) return 'done'
         if (silent && now < silent.until && silent.ids.every((id) => ready.some((e) => e.id === id))) return 'calm'
         // Those after the bill too, so that hundreds of bills do not ask one by one.
-        const left = await give(url, store, ready.slice(0, most), AbortSignal.any([stopped, went === 'none' ? limit() : AbortSignal.timeout(forAnswer)]))
+        const left = await give(url, store, ready.slice(0, atOnce), AbortSignal.any([stopped, went === 'none' ? limit() : AbortSignal.timeout(forAnswer)]))
         if (typeof left === 'string') { missed = ids; return went === 'none' && left === 'busy' ? left : went }
         for (const id of left) refused.set(id, now + calm)
       }
@@ -53,9 +58,16 @@ function kindOf<Its extends One & Placed>(url: string, store: Events<Its>, isFor
   }
 }
 
-export function eventsFirst(opened: Store, stopped: AbortSignal, within: number) {
+/** returns: those that this device made (return-here.ts), for whatever waits for them too. */
+export function eventsFirst<Its extends One & Placed>(opened: Store, stopped: AbortSignal, within: number, returns?: Events<Its>) {
+  const back = returns && kindOf(getSendOfflineReturnsUrl(), returns, undefined, mostReturns)
   // A bill from before there were approvals does not wait for one.
-  const kinds = [kindOf(screenUrl, unlockStore(opened), (e, { content }) => Array.isArray(content.approvals) || !e.text.includes('"kind":"approve"')), kindOf(getSendShiftEventsUrl(), shiftStore(opened))]
+  const kinds = [kindOf(screenUrl, unlockStore(opened), (e, { content }) => Array.isArray(content.approvals) || !e.text.includes('"kind":"approve"')), kindOf(getSendShiftEventsUrl(), shiftStore(opened)), ...(back ? [back] : [])]
+  /** Each return goes after the events before it, or waits with them. */
+  const sendAll = (some: typeof kinds, bill: Going, limit: () => AbortSignal) => {
+    const events = some.filter((kind) => kind !== back).map((kind) => kind.send(bill, limit, stopped))
+    return Promise.all([...events, ...(back && some.includes(back) ? [Promise.all(events).then((went) => (went.every(isOver) ? back.send(bill, limit, stopped) : 'none'))] : [])])
+  }
   const inTime = () => AbortSignal.timeout(Math.min(within, forAnswer))
   /** How many rounds in a row a bill waited for the next one. One more: a bill went without after that, and no other one waits for a round until all got through. */
   let held = 0
@@ -71,10 +83,10 @@ export function eventsFirst(opened: Store, stopped: AbortSignal, within: number)
   return {
     trouble,
     /** Null: the bill may go. Otherwise the server is in trouble, and it waits. */
-    async before(bill: KeptBill): Promise<Trouble | null> {
+    async before(bill: Going): Promise<Trouble | null> {
       for (;;) {
-        const went = await Promise.all(kinds.map((kind) => kind.send(bill, inTime, stopped)))
-        const again = kinds.filter((_, i) => went[i] !== 'done' && went[i] !== 'calm')
+        const went = await sendAll(kinds, bill, inTime)
+        const again = kinds.filter((_, i) => !isOver(went[i]!))
         if (went.every((its) => its === 'done')) held = 0
         if (!again.length || stopped.aborted) return null
         await new Promise((done) => setTimeout(done, between))
@@ -82,7 +94,7 @@ export function eventsFirst(opened: Store, stopped: AbortSignal, within: number)
         const last = inTime()
         const because = await trouble(last)
         if (because || stopped.aborted) return because
-        const then = await Promise.all(again.map((kind) => kind.send(bill, () => last, stopped)))
+        const then = await sendAll(again, bill, () => last)
         // A server that is busy takes it later. One that says no, or nothing at all, may never.
         if (!then.includes('some')) return then.includes('busy') && held < holds && !stopped.aborted ? hold('server_error') : null
       }

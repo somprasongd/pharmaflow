@@ -12,6 +12,7 @@ import (
 )
 
 func TestTheWorkerHasTheHeadersOfThePage(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	app := server.New("1.2.3", dbtest.New(t).App, built, nil)
 	ask := func(path string) (http.Header, string) {
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
@@ -44,6 +45,7 @@ func TestTheWorkerHasTheHeadersOfThePage(t *testing.T) {
 }
 
 func TestVersionOfThePage(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	d := dbtest.New(t)
 	token := strings.Repeat("a", 43)
 	if _, err := d.Owner.Exec(t.Context(), `insert into org.organization (name) values ('group');

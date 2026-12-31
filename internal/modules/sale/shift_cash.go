@@ -14,10 +14,11 @@ import (
 type madeShift struct {
 	out                 saleapi.Shift
 	events              []saledb.EventsOfShiftsRow
-	begin, end, counted *saledb.EventsOfShiftsRow // counted: the first count while it was open. Nil: there is none
+	begin, end, counted *saledb.EventsOfShiftsRow // counted: the first count while it was open, or the one for the shifts that were cut before it. Nil: there is none
 	bills               saledb.BillsOfShiftsRow
 	back                []saledb.ReturnsOfShiftsRow
-	isElsewhere         bool // the numbers of the series that it was opened in do not prove that nothing is missing
+	upTo                *madeShift // only what its numbers up to counted leave unsure. Nil: nobody counted
+	isElsewhere         bool       // the numbers of the series that it was opened in do not prove that nothing is missing
 }
 
 // mostCash is the most that one event can say went in or out, 10,000 million baht, as for a bill in sale.cash_of. So no sum of them is too large.
@@ -47,6 +48,11 @@ func addCash(ctx context.Context, r db.Reader, all []madeShift) error {
 		}
 		in.Devices, in.Series, in.Seqs, in.Untils = append(in.Devices, one.begin.DeviceID), append(in.Series, one.begin.Series), append(in.Seqs, one.begin.Seq), append(in.Untils, until)
 		places, begins = append(places, one), append(begins, one.begin.ID)
+		if one.counted != nil && one.counted.Settled != nil {
+			one.upTo = &madeShift{out: saleapi.Shift{Cash: &saleapi.ShiftCash{}}}
+			in.Devices, in.Series, in.Seqs, in.Untils = append(in.Devices, one.begin.DeviceID), append(in.Series, one.begin.Series), append(in.Seqs, one.begin.Seq), append(in.Untils, one.counted.Seq)
+			places, begins = append(places, one.upTo), append(begins, one.begin.ID)
+		}
 	}
 	bills, err := q.BillsOfShifts(ctx, asks)
 	if err != nil {
@@ -166,10 +172,14 @@ func (one *madeShift) addUp() {
 			notGiven++
 		}
 		one.isElsewhere = one.isElsewhere || begin != nil && e.Series != begin.Series
-		if e.Kind != cashIn && e.Kind != cashOut || isAfter(e, end) {
+		amount := e.Amount
+		if e.Kind == shiftCounted { // for shifts that were cut before: taken out after that, so it went out of this one
+			amount = e.Removed
+		}
+		if e.Kind != cashIn && e.Kind != cashOut && e.Kind != shiftCounted || amount == nil || isAfter(e, end) {
 			continue
 		}
-		moved := *e.Amount
+		moved := *amount
 		if moved > mostCash {
 			unknown++
 			continue
@@ -193,19 +203,22 @@ func (one *madeShift) addUp() {
 	if isCounted {
 		to.ShownExpectedSatang, to.ShownCashSatang = end.ShownExpected, end.ShownCash
 	}
+	if isCounted && end.Unpaid > 0 {
+		to.UnpaidSatang = &end.Unpaid
+	}
 	if begin == nil {
 		return
 	}
 	net := bills.Cash - back + to.InSatang - to.OutSatang
 	to.BillCount, to.BillsSatang, to.NetSatang, to.FloatSatang = &bills.Bills, &bills.Cash, &net, begin.Amount
 	if begin.Amount == nil && one.counted != nil {
-		to.FloatSatang, to.IsFloatFromCount = new(*one.counted.Amount-before), true
+		to.FloatSatang, to.IsFloatFromCount = new(*one.counted.Amount-one.counted.Unpaid-before), true
 	}
 	if to.FloatSatang == nil {
 		return
 	}
 	to.ExpectedSatang = new(*to.FloatSatang + net)
 	if isCounted {
-		to.DifferenceSatang = new(*end.Amount - *to.ExpectedSatang)
+		to.DifferenceSatang = new(*end.Amount - end.Unpaid - *to.ExpectedSatang)
 	}
 }

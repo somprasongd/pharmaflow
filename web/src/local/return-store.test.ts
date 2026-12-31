@@ -78,7 +78,7 @@ function tab() {
 async function ready() { const page = tab(); await page.pull(); await page.number(); await page.sell(1); return page }
 const typed = 'เหตุผลที่พิมพ์'
 /** Gives back 10.00 in cash and 5.00 in another way. n: its key, and its bill. */
-const toReturn = (n: number, more: Partial<ToReturn> = {}): ToReturn => ({ till: here, id: uuid(n), billId: n, staffId: 3, at: noon + n, ...more,
+const toReturn = (n: number, more: Partial<ToReturn> = {}): ToReturn => ({ till: here, id: uuid(n), billId: n, billNo: `RX-สมมติ-${more.billId ?? n}`, staffId: 3, at: noon + n, ...more,
   asks: { reason: typed, isVoid: false, amountSatang: 1500, lines: [{ line: 1, qty: 2, lotId: 77, condition: 'unchecked' }], payments: [{ method: 'cash', channel: null, amountSatang: 1000 }, { method: 'transfer', channel: 'ช่องทางสมมติ', amountSatang: 500 }], ...more.asks } })
 const notAsked = (code: string) => ({ is: 'refused', because: { code } })
 const returned = { is: 'returned', no: 'RF-สมมติ-1', amountSatang: 1500 }
