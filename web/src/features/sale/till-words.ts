@@ -31,11 +31,13 @@ export function shiftWords(its: ShiftSeen | undefined) {
 
 /** So long before that time people are told, in milliseconds. */
 const early = 15 * 60_000
+/** What is said before ปิดยอด and the time while that is still to come. */
+export const soon = 'ใกล้ถึงเวลา'
 /** Of the time at which the shop closes its shifts. Null: nothing has to be said yet. What is said stays the same until then, as it is read out. */
 export function cutoffWords(its: ShiftSeen | undefined, now: number) {
   const due = its?.is === 'open' ? its.shift.due : undefined
   if (!due || due.at - now > early) return null
-  if (due.at > now) return `ใกล้ถึงเวลาปิดยอด ${formatTime(new Date(due.at).toISOString())}`
+  if (due.at > now) return `${soon}ปิดยอด ${formatTime(new Date(due.at).toISOString())}`
   // One that is cut is cut now.
   return due.mode === 'remind' ? `ถึงเวลาปิดยอดแล้ว ${timeOf(due.at)}` : null
 }

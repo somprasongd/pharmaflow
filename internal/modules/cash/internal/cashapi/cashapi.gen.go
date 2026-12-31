@@ -149,7 +149,7 @@ type SaveCutoffPlanJSONRequestBody = CutoffPlan
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// GetCutoffPlan When this shop wants its shifts cut. A till does it by itself, also without the server
+	// GetCutoffPlan When this shop wants its shifts cut, or people told to close them. Each till does that by itself
 	// (GET /api/cutoff-plan)
 	GetCutoffPlan(c fiber.Ctx) error
 	// SaveCutoffPlan Save all of it in place of what was there
@@ -291,7 +291,7 @@ func (response SaveCutoffPlandefaultJSONResponse) VisitSaveCutoffPlanResponse(ct
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
-	// GetCutoffPlan When this shop wants its shifts cut. A till does it by itself, also without the server
+	// GetCutoffPlan When this shop wants its shifts cut, or people told to close them. Each till does that by itself
 	// (GET /api/cutoff-plan)
 	GetCutoffPlan(ctx context.Context, request GetCutoffPlanRequestObject) (GetCutoffPlanResponseObject, error)
 	// SaveCutoffPlan Save all of it in place of what was there

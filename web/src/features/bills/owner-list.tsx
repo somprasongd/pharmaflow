@@ -12,13 +12,12 @@ import { Empty } from '@/ui/empty'
 import { DateField, SelectField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { Page } from '@/ui/page'
-import { called, satang } from '@/ui/said'
+import { called, count, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails } from './bill-details'
-import { count } from './bill-words'
 import { cameWords, claimOf, filtersIn, giverOf, isNotCompared, personOf, searchOf, topics, weekTo, whatOf, type Filters } from './owner-words'
-import { useReturns } from './return-told'
+import { useReturns } from './use-returns'
 
 /** search: the filters and the open bill as they stand in the address. inPlace: going back does not find what is shown now. rights: all of this person, so that nothing stays from before they changed. onShift: only for who may open the page of the shifts. */
 type OwnerListProps = { title: string; search: string; onSearch: (search: string, inPlace?: boolean) => void; rights: string; onQueue: () => void; onShift: ((id: string) => void) | undefined }
