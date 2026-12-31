@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -106,5 +107,16 @@ func TestAProductFromATillWasConfirmed(t *testing.T) {
 		if _, was := adds(n, 2, isRight); !was {
 			t.Error("POS-03/S100 nobody knows that it was confirmed once")
 		}
+	}
+	main, _ := adds(1, 2, true)
+	it, was := adds(3, 2, false)
+	into := fmt.Sprintf("insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) select 1, %d, %d, id, 1, 1 from catalog.product_unit where product_id = %[2]d and is_base", it, main)
+	exec(t, d.Owner, into+"; update catalog.product set checked_at = null, checked_by = null where id = "+fmt.Sprint(main))
+	_, still := adds(3, 2, false)
+	if got := change(t, s, pharmacist, main, true, func(*details) {}); got != "<nil>" {
+		t.Fatal(got)
+	}
+	if _, is := adds(3, 2, false); was || still || !is {
+		t.Errorf("POS-03/S160 confirmed %v, merged into one that is not %v, and into one that is %v", was, still, is)
 	}
 }

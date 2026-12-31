@@ -464,6 +464,24 @@ type LotMoveReturn struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// MergeRefused defines model for MergeRefused.
+type MergeRefused struct {
+	// At Where the barcode is. Not there when the problem is another one
+	At *BarcodePlace `json:"at,omitempty"`
+
+	// Code As in Problem
+	Code string `json:"code"`
+
+	// IsElsewhere true: also a shop that the person may not enter
+	IsElsewhere bool `json:"isElsewhere,omitempty"`
+
+	// Message Thai text for the user
+	Message string `json:"message"`
+
+	// Shops The names of the shops that sell this product but not that unit of the main one, or have no retail price for it. Only those that the person may enter
+	Shops []string `json:"shops,omitempty"`
+}
+
 // PictureDecision defines model for PictureDecision.
 type PictureDecision struct {
 	// IsTaken false: it is declined, and its file goes
@@ -766,6 +784,27 @@ type ProductMain struct {
 	TradeName    string  `json:"tradeName"`
 }
 
+// ProductMerge defines model for ProductMerge.
+type ProductMerge struct {
+	// IntoId The main product
+	IntoId int64 `json:"intoId"`
+
+	// IntoVersion Of the main product
+	IntoVersion int32 `json:"intoVersion"`
+
+	// UnitId The unit of the main product that is as much as one base unit of this one. A person chooses it
+	UnitId int64 `json:"unitId"`
+
+	// Version Of Product
+	Version int32 `json:"version"`
+}
+
+// ProductMerged defines model for ProductMerged.
+type ProductMerged struct {
+	// IsNowDrug true: nothing said that it is a drug, and it counts as one now. Say so
+	IsNowDrug bool `json:"isNowDrug"`
+}
+
 // ProductPage defines model for ProductPage.
 type ProductPage struct {
 	// Next The page after this one. Not there: this was the last. It means nothing by itself
@@ -856,6 +895,12 @@ type ProductPrices struct {
 
 	// UsesQuantity As usesMember, for the prices by quantity. The shop can open that topic for drugs
 	UsesQuantity bool `json:"usesQuantity"`
+}
+
+// ProductSplit defines model for ProductSplit.
+type ProductSplit struct {
+	// MergeId Of MergedProduct
+	MergeId int64 `json:"mergeId"`
 }
 
 // ProductStatus A product has one of these. cannot_sell: this shop has it, but something about it is not known or confirmed. not_in_shop: another shop of the group may sell it
@@ -1220,6 +1265,9 @@ type ChangeProductJSONRequestBody = ProductChange
 // ConfirmTillProductJSONRequestBody defines body for ConfirmTillProduct for application/json ContentType.
 type ConfirmTillProductJSONRequestBody = TillProductConfirm
 
+// MergeProductJSONRequestBody defines body for MergeProduct for application/json ContentType.
+type MergeProductJSONRequestBody = ProductMerge
+
 // DecideProductPictureJSONRequestBody defines body for DecideProductPicture for application/json ContentType.
 type DecideProductPictureJSONRequestBody = PictureDecision
 
@@ -1231,6 +1279,9 @@ type RemoveProductPictureJSONRequestBody = PictureSeen
 
 // SaveProductInShopJSONRequestBody defines body for SaveProductInShop for application/json ContentType.
 type SaveProductInShopJSONRequestBody = ProductInShopSave
+
+// SplitProductJSONRequestBody defines body for SplitProduct for application/json ContentType.
+type SplitProductJSONRequestBody = ProductSplit
 
 // SuspendProductJSONRequestBody defines body for SuspendProduct for application/json ContentType.
 type SuspendProductJSONRequestBody = ProductSuspend
@@ -1294,6 +1345,9 @@ type ServerInterface interface {
 	// ConfirmTillProduct Say that such a product is right as it is, with the barcode that waits. It changes nothing else
 	// (POST /api/products/{id}/from-till)
 	ConfirmTillProduct(c fiber.Ctx, id Id) error
+	// MergeProduct Say that a product from a till is the same thing as another product of the group. It counts as that one until somebody splits them
+	// (POST /api/products/{id}/merge)
+	MergeProduct(c fiber.Ctx, id Id) error
 	// DecideProductPicture Take or decline the picture that waits. Taken, every shop of the group has it at once, and somebody has looked at it
 	// (POST /api/products/{id}/picture/decide)
 	DecideProductPicture(c fiber.Ctx, id Id) error
@@ -1312,6 +1366,9 @@ type ServerInterface interface {
 	// SaveProductInShop Sell a product in this shop, or change where it is kept and when to order it
 	// (POST /api/products/{id}/shop)
 	SaveProductInShop(c fiber.Ctx, id Id) error
+	// SplitProduct Say that a product is not the same thing as the one that it was merged into. Bills that came meanwhile stay with that one
+	// (POST /api/products/{id}/split)
+	SplitProduct(c fiber.Ctx, id Id) error
 	// SuspendProduct Stop selling a product in this shop, or sell it again
 	// (POST /api/products/{id}/suspend)
 	SuspendProduct(c fiber.Ctx, id Id) error
@@ -1808,6 +1865,35 @@ func (siw *ServerInterfaceWrapper) ConfirmTillProduct(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// MergeProduct operation middleware
+func (siw *ServerInterfaceWrapper) MergeProduct(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.MergeProduct(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // DecideProductPicture operation middleware
 func (siw *ServerInterfaceWrapper) DecideProductPicture(c fiber.Ctx) error {
 
@@ -1985,6 +2071,35 @@ func (siw *ServerInterfaceWrapper) SaveProductInShop(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.SaveProductInShop(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// SplitProduct operation middleware
+func (siw *ServerInterfaceWrapper) SplitProduct(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.SplitProduct(c, id)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2391,6 +2506,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/api/products/:id/from-till", wrapper.GetTillProduct)
 
 	router.Post(options.BaseURL+"/api/products/:id/from-till", wrapper.ConfirmTillProduct)
+
+	router.Post(options.BaseURL+"/api/products/:id/merge", wrapper.MergeProduct)
+
+	router.Post(options.BaseURL+"/api/products/:id/split", wrapper.SplitProduct)
 
 	router.Post(options.BaseURL+"/api/products/:id/picture/remove", wrapper.RemoveProductPicture)
 
@@ -2813,6 +2932,45 @@ func (response ConfirmTillProductdefaultJSONResponse) VisitConfirmTillProductRes
 	return ctx.JSON(&response.Body)
 }
 
+type MergeProductRequestObject struct {
+	Id   Id `json:"id"`
+	Body *MergeProductJSONRequestBody
+}
+
+type MergeProductResponseObject interface {
+	VisitMergeProductResponse(ctx fiber.Ctx) error
+}
+
+type MergeProduct200JSONResponse ProductMerged
+
+func (response MergeProduct200JSONResponse) VisitMergeProductResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type MergeProduct409JSONResponse MergeRefused
+
+func (response MergeProduct409JSONResponse) VisitMergeProductResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type MergeProductdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response MergeProductdefaultJSONResponse) VisitMergeProductResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type DecideProductPictureRequestObject struct {
 	Id   Id `json:"id"`
 	Body *DecideProductPictureJSONRequestBody
@@ -2982,6 +3140,35 @@ type SaveProductInShopdefaultJSONResponse struct {
 }
 
 func (response SaveProductInShopdefaultJSONResponse) VisitSaveProductInShopResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type SplitProductRequestObject struct {
+	Id   Id `json:"id"`
+	Body *SplitProductJSONRequestBody
+}
+
+type SplitProductResponseObject interface {
+	VisitSplitProductResponse(ctx fiber.Ctx) error
+}
+
+type SplitProduct204Response struct {
+}
+
+func (response SplitProduct204Response) VisitSplitProductResponse(ctx fiber.Ctx) error {
+	ctx.Status(204)
+	return nil
+}
+
+type SplitProductdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SplitProductdefaultJSONResponse) VisitSplitProductResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -3336,6 +3523,9 @@ type StrictServerInterface interface {
 	// ConfirmTillProduct Say that such a product is right as it is, with the barcode that waits. It changes nothing else
 	// (POST /api/products/{id}/from-till)
 	ConfirmTillProduct(ctx context.Context, request ConfirmTillProductRequestObject) (ConfirmTillProductResponseObject, error)
+	// MergeProduct Say that a product from a till is the same thing as another product of the group. It counts as that one until somebody splits them
+	// (POST /api/products/{id}/merge)
+	MergeProduct(ctx context.Context, request MergeProductRequestObject) (MergeProductResponseObject, error)
 	// DecideProductPicture Take or decline the picture that waits. Taken, every shop of the group has it at once, and somebody has looked at it
 	// (POST /api/products/{id}/picture/decide)
 	DecideProductPicture(ctx context.Context, request DecideProductPictureRequestObject) (DecideProductPictureResponseObject, error)
@@ -3354,6 +3544,9 @@ type StrictServerInterface interface {
 	// SaveProductInShop Sell a product in this shop, or change where it is kept and when to order it
 	// (POST /api/products/{id}/shop)
 	SaveProductInShop(ctx context.Context, request SaveProductInShopRequestObject) (SaveProductInShopResponseObject, error)
+	// SplitProduct Say that a product is not the same thing as the one that it was merged into. Bills that came meanwhile stay with that one
+	// (POST /api/products/{id}/split)
+	SplitProduct(ctx context.Context, request SplitProductRequestObject) (SplitProductResponseObject, error)
 	// SuspendProduct Stop selling a product in this shop, or sell it again
 	// (POST /api/products/{id}/suspend)
 	SuspendProduct(ctx context.Context, request SuspendProductRequestObject) (SuspendProductResponseObject, error)
@@ -3823,6 +4016,47 @@ func (sh *strictHandler) ConfirmTillProduct(ctx fiber.Ctx, id Id) error {
 	return nil
 }
 
+// MergeProduct operation middleware
+func (sh *strictHandler) MergeProduct(ctx fiber.Ctx, id Id) error {
+	var request MergeProductRequestObject
+
+	request.Id = id
+
+	var body MergeProductJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.MergeProduct(ctx.Context(), request.(MergeProductRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MergeProduct")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(MergeProductResponseObject); ok {
+		if err := validResponse.VisitMergeProductResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // DecideProductPicture operation middleware
 func (sh *strictHandler) DecideProductPicture(ctx fiber.Ctx, id Id) error {
 	var request DecideProductPictureRequestObject
@@ -4034,6 +4268,47 @@ func (sh *strictHandler) SaveProductInShop(ctx fiber.Ctx, id Id) error {
 		return err
 	} else if validResponse, ok := response.(SaveProductInShopResponseObject); ok {
 		if err := validResponse.VisitSaveProductInShopResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// SplitProduct operation middleware
+func (sh *strictHandler) SplitProduct(ctx fiber.Ctx, id Id) error {
+	var request SplitProductRequestObject
+
+	request.Id = id
+
+	var body SplitProductJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.SplitProduct(ctx.Context(), request.(SplitProductRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SplitProduct")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(SplitProductResponseObject); ok {
+		if err := validResponse.VisitSplitProductResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

@@ -5,9 +5,41 @@ select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 -- Into another one, which it counts as. Lock the product first.
 select exists (select from catalog.product_merge m where m.product_id = sqlc.arg(id) and m.undone_at is null)::boolean;
 
+-- name: IsMain :one
+-- Whether something is merged into it, or with a unit only into that one. Lock the product first.
+select exists (select from catalog.product_merge m where m.into_id = sqlc.arg(id) and m.undone_at is null and m.into_unit_id = coalesce(sqlc.narg(unit)::bigint, m.into_unit_id))::boolean;
+
+-- name: ReadToMerge :one
+-- may_be_drug: it is one, may be one, or somebody said once that it is. Only the first of those has a legal class that counts. can_be_sold: as PricedUnits.
+select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, t.name as till_name, (p.checked_at is not null)::boolean as is_checked,
+  (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked, (t.id is not null)::boolean as from_till,
+  (p.kind is null or p.kind = 'drug' or p.was_drug or p.needs_pharmacist or p.named_like_drug or t.class_said is not null)::boolean as may_be_drug,
+  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}' and coalesce(p.legal_class in ('general', 'dangerous', 'special'), true))::boolean as can_be_sold,
+  exists (select from catalog.product_merge o where o.into_id = p.id and o.undone_at is null)::boolean as is_main, m.into_id, m.into_unit_id
+from catalog.product p left join catalog.till_product t on t.product_id = p.id left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null where p.id = sqlc.arg(id);
+
+-- name: ListUnitsWithBarcode :many
+-- What each unit of a product is called that has a barcode and is not the base unit: nobody says how much of another product that is.
+select u.name from catalog.product_unit u where u.product_id = sqlc.arg(product) and not u.is_base and exists (select from catalog.product_barcode b where b.product_unit_id = u.id and b.removed_at is null) order by u.id;
+
+-- name: ListShopsNotReady :many
+select x.shop::bigint as shop from catalog.shops_not_ready(sqlc.arg(product), sqlc.arg(unit)) x (shop) order by x.shop;
+
+-- name: MergeProduct :exec
+insert into catalog.product_merge (product_id, into_id, into_unit_id, factor, needs_classifier, created_by)
+values (sqlc.arg(product), sqlc.arg(into_product), sqlc.arg(unit), sqlc.arg(factor), sqlc.arg(needs_classifier), sqlc.arg(by));
+
+-- name: ReadMerge :one
+select m.into_id, m.needs_classifier, (m.undone_at is not null)::boolean as is_undone from catalog.product_merge m where m.id = sqlc.arg(id) and m.product_id = sqlc.arg(product);
+
+-- name: SplitProduct :exec
+-- Another version, so who saw the two before this does not merge them again without a look. updated_at stays, as in SavePicture.
+with undone as (update catalog.product_merge m set undone_at = now(), undone_by = sqlc.arg(by)::bigint where m.id = sqlc.arg(id) returning m.product_id)
+update catalog.product p set version = p.version + 1 from undone where p.id = undone.product_id;
+
 -- name: ListMergedInto :many
 -- What counts as one of these products now.
-select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.created_at, m.created_by
+select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.needs_classifier, m.created_at, m.created_by
 from catalog.product_merge m join catalog.product_unit u on u.id = m.into_unit_id join catalog.product p on p.id = m.product_id
 where m.into_id = any (sqlc.arg(products)::bigint[]) and m.undone_at is null order by m.id;
 
@@ -450,20 +482,21 @@ select p.id, p.dosage_form, p.bottle_ml, coalesce((select u.name from catalog.pr
 from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]);
 
 -- name: ListDrugsForDevice :many
--- Of what this shop sells and has not suspended. all_matched: there is no substance that is not in the register.
-select p.id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, p.route, (p.checked_at is not null)::boolean as is_checked,
+-- Of what this shop sells and has not suspended. One that was merged has what is in its main one, also when the shop does not sell that: a device asks for this and for what it sells one after the other. all_matched: there is no substance that is not in the register.
+select s.product_id as id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, p.route, (p.checked_at is not null)::boolean as is_checked,
   array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids,
   exists (select from catalog.product_ingredient i where i.product_id = p.id) as has_any,
   not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null) as all_matched
-from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not s.suspended and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by p.id;
+from catalog.shop_product s left join catalog.product_merge m on m.product_id = s.product_id and m.undone_at is null join catalog.product p on p.id = coalesce(m.into_id, s.product_id)
+where s.shop_id = sqlc.arg(shop)::bigint and not s.suspended order by s.product_id;
 
 -- name: LockTillProduct :exec
 -- One request at a time for each product of a till, until the transaction ends, so that two that are the same see each other.
 select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || sqlc.arg(shop)::bigint || ' ' || sqlc.arg(device)::bigint || ' ' || sqlc.arg(till_id)::uuid, 0));
 
 -- name: FindTillProduct :one
--- The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one.
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked, main.id as main_id, main.kind as main_kind, main.legal_class as main_class,
+-- The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one. was_checked: also when it was merged into one that is.
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at, main.checked_at) is not null)::boolean as was_checked, main.id as main_id, main.kind as main_kind, main.legal_class as main_class,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
