@@ -42,7 +42,7 @@ export function PhrasePicker({ field, list, here, onAdd, onCancel }: PhrasePicke
       {list.error && <Notice kind="warn" title={list.error.message} actions={<Button variant="outline" size="sm" busy={list.isFetching} onClick={() => void list.refetch()}>ลองใหม่</Button>}>โหลดข้อความสำเร็จรูปไม่ได้ ยังพิมพ์เองได้</Notice>}
       {!list.error && <TextField label="ค้นข้อความสำเร็จรูป" type="search" autoComplete="off" maxLength={100} value={q} onChange={setQ} />}
       <p role="status" className="text-sm text-muted-foreground empty:absolute">{list.error ? '' : !list.data ? 'กำลังโหลดข้อความ…' : found.length === 0 && 'ไม่พบข้อความนี้ พิมพ์เองได้ด้านล่าง'}</p>
-      {found.length > 0 && <ul aria-label="ข้อความสำเร็จรูป" className="flex max-h-[40dvh] flex-col gap-1 overflow-y-auto">
+      {found.length > 0 && <ul aria-label="ข้อความสำเร็จรูป" className="flex max-h-[40dvh] flex-col gap-1 overflow-y-auto p-1">
         {found.map((each) => {
           const its = pickOf(each)
           const isHere = here.some(({ phrase }) => phrase === each.code)
