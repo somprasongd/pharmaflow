@@ -1,4 +1,4 @@
-import type { BillPayMethod, Shift, ShiftAck, ShiftEvent, ShiftReturns, ShiftUnsure } from '@/api/api.gen.schemas'
+import type { BillPayMethod, Shift, ShiftAck, ShiftElsewhere, ShiftEvent, ShiftReturns, ShiftUnsure } from '@/api/api.gen.schemas'
 import { formatDateTime, isReady } from '@/ui/dates'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
@@ -43,6 +43,11 @@ const looks: Record<string, Words> = {
   staff_pin_wrong: ['PIN ที่ใช้ปลดล็อกเครื่องตอนเน็ตหลุดก่อนหน้านั้นไม่ผ่านการตรวจ', `${askThem} และดูว่าคนที่ทำเพิ่งเปลี่ยน PIN หรือไม่`],
   staff_in_pause: ['ปลดล็อกเครื่องระหว่างที่ PIN ถูกพัก', askThem],
   staff_unproven: ['ยังยืนยันไม่ได้ว่าคนที่ทำใช้เครื่องอยู่ตอนนั้น', `ดูว่าเครื่องยังมีของรอส่งหรือไม่ แล้ว${askThem}`],
+  counted_again: ['มีคนนับเงินของรอบนี้ซ้ำหลังตัดยอด ใช้ยอดที่นับครั้งแรก', 'ถามคนที่นับว่ายอดใดถูก'],
+  count_skipped: ['รอบก่อนหน้านี้ยังรอนับ เงินที่ควรมีของรอบนี้จึงรวมเงินของรอบนั้นด้วย', 'นับรอบที่ค้างที่เครื่องขาย จะนับรวมกับรอบนี้'],
+  count_unproven: ['มีคนนับแล้ว แต่บอกไม่ได้ว่าเป็นเงินของรอบนี้เท่าไร', compare],
+  count_not_before: ['ปิดรอบนี้พร้อมนับเงินให้รอบอื่น ไม่ใช่รอบที่ตัดยอดก่อนหน้ารอบนี้ จึงไม่รู้เงินเริ่มต้นและผลต่างของรอบนี้', 'ถ้ารอบก่อนหน้ายังรอนับ ให้นับที่เครื่องขาย แล้วยอดจะคิดให้ใหม่ ถ้าไม่มีรอบรอนับ ให้ถามคนที่นับ'],
+  count_other: ['มีการนับที่นี่ให้รอบที่เซิร์ฟเวอร์ไม่มี หรือยังไม่ได้รับว่าตัดยอด', waitForIt],
   unknown_fields: ['มีข้อมูลที่โปรแกรมบนเซิร์ฟเวอร์ไม่รู้จัก', 'ให้คนที่ดูแลระบบอัปเดตโปรแกรมให้เป็นรุ่นเดียวกัน'],
 }
 /** Why the sums may still change. The others are those of looks, without a count. */
@@ -78,22 +83,31 @@ export function openerOf({ openedById, openedByName, isByProgram, openedAtCut, c
   return isByProgram ? `โปรแกรมเปิดให้ตอน ${who} รับเงิน` : who
 }
 /** Without cash nobody here knows whether a count told it later, so this says no more than that. */
-export const floatWords = ({ floatSatang, openedAt, cash }: Shift) =>
-  cash ? `${satang(cash.floatSatang)}${cash.isFloatFromCount ? ' มาจากการนับระหว่างรอบ เงินที่ขาดหรือเกินก่อนนับจึงไม่เห็น' : ''}`
+export const floatWords = ({ floatSatang, openedAt, cash, differenceIn, floatFrom = differenceIn }: Shift) =>
+  cash ? `${satang(cash.floatSatang)}${cash.isFloatFromCount ? floatFrom ? ` มาจากการนับ ที่ขาดหรือเกินก่อนนับอยู่ที่${cutShift(floatFrom)}` : ' มาจากการนับระหว่างรอบ เงินที่ขาดหรือเกินก่อนนับจึงไม่เห็น' : ''}`
     : floatSatang === null && openedAt !== null ? `${UNKNOWN}ตอนเปิด` : satang(floatSatang)
 
+/** One that was counted with another says there what is not known. */
+export const lacksFloat = (shift: Shift) => shift.cash?.floatSatang === null && !countedWith(shift)
+const cutShift = ({ cutAt }: ShiftElsewhere) => `รอบที่ตัดยอด ${formatDateTime(cutAt)}`
+/** Counted together with another shift after it was cut, so it has no sum of its own. */
+export const countedWith = ({ countedInId, differenceIn }: Shift) => (countedInId && differenceIn ? `นับรวมกับ${cutShift(differenceIn)}` : undefined)
+
 /** One that the device left behind may have been closed there, and the server only did not hear of it. */
-export const stateOf = ({ isClosed, isPassed, cutAt }: Shift) => (isClosed ? 'ปิดแล้ว' : isPassed ? 'ไม่ได้รับรายการปิด และปิดไม่ได้แล้ว' : cutAt ? `รอนับ ตัดยอด ${formatDateTime(cutAt)}` : 'เปิดอยู่')
+export const stateOf = ({ isClosed, isPassed, cutAt, countedInId }: Shift) => (countedInId ? 'นับแล้ว' : isClosed ? 'ปิดแล้ว' : isPassed ? 'ไม่ได้รับรายการปิด และปิดไม่ได้แล้ว' : cutAt ? `รอนับ ตัดยอด ${formatDateTime(cutAt)}` : 'เปิดอยู่')
 /** The reason is not there for who may not see it, and nobody hears of it. */
 export const ackWords = ({ at, byId, byName, reason }: ShiftAck) => `${formatDateTime(at)} โดย ${personOf(byId, byName)}${reason === undefined ? '' : ` · เหตุผล: ${called(reason)}`}`
 /** What was only known when somebody closed it. An open one is not unknown. */
 export const whenClosed = ({ isClosed, isPassed, cutAt }: Shift, words: string) => (isClosed || isPassed ? words : cutAt ? 'ยังไม่นับ' : 'ยังไม่ปิด')
-export const atClose = (shift: Shift, n: number | null) => whenClosed(shift, satang(n))
-/** Whoever closes it may leave this empty, so null is what they did and not something that went missing. */
-export const removedWords = (shift: Shift) => (shift.isClosed && shift.removedSatang === null ? 'ไม่ได้ใส่' : atClose(shift, shift.removedSatang))
+export const atClose = (shift: Shift, n: number | null) => countedWith(shift) ?? whenClosed(shift, satang(n))
+/** Whoever closes it may leave this empty, so null is what they did and not something that went missing. Of a count that nobody can tell the sum of, the event in the other shift has it. */
+export const removedWords = (shift: Shift) => countedWith(shift) ?? (shift.isClosed && shift.removedSatang === null ? (shift.countedInId && shift.checks.includes('count_unproven') ? UNKNOWN : 'ไม่ได้ใส่') : atClose(shift, shift.removedSatang))
 
 /** That it matches is only said when nothing may change it. kind: that of the badge. */
-export function differenceOf({ isClosed, isPassed, cutAt }: Shift, { differenceSatang: n, unsure: why }: NonNullable<Shift['cash']>): { kind?: 'done' | 'warn' | 'unknown'; words: string; now?: string } {
+export function differenceOf(shift: Shift, { differenceSatang: n, unsure: why }: NonNullable<Shift['cash']>): { kind?: 'done' | 'warn' | 'unknown'; words: string; now?: string } {
+  const { isClosed, isPassed, cutAt } = shift
+  const together = countedWith(shift)
+  if (together) return { words: together }
   if (!isClosed && !isPassed) return { words: cutAt ? 'ยังไม่นับ' : 'ยังไม่ปิด' }
   if (n === null) return { kind: 'unknown', words: UNKNOWN }
   const words = n === 0 ? 'ต่าง 0.00' : n < 0 ? `ขาด ${satang(-n)}` : `เกิน ${satang(n)}`
@@ -110,9 +124,10 @@ export const changedSince = ({ expectedSatang, netSatang, shownExpectedSatang, s
 export const countHelps = ({ isClosed, isPassed, cutAt, cash }: Shift) => !isClosed && !isPassed && !cutAt && !cash?.unsure.some(({ why }) => why === 'not_opened' || why === 'by_time')
 
 const kinds: Record<string, string> = { open: 'เปิดรอบ', count: 'นับเงินระหว่างรอบ', cash_in: 'เงินเข้า', cash_out: 'เงินออก', close: 'ปิดรอบ', unused: 'ไม่ได้คืนของ จึงไม่ใช้ลำดับนี้', cut: 'ตัดยอด' }
-export const kindOf = ({ kind, cutAt }: ShiftEvent) => kind === 'open' && cutAt ? 'เปิดต่อจากการตัดยอด' : its(kinds, kind) ?? `${UNKNOWN}ว่าเป็นรายการใด (${called(kind)})`
-export const notesOf = ({ kind, reason, pieces, shown, cutAt, checks }: ShiftEvent) => [
+export const kindOf = ({ kind, cutAt, isClosing }: ShiftEvent) => kind === 'settle' ? `นับเงินของรอบที่ตัดแล้ว ${isClosing ? 'แล้วปิดร้าน' : 'แล้วขายต่อ'}` : kind === 'open' && cutAt ? 'เปิดต่อจากการตัดยอด' : its(kinds, kind) ?? `${UNKNOWN}ว่าเป็นรายการใด (${called(kind)})`
+export const notesOf = ({ kind, reason, pieces, shown, cutAt, removedSatang, checks }: ShiftEvent) => [
   ...(cutAt ? [`เวลาปิดยอด ${formatDateTime(cutAt)}`] : []),
+  ...(removedSatang === undefined ? [] : [`นำออก ${satang(removedSatang)}`]),
   ...(reason === null ? [] : [`เหตุผล: ${called(reason)}`]),
   ...(pieces ? [`นับเป็น ${pieces.map(({ valueSatang, qty }) => `${satang(valueSatang)} × ${count(qty)}`).join(' · ') || UNKNOWN}`] : []),
   ...(kind === 'close' && shown ? [shown.expectedSatang === null ? 'เครื่องไม่ได้บอกเงินที่ควรมี' : `เครื่องแสดงว่าควรมี ${satang(shown.expectedSatang)}`, ...(shown.reason === null ? [] : [`${shown.expectedSatang === null ? 'หมายเหตุตอนปิด' : 'เหตุผลของผลต่าง'}: ${called(shown.reason)}`])] : []),
