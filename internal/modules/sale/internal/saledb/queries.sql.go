@@ -778,10 +778,12 @@ func (q *Queries) BillLots(ctx context.Context, arg BillLotsParams) ([]BillLotsR
 const billOfLabels = `-- name: BillOfLabels :one
 select exists (select from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2) as is_recorded,
   exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2) as has_come,
-  ((select count(distinct t.body) from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2 and t.why <> 'unknown_fields')
-    + (select count(*) from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2) > 1
+  ((select count(distinct t.body) from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2 and t.why <> 'unknown_fields') > 1
     or exists (select from sale.sale s join sale.sale_other o on o.shop_id = s.shop_id and o.sale_id = s.id where s.shop_id = $1::bigint and s.event_id = $2))::boolean as has_other,
-  (select count(*) from sale.sale s join sale.sale_line l on l.shop_id = s.shop_id and l.sale_id = s.id where s.shop_id = $1::bigint and s.event_id = $2)::integer as lines
+  (select count(*) from sale.sale s join sale.sale_line l on l.shop_id = s.shop_id and l.sale_id = s.id where s.shop_id = $1::bigint and s.event_id = $2)::integer as lines,
+  (select t.body from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2 and t.why <> 'unknown_fields' order by t.id limit 1) as body,
+  (select t.body from sale.sale_sent t where t.shop_id = $1::bigint and t.event_id = $2 and t.why = 'unknown_fields' order by t.id limit 1) as first,
+  (select convert_to(s.content::text, 'UTF8') from sale.sale s where s.shop_id = $1::bigint and s.event_id = $2)::bytea as content
 `
 
 type BillOfLabelsParams struct {
@@ -794,9 +796,12 @@ type BillOfLabelsRow struct {
 	HasCome    bool
 	HasOther   bool
 	Lines      int32
+	Body       []byte
+	First      []byte
+	Content    []byte
 }
 
-// What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one. has_other: more than one thing came under its number.
+// What this shop has of a bill, by the number that its device gave it. has_come: also when nobody could read it. lines: 0 for such a one. has_other: surely more than one thing came under its number. When not, body, content and first tell (hasTwoContents): what came that is no bill, the bill, and all that it said when that was more than a Bill can hold.
 func (q *Queries) BillOfLabels(ctx context.Context, arg BillOfLabelsParams) (BillOfLabelsRow, error) {
 	row := q.db.QueryRow(ctx, billOfLabels, arg.Shop, arg.Bill)
 	var i BillOfLabelsRow
@@ -805,6 +810,9 @@ func (q *Queries) BillOfLabels(ctx context.Context, arg BillOfLabelsParams) (Bil
 		&i.HasCome,
 		&i.HasOther,
 		&i.Lines,
+		&i.Body,
+		&i.First,
+		&i.Content,
 	)
 	return i, err
 }
@@ -1838,7 +1846,7 @@ func (q *Queries) KeptOfShifts(ctx context.Context, arg KeptOfShiftsParams) ([]K
 }
 
 const labelPrintsOf = `-- name: LabelPrintsOf :many
-select p.id, p.device_id, p.printed_at, p.created_at, p.is_before_sale, p.staff_id, p.checks, p.shop_name, p.shop_address, p.shop_phone, p.printed_day, p.pharmacist, p.has_person, (o.id is not null)::boolean as is_person_here, o.name, o.years, o.months
+select p.id, p.bill_event_id, p.device_id, p.printed_at, p.created_at, p.is_before_sale, p.staff_id, p.checks, p.shop_name, p.shop_address, p.shop_phone, p.printed_day, p.pharmacist, p.has_person, (o.id is not null)::boolean as is_person_here, o.name, o.years, o.months
 from sale.sale s join sale.label_print p on p.shop_id = s.shop_id and p.bill_event_id = s.event_id left join sale.label_print_person o on o.shop_id = p.shop_id and o.id = p.id
 where s.shop_id = $1::bigint and s.id = $2 order by coalesce(p.printed_at, p.created_at), p.id
 `
@@ -1850,6 +1858,7 @@ type LabelPrintsOfParams struct {
 
 type LabelPrintsOfRow struct {
 	ID           int64
+	BillEventID  pgtype.UUID
 	DeviceID     int64
 	PrintedAt    pgtype.Timestamptz
 	CreatedAt    pgtype.Timestamptz
@@ -1880,6 +1889,7 @@ func (q *Queries) LabelPrintsOf(ctx context.Context, arg LabelPrintsOfParams) ([
 		var i LabelPrintsOfRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.BillEventID,
 			&i.DeviceID,
 			&i.PrintedAt,
 			&i.CreatedAt,
