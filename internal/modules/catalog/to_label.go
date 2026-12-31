@@ -52,6 +52,12 @@ func (s *Service) Described(ctx context.Context, r db.Reader, id int64) (version
 	if err != nil {
 		return 0, nil, err
 	}
+	// The ingredients are read after the version, so somebody may have saved both in between.
+	if now, err := s.read(ctx, r, r.Actor().Shop, id); err != nil {
+		return 0, nil, err
+	} else if now.version != its.version {
+		return s.Described(ctx, r, id)
+	}
 	details, err = json.Marshal(its.details)
 	return its.version, details, err
 }
