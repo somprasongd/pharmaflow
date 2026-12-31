@@ -3,5 +3,6 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
-  "workspaces": ["design-system", "packages/rules", "web"]
+  "workspaces": ["design-system", "packages/rules", "web"],
+  "overrides": { "js-yaml": "4.3.3" }
 }
