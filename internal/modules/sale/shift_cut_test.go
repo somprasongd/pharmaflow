@@ -403,7 +403,7 @@ func TestWhatIsInAShiftAfterACut(t *testing.T) {
 		{"what is in the next shift of the series", []any{open, itsCut, ofShift(3, 6, "open", ``), bill, forCash(8, 70)}, func() { s.placed(t, "A", 9); before() }, next},
 	} {
 		s.forgets(t)
-		s.run(t, `truncate sale.bill_series cascade; insert into sale.bill_series (shop_id, device_id, n, name, store, epoch, created_at) select 1, 1, n, (array['A', 'A2'])[n], gen_random_uuid(), 'made up', '2026-01-02Z' from generate_series(1, 2) n`)
+		s.run(t, `truncate sale.bill_series cascade; insert into sale.bill_series (shop_id, device_id, n, name, store, epoch, created_at) select 1, 1, n, (array['A', 'A2'])[n], '10000000-0000-0000-0000-000000000000', 'made up', '2026-01-02Z' from generate_series(1, 2) n`) // one store, as after the server was restored: with another one the shift that was cut cannot be counted any more (PAY-08/S114)
 		s.record(t, second, 9, sold(soaps(1, 1000))) // for the return
 		s.goes(t, c.all...)
 		c.then()
