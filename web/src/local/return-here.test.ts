@@ -398,8 +398,11 @@ test('PAY-08/S68 one that was kept before the shift was cut stays in that shift 
   const { shiftId } = await page.row(20)
   const { uncounted, netSatang } = await page.view() as Awaited<ReturnType<typeof page.view>> & { netSatang?: number }
   expect([uncounted.map((each) => each.id), netSatang, (await page.rows.toArray()).filter((r) => r.kind === 'return').length]).toEqual([[shiftId], 0, 1])
-  await page.rows.add({ ...(await page.row(20)), id: uuid(40), seq: 40, kind: 'close' })
+  await page.rows.add({ ...(await page.row(20)), id: uuid(40), seq: 40, kind: 'close', gave: undefined })
   expect(await page.returns.giveBack(back(20))).toEqual({ ...yes(1000, true), over: 'closed' })
+  expect((await page.look(1)).returns.map((r) => r.over)).toEqual(['closed'])
+  await page.rows.update(uuid(20), { amountSatang: 0 }) // none of it was cash
+  expect((await page.look(1)).returns.map((r) => r.over)).toEqual([null])
 })
 test('PAY-08/S67 a cut that nobody can read any more says nothing of a return, so goods still come back', async () => {
   const page = await ready()
