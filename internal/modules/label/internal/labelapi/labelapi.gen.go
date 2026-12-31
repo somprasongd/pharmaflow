@@ -386,6 +386,9 @@ type LabelSet struct {
 
 	// TextsVersion Another one whenever anything in texts is another, and never otherwise
 	TextsVersion string `json:"textsVersion"`
+
+	// ToTick What somebody can put in the field for warnings as they print, as in GET /api/label-phrases and only for that field. Always here, as it is small
+	ToTick LabelPhrases `json:"toTick"`
 }
 
 // LabelSource defines model for LabelSource.
