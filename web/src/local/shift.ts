@@ -17,6 +17,7 @@ export type What =
   | { kind: 'cash_in' | 'cash_out'; amountSatang: number; reason: string }
   | ({ kind: 'count'; amountSatang: number; unknownReturns?: string[] } & Pieces)
   | ({ kind: 'close'; amountSatang: number; reason?: string | null; removedSatang?: number | null; shownExpectedSatang?: number | null; shownCashSatang?: number | null } & Pieces)
+  | ({ kind: 'settle'; amountSatang: number; isClosing: boolean; reason?: string | null; removedSatang?: number | null; settles?: string[]; unknownReturns?: string[] } & Pieces)
 /** What is here of a return (return-store.ts). asks and unused: what the server is asked, and what it hears once it refused that. Neither is there any more when it is over, and with them what somebody typed and what came
  *  back. no: of the return, once the server has it. because: why it does not. isSeen: somebody was told which of the two. */
 export interface Back { billId: number; amountSatang: number; asks?: BillReturnRequest; unused?: string; no?: string; because?: Refusal; isSeen?: true }
@@ -28,10 +29,10 @@ export type Refusal = { code: string } & Partial<BillReturnConflict> & Pick<Prob
  *  isLeft: somebody was told that the server that is there now never takes it.
  *  cut: only of cut, which is the open of the next shift too: the shift that it ended, and the time of the shop. staffId null: nobody did it.
  *  nth: only of open and cut, which shift of this device it is, as another series may be a lower one than that before. over: only of these, the rows that nobody could read when somebody began anew: they do not count any more. has: only of these, how many bills and events the shift has, so that one that is gone or damaged is missed. floatSatang: only of a count while the float was not
- *  known, what it was then. */
+ *  known, what it was then. later: of a count, or a close, of the whole drawer for shifts that were cut before (shift-later.ts): which ones, the returns that nobody knew the outcome of then, and what was taken out with it. */
 export interface ShiftRow extends Here {
-  id: string; shiftId: string; series: string; seq: number; epoch: string; at: number; staffId: number | null; kind: What['kind'] | 'cut' | 'return' | 'unused'; cut?: { shiftId: string; at: number }; back?: Back; gave?: Gave; amountSatang: number | null; isByProgram?: true
-  text: string; sentTo?: string; isLeft?: true; nth?: number; over?: string[]; has?: number; floatSatang?: number | null
+  id: string; shiftId: string; series: string; seq: number; epoch: string; at: number; staffId: number | null; kind: Exclude<What['kind'], 'settle'> | 'cut' | 'return' | 'unused'; cut?: { shiftId: string; at: number }; back?: Back; gave?: Gave; amountSatang: number | null; isByProgram?: true
+  text: string; sentTo?: string; isLeft?: true; nth?: number; over?: string[]; has?: number; floatSatang?: number | null; later?: { of: string[]; unknown: string[]; removedSatang: number }
 }
 /** The server keeps no longer one. In bytes. */
 const longest = 8000
@@ -43,7 +44,7 @@ export const shiftsOf = (db: Dexie) => db.table<ShiftRow, string>('shifts')
 export const isBegin = ({ kind }: { kind?: unknown }) => kind === 'open' || kind === 'cut'
 const isGave = (x: unknown) => isObject(x) && typeof x.bill === 'string' && isWhole(x.amountSatang, 0) && Array.isArray(x.lines) && x.lines.every((l) => isObject(l) && isWhole(l.line, 1) && isWhole(l.qty, 1))
 const isRow = (x: unknown): boolean => isObject(x) && [x.id, x.shiftId, x.series, x.text].every((each) => typeof each === 'string') && isWhole(x.seq, 1) && isTime(x.at) &&
-  kinds.includes(x.kind) && (x.kind !== 'return' || isObject(x.back) || isGave(x.gave)) && (x.kind !== 'cut' || (isObject(x.cut) && typeof x.cut.shiftId === 'string' && isTime(x.cut.at))) && (!isBegin(x) || (isWhole(x.nth, 1) && (x.over === undefined || Array.isArray(x.over)))) && (isWhole(x.amountSatang, 0) || (isBegin(x) && x.amountSatang === null))
+  kinds.includes(x.kind) && (x.kind !== 'return' || isObject(x.back) || isGave(x.gave)) && (x.kind !== 'cut' || (isObject(x.cut) && typeof x.cut.shiftId === 'string' && isTime(x.cut.at))) && (x.later === undefined || (isObject(x.later) && Array.isArray(x.later.of) && Array.isArray(x.later.unknown) && isWhole(x.later.removedSatang, 0))) && (!isBegin(x) || (isWhole(x.nth, 1) && (x.over === undefined || Array.isArray(x.over)))) && (isWhole(x.amountSatang, 0) || (isBegin(x) && x.amountSatang === null))
 /** Now, and the data to sell with that is here: which database the server had, and its time then (soldWith of a bill). */
 export type HereNow = Here & { epoch: string; setAt: number }
 /** After another epoch it is the same server, restored, only when both of these are known. Otherwise nobody can tell (OFF-01/S151). */
@@ -64,15 +65,24 @@ export function openOf(rows: readonly ShiftRow[]) {
 /** Of those that are damaged: what may have opened or closed a shift since somebody last began anew. Without any other only some cash is not known. */
 export const unreadOf = (rows: readonly ShiftRow[], damaged: readonly ShiftRow[]) =>
   damaged.filter((r) => !['count', 'cash_in', 'cash_out', 'return', 'unused'].includes(r.kind) && !opensOf(rows)[0]?.over?.includes(r.id))
-/** What was in the drawer at first, or what the first count made of it. */
-export const floatOf = (rows: readonly ShiftRow[], { shiftId, amountSatang }: ShiftRow) => amountSatang ?? rows.find((r) => r.shiftId === shiftId && typeof r.floatSatang === 'number')?.floatSatang ?? null
+/** The count that says what was in the drawer when the shift before this one was cut. */
+export const laterIn = (rows: readonly ShiftRow[], { shiftId, cut }: ShiftRow) => rows.find((r) => r.shiftId === shiftId && cut && r.later?.of.includes(cut.shiftId))
+/** What was in the drawer at first, or what the count for the shift before made of it, or else the first count. */
+export function floatOf(rows: readonly ShiftRow[], open: ShiftRow) {
+  const its = laterIn(rows, open)
+  if (!its) return open.amountSatang ?? rows.find((r) => r.shiftId === open.shiftId && typeof r.floatSatang === 'number')?.floatSatang ?? null
+  // The money of a return of a shift before was still there, and nobody knew. One of this shift is in its own sum.
+  const paid = rows.filter((r) => r.kind === 'return' && !isUnknown(r) && r.shiftId !== open.shiftId && its.later!.unknown.includes(r.id))
+  return paid.reduce((sum, r) => sum === null ? null : sum - r.amountSatang!, its.floatSatang ?? null)
+}
 
 /** Null: what is sent of it is too long. */
 export function rowFrom(here: HereNow, { series, seq }: Pick<ShiftRow, 'series' | 'seq'>, { id = newKey(), shiftId = newKey(), staffId, at }: { id?: string; shiftId?: string; staffId: number; at: number }, { kind, ...more }: What): ShiftRow | null {
   const { shopId, deviceId, installation, deviceAddedAt, epoch, setAt } = here
   const text = JSON.stringify({ eventId: id, shiftId, series, seq, kind, at: thaiTime(at), staffId, epoch, setAt: new Date(setAt).toISOString(), ...more })
   if (new TextEncoder().encode(text).length > longest) return null
-  return { shopId, deviceId, installation, deviceAddedAt, epoch, id, shiftId, series, seq, at, staffId, kind, amountSatang: more.amountSatang, ...('isByProgram' in more && { isByProgram: true }), ...(kind === 'open' && { has: 0 }), text }
+  const its = 'isClosing' in more ? { kind: more.isClosing ? 'close' as const : 'count' as const, later: { of: more.settles ?? [], unknown: more.unknownReturns ?? [], removedSatang: more.removedSatang ?? 0 } } : { kind: kind as Exclude<typeof kind, 'settle'> }
+  return { shopId, deviceId, installation, deviceAddedAt, epoch, id, shiftId, series, seq, at, staffId, ...its, amountSatang: more.amountSatang, ...('isByProgram' in more && { isByProgram: true }), ...(kind === 'open' && { has: 0 }), text }
 }
 /** rows: what is here before it. over: see ShiftRow. Of all rows there are at least as many as shifts, so nth is after that of a damaged one too, which may be read again later.
  *  What was noted of bills apart is of the shift before from then on, and nobody asks for that any more. */
@@ -98,14 +108,21 @@ export const noteApart = (db: Dexie, { shopId, deviceId, installation, deviceAdd
 export const isUnknown = ({ kind, sentTo, gave }: ShiftRow) => kind === 'return' && sentTo === undefined && !gave
 /** satang: the cash of an open shift without the float. Null: something of it is gone, also as it was old, or cannot be read, so nobody knows. mark: another one whenever there is
  *  something more in the shift, or less. It says nothing of how much, so it is also for whoever may not see that. */
-export async function netOf(db: Dexie, rows: readonly ShiftRow[], open: ShiftRow) {
-  const bills = await db.table<KeptBill, string>('bills').filter((b) => isBill(b) && isSameHere(b, open) && inOrder(open, b) < 0).toArray()
+export const netOf = (db: Dexie, rows: readonly ShiftRow[], open: ShiftRow) => netsOf(db, rows, [open]).then(([net]) => net!)
+/** The same of several, also of those that were cut, up to then. Not async, as in origin.ts. */
+export const netsOf = (db: Dexie, rows: readonly ShiftRow[], begins: readonly ShiftRow[]) =>
+  Promise.all([db.table<KeptBill, string>('bills').filter((b) => isBill(b) && isSameHere(b, begins[0]!)).toArray(), apartsOf(db).filter((b) => isSameHere(b, begins[0]!)).toArray()])
+    .then(([bills, aparts]) => begins.map((open) => netIn(bills, aparts, rows, open)))
+function netIn(kept: readonly KeptBill[], aparts: readonly Pick<KeptBill, 'id' | 'series' | 'seq'>[], rows: readonly ShiftRow[], open: ShiftRow) {
+  const end = rows.find((r) => r.cut?.shiftId === open.shiftId)
+  const isIn = (b: Pick<KeptBill, 'series' | 'seq'>) => inOrder(open, b) < 0 && (!end || inOrder(b, end) < 0)
+  const bills = kept.filter(isIn)
   const moved = rows.filter((r) => r.shiftId === open.shiftId && r.id !== open.id)
   const isBack = (r: ShiftRow) => r.kind === 'return' && !isUnknown(r)
   const mark = `${bills.length} ${moved.length + moved.filter(isBack).length}`
   if (bills.filter((b) => !b.isNoShift).length + moved.length !== open.has) return { satang: null, mark }
   const here = new Set(bills.map((b) => b.id))
-  if (await apartsOf(db).filter((b) => isSameHere(b, open) && inOrder(open, b) < 0 && !here.has(b.id)).count()) return { satang: null, mark }
-  const all = [...bills.map(cashOf), ...moved.map((r) => (r.kind === 'cash_in' ? r.amountSatang : r.kind === 'cash_out' || isBack(r) ? -r.amountSatang! : 0))]
+  if (aparts.some((b) => isIn(b) && !here.has(b.id))) return { satang: null, mark }
+  const all = [...bills.map(cashOf), ...moved.map((r) => (r.kind === 'cash_in' ? r.amountSatang : r.kind === 'cash_out' || isBack(r) ? -r.amountSatang! : r.kind === 'count' ? -(r.later?.removedSatang ?? 0) : 0))]
   return { satang: all.reduce((sum, n) => (sum === null || n === null ? null : sum + n), 0), mark }
 }
