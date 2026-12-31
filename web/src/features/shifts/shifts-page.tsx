@@ -196,7 +196,7 @@ const shown = [
 ]
 const columns = column.columns(shown)
 const withCash = column.columns([...shown,
-  column.display({ id: 'expected', header: 'ควรมี', meta: number, cell: ({ row: { original: { cash } } }) => cash && <>{satang(cash.expectedSatang)}<Under>เงินสดสุทธิ {satang(cash.netSatang)}</Under>{cash.isFloatFromCount && <Under>เงินเริ่มต้นมาจากการนับ</Under>}</> }),
+  column.display({ id: 'expected', header: 'ควรมี', meta: number, cell: ({ row: { original: shift, original: { cash } } }) => cash && <>{satang(cash.expectedSatang)}<Under>เงินสดสุทธิ {satang(cash.netSatang)}</Under>{cash.isFloatFromCount && !openNote(shift) && <Under>เงินเริ่มต้นมาจากการนับ</Under>}</> }),
   column.display({ id: 'difference', header: 'ผลต่าง', meta: number, cell: ({ row: { original } }) => {
     if (!original.cash) return null
     if (countedWith(original)) return 'นับรวม' // which one is in the column of its state, as a number does not go on to another line

@@ -189,13 +189,15 @@ test('PAY-03/S106 PAY-03/S107 nothing that nobody knows is told as 0, and a true
 test.each<[string, Partial<Shift>, ShiftCash | undefined, string, string]>([
   ['the program', { isByProgram: true, floatSatang: null }, undefined, 'โปรแกรมเปิดให้ตอน สมมติ สอง รับเงินไม่มีคนนับเงินเริ่มต้น', 'เงินเริ่มต้นไม่ทราบตอนเปิด'],
   ['somebody who left it empty', { floatSatang: null }, undefined, 'สมมติ สองไม่ได้ใส่เงินเริ่มต้น', 'เงินเริ่มต้นไม่ทราบตอนเปิด'],
-  ['the program, and a count told it later', { isByProgram: true, floatSatang: null }, cash({ floatSatang: 90000, isFloatFromCount: true }), 'โปรแกรมเปิดให้ตอน สมมติ สอง รับเงินไม่มีคนนับเงินเริ่มต้น', 'เงินเริ่มต้น900.00 มาจากการนับระหว่างรอบ เงินที่ขาดหรือเกินก่อนนับจึงไม่เห็น'],
+  ['the program, and a count told it later', { isByProgram: true, floatSatang: null }, cash({ floatSatang: 90000, isFloatFromCount: true }), 'โปรแกรมเปิดให้ตอน สมมติ สอง รับเงินตอนเปิดรอบไม่มีคนนับ เงินเริ่มต้นมาจากการนับทีหลัง', 'เงินเริ่มต้น900.00 มาจากการนับระหว่างรอบ เงินที่ขาดหรือเกินก่อนนับจึงไม่เห็น'],
+  ['somebody who left it empty, and a count told it later', { floatSatang: null }, cash({ floatSatang: 90000, isFloatFromCount: true }), 'สมมติ สองตอนเปิดรอบไม่ได้ใส่ยอด เงินเริ่มต้นมาจากการนับทีหลัง', 'เงินเริ่มต้น900.00 มาจากการนับระหว่างรอบ'],
+  ['nobody that the server heard of, and a count told it later', { openedAt: null, floatSatang: null, checks: ['not_opened'] }, cash({ floatSatang: 90000, isFloatFromCount: true }), 'ยังไม่ได้รับรายการเปิดรอบ', 'เงินเริ่มต้น900.00 มาจากการนับระหว่างรอบ'],
 ])('PAY-03/S107 who opened it and where the float is from: %s', async (_, more, sums, opener, float) => {
   const its = shift(1, { ...more, ...(sums && { cash: sums }) })
   list = () => of([its])
   one = () => ({ shift: its, events: [] })
   await open()
-  expect([rows()[0]![1], main().includes('เงินเริ่มต้นมาจากการนับ')]).toEqual([opener, !!sums])
+  expect([rows()[0]![1], main().match(/เงินเริ่มต้นมาจากการนับ/g)?.length ?? 0, sums && main().includes('ไม่มีคนนับเงินเริ่มต้น')]).toEqual([opener, sums ? 1 : 0, sums && false])
   await openRow(0)
   expect(dialog()).toContain(float)
 })
