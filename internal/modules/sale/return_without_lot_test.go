@@ -94,6 +94,40 @@ func TestADrugWithoutALotIsSoldAgain(t *testing.T) {
 	equal(t, "BUY-04/S14 a pharmacist looks at it later", s.gives(t, till, 1, 2, asks(1000, without(1, 1, unchecked)))+" "+s.rows(t, waiting), "RF-RX-2569-12-A-000001-1 1000 1:1")
 }
 
+func TestExpiredGoodsWithoutALotAreNotSoldAgain(t *testing.T) {
+	s := setup(t)
+	s.run(t, closers)
+	s.receive(t, 1, 2, 1, nil, nil)
+	s.receive(t, 2, 1, 9, nil, nil)
+	s.receive(t, 3, 2, 1, new("2099-12-31"), nil)
+	picks := func(l Line, lots ...int64) Line {
+		for _, lot := range lots {
+			l.Picked = append(l.Picked, Picked{lot, l.Qty / int32(len(lots))})
+		}
+		return l
+	}
+	onBox, later := soaps(2, 1000), picks(soaps(2, 1000), 2) // lot 2 is of another product
+	onBox.OnBox, later.OnBox = new("2026-01-31"), new("2099-01-31")
+	for i, l := range []Line{picks(soaps(4, 1000), 1), picks(soaps(4, 1000), 1, 3), onBox, later} {
+		s.record(t, till, byte(i+1), bill(i+1, l))
+	}
+	s.run(t, "update stock.lot set exp_date = '2026-01-31' where id in (1, 2)")
+	const day = `"expiresOn":"2026-01-31","isExpired":true,"leftQty":%d,"lotId":0`
+	for i, left := range []int{3, 3, 2} { // by the lot that the seller named, by one of two, and by the box
+		if lots := body(s.returnsOf(t, int64(i+1)).Lines[0].Lots); !strings.Contains(lots, fmt.Sprintf(day, left)) {
+			t.Errorf("BIL-03/S130 the day of bill %d: %s", i+1, lots)
+		}
+		equal(t, fmt.Sprint("BIL-03/S130 bill ", i+1), s.gives(t, till, int64(i+1), 1, asks(1000, without(1, 1, sellable)))+" "+s.gives(t, till, int64(i+1), byte(i+2), asks(1000, without(1, 1, unsellable))),
+			fmt.Sprintf("lot_expired 1 RF-RX-2569-12-A-%06d-1 1000", i+1))
+	}
+	equal(t, "BIL-03/S130 a lot of another product says nothing", s.gives(t, till, 4, 5, asks(1000, without(1, 1, sellable))), "RF-RX-2569-12-A-000004-1 1000")
+	for i, bill := range []byte{3, 4} {
+		equal(t, "BIL-03/S131 it is recorded", s.brings(t, 1, "", took(i+1, bill, fields{"lines": lines(back(1, 0, 1, sellable))})), "ok")
+	}
+	equal(t, "BIL-03/S131 who looks at it, and nothing moved", s.rows(t, "select concat_ws(' ', sale_id, why, qty) from sale.sale_check where why in ('return_held', 'return_no_lot') order by sale_id, why")+"|"+s.rows(t, waiting)+"|"+s.rows(t, "select count(*)::text from stock.stock_movement where type = 'return'"),
+		"3 return_held 1, 3 return_no_lot 1, 4 return_no_lot 1|1:2, 2:1, 3:1, 4:0, 5:0|0")
+}
+
 func TestWithoutALotAtOnce(t *testing.T) {
 	const refused = "returned_too_many 1"
 	one := func(s shop, key byte) string {

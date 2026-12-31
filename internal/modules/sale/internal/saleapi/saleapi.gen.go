@@ -876,7 +876,7 @@ type BillReturnable struct {
 
 // BillReturnableLot defines model for BillReturnableLot.
 type BillReturnableLot struct {
-	// ExpiresOn As it is now, such as 2026-12-31. Null: not known
+	// ExpiresOn As it is now, such as 2026-12-31. Null: not known. Of lot 0 the first day that the seller said: the one on the box, or that of the lot they named
 	ExpiresOn *string `json:"expiresOn"`
 
 	// IsExpired That day is over, so it cannot be sold again. False also when the day is not known

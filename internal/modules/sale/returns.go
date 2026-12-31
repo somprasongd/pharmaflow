@@ -141,13 +141,14 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 		l.back += l.noLot
 		// Those for which something still waits, as a return of before 00115 dropped nothing. What got a lot since cannot come back again.
 		since := l.noLot - its.Dropped
-		l.lacks, since = max(0, its.Lacks-max(0, since)), since-its.Lacks
+		l.lacks, since = max(0, its.Lacks.Qty-max(0, since)), since-its.Lacks.Qty
 		for i := 0; i < len(l.lots) && since > 0; i++ {
 			some := min(since, l.lots[i].Qty-l.lots[i].back)
 			l.lots[i].back, since, l.noLot = l.lots[i].back+some, since-some, l.noLot-some
 		}
 		if l.lacks > 0 {
-			l.lots = append(l.lots, returnableLot{SoldLot: stock.SoldLot{Qty: l.lacks}})
+			its.Lacks.Qty = l.lacks
+			l.lots = append(l.lots, returnableLot{SoldLot: its.Lacks})
 		}
 	}
 	return b, err
@@ -325,7 +326,7 @@ func (b returnable) shown(ctx context.Context, r db.Reader) ([]saleapi.BillRetur
 		}
 		for k, lot := range l.lots {
 			is := lots[lot.Lot]
-			all[i].Lots[k] = saleapi.BillReturnableLot{LotId: lot.Lot, LotNo: is.LotNo, ExpiresOn: is.Expires, IsExpired: lot.IsExpired, SoldQty: lot.Qty, ReturnedQty: lot.back, LeftQty: lot.Qty - lot.back}
+			all[i].Lots[k] = saleapi.BillReturnableLot{LotId: lot.Lot, LotNo: is.LotNo, ExpiresOn: lot.Expires, IsExpired: lot.IsExpired, SoldQty: lot.Qty, ReturnedQty: lot.back, LeftQty: lot.Qty - lot.back}
 		}
 	}
 	return all, err

@@ -383,6 +383,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		}
 		if some := min(rest, room[at]); lot < 0 && some > 0 {
 			look(true, l.id, ReturnNoLot, some)
+			look(l.lacks > 0 && l.lots[len(l.lots)-1].IsExpired && a.Condition == saleapi.ReturnedSellable, l.id, ReturnHeld, some)
 			without, rest, room[at] = append(without, part{line: at, qty: some}), rest-some, room[at]-some
 		}
 		look(rest > 0, l.id, ReturnTooMany, rest)

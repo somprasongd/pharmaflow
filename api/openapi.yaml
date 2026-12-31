@@ -2266,7 +2266,7 @@ paths:
         "409":
           description: >-
             Nothing was saved. amount_changed: amountSatang is neither what the server makes of the goods nor that with its cash raised as cashStepSatang of BillReturns says, and the answer has the first. returned_too_many: more than was sold from the lot and did not come back yet, or of lot 0 more than still
-            waits for its goods. lot_expired: the day of the lot is over, so it cannot be sellable. line_not_in_stock: the line never took anything from the stock, or not all when isVoid. bill_not_whole: isVoid, and something is left. bill_amount_unknown: the bill does not say every quantity and amount. bill_amount_wrong: its amounts do
+            waits for its goods. lot_expired: the day of the lot is over, or of lot 0 a day that the seller said, so it cannot be sellable. line_not_in_stock: the line never took anything from the stock, or not all when isVoid. bill_not_whole: isVoid, and something is left. bill_amount_unknown: the bill does not say every quantity and amount. bill_amount_wrong: its amounts do
             not add up. request_reused: the key is of another request. asked_before: nothing is recorded with this key, and who asked for it is somebody else (staffId), or it was before the server was restored (epoch), or the device said since that it is unused (ShiftEvents)
           content:
             application/json:
@@ -3287,7 +3287,7 @@ components:
       properties:
         lotId: { type: integer, format: int64 }
         lotNo: { type: [string, "null"], description: "As on the box, as it is now. Null: not known" }
-        expiresOn: { type: [string, "null"], description: "As it is now, such as 2026-12-31. Null: not known" }
+        expiresOn: { type: [string, "null"], description: "As it is now, such as 2026-12-31. Null: not known. Of lot 0 the first day that the seller said: the one on the box, or that of the lot they named" }
         isExpired: { type: boolean, description: "That day is over, so it cannot be sold again. False also when the day is not known" }
         soldQty: { type: integer, format: int32 }
         returnedQty: { type: integer, format: int32 }

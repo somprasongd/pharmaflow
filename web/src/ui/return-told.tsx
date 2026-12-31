@@ -29,7 +29,7 @@ const wayOf = ({ method, channel }: BillReturnPaid) => called(channel) || (metho
 export const waysOf = (payments: BillReturnPaid[]) => payments.map((each) => `${wayOf(each)} ${satang(each.amountSatang)}`).join(' + ')
 /** Of a lot that nobody knows, or not this device. No other has the number. */
 export const noLot = 0
-export const lotName = ({ lotId, lotNo, expiresOn, isExpired }: BillReturnable['lots'][number]) => lotId === noLot ? `${UNKNOWN}ล็อต` : `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)}${isExpired ? ' (หมดอายุแล้ว)' : ''}`
+export const lotName = ({ lotId, lotNo, expiresOn, isExpired }: BillReturnable['lots'][number]) => lotId === noLot ? `${UNKNOWN}ล็อต${isExpired ? ` หมดอายุ ${formatDate(expiresOn)} ตามที่คนขายบอก (หมดอายุแล้ว)` : ''}` : `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)}${isExpired ? ' (หมดอายุแล้ว)' : ''}`
 export const conditions: [BillReturnedLineCondition, string][] = [['unchecked', 'ยังไม่ตรวจ'], ['sellable', 'ขายต่อได้'], ['unsellable', 'ขายต่อไม่ได้']]
 /** One return of before. */
 export function Before({ its: { no, at, receivedAt, staffId, staffName, amountSatang, isVoid, reason, isReasonUnknown, lines, payments }, goods, lotOf }: { its: BillReturn; goods: (line: number) => { name: string; unit: Unit }; lotOf: (line: number, lotId: number) => BillReturnable['lots'][number] | undefined }) {
