@@ -52,7 +52,7 @@ func (s shop) sameAs(t *testing.T, who db.Actor, bill int64, line int32, in sale
 }
 
 // told is what the page of a bill says of the product that a device added on a line.
-func (s shop) told(t *testing.T, who viewer, bill int64, line int) string {
+func (s shop) toldOfLine(t *testing.T, who viewer, bill int64, line int) string {
 	t.Helper()
 	if check := s.details(t, who, bill).Lines[line-1].Check; check != nil {
 		return body(check.AddedProduct)
@@ -80,7 +80,7 @@ func TestALineIsTheSameAsAProduct(t *testing.T) {
 	a := fresh(1, "2000000000039")
 	s.send(t, 1, event(1), "1", body(adds([]NewProduct{a}, soaps(1, 1000), a.of(2))))
 	queue := s.rows(t, ofQueue)
-	equal(t, "POS-03/S183 it can", s.told(t, manager, 1, 2)+s.told(t, manager, 1, 1), `{"canMerge":true,"nextWhys":[]}null`)
+	equal(t, "POS-03/S183 it can", s.toldOfLine(t, manager, 1, 2)+s.toldOfLine(t, manager, 1, 1), `{"canMerge":true,"nextWhys":[]}null`)
 	equal(t, "POS-03/S173", s.sameAs(t, by(14), 1, 2, isOf(2, 4)), "done false")
 	line := s.rows(t, "select max(id)::text from sale.sale_line")
 	merged, traces := "1 ของสมมติ 1 sale.sale_line:"+line+" 2 4 6 14", s.rows(t, ofTraces)
@@ -94,8 +94,8 @@ func TestALineIsTheSameAsAProduct(t *testing.T) {
 	equal(t, "POS-03/S180 once", s.rows(t, ofMerges)+"|"+s.rows(t, ofTraces), merged+"|"+traces)
 	equal(t, "POS-03/S179 the bill, its reasons and the stock", s.rows(t, ofQueue), queue)
 	own := s.rows(t, "select product_id::text from catalog.till_product")
-	equal(t, "POS-03/S183 done", s.told(t, manager, 1, 2), `{"canMerge":false,"mergedInto":{"factor":6,"productId":2,"tradeName":"Made-up B","unitName":"แพ็ค"},"nextWhys":[],"productId":`+own+`}`)
-	equal(t, "POS-03/S183 who may not open the queue", s.told(t, viewer{Actor: till}, 1, 2), "nothing")
+	equal(t, "POS-03/S183 done", s.toldOfLine(t, manager, 1, 2), `{"canMerge":false,"mergedInto":{"factor":6,"productId":2,"tradeName":"Made-up B","unitName":"แพ็ค"},"nextWhys":[],"productId":`+own+`}`)
+	equal(t, "POS-03/S183 who may not open the queue", s.toldOfLine(t, viewer{Actor: till}, 1, 2), "nothing")
 
 	equal(t, "POS-03/S176 sold before", s.next(t, 1, 2, a), "1 2 12 ของสมมติ 1 ชิ้น 1 2 600 1:12|")
 	other := a
@@ -111,7 +111,7 @@ func TestALineIsTheSameAsAProduct(t *testing.T) {
 	equal(t, "POS-03/S177 another", replaces(second), `[{"factor":6,"productId":`+own+`,"unitId":4}]`)
 
 	s.run(t, splitAll)
-	equal(t, "POS-03/S183 it is there by itself", s.told(t, manager, 1, 2), `{"canMerge":false,"nextWhys":[],"productId":`+own+`}`)
+	equal(t, "POS-03/S183 it is there by itself", s.toldOfLine(t, manager, 1, 2), `{"canMerge":false,"nextWhys":[],"productId":`+own+`}`)
 	equal(t, "POS-03/S182 so merge it on its page", s.sameAs(t, by(14), 1, 2, isOf(2, 4)), "product_exists")
 }
 
@@ -141,18 +141,18 @@ func TestWhoMaySayWhatALineIs(t *testing.T) {
 		return `{"canMerge":false,` + own + `"nextWhys":` + whys + `,"productId":` + id + `}`
 	}
 	first := s.rows(t, "select max(product_id)::text from catalog.till_product")
-	equal(t, "POS-03/S183 nobody has confirmed either", s.told(t, manager, 2, 1), says(first, unproven))
+	equal(t, "POS-03/S183 nobody has confirmed either", s.toldOfLine(t, manager, 2, 1), says(first, unproven))
 	if got := s.next(t, 1, 3, drug); !strings.HasPrefix(got, "1 1 20 ") || !strings.Contains(got, NewClassUnproven) || strings.Contains(got, NewClassDiffers) {
 		t.Errorf("POS-03/S183 POS-03/S176 the next bill: %s", got)
 	}
 	s.run(t, "update catalog.product set checked_by = 11, checked_at = now() where id = 1")
-	equal(t, "POS-03/S183 a pharmacist has", s.told(t, manager, 2, 1), says(first, "[]"))
+	equal(t, "POS-03/S183 a pharmacist has", s.toldOfLine(t, manager, 2, 1), says(first, "[]"))
 	if got := s.next(t, 1, 4, drug); !strings.HasPrefix(got, "1 1 20 ") || strings.Contains(got, "new_") {
 		t.Errorf("POS-03/S176 the next bill, as somebody has confirmed the main one: %s", got)
 	}
 
 	equal(t, "POS-03/S175 a thing that is a drug", s.sameAs(t, by(15), 1, 1, isOf(1, 2)), "done true")
-	equal(t, "POS-03/S183 the till sells it as a thing", s.told(t, manager, 1, 1), says(s.rows(t, "select max(product_id)::text from catalog.till_product"), `["new_class_differs"]`))
+	equal(t, "POS-03/S183 the till sells it as a thing", s.toldOfLine(t, manager, 1, 1), says(s.rows(t, "select max(product_id)::text from catalog.till_product"), `["new_class_differs"]`))
 	if got := s.next(t, 1, 5, a); !strings.HasPrefix(got, "1 1 20 ") || !strings.Contains(got, NewClassDiffers) {
 		t.Errorf("POS-03/S176 the next bill as a thing: %s", got)
 	}
@@ -172,7 +172,7 @@ func TestTheSameBarcodeOnTwoDevices(t *testing.T) {
 	if got := s.next(t, 2, 3, b); !strings.Contains(got, NewBarcodeTaken) {
 		t.Errorf("POS-03/S178 the other one still waits: %s", got)
 	}
-	equal(t, "POS-03/S178 and can", s.told(t, manager, 2, 1), `{"canMerge":true,"nextWhys":[]}`)
+	equal(t, "POS-03/S178 and can", s.toldOfLine(t, manager, 2, 1), `{"canMerge":true,"nextWhys":[]}`)
 	s.run(t, "update catalog.product_barcode set removed_at = now(), removed_by = 1") // so the product could have it now
 	equal(t, "POS-03/S178 the other", s.sameAs(t, by(14), 2, 1, isOf(2, 3)), "done false")
 	equal(t, "POS-03/S173 no barcode for either", s.rows(t, "select count(*) from catalog.product_barcode where removed_at is null"), "0")
@@ -239,8 +239,8 @@ func TestWhatStopsALine(t *testing.T) {
 	} {
 		equal(t, "POS-03/"+what, one[0], one[1])
 	}
-	equal(t, "POS-03/S183 none of those can", s.told(t, manager, 1, 4)+s.told(t, manager, 1, 5)+s.told(t, manager, 1, 6)+s.told(t, manager, 1, 7), strings.Repeat(`{"canMerge":false,"nextWhys":[]}`, 4))
-	equal(t, "POS-03/S183 no device added it", s.told(t, manager, 1, 3), "null")
+	equal(t, "POS-03/S183 none of those can", s.toldOfLine(t, manager, 1, 4)+s.toldOfLine(t, manager, 1, 5)+s.toldOfLine(t, manager, 1, 6)+s.toldOfLine(t, manager, 1, 7), strings.Repeat(`{"canMerge":false,"nextWhys":[]}`, 4))
+	equal(t, "POS-03/S183 no device added it", s.toldOfLine(t, manager, 1, 3), "null")
 	s.run(t, "alter table sale.sale disable trigger keep; update sale.sale set content = '[]'")
 	equal(t, "POS-03/S182 nobody can read the bill", s.sameAs(t, by(14), 1, 1, isOf(2, 4)), "bill_unreadable")
 	equal(t, "POS-03/S181 POS-03/S182 nothing is left", s.rows(t, all), before)
