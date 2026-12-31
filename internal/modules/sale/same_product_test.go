@@ -173,7 +173,9 @@ func TestTheSameBarcodeOnTwoDevices(t *testing.T) {
 		t.Errorf("POS-03/S178 the other one still waits: %s", got)
 	}
 	equal(t, "POS-03/S178 and can", s.told(t, manager, 2, 1), `{"canMerge":true,"nextWhys":[]}`)
+	s.run(t, "update catalog.product_barcode set removed_at = now(), removed_by = 1") // so the product could have it now
 	equal(t, "POS-03/S178 the other", s.sameAs(t, by(14), 2, 1, isOf(2, 3)), "done false")
+	equal(t, "POS-03/S173 no barcode for either", s.rows(t, "select count(*) from catalog.product_barcode where removed_at is null"), "0")
 	of := "select ' sale.sale_line:' || min(l.id) from sale.sale_line l join sale.sale s on s.id = l.sale_id where right(s.event_id::text, 2)::int = "
 	equal(t, "POS-03/S178 each its own", s.rows(t, ofMerges), "1 ของสมมติ 1"+s.rows(t, of+"1")+" 2 4 6 14, 2 ของสมมติ อีกเครื่อง"+s.rows(t, of+"2")+" 2 3 1 14")
 	if got := s.next(t, 1, 4, a) + s.next(t, 2, 5, b); strings.Contains(got, "new_") {
