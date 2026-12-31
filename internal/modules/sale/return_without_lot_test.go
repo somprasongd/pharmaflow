@@ -100,15 +100,9 @@ func TestExpiredGoodsWithoutALotAreNotSoldAgain(t *testing.T) {
 	s.receive(t, 1, 2, 1, nil, nil)
 	s.receive(t, 2, 1, 9, nil, nil)
 	s.receive(t, 3, 2, 1, new("2099-12-31"), nil)
-	picks := func(l Line, lots ...int64) Line {
-		for _, lot := range lots {
-			l.Picked = append(l.Picked, Picked{lot, l.Qty / int32(len(lots))})
-		}
-		return l
-	}
-	onBox, later := soaps(2, 1000), picks(soaps(2, 1000), 2) // lot 2 is of another product
+	onBox, later := pieces(2, 2), pieces(2, 2, 2, 2) // lot 2 is of another product
 	onBox.OnBox, later.OnBox = new("2026-01-31"), new("2099-01-31")
-	for i, l := range []Line{picks(soaps(4, 1000), 1), picks(soaps(4, 1000), 1, 3), onBox, later} {
+	for i, l := range []Line{pieces(2, 4, 1, 4), pieces(2, 4, 1, 2, 3, 2), onBox, later} {
 		s.record(t, till, byte(i+1), bill(i+1, l))
 	}
 	s.run(t, "update stock.lot set exp_date = '2026-01-31' where id in (1, 2)")
