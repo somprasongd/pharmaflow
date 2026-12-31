@@ -73,9 +73,10 @@ export const keptWords = (why: string) => its(kept, why) ?? other(why)
 /** What is to be looked at and is not already told as a reason why the sums are not certain. */
 export const looksOf = ({ checks, cash }: Shift) => checks.filter((why) => !cash?.unsure.some((each) => each.why === why))
 
-/** How it was opened when nobody said what was in the drawer. */
-export const openNote = ({ openedAt, isByProgram, floatSatang, checks }: Shift) =>
-  floatSatang !== null || (openedAt === null && checks.includes('not_opened')) ? undefined : isByProgram ? 'ไม่มีคนนับเงินเริ่มต้น' : 'ไม่ได้ใส่เงินเริ่มต้น'
+/** How it was opened when nobody said what was in the drawer, and that a count told it later. */
+export const openNote = ({ openedAt, isByProgram, floatSatang, checks, cash }: Shift) =>
+  floatSatang !== null || (openedAt === null && checks.includes('not_opened')) ? undefined
+    : cash?.isFloatFromCount ? `ตอนเปิดรอบ${isByProgram ? 'ไม่มีคนนับ' : 'ไม่ได้ใส่ยอด'} เงินเริ่มต้นมาจากการนับทีหลัง` : isByProgram ? 'ไม่มีคนนับเงินเริ่มต้น' : 'ไม่ได้ใส่เงินเริ่มต้น'
 export function openerOf({ openedById, openedByName, isByProgram, openedAtCut, checks }: Shift) {
   if (checks.includes('not_opened')) return 'ยังไม่ได้รับรายการเปิดรอบ'
   if (openedAtCut) return `เปิดต่อจากการตัดยอด ${formatDateTime(openedAtCut)}`

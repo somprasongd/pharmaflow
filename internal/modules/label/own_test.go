@@ -662,3 +662,18 @@ func TestChosenBeforeTheNamesCounted(t *testing.T) {
 		}
 	}
 }
+
+func TestPhrasesToChoose(t *testing.T) {
+	s, d := branched(t)
+	for _, one := range [][2]string{{"PHR-1", "คำเดิมสมมติ"}, {"PHR-1", "สมมติ {m} ถึง {n} และ {m}"}, {"PHR-2", "ถูกถอนสมมติ"}, {"PHR-3", "หัวข้อสมมติ"}, {"PHR-4", "หน่วยสมมติ"}, {"PHR-5", "ประกาศสมมติ"}, {"PHR-6", "เก็บสมมติ"}} {
+		exec(t, d, addPhrase, one[0], one[1])
+	}
+	exec(t, d, newestPhrase)
+	exec(t, d, "update drugref.content set withdrawn_at = now(), withdrawn_reason = 'สมมติ' where code = 'PHR-2'")
+	exec(t, d, `update drugref.phrase p set part = v.part from (values ('PHR-3', 'heading'), ('PHR-4', 'unit'), ('PHR-5', 'notice'), ('PHR-6', 'storage')) v (code, part)
+		join drugref.content c using (code) where p.revision_id = c.current_revision_id`)
+	got, err := s.phrases(t.Context(), owner)
+	if want := `{[{PHR-1 [m n] usage สมมติ {m} ถึง {n} และ {m}} {PHR-6 [] storage เก็บสมมติ}]}`; err != nil || fmt.Sprint(got) != want {
+		t.Errorf("LBL-03/S93 got %v %v, want %s", got, err, want)
+	}
+}
