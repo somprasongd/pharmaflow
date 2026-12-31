@@ -204,8 +204,9 @@ func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in c
 		refused = catalogapi.MergeRefused{Code: errBarcodeOnUnit.Code, Message: errBarcodeOnUnit.Message, At: did.at}
 	} else if len(did.shops) > 0 {
 		refused.Code, refused.Message = errMainNotReady.Code, errMainNotReady.Message
-		if refused.Shops, refused.IsElsewhere, err = s.NameShops(ctx, who, did.shops); err != nil {
-			return done, catalogapi.MergeRefused{}, err
+		var readErr error // err stays what refuses it
+		if refused.Shops, refused.IsElsewhere, readErr = s.NameShops(ctx, who, did.shops); readErr != nil {
+			return done, catalogapi.MergeRefused{}, readErr
 		}
 	}
 	return catalogapi.ProductMerged{IsNowDrug: did.isNowDrug}, refused, err
