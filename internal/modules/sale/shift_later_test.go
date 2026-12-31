@@ -33,11 +33,14 @@ type laterCase struct {
 		Removed                      *int
 		For                          []int
 		IsClosing, IsUnknown, IsLate bool
+		IsStillUnknown               bool
 	}
 	Shifts []struct {
 		Float, Expected, Counted, Difference *int64
 		Unpaid                               int64
 		DifferenceIn                         int
+		Checks                               []string
+		Waits                                bool
 	}
 }
 
@@ -66,7 +69,14 @@ func (c laterCase) sent() (all, late []any) {
 			one, shift = cut(shift, shift+1, seq), shift+1
 		case "settle":
 			one = settles(shift, seq, int(step.Satang), fmt.Sprintf(`,"isClosing":%t,"removedSatang":%s,"unknownReturns":%s`, step.IsClosing, body(step.Removed), body(unknown)), step.For...)
-			unknown = nil
+			if !step.IsStillUnknown {
+				unknown = nil
+			}
+		case "close":
+			one = ofShift(shift, seq, "close", fmt.Sprintf(`,"amountSatang":%d`, step.Satang))
+		case "open":
+			shift++
+			one = ofShift(shift, seq, "open", "")
 		}
 		if step.IsLate || step.IsUnknown {
 			late = append(late, one)
@@ -80,7 +90,7 @@ func (c laterCase) sent() (all, late []any) {
 func TestCountedLater(t *testing.T) {
 	file, err := os.ReadFile("../../../test/cases/count-later.json")
 	var its struct{ Cases []laterCase }
-	if err != nil || json.Unmarshal(file, &its) != nil || len(its.Cases) < 13 {
+	if err != nil || json.Unmarshal(file, &its) != nil || len(its.Cases) < 17 {
 		t.Fatal(err, len(its.Cases))
 	}
 	for _, c := range its.Cases {
@@ -106,8 +116,12 @@ func TestCountedLater(t *testing.T) {
 			if len(page) != len(c.Shifts) {
 				t.Fatalf("%s%s: %d shifts", c.Name, order, len(page))
 			}
+			waits := 0
 			for i, want := range c.Shifts {
 				one, place := page[i], 0
+				if want.Waits {
+					waits++
+				}
 				if one.DifferenceIn != nil {
 					place = 1 + slices.IndexFunc(page, func(other saleapi.Shift) bool { return other.Id == one.DifferenceIn.Id })
 				}
@@ -120,9 +134,9 @@ func TestCountedLater(t *testing.T) {
 				if isJoined { // its own bills are not compared with anything
 					got[0], got[1] = nil, nil
 				}
-				equal(t, fmt.Sprintf("%s%s, shift %d", c.Name, order, i+1), body(got), body([]any{want.Float, want.Expected, want.Counted, want.Difference, want.Unpaid, want.DifferenceIn, []int{}, []int{}}))
+				equal(t, fmt.Sprintf("%s%s, shift %d", c.Name, order, i+1), body(got), body([]any{want.Float, want.Expected, want.Counted, want.Difference, want.Unpaid, want.DifferenceIn, []int{}, append([]string{}, want.Checks...)}))
 			}
-			equal(t, c.Name+" none waits", s.states(t, saleapi.ListShiftsParams{From: ofAugust.From, To: ofAugust.To, DeviceId: ofAugust.DeviceId, Waiting: new(true)}), "")
+			equal(t, c.Name+" how many wait", fmt.Sprint(len(s.shiftsFor(t, true, saleapi.ListShiftsParams{From: ofAugust.From, To: ofAugust.To, DeviceId: ofAugust.DeviceId, Waiting: new(true)}).Shifts)), fmt.Sprint(waits))
 		}
 	}
 }
@@ -161,7 +175,10 @@ func TestWhatIsOddAboutACountLater(t *testing.T) {
 		{"PAY-08/S87", []any{open, cut(1, 2, 2), forCash(3, 10), cut(2, 3, 4), settles(3, 5, 505, "", 2)}, "open null null null, closed in 3 505 505 -5 count_skipped, open with 2 null null null"},
 		{"PAY-08/S87 it is counted later", []any{open, cut(1, 2, 2), forCash(3, 10), cut(2, 3, 4), settles(3, 5, 505, "", 2), settles(3, 6, 300, "", 1)}, "closed in 3 with 2 null null null, closed in 3 505 505 -5, open with 2 null null null"},
 		{"PAY-08/S87 only the first one", []any{open, cut(1, 2, 2), cut(2, 3, 3), settles(3, 4, 505, "", 1)}, "closed in 3 null null null count_unproven, open null null null, open null null null"},
+		{"PAY-08/S87 it closes, and the one before is counted from another", []any{open, cut(1, 2, 2), cut(2, 3, 3), settles(3, 4, 505, `,"isClosing":true`, 1), ofShift(4, 5, "open", ""), settles(4, 6, 507, "", 2)}, "closed in 3 with 2 null null null, closed in 3 505 505 5, closed with 2 505 null 0, open null null null"},
+		{"PAY-08/S87 it goes on, and is counted with the next one", []any{open, cut(1, 2, 2), cut(2, 3, 3), settles(3, 4, 505, "", 1), cut(3, 4, 5), settles(4, 6, 500, "", 2, 3)}, "closed in 3 with 3 null null null, closed in 4 with 3 null null null, closed in 4 500 500 0, open with 3 null null null"},
 		{"PAY-08/S88 one that is not there", []any{open, cut(1, 2, 2), settles(2, 3, 500, "", 1, 7)}, "closed in 2 500 500 0, open with 1 null null null count_other"},
+		{"PAY-08/S88 only one that is not there, and closes", []any{open, cut(1, 2, 2), settles(2, 3, 480, `,"isClosing":true`, 7)}, "open null null null, closed 480 null null count_other+count_not_before"},
 		{"PAY-08/S88 one that nobody cut", []any{open, ofShift(1, 2, "close", `,"amountSatang":500`), ofShift(2, 3, "open", ""), settles(2, 4, 500, "", 1)}, "closed 500 null 0, open null null null count_other"},
 		{"PAY-08/S88 from a shift that does not follow", []any{open, cut(1, 2, 2), ofShift(2, 3, "close", `,"amountSatang":500`), ofShift(3, 4, "open", ""), settles(3, 5, 500, "", 1)}, "closed in 3 null null null count_unproven, closed 500 null null, open null null null"},
 		{"PAY-08/S88 it goes round", []any{cut(1, 2, 2), cut(2, 1, 3), settles(3, 4, 500, "", 1, 2)}, "closed in 3 null null null count_unproven+before_open"},
@@ -174,6 +191,12 @@ func TestWhatIsOddAboutACountLater(t *testing.T) {
 			t.Errorf("%s: %s", one.scenario, got)
 		}
 	}
+
+	// One that was counted with another later still says where what was missing before the first count is.
+	s.forgets(t)
+	s.goes(t, open, cut(1, 2, 2), settles(2, 3, 490, "", 1), cut(2, 3, 4), cut(3, 4, 5), settles(4, 6, 490, "", 2, 3))
+	four := s.shiftsFor(t, true, ofAugust).Shifts
+	equal(t, "PAY-08/S90 the shift before the first count", fmt.Sprint(four[2].FloatFrom.Id == four[3].Id, four[2].DifferenceIn.Id == four[1].Id, *four[2].Cash.FloatSatang), "true true 490")
 
 	// What came after the count changes nothing of the shift that was cut, and is no reason to doubt it.
 	s.forgets(t)
