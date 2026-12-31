@@ -26,21 +26,24 @@ export interface Gave { bill: string; amountSatang: number; isVoid: boolean; lin
 export type Refusal = { code: string } & Partial<BillReturnConflict> & Pick<Problem, 'fields'>
 /** text: what is sent, always the very same. Empty for a return that the server decides, which is sent in another way. A return has in amountSatang what of it was cash, and sentTo once the server has it. When that refuses it the row becomes unused. sentTo: the epoch of the server that has it. After a restore that is another one, so it goes again.
  *  isLeft: somebody was told that the server that is there now never takes it.
- *  nth: only of open, which shift of this device it is, as another series may be a lower one than that before. over: only of open, the rows that nobody could read when somebody began anew: they do not count any more. has: only of open, how many bills and events the shift has, so that one that is gone or damaged is missed. floatSatang: only of a count while the float was not
+ *  cut: only of cut, which is the open of the next shift too: the shift that it ended, and the time of the shop. staffId null: nobody did it.
+ *  nth: only of open and cut, which shift of this device it is, as another series may be a lower one than that before. over: only of these, the rows that nobody could read when somebody began anew: they do not count any more. has: only of these, how many bills and events the shift has, so that one that is gone or damaged is missed. floatSatang: only of a count while the float was not
  *  known, what it was then. */
 export interface ShiftRow extends Here {
-  id: string; shiftId: string; series: string; seq: number; epoch: string; at: number; staffId: number; kind: What['kind'] | 'return' | 'unused'; back?: Back; gave?: Gave; amountSatang: number | null; isByProgram?: true
+  id: string; shiftId: string; series: string; seq: number; epoch: string; at: number; staffId: number | null; kind: What['kind'] | 'cut' | 'return' | 'unused'; cut?: { shiftId: string; at: number }; back?: Back; gave?: Gave; amountSatang: number | null; isByProgram?: true
   text: string; sentTo?: string; isLeft?: true; nth?: number; over?: string[]; has?: number; floatSatang?: number | null
 }
 /** The server keeps no longer one. In bytes. */
 const longest = 8000
-const kinds: readonly unknown[] = ['open', 'count', 'cash_in', 'cash_out', 'close', 'return', 'unused'] satisfies ShiftRow['kind'][]
+const kinds: readonly unknown[] = ['open', 'cut', 'count', 'cash_in', 'cash_out', 'close', 'return', 'unused'] satisfies ShiftRow['kind'][]
 
 export const shiftsOf = (db: Dexie) => db.table<ShiftRow, string>('shifts')
 
+/** A shift begins with it. */
+export const isBegin = ({ kind }: { kind?: unknown }) => kind === 'open' || kind === 'cut'
 const isGave = (x: unknown) => isObject(x) && typeof x.bill === 'string' && isWhole(x.amountSatang, 0) && Array.isArray(x.lines) && x.lines.every((l) => isObject(l) && isWhole(l.line, 1) && isWhole(l.qty, 1))
 const isRow = (x: unknown): boolean => isObject(x) && [x.id, x.shiftId, x.series, x.text].every((each) => typeof each === 'string') && isWhole(x.seq, 1) && isTime(x.at) &&
-  kinds.includes(x.kind) && (x.kind !== 'return' || isObject(x.back) || isGave(x.gave)) && (x.kind !== 'open' || (isWhole(x.nth, 1) && (x.over === undefined || Array.isArray(x.over)))) && (isWhole(x.amountSatang, 0) || (x.kind === 'open' && x.amountSatang === null))
+  kinds.includes(x.kind) && (x.kind !== 'return' || isObject(x.back) || isGave(x.gave)) && (x.kind !== 'cut' || (isObject(x.cut) && typeof x.cut.shiftId === 'string' && isTime(x.cut.at))) && (!isBegin(x) || (isWhole(x.nth, 1) && (x.over === undefined || Array.isArray(x.over)))) && (isWhole(x.amountSatang, 0) || (isBegin(x) && x.amountSatang === null))
 /** Now, and the data to sell with that is here: which database the server had, and its time then (soldWith of a bill). */
 export type HereNow = Here & { epoch: string; setAt: number }
 /** After another epoch it is the same server, restored, only when both of these are known. Otherwise nobody can tell (OFF-01/S151). */
@@ -52,7 +55,7 @@ export const rowsOf = (db: Dexie, here: HereNow) => shiftsOf(db).toArray().then(
 }))
 const nthOf = ({ nth = 0 }: ShiftRow) => nth
 /** Those that were opened, the last one first. */
-const opensOf = (rows: readonly ShiftRow[]) => rows.filter((r) => r.kind === 'open').toSorted((a, b) => nthOf(b) - nthOf(a))
+const opensOf = (rows: readonly ShiftRow[]) => rows.filter(isBegin).toSorted((a, b) => nthOf(b) - nthOf(a))
 /** The one that is open now: only the last one may be. */
 export function openOf(rows: readonly ShiftRow[]) {
   const [last] = opensOf(rows)
@@ -74,7 +77,7 @@ export function rowFrom(here: HereNow, { series, seq }: Pick<ShiftRow, 'series' 
 /** rows: what is here before it. over: see ShiftRow. Of all rows there are at least as many as shifts, so nth is after that of a damaged one too, which may be read again later.
  *  What was noted of bills apart is of the shift before from then on, and nobody asks for that any more. */
 export const addRow = (db: Dexie, rows: readonly ShiftRow[], row: ShiftRow, over = opensOf(rows)[0]?.over) =>
-  shiftsOf(db).count().then((n) => shiftsOf(db).add(row.kind === 'open' ? { ...row, nth: Math.max(n, nthOf(opensOf(rows)[0] ?? row)) + 1, ...(over && { over }) } : row)).then(() => keepShiftPlace(db, row, row))
+  shiftsOf(db).count().then((n) => shiftsOf(db).add(isBegin(row) ? { ...row, nth: Math.max(n, nthOf(opensOf(rows)[0] ?? row)) + 1, ...(over && { over }) } : row)).then(() => keepShiftPlace(db, row, row))
     .then(() => (row.kind === 'open' || row.kind === 'close' ? apartsOf(db).filter((b) => isSameHere(b, row)).delete() : 0))
 /** Something more is in this shift. */
 export const join = (db: Dexie, { id, has }: ShiftRow) => shiftsOf(db).update(id, { has: (has ?? NaN) + 1 })

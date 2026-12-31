@@ -41,8 +41,9 @@ function byBills({ queue: was, is }: { queue: Queue | undefined; is: 'there' | '
 }
 
 /** away: why, when the server is away. waiting: how many bills, once that is worth telling. It is not read out by itself: the page reads the title of away, once.
+ *  cutoff: of the time to close the shift. It goes before the rest, which is cut first.
  *  onShift: opens what there is to do with the shift. Missing: nothing can be sold here yet. */
-export function TillStatus({ away, isAsked, waiting, shift, at, onShift }: { onShift?: (() => void) | undefined; away: Told | undefined; isAsked: boolean; waiting: number; shift: ShiftSeen | undefined; at: number }) {
+export function TillStatus({ away, isAsked, waiting, shift, cutoff, at, onShift }: { cutoff: string | null; onShift?: (() => void) | undefined; away: Told | undefined; isAsked: boolean; waiting: number; shift: ShiftSeen | undefined; at: number }) {
   const ofShift = shiftWords(shift)
   const words = [
     !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, `ข้อมูลขายล่าสุด ${timeOf(at)}`, away?.text,
@@ -52,7 +53,7 @@ export function TillStatus({ away, isAsked, waiting, shift, at, onShift }: { onS
     <div data-slot="till-status" className="box-content flex h-14 shrink-0 items-center gap-2 border-b border-border pl-3 text-sm text-muted-foreground sm:h-9">
       <p className="flex min-w-0 flex-1 items-center gap-x-2 max-sm:flex-wrap">
         {away && <span className="shrink-0"><StatusBadge kind="warn">{away.title}</StatusBadge></span>}
-        <span className={`min-w-0 sm:line-clamp-1 ${away ? 'line-clamp-1' : 'line-clamp-2'}`}>{words}</span>
+        <span className={`min-w-0 sm:line-clamp-1 ${away ? 'line-clamp-1' : 'line-clamp-2'}`}>{cutoff && <><strong className="font-semibold text-foreground">{cutoff}</strong> · </>}{words}</span>
       </p>
       {ofShift && (onShift ? <Button size="sm" variant="ghost" className="h-full! max-w-36 rounded-none! border-y-0 border-r-0 border-l-border! text-foreground whitespace-normal! sm:max-w-none" onClick={onShift}>{ofShift}</Button> : <span className="max-w-36 shrink-0 pr-3 sm:max-w-none">{ofShift}</span>)}
     </div>

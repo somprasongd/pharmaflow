@@ -7,7 +7,8 @@ import { isTime, thaiTime } from './clock'
 import type { Till } from './sale-data'
 import { isSame } from './sale-store'
 import { keepNumber, nextPlace, seriesTables } from './series-store'
-import { addRow, isUnknown, join, openOf, rowsOf, shiftsOf, type Refusal, type ShiftRow } from './shift'
+import { addRow, isUnknown, join, rowsOf, shiftsOf, type Refusal, type ShiftRow } from './shift'
+import { cutFirst } from './shift-cut'
 import { hereNow } from './shift-store'
 import type { Failed, Store } from './store'
 
@@ -25,7 +26,7 @@ export interface ToReturn { till: Till; id: string; billId: number; staffId: num
  *  because: no_answer. not_in: nobody whom the server knows is here. server_error. not_told: the server said something that leaves it open. Or the store of this device cannot be used, and then it may not be asked again. */
 export type Outcome = { is: 'returned'; no: string; amountSatang: number } | { is: 'refused'; because: Refusal } | { is: 'unknown'; because: 'no_answer' | 'not_in' | 'server_error' | 'not_told' | Failed['because'] }
 /** One whose outcome nobody was told of. cashSatang: what of amountSatang is cash. isShiftOver: that cash is of a shift that somebody closed since. */
-export interface Untold extends Pick<ShiftRow, 'id' | 'at' | 'staffId'> { billId: number; amountSatang: number; cashSatang: number; isShiftOver: boolean; outcome: Outcome }
+export interface Untold extends Pick<ShiftRow, 'id' | 'at'> { staffId: number; billId: number; amountSatang: number; cashSatang: number; isShiftOver: boolean; outcome: Outcome }
 
 const unknown = (because: Extract<Outcome, { is: 'unknown' }>['because']) => ({ is: 'unknown' as const, because })
 const refused = (code: string) => ({ is: 'refused' as const, because: { code } })
@@ -49,11 +50,12 @@ function read(status: number, data: unknown): Outcome {
 export function returnStore({ db, inOne, watch }: Store) {
   const [numbers, shifts] = [seriesTables(db), shiftsOf(db)]
   const all = [db.table('sale'), db.table('bills'), shifts, db.table('server'), numbers.held, numbers.numbers, db.table('events')]
-  const mine = async () => { const here = await hereNow(db); return { here, rows: here ? (await rowsOf(db, here)).rows : [] } }
+  const mine = async () => { const here = await hereNow(db); return { here, ...(here ? await rowsOf(db, here) : { rows: [], damaged: [] }) } }
 
   const keep = (its: ToReturn) => inOne('rw', all, async (): Promise<{ is: 'kept' } | Outcome> => {
     const { till, id, billId, staffId, at, asks } = its
-    const [{ here, rows }, before] = [await mine(), await shifts.get(id)]
+    const [{ here, ...kept }, before] = [await mine(), await shifts.get(id)]
+    const { rows } = kept
     if (before) return { is: 'kept' }
     if (!isRight(its)) return refused('wrong')
     if (!here || !isSame(here, till)) return refused('other_till')
@@ -63,10 +65,10 @@ export function returnStore({ db, inOne, watch }: Store) {
     const sending = rows.flatMap((r) => (r.gave && r.sentTo !== here.epoch ? [r.gave.bill] : []))
     const sold = await db.table<KeptBill, string>('bills').bulkGet(sending)
     if (sold.some((b) => b && (b.serverId === undefined ? b.state !== 'waiting' : b.serverId === billId))) return refused('still_sending')
-    const place = await nextPlace(db, numbers, here)
-    if (!place) return refused('number_unknown')
+    const given = await nextPlace(db, numbers, here)
+    if (!given) return refused('number_unknown')
+    const { open, place } = await cutFirst(db, here, kept, given, at)
     const { setAt, ...device } = here
-    const open = openOf(rows)
     const of = { ...place.next, staffId, epoch: here.epoch }
     const unused = JSON.stringify({ eventId: id, shiftId: open?.shiftId ?? null, ...of, kind: 'unused', at: thaiTime(at), setAt: new Date(setAt).toISOString() })
     await addRow(db, rows, { ...device, ...of, id, shiftId: open?.shiftId ?? '', at, kind: 'return', amountSatang: cashIn(asks), text: '', back: { billId, amountSatang: asks.amountSatang, asks: { ...asks, ...of }, unused } })
@@ -108,7 +110,7 @@ export function returnStore({ db, inOne, watch }: Store) {
     untold: () => inOne('r', all, async () => {
       const { rows } = await mine()
       const over = new Set(rows.flatMap((r) => (r.kind === 'close' ? [r.shiftId] : [])))
-      return rows.flatMap((r): Untold[] => (r.back && !r.back.isSeen ? [{ id: r.id, at: r.at, staffId: r.staffId, billId: r.back.billId, amountSatang: r.back.amountSatang, cashSatang: r.amountSatang ?? 0, isShiftOver: over.has(r.shiftId), outcome: outcomeOf(r) }] : []))
+      return rows.flatMap((r): Untold[] => (r.back && !r.back.isSeen ? [{ id: r.id, at: r.at, staffId: r.staffId!, billId: r.back.billId, amountSatang: r.back.amountSatang, cashSatang: r.amountSatang ?? 0, isShiftOver: over.has(r.shiftId), outcome: outcomeOf(r) }] : []))
     }),
     /** For whoever begins a return. Null: nobody knows which till this browser is now. */
     till: () => inOne('r', all, async (): Promise<Till | null> => { const here = await hereNow(db); return here && { shopId: here.shopId, deviceId: here.deviceId } }),

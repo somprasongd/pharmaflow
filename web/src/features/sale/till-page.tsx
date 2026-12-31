@@ -30,7 +30,7 @@ import type { NewProductDialogProps } from './new-product-dialog'
 import { SalePage, type SalePageProps } from './sale-page'
 import { ShiftDialog, type ShiftDialogProps } from './shift-dialog'
 import { TillStatus, useServer } from './till-status'
-import { broughtBack, cartNote, leftOutWords, notesOf, queueNotes, timeOf, whyNoPay, whyNothing, type Told } from './till-words'
+import { broughtBack, cartNote, cutoffWords, leftOutWords, notesOf, queueNotes, timeOf, whyNoPay, whyNothing, type Told } from './till-words'
 import { usePayment } from './use-payment'
 import type { SaleInput } from './use-sale'
 
@@ -80,7 +80,7 @@ function useSaleData(shopId: number, deviceCode: string, day: Day, onNumbers?: (
     const store = billStore(opened)
     seller.current = { ...store, sell: (sale) => { const sold = store.sell(sale); last = sold; return sold } }
     const ofShifts = shiftStore(opened)
-    shifts.current = { ...ofShifts, add: (its: ToAdd) => { const added = ofShifts.add(its); last = added; return added } }
+    shifts.current = { ...ofShifts, add: (its: ToAdd) => { const added = ofShifts.add(its); last = added; return added }, cut: (now: number) => { const cut = ofShifts.cut(now); last = cut; return cut } }
     const [timer, late] = [setInterval(look, 15_000), setTimeout(() => setLate(true), wait)]
     return () => {
       stop(); stopSeries(); stopQueue(); stopShift(); pictures.close(); clearInterval(timer); clearTimeout(late)
@@ -228,6 +228,11 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
   const mayOpen = isHeard || isSure
   /** Also: it is known whose shift it is (Queue). */
   const canSeeShift = !!set && isBrought && mayOpen && !queue?.isOut
+  const ofShift = queue?.isOut ? undefined : shift
+  const [due, cutoff] = [ofShift?.is === 'open' ? ofShift.shift.due : undefined, cutoffWords(ofShift, clock.peek())]
+  // What is sold cuts by itself. This is for when nothing is. The page looks at the clock all the time, and sees soon that it is time.
+  const cutNow = canSeeShift && due?.mode === 'cut' && due.at <= clock.peek() ? due.at : null
+  useEffect(() => { if (cutNow !== null) void shifts.current?.cut(clock.now().at) }, [cutNow, shifts, clock])
   if (viewed && (!canSeeShift || payment.paying)) setViewed(undefined)
   const canSeeDuty = !!duty && !!set && isBrought && mayOpen
   if (isDutyOpen && (!canSeeDuty || payment.paying)) setDutyOpen(false)
@@ -250,8 +255,8 @@ function Till({ shopId, deviceCode, day, staff = nobody, duty, mayManageShop = f
   return (
     <div ref={place} className="flex h-full min-h-0 flex-col">
       {/* How long it has been changes all the time, so only the titles are read out. */}
-      <p role="status" className="sr-only">{[...(away ? [away] : []), ...notes].map(({ title }) => title).join(' · ')}</p>
-      {set && <TillStatus away={away} isAsked={!!held.pull} waiting={isWaiting ? queue!.waiting : 0} shift={queue?.isOut ? undefined : shift} at={set.serverTime} onShift={canSeeShift ? seeShift : undefined} />}
+      <p role="status" className="sr-only">{[cutoff, ...[...(away ? [away] : []), ...notes].map(({ title }) => title)].filter(Boolean).join(' · ')}</p>
+      {set && <TillStatus away={away} isAsked={!!held.pull} waiting={isWaiting ? queue!.waiting : 0} shift={ofShift} cutoff={cutoff} at={set.serverTime} onShift={canSeeShift ? seeShift : undefined} />}
       {set && seenDuty && <DutyBar {...seenDuty} onOpen={openDuty} />}
       {noDuty && <Closable title={noDuty.title} onClose={() => setNoDuty(null)}>{noDuty.text}</Closable>}
       {notes.length > 0 && <div className="flex max-h-[30%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-2">{notes.map((told) => <ToldNotice key={told.title} told={told} quiet onAsk={onAsk} onLoad={reload} />)}</div>}

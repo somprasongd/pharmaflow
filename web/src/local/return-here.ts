@@ -13,7 +13,8 @@ import { isSameHere } from './origin'
 import { comesTo, inCoins } from './return-money'
 import { formKey, isSame, type ProductInShop, type SaleSet, type SetInfo, type Till } from './sale-data'
 import { isAnswered, keepNumber, nextPlace, seriesTables } from './series-store'
-import { addRow, isUnknown, join, openOf, rowFrom, rowsOf, shiftsOf, type HereNow, type ShiftRow } from './shift'
+import { addRow, isUnknown, join, rowFrom, rowsOf, shiftsOf, type HereNow, type ShiftRow } from './shift'
+import { cutFirst } from './shift-cut'
 import { goingOf, hereNow, shiftStore } from './shift-store'
 import type { Failed, Store } from './store'
 import { unlockStore } from './unlock-store'
@@ -72,7 +73,7 @@ export function returnHereStore(opened: Store) {
     const bill: unknown = await bills.get(id)
     // Of a bill that the server has otherwise nobody here knows what was sold.
     if (!isBill(bill) || !isSameHere(bill, here) || !isOf(bill, here.epoch) || bill.why === 'other') return refused('needs_server')
-    if (damaged.some((r) => !['open', 'count', 'cash_in', 'cash_out', 'close', 'unused'].includes(r.kind))) return refused('needs_server')
+    if (damaged.some((r) => !['open', 'cut', 'count', 'cash_in', 'cash_out', 'close', 'unused'].includes(r.kind))) return refused('needs_server')
     if (rows.some((r) => r.back?.no?.startsWith(`RF-${bill.no}-`))) return refused('needs_server')
     if (rows.some((r) => isUnknown(r) && (r.epoch !== bill.epoch || (bill.serverId === undefined ? bill.state !== 'waiting' : r.back?.billId === bill.serverId)))) return refused('look_first')
     const [prices, info] = [pricesOf(bill.content), await sale.get(formKey)]
@@ -129,7 +130,7 @@ export function returnHereStore(opened: Store) {
     if (!place) return refused('number_unknown')
     // The last thing that is asked: from here on it is kept, or nothing is.
     if (!isOpen()) return refused('locked')
-    let [{ next }, open] = [place, openOf(rows)]
+    let { open, place: { last, next } } = await cutFirst(db, here, kept, place, at)
     if (!open) {
       open = rowFrom(here, next, { staffId, at }, { kind: 'open', amountSatang: null, isByProgram: true })!
       await addRow(db, rows, open)
@@ -140,7 +141,7 @@ export function returnHereStore(opened: Store) {
     const text = JSON.stringify({ eventId: id, billEventId, billNo, ...next, at: thaiTime(at), staffId, epoch: here.epoch, setAt: new Date(setAt).toISOString(), reason: reason.trim(), amountSatang, isVoid, lines, payments })
     await addRow(db, rows, { ...device, ...next, id, shiftId: open.shiftId, at, staffId, kind: 'return', amountSatang: cash, text, gave: { bill: its.bill, amountSatang, isVoid, lines: lines.map(({ line, lotId, qty }) => ({ line, lotId, qty })) } })
     await join(db, open)
-    await keepNumber(numbers, here, { ...place.last, ...next })
+    await keepNumber(numbers, here, { ...last, ...next })
     return { is: 'returned', amountSatang, isAgain: false }
   })
 

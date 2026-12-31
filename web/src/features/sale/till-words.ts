@@ -5,7 +5,7 @@ import type { Doubt, LeftOut, Words } from '@/local/open-bill'
 import type { Held } from '@/local/sale-pull'
 import type { Numbers } from '@/local/series-pull'
 import type { ShiftSeen } from '@/local/shift-store'
-import { formatDateTime } from '@/ui/dates'
+import { formatDateTime, formatTime } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { UNKNOWN } from '@/ui/unknown'
 
@@ -27,6 +27,17 @@ export function howLong(ms: number) {
 export function shiftWords(its: ShiftSeen | undefined) {
   if (its?.is === 'open') return its.shift.floatSatang === null ? 'รอบขาย ยังไม่นับเงิน' : `รอบขาย เปิด ${timeOf(its.shift.openedAt)}`
   return its && { none: 'ยังไม่เปิดรอบขาย', left_out: 'เปิดรอบขายไม่ได้ ขายต่อได้', unread: 'อ่านรอบขายไม่ได้ ขายต่อได้' }[its.is]
+}
+
+/** So long before that time people are told, in milliseconds. */
+const early = 15 * 60_000
+/** Of the time at which the shop closes its shifts. Null: nothing has to be said yet. What is said stays the same until then, as it is read out. */
+export function cutoffWords(its: ShiftSeen | undefined, now: number) {
+  const due = its?.is === 'open' ? its.shift.due : undefined
+  if (!due || due.at - now > early) return null
+  if (due.at > now) return `ใกล้ถึงเวลาปิดยอด ${formatTime(new Date(due.at).toISOString())}`
+  // One that is cut is cut now.
+  return due.mode === 'remind' ? `ถึงเวลาปิดยอดแล้ว ${timeOf(due.at)}` : null
 }
 
 type Failure = Extract<Held['pull'] | Held['store'], { is: 'failed' }>['because']
