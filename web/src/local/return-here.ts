@@ -33,8 +33,8 @@ const smallestCoin = 25
 export interface LotHere { lotId: number; expiresOn: string | null; soldQty: number; returnedQty: number; leftQty: number; maySell: 'yes' | 'pharmacist' | 'no' }
 /** As BillReturnable, by what this device knows. lots: empty when it does not know from which. returnedNoLotQty: what came back and is of none of lots. */
 export interface LineHere extends Pick<BillReturnable, 'line'> { qtyBase: number; netSatang: number; returnedNoLotQty: number; leftQty: number; lots: LotHere[] }
-/** One return that this device made of a bill. isSent: the server that is there now has it. isKept: only for people. staffId: who pressed. A way or an amount of payments is null when nobody knows. */
-export interface GivenHere { at: number; staffId: number; amountSatang: number; isVoid: boolean; isSent: boolean; isKept: boolean; payments: BillReturnPaid[] }
+/** One return that this device made of a bill. isSent: the server that is there now has it. isKept: only for people. over: what became of the shift that cash of it is of, or null, also when none of it is cash. staffId: who pressed. A way or an amount of payments is null when nobody knows. */
+export interface GivenHere { at: number; staffId: number; amountSatang: number; isVoid: boolean; isSent: boolean; isKept: boolean; over: ReturnType<typeof overOf>; payments: BillReturnPaid[] }
 /** What a page shows before somebody gives anything back. */
 export interface ReturnableHere { bill: KeptBill; paidSatang: number; cashStepSatang: number; lines: LineHere[]; returns: GivenHere[] }
 /** returnedSatang: what this very device gave back of it, with the server or without. Null: nothing. serverId: its billId on the server that is there now. Missing: nobody knows it, or that server has it not. */
@@ -114,7 +114,7 @@ export function returnHereStore(opened: Store) {
     const [prices, info] = [pricesOf(bill.content), await sale.get(formKey)]
     const step = info?.settings.cashRounding
     if (!prices || step === undefined) return refused('amount_unknown')
-    const before = rows.flatMap((r) => (r.gave?.bill === id ? [{ ...r.gave, at: r.at, staffId: r.staffId, isSent: r.sentTo === here.epoch, isKept: r.isKept === true, payments: waysIn(r) }] : []))
+    const before = rows.flatMap((r) => (r.gave?.bill === id ? [{ ...r.gave, at: r.at, staffId: r.staffId, isSent: r.sentTo === here.epoch, isKept: r.isKept === true, over: r.amountSatang ? overOf(rows, r) : null, payments: waysIn(r) }] : []))
     const backOf = (line: number) => before.flatMap((g) => g.lines.filter((l) => l.line === line))
     // After a restore the server may have given the number to another lot.
     const isKnown = (bill.soldWith?.epoch ?? null) === here.epoch
@@ -133,7 +133,7 @@ export function returnHereStore(opened: Store) {
       })
       return { line, qtyBase, netSatang: prices.nets[i]!, returnedNoLotQty: back - sumOf(ofLots.map((l) => l.returnedQty)), leftQty, lots: ofLots }
     })
-    return { bill, paidSatang: prices.paidSatang, cashStepSatang: step || smallestCoin, lines, returns: before.map(({ at: then, staffId, amountSatang, isVoid, isSent, isKept, payments }) => ({ at: then, staffId: staffId!, amountSatang, isVoid, isSent, isKept, payments })) }
+    return { bill, paidSatang: prices.paidSatang, cashStepSatang: step || smallestCoin, lines, returns: before.map(({ at: then, staffId, amountSatang, isVoid, isSent, isKept, over, payments }) => ({ at: then, staffId: staffId!, amountSatang, isVoid, isSent, isKept, over, payments })) }
   }
 
   const keep = (its: ToReturnHere, rights: readonly string[], salesScope?: SalesScope) => inOne('rw', all, async (): Promise<ReturnedHere> => {
