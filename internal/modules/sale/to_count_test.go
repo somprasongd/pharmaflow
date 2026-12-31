@@ -136,11 +136,11 @@ func TestShiftsThatNobodyKnowsOf(t *testing.T) {
 
 func TestACutShiftThatNobodyCanCount(t *testing.T) {
 	const why = "ข้อมูลในเครื่องหาย"
-	const passed = "passed: 1 หน้าร้าน (A) 01 10:01 คนเปิด: สมมติ เจ้าของ"
+	const cannot = "passed: 1 หน้าร้าน (A) 01 10:01 คนเปิด: สมมติ เจ้าของ"
 	for _, one := range []struct{ scenario, sql, want string }{
-		{"PAY-08/S114 the device has another store", "insert into sale.bill_series (shop_id, device_id, n, name, store) values (1, 1, 2, 'A2', gen_random_uuid())", passed},
+		{"PAY-08/S114 the device has another store", "insert into sale.bill_series (shop_id, device_id, n, name, store) values (1, 1, 2, 'A2', gen_random_uuid())", cannot},
 		{"PAY-08/S114 another series of the same store", "insert into sale.bill_series (shop_id, device_id, n, name, store) select 1, 1, 2, 'A2', store from sale.bill_series where name = 'A' and shop_id = 1", ""},
-		{"PAY-08/S115 it was revoked", "update org.device set revoked_at = now(), revoked_by = 1, revoked_reason = 'สมมติ' where id = 1", passed},
+		{"PAY-08/S115 it was revoked", "update org.device set revoked_at = now(), revoked_by = 1, revoked_reason = 'สมมติ' where id = 1", cannot},
 	} {
 		s := setupCuts(t, setup(t))
 		s.goes(t, ofShift(1, 1, "open", opens), cut(1, 2, 2))
