@@ -1141,3 +1141,68 @@ test('LBL-05/S22 nothing that is typed, pasted or put in is cut off: it says how
   await click(button('พิมพ์ทั้งหมด 2 ดวง')!)
   expect(out.map((each) => each.length)).toEqual([2, 1, 2])
 })
+
+const firstIs = (code: string) => ({ chosen: [{ code, audience: 'any' as const, symptom: null, version: 1 }] })
+const putIn = async (name: string, ...names: string[]) => { await pickFor(name); await tick(...names); await put() }
+const isSaid = (name: string) => section(name).includes('คำเตือนที่ใส่ยังไม่ตรวจ')
+test.each([[['งดนมสมมติ เด็กเล็ก', 'งดนมสมมติ']], [['งดนมสมมติ', 'งดนมสมมติ เด็กเล็ก']]])('LBL-05/S25 LBL-05/S26 all that is ticked is on the label, also what is a part of another one: %s. Of the shop alone nothing is said', async (names) => {
+  toTick = { ...some, warnings: [...some.warnings, { id: 7, text: 'งดนมสมมติ เด็กเล็ก' }] }
+  await keep([adult])
+  await open(billOf(ofFull!, ofSimple!))
+  await putIn(simple!.tradeName, ...names)
+  expect([warningOf(simple!.tradeName).value, isSaid(simple!.tradeName)]).toEqual([`คำเตือนสมมติ ${names.join(' ')}`, false])
+})
+
+test('LBL-05/S26 a phrase that nobody checked is told of for that drug until it is gone, also after the payment, and never on the label', async () => {
+  toTick = some
+  await keep([adult])
+  await openTill()
+  for (const id of [10, 20]) await scan(codeOf(id))
+  await openAll()
+  await putIn(simple!.tradeName, 'งดนมสมมติ', 'ง่วงสมมติ')
+  expect([isSaid(full!.tradeName), isSaid(simple!.tradeName), label(simple!.tradeName).textContent.includes('ยังไม่ตรวจ')]).toEqual([false, true, false])
+  await press('Escape')
+  await takeOut(full!.tradeName) // so the line has another number in the bill
+  for (const key of ['F4', 'Enter']) await press(key)
+  await shows(() => expect(button('เริ่มบิลใหม่')).toBeDefined())
+  await pass(300)
+  await click(button('ฉลากยา')!)
+  await shows(() => expect(isSaid(simple!.tradeName)).toBe(true))
+  await choose(warningOf(simple!.tradeName), 'งดนมสมมติ')
+  expect(isSaid(simple!.tradeName)).toBe(false)
+})
+
+test('LBL-05/S27 LBL-05/S28 what was put in a field that is to be read again stays when the shop chooses another label, and the Enter of a slow scanner puts nothing in', async () => {
+  toTick = some
+  await keep(['FIRST', 'SECOND'].map((code) => someLabel(code, { ...none, name: code, lines: [line('warning', `คำเตือนสมมติ ${code}`)] })), firstIs('FIRST'))
+  await open(billOf(ofSimple!))
+  await write('คำเตือน', 'พิมพ์เองสมมติ')
+  await write('อายุ (ปี)', '30')
+  await pickFor(simple!.tradeName)
+  await tick('งดนมสมมติ')
+  await write('ค้นข้อความสำเร็จรูป', codeOf(20))
+  await act(async () => field('ค้นข้อความสำเร็จรูป')!.focus())
+  await pass(300)
+  await press('Enter')
+  expect(isPicking()).toBe(true)
+  await put()
+  const opened = openStore()
+  await opened.db.table('labels').where('key').equals('labels 1').modify((kept: { products: object[] }) => { kept.products = kept.products.map((each) => ({ ...each, ...firstIs('SECOND') })) })
+  opened.db.close()
+  await settled()
+  expect([texts()!.value, field('คำเตือน')!.value, box().textContent.includes('อ่านทวนว่ายังใช้กับคนนี้ได้: คำเตือน')]).toEqual(['FIRST', 'พิมพ์เองสมมติ งดนมสมมติ', true])
+})
+
+test('LBL-05/S29 the answers go while somebody ticks: the box goes too, and nothing of it is for the next one', async () => {
+  toTick = some
+  await keep([someLabel('ANY', { ...none, lines: [line('warning', 'คำเตือนสมมติ')] })])
+  await openTill()
+  await askedAndTyped()
+  await openAll()
+  await pickFor(simple!.tradeName)
+  await tick('งดนมสมมติ')
+  vi.setSystemTime(Date.now() + longAfter)
+  await pass(15_000)
+  await shows(() => expect(isPicking()).toBe(false))
+  expect(warningOf(simple!.tradeName).value).not.toContain('งดนม')
+})

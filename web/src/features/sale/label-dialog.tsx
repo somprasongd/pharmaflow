@@ -10,7 +10,7 @@ import { receiptStore } from '@/local/receipt'
 import type { SaleSet } from '@/local/sale-data'
 import { openStore, type Store } from '@/local/store'
 import { unlockStore } from '@/local/unlock-store'
-import { countOf, tooLong } from '@/ui/answers'
+import { countOf, plainText, tooLong } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { formatDate, formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -84,8 +84,8 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
     return () => { turn = -1; stop(); opened.db.close() }
   }, [drugs, set, soldAt])
   const { labels, signers = [], oldSince, toTick = null } = read ?? {}
-  /** The drug that somebody chooses warnings for. */
-  const [picking, setPicking] = useState<number>()
+  /** The drug and label that somebody chooses warnings for, and for whom. With another one, or after the answers went (LBL-01/S38), what was ticked goes too. */
+  const [picking, setPicking] = useState<{ key: string; person: string }>()
   // Measured again with the letters that it is printed in: until they are here, others stand there.
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
@@ -98,7 +98,7 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
   const draft = onDraft ? (ofCart?.draft ?? untouched) : alone
   const write = (its: Partial<LabelDraft>) => (onDraft ?? setAlone)({ ...draft, ...its })
   /** picks: of each drug: the code of the label that somebody chose, or '' for none. edits: by drug and label: what was written over one for adults never comes back for a child. wroteFor: the age and the name that were typed when somebody wrote a field, or read it again. */
-  const { picks, edits, wroteFor } = draft
+  const { picks, edits, wroteFor, ticked = {} } = draft
   const name = draft.name ?? taker?.name ?? ''
   const typed = { years: draft.years ?? `${taker?.age?.years ?? ''}`, months: draft.months ?? `${taker?.age?.months ?? ''}` }
   const age = ageOf(typed.years, typed.months)
@@ -108,6 +108,7 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
 
   const ageNow = `${typed.years.trim()} ${typed.months.trim()}`
   const forNow = [ageNow, name.trim()] as const
+  const person = JSON.stringify([...forNow, !!ofCart?.draft])
   const isOld = (its: LabelDraft['wroteFor'][string] | undefined) => !its || its[0] !== ageNow || (!!its[1] && its[1] !== forNow[1])
   /** What stood in the field as somebody came into it. A scanner types into it, and then that is there again. */
   const from = useRef<{ at: string; text: string; wroteFor?: LabelDraft['wroteFor'][string] | undefined }>(undefined)
@@ -130,7 +131,7 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
     const choices = choicesOf(here, age)
     const offered = [...choices.exact, ...choices.unsure]
     // What somebody wrote for this age stays when the shop chooses another one meanwhile, also what stands on no label.
-    const isWritten = (code: string) => fields.some((field) => (code ? edits[`${at} ${code}`]?.[field] !== undefined : edits[`${at} `]?.[field]?.trim()) && wroteFor[`${at} ${code} ${field}`]?.[0] === ageNow)
+    const isWritten = (code: string) => fields.some((field) => (code ? edits[`${at} ${code}`]?.[field] !== undefined : edits[`${at} `]?.[field]?.trim()) && [wroteFor[`${at} ${code} ${field}`]?.[0], field === 'warning' && ticked[`${at} ${code}`]?.age].includes(ageNow))
     const pick = picks[at] ?? ['', ...offered.map(({ code }) => code)].find(isWritten)
     const label = offered.find(({ code }) => code === pick) ?? (pick === '' ? undefined : choices.auto)
     const key = `${at} ${label?.code ?? ''}`
@@ -145,10 +146,12 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
     const long = fields.filter((field) => edits[key]?.[field] !== undefined && tooLong(written[field]))
     const why = size === null || long.length ? 'ตัดข้อความให้สั้นลงก่อน' : unused.length ? `แก้ช่อง ${unused.join(' · ')} ก่อน` : isNameLong ? 'ตัดชื่อผู้รับยาให้สั้นลงก่อน' : undefined
     const old = fields.filter((field) => edits[key]?.[field]?.trim() && isOld(wroteFor[`${key} ${field}`]))
-    return { ...drug, at, here, choices, label, key, written, on, missing, size, long, hasCodes: unused.length > 0, why, unused: [...(hasCode(name) ? ['ชื่อผู้รับยา'] : []), ...unused], old }
+    const isUnchecked = !!ticked[key]?.unchecked.some((words) => plainText(written.warning).includes(plainText(words)))
+    return { ...drug, at, here, choices, label, key, written, isUnchecked, on, missing, size, long, hasCodes: unused.length > 0, why, unused: [...(hasCode(name) ? ['ชื่อผู้รับยา'] : []), ...unused], old }
   })
   const missing = all.some(({ isOfLaw }) => isOfLaw) ? lacks([['ชื่อร้าน', ofBill.shop], ['ที่อยู่ร้าน', ofBill.address], ['เบอร์โทรร้าน', ofBill.phone], ['วันที่', ofBill.day], ['ชื่อผู้รับยา', ofBill.taker], ['ชื่อเภสัชกร', ofBill.pharmacist]]) : []
   const stopped = all.find(({ why }) => why)
+  if (picking && labels && !(picking.person === person && all.some(({ key }) => key === picking.key))) setPicking(undefined)
 
   function print(these: readonly number[]) {
     // On the paper before the browser reads it.
@@ -179,7 +182,7 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
           {missing.length > 0 && <Notice kind="warn" title={`ทุกดวงยังขาด ${missing.join(' · ')}`}>เว้นบรรทัดไว้ให้เขียนมือแล้ว ยาอันตรายและยาควบคุมพิเศษต้องมีครบก่อนส่งมอบ</Notice>}
           {oldSince !== undefined && <p className="text-sm">ข้อความฉลากในเครื่องนี้มาจากเซิร์ฟเวอร์ครั้งล่าสุดเมื่อ {formatDateTime(new Date(oldSince).toISOString())} น. อาจมีฉบับใหม่กว่า</p>}
           {!labels && <p role="status">กำลังอ่านฉลากในเครื่องนี้…</p>}
-          {labels && all.map(({ at, line, here, choices, label, key, written, on, size, long, hasCodes, missing: lacking, why, unused, old, isOfLaw }) => here && (
+          {labels && all.map(({ at, line, here, choices, label, key, written, isUnchecked, on, size, long, hasCodes, missing: lacking, why, unused, old, isOfLaw }) => here && (
             <section key={at} aria-label={on.drug} className="flex flex-col gap-3 border-t border-border pt-4">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-semibold">{on.drug}</h3>
@@ -197,6 +200,7 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
                       options={[['', own], ...[...choices.exact, ...choices.unsure].map((each): [string, string] => [each.code, `${isOfShop(each) ? 'ฉลากของร้าน · ' : ''}${each.name} · ${whoFor(each)}`])]} />
                   )}
                   {label ? <About label={label} isUnsure={choices.unsure.includes(label)} isAgeMissing={!age && asksAge(label, here)} /> : picks[at] !== '' && <Notice kind="unknown" title={whyNone(here, choices, age === undefined)[0]}>{whyNone(here, choices, age === undefined)[1]}</Notice>}
+                  {isUnchecked && <p className="flex flex-wrap items-center gap-2 text-sm"><StatusBadge kind="unknown">คำเตือนที่ใส่ยังไม่ตรวจ</StatusBadge>อ่านเทียบกับยานี้ก่อนพิมพ์</p>}
                   {!edits[key] && draft.unsure?.includes(line.product) && <Notice kind="warn" quiet title="ไม่ได้ใช้ข้อความที่แก้ไว้ของยานี้">ยานี้มีหลายบรรทัด ไม่รู้ว่าเป็นของบรรทัดใด ให้เขียนใหม่</Notice>}
                   {old.length > 0 && <Notice kind="warn" quiet title="ชื่อหรืออายุเปลี่ยนหลังเขียนข้อความนี้" actions={<Button size="sm" variant="outline" onClick={() => write({ wroteFor: { ...wroteFor, ...Object.fromEntries(old.map((field) => [`${key} ${field}`, forNow])) } })}>ทวนแล้ว</Button>}>อ่านทวนว่ายังใช้กับคนนี้ได้: {old.map((field) => fieldWords[field]).join(' · ')}</Notice>}
                   {isOfLaw && !on.generic && <p className="text-sm">ไม่มีชื่อสามัญของยานี้ บนดวงจึงมีแต่ชื่อการค้า</p>}
@@ -207,15 +211,15 @@ export function LabelDialog({ bill, set, now, taker, labels: ofCart, onDraft, wh
                       <Fragment key={field}><TextField label={fieldWords[field]} hint={field === 'warning' ? 'ใส่เมื่อจำเป็น' : field === 'dose' && label && !label.hasDose ? `คนจ่ายใส่เอง · ${doseFrom[label.doseSource]}` : undefined} error={hasCode(written[field]) ? codeWords : long.includes(field) ? tooLong(written[field]) : undefined}
                         autoComplete="off" value={written[field]} onFocus={() => { from.current = { at: `${key} ${field}`, text: written[field], wroteFor: wroteFor[`${key} ${field}`] } }}
                         onChange={(text) => write({ edits: { ...edits, [key]: { ...edits[key], [field]: text } }, wroteFor: { ...wroteFor, [`${key} ${field}`]: (from.current?.at === `${key} ${field}` && from.current.text === text && from.current.wroteFor) || forNow } })} />
-                        {field === 'warning' && <Button size="sm" variant="outline" className="self-start justify-self-start sm:mt-8" aria-label={`เลือกคำเตือน ${on.drug}`} onClick={() => setPicking(at)}>เลือกคำเตือน</Button>}
+                        {field === 'warning' && <Button size="sm" variant="outline" className="self-start justify-self-start sm:mt-8" aria-label={`เลือกคำเตือน ${on.drug}`} onClick={() => setPicking({ key, person })}>เลือกคำเตือน</Button>}
                       </Fragment>
                     ))}
                   </div>
                 </div>
               </div>
               {/* What is there to be read again still is, as nobody read it here. */}
-              {picking === at && <WarningPicker drug={on.drug} list={toTick} here={written.warning} onCancel={() => setPicking(undefined)}
-                onAdd={(warning) => { setPicking(undefined); write({ edits: { ...edits, [key]: { ...edits[key], warning } }, ...(!old.includes('warning') && { wroteFor: { ...wroteFor, [`${key} warning`]: forNow } }) }) }} />}
+              {picking?.key === key && <WarningPicker drug={on.drug} list={toTick} here={written.warning} onCancel={() => setPicking(undefined)}
+                onAdd={(warning, unchecked) => { setPicking(undefined); write({ ticked: { ...ticked, [key]: { age: ageNow, unchecked: [...(ticked[key]?.unchecked ?? []), ...unchecked] } }, edits: { ...edits, [key]: { ...edits[key], warning } }, ...(!old.includes('warning') && { wroteFor: { ...wroteFor, [`${key} warning`]: forNow } }) }) }} />}
             </section>
           ))}
         </div>
