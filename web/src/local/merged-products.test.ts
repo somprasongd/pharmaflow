@@ -14,7 +14,7 @@ import { onDay, type ProductInShop } from './sale-data'
 const now = Date.UTC(2026, 11, 24, 8)
 const fresh: NewProduct = { id: 2 ** 52 + 20, name: 'ของสมมติ ก', unit: 'ชิ้น', satang: 4_500, barcode: '2000000000022', by: 1, at: now }
 const main = thing(1, 'Demo Alpha (สมมติ)')
-const { added: _, ...ofServer } = asProduct(fresh)
+const { added: _added, ...ofServer } = asProduct(fresh)
 const old: ProductInShop = { ...ofServer, id: 20, tillId: uuidOf(fresh.id), units: [{ ...ofServer.units[0]!, id: 200 }] }
 const merged = (its: ProductInShop = main, more: object = {}): ProductInShop => ({ ...its, replaces: [{ productId: 20, tillId: uuidOf(fresh.id), unitId: 10, factor: 1, ...more }] })
 const around = (products: readonly ProductInShop[], rows: readonly NewProduct[] = [fresh]) => {
@@ -90,6 +90,13 @@ test('POS-03/S144 with the main one in the cart they are one line, unless somebo
   expect(after(put(before, [1, 11, 1], [20, 200, 3]))[0]).toEqual([[1, 1], [2, 3]])
   // The other order, and both numbers of one thing.
   expect(after(put(before, [20, 200, 3], [1, 10, 2], [fresh.id, fresh.id, 1]))[0]).toEqual([[2, 6]])
+})
+
+test('POS-03/S143 the lots that somebody picked of the other one are not those of the main one, and whoever sells is told', () => {
+  const before = { ...around([main, old]), lots: [lot(20, 20)] }
+  const cart = pickLots(put(before, [20, 200, 1]), before, 1, [{ lotId: 20, quantity: 1 }]).cart
+  const { cart: its, cleared } = turn(cart, around([merged()]))
+  expect([cart.lines[0]!.picked, its.lines[0]!.picked, cleared]).toEqual([[{ lotId: 20, quantity: 1 }], null, [{ key: 1, what: 'picked', was: [{ lotId: 20, quantity: 1 }] }]])
 })
 
 test('POS-03/S144 of a price that changed for either one whoever sells is told, whichever they saw first', () => {

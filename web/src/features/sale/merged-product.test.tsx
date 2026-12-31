@@ -13,6 +13,7 @@ const [alpha] = goods as [ProductInShop]
 const same = (its: ProductInShop, unit = 0): ProductInShop => ({ ...its, replaces: [{ productId: 20, unitId: its.units[unit]!.id, factor: its.units[unit]!.factor }] })
 const panel = () => document.querySelector('[role=dialog]')?.textContent ?? ''
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent.startsWith(name))
+const quick = () => document.querySelector<HTMLElement>('[data-slot=quick-buttons]')!
 const bill = () => [...document.querySelectorAll('[data-line]')].map((line) => `${line.querySelector('.font-semibold')!.textContent.split(' (')[0]} ${line.querySelector('input')!.value}`)
 async function selling(first: ProductInShop[]) {
   const [bills, onPay] = [openBills(), vi.fn(async () => 'back' as const)]
@@ -59,7 +60,6 @@ test('POS-03/S143 goods that are a drug by now are not paid before they are acce
 
 test('POS-03/S146 the quick button of one that is the same as another by now shows that one and puts it in, in the unit of the set', async () => {
   const { show } = await selling([alpha, thing(20, 'Demo Same (สมมติ)', { isQuick: true })])
-  const quick = () => document.querySelector<HTMLElement>('[data-slot=quick-buttons]')!
   quick().dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
   await pass(1)
   await show([same(alpha, 1)])
