@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { ColorMode, Problem, Settings } from '@/api/api.gen.schemas'
+import { getCutoffPlan, getGetCutoffPlanQueryKey } from '@/api/cash'
 import { changeColorMode, changeSetting, getGetSettingsQueryKey, getSettings } from '@/api/org'
 import { inTime } from '@/ui/attempt'
 import { Button } from '@/ui/button'
@@ -14,6 +15,7 @@ import { Saving } from '@/ui/saving'
 import { Tabs } from '@/ui/tabs'
 import { UNKNOWN } from '@/ui/unknown'
 import { card } from './card'
+import { CutoffFields, cutoffsInWords, saveCutoffs, storedCutoffs } from './cutoff-fields'
 import { Devices } from './devices'
 import { OwnerPassword, passwordHash } from './owner-password'
 import { PayChannels, roundingLater, RoundingField, stepName, tillsLater } from './pay-settings'
@@ -36,7 +38,7 @@ const keyIn = (key: string) => (from: Settings) => from.shop?.find((each) => eac
 type TabId = 'shop' | 'sale' | 'devices' | 'device' | 'topics' | 'trace'
 const tabs: { id: TabId; title: string; holds: SettingId[] }[] = [
   { id: 'shop', title: 'ข้อมูลร้าน', holds: ['shop', 'entity', 'logo', 'theme'] },
-  { id: 'sale', title: 'การขาย', holds: ['rounding', 'channels', 'pictures', 'strict', 'lock'] },
+  { id: 'sale', title: 'การขาย', holds: ['rounding', 'channels', 'cutoffs', 'pictures', 'strict', 'lock'] },
   { id: 'devices', title: 'เครื่องขาย', holds: ['devices', 'password'] },
   { id: 'device', title: 'เครื่องนี้', holds: ['mode', 'storage'] },
   { id: 'topics', title: 'เรื่องที่ยังไม่มีคนยืนยัน', holds: ['topics'] },
@@ -55,8 +57,8 @@ export function SettingsPage({ title, top }: { title: string; /** What this pers
   const storedOf = (key: string) => settings && keyIn(key)(settings)
   const rounding = storedOf('cash_rounding')
   const pictures = storedOf('show_pictures')
-  // A server without that setting does not know the ways to pay either.
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, pictures: !!pictures, strict: strictSettings.some(({ key }) => storedOf(key)), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, storage: !!settings, topics: !!shop, trace: !!shop }
+  // A server without that setting does not know the ways to pay or when to cut either.
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, cutoffs: !!rounding, pictures: !!pictures, strict: strictSettings.some(({ key }) => storedOf(key)), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, storage: !!settings, topics: !!shop, trace: !!shop }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
   const found = tabs.filter(({ holds }) => holds.some(shows))
@@ -86,6 +88,7 @@ export function SettingsPage({ title, top }: { title: string; /** What this pers
           </Card>
         )}
         {rounding && <Card title="ช่องทางรับเงิน" isHidden={!shows('channels')} about="ปุ่มที่หน้ารับเงินของสาขานี้ นอกจากเงินสดซึ่งมีเสมอ · เลิกใช้ได้แต่ลบไม่ได้ เพราะบิลเก่าใช้ชื่อนั้น"><PayChannels isOpen={current === 'sale'} onNoRight={() => void onReload()} /></Card>}
+        {rounding && <Card title="เวลาปิดยอด" isHidden={!shows('cutoffs')} about="ใช้กับทุกเครื่องในสาขานี้ ตั้งได้หลายชุด · แก้แล้วมีผลตั้งแต่ครั้งถัดไป ไม่ตัดย้อนหลัง · โปรแกรมไม่ปิดรอบแทนคน เงินในลิ้นชักต้องมีคนนับเสมอ"><Cutoffs isOpen={current === 'sale'} onNoRight={() => void onReload()} /></Card>}
         {pictures && (
           <Card title="แสดงรูปบนหน้าขาย" isHidden={!shows('pictures')} about="ใช้กับทุกเครื่องในสาขานี้ รูปในผลค้นและตะกร้าช่วยเทียบกับกล่อง ปิดได้ถ้าร้านไม่ใช้รูปสินค้า">
             <SettingForm name="การแสดงรูปบนหน้าขาย" now={pictures} nameOf={(value) => textIn(pictureChoices, value)} later={tillsLater} save={(change) => changeSetting({ key: 'show_pictures', ...change }, inTime())} onReload={onReload} read={keyIn('show_pictures')}>
@@ -167,6 +170,29 @@ function Card({ title, about, isHidden, children }: { title: string; about: stri
   )
 }
 
+/** Only for who may manage the shop: the server refuses anybody else. isOpen: somebody looks at it. onNoRight: it said so to a save. */
+function Cutoffs({ isOpen, onNoRight }: { isOpen: boolean; onNoRight: () => void }) {
+  const { data, error, isFetching, refetch } = useQuery({ queryKey: [...getGetCutoffPlanQueryKey(), 'form'], queryFn: () => loaded(getCutoffPlan(inTime())), retry: false, networkMode: 'always', enabled: isOpen })
+  const onReload = async () => {
+    const { isSuccess, data: fresh, error: now } = await refetch()
+    if (now?.cause === 'forbidden') onNoRight()
+    return isSuccess ? fresh : undefined
+  }
+  if (error?.cause === 'forbidden') return <NoRight />
+  return (
+    <>
+      <Notice kind="warn" title="เครื่องขายยังไม่ตัดยอดและยังไม่เตือน">ตั้งไว้ก่อนได้ การตัดยอดที่เครื่องขายและการบอกเจ้าของเมื่อไม่นับเงินยังไม่เปิดใช้ ตอนนี้ยังต้องปิดรอบเอง</Notice>
+      {!data && !error && <p role="status" className="text-muted-foreground">กำลังโหลด…</p>}
+      {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>{data ? 'โหลดเวลาปิดยอดล่าสุดไม่ได้ ที่เห็นอาจเป็นค่าเก่า' : 'โหลดเวลาปิดยอดไม่ได้'}</Notice>}
+      {data && (
+        <SettingForm name="เวลาปิดยอด" now={storedCutoffs(data)} nameOf={cutoffsInWords} choices={['บันทึกที่แก้ไว้แทน', 'ใช้ที่คนอื่นแก้']} later={tillsLater} save={saveCutoffs} onReload={onReload} read={storedCutoffs}>
+          {(value, onChange) => <CutoffFields value={value} onChange={onChange} />}
+        </SettingForm>
+      )}
+    </>
+  )
+}
+
 /** Whether the browser promised to keep what is on this device. The page to sell on asks it to (keepSaleData). undefined: no answer yet. null: it cannot say. */
 function Storage() {
   const [isLasting, setLasting] = useState<boolean | null>()
@@ -211,23 +237,25 @@ function ThemeField({ value, onChange }: { value: string; onChange: (value: stri
 /** value: what somebody chose. version: the one that they saw then, so nothing newer is overwritten without a word. */
 type Stored = { value: string; version: number }
 /** Undefined when that did not work. */
-type Reload = () => Promise<Settings | undefined>
-type SettingFormProps = {
+type Reload<From = Settings> = () => Promise<From | undefined>
+type SettingFormProps<From> = {
   /** For somebody who hears the page: its button says no more than save. */
   name: string
   now: Stored
   nameOf: (value: string) => string
   save: (change: Stored) => Promise<{ status: number; data: unknown }>
-  onReload: Reload
+  /** On the two buttons when somebody else was first, where nameOf is too long: for what is on the screen, and for what the server has. */
+  choices?: [mine: string, other: string]
+  onReload: Reload<From>
   /** This setting in what was loaded. */
-  read: (settings: Settings) => Stored | undefined
+  read: (from: From) => Stored | undefined
   /** What else to say once, when another value than before was saved. */
   later?: string
   children: (value: string, onChange: (value: string) => void) => ReactNode
 }
 
 /** One setting with its own button. */
-function SettingForm({ name, now, nameOf, save, onReload, read, later, children }: SettingFormProps) {
+function SettingForm<From>({ name, now, nameOf, choices, save, onReload, read, later, children }: SettingFormProps<From>) {
   const [chosen, setMine] = useState<Stored & { isSaved?: true }>()
   // Saved, and what the server has came later.
   const mine = chosen?.isSaved && chosen.version !== now.version ? undefined : chosen
@@ -305,8 +333,8 @@ function SettingForm({ name, now, nameOf, save, onReload, read, later, children 
               title={failure.title}
               actions={
                 <>
-                  <Button variant="outline" onClick={() => { said.current?.focus(); void submit({ value: mine.value, version: other.version }) }}>เปลี่ยนเป็น {nameOf(mine.value)}</Button>
-                  <Button variant="outline" onClick={() => { choose(); said.current?.focus() }}>ใช้ {nameOf(other.value)} ต่อ</Button>
+                  <Button variant="outline" onClick={() => { said.current?.focus(); void submit({ value: mine.value, version: other.version }) }}>{choices?.[0] ?? `เปลี่ยนเป็น ${nameOf(mine.value)}`}</Button>
+                  <Button variant="outline" onClick={() => { choose(); said.current?.focus() }}>{choices?.[1] ?? `ใช้ ${nameOf(other.value)} ต่อ`}</Button>
                 </>
               }
             >
