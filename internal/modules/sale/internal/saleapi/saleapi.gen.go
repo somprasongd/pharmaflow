@@ -1543,7 +1543,10 @@ type ProductInSet struct {
 		// NeedsPharmacist The same as not_confirmed in cannotSellBecause
 		NeedsPharmacist bool `json:"needsPharmacist"`
 	} `json:"product"`
-	StrengthText *string `json:"strengthText"`
+
+	// Replaces The products that somebody said are the same thing as this one, and that are not in the set any more. Not there: none
+	Replaces     *[]ReplacedInSet `json:"replaces,omitempty"`
+	StrengthText *string          `json:"strengthText"`
 
 	// TillId Only when this device added the product during a sale: the number that it made for it
 	TillId *openapi_types.UUID `json:"tillId,omitempty"`
@@ -1554,6 +1557,19 @@ type ProductInSet struct {
 
 	// Units Also those that are retired. The base unit first
 	Units []UnitInSet `json:"units"`
+}
+
+// ReplacedInSet defines model for ReplacedInSet.
+type ReplacedInSet struct {
+	// Factor Of that unit
+	Factor    int32 `json:"factor"`
+	ProductId int64 `json:"productId"`
+
+	// TillId As in ProductInSet: only when this device added it
+	TillId *openapi_types.UUID `json:"tillId,omitempty"`
+
+	// UnitId The unit of this product that is as much as one base unit of the other
+	UnitId int64 `json:"unitId"`
 }
 
 // SaleSet web/src/local/sale-data.ts reads it, and test/cases/sale-set.json has one. Whoever adds a field also gives that file another formKey, with a line in forms, and the store one more version (web/src/local/store.ts). Not so for a field that a page can sell without, as cashRounding: that file reads it as one that may be missing, and what a device kept before stays of use

@@ -39,7 +39,7 @@ func LockSellAgain(ctx context.Context, tx *db.Tx, products []int64) error {
 	return org.LockRights(ctx, tx, org.Dispense)
 }
 
-// MayBeDrug says whether one of these products is a drug, or may be one, as LockSellAgain takes them.
+// MayBeDrug says whether one of these products is a drug, or may be one, as LockSellAgain takes them. One that was merged into a drug is one, whatever it was sold as.
 func MayBeDrug(ctx context.Context, r db.Reader, products []int64) (bool, error) {
 	units, err := catalog.UnitsOf(ctx, r, products)
 	if err != nil {
@@ -47,7 +47,9 @@ func MayBeDrug(ctx context.Context, r db.Reader, products []int64) (bool, error)
 	}
 	of, ids := map[int64]int64{}, []int64{} // a unit of each
 	for _, u := range units {
-		of[u.Product], ids = u.ID, append(ids, u.ID)
+		if of[u.Product], ids = u.ID, append(ids, u.ID); u.Main != nil {
+			of[u.Main.Product], ids, products = u.Main.Unit, append(ids, u.Main.Unit), append(slices.Clone(products), u.Main.Product)
+		}
 	}
 	is, err := catalog.UnitsToPrice(ctx, r, time.Now(), ids)
 	return slices.ContainsFunc(products, func(p int64) bool { return is[of[p]].AsDrug() }), err // one that is not there has no kind either

@@ -274,7 +274,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
 
   const isStale = !isReader && (mustLook || !!error)
   const again = <Button variant="outline" busy={isFetching} onClick={() => void lookAgain()}>โหลดค่าตอนนี้</Button>
-  const { shop } = product ?? {}
+  const { shop, mergedInto } = product ?? {}
   const isBusy = isStale || isFetching
   const missing = product && missingOf(product)
   // Only what was loaded after that says so. That the server took it says nothing.
@@ -319,7 +319,8 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
         </DialogHeader>
         <div ref={whole} className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
           {isNew && product && <NextSteps steps={steps(product)} isBusy={isBusy} />}
-          {product?.fromTill && <TillAdded product={product} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending || (canPrice && prices.isFetching)} price={tillPrice} onConfirm={(what) => confirmTill(product, what)} onOpen={openProduct} />}
+          {mergedInto && <Notice kind="warn" title={`รวมเข้ากับ ${productName(mergedInto)} แล้ว`} actions={<Button variant="outline" size="sm" busy={next.busy} onClick={() => void openNext(() => loadProduct(mergedInto.id, inTime()).then(rowOf))}>เปิดดูตัวนั้น</Button>}>ขายและนับสต็อกเป็นตัวนั้น สินค้านี้จึงแก้ไม่ได้ ถ้าข้อมูลผิด ให้แก้ที่ตัวนั้น</Notice>}
+          {product?.fromTill && !mergedInto && <TillAdded product={product} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending || (canPrice && prices.isFetching)} price={tillPrice} onConfirm={(what) => confirmTill(product, what)} onOpen={openProduct} />}
           <Facts price={price} priceFrom={priceFrom} onPrice={isNew || !canPrice ? undefined : toPrice} stock={stock} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>

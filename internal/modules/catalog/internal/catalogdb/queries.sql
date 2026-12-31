@@ -1,6 +1,10 @@
 -- name: LockProduct :exec
 select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 
+-- name: IsMerged :one
+-- Into another one, which it counts as. Lock the product first.
+select exists (select from catalog.product_merge m where m.product_id = sqlc.arg(id) and m.undone_at is null)::boolean;
+
 -- name: ReadProduct :one
 -- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it. checked_elsewhere: at the till of another shop.
 select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.route, p.is_kit,
@@ -8,9 +12,11 @@ select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p
   s.version as shop_version, s.storage_place, s.reorder_point, coalesce(s.is_quick, false)::boolean as is_quick, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
   (t.id is not null)::boolean as from_till, (t.id is not null and h.id is null)::boolean as till_elsewhere, h.said_at, h.said_by, h.class_said, h.class_by, h.class_at,
-  coalesce(h.id is null and p.checked_at = t.class_at and p.checked_by = t.class_by, false)::boolean as checked_elsewhere, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
+  coalesce(h.id is null and p.checked_at = t.class_at and p.checked_by = t.class_by, false)::boolean as checked_elsewhere, (t.id is not null and t.looked_at is null)::boolean as waits_from_till,
+  main.id as main_id, main.trade_name as main_name, main.strength_text as main_strength
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.till_product t on t.product_id = p.id left join catalog.till_product h on h.id = t.id and h.from_shop = sqlc.arg(shop)::bigint -- another shop does not hear who added it
+  left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.id = sqlc.arg(id);
 
 -- name: ListIngredients :many
@@ -21,13 +27,14 @@ from catalog.product_ingredient i where i.product_id = any (sqlc.arg(products)::
 -- Of the group, or with only_sold only what this shop sells and has not suspended. No product: all of them.
 select p.id, p.version, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete, p.trade_name, p.name_th, p.generic_name, p.registration_no, p.strength_text from catalog.product p
 where (cardinality(sqlc.arg(products)::bigint[]) = 0 or p.id = any (sqlc.arg(products)::bigint[]))
-  and (not sqlc.arg(only_sold)::boolean or exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint and not s.suspended)) order by p.id;
+  and (not sqlc.arg(only_sold)::boolean or exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint and not s.suspended)
+    and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null)) order by p.id;
 
 -- name: ListLabelKeys :many
 -- Of what this shop sells and has not suspended: another key whenever something is another by which a label is looked for (ListToLabel), or the name and the strength that are printed with it.
 select p.id, left(md5(jsonb_build_array(p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete, p.generic_name, p.strength_text,
   array(select jsonb_build_array(i.ingredient_id, trim_scale(i.strength), i.strength_unit, trim_scale(i.per_amount), i.per_unit) from catalog.product_ingredient i where i.product_id = p.id order by i.position))::text), 12)::text as key
-from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not s.suspended;
+from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not s.suspended and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null);
 
 -- name: AddProduct :one
 -- No row: the group has a product of this item of the central data already. by: 0 when a till sent it, here and in the four after it, as nobody was there.
@@ -103,7 +110,8 @@ select (exists (select from catalog.product p where p.picture_file_id = sqlc.arg
 select s.id, s.product_id, s.file_id, s.is_renamed, s.seen_file_id is distinct from p.picture_file_id as is_picture_changed, s.created_at, s.created_by,
   p.trade_name, p.name_th, p.generic_name, p.strength_text, p.picture_file_id, p.version
 from catalog.sent_picture s join catalog.product p on p.id = s.product_id
-where s.outcome is null and (s.from_shop = sqlc.arg(shop)::bigint or exists (select from catalog.shop_product h where h.shop_id = sqlc.arg(shop)::bigint and h.product_id = s.product_id))
+where s.outcome is null and not exists (select from catalog.product_merge m where m.product_id = s.product_id and m.undone_at is null)
+  and (s.from_shop = sqlc.arg(shop)::bigint or exists (select from catalog.shop_product h where h.shop_id = sqlc.arg(shop)::bigint and h.product_id = s.product_id))
   and (sqlc.narg(after)::bigint is null or s.id > sqlc.narg(after)::bigint)
 order by s.id limit sqlc.arg(most)::integer;
 
@@ -118,7 +126,8 @@ order by s.id desc limit sqlc.arg(most)::integer;
 -- name: CountWaitingPictures :one
 -- As ListWaitingPictures.
 select count(*) from catalog.sent_picture s
-where s.outcome is null and (s.from_shop = sqlc.arg(shop)::bigint or exists (select from catalog.shop_product h where h.shop_id = sqlc.arg(shop)::bigint and h.product_id = s.product_id));
+where s.outcome is null and not exists (select from catalog.product_merge m where m.product_id = s.product_id and m.undone_at is null)
+  and (s.from_shop = sqlc.arg(shop)::bigint or exists (select from catalog.shop_product h where h.shop_id = sqlc.arg(shop)::bigint and h.product_id = s.product_id));
 
 -- name: RemoveIngredients :exec
 delete from catalog.product_ingredient i where i.product_id = sqlc.arg(product);
@@ -179,8 +188,8 @@ select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where (sqlc.arg(typed)::text = '' or x.id in (select catalog.find_products(sqlc.arg(words)::text[]))
     or x.id in (select unnest(sqlc.arg(same)::bigint[] || sqlc.arg(maybe)::bigint[]))
-    or x.id in (select n.product_id from catalog.product_barcode b join catalog.product_unit n on n.id = b.product_unit_id
-      where b.gtin = catalog.gtin(replace(sqlc.arg(typed)::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
+    or x.id in (select b.product_id from catalog.barcode_now b where b.gtin = catalog.gtin(replace(sqlc.arg(typed)::text, ' ', '')) and b.confirmed_at is not null))
+  and not exists (select from catalog.product_merge m where m.product_id = x.id and m.undone_at is null)
   and not (sqlc.arg(unchecked)::boolean and x.is_checked)
   and not (sqlc.arg(no_picture)::boolean and x.picture_file_id is not null)
   and (not sqlc.arg(from_till)::boolean or x.id in (select t.product_id from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null))
@@ -198,7 +207,8 @@ select count(*) filter (where x.cannot_sell <> '{}' and x.cannot_sell <> '{kind_
   count(*) filter (where x.cannot_sell = '{kind_unknown}') as kind_unknown,
   count(*) filter (where x.cannot_sell = '{}' and x.checked_at is null) as unchecked
 from (select p.checked_at, catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended) as cannot_sell
-  from catalog.shop_product s join catalog.product p on p.id = s.product_id where s.shop_id = sqlc.arg(shop)::bigint and not s.suspended) x;
+  from catalog.shop_product s join catalog.product p on p.id = s.product_id where s.shop_id = sqlc.arg(shop)::bigint and not s.suspended
+    and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null)) x;
 
 -- name: SaveInShop :exec
 -- Also begins to sell it here. updated_at stays with only another quick button, as in SavePicture.
@@ -215,7 +225,7 @@ select pg_advisory_xact_lock(hashtextextended('catalog.quick', sqlc.arg(shop)::b
 -- name: ListQuick :many
 -- Also those that are suspended: the button says why.
 select p.trade_name, p.strength_text, s.suspended from catalog.shop_product s join catalog.product p on p.id = s.product_id
-where s.shop_id = sqlc.arg(shop)::bigint and s.is_quick order by lower(p.trade_name), p.id;
+where s.shop_id = sqlc.arg(shop)::bigint and s.is_quick and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by lower(p.trade_name), p.id;
 
 -- name: Suspend :exec
 -- No reason: it is sold again.
@@ -277,19 +287,20 @@ from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_u
 select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, (b.confirmed_at is not null or catalog.scanned_by_till(b.id, sqlc.arg(shop)::bigint))::boolean as can_scan, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
   p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, p.picture_file_id, p.picture_to_check, p.version, base.name as base_unit, s.storage_place,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
-from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
+from catalog.barcode_now b join catalog.product_unit u on u.id = b.unit_id join catalog.product p on p.id = b.product_id
   join catalog.product_unit base on base.product_id = p.id and base.is_base
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint
-where b.gtin = catalog.gtin(sqlc.arg(code)::text) and b.removed_at is null;
+where b.gtin = catalog.gtin(sqlc.arg(code)::text);
 
--- name: FindProductByBarcode :one
--- Of the group, on whichever of its units. No row also when the text is no barcode.
-select u.product_id from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where b.gtin = catalog.gtin(sqlc.arg(code)::text) and b.removed_at is null;
+-- name: FindProductsByBarcode :many
+-- The one of the group that has it, on whichever of its units, and those that were merged into that one. No row also when the text is no barcode.
+with its as (select b.product_id from catalog.barcode_now b where b.gtin = catalog.gtin(sqlc.arg(code)::text))
+select its.product_id::bigint as product_id from its union all select m.product_id from its join catalog.product_merge m on m.into_id = its.product_id and m.undone_at is null;
 
 -- name: ListNamesByBarcode :many
--- As FindProductByBarcode, for many. position: of the code, from 1.
+-- The one that has each of these codes. position: of the code, from 1.
 select c.position::bigint as position, p.trade_name, p.kind, p.legal_class from unnest(sqlc.arg(codes)::text[]) with ordinality c(code, position)
-  join catalog.product_barcode b on b.gtin = catalog.gtin(c.code) and b.removed_at is null join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id;
+  join catalog.barcode_now b on b.gtin = catalog.gtin(c.code) join catalog.product p on p.id = b.product_id;
 
 -- name: IsBarcode :one
 select (catalog.gtin(sqlc.arg(code)::text) is not null)::boolean;
@@ -385,8 +396,10 @@ from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.
 -- name: ListUnitsOf :many
 -- Also those that are retired. needs_expiry: it is a medicine, a medical supply or food, or may be one.
 select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired,
-  (p.kind is null or p.kind in ('drug', 'herbal', 'medical_supply', 'supplement', 'food') or p.needs_pharmacist or p.named_like_drug)::boolean as needs_expiry
-from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base join catalog.product p on p.id = u.product_id where u.product_id = any (sqlc.arg(products)::bigint[]);
+  (p.kind is null or p.kind in ('drug', 'herbal', 'medical_supply', 'supplement', 'food') or p.needs_pharmacist or p.named_like_drug)::boolean as needs_expiry,
+  m.into_id, m.into_unit_id, m.factor as into_factor
+from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base join catalog.product p on p.id = u.product_id
+  left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null where u.product_id = any (sqlc.arg(products)::bigint[]);
 
 -- name: ListToAskAbout :many
 -- Those that are, or may be, a drug or a herbal, as ToPrice.AsDrug says it.
@@ -398,13 +411,20 @@ select p.id::bigint as product, 0::bigint as unit from catalog.product p where p
 union all select 0, u.id from catalog.product_unit u where u.id = any (sqlc.arg(units)::bigint[]) and u.created_at > sqlc.arg(at)::timestamptz;
 
 -- name: ListForDevice :many
--- Every product of the group, for a device that sells without the server. is_sold: this shop sells it and has not suspended
+-- Every product of the group but those that were merged into another, for a device that sells without the server. is_sold: this shop sells it and has not suspended
 -- it, whatever else is in the way. till_id: only when this device added it. in_it: the names by which catalog.find_products finds it too.
 select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, p.has_ingredient,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold, p.picture_file_id, p.picture_to_check, coalesce(s.is_quick, false)::boolean as is_quick,
   array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it, t.till_id
 from catalog.product p left join catalog.till_product t on t.product_id = p.id and t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint
-  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint order by p.id;
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by p.id;
+
+-- name: ListMergedForDevice :many
+-- Those that were. till_id: as in ListForDevice.
+select m.product_id, m.into_id, m.into_unit_id, m.factor, u.id as base_unit, t.till_id
+from catalog.product_merge m join catalog.product_unit u on u.product_id = m.product_id and u.is_base
+  left join catalog.till_product t on t.product_id = m.product_id and t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint
+where m.undone_at is null order by m.id;
 
 -- name: ListUnitsForDevice :many
 -- Of every product of the group, also those that are retired.
@@ -430,7 +450,7 @@ select p.id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, 
   array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids,
   exists (select from catalog.product_ingredient i where i.product_id = p.id) as has_any,
   not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null) as all_matched
-from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not s.suspended order by p.id;
+from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not s.suspended and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by p.id;
 
 -- name: LockTillProduct :exec
 -- One request at a time for each product of a till, until the transaction ends, so that two that are the same see each other.
@@ -438,8 +458,9 @@ select pg_advisory_xact_lock(hashtextextended('catalog.till_product ' || sqlc.ar
 
 -- name: FindTillProduct :one
 -- The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one.
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked,
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked, main.id as main_id, main.kind as main_kind, main.legal_class as main_class,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
+  left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id
 where t.from_shop = sqlc.arg(shop)::bigint and t.from_device = sqlc.arg(device)::bigint and t.till_id = sqlc.arg(till_id);
 
 -- name: AddTillProduct :exec
@@ -452,17 +473,17 @@ update catalog.till_product t set looked_at = now(), looked_by = sqlc.arg(by)::b
 -- name: CountFromTill :one
 -- As ListProducts with from_till: nobody has saved it, or its barcode waits for somebody to confirm it. Also what is suspended, as that is missing all the same.
 select count(*) from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = sqlc.arg(shop)::bigint left join catalog.product_barcode b on b.id = t.barcode_id
-where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null;
+where (t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null) and not exists (select from catalog.product_merge m where m.product_id = t.product_id and m.undone_at is null);
 
 -- name: ListFromTill :many
 -- Those of CountFromTill, what waits longest first. is_here: a till of this shop added it.
 select p.id, p.trade_name, p.name_th, p.generic_name, coalesce(p.kind = 'drug', false)::boolean as is_drug, u.id as unit_id, u.name as unit, t.from_device, t.said_by, t.said_at, (t.from_shop = s.shop_id)::boolean as is_here
 from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = sqlc.arg(shop)::bigint join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base left join catalog.product_barcode b on b.id = t.barcode_id
-where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null order by t.created_at, t.id limit sqlc.arg(most)::integer;
+where (t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null) and not exists (select from catalog.product_merge m where m.product_id = t.product_id and m.undone_at is null) order by t.created_at, t.id limit sqlc.arg(most)::integer;
 
 -- name: ListNamesOfDrugs :many
 -- The names of the drugs that this shop has. The first of names is generic_name.
-select p.id, p.trade_name, p.generic_name, p.strength_text, array[coalesce(p.generic_name, ''), p.trade_name, coalesce(p.name_th, '')]::text[] as names from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.kind = 'drug' order by p.id;
+select p.id, p.trade_name, p.generic_name, p.strength_text, array[coalesce(p.generic_name, ''), p.trade_name, coalesce(p.name_th, '')]::text[] as names from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.kind = 'drug' and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by p.id;
 
 -- name: ReadTillProduct :one
 -- waits: its barcode does. may_confirm: and it is on the unit that it came with, in this shop. is_theirs: this person confirmed it. price_at: the price of then is what somebody confirmed, or confirms now.

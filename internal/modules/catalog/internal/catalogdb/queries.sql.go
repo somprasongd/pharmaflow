@@ -352,7 +352,7 @@ func (q *Queries) ConfirmBarcode(ctx context.Context, arg ConfirmBarcodeParams) 
 
 const countFromTill = `-- name: CountFromTill :one
 select count(*) from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = $1::bigint left join catalog.product_barcode b on b.id = t.barcode_id
-where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null
+where (t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null) and not exists (select from catalog.product_merge m where m.product_id = t.product_id and m.undone_at is null)
 `
 
 // As ListProducts with from_till: nobody has saved it, or its barcode waits for somebody to confirm it. Also what is suspended, as that is missing all the same.
@@ -368,7 +368,8 @@ select count(*) filter (where x.cannot_sell <> '{}' and x.cannot_sell <> '{kind_
   count(*) filter (where x.cannot_sell = '{kind_unknown}') as kind_unknown,
   count(*) filter (where x.cannot_sell = '{}' and x.checked_at is null) as unchecked
 from (select p.checked_at, catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended) as cannot_sell
-  from catalog.shop_product s join catalog.product p on p.id = s.product_id where s.shop_id = $1::bigint and not s.suspended) x
+  from catalog.shop_product s join catalog.product p on p.id = s.product_id where s.shop_id = $1::bigint and not s.suspended
+    and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null)) x
 `
 
 type CountPendingRow struct {
@@ -388,7 +389,8 @@ func (q *Queries) CountPending(ctx context.Context, shop int64) (CountPendingRow
 
 const countWaitingPictures = `-- name: CountWaitingPictures :one
 select count(*) from catalog.sent_picture s
-where s.outcome is null and (s.from_shop = $1::bigint or exists (select from catalog.shop_product h where h.shop_id = $1::bigint and h.product_id = s.product_id))
+where s.outcome is null and not exists (select from catalog.product_merge m where m.product_id = s.product_id and m.undone_at is null)
+  and (s.from_shop = $1::bigint or exists (select from catalog.shop_product h where h.shop_id = $1::bigint and h.product_id = s.product_id))
 `
 
 // As ListWaitingPictures.
@@ -418,10 +420,10 @@ const findBarcode = `-- name: FindBarcode :one
 select b.id, b.barcode, (b.confirmed_at is not null)::boolean as is_confirmed, (b.confirmed_at is not null or catalog.scanned_by_till(b.id, $1::bigint))::boolean as can_scan, u.id as unit_id, u.name as unit, u.factor, p.id as product_id, p.trade_name, p.name_th, p.generic_name, p.strength_text,
   p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked, p.picture_file_id, p.picture_to_check, p.version, base.name as base_unit, s.storage_place,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell
-from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
+from catalog.barcode_now b join catalog.product_unit u on u.id = b.unit_id join catalog.product p on p.id = b.product_id
   join catalog.product_unit base on base.product_id = p.id and base.is_base
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint
-where b.gtin = catalog.gtin($2::text) and b.removed_at is null
+where b.gtin = catalog.gtin($2::text)
 `
 
 type FindBarcodeParams struct {
@@ -564,16 +566,30 @@ func (q *Queries) FindCopies(ctx context.Context, central []int64) ([]FindCopies
 	return items, nil
 }
 
-const findProductByBarcode = `-- name: FindProductByBarcode :one
-select u.product_id from catalog.product_barcode b join catalog.product_unit u on u.id = b.product_unit_id where b.gtin = catalog.gtin($1::text) and b.removed_at is null
+const findProductsByBarcode = `-- name: FindProductsByBarcode :many
+with its as (select b.product_id from catalog.barcode_now b where b.gtin = catalog.gtin($1::text))
+select its.product_id::bigint as product_id from its union all select m.product_id from its join catalog.product_merge m on m.into_id = its.product_id and m.undone_at is null
 `
 
-// Of the group, on whichever of its units. No row also when the text is no barcode.
-func (q *Queries) FindProductByBarcode(ctx context.Context, code string) (int64, error) {
-	row := q.db.QueryRow(ctx, findProductByBarcode, code)
-	var product_id int64
-	err := row.Scan(&product_id)
-	return product_id, err
+// The one of the group that has it, on whichever of its units, and those that were merged into that one. No row also when the text is no barcode.
+func (q *Queries) FindProductsByBarcode(ctx context.Context, code string) ([]int64, error) {
+	rows, err := q.db.Query(ctx, findProductsByBarcode, code)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var product_id int64
+		if err := rows.Scan(&product_id); err != nil {
+			return nil, err
+		}
+		items = append(items, product_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findSentPicture = `-- name: FindSentPicture :one
@@ -601,8 +617,9 @@ func (q *Queries) FindSentPicture(ctx context.Context, arg FindSentPictureParams
 }
 
 const findTillProduct = `-- name: FindTillProduct :one
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked,
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked, main.id as main_id, main.kind as main_kind, main.legal_class as main_class,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
+  left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id
 where t.from_shop = $1::bigint and t.from_device = $2::bigint and t.till_id = $3
 `
 
@@ -623,6 +640,9 @@ type FindTillProductRow struct {
 	Kind          *string
 	LegalClass    *string
 	WasChecked    bool
+	MainID        *int64
+	MainKind      *string
+	MainClass     *string
 	Since         pgtype.Timestamptz
 }
 
@@ -641,6 +661,9 @@ func (q *Queries) FindTillProduct(ctx context.Context, arg FindTillProductParams
 		&i.Kind,
 		&i.LegalClass,
 		&i.WasChecked,
+		&i.MainID,
+		&i.MainKind,
+		&i.MainClass,
 		&i.Since,
 	)
 	return i, err
@@ -687,6 +710,18 @@ select (catalog.gtin($1::text) is not null)::boolean
 
 func (q *Queries) IsBarcode(ctx context.Context, code string) (bool, error) {
 	row := q.db.QueryRow(ctx, isBarcode, code)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const isMerged = `-- name: IsMerged :one
+select exists (select from catalog.product_merge m where m.product_id = $1 and m.undone_at is null)::boolean
+`
+
+// Into another one, which it counts as. Lock the product first.
+func (q *Queries) IsMerged(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, isMerged, id)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -891,7 +926,7 @@ select p.id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, 
   array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids,
   exists (select from catalog.product_ingredient i where i.product_id = p.id) as has_any,
   not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null) as all_matched
-from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where not s.suspended order by p.id
+from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where not s.suspended and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by p.id
 `
 
 type ListDrugsForDeviceRow struct {
@@ -944,7 +979,7 @@ select p.id, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell, coalesce(not s.suspended, false)::boolean as is_sold, p.picture_file_id, p.picture_to_check, coalesce(s.is_quick, false)::boolean as is_quick,
   array(select i.substance_name from catalog.product_ingredient i where i.product_id = p.id order by i.position)::text[] as in_it, t.till_id
 from catalog.product p left join catalog.till_product t on t.product_id = p.id and t.from_shop = $1::bigint and t.from_device = $2::bigint
-  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint order by p.id
+  left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by p.id
 `
 
 type ListForDeviceParams struct {
@@ -974,7 +1009,7 @@ type ListForDeviceRow struct {
 	TillID          pgtype.UUID
 }
 
-// Every product of the group, for a device that sells without the server. is_sold: this shop sells it and has not suspended
+// Every product of the group but those that were merged into another, for a device that sells without the server. is_sold: this shop sells it and has not suspended
 // it, whatever else is in the way. till_id: only when this device added it. in_it: the names by which catalog.find_products finds it too.
 func (q *Queries) ListForDevice(ctx context.Context, arg ListForDeviceParams) ([]ListForDeviceRow, error) {
 	rows, err := q.db.Query(ctx, listForDevice, arg.Shop, arg.Device)
@@ -1019,7 +1054,7 @@ func (q *Queries) ListForDevice(ctx context.Context, arg ListForDeviceParams) ([
 const listFromTill = `-- name: ListFromTill :many
 select p.id, p.trade_name, p.name_th, p.generic_name, coalesce(p.kind = 'drug', false)::boolean as is_drug, u.id as unit_id, u.name as unit, t.from_device, t.said_by, t.said_at, (t.from_shop = s.shop_id)::boolean as is_here
 from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = $1::bigint join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base left join catalog.product_barcode b on b.id = t.barcode_id
-where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null order by t.created_at, t.id limit $2::integer
+where (t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null) and not exists (select from catalog.product_merge m where m.product_id = t.product_id and m.undone_at is null) order by t.created_at, t.id limit $2::integer
 `
 
 type ListFromTillParams struct {
@@ -1120,7 +1155,7 @@ func (q *Queries) ListIngredients(ctx context.Context, products []int64) ([]List
 const listLabelKeys = `-- name: ListLabelKeys :many
 select p.id, left(md5(jsonb_build_array(p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete, p.generic_name, p.strength_text,
   array(select jsonb_build_array(i.ingredient_id, trim_scale(i.strength), i.strength_unit, trim_scale(i.per_amount), i.per_unit) from catalog.product_ingredient i where i.product_id = p.id order by i.position))::text), 12)::text as key
-from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where not s.suspended
+from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where not s.suspended and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null)
 `
 
 type ListLabelKeysRow struct {
@@ -1149,9 +1184,58 @@ func (q *Queries) ListLabelKeys(ctx context.Context, shop int64) ([]ListLabelKey
 	return items, nil
 }
 
+const listMergedForDevice = `-- name: ListMergedForDevice :many
+select m.product_id, m.into_id, m.into_unit_id, m.factor, u.id as base_unit, t.till_id
+from catalog.product_merge m join catalog.product_unit u on u.product_id = m.product_id and u.is_base
+  left join catalog.till_product t on t.product_id = m.product_id and t.from_shop = $1::bigint and t.from_device = $2::bigint
+where m.undone_at is null order by m.id
+`
+
+type ListMergedForDeviceParams struct {
+	Shop   int64
+	Device int64
+}
+
+type ListMergedForDeviceRow struct {
+	ProductID  int64
+	IntoID     int64
+	IntoUnitID int64
+	Factor     int32
+	BaseUnit   int64
+	TillID     pgtype.UUID
+}
+
+// Those that were. till_id: as in ListForDevice.
+func (q *Queries) ListMergedForDevice(ctx context.Context, arg ListMergedForDeviceParams) ([]ListMergedForDeviceRow, error) {
+	rows, err := q.db.Query(ctx, listMergedForDevice, arg.Shop, arg.Device)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMergedForDeviceRow
+	for rows.Next() {
+		var i ListMergedForDeviceRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.IntoID,
+			&i.IntoUnitID,
+			&i.Factor,
+			&i.BaseUnit,
+			&i.TillID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNamesByBarcode = `-- name: ListNamesByBarcode :many
 select c.position::bigint as position, p.trade_name, p.kind, p.legal_class from unnest($1::text[]) with ordinality c(code, position)
-  join catalog.product_barcode b on b.gtin = catalog.gtin(c.code) and b.removed_at is null join catalog.product_unit u on u.id = b.product_unit_id join catalog.product p on p.id = u.product_id
+  join catalog.barcode_now b on b.gtin = catalog.gtin(c.code) join catalog.product p on p.id = b.product_id
 `
 
 type ListNamesByBarcodeRow struct {
@@ -1161,7 +1245,7 @@ type ListNamesByBarcodeRow struct {
 	LegalClass *string
 }
 
-// As FindProductByBarcode, for many. position: of the code, from 1.
+// The one that has each of these codes. position: of the code, from 1.
 func (q *Queries) ListNamesByBarcode(ctx context.Context, codes []string) ([]ListNamesByBarcodeRow, error) {
 	rows, err := q.db.Query(ctx, listNamesByBarcode, codes)
 	if err != nil {
@@ -1230,7 +1314,7 @@ func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListName
 }
 
 const listNamesOfDrugs = `-- name: ListNamesOfDrugs :many
-select p.id, p.trade_name, p.generic_name, p.strength_text, array[coalesce(p.generic_name, ''), p.trade_name, coalesce(p.name_th, '')]::text[] as names from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where p.kind = 'drug' order by p.id
+select p.id, p.trade_name, p.generic_name, p.strength_text, array[coalesce(p.generic_name, ''), p.trade_name, coalesce(p.name_th, '')]::text[] as names from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where p.kind = 'drug' and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by p.id
 `
 
 type ListNamesOfDrugsRow struct {
@@ -1399,8 +1483,8 @@ select x.id, x.trade_name, x.name_th, x.generic_name, x.strength_text, x.kind, x
 from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where ($3::text = '' or x.id in (select catalog.find_products($8::text[]))
     or x.id in (select unnest($2::bigint[] || $9::bigint[]))
-    or x.id in (select n.product_id from catalog.product_barcode b join catalog.product_unit n on n.id = b.product_unit_id
-      where b.gtin = catalog.gtin(replace($3::text, ' ', '')) and b.removed_at is null and b.confirmed_at is not null))
+    or x.id in (select b.product_id from catalog.barcode_now b where b.gtin = catalog.gtin(replace($3::text, ' ', '')) and b.confirmed_at is not null))
+  and not exists (select from catalog.product_merge m where m.product_id = x.id and m.undone_at is null)
   and not ($5::boolean and x.is_checked)
   and not ($10::boolean and x.picture_file_id is not null)
   and (not $11::boolean or x.id in (select t.product_id from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null))
@@ -1513,7 +1597,7 @@ func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]L
 
 const listQuick = `-- name: ListQuick :many
 select p.trade_name, p.strength_text, s.suspended from catalog.shop_product s join catalog.product p on p.id = s.product_id
-where s.shop_id = $1::bigint and s.is_quick order by lower(p.trade_name), p.id
+where s.shop_id = $1::bigint and s.is_quick and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by lower(p.trade_name), p.id
 `
 
 type ListQuickRow struct {
@@ -1696,7 +1780,8 @@ func (q *Queries) ListToAskAbout(ctx context.Context, products []int64) ([]int64
 const listToLabel = `-- name: ListToLabel :many
 select p.id, p.version, p.kind, p.is_kit, p.dosage_form, p.route, p.has_ingredient, p.ingredients_complete, p.trade_name, p.name_th, p.generic_name, p.registration_no, p.strength_text from catalog.product p
 where (cardinality($1::bigint[]) = 0 or p.id = any ($1::bigint[]))
-  and (not $2::boolean or exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = $3::bigint and not s.suspended)) order by p.id
+  and (not $2::boolean or exists (select from catalog.shop_product s where s.product_id = p.id and s.shop_id = $3::bigint and not s.suspended)
+    and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null)) order by p.id
 `
 
 type ListToLabelParams struct {
@@ -1836,8 +1921,10 @@ func (q *Queries) ListUnitsForDevice(ctx context.Context) ([]ListUnitsForDeviceR
 
 const listUnitsOf = `-- name: ListUnitsOf :many
 select u.id, u.product_id, u.name, u.factor, b.name as base_unit, u.replaces_id, (u.retired_at is not null)::boolean as is_retired,
-  (p.kind is null or p.kind in ('drug', 'herbal', 'medical_supply', 'supplement', 'food') or p.needs_pharmacist or p.named_like_drug)::boolean as needs_expiry
-from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base join catalog.product p on p.id = u.product_id where u.product_id = any ($1::bigint[])
+  (p.kind is null or p.kind in ('drug', 'herbal', 'medical_supply', 'supplement', 'food') or p.needs_pharmacist or p.named_like_drug)::boolean as needs_expiry,
+  m.into_id, m.into_unit_id, m.factor as into_factor
+from catalog.product_unit u join catalog.product_unit b on b.product_id = u.product_id and b.is_base join catalog.product p on p.id = u.product_id
+  left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null where u.product_id = any ($1::bigint[])
 `
 
 type ListUnitsOfRow struct {
@@ -1849,6 +1936,9 @@ type ListUnitsOfRow struct {
 	ReplacesID  *int64
 	IsRetired   bool
 	NeedsExpiry bool
+	IntoID      *int64
+	IntoUnitID  *int64
+	IntoFactor  *int32
 }
 
 // Also those that are retired. needs_expiry: it is a medicine, a medical supply or food, or may be one.
@@ -1870,6 +1960,9 @@ func (q *Queries) ListUnitsOf(ctx context.Context, products []int64) ([]ListUnit
 			&i.ReplacesID,
 			&i.IsRetired,
 			&i.NeedsExpiry,
+			&i.IntoID,
+			&i.IntoUnitID,
+			&i.IntoFactor,
 		); err != nil {
 			return nil, err
 		}
@@ -1885,7 +1978,8 @@ const listWaitingPictures = `-- name: ListWaitingPictures :many
 select s.id, s.product_id, s.file_id, s.is_renamed, s.seen_file_id is distinct from p.picture_file_id as is_picture_changed, s.created_at, s.created_by,
   p.trade_name, p.name_th, p.generic_name, p.strength_text, p.picture_file_id, p.version
 from catalog.sent_picture s join catalog.product p on p.id = s.product_id
-where s.outcome is null and (s.from_shop = $1::bigint or exists (select from catalog.shop_product h where h.shop_id = $1::bigint and h.product_id = s.product_id))
+where s.outcome is null and not exists (select from catalog.product_merge m where m.product_id = s.product_id and m.undone_at is null)
+  and (s.from_shop = $1::bigint or exists (select from catalog.shop_product h where h.shop_id = $1::bigint and h.product_id = s.product_id))
   and ($2::bigint is null or s.id > $2::bigint)
 order by s.id limit $3::integer
 `
@@ -2234,9 +2328,11 @@ select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p
   s.version as shop_version, s.storage_place, s.reorder_point, coalesce(s.is_quick, false)::boolean as is_quick, s.suspended, s.suspended_reason,
   catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, s.suspended)::text[] as cannot_sell,
   (t.id is not null)::boolean as from_till, (t.id is not null and h.id is null)::boolean as till_elsewhere, h.said_at, h.said_by, h.class_said, h.class_by, h.class_at,
-  coalesce(h.id is null and p.checked_at = t.class_at and p.checked_by = t.class_by, false)::boolean as checked_elsewhere, (t.id is not null and t.looked_at is null)::boolean as waits_from_till
+  coalesce(h.id is null and p.checked_at = t.class_at and p.checked_by = t.class_by, false)::boolean as checked_elsewhere, (t.id is not null and t.looked_at is null)::boolean as waits_from_till,
+  main.id as main_id, main.trade_name as main_name, main.strength_text as main_strength
 from catalog.product p join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.till_product t on t.product_id = p.id left join catalog.till_product h on h.id = t.id and h.from_shop = $1::bigint -- another shop does not hear who added it
+  left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id
   left join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where p.id = $2
 `
 
@@ -2288,6 +2384,9 @@ type ReadProductRow struct {
 	ClassAt             pgtype.Timestamptz
 	CheckedElsewhere    bool
 	WaitsFromTill       bool
+	MainID              *int64
+	MainName            *string
+	MainStrength        *string
 }
 
 // With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it. checked_elsewhere: at the till of another shop.
@@ -2337,6 +2436,9 @@ func (q *Queries) ReadProduct(ctx context.Context, arg ReadProductParams) (ReadP
 		&i.ClassAt,
 		&i.CheckedElsewhere,
 		&i.WaitsFromTill,
+		&i.MainID,
+		&i.MainName,
+		&i.MainStrength,
 	)
 	return i, err
 }

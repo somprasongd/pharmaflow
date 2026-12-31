@@ -110,7 +110,7 @@ func (s *Service) bills(ctx context.Context, who viewer, now time.Time, p saleap
 	}
 	err = s.db.Read(ctx, who.Actor, func(ctx context.Context, r db.Reader) error {
 		if barcode != nil {
-			if ask.Product, err = catalog.FindProductByBarcode(ctx, r, *barcode); err != nil || ask.Product == nil {
+			if ask.Products, err = catalog.FindProductsByBarcode(ctx, r, *barcode); err != nil || len(ask.Products) == 0 {
 				out.Bills = []saleapi.BillInList{}
 				return err
 			}
