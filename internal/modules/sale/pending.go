@@ -32,7 +32,7 @@ type OpenShift struct {
 }
 
 // OpenShifts are those of the shop of r that began before today and of which no closing came, without those that somebody acknowledged, the oldest first, and how many there are.
-// passed: those that nobody can close any more. Else the others.
+// passed: those that nobody can close any more. Else the others, without those that were cut: these wait for somebody to count, and nobody left them open.
 func OpenShifts(ctx context.Context, r db.Reader, passed bool, now time.Time) (out []OpenShift, n int64, err error) {
 	if err := db.PlanEachTime(ctx, r); err != nil {
 		return nil, 0, err
@@ -41,7 +41,11 @@ func OpenShifts(ctx context.Context, r db.Reader, passed bool, now time.Time) (o
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, devices, err := listShifts(ctx, r, saledb.ListShiftsParams{Closed: new(false), Passed: &passed, Since: everyDay[0], Until: pgtype.Timestamptz{Time: today, Valid: true}, Most: mostOpen})
+	waiting := new(false)
+	if passed {
+		waiting = nil
+	}
+	rows, devices, err := listShifts(ctx, r, saledb.ListShiftsParams{Closed: new(false), Passed: &passed, Waiting: waiting, Since: everyDay[0], Until: pgtype.Timestamptz{Time: today, Valid: true}, Most: mostOpen})
 	if err != nil || len(rows) == 0 {
 		return nil, 0, err
 	}
@@ -61,6 +65,8 @@ func opener(one saleapi.Shift) string {
 	switch {
 	case slices.Contains(one.Checks, NotOpened):
 		return "ยังไม่ได้รับรายการเปิดรอบ"
+	case one.OpenedAtCut != nil:
+		return "เปิดต่อจากการตัดยอด " + one.OpenedAtCut.In(thai).Format("15:04")
 	case one.OpenedByName != nil:
 		who = *one.OpenedByName
 	case one.OpenedById != nil:
