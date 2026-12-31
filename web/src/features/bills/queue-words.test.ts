@@ -56,3 +56,7 @@ test.each(['new_class_no_right', 'new_class_unproven'])('POS-03/S103 what to do 
   expect(wordsOf(why)[1]).toMatch(/เปิดบิล ดูประเภทที่ระบุ.*ถ้าสินค้านี้อยู่ในรายการสินค้าแล้ว/)
   expect(wordsOf('new_class_unproven')[0]).toContain('PIN')
 })
+
+test('BUY-04/S9 goods that came back without a lot are counted already, and only what never was in the stock is corrected by hand', () => {
+  expect(wordsOf('return_no_lot')[1]).toMatch(/ขายก่อนรับเข้าไม่ต้องปรับยอด.*ไม่เคยตัดสต็อก .*ปรับยอดเอง/)
+})
