@@ -239,7 +239,7 @@ export function MergedHere({ product: { id }, loadedAt, isBusy, mayClassify, onS
     refetchOnWindowFocus: false,
     gcTime: 0,
   })
-  if (error) return <Notice kind="unknown" title="ไม่ทราบว่ามีสินค้าใดรวมอยู่กับตัวนี้" actions={<Button variant="outline" size="sm" busy={isFetching} onClick={() => void refetch()}>โหลดใหม่</Button>}>โหลดไม่ได้</Notice>
+  if (error) return <Notice kind="unknown" title="ไม่ทราบว่ามีสินค้าใดรวมอยู่กับตัวนี้" actions={<Button variant="outline" size="sm" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>โหลดไม่ได้</Notice>
   if (!data?.length) return null
   return (
     <Part title="สินค้าที่รวมอยู่กับตัวนี้">
