@@ -128,6 +128,22 @@ func cutShifts(ctx context.Context, r db.Reader, now time.Time) (all []toCount, 
 	return all, dues, err
 }
 
+// readUnheard is readShifts, and says of those that wait what the pending work says: since when nobody here can tell whether somebody counted.
+func readUnheard(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, devices map[int64]org.Device, seesCash bool, now time.Time) ([]madeShift, error) {
+	all, err := readShifts(ctx, r, rows, devices, seesCash)
+	if err != nil || !slices.ContainsFunc(all, func(one madeShift) bool { return !one.out.IsClosed && !one.out.IsPassed }) {
+		return all, err
+	}
+	waits, dues, err := cutShifts(ctx, r, now)
+	for i, row := range rows {
+		out, isDue := &all[i].out, slices.ContainsFunc(dues, func(due saledb.ListShiftsRow) bool { return due.ID == row.ID })
+		if at := slices.IndexFunc(waits, func(one toCount) bool { return one.isUnknown && one.first.DeviceID == row.DeviceID }); at >= 0 && (isDue || row.CutAt.Valid && !out.IsClosed && !out.IsPassed) {
+			out.UnheardSince = &waits[at].heard
+		}
+	}
+	return all, err
+}
+
 // ShiftsToCount tells of each device whose cash waits for a count after a cut, the first shift of it. late: the time that the shop gives for that is over. unknown: nobody here can tell whether somebody counted, as the server did not hear of the device since.
 func ShiftsToCount(ctx context.Context, r db.Reader, late, unknown bool, now time.Time) (out []OpenShift, n int64, err error) {
 	if err := db.PlanEachTime(ctx, r); err != nil {

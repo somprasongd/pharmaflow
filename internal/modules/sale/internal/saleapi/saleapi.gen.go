@@ -1758,6 +1758,9 @@ type Shift struct {
 	OpenedById    *int64     `json:"openedById"`
 	OpenedByName  *string    `json:"openedByName"`
 	RemovedSatang *int64     `json:"removedSatang"`
+
+	// UnheardSince Only of one without isClosed: the server last heard of the device then, so nobody here can tell whether it was cut, closed or counted there since. Not there: it can
+	UnheardSince *time.Time `json:"unheardSince,omitempty"`
 }
 
 // ShiftAck Who looked at a shift while it had isPassed, also when a closing came later. Not there: nobody did
@@ -2086,7 +2089,7 @@ type ListShiftsParams struct {
 	// Closed false: only those that nobody closed
 	Closed *bool `form:"closed,omitempty" json:"closed,omitempty"`
 
-	// Waiting true: only those that were cut and that nobody closed, and false only the others
+	// Waiting true: only those that were cut, that nobody closed or counted and that somebody can still count, and false only the others
 	Waiting *bool `form:"waiting,omitempty" json:"waiting,omitempty"`
 
 	// Page next of the answer before, with the same filters and with from and to of that answer

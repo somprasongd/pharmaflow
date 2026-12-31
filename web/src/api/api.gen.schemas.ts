@@ -1472,6 +1472,8 @@ export interface Shift {
   /** The shift that was open when somebody counted this one after it was cut. countedSatang is then all that was in the drawer, with the cash of that shift, and removedSatang went out of that shift. Not there: nobody did */
   countedInId?: number;
   differenceIn?: ShiftElsewhere;
+  /** Only of one without isClosed: the server last heard of the device then, so nobody here can tell whether it was cut, closed or counted there since. Not there: it can */
+  unheardSince?: string;
   /** cutAt of the shift before, when this one went on after that. Nobody opened it, and floatSatang is not known. Not there: it was opened otherwise */
   openedAtCut?: string;
   /** @nullable */
@@ -5592,7 +5594,7 @@ export type ListShiftsParams = {
   deviceId?: number;
   /** false: only those that nobody closed */
   closed?: boolean;
-  /** true: only those that were cut and that nobody closed, and false only the others */
+  /** true: only those that were cut, that nobody closed or counted and that somebody can still count, and false only the others */
   waiting?: boolean;
   /**
    * next of the answer before, with the same filters and with from and to of that answer

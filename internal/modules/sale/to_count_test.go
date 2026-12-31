@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
@@ -84,6 +85,13 @@ func TestShiftsToCount(t *testing.T) {
 	equal(t, "PAY-08/S107 it is gone", s.toCount(t, till, "10:32:00"), other)
 }
 
+// unheard is how many the list of shifts tells at that time as those of which the server heard nothing.
+func (s shop) unheard(t *testing.T, clock string) int {
+	now, _ := time.ParseInLocation(time.DateTime, "2026-08-01 "+clock, thai)
+	page, _ := s.shifts(t.Context(), till, false, now, saleapi.ListShiftsParams{})
+	return strings.Count(body(page), "unheardSince")
+}
+
 func TestShiftsThatNobodyKnowsOf(t *testing.T) {
 	s := setupCuts(t, setup(t))
 	const waits, unknown = "1 หน้าร้าน (A) 01 10:00 รอนับเงินหลังตัดยอด 1 รอบ", "unknown late: 1 หน้าร้าน (A) 01 10:00 ยังไม่ทราบว่านับแล้วหรือยัง เซิร์ฟเวอร์ไม่ได้ข่าวจากเครื่องตั้งแต่ 1 ส.ค. 2569 "
@@ -91,6 +99,8 @@ func TestShiftsThatNobodyKnowsOf(t *testing.T) {
 	s.heardAt(t, "10:02", 1)
 	equal(t, "PAY-08/S112 there is time still", s.toCount(t, till, "10:30:00"), "waits: "+waits)
 	equal(t, "PAY-08/S112 silent since before that was over", s.toCount(t, till, "10:31:00"), unknown+"10:02 · ตัดยอดแล้ว 1 รอบ")
+	whole, err := s.shift(t.Context(), till, false, 1)
+	equal(t, "PAY-08/S119 the list, in time and after it, and the shift", fmt.Sprint(s.unheard(t, "10:30:00"), s.unheard(t, "10:31:00"), whole.Shift.UnheardSince.In(thai).Format(" 15:04 "), err), "0 1 10:02 <nil>")
 	s.run(t, "update org.staff_unlock set active_at = '2026-08-01 10:30+07' where device_id = 1")
 	equal(t, "PAY-08/S112 somebody worked there after it", s.toCount(t, till, "10:31:00"), "late: "+waits)
 	s.run(t, "update cash.shift_cutoff set minute = 635")
@@ -105,6 +115,7 @@ func TestShiftsThatNobodyKnowsOf(t *testing.T) {
 	const left = "left open: %s หน้าร้าน (A) 30 10:01 คนเปิด: สมมติ เจ้าของ"
 	equal(t, "PAY-08/S113 before the time", s.toCount(t, till, "09:59:59"), fmt.Sprintf(left, id))
 	equal(t, "PAY-08/S108 PAY-08/S113 at the time, and in one kind only", s.toCount(t, till, "10:00:00"), strings.Replace(due, " late", "", 1))
+	equal(t, "PAY-08/S119 one that is open", fmt.Sprint(s.unheard(t, "09:59:59"), s.unheard(t, "10:00:00")), "0 1")
 	equal(t, "PAY-08/S109 PAY-08/S113 half an hour after it", s.toCount(t, till, "10:30:01"), due)
 	equal(t, "PAY-08/S110 PAY-08/S113 another shop", s.toCount(t, branch, "10:30:01"), "")
 	for what, change := range map[string]string{"PAY-08/S111 it only reminds": "update cash.cutoff_plan set mode = 'remind'", "PAY-08/S113 a time that was set after it": "update cash.cutoff_plan set mode_changed_at = '2026-08-01 10:01+07'", "PAY-08/S113 one that is off": "update cash.cutoff_plan set mode_changed_at = '2026-01-01Z'; update cash.shift_cutoff set is_on = false"} {
@@ -154,6 +165,9 @@ func TestACutShiftThatNobodyCanCount(t *testing.T) {
 			continue
 		}
 		equal(t, one.scenario, s.toCount(t, till, "10:32:00"), one.want)
+		waiting := ofAugust
+		waiting.Waiting = new(true)
+		equal(t, one.scenario+" PAY-08/S35 PAY-08/S119 it waits no more", s.states(t, waiting), "")
 		equal(t, one.scenario+": with no reason, and with one", s.acks(t, till, 1, " ")+" "+s.acks(t, till, 1, why), "invalid ok")
 		equal(t, one.scenario+": it is gone", s.toCount(t, till, "10:32:00"), "")
 		if last := s.shiftPage(t, ofAugust).Shifts; !last[1].IsPassed || last[1].CutAt == nil || last[0].IsPassed != (one.scenario[8:11] == "115") {

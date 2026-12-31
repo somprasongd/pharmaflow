@@ -2356,7 +2356,7 @@ paths:
         - { name: to, in: query, schema: { type: string, maxLength: 10 } }
         - { name: deviceId, in: query, schema: { type: integer, format: int64 } }
         - { name: closed, in: query, schema: { type: boolean }, description: "false: only those that nobody closed" }
-        - { name: waiting, in: query, schema: { type: boolean }, description: "true: only those that were cut and that nobody closed, and false only the others" }
+        - { name: waiting, in: query, schema: { type: boolean }, description: "true: only those that were cut, that nobody closed or counted and that somebody can still count, and false only the others" }
         - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before, with the same filters and with from and to of that answer" }
       responses:
         "200":
@@ -3429,6 +3429,7 @@ components:
         cutAt: { type: string, format: date-time, description: "The time of the shop at which the device cut it. Without isClosed it waits for somebody to count. With countedInId somebody did, and closedAt and closedById tell when and who. Not there: it was not cut, or closed before that" }
         countedInId: { type: integer, format: int64, description: "The shift that was open when somebody counted this one after it was cut. countedSatang is then all that was in the drawer, with the cash of that shift, and removedSatang went out of that shift. Not there: nobody did" }
         differenceIn: { $ref: "#/components/schemas/ShiftElsewhere" }
+        unheardSince: { type: string, format: date-time, description: "Only of one without isClosed: the server last heard of the device then, so nobody here can tell whether it was cut, closed or counted there since. Not there: it can" }
         openedAtCut: { type: string, format: date-time, description: "cutAt of the shift before, when this one went on after that. Nobody opened it, and floatSatang is not known. Not there: it was opened otherwise" }
         openedAt: { type: [string, "null"], format: date-time }
         openedById: { type: [integer, "null"], format: int64 }
