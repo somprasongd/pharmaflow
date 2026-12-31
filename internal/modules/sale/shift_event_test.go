@@ -20,7 +20,7 @@ func inShift(seq int, kind, more string) string {
 func (s shop) takes(t *testing.T, who db.Actor, texts ...string) (out string) {
 	t.Helper()
 	if err := dbtest.Within(t, "the answers for events of a shift", func(ctx context.Context) error {
-		all, err := s.takeShiftEvents(ctx, who, texts)
+		all, err := s.takeShiftEvents(ctx, who, "", texts)
 		out = strings.Trim(fmt.Sprint(all), "[]")
 		return err
 	}); err != nil {
@@ -71,7 +71,7 @@ func TestEventsOfAShift(t *testing.T) {
 	answers := make(chan string, 2)
 	for range 2 {
 		go func() {
-			all, err := back.takeShiftEvents(t.Context(), second, aShift)
+			all, err := back.takeShiftEvents(t.Context(), second, "", aShift)
 			answers <- fmt.Sprint(all, err)
 		}()
 	}

@@ -40,12 +40,12 @@ export const waysOf = (payments: BillReturnPaid[]) => payments.map((each) => `${
 export const lotName = ({ lotNo, expiresOn, isExpired }: BillReturnable['lots'][number]) => `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)}${isExpired ? ' (หมดอายุแล้ว)' : ''}`
 export const conditions: [BillReturnedLineCondition, string][] = [['unchecked', 'ยังไม่ตรวจ'], ['sellable', 'ขายต่อได้'], ['unsellable', 'ขายต่อไม่ได้']]
 /** One return of before. */
-export function Before({ its: { no, at, receivedAt, staffId, staffName, amountSatang, isVoid, reason, lines, payments }, goods, lotOf }: { its: BillReturn; goods: (line: number) => { name: string; unit: Unit }; lotOf: (line: number, lotId: number) => BillReturnable['lots'][number] | undefined }) {
+export function Before({ its: { no, at, receivedAt, staffId, staffName, amountSatang, isVoid, reason, isReasonUnknown, lines, payments }, goods, lotOf }: { its: BillReturn; goods: (line: number) => { name: string; unit: Unit }; lotOf: (line: number, lotId: number) => BillReturnable['lots'][number] | undefined }) {
   return (
     <li>
       <span className="font-semibold">{no}{isVoid && ' (ยกเลิกทั้งบิล)'}</span> · {at ? formatDateTime(at) : `${UNKNOWN}เวลาที่คืน (เซิร์ฟเวอร์ได้รับ ${receivedAt ? formatDateTime(receivedAt) : UNKNOWN})`} · {called(staffName) || (staffId === null ? `${UNKNOWN}คนคืน` : `${UNKNOWN}ชื่อ (เลข ${staffId})`)} · คืนเงิน {satang(amountSatang)}{payments.length > 0 && ` (${waysOf(payments)})`}
       {lines.map(({ line, lotId, qty, condition }, i) => { const [{ name, unit }, lot] = [goods(line), lotOf(line, lotId)]; return <span key={i} className="block text-sm">{name} {qtyWords(qty, unit)} · {lot ? lotName(lot) : `Lot ${UNKNOWN}`} · {conditions.find(([each]) => each === condition)?.[1] ?? UNKNOWN}</span> })}
-      {reason && <span className="block text-sm">เหตุผล: {called(reason)}</span>}
+      {(reason || isReasonUnknown) && <span className="block text-sm">เหตุผล: {called(reason ?? '') || UNKNOWN}</span>}
     </li>
   )
 }

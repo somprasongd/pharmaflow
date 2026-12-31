@@ -57,7 +57,7 @@ function Move({ move, unit, onBill }: { move: LotMove; unit: string; onBill?: (i
     <li className="wrap-anywhere">
       <p><span className="font-semibold">{movedWhat(move, unit)}</span> · {movedBy(move)}</p>
       <p>เหตุ: {reason || UNKNOWN}</p>
-      {back && <p>ใบคืน {back.no} ของบิล {back.billNo ?? UNKNOWN} · สภาพที่ลงไว้: <span className="font-semibold">{conditionOf(back.condition)}</span>{back.reason && ` · เหตุผลในใบคืน: ${back.reason}`}</p>}
+      {back && <p>ใบคืน {back.no} ของบิล {back.billNo ?? UNKNOWN} · สภาพที่ลงไว้: <span className="font-semibold">{conditionOf(back.condition)}</span>{(back.reason || back.isReasonUnknown) && ` · เหตุผลในใบคืน: ${back.reason || UNKNOWN}`}</p>}
       {back && onBill && <Button variant="outline" size="sm" className="mt-1" aria-label={`เปิดบิล ${back.billNo ?? UNKNOWN}`} onClick={() => onBill(back.billId)}>เปิดบิล</Button>}
       {!back && isOfReturn(move) && <p>มาจากใบคืน · สภาพที่ลงไว้: {UNKNOWN} เพราะคุณเปิดบิลนั้นไม่ได้</p>}
       {!origin && isOfCorrection(move) && <p>{UNKNOWN}เหตุเดิมก่อนแก้ใบรับ</p>}

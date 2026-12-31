@@ -920,6 +920,8 @@ export interface BillQueueReason {
   returnNo?: string;
   /** Of a return: about how many of the line, in the base unit */
   qty?: number;
+  /** Of a return: what the customer got in cash for all of it, the same with each of its reasons. Not there with returnNo: not known */
+  returnedCashSatang?: number;
   /** A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too */
   why: string;
 }
@@ -981,6 +983,11 @@ export interface BillReturnable {
   netSatang: number | null;
   /** What still has no lot, because it was sold before the goods came in. That cannot come back yet */
   lacksQty: number;
+  /**
+     * What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
+     * @minimum 1
+     */
+  returnedNoLotQty?: number;
   /** Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back */
   lots: BillReturnableLot[];
 }
@@ -1050,8 +1057,10 @@ export interface BillReturn {
      * @nullable
      */
   amountSatang: number | null;
-  /** As somebody typed it, so it may say something about health. Not there without the right refund */
+  /** As somebody typed it, so it may say something about health. Not there without the right refund, or see isReasonUnknown */
   reason?: string;
+  /** true: it was made without the server, and has no reason that can be read. Only there then, and only for who has the right refund */
+  isReasonUnknown?: boolean;
   lines: BillReturnedLine[];
   payments: BillReturnPaid[];
 }
@@ -1455,9 +1464,13 @@ export interface Shift {
      */
   beganAt: string | null;
   isClosed: boolean;
-  /** No closing came and nobody can close it any more: the device opened another one after it, or was revoked. It may have been closed there */
+  /** No closing came and nobody can close it any more: the device opened another one after it, though it had not cut this one, or was revoked. It may have been closed there */
   isPassed: boolean;
   acknowledged?: ShiftAck;
+  /** The time of the shop at which the device cut it. Without isClosed it waits for somebody to count. Not there: it was not cut, or closed before that */
+  cutAt?: string;
+  /** cutAt of the shift before, when this one went on after that. Nobody opened it, and floatSatang is not known. Not there: it was opened otherwise */
+  openedAtCut?: string;
   /** @nullable */
   openedAt: string | null;
   /** @nullable */
@@ -1487,7 +1500,7 @@ export interface Shift {
   countedSatang: number | null;
   /** @nullable */
   removedSatang: number | null;
-  /** Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. opened_again, closed_again: that happened more than once, so there may be another countedSatang among its events. overlap: the device opened the next shift before this one was closed, or this one before the last one was. before_open, after_close: something has a number before it was opened or after it was closed. order_unknown: money or a count came in another series than the close, so nobody can tell which was first */
+  /** Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. opened_again, closed_again: that happened more than once, so there may be another countedSatang among its events. overlap: the device opened the next shift before this one was closed, or this one before the last one was. before_open, after_close: something has a number before it was opened or after it was closed or cut. order_unknown: money or a count came in another series than the close or the cut, so nobody can tell which was first. cut_other: the shop does not say now that its shifts are cut at cutAt, and somebody may have changed that later, or that is before the shift began. staff_not_unlocked, staff_pin_wrong, staff_in_pause and staff_unproven: the unlocks of the device do not say that whoever moved cash used it. These four are only there for who may see cash */
   checks: string[];
   cash?: ShiftCash;
 }
@@ -1578,6 +1591,8 @@ export interface ShiftEvent {
   /** Not there: it was not counted so */
   pieces?: ShiftPiece[];
   shown?: ShiftShown;
+  /** Of cut, and of the open after it. As of Shift */
+  cutAt?: string;
   checks: string[];
 }
 
@@ -1734,7 +1749,12 @@ export interface BillLabels {
 
 export interface ShiftEvents {
   /**
-     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close or unused. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return of the shift that returnGoods did not answer yet, so its cash was still in what was counted. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
+     * As clock of sendBill
+     * @nullable
+     */
+  clock?: string | null;
+  /**
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused or cut. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and it has no staffId and no amount. Nobody opens nextShiftId again. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return of the shift that returnGoods did not answer yet, so its cash was still in what was counted. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
      * @maxItems 50
      */
   events: string[];
@@ -3822,6 +3842,8 @@ export interface LotMoveReturn {
   condition: string;
   /** As in BillReturn: not there without the right refund */
   reason?: string;
+  /** As in BillReturn */
+  isReasonUnknown?: boolean;
 }
 
 /**
@@ -5303,7 +5325,7 @@ export type ListTraceParams = {
   since?: string;
   /** Before this moment */
   until?: string;
-  /** Only what this person did */
+  /** Only what this person did, also what they gave back to customers while there was no server */
   staffId?: number;
   /** Only saves that changed this kind of thing. Each comes with all its rows */
   about?: TraceKind;
@@ -5574,6 +5596,8 @@ export type ListShiftsParams = {
   deviceId?: number;
   /** false: only those that nobody closed */
   closed?: boolean;
+  /** true: only those that were cut and that nobody closed, and false only the others */
+  waiting?: boolean;
   /**
    * next of the answer before, with the same filters and with from and to of that answer
    * @maxLength 60
