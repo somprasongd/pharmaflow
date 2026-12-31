@@ -303,9 +303,9 @@ func TestPrintedNextToNow(t *testing.T) {
 		return out + fmt.Sprint(err)
 	}
 	equal(t, "LBL-04/S36", s.prints(t, till, "", one), "ok")
-	equal(t, "LBL-04/S34 LBL-04/S36 read for each label", now(), "true[gone unknown]<nil>")
+	equal(t, "LBL-04/S34 LBL-04/S36 read for each label", now(), "true [gone unknown]<nil>")
 	s.send(t, 1, event(1), "1", body(bill(1, pieces(1, 1))))
-	equal(t, "LBL-04/S36 a line may be of another content", now(), "true[unknown unknown]<nil>")
+	equal(t, "LBL-04/S36 a line may be of another content", now(), "true [unknown unknown]<nil>")
 }
 
 func TestLabelsFromTheQueue(t *testing.T) {

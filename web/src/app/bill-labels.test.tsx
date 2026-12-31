@@ -132,6 +132,13 @@ test('LBL-04/S34 without a name somebody is told, and types one or leaves it to 
   expect((await kept()).map(({ said }) => said.person).toSorted((a, b) => Number(!!a) - Number(!!b))).toEqual([null, { name: 'สมมติ ใส่ใหม่', years: null, months: null }])
 })
 
+test('LBL-04/S34 an age without a name stays with the label', async () => {
+  its.prints = [printed({ person: { name: null, years: 5, months: null } })]
+  await open()
+  await push(again)
+  expect((await kept()).map(({ said }) => said.person)).toEqual([{ name: null, years: 5, months: null }])
+})
+
 test('LBL-04/S34 a label of no line can only be seen, one that cannot be kept is printed all the same, and a browser that refuses printed nothing', async () => {
   its.prints = [printed({ labels: [label({ line: null, drug: 'ยาสมมติ ค' }), label()], now: ['unknown', 'same'] })]
   await open(true, 2) // this browser is a till of another shop
@@ -139,6 +146,7 @@ test('LBL-04/S34 a label of no line can only be seen, one that cannot be kept is
   expect(text()).toContain('พิมพ์ซ้ำจากบิลนี้ไม่ได้')
   await push(again)
   await shows('การพิมพ์ซ้ำครั้งนี้จะไม่อยู่กับบิล')
+  expect([...document.querySelectorAll('[aria-label^=ฉลาก]')].map((each) => each.textContent.includes('จะไม่อยู่กับบิล'))).toEqual([false, true]) // next to what was pressed
   expect([paper.mock.calls.length, await kept()]).toEqual([1, []])
   await mount(null)
   asked = []

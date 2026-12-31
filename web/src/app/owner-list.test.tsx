@@ -117,7 +117,7 @@ test('BIL-01/S224 BIL-01/S226 the bill opens above the list without a way to ret
   const [before, name] = [asked.length, `${no(1)}ส่วนลดท้ายบิล`]
   for (const close of [() => push('ปิด'), () => act(async () => { history.back() })]) {
     await push(name)
-    expect([location.search, find('[role=dialog]').textContent.includes('ยอดบิล120.50'), find('[role=dialog]').textContent.includes('ยังไม่เคยคืน'), [...document.querySelectorAll('[role=dialog] button')].map((each) => each.textContent)]).toEqual(['?staffId=2&bill=1', true, true, ['', 'ปิด']])
+    expect([location.search, find('[role=dialog]').textContent.includes('ยอดบิล120.50'), find('[role=dialog]').textContent.includes('ยังไม่เคยคืน'), [...document.querySelectorAll('[role=dialog] button')].map((each) => each.textContent)]).toEqual(['?staffId=2&bill=1', true, true, ['', 'เปิดดูฉลากที่พิมพ์ไว้', 'ปิด']])
     await close()
     await until(() => expect(location.search).toBe('?staffId=2'))
     await pass(20)

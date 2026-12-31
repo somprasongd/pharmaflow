@@ -43,6 +43,8 @@ const onLabel = (p: LabelPrint, l: PrintedLabel, taker: string): OnLabel => ({
   texts: { used_for: l.usedFor ?? '', dose: l.dose ?? '', frequency: l.frequency ?? '', meal: l.meal ?? '', warning: l.warning ?? '' },
 })
 type OnPaper = { on: OnLabel; size: number }
+/** What came of the last press, told next to the label that was pressed. */
+type Told = { of: PrintedLabel; isOpened: boolean; isUnkept: boolean }
 type Again = (p: LabelPrint, l: PrintedLabel, its: OnPaper) => void
 
 export function BillLabels({ of, rights, printer }: Props) {
@@ -53,8 +55,7 @@ export function BillLabels({ of, rights, printer }: Props) {
     queryFn: ({ signal }): Promise<Labels> => { const how = { signal: AbortSignal.any([signal, inTime()]) }; return 'bill' in of ? loaded(getBillLabels(of.bill, how)) : loaded(getKeptLabels({ ref: of.entry }, how)) },
   })
   const [paper, setPaper] = useState<OnPaper>()
-  const [told, setTold] = useState<'opened' | 'refused'>()
-  const [isUnkept, setUnkept] = useState(false)
+  const [told, setTold] = useState<Told>()
   const [isBusy, setBusy] = useState(false)
   const isHere = useRef(true)
   useEffect(() => { isHere.current = true; return () => { isHere.current = false } }, [])
@@ -77,9 +78,9 @@ export function BillLabels({ of, rights, printer }: Props) {
     const ids = Array.isArray(answer) ? answer : []
     let isOpened = false
     if (isHere.current) {
-      flushSync(() => { setTold(undefined); setUnkept(!ids.length); setBusy(false); setPaper(its) }) // on the paper before the browser reads it
+      flushSync(() => { setTold(undefined); setBusy(false); setPaper(its) }) // on the paper before the browser reads it
       isOpened = openPrint()
-      setTold(isOpened ? 'opened' : 'refused')
+      setTold({ of: l, isOpened, isUnkept: !ids.length })
     }
     if (!isOpened && ids.length) void withPrints((prints) => prints.undo(ids))
   }
@@ -91,17 +92,14 @@ export function BillLabels({ of, rights, printer }: Props) {
         {error && <Notice kind="unknown" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>เปิดฉลากที่พิมพ์ไว้ไม่ได้ ฉลากเก็บอยู่ที่เซิร์ฟเวอร์ จึงต้องต่อเซิร์ฟเวอร์ให้ได้ก่อน</Notice>}
         {data?.prints.length === 0 && <p>เซิร์ฟเวอร์ไม่มีฉลากของบิลนี้ แต่อาจเคยพิมพ์ เช่น เครื่องที่พิมพ์ยังไม่ได้ส่งมา หรือเก็บไว้ไม่ได้ตอนพิมพ์</p>}
         {data?.isVoid && data.prints.length > 0 && <Notice kind="warn" title="บิลนี้ถูกยกเลิกแล้ว">ดูให้แน่ก่อนพิมพ์ซ้ำ ว่ายังต้องใช้ฉลากนี้</Notice>}
-        {told === 'refused' && <Notice kind="warn" title="เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์">ฉลากเดิมยังอยู่ กดพิมพ์ซ้ำอีกครั้ง</Notice>}
-        {told === 'opened' && isUnkept && <Notice kind="warn" title="การพิมพ์ซ้ำครั้งนี้จะไม่อยู่กับบิล">พิมพ์ได้ตามปกติ แต่เก็บลงเครื่องนี้ไม่ได้ ถ้าต้องมีไว้ดูภายหลัง ให้เก็บสำเนากระดาษไว้</Notice>}
-        <p role="status" className="text-sm empty:absolute">{told === 'opened' && 'เปิดหน้าต่างพิมพ์ให้แล้ว โปรแกรมไม่รู้ว่ากระดาษออกหรือไม่ ถ้าไม่ออก ตรวจเครื่องพิมพ์ก่อน จากนั้นกดพิมพ์ซ้ำอีกครั้ง'}</p>
-        {data?.prints.map((p, i) => <OnePrint key={i} n={i + 1} its={p} returned={data.returnedLines} isBusy={isBusy} onAgain={printer && 'bill' in of ? again : undefined} />)}
+        {data?.prints.map((p, i) => <OnePrint key={i} n={i + 1} its={p} returned={data.returnedLines} isBusy={isBusy} told={told} onAgain={printer && 'bill' in of ? again : undefined} />)}
       </div>
       {paper && createPortal(<div className="paper on-label"><LabelPaper on={paper.on} size={paper.size} /></div>, document.body)}
     </Part>
   )
 }
 
-function OnePrint({ n, its, returned, isBusy, onAgain }: { n: number; its: LabelPrint; returned: readonly number[]; isBusy: boolean; onAgain: Again | undefined }) {
+function OnePrint({ n, its, returned, isBusy, told, onAgain }: { n: number; its: LabelPrint; returned: readonly number[]; isBusy: boolean; told: Told | undefined; onAgain: Again | undefined }) {
   const [typed, setTyped] = useState('')
   const wrong = typedName(typed)
   const name = its.person?.name ?? ''
@@ -114,13 +112,13 @@ function OnePrint({ n, its, returned, isBusy, onAgain }: { n: number; its: Label
       </div>
       {its.checks.length > 0 && <Notice kind="warn" quiet title="มีเรื่องที่อาจไม่ถูก"><ul className="list-disc pl-5">{its.checks.map((why) => <li key={why}>{checkWords[why] ?? `เหตุที่หน้าจอนี้ยังไม่มีคำอธิบาย (${why})`}</li>)}</ul></Notice>}
       {onAgain && !name && <TextField label="ชื่อผู้รับยา" hint="ไม่มีชื่อบนฉลากนี้ ใส่ก่อนพิมพ์ซ้ำ หรือเว้นไว้เขียนมือ" error={wrong} autoComplete="off" spellCheck={false} value={typed} onChange={setTyped} />}
-      {its.labels.map((l, i) => <OneLabel key={i} its={l} now={its.now[i]} on={onLabel(its, l, name || (wrong ? '' : typed.trim()))} isBack={l.line !== null && returned.includes(l.line)} isBusy={isBusy} why={wrong && 'แก้ชื่อผู้รับยาก่อน'} onAgain={onAgain && ((paper) => onAgain(its, l, paper))} />)}
+      {its.labels.map((l, i) => <OneLabel key={i} its={l} now={its.now[i]} on={onLabel(its, l, name || (wrong ? '' : typed.trim()))} isBack={l.line !== null && returned.includes(l.line)} isBusy={isBusy} told={told?.of === l ? told : undefined} why={wrong && 'แก้ชื่อผู้รับยาก่อน'} onAgain={onAgain && ((paper) => onAgain(its, l, paper))} />)}
     </section>
   )
 }
 
-type OneLabelProps = { its: PrintedLabel; now: LabelNow | undefined; on: OnLabel; isBack: boolean; isBusy: boolean; why: string | undefined; onAgain: ((its: OnPaper) => void) | undefined }
-function OneLabel({ its, now, on, isBack, isBusy, why, onAgain }: OneLabelProps) {
+type OneLabelProps = { its: PrintedLabel; now: LabelNow | undefined; on: OnLabel; isBack: boolean; isBusy: boolean; told: Told | undefined; why: string | undefined; onAgain: ((its: OnPaper) => void) | undefined }
+function OneLabel({ its, now, on, isBack, isBusy, told, why, onAgain }: OneLabelProps) {
   const [size, setSize] = useState<number | null>()
   const { drug, line, copies, isReprint, isChecked, code, edited } = its
   return (
@@ -137,6 +135,9 @@ function OneLabel({ its, now, on, isBack, isBusy, why, onAgain }: OneLabelProps)
         {code !== null && !(now && (now === 'same' || nowWords[now])) && <p className="text-sm">เทียบกับฉลากที่ร้านใช้ตอนนี้ไม่ได้</p>}
         {onAgain && (line === null ? <p className="text-sm">พิมพ์ซ้ำจากบิลนี้ไม่ได้ เพราะยาอาจถูกเอาออกก่อนรับเงิน</p>
           : <Button variant="outline" aria-label={`พิมพ์ซ้ำ ${drug}`} busy={isBusy} disabledReason={why ?? (size === null ? 'ข้อความยาวเกินดวง ใส่ชื่อให้สั้นลง' : undefined)} onClick={() => onAgain({ on, size: size ?? smallest })}><Printer className="size-5" />พิมพ์ซ้ำดวงนี้</Button>)}
+        {told?.isOpened === false && <Notice kind="warn" title="เบราว์เซอร์ไม่เปิดหน้าต่างพิมพ์">ฉลากเดิมยังอยู่ กดพิมพ์ซ้ำอีกครั้ง</Notice>}
+        {told?.isOpened && told.isUnkept && <Notice kind="warn" title="การพิมพ์ซ้ำครั้งนี้จะไม่อยู่กับบิล">พิมพ์ได้ตามปกติ แต่เก็บลงเครื่องนี้ไม่ได้ ถ้าต้องมีไว้ดูภายหลัง ให้เก็บสำเนากระดาษไว้</Notice>}
+        <p role="status" className="text-sm empty:absolute">{told?.isOpened && 'เปิดหน้าต่างพิมพ์ให้แล้ว โปรแกรมไม่รู้ว่ากระดาษออกหรือไม่ ถ้าไม่ออก ตรวจเครื่องพิมพ์ก่อน จากนั้นกดพิมพ์ซ้ำอีกครั้ง'}</p>
       </div>
     </div>
   )

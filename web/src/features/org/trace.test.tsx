@@ -93,8 +93,8 @@ test('BIL-03/S24 SYS-06/S36 what is said of a return leads to its bill', async (
   expect([details(), [...document.querySelectorAll('tbody a')].map((each) => each.getAttribute('href'))]).toEqual([['เลขภายในของบิล: 57', 'คืนเงิน: 12.50'], ['/sale/bills?bill=57']])
 })
 
+const saw = (label: string, id: string) => row({ kind: 'bill', label: 'บิล', change: 'event', fields: [field(label, null, id)] })
 test('LBL-04/S38 who saw the name on a label leads to its bill, and what is no bill yet leads nowhere', async () => {
-  const saw = (label: string, id: string) => row({ kind: 'bill', label: 'บิล', change: 'event', fields: [field(label, null, id)] })
   await open(save('เปิดดูฉลากที่มีชื่อหรืออายุผู้รับยา', { rows: [saw('เลขภายในของบิล', '57'), saw('เลขภายใน', '8')] }))
   expect([details().length, [...document.querySelectorAll('tbody a')].map((each) => each.getAttribute('href'))]).toEqual([2, ['/sale/bills?bill=57']])
 })
