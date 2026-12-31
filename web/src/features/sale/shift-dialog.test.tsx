@@ -513,3 +513,64 @@ test('PAY-03/S89 no scanner closes a shift or becomes money, however slow and wh
   await click(button('ปิดรอบ'))
   expect([dialog().includes('มากเกินไป') || dialog().includes('อ่านจำนวนเงินไม่ได้'), (await rows()).length]).toEqual([true, 1])
 })
+
+/** The shop closes its shifts at 18:00, and it is 17:40. comes: it gets later. */
+async function atSix(mode: 'cut' | 'remind') {
+  let now = Date.parse('2026-12-01T17:40:00+07:00')
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const its = setOf([thing(1, 'Demo Alpha (สมมติ)', {}, [price(4_500)])], setOf().lots.slice(0, 1))
+  const cutoffs = { mode, times: [{ minute: 18 * 60, weekdays: [1, 2, 3, 4, 5, 6, 7], since: now - 86_400_000 }] }
+  const real = fetch
+  vi.stubGlobal('fetch', (async (url: string, how: RequestInit) => (url === '/api/sale-set' ? new Response(JSON.stringify({ ...its, settings: { ...its.settings, cutoffs }, serverTime: now, productCount: 1, lotCount: 1 })) : real(url, how))) as typeof fetch)
+  const page = await selling(own)
+  return { ...page, comes: async (time: string) => { now = Date.parse(`2026-12-01T${time}:00+07:00`); await pass(15_000); await act(settled) } }
+}
+const status = () => line().querySelector('p')!.textContent
+test('PAY-08/S50 PAY-08/S62 the line says that the time is near, moves nothing, and at the time the shift is cut while the cart stays and is paid', async () => {
+  const { comes, does, rows, db } = await atSix('cut')
+  await does({ kind: 'open', amountSatang: 50_000 }, null)
+  await comes('17:44')
+  await shows(() => expect(line().textContent).toContain('รอบขาย เปิด'))
+  expect(status()).not.toContain('ปิดยอด')
+  await scan(code)
+  const [height, focused, buttons] = [line().className, document.activeElement, document.querySelectorAll('button').length]
+  await comes('17:45')
+  await shows(() => expect(status().startsWith('ใกล้ถึงเวลาปิดยอด 18:00 · ')).toBe(true))
+  expect([line().className, document.activeElement === focused, document.querySelectorAll('button').length, dialog(), find('[role=status]').textContent.startsWith('ใกล้ถึงเวลาปิดยอด 18:00')]).toEqual([height, true, buttons, '', true])
+  await press('F4')
+  await says('รับเงิน')
+  await comes('18:00')
+  await shows(async () => expect((await rows()).map((r) => r.kind)).toEqual(['open', 'cut']))
+  await shows(() => expect(line().textContent).toContain('รอบขาย ยังไม่นับเงิน'))
+  expect([dialog().includes('รับเงิน'), status().includes('ปิดยอด')]).toEqual([true, false])
+  await press('Enter')
+  await shows(async () => expect((await db.table<{ seq: number }>('bills').toArray()).map((b) => b.seq)).toEqual([3]))
+})
+test('PAY-08/S63 a shop that is only told goes on in the same shift, and the line says so until somebody closes it', async () => {
+  const { comes, does, rows } = await atSix('remind')
+  await comes('17:46')
+  expect(status()).not.toContain('ปิดยอด') // no shift is open
+  await does({ kind: 'open', amountSatang: 50_000 }, null)
+  await shows(() => expect(status()).toContain('ใกล้ถึงเวลาปิดยอด 18:00'))
+  await comes('18:00')
+  await shows(() => expect(status()).toContain(`ถึงเวลาปิดยอดแล้ว ${timeOf(Date.parse('2026-12-01T18:00:00+07:00'))}`))
+  const { shiftId } = (await rows())[0]!
+  await does({ kind: 'cash_in', amountSatang: 100, reason: 'สมมติ' }, shiftId)
+  await comes('18:20')
+  expect(status()).toContain('ถึงเวลาปิดยอดแล้ว')
+  await does({ kind: 'close', amountSatang: 0 }, shiftId)
+  await shows(() => expect(status()).not.toContain('ปิดยอด'))
+  expect((await rows()).map((r) => r.kind)).toEqual(['open', 'cash_in', 'close'])
+})
+test('PAY-08/S64 PAY-08/S65 PAY-08/S59 a cut over the dialog says that it was the time and that nothing typed is kept, which shift waits for a count, and nobody opened the next one', async () => {
+  const { comes, does, rows } = await atSix('cut')
+  await does({ kind: 'open', amountSatang: 50_000 }, null)
+  await see()
+  await choose(field('เงินที่นับได้'), '500')
+  expect(dialog()).not.toContain('รอนับเงิน')
+  await comes('18:00')
+  await says('ถึงเวลาปิดยอดแล้ว โปรแกรมตัดยอดและเปิดรอบใหม่ให้')
+  const [began, cut] = [timeOf(Date.parse('2026-12-01T17:40:00+07:00')), timeOf(Date.parse('2026-12-01T18:00:00+07:00'))]
+  for (const words of ['ยังไม่ได้บันทึก', 'รอนับเงิน 1 รอบ', `ตัดยอด ${cut} · เปิดเมื่อ ${began}`, `เปิดโดยเปิดต่อจากการตัดยอด ${cut}`, 'เงินเริ่มต้นไม่ทราบ', 'เงินที่ควรมีไม่ทราบ']) expect(dialog()).toContain(words)
+  expect([dialog().includes('อีกแท็บ'), field('เงินที่นับได้').value, (await rows()).length]).toEqual([false, '', 2])
+})

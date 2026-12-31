@@ -51,7 +51,7 @@ export function returnsHere(store: Pick<ReturnType<typeof returnHereStore>, 'giv
       const { reason, amountSatang, isVoid, payments } = asks
       const lines = asks.lines.map((l) => (l.lotId === noLot ? { ...l, lotId: null } : l))
       const is = await store.giveBack({ till, id, bill, staffId, at, isOpen, asks: { reason, amountSatang, isVoid, lines, payments } })
-      if (is.is === 'returned') return { is: 'returned', no: '', amountSatang: is.amountSatang }
+      if (is.is === 'returned') return { is: 'returned', no: '', amountSatang: is.amountSatang, over: is.over }
       if (is.is === 'failed') return { is: 'unknown', because: is.because === 'no_answer' ? 'here_no_answer' : is.because }
       const { because, line, amountSatang: right, was } = is
       return { is: 'refused', because: { code: because === 'amount_changed' ? because : `here_${because}`, message: was ? `ใบนี้คืนไปแล้วครั้งหนึ่ง คืนเงิน ${bahtOf(was.amountSatang)} บาท เป็นเงินสด ${bahtOf(was.cashSatang)} บาท ปิดหน้าต่างนี้แล้วดูใบคืนของบิล` : whyNot[because], ...(line !== undefined && { line }), ...(right !== undefined && { amountSatang: right }) } }

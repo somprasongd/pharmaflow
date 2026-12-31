@@ -34,6 +34,7 @@ func get(t *testing.T, pool *pgxpool.Pool, web fs.FS, path string) (int, string,
 }
 
 func TestServer(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	pool := dbtest.New(t).App
 	for _, c := range []struct {
 		name, path string
@@ -59,6 +60,7 @@ func TestServer(t *testing.T) {
 }
 
 func TestWhatBrowsersAreTold(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	app := server.New("1.2.3", dbtest.New(t).App, built, nil)
 	for path, status := range map[string]int{"/unknown-method": 501, "/": 200, "/sale": 200, "/assets/app-1.js": 200, "/assets/style.css": 200, "/assets/app-0.js": 404, "/api/health": 200, "/api/nothing": 404, "/api/me": 401} {
 		method := http.MethodGet
@@ -87,6 +89,7 @@ func TestWhatBrowsersAreTold(t *testing.T) {
 }
 
 func TestTheWorkerOfThePage(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	pool := dbtest.New(t).App
 	for _, c := range []struct {
 		path   string
@@ -112,6 +115,7 @@ func TestTheWorkerOfThePage(t *testing.T) {
 }
 
 func TestHealthWithoutDatabase(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	pool := dbtest.New(t).App
 	pool.Close()
 	status, _, body := get(t, pool, built, "/api/health")

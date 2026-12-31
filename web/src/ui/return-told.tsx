@@ -16,8 +16,9 @@ interface Till { shopId: number; deviceId: number }
 type Failed = { is: 'failed' }
 /** As return-store.ts of web/src/local has it, which says what each of these is. A page gives it, as nothing here knows a store. */
 export interface ToReturn { till: Till; id: string; billId: number; billNo: string | null; isLooked?: boolean; staffId: number; at: number; asks: Omit<BillReturnRequest, 'series' | 'seq' | 'staffId' | 'epoch'> }
-export type Outcome = { is: 'returned'; no: string; amountSatang: number } | { is: 'refused'; because: { code: string } & Partial<BillReturnConflict> & Pick<Problem, 'fields'> } | { is: 'unknown'; because: string }
-export interface Untold { id: string; at: number; staffId: number; billId: number; billNo?: string | null; amountSatang: number; cashSatang: number; isShiftOver: boolean; outcome: Outcome }
+/** over: as of Untold, when it is told once more. */
+export type Outcome = { is: 'returned'; no: string; amountSatang: number; over?: Untold['over'] | undefined } | { is: 'refused'; because: { code: string } & Partial<BillReturnConflict> & Pick<Problem, 'fields'> } | { is: 'unknown'; because: string }
+export interface Untold { id: string; at: number; staffId: number; billId: number; billNo?: string | null; amountSatang: number; cashSatang: number; over: 'closed' | 'cut' | null; outcome: Outcome }
 interface Store {
   till: () => Promise<Till | null | Failed>; giveBack: (its: ToReturn) => Promise<Outcome>; standing: (id: string) => Promise<{ as: 'none' | 'seen' | 'waits' } | Failed>; see: (id: string) => Promise<number | Failed>
 }
@@ -59,7 +60,7 @@ export const whyNotKnown = ({ because }: Extract<Outcome, { is: 'unknown' }>) =>
 
 type ToldProps = { its: Omit<Untold, 'id'>; isHere?: boolean | undefined; /** Whoever pressed is still here, so nobody can have given the money yet. */ isFresh?: boolean; onSeen: () => Promise<unknown> | undefined; children?: ReactNode }
 /** One return, and what to do with the money. children: more buttons. */
-export function Told({ its: { at, amountSatang, cashSatang, isShiftOver, outcome }, isHere, isFresh, onSeen, children }: ToldProps) {
+export function Told({ its: { at, amountSatang, cashSatang, over, outcome }, isHere, isFresh, onSeen, children }: ToldProps) {
   const [notKept, setNotKept] = useState(false)
   const [busy, setBusy] = useState(false)
   const seen = async () => { setBusy(true); const is = await onSeen(); setBusy(false); setNotKept(typeof is === 'object' && is !== null && 'is' in is) }
@@ -74,7 +75,8 @@ export function Told({ its: { at, amountSatang, cashSatang, isShiftOver, outcome
     <Notice kind="warn" title={isFresh ? `คืนแล้ว ให้เงินลูกค้า ${bahtOf(amountSatang)} บาท` : `คืนแล้ว จ่ายเงินลูกค้า ${bahtOf(amountSatang)} บาทไปแล้วหรือยัง`} actions={actions('จ่ายแล้ว')}>
       {when}<p>{parts} · {about}</p>
       {!isFresh && <p>อาจจ่ายไปแล้ว ถามคนที่กดคืนก่อน ถ้ายังไม่ได้จ่าย ให้จ่ายแล้วจึงกด</p>}
-      {isShiftOver && cashSatang > 0 && <p className="font-semibold">เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว แจ้งคนที่นับเงินรอบนั้น</p>}
+      {over && cashSatang > 0 && <p className="font-semibold">{over === 'closed' ? 'เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว แจ้งคนที่นับเงินรอบนั้น'
+        : 'เงินสดนี้เป็นของรอบขายที่ตัดยอดไปแล้ว ไม่ใช่ของรอบที่เปิดอยู่ แจ้งคนที่นับเงิน ถ้านับเงินของรอบที่เปิดอยู่ไปก่อนรู้ผลนี้ จ่ายแล้วเงินจะน้อยกว่าที่ควรมีเท่านี้ บอกเป็นเหตุผลตอนปิดรอบ'}</p>}
     </Notice>
   )
 }

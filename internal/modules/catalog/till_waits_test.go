@@ -43,6 +43,7 @@ func listed(t *testing.T, s *Service, who db.Actor, most int) (lines string) {
 
 // Every name here is made up, and what is like a drug is like one of the shop.
 func TestWhatWaitsFromTillsOneByOne(t *testing.T) {
+	dbtest.Alone(t, "comparing names has 0.9 seconds")
 	s, d := setup(t)
 	exec(t, d.Owner, tills)
 	if got := listed(t, s, owner, 20); got != "0, compared true" {
@@ -116,6 +117,7 @@ type hurried struct{ context.Context }
 func (hurried) Deadline() (time.Time, bool) { return time.Now().Add(toRead / 2), true }
 
 func TestComparingHasOneLimit(t *testing.T) {
+	dbtest.Alone(t, "comparing names has 0.9 seconds")
 	s, d := setup(t)
 	exec(t, d.Owner, tills)
 	addedAt(t, s, till(1, 1), 1, "made-up product a "+strings.Repeat("น้ำ", 60), 1, codeA) // 180 letters, and more when it is clean
@@ -140,6 +142,7 @@ func TestComparingHasOneLimit(t *testing.T) {
 }
 
 func TestMoreFromTillsThanAreCompared(t *testing.T) {
+	dbtest.Alone(t, "comparing names has 0.9 seconds")
 	s, d := setup(t)
 	one := bare(ptr("drug"))
 	one.TradeName = "Madeupol"

@@ -32,6 +32,7 @@ var seller = db.Actor{Shop: 2, Staff: 7}
 // shops is a database with two shops and a table of a module.
 func shops(t *testing.T) dbtest.DB {
 	t.Helper()
+	dbtest.Alone(t, "the tests here change how long jobs may take, and wait for them")
 	d := dbtest.New(t)
 	exec1(t, d.Owner, `insert into org.organization (name) values ('group');
 		insert into org.legal_entity (organization_id, name) values (1, 'a');

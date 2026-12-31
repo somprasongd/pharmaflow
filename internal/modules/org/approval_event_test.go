@@ -149,6 +149,7 @@ func TestApprovalsOfAPause(t *testing.T) {
 }
 
 func TestWhatIsNoApproval(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	s, owner, at, token := tills(t)
 	key, till := offline(t, s, at[1]).Key, device(t, s, token)
 	dir := t.TempDir()

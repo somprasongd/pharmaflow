@@ -31,7 +31,7 @@ export function ReturnSample() {
           goods={goodsOf(lines)} lotOf={() => lot}
         />
       </ul>
-      <Told its={{ at: Date.parse(at), staffId: 1, billId: 1, amountSatang: 9_000, cashSatang: 9_000, isShiftOver: false, outcome: { is: 'returned', no: 'RF-DEMO-1', amountSatang: 9_000 } }} onSeen={() => undefined} />
+      <Told its={{ at: Date.parse(at), staffId: 1, billId: 1, amountSatang: 9_000, cashSatang: 9_000, over: null, outcome: { is: 'returned', no: 'RF-DEMO-1', amountSatang: 9_000 } }} onSeen={() => undefined} />
       {isOpen && (
         <ReturnDialog
           billId={1} billNo="DEMO-1" lines={lines} payments={[{ method: 'cash', channel: null, amountSatang: 18_000 }]} data={data} isVoid={false} giver={{ staffId: 1, shopId: 1, now: Date.now }} returns={returns}

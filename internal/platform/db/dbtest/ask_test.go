@@ -24,6 +24,7 @@ func (f *failing) Fatalf(format string, about ...any) {
 }
 
 func TestDatabaseThatDoesNotAnswer(t *testing.T) {
+	Alone(t, "it changes how long all of them wait")
 	d := New(t)
 	if err := Exec(t, d.Owner, `insert into org.organization (name) values ('group'); insert into org.legal_entity (organization_id, name) values (1, 'a');
 		insert into org.shop (legal_entity_id, name) values (1, 'one')`); err != nil {

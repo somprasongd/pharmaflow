@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -67,6 +68,7 @@ func Empty(t testing.TB) DB {
 
 func create(t testing.TB, from string) DB {
 	t.Helper()
+	together(t)
 	url, name := address(t), "pf_test_"+strings.ToLower(rand.Text())
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
@@ -79,7 +81,7 @@ func create(t testing.TB, from string) DB {
 
 // For each drop PostgreSQL writes everything to the disk, which took more time than the tests. Those that wait at the
 // same moment share that, so a test goes on while it happens. PostgreSQL also ends what it began when this program is
-// gone. The number is small because each has a connection, and up to 9 packages share the 100 of the server.
+// gone. The number is small because each has a connection, and all packages share those of the server (together.go).
 var (
 	drops   = make(chan struct{}, 4)
 	notGone = make(chan error, 1) // the next test tells it
@@ -139,6 +141,8 @@ func As(t testing.TB, name, account string) *pgxpool.Pool {
 	}
 	conf.ConnConfig.Database = name
 	conf.ConnConfig.RuntimeParams["lock_timeout"] = "60000" // two connections of a test that wait for each other
+	// A test that makes many databases, one after the other, does not keep the connections to all.
+	conf.MaxConnIdleTime, conf.HealthCheckPeriod = 2*time.Second, time.Second
 	conf.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		return run(ctx, conn, "set session authorization "+pgx.Identifier{account}.Sanitize())
 	}
@@ -173,6 +177,7 @@ func NewWithCentralData(t testing.TB) DB {
 
 func copyOf(t testing.TB, m *template) DB {
 	t.Helper()
+	together(t) // before the template, for which the others would wait
 	d := create(t, m.migrated(t))
 	migrate(t, d.Owner) // nothing is missing, but who may create temporary things in the database is not copied
 	return d

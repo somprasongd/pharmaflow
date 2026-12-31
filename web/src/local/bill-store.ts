@@ -9,6 +9,7 @@ import { isOfDevice, isOfOther, originOf, originTables, troublesOf, type Trouble
 import { isSame, type TillRow } from './sale-store'
 import { dropSeries, isAnswered, isGiven, keepNumber, lastNumberOf, seriesTables } from './series-store'
 import { addRow, join, noteApart, openOf, rowFrom, rowsOf, shiftsOf } from './shift'
+import { cutRow, dueOf, isCutBy } from './shift-cut'
 import { withAdded } from './added-products'
 import type { AddedRow } from './new-product'
 import type { Failed, Store } from './store'
@@ -126,7 +127,7 @@ export function billStore({ db, inOne, watch }: Store) {
   const isBillOf = ({ till, from, epoch, mayGo }: Whose, bill: KeptBill) => mayGo && isSame(bill, till) && isOfDevice(bill, from) && isOf(bill, epoch)
 
   return {
-    /** The number, the bill and what it takes of the lots, or nothing. When no shift is open that is one more of these, and goes just before the bill. */
+    /** The number, the bill and what it takes of the lots, or nothing. When no shift is open, or a time of the shop cuts the one that is, that is one more of these, and goes just before the bill. */
     sell: ({ set, code, around, checked, tendered, others = [], approvals = [] }: Sale) => withShift((isWithShift) => inOne('rw', [rows, products, added, lots, bills, tables.held, tables.numbers, origin.server, db.table('events'), ...(isWithShift ? [shiftsOf(db)] : [])], async (): Promise<Sold> => {
       const { id } = checked.bill
       // Before all else: what it took may be why the cart is not ready any more.
@@ -161,8 +162,9 @@ export function billStore({ db, inOne, watch }: Store) {
       if (here.some((l) => l!.expiresOn !== days.get(l!.id))) return refused('data_changed')
 
       const device = { ...set, installation: from?.installation, deviceAddedAt: from?.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }
-      const shifts = isWithShift ? (await rowsOf(db, device)).rows : []
-      const open = openOf(shifts)
+      const kept = isWithShift ? await rowsOf(db, device) : { rows: [], damaged: [] }
+      const [due, isOpen] = [isWithShift ? await dueOf(db, kept) : null, openOf(kept.rows)]
+      const open = isCutBy(due, around.at) ? null : isOpen
       const next = { series: given.series, seq: given.seq + 1 }
       const last = nextNumber(isWithShift && !open ? { ...given, ...next } : given, around.at)
       const no = numberOf(last)
@@ -175,8 +177,8 @@ export function billStore({ db, inOne, watch }: Store) {
       }
       const bill: KeptBill = { id, shopId: set.shopId, deviceId: set.deviceId, series: last.series, seq: last.seq, no, epoch: info.epoch, soldWith: { epoch: info.epoch, at: info.serverTime }, state: 'waiting', content: contentOf(checked, around, info.shop, no, { others, cash, tendered }, its.picks, approvals), took: its.took, sentAt: null, ...(!isWithShift && { isNoShift: true }) }
       if (isWithShift) {
-        const shift = open ?? rowFrom(device, next, { staffId: around.person.id, at: around.at }, { kind: 'open', amountSatang: null, isByProgram: true })!
-        if (!open) await addRow(db, shifts, shift)
+        const shift = open ?? (isCutBy(due, around.at) ? cutRow(device, next, due, around.at) : rowFrom(device, next, { staffId: around.person.id, at: around.at }, { kind: 'open', amountSatang: null, isByProgram: true })!)
+        if (!open) await addRow(db, kept.rows, shift)
         await join(db, shift)
       } else await noteApart(db, device, bill)
       await bills.add(bill)

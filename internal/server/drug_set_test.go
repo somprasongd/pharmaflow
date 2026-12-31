@@ -14,6 +14,7 @@ import (
 )
 
 func TestDrugSetOfADevice(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	d := dbtest.NewWithCentralData(t)
 	token, second := strings.Repeat("a", 43), strings.Repeat("b", 43)
 	if err := dbtest.Exec(t, d.Owner, `insert into org.organization (name) values ('group'); insert into org.legal_entity (organization_id, name) values (1, 'a');

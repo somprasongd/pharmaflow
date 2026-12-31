@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
 )
 
@@ -46,6 +47,7 @@ func at(shop, staff int64, key string) *client {
 var checksOfState = regexp.MustCompile(`"state":\{"checks":.*?,"unitChanges"`)
 
 func TestReceiptsThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
 	c, owner := start(t, api.Spec)
 	exec := func(sql string) {
 		t.Helper()

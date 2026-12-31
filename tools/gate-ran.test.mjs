@@ -118,6 +118,11 @@ test('gate/S58 a Go package that takes too long says which tests took the time',
   const ended = [3, 1, 5, 2, 4].flatMap((seconds) => [{ Action: 'run', Test: `Test${seconds}`, Time: at(0) }, { Action: 'pass', Test: `Test${seconds}`, Elapsed: seconds }])
   const cut = await read([...ended, { Action: 'run', Test: 'TestCut', Time: at(15) }, { Action: 'output', Test: 'TestCut', Output: 'panic: test timed out after 20s\n' }, { Action: 'fail', Elapsed: 20, Time: at(19.5) }])
   assert.match(cut.at(-1), /^ช้า shop\/a ใช้ 20 วินาที .*: Test5 5\.0, TestCut 4\.5 \(ยังไม่จบ\), Test4 4\.0, Test3 3\.0, Test2 2\.0$/)
+
+  const waits = ['TestDone', 'TestNow', 'TestQueued'].flatMap((Test) => [{ Action: 'run', Test, Time: at(0) }, { Action: 'pause', Test, Time: at(0) }])
+  const goes = (Test, seconds) => ({ Action: 'cont', Test, Time: at(seconds) })
+  const beside = await read([...waits, goes('TestDone', 1), { Action: 'pass', Test: 'TestDone', Elapsed: 15 }, goes('TestNow', 16), { Action: 'output', Test: 'TestNow', Output: 'panic: test timed out after 20s\n' }, { Action: 'fail', Elapsed: 20, Time: at(20) }])
+  assert.match(beside.at(-1), /: TestDone 15\.0, TestNow 4\.0 \(ยังไม่จบ\)$/, 'and not one that never began')
 })
 
 test('gate/S59 one setting is enough for the Go tests, and they say which', async (t) => {
