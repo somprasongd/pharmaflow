@@ -3275,7 +3275,7 @@ components:
       properties:
         canMerge: { type: boolean, description: "mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product" }
         productId: { type: integer, format: int64, description: "The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it" }
-        nextWhys: { type: array, items: { type: string }, description: "Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. Empty: none about the product, or there is none yet. What else is in a bill may still stop it" }
+        nextWhys: { type: array, items: { type: string }, description: "Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. new_barcode_of_drug: it counts as itself, and the barcode that the device sent was that of a drug or of what may be one. Empty: none about the product, or there is none yet. What else is in a bill may still stop it" }
         makesOther: { $ref: "#/components/schemas/BillMadeProduct" }
         mergedInto: { $ref: "#/components/schemas/BillMainProduct" }
     BillMadeProduct:
@@ -6292,7 +6292,7 @@ components:
         version: { type: integer, format: int32, description: "As it was in chosen or toChooseAgain for this audience and symptom when the person looked. 0: nothing was chosen" }
     LabelSet:
       type: object
-      required: [shopId, deviceId, textsVersion, texts, productsVersion, products]
+      required: [shopId, deviceId, textsVersion, texts, productsVersion, products, toTick]
       properties:
         shopId: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
@@ -6300,6 +6300,7 @@ components:
         texts: { type: [array, "null"], items: { $ref: "#/components/schemas/DrugLabel" }, description: "Every label of the central data that is in use, the same in every shop, and those that the shop wrote and that may be used. Null: the device has this version" }
         productsVersion: { type: string, description: "The same for products" }
         products: { type: [array, "null"], items: { $ref: "#/components/schemas/LabelsOfProduct" }, description: "What ProductLabels says of each that this shop sells and has not suspended, with the code of a label in place of the label. Of one that is not here nothing is known. Null: the device has this version" }
+        toTick: { $ref: "#/components/schemas/LabelPhrases", description: "What somebody can put in the field for warnings as they print, as in GET /api/label-phrases and only for that field. Always here, as it is small" }
     LabelsOfProduct:
       type: object
       required: [id, labelKey, labels, toChoose, noneBecause, chosen, isToChooseAgain]

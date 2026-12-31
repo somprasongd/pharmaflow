@@ -298,7 +298,7 @@ const (
 	NewClassNoRight   = "new_class_no_right"  // who said the class might not then, or was not here. With this one and the next nobody has confirmed the product
 	NewClassUnproven  = "new_class_unproven"  // nobody can tell whether they said it and might: no PIN that is right proves it, the bill does not say who or when, that time cannot be right, somebody saved the person or a right since, or the server was restored since
 	NewClassDiffers   = "new_class_differs"   // the product, or the one that has the barcode, is not what the bill says. It stays as it is
-	NewBarcodeOfDrug  = "new_barcode_of_drug" // with NewBarcodeTaken: what has it is a drug, or may be one
+	NewBarcodeOfDrug  = "new_barcode_of_drug" // what has it is a drug, or may be one. Alone when somebody made the product from a bill and split it again
 	NewProductWrong   = "new_product_wrong"   // a line is of none that the bill describes, or no line is of one that it describes
 )
 

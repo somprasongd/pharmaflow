@@ -14,6 +14,7 @@ import { Empty } from '@/ui/empty'
 import { FileButton } from '@/ui/file-button'
 import { CheckboxField, DateField, RadioField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
+import { ofShop, Phrases, type Phrase, type Ticked } from '@/ui/phrases'
 import { Page } from '@/ui/page'
 import { List, Part } from '@/ui/part'
 import { PictureSlot } from '@/ui/picture-slot'
@@ -115,6 +116,12 @@ function PinSample({ onClose }: { onClose: () => void }) {
   )
 }
 
+const phrases: Phrase[] = [ofShop({ id: 1, text: 'คำเตือนของร้าน (สมมติ)' }), { code: 'DEMO', part: 'warning', text: 'ข้อความกลาง (สมมติ) {n} ครั้ง', marks: ['n'] }]
+function PhrasesSample() {
+  const [picked, setPicked] = useState<Ticked[]>([])
+  return <section><Phrases listed={phrases} picked={picked} onPick={setPicked} isHere={() => false} isTried /></section>
+}
+
 export function Samples() {
   const [dark, setDark] = useState(false)
   const [theme, setTheme] = useState('mangosteen')
@@ -181,6 +188,7 @@ export function Samples() {
           <output>ยืนยัน {confirmed} ครั้ง</output>
         </section>
         <PictureSample />
+        <PhrasesSample />
         <SaleGates />
         <ReturnSample />
         <Tabs

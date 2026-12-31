@@ -819,7 +819,7 @@ export interface BillAddedProduct {
   canMerge: boolean;
   /** The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it */
   productId?: number;
-  /** Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. Empty: none about the product, or there is none yet. What else is in a bill may still stop it */
+  /** Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. new_barcode_of_drug: it counts as itself, and the barcode that the device sent was that of a drug or of what may be one. Empty: none about the product, or there is none yet. What else is in a bill may still stop it */
   nextWhys: string[];
   makesOther?: BillMadeProduct;
   mergedInto?: BillMainProduct;
@@ -5503,6 +5503,8 @@ export interface LabelSet {
      * @nullable
      */
   products: LabelsOfProduct[] | null;
+  /** What somebody can put in the field for warnings as they print, as in GET /api/label-phrases and only for that field. Always here, as it is small */
+  toTick: LabelPhrases;
 }
 
 /**

@@ -248,3 +248,24 @@ test('OFF-01/S378 the shop and who is on duty, and what is missing', async () =>
   expect(await shopOnLabel(store([1]), { shop: { ...set.shop, addressShort: null, taxAddress: 'ที่อยู่ภาษีสมมติ', phone: null } }, at)).toEqual({ ...shop, address: null, phone: null, pharmacists: [one], missing: ['address', 'phone'] })
   expect((await shopOnLabel(store([1]), null, at)).missing).toEqual(['name', 'address', 'phone'])
 })
+
+test('LBL-05/S16 LBL-05/S17 LBL-05/S18 the warnings to tick come with the labels, and a device that kept them before that asks at once and gets no text again', async () => {
+  const store = await filled()
+  const its = { phrases: [{ code: 'PHR-1', part: 'warning' as const, text: 'คำเตือนกลางสมมติ', marks: [] }], warnings: [{ id: 5, text: 'คำเตือนร้านสมมติ' }] }
+  expect(await store.labels.toTick(sold())).toEqual({ phrases: [], warnings: [] })
+  const rows = store.db.table('labels')
+  const { toTick: _, ...before } = await rows.get('labels 1')
+  await rows.put(before)
+  expect([await store.labels.toTick(sold()), await store.labels.read(sold(), 1)]).toEqual([null, known])
+  const asked = await store.ask()
+  expect(asked).toMatchObject({ haveTexts: 't1', haveProducts: 'p1' })
+  const same = labelSet({ texts: null, products: null, toTick: its })
+  expect(await store.labels.take(same, asked)).toEqual(saved)
+  expect([await store.labels.toTick(sold()), await store.labels.asking(sold(), null), await store.labels.read(sold(), 1)]).toEqual([its, null, known])
+  expect([await store.labels.toTick(sold(undefined, { epoch: 'b' })), await store.labels.toTick(sold(undefined, { deviceId: 8 }))]).toEqual([null, null])
+  expect(await store.keep({ ...same, toTick: { ...its, warnings: [{ id: 5, text: '' }] } })).toMatchObject({ because: 'wrong', where: '.toTick.warnings.0.text' })
+  // A server from before it was said does not make it ask again and again.
+  expect(await store.keep({ ...same, toTick: undefined })).toEqual(saved)
+  expect([await store.labels.toTick(sold()), await store.labels.asking(sold(undefined, { serverTime: later * 1e10 }), null)]).toEqual([null, null])
+})
+test('LBL-05/S17 a device that has no labels has no warnings to tick', async () => { expect(await open().labels.toTick(sold())).toBeNull() })

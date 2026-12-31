@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
@@ -477,4 +479,51 @@ func TestUnitOfAMergeStays(t *testing.T) {
 	if a, b := rename(), factor(); a != "<nil>" || b != "<nil>" {
 		t.Errorf("POS-03/S162 split: %s, %s", a, b)
 	}
+}
+
+// Who may not classify drugs is here the owner. The till says that it is no drug, and its barcode is that of one. That the page of the bill says the same is in the tests of sale.
+func TestTheBarcodeOfADrugIsNotForgotten(t *testing.T) {
+	s, d := merging(t)
+	drug, _, box := forSale(t, s, "Made-up Drug")
+	other, _, otherBox := forSale(t, s, "Made-up Other")
+	exec(t, d.Owner, fmt.Sprintf("update catalog.product set kind = 'drug', legal_class = 'dangerous', kind_by = 2, kind_at = now(), needs_pharmacist = false, checked_by = 2, checked_at = now() where id = %d", drug))
+	put(t, s, owner, drug, box, codeA)
+	one := fromTill(1, "ของสมมติ")
+	one.Barcode, one.Line, one.Device = ptr(codeA), ptr("sale.sale_line:1"), 1
+	bill := func(who db.Actor, main, unit int64) string {
+		return said(dbtest.Write(t, s.db, who, func(ctx context.Context, tx *db.Tx) error {
+			does := audit.Do(ctx, tx, "bill.made_up", "")
+			_, _, err := s.MergeFromTill(ctx, tx, one, Same{Main: main, Unit: unit, Version: read(t, s, owner, main).version})
+			return cmp.Or(err, does)
+		}))
+	}
+	page := func(who db.Actor, main, unit int64) string {
+		id := number(t, d, "select max(product_id)::text from catalog.till_product")
+		if main == 0 {
+			return apart(t, s, d, who, id)
+		}
+		return merge(t, s, who, id, asSeen(t, s, id, main, unit))
+	}
+	next := func(what, want string) {
+		t.Helper()
+		_, got := sent(t, s, till(1, 1), FromTill{ID: one.ID, Name: one.Name, Unit: one.Unit, Satang: one.Satang})
+		equal(t, "POS-03/S235 the next bill, "+what, got, want)
+	}
+	const waits, no = "[barcode_of_drug]", "pharmacist_only"
+	equal(t, "POS-03/S230 straight into another thing, or into the drug", bill(owner, other, otherBox)+" "+bill(owner, drug, box), no+" <nil>")
+	next("while it is that drug", "[class_differs]")
+	equal(t, "POS-03/S235 who pressed wrong splits them", page(owner, 0, 0), "<nil>")
+	next("split", waits)
+	equal(t, "POS-03/S235 then into another thing on its page, or into the drug again", page(owner, other, otherBox)+" "+page(owner, drug, box)+" "+page(owner, 0, 0), no+" <nil> drug <nil>")
+	exec(t, d.Owner, "update catalog.product_barcode set removed_at = now(), removed_by = 1")
+	next("the drug has it no more", waits)
+	equal(t, "POS-03/S235 nor then", page(owner, other, otherBox), no)
+
+	put(t, s, owner, drug, box, codeA)
+	one.ID = [16]byte{2}
+	equal(t, "POS-03/S230 who may classify drugs, and only they split it", bill(pharmacist, other, otherBox)+" "+page(owner, 0, 0), "<nil> "+no)
+	next("they have looked", "[]")
+	equal(t, "POS-03/S235 they split it, and somebody else goes on", page(pharmacist, 0, 0)+" "+page(owner, other, otherBox), "<nil> "+no)
+	next("a pharmacist split them", waits)
+	equal(t, "POS-03/S235 on its page too, only they split it", page(pharmacist, other, otherBox)+" "+page(owner, 0, 0), "<nil> "+no)
 }

@@ -104,8 +104,8 @@ type mergeDone struct {
 	at        *catalogapi.BarcodePlace
 }
 
-// merging is mergeProduct in a transaction. from: the bill from which it is made, and then the caller has said with audit.Do what it does. Nil: from none.
-func (s *Service) merging(id int64, in catalogapi.ProductMerge, from *FromTill, did *mergeDone) func(context.Context, *db.Tx) error {
+// merging is mergeProduct in a transaction. isFromBill: it was made from a bill just now, and the caller has said with audit.Do what it does.
+func (s *Service) merging(id int64, in catalogapi.ProductMerge, isFromBill bool, did *mergeDone) func(context.Context, *db.Tx) error {
 	return func(ctx context.Context, tx *db.Tx) error {
 		*did = mergeDone{} // Write may run again
 		who := tx.Actor()
@@ -181,14 +181,11 @@ func (s *Service) merging(id int64, in catalogapi.ProductMerge, from *FromTill, 
 		if needs = needs || needsClassifier(its, main); needs && !isPharmacist {
 			return errMergeClassify
 		}
-		if from != nil {
-			isOther, err := from.isOfOtherDrug(ctx, tx, in.IntoId)
-			if err != nil {
-				return err
-			} else if isOther && !isPharmacist {
+		if its.BarcodeDrug != nil && *its.BarcodeDrug != in.IntoId {
+			if !isPharmacist {
 				return errBarcodeOfDrug
 			}
-			needs = needs || isOther
+			needs = true
 		}
 		needs = needs || isPharmacist && isDrug(b.details) && (did.isNowDrug || a.details.IngredientsKnown == catalogapi.IngredientsUnknown) // who may say so said what it is
 		if names, err := q.ListUnitsWithBarcode(ctx, id); err != nil {
@@ -202,7 +199,7 @@ func (s *Service) merging(id int64, in catalogapi.ProductMerge, from *FromTill, 
 		} else if len(did.shops) > 0 {
 			return errMainNotReady
 		}
-		if from == nil {
+		if !isFromBill {
 			if err := audit.Do(ctx, tx, productMerged, ""); err != nil {
 				return err
 			}
@@ -225,7 +222,7 @@ func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in c
 		return done, refused, errSameProduct
 	}
 	var did mergeDone
-	err = s.db.Write(ctx, who, s.merging(id, in, nil, &did))
+	err = s.db.Write(ctx, who, s.merging(id, in, false, &did))
 	if did.at != nil {
 		refused = catalogapi.MergeRefused{Code: errBarcodeOnUnit.Code, Message: errBarcodeOnUnit.Message, At: did.at}
 	} else if len(did.shops) > 0 {
@@ -260,12 +257,10 @@ type Same struct {
 	Version    int32 // of the main one, as this person saw it
 }
 
-// MergeFromTill makes a product as AddFromTill does, without its barcode, and merges it with the rights and refusals of mergeProduct. When the barcode is that of another drug, only who may classify drugs may. shops: with the error, those that stop
+// MergeFromTill makes a product as AddFromTill does for a line, and merges it with the rights and refusals of mergeProduct. When the barcode is that of another drug, only who may classify drugs may. shops: with the error, those that stop
 // it, for NameShops. With any error the caller lets go of the transaction, and nothing is left. The caller has said with audit.Do what it does.
 func (s *Service) MergeFromTill(ctx context.Context, tx *db.Tx, in FromTill, is Same) (isNowDrug bool, shops []int64, err error) {
-	bare := in
-	bare.Barcode = nil
-	made, err := s.AddFromTill(ctx, tx, bare)
+	made, err := s.AddFromTill(ctx, tx, in)
 	if err != nil {
 		return false, nil, err
 	} else if made.Product == 0 {
@@ -276,7 +271,7 @@ func (s *Service) MergeFromTill(ctx context.Context, tx *db.Tx, in FromTill, is 
 		seen = 1
 	}
 	var did mergeDone
-	err = s.merging(made.Product, catalogapi.ProductMerge{Version: seen, IntoId: is.Main, IntoVersion: is.Version, UnitId: is.Unit}, &in, &did)(ctx, tx)
+	err = s.merging(made.Product, catalogapi.ProductMerge{Version: seen, IntoId: is.Main, IntoVersion: is.Version, UnitId: is.Unit}, true, &did)(ctx, tx)
 	if !made.IsNew && errors.Is(err, errChanged) {
 		err = errIsThere
 	}

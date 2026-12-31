@@ -262,3 +262,21 @@ test('LBL-03/S116 a draft of another drug says of which one and how it is not th
   await push(accept)
   await until(() => { for (const one of words) expect(box()?.textContent).toContain(one) })
 })
+
+test.each<[string, OwnRevision[], number | undefined]>([
+  ['the one before', [draft(2), draft(1, { drugKey: 'old' })], 1],
+  ['one that was refused', [draft(2), revision(1, { drugKey: 'old', isAccepted: false, reason: 'เหตุผลสมมติ' })], 1],
+  ['one before a draft of the drug as it is now', [draft(3), draft(2), draft(1, { drugKey: 'old' })], 1],
+  ['one after what is accepted', [draft(3), draft(2, { drugKey: 'old' }), revision(1)], 2],
+  ['none', [draft(2), draft(1)], undefined],
+  ['one that a pharmacist has accepted another one after', [draft(3), revision(2), draft(1, { drugKey: 'old' })], undefined],
+])('LBL-03/S119 a draft goes on from words of the drug as it was, and who accepts it sees that as who wrote it did: %s', async (_, revisions, number) => {
+  pages[12] = page(12, [own(5, 7, revisions)])
+  await open()
+  await says('ร่างฉบับที่')
+  const words = 'เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน'
+  expect([part().textContent.includes(words), part().textContent.includes(`ฉบับที่ ${number} ${words}`)]).toEqual([!!number, !!number])
+  await push(accept)
+  await until(() => expect(box()?.textContent).toContain('รับให้ทุกสาขา'))
+  expect(box()!.textContent.includes(`ฉบับที่ ${number} ${words}`)).toBe(!!number)
+})

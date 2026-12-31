@@ -208,13 +208,14 @@ func (q *Queries) AddSentPicture(ctx context.Context, arg AddSentPictureParams) 
 }
 
 const addTillProduct = `-- name: AddTillProduct :exec
-insert into catalog.till_product (from_device, made_for, product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at, confirmed_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, case when $14::boolean then $13::timestamptz end)
+insert into catalog.till_product (from_device, made_for, barcode_drug, product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at, confirmed_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, case when $15::boolean then $14::timestamptz end)
 `
 
 type AddTillProductParams struct {
 	Device      int64
 	MadeFor     *string
+	BarcodeDrug *int64
 	Product     int64
 	TillID      pgtype.UUID
 	Name        string
@@ -233,6 +234,7 @@ func (q *Queries) AddTillProduct(ctx context.Context, arg AddTillProductParams) 
 	_, err := q.db.Exec(ctx, addTillProduct,
 		arg.Device,
 		arg.MadeFor,
+		arg.BarcodeDrug,
 		arg.Product,
 		arg.TillID,
 		arg.Name,
@@ -621,7 +623,7 @@ func (q *Queries) FindSentPicture(ctx context.Context, arg FindSentPictureParams
 }
 
 const findTillProduct = `-- name: FindTillProduct :one
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at, main.checked_at) is not null or coalesce(t.class_said is not null and m.needs_classifier and main.kind <> 'drug' and not main.named_like_drug and not main.needs_pharmacist, false))::boolean as was_checked, main.id as main_id, main.trade_name as main_name, into_unit.name as main_unit, m.factor as main_factor, main.kind as main_kind, main.legal_class as main_class,
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, t.barcode_drug, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at, main.checked_at) is not null or coalesce(t.class_said is not null and m.needs_classifier and main.kind <> 'drug' and not main.named_like_drug and not main.needs_pharmacist, false))::boolean as was_checked, main.id as main_id, main.trade_name as main_name, into_unit.name as main_unit, m.factor as main_factor, main.kind as main_kind, main.legal_class as main_class,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id left join catalog.product_unit into_unit on into_unit.id = m.into_unit_id
 where t.from_shop = $1::bigint and t.from_device = $2::bigint and t.till_id = $3
@@ -640,6 +642,7 @@ type FindTillProductRow struct {
 	UnitName      string
 	PriceSatang   int64
 	ClassSaid     *string
+	BarcodeDrug   *int64
 	NamedLikeDrug bool
 	Kind          *string
 	LegalClass    *string
@@ -664,6 +667,7 @@ func (q *Queries) FindTillProduct(ctx context.Context, arg FindTillProductParams
 		&i.UnitName,
 		&i.PriceSatang,
 		&i.ClassSaid,
+		&i.BarcodeDrug,
 		&i.NamedLikeDrug,
 		&i.Kind,
 		&i.LegalClass,
@@ -2695,25 +2699,26 @@ select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, t.name as t
   (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked, (t.id is not null)::boolean as from_till,
   (p.kind is null or p.kind = 'drug' or p.was_drug or p.needs_pharmacist or p.named_like_drug or t.class_said is not null)::boolean as may_be_drug,
   (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}' and coalesce(p.legal_class in ('general', 'dangerous', 'special'), true))::boolean as can_be_sold,
-  exists (select from catalog.product_merge o where o.into_id = p.id and o.undone_at is null)::boolean as is_main, m.into_id, m.into_unit_id
+  exists (select from catalog.product_merge o where o.into_id = p.id and o.undone_at is null)::boolean as is_main, m.into_id, m.into_unit_id, t.barcode_drug
 from catalog.product p left join catalog.till_product t on t.product_id = p.id left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null where p.id = $1
 `
 
 type ReadToMergeRow struct {
-	Version    int32
-	TradeName  string
-	Kind       *string
-	LegalClass *string
-	ClassSaid  *string
-	TillName   *string
-	IsChecked  bool
-	WasChecked bool
-	FromTill   bool
-	MayBeDrug  bool
-	CanBeSold  bool
-	IsMain     bool
-	IntoID     *int64
-	IntoUnitID *int64
+	Version     int32
+	TradeName   string
+	Kind        *string
+	LegalClass  *string
+	ClassSaid   *string
+	TillName    *string
+	IsChecked   bool
+	WasChecked  bool
+	FromTill    bool
+	MayBeDrug   bool
+	CanBeSold   bool
+	IsMain      bool
+	IntoID      *int64
+	IntoUnitID  *int64
+	BarcodeDrug *int64
 }
 
 // may_be_drug: it is one, may be one, or somebody said once that it is. Only the first of those has a legal class that counts. can_be_sold: as PricedUnits.
@@ -2735,6 +2740,7 @@ func (q *Queries) ReadToMerge(ctx context.Context, id int64) (ReadToMergeRow, er
 		&i.IsMain,
 		&i.IntoID,
 		&i.IntoUnitID,
+		&i.BarcodeDrug,
 	)
 	return i, err
 }

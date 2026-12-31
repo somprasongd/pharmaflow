@@ -105,7 +105,7 @@ func TestLabelSetOfADevice(t *testing.T) {
 	}
 	is("OFF-01/S365 after the first one", token, "/labels", 200, `"textsVersion":"`)
 
-	exec("revoke select on drugref.label_target from pharmaflow_app") // the last thing that it reads
+	exec("revoke select on label.own_warning from pharmaflow_app") // the last thing that it reads
 	is("OFF-01/S364 it fails halfway", second, "/labels", 500, `"code":"internal"`)
 	is("OFF-01/S365 the set to sell with, when labels fail", second, "", 200, `"productCount":200`)
 	is("OFF-01/S365 what drugs are checked with, when labels fail", second, "/drugs", 200, `"data":{`)
