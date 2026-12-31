@@ -191,7 +191,7 @@ const shown = [
       {looksOf(original).length > 0 && <StatusBadge kind="warn">มีเรื่องให้ดู</StatusBadge>}
     </span>
   ) }),
-  column.display({ id: 'counted', header: 'นับได้', meta: number, cell: ({ row: { original } }) => <>{original.cash && isOwnLater(original) ? <>{satang(original.cash.countedSatang ?? null)}<Under>ทั้งลิ้นชัก {satang(original.countedSatang)}</Under></> : atClose(original, original.countedSatang)}{original.isClosed && !countedWith(original) && <Under>นำออก {removedWords(original)}</Under>}</> }),
+  column.display({ id: 'counted', header: 'นับได้', meta: number, cell: ({ row: { original } }) => <>{isOwnLater(original) ? original.cash && satang(original.cash.countedSatang ?? null) : atClose(original, original.countedSatang)}{isOwnLater(original) && <Under>ทั้งลิ้นชัก {satang(original.countedSatang)}</Under>}{original.isClosed && !countedWith(original) && <Under>นำออก {removedWords(original)}</Under>}</> }),
 ]
 const columns = column.columns(shown)
 const withCash = column.columns([...shown,

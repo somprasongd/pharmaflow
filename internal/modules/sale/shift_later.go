@@ -183,7 +183,14 @@ func (c laterCounts) compare(rows []saledb.ListShiftsRow, all []madeShift) {
 		to := *one.out.Cash
 		made[key], to.FloatSatang, to.IsFloatFromCount = &to, nil, false
 		to.Unsure = slices.Clone(to.Unsure)
-		addUnsure(&to, next.out.Cash.Unsure)
+		for _, why := range next.out.Cash.Unsure { // what came after the count changes no sum of this one
+			if next.upTo == nil || slices.Contains([]saleapi.ShiftUnsureWhy{saleapi.CashUnknown, saleapi.SeriesNotGiven, saleapi.ByTime, OpenedAgain, BeforeOpen}, why.Why) {
+				addUnsure(&to, []saleapi.ShiftUnsure{why})
+			}
+		}
+		if next.upTo != nil {
+			addUnsure(&to, next.upTo.out.Cash.Unsure)
+		}
 		var net int64
 		for _, at := range c.chainTo(key) {
 			was := places[at].out.Cash

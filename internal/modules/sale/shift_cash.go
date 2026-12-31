@@ -17,7 +17,8 @@ type madeShift struct {
 	begin, end, counted *saledb.EventsOfShiftsRow // counted: the first count while it was open, or the one for the shifts that were cut before it. Nil: there is none
 	bills               saledb.BillsOfShiftsRow
 	back                []saledb.ReturnsOfShiftsRow
-	isElsewhere         bool // the numbers of the series that it was opened in do not prove that nothing is missing
+	upTo                *madeShift // only what its numbers up to counted leave unsure. Nil: nobody counted
+	isElsewhere         bool       // the numbers of the series that it was opened in do not prove that nothing is missing
 }
 
 // mostCash is the most that one event can say went in or out, 10,000 million baht, as for a bill in sale.cash_of. So no sum of them is too large.
@@ -47,6 +48,11 @@ func addCash(ctx context.Context, r db.Reader, all []madeShift) error {
 		}
 		in.Devices, in.Series, in.Seqs, in.Untils = append(in.Devices, one.begin.DeviceID), append(in.Series, one.begin.Series), append(in.Seqs, one.begin.Seq), append(in.Untils, until)
 		places, begins = append(places, one), append(begins, one.begin.ID)
+		if one.counted != nil && one.counted.Settled != nil {
+			one.upTo = &madeShift{out: saleapi.Shift{Cash: &saleapi.ShiftCash{}}}
+			in.Devices, in.Series, in.Seqs, in.Untils = append(in.Devices, one.begin.DeviceID), append(in.Series, one.begin.Series), append(in.Seqs, one.begin.Seq), append(in.Untils, one.counted.Seq)
+			places, begins = append(places, one.upTo), append(begins, one.begin.ID)
+		}
 	}
 	bills, err := q.BillsOfShifts(ctx, asks)
 	if err != nil {

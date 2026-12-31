@@ -280,6 +280,9 @@ func TestWhoMovedCashUsedTheDevice(t *testing.T) {
 		d.seq++
 		d.at = d.at.Add(time.Hour)
 		text := fmt.Sprintf(`{"eventId":"%s","shiftId":"%s","series":"%s","seq":%d,"kind":"%s","at":"%s","staffId":%s,"amountSatang":5,"reason":"x"}`, event(d.seq), event(900), d.series, d.seq, kind, d.at.Format(time.RFC3339), staff)
+		if kind == shiftSettled {
+			text = strings.Replace(text, "}", `,"isClosing":false,"settles":["`+event(901)+`"]}`, 1)
+		}
 		if err := dbtest.Within(t, "the answer for money", func(ctx context.Context) error {
 			all, err := d.takeShiftEvents(ctx, db.Actor{Shop: 1, Staff: 4, Device: 1}, clock, []string{text})
 			if err == nil && !slices.Equal(all, []saleapi.ShiftEventResult{saleapi.Ok}) {
@@ -292,7 +295,7 @@ func TestWhoMovedCashUsedTheDevice(t *testing.T) {
 		return d.rows(t, "select concat_ws(' ', amount, user_check, nullif(array_to_string(checks, '+'), '')) from sale.shift_event order by id desc limit 1")
 	}
 	for _, one := range []struct{ scenario, steps, staff, want string }{
-		{"PAY-08/S41 the one who has it", "on1", "1", "5"},
+		{"PAY-08/S41 PAY-08/S89 the one who has it", "on1", "1", "5"},
 		{"PAY-08/S41 without the server", "off1/right", "1", "5"},
 		{"PAY-08/S41 somebody else", "on3", "1", "5 " + StaffNotUnlocked},
 		{"PAY-08/S41 a wrong PIN", "off1/wrong", "1", "5 " + StaffPINWrong},
@@ -301,7 +304,7 @@ func TestWhoMovedCashUsedTheDevice(t *testing.T) {
 		{"PAY-08/S42 it does not say who", "on3", "null", "5 " + StaffUnknown},
 		{"PAY-08/S42 nobody of this shop", "on3", "99", "5 " + StaffNotHere},
 	} {
-		for _, kind := range []string{cashIn, cashOut} {
+		for _, kind := range []string{cashIn, cashOut, shiftSettled} {
 			d.begin(t)
 			d.does(t, one.steps)
 			equal(t, one.scenario+", "+kind, sends("", kind, one.staff), one.want)

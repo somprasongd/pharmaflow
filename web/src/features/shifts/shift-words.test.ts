@@ -5,10 +5,10 @@ import { countHelps, keptWords, known, lookWords, removedWords, unsureWords } fr
 
 const said = (name: string, rule: RegExp) => [...readFileSync(new URL(`../../../../internal/modules/sale/${name}`, import.meta.url), 'utf8').matchAll(rule)].map(([, why = '']) => why)
 
-test('PAY-03/S108 PAY-03/S109 PAY-08/S31 PAY-08/S42 every reason that the server has is told in Thai, and none that it has not', () => {
-  const [ofEvents, ofShifts] = [said('shift_event.go', /^\t[A-Z]\w+ += "(\w+)"/gm), said('shifts.go', /^\t[A-Z]\w+ += "(\w+)"/gm)]
-  expect([ofEvents.length, ofShifts.length]).toEqual([13, 7])
-  expect(known.looks.toSorted()).toEqual([...ofEvents, ...ofShifts, 'unknown_fields'].toSorted())
+test('PAY-03/S108 PAY-03/S109 PAY-08/S31 PAY-08/S42 PAY-08/S90 every reason that the server has is told in Thai, and none that it has not', () => {
+  const [ofEvents = [], ofShifts = [], ofLater = []] = ['shift_event.go', 'shifts.go', 'shift_later.go'].map((name) => said(name, /^\t[A-Z]\w+ += "(\w+)"/gm))
+  expect([ofEvents.length, ofShifts.length, ofLater.length]).toEqual([13, 7, 4])
+  expect(known.looks.toSorted()).toEqual([...ofEvents, ...ofShifts, ...ofLater, 'unknown_fields'].toSorted())
   expect([...known.unsure, ...ofShifts].toSorted()).toEqual(Object.values(ShiftUnsureWhy).toSorted())
   expect(known.kept.filter((why) => !said('sale.go', /"(\w+)"/g).includes(why))).toEqual([])
   const all = [...known.looks.flatMap(lookWords), ...Object.values(ShiftUnsureWhy).flatMap((why) => [...unsureWords({ why, count: 1234 }), ...unsureWords({ why, count: 0 })]), ...known.kept.map(keptWords)]
