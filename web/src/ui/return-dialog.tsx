@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { BillPayMethod, BillReturnable, BillReturnedLineCondition } from '@/api/api.gen.schemas'
 import { Button } from './button'
 import { ConfirmDialog } from './confirm-dialog'
@@ -32,9 +32,11 @@ type ReturnDialogProps = {
   onChanged: () => void
   onClose: () => void
   focusAfter: () => HTMLElement | null
+  /** What was scanned over this. */
+  children?: ReactNode
 }
 /** Goods of one bill come back, and the customer gets money (test/scenarios/BIL-03.md, from S41 on). */
-export function ReturnDialog({ billId, billNo, lines, payments, data, maySell, isVoid, giver, returns, onChanged, onClose, focusAfter }: ReturnDialogProps) {
+export function ReturnDialog({ billId, billNo, lines, payments, data, maySell, isVoid, giver, returns, onChanged, onClose, focusAfter, children }: ReturnDialogProps) {
   const left = restOf(data)
   const cannotSell = (line: number, lot: Lot) => lot.isExpired || maySell?.(line, lot.lotId) === false
   const goTo = (condition: BillReturnedLineCondition) => (returns.isHere && condition === 'sellable' ? 'กลับล็อตเดิมเมื่อใบคืนถึงเซิร์ฟเวอร์' : goesTo[condition])
@@ -166,6 +168,7 @@ export function ReturnDialog({ billId, billNo, lines, payments, data, maySell, i
     <div className="contents" onKeyDownCapture={onKey}>
       <ConfirmDialog title={isVoid ? 'ยกเลิกทั้งบิล' : 'คืนสินค้า'} startAtTop confirm={confirm} cancel={asked || isTold ? 'ปิด' : 'ไม่ทำ'} onConfirm={save} onCancel={onClose} focusAfter={focusAfter}>
         <div ref={box} tabIndex={-1} className="flex flex-col gap-4 rounded-md">
+          {children}
           {isTold ? <Notice kind="block" title="มีคนรับทราบผลของใบคืนนี้ในอีกหน้าต่างแล้ว ห้ามจ่ายซ้ำ">อาจจ่ายเงินไปแล้ว ปิดหน้าต่างนี้ แล้วดูใบคืนในบิลก่อน</Notice> : asked ? (
             <Told isFresh isHere={returns.isHere} its={{ cashSatang: asked.its.asks.payments.reduce((sum, each) => sum + (each.method === 'cash' ? each.amountSatang : 0), 0), isShiftOver: false, billId, staffId: giver.staffId, at: asked.its.at, ...row, amountSatang: asked.outcome.is === 'returned' ? asked.outcome.amountSatang : asked.its.asks.amountSatang, outcome: asked.outcome }}
               onSeen={async () => { if (asked.outcome.is === 'refused') return settle(asked.its, asked.outcome); const is = await returns.store()?.see(asked.its.id); if (typeof is === 'number') onClose(); return is }} />

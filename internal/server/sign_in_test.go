@@ -161,7 +161,7 @@ func TestFromFirstShopToWork(t *testing.T) {
 	}
 	b.must(t, 204, "POST", "/api/device/unlock", unlock(firstPIN))
 	me := b.must(t, 200, "GET", "/api/me", "")
-	for _, want := range []string{`"id":1`, `"name":"สมมติ เจ้าของ"`, `"roles":["owner"]`, `"manage-shop"`, `"shopId":1`, `"shop":"ร้านสมมติ"`, `"device":"เครื่องหน้าร้าน"`, `"deviceCode":"A"`, `"idleSeconds":600`} {
+	for _, want := range []string{`"id":1`, `"name":"สมมติ เจ้าของ"`, `"roles":["owner"]`, `"manage-shop"`, `"shopId":1`, `"shop":"ร้านสมมติ"`, `"device":"เครื่องหน้าร้าน"`, `"deviceCode":"A"`, `"idleSeconds":600`, `"salesScope":"all"`} {
 		if !strings.Contains(me, want) {
 			t.Errorf("SYS-03/S15 %s is not in %s", want, me)
 		}
@@ -169,7 +169,7 @@ func TestFromFirstShopToWork(t *testing.T) {
 	if strings.Contains(me, `"dispense-controlled"`) {
 		t.Errorf("SYS-03/S15 a right that this person does not have: %s", me)
 	}
-	if got := b.must(t, 200, "GET", "/api/device/offline", ""); !regexp.MustCompile(`^\{"deviceId":1,"expiresAt":"[^"]+","issuedAt":"[^"]+","key":\{"id":"[0-9a-f-]{36}","publicKey":"[A-Za-z0-9+/]{87}="\},"people":\[\{"id":1,"idleSeconds":600,"name":"สมมติ เจ้าของ","pinCheck":\{"salt":"[A-Za-z0-9+/]{22}==","value":\d+\},"rights":\[[^\]]+\],"roles":\[\{"role":"owner","validUntil":null\}\]\}\],"posts":\[\]\}$`).MatchString(got) {
+	if got := b.must(t, 200, "GET", "/api/device/offline", ""); !regexp.MustCompile(`^\{"deviceId":1,"expiresAt":"[^"]+","issuedAt":"[^"]+","key":\{"id":"[0-9a-f-]{36}","publicKey":"[A-Za-z0-9+/]{87}="\},"people":\[\{"id":1,"idleSeconds":600,"name":"สมมติ เจ้าของ","pinCheck":\{"salt":"[A-Za-z0-9+/]{22}==","value":\d+\},"rights":\[[^\]]+\],"roles":\[\{"role":"owner","validUntil":null\}\],"salesScope":"all"\}\],"posts":\[\]\}$`).MatchString(got) {
 		t.Errorf("OFF-01/S168 OFF-01/S174 SYS-04/S9 %s", got)
 	}
 	b.must(t, 200, "GET", "/api/staff", "") // a real right, through a real session

@@ -44,15 +44,16 @@ const choose = (name: string) => click([...document.querySelectorAll<HTMLElement
 let presses = 0
 const go = async (name: string) => { await shows(() => expect(button(name)).toBeDefined()); await pass(700); presses++; await click(button(name)!) }
 
-async function open({ who = 1, ...more }: { who?: number; mayRefund?: boolean; onBills?: (id?: number) => void } = {}) {
+async function open({ who = 1, ...its }: { who?: number; salesScope?: 'all' | 'own' | undefined; mayRefund?: boolean; onBills?: (id?: number) => void } = {}) {
   presses = 0
+  const more = { salesScope: 'all' as const, ...its }
   const [bills, day] = [openBills(), ourDay()]
   day.tell(true)
   const opened = openStore()
   onTestFinished(() => opened.db.close())
   const unlock = unlockStore(opened)
   const { salt, value } = pins.checks.find((c) => c.fits)!
-  const all = may.map(([id, rights]) => ({ id, name: `คนสมมติ ${id}`, roles: [{ role: 'assistant', validUntil: null }], rights: rights.map((right) => ({ right, validUntil: null })), idleSeconds: 120, pinCheck: { salt, value } }))
+  const all = may.map(([id, rights]) => ({ id, name: `คนสมมติ ${id}`, roles: [{ role: 'assistant', validUntil: null }], rights: rights.map((right) => ({ right, validUntil: null })), idleSeconds: 120, pinCheck: { salt, value }, salesScope: more.salesScope }))
   await unlock.askAnew()
   const page = <TillPage {...till} deviceCode="A" person={people[who - 1]!} staff={[{ id: who, mayDispense: who === 3, mayOverrideSafety: false, mayExceedDiscount: false }]} mayRefund={who !== 2} staffName={staffName} bills={bills} day={day} {...more} />
   const show = await mount(page)
@@ -113,8 +114,28 @@ test('BIL-03/S112 the list, the bill and the dialog to give goods back go with t
   expect(document.querySelector('[role=dialog]')).toBeNull()
 })
 
+test('BIL-03/S112 nothing is given back when the screen is locked after the press and before it is kept', async () => {
+  const page = await open()
+  await sell()
+  await toBill()
+  await go('ยกเลิกทั้งบิล')
+  await go('ลูกค้าเปลี่ยนใจ')
+  const [first, asked] = [fetch, vi.fn<() => void>()]
+  let fail = () => {}
+  vi.stubGlobal('fetch', (async (url: string) => { if (url !== '/api/me') return first(url); asked(); await new Promise<void>((done) => { fail = done }); return new Response('', { status: 503 }) }) as typeof fetch)
+  await go('ยกเลิกบิล คืนเงิน 45.00')
+  await shows(() => expect(asked).toHaveBeenCalled())
+  await page.hide()
+  fail()
+  await settled()
+  expect(await page.returns()).toEqual([])
+})
+
 test('BIL-03/S113 a bill is found by its last digits, in Thai ones too, and no more than 50 are shown at once', async () => {
   const page = await open()
+  await go('บิลของเครื่องนี้')
+  await says('เครื่องนี้ยังไม่มีบิล · บิลอื่นต้องต่อเซิร์ฟเวอร์ แล้วคืนที่หน้าบิล')
+  await click(find('[aria-label="ปิด"]'))
   await sell()
   await many(page, 60)
   await page.kept.add({ id: uuid(999), state: 'odd' } as unknown as KeptBill)
@@ -124,7 +145,22 @@ test('BIL-03/S113 a bill is found by its last digits, in Thai ones too, and no m
   await type(field('เลขท้ายบิล'), '๐๑')
   expect(rowsShown().map((each) => /-(\d{6})/.exec(each)![1])).toEqual(['000001'])
   await type(field('เลขท้ายบิล'), '99')
-  await says('ไม่พบเลขนี้ในบิลที่เครื่องนี้เก็บไว้')
+  await says('ไม่พบเลขนี้ในบิลที่เครื่องนี้เก็บไว้ · บิลอื่นต้องต่อเซิร์ฟเวอร์ แล้วคืนที่หน้าบิล')
+  expect(dialog()).not.toContain('คุณ')
+})
+
+test.each([['own', false, false], ['own', true, false], [undefined, false, true]] as const)('BIL-03/S126 BIL-03/S128 who sees %s bills, with a server %s, gets only those that they sold, and is told so', async (salesScope, isThere, isUnknown) => {
+  const page = await open({ salesScope })
+  await sell()
+  await many(page, 2)
+  await page.kept.where('id').anyOf([uuid(0), uuid(1)]).modify((b) => { b.content.seller = 3 })
+  isAway = !isThere
+  await go('บิลของเครื่องนี้')
+  await shows(() => expect(rowsShown()).toHaveLength(1))
+  await says('เฉพาะบิลที่คุณขาย')
+  expect(dialog().includes('ต่อเซิร์ฟเวอร์ให้ได้ก่อน')).toBe(isUnknown)
+  await type(field('เลขท้ายบิล'), '02')
+  await says('ไม่พบเลขนี้ในบิลที่คุณขายและเครื่องนี้เก็บไว้')
 })
 
 test('BIL-03/S114 whoever may not give money back sees the bill and who can, and no button for it', async () => {
@@ -140,9 +176,11 @@ test('BIL-03/S115 with a server that answers it is done on the page of bills, at
   const onBills = vi.fn<(id?: number) => void>()
   const page = await open({ onBills })
   await sell()
-  await page.kept.toCollection().modify({ serverId: 77 })
   isAway = false
   await toBill()
+  await says('บิลนี้ยังส่งไม่ถึงเซิร์ฟเวอร์', 'รอให้ส่งถึงก่อน')
+  expect(button('ไปหน้าบิล')).toBeUndefined()
+  await page.kept.toCollection().modify({ serverId: 77 })
   await says('ต่อเซิร์ฟเวอร์ได้ คืนที่หน้าบิล')
   expect([button('คืนสินค้า'), button('ยกเลิกทั้งบิล')]).toEqual([undefined, undefined])
   await go('ไปหน้าบิล')
@@ -172,6 +210,7 @@ test('BIL-03/S116 BIL-03/S117 BIL-03/S123 the whole bill is cancelled with five 
   expect(JSON.parse(its!.text)).toMatchObject({ reason: 'ลูกค้าเปลี่ยนใจ', staffId: 1, isVoid: true, amountSatang: 4500, lines: [{ line: 1, lotId: 1, qty: 1, condition: 'unchecked' }], payments: [{ method: 'cash', amountSatang: 4500 }] })
   await go('จ่ายแล้ว')
   await says('คืนที่เครื่องนี้แล้ว', 'คืนเงิน 45.00 บาท · ยกเลิกทั้งบิล · รอส่ง', 'คืนครบแล้ว')
+  await says(`กดคืนโดย ${staffName(1)}`, 'เครื่องนี้ไม่ได้จดว่าให้เงินลูกค้าแล้วหรือยัง ถ้าไม่แน่ใจให้ถามคนที่กดคืนก่อน')
   expect([button('ยกเลิกทั้งบิล'), button('คืนสินค้า')]).toEqual([undefined, undefined])
   await click(find('[aria-label="กลับไปรายการบิล"]'))
   await shows(() => expect(rowsShown()[0]).toContain('คืนที่เครื่องนี้แล้ว 45.00 บาท'))
@@ -239,15 +278,57 @@ test('BIL-03/S118 what this device refuses is not a return, and says why', async
   expect(await page.returns()).toEqual([])
 })
 
+test('BIL-03/S118 after something else came back meanwhile the new amount is told, and only the next press gives it', async () => {
+  const page = await open()
+  await sell()
+  await page.kept.toCollection().modify(({ content }) => { content.total = 4000; content.payments![0]!.amount = 4000; Object.assign(content.lines[0]!, { qty: 3, total: 4000, picked: null }) })
+  await toBill()
+  await go('คืนสินค้า')
+  await type(field('จำนวนที่คืน'), '1')
+  await go('ลูกค้าเปลี่ยนใจ')
+  const [[bill], [first]] = [await page.kept.toArray(), (await page.rows.toArray()).filter((r) => r.kind === 'open')]
+  await page.rows.add({ ...first!, id: uuid(1), seq: 90, kind: 'return', amountSatang: 1350, text: '{"payments":[{"method":"cash","channel":null,"amountSatang":1350}]}', gave: { bill: bill!.id, no: bill!.no, amountSatang: 1350, isVoid: false, lines: [{ line: 1, lotId: null, qty: 1, condition: 'unchecked' }] } })
+  await go('คืนสินค้า คืนเงิน 13.50')
+  await says('ยอดคืนเปลี่ยนเป็น 13.25 บาท ยังไม่ได้คืน ห้ามจ่ายเงิน')
+  expect(await page.returns()).toHaveLength(1)
+  await act(async () => { await settled() }) // a press is too early just after the bill changed
+  await go('คืนสินค้า คืนเงิน 13.25')
+  await says('ให้เงินลูกค้า 13.25 บาท')
+  expect(await page.returns()).toHaveLength(2)
+})
+
+test('BIL-03/S118 that no money is to be given stays until somebody closes it, and nothing opens over the next bill', async () => {
+  const page = await open()
+  await sell()
+  await many(page, 1)
+  await go('บิลของเครื่องนี้')
+  await shows(() => expect(rowsShown()).toHaveLength(2))
+  await click([...document.querySelectorAll('button')].find((each) => each.textContent.includes('-000002'))!)
+  await says('ยอดบิล')
+  await go('ยกเลิกทั้งบิล')
+  await go('ลูกค้าเปลี่ยนใจ')
+  await page.kept.toCollection().modify((b) => { if (b.id === uuid(0)) b.why = 'other' })
+  await go('ยกเลิกบิล คืนเงิน 45.00')
+  await says('ยังไม่ได้คืน ห้ามจ่ายเงิน', 'เครื่องนี้ไม่รู้ว่าบิลนี้เหลือคืนได้เท่าไร')
+  await act(async () => { await settled() })
+  await says('ห้ามจ่ายเงิน')
+  await click(button('ไม่ทำ')!)
+  await says('คืนบิลนี้ที่เครื่องนี้ไม่ได้')
+  await click(find('[aria-label="กลับไปรายการบิล"]'))
+  await shows(() => expect(rowsShown()).toHaveLength(2))
+  await click([...document.querySelectorAll('button')].find((each) => each.textContent.includes('-000001'))!)
+  await shows(() => expect(button('ยกเลิกทั้งบิล')).toBeDefined())
+  expect([dialog().includes('ยอดบิล'), document.querySelectorAll('[role=dialog]').length]).toEqual([true, 1])
+})
+
 test('BIL-03/S119 what could not be kept is not a return, and the next press makes one', async () => {
   const page = await open()
   await sell()
   await toBill()
   await go('ยกเลิกทั้งบิล')
   await go('ลูกค้าเปลี่ยนใจ')
-  // oxlint-disable-next-line typescript/unbound-method -- called with its store below
-  const { add } = IDBObjectStore.prototype
-  const full = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, ...its) { if (this.name === 'shifts') throw new DOMException('full', 'QuotaExceededError'); return add.apply(this, its) })
+  const real = IDBObjectStore.prototype.add
+  const full = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, value) { if (this.name === 'shifts') throw new DOMException('full', 'QuotaExceededError'); return real.call(this, value) })
   await go('ยกเลิกบิล คืนเงิน 45.00')
   await says('ยังไม่ได้ส่ง ห้ามจ่ายเงิน')
   full.mockRestore()
@@ -284,6 +365,22 @@ test('BIL-03/S121 a pharmacist may say that a drug can be sold again', async () 
   await go('ยกเลิกบิล คืนเงิน 45.00')
   await says('ให้เงินลูกค้า 45.00 บาท')
   expect(JSON.parse((await page.returns())[0]!.text)).toMatchObject({ lines: [{ lotId: 101, condition: 'sellable' }] })
+})
+
+test('BIL-03/S121 a whole bill that can be sold again takes only what can be, and the rest has to be looked at', async () => {
+  const page = await open()
+  await sell()
+  const [bill] = await page.kept.toArray()
+  const [one] = bill!.content.lines
+  await page.kept.update(bill!.id, { content: { ...bill!.content, total: 9000, payments: [{ ...bill!.content.payments![0]!, amount: 9000 }], lines: [one!, { ...one!, product: 10, name: 'Demo Drug A (สมมติ)', picked: [{ lot: 101, qty: 1 }] }] } })
+  await toBill()
+  await go('ยกเลิกทั้งบิล')
+  await choose('ขายต่อได้')
+  await says('ของที่เครื่องนี้ให้ขายต่อไม่ได้เข้าที่กักสินค้าเป็น “ยังไม่ตรวจ”')
+  await go('ลูกค้าเปลี่ยนใจ')
+  await go('ยกเลิกบิล คืนเงิน 90.00')
+  await says('ให้เงินลูกค้า 90.00 บาท')
+  expect((await page.returns())[0]!.gave!.lines).toMatchObject([{ line: 1, condition: 'sellable' }, { line: 2, lotId: 101, condition: 'unchecked' }])
 })
 
 test('BIL-03/S120 lots with the same day are one, that nobody knows, and it is sent so', async () => {
@@ -331,6 +428,12 @@ test('BIL-03/S124 a scan over the list goes into no bill and presses nothing, an
   await scan(codeOf(1))
   await says('ยังไม่ได้ใส่สินค้าที่ยิง', 'ของที่ยิงขณะดูบิล')
   expect(rowsShown()).toHaveLength(1)
+  await click(find('[aria-label="ปิด"]'))
+  await toBill()
+  await go('ยกเลิกทั้งบิล')
+  await scan(codeOf(1))
+  await says('เหตุผลที่ยกเลิก', 'ยังไม่ได้ใส่สินค้าที่ยิง')
+  await click(button('ไม่ทำ')!)
   await click(find('[aria-label="ปิด"]'))
   expect(button('บิลของเครื่องนี้')).toBeDefined()
   expect(await page.returns()).toEqual([])

@@ -1806,7 +1806,7 @@ func (q *Queries) PeopleAt(ctx context.Context, arg PeopleAtParams) ([]PeopleAtR
 }
 
 const peopleOffline = `-- name: PeopleOffline :many
-select s.id, s.name, s.licensed, extract(epoch from org.idle_limit(org.shop(), s.id))::integer as idle_seconds, h.hint_salt::bytea as hint_salt, coalesce(h.hint, 0)::smallint as hint,
+select s.id, s.name, s.licensed, s.sales_scope, extract(epoch from org.idle_limit(org.shop(), s.id))::integer as idle_seconds, h.hint_salt::bytea as hint_salt, coalesce(h.hint, 0)::smallint as hint,
   array(select p.role from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
     and (p.valid_until is null or p.valid_until >= org.today()) order by p.role)::text[] as roles,
   array(select coalesce(p.valid_until::text, '') from org.staff_shop p where p.shop_id = org.shop() and p.staff_id = s.id
@@ -1820,6 +1820,7 @@ type PeopleOfflineRow struct {
 	ID          int64
 	Name        string
 	Licensed    bool
+	SalesScope  string
 	IdleSeconds int32
 	HintSalt    []byte
 	Hint        int16
@@ -1843,6 +1844,7 @@ func (q *Queries) PeopleOffline(ctx context.Context) ([]PeopleOfflineRow, error)
 			&i.ID,
 			&i.Name,
 			&i.Licensed,
+			&i.SalesScope,
 			&i.IdleSeconds,
 			&i.HintSalt,
 			&i.Hint,
