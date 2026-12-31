@@ -23,7 +23,7 @@ beforeEach(() => {
     asked.push(path)
     const body = path.startsWith('/api/goods-receipts/') ? receipt
       : path.startsWith('/api/goods-receipts') ? { receipts: [{ id: 1, status: 'confirmed', receiptNo: receipt.receiptNo, supplierName: 'สมมติ ค้าส่ง', billNo: 'MADE-UP 1', receivedOn: '2026-12-01' }] }
-      : path.startsWith('/api/products-to-receive') ? { products: [{ id: 1, tradeName: 'Made-up A', strengthText: null, units: [] }] }
+      : path.startsWith('/api/products-to-receive') ? { products: [{ id: 1, tradeName: 'Made-up A', strengthText: null, units: [] }, { id: 7, tradeName: 'Made-up G', strengthText: null, units: [{ unitId: 1, unitName: 'เม็ด', unitFactor: 1, baseUnit: 'เม็ด' }] }] }
       : { id: 1, version: 1, creditDays: null, isRetired: false, licenseStatus: 'valid', licenses: [], details: { name: 'สมมติ ค้าส่ง' } }
     return new Response(JSON.stringify(body), { status: 200 })
   })
@@ -71,4 +71,18 @@ test('BUY-01/S30 who only pays suppliers is told why there is nothing, and nothi
   await open('', false)
   expect(text()).toContain('เฉพาะคนที่มีสิทธิ์รับเข้า')
   expect(asked).toEqual([])
+})
+
+test('BUY-05/S49 a confirmed receipt tells what it could not keep apart, also of a product that it does not have', async () => {
+  receipt.unkept = [{ productId: 7, lotNo: 'MADE-UP-L7', expiresOn: '2099-12-31', part: 'to_destroy', qty: 1200 }, { productId: 8, lotNo: null, expiresOn: null, part: 'quarantined', qty: 2 }]
+  await open('?receipt=1')
+  expect(asked.some((path) => decodeURIComponent(path).includes('ids=1,7,8'))).toBe(true)
+  for (const said of ['กักต่อไม่ได้ 2 รายการ', 'Made-up G ความแรงไม่ทราบ · Lot MADE-UP-L7 · หมดอายุ 31 ธ.ค. 2642 · รอทำลาย 1,200 เม็ด', 'สินค้าเลข 8', 'Lot ไม่ทราบ · หมดอายุ ไม่ทราบ · กัก 2 หน่วยฐาน', 'หาของจริงในร้าน', 'กักที่หน้า Lot และวันหมดอายุ']) expect(text()).toContain(said)
+})
+
+test.each([['not in the answer', undefined], ['an empty list', []]])('BUY-05/S49 without any it says nothing of it: %s', async (_, unkept) => {
+  receipt.unkept = unkept
+  await open('?receipt=1')
+  expect(text()).toContain('1. Made-up A')
+  expect(text()).not.toContain('กักต่อไม่ได้')
 })

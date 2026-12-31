@@ -12,9 +12,12 @@ import type { Selling } from './selling'
 const move = (id: number, rest: Partial<LotMove> = {}): LotMove => ({ id, at: '2026-12-28T03:00:00Z', byName: 'สมมติ สอง', from: 'quarantined', to: 'sellable', qty: 2, reason: `เหตุสมมติ ${id}`, document: `stock.lot_move:${id}`, ...rest })
 const lot: ProductLot = { id: 7, lotNo: 'MADE-UP 1', madeOn: null, expiresOn: '2099-12-31', isExpired: false, receivedAt: '2026-12-01T03:00:00Z', sellable: 1200, quarantined: 2, toDestroy: 1 }
 const product = { id: 12, tradeName: 'Made-up A', nameTh: null, genericName: null, strengthText: '1 สมมติ', kind: null, legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false, pictureId: null, pictureToCheck: false, version: 1 }
+const gone: ProductLot = { ...lot, id: 5, lotNo: 'MADE-UP 5', sellable: 0, quarantined: 0, toDestroy: 0 }
 const barcode = '0000000000017'
 /** Not there: the server is busy. */
 let lots: ProductLot[] | undefined
+/** The pages of the lots with nothing left. Not there: the server is busy. */
+let empty: Record<string, { lots: ProductLot[]; next?: number } | undefined>
 let moves: Record<string, { moves: LotMove[]; next?: number } | undefined>
 let asked: string[]
 let sent: string[]
@@ -29,6 +32,7 @@ const of = (body: unknown) => new Response(JSON.stringify(body ?? { code: 'busy'
 
 beforeEach(() => {
   lots = [lot, { ...lot, id: 8, lotNo: null, expiresOn: null, sellable: 0, toDestroy: 0 }]
+  empty = { '': { lots: [gone, { ...gone, id: 4, lotNo: null, expiresOn: null }], next: 4 }, 4: { lots: [{ ...gone, id: 3, lotNo: 'MADE-UP 3' }] } }
   moves = { '': { moves: [] } }
   asked = []
   sent = []
@@ -46,6 +50,7 @@ beforeEach(() => {
     asked.push(path)
     if (pathname.endsWith('/moves')) await wait
     if (pathname.endsWith('/moves')) return of(moves[searchParams.get('before') ?? ''])
+    if (pathname === '/api/products/12/empty-lots') return of(empty[searchParams.get('before') ?? ''])
     if (pathname === '/api/products/12/lots') return of(lots && { canTake: 0, lots })
     if (pathname === '/api/products') return of({ products: ['made-up', barcode].includes(searchParams.get('q')!) && !searchParams.has('status') ? [product] : [] })
     if (pathname === '/api/products-to-receive') return of({ products: [{ ...product, units: [{ unitId: 1, unitName: 'เม็ด', unitFactor: 1, baseUnit: 'เม็ด' }] }] })
@@ -264,4 +269,61 @@ test('STK-05/S38 the same product picked again has its numbers of now', async ()
   await search('made-up')
   await push('Made-up A 1 สมมติ')
   expect(main()).toContain('ขายได้ 5 เม็ด')
+})
+
+const ofEmpty = () => document.querySelector('section[aria-label="Lot ที่หมดแล้ว"]')?.textContent
+const askedForEmpty = () => asked.filter((path) => path.includes('empty-lots'))
+
+test('STK-05/S43 the lots with nothing left come when somebody asks, with who let them go, and cannot be moved', async () => {
+  moves[''] = { moves: [move(9, { reason: 'ดูกล่องแล้ว' })] }
+  await open('?product=12')
+  expect(main()).toContain('แสดงเฉพาะ Lot ที่ยังมีของ')
+  expect([main()?.includes('MADE-UP 5'), askedForEmpty().length]).toEqual([false, 0])
+  await push('รวม Lot ที่หมดแล้ว')
+  expect(main()).not.toContain('แสดงเฉพาะ Lot ที่ยังมีของ')
+  for (const said of ['Lot MADE-UP 5 · หมดอายุ 31 ธ.ค. 2642', 'ไม่เหลือของแล้ว · รับเข้าเมื่อ 1 ธ.ค. 2569 10:00', 'Lot ไม่ทราบ · หมดอายุ ไม่ทราบ']) expect(ofEmpty()).toContain(said)
+  expect(ofEmpty()).not.toMatch(/ขายได้|MADE-UP 1/)
+  expect([button('กัก Made-up A MADE-UP 1'), button('กัก Made-up A MADE-UP 5')].map(Boolean)).toEqual([true, false])
+  await push('ประวัติการย้าย Made-up A MADE-UP 5')
+  expect(asked.at(-1)).toBe('/api/lots/5/moves')
+  for (const said of ['กัก → ขายได้ 2 เม็ด', '28 ธ.ค. 2569 10:00 · สมมติ สอง', 'ดูกล่องแล้ว']) expect(ofEmpty()).toContain(said)
+  await push('ซ่อน Lot ที่หมดแล้ว')
+  expect(ofEmpty()).toBeUndefined()
+  expect(main()).toContain('Lot MADE-UP 1')
+})
+
+test('STK-05/S44 page by page until all are there, and what came stays when the next does not', async () => {
+  const { '': first, 4: second } = empty
+  empty = {}
+  await open('?product=12')
+  await push('รวม Lot ที่หมดแล้ว')
+  expect(ofEmpty()).toContain('ยังไม่รู้ว่ามี Lot ที่หมดแล้วหรือไม่')
+  expect(ofEmpty()).not.toContain('ไม่มี Lot')
+  empty = { '': first }
+  await push('ลองใหม่')
+  expect(ofEmpty()).toContain('แสดง 2 Lot ยังมีอีก')
+  await push('ดูเพิ่ม')
+  for (const said of ['Lot MADE-UP 5', 'แสดง 2 Lot', 'ที่เห็นอาจไม่ครบ']) expect(ofEmpty()).toContain(said)
+  expect(ofEmpty()).not.toContain('ครบแล้ว')
+  empty[4] = second
+  await push('ลองใหม่')
+  expect(ofEmpty()).toContain('แสดง 3 Lot ครบแล้ว')
+  expect(ofEmpty()?.split('Lot MADE-UP 5')).toHaveLength(2)
+  expect(ofEmpty()).toContain('Lot MADE-UP 3')
+})
+
+test('STK-05/S44 there are none, also of a product with nothing at all', async () => {
+  lots = []
+  empty = { '': { lots: [] } }
+  await open('?product=12')
+  await push('รวม Lot ที่หมดแล้ว')
+  expect(main()).toContain('ไม่มี Lot ที่ยังมีของในสาขานี้')
+  expect(ofEmpty()).toContain('ไม่มี Lot ที่หมดแล้วในสาขานี้')
+})
+
+test('STK-05/S45 who may not adjust the stock is not offered them', async () => {
+  await open('?product=12', ['receive-goods'])
+  expect(main()).toContain('Lot MADE-UP 1')
+  expect(button('รวม Lot ที่หมดแล้ว')).toBeUndefined()
+  expect(askedForEmpty()).toEqual([])
 })

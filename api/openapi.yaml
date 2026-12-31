@@ -1472,6 +1472,23 @@ paths:
               schema: { $ref: "#/components/schemas/ProductLots" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/products/{id}/empty-lots:
+    get:
+      tags: [stock]
+      operationId: listEmptyLots
+      x-permission: adjust-stock
+      summary: The lots of a product in this shop that have nothing left, for what listLotMoves says about them. No cost, for nobody
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: before, in: query, schema: { type: integer, format: int64 }, description: next of the answer before }
+      responses:
+        "200":
+          description: One page, the lot that came in last is first. None also when there is no such product
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmptyLotPage" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/product-balances:
     get:
       tags: [stock]
@@ -4793,6 +4810,12 @@ components:
         lots:
           type: array
           items: { $ref: "#/components/schemas/ProductLot" }
+    EmptyLotPage:
+      type: object
+      required: [lots]
+      properties:
+        lots: { type: array, items: { $ref: "#/components/schemas/ProductLot" }, description: "Each with nothing in any part, and without cost" }
+        next: { type: integer, format: int64, description: "before of the page after this one. Not there: this was the last" }
     ProductBalances:
       type: object
       required: [balances]

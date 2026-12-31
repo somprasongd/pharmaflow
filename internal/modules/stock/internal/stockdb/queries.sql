@@ -105,6 +105,13 @@ from stock.lot l cross join lateral (
 where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and b.sellable + b.quarantined + b.to_destroy > 0
 order by l.exp_date nulls last, l.id;
 
+-- name: ListEmptyLots :many
+-- The lots of a product in this shop with nothing left in any part, the last to come in first, before that lot when there is one. An empty text: not known.
+select l.id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, l.created_at
+from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = sqlc.arg(product) and (sqlc.narg(before)::bigint is null or l.id < sqlc.narg(before)::bigint)
+  and not exists (select from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id and b.qty > 0)
+order by l.id desc limit sqlc.arg(most)::integer;
+
 -- name: ListBalances :many
 -- One row for each of these products, also for one that this shop never had. backordered: what bills took that no lot is
 -- known of yet.

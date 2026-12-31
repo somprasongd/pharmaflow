@@ -24,9 +24,11 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  EmptyLotPage,
   ExpiringLotPage,
   GetLotParams,
   HeldLotPage,
+  ListEmptyLotsParams,
   ListExpiringLotsParams,
   ListHeldLotsParams,
   ListLotMovesParams,
@@ -209,6 +211,148 @@ export function useListLots<TData = Awaited<ReturnType<typeof listLots>>, TError
   const queryOptions = getListLotsQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLots>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listEmptyLotsResponse200 = {
+  data: EmptyLotPage
+  status: 200
+}
+
+export type listEmptyLotsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listEmptyLotsResponseSuccess = (listEmptyLotsResponse200) & {
+  headers: Headers;
+};
+export type listEmptyLotsResponseError = (listEmptyLotsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listEmptyLotsResponse = (listEmptyLotsResponseSuccess | listEmptyLotsResponseError)
+
+export const getListEmptyLotsUrl = (id: number,
+    params?: ListEmptyLotsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/products/${id}/empty-lots?${stringifiedParams}` : `/api/products/${id}/empty-lots`
+}
+
+/**
+ * @summary The lots of a product in this shop that have nothing left, for what listLotMoves says about them. No cost, for nobody
+ */
+export const listEmptyLots = async (id: number,
+    params?: ListEmptyLotsParams, options?: RequestInit): Promise<listEmptyLotsResponse> => {
+
+  const res = await fetch(getListEmptyLotsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listEmptyLotsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listEmptyLotsResponse
+}
+
+
+
+
+
+export const getListEmptyLotsQueryKey = (id: number,
+    params?: ListEmptyLotsParams,) => {
+    const queryKey = [
+    `/api/products/${id}/empty-lots`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listEmptyLots>>, ProblemResponse>;
+    }
+
+
+export const getListEmptyLotsQueryOptions = <TData = Awaited<ReturnType<typeof listEmptyLots>>, TError = ProblemResponse>(id: number,
+    params?: ListEmptyLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEmptyLots>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListEmptyLotsQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listEmptyLots>>> = ({ signal }) => listEmptyLots(id,params, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEmptyLots>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEmptyLots>>, TError> }
+}
+
+export type ListEmptyLotsQueryResult = NonNullable<Awaited<ReturnType<typeof listEmptyLots>>>
+export type ListEmptyLotsQueryError = ProblemResponse
+
+
+/** @summary The lots of a product in this shop that have nothing left, for what listLotMoves says about them. No cost, for nobody */
+export function useListEmptyLots<TData = Awaited<ReturnType<typeof listEmptyLots>>, TError = ProblemResponse>(
+ id: number,
+    params: undefined |  ListEmptyLotsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEmptyLots>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listEmptyLots>>,
+          TError,
+          Awaited<ReturnType<typeof listEmptyLots>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEmptyLots>>, TError> }
+/** @summary The lots of a product in this shop that have nothing left, for what listLotMoves says about them. No cost, for nobody */
+export function useListEmptyLots<TData = Awaited<ReturnType<typeof listEmptyLots>>, TError = ProblemResponse>(
+ id: number,
+    params?: ListEmptyLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEmptyLots>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listEmptyLots>>,
+          TError,
+          Awaited<ReturnType<typeof listEmptyLots>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEmptyLots>>, TError> }
+/** @summary The lots of a product in this shop that have nothing left, for what listLotMoves says about them. No cost, for nobody */
+export function useListEmptyLots<TData = Awaited<ReturnType<typeof listEmptyLots>>, TError = ProblemResponse>(
+ id: number,
+    params?: ListEmptyLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEmptyLots>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEmptyLots>>, TError> }
+/** @summary The lots of a product in this shop that have nothing left, for what listLotMoves says about them. No cost, for nobody */
+export function useListEmptyLots<TData = Awaited<ReturnType<typeof listEmptyLots>>, TError = ProblemResponse>(
+ id: number,
+    params?: ListEmptyLotsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEmptyLots>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEmptyLots>>, TError> } {
+
+  const queryOptions = getListEmptyLotsQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEmptyLots>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
