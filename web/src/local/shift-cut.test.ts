@@ -9,6 +9,7 @@ import { billStore } from './bill-store'
 import { addProduct, newCart } from './cart'
 import { checkCart } from './cart-check'
 import { thaiDay } from './clock'
+import { returnStore } from './return-store'
 import { onDay, type Cutoffs } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
@@ -63,7 +64,12 @@ function tab() {
     expect(all.map((each) => each.seq)).toEqual(all.map((_, i) => i + 1))
     return all.map((each) => each.is).join(', ')
   }
-  return { db: its.db, store, shifts, pull, number, tries, sell, view, open, does, rows, story }
+  /** Of 10.00 in cash, and what the server says to it. Null: nothing comes. */
+  const gives = (n: number, when: number, says: Response | null) => {
+    vi.stubGlobal('fetch', async () => { if (!says) throw new TypeError('net'); return says })
+    return returnStore(its).giveBack({ till: here, id: uuid(n), billId: n, billNo: null, staffId: 3, at: when, asks: { reason: 'สมมติ', isVoid: false, amountSatang: 1000, lines: [], payments: [{ method: 'cash', channel: null, amountSatang: 1000 }] } })
+  }
+  return { gives, untold: returnStore(its).untold, db: its.db, store, shifts, pull, number, tries, sell, view, open, does, rows, story }
 }
 async function ready(cutoffs: unknown = atSix) { const page = tab(); await page.pull(cutoffs); await page.number(); return page }
 const cash = { kind: 'cash_in', amountSatang: 700, reason: 'สมมติ' } as const
@@ -121,6 +127,39 @@ test('PAY-08/S52 PAY-08/S53 a device that was off cuts once, at the first time, 
   await page.sell(3, at('13:00', 6))
   expect(await page.story()).toBe('open, bill 1, cut 01 18:00, bill 2, cut 07 12:00, bill 3')
   expect((await page.view()).uncounted.map((each) => each.cutAt)).toEqual([at('18:00'), at('12:00', 6)])
+})
+test('PAY-08/S53 a return that the server refused, and a bill of an installation before, are nothing in a shift', async () => {
+  const page = await ready()
+  const bill = await page.sell(1, at('12:00'))
+  await page.shifts.cut(at('18:00'))
+  expect(await page.gives(701, at('09:00', 1), new Response('{"code":"changed"}', { status: 409 }))).toMatchObject({ is: 'refused' })
+  await page.db.table('numbers').put({ ...here, series: 'A2', seq: 9, period: '2569-12', n: 9 })
+  const no = 'RX-2569-12-A2-000009'
+  await page.db.table('bills').add({ ...bill, id: uuid(9), no, content: { ...bill.content, no }, series: 'A2', seq: 9, installation: 'before' })
+  expect([await page.shifts.cut(at('18:00', 1)), (await page.open()).due]).toEqual([{ isCut: false }, undefined])
+})
+test('PAY-08/S52 a bill that had to be kept without a shift does not put off the time that is over', async () => {
+  const page = await ready()
+  await page.sell(1, at('12:00'))
+  const { add } = IDBObjectStore.prototype
+  const broken = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, value, key) { if (this.name === 'shifts') throw new DOMException('', 'UnknownError'); return add.call(this, value, key) })
+  expect((await page.sell(2, at('18:05'))).isNoShift).toBe(true)
+  broken.mockRestore()
+  await page.sell(3, at('18:10'))
+  expect(await page.story()).toBe('open, bill 1, bill 2, cut 01 18:00, bill 3')
+  // It is something in the shift all the same.
+  await page.db.table('bills').update(uuid(3), { isNoShift: true })
+  expect((await page.open()).due).toEqual({ at: at('18:00', 1), mode: 'cut' })
+})
+test.each([['before', false], ['after', true]])('BIL-03/S54 a return whose outcome came after the cut, and %s somebody counted, is of the shift that was cut', async (_when, isCounted) => {
+  const page = await ready()
+  await page.sell(1, at('12:00'))
+  expect(await page.gives(701, at('17:58'), null)).toMatchObject({ is: 'unknown' })
+  expect((await page.untold())).toMatchObject([{ over: null }])
+  await page.shifts.cut(at('18:00'))
+  if (isCounted) await page.does({ kind: 'count', amountSatang: 5000 }, at('18:10'))
+  await page.gives(701, at('18:11'), new Response('{"no":"RF-สมมติ-1","amountSatang":1000}'))
+  expect(await page.untold()).toMatchObject([{ over: 'cut', cashSatang: 1000, outcome: { is: 'returned' } }])
 })
 test('PAY-08/S53 a shift that somebody opened is cut with nothing else in it', async () => {
   const page = await ready()

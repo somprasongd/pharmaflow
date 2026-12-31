@@ -460,6 +460,9 @@ test('BIL-03/S54 cash of a shift that was closed meanwhile is said to be of that
   await does('close', view.seen.shift.id)
   await open()
   await shows('เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว')
+  // As the device leaves it when it is cut and not closed (shift-cut.ts).
+  await opened().db.table<ShiftRow, string>('shifts').filter((r) => r.kind === 'close').modify({ kind: 'cut', shiftId: newKey(), nth: 2, amountSatang: null, cut: { shiftId: view.seen.shift.id, at: noon } })
+  for (const words of ['เงินสดนี้เป็นของรอบขายที่ตัดยอดไปแล้ว ไม่ใช่ของรอบที่เปิดอยู่', 'จ่ายแล้วเงินจะน้อยกว่าที่ควรมีเท่านี้']) await shows(words)
 })
 test('BIL-03/S55 BIL-03/S56 the whole bill is cancelled with one press that says the amount, and an expired lot never goes back to be sold', async () => {
   details = { lines: [sold(1, 3, 30), sold(2, 1, 1)], payments: [pay('cash', 5000)] }
