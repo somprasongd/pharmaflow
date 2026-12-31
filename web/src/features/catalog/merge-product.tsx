@@ -177,11 +177,11 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
               ? <Saving value={busy || isUnsure}><SelectField label={`1 ${baseUnit} ของ ${its.details.tradeName} เท่ากับหน่วยใดของ ${name}`} options={[['', 'ยังไม่ได้เลือก'], ...main.units.map((each): [string, string] => [`${each.id}`, `1 ${unitWords(each, main.details.baseUnit)}`])]} value={`${unit?.id ?? ''}`} onChange={(id) => { setRefused(undefined); setUnitId(Number(id) || undefined) }} /></Saving>
               : <Notice kind="unknown" title="ไม่ทราบหน่วยของตัวที่เลือก" actions={<Button variant="outline" size="sm" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>จึงยังรวมไม่ได้</Notice>)}
             {!known && isDrugThen && <Notice kind="warn" title="รวมแล้วของนี้จะนับเป็นยา">{name} เป็นยาหรืออาจเป็นยา หน้าขายจะใช้ด่านของยากับของนี้</Notice>}
-            {!known && unit && <p className="wrap-anywhere">รวมแล้วขายเป็น <strong>{name}</strong> หน่วย {unit.name} ราคา <strong>{typeof price === 'number' ? `${satang(price)} บาท` : mainPrices.data && !mainPrices.error ? 'ยังไม่ได้ตั้ง' : UNKNOWN}</strong> · บิลเดิมไม่เปลี่ยน · แยกกลับได้</p>}
+            {!known && unit && <p key={unit.id} ref={bringUp} className="wrap-anywhere">รวมแล้วขายเป็น <strong>{name}</strong> หน่วย {unit.name} ราคา <strong>{typeof price === 'number' ? `${satang(price)} บาท` : mainPrices.data && !mainPrices.error ? 'ยังไม่ได้ตั้ง' : UNKNOWN}</strong> · บิลเดิมไม่เปลี่ยน · แยกกลับได้</p>}
           </>}
-          {changed && <Notice kind="block" title="มีคนแก้ข้อมูลไปก่อน ครั้งนี้จึงยังไม่ได้รวม" actions={changed === 'stale' && <Button variant="outline" size="sm" busy={busy} onClick={() => void once(lookAgain)}>โหลดค่าตอนนี้</Button>}>{changed === 'stale' ? 'โหลดค่าตอนนี้ไม่ได้ ที่เห็นอาจเป็นค่าเก่า' : `ด้านบนคือค่าตอนนี้ ดูอีกครั้ง${unit ? '' : ' เลือกหน่วยใหม่'} แล้วกดรวม`}</Notice>}
-          {isUnsure && <Notice kind="unknown" title="ไม่ทราบว่ารวมแล้วหรือยัง">กดอีกครั้งได้ ไม่รวมซ้ำสองครั้ง หรือปิดแล้วดูที่หน้าสินค้า</Notice>}
-          {stop && <Notice kind="block" title={stop} actions={action}>{whatToDo}</Notice>}
+          {changed && <div ref={bringUp}><Notice kind="block" title="มีคนแก้ข้อมูลไปก่อน ครั้งนี้จึงยังไม่ได้รวม" actions={changed === 'stale' && <Button variant="outline" size="sm" busy={busy} onClick={() => void once(lookAgain)}>โหลดค่าตอนนี้</Button>}>{changed === 'stale' ? 'โหลดค่าตอนนี้ไม่ได้ ที่เห็นอาจเป็นค่าเก่า' : `ด้านบนคือค่าตอนนี้ ดูอีกครั้ง${unit ? '' : ' เลือกหน่วยใหม่'} แล้วกดรวม`}</Notice></div>}
+          {isUnsure && <div ref={bringUp}><Notice kind="unknown" title="ไม่ทราบว่ารวมแล้วหรือยัง">กดอีกครั้งได้ ไม่รวมซ้ำสองครั้ง หรือปิดแล้วดูที่หน้าสินค้า</Notice></div>}
+          {stop && <div ref={refused && bringUp}><Notice kind="block" title={stop} actions={action}>{whatToDo}</Notice></div>}
         </div>
         <DialogFooter>
           <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังทำ…'}</p>
@@ -192,6 +192,9 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
     </Dialog>
   )
 }
+
+/** What came of a press or a choice is below what a small screen shows, and nothing seems to happen. */
+const bringUp = (place: HTMLElement | null) => place?.scrollIntoView({ block: 'nearest' })
 
 const pricesIn = (units: ProductUnit[] | undefined, prices: ProductPrices | undefined) => units && prices && units.map(({ id, name }) => { const price = priceOf(prices, id); return `${name} ${price === null ? 'ยังไม่ได้ตั้ง' : satang(price)}` }).join('\n')
 

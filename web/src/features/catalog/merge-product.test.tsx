@@ -212,6 +212,17 @@ test('POS-03/S191 a main product that cannot be sold is said before anything is 
   expect(button(merge)).toBeDefined()
 })
 
+test('POS-03/S191 POS-03/S170 what comes of a choice and why it is refused are brought where they are seen', async () => {
+  const seen: (string | null)[] = []
+  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) { seen.push(this.textContent) })
+  await pick(2)
+  expect(seen).toEqual([])
+  await take(22)
+  answer = refuse('had_lots')
+  await push(merge)
+  expect(seen).toEqual([expect.stringContaining('รวมแล้วขายเป็น'), expect.stringContaining('เคยรับเข้าสต็อกแล้ว')])
+})
+
 test('POS-03/S192 the shops that are not ready are named, and that there are others', async () => {
   await pick(2)
   await take(22)
@@ -312,9 +323,10 @@ test('POS-03/S196 POS-03/S197 nothing is merged: no such part. Nobody knows: it 
   within[2] = 'down'
   await open('Made-up main')
   expect(says()).toContain('ไม่ทราบว่ามีสินค้าใดรวมอยู่กับตัวนี้')
-  within[2] = [merged({ needsClassifier: true })]
+  within[2] = [merged({ needsClassifier: true, billsWithMainSinceMerge: 0 })]
   await open('Made-up main', { mayClassify: true })
   await push('แยก Made-up till ความแรงไม่ทราบ')
+  expect(says()).toContain('สาขานี้ยังไม่มีบิลของ Made-up main ความแรงไม่ทราบ ตั้งแต่รวม แยกแล้ว')
   answer = () => reply(502)
   await push('แยก')
   expect([says().includes('ไม่ทราบว่าแยกแล้วหรือยัง'), button('โหลดค่าตอนนี้') !== undefined]).toEqual([true, true])
