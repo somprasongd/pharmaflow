@@ -80,6 +80,9 @@ func TestAReturnFromADevice(t *testing.T) {
 	}
 }
 
+// noneApart is after somebody let go of all that waits, long ago.
+const noneApart = "update stock.stock_balance set qty = 0 where status <> 'sellable'"
+
 // Each of a bill of its own, with 2 pieces of lot 1 and 2 of lot 2, one of lot 1, and one of what never came in.
 func TestWhatPeopleLookAtOfAReturn(t *testing.T) {
 	s := withClosers(t)
@@ -138,6 +141,7 @@ func TestWhatPeopleLookAtOfAReturn(t *testing.T) {
 			}
 			c.more["lines"] = lines(back(2, 0, 1, unchecked))
 		}
+		s.run(t, noneApart)
 		equal(t, c.scenario, s.brings(t, 1, c.clock, took(i+1, n, c.more))+" "+s.rows(t, last), "ok "+c.want)
 	}
 	equal(t, "BIL-03/S74 whom it names", s.rows(t, "select string_agg(coalesce(returned_by::text, '-'), ' ' order by id) from sale.sale_return where id between 6 and 10"), "- - 6 4 5")
@@ -145,13 +149,14 @@ func TestWhatPeopleLookAtOfAReturn(t *testing.T) {
 	equal(t, "BIL-03/S79 what had no lot came back", s.gives(t, till, 28, 9, asks(1000, back(3, 0, 1, unchecked))), "goods_not_received 3")
 	equal(t, "BIL-03/S79 and once more", s.brings(t, 1, "", took(50, 28, fields{"lines": lines(back(3, 0, 1, unchecked))}))+" "+s.rows(t, last), "ok 3:too_many:1 amount_other | | 1000 cash 1000")
 	of := fields{"lines": lines(back(1, 1, 1, sellable))}
-	s.run(t, "update catalog.product set kind = 'drug', legal_class = 'dangerous', kind_by = 1, kind_at = now() where id = 2")
+	s.run(t, noneApart+"; update catalog.product set kind = 'drug', legal_class = 'dangerous', kind_by = 1, kind_at = now() where id = 2")
 	equal(t, "BIL-03/S78 a drug, by who is no pharmacist", s.brings(t, 1, "", took(51, 6, of))+" "+s.rows(t, last), "ok 1:held:1 | 1 1 unchecked 1000 | 1000 cash 1000")
-	s.run(t, "update catalog.product set kind = 'household', legal_class = null, kind_by = 1, kind_at = now() where id = 2")
+	s.run(t, noneApart+"; update catalog.product set kind = 'household', legal_class = null, kind_by = 1, kind_at = now() where id = 2")
 	equal(t, "BIL-03/S78 no drug", s.brings(t, 1, "", took(52, 7, of))+" "+s.rows(t, last), "ok | 1 1 sellable 1000 | 1000 cash 1000")
 	s.isUsedBy(t, 3)
+	s.run(t, noneApart)
 	equal(t, "BIL-03/S78 somebody else used the device", s.brings(t, 1, "", took(53, 8, of))+" "+s.rows(t, last), "ok staff_unproven 1:held:1 | 1 1 unchecked 1000 | 1000 cash 1000")
-	s.run(t, "update stock.lot set exp_date = '2026-01-31' where id = 1; update org.staff_unlock set staff_id = 1")
+	s.run(t, noneApart+"; update stock.lot set exp_date = '2026-01-31' where id = 1; update org.staff_unlock set staff_id = 1")
 	equal(t, "BIL-03/S78 expired", s.brings(t, 1, "", took(54, 9, of))+" "+s.rows(t, last), "ok 1:held:1 | 1 1 unchecked 1000 | 1000 cash 1000")
 }
 
@@ -262,25 +267,34 @@ func TestWhoUsedTheDeviceOfAReturn(t *testing.T) {
 func TestReturnedGoodsThatAreCounted(t *testing.T) {
 	s := withClosers(t)
 	s.record(t, till, 1, bill(1, soaps(5, 1000)))
-	s.run(t, "insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason, created_at) values (1, 1, 'quarantined', 1, 'quarantine_in', 'stock.lot_move:8', 'x', now() - interval '1 hour')")
-	of := fields{"lines": lines(back(1, 0, 1, sellable))}
-	equal(t, "BIL-03/S93 long before", s.brings(t, 1, "", took(1, 1, of))+" "+s.rows(t, last), "ok | 1 1 sellable 1000 | 1000 cash 1000")
+	of, n := fields{"lines": lines(back(1, 0, 1, sellable))}, 0
+	after := func(moves, want string) { // each: to or out of which part of lot 1, how many, as what, and how many minutes ago
+		n++
+		s.run(t, fmt.Sprintf("insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason, created_at) select 1, 1, s, q, t, 'stock.lot_move:' || %d, 'x', now() - m * interval '1 minute' from (values %s) v (s, q, t, m)", n, moves))
+		equal(t, "BIL-03/S93 "+moves, s.brings(t, 1, "", took(n, 1, of))+" "+s.rows(t, last), "ok "+want+" 1000 | 1000 cash 1000")
+	}
+	after("('quarantined', 1, 'quarantine_in', 60), ('quarantined', -1, 'quarantine_out', 50)", "| 1 1 sellable")
+	after("('to_destroy', 1, 'to_destroy', 60)", "1:held:1 | 1 1 unchecked")
+	s.run(t, noneApart)
 	answer := make(chan string, 1)
 	if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
-		err := s.stock.Move(ctx, tx, []stock.Movement{{Ref: "stock.lot_move:9", Type: stock.QuarantineIn, Lot: 1, From: stock.Sellable, To: stock.Quarantined, Qty: 1, Reason: "x"}})
-		go func() { answer <- s.brings(t, 1, "", took(2, 1, of)) }()
+		err := s.stock.Move(ctx, tx, []stock.Movement{{Ref: "stock.lot_move:99", Type: stock.QuarantineIn, Lot: 1, From: stock.Sellable, To: stock.Quarantined, Qty: 1, Reason: "x"}})
+		go func() { answer <- s.brings(t, 1, "", took(3, 1, of)) }()
 		return cmp.Or(err, s.waits(t, 1))
 	}); err != nil {
 		t.Fatal("BIL-03/S93 ", err)
 	}
 	equal(t, "BIL-03/S93 at once", soon.From(t, "the return", answer)+" "+s.rows(t, last), "ok 1:held:1 | 1 1 unchecked 1000 | 1000 cash 1000")
+	s.run(t, noneApart)
+	n++
+	after("('quarantined', 1, 'quarantine_in', 0), ('quarantined', -1, 'quarantine_out', 0)", "1:held:1 | 1 1 unchecked")
 	s.record(t, till, 2, bill(2, soaps(1, 1000), pieces(1, 1)))
 	s.record(t, till, 3, bill(3, pieces(1, 2)))
-	s.brings(t, 1, "", took(3, 3, nil))
+	s.brings(t, 1, "", took(5, 3, nil))
 	s.run(t, "alter table sale.sale_line disable trigger keep; update sale.sale_line set qty_base = null where sale_id = 2 and position = 2")
 	all := fields{"lines": lines(back(2, 0, math.MaxInt32, unchecked))}
-	equal(t, "BIL-03/S73 a bill of which nobody knows the amounts", s.brings(t, 1, "", took(4, 2, fields{"lines": lines(back(1, 0, 1, unchecked), back(2, 0, 9, unchecked))}))+" "+s.rows(t, last), "ok 2:no_lot:9 amount_unknown | 1 1 unchecked ? | 1000 cash 1000")
-	equal(t, "BIL-03/S95", s.brings(t, 1, "", took(5, 2, all), took(6, 2, all))+" "+s.rows(t, last)+" "+*s.returnsOf(t, 2).Why, "ok ok 2:too_many:2147483647 amount_unknown | | 1000 cash 1000 bill_amount_unknown")
+	equal(t, "BIL-03/S73 a bill of which nobody knows the amounts", s.brings(t, 1, "", took(6, 2, fields{"lines": lines(back(1, 0, 1, unchecked), back(2, 0, 9, unchecked))}))+" "+s.rows(t, last), "ok 2:no_lot:9 amount_unknown | 1 1 unchecked ? | 1000 cash 1000")
+	equal(t, "BIL-03/S95", s.brings(t, 1, "", took(7, 2, all), took(8, 2, all))+" "+s.rows(t, last)+" "+*s.returnsOf(t, 2).Why, "ok ok 2:too_many:2147483647 amount_unknown | | 1000 cash 1000 bill_amount_unknown")
 	s.receive(t, 2, 1, 5, nil, nil)
 	s.run(t, "insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, backorder_id, filled_by) select 1, 2, 'sellable', -2, 'sale', b.ref, b.id, 'purchase.goods_receipt_line:2' from stock.backorder b where b.id = 2")
 	equal(t, "BIL-03/S79 after the goods came in", s.gives(t, till, 3, 8, asks(2000, back(1, 2, 2, unchecked)))+" "+s.gives(t, till, 3, 9, asks(1000, back(1, 2, 1, unchecked))), "returned_too_many 1 RF-RX-2569-12-A-000003-2 1000")

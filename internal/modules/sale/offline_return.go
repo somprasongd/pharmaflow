@@ -316,7 +316,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 	if err != nil {
 		return "", err
 	}
-	// maySell is what lockSellable asks, as of then. Not of a lot that somebody took out since: whoever gave the money could not know of that.
+	// maySell is what lockSellable asks, as of then. Not of a lot of which some is apart, or was since: whoever gave the money may not know of that.
 	maySell := func(product, lot int64) (bool, error) {
 		if !isSure || slices.Contains(out, lot) {
 			return false, nil

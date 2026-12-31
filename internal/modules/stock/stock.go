@@ -108,7 +108,7 @@ func Lock(ctx context.Context, tx *db.Tx, products []int64) error {
 	return stockdb.New(tx).LockProducts(ctx, stockdb.LockProductsParams{Shop: tx.Actor().Shop, Products: slices.Compact(slices.Sorted(slices.Values(products)))})
 }
 
-// TakenOutSince gives the lots of these products of which somebody put some apart, or gave some up, from then on. Others who move them wait from here, so nobody can do it after the answer.
+// TakenOutSince gives the lots of these products of which some is apart or given up now, or somebody put some there from then on. Others who move them wait from here, so nobody can do it after the answer.
 func TakenOutSince(ctx context.Context, tx *db.Tx, products []int64, since time.Time) ([]int64, error) {
 	if err := Lock(ctx, tx, products); err != nil {
 		return nil, err

@@ -1138,7 +1138,9 @@ func (q *Queries) LotsOfSale(ctx context.Context, arg LotsOfSaleParams) ([]LotsO
 }
 
 const lotsTakenOut = `-- name: LotsTakenOut :many
-select distinct l.id from stock.lot l join stock.stock_movement m on m.shop_id = l.shop_id and m.lot_id = l.id where l.shop_id = $1::bigint and l.product_id = any ($2::bigint[]) and m.type in ('quarantine_in', 'to_destroy') and m.created_at >= $3::timestamptz
+select l.id from stock.lot l where l.shop_id = $1::bigint and l.product_id = any ($2::bigint[])
+  and (exists (select from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id and b.status <> 'sellable' and b.qty > 0)
+    or exists (select from stock.stock_movement m where m.shop_id = l.shop_id and m.lot_id = l.id and m.type in ('quarantine_in', 'to_destroy') and m.created_at >= $3::timestamptz))
 `
 
 type LotsTakenOutParams struct {
@@ -1147,7 +1149,7 @@ type LotsTakenOutParams struct {
 	Since    pgtype.Timestamptz
 }
 
-// The lots of these products of which somebody put some apart, or gave some up, from then on.
+// The lots of these products of which some is apart or given up now, whenever and why, or somebody put some there from then on.
 func (q *Queries) LotsTakenOut(ctx context.Context, arg LotsTakenOutParams) ([]int64, error) {
 	rows, err := q.db.Query(ctx, lotsTakenOut, arg.Shop, arg.Products, arg.Since)
 	if err != nil {
