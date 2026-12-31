@@ -114,15 +114,20 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	if err != nil {
 		return Recorded{}, err
 	}
-	b, units = news.Bill, news.units
+	b = news.Bill
+	if news.main, news.units, err = asMain(ctx, tx, b, news.units); err != nil {
+		return Recorded{}, err
+	}
+	units = news.units
 	goods, lines := []stock.Sale{}, []int64{} // of each of the goods
 	ids := []int64{0}                         // of the whole bill, and then of each line
 	for i, l := range b.Lines {
 		one := saledb.AddLineParams{Sale: bill, Position: int32(i + 1), Name: *text(&l.Name), UnitName: *text(&l.UnitName), Factor: l.Factor, Qty: l.Qty, Total: l.Total, Discount: l.Discount}
-		if slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == l.Product }) {
-			one.Product = &l.Product
+		its := news.main.Lines[i]
+		if slices.ContainsFunc(units, func(u catalog.Unit) bool { return u.Product == its.Product }) {
+			one.Product = &its.Product
 		}
-		one.QtyBase = inBase(l.Qty, l.Factor)
+		one.QtyBase = inBase(its.Qty, its.Factor)
 		line, err := q.AddLine(ctx, one)
 		if err != nil {
 			return Recorded{}, err
@@ -141,7 +146,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 		if !isOther && one.Product != nil && one.QtyBase != nil {
 			picked, isRight := fit(l.Picked, *one.QtyBase)
 			add(!isRight, line, PickedWrong)
-			goods, lines = append(goods, stock.Sale{Ref: refOf(line), Product: l.Product, Qty: *one.QtyBase, Picked: picked, OnBox: l.OnBox}), append(lines, line)
+			goods, lines = append(goods, stock.Sale{Ref: refOf(line), Product: its.Product, Qty: *one.QtyBase, Picked: picked, OnBox: l.OnBox}), append(lines, line)
 		}
 	}
 	soldAt := at
@@ -212,7 +217,7 @@ func (s *Service) record(ctx context.Context, tx *db.Tx, event [16]byte, b Bill,
 	}
 	list(saleapi.Discount, over)
 	list(saleapi.InDate, ofInDate(b))
-	list(saleapi.BelowCost, ofCosts(b, costs, made))
+	list(saleapi.BelowCost, ofCosts(news.main, costs, made))
 	list(saleapi.NewProduct, news.list)
 	if err := q.AddReviews(ctx, review); err != nil {
 		return Recorded{}, err

@@ -3,6 +3,7 @@ package sale
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -234,7 +235,7 @@ func TestAReturnWithoutItsBill(t *testing.T) {
 		}
 	}
 	s.run(t, "drop trigger fail on sale.sale_return")
-	equal(t, "BIL-03/S94", s.brings(t, 1, "", fails)+" "+s.rows(t, last)+" "+fmt.Sprint(strings.Count(s.entries(t, owner), ReturnFailed)), "ok 1:too_many:1 amount_other | | 1000 cash 1000 1")
+	equal(t, "BIL-03/S94", s.brings(t, 1, "", fails)+" "+s.rows(t, last)+" "+fmt.Sprint(strings.Count(s.entries(t, owner), ReturnOther)), "ok 1:too_many:1 amount_other | | 1000 cash 1000 1")
 	s.run(t, "insert into sale.sale_sent (shop_id, device_id, why, body) select 1, 1, 'unreadable', convert_to(i::text, 'utf8') from generate_series(1, 100) i")
 	equal(t, "BIL-03/S82 too much waits, and the next one is still recorded", s.brings(t, 1, "", "{ ", took(9, 1, fields{"billEventId": event(1)})), "not_kept ok")
 }
@@ -338,4 +339,41 @@ func TestReturnsAfterARestore(t *testing.T) {
 		equal(t, "BIL-03/S83", s.brings(t, 1, "", mine, stranger), "ok ok")
 	}
 	equal(t, "BIL-03/S83 a number of now is of somebody else", s.rows(t, "select concat_ws(' ', coalesce(returned_by::text, '-'), (select string_agg(why, ' ') from sale.sale_check where return_id = r.id), (select lot_id from sale.sale_return_line where return_id = r.id)) from sale.sale_return r order by id"), "1 2, - return_staff_not_here 2")
+}
+
+func TestWhichLotsOfAReturnFromADevice(t *testing.T) {
+	text, err := os.ReadFile("../../../test/cases/return-lots.json")
+	var file struct {
+		Cases []struct {
+			Name    string
+			Sold    [2]int32
+			Returns []struct {
+				Lines [][2]*int32
+				Left  [2]int32
+			}
+		}
+	}
+	if err = cmp.Or(err, json.Unmarshal(text, &file)); err != nil || len(file.Cases) == 0 {
+		t.Fatal("cases", err)
+	}
+	s, n := withClosers(t), 0
+	s.receive(t, 2, 2, 500, new("2099-12-31"), nil)
+	for i, c := range file.Cases {
+		s.record(t, till, byte(i+1), bill(i+1, pieces(2, c.Sold[0]+c.Sold[1], 2, c.Sold[1], 1, c.Sold[0])))
+		for _, r := range c.Returns {
+			n++
+			all, qty := []saleapi.BillReturnLine{}, int32(0)
+			for _, l := range r.Lines {
+				lot := int64(0)
+				if l[0] != nil {
+					lot = int64(*l[0]) + 1
+				}
+				all, qty = append(all, back(1, lot, *l[1], unchecked)), qty+*l[1]
+			}
+			is := s.brings(t, 1, "", took(n, byte(i+1), fields{"lines": all, "amountSatang": qty * 1000, "payments": inWays(int64(qty) * 1000)})) + " " + s.rows(t, last)
+			left := s.rows(t, fmt.Sprintf(`select concat_ws(' ', %d - coalesce(sum(l.qty_base) filter (where l.lot_id = 1), 0), %d - coalesce(sum(l.qty_base) filter (where l.lot_id = 2), 0))
+				from sale.sale_return_line l join sale.sale_return r on r.id = l.return_id where r.sale_id = (select max(id) from sale.sale)`, c.Sold[0], c.Sold[1]))
+			equal(t, "BIL-03/S106 "+c.Name+", "+is, left+fmt.Sprint(" ", strings.Contains(is, "too_many") || strings.Contains(is, "amount_other")), fmt.Sprint(r.Left[0], r.Left[1], " ", false))
+		}
+	}
 }

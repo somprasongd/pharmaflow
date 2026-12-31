@@ -171,7 +171,7 @@ export function shiftStore({ db, inOne, watch }: Store) {
     }),
     /** results: what the server said of each of sent. Gives those that it does not have. All of them stay here, as the server may be restored. */
     answered: (sent: readonly { id: string; epoch: string }[], results: readonly unknown[]) => inOne('rw', [shifts], async () => {
-      for (const [i, { id, epoch }] of sent.entries()) if (isThere(results[i])) await shifts.update(id, { sentTo: epoch })
+      for (const [i, { id, epoch }] of sent.entries()) if (isThere(results[i])) await shifts.update(id, { sentTo: epoch, isKept: results[i] === 'kept' || undefined })
       return sent.flatMap(({ id }, i) => (isThere(results[i]) ? [] : [id]))
     }),
     /** Whenever some may go. */

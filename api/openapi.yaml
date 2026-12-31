@@ -2899,6 +2899,7 @@ components:
         tillId: { type: string, format: uuid, description: "Only when this device added the product during a sale: the number that it made for it" }
         pictureId: { type: integer, format: int64, description: "The picture that everybody sees, never one that waits. Not there: it has none, its name or strength changed and nobody said yet that the picture still fits, or showPictures is false" }
         isQuick: { type: boolean, description: "True, or not there: it is one of the quick buttons of this shop. A suspended one is too" }
+        replaces: { type: array, items: { $ref: "#/components/schemas/ReplacedInSet" }, description: "The products that somebody said are the same thing as this one, and that are not in the set any more. Not there: none" }
         cannotSellBecause: { type: array, items: { $ref: "#/components/schemas/CannotSell" } }
         timesSold: { type: [integer, "null"], format: int32, description: "Always null for now" }
         product:
@@ -2913,6 +2914,14 @@ components:
             legalClass: { type: [string, "null"] }
             hasIngredient: { type: [boolean, "null"] }
         units: { type: array, items: { $ref: "#/components/schemas/UnitInSet" }, description: "Also those that are retired. The base unit first" }
+    ReplacedInSet:
+      type: object
+      required: [productId, unitId, factor]
+      properties:
+        productId: { type: integer, format: int64 }
+        tillId: { type: string, format: uuid, description: "As in ProductInSet: only when this device added it" }
+        unitId: { type: integer, format: int64, description: "The unit of this product that is as much as one base unit of the other" }
+        factor: { type: integer, format: int32, description: "Of that unit" }
     UnitInSet:
       type: object
       required: [id, name, factor, retiredAt, barcodes, prices]
@@ -4537,9 +4546,18 @@ components:
         pictureId: { type: [integer, "null"], format: int64, description: "For GET /api/files/product_picture/{id}. Another picture has another number. Null: it has none" }
         pictureToCheck: { type: boolean, description: "The name or the strength changed after the picture was put there, and nobody has looked since. Ask whether it still shows the product" }
         fromTill: { $ref: "#/components/schemas/ProductFromTill" }
+        mergedInto: { $ref: "#/components/schemas/ProductMain" }
         shop:
           description: What this shop does with it. Null when it does not sell it
           oneOf: [{ $ref: "#/components/schemas/ProductInShop" }, { type: "null" }]
+    ProductMain:
+      type: object
+      description: "Somebody said that the product is the same thing as this other one. It counts as that one everywhere, and nobody can change it. Not there: it is itself"
+      required: [id, tradeName, strengthText]
+      properties:
+        id: { type: integer, format: int64 }
+        tradeName: { type: string }
+        strengthText: { type: [string, "null"] }
     ProductFromTill:
       type: object
       description: "Only of a product that somebody added while they sold. As the till says, and nobody checked that"

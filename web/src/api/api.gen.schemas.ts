@@ -87,6 +87,16 @@ export interface ShopInSet {
   vatRate: number | null;
 }
 
+export interface ReplacedInSet {
+  productId: number;
+  /** As in ProductInSet: only when this device added it */
+  tillId?: string;
+  /** The unit of this product that is as much as one base unit of the other */
+  unitId: number;
+  /** Of that unit */
+  factor: number;
+}
+
 /**
  * not_confirmed: a pharmacist has to confirm it first. Also when it was a drug and somebody made another kind of it. named_like_drug: it is said not to be a drug, but it has the name or the registration number of a drug, or the name of an ingredient, in the central data, so a pharmacist has to confirm that. suspended and not_in_shop: only in this shop
  */
@@ -199,6 +209,8 @@ export interface ProductInSet {
   pictureId?: number;
   /** True, or not there: it is one of the quick buttons of this shop. A suspended one is too */
   isQuick?: boolean;
+  /** The products that somebody said are the same thing as this one, and that are not in the set any more. Not there: none */
+  replaces?: ReplacedInSet[];
   cannotSellBecause: CannotSell[];
   /**
      * Always null for now
@@ -2967,6 +2979,16 @@ export interface ProductFromTill {
   classSaid?: ClassSaid;
 }
 
+/**
+ * Somebody said that the product is the same thing as this other one. It counts as that one everywhere, and nobody can change it. Not there: it is itself
+ */
+export interface ProductMain {
+  id: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+}
+
 export interface ProductInShop {
   version: number;
   /**
@@ -3023,6 +3045,7 @@ export interface Product {
   /** The name or the strength changed after the picture was put there, and nobody has looked since. Ask whether it still shows the product */
   pictureToCheck: boolean;
   fromTill?: ProductFromTill;
+  mergedInto?: ProductMain;
   /** What this shop does with it. Null when it does not sell it */
   shop: ProductInShop | null;
 }

@@ -136,6 +136,20 @@ func TestCashOfWhatIsNoReturnYet(t *testing.T) {
 	equal(t, "BIL-03/S89 kept", kept, want)
 }
 
+func TestCopiesOfARecordedReturn(t *testing.T) {
+	s := withClosers(t)
+	s.record(t, till, 1, bill(1, soaps(5, 1000)))
+	for n, whys := range map[int][]string{1: {ReturnFailed, ReturnBillElsewhere, "unreadable"}, 2: {ReturnFailed}} {
+		for i, why := range whys {
+			s.run(t, fmt.Sprintf("insert into sale.sale_sent (shop_id, device_id, event_id, why, body) values (1, 1, '%s', '%s', convert_to('%s', 'UTF8'))", event(600+n), why, took(n, 1, fields{"amountSatang": 900 + i})))
+		}
+	}
+	equal(t, "BIL-03/S89", s.brings(t, 1, "", took(1, 1, nil)), "ok")
+	got := strings.Split(s.entries(t, owner), ", ")
+	slices.Sort(got)
+	equal(t, "BIL-03/S89 only what was recorded, and no bill", strings.Join(got, ", "), "-1 +return_failed, -1 +unreadable +return_other +return_other")
+}
+
 // orDash is the value as JSON, or - without one.
 func orDash[T any](v *T) string {
 	if v == nil {
