@@ -118,7 +118,16 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 	if b.why == "" {
 		b.why = b.price(said)
 	}
-	return b, nil
+	without, err := q.ReturnedWithoutLot(ctx, saledb.ReturnedWithoutLotParams{Shop: shop, Sale: bill, Why: ReturnNoLot})
+	for _, w := range without { // the customer has the money for these. What got a lot since cannot come back again
+		l := &b.lines[w.Position-1]
+		l.back += w.Qty
+		for i, since := 0, w.Qty-l.lacks; i < len(l.lots) && since > 0; i++ {
+			some := min(since, l.lots[i].Qty-l.lots[i].back)
+			l.lots[i].back, since = l.lots[i].back+some, since-some
+		}
+	}
+	return b, err
 }
 
 // ReturnsOf is for the module of the stock (stock.Returns), which shows how goods came into the quarantine. Of a bill that the caller may not open it gives nothing.

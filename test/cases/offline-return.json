@@ -1,0 +1,16 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000601",
+  "billEventId": "00000000-0000-4000-8000-000000000001",
+  "billNo": "RX-2569-12-A-000001",
+  "series": "A",
+  "seq": 2,
+  "at": "2026-12-31T10:15:00+07:00",
+  "staffId": 1,
+  "epoch": null,
+  "setAt": null,
+  "reason": "เหตุผลสมมติ",
+  "amountSatang": 1000,
+  "isVoid": false,
+  "lines": [{ "line": 1, "lotId": null, "qty": 1, "condition": "unchecked" }],
+  "payments": [{ "method": "cash", "channel": null, "amountSatang": 1000 }]
+}

@@ -113,6 +113,22 @@ func TestBillsOfADevice(t *testing.T) {
 		t.Errorf("LBL-04/S13 the print is of %q", got)
 	}
 
+	const returns = "/api/offline-returns"
+	given := func(id string) string {
+		text, _ := json.Marshal(`{"eventId":"00000000-0000-4000-8000-00000000060` + id + `","billEventId":"00000000-0000-4000-8000-000000000001","at":null,"staffId":1,"reason":"` + madeUp[1] + `","amountSatang":987654321,"isVoid":false,"lines":[{"line":1,"lotId":null,"qty":1,"condition":"unchecked"}],"payments":[]}`) // of a text, which cannot fail
+		return `{"returns":[` + string(text) + `]}`
+	}
+	asks("BIL-03/S68 on a locked screen", token, returns, "application/json", given("1"), 200, `{"results":["ok"]}`)
+	asks("BIL-03/S82 too many", token, returns, "application/json", `{"returns":[`+strings.Repeat(`"",`, 8)+`""]}`, 422, `ไม่เกิน 8 รายการ`)
+	asks("BIL-03/S84 nobody", "", returns, "application/json", given("2"), 401, `"code":"signed_out"`)
+	if err := dbtest.Exec(t, d.Owner, "create function public.fail_return() returns trigger language plpgsql as $$ begin raise exception '% %', new.reason, new.amount; end $$; create trigger fail before insert on sale.sale_return for each row execute function public.fail_return()"); err != nil {
+		t.Fatal(err)
+	}
+	asks("BIL-03/S82 one that fails", token, returns, "application/json", given("2"), 200, `{"results":["kept"]}`)
+	if got := dbtest.Rows(t, d.Owner, "select concat_ws(' ', shop_id, device_id) from sale.sale_return"); got != "1 1" {
+		t.Errorf("BIL-03/S68 the return is of %q", got)
+	}
+
 	const series, ask = "/api/bill-series", `{"store":"00000000-0000-4000-8000-000000000001","held":null}`
 	asks("OFF-01/S101 locked", token, series, "application/json", ask, 401, `"code":"locked"`)
 	if err := dbtest.Exec(t, d.Owner, "insert into org.staff_unlock (shop_id, device_id, session_id, staff_id) values (1, 1, 1, 1); insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'sell', false)"); err != nil {
@@ -152,7 +168,7 @@ func TestBillsOfADevice(t *testing.T) {
 		t.Errorf("BIL-01/S70 who sold is %q", got)
 	}
 
-	held := "select concat_ws(' ', (select count(*) from sale.sale), (select count(*) from sale.sale_sent), (select count(*) from sale.bill_series), (select count(*) from sale.shift_event), (select count(*) from sale.label_print))"
+	held := "select concat_ws(' ', (select count(*) from sale.sale), (select count(*) from sale.sale_sent), (select count(*) from sale.bill_series), (select count(*) from sale.shift_event), (select count(*) from sale.label_print), (select count(*) from sale.sale_return))"
 	before := dbtest.Rows(t, d.Owner, held)
 	if err := dbtest.Exec(t, d.Owner, `update org.device set revoked_at = now(), revoked_by = 1, revoked_reason = 'x' where id = 1; update org.device_session set ended_at = now(), ended_by = 1 where device_id = 1`); err != nil {
 		t.Fatal(err)
@@ -162,6 +178,7 @@ func TestBillsOfADevice(t *testing.T) {
 	asks("OFF-01/S192 revoked", token, events, "application/json", locked, 401, `"code":"device_revoked"`)
 	asks("PAY-03/S12 revoked", token, shifts, "application/json", out("3"), 401, `"code":"device_revoked"`)
 	asks("LBL-04/S13 revoked", token, prints, "application/json", known("2", "1", madeUp[1]), 401, `"code":"device_revoked"`)
+	asks("BIL-03/S84 revoked", token, returns, "application/json", given("3"), 401, `"code":"device_revoked"`)
 	asks("BIL-01/S21 as everywhere else", token, "/api/device", "", "", 401, `"code":"signed_out"`)
 	if err := dbtest.Exec(t, d.Owner, "update org.device_session set ended_at = now(), ended_by = 1 where device_id = 2"); err != nil {
 		t.Fatal(err)
@@ -175,8 +192,9 @@ func TestBillsOfADevice(t *testing.T) {
 	has(t, log, "a bill could not be recorded")
 	has(t, log, "an event of a shift could not be kept")
 	has(t, log, "a print of labels could not be kept")
+	has(t, log, "a return of a device could not be recorded")
 	if strings.Contains(log, "987654321") {
-		t.Error("PAY-03/S12 the log has an amount")
+		t.Error("PAY-03/S12 BIL-03/S85 the log has an amount")
 	}
 	private(t, log)
 }
