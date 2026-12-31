@@ -26,6 +26,7 @@ import type {
 import type {
   GetLabelSetParams,
   LabelChoice,
+  LabelPhrases,
   LabelSet,
   OwnLabelDecision,
   OwnLabelWritten,
@@ -358,6 +359,133 @@ export function useListProductLabels<TData = Awaited<ReturnType<typeof listProdu
   const queryOptions = getListProductLabelsQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listProductLabels>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listLabelPhrasesResponse200 = {
+  data: LabelPhrases
+  status: 200
+}
+
+export type listLabelPhrasesResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listLabelPhrasesResponseSuccess = (listLabelPhrasesResponse200) & {
+  headers: Headers;
+};
+export type listLabelPhrasesResponseError = (listLabelPhrasesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listLabelPhrasesResponse = (listLabelPhrasesResponseSuccess | listLabelPhrasesResponseError)
+
+export const getListLabelPhrasesUrl = () => {
+
+
+
+
+  return `/api/label-phrases`
+}
+
+/**
+ * @summary The phrases of the central data that somebody can put on a label
+ */
+export const listLabelPhrases = async ( options?: RequestInit): Promise<listLabelPhrasesResponse> => {
+
+  const res = await fetch(getListLabelPhrasesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listLabelPhrasesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listLabelPhrasesResponse
+}
+
+
+
+
+
+export const getListLabelPhrasesQueryKey = () => {
+    const queryKey = [
+    `/api/label-phrases`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listLabelPhrases>>, ProblemResponse>;
+    }
+
+
+export const getListLabelPhrasesQueryOptions = <TData = Awaited<ReturnType<typeof listLabelPhrases>>, TError = ProblemResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLabelPhrases>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListLabelPhrasesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listLabelPhrases>>> = ({ signal }) => listLabelPhrases({ signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listLabelPhrases>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLabelPhrases>>, TError> }
+}
+
+export type ListLabelPhrasesQueryResult = NonNullable<Awaited<ReturnType<typeof listLabelPhrases>>>
+export type ListLabelPhrasesQueryError = ProblemResponse
+
+
+/** @summary The phrases of the central data that somebody can put on a label */
+export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelPhrases>>, TError = ProblemResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLabelPhrases>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLabelPhrases>>,
+          TError,
+          Awaited<ReturnType<typeof listLabelPhrases>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLabelPhrases>>, TError> }
+/** @summary The phrases of the central data that somebody can put on a label */
+export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelPhrases>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLabelPhrases>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listLabelPhrases>>,
+          TError,
+          Awaited<ReturnType<typeof listLabelPhrases>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLabelPhrases>>, TError> }
+/** @summary The phrases of the central data that somebody can put on a label */
+export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelPhrases>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLabelPhrases>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLabelPhrases>>, TError> }
+/** @summary The phrases of the central data that somebody can put on a label */
+export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelPhrases>>, TError = ProblemResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLabelPhrases>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLabelPhrases>>, TError> } {
+
+  const queryOptions = getListLabelPhrasesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLabelPhrases>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

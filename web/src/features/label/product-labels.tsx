@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
-import type { DrugLabel, FieldProblem, LabelChoice, LabelSource, MadeChoice, OwnLabelDecision } from '@/api/api.gen.schemas'
+import type { DrugLabel, FieldProblem, LabelChoice, LabelSource, MadeChoice, OwnLabelDecision, ProductLabels as Seen } from '@/api/api.gen.schemas'
 import { getGetProductQueryKey } from '@/api/catalog'
 import { chooseProductLabel, decideOwnLabel, getListProductLabelsQueryKey, listProductLabels } from '@/api/label'
 import { getListPendingQueryKey } from '@/api/report'
@@ -11,15 +11,16 @@ import { Part } from '@/ui/part'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { fieldWords, isOfShop, noLabelWords, whoFor } from '@/local/label-words'
 import { AskChoice, Choices, chosenFor, type Asking } from './choose-label'
+import { CopyOther, type DrugFinder } from './copy-other'
 import { afterwards, AskDecision, decided, draftOf, lastAccepted, OwnLabels, type Deciding } from './own-labels'
 import { Lacks, Texts } from './texts'
 import { copyOf, WriteLabel, type LabelPreviewer, type Writing } from './write-label'
 
 /** version: of the product. What is in it may be another drug after a change, so the labels of before are not shown for it. Not there: nobody knows how it is now. */
-type ProductLabelsProps = { productId: number; version?: number; /** May choose which one the shops begin with. */ mayChoose: boolean; renderPreview: LabelPreviewer; /** Somebody came for the labels, so they are there at once. */ isAsked: boolean }
+type ProductLabelsProps = { productId: number; version?: number; /** May choose which one the shops begin with. */ mayChoose: boolean; renderPreview: LabelPreviewer; finder: DrugFinder; /** Somebody came for the labels, so they are there at once. */ isAsked: boolean }
 
 /** The labels of the central data for a product (test/scenarios/LBL-03.md, from S10 on). Nothing is asked before somebody opens it. */
-export function ProductLabels({ productId, version, mayChoose, renderPreview, isAsked }: ProductLabelsProps) {
+export function ProductLabels({ productId, version, mayChoose, renderPreview, finder, isAsked }: ProductLabelsProps) {
   const [isOpen, setIsOpen] = useState(isAsked)
   // The labels go and come back while the product is loaded again, and these stay.
   const mustGoRef = useRef(isAsked)
@@ -32,12 +33,15 @@ export function ProductLabels({ productId, version, mayChoose, renderPreview, is
   /** Where the focus goes after a dialog: what came of it stands above the labels, out of sight of the button that opened it. */
   const backRef = useRef<HTMLElement>(null)
   const [writing, setWriting] = useState<Writing>()
+  /** What this product had when somebody went to look for a label of another one. */
+  const [copying, setCopying] = useState<Seen>()
   const isPharmacist = mayChoose && !hasNoRight
   return (
     <Part title="ฉลากยา">
       <div><Button variant="outline" aria-expanded={isOpen} onClick={() => { setIsOpen(!isOpen); setCame({}) }}>{isOpen ? 'ซ่อนฉลาก' : 'ดูฉลากจากฐานกลาง'}</Button></div>
-      {isOpen && (version === undefined ? <Notice kind="unknown" title="ยังไม่รู้ว่าฉลากใดตรงกับสินค้านี้">ยังไม่ได้ข้อมูลตอนนี้ของสินค้า จึงไม่แสดงฉลาก เมื่อโหลดได้แล้วจะแสดงเอง</Notice> : <Labels productId={productId} version={version} mayChoose={isPharmacist} mustGoRef={mustGoRef} isMoved={isMoved} onMoved={setMoved} onNoRight={() => setHasNoRight(true)} came={came} onCame={setCame} saidRef={saidRef} backRef={backRef} onWrite={setWriting} />)}
+      {isOpen && (version === undefined ? <Notice kind="unknown" title="ยังไม่รู้ว่าฉลากใดตรงกับสินค้านี้">ยังไม่ได้ข้อมูลตอนนี้ของสินค้า จึงไม่แสดงฉลาก เมื่อโหลดได้แล้วจะแสดงเอง</Notice> : <Labels productId={productId} version={version} mayChoose={isPharmacist} mustGoRef={mustGoRef} isMoved={isMoved} onMoved={setMoved} onNoRight={() => setHasNoRight(true)} came={came} onCame={setCame} saidRef={saidRef} backRef={backRef} onWrite={setWriting} onOther={setCopying} />)}
       {/* Here, because the labels go while the product is loaded again, and what somebody typed stays. */}
+      {copying && <CopyOther productId={productId} finder={finder} onCancel={() => setCopying(undefined)} onPick={(label, { details, labels }) => { setCopying(undefined); setWriting({ seen: copying, ...copyOf(label, labels, details) }) }} />}
       {writing && <WriteLabel productId={productId} writing={writing} isPharmacist={isPharmacist} renderPreview={renderPreview} focusAfter={() => backRef.current} onCancel={() => setWriting(undefined)}
         onDone={(done) => { backRef.current = saidRef.current; setCame({ done }); setWriting(undefined) }} />}
     </Part>
@@ -57,9 +61,9 @@ const refusedDecisions: Record<string, string> = {
 }
 
 type Came = { done?: string; title?: string; isUnsure?: boolean }
-type LabelsProps = { productId: number; version: number; mayChoose: boolean; mustGoRef: RefObject<boolean>; isMoved: boolean; onMoved: (is: boolean) => void; onNoRight: () => void; came: Came; onCame: (its: Came) => void; saidRef: RefObject<HTMLParagraphElement | null>; backRef: RefObject<HTMLElement | null>; onWrite: (what: Writing) => void }
+type LabelsProps = { productId: number; version: number; mayChoose: boolean; mustGoRef: RefObject<boolean>; isMoved: boolean; onMoved: (is: boolean) => void; onNoRight: () => void; came: Came; onCame: (its: Came) => void; saidRef: RefObject<HTMLParagraphElement | null>; backRef: RefObject<HTMLElement | null>; onWrite: (what: Writing) => void; onOther: (seen: Seen) => void }
 
-function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, onNoRight, came, onCame: setCame, saidRef, backRef, onWrite }: LabelsProps) {
+function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, onNoRight, came, onCame: setCame, saidRef, backRef, onWrite, onOther }: LabelsProps) {
   const keepFocus = useFocusKept(saidRef)
   const { data: latest, error, isFetching, refetch } = useQuery({
     queryKey: [...getListProductLabelsQueryKey(productId), version],
@@ -132,7 +136,7 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
       {data && <OwnLabels title="ร่างรอเภสัชกร" all={data} some={data.own.filter(draftOf)} isBusy={isBusy} onDecide={onDecide} onWrite={write} />}
       {data && <Choices all={data} isBusy={isBusy} onAsk={onAsk} />}
       {noneBecause && <Notice kind="unknown" title={noLabelWords[noneBecause][0]}>{noLabelWords[noneBecause][1]}</Notice>}
-      {data && <div><Button variant="outline" busy={isBusy} onClick={() => write()}>เขียนฉลากของร้าน</Button></div>}
+      {data && <div className="flex flex-wrap gap-2"><Button variant="outline" busy={isBusy} onClick={() => write()}>เขียนฉลากของร้าน</Button><Button variant="outline" busy={isBusy} onClick={() => { begin(); onOther(data) }}>คัดลอกจากยาอื่น</Button></div>}
       <Cards {...cards} labels={labels} />
       {toChoose.length > 0 && <>
         <Notice kind="warn" title={`ตรงตัวยา แต่ยังยืนยันความแรงไม่ได้ ${toChoose.length} ฉบับ`}>แต่ละฉบับอาจเป็นของคนละความแรงและขนาดยาไม่เท่ากัน อ่านชื่อฉลากเทียบกับกล่องแล้วเลือกเอง · อาจมีฉบับอื่นที่เทียบหน่วยของความแรงไม่ได้และไม่ได้แสดงไว้ · เรียงตามเลขเนื้อหา ไม่ได้แนะนำฉบับใด</Notice>

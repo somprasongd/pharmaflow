@@ -21,6 +21,11 @@ func (h handlers) ListProductLabels(ctx context.Context, r labelapi.ListProductL
 	return labelapi.ListProductLabels200JSONResponse(all), err
 }
 
+func (h handlers) ListLabelPhrases(ctx context.Context, _ labelapi.ListLabelPhrasesRequestObject) (labelapi.ListLabelPhrasesResponseObject, error) {
+	all, err := h.s.phrases(ctx, org.CallerOf(ctx).Actor)
+	return labelapi.ListLabelPhrases200JSONResponse(all), err
+}
+
 func (h handlers) ChooseProductLabel(ctx context.Context, r labelapi.ChooseProductLabelRequestObject) (labelapi.ChooseProductLabelResponseObject, error) {
 	return labelapi.ChooseProductLabel204Response{}, h.s.choose(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 }
