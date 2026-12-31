@@ -137,7 +137,7 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
   const takeOff = its.units?.find(({ isBase, barcodes }) => !isBase && barcodes.length > 0)
   const known = takeOff ? 'barcode_on_unit' : !main ? undefined : main.mergedInto ? 'main_merged' : main.cannotSellBecause.some((code) => !ofShop.includes(code)) ? 'main_cannot_be_sold' : needsPharmacistTo(its, main) && !mayClassify ? 'pharmacist_only' : undefined
   const why = known ? { code: known } : refused
-  const isDrugThen = !!main && !mayBeDrug(its) && mayBeDrug(main)
+  const isDrugThen = !!main && !mayBeDrug(its) && main.details.kind === 'drug'
   const price = unit && priceOf(mainPrices.error ? undefined : mainPrices.data, unit.id)
 
   /** What stops it and what somebody can do about it. */
@@ -176,7 +176,7 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
             {!known && (main.units
               ? <Saving value={busy || isUnsure}><SelectField label={`1 ${baseUnit} ของ ${its.details.tradeName} เท่ากับหน่วยใดของ ${name}`} options={[['', 'ยังไม่ได้เลือก'], ...main.units.map((each): [string, string] => [`${each.id}`, `1 ${unitWords(each, main.details.baseUnit)}`])]} value={`${unit?.id ?? ''}`} onChange={(id) => { setRefused(undefined); setUnitId(Number(id) || undefined) }} /></Saving>
               : <Notice kind="unknown" title="ไม่ทราบหน่วยของตัวที่เลือก" actions={<Button variant="outline" size="sm" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>จึงยังรวมไม่ได้</Notice>)}
-            {!known && isDrugThen && <Notice kind="warn" title="รวมแล้วของนี้จะนับเป็นยา">{name} เป็นยาหรืออาจเป็นยา หน้าขายจะใช้ด่านของยากับของนี้</Notice>}
+            {!known && isDrugThen && <Notice kind="warn" title="รวมแล้วของนี้จะนับเป็นยา">{name} เป็นยา หน้าขายจะใช้ด่านของยากับของนี้</Notice>}
             {!known && unit && <p key={unit.id} ref={bringUp} className="wrap-anywhere">รวมแล้วขายเป็น <strong>{name}</strong> หน่วย {unit.name} ราคา <strong>{typeof price === 'number' ? `${satang(price)} บาท` : mainPrices.data && !mainPrices.error ? 'ยังไม่ได้ตั้ง' : UNKNOWN}</strong> · บิลเดิมไม่เปลี่ยน · แยกกลับได้</p>}
           </>}
           {changed && <div ref={bringUp}><Notice kind="block" title="มีคนแก้ข้อมูลไปก่อน ครั้งนี้จึงยังไม่ได้รวม" actions={changed === 'stale' && <Button variant="outline" size="sm" busy={busy} onClick={() => void once(lookAgain)}>โหลดค่าตอนนี้</Button>}>{changed === 'stale' ? 'โหลดค่าตอนนี้ไม่ได้ ที่เห็นอาจเป็นค่าเก่า' : `ด้านบนคือค่าตอนนี้ ดูอีกครั้ง${unit ? '' : ' เลือกหน่วยใหม่'} แล้วกดรวม`}</Notice></div>}
