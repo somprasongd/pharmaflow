@@ -2,7 +2,9 @@ package sale
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -153,6 +155,20 @@ func TestACutComesOnce(t *testing.T) {
 			t.Errorf("PAY-08/S34 the database takes %s", what)
 		}
 	}
+}
+
+// The text is what a device makes of one: web/src/local/shift-cut.test.ts says so.
+func TestACutOfADevice(t *testing.T) {
+	s := setupCuts(t, setup(t))
+	s.run(t, "update cash.shift_cutoff set minute = 1080")
+	file, err := os.ReadFile("../../../test/cases/shift-cut.json")
+	var its struct{ Text string }
+	if err != nil || json.Unmarshal(file, &its) != nil {
+		t.Fatal(err)
+	}
+	equal(t, "PAY-08/S60", s.takes(t, till, its.Text), "ok")
+	equal(t, "PAY-08/S60 nothing is odd", s.rows(t, "select concat_ws(' ', kind, right(shift_id::text, 3), device_seq, to_char(cut_at at time zone 'Asia/Bangkok', 'MM-DD HH24:MI'), why, array_to_string(checks, '+')) from sale.shift_event order by id"),
+		"cut 901 3 12-01 18:00, open 902 3 12-01 18:00")
 }
 
 func TestWhatIsNoCut(t *testing.T) {

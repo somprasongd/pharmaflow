@@ -294,6 +294,24 @@ test('BIL-03/S109 the reason is only in what is sent, and in no answer and no lo
   expect([text.includes(typed), JSON.stringify([row, await page.look(1), await page.view(), await page.returns.giveBack(back(20))]).includes(typed)]).toEqual([true, false])
   for (const each of said) expect(each).not.toHaveBeenCalled()
 })
+test('PAY-08/S49 what comes back after the time to close the shift is of the next one, with the server and without', async () => {
+  const later = noon + 8 * 3_600_000
+  const cutoffs = { mode: 'cut', times: [{ minute: 18 * 60, weekdays: [1, 2, 3, 4, 5, 6, 7], since: noon - day }] }
+  const page = await ready()
+  await page.pull({ settings: { ...settings, cutoffs } })
+  const kinds = async () => (await page.rows.toArray()).toSorted((a, b) => a.seq - b.seq).map((r) => [r.seq, r.kind, r.shiftId])
+  await page.sell(1)
+  await page.sell(2)
+  await page.mark(2, 'sent', noon, 72)
+  expect(await page.returns.giveBack(back(30, { at: later }))).toEqual(yes())
+  const [open, cut, its] = await kinds()
+  expect([open, cut, its]).toEqual([[1, 'open', open![2]], [4, 'cut', cut![2]], [5, 'return', cut![2]]])
+  says = () => new Response(JSON.stringify({ no: 'RF-RX-2569-12-A-000002-1', amountSatang: 1000 }))
+  expect(await page.online.giveBack({ till: here, id: uuid(31), billId: 72, staffId: 4, at: later + day, asks: { reason: typed, amountSatang: 1000, isVoid: false, lines: [some(1)], payments: cash(1000) } })).toMatchObject({ is: 'returned' })
+  const [, , , next, last] = await kinds()
+  expect([next, last]).toEqual([[6, 'cut', next![2]], [7, 'return', next![2]]])
+  expect((await page.view()).uncounted.map((each) => each.id)).toEqual([open![2], cut![2]])
+})
 test('BIL-03/S110 a page of before lets go of the store, and its bills stay', async () => {
   const old = openStore({ name: `h${last}`, versions: versions.slice(0, 12) })
   stops.push(() => old.db.close())

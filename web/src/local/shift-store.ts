@@ -74,11 +74,10 @@ export function shiftStore({ db, inOne, watch }: Store) {
     return as({ is: isBill(bill) && bill.isNoShift && (await isApart(db, bill)) ? 'left_out' : 'none' })
   }
 
-  /** The shift that goes on after it. Null: it was not cut. */
-  async function cutIfDue(here: HereNow, kept: Awaited<ReturnType<typeof rowsOf>>, now: number) {
-    const place = isCutBy(await dueOf(db, kept), now) && (await nextPlace(db, numbers, here))
-    return place ? (await cutFirst(db, here, kept, place, now)).open!.shiftId : null
-  }
+  /** The shift that goes on after it. Null: it was not cut. Not async, as in origin.ts. */
+  const cutIfDue = (here: HereNow, kept: Awaited<ReturnType<typeof rowsOf>>, now: number) => dueOf(db, kept)
+    .then((due) => (isCutBy(due, now) ? nextPlace(db, numbers, here) : null))
+    .then((place) => (place ? cutFirst(db, here, kept, place, now) : null)).then((its) => its && its.open!.shiftId)
 
   return {
     now: () => inOne('r', all, () => look().then(({ seen }) => seen)),
