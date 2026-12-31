@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 func TestSuppliersThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
 	c, owner := start(t, api.Spec)
 	const books, seller = 5, 6 // pays suppliers and receives nothing, and does neither
 	if _, err := owner.Exec(t.Context(), `insert into org.staff (organization_id, name) values (1, 'สมมติ บัญชี'), (1, 'สมมติ ขายอย่างเดียว');

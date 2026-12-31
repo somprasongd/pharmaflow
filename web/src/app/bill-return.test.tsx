@@ -12,6 +12,7 @@ import { newKey } from '@/local/new-key'
 import { returnStore } from '@/local/return-store'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { seriesStore, type AskedSeries } from '@/local/series-store'
+import type { ShiftRow } from '@/local/shift'
 import { shiftStore } from '@/local/shift-store'
 import { openStore } from '@/local/store'
 import { price, setOf, thing } from '@/samples/sale'
@@ -392,6 +393,19 @@ test('BIL-03/S52 BIL-03/S53 the answer that comes while the dialog is open is sh
   await act(async () => { await other.see(asked[0]!.key) })
   await until(async () => { await act(settled); expect(text()).not.toContain('ให้เงินลูกค้า') })
 })
+test('BIL-03/S100 a return of the bill that waits for people is told first, and whoever looked presses again', async () => {
+  const { db } = opened()
+  await returnStore(opened()).giveBack({ till, id: newKey(), billId: 9, billNo: 'RX-9', staffId: 1, at: noon, asks: { reason: 'สมมติ', amountSatang: 0, isVoid: false, lines: [], payments: [] } })
+  await db.table<ShiftRow, string>('shifts').toCollection().modify((r) => { delete r.back; Object.assign(r, { sentTo: r.epoch, isKept: true, gave: { bill: 'x', no: 'RX-5', amountSatang: 0, isVoid: false, lines: [] } }) })
+  await open()
+  await begin()
+  asked = []
+  await push('คืนสินค้า คืนเงิน 20.00')
+  await shows('รอคนตรวจในคิวตรวจบิล')
+  expect(asked).toEqual([])
+  await push('คืนสินค้า คืนเงิน 20.00')
+  await shows('คืนแล้ว ให้เงินลูกค้า 20.00 บาท')
+})
 test('BIL-03/S52 when another tab told it before this one heard anything, nobody pays again, and it is not said that nothing was sent', async () => {
   await open()
   await begin()
@@ -446,6 +460,9 @@ test('BIL-03/S54 cash of a shift that was closed meanwhile is said to be of that
   await does('close', view.seen.shift.id)
   await open()
   await shows('เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว')
+  // As the device leaves it when it is cut and not closed (shift-cut.ts).
+  await opened().db.table<ShiftRow, string>('shifts').filter((r) => r.kind === 'close').modify({ kind: 'cut', shiftId: newKey(), nth: 2, amountSatang: null, cut: { shiftId: view.seen.shift.id, at: noon } })
+  for (const words of ['เงินสดนี้เป็นของรอบขายที่ตัดยอดไปแล้ว ไม่ใช่ของรอบที่เปิดอยู่', 'จ่ายแล้วเงินจะน้อยกว่าที่ควรมีเท่านี้']) await shows(words)
 })
 test('BIL-03/S55 BIL-03/S56 the whole bill is cancelled with one press that says the amount, and an expired lot never goes back to be sold', async () => {
   details = { lines: [sold(1, 3, 30), sold(2, 1, 1)], payments: [pay('cash', 5000)] }

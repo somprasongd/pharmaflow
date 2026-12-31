@@ -190,7 +190,7 @@ func (o offlineUnlock) answer(device int64) orgapi.OfflineUnlock {
 		Key: orgapi.PinKey{Id: o.key.ID, PublicKey: o.key.PublicKey}, People: []orgapi.OfflinePerson{}}
 	for _, row := range o.people {
 		p := personOf(orgdb.WorkingRow{Licensed: row.Licensed, Roles: row.Roles, LastDays: row.LastDays, Given: row.Given, Taken: row.Taken})
-		one := orgapi.OfflinePerson{Id: row.ID, Name: row.Name, IdleSeconds: row.IdleSeconds, Roles: []orgapi.OfflineRole{}, Rights: []orgapi.OfflineRight{}}
+		one := orgapi.OfflinePerson{Id: row.ID, Name: row.Name, IdleSeconds: row.IdleSeconds, SalesScope: new(orgapi.SalesScope(row.SalesScope)), Roles: []orgapi.OfflineRole{}, Rights: []orgapi.OfflineRight{}}
 		for _, r := range p.roles {
 			one.Roles = append(one.Roles, orgapi.OfflineRole{Role: orgapi.Role(r.role), ValidUntil: lastDayOf(r.validUntil).within(last)})
 		}

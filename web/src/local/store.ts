@@ -23,6 +23,10 @@ export const versions: readonly Record<string, string | null>[] = [
   { added: 'id' },
   // The same, so that no page from before somebody could say the class of a drug sells those as no drug.
   { added: 'id' },
+  // The same, so that no page from before a device gave money back by itself takes such a return for a damaged one, and sends it (return-here.ts).
+  { shifts: 'id, &[shopId+deviceId+series+seq]' },
+  // The same, so that no page from before a device cut its shifts puts a bill into one that was cut (shift-cut.ts).
+  { shifts: 'id, &[shopId+deviceId+series+seq]' },
 ]
 
 /** newer_page: this page is old and has to be loaded again. no_answer: something else holds the store. error: only its name, as what it says may have data in it. */

@@ -5,15 +5,16 @@ import { isOfOther, isSameHere, originOf, originTables, type Here } from './orig
 import { formKey, type SetInfo, type Till } from './sale-data'
 import { isSame, type TillRow } from './sale-store'
 import { isAnswered, keepNumber, nextPlace, seriesTables } from './series-store'
-import { addRow, floatOf, isApart, isUnknown, join, netOf, openOf, rowFrom, rowsOf, shiftsOf, unreadOf, type HereNow, type ShiftRow, type What } from './shift'
+import { addRow, floatOf, isApart, isBegin, isUnknown, join, netOf, openOf, rowFrom, rowsOf, shiftsOf, unreadOf, type HereNow, type ShiftRow, type What } from './shift'
+import { cutFirst, dueOf, isCutBy, type Due } from './shift-cut'
 import type { Dexie } from 'dexie'
 import type { Failed, openStore, Store } from './store'
 
 // The shift of this device: whether one is open, its cash, and what is to be sent of it (test/scenarios/PAY-03.md, from S41 on). A bill opens
 // one by itself in bill-store.ts, and people do the rest in shift-dialog.tsx. Nothing here goes into a log: it says how much money there is.
 
-/** floatSatang: what was in the drawer at first. Null: not known, and never 0 for that. */
-export interface Shift { id: string; openedAt: number; staffId: number; isByProgram: boolean; floatSatang: number | null }
+/** floatSatang: what was in the drawer at first. Null: not known, and never 0 for that. cut: this one went on by itself after that one was cut, and staffId is null. due: when it is cut, or people are told to close it (shift-cut.ts). */
+export interface Shift { id: string; openedAt: number; staffId: number | null; isByProgram: boolean; floatSatang: number | null; cut?: { shiftId: string; at: number }; due?: { at: number; mode: Due['mode'] } }
 /** left_out: no shift is open though something was sold since the last one, as none could be opened then. unread: something of the shifts that is here cannot be read. */
 export type ShiftSeen = { is: 'open'; shift: Shift } | { is: 'none' | 'left_out' | 'unread' }
 /** reason null: nobody can read it. */
@@ -22,8 +23,9 @@ interface Moved { id: string; kind: 'cash_in' | 'cash_out'; amountSatang: number
  *  netSatang: the same without the float. mark: see netOf. unsent: how much of what happened to the shifts of this device the server does not have.
  *  unknownReturns: how many returns of this device the server did not answer yet, of any shift. Their cash is not in the sums.
  *  returnedSatang: what of netSatang went back to customers in cash. Not there: nothing. Null as netSatang: a return may be gone.
+ *  uncounted: the shifts that were cut and nobody closed since. openedAt null: nobody can read it.
  *  Whoever may not see that gets none of these sums, nor a float that comes of a count: with what they counted it says the same. */
-export interface ShiftView { seen: ShiftSeen; isCounted: boolean; moved: Moved[]; isShort: boolean; mark: string; unsent: number; unknownReturns: number; netSatang?: number | null; returnedSatang?: number | null; expectedSatang?: number | null; because?: 'no_float' | 'gap' }
+export interface ShiftView { seen: ShiftSeen; isCounted: boolean; moved: Moved[]; isShort: boolean; mark: string; unsent: number; unknownReturns: number; uncounted: { id: string; openedAt: number | null; cutAt: number }[]; netSatang?: number | null; returnedSatang?: number | null; expectedSatang?: number | null; because?: 'no_float' | 'gap' }
 /** not_open: also when another tab closed it since, or when nobody can read whether it is. changed: there is more in the shift than whoever closes it saw. */
 type Because = 'is_open' | 'not_open' | 'changed' | 'other_till' | 'number_unknown' | 'wrong'
 /** expectedSatang: only of a count, and for whoever may see it: how much there should have been. Null: not known. */
@@ -42,7 +44,7 @@ function reasonIn(text: string) {
   try { const its: unknown = JSON.parse(text); return isObject(its) && typeof its.reason === 'string' ? its.reason : null } catch { return null }
 }
 /** What goes to the server that is there now, also what is damaged here: its text may not be. */
-const goingOf = ({ rows, damaged }: { rows: ShiftRow[]; damaged: ShiftRow[] }, here: HereNow | null) => (here ? [...rows, ...damaged.filter((r) => isSame(r, here) && typeof r.text === 'string')].filter((r) => r.text && r.sentTo !== here.epoch) : [])
+export const goingOf = ({ rows, damaged }: { rows: ShiftRow[]; damaged: ShiftRow[] }, here: HereNow | null) => (here ? [...rows, ...damaged.filter((r) => isSame(r, here) && typeof r.text === 'string')].filter((r) => r.text && r.sentTo !== here.epoch) : [])
 /** In a transaction with sale and server. Null: nobody knows whose browser this is now. Not async, as in origin.ts. */
 export const hereNow = (db: Dexie) => Promise.all([db.table<TillRow, string>('sale').get('till'), db.table<SetInfo, string>('sale').get(formKey), originOf(originTables(db))]).then(([till, info, from]): HereNow | null =>
   (!till || !info || !from || from.isOut ? null : { shopId: till.shopId, deviceId: till.deviceId, installation: from.installation, deviceAddedAt: from.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }))
@@ -58,30 +60,38 @@ export function shiftStore({ db, inOne, watch }: Store) {
 
   const whose = () => hereNow(db)
 
-  async function look(): Promise<{ seen: ShiftSeen; rows: ShiftRow[]; damaged: ShiftRow[]; open: ShiftRow | null; unsent: number; unknownReturns: number }> {
+  async function look(): Promise<{ here: HereNow | null; seen: ShiftSeen; rows: ShiftRow[]; damaged: ShiftRow[]; open: ShiftRow | null } & Pick<ShiftView, 'unsent' | 'unknownReturns' | 'uncounted'>> {
     const here = await whose()
     const { rows, damaged } = here ? await rowsOf(db, here) : { rows: [], damaged: [] }
-    const open = openOf(rows)
-    const as = (seen: ShiftSeen) => ({ seen, rows, damaged, open, unsent: goingOf({ rows, damaged }, here).length, unknownReturns: [...rows, ...damaged].filter(isUnknown).length })
+    const [open, due] = [openOf(rows), await dueOf(db, { rows, damaged })]
+    const uncounted = rows.flatMap(({ cut }) => (cut && !rows.some((r) => r.kind === 'close' && r.shiftId === cut.shiftId) ? [{ id: cut.shiftId, openedAt: rows.find((r) => isBegin(r) && r.shiftId === cut.shiftId)?.at ?? null, cutAt: cut.at }] : []))
+    const as = (seen: ShiftSeen) => ({ here, seen, rows, damaged, open, unsent: goingOf({ rows, damaged }, here).length, unknownReturns: [...rows, ...damaged].filter(isUnknown).length, uncounted })
     if (!here) return as({ is: 'none' })
     if (unreadOf(rows, damaged).length) return as({ is: 'unread' })
-    if (open) return as({ is: 'open', shift: { id: open.shiftId, openedAt: open.at, staffId: open.staffId, isByProgram: open.isByProgram === true, floatSatang: floatOf(rows, open) } })
+    if (open) return as({ is: 'open', shift: { id: open.shiftId, openedAt: open.at, staffId: open.staffId, isByProgram: open.isByProgram === true, floatSatang: floatOf(rows, open), ...(open.cut && { cut: open.cut }), ...(due && { due: { at: due.at, mode: due.mode } }) } })
     const last = (await numbers.numbers.toArray()).filter((n) => isSame(n, here) && isLastNumber(n) && n.n > 0).toSorted(inOrder).at(-1)
     const bill = last && (await bills.where('[shopId+deviceId+no]').equals([here.shopId, here.deviceId, numberOf(last)]).first())
     return as({ is: isBill(bill) && bill.isNoShift && (await isApart(db, bill)) ? 'left_out' : 'none' })
   }
 
+  /** The shift that goes on after it. Null: it was not cut. Not async, as in origin.ts. */
+  const cutIfDue = (here: HereNow, kept: Awaited<ReturnType<typeof rowsOf>>, now: number) => dueOf(db, kept)
+    .then((due) => (isCutBy(due, now) ? nextPlace(db, numbers, here) : null))
+    .then((place) => (place ? cutFirst(db, here, kept, place, now) : null)).then((its) => its && its.open!.shiftId)
+
   return {
     now: () => inOne('r', all, () => look().then(({ seen }) => seen)),
+    /** returns: how many the server that is there now does not have yet. */
+    waits: () => inOne('r', all, () => look().then(({ seen, rows, damaged, here }) => ({ seen, returns: goingOf({ rows, damaged }, here).filter((r) => r.kind === 'return').length }))),
     /** For the dialog of the shift. seesExpected: whoever looks may see how much there should be (docs/design/03, section 3). */
     view: (seesExpected: boolean) => inOne('r', all, async (): Promise<ShiftView> => {
-      const { seen, rows, damaged, open, ...waits } = await look()
+      const { here: _, seen, rows, damaged, open, ...waits } = await look()
       if (seen.is !== 'open' || !open) return { seen, isCounted: false, moved: [], isShort: false, mark: '', ...waits }
       const { satang: net, mark } = await netOf(db, rows, open)
       const [{ floatSatang }, given] = [seen.shift, open.amountSatang]
       const its = {
         mark, ...waits, isCounted: given === null && floatSatang !== null, isShort: damaged.some((r) => isMoved(r.kind) && r.shiftId === open.shiftId),
-        moved: rows.flatMap(({ id, shiftId, kind, amountSatang, text, staffId, at }) => ((kind === 'cash_in' || kind === 'cash_out') && shiftId === open.shiftId ? [{ id, kind, amountSatang: amountSatang!, reason: reasonIn(text), staffId, at }] : [])),
+        moved: rows.flatMap(({ id, shiftId, kind, amountSatang, text, staffId, at }) => ((kind === 'cash_in' || kind === 'cash_out') && shiftId === open.shiftId ? [{ id, kind, amountSatang: amountSatang!, reason: reasonIn(text), staffId: staffId!, at }] : [])),
       }
       if (!seesExpected) return { ...its, seen: { is: 'open', shift: { ...seen.shift, floatSatang: given } } }
       const expectedSatang = sumOf(floatSatang, net)
@@ -96,14 +106,23 @@ export function shiftStore({ db, inOne, watch }: Store) {
       const open = openOf(rows)
       return open?.shiftId === shiftId ? { satang: (await netOf(db, rows, open)).satang } : { is: 'refused', because: 'not_open' }
     }),
-    /** What somebody did at this device, when the shift is still as they saw it, or nothing. */
+    /** For a page that is open at a time of the shop. Nothing happens when another tab, or a sale, was first. */
+    cut: (now: number) => inOne('rw', all, async () => {
+      const here = await whose()
+      return { isCut: !!here && (await cutIfDue(here, await rowsOf(db, here), now)) !== null }
+    }),
+    /** What somebody did at this device, when the shift is still as they saw it, or nothing. One that is to be cut first is, and then it goes into the next one, but for a count to close the one before. */
     add: (its: ToAdd) => inOne('rw', all, async (): Promise<Added> => {
       if (!isRight(its)) return refused('wrong')
-      const { till, id, what, shiftId, seesExpected, mark, ...by } = its
+      const { till, id, what, shiftId: seenId, seesExpected, mark, ...by } = its
       const [here, before] = [await whose(), await shifts.get(id)]
       if (!here || !isSame(here, till)) return refused('other_till')
       if (before) return { is: 'added', shiftId: before.shiftId }
-      const { rows, damaged } = await rowsOf(db, here)
+      const kept = await rowsOf(db, here)
+      const cut = what.kind !== 'open' && openOf(kept.rows)?.shiftId === seenId ? await cutIfDue(here, kept, by.at) : null
+      // What was counted to close it, and what the screen showed then, is of the shift before.
+      if (cut && what.kind === 'close') return refused('not_open')
+      const [{ rows, damaged }, shiftId] = [cut ? await rowsOf(db, here) : kept, cut ?? seenId]
       const isUnread = unreadOf(rows, damaged).length > 0
       const [open, isAnew] = [what.kind === 'close' && isUnread ? null : openOf(rows), what.kind === 'open' && isUnread]
       if (what.kind === 'open' ? open && !isAnew : !open || open.shiftId !== shiftId) return refused(what.kind === 'open' ? 'is_open' : 'not_open')
@@ -143,11 +162,11 @@ export function shiftStore({ db, inOne, watch }: Store) {
     toSend: () => inOne('r', all, async () => {
       const here = await whose()
       if (!here || !(await isAnswered(numbers, here, here.epoch))) return []
-      return goingOf(await rowsOf(db, here), here).map(({ id, series, seq, text }) => ({ id, series, seq, text, epoch: here.epoch }))
+      return goingOf(await rowsOf(db, here), here).filter((r) => r.kind !== 'return').map(({ id, series, seq, text }) => ({ id, series, seq, text, epoch: here.epoch }))
     }),
     /** results: what the server said of each of sent. Gives those that it does not have. All of them stay here, as the server may be restored. */
     answered: (sent: readonly { id: string; epoch: string }[], results: readonly unknown[]) => inOne('rw', [shifts], async () => {
-      for (const [i, { id, epoch }] of sent.entries()) if (isThere(results[i])) await shifts.update(id, { sentTo: epoch })
+      for (const [i, { id, epoch }] of sent.entries()) if (isThere(results[i])) await shifts.update(id, { sentTo: epoch, isKept: results[i] === 'kept' || undefined })
       return sent.flatMap(({ id }, i) => (isThere(results[i]) ? [] : [id]))
     }),
     /** Whenever some may go. */
@@ -155,13 +174,17 @@ export function shiftStore({ db, inOne, watch }: Store) {
   }
 }
 
-/** For a page that shows it: at the beginning, and whenever it may not be the same. Gives what stops it. */
-export function watchShift(opened: ReturnType<typeof openStore>, tell: (its: ShiftSeen) => void) {
+/** For a page that shows it, and how many returns wait to be sent, when that can be read: at the beginning, and whenever it may not be the same. Gives what stops it. */
+export function watchShift(opened: ReturnType<typeof openStore>, tell: (its: ShiftSeen, returns?: number) => void) {
   const store = shiftStore(opened)
   let last = 0
   const stop = store.watch(() => {
     const its = ++last
-    void store.now().then((now) => { if (its === last && !(now.is === 'failed' && now.because !== 'storage')) tell(now.is === 'failed' ? { is: 'unread' } : now) })
+    void store.waits().then((now) => {
+      if (its !== last) return
+      if ('seen' in now) tell(now.seen, now.returns)
+      else if (now.because === 'storage') tell({ is: 'unread' })
+    })
   })
   // What is still being read when it stops is told to nobody.
   return () => { last++; stop() }
