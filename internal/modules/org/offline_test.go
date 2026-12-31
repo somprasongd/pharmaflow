@@ -138,6 +138,7 @@ func TestChangesReachTheNextAnswer(t *testing.T) {
 		{"a role", "insert into org.staff_shop (shop_id, staff_id, role, valid_until) values (1, 3, 'accountant', '" + lastDay + "')", `{"role":"accountant","validUntil":"` + lastDay + `"}`},
 		{"a right", "insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 3, 'refund', true)", `{"right":"refund","validUntil":null}`},
 		{"a lock time", "insert into org.shop_setting (shop_id, key, value, updated_by) values (1, 'other_lock_minutes', '4', 1)", `"idleSeconds":240`},
+		{"whose bills (BIL-03/S129)", "update org.staff set sales_scope = 'own' where id = 3", `"salesScope":"own"`},
 	} {
 		if got := text(t, offline(t, s, at[1]), helper); strings.Contains(got, one.want) {
 			t.Fatalf("OFF-01/S171 %s is there already: %s", one.how, got)

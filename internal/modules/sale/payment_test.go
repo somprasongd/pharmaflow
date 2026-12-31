@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 )
 
@@ -204,6 +205,7 @@ func TestCashRoundingAsOnTheTerminal(t *testing.T) {
 }
 
 func TestSendManyPayments(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	s := setup(t)
 	s.run(t, rounds(1, 50, "2026-01-01Z"))
 	s.receive(t, 1, 2, 100, new("2099-12-31"), nil)

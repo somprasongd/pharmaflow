@@ -255,11 +255,13 @@ where w.line_id is null or r.nth <= sqlc.arg(most)::integer order by w.id;
 
 -- name: QueueKept :many
 -- What came and is not the bill, and nobody closed, the newest first, under the bill or sent of ListQueue. What differs in fields that a Bill has and in others is in both
--- tables from one transaction, and here once. body: only up to most_read bytes.
+-- tables from one transaction, and here once. body: only up to most_read bytes. A copy of a return that was recorded
+-- after it came is return_other whatever kept it, so that nobody records it once more.
 with kept as (
   select coalesce(b.id, 0) as bill, case when b.id is null then coalesce((select min(f.id) from sale.sale_sent f where f.shop_id = t.shop_id and f.event_id = t.event_id and f.why is not null
       and (exists (select from sale.queue_closed d where d.shop_id = f.shop_id and d.sent_id = f.id) or not exists (select from sale.sale_return r where r.shop_id = f.shop_id and r.event_id = f.event_id and r.content = f.body))), t.id) else 0 end as sent,
-    case when exists (select from sale.sale_other o where o.shop_id = t.shop_id and o.sale_id = b.id and o.device_id = t.device_id and o.created_at = t.created_at) then 'other_content' else t.why end as why,
+    case when exists (select from sale.sale_other o where o.shop_id = t.shop_id and o.sale_id = b.id and o.device_id = t.device_id and o.created_at = t.created_at) then 'other_content'
+      when t.why like 'return\_%' and exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id) then 'return_other' else t.why end as why,
     t.created_at, t.device_id, coalesce(t.series, '') as series, t.device_seq, t.body
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = sqlc.arg(shop)::bigint and t.why <> 'unknown_fields'
     and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id) and not exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id and r.content = t.body)
@@ -425,9 +427,9 @@ select e.content from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigin
 order by e.event_id = sqlc.arg(event) desc limit 1;
 
 -- name: AddShiftEvent :exec
-insert into sale.shift_event (content, why, event_id, shift_id, series, device_seq, kind, happened_at, staff_id, is_by_program, amount, removed, reason, pieces, shown_expected, shown_cash, checks, unanswered, cut_at, user_check)
+insert into sale.shift_event (content, why, event_id, shift_id, series, device_seq, kind, happened_at, staff_id, is_by_program, amount, removed, reason, pieces, shown_expected, shown_cash, checks, unanswered, cut_at, user_check, settled)
 values (sqlc.arg(content), sqlc.narg(why), sqlc.narg(event), sqlc.narg(shift), sqlc.narg(series), sqlc.narg(seq), sqlc.narg(kind), sqlc.narg(happened_at), sqlc.narg(staff), sqlc.narg(is_by_program),
-  sqlc.narg(amount), sqlc.narg(removed), sqlc.narg(reason), sqlc.narg(pieces), sqlc.narg(shown_expected), sqlc.narg(shown_cash), sqlc.arg(checks), sqlc.narg(unanswered)::uuid[], sqlc.narg(cut_at), sqlc.narg(user_check));
+  sqlc.narg(amount), sqlc.narg(removed), sqlc.narg(reason), sqlc.narg(pieces), sqlc.narg(shown_expected), sqlc.narg(shown_cash), sqlc.arg(checks), sqlc.narg(unanswered)::uuid[], sqlc.narg(cut_at), sqlc.narg(user_check), sqlc.narg(settled)::uuid[]);
 
 -- name: ShiftEventsKept :one
 -- After LockDevice. How many of the device wait for people, and whether this is one of them, or was before somebody acknowledged it.
@@ -437,9 +439,9 @@ from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id
 -- name: ListShifts :many
 -- One page of shifts, those that began last first, or the one that has this event. id: of the first event that came, which never changes. began: when it was
 -- opened, and the last time if more than once, so that one with an old clock does not hide it. Or else the time of its first number. No other event moves it to another day. By the clock of the device, or when that came if it cannot be right: then by_clock is null. closed: null for both.
--- is_passed: no closing came, and nobody can close it any more, as the device opened another one after it, but not because it cut this one, or was revoked. waiting: whether it was cut and nobody closed it. After it: by the order in which the server gave the series, and by the clock only when it did not give one of them. passed: not null for the pending work, which is those of one kind that nobody acknowledged, the oldest first, without one that goes on after a cut and has nothing in it by the rules of bill_in_shift and return_in_shift, or that somebody can close and that began on the last day before until. total: of all pages from here on.
+-- is_passed: no closing came, and nobody can close it any more, as the device opened another one after it, but not because it cut this one, or was revoked. waiting: whether it was cut and nobody closed it or counted it later, which is_closed tells of both. After it: by the order in which the server gave the series, and by the clock only when it did not give one of them. passed: not null for the pending work, which is those of one kind that nobody acknowledged, the oldest first, without one that goes on after a cut and has nothing in it by the rules of bill_in_shift and return_in_shift, or that somebody can close and that began on the last day before until. total: of all pages from here on.
 with s as (
-  select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') as is_closed, bool_or(e.kind = 'cut') as is_cut, count(*) as n,
+  select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') or bool_or(e.kind = 'cut') and exists (select from sale.shift_event c where c.shop_id = sqlc.arg(shop)::bigint and c.device_id = e.device_id and e.shift_id = any (c.settled) and c.why is null) as is_closed, bool_or(e.kind = 'cut') as is_cut, count(*) as n,
     max(e.happened_at) filter (where e.kind = 'open' and e.happened_at <= e.created_at + interval '5 minutes') as opened,
     (array_agg(e.id order by e.kind = 'open' desc, e.series is not null, g.n nulls last, e.series, e.device_seq))[1] as first
   from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series where e.shop_id = sqlc.arg(shop)::bigint and e.why is null and e.shift_id is not null and (sqlc.narg(device)::bigint is null or e.device_id = sqlc.narg(device)::bigint)
@@ -466,11 +468,12 @@ order by case when sqlc.narg(passed)::boolean is not null then coalesce(t.by_clo
 
 -- name: EventsOfShifts :many
 -- By their numbers, one series after the other as the device got them, and last those that it never got. Only for an opening, of the other shifts of the device: next_seq: of the one
--- opened next in the series, or 0. next_given: the place of the series, as series_n, and the number of the one opened next in a series that the server gave later. next_at: of the one opened next in another series, by the clock, where not both series were given. next_any: also where they were. is_over: the one opened just before was not closed or cut yet. A cut has the number of the opening after it. is_given: the server gave the series to this device. opens: read once.
+-- opened next in the series, or 0. next_given: the place of the series, as series_n, and the number of the one opened next in a series that the server gave later. next_at: of the one opened next in another series, by the clock, where not both series were given. next_any: also where they were. is_over: the one opened just before was not closed or cut yet. A cut has the number of the opening after it. is_given: the server gave the series to this device. opens: read once. unpaid: of a count with settled, the cash of the returns, of whatever shift, that it says was still in the drawer.
 -- A number that was not used and says no shift is of the one that has its place, so that whoever looks at that sees who filled the gap.
 -- shift_id is asked for twice at the end: the first time without w, so that the events of other shifts are left out before n and p look through all opens.
 with opens as materialized (select o.device_id, o.shift_id, o.series, o.device_seq, o.happened_at, og.n from sale.shift_event o left join sale.bill_series og on og.shop_id = o.shop_id and og.device_id = o.device_id and og.name = o.series where o.shop_id = sqlc.arg(shop)::bigint and o.kind = 'open' and o.why is null)
-select e.id, e.device_id, coalesce(e.shift_id, w.shift_id)::uuid as shift_id, coalesce(e.series, '')::text as series, e.device_seq::bigint as seq, e.kind::text as kind, e.happened_at, e.created_at, e.staff_id, e.is_by_program, e.amount, e.removed, e.reason, e.pieces, e.shown_expected, e.shown_cash, e.checks, e.cut_at, e.user_check,
+select e.id, e.device_id, coalesce(e.shift_id, w.shift_id)::uuid as shift_id, coalesce(e.series, '')::text as series, e.device_seq::bigint as seq, e.kind::text as kind, e.happened_at, e.created_at, e.staff_id, e.is_by_program, e.amount, e.removed, e.reason, e.pieces, e.shown_expected, e.shown_cash, e.checks, e.cut_at, e.user_check, e.settled,
+  (case when e.settled is null then 0 else (select coalesce(sum(m.amount), 0) from sale.sale_return r join sale.sale_return_payment m on m.shop_id = r.shop_id and m.return_id = r.id and m.method = 'cash' where r.shop_id = e.shop_id and r.device_id = e.device_id and r.event_id = any (e.unanswered)) end)::bigint as unpaid,
   coalesce(n.seq, 0)::bigint as next_seq, coalesce(n.at, 'infinity')::timestamptz as next_at, coalesce(n.any_at, 'infinity')::timestamptz as next_any, n.given::bigint[] as next_given, coalesce(g.n, 0)::bigint as series_n,
   (p.shift_id is not null and not exists (select from sale.shift_event c left join sale.bill_series cg on cg.shop_id = c.shop_id and cg.device_id = c.device_id and cg.name = c.series where c.shop_id = e.shop_id and c.device_id = e.device_id and c.shift_id = p.shift_id and c.kind in ('close', 'cut') and c.why is null
     and case when c.series is not distinct from e.series then c.device_seq <= e.device_seq when cg.n is not null and g.n is not null then cg.n < g.n else c.happened_at <= e.happened_at end))::boolean as is_over,
@@ -485,6 +488,17 @@ from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id an
   left join lateral (select o.shift_id from (select o.shift_id, o.device_seq from sale.shift_event o where e.shift_id is null and o.shop_id = e.shop_id and o.device_id = e.device_id and o.series is not distinct from e.series and o.kind = 'open' and o.why is null and o.device_seq < e.device_seq order by o.device_seq desc limit 1) o
     where not exists (select from sale.shift_event c where c.shop_id = e.shop_id and c.device_id = e.device_id and c.shift_id = o.shift_id and c.series is not distinct from e.series and c.kind = 'close' and c.why is null and c.device_seq > o.device_seq and c.device_seq < e.device_seq)) w on true
 where e.shop_id = sqlc.arg(shop)::bigint and e.why is null and (e.shift_id is null or e.shift_id = any (sqlc.arg(shifts)::uuid[])) and (e.shift_id = any (sqlc.arg(shifts)::uuid[]) or e.shift_id is null and w.shift_id = any (sqlc.arg(shifts)::uuid[])) order by e.series is not null, g.n nulls last, e.series, e.device_seq, e.device_id;
+
+-- name: CountsOfCutShifts :many
+-- Those that counted shifts that were cut before, by the order of the device as in EventsOfShifts.
+select e.id, e.device_id, e.shift_id::uuid as shift_id, e.settled, e.happened_at, e.staff_id, e.amount::bigint as amount, e.removed from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series
+where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = any (sqlc.arg(devices)::bigint[]) and e.settled is not null and e.why is null order by e.device_id, e.series is not null, g.n nulls last, e.series, e.device_seq;
+
+-- name: ChainOfShifts :many
+-- Every shift of these devices. id: as in ListShifts. before: the one that was cut when this one went on, or null.
+select e.device_id, e.shift_id::uuid as shift_id, min(e.id)::bigint as id, bool_or(e.kind = 'cut')::boolean as is_cut, bool_or(e.kind = 'close')::boolean as is_closed, max(e.cut_at) filter (where e.kind = 'cut')::timestamptz as cut_at, ((array_agg(c.shift_id) filter (where c.id is not null))[1])::uuid as before
+from sale.shift_event e left join sale.shift_event c on c.shop_id = e.shop_id and c.device_id = e.device_id and c.event_id = e.event_id and c.kind = 'cut' and c.why is null and e.kind = 'open'
+where e.shop_id = sqlc.arg(shop)::bigint and e.device_id = any (sqlc.arg(devices)::bigint[]) and e.why is null and e.shift_id is not null group by e.device_id, e.shift_id;
 
 -- name: AcknowledgeShift :execrows
 -- The first event of a shift, or what is kept of one device for one reason up to this one. What came after it waits. By their numbers, so that two at once wait for each other.
@@ -560,9 +574,9 @@ select count(*) as bills, count(*) filter (where o.satang is null) as unknown, c
   where v.shop_id = sqlc.arg(shop)::bigint and v.listed_at >= sqlc.arg(since)::timestamptz and v.listed_at < sqlc.arg(until)::timestamptz and (sqlc.narg(device)::bigint is null or v.device_id = sqlc.narg(device)::bigint) and v.opened is null) o;
 
 -- name: ReturnsOfShifts :many
--- As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_unknown: nobody can tell this way or its amount, or any. is_cash_unknown: and it may be cash. is_before: that count came after it, and did not say that its cash was still there.
+-- As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_unknown: nobody can tell this way or its amount, or any. is_cash_unknown: and it may be cash. is_before: that count came after it, and did not say that its cash was still there. One that counted shifts that were cut has all of these in unpaid.
 with x as materialized (
-  select (sqlc.arg(places)::bigint[])[i] as place, o.id, o.device_id, o.series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at, coalesce(c.unanswered, '{}') as unanswered,
+  select (sqlc.arg(places)::bigint[])[i] as place, o.id, o.device_id, o.series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at, case when c.settled is null then coalesce(c.unanswered, '{}') else '{}' end as unanswered,
     coalesce((select min(n.device_seq) from sale.shift_event n where n.shop_id = o.shop_id and n.device_id = o.device_id and n.series is not distinct from o.series and n.kind = 'open' and n.why is null and n.device_seq > o.device_seq), 9007199254740992) as next_seq
   from generate_subscripts(sqlc.arg(openings)::bigint[], 1) i join sale.shift_event o on o.shop_id = sqlc.arg(shop)::bigint and o.id = (sqlc.arg(openings)::bigint[])[i]
     left join sale.shift_event c on c.shop_id = o.shop_id and c.id = (sqlc.arg(counts)::bigint[])[i])

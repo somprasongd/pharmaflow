@@ -284,7 +284,7 @@ paths:
       tags: [cash]
       operationId: getCutoffPlan
       x-permission: manage-shop
-      summary: When this shop wants its shifts cut. No till does that yet
+      summary: When this shop wants its shifts cut, or people told to close them. Each till does that by itself
       responses:
         "200":
           description: The times by the hour, also those that are off. A shop that never saved one has version 0 and no times
@@ -2844,7 +2844,7 @@ components:
       type: object
       required: [products, ingredients, allergyTopics, knowsGroupMembers, conditions, interactions, patientTopics]
       properties:
-        products: { type: array, items: { $ref: "#/components/schemas/ProductDrugs" }, description: "Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one" }
+        products: { type: array, items: { $ref: "#/components/schemas/ProductDrugs" }, description: "Each that this shop sells and has not suspended. One that is the same as another product by now is here too, with what is in that one. One that is not here cannot be checked: the set to sell with may be newer than this one" }
         ingredients: { type: array, items: { $ref: "#/components/schemas/IngredientInSet" }, description: "All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one" }
         allergyTopics: { type: array, items: { $ref: "#/components/schemas/AllergyTopic" } }
         knowsGroupMembers: { type: boolean, description: "False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found" }
@@ -3544,7 +3544,10 @@ components:
         isClosed: { type: boolean }
         isPassed: { type: boolean, description: "No closing came and nobody can close it any more: the device opened another one after it, though it had not cut this one, or was revoked. It may have been closed there" }
         acknowledged: { $ref: "#/components/schemas/ShiftAck" }
-        cutAt: { type: string, format: date-time, description: "The time of the shop at which the device cut it. Without isClosed it waits for somebody to count. Not there: it was not cut, or closed before that" }
+        cutAt: { type: string, format: date-time, description: "The time of the shop at which the device cut it. Without isClosed it waits for somebody to count. With countedInId somebody did, and closedAt and closedById tell when and who. Not there: it was not cut, or closed before that" }
+        countedInId: { type: integer, format: int64, description: "The shift that was open when somebody counted this one after it was cut. countedSatang is then all that was in the drawer, with the cash of that shift, and removedSatang went out of that shift. Not there: nobody did" }
+        differenceIn: { $ref: "#/components/schemas/ShiftElsewhere" }
+        floatFrom: { $ref: "#/components/schemas/ShiftElsewhere" }
         openedAtCut: { type: string, format: date-time, description: "cutAt of the shift before, when this one went on after that. Nobody opened it, and floatSatang is not known. Not there: it was opened otherwise" }
         openedAt: { type: [string, "null"], format: date-time }
         openedById: { type: [integer, "null"], format: int64 }
@@ -3562,10 +3565,20 @@ components:
             Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. opened_again, closed_again: that happened more than once, so there may be another
             countedSatang among its events. overlap: the device opened the next shift before this one was closed, or this one before the last one was. before_open, after_close: something has a number before it was opened or
             after it was closed or cut. order_unknown: money or a count came in another series than the close or the cut, so nobody can tell which was first.
+            counted_again: somebody counted it more than once after it was cut, and the first one stays. count_skipped: a shift before this one waits, and the cash of that is in the expectedSatang of this one. count_unproven: somebody counted it, but nobody
+            can tell what of that was its own. count_other: somebody counted here for a shift that is not there, or that nobody cut.
+            count_not_before: it was closed with a count that was not for the shift before it, so nobody knows what was in the drawer at first. That is known once somebody counts that one.
             cut_other: the shop does not say now that its shifts are cut at cutAt, and somebody may have changed that later, or that is before the shift began. staff_not_unlocked, staff_pin_wrong, staff_in_pause and staff_unproven: the unlocks of the device do not say that whoever moved cash
             used it. These four are only there for who may see cash
           items: { type: string }
         cash: { $ref: "#/components/schemas/ShiftCash" }
+    ShiftElsewhere:
+      type: object
+      description: "The shift, cut at cutAt, that has the difference of this one: with countedInId of all that were counted together, and then countedSatang is null as this one has no sum of its own. Without it, of what was missing until somebody counted here for that shift. Not there: this one has its own. As floatFrom: the shift that a count here was for, which told what was in the drawer at first, and what was missing before that count is there. It stays when this one is counted later too"
+      required: [id, cutAt]
+      properties:
+        id: { type: integer, format: int64 }
+        cutAt: { type: string, format: date-time }
     ShiftAck:
       type: object
       description: "Who looked at a shift while it had isPassed, also when a closing came later. Not there: nobody did"
@@ -3588,6 +3601,8 @@ components:
         netSatang: { type: [integer, "null"], format: int64, description: "The cash of the bills and what went in and out, less the cash of returns" }
         floatSatang: { type: [integer, "null"], format: int64, description: "What was in the drawer at first, also when only a count during the shift told it" }
         isFloatFromCount: { type: boolean, description: "true: somebody counted later, so what was missing before that does not show" }
+        countedSatang: { type: integer, format: int64, description: "Of a shift with countedInId and no differenceIn: what was in the drawer when it was cut, which is the counted sum less the cash of the next shift until then. expectedSatang and differenceSatang are of it and of those that were counted with it. Not there for such a one: nobody can tell" }
+        unpaidSatang: { type: integer, format: int64, description: "The cash of returns that was still in what was counted, as the device did not know yet that the server has them. It is taken off before the sums are compared. Not there: none" }
         expectedSatang: { type: [integer, "null"], format: int64, description: "What should be in the drawer. Null: nobody knows what was in it" }
         differenceSatang: { type: [integer, "null"], format: int64, description: "What was counted at the end less that. Null also while it is open" }
         shownExpectedSatang: { type: [integer, "null"], format: int64, description: "What the device showed when it was closed, as evidence, and the next" }
@@ -3639,7 +3654,9 @@ components:
         staffId: { type: [integer, "null"], format: int64 }
         staffName: { type: [string, "null"] }
         amountSatang: { type: [integer, "null"], format: int64 }
-        reason: { type: [string, "null"], description: "Of money that went in or out. Always null for close, which has it in shown" }
+        reason: { type: [string, "null"], description: "Of money that went in or out. Always null for close, which has it in shown, and for settle when this person may not see the cash (view-expected-cash)" }
+        isClosing: { type: boolean, description: "Of settle, and not there for the others" }
+        removedSatang: { type: integer, format: int64, description: "As isClosing. Also not there: that person did not say" }
         pieces: { type: array, items: { $ref: "#/components/schemas/ShiftPiece" }, description: "Not there: it was not counted so" }
         shown: { $ref: "#/components/schemas/ShiftShown" }
         cutAt: { type: string, format: date-time, description: "Of cut, and of the open after it. As of Shift" }
@@ -3756,15 +3773,18 @@ components:
           maxItems: 50
           description: >-
             Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the
-            device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused or cut. at: when, by the clock of the device, as
+            device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused, cut or settle. at: when, by the clock of the device, as
             2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0.
             Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so.
             unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open.
             cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and
             it has no staffId and no amount. Nobody opens nextShiftId again.
             Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return of the shift that returnGoods did not answer yet, so its cash was still in what was counted.
+            settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and
+            false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count, but of whatever shift, also one that was counted
+            before: each that the device still does not know of, as its cash is in the drawer. Not one from before somebody opened a shift and said what was in the drawer, as that had it. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before.
             Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored.
-            Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
+            Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
           items: { type: string }
     ShiftEventResults:
       type: object
@@ -4430,6 +4450,9 @@ components:
         idleSeconds: { type: integer, format: int32, description: The page locks itself after this long without a key or a touch }
         theme: { type: string, description: An id in design-system/tokens.mjs }
         colorMode: { $ref: "#/components/schemas/ColorMode" }
+        salesScope:
+          description: "Whose bills this person sees. Not there: nobody knows, and only their own are shown"
+          allOf: [{ $ref: "#/components/schemas/SalesScope" }]
     DeviceEvents:
       type: object
       required: [events]
@@ -4503,6 +4526,9 @@ components:
           description: What this person may do in this shop now
           items: { $ref: "#/components/schemas/OfflineRight" }
         idleSeconds: { type: integer, format: int32, description: As in Me }
+        salesScope:
+          description: "As in Me. Not there: the server is of a version before this"
+          allOf: [{ $ref: "#/components/schemas/SalesScope" }]
         pinCheck:
           description: "Null: this person has not set a PIN, and cannot unlock"
           oneOf:

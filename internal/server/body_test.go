@@ -21,6 +21,7 @@ import (
 	"github.com/somprasongd/pharmaflow/api"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/log"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
 )
@@ -371,6 +372,7 @@ func TestFixedPathComesFirst(t *testing.T) {
 }
 
 func TestDatabaseDoesNotAnswer(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	dir := t.TempDir()
 	closeLog := log.Open(dir)
 	pool, err := pgxpool.New(t.Context(), "postgres://nobody@127.0.0.1:1/none?sslmode=disable&connect_timeout=2") // nothing listens there

@@ -258,6 +258,7 @@ var (
 		107: `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, is_by_program, cut_at, user_check) select 1, min(d.id), 'c', '00000000-0000-4000-8000-000000000107', gen_random_uuid(), 107, k, true, now(), 'staff_unproven' from org.device d, unnest(array['cut', 'open']) k where d.shop_id = 1 group by k;`,
 		108: `with o as (insert into catalog.product (organization_id, trade_name) values (1, 'made up twice') returning id) insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by, undone_at, undone_by)
 			select 1, o.id, u.product_id, u.id, u.factor, 1, now(), 1 from o, (select * from catalog.product_unit where organization_id = 1 and retired_at is null order by id limit 1) u;`,
+		109: `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, amount, removed, unanswered, user_check, settled) select 1, min(d.id), 'd', '00000000-0000-4000-8000-000000000109', gen_random_uuid(), 109, 'close', 5, 1, '{}', 'staff_unproven', array[gen_random_uuid()] from org.device d where d.shop_id = 1;`,
 		112: `update catalog.till_product set made_for = 'sale.sale_line:1'`,
 	}
 )
@@ -299,7 +300,6 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 		}
 	}
 	t.Run("from", func(t *testing.T) { // ends when all shops are at the newest version
-		few := make(chan struct{}, 3) // each keeps PostgreSQL busy, and other packages are tested at the same time
 		for i, from := range versions {
 			if from < since {
 				continue
@@ -314,16 +314,8 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 				exec(t, d.Owner, data[from])
 			}
 			t.Run(fmt.Sprint(from), func(t *testing.T) {
-				isIn := false
-				t.Cleanup(func() { // after those of the copy, so that no more than three have connections
-					if isIn {
-						<-few
-					}
-				})
 				shop := dbtest.Copy(t, d) // before the next version, and gone when this one ends
-				t.Parallel()
-				few <- struct{}{}
-				isIn = true
+				t.Parallel()              // as many as dbtest lets, and has no connection while it waits
 				found(from, upgrade(t, shop, versions[i+1:], changed, shared)...)
 			})
 		}
@@ -549,6 +541,7 @@ func TestMigrateFromEarlierVersion(t *testing.T) {
 // atVersion3 is a shop at the version after which ReplaceMigrations puts those of a test.
 func atVersion3(t *testing.T) dbtest.DB {
 	t.Helper()
+	dbtest.Alone(t, "it changes the migrations that all of them run")
 	restore, err := db.ReplaceMigrations()
 	if err != nil {
 		t.Fatal(err)
@@ -716,6 +709,7 @@ func TestRefuseNewerDatabase(t *testing.T) {
 }
 
 func TestMigrateNeedsBothAccounts(t *testing.T) {
+	dbtest.Alone(t, "it changes the name of the account that all of them look for")
 	ctx, d := t.Context(), dbtest.Empty(t)
 	if _, err := db.Migrate(ctx, d.App); !errors.Is(err, db.ErrAppMigrates) {
 		t.Errorf("db/S12 as the account of the server: %v", err)

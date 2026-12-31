@@ -481,12 +481,13 @@ select p.id, p.dosage_form, p.bottle_ml, coalesce((select u.name from catalog.pr
 from catalog.product p where p.id = any (sqlc.arg(products)::bigint[]);
 
 -- name: ListDrugsForDevice :many
--- Of what this shop sells and has not suspended. all_matched: there is no substance that is not in the register.
-select p.id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, p.route, (p.checked_at is not null)::boolean as is_checked,
+-- Of what this shop sells and has not suspended. One that was merged has what is in its main one, also when the shop does not sell that: a device asks for this and for what it sells one after the other. all_matched: there is no substance that is not in the register.
+select s.product_id as id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, p.route, (p.checked_at is not null)::boolean as is_checked,
   array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids,
   exists (select from catalog.product_ingredient i where i.product_id = p.id) as has_any,
   not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null) as all_matched
-from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where not s.suspended and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by p.id;
+from catalog.shop_product s left join catalog.product_merge m on m.product_id = s.product_id and m.undone_at is null join catalog.product p on p.id = coalesce(m.into_id, s.product_id)
+where s.shop_id = sqlc.arg(shop)::bigint and not s.suspended order by s.product_id;
 
 -- name: LockTillProduct :exec
 -- One request at a time for each product of a till, until the transaction ends, so that two that are the same see each other.

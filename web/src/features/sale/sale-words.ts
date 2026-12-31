@@ -30,8 +30,9 @@ export const isNoDrug = ({ kind, needsPharmacist, namedLikeDrug }: Partial<Produ
 /** As mayHaveIngredient of the rules (packages/rules/src/gates/kind.ts). */
 const mayHaveIngredient = (its: NonNullable<SaleProduct['product']>) => !isNoDrug(its) || its.kind === 'herbal' || (its.kind === 'supplement' ? its.hasIngredient !== false : its.hasIngredient === true)
 /** A strength that nobody knows is said of whatever has an ingredient that the rules look at, or may have one. Of anything else it would only be in the way. */
-export const nameInSale = (its: Pick<SaleProduct, 'tradeName' | 'strengthText' | 'product'>) =>
-  its.strengthText === null && its.product && !mayHaveIngredient(its.product) ? its.tradeName : productName(its)
+export const nameInSale = (its: Pick<SaleProduct, 'tradeName' | 'strengthText' | 'product'> & { isStandIn?: true }) =>
+  // What stands in for another one has the name that was seen, with the strength.
+  its.isStandIn || (its.strengthText === null && its.product && !mayHaveIngredient(its.product)) ? its.tradeName : productName(its)
 
 const near: Record<Near, string> = { name: 'ชื่อต่างไปหนึ่งตัวอักษร', strength_differs: 'ความแรงไม่เท่ากัน', strength_unclear: 'ไม่ทราบว่าความแรงเท่ากันหรือไม่', other_layout: 'แปลงจากแป้นอีกภาษา' }
 export const nearWords = ({ nearBecause }: Pick<Hit, 'nearBecause'>) => `ไม่ใช่ผลตรง: ${nearBecause.map((each) => near[each]).join(' · ')}`

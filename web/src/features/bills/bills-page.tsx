@@ -14,14 +14,15 @@ import { Empty } from '@/ui/empty'
 import { CheckboxField, DateField, RadioField, SelectField, TextField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
-import { called, satang } from '@/ui/said'
+import { Told, type Giver } from '@/ui/return-told'
+import { called, methods, satang } from '@/ui/said'
 import { useScanField } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { BillDetails } from './bill-details'
-import { filtersIn, likely, lookFor, methods, paidBy, rangeWords, searchOf, type Filters, type LookFor } from './bill-words'
+import { filtersIn, likely, lookFor, paidBy, rangeWords, searchOf, type Filters, type LookFor } from './bill-words'
 import { sellerOf } from './queue-entry'
-import { Told, useReturns, type Giver } from './return-told'
+import { useReturns } from './use-returns'
 
 type BillsPageProps = {
   title: string

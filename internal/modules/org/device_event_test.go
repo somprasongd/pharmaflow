@@ -356,6 +356,7 @@ func TestSealedPINIsNotKeptForPeople(t *testing.T) {
 }
 
 func TestBrokenEvents(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	s, owner, at, token := tills(t)
 	key, till := offline(t, s, at[1]).Key, device(t, s, token)
 	good := func(seq int64) string { return unlocked(t, key, till.Device, helper, seq, goodPIN) }

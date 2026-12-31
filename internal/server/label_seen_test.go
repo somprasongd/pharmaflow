@@ -14,6 +14,7 @@ import (
 
 // A device asks for the labels again only when labelKey of the set to sell with is not the one of the labels that it keeps.
 func TestDeviceHearsOfAChosenLabel(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	d := dbtest.New(t)
 	exec := func(sql string) {
 		t.Helper()

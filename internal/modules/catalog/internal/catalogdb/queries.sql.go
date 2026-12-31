@@ -943,11 +943,12 @@ func (q *Queries) ListContents(ctx context.Context, products []int64) ([]ListCon
 }
 
 const listDrugsForDevice = `-- name: ListDrugsForDevice :many
-select p.id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, p.route, (p.checked_at is not null)::boolean as is_checked,
+select s.product_id as id, p.has_ingredient, p.ingredients_complete, p.is_kit, p.dosage_form, p.route, (p.checked_at is not null)::boolean as is_checked,
   array(select i.ingredient_id from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is not null order by i.position)::bigint[] as ingredient_ids,
   exists (select from catalog.product_ingredient i where i.product_id = p.id) as has_any,
   not exists (select from catalog.product_ingredient i where i.product_id = p.id and i.ingredient_id is null) as all_matched
-from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = $1::bigint where not s.suspended and not exists (select from catalog.product_merge m where m.product_id = p.id and m.undone_at is null) order by p.id
+from catalog.shop_product s left join catalog.product_merge m on m.product_id = s.product_id and m.undone_at is null join catalog.product p on p.id = coalesce(m.into_id, s.product_id)
+where s.shop_id = $1::bigint and not s.suspended order by s.product_id
 `
 
 type ListDrugsForDeviceRow struct {
@@ -963,7 +964,7 @@ type ListDrugsForDeviceRow struct {
 	AllMatched          bool
 }
 
-// Of what this shop sells and has not suspended. all_matched: there is no substance that is not in the register.
+// Of what this shop sells and has not suspended. One that was merged has what is in its main one, also when the shop does not sell that: a device asks for this and for what it sells one after the other. all_matched: there is no substance that is not in the register.
 func (q *Queries) ListDrugsForDevice(ctx context.Context, shop int64) ([]ListDrugsForDeviceRow, error) {
 	rows, err := q.db.Query(ctx, listDrugsForDevice, shop)
 	if err != nil {
