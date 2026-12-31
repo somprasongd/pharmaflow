@@ -15,16 +15,18 @@ export const isLikeDrug = (name: string, names: ReturnType<typeof drugNames>) =>
 
 const noDrug: Omit<ProductToSell, 'isForSale' | 'dosageForm' | 'baseUnit' | 'bottleMl'> = { kind: 'other', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: null, legalClass: null, hasIngredient: null }
 /** As the server makes it (AddFromTill in internal/modules/catalog). */
-export const asProduct = ({ id, name, unit, satang, barcode, by, at }: NewProduct, real: Added['real'] = null, hides: Added['hides'] = [], drugs: Added['drugs'] = []): ProductInShop => ({
-  id, fingerprint: uuidOf(id), tradeName: name, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, bottleMl: null, labelKey: null, cannotSellBecause: drugs.length ? ['named_like_drug'] : [], timesSold: null, product: drugs.length ? { ...noDrug, namedLikeDrug: true } : noDrug,
+export const asProduct = ({ id, name, unit, satang, barcode, by, at, drug }: NewProduct, real: Added['real'] = null, hides: Added['hides'] = [], drugs: Added['drugs'] = []): ProductInShop => ({
+  id, fingerprint: uuidOf(id), tradeName: name, nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, bottleMl: null, labelKey: null, cannotSellBecause: drugs.length ? ['named_like_drug'] : [], timesSold: null, product: { ...noDrug, ...(drug && { kind: 'drug', legalClass: drug.class }), namedLikeDrug: drugs.length > 0 },
   units: [{ id, name: unit, factor: 1, retiredAt: null, barcodes: barcode === null ? [] : [{ barcode, isConfirmed: true }], prices: [{ kind: 'retail', minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0 }] }],
-  added: { id, name, unit, satang, barcode, by, at, real, hides, drugs },
+  added: { id, name, unit, satang, barcode, by, at, ...(drug && { drug }), real, hides, drugs },
 })
 
 const plainKinds = ['medical_supply', 'supplement', 'food', 'cosmetic', 'household', 'other']
 /** Surely no drug, and nothing that has in it what a drug has. */
 const isPlain = ({ kind, needsPharmacist, namedLikeDrug, legalClass, hasIngredient }: ProductInShop['product']) =>
   kind !== null && plainKinds.includes(kind) && !needsPharmacist && !namedLikeDrug && legalClass === null && (hasIngredient === false || (hasIngredient === null && kind !== 'supplement'))
+/** What the server made of one whose class somebody said with their PIN, and it is that and confirmed: no other drug. */
+const isMadeOf = ({ tillId, product: { kind, legalClass, needsPharmacist, namedLikeDrug } }: ProductInShop, { id, drug }: NewProduct) => !!drug && tillId === uuidOf(id) && kind === 'drug' && legalClass === drug.class && !needsPharmacist && !namedLikeDrug
 /** Only other shops sell it. The server takes a bill of the new product all the same, and a person looks at it later. */
 const isElsewhere = ({ cannotSellBecause: why, product }: ProductInShop) => why.length > 0 && why.every((each) => each === 'not_in_shop') && isPlain(product)
 /** Those of the server with those that were added here. One that nobody can read is left out, and takes nothing else with it. */
@@ -52,7 +54,8 @@ export function withAdded(products: readonly ProductInShop[], rows: readonly unk
     const keys = [uuidOf(row.id), ...(row.barcode === null ? [] : [keyOf(row.barcode)])]
     const real = keys.map((key) => byKey.get(key)).find((each) => !!each) ?? null
     // Also the real one: a bill that has both keeps both lines (withReal).
-    const like = keys.flatMap((key) => drugs.get(key) ?? []).filter(({ product }, i, all) => all.findIndex((each) => each.product === product) === i)
+    const own = row.drug && products.find((its) => its.id === real?.product && isMadeOf(its, row))?.id
+    const like = keys.flatMap((key) => drugs.get(key) ?? []).filter(({ product }, i, all) => product !== own && all.findIndex((each) => each.product === product) === i)
     return asProduct(row, real, keys.flatMap((key) => elsewhere.get(key) ?? []), like)
   })]
 }

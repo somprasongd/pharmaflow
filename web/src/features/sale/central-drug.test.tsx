@@ -163,6 +163,31 @@ test('POS-03/S55 whoever may not edit products reads which drug it is and to cal
   await shows(() => expect(lines()).toEqual([['ของสมมติ ข', '1']]))
 })
 
+test('POS-03/S115 a drug that this shop does not sell yet says where to open it, whether it is in the data of this device or not', async () => {
+  const where = 'เปิดขายที่ สินค้า > รายการสินค้า'
+  server.products = [thing(1, 'Demo Alpha (สมมติ)'), thing(2, 'Demo Beta (สมมติ)', { product: dangerous, cannotSellBecause: ['not_in_shop'] })]
+  server.items = [central(4, 'Demo Central B (สมมติ)', { productId: 77 })]
+  await open({ mayAddDrug: false })
+  await ask(codeB, 'Demo Beta (สมมติ)')
+  expect([dialog().includes('ร้านมีสินค้านี้แล้ว'), dialog().includes(where)]).toEqual([true, true])
+  await click(button('ไม่เพิ่ม')!)
+  await ask(codeB, 'Demo Central')
+  await search()
+  await click(button('Demo Central B')!)
+  expect([dialog().includes('ร้านมียานี้แล้ว แต่สาขานี้ยังไม่ได้เปิดขาย'), dialog().includes(where)]).toEqual([true, true])
+})
+
+test.each<[Partial<CentralDrug>, string[], string[]]>([
+  [{ classSources: 'differs', registeredClass: 'special', labelClass: 'dangerous', legalClass: 'special', ingredientsKnown: 'partial' }, ['ทะเบียนยา: ยาควบคุมพิเศษ', 'ฉลากร่าง: ยาอันตราย', 'รู้ตัวยาไม่ครบ'], ['ไม่ทราบตัวยา']],
+  [{ classSources: 'agrees', ingredientsKnown: 'unknown' }, ['ไม่ทราบตัวยา'], ['ไม่ตรงกัน', 'รู้ตัวยาไม่ครบ']],
+  [{ classSources: 'agrees', ingredientsKnown: 'complete' }, [], ['ไม่ตรงกัน', 'ไม่ทราบตัวยา', 'รู้ตัวยาไม่ครบ']],
+])('POS-03/S115 with %j of a drug of the central data, that is told before it is added', async (more, told, not) => {
+  server.items = [central(4, 'Demo Central B (สมมติ)', more)]
+  await open()
+  await pick()
+  expect([told.filter((words) => dialog().includes(words)), not.filter((words) => dialog().includes(words)), dialog().includes('ปลอดภัย'), sentTo('copy')]).toEqual([told, [], false, []])
+})
+
 test('POS-03/S56 a drug that is a product of the shop is offered as it is, and nothing is copied', async () => {
   server.items = [central(4, 'Demo Central B (สมมติ)', { productId: 1 })]
   await open()

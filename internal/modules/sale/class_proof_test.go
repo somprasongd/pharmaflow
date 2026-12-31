@@ -284,3 +284,73 @@ func TestAProofAndItsBillsAtOnce(t *testing.T) {
 	const right = "drug general 11 06-01 02:59:30|"
 	equal(t, "POS-03/S94 at once", s.classed(t, 1)+s.classed(t, 2)+s.classed(t, 3)+s.rows(t, "select count(*) || ' ' || count(distinct p.checked_by) from catalog.till_product t join catalog.product p on p.id = t.product_id"), right+right+right+"2 1")
 }
+
+func TestAProofWhereNoProductCanBeRead(t *testing.T) {
+	s := setup(t)
+	s.run(t, classers)
+	const secret = "SECRET-MADE-UP"
+	proof := `{"event":"` + event(900) + `","content":"` + secret + `"}`
+	for i, c := range []struct{ what, old, new string }{
+		{"something else among the products", `"newProducts":[`, `"newProducts":["x",{"drug":{"proof":` + proof + `}},`},
+		{"no list", `"newProducts":[`, `"newProducts":{"0":{"drug":{"Proof":` + proof + `}}},"was":[`},
+		{"a list as the drug", `"drug":{`, `"drug":[{"proof":` + proof + `}],"was":{`},
+		{"a list as the drug, and a name twice", `"drug":{`, `"drug":[{"proof":` + proof + `,"proof":1}],"was":{`},
+	} {
+		n := i + 1
+		text := strings.Replace(body(adds([]NewProduct{fresh(n, "").as("dangerous", 11, stated)}, fresh(n, "").of(1))), c.old, c.new, 1)
+		if !strings.Contains(text, c.new) {
+			t.Fatalf("%s: %s is not in %s", c.what, c.old, text)
+		}
+		s.send(t, 1, event(n), fmt.Sprint(n), text)
+	}
+	got := s.rows(t, "select content::text from sale.sale union all select content::text from sale.sale_other union all select convert_from(body, 'UTF8') from sale.sale_sent where body is not null")
+	if strings.Contains(got, secret) || strings.Count(got, "ของสมมติ 1") == 0 {
+		t.Errorf("POS-03/S113 it is kept, or the rest is not: %s", got)
+	}
+	number := json.RawMessage(`[{"satang":12345678901234567890,"drug":[1.50]}]`)
+	if out, isOther := tidyProofs(number); isOther || string(out) != string(number) {
+		t.Errorf("POS-03/S113 without a proof it is another text: %s", out)
+	}
+}
+
+func TestTwoNewProductsWithOneNumber(t *testing.T) {
+	heard := map[string]bool{}
+	for _, result := range []string{"right", "wrong", "unknown", "absent"} {
+		s := setup(t)
+		s.run(t, classers)
+		later, first := fresh(1, "2000000000039").as("general", 11, stated), fresh(1, "2000000000022").as("dangerous", 11, stated)
+		if first.Drug.Proof = (&ClassProof{pinEvent(1), body(sealedOf(first))}); result != "absent" {
+			s.typed(t, pin{device: 1, event: pinEvent(1), staff: 11, at: stated, result: result, content: first.Drug.Proof.Content})
+		}
+		heard[regexp.MustCompile(`"billId":\d+`).ReplaceAllString(s.send(t, 1, event(1), "1", body(adds([]NewProduct{later, first}, first.of(1)))), "")] = true
+		line := s.details(t, manager, 1).Lines[0]
+		equal(t, "POS-03/S114 the page and the product with a PIN that is "+result, line.ClassSaid.LegalClass+" "+s.rows(t, "select legal_class from catalog.product where id = 3"), "dangerous dangerous")
+	}
+	if len(heard) != 1 {
+		t.Errorf("POS-03/S114 the device hears %v", heard)
+	}
+}
+
+func TestWhatToCompareAfterTheQueueIsClosed(t *testing.T) {
+	s := withClosers(t)
+	drug := s.pinned(t, 1, fresh(1, "").as("dangerous", 3, stated))
+	s.send(t, 1, event(1), "1", body(adds([]NewProduct{drug}, drug.of(1))))
+	plain := fresh(1, "")
+	s.send(t, 1, event(2), "2", body(with(adds([]NewProduct{plain}, plain.of(1)), func(b *Bill) { b.No = "RX-2569-06-A-000002" })))
+	compared := func() string {
+		var all []string
+		for id := range int64(2) {
+			line := s.details(t, manager, id+1).Lines[0]
+			all = append(all, body([]any{line.ClassSaid != nil, line.Check.KindNow, line.Check.LegalClassNow}))
+		}
+		return strings.Join(all, " ")
+	}
+	const want = `[true,"drug","dangerous"] [false,"drug","dangerous"]`
+	equal(t, "POS-03/S112 while it waits", compared(), want)
+	for len(s.page(t, of(4), nil).Entries) > 0 {
+		if got := s.closes(t, 4, s.ref(t, 4), why); !strings.HasPrefix(got, "สมมติ") {
+			t.Fatalf("POS-03/S112 it is not closed: %s", got)
+		}
+	}
+	equal(t, "POS-03/S112 after it was closed", compared(), want)
+}

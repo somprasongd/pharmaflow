@@ -34,8 +34,8 @@ export interface SaleInput {
   staffName: (id: number) => string | null
   /** Missing: a PIN cannot be checked here, so nobody can confirm a bill. */
   checkPin?: CheckPin | undefined
-  /** Whose PIN checkPin can look at. whyNobody: when that is nobody who may confirm a discount, why, and what to do about it. Missing: that of everybody in shop. */
-  pins?: { of: readonly number[]; whyNobody?: string | undefined } | undefined
+  /** Whose PIN checkPin can look at. whyNobody: when that is nobody who may confirm a discount, why, and what to do about it. Missing: that of everybody in shop. classify: those of them who may say the legal class of a new product. */
+  pins?: { of: readonly number[]; whyNobody?: string | undefined; classify?: readonly { id: number; name: string }[] } | undefined
   /** This person just gave a PIN that counts here, at that time, and isNew: went on duty with it. Then shop says at once that they are. Missing: it ends with this page. */
   onDutyPin?: ((staffId: number, at: number, isNew: boolean) => void) | undefined
   /** Where the bill is while this page is away. Missing: it goes with the page. */

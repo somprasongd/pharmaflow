@@ -68,17 +68,19 @@ func (b Bill) linesByClassPIN() (all []int32) {
 }
 
 // tidyProofs writes newProducts of a bill anew when any has a proof, or a name twice, which could hide one. Of a proof only what a ClassProof holds is
-// left, and its content only when it isSealed. isOther: it did.
+// left, and its content only when it isSealed. Where no product can be read nothing of a proof is left. isOther: it did.
 func tidyProofs(said json.RawMessage) (out json.RawMessage, isOther bool) {
 	var products []map[string]json.RawMessage
 	if json.Unmarshal(said, &products) != nil { // no bill can be read with it
-		return said, false
+		return withoutProofs(said)
 	}
 	isOther = !hasEachOnce(json.NewDecoder(bytes.NewReader(said)))
 	for _, p := range products {
 		for name, drug := range p {
 			var fields map[string]json.RawMessage
 			if !strings.EqualFold(name, "drug") || json.Unmarshal(drug, &fields) != nil { // as json.Unmarshal finds it
+				tidied, hadOne := withoutProofs(drug)
+				p[name], isOther = tidied, isOther || hadOne
 				continue
 			}
 			for field, text := range fields {
@@ -109,4 +111,35 @@ func tidyProofs(said json.RawMessage) (out json.RawMessage, isOther bool) {
 		return out, true
 	}
 	return said, false
+}
+
+// withoutProofs leaves out everything that is called a proof, however deep. hadOne: there was one, or else it is said as it was.
+func withoutProofs(said json.RawMessage) (out json.RawMessage, hadOne bool) {
+	var its any
+	d := json.NewDecoder(bytes.NewReader(said))
+	d.UseNumber()
+	_ = d.Decode(&its) // tidy read it before
+	var clear func(its any)
+	clear = func(its any) {
+		switch its := its.(type) {
+		case []any:
+			for _, each := range its {
+				clear(each)
+			}
+		case map[string]any:
+			for name, each := range its {
+				if strings.EqualFold(name, "proof") {
+					delete(its, name)
+					hadOne = true
+					continue
+				}
+				clear(each)
+			}
+		}
+	}
+	if clear(its); !hadOne && hasEachOnce(json.NewDecoder(bytes.NewReader(said))) {
+		return said, false
+	}
+	out, _ = json.Marshal(its)
+	return out, true
 }
