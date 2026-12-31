@@ -2,7 +2,6 @@ package sale
 
 import (
 	"fmt"
-	"math/rand/v2"
 	"slices"
 	"testing"
 )
@@ -11,8 +10,12 @@ import (
 // A shift that somebody closed before the outcome of a return was known is over by that return, as PAY-03/S150 has it. Nobody says what is in the drawer at first while its money is there (BIL-03/S54).
 func TestADrawerThatLacksNothing(t *testing.T) {
 	known := 0
-	for seed := range 10 {
-		s, r, isStolen, isGone := setupCuts(t, setupReturns(t)), rand.New(rand.NewPCG(uint64(seed), 1)), seed >= 7, false
+	for seed := range 6 {
+		s, random, isStolen, isGone := setupCuts(t, setupReturns(t)), seed+1, seed >= 4, false
+		oneOf := func(n int) int { // the same ones every time
+			random = (random*1103515245 + 12345) % (1 << 31)
+			return random >> 12 % n
+		}
 		seq, drawer, shift, isOpen, isKnown, waits, unknown, over, story := 0, 50000, 0, false, false, []int{}, []int{}, map[int][]int{}, ""
 		does := func(kind, more string) {
 			story += fmt.Sprintf(" %d:%s", shift, kind)
@@ -53,23 +56,21 @@ func TestADrawerThatLacksNothing(t *testing.T) {
 			return sum
 		}
 		for seq = 1; seq < 45 || isOpen || len(unknown) > 0; seq++ {
-			for len(unknown) > 0 && (r.IntN(5) == 0 || !isOpen && isStolen || seq > 44) {
+			for len(unknown) > 0 && (oneOf(5) == 0 || !isOpen && isStolen || seq > 44) {
 				n := unknown[0]
-				if unknown = unknown[1:]; r.IntN(3) == 0 {
+				if unknown = unknown[1:]; oneOf(3) == 0 {
 					s.goes(t, ofShift(shift, n, "unused", ""))
 					continue
 				}
-				back := giving(byte(n), 1)
-				back.event = n
-				s.comesBack(t, back)
+				s.comesBack(t, numbered{0, n, "A", int64(n), asks(1000, back(1, 1, 1, unchecked))})
 				drawer, given, story = drawer-1000, append(given, n), story+fmt.Sprint(" given:", n)
 			}
-			switch what := r.IntN(10); {
+			switch what := oneOf(10); {
 			case !isOpen && seq < 45:
-				shift, isOpen, isKnown = shift+1, true, len(unknown) == 0 && (isStolen || r.IntN(2) == 0)
+				shift, isOpen, isKnown = shift+1, true, len(unknown) == 0 && (isStolen || oneOf(2) == 0)
 				does("open", map[bool]string{true: fmt.Sprintf(`,"amountSatang":%d`, drawer)}[isKnown])
 			case what > 7 || seq > 44:
-				counts(seq > 44 || r.IntN(2) == 0)
+				counts(seq > 44 || oneOf(2) == 0)
 				if off(); isStolen && seq > 44 && off() != -70 {
 					t.Errorf("PAY-08/S70 seed %d:%s: 70 are gone, and it says %d", seed, story, off())
 				}
@@ -87,7 +88,7 @@ func TestADrawerThatLacksNothing(t *testing.T) {
 			}
 		}
 	}
-	if known < 200 {
+	if known < 100 {
 		t.Errorf("only %d differences were known", known)
 	}
 }

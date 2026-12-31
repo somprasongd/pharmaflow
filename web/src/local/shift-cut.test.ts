@@ -268,13 +268,13 @@ test.each(cases)('PAY-08/S70 PAY-08/S96 PAY-08/S97 PAY-08/S98 PAY-08/S103 $name:
   const prices = steps.flatMap((s) => (s.do === 'sell' ? [s.satang! - (s.rounding ?? 0)] : []))
   await page.pull(atSix, prices.length ? prices : undefined)
   await page.number()
-  let [now, sold, asked] = [at('12:00'), 0, 0]
+  let [now, sold, asked, later] = [at('12:00'), 0, 0, 0]
   const unknown: [n: number, satang: number][] = []
   await page.does({ kind: 'open', amountSatang: float }, now, null)
   for (const [i, { do: does, satang = 0, ...more }] of steps.entries()) {
     now += 60_000
     if (does === 'sell') await page.sell(++sold, now, sold + 1, satang)
-    else if (does === 'return') { await page.gives(700 + ++asked, now, satang, !more.isUnknown); if (more.isUnknown) unknown.push([700 + asked, satang]) }
+    else if (does === 'return') { await page.gives(1_700 + ++asked, now, satang, !more.isUnknown); if (more.isUnknown) unknown.push([1_700 + asked, satang]) }
     else if (does === 'in' || does === 'out') await page.does({ kind: `cash_${does}`, amountSatang: satang, reason: 'สมมติ' }, now)
     else if (does === 'count') {
       // No page counts one shift while another waits. What is kept may still have that.
@@ -285,11 +285,11 @@ test.each(cases)('PAY-08/S70 PAY-08/S96 PAY-08/S97 PAY-08/S98 PAY-08/S103 $name:
     else if (does === 'cut') {
       now = at('18:00', Math.ceil((now - at('18:00')) / day))
       expect(await page.shifts.cut(now)).toEqual({ isCut: true })
+      // What the device does not know yet of a shift that was cut is in the drawer and in what should be there.
+      later = unknown.reduce((sum, [, each]) => sum + each, 0)
     } else {
       const cut = shifts[Math.max(...more.for!) - 1]!
       const { uncounted, netSatang, cutSatang, mark } = await page.view()
-      // One of a shift that was cut, which the device did not know yet, is in the drawer and in what should be there.
-      const later = (cut.unpaid ?? 0) && steps.findIndex((s) => s.isUnknown) < steps.slice(0, i).findLastIndex((s) => s.do === 'cut') ? cut.unpaid! : 0
       expect([uncounted.length, cutSatang]).toEqual([more.for!.length, cut.expected === null || more.isExpectedUnknown ? null : cut.expected! + later])
       expect(satang - netSatang!).toBe(cut.counted! + later)
       if (cut.expected !== null && !more.isExpectedUnknown) expect(satang - cutSatang! - netSatang!).toBe(cut.difference)
