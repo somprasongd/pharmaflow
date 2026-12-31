@@ -358,13 +358,13 @@ test.each([['settle', true], ['settle', false], ['close', true], ['close', false
   await page.sell(1, at('18:05'))
   await page.does(settle(52_400), at('18:07'))
   if (kind === 'settle') await page.shifts.cut(at('18:00', 1))
-  const [time, { id: shiftId }] = [at('18:08', kind === 'settle' ? 1 : 0), await page.open()]
-  const adds = (id: number, { mark, netSatang: net = null, expectedSatang = null }: Awaited<ReturnType<typeof page.view>>) => page.shifts.add({ till: here, id: uuid(id), shiftId, staffId: 3, at: time, seesExpected, mark,
+  const [when, { id: shiftId }] = [at('18:08', kind === 'settle' ? 1 : 0), await page.open()]
+  const adds = (id: number, { mark, netSatang: net = null, expectedSatang = null }: Awaited<ReturnType<typeof page.view>>) => page.shifts.add({ till: here, id: uuid(id), shiftId, staffId: 3, at: when, seesExpected, mark,
     what: kind === 'settle' ? settle(52_400, { reason: 'สมมติ' }) : { kind, amountSatang: 52_400, reason: 'สมมติ', shownExpectedSatang: seesExpected ? expectedSatang : null, shownCashSatang: seesExpected ? net : null } })
   const before = await page.view(seesExpected)
-  await page.gives(702, time, 1_000, 'refused')
+  await page.gives(702, when, 1_000, 'refused')
   expect((await page.view()).mark).toBe(before.mark)
-  await page.gives(701, time, 1_000, true)
+  await page.gives(701, when, 1_000, true)
   expect(await adds(991, before)).toEqual({ is: 'refused', because: 'changed' })
   expect(await adds(992, await page.view(seesExpected))).toMatchObject({ is: 'added' })
 })
