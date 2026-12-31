@@ -341,7 +341,9 @@ const (
 	ReturnLotUnsure     = "return_lot_unsure"     // nobody can tell from which lot of the line it is, so it is kept apart
 	ReturnHeld          = "return_held"           // it says that this can be sold again, and who said so might not, or nothing proves it. So it is kept apart
 	ReturnNotWhole      = "return_not_whole"      // it says that all of the bill was cancelled, and something is left
-	ReturnAmountOther   = "return_amount_other"   // what was paid is not what the server makes of it, or not what its payments make
+	ReturnAmountOther   = "return_amount_other"   // what was paid is not what the server makes of it
+	ReturnPaidOther     = "return_paid_other"     // the ways do not make what was paid, or one cannot be read
+	ReturnMoneyUnknown  = "return_money_unknown"  // it does not say how much was paid, so nobody can tell what else of the bill may come back
 	ReturnAmountUnknown = "return_amount_unknown" // the bill does not say enough to tell, or its amounts do not add up
 	ReturnTimeWrong     = "return_time_wrong"     // no time, one that is still to come, or before the sale
 	ReturnClockOther    = "return_clock_other"    // as ClockOther

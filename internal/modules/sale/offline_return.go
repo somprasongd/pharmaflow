@@ -32,20 +32,20 @@ const (
 
 // offlineReturn is OfflineReturns.returns in openapi.yaml, which says what each field is.
 type offlineReturn struct {
-	EventID     string                        `json:"eventId"`
-	BillEventID string                        `json:"billEventId"`
-	BillNo      *string                       `json:"billNo"`
-	Series      *string                       `json:"series"`
-	Seq         *int64                        `json:"seq"`
-	At          string                        `json:"at"`
-	Staff       *int64                        `json:"staffId"`
-	Epoch       *string                       `json:"epoch"`
-	SetAt       *string                       `json:"setAt"`
-	Reason      *string                       `json:"reason"`
-	Amount      int64                         `json:"amountSatang"`
-	IsVoid      bool                          `json:"isVoid"`
-	Lines       []saleapi.BillReturnLine      `json:"lines"`
-	Payments    []saleapi.BillReturnedPayment `json:"payments"`
+	EventID     string                   `json:"eventId"`
+	BillEventID string                   `json:"billEventId"`
+	BillNo      *string                  `json:"billNo"`
+	Series      *string                  `json:"series"`
+	Seq         *int64                   `json:"seq"`
+	At          *string                  `json:"at"`
+	Staff       *int64                   `json:"staffId"`
+	Epoch       *string                  `json:"epoch"`
+	SetAt       *string                  `json:"setAt"`
+	Reason      *string                  `json:"reason"`
+	Amount      *int64                   `json:"amountSatang"`
+	IsVoid      bool                     `json:"isVoid"`
+	Lines       []saleapi.BillReturnLine `json:"lines"`
+	Payments    []saleapi.BillReturnPaid `json:"payments"`
 
 	event, bill pgtype.UUID
 	hash        [sha256.Size]byte
@@ -69,10 +69,37 @@ func asOfflineReturn(said string) (r offlineReturn, isRead bool) {
 			return r, false
 		}
 	}
-	return r, len(r.Lines) > 0 && len(r.Lines) <= mostReturned && qty <= math.MaxInt32 && len(r.Payments) <= mostWays && r.Amount >= 0 && r.Amount <= mostCash &&
-		!slices.ContainsFunc(r.Payments, func(p saleapi.BillReturnedPayment) bool {
-			return !p.Method.Valid() || p.AmountSatang < 1 || p.AmountSatang > mostCash
-		})
+	return r, len(r.Lines) > 0 && len(r.Lines) <= mostReturned && qty <= math.MaxInt32 && len(r.Payments) <= mostWays
+}
+
+// money is what went back, in all and each way. What cannot be right is null, as it is not known. isOther: the ways do not make the amount. Then a way of which
+// nothing is known stands for the rest, so that no shift says that it knows all of its cash.
+func (r offlineReturn) money() (total *int64, ways []saledb.AddReturnPaymentParams, cash int64, isOther bool) {
+	right := func(satang *int64, least int64) *int64 {
+		if satang == nil || *satang < least || *satang > mostCash {
+			return nil
+		}
+		return satang
+	}
+	total = right(r.Amount, 0)
+	sum, isWhole := int64(0), true
+	for _, p := range r.Payments {
+		way := saledb.AddReturnPaymentParams{Channel: shortText(p.Channel), Amount: right(p.AmountSatang, 1)}
+		if p.Method != nil && p.Method.Valid() {
+			way.Method = new(string(*p.Method))
+		}
+		isWhole = isWhole && way.Method != nil && way.Amount != nil
+		sum += orZero(way.Amount)
+		if way.Method != nil && *way.Method == inCash {
+			cash += orZero(way.Amount)
+		}
+		ways = append(ways, way)
+	}
+	isOther = !isWhole || total != nil && sum != *total
+	if isWhole && isOther {
+		ways = append(ways, saledb.AddReturnPaymentParams{})
+	}
+	return total, ways, cash, isOther
 }
 
 func (h handlers) SendOfflineReturns(ctx context.Context, r saleapi.SendOfflineReturnsRequestObject) (saleapi.SendOfflineReturnsResponseObject, error) {
@@ -91,8 +118,14 @@ func (s *Service) takeOfflineReturns(ctx context.Context, who db.Actor, clock st
 		if len(said) > longestReturn {
 			continue
 		}
+		said = string(tidy([]byte(said))) // as of a bill: what somebody answered must never be kept
 		r, isRead := asOfflineReturn(said)
-		try := func(do func(context.Context, *db.Tx) (saleapi.OfflineReturnResult, error)) error {
+		try := func(do func(context.Context, *db.Tx) (saleapi.OfflineReturnResult, error)) (err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					err = log.Caught(r)
+				}
+			}()
 			return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 				is, err := do(ctx, tx)
 				if err == nil {
@@ -210,8 +243,8 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		}
 		checks.Lines, checks.Whys, checks.Qtys = append(checks.Lines, line), append(checks.Whys, why), append(checks.Qtys, qty)
 	}
-	row := saledb.AddReturnParams{Sale: bill.ID, Event: r.event, ContentHash: r.hash[:], Reason: r.reason(), Amount: &r.Amount, Content: []byte(said), ReturnedBy: r.Staff}
-	at, isMoment := moment(time.RFC3339, r.At)
+	row := saledb.AddReturnParams{Sale: bill.ID, Event: r.event, ContentHash: r.hash[:], Reason: r.reason(), Content: []byte(said), ReturnedBy: r.Staff}
+	at, isMoment := moment(time.RFC3339, *cmp.Or(r.At, new("")))
 	isMoment = isMoment && !at.After(now.Add(fastClock))
 	row.HappenedAt = pgtype.Timestamptz{Time: at, Valid: isMoment}
 	look(!isMoment || bill.SoldAt.Valid && at.Before(bill.SoldAt.Time.Add(-fastClock)), 0, ReturnTimeWrong, 0)
@@ -254,7 +287,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		if !isSure {
 			return false, nil
 		}
-		by, err := whoSold(ctx, tx, Bill{Seller: r.Staff, SoldAt: r.At}, with, saledb.AddSentParams{Event: r.event, Series: r.Series, Seq: r.Seq}, isClockOther)
+		by, err := whoSold(ctx, tx, Bill{Seller: r.Staff, SoldAt: *r.At}, with, saledb.AddSentParams{Event: r.event, Series: r.Series, Seq: r.Seq}, isClockOther)
 		if err != nil || by.why != "" {
 			return false, err
 		}
@@ -324,31 +357,29 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 	row.IsVoid = r.IsVoid && !slices.ContainsFunc(room, func(left int32) bool { return left != 0 })
 	look(r.IsVoid && !row.IsVoid, 0, ReturnNotWhole, 0)
 
-	payments, paid, cash := []saledb.AddReturnPaymentParams{}, int64(0), int64(0)
-	for _, p := range r.Payments {
-		payments = append(payments, saledb.AddReturnPaymentParams{Method: new(string(p.Method)), Channel: shortText(p.Channel), Amount: &p.AmountSatang})
-		if paid += p.AmountSatang; p.Method == inCash {
-			cash += p.AmountSatang
+	paid, payments, cash, isOther := r.money()
+	row.Amount = paid
+	look(paid == nil, 0, ReturnMoneyUnknown, 0)
+	look(isOther, 0, ReturnPaidOther, 0)
+	look(b.why != "", 0, ReturnAmountUnknown, 0)
+	var each []int64
+	if b.why == "" {
+		total := int64(0)
+		if total, each = b.comesTo(slices.Concat(parts, without)); paid != nil {
+			up := *paid - total
+			look(up != 0 && up != b.cashUp(cash-up, total), 0, ReturnAmountOther, 0)
 		}
 	}
-	isOther, each := paid != r.Amount, []int64(nil)
-	if look(b.why != "", 0, ReturnAmountUnknown, 0); b.why == "" {
-		total := int64(0)
-		total, each = b.comesTo(slices.Concat(parts, without))
-		up := r.Amount - total
-		isOther = isOther || up != 0 && up != b.cashUp(cash-up, total)
-	}
-	look(isOther, 0, ReturnAmountOther, 0)
 
 	if err := audit.Do(ctx, tx, goodsReturned, ""); err != nil { // the return has the reason
 		return "", err
 	}
-	out, err := s.addReturn(ctx, tx, b, row, payments, parts, each)
+	added, err := s.addReturn(ctx, tx, b, row, payments, parts, each)
 	if errors.Is(err, errReused) { // of another bill, at the same moment
 		return r.keep(ctx, tx, said, ReturnOther)
 	} else if err != nil {
 		return "", err
 	}
-	checks.Return = out.ReturnId
+	checks.Return = added.ID
 	return saleapi.ReturnOk, q.AddReturnChecks(ctx, checks)
 }

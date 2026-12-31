@@ -191,6 +191,12 @@ func glance(sent []byte, out *saleapi.BillQueueKept) {
 	out.IsReadable = true
 	if fields["billEventId"] != nil { // a return of a bill
 		fields["no"], fields["soldAt"], fields["seller"], fields["total"] = fields["billNo"], fields["at"], fields["staffId"], fields["amountSatang"]
+		var ways []saleapi.BillReturnPaid
+		if json.Unmarshal(fields["payments"], &ways) == nil {
+			if _, all, cash, isOther := (offlineReturn{Payments: ways}).money(); !isOther && len(all) > 0 {
+				out.ReturnedCashSatang = &cash
+			}
+		}
 	}
 	var no, soldAt string
 	if json.Unmarshal(fields["no"], &no) == nil {

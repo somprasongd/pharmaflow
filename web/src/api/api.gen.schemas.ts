@@ -1125,7 +1125,7 @@ export interface OfflineReturns {
      */
   clock?: string | null;
   /**
-     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 100000 bytes, the very same text each time that it is sent. test/cases/offline-return.json has one. eventId: a UUID that the device gave to this return. billEventId: event of sendBill. billNo: for people, when the bill cannot be found. at: when, by the clock of the device. staffId: who gave the money. series, seq, epoch and setAt: as of sendBill. reason, isVoid, amountSatang and payments: as of BillReturnRequest, and what was really paid. lines: as there, with lotId null when the device cannot tell which lot came back. A field may be null or left out when it is not known, but not eventId, billEventId, at, amountSatang, isVoid, lines or payments
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 100000 bytes, the very same text each time that it is sent. test/cases/offline-return.json has one. eventId: a UUID that the device gave to this return. billEventId: event of sendBill. billNo: for people, when the bill cannot be found. at: when, by the clock of the device. staffId: who gave the money. series, seq, epoch and setAt: as of sendBill. reason, isVoid, amountSatang and payments: as of BillReturnRequest, and what was really paid. lines: as there, with lotId null when the device cannot tell which lot came back. What is not known is null or left out, but never eventId, billEventId, isVoid, lines and payments, or a line, qty or condition
      * @maxItems 8
      */
   returns: string[];
@@ -1220,6 +1220,8 @@ export interface BillQueueKept {
   sellerName: string | null;
   /** @nullable */
   totalSatang: number | null;
+  /** Only of a return: what it says that the customer got in cash. It is in no shift. Not there also when that cannot be read */
+  returnedCashSatang?: number;
 }
 
 /**
@@ -1320,7 +1322,7 @@ export interface ShiftReturnPaid {
  */
 export interface ShiftReturns {
   count: number;
-  /** Those of which nobody can tell every way and amount, so there may be more than paid says. cash_unknown counts them too. Not there: none */
+  /** Those of which nobody can tell every way and amount, so there may be more than paid says. cash_unknown counts those of which the cash is not known. Not there: none */
   unknownCount?: number;
   /** Each way that money went back once. Empty: there was none to give back, or see unknownCount. Only cash changes netSatang */
   paid: ShiftReturnPaid[];
