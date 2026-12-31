@@ -2307,7 +2307,7 @@ paths:
       operationId: getBillLabels
       x-permission: person
       summary: The labels that were printed for one bill, as they were
-      description: "For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet"
+      description: "For who may read the bill with getBill, and 404 as there. A name or an age only for who may sell, or see all health data: when there is one in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet"
       parameters:
         - $ref: "#/components/parameters/Id"
       responses:
@@ -3776,7 +3776,7 @@ components:
     LabelPrint:
       type: object
       description: "As of LabelPrints. Null for a text: it was left to write by hand"
-      required: [printedAt, receivedAt, isBeforeSale, deviceId, deviceName, staffId, staffName, checks, shopName, shopAddress, shopPhone, day, pharmacist, person, isPersonRemoved, labels]
+      required: [printedAt, receivedAt, isBeforeSale, deviceId, deviceName, staffId, staffName, checks, shopName, shopAddress, shopPhone, day, pharmacist, person, isPersonRemoved, isPersonHidden, labels]
       properties:
         printedAt: { type: [string, "null"], format: date-time, description: "By the clock of the device. Null: not known" }
         receivedAt: { type: string, format: date-time }
@@ -3798,10 +3798,11 @@ components:
         pharmacist: { type: [string, "null"] }
         person: { $ref: "#/components/schemas/LabelPerson" }
         isPersonRemoved: { type: boolean, description: "There was a name or an age, and it was removed since. Say so, and not that it is not known" }
+        isPersonHidden: { type: boolean, description: "There is a name or an age, and who asks may not see it: only who sells, or may see all health data. Say so" }
         labels: { type: array, items: { $ref: "#/components/schemas/PrintedLabel" } }
     LabelPerson:
       type: [object, "null"]
-      description: "For whom it was, as somebody entered it. Null: nobody entered anything, or isPersonRemoved"
+      description: "For whom it was, as somebody entered it. Null: nobody entered anything, isPersonRemoved or isPersonHidden"
       required: [name, years, months]
       properties:
         name: { type: [string, "null"] }

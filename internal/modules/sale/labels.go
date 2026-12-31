@@ -46,14 +46,26 @@ func (s *Service) labels(ctx context.Context, who viewer, bill int64) (out salea
 		if err != nil {
 			return err
 		}
+		if len(prints) > 0 {
+			its, err := q.BillOfLabels(ctx, saledb.BillOfLabelsParams{Shop: who.Shop, Bill: prints[0].BillEventID})
+			if err != nil {
+				return err
+			}
+			hasOther := hasTwoContents(its) // now, as something else may have come since the print
+			for i, p := range prints {
+				if hasOther && !slices.Contains(p.Checks, BillOther) {
+					prints[i].Checks = append(p.Checks, BillOther)
+				}
+			}
+		}
 		out.Prints = make([]saleapi.LabelPrint, len(prints))
 		names := map[*int64]**string{}
 		for i, p := range prints {
 			out.Prints[i] = saleapi.LabelPrint{PrintedAt: when(p.PrintedAt), ReceivedAt: p.CreatedAt.Time, DeviceId: p.DeviceID, DeviceName: devices[p.DeviceID], StaffId: p.StaffID, IsBeforeSale: p.IsBeforeSale, Checks: p.Checks, ShopName: p.ShopName, ShopAddress: p.ShopAddress,
-				ShopPhone: p.ShopPhone, Day: p.PrintedDay, Pharmacist: p.Pharmacist, IsPersonRemoved: p.HasPerson && !p.IsPersonHere, Labels: []saleapi.PrintedLabel{}}
+				ShopPhone: p.ShopPhone, Day: p.PrintedDay, Pharmacist: p.Pharmacist, IsPersonRemoved: p.HasPerson && !p.IsPersonHere, IsPersonHidden: p.IsPersonHere && !who.seesPeople, Labels: []saleapi.PrintedLabel{}}
 			one := &out.Prints[i]
 			names[one.StaffId] = &one.StaffName
-			if p.IsPersonHere {
+			if p.IsPersonHere && who.seesPeople {
 				one.Person, isNamed = &saleapi.LabelPerson{Name: p.Name, Years: p.Years, Months: p.Months}, true
 			}
 			for _, l := range printed {

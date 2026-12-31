@@ -52,4 +52,23 @@ func TestBillReturnsThroughHTTP(t *testing.T) {
 			}
 		}
 	}
+
+	const printed = `insert into sale.label_print (shop_id, print_id, content_hash, bill_event_id, device_id, is_before_sale, checks, has_person) select 1, gen_random_uuid(), '', event_id, 1, false, '{}', true from sale.sale where id = 1;
+		insert into sale.label_print_person (shop_id, id, name) values (1, 1, 'สมมติ ผู้รับยา');`
+	if _, err := owner.Exec(t.Context(), printed); err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range []struct {
+		who    int64
+		right  string
+		isSeen bool
+	}{{boss, "view-health", true}, {accountant, "receive-debts", false}, {accountant, "view-health", true}, {accountant, "sell", true}} { // the owner has the right to sell, and has not the first one
+		if _, err := owner.Exec(t.Context(), "with old as (delete from org.staff_permission where staff_id = 7) insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, $1, $2, $3)", one.who, one.right, one.who == accountant); err != nil {
+			t.Fatal(err)
+		}
+		status, got := c.send(t, c.as(one.who), "GET", "/api/bills/1/labels", "")
+		if status != 200 || strings.Contains(got, `"name":"สมมติ ผู้รับยา"`) != one.isSeen || strings.Contains(got, `"isPersonHidden":true`) == one.isSeen {
+			t.Errorf("LBL-04/S22 %d with %s: %d %s", one.who, one.right, status, got)
+		}
+	}
 }
