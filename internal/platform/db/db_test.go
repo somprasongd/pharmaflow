@@ -261,6 +261,8 @@ var (
 		109: `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, amount, removed, unanswered, user_check, settled) select 1, min(d.id), 'd', '00000000-0000-4000-8000-000000000109', gen_random_uuid(), 109, 'close', 5, 1, '{}', 'staff_unproven', array[gen_random_uuid()] from org.device d where d.shop_id = 1;`,
 		113: `insert into label.own_warning (legal_entity_id, text_th, added_by, ended_at, ended_by) values (1, 'x', 1, now(), 1);
 			insert into label.own_revision (legal_entity_id, own_label_id, number, drug_key, name, audience, written_by, copied_from, copied_version, copied_details) select 1, 1, 2, 'made up', 'x', 'any', 1, min(id), 1, '{}' from catalog.product;`,
+		115: `insert into stock.backorder_drop (shop_id, backorder_id, qty, ref, created_by) select 1, id, 1, 'sale.made_up:1', 1 from stock.backorder;`,
+		116: `insert into sale.sale_return_line (shop_id, return_id, line_id, qty_base, condition, amount) select 1, r.id, l.id, 1, 'unsellable', 1 from (select max(id) as id from sale.sale_return where shop_id = 1) r, (select min(id) as id from sale.sale_line where shop_id = 1) l;`,
 	}
 )
 

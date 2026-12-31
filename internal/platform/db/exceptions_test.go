@@ -127,6 +127,8 @@ var doors = map[string]door{
 		"keeps the old name, tax number, phone, contact and address of the row that changed, shows nothing, and the server may not call it (BUY-03/S16)"},
 	"stock.apply_movement()": {"7bdcd21a5f74205fdf0ac32a581a69730608817748b9f24c3da20b1da09c0b80",
 		"adds a movement that the server wrote to the balance of its own lot, refuses less than nothing, shows nothing, and the server may not call it (STK-01/S9, STK-02/S2, S3)"},
+	"stock.count_left()": {"-",
+		"counts what still waits of one backorder of the shop of the transaction, from a row that the server just added to it, refuses less than nothing, shows nothing, and the server may not call it (BUY-04/S8, S12)"},
 	"stock.correct_lot()": {"313f131512b16fe000e2a415494573ad26d8010358c6053172714132cade2ea0",
 		"writes the number and dates of a correction that the server added to the lot of its own shop, keeps who is signed in and what was there before in the same row, refuses a version out of turn, shows nothing, and the server may not call it (STK-11/S11)"},
 	"platform.add_entry(platform.audit_log)": {"01690dd26aa3f6210380369d76428e9b18af96bf6618df4bdba49549433d68a8",
