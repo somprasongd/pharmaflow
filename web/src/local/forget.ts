@@ -100,8 +100,8 @@ export function keepForgetting() {
     if (isOut) await note()
     const left = marked()
     if (left !== null) await forget(left)
-    await prints.sweep()
     if (isOut && !signal.aborted) await askRevoked()
+    await prints.sweep()
   }
   void turn()
   const timer = setInterval(() => void turn(), again)
