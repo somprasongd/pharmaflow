@@ -66,7 +66,7 @@ func (s *Service) SendPicture(ctx context.Context, who org.Caller, shelf *files.
 				return err
 			}
 			q := catalogdb.New(tx)
-			if err := q.LockProduct(ctx, id); err != nil {
+			if err := lockProduct(ctx, tx, id); err != nil {
 				return err
 			}
 			now, err := pictureOf(ctx, tx, id)

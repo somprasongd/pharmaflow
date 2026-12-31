@@ -1,6 +1,7 @@
 import { getSendDeviceEventsUrl } from '@/api/org'
 import { askServer, json } from './ask'
 import { isObject } from './cart'
+import { thaiTime } from './clock'
 import type { Failed } from './store'
 
 // Gives the server some of the events that wait here, once. event-send.ts goes on until all are there, and event-first.ts sends before a bill what comes before it.
@@ -22,7 +23,7 @@ export const screenUrl = getSendDeviceEventsUrl()
 export async function give<Its extends One>(url: string, store: Omit<Events<Its>, 'toSend' | 'watchEvents'>, some: Its[], signal: AbortSignal): Promise<Left> {
   if (store.give) return store.give(some, signal)
   const texts = some.map(({ text }) => text)
-  const { status, data } = await askServer(url, { ...json(store.body?.(texts) ?? { events: texts }), cache: 'no-store', signal })
+  const { status, data } = await askServer(url, { ...json(store.body?.(texts) ?? { events: texts, ...(url !== screenUrl && { clock: thaiTime(Date.now()) }) }), cache: 'no-store', signal })
   if (status === 401 && isObject(data) && data.code === 'device_revoked') await store.giveUp?.(some[0]!)
   const results: unknown = status === 200 && isObject(data) && data.results
   if (!Array.isArray(results) || results.length !== some.length) return !status || status === 401 ? 'later' : status >= 500 ? 'busy' : 'bad'

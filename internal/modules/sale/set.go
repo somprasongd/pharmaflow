@@ -135,6 +135,13 @@ func productInSet(p catalog.ForDevice) saleapi.ProductInSet {
 	if p.IsQuick {
 		one.IsQuick = &p.IsQuick
 	}
+	if len(p.Replaces) > 0 { // else the field is not there, and no fingerprint changes
+		all := make([]saleapi.ReplacedInSet, len(p.Replaces))
+		for i, r := range p.Replaces {
+			all[i] = saleapi.ReplacedInSet{ProductId: r.Product, TillId: (*types.UUID)(r.TillID), UnitId: r.Unit, Factor: r.Factor}
+		}
+		one.Replaces = &all
+	}
 	for _, why := range p.CannotSell {
 		one.CannotSellBecause = append(one.CannotSellBecause, saleapi.CannotSell(why))
 	}
