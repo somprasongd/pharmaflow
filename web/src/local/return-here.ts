@@ -1,12 +1,12 @@
 import { mayBeDrug, type ProductToSell } from '@pharmaflow/rules'
-import type { BillReturnable, BillReturnedPayment, BillReturnLine } from '@/api/api.gen.schemas'
+import type { BillReturnable, BillReturnedPayment, BillReturnLine, BillReturnPaid } from '@/api/api.gen.schemas'
 import { getGetMeUrl } from '@/api/org'
 import { getSendOfflineReturnsUrl } from '@/api/sale'
 import { comesTo, inCoins } from '@/ui/return-money'
 import { askServer } from './ask'
 import { inOrder, isBill, isOf, type BillContent, type KeptBill } from './bill'
 import { isOnServer } from './bill-store'
-import { isWhole } from './cart'
+import { isObject, isWhole } from './cart'
 import { isTime, thaiDay, thaiTime } from './clock'
 import { eventsFirst, forAnswer } from './event-first'
 import { give, type Left } from './event-give'
@@ -30,8 +30,12 @@ const smallestCoin = 25
 export interface LotHere { lotId: number; expiresOn: string | null; soldQty: number; returnedQty: number; leftQty: number; maySell: 'yes' | 'pharmacist' | 'no' }
 /** As BillReturnable, by what this device knows. lots: empty when it does not know from which. returnedNoLotQty: what came back and nobody said of which lot. */
 export interface LineHere extends Pick<BillReturnable, 'line'> { qtyBase: number; netSatang: number; returnedNoLotQty: number; leftQty: number; lots: LotHere[] }
+/** One return that this device made of a bill. isSent: the server that is there now has it. A way or an amount of payments is null when nobody knows. */
+export interface GivenHere { at: number; amountSatang: number; isVoid: boolean; isSent: boolean; payments: BillReturnPaid[] }
 /** What a page shows before somebody gives anything back. */
-export interface ReturnableHere { bill: KeptBill; paidSatang: number; cashStepSatang: number; lines: LineHere[]; returns: { amountSatang: number }[] }
+export interface ReturnableHere { bill: KeptBill; paidSatang: number; cashStepSatang: number; lines: LineHere[]; returns: GivenHere[] }
+/** returnedSatang: what this very device gave back of it, with the server or without. Null: nothing. */
+export interface BillHere { bill: KeptBill; returnedSatang: number | null }
 /** id: a UUID (newKey), and the same one when somebody presses again, so that it is there once. bill: its id here. isOpen: whether staffId still has the screen. amountSatang: what the screen showed, with or without what the
  *  cash was raised by. A line may be there once for each lot and condition. lotId null: nobody knows. */
 export interface ToReturnHere {
@@ -40,7 +44,7 @@ export interface ToReturnHere {
 }
 /** needs_server: it is not a bill of this device, or came back with the server before, so only the server knows what is left. server_there: ask that one. look_first: nobody knows yet what became of a return that may be of this bill.
  *  amount_unknown: nobody can tell from the bill what it comes to. amount_changed: amountSatang is what is right, before its cash is raised. other: this id has another return. */
-type Because = 'needs_server' | 'server_there' | 'look_first' | 'amount_unknown' | 'amount_changed' | 'too_many' | 'not_whole' | 'may_not_sell' | 'no_right' | 'locked' | 'other_till' | 'number_unknown' | 'other' | 'wrong'
+export type Because = 'needs_server' | 'server_there' | 'look_first' | 'amount_unknown' | 'amount_changed' | 'too_many' | 'not_whole' | 'may_not_sell' | 'no_right' | 'locked' | 'other_till' | 'number_unknown' | 'other' | 'wrong'
 type Refused = { is: 'refused'; because: Because; line?: number; amountSatang?: number }
 /** Only returned is a return: the money may be given now, amountSatang of it. With anything else give none. */
 export type ReturnedHere = { is: 'returned'; amountSatang: number; isAgain: boolean } | Refused | Failed
@@ -54,12 +58,23 @@ function pricesOf({ total, rounding = 0, payments, cash, lines }: BillContent) {
   const isRight = paid.every((n) => isWhole(n, 0)) && lines.every((l) => isWhole(l.qty * l.factor, 1)) && sumOf(nets) === total && sumOf(paid as number[]) === total + rounding
   return isRight ? { paidSatang: total + rounding, nets } : null
 }
+/** In what ways the money of a return went back. The text of it may be damaged. */
+function waysIn({ text, gave }: ShiftRow): BillReturnPaid[] {
+  let its: unknown
+  try { its = JSON.parse(text) } catch { /* Not known. */ }
+  const ways: unknown[] = isObject(its) && Array.isArray(its.payments) ? its.payments : []
+  const isKnown = ways.every((p) => isObject(p) && typeof p.method === 'string' && isWhole(p.amountSatang, 1)) && sumOf(ways.map((p) => (p as { amountSatang: number }).amountSatang)) === gave!.amountSatang
+  return isKnown ? (ways as BillReturnPaid[]) : [{ method: null, channel: null, amountSatang: null }]
+}
 const isRight = ({ staffId, at, asks: { reason, amountSatang, lines, payments } }: ToReturnHere) =>
   isWhole(staffId, 1) && isTime(at) && isWhole([...reason.trim()].length, 1, longestReason) && isWhole(lines.length, 1, mostLines) && lines.every((l) => isWhole(l.line, 1) && isWhole(l.qty, 1)) &&
   new Set(lines.map((l) => `${l.line} ${l.lotId} ${l.condition}`)).size === lines.length && payments.length <= mostWays && payments.every((p) => isWhole(p.amountSatang, 1)) && sumOf(payments.map((p) => p.amountSatang)) === amountSatang
 /** Of what somebody pressed before, or something else with its id. */
 const isSameReturn = ({ gave }: ShiftRow, { bill, asks }: ToReturnHere) => gave?.bill === bill && gave.amountSatang === asks.amountSatang && gave.isVoid === asks.isVoid &&
   gave.lines.length === asks.lines.length && gave.lines.every((g, i) => { const l = asks.lines[i]!; return g.line === l.line && g.qty === l.qty && (l.lotId === null || g.lotId === l.lotId) })
+
+/** Also when it only says that it does not know who asks. */
+export const isServerThere = () => askServer(getGetMeUrl(), { cache: 'no-store', signal: AbortSignal.timeout(forAnswer) }).then(({ status }) => status > 0 && status < 500)
 
 export function returnHereStore(opened: Store) {
   const { db, inOne, watch } = opened
@@ -78,7 +93,7 @@ export function returnHereStore(opened: Store) {
     const [prices, info] = [pricesOf(bill.content), await sale.get(formKey)]
     const step = info?.settings.cashRounding
     if (!prices || step === undefined) return refused('amount_unknown')
-    const before = rows.flatMap((r) => (r.gave?.bill === id ? [r.gave] : []))
+    const before = rows.flatMap((r) => (r.gave?.bill === id ? [{ ...r.gave, at: r.at, isSent: r.sentTo === here.epoch, payments: waysIn(r) }] : []))
     const back = (line: number, lotId?: number | null) => sumOf(before.flatMap((g) => g.lines.flatMap((l) => (l.line === line && (lotId === undefined || l.lotId === lotId) ? [l.qty] : []))))
     // After a restore the server may have given the number to another lot.
     const isKnown = (bill.soldWith?.epoch ?? null) === here.epoch
@@ -95,7 +110,7 @@ export function returnHereStore(opened: Store) {
       })
       return { line, qtyBase, netSatang: prices.nets[i]!, returnedNoLotQty: back(line) - sumOf(ofLots.map((l) => l.returnedQty)), leftQty, lots: ofLots }
     })
-    return { bill, paidSatang: prices.paidSatang, cashStepSatang: step || smallestCoin, lines, returns: before }
+    return { bill, paidSatang: prices.paidSatang, cashStepSatang: step || smallestCoin, lines, returns: before.map(({ at: then, amountSatang, isVoid, isSent, payments }) => ({ at: then, amountSatang, isVoid, isSent, payments })) }
   }
 
   const keep = (its: ToReturnHere, rights: readonly string[]) => inOne('rw', all, async (): Promise<ReturnedHere> => {
@@ -148,6 +163,19 @@ export function returnHereStore(opened: Store) {
   const { answered } = shiftStore(opened)
 
   return {
+    /** The bills of this device, the last one first. unreadable: how many nobody can read, of any device. */
+    list: (who: Till) => inOne('r', all, async (): Promise<{ bills: BillHere[]; unreadable: number }> => {
+      const [here, kept]: [HereNow | null, unknown[]] = [await hereNow(db), await bills.toArray()]
+      const returned = new Map<string, number>()
+      for (const { kind, gave, back } of here ? (await rowsOf(db, here)).rows : []) {
+        const of = kind !== 'return' ? undefined : (gave?.bill ?? back?.no?.replace(/^RF-(.*)-\d+$/, '$1'))
+        if (of) returned.set(of, (returned.get(of) ?? 0) + (gave ?? back)!.amountSatang)
+      }
+      const good = kept.filter(isBill)
+      const ours = good.filter((b) => isSame(b, who)).toSorted((a, b) => inOrder(b, a))
+      const sumBack = ({ id, no }: KeptBill) => (returned.has(id) || returned.has(no) ? (returned.get(id) ?? 0) + (returned.get(no) ?? 0) : null)
+      return { bills: ours.map((bill) => ({ bill, returnedSatang: sumBack(bill) })), unreadable: kept.length - good.length }
+    }),
     /** What can come back of a bill of this device. at: now, by the clock that bills are sold by. */
     look: (bill: string, at: number) => inOne('r', all, async () => { const here = await hereNow(db); return here ? returnable(here, await rowsOf(db, here), bill, at) : refused('needs_server') }),
     /** The one way to give money back without the server. */
@@ -157,12 +185,13 @@ export function returnHereStore(opened: Store) {
       if ('is' in was) return was
       // What is kept already is only told again.
       if (was.row) return keep(its, [])
-      const { status } = await askServer(getGetMeUrl(), { cache: 'no-store', signal: AbortSignal.timeout(forAnswer) })
-      if (status > 0 && status < 500) return refused('server_there')
+      if (await isServerThere()) return refused('server_there')
       const who = await unlockStore(opened).now(its.staffId)
       return who.is === 'open' && who.person.rights.includes('refund') ? keep(its, who.person.rights) : refused('no_right')
     },
 
+    /** Whether a return with this id is here, so nobody gives the money twice nor for nothing. */
+    isKept: (id: string) => inOne('r', [shifts], async () => (await shifts.get(id)) !== undefined),
     // For event-send.ts. A return waits until the server that is there now has its bill, or this device has not. One that is damaged goes too, as that server keeps it for people.
     toSend: () => inOne('r', all, async () => {
       const here = await hereNow(db)

@@ -5,6 +5,11 @@ import { UNKNOWN } from './unknown'
 
 // What a customer gets back, before anybody asks for it (test/scenarios/BIL-03.md, S41 to S48, S57 to S59 and S99), for the page of bills and for a device without its server. The server reckons it again.
 
+/** What counts of a bill and its lines here. The page of bills has all of them, and a device without its server only this much. */
+export type Goods = Pick<BillLine, 'line' | 'name' | 'unitName' | 'qty' | 'qtyBase' | 'totalSatang'>
+export type Paid = Pick<BillPayment, 'method' | 'channel' | 'amountSatang'>
+export type ToGive = Pick<BillReturns, 'paidSatang' | 'cashStepSatang' | 'lines'> & { returns: readonly Pick<BillReturn, 'amountSatang' | 'payments'>[] }
+
 /** How a line is counted: in the unit that was sold, of per base units. When nobody can tell how many those are, only in the base unit. */
 export interface Unit { name: string; per: number }
 export const base = 'หน่วยฐาน'
@@ -13,7 +18,7 @@ function unitIn({ unitName, qty, qtyBase }: Pick<BillLine, 'unitName' | 'qty' | 
   return unitName.trim() && Number.isSafeInteger(per) && per > 0 ? { name: unitName, per } : { name: base, per: 1 }
 }
 /** What a line is called, and how it is counted. One product may be there twice, for another price, so then it also says which line. */
-export const goodsOf = (lines: BillLine[]) => (n: number) => {
+export const goodsOf = (lines: readonly Goods[]) => (n: number) => {
   const its = lines.find(({ line }) => line === n)
   const name = called(its?.name ?? null) || `รายการที่ ${n} ${UNKNOWN}ชื่อ`
   const isTwice = its && lines.some((each) => each !== its && called(each.name) === name)
@@ -37,7 +42,7 @@ export function qtyIn(typed: string, per: number, left: number) {
 }
 
 /** All that can still come back. */
-export const restOf = ({ lines }: BillReturns) => lines.flatMap(({ line, lots }) => lots.filter(({ leftQty }) => leftQty > 0).map((lot) => ({ line, lot })))
+export const restOf = ({ lines }: Pick<BillReturns, 'lines'>) => lines.flatMap(({ line, lots }) => lots.filter(({ leftQty }) => leftQty > 0).map((lot) => ({ line, lot })))
 
 /** What of a bill counts for its money: see BillReturns in api/openapi.yaml. */
 interface Back { paidSatang: number | null; cashStepSatang: number; returns: readonly Pick<BillReturn, 'amountSatang'>[] }
@@ -68,7 +73,7 @@ export function inCoins(payments: readonly BillReturnedPayment[], { paidSatang, 
 }
 
 /** Back in the ways that they paid, less what went back before. Null: nobody can tell from the bill and its returns what is left of which way. */
-export function asPaid(payments: readonly BillPayment[], returns: readonly BillReturn[], amount: number): BillReturnedPayment[] | null {
+export function asPaid(payments: readonly Paid[], returns: ToGive['returns'], amount: number): BillReturnedPayment[] | null {
   if (!amount) return []
   const ways: BillReturnedPayment[] = []
   for (const { method, channel, amountSatang } of payments) {

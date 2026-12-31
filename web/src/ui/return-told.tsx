@@ -21,12 +21,14 @@ export interface Untold { id: string; at: number; staffId: number; billId: numbe
 interface Store {
   till: () => Promise<Till | null | Failed>; giveBack: (its: ToReturn) => Promise<Outcome>; standing: (id: string) => Promise<{ as: 'none' | 'seen' | 'waits' } | Failed>; see: (id: string) => Promise<number | Failed>
 }
-/** untold: undefined until it was read. */
-export interface Returns { store: () => Store | undefined; untold: Untold[] | undefined; failed: Failed | undefined; newKey: () => string }
+/** untold: undefined until it was read. isHere: they are made on this device, without the server, so it gets each of them later and gives it its number. */
+export interface Returns { isHere?: true; store: () => Store | undefined; untold: Untold[] | undefined; failed: Failed | undefined; newKey: () => string }
 
 const wayOf = ({ method, channel }: BillReturnPaid) => called(channel) || (methods.find(([each]) => each === method)?.[1] ?? `วิธี${UNKNOWN}`)
 export const waysOf = (payments: BillReturnPaid[]) => payments.map((each) => `${wayOf(each)} ${satang(each.amountSatang)}`).join(' + ')
-export const lotName = ({ lotNo, expiresOn, isExpired }: BillReturnable['lots'][number]) => `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)}${isExpired ? ' (หมดอายุแล้ว)' : ''}`
+/** Of a lot that this device does not know, which no other has the number of. */
+export const noLot = 0
+export const lotName = ({ lotId, lotNo, expiresOn, isExpired }: BillReturnable['lots'][number]) => lotId === noLot ? `${UNKNOWN}ล็อต` : `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)}${isExpired ? ' (หมดอายุแล้ว)' : ''}`
 export const conditions: [BillReturnedLineCondition, string][] = [['unchecked', 'ยังไม่ตรวจ'], ['sellable', 'ขายต่อได้'], ['unsellable', 'ขายต่อไม่ได้']]
 /** One return of before. */
 export function Before({ its: { no, at, receivedAt, staffId, staffName, amountSatang, isVoid, reason, isReasonUnknown, lines, payments }, goods, lotOf }: { its: BillReturn; goods: (line: number) => { name: string; unit: Unit }; lotOf: (line: number, lotId: number) => BillReturnable['lots'][number] | undefined }) {
@@ -48,26 +50,27 @@ export const whyRefused = ({ because: { code, message, fields, line } }: Extract
   [line && !message?.includes(`${line}`) && `รายการที่ ${line}`, own[code] ?? message ?? `เซิร์ฟเวอร์ไม่รับ (${code}) เปิดบิลใหม่แล้วดูอีกครั้ง`, ...(fields ?? []).map((each) => each.message)].filter(Boolean).join(' · ')
 const whyUnknown: Record<string, string> = {
   not_in: 'เซิร์ฟเวอร์ไม่รู้ว่าใครใช้เครื่องอยู่ ล็อกจอแล้วใส่ PIN ใหม่', server_error: 'เซิร์ฟเวอร์มีปัญหา', newer_page: 'มีหน้าโปรแกรมรุ่นใหม่กว่าเปิดอยู่ โหลดหน้านี้ใหม่',
-  no_room: 'ที่เก็บในเครื่องนี้เต็ม', storage: 'อ่านหรือเขียนที่เก็บในเครื่องนี้ไม่ได้',
+  no_room: 'ที่เก็บในเครื่องนี้เต็ม', storage: 'อ่านหรือเขียนที่เก็บในเครื่องนี้ไม่ได้', here_no_answer: 'ที่เก็บในเครื่องนี้ไม่ตอบ ปิดแท็บอื่นของโปรแกรมนี้',
 }
 /** Also when nothing was sent. */
 export const whyNotKnown = ({ because }: Extract<Outcome, { is: 'unknown' }>) => whyUnknown[because] ?? 'ยังไม่ได้คำตอบจากเซิร์ฟเวอร์ ดูว่าต่อเซิร์ฟเวอร์ได้หรือไม่'
 
-type ToldProps = { its: Omit<Untold, 'id'>; /** Whoever pressed is still here, so nobody can have given the money yet. */ isFresh?: boolean; onSeen: () => Promise<unknown> | undefined; children?: ReactNode }
+type ToldProps = { its: Omit<Untold, 'id'>; isHere?: boolean | undefined; /** Whoever pressed is still here, so nobody can have given the money yet. */ isFresh?: boolean; onSeen: () => Promise<unknown> | undefined; children?: ReactNode }
 /** One return, and what to do with the money. children: more buttons. */
-export function Told({ its: { at, amountSatang, cashSatang, isShiftOver, outcome }, isFresh, onSeen, children }: ToldProps) {
+export function Told({ its: { at, amountSatang, cashSatang, isShiftOver, outcome }, isHere, isFresh, onSeen, children }: ToldProps) {
   const [notKept, setNotKept] = useState(false)
   const [busy, setBusy] = useState(false)
   const seen = async () => { setBusy(true); const is = await onSeen(); setBusy(false); setNotKept(typeof is === 'object' && is !== null && 'is' in is) }
   const actions = (words: string) => <>{outcome.is !== 'unknown' && <Button variant="outline" busy={busy} onClick={() => void seen()}>{words}</Button>}{children}{notKept && <span role="alert">จดในเครื่องนี้ไม่ได้ ลองกดอีกครั้ง</span>}</>
   const when = !isFresh && <p>กดคืนเมื่อ {formatDateTime(new Date(at).toISOString())} ยอดคืน {bahtOf(amountSatang)} บาท</p>
   if (outcome.is === 'refused') return <Notice kind="block" title="ไม่ได้คืน ห้ามจ่ายเงิน" actions={actions('รับทราบ')}>{when}{whyRefused(outcome)}</Notice>
-  if (outcome.is === 'unknown') return <Notice kind="unknown" title="ยังไม่รู้ว่าคืนแล้วหรือไม่ ห้ามจ่ายเงินจนกว่าจะรู้ผล" actions={actions('')}>{when}{whyNotKnown(outcome)} · โปรแกรมถามต่อเองจนรู้ผล ผลจะขึ้นที่หน้าบิลนี้</Notice>
-  if (!amountSatang) return <Notice kind="warn" title="คืนสินค้าแล้ว ไม่มีเงินต้องคืน" actions={actions('รับทราบ')}>{when}เลขใบคืน {outcome.no}</Notice>
+  if (outcome.is === 'unknown') return <Notice kind="unknown" title="ยังไม่รู้ว่าคืนแล้วหรือไม่ ห้ามจ่ายเงินจนกว่าจะรู้ผล" actions={actions('')}>{when}{whyNotKnown(outcome)} · {isHere ? 'กดถามอีกครั้ง หรือปิดแล้วเปิดบิลนี้ใหม่ ถ้าคืนแล้วจะเห็นใบคืนในบิล' : 'โปรแกรมถามต่อเองจนรู้ผล ผลจะขึ้นที่หน้าบิลนี้'}</Notice>
+  const about = isHere ? 'ใบคืนรอส่งเมื่อต่อเซิร์ฟเวอร์ได้ เลขใบคืนจะออกตอนนั้น · เซิร์ฟเวอร์อาจส่งเข้าคิวให้คนตรวจ' : `เลขใบคืน ${outcome.no}`
+  if (!amountSatang) return <Notice kind="warn" title="คืนสินค้าแล้ว ไม่มีเงินต้องคืน" actions={actions('รับทราบ')}>{when}{about}</Notice>
   const parts = [cashSatang > 0 && `เงินสด ${bahtOf(cashSatang)} บาท`, amountSatang > cashSatang && `วิธีอื่นที่ไม่ใช่เงินสด ${bahtOf(amountSatang - cashSatang)} บาท`].filter(Boolean).join(' และ ')
   return (
     <Notice kind="warn" title={isFresh ? `คืนแล้ว ให้เงินลูกค้า ${bahtOf(amountSatang)} บาท` : `คืนแล้ว จ่ายเงินลูกค้า ${bahtOf(amountSatang)} บาทไปแล้วหรือยัง`} actions={actions('จ่ายแล้ว')}>
-      {when}<p>{parts} · เลขใบคืน {outcome.no}</p>
+      {when}<p>{parts} · {about}</p>
       {!isFresh && <p>อาจจ่ายไปแล้ว ถามคนที่กดคืนก่อน ถ้ายังไม่ได้จ่าย ให้จ่ายแล้วจึงกด</p>}
       {isShiftOver && cashSatang > 0 && <p className="font-semibold">เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว แจ้งคนที่นับเงินรอบนั้น</p>}
     </Notice>

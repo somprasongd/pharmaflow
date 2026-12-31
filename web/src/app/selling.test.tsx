@@ -100,6 +100,23 @@ test.each([[['sell'], false], [['sell', 'manage-shop'], true]])('PAY-02/S24 with
   await press('1', { alt: true, code: 'Digit1' })
   expect([dialog().includes('พร้อมเพย์ (บาท)'), dialog().includes('ยังไม่มีเลขพร้อมเพย์ที่ใช้ได้')]).toEqual([true, isTold])
 })
+test.each([[['sell'], false], [['sell', 'refund'], true]])('BIL-03/S114 BIL-03/S115 with %j the bills of this device lead to the page of bills to give money back: %s', async (rights, mayGive) => {
+  replies['/api/me'] = is(me({ rights }))
+  const its = set()
+  replies['/api/sale-set'] = { status: 200, body: { ...its, settings: { ...its.settings, cashRounding: 25 } } }
+  await selling()
+  await paying()
+  await press('Enter')
+  await isSold()
+  await pass(300)
+  await click(button('เริ่มบิลใหม่'))
+  await click(button('บิลของเครื่องนี้'))
+  await shows(() => expect(button('RX-')).toBeDefined())
+  await click(button('RX-'))
+  await shows(() => expect(dialog()).toContain(mayGive ? 'ต่อเซิร์ฟเวอร์ได้ คืนที่หน้าบิล' : 'ให้คนที่มีสิทธิ์คืนเงินทำ'))
+  if (mayGive) await click(button('ไปหน้าบิล'))
+  expect(location.pathname).toBe(mayGive ? '/sale/bills' : '/sale')
+})
 test('PAY-01/S14 who may not sell has no such page in the menu, and does not get it by its address', async () => {
   replies['/api/me'] = is(me({ rights: ['receive-goods'] }))
   history.replaceState(null, '', '/sale')

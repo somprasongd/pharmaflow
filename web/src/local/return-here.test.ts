@@ -177,6 +177,21 @@ test('BIL-03/S100 a bill that came back with the server needs it, one that nobod
   await page.rows.update(uuid(23), { sentTo: 'a' })
   expect(await asks(32, 73)).toMatchObject({ is: 'unknown' })
 })
+test('BIL-03/S111 BIL-03/S114 the list has the bills of this device, the last one first, with what it gave back of each, with the server or without', async () => {
+  const page = await ready()
+  for (const n of [1, 2, 3]) await page.sell(n)
+  await page.mark(1, 'sent', noon, 71)
+  await page.bills.add({ ...(await page.bills.get(uuid(3)))!, id: uuid(9), deviceId: 8 })
+  says = () => new Response(JSON.stringify({ no: 'RF-RX-2569-12-A-000001-1', amountSatang: 1000 }))
+  expect(await page.online.giveBack({ till: here, id: uuid(30), billId: 71, staffId: 4, at: noon, asks: { reason: typed, amountSatang: 1000, isVoid: false, lines: [some(1)], payments: cash(1000) } })).toMatchObject({ is: 'returned' })
+  says = () => null
+  for (const n of [31, 32]) expect(await page.returns.giveBack(back(n, { bill: uuid(2) }))).toEqual(yes())
+  await page.rows.update(uuid(31), { sentTo: 'a' })
+  const list = await page.returns.list(here)
+  expect('is' in list || list.bills.map((b) => [b.bill.id, b.returnedSatang])).toEqual([[uuid(3), null], [uuid(2), 2000], [uuid(1), 1000]])
+  expect((await page.look(2)).returns.map((r) => [r.isSent, r.payments])).toEqual([[true, cash(1000)], [false, cash(1000)]])
+  expect([await page.returns.isKept(uuid(31)), await page.returns.isKept(uuid(33))]).toEqual([true, false])
+})
 test('BIL-03/S101 it is here with its number, says what the server reads, and the next bill has the number after it', async () => {
   const page = await ready()
   const sold = await page.sell(1)
