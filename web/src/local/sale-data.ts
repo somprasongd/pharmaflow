@@ -26,6 +26,8 @@ export const tillIn = (x: unknown): Till | null => (isObject(x) && isWhole(x.sho
 export interface UnitInShop extends SaleUnit, UnitForSale {}
 /** What the gate for limited quantities counts with. onDay finds it. */
 type OfTheCount = 'dosageForm' | 'baseUnit' | 'bottleMl'
+/** One that is the same thing as another, and is not in the set any more (test/scenarios/POS-03.md, from S140 on). tillId: as in ProductInShop. unitId: what one of its base unit is of the other, and factor is that of this unit. */
+export interface Replaced { productId: number; tillId?: string | undefined; unitId: number; factor: number }
 /** Also one that this shop does not sell, so that a scan can say why. That one needs no prices and no lots. */
 export interface ProductInShop extends Omit<SaleProduct, 'product' | 'stock' | 'units' | 'cannotSellBecause'> {
   /** How much is in one bottle. Null: not known. Missing: kept by a page from before 29 Dec 2026, or from a server before that. The server may know it by now, but this
@@ -41,6 +43,8 @@ export interface ProductInShop extends Omit<SaleProduct, 'product' | 'stock' | '
   pictureId?: number | undefined
   /** One of the quick buttons of this shop. Missing: it is not, or as bottleMl. */
   isQuick?: boolean | undefined
+  /** Those that this one is sold in place of now. Missing: there are none, or as bottleMl. */
+  replaces?: readonly Replaced[] | undefined
   /** Of this and its lots, as the server gave it. It goes back as it is, to ask what changed (POST /api/sale-set/changes). */
   fingerprint: string
   product: Omit<ProductToSell, 'isForSale' | 'kind' | OfTheCount> & { kind: string | null }
@@ -125,8 +129,11 @@ const cutoffs = fields<Cutoffs>({ mode: oneOf({ cut: 'cut', remind: 'remind' }),
 const ifCutoffs: Read<Cutoffs | undefined> = (x) => { try { return cutoffs(x) } catch { return undefined } }
 const price = fields<ShopPrice>({ kind: is((x) => x === 'retail' || x === 'member'), minQty: id, satang: orNull(id), isTotal: yesOrNo, isCancelled: yesOrNo, startsAt: time })
 const unit = fields<UnitInShop>({ id, name: text, factor: id, barcodes: list(fields({ barcode: text, isConfirmed: yesOrNo })), retiredAt: orNull(time), prices: list(price) })
+const replaced = fields<Replaced>({ productId: id, tillId: orNone(text), unitId: id, factor: id })
+/** One that nobody can read is left out, and keeps nobody from selling the product. */
+const ifReplaced: Read<Replaced[] | undefined> = (x) => (Array.isArray(x) ? x.flatMap((each) => { try { return [replaced(each)] } catch { return [] } }) : undefined)
 const product = fields<Omit<ProductInShop, 'added'>>({
-  id, fingerprint: text, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text), bottleMl: orNone(orNull(id)), labelKey: orNone(orNull(text)), tillId: orNone(text), pictureId: orNone(id), isQuick: orNone(yesOrNo),
+  id, fingerprint: text, tradeName: text, nameTh: orNull(text), genericName: orNull(text), otherNames: list(text), strengthText: orNull(text), dosageForm: orNull(text), bottleMl: orNone(orNull(id)), labelKey: orNone(orNull(text)), tillId: orNone(text), pictureId: orNone(id), isQuick: orNone(yesOrNo), replaces: ifReplaced,
   cannotSellBecause: list(text), timesSold: orNull(count), units: list(unit),
   product: fields({ kind: orNull(text), needsPharmacist: yesOrNo, namedLikeDrug: yesOrNo, isInfantFormula: orNull(yesOrNo), legalClass: orNull(text), hasIngredient: orNull(yesOrNo) }),
 })
@@ -213,7 +220,7 @@ function twice(what: 'product' | 'lot', all: readonly { id: number; tradeName?: 
 }
 
 /** For the search and for the cart, both without another conversion. */
-export interface ProductOnDay extends SaleProduct, ProductForSale { product: ProductToSell; units: readonly UnitInShop[]; cost: null; added?: Added }
+export interface ProductOnDay extends SaleProduct, ProductForSale { product: ProductToSell; units: readonly UnitInShop[]; cost: null; added?: Added; /** See standIns in merged-products.ts. */ isStandIn?: true }
 
 /** The ways to pay besides cash that the page to pay on shows. */
 export const channelsOf = ({ payChannels = [] }: Pick<SaleSettings, 'payChannels'>) => (payChannels.length ? payChannels.filter(({ method }) => isOtherWay(method)) : firstChannels)

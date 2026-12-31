@@ -668,7 +668,7 @@ func (q *Queries) AddShiftEvent(ctx context.Context, arg AddShiftEventParams) er
 }
 
 const billLines = `-- name: BillLines :many
-select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, s.created_at, s.parties, coalesce(case when l.position = 1 then s.content end, 'null')::json as content,
+select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.factor, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, s.created_at, s.parties, coalesce(case when l.position = 1 then s.content end, 'null')::json as content,
   exists (select from sale.sale_check c where c.shop_id = l.shop_id and c.sale_id = l.sale_id and c.why in ('gates_unreadable', 'rules_other')) as is_doubted,
   exists (select from sale.sale_check c where c.shop_id = l.shop_id and c.sale_id = l.sale_id and c.line_id = l.id and c.why = 'new_class_differs') as is_other_class
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
@@ -686,6 +686,7 @@ type BillLinesRow struct {
 	ProductID      *int64
 	PrintedName    string
 	UnitName       string
+	Factor         int32
 	Qty            int32
 	QtyBase        *int32
 	Total          *int64
@@ -715,6 +716,7 @@ func (q *Queries) BillLines(ctx context.Context, arg BillLinesParams) ([]BillLin
 			&i.ProductID,
 			&i.PrintedName,
 			&i.UnitName,
+			&i.Factor,
 			&i.Qty,
 			&i.QtyBase,
 			&i.Total,
@@ -1209,6 +1211,39 @@ func (q *Queries) ChainOfShifts(ctx context.Context, arg ChainOfShiftsParams) ([
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countBillsWith = `-- name: CountBillsWith :many
+select (select count(*) from sale.sale s where s.shop_id = $1::bigint and s.created_at >= t.since
+  and exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = $2::bigint))::bigint as bills
+from unnest($3::timestamptz[]) with ordinality t (since, n) order by t.n
+`
+
+type CountBillsWithParams struct {
+	Shop    int64
+	Product int64
+	Since   []pgtype.Timestamptz
+}
+
+// How many bills of this shop came with a product since each of these times, also those that were sold before it.
+func (q *Queries) CountBillsWith(ctx context.Context, arg CountBillsWithParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, countBillsWith, arg.Shop, arg.Product, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var bills int64
+		if err := rows.Scan(&bills); err != nil {
+			return nil, err
+		}
+		items = append(items, bills)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

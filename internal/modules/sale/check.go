@@ -125,12 +125,13 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, new
 	}
 	products := make([]*catalog.ToPrice, len(b.Lines))
 	inShop := make([]*catalog.ToPrice, len(b.Lines)) // as the shop has them, whatever the bill says of their class
+	mains := map[int64]catalog.ToPrice{}
 	for i, unit := range main {
 		u, isThere := prices[unit]
 		isMerged := unit != of[i]
 		if its, isIts := prices[of[i]]; isMerged && isThere && isIts {
 			its.CannotSell = ofMain(its, u)
-			prices[of[i]] = its
+			prices[of[i]], mains[b.Lines[i].Product] = its, u
 		}
 		if isThere && (!u.IsChanged || isMerged) { // ProductChanged. Of the main one counts what it is now: who merged them said that it was that then too
 			products[i], inShop[i] = &u, new(u)
@@ -143,7 +144,7 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, new
 	if err != nil {
 		return all, err
 	}
-	asks, sums, given := ofPrices(b, then, people, isApproved, units, of, prices)
+	asks, sums, given := ofPrices(b, then, people, isApproved, units, of, prices, mains)
 	gates, err := ofGates(ctx, r, at, news.main, units, products)
 	if err != nil {
 		return all, err
@@ -323,10 +324,10 @@ func ofRounding(b Bill, then org.Then) []ask {
 
 // ofPrices compares what the lines cost and whether they could be sold. of: a unit of the product of each line, as in look.
 // isApproved: see ofApprovals.
-func ofPrices(b Bill, then org.Then, people map[int64]org.Was, isApproved bool, units []catalog.Unit, of []int64, prices map[int64]catalog.ToPrice) (all []ask, made sums, over []given) {
+func ofPrices(b Bill, then org.Then, people map[int64]org.Was, isApproved bool, units []catalog.Unit, of []int64, prices, mains map[int64]catalog.ToPrice) (all []ask, made sums, over []given) {
 	add := func(is bool, line int, why string) { all = addTo(all, is, line, why) }
 	opened := func(t org.Topic) bool { return slices.Contains(then.Open, string(t)) }
-	is := atSale{units: prices, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people), isApproved: isApproved}
+	is := atSale{units: prices, mains: mains, drugBulk: opened(org.DrugBulkPrice), drugItem: opened(org.DrugItemDiscount), drugBill: opened(org.DrugBillDiscount), people: limits(b, people), isApproved: isApproved}
 	if is.seller = limitOf(people[amount(b.Seller)]); people[amount(b.Seller)].Standing == org.NobodyKnows {
 		is.seller = limit{0, overCeiling} // so nobody can tell that it needs no proof
 	}
@@ -342,8 +343,9 @@ func ofPrices(b Bill, then org.Then, people map[int64]org.Was, isApproved bool, 
 				add(!product.IsShopChanged || !ofShopOnly(why), i+1, why)
 			}
 		}
-		add(isRight && then.IsTopicChanged && u.AsDrug(), i+1, TopicChanged)
-		if hasWhy[i] = !isRight || u.IsChanged || then.IsTopicChanged && u.AsDrug(); hasWhy[i] {
+		isTopic := then.IsTopicChanged && (u.AsDrug() || is.what(l).AsDrug())
+		add(isRight && isTopic, i+1, TopicChanged)
+		if hasWhy[i] = !isRight || u.IsChanged || isTopic; hasWhy[i] {
 			priced.Lines[i].Unit = -1 - int64(i) // no unit, and another one for each, so no other line counts it for a price by quantity
 		}
 		hasWhy[i] = hasWhy[i] || l.Qty < 1 // QtyWrong

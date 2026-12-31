@@ -1,5 +1,5 @@
 import type { ProductToSell } from '@pharmaflow/rules'
-import { isQuantity, type Cart, type CartLine } from './cart'
+import { isObject, isQuantity, type Cart, type CartLine } from './cart'
 import type { Drugs } from './drug-data'
 import { isAdded, isNew, uuidOf, type Added, type InShop, type NewProduct } from './new-product'
 import { keyOf, nameKeys } from './products'
@@ -23,16 +23,33 @@ export const asProduct = ({ id, name, unit, satang, barcode, by, at, drug }: New
 
 const plainKinds = ['medical_supply', 'supplement', 'food', 'cosmetic', 'household', 'other']
 /** Surely no drug, and nothing that has in it what a drug has. */
-const isPlain = ({ kind, needsPharmacist, namedLikeDrug, legalClass, hasIngredient }: ProductInShop['product']) =>
+export const isPlain = ({ kind, needsPharmacist, namedLikeDrug, legalClass, hasIngredient }: ProductInShop['product']) =>
   kind !== null && plainKinds.includes(kind) && !needsPharmacist && !namedLikeDrug && legalClass === null && (hasIngredient === false || (hasIngredient === null && kind !== 'supplement'))
 /** What the server made of one whose class somebody said with their PIN, and it is that and confirmed: no other drug. */
-const isMadeOf = ({ tillId, product: { kind, legalClass, needsPharmacist, namedLikeDrug } }: ProductInShop, { id, drug }: NewProduct) => !!drug && tillId === uuidOf(id) && kind === 'drug' && legalClass === drug.class && !needsPharmacist && !namedLikeDrug
+const isMadeOf = ({ tillId, product }: ProductInShop, { id, drug }: NewProduct) => !!drug && tillId === uuidOf(id) && isOfClass(product, drug.class)
+export const isOfClass = ({ kind, legalClass, needsPharmacist, namedLikeDrug }: ProductInShop['product'], its: string | null) => kind === 'drug' && its !== null && legalClass === its && !needsPharmacist && !namedLikeDrug
+
+/** What each one that is not in the set any more is sold as: by its number in the shop, and by the one that this device made. */
+export type Mains = ReadonlyMap<number | string, InShop>
+/** One is left out when its unit is not there, or is another one than the server said, and when it is the same as two. Nobody guesses then. */
+export function mainsOf(products: readonly ProductInShop[]): Mains {
+  const all = products.flatMap((each) => {
+    // One that is damaged takes no other with it.
+    try { return (each.replaces ?? []).flatMap((its) => (each.units.some((u) => u.id === its.unitId && u.factor === its.factor) ? [{ ...its, main: each.id }] : [])) } catch { return [] }
+  })
+  if (!all.length) return new Map()
+  const here = new Set(products.filter(isObject).map(({ id }) => id))
+  const isOne = ({ productId, tillId }: (typeof all)[number]) => !here.has(productId) && all.filter((its) => its.productId === productId || (tillId && its.tillId === tillId)).length === 1
+  return new Map(all.filter(isOne).flatMap(({ productId, tillId, unitId, main }) => [productId, ...(tillId ? [tillId] : [])].map((key) => [key, { product: main, unit: unitId }] as const)))
+}
+export const mainIn = (mains: Mains, id: number) => mains.get(isNew(id) ? uuidOf(id) : id)
 /** Only other shops sell it. The server takes a bill of the new product all the same, and a person looks at it later. */
 const isElsewhere = ({ cannotSellBecause: why, product }: ProductInShop) => why.length > 0 && why.every((each) => each === 'not_in_shop') && isPlain(product)
 /** Those of the server with those that were added here. One that nobody can read is left out, and takes nothing else with it. */
 export function withAdded(products: readonly ProductInShop[], rows: readonly unknown[]): readonly ProductInShop[] {
   const right = rows.filter(isAdded)
   if (!right.length) return products
+  const mains = mainsOf(products)
   /** null: of more than one, so nobody knows of which. */
   const byKey = new Map<string, Added['real']>()
   const elsewhere = new Map<string, number[]>()
@@ -53,6 +70,10 @@ export function withAdded(products: readonly ProductInShop[], rows: readonly unk
     } catch { /* onDay leaves this one out too. */ }
   }
   return [...products, ...right.map((row) => {
+    // Somebody said what it is, so neither its barcode nor another shop says anything else.
+    const main = mainIn(mains, row.id)
+    const inShop = main && products.filter(isObject).find(({ id }) => id === main.product)?.product
+    if (main && inShop) return asProduct(row, main, [], isPlain(inShop) || isOfClass(inShop, row.drug?.class ?? null) ? [] : [main])
     const keys = [uuidOf(row.id), ...(row.barcode === null ? [] : [keyOf(row.barcode)])]
     // What the server made of this one is what the shop says that it is. Another product is not, and takes no class away.
     const made = row.drug && products.find(({ tillId }) => tillId === uuidOf(row.id))?.id
@@ -65,14 +86,14 @@ export function withAdded(products: readonly ProductInShop[], rows: readonly unk
   })]
 }
 /** Those that can be found: of a new product and the one of the server only one. */
-export function shownOf<Its extends Pick<ProductInShop, 'id' | 'added'>>(products: ReadonlyMap<number, Its>): Its[] {
-  const all = [...products.values()]
+export function shownOf<Its extends Pick<ProductInShop, 'id' | 'added'> & { isStandIn?: true }>(products: ReadonlyMap<number, Its>): Its[] {
+  const all = [...products.values()].filter(({ isStandIn }) => !isStandIn)
   const isReplaced = ({ added }: Its) => !!added?.real && products.has(added.real.product)
   const hidden = new Set(all.flatMap((its) => [...(isReplaced(its) ? [its.id] : (its.added?.hides ?? [])), ...(its.added?.plain ?? [])]))
   return all.filter(({ id }) => !hidden.has(id))
 }
 
-type Known = ReadonlyMap<number, Pick<ProductInShop, 'id' | 'tillId' | 'tradeName' | 'nameTh' | 'strengthText' | 'units' | 'added'>>
+type Known = ReadonlyMap<number, Pick<ProductInShop, 'id' | 'tillId' | 'tradeName' | 'nameTh' | 'strengthText' | 'units' | 'added' | 'replaces'>>
 /** The barcode is of a drug by now, and the server made something else of it before. */
 const isMoved = ({ real, drugs }: Added) => !!real && drugs.length > 0 && drugs.every(({ product }) => product !== real.product)
 /** The same name, in the same size or where nobody said which one: soap of 50 g is not that of 100 g. */
@@ -88,13 +109,15 @@ export function withWas(cart: Cart, before: Cart, products: Known, mayBeSold: bo
   const wasOf = ({ productId, was }: CartLine) => {
     const its = products.get(productId)
     if (was !== undefined || !its || isNew(productId)) return was
+    const replaced = its.replaces?.flatMap(({ productId: id, tillId }) => [id, ...rows.filter((row) => uuidOf(row.id) === tillId).map((row) => row.id)]).find((id) => cart.lines.some((l) => l.productId === id))
+    if (replaced !== undefined) return replaced
     const codes = its.units.flatMap(({ barcodes }) => barcodes.map(({ barcode }) => keyOf(barcode)))
     const may = rows.filter((row) => mayBeSold || !isMoved(row) || row.real!.product !== productId)
     const sure = may.filter((row) => its.tillId === uuidOf(row.id) || (row.barcode !== null && codes.includes(keyOf(row.barcode))))
     const all = sure.length ? sure : may.filter((row) => isSameName(row.name, its))
     return (all.find(({ id }) => cart.lines.some((l) => l.productId === id)) ?? all[0])?.id
   }
-  const lines = rows.length ? cart.lines.map((l) => { const was = before.lines.includes(l) ? l.was : wasOf(l); return was === l.was ? l : { ...l, was: was! } }) : cart.lines
+  const lines = cart.lines.map((l) => { const was = before.lines.includes(l) ? l.was : wasOf(l); return was === l.was ? l : { ...l, was: was! } })
   return lines.some(({ was }, i) => was !== cart.lines[i]!.was) ? { ...cart, lines } : cart
 }
 

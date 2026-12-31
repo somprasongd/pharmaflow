@@ -46,6 +46,7 @@ import type {
   ListBillsParams,
   ListForOwnerParams,
   ListShiftsParams,
+  MergedProducts,
   OfflineReturnResults,
   OfflineReturns,
   OwnerListPage,
@@ -104,6 +105,133 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type listMergedProductsResponse200 = {
+  data: MergedProducts
+  status: 200
+}
+
+export type listMergedProductsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listMergedProductsResponseSuccess = (listMergedProductsResponse200) & {
+  headers: Headers;
+};
+export type listMergedProductsResponseError = (listMergedProductsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listMergedProductsResponse = (listMergedProductsResponseSuccess | listMergedProductsResponseError)
+
+export const getListMergedProductsUrl = (id: number,) => {
+
+
+
+
+  return `/api/products/${id}/merged`
+}
+
+/**
+ * @summary What is merged into a product now, the first that was merged first
+ */
+export const listMergedProducts = async (id: number, options?: RequestInit): Promise<listMergedProductsResponse> => {
+
+  const res = await fetch(getListMergedProductsUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listMergedProductsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listMergedProductsResponse
+}
+
+
+
+
+
+export const getListMergedProductsQueryKey = (id: number,) => {
+    const queryKey = [
+    `/api/products/${id}/merged`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listMergedProducts>>, ProblemResponse>;
+    }
+
+
+export const getListMergedProductsQueryOptions = <TData = Awaited<ReturnType<typeof listMergedProducts>>, TError = ProblemResponse>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMergedProducts>>, TError, TData>>, fetch?: RequestInit}
+) => {
+
+const {query: queryOptions, fetch: fetchOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListMergedProductsQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listMergedProducts>>> = ({ signal }) => listMergedProducts(id, { signal, ...fetchOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMergedProducts>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMergedProducts>>, TError> }
+}
+
+export type ListMergedProductsQueryResult = NonNullable<Awaited<ReturnType<typeof listMergedProducts>>>
+export type ListMergedProductsQueryError = ProblemResponse
+
+
+/** @summary What is merged into a product now, the first that was merged first */
+export function useListMergedProducts<TData = Awaited<ReturnType<typeof listMergedProducts>>, TError = ProblemResponse>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMergedProducts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listMergedProducts>>,
+          TError,
+          Awaited<ReturnType<typeof listMergedProducts>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMergedProducts>>, TError> }
+/** @summary What is merged into a product now, the first that was merged first */
+export function useListMergedProducts<TData = Awaited<ReturnType<typeof listMergedProducts>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMergedProducts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listMergedProducts>>,
+          TError,
+          Awaited<ReturnType<typeof listMergedProducts>>
+        > , 'initialData'
+      >, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMergedProducts>>, TError> }
+/** @summary What is merged into a product now, the first that was merged first */
+export function useListMergedProducts<TData = Awaited<ReturnType<typeof listMergedProducts>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMergedProducts>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMergedProducts>>, TError> }
+/** @summary What is merged into a product now, the first that was merged first */
+export function useListMergedProducts<TData = Awaited<ReturnType<typeof listMergedProducts>>, TError = ProblemResponse>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMergedProducts>>, TError, TData>>, fetch?: RequestInit}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMergedProducts>>, TError> } {
+
+  const queryOptions = getListMergedProductsQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMergedProducts>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export type listBillsResponse200 = {
   data: BillPage

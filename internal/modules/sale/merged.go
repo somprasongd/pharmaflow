@@ -4,7 +4,12 @@ import (
 	"context"
 	"slices"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
@@ -44,4 +49,41 @@ func asMain(ctx context.Context, tx *db.Tx, b Bill, units []catalog.Unit) (Bill,
 func ofMain(its, main catalog.ToPrice) (whys []string) {
 	isOfProduct := func(why string) bool { return !ofShopOnly(why) }
 	return append(slices.DeleteFunc(slices.Clone(its.CannotSell), isOfProduct), slices.DeleteFunc(slices.Clone(main.CannotSell), ofShopOnly)...)
+}
+
+func (h handlers) ListMergedProducts(ctx context.Context, r saleapi.ListMergedProductsRequestObject) (saleapi.ListMergedProductsResponseObject, error) {
+	all, err := h.s.mergedInto(ctx, org.CallerOf(ctx).Actor, r.Id)
+	return saleapi.ListMergedProducts200JSONResponse{Products: all}, err
+}
+
+// mergedInto is what the page of a main product says about those that count as it, with what a split would not take back.
+func (s *Service) mergedInto(ctx context.Context, who db.Actor, main int64) (all []saleapi.MergedProduct, err error) {
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		all = []saleapi.MergedProduct{}
+		merged, err := catalog.MergedInto(ctx, r, []int64{main})
+		if err != nil || len(merged) == 0 {
+			return err
+		}
+		since, staff := make([]pgtype.Timestamptz, len(merged)), make([]int64, len(merged))
+		for i, m := range merged {
+			since[i], staff[i] = pgtype.Timestamptz{Time: m.At, Valid: true}, m.By
+		}
+		people, err := org.NamesHere(ctx, r, staff)
+		if err != nil {
+			return err
+		}
+		bills, err := saledb.New(r).CountBillsWith(ctx, saledb.CountBillsWithParams{Shop: who.Shop, Product: main, Since: since})
+		if err != nil {
+			return err
+		}
+		for i, m := range merged {
+			one := saleapi.MergedProduct{MergeId: m.ID, ProductId: m.Product, TradeName: m.Name, StrengthText: m.Strength, Unit: m.Unit, Factor: m.Factor, MergedAt: m.At, BillsWithMainSinceMerge: bills[i]}
+			if name := people[m.By]; name != "" {
+				one.MergedBy = &name
+			}
+			all = append(all, one)
+		}
+		return nil
+	})
+	return all, err
 }
