@@ -28,7 +28,8 @@ type laterCase struct {
 	Float *int
 	Steps []struct {
 		Do                           string
-		Satang, Rounding             int64
+		Satang                       int32
+		Rounding                     int64
 		Removed                      *int
 		For                          []int
 		IsClosing, IsUnknown, IsLate bool
@@ -48,12 +49,12 @@ func (c laterCase) sent() (all, late []any) {
 		var one any
 		switch step.Do {
 		case "sell":
-			b := with(pays(sold(soaps(1, 1000)), step.Rounding, coins(step.Satang)), func(b *Bill) {
-				b.SoldAt, b.Total = fmt.Sprintf("2026-08-01T10:%02d:00+07:00", seq), new(step.Satang-step.Rounding)
+			b := with(pays(sold(soaps(1, 1000)), step.Rounding, coins(int64(step.Satang))), func(b *Bill) {
+				b.SoldAt, b.Total = fmt.Sprintf("2026-08-01T10:%02d:00+07:00", seq), new(int64(step.Satang)-step.Rounding)
 			})
 			one = ofBill{seq, "A", body(b)}
 		case "return":
-			one = giving(byte(seq), int32(step.Satang/1000))
+			one = giving(byte(seq), step.Satang/1000)
 			if step.IsUnknown {
 				unknown = append(unknown, fmt.Sprintf("%02x000000-0000-0000-0000-000000000000", 100+seq))
 			}
@@ -180,6 +181,11 @@ func TestWhatIsOddAboutACountLater(t *testing.T) {
 	equal(t, "PAY-08/S82 a number before the count", s.cash(t), "1 70 500* 570 null missing:5, 0 0 500 500 0 missing:1")
 	s.goes(t, forCash(3, 10))
 	equal(t, "PAY-08/S82 only after the count", s.cash(t), "2 80 490* 570 null missing:4, 0 0 500 500 -10")
+
+	// Only a count during a shift hides what was missing before it.
+	s.forgets(t)
+	s.goes(t, ofShift(1, 1, "open", ""), cut(1, 2, 2), ofShift(2, 3, "count", `,"amountSatang":600`), cut(2, 3, 4), settles(3, 5, 600, "", 1, 2), cut(3, 4, 6), settles(4, 7, 590, "", 3))
+	equal(t, "PAY-08/S77 which float a count told", s.cash(t), "0 0 590* 590 null, 0 0 600 600 -10, 0 0 600* 600 0, 0 0 null null null")
 
 	// The same words count once, and those of another device or shop are not of this one.
 	s.forgets(t)
