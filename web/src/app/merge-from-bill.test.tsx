@@ -16,7 +16,8 @@ const line = (n: number, addedProduct?: BillAddedProduct, more: Partial<BillLine
   line: n, name: `Made-up till ${n}`, unitName: 'ชิ้น', qty: 2, qtyBase: null, setPriceSatang: null, totalSatang: 5000, discountSatang: 0, lots: [], check: { serverTotalSatang: 5000, serverDiscountSatang: 0, ...(addedProduct && { addedProduct, hasBarcode: 'Made-up main' }) }, ...more,
 })
 const asDrug = { classSaid: { legalClass: 'dangerous', saidAt: null, saidBy: 'สมมติ หนึ่ง' } }
-const into: BillAddedProduct = { canMerge: false, productId: 9, mergedInto: { productId: 2, tradeName: 'Made-up main', unitName: 'กล่อง', factor: 12 } }
+const free: BillAddedProduct = { canMerge: true, nextWhys: [] }
+const into: BillAddedProduct = { canMerge: false, nextWhys: [], productId: 9, mergedInto: { productId: 2, tradeName: 'Made-up main', unitName: 'กล่อง', factor: 12 } }
 
 let me: { id: number; rights: string[] }
 let lines: BillLine[]
@@ -32,7 +33,7 @@ beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   me = { id: 1, rights: ['sell', 'refund', 'edit-products', 'edit-prices'] }
-  lines = [line(1), line(2, { canMerge: true })]
+  lines = [line(1), line(2, free)]
   products = { 2: product(2, 'Made-up main'), 3: product(3, 'Made-up drug', { kind: 'drug', legalClass: 'dangerous' }, { checkedAt: '2026-12-01T00:00:00Z', checkedBy: 'สมมติ เภสัชกร' }), 4: product(4, 'Made-up main case') }
   units = { 2: [unit(21, 'ชิ้น'), unit(22, 'กล่อง', 12)], 3: [unit(31, 'แผง')], 4: [unit(41, 'ลัง')] }
   isTaken = true
@@ -114,20 +115,23 @@ test('POS-03/S201 POS-03/S202 POS-03/S204 what has the barcode is offered and no
 })
 
 test.each([
-  ['a drug into none', asDrug, 2, 'จะไม่นับเป็นยา', /จะนับเป็นยา/, true], ['none into a drug', {}, 3, 'บิลที่เครื่องขายเป็นของทั่วไปยังเข้าคิวตรวจ', /จะไม่นับเป็นยา/, false],
-  ['a drug into one of the same', asDrug, 3, 'บิลถัดไปของสินค้านี้', /นับเป็นยา|อาจยังเข้าคิว/, false], ['a drug that no pharmacist confirmed', asDrug, 2, 'บิลถัดไปที่ขายเป็นยาอาจยังเข้าคิวตรวจ', /จะนับเป็นยา/, true],
+  ['a drug into none', asDrug, 2, 'จะไม่นับเป็นยา', /จะนับเป็นยา/, true], ['none into a drug', {}, 3, 'จะนับเป็นยา', /จะไม่นับเป็นยา/, false], ['none into a drug, for the next bills', {}, 3, 'ขายไม่ตรงกับประเภทยาของ Made-up drug', /ไม่มีเภสัชกรยืนยัน/, false],
+  ['a drug into one of another class', { classSaid: { ...asDrug.classSaid, legalClass: 'controlled' } }, 3, 'ขายไม่ตรงกับประเภทยาของ Made-up drug', /นับเป็นยา/, true],
+  ['a drug into one of the same', asDrug, 3, 'บิลถัดไปของสินค้านี้', /นับเป็นยา|เข้าคิวตรวจ จน|ไม่ตรงกับ/, false], ['a drug that no pharmacist confirmed', asDrug, 2, 'บิลถัดไปที่ขายเป็นยาอาจยังเข้าคิวตรวจ', /จะนับเป็นยา/, true],
 ] as const)('POS-03/S203 before the press it says what it will count as: %s', async (_, more, id, words, not, isForPharmacist) => {
   if (isForPharmacist) me.rights.push('classify-drugs')
-  lines = [line(2, { canMerge: true }, more)]
+  lines = [line(2, free, more)]
   await pick(id)
   await take(units[id]![0]!.id)
   expect([says().includes(words), not.test(says()), button(merge) !== undefined, sent]).toEqual([true, false, true, []])
 })
 
-test('POS-03/S205 one that is there without being merged leads to its page, and one that cannot be made says what to do', async () => {
-  lines = [line(1, { canMerge: false }), line(2, { canMerge: false, productId: 4 })]
+test('POS-03/S204 POS-03/S205 one that is there without being merged leads to its page, and one that cannot be made says what to do', async () => {
+  lines = [line(1, { canMerge: false, nextWhys: [] }), line(2, { canMerge: false, nextWhys: ['new_class_differs'], productId: 4 }), line(3, { ...into, nextWhys: ['new_class_no_right', 'new_class_unproven'] })]
   await open()
   expect([rows()[0]!.textContent.includes('ให้เพิ่มสินค้าเองที่หน้าสินค้า'), rows()[1]!.textContent.includes('ให้รวมที่หน้าสินค้า'), button(ask)]).toEqual([true, true, undefined])
+  const tells = (words: string) => rows().map((row) => row.textContent.includes(words))
+  expect([tells('ขายไม่ตรงกับประเภทยา'), tells('ยังไม่มีเภสัชกรยืนยันประเภทยา')]).toEqual([[false, true, false], [false, false, true]])
   await push('เปิดดูสินค้านี้')
   expect([location.pathname, says().startsWith('Made-up main case')]).toEqual(['/catalog/products', true])
 })
@@ -152,11 +156,11 @@ test('POS-03/S206 a main product that is not sold here is offered and can be ope
 })
 
 test('POS-03/S206 a drug into something else is for a pharmacist, and what somebody changed is loaded again', async () => {
-  lines = [line(2, { canMerge: true }, asDrug)]
+  lines = [line(2, free, asDrug)]
   await pick()
   expect([says().includes('ให้เภสัชกรที่มีเลขใบประกอบทำ'), button(merge)]).toEqual([true, undefined])
   await push('ปิด')
-  lines = [line(2, { canMerge: true })]
+  lines = [line(2, free)]
   refuse(409, 'changed')
   await push('ปิด')
   await act(async () => history.back())
@@ -186,7 +190,7 @@ test('POS-03/S207 two presses send one request', async () => {
 test.each([['did', true, 'รวมเข้ากับ Made-up main หน่วย กล่อง แล้ว'], ['did not do', false, 'ไม่ทราบว่ารวมแล้วหรือยัง']] as const)('POS-03/S207 without an answer nobody is told that it is merged or not, until the bill says what the server %s', async (_, isDone, words) => {
   answer = async () => undefined
   isTaken = isDone
-  lines.push(line(3, { canMerge: true }))
+  lines.push(line(3, free))
   await pick()
   await take(22)
   await push(merge)
