@@ -2737,7 +2737,8 @@ func (q *Queries) ReadTillProduct(ctx context.Context, arg ReadTillProductParams
 }
 
 const readToMerge = `-- name: ReadToMerge :one
-select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, t.name as till_name, (p.checked_at is not null)::boolean as is_checked, (t.id is not null)::boolean as from_till,
+select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, t.name as till_name, (p.checked_at is not null)::boolean as is_checked,
+  (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked, (t.id is not null)::boolean as from_till,
   (p.kind is null or p.kind = 'drug' or p.was_drug or p.needs_pharmacist or p.named_like_drug or t.class_said is not null)::boolean as may_be_drug,
   (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}' and coalesce(p.legal_class in ('general', 'dangerous', 'special'), true))::boolean as can_be_sold,
   exists (select from catalog.product_merge o where o.into_id = p.id and o.undone_at is null)::boolean as is_main, m.into_id, m.into_unit_id
@@ -2752,6 +2753,7 @@ type ReadToMergeRow struct {
 	ClassSaid  *string
 	TillName   *string
 	IsChecked  bool
+	WasChecked bool
 	FromTill   bool
 	MayBeDrug  bool
 	CanBeSold  bool
@@ -2772,6 +2774,7 @@ func (q *Queries) ReadToMerge(ctx context.Context, id int64) (ReadToMergeRow, er
 		&i.ClassSaid,
 		&i.TillName,
 		&i.IsChecked,
+		&i.WasChecked,
 		&i.FromTill,
 		&i.MayBeDrug,
 		&i.CanBeSold,
