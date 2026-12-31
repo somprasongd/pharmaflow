@@ -504,7 +504,7 @@ test('BUY-04/S8 BIL-03/S132 what never had a lot is chosen like a lot, and is mo
   await shows('คืนแล้ว')
   expect(asked.map(({ body }) => body.lines)).toEqual([[{ line: 1, lotId: 0, qty: 2, condition: 'unsellable' }]])
 })
-test('BUY-04/S32 it warns that the lot that the seller named is kept apart, and stops nothing', async () => {
+test('BUY-04/S71 it warns that the lot that the seller named is kept apart, and stops nothing', async () => {
   for (const isHeld of [true, false]) for (const what of ['คืนสินค้า', 'ยกเลิกทั้งบิล']) {
     back = of(2000, [can(1, 10, 2000, [{ ...never(10), isHeld }], { lacksQty: 10 })])
     const close = await open()

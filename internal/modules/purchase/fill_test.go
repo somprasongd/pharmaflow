@@ -170,17 +170,17 @@ func TestReceiptAfterGoodsCameBackWithoutALot(t *testing.T) {
 	back(4, 1, 1, 1)
 	back(5, 2, 4, 0)
 	first, says := comes(billOf(tablets(2, 200), productTwo(1, 100), tablets(3, 300)))
-	equal(t, "BUY-04/S31 of all returns, and none of what may be sold", says, "[{1 4}]")
+	equal(t, "BUY-04/S70 of all returns, and none of what may be sold", says, "[{1 4}]")
 	back(6, 1, 1, 1)
 	second, says := comes(billOf(tablets(5, 500)))
-	equal(t, "BUY-04/S31 the next says only what came back since", says, "[{1 1}]")
-	equal(t, "BUY-04/S31 and that one is cancelled", s.voids(t, till.Actor, second, why), "")
+	equal(t, "BUY-04/S70 the next says only what came back since", says, "[{1 1}]")
+	equal(t, "BUY-04/S70 and that one is cancelled", s.voids(t, till.Actor, second, why), "")
 	third, says := comes(billOf(tablets(5, 500)))
-	equal(t, "BUY-04/S31 the next says it", says, "[{1 1}]")
+	equal(t, "BUY-04/S70 the next says it", says, "[{1 1}]")
 	run(t, pool, "update stock.backorder_drop set apart = null where backorder_id = 2") // as one from before 00118
 	_, says = comes(billOf(tablets(5, 500), productTwo(1, 100)))
-	equal(t, "BUY-04/S31 then nothing", says, "[]")
-	equal(t, "BUY-04/S31 opened later, and when nobody knows whether it may be sold", toMove(s.receipt(t, first).SoldBefore)+toMove(s.receipt(t, third).SoldBefore), "[{1 4} {2 4}][{1 1}]")
+	equal(t, "BUY-04/S70 then nothing", says, "[]")
+	equal(t, "BUY-04/S70 opened later, and when nobody knows whether it may be sold", toMove(s.receipt(t, first).SoldBefore)+toMove(s.receipt(t, third).SoldBefore), "[{1 4} {2 4}][{1 1}]")
 }
 
 func toMove(of *purchaseapi.GoodsReceiptSoldBefore) string {

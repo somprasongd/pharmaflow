@@ -91,7 +91,7 @@ test.each<[string, Partial<GoodsReceipt>]>([
   expect(text()).not.toContain('กักต่อไม่ได้')
 })
 
-test('BUY-04/S22 BUY-04/S31 it says how many that were sold before it took, and how many still wait', async () => {
+test('BUY-04/S22 BUY-04/S70 it says how many that were sold before it took, and how many still wait', async () => {
   const took = 'ตอนรับเข้า ตัดของที่ขายไปก่อนแล้ว 1,200 รายการ ยอดในสต็อกจึงน้อยกว่าที่รับ'
   const cases: [Partial<GoodsReceipt>, string[], string[]][] = [
     [{}, [], ['ขายไปก่อน']],

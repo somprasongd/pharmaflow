@@ -3,7 +3,7 @@
 alter table stock.lot add column received_on date -- null: not known, as for every lot from before. Then it is the Thai day of created_at
   constraint lot_received_in_christian_year check (received_on >= '2000-01-01' and received_on < '2400-01-01');
 
--- Goods that came back without a lot and may not be sold are in no quarantine, and the receipt that brings them in counts them as for sale. So it says how many to move (BUY-04/S31).
+-- Goods that came back without a lot and may not be sold are in no quarantine, and the receipt that brings them in counts them as for sale. So it says how many to move (BUY-04/S70).
 alter table stock.backorder_drop add column apart integer check (apart between 0 and qty); -- of qty: nobody has checked it, or it may not be sold. Null: not known, as for every row from before
 
 -- What came first has to be told apart later, and who comes second waits for a lock. now() is when a transaction began, which may be before that wait.

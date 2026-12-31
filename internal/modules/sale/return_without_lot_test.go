@@ -144,13 +144,13 @@ func TestTheLotThatTheSellerNamedIsKeptApart(t *testing.T) {
 		}
 		return all
 	}
-	equal(t, "BUY-04/S32 named, of another product, not named", fmt.Sprint(held()), "[true false false]")
-	equal(t, "BUY-04/S32 it stops nothing, and the stock knows how many may not be sold", s.gives(t, till, 1, 1, asks(2000, without(1, 1, sellable), without(1, 1, unchecked)))+" "+s.gives(t, till, 2, 2, asks(2000, without(1, 2, unsellable)))+" "+s.gives(t, till, 3, 3, asks(1000, without(1, 1, sellable)))+" "+s.rows(t, "select concat_ws(' ', qty, apart) from stock.backorder_drop order by id"),
+	equal(t, "BUY-04/S71 named, of another product, not named", fmt.Sprint(held()), "[true false false]")
+	equal(t, "BUY-04/S71 it stops nothing, and the stock knows how many may not be sold", s.gives(t, till, 1, 1, asks(2000, without(1, 1, sellable), without(1, 1, unchecked)))+" "+s.gives(t, till, 2, 2, asks(2000, without(1, 2, unsellable)))+" "+s.gives(t, till, 3, 3, asks(1000, without(1, 1, sellable)))+" "+s.rows(t, "select concat_ws(' ', qty, apart) from stock.backorder_drop order by id"),
 		"RF-RX-2569-12-A-000001-1 2000 RF-RX-2569-12-A-000002-1 2000 RF-RX-2569-12-A-000003-1 1000 2 1, 2 2, 1 0")
 	hold("quarantined", "to_destroy")
-	equal(t, "BUY-04/S32 it waits to be destroyed", fmt.Sprint(held()[:1]), "[true]")
+	equal(t, "BUY-04/S71 it waits to be destroyed", fmt.Sprint(held()[:1]), "[true]")
 	hold("to_destroy", "sellable")
-	equal(t, "BUY-04/S32 for sale again", fmt.Sprint(held()[:1]), "[false]")
+	equal(t, "BUY-04/S71 for sale again", fmt.Sprint(held()[:1]), "[false]")
 }
 
 func TestWithoutALotAtOnce(t *testing.T) {
