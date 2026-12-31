@@ -93,7 +93,8 @@ export function billStore({ db, inOne, watch }: Store) {
     const sold = await soldFrom(bills, set.shopId, info.epoch)
     // All of them at once, as one after the other takes much longer.
     const here = (await lots.toArray()).filter((l) => ids.includes(l.productId)).map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) }))
-    const now = { ...around, ...onDay({ settings: info.settings, products: its, lots: here }, around.today) }
+    const day = onDay({ settings: info.settings, products: its, lots: here }, around.today)
+    const now = { ...around, ...day, products: new Map([...ids.flatMap((id) => { const each = around.products.get(id); return each?.isStandIn ? [[id, each] as const] : [] }), ...day.products]) }
     const again = checkCart(checked.cart, now)
     if (now.needsShift !== around.needsShift || again.changes.some((c) => c.what !== 'lots') || !isSameCash({ checked, around }, { checked, around: now }, others)) return refused('data_changed')
     const before = new Set(ofLots(checked))

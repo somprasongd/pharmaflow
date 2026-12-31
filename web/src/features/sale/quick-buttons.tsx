@@ -65,7 +65,7 @@ export function QuickButtons({ sale, ids, count, pictures, onPress }: { sale: Sa
 
 /** The strength has a line of its own, and only the name and the reason are cut when they are long. Whatever changes while the page is open has the same room, so that no other button moves. */
 function Quick({ sale, id, count, pictures }: { sale: Sale; id: number; count: number; pictures: Pictures | undefined }) {
-  const product = sale.around.products.get(id)
+  const product = sale.productOf(id)
   const name = product?.tradeName ?? sale.nameOf(id)
   const offer = product && sale.quickOffer(product, count)
   const stock = product && stockOf(product)
@@ -78,7 +78,7 @@ function Quick({ sale, id, count, pictures }: { sale: Sale; id: number; count: n
         {pictures && <SmallPicture source={pictures(id)} />}
         <span title={name} className={`${why ? 'line-clamp-2' : 'line-clamp-3'} min-w-0 flex-1 text-sm leading-tight font-semibold wrap-anywhere`}>{name}</span>
       </span>
-      <strong className="text-sm leading-tight font-semibold wrap-anywhere">{product && sale.nameOf(id).slice(name.length).trim()}</strong>
+      <strong className="text-sm leading-tight font-semibold wrap-anywhere">{product && sale.nameOf(product.id).slice(name.length).trim()}</strong>
       <span className="mt-auto flex min-h-8 max-h-12 flex-col overflow-hidden text-xs leading-4 text-muted-foreground tabular-nums">
         {isTaken && <span className="flex flex-wrap gap-x-1.5">
           <span>{offer ? priceWords(offer.priced, offer.unit.name) : 'ไม่มีหน่วยที่ขายได้'}</span>

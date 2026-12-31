@@ -3,6 +3,7 @@ import { isBill, type KeptBill } from './bill'
 import { isObject, isWhole, notAsked, onlyGiven, onlySeen, type Cart } from './cart'
 import { readCart } from './cart-read'
 import { newKey } from './new-key'
+import { mainIn, mainsOf } from './added-products'
 import type { OpenBill } from './open-bill'
 import { tillIn, type SaleSet } from './sale-data'
 import { isSame, type TillRow } from './sale-store'
@@ -51,13 +52,15 @@ const formOf = ({ version, id, sellerId, lines, discount, seen }: Cart) => ({
 export function readKept({ id, cart, names }: Pick<Row, 'id' | 'cart' | 'names'>, products: SaleSet['products'] | null): { open: OpenBill | null; missing: string[]; isDiscountGone: boolean } {
   const its = isObject(cart) ? cart : {}
   const known = new Map(listOf(names).filter((x): x is [number, string] => Array.isArray(x) && isWhole(x[0], 1) && typeof x[1] === 'string'))
+  // One that is sold as another by now is turned into that once the bill is on the screen (withMain).
+  const mains = mainsOf(products ?? [])
   const base = { version: its.version, id, sellerId: its.sellerId, discount: null, inDate: null, ...notAsked }
   const all = listOf(its.lines).map((line, i) => {
     const productId = isObject(line) ? line.productId : null
     const seen = listOf(its.seen).find((s) => isObject(s) && s.productId === productId)
     // By itself, so that one that is damaged takes no other with it.
     const [right] = readCart({ ...base, nextKey: 2, lines: [{ ...(line as object), key: 1 }], seen: [seen] }).cart?.lines ?? []
-    const isHere = right && (!products || products.some((p) => p.id === right.productId && p.units.some((u) => u.id === right.unitId)))
+    const isHere = right && (!products || products.some((p) => p.id === right.productId && p.units.some((u) => u.id === right.unitId)) || mainIn(mains, right.productId))
     return isHere ? { right, seen } : { missing: known.get(productId as number) ?? `บรรทัดที่ ${i + 1} ไม่ทราบชื่อ` }
   })
   const [good, missing] = [all.flatMap((each) => ('right' in each ? each : [])), all.flatMap((each) => each.missing ?? [])]

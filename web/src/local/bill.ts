@@ -69,7 +69,7 @@ const placeOf = ({ series }: Placed) => (series === undefined ? 0 : Number(/\d*$
 export const inOrder = (a: Placed, b: Placed) => placeOf(a) - placeOf(b) || a.seq - b.seq
 
 /** What a page sells from. */
-export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<number, ProductForSale & { tradeName: string; added?: NewProduct }>; cashRounding?: number | null }
+export type AroundSale = Omit<Around, 'products'> & { products: ReadonlyMap<number, ProductForSale & { tradeName: string; added?: NewProduct; isStandIn?: true }>; cashRounding?: number | null }
 /** cash: what is left for it (cashFor). tendered: what the buyer gave in cash. */
 export interface Money { others: readonly OtherPaid[]; cash: RoundedCash; tendered: number }
 
