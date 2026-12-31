@@ -262,7 +262,7 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 		}
 		for i := range checks.Whys {
 			if checks.Lines[i] == line && checks.Whys[i] == why {
-				checks.Qtys[i] += qty
+				checks.Qtys[i] = atMost(int64(checks.Qtys[i]) + int64(qty))
 				return
 			}
 		}
@@ -344,7 +344,8 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 			look(true, 0, ReturnLineWrong, a.Qty)
 			continue
 		}
-		at, rest, l := int(a.Line)-1, a.Qty, b.lines[a.Line-1]
+		at, l := int(a.Line)-1, b.lines[a.Line-1]
+		rest := atMost(int64(a.Qty) * l.each) // the device counts in what it sold
 		if before != nil {
 			a.LotId = nil // the number may be of another lot since
 		}
@@ -414,3 +415,6 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 	checks.Return = added.ID
 	return saleapi.ReturnOk, q.AddReturnChecks(ctx, checks)
 }
+
+// atMost is n, or the most that can be kept.
+func atMost(n int64) int32 { return int32(min(n, math.MaxInt32)) }

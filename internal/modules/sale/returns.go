@@ -46,6 +46,7 @@ type returnableLine struct {
 	lots      []returnableLot
 	lacks     int32 // sold, and still without a lot
 	noLot     int32 // of back, what is in no lot
+	each      int64 // of qty, what one of the base unit is that the bill says: more than 1 when its product was merged into another one
 }
 
 type returnableLot struct {
@@ -91,11 +92,14 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 		b.why = amountUnknown
 	}
 	for i, l := range rows {
-		one := returnableLine{id: l.ID, product: l.ProductID, lacks: sold[refs[i]].Lacks}
+		one := returnableLine{id: l.ID, product: l.ProductID, lacks: sold[refs[i]].Lacks, each: 1}
 		if l.QtyBase == nil {
 			b.why = amountUnknown
 		} else {
 			one.qty = *l.QtyBase
+			if said := inBase(l.Qty, l.Factor); said != nil {
+				one.each = int64(one.qty / *said)
+			}
 		}
 		for _, lot := range sold[refs[i]].Lots {
 			back := int32(0)

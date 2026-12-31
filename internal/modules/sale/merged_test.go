@@ -150,16 +150,48 @@ func TestAMergedProductIsWhatTheMainOneIs(t *testing.T) {
 	if got := next(5, adds([]NewProduct{s.pinned(t, 1, a.as("dangerous", 11, stated))}, a.of(1))); strings.Contains(got, "new_class_differs") {
 		t.Errorf("POS-03/S132 as the drug that it is: %q", got)
 	}
+	less := sold(set(a.byNumber(3, 4, 2), 200))
+	if got := next(9, less); !strings.Contains(got, noLess) {
+		t.Errorf("POS-03/S132 POS-03/S133 a lower price for what is a drug now: %q", got)
+	}
+	if got := next(10, off(sold(a.byNumber(3, 4, 2)), 100, 100)); !strings.Contains(got, tooLarge) {
+		t.Errorf("POS-03/S132 POS-03/S133 the discount of a bill: %q", got)
+	}
 	s.run(t, regulated+`; insert into drugref.dosage_form (code, name_th, route, area) values ('tablet', 'สมมติ', 'oral', 'systemic') on conflict do nothing;`+has("ING-00221")+as("tablet", "เม็ด", 0))
 	if two, three := next(7, sold(a.byNumber(3, 4, 2))), next(8, sold(a.byNumber(3, 4, 3))); strings.Contains(two, OverLimit) || !strings.Contains(three, OverLimit) {
 		t.Errorf("POS-03/S132 20 tablets of the main one are no more than may be, and 30 are: %q, %q", two, three)
 	}
+	s.run(t, "insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_item_discount', true, 'เหตุสมมติ', now() + interval '1 hour', 1, 1)")
+	if got := next(12, less); !strings.Contains(got, TopicChanged) || strings.Contains(got, noLess) {
+		t.Errorf("POS-03/S132 nobody knows whether drugs had discounts then: %q", got)
+	}
 	equal(t, "POS-03/S134 no pharmacist", s.gives(t, till, 1, 1, whole), "needs_pharmacist")
 	s.run(t, splitAll)
 	equal(t, "POS-03/S135 a thing again", next(6, sold(a.byNumber(3, 4, 1))), "short")
+	equal(t, "POS-03/S135 a lower price for a thing", next(11, less), "short")
 	if got := s.gives(t, till, 1, 2, whole); !strings.HasPrefix(got, "RF-") {
 		t.Errorf("POS-03/S135 anybody: %s", got)
 	}
+}
+
+func TestReturnsFromADeviceOfAMergedProduct(t *testing.T) {
+	s := withClosers(t)
+	s.receive(t, 2, 1, 100, new("2099-12-31"), nil)
+	a := fresh(1, "")
+	s.send(t, 1, "01000000-0000-0000-0000-000000000000", "1", body(adds([]NewProduct{a}, a.of(2))))
+	s.run(t, intoBox)
+	s.record(t, till, 2, with(sold(a.byNumber(3, 4, 2)), func(b *Bill) { b.No = "RX-2569-06-A-000002" }))
+	before := s.rows(t, balances)
+	one := func(n int, bill byte) string {
+		return s.brings(t, 1, "", took(n, bill, fields{"lines": lines(back(1, 0, 1, unchecked)), "amountSatang": 300, "payments": inWays(300)})) + " " + s.rows(t, last)
+	}
+	equal(t, "POS-03/S154 one of two", one(3, 2), "ok | 2 10 unchecked 300 | 300 cash 300")
+	equal(t, "POS-03/S154 the other", one(4, 2), "ok | 2 10 unchecked 300 | 300 cash 300")
+	equal(t, "POS-03/S154 all of it is there again", before+", then "+s.rows(t, balances), "1 sellable 500, 2 sellable 80, then 1 sellable 500, 2 sellable 80, 2 quarantined 20")
+	equal(t, "POS-03/S154 nothing is left", one(5, 2), "ok 1:too_many:10 amount_other | | 300 cash 300")
+	equal(t, "POS-03/S154 a bill of before", one(6, 1), "ok 1:no_lot:1 | | 300 cash 300")
+	huge := s.brings(t, 1, "", took(7, 2, fields{"lines": lines(back(1, 0, 1<<30, unchecked), back(1, 0, 1<<29, unchecked))})) + " " + s.rows(t, last)
+	equal(t, "POS-03/S154 more than can be", huge, "ok 1:too_many:2147483647 amount_other | | 1000 cash 1000")
 }
 
 func TestTheSetAfterAMerge(t *testing.T) {
