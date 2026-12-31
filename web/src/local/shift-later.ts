@@ -1,5 +1,5 @@
 import type { Dexie } from 'dexie'
-import { floatOf, isBegin, isUnknown, laterIn, netsOf, opensOf, type ShiftRow } from './shift'
+import { floatOf, isBegin, isUnknown, laterIn, namedIn, netsOf, opensOf, toldIn, type ShiftRow } from './shift'
 
 // Somebody counts the whole drawer once for all shifts that were cut before (test/scenarios/PAY-08.md, from S91 on). What is there without the cash since the last cut was there at that cut, and the difference of all of them is
 // at the last one, just as internal/modules/sale/shift_later.go works it out. Everything here is for within a transaction.
@@ -35,18 +35,21 @@ export function cashNow(db: Dexie, rows: readonly ShiftRow[], open: ShiftRow) {
   // What was counted for one is known from there on.
   const from = all.findIndex((r) => laterIn(rows, r))
   const chain = from < 0 ? all : all.slice(0, from + 1)
-  const [ids, named] = [sinceSaid(rows), laterIn(rows, open)?.later!.unknown]
-  const known = rows.filter((r) => r.kind === 'return' && !isUnknown(r) && (last ? ids.includes(r.shiftId) : named?.includes(r.id))).length
+  const [ids, told] = [sinceSaid(rows), toldIn(rows, open)]
+  const known = rows.filter((r) => r.kind === 'return' && !isUnknown(r) && (last ? ids.includes(r.shiftId) : told && namedIn(told).includes(r.id))).length
   return netsOf(db, rows, [open, ...chain]).then(([own, ...nets]) => {
-    let [sum, cutSatang] = [0, null as number | null]
+    let [sum, cutSatang, first] = [0, null as number | null, open]
     for (const [i, { satang }] of last?.shiftId === open.cut?.shiftId ? nets.entries() : []) {
       if (satang === null) break
       sum += satang
       // The one farthest back stays, so that what was missing before a count during a shift is not lost.
       const float = floatOf(rows, chain[i]!)
-      if (float !== null) cutSatang = float + sum
+      if (float !== null) [cutSatang, first] = [float + sum, chain[i]!]
     }
-    return { net: own!.satang, mark: [own!, ...nets].map(({ mark }) => mark).join(' · ') + (last || named ? ` · ${known}` : ''), cutSatang }
+    // The money of a return that this one tells of, and the count that told the float did not, may have been in that too, and nobody knows.
+    const its = laterIn(rows, first) ? undefined : toldIn(rows, first)
+    if (its && laterFor(rows).unknownReturns?.some((id) => !namedIn(its).includes(id))) cutSatang = null
+    return { net: own!.satang, mark: [own!, ...nets].map(({ mark }) => mark).join(' · ') + (last || told ? ` · ${known}` : ''), cutSatang }
   })
 }
 

@@ -143,7 +143,7 @@ export function shiftStore({ db, inOne, watch }: Store) {
       if (!place) return refused('number_unknown')
       const { last, next } = place
       // The float is what was counted without the cash of the shift so far, and the cash of these is still in the drawer. So the server has to know which they are (PAY-03/S150).
-      const waiting = what.kind === 'count' && float === null ? rows.filter((r) => isUnknown(r) && r.shiftId === shiftId).map((r) => r.id) : []
+      const waiting = what.kind === 'count' && float === null ? laterFor(rows).unknownReturns ?? [] : []
       const row = rowFrom(here, next, { ...by, id, ...(open && what.kind !== 'open' && { shiftId: open.shiftId }) }, what.kind === 'count' && waiting.length ? { ...what, unknownReturns: waiting } : what.kind === 'settle' ? { ...what, ...laterFor(rows) } : what)
       if (!row) return refused('wrong')
       if (open && isCount && what.kind !== 'close' && (float === null || laterIn([row], open))) row.floatSatang = net === null ? null : what.amountSatang - net
