@@ -36,8 +36,8 @@ export function Phrases({ listed, wait, picked, onPick, isHere, isTried, isBusy 
     {wait !== '' && <TextField label="ค้นข้อความสำเร็จรูป" type="search" autoComplete="off" maxLength={100} value={q} onChange={setQ} />}
     <p role="status" className="text-sm text-muted-foreground empty:absolute">{wait ?? (found.length === 0 && 'ไม่พบข้อความนี้ พิมพ์เองได้')}</p>
     {groups[1]!.length > 0 && <Notice quiet kind="unknown" title="ข้อความสำเร็จรูปยังไม่ตรวจ">ข้อความกลาง ยังไม่มีเภสัชกรตรวจ อ่านเทียบกับยานี้ก่อนใช้</Notice>}
-    {offered.length > 0 && <div className="flex max-h-[40dvh] flex-col gap-2 overflow-y-auto p-1">{groups.map((some, isCentral) => some.length > 0 && <Fragment key={isCentral}>
-      <p className="text-sm font-semibold">{isCentral ? 'ข้อความกลาง ยังไม่ตรวจ' : 'คำเตือนของร้าน เภสัชกรใส่เอง'}</p>
+    {offered.length > 0 && <div className="flex max-h-[max(10rem,30dvh)] shrink-0 scroll-pt-10 flex-col gap-2 overflow-y-auto px-1 pb-1">{groups.map((some, isCentral) => some.length > 0 && <Fragment key={isCentral}>
+      <p className="sticky top-0 z-10 bg-popover py-1 text-sm font-semibold">{isCentral ? 'ข้อความกลาง ยังไม่ตรวจ' : 'คำเตือนของร้าน เภสัชกรใส่เอง'}</p>
       <ul aria-label={isCentral ? 'ข้อความสำเร็จรูป' : 'คำเตือนของร้าน'} className="flex flex-col gap-1">{some.map((each) => {
         const its = pickOf(each)
         const isThere = isHere(each)
