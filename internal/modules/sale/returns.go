@@ -293,12 +293,12 @@ func (b returnable) cameBack(ctx context.Context, r db.Reader, bill int64, mayRe
 	}
 	all, names := make([]saleapi.BillReturn, len(b.returns)), map[*int64]**string{}
 	for i, one := range b.returns {
-		all[i] = saleapi.BillReturn{ReturnId: one.ID, No: one.ReturnNo, At: one.CreatedAt.Time, StaffId: one.CreatedBy, DeviceId: one.DeviceID, DeviceName: devices[one.DeviceID], IsVoid: one.IsVoid, AmountSatang: one.Amount,
+		all[i] = saleapi.BillReturn{ReturnId: one.ID, No: one.ReturnNo, At: one.ListedAt.Time, StaffId: one.StaffID, DeviceId: one.DeviceID, DeviceName: devices[one.DeviceID], IsVoid: one.IsVoid, AmountSatang: one.Amount,
 			Lines: []saleapi.BillReturnedLine{}, Payments: []saleapi.BillReturnedPayment{}}
 		if mayRefund {
-			all[i].Reason = &one.Reason
+			all[i].Reason = one.Reason
 		}
-		names[&all[i].StaffId] = &all[i].StaffName
+		names[all[i].StaffId] = &all[i].StaffName
 		for _, c := range b.came {
 			if c.ReturnID == one.ID {
 				all[i].Lines = append(all[i].Lines, saleapi.BillReturnedLine{Line: c.Position, LotId: c.LotID, Qty: c.QtyBase, Condition: saleapi.BillReturnedLineCondition(c.Condition), AmountSatang: c.Amount})

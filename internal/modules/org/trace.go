@@ -67,7 +67,8 @@ var traced = map[string]tracedTable{
 	"org.device_session": {orgapi.TraceKindDevice, "การเข้าใช้ของเครื่อง", "device_id", []tracedField{
 		{"staff_id", "เข้าใช้ด้วยบัญชีของ", personField}, {"ended_at", "ออกเมื่อ", orgapi.FieldTime}, {"ended_by", "คนที่ให้ออก", personField}}},
 	"sale.sale_return": {orgapi.TraceKindBill, "ใบคืนสินค้า", "", []tracedField{
-		{"sale_id", "เลขภายในของบิล", orgapi.FieldText}, {"n", "ลำดับใบคืนของบิล", orgapi.FieldText}, {"amount", "คืนเงิน", satangField}, {"is_void", "ยกเลิกทั้งบิล", orgapi.FieldYesNo}}},
+		{"sale_id", "เลขภายในของบิล", orgapi.FieldText}, {"n", "ลำดับใบคืนของบิล", orgapi.FieldText}, {"amount", "คืนเงิน", satangField}, {"is_void", "ยกเลิกทั้งบิล", orgapi.FieldYesNo},
+		{"returned_by", "คนที่คืนตอนไม่มีเซิร์ฟเวอร์", personField}}},
 
 	"org.staff":        {orgapi.TraceKindStaff, "พนักงาน", "id", nil}, // also of the shop when something happened to a person, such as pauseLifted
 	"org.account":      {orgapi.TraceKindStaff, "บัญชีของเจ้าของ", "", nil},
@@ -234,6 +235,9 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 		before, had := e.Before[f.column]
 		after, has := e.After[f.column]
 		if !had && !has && !slices.Contains(e.Other, f.column) {
+			continue
+		}
+		if f.column == "returned_by" && after == nil { // with the server, and then the save says who, or nobody knows
 			continue
 		}
 		if e.Table == "org.pharmacist_post" { // its rows are only added

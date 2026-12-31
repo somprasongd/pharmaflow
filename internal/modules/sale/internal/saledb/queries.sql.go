@@ -410,7 +410,7 @@ type AddReturnParams struct {
 	N           int64
 	Event       pgtype.UUID
 	ContentHash []byte
-	Reason      string
+	Reason      *string
 	Amount      int64
 	IsVoid      bool
 	Series      *string
@@ -455,7 +455,7 @@ type AddReturnLineParams struct {
 	Lot       int64
 	Qty       int32
 	Condition string
-	Amount    int64
+	Amount    *int64
 }
 
 func (q *Queries) AddReturnLine(ctx context.Context, arg AddReturnLineParams) (int64, error) {
@@ -864,7 +864,7 @@ type BillReturnLinesRow struct {
 	LotID     int64
 	QtyBase   int32
 	Condition string
-	Amount    int64
+	Amount    *int64
 }
 
 func (q *Queries) BillReturnLines(ctx context.Context, arg BillReturnLinesParams) ([]BillReturnLinesRow, error) {
@@ -937,7 +937,7 @@ func (q *Queries) BillReturnPayments(ctx context.Context, arg BillReturnPayments
 }
 
 const billReturns = `-- name: BillReturns :many
-select r.id, r.return_no, r.reason, r.amount, r.is_void, r.device_id, r.created_at, r.created_by from sale.sale_return r
+select r.id, r.return_no, r.reason, r.amount, r.is_void, r.device_id, r.listed_at, coalesce(r.created_by, r.returned_by) as staff_id from sale.sale_return r
 where r.shop_id = $1::bigint and r.sale_id = $2 order by r.n
 `
 
@@ -947,16 +947,17 @@ type BillReturnsParams struct {
 }
 
 type BillReturnsRow struct {
-	ID        int64
-	ReturnNo  string
-	Reason    string
-	Amount    int64
-	IsVoid    bool
-	DeviceID  int64
-	CreatedAt pgtype.Timestamptz
-	CreatedBy int64
+	ID       int64
+	ReturnNo string
+	Reason   *string
+	Amount   int64
+	IsVoid   bool
+	DeviceID int64
+	ListedAt pgtype.Timestamptz
+	StaffID  *int64
 }
 
+// staff_id: who gave the money. Null: nobody knows. listed_at: when.
 func (q *Queries) BillReturns(ctx context.Context, arg BillReturnsParams) ([]BillReturnsRow, error) {
 	rows, err := q.db.Query(ctx, billReturns, arg.Shop, arg.Sale)
 	if err != nil {
@@ -973,8 +974,8 @@ func (q *Queries) BillReturns(ctx context.Context, arg BillReturnsParams) ([]Bil
 			&i.Amount,
 			&i.IsVoid,
 			&i.DeviceID,
-			&i.CreatedAt,
-			&i.CreatedBy,
+			&i.ListedAt,
+			&i.StaffID,
 		); err != nil {
 			return nil, err
 		}
@@ -1094,7 +1095,8 @@ with waits as materialized (
 said as (
   select w.entry, unnest(s.parties) as staff from waits w join sale.sale s on s.shop_id = $2::bigint and s.id = w.bill
   union select w.entry, unnest(o.parties) from waits w join sale.sale_other o on o.shop_id = $2::bigint and o.sale_id = w.bill
-  union select w.entry, unnest(t.parties) from waits w join sale.sale_sent t on t.shop_id = $2::bigint and coalesce(t.event_id::text, t.id::text) = w.entry and t.body is not null)
+  union select w.entry, unnest(t.parties) from waits w join sale.sale_sent t on t.shop_id = $2::bigint and coalesce(t.event_id::text, t.id::text) = w.entry and t.body is not null
+  union select w.entry, r.returned_by from waits w join sale.sale_return r on r.shop_id = $2::bigint and r.sale_id = w.bill and r.returned_by is not null)
 select e.parties::bigint[] as parties, e.only_costs::boolean as only_costs, count(*) as entries from (
   select w.only_costs, coalesce(array_agg(p.staff order by p.staff) filter (where p.staff is not null), '{}') as parties
   from waits w left join said p on p.entry = w.entry group by w.entry, w.only_costs) e
@@ -1159,6 +1161,7 @@ const entryParties = `-- name: EntryParties :many
 select s.parties, s.has_all_parties from sale.sale s where s.shop_id = $1::bigint and s.id = $2
 union all select o.parties, o.has_all_parties from sale.sale_other o where o.shop_id = $1::bigint and o.sale_id = $2
 union all select t.parties, t.has_all_parties from sale.sale_sent t where t.shop_id = $1::bigint and coalesce(t.event_id::text, t.id::text) = $3::text and t.body is not null
+union all select array_remove(array[r.returned_by], null), r.returned_by is not null from sale.sale_return r where r.shop_id = $1::bigint and r.sale_id = $2 and r.content is not null
 `
 
 type EntryPartiesParams struct {
@@ -1172,7 +1175,7 @@ type EntryPartiesRow struct {
 	HasAllParties bool
 }
 
-// By every text that the server has of one entry, closed or not. bill: 0 when there is none.
+// By every text that the server has of one entry, closed or not, and each return that a device made alone. bill: 0 when there is none.
 func (q *Queries) EntryParties(ctx context.Context, arg EntryPartiesParams) ([]EntryPartiesRow, error) {
 	rows, err := q.db.Query(ctx, entryParties, arg.Shop, arg.Bill, arg.Entry)
 	if err != nil {
@@ -1839,7 +1842,7 @@ func (q *Queries) ListBills(ctx context.Context, arg ListBillsParams) ([]ListBil
 
 const listChecks = `-- name: ListChecks :many
 select coalesce(l.position, 0)::integer as line, c.why from sale.sale_check c left join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
-where c.shop_id = $1::bigint and c.sale_id = $2 order by c.id
+where c.shop_id = $1::bigint and c.sale_id = $2 and c.return_id is null order by c.id
 `
 
 type ListChecksParams struct {
@@ -1852,7 +1855,7 @@ type ListChecksRow struct {
 	Why  string
 }
 
-// Line 0: the whole bill.
+// Line 0: the whole bill. Not what is about a return of it.
 func (q *Queries) ListChecks(ctx context.Context, arg ListChecksParams) ([]ListChecksRow, error) {
 	rows, err := q.db.Query(ctx, listChecks, arg.Shop, arg.Sale)
 	if err != nil {
@@ -2672,7 +2675,7 @@ func (q *Queries) QueueReasonCounts(ctx context.Context, arg QueueReasonCountsPa
 }
 
 const returnsOfLines = `-- name: ReturnsOfLines :many
-select t.id, t.condition, r.return_no, r.sale_id, coalesce(s.bill_no, '')::text as bill_no, case when $1::boolean then r.reason else '' end::text as reason
+select t.id, t.condition, r.return_no, r.sale_id, coalesce(s.bill_no, '')::text as bill_no, case when $1::boolean then coalesce(r.reason, '') else '' end::text as reason
 from sale.sale_return_line t join sale.sale_return r on r.shop_id = t.shop_id and r.id = t.return_id join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
 where t.shop_id = $2::bigint and t.id = any ($3::bigint[]) and ($4::bigint is null or s.seller_id = $4::bigint)
 `

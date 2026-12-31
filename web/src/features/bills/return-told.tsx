@@ -43,7 +43,7 @@ export const conditions: [BillReturnedLineCondition, string][] = [['unchecked', 
 export function Before({ its: { no, at, staffId, staffName, amountSatang, isVoid, reason, lines, payments }, goods, lotOf }: { its: BillReturn; goods: (line: number) => { name: string; unit: Unit }; lotOf: (line: number, lotId: number) => BillReturnable['lots'][number] | undefined }) {
   return (
     <li>
-      <span className="font-semibold">{no}{isVoid && ' (ยกเลิกทั้งบิล)'}</span> · {formatDateTime(at)} · {called(staffName) || `${UNKNOWN}ชื่อ (เลข ${staffId})`} · คืนเงิน {satang(amountSatang)}{payments.length > 0 && ` (${waysOf(payments)})`}
+      <span className="font-semibold">{no}{isVoid && ' (ยกเลิกทั้งบิล)'}</span> · {formatDateTime(at)} · {called(staffName) || (staffId === null ? `${UNKNOWN}คนคืน` : `${UNKNOWN}ชื่อ (เลข ${staffId})`)} · คืนเงิน {satang(amountSatang)}{payments.length > 0 && ` (${waysOf(payments)})`}
       {lines.map(({ line, lotId, qty, condition }, i) => { const [{ name, unit }, lot] = [goods(line), lotOf(line, lotId)]; return <span key={i} className="block text-sm">{name} {qtyWords(qty, unit)} · {lot ? lotName(lot) : `Lot ${UNKNOWN}`} · {conditions.find(([each]) => each === condition)?.[1] ?? UNKNOWN}</span> })}
       {reason && <span className="block text-sm">เหตุผล: {called(reason)}</span>}
     </li>

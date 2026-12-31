@@ -278,31 +278,39 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 		if err := audit.Do(ctx, tx, goodsReturned, ""); err != nil { // the return has the reason
 			return err
 		}
-		added, err := q.AddReturn(ctx, saledb.AddReturnParams{Shop: who.Shop, Sale: bill, N: int64(len(b.returns) + 1), Event: id, ContentHash: hash[:], Reason: *reason, Amount: total, IsVoid: in.IsVoid, Series: in.Series, Seq: in.Seq})
+		out, err = s.addReturn(ctx, tx, b, saledb.AddReturnParams{Sale: bill, Event: id, ContentHash: hash[:], Reason: reason, Amount: total, IsVoid: in.IsVoid, Series: in.Series, Seq: in.Seq}, payments, parts, each)
 		if db.NoRow(err) { // of another bill, at the same moment
 			return errReused
-		} else if err != nil {
-			return err
 		}
-		out = saleapi.BillReturned{ReturnId: added.ID, No: added.ReturnNo, AmountSatang: total, At: added.CreatedAt.Time}
-		for _, p := range payments {
-			p.Return = added.ID
-			if err := q.AddReturnPayment(ctx, p); err != nil {
-				return err
-			}
-		}
-		moves := make([]stock.Movement, len(parts))
-		for i, p := range parts {
-			line, err := q.AddReturnLine(ctx, saledb.AddReturnLineParams{Return: added.ID, Line: b.lines[p.line].id, Lot: p.lot, Qty: p.qty, Condition: string(p.condition), Amount: each[i]})
-			if err != nil {
-				return err
-			}
-			moves[i] = stock.Movement{Ref: fmt.Sprintf("sale.sale_return_line:%d", line), Type: stock.Return, Lot: p.lot, To: stock.Quarantined, Qty: p.qty, Reason: "ลูกค้าคืนสินค้า"}
-			if p.condition == saleapi.ReturnedSellable {
-				moves[i].To = stock.Sellable
-			}
-		}
-		return s.stock.Move(ctx, tx, moves)
+		return err
 	})
 	return out, err
+}
+
+// addReturn writes a return of b and moves its goods. each is what each of the parts comes to. No row: this shop has a return with this event.
+func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts []part, each []int64) (out saleapi.BillReturned, err error) {
+	q := saledb.New(tx)
+	row.Shop, row.N = tx.Actor().Shop, int64(len(b.returns)+1)
+	added, err := q.AddReturn(ctx, row)
+	if err != nil {
+		return out, err
+	}
+	for _, p := range payments {
+		p.Return = added.ID
+		if err := q.AddReturnPayment(ctx, p); err != nil {
+			return out, err
+		}
+	}
+	moves := make([]stock.Movement, len(parts))
+	for i, p := range parts {
+		line, err := q.AddReturnLine(ctx, saledb.AddReturnLineParams{Return: added.ID, Line: b.lines[p.line].id, Lot: p.lot, Qty: p.qty, Condition: string(p.condition), Amount: &each[i]})
+		if err != nil {
+			return out, err
+		}
+		moves[i] = stock.Movement{Ref: fmt.Sprintf("sale.sale_return_line:%d", line), Type: stock.Return, Lot: p.lot, To: stock.Quarantined, Qty: p.qty, Reason: "ลูกค้าคืนสินค้า"}
+		if p.condition == saleapi.ReturnedSellable {
+			moves[i].To = stock.Sellable
+		}
+	}
+	return saleapi.BillReturned{ReturnId: added.ID, No: added.ReturnNo, AmountSatang: row.Amount, At: added.CreatedAt.Time}, s.stock.Move(ctx, tx, moves)
 }

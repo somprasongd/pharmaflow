@@ -2173,7 +2173,7 @@ paths:
               schema: { $ref: "#/components/schemas/BillReturned" }
         "409":
           description: >-
-            Nothing was saved. amount_changed: amountSatang is not what the server makes of it, and the answer has the right one. returned_too_many: more than was sold from the lot and did not come back yet. goods_not_received: the line was
+            Nothing was saved. amount_changed: amountSatang is neither what the server makes of the goods nor that with its cash raised as cashStepSatang of BillReturns says, and the answer has the first. returned_too_many: more than was sold from the lot and did not come back yet. goods_not_received: the line was
             sold before the goods were received, so receive them first. lot_expired: the day of the lot is over, so it cannot be sellable. line_not_in_stock: the line never took anything from the stock, or not all when isVoid. bill_not_whole: isVoid, and something is left. bill_amount_unknown: the bill does not say every quantity and amount. bill_amount_wrong: its amounts do
             not add up. request_reused: the key is of another request. asked_before: nothing is recorded with this key, and who asked for it is somebody else (staffId), or it was before the server was restored (epoch), or the device said since that it is unused (ShiftEvents)
           content:
@@ -2250,7 +2250,7 @@ paths:
       summary: Say that somebody looked at an entry, and why nothing more has to be done about it
       description: >-
         It closes all that the entry had when ref was given, or nothing. The bill, its reasons and what came stay as they are. The same person may send the same again and
-        gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, used the device then, gave its discount, set a price in it, added a product or said its legal class, approved something, said that goods had not expired or saw that its money came in, by anything that came for the entry, does not close it while somebody else in the shop can
+        gets the same answer, also when more came since. 403 own_bills_only: who sees only their own bills closes none. 403 own_bill: who sold the bill, used the device then, gave its discount, set a price in it, added a product or said its legal class, approved something, said that goods had not expired, saw that its money came in or gave money back for it without the server, by anything that came for the entry, does not close it while somebody else in the shop can
       requestBody:
         required: true
         content:
@@ -3105,7 +3105,7 @@ components:
         returnId: { type: integer, format: int64 }
         no: { type: string, description: "Such as RF-RX-2569-12-A-000001-1" }
         at: { type: string, format: date-time }
-        staffId: { type: integer, format: int64 }
+        staffId: { type: [integer, "null"], format: int64, description: "Null: it was made without the server, and nobody knows by whom" }
         staffName: { type: [string, "null"] }
         deviceId: { type: integer, format: int64 }
         deviceName: { type: string }
@@ -3122,7 +3122,7 @@ components:
         lotId: { type: integer, format: int64 }
         qty: { type: integer, format: int32 }
         condition: { $ref: "#/components/schemas/BillReturnedLineCondition" }
-        amountSatang: { type: integer, format: int64, description: Its part of netSatang }
+        amountSatang: { type: [integer, "null"], format: int64, description: "Its part of netSatang. Together they may differ from what the customer got by what the bill was rounded by when it was paid, and by what the cash was raised by, see cashStepSatang of BillReturns. Null: not known" }
     BillReturnedPayment:
       type: object
       required: [method, channel, amountSatang]

@@ -967,8 +967,11 @@ export interface BillReturnedLine {
   lotId: number;
   qty: number;
   condition: BillReturnedLineCondition;
-  /** Its part of netSatang */
-  amountSatang: number;
+  /**
+     * Its part of netSatang. Together they may differ from what the customer got by what the bill was rounded by when it was paid, and by what the cash was raised by, see cashStepSatang of BillReturns. Null: not known
+     * @nullable
+     */
+  amountSatang: number | null;
 }
 
 export interface BillReturnedPayment {
@@ -986,7 +989,11 @@ export interface BillReturn {
   /** Such as RF-RX-2569-12-A-000001-1 */
   no: string;
   at: string;
-  staffId: number;
+  /**
+     * Null: it was made without the server, and nobody knows by whom
+     * @nullable
+     */
+  staffId: number | null;
   /** @nullable */
   staffName: string | null;
   deviceId: number;

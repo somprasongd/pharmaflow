@@ -365,3 +365,14 @@ func TestAReturnOfABillWithoutANumber(t *testing.T) {
 	s.record(t, second, 1, b)
 	equal(t, "BIL-03/S29", s.gives(t, till, 1, 1, asks(1000, back(1, 1, 1, unchecked))), "RF-1-1 1000")
 }
+
+// One piece of 3.33 baht, for which the customer gets 3.50 in cash.
+func TestCashThatWasRaisedIsInTheShift(t *testing.T) {
+	s := setup(t)
+	s.receive(t, 1, 2, 3, nil, nil)
+	s.record(t, second, 1, bill(1, soaps(3, 333)))
+	s.goes(t, ofShift(1, 1, "open", `,"amountSatang":5000`))
+	s.comesBack(t, numbered{1, 0, "A", 2, asks(350, back(1, 0, 1, unchecked))})
+	s.goes(t, ofShift(1, 3, "close", `,"amountSatang":4650`))
+	equal(t, "BIL-03/S63", s.days(t), "0 1 cash:350 = -350 5000 4650 0, outside none")
+}

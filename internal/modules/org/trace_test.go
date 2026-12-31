@@ -215,3 +215,22 @@ func TestEveryColumnIsDecided(t *testing.T) {
 		t.Errorf("SYS-06/S29 got %q, want %q", wrong, want)
 	}
 }
+
+func TestTraceOfAReturn(t *testing.T) {
+	n := names{people: map[int64]string{3: "สมมติ สาม"}}
+	said := func(by *string) string {
+		row := n.row(audit.Entry{Change: "insert", Row: audit.Row{Table: "sale.sale_return", ID: 1}, After: audit.Values{"sale_id": new("1"), "n": new("1"), "amount": new("1000"), "is_void": new("false"), "returned_by": by}})
+		labels := []string{}
+		for _, f := range row.Fields {
+			labels = append(labels, f.Label+" "+*f.After)
+		}
+		return strings.Join(labels, ", ")
+	}
+	const all = "เลขภายในของบิล 1, ลำดับใบคืนของบิล 1, คืนเงิน 10.00 บาท, ยกเลิกทั้งบิล false"
+	if got := said(nil); got != all {
+		t.Errorf("BIL-03/S67 with the server it says nothing more: %s", got)
+	}
+	if got := said(new("3")); got != all+", คนที่คืนตอนไม่มีเซิร์ฟเวอร์ สมมติ สาม" {
+		t.Errorf("BIL-03/S67 %s", got)
+	}
+}

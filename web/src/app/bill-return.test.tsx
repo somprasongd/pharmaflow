@@ -84,6 +84,12 @@ async function open({ mayRefund = true, at = '?bill=5' } = {}) {
 async function begin(what = 'คืนสินค้า') { await push(what); await click(button('ลูกค้าเปลี่ยนใจ')) }
 const untold = async () => { const is = await returnStore(opened()).untold(); if ('is' in is) throw new Error(is.error); return is.map((r) => r.outcome.is) }
 
+test('BIL-03/S67 a return that a device made alone, of nobody that anybody knows', async () => {
+  back = of(2000, [can(1, 10, 2000, [lot(1, 10, { returnedQty: 5, leftQty: 5 })])], { returns: [{ ...before(1000), staffId: null, staffName: null, lines: [{ line: 1, lotId: 1, qty: 5, condition: 'unchecked', amountSatang: null }] }] })
+  await open()
+  await shows('ไม่ทราบคนคืน · คืนเงิน 10.00')
+})
+
 test('BIL-03/S40 whoever sees the bill sees what came back, only who may give money back can begin, and without an answer nobody can', async () => {
   back = of(2000, [can(1, 10, 2000, [lot(1, 10, { returnedQty: 5, leftQty: 5 })])], { returns: [{ ...before(1000), lines: [{ line: 1, lotId: 1, qty: 5, condition: 'unchecked', amountSatang: 1000 }] }] })
   const close = await open({ mayRefund: false })

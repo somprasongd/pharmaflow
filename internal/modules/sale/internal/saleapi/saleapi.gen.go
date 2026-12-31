@@ -729,9 +729,11 @@ type BillReturn struct {
 	Payments []BillReturnedPayment `json:"payments"`
 
 	// Reason As somebody typed it, so it may say something about health. Not there without the right refund
-	Reason    *string `json:"reason,omitempty"`
-	ReturnId  int64   `json:"returnId"`
-	StaffId   int64   `json:"staffId"`
+	Reason   *string `json:"reason,omitempty"`
+	ReturnId int64   `json:"returnId"`
+
+	// StaffId Null: it was made without the server, and nobody knows by whom
+	StaffId   *int64  `json:"staffId"`
 	StaffName *string `json:"staffName"`
 }
 
@@ -846,8 +848,8 @@ type BillReturned struct {
 
 // BillReturnedLine defines model for BillReturnedLine.
 type BillReturnedLine struct {
-	// AmountSatang Its part of netSatang
-	AmountSatang int64 `json:"amountSatang"`
+	// AmountSatang Its part of netSatang. Together they may differ from what the customer got by what the bill was rounded by when it was paid, and by what the cash was raised by, see cashStepSatang of BillReturns. Null: not known
+	AmountSatang *int64 `json:"amountSatang"`
 
 	// Condition sellable goes back to its lot. The others are kept apart from what can be sold
 	Condition BillReturnedLineCondition `json:"condition"`
