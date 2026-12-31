@@ -234,6 +234,13 @@ var shown = map[string]string{
 	"catalog.sent_picture.ended_at":     "when",
 	"catalog.sent_picture.ended_by":     "a number: who took, declined or replaced it",
 
+	"catalog.product_merge.product_id":   "a number",
+	"catalog.product_merge.into_id":      "a number: the product that it is the same thing as",
+	"catalog.product_merge.into_unit_id": "a number",
+	"catalog.product_merge.factor":       "how many are in that unit",
+	"catalog.product_merge.undone_at":    "when",
+	"catalog.product_merge.undone_by":    "a number: who said that they are two after all",
+
 	"catalog.till_product.product_id":   "a number",
 	"catalog.till_product.from_shop":    "a number: where somebody added it",
 	"catalog.till_product.from_device":  "a number: which device sent it",

@@ -332,3 +332,17 @@ test('POS-03/S76 while the price is loaded for the first time it says so, and no
   await settle()
   expect([part()?.textContent.includes('กำลังโหลดราคา…'), part()?.textContent.includes('ราคาปลีก 27.00 บาท')]).toEqual([false, true])
 })
+
+test('POS-03/S126 one that was merged says into which, opens that one, and has no button to change it', async () => {
+  const [one, main] = products as [Product, Product]
+  one.mergedInto = { id: main.id, tradeName: 'Made-up two', strengthText: '5 mg' }
+  try {
+    await open('Made-up one')
+    expect(dialog()?.textContent).toContain('รวมเข้ากับ Made-up two 5 mg แล้ว')
+    expect([part(), button('แก้ข้อมูลสินค้า'), button('แก้ข้อมูลของสาขานี้'), button('ระงับขาย')]).toEqual([undefined, undefined, undefined, undefined])
+    await push('เปิดดูตัวนั้น')
+    expect([dialog()?.querySelector('h2')?.textContent, !!button('แก้ข้อมูลสินค้า')]).toEqual(['Made-up two', true])
+  } finally {
+    delete one.mergedInto
+  }
+})
