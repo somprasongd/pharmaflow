@@ -1776,7 +1776,7 @@ export interface ShiftEvents {
      */
   clock?: string | null;
   /**
-     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused, cut or settle. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and it has no staffId and no amount. Nobody opens nextShiftId again. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return of the shift that returnGoods did not answer yet, so its cash was still in what was counted. settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count, but of whatever shift, also one that was counted before: each that the device still does not know of, as its cash is in the drawer. Not one from before somebody opened a shift and said what was in the drawer, as that had it. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
+     * Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused, cut or settle. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and it has no staffId and no amount. Nobody opens nextShiftId again. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return that returnGoods did not answer yet, so its cash was still in what was counted: of whatever shift, also one that was closed or counted before, but not from before somebody opened a shift and said what was in the drawer, as that had it. settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
      * @maxItems 50
      */
   events: string[];
@@ -3147,6 +3147,30 @@ export interface TillProductConfirm {
   barcodeOnly?: boolean;
   /** The retail price of one of the base unit in this shop, as the page shows it. Only of who may edit prices. Not there: nobody says that the price is right */
   priceSatang?: number;
+}
+
+export interface MergedProduct {
+  mergeId: number;
+  productId: number;
+  tradeName: string;
+  /** @nullable */
+  strengthText: string | null;
+  /** The unit of the main product that one base unit of this one counts as */
+  unit: string;
+  /** Of that unit */
+  factor: number;
+  mergedAt: string;
+  /**
+     * Who did. Null: somebody of another shop, whose name is not said here
+     * @nullable
+     */
+  mergedBy: string | null;
+  /** All bills of this shop with the main product that came since the merge, whichever of the two the seller chose */
+  billsWithMainSinceMerge: number;
+}
+
+export interface MergedProducts {
+  products: MergedProduct[];
 }
 
 export interface PictureSaved {
@@ -4977,10 +5001,21 @@ export const LabelDoseSource = {
   registered_label: 'registered_label',
 } as const;
 
+export interface OwnNumber {
+  /** Such as n, where the phrase has {n} */
+  mark: string;
+  /** Such as 1, ½ or 4-6 */
+  value: string;
+}
+
 export interface LabelLine {
   field: LabelLineField;
   /** With its numbers */
   text: string;
+  /** The code of the phrase of the central data that it is, to say it again in OwnLine. Not there: words of the label itself, or the answer is not that of listProductLabels */
+  phrase?: string;
+  /** One for each mark. There when phrase is */
+  numbers?: OwnNumber[];
 }
 
 export interface LabelSource {
@@ -5107,13 +5142,6 @@ export interface MadeChoice {
   chosenBy: string | null;
   /** Null: it may be used */
   stopped: ChoiceStopped | null;
-}
-
-export interface OwnNumber {
-  /** Such as n, where the phrase has {n} */
-  mark: string;
-  /** Such as 1, ½ or 4-6 */
-  value: string;
 }
 
 export interface OwnLine {

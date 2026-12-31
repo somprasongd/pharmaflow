@@ -39,7 +39,11 @@ const (
 	StrengthNotAllSaid NoLabel = "strength_unknown"      // one may be, but not every strength of the drug is known
 )
 
-type LabelLine struct{ Field, Text string }
+// LabelLine is with the code of its phrase and the numbers in it, or without a code when the label has words of its own.
+type LabelLine struct {
+	Field, Text, Phrase string
+	Numbers             map[string]string
+}
 
 // Phrase is one revision of a text that many labels use, with a mark such as {n} for each number.
 type Phrase struct {
@@ -180,7 +184,7 @@ func (*Service) Labels(ctx context.Context, r db.Reader, isAll bool, codes ...st
 		}
 		text, _ := Phrase{Text: n.TextTh}.With(numbers)
 		its := &all[at[n.RevisionID]]
-		its.Lines = append(its.Lines, LabelLine{n.Field, text})
+		its.Lines = append(its.Lines, LabelLine{n.Field, text, n.Phrase, numbers})
 	}
 	sources, err := q.ListLabelSources(ctx, revisions)
 	for _, s := range sources {

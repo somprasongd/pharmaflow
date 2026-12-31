@@ -15,6 +15,7 @@ const wholeShare = 10_000 // shares are in hundredths of a percent
 // as many queries for one line as for a thousand.
 type atSale struct {
 	units                        map[int64]catalog.ToPrice
+	mains                        map[int64]catalog.ToPrice // by the product of a line that was merged: the main one, which says what it is. The prices are its own
 	isMember                     bool
 	drugBulk, drugItem, drugBill bool   // which discounts for drugs the shop opened: org.DrugBulkPrice, DrugItemDiscount and DrugBillDiscount
 	ceiling                      *int32 // the largest share that somebody who is not in people gives without approval, in hundredths of a percent. nil: not known, which counts as 0
@@ -22,6 +23,14 @@ type atSale struct {
 	people                       map[int64]limit // by the numbers of who gave a discount or set a price
 	seller                       limit           // over this, what others gave needs a proof
 	isApproved                   bool            // somebody who may go over every ceiling approved all of it, whoever gave it
+}
+
+// what is the product of a line, for whether it may have a discount.
+func (is atSale) what(l Line) catalog.ToPrice {
+	if main, isMerged := is.mains[l.Product]; isMerged {
+		return main
+	}
+	return is.units[l.Unit]
 }
 
 // limit is the largest share that somebody gives without approval, and what is said of more. No why: any share will do, or somebody
@@ -128,7 +137,7 @@ func withDiscount(b Bill, lines []pricedLine, is atSale) (out pricedBill) {
 			out.why = catalog.WrongInput
 			return out
 		}
-		u := is.units[b.Lines[i].Unit]
+		u := is.what(b.Lines[i])
 		if why[i] = noDiscount(u, is.drugBill); why[i] != "" {
 			continue
 		}
@@ -239,7 +248,7 @@ func charge(l Line, normal catalog.LinePrice, is atSale) pricedLine {
 		out.less = new(max(0, *normal.Total-total))
 	}
 	if out.less == nil || *out.less > 0 { // without a normal price nobody can tell that this is not less
-		if because := noDiscount(is.units[l.Unit], is.drugItem); because != "" {
+		if because := noDiscount(is.what(l), is.drugItem); because != "" {
 			return pricedLine{normal: normal, why: noLess, because: because}
 		}
 	}

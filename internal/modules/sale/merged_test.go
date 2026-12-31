@@ -150,16 +150,48 @@ func TestAMergedProductIsWhatTheMainOneIs(t *testing.T) {
 	if got := next(5, adds([]NewProduct{s.pinned(t, 1, a.as("dangerous", 11, stated))}, a.of(1))); strings.Contains(got, "new_class_differs") {
 		t.Errorf("POS-03/S132 as the drug that it is: %q", got)
 	}
+	less := sold(set(a.byNumber(3, 4, 2), 200))
+	if got := next(9, less); !strings.Contains(got, noLess) {
+		t.Errorf("POS-03/S132 POS-03/S133 a lower price for what is a drug now: %q", got)
+	}
+	if got := next(10, off(sold(a.byNumber(3, 4, 2)), 100, 100)); !strings.Contains(got, tooLarge) {
+		t.Errorf("POS-03/S132 POS-03/S133 the discount of a bill: %q", got)
+	}
 	s.run(t, regulated+`; insert into drugref.dosage_form (code, name_th, route, area) values ('tablet', 'สมมติ', 'oral', 'systemic') on conflict do nothing;`+has("ING-00221")+as("tablet", "เม็ด", 0))
 	if two, three := next(7, sold(a.byNumber(3, 4, 2))), next(8, sold(a.byNumber(3, 4, 3))); strings.Contains(two, OverLimit) || !strings.Contains(three, OverLimit) {
 		t.Errorf("POS-03/S132 20 tablets of the main one are no more than may be, and 30 are: %q, %q", two, three)
 	}
+	s.run(t, "insert into org.shop_option (shop_id, key, enabled, reason, switched_at, switched_by, updated_by) values (1, 'drug_item_discount', true, 'เหตุสมมติ', now() + interval '1 hour', 1, 1)")
+	if got := next(12, less); !strings.Contains(got, TopicChanged) || strings.Contains(got, noLess) {
+		t.Errorf("POS-03/S132 nobody knows whether drugs had discounts then: %q", got)
+	}
 	equal(t, "POS-03/S134 no pharmacist", s.gives(t, till, 1, 1, whole), "needs_pharmacist")
 	s.run(t, splitAll)
 	equal(t, "POS-03/S135 a thing again", next(6, sold(a.byNumber(3, 4, 1))), "short")
+	equal(t, "POS-03/S135 a lower price for a thing", next(11, less), "short")
 	if got := s.gives(t, till, 1, 2, whole); !strings.HasPrefix(got, "RF-") {
 		t.Errorf("POS-03/S135 anybody: %s", got)
 	}
+}
+
+func TestReturnsFromADeviceOfAMergedProduct(t *testing.T) {
+	s := withClosers(t)
+	s.receive(t, 2, 1, 100, new("2099-12-31"), nil)
+	a := fresh(1, "")
+	s.send(t, 1, "01000000-0000-0000-0000-000000000000", "1", body(adds([]NewProduct{a}, a.of(2))))
+	s.run(t, intoBox)
+	s.record(t, till, 2, with(sold(a.byNumber(3, 4, 2)), func(b *Bill) { b.No = "RX-2569-06-A-000002" }))
+	before := s.rows(t, balances)
+	one := func(n int, bill byte) string {
+		return s.brings(t, 1, "", took(n, bill, fields{"lines": lines(back(1, 0, 1, unchecked)), "amountSatang": 300, "payments": inWays(300)})) + " " + s.rows(t, last)
+	}
+	equal(t, "POS-03/S154 one of two", one(3, 2), "ok | 2 10 unchecked 300 | 300 cash 300")
+	equal(t, "POS-03/S154 the other", one(4, 2), "ok | 2 10 unchecked 300 | 300 cash 300")
+	equal(t, "POS-03/S154 all of it is there again", before+", then "+s.rows(t, balances), "1 sellable 500, 2 sellable 80, then 1 sellable 500, 2 sellable 80, 2 quarantined 20")
+	equal(t, "POS-03/S154 nothing is left", one(5, 2), "ok 1:too_many:10 amount_other | | 300 cash 300")
+	equal(t, "POS-03/S154 a bill of before", one(6, 1), "ok 1:no_lot:1 | | 300 cash 300")
+	huge := s.brings(t, 1, "", took(7, 2, fields{"lines": lines(back(1, 0, 1<<30, unchecked), back(1, 0, 1<<29, unchecked))})) + " " + s.rows(t, last)
+	equal(t, "POS-03/S154 more than can be", huge, "ok 1:too_many:2147483647 amount_other | | 1000 cash 1000")
 }
 
 func TestTheSetAfterAMerge(t *testing.T) {
@@ -188,4 +220,58 @@ func TestTheSetAfterAMerge(t *testing.T) {
 	check("POS-03/S128 POS-03/S136 another shop of the group", branch, there, `[{"factor":10,`+of+`"unitId":2}]`, "[1] [3]")
 	s.run(t, splitAll)
 	same(t, "POS-03/S135 split, and the set is the one of before", s.set(t, till), old)
+}
+
+func TestWhatThePageOfAMainProductSays(t *testing.T) {
+	s := setup(t)
+	s.run(t, `drop index org.organization_only_one; insert into org.organization (name) values ('other group'); insert into org.legal_entity (organization_id, name) values (2, 'c'); insert into org.shop (legal_entity_id, name) values (3, 'three');
+		insert into org.staff (organization_id, name) values (2, 'สมมติ คนนอก'); insert into org.staff_shop (shop_id, staff_id, role) values (3, 3, 'owner');
+		update catalog.product set strength_text = '5 made up' where id = 2; insert into catalog.product (organization_id, trade_name) values (1, 'Made-up C'); insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) values (1, 3, 'ชิ้น', 1, true)`)
+	says := func(who db.Actor, main int64) string {
+		t.Helper()
+		all, err := s.mergedInto(t.Context(), who, main)
+		if err != nil || all == nil { // the page gets a list also when it is empty
+			t.Fatal(all, err)
+		}
+		out := []string{}
+		for _, m := range all {
+			strength, by := "-", "-"
+			if m.StrengthText != nil {
+				strength = *m.StrengthText
+			}
+			if m.MergedBy != nil {
+				by = *m.MergedBy
+			}
+			if at := s.rows(t, fmt.Sprintf("select (created_at = '%s')::text from catalog.product_merge where id = %d", m.MergedAt.Format(time.RFC3339Nano), m.MergeId)); at != "true" {
+				t.Errorf("POS-03/S166 merged at %v", m.MergedAt)
+			}
+			out = append(out, fmt.Sprint(m.MergeId, " ", m.ProductId, " ", m.TradeName, " ", strength, " ", m.Unit, " ", m.Factor, " ", by, " ", m.BillsWithMainSinceMerge))
+		}
+		return strings.Join(out, ", ")
+	}
+	other := func(qty int32) Line {
+		l := pieces(1, qty)
+		l.Product, l.Unit, l.UnitName = 3, 4, "ชิ้น"
+		return l
+	}
+	merge := func(product, unit, by int) {
+		s.run(t, fmt.Sprintf("insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) select 1, %d, 1, id, factor, %d from catalog.product_unit where id = %d", product, by, unit))
+	}
+
+	s.record(t, till, 1, bill(1, pieces(1, 1)))
+	equal(t, "POS-03/S166 nothing", says(till, 1), "")
+	merge(2, 2, 1)
+	equal(t, "POS-03/S166 no bill since", says(till, 1), "1 2 Made-up B 5 made up กล่อง 10 สมมติ เจ้าของ 0")
+	s.record(t, till, 2, bill(2, pieces(2, 1)))
+	s.record(t, till, 3, bill(3, pieces(1, 1), pieces(1, 2))) // once
+	s.record(t, till, 4, bill(4, other(1)))                   // another product
+	s.record(t, till, 5, with(bill(5, pieces(1, 1)), func(b *Bill) { b.SoldAt = time.Now().AddDate(0, 0, -1).Format(time.RFC3339) }))
+	s.record(t, branch, 1, bill(1, pieces(1, 1)))
+	merge(3, 1, 2)
+	s.record(t, till, 6, bill(6, other(1)))
+	equal(t, "POS-03/S166 every bill with the main one that came since, of each merge", says(till, 1), "1 2 Made-up B 5 made up กล่อง 10 สมมติ เจ้าของ 4, 2 3 Made-up C - เม็ด 1 - 1")
+	equal(t, "POS-03/S166 in the other shop", says(branch, 1), "1 2 Made-up B 5 made up กล่อง 10 - 1, 2 3 Made-up C - เม็ด 1 สมมติ บริษัทอื่น 0")
+	equal(t, "POS-03/S166 not on the page of a merged one, or of another group", says(till, 2)+says(db.Actor{Shop: 3, Staff: 3}, 1), "")
+	s.run(t, splitAll)
+	equal(t, "POS-03/S166 split", says(till, 1), "")
 }

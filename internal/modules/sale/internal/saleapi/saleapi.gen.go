@@ -1270,6 +1270,31 @@ type LotMoveReturn struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// MergedProduct defines model for MergedProduct.
+type MergedProduct struct {
+	// BillsWithMainSinceMerge All bills of this shop with the main product that came since the merge, whichever of the two the seller chose
+	BillsWithMainSinceMerge int64 `json:"billsWithMainSinceMerge"`
+
+	// Factor Of that unit
+	Factor   int32     `json:"factor"`
+	MergeId  int64     `json:"mergeId"`
+	MergedAt time.Time `json:"mergedAt"`
+
+	// MergedBy Who did. Null: somebody of another shop, whose name is not said here
+	MergedBy     *string `json:"mergedBy"`
+	ProductId    int64   `json:"productId"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
+
+	// Unit The unit of the main product that one base unit of this one counts as
+	Unit string `json:"unit"`
+}
+
+// MergedProducts defines model for MergedProducts.
+type MergedProducts struct {
+	Products []MergedProduct `json:"products"`
+}
+
 // OfflineReturnResult ok: it is recorded, also when people have to look at it. kept: it is no return of the bill, and people get to see all of it: it cannot be read, its eventId is of another one, another device sold the bill, or the bill itself could not be recorded. After both the device need not send it again. no_bill: the bill did not come to this shop yet, so send it again after the bill. not_kept: the server does not have it, so the device keeps it and sends it again later
 type OfflineReturnResult string
 
@@ -1893,7 +1918,7 @@ type ShiftEvents struct {
 	// Clock As clock of sendBill
 	Clock *string `json:"clock"`
 
-	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused, cut or settle. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and it has no staffId and no amount. Nobody opens nextShiftId again. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return of the shift that returnGoods did not answer yet, so its cash was still in what was counted. settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count, but of whatever shift, also one that was counted before: each that the device still does not know of, as its cash is in the drawer. Not one from before somebody opened a shift and said what was in the drawer, as that had it. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
+	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused, cut or settle. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and it has no staffId and no amount. Nobody opens nextShiftId again. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return that returnGoods did not answer yet, so its cash was still in what was counted: of whatever shift, also one that was closed or counted before, but not from before somebody opened a shift and said what was in the drawer, as that had it. settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
 	Events []string `json:"events"`
 }
 
@@ -2180,6 +2205,9 @@ type ServerInterface interface {
 	// ListForOwner What happened in the sales of this shop that the owner may want to look at, first the bill that came last
 	// (GET /api/owner-list)
 	ListForOwner(c fiber.Ctx, params ListForOwnerParams) error
+	// ListMergedProducts What is merged into a product now, the first that was merged first
+	// (GET /api/products/{id}/merged)
+	ListMergedProducts(c fiber.Ctx, id Id) error
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(c fiber.Ctx) error
@@ -2633,6 +2661,35 @@ func (siw *ServerInterfaceWrapper) ListForOwner(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListMergedProducts operation middleware
+func (siw *ServerInterfaceWrapper) ListMergedProducts(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListMergedProducts(c, id)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // GetSaleSet operation middleware
 func (siw *ServerInterfaceWrapper) GetSaleSet(c fiber.Ctx) error {
 
@@ -2876,6 +2933,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	for _, m := range options.Middlewares {
 		router.Use(fiber.Handler(m))
 	}
+
+	router.Get(options.BaseURL+"/api/products/:id/merged", wrapper.ListMergedProducts)
 
 	router.Get(options.BaseURL+"/api/bills", wrapper.ListBills)
 
@@ -3247,6 +3306,35 @@ func (response ListForOwnerdefaultJSONResponse) VisitListForOwnerResponse(ctx fi
 	return ctx.JSON(&response.Body)
 }
 
+type ListMergedProductsRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type ListMergedProductsResponseObject interface {
+	VisitListMergedProductsResponse(ctx fiber.Ctx) error
+}
+
+type ListMergedProducts200JSONResponse MergedProducts
+
+func (response ListMergedProducts200JSONResponse) VisitListMergedProductsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListMergedProductsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListMergedProductsdefaultJSONResponse) VisitListMergedProductsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type GetSaleSetRequestObject struct {
 }
 
@@ -3484,6 +3572,9 @@ type StrictServerInterface interface {
 	// ListForOwner What happened in the sales of this shop that the owner may want to look at, first the bill that came last
 	// (GET /api/owner-list)
 	ListForOwner(ctx context.Context, request ListForOwnerRequestObject) (ListForOwnerResponseObject, error)
+	// ListMergedProducts What is merged into a product now, the first that was merged first
+	// (GET /api/products/{id}/merged)
+	ListMergedProducts(ctx context.Context, request ListMergedProductsRequestObject) (ListMergedProductsResponseObject, error)
 	// GetSaleSet All that this device needs to sell without the server, also when it is locked
 	// (GET /api/sale-set)
 	GetSaleSet(ctx context.Context, request GetSaleSetRequestObject) (GetSaleSetResponseObject, error)
@@ -3880,6 +3971,33 @@ func (sh *strictHandler) ListForOwner(ctx fiber.Ctx, params ListForOwnerParams) 
 		return err
 	} else if validResponse, ok := response.(ListForOwnerResponseObject); ok {
 		if err := validResponse.VisitListForOwnerResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListMergedProducts operation middleware
+func (sh *strictHandler) ListMergedProducts(ctx fiber.Ctx, id Id) error {
+	var request ListMergedProductsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListMergedProducts(ctx.Context(), request.(ListMergedProductsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMergedProducts")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListMergedProductsResponseObject); ok {
+		if err := validResponse.VisitListMergedProductsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

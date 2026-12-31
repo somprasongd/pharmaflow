@@ -11,7 +11,7 @@ import type { Failed, Store } from './store'
 const months = orNull(is<number>((x) => isWhole(x, 0)))
 const label = fields<DrugLabel>({
   code: text, release: id, isChecked: yesOrNo, name: text, audience: oneOf(LabelAudience), minAgeMonths: months, maxAgeMonths: months, doseSource: oneOf(LabelDoseSource), hasUnsourced: yesOrNo, note: orNull(text),
-  lines: list(fields<LabelLine>({ field: oneOf(LabelLineField), text })), hasDose: yesOrNo, usedFor: orNull(text), howToUse: orNull(text), warnings: orNull(text), notice: orNull(text),
+  lines: list(fields<Pick<LabelLine, 'field' | 'text'>>({ field: oneOf(LabelLineField), text })), hasDose: yesOrNo, usedFor: orNull(text), howToUse: orNull(text), warnings: orNull(text), notice: orNull(text),
   sources: list(fields<LabelSource>({ kind: text, title: text, url: text, section: orNull(text) })),
 })
 const chosen = list(fields<ChosenLabel>({ code: text, audience: oneOf(LabelAudience), symptom: orNull(text), version: id }))

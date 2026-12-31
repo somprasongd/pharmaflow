@@ -9,7 +9,8 @@ import { readEntry, type Entry } from '@/local/entry'
 import { billRoom, tryBillDiscount, tryPrice, whyNoDiscount, type Tried } from '@/local/give'
 import { newIn, nothingNoted, stillNoted, withNoted, type Noted } from '@/local/noted'
 import { newKey } from '@/local/new-key'
-import { shownOf, withReal, withWas } from '@/local/added-products'
+import { mainIn, mainsOf, shownOf, withReal, withWas, type Mains } from '@/local/added-products'
+import { standIns, withMain } from '@/local/merged-products'
 import type { NewProduct } from '@/local/new-product'
 import type { OpenBill, OpenBills } from '@/local/open-bill'
 import type { OtherPaid } from '@/local/paid'
@@ -98,6 +99,31 @@ function settle(now: State, its: Now): State {
   return { ...now, cart: next, approvals, lost, noted, names: news.length ? new Map([...now.names, ...news]) : now.names }
 }
 
+const oldUnit = { kind: 'warn' as const, title: 'จำนวนในบิลยังเป็นของหน่วยเดิม นับใหม่ก่อนขาย' }
+/** With the main product in place of each that is the same as it. Whoever sells is told once of another name or unit, of lines that became one, and of what does not hold any more. */
+const tooMuch = 'ยังรับเงินไม่ได้ เพราะจำนวนมากเกินไปเมื่อนับเป็นหน่วยของร้าน'
+function turnMain(before: State, around: Now, mains: Mains): State {
+  const { cart, turned, cleared, tooMany } = withMain(before.cart, around, mains)
+  const [old, over] = [before.troubles.find(({ title }) => title === tooMuch), tooMany.map(({ productId, unitId, quantity }) => {
+    const [unit, main] = [before.cart.seen.find((s) => s.productId === productId)!.units.find(({ id }) => id === unitId)!, mainIn(mains, productId)!]
+    return `${before.names.get(productId) ?? `สินค้าเลข ${productId}`} ${quantity.toLocaleString('en-US')} ${unit.name} เท่ากับ ${(quantity * unit.factor).toLocaleString('en-US')} ${around.products.get(main.product)!.units.find(({ id }) => id === main.unit)!.name}`
+  }).join(' · ')]
+  const text = over && `${over} · บรรทัดหนึ่งขายได้ไม่เกิน 9,999 ลดจำนวน แล้วขายที่เหลือในบิลอื่น`
+  const left = (old?.text ?? '') === text ? before : { ...before, troubles: before.troubles.filter((each) => each !== old) }
+  const now = text && left !== before ? tell(left, { kind: 'block', title: tooMuch, text }) : left
+  if (cart === now.cart) return now
+  const words = turned.map(({ from, to, into }) => {
+    const [seen, its] = [now.cart.seen.find((s) => s.productId === from.productId), around.products.get(to.productId)!]
+    const names = [now.names.get(from.productId) ?? `สินค้าเลข ${from.productId}`, nameInSale(its)]
+    const units = [seen, its].map((each, i) => each?.units.find(({ id }) => id === [from, to][i]!.unitId)?.name ?? '')
+    const [was, is] = names.map((name, i) => (units[0] === units[1] ? name : `${name} ${[from, to][i]!.quantity.toLocaleString('en-US')} ${units[i]}`))
+    return was === is && into === null ? [] : [`${was} เป็น ${is}${into === null ? '' : ' รวมกับบรรทัดที่มีอยู่'}`]
+  })
+  const told = [...new Set(words.flat())].join(' · ')
+  const next = told ? tell({ ...now, cart }, { kind: 'warn', title: 'สินค้าในบิลเป็นตัวเดียวกับสินค้าของร้าน', text: told }) : { ...now, cart }
+  return cleared.length ? tell(next, { kind: 'warn', title: clearedWords(cleared), text: [[...new Set(cleared.flatMap(({ key }) => turned.flatMap(({ from, to }) => (from.key === key ? [nameInSale(around.products.get(to.productId)!)] : []))))].join(' · '), wasWords(cleared)].filter(Boolean).join(' · ') }) : next
+}
+
 /** With what the server made of the new products in it. Whoever sells is told of another name, as that is on the receipt. */
 function turnReal(now: State, { products }: Now): State {
   const cart = withReal(now.cart, products)
@@ -106,7 +132,7 @@ function turnReal(now: State, { products }: Now): State {
     return before && after && before !== after ? [`${before} เป็น ${after}`] : []
   }))
   const uncounted = now.cart.lines.filter((l, i) => l.productId !== cart.lines[i]!.productId && l.quantity === cart.lines[i]!.quantity && products.get(l.productId)?.units.some(({ id, factor }) => id === l.unitId && factor !== 1))
-  const next = uncounted.length ? tell({ ...now, cart }, { kind: 'warn', title: 'จำนวนในบิลยังเป็นของหน่วยเดิม นับใหม่ก่อนขาย', text: `เปลี่ยนเป็นหน่วยเล็กที่สุดแล้วเกิน 9,999 · ${uncounted.map(({ productId, quantity }) => `${nameInSale(products.get(productId)!)} ${quantity.toLocaleString('en-US')}`).join(' · ')}` }) : { ...now, cart }
+  const next = uncounted.length ? tell({ ...now, cart }, { ...oldUnit, text: `เปลี่ยนเป็นหน่วยเล็กที่สุดแล้วเกิน 9,999 · ${uncounted.map(({ productId, quantity }) => `${nameInSale(products.get(productId)!)} ${quantity.toLocaleString('en-US')}`).join(' · ')}` }) : { ...now, cart }
   return names.size ? tell(next, { kind: 'warn', title: 'ชื่อสินค้าในบิลเปลี่ยนตามรายการของร้าน', text: [...names].join(' · ') }) : next
 }
 
@@ -120,7 +146,7 @@ function readDay(set: SaleInput['set'], today: string) {
   // One that the server has by now is found as that, and stays here for the bills that have it.
   const catalogue = catalogueOf(shownOf(day.products))
   for (const { id } of catalogue.wrong) day.products.delete(id)
-  return { day, catalogue, unread: set.products.length - day.products.size }
+  return { day, catalogue, mains: mainsOf(set.products), unread: set.products.length - day.products.size }
 }
 
 /** A new page: with the bill that was open here, if there is one. */
@@ -138,10 +164,10 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   const [time, setTime] = useState(look)
   // New data never counts with an older time.
   if (time.set !== set) setTime(look())
-  const { day, catalogue, unread } = useMemo(() => readDay(set, time.today), [set, time.today])
-  const around = useMemo((): Now => ({ ...day, ...shop, person, at: time.at, isOnCredit: false }), [day, shop, person, time.at])
+  const { day, catalogue, mains, unread } = useMemo(() => readDay(set, time.today), [set, time.today])
+  const fresh = useMemo((): Now => ({ ...day, ...shop, person, at: time.at, isOnCredit: false }), [day, shop, person, time.at])
   // One after the other, each with the cart of the one before, also when two scans come before the page is drawn again.
-  const [state, act] = useReducer((now: State, next: (now: State) => State) => next(now), null, () => begin(input, around))
+  const [state, act] = useReducer((now: State, next: (now: State) => State) => next(now), null, () => begin(input, fresh))
   const { cart, names, approvals, onDuty, pins } = state
   const payment = useSyncExternalStore(bills.watch, () => bills.stateOf(cart.id))
   const [bill, setBill] = useState({ billId, turn })
@@ -149,13 +175,14 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     setBill({ billId, turn })
     const isTurn = bill.turn !== turn
     const back = isTurn ? bills.of(set) : null
-    act((now) => nextBill(now, billId, around, back && 'cart' in back ? back : null, isTurn && turn.how ? turnWords[turn.how] : ''))
+    act((now) => nextBill(now, billId, fresh, back && 'cart' in back ? back : null, isTurn && turn.how ? turnWords[turn.how] : ''))
   }
 
   // Not while some of it may have been sold as the new product: it would look like another sale, and nobody would be told.
   const mayBeSold = useSyncExternalStore(bills.watch, () => bills.mayBeSold(cart.id))
   const mayTurnReal = !payment && !mayBeSold
-  useEffect(() => { act((now) => settle(mayTurnReal && now.cart.id === cart.id ? turnReal(now, around) : now, around)); bills.ageWaiting(around) }, [around, bills, cart.id, mayTurnReal])
+  const around = useMemo((): Now => (mayTurnReal ? fresh : standIns(cart, names, fresh, mains)), [fresh, mayTurnReal, cart, names, mains])
+  useEffect(() => { act((now) => settle(mayTurnReal && now.cart.id === cart.id ? turnReal(turnMain(now, around, mains), around) : now, around)); bills.ageWaiting(around) }, [around, bills, cart.id, mains, mayTurnReal])
   // Its goods are not here any more, also while it waits for the number of the next one.
   if (payment === 'sold' && cart.id === billId && cart.lines.length) act((now) => nextBill(now, billId, around))
   // It may have been sold before all of it went out. What comes next is for somebody else, who has to get a bill too.
@@ -223,15 +250,18 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     if (!because.length) return add(product, unit, quantity, note)
     warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${called(product)} (${unit.name})`, text: [whyNot(product, because), note].filter(Boolean).join(' · ') })
   }
+  /** The main one, when it was found to be the same while its button was still there. */
+  const productOf = (id: number) => around.products.get(id) ?? around.products.get(mainIn(mains, id)?.product ?? 0)
+  const unitFor = (id: number) => (around.products.has(id) ? undefined : mainIn(mains, id)?.unit)
   /** A quick button. before: what stood in the search. A quantity that waits there is for this one, as for a scan. */
   function press(id: number, before: string) {
     const entry = readEntry(before)
     if (entry.is === 'wrong_quantity') return take(entry)
     const isCount = entry.is === 'words' && !entry.words
     const [quantity, note] = isCount ? [entry.quantity, ''] : [1, unusedNote(before.trim())]
-    const product = around.products.get(id)
+    const product = productOf(id)
     if (!product) return warn({ kind: 'block', title: `ยังไม่ได้ใส่ ${nameOf(id)}`, text: ['เครื่องนี้อ่านข้อมูลของสินค้านี้ไม่ได้', note].filter(Boolean).join(' · ') })
-    put({ product, unit: unitOf(product, 1), because: product.cannotSellBecause.filter(isRefused) }, quantity, note)
+    put({ product, unit: unitOf(product, 1, unitFor(id)), because: product.cannotSellBecause.filter(isRefused) }, quantity, note)
   }
   /** Of a number that is on several, as they are now: that may be other than when it was scanned. */
   function choose(code: string, { product, unit }: Place, quantity: number) {
@@ -262,13 +292,14 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
   }
 
   /** What a quick button says: the unit that a press puts in, whatever the quantity, at the price that its line gets then. */
-  function quickOffer(product: SaleProduct, count: number) {
-    const unit = offerOf(product, 1)?.unit
+  function quickOffer(id: number, count: number) {
+    const product = productOf(id)
+    const unit = product && offerOf(product, 1, unitFor(id))?.unit
     return unit && offerOf(product, (plainOf(cart, product.id, unit.id)?.quantity ?? 0) + count, unit.id)
   }
 
   /** Without a unit the cart refuses it, and says so. */
-  const unitOf = (product: SaleProduct, quantity: number) => offerOf(product, quantity)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}`, factor: 1, barcodes: [] }
+  const unitOf = (product: SaleProduct, quantity: number, unitId?: number) => offerOf(product, quantity, unitId)?.unit ?? { id: 0, name: `หน่วย${UNKNOWN}`, factor: 1, barcodes: [] }
 
   const close = (id: number) => act((now) => ({ ...now, troubles: now.troubles.filter((each) => each.id !== id) }))
   /** What it said is not so any more. still: the text of what is. */
@@ -354,6 +385,6 @@ export function useSale(input: SaleInput & { bills: OpenBills }) {
     const isWhole = /[*๕]\s*$/.test(before) || (whole.is === 'code' && catalogue.scan(whole.code).is !== 'unknown')
     take(isWhole ? whole : readEntry(keys, true), isWhole ? '' : before.trim())
   }
-  return { ...state, mayBeSold, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, swap, choose, take, press, takeScan, refuseScan, offerOf, quickOffer, unitOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
+  return { ...state, mayBeSold, lost: lossesNow(approvals, state.lost), payment, around, catalogue, unread, result, run, add, swap, choose, take, press, takeScan, refuseScan, offerOf, quickOffer, productOf, unitOf, nameOf, turn, warn, close, closeOf, closeBefore, accept, checkPin, approve, approvers, tryOn, tryOnBill, roomOfBill, ceiling: ceilingNow(around), whyNotLower, checkNow, confirmInDate, takeOver, renew, note, newOf, totalOf }
 }
 export type Sale = ReturnType<typeof useSale>

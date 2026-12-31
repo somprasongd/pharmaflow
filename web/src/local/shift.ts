@@ -56,7 +56,7 @@ export const rowsOf = (db: Dexie, here: HereNow) => shiftsOf(db).toArray().then(
 }))
 const nthOf = ({ nth = 0 }: ShiftRow) => nth
 /** Those that were opened, the last one first. */
-const opensOf = (rows: readonly ShiftRow[]) => rows.filter(isBegin).toSorted((a, b) => nthOf(b) - nthOf(a))
+export const opensOf = (rows: readonly ShiftRow[]) => rows.filter(isBegin).toSorted((a, b) => nthOf(b) - nthOf(a))
 /** The one that is open now: only the last one may be. */
 export function openOf(rows: readonly ShiftRow[]) {
   const [last] = opensOf(rows)
@@ -69,12 +69,20 @@ export const unreadOf = (rows: readonly ShiftRow[], damaged: readonly ShiftRow[]
   damaged.filter((r) => !['count', 'cash_in', 'cash_out', 'return', 'unused'].includes(r.kind) && !opensOf(rows)[0]?.over?.includes(r.id))
 /** The count that says what was in the drawer when the shift before this one was cut. */
 export const laterIn = (rows: readonly ShiftRow[], { shiftId, cut }: ShiftRow) => rows.find((r) => r.shiftId === shiftId && cut && r.later?.of.includes(cut.shiftId))
-/** What was in the drawer at first, or what the count for the shift before made of it, or else the first count. */
+/** The count that says what was in the drawer at first: that one, or the first one when nobody said it. */
+export const toldIn = (rows: readonly ShiftRow[], open: ShiftRow) =>
+  laterIn(rows, open) ?? (open.amountSatang === null ? rows.find((r) => r.shiftId === open.shiftId && typeof r.floatSatang === 'number') : undefined)
+/** The returns that nobody knew the outcome of when somebody counted. */
+export function namedIn({ later, text }: ShiftRow): readonly unknown[] {
+  if (later) return later.unknown
+  try { const its: unknown = JSON.parse(text); return isObject(its) && Array.isArray(its.unknownReturns) ? its.unknownReturns : [] } catch { return [] }
+}
+/** What was in the drawer at first, as far as anybody knows. */
 export function floatOf(rows: readonly ShiftRow[], open: ShiftRow) {
-  const its = laterIn(rows, open)
-  if (!its) return open.amountSatang ?? rows.find((r) => r.shiftId === open.shiftId && typeof r.floatSatang === 'number')?.floatSatang ?? null
+  const its = toldIn(rows, open)
+  if (!its) return open.amountSatang
   // The money of a return of a shift before was still there, and nobody knew. One of this shift is in its own sum.
-  const paid = rows.filter((r) => r.kind === 'return' && !isUnknown(r) && r.shiftId !== open.shiftId && its.later!.unknown.includes(r.id))
+  const paid = rows.filter((r) => r.kind === 'return' && !isUnknown(r) && r.shiftId !== open.shiftId && namedIn(its).includes(r.id))
   return paid.reduce((sum, r) => sum === null ? null : sum - r.amountSatang!, its.floatSatang ?? null)
 }
 

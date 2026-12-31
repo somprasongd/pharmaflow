@@ -2,7 +2,7 @@
   "about": [
     "กรณีทดสอบการนับเงินของรอบที่ตัดยอดแล้วทีหลัง กติกาอยู่ใน docs/design/02-flows-rules.md หัวข้อเวลาปิดยอด · ทุกอย่างเป็นค่าสมมติ · เครื่องขายและเซิร์ฟเวอร์คิดด้วยไฟล์เดียวกัน",
     "เงินทุกช่องเป็นสตางค์ · float คือเงินเริ่มต้นที่คนใส่ตอนเปิดรอบแรก null คือไม่ทราบ · steps คือสิ่งที่ทำที่เครื่องตามลำดับ: sell บิลเงินสด (satang คือเงินที่ได้จริงหลังปัดเศษ rounding) return คืนเงินสด in out เงินเข้าออก cut ตัดยอดแล้วเปิดรอบถัดไป count นับระหว่างรอบ settle นับทั้งลิ้นชักให้รอบที่ตัดแล้ว",
-    "return ที่ isUnknown คือใบคืนที่เครื่องยังไม่รู้ผลตอน settle ครั้งถัดไป แล้วมารู้ว่าคืนจริง เงินยังอยู่ในลิ้นชักตอนนับ · isLate คือมาถึงเซิร์ฟเวอร์หลังการนับ · settle ที่ isStillUnknown คือหลังนับแล้วเครื่องก็ยังไม่รู้ผล ครั้งถัดไปจึงต้องบอกอีก · isExpectedUnknown คือตอนนั้นยังไม่มีใครรู้ว่าควรมีเท่าไร",
+    "return ที่ isUnknown คือใบคืนที่เครื่องยังไม่รู้ผลตอน settle ครั้งถัดไป แล้วมารู้ว่าคืนจริง เงินยังอยู่ในลิ้นชักตอนนับ · isLate คือมาถึงเซิร์ฟเวอร์หลังการนับ · settle ที่ isStillUnknown คือหลังนับแล้วเครื่องก็ยังไม่รู้ผล ครั้งถัดไปจึงต้องบอกอีก · count ที่ isSilent คือการนับที่ไม่ได้บอกใบคืนที่ยังไม่รู้ผล · isExpectedUnknown คือตอนนั้นยังไม่มีใครรู้ว่าควรมีเท่าไร",
     "settle: for คือรอบที่นับ นับรอบแรกเป็น 1 · satang คือเงินทั้งลิ้นชัก · removed คือที่นำออก · isClosing คือปิดร้านแล้ว · close คือปิดรอบแบบปกติ open คือเปิดรอบถัดไปโดยไม่ใส่เงินเริ่มต้น",
     "shifts คือผลของทุกรอบ รอบแรกก่อน: float เงินเริ่มต้น expected ที่ควรมี counted เงินของรอบนั้น (รอบที่ปิดด้วยการนับคือทั้งลิ้นชัก) difference ผลต่าง unpaid ใบคืนที่ยังไม่จ่ายตอนนับ · null คือไม่ทราบหรือยังไม่มี · differenceIn คือรอบที่มีผลต่างของรอบนี้ (ของรอบที่เดินต่อ คือส่วนก่อนการนับ) · checks คือเหตุให้คนดู · waits คือยังรอนับ",
     "isServerOnly คือสิ่งที่เครื่องขายไม่ทำ เพราะเครื่องนับทุกรอบที่ค้างพร้อมกันเสมอ เซิร์ฟเวอร์ต้องไม่บอกยอดผิดแม้ได้รับ"
@@ -50,8 +50,8 @@
     { "name": "PAY-08/S83 ใบคืนของรอบที่นับไปแล้ว ยังไม่รู้ผลตอนนับครั้งถัดไป", "float": 50000,
       "steps": [{ "do": "sell", "satang": 100000 }, { "do": "return", "satang": 10000, "isUnknown": true }, { "do": "cut" }, { "do": "settle", "for": [1], "satang": 150000, "isStillUnknown": true }, { "do": "cut" }, { "do": "settle", "for": [2], "satang": 150000 }],
       "shifts": [{ "float": 50000, "expected": 140000, "counted": 140000, "difference": 0, "unpaid": 10000 }, { "float": 140000, "expected": 140000, "counted": 140000, "difference": 0, "unpaid": 10000 }, { "float": 140000, "expected": 140000, "counted": null, "difference": null, "differenceIn": 2 }] },
-    { "name": "PAY-08/S70 การนับระหว่างรอบที่บอกเงินเริ่มต้น รวมเงินของใบคืนรอบก่อนที่ยังไม่รู้ผล", "float": null,
-      "steps": [{ "do": "sell", "satang": 100000 }, { "do": "return", "satang": 10000, "isUnknown": true }, { "do": "cut" }, { "do": "count", "satang": 150000 }, { "do": "cut" }, { "do": "settle", "for": [1, 2], "satang": 150000, "isExpectedUnknown": true }],
+    { "name": "PAY-08/S70 การนับที่บอกเงินเริ่มต้นไม่ได้บอกใบคืนที่ยังไม่รู้ผล", "float": null,
+      "steps": [{ "do": "sell", "satang": 100000 }, { "do": "return", "satang": 10000, "isUnknown": true }, { "do": "cut" }, { "do": "count", "satang": 150000, "isSilent": true }, { "do": "cut" }, { "do": "settle", "for": [1, 2], "satang": 150000, "isExpectedUnknown": true }],
       "shifts": [{ "differenceIn": 2 }, { "float": 140000, "expected": 140000, "counted": 140000, "difference": 0, "unpaid": 10000 }, { "float": 140000, "expected": 140000, "counted": null, "difference": null, "differenceIn": 2 }] },
     { "name": "PAY-08/S70 การนับระหว่างรอบบอกใบคืนที่ยังไม่รู้ผลไว้แล้ว", "float": null,
       "steps": [{ "do": "sell", "satang": 100000 }, { "do": "cut" }, { "do": "return", "satang": 10000, "isUnknown": true }, { "do": "count", "satang": 150000 }, { "do": "cut" }, { "do": "settle", "for": [1, 2], "satang": 149000 }],

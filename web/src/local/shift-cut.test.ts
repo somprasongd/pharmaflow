@@ -259,7 +259,7 @@ async function waits() {
   await page.sell(2, at('18:05'))
   return { page, before }
 }
-interface Step { do: string; satang?: number; rounding?: number; for?: number[]; removed?: number; isClosing?: boolean; isUnknown?: boolean; isStillUnknown?: boolean; isExpectedUnknown?: boolean }
+interface Step { do: string; satang?: number; rounding?: number; for?: number[]; removed?: number; isClosing?: boolean; isUnknown?: boolean; isStillUnknown?: boolean; isExpectedUnknown?: boolean; isSilent?: boolean }
 interface End { float?: number | null; expected?: number | null; counted?: number | null; difference?: number | null; unpaid?: number }
 // A device counts for all that wait, so it never does what isServerOnly has.
 const cases = (counted.cases as { name: string; float: number | null; steps: Step[]; shifts: End[]; isServerOnly?: boolean }[]).filter((c) => !c.isServerOnly)
@@ -280,7 +280,7 @@ test.each(cases)('PAY-08/S70 PAY-08/S96 PAY-08/S97 PAY-08/S98 PAY-08/S103 $name:
       // No page counts one shift while another waits. What is kept may still have that.
       const floatSatang = satang - (await page.view()).netSatang!
       await page.does({ kind: 'cash_in', amountSatang: satang, reason: 'สมมติ' }, now)
-      await page.db.table('shifts').where('id').equals((await page.rows()).at(-1)!.id).modify({ kind: 'count', floatSatang })
+      await page.db.table('shifts').where('id').equals((await page.rows()).at(-1)!.id).modify({ kind: 'count', floatSatang, text: JSON.stringify({ unknownReturns: more.isSilent ? [] : unknown.map(([n]) => uuid(n)) }) })
     }
     else if (does === 'cut') {
       now = at('18:00', Math.ceil((now - at('18:00')) / day))
@@ -350,6 +350,40 @@ test('PAY-08/S94 PAY-08/S99 PAY-08/S100 a sum that nobody saw, one that is off w
   expect(await adds('18:01', {}, 1)).toEqual({ is: 'refused', because: 'not_open' })
   const { uncounted } = await page.view()
   expect([await page.story(), uncounted.length]).toEqual(['open, bill 1, cut 01 18:00, bill 2, bill 3, cut 02 18:00', 2])
+})
+test.each([['settle', true], ['settle', false], ['close', true], ['close', false]] as const)('PAY-08/S71 a return of a shift that was counted, whose outcome comes while somebody counts for %s, is something new (they see the sums: %s), and one that was refused is not', async (kind, seesExpected) => {
+  const page = await ready()
+  await page.does({ kind: 'open', amountSatang: 50_000 }, at('09:00'), null)
+  for (const n of [701, 702]) await page.gives(n, at('12:00'), 1_000, false)
+  await page.sell(1, at('18:05'))
+  await page.does(settle(52_400), at('18:07'))
+  if (kind === 'settle') await page.shifts.cut(at('18:00', 1))
+  const [when, { id: shiftId }] = [at('18:08', kind === 'settle' ? 1 : 0), await page.open()]
+  const adds = (id: number, { mark, netSatang: net = null, expectedSatang = null }: Awaited<ReturnType<typeof page.view>>) => page.shifts.add({ till: here, id: uuid(id), shiftId, staffId: 3, at: when, seesExpected, mark,
+    what: kind === 'settle' ? settle(52_400, { reason: 'สมมติ' }) : { kind, amountSatang: 52_400, reason: 'สมมติ', shownExpectedSatang: seesExpected ? expectedSatang : null, shownCashSatang: seesExpected ? net : null } })
+  const before = await page.view(seesExpected)
+  await page.gives(702, when, 1_000, 'refused')
+  expect((await page.view()).mark).toBe(before.mark)
+  await page.gives(701, when, 1_000, true)
+  expect(await adds(991, before)).toEqual({ is: 'refused', because: 'changed' })
+  expect(await adds(992, await page.view(seesExpected))).toMatchObject({ is: 'added' })
+})
+test.each([['nobody', null, 51_400], ['nobody (and there is a count during the shift)', null, 51_400, 52_400], ['somebody', 51_200, 52_400]] as [string, number | null, number, number?][])('PAY-08/S72 PAY-08/S70 %s said what was in the drawer after a shift was closed with a return that nobody knows about, and the count tells of it, or not', async (_, amountSatang, expected, counts) => {
+  const page = await ready()
+  await page.does({ kind: 'open', amountSatang: 50_000 }, at('09:00'), null)
+  await page.sell(1, at('12:00'))
+  await page.gives(701, at('12:01'), 1_000, false)
+  await page.does({ kind: 'close', amountSatang: 51_200 }, at('12:02'))
+  if (amountSatang) await page.does({ kind: 'open', amountSatang }, at('12:03'), null)
+  await page.sell(2, at('12:04'))
+  if (counts) await page.does({ kind: 'count', amountSatang: counts }, at('12:05'))
+  await page.sell(3, at('18:01')) // after the cut
+  expect((await page.view()).cutSatang).toBe(amountSatang || counts ? 52_400 : null)
+  await page.does(settle(53_600), at('18:02'))
+  expect([text((await page.rows()).at(-1))['unknownReturns'], (await page.view()).expectedSatang]).toEqual([amountSatang ? undefined : [uuid(701)], 53_600])
+  const { mark } = await page.view()
+  await page.gives(701, at('18:03'), 1_000, true)
+  expect([(await page.view()).expectedSatang, (await page.view()).mark === mark]).toEqual([expected + 1_200, !!amountSatang])
 })
 test('PAY-08/S101 two tabs at once, and a second press, count once', async () => {
   const [{ page }, other] = [await waits(), tab()]

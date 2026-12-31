@@ -33,7 +33,7 @@ type laterCase struct {
 		Removed                      *int
 		For                          []int
 		IsClosing, IsUnknown, IsLate bool
-		IsStillUnknown               bool
+		IsStillUnknown, IsSilent     bool
 	}
 	Shifts []struct {
 		Float, Expected, Counted, Difference *int64
@@ -46,7 +46,7 @@ type laterCase struct {
 
 // sent is what device 1 sends of a case, in its order, and which of these came after all the others. At place n is what has number n + 1.
 func (c laterCase) sent() (all, late []any) {
-	all, unknown, own, shift := []any{ofShift(1, 1, "open", `,"amountSatang":`+body(c.Float))}, []string{}, []string{}, 1
+	all, unknown, shift := []any{ofShift(1, 1, "open", `,"amountSatang":`+body(c.Float))}, []string{}, 1
 	for i, step := range c.Steps {
 		seq := i + 2
 		var one any
@@ -60,14 +60,13 @@ func (c laterCase) sent() (all, late []any) {
 			one = giving(byte(seq), step.Satang/1000)
 			if step.IsUnknown {
 				unknown = append(unknown, fmt.Sprintf("%02x000000-0000-0000-0000-000000000000", 100+seq))
-				own = append(own, unknown[len(unknown)-1])
 			}
 		case "in", "out":
 			one = ofShift(shift, seq, "cash_"+step.Do, fmt.Sprintf(`,"amountSatang":%d,"reason":"x"`, step.Satang))
 		case "count":
-			one = ofShift(shift, seq, "count", fmt.Sprintf(`,"amountSatang":%d,"unknownReturns":%s`, step.Satang, body(own)))
+			one = ofShift(shift, seq, "count", fmt.Sprintf(`,"amountSatang":%d,"unknownReturns":%s`, step.Satang, body(map[bool][]string{false: unknown}[step.IsSilent])))
 		case "cut":
-			one, shift, own = cut(shift, shift+1, seq), shift+1, []string{}
+			one, shift = cut(shift, shift+1, seq), shift+1
 		case "settle":
 			one = settles(shift, seq, int(step.Satang), fmt.Sprintf(`,"isClosing":%t,"removedSatang":%s,"unknownReturns":%s`, step.IsClosing, body(step.Removed), body(unknown)), step.For...)
 			if !step.IsStillUnknown {
@@ -206,6 +205,11 @@ func TestWhatIsOddAboutACountLater(t *testing.T) {
 	equal(t, "PAY-08/S70 not known yet", s.cash(t), "0 0 1490* 1490 null, 0 0 null null null missing:1, 1 1000 null null null missing:1")
 	s.goes(t, strings.Replace(ofShift(1, 3, "unused", ""), event(3), "67000000-0000-0000-0000-000000000000", 1))
 	equal(t, "PAY-08/S70 it was refused", s.cash(t), "0 0 1490* 1490 null, 0 0 1500* 1500 -10, 1 1000 null null null")
+
+	// Also of a shift that was closed, which none of the others goes on after.
+	s.forgets(t)
+	s.goes(t, ofShift(1, 1, "open", `,"amountSatang":1000`), ofShift(1, 4, "close", `,"amountSatang":1000`), ofShift(2, 5, "open", ""), ofShift(2, 6, "count", `,"amountSatang":1000`), cut(2, 3, 7), settles(3, 8, 1000, lost, 2))
+	equal(t, "PAY-08/S70 of a closed shift", s.cash(t), "0 0 1000* 1000 null, 0 0 null null null missing:1, 0 0 1000 1000 0 missing:2")
 
 	s.forgets(t)
 	s.goes(t, ofShift(1, 1, "open", ""), cut(1, 2, 2), ofShift(2, 4, "count", `,"amountSatang":1500`+strings.TrimPrefix(lost, `,"isClosing":false`)), cut(2, 3, 5), settles(3, 6, 1490, lost, 1, 2))

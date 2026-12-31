@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -46,4 +47,24 @@ func (s *Service) WhatToChange(ctx context.Context, tx *db.Tx, id int64) (ToLabe
 		return ToLabel{}, err
 	}
 	return s.WhatToLabel(ctx, tx, id)
+}
+
+// Merged is a product that counts as another one now.
+type Merged struct {
+	ID, Product, Into int64
+	Unit              string // of Into, and one base unit of Product is as much
+	Factor            int32  // of Unit
+	Name              string
+	Strength          *string
+	At                time.Time
+	By                int64
+}
+
+// MergedInto gives what is merged into these products, the first that was merged first.
+func MergedInto(ctx context.Context, r db.Reader, products []int64) (all []Merged, err error) {
+	rows, err := catalogdb.New(r).ListMergedInto(ctx, products)
+	for _, m := range rows {
+		all = append(all, Merged{m.ID, m.ProductID, m.IntoID, m.Unit, m.Factor, m.TradeName, m.StrengthText, m.CreatedAt.Time, m.CreatedBy})
+	}
+	return all, err
 }

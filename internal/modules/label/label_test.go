@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -186,8 +187,15 @@ func TestWhatALabelSays(t *testing.T) {
 		if err != nil || len(all.Labels) == 0 {
 			t.Fatalf("LBL-03/S2 %s: %+v %v", route, all, err)
 		}
-		if got, err := json.Marshal(all.Labels[0]); err != nil || string(got) != want {
-			t.Errorf("LBL-03/S2 %s: %s %v, want %s", route, got, err, want)
+		// Whoever may copy it gets what the phrase is too, and a device what it always got.
+		copied := strings.Replace(want, `{"field":"dose","text":`, `{"field":"dose","numbers":[{"mark":"hours","value":"4–6"},{"mark":"n","value":"½"}],"phrase":"PHR-1","text":`, 1)
+		if got, err := json.Marshal(all.Labels[0]); err != nil || string(got) != copied {
+			t.Errorf("LBL-03/S2 LBL-03/S84 %s: %s %v, want %s", route, got, err, copied)
+		}
+		kept := *s.set(t, till, labelapi.LabelSet{}).Texts
+		at := slices.IndexFunc(kept, func(l labelapi.DrugLabel) bool { return l.Code == all.Labels[0].Code })
+		if got, err := json.Marshal(kept[at]); err != nil || string(got) != want {
+			t.Errorf("LBL-03/S84 a device gets %s: %s %v, want %s", route, got, err, want)
 		}
 	}
 }

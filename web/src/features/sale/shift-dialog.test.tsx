@@ -677,6 +677,36 @@ test('PAY-08/S93 PAY-08/S95 PAY-08/S104 whoever may not see the sums reads the s
   for (const words of told) for (const secret of ['ขาด', 'เกิน', 'ตรงกับ', '500.00', 'ตอนตัดยอด', 'หลังตัดยอด', 'เทียบไม่ได้']) expect(words).not.toContain(secret)
   expect([dialog().includes('รอนับเงิน'), sent((await rows())[3])]).toMatchObject([false, { kind: 'settle', isClosing: true, reason: null }])
 })
+const other = { mayMoveCash: true, seesExpected: false }
+test.each([['settle', own], ['settle', other], ['close', own], ['close', other]] as const)('PAY-08/S71 while somebody counts for %s (%o) a return of a shift before turns out to be given: that is told, what they typed stays, and nothing is kept yet', async (kind, rights) => {
+  const { db, does, rows, comes } = await atSix('cut', rights, [18, 19])
+  await does({ kind: 'open', amountSatang: 50_000 }, null)
+  const its = openStore()
+  onTestFinished(() => its.db.close())
+  const asks = { reason: 'สมมติ', isVoid: false, amountSatang: 1234, lines: [], payments: [{ method: 'cash' as const, channel: null, amountSatang: 1234 }] }
+  await act(async () => { expect(await returnStore(its).giveBack({ till, id: newKey(), billId: 5, billNo: 'RX-สมมติ-5', staffId: 1, at: Date.now(), asks })).toMatchObject({ is: 'unknown' }) })
+  await comes('18:00')
+  await shows(async () => expect((await rows()).length).toBe(3))
+  await does({ kind: 'settle', amountSatang: 50_000, isClosing: false }, (await rows())[2]!.shiftId)
+  if (kind === 'settle') { await does({ kind: 'cash_in', amountSatang: 100, reason: 'สมมติ' }, (await rows())[2]!.shiftId); await comes('19:00'); await shows(async () => expect((await rows()).length).toBe(6)) }
+  const before = (await rows()).length
+  await see()
+  await says('ที่ยังไม่รู้ผล')
+  if (kind === 'close') await radio('ปิดรอบ')
+  await choose(field('เงินที่นับได้'), '501')
+  await act(async () => { await db.table<ShiftRow, string>('shifts').filter((r) => r.kind === 'return').modify((r) => { r.back!.no = 'RF-สมมติ-1'; r.sentTo = 'made-up' }) })
+  await shows(() => expect(dialog()).not.toContain('ที่ยังไม่รู้ผล'))
+  await click(button('นับเสร็จแล้ว'))
+  await says('มีรายการใหม่หลังนับเงิน')
+  expect([dialog().includes('12.34'), dialog().includes('จากที่ควรมี'), (await rows()).length]).toEqual([kind === 'settle' && rights.seesExpected, rights.seesExpected, before])
+})
+test('PAY-08/S73 what somebody counted is not what the next shift begins with, when another tab closed the shop', async () => {
+  const { does, shiftId } = await cutOnce(other)
+  await choose(field('เงินที่นับได้'), '600')
+  await does({ kind: 'settle', amountSatang: 60_000, isClosing: true, removedSatang: 55_000 }, shiftId)
+  await says('รอบขายเปลี่ยนไปแล้ว ยังไม่ได้บันทึก')
+  expect([field('เงินทอนในลิ้นชัก').value, dialog().includes('ที่พิมพ์ไว้ยังอยู่')]).toEqual(['', false])
+})
 test('PAY-08/S99 PAY-08/S100 PAY-08/S101 what somebody typed for the whole drawer stays when more comes in, at the next cut and when another tab counted, and none of it is kept unseen', async () => {
   const { does, rows, comes, shiftId } = await cutOnce(own, [18, 19])
   await click(button('นับธนบัตรและเหรียญ'))

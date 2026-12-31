@@ -220,17 +220,12 @@ func (c laterCounts) compare(rows []saledb.ListShiftsRow, all []madeShift) {
 				first, to.ExpectedSatang, to.IsFloatFromCount = i, new(*was.FloatSatang+net), was.IsFloatFromCount && !isSum
 			}
 		}
-		if to.IsFloatFromCount && next.counted != nil { // that count told only of returns of its own shift, and the money of those before was in it too
-			if slices.ContainsFunc(next.counted.Untold, func(id pgtype.UUID) bool {
-				return !slices.Contains(places[chain[first]].counted.Unanswered, id)
-			}) {
-				to.ExpectedSatang, to.IsFloatFromCount = nil, false // missing says why
-			}
-			for _, at := range chain[first+1:] {
-				for _, b := range places[at].back {
-					if to.ExpectedSatang != nil && b.Method == inCash && slices.Contains(next.counted.Unanswered, b.EventID) {
-						*to.ExpectedSatang -= b.Amount
-					}
+		if to.IsFloatFromCount && next.counted != nil {
+			late, isKnown := next.stillIn(places[chain[first]].counted, append(chain[:first+1:first+1], c.after[key]), places)
+			if *to.ExpectedSatang -= late; !isKnown {
+				to.ExpectedSatang, to.IsFloatFromCount = nil, false
+				if !slices.ContainsFunc(to.Unsure, func(u saleapi.ShiftUnsure) bool { return u.Why == saleapi.Missing }) {
+					addUnsure(&to, []saleapi.ShiftUnsure{{Why: saleapi.Missing, Count: int64(len(next.counted.Untold))}})
 				}
 			}
 		}
@@ -252,6 +247,19 @@ func (c laterCounts) compare(rows []saledb.ListShiftsRow, all []madeShift) {
 	for key, to := range made {
 		places[key].out.Cash = to
 	}
+}
+
+// stillIn is the cash of the returns that the count in this shift tells of, and that was in the one before it, which told the float and did not tell of them. Those of in are in the sums. Not known: while nobody heard the outcome of one.
+func (one *madeShift) stillIn(told *saledb.EventsOfShiftsRow, in []shiftKey, places map[shiftKey]*madeShift) (cash int64, isKnown bool) {
+	isTold := func(id pgtype.UUID) bool { return slices.Contains(told.Unanswered, id) }
+	for i, id := range one.counted.Given {
+		if !isTold(id) && !slices.ContainsFunc(in, func(at shiftKey) bool {
+			return slices.ContainsFunc(places[at].back, func(b saledb.ReturnsOfShiftsRow) bool { return b.EventID == id })
+		}) {
+			cash += one.counted.GivenCash[i]
+		}
+	}
+	return cash, !slices.ContainsFunc(one.counted.Untold, func(id pgtype.UUID) bool { return !isTold(id) })
 }
 
 // addUnsure adds the reasons of another shift, each once.
