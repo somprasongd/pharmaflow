@@ -1252,7 +1252,8 @@ func (q *Queries) ListMergedForDevice(ctx context.Context, arg ListMergedForDevi
 }
 
 const listMergedInto = `-- name: ListMergedInto :many
-select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.needs_classifier, m.created_at, m.created_by
+select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.needs_classifier,
+  (p.kind <> 'drug' and catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}')::boolean as is_no_drug, m.created_at, m.created_by
 from catalog.product_merge m join catalog.product_unit u on u.id = m.into_unit_id join catalog.product p on p.id = m.product_id
 where m.into_id = any ($1::bigint[]) and m.undone_at is null order by m.id
 `
@@ -1266,6 +1267,7 @@ type ListMergedIntoRow struct {
 	TradeName       string
 	StrengthText    *string
 	NeedsClassifier bool
+	IsNoDrug        bool
 	CreatedAt       pgtype.Timestamptz
 	CreatedBy       int64
 }
@@ -1289,6 +1291,7 @@ func (q *Queries) ListMergedInto(ctx context.Context, products []int64) ([]ListM
 			&i.TradeName,
 			&i.StrengthText,
 			&i.NeedsClassifier,
+			&i.IsNoDrug,
 			&i.CreatedAt,
 			&i.CreatedBy,
 		); err != nil {
