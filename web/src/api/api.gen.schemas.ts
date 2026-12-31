@@ -2691,6 +2691,8 @@ export interface Me {
   /** An id in design-system/tokens.mjs */
   theme: string;
   colorMode: ColorMode;
+  /** Whose bills this person sees. Not there: nobody knows, and only their own are shown */
+  salesScope?: SalesScope;
 }
 
 export interface DeviceEvents {
@@ -2761,6 +2763,8 @@ export interface OfflinePerson {
   rights: OfflineRight[];
   /** As in Me */
   idleSeconds: number;
+  /** As in Me. Not there: the server is of a version before this */
+  salesScope?: SalesScope;
   /** Null: this person has not set a PIN, and cannot unlock */
   pinCheck: PinCheck | null;
 }
