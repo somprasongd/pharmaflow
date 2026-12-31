@@ -397,14 +397,19 @@ func TestMergeSaysWhatIsInADrug(t *testing.T) {
 			if strings.HasSuffix(what, "by the pharmacist") {
 				by = pharmacist
 			}
-			equal(t, "POS-03/S160", merge(t, s, by, id, asSeen(t, s, id, main, box)), one.want)
-			if one.want == "pharmacist_only" {
-				if got := merge(t, s, pharmacist, id, asSeen(t, s, id, main, box)); !strings.HasPrefix(got, "<nil>") {
-					t.Fatalf("POS-03/S160 the pharmacist: %s", got)
+			for _, time := range []string{"first", "again after a split"} {
+				equal(t, "POS-03/S160 "+time, merge(t, s, by, id, asSeen(t, s, id, main, box)), one.want)
+				if one.want == "main_cannot_be_sold" {
+					return
 				}
-			}
-			if one.want == "main_cannot_be_sold" {
-				return
+				if one.want == "pharmacist_only" {
+					if got := merge(t, s, pharmacist, id, asSeen(t, s, id, main, box)); !strings.HasPrefix(got, "<nil>") {
+						t.Fatalf("POS-03/S160 the pharmacist: %s", got)
+					}
+				}
+				if time == "first" {
+					works(t, apart(t, s, d, pharmacist, id))
+				}
 			}
 			works(t, change(t, s, owner, main, false, func(d *details) { d.StrengthText = new("9 made up") }))
 			if got := sold(t, s, owner, codeA); isDrug(read(t, s, owner, main).details) && !strings.Contains(got, "not_confirmed") {
