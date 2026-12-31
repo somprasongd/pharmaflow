@@ -274,7 +274,7 @@ test.each(cases)('PAY-08/S70 PAY-08/S96 PAY-08/S97 PAY-08/S98 PAY-08/S103 $name:
   for (const [i, { do: does, satang = 0, ...more }] of steps.entries()) {
     now += 60_000
     if (does === 'sell') await page.sell(++sold, now, sold + 1, satang)
-    else if (does === 'return') { await page.gives(700 + ++asked, now, satang, !more.isUnknown); if (more.isUnknown) unknown.push([700 + asked, satang]) }
+    else if (does === 'return') { await page.gives(1_700 + ++asked, now, satang, !more.isUnknown); if (more.isUnknown) unknown.push([1_700 + asked, satang]) }
     else if (does === 'in' || does === 'out') await page.does({ kind: `cash_${does}`, amountSatang: satang, reason: 'สมมติ' }, now)
     else if (does === 'count') {
       // No page counts one shift while another waits. What is kept may still have that.
