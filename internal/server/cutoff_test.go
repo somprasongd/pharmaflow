@@ -3,6 +3,7 @@ package server
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/api"
 )
@@ -37,8 +38,9 @@ func TestCutoffPlanThroughHTTP(t *testing.T) {
 		"[{change:delete,fields:[null<18:00 เวลา,null<จ อ พ วัน,null<true เปิดใช้],kind:settings,label:เวลาปิดยอด,name:null},{change:insert,fields:[08:05<null เวลา,ทุกวัน<null วัน,false<null เปิดใช้],kind:settings,label:เวลาปิดยอด,name:null},{change:insert,fields:[18:00<null เวลา,พฤ อา<null วัน,true<null เปิดใช้],kind:settings,label:เวลาปิดยอด,name:null}]",
 		"[{change:insert,fields:[ตัดยอดเอง<null เมื่อถึงเวลา,30<null " + minutes + "],kind:settings,label:การปิดยอด,name:null},{change:insert,fields:[18:00<null เวลา,จ อ พ<null วัน,true<null เปิดใช้],kind:settings,label:เวลาปิดยอด,name:null}]",
 	} {
-		_, rest, isThere := strings.Cut(text, "sentence:แก้เวลาปิดยอดของสาขา}],isSystem:false,moreRows:0,rows:"+want)
-		if !isThere {
+		head, rest, isThere := strings.Cut(text, ",device:null,did:[{reason:null,sentence:แก้เวลาปิดยอดของสาขา}],isSystem:false,moreRows:0,rows:"+want+",who:สมมติ เจ้าของ}")
+		at, err := time.Parse(time.RFC3339, head[strings.LastIndex(head, "{at:")+4:])
+		if !isThere || err != nil || time.Since(at).Abs() > time.Minute {
 			t.Fatalf("PAY-08/S10 no %s in what is left of %s", want, text)
 		}
 		text = rest

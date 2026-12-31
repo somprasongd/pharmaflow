@@ -21,6 +21,9 @@ func (s *Service) Register(r fiber.Router) {
 func (h handlers) GetCutoffPlan(ctx context.Context, _ cashapi.GetCutoffPlanRequestObject) (cashapi.GetCutoffPlanResponseObject, error) {
 	out := cashapi.GetCutoffPlan200JSONResponse{Times: []cashapi.CutoffTime{}}
 	return &out, h.s.db.Read(ctx, org.CallerOf(ctx).Actor, func(ctx context.Context, r db.Reader) error {
+		if err := org.StillMay(ctx, r, org.ManageShop); err != nil {
+			return err
+		}
 		p, err := planOf(ctx, cashdb.New(r), r.Actor().Shop)
 		out.Mode, out.CountMinutes, out.Version = cashapi.CutoffMode(p.mode), int32(p.countMinutes), p.version
 		for _, t := range p.times {

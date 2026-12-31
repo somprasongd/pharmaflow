@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/cash/internal/cashapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/cash/internal/cashdb"
+	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
@@ -41,16 +43,22 @@ func planWith(version int32, times ...cashapi.CutoffTime) cashapi.CutoffPlan {
 	return cashapi.CutoffPlan{Mode: "cut", CountMinutes: 30, Times: times, Version: version}
 }
 
-// shows is the plan of a shop as who gets it, without when it changed.
-func shows(t *testing.T, s *Service, who db.Actor, shop int64) string {
+// read is the plan of a shop as who gets it.
+func read(t *testing.T, s *Service, who db.Actor, shop int64) (p plan) {
 	t.Helper()
-	var p plan
 	if err := dbtest.Read(t, s.db, who, func(ctx context.Context, r db.Reader) (err error) {
 		p, err = planOf(ctx, cashdb.New(r), shop)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
+	return p
+}
+
+// shows is that without since when.
+func shows(t *testing.T, s *Service, who db.Actor, shop int64) string {
+	t.Helper()
+	p := read(t, s, who, shop)
 	out := fmt.Sprintf("%d %s %d", p.version, p.mode, p.countMinutes)
 	for _, one := range p.times {
 		out += fmt.Sprint(" ", one.Minute, one.Weekdays(), one.isOn)
@@ -166,32 +174,36 @@ func TestTwoPeopleSaveAPlan(t *testing.T) {
 	equal(t, "PAY-08/S6", shows(t, s, owner, 1), "2 cut 30 1080 [1] true")
 }
 
-func TestWhenTheTimesChanged(t *testing.T) {
+func TestSinceWhenATimeHolds(t *testing.T) {
 	s, pool := setup(t)
-	version, last := int32(0), ""
+	version, last := int32(0), map[int16]time.Time{}
+	six, off, ten := at(1080, true, 1, 2), at(600, false, 1), at(1320, true, 1)
 	for _, step := range []struct {
 		name    string
 		minutes int32
 		mode    cashapi.CutoffMode
 		times   []cashapi.CutoffTime
-		isOther bool
+		stays   []int16 // those that hold since as long as before
 	}{
-		{"the first", 30, "cut", []cashapi.CutoffTime{at(1080, true, 1, 2), at(600, false, 1)}, true},
-		{"nothing", 30, "cut", []cashapi.CutoffTime{at(600, false, 1), at(1080, true, 2, 1)}, false},
-		{"only the minutes to count", 45, "cut", []cashapi.CutoffTime{at(1080, true, 1, 2), at(600, false, 1)}, false},
-		{"one that is off", 45, "cut", []cashapi.CutoffTime{at(1080, true, 1, 2), at(660, false, 1)}, false},
-		{"the mode", 45, "remind", []cashapi.CutoffTime{at(1080, true, 1, 2)}, true},
-		{"the hour", 45, "remind", []cashapi.CutoffTime{at(1081, true, 1, 2)}, true},
-		{"the days", 45, "remind", []cashapi.CutoffTime{at(1081, true, 1, 3)}, true},
-		{"off", 45, "remind", []cashapi.CutoffTime{at(1081, false, 1, 3)}, true},
-		{"on", 45, "remind", []cashapi.CutoffTime{at(1081, true, 1, 3)}, true},
-		{"one more", 45, "remind", []cashapi.CutoffTime{at(1081, true, 1, 3), at(1, true, 1)}, true},
+		{"the first", 30, "cut", []cashapi.CutoffTime{six, off}, nil},
+		{"nothing", 30, "cut", []cashapi.CutoffTime{off, at(1080, true, 2, 1)}, []int16{1080, 600}},
+		{"only the minutes to count", 45, "cut", []cashapi.CutoffTime{six, off}, []int16{1080, 600}},
+		{"one more", 45, "cut", []cashapi.CutoffTime{six, off, ten}, []int16{1080, 600}},
+		{"one less", 45, "cut", []cashapi.CutoffTime{six, ten}, []int16{1080, 1320}},
+		{"the mode", 45, "remind", []cashapi.CutoffTime{six, ten}, nil},
+		{"the hour", 45, "remind", []cashapi.CutoffTime{at(1081, true, 1, 2), ten}, []int16{1320}},
+		{"other days, in two", 45, "remind", []cashapi.CutoffTime{at(1081, true, 1), at(1081, true, 3), ten}, []int16{1320}},
+		{"off", 45, "remind", []cashapi.CutoffTime{at(1081, false, 1, 3), ten}, []int16{1320}},
+		{"on", 45, "remind", []cashapi.CutoffTime{at(1081, true, 1, 3), ten}, []int16{1320}},
 	} {
-		start := dbtest.Rows(t, pool, "select clock_timestamp()::text")
+		start, now := dbtest.Rows(t, pool, "select clock_timestamp()::text"), map[int16]time.Time{}
 		saved(t, s, "PAY-08/S7 "+step.name, owner, cashapi.CutoffPlan{Mode: step.mode, CountMinutes: step.minutes, Times: step.times, Version: version})
-		now, isIn, _ := strings.Cut(dbtest.Rows(t, pool, "select times_changed_at || '|' || (times_changed_at between $1::text::timestamptz and clock_timestamp()) from cash.cutoff_plan", start), "|")
-		if (now != last) != step.isOther || (isIn == "true") != step.isOther {
-			t.Errorf("PAY-08/S7 %s: from %s to %s", step.name, last, now)
+		for _, one := range read(t, s, owner, 1).times {
+			now[one.Minute] = one.Since
+			isNew := dbtest.Rows(t, pool, "select ($1::text::timestamptz between $2::text::timestamptz and clock_timestamp())::text", one.Since.Format(time.RFC3339Nano), start) == "true"
+			if stays := slices.Contains(step.stays, one.Minute); isNew == stays || stays && !one.Since.Equal(last[one.Minute]) {
+				t.Errorf("PAY-08/S7 %s: %d from %s to %s", step.name, one.Minute, last[one.Minute], one.Since)
+			}
 		}
 		if last = now; step.name != "nothing" {
 			version++
@@ -208,5 +220,9 @@ func TestWhoSavesAPlan(t *testing.T) {
 	equal(t, "PAY-08/S8 who lost the right on the way", said(dbtest.Meanwhile(t, pool, "select from org.staff where id = 1 for update; update org.staff_shop set role = 'assistant' where shop_id = 1 and staff_id = 1", func() error {
 		return s.save(t.Context(), owner, planWith(0, at(1, true, 1)))
 	})), "forbidden")
+	for staff, want := range map[int64]string{1: "forbidden", 2: "<nil>", 3: "signed_out"} { // the guard let them in before
+		_, err := handlers{s}.GetCutoffPlan(org.WithCaller(t.Context(), org.Caller{Session: org.Session{Actor: db.Actor{Shop: 1, Staff: staff}}}), cashapi.GetCutoffPlanRequestObject{})
+		equal(t, fmt.Sprint("PAY-08/S8 reads, ", staff), said(err), want)
+	}
 	equal(t, "PAY-08/S8 plans", dbtest.Rows(t, pool, "select count(*)::text from cash.cutoff_plan"), "0")
 }

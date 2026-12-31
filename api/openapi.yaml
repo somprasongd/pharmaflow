@@ -2651,17 +2651,17 @@ components:
     CutoffsInSet:
       type: object
       description: "When this shop wants its shifts cut. Not there: it never said. Whoever cannot read it sells as if it were not there"
-      required: [mode, times, changedAt]
+      required: [mode, times]
       properties:
         mode: { type: string, description: "As CutoffMode. A newer server may have more" }
         times: { type: array, items: { $ref: "#/components/schemas/CutoffInSet" }, description: "Only those that are on" }
-        changedAt: { type: string, format: date-time, description: "By the clock of the database, when the mode or one of these times changed last. No till cuts at a time before it" }
     CutoffInSet:
       type: object
-      required: [minute, weekdays]
+      required: [minute, weekdays, since]
       properties:
         minute: { type: integer, format: int32, description: "As in CutoffTime" }
         weekdays: { type: array, items: { type: integer, format: int32 } }
+        since: { type: string, format: date-time, description: "By the clock of the database, when this time was saved as it is, or the mode changed after that. No till cuts at a time of it before this" }
     PayChannelInSet:
       type: object
       required: [name, method, needsReference, promptpayId]

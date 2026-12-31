@@ -952,15 +952,15 @@ type ConditionInSetKind string
 // CutoffInSet defines model for CutoffInSet.
 type CutoffInSet struct {
 	// Minute As in CutoffTime
-	Minute   int32   `json:"minute"`
-	Weekdays []int32 `json:"weekdays"`
+	Minute int32 `json:"minute"`
+
+	// Since By the clock of the database, when this time was saved as it is, or the mode changed after that. No till cuts at a time of it before this
+	Since    time.Time `json:"since"`
+	Weekdays []int32   `json:"weekdays"`
 }
 
 // CutoffsInSet When this shop wants its shifts cut. Not there: it never said. Whoever cannot read it sells as if it were not there
 type CutoffsInSet struct {
-	// ChangedAt By the clock of the database, when the mode or one of these times changed last. No till cuts at a time before it
-	ChangedAt time.Time `json:"changedAt"`
-
 	// Mode As CutoffMode. A newer server may have more
 	Mode string `json:"mode"`
 

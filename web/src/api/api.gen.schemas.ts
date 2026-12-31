@@ -21,6 +21,8 @@ export interface CutoffInSet {
   /** As in CutoffTime */
   minute: number;
   weekdays: number[];
+  /** By the clock of the database, when this time was saved as it is, or the mode changed after that. No till cuts at a time of it before this */
+  since: string;
 }
 
 /**
@@ -31,8 +33,6 @@ export interface CutoffsInSet {
   mode: string;
   /** Only those that are on */
   times: CutoffInSet[];
-  /** By the clock of the database, when the mode or one of these times changed last. No till cuts at a time before it */
-  changedAt: string;
 }
 
 /**
