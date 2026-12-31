@@ -617,7 +617,7 @@ func (q *Queries) FindSentPicture(ctx context.Context, arg FindSentPictureParams
 }
 
 const findTillProduct = `-- name: FindTillProduct :one
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked, main.id as main_id, main.kind as main_kind, main.legal_class as main_class,
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at, main.checked_at) is not null)::boolean as was_checked, main.id as main_id, main.kind as main_kind, main.legal_class as main_class,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
   left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null left join catalog.product main on main.id = m.into_id
 where t.from_shop = $1::bigint and t.from_device = $2::bigint and t.till_id = $3
@@ -646,7 +646,7 @@ type FindTillProductRow struct {
 	Since         pgtype.Timestamptz
 }
 
-// The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one.
+// The base unit is the one that came with it: another name does not make it another one. since: when the price of the till began, which stays when the shop sets another one. was_checked: also when it was merged into one that is.
 func (q *Queries) FindTillProduct(ctx context.Context, arg FindTillProductParams) (FindTillProductRow, error) {
 	row := q.db.QueryRow(ctx, findTillProduct, arg.Shop, arg.Device, arg.TillID)
 	var i FindTillProductRow
