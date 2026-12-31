@@ -134,7 +134,7 @@ export function twinsOf(products: readonly NamedInSale[]): ReadonlySet<number> {
 export function changeWords(change: Change): string {
   switch (change.what) {
     case 'gone': return 'ไม่มีในเครื่องแล้ว ต้องเอาออกจากบิล'
-    case 'price': return `ราคาปกติของบรรทัดเปลี่ยนจาก ${amountOf(change.from.totalSatang)} เป็น ${amountOf(change.to.totalSatang)}`
+    case 'price': return change.isUnsure ? `ราคาปกติของบรรทัดเปลี่ยน ตอนนี้ ${amountOf(change.to.totalSatang)}` : `ราคาปกติของบรรทัดเปลี่ยนจาก ${amountOf(change.from.totalSatang)} เป็น ${amountOf(change.to.totalSatang)}`
     case 'unit': return `${change.field === 'name' ? 'ชื่อหน่วย' : 'จำนวนต่อหน่วย'}เปลี่ยนจาก ${change.from} เป็น ${change.to}`
     case 'lots': return change.to.lines ? `Lot ที่จะตัด${UNKNOWN}วันหมดอายุ` : change.to.why === 'short' ? 'ของที่ขายได้น้อยลงกว่าตอนที่ใส่' : 'อ่านข้อมูล Lot ไม่ได้'
     case 'given': return 'มีราคาหรือส่วนลดที่คนอื่นให้ไว้'
