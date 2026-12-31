@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/label"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
@@ -256,4 +258,96 @@ func TestWhoSeesForWhomALabelWas(t *testing.T) {
 	equal(t, "LBL-04/S22 and the trace", s.rows(t, whoLooked), "1 1 1 sale.sale 1 event")
 	s.run(t, "select set_config('pf.shop_id', '1', true), set_config('pf.staff_id', '1', true), set_config('pf.action', 'made.up', true); delete from sale.label_print_person where id = 1")
 	equal(t, "LBL-04/S22 removed for all of them", seen(other)+seen(manager), strings.Repeat("nullfalse true nullfalse false ", 2))
+}
+
+func TestPrintedNextToNow(t *testing.T) {
+	inUse := map[int64]label.InUse{
+		1: {Texts: map[string]map[string]string{"L1": {"dose": "หนึ่ง", "warning": "สอง"}, "L2": {}}},
+		2: {Texts: map[string]map[string]string{"L1": {}, "L2": {}}, Chosen: []string{"L2"}},
+	}
+	of := func(product int64, code string, dose, warning *string, edited ...string) saledb.PrintedLabelsOfRow {
+		return saledb.PrintedLabelsOfRow{ProductID: &product, LabelCode: &code, Dose: dose, Warning: warning, Edited: edited}
+	}
+	alone, stray := of(1, "L1", new("หนึ่ง"), new("สอง")), of(1, "L1", new("หนึ่ง"), new("สอง"))
+	alone.LabelCode, stray.ProductID = nil, nil
+	for what, c := range map[string]struct {
+		its  saledb.PrintedLabelsOfRow
+		want saleapi.LabelNow
+	}{
+		"the same":               {of(1, "L1", new("หนึ่ง"), new("สอง")), saleapi.LabelSame},
+		"another word":           {of(1, "L1", new("หนึ่งครึ่ง"), new("สอง")), saleapi.LabelReworded},
+		"it has more now":        {of(1, "L1", new("หนึ่ง"), nil), saleapi.LabelReworded},
+		"it has less now":        {of(1, "L2", new("หนึ่ง"), nil), saleapi.LabelReworded},
+		"somebody wrote over it": {of(1, "L1", new("หนึ่งครึ่ง"), new("สอง"), "dose"), saleapi.LabelSame},
+		"over another field":     {of(1, "L1", new("หนึ่งครึ่ง"), new("สอง"), "warning"), saleapi.LabelReworded},
+		"left out":               {of(1, "L1", nil, new("สอง"), "dose"), saleapi.LabelSame},
+		"no label of it now":     {of(1, "L9", nil, nil), saleapi.LabelGone},
+		"another one was chosen": {of(2, "L1", nil, nil), saleapi.LabelNotChosen},
+		"the chosen one":         {of(2, "L2", nil, nil), saleapi.LabelSame},
+		"not sold now":           {of(3, "L1", nil, nil), saleapi.LabelNowUnknown},
+		"somebody wrote all":     {alone, saleapi.LabelNowUnknown},
+		"of no line of the bill": {stray, saleapi.LabelNowUnknown},
+	} {
+		if got := nowOf(c.its, inUse); got != c.want {
+			t.Errorf("LBL-04/S36 %s: %s, want %s", what, got, c.want)
+		}
+	}
+
+	s, one := withBill(t), sample(t)
+	now := func() (out string) {
+		t.Helper()
+		got, err := s.labelsOf(t, manager, 1)
+		for _, p := range got.Prints {
+			out += fmt.Sprint(p.BillEventId == event(1), p.Now)
+		}
+		return out + fmt.Sprint(err)
+	}
+	equal(t, "LBL-04/S36", s.prints(t, till, "", one), "ok")
+	equal(t, "LBL-04/S34 LBL-04/S36 read for each label", now(), "true[gone unknown]<nil>")
+	s.send(t, 1, event(1), "1", body(bill(1, pieces(1, 1))))
+	equal(t, "LBL-04/S36 a line may be of another content", now(), "true[unknown unknown]<nil>")
+}
+
+func TestLabelsFromTheQueue(t *testing.T) {
+	s, one := withBill(t), sample(t)
+	s.send(t, 1, event(4), "4", `{"no":`)
+	equal(t, "LBL-04/S37", s.prints(t, till, "", asPrint(t, one, 604, 4)), "ok")
+	ref := ""
+	for _, e := range s.page(t, manager, nil).Entries {
+		if e.BillId == nil {
+			ref = e.Ref
+		}
+	}
+	ask := func(who viewer, ref string) (out saleapi.BillLabels, err error) {
+		t.Helper()
+		err = dbtest.Within(t, "the labels of an entry", func(ctx context.Context) (err error) {
+			out, err = s.keptLabels(ctx, who, ref)
+			return err
+		})
+		return out, err
+	}
+	seen := func(who viewer) string {
+		t.Helper()
+		got, err := ask(who, ref)
+		if err != nil || len(got.Prints) != 1 || len(got.Prints[0].Labels) != 2 {
+			t.Fatal(body(got), err)
+		}
+		return fmt.Sprint(body(got.Prints[0].Person), got.Prints[0].IsPersonHidden, got.Prints[0].Checks, got.Prints[0].Now)
+	}
+	blind, onlyOwn, there := manager, manager, manager
+	blind.seesPeople, onlyOwn.onlyOwn, there.Actor = false, true, branch
+	equal(t, "LBL-04/S37 the name is hidden", seen(blind), "nulltrue [] [unknown unknown]")
+	equal(t, "LBL-04/S37 and nobody saw it", s.rows(t, whoLooked), "")
+	equal(t, "LBL-04/S37", seen(manager), `{"months":6,"name":"สมมติ ผู้รับยา","years":5}false [] [unknown unknown]`)
+	equal(t, "LBL-04/S37 who looked", s.rows(t, whoLooked), "1 1 1 sale.sale_sent "+s.rows(t, "select id::text from sale.sale_sent where event_id::text like '%4'")+" event")
+	s.send(t, 1, event(4), "5", `{"other":`)
+	equal(t, "LBL-04/S37 the reason comes with it", seen(blind), "nulltrue [bill_other] [unknown unknown]")
+	for what, c := range map[string]struct {
+		who viewer
+		ref string
+	}{"who sees only their own bills": {onlyOwn, ref}, "another shop": {there, ref}, "made up": {manager, "x"}, "nothing there": {manager, event(9) + ".0.1"}, "one that is a bill": {manager, event(1) + ".1.1"}} {
+		if got, err := ask(c.who, c.ref); !errors.Is(err, errNoEntry) || len(got.Prints) > 0 {
+			t.Errorf("LBL-04/S37 %s: %s, %v", what, body(got), err)
+		}
+	}
 }
