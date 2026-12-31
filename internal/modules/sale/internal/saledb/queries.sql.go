@@ -2644,7 +2644,8 @@ const queueKept = `-- name: QueueKept :many
 with kept as (
   select coalesce(b.id, 0) as bill, case when b.id is null then coalesce((select min(f.id) from sale.sale_sent f where f.shop_id = t.shop_id and f.event_id = t.event_id and f.why is not null
       and (exists (select from sale.queue_closed d where d.shop_id = f.shop_id and d.sent_id = f.id) or not exists (select from sale.sale_return r where r.shop_id = f.shop_id and r.event_id = f.event_id and r.content = f.body))), t.id) else 0 end as sent,
-    case when exists (select from sale.sale_other o where o.shop_id = t.shop_id and o.sale_id = b.id and o.device_id = t.device_id and o.created_at = t.created_at) then 'other_content' else t.why end as why,
+    case when exists (select from sale.sale_other o where o.shop_id = t.shop_id and o.sale_id = b.id and o.device_id = t.device_id and o.created_at = t.created_at) then 'other_content'
+      when t.why like 'return\_%' and exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id) then 'return_other' else t.why end as why,
     t.created_at, t.device_id, coalesce(t.series, '') as series, t.device_seq, t.body
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = $1::bigint and t.why <> 'unknown_fields'
     and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id) and not exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id and r.content = t.body)
@@ -2675,7 +2676,8 @@ type QueueKeptRow struct {
 }
 
 // What came and is not the bill, and nobody closed, the newest first, under the bill or sent of ListQueue. What differs in fields that a Bill has and in others is in both
-// tables from one transaction, and here once. body: only up to most_read bytes.
+// tables from one transaction, and here once. body: only up to most_read bytes. A copy of a return that was recorded
+// after it came is return_other whatever kept it, so that nobody records it once more.
 func (q *Queries) QueueKept(ctx context.Context, arg QueueKeptParams) ([]QueueKeptRow, error) {
 	rows, err := q.db.Query(ctx, queueKept,
 		arg.Shop,
