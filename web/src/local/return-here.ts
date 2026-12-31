@@ -13,7 +13,8 @@ import { give, type Left } from './event-give'
 import { isSameHere } from './origin'
 import { formKey, isSame, type ProductInShop, type SaleSet, type SetInfo, type Till } from './sale-data'
 import { isAnswered, keepNumber, nextPlace, seriesTables } from './series-store'
-import { addRow, isUnknown, join, openOf, rowFrom, rowsOf, shiftsOf, type Gave, type HereNow, type ShiftRow } from './shift'
+import { addRow, isUnknown, join, overOf, rowFrom, rowsOf, shiftsOf, type Gave, type HereNow, type ShiftRow } from './shift'
+import { cutFirst } from './shift-cut'
 import { goingOf, hereNow, shiftStore } from './shift-store'
 import type { Failed, Store } from './store'
 import { unlockStore } from './unlock-store'
@@ -53,7 +54,8 @@ export interface ToReturnHere {
 export type Because = 'needs_server' | 'server_there' | 'look_first' | 'amount_unknown' | 'amount_changed' | 'too_many' | 'not_whole' | 'may_not_sell' | 'no_right' | 'locked' | 'other_till' | 'number_unknown' | 'other' | 'wrong'
 type Refused = { is: 'refused'; because: Because; line?: number; amountSatang?: number; was?: { amountSatang: number; cashSatang: number; lines: Gave['lines'] } }
 /** Only returned is a return: the money may be given now, amountSatang of it. With anything else give none. */
-export type ReturnedHere = { is: 'returned'; amountSatang: number; isAgain: boolean } | Refused | Failed
+/** over: what became of the shift that its cash is of, when it was kept before. */
+export type ReturnedHere = { is: 'returned'; amountSatang: number; isAgain: boolean; over?: ReturnType<typeof overOf> | undefined } | Refused | Failed
 const refused = (because: Because, more: Omit<Refused, 'is' | 'because'> = {}): Refused => ({ is: 'refused', because, ...more })
 const sumOf = (all: readonly number[]) => all.reduce((sum, n) => sum + n, 0)
 
@@ -106,7 +108,7 @@ export function returnHereStore(opened: Store) {
     const bill: unknown = await bills.get(id)
     // Of a bill that the server has otherwise nobody here knows what was sold.
     if (!isBill(bill) || !isSameHere(bill, here) || !isOf(bill, here.epoch) || bill.why === 'other' || !sees(by, bill)) return refused('needs_server')
-    if (damaged.some((r) => !['open', 'count', 'cash_in', 'cash_out', 'close', 'unused'].includes(r.kind))) return refused('needs_server')
+    if (damaged.some((r) => !['open', 'cut', 'count', 'cash_in', 'cash_out', 'close', 'unused'].includes(r.kind))) return refused('needs_server')
     if (rows.some((r) => r.back?.no?.startsWith(`RF-${bill.no}-`))) return refused('needs_server')
     if (rows.some((r) => isUnknown(r) && (r.back?.billNo ?? bill.no) === bill.no)) return refused('look_first')
     const [prices, info] = [pricesOf(bill.content), await sale.get(formKey)]
@@ -131,13 +133,13 @@ export function returnHereStore(opened: Store) {
       })
       return { line, qtyBase, netSatang: prices.nets[i]!, returnedNoLotQty: back - sumOf(ofLots.map((l) => l.returnedQty)), leftQty, lots: ofLots }
     })
-    return { bill, paidSatang: prices.paidSatang, cashStepSatang: step || smallestCoin, lines, returns: before.map(({ at: then, staffId, amountSatang, isVoid, isSent, isKept, payments }) => ({ at: then, staffId, amountSatang, isVoid, isSent, isKept, payments })) }
+    return { bill, paidSatang: prices.paidSatang, cashStepSatang: step || smallestCoin, lines, returns: before.map(({ at: then, staffId, amountSatang, isVoid, isSent, isKept, payments }) => ({ at: then, staffId: staffId!, amountSatang, isVoid, isSent, isKept, payments })) }
   }
 
   const keep = (its: ToReturnHere, rights: readonly string[], salesScope?: SalesScope) => inOne('rw', all, async (): Promise<ReturnedHere> => {
     const { till, id, staffId, at, isOpen, asks: { reason, amountSatang, isVoid, lines: asked, payments } } = its
     const [here, was] = [await hereNow(db), await shifts.get(id)]
-    if (was) return isSameReturn(was, its) ? { is: 'returned', amountSatang, isAgain: true } : refused('other', was.gave && { was: { amountSatang: was.gave.amountSatang, cashSatang: was.amountSatang ?? 0, lines: was.gave.lines } })
+    if (was) return isSameReturn(was, its) ? { is: 'returned', amountSatang, isAgain: true, over: overOf(here ? (await rowsOf(db, here)).rows : [], was) ?? undefined } : refused('other', was.gave && { was: { amountSatang: was.gave.amountSatang, cashSatang: was.amountSatang ?? 0, lines: was.gave.lines } })
     if (!here || !isSame(here, till)) return refused('other_till')
     const kept = await rowsOf(db, here)
     const { rows } = kept
@@ -165,7 +167,7 @@ export function returnHereStore(opened: Store) {
     if (!place) return refused('number_unknown')
     // The last thing that is asked: from here on it is kept, or nothing is.
     if (!isOpen()) return refused('locked')
-    let [{ next }, open] = [place, openOf(rows)]
+    let { open, place: { last, next } } = await cutFirst(db, here, kept, place, at)
     if (!open) {
       open = rowFrom(here, next, { staffId, at }, { kind: 'open', amountSatang: null, isByProgram: true })!
       await addRow(db, rows, open)
@@ -176,7 +178,7 @@ export function returnHereStore(opened: Store) {
     const text = JSON.stringify({ eventId: id, billEventId, billNo, ...next, at: thaiTime(at), staffId, epoch: here.epoch, setAt: new Date(setAt).toISOString(), reason: reason.trim(), amountSatang, isVoid, lines, payments })
     await addRow(db, rows, { ...device, ...next, id, shiftId: open.shiftId, at, staffId, kind: 'return', amountSatang: cash, text, gave: { bill: its.bill, no: billNo, amountSatang, isVoid, lines } })
     await join(db, open)
-    await keepNumber(numbers, here, { ...place.last, ...next })
+    await keepNumber(numbers, here, { ...last, ...next })
     return { is: 'returned', amountSatang, isAgain: false }
   })
 

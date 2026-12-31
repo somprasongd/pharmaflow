@@ -170,7 +170,7 @@ export function ReturnDialog({ billId, billNo, lines, payments, data, maySell, i
         <div ref={box} tabIndex={-1} className="flex flex-col gap-4 rounded-md">
           {children}
           {isTold ? <Notice kind="block" title="มีคนรับทราบผลของใบคืนนี้ในอีกหน้าต่างแล้ว ห้ามจ่ายซ้ำ">อาจจ่ายเงินไปแล้ว ปิดหน้าต่างนี้ แล้วดูใบคืนในบิลก่อน</Notice> : asked ? (
-            <Told isFresh isHere={returns.isHere} its={{ cashSatang: asked.its.asks.payments.reduce((sum, each) => sum + (each.method === 'cash' ? each.amountSatang : 0), 0), isShiftOver: false, billId, staffId: giver.staffId, at: asked.its.at, ...row, amountSatang: asked.outcome.is === 'returned' ? asked.outcome.amountSatang : asked.its.asks.amountSatang, outcome: asked.outcome }}
+            <Told isFresh isHere={returns.isHere} its={{ cashSatang: asked.its.asks.payments.reduce((sum, each) => sum + (each.method === 'cash' ? each.amountSatang : 0), 0), over: (asked.outcome.is === 'returned' && asked.outcome.over) || null, billId, staffId: giver.staffId, at: asked.its.at, ...row, amountSatang: asked.outcome.is === 'returned' ? asked.outcome.amountSatang : asked.its.asks.amountSatang, outcome: asked.outcome }}
               onSeen={async () => { if (asked.outcome.is === 'refused') return settle(asked.its, asked.outcome); const is = await returns.store()?.see(asked.its.id); if (typeof is === 'number') onClose(); return is }} />
           ) : <>
             {note && <Notice kind="block" title={note.title ?? `ยอดคืนเปลี่ยนเป็น ${bahtOf(amount ?? 0)} บาท ยังไม่ได้คืน ห้ามจ่ายเงิน`}>{note.text}</Notice>}

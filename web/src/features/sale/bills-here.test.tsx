@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
+import { thaiDay } from '@/local/clock'
 import { openBills } from '@/local/open-bill'
 import type { ShiftRow } from '@/local/shift'
 import { openStore } from '@/local/store'
@@ -13,6 +14,7 @@ import { unlockStore } from '@/local/unlock-store'
 import { codeOf, drug, goods, lot, people, setOf, staffName } from '@/samples/sale'
 import { choose as type, click, find, mount, pass, press, scan, settled, until } from '@/ui/testing'
 import { ourDay, TillPage } from './till-page'
+import { TillStatus } from './till-status'
 
 // The page to sell on and the store as they are, with a server that is made up. So is every name, price and number.
 const till = { shopId: 1, deviceId: 1 }
@@ -243,6 +245,48 @@ test('BIL-03/S116 BIL-03/S121 BIL-03/S122 a part comes back with five presses an
   await go('ยกเลิกบิล คืนเงิน 280.00')
   await says('ให้เงินลูกค้า 280.00 บาท')
   expect((await page.returns()).map((r) => [r.gave!.lines[0]!.qty, r.gave!.isVoid]).toSorted()).toEqual([[3, false], [7, true]])
+})
+
+test('PAY-08/S69 while the server is away the time stands with the shift on a narrow page, as what waits takes the line, and nowhere twice', async () => {
+  const show = await mount(null)
+  const wordsOf = async (more: Partial<Parameters<typeof TillStatus>[0]>) => {
+    await show(<TillStatus away={{ kind: 'warn', title: 'เน็ตหลุด', text: '' }} isAsked waiting={0} returns={1} shift={{ is: 'open', shift: { id: 'a', openedAt: 0, staffId: 1, isByProgram: false, floatSatang: null } }} cutoff="ใกล้ถึงเวลาปิดยอด 18:00" at={0} {...more} />)
+    return [...find('[data-slot=till-status]').querySelectorAll('[class="sm:hidden"], [class="max-sm:hidden"]')].map((each) => [each.className, each.textContent])
+  }
+  expect(await wordsOf({})).toEqual([['max-sm:hidden', 'ใกล้ถึงเวลาปิดยอด 18:00 · '], ['sm:hidden', 'รอบขาย ปิดยอด 18:00'], ['max-sm:hidden', 'รอบขาย ยังไม่นับเงิน']])
+  for (const more of [{ away: undefined }, { returns: 0 }, { cutoff: null }, { cutoff: 'ถึงเวลาปิดยอดแล้ว 18:00' }]) expect(await wordsOf(more)).toEqual([])
+})
+test('PAY-08/S67 PAY-08/S69 the line says the time and the returns, and a dialog that is open when the shift is cut gives back in the next one', async () => {
+  let now = Date.parse(`${thaiDay(Date.now())}T17:50:00+07:00`)
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  Object.assign(set.settings, { cutoffs: { mode: 'cut', times: [{ minute: 18 * 60, weekdays: [1, 2, 3, 4, 5, 6, 7], since: now - 86_400_000 }] } })
+  set.serverTime = now
+  const page = await open()
+  await sell(1, 2)
+  await toBill()
+  const some = async () => {
+    await go('คืนสินค้า')
+    if (button('ใส่เป็นหน่วยฐาน')) await click(button('ใส่เป็นหน่วยฐาน')!) // less than a box is in pieces already
+    await type(field('จำนวนที่คืน'), '3')
+    await go('ลูกค้าเปลี่ยนใจ')
+  }
+  await some()
+  await go('คืนสินค้า คืนเงิน 120.00')
+  await go('จ่ายแล้ว')
+  await says('คืนที่เครื่องนี้แล้ว')
+  await pass(15_000)
+  await shows(() => expect(line()).toMatch(/^.*ใกล้ถึงเวลาปิดยอด 18:00 · .*ใบคืน 1 ใบ/))
+  await some()
+  now += 600_000
+  await pass(15_000)
+  const kinds = async () => (await page.rows.toArray()).toSorted((a, b) => a.seq - b.seq).map((r) => [r.kind, r.shiftId])
+  await shows(async () => expect((await kinds()).map(([kind]) => kind)).toEqual(['open', 'return', 'cut']))
+  expect([field('จำนวนที่คืน').value, field('เหตุผลที่คืน').value]).toEqual(['3', 'ลูกค้าเปลี่ยนใจ'])
+  await go('คืนสินค้า คืนเงิน 120.00')
+  await says('คืนแล้ว ให้เงินลูกค้า 120.00 บาท')
+  expect(dialog()).not.toContain('ตัดยอด')
+  const [first, before, cut, after] = await kinds()
+  expect([before, after]).toEqual([['return', first![1]], ['return', cut![1]]])
 })
 
 test('BIL-03/S114 BIL-03/S117 a page that went before anybody was told shows the return when it is opened again', async () => {

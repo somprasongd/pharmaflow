@@ -284,7 +284,7 @@ paths:
       tags: [cash]
       operationId: getCutoffPlan
       x-permission: manage-shop
-      summary: When this shop wants its shifts cut. No till does that yet
+      summary: When this shop wants its shifts cut, or people told to close them. Each till does that by itself
       responses:
         "200":
           description: The times by the hour, also those that are off. A shop that never saved one has version 0 and no times
