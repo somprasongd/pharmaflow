@@ -10,10 +10,10 @@ select exists (select from catalog.product_merge m where m.product_id = sqlc.arg
 select exists (select from catalog.product_merge m where m.into_id = sqlc.arg(id) and m.undone_at is null and m.into_unit_id = coalesce(sqlc.narg(unit)::bigint, m.into_unit_id))::boolean;
 
 -- name: ReadToMerge :one
--- may_be_drug: it is one, may be one, or somebody said once that it is. Only the first of those has a legal class that counts.
-select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, (p.checked_at is not null)::boolean as is_checked, (t.id is not null)::boolean as from_till,
+-- may_be_drug: it is one, may be one, or somebody said once that it is. Only the first of those has a legal class that counts. can_be_sold: as PricedUnits.
+select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, t.name as till_name, (p.checked_at is not null)::boolean as is_checked, (t.id is not null)::boolean as from_till,
   (p.kind is null or p.kind = 'drug' or p.was_drug or p.needs_pharmacist or p.named_like_drug or t.class_said is not null)::boolean as may_be_drug,
-  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}')::boolean as can_be_sold,
+  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}' and coalesce(p.legal_class in ('general', 'dangerous', 'special'), true))::boolean as can_be_sold,
   exists (select from catalog.product_merge o where o.into_id = p.id and o.undone_at is null)::boolean as is_main, m.into_id, m.into_unit_id
 from catalog.product p left join catalog.till_product t on t.product_id = p.id left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null where p.id = sqlc.arg(id);
 

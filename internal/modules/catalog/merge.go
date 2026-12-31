@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
@@ -22,7 +23,8 @@ var (
 	errMainNotSold    = problem.New(problem.Conflict, "main_cannot_be_sold", "ตัวที่เลือกยังขายไม่ได้ แก้ให้ขายได้ก่อน แล้วรวมอีกครั้ง")
 	errMainNotReady   = problem.New(problem.Conflict, "main_not_ready", "มีสาขาที่ขายสินค้านี้อยู่ แต่ยังขายหน่วยที่เลือกของตัวหลักไม่ได้ เปิดขายและตั้งราคาหน่วยนั้นในสาขานั้นก่อน")
 	errBarcodeOnUnit  = problem.New(problem.Conflict, "barcode_on_unit", "สินค้านี้มีบาร์โค้ดอยู่บนหน่วยอื่นที่ไม่ใช่หน่วยฐาน ถอดออกก่อน แล้วรวมอีกครั้ง")
-	errMergeClassify  = problem.New(problem.Forbidden, "pharmacist_only", "ให้เภสัชกรที่มีเลขใบประกอบทำ เพราะสินค้านี้เป็นยา อาจเป็นยา หรือเป็นสมุนไพร และอีกตัวไม่ใช่ยาประเภทเดียวกันที่เภสัชกรยืนยันแล้ว หรือไม่ใช่สมุนไพร")
+	errMergeClassify  = problem.New(problem.Forbidden, "pharmacist_only", "ให้เภสัชกรที่มีเลขใบประกอบทำ เพราะสินค้านี้เป็นยา อาจเป็นยา หรือเป็นสมุนไพร และอีกตัวไม่ใช่ยาประเภทเดียวกันที่เภสัชกรยืนยันแล้ว มีตัวยาไม่ตรงกัน หรือไม่ใช่สมุนไพร")
+	errSplitClassify  = problem.New(problem.Forbidden, "pharmacist_only", "ให้เภสัชกรที่มีเลขใบประกอบแยก เพราะการรวมนี้บอกว่าสินค้าเป็นยาอะไร")
 	errCannotMake     = problem.New(problem.Conflict, "cannot_be_made", "ชื่อ หน่วย ราคา หรือประเภทยาที่บิลบอกใช้ไม่ได้ จึงสร้างสินค้าจากบิลนี้ไม่ได้")
 	errIsThere        = problem.New(problem.Conflict, "product_exists", "สินค้านี้มีในทะเบียนแล้ว เปิดหน้าสินค้านั้นแล้วรวมที่นั่น")
 	errNoMerge        = problem.New(problem.NotFound, "merge_not_found", "ไม่พบการรวมนี้")
@@ -72,6 +74,15 @@ func needsClassifier(its, main catalogdb.ReadToMergeRow) bool {
 	return its.MayBeDrug && !isSameDrug || is("herbal", its) && !is("herbal", main)
 }
 
+// otherContents: what is known to be in a drug is not what is in the other one, by what stops the sale after a change of the form (gated, ADR 0038).
+func otherContents(its, main catalogapi.ProductDetails) bool {
+	in := func(d catalogapi.ProductDetails) catalogapi.ProductDetails {
+		d.Kind, d.LegalClass, d.BaseUnit = nil, nil, "" // needsClassifier looks at the first two, and who merges says the unit
+		return gated(d)
+	}
+	return its.IngredientsKnown != catalogapi.IngredientsUnknown && (isDrug(its) || isDrug(main)) && !reflect.DeepEqual(in(its), in(main))
+}
+
 // mergeDone is what a merge did, or what stops it: shops, as catalog.shops_not_ready gives them, or where a barcode is.
 type mergeDone struct {
 	isNowDrug bool
@@ -107,7 +118,7 @@ func (s *Service) merging(id int64, in catalogapi.ProductMerge, isTold bool, did
 		} else if err != nil {
 			return err
 		}
-		did.isNowDrug = !its.MayBeDrug && main.MayBeDrug
+		did.isNowDrug = !its.MayBeDrug && main.Kind != nil && *main.Kind == drugKind
 		all, err := q.ListUnits(ctx, in.IntoId)
 		if err != nil {
 			return err
@@ -136,10 +147,24 @@ func (s *Service) merging(id int64, in catalogapi.ProductMerge, isTold bool, did
 		} else if had {
 			return errHadLots
 		}
-		needs := needsClassifier(its, main)
+		if !its.MayBeDrug && !its.IsChecked { // since then somebody may have given it another name
+			if its.MayBeDrug, err = s.namedLikeDrug(ctx, tx, catalogapi.ProductDetails{Kind: its.Kind, TradeName: *its.TillName}); err != nil {
+				return err
+			}
+		}
+		a, err := s.read(ctx, tx, who.Shop, id)
+		if err != nil {
+			return err
+		}
+		b, err := s.read(ctx, tx, who.Shop, in.IntoId)
+		if err != nil {
+			return err
+		}
+		needs := needsClassifier(its, main) || otherContents(a.details, b.details)
 		if needs && !isPharmacist {
 			return errMergeClassify
 		}
+		needs = needs || isPharmacist && did.isNowDrug // who may say so said that it is a drug
 		if names, err := q.ListUnitsWithBarcode(ctx, id); err != nil {
 			return err
 		} else if len(names) > 0 {
@@ -230,7 +255,7 @@ func (s *Service) MergeFromTill(ctx context.Context, tx *db.Tx, in FromTill, is 
 	return did.isNowDrug, did.shops, err
 }
 
-// splitProduct ends one merge of a product. Whoever does it needs what who merged them needed.
+// splitProduct ends one merge of a product. Whoever does it needs what who merged them needed, or used to say that it is a drug.
 func (s *Service) splitProduct(ctx context.Context, who db.Actor, id, merge int64) error {
 	return s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
 		if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
@@ -254,7 +279,7 @@ func (s *Service) splitProduct(ctx context.Context, who db.Actor, id, merge int6
 		if err != nil || now.IsUndone {
 			return err
 		} else if now.NeedsClassifier && !isPharmacist {
-			return errMergeClassify
+			return errSplitClassify
 		} else if err := audit.Do(ctx, tx, productSplit, ""); err != nil {
 			return err
 		}
