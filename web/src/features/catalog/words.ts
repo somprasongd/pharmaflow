@@ -1,9 +1,9 @@
-import type { CannotSell, ProductIngredient, ProductStatus, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
-import { kinds, legalClasses, type Options } from '@/ui/product-words'
+import type { CannotSell, ProductStatus, ProductToSell, ProductUnit } from '@/api/api.gen.schemas'
+import { kinds, legalClasses, strengthOf, type Options } from '@/ui/product-words'
 import { UNKNOWN } from '@/ui/unknown'
 
 export { countOf, inTime, loaded, problemOf, resultOf } from '@/ui/answers'
-export { kinds, legalClasses }
+export { kinds, legalClasses, strengthOf }
 
 export const statuses: Options<ProductStatus | ''> = [
   ['', 'ทั้งหมดที่สาขานี้มี'], ['can_sell', 'ขายได้'], ['cannot_sell', 'ยังขายไม่ได้'], ['suspended', 'ระงับขาย'], ['not_in_shop', 'สาขานี้ยังไม่ได้เปิดขาย'],
@@ -37,12 +37,6 @@ const strange: Reason = { text: 'มีเหตุผลที่หน้า�
 export function whyNot({ canSell, cannotSellBecause }: Pick<ProductToSell, 'canSell' | 'cannotSellBecause'>): Reason[] {
   const why = cannotSellBecause.map((code): Reason => reasons[code] ?? strange)
   return canSell || why.length > 0 ? why : [{ text: 'ไม่ทราบเหตุผล', isUnknown: true }]
-}
-
-/** 125 mg ต่อ 5 mL, or per one of the base unit. A percentage is no amount in one tube, so it stands alone. */
-export function strengthOf({ strength, strengthUnit, perAmount, perUnit }: ProductIngredient, baseUnit: string) {
-  if (strength && !perAmount && strengthUnit?.includes('%')) return `${strength} ${strengthUnit}`
-  return strength ? `${strength} ${strengthUnit ?? ''} ต่อ ${perAmount ? `${perAmount} ${perUnit ?? ''}` : `1 ${baseUnit}`}` : `ความแรง${UNKNOWN}`
 }
 
 /** กล่อง = 1,000 เม็ด. */

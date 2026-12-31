@@ -143,6 +143,7 @@ func TestReturnsInAShift(t *testing.T) {
 		{"PAY-03/S150 it refused that", []any{open(1, "null"), forCash(2, 1200), counting, unused(3), of("close", 5, 51200)}, "1200 none = 1200 50000 51200 0, outside none"},
 		{"PAY-03/S150 nobody knows, and it is closed", []any{open(1, "null"), forCash(2, 1200), counting, of("close", 5, 51200)}, "1200 none = 1200 50000 51200 0 missing:1, outside none"},
 		{"PAY-03/S150 it was closed before anybody knew", []any{open(1, "null"), forCash(2, 1200), counting, of("close", 5, 51200), giving(3, 1)}, "1200 1 cash:1000 = 200 50000 50200 1000, outside none"},
+		{"PAY-03/S150 only the clock tells where the return is", []any{open(1, "null"), forCash(2, 1200), counting, in("A2", giving(3, 1))}, "1200 1 cash:1000 = 200 50000 50200 null missing:1 by_time:1, outside none"},
 		{"PAY-03/S146 money went out at that number", []any{open(1, "5000"), of("cash_out", 2, 1000), strings.Replace(unused(2), event(2), event(50), 1)}, "0 none = -1000 5000 4000 null unread:1 clash:1, outside none"},
 		{"PAY-03/S147", []any{open(1, "5000"), giving(90, 1)}, "0 1 cash:1000 = -1000 5000 4000 null missing:88, outside none"},
 		{"PAY-03/S147 it was closed", []any{open(1, "5000"), giving(90, 1), of("close", 2, 5000)}, "0 none = 0 5000 5000 0, outside 1 cash:1000"},

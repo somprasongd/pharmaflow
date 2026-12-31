@@ -8,7 +8,7 @@ import { TextField } from '@/ui/form-fields'
 import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { chosenFor, revisionChosen } from './choose-label'
-import { Texts } from './texts'
+import { Texts, tooLong } from './texts'
 
 export const lastAccepted = ({ revisions }: OwnLabel) => revisions.find(({ isAccepted }) => isAccepted)
 /** The last revision, while it waits for a pharmacist. */
@@ -136,6 +136,7 @@ export function AskDecision({ asking: { seen, label, decision }, focusAfter, onS
   const chosen = seen.choices.filter(({ code, stopped }) => code === `OWN-${label.id}` && !stopped).map(chosenFor).join(', ')
   const [now, later] = [used ?? label.revisions[0], afterwards({ label, decision })]
   async function send() {
+    if (tooLong(reason, 200)) return
     if (decision === 'refuse' && !reason.trim()) return setWrong('ใส่เหตุผลให้คนเขียนรู้ว่าต้องแก้อะไร')
     setWrong((await onSend({ id: label.id, version: label.version, forVersion: seen.forVersion, decision, reason: decision === 'refuse' ? reason : null }))?.[0]?.message)
   }
@@ -153,7 +154,7 @@ export function AskDecision({ asking: { seen, label, decision }, focusAfter, onS
       {draft && <div className="wrap-anywhere"><Compared draft={draft} used={used} drugKey={seen.drugKey} /></div>}
       {isAccept && <WhatChanges seen={seen} label={label} text={draft?.text} it="ร่างนี้" />}
       {later && <p>{later}</p>}
-      {!isAccept && <TextField label="เหตุผลที่ไม่รับ" autoComplete="off" maxLength={200} value={reason} onChange={setReason} error={wrong} />}
+      {!isAccept && <TextField label="เหตุผลที่ไม่รับ" autoComplete="off" value={reason} onChange={setReason} error={tooLong(reason, 200) ?? wrong} />}
     </ConfirmDialog>
   )
 }

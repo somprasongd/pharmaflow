@@ -235,12 +235,15 @@ test('LBL-03/S59 a product that was changed after its labels came is loaded agai
   expect([document.querySelector('[role=dialog]')!.textContent.includes('แรงกว่า'), sent[0]![1].forVersion, sent.length]).toEqual([true, 1, 1])
 })
 
-test('LBL-03/S57 LBL-03/S60 only marks are no symptom, and one that reads the same is the same', async () => {
+test('LBL-03/S57 LBL-03/S60 LBL-03/S111 only marks are no symptom, and one that reads the same is the same', async () => {
   pages[12]!.choices.push(made({ audience: 'child', symptom: 'แสบสมมติ', version: 6 }))
   await open()
   await chooseIt('ฉลากร้านสมมติ')
   await pick('เด็ก')
   const field = () => box()!.querySelector<HTMLInputElement>('input[type=text], input:not([type])')!
+  await choose(field(), 'ก'.repeat(63))
+  await push('เลือกให้ทุกสาขา')
+  expect([sent, field().maxLength, box()!.textContent.includes('เกินไป 3')]).toEqual([[], -1, true])
   await choose(field(), ' - ')
   reply = () => ({ status: 422, code: 'invalid', message: 'x', fields: [{ field: 'symptom', message: 'ลบให้ว่างสมมติ' }] })
   await push('เลือกให้ทุกสาขา')
