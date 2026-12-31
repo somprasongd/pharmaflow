@@ -6,8 +6,6 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
@@ -28,7 +26,7 @@ var (
 
 // unmade is what b says of the product of a line that its device added, when the line was recorded without one. Nil: it is no such line. l: the line as it was recorded.
 func (b Bill) unmade(line int, l saledb.BillLinesRow) *catalog.FromTill {
-	if l.ProductID != nil || line >= len(b.Lines) {
+	if l.ProductID != nil || line >= len(b.Lines) || b.Lines[line].Product != 0 || b.Lines[line].Unit != 0 { // of two products it is neither, as in addProducts
 		return nil
 	}
 	p := b.newOf(line)
@@ -39,28 +37,29 @@ func (b Bill) unmade(line int, l saledb.BillLinesRow) *catalog.FromTill {
 	return &in
 }
 
-// tellUnmade says of these lines what became of their products.
-func (s *Service) tellUnmade(ctx context.Context, r db.Reader, device int64, unmade map[int]catalog.FromTill, lines []saleapi.BillLine) error {
-	ids := []pgtype.UUID{}
-	for _, in := range unmade {
-		ids = append(ids, pgtype.UUID{Bytes: in.ID, Valid: true})
-	}
-	made, err := catalog.TillProducts(ctx, r, device, ids)
-	if err != nil {
-		return err
-	}
+// tellUnmade says of these lines what became of their products. b: the bill, as its device sent it.
+func (s *Service) tellUnmade(ctx context.Context, r db.Reader, device int64, b Bill, unmade map[int]catalog.FromTill, lines []saleapi.BillLine) error {
 	for i, in := range unmade {
 		out := &saleapi.BillAddedProduct{NextWhys: []string{}}
-		if its, isThere := made[pgtype.UUID{Bytes: in.ID, Valid: true}]; !isThere {
+		in.Device = device
+		its, err := catalog.FindFromTill(ctx, r, in)
+		if err != nil {
+			return err
+		} else if its == nil {
 			if out.CanMerge, err = s.products.CanMake(ctx, r, in); err != nil {
 				return err
+			}
+			if l := b.Lines[i]; out.CanMerge && (l.Name != in.Name || l.UnitName != in.Unit || l.Normal != nil && *l.Normal != int64(l.Qty)*in.Satang) {
+				out.MakesOther = &saleapi.BillMadeProduct{TradeName: in.Name, UnitName: in.Unit, PriceSatang: in.Satang}
 			}
 		} else {
 			if out.ProductId = &its.Product; its.Main != nil {
 				out.MergedInto = &saleapi.BillMainProduct{ProductId: its.Main.Product, TradeName: its.MainName, UnitName: its.InUnit, Factor: its.Main.Factor}
 			}
-			if its.Differs(in.Drug) {
-				out.NextWhys = append(out.NextWhys, NewClassDiffers)
+			for _, why := range its.Whys {
+				if newWhys[why] != "" {
+					out.NextWhys = append(out.NextWhys, newWhys[why])
+				}
 			}
 			if in.Drug != nil && !its.WasChecked {
 				out.NextWhys = append(out.NextWhys, NewClassNoRight, NewClassUnproven)

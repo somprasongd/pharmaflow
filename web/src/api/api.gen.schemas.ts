@@ -790,6 +790,16 @@ export const BillDetailsAsked = {
 } as const;
 
 /**
+ * What mergeBillLine makes, where that is not what the line says. Show it before somebody says what it is the same as. Not there: it is as the line says, or canMerge is false
+ */
+export interface BillMadeProduct {
+  tradeName: string;
+  unitName: string;
+  /** For one of the unit */
+  priceSatang: number;
+}
+
+/**
  * What productId counts as. Not there: as itself
  */
 export interface BillMainProduct {
@@ -809,8 +819,9 @@ export interface BillAddedProduct {
   canMerge: boolean;
   /** The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it */
   productId?: number;
-  /** Why the next bills that say the same of this product may still wait for people, in the words of BillQueueReason. new_class_differs: mergedInto is or may be a drug, and not what the device says, until it has the new sale set. new_class_no_right and new_class_unproven: no pharmacist has confirmed the product or mergedInto, so each bill waits that does not prove who said the class. Empty: none of these, or there is no product yet */
+  /** Why the next bills that say the same of this product as this one wait for people, in the words of BillQueueReason and by the rules for those bills. new_class_no_right and new_class_unproven: nobody who may classify drugs has said what it is, so each bill waits that does not prove who said the class. Empty: none about the product, or there is none yet. What else is in a bill may still stop it */
   nextWhys: string[];
+  makesOther?: BillMadeProduct;
   mergedInto?: BillMainProduct;
 }
 

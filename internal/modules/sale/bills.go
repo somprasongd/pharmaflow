@@ -326,7 +326,7 @@ func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, 
 		}
 	}
 	if len(unmade) > 0 && err == nil {
-		err = s.tellUnmade(ctx, r, device, unmade, all)
+		err = s.tellUnmade(ctx, r, device, said, unmade, all)
 	}
 	if err == nil {
 		err = nameEach(ctx, r, classers)

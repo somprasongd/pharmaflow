@@ -557,7 +557,7 @@ export const getMergeBillLineUrl = (id: number,
 }
 
 /**
- * For who may read the bill with getBill, and 404 as there. It makes the product of what the bill says, without its barcode, and merges it as mergeProduct, with the same rights. All of it or nothing. The bill stays as it was, with its reasons, and nothing of it leaves the stock. Send it again when no answer came
+ * For who may read the bill with getBill, and 404 as there. It makes the product of what the bill says, without its barcode, and merges it as mergeProduct, with the same rights. Also pharmacist_only when that barcode is of another product than the main one, which is a drug or may be one. All of it or nothing. The bill stays as it was, with its reasons, and nothing of it leaves the stock. Send it again when no answer came
  * @summary Say from a bill that what a device added, and the server did not make, is the same thing as a product of the group
  * @param line From 1, one with addedProduct
  */
@@ -622,7 +622,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
 line: number;data: BillLineMerge}
 
     /**
- * For who may read the bill with getBill, and 404 as there. It makes the product of what the bill says, without its barcode, and merges it as mergeProduct, with the same rights. All of it or nothing. The bill stays as it was, with its reasons, and nothing of it leaves the stock. Send it again when no answer came
+ * For who may read the bill with getBill, and 404 as there. It makes the product of what the bill says, without its barcode, and merges it as mergeProduct, with the same rights. Also pharmacist_only when that barcode is of another product than the main one, which is a drug or may be one. All of it or nothing. The bill stays as it was, with its reasons, and nothing of it leaves the stock. Send it again when no answer came
  * @summary Say from a bill that what a device added, and the server did not make, is the same thing as a product of the group
  */
 export const useMergeBillLine = <TError = MergeRefused | ProblemResponse,
