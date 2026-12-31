@@ -10,7 +10,7 @@ import { CheckboxField, RadioField, TextField } from '@/ui/form-fields'
 import { Saving } from '@/ui/saving'
 import { textIn } from './settings-info'
 
-// When the shop wants its shifts cut (test/scenarios/PAY-08.md, from S13 on). No till does that yet.
+// When the shop wants its shifts cut (test/scenarios/PAY-08.md, from S13 on). The tills do (from S46 on).
 
 /** The plan as a form has it, and as one text for SettingForm. */
 interface Typed { mode: string; countMinutes: string; times: { time: string; weekdays: number[]; isOn: boolean }[] }

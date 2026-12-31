@@ -59,10 +59,10 @@ function tab() {
   const open = async () => { const { seen } = await view(); if (seen.is !== 'open') throw new Error(seen.is); return seen.shift }
   const does = async (what: What, when: number, shiftId?: string | null) => shifts.add({ till: here, id: uuid(500 + when % 499), shiftId: shiftId === undefined ? (await open()).id : shiftId, staffId: 3, at: when, what })
   /** Of cash. Until the server says so nobody knows whether that was given, and the same again asks once more. */
-  const gives = async (n: number, when: number, satang: number, isKnown: boolean) => {
-    vi.stubGlobal('fetch', async () => { if (!isKnown) throw new TypeError('net'); return new Response(JSON.stringify({ returnId: n, no: `RF-สมมติ-${n}`, amountSatang: satang, at: '2026-12-01T03:15:00Z' })) })
+  const gives = async (n: number, when: number, satang: number, isKnown: boolean | 'refused') => {
+    vi.stubGlobal('fetch', async () => { if (!isKnown) throw new TypeError('net'); return isKnown === 'refused' ? new Response('{"code":"changed"}', { status: 409 }) : new Response(JSON.stringify({ returnId: n, no: `RF-สมมติ-${n}`, amountSatang: satang, at: '2026-12-01T03:15:00Z' })) })
     const asks = { reason: 'สมมติ', isVoid: false, amountSatang: satang, lines: [], payments: [{ method: 'cash' as const, channel: null, amountSatang: satang }] }
-    expect(await returnStore(its).giveBack({ till: here, id: uuid(n), billId: n, billNo: null, staffId: 3, at: when, asks })).toMatchObject({ is: isKnown ? 'returned' : 'unknown' })
+    expect(await returnStore(its).giveBack({ till: here, id: uuid(n), billId: n, billNo: null, staffId: 3, at: when, asks })).toMatchObject({ is: isKnown === 'refused' ? isKnown : isKnown ? 'returned' : 'unknown' })
   }
   const rows = async () => (await its.db.table<ShiftRow, string>('shifts').toArray()).toSorted((a, b) => a.seq - b.seq)
   /** What happened, in order: the bills by their numbers, and each cut with the time of the shop. */
@@ -72,7 +72,7 @@ function tab() {
     expect(all.map((each) => each.seq)).toEqual(all.map((_, i) => i + 1))
     return all.map((each) => each.is).join(', ')
   }
-  return { db: its.db, store, shifts, pull, number, tries, sell, view, open, does, gives, rows, story }
+  return { untold: returnStore(its).untold, db: its.db, store, shifts, pull, number, tries, sell, view, open, does, gives, rows, story }
 }
 async function ready(cutoffs: unknown = atSix) { const page = tab(); await page.pull(cutoffs); await page.number(); return page }
 const cash = { kind: 'cash_in', amountSatang: 700, reason: 'สมมติ' } as const
@@ -131,6 +131,40 @@ test('PAY-08/S52 PAY-08/S53 a device that was off cuts once, at the first time, 
   await page.sell(3, at('13:00', 6))
   expect(await page.story()).toBe('open, bill 1, cut 01 18:00, bill 2, cut 07 12:00, bill 3')
   expect((await page.view()).uncounted.map((each) => each.cutAt)).toEqual([at('18:00'), at('12:00', 6)])
+})
+test('PAY-08/S53 a return that the server refused, and a bill of an installation before, are nothing in a shift', async () => {
+  const page = await ready()
+  const bill = await page.sell(1, at('12:00'))
+  await page.shifts.cut(at('18:00'))
+  await page.gives(701, at('09:00', 1), 1000, 'refused')
+  await page.db.table('numbers').put({ ...here, series: 'A2', seq: 9, period: '2569-12', n: 9 })
+  const no = 'RX-2569-12-A2-000009'
+  await page.db.table('bills').add({ ...bill, id: uuid(9), no, content: { ...bill.content, no }, series: 'A2', seq: 9, installation: 'before' })
+  expect([await page.shifts.cut(at('18:00', 1)), (await page.open()).due]).toEqual([{ isCut: false }, undefined])
+})
+test('PAY-08/S52 a bill that had to be kept without a shift does not put off the time that is over', async () => {
+  const page = await ready()
+  await page.sell(1, at('12:00'))
+  const { add } = IDBObjectStore.prototype
+  const broken = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, value, key) { if (this.name === 'shifts') throw new DOMException('', 'UnknownError'); return add.call(this, value, key) })
+  expect((await page.sell(2, at('18:05'))).isNoShift).toBe(true)
+  broken.mockRestore()
+  await page.sell(3, at('18:10'))
+  expect(await page.story()).toBe('open, bill 1, bill 2, cut 01 18:00, bill 3')
+  // It is something in the shift all the same.
+  await page.db.table('bills').update(uuid(3), { isNoShift: true })
+  expect((await page.open()).due).toEqual({ at: at('18:00', 1), mode: 'cut' })
+})
+test.each([['before', false], ['after', true]])('BIL-03/S54 a return whose outcome came after the cut, and %s somebody counted, is of the shift that was cut, and the next one lacks nothing', async (_when, isCounted) => {
+  const page = await ready()
+  await page.sell(1, at('12:00'))
+  await page.gives(701, at('17:58'), 1000, false)
+  expect(await page.untold()).toMatchObject([{ over: null }])
+  await page.shifts.cut(at('18:00'))
+  if (isCounted) expect(await page.does(settle(5000), at('18:10'))).toMatchObject({ is: 'added' })
+  await page.gives(701, at('18:11'), 1000, true)
+  expect(await page.untold()).toMatchObject([{ over: 'cut', cashSatang: 1000, outcome: { is: 'returned' } }])
+  expect((await page.view()).expectedSatang).toBe(isCounted ? 4000 : null)
 })
 test('PAY-08/S53 a shift that somebody opened is cut with nothing else in it', async () => {
   const page = await ready()
