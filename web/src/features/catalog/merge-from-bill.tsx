@@ -1,18 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
-import type { BillLine } from '@/api/api.gen.schemas'
-import { getListProductsQueryKey, listProducts } from '@/api/catalog'
+import type { BillLine, ProductToSell } from '@/api/api.gen.schemas'
+import { getListProductsQueryKey } from '@/api/catalog'
 import { mergeBillLine } from '@/api/sale'
 import { called } from '@/ui/said'
 import { MergeProduct, type MainFinder } from './merge-product'
 import { emptyDetails } from './product-draft'
 import type { ProductSeen } from './queries'
-import { inTime, loaded, resultOf, searchFor } from './words'
+import { inTime, resultOf, searchFor } from './words'
 
 type MergeFromBillProps = {
   billId: number
   /** What a device added, and the server did not make. */
   line: BillLine
   finder: MainFinder
+  /** Finds products by a name, also those that this shop does not sell. */
+  find: (q: string, signal: AbortSignal) => Promise<{ items: ProductToSell[] }>
   mayClassify: boolean
   mayPrice: boolean
   /** The line as it is now. */
@@ -35,15 +37,15 @@ const asProduct = ({ name, unitName, classSaid, check }: BillLine): ProductSeen 
 const ofLine = ['product_exists', 'line_has_product', 'not_added', 'cannot_be_made', 'bill_unreadable', 'line_not_found', 'forbidden']
 
 /** Says from a bill what the thing is that a line sold (test/scenarios/POS-03.md, from S200 on). */
-export function MergeFromBill({ billId, line, onReload, onOpen, onDone, ...props }: MergeFromBillProps) {
+export function MergeFromBill({ billId, line, find, onReload, onOpen, onDone, ...props }: MergeFromBillProps) {
   const { setPriceSatang, totalSatang: total, qty } = line
   const q = searchFor(called(line.check?.hasBarcode ?? null))
   // The bill has only the name of what has the barcode.
   const { data } = useQuery({
-    queryKey: [...getListProductsQueryKey({ q }), 'merge'], queryFn: ({ signal }) => loaded(listProducts({ q }, { signal: AbortSignal.any([signal, inTime()]) })),
+    queryKey: [...getListProductsQueryKey({ q }), 'merge'], queryFn: ({ signal }) => find(q, AbortSignal.any([signal, inTime()])),
     enabled: !!q, retry: false, networkMode: 'always', refetchOnWindowFocus: false, gcTime: 0,
   })
-  const hints = (data?.products ?? []).filter(({ tradeName }) => tradeName === line.check?.hasBarcode).map(({ id, tradeName }) => ({ id, name: tradeName, why: 'ชื่อเดียวกับสินค้าที่มีบาร์โค้ดนี้' }))
+  const hints = (data?.items ?? []).filter(({ tradeName }) => tradeName === line.check?.hasBarcode).map(({ id, tradeName }) => ({ id, name: tradeName, why: 'ชื่อเดียวกับสินค้าที่มีบาร์โค้ดนี้' }))
   return (
     <MergeProduct {...props} seen={asProduct(line)} hints={hints} onDone={onDone} onTakeOff={() => {}}
       onReload={async () => { const now = await onReload(); return now && asProduct(now) }}

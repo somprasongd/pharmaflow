@@ -66,7 +66,7 @@ const lotFinder = finderFor('ยิง Barcode หรือค้นสินค
 const mainFinder = finderFor('ยิง Barcode หรือค้นชื่อสินค้าที่มีอยู่')
 
 /** What a bill opens to say which product something is that a device added. */
-const sameFor = (rights: ReadonlySet<Right>, onOpen: (productId: number, isHere: boolean) => void): SameAs => (asked) => <MergeFromBill {...asked} finder={mainFinder} mayClassify={rights.has('classify-drugs')} mayPrice={rights.has('edit-prices')} onOpen={onOpen} />
+const sameFor = (rights: ReadonlySet<Right>, onOpen: (productId: number, isHere: boolean) => void): SameAs => (asked) => <MergeFromBill {...asked} finder={mainFinder} find={findProducts} mayClassify={rights.has('classify-drugs')} mayPrice={rights.has('edit-prices')} onOpen={onOpen} />
 
 export function App(props: AppProps) {
   const [path, search] = [usePath(), useSearch()]
