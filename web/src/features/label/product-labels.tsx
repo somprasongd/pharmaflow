@@ -11,24 +11,35 @@ import { Part } from '@/ui/part'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { fieldWords, isOfShop, noLabelWords, whoFor } from '@/local/label-words'
 import { AskChoice, Choices, chosenFor, type Asking } from './choose-label'
-import { afterwards, AskDecision, decided, draftOf, OwnLabels, type Deciding } from './own-labels'
+import { afterwards, AskDecision, decided, draftOf, lastAccepted, OwnLabels, type Deciding } from './own-labels'
 import { Lacks, Texts } from './texts'
+import { copyOf, WriteLabel, type LabelPreviewer, type Writing } from './write-label'
 
 /** version: of the product. What is in it may be another drug after a change, so the labels of before are not shown for it. Not there: nobody knows how it is now. */
-type ProductLabelsProps = { productId: number; version?: number; /** May choose which one the shops begin with. */ mayChoose: boolean; /** Somebody came for the labels, so they are there at once. */ isAsked: boolean }
+type ProductLabelsProps = { productId: number; version?: number; /** May choose which one the shops begin with. */ mayChoose: boolean; renderPreview: LabelPreviewer; /** Somebody came for the labels, so they are there at once. */ isAsked: boolean }
 
 /** The labels of the central data for a product (test/scenarios/LBL-03.md, from S10 on). Nothing is asked before somebody opens it. */
-export function ProductLabels({ productId, version, mayChoose, isAsked }: ProductLabelsProps) {
+export function ProductLabels({ productId, version, mayChoose, renderPreview, isAsked }: ProductLabelsProps) {
   const [isOpen, setIsOpen] = useState(isAsked)
   // The labels go and come back while the product is loaded again, and these stay.
   const mustGoRef = useRef(isAsked)
   const [hasNoRight, setHasNoRight] = useState(false)
   /** Somebody changed the product after it came on the screen. */
   const [isMoved, setMoved] = useState(false)
+  /** What came of the last thing that was done. */
+  const [came, setCame] = useState<Came>({})
+  const saidRef = useRef<HTMLParagraphElement>(null)
+  /** Where the focus goes after a dialog: what came of it stands above the labels, out of sight of the button that opened it. */
+  const backRef = useRef<HTMLElement>(null)
+  const [writing, setWriting] = useState<Writing>()
+  const isPharmacist = mayChoose && !hasNoRight
   return (
     <Part title="ฉลากยา">
-      <div><Button variant="outline" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>{isOpen ? 'ซ่อนฉลาก' : 'ดูฉลากจากฐานกลาง'}</Button></div>
-      {isOpen && (version === undefined ? <Notice kind="unknown" title="ยังไม่รู้ว่าฉลากใดตรงกับสินค้านี้">ยังไม่ได้ข้อมูลตอนนี้ของสินค้า จึงไม่แสดงฉลาก เมื่อโหลดได้แล้วจะแสดงเอง</Notice> : <Labels productId={productId} version={version} mayChoose={mayChoose && !hasNoRight} mustGoRef={mustGoRef} isMoved={isMoved} onMoved={setMoved} onNoRight={() => setHasNoRight(true)} />)}
+      <div><Button variant="outline" aria-expanded={isOpen} onClick={() => { setIsOpen(!isOpen); setCame({}) }}>{isOpen ? 'ซ่อนฉลาก' : 'ดูฉลากจากฐานกลาง'}</Button></div>
+      {isOpen && (version === undefined ? <Notice kind="unknown" title="ยังไม่รู้ว่าฉลากใดตรงกับสินค้านี้">ยังไม่ได้ข้อมูลตอนนี้ของสินค้า จึงไม่แสดงฉลาก เมื่อโหลดได้แล้วจะแสดงเอง</Notice> : <Labels productId={productId} version={version} mayChoose={isPharmacist} mustGoRef={mustGoRef} isMoved={isMoved} onMoved={setMoved} onNoRight={() => setHasNoRight(true)} came={came} onCame={setCame} saidRef={saidRef} backRef={backRef} onWrite={setWriting} />)}
+      {/* Here, because the labels go while the product is loaded again, and what somebody typed stays. */}
+      {writing && <WriteLabel productId={productId} writing={writing} isPharmacist={isPharmacist} renderPreview={renderPreview} focusAfter={() => backRef.current} onCancel={() => setWriting(undefined)}
+        onDone={(done) => { backRef.current = saidRef.current; setCame({ done }); setWriting(undefined) }} />}
     </Part>
   )
 }
@@ -45,11 +56,11 @@ const refusedDecisions: Record<string, string> = {
   phrase_changed: 'ข้อความกลางในร่างนี้เปลี่ยนไปหรือถูกถอนแล้ว ต้องเขียนร่างใหม่',
 }
 
-type LabelsProps = { productId: number; version: number; mayChoose: boolean; mustGoRef: RefObject<boolean>; isMoved: boolean; onMoved: (is: boolean) => void; onNoRight: () => void }
+type Came = { done?: string; title?: string; isUnsure?: boolean }
+type LabelsProps = { productId: number; version: number; mayChoose: boolean; mustGoRef: RefObject<boolean>; isMoved: boolean; onMoved: (is: boolean) => void; onNoRight: () => void; came: Came; onCame: (its: Came) => void; saidRef: RefObject<HTMLParagraphElement | null>; backRef: RefObject<HTMLElement | null>; onWrite: (what: Writing) => void }
 
-function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, onNoRight }: LabelsProps) {
-  const said = useRef<HTMLParagraphElement>(null)
-  const keepFocus = useFocusKept(said)
+function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, onNoRight, came, onCame: setCame, saidRef, backRef, onWrite }: LabelsProps) {
+  const keepFocus = useFocusKept(saidRef)
   const { data: latest, error, isFetching, refetch } = useQuery({
     queryKey: [...getListProductLabelsQueryKey(productId), version],
     queryFn: ({ signal }) => loaded(listProductLabels(productId, { signal: AbortSignal.any([signal, inTime()]) })),
@@ -70,17 +81,14 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
   }, [other, client, productId, onMoved])
   const [asking, setAsking] = useState<Asking>()
   const [deciding, setDeciding] = useState<Deciding>()
-  /** Where the focus goes after the dialog: what came of it stands above the labels, out of sight of the button that opened it. */
-  const back = useRef<HTMLElement>(null)
-  /** What came of the last choice or decision. */
-  const [came, setCame] = useState<{ done?: string; title?: string; isUnsure?: boolean }>({})
   // Nobody chooses from what may be old.
   const isBusy = isFetching || !!error
-  const begin = () => { back.current = document.activeElement as HTMLElement; setCame({}) }
+  const begin = () => { backRef.current = document.activeElement as HTMLElement; setCame({}) }
   const onAsk = mayChoose && data ? (what: Omit<Asking, 'seen'>) => { begin(); setAsking({ ...what, seen: data }) } : undefined
   const onDecide = mayChoose && data ? (what: Omit<Deciding, 'seen'>) => { begin(); setDeciding({ ...what, seen: data }) } : undefined
-  useEffect(() => { if (came.done || came.title) said.current?.scrollIntoView({ block: 'center' }) }, [came]) // the focus alone does not bring it into view
-  useEffect(() => { if (mustGoRef.current && data) { mustGoRef.current = false; said.current?.focus() } }, [data, mustGoRef])
+  const write = (what: Omit<Writing, 'seen'> = {}) => { if (data) { begin(); onWrite({ ...what, seen: data }) } }
+  useEffect(() => { if (came.done || came.title) saidRef.current?.scrollIntoView({ block: 'center' }) }, [came, saidRef]) // the focus alone does not bring it into view
+  useEffect(() => { if (mustGoRef.current && data) { mustGoRef.current = false; saidRef.current?.focus() } }, [data, mustGoRef, saidRef])
 
   /** Sends once, and whatever comes of it loads what there is now. what: was done, and not: for a refusal. fields: stand in the dialog. */
   async function send(request: Promise<{ status: number; data: unknown }>, what: string, not: string, words: typeof refusals, fields: string[], after?: string): Promise<FieldProblem[] | undefined> {
@@ -93,7 +101,7 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
     setCame(isDone ? { done: [`${what}แล้ว ทุกสาขา`, after].filter(Boolean).join(' · ') }
       : isUnsure ? { isUnsure, title: `ไม่ทราบว่า${what}แล้วหรือยัง` }
       : { title: `ยังไม่ได้${not} ${words[problem.code ?? ''] ?? problem.fields?.[0]?.message ?? problem.message}` })
-    back.current = said.current
+    backRef.current = saidRef.current
     setAsking(undefined)
     setDeciding(undefined)
     void client.invalidateQueries({ queryKey: getListPendingQueryKey() })
@@ -105,38 +113,43 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
     return send(chooseProductLabel(productId, body, { signal: inTime() }), `${verb}ให้${chosenFor(body)}`, verb, refusals, ['audience', 'symptom'])
   }
   const decide = (what: Deciding) => (body: OwnLabelDecision) => send(decideOwnLabel(productId, body, { signal: inTime() }), decided(what), decided(what), refusedDecisions, ['reason'], afterwards(what))
-  const cards = { choices: data?.choices ?? [], isBusy, onAsk }
+  const cards = { choices: data?.choices ?? [], isBusy, onAsk, onCopy: (label: DrugLabel) => { if (data) write(copyOf(label, data)) }, onEdit: (label: DrugLabel) => {
+    const its = data?.own.find(({ id }) => label.code === `OWN-${id}`)
+    const from = its && lastAccepted(its)?.text
+    if (from) write({ label: its, from })
+  } }
   const { labels = [], toChoose = [], noneBecause } = data ?? {}
   const central = labels.filter((each) => !isOfShop(each)).length
   const counted = [labels.length > central && `ฉลากของร้าน ${labels.length - central} ฉบับ`, central && `ตรงตัวยา รูปแบบ ทางที่ใช้ และความแรง ${central} ฉบับ`].filter(Boolean).join(' · ')
   return (
     <>
-      <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:-mb-3">
+      <p ref={saidRef} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:-mb-3">
         {came.done}{came.done && labels.length > 0 && ' · '}{!data ? !error && 'กำลังโหลดฉลาก…' : labels.length > 0 && `${counted}${labels.length > 1 ? ' โปรแกรมไม่เลือกให้ ดูว่าฉบับใดเหมาะ' : ''}`}
       </p>
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch() }}>ลองใหม่</Button>}>{data ? 'ที่เห็นด้านล่างอาจเป็นค่าเก่า โหลดใหม่ก่อน จึงจะเลือกฉลากได้' : 'โหลดฉลากไม่ได้ จึงยังไม่รู้ว่ายานี้มีฉลากหรือไม่'}</Notice>}
       {came.title && <Notice kind={came.isUnsure ? 'unknown' : 'block'} title={came.title}>{isBusy ? 'ยังไม่ได้โหลดค่าตอนนี้' : !mayChoose ? 'ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน' : came.isUnsure ? 'ที่เห็นด้านล่างคือค่าตอนนี้ ดูก่อนว่าเป็นอย่างที่ต้องการแล้วหรือยัง ถ้ายัง ให้กดใหม่' : 'ที่เห็นด้านล่างคือค่าตอนนี้ ดูใหม่แล้วกดอีกครั้งถ้ายังต้องการ'}</Notice>}
       {isMoved && <Notice kind="warn" title="สินค้านี้ถูกแก้หลังจากที่คุณเปิดหน้านี้">{isOther ? 'กำลังโหลดข้อมูลใหม่ของสินค้า' : 'ด้านบนเป็นข้อมูลใหม่แล้ว ดูชื่อและความแรงอีกครั้งก่อนเลือกฉลาก'}</Notice>}
-      {data && <OwnLabels title="ร่างรอเภสัชกร" all={data} some={data.own.filter(draftOf)} isBusy={isBusy} onDecide={onDecide} />}
+      {data && <OwnLabels title="ร่างรอเภสัชกร" all={data} some={data.own.filter(draftOf)} isBusy={isBusy} onDecide={onDecide} onWrite={write} />}
       {data && <Choices all={data} isBusy={isBusy} onAsk={onAsk} />}
       {noneBecause && <Notice kind="unknown" title={noLabelWords[noneBecause][0]}>{noLabelWords[noneBecause][1]}</Notice>}
+      {data && <div><Button variant="outline" busy={isBusy} onClick={() => write()}>เขียนฉลากของร้าน</Button></div>}
       <Cards {...cards} labels={labels} />
       {toChoose.length > 0 && <>
         <Notice kind="warn" title={`ตรงตัวยา แต่ยังยืนยันความแรงไม่ได้ ${toChoose.length} ฉบับ`}>แต่ละฉบับอาจเป็นของคนละความแรงและขนาดยาไม่เท่ากัน อ่านชื่อฉลากเทียบกับกล่องแล้วเลือกเอง · อาจมีฉบับอื่นที่เทียบหน่วยของความแรงไม่ได้และไม่ได้แสดงไว้ · เรียงตามเลขเนื้อหา ไม่ได้แนะนำฉบับใด</Notice>
         <Cards {...cards} labels={toChoose} isUnsure />
       </>}
-      {data && <OwnLabels title="ประวัติฉลากของร้าน" all={data} some={[...data.own.filter((each) => !draftOf(each)), ...data.ended]} isBusy={isBusy} onDecide={onDecide} />}
-      {asking && <AskChoice asking={asking} focusAfter={() => back.current} onSend={choose} onCancel={() => setAsking(undefined)} />}
-      {deciding && <AskDecision asking={deciding} focusAfter={() => back.current} onSend={decide(deciding)} onCancel={() => setDeciding(undefined)} />}
+      {data && <OwnLabels title="ประวัติฉลากของร้าน" all={data} some={[...data.own.filter((each) => !draftOf(each)), ...data.ended]} isBusy={isBusy} onDecide={onDecide} onWrite={write} />}
+      {asking && <AskChoice asking={asking} focusAfter={() => backRef.current} onSend={choose} onCancel={() => setAsking(undefined)} />}
+      {deciding && <AskDecision asking={deciding} focusAfter={() => backRef.current} onSend={decide(deciding)} onCancel={() => setDeciding(undefined)} />}
     </>
   )
 }
 
 /** isUnsure: whether they are for the strength of the product. */
-type Shown = { isUnsure?: boolean; choices: MadeChoice[]; isBusy: boolean; onAsk?: (what: { label: DrugLabel }) => void }
+type Shown = { isUnsure?: boolean; choices: MadeChoice[]; isBusy: boolean; onAsk?: (what: { label: DrugLabel }) => void; onCopy: (label: DrugLabel) => void; onEdit: (label: DrugLabel) => void }
 const Cards = ({ labels, ...rest }: Shown & { labels: DrugLabel[] }) => labels.length > 0 && <ul className="flex flex-col gap-3">{labels.map((each) => <Card key={each.code} label={each} {...rest} />)}</ul>
 
-function Card({ label, isUnsure, choices, isBusy, onAsk }: Shown & { label: DrugLabel }) {
+function Card({ label, isUnsure, choices, isBusy, onAsk, onCopy, onEdit }: Shown & { label: DrugLabel }) {
   const name = useId()
   const { lines, sources, note } = label
   const whole: [string, string | null][] = [['ใช้สำหรับ', label.usedFor], ['วิธีใช้', label.howToUse], ['คำเตือน', label.warnings], ...(label.notice ? [['ประกาศที่ให้มีคำเตือน', label.notice] as [string, string]] : [])]
@@ -164,7 +177,11 @@ function Card({ label, isUnsure, choices, isBusy, onAsk }: Shown & { label: Drug
           <p className="text-sm text-muted-foreground">เลขเนื้อหา {label.code} · ข้อมูลกลางรุ่น {label.release}</p>
         </div>
       </details>}
-      {onAsk && <div><Button variant="outline" size="sm" busy={isBusy} aria-label={`เลือก ${label.name} เป็นฉลากตั้งต้น`} onClick={() => onAsk({ label })}>เลือกเป็นฉลากตั้งต้น</Button></div>}
+      <div className="flex flex-wrap gap-2">
+        {onAsk && <Button variant="outline" size="sm" busy={isBusy} aria-label={`เลือก ${label.name} เป็นฉลากตั้งต้น`} onClick={() => onAsk({ label })}>เลือกเป็นฉลากตั้งต้น</Button>}
+        {isOfShop(label) && <Button variant="outline" size="sm" busy={isBusy} aria-label={`แก้ฉลาก ${label.name}`} onClick={() => onEdit(label)}>แก้ฉลาก</Button>}
+        <Button variant="outline" size="sm" busy={isBusy} aria-label={`คัดลอก ${label.name} แล้วแก้`} onClick={() => onCopy(label)}>คัดลอกแล้วแก้</Button>
+      </div>
     </li>
   )
 }
