@@ -45,6 +45,7 @@ type returnableLine struct {
 	qty, back int32 // sold, and came back
 	lots      []returnableLot
 	lacks     int32 // sold, and still without a lot
+	noLot     int32 // of back, what is in no lot
 }
 
 type returnableLot struct {
@@ -126,6 +127,10 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 			some := min(since, l.lots[i].Qty-l.lots[i].back)
 			l.lots[i].back, since = l.lots[i].back+some, since-some
 		}
+		l.noLot = l.back
+		for _, lot := range l.lots {
+			l.noLot -= lot.back
+		}
 	}
 	return b, err
 }
@@ -139,9 +144,17 @@ func ReturnsOf(ctx context.Context, r db.Reader, lines []int64) (map[int64]stock
 	rows, err := saledb.New(r).ReturnsOfLines(ctx, saledb.ReturnsOfLinesParams{Shop: me.Shop, Lines: lines, OnlyOf: viewing(me).asks().OnlyOf, SeesReason: me.May(org.Refund)})
 	all := map[int64]stock.CustomerReturn{}
 	for _, row := range rows {
-		all[row.ID] = stock.CustomerReturn{Bill: row.SaleID, BillNo: orNull(row.BillNo), No: row.ReturnNo, Condition: row.Condition, Reason: orNull(row.Reason)}
+		all[row.ID] = stock.CustomerReturn{Bill: row.SaleID, BillNo: orNull(row.BillNo), No: row.ReturnNo, Condition: row.Condition, Reason: orNull(row.Reason), IsReasonUnknown: isUnknown(row.IsReasonUnknown)}
 	}
 	return all, err
+}
+
+// isUnknown is there only when it is so.
+func isUnknown(is bool) *bool {
+	if !is {
+		return nil
+	}
+	return &is
 }
 
 // price fills in what the customer paid, and says why nobody can tell.
@@ -281,6 +294,9 @@ func (b returnable) shown(ctx context.Context, r db.Reader) ([]saleapi.BillRetur
 		if l.qty > 0 {
 			all[i].QtyBase = &l.qty
 		}
+		if l.noLot > 0 {
+			all[i].ReturnedNoLotQty = &l.noLot
+		}
 		if len(l.lots) == 0 {
 			all[i].Why = new(lineNotInStock)
 			if l.lacks > 0 {
@@ -312,7 +328,7 @@ func (b returnable) cameBack(ctx context.Context, r db.Reader, bill int64, mayRe
 			all[i].ReceivedAt = &one.CreatedAt.Time
 		}
 		if mayRefund {
-			all[i].Reason = one.Reason
+			all[i].Reason, all[i].IsReasonUnknown = one.Reason, isUnknown(one.Reason == nil)
 		}
 		names[all[i].StaffId] = &all[i].StaffName
 		for _, c := range b.came {
