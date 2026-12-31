@@ -56,6 +56,7 @@ type product struct {
 	pictureToCheck bool
 	cannotSell     []catalogapi.CannotSell     // empty when it can be sold in this shop
 	fromTill       *catalogapi.ProductFromTill // nil: no till added it
+	mergedInto     *catalogapi.ProductMain     // nil: it is itself
 	waitsFromTill  bool                        // and nobody who may edit products has saved it since
 }
 
@@ -127,6 +128,9 @@ func (s *Service) read(ctx context.Context, r db.Reader, shop, id int64) (p prod
 				return p, err
 			}
 		}
+	}
+	if row.MainID != nil {
+		p.mergedInto = &catalogapi.ProductMain{Id: *row.MainID, TradeName: *row.MainName, StrengthText: row.MainStrength}
 	}
 	if row.CheckedAt.Valid {
 		p.checkedAt = &row.CheckedAt.Time
@@ -227,7 +231,7 @@ func (s *Service) changeProduct(ctx context.Context, who db.Actor, id int64, ver
 			return err
 		}
 		q := catalogdb.New(tx)
-		if err := q.LockProduct(ctx, id); err != nil {
+		if err := lockProduct(ctx, tx, id); err != nil {
 			return err
 		}
 		now, err := s.read(ctx, tx, who.Shop, id)

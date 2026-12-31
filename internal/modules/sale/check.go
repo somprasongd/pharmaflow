@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	rulesVersion      = 23   // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
+	rulesVersion      = 24   // of packages/rules, whose prices priceBill gives. A test fails when it is another one there
 	pharmacistCeiling = 1000 // hundredths of a percent, until a shop can set it (docs/design/02-flows-rules.md section 2). An owner has none, and others may give nothing
 )
 
@@ -97,14 +97,20 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, new
 		delete(people, one) // so whom the bill means is NotHere
 	}
 	ids := make([]int64, len(b.Lines))
-	of := make([]int64, len(b.Lines)) // a unit of the product of each line, also when the line has one of another product. 0: nobody knows the product
+	of := make([]int64, len(b.Lines))   // a unit of the product of each line, also when the line has one of another product. 0: nobody knows the product
+	main := make([]int64, len(b.Lines)) // the same of news.main
 	for i, l := range b.Lines {
 		ids[i] = l.Unit
-		if n := slices.IndexFunc(units, func(u catalog.Unit) bool { return u.Product == l.Product }); n >= 0 {
-			of[i] = units[n].ID
+		for _, u := range units {
+			if u.Product == l.Product {
+				of[i] = u.ID
+			}
+			if u.Product == news.main.Lines[i].Product {
+				main[i] = u.ID
+			}
 		}
 	}
-	prices, err := catalog.UnitsToPrice(ctx, r, at, slices.Concat(ids, of))
+	prices, err := catalog.UnitsToPrice(ctx, r, at, slices.Concat(ids, of, main))
 	if err != nil {
 		return all, err
 	}
@@ -119,8 +125,14 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, new
 	}
 	products := make([]*catalog.ToPrice, len(b.Lines))
 	inShop := make([]*catalog.ToPrice, len(b.Lines)) // as the shop has them, whatever the bill says of their class
-	for i, unit := range of {
-		if u, isThere := prices[unit]; isThere && !u.IsChanged { // ProductChanged
+	for i, unit := range main {
+		u, isThere := prices[unit]
+		isMerged := unit != of[i]
+		if its, isIts := prices[of[i]]; isMerged && isThere && isIts {
+			its.CannotSell = ofMain(its, u)
+			prices[of[i]] = its
+		}
+		if isThere && (!u.IsChanged || isMerged) { // ProductChanged. Of the main one counts what it is now: who merged them said that it was that then too
 			products[i], inShop[i] = &u, new(u)
 			if slices.Contains(news.other, i) { // so nobody can tell which class is right
 				u.Kind, u.NeedsPharmacist = new("drug"), true
@@ -132,7 +144,7 @@ func look(ctx context.Context, r db.Reader, event pgtype.UUID, at time.Time, new
 		return all, err
 	}
 	asks, sums, given := ofPrices(b, then, people, isApproved, units, of, prices)
-	gates, err := ofGates(ctx, r, at, b, units, products)
+	gates, err := ofGates(ctx, r, at, news.main, units, products)
 	if err != nil {
 		return all, err
 	}

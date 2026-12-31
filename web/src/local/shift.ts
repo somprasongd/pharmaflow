@@ -1,5 +1,5 @@
 import type { Dexie } from 'dexie'
-import type { BillReturnConflict, BillReturnRequest, Problem } from '@/api/api.gen.schemas'
+import type { BillReturnConflict, BillReturnedLineCondition, BillReturnRequest, Problem } from '@/api/api.gen.schemas'
 import { inOrder, isBill, type KeptBill } from './bill'
 import { isObject, isWhole } from './cart'
 import { isTime, thaiTime } from './clock'
@@ -18,21 +18,21 @@ export type What =
   | ({ kind: 'count'; amountSatang: number; unknownReturns?: string[] } & Pieces)
   | ({ kind: 'close'; amountSatang: number; reason?: string | null; removedSatang?: number | null; shownExpectedSatang?: number | null; shownCashSatang?: number | null } & Pieces)
   | ({ kind: 'settle'; amountSatang: number; isClosing: boolean; reason?: string | null; removedSatang?: number | null; settles?: string[]; unknownReturns?: string[] } & Pieces)
-/** What is here of a return (return-store.ts). asks and unused: what the server is asked, and what it hears once it refused that. Neither is there any more when it is over, and with them what somebody typed and what came
+/** What is here of a return (return-store.ts). billNo: what people call the bill, also after a restore. Null: it has none. Missing: made before that was kept. asks and unused: what the server is asked, and what it hears once it refused that. Neither is there any more when it is over, and with them what somebody typed and what came
  *  back. no: of the return, once the server has it. because: why it does not. isSeen: somebody was told which of the two. */
-export interface Back { billId: number; amountSatang: number; asks?: BillReturnRequest; unused?: string; no?: string; because?: Refusal; isSeen?: true }
-/** What is here of a return that this device made without a server (return-here.ts). bill: its id here. lines: what came back, until the bill goes. text of the row is what is sent. */
-export interface Gave { bill: string; amountSatang: number; isVoid: boolean; lines: { line: number; lotId: number | null; qty: number }[] }
+export interface Back { billId: number; billNo?: string | null; amountSatang: number; asks?: BillReturnRequest; unused?: string; no?: string; because?: Refusal; isSeen?: true }
+/** What is here of a return that this device made without a server (return-here.ts). bill: its id here. no: of the bill. lines: what came back, until the bill goes. text of the row is what is sent. */
+export interface Gave { bill: string; no: string; amountSatang: number; isVoid: boolean; lines: { line: number; lotId: number | null; qty: number; condition: BillReturnedLineCondition }[] }
 /** code: as the server says it, or why this device did not ask. */
 export type Refusal = { code: string } & Partial<BillReturnConflict> & Pick<Problem, 'fields'>
 /** text: what is sent, always the very same. Empty for a return that the server decides, which is sent in another way. A return has in amountSatang what of it was cash, and sentTo once the server has it. When that refuses it the row becomes unused. sentTo: the epoch of the server that has it. After a restore that is another one, so it goes again.
- *  isLeft: somebody was told that the server that is there now never takes it.
+ *  isKept: that server only keeps it for people. isLeft: somebody was told that the server that is there now never takes it.
  *  cut: only of cut, which is the open of the next shift too: the shift that it ended, and the time of the shop. staffId null: nobody did it.
  *  nth: only of open and cut, which shift of this device it is, as another series may be a lower one than that before. over: only of these, the rows that nobody could read when somebody began anew: they do not count any more. has: only of these, how many bills and events the shift has, so that one that is gone or damaged is missed. floatSatang: only of a count while the float was not
  *  known, what it was then. later: of a count, or a close, of the whole drawer for shifts that were cut before (shift-later.ts): which ones, the returns that nobody knew the outcome of then, and what was taken out with it. */
 export interface ShiftRow extends Here {
   id: string; shiftId: string; series: string; seq: number; epoch: string; at: number; staffId: number | null; kind: Exclude<What['kind'], 'settle'> | 'cut' | 'return' | 'unused'; cut?: { shiftId: string; at: number }; back?: Back; gave?: Gave; amountSatang: number | null; isByProgram?: true
-  text: string; sentTo?: string; isLeft?: true; nth?: number; over?: string[]; has?: number; floatSatang?: number | null; later?: { of: string[]; unknown: string[]; removedSatang: number }
+  text: string; sentTo?: string; isKept?: true | undefined; isLeft?: true; nth?: number; over?: string[]; has?: number; floatSatang?: number | null; later?: { of: string[]; unknown: string[]; removedSatang: number }
 }
 /** The server keeps no longer one. In bytes. */
 const longest = 8000

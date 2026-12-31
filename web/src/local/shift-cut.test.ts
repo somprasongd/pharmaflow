@@ -62,7 +62,7 @@ function tab() {
   const gives = async (n: number, when: number, satang: number, isKnown: boolean) => {
     vi.stubGlobal('fetch', async () => { if (!isKnown) throw new TypeError('net'); return new Response(JSON.stringify({ returnId: n, no: `RF-สมมติ-${n}`, amountSatang: satang, at: '2026-12-01T03:15:00Z' })) })
     const asks = { reason: 'สมมติ', isVoid: false, amountSatang: satang, lines: [], payments: [{ method: 'cash' as const, channel: null, amountSatang: satang }] }
-    expect(await returnStore(its).giveBack({ till: here, id: uuid(n), billId: n, staffId: 3, at: when, asks })).toMatchObject({ is: isKnown ? 'returned' : 'unknown' })
+    expect(await returnStore(its).giveBack({ till: here, id: uuid(n), billId: n, billNo: null, staffId: 3, at: when, asks })).toMatchObject({ is: isKnown ? 'returned' : 'unknown' })
   }
   const rows = async () => (await its.db.table<ShiftRow, string>('shifts').toArray()).toSorted((a, b) => a.seq - b.seq)
   /** What happened, in order: the bills by their numbers, and each cut with the time of the shop. */

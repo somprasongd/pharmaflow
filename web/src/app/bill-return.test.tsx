@@ -12,6 +12,7 @@ import { newKey } from '@/local/new-key'
 import { returnStore } from '@/local/return-store'
 import { saleStore, type Asked } from '@/local/sale-store'
 import { seriesStore, type AskedSeries } from '@/local/series-store'
+import type { ShiftRow } from '@/local/shift'
 import { shiftStore } from '@/local/shift-store'
 import { openStore } from '@/local/store'
 import { price, setOf, thing } from '@/samples/sale'
@@ -391,6 +392,19 @@ test('BIL-03/S52 BIL-03/S53 the answer that comes while the dialog is open is sh
   await shows('คืนแล้ว ให้เงินลูกค้า 20.00 บาท')
   await act(async () => { await other.see(asked[0]!.key) })
   await until(async () => { await act(settled); expect(text()).not.toContain('ให้เงินลูกค้า') })
+})
+test('BIL-03/S100 a return of the bill that waits for people is told first, and whoever looked presses again', async () => {
+  const { db } = opened()
+  await returnStore(opened()).giveBack({ till, id: newKey(), billId: 9, billNo: 'RX-9', staffId: 1, at: noon, asks: { reason: 'สมมติ', amountSatang: 0, isVoid: false, lines: [], payments: [] } })
+  await db.table<ShiftRow, string>('shifts').toCollection().modify((r) => { delete r.back; Object.assign(r, { sentTo: r.epoch, isKept: true, gave: { bill: 'x', no: 'RX-5', amountSatang: 0, isVoid: false, lines: [] } }) })
+  await open()
+  await begin()
+  asked = []
+  await push('คืนสินค้า คืนเงิน 20.00')
+  await shows('รอคนตรวจในคิวตรวจบิล')
+  expect(asked).toEqual([])
+  await push('คืนสินค้า คืนเงิน 20.00')
+  await shows('คืนแล้ว ให้เงินลูกค้า 20.00 บาท')
 })
 test('BIL-03/S52 when another tab told it before this one heard anything, nobody pays again, and it is not said that nothing was sent', async () => {
   await open()
