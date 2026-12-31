@@ -3,6 +3,7 @@ package drugref
 import (
 	"cmp"
 	"context"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,7 +22,13 @@ type Called struct {
 
 // FindNames finds what the central data has whose whole name is somewhere in a key, wherever words end.
 func (*Service) FindNames(ctx context.Context, r db.Reader, key string) ([]Called, error) {
-	rows, err := drugrefdb.New(r).FindNames(ctx, key)
+	text, starts := []rune(key), map[string]bool{}
+	for from := range text {
+		for to := from + 3; to <= min(from+5, len(text)); to++ {
+			starts[string(text[from:to])] = true
+		}
+	}
+	rows, err := drugrefdb.New(r).FindNames(ctx, drugrefdb.FindNamesParams{Starts: slices.Collect(maps.Keys(starts)), Within: key})
 	all := make([]Called, 0, len(rows))
 	for _, one := range rows {
 		all = append(all, Called{one.Key, one.Name, orNil(one.Ingredient), orNil(one.StrengthText), one.IsTradeName})
@@ -95,14 +102,19 @@ var everyday = regexp.MustCompile(`\b(vitamins?|multivitamins?|minerals?|water|s
 	`|(มัลติ)?วิตามิน|แร่ธาตุ|น\x{0E4D}\x{0E49}า|เกลือ|แอลกอฮอล์|เอทานอล|กลีเซอ|เมนทอล|การบูร|ซิงก์|สังกะสี|แคลเซียม|ธาตุเหล็ก|แมกนีเซียม|ทองแดง|ก\x{0E4D}ามะถัน|กลูโคส|คาเฟอีน|โสม|ขมิ้น|ไบโอติน`)
 
 // What goes with an everyday word and leaves it one. Without such a word these are as good as any other.
-var besides = regexp.MustCompile(`\b(oxide|hydroxide|carbonate|chloride|citrate|gluconate|lactate|phosphate|sul(f|ph)ate|acetate|tablets?|capsules?|syrup|injection)\b|เม็ด|แคปซูล|ซีรัพ|รวม`)
+var besides = regexp.MustCompile(`\b(oxide|hydroxide|carbonate|chloride|citrate|gluconate|lactate|phosphate|sul(f|ph)ate|acetate|tablets?|capsules?|syrup)\b|เม็ด|แคปซูล|ซีรัพ|รวม`)
 
 var word = regexp.MustCompile(`[\pL\pM]{4}`)
 
-// IsEveryday says that the text of a part is found in many names of what is no drug: it is short, or has an
-// everyday word and no other of four letters.
-func IsEveryday(text string) bool {
-	if everyday.MatchString(text) {
+// With one of these in its name a product is never taken for an everyday thing.
+var injected = regexp.MustCompile(`injection|ฉีด`)
+
+// IsEveryday says that the text of a part of the clean name of a product is found in many names of what is no drug: it is
+// short, or has an everyday word and no other of four letters.
+func IsEveryday(text, name string) bool {
+	if injected.MatchString(name) {
+		return false
+	} else if everyday.MatchString(text) {
 		return !word.MatchString(besides.ReplaceAllString(everyday.ReplaceAllString(text, " "), " "))
 	}
 	n := len([]rune(text))

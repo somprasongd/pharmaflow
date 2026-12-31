@@ -77,8 +77,14 @@ type LotMoveReturn struct {
 
 // PendingItem defines model for PendingItem.
 type PendingItem struct {
+	// Badge In Thai: why it comes before others
+	Badge string `json:"badge,omitempty"`
+
 	// Detail In Thai, such as who began it
 	Detail string `json:"detail"`
+
+	// IsElsewhere true: it began in another shop, and nobody here hears when
+	IsElsewhere bool `json:"isElsewhere,omitempty"`
 
 	// OpenAt As of PendingWork
 	OpenAt string `json:"openAt"`
@@ -98,11 +104,14 @@ type PendingWork struct {
 	// IsUrgent Something cannot go on until it is done, such as a sale
 	IsUrgent bool `json:"isUrgent"`
 
-	// Items The first 20 of them, those that wait longest first. Not there: this kind is only counted
+	// Items The first 20 of them, those that wait longest first when note says nothing else. Not there: this kind is only counted
 	Items *[]PendingItem `json:"items,omitempty"`
 
 	// Kind Such as product.waiting. A later version has more
 	Kind string `json:"kind"`
+
+	// Note In Thai: how items are ordered, and what is not known of them
+	Note string `json:"note,omitempty"`
 
 	// OpenAt The page of the web app where it is done, with the filters of GET /api/products when it is the list of products. That list may show more than what is counted
 	OpenAt string `json:"openAt"`

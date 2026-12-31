@@ -16,8 +16,8 @@ type TillAddedProps = {
   /** When product was loaded: this is asked again with it, so both are of the same time. */
   loadedAt: number
   isBusy: boolean
-  /** The retail price of one of the base unit in satang as this page shows it, or why it shows none. Nobody confirms what they do not see. */
-  price: number | string
+  /** The retail price of one of the base unit in satang as this page shows it, or why it shows none. Nobody confirms what they do not see. Undefined: it comes. */
+  price: number | string | undefined
   onConfirm: (what: Omit<TillProductConfirm, 'version'>) => void
   /** Shows another product. Gives what went wrong. */
   onOpen: (productId: number) => Promise<string | undefined>
@@ -75,7 +75,7 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
             {!lookedAt && isSeen && <li>ราคาปลีก <strong>{satang(price)} บาท</strong> ต่อ 1 {called(details.baseUnit)} ถูกแล้ว</li>}
             {toConfirm && <li>บาร์โค้ด <strong>{toConfirm}</strong> เป็นของ {called(details.tradeName)} 1 {called(details.baseUnit)}</li>}
           </ul>
-          {!lookedAt && !isSeen && <p>ไม่รวมราคาขาย เพราะ{price} ราคายังไม่ได้ดู</p>}
+          {!lookedAt && !isSeen && <p>{price ? `ไม่รวมราคาขาย เพราะ${price} ราคายังไม่ได้ดู` : 'กำลังโหลดราคา…'}</p>}
           <Button busy={isBusy || isPlaceholderData || !!error} onClick={() => onConfirm({ barcode: toConfirm, ...(lookedAt ? { barcodeOnly: true } : isSeen && { priceSatang: price }) })}>ข้อมูลถูกแล้ว</Button>
         </div>
       )}

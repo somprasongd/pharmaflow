@@ -38,7 +38,7 @@ select (select count(*) from drugref.drug_registration r where drugref.name_keys
   + (select count(*) from drugref.ingredient_alias a where drugref.name_keys(a.alias, null, null) && (select t.names from typed t)) > 0;
 
 -- name: FindNames :many
--- What has its whole name in this key, without spaces and dashes, also when that is without the strength at its end. It reads every name once, so a long key takes no longer. The names are those of drugref.name_key, as the search has them. What is in it and how strong it is are '' when they are not the same for all that go by the name. If their names are not, it gives what they go by, without a strength.
+-- What has its whole name in this key, without spaces and dashes, also when that is without the strength at its end. It reads every name once, and looks through the whole key only for one that begins like some part of it. That keeps a long key quick: starts are all parts of it of three to five letters. "Is true" keeps the planner from joining them one by one. The names are those of drugref.name_key, as the search has them. What is in it and how strong it is are '' when they are not the same for all that go by the name. If their names are not, it gives what they go by, without a strength.
 select k.key::text as key, coalesce(min(n.name) filter (where not n.is_trade), case when count(distinct n.name) = 1 then min(n.name) else min(left(n.called, length(n.called) - length(n.clean) + length(c.short))) end)::text as name, bool_and(n.is_trade)::boolean as is_trade_name,
   (case when count(distinct coalesce(n.ingredient, '')) = 1 then coalesce(min(n.ingredient), '') else '' end)::text as ingredient,
   (case when count(distinct coalesce(n.strength, '')) = 1 then coalesce(min(n.strength), '') else '' end)::text as strength_text
@@ -51,7 +51,7 @@ from (
   union all select a.alias, drugref.name_key(a.alias), a.alias, g.name_en, null, false from drugref.ingredient_alias a join drugref.ingredient g on g.id = a.ingredient_id) n
   cross join lateral (select unnest(array[n.clean, drugref.short_name(n.clean)]) as short) c
   cross join lateral (select translate(c.short, '๐๑๒๓๔๕๖๗๘๙ -‐–', '0123456789') as key) k
-where length(k.key) > 2 and strpos(sqlc.arg(within)::text, k.key) > 0 group by k.key;
+where length(k.key) > 2 and (left(k.key, 5) in (select unnest(sqlc.arg(starts)::text[]))) is true and strpos(sqlc.arg(within)::text, k.key) > 0 group by k.key;
 
 -- name: CleanNames :many
 select drugref.name_key(n.name)::text as clean, drugref.short_name(drugref.name_key(n.name))::text as short from unnest(sqlc.arg(names)::text[]) with ordinality n (name, place) order by n.place;

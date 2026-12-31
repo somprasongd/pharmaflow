@@ -33,7 +33,8 @@ func TestProductFromTillThroughHTTP(t *testing.T) {
 			t.Errorf("%s %s: %d %s", scenario, path, status, body)
 		}
 	}
-	asks("POS-03/S9", c.as(boss), "/api/pending", true, `{"count":1,"isUrgent":false,"kind":"product.from_till",`+waits)
+	asks("POS-03/S9", c.as(boss), "/api/pending", true, `],"kind":"product.from_till",`+waits)
+	asks("POS-03/S9", c.as(boss), "/api/pending", true, `{"count":1,"isUrgent":false,"items":[`)
 	asks("POS-03/S9 may not edit products", c.as(helper), "/api/pending", false, "product.from_till")
 	asks("POS-03/S9 the list", c.as(boss), "/api/products?fromTill=true", true, "ของสมมติ")
 	asks("POS-03/S9 the list", c.as(boss), "/api/products?fromTill=true", false, "Made-up 2")
@@ -86,4 +87,37 @@ func TestConfirmProductFromTillThroughHTTP(t *testing.T) {
 			t.Errorf("POS-03/S71 of who may not edit prices: %s got %d %s", body, status, answer)
 		}
 	}
+}
+
+func TestTillProductsOneByOneThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := owner.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says := func(scenario, want string) {
+		t.Helper()
+		if _, body := c.send(t, c.as(boss), "GET", "/api/pending", ""); !strings.Contains(body, want) {
+			t.Errorf("%s: no %s in %s", scenario, want, body)
+		}
+	}
+	exec(`insert into org.device (shop_id, code, name, created_by) values (1, 'Y', 'made up one', 1), (2, 'Z', 'made up two', 1);
+		insert into catalog.product (organization_id, trade_name, kind, kind_at) select 1, 'ของสมมติ ' || n, 'other', now() from generate_series(1, 201) n;
+		insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) select 1, id, 'ชิ้น', 1, true from catalog.product;
+		insert into catalog.shop_product (shop_id, product_id) select 1, id from catalog.product;
+		insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) select 1, id, 'retail', 1, 2505, now(), 1 from catalog.product_unit where product_id = 1;
+		insert into catalog.till_product (organization_id, product_id, from_shop, from_device, till_id, name, unit_name, price_satang, said_by, said_at, created_at)
+			select 1, p.id, d.shop_id, d.id, gen_random_uuid(), 'ของสมมติ', 'ชิ้น', 100, 1, '2026-12-30T17:05:00Z', now() + p.id * interval '1 second' from catalog.product p join org.device d on d.code = case when p.id = 3 then 'Z' else 'Y' end`)
+	const mine = `เครื่อง made up one · คนเพิ่ม ตามที่เครื่องบอก สมมติ เจ้าของ","openAt":"/catalog/products?fromTill=true\u0026ids=1\u0026ids=2\u0026ids=3\u0026`
+	says("POS-03/S68 its price now, who, with what, and the address that opens it", `{"count":201,"isUrgent":false,"items":[{"detail":"ราคาปลีก 25.05 บาท ต่อ 1 ชิ้น · `+mine)
+	says("POS-03/S68 each opens another one", `\u0026ids=20\u0026open=2","since":"`)
+	says("POS-03/S68 no price was set", `{"detail":"ยังไม่ได้ตั้งราคาปลีก · `+mine)
+	says("POS-03/S68 of another shop", `{"detail":"ยังไม่ได้ตั้งราคาปลีก · เพิ่มที่สาขาอื่น","isElsewhere":true,`)
+	says("POS-03/S121 more than are compared", `"note":"เทียบชื่อยาเฉพาะ 200 ตัวที่ค้างนานที่สุด ที่เหลือยังไม่ได้เทียบ"`)
+	exec("insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'edit-prices', false); revoke select on drugref.ingredient_alias from pharmaflow_app")
+	says("POS-03/S68 may not see prices", `"items":[{"detail":"`+mine)
+	says("POS-03/S68 of another shop, may not see prices", `{"detail":"เพิ่มที่สาขาอื่น","isElsewhere":true,`)
+	says("POS-03/S121 the names cannot be compared", `"note":"ยังเทียบชื่อยาไม่ได้ จึงเรียงตามที่ค้างนานที่สุด ดูเองก่อนยืนยันว่าเป็นยาหรือไม่"`)
 }

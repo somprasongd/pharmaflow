@@ -59,6 +59,8 @@ type ProductDialogProps = {
   /** Shows another product instead. now: this one, when it is known how it is by now. */
   onOpen: (row: ProductToSell, now?: ProductSeen) => void
   onClose: (now?: ProductSeen) => void
+  /** Finds the next one of the pending work that this was opened from, as it is by then, or says why there is none. Not there: this is the last. */
+  onNext?: () => Promise<ProductToSell | string>
 }
 type Ask = { form: 'shop' | 'suspend' | 'confirm' } | UnitAsk
 /** What was just done. asConfirmed: it was sent as confirmed, and what is loaded after that says whether it is. */
@@ -69,7 +71,7 @@ type Outcome = { isUnsure: boolean; title: string; typed?: string; /** Somebody 
 
 const priceButton = '[aria-label="ราคาของแต่ละหน่วย"] button'
 
-export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, maySend, onReceive, renderLabels, isNew, atPrice, stock, begunWith, focusAfter, onOpen, onClose: leave }: ProductDialogProps) {
+export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayClassify, mayPrice = false, maySend, onReceive, renderLabels, isNew, atPrice, stock, begunWith, focusAfter, onOpen, onClose: leave, onNext }: ProductDialogProps) {
   const client = useQueryClient()
   const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetProductQueryKey(listed.id), 'dialog'],
@@ -86,6 +88,8 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   /** Nobody knows what the server has now, so nothing else is changed until it was loaded. */
   const [mustLook, setMustLook] = useState(false)
   const [done, setDone] = useState(begunWith)
+  /** What came of asking for the next one. busy: nothing yet. */
+  const [next, setNext] = useState<{ busy?: boolean; text?: string }>({})
   const [isSending, setIsSending] = useState(false)
   /** The server just did something, so what is here is old. */
   const [isLooking, setIsLooking] = useState(false)
@@ -105,7 +109,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   // What was loaded before something went wrong may be old, and so may the list.
   const price = canPrice ? priceKnown(prices.error || isPriceUnsure ? undefined : prices.data) : isCurrent ? priceInList(listed.price) : 'unknown'
   const priceFrom = canPrice ? priceStart(prices.data) : listed.price?.startsAt
-  const tillPrice = !canPrice ? 'คุณไม่มีสิทธิ์แก้ราคาขาย' : prices.error || isPriceUnsure || !prices.data ? 'โหลดราคาไม่ได้'
+  const tillPrice = !canPrice ? 'คุณไม่มีสิทธิ์แก้ราคาขาย' : prices.isLoading ? undefined : prices.error || isPriceUnsure || !prices.data ? 'โหลดราคาไม่ได้'
     : prices.data.units?.find(({ isBase }) => isBase)?.now.find(samePrice({ priceType: 'retail', minQty: 1 }))?.priceSatang ?? 'ยังไม่ได้ตั้งราคาปลีก'
   const hasPriced = useRef(false)
   const whole = useRef<HTMLDivElement>(null)
@@ -203,15 +207,21 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
 
   /** Counts what was pressed. Another product does not come over something that was begun since. */
   const pressed = useRef(0)
-  async function openProduct(id: number) {
+  async function openLater(asked: Promise<ProductToSell | string>) {
     const mine = pressed.current
-    const other = await loadProduct(id, inTime()).catch(() => undefined)
+    const other = await asked.catch(() => 'เปิดดูไม่ได้ ลองอีกครั้ง')
     if (isGone.current) return undefined
     if (mine !== pressed.current) return 'ไม่ได้เปิดให้ เพราะคุณกดอย่างอื่นก่อน'
-    if (!other) return 'เปิดดูไม่ได้ ลองอีกครั้ง'
+    if (typeof other === 'string') return other
     if (hasPriced.current) void lookAtList()
-    onOpen(rowOf(other), known())
+    onOpen(other, known())
     return undefined
+  }
+  const openProduct = (id: number) => openLater(loadProduct(id, inTime()).then(rowOf))
+  async function openNext(find: () => Promise<ProductToSell | string>) {
+    keepFocus()
+    setNext({ busy: true })
+    setNext({ text: await openLater(find()) })
   }
 
   function confirmTill({ version }: ProductSeen, what: Omit<TillProductConfirm, 'version'>) {
@@ -324,7 +334,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
           )}
           {!outcome && isStale && <Notice kind="warn" title={error?.message ?? 'โหลดค่าตอนนี้ไม่ได้'} actions={again}>{product ? 'ที่เห็นด้านบนอาจเป็นค่าเก่า' : 'โหลดรายละเอียดไม่ได้ เห็นเท่าที่รายการบอก'}</Notice>}
           {product && !product.units && !isStale && !isFetching && <Notice kind="unknown" title="ไม่ทราบหน่วยและบาร์โค้ดของสินค้านี้" actions={again}>โหลดไม่ได้ หรือมีคนแก้ระหว่างโหลด จึงยังแก้หน่วยและยืนยันไม่ได้</Notice>}
-          <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{[done?.text, confirmed, mustSeePicture && 'ดูรูปสินค้าด้านบนว่ายังตรง'].filter(Boolean).join(' · ')}</p>
+          <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{[next.text, done?.text, confirmed, mustSeePicture && 'ดูรูปสินค้าด้านบนว่ายังตรง'].filter(Boolean).join(' · ')}</p>
           {notConfirmed && <Notice kind="warn" title={notConfirmed}>{mayConfirm ? 'ดูให้แน่ก่อน แล้วกด “ยืนยันชนิดและประเภทยา” ด้านล่าง' : 'ให้เภสัชกรดูและยืนยัน'}</Notice>}
         </div>
         <DialogFooter>
@@ -333,6 +343,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
           {shop && <Button variant="outline" busy={isBusy} onClick={() => ask({ form: 'suspend' })}>{shop.suspendedBecause === null ? 'ระงับขาย' : 'เลิกระงับขาย'}</Button>}
           {product && mayConfirm && !product.checkedAt && (missing ? <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>{missing}</Button> : <Button variant="outline" busy={isBusy} disabledReason={product.units ? undefined : 'ยังยืนยันไม่ได้ เพราะไม่ทราบหน่วยและตัวคูณ'} onClick={() => ask({ form: 'confirm' })}>ยืนยันชนิดและประเภทยา</Button>)}
           {product && <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>แก้ข้อมูลสินค้า</Button>}
+          {onNext && <Button variant="outline" busy={isSending || next.busy} onClick={() => void openNext(onNext)}>ตัวถัดไปในงานค้าง</Button>}
           <Button variant="outline" onClick={onClose}>ปิด</Button>
         </DialogFooter>
         {editing && <ProductForm product={editing} mayEdit={!isReader} mayClassify={mayConfirm} onCancel={() => { setEditing(undefined); void look() }} onSaved={(_id, _details, asConfirmed) => { setEditing(undefined); setDone({ text: 'บันทึกแล้ว', asConfirmed }); void look() }} />}

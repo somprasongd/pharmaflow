@@ -127,7 +127,10 @@ func (s *Service) confirmTillProduct(ctx context.Context, who db.Actor, id int64
 		case row.LookedAt.Valid != barcodeOnly, in.Barcode != nil && !withBarcode, !isPrice:
 			return step{}, errChanged
 		}
-		action := productLooked
+		action, why := productLooked, ""
+		if in.PriceSatang == nil && !barcodeOnly {
+			why = "ยังไม่ได้ดูราคาขาย"
+		}
 		if row.LookedAt.Valid {
 			action = barcodeConfirmed
 		} else if withBarcode {
@@ -140,7 +143,7 @@ func (s *Service) confirmTillProduct(ctx context.Context, who db.Actor, id int64
 				}
 			}
 			return q.LookAtTillProduct(ctx, catalogdb.LookAtTillProductParams{Product: id, By: who.Staff})
-		}, false}, nil
+		}, false, why}, nil
 	})
 }
 
@@ -152,7 +155,7 @@ func tillPriceIs(ctx context.Context, q *catalogdb.Queries, shop int64, all unit
 	base := all[slices.IndexFunc(all, func(u catalogdb.ListUnitsRow) bool { return u.IsBase })].ID
 	rows, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: shop, Units: []int64{base}, At: at})
 	return slices.ContainsFunc(prices(rows).at(at.Time), func(p catalogdb.PricesFromRow) bool {
-		return p.PriceType == string(catalogapi.PriceRetail) && p.MinQty == 1 && *p.PriceSatang == *satang
+		return isRetail(p) && *p.PriceSatang == *satang
 	}), err
 }
 

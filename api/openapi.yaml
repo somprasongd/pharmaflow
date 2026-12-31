@@ -4570,7 +4570,8 @@ components:
         isUrgent: { type: boolean, description: "Something cannot go on until it is done, such as a sale" }
         count: { type: [integer, "null"], format: int64, description: "Null: it could not be read. Show that it is not known, never 0 or nothing" }
         openAt: { type: string, description: "The page of the web app where it is done, with the filters of GET /api/products when it is the list of products. That list may show more than what is counted" }
-        items: { type: array, items: { $ref: "#/components/schemas/PendingItem" }, description: "The first 20 of them, those that wait longest first. Not there: this kind is only counted" }
+        items: { type: array, items: { $ref: "#/components/schemas/PendingItem" }, description: "The first 20 of them, those that wait longest first when note says nothing else. Not there: this kind is only counted" }
+        note: { type: string, x-go-type-skip-optional-pointer: true, description: "In Thai: how items are ordered, and what is not known of them" }
     PendingItem:
       type: object
       required: [title, detail, since, openAt]
@@ -4579,6 +4580,8 @@ components:
         detail: { type: string, description: "In Thai, such as who began it" }
         since: { type: [string, "null"], format: date-time, description: "Null: not known" }
         openAt: { type: string, description: As of PendingWork }
+        badge: { type: string, x-go-type-skip-optional-pointer: true, description: "In Thai: why it comes before others" }
+        isElsewhere: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: it began in another shop, and nobody here hears when" }
     ProductVersion:
       type: object
       required: [version]

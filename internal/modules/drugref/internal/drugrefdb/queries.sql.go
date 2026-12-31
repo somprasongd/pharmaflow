@@ -150,8 +150,13 @@ from (
   union all select a.alias, drugref.name_key(a.alias), a.alias, g.name_en, null, false from drugref.ingredient_alias a join drugref.ingredient g on g.id = a.ingredient_id) n
   cross join lateral (select unnest(array[n.clean, drugref.short_name(n.clean)]) as short) c
   cross join lateral (select translate(c.short, '๐๑๒๓๔๕๖๗๘๙ -‐–', '0123456789') as key) k
-where length(k.key) > 2 and strpos($1::text, k.key) > 0 group by k.key
+where length(k.key) > 2 and (left(k.key, 5) in (select unnest($1::text[]))) is true and strpos($2::text, k.key) > 0 group by k.key
 `
+
+type FindNamesParams struct {
+	Starts []string
+	Within string
+}
 
 type FindNamesRow struct {
 	Key          string
@@ -161,9 +166,9 @@ type FindNamesRow struct {
 	StrengthText string
 }
 
-// What has its whole name in this key, without spaces and dashes, also when that is without the strength at its end. It reads every name once, so a long key takes no longer. The names are those of drugref.name_key, as the search has them. What is in it and how strong it is are ” when they are not the same for all that go by the name. If their names are not, it gives what they go by, without a strength.
-func (q *Queries) FindNames(ctx context.Context, within string) ([]FindNamesRow, error) {
-	rows, err := q.db.Query(ctx, findNames, within)
+// What has its whole name in this key, without spaces and dashes, also when that is without the strength at its end. It reads every name once, and looks through the whole key only for one that begins like some part of it. That keeps a long key quick: starts are all parts of it of three to five letters. "Is true" keeps the planner from joining them one by one. The names are those of drugref.name_key, as the search has them. What is in it and how strong it is are ” when they are not the same for all that go by the name. If their names are not, it gives what they go by, without a strength.
+func (q *Queries) FindNames(ctx context.Context, arg FindNamesParams) ([]FindNamesRow, error) {
+	rows, err := q.db.Query(ctx, findNames, arg.Starts, arg.Within)
 	if err != nil {
 		return nil, err
 	}

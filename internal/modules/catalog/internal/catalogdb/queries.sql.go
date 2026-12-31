@@ -1016,6 +1016,64 @@ func (q *Queries) ListForDevice(ctx context.Context, arg ListForDeviceParams) ([
 	return items, nil
 }
 
+const listFromTill = `-- name: ListFromTill :many
+select p.id, p.trade_name, p.name_th, p.generic_name, coalesce(p.kind = 'drug', false)::boolean as is_drug, u.id as unit_id, u.name as unit, t.from_device, t.said_by, t.said_at, (t.from_shop = s.shop_id)::boolean as is_here
+from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = $1::bigint join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base left join catalog.product_barcode b on b.id = t.barcode_id
+where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null order by t.created_at, t.id limit $2::integer
+`
+
+type ListFromTillParams struct {
+	Shop int64
+	Most int32
+}
+
+type ListFromTillRow struct {
+	ID          int64
+	TradeName   string
+	NameTh      *string
+	GenericName *string
+	IsDrug      bool
+	UnitID      int64
+	Unit        string
+	FromDevice  int64
+	SaidBy      *int64
+	SaidAt      pgtype.Timestamptz
+	IsHere      bool
+}
+
+// Those of CountFromTill, what waits longest first. is_here: a till of this shop added it.
+func (q *Queries) ListFromTill(ctx context.Context, arg ListFromTillParams) ([]ListFromTillRow, error) {
+	rows, err := q.db.Query(ctx, listFromTill, arg.Shop, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFromTillRow
+	for rows.Next() {
+		var i ListFromTillRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TradeName,
+			&i.NameTh,
+			&i.GenericName,
+			&i.IsDrug,
+			&i.UnitID,
+			&i.Unit,
+			&i.FromDevice,
+			&i.SaidBy,
+			&i.SaidAt,
+			&i.IsHere,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIngredients = `-- name: ListIngredients :many
 select i.product_id, i.ingredient_id, i.substance_name, coalesce(trim_scale(i.strength)::text, '')::text as strength, i.strength_unit, coalesce(trim_scale(i.per_amount)::text, '')::text as per_amount, i.per_unit
 from catalog.product_ingredient i where i.product_id = any ($1::bigint[]) order by i.product_id, i.position

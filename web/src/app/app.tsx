@@ -45,7 +45,12 @@ import { Shell } from './shell'
 type AppProps = { rights: ReadonlySet<Right>; person?: ReactNode; shopId?: number; selling?: Selling; server?: Server; onLock?: () => void }
 
 /** What the details of a product show of its labels. Only the work on labels opens the list with the ids of products (products in internal/server/pending.go). */
-const labelsFor = (rights: ReadonlySet<Right>, search = '') => (productId: number, version?: number) => <ProductLabels productId={productId} version={version} mayChoose={rights.has('classify-drugs')} isAsked={new URLSearchParams(search).getAll('ids').includes(`${productId}`)} />
+const labelsFor = (rights: ReadonlySet<Right>, search = '') => {
+  const asked = new URLSearchParams(search)
+  // Those that a till added are opened for what the till sent, and not for their labels.
+  const ids = asked.get('fromTill') === 'true' ? [] : asked.getAll('ids')
+  return (productId: number, version?: number) => <ProductLabels productId={productId} version={version} mayChoose={rights.has('classify-drugs')} isAsked={ids.includes(`${productId}`)} />
+}
 
 /** What a receipt opens to correct a lot. */
 const lotEditor: LotEditor = (asked) => <CorrectLot {...asked} />
