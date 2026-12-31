@@ -1,4 +1,5 @@
 import type { Dexie } from 'dexie'
+import { inOrder } from './bill'
 import { floatOf, isBegin, isUnknown, laterIn, namedIn, netsOf, opensOf, toldIn, type ShiftRow } from './shift'
 
 // Somebody counts the whole drawer once for all shifts that were cut before (test/scenarios/PAY-08.md, from S91 on). What is there without the cash since the last cut was there at that cut, and the difference of all of them is
@@ -20,11 +21,10 @@ function before(rows: readonly ShiftRow[], open: ShiftRow) {
   return all
 }
 
-/** Those whose returns may still have their money in the drawer: back to the one in which somebody said what was there at first. */
+/** The returns whose money may still be in the drawer: all since somebody said what was there at first, also those made while no shift was open. */
 function sinceSaid(rows: readonly ShiftRow[]) {
-  const opens = opensOf(rows)
-  const said = opens.findIndex((r) => r.amountSatang !== null)
-  return (said < 0 ? opens : opens.slice(0, said + 1)).map((r) => r.shiftId)
+  const said = opensOf(rows).find((r) => r.amountSatang !== null)
+  return rows.filter((r) => r.kind === 'return' && (!said || inOrder(r, said) > 0))
 }
 
 /** net and mark: of the shift that is open (netOf). While others wait for a count, mark also changes with what is in those. It does as well once the outcome of a return is known whose money a count had in it, or this one would. And cutSatang is how much there should have been when the last one was cut.
@@ -35,8 +35,8 @@ export function cashNow(db: Dexie, rows: readonly ShiftRow[], open: ShiftRow) {
   // What was counted for one is known from there on.
   const from = all.findIndex((r) => laterIn(rows, r))
   const chain = from < 0 ? all : all.slice(0, from + 1)
-  const [ids, told] = [sinceSaid(rows), toldIn(rows, open)]
-  const known = rows.filter((r) => r.kind === 'return' && !isUnknown(r) && (last ? ids.includes(r.shiftId) : told && namedIn(told).includes(r.id))).length
+  const told = toldIn(rows, open)
+  const known = sinceSaid(rows).filter((r) => !isUnknown(r) && (last || (told && namedIn(told).includes(r.id)))).length
   return netsOf(db, rows, [open, ...chain]).then(([own, ...nets]) => {
     let [sum, cutSatang, first] = [0, null as number | null, open]
     for (const [i, { satang }] of last?.shiftId === open.cut?.shiftId ? nets.entries() : []) {
@@ -55,7 +55,6 @@ export function cashNow(db: Dexie, rows: readonly ShiftRow[], open: ShiftRow) {
 
 /** What the server has to know besides what somebody counted. A return of one that was counted before may still have its money in the drawer. */
 export function laterFor(rows: readonly ShiftRow[]) {
-  const ids = sinceSaid(rows)
-  const unknownReturns = rows.filter((r) => isUnknown(r) && ids.includes(r.shiftId)).map((r) => r.id)
+  const unknownReturns = sinceSaid(rows).filter(isUnknown).map((r) => r.id)
   return { settles: waitsOf(rows).map((cut) => cut.shiftId).slice(-most), ...(unknownReturns.length && { unknownReturns }) }
 }

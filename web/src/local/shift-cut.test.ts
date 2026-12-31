@@ -385,6 +385,64 @@ test.each([['nobody', null, 51_400], ['nobody (and there is a count during the s
   await page.gives(701, at('18:03'), 1_000, true)
   expect([(await page.view()).expectedSatang, (await page.view()).mark === mark]).toEqual([expected + 1_200, !!amountSatang])
 })
+test('PAY-08/S75 whatever happens in whatever order, the device says what is in the drawer and what is gone from it, or that it does not know', async () => {
+  let [told, toldGone] = [0, 0]
+  for (let seed = 1; seed <= 12; seed++) {
+    last++
+    const [page, story, unknown] = [tab(), [] as string[], [] as number[]]
+    await page.pull(atSix)
+    await page.number()
+    let [random, now, drawer, gone, cuts, isTold] = [seed, at('12:00'), 50_000, 0, 0, false]
+    const oneOf = (n: number) => (random = (random * 48_271) % 2_147_483_647) % n // the same ones every time
+    for (let n = 1; n <= 30; n++) {
+      now += 60_000
+      const [{ seen, uncounted }, what] = [await page.view(), oneOf(10)]
+      const open = seen.is === 'open' ? seen.shift : null
+      const add = async (its: What) => {
+        story.push(`${its.kind} ${'amountSatang' in its ? its.amountSatang : ''}`)
+        expect(await page.shifts.add({ till: here, id: uuid(9_000 + n), shiftId: open?.id ?? null, staffId: 3, at: now, what: its }), story.join(', ')).toMatchObject({ is: 'added' })
+      }
+      if (seed % 3 === 0 && isTold && !gone) { drawer -= 70; gone += 70; story.push('70 gone') }
+      if (unknown.length && !oneOf(4)) {
+        const [id, isGiven] = [unknown.shift()!, oneOf(3) > 0]
+        await page.gives(id, now, 1_000, isGiven || 'refused')
+        if (isGiven) drawer -= 1_000
+        story.push(`${id} ${isGiven ? 'given' : 'refused'}`)
+      } else if (what < 3) {
+        unknown.push(2_000 + n)
+        await page.gives(2_000 + n, now, 1_000, false)
+        story.push(`return ${2_000 + n}`)
+      } else if (!open && what < 6) {
+        // Whoever says it while the money of a return is there still has it in that (BIL-03/S54).
+        await add({ kind: 'open', amountSatang: unknown.length ? null : drawer })
+        gone = 0
+      } else if (!open || what < 5) {
+        await page.sell(n, now)
+        drawer += 1_200
+        story.push('sale')
+      } else if (what === 5) {
+        const kind = oneOf(2) ? 'cash_in' : 'cash_out'
+        await add({ kind, amountSatang: 500, reason: 'สมมติ' })
+        drawer += kind === 'cash_in' ? 500 : -500
+      } else if (what < 8) {
+        now = at('18:00', cuts++)
+        story.push(JSON.stringify(await page.shifts.cut(now))) // not one with nothing in it
+      } else {
+        const isClosing = !oneOf(3)
+        await add(uncounted.length ? settle(drawer, { isClosing }) : { kind: isClosing ? 'close' : 'count', amountSatang: drawer })
+        if (uncounted.length || open.floatSatang === null) gone = 0
+      }
+      const { seen: then, uncounted: waiting, cutSatang, netSatang, expectedSatang } = await page.view()
+      const should = then.is !== 'open' ? null : waiting.length ? (cutSatang == null || netSatang == null ? null : cutSatang + netSatang) : expectedSatang ?? null
+      isTold = should !== null
+      if (should === null) continue
+      expect(should - drawer, `${seed}: ${story.join(', ')}`).toBe(gone)
+      told++
+      if (gone) toldGone++
+    }
+  }
+  expect([told > 100, toldGone > 20], `${told} ${toldGone}`).toEqual([true, true])
+})
 test('PAY-08/S101 two tabs at once, and a second press, count once', async () => {
   const [{ page }, other] = [await waits(), tab()]
   const [{ mark }, { id: shiftId }] = [await page.view(), await page.open()]
