@@ -98,7 +98,7 @@ export const ackWords = ({ at, byId, byName, reason }: ShiftAck) => `${formatDat
 export const whenClosed = ({ isClosed, isPassed, cutAt }: Shift, words: string) => (isClosed || isPassed ? words : cutAt ? 'ยังไม่นับ' : 'ยังไม่ปิด')
 export const atClose = (shift: Shift, n: number | null) => countedWith(shift) ?? whenClosed(shift, satang(n))
 /** Whoever closes it may leave this empty, so null is what they did and not something that went missing. */
-export const removedWords = (shift: Shift) => (shift.isClosed && shift.removedSatang === null ? 'ไม่ได้ใส่' : atClose(shift, shift.removedSatang))
+export const removedWords = (shift: Shift) => countedWith(shift) ?? (shift.isClosed && shift.removedSatang === null ? 'ไม่ได้ใส่' : atClose(shift, shift.removedSatang))
 
 /** That it matches is only said when nothing may change it. kind: that of the badge. */
 export function differenceOf(shift: Shift, { differenceSatang: n, unsure: why }: NonNullable<Shift['cash']>): { kind?: 'done' | 'warn' | 'unknown'; words: string; now?: string } {

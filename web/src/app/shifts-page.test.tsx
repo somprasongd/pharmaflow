@@ -449,14 +449,15 @@ test.each([false, true])('PAY-08/S90 the list tells what was counted later, with
   ])
   await open()
   const withOther = 'นับรวมกับรอบที่ตัดยอด 28 ธ.ค. 2569 18:00'
-  expect(rows().map((row) => row[2])).toEqual(['เปิดอยู่', 'นับแล้ว 28 ธ.ค. 2569 19:00สมมติ สาม', 'นับแล้ว 28 ธ.ค. 2569 19:00สมมติ สาม'])
-  expect(rows().map((row) => row[3])).toEqual(['ยังไม่ปิด', `${seesCash ? '1,450.00' : ''}ทั้งลิ้นชัก 1,750.00นำออก 500.00`, withOther])
-  expect(rows().map((row) => row[5])).toEqual(seesCash ? ['ยังไม่ปิด', 'ขาด 50.00', withOther] : [undefined, undefined, undefined])
+  expect(rows().map((row) => row[2])).toEqual(['เปิดอยู่', 'นับแล้ว 28 ธ.ค. 2569 19:00สมมติ สาม', `นับแล้ว 28 ธ.ค. 2569 19:00สมมติ สาม${withOther}`])
+  expect(rows().map((row) => row[3])).toEqual(['ยังไม่ปิด', `${seesCash ? '1,450.00' : ''}ทั้งลิ้นชัก 1,750.00นำออก 500.00`, 'นับรวม'])
+  expect(rows().map((row) => row[5])).toEqual(seesCash ? ['ยังไม่ปิด', 'ขาด 50.00', 'นับรวม'] : [undefined, undefined, undefined])
 })
 
 test.each([
   ['its own money, where the cash went out, and what was not paid yet', { countedSatang: 175000 }, { countedSatang: 145000, unpaidSatang: 10000, differenceSatang: -5000 },
     ['สถานะนับแล้ว', 'นับเมื่อ28 ธ.ค. 2569 19:00', 'คนนับสมมติ สาม', 'เงินที่นับทั้งลิ้นชัก1,750.00', 'เงินที่นำออกตอนนับ500.00 อยู่ในรอบถัดไปที่เปิดต่อจากการตัดยอดนี้', 'เงินของรอบนี้ตอนตัดยอด1,450.00', 'ใบคืนที่ยังไม่จ่ายตอนนับ100.00', 'ผลต่างขาด 50.00']],
+  ['with which one it was counted', joined, { differenceSatang: null }, ['เงินที่นับทั้งลิ้นชักนับรวมกับรอบที่ตัดยอด 28 ธ.ค. 2569 18:00', 'เงินที่นำออกตอนนับนับรวมกับรอบ', 'ผลต่างนับรวมกับรอบ']],
   ['that nobody can tell its own money', { checks: ['count_unproven'] }, { differenceSatang: null }, ['เงินของรอบนี้ตอนตัดยอดไม่ทราบ', 'ผลต่างไม่ทราบ', 'บอกไม่ได้ว่าเป็นเงินของรอบนี้เท่าไร']],
 ])('PAY-08/S90 one that was counted later tells %s', async (_, more, its, all) => {
   me.rights = ['view-expected-cash']

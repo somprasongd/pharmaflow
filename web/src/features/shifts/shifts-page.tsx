@@ -185,19 +185,21 @@ const shown = [
   column.display({ id: 'state', header: 'สถานะ', cell: ({ row: { original } }) => (
     <span className={`${lines} md:min-w-36`}>
       {original.isClosed ? <><span>{stateOf(original)} {formatDateTime(original.closedAt)}</span><span>{personOf(original.closedById, original.closedByName)}</span></> : <span>{stateOf(original)}</span>}
+      {countedWith(original) && <span className={small}>{countedWith(original)}</span>}
       {original.acknowledged && <span className={small}>รับทราบแล้ว</span>}
       {original.cash?.floatSatang === null && <StatusBadge kind="unknown">ยังไม่รู้เงินเริ่มต้น</StatusBadge>}
       {!!original.cash?.unsure.length && <StatusBadge kind="unknown">ยอดยังไม่แน่</StatusBadge>}
       {looksOf(original).length > 0 && <StatusBadge kind="warn">มีเรื่องให้ดู</StatusBadge>}
     </span>
   ) }),
-  column.display({ id: 'counted', header: 'นับได้', meta: number, cell: ({ row: { original } }) => <>{isOwnLater(original) ? original.cash && satang(original.cash.countedSatang ?? null) : atClose(original, original.countedSatang)}{isOwnLater(original) && <Under>ทั้งลิ้นชัก {satang(original.countedSatang)}</Under>}{original.isClosed && !countedWith(original) && <Under>นำออก {removedWords(original)}</Under>}</> }),
+  column.display({ id: 'counted', header: 'นับได้', meta: number, cell: ({ row: { original } }) => <>{isOwnLater(original) ? original.cash && satang(original.cash.countedSatang ?? null) : countedWith(original) ? 'นับรวม' : atClose(original, original.countedSatang)}{isOwnLater(original) && <Under>ทั้งลิ้นชัก {satang(original.countedSatang)}</Under>}{original.isClosed && !countedWith(original) && <Under>นำออก {removedWords(original)}</Under>}</> }),
 ]
 const columns = column.columns(shown)
 const withCash = column.columns([...shown,
   column.display({ id: 'expected', header: 'ควรมี', meta: number, cell: ({ row: { original: { cash } } }) => cash && <>{satang(cash.expectedSatang)}<Under>เงินสดสุทธิ {satang(cash.netSatang)}</Under>{cash.isFloatFromCount && <Under>เงินเริ่มต้นมาจากการนับ</Under>}</> }),
   column.display({ id: 'difference', header: 'ผลต่าง', meta: number, cell: ({ row: { original } }) => {
     if (!original.cash) return null
+    if (countedWith(original)) return 'นับรวม' // which one is in the column of its state, as a number does not go on to another line
     const { kind, words, now } = differenceOf(original, original.cash)
     return kind ? <><StatusBadge kind={kind}>{words}</StatusBadge>{now && <Under>{now}</Under>}</> : words
   } }),
