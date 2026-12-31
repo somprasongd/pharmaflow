@@ -284,7 +284,7 @@ paths:
       tags: [cash]
       operationId: getCutoffPlan
       x-permission: manage-shop
-      summary: When this shop wants its shifts cut. No till does that yet
+      summary: When this shop wants its shifts cut, or people told to close them. Each till does that by itself
       responses:
         "200":
           description: The times by the hour, also those that are off. A shop that never saved one has version 0 and no times
@@ -4321,6 +4321,9 @@ components:
         idleSeconds: { type: integer, format: int32, description: The page locks itself after this long without a key or a touch }
         theme: { type: string, description: An id in design-system/tokens.mjs }
         colorMode: { $ref: "#/components/schemas/ColorMode" }
+        salesScope:
+          description: "Whose bills this person sees. Not there: nobody knows, and only their own are shown"
+          allOf: [{ $ref: "#/components/schemas/SalesScope" }]
     DeviceEvents:
       type: object
       required: [events]
@@ -4394,6 +4397,9 @@ components:
           description: What this person may do in this shop now
           items: { $ref: "#/components/schemas/OfflineRight" }
         idleSeconds: { type: integer, format: int32, description: As in Me }
+        salesScope:
+          description: "As in Me. Not there: the server is of a version before this"
+          allOf: [{ $ref: "#/components/schemas/SalesScope" }]
         pinCheck:
           description: "Null: this person has not set a PIN, and cannot unlock"
           oneOf:

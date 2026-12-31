@@ -6,7 +6,7 @@ import { isTime, thaiTime } from './clock'
 import type { Till } from './sale-data'
 import { isSame } from './sale-store'
 import { keepNumber, nextPlace, seriesTables } from './series-store'
-import { addRow, isUnknown, join, rowsOf, shiftsOf, type Refusal, type ShiftRow } from './shift'
+import { addRow, isUnknown, join, overOf, rowsOf, shiftsOf, type Refusal, type ShiftRow } from './shift'
 import { cutFirst } from './shift-cut'
 import { hereNow } from './shift-store'
 import type { Failed, Store } from './store'
@@ -108,8 +108,7 @@ export function returnStore({ db, inOne, watch }: Store) {
     /** What nobody was told of yet, or nobody knows, the first one first. For a page that was closed meanwhile. */
     untold: () => inOne('r', all, async () => {
       const { rows } = await mine()
-      const over = new Map(rows.flatMap((r): [string, 'closed' | 'cut'][] => (r.kind === 'close' ? [[r.shiftId, 'closed']] : r.cut ? [[r.cut.shiftId, 'cut']] : [])))
-      return rows.flatMap((r): Untold[] => (r.back && !r.back.isSeen ? [{ id: r.id, at: r.at, staffId: r.staffId!, billId: r.back.billId, billNo: r.back.billNo, amountSatang: r.back.amountSatang, cashSatang: r.amountSatang ?? 0, over: over.get(r.shiftId) ?? null, outcome: outcomeOf(r) }] : []))
+      return rows.flatMap((r): Untold[] => (r.back && !r.back.isSeen ? [{ id: r.id, at: r.at, staffId: r.staffId!, billId: r.back.billId, billNo: r.back.billNo, amountSatang: r.back.amountSatang, cashSatang: r.amountSatang ?? 0, over: overOf(rows, r), outcome: outcomeOf(r) }] : []))
     }),
     /** For whoever begins a return. Null: nobody knows which till this browser is now. */
     till: () => inOne('r', all, async (): Promise<Till | null> => { const here = await hereNow(db); return here && { shopId: here.shopId, deviceId: here.deviceId } }),

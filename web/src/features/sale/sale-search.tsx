@@ -115,7 +115,7 @@ export function SaleSearch({ catalogue, offerOf, around, unread, input, onCode, 
       : `${found.isMore ? `แสดง ${most} รายการแรก พิมพ์เพิ่มให้แคบลง` : `พบ ${hits.length} รายการ`}${at < 0 ? `${hits[0]!.nearBecause.length ? ' มีแต่ผลใกล้เคียง' : ''} กดลูกศรลงเพื่อเลือก` : ''}`
   return (
     <div className="flex min-h-0 flex-col gap-1 *:shrink-0">
-      <div className="flex items-center gap-2"><FieldLabel htmlFor={id} className="mr-auto self-center!">ค้นหาหรือยิง Barcode</FieldLabel>{beside}</div>
+      <div className="flex items-center gap-2"><FieldLabel htmlFor={id} className="mr-auto shrink-[99] self-center!">ค้นหาหรือยิง Barcode</FieldLabel>{beside}</div>
       <div className="relative">
         <Barcode className="pointer-events-none absolute top-1/2 left-3 size-6 -translate-y-1/2 text-muted-foreground" />
         <Input
