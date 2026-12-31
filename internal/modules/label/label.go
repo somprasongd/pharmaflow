@@ -75,17 +75,26 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 }
 
 func (s *Service) phrases(ctx context.Context, who db.Actor) (out labelapi.LabelPhrases, err error) {
-	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
-		all, err := s.drugs.PhrasesToChoose(ctx, r)
-		out.Phrases = make([]labelapi.LabelPhrase, 0, len(all)) // it may run again
-		for _, p := range all {
-			out.Phrases = append(out.Phrases, labelapi.LabelPhrase{Code: p.Code, Part: labelapi.LabelPhrasePart(p.Part), Text: p.Text, Marks: p.Marks})
-		}
-		if err == nil {
-			out.Warnings, err = warnings(ctx, r)
-		}
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) (err error) {
+		out, err = s.phrasesOf(ctx, r, func(labelapi.LabelPhrasePart) bool { return true })
 		return err
 	})
+	return out, err
+}
+
+// phrasesOf is what somebody can put on a label: the phrases of the central data of some parts, and the warnings of the legal entity.
+func (s *Service) phrasesOf(ctx context.Context, r db.Reader, isWanted func(labelapi.LabelPhrasePart) bool) (out labelapi.LabelPhrases, err error) {
+	all, err := s.drugs.PhrasesToChoose(ctx, r)
+	if err != nil {
+		return out, err
+	}
+	out.Phrases = make([]labelapi.LabelPhrase, 0, len(all))
+	for _, p := range all {
+		if part := labelapi.LabelPhrasePart(p.Part); isWanted(part) {
+			out.Phrases = append(out.Phrases, labelapi.LabelPhrase{Code: p.Code, Part: part, Text: p.Text, Marks: p.Marks})
+		}
+	}
+	out.Warnings, err = warnings(ctx, r)
 	return out, err
 }
 

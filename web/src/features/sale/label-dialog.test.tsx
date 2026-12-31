@@ -5,7 +5,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { KeptBill } from '@/local/bill'
 import { labelSet, ofProduct, someLabel } from '@/local/label-sample'
-import type { AskedLabels } from '@/local/label-store'
+import type { AskedLabels, TickList } from '@/local/label-store'
 import type { DrugLabel } from '@/local/label-words'
 import { openBills } from '@/local/open-bill'
 import type { SaleSet } from '@/local/sale-data'
@@ -50,7 +50,7 @@ const print = vi.fn<() => void>()
 let height: (size: number, text: string) => number
 beforeEach(() => {
   localStorage.clear()
-  shut = undefined
+  shut = toTick = undefined
   ;[onDuty, leftAt, out, height] = [[{ staffId: 3, since: at - 1, seen: at }], undefined, [], () => 100]
   print.mockReset().mockImplementation(() => { dispatchEvent(new Event('beforeprint')); out.push([...find('.paper').children].map((each) => each.textContent)) })
   vi.stubGlobal('print', print)
@@ -73,6 +73,8 @@ const texts = () => field('ข้อความจาก') as unknown as HTMLSe
 const chosen = () => texts()?.selectedOptions[0]?.textContent
 const offered = () => [...(texts()?.options ?? [])].map(({ value }) => value)
 
+/** What can be ticked for the field for warnings. undefined: nothing. */
+let toTick: TickList | undefined
 async function keep(labels: DrugLabel[], more: Partial<Parameters<typeof ofProduct>[3]> = {}, toChoose: DrugLabel[] = []) {
   const opened = openStore()
   const { belongTo, labels: store } = saleStore(opened)
@@ -80,7 +82,7 @@ async function keep(labels: DrugLabel[], more: Partial<Parameters<typeof ofProdu
   const asked = await store.asking(set, null)
   if (!asked || 'is' in asked) throw new Error('nothing is due')
   const codes = labels.map(({ code }) => code)
-  expect(await store.take(labelSet({ deviceId: 1, texts: [...labels, ...toChoose], products: [10, 20].map((id) => ofProduct(id, codes, toChoose.map(({ code }) => code), more)) }), asked)).toEqual({ is: 'saved' })
+  expect(await store.take(labelSet({ deviceId: 1, texts: [...labels, ...toChoose], products: [10, 20].map((id) => ofProduct(id, codes, toChoose.map(({ code }) => code), more)), ...(toTick && { toTick }) }), asked)).toEqual({ is: 'saved' })
   opened.db.close()
 }
 /** The one before is closed. */
@@ -1013,4 +1015,194 @@ test('LBL-01/S41 a label with a note does not only say that it is ready, and one
   await choose(field('ข้อความจาก')!, '')
   for (const name of ['ใช้สำหรับ', 'ขนาด', 'ความถี่']) await write(name, 'ที่เขียนเอง')
   expect([section(simple!.tradeName).includes('พร้อมพิมพ์'), section(simple!.tradeName).includes('อ่านหมายเหตุก่อน')]).toEqual([true, false])
+})
+
+const some = { warnings: [{ id: 5, text: 'ห้ามขับรถสมมติ' }, { id: 6, text: 'งดนมสมมติ' }], phrases: [{ code: 'PHR-1', part: 'warning' as const, text: 'ง่วงสมมติ', marks: [] }, { code: 'PHR-2', part: 'storage' as const, text: 'ใช้ใน {n} วันสมมติ', marks: ['n'] }] }
+const warningOf = (name: string) => { const its = [...find(`section[aria-label="${name}"]`).querySelectorAll('label')].find((each) => each.textContent === 'คำเตือน')!; return document.getElementById(its.htmlFor) as HTMLInputElement }
+const isPicking = () => !!box().querySelector('h2')?.textContent.startsWith('คำเตือน: ')
+const pickFor = async (name: string) => { await click(button(`เลือกคำเตือน ${name}`)!); await shows(() => expect(isPicking()).toBe(true)) }
+const tick = async (...names: string[]) => { for (const name of names) await click([...box().querySelectorAll('li')].find((each) => each.querySelector('label')!.textContent === name)!.querySelector<HTMLElement>('input[type=checkbox]')!) }
+const put = async () => { await click(button('ใส่ในช่อง')!); await shows(() => expect(isPicking()).toBe(false)) }
+
+test('LBL-05/S13 LBL-05/S14 LBL-05/S15 LBL-05/S16 warnings go in the field of that drug alone, in the order of ticking, after what is there and none twice, without the server', async () => {
+  toTick = some
+  await keep([adult])
+  const asked = vi.fn<() => never>(() => { throw new TypeError('no net') })
+  vi.stubGlobal('fetch', asked)
+  await open(billOf(ofFull!, ofSimple!))
+  expect(warningOf(simple!.tradeName).value).toBe('คำเตือนสมมติ')
+  await pickFor(simple!.tradeName)
+  expect([...box().querySelectorAll('ul')].map((each) => [each.getAttribute('aria-label'), each.querySelectorAll('li').length, each.querySelectorAll('input:checked').length])).toEqual([['คำเตือนของร้าน', 2, 0], ['ข้อความสำเร็จรูป', 2, 0]])
+  expect(box().textContent).toMatch(/เภสัชกรใส่เอง.*ยังไม่ตรวจ/)
+  expect([...box().querySelectorAll('button')].filter((each) => /เก็บเป็น|เลิกใช้/.test(each.getAttribute('aria-label') ?? each.textContent))).toEqual([])
+  await click(button('ใส่ในช่อง')!)
+  expect([isPicking(), box().textContent.includes('ติ๊กข้อความก่อน')]).toEqual([true, true])
+  await tick('ใช้ใน … วันสมมติ', 'งดนมสมมติ')
+  await click(button('ใส่ในช่อง')!)
+  expect(isPicking()).toBe(true)
+  await write('ตัวเลข', '7')
+  await put()
+  expect([warningOf(simple!.tradeName).value, warningOf(full!.tradeName).value]).toEqual(['คำเตือนสมมติ ใช้ใน 7 วันสมมติ งดนมสมมติ', 'คำเตือนสมมติ'])
+  await choose(warningOf(simple!.tradeName), 'ไม่ง่วงสมมติ ใช้ใน 7 วันสมมติ  งดนมสมมติ ')
+  await pickFor(simple!.tradeName)
+  expect([...box().querySelectorAll('li')].map((each) => each.textContent.includes('อยู่ในช่องนี้แล้ว'))).toEqual([false, true, false, false])
+  await tick('ง่วงสมมติ', 'ใช้ใน … วันสมมติ')
+  await write('ตัวเลข', '7')
+  await put()
+  await click(button('พิมพ์ทั้งหมด 2 ดวง')!)
+  expect([warningOf(simple!.tradeName).value, out[0]![1]!.includes('งดนมสมมติ ง่วงสมมติ'), out[0]![0]!.includes('ง่วงสมมติ'), asked.mock.calls]).toEqual(['ไม่ง่วงสมมติ ใช้ใน 7 วันสมมติ  งดนมสมมติ ง่วงสมมติ', true, false, []])
+})
+
+test('LBL-05/S17 LBL-05/S24 a device without the list says so, only that box closes with Escape, and typing works', async () => {
+  await open(billOf(ofSimple!))
+  await pickFor(simple!.tradeName)
+  expect([box().textContent.includes('เครื่องนี้ยังไม่มีรายการคำเตือน'), button('ใส่ในช่อง')]).toEqual([true, undefined])
+  await press('Escape')
+  await shows(() => expect(isPicking()).toBe(false))
+  await write('คำเตือน', 'พิมพ์เองสมมติ')
+  expect(label(simple!.tradeName).textContent).toContain('พิมพ์เองสมมติ')
+})
+
+test('LBL-05/S18 LBL-05/S19 what was put in stays with its label, also when the device gets a list without it', async () => {
+  toTick = some
+  await keep([adult, someLabel('OTHER', { ...none, name: 'อีกฉบับ' })])
+  await open(billOf(ofSimple!))
+  await choose(field('ข้อความจาก')!, 'ADULT')
+  await pickFor(simple!.tradeName)
+  await tick('งดนมสมมติ')
+  await put()
+  toTick = { ...some, warnings: [] }
+  const opened = openStore()
+  await opened.db.table('labels').where('key').equals('labels 1').modify({ toTick })
+  opened.db.close()
+  await pickFor(simple!.tradeName)
+  await shows(() => expect(box().querySelectorAll('li')).toHaveLength(2))
+  await press('Escape')
+  await shows(() => expect(isPicking()).toBe(false))
+  const seenOf = async (code: string) => { await choose(field('ข้อความจาก')!, code); return field('คำเตือน')!.value }
+  expect([await seenOf('OTHER'), await seenOf('ADULT')]).toEqual(['คำเตือนสมมติ', 'คำเตือนสมมติ งดนมสมมติ'])
+})
+
+test('LBL-05/S20 LBL-05/S21 LBL-05/S23 before the payment: a scan over the box ticks and adds nothing, what has to be read again still has, and it is there after the payment too', async () => {
+  toTick = some
+  await keep([adult])
+  await openTill()
+  await scan(codeOf(20))
+  await seeLabels()
+  await write('คำเตือน', 'พิมพ์เองสมมติ')
+  await write('อายุ (ปี)', '30')
+  await pickFor(simple!.tradeName)
+  await tick('งดนมสมมติ')
+  const search = field('ค้นข้อความสำเร็จรูป')!
+  await act(async () => search.focus())
+  await scan(codeOf(10))
+  expect([isPicking(), search.value, box().querySelectorAll('input:checked').length]).toEqual([true, '', 1])
+  await act(async () => button('ใส่ในช่อง')!.focus())
+  await scan(codeOf(10))
+  expect(isPicking()).toBe(true)
+  await put()
+  const isToRead = () => box().textContent.includes('อ่านทวนว่ายังใช้กับคนนี้ได้: คำเตือน')
+  expect([field('คำเตือน')!.value, isToRead(), ofLine('ฉลากยา', full!.tradeName)]).toEqual(['พิมพ์เองสมมติ งดนมสมมติ', true, undefined])
+  await press('Escape')
+  await press('F4')
+  await press('Enter')
+  await shows(() => expect(button('เริ่มบิลใหม่')).toBeDefined())
+  await pass(300)
+  await click(button('ฉลากยา')!)
+  await shows(() => expect(field('คำเตือน')?.value).toBe('พิมพ์เองสมมติ งดนมสมมติ'))
+  await pickFor(simple!.tradeName)
+  await tick('ห้ามขับรถสมมติ')
+  await put()
+  expect([field('คำเตือน')!.value, isToRead()]).toEqual(['พิมพ์เองสมมติ งดนมสมมติ ห้ามขับรถสมมติ', true])
+})
+
+test('LBL-05/S22 nothing that is typed, pasted or put in is cut off: it says how much is too much, and only that label waits', async () => {
+  toTick = some
+  const long = 'ย'.repeat(301)
+  await keep([{ ...adult, lines: [...adult.lines.slice(0, 3), line('warning', long)] }])
+  await open(billOf(ofFull!, ofSimple!))
+  await click(button('พิมพ์ทั้งหมด 2 ดวง')!)
+  expect(out).toHaveLength(1) // nobody changed it
+  await choose(warningOf(full!.tradeName), 'ย'.repeat(295))
+  await pickFor(full!.tradeName)
+  await tick('งดนมสมมติ')
+  await put()
+  const its = warningOf(full!.tradeName)
+  expect([its.maxLength, its.value.endsWith('ย งดนมสมมติ'), described(its).join()]).toEqual([-1, true, expect.stringContaining('ยาว 305 ตัวอักษร เกินไป 5')])
+  await click(button('พิมพ์ทั้งหมด 2 ดวง')!)
+  await click(button(`พิมพ์ดวงนี้ ${full!.tradeName}`)!)
+  expect(out).toHaveLength(1)
+  await click(button(`พิมพ์ดวงนี้ ${simple!.tradeName}`)!)
+  await choose(its, 'สั้นสมมติ')
+  await write('ชื่อผู้รับยา', 'น'.repeat(101))
+  expect([field('ชื่อผู้รับยา')!.maxLength, described(field('ชื่อผู้รับยา')!).join()]).toEqual([-1, expect.stringContaining('เกินไป 1')])
+  await click(button('พิมพ์ทั้งหมด 2 ดวง')!)
+  await write('ชื่อผู้รับยา', 'น'.repeat(100))
+  await click(button('พิมพ์ทั้งหมด 2 ดวง')!)
+  expect(out.map((each) => each.length)).toEqual([2, 1, 2])
+})
+
+const firstIs = (code: string) => ({ chosen: [{ code, audience: 'any' as const, symptom: null, version: 1 }] })
+const putIn = async (name: string, ...names: string[]) => { await pickFor(name); await tick(...names); await put() }
+const isSaid = (name: string) => section(name).includes('คำเตือนที่ใส่ยังไม่ตรวจ')
+test.each([[['งดนมสมมติ เด็กเล็ก', 'งดนมสมมติ']], [['งดนมสมมติ', 'งดนมสมมติ เด็กเล็ก']]])('LBL-05/S25 LBL-05/S26 all that is ticked is on the label, also what is a part of another one: %s. Of the shop alone nothing is said', async (names) => {
+  toTick = { ...some, warnings: [...some.warnings, { id: 7, text: 'งดนมสมมติ เด็กเล็ก' }] }
+  await keep([adult])
+  await open(billOf(ofFull!, ofSimple!))
+  await putIn(simple!.tradeName, ...names)
+  expect([warningOf(simple!.tradeName).value, isSaid(simple!.tradeName)]).toEqual([`คำเตือนสมมติ ${names.join(' ')}`, false])
+})
+
+test('LBL-05/S26 a phrase that nobody checked is told of for that drug until it is gone, also after the payment, and never on the label', async () => {
+  toTick = some
+  await keep([adult])
+  await openTill()
+  for (const id of [10, 20]) await scan(codeOf(id))
+  await openAll()
+  await putIn(simple!.tradeName, 'งดนมสมมติ', 'ง่วงสมมติ')
+  expect([isSaid(full!.tradeName), isSaid(simple!.tradeName), label(simple!.tradeName).textContent.includes('ยังไม่ตรวจ')]).toEqual([false, true, false])
+  await press('Escape')
+  await takeOut(full!.tradeName) // so the line has another number in the bill
+  for (const key of ['F4', 'Enter']) await press(key)
+  await shows(() => expect(button('เริ่มบิลใหม่')).toBeDefined())
+  await pass(300)
+  await click(button('ฉลากยา')!)
+  await shows(() => expect(isSaid(simple!.tradeName)).toBe(true))
+  await choose(warningOf(simple!.tradeName), 'งดนมสมมติ')
+  expect(isSaid(simple!.tradeName)).toBe(false)
+})
+
+test('LBL-05/S27 LBL-05/S28 what was put in a field that is to be read again stays when the shop chooses another label, and the Enter of a slow scanner puts nothing in', async () => {
+  toTick = some
+  await keep(['FIRST', 'SECOND'].map((code) => someLabel(code, { ...none, name: code, lines: [line('warning', `คำเตือนสมมติ ${code}`)] })), firstIs('FIRST'))
+  await open(billOf(ofSimple!))
+  await write('คำเตือน', 'พิมพ์เองสมมติ')
+  await write('อายุ (ปี)', '30')
+  await pickFor(simple!.tradeName)
+  await tick('งดนมสมมติ')
+  await write('ค้นข้อความสำเร็จรูป', codeOf(20))
+  await act(async () => field('ค้นข้อความสำเร็จรูป')!.focus())
+  await pass(300)
+  await press('Enter')
+  expect(isPicking()).toBe(true)
+  await put()
+  const opened = openStore()
+  await opened.db.table('labels').where('key').equals('labels 1').modify((kept: { products: object[] }) => { kept.products = kept.products.map((each) => ({ ...each, ...firstIs('SECOND') })) })
+  opened.db.close()
+  await settled()
+  expect([texts()!.value, field('คำเตือน')!.value, box().textContent.includes('อ่านทวนว่ายังใช้กับคนนี้ได้: คำเตือน')]).toEqual(['FIRST', 'พิมพ์เองสมมติ งดนมสมมติ', true])
+})
+
+test('LBL-05/S29 the answers go while somebody ticks: the box goes too, and nothing of it is for the next one', async () => {
+  toTick = some
+  await keep([someLabel('ANY', { ...none, lines: [line('warning', 'คำเตือนสมมติ')] })])
+  await openTill()
+  await askedAndTyped()
+  await openAll()
+  await pickFor(simple!.tradeName)
+  await tick('งดนมสมมติ')
+  vi.setSystemTime(Date.now() + longAfter)
+  await pass(15_000)
+  await shows(() => expect(isPicking()).toBe(false))
+  expect(warningOf(simple!.tradeName).value).not.toContain('งดนม')
 })

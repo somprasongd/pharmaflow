@@ -195,3 +195,34 @@ func TestWhereADraftIsFrom(t *testing.T) {
 		t.Errorf("LBL-03/S115 the version and what is in it are not of one time: %d %s %v", version, details, err)
 	}
 }
+
+func TestWarningsOnADevice(t *testing.T) {
+	s, d := branched(t)
+	for code, part := range map[string]string{"PHR-1": "warning", "PHR-2": "usage", "PHR-3": "storage"} {
+		exec(t, d, addPhrase, code, "สมมติ "+part)
+		exec(t, d, "update drugref.phrase set part = $1 where text_th = 'สมมติ ' || $1", part)
+	}
+	exec(t, d, newestPhrase)
+	before := s.set(t, till, labelapi.LabelSet{})
+	its, err := s.addWarning(t.Context(), pharm, "ง่วงสมมติ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const central = "[{PHR-1 [] warning สมมติ warning} {PHR-3 [] storage สมมติ storage}]"
+	is := func(name string, who db.Actor, want string) {
+		t.Helper()
+		if got := s.set(t, who, before); fmt.Sprint(got.ToTick) != want || got.TextsVersion != before.TextsVersion || got.ProductsVersion != before.ProductsVersion {
+			t.Errorf("%s: %+v, want %s and no other version", name, got.ToTick, want)
+		}
+	}
+	is("LBL-05/S14 LBL-05/S16", till, "{"+central+" [{1 ง่วงสมมติ}]}")
+	is("LBL-05/S14 another shop of the legal entity", thirdTill, "{"+central+" [{1 ง่วงสมมติ}]}")
+	if got := s.set(t, otherTill, labelapi.LabelSet{}); fmt.Sprint(got.ToTick) != "{"+central+" []}" {
+		t.Errorf("LBL-05/S9 another legal entity: %+v", got.ToTick)
+	}
+	exec(t, d, "update drugref.content set withdrawn_at = now(), withdrawn_reason = 'สมมติ' where code = 'PHR-1'")
+	if err := s.retireWarning(t.Context(), pharm, its.Id); err != nil {
+		t.Fatal(err)
+	}
+	is("LBL-05/S18", till, "{[{PHR-3 [] storage สมมติ storage}] []}")
+}

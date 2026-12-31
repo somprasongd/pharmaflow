@@ -10,5 +10,5 @@ export const ofProduct = (id: number, labels: string[] = [], toChoose: string[] 
 /** The last text is of no product. */
 export const labelSet = (more: Partial<LabelSet> = {}): LabelSet => ({
   shopId: 1, deviceId: 7, textsVersion: 't1', texts: [1, 2, 3, 4].map((n) => someLabel(`LBL-9000${n}`)),
-  productsVersion: 'p1', products: [ofProduct(1, ['LBL-90001', 'LBL-90002'], ['LBL-90003']), ofProduct(2)], ...more,
+  productsVersion: 'p1', products: [ofProduct(1, ['LBL-90001', 'LBL-90002'], ['LBL-90003']), ofProduct(2)], toTick: { phrases: [], warnings: [] }, ...more,
 })
