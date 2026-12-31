@@ -103,8 +103,8 @@ export const removedWords = (shift: Shift) => countedWith(shift) ?? (shift.isClo
 /** That it matches is only said when nothing may change it. kind: that of the badge. */
 export function differenceOf(shift: Shift, { differenceSatang: n, unsure: why }: NonNullable<Shift['cash']>): { kind?: 'done' | 'warn' | 'unknown'; words: string; now?: string } {
   const { isClosed, isPassed, cutAt } = shift
-  const other = countedWith(shift)
-  if (other) return { words: other }
+  const together = countedWith(shift)
+  if (together) return { words: together }
   if (!isClosed && !isPassed) return { words: cutAt ? 'ยังไม่นับ' : 'ยังไม่ปิด' }
   if (n === null) return { kind: 'unknown', words: UNKNOWN }
   const words = n === 0 ? 'ต่าง 0.00' : n < 0 ? `ขาด ${satang(-n)}` : `เกิน ${satang(n)}`
