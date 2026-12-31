@@ -250,7 +250,7 @@ func TestPINsOfAPause(t *testing.T) {
 	const checked = "1waiting!? 2right! 3wrong! 4old! 5unknown!"
 	check("after the pause", checked)
 	check("after they were checked", checked)
-	if n := rows(t, owner, "select count(*)::text from org.pin_attempt where staff_id = 5"); n != "5" {
+	if n := rows(t, owner, "select count(*)::text from "+pinTries+" and staff_id = 5"); n != "5" {
 		t.Errorf("OFF-01/S201 a PIN of the pause was counted: %s", n)
 	}
 	if _, err := revoke(t, s, token, till.Device, "owner-1"); err != nil {

@@ -317,6 +317,7 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 					}
 					return
 				}
+				d.Owner.Reset() // a shop of this version has nothing that a migration left on the connection
 				exec(t, d.Owner, data[from])
 			}
 			left := versions[i+1:]
@@ -358,7 +359,8 @@ func upgrades(t *testing.T, d dbtest.DB, data map[int64]string, changed changes,
 	return wrong
 }
 
-// shop is one before it goes over the versions in left to the newest in one go, as a shop that skips versions does.
+// shop is one before it goes over the versions in left to the newest. The last one of those that share a database goes there in
+// one go, as a shop that skips versions does. The others stop at each version up to that one, with MigrateTo.
 type shop struct {
 	from   int64
 	left   []int64
@@ -582,9 +584,9 @@ func (s *states) of(t *testing.T, pool *pgxpool.Pool, table, state string) []map
 // sameRows is the same for a table of two shops only when the state is, and takes a tenth of the time. The shops are copies of
 // one database, and all the databases of a server count their transactions together. So a row that is at the same place and
 // was written by the same transaction is the same row: PostgreSQL never changes one where it is. What a table says without
-// its rows is here as well: the values of a new column, one that is worked out, and the names of an enum.
+// its rows is here as well: what a new column has in the rows from before it, one that is worked out, and the names of an enum.
 const sameRows = `with r (oid, name, n, sum) as (%s) select concat(r.name, e'\n', r.oid, ' ', pg_relation_filenode(r.oid), ' ', c.all, ' ', r.n, ' ', r.sum, ' ', (select string_agg(enumtypid || enumlabel, ' ' order by enumtypid, enumsortorder) from pg_enum))
-	from r join (select a.attrelid, string_agg(concat_ws(' ', a.attnum, quote_ident(a.attname), format_type(a.atttypid, a.atttypmod), case when a.attgenerated <> '' then pg_get_expr(g.adbin, g.adrelid) end), ', ' order by a.attnum) as all
+	from r join (select a.attrelid, string_agg(concat_ws(' ', a.attnum, quote_ident(a.attname), format_type(a.atttypid, a.atttypmod), case when a.attgenerated <> '' then pg_get_expr(g.adbin, g.adrelid) end, a.attmissingval), ', ' order by a.attnum) as all
 		from pg_attribute a left join pg_attrdef g on g.adrelid = a.attrelid and g.adnum = a.attnum where a.attnum > 0 and not a.attisdropped group by a.attrelid) c on c.attrelid = r.oid`
 const rowsOf = `select '%s'::regclass::oid, '%[1]s', count(*), sum(hashtextextended(concat_ws(' ', t.tableoid, t.ctid, t.xmin), 0)) from %[2]s t`
 
@@ -620,6 +622,20 @@ func content(t *testing.T, pool *pgxpool.Pool, shared *states) map[string]string
 		shared.hash(same, all[table])
 	}
 	return all
+}
+
+// Nothing writes the rows again for a new column, so all of them are where they were.
+func TestRowsThatOnlySeemTheSame(t *testing.T) {
+	three, seen := atVersion3(t), map[string]bool{}
+	shared := &states{hashes: map[string]string{}, rows: map[string][]map[string]string{}, lost: map[string][]string{}}
+	for _, value := range []string{"a", "b"} {
+		d := dbtest.Copy(t, three)
+		exec(t, d.Owner, "alter table org.shop add column code text default '"+value+"'")
+		seen[content(t, d.Owner, shared)["org.shop"]] = true
+	}
+	if len(seen) != 2 {
+		t.Error("db/S17 another value in a new column seems to be the same")
+	}
 }
 
 // Version 3 is the first with tables, so version 4 is the first that runs over rows. TestMigrateFindsLostData
@@ -702,6 +718,14 @@ func TestMigrateFindsLostData(t *testing.T) {
 		{name: "only a shop that skips a version fails", data: map[int64]string{4: boxRow},
 			up:   []string{box, code + "; update org.shop set code = (select name from stock.box); alter table org.shop alter column code set not null"},
 			want: []string{"from 3: 0 of 2 applied"}},
+
+		{name: "a version needs what the one before left on the connection", up: []string{"create temp table kept as select 1", "select * from kept"},
+			want: []string{"from 3: 0 of 2 applied", "from 4: 0 of 1 applied", "from 5: cannot get there"}},
+		{name: "a version needs the search path of the one before", up: []string{"set search_path = org", "update shop set name = name"},
+			want: []string{"from 3: 0 of 2 applied", "from 4: 0 of 1 applied", "from 5: cannot get there"}},
+		{name: "what a version left on the connection stops the next one", data: map[int64]string{4: boxRow},
+			up:   []string{box, "set search_path = org", "do $$ begin if current_setting('search_path') = 'org' then raise 'made up'; end if; end $$"},
+			want: []string{"from 3: 0 of 3 applied"}},
 
 		{name: "table without rows", up: []string{box}, want: []string{"from 4: stock.box is empty"}},
 		{name: "column without a value", up: []string{code}, want: []string{"from 4: org.shop.code has no value"}},

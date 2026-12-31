@@ -87,7 +87,11 @@ func shopOf(d dbtest.DB) shop {
 // another is a shop with all that this one has now. To make one again for each case of a test takes five times as long.
 func (s shop) another(t *testing.T) shop {
 	t.Helper()
-	return shopOf(dbtest.Copy(t, dbtest.DB{App: s.app, Owner: s.pool}))
+	d := dbtest.Copy(t, dbtest.DB{App: s.app, Owner: s.pool})
+	if _, err := db.Migrate(t.Context(), d.Owner); err != nil { // nothing is missing, but a copy lets anyone make temporary tables until then
+		t.Fatal(err)
+	}
+	return shopOf(d)
 }
 
 func (s shop) rows(t *testing.T, sql string) string {
