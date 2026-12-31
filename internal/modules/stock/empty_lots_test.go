@@ -50,11 +50,13 @@ func TestEmptyLots(t *testing.T) {
 	equal(t, "STK-05/S43 destroyed", told(s.movesPage(t, 3, nil).Moves), "to_destroy>? 5 ? สมมติ ทำลาย stock.made_up:1; sellable>to_destroy 5"+by+"x2 stock.lot_move:2")
 	equal(t, "STK-05/S43 voided", told(s.movesPage(t, 4, nil).Moves), "quarantined>? 2"+by+"ยกเลิกใบรับ สมมติ purchase.goods_receipt_line:4; sellable>quarantined 2"+by+"x3 stock.lot_move:3")
 	before := has(t, pool)
+	key := byte(10)
 	for lot, want := range map[int64]string{1: "short", 2: "short", 3: "short", 4: "lot_voided"} {
-		for key, way := range [][2]stockapi.LotPart{{sell, hold}, {hold, sell}} {
-			if got := s.moved(t, druggist, lot, byte(10*lot)+byte(key), way[0], way[1], 1, "x"); !strings.HasPrefix(got, want) {
+		for _, way := range [][2]stockapi.LotPart{{sell, hold}, {hold, sell}} {
+			if got := s.moved(t, druggist, lot, key, way[0], way[1], 1, "x"); !strings.HasPrefix(got, want) {
 				t.Errorf("STK-05/S43 lot %d from %s: %s, want %s", lot, way[0], got, want)
 			}
+			key++
 		}
 	}
 	equal(t, "STK-05/S43 nothing moved", has(t, pool), before)
