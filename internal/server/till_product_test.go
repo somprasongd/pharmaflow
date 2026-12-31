@@ -13,6 +13,7 @@ import (
 )
 
 func TestProductFromTillThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
 	c, owner := start(t, api.Spec)
 	const id = "00000000-0000-4000-8000-000000000001"
 	if _, err := owner.Exec(t.Context(), `insert into org.device (shop_id, code, name, created_by) values (1, 'Y', 'made up one', 1), (1, 'Z', 'made up two', 1);

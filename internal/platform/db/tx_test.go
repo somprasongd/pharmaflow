@@ -226,7 +226,7 @@ func TestAllOrNothing(t *testing.T) {
 func TestConnectionIsClean(t *testing.T) {
 	_, pools := setup(t)
 	conf := pools.App.Config()
-	conf.MaxConns = 1
+	conf.MaxConns, conf.MaxConnIdleTime = 1, time.Hour // the same connection, also on a slow machine
 	pool, err := pgxpool.NewWithConfig(t.Context(), conf)
 	if err != nil {
 		t.Fatal(err)
@@ -447,6 +447,7 @@ func TestIsolationIsSaid(t *testing.T) {
 }
 
 func TestTry(t *testing.T) {
+	dbtest.Alone(t, "a statement has 50 ms")
 	d, pools := setup(t)
 	add := func(ctx context.Context, tx *db.Tx, sql string) error {
 		_, err := tx.Exec(ctx, sql)

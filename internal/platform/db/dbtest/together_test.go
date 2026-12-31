@@ -1,9 +1,11 @@
 package dbtest
 
 import (
+	"flag"
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,6 +40,9 @@ func TestTogetherOne(t *testing.T) { meets(t, here1, here2) }
 func TestTogetherTwo(t *testing.T) { meets(t, here2, here1) }
 
 func TestTogether(t *testing.T) {
+	if is, want := flag.Lookup("test.parallel").Value.String(), strconv.Itoa(atOnce(runtime.GOMAXPROCS(0))); is != want {
+		t.Errorf("gate/S65 %s tests run at the same time, want %s: is go test called with -parallel?", is, want)
+	}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-count=2", "-parallel=2", "-timeout=5m", "-run=^TestTogether(One|Alone|Two)$", ".")
 	cmd.Env = append(os.Environ(), "PF_TEST_TOGETHER=yes")
 	if out, err := cmd.CombinedOutput(); err != nil {
