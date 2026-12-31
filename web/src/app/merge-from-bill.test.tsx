@@ -114,14 +114,14 @@ test('POS-03/S201 POS-03/S202 POS-03/S204 what has the barcode is offered and no
 })
 
 test.each([
-  ['a drug into none', asDrug, 2, 'จะไม่นับเป็นยา', 'จะนับเป็นยา'], ['none into a drug', {}, 3, 'บิลที่เครื่องขายเป็นของทั่วไปยังเข้าคิวตรวจ', 'จะไม่นับเป็นยา'],
-  ['a drug into one of the same', asDrug, 3, 'บิลถัดไปของสินค้านี้', 'นับเป็นยา'], ['a drug that no pharmacist confirmed', asDrug, 2, 'บิลถัดไปที่ขายเป็นยาอาจยังเข้าคิวตรวจ', 'จะนับเป็นยา'],
-] as const)('POS-03/S203 before the press it says what it will count as: %s', async (_, more, id, words, not) => {
-  me.rights.push('classify-drugs')
+  ['a drug into none', asDrug, 2, 'จะไม่นับเป็นยา', /จะนับเป็นยา/, true], ['none into a drug', {}, 3, 'บิลที่เครื่องขายเป็นของทั่วไปยังเข้าคิวตรวจ', /จะไม่นับเป็นยา/, false],
+  ['a drug into one of the same', asDrug, 3, 'บิลถัดไปของสินค้านี้', /นับเป็นยา|อาจยังเข้าคิว/, false], ['a drug that no pharmacist confirmed', asDrug, 2, 'บิลถัดไปที่ขายเป็นยาอาจยังเข้าคิวตรวจ', /จะนับเป็นยา/, true],
+] as const)('POS-03/S203 before the press it says what it will count as: %s', async (_, more, id, words, not, isForPharmacist) => {
+  if (isForPharmacist) me.rights.push('classify-drugs')
   lines = [line(2, { canMerge: true }, more)]
   await pick(id)
   await take(units[id]![0]!.id)
-  expect([says().includes(words), says().includes(not), button(merge) !== undefined, sent]).toEqual([true, false, true, []])
+  expect([says().includes(words), not.test(says()), button(merge) !== undefined, sent]).toEqual([true, false, true, []])
 })
 
 test('POS-03/S205 one that is there without being merged leads to its page, and one that cannot be made says what to do', async () => {
@@ -186,12 +186,13 @@ test('POS-03/S207 two presses send one request', async () => {
 test.each([['did', true, 'รวมเข้ากับ Made-up main หน่วย กล่อง แล้ว'], ['did not do', false, 'ไม่ทราบว่ารวมแล้วหรือยัง']] as const)('POS-03/S207 without an answer nobody is told that it is merged or not, until the bill says what the server %s', async (_, isDone, words) => {
   answer = async () => undefined
   isTaken = isDone
+  lines.push(line(3, { canMerge: true }))
   await pick()
   await take(22)
   await push(merge)
   expect(says()).toContain('ไม่ทราบว่ารวมแล้วหรือยัง')
   await push('ปิด')
-  expect([document.querySelectorAll('[role=dialog]').length, rows()[1]!.textContent.includes(words), button(ask) === undefined]).toEqual([1, true, isDone])
+  expect([document.querySelectorAll('[role=dialog]').length, rows().map((row) => row.textContent.includes(words)), rows()[1]!.textContent.includes(ask)]).toEqual([1, [false, true, false], !isDone])
 })
 
 test('POS-03/S207 what somebody else merged meanwhile is told, and is not merged again', async () => {
@@ -200,7 +201,7 @@ test('POS-03/S207 what somebody else merged meanwhile is told, and is not merged
   await take(21)
   lines = [line(1), line(2, into)]
   await push(merge)
-  expect([sent.length, rows()[1]!.textContent.includes('รวมเข้ากับ Made-up main หน่วย กล่อง แล้ว'), button(ask)]).toEqual([1, true, undefined])
+  expect([document.querySelectorAll('[role=dialog]').length, sent.length, rows()[1]!.textContent.includes('รวมเข้ากับ Made-up main หน่วย กล่อง แล้ว'), button(ask)]).toEqual([1, 1, true, undefined])
 })
 
 test.each([['another person', { id: 2, rights: ['sell', 'refund', 'edit-products'] }], ['no right any more', { id: 1, rights: ['sell', 'refund'] }]])('POS-03/S208 with %s the choice closes and nothing is sent', async (_, next) => {
