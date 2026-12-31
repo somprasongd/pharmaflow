@@ -7,6 +7,7 @@ import { formatDateTime } from '@/ui/dates'
 import { Notice } from '@/ui/notice'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
+import type { MergeHint } from './merge-product'
 import { List, Part } from './product-facts'
 import type { ProductSeen } from './queries'
 import { inTime, loaded } from './words'
@@ -19,6 +20,8 @@ type TillAddedProps = {
   /** The retail price of one of the base unit in satang as this page shows it, or why it shows none. Nobody confirms what they do not see. Undefined: it comes. */
   price: number | string | undefined
   onConfirm: (what: Omit<TillProductConfirm, 'version'>) => void
+  /** Not there: nobody can choose the main product here. hints: what is known already that it may be. */
+  onMerge?: (hints: MergeHint[]) => void
   /** Shows another product. Gives what went wrong. */
   onOpen: (productId: number) => Promise<string | undefined>
 }
@@ -31,7 +34,7 @@ async function load(id: number, signal: AbortSignal) {
 }
 
 /** What somebody said at a till when they added this product, what to look at first, and the button that says it is right. */
-export function TillAdded({ product: { id, version, details, shop }, loadedAt, isBusy, price, onConfirm, onOpen }: TillAddedProps) {
+export function TillAdded({ product: { id, version, details, shop }, loadedAt, isBusy, price, onConfirm, onMerge, onOpen }: TillAddedProps) {
   const { data, error, isFetching, isPlaceholderData, refetch } = useQuery({
     queryKey: [...getGetTillProductQueryKey(id), version, loadedAt],
     queryFn: ({ signal }) => load(id, signal),
@@ -48,6 +51,12 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
   const isSeen = typeof price === 'number'
   const own = adds.filter(({ productId }) => productId === id)
   const others = adds.filter(({ productId }) => productId !== id)
+  const maybe: MergeHint[] = [
+    ...(barcodeAt ? [{ id: barcodeAt.productId, name: called(barcodeAt.tradeName), why: `บาร์โค้ดที่ใส่ไว้เป็นของตัวนี้ หน่วย ${called(barcodeAt.unit)}` }] : []),
+    ...others.map((add) => ({ id: add.productId, name: called(add.name), why: `ชื่อเดียวกัน เพิ่มจาก ${called(add.device)}` })),
+    ...(Array.isArray(likeDrugs) ? likeDrugs : []).flatMap(({ productId, name, strengthText }) => (productId ? [{ id: productId, name: [called(name), strengthText].filter(Boolean).join(' '), why: 'ยาของร้านที่ชื่อคล้าย' }] : [])),
+  ]
+  const hints = maybe.filter((each, at) => each.id !== id && maybe.findIndex((first) => first.id === each.id) === at)
   return (
     <Part title="เพิ่มจากหน้าขาย">
       {own.length === 0 && <p>เพิ่มที่สาขาอื่น จึงไม่แสดงว่าใครเพิ่มและเมื่อไร</p>}
@@ -77,9 +86,12 @@ export function TillAdded({ product: { id, version, details, shop }, loadedAt, i
             {toConfirm && <li>บาร์โค้ด <strong>{toConfirm}</strong> เป็นของ {called(details.tradeName)} 1 {called(details.baseUnit)}</li>}
           </ul>
           {!lookedAt && !isSeen && <p>{price ? `ไม่รวมราคาขาย เพราะ${price} ราคายังไม่ได้ดู` : 'กำลังโหลดราคา…'}</p>}
-          <Button busy={isBusy || isPlaceholderData || !!error} onClick={() => onConfirm({ barcode: toConfirm, ...(lookedAt ? { barcodeOnly: true } : isSeen && { priceSatang: price }) })}>ข้อมูลถูกแล้ว</Button>
         </div>
       )}
+      {(!lookedAt || toConfirm || onMerge) && <div className="flex flex-wrap gap-2">
+        {(!lookedAt || toConfirm) && <Button busy={isBusy || isPlaceholderData || !!error} onClick={() => onConfirm({ barcode: toConfirm, ...(lookedAt ? { barcodeOnly: true } : isSeen && { priceSatang: price }) })}>ข้อมูลถูกแล้ว</Button>}
+        {onMerge && <Button variant="outline" busy={isBusy || isPlaceholderData || !!error} onClick={() => onMerge(hints)}>เป็นของเดียวกับสินค้าที่มีอยู่</Button>}
+      </div>}
       <p className="text-sm text-muted-foreground">ที่นี่ไม่มีการเพิ่มที่บาร์โค้ดซ้ำกับสินค้าในร้าน เพราะไม่ได้สร้างเป็นสินค้า ให้ดูที่บิลที่รอคนตรวจ</p>
     </Part>
   )

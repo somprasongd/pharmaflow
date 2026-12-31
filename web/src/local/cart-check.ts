@@ -1,5 +1,5 @@
 import { checkSale, leftOf, mayBeSaid, priceLines, rulesVersion, takeLots, type Approval, type CheckedSale, type Finding, type InDateItem, type LotInShop, type PricedLine, type SaleBill, type SaleFacts, type SaleLine, type TakenLots } from '@pharmaflow/rules'
-import { better, did, isNotKept, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, sayInDate, takenBy, toPrice, unitOf, withoutOldAnswers, type Around, type Cart, type Did, type Given, type Seen } from './cart'
+import { better, did, isNotKept, isSeller, isWhole, isWorse, lookAt, lotsFor, overrideOf, productFields, refuse, sawOf, sayInDate, takenBy, toPrice, unitOf, withoutOldAnswers, type Around, type Cart, type Did, type Given, type Seen } from './cart'
 
 // What a cart costs, what it takes and what stops it, with what the device knows now (test/scenarios/POS-02.md, from S40 on).
 
@@ -11,7 +11,7 @@ export type Change =
   | { what: 'product'; productId: number; field: string; from: unknown; to: unknown }
   | { what: 'unit'; productId: number; unitId: number; field: 'name' | 'factor'; from: string | number; to: string | number }
   /** The normal price of the line, for what is in the cart now: other quantities are no change of the shop. */
-  | { what: 'price'; productId: number; key: number; from: PricedLine; to: PricedLine }
+  | { what: 'price'; productId: number; key: number; from: Pick<PricedLine, 'totalSatang'>; to: PricedLine; /** Nobody knows what it came to, so only the new amount is told. */ isUnsure?: true }
   /** There is not enough any more, or a day is not known any more. For the lines of the product, in their order. */
   | { what: 'lots'; productId: number; from: TakenLots; to: TakenLots }
   /** Somebody else gave this price or discount. key null: the discount of the bill. */
@@ -81,7 +81,11 @@ export function acceptChanges(cart: Cart, around: Around, shown: readonly Change
   const gone = new Set(changes.flatMap((c) => (c.what === 'gone' ? [c.productId] : [])))
   const ok = <How>(given: Given<How> | null) => given && { ...given, okBy: cart.sellerId }
   const seen = cart.seen.map((s) => (gone.has(s.productId) ? s : (lookAt(around, s.productId) ?? s)))
-  return did({ ...withoutOldAnswers(cart, around), changedAt: around.at, seen, discount: ok(cart.discount), lines: cart.lines.map((l) => ({ ...l, given: ok(l.given) })) })
+  return did({
+    ...withoutOldAnswers(cart, around), changedAt: around.at, seen, discount: ok(cart.discount),
+    // Of a product with a unit that is gone nobody was told yet what its other lines come to.
+    lines: cart.lines.map((l) => ({ ...l, given: ok(l.given), saw: gone.has(l.productId) ? l.saw : undefined })),
+  })
 }
 
 function billOf(cart: Cart, around: Around, seesCost: boolean): SaleBill {
@@ -131,8 +135,9 @@ function compare(cart: Cart, around: Around): { changes: Change[]; wrongLots: Lo
     }
     const [before, after] = [seen, now].map((its) => priceLines(lines.map((line) => toPrice(its, line))))
     for (const [i, line] of lines.entries()) {
-      const [from, to] = [before![i]!, after![i]!]
-      if (from.totalSatang !== to.totalSatang || (from.totalSatang === null && !isSame(from, to))) changes.push({ what: 'price', productId, key: line.key, from, to })
+      const [old, to] = [before![i]!, after![i]!]
+      const from = line.saw ? { totalSatang: sawOf(line, lines, old.totalSatang === to.totalSatang ? to.totalSatang : null) } : old
+      if (from.totalSatang !== to.totalSatang || (from === old && from.totalSatang === null && !isSame(from, to))) changes.push({ what: 'price', productId, key: line.key, from, to, ...(line.saw && from.totalSatang === null && { isUnsure: true }) })
     }
     const [from, to] = [takenBy(seen, lines), takenBy(now, lines)]
     if (isWorse(from, to)) changes.push({ what: 'lots', productId, from, to })

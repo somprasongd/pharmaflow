@@ -3251,6 +3251,8 @@ export interface MergedProduct {
   mergedBy: string | null;
   /** true: only who may classify drugs can split them */
   needsClassifier: boolean;
+  /** true: by itself it is sold as something that is no drug, also when the main product is one */
+  isNoDrug: boolean;
   /** All bills of this shop with the main product that came since the merge, whichever of the two the seller chose */
   billsWithMainSinceMerge: number;
 }

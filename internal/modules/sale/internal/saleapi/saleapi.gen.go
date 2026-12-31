@@ -1353,7 +1353,10 @@ type MergedProduct struct {
 	BillsWithMainSinceMerge int64 `json:"billsWithMainSinceMerge"`
 
 	// Factor Of that unit
-	Factor   int32     `json:"factor"`
+	Factor int32 `json:"factor"`
+
+	// IsNoDrug true: by itself it is sold as something that is no drug, also when the main product is one
+	IsNoDrug bool      `json:"isNoDrug"`
 	MergeId  int64     `json:"mergeId"`
 	MergedAt time.Time `json:"mergedAt"`
 

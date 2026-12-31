@@ -77,7 +77,7 @@ func (s *Service) mergedInto(ctx context.Context, who db.Actor, main int64) (all
 			return err
 		}
 		for i, m := range merged {
-			one := saleapi.MergedProduct{MergeId: m.ID, ProductId: m.Product, TradeName: m.Name, StrengthText: m.Strength, Unit: m.Unit, Factor: m.Factor, MergedAt: m.At, NeedsClassifier: m.NeedsClassifier, BillsWithMainSinceMerge: bills[i]}
+			one := saleapi.MergedProduct{MergeId: m.ID, ProductId: m.Product, TradeName: m.Name, StrengthText: m.Strength, Unit: m.Unit, Factor: m.Factor, MergedAt: m.At, NeedsClassifier: m.NeedsClassifier, IsNoDrug: m.IsNoDrug, BillsWithMainSinceMerge: bills[i]}
 			if name := people[m.By]; name != "" {
 				one.MergedBy = &name
 			}
