@@ -81,13 +81,65 @@ func TestVoidWhatWasSoldBefore(t *testing.T) {
 	s, pool := checking(t)
 	s.sold(t, 1, 1, 12)
 	id := s.came(t, till, billOf(boxes(2, 2000), productTwo(3, 900)))
-	run(t, pool, moves(1, "sellable", -3, "sale", "sale.made_up:9"))
+	s.sold(t, 9, 1, 3)
 	now := rows(t, pool, inShop)
-	const lacks = "|0 product 1 ? 15 of กล่อง (10 เม็ด)"
+	const lacks = "|0 product 1 ? 3 of กล่อง (10 เม็ด)"
 	equal(t, "BUY-04/S24", s.preview(t, id)+s.voids(t, till.Actor, id, why)+s.corrects(t, till.Actor, id, newKey(), new(why)), "false"+lacks+"goods_gone"+lacks+"goods_gone"+lacks)
+	equal(t, "BUY-04/S24 nothing changed", rows(t, pool, inShop)+rows(t, pool, voided)+rows(t, pool, waits), now)
+
+	run(t, pool, moves(1, "sellable", 3, "return", "sale.made_up:9")+moves(1, "quarantined", 2, "return", "sale.made_up:1"))
+	again := func() string {
+		t.Helper()
+		out, _, err := s.voidReceipt(t.Context(), till.Actor, id, why)
+		one := s.receipt(t, id)
+		return fmt.Sprint(err, " ", out.IsAgain, " ", out.Voided.WaitAgain, one.Voided.WaitAgain, " ", before(one.SoldBefore))
+	}
 	out, err := s.voidPreview(t.Context(), till.Actor, id)
-	equal(t, "BUY-04/S24 of which were sold before", fmt.Sprint(err, " ", *out.Short[0].SoldBefore), "<nil> 12")
-	equal(t, "BUY-04/S24 nothing changed", rows(t, pool, inShop)+rows(t, pool, voided), now)
+	equal(t, "BUY-04/S61 before", fmt.Sprint(err, " ", out.CanVoid, " ", out.WaitAgain), "<nil> true 1")
+	equal(t, "BUY-04/S25 BUY-04/S61 BUY-04/S64", again(), "<nil> false 1 1 1 closed, 0 open, 0 partly")
+	equal(t, "BUY-04/S26", rows(t, pool, inShop)+"|"+rows(t, pool, waits), "|1 10")
+	equal(t, "BUY-04/S25 the number of the receipt is the reason", rows(t, pool, "select (m.reason = 'ยกเลิกใบรับ ' || r.receipt_no)::text from stock.stock_movement m, purchase.goods_receipt r where m.type = 'void' and m.backorder_id is not null"), "true")
+	s.came(t, till, billOf(tablets(20, 2000)))
+	equal(t, "BUY-04/S61 BUY-04/S63 again, when something else filled it", again()+"|"+rows(t, pool, waits), "<nil> true 1 1 1 closed, 0 open, 0 partly|")
+}
+
+func TestCorrectWhatWasSoldBefore(t *testing.T) {
+	s, pool := checking(t)
+	s.sold(t, 1, 1, 12)
+	s.sold(t, 2, 1, 5)
+	id := s.came(t, till, billOf(boxes(2, 2000)))
+	fewer := func(l []purchaseapi.GoodsReceiptLine) []purchaseapi.GoodsReceiptLine {
+		l[0].Qty = new(int32(1))
+		return l
+	}
+	draft, in := s.ready(t, id, fewer)
+	equal(t, "BUY-04/S62 before it is confirmed", rows(t, pool, inShop)+"|"+rows(t, pool, waits)+fmt.Sprint("|", s.receipt(t, id).Voided.WaitAgain), "|1 12, 2 5|2")
+	done, err := s.confirmReceipt(t.Context(), till.Actor, draft, in)
+	equal(t, "BUY-04/S62 what there is", fmt.Sprint(err, " ", before(done.SoldBefore), "|", rows(t, pool, inShop), "|", rows(t, pool, waits)), "<nil> 0 closed, 2 open, 1 partly||1 2, 2 5")
+	_, done = s.again(t, draft, func(l []purchaseapi.GoodsReceiptLine) []purchaseapi.GoodsReceiptLine {
+		l[0].Qty = new(int32(2))
+		return l
+	})
+	equal(t, "BUY-04/S62 all of it, and no more", before(done.SoldBefore)+"|"+rows(t, pool, inShop)+"|"+rows(t, pool, waits), "2 closed, 0 open, 0 partly|3 sellable 3|")
+	equal(t, "BUY-04/S64 the first still says what it did", before(s.receipt(t, id).SoldBefore), "2 closed, 0 open, 0 partly")
+}
+
+func TestVoidAtOnceWithAnotherReceipt(t *testing.T) {
+	s, pool := checking(t)
+	s.sold(t, 1, 1, 8)
+	id := s.came(t, till, billOf(tablets(10, 1000), productTwo(1, 100)))
+	by := till.Actor
+	by.Device = 2
+	next := s.accepted(t, billOf(productTwo(1, 100), tablets(10, 1000)))
+	got := bothWait(t, pool, "select pg_advisory_xact_lock(hashtextextended('stock.product 1 1', 0))", func() string { return s.voids(t, till.Actor, id, why) }, func() string {
+		_, err := s.confirmReceipt(t.Context(), by, next, purchaseapi.GoodsReceiptConfirm{Version: 1})
+		return fmt.Sprint(err)
+	})
+	equal(t, "BUY-04/S63", strings.Join(got, "|"), "|<nil>")
+	// Filled again by the second, or waiting when the second came first.
+	if now := rows(t, pool, waits) + "|" + rows(t, pool, "select sum(qty)::text from stock.stock_balance b join stock.lot l on l.id = b.lot_id where l.product_id = 1"); now != "|2" && now != "1 8|10" {
+		t.Errorf("BUY-04/S63 what waits, and what there is: %s", now)
+	}
 }
 
 func TestFillAtOnce(t *testing.T) {
@@ -141,4 +193,11 @@ func TestFillFailsHalfWay(t *testing.T) {
 	run(t, pool, `create function public.fail() returns trigger language plpgsql as $$ begin raise exception 'made up'; end $$; create trigger fail before insert on stock.stock_movement for each row when (new.backorder_id is not null) execute function public.fail()`)
 	_, err := s.confirmReceipt(t.Context(), till.Actor, id, purchaseapi.GoodsReceiptConfirm{Version: 1})
 	equal(t, "BUY-04/S23 the database fails", fmt.Sprint(strings.Contains(fmt.Sprint(err), "made up"), " ", state(pool)), "true "+was)
+
+	run(t, pool, "drop trigger fail on stock.stock_movement")
+	equal(t, "confirmed", refused(t, second(s.confirmReceipt(t.Context(), till.Actor, id, purchaseapi.GoodsReceiptConfirm{Version: 1}))), "")
+	run(t, pool, "create trigger fail before insert on stock.stock_movement for each row when (new.type = 'void' and new.backorder_id is null) execute function public.fail()")
+	was = state(pool)
+	got := s.voids(t, till.Actor, id, why)
+	equal(t, "BUY-04/S63 the database fails after it was undone", fmt.Sprint(strings.Contains(got, "made up"), " ", state(pool)), "true "+was)
 }

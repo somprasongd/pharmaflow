@@ -163,3 +163,81 @@ func TestWithoutALotAtOnce(t *testing.T) {
 		equal(t, "BUY-04/S12 what waits after "+name, s.rows(t, waiting), "1:1")
 	}
 }
+
+// voided is the receipt of a lot that somebody voids.
+func (s shop) voided(t *testing.T, line int) string {
+	t.Helper()
+	return fmt.Sprint(dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
+		return s.stock.Undoing(CameBack).VoidReceived(ctx, tx, []string{fmt.Sprint("purchase.goods_receipt_line:", line)}, "สมมติ")
+	}))
+}
+
+func TestReturnAfterTheReceiptIsVoided(t *testing.T) {
+	s := withClosers(t)
+	s.record(t, till, 1, bill(1, pieces(1, 5)))
+	s.receive(t, 1, 1, 9, nil, nil)
+	equal(t, "filled, and one came back", s.fills(t, 1, 1, 1, 4)+" "+s.gives(t, till, 1, 1, asks(1000, back(1, 1, 1, unsellable))), "ok RF-RX-2569-12-A-000001-1 1000")
+	equal(t, "BUY-04/S26", s.voided(t, 1)+" "+s.rows(t, waiting)+"|"+s.rows(t, "select concat_ws(' ', lot_id, status, qty) from stock.stock_balance where qty > 0"), "<nil> 1:4|")
+	is := s.returnsOf(t, 1)
+	lots := body(is.Lines[0].Lots)
+	if is.Lines[0].LacksQty != 4 || !strings.Contains(lots, `"leftQty":0,"lotId":1`) || !strings.Contains(lots, `"leftQty":4,"lotId":0`) {
+		t.Errorf("BUY-04/S64 the rest has no lot, and what came back counts: %s", lots)
+	}
+	equal(t, "BUY-04/S63 of that lot no more", s.gives(t, till, 1, 2, asks(1000, back(1, 1, 1, sellable))), "returned_too_many 1")
+	one := took(1, 1, fields{"lines": lines(back(1, 0, 1, unchecked))})
+	equal(t, "BUY-04/S64 from a device that was offline", s.brings(t, 1, "", one)+" "+s.rows(t, waiting), "ok 1:3")
+	equal(t, "BUY-04/S64 all that is left", s.gives(t, till, 1, 3, asks(3000, without(1, 3, unchecked)))+" "+s.rows(t, waiting), "RF-RX-2569-12-A-000001-2 3000 1:0")
+
+	s.record(t, till, 2, bill(2, pieces(1, 2)))
+	s.receive(t, 2, 1, 9, nil, nil)
+	equal(t, "BUY-04/S64 all of a lot was undone", s.fills(t, 2, 2, 2, 2)+" "+s.voided(t, 2), "ok <nil>")
+	if lots := body(s.returnsOf(t, 2).Lines[0].Lots); strings.Contains(lots, `"lotId":2`) {
+		t.Errorf("BUY-04/S64 the bill had none of it: %s", lots)
+	}
+	equal(t, "BUY-04/S63 a screen from before", s.gives(t, till, 2, 4, asks(1000, back(1, 2, 1, sellable))), "returned_too_many 1")
+}
+
+func TestReturnAtOnceWithVoiding(t *testing.T) {
+	online := func(s shop) string { return s.gives(t, till, 1, 1, asks(1000, back(1, 1, 1, sellable))) }
+	offline := func(s shop) string {
+		return s.brings(t, 1, "", took(1, 1, fields{"lines": lines(back(1, 1, 1, sellable))}))
+	}
+	for name, c := range map[string]struct {
+		back func(s shop) string
+		want []string // who was first, and what waits
+	}{
+		"online":  {online, []string{"RF-RX-2569-12-A-000001-1 1000 1:2", "returned_too_many 1:3"}},
+		"offline": {offline, []string{"ok 1:2"}}, // it is recorded either way, without a lot when that has gone
+	} {
+		for _, isVoidFirst := range []bool{true, false} {
+			s := withClosers(t)
+			s.record(t, till, 1, bill(1, pieces(1, 3)))
+			s.receive(t, 1, 1, 9, nil, nil)
+			equal(t, "filled", s.fills(t, 1, 1, 1, 3), "ok")
+			answer, voided := make(chan string, 1), make(chan string, 1)
+			calls := []func(){func() { voided <- s.voided(t, 1) }, func() { answer <- c.back(s) }}
+			if !isVoidFirst {
+				slices.Reverse(calls)
+			}
+			if err := dbtest.Write(t, s.db, db.Actor{Shop: 1, Staff: 1, Device: 2}, func(ctx context.Context, tx *db.Tx) error {
+				if err := stock.Lock(ctx, tx, []int64{1}); err != nil {
+					return err
+				}
+				for i, call := range calls {
+					go call()
+					if err := s.waits(t, i+1); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal("BUY-04/S63 ", name, err)
+			}
+			equal(t, "BUY-04/S63 voided", soon.From(t, "the voiding", voided), "<nil>")
+			if got := soon.From(t, "the return", answer) + " " + s.rows(t, waiting); !slices.Contains(c.want, got) {
+				t.Errorf("BUY-04/S63 %s, voided first %v: %s", name, isVoidFirst, got)
+			}
+			equal(t, "BUY-04/S63 nothing is left in the lot: "+name, s.rows(t, "select concat_ws(' ', lot_id, qty) from stock.stock_balance where qty > 0"), "")
+		}
+	}
+}
