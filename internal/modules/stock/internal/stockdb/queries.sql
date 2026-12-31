@@ -162,6 +162,9 @@ from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and exists (select fro
 -- name: HasMoved :one
 select stock.has_moved(sqlc.arg(product))::boolean;
 
+-- name: HadLot :one
+select stock.had_lot(sqlc.arg(product))::boolean;
+
 -- name: ReadLot :one
 -- version is how often somebody corrected it. An empty text: not known.
 select l.id, l.product_id, coalesce(l.lot_no, '')::text as lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires, stock.is_expired(l.exp_date)::boolean as is_expired, l.created_at,

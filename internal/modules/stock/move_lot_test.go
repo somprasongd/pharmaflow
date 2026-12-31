@@ -204,6 +204,8 @@ func TestWhoMayMoveLot(t *testing.T) {
 		{"STK-05/S12 a drug", "update catalog.product set kind = 'drug', kind_by = 1, kind_at = now() where id = 1", owner, 1, "needs_pharmacist"},
 		{"STK-05/S12 no drug", "", owner, 2, "moved"},
 		{"STK-05/S12 it may be one", "update catalog.product set trade_name = 'ยาสมมติ', named_like_drug = true where id = 2", owner, 2, "needs_pharmacist"},
+		{"POS-03/S134 merged into a drug", "update catalog.product set named_like_drug = false where id = 2; insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) select 1, 2, 1, id, 1, 1 from catalog.product_unit where product_id = 1 and is_base", owner, 2, "needs_pharmacist"},
+		{"POS-03/S135 split", "update catalog.product_merge set undone_at = now(), undone_by = 1", owner, 2, "moved"},
 		{"STK-05/S13 a pharmacist", "update stock.lot set exp_date = '2020-01-01'", druggist, 1, "lot_expired"},
 		{"STK-05/S13 no drug", "update catalog.product set named_like_drug = false where id = 2", owner, 2, "lot_expired"},
 		{"STK-05/S12 the licence is gone", "update stock.lot set exp_date = null; delete from org.staff_shop where staff_id = 3; update org.staff set license_no = null where id = 3; insert into org.staff_shop (shop_id, staff_id, role) values (1, 3, 'owner')", druggist, 1, "needs_pharmacist"},
