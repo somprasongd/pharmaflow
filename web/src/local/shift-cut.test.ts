@@ -2,13 +2,16 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { settled, until } from '@/ui/testing'
+import counted from '../../../test/cases/count-later.json'
 import one from '../../../test/cases/shift-cut.json'
+import whole from '../../../test/cases/shift-settle.json'
 import file from '../../../test/cases/sent-bill.json'
 import { keepSending } from './bill-send'
 import { billStore } from './bill-store'
 import { addProduct, newCart } from './cart'
 import { checkCart } from './cart-check'
 import { thaiDay } from './clock'
+import { returnStore } from './return-store'
 import { onDay, type Cutoffs } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
@@ -24,12 +27,12 @@ const [long, everyDay] = [at('00:00', -30), [1, 2, 3, 4, 5, 6, 7]]
 const time = (hour: number, since = long, weekdays = everyDay) => ({ minute: hour * 60, weekdays, since })
 const plan = (mode: Cutoffs['mode'], ...times: Cutoffs['times']): Cutoffs => ({ mode, times })
 const atSix = plan('cut', time(18))
-const product = { id: 2, fingerprint: 'made-up', tradeName: 'ของสมมติ', nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [], timesSold: null,
+const product = (satang: number, i: number) => ({ id: i + 2, fingerprint: 'made-up', tradeName: 'ของสมมติ', nameTh: null, genericName: null, otherNames: [], strengthText: null, dosageForm: null, cannotSellBecause: [], timesSold: null,
   product: { kind: 'household', needsPharmacist: false, namedLikeDrug: false, isInfantFormula: false, legalClass: null, hasIngredient: false },
-  units: [{ id: 2, name: 'ชิ้น', factor: 1, retiredAt: null, barcodes: [], prices: [{ kind: 'retail', minQty: 1, satang: 1210, isTotal: false, isCancelled: false, startsAt: 0 }] }] }
+  units: [{ id: i + 2, name: 'ชิ้น', factor: 1, retiredAt: null, barcodes: [], prices: [{ kind: 'retail', minQty: 1, satang, isTotal: false, isCancelled: false, startsAt: 0 }] }] })
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const set = (cutoffs: unknown) => ({ ...here, epoch: 'a', position: 5, serverTime: at('08:00'), installation: 'one', deviceAddedAt: 50, products: [product], productCount: 1, lotCount: 1, shop: file.bill.shop,
-  lots: [{ id: 2, productId: 2, expiresOn: '2099-12-31', sellable: 1000, quarantined: 0, toDestroy: 0 }], settings: { drugBulkPrice: true, drugItemDiscount: true, drugBillDiscount: true, needsShift: null, cashRounding: 25, cutoffs } })
+const set = (cutoffs: unknown, prices: number[]) => ({ ...here, epoch: 'a', position: 5, serverTime: at('08:00'), installation: 'one', deviceAddedAt: 50, products: prices.map(product), productCount: prices.length, lotCount: prices.length, shop: file.bill.shop,
+  lots: prices.map((_, i) => ({ id: i + 2, productId: i + 2, expiresOn: '2099-12-31', sellable: 1000, quarantined: 0, toDestroy: 0 })), settings: { drugBulkPrice: true, drugItemDiscount: true, drugBillDiscount: true, needsShift: null, cashRounding: 25, cutoffs } })
 
 let [last, stops] = [0, [] as (() => void)[]]
 beforeEach(() => {
@@ -43,18 +46,24 @@ const opened = (more = {}) => { const its = openStore({ name: `c${last}`, ...mor
 function tab() {
   const its = opened()
   const [sale, store, series, shifts] = [saleStore(its), billStore(its), seriesStore(its), shiftStore(its)]
-  const pull = async (cutoffs: unknown) => expect(await sale.take(set(cutoffs), (await sale.asking()) as Asked)).toEqual({ is: 'saved' })
+  const pull = async (cutoffs: unknown, prices = [1210]) => expect(await sale.take(set(cutoffs, prices), (await sale.asking()) as Asked)).toEqual({ is: 'saved' })
   const number = async () => { const me = { shopId: 1, code: 'A' }; expect(await series.take({ ...here, series: 'A', isLast: true }, (await series.asking(me)) as AskedSeries, me)).toMatchObject({ is: 'taken' }) }
-  async function tries(n: number, when: number) {
+  async function tries(n: number, when: number, id = 2, tendered = 5000) {
     const kept = await sale.read(here)
     if (kept.is !== 'ready') throw new Error(kept.is)
     const around = { ...onDay(kept, thaiDay(when)), at: when, person: { id: 3, seesCost: false, ceiling: 0, sellerPinAt: when }, isShiftOpen: null, staff: [], onDuty: [], posts: [], isOnCredit: false }
-    return store.sell({ set: kept, code: 'A', around, checked: checkCart(addProduct(newCart(uuid(n), around), around, 2, 2, 1).cart, around), tendered: 5000, others: [] })
+    return store.sell({ set: kept, code: 'A', around, checked: checkCart(addProduct(newCart(uuid(n), around), around, id, id, 1).cart, around), tendered, others: [] })
   }
-  const sell = async (n: number, when: number) => { const is = await tries(n, when); if (is.is !== 'sold') throw new Error(JSON.stringify(is)); return is.bill }
+  const sell = async (n: number, when: number, ...what: number[]) => { const is = await tries(n, when, ...what); if (is.is !== 'sold') throw new Error(JSON.stringify(is)); return is.bill }
   const view = async (sees = true) => { const is = await shifts.view(sees); if ('is' in is) throw new Error(is.error); return is }
   const open = async () => { const { seen } = await view(); if (seen.is !== 'open') throw new Error(seen.is); return seen.shift }
   const does = async (what: What, when: number, shiftId?: string | null) => shifts.add({ till: here, id: uuid(500 + when % 499), shiftId: shiftId === undefined ? (await open()).id : shiftId, staffId: 3, at: when, what })
+  /** Of cash. Until the server says so nobody knows whether that was given, and the same again asks once more. */
+  const gives = async (n: number, when: number, satang: number, isKnown: boolean) => {
+    vi.stubGlobal('fetch', async () => { if (!isKnown) throw new TypeError('net'); return new Response(JSON.stringify({ returnId: n, no: `RF-สมมติ-${n}`, amountSatang: satang, at: '2026-12-01T03:15:00Z' })) })
+    const asks = { reason: 'สมมติ', isVoid: false, amountSatang: satang, lines: [], payments: [{ method: 'cash' as const, channel: null, amountSatang: satang }] }
+    expect(await returnStore(its).giveBack({ till: here, id: uuid(n), billId: n, staffId: 3, at: when, asks })).toMatchObject({ is: isKnown ? 'returned' : 'unknown' })
+  }
   const rows = async () => (await its.db.table<ShiftRow, string>('shifts').toArray()).toSorted((a, b) => a.seq - b.seq)
   /** What happened, in order: the bills by their numbers, and each cut with the time of the shop. */
   async function story() {
@@ -63,7 +72,7 @@ function tab() {
     expect(all.map((each) => each.seq)).toEqual(all.map((_, i) => i + 1))
     return all.map((each) => each.is).join(', ')
   }
-  return { db: its.db, store, shifts, pull, number, tries, sell, view, open, does, rows, story }
+  return { db: its.db, store, shifts, pull, number, tries, sell, view, open, does, gives, rows, story }
 }
 async function ready(cutoffs: unknown = atSix) { const page = tab(); await page.pull(cutoffs); await page.number(); return page }
 const cash = { kind: 'cash_in', amountSatang: 700, reason: 'สมมติ' } as const
@@ -96,8 +105,9 @@ test('PAY-08/S48 a count to close the shift is not kept for either once the time
   expect(await page.does({ kind: 'close', amountSatang: 0 }, at('18:01'), before.id)).toEqual({ is: 'refused', because: 'not_open' })
   expect(await page.story()).toBe('open, bill 1, cut 01 18:00')
   expect((await page.open()).cut?.shiftId).toBe(before.id)
-  // And one before that time closes it as ever.
+  // And one before that time closes it as ever, once the one before is counted (S91).
   const other = await page.open()
+  await page.does({ kind: 'settle', amountSatang: 0, isClosing: false }, at('18:09'))
   await page.sell(2, at('18:10'))
   expect(await page.does({ kind: 'close', amountSatang: 0 }, at('18:11'), other.id)).toMatchObject({ is: 'added' })
 })
@@ -201,4 +211,126 @@ test('PAY-08/S61 PAY-08/S56 a damaged cut is told, stops no bill and cuts nothin
   expect(await page.shifts.toSend()).toHaveLength(2)
   const old = opened({ versions: versions.slice(0, 13) })
   expect(await old.inOne('r', [old.db.table('shifts')], () => old.db.table('shifts').count())).toMatchObject({ is: 'failed', because: 'newer_page' })
+})
+
+// Somebody counts the whole drawer once for the shifts that were cut.
+const settle = (amountSatang: number, more = {}) => ({ kind: 'settle', amountSatang, isClosing: false, ...more }) as const
+const text = (row: ShiftRow | undefined) => JSON.parse(row!.text) as Record<string, unknown>
+/** A shift with 500.00 in it at first, one sale, and one after the cut. */
+async function waits() {
+  const page = await ready()
+  await page.does({ kind: 'open', amountSatang: 50_000 }, at('09:00'), null)
+  await page.sell(1, at('12:00'))
+  const before = await page.open()
+  await page.sell(2, at('18:05'))
+  return { page, before }
+}
+interface Step { do: string; satang?: number; rounding?: number; for?: number[]; removed?: number; isClosing?: boolean; isUnknown?: boolean }
+interface End { float?: number | null; expected?: number | null; counted?: number | null; difference?: number | null; unpaid?: number }
+test.each(counted.cases as { name: string; float: number | null; steps: Step[]; shifts: End[] }[])('PAY-08/S96 PAY-08/S97 PAY-08/S98 $name: the device says what the server does', async ({ float, steps, shifts }) => {
+  const page = tab()
+  const prices = steps.flatMap((s) => (s.do === 'sell' ? [s.satang! - (s.rounding ?? 0)] : []))
+  await page.pull(atSix, prices.length ? prices : undefined)
+  await page.number()
+  let [now, sold, asked] = [at('12:00'), 0, 0]
+  const unknown: [n: number, satang: number][] = []
+  await page.does({ kind: 'open', amountSatang: float }, now, null)
+  for (const [i, { do: does, satang = 0, ...more }] of steps.entries()) {
+    now += 60_000
+    if (does === 'sell') await page.sell(++sold, now, sold + 1, satang)
+    else if (does === 'return') { await page.gives(700 + ++asked, now, satang, !more.isUnknown); if (more.isUnknown) unknown.push([700 + asked, satang]) }
+    else if (does === 'in' || does === 'out') await page.does({ kind: `cash_${does}`, amountSatang: satang, reason: 'สมมติ' }, now)
+    // One that comes with a cut is kept, as nothing waited when somebody counted.
+    else if (does === 'count') await page.does({ kind: 'count', amountSatang: satang }, now)
+    else if (does === 'cut') {
+      now = at('18:00', Math.ceil((now - at('18:00')) / day))
+      if (steps[i + 1]?.do === 'count') { now -= 60_000; continue }
+      expect(await page.shifts.cut(now)).toEqual({ isCut: true })
+    } else {
+      const last = shifts[Math.max(...more.for!) - 1]!
+      const { uncounted, netSatang, cutSatang, mark } = await page.view()
+      // One of a shift that was cut, which the device did not know yet, is in the drawer and in what should be there.
+      const later = (last.unpaid ?? 0) && steps.findIndex((s) => s.isUnknown) < steps.findIndex((s) => s.do === 'cut') ? last.unpaid! : 0
+      expect([uncounted.length, cutSatang]).toEqual([more.for!.length, last.expected === null ? null : last.expected! + later])
+      expect(satang - netSatang!).toBe(last.counted! + later)
+      if (last.expected !== null) expect(satang - cutSatang! - netSatang!).toBe(last.difference)
+      const what = settle(satang, { isClosing: !!more.isClosing, ...(more.removed && { removedSatang: more.removed }), reason: 'สมมติ' })
+      expect(await page.shifts.add({ till: here, id: uuid(900 + i), shiftId: (await page.open()).id, staffId: 3, at: now, what, seesExpected: true, mark })).toMatchObject({ is: 'added' })
+      for (const [n, amount] of unknown.splice(0)) await page.gives(n, now, amount, true)
+    }
+  }
+  const { seen, uncounted, expectedSatang } = await page.view()
+  expect(uncounted).toEqual([])
+  const end = shifts.at(-1)!
+  if (steps.at(-1)!.isClosing) expect(seen.is).toBe('none')
+  else expect([seen, expectedSatang]).toMatchObject([{ is: 'open', shift: { floatSatang: end.float } }, end.expected])
+})
+test('PAY-08/S91 PAY-08/S92 PAY-08/S93 while a shift waits only the whole drawer is counted, and then all is as ever, or no shift is open and the next bill opens one', async () => {
+  const { page, before } = await waits()
+  for (const kind of ['count', 'close'] as const) expect(await page.does({ kind, amountSatang: 0 }, at('18:06'))).toEqual({ is: 'refused', because: 'waits' })
+  expect(await page.story()).toBe('open, bill 1, cut 01 18:00, bill 2')
+  await page.does(settle(52_400), at('18:07'))
+  expect(await page.view()).toMatchObject({ uncounted: [], isCounted: true, expectedSatang: 52_400, seen: { is: 'open', shift: { floatSatang: 51_200, cut: { shiftId: before.id } } } })
+  expect(await page.does({ kind: 'count', amountSatang: 52_400 }, at('18:08'))).toMatchObject({ is: 'added' })
+  await page.shifts.cut(at('18:00', 1))
+  await page.sell(3, at('18:01', 1))
+  await page.does(settle(53_600, { isClosing: true }), at('18:02', 1))
+  expect(await page.view()).toMatchObject({ seen: { is: 'none' }, uncounted: [] })
+  await page.sell(4, at('18:03', 1))
+  expect([await page.story(), (await page.open()).isByProgram]).toEqual(['open, bill 1, cut 01 18:00, bill 2, count, count, cut 02 18:00, bill 3, close, open, bill 4', true])
+})
+test('PAY-08/S95 PAY-08/S97 the device tells no sum to whoever may not see it, and what it cannot know is not 0', async () => {
+  const { page } = await waits()
+  for (const its of [await page.view(false), (await page.does(settle(1, { reason: 'สมมติ' }), at('18:06')), await page.view(false))]) {
+    for (const sum of ['netSatang', 'expectedSatang', 'cutSatang', 'returnedSatang']) expect(its).not.toHaveProperty(sum)
+    expect(its).toMatchObject({ seen: { shift: { floatSatang: null } } })
+  }
+  // A bill of the shift that is cut next is gone.
+  await page.shifts.cut(at('18:00', 1))
+  await page.sell(3, at('18:01', 1))
+  await page.db.table('bills').delete(uuid(2))
+  expect(await page.view()).toMatchObject({ cutSatang: null, netSatang: 1200 })
+  expect(await page.shifts.add({ till: here, id: uuid(990), shiftId: (await page.open()).id, staffId: 3, at: at('18:02', 1), what: settle(9_000), seesExpected: true })).toMatchObject({ is: 'added' })
+  expect((await page.open()).floatSatang).toBe(7_800)
+})
+test('PAY-08/S94 PAY-08/S99 PAY-08/S100 a sum that nobody saw, one that is off without a reason and one from before another cut are not kept', async () => {
+  const { page } = await waits()
+  const [{ mark }, { id: shiftId }] = [await page.view(), await page.open()]
+  const adds = (when: string, more: object, days = 0) => page.shifts.add({ till: here, id: uuid(990), shiftId, staffId: 3, at: at(when, days), what: settle(52_300), seesExpected: true, ...more })
+  expect(await adds('18:06', { mark })).toEqual({ is: 'refused', because: 'wrong' })
+  await page.sell(3, at('18:07'))
+  expect(await adds('18:08', { mark })).toEqual({ is: 'refused', because: 'changed' })
+  expect(await adds('18:01', {}, 1)).toEqual({ is: 'refused', because: 'not_open' })
+  const { uncounted } = await page.view()
+  expect([await page.story(), uncounted.length]).toEqual(['open, bill 1, cut 01 18:00, bill 2, bill 3, cut 02 18:00', 2])
+})
+test('PAY-08/S101 two tabs at once, and a second press, count once', async () => {
+  const [{ page }, other] = [await waits(), tab()]
+  const [{ mark }, { id: shiftId }] = [await page.view(), await page.open()]
+  const add = (its: ReturnType<typeof tab>, id: number) => its.shifts.add({ till: here, id: uuid(id), shiftId, staffId: 3, at: at('18:06'), what: settle(52_400), seesExpected: true, mark })
+  const all = await Promise.all([add(page, 991), add(other, 992)])
+  expect(all.map((is) => is.is).toSorted()).toEqual(['added', 'refused'])
+  const id = all[0].is === 'added' ? 991 : 992
+  expect([await add(page, id), await page.story()]).toEqual([{ is: 'added', shiftId }, 'open, bill 1, cut 01 18:00, bill 2, count'])
+})
+test('PAY-08/S102 PAY-08/S103 PAY-08/S104 without a server the count waits after the cut, as test/cases/shift-settle.json has it, with every return that nobody knows about, and the same text again', async () => {
+  const { page, before } = await waits()
+  await page.gives(701, at('18:06'), 1_000, false)
+  const what = settle(52_300, { pieces: [{ valueSatang: 50_000, qty: 1 }, { valueSatang: 100, qty: 23 }], reason: 'สมมติ', removedSatang: 2_000 })
+  await page.does(what, at('18:07'))
+  const [open, cut, , sent] = await page.rows()
+  const all = await page.shifts.toSend()
+  expect('is' in all ? [] : all.map((r) => r.text)).toEqual([open!.text, cut!.text, sent!.text])
+  expect(sent!.text.replace(sent!.id, uuid(2)).replace('"staffId":3', '"staffId":1').replace(cut!.shiftId, uuid(902)).replace(before.id, uuid(901))).toBe(whole.text)
+  // What was taken out is so once, and is told without the reason.
+  expect(await page.view(false)).toMatchObject({ moved: [{ kind: 'cash_out', amountSatang: 2_000, reason: 'นำออกตอนนับเงินทั้งลิ้นชัก' }] })
+  expect((await page.view()).expectedSatang).toBe(50_300)
+  // One that was counted before, and that still nobody knows about, is in the drawer of the next count too.
+  await page.shifts.cut(at('18:00', 1))
+  await page.gives(702, at('18:01', 1), 500, false)
+  await page.does(settle(50_300), at('18:02', 1))
+  expect(text((await page.rows()).at(-1))).toMatchObject({ settles: [cut!.shiftId], unknownReturns: [uuid(701), uuid(702)] })
+  expect((await page.open()).floatSatang).toBe(50_300)
+  await page.gives(701, at('18:03', 1), 1_000, true)
+  expect([(await page.open()).floatSatang, (await page.view()).expectedSatang]).toEqual([49_300, 49_300])
 })

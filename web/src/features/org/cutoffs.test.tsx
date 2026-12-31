@@ -55,9 +55,9 @@ async function open() {
   await settle()
 }
 
-test('PAY-08/S13 PAY-08/S16 times are added, changed, switched off and removed, and saved at once', async () => {
+test('PAY-08/S13 PAY-08/S16 PAY-08/S105 times are added, changed, switched off and removed, and saved at once', async () => {
   await open()
-  for (const said of ['มีผลตั้งแต่ครั้งถัดไป ไม่ตัดย้อนหลัง', 'เงินในลิ้นชักต้องมีคนนับเสมอ', 'เครื่องขายยังไม่ตัดยอดและยังไม่เตือน', 'ไม่มีเวลาปิดยอดที่เปิดใช้']) expect(says()).toContain(said)
+  for (const said of ['มีผลตั้งแต่ครั้งถัดไป ไม่ตัดย้อนหลัง', 'เงินในลิ้นชักต้องมีคนนับเสมอ', 'โปรแกรมยังไม่บอกเจ้าของเมื่อไม่นับเงิน', 'เครื่องขายเตือน ตัดยอด และนับเงินของรอบที่ตัดแล้วได้', 'ไม่มีเวลาปิดยอดที่เปิดใช้']) expect(says()).toContain(said)
   await push('เพิ่มเวลา')
   await type(0, '๑๘:๐๕')
   await push('อาทิตย์', 1)
