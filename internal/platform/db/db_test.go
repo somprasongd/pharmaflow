@@ -259,6 +259,8 @@ var (
 		108: `with o as (insert into catalog.product (organization_id, trade_name) values (1, 'made up twice') returning id) insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by, undone_at, undone_by)
 			select 1, o.id, u.product_id, u.id, u.factor, 1, now(), 1 from o, (select * from catalog.product_unit where organization_id = 1 and retired_at is null order by id limit 1) u;`,
 		109: `insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, amount, removed, unanswered, user_check, settled) select 1, min(d.id), 'd', '00000000-0000-4000-8000-000000000109', gen_random_uuid(), 109, 'close', 5, 1, '{}', 'staff_unproven', array[gen_random_uuid()] from org.device d where d.shop_id = 1;`,
+		113: `insert into label.own_warning (legal_entity_id, text_th, added_by, ended_at, ended_by) values (1, 'x', 1, now(), 1);
+			insert into label.own_revision (legal_entity_id, own_label_id, number, drug_key, name, audience, written_by, copied_from, copied_version, copied_details) select 1, 1, 2, 'made up', 'x', 'any', 1, min(id), 1, '{}' from catalog.product;`,
 	}
 )
 

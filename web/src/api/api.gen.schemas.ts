@@ -492,7 +492,7 @@ export interface PatientTopic {
 }
 
 export interface DrugData {
-  /** Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one */
+  /** Each that this shop sells and has not suspended. One that is the same as another product by now is here too, with what is in that one. One that is not here cannot be checked: the set to sell with may be newer than this one */
   products: ProductDrugs[];
   /** All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one */
   ingredients: IngredientInSet[];
@@ -3147,6 +3147,39 @@ export interface TillProductConfirm {
   priceSatang?: number;
 }
 
+export interface ProductMerge {
+  /** Of Product */
+  version: number;
+  /** The main product */
+  intoId: number;
+  /** Of the main product */
+  intoVersion: number;
+  /** The unit of the main product that is as much as one base unit of this one. A person chooses it */
+  unitId: number;
+}
+
+export interface ProductMerged {
+  /** true: nothing said that it is a drug, and it counts as one now. Say so */
+  isNowDrug: boolean;
+}
+
+export interface MergeRefused {
+  /** As in Problem */
+  code: string;
+  /** Thai text for the user */
+  message: string;
+  /** The names of the shops that sell this product but not that unit of the main one, or have no retail price for it. Only those that the person may enter */
+  shops?: string[];
+  /** true: also a shop that the person may not enter */
+  isElsewhere?: boolean;
+  at?: BarcodePlace;
+}
+
+export interface ProductSplit {
+  /** Of MergedProduct */
+  mergeId: number;
+}
+
 export interface MergedProduct {
   mergeId: number;
   productId: number;
@@ -3163,6 +3196,8 @@ export interface MergedProduct {
      * @nullable
      */
   mergedBy: string | null;
+  /** true: only who may classify drugs can split them */
+  needsClassifier: boolean;
   /** All bills of this shop with the main product that came since the merge, whichever of the two the seller chose */
   billsWithMainSinceMerge: number;
 }
@@ -5177,6 +5212,13 @@ export interface OwnText {
   lines: OwnLine[];
 }
 
+export interface OwnCopied {
+  productId: number;
+  version: number;
+  /** As that product was when the words were saved. It does not change with it */
+  details: ProductDetails;
+}
+
 export interface OwnRevision {
   /**
      * Null: nobody knows here, such as for somebody of another shop
@@ -5206,6 +5248,8 @@ export interface OwnRevision {
   writtenAt: string;
   /** @nullable */
   decidedAt: string | null;
+  /** Null: nobody said that it is of another product */
+  copied: OwnCopied | null;
 }
 
 export interface OwnLabel {
@@ -5248,6 +5292,12 @@ export interface ProductLabels {
   ended: OwnLabel[];
 }
 
+export interface CopiedFrom {
+  productId: number;
+  /** As the person saw it, or as in OwnCopied of a revision of the same label */
+  version: number;
+}
+
 /**
  * What it is about. usage: how much or how often, and nobody says which
  */
@@ -5273,8 +5323,29 @@ export interface LabelPhrase {
   marks: string[];
 }
 
+export interface LabelWarning {
+  /** Only to retire it */
+  id: number;
+  text: string;
+}
+
 export interface LabelPhrases {
   phrases: LabelPhrase[];
+  /** What the pharmacists of the legal entity keep. On a label they are words of the shop, without a phrase */
+  warnings: LabelWarning[];
+}
+
+export interface LabelWarningTyped {
+  /** At most 300 characters. 422 also when the central data has the same warning */
+  text: string;
+}
+
+export interface LabelWarningAdded {
+  id: number;
+  /** As it is kept */
+  text: string;
+  /** false: it was there already */
+  isNew: boolean;
 }
 
 export interface OwnLabelWritten {
@@ -5288,6 +5359,8 @@ export interface OwnLabelWritten {
   /** As it was in ProductLabels when the person looked */
   drugKey: string;
   text: OwnText;
+  /** The other product that the words were copied from. Missing: none */
+  copied?: CopiedFrom;
 }
 
 export type OwnLabelDecisionDecision = typeof OwnLabelDecisionDecision[keyof typeof OwnLabelDecisionDecision];

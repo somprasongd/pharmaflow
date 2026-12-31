@@ -26,6 +26,15 @@ func (h handlers) ListLabelPhrases(ctx context.Context, _ labelapi.ListLabelPhra
 	return labelapi.ListLabelPhrases200JSONResponse(all), err
 }
 
+func (h handlers) AddLabelWarning(ctx context.Context, r labelapi.AddLabelWarningRequestObject) (labelapi.AddLabelWarningResponseObject, error) {
+	its, err := h.s.addWarning(ctx, org.CallerOf(ctx).Actor, r.Body.Text)
+	return labelapi.AddLabelWarning200JSONResponse(its), err
+}
+
+func (h handlers) RetireLabelWarning(ctx context.Context, r labelapi.RetireLabelWarningRequestObject) (labelapi.RetireLabelWarningResponseObject, error) {
+	return labelapi.RetireLabelWarning204Response{}, h.s.retireWarning(ctx, org.CallerOf(ctx).Actor, r.Id)
+}
+
 func (h handlers) ChooseProductLabel(ctx context.Context, r labelapi.ChooseProductLabelRequestObject) (labelapi.ChooseProductLabelResponseObject, error) {
 	return labelapi.ChooseProductLabel204Response{}, h.s.choose(ctx, org.CallerOf(ctx).Actor, r.Id, *r.Body)
 }

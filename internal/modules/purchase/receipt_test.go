@@ -460,3 +460,18 @@ func TestReceiptShowsLotsAsTheyAre(t *testing.T) {
 	correct(3, "null", "'2099-11-30'")
 	equal(t, "STK-11/S13 cleared again", incomplete(), "1 1 0")
 }
+
+func TestReceiptOfAMergedProduct(t *testing.T) {
+	s, pool := receiving(t)
+	bill := bought()
+	bill.BillNo = nil
+	one, two := s.draft(t, 1, bill), s.draft(t, 2, bill)
+	confirms := func(id int64) func() string { return func() string { return s.confirm(t, till, id, 1) } }
+	// The merge was first, and saves while both wait for it.
+	got := bothWait(t, pool, "insert into catalog.product_merge (organization_id, product_id, into_id, into_unit_id, factor, created_by) values (1, 1, 2, 4, 1, 1)", confirms(one), confirms(two))
+	equal(t, "POS-03/S163 at the same time", fmt.Sprint(got), "[invalid details.lines.0.productId invalid details.lines.0.productId]")
+	equal(t, "POS-03/S163 again", s.confirm(t, till, one, 1), "invalid details.lines.0.productId")
+	equal(t, "POS-03/S163 nothing came in", rows(t, pool, "select count(*)::text from stock.lot"), 0)
+	run(t, pool, "update catalog.product_merge set undone_at = now(), undone_by = 1")
+	equal(t, "POS-03/S163 split", strings.HasPrefix(s.confirm(t, till, one, 1), "RC-"), true)
+}

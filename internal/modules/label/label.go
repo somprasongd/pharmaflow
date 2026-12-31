@@ -81,6 +81,9 @@ func (s *Service) phrases(ctx context.Context, who db.Actor) (out labelapi.Label
 		for _, p := range all {
 			out.Phrases = append(out.Phrases, labelapi.LabelPhrase{Code: p.Code, Part: labelapi.LabelPhrasePart(p.Part), Text: p.Text, Marks: p.Marks})
 		}
+		if err == nil {
+			out.Warnings, err = warnings(ctx, r)
+		}
 		return err
 	})
 	return out, err

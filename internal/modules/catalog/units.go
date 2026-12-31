@@ -205,6 +205,13 @@ func (s *Service) saveUnit(ctx context.Context, who db.Actor, product, unit int6
 		if all.hasName(*name, unit) {
 			return step{}, problem.Wrong(problem.Field{Name: "name", Message: sameName})
 		}
+		if unit != 0 && now.Factor != in.Factor {
+			if used, err := q.IsMain(ctx, catalogdb.IsMainParams{ID: product, Unit: &unit}); err != nil {
+				return step{}, err
+			} else if used {
+				return step{}, errUnitMerged
+			}
+		}
 		add := catalogdb.AddUnitParams{Product: product, Name: *name, Factor: in.Factor, By: who.Staff}
 		if unit == 0 {
 			return step{unitAdded, func() (err error) {
@@ -238,6 +245,10 @@ func (s *Service) retireUnit(ctx context.Context, who db.Actor, product, unit in
 			return step{}, errNoUnit
 		} else if err != nil {
 			return step{}, err
+		} else if used, err := q.IsMain(ctx, catalogdb.IsMainParams{ID: product, Unit: &unit}); err != nil {
+			return step{}, err
+		} else if used {
+			return step{}, errUnitMerged
 		}
 		return step{unitRetired, func() error {
 			if err := q.RemoveBarcodes(ctx, catalogdb.RemoveBarcodesParams{Unit: &unit, By: who.Staff}); err != nil {
