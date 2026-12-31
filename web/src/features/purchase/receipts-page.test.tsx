@@ -103,6 +103,7 @@ test('BUY-04/S22 it says how many that were sold before it took, and how many st
   const confirmed = receipt
   for (const [now, says, not] of cases) {
     receipt = { ...confirmed, ...now }
+    document.body.replaceChildren()
     await open('?receipt=1')
     for (const each of says) expect(text()).toContain(each)
     for (const each of not) expect(text()).not.toContain(each)

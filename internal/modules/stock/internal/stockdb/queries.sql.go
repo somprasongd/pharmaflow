@@ -378,7 +378,7 @@ func (q *Queries) DropBackorder(ctx context.Context, arg DropBackorderParams) er
 }
 
 const filledAtReceipt = `-- name: FilledAtReceipt :one
-with came as (select l.product_id, m.id, m.created_at from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
+with came as (select l.product_id, m.id, l.created_at from stock.stock_movement m join stock.lot l on l.shop_id = m.shop_id and l.id = m.lot_id
   where m.shop_id = $1::bigint and m.ref = any ($2::text[]) and m.type = 'receive'),
 mine as (select m.backorder_id, max(m.id) as last from stock.stock_movement m where m.shop_id = $1::bigint and m.filled_by = any ($2::text[]) group by m.backorder_id),
 then_ as (select greatest((select max(c.id) from came c), (select max(n.last) from mine n)) as last, (select max(c.created_at) from came c) as at)
