@@ -278,9 +278,9 @@ func TestEveryShopCanSellTheMainOne(t *testing.T) {
 
 func TestWhoMayMergeADrug(t *testing.T) {
 	const (
-		checked = "kind = 'drug', legal_class = 'dangerous', kind_by = 2, kind_at = now(), needs_pharmacist = false, checked_by = 2, checked_at = now()"
+		checked = "kind = 'drug', legal_class = 'dangerous', kind_by = 2, kind_at = now(), needs_pharmacist = false, checked_by = 2, checked_at = now(), bottle_ml = 60"
 		sellsIt = "kind = 'drug', legal_class = 'dangerous', kind_by = 2, kind_at = now(), needs_pharmacist = false"
-		waits   = "kind = 'drug', legal_class = 'dangerous', kind_by = 2, kind_at = now(), needs_pharmacist = true"
+		waits   = "kind = 'drug', legal_class = 'dangerous', kind_by = 2, kind_at = now(), needs_pharmacist = true, bottle_ml = 120" // nobody ever confirmed it
 		plain   = "kind = 'food', kind_by = 1, kind_at = now(), needs_pharmacist = false"
 		herbal  = "kind = 'herbal', kind_by = 1, kind_at = now(), needs_pharmacist = false"
 		other   = "kind = 'drug', legal_class = 'special', kind_by = 2, kind_at = now(), needs_pharmacist = false, checked_by = 2, checked_at = now()"
@@ -332,7 +332,7 @@ func TestWhoMayMergeADrug(t *testing.T) {
 			} else if got := apart(t, s, d, owner, id); got != "<nil>" {
 				t.Errorf("POS-03/S160 split: %s", got)
 			} else {
-				splits := map[bool]string{false: "<nil>", true: "pharmacist_only"}[becomes != ""]
+				splits := map[bool]string{false: "<nil>", true: "pharmacist_only"}[one.main == checked] // who may say so said what it is
 				equal(t, "POS-03/S160 the pharmacist merges too", merge(t, s, pharmacist, id, asSeen(t, s, id, main, box)), one.want)
 				equal(t, "POS-03/S160 and another one splits", apart(t, s, d, owner, id), splits)
 			}
@@ -341,43 +341,81 @@ func TestWhoMayMergeADrug(t *testing.T) {
 }
 
 func TestMergeSaysWhatIsInADrug(t *testing.T) {
-	food := func(d *details) { d.Kind, d.LegalClass = new("food"), nil }
-	herbal := func(d *details) { d.Kind, d.LegalClass = new("herbal"), nil }
+	type how = func(*details)
+	kind := func(is string) how { return func(d *details) { d.Kind, d.LegalClass = &is, nil } }
+	class := func(is string) how { return func(d *details) { d.LegalClass = &is } }
+	bottle := func(ml int32, known catalogapi.IngredientsKnown) how {
+		return func(d *details) { d.BottleMl, d.IngredientsKnown = &ml, known }
+	}
 	unknown := func(d *details) { d.IngredientsKnown, d.Ingredients = catalogapi.IngredientsUnknown, nil }
-	another := func(d *details) { d.Ingredients[0].Code = new("ING-90002") }
+	another, as := func(d *details) { d.Ingredients[0].Code = new("ING-90002") }, func(*details) {}
+	const partial, complete = catalogapi.IngredientsPartial, catalogapi.IngredientsComplete
 	for what, one := range map[string]struct {
-		its, main []func(*details)
-		want      string // for who may edit products and not classify drugs
+		its, main how    // as a pharmacist confirmed them
+		then, on  how    // what somebody who may not classify drugs changes since then: of what is merged, and of the main one
+		want      string // for that person
 	}{
-		"all the same":                       {nil, nil, "<nil>"},
-		"nobody knows what is in it":         {[]func(*details){unknown}, nil, "<nil>"},
-		"another ingredient":                 {nil, []func(*details){another}, "pharmacist_only"},
-		"another strength":                   {nil, []func(*details){func(d *details) { d.Ingredients[0].Strength = new("2") }}, "pharmacist_only"},
-		"not all is known":                   {nil, []func(*details){func(d *details) { d.IngredientsKnown = catalogapi.IngredientsPartial }}, "pharmacist_only"},
-		"nobody knows what the main one has": {nil, []func(*details){unknown}, "pharmacist_only"},
-		"a food with something else in it":   {[]func(*details){food}, []func(*details){another}, "pharmacist_only"},
-		"two herbals, as in the form":        {[]func(*details){herbal}, []func(*details){herbal, another}, "<nil>"},
+		"all the same":                       {as, as, nil, nil, "<nil>"},
+		"all the same, by the pharmacist":    {as, as, nil, nil, "<nil>"}, // says nothing new, so the owner may split it
+		"nobody knows what is in it":         {unknown, as, nil, nil, "<nil>"},
+		"another ingredient":                 {as, another, nil, nil, "pharmacist_only"},
+		"another strength":                   {as, func(d *details) { d.Ingredients[0].Strength = new("2") }, nil, nil, "pharmacist_only"},
+		"not all is known":                   {as, func(d *details) { d.IngredientsKnown = partial }, nil, nil, "pharmacist_only"},
+		"nobody knows what the main one has": {as, unknown, nil, nil, "pharmacist_only"},
+		"a food with something else in it":   {kind("food"), another, nil, nil, "pharmacist_only"},
+		"a food with the same in it":         {kind("food"), as, nil, nil, "<nil> drug"},
+		"two herbals, as in the form":        {kind("herbal"), func(d *details) { kind("herbal")(d); another(d) }, nil, nil, "<nil>"},
+		"then unknown":                       {as, another, unknown, nil, "pharmacist_only"},
+		"then as the main one":               {as, another, another, nil, "pharmacist_only"},
+		"then the class of the main one":     {class("special"), as, class("dangerous"), nil, "pharmacist_only"},
+		"a food, then unknown":               {kind("food"), another, unknown, nil, "pharmacist_only"},
+		"then another name":                  {as, as, func(d *details) { d.TradeName = "Something else" }, nil, "<nil>"},
+		"then the main one as it":            {another, as, nil, another, "main_cannot_be_sold"},
+		"another bottle":                     {bottle(120, partial), bottle(60, partial), nil, nil, "pharmacist_only"},
+		"another bottle, contents unknown":   {func(d *details) { unknown(d); d.BottleMl = new(int32(120)) }, bottle(60, partial), nil, nil, "pharmacist_only"},
+		"then the same bottle":               {bottle(120, partial), bottle(60, partial), bottle(60, partial), nil, "pharmacist_only"},
+		"nobody knows the bottle":            {unknown, bottle(60, partial), nil, nil, "<nil>"},
+		"another bottle, and no limit":       {bottle(120, complete), bottle(60, complete), nil, nil, "<nil>"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			s, d := merging(t)
 			main, _, box := forSale(t, s, "Made-up Main")
 			id := addedAt(t, s, till(1, 1), 1, "ของสมมติ ก", 1, codeA)
-			for product, hows := range map[int64][]func(*details){id: one.its, main: one.main} {
+			for product, how := range map[int64]how{id: one.its, main: one.main} {
 				works(t, change(t, s, pharmacist, product, true, func(d *details) {
 					its := drug()
 					d.Kind, d.LegalClass, d.IngredientsKnown, d.Ingredients = its.Kind, its.LegalClass, its.IngredientsKnown, its.Ingredients
-					for _, how := range hows {
-						how(d)
-					}
+					how(d)
 				}))
 			}
-			equal(t, "POS-03/S160", merge(t, s, owner, id, asSeen(t, s, id, main, box)), one.want)
-			if one.want == "pharmacist_only" {
-				if got := merge(t, s, pharmacist, id, asSeen(t, s, id, main, box)); !strings.HasPrefix(got, "<nil>") {
-					t.Fatalf("POS-03/S160 the pharmacist: %s", got)
+			for product, how := range map[int64]how{id: one.then, main: one.on} {
+				if how != nil {
+					works(t, change(t, s, owner, product, false, how))
 				}
 			}
-			equal(t, "POS-03/S160 split", apart(t, s, d, owner, id), one.want)
+			by := owner
+			if strings.HasSuffix(what, "by the pharmacist") {
+				by = pharmacist
+			}
+			for _, time := range []string{"first", "again after a split"} {
+				equal(t, "POS-03/S160 "+time, merge(t, s, by, id, asSeen(t, s, id, main, box)), one.want)
+				if one.want == "main_cannot_be_sold" {
+					return
+				}
+				if one.want == "pharmacist_only" {
+					if got := merge(t, s, pharmacist, id, asSeen(t, s, id, main, box)); !strings.HasPrefix(got, "<nil>") {
+						t.Fatalf("POS-03/S160 the pharmacist: %s", got)
+					}
+				}
+				if time == "first" {
+					works(t, apart(t, s, d, pharmacist, id))
+				}
+			}
+			works(t, change(t, s, owner, main, false, func(d *details) { d.StrengthText = new("9 made up") }))
+			if got := sold(t, s, owner, codeA); isDrug(read(t, s, owner, main).details) && !strings.Contains(got, "not_confirmed") {
+				t.Errorf("POS-03/S160 the main one changed since: %s", got)
+			}
+			equal(t, "POS-03/S160 split", apart(t, s, d, owner, id), strings.TrimSuffix(one.want, " drug"))
 		})
 	}
 }
