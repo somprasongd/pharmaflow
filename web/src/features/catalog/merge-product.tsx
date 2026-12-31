@@ -38,6 +38,8 @@ function needsPharmacistTo(its: ProductSeen, main: ProductSeen) {
   const isSameDrug = !!main.checkedAt && kind === 'drug' && of.kind === 'drug' && !!legalClass && legalClass === of.legalClass && (!said || said.legalClass === of.legalClass)
   return (mayBeDrug(its) && !isSameDrug) || (kind === 'herbal' && of.kind !== 'herbal')
 }
+/** The till sells no other classes (class_without_rule in packages/rules/src/gates/kind.ts), and the server merges into none of them (can_be_sold in queries.sql). */
+const hasNoRule = ({ details: { legalClass } }: ProductSeen) => !!legalClass && !['general', 'dangerous', 'special'].includes(legalClass)
 /** What another shop or this one can change without a word about the product itself. */
 const ofShop = ['suspended', 'not_in_shop']
 const retail = samePrice({ priceType: 'retail', minQty: 1 })
@@ -59,8 +61,8 @@ type MergeProductProps = {
   onOpen: (productId: number) => Promise<string | undefined>
   /** It is merged now. */
   onDone: (text: string) => void
-  /** isUnsure: nobody knows whether the server did it. */
-  onCancel: (isUnsure: boolean) => void
+  /** mustLook: the page may not show how it is now, as when nobody knows whether the server did it. */
+  onCancel: (mustLook: boolean) => void
 }
 
 /** Chooses nothing by itself: neither the main product nor how much of it one of this is. */
@@ -107,7 +109,9 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
     if (now?.mergedInto) return onDone(`มีคนรวมเข้ากับ ${productName(now.mergedInto)} ไปก่อนแล้ว`)
     if (now) setIts(now)
     const as = next.data?.units?.find(({ id }) => id === unitId)
-    if (as?.name !== unit?.name || as?.factor !== unit?.factor) setUnitId(undefined)
+    // Both base units are in the question.
+    const isAsked = now?.details.baseUnit === baseUnit && next.data?.details.baseUnit === main?.details.baseUnit
+    if (!isAsked || as?.name !== unit?.name || as?.factor !== unit?.factor) setUnitId(undefined)
     setChanged(now && next.isSuccess ? 'loaded' : 'stale')
   }
 
@@ -135,9 +139,11 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
 
   const open = (words: string, id: number) => <Button variant="outline" size="sm" busy={busy} onClick={() => void once(async () => setNote(await onOpen(id)))}>{words}</Button>
   const takeOff = its.units?.find(({ isBase, barcodes }) => !isBase && barcodes.length > 0)
-  const known = takeOff ? 'barcode_on_unit' : !main ? undefined : main.mergedInto ? 'main_merged' : main.cannotSellBecause.some((code) => !ofShop.includes(code)) ? 'main_cannot_be_sold' : needsPharmacistTo(its, main) && !mayClassify ? 'pharmacist_only' : undefined
+  const known = takeOff ? 'barcode_on_unit' : !main ? undefined : main.mergedInto ? 'main_merged' : main.cannotSellBecause.some((code) => !ofShop.includes(code)) ? 'main_cannot_be_sold' : hasNoRule(main) ? 'class_without_rule' : needsPharmacistTo(its, main) && !mayClassify ? 'pharmacist_only' : undefined
   const why = known ? { code: known } : refused
   const isDrugThen = !!main && !mayBeDrug(its) && main.details.kind === 'drug'
+  const isNoDrugThen = !!main?.details.kind && main.details.kind !== 'drug' && mayBeDrug(its)
+  const close = () => onCancel(isUnsure || refused?.code === 'is_main')
   const price = unit && priceOf(mainPrices.error ? undefined : mainPrices.data, unit.id)
 
   /** What stops it and what somebody can do about it. */
@@ -147,6 +153,7 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
       case 'is_main': return ['มีสินค้าอื่นรวมอยู่กับสินค้านี้', 'ปิดหน้าต่างนี้ แล้วแยกตัวนั้นออกที่หัวข้อ “สินค้าที่รวมอยู่กับตัวนี้” ก่อน']
       case 'main_merged': return [`${name} รวมอยู่กับสินค้าอีกตัว`, 'รวมเข้ากับตัวนั้นแทน', main?.mergedInto && <Button variant="outline" size="sm" onClick={() => pick(main.mergedInto?.id)}>เลือก {productName(main.mergedInto)}</Button>]
       case 'main_cannot_be_sold': return [`${name} ยังขายไม่ได้`, `${main ? whyNot({ canSell: false, cannotSellBecause: main.cannotSellBecause.filter((each) => !ofShop.includes(each)) }).map(({ text }) => text).join(' · ') : ''} แก้ที่ตัวนั้นให้ขายได้ก่อน แล้วกลับมารวม`, main && open('เปิดดูตัวนั้น', main.id)]
+      case 'class_without_rule': return [`โปรแกรมยังไม่มีกติกาขายของยาประเภท “${legalClassOf(main!.details, [])}”`, `จึงยังรวมเข้ากับ ${name} ไม่ได้ ถ้าประเภทยาผิด ให้เภสัชกรแก้ที่ตัวนั้นก่อน`, open('เปิดดูตัวนั้น', main!.id)]
       case 'main_not_ready': return [`${[...(shops ?? []).map((each) => called(each) || UNKNOWN), ...(isElsewhere ? ['สาขาอื่นที่คุณเข้าไม่ได้'] : [])].join(' และ ') || 'บางสาขา'} ยังขาย ${name} หน่วย ${unit?.name ?? UNKNOWN} ไม่ได้`, 'เปิดขายตัวนั้นและตั้งราคาปลีกของหน่วยนั้นในสาขานั้นก่อน แล้วกดรวมอีกครั้ง', main && open('เปิดดูตัวนั้น', main.id)]
       case 'barcode_on_unit': return [`สินค้านี้มีบาร์โค้ดอยู่ที่หน่วย ${takeOff?.name ?? called(at?.unit ?? null)}`, 'ไม่มีใครบอกว่าหน่วยนั้นเท่ากับเท่าไรของตัวหลัก ถอดเลขออกก่อน แล้วกลับมารวม', takeOff && <Button variant="outline" size="sm" onClick={() => onTakeOff(takeOff)}>ถอดบาร์โค้ดของหน่วยนั้น</Button>]
       case 'pharmacist_only': return [pharmacistOnly, 'เพราะสินค้านี้เป็นยา อาจเป็นยา หรือเป็นสมุนไพร และอีกตัวไม่ใช่ชนิดและประเภทเดียวกันที่เภสัชกรยืนยันแล้ว หรือตัวยาไม่ตรงกัน']
@@ -156,11 +163,11 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
   const [stop, whatToDo, action] = why ? refusal(why) : []
   const isLoading = !!mainId && !main && !error
   return (
-    <Dialog open onOpenChange={() => { if (!running.current) onCancel(isUnsure) }}>
+    <Dialog open onOpenChange={() => { if (!running.current) close() }}>
       <DialogContent startAtTop className="sm:max-w-[42rem]">
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{its.details.tradeName} เป็นของเดียวกับ</DialogTitle>
-          <IconButton label="ปิด" busy={busy} onClick={() => onCancel(isUnsure)}><X className="size-5" /></IconButton>
+          <IconButton label="ปิด" busy={busy} onClick={close}><X className="size-5" /></IconButton>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รวมสินค้า">
           <p ref={title} role="status" tabIndex={-1} className="rounded-sm font-semibold wrap-anywhere">{note ?? (main ? name : isLoading ? 'กำลังโหลดสินค้าที่เลือก…' : 'เลือกสินค้าที่มีอยู่ ซึ่งจะใช้ขายต่อ')}</p>
@@ -177,6 +184,7 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
               ? <Saving value={busy || isUnsure}><SelectField label={`1 ${baseUnit} ของ ${its.details.tradeName} เท่ากับหน่วยใดของ ${name}`} options={[['', 'ยังไม่ได้เลือก'], ...main.units.map((each): [string, string] => [`${each.id}`, `1 ${unitWords(each, main.details.baseUnit)}`])]} value={`${unit?.id ?? ''}`} onChange={(id) => { setRefused(undefined); setUnitId(Number(id) || undefined) }} /></Saving>
               : <Notice kind="unknown" title="ไม่ทราบหน่วยของตัวที่เลือก" actions={<Button variant="outline" size="sm" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>จึงยังรวมไม่ได้</Notice>)}
             {!known && isDrugThen && <Notice kind="warn" title="รวมแล้วของนี้จะนับเป็นยา">{name} เป็นยา หน้าขายจะใช้ด่านของยากับของนี้</Notice>}
+            {!known && isNoDrugThen && <Notice kind="warn" title="รวมแล้วของนี้จะไม่นับเป็นยา">{name} เป็นชนิด “{kindOf(main.details)}” {['herbal', 'supplement'].includes(main.details.kind ?? '') ? 'หน้าขายจะไม่ใช้ด่านตามประเภทยากับของนี้' : 'หน้าขายจะขายของนี้เป็นของทั่วไปที่ไม่ตรวจยา'}</Notice>}
             {!known && unit && <p key={unit.id} ref={bringUp} className="wrap-anywhere">รวมแล้วขายเป็น <strong>{name}</strong> หน่วย {unit.name} ราคา <strong>{typeof price === 'number' ? `${satang(price)} บาท` : mainPrices.data && !mainPrices.error ? 'ยังไม่ได้ตั้ง' : UNKNOWN}</strong> · บิลเดิมไม่เปลี่ยน · แยกกลับได้</p>}
           </>}
           {changed && <div ref={bringUp}><Notice kind="block" title="มีคนแก้ข้อมูลไปก่อน ครั้งนี้จึงยังไม่ได้รวม" actions={changed === 'stale' && <Button variant="outline" size="sm" busy={busy} onClick={() => void once(lookAgain)}>โหลดค่าตอนนี้</Button>}>{changed === 'stale' ? 'โหลดค่าตอนนี้ไม่ได้ ที่เห็นอาจเป็นค่าเก่า' : `ด้านบนคือค่าตอนนี้ ดูอีกครั้ง${unit ? '' : ' เลือกหน่วยใหม่'} แล้วกดรวม`}</Notice></div>}
@@ -185,7 +193,7 @@ export function MergeProduct({ seen, hints, finder, balanceOf, mayClassify, mayP
         </div>
         <DialogFooter>
           <p role="status" className="text-sm text-muted-foreground empty:absolute">{busy && 'กำลังทำ…'}</p>
-          <Button variant="outline" busy={busy} onClick={() => onCancel(isUnsure)}>{isUnsure ? 'ปิด' : 'ไม่รวม'}</Button>
+          <Button variant="outline" busy={busy} onClick={close}>{isUnsure ? 'ปิด' : 'ไม่รวม'}</Button>
           {main && !known && why?.code !== 'pharmacist_only' && <Button busy={busy || isFetching} disabledReason={changed === 'stale' ? 'โหลดค่าตอนนี้ก่อน' : unit ? undefined : `เลือกก่อนว่า 1 ${baseUnit} เท่ากับหน่วยใด`} onClick={() => void once(send)}>{isUnsure ? 'กดรวมอีกครั้ง' : 'รวมเป็นตัวเดียวกัน'}</Button>}
         </DialogFooter>
       </DialogContent>

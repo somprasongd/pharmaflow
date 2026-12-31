@@ -1,6 +1,6 @@
 import { isOfDevice, isOfOther, isSameHere, originOf, originTables, type Here } from './origin'
 import { isBill, type KeptBill } from './bill'
-import { isObject, isWhole, notAsked, onlyGiven, onlySeen, type Cart } from './cart'
+import { isObject, isWhole, notAsked, onlyGiven, onlySeen, type Cart, type CartLine } from './cart'
 import { readCart } from './cart-read'
 import { newKey } from './new-key'
 import { mainIn, mainsOf } from './added-products'
@@ -42,10 +42,15 @@ const thrown = () => { try { return listOf(JSON.parse(localStorage.getItem(throw
 
 const isDay = (x: unknown) => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x)
 const listOf = (x: unknown) => (Array.isArray(x) ? (x as unknown[]) : [])
+const onlyThere = (its: object) => Object.fromEntries(Object.entries(its).filter(([, x]) => x !== undefined))
 /** Each field is named here, so that a new one is not kept by itself. Never who takes the drug, what they answered, or that somebody confirmed anything (ADR 0039). */
-const formOf = ({ version, id, sellerId, lines, discount, seen }: Cart) => ({
+export const formOf = ({ version, id, sellerId, lines, discount, seen }: Cart) => ({
   version, id, sellerId, discount: onlyGiven(discount), seen: seen.map(onlySeen),
-  lines: lines.map(({ productId, unitId, quantity, given, picked, newLotExpiresOn, was }) => ({ productId, unitId, quantity, given: onlyGiven(given), picked: picked && picked.map((p) => ({ lotId: p.lotId, quantity: p.quantity })), newLotExpiresOn: isDay(newLotExpiresOn) ? newLotExpiresOn : null, ...(was !== undefined && { was }) })),
+  lines: lines.map(({ productId, unitId, quantity, given, picked, newLotExpiresOn, was, saw }) => onlyThere({
+    productId, unitId, quantity, given: onlyGiven(given), picked: picked && picked.map((p) => ({ lotId: p.lotId, quantity: p.quantity })), newLotExpiresOn: isDay(newLotExpiresOn) ? newLotExpiresOn : null, was,
+    saw: saw && { unitId: saw.unitId, quantity: saw.quantity, among: saw.among, satang: saw.satang, isOther: saw.isOther },
+    // Does not compile once a line has a field that nobody decided about here.
+  } satisfies Record<Exclude<keyof CartLine, 'key'>, unknown>)),
 })
 
 /** What can be sold on. missing: lines that did not come back, by the name of the product. products: null when it does not matter what the device has now. */
