@@ -27,6 +27,9 @@ function minuteOf(typed: string) {
   return Number(hour) * 60 + Number(minute)
 }
 
+/** Four digits become 18:00 at once. Nothing else is changed, or nobody could take a digit out of 08:00. */
+const whole = (text: string) => (Number.isNaN(minuteOf(text)) || /[:.]/.test(text) ? text : clock(minuteOf(text)))
+
 export const storedCutoffs = ({ version, mode, countMinutes, times }: CutoffPlan) =>
   ({ version, value: JSON.stringify({ mode, countMinutes: `${countMinutes}`, times: times.map(({ minute, weekdays, isOn }) => ({ time: clock(minute), weekdays, isOn })) } satisfies Typed) })
 
@@ -62,7 +65,7 @@ export function CutoffFields({ value, onChange }: { value: string; onChange: (va
         return (
           <fieldset key={i} className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-3">
             <legend className="px-1 font-display font-semibold">ชุดที่ {i + 1}</legend>
-            <div className="w-32"><TextField label="เวลา (24 ชั่วโมง)" inputMode="numeric" autoComplete="off" placeholder="18:00" maxLength={5} value={time} onChange={(text) => change({ time: text })} onBlur={() => { if (!Number.isNaN(minuteOf(time))) change({ time: clock(minuteOf(time)) }) }} /></div>
+            <div className="w-32"><TextField label="เวลา (24 ชั่วโมง)" inputMode="numeric" autoComplete="off" placeholder="18:00" maxLength={5} value={time} onChange={(text) => change({ time: whole(text) })} /></div>
             <div role="group" aria-label="วัน" className="flex flex-wrap gap-2">
               {days.map(([short, name], at) => dayButton(short, name, weekdays.includes(at + 1), () => toggle(at + 1)))}
               {dayButton('ทุกวัน', 'ทุกวัน', weekdays.length === 7, () => change({ weekdays: everyDay }))}
