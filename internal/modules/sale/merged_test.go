@@ -245,7 +245,7 @@ func TestWhatThePageOfAMainProductSays(t *testing.T) {
 			if at := s.rows(t, fmt.Sprintf("select (created_at = '%s')::text from catalog.product_merge where id = %d", m.MergedAt.Format(time.RFC3339Nano), m.MergeId)); at != "true" {
 				t.Errorf("POS-03/S166 merged at %v", m.MergedAt)
 			}
-			out = append(out, fmt.Sprint(m.MergeId, " ", m.ProductId, " ", m.TradeName, " ", strength, " ", m.Unit, " ", m.Factor, " ", by, " ", m.BillsWithMainSinceMerge))
+			out = append(out, fmt.Sprint(m.MergeId, " ", m.ProductId, " ", m.TradeName, " ", strength, " ", m.Unit, " ", m.Factor, " ", by, " ", m.BillsWithMainSinceMerge, map[bool]string{true: " no drug"}[m.IsNoDrug]))
 		}
 		return strings.Join(out, ", ")
 	}
@@ -261,7 +261,7 @@ func TestWhatThePageOfAMainProductSays(t *testing.T) {
 	s.record(t, till, 1, bill(1, pieces(1, 1)))
 	equal(t, "POS-03/S166 nothing", says(till, 1), "")
 	merge(2, 2, 1)
-	equal(t, "POS-03/S166 no bill since", says(till, 1), "1 2 Made-up B 5 made up กล่อง 10 สมมติ เจ้าของ 0")
+	equal(t, "POS-03/S166 no bill since", says(till, 1), "1 2 Made-up B 5 made up กล่อง 10 สมมติ เจ้าของ 0 no drug")
 	s.record(t, till, 2, bill(2, pieces(2, 1)))
 	s.record(t, till, 3, bill(3, pieces(1, 1), pieces(1, 2))) // once
 	s.record(t, till, 4, bill(4, other(1)))                   // another product
@@ -269,8 +269,8 @@ func TestWhatThePageOfAMainProductSays(t *testing.T) {
 	s.record(t, branch, 1, bill(1, pieces(1, 1)))
 	merge(3, 1, 2)
 	s.record(t, till, 6, bill(6, other(1)))
-	equal(t, "POS-03/S166 every bill with the main one that came since, of each merge", says(till, 1), "1 2 Made-up B 5 made up กล่อง 10 สมมติ เจ้าของ 4, 2 3 Made-up C - เม็ด 1 - 1")
-	equal(t, "POS-03/S166 in the other shop", says(branch, 1), "1 2 Made-up B 5 made up กล่อง 10 - 1, 2 3 Made-up C - เม็ด 1 สมมติ บริษัทอื่น 0")
+	equal(t, "POS-03/S166 every bill with the main one that came since, of each merge", says(till, 1), "1 2 Made-up B 5 made up กล่อง 10 สมมติ เจ้าของ 4 no drug, 2 3 Made-up C - เม็ด 1 - 1")
+	equal(t, "POS-03/S166 in the other shop", says(branch, 1), "1 2 Made-up B 5 made up กล่อง 10 - 1 no drug, 2 3 Made-up C - เม็ด 1 สมมติ บริษัทอื่น 0")
 	equal(t, "POS-03/S166 not on the page of a merged one, or of another group", says(till, 2)+says(db.Actor{Shop: 3, Staff: 3}, 1), "")
 	s.run(t, splitAll)
 	equal(t, "POS-03/S166 split", says(till, 1), "")

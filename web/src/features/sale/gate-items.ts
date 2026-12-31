@@ -136,7 +136,7 @@ export function itemsOf({ cart, bill, facts, checked: { findings: everything, pr
       case 'gone': return { group: 'blocked', title: 'ไม่มีสินค้าหรือหน่วยนี้ในเครื่องแล้ว', lines: [`${productName(c.productId)} · ${unitName(c.productId, c.unitId)}`], next: 'เอาบรรทัดนี้ออกจากบิล', who: 'คนขายทำได้', count: 1 }
       case 'product': return fromTo(`${productName(c.productId)}: ${Object.hasOwn(fieldNames, c.field) ? fieldNames[c.field as Field] : c.field}`, valueOf(c.field, c.from, productAt(c.productId, 'from')), valueOf(c.field, c.to, productAt(c.productId, 'to')))
       case 'unit': return fromTo(`${productName(c.productId)}: ${c.field === 'name' ? 'ชื่อหน่วย' : `จำนวนใน 1 ${unitName(c.productId, c.unitId)}`}`, `${c.from}`, `${c.to}`)
-      case 'price': return fromTo(`${productName(c.productId)}: ราคาปกติของบรรทัดนี้`, amountOf(c.from), amountOf(c.to))
+      case 'price': return { ...fromTo(`${productName(c.productId)}: ราคาปกติของบรรทัดนี้`, amountOf(c.from), amountOf(c.to)), ...(c.isUnsure && { lines: [`ตอนนี้ ${amountOf(c.to)}`] }) }
       case 'lots': return fromTo(`${productName(c.productId)}: ของที่มี`, lotsText(c.from, c.productId), lotsText(c.to, c.productId))
       case 'given': {
         const i = cart.lines.findIndex((l) => l.key === c.key)
