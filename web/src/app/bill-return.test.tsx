@@ -24,6 +24,7 @@ const noon = Date.parse('2026-12-01T10:15:00+07:00')
 type Lot = BillReturnable['lots'][number]
 const lot = (lotId: number, soldQty: number, more: Partial<Lot> = {}): Lot => ({ lotId, lotNo: `L-${lotId}`, expiresOn: '2099-12-31', isExpired: false, soldQty, returnedQty: 0, leftQty: soldQty, ...more })
 const never = (soldQty: number) => lot(0, soldQty, { lotNo: null, expiresOn: null })
+const over = (qty: number) => ({ ...never(qty), isExpired: true, expiresOn: '2026-01-31' })
 const can = (line: number, qtyBase: number, netSatang: number, lots: Lot[], more: Partial<BillReturnable> = {}): BillReturnable => ({ line, why: null, qtyBase, netSatang, lacksQty: 0, lots, ...more })
 const sold = (line: number, qty: number, qtyBase: number, more: Partial<BillLine> = {}): BillLine => ({ line, name: `สินค้าสมมติ ${line}`, unitName: 'แผง', qty, qtyBase, setPriceSatang: null, totalSatang: 100, discountSatang: 0, lots: [], ...more })
 const pay = (method: string | null, amountSatang: number | null, channel: string | null = null) => ({ method, channel, amountSatang, tenderedSatang: null, changeSatang: null, confirmerId: null, confirmerName: null })
@@ -504,7 +505,6 @@ test('BUY-04/S8 BIL-03/S132 what never had a lot is chosen like a lot, and is mo
   expect(asked.map(({ body }) => body.lines)).toEqual([[{ line: 1, lotId: 0, qty: 2, condition: 'unsellable' }]])
 })
 test('BIL-03/S130 what the seller said is over cannot be sold again, alone or with all of the bill, and it says the day', async () => {
-  const over = (qty: number) => ({ ...never(qty), isExpired: true, expiresOn: '2026-01-31' })
   back = of(2000, [can(1, 10, 2000, [over(10)], { lacksQty: 10 })])
   const close = await open()
   await begin()
