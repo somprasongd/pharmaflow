@@ -21,7 +21,7 @@ var (
 	errMainNotSold    = problem.New(problem.Conflict, "main_cannot_be_sold", "ตัวที่เลือกยังขายไม่ได้ แก้ให้ขายได้ก่อน แล้วรวมอีกครั้ง")
 	errMainNotReady   = problem.New(problem.Conflict, "main_not_ready", "มีสาขาที่ขายสินค้านี้อยู่ แต่ยังขายหน่วยที่เลือกของตัวหลักไม่ได้ เปิดขายและตั้งราคาหน่วยนั้นในสาขานั้นก่อน")
 	errBarcodeOnUnit  = problem.New(problem.Conflict, "barcode_on_unit", "สินค้านี้มีบาร์โค้ดอยู่บนหน่วยอื่นที่ไม่ใช่หน่วยฐาน ถอดออกก่อน แล้วรวมอีกครั้ง")
-	errMergeClassify  = problem.New(problem.Forbidden, "pharmacist_only", "สินค้านี้เป็นยาหรืออาจเป็นยา และอีกตัวไม่ใช่ยาประเภทเดียวกันที่เภสัชกรยืนยันแล้ว ให้เภสัชกรที่มีเลขใบประกอบทำ")
+	errMergeClassify  = problem.New(problem.Forbidden, "pharmacist_only", "ให้เภสัชกรที่มีเลขใบประกอบทำ เพราะสินค้านี้เป็นยา อาจเป็นยา หรือเป็นสมุนไพร และอีกตัวไม่ใช่ยาประเภทเดียวกันที่เภสัชกรยืนยันแล้ว หรือไม่ใช่สมุนไพร")
 	errNoMerge        = problem.New(problem.NotFound, "merge_not_found", "ไม่พบการรวมนี้")
 	errUnitMerged     = problem.New(problem.Conflict, "unit_in_use", "มีสินค้าอื่นรวมอยู่กับหน่วยนี้ จึงเลิกใช้หรือแก้จำนวนไม่ได้ แยกตัวนั้นออกก่อน")
 	errBaseUnitMerged = problem.New(problem.Conflict, "unit_in_use", "แก้ชื่อหน่วยไม่ได้ เพราะมีสินค้าอื่นรวมอยู่กับสินค้านี้ แยกตัวนั้นออกก่อน")
@@ -58,13 +58,15 @@ func lockBoth(ctx context.Context, q *catalogdb.Queries, product, main int64) er
 	return then()
 }
 
-// needsClassifier: the merge would say what a drug, or what may be one, is, and no pharmacist said that of the main one.
+// needsClassifier: the merge would say what a drug, or what may be one, is, and no pharmacist said that of the main one. Or it would make something else of a
+// herbal, which is looked at with the drugs that somebody takes.
 func needsClassifier(its, main catalogdb.ReadToMergeRow) bool {
 	isSame := func(class *string) bool {
 		return class != nil && main.LegalClass != nil && *class == *main.LegalClass
 	}
-	isChecked := main.IsChecked && main.Kind != nil && *main.Kind == drugKind
-	return its.MayBeDrug && (!isChecked || its.Kind == nil || *its.Kind != drugKind || !isSame(its.LegalClass) || its.ClassSaid != nil && !isSame(its.ClassSaid))
+	is := func(kind string, one catalogdb.ReadToMergeRow) bool { return one.Kind != nil && *one.Kind == kind }
+	isSameDrug := main.IsChecked && is(drugKind, main) && is(drugKind, its) && isSame(its.LegalClass) && (its.ClassSaid == nil || isSame(its.ClassSaid))
+	return its.MayBeDrug && !isSameDrug || is("herbal", its) && !is("herbal", main)
 }
 
 // mergeProduct says that a product from a till is the same thing as another one. With a code refused says more about the error.
