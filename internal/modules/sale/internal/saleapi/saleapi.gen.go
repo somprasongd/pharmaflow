@@ -867,6 +867,9 @@ type BillReturnable struct {
 	// QtyBase What was sold, in the base unit as every quantity here. Null: not known
 	QtyBase *int32 `json:"qtyBase"`
 
+	// ReturnedNoLotQty What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
+	ReturnedNoLotQty *int32 `json:"returnedNoLotQty,omitempty"`
+
 	// Why Why nothing of this line can be returned: goods_not_received when it was sold before the goods came in, so receive them first, or line_not_in_stock when it never took anything from the stock. Null: it was sold from the lots below. Those say what is left, which may be nothing
 	Why *string `json:"why"`
 }

@@ -952,6 +952,11 @@ export interface BillReturnable {
   netSatang: number | null;
   /** What still has no lot, because it was sold before the goods came in. That cannot come back yet */
   lacksQty: number;
+  /**
+     * What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
+     * @minimum 1
+     */
+  returnedNoLotQty?: number;
   /** Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back */
   lots: BillReturnableLot[];
 }

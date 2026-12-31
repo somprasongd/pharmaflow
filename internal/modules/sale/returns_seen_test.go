@@ -2,9 +2,11 @@ package sale
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
@@ -56,6 +58,35 @@ func TestWhatIsSeenOfAReturn(t *testing.T) {
 			t.Errorf("BIL-03/S88 a reason of a bill has no return: %+v", e.Reasons)
 		}
 	}
+}
+
+func TestReturnsWithoutALot(t *testing.T) {
+	s := withClosers(t)
+	s.record(t, till, 1, bill(1, soaps(2, 1000), pieces(1, 3))) // product 1 has not come in
+	equal(t, "BIL-03/S96", s.brings(t, 1, "", took(1, 1, fields{"lines": lines(back(2, 0, 2, unchecked)), "amountSatang": 2000, "payments": inWays(2000)})), "ok")
+	sees := func(when, want string) {
+		is := s.returnsOf(t, 1)
+		text := fmt.Sprintf("left %d", *is.LeftSatang)
+		for _, l := range is.Lines {
+			text += fmt.Sprintf(" | lacks %d no lot %s", l.LacksQty, orDash(l.ReturnedNoLotQty))
+			for _, lot := range l.Lots {
+				text += fmt.Sprintf(" lot %d back %d", lot.LotId, lot.ReturnedQty)
+			}
+		}
+		equal(t, "BIL-03/S96 "+when, text, want)
+	}
+	sees("before the goods", "left 2000 | lacks 0 no lot - lot 1 back 0 | lacks 3 no lot 2")
+	s.receive(t, 2, 1, 5, nil, nil)
+	for i, want := range []string{"left 3000 | lacks 0 no lot - lot 1 back 0 | lacks 2 no lot 2 lot 2 back 0", "left 3000 | lacks 0 no lot - lot 1 back 0 | lacks 0 no lot - lot 2 back 2"} {
+		if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
+			_, err := s.stock.FillBackorder(ctx, tx, stock.Fill{Backorder: 1, By: fmt.Sprint("purchase.goods_receipt_line:", i+2), Lot: 2, Qty: int32(i + 1)})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		sees(fmt.Sprint("filled ", i+1), want)
+	}
+	equal(t, "BIL-03/S96 the amount of the page", s.gives(t, till, 1, 90, asks(1000, back(2, 2, 1, unchecked))), "RF-RX-2569-12-A-000001-2 1000")
 }
 
 // orDash is the value as JSON, or - without one.

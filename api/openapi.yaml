@@ -3109,6 +3109,7 @@ components:
         qtyBase: { type: [integer, "null"], format: int32, description: "What was sold, in the base unit as every quantity here. Null: not known" }
         netSatang: { type: [integer, "null"], format: int64, description: "What all of the line came to, after its part of the discount of the bill. After n came back in all, the customer has netSatang × n ÷ qtyBase of it, rounded down" }
         lacksQty: { type: integer, format: int32, description: "What still has no lot, because it was sold before the goods came in. That cannot come back yet" }
+        returnedNoLotQty: { type: integer, format: int32, minimum: 1, description: "What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some" }
         lots: { type: array, items: { $ref: "#/components/schemas/BillReturnableLot" }, description: "Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back" }
     BillReturnableLot:
       type: object

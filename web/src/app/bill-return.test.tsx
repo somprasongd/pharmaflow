@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { BillDetails, BillLine, BillReturnable, BillReturnRequest, BillReturns } from '@/api/api.gen.schemas'
 import file from '../../../test/cases/return-cash.json'
 import { BillsPage } from '@/features/bills/bills-page'
-import { asPaid, comesTo, inCoins, qtyIn, qtyWords } from '@/features/bills/return-money'
+import { asPaid, comesTo, inCoins, qtyIn, qtyWords, stuckOf, whyStuck } from '@/features/bills/return-money'
 import { newKey } from '@/local/new-key'
 import { returnStore } from '@/local/return-store'
 import { saleStore, type Asked } from '@/local/sale-store'
@@ -287,6 +287,31 @@ test('BIL-03/S42 the one lot that is left is not chosen when the line was sold f
     expect(field('จำนวนที่คืน (แผง)').value).toBe('')
     await close()
   }
+})
+test('BIL-03/S96 what came back without a lot is in the money, and nobody is told to receive the goods of it', async () => {
+  details.lines = [sold(1, 2, 2), sold(2, 3, 3)]
+  const soap = can(1, 2, 2000, [lot(1, 2)])
+  const waits = (returnedNoLotQty: number, more: Partial<BillReturnable> = {}) => can(2, 3, 1000, [], { why: 'goods_not_received', lacksQty: 3, returnedNoLotQty, ...more })
+  back = of(3000, [soap, waits(3)], { returns: [before(1000)] })
+  await open()
+  await push('คืนสินค้า')
+  expect([text().includes('คืนครบแล้ว'), text().includes('รับของเข้าก่อน')]).toEqual([true, false])
+  const parts = [{ line: 1, qty: 1 }]
+  // Rounded down after all that came back: 666 of the 2 before, and 1000 of the 3.
+  expect([comesTo(back, parts), comesTo(back, [{ line: 1, qty: 2 }]), comesTo(of(3000, [soap, waits(2)], { returns: [before(666)] }), parts)]).toEqual([1000, 2000, 1000])
+  expect([waits(2), waits(3), waits(0), waits(1, { why: null, lacksQty: 2 }), waits(1, { why: 'line_not_in_stock', lacksQty: 0 }), waits(3, { why: 'line_not_in_stock', lacksQty: 0 }), waits(3, { why: 'line_not_in_stock', lacksQty: 0, qtyBase: null })].map(stuckOf)).toEqual([1, 0, 3, 1, 2, 0, Infinity])
+  expect(whyStuck(waits(2))).toBe('1 หน่วยฐานขายไปก่อนรับของเข้า ให้รับของเข้าก่อนแล้วจึงคืนส่วนนี้')
+})
+test('BIL-03/S96 a bill can be cancelled when what waits for goods is back already', async () => {
+  details.lines = [sold(1, 1, 1), sold(2, 3, 3)]
+  back = of(3000, [can(1, 1, 2000, [lot(1, 1)]), can(2, 3, 1000, [], { why: 'goods_not_received', lacksQty: 3, returnedNoLotQty: 3 })], { returns: [before(1000)] })
+  const close = await open()
+  await push('ยกเลิกทั้งบิล')
+  expect([text().includes('ยกเลิกทั้งบิลยังไม่ได้'), text().includes('ต้องคืนเงินลูกค้า 20.00 บาท')]).toEqual([false, true])
+  await close()
+  back = of(3000, [can(1, 1, 2000, [lot(1, 1, { returnedQty: 1, leftQty: 0 })]), back.lines[1]!], { returns: [before(3000)] })
+  await open()
+  expect(text()).toContain('คืนครบทั้งบิลแล้ว')
 })
 test('BIL-03/S43 BIL-03/S48 two lines of one product are told apart, and what cost nothing comes back without a way to pay, also after one was chosen', async () => {
   details = { lines: [sold(1, 1, 10, { name: 'ของสมมติ', totalSatang: 2000 }), sold(2, 1, 10, { name: 'ของสมมติ', totalSatang: 0 })], payments: [pay('cash', 2000)] }

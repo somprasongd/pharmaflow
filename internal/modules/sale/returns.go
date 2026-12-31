@@ -45,6 +45,7 @@ type returnableLine struct {
 	qty, back int32 // sold, and came back
 	lots      []returnableLot
 	lacks     int32 // sold, and still without a lot
+	noLot     int32 // of back, what is in no lot
 }
 
 type returnableLot struct {
@@ -125,6 +126,10 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 		for i, since := 0, w.Qty-l.lacks; i < len(l.lots) && since > 0; i++ {
 			some := min(since, l.lots[i].Qty-l.lots[i].back)
 			l.lots[i].back, since = l.lots[i].back+some, since-some
+		}
+		l.noLot = l.back
+		for _, lot := range l.lots {
+			l.noLot -= lot.back
 		}
 	}
 	return b, err
@@ -288,6 +293,9 @@ func (b returnable) shown(ctx context.Context, r db.Reader) ([]saleapi.BillRetur
 		all[i] = saleapi.BillReturnable{Line: int32(i + 1), LacksQty: l.lacks, Lots: make([]saleapi.BillReturnableLot, len(l.lots))}
 		if l.qty > 0 {
 			all[i].QtyBase = &l.qty
+		}
+		if l.noLot > 0 {
+			all[i].ReturnedNoLotQty = &l.noLot
 		}
 		if len(l.lots) == 0 {
 			all[i].Why = new(lineNotInStock)
