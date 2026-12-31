@@ -61,6 +61,8 @@ export function openOf(rows: readonly ShiftRow[]) {
   const [last] = opensOf(rows)
   return last && !rows.some((r) => r.kind === 'close' && r.shiftId === last.shiftId) ? last : null
 }
+/** What became of the shift that this is of, for whoever still holds its cash. Null: it goes on. */
+export const overOf = (rows: readonly ShiftRow[], { shiftId }: ShiftRow) => (rows.some((r) => r.kind === 'close' && r.shiftId === shiftId) ? 'closed' as const : rows.some((r) => r.cut?.shiftId === shiftId) ? 'cut' as const : null)
 /** Of those that are damaged: what may have opened or closed a shift since somebody last began anew. Without any other only some cash is not known. */
 export const unreadOf = (rows: readonly ShiftRow[], damaged: readonly ShiftRow[]) =>
   damaged.filter((r) => !['count', 'cash_in', 'cash_out', 'return', 'unused'].includes(r.kind) && !opensOf(rows)[0]?.over?.includes(r.id))
