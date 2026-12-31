@@ -279,6 +279,36 @@ paths:
           description: Saved, or nothing to save. Devices get it with the next changes of their sale set
         default:
           $ref: "#/components/responses/Problem"
+  /api/cutoff-plan:
+    get:
+      tags: [cash]
+      operationId: getCutoffPlan
+      x-permission: manage-shop
+      summary: When this shop wants its shifts cut. No till does that yet
+      responses:
+        "200":
+          description: The times by the hour, also those that are off. A shop that never saved one has version 0 and no times
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CutoffPlan" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/cutoff-plan/save:
+    post:
+      tags: [cash]
+      operationId: saveCutoffPlan
+      x-permission: manage-shop
+      summary: Save all of it in place of what was there
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CutoffPlan" }
+      responses:
+        "204":
+          description: Saved, or nothing to save. Devices get it with the next changes of their sale set
+        default:
+          $ref: "#/components/responses/Problem"
   /api/pharmacist-posts:
     get:
       tags: [org]
@@ -2640,6 +2670,21 @@ components:
         blocksOverCeiling: { type: boolean, description: "True: a discount over the ceiling of whoever sells stops the sale until an owner or a pharmacist gives a PIN. Whoever does not know this, or cannot read it, sells as with false. The server takes the bill either way" }
         asksPinAgain: { type: boolean, description: "True: a pharmacist who sells dangerous or specially controlled drugs gives the PIN again after half an hour. Not known: as blocksOverCeiling" }
         payChannels: { type: array, items: { $ref: "#/components/schemas/PayChannelInSet" }, description: "Those in use. Cash is always there and is not one of them" }
+        cutoffs: { $ref: "#/components/schemas/CutoffsInSet" }
+    CutoffsInSet:
+      type: object
+      description: "When this shop wants its shifts cut. Not there: it never said. Whoever cannot read it sells as if it were not there"
+      required: [mode, times]
+      properties:
+        mode: { type: string, description: "As CutoffMode. A newer server may have more" }
+        times: { type: array, items: { $ref: "#/components/schemas/CutoffInSet" }, description: "Only those that are on" }
+    CutoffInSet:
+      type: object
+      required: [minute, weekdays, since]
+      properties:
+        minute: { type: integer, format: int32, description: "As in CutoffTime" }
+        weekdays: { type: array, items: { type: integer, format: int32 } }
+        since: { type: string, format: date-time, description: "By the clock of the database, when this time was saved as it is, or the mode changed after that. No till cuts at a time of it before this" }
     PayChannelInSet:
       type: object
       required: [name, method, needsReference, promptpayId]
@@ -4017,6 +4062,25 @@ components:
         needsReference: { type: boolean }
         isRetired: { type: boolean }
         version: { type: integer, format: int32, description: "The one that came with it. 0 for a new one" }
+    CutoffMode:
+      type: string
+      enum: [cut, remind]
+      description: "cut: the till begins another shift by itself, and somebody still has to count the money of the one before. remind: it only says so"
+    CutoffPlan:
+      type: object
+      required: [mode, countMinutes, times, version]
+      properties:
+        mode: { $ref: "#/components/schemas/CutoffMode" }
+        countMinutes: { type: integer, format: int32, description: "5 to 720. The owner is told of a shift that nobody counted for longer than this" }
+        times: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/CutoffTime" }, description: "At most 20, and no time twice on one day, also when one of them is off" }
+        version: { type: integer, format: int32, description: "The one that came with it" }
+    CutoffTime:
+      type: object
+      required: [minute, weekdays, isOn]
+      properties:
+        minute: { type: integer, format: int32, description: "Of the day in Thailand: 1080 is 18:00" }
+        weekdays: { type: array, maxItems: 7, items: { type: integer, format: int32 }, description: "1 is Monday and 7 is Sunday. At least one" }
+        isOn: { type: boolean }
     PharmacistPostType:
       type: string
       enum: [in_charge, substitute]
@@ -4479,6 +4543,7 @@ components:
         hasMore: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: there are more adds than these" }
         barcodeAt: { $ref: "#/components/schemas/BarcodePlace" }
         likeDrugs: { type: array, items: { $ref: "#/components/schemas/LikeDrug" }, description: "Drugs whose whole name is in the name of the product, the nearest first. It stops nothing. Not there: the names could not be compared" }
+        isNameCut: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: a name of the product is so long that only its beginning was compared with those of drugs" }
     LikeDrug:
       type: object
       required: [name]
@@ -4624,7 +4689,8 @@ components:
         isUrgent: { type: boolean, description: "Something cannot go on until it is done, such as a sale" }
         count: { type: [integer, "null"], format: int64, description: "Null: it could not be read. Show that it is not known, never 0 or nothing" }
         openAt: { type: string, description: "The page of the web app where it is done, with the filters of GET /api/products when it is the list of products. That list may show more than what is counted" }
-        items: { type: array, items: { $ref: "#/components/schemas/PendingItem" }, description: "The first 20 of them, those that wait longest first. Not there: this kind is only counted" }
+        items: { type: array, items: { $ref: "#/components/schemas/PendingItem" }, description: "The first 20 of them, those that wait longest first when note says nothing else. Not there: this kind is only counted" }
+        note: { type: string, x-go-type-skip-optional-pointer: true, description: "In Thai: how items are ordered, and what is not known of them" }
     PendingItem:
       type: object
       required: [title, detail, since, openAt]
@@ -4633,6 +4699,8 @@ components:
         detail: { type: string, description: "In Thai, such as who began it" }
         since: { type: [string, "null"], format: date-time, description: "Null: not known" }
         openAt: { type: string, description: As of PendingWork }
+        badge: { type: string, x-go-type-skip-optional-pointer: true, description: "In Thai: why it comes before others" }
+        isElsewhere: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: it began in another shop, and nobody here hears when" }
     ProductVersion:
       type: object
       required: [version]

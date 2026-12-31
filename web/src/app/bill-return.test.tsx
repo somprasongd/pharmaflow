@@ -302,6 +302,13 @@ test('BIL-03/S96 what came back without a lot is in the money, and nobody is tol
   expect([waits(2), waits(3), waits(0), waits(1, { why: null, lacksQty: 2 }), waits(1, { why: 'line_not_in_stock', lacksQty: 0 }), waits(3, { why: 'line_not_in_stock', lacksQty: 0 }), waits(3, { why: 'line_not_in_stock', lacksQty: 0, qtyBase: null })].map(stuckOf)).toEqual([1, 0, 3, 1, 2, 0, Infinity])
   expect(whyStuck(waits(2))).toBe('1 หน่วยฐานขายไปก่อนรับของเข้า ให้รับของเข้าก่อนแล้วจึงคืนส่วนนี้')
 })
+test('BIL-03/S96 the one lot that is left is chosen when what had no lot is back already, and nobody has to look for its number', async () => {
+  details.lines = [sold(1, 2, 2)]
+  back = of(2000, [can(1, 2, 2000, [lot(1, 1)], { lacksQty: 1, returnedNoLotQty: 1 })], { returns: [before(1000)] })
+  await open()
+  await push('คืนสินค้า')
+  expect([field('จำนวนที่คืน (แผง)').value, text().includes('ดูเลข Lot บนกล่อง')]).toEqual(['1', false])
+})
 test('BIL-03/S96 a bill can be cancelled when what waits for goods is back already', async () => {
   details.lines = [sold(1, 1, 1), sold(2, 3, 3)]
   back = of(3000, [can(1, 1, 2000, [lot(1, 1)]), can(2, 3, 1000, [], { why: 'goods_not_received', lacksQty: 3, returnedNoLotQty: 3 })], { returns: [before(1000)] })

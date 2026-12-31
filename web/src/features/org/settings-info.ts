@@ -33,7 +33,7 @@ export const strictSettings = [
 ]
 export const modes: Options = [['light', 'สว่าง'], ['dark', 'มืด'], ['auto', 'ตามเครื่อง']]
 
-export type SettingId = 'shop' | 'logo' | 'entity' | 'theme' | 'rounding' | 'channels' | 'pictures' | 'strict' | 'lock' | 'devices' | 'password' | 'mode' | 'storage' | 'topics' | 'trace'
+export type SettingId = 'shop' | 'logo' | 'entity' | 'theme' | 'rounding' | 'channels' | 'cutoffs' | 'pictures' | 'strict' | 'lock' | 'devices' | 'password' | 'mode' | 'storage' | 'topics' | 'trace'
 const labels = ({ fields }: { fields: { label: string }[] }) => fields.map(({ label }) => label).join(' ')
 /** What finds each of them: its name, and other words that people use. */
 const words: Record<SettingId, string> = {
@@ -43,6 +43,7 @@ const words: Record<SettingId, string> = {
   theme: `สีของร้าน ธีม theme color เขียว ฟ้า น้ำเงิน ม่วง ชมพู แดง ส้ม ทอง เหลือง น้ำตาล ดำ ${themes.map(({ name }) => name).join(' ')}`,
   rounding: 'ปัดเศษเงินสด ปัดลง สตางค์ เศษ ไม่ปัด 0.25 0.50 เงินทอน cash rounding',
   channels: 'ช่องทางรับเงิน วิธีจ่าย พร้อมเพย์ โอนเงิน บัตรเครดิต ธนาคาร เลขอ้างอิง QR promptpay transfer card payment',
+  cutoffs: 'เวลาปิดยอด ตัดยอด ปิดรอบ รอบขาย นับเงิน ลิ้นชัก สิ้นวัน เตือน cutoff shift',
   pictures: 'แสดงรูปบนหน้าขาย รูปสินค้า รูปภาพ ซ่อนรูป ปิดรูป picture image photo',
   strict: `ความเข้มของการขาย ${strictSettings.map(({ label }) => label).join(' ')} ส่วนลด อนุมัติ ยืนยัน เข้มงวด discount approve`,
   lock: 'ล็อกจอเมื่อไม่มีคนใช้ เวลา นาที เภสัชกร คนอื่น พักหน้าจอ หมดเวลา PIN Lock จอ timeout screen',

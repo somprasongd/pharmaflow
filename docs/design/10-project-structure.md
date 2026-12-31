@@ -57,7 +57,7 @@ pharmaflow/
 |:-:|---|---|---|---|
 | 1 | `org` | ร้าน พนักงาน สิทธิ์ เครื่อง ค่าตั้ง ลงเวลา เภสัชกรผู้มีหน้าที่และการลงเวร ปิดงวด | organization, legal_entity, legal_entity_change, shop, shop_option, shop_option_answer, shop_option_file, shop_setting, device, device_session, account, password_attempt, staff, staff_pin, pin_key, pin_code, pin_attempt, staff_unlock, device_event, device_event_other, staff_permission, staff_shop, staff_name_change, staff_document, pharmacist_post, time_clock, roster, period_lock | – |
 | 2 | `drugref` | ฐานกลางของยาและเวชภัณฑ์ เนื้อหายา การยอมรับของเภสัชกร | release, item และตารางลูก, unit_name, dosage_form, strength_unit, ingredient, ingredient_alias, content และตารางลูก (ฉลาก วลี คำแปล คำเตือน ยาตีกัน), content_acceptance · ครบใน [13](13-central-catalogue.md) | org |
-| 2 | `cash` | เวลาปิดยอด (รอบขายและเงินเข้าออกเป็นของ `sale` เพราะยอดของรอบคิดจากบิล และส่วนนี้เรียก `sale` ไม่ได้) | shift_cutoff | org |
+| 2 | `cash` | เวลาปิดยอด โหมด และนาทีที่ยอมให้ค้างนับ (รอบขายและเงินเข้าออกเป็นของ `sale` เพราะยอดของรอบคิดจากบิล และส่วนนี้เรียก `sale` ไม่ได้) | cutoff_plan, shift_cutoff | org |
 | 2 | `ops` | สำรอง กู้คืน อัปเดต สุขภาพระบบ แจ้งเตือน | alert_rule, alert_event | org |
 | 2 | `sync` | รับเหตุการณ์จากเครื่องขายที่ไม่ใช่บิล กันซ้ำ (บิลและเหตุการณ์ของรอบขายเป็นของ `sale` การปลดล็อก ล็อกจอ และ PIN ของการยืนยันเป็นของ `org`) | sync_event | org |
 | 3 | `catalog` | สินค้า หน่วย ราคา บาร์โค้ด โปรโมชัน ประเภทยา | legal_category, legal_rule, shop_category, product, product_group, shop_product, product_unit, product_price, product_barcode, product_ingredient, commission_rate, bundle, bundle_item, promotion | org, drugref |

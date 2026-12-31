@@ -3,7 +3,7 @@ import { UNKNOWN } from '@/ui/unknown'
 // Why somebody has to look at a bill, for an owner who does not know how the program works. queue-words.test.ts fails when the server has a
 // word that is not here (internal/modules/sale/sale.go, internal/modules/stock/take.go).
 
-type Words = [what: string, next: string]
+export type Words = [what: string, next: string]
 
 const receipt = 'เทียบกับใบเสร็จ หรือถามคนขาย'
 const amounts = 'เทียบยอดของเครื่อง ยอดของเซิร์ฟเวอร์ และราคาที่ตั้งไว้ตอนขาย'

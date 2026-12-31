@@ -12,7 +12,7 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { Page } from '@/ui/page'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { CloseEntry, type Came } from './close-entry'
-import { entryName, factsOf, isOnlyReturns, isOnlyUnchecked, whysOf, wordsIn } from './queue-entry'
+import { entryName, factsOf, hasRecorded, isOnlyReturns, isOnlyUnchecked, whysOf, wordsIn } from './queue-entry'
 
 type Props = { title: string; /** Otherwise nothing here may tell that there is something this person does not see. */ seesCosts: boolean }
 
@@ -109,7 +109,7 @@ function Group({ title, about, entries, onOpen, onFocus }: { title: string; abou
         {entries.map((entry) => (
           <li key={entry.ref} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:gap-4">
             <div className="min-w-0 flex-1 wrap-anywhere">
-              <p className="font-semibold">{entryName(entry)} {entry.billId === null && <StatusBadge kind="unknown">{isOnlyReturns(entry) ? 'ยังไม่เป็นใบคืน' : 'ยังไม่เป็นบิล'}</StatusBadge>}</p>
+              <p className="font-semibold">{entryName(entry)} {entry.billId === null && <StatusBadge kind="unknown">{hasRecorded(entry) ? 'มีใบที่บันทึกแล้ว ต้องเทียบ' : isOnlyReturns(entry) ? 'ยังไม่เป็นใบคืน' : 'ยังไม่เป็นบิล'}</StatusBadge>}</p>
               <p className="text-sm text-muted-foreground">{factsOf(entry).map(([name, value]) => `${name} ${value}`).join(' · ')}{entry.lastClosing && ' · เคยมีคนปิดแล้ว'}</p>
               <ul className="list-disc pl-5 text-md">{whysOf(entry).map((why) => <li key={why}>{wordsIn(entry, why)[0]}</li>)}</ul>
             </div>

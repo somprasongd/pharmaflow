@@ -1708,6 +1708,30 @@ func (q *Queries) NoteClock(ctx context.Context, arg NoteClockParams) error {
 	return err
 }
 
+const openTopics = `-- name: OpenTopics :many
+select o.key from org.shop_option o where o.shop_id = org.shop() and o.enabled
+`
+
+func (q *Queries) OpenTopics(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, openTopics)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		items = append(items, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const otherShops = `-- name: OtherShops :one
 select o.shops::bigint as shops, o.mine::boolean as mine from org.other_shops() o
 `

@@ -17,6 +17,24 @@ export interface PayChannelInSet {
   needsReference: boolean;
 }
 
+export interface CutoffInSet {
+  /** As in CutoffTime */
+  minute: number;
+  weekdays: number[];
+  /** By the clock of the database, when this time was saved as it is, or the mode changed after that. No till cuts at a time of it before this */
+  since: string;
+}
+
+/**
+ * When this shop wants its shifts cut. Not there: it never said. Whoever cannot read it sells as if it were not there
+ */
+export interface CutoffsInSet {
+  /** As CutoffMode. A newer server may have more */
+  mode: string;
+  /** Only those that are on */
+  times: CutoffInSet[];
+}
+
 /**
  * The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
  */
@@ -36,6 +54,7 @@ export interface SettingsInSet {
   asksPinAgain: boolean;
   /** Those in use. Cash is always there and is not one of them */
   payChannels: PayChannelInSet[];
+  cutoffs?: CutoffsInSet;
 }
 
 /**
@@ -2323,6 +2342,41 @@ export interface PayChannelToSave {
   version: number;
 }
 
+/**
+ * cut: the till begins another shift by itself, and somebody still has to count the money of the one before. remind: it only says so
+ */
+export type CutoffMode = typeof CutoffMode[keyof typeof CutoffMode];
+
+
+export const CutoffMode = {
+  cut: 'cut',
+  remind: 'remind',
+} as const;
+
+export interface CutoffTime {
+  /** Of the day in Thailand: 1080 is 18:00 */
+  minute: number;
+  /**
+     * 1 is Monday and 7 is Sunday. At least one
+     * @maxItems 7
+     */
+  weekdays: number[];
+  isOn: boolean;
+}
+
+export interface CutoffPlan {
+  mode: CutoffMode;
+  /** 5 to 720. The owner is told of a shift that nobody counted for longer than this */
+  countMinutes: number;
+  /**
+     * At most 20, and no time twice on one day, also when one of them is off
+     * @maxItems 20
+     */
+  times: CutoffTime[];
+  /** The one that came with it */
+  version: number;
+}
+
 export type PharmacistPostType = typeof PharmacistPostType[keyof typeof PharmacistPostType];
 
 
@@ -3017,6 +3071,8 @@ export interface TillProduct {
   barcodeAt?: BarcodePlace;
   /** Drugs whose whole name is in the name of the product, the nearest first. It stops nothing. Not there: the names could not be compared */
   likeDrugs?: LikeDrug[];
+  /** true: a name of the product is so long that only its beginning was compared with those of drugs */
+  isNameCut?: boolean;
 }
 
 export interface TillProductConfirm {
@@ -3184,6 +3240,10 @@ export interface PendingItem {
   since: string | null;
   /** As of PendingWork */
   openAt: string;
+  /** In Thai: why it comes before others */
+  badge?: string;
+  /** true: it began in another shop, and nobody here hears when */
+  isElsewhere?: boolean;
 }
 
 export interface PendingWork {
@@ -3200,8 +3260,10 @@ export interface PendingWork {
   count: number | null;
   /** The page of the web app where it is done, with the filters of GET /api/products when it is the list of products. That list may show more than what is counted */
   openAt: string;
-  /** The first 20 of them, those that wait longest first. Not there: this kind is only counted */
+  /** The first 20 of them, those that wait longest first when note says nothing else. Not there: this kind is only counted */
   items?: PendingItem[];
+  /** In Thai: how items are ordered, and what is not known of them */
+  note?: string;
 }
 
 export interface ProductVersion {
