@@ -259,6 +259,8 @@ var shown = map[string]string{
 	"catalog.till_product.confirmed_at": "when a pharmacist first confirmed the product",
 	"catalog.till_product.looked_at":    "when",
 	"catalog.till_product.looked_by":    "a number: who saved it first",
+	"catalog.till_product.made_for":     "a number: the line of the bill from which somebody made it",
+	"catalog.till_product.barcode_drug": "a number: the product that had the barcode that the till sent",
 
 	"label.own_label.product_id":      "a number",
 	"label.own_label.ended_at":        "when",
