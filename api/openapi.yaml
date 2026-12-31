@@ -4980,6 +4980,15 @@ components:
         reason: { type: string, description: "What somebody typed in moveLot, or what the program says about another document. Not what was typed in a return: that may say something about health, and is with the bill" }
         document: { type: string, description: "The line of the document that moved it, such as sale.sale_return_line:17, or stock.lot_move:3 for moveLot" }
         customerReturn: { $ref: "#/components/schemas/LotMoveReturn" }
+        origin: { $ref: "#/components/schemas/LotMoveOrigin" }
+    LotMoveOrigin:
+      type: object
+      description: "Of goods that were kept apart already when their receipt was corrected: why that was, in the lots of the receipts before. Not there: another move, or nobody knows"
+      required: [causes, isSure, hasMore]
+      properties:
+        causes: { type: array, items: { $ref: "#/components/schemas/LotMove" }, description: "What kept them apart, the newest first. Never one with an origin" }
+        isSure: { type: boolean, description: "false: it may be any of causes, and nobody can tell which" }
+        hasMore: { type: boolean, description: "true: there are causes that are not here" }
     LotMoveReturn:
       type: object
       required: [billId, billNo, no, condition]

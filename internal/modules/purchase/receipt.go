@@ -524,8 +524,7 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 			if err := q.SaveCost(ctx, purchasedb.SaveCostParams{Shop: who.Shop, ID: l.ID, Cost: cost, IsCostUnusual: isUnusual, By: who.Staff}); err != nil {
 				return err
 			}
-			goods = append(goods, stock.Receipt{Ref: refOf(l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor,
-				LotNo: l.LotNo, Made: known(l.MadeOn), Expires: known(l.ExpiresOn), Cost: cost})
+			goods = append(goods, goodsOf(l, cost))
 		}
 		apart, reason, err := now.staysApart(ctx, tx, goods)
 		if err != nil {
@@ -557,6 +556,11 @@ func (s *Service) confirmReceipt(ctx context.Context, who db.Actor, id int64, in
 		return purchaseapi.GoodsReceiptConfirmed{}, refusal
 	}
 	return out, err
+}
+
+// goodsOf is what a line brings in. Everything about it has to be known, as missing says.
+func goodsOf(l purchasedb.ListReceiptLinesRow, cost *int64) stock.Receipt {
+	return stock.Receipt{Ref: refOf(l.ID), Product: l.ProductID, Qty: (*l.Qty + *l.FreeQty) * *l.UnitFactor, LotNo: l.LotNo, Made: known(l.MadeOn), Expires: known(l.ExpiresOn), Cost: cost}
 }
 
 // namesIn looks up the supplier, products and units that a receipt names, and says which are not there in this group. It

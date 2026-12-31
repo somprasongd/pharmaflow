@@ -45,6 +45,8 @@ func (s *Service) held(ctx context.Context, who db.Actor, page *string) (out sto
 		moves, err := s.movesOf(ctx, r, lots, nil, movesOfHeld+1)
 		if err != nil {
 			return err
+		} else if err := s.explain(ctx, r, moves); err != nil {
+			return err
 		}
 		for _, row := range rows {
 			product, ok := shelf[row.ProductID]
@@ -119,12 +121,15 @@ func (s *Service) moves(ctx context.Context, who db.Actor, lot int64, before *in
 			return ErrNoLot
 		}
 		all, err := s.movesOf(ctx, r, []int64{lot}, before, movesOnPage+1)
+		if err != nil {
+			return err
+		}
 		out.Moves = append([]stockapi.LotMove{}, all[lot]...)
 		if len(out.Moves) > movesOnPage {
 			out.Moves = out.Moves[:movesOnPage]
 			out.Next = &out.Moves[movesOnPage-1].Id
 		}
-		return err
+		return s.explain(ctx, r, map[int64][]stockapi.LotMove{lot: out.Moves})
 	})
 	return out, err
 }

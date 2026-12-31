@@ -3672,6 +3672,18 @@ export interface LotMoveReturn {
 }
 
 /**
+ * Of goods that were kept apart already when their receipt was corrected: why that was, in the lots of the receipts before. Not there: another move, or nobody knows
+ */
+export interface LotMoveOrigin {
+  /** What kept them apart, the newest first. Never one with an origin */
+  causes: LotMove[];
+  /** false: it may be any of causes, and nobody can tell which */
+  isSure: boolean;
+  /** true: there are causes that are not here */
+  hasMore: boolean;
+}
+
+/**
  * customerReturn is there for a document sale.sale_return_line, and only for who may open its bill
  */
 export interface LotMove {
@@ -3698,6 +3710,7 @@ export interface LotMove {
   /** The line of the document that moved it, such as sale.sale_return_line:17, or stock.lot_move:3 for moveLot */
   document: string;
   customerReturn?: LotMoveReturn;
+  origin?: LotMoveOrigin;
 }
 
 export interface LotMovePage {

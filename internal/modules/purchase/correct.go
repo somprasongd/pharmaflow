@@ -3,6 +3,7 @@ package purchase
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -188,4 +189,35 @@ func showUnkept(ctx context.Context, r db.Reader, id int64) (out []purchaseapi.G
 		out = append(out, purchaseapi.GoodsReceiptUnkept{ProductId: k.Product, LotNo: k.LotNo, ExpiresOn: k.Expires, Part: purchaseapi.LotPart(k.Status), Qty: k.Qty})
 	}
 	return out, err
+}
+
+// KeptFrom is for the module of the stock (stock.Sources), which shows why goods were kept apart before their receipt was corrected. It places them
+// once more as confirmReceipt did: nothing that this looks at changes after that.
+func KeptFrom(ctx context.Context, r db.Reader, lines []int64) (map[stock.Place]stock.Source, error) {
+	q, shop, all := purchasedb.New(r), r.Actor().Shop, map[stock.Place]stock.Source{}
+	corrections, err := q.CorrectionsOfLines(ctx, purchasedb.CorrectionsOfLinesParams{Shop: shop, Lines: lines})
+	for _, c := range corrections {
+		var was receipt
+		if was.lines, err = q.ListReceiptLines(ctx, purchasedb.ListReceiptLinesParams{Shop: shop, Receipt: c.ReplacesID}); err != nil {
+			return nil, err
+		}
+		still, err := unkept(ctx, r, c.ReplacesID)
+		if err != nil {
+			return nil, err
+		}
+		now, err := q.ListReceiptLines(ctx, purchasedb.ListReceiptLinesParams{Shop: shop, Receipt: c.ID})
+		if err != nil {
+			return nil, err
+		}
+		goods := []stock.Receipt{}
+		for _, l := range now {
+			goods = append(goods, goodsOf(l, nil))
+		}
+		from, err := stock.SourcesOf(ctx, r, was.refs(), still, goods)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(all, from)
+	}
+	return all, err
 }

@@ -148,6 +148,42 @@ func (q *Queries) ConfirmReceipt(ctx context.Context, arg ConfirmReceiptParams) 
 	return r_receipt_no, err
 }
 
+const correctionsOfLines = `-- name: CorrectionsOfLines :many
+select distinct r.id, r.replaces_id::bigint as replaces_id from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
+where l.shop_id = $1::bigint and l.id = any ($2::bigint[]) and r.replaces_id is not null order by r.id
+`
+
+type CorrectionsOfLinesParams struct {
+	Shop  int64
+	Lines []int64
+}
+
+type CorrectionsOfLinesRow struct {
+	ID         int64
+	ReplacesID int64
+}
+
+// The receipts of these lines that came in place of another one.
+func (q *Queries) CorrectionsOfLines(ctx context.Context, arg CorrectionsOfLinesParams) ([]CorrectionsOfLinesRow, error) {
+	rows, err := q.db.Query(ctx, correctionsOfLines, arg.Shop, arg.Lines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CorrectionsOfLinesRow
+	for rows.Next() {
+		var i CorrectionsOfLinesRow
+		if err := rows.Scan(&i.ID, &i.ReplacesID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countProposals = `-- name: CountProposals :one
 select count(*) from purchase.goods_receipt_price p where p.shop_id = $1::bigint and p.outcome = 'proposed'
   and not exists (select from purchase.goods_receipt_price_decision d where d.shop_id = p.shop_id and d.price_id = p.id)

@@ -105,6 +105,11 @@ select sqlc.arg(receipt)::bigint, unnest(sqlc.arg(lots)::bigint[]), unnest(sqlc.
 -- name: ListUnkept :many
 select u.lot_id, u.status, u.qty from purchase.goods_receipt_unkept u where u.shop_id = sqlc.arg(shop)::bigint and u.receipt_id = sqlc.arg(receipt) order by u.lot_id, u.status;
 
+-- name: CorrectionsOfLines :many
+-- The receipts of these lines that came in place of another one.
+select distinct r.id, r.replaces_id::bigint as replaces_id from purchase.goods_receipt_line l join purchase.goods_receipt r on r.shop_id = l.shop_id and r.id = l.receipt_id
+where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lines)::bigint[]) and r.replaces_id is not null order by r.id;
+
 -- name: ListSetPrices :many
 -- The new prices of a receipt that were set when it was confirmed, or decided after that: then decided_at is there.
 -- Whether a decision changed a price is for catalog.RetailBefore to say: one that was declined did not.

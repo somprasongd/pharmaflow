@@ -299,7 +299,10 @@ type LotMove struct {
 	// From A LotPart. Null: it was not kept apart in this lot before, such as when a customer brought it back, or when its receipt was corrected: then reason says which one
 	From *string `json:"from"`
 	Id   int64   `json:"id"`
-	Qty  int32   `json:"qty"`
+
+	// Origin Of goods that were kept apart already when their receipt was corrected: why that was, in the lots of the receipts before. Not there: another move, or nobody knows
+	Origin *LotMoveOrigin `json:"origin,omitempty"`
+	Qty    int32          `json:"qty"`
 
 	// Reason What somebody typed in moveLot, or what the program says about another document. Not what was typed in a return: that may say something about health, and is with the bill
 	Reason string `json:"reason"`
@@ -318,6 +321,18 @@ type LotMoveConflict struct {
 
 	// Message Thai text for the user
 	Message string `json:"message"`
+}
+
+// LotMoveOrigin Of goods that were kept apart already when their receipt was corrected: why that was, in the lots of the receipts before. Not there: another move, or nobody knows
+type LotMoveOrigin struct {
+	// Causes What kept them apart, the newest first. Never one with an origin
+	Causes []LotMove `json:"causes"`
+
+	// HasMore true: there are causes that are not here
+	HasMore bool `json:"hasMore"`
+
+	// IsSure false: it may be any of causes, and nobody can tell which
+	IsSure bool `json:"isSure"`
 }
 
 // LotMovePage defines model for LotMovePage.

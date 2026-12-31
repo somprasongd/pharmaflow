@@ -45,9 +45,14 @@ func NameKept(ctx context.Context, r db.Reader, all []Kept) ([]Kept, error) {
 // StaysApart says what of goods, which come in place of the voided lines refs, has to be kept apart: as much as was when those were voided, and
 // still, which had no place before. rest has no place now either.
 func StaysApart(ctx context.Context, r db.Reader, refs []string, still []Kept, goods []Receipt) (apart []Apart, rest []Kept, err error) {
+	apart, _, rest, err = staysApart(ctx, r, refs, still, goods)
+	return apart, rest, err
+}
+
+func staysApart(ctx context.Context, r db.Reader, refs []string, still []Kept, goods []Receipt) (apart []Apart, from map[piece]Source, rest []Kept, err error) {
 	rows, err := stockdb.New(r).MovedBefore(ctx, stockdb.MovedBeforeParams{Shop: r.Actor().Shop, Refs: refs})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	before, held := []Kept{}, slices.Clone(still)
 	for _, m := range rows {
@@ -58,14 +63,14 @@ func StaysApart(ctx context.Context, r db.Reader, refs []string, still []Kept, g
 		}
 	}
 	if len(held) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	all, err := NameKept(ctx, r, append(before, held...))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	apart, rest = place(all[len(before):], all[:len(before)], goods)
-	return apart, rest, nil
+	apart, from, rest = placeFrom(all[len(before):], all[:len(before)], goods)
+	return apart, from, rest, nil
 }
 
 // isSame says whether both say the same of the lot, also when neither knows its number.
@@ -82,6 +87,19 @@ func text(of *string) string {
 
 // place finds the lines for what was kept apart, held. before is every lot that there was, with all that came in.
 func place(held, before []Kept, goods []Receipt) (apart []Apart, rest []Kept) {
+	apart, _, rest = placeFrom(held, before, goods)
+	return apart, rest
+}
+
+// piece is what of a line is kept apart in one way.
+type piece struct {
+	line   int
+	status Status
+}
+
+// placeFrom is place, and says which lots each piece may be.
+func placeFrom(held, before []Kept, goods []Receipt) (apart []Apart, from map[piece]Source, rest []Kept) {
+	from = map[piece]Source{}
 	now, products := []Kept{}, []int64{}
 	for i, g := range goods {
 		now = append(now, Kept{Lot: int64(i), Qty: g.Qty, Product: g.Product, LotNo: g.LotNo, Expires: g.Expires})
@@ -99,17 +117,19 @@ func place(held, before []Kept, goods []Receipt) (apart []Apart, rest []Kept) {
 			})
 			return all
 		}
-		some, none := placeOne(of(held), of(before), of(now))
+		some, none := placeOne(of(held), of(before), of(now), from)
 		apart, rest = append(apart, some...), append(rest, none...)
 	}
-	return apart, rest
+	return apart, from, rest
 }
 
 // placeOne does it for one product. The Lot of now is the number of a line.
 //  1. What is known: the same line when nobody changed the lines of the product, and otherwise one with the same number and last day.
 //  2. The rest goes to the lines that may be it. What finds no room there is rest.
 //  3. Nobody can tell which line it is, so each of those keeps as much as all of the rest: better too many wait for a pharmacist than one is sold.
-func placeOne(held, before, now []Kept) (apart []Apart, rest []Kept) {
+//
+// from gets the lots that a piece may be, of 1 for sure. Two lots with one number may both be it, whichever is written to the line first.
+func placeOne(held, before, now []Kept, from map[piece]Source) (apart []Apart, rest []Kept) {
 	isUnchanged := slices.EqualFunc(before, now, func(a, b Kept) bool { return a.isSame(b) && a.Qty == b.Qty })
 	open, free, lost, got := []int{}, []int32{}, map[Status]int32{}, map[Apart]int32{}
 	for i, line := range now {
@@ -131,10 +151,19 @@ func placeOne(held, before, now []Kept) (apart []Apart, rest []Kept) {
 		}
 		return qty
 	}
+	mayBe := func(i int, k Kept, isSure bool) {
+		at := piece{int(now[i].Lot), k.Status}
+		s, isNext := from[at]
+		if !slices.Contains(s.Lots, k.Lot) {
+			s.Lots = append(s.Lots, k.Lot)
+		}
+		from[at] = Source{s.Lots, isSure && (s.IsSure || !isNext)}
+	}
 	for h := range held {
 		k := &held[h]
 		for i := range now {
 			if isUnchanged && before[i].Lot == k.Lot || !isUnchanged && k.LotNo != nil && k.isSame(now[i]) {
+				mayBe(i, *k, true)
 				k.Qty -= keep(i, k.Status, k.Qty)
 			}
 		}
@@ -142,7 +171,11 @@ func placeOne(held, before, now []Kept) (apart []Apart, rest []Kept) {
 	}
 	for h := range held {
 		k := &held[h]
+		isLost := k.Qty > 0
 		for _, i := range open {
+			if isLost {
+				mayBe(i, *k, false)
+			}
 			n := keep(i, k.Status, k.Qty)
 			k.Qty -= n
 			got[Apart{Line: i, Status: k.Status}] += n

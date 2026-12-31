@@ -29,7 +29,7 @@ export const quantities = ({ isExpired, sellable, quarantined, toDestroy, baseUn
 
 const parts: Record<string, string> = { sellable: 'ขายได้', quarantined: 'กัก', to_destroy: 'รอทำลาย' }
 /** It was apart when its receipt was corrected. What was said of it before is with the lot of the receipt that was. */
-const isOfCorrection = ({ from, to, document }: LotMove) => from === null && to !== 'sellable' && document.startsWith('purchase.goods_receipt_line:')
+export const isOfCorrection = ({ from, to, document }: LotMove) => from === null && to !== 'sellable' && document.startsWith('purchase.goods_receipt_line:')
 /** Where some of a lot went, and from where. */
 export const wayOf = (move: LotMove) => isOfCorrection(move) ? `แก้ใบรับ → ${parts[move.to ?? ''] ?? UNKNOWN}` : wayIn(move)
 const wayIn = ({ from, to }: LotMove) => `${from === null ? 'นอกร้าน' : parts[from] ?? UNKNOWN} → ${to === null ? 'ออกจากร้าน' : parts[to] ?? UNKNOWN}`
