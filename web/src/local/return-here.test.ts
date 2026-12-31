@@ -65,6 +65,7 @@ const pass = async (ms: number) => { vi.advanceTimersByTime(ms); await settled()
 const opened = () => { const its = openStore({ name: `h${last}` }); stops.push(() => its.db.close()); return its }
 const start = (keep = keepSendingReturns) => stops.push(keep({ opened: openStore({ name: `h${last}` }) }))
 
+const anybody = { staffId: 4, salesScope: 'all' } as const
 type Line = { net: number; qty: number; off?: number | null; product?: number; picked?: { lot: number; qty: number }[] | null }
 function tab() {
   const its = opened()
@@ -72,9 +73,9 @@ function tab() {
   const [bills, rows] = [its.db.table<KeptBill, string>('bills'), its.db.table<ShiftRow, string>('shifts')]
   const pull = async (more = {}) => expect(await sale.take(set(more), (await sale.asking()) as Asked)).toEqual({ is: 'saved' })
   const number = async () => { const me = { shopId: 1, code: 'A' }; expect(await series.take({ ...here, series: 'A', isLast: true }, (await series.asking(me)) as AskedSeries, me)).toMatchObject({ is: 'taken' }) }
-  const staff = async () => {
+  const staff = async (salesScope: object = { salesScope: 'all' }) => {
     const { salt, value } = pins.checks.find((c) => c.fits)!
-    const all = people.map(([id, rights]) => ({ id, name: `คนสมมติ ${id}`, roles: [{ role: 'assistant', validUntil: null }], rights: rights.map((right) => ({ right, validUntil: null })), idleSeconds: 120, pinCheck: { salt, value } }))
+    const all = people.map(([id, rights]) => ({ id, name: `คนสมมติ ${id}`, roles: [{ role: 'assistant', validUntil: null }], rights: rights.map((right) => ({ right, validUntil: null })), idleSeconds: 120, pinCheck: { salt, value }, ...salesScope }))
     await unlock.askAnew()
     expect(await unlock.take({ deviceId: 7, issuedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + day).toISOString(), key: pins.key, people: all }, (await unlock.asking()) as Parameters<typeof unlock.take>[1])).toBe('kept')
   }
@@ -94,7 +95,7 @@ function tab() {
     return is.bill
   }
   const view = async () => { const is = await shifts.view(true); if ('is' in is) throw new Error(is.error); return is }
-  const look = async (n: number) => { const is = await returns.look(uuid(n), noon); if ('is' in is) throw new Error(JSON.stringify(is)); return is }
+  const look = async (n: number) => { const is = await returns.look(uuid(n), noon, anybody); if ('is' in is) throw new Error(JSON.stringify(is)); return is }
   const mark = (n: number, state: 'sent' | 'settled' = 'sent', at = noon, serverId?: number) => store.mark(here, uuid(n), state, at, { serverId })
   return { db: its.db, bills, rows, pull, number, staff, sell, view, look, mark, returns, online, shifts, row: async (n: number) => (await rows.get(uuid(n)))! }
 }
@@ -180,6 +181,36 @@ test('BIL-03/S100 a bill that came back with the server needs it, one that nobod
   expect(await asks(32, 73)).toEqual({ is: 'refused', because: { code: 'still_sending' } })
   await page.rows.update(uuid(23), { sentTo: 'a' })
   expect(await asks(32, 73)).toMatchObject({ is: 'unknown' })
+})
+test('BIL-03/S111 BIL-03/S114 BIL-03/S115 the list has the bills of this device, the last one first, with what it gave back of each, with the server or without', async () => {
+  const page = await ready()
+  for (const n of [1, 2, 3]) await page.sell(n)
+  await page.mark(1, 'sent', noon, 71)
+  await page.bills.add({ ...(await page.bills.get(uuid(3)))!, id: uuid(9), deviceId: 8 })
+  says = () => new Response(JSON.stringify({ no: 'RF-RX-2569-12-A-000001-1', amountSatang: 1000 }))
+  expect(await page.online.giveBack({ till: here, id: uuid(30), billId: 71, billNo: 'RX-2569-12-A-000001', staffId: 4, at: noon, asks: { reason: typed, amountSatang: 1000, isVoid: false, lines: [some(1)], payments: cash(1000) } })).toMatchObject({ is: 'returned' })
+  says = () => null
+  for (const n of [31, 32]) expect(await page.returns.giveBack(back(n, { bill: uuid(2) }))).toEqual(yes())
+  await page.rows.update(uuid(31), { sentTo: 'a' })
+  const list = await page.returns.list(here, anybody)
+  expect('is' in list || list.bills.map((b) => [b.bill.id, b.returnedSatang])).toEqual([[uuid(3), null], [uuid(2), 2000], [uuid(1), 1000]])
+  expect((await page.look(2)).returns.map((r) => [r.isSent, r.payments])).toEqual([[true, cash(1000)], [false, cash(1000)]])
+  expect([await page.returns.isKept(uuid(31)), await page.returns.isKept(uuid(33))]).toEqual([true, false])
+  // Its number is only of the server that is there now.
+  for (const [n, more] of [[2, { epoch: 'b', serverId: 72 }], [3, { state: 'again', serverId: 73 }]] as const) await page.bills.update(uuid(n), more)
+  const now = await page.returns.list(here, anybody)
+  expect('is' in now || now.bills.map((b) => b.serverId)).toEqual([undefined, undefined, 71])
+})
+test.each([['their own', { salesScope: 'own' }], ['nobody knows whose', {}]] as const)('BIL-03/S126 BIL-03/S127 BIL-03/S128 who sees %s bills gets those that they sold, and any other one is as one that is not here', async (_what, scope) => {
+  const page = await ready()
+  await page.staff(scope)
+  for (const n of [1, 2, 3]) await page.sell(n) // all by 3
+  const { content, ...bill } = (await page.bills.get(uuid(3)))!
+  await page.bills.put({ ...bill, content: { ...content, seller: undefined } } as unknown as KeptBill)
+  const seen = async (staffId: number) => { const list = await page.returns.list(here, { staffId, ...scope }); return 'is' in list ? list : list.bills.map((b) => b.bill.id) }
+  expect([await seen(3), await seen(4)]).toEqual([[uuid(2), uuid(1)], []])
+  for (const id of [1, 3, 9]) expect([await page.returns.look(uuid(id), noon, { staffId: 4, ...scope }), await page.returns.giveBack(back(20, { bill: uuid(id) }))]).toEqual([no('needs_server'), no('needs_server')])
+  expect([await page.row(20), await page.returns.giveBack(back(20, { staffId: 3 }))]).toEqual([undefined, yes()])
 })
 /** Asks the server for one piece of bill n, which it calls billId. */
 const online = (page: ReturnType<typeof tab>, n: number, billId: number, bill: number, more = {}) => page.online.giveBack({ till: here, id: uuid(n), billId, billNo: `RX-2569-12-A-00000${bill}`, staffId: 4, at: noon, asks: { reason: typed, amountSatang: 1000, isVoid: false, lines: [some(1)], payments: cash(1000) }, ...more })
@@ -354,6 +385,28 @@ test('PAY-08/S49 what comes back after the time to close the shift is of the nex
   const [, , , next, withServer] = await kinds()
   expect([next, withServer]).toEqual([[6, 'cut', next![2]], [7, 'return', next![2]]])
   expect((await page.view()).uncounted.map((each) => each.id)).toEqual([open![2], cut![2]])
+})
+test('PAY-08/S68 one that was kept before the shift was cut stays in that shift when it is asked for once more, and says what became of it', async () => {
+  const later = noon + 8 * 3_600_000
+  const page = await ready()
+  await page.pull({ settings: { ...settings, cutoffs: { mode: 'cut', times: [{ minute: 18 * 60, weekdays: [1, 2, 3, 4, 5, 6, 7], since: noon - day }] } } })
+  await page.sell(1)
+  expect(await page.returns.giveBack(back(20))).toEqual(yes())
+  expect(await page.returns.giveBack(back(20))).toEqual(yes(1000, true))
+  expect(await page.shifts.cut(later)).toEqual({ isCut: true })
+  expect(await page.returns.giveBack(back(20))).toEqual({ ...yes(1000, true), over: 'cut' })
+  const { shiftId } = await page.row(20)
+  const { uncounted, netSatang } = await page.view() as Awaited<ReturnType<typeof page.view>> & { netSatang?: number }
+  expect([uncounted.map((each) => each.id), netSatang, (await page.rows.toArray()).filter((r) => r.kind === 'return').length]).toEqual([[shiftId], 0, 1])
+  await page.rows.add({ ...(await page.row(20)), id: uuid(40), seq: 40, kind: 'close' })
+  expect(await page.returns.giveBack(back(20))).toEqual({ ...yes(1000, true), over: 'closed' })
+})
+test('PAY-08/S67 a cut that nobody can read any more says nothing of a return, so goods still come back', async () => {
+  const page = await ready()
+  await page.sell(1)
+  const [open] = await page.rows.toArray()
+  await page.rows.add({ ...open!, id: uuid(40), seq: 40, kind: 'cut' })
+  expect(await page.returns.giveBack(back(20))).toEqual(yes())
 })
 test('BIL-03/S110 a page of before lets go of the store, and its bills stay', async () => {
   const old = openStore({ name: `h${last}`, versions: versions.slice(0, 12) })
