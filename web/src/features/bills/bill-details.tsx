@@ -15,13 +15,14 @@ import { goodsOf, refundedOf, restOf, stuckOf, whyStuck } from '@/ui/return-mone
 import { Before, Told, type Giver, type Returns } from '@/ui/return-told'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
+import { BillLabels } from './bill-labels'
 import { classWords, costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
 import { nameOf, sellerOf, wordsIn } from './queue-entry'
 
-type BillDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; returns: Returns }
+type BillDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; /** Only for who may print labels. */ printer?: Giver | undefined; returns: Returns }
 
 /** All of one bill, to look at, and to return goods of it. */
-export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfter, giver, returns }: BillDetailsProps) {
+export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfter, giver, printer, returns }: BillDetailsProps) {
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: [...getGetBillQueryKey(id), rights], queryFn: ({ signal }) => loaded(getBill(id, { signal: AbortSignal.any([signal, inTime()]) })),
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,
@@ -60,6 +61,8 @@ export function BillDetails({ id, rights, onQueue, onNoRight, onClose, focusAfte
             {back.error ? <Notice kind="unknown" title={back.error.message} actions={<Button variant="outline" busy={back.isFetching} onClick={() => void reload()}>ลองใหม่</Button>}>ไม่ทราบว่าบิลนี้เคยคืนหรือยัง ต้องต่อเซิร์ฟเวอร์ให้ได้ก่อนจึงคืนสินค้าได้ อย่าเพิ่งจ่ายเงินคืน</Notice>
               : back.data ? <Returned data={back.data} lines={data.lines} /> : <p role="status">กำลังโหลด…</p>}
           </Part>}
+          {/* Anew after a return, which a label has to say. */}
+          {data && code !== 'not_found' && (back.data || back.error) && <BillLabels key={back.data?.returns.length} of={{ bill: id, no: data.bill.no }} rights={`${rights} ${!!printer}`} printer={printer} />}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>ปิด</Button>

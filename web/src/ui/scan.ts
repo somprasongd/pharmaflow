@@ -104,3 +104,6 @@ export function useScanField({ onEnter, isWords, start = '' }: { onEnter?: (code
   }
   return { q, typed, setTyped: change, onKeyDown, isCode: q !== '' && (q === read(scanned) || isNumber(q)) }
 }
+
+/** Not every scanner is faster than a person or ends with Enter (use-scans.ts). Its digits may follow what stood there, and on a Thai keyboard they are letters. */
+export const hasCode = (typed: string) => [typed, english(typed)].some((text) => isNumber(text) || /\d{8,}/.test(text))

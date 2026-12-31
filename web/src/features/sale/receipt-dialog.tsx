@@ -8,6 +8,7 @@ import { openStore } from '@/local/store'
 import { Button, IconButton } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
+import { openPrint } from '@/ui/print'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { receiptOf, type NoReceipt, type Receipt } from './receipt-words'
 import { useStray } from './use-scans'
@@ -72,15 +73,6 @@ function setRoll(width: number, height: number) {
   // In px of the screen, 96 to the inch. Never wider than high, or it would be printed on its side.
   const mm = Math.max(width + 1, Math.ceil((height * 25.4) / 96) + 2)
   roll.replaceSync(`@page receipt { size: ${width}mm ${mm}mm; margin: 0 }`)
-}
-
-/** False when the browser refuses. Nothing of the bill or of the page may fail with that. */
-export function openPrint() {
-  let isOpened = false
-  const onPrint = () => { isOpened = true }
-  addEventListener('beforeprint', onPrint)
-  try { window.print() } catch { /* Told as refused. */ } finally { removeEventListener('beforeprint', onPrint) }
-  return isOpened
 }
 
 /** isFirst: undefined when the dialog is gone. */

@@ -1721,9 +1721,25 @@ export interface PrintedLabel {
 }
 
 /**
+ * What was printed next to what the shop uses for the product now, so warn before it is printed again. changed: the label says something else where nobody wrote over it. not_chosen: the shop chose others for the product. gone: the label is not for the product any more. unknown: somebody wrote all of it, the shop does not sell the product now, or it is not sure which one it was
+ */
+export type LabelNow = typeof LabelNow[keyof typeof LabelNow];
+
+
+export const LabelNow = {
+  LabelSame: 'same',
+  LabelReworded: 'changed',
+  LabelNotChosen: 'not_chosen',
+  LabelGone: 'gone',
+  LabelNowUnknown: 'unknown',
+} as const;
+
+/**
  * As of LabelPrints. Null for a text: it was left to write by hand
  */
 export interface LabelPrint {
+  /** As in LabelPrints, for who prints it again */
+  billEventId: string;
   /**
      * By the clock of the device. Null: not known
      * @nullable
@@ -1763,6 +1779,8 @@ export interface LabelPrint {
   /** There is a name or an age, and who asks may not see it: only who sells, or may see all health data. Say so */
   isPersonHidden: boolean;
   labels: PrintedLabel[];
+  /** One for each of labels */
+  now: LabelNow[];
 }
 
 export interface BillLabels {
@@ -5726,6 +5744,14 @@ export type ListBillQueueParams = {
    * @maxLength 60
    */
   page?: string;
+};
+
+export type GetKeptLabelsParams = {
+  /**
+   * ref of an entry without billId
+   * @maxLength 80
+   */
+  ref: string;
 };
 
 export type ListForOwnerParams = {

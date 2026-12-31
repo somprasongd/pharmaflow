@@ -186,6 +186,33 @@ func (e LabelLineField) Valid() bool {
 	}
 }
 
+// Defines values for LabelNow.
+const (
+	LabelGone       LabelNow = "gone"
+	LabelNotChosen  LabelNow = "not_chosen"
+	LabelNowUnknown LabelNow = "unknown"
+	LabelReworded   LabelNow = "changed"
+	LabelSame       LabelNow = "same"
+)
+
+// Valid indicates whether the value is a known member of the LabelNow enum.
+func (e LabelNow) Valid() bool {
+	switch e {
+	case LabelGone:
+		return true
+	case LabelNotChosen:
+		return true
+	case LabelNowUnknown:
+		return true
+	case LabelReworded:
+		return true
+	case LabelSame:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LabelPrintResult.
 const (
 	LabelsFailed  LabelPrintResult = "failed"
@@ -1140,6 +1167,9 @@ type KeptSet struct {
 // LabelLineField defines model for LabelLineField.
 type LabelLineField string
 
+// LabelNow What was printed next to what the shop uses for the product now, so warn before it is printed again. changed: the label says something else where nobody wrote over it. not_chosen: the shop chose others for the product. gone: the label is not for the product any more. unknown: somebody wrote all of it, the shop does not sell the product now, or it is not sure which one it was
+type LabelNow string
+
 // LabelPerson For whom it was, as somebody entered it. Null: nobody entered anything, isPersonRemoved or isPersonHidden
 type LabelPerson struct {
 	Months *int32  `json:"months"`
@@ -1149,6 +1179,9 @@ type LabelPerson struct {
 
 // LabelPrint As of LabelPrints. Null for a text: it was left to write by hand
 type LabelPrint struct {
+	// BillEventId As in LabelPrints, for who prints it again
+	BillEventId string `json:"billEventId"`
+
 	// Checks Why something of it may not be right. time_wrong: when it was printed. clock_other: the clock of the device was wrong when it sent this. staff_unknown, staff_not_here, staff_closed, staff_changed and staff_no_right: who printed, as in checks of ShiftEvent. bill_other: more than one thing came under the number of the bill, so a line may be of the other one
 	Checks []string `json:"checks"`
 	Day    *string  `json:"day"`
@@ -1166,6 +1199,9 @@ type LabelPrint struct {
 	// IsPersonRemoved There was a name or an age, and it was removed since. Say so, and not that it is not known
 	IsPersonRemoved bool           `json:"isPersonRemoved"`
 	Labels          []PrintedLabel `json:"labels"`
+
+	// Now One for each of labels
+	Now []LabelNow `json:"now"`
 
 	// Person For whom it was, as somebody entered it. Null: nobody entered anything, isPersonRemoved or isPersonHidden
 	Person     *LabelPerson `json:"person"`
@@ -2074,6 +2110,12 @@ type ListBillQueueParams struct {
 	Page *string `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// GetKeptLabelsParams defines parameters for GetKeptLabels.
+type GetKeptLabelsParams struct {
+	// Ref ref of an entry without billId
+	Ref string `form:"ref" json:"ref"`
+}
+
 // ListBillsParams defines parameters for ListBills.
 type ListBillsParams struct {
 	// From The first day, in Thai time, such as 2026-12-31. Without it: 89 days before to. With no, and with none of from, to, product and barcode: every day
@@ -2190,6 +2232,9 @@ type ServerInterface interface {
 	// CloseBillQueueEntry Say that somebody looked at an entry, and why nothing more has to be done about it
 	// (POST /api/bill-queue/close)
 	CloseBillQueueEntry(c fiber.Ctx) error
+	// GetKeptLabels The labels that were printed for a bill that is only in the queue, because nobody could read or record it
+	// (GET /api/bill-queue/labels)
+	GetKeptLabels(c fiber.Ctx, params GetKeptLabelsParams) error
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(c fiber.Ctx) error
@@ -2294,6 +2339,43 @@ func (siw *ServerInterfaceWrapper) CloseBillQueueEntry(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.CloseBillQueueEntry(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// GetKeptLabels operation middleware
+func (siw *ServerInterfaceWrapper) GetKeptLabels(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetKeptLabelsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "ref" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "ref", query, &params.Ref, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ref: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetKeptLabels(c, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -2964,6 +3046,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/bill-queue", wrapper.ListBillQueue)
 
+	router.Get(options.BaseURL+"/api/bill-queue/labels", wrapper.GetKeptLabels)
+
 	router.Post(options.BaseURL+"/api/bill-queue/close", wrapper.CloseBillQueueEntry)
 
 	router.Get(options.BaseURL+"/api/owner-list", wrapper.ListForOwner)
@@ -3040,6 +3124,35 @@ type CloseBillQueueEntrydefaultJSONResponse struct {
 }
 
 func (response CloseBillQueueEntrydefaultJSONResponse) VisitCloseBillQueueEntryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type GetKeptLabelsRequestObject struct {
+	Params GetKeptLabelsParams
+}
+
+type GetKeptLabelsResponseObject interface {
+	VisitGetKeptLabelsResponse(ctx fiber.Ctx) error
+}
+
+type GetKeptLabels200JSONResponse BillLabels
+
+func (response GetKeptLabels200JSONResponse) VisitGetKeptLabelsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetKeptLabelsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetKeptLabelsdefaultJSONResponse) VisitGetKeptLabelsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -3557,6 +3670,9 @@ type StrictServerInterface interface {
 	// CloseBillQueueEntry Say that somebody looked at an entry, and why nothing more has to be done about it
 	// (POST /api/bill-queue/close)
 	CloseBillQueueEntry(ctx context.Context, request CloseBillQueueEntryRequestObject) (CloseBillQueueEntryResponseObject, error)
+	// GetKeptLabels The labels that were printed for a bill that is only in the queue, because nobody could read or record it
+	// (GET /api/bill-queue/labels)
+	GetKeptLabels(ctx context.Context, request GetKeptLabelsRequestObject) (GetKeptLabelsResponseObject, error)
 	// GetBillSeries The series of bill numbers that one store of the browser of this device may use, such as A2 in RX-2569-12-A2-000001
 	// (POST /api/bill-series)
 	GetBillSeries(ctx context.Context, request GetBillSeriesRequestObject) (GetBillSeriesResponseObject, error)
@@ -3689,6 +3805,33 @@ func (sh *strictHandler) CloseBillQueueEntry(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(CloseBillQueueEntryResponseObject); ok {
 		if err := validResponse.VisitCloseBillQueueEntryResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetKeptLabels operation middleware
+func (sh *strictHandler) GetKeptLabels(ctx fiber.Ctx, params GetKeptLabelsParams) error {
+	var request GetKeptLabelsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.GetKeptLabels(ctx.Context(), request.(GetKeptLabelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetKeptLabels")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetKeptLabelsResponseObject); ok {
+		if err := validResponse.VisitGetKeptLabelsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

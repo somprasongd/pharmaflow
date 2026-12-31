@@ -8,6 +8,7 @@ import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
 import { UNKNOWN } from '@/ui/unknown'
+import { BillLabels } from './bill-labels'
 import { addedTo, countsOf, entryName, factsOf, hasRecorded, isOnlyReturns, keptWords, lineWords, mayHaveMoreReturns, returnsIn, wordsIn } from './queue-entry'
 import { partyWords } from './queue-words'
 
@@ -116,6 +117,7 @@ export function CloseEntry({ entry, seesCosts, mayClose, onFind, onOnlyOwn, onNo
           </ul>
         </Part>
       )}
+      {!isReturn && <BillLabels key={shown.ref} of={shown.billId === null ? { entry: shown.ref } : { bill: shown.billId, no: shown.no }} rights={`${seesCosts}`} />}
       {mayClose && <TextField label="เหตุผลที่ปิด" hint="บอกว่าดูแล้วพบอะไร ไม่เกิน 200 ตัวอักษร · อย่าใส่ชื่อหรือข้อมูลของลูกค้า" autoComplete="off" maxLength={200} error={wrong} value={reason} onChange={setReason} readOnly={isUnsure || isMissing} />}
     </ConfirmDialog>
   )

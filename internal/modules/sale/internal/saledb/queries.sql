@@ -638,15 +638,25 @@ select (p.content_hash = sqlc.arg(content_hash) and p.has_person = sqlc.arg(has_
 from sale.label_print p left join sale.label_print_person o on o.shop_id = p.shop_id and o.id = p.id
 where p.shop_id = sqlc.arg(shop)::bigint and p.print_id = sqlc.arg(print);
 
+-- name: EventOfBill :one
+select s.event_id from sale.sale s where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale);
+
+-- name: KeptOfEntry :one
+-- What came first of an entry of the queue that is no bill, for who sees it there (ListQueue). seller: only what this person sold, which nobody knows of these.
+select t.id, t.event_id from sale.queue_thing q join sale.sale_sent t on t.shop_id = q.shop_id and t.id = q.sent_id
+where q.shop_id = sqlc.arg(shop)::bigint and q.entry = sqlc.arg(entry)::text and q.bill_id is null and (sqlc.narg(seller)::bigint is null or q.seller_id = sqlc.narg(seller)::bigint) order by t.id limit 1;
+
 -- name: LabelPrintsOf :many
--- What was printed for a bill, the first one first. By when it came for one whose time is not known.
+-- What was printed for a bill, by the number that its device gave it, the first one first. By when it came for one whose time is not known.
 select p.id, p.bill_event_id, p.device_id, p.printed_at, p.created_at, p.is_before_sale, p.staff_id, p.checks, p.shop_name, p.shop_address, p.shop_phone, p.printed_day, p.pharmacist, p.has_person, (o.id is not null)::boolean as is_person_here, o.name, o.years, o.months
-from sale.sale s join sale.label_print p on p.shop_id = s.shop_id and p.bill_event_id = s.event_id left join sale.label_print_person o on o.shop_id = p.shop_id and o.id = p.id
-where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by coalesce(p.printed_at, p.created_at), p.id;
+from sale.label_print p left join sale.label_print_person o on o.shop_id = p.shop_id and o.id = p.id
+where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = sqlc.arg(bill) order by coalesce(p.printed_at, p.created_at), p.id;
 
 -- name: PrintedLabelsOf :many
-select l.* from sale.sale s join sale.label_print p on p.shop_id = s.shop_id and p.bill_event_id = s.event_id join sale.label_printed l on l.shop_id = p.shop_id and l.print = p.id
-where s.shop_id = sqlc.arg(shop)::bigint and s.id = sqlc.arg(sale) order by l.id;
+-- product_id: of the line of the bill that it is of.
+select l.*, b.product_id from sale.label_print p join sale.label_printed l on l.shop_id = p.shop_id and l.print = p.id
+  left join sale.sale s on s.shop_id = p.shop_id and s.event_id = p.bill_event_id left join sale.sale_line b on b.shop_id = s.shop_id and b.sale_id = s.id and b.position = l.line
+where p.shop_id = sqlc.arg(shop)::bigint and p.bill_event_id = sqlc.arg(bill) order by l.id;
 
 -- name: CountBillsWith :many
 -- How many bills of this shop came with a product since each of these times, also those that were sold before it.

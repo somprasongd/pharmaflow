@@ -33,6 +33,8 @@ type BillsPageProps = {
   seesCosts: boolean
   /** Sees what waits for people. Nobody else is told, and nothing here may say that nothing waits. */
   mayRefund: boolean
+  /** Who may sell may also print a label again. */
+  maySell?: boolean
   /** Whoever is here. Nobody can give money back without it. */
   giver: Giver | undefined
   /** Only these may ask for the lists of devices and people. */
@@ -41,7 +43,7 @@ type BillsPageProps = {
 }
 
 /** The bills of this shop, the newest first (docs/design/03-screens-permissions.md section 3). */
-export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, giver: who, mayManage, onQueue }: BillsPageProps) {
+export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, maySell = false, giver: who, mayManage, onQueue }: BillsPageProps) {
   const giver = mayRefund ? who : undefined
   const returns = useReturns(!!giver)
   const { q, typed, setTyped, onKeyDown, isCode } = useScanField()
@@ -120,7 +122,7 @@ export function BillsPage({ title, search, onSearch, seesCosts, mayRefund, giver
         {mayRefund && <CheckboxField label="เฉพาะที่รอตรวจ" checked={!!others.waiting} onChange={(on) => filter({ waiting: on ? 'true' : '' })} />}
         <BillList asked={asked} rights={rights} mayRefund={mayRefund} isTyping={typed.trim() !== q} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
       </div>
-      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} onQueue={onQueue} onNoRight={onNoRight} onClose={close} giver={giver} returns={returns}
+      {bill && <BillDetails key={bill} id={Number(bill)} rights={rights} onQueue={onQueue} onNoRight={onNoRight} onClose={close} giver={giver} printer={maySell ? who : undefined} returns={returns}
         focusAfter={() => (document.activeElement !== field.current && opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : field.current)} />}
     </Page>
   )

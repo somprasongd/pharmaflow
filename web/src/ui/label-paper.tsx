@@ -1,9 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode, type Ref } from 'react'
-import { fieldWords } from '@/local/label-words'
-import type { Texts } from './label-choice'
+import { fieldWords, type LabelLineField } from '@/local/label-words'
 
 /** What stands on one label. Empty: nobody knows, and there is a line to write it on. */
-export interface OnLabel { shop: string; address: string; phone: string; day: string; taker: string; drug: string; generic: string; strength: string; quantity: string; texts: Texts; pharmacist: string }
+export interface OnLabel { shop: string; address: string; phone: string; day: string; taker: string; drug: string; generic: string; strength: string; quantity: string; texts: Record<LabelLineField, string>; pharmacist: string }
 
 /** In pt, the first one that fits. Smaller than the last one is hard to read on paper. */
 const sizes = [10, 9.5, 9, 8.5, 8, 7.5, 7]
