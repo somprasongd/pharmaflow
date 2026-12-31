@@ -399,10 +399,10 @@ func (q *Queries) AddPrintedLabel(ctx context.Context, arg AddPrintedLabelParams
 }
 
 const addReturn = `-- name: AddReturn :one
-insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void, series, device_seq)
-select s.id, $1::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || $1::bigint, $2, $3, $4, $5, $6, $7, $8::bigint
+insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void, series, device_seq, content, happened_at, returned_by, used_by, is_unproven)
+select s.id, $1::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || $1::bigint, $2, $3, $4, $5, $6, $7, $8::bigint, $9, $10, $11, coalesce($12::bigint[], '{}'), $13
 from sale.sale s
-where s.shop_id = $9::bigint and s.id = $10
+where s.shop_id = $14::bigint and s.id = $15
 on conflict (shop_id, event_id) do nothing returning id, return_no, created_at
 `
 
@@ -415,6 +415,11 @@ type AddReturnParams struct {
 	IsVoid      bool
 	Series      *string
 	Seq         *int64
+	Content     []byte
+	HappenedAt  pgtype.Timestamptz
+	ReturnedBy  *int64
+	UsedBy      []int64
+	IsUnproven  bool
 	Shop        int64
 	Sale        int64
 }
@@ -436,12 +441,42 @@ func (q *Queries) AddReturn(ctx context.Context, arg AddReturnParams) (AddReturn
 		arg.IsVoid,
 		arg.Series,
 		arg.Seq,
+		arg.Content,
+		arg.HappenedAt,
+		arg.ReturnedBy,
+		arg.UsedBy,
+		arg.IsUnproven,
 		arg.Shop,
 		arg.Sale,
 	)
 	var i AddReturnRow
 	err := row.Scan(&i.ID, &i.ReturnNo, &i.CreatedAt)
 	return i, err
+}
+
+const addReturnChecks = `-- name: AddReturnChecks :exec
+insert into sale.sale_check (sale_id, return_id, line_id, why, qty) select $1::bigint, $2::bigint, nullif(($3::bigint[])[i], 0), ($4::text[])[i], nullif(($5::integer[])[i], 0)
+from generate_subscripts($3::bigint[], 1) i order by i
+`
+
+type AddReturnChecksParams struct {
+	Sale   int64
+	Return int64
+	Lines  []int64
+	Whys   []string
+	Qtys   []int32
+}
+
+// As AddChecks, with how many of the line each is about. 0: that says nothing.
+func (q *Queries) AddReturnChecks(ctx context.Context, arg AddReturnChecksParams) error {
+	_, err := q.db.Exec(ctx, addReturnChecks,
+		arg.Sale,
+		arg.Return,
+		arg.Lines,
+		arg.Whys,
+		arg.Qtys,
+	)
+	return err
 }
 
 const addReturnLine = `-- name: AddReturnLine :one
@@ -992,6 +1027,38 @@ func (q *Queries) BillReturns(ctx context.Context, arg BillReturnsParams) ([]Bil
 	return items, nil
 }
 
+const billToReturn = `-- name: BillToReturn :one
+select coalesce(max(s.id), 0)::bigint as id, coalesce(bool_or(s.device_id = $1), false)::boolean as is_own, max(s.sold_at)::timestamptz as sold_at,
+  exists (select from sale.sale_sent t where t.shop_id = $2::bigint and t.event_id = $3) as has_come
+from sale.sale s where s.shop_id = $2::bigint and s.event_id = $3
+`
+
+type BillToReturnParams struct {
+	Device int64
+	Shop   int64
+	Event  pgtype.UUID
+}
+
+type BillToReturnRow struct {
+	ID      int64
+	IsOwn   bool
+	SoldAt  pgtype.Timestamptz
+	HasCome bool
+}
+
+// The bill with this event, for a device that says what came back of it. id 0: none is recorded. has_come: something came under its event.
+func (q *Queries) BillToReturn(ctx context.Context, arg BillToReturnParams) (BillToReturnRow, error) {
+	row := q.db.QueryRow(ctx, billToReturn, arg.Device, arg.Shop, arg.Event)
+	var i BillToReturnRow
+	err := row.Scan(
+		&i.ID,
+		&i.IsOwn,
+		&i.SoldAt,
+		&i.HasCome,
+	)
+	return i, err
+}
+
 const billsOfShifts = `-- name: BillsOfShifts :many
 with x as materialized (
   select ($1::bigint[])[i] as place, o.id, o.device_id, coalesce(o.series, '') as series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at,
@@ -1101,7 +1168,7 @@ said as (
   select w.entry, unnest(s.parties) as staff from waits w join sale.sale s on s.shop_id = $2::bigint and s.id = w.bill
   union select w.entry, unnest(o.parties) from waits w join sale.sale_other o on o.shop_id = $2::bigint and o.sale_id = w.bill
   union select w.entry, unnest(t.parties) from waits w join sale.sale_sent t on t.shop_id = $2::bigint and coalesce(t.event_id::text, t.id::text) = w.entry and t.body is not null
-  union select w.entry, r.returned_by from waits w join sale.sale_return r on r.shop_id = $2::bigint and r.sale_id = w.bill and r.returned_by is not null)
+  union select w.entry, unnest(array_remove(r.used_by || r.returned_by, null)) from waits w join sale.sale_return r on r.shop_id = $2::bigint and r.sale_id = w.bill)
 select e.parties::bigint[] as parties, e.only_costs::boolean as only_costs, count(*) as entries from (
   select w.only_costs, coalesce(array_agg(p.staff order by p.staff) filter (where p.staff is not null), '{}') as parties
   from waits w left join said p on p.entry = w.entry group by w.entry, w.only_costs) e
@@ -1143,7 +1210,7 @@ func (q *Queries) CountEntries(ctx context.Context, arg CountEntriesParams) ([]C
 
 const countKept = `-- name: CountKept :one
 select ((select count(*) from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.why <> 'unknown_fields'
-    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id))
+    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id) and not exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id and r.content = t.body))
   + (select count(*) from sale.sale_other o where o.shop_id = $1::bigint and o.device_id = $2
     and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id)))::bigint as kept
 `
@@ -1154,7 +1221,7 @@ type CountKeptParams struct {
 }
 
 // What the server holds of a device for people to look at, apart from its bills and what they closed. Not what came with a bill that is recorded:
-// a device with a newer program would soon have too much of it.
+// a device with a newer program would soon have too much of it. Nor what came again and is a return now, here and in all that follows.
 func (q *Queries) CountKept(ctx context.Context, arg CountKeptParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countKept, arg.Shop, arg.Device)
 	var kept int64
@@ -1166,7 +1233,7 @@ const entryParties = `-- name: EntryParties :many
 select s.parties, s.has_all_parties from sale.sale s where s.shop_id = $1::bigint and s.id = $2
 union all select o.parties, o.has_all_parties from sale.sale_other o where o.shop_id = $1::bigint and o.sale_id = $2
 union all select t.parties, t.has_all_parties from sale.sale_sent t where t.shop_id = $1::bigint and coalesce(t.event_id::text, t.id::text) = $3::text and t.body is not null
-union all select array_remove(array[r.returned_by], null), r.returned_by is not null from sale.sale_return r where r.shop_id = $1::bigint and r.sale_id = $2 and r.content is not null
+union all select array_remove(r.used_by || r.returned_by, null), r.returned_by is not null and not r.is_unproven from sale.sale_return r where r.shop_id = $1::bigint and r.sale_id = $2 and r.content is not null
 `
 
 type EntryPartiesParams struct {
@@ -2225,6 +2292,7 @@ used as (
         or exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why in ('paid_other', 'payment_wrong', 'rounding_wrong', 'change_other')) and sale.cash_of(b.shop_id, b.id) is not null
       from sale.sale b where b.shop_id = t.shop_id and b.event_id = t.event_id), t.why is not null) then coalesce(t.event_id::text, t.id::text) end as unread
     from sale.sale_sent t where t.shop_id = $6::bigint and t.device_id = x.device and coalesce(t.series, '') = x.series and t.device_seq between x.seq and x.until
+      and not exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id and r.content = t.body)
     union all select e.device_seq, e.event_id::text, null from sale.shift_event e where e.shop_id = $6::bigint and e.device_id = x.device and coalesce(e.series, '') = x.series and e.why is null and e.device_seq between x.seq and x.until
     union all select r.device_seq, 'return ' || r.id, null from sale.sale_return r where r.shop_id = $6::bigint and r.device_id = x.device and r.series = x.series and r.device_seq between x.seq and x.until offset 0) t
   union all select x.at, k.n, k.thing, k.unread from x join (
@@ -2449,14 +2517,14 @@ func (q *Queries) QueueBills(ctx context.Context, arg QueueBillsParams) ([]Queue
 
 const queueChecks = `-- name: QueueChecks :many
 with waits as materialized (
-  select c.id, c.sale_id, c.line_id, c.why from sale.sale_check c where c.shop_id = $1::bigint and c.sale_id = any ($2::bigint[]) and c.why <> all ($3::text[])
+  select c.id, c.sale_id, c.line_id, c.why, c.return_id, c.qty from sale.sale_check c where c.shop_id = $1::bigint and c.sale_id = any ($2::bigint[]) and c.why <> all ($3::text[])
     and not exists (select from sale.queue_closed d where d.shop_id = c.shop_id and d.check_id = c.id)),
 kinds as (select w.sale_id, w.why, count(distinct w.line_id) as lines from waits w group by w.sale_id, w.why),
 ranked as (
   select w.sale_id, w.line_id, row_number() over (partition by w.sale_id order by min(k.lines), w.line_id) as nth, count(*) over (partition by w.sale_id) as line_count
   from waits w join kinds k on k.sale_id = w.sale_id and k.why = w.why where w.line_id is not null group by w.sale_id, w.line_id)
-select w.sale_id, w.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(r.line_count, 0)::bigint as line_count
-from waits w left join ranked r on r.line_id = w.line_id left join sale.sale_line l on l.shop_id = $1::bigint and l.id = w.line_id
+select w.sale_id, w.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(r.line_count, 0)::bigint as line_count, b.return_no, w.qty as return_qty
+from waits w left join ranked r on r.line_id = w.line_id left join sale.sale_return b on b.shop_id = $1::bigint and b.id = w.return_id left join sale.sale_line l on l.shop_id = $1::bigint and l.id = w.line_id
   left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where w.line_id is null or r.nth <= $4::integer order by w.id
 `
@@ -2480,6 +2548,8 @@ type QueueChecksRow struct {
 	ServerTotal    *int64
 	ServerDiscount *int64
 	LineCount      int64
+	ReturnNo       *string
+	ReturnQty      *int32
 }
 
 // Each of them, with its line when it is about one. A bill may have thousands, so of each only some lines, those with the reason that the
@@ -2510,6 +2580,8 @@ func (q *Queries) QueueChecks(ctx context.Context, arg QueueChecksParams) ([]Que
 			&i.ServerTotal,
 			&i.ServerDiscount,
 			&i.LineCount,
+			&i.ReturnNo,
+			&i.ReturnQty,
 		); err != nil {
 			return nil, err
 		}
@@ -2566,11 +2638,12 @@ func (q *Queries) QueueClosings(ctx context.Context, arg QueueClosingsParams) ([
 
 const queueKept = `-- name: QueueKept :many
 with kept as (
-  select coalesce(b.id, 0) as bill, case when b.id is null then coalesce((select min(f.id) from sale.sale_sent f where f.shop_id = t.shop_id and f.event_id = t.event_id and f.why is not null), t.id) else 0 end as sent,
+  select coalesce(b.id, 0) as bill, case when b.id is null then coalesce((select min(f.id) from sale.sale_sent f where f.shop_id = t.shop_id and f.event_id = t.event_id and f.why is not null
+      and (exists (select from sale.queue_closed d where d.shop_id = f.shop_id and d.sent_id = f.id) or not exists (select from sale.sale_return r where r.shop_id = f.shop_id and r.event_id = f.event_id and r.content = f.body))), t.id) else 0 end as sent,
     case when exists (select from sale.sale_other o where o.shop_id = t.shop_id and o.sale_id = b.id and o.device_id = t.device_id and o.created_at = t.created_at) then 'other_content' else t.why end as why,
     t.created_at, t.device_id, coalesce(t.series, '') as series, t.device_seq, t.body
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = $1::bigint and t.why <> 'unknown_fields'
-    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id)
+    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id) and not exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id and r.content = t.body)
   union all select o.sale_id, 0, 'other_content', o.created_at, o.device_id, '', null, convert_to(o.content::text, 'UTF8') from sale.sale_other o join sale.sale b on b.shop_id = o.shop_id and b.id = o.sale_id
   where o.shop_id = $1::bigint and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id) and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why in ('other_fields', 'other_content')))
 select k.bill::bigint as bill, k.sent::bigint as sent, k.why::text as why, k.created_at, k.device_id, k.series::text as series, k.device_seq, octet_length(k.body)::bigint as bytes,
@@ -2679,6 +2752,43 @@ func (q *Queries) QueueReasonCounts(ctx context.Context, arg QueueReasonCountsPa
 	return items, nil
 }
 
+const returnedWithoutLot = `-- name: ReturnedWithoutLot :many
+select l.position, sum(c.qty)::integer as qty from sale.sale_check c join sale.sale_line l on l.shop_id = c.shop_id and l.id = c.line_id
+where c.shop_id = $1::bigint and c.sale_id = $2 and c.why = $3 and c.return_id is not null group by l.position
+`
+
+type ReturnedWithoutLotParams struct {
+	Shop int64
+	Sale int64
+	Why  string
+}
+
+type ReturnedWithoutLotRow struct {
+	Position int32
+	Qty      int32
+}
+
+// What came back of each line and had no lot then, so it is in no line of a return.
+func (q *Queries) ReturnedWithoutLot(ctx context.Context, arg ReturnedWithoutLotParams) ([]ReturnedWithoutLotRow, error) {
+	rows, err := q.db.Query(ctx, returnedWithoutLot, arg.Shop, arg.Sale, arg.Why)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReturnedWithoutLotRow
+	for rows.Next() {
+		var i ReturnedWithoutLotRow
+		if err := rows.Scan(&i.Position, &i.Qty); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const returnsOfLines = `-- name: ReturnsOfLines :many
 select t.id, t.condition, r.return_no, r.sale_id, coalesce(s.bill_no, '')::text as bill_no, case when $1::boolean then coalesce(r.reason, '') else '' end::text as reason
 from sale.sale_return_line t join sale.sale_return r on r.shop_id = t.shop_id and r.id = t.return_id join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
@@ -2741,7 +2851,8 @@ with x as materialized (
   from generate_subscripts($2::bigint[], 1) i join sale.shift_event o on o.shop_id = $3::bigint and o.id = ($2::bigint[])[i]
     left join sale.shift_event c on c.shop_id = o.shop_id and c.id = ($4::bigint[])[i])
 select x.place::bigint as place, v.return_id, v.is_by_time::boolean as is_by_time, v.is_given::boolean as is_given, (coalesce(case when v.is_by_time then v.created_at < x.count_at else v.device_seq < x.count_seq end, false)
-  and not exists (select from sale.sale_return r where r.shop_id = $3::bigint and r.id = v.return_id and r.event_id = any (x.unanswered)))::boolean as is_before, (case when p.id is null then v.amount is distinct from 0 else num_nulls(p.method, p.amount) > 0 end)::boolean as is_unknown, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+  and not exists (select from sale.sale_return r where r.shop_id = $3::bigint and r.id = v.return_id and r.event_id = any (x.unanswered)))::boolean as is_before, (case when p.id is null then v.amount is distinct from 0 else num_nulls(p.method, p.amount) > 0 end)::boolean as is_unknown,
+  (case when p.id is null then v.amount is distinct from 0 else p.method is null or p.method = 'cash' and p.amount is null end)::boolean as is_cash_unknown, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
 from x cross join lateral (
   select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened, a.amount from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq > x.seq and a.device_seq < x.next_seq and not a.is_by_time
   union all select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened, a.amount from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq is not null and a.series <> coalesce(x.series, '') and a.created_at >= x.at and a.is_by_time offset 0) v
@@ -2757,17 +2868,18 @@ type ReturnsOfShiftsParams struct {
 }
 
 type ReturnsOfShiftsRow struct {
-	Place     int64
-	ReturnID  int64
-	IsByTime  bool
-	IsGiven   bool
-	IsBefore  bool
-	IsUnknown bool
-	Method    string
-	Amount    int64
+	Place         int64
+	ReturnID      int64
+	IsByTime      bool
+	IsGiven       bool
+	IsBefore      bool
+	IsUnknown     bool
+	IsCashUnknown bool
+	Method        string
+	Amount        int64
 }
 
-// As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_unknown: nobody can tell this way or its amount, or any. is_before: that count came after it, and did not say that its cash was still there.
+// As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_unknown: nobody can tell this way or its amount, or any. is_cash_unknown: and it may be cash. is_before: that count came after it, and did not say that its cash was still there.
 func (q *Queries) ReturnsOfShifts(ctx context.Context, arg ReturnsOfShiftsParams) ([]ReturnsOfShiftsRow, error) {
 	rows, err := q.db.Query(ctx, returnsOfShifts,
 		arg.Places,
@@ -2789,6 +2901,7 @@ func (q *Queries) ReturnsOfShifts(ctx context.Context, arg ReturnsOfShiftsParams
 			&i.IsGiven,
 			&i.IsBefore,
 			&i.IsUnknown,
+			&i.IsCashUnknown,
 			&i.Method,
 			&i.Amount,
 		); err != nil {

@@ -1,9 +1,12 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
@@ -24,7 +27,7 @@ var pending = []report.Source{
 	{Kind: "product.unchecked", Title: "สินค้าที่ขายได้แต่ยังไม่ตรวจ", OpenAt: "/catalog/products?status=can_sell&unchecked=true",
 		Needs: []org.Right{org.EditGoods, org.Classify}, Count: catalog.CountUnchecked},
 	{Kind: "product.from_till", Title: "สินค้าที่เพิ่มจากหน้าขาย ยังไม่ได้เติมข้อมูลหรือยังไม่ยืนยันบาร์โค้ด", OpenAt: "/catalog/products?fromTill=true",
-		Needs: []org.Right{org.EditGoods}, Count: catalog.CountFromTill},
+		Needs: []org.Right{org.EditGoods}, List: fromTill},
 	{Kind: "product.picture_waiting", Title: "รูปสินค้าที่มีคนส่งมา รอกดรับหรือไม่รับ", OpenAt: "/catalog/waiting-pictures", // the page comes with the other part of #375
 		Needs: []org.Right{org.EditGoods}, Count: catalog.CountWaitingPictures},
 	{Kind: "label.choose_again", Title: "สินค้าที่ต้องเลือกหรือเขียนฉลากใหม่ เพราะข้อมูลสินค้าหรือฉลากที่ใช้เปลี่ยนไป", OpenAt: "/catalog/products",
@@ -53,27 +56,70 @@ var pending = []report.Source{
 		Needs: []org.Right{org.ManageCash}, Count: sale.CountShiftsKept},
 }
 
-// products tells of no product by itself. The page shows them: the first ones, as many as fit in an address.
-func products(find func(context.Context, db.Reader) ([]string, error)) func(context.Context, db.Reader) ([]report.Item, int64, string, error) {
-	return func(ctx context.Context, r db.Reader) (_ []report.Item, n int64, more string, err error) {
-		ids, err := find(ctx, r)
-		if len(ids) > 0 {
-			more = "?" + url.Values{"ids": ids[:min(len(ids), 100)]}.Encode()
+// fromTill tells of each product, and which of them its address opens. The address has them all, so the page can go on to the next.
+func fromTill(ctx context.Context, r db.Reader) (out report.Listed, err error) {
+	found, err := catalog.ListFromTill(ctx, r, 20)
+	all, isAway := found.All, false
+	mayPrice, ids := org.CallerOf(ctx).May(org.EditPrices), make([]string, len(all))
+	for i, one := range all {
+		ids[i] = strconv.FormatInt(one.ID, 10)
+	}
+	for i, one := range all {
+		var says []string
+		if mayPrice && one.Satang == nil {
+			says = append(says, "ยังไม่ได้ตั้งราคาปลีก")
+		} else if mayPrice {
+			says = append(says, fmt.Sprintf("ราคาปลีก %d.%02d บาท ต่อ 1 %s", *one.Satang/100, *one.Satang%100, one.Unit))
 		}
-		return nil, int64(len(ids)), more, err
+		if isAway = isAway || one.IsElsewhere; one.IsElsewhere {
+			says = append(says, "เพิ่มที่สาขาอื่น")
+		} else {
+			says = append(says, "เครื่อง "+one.Device, "คนเพิ่ม ตามที่เครื่องบอก "+*cmp.Or(one.By, new("ไม่ทราบ")))
+		}
+		out.Items = append(out.Items, report.Item{Title: one.Name, Detail: strings.Join(says, " · "), Since: one.At, Badge: one.Badge, IsElsewhere: one.IsElsewhere,
+			OpenAt: "/catalog/products?" + url.Values{"fromTill": {"true"}, "ids": ids, "open": ids[i : i+1]}.Encode()})
+	}
+	var notes []string
+	if !found.IsCompared {
+		notes = append(notes, "ยังเทียบชื่อยาไม่ได้ จึงเรียงตามที่ค้างนานที่สุด ดูเองก่อนยืนยันว่าเป็นยาหรือไม่")
+	} else if len(all) > 0 && all[0].Badge != "" {
+		notes = append(notes, "เรียงตัวที่ชื่อคล้ายยาก่อน แล้วตัวที่มีคำตรงกับชื่อยา แล้วตัวที่ค้างนานที่สุด")
+	}
+	if isAway {
+		notes = append(notes, "ตัวที่เพิ่มที่สาขาอื่นอยู่ท้ายของแต่ละกลุ่ม")
+	}
+	if found.Cut > 0 {
+		notes = append(notes, fmt.Sprintf("มี %d ตัวที่ชื่อยาวมาก เทียบชื่อยาได้เฉพาะช่วงแรกของชื่อ", found.Cut))
+	}
+	if found.IsCompared && found.N > catalog.MostCompared {
+		notes = append(notes, fmt.Sprintf("เทียบชื่อยาเฉพาะ %d ตัวที่ค้างนานที่สุด ที่เหลือยังไม่ได้เทียบ", catalog.MostCompared))
+	}
+	out.N, out.Note = found.N, strings.Join(notes, " · ")
+	return out, err
+}
+
+// products tells of no product by itself. The page shows them: the first ones, as many as fit in an address.
+func products(find func(context.Context, db.Reader) ([]string, error)) func(context.Context, db.Reader) (report.Listed, error) {
+	return func(ctx context.Context, r db.Reader) (out report.Listed, err error) {
+		ids, err := find(ctx, r)
+		if out.N = int64(len(ids)); len(ids) > 0 {
+			out.More = "?" + url.Values{"ids": ids[:min(len(ids), 100)]}.Encode()
+		}
+		return out, err
 	}
 }
 
-func shifts(passed bool) func(context.Context, db.Reader) ([]report.Item, int64, string, error) {
-	return func(ctx context.Context, r db.Reader) (items []report.Item, n int64, more string, err error) {
+func shifts(passed bool) func(context.Context, db.Reader) (report.Listed, error) {
+	return func(ctx context.Context, r db.Reader) (out report.Listed, err error) {
 		now := time.Now()
 		all, n, err := sale.OpenShifts(ctx, r, passed, now)
+		out.N = n
 		for _, one := range all {
-			items = append(items, report.Item{Title: one.Device, Detail: one.Opener, Since: one.Since, OpenAt: fmt.Sprintf("/sale/shifts?shift=%d", one.ID)})
+			out.Items = append(out.Items, report.Item{Title: one.Device, Detail: one.Opener, Since: one.Since, OpenAt: fmt.Sprintf("/sale/shifts?shift=%d", one.ID)})
 		}
 		if len(all) > 0 {
-			more = sale.DaysFrom(all[0].Day, now)
+			out.More = sale.DaysFrom(all[0].Day, now)
 		}
-		return items, n, more, err
+		return out, err
 	}
 }
