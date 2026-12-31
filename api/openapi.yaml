@@ -2653,6 +2653,20 @@ paths:
               schema: { $ref: "#/components/schemas/ProductLabels" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/label-phrases:
+    get:
+      tags: [label]
+      operationId: listLabelPhrases
+      x-permission: edit-products
+      summary: The phrases of the central data that somebody can put on a label
+      responses:
+        "200":
+          description: Those that are in use, as they are now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LabelPhrases" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/products/{id}/chosen-label:
     put:
       tags: [label]
@@ -3779,10 +3793,10 @@ components:
             unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open.
             cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and
             it has no staffId and no amount. Nobody opens nextShiftId again.
-            Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return of the shift that returnGoods did not answer yet, so its cash was still in what was counted.
+            Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return that returnGoods did not answer yet, so its cash was still in what was counted: of whatever shift,
+            also one that was closed or counted before, but not from before somebody opened a shift and said what was in the drawer, as that had it.
             settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and
-            false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count, but of whatever shift, also one that was counted
-            before: each that the device still does not know of, as its cash is in the drawer. Not one from before somebody opened a shift and said what was in the drawer, as that had it. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before.
+            false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before.
             Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored.
             Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
           items: { type: string }
@@ -6119,6 +6133,19 @@ components:
         text: { type: string, description: "As it is printed. With a phrase it has to be that phrase with its numbers, so that nobody accepts words that they did not see" }
         phrase: { type: [string, "null"], description: "The code of a phrase of the central data. Null: words of the shop" }
         numbers: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/OwnNumber" }, description: "One for each mark of the phrase, and none without a phrase" }
+    LabelPhrases:
+      type: object
+      required: [phrases]
+      properties:
+        phrases: { type: array, items: { $ref: "#/components/schemas/LabelPhrase" } }
+    LabelPhrase:
+      type: object
+      required: [code, part, text, marks]
+      properties:
+        code: { type: string, description: To say it in OwnLine }
+        part: { type: string, enum: [indication, usage, time, warning, storage], description: "What it is about. usage: how much or how often, and nobody says which" }
+        text: { type: string, description: "With {n} or another mark where a number goes" }
+        marks: { type: array, items: { type: string }, description: "Such as n, each once and in the order of the text" }
     OwnNumber:
       type: object
       required: [mark, value]

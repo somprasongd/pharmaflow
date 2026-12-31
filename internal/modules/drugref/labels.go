@@ -77,6 +77,30 @@ func (*Service) Phrases(ctx context.Context, r db.Reader, codes []string, revisi
 	return byCode, byRevision, err
 }
 
+// PhraseToChoose is a phrase in use, with its marks in the order of the text.
+type PhraseToChoose struct {
+	Code, Part, Text string
+	Marks            []string
+}
+
+var markIn = regexp.MustCompile(`\{([a-z_]+)\}`)
+
+// PhrasesToChoose gives all that a person may put on a label.
+func (*Service) PhrasesToChoose(ctx context.Context, r db.Reader) ([]PhraseToChoose, error) {
+	rows, err := drugrefdb.New(r).ListPhrasesToChoose(ctx)
+	all := make([]PhraseToChoose, 0, len(rows))
+	for _, p := range rows {
+		one := PhraseToChoose{p.Code, p.Part, p.TextTh, []string{}}
+		for _, m := range markIn.FindAllStringSubmatch(p.TextTh, -1) {
+			if !slices.Contains(one.Marks, m[1]) {
+				one.Marks = append(one.Marks, m[1])
+			}
+		}
+		all = append(all, one)
+	}
+	return all, err
+}
+
 type Source struct {
 	Kind, Title, URL string
 	Section          *string

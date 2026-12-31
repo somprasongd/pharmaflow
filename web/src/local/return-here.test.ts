@@ -398,8 +398,11 @@ test('PAY-08/S68 one that was kept before the shift was cut stays in that shift 
   const { shiftId } = await page.row(20)
   const { uncounted, netSatang } = await page.view() as Awaited<ReturnType<typeof page.view>> & { netSatang?: number }
   expect([uncounted.map((each) => each.id), netSatang, (await page.rows.toArray()).filter((r) => r.kind === 'return').length]).toEqual([[shiftId], 0, 1])
-  await page.rows.add({ ...(await page.row(20)), id: uuid(40), seq: 40, kind: 'close' })
+  await page.rows.add({ ...(await page.row(20)), id: uuid(40), seq: 40, kind: 'close', gave: undefined })
   expect(await page.returns.giveBack(back(20))).toEqual({ ...yes(1000, true), over: 'closed' })
+  expect((await page.look(1)).returns.map((r) => r.over)).toEqual(['closed'])
+  await page.rows.update(uuid(20), { amountSatang: 0 }) // none of it was cash
+  expect((await page.look(1)).returns.map((r) => r.over)).toEqual([null])
 })
 test('PAY-08/S67 a cut that nobody can read any more says nothing of a return, so goods still come back', async () => {
   const page = await ready()
@@ -457,7 +460,7 @@ test.each<[string, (typeof keepSending)[]]>([['all are sent', [keepSending, keep
   await until(async () => expect((await page.bills.get(uuid(4)))?.state).toBe('sent'))
   expect([...new Set(order)]).toEqual([2, 3, 4, 5, 6, 7])
 })
-test('PAY-08/S60 a cut goes after the bill before it, then the return that is of the next shift, and then the bill after both', async () => {
+test('PAY-08/S60 PAY-08/S103 a cut goes after the bill before it, then the return that is of the next shift, and then the bill after both, and a count knows that the money of that is out', async () => {
   const [later, cutoffs] = [8 * 3_600_000, { mode: 'cut', times: [{ minute: 18 * 60, weekdays: [1, 2, 3, 4, 5, 6, 7], since: noon - day }] }]
   const page = await ready()
   await page.pull({ settings: { ...settings, cutoffs } })
@@ -471,6 +474,9 @@ test('PAY-08/S60 a cut goes after the bill before it, then the return that is of
   expect(new Set(order)).toEqual(new Set([1, 2, 3, 4, 5]))
   expect(of([1, 3, 4, 5])).toEqual(of([1, 3, 4, 5]).toSorted((a, b) => a - b))
   expect([order.indexOf(2) < order.indexOf(4), (await page.row(21)).isKept, await page.view()]).toMatchObject([true, true, { netSatang: 1000, returnedSatang: 1000 }])
+  const { seen } = await page.view()
+  expect(await page.shifts.add({ till: here, id: uuid(90), shiftId: 'shift' in seen ? seen.shift.id : null, staffId: 3, at: noon + later + 2, what: { kind: 'settle', amountSatang: 5000, isClosing: false } })).toMatchObject({ is: 'added' })
+  expect([(await page.row(90)).text.includes('unknownReturns'), await page.view()]).toMatchObject([false, { seen: { shift: { floatSatang: 4000 } }, expectedSatang: 5000 }])
 })
 test('OFF-01/S423 a return that goes before a bill waits for the events before it as well', async () => {
   const page = await given(1)

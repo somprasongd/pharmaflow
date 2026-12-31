@@ -141,7 +141,7 @@ export function MergeProduct({ seen, ofBill, hints, finder, balanceOf, mayClassi
   const takeOff = its.units?.find(({ isBase, barcodes }) => !isBase && barcodes.length > 0)
   const known = takeOff ? 'barcode_on_unit' : !main ? undefined : main.mergedInto ? 'main_merged' : main.cannotSellBecause.some((code) => !ofShop.includes(code)) ? 'main_cannot_be_sold' : needsPharmacistTo(its, main) && !mayClassify ? 'pharmacist_only' : undefined
   const why = known ? { code: known } : refused
-  const [wasDrug, isDrugThen] = [mayBeDrug(its), !!main && mayBeDrug(main)]
+  const [wasDrug, isDrugThen] = [mayBeDrug(its), main?.details.kind === 'drug']
   /** As Differs in till_product.go: a bill that says something else of a drug waits for people. */
   const isSameClass = main?.details.kind === its.details.kind && main?.details.legalClass === its.details.legalClass
   const price = unit && priceOf(mainPrices.error ? undefined : mainPrices.data, unit.id)
@@ -183,7 +183,7 @@ export function MergeProduct({ seen, ofBill, hints, finder, balanceOf, mayClassi
             {!known && (main.units
               ? <Saving value={busy || isUnsure}><SelectField label={`1 ${baseUnit} ของ ${its.details.tradeName} เท่ากับหน่วยใดของ ${name}`} options={[['', 'ยังไม่ได้เลือก'], ...main.units.map((each): [string, string] => [`${each.id}`, `1 ${unitWords(each, main.details.baseUnit)}`])]} value={`${unit?.id ?? ''}`} onChange={(id) => { setRefused(undefined); setUnitId(Number(id) || undefined) }} /></Saving>
               : <Notice kind="unknown" title="ไม่ทราบหน่วยของตัวที่เลือก" actions={<Button variant="outline" size="sm" busy={isFetching} onClick={() => void refetch()}>ลองใหม่</Button>}>จึงยังรวมไม่ได้</Notice>)}
-            {!known && isDrugThen && !wasDrug && <Notice kind="warn" title="รวมแล้วของนี้จะนับเป็นยา">{name} เป็นยาหรืออาจเป็นยา หน้าขายจะใช้ด่านของยากับของนี้</Notice>}
+            {!known && isDrugThen && !wasDrug && <Notice kind="warn" title="รวมแล้วของนี้จะนับเป็นยา">{name} เป็นยา หน้าขายจะใช้ด่านของยากับของนี้</Notice>}
             {!known && wasDrug && !isDrugThen && <Notice kind="warn" title="รวมแล้วของนี้จะไม่นับเป็นยา">{name} ไม่ใช่ยา หน้าขายจะไม่ใช้ด่านของยากับของนี้ ดูให้แน่ก่อน</Notice>}
             {!known && ofBill && isDrugThen && !isSameClass && <Notice kind="warn" title="บิลถัดไปอาจยังเข้าคิวตรวจ">บิลที่เครื่องนั้นขายไม่ตรงกับประเภทยาของ {name} ยังเข้าคิว จนกว่าเครื่องจะได้ข้อมูลใหม่</Notice>}
             {!known && ofBill && its.fromTill?.classSaid && !main.checkedAt && <Notice kind="warn" title={`ยังไม่มีเภสัชกรยืนยัน ${name}`}>บิลถัดไปที่ขายเป็นยาอาจยังเข้าคิวตรวจ จนกว่าจะยืนยันที่หน้าสินค้านั้น</Notice>}

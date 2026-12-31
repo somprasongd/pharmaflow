@@ -81,25 +81,52 @@ func (e LabelDoseSource) Valid() bool {
 
 // Defines values for LabelLineField.
 const (
-	Dose      LabelLineField = "dose"
-	Frequency LabelLineField = "frequency"
-	Meal      LabelLineField = "meal"
-	UsedFor   LabelLineField = "used_for"
-	Warning   LabelLineField = "warning"
+	LabelLineFieldDose      LabelLineField = "dose"
+	LabelLineFieldFrequency LabelLineField = "frequency"
+	LabelLineFieldMeal      LabelLineField = "meal"
+	LabelLineFieldUsedFor   LabelLineField = "used_for"
+	LabelLineFieldWarning   LabelLineField = "warning"
 )
 
 // Valid indicates whether the value is a known member of the LabelLineField enum.
 func (e LabelLineField) Valid() bool {
 	switch e {
-	case Dose:
+	case LabelLineFieldDose:
 		return true
-	case Frequency:
+	case LabelLineFieldFrequency:
 		return true
-	case Meal:
+	case LabelLineFieldMeal:
 		return true
-	case UsedFor:
+	case LabelLineFieldUsedFor:
 		return true
-	case Warning:
+	case LabelLineFieldWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LabelPhrasePart.
+const (
+	LabelPhrasePartIndication LabelPhrasePart = "indication"
+	LabelPhrasePartStorage    LabelPhrasePart = "storage"
+	LabelPhrasePartTime       LabelPhrasePart = "time"
+	LabelPhrasePartUsage      LabelPhrasePart = "usage"
+	LabelPhrasePartWarning    LabelPhrasePart = "warning"
+)
+
+// Valid indicates whether the value is a known member of the LabelPhrasePart enum.
+func (e LabelPhrasePart) Valid() bool {
+	switch e {
+	case LabelPhrasePartIndication:
+		return true
+	case LabelPhrasePartStorage:
+		return true
+	case LabelPhrasePartTime:
+		return true
+	case LabelPhrasePartUsage:
+		return true
+	case LabelPhrasePartWarning:
 		return true
 	default:
 		return false
@@ -281,6 +308,29 @@ type LabelLine struct {
 
 // LabelLineField defines model for LabelLineField.
 type LabelLineField string
+
+// LabelPhrase defines model for LabelPhrase.
+type LabelPhrase struct {
+	// Code To say it in OwnLine
+	Code string `json:"code"`
+
+	// Marks Such as n, each once and in the order of the text
+	Marks []string `json:"marks"`
+
+	// Part What it is about. usage: how much or how often, and nobody says which
+	Part LabelPhrasePart `json:"part"`
+
+	// Text With {n} or another mark where a number goes
+	Text string `json:"text"`
+}
+
+// LabelPhrasePart What it is about. usage: how much or how often, and nobody says which
+type LabelPhrasePart string
+
+// LabelPhrases defines model for LabelPhrases.
+type LabelPhrases struct {
+	Phrases []LabelPhrase `json:"phrases"`
+}
 
 // LabelSet defines model for LabelSet.
 type LabelSet struct {
@@ -584,6 +634,9 @@ type DecideOwnLabelJSONRequestBody = OwnLabelDecision
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListLabelPhrases The phrases of the central data that somebody can put on a label
+	// (GET /api/label-phrases)
+	ListLabelPhrases(c fiber.Ctx) error
 	// ChooseProductLabel Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
 	// (PUT /api/products/{id}/chosen-label)
 	ChooseProductLabel(c fiber.Ctx, id Id) error
@@ -609,6 +662,24 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc fiber.Handler
 type HandlerMiddlewareFunc func(c fiber.Ctx, next fiber.Handler) error
+
+// ListLabelPhrases operation middleware
+func (siw *ServerInterfaceWrapper) ListLabelPhrases(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListLabelPhrases(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
 
 // ChooseProductLabel operation middleware
 func (siw *ServerInterfaceWrapper) ChooseProductLabel(c fiber.Ctx) error {
@@ -797,6 +868,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/products/:id/labels", wrapper.ListProductLabels)
 
+	router.Get(options.BaseURL+"/api/label-phrases", wrapper.ListLabelPhrases)
+
 	router.Put(options.BaseURL+"/api/products/:id/chosen-label", wrapper.ChooseProductLabel)
 
 	router.Put(options.BaseURL+"/api/products/:id/own-label", wrapper.WriteOwnLabel)
@@ -806,6 +879,34 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 }
 
 type ProblemJSONResponse Problem
+
+type ListLabelPhrasesRequestObject struct {
+}
+
+type ListLabelPhrasesResponseObject interface {
+	VisitListLabelPhrasesResponse(ctx fiber.Ctx) error
+}
+
+type ListLabelPhrases200JSONResponse LabelPhrases
+
+func (response ListLabelPhrases200JSONResponse) VisitListLabelPhrasesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListLabelPhrasesdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListLabelPhrasesdefaultJSONResponse) VisitListLabelPhrasesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
 
 type ChooseProductLabelRequestObject struct {
 	Id   Id `json:"id"`
@@ -954,6 +1055,9 @@ func (response GetLabelSetdefaultJSONResponse) VisitGetLabelSetResponse(ctx fibe
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListLabelPhrases The phrases of the central data that somebody can put on a label
+	// (GET /api/label-phrases)
+	ListLabelPhrases(ctx context.Context, request ListLabelPhrasesRequestObject) (ListLabelPhrasesResponseObject, error)
 	// ChooseProductLabel Choose a label for a product, or stop using the one that was chosen, for every shop of the legal entity
 	// (PUT /api/products/{id}/chosen-label)
 	ChooseProductLabel(ctx context.Context, request ChooseProductLabelRequestObject) (ChooseProductLabelResponseObject, error)
@@ -991,6 +1095,31 @@ type strictHandler struct {
 // validation. It is defined here as well so generated code does not import the
 // middleware; keep it in sync with fibermiddleware.ValidatedBodyLocalsKey.
 const validatedBodyLocalsKey = "x-oapi-codegen-validated-body"
+
+// ListLabelPhrases operation middleware
+func (sh *strictHandler) ListLabelPhrases(ctx fiber.Ctx) error {
+	var request ListLabelPhrasesRequestObject
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListLabelPhrases(ctx.Context(), request.(ListLabelPhrasesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListLabelPhrases")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListLabelPhrasesResponseObject); ok {
+		if err := validResponse.VisitListLabelPhrasesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
 
 // ChooseProductLabel operation middleware
 func (sh *strictHandler) ChooseProductLabel(ctx fiber.Ctx, id Id) error {

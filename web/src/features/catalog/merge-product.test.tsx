@@ -159,6 +159,12 @@ test('POS-03/S170 what is no drug and goes to one is said to count as a drug, be
   await push(merge)
   expect(says()).toContain('ของนี้จึงนับเป็นยาแล้ว')
 })
+test('POS-03/S170 nothing is said of a main product that somebody said was a drug, and that is none now', async () => {
+  products[2] = product(2, 'Made-up main', {}, { fromTill: { saidAt: null, saidBy: null, classSaid: { legalClass: 'general', saidAt: null, saidBy: null } } })
+  await pick(2)
+  await take(21)
+  expect([says().includes('รวมแล้วขายเป็น'), says().includes('จะนับเป็นยา')]).toEqual([true, false])
+})
 
 test.each<[string, Partial<ProductDetails>, Partial<Product>, number, boolean]>([
   ['a drug into what is none', { kind: 'drug', legalClass: 'general' }, {}, 2, false],
