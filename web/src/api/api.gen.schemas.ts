@@ -17,6 +17,24 @@ export interface PayChannelInSet {
   needsReference: boolean;
 }
 
+export interface CutoffInSet {
+  /** As in CutoffTime */
+  minute: number;
+  weekdays: number[];
+  /** By the clock of the database, when this time was saved as it is, or the mode changed after that. No till cuts at a time of it before this */
+  since: string;
+}
+
+/**
+ * When this shop wants its shifts cut. Not there: it never said. Whoever cannot read it sells as if it were not there
+ */
+export interface CutoffsInSet {
+  /** As CutoffMode. A newer server may have more */
+  mode: string;
+  /** Only those that are on */
+  times: CutoffInSet[];
+}
+
 /**
  * The first three are the topics of the settings that nobody confirmed. needsShift is null: a shop cannot say it yet
  */
@@ -36,6 +54,7 @@ export interface SettingsInSet {
   asksPinAgain: boolean;
   /** Those in use. Cash is always there and is not one of them */
   payChannels: PayChannelInSet[];
+  cutoffs?: CutoffsInSet;
 }
 
 /**
@@ -2275,6 +2294,41 @@ export interface PayChannelToSave {
   needsReference: boolean;
   isRetired: boolean;
   /** The one that came with it. 0 for a new one */
+  version: number;
+}
+
+/**
+ * cut: the till begins another shift by itself, and somebody still has to count the money of the one before. remind: it only says so
+ */
+export type CutoffMode = typeof CutoffMode[keyof typeof CutoffMode];
+
+
+export const CutoffMode = {
+  cut: 'cut',
+  remind: 'remind',
+} as const;
+
+export interface CutoffTime {
+  /** Of the day in Thailand: 1080 is 18:00 */
+  minute: number;
+  /**
+     * 1 is Monday and 7 is Sunday. At least one
+     * @maxItems 7
+     */
+  weekdays: number[];
+  isOn: boolean;
+}
+
+export interface CutoffPlan {
+  mode: CutoffMode;
+  /** 5 to 720. The owner is told of a shift that nobody counted for longer than this */
+  countMinutes: number;
+  /**
+     * At most 20, and no time twice on one day, also when one of them is off
+     * @maxItems 20
+     */
+  times: CutoffTime[];
+  /** The one that came with it */
   version: number;
 }
 

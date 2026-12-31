@@ -49,6 +49,16 @@ sql:
         emit_pointers_for_null_types: true
   - engine: postgresql
     schema: db/migrations
+    queries: internal/modules/cash/internal/cashdb/queries.sql
+    gen:
+      go:
+        package: cashdb
+        out: internal/modules/cash/internal/cashdb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true
+  - engine: postgresql
+    schema: db/migrations
     queries: internal/modules/drugref/internal/drugrefdb/queries.sql
     gen:
       go:

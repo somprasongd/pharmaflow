@@ -56,7 +56,8 @@ var Sentences = map[string]string{
 	channelAdded:          "เพิ่มช่องทางรับเงิน",
 	channelChanged:        "แก้ เลิกใช้ หรือเปิดใช้ช่องทางรับเงิน",
 	colorModeChanged:      "เปลี่ยนโหมดสีของเครื่อง",
-	"bill.returned":       "คืนสินค้าจากบิล", // of the package sale
+	"bill.returned":       "คืนสินค้าจากบิล",      // of the package sale
+	"cutoff_plan.changed": "แก้เวลาปิดยอดของสาขา", // of the package cash
 	postAdded:             "บันทึกเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
 	postChanged:           "แก้รายการเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
 	postCancelled:         "ยกเลิกรายการเภสัชกรผู้มีหน้าที่ปฏิบัติการหรือผู้แทน",
