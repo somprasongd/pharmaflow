@@ -101,6 +101,10 @@ func hasPIN(t *testing.T, owner *pgxpool.Pool, pin string, staff ...int64) {
 	}
 }
 
+// pinTries has what somebody tried. The server also writes in that table that its clock went back (SYS-03/S34), and that of a
+// virtual machine does so now and then, also while a test runs.
+const pinTries = "org.pin_attempt where source <> 'clock'"
+
 // later lets time pass: everything that was tried or used moves back.
 func later(t *testing.T, owner *pgxpool.Pool, by string) {
 	t.Helper()
@@ -604,13 +608,13 @@ func TestWrongPIN(t *testing.T) {
 			t.Errorf("SYS-03/S17 the wrong PIN before %d minutes: %s", minutes, got)
 		}
 		later(t, owner, fmt.Sprintf("%d minutes", minutes-1))
-		tries := rows(t, owner, "select count(*)::text from org.pin_attempt")
+		tries := rows(t, owner, "select count(*)::text from "+pinTries)
 		for i := range 4 {
 			if got := try(i, goodPIN); got != "pin_paused" {
 				t.Errorf("SYS-03/S17 SYS-03/S18 a right PIN in the pause of %d minutes: %s", minutes, got)
 			}
 		}
-		if n := rows(t, owner, "select count(*)::text from org.pin_attempt"); n != tries {
+		if n := rows(t, owner, "select count(*)::text from "+pinTries); n != tries {
 			t.Errorf("SYS-03/S18 the pause counts: %s tries, were %s", n, tries)
 		}
 		if is := now(t, s, second); is != fmt.Sprint(floats) && minutes == 5 {
@@ -636,7 +640,7 @@ func TestWrongPIN(t *testing.T) {
 	if all := atOnce(t, 20, func(i int) error { return s.unlock(t.Context(), devices[i%2], floats, wrongPIN) }); times(all, "wrong_pin") != 4 || times(all, "pin_paused") != 16 {
 		t.Errorf("SYS-03/S19 %v", all)
 	}
-	if n := rows(t, owner, "select count(*) || ' ' || count(*) filter (where result = 'wrong') from org.pin_attempt"); n != "5 5" {
+	if n := rows(t, owner, "select count(*) || ' ' || count(*) filter (where result = 'wrong') from "+pinTries); n != "5 5" {
 		t.Errorf("SYS-03/S19 %s were checked, want 5", n)
 	}
 }
@@ -682,7 +686,7 @@ func TestWrongPINIsSavedFirst(t *testing.T) {
 	if err := soon.From(t, "the answer after the attempt is saved", answer); said(err) != "wrong_pin" {
 		t.Errorf("SYS-03/S16 after it is saved: %v", err)
 	}
-	if got := rows(t, owner, "select concat_ws(' ', staff_id, at_shop_id, device_id, source, result) from org.pin_attempt"); got != "3 1 1 unlock wrong" {
+	if got := rows(t, owner, "select concat_ws(' ', staff_id, at_shop_id, device_id, source, result) from "+pinTries); got != "3 1 1 unlock wrong" {
 		t.Errorf("SYS-03/S16 saved %q", got)
 	}
 	exec(t, owner, "create or replace function public.slow() returns trigger language plpgsql as $$ begin raise exception 'the disk is full'; end $$")
@@ -1389,7 +1393,7 @@ func TestSetPIN(t *testing.T) {
 	if times(all, "<nil>") != 1 || times(all, "wrong_code") != 1 {
 		t.Errorf("SYS-03/S21 the same code at once: %v", all)
 	}
-	if got := rows(t, owner, "select string_agg(source || ' ' || result, ', ' order by id) from org.pin_attempt"); got != "code wrong, code wrong, code right, code wrong" {
+	if got := rows(t, owner, "select string_agg(source || ' ' || result, ', ' order by id) from "+pinTries); got != "code wrong, code wrong, code right, code wrong" {
 		t.Errorf("SYS-03/S21 counted: %s", got)
 	}
 	exec(t, owner, "delete from org.pin_attempt; delete from org.staff_pin where staff_id = 3")
