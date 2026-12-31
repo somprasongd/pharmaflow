@@ -475,7 +475,7 @@ paths:
       parameters:
         - { name: since, in: query, schema: { type: string, format: date-time }, description: From this moment on }
         - { name: until, in: query, schema: { type: string, format: date-time }, description: Before this moment }
-        - { name: staffId, in: query, schema: { type: integer, format: int64 }, description: Only what this person did }
+        - { name: staffId, in: query, schema: { type: integer, format: int64 }, description: "Only what this person did, also what they gave back to customers while there was no server" }
         - { name: about, in: query, schema: { $ref: "#/components/schemas/TraceKind" }, description: Only saves that changed this kind of thing. Each comes with all its rows }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
@@ -2356,6 +2356,7 @@ paths:
         - { name: to, in: query, schema: { type: string, maxLength: 10 } }
         - { name: deviceId, in: query, schema: { type: integer, format: int64 } }
         - { name: closed, in: query, schema: { type: boolean }, description: "false: only those that nobody closed" }
+        - { name: waiting, in: query, schema: { type: boolean }, description: "true: only those that were cut and that nobody closed, and false only the others" }
         - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before, with the same filters and with from and to of that answer" }
       responses:
         "200":
@@ -2898,6 +2899,7 @@ components:
         tillId: { type: string, format: uuid, description: "Only when this device added the product during a sale: the number that it made for it" }
         pictureId: { type: integer, format: int64, description: "The picture that everybody sees, never one that waits. Not there: it has none, its name or strength changed and nobody said yet that the picture still fits, or showPictures is false" }
         isQuick: { type: boolean, description: "True, or not there: it is one of the quick buttons of this shop. A suspended one is too" }
+        replaces: { type: array, items: { $ref: "#/components/schemas/ReplacedInSet" }, description: "The products that somebody said are the same thing as this one, and that are not in the set any more. Not there: none" }
         cannotSellBecause: { type: array, items: { $ref: "#/components/schemas/CannotSell" } }
         timesSold: { type: [integer, "null"], format: int32, description: "Always null for now" }
         product:
@@ -2912,6 +2914,14 @@ components:
             legalClass: { type: [string, "null"] }
             hasIngredient: { type: [boolean, "null"] }
         units: { type: array, items: { $ref: "#/components/schemas/UnitInSet" }, description: "Also those that are retired. The base unit first" }
+    ReplacedInSet:
+      type: object
+      required: [productId, unitId, factor]
+      properties:
+        productId: { type: integer, format: int64 }
+        tillId: { type: string, format: uuid, description: "As in ProductInSet: only when this device added it" }
+        unitId: { type: integer, format: int64, description: "The unit of this product that is as much as one base unit of the other" }
+        factor: { type: integer, format: int32, description: "Of that unit" }
     UnitInSet:
       type: object
       required: [id, name, factor, retiredAt, barcodes, prices]
@@ -3154,6 +3164,7 @@ components:
         qtyBase: { type: [integer, "null"], format: int32, description: "What was sold, in the base unit as every quantity here. Null: not known" }
         netSatang: { type: [integer, "null"], format: int64, description: "What all of the line came to, after its part of the discount of the bill. After n came back in all, the customer has netSatang × n ÷ qtyBase of it, rounded down" }
         lacksQty: { type: integer, format: int32, description: "What still has no lot, because it was sold before the goods came in. That cannot come back yet" }
+        returnedNoLotQty: { type: integer, format: int32, minimum: 1, description: "What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some" }
         lots: { type: array, items: { $ref: "#/components/schemas/BillReturnableLot" }, description: "Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back" }
     BillReturnableLot:
       type: object
@@ -3180,7 +3191,8 @@ components:
         deviceName: { type: string }
         isVoid: { type: boolean, description: The whole bill was cancelled }
         amountSatang: { type: [integer, "null"], format: int64, description: "What the customer got. Null: not known, and then why of BillReturns is bill_amount_unknown" }
-        reason: { type: string, description: "As somebody typed it, so it may say something about health. Not there without the right refund" }
+        reason: { type: string, description: "As somebody typed it, so it may say something about health. Not there without the right refund, or see isReasonUnknown" }
+        isReasonUnknown: { type: boolean, description: "true: it was made without the server, and has no reason that can be read. Only there then, and only for who has the right refund" }
         lines: { type: array, items: { $ref: "#/components/schemas/BillReturnedLine" } }
         payments: { type: array, items: { $ref: "#/components/schemas/BillReturnPaid" } }
     BillReturnPaid:
@@ -3340,6 +3352,7 @@ components:
         line: { type: integer, format: int32, description: "From 1. Not there: it is about the whole bill" }
         returnNo: { type: string, description: "It is about this return of the bill, that a device made without the server" }
         qty: { type: integer, format: int32, description: "Of a return: about how many of the line, in the base unit" }
+        returnedCashSatang: { type: integer, format: int64, description: "Of a return: what the customer got in cash for all of it, the same with each of its reasons. Not there with returnNo: not known" }
         why: { type: string, description: "A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too" }
     BillQueueReasonCount:
       type: object
@@ -3420,8 +3433,10 @@ components:
         deviceCode: { type: string, description: "Two devices may have one name when one of them was revoked, but never one code" }
         beganAt: { type: [string, "null"], format: date-time, description: "openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it. The order and the dates go by it. Null: its clock cannot be right, and they go by when it came" }
         isClosed: { type: boolean }
-        isPassed: { type: boolean, description: "No closing came and nobody can close it any more: the device opened another one after it, or was revoked. It may have been closed there" }
+        isPassed: { type: boolean, description: "No closing came and nobody can close it any more: the device opened another one after it, though it had not cut this one, or was revoked. It may have been closed there" }
         acknowledged: { $ref: "#/components/schemas/ShiftAck" }
+        cutAt: { type: string, format: date-time, description: "The time of the shop at which the device cut it. Without isClosed it waits for somebody to count. Not there: it was not cut, or closed before that" }
+        openedAtCut: { type: string, format: date-time, description: "cutAt of the shift before, when this one went on after that. Nobody opened it, and floatSatang is not known. Not there: it was opened otherwise" }
         openedAt: { type: [string, "null"], format: date-time }
         openedById: { type: [integer, "null"], format: int64 }
         openedByName: { type: [string, "null"] }
@@ -3437,7 +3452,9 @@ components:
           description: >-
             Why people have to look at it, each once: those of its events, and not_opened: nobody opened it, or that did not come yet. opened_again, closed_again: that happened more than once, so there may be another
             countedSatang among its events. overlap: the device opened the next shift before this one was closed, or this one before the last one was. before_open, after_close: something has a number before it was opened or
-            after it was closed. order_unknown: money or a count came in another series than the close, so nobody can tell which was first
+            after it was closed or cut. order_unknown: money or a count came in another series than the close or the cut, so nobody can tell which was first.
+            cut_other: the shop does not say now that its shifts are cut at cutAt, and somebody may have changed that later, or that is before the shift began. staff_not_unlocked, staff_pin_wrong, staff_in_pause and staff_unproven: the unlocks of the device do not say that whoever moved cash
+            used it. These four are only there for who may see cash
           items: { type: string }
         cash: { $ref: "#/components/schemas/ShiftCash" }
     ShiftAck:
@@ -3516,6 +3533,7 @@ components:
         reason: { type: [string, "null"], description: "Of money that went in or out. Always null for close, which has it in shown" }
         pieces: { type: array, items: { $ref: "#/components/schemas/ShiftPiece" }, description: "Not there: it was not counted so" }
         shown: { $ref: "#/components/schemas/ShiftShown" }
+        cutAt: { type: string, format: date-time, description: "Of cut, and of the open after it. As of Shift" }
         checks: { type: array, items: { type: string } }
     ShiftShown:
       type: object
@@ -3623,15 +3641,18 @@ components:
       type: object
       required: [events]
       properties:
+        clock: { type: [string, "null"], description: "As clock of sendBill" }
         events:
           type: array
           maxItems: 50
           description: >-
             Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the
-            device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close or unused. at: when, by the clock of the device, as
+            device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused or cut. at: when, by the clock of the device, as
             2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0.
             Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so.
             unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open.
+            cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and
+            it has no staffId and no amount. Nobody opens nextShiftId again.
             Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return of the shift that returnGoods did not answer yet, so its cash was still in what was counted.
             Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored.
             Only for close, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none
@@ -4508,9 +4529,18 @@ components:
         pictureId: { type: [integer, "null"], format: int64, description: "For GET /api/files/product_picture/{id}. Another picture has another number. Null: it has none" }
         pictureToCheck: { type: boolean, description: "The name or the strength changed after the picture was put there, and nobody has looked since. Ask whether it still shows the product" }
         fromTill: { $ref: "#/components/schemas/ProductFromTill" }
+        mergedInto: { $ref: "#/components/schemas/ProductMain" }
         shop:
           description: What this shop does with it. Null when it does not sell it
           oneOf: [{ $ref: "#/components/schemas/ProductInShop" }, { type: "null" }]
+    ProductMain:
+      type: object
+      description: "Somebody said that the product is the same thing as this other one. It counts as that one everywhere, and nobody can change it. Not there: it is itself"
+      required: [id, tradeName, strengthText]
+      properties:
+        id: { type: integer, format: int64 }
+        tradeName: { type: string }
+        strengthText: { type: [string, "null"] }
     ProductFromTill:
       type: object
       description: "Only of a product that somebody added while they sold. As the till says, and nobody checked that"
@@ -5127,6 +5157,7 @@ components:
         no: { type: string, description: That of BillReturn }
         condition: { type: string, description: "A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold" }
         reason: { type: string, description: "As in BillReturn: not there without the right refund" }
+        isReasonUnknown: { type: boolean, description: As in BillReturn }
     LotMovePage:
       type: object
       required: [moves]

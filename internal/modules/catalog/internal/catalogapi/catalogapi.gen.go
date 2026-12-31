@@ -454,6 +454,9 @@ type LotMoveReturn struct {
 	// Condition A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold
 	Condition string `json:"condition"`
 
+	// IsReasonUnknown As in BillReturn
+	IsReasonUnknown *bool `json:"isReasonUnknown,omitempty"`
+
 	// No That of BillReturn
 	No string `json:"no"`
 
@@ -560,6 +563,9 @@ type Product struct {
 	// FromTill Only of a product that somebody added while they sold. As the till says, and nobody checked that
 	FromTill *ProductFromTill `json:"fromTill,omitempty"`
 	Id       int64            `json:"id"`
+
+	// MergedInto Somebody said that the product is the same thing as this other one. It counts as that one everywhere, and nobody can change it. Not there: it is itself
+	MergedInto *ProductMain `json:"mergedInto,omitempty"`
 
 	// NeedsPharmacist It cannot be sold until a pharmacist confirms it
 	NeedsPharmacist bool `json:"needsPharmacist"`
@@ -751,6 +757,13 @@ type ProductIngredient struct {
 
 	// StrengthUnit A code of the central data
 	StrengthUnit *string `json:"strengthUnit"`
+}
+
+// ProductMain Somebody said that the product is the same thing as this other one. It counts as that one everywhere, and nobody can change it. Not there: it is itself
+type ProductMain struct {
+	Id           int64   `json:"id"`
+	StrengthText *string `json:"strengthText"`
+	TradeName    string  `json:"tradeName"`
 }
 
 // ProductPage defines model for ProductPage.

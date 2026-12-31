@@ -25,6 +25,8 @@ type proof struct {
 	isClockOther bool
 	isUnknown    bool // nobody can tell who used it, or nobody asked: it does not say who, or when
 	isRestored   bool // the server was restored since the bill was sold, or nobody can tell
+	isUnsure     bool // it fits so far, but what is wrong with the number or the clock hides whether more is to come
+	isWaiting    bool // SellerUnproven until more comes: see byNow
 }
 
 // whoSold compares a bill with the unlocks of its device, before it is recorded and after LockDevice. It takes no lock of org, as a PIN is slow to check and
@@ -49,19 +51,26 @@ func whoSold(ctx context.Context, tx *db.Tx, b Bill, with SoldWith, row saledb.A
 		}
 	}
 	if !isGood && is.Proof == org.Proven {
-		return proof{}, nil // people look at the bill for what is wrong with its number or clock
+		return proof{isUnsure: true}, nil // people look at the bill for what is wrong with its number or clock
 	}
 	if before, err := with.before(ctx, tx); err != nil || !isGood || before != nil {
 		return unproven, err
 	}
+	return byNow(ctx, tx, use, is)
+}
+
+// byNow is what all that came until now says of a use with a good number and clock, of which is may not be sure. It says something else once more came.
+func byNow(ctx context.Context, r db.Reader, use org.Use, is org.UsedBy) (proof, error) {
 	for range 3 {
 		if is.Proof == org.NotProven {
 			break
 		}
-		if lacks, err := lacksNumbers(ctx, tx, is, *row.Series, use.Seq); err != nil || lacks {
-			return unproven, err
+		if lacks, err := lacksNumbers(ctx, r, is, use); err != nil {
+			return proof{}, err
+		} else if lacks {
+			break
 		}
-		again, err := org.WhoUsed(ctx, tx, use) // all that was counted is in this answer
+		again, err := org.WhoUsed(ctx, r, use) // all that was counted is in this answer
 		if err != nil {
 			return proof{}, err
 		}
@@ -71,20 +80,20 @@ func whoSold(ctx context.Context, tx *db.Tx, b Bill, with SoldWith, row saledb.A
 		}
 		is = again
 	}
-	return unproven, nil
+	return proof{why: SellerUnproven, isUnknown: true, isWaiting: true}, nil
 }
 
-// lacksNumbers is whether something did not come that the device numbered before seq, and after what is tells of.
-func lacksNumbers(ctx context.Context, tx *db.Tx, is org.UsedBy, series string, seq int64) (bool, error) {
-	q, shop, device, after := saledb.New(tx), tx.Actor().Shop, tx.Actor().Device, is.After
+// lacksNumbers is whether something did not come that the device numbered before use, and after what is tells of.
+func lacksNumbers(ctx context.Context, r db.Reader, is org.UsedBy, use org.Use) (bool, error) {
+	after := is.After
 	if !is.Since.IsZero() {
-		sold, err := q.NumberSoldBefore(ctx, saledb.NumberSoldBeforeParams{Shop: shop, Device: device, Series: series, Seq: seq, At: pgtype.Timestamptz{Time: is.Since, Valid: true}})
+		sold, err := saledb.New(r).NumberSoldBefore(ctx, saledb.NumberSoldBeforeParams{Shop: r.Actor().Shop, Device: use.Device, Series: *use.Series, Seq: use.Seq, At: pgtype.Timestamptz{Time: is.Since, Valid: true}})
 		if err != nil {
 			return false, err
 		}
 		after = max(after, sold)
 	}
-	return lacksBetween(ctx, tx, device, series, after, seq)
+	return lacksBetween(ctx, r, use.Device, *use.Series, after, use.Seq)
 }
 
 // lacksBetween is whether nothing came of a number that a device gave after one and before another of a series, or only what nobody could read.

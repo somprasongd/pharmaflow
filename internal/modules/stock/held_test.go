@@ -29,6 +29,9 @@ func told(all []stockapi.LotMove) string {
 		one := fmt.Sprint(seen(m.From), ">", seen(m.To), " ", m.Qty, " ", seen(m.ByName), " ", m.Reason, " ", m.Document)
 		if c := m.CustomerReturn; c != nil {
 			one += fmt.Sprint(" of ", c.BillId, " ", seen(c.BillNo), " ", c.No, " ", c.Condition, " ", seen(c.Reason))
+			if c.IsReasonUnknown != nil {
+				one += fmt.Sprint(" unknown ", *c.IsReasonUnknown)
+			}
 		}
 		text = append(text, one)
 	}
@@ -58,7 +61,8 @@ func TestHeldLots(t *testing.T) {
 	asked := [][]int64{}
 	s = s.Telling(func(_ context.Context, _ db.Reader, lines []int64) (map[int64]CustomerReturn, error) {
 		asked = append(asked, lines)
-		return map[int64]CustomerReturn{17: {Bill: 5, BillNo: new("MADE-UP"), No: "RF-1", Condition: "unchecked", Reason: new("typed")}}, nil
+		return map[int64]CustomerReturn{17: {Bill: 5, BillNo: new("MADE-UP"), No: "RF-1", Condition: "unchecked", Reason: new("typed")},
+			19: {Bill: 6, No: "RF-2", Condition: "unchecked", IsReasonUnknown: new(true)}}, nil
 	})
 	run(t, pool, "update stock.lot set exp_date = '2020-12-31', lot_no = 'MADE-UP-1', unit_cost = 7777777 where id = 1")
 	equal(t, "STK-05/S1 nothing yet", fmt.Sprint(len(s.heldPage(t, owner, nil).Lots), len(asked)), "0 0")
@@ -95,6 +99,7 @@ func TestHeldLots(t *testing.T) {
 	_, err := s.moves(t.Context(), branch, 1, nil)
 	_, none := s.moves(t.Context(), owner, 99, nil)
 	equal(t, "STK-05/S17 the moves of another shop", said(err)+said(none), "problem: lot_not_foundproblem: lot_not_found")
+	equal(t, "BIL-03/S87 nobody knows why it came back", s.move(t, owner, back(19, 3, 1))+told(s.movesPage(t, 3, nil).Moves), "<nil>?>quarantined 1"+by+"ลูกค้าคืนสินค้า sale.sale_return_line:19 of 6 ? RF-2 unchecked ? unknown true")
 }
 
 func TestHeldPages(t *testing.T) {

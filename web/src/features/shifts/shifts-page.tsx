@@ -78,6 +78,7 @@ export function ShiftsPage({ title, search, onSearch, seesExpected, mayManage, m
         </div>
         {mayManage && devices.error && <div><Button variant="outline" busy={devices.isFetching} onClick={() => { keepFocus(); void devices.refetch() }}>โหลดรายชื่อเครื่องใหม่</Button></div>}
         <CheckboxField label="เฉพาะที่ยังไม่ปิด" checked={!!asked.closed} onChange={(on) => filter({ closed: on ? 'false' : '' })} />
+        <CheckboxField label="เฉพาะที่ตัดยอดแล้วรอนับ" checked={!!asked.waiting} onChange={(on) => filter({ waiting: on ? 'true' : '' })} />
         <ShiftList asked={asked} rights={rights} mayAcknowledge={mayAcknowledge} onSeen={setSeen} onWrong={setWrong} onNoRight={onNoRight} onOpen={open} />
       </div>
       {shift && <ShiftDetails key={shift} id={Number(shift)} rights={rights} mayAcknowledge={mayAcknowledge} onNoRight={onNoRight} onClose={close}
@@ -119,13 +120,13 @@ function ShiftList({ asked: typed, rights, mayAcknowledge, onSeen, onWrong, onNo
   return (
     <>
       <p ref={said} role="status" tabIndex={-1} className="self-start rounded-sm text-sm text-muted-foreground empty:absolute">
-        {!rows && !error ? 'กำลังโหลด…' : first && rows && `รอบที่เริ่ม ${formatDate(first.from)} ถึง ${formatDate(first.to)} · โหลดแล้ว ${count(rows.length)} รอบ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}${typed.closed && !typed.from && rows.length ? ' · รอบเก่ากว่าช่วงนี้ให้เลือกวัน' : ''}`}
+        {!rows && !error ? 'กำลังโหลด…' : first && rows && `รอบที่เริ่ม ${formatDate(first.from)} ถึง ${formatDate(first.to)} · โหลดแล้ว ${count(rows.length)} รอบ ${hasNextPage ? 'ยังมีอีก' : 'ครบแล้ว'}${(typed.closed || typed.waiting) && !typed.from && rows.length ? ' · รอบเก่ากว่าช่วงนี้ให้เลือกวัน' : ''}`}
       </p>
       <p role="status" className="font-semibold empty:absolute">{came}</p>
       {first && <Elsewhere kept={first.kept} acknowledge={mayAcknowledge ? { onCame: setCame, onPress: keepFocus } : undefined} outside={rows?.length && !isSeen ? undefined : first.outside} />}
       {rows?.length === 0 && !error && (
         <Empty>
-          <p className="font-semibold">{typed.closed ? 'ไม่มีรอบที่ยังไม่ปิด' : 'ไม่มีรอบขาย'}{typed.deviceId && 'ของเครื่องที่เลือก'}ในช่วงวันที่ที่กำลังดู</p>
+          <p className="font-semibold">{typed.waiting ? 'ไม่มีรอบที่รอนับ' : typed.closed ? 'ไม่มีรอบที่ยังไม่ปิด' : 'ไม่มีรอบขาย'}{typed.deviceId && 'ของเครื่องที่เลือก'}ในช่วงวันที่ที่กำลังดู</p>
           <p>รอบเก่ากว่าช่วงนี้ให้เลือกวัน · รายการที่เครื่องยังส่งไม่ถึงเซิร์ฟเวอร์ไม่อยู่ในนี้</p>
         </Empty>
       )}

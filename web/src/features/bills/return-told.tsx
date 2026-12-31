@@ -40,12 +40,12 @@ export const waysOf = (payments: BillReturnPaid[]) => payments.map((each) => `${
 export const lotName = ({ lotNo, expiresOn, isExpired }: BillReturnable['lots'][number]) => `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)}${isExpired ? ' (หมดอายุแล้ว)' : ''}`
 export const conditions: [BillReturnedLineCondition, string][] = [['unchecked', 'ยังไม่ตรวจ'], ['sellable', 'ขายต่อได้'], ['unsellable', 'ขายต่อไม่ได้']]
 /** One return of before. */
-export function Before({ its: { no, at, receivedAt, staffId, staffName, amountSatang, isVoid, reason, lines, payments }, goods, lotOf }: { its: BillReturn; goods: (line: number) => { name: string; unit: Unit }; lotOf: (line: number, lotId: number) => BillReturnable['lots'][number] | undefined }) {
+export function Before({ its: { no, at, receivedAt, staffId, staffName, amountSatang, isVoid, reason, isReasonUnknown, lines, payments }, goods, lotOf }: { its: BillReturn; goods: (line: number) => { name: string; unit: Unit }; lotOf: (line: number, lotId: number) => BillReturnable['lots'][number] | undefined }) {
   return (
     <li>
       <span className="font-semibold">{no}{isVoid && ' (ยกเลิกทั้งบิล)'}</span> · {at ? formatDateTime(at) : `${UNKNOWN}เวลาที่คืน (เซิร์ฟเวอร์ได้รับ ${receivedAt ? formatDateTime(receivedAt) : UNKNOWN})`} · {called(staffName) || (staffId === null ? `${UNKNOWN}คนคืน` : `${UNKNOWN}ชื่อ (เลข ${staffId})`)} · คืนเงิน {satang(amountSatang)}{payments.length > 0 && ` (${waysOf(payments)})`}
       {lines.map(({ line, lotId, qty, condition }, i) => { const [{ name, unit }, lot] = [goods(line), lotOf(line, lotId)]; return <span key={i} className="block text-sm">{name} {qtyWords(qty, unit)} · {lot ? lotName(lot) : `Lot ${UNKNOWN}`} · {conditions.find(([each]) => each === condition)?.[1] ?? UNKNOWN}</span> })}
-      {reason && <span className="block text-sm">เหตุผล: {called(reason)}</span>}
+      {(reason || isReasonUnknown) && <span className="block text-sm">เหตุผล: {called(reason ?? '') || UNKNOWN}</span>}
     </li>
   )
 }
@@ -53,7 +53,9 @@ export function Before({ its: { no, at, receivedAt, staffId, staffName, amountSa
 /** What this device refuses by itself. The server says the rest in its own words. */
 const own: Record<string, string> = {
   wrong: 'ข้อมูลที่จะส่งไม่ถูกต้อง โหลดหน้านี้ใหม่แล้วลองอีกครั้ง', other_till: 'เบราว์เซอร์นี้เปลี่ยนสาขาหรือเครื่องไปแล้ว โหลดหน้านี้ใหม่',
-  look_first: 'มีการคืนของบิลนี้ที่ยังไม่ได้รับทราบผล ปิดหน้าต่างนี้แล้วดูผลนั้นก่อน', number_unknown: 'ไม่ทราบเลขลำดับของเครื่องนี้ ต่อเซิร์ฟเวอร์แล้วเปิดหน้าขายหนึ่งครั้ง แล้วลองใหม่',
+  look_first: 'มีการคืนของบิลนี้ที่ยังไม่ได้รับทราบผล ปิดหน้าต่างนี้แล้วดูผลนั้นก่อน', still_sending: 'ใบคืนของบิลนี้ที่ทำตอนเน็ตหลุดยังส่งไม่ถึงเซิร์ฟเวอร์ รอให้ส่งเสร็จแล้วลองใหม่',
+  waits_for_people: 'เครื่องนี้คืนเงินของบิลนี้ตอนเน็ตหลุดไปแล้ว และใบนั้นรอคนตรวจในคิวตรวจบิล ดูใบนั้นก่อน ถ้าตรวจแล้วและลูกค้าคืนของเพิ่มจริง กดคืนอีกครั้ง',
+  number_unknown: 'ไม่ทราบเลขลำดับของเครื่องนี้ ต่อเซิร์ฟเวอร์แล้วเปิดหน้าขายหนึ่งครั้ง แล้วลองใหม่',
 }
 export const whyRefused = ({ because: { code, message, fields, line } }: Extract<Outcome, { is: 'refused' }>) =>
   [line && !message?.includes(`${line}`) && `รายการที่ ${line}`, own[code] ?? message ?? `เซิร์ฟเวอร์ไม่รับ (${code}) เปิดบิลใหม่แล้วดูอีกครั้ง`, ...(fields ?? []).map((each) => each.message)].filter(Boolean).join(' · ')

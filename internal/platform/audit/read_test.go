@@ -16,7 +16,7 @@ import (
 
 // What the reader of these tests may show. Of a box not the time, and nothing at all of stock.shop.
 var show = audit.List{
-	Tables:  map[string][]string{"stock.box": {"name", "qty", "pin"}, "stock.item": {"box_id"}, "stock.quiet": {}, "stock.card": {}},
+	Tables:  map[string][]string{"stock.box": {"name", "qty", "pin"}, "stock.item": {"box_id"}, "stock.quiet": {}, "stock.card": {}, "sale.sale_return": {"returned_by"}},
 	Actions: []string{"box.changed", "box.seen", "quiet.added"},
 }
 
@@ -194,6 +194,37 @@ func TestPagesOfOneMoment(t *testing.T) {
 	}
 }
 
+func TestWhatSomebodyGaveBackAlone(t *testing.T) {
+	d, pools := setup(t)
+	// Save n is of minute n. By a job: 1 and 4 to 39 of person 8, 2 of 9, and 3 of 8 in shop 2. Then what 8 did with the server: 40, and 41, which names them too.
+	exec(t, pools.Owner, `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, staff_id, job, action, change, entity, entity_id, after, created_at, write_id)
+		select 1, 1, case when i = 3 then 2 else 1 end, case when i >= 40 then 8 end, case when i < 40 then 'made-up' end, 'quiet.added', 'insert', 'sale.sale_return', i, jsonb_build_object('returned_by', case i when 2 then 9 when 40 then null else 8 end),
+			'2026-12-01'::timestamptz + i * interval '1 minute', 1000 + i from generate_series(1, 41) i`)
+	eight, nine := int64(8), int64(9)
+	var got []int64
+	for page, pages := "", 0; pages == 0 || page != ""; pages++ {
+		all, next, err := read(t, d, one, show, audit.Question{Staff: &eight, Page: page})
+		if err != nil || pages > 1 {
+			t.Fatal(err, pages)
+		}
+		for _, s := range all {
+			got = append(got, s.Entries[0].ID)
+		}
+		page = next
+	}
+	if want := "41 40 39 38 37"; !strings.HasPrefix(strings.Trim(fmt.Sprint(got), "[]"), want) || len(got) != 39 || got[37] != 4 || got[38] != 1 {
+		t.Errorf("BIL-03/S90 each once, in order, over two pages: %v", got)
+	}
+	wants(t, "BIL-03/S90 of somebody else", told(t, d, one, show, audit.Question{Staff: &nine}), "insert sale.sale_return 2")
+	wants(t, "BIL-03/S90 of other things", told(t, d, one, show, audit.Question{Staff: &nine, Tables: []string{"stock.item"}}))
+	late := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	wants(t, "BIL-03/S90 of other days", told(t, d, one, show, audit.Question{Staff: &nine, Since: &late}))
+	hidden := audit.List{Tables: map[string][]string{"stock.quiet": {}}, Actions: show.Actions}
+	wants(t, "BIL-03/S90 for who may not see bills", told(t, d, one, hidden, audit.Question{Staff: &nine}))
+	exec(t, pools.Owner, `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, job, action, change, entity, entity_id, created_at, write_id) values (1, 1, 1, 'made-up', 'quiet.added', 'insert', 'care.made_up', 1, '2026-12-01 00:02+00', 1002)`)
+	wants(t, "BIL-03/S90 with something about care", told(t, d, one, show, audit.Question{Staff: &nine}))
+}
+
 func TestManyEntries(t *testing.T) {
 	d, pools := setup(t)
 	// Six in ten are of shop 1, and four of those by person 8. Each save has two rows.
@@ -235,6 +266,9 @@ func TestManyEntries(t *testing.T) {
 	cheap("somebody who did little", 4, audit.Question{Staff: &rare})
 	cheap("somebody who did nothing", 0, audit.Question{Staff: &nobody})
 	cheap("an old time", 30, audit.Question{Until: &old})
+	exec(t, pools.Owner, `insert into platform.audit_log (organization_id, legal_entity_id, shop_id, job, action, change, entity, entity_id, after, created_at, write_id)
+		select 1, 1, 1, 'made-up', 'quiet.added', 'insert', 'sale.sale_return', i, '{"returned_by": 6}', '2026-12-01'::timestamptz + i * interval '1 second', 100000 + i from generate_series(1, 3000) i; analyze platform.audit_log`)
+	cheap("BIL-03/S90 somebody who gave back much alone", 30, audit.Question{Staff: new(int64(6))})
 
 	if err := change(t, d, one, "quiet.added", "", "insert into stock.quiet select 1, i from generate_series(1, 250) i"); err != nil {
 		t.Fatal(err)

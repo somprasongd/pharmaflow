@@ -189,7 +189,8 @@ func (one *madeShift) addUp() {
 	for _, why := range []string{NotOpened, OpenedAgain, ClosedAgain, Overlap, BeforeOpen, AfterClose, OrderUnknown} {
 		one.unsure(slices.Contains(one.out.Checks, why), saleapi.ShiftUnsureWhy(why), 0)
 	}
-	if end != nil {
+	isCounted := end != nil && end.Kind == shiftClosed // what somebody counts after a cut has the cash of the next shift in it too
+	if isCounted {
 		to.ShownExpectedSatang, to.ShownCashSatang = end.ShownExpected, end.ShownCash
 	}
 	if begin == nil {
@@ -204,7 +205,7 @@ func (one *madeShift) addUp() {
 		return
 	}
 	to.ExpectedSatang = new(*to.FloatSatang + net)
-	if end != nil {
+	if isCounted {
 		to.DifferenceSatang = new(*end.Amount - *to.ExpectedSatang)
 	}
 }

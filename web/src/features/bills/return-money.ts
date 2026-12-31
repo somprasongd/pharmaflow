@@ -1,4 +1,5 @@
-import type { BillLine, BillPayment, BillReturn, BillReturnable, BillReturnedPayment, BillReturnLine, BillReturns } from '@/api/api.gen.schemas'
+import type { BillLine, BillPayment, BillReturn, BillReturnable, BillReturnedPayment, BillReturns } from '@/api/api.gen.schemas'
+export { comesTo, inCoins, refundedOf } from '@/local/return-money'
 import { countOf } from '@/ui/answers'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
@@ -20,9 +21,11 @@ export const goodsOf = (lines: BillLine[]) => (n: number) => {
   const isTwice = its && lines.some((each) => each !== its && called(each.name) === name)
   return { name: isTwice ? `${name} (รายการที่ ${n}: ${count(its.qty)} ${called(its.unitName)} ยอด ${satang(its.totalSatang)})` : name, unit: its ? unitIn(its) : { name: base, per: 1 } }
 }
-/** Why some of a line cannot come back now, and what to do. */
-export const whyStuck = ({ why, lacksQty }: BillReturnable) => (why === 'line_not_in_stock' ? 'ไม่เคยตัดสต็อก จึงคืนในโปรแกรมไม่ได้ และรับของเข้าไม่ช่วย ให้ถามเจ้าของก่อนจ่ายเงินคืน'
-  : why && why !== 'goods_not_received' ? `คืนไม่ได้ (${why})` : `${why || !lacksQty ? 'ขายไปก่อนรับของเข้า' : `${count(lacksQty)} ${base}ขายไปก่อนรับของเข้า`} ให้รับของเข้าก่อนแล้วจึงคืนส่วนนี้`)
+/** How many of a line are not back yet and cannot come back now, as they are in no lot. */
+export const stuckOf = ({ why, qtyBase, lacksQty, returnedNoLotQty = 0 }: BillReturnable) => Math.max(0, (lacksQty || (why ? qtyBase ?? Infinity : 0)) - returnedNoLotQty)
+/** Why that is, and what to do. */
+export const whyStuck = (its: BillReturnable) => (its.why === 'line_not_in_stock' ? 'ไม่เคยตัดสต็อก จึงคืนในโปรแกรมไม่ได้ และรับของเข้าไม่ช่วย ให้ถามเจ้าของก่อนจ่ายเงินคืน'
+  : its.why && its.why !== 'goods_not_received' ? `คืนไม่ได้ (${its.why})` : `${its.why && !its.returnedNoLotQty ? '' : `${count(stuckOf(its))} ${base}`}ขายไปก่อนรับของเข้า ให้รับของเข้าก่อนแล้วจึงคืนส่วนนี้`)
 /** 15 tablets of strips of 10: 1 strip and 5, and always how many base units that is. */
 export function qtyWords(qty: number, { name, per }: Unit) {
   const [whole, rest] = [Math.floor(qty / per), qty % per]
@@ -37,29 +40,6 @@ export function qtyIn(typed: string, per: number, left: number) {
 
 /** All that can still come back. */
 export const restOf = ({ lines }: BillReturns) => lines.flatMap(({ line, lots }) => lots.filter(({ leftQty }) => leftQty > 0).map((lot) => ({ line, lot })))
-/** Null: nobody knows of one of them. */
-export const refundedOf = (returns: readonly BillReturn[]) => returns.reduce<number | null>((sum, { amountSatang }) => (sum === null || amountSatang === null ? null : sum + amountSatang), 0)
-/** What the customer gets when these come back too, in satang, just as comesTo of internal/modules/sale/returns.go. Null: nobody knows. */
-export function comesTo({ lines, paidSatang, returns }: BillReturns, parts: readonly Pick<BillReturnLine, 'line' | 'qty'>[]): number | null {
-  const refunded = refundedOf(returns)
-  if (paidSatang === null || refunded === null) return null
-  let [sum, isAll] = [0, true]
-  for (const { line, qtyBase, netSatang, lots } of lines) {
-    if (!qtyBase || netSatang === null) return null
-    const back = lots.reduce((n, { returnedQty }) => n + returnedQty, 0) + parts.reduce((n, p) => n + (p.line === line ? p.qty : 0), 0)
-    sum += Number((BigInt(netSatang) * BigInt(back)) / BigInt(qtyBase)) // rounded down
-    isAll &&= back === qtyBase
-  }
-  return Math.max(0, (isAll || sum > paidSatang ? paidSatang : sum) - refunded) // the cash of before may have been raised by more
-}
-/** The same money with its cash raised by up, so that there are coins for it, just as cashUp of internal/modules/sale/returns.go. Never more in all than they paid. */
-export function inCoins(payments: readonly BillReturnedPayment[], { paidSatang, cashStepSatang: step, returns }: BillReturns) {
-  const [cash, all] = [payments.filter(({ method }) => method === 'cash'), payments].map((some) => some.reduce((sum, { amountSatang }) => sum + amountSatang, 0)) as [number, number]
-  const [off, refunded] = [cash % step, refundedOf(returns)]
-  const up = off && paidSatang !== null && refunded !== null ? Math.max(0, Math.min(step - off, paidSatang - refunded - all)) : 0
-  const first = payments.findIndex(({ method }) => method === 'cash')
-  return { up, payments: payments.map((each, i) => (i === first ? { ...each, amountSatang: each.amountSatang + up } : each)) }
-}
 
 /** Back in the ways that they paid, less what went back before. Null: nobody can tell from the bill and its returns what is left of which way. */
 export function asPaid(payments: readonly BillPayment[], returns: readonly BillReturn[], amount: number): BillReturnedPayment[] | null {
