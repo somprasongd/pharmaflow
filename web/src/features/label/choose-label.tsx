@@ -10,7 +10,7 @@ import { Notice } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { Lacks, Texts } from './texts'
 
-const people: Record<LabelAudience, string> = { any: 'ทุกคน', adult: 'ผู้ใหญ่', child: 'เด็ก' }
+export const people: Record<LabelAudience, string> = { any: 'ทุกคน', adult: 'ผู้ใหญ่', child: 'เด็ก' }
 const stoppedWords: Record<ChoiceStopped, string> = {
   drug_changed: 'ข้อมูลยาของสินค้านี้เปลี่ยนไปแล้ว',
   label_changed: 'ฉลากออกฉบับใหม่ ที่ใช้กับกลุ่มคน อายุ หรือยาต่างจากเดิม',
