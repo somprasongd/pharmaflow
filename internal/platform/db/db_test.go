@@ -250,6 +250,7 @@ var (
 			insert into sale.label_print_person (shop_id, id, name, years, months) select 1, id, 'made up', 1, 1 from sale.label_print;`,
 		100: `insert into org.shop_setting (shop_id, key, value) values (1, 'block_over_ceiling', 'on'), (1, 'ask_pin_again', 'on');`,
 		101: `update catalog.till_product set class_said = 'general', class_by = 1, class_at = now();`,
+		102: `update catalog.till_product set confirmed_at = now();`,
 	}
 )
 

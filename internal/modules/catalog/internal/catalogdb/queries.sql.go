@@ -208,8 +208,8 @@ func (q *Queries) AddSentPicture(ctx context.Context, arg AddSentPictureParams) 
 }
 
 const addTillProduct = `-- name: AddTillProduct :exec
-insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at, confirmed_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, case when $12::boolean then $11::timestamptz end)
 `
 
 type AddTillProductParams struct {
@@ -224,6 +224,7 @@ type AddTillProductParams struct {
 	ClassSaid   *string
 	ClassBy     *int64
 	ClassAt     pgtype.Timestamptz
+	Checked     bool
 }
 
 func (q *Queries) AddTillProduct(ctx context.Context, arg AddTillProductParams) error {
@@ -239,6 +240,7 @@ func (q *Queries) AddTillProduct(ctx context.Context, arg AddTillProductParams) 
 		arg.ClassSaid,
 		arg.ClassBy,
 		arg.ClassAt,
+		arg.Checked,
 	)
 	return err
 }
@@ -599,7 +601,7 @@ func (q *Queries) FindSentPicture(ctx context.Context, arg FindSentPictureParams
 }
 
 const findTillProduct = `-- name: FindTillProduct :one
-select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (p.checked_at is not null)::boolean as is_checked,
+select t.product_id, u.id as unit_id, t.name, t.unit_name, t.price_satang, t.class_said, p.named_like_drug, p.kind, p.legal_class, (coalesce(p.checked_at, t.confirmed_at) is not null)::boolean as was_checked,
   (select min(r.starts_at) from catalog.product_price r where r.product_unit_id = u.id and r.shop_id = t.from_shop and r.created_by is null)::timestamptz as since from catalog.till_product t join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base
 where t.from_shop = $1::bigint and t.from_device = $2::bigint and t.till_id = $3
 `
@@ -620,7 +622,7 @@ type FindTillProductRow struct {
 	NamedLikeDrug bool
 	Kind          *string
 	LegalClass    *string
-	IsChecked     bool
+	WasChecked    bool
 	Since         pgtype.Timestamptz
 }
 
@@ -638,7 +640,7 @@ func (q *Queries) FindTillProduct(ctx context.Context, arg FindTillProductParams
 		&i.NamedLikeDrug,
 		&i.Kind,
 		&i.LegalClass,
-		&i.IsChecked,
+		&i.WasChecked,
 		&i.Since,
 	)
 	return i, err
@@ -2509,31 +2511,33 @@ func (q *Queries) SavePicture(ctx context.Context, arg SavePictureParams) error 
 }
 
 const saveProduct = `-- name: SaveProduct :exec
+with confirmed as (update catalog.till_product t set confirmed_at = now() where $1::boolean and t.product_id = $2 and t.confirmed_at is null)
 update catalog.product p set
-  kind = $1::text,
-  kind_by = case when p.kind is not distinct from $1::text then p.kind_by when $1::text is not null then $2::bigint end,
-  kind_at = case when p.kind is not distinct from $1::text then p.kind_at when $1::text is not null then now() end,
-  was_drug = $3, named_like_drug = $4, needs_pharmacist = $5, legal_class = $6,
-  class_by_registration = case when not $7::boolean then p.class_by_registration end, class_by_label = case when not $7::boolean then p.class_by_label end,
-  checked_by = case when $7::boolean then $2::bigint when not $8::boolean then p.checked_by end,
-  checked_at = case when $7::boolean then now() when not $8::boolean then p.checked_at end,
-  trade_name = $9, name_th = $10, generic_name = $11, strength_text = $12,
-  dosage_form = $13, bottle_ml = $14, route = $15, is_kit = $16, has_ingredient = $17,
-  ingredients_complete = $18, manufacturer = $19, registration_no = $20,
-  picture_to_check = p.picture_to_check or $21::boolean and p.picture_file_id is not null,
-  named_version = case when $21::boolean then p.version + 1 else p.named_version end,
-  version = p.version + 1, updated_at = now(), updated_by = $2::bigint
-where p.id = $22
+  kind = $3::text,
+  kind_by = case when p.kind is not distinct from $3::text then p.kind_by when $3::text is not null then $4::bigint end,
+  kind_at = case when p.kind is not distinct from $3::text then p.kind_at when $3::text is not null then now() end,
+  was_drug = $5, named_like_drug = $6, needs_pharmacist = $7, legal_class = $8,
+  class_by_registration = case when not $1::boolean then p.class_by_registration end, class_by_label = case when not $1::boolean then p.class_by_label end,
+  checked_by = case when $1::boolean then $4::bigint when not $9::boolean then p.checked_by end,
+  checked_at = case when $1::boolean then now() when not $9::boolean then p.checked_at end,
+  trade_name = $10, name_th = $11, generic_name = $12, strength_text = $13,
+  dosage_form = $14, bottle_ml = $15, route = $16, is_kit = $17, has_ingredient = $18,
+  ingredients_complete = $19, manufacturer = $20, registration_no = $21,
+  picture_to_check = p.picture_to_check or $22::boolean and p.picture_file_id is not null,
+  named_version = case when $22::boolean then p.version + 1 else p.named_version end,
+  version = p.version + 1, updated_at = now(), updated_by = $4::bigint
+where p.id = $2
 `
 
 type SaveProductParams struct {
+	Checked             bool
+	ID                  int64
 	Kind                *string
 	By                  int64
 	WasDrug             bool
 	NamedLikeDrug       bool
 	NeedsPharmacist     bool
 	LegalClass          *string
-	Checked             bool
 	CheckAgain          bool
 	TradeName           string
 	NameTh              *string
@@ -2548,20 +2552,20 @@ type SaveProductParams struct {
 	Manufacturer        *string
 	RegistrationNo      *string
 	Renamed             bool
-	ID                  int64
 }
 
 // checked: the one who saves confirms what is saved now. check_again: what a pharmacist confirmed before does not hold any more.
 // renamed: the picture may show something else now.
 func (q *Queries) SaveProduct(ctx context.Context, arg SaveProductParams) error {
 	_, err := q.db.Exec(ctx, saveProduct,
+		arg.Checked,
+		arg.ID,
 		arg.Kind,
 		arg.By,
 		arg.WasDrug,
 		arg.NamedLikeDrug,
 		arg.NeedsPharmacist,
 		arg.LegalClass,
-		arg.Checked,
 		arg.CheckAgain,
 		arg.TradeName,
 		arg.NameTh,
@@ -2576,7 +2580,6 @@ func (q *Queries) SaveProduct(ctx context.Context, arg SaveProductParams) error 
 		arg.Manufacturer,
 		arg.RegistrationNo,
 		arg.Renamed,
-		arg.ID,
 	)
 	return err
 }
