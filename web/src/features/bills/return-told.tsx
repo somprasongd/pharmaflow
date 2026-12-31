@@ -68,7 +68,7 @@ export const whyNotKnown = ({ because }: Extract<Outcome, { is: 'unknown' }>) =>
 
 type ToldProps = { its: Omit<Untold, 'id'>; /** Whoever pressed is still here, so nobody can have given the money yet. */ isFresh?: boolean; onSeen: () => Promise<unknown> | undefined; children?: ReactNode }
 /** One return, and what to do with the money. children: more buttons. */
-export function Told({ its: { at, amountSatang, cashSatang, isShiftOver, outcome }, isFresh, onSeen, children }: ToldProps) {
+export function Told({ its: { at, amountSatang, cashSatang, over, outcome }, isFresh, onSeen, children }: ToldProps) {
   const [notKept, setNotKept] = useState(false)
   const [busy, setBusy] = useState(false)
   const seen = async () => { setBusy(true); const is = await onSeen(); setBusy(false); setNotKept(typeof is === 'object' && is !== null && 'is' in is) }
@@ -82,7 +82,8 @@ export function Told({ its: { at, amountSatang, cashSatang, isShiftOver, outcome
     <Notice kind="warn" title={isFresh ? `คืนแล้ว ให้เงินลูกค้า ${bahtOf(amountSatang)} บาท` : `คืนแล้ว จ่ายเงินลูกค้า ${bahtOf(amountSatang)} บาทไปแล้วหรือยัง`} actions={actions('จ่ายแล้ว')}>
       {when}<p>{parts} · เลขใบคืน {outcome.no}</p>
       {!isFresh && <p>อาจจ่ายไปแล้ว ถามคนที่กดคืนก่อน ถ้ายังไม่ได้จ่าย ให้จ่ายแล้วจึงกด</p>}
-      {isShiftOver && cashSatang > 0 && <p className="font-semibold">เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว แจ้งคนที่นับเงินรอบนั้น</p>}
+      {over && cashSatang > 0 && <p className="font-semibold">{over === 'closed' ? 'เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว แจ้งคนที่นับเงินรอบนั้น'
+        : 'เงินสดนี้เป็นของรอบขายที่ตัดยอดไปแล้ว ไม่ใช่ของรอบที่เปิดอยู่ แจ้งคนที่นับเงิน'}</p>}
     </Notice>
   )
 }
