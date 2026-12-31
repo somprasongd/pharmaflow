@@ -112,7 +112,7 @@ test('gate/S58 a Go package that takes too long says which tests took the time',
   }
   const said = (seconds) => read([{ Action: 'run', Test: 'TestA' }, { Action: 'run', Test: 'TestA/b' }, { Action: 'pass', Test: 'TestA/b', Elapsed: 9 }, { Action: 'pass', Test: 'TestA', Elapsed: 8 }, { Action: 'output', Output: 'ok\n' }, { Action: 'pass', Elapsed: seconds }])
   assert.deepEqual(await said(300), ['ok'])
-  assert.deepEqual(await said(301), ['ok', 'ช้า shop/a ใช้ 301 วินาที go test ตัดที่ 1200 วินาที ข้อที่นานที่สุด: TestA 8.0'], 'also of one that passed')
+  assert.deepEqual(await said(301), ['ok', 'ช้า shop/a ใช้ 301 วินาที go test ตัดที่ 600 วินาที ข้อที่นานที่สุด: TestA 8.0'], 'also of one that passed')
 
   const at = (seconds) => new Date(seconds * 1000).toISOString()
   const ended = [3, 1, 5, 2, 4].flatMap((seconds) => [{ Action: 'run', Test: `Test${seconds}`, Time: at(0) }, { Action: 'pass', Test: `Test${seconds}`, Elapsed: seconds }])

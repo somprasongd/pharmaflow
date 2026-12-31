@@ -25,7 +25,7 @@ const { from, address } = testDatabase()
 if (packages.length || !name) console.log(`เขตเวลาของการทดสอบ: ${testZone.TZ}`)
 if (packages.length) console.log(`ฐานข้อมูลของการทดสอบ Go: ${from}`)
 await together([
-  ...(packages.length ? [['go', ['test', '-json', ...(process.env.GOFLAGS?.includes('-timeout') ? [] : ['-timeout=20m']), `-skip=^${name ?? testZone.TZ}$`, ...packages], { env: { ...process.env, ...testZone, PF_TEST_DATABASE_URL: address() }, read: goResults }]] : []),
+  ...(packages.length ? [['go', ['test', '-json', `-skip=^${name ?? testZone.TZ}$`, ...packages], { env: { ...process.env, ...testZone, PF_TEST_DATABASE_URL: address() }, read: goResults }]] : []),
   ...(name ? [] : [[process.execPath, vitestRun(), { cwd: join(root, 'web'), env: { ...process.env, ...testZone } }]]),
 ])
 // go test says nothing about these, or that the package has no tests.

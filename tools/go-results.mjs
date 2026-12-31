@@ -38,7 +38,7 @@ export async function goResults(stream, log = console.log) {
       const slowest = [...began].filter(([name]) => !name.includes('/'))
         .map(([name, time]) => took.has(name) ? { name, seconds: took.get(name), end: '' } : { name, seconds: (Date.parse(e.Time) - Date.parse(time)) / 1000, end: ' (ยังไม่จบ)' })
         .sort((a, b) => b.seconds - a.seconds).slice(0, 5)
-      log(`ช้า ${e.Package} ใช้ ${Math.round(e.Elapsed)} วินาที go test ตัดที่ 1200 วินาที ข้อที่นานที่สุด: ${slowest.map((one) => `${one.name} ${one.seconds.toFixed(1)}${one.end}`).join(', ')}`)
+      log(`ช้า ${e.Package} ใช้ ${Math.round(e.Elapsed)} วินาที go test ตัดที่ 600 วินาที ข้อที่นานที่สุด: ${slowest.map((one) => `${one.name} ${one.seconds.toFixed(1)}${one.end}`).join(', ')}`)
     }
     packages.delete(e.Package)
   }
