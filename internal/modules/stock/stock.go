@@ -11,6 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -103,6 +106,14 @@ type line struct {
 // what came in before, and then calls Receive.
 func Lock(ctx context.Context, tx *db.Tx, products []int64) error {
 	return stockdb.New(tx).LockProducts(ctx, stockdb.LockProductsParams{Shop: tx.Actor().Shop, Products: slices.Compact(slices.Sorted(slices.Values(products)))})
+}
+
+// TakenOutSince gives the lots of these products of which somebody put some apart, or gave some up, from then on. Others who move them wait from here, so nobody can do it after the answer.
+func TakenOutSince(ctx context.Context, tx *db.Tx, products []int64, since time.Time) ([]int64, error) {
+	if err := Lock(ctx, tx, products); err != nil {
+		return nil, err
+	}
+	return stockdb.New(tx).LotsTakenOut(ctx, stockdb.LotsTakenOutParams{Shop: tx.Actor().Shop, Products: products, Since: pgtype.Timestamptz{Time: since, Valid: true}})
 }
 
 // begin makes others who move these products in this shop wait, and then reads what the same lines of documents have

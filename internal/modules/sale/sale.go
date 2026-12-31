@@ -339,7 +339,7 @@ const (
 	ReturnNoLot         = "return_no_lot"         // the line has no lot, as it was sold before the goods came in, or never took anything from the stock. So nothing went back to it
 	ReturnLineWrong     = "return_line_wrong"     // the bill has no such line
 	ReturnLotUnsure     = "return_lot_unsure"     // nobody can tell from which lot of the line it is, so it is kept apart
-	ReturnHeld          = "return_held"           // it says that this can be sold again, and who said so might not, or nothing proves it. So it is kept apart
+	ReturnHeld          = "return_held"           // it says that this can be sold again, and who said so might not, nothing proves it, or somebody took some of the lot out since. So it is kept apart
 	ReturnNotWhole      = "return_not_whole"      // it says that all of the bill was cancelled, and something is left
 	ReturnAmountOther   = "return_amount_other"   // what was paid is not what the server makes of it
 	ReturnPaidOther     = "return_paid_other"     // the ways do not make what was paid, or one cannot be read
@@ -355,6 +355,11 @@ const (
 	ReturnByClosed      = "return_staff_closed"   //
 	ReturnByChanged     = "return_staff_changed"  //
 	ReturnByNoRight     = "return_staff_no_right" //
+	// These four: as bySeller, of who gave the money. No device hears of them either.
+	ReturnNotUnlocked   = "return_staff_not_unlocked"
+	ReturnPINWrong      = "return_staff_pin_wrong"
+	ReturnInPause       = "return_staff_in_pause"
+	ReturnUnproven      = "return_staff_unproven"
 	ReturnUnreadable    = "return_unreadable"     // this and the next four are only in sale.sale_sent: nothing moved, and the money is in no shift
 	ReturnOther         = "return_other"          // another return came with this event before
 	ReturnBillUnread    = "return_bill_unread"    // its bill came, and could not be recorded

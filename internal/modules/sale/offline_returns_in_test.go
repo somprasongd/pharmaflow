@@ -1,10 +1,12 @@
 package sale
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saledb"
+	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
@@ -85,7 +88,7 @@ func TestWhatPeopleLookAtOfAReturn(t *testing.T) {
 	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
 	one := lines(back(2, 0, 1, sellable))
 	s.run(t, `update org.staff_shop set updated_at = '2026-01-01Z'; update org.staff_permission set updated_at = '2026-01-01Z'; update org.staff set created_at = '2026-01-01Z', active = id <> 4, updated_at = case when id = 5 then now() + interval '1 minute' else '2026-01-01Z' end;
-		insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, content) values (1, 1, gen_random_uuid(), 'A', 60, 'lock', now(), sha256('x'))`)
+		insert into org.device_event (shop_id, device_id, event_id, series, device_seq, kind, happened_at, content) values (1, 1, gen_random_uuid(), 'A', 60, 'lock', now() + interval '1 hour', sha256('x'))`)
 	for i, c := range []struct {
 		scenario, clock string
 		more            fields
@@ -98,9 +101,9 @@ func TestWhatPeopleLookAtOfAReturn(t *testing.T) {
 		{"BIL-03/S73 nobody knows how much", "", fields{"amountSatang": nil}, "money_unknown | 1 1 unchecked 1000 | ? cash 1000"},
 		{"BIL-03/S74 nobody says who", "", fields{"staffId": nil}, "staff_unknown | 1 1 unchecked 1000 | 1000 cash 1000"},
 		{"BIL-03/S74 there is no such person", "", fields{"staffId": 999}, "staff_not_here | 1 1 unchecked 1000 | 1000 cash 1000"},
-		{"BIL-03/S74 may not", "", fields{"staffId": 6}, "staff_no_right | 1 1 unchecked 1000 | 1000 cash 1000"},
-		{"BIL-03/S74 closed", "", fields{"staffId": 4}, "staff_closed | 1 1 unchecked 1000 | 1000 cash 1000"},
-		{"BIL-03/S74 changed since", "", fields{"staffId": 5}, "staff_changed | 1 1 unchecked 1000 | 1000 cash 1000"},
+		{"BIL-03/S74 may not", "", fields{"staffId": 6}, "staff_no_right staff_not_unlocked | 1 1 unchecked 1000 | 1000 cash 1000"},
+		{"BIL-03/S74 closed", "", fields{"staffId": 4}, "staff_closed staff_not_unlocked | 1 1 unchecked 1000 | 1000 cash 1000"},
+		{"BIL-03/S74 changed since", "", fields{"staffId": 5}, "staff_changed staff_not_unlocked | 1 1 unchecked 1000 | 1000 cash 1000"},
 		{"BIL-03/S75 no time", "", fields{"at": nil}, "time_wrong | 1 1 unchecked 1000 | 1000 cash 1000"},
 		{"BIL-03/S75 a year that no answer can hold", "", fields{"at": "9999-12-31T23:59:59-12:00"}, "time_wrong | 1 1 unchecked 1000 | 1000 cash 1000"},
 		{"BIL-03/S75 still to come", "", fields{"at": at(time.Hour)}, "time_wrong | 1 1 unchecked 1000 | 1000 cash 1000"},
@@ -147,9 +150,20 @@ func TestWhatPeopleLookAtOfAReturn(t *testing.T) {
 	s.run(t, "update catalog.product set kind = 'household', legal_class = null, kind_by = 1, kind_at = now() where id = 2")
 	equal(t, "BIL-03/S78 no drug", s.brings(t, 1, "", took(52, 7, of))+" "+s.rows(t, last), "ok | 1 1 sellable 1000 | 1000 cash 1000")
 	s.isUsedBy(t, 3)
-	equal(t, "BIL-03/S78 somebody else used the device", s.brings(t, 1, "", took(53, 8, of))+" "+s.rows(t, last), "ok 1:held:1 | 1 1 unchecked 1000 | 1000 cash 1000")
+	equal(t, "BIL-03/S78 somebody else used the device", s.brings(t, 1, "", took(53, 8, of))+" "+s.rows(t, last), "ok staff_unproven 1:held:1 | 1 1 unchecked 1000 | 1000 cash 1000")
 	s.run(t, "update stock.lot set exp_date = '2026-01-31' where id = 1; update org.staff_unlock set staff_id = 1")
 	equal(t, "BIL-03/S78 expired", s.brings(t, 1, "", took(54, 9, of))+" "+s.rows(t, last), "ok 1:held:1 | 1 1 unchecked 1000 | 1000 cash 1000")
+}
+
+// waits is until so many wait for a lock.
+func (s shop) waits(t *testing.T, n int) error {
+	for range 1000 {
+		if s.rows(t, "select count(distinct l.pid)::text from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()") == fmt.Sprint(n) {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return errors.New("they do not wait")
 }
 
 func TestTwoDevicesTakeOnePieceBack(t *testing.T) {
@@ -172,13 +186,7 @@ func TestTwoDevicesTakeOnePieceBack(t *testing.T) {
 		go func() { answers <- s.brings(t, 1, "", alone) }()
 		go func() { answers <- s.brings(t, 1, "", alone) }()
 		go func() { answers <- s.gives(t, second, 3, 3, online) }()
-		for range 1000 {
-			if s.rows(t, "select count(distinct l.pid)::text from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()") == "3" {
-				return nil
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		return errors.New("the three do not wait")
+		return s.waits(t, 3)
 	}); err != nil {
 		t.Fatal("BIL-03/S72 ", err)
 	}
@@ -201,25 +209,81 @@ func TestAReturnWithoutItsBill(t *testing.T) {
 	equal(t, "BIL-03/S69", s.brings(t, 1, "", of(1, 1))+s.rows(t, returned)+s.entries(t, owner), "no_bill0 0 0 0")
 	s.send(t, 1, event(1), "1", body(bill(1, soaps(1, 1000))))
 	equal(t, "BIL-03/S69 after it", s.brings(t, 1, "", of(2, 1))+" "+s.rows(t, last), "ok | 1 1 unchecked 1000 | 1000 cash 1000")
+	elsewhere, err := s.takeOfflineReturns(t.Context(), branch, "", []string{of(2, 1)})
+	equal(t, "BIL-03/S69 of another shop", fmt.Sprint(elsewhere, err), "[no_bill] <nil>")
 	s.run(t, "truncate sale.sale_sent cascade")
 	s.send(t, 1, event(3), "3", "{")
 	s.record(t, second, 2, bill(2, soaps(1, 1000)))
 	s.run(t, "truncate sale.sale_check cascade")
 	was := s.rows(t, returned) + s.rows(t, balances)
-	fails := took(6, 1, fields{"billEventId": event(1), "reason": "fails"})
+	fails, other := took(6, 1, fields{"billEventId": event(1), "reason": "fails"}), took(6, 1, fields{"billEventId": event(1), "reason": "fails", "amountSatang": 900})
 	s.run(t, `create function public.fail() returns trigger language plpgsql as $$ begin if new.reason = 'fails' then raise exception 'made up'; end if; return new; end $$; create trigger fail before insert on sale.sale_return for each row execute function public.fail()`)
 	huge := strings.Repeat("x", longestReturn+1)
-	equal(t, "BIL-03/S69 BIL-03/S70 BIL-03/S82", s.brings(t, 1, "", of(4, 3), took(5, 2, fields{"checked": fields{"answer": "typed-answer"}}), "{", took(8, 1, fields{"lines": lines(back(1, 0, 0, unchecked))}), huge, fails), "kept kept kept kept not_kept kept")
+	equal(t, "BIL-03/S69 BIL-03/S70 BIL-03/S82", s.brings(t, 1, "", of(4, 3), took(5, 2, fields{"checked": fields{"answer": "typed-answer"}}), "{", took(8, 1, fields{"lines": lines(back(1, 0, 0, unchecked))}), huge, fails, other), "kept kept kept kept not_kept kept kept")
 	equal(t, "BIL-03/S69 BIL-03/S70 BIL-03/S82 nothing moves", s.rows(t, returned)+s.rows(t, balances), was)
 	equal(t, "BIL-03/S82 BIL-03/S85", s.rows(t, "select concat_ws(' ', why, parties::text, position('typed-answer' in convert_from(body, 'utf8'))) from sale.sale_sent where why like 'return_%' order by id"),
-		"return_bill_unread {1} 0, return_bill_elsewhere {1} 0, return_unreadable {} 0, return_unreadable {1} 0, return_failed {1} 0")
+		"return_bill_unread {1} 0, return_bill_elsewhere {1} 0, return_unreadable {} 0, return_unreadable {1} 0, return_failed {1} 0, return_failed {1} 0")
 	for _, e := range s.page(t, owner, nil).Entries {
 		if e.Kept[0].Why == ReturnBillElsewhere {
 			equal(t, "BIL-03/S86 the cash that went out", fmt.Sprint(*e.No, " ", *e.TotalSatang, " ", *e.Kept[0].ReturnedCashSatang), "RX-9 1000 1000")
 		}
 	}
-	s.run(t, "drop trigger fail on sale.sale_return; insert into sale.sale_sent (shop_id, device_id, why, body) select 1, 1, 'unreadable', convert_to(i::text, 'utf8') from generate_series(1, 100) i")
+	s.run(t, "drop trigger fail on sale.sale_return")
+	equal(t, "BIL-03/S94", s.brings(t, 1, "", fails)+" "+s.rows(t, last)+" "+fmt.Sprint(strings.Count(s.entries(t, owner), ReturnFailed)), "ok 1:too_many:1 amount_other | | 1000 cash 1000 1")
+	s.run(t, "insert into sale.sale_sent (shop_id, device_id, why, body) select 1, 1, 'unreadable', convert_to(i::text, 'utf8') from generate_series(1, 100) i")
 	equal(t, "BIL-03/S82 too much waits, and the next one is still recorded", s.brings(t, 1, "", "{ ", took(9, 1, fields{"billEventId": event(1)})), "not_kept ok")
+}
+
+func TestWhoUsedTheDeviceOfAReturn(t *testing.T) {
+	d, n := newDay(t), byte(0)
+	const anybody = "1 สมมติ สาม false entry_closed สมมติ สาม"
+	for steps, want := range map[string][3]string{ // why, how many wait for 3 and what they get who close it, 3 and then 4, and the parties of one that is only kept
+		"on1": {"", anybody, "{1} t"}, "off1/right": {"", anybody, "{1} t"}, "on3": {"staff_not_unlocked ", "0 own_bill สมมติ สี่ false", "{1,3} t"}, "on1 locked lock": {"staff_not_unlocked ", anybody, "{1} t"},
+		"off1/wrong": {"staff_pin_wrong ", anybody, "{1} t"}, "off1/right/paused": {"staff_in_pause ", anybody, "{1} t"}, "on1 idle gap": {"staff_unproven ", strings.Replace(anybody, "false", "unknown", 1), "{1} f"},
+	} {
+		d.begin(t)
+		d.does(t, steps)
+		n++
+		d.record(t, till, n, with(bill(int(n), soaps(1, 1000)), func(b *Bill) { b.SoldAt = d.at.Format(time.RFC3339) }))
+		more := fields{"at": d.at.Add(time.Minute).Format(time.RFC3339)}
+		said := took(d.seq+1, n, more)
+		equal(t, "BIL-03/S91 "+steps, d.brings(t, 1, "", said, said)+" "+d.rows(t, last), "ok ok "+want[0]+"| 1 1 unchecked 1000 | 1000 cash 1000")
+		waiting, ref := int64(0), d.ref(t, 4)
+		_ = dbtest.Read(t, d.db, of(3).Actor, func(ctx context.Context, r db.Reader) (err error) {
+			waiting, err = CountToClose(ctx, r)
+			return err
+		})
+		equal(t, "BIL-03/S92 "+steps, fmt.Sprint(waiting, " ", d.closes(t, 3, ref, why), " ", d.closes(t, 4, ref, why)), want[1])
+		d.send(t, 1, event(999), "", "{")
+		equal(t, "BIL-03/S92 only kept "+steps, d.brings(t, 1, "", took(d.seq+2, 0, fields{"at": more["at"], "billEventId": event(999)}))+" "+d.rows(t, "select concat_ws(' ', parties, has_all_parties) from sale.sale_sent where why = 'return_bill_unread'"), "kept "+want[2])
+	}
+}
+
+func TestReturnedGoodsThatAreCounted(t *testing.T) {
+	s := withClosers(t)
+	s.record(t, till, 1, bill(1, soaps(5, 1000)))
+	s.run(t, "insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason, created_at) values (1, 1, 'quarantined', 1, 'quarantine_in', 'stock.lot_move:8', 'x', now() - interval '1 hour')")
+	of := fields{"lines": lines(back(1, 0, 1, sellable))}
+	equal(t, "BIL-03/S93 long before", s.brings(t, 1, "", took(1, 1, of))+" "+s.rows(t, last), "ok | 1 1 sellable 1000 | 1000 cash 1000")
+	answer := make(chan string, 1)
+	if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
+		err := s.stock.Move(ctx, tx, []stock.Movement{{Ref: "stock.lot_move:9", Type: stock.QuarantineIn, Lot: 1, From: stock.Sellable, To: stock.Quarantined, Qty: 1, Reason: "x"}})
+		go func() { answer <- s.brings(t, 1, "", took(2, 1, of)) }()
+		return cmp.Or(err, s.waits(t, 1))
+	}); err != nil {
+		t.Fatal("BIL-03/S93 ", err)
+	}
+	equal(t, "BIL-03/S93 at once", soon.From(t, "the return", answer)+" "+s.rows(t, last), "ok 1:held:1 | 1 1 unchecked 1000 | 1000 cash 1000")
+	s.record(t, till, 2, bill(2, soaps(1, 1000), pieces(1, 1)))
+	s.record(t, till, 3, bill(3, pieces(1, 2)))
+	s.brings(t, 1, "", took(3, 3, nil))
+	s.run(t, "alter table sale.sale_line disable trigger keep; update sale.sale_line set qty_base = null where sale_id = 2 and position = 2")
+	all := fields{"lines": lines(back(2, 0, math.MaxInt32, unchecked))}
+	equal(t, "BIL-03/S73 a bill of which nobody knows the amounts", s.brings(t, 1, "", took(4, 2, fields{"lines": lines(back(1, 0, 1, unchecked), back(2, 0, 9, unchecked))}))+" "+s.rows(t, last), "ok 2:no_lot:9 amount_unknown | 1 1 unchecked ? | 1000 cash 1000")
+	equal(t, "BIL-03/S95", s.brings(t, 1, "", took(5, 2, all), took(6, 2, all))+" "+s.rows(t, last)+" "+*s.returnsOf(t, 2).Why, "ok ok 2:too_many:2147483647 amount_unknown | | 1000 cash 1000 bill_amount_unknown")
+	s.receive(t, 2, 1, 5, nil, nil)
+	s.run(t, "insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, backorder_id, filled_by) select 1, 2, 'sellable', -2, 'sale', b.ref, b.id, 'purchase.goods_receipt_line:2' from stock.backorder b where b.id = 2")
+	equal(t, "BIL-03/S79 after the goods came in", s.gives(t, till, 3, 8, asks(2000, back(1, 2, 2, unchecked)))+" "+s.gives(t, till, 3, 9, asks(1000, back(1, 2, 1, unchecked))), "returned_too_many 1 RF-RX-2569-12-A-000003-2 1000")
 }
 
 func TestCashOfAReturnFromADevice(t *testing.T) {
@@ -242,7 +306,9 @@ func TestCashOfAReturnFromADevice(t *testing.T) {
 		s.goes(t, ofShift(1, 1, "open", `,"amountSatang":5000`), forCash(2, 1000), ofShift(1, 4, "close", `,"amountSatang":5000`))
 		more := maps.Clone(in)
 		maps.Copy(more, c.more)
-		s.brings(t, 1, "", took(c.n, 0, more))
+		said := took(c.n, 0, more) // as if it was kept before: BIL-03/S94
+		s.run(t, fmt.Sprintf("insert into sale.sale_sent (shop_id, device_id, series, device_seq, event_id, why, body) select 1, 1, b ->> 'series', (b ->> 'seq')::bigint, (b ->> 'eventId')::uuid, 'return_failed', convert_to('%[1]s', 'UTF8') from (select '%[1]s'::json) x (b)", tidy([]byte(said))))
+		s.brings(t, 1, "", said)
 		equal(t, "BIL-03/S81 "+c.scenario, s.days(t), c.want)
 	}
 }

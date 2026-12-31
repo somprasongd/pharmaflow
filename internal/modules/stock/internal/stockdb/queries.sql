@@ -78,6 +78,10 @@ order by l.exp_date nulls last, l.id;
 -- A lot never becomes one of another product, so this may be read before the lock.
 select l.id, l.product_id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]);
 
+-- name: LotsTakenOut :many
+-- The lots of these products of which somebody put some apart, or gave some up, from then on.
+select distinct l.id from stock.lot l join stock.stock_movement m on m.shop_id = l.shop_id and m.lot_id = l.id where l.shop_id = sqlc.arg(shop)::bigint and l.product_id = any (sqlc.arg(products)::bigint[]) and m.type in ('quarantine_in', 'to_destroy') and m.created_at >= sqlc.arg(since)::timestamptz;
+
 -- name: LotsAddedAfter :many
 select l.id from stock.lot l where l.shop_id = sqlc.arg(shop)::bigint and l.id = any (sqlc.arg(lots)::bigint[]) and l.created_at > sqlc.arg(at)::timestamptz;
 

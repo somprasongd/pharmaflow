@@ -1137,6 +1137,37 @@ func (q *Queries) LotsOfSale(ctx context.Context, arg LotsOfSaleParams) ([]LotsO
 	return items, nil
 }
 
+const lotsTakenOut = `-- name: LotsTakenOut :many
+select distinct l.id from stock.lot l join stock.stock_movement m on m.shop_id = l.shop_id and m.lot_id = l.id where l.shop_id = $1::bigint and l.product_id = any ($2::bigint[]) and m.type in ('quarantine_in', 'to_destroy') and m.created_at >= $3::timestamptz
+`
+
+type LotsTakenOutParams struct {
+	Shop     int64
+	Products []int64
+	Since    pgtype.Timestamptz
+}
+
+// The lots of these products of which somebody put some apart, or gave some up, from then on.
+func (q *Queries) LotsTakenOut(ctx context.Context, arg LotsTakenOutParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, lotsTakenOut, arg.Shop, arg.Products, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lotsToTake = `-- name: LotsToTake :many
 with locked as materialized (
   select l.id, l.product_id, l.exp_date, l.unit_cost from stock.lot l
