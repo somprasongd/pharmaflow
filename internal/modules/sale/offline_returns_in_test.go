@@ -147,7 +147,7 @@ func TestWhatPeopleLookAtOfAReturn(t *testing.T) {
 	}
 	equal(t, "BIL-03/S74 whom it names", s.rows(t, "select string_agg(coalesce(returned_by::text, '-'), ' ' order by id) from sale.sale_return where id between 6 and 10"), "- - 6 4 5")
 	equal(t, "BIL-03/S73 nothing more of a bill of which nobody knows what was paid", s.gives(t, till, 5, 9, asks(1000, back(2, 0, 1, unchecked))), "bill_amount_unknown")
-	equal(t, "BIL-03/S79 what had no lot came back", s.gives(t, till, 28, 9, asks(1000, back(3, 0, 1, unchecked))), "goods_not_received 3")
+	equal(t, "BIL-03/S79 what had no lot came back", s.gives(t, till, 28, 9, asks(1000, without(3, 1, unchecked))), "returned_too_many 3")
 	equal(t, "BIL-03/S79 and once more", s.brings(t, 1, "", took(50, 28, fields{"lines": lines(back(3, 0, 1, unchecked))}))+" "+s.rows(t, last), "ok 3:too_many:1 amount_other | | 1000 cash 1000")
 	of := fields{"lines": lines(back(1, 1, 1, sellable))}
 	s.run(t, noneApart+"; update catalog.product set kind = 'drug', legal_class = 'dangerous', kind_by = 1, kind_at = now() where id = 2")
@@ -297,6 +297,7 @@ func TestReturnedGoodsThatAreCounted(t *testing.T) {
 	equal(t, "BIL-03/S73 a bill of which nobody knows the amounts", s.brings(t, 1, "", took(6, 2, fields{"lines": lines(back(1, 0, 1, unchecked), back(2, 0, 9, unchecked))}))+" "+s.rows(t, last), "ok 2:no_lot:9 amount_unknown | 1 1 unchecked ? | 1000 cash 1000")
 	equal(t, "BIL-03/S95", s.brings(t, 1, "", took(7, 2, all), took(8, 2, all))+" "+s.rows(t, last)+" "+*s.returnsOf(t, 2).Why, "ok ok 2:too_many:2147483647 amount_unknown | | 1000 cash 1000 bill_amount_unknown")
 	s.receive(t, 2, 1, 5, nil, nil)
+	s.run(t, "delete from stock.backorder_drop; update stock.backorder_left set qty = 2 where backorder_id = 2") // as one that came before 00115 was
 	s.run(t, "insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, backorder_id, filled_by) select 1, 2, 'sellable', -2, 'sale', b.ref, b.id, 'purchase.goods_receipt_line:2' from stock.backorder b where b.id = 2")
 	equal(t, "BIL-03/S79 after the goods came in", s.gives(t, till, 3, 8, asks(2000, back(1, 2, 2, unchecked)))+" "+s.gives(t, till, 3, 9, asks(1000, back(1, 2, 1, unchecked))), "returned_too_many 1 RF-RX-2569-12-A-000003-2 1000")
 }

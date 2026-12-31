@@ -992,7 +992,7 @@ export interface BillReturnableLot {
      */
   lotNo: string | null;
   /**
-     * As it is now, such as 2026-12-31. Null: not known
+     * As it is now, such as 2026-12-31. Null: not known. Of lot 0 the first day that the seller said: the one on the box, or that of the lot they named
      * @nullable
      */
   expiresOn: string | null;
@@ -1008,7 +1008,7 @@ export interface BillReturnable {
   /** That of BillLine */
   line: number;
   /**
-     * Why nothing of this line can be returned: goods_not_received when it was sold before the goods came in, so receive them first, or line_not_in_stock when it never took anything from the stock. Null: it was sold from the lots below. Those say what is left, which may be nothing
+     * Why nothing more of this line can be returned: line_not_in_stock when it never took anything from the stock, and does not wait for goods. Null: it was sold from the lots below. Those say what is left, which may be nothing
      * @nullable
      */
   why: string | null;
@@ -1022,14 +1022,14 @@ export interface BillReturnable {
      * @nullable
      */
   netSatang: number | null;
-  /** What still has no lot, because it was sold before the goods came in. That cannot come back yet */
+  /** What still has no lot, because it was sold before the goods came in, and did not come back. It is the lot 0 below */
   lacksQty: number;
   /**
-     * What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
+     * What came back and never had a lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
      * @minimum 1
      */
   returnedNoLotQty?: number;
-  /** Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back */
+  /** Also those that filled it after the sale. lotId 0, the last one: what lacksQty says, of which nobody knows the lot. When there is more than one, somebody has to say which one came back */
   lots: BillReturnableLot[];
 }
 
@@ -1047,6 +1047,7 @@ export const BillReturnedLineCondition = {
 
 export interface BillReturnedLine {
   line: number;
+  /** 0: it never had one, so it moved nothing in the stock */
   lotId: number;
   qty: number;
   condition: BillReturnedLineCondition;
@@ -1143,7 +1144,7 @@ export interface BillReturnLine {
   /** That of BillLine */
   line: number;
   /**
-     * The lot that came back. Null only when all of the line was sold from one
+     * The lot that came back. 0: what still waits for its goods, so no lot moves. Null only when all of the line was sold from one
      * @nullable
      */
   lotId: number | null;
