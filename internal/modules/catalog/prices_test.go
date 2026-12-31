@@ -521,18 +521,20 @@ func TestPageFromBeforeARename(t *testing.T) {
 func TestPageFromBeforeAPriceBegan(t *testing.T) {
 	dbtest.Alone(t, "a price begins 2 seconds after it started")
 	s, d := setup(t)
-	id, base, unit := strip(t, s, "Made-up Strip")
-	soon := clock(t, d).Add(2 * time.Second)
-	must(t, s, owner, id, unit, retail, 1, 12_050)
-	must(t, s, owner, id, unit, retail, 1, 13_000, soon)
-	must(t, s, owner, id, base, retail, 1, 1300)
-	must(t, s, owner, id, base, member, 1, 1200, soon)
-	if got := cancel(t, s, owner, id, base, member, 1, soon); got != "<nil>" {
-		t.Fatal(got)
-	}
-	page, calm := unitPrices(t, s, owner, id, unit), unitPrices(t, s, owner, id, base)
-	if len(page.Later) != 1 {
-		t.Fatal("this computer is too slow: it began already")
+	var id, base, unit int64
+	var soon time.Time
+	var page, calm catalogapi.UnitPrices
+	// Once more with a longer time when this computer was too slow, and it began already.
+	for wait := 2 * time.Second; len(page.Later) != 1; wait *= 4 {
+		id, base, unit = strip(t, s, "Made-up Strip "+wait.String())
+		must(t, s, owner, id, unit, retail, 1, 12_050)
+		must(t, s, owner, id, base, retail, 1, 1300)
+		soon = clock(t, d).Add(wait)
+		got := set(t, s, owner, id, unit, retail, 1, 13_000, soon) + set(t, s, owner, id, base, member, 1, 1200, soon) + cancel(t, s, owner, id, base, member, 1, soon)
+		page, calm = unitPrices(t, s, owner, id, unit), unitPrices(t, s, owner, id, base)
+		if began := len(page.Later) != 1; !began && got != "<nil><nil><nil>" || began && wait > time.Minute {
+			t.Fatal(began, got)
+		}
 	}
 	for !clock(t, d).After(soon) {
 		time.Sleep(100 * time.Millisecond)

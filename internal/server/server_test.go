@@ -24,7 +24,7 @@ var built = fstest.MapFS{
 func get(t *testing.T, pool *pgxpool.Pool, web fs.FS, path string) (int, string, string) {
 	t.Helper()
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
-	res, err := server.New("1.2.3", pool, web, nil).Test(req)
+	res, err := server.New("1.2.3", pool, web, nil).Test(req, patient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestWhatBrowsersAreTold(t *testing.T) {
 			method = "MADEUP"
 		}
 		req, _ := http.NewRequestWithContext(t.Context(), method, path, nil)
-		res, err := app.Test(req)
+		res, err := app.Test(req, patient)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +103,7 @@ func TestTheWorkerOfThePage(t *testing.T) {
 		{"/sw.js", fstest.MapFS{"index.html": built["index.html"]}, 404, "text/plain"}, // a browser that has one keeps it
 	} {
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, c.path, nil)
-		res, err := server.New("1.2.3", pool, c.web, nil).Test(req)
+		res, err := server.New("1.2.3", pool, c.web, nil).Test(req, patient)
 		if err != nil {
 			t.Fatal(err)
 		}
