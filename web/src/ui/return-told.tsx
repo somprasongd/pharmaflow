@@ -1,39 +1,28 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { BillReturn, BillReturnable, BillReturnedLineCondition, BillReturnPaid } from '@/api/api.gen.schemas'
-import { returnStore, type Outcome, type Untold } from '@/local/return-store'
-import { openStore, type Failed } from '@/local/store'
-import { Button } from '@/ui/button'
-import { formatDate, formatDateTime } from '@/ui/dates'
-import { bahtOf } from '@/ui/money'
-import { Notice } from '@/ui/notice'
-import { called, satang } from '@/ui/said'
-import { UNKNOWN } from '@/ui/unknown'
-import { methods } from './bill-words'
+import { useState, type ReactNode } from 'react'
+import type { BillReturn, BillReturnable, BillReturnConflict, BillReturnedLineCondition, BillReturnPaid, BillReturnRequest, Problem } from '@/api/api.gen.schemas'
+import { Button } from './button'
+import { formatDate, formatDateTime } from './dates'
+import { bahtOf } from './money'
+import { Notice } from './notice'
 import { qtyWords, type Unit } from './return-money'
+import { called, methods, satang } from './said'
+import { UNKNOWN } from './unknown'
 
 // What came of a return, for whoever gives the money (test/scenarios/BIL-03.md, from S50 on). Only what is returned may be paid, and only once.
 
 /** Whoever gives money back here. */
 export interface Giver { staffId: number; shopId: number; now: () => number }
-type Store = ReturnType<typeof returnStore>
-/** untold: undefined until it was read. */
-export interface Returns { store: () => Store | undefined; untold: Untold[] | undefined; failed: Failed | undefined }
-
-/** What this device asked for and nobody was told of, as it is now. */
-export function useReturns(isOn: boolean): Returns {
-  const [is, setIs] = useState<Untold[] | Failed>()
-  const store = useRef<Store>(undefined)
-  useEffect(() => {
-    if (!isOn) return
-    const opened = openStore()
-    const its = store.current = returnStore(opened)
-    let last = 0
-    const stop = its.watch(() => { const n = ++last; void its.untold().then((now) => { if (n === last) setIs(now) }) })
-    return () => { last = -1; stop(); store.current = undefined; opened.db.close() }
-  }, [isOn])
-  const failed = is && 'is' in is ? is : undefined
-  return { store: () => store.current, untold: failed ? undefined : is as Untold[] | undefined, failed }
+interface Till { shopId: number; deviceId: number }
+type Failed = { is: 'failed' }
+/** As return-store.ts of web/src/local has it, which says what each of these is. A page gives it, as nothing here knows a store. */
+export interface ToReturn { till: Till; id: string; billId: number; staffId: number; at: number; asks: Omit<BillReturnRequest, 'series' | 'seq' | 'staffId' | 'epoch'> }
+export type Outcome = { is: 'returned'; no: string; amountSatang: number } | { is: 'refused'; because: { code: string } & Partial<BillReturnConflict> & Pick<Problem, 'fields'> } | { is: 'unknown'; because: string }
+export interface Untold { id: string; at: number; staffId: number; billId: number; amountSatang: number; cashSatang: number; isShiftOver: boolean; outcome: Outcome }
+interface Store {
+  till: () => Promise<Till | null | Failed>; giveBack: (its: ToReturn) => Promise<Outcome>; standing: (id: string) => Promise<{ as: 'none' | 'seen' | 'waits' } | Failed>; see: (id: string) => Promise<number | Failed>
 }
+/** untold: undefined until it was read. */
+export interface Returns { store: () => Store | undefined; untold: Untold[] | undefined; failed: Failed | undefined; newKey: () => string }
 
 const wayOf = ({ method, channel }: BillReturnPaid) => called(channel) || (methods.find(([each]) => each === method)?.[1] ?? `วิธี${UNKNOWN}`)
 export const waysOf = (payments: BillReturnPaid[]) => payments.map((each) => `${wayOf(each)} ${satang(each.amountSatang)}`).join(' + ')
@@ -57,7 +46,7 @@ const own: Record<string, string> = {
 }
 export const whyRefused = ({ because: { code, message, fields, line } }: Extract<Outcome, { is: 'refused' }>) =>
   [line && !message?.includes(`${line}`) && `รายการที่ ${line}`, own[code] ?? message ?? `เซิร์ฟเวอร์ไม่รับ (${code}) เปิดบิลใหม่แล้วดูอีกครั้ง`, ...(fields ?? []).map((each) => each.message)].filter(Boolean).join(' · ')
-const whyUnknown: Partial<Record<Extract<Outcome, { is: 'unknown' }>['because'], string>> = {
+const whyUnknown: Record<string, string> = {
   not_in: 'เซิร์ฟเวอร์ไม่รู้ว่าใครใช้เครื่องอยู่ ล็อกจอแล้วใส่ PIN ใหม่', server_error: 'เซิร์ฟเวอร์มีปัญหา', newer_page: 'มีหน้าโปรแกรมรุ่นใหม่กว่าเปิดอยู่ โหลดหน้านี้ใหม่',
   no_room: 'ที่เก็บในเครื่องนี้เต็ม', storage: 'อ่านหรือเขียนที่เก็บในเครื่องนี้ไม่ได้',
 }

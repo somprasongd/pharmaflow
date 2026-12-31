@@ -10,13 +10,13 @@ import { formatDateTime } from '@/ui/dates'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Notice } from '@/ui/notice'
 import { List, Part } from '@/ui/part'
+import { ReturnDialog } from '@/ui/return-dialog'
+import { goodsOf, refundedOf, restOf, stuckOf, whyStuck } from '@/ui/return-money'
+import { Before, Told, type Giver, type Returns } from '@/ui/return-told'
 import { called, satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { classWords, costOf, lotsOf, payWords, priceOf, unitOf } from './bill-words'
 import { nameOf, sellerOf, wordsIn } from './queue-entry'
-import { ReturnDialog } from './return-dialog'
-import { goodsOf, refundedOf, restOf, stuckOf, whyStuck } from './return-money'
-import { Before, Told, type Giver, type Returns } from './return-told'
 
 type BillDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; onQueue: () => void; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null; /** Only for who may give money back. */ giver: Giver | undefined; returns: Returns }
 

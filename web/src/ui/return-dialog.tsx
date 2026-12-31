@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { BillLine, BillPayment, BillPayMethod, BillReturnable, BillReturnedLineCondition, BillReturns } from '@/api/api.gen.schemas'
-import { newKey } from '@/local/new-key'
-import type { Outcome, ToReturn } from '@/local/return-store'
-import { Button } from '@/ui/button'
-import { ConfirmDialog } from '@/ui/confirm-dialog'
-import { RadioField, SelectField, TextField } from '@/ui/form-fields'
-import { bahtOf } from '@/ui/money'
-import { Notice } from '@/ui/notice'
-import { english } from '@/ui/scan'
-import { count, methods } from './bill-words'
+import { Button } from './button'
+import { ConfirmDialog } from './confirm-dialog'
+import { RadioField, SelectField, TextField } from './form-fields'
+import { bahtOf } from './money'
+import { Notice } from './notice'
+import { english } from './scan'
 import { asPaid, base, comesTo, goodsOf, inCoins, qtyIn, qtyWords, refundedOf, restOf, stuckOf, whyStuck } from './return-money'
-import { conditions, lotName, Told, waysOf, whyNotKnown, whyRefused, type Giver, type Returns } from './return-told'
+import { conditions, lotName, Told, waysOf, whyNotKnown, whyRefused, type Giver, type Outcome, type Returns, type ToReturn } from './return-told'
+import { count, methods } from './said'
 
 /** In milliseconds. The button says something else since a moment, and a second press was meant for what it said before. A slow scanner sends its Enter in the same time. */
 const rest = 600
@@ -120,7 +118,7 @@ export function ReturnDialog({ billId, lines, payments, data, isVoid, giver, ret
     setNote(undefined)
     const till = await returns.store()?.till()
     if (!till || 'is' in till || till.shopId !== giver.shopId) return setNote({ title: 'ยังไม่ได้ส่ง ห้ามจ่ายเงิน', text: 'ไม่ทราบว่าเบราว์เซอร์นี้เป็นเครื่องใดของสาขานี้ เปิดหน้าขายหนึ่งครั้งขณะต่อเซิร์ฟเวอร์ แล้วลองใหม่' })
-    await ask({ till, id: newKey(), billId, staffId: giver.staffId, at: giver.now(), asks: { reason: reason.trim(), amountSatang: amount, lines: parts, payments: gives.payments, isVoid } })
+    await ask({ till, id: returns.newKey(), billId, staffId: giver.staffId, at: giver.now(), asks: { reason: reason.trim(), amountSatang: amount, lines: parts, payments: gives.payments, isVoid } })
   }
 
   // When it is gone, somebody was told: here, or in another tab, and then nobody may pay again.
