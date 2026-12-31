@@ -5,6 +5,12 @@ select p.id from catalog.product p where p.id = sqlc.arg(id) for no key update;
 -- Into another one, which it counts as. Lock the product first.
 select exists (select from catalog.product_merge m where m.product_id = sqlc.arg(id) and m.undone_at is null)::boolean;
 
+-- name: ListMergedInto :many
+-- What counts as one of these products now.
+select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.created_at, m.created_by
+from catalog.product_merge m join catalog.product_unit u on u.id = m.into_unit_id join catalog.product p on p.id = m.product_id
+where m.into_id = any (sqlc.arg(products)::bigint[]) and m.undone_at is null order by m.id;
+
 -- name: ReadProduct :one
 -- With its base unit: every product has one. And what this shop does with it: shop_version is null when it does not sell it. checked_elsewhere: at the till of another shop.
 select p.id, p.item_id, p.kind, p.was_drug, p.needs_pharmacist, p.legal_class, p.checked_at, p.checked_by, p.class_by_registration, p.class_by_label, p.trade_name, p.name_th, p.generic_name, p.strength_text, p.dosage_form, p.bottle_ml, p.route, p.is_kit,

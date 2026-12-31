@@ -94,7 +94,9 @@ export function billStore({ db, inOne, watch }: Store) {
     const sold = await soldFrom(bills, set.shopId, info.epoch)
     // All of them at once, as one after the other takes much longer.
     const here = (await lots.toArray()).filter((l) => ids.includes(l.productId)).map((l) => ({ ...l, sellable: Math.max(0, l.sellable - (sold.get(l.id) ?? 0)) }))
-    const now = { ...around, ...onDay({ settings: info.settings, products: its, lots: here }, around.today) }
+    const day = onDay({ settings: info.settings, products: its, lots: here }, around.today)
+    const standIns = new Map(ids.flatMap((id) => { const each = around.products.get(id); return each?.isStandIn ? [[id, each] as const] : [] }))
+    const now = { ...around, ...day, products: new Map([...standIns, ...day.products]), lots: [...day.lots, ...around.lots.filter((l) => standIns.has(l.productId))] }
     const again = checkCart(checked.cart, now)
     if (now.needsShift !== around.needsShift || again.changes.some((c) => c.what !== 'lots') || !isSameCash({ checked, around }, { checked, around: now }, others)) return refused('data_changed')
     const before = new Set(ofLots(checked))
@@ -151,7 +153,9 @@ export function billStore({ db, inOne, watch }: Store) {
       const { info, sold } = same
 
       const its = lotsOf(checked, around)
-      const here = await lots.bulkGet(its?.took.map((t) => t.lotId) ?? [])
+      const seen = new Map(around.lots.flatMap((l) => (around.products.get(l.productId)?.isStandIn ? [[l.id, l] as const] : [])))
+      // The set has no lots any more of what is another product by now.
+      const here = (await lots.bulkGet(its?.took.map((t) => t.lotId) ?? [])).map((l, i) => l ?? seen.get(its!.took[i]!.lotId))
       if (!its || its.took.some(({ lotId, quantity }, i) => (here[i]?.sellable ?? 0) - (sold.get(lotId) ?? 0) < quantity)) return refused('lots_changed')
 
       const days = new Map(around.lots.map((l) => [l.id, l.expiresOn]))

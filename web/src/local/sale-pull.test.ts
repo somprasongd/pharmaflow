@@ -836,6 +836,24 @@ test.each([['gives them', true], ['is from before them', false]])('OFF-01/S405 a
   expect([had().length, calls()]).toEqual([5, [1, 2]])
 })
 
+test('POS-03/S153 a page of the version before kept the set, without what a product replaces: the next page asks once for all products', async () => {
+  const replaces = [{ productId: 90, unitId: 4, factor: 10 }]
+  const now = (position: number) => sent(position, { serverTime: `2026-06-15T05:00:0${position}Z`, products: file.set.products.map((p) => (p.id === 3 ? { ...p, replaces } : p)) }) as Whole
+  const old = await sells()
+  await settled()
+  old.stop()
+  await old.db.table('sale').where('key').startsWith('set').modify((row) => { row.hasKeys = 2 })
+  changes.mockImplementationOnce(async () => answer(changed(now(6))))
+  const its = tab()
+  await its.see(6, saved)
+  expect([had(), ((await its.db.table('products').get(3)) as { replaces?: object }).replaces]).toEqual([[], replaces])
+  await settled()
+  changes.mockImplementation(async () => answer(changed(now(7))))
+  online()
+  await its.see(7, saved)
+  expect(had()).toHaveLength(5)
+})
+
 const at = (ms: number) => ({ serverTime: new Date(Date.parse(file.set.serverTime) + ms).toISOString() })
 test('OFF-01/S113 all of it comes again twelve hours after it did, by the clock of the server, and when that went back', async () => {
   const its = await sells()
