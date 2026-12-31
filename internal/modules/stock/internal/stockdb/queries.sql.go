@@ -360,6 +360,17 @@ func (q *Queries) FindLotMove(ctx context.Context, arg FindLotMoveParams) (FindL
 	return i, err
 }
 
+const hadLot = `-- name: HadLot :one
+select stock.had_lot($1)::boolean
+`
+
+func (q *Queries) HadLot(ctx context.Context, product int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hadLot, product)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const hasMoved = `-- name: HasMoved :one
 select stock.has_moved($1)::boolean
 `
