@@ -293,6 +293,13 @@ test('PAY-08/S95 PAY-08/S97 the device tells no sum to whoever may not see it, a
   expect(await page.shifts.add({ till: here, id: uuid(990), shiftId: (await page.open()).id, staffId: 3, at: at('18:02', 1), what: settle(9_000), seesExpected: true })).toMatchObject({ is: 'added' })
   expect((await page.open()).floatSatang).toBe(7_800)
 })
+test('PAY-08/S97 with something gone of one of those that wait nobody knows how much there should be, though it is known what was there at first', async () => {
+  const { page } = await waits()
+  await page.shifts.cut(at('18:00', 1))
+  expect((await page.view()).cutSatang).toBe(52_400)
+  await page.db.table('bills').delete(uuid(2))
+  expect((await page.view()).cutSatang).toBeNull()
+})
 test('PAY-08/S94 PAY-08/S99 PAY-08/S100 a sum that nobody saw, one that is off without a reason and one from before another cut are not kept', async () => {
   const { page } = await waits()
   const [{ mark }, { id: shiftId }] = [await page.view(), await page.open()]
@@ -311,7 +318,9 @@ test('PAY-08/S101 two tabs at once, and a second press, count once', async () =>
   const all = await Promise.all([add(page, 991), add(other, 992)])
   expect(all.map((is) => is.is).toSorted()).toEqual(['added', 'refused'])
   const id = all[0].is === 'added' ? 991 : 992
-  expect([await add(page, id), await page.story()]).toEqual([{ is: 'added', shiftId }, 'open, bill 1, cut 01 18:00, bill 2, count'])
+  expect(await add(page, id)).toEqual({ is: 'added', shiftId })
+  expect(await page.does(settle(52_400), at('18:07'))).toEqual({ is: 'refused', because: 'not_open' })
+  expect(await page.story()).toBe('open, bill 1, cut 01 18:00, bill 2, count')
 })
 test('PAY-08/S102 PAY-08/S103 PAY-08/S104 without a server the count waits after the cut, as test/cases/shift-settle.json has it, with every return that nobody knows about, and the same text again', async () => {
   const { page, before } = await waits()
@@ -325,12 +334,16 @@ test('PAY-08/S102 PAY-08/S103 PAY-08/S104 without a server the count waits after
   // What was taken out is so once, and is told without the reason.
   expect(await page.view(false)).toMatchObject({ moved: [{ kind: 'cash_out', amountSatang: 2_000, reason: 'นำออกตอนนับเงินทั้งลิ้นชัก' }] })
   expect((await page.view()).expectedSatang).toBe(50_300)
-  // One that was counted before, and that still nobody knows about, is in the drawer of the next count too.
-  await page.shifts.cut(at('18:00', 1))
-  await page.gives(702, at('18:01', 1), 500, false)
-  await page.does(settle(50_300), at('18:02', 1))
-  expect(text((await page.rows()).at(-1))).toMatchObject({ settles: [cut!.shiftId], unknownReturns: [uuid(701), uuid(702)] })
+  // Those of shifts that were counted before, and that still nobody knows about, are in the drawer of the next counts too.
+  const returns = [[701, 1_000], [702, 500], [703, 200]] as const
+  for (const days of [1, 2]) {
+    await page.shifts.cut(at('18:00', days))
+    await page.gives(...[returns[days]![0], at('18:01', days), returns[days]![1]] as const, false)
+    await page.does(settle(50_300), at('18:02', days))
+    expect(text((await page.rows()).at(-1))).toMatchObject({ settles: [expect.any(String)], unknownReturns: returns.slice(0, days + 1).map(([n]) => uuid(n)) })
+  }
   expect((await page.open()).floatSatang).toBe(50_300)
-  await page.gives(701, at('18:03', 1), 1_000, true)
-  expect([(await page.open()).floatSatang, (await page.view()).expectedSatang]).toEqual([49_300, 49_300])
+  // The last one is of this shift, so it is in its sum and not in what was there at first.
+  for (const [n, satang] of returns) await page.gives(n, at('18:03', 2), satang, true)
+  expect([(await page.open()).floatSatang, (await page.view()).expectedSatang]).toEqual([48_800, 48_600])
 })

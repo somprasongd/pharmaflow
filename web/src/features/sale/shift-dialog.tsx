@@ -218,7 +218,7 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
           <section aria-label="รอบที่ตัดยอดแล้วรอนับ" className="flex flex-col gap-1 text-sm">
             <h3 className="font-semibold">รอนับเงิน {view.uncounted.length.toLocaleString('en-US')} รอบ · ขายต่อได้</h3>
             <ul>{view.uncounted.map(({ id, openedAt, cutAt }) => <li key={id}>ตัดยอด {timeOf(cutAt)} · เปิดเมื่อ {openedAt === null ? UNKNOWN : timeOf(openedAt)}</li>)}</ul>
-            {isLater && <p>เงินของทุกรอบอยู่ในลิ้นชักเดียวกัน จึงนับหรือปิดรอบนี้แยกไม่ได้ นับทั้งลิ้นชักครั้งเดียว โปรแกรมแยกเงินของแต่ละรอบให้</p>}
+            {isLater && !isSummed && <p>เงินของทุกรอบอยู่ในลิ้นชักเดียวกัน จึงนับหรือปิดรอบนี้แยกไม่ได้ นับทั้งลิ้นชักครั้งเดียว โปรแกรมแยกเงินของแต่ละรอบให้</p>}
           </section>
         )}
         {!done && !!view?.unknownReturns && <Notice kind="warn" title={`มีการคืนของ ${view.unknownReturns.toLocaleString('en-US')} ครั้งที่ยังไม่รู้ผล`}>ยังไม่อยู่ในยอดของรอบ อย่าเพิ่งจ่ายเงินคืนจนกว่าจะรู้ผล โปรแกรมถามเซิร์ฟเวอร์เองเมื่อต่อได้{seen?.is === 'open' && ' · ปิดรอบได้'}</Notice>}
