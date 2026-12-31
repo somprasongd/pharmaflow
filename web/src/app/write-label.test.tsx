@@ -433,6 +433,17 @@ test('LBL-03/S110 a line that is wrong for another reason stays the phrase, and 
   expect(sent[1]!.text.lines[0]).toEqual(line('dose', 'ขนาดสมมติ ½', phrase))
 })
 
+test('LBL-03/S107 a new label that says what was refused: it says so also when that was loaded only later', async () => {
+  await open(write)
+  await fill()
+  reply = () => { isDown = true; return { status: 409, code: 'changed', message: 'x' } }
+  await push(save)
+  await says('โหลดของตอนนี้ไม่ได้')
+  isDown = false
+  await push('โหลดของตอนนี้')
+  await says('ถ้าจะใช้อีกให้เปลี่ยนชื่อฉลาก')
+})
+
 const asksFirst = () => !dispatchEvent(new Event('beforeunload', { cancelable: true }))
 test('LBL-03/S91 what is typed does not go without a question, and nothing is asked when nothing was typed', async () => {
   await open(write)
