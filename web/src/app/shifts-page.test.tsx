@@ -393,6 +393,13 @@ test('PAY-03/S121 the table tells one that the device left behind from one that 
 
 const cutAt = '2026-12-28T11:00:00Z'
 const waits = { ...opened, cutAt }
+test('PAY-08/S117 one that was cut and nobody can count any more says why, and not that it waits', async () => {
+  me.rights = ['view-expected-cash']
+  one = (id) => ({ shift: shift(id, { ...waits, isPassed: true, cash: cash({ differenceSatang: null }) }), events: [] })
+  await open('/sale/shifts?shift=1')
+  for (const words of ['ไม่ได้รับการนับเงินของรอบนี้ และนับที่เครื่องขายไม่ได้แล้ว', 'ข้อมูลของรอบนี้ไม่อยู่ในเครื่องนั้นแล้ว', 'ตัดยอดแล้ว ไม่ได้รับการนับ', 'ผลต่างไม่ทราบ']) expect(dialog()).toContain(words)
+  expect(dialog()).not.toMatch(/รอนับ|ยังไม่นับ|เครื่องเปิดรอบใหม่ไปแล้ว/)
+})
 const goesOn = { ...opened, openedAt: '2026-12-28T11:20:00Z', openedAtCut: cutAt, openedById: null, openedByName: null, isByProgram: true, floatSatang: null }
 
 test('PAY-08/S35 PAY-08/S36 one that was cut waits for somebody to count, apart from the open and the closed ones, and can be asked for alone', async () => {

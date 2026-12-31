@@ -91,7 +91,7 @@ const cutShift = ({ cutAt }: ShiftElsewhere) => `รอบที่ตัดย�
 export const countedWith = ({ countedInId, differenceIn }: Shift) => (countedInId && differenceIn ? `นับรวมกับ${cutShift(differenceIn)}` : undefined)
 
 /** One that the device left behind may have been closed there, and the server only did not hear of it. */
-export const stateOf = ({ isClosed, isPassed, cutAt, countedInId }: Shift) => (countedInId ? 'นับแล้ว' : isClosed ? 'ปิดแล้ว' : isPassed ? 'ไม่ได้รับรายการปิด และปิดไม่ได้แล้ว' : cutAt ? `รอนับ ตัดยอด ${formatDateTime(cutAt)}` : 'เปิดอยู่')
+export const stateOf = ({ isClosed, isPassed, cutAt, countedInId }: Shift) => (countedInId ? 'นับแล้ว' : isClosed ? 'ปิดแล้ว' : isPassed ? cutAt ? 'ตัดยอดแล้ว ไม่ได้รับการนับ และนับที่เครื่องไม่ได้แล้ว' : 'ไม่ได้รับรายการปิด และปิดไม่ได้แล้ว' : cutAt ? `รอนับ ตัดยอด ${formatDateTime(cutAt)}` : 'เปิดอยู่')
 /** The reason is not there for who may not see it, and nobody hears of it. */
 export const ackWords = ({ at, byId, byName, reason }: ShiftAck) => `${formatDateTime(at)} โดย ${personOf(byId, byName)}${reason === undefined ? '' : ` · เหตุผล: ${called(reason)}`}`
 /** What was only known when somebody closed it. An open one is not unknown. */

@@ -48,8 +48,9 @@ func (t Time) Weekdays() []int32 {
 
 // Cutoffs are what a device has to know of the plan of its shop.
 type Cutoffs struct {
-	Mode  string
-	Times []Time // only those that are on
+	Mode    string
+	Times   []Time        // only those that are on
+	ToCount time.Duration // from the cut until the owner hears that nobody counted
 }
 
 // Cuts reports whether at is one of these times, and not before that time began to count. Not when the devices only remind, and nil has none.
@@ -60,13 +61,26 @@ func (c *Cutoffs) Cuts(at time.Time) bool {
 		slices.ContainsFunc(c.Times, func(t Time) bool { return t.Minute == minute && t.days&day != 0 && !at.Before(t.Since) })
 }
 
+// First is the first of these times after since and not after now, as Cuts has it. Nil: there is none.
+func (c *Cutoffs) First(since, now time.Time) (first *time.Time) {
+	here := since.In(time.FixedZone("Asia/Bangkok", 7*60*60))
+	for day := time.Date(here.Year(), here.Month(), here.Day(), 0, 0, 0, 0, here.Location()); c != nil && first == nil && !day.After(now); day = day.AddDate(0, 0, 1) {
+		for _, t := range c.Times {
+			if at := day.Add(time.Duration(t.Minute) * time.Minute); at.After(since) && !at.After(now) && (first == nil || at.Before(*first)) && c.Cuts(at) {
+				first = &at
+			}
+		}
+	}
+	return first
+}
+
 // CutoffsOf is nil when this shop never said when.
 func CutoffsOf(ctx context.Context, r db.Reader) (*Cutoffs, error) {
 	p, err := planOf(ctx, cashdb.New(r), r.Actor().Shop)
 	if err != nil || p.version == 0 {
 		return nil, err
 	}
-	return &Cutoffs{p.mode, slices.DeleteFunc(p.times, func(t Time) bool { return !t.isOn })}, nil
+	return &Cutoffs{p.mode, slices.DeleteFunc(p.times, func(t Time) bool { return !t.isOn }), time.Duration(p.countMinutes) * time.Minute}, nil
 }
 
 type plan struct {

@@ -1585,6 +1585,36 @@ func (q *Queries) FindReturn(ctx context.Context, arg FindReturnParams) (FindRet
 	return i, err
 }
 
+const heardOfShifts = `-- name: HeardOfShifts :many
+select e.device_id, max(e.created_at)::timestamptz as at from sale.shift_event e where e.shop_id = $1::bigint group by e.device_id
+`
+
+type HeardOfShiftsRow struct {
+	DeviceID int64
+	At       pgtype.Timestamptz
+}
+
+// When something of a shift last came from each device.
+func (q *Queries) HeardOfShifts(ctx context.Context, shop int64) ([]HeardOfShiftsRow, error) {
+	rows, err := q.db.Query(ctx, heardOfShifts, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HeardOfShiftsRow
+	for rows.Next() {
+		var i HeardOfShiftsRow
+		if err := rows.Scan(&i.DeviceID, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const isNumberGood = `-- name: IsNumberGood :one
 select (coalesce((select g.name from sale.bill_series g where g.shop_id = $1::bigint and g.device_id = $2 order by g.id desc limit 1) = $3::text, false)
   and not exists (select from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.series = $3::text and t.device_seq = $4::bigint and t.event_id is distinct from $5)
@@ -2234,22 +2264,22 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 
 const listShifts = `-- name: ListShifts :many
 with s as (
-  select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') or bool_or(e.kind = 'cut') and exists (select from sale.shift_event c where c.shop_id = $1::bigint and c.device_id = e.device_id and e.shift_id = any (c.settled) and c.why is null) as is_closed, bool_or(e.kind = 'cut') as is_cut, count(*) as n,
+  select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') or bool_or(e.kind = 'cut') and exists (select from sale.shift_event c where c.shop_id = $1::bigint and c.device_id = e.device_id and e.shift_id = any (c.settled) and c.why is null) as is_closed, bool_or(e.kind = 'cut') as is_cut, min(e.cut_at) filter (where e.kind = 'cut') as cut_at, count(*) as n,
     max(e.happened_at) filter (where e.kind = 'open' and e.happened_at <= e.created_at + interval '5 minutes') as opened,
     (array_agg(e.id order by e.kind = 'open' desc, e.series is not null, g.n nulls last, e.series, e.device_seq))[1] as first
   from sale.shift_event e left join sale.bill_series g on g.shop_id = e.shop_id and g.device_id = e.device_id and g.name = e.series where e.shop_id = $1::bigint and e.why is null and e.shift_id is not null and ($2::bigint is null or e.device_id = $2::bigint)
     and ($3::bigint is null or (e.device_id, e.shift_id) = (select f.device_id, f.shift_id from sale.shift_event f where f.shop_id = $1::bigint and f.id = $3::bigint and f.why is null))
   group by e.device_id, e.shift_id)
-select s.id, s.device_id, s.shift_id, t.by_clock, coalesce(t.by_clock, f.created_at)::timestamptz as began, p.is_passed, a.created_at as ack_at, a.created_by as ack_by, a.reason as ack_reason, count(*) over () as total
+select s.id, s.device_id, s.shift_id, t.by_clock, coalesce(t.by_clock, f.created_at)::timestamptz as began, s.cut_at::timestamptz as cut_at, p.is_passed, a.created_at as ack_at, a.created_by as ack_by, a.reason as ack_reason, count(*) over () as total
 from s join sale.shift_event f on f.shop_id = $1::bigint and f.id = s.first left join sale.bill_series fg on fg.shop_id = f.shop_id and fg.device_id = f.device_id and fg.name = f.series
   left join sale.shift_ack a on a.shop_id = f.shop_id and a.event_id = s.id
   cross join lateral (select coalesce(s.opened, case when f.happened_at <= f.created_at + interval '5 minutes' then f.happened_at end)::timestamptz as by_clock) t
-  cross join lateral (select (not s.is_closed and (s.device_id = any ($4::bigint[]) or not s.is_cut and exists (select from sale.shift_event o left join sale.bill_series og on og.shop_id = o.shop_id and og.device_id = o.device_id and og.name = o.series where o.shop_id = f.shop_id and o.device_id = f.device_id and o.kind = 'open' and o.why is null and o.shift_id <> f.shift_id
+  cross join lateral (select (not s.is_closed and (s.device_id = any ($4::bigint[]) or s.is_cut and coalesce(fg.store <> (select l.store from sale.bill_series l where l.shop_id = f.shop_id and l.device_id = f.device_id order by l.id desc limit 1), false) or not s.is_cut and exists (select from sale.shift_event o left join sale.bill_series og on og.shop_id = o.shop_id and og.device_id = o.device_id and og.name = o.series where o.shop_id = f.shop_id and o.device_id = f.device_id and o.kind = 'open' and o.why is null and o.shift_id <> f.shift_id
     and case when o.series is not distinct from f.series then o.device_seq > f.device_seq when og.n is not null and fg.n is not null then og.n > fg.n else o.happened_at > f.happened_at end)))::boolean as is_passed) p
-where coalesce(t.by_clock, f.created_at) >= $5::timestamptz and coalesce(t.by_clock, f.created_at) < $6::timestamptz and ($7::boolean is null or s.is_closed = $7::boolean)
-  and ($8::timestamptz is null or (coalesce(t.by_clock, f.created_at), s.id) < ($8::timestamptz, $9::bigint))
-  and ($10::boolean is null or (s.is_cut and not s.is_closed) = $10::boolean)
-  and ($11::boolean is null or p.is_passed = $11::boolean and a.id is null and case when f.kind <> 'open' or f.cut_at is null then true
+where coalesce(t.by_clock, f.created_at) >= $5::timestamptz and (coalesce(t.by_clock, f.created_at) < $6::timestamptz or s.is_cut and $7::boolean is true) and s.id <> all ($8::bigint[]) and ($9::boolean is null or s.is_closed = $9::boolean)
+  and ($10::timestamptz is null or (coalesce(t.by_clock, f.created_at), s.id) < ($10::timestamptz, $11::bigint))
+  and ($12::boolean is null or (s.is_cut and not s.is_closed) = $12::boolean)
+  and ($7::boolean is null or p.is_passed = $7::boolean and a.id is null and case when f.kind <> 'open' or f.cut_at is null then true
     when not p.is_passed and coalesce(t.by_clock, f.created_at) >= $6::timestamptz - interval '1 day' then false when s.n > 1 then true else (select
       exists (select from sale.sale_sent b where b.shop_id = f.shop_id and b.device_id = f.device_id and b.series is not distinct from f.series and b.device_seq > f.device_seq and b.device_seq < x.seq)
       or exists (select from sale.sale_return r where r.shop_id = f.shop_id and r.device_id = f.device_id and r.series is not distinct from f.series and r.device_seq > f.device_seq and r.device_seq < x.seq)
@@ -2257,7 +2287,7 @@ where coalesce(t.by_clock, f.created_at) >= $5::timestamptz and coalesce(t.by_cl
       or exists (select from sale.return_in_shift r where r.shop_id = f.shop_id and r.device_id = f.device_id and r.created_at >= f.happened_at and r.created_at < x.at and r.is_by_time and r.opened = f.id)
       from (select coalesce(min(o.device_seq) filter (where o.series is not distinct from f.series and o.device_seq > f.device_seq), 9223372036854775807) as seq, coalesce(min(o.happened_at) filter (where o.happened_at > f.happened_at), 'infinity') as at
         from sale.shift_event o where o.shop_id = f.shop_id and o.device_id = f.device_id and o.kind = 'open' and o.why is null) x) end)
-order by case when $11::boolean is not null then coalesce(t.by_clock, f.created_at) end, began desc, s.id desc limit $12::integer
+order by case when $7::boolean is not null then coalesce(t.by_clock, f.created_at) end, began desc, s.id desc limit $13::integer
 `
 
 type ListShiftsParams struct {
@@ -2267,11 +2297,12 @@ type ListShiftsParams struct {
 	Revoked  []int64
 	Since    pgtype.Timestamptz
 	Until    pgtype.Timestamptz
+	Passed   *bool
+	But      []int64
 	Closed   *bool
 	Before   pgtype.Timestamptz
 	BeforeID int64
 	Waiting  *bool
-	Passed   *bool
 	Most     int32
 }
 
@@ -2281,6 +2312,7 @@ type ListShiftsRow struct {
 	ShiftID   pgtype.UUID
 	ByClock   pgtype.Timestamptz
 	Began     pgtype.Timestamptz
+	CutAt     pgtype.Timestamptz
 	IsPassed  bool
 	AckAt     pgtype.Timestamptz
 	AckBy     *int64
@@ -2290,7 +2322,7 @@ type ListShiftsRow struct {
 
 // One page of shifts, those that began last first, or the one that has this event. id: of the first event that came, which never changes. began: when it was
 // opened, and the last time if more than once, so that one with an old clock does not hide it. Or else the time of its first number. No other event moves it to another day. By the clock of the device, or when that came if it cannot be right: then by_clock is null. closed: null for both.
-// is_passed: no closing came, and nobody can close it any more, as the device opened another one after it, but not because it cut this one, or was revoked. waiting: whether it was cut and nobody closed it or counted it later, which is_closed tells of both. After it: by the order in which the server gave the series, and by the clock only when it did not give one of them. passed: not null for the pending work, which is those of one kind that nobody acknowledged, the oldest first, without one that goes on after a cut and has nothing in it by the rules of bill_in_shift and return_in_shift, or that somebody can close and that began on the last day before until. total: of all pages from here on.
+// is_passed: no closing came, and nobody can close it any more, as the device opened another one after it, or was revoked. One that was cut is counted where it was made, so of those it is the store that counts: the device has another one now. waiting: whether it was cut and nobody closed it or counted it later, which is_closed tells of both. After it: by the order in which the server gave the series, and by the clock only when it did not give one of them. passed: not null for the pending work, which is those of one kind that nobody acknowledged, the oldest first, without one that goes on after a cut and has nothing in it by the rules of bill_in_shift and return_in_shift, or that somebody can close and that began on the last day before until. Those that were cut are then not only of the days before until. but: without these. total: of all pages from here on.
 func (q *Queries) ListShifts(ctx context.Context, arg ListShiftsParams) ([]ListShiftsRow, error) {
 	rows, err := q.db.Query(ctx, listShifts,
 		arg.Shop,
@@ -2299,11 +2331,12 @@ func (q *Queries) ListShifts(ctx context.Context, arg ListShiftsParams) ([]ListS
 		arg.Revoked,
 		arg.Since,
 		arg.Until,
+		arg.Passed,
+		arg.But,
 		arg.Closed,
 		arg.Before,
 		arg.BeforeID,
 		arg.Waiting,
-		arg.Passed,
 		arg.Most,
 	)
 	if err != nil {
@@ -2319,6 +2352,7 @@ func (q *Queries) ListShifts(ctx context.Context, arg ListShiftsParams) ([]ListS
 			&i.ShiftID,
 			&i.ByClock,
 			&i.Began,
+			&i.CutAt,
 			&i.IsPassed,
 			&i.AckAt,
 			&i.AckBy,

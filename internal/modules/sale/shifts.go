@@ -170,7 +170,7 @@ func listShifts(ctx context.Context, r db.Reader, ask saledb.ListShiftsParams) (
 	if err != nil {
 		return nil, nil, err
 	}
-	ask.Shop, ask.Revoked = r.Actor().Shop, []int64{}
+	ask.Shop, ask.Revoked, ask.But = r.Actor().Shop, []int64{}, append([]int64{}, ask.But...)
 	for id, one := range devices {
 		if one.IsRevoked {
 			ask.Revoked = append(ask.Revoked, id)

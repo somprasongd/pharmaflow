@@ -3424,7 +3424,7 @@ components:
         deviceCode: { type: string, description: "Two devices may have one name when one of them was revoked, but never one code" }
         beganAt: { type: [string, "null"], format: date-time, description: "openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it. The order and the dates go by it. Null: its clock cannot be right, and they go by when it came" }
         isClosed: { type: boolean }
-        isPassed: { type: boolean, description: "No closing came and nobody can close it any more: the device opened another one after it, though it had not cut this one, or was revoked. It may have been closed there" }
+        isPassed: { type: boolean, description: "No closing came and nobody can close it any more: the device opened another one after it, or was revoked. One with cutAt: the device was revoked or has lost what it kept, so nobody can count there any more. It may have been closed or counted there" }
         acknowledged: { $ref: "#/components/schemas/ShiftAck" }
         cutAt: { type: string, format: date-time, description: "The time of the shop at which the device cut it. Without isClosed it waits for somebody to count. With countedInId somebody did, and closedAt and closedById tell when and who. Not there: it was not cut, or closed before that" }
         countedInId: { type: integer, format: int64, description: "The shift that was open when somebody counted this one after it was cut. countedSatang is then all that was in the drawer, with the cash of that shift, and removedSatang went out of that shift. Not there: nobody did" }

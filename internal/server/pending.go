@@ -48,9 +48,17 @@ var pending = []report.Source{
 		Needs: []org.Right{org.PriceOnReceipt}, Count: purchase.CountProposals},
 	{Kind: "bill.to_check", Title: "บิลที่รอคนตรวจ", OpenAt: "/sale/bill-queue",
 		Needs: []org.Right{org.Refund}, Count: sale.CountToClose},
+	{Kind: "shift.to_count_late", Title: "รอบขายที่ตัดยอดแล้ว รอนับเงินเกินเวลาที่ร้านตั้งไว้ · นับทั้งลิ้นชักครั้งเดียวที่เครื่องขายนั้น", OpenAt: "/sale/shifts?waiting=true", Urgent: true,
+		AnyOf: []org.Right{org.Sell, org.ManageCash}, List: toCount(true, false)},
+	{Kind: "shift.count_unknown_late", Title: "เครื่องขายที่เกินเวลานับเงินแล้ว และเซิร์ฟเวอร์ไม่ได้ข่าว · " + askDevice, OpenAt: "/sale/shifts?closed=false", Urgent: true,
+		AnyOf: []org.Right{org.Sell, org.ManageCash}, List: toCount(true, true)},
+	{Kind: "shift.to_count", Title: "รอบขายที่ตัดยอดแล้ว รอนับเงิน · นับทั้งลิ้นชักครั้งเดียวที่เครื่องขายนั้น", OpenAt: "/sale/shifts?waiting=true",
+		AnyOf: []org.Right{org.Sell, org.ManageCash}, List: toCount(false, false)},
+	{Kind: "shift.count_unknown", Title: "เครื่องขายที่ถึงเวลาปิดยอดแล้ว และเซิร์ฟเวอร์ไม่ได้ข่าว · " + askDevice, OpenAt: "/sale/shifts?closed=false",
+		AnyOf: []org.Right{org.Sell, org.ManageCash}, List: toCount(false, true)},
 	{Kind: "shift.not_closed", Title: "รอบขายที่เปิดค้างมาตั้งแต่ก่อนวันนี้ นับเงินแล้วปิดรอบที่เครื่องขายนั้น · ถ้าปิดที่เครื่องไปแล้ว ให้ต่อเน็ตรอส่งให้ครบ", OpenAt: "/sale/shifts?closed=false",
 		AnyOf: []org.Right{org.Sell, org.ManageCash}, List: shifts(false)}, // either may close one
-	{Kind: "shift.passed", Title: "รอบขายเก่าที่เซิร์ฟเวอร์ไม่ได้รับรายการปิด และปิดที่เครื่องขายไม่ได้แล้ว · เปิดดูแล้วกดรับทราบ", OpenAt: "/sale/shifts?closed=false",
+	{Kind: "shift.passed", Title: "รอบขายที่เซิร์ฟเวอร์ไม่ได้รับรายการปิด และปิดที่เครื่องขายไม่ได้แล้ว · เปิดดูแล้วกดรับทราบ", OpenAt: "/sale/shifts?closed=false",
 		Needs: []org.Right{org.ManageCash}, List: shifts(true)},
 	{Kind: "shift.kept", Title: "รายการของรอบขายที่เครื่องส่งมาแต่ใช้ไม่ได้ · ดูแล้วกดรับทราบ", OpenAt: "/sale/shifts",
 		Needs: []org.Right{org.ManageCash}, Count: sale.CountShiftsKept},
@@ -109,13 +117,27 @@ func products(find func(context.Context, db.Reader) ([]string, error)) func(cont
 	}
 }
 
+const askDevice = "ต่อเน็ตที่เครื่องนั้นให้ส่งข้อมูล ยังไม่ได้นับก็นับเงินทั้งลิ้นชัก"
+
 func shifts(passed bool) func(context.Context, db.Reader) (report.Listed, error) {
+	return listed(func(ctx context.Context, r db.Reader, now time.Time) ([]sale.OpenShift, int64, error) {
+		return sale.OpenShifts(ctx, r, passed, now)
+	})
+}
+
+func toCount(late, unknown bool) func(context.Context, db.Reader) (report.Listed, error) {
+	return listed(func(ctx context.Context, r db.Reader, now time.Time) ([]sale.OpenShift, int64, error) {
+		return sale.ShiftsToCount(ctx, r, late, unknown, now)
+	})
+}
+
+func listed(find func(context.Context, db.Reader, time.Time) ([]sale.OpenShift, int64, error)) func(context.Context, db.Reader) (report.Listed, error) {
 	return func(ctx context.Context, r db.Reader) (out report.Listed, err error) {
 		now := time.Now()
-		all, n, err := sale.OpenShifts(ctx, r, passed, now)
+		all, n, err := find(ctx, r, now)
 		out.N = n
 		for _, one := range all {
-			out.Items = append(out.Items, report.Item{Title: one.Device, Detail: one.Opener, Since: one.Since, OpenAt: fmt.Sprintf("/sale/shifts?shift=%d", one.ID)})
+			out.Items = append(out.Items, report.Item{Title: one.Device, Detail: one.Detail, Since: one.Since, OpenAt: fmt.Sprintf("/sale/shifts?shift=%d", one.ID)})
 		}
 		if len(all) > 0 {
 			out.More = sale.DaysFrom(all[0].Day, now)

@@ -1464,7 +1464,7 @@ export interface Shift {
      */
   beganAt: string | null;
   isClosed: boolean;
-  /** No closing came and nobody can close it any more: the device opened another one after it, though it had not cut this one, or was revoked. It may have been closed there */
+  /** No closing came and nobody can close it any more: the device opened another one after it, or was revoked. One with cutAt: the device was revoked or has lost what it kept, so nobody can count there any more. It may have been closed or counted there */
   isPassed: boolean;
   acknowledged?: ShiftAck;
   /** The time of the shop at which the device cut it. Without isClosed it waits for somebody to count. With countedInId somebody did, and closedAt and closedById tell when and who. Not there: it was not cut, or closed before that */
