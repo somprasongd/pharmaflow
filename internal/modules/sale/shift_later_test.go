@@ -46,7 +46,7 @@ type laterCase struct {
 
 // sent is what device 1 sends of a case, in its order, and which of these came after all the others. At place n is what has number n + 1.
 func (c laterCase) sent() (all, late []any) {
-	all, unknown, shift := []any{ofShift(1, 1, "open", `,"amountSatang":`+body(c.Float))}, []string{}, 1
+	all, unknown, own, shift := []any{ofShift(1, 1, "open", `,"amountSatang":`+body(c.Float))}, []string{}, []string{}, 1
 	for i, step := range c.Steps {
 		seq := i + 2
 		var one any
@@ -60,13 +60,14 @@ func (c laterCase) sent() (all, late []any) {
 			one = giving(byte(seq), step.Satang/1000)
 			if step.IsUnknown {
 				unknown = append(unknown, fmt.Sprintf("%02x000000-0000-0000-0000-000000000000", 100+seq))
+				own = append(own, unknown[len(unknown)-1])
 			}
 		case "in", "out":
 			one = ofShift(shift, seq, "cash_"+step.Do, fmt.Sprintf(`,"amountSatang":%d,"reason":"x"`, step.Satang))
 		case "count":
-			one = ofShift(shift, seq, "count", fmt.Sprintf(`,"amountSatang":%d`, step.Satang))
+			one = ofShift(shift, seq, "count", fmt.Sprintf(`,"amountSatang":%d,"unknownReturns":%s`, step.Satang, body(own)))
 		case "cut":
-			one, shift = cut(shift, shift+1, seq), shift+1
+			one, shift, own = cut(shift, shift+1, seq), shift+1, []string{}
 		case "settle":
 			one = settles(shift, seq, int(step.Satang), fmt.Sprintf(`,"isClosing":%t,"removedSatang":%s,"unknownReturns":%s`, step.IsClosing, body(step.Removed), body(unknown)), step.For...)
 			if !step.IsStillUnknown {
@@ -197,6 +198,18 @@ func TestWhatIsOddAboutACountLater(t *testing.T) {
 	s.goes(t, open, cut(1, 2, 2), settles(2, 3, 490, "", 1), cut(2, 3, 4), cut(3, 4, 5), settles(4, 6, 490, "", 2, 3))
 	four := s.shiftsFor(t, true, ofAugust).Shifts
 	equal(t, "PAY-08/S90 the shift before the first count", fmt.Sprint(four[2].FloatFrom.Id == four[3].Id, four[2].DifferenceIn.Id == four[1].Id, *four[2].Cash.FloatSatang), "true true 490")
+
+	// Until the server hears what became of a return, nobody knows whether its money was in what a count during a shift told.
+	s.forgets(t)
+	lost := `,"isClosing":false,"unknownReturns":["67000000-0000-0000-0000-000000000000"]`
+	s.goes(t, ofShift(1, 1, "open", ""), forCash(2, 1000), cut(1, 2, 4), ofShift(2, 5, "count", `,"amountSatang":1500`), cut(2, 3, 6), settles(3, 7, 1490, lost, 1, 2))
+	equal(t, "PAY-08/S70 not known yet", s.cash(t), "0 0 1490* 1490 null, 0 0 null null null missing:1, 1 1000 null null null missing:1")
+	s.goes(t, strings.Replace(ofShift(1, 3, "unused", ""), event(3), "67000000-0000-0000-0000-000000000000", 1))
+	equal(t, "PAY-08/S70 it was refused", s.cash(t), "0 0 1490* 1490 null, 0 0 1500* 1500 -10, 1 1000 null null null")
+
+	s.forgets(t)
+	s.goes(t, ofShift(1, 1, "open", ""), cut(1, 2, 2), ofShift(2, 4, "count", `,"amountSatang":1500`+strings.TrimPrefix(lost, `,"isClosing":false`)), cut(2, 3, 5), settles(3, 6, 1490, lost, 1, 2))
+	equal(t, "PAY-08/S70 the count told of it", s.cash(t), "0 0 1490* 1490 null, 0 0 1500* 1500 -10 missing:1, 0 0 null null null")
 
 	// What came after the count changes nothing of the shift that was cut, and is no reason to doubt it.
 	s.forgets(t)

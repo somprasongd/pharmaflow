@@ -1427,6 +1427,8 @@ const eventsOfShifts = `-- name: EventsOfShifts :many
 with opens as materialized (select o.device_id, o.shift_id, o.series, o.device_seq, o.happened_at, og.n from sale.shift_event o left join sale.bill_series og on og.shop_id = o.shop_id and og.device_id = o.device_id and og.name = o.series where o.shop_id = $1::bigint and o.kind = 'open' and o.why is null)
 select e.id, e.device_id, coalesce(e.shift_id, w.shift_id)::uuid as shift_id, coalesce(e.series, '')::text as series, e.device_seq::bigint as seq, e.kind::text as kind, e.happened_at, e.created_at, e.staff_id, e.is_by_program, e.amount, e.removed, e.reason, e.pieces, e.shown_expected, e.shown_cash, e.checks, e.cut_at, e.user_check, e.settled,
   (case when e.settled is null then 0 else (select coalesce(sum(m.amount), 0) from sale.sale_return r join sale.sale_return_payment m on m.shop_id = r.shop_id and m.return_id = r.id and m.method = 'cash' where r.shop_id = e.shop_id and r.device_id = e.device_id and r.event_id = any (e.unanswered)) end)::bigint as unpaid,
+  coalesce(e.unanswered, '{}')::uuid[] as unanswered, array(select u.id from unnest(e.unanswered) u (id) where not exists (select from sale.sale_return r where r.shop_id = e.shop_id and r.event_id = u.id)
+    and not exists (select from sale.shift_event x where x.shop_id = e.shop_id and x.device_id = e.device_id and x.event_id = u.id and x.kind = 'unused' and x.why is null))::uuid[] as untold,
   coalesce(n.seq, 0)::bigint as next_seq, coalesce(n.at, 'infinity')::timestamptz as next_at, coalesce(n.any_at, 'infinity')::timestamptz as next_any, n.given::bigint[] as next_given, coalesce(g.n, 0)::bigint as series_n,
   (p.shift_id is not null and not exists (select from sale.shift_event c left join sale.bill_series cg on cg.shop_id = c.shop_id and cg.device_id = c.device_id and cg.name = c.series where c.shop_id = e.shop_id and c.device_id = e.device_id and c.shift_id = p.shift_id and c.kind in ('close', 'cut') and c.why is null
     and case when c.series is not distinct from e.series then c.device_seq <= e.device_seq when cg.n is not null and g.n is not null then cg.n < g.n else c.happened_at <= e.happened_at end))::boolean as is_over,
@@ -1470,6 +1472,8 @@ type EventsOfShiftsRow struct {
 	UserCheck     *string
 	Settled       []pgtype.UUID
 	Unpaid        int64
+	Unanswered    []pgtype.UUID
+	Untold        []pgtype.UUID
 	NextSeq       int64
 	NextAt        pgtype.Timestamptz
 	NextAny       pgtype.Timestamptz
@@ -1480,7 +1484,7 @@ type EventsOfShiftsRow struct {
 }
 
 // By their numbers, one series after the other as the device got them, and last those that it never got. Only for an opening, of the other shifts of the device: next_seq: of the one
-// opened next in the series, or 0. next_given: the place of the series, as series_n, and the number of the one opened next in a series that the server gave later. next_at: of the one opened next in another series, by the clock, where not both series were given. next_any: also where they were. is_over: the one opened just before was not closed or cut yet. A cut has the number of the opening after it. is_given: the server gave the series to this device. opens: read once. unpaid: of a count with settled, the cash of the returns, of whatever shift, that it says was still in the drawer.
+// opened next in the series, or 0. next_given: the place of the series, as series_n, and the number of the one opened next in a series that the server gave later. next_at: of the one opened next in another series, by the clock, where not both series were given. next_any: also where they were. is_over: the one opened just before was not closed or cut yet. A cut has the number of the opening after it. is_given: the server gave the series to this device. opens: read once. unpaid: of a count with settled, the cash of the returns, of whatever shift, that it says was still in the drawer. untold: which of unanswered nobody heard the outcome of.
 // A number that was not used and says no shift is of the one that has its place, so that whoever looks at that sees who filled the gap.
 // shift_id is asked for twice at the end: the first time without w, so that the events of other shifts are left out before n and p look through all opens.
 func (q *Queries) EventsOfShifts(ctx context.Context, arg EventsOfShiftsParams) ([]EventsOfShiftsRow, error) {
@@ -1514,6 +1518,8 @@ func (q *Queries) EventsOfShifts(ctx context.Context, arg EventsOfShiftsParams) 
 			&i.UserCheck,
 			&i.Settled,
 			&i.Unpaid,
+			&i.Unanswered,
+			&i.Untold,
 			&i.NextSeq,
 			&i.NextAt,
 			&i.NextAny,
@@ -3020,7 +3026,8 @@ with x as materialized (
     left join sale.shift_event c on c.shop_id = o.shop_id and c.id = ($4::bigint[])[i])
 select x.place::bigint as place, v.return_id, v.is_by_time::boolean as is_by_time, v.is_given::boolean as is_given, (coalesce(case when v.is_by_time then v.created_at < x.count_at else v.device_seq < x.count_seq end, false)
   and not exists (select from sale.sale_return r where r.shop_id = $3::bigint and r.id = v.return_id and r.event_id = any (x.unanswered)))::boolean as is_before, (case when p.id is null then v.amount is distinct from 0 else num_nulls(p.method, p.amount) > 0 end)::boolean as is_unknown,
-  (case when p.id is null then v.amount is distinct from 0 else p.method is null or p.method = 'cash' and p.amount is null end)::boolean as is_cash_unknown, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+  (case when p.id is null then v.amount is distinct from 0 else p.method is null or p.method = 'cash' and p.amount is null end)::boolean as is_cash_unknown, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount,
+  (select r.event_id from sale.sale_return r where r.shop_id = $3::bigint and r.id = v.return_id)::uuid as event_id
 from x cross join lateral (
   select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened, a.amount from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq > x.seq and a.device_seq < x.next_seq and not a.is_by_time
   union all select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened, a.amount from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq is not null and a.series <> coalesce(x.series, '') and a.created_at >= x.at and a.is_by_time offset 0) v
@@ -3045,6 +3052,7 @@ type ReturnsOfShiftsRow struct {
 	IsCashUnknown bool
 	Method        string
 	Amount        int64
+	EventID       pgtype.UUID
 }
 
 // As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_unknown: nobody can tell this way or its amount, or any. is_cash_unknown: and it may be cash. is_before: that count came after it, and did not say that its cash was still there. One that counted shifts that were cut has all of these in unpaid.
@@ -3072,6 +3080,7 @@ func (q *Queries) ReturnsOfShifts(ctx context.Context, arg ReturnsOfShiftsParams
 			&i.IsCashUnknown,
 			&i.Method,
 			&i.Amount,
+			&i.EventID,
 		); err != nil {
 			return nil, err
 		}

@@ -205,7 +205,9 @@ func (c laterCounts) compare(rows []saledb.ListShiftsRow, all []madeShift) {
 			addUnsure(&to, next.upTo.out.Cash.Unsure)
 		}
 		var net int64
-		for _, at := range c.chainTo(key) {
+		var first int // the shift of what is known farthest back
+		chain := c.chainTo(key)
+		for i, at := range chain {
 			was := places[at].out.Cash
 			if at != key {
 				addUnsure(&to, was.Unsure)
@@ -215,7 +217,21 @@ func (c laterCounts) compare(rows []saledb.ListShiftsRow, all []madeShift) {
 			}
 			if net += *was.NetSatang; was.FloatSatang != nil { // the one farthest back stays, so that what was missing before a count during a shift is not lost
 				_, isSum := c.in[at]
-				to.ExpectedSatang, to.IsFloatFromCount = new(*was.FloatSatang+net), was.IsFloatFromCount && !isSum
+				first, to.ExpectedSatang, to.IsFloatFromCount = i, new(*was.FloatSatang+net), was.IsFloatFromCount && !isSum
+			}
+		}
+		if to.IsFloatFromCount && next.counted != nil { // that count told only of returns of its own shift, and the money of those before was in it too
+			if slices.ContainsFunc(next.counted.Untold, func(id pgtype.UUID) bool {
+				return !slices.Contains(places[chain[first]].counted.Unanswered, id)
+			}) {
+				to.ExpectedSatang, to.IsFloatFromCount = nil, false // missing says why
+			}
+			for _, at := range chain[first+1:] {
+				for _, b := range places[at].back {
+					if to.ExpectedSatang != nil && b.Method == inCash && slices.Contains(next.counted.Unanswered, b.EventID) {
+						*to.ExpectedSatang -= b.Amount
+					}
+				}
 			}
 		}
 		if to.ExpectedSatang != nil {

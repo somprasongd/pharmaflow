@@ -1,4 +1,5 @@
 import type { Dexie } from 'dexie'
+import { inOrder } from './bill'
 import { floatOf, isBegin, isUnknown, laterIn, netsOf, type ShiftRow } from './shift'
 
 // Somebody counts the whole drawer once for all shifts that were cut before (test/scenarios/PAY-08.md, from S91 on). What is there without the cash since the last cut was there at that cut, and the difference of all of them is
@@ -29,13 +30,18 @@ export function cashNow(db: Dexie, rows: readonly ShiftRow[], open: ShiftRow) {
   const from = all.findIndex((r) => laterIn(rows, r))
   const chain = from < 0 ? all : all.slice(0, from + 1)
   return netsOf(db, rows, [open, ...chain]).then(([own, ...nets]) => {
-    let [sum, cutSatang] = [0, null as number | null]
+    let [sum, cutSatang, first] = [0, null as number | null, open]
     for (const [i, { satang }] of last?.shiftId === open.cut?.shiftId ? nets.entries() : []) {
       if (satang === null) break
       sum += satang
       // The one farthest back stays, so that what was missing before a count during a shift is not lost.
       const float = floatOf(rows, chain[i]!)
-      if (float !== null) cutSatang = float + sum
+      if (float !== null) [cutSatang, first] = [float + sum, chain[i]!]
+    }
+    // A count during a shift told only of returns of its own shift. The money of one before may have been in it too, and nobody knows.
+    if (first.amountSatang === null && !laterIn(rows, first)) {
+      const its = rows.find((r) => r.shiftId === first.shiftId && typeof r.floatSatang === 'number')
+      if (its && laterFor(rows, open).unknownReturns?.some((id) => !rows.some((r) => r.id === id && r.shiftId === first.shiftId && inOrder(r, its) < 0))) cutSatang = null
     }
     return { net: own!.satang, mark: [own!, ...nets].map(({ mark }) => mark).join(' · '), cutSatang }
   })
