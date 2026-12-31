@@ -18,6 +18,7 @@ import { useFocusKept } from '@/ui/use-focus-kept'
 import { BarcodeAnswer } from './barcode-answer'
 import { justTyped, typedWords } from './central-copy'
 import { CentralItems } from './central-items'
+import type { MainFinder } from './merge-product'
 import { priceInList } from './price-words'
 import { ProductDialog, type Done } from './product-dialog'
 import { filtersIn, openIn, searchOf, type Filters } from './product-filters'
@@ -25,6 +26,8 @@ import { SellStatus } from './sell-status'
 import { inTime, kindOf, kinds, legalClassOf, loaded, problemOf, statuses } from './words'
 
 type ProductsPageProps = {
+  /** What the main product is searched with, for one that a till added. */
+  finder?: MainFinder
   title: string
   mayEdit: boolean
   mayClassify: boolean
@@ -51,7 +54,7 @@ export type ProductStock = {
 }
 
 /** Everybody who sees the menu may look. mayEdit, mayClassify and mayPrice only decide which buttons there are: the server checks every request. */
-export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, onReceive, renderLabels, search, onSearch, stock, back }: ProductsPageProps) {
+export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, onReceive, renderLabels, search, onSearch, stock, finder, back }: ProductsPageProps) {
   const { q, typed, setTyped, onKeyDown } = useScanField({ start: back?.typed })
   const [own, setOwn] = useState('')
   const filters = filtersIn(search ?? own)
@@ -162,7 +165,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, o
         setOpen(justTyped(id, details))
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
-      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} rowAt={openRow && dataUpdatedAt} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} maySend={maySend} onReceive={onReceive} renderLabels={renderLabels} isNew={!!added} atPrice={atPrice} stock={stock?.inDetails(openRow ?? open, among(open.id), typed)} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={(row) => show(row)} onNext={nextIn(rows) && findNext} onClose={() => { setOpen(undefined); onSearch?.(searchOf(filters), true) }} />}
+      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} rowAt={openRow && dataUpdatedAt} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} maySend={maySend} finder={finder} balanceOf={stock?.inRow} onReceive={onReceive} renderLabels={renderLabels} isNew={!!added} atPrice={atPrice} stock={stock?.inDetails(openRow ?? open, among(open.id), typed)} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={(row) => show(row)} onNext={nextIn(rows) && findNext} onClose={() => { setOpen(undefined); onSearch?.(searchOf(filters), true) }} />}
     </Page>
   )
 }

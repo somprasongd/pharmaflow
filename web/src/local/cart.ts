@@ -35,9 +35,19 @@ export interface CartLine {
   newLotExpiresOn: string | null
   /** The product of this device that it is or may be (withWas in added-products.ts). */
   was?: number
+  /** What so many of the unit came to on the screen when its product became the same as another one. among: how many of the unit all lines had then, as a price may go by that. isOther: it was another amount than from then on. */
+  saw?: { unitId: number; quantity: number; among: number; satang: number | null; isOther: boolean } | undefined
 }
 
 export const topicNames = ['drugBulkPrice', 'drugItemDiscount', 'drugBillDiscount'] as const
+/** How many of the unit of a line are in all of them, as priceLines counts. */
+export const amongOf = (lines: readonly CartLine[], { productId, unitId }: CartLine) => lines.reduce((n, l) => (l.productId === productId && l.unitId === unitId ? n + l.quantity : n), 0)
+/** What whoever sells saw a line of these come to. Null: nobody knows. seen: when nothing was noted of it. */
+export function sawOf(line: CartLine, lines: readonly CartLine[], seen: number | null) {
+  const { saw, unitId, quantity } = line
+  if (!saw) return seen
+  return saw.unitId === unitId && saw.quantity === quantity && saw.among === amongOf(lines, line) ? saw.satang : saw.isOther ? null : seen
+}
 /** What the device knew about a product when it was put in, or when somebody last accepted what changed. */
 export interface Seen {
   productId: number

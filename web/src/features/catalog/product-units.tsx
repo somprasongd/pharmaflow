@@ -18,26 +18,26 @@ import { countOf, inTime, unitWords } from './words'
 /** What somebody wants to do with the units. Without a unit: add one. */
 export type UnitAsk = { form: 'unit'; unit?: ProductUnit } | { form: 'retire' | 'scan'; unit: ProductUnit } | { form: 'remove'; unit: ProductUnit; barcode: ProductBarcode }
 
-export function Units({ units, baseUnit, isBusy, onAsk }: { units: ProductUnit[]; baseUnit: string; isBusy: boolean; onAsk: (what: UnitAsk) => void }) {
+export function Units({ units, baseUnit, isBusy, onAsk }: { units: ProductUnit[]; baseUnit: string; isBusy: boolean; /** Not there: nobody changes them. */ onAsk?: (what: UnitAsk) => void }) {
   return (
     <>
       <ul aria-label="หน่วยและบาร์โค้ด" className="flex flex-col gap-3">
         {units.map((unit) => {
-          const button = (words: string, form: 'unit' | 'retire' | 'scan') => <Button variant="outline" size="sm" busy={isBusy} aria-label={`${words}: ${unit.name}`} onClick={() => onAsk({ form, unit })}>{words}</Button>
+          const button = (words: string, form: 'unit' | 'retire' | 'scan') => <Button variant="outline" size="sm" busy={isBusy} aria-label={`${words}: ${unit.name}`} onClick={() => onAsk?.({ form, unit })}>{words}</Button>
           return (
             <li key={unit.id} className="flex flex-col gap-2 rounded-md border border-border px-3 py-2.5">
               <p className="font-semibold wrap-anywhere">{unitWords(unit, baseUnit)}</p>
-              <Barcodes of={unit} isBusy={isBusy} onRemove={(barcode) => onAsk({ form: 'remove', unit, barcode })} />
-              <div className="flex flex-wrap gap-2">
+              <Barcodes of={unit} isBusy={isBusy} onRemove={onAsk && ((barcode) => onAsk({ form: 'remove', unit, barcode }))} />
+              {onAsk && <div className="flex flex-wrap gap-2">
                 {button('ยิงบาร์โค้ด', 'scan')}
                 {/* The base unit is in the form of the product. */}
                 {!unit.isBase && <>{button('แก้หน่วย', 'unit')}{button('เลิกใช้', 'retire')}</>}
-              </div>
+              </div>}
             </li>
           )
         })}
       </ul>
-      <div><Button variant="outline" size="sm" busy={isBusy} onClick={() => onAsk({ form: 'unit' })}>เพิ่มหน่วย</Button></div>
+      {onAsk && <div><Button variant="outline" size="sm" busy={isBusy} onClick={() => onAsk({ form: 'unit' })}>เพิ่มหน่วย</Button></div>}
     </>
   )
 }

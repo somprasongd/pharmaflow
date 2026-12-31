@@ -63,11 +63,13 @@ const labelsFor = (rights: ReadonlySet<Right>, search = '') => {
 /** What a receipt opens to correct a lot. */
 const lotEditor: LotEditor = (asked) => <CorrectLot {...asked} />
 
-/** What the page of the lots searches a product with, as the page that receives goods does. A scan stays in the field, with what it found below. */
-const lotFinder: ProductFinder = (onPick) => (
-  <SearchPick label="ยิง Barcode หรือค้นสินค้า เพื่อดูทุก Lot ที่ยังมีของ" name="products" ask={findProducts} keyOf={({ id }) => id} textOf={productWords} onPick={onPick} onEnter={() => false}
+/** What a page searches a product with, as the page that receives goods does. A scan stays in the field, with what it found below. */
+const finderFor = (label: string): ProductFinder => (onPick) => (
+  <SearchPick label={label} name="products" ask={findProducts} keyOf={({ id }) => id} textOf={productWords} onPick={onPick} onEnter={() => false}
     renderAfter={(_, { isNone, isCode }) => isNone && isCode && <p className="text-sm">ไม่พบ Barcode นี้ ลองค้นด้วยชื่อบนกล่อง</p>} />
 )
+const lotFinder = finderFor('ยิง Barcode หรือค้นสินค้า เพื่อดูทุก Lot ที่ยังมีของ')
+const mainFinder = finderFor('ยิง Barcode หรือค้นชื่อสินค้าที่มีอยู่')
 
 export function App(props: AppProps) {
   const [path, search] = [usePath(), useSearch()]
@@ -148,7 +150,7 @@ export function AppView({ path: typed, search = '', rights, person, shopId, sell
     if (page?.path === '/sale/shifts') return <ShiftsPage title={page.title} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} seesExpected={rights.has('view-expected-cash')} mayManage={rights.has('manage-shop')} mayAcknowledge={rights.has('manage-cash')} />
     if (page?.path === '/sale/bill-queue') return <BillQueue title={page.title} seesCosts={rights.has('view-cost')} />
     if (page?.path === '/tasks') return <PendingPage title={page.title} pending={pending} linkTo={linkTo} />
-    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} renderLabels={labelsFor(rights, search)} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} stock={stockOf(mayLots ? toLots : undefined)} back={back} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
+    if (page?.path === '/catalog/products') return <ProductsPage title={page.title} finder={mainFinder} renderLabels={labelsFor(rights, search)} search={search} onSearch={(next, inPlace) => navigate(path + next, inPlace)} stock={stockOf(mayLots ? toLots : undefined)} back={back} maySend={maySend} onReceive={rights.has('receive-goods') ? () => navigate('/stock/receive') : undefined} mayPrice={rights.has('edit-prices')} mayEdit={rights.has('edit-products')} mayClassify={rights.has('classify-drugs')} />
     if (page?.path === '/catalog/waiting-pictures') return <WaitingPictures title={page.title} />
     if (page?.path === '/stock/receive') return <ReceivePage title={page.title} search={search} shopId={shopId} onSearch={(next) => navigate(path + next)} onConfirmed={(id) => navigate(`/stock/receipts?receipt=${id}`)} mayAdd={rights.has('edit-products')} maySetPrices={rights.has('price-on-receipt')} adder={adderFor(rights)} photo={rights.has('edit-products') ? undefined : photo} />
     if (page?.path === '/stock/receipts') return <ReceiptsPage title={page.title} search={search} onSearch={(next) => navigate(path + next)} mayReceive={rights.has('receive-goods')} mayVoid={rights.has('adjust-stock')} seesCosts={rights.has('view-cost')} onDraft={(id) => navigate(`/stock/receive?draft=${id}`)} lotEditor={lotEditor} onDecide={rights.has('price-on-receipt') ? () => navigate('/stock/price-proposals') : undefined} />
