@@ -1,3 +1,6 @@
+import type { ProductIngredient } from '@/api/api.gen.schemas'
+import { UNKNOWN } from './unknown'
+
 export type Options<Value extends string = string> = [value: Value, text: string][]
 
 /** docs/design/13-central-catalogue.md section 7. */
@@ -24,3 +27,9 @@ export const dosageForms: Options = [
   ['patch', 'แผ่นแปะที่ยาเข้าสู่ร่างกาย'], ['vaginal_tablet', 'ยาเม็ดสอดช่องคลอด'], ['vaginal_cream', 'ครีมสอดช่องคลอด'],
   ['suppository', 'ยาเหน็บทวารหนัก'], ['enema', 'ยาสวนทวาร'], ['injection', 'ยาฉีด'],
 ]
+
+/** 125 mg ต่อ 5 mL, or per one of the base unit. A percentage is no amount in one tube, so it stands alone. */
+export function strengthOf({ strength, strengthUnit, perAmount, perUnit }: ProductIngredient, baseUnit: string) {
+  if (strength && !perAmount && strengthUnit?.includes('%')) return `${strength} ${strengthUnit}`
+  return strength ? `${strength} ${strengthUnit ?? ''} ต่อ ${perAmount ? `${perAmount} ${perUnit ?? ''}` : `1 ${baseUnit}`}` : `ความแรง${UNKNOWN}`
+}

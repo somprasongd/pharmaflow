@@ -729,6 +729,38 @@ func (q *Queries) ListPhrases(ctx context.Context, arg ListPhrasesParams) ([]Lis
 	return items, nil
 }
 
+const listPhrasesToChoose = `-- name: ListPhrasesToChoose :many
+select c.code, p.part, p.text_th from drugref.phrase p join drugref.content c on c.current_revision_id = p.revision_id
+where c.withdrawn_at is null and p.part in ('indication', 'usage', 'time', 'warning', 'storage') order by c.code
+`
+
+type ListPhrasesToChooseRow struct {
+	Code   string
+	Part   string
+	TextTh string
+}
+
+// What a person may put on a label. A heading, a unit and a notice are not words of one drug.
+func (q *Queries) ListPhrasesToChoose(ctx context.Context) ([]ListPhrasesToChooseRow, error) {
+	rows, err := q.db.Query(ctx, listPhrasesToChoose)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPhrasesToChooseRow
+	for rows.Next() {
+		var i ListPhrasesToChooseRow
+		if err := rows.Scan(&i.Code, &i.Part, &i.TextTh); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTopicsForDevice = `-- name: ListTopicsForDevice :many
 select t.code, t.name_th, t.kind, array(select distinct m.main_id from drugref.warning_gap g join drugref.ingredient_main m on m.id = g.ingredient_id
   where g.topic = t.code order by 1)::bigint[] as gaps
