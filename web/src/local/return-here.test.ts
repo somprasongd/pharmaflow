@@ -308,8 +308,8 @@ test('PAY-08/S49 what comes back after the time to close the shift is of the nex
   expect([open, cut, its]).toEqual([[1, 'open', open![2]], [4, 'cut', cut![2]], [5, 'return', cut![2]]])
   says = () => new Response(JSON.stringify({ no: 'RF-RX-2569-12-A-000002-1', amountSatang: 1000 }))
   expect(await page.online.giveBack({ till: here, id: uuid(31), billId: 72, staffId: 4, at: later + day, asks: { reason: typed, amountSatang: 1000, isVoid: false, lines: [some(1)], payments: cash(1000) } })).toMatchObject({ is: 'returned' })
-  const [, , , next, last] = await kinds()
-  expect([next, last]).toEqual([[6, 'cut', next![2]], [7, 'return', next![2]]])
+  const [, , , next, online] = await kinds()
+  expect([next, online]).toEqual([[6, 'cut', next![2]], [7, 'return', next![2]]])
   expect((await page.view()).uncounted.map((each) => each.id)).toEqual([open![2], cut![2]])
 })
 test('BIL-03/S110 a page of before lets go of the store, and its bills stay', async () => {

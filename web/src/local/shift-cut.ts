@@ -17,7 +17,7 @@ export interface Due { open: ShiftRow; at: number; mode: Cutoffs['mode'] }
 
 /** The last bill of the shift. Every sale asks this, so it does not read all of them. */
 const lastBill = (db: Dexie, open: ShiftRow) => seriesTables(db).numbers.filter((n) => isSame(n, open) && isLastNumber(n) && inOrder(open, n) < 0).toArray()
-  .then((all) => Promise.all(all.map(({ shopId, deviceId, series }) => db.table<KeptBill, string>('bills').where('[shopId+deviceId+series+seq]').between([shopId, deviceId, series, Dexie.minKey], [shopId, deviceId, series, Dexie.maxKey]).reverse().filter(isBill).first())))
+  .then((all) => Promise.all(all.map(({ shopId, deviceId, series }) => db.table<KeptBill, string>('bills').where('[shopId+deviceId+series+seq]').between([shopId, deviceId, series, Dexie.minKey], [shopId, deviceId, series, Dexie.maxKey]).filter(isBill).last())))
   .then((all) => all.filter((b) => b !== undefined && inOrder(open, b) < 0).toSorted((a, b) => inOrder(a!, b!)).at(-1))
 
 /** When the shift that is open is cut, or people are told to close it. Null: never as it is now, or nobody can tell. One that went on by itself and has nothing in it yet needs neither. Not async, as in origin.ts. */

@@ -9,7 +9,6 @@ import { billStore } from './bill-store'
 import { addProduct, newCart } from './cart'
 import { checkCart } from './cart-check'
 import { thaiDay } from './clock'
-import { keepSendingShifts } from './event-send'
 import { onDay, type Cutoffs } from './sale-data'
 import { saleStore, type Asked } from './sale-store'
 import { seriesStore, type AskedSeries } from './series-store'
@@ -168,11 +167,8 @@ test('PAY-08/S57 with no room for the bill there is no cut either, and both are 
 test('PAY-08/S60 the server gets the cut before the bill after it, as test/cases/shift-cut.json has it, with the clock of the device, and the same text again', async () => {
   const page = await ready()
   await page.sell(1, at('12:00'))
-  await page.sell(2, at('18:05'))
-  const [open, cut] = await page.rows()
-  expect(cut!.text.replace(cut!.id, uuid(1)).replace(open!.shiftId, uuid(901)).replace(cut!.shiftId, uuid(902))).toBe(one.text)
   const [heard, clocks]: [string[], unknown[]] = [[], []]
-  let isThere = false
+  let isThere = true
   vi.stubGlobal('fetch', async (url: string, { body }: { body: string }) => {
     if (url === '/api/me') return new Response('{}', { status: 401 })
     if (url.startsWith('/api/bills?')) { heard.push(`bill ${Number(new URL(url, 'http://made.up').searchParams.get('event')!.slice(-3))}`); return new Response('{"result":"recorded","billId":1,"checks":0}') }
@@ -182,10 +178,16 @@ test('PAY-08/S60 the server gets the cut before the bill after it, as test/cases
     if (!isThere) { isThere = true; throw new TypeError('net') }
     return new Response(JSON.stringify({ results: events.map(() => 'ok') }))
   })
-  stops.push(keepSending({ opened: opened() }), keepSendingShifts({ opened: opened() }))
-  await until(async () => { vi.advanceTimersByTime(1000); await settled(); expect(heard).toContain('bill 2') })
-  expect(heard.indexOf(cut!.text)).toBeLessThan(heard.indexOf('bill 2'))
-  expect(new Set(heard.filter((each) => each.includes('"cut"')))).toEqual(new Set([cut!.text]))
+  // Only bills are sent here, so whatever is of a shift went first for one.
+  stops.push(keepSending({ opened: opened() }))
+  const hears = (what: string) => until(async () => { vi.advanceTimersByTime(1000); await settled(); expect(heard).toContain(what) })
+  await hears('bill 1')
+  isThere = false
+  await page.sell(2, at('18:05'))
+  await hears('bill 2')
+  const [open, cut] = await page.rows()
+  expect(heard).toEqual([open!.text, 'bill 1', cut!.text, cut!.text, 'bill 2'])
+  expect(cut!.text.replace(cut!.id, uuid(1)).replace(open!.shiftId, uuid(901)).replace(cut!.shiftId, uuid(902))).toBe(one.text)
   for (const clock of clocks) expect(clock).toMatch(/^\d{4}-.*\+07:00$/)
 })
 test('PAY-08/S61 PAY-08/S56 a damaged cut is told, stops no bill and cuts nothing more, and what it says is still sent. A page of before lets go of the store', async () => {
