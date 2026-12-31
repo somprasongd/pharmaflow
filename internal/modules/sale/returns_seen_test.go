@@ -3,9 +3,12 @@ package sale
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
+	"github.com/somprasongd/pharmaflow/internal/modules/sale/internal/saleapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
@@ -87,6 +90,50 @@ func TestReturnsWithoutALot(t *testing.T) {
 		sees(fmt.Sprint("filled ", i+1), want)
 	}
 	equal(t, "BIL-03/S96 the amount of the page", s.gives(t, till, 1, 90, asks(1000, back(2, 2, 1, unchecked))), "RF-RX-2569-12-A-000001-2 1000")
+}
+
+func TestCancelsWhatIsLeftOfABill(t *testing.T) {
+	s := withClosers(t)
+	s.record(t, till, 1, bill(1, soaps(2, 1000), pieces(1, 3))) // product 1 has not come in
+	all := voids(asks(2000, back(1, 1, 2, unchecked)))
+	equal(t, "BIL-03/S96 some of it waits for its goods", s.gives(t, till, 1, 90, all), "goods_not_received 2")
+	equal(t, "BIL-03/S96 it came back", s.brings(t, 1, "", took(1, 1, fields{"lines": lines(back(2, 0, 3, unchecked)), "amountSatang": 3000, "payments": inWays(3000)})), "ok")
+	equal(t, "BIL-03/S96 the rest", s.gives(t, till, 1, 91, all), "RF-RX-2569-12-A-000001-2 2000")
+}
+
+func TestCashOfWhatIsNoReturnYet(t *testing.T) {
+	s := withClosers(t)
+	s.record(t, till, 1, bill(1, soaps(5, 1000)))
+	s.record(t, second, 2, bill(2, soaps(5, 1000)))
+	want := ""
+	for i, c := range []struct {
+		cash     string
+		amount   any
+		payments any
+	}{
+		{"1000", 1000, inWays(1000)}, {"-", 1000, inWays(600)}, {"0", 0, []fields{}}, {"-", 1000, []fields{}}, {"-", nil, []fields{}}, {"1000", nil, inWays(1000)}, {"-", 1000, inWays(-1)},
+		{"0", 1000, []fields{{"method": "transfer"}}}, {"-", 1000, []fields{{"method": "shells", "amountSatang": 1000}}},
+	} {
+		of := fields{"reason": nil, "amountSatang": c.amount, "payments": c.payments}
+		equal(t, "BIL-03/S89", s.brings(t, 1, "", took(i+1, 1, of), took(i+21, 2, of)), "ok kept")
+		want += fmt.Sprintf("%d %s, ", i+1, c.cash)
+	}
+	recorded, kept, seen := "", "", ""
+	entries := s.page(t, owner, nil).Entries
+	slices.SortFunc(entries, func(a, b saleapi.BillQueueEntry) int { return a.ReceivedAt.Compare(b.ReceivedAt) })
+	for _, e := range entries {
+		for _, r := range e.Reasons {
+			if r.ReturnNo != nil && *r.ReturnNo != seen {
+				seen = *r.ReturnNo
+				recorded += seen[strings.LastIndex(seen, "-")+1:] + " " + orDash(r.ReturnedCashSatang) + ", "
+			}
+		}
+		for _, k := range e.Kept {
+			kept += fmt.Sprint(*k.Seq-20, " ", orDash(k.ReturnedCashSatang), ", ")
+		}
+	}
+	equal(t, "BIL-03/S88 recorded", recorded, want)
+	equal(t, "BIL-03/S89 kept", kept, want)
 }
 
 // orDash is the value as JSON, or - without one.
