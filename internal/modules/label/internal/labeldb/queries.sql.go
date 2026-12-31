@@ -62,21 +62,24 @@ func (q *Queries) AddOwnLine(ctx context.Context, arg AddOwnLineParams) error {
 }
 
 const addOwnRevision = `-- name: AddOwnRevision :one
-insert into label.own_revision (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, is_accepted, decided_at, decided_by)
-values ($1, $2, $3, $4, $5, $6, $7, $8::bigint, case when $9::boolean then true end,
-  case when $9::boolean then now() end, case when $9::boolean then $8::bigint end) returning id
+insert into label.own_revision (own_label_id, number, drug_key, name, audience, min_age_months, max_age_months, written_by, copied_from, copied_version, copied_details, is_accepted, decided_at, decided_by)
+values ($1, $2, $3, $4, $5, $6, $7, $8::bigint, $9, $10, $11, case when $12::boolean then true end,
+  case when $12::boolean then now() end, case when $12::boolean then $8::bigint end) returning id
 `
 
 type AddOwnRevisionParams struct {
-	Label      int64
-	Number     int32
-	DrugKey    string
-	Name       string
-	Audience   string
-	MinAge     *int32
-	MaxAge     *int32
-	By         int64
-	IsAccepted bool
+	Label         int64
+	Number        int32
+	DrugKey       string
+	Name          string
+	Audience      string
+	MinAge        *int32
+	MaxAge        *int32
+	By            int64
+	CopiedFrom    *int64
+	CopiedVersion *int32
+	CopiedDetails []byte
+	IsAccepted    bool
 }
 
 // is_accepted: true, or null for a draft.
@@ -90,8 +93,27 @@ func (q *Queries) AddOwnRevision(ctx context.Context, arg AddOwnRevisionParams) 
 		arg.MinAge,
 		arg.MaxAge,
 		arg.By,
+		arg.CopiedFrom,
+		arg.CopiedVersion,
+		arg.CopiedDetails,
 		arg.IsAccepted,
 	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const addWarning = `-- name: AddWarning :one
+insert into label.own_warning (text_th, added_by) values ($1, $2) returning id
+`
+
+type AddWarningParams struct {
+	Text string
+	By   int64
+}
+
+func (q *Queries) AddWarning(ctx context.Context, arg AddWarningParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addWarning, arg.Text, arg.By)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -182,6 +204,43 @@ func (q *Queries) DecideOwn(ctx context.Context, arg DecideOwnParams) error {
 		arg.Number,
 	)
 	return err
+}
+
+const endWarning = `-- name: EndWarning :exec
+update label.own_warning w set ended_at = now(), ended_by = $1::bigint where w.id = $2 and w.ended_at is null
+`
+
+type EndWarningParams struct {
+	By int64
+	ID int64
+}
+
+func (q *Queries) EndWarning(ctx context.Context, arg EndWarningParams) error {
+	_, err := q.db.Exec(ctx, endWarning, arg.By, arg.ID)
+	return err
+}
+
+const findWarning = `-- name: FindWarning :one
+select w.id from label.own_warning w where w.ended_at is null and w.text_th = $1
+`
+
+func (q *Queries) FindWarning(ctx context.Context, text string) (int64, error) {
+	row := q.db.QueryRow(ctx, findWarning, text)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const isWarningEnded = `-- name: IsWarningEnded :one
+select (w.ended_at is not null)::boolean from label.own_warning w where w.id = $1 for update
+`
+
+// Locked, so that it is ended once.
+func (q *Queries) IsWarningEnded(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, isWarningEnded, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const listChoices = `-- name: ListChoices :many
@@ -298,7 +357,7 @@ func (q *Queries) ListMarks(ctx context.Context) ([]ListMarksRow, error) {
 }
 
 const listOwn = `-- name: ListOwn :many
-select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at
+select w.product_id, w.id as label_id, w.version, r.id, r.number, r.drug_key, r.name, r.audience, r.min_age_months, r.max_age_months, r.written_at, r.is_accepted, r.reason, r.decided_at, r.copied_from, r.copied_version, r.copied_details
 from label.own_label w join label.own_revision r on r.own_label_id = w.id where (w.ended_at is not null) = $1::boolean and w.product_id = any ($2::bigint[]) order by w.product_id, w.id, r.number desc
 `
 
@@ -308,20 +367,23 @@ type ListOwnParams struct {
 }
 
 type ListOwnRow struct {
-	ProductID    int64
-	LabelID      int64
-	Version      int32
-	ID           int64
-	Number       int32
-	DrugKey      string
-	Name         string
-	Audience     string
-	MinAgeMonths *int32
-	MaxAgeMonths *int32
-	WrittenAt    pgtype.Timestamptz
-	IsAccepted   *bool
-	Reason       *string
-	DecidedAt    pgtype.Timestamptz
+	ProductID     int64
+	LabelID       int64
+	Version       int32
+	ID            int64
+	Number        int32
+	DrugKey       string
+	Name          string
+	Audience      string
+	MinAgeMonths  *int32
+	MaxAgeMonths  *int32
+	WrittenAt     pgtype.Timestamptz
+	IsAccepted    *bool
+	Reason        *string
+	DecidedAt     pgtype.Timestamptz
+	CopiedFrom    *int64
+	CopiedVersion *int32
+	CopiedDetails []byte
 }
 
 // Every revision of what the shop wrote for each of these products, the last one first. Of those in use, or only of those that nobody wants any more.
@@ -349,6 +411,9 @@ func (q *Queries) ListOwn(ctx context.Context, arg ListOwnParams) ([]ListOwnRow,
 			&i.IsAccepted,
 			&i.Reason,
 			&i.DecidedAt,
+			&i.CopiedFrom,
+			&i.CopiedVersion,
+			&i.CopiedDetails,
 		); err != nil {
 			return nil, err
 		}
@@ -471,6 +536,36 @@ func (q *Queries) ListWaiting(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
+const listWarnings = `-- name: ListWarnings :many
+select w.id, w.text_th from label.own_warning w where w.ended_at is null order by w.id
+`
+
+type ListWarningsRow struct {
+	ID     int64
+	TextTh string
+}
+
+// What the pharmacists of the legal entity keep to put on labels.
+func (q *Queries) ListWarnings(ctx context.Context) ([]ListWarningsRow, error) {
+	rows, err := q.db.Query(ctx, listWarnings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWarningsRow
+	for rows.Next() {
+		var i ListWarningsRow
+		if err := rows.Scan(&i.ID, &i.TextTh); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOwn = `-- name: LockOwn :exec
 select pg_advisory_xact_lock(hashtextextended('label.own ' || $1::bigint, 0))
 `
@@ -478,6 +573,16 @@ select pg_advisory_xact_lock(hashtextextended('label.own ' || $1::bigint, 0))
 // Before a label of the shop for this product is read to be written or decided on, so that the same request that comes twice at once saves one.
 func (q *Queries) LockOwn(ctx context.Context, product int64) error {
 	_, err := q.db.Exec(ctx, lockOwn, product)
+	return err
+}
+
+const lockWarning = `-- name: LockWarning :exec
+select pg_advisory_xact_lock(hashtextextended('label.own_warning ' || $1::text, 0))
+`
+
+// Before somebody looks whether these words are there already, so that two who add them at once add one.
+func (q *Queries) LockWarning(ctx context.Context, text string) error {
+	_, err := q.db.Exec(ctx, lockWarning, text)
 	return err
 }
 

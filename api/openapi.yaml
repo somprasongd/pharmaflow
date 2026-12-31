@@ -2630,13 +2630,52 @@ paths:
       tags: [label]
       operationId: listLabelPhrases
       x-permission: edit-products
-      summary: The phrases of the central data that somebody can put on a label
+      summary: The phrases of the central data, and the warnings of the shop, that somebody can put on a label
       responses:
         "200":
           description: Those that are in use, as they are now
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LabelPhrases" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/label-warnings:
+    post:
+      tags: [label]
+      operationId: addLabelWarning
+      x-permission: classify-drugs
+      summary: Keep a warning to put on labels again, for every shop of the legal entity
+      description: "It needs edit-products too, as decideOwnLabel. The same words once more add nothing. To change the words, retire it and add another one"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LabelWarningTyped" }
+      responses:
+        "200":
+          description: It is in the list now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LabelWarningAdded" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/label-warnings/{id}/retire:
+    post:
+      tags: [label]
+      operationId: retireLabelWarning
+      x-permission: classify-drugs
+      summary: Take a warning of the shop off the list for good. No label changes
+      description: "It needs edit-products too"
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Nothing" }
+      responses:
+        "204":
+          description: Retired, also when it was already
         default:
           $ref: "#/components/responses/Problem"
   /api/products/{id}/chosen-label:
@@ -2664,7 +2703,7 @@ paths:
       operationId: writeOwnLabel
       x-permission: edit-products
       summary: Write a label for a product, or a new revision of one, for every shop of the legal entity
-      description: "Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel"
+      description: "Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel. 409 source_changed: the product in copied is another one than when the person read it"
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -6050,7 +6089,7 @@ components:
         revisions: { type: array, items: { $ref: "#/components/schemas/OwnRevision" }, description: "The last one first. One with another drugKey than ProductLabels has was written for the product as it was before" }
     OwnRevision:
       type: object
-      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, writtenBy, decidedAt, decidedBy]
+      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, writtenBy, decidedAt, decidedBy, copied]
       properties:
         writtenBy: { type: [string, "null"], description: "Null: nobody knows here, such as for somebody of another shop" }
         decidedBy: { type: [string, "null"], description: "Null: no pharmacist decided, or nobody knows here who did" }
@@ -6062,6 +6101,20 @@ components:
         reason: { type: [string, "null"], description: Why it was refused }
         writtenAt: { type: string, format: date-time }
         decidedAt: { type: [string, "null"], format: date-time }
+        copied: { oneOf: [{ $ref: "#/components/schemas/OwnCopied" }, { type: "null" }], description: "Null: nobody said that it is of another product" }
+    OwnCopied:
+      type: object
+      required: [productId, version, details]
+      properties:
+        productId: { type: integer, format: int64 }
+        version: { type: integer, format: int32 }
+        details: { $ref: "#/components/schemas/ProductDetails", description: "As that product was when the words were saved. It does not change with it" }
+    CopiedFrom:
+      type: object
+      required: [productId, version]
+      properties:
+        productId: { type: integer, format: int64 }
+        version: { type: integer, format: int32, description: "As the person saw it, or as in OwnCopied of a revision of the same label" }
     OwnText:
       type: object
       required: [name, audience, minAgeMonths, maxAgeMonths, lines]
@@ -6081,9 +6134,28 @@ components:
         numbers: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/OwnNumber" }, description: "One for each mark of the phrase, and none without a phrase" }
     LabelPhrases:
       type: object
-      required: [phrases]
+      required: [phrases, warnings]
       properties:
         phrases: { type: array, items: { $ref: "#/components/schemas/LabelPhrase" } }
+        warnings: { type: array, items: { $ref: "#/components/schemas/LabelWarning" }, description: "What the pharmacists of the legal entity keep. On a label they are words of the shop, without a phrase" }
+    LabelWarning:
+      type: object
+      required: [id, text]
+      properties:
+        id: { type: integer, format: int64, description: Only to retire it }
+        text: { type: string }
+    LabelWarningTyped:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, description: "At most 300 characters. 422 also when the central data has the same warning" }
+    LabelWarningAdded:
+      type: object
+      required: [id, text, isNew]
+      properties:
+        id: { type: integer, format: int64 }
+        text: { type: string, description: As it is kept }
+        isNew: { type: boolean, description: "false: it was there already" }
     LabelPhrase:
       type: object
       required: [code, part, text, marks]
@@ -6106,6 +6178,7 @@ components:
         version: { type: integer, format: int32, description: "As it was in OwnLabel when the person looked. 0 for a new one" }
         drugKey: { type: string, description: As it was in ProductLabels when the person looked }
         text: { $ref: "#/components/schemas/OwnText" }
+        copied: { $ref: "#/components/schemas/CopiedFrom", description: "The other product that the words were copied from. Missing: none" }
     OwnLabelDecision:
       type: object
       required: [id, version, decision, reason]

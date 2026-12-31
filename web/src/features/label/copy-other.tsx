@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import type { DrugLabel, ProductDetails, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
+import type { DrugLabel, OwnCopied, ProductDetails, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
 import { getProduct } from '@/api/catalog'
 import { listProductLabels } from '@/api/label'
 import { fieldWords, isOfShop, noLabelWords, whoFor } from '@/local/label-words'
@@ -15,7 +15,7 @@ import { Texts } from './texts'
 /** What finds a product of the shop (features/purchase). */
 export type DrugFinder = (onPick: (product: ProductToSell) => void) => ReactNode
 /** Another product, as it was when somebody took a label of it. */
-export type Other = { details: ProductDetails; labels: ProductLabels }
+export type Other = OwnCopied & { labels: ProductLabels }
 
 export const drugWords = ({ tradeName, strengthText }: Pick<ProductDetails, 'tradeName' | 'strengthText'>) => `${tradeName} ${strengthText ?? `ความแรง${UNKNOWN}`}`
 
@@ -44,6 +44,11 @@ export function differences(here: ProductDetails | undefined, there: ProductDeta
   ].filter((each) => each !== false)
 }
 
+/** That words are of another product, and how that is not this one. */
+export const FromOther = ({ here, there, title = `คัดลอกจากฉลากของ ${drugWords(there)}`, more = [] }: { here: ProductDetails | undefined; there: ProductDetails; title?: string | undefined; more?: string[] }) => (
+  <Notice quiet kind="warn" title={title}>{[...differences(here, there), ...more].map((line) => <p key={line}>{line}</p>)}</Notice>
+)
+
 type CopyOtherProps = { productId: number; finder: DrugFinder; onPick: (label: DrugLabel, of: Other) => void; onCancel: () => void }
 
 /** Finds another product of the shop, and shows the labels of it that are used. What waits for a pharmacist or is not used any more is not there. */
@@ -55,7 +60,7 @@ export function CopyOther({ productId, finder, onPick, onCancel }: CopyOtherProp
       const its = { signal: AbortSignal.any([signal, inTime()]) }
       const [{ details, version }, labels] = await Promise.all([loaded(getProduct(id!, its)), loaded(listProductLabels(id!, its))])
       if (version !== labels.forVersion) throw new Error('ยาต้นทางถูกแก้ระหว่างโหลด')
-      return { details, labels }
+      return { productId: id!, version, details, labels }
     },
     enabled: id !== undefined && id !== productId,
     gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false,

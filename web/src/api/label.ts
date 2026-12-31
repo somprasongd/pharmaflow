@@ -28,6 +28,9 @@ import type {
   LabelChoice,
   LabelPhrases,
   LabelSet,
+  LabelWarningAdded,
+  LabelWarningTyped,
+  Nothing,
   OwnLabelDecision,
   OwnLabelWritten,
   ProblemResponse,
@@ -396,7 +399,7 @@ export const getListLabelPhrasesUrl = () => {
 }
 
 /**
- * @summary The phrases of the central data that somebody can put on a label
+ * @summary The phrases of the central data, and the warnings of the shop, that somebody can put on a label
  */
 export const listLabelPhrases = async ( options?: RequestInit): Promise<listLabelPhrasesResponse> => {
 
@@ -450,7 +453,7 @@ export type ListLabelPhrasesQueryResult = NonNullable<Awaited<ReturnType<typeof 
 export type ListLabelPhrasesQueryError = ProblemResponse
 
 
-/** @summary The phrases of the central data that somebody can put on a label */
+/** @summary The phrases of the central data, and the warnings of the shop, that somebody can put on a label */
 export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelPhrases>>, TError = ProblemResponse>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLabelPhrases>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -461,7 +464,7 @@ export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelP
       >, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLabelPhrases>>, TError> }
-/** @summary The phrases of the central data that somebody can put on a label */
+/** @summary The phrases of the central data, and the warnings of the shop, that somebody can put on a label */
 export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelPhrases>>, TError = ProblemResponse>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLabelPhrases>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -472,12 +475,12 @@ export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelP
       >, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLabelPhrases>>, TError> }
-/** @summary The phrases of the central data that somebody can put on a label */
+/** @summary The phrases of the central data, and the warnings of the shop, that somebody can put on a label */
 export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelPhrases>>, TError = ProblemResponse>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLabelPhrases>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listLabelPhrases>>, TError> }
-/** @summary The phrases of the central data that somebody can put on a label */
+/** @summary The phrases of the central data, and the warnings of the shop, that somebody can put on a label */
 export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelPhrases>>, TError = ProblemResponse>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLabelPhrases>>, TError, TData>>, fetch?: RequestInit}
  , queryClient?: QueryClient
@@ -495,7 +498,210 @@ export function useListLabelPhrases<TData = Awaited<ReturnType<typeof listLabelP
 
 
 
-export type chooseProductLabelResponse204 = {
+export type addLabelWarningResponse200 = {
+  data: LabelWarningAdded
+  status: 200
+}
+
+export type addLabelWarningResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type addLabelWarningResponseSuccess = (addLabelWarningResponse200) & {
+  headers: Headers;
+};
+export type addLabelWarningResponseError = (addLabelWarningResponseDefault) & {
+  headers: Headers;
+};
+
+export type addLabelWarningResponse = (addLabelWarningResponseSuccess | addLabelWarningResponseError)
+
+export const getAddLabelWarningUrl = () => {
+
+
+
+
+  return `/api/label-warnings`
+}
+
+/**
+ * It needs edit-products too, as decideOwnLabel. The same words once more add nothing. To change the words, retire it and add another one
+ * @summary Keep a warning to put on labels again, for every shop of the legal entity
+ */
+export const addLabelWarning = async (labelWarningTyped: LabelWarningTyped, options?: RequestInit): Promise<addLabelWarningResponse> => {
+
+  const res = await fetch(getAddLabelWarningUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(labelWarningTyped)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: addLabelWarningResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as addLabelWarningResponse
+}
+
+
+
+
+
+export const getAddLabelWarningMutationKey = () => ['addLabelWarning'] as const;
+
+export const getAddLabelWarningMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addLabelWarning>>, TError,AddLabelWarningMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof addLabelWarning>>, TError,AddLabelWarningMutationVariables, TContext> => {
+
+const mutationKey = getAddLabelWarningMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addLabelWarning>>, AddLabelWarningMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  addLabelWarning(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddLabelWarningMutationResult = NonNullable<Awaited<ReturnType<typeof addLabelWarning>>>
+    export type AddLabelWarningMutationBody = LabelWarningTyped
+    export type AddLabelWarningMutationError = ProblemResponse
+    export type AddLabelWarningMutationVariables = {data: LabelWarningTyped}
+
+    /**
+ * It needs edit-products too, as decideOwnLabel. The same words once more add nothing. To change the words, retire it and add another one
+ * @summary Keep a warning to put on labels again, for every shop of the legal entity
+ */
+export const useAddLabelWarning = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addLabelWarning>>, TError,AddLabelWarningMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addLabelWarning>>,
+        TError,
+        AddLabelWarningMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddLabelWarningMutationOptions(options), queryClient);
+    }
+    export type retireLabelWarningResponse204 = {
+  data: void
+  status: 204
+}
+
+export type retireLabelWarningResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type retireLabelWarningResponseSuccess = (retireLabelWarningResponse204) & {
+  headers: Headers;
+};
+export type retireLabelWarningResponseError = (retireLabelWarningResponseDefault) & {
+  headers: Headers;
+};
+
+export type retireLabelWarningResponse = (retireLabelWarningResponseSuccess | retireLabelWarningResponseError)
+
+export const getRetireLabelWarningUrl = (id: number,) => {
+
+
+
+
+  return `/api/label-warnings/${id}/retire`
+}
+
+/**
+ * It needs edit-products too
+ * @summary Take a warning of the shop off the list for good. No label changes
+ */
+export const retireLabelWarning = async (id: number,
+    nothing: Nothing, options?: RequestInit): Promise<retireLabelWarningResponse> => {
+
+  const res = await fetch(getRetireLabelWarningUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(nothing)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: retireLabelWarningResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as retireLabelWarningResponse
+}
+
+
+
+
+
+export const getRetireLabelWarningMutationKey = () => ['retireLabelWarning'] as const;
+
+export const getRetireLabelWarningMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retireLabelWarning>>, TError,RetireLabelWarningMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof retireLabelWarning>>, TError,RetireLabelWarningMutationVariables, TContext> => {
+
+const mutationKey = getRetireLabelWarningMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retireLabelWarning>>, RetireLabelWarningMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  retireLabelWarning(id,data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetireLabelWarningMutationResult = NonNullable<Awaited<ReturnType<typeof retireLabelWarning>>>
+    export type RetireLabelWarningMutationBody = Nothing
+    export type RetireLabelWarningMutationError = ProblemResponse
+    export type RetireLabelWarningMutationVariables = {id: number;data: Nothing}
+
+    /**
+ * It needs edit-products too
+ * @summary Take a warning of the shop off the list for good. No label changes
+ */
+export const useRetireLabelWarning = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retireLabelWarning>>, TError,RetireLabelWarningMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof retireLabelWarning>>,
+        TError,
+        RetireLabelWarningMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRetireLabelWarningMutationOptions(options), queryClient);
+    }
+    export type chooseProductLabelResponse204 = {
   data: void
   status: 204
 }
@@ -625,7 +831,7 @@ export const getWriteOwnLabelUrl = (id: number,) => {
 }
 
 /**
- * Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel
+ * Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel. 409 source_changed: the product in copied is another one than when the person read it
  * @summary Write a label for a product, or a new revision of one, for every shop of the legal entity
  */
 export const writeOwnLabel = async (id: number,
@@ -686,7 +892,7 @@ const {mutation: mutationOptions, fetch: fetchOptions} = options ?
     export type WriteOwnLabelMutationVariables = {id: number;data: OwnLabelWritten}
 
     /**
- * Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel
+ * Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel. 409 source_changed: the product in copied is another one than when the person read it
  * @summary Write a label for a product, or a new revision of one, for every shop of the legal entity
  */
 export const useWriteOwnLabel = <TError = ProblemResponse,
