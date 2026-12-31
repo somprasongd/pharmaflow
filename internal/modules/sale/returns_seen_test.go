@@ -79,7 +79,7 @@ func TestReturnsWithoutALot(t *testing.T) {
 	s.receive(t, 2, 1, 5, nil, nil)
 	for i, want := range []string{"left 3000 | lacks 0 no lot - lot 1 back 0 | lacks 2 no lot 2 lot 2 back 0", "left 3000 | lacks 0 no lot - lot 1 back 0 | lacks 0 no lot - lot 2 back 2"} {
 		if err := dbtest.Write(t, s.db, till, func(ctx context.Context, tx *db.Tx) error {
-			_, err := s.stock.FillBackorder(ctx, tx, stock.Fill{Backorder: 1, By: fmt.Sprint("purchase.goods_receipt_line:", i+2), Lot: 2, Qty: int32(i + 1)})
+			_, err := s.stock.FillBackorder(ctx, tx, stock.Fill{Backorder: 1, By: fmt.Sprint("purchase.goods_receipt_line:", i+2), Lot: 2, Qty: []int32{1, 2}[i]})
 			return err
 		}); err != nil {
 			t.Fatal(err)
