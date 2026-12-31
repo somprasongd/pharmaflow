@@ -178,7 +178,8 @@ from drugref.label l join drugref.content c on c.current_revision_id = l.revisio
 
 -- name: ListLabelLines :many
 -- What is printed. The numbers of a phrase are apart from its text.
-select n.revision_id, n.field, coalesce(n.text_th, p.text_th)::text as text_th, n.numbers from drugref.label_line n left join drugref.phrase p on p.revision_id = n.phrase_revision_id
+select n.revision_id, n.field, coalesce(n.text_th, p.text_th)::text as text_th, n.numbers, coalesce(c.code, '')::text as phrase
+from drugref.label_line n left join drugref.phrase p on p.revision_id = n.phrase_revision_id left join drugref.content_revision r on r.id = p.revision_id left join drugref.content c on c.id = r.content_id
 where n.revision_id = any (sqlc.arg(revisions)::bigint[]) order by n.revision_id, n.position;
 
 -- name: ListPhrases :many

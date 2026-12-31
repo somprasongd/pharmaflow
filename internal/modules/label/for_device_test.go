@@ -205,6 +205,9 @@ func TestLabelSetOfCentralItems(t *testing.T) {
 			t.Errorf("OFF-01/S361 product %d: the device gets %s, and the page %s, %v", p.Id, said(p), said(page), err)
 		}
 		for _, l := range slices.Concat(one.Labels, one.ToChoose) {
+			for n := range l.Lines {
+				l.Lines[n].Phrase, l.Lines[n].Numbers = nil, nil // only for who may copy it (LBL-03/S84)
+			}
 			if !reflect.DeepEqual(texts[l.Code], l) {
 				t.Errorf("OFF-01/S361 the text of %s is not that of the page", l.Code)
 			}

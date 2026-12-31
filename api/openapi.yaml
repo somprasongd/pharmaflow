@@ -6117,6 +6117,8 @@ components:
       properties:
         field: { $ref: "#/components/schemas/LabelLineField" }
         text: { type: string, description: With its numbers }
+        phrase: { type: string, description: "The code of the phrase of the central data that it is, to say it again in OwnLine. Not there: words of the label itself, or the answer is not that of listProductLabels" }
+        numbers: { type: array, items: { $ref: "#/components/schemas/OwnNumber" }, description: One for each mark. There when phrase is }
     LabelSource:
       type: object
       required: [kind, title, url, section]
