@@ -521,7 +521,7 @@ type GoodsReceiptShortLine struct {
 	Missing   int32 `json:"missing"`
 	ProductId int64 `json:"productId"`
 
-	// SoldBefore Of missing: what was sold before the goods came in, and was taken from this line when the receipt was confirmed. Not there: nothing
+	// SoldBefore In unit.baseUnit: how many of the line were sold before the goods came in, and were taken from it when the receipt was confirmed. Not always a part of missing, because customers may have brought some back. Not there: nothing
 	SoldBefore *int32           `json:"soldBefore,omitempty"`
 	Unit       GoodsReceiptUnit `json:"unit"`
 }

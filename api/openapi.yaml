@@ -5986,7 +5986,7 @@ components:
         productId: { type: integer, format: int64 }
         lotNo: { type: [string, "null"], description: "Of the lot now. Null: not known" }
         missing: { type: integer, format: int32, description: "In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets" }
-        soldBefore: { type: integer, format: int32, description: "Of missing: what was sold before the goods came in, and was taken from this line when the receipt was confirmed. Not there: nothing" }
+        soldBefore: { type: integer, format: int32, description: "In unit.baseUnit: how many of the line were sold before the goods came in, and were taken from it when the receipt was confirmed. Not always a part of missing, because customers may have brought some back. Not there: nothing" }
         unit: { $ref: "#/components/schemas/GoodsReceiptUnit" }
     GoodsReceiptLot:
       type: object

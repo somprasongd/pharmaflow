@@ -4975,7 +4975,7 @@ export interface GoodsReceiptShortLine {
   lotNo: string | null;
   /** In unit.baseUnit. Show it in unit too: 23 tablets are 2 boxes of 10 and 3 tablets */
   missing: number;
-  /** Of missing: what was sold before the goods came in, and was taken from this line when the receipt was confirmed. Not there: nothing */
+  /** In unit.baseUnit: how many of the line were sold before the goods came in, and were taken from it when the receipt was confirmed. Not always a part of missing, because customers may have brought some back. Not there: nothing */
   soldBefore?: number;
   unit: GoodsReceiptUnit;
 }

@@ -142,7 +142,7 @@ func shortLines(ctx context.Context, r db.Reader, one receipt, short []stock.Sho
 		l := one.lines[i]
 		all = append(all, purchaseapi.GoodsReceiptShortLine{Line: i, ProductId: l.ProductID, LotNo: lots[lacks.Ref].LotNo, Missing: lacks.Missing,
 			Unit: purchaseapi.GoodsReceiptUnit{UnitId: *l.UnitID, UnitName: *l.UnitName, UnitFactor: *l.UnitFactor, BaseUnit: *l.BaseUnit}})
-		if qty := min(before[lacks.Ref], lacks.Missing); qty > 0 { // the customer may have brought some of it back
+		if qty := before[lacks.Ref]; qty > 0 {
 			all[len(all)-1].SoldBefore = &qty
 		}
 	}

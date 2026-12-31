@@ -90,3 +90,21 @@ test.each<[string, Partial<GoodsReceipt>]>([
   expect(text()).toContain('1. Made-up A')
   expect(text()).not.toContain('กักต่อไม่ได้')
 })
+
+test('BUY-04/S22 it says how many that were sold before it took, and how many still wait', async () => {
+  const took = 'ตอนรับเข้า ตัดของที่ขายไปก่อนแล้ว 1,200 รายการ ยอดในสต็อกจึงน้อยกว่าที่รับ'
+  const cases: [Partial<GoodsReceipt>, string[], string[]][] = [
+    [{}, [], ['ขายไปก่อน']],
+    [{ soldBefore: { closed: 1200, stillOpen: 0, partly: 0 } }, [took], ['ยังค้าง']],
+    [{ soldBefore: { closed: 0, stillOpen: 2, partly: 0 } }, ['ตอนรับเข้า ของที่ขายไปก่อนยังค้าง 2 รายการ', 'บอกไม่ได้แน่'], ['ตัดของ', 'บางส่วน']],
+    [{ soldBefore: { closed: 1200, stillOpen: 2, partly: 1 } }, ['ยังค้าง 2 รายการ', 'ได้บางส่วน 1 รายการ', took], []],
+    [{ status: 'voided', soldBefore: { closed: 1200, stillOpen: 2, partly: 1 } }, [], ['ขายไปก่อน']],
+  ]
+  const confirmed = receipt
+  for (const [now, says, not] of cases) {
+    receipt = { ...confirmed, ...now }
+    await open('?receipt=1')
+    for (const each of says) expect(text()).toContain(each)
+    for (const each of not) expect(text()).not.toContain(each)
+  }
+})
