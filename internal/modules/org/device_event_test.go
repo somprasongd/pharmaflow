@@ -142,7 +142,7 @@ func TestUnlocksThatADeviceTellsOf(t *testing.T) {
 	told := func(staff, seq int64, ago time.Duration, more string) string {
 		return fmt.Sprintf(`{"eventId":"00000000-0000-4000-8000-%012d","series":"A","seq":%[1]d,"kind":"opened","at":"%s"%s,"staffId":%d}`, seq, time.Now().Add(-ago).Format(time.RFC3339), more, staff)
 	}
-	tries := rows(t, owner, "select count(*)::text from org.pin_attempt")
+	tries := rows(t, owner, "select count(*)::text from "+pinTries)
 	now3 := told(helper, 1, 0, "")
 	if got := sends(t, s, till, told(helper, 9, 10*time.Minute, ""), told(boss, 8, -6*time.Minute, ""), now3, now3, told(helper, 2, time.Minute, ""), told(helper, 3, 0, ""), told(pharm, 4, 0, ""), told(99, 5, 0, "")); got != "ok ok ok ok ok ok ok ok" {
 		t.Errorf("OFF-01/S311 %s", got)
@@ -154,7 +154,7 @@ func TestUnlocksThatADeviceTellsOf(t *testing.T) {
 	if got, want := rows(t, owner, found), fmt.Sprintf("%d:1right 1, %[1]d:2right 0, %[1]d:3unknown, %[1]d:4unknown, %[1]d:5unknown, %[1]d:8unknown, %[1]d:9unknown, %d:1unknown", till.Device, second.Device); got != want {
 		t.Errorf("OFF-01/S311 found %s, want %s", got, want)
 	}
-	if n := rows(t, owner, "select count(*)::text from org.pin_attempt"); n != tries || now(t, s, a) != "3" || now(t, s, b) != "locked" {
+	if n := rows(t, owner, "select count(*)::text from "+pinTries); n != tries || now(t, s, a) != "3" || now(t, s, b) != "locked" {
 		t.Errorf("OFF-01/S311 %s tries, not %s, or somebody else works there: %s, %s", n, tries, now(t, s, a), now(t, s, b))
 	}
 	nobody := strings.Replace(told(helper, 20, 0, ""), `,"staffId":3`, "", 1)
