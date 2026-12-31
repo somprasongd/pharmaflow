@@ -171,7 +171,7 @@ where case when cardinality(sqlc.arg(words)::text[]) = 0 then true when hit.id i
 -- name: ListProducts :many
 -- A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
 -- begins with what was typed come first. same and maybe: what FindByStrength found, and names what was typed without the
--- strengths. With has_strength those of same come before all others. priced: products to leave out. ids: only these, or none for all. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
+-- strengths. With has_strength those of same come before all others. priced: products to leave out. ids: only these, or none for all but those that were merged into another, which only an old link names. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
 -- those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 -- after_place its place then, because a pharmacist may have confirmed it since.
 with x as not materialized (
@@ -189,11 +189,10 @@ from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where (sqlc.arg(typed)::text = '' or x.id in (select catalog.find_products(sqlc.arg(words)::text[]))
     or x.id in (select unnest(sqlc.arg(same)::bigint[] || sqlc.arg(maybe)::bigint[]))
     or x.id in (select b.product_id from catalog.barcode_now b where b.gtin = catalog.gtin(replace(sqlc.arg(typed)::text, ' ', '')) and b.confirmed_at is not null))
-  and not exists (select from catalog.product_merge m where m.product_id = x.id and m.undone_at is null)
   and not (sqlc.arg(unchecked)::boolean and x.is_checked)
   and not (sqlc.arg(no_picture)::boolean and x.picture_file_id is not null)
   and (not sqlc.arg(from_till)::boolean or x.id in (select t.product_id from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null))
-  and x.id not in (select unnest(sqlc.arg(priced)::bigint[])) and (cardinality(sqlc.arg(ids)::bigint[]) = 0 or x.id = any (sqlc.arg(ids)::bigint[]))
+  and x.id not in (select unnest(sqlc.arg(priced)::bigint[])) and case cardinality(sqlc.arg(ids)::bigint[]) when 0 then not exists (select from catalog.product_merge m where m.product_id = x.id and m.undone_at is null) else x.id = any (sqlc.arg(ids)::bigint[]) end
   and (sqlc.narg(kind)::text is null or x.kind = sqlc.narg(kind)::text)
   and case sqlc.arg(status)::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end

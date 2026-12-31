@@ -3,7 +3,6 @@ package sale
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,8 +34,7 @@ func (p NewProduct) byNumber(product, unit int64, qty int32) Line {
 func TestLateBillsOfAMergedProduct(t *testing.T) {
 	s := setup(t)
 	s.receive(t, 1, 1, 200, new("2099-12-31"), nil)
-	a := fresh(1, "2000000000022")
-	seq := 0
+	a, seq := fresh(1, "2000000000022"), 0
 	send := func(b Bill) string {
 		t.Helper()
 		seq++
@@ -45,49 +43,36 @@ func TestLateBillsOfAMergedProduct(t *testing.T) {
 		return s.rows(t, fmt.Sprintf(took, seq)) + "|" + s.rows(t, fmt.Sprintf(whys, seq))
 	}
 	byTill := adds([]NewProduct{a}, a.of(2), soaps(1, 1000))
-	first := send(byTill)
-	equal(t, "POS-03/S130 before", first, "1 3 2 ของสมมติ 1 ชิ้น 1 2 600, 2 2 1 Made-up ชิ้น 1 1000|short short")
+	equal(t, "POS-03/S130 before", send(byTill), "1 3 2 ของสมมติ 1 ชิ้น 1 2 600, 2 2 1 Made-up ชิ้น 1 1000|short short")
 	s.run(t, intoBox+"; update catalog.product set trade_name = 'Made-up A2', updated_at = clock_timestamp() where id = 1")
 	at := time.Now().Format(time.RFC3339Nano) // after the product was there, and before somebody changed the main one
 	now := func(lines ...Line) Bill { return with(sold(lines...), func(b *Bill) { b.SoldAt = at }) }
 	s.run(t, "update catalog.product set updated_at = clock_timestamp() where id = 1")
 	ofMain := "1 1 20 ของสมมติ 1 ชิ้น 1 2 600 1:20, 2 2 1 Made-up ชิ้น 1 1000|short"
-	got := send(byTill)
-	equal(t, "POS-03/S130 by the number of the till, and somebody changed the main one since", got, ofMain)
-	got = send(now(a.byNumber(3, 4, 2), soaps(1, 1000)))
-	equal(t, "POS-03/S130 by the number of the product", got, ofMain)
+	equal(t, "POS-03/S130 by the number of the till, and somebody changed the main one since", send(byTill), ofMain)
+	equal(t, "POS-03/S130 by the number of the product", send(now(a.byNumber(3, 4, 2), soaps(1, 1000))), ofMain)
 	equal(t, "POS-03/S130 what came is kept", s.rows(t, "select content -> 'lines' -> 0 ->> 'product' from sale.sale order by id desc limit 1"), "3")
-	got = send(now(a.byNumber(3, 4, 1<<30)))
-	if !strings.HasPrefix(got, "1 1 ของสมมติ 1") || !strings.Contains(got, "qty_wrong") {
+	if got := send(now(a.byNumber(3, 4, 1<<30))); !strings.HasPrefix(got, "1 1 ของสมมติ 1") || !strings.Contains(got, "qty_wrong") {
 		t.Errorf("POS-03/S130 more than can be: %s", got)
 	}
-	got = send(now(a.byNumber(3, 1, 1)))
-	if !strings.Contains(got, "unit_other") {
+	if got := send(now(a.byNumber(3, 1, 1))); !strings.Contains(got, "unit_other") {
 		t.Errorf("POS-03/S130 a unit of another product: %s", got)
 	}
 
 	dear := a.byNumber(3, 4, 1)
 	dear.Normal, dear.Total = new(int64(1000)), new(int64(1000)) // what the main one costs
-	got = send(now(dear))
-	equal(t, "POS-03/S133 not the price of when it was sold", got, "1 1 10 ของสมมติ 1 ชิ้น 1 1 1000 1:10|line_total_other total_other")
+	equal(t, "POS-03/S133 not the price of when it was sold", send(now(dear)), "1 1 10 ของสมมติ 1 ชิ้น 1 1 1000 1:10|line_total_other total_other")
 	s.run(t, "update catalog.shop_product set suspended = true, suspended_reason = 'เหตุสมมติ', updated_at = '2026-01-01Z', created_at = '2026-01-01Z' where product_id = 3 and shop_id = 1")
-	got = send(now(a.byNumber(3, 4, 1)))
-	equal(t, "POS-03/S133 suspended before", got, "1 1 10 ของสมมติ 1 ชิ้น 1 1 300 1:10|suspended")
+	equal(t, "POS-03/S133 suspended before", send(now(a.byNumber(3, 4, 1))), "1 1 10 ของสมมติ 1 ชิ้น 1 1 300 1:10|suspended")
 	s.run(t, "update catalog.shop_product set suspended = false, suspended_reason = null where product_id = 3; update catalog.shop_product set suspended = true, suspended_reason = 'เหตุสมมติ' where product_id = 1 and shop_id = 1")
-	got = send(now(a.byNumber(3, 4, 1)))
-	equal(t, "POS-03/S130 the shop does not sell the main one", got, "1 1 10 ของสมมติ 1 ชิ้น 1 1 300 1:10|")
+	equal(t, "POS-03/S130 the shop does not sell the main one", send(now(a.byNumber(3, 4, 1))), "1 1 10 ของสมมติ 1 ชิ้น 1 1 300 1:10|")
 
 	s.run(t, splitAll)
-	got = send(now(a.byNumber(3, 4, 2)))
-	equal(t, "POS-03/S135 split", got, "1 3 2 ของสมมติ 1 ชิ้น 1 2 600|short")
+	equal(t, "POS-03/S135 split", send(now(a.byNumber(3, 4, 2))), "1 3 2 ของสมมติ 1 ชิ้น 1 2 600|short")
 	equal(t, "POS-03/S135 those of meanwhile stay", s.rows(t, fmt.Sprintf(took, 2))+"|", strings.TrimSuffix(ofMain, "short"))
 
 	products := func(code string) string {
-		page, err := s.billsAt(t, manager, time.Now(), saleapi.ListBillsParams{Barcode: &code})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return fmt.Sprint(len(page.Bills))
+		return fmt.Sprint(len(strings.Fields(s.found(t, manager, time.Now(), saleapi.ListBillsParams{Barcode: &code}))))
 	}
 	s.run(t, "insert into catalog.product_barcode (organization_id, product_unit_id, barcode, confirmed_by, confirmed_at) values (1, 1, '2000000000039', 1, now())")
 	apart := products("2000000000022") + " " + products("2000000000039")
@@ -124,13 +109,10 @@ func TestABillOfAMergedProductOnce(t *testing.T) {
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	both := []string{soon.From(t, "one", answers), soon.From(t, "the other", answers)}
-	slices.Sort(both)
-	if !strings.Contains(both[0], `"recorded"`) || !strings.Contains(both[1], `"same"`) {
+	if both := soon.From(t, "one", answers) + soon.From(t, "the other", answers); strings.Count(both, `"recorded"`) != 1 || strings.Count(both, `"same"`) != 1 {
 		t.Errorf("POS-03/S131 with the merge: %s", both)
 	}
-	again := s.send(t, 1, event(1), "1", first)
-	if !strings.Contains(again, `"same"`) {
+	if again := s.send(t, 1, event(1), "1", first); !strings.Contains(again, `"same"`) {
 		t.Errorf("POS-03/S131 sent again: %s", again)
 	}
 	equal(t, "POS-03/S131 each line is of one of the two, and the stock went once", s.rows(t, fmt.Sprintf(took, 1))+", "+s.rows(t, fmt.Sprintf(took, 2))+"|"+s.rows(t, left)+"|"+s.rows(t, "select count(*) from sale.sale"),

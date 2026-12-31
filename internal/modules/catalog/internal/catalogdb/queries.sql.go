@@ -1484,11 +1484,10 @@ from x join catalog.product_unit u on u.product_id = x.id and u.is_base
 where ($3::text = '' or x.id in (select catalog.find_products($8::text[]))
     or x.id in (select unnest($2::bigint[] || $9::bigint[]))
     or x.id in (select b.product_id from catalog.barcode_now b where b.gtin = catalog.gtin(replace($3::text, ' ', '')) and b.confirmed_at is not null))
-  and not exists (select from catalog.product_merge m where m.product_id = x.id and m.undone_at is null)
   and not ($5::boolean and x.is_checked)
   and not ($10::boolean and x.picture_file_id is not null)
   and (not $11::boolean or x.id in (select t.product_id from catalog.till_product t left join catalog.product_barcode b on b.id = t.barcode_id where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null))
-  and x.id not in (select unnest($12::bigint[])) and (cardinality($13::bigint[]) = 0 or x.id = any ($13::bigint[]))
+  and x.id not in (select unnest($12::bigint[])) and case cardinality($13::bigint[]) when 0 then not exists (select from catalog.product_merge m where m.product_id = x.id and m.undone_at is null) else x.id = any ($13::bigint[]) end
   and ($14::text is null or x.kind = $14::text)
   and case $15::text when '' then x.in_shop when 'not_in_shop' then not x.in_shop when 'suspended' then x.suspended
     when 'can_sell' then x.cannot_sell = '{}' when 'cannot_sell' then x.in_shop and not x.suspended and x.cannot_sell <> '{}' end
@@ -1537,7 +1536,7 @@ type ListProductsRow struct {
 
 // A page of the products of this shop, or with the status not_in_shop of the others that the group has. Those whose name
 // begins with what was typed come first. same and maybe: what FindByStrength found, and names what was typed without the
-// strengths. With has_strength those of same come before all others. priced: products to leave out. ids: only these, or none for all. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
+// strengths. With has_strength those of same come before all others. priced: products to leave out. ids: only these, or none for all but those that were merged into another, which only an old link names. from_till: only what CountFromTill counts. unchecked: only what no pharmacist has checked, first
 // those whose sources differ about the class, and in the order of strictest, the legal classes. after: the last product of the page before, and
 // after_place its place then, because a pharmacist may have confirmed it since.
 func (q *Queries) ListProducts(ctx context.Context, arg ListProductsParams) ([]ListProductsRow, error) {
