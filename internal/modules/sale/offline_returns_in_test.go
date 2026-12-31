@@ -147,7 +147,7 @@ func TestWhatPeopleLookAtOfAReturn(t *testing.T) {
 	}
 	equal(t, "BIL-03/S74 whom it names", s.rows(t, "select string_agg(coalesce(returned_by::text, '-'), ' ' order by id) from sale.sale_return where id between 6 and 10"), "- - 6 4 5")
 	equal(t, "BIL-03/S73 nothing more of a bill of which nobody knows what was paid", s.gives(t, till, 5, 9, asks(1000, back(2, 0, 1, unchecked))), "bill_amount_unknown")
-	equal(t, "BIL-03/S79 what had no lot came back", s.gives(t, till, 28, 9, asks(1000, back(3, 0, 1, unchecked))), "goods_not_received 3")
+	equal(t, "BIL-03/S79 what had no lot came back", s.gives(t, till, 28, 9, asks(1000, without(3, 1, unchecked))), "returned_too_many 3")
 	equal(t, "BIL-03/S79 and once more", s.brings(t, 1, "", took(50, 28, fields{"lines": lines(back(3, 0, 1, unchecked))}))+" "+s.rows(t, last), "ok 3:too_many:1 amount_other | | 1000 cash 1000")
 	of := fields{"lines": lines(back(1, 1, 1, sellable))}
 	s.run(t, noneApart+"; update catalog.product set kind = 'drug', legal_class = 'dangerous', kind_by = 1, kind_at = now() where id = 2")

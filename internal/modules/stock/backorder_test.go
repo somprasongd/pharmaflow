@@ -226,3 +226,28 @@ func TestFillBackorder(t *testing.T) {
 		t.Error("BUY-04/S6 ", err)
 	}
 }
+
+// What code forgets to look at, the database refuses, as pharmaflow_app.
+func TestNoMoreThanWaits(t *testing.T) {
+	s, pool := setup(t)
+	equal(t, "BUY-04/S1", s.take(t, owner, out(1, 1, 5)), "[] short [{sale.sale_line:1 5}]")
+	s.stocked(t, in(1, 1, 9, nil))
+	const drop = "insert into stock.backorder_drop (backorder_id, qty, ref) values "
+	for _, one := range []struct {
+		what, sql, want string
+		who             db.Actor
+	}{
+		{"a part comes back", drop + "(1, 2, 'sale.made_up:1')", "<nil>", owner},
+		{"the same document again", drop + "(1, 1, 'sale.made_up:1')", "23505 backorder_drop_once", owner},
+		{"more than waits", drop + "(1, 4, 'sale.made_up:2')", "23514 backorder_left_not_negative", owner},
+		{"more than waits, from a lot", "insert into stock.stock_movement (shop_id, lot_id, status, type, ref, qty_delta, in_hand, backorder_id, filled_by) values (1, 1, 'sellable', 'sale', 'sale.sale_line:1', -4, true, 1, 'purchase.made_up:1')", "23514 backorder_left_not_negative", owner},
+		{"by hand", "update stock.backorder_left set qty = 9", "42501 ", owner},
+		{"a drop that is changed", "update stock.backorder_drop set qty = 9", "42501 ", owner},
+		{"of another shop", drop + "(1, 1, 'sale.made_up:3')", "23503 backorder_drop_shop_id_backorder_id_fkey", branch},
+	} {
+		err := s.db.Write(t.Context(), one.who, func(ctx context.Context, tx *db.Tx) error { _, err := tx.Exec(ctx, one.sql); return err })
+		equal(t, "BUY-04/S12 "+one.what, said(err), one.want)
+	}
+	equal(t, "BUY-04/S12 what waits", rows(t, pool, "select qty::text from stock.backorder_left"), "3")
+	equal(t, "BUY-04/S13 no more than the rest", s.fill(t, owner, 1, 1, 1, 4)+"|"+s.fill(t, owner, 1, 1, 1, 3), "problem: backorder_filled|1 3")
+}

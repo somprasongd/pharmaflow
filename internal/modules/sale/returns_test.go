@@ -60,8 +60,8 @@ func TestWhatCanComeBack(t *testing.T) {
 	const one, two = `"expiresOn":"2099-12-31"|"สมมติ-1"`, `"expiresOn":null|null`
 	last := line(3, 1, `"line_not_in_stock"`, 970, 0)
 	is := s.returnsOf(t, 1)
-	equal(t, "BIL-03/S1 BIL-03/S2 BIL-03/S3 BIL-03/S4 nothing came back", body(is), fmt.Sprintf(`{"cashStepSatang":25,"leftSatang":5900,"lines":[%s,%s,%s],"paidSatang":%d,"returns":[],"why":null}`,
-		line(1, 6, "null", 5900, 0, lot(1, one, false, 2, 0), lot(2, two, false, 4, 0)), line(2, 5, `"goods_not_received"`, 4930, 5), last, paid))
+	equal(t, "BIL-03/S1 BIL-03/S2 BIL-03/S3 BIL-03/S4 nothing came back", body(is), fmt.Sprintf(`{"cashStepSatang":25,"leftSatang":10830,"lines":[%s,%s,%s],"paidSatang":%d,"returns":[],"why":null}`,
+		line(1, 6, "null", 5900, 0, lot(1, one, false, 2, 0), lot(2, two, false, 4, 0)), line(2, 5, "null", 4930, 5, lot(0, `"expiresOn":null|null`, false, 5, 0)), last, paid))
 
 	s.run(t, cameBack(1, 983, "(1, 1, 1, 'sellable', 983)")) // 5900 ÷ 6 is 983.33
 	s.run(t, cameBack(2, 1967, "(1, 1, 1, 'unchecked', 983), (1, 2, 1, 'unsellable', 984)"))
@@ -78,8 +78,8 @@ func TestWhatCanComeBack(t *testing.T) {
 	is = s.returnsOf(t, 1)
 	equal(t, "BIL-03/S1 BIL-03/S2 BIL-03/S4 after two came back and goods came in", body(is.Lines), "["+strings.Join([]string{
 		line(1, 6, "null", 5900, 0, lot(1, `"expiresOn":"2026-01-31"|"สมมติ-1"`, true, 2, 2), lot(2, two, false, 4, 1)),
-		line(2, 5, "null", 4930, 2, lot(3, `"expiresOn":"2099-01-31"|null`, false, 3, 0)), last}, ",")+"]")
-	equal(t, "BIL-03/S4 what is left", fmt.Sprint(*is.PaidSatang, *is.LeftSatang), fmt.Sprint(paid, 2950+2958))
+		line(2, 5, "null", 4930, 2, lot(3, `"expiresOn":"2099-01-31"|null`, false, 3, 0), lot(0, `"expiresOn":null|null`, false, 2, 0)), last}, ",")+"]")
+	equal(t, "BIL-03/S4 what is left", fmt.Sprint(*is.PaidSatang, *is.LeftSatang), fmt.Sprint(paid, 2950+4930))
 	head := `{"amountSatang":%d,"at":"0001-01-01T00:00:00Z","deviceId":2,"deviceName":"หลังร้าน","isVoid":false,"lines":[%s],"no":"RF-MADE-UP-%d","payments":[{"amountSatang":%[1]d,"channel":"เงินสด","method":"cash"}],"reason":"สมมติ แพ้ยา","returnId":%[3]d,"staffId":1,"staffName":"สมมติ เจ้าของ"}`
 	part := func(satang int, condition string, lot int) string {
 		return fmt.Sprintf(`{"amountSatang":%d,"condition":"%s","line":1,"lotId":%d,"qty":1}`, satang, condition, lot)
