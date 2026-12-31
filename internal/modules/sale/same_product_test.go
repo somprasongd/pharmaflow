@@ -176,6 +176,13 @@ func TestTheBarcodeOfAnotherDrug(t *testing.T) {
 	if got := s.next(t, 1, 4, a); !strings.HasPrefix(got, "1 2 ") || strings.Contains(got, "new_") {
 		t.Errorf("POS-03/S230 the next bill once somebody has: %s", got)
 	}
+	s.run(t, splitAll)
+	for i, p := range []NewProduct{a, b} { // of the drug, and of another thing
+		said := s.details(t, manager, int64(i+1)).Lines[0].Check.AddedProduct.NextWhys
+		if got := s.next(t, 1, i+5, p); !strings.HasPrefix(got, "1 ") || !strings.Contains(got, NewBarcodeOfDrug) || fmt.Sprint(said) != "["+NewBarcodeOfDrug+"]" {
+			t.Errorf("POS-03/S235 split again: %s, and the page says %v", got, said)
+		}
+	}
 }
 
 func TestWhyTheNextBillWaits(t *testing.T) {

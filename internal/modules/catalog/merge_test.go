@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/audit"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/soon"
@@ -477,4 +478,75 @@ func TestUnitOfAMergeStays(t *testing.T) {
 	if a, b := rename(), factor(); a != "<nil>" || b != "<nil>" {
 		t.Errorf("POS-03/S162 split: %s, %s", a, b)
 	}
+}
+
+// Who may not classify drugs is here the owner. The till says that it is no drug, and its barcode is that of one.
+func TestTheBarcodeOfADrugIsNotForgotten(t *testing.T) {
+	s, d := merging(t)
+	drug, base, _ := forSale(t, s, "Made-up Drug")
+	other, otherBase, _ := forSale(t, s, "Made-up Other")
+	for product, unit := range map[int64]int64{drug: base, other: otherBase} {
+		must(t, s, owner, product, unit, catalogapi.PriceRetail, 1, 500)
+	}
+	put(t, s, owner, drug, base, codeA)
+	exec(t, d.Owner, fmt.Sprintf("update catalog.product set kind = 'drug', legal_class = 'dangerous', kind_by = 2, kind_at = now(), needs_pharmacist = false, checked_by = 2, checked_at = now() where id = %d", drug))
+	var one FromTill
+	bill := func(who db.Actor, main, unit int64) string {
+		t.Helper()
+		return said(dbtest.Write(t, s.db, who, func(ctx context.Context, tx *db.Tx) error {
+			if err := audit.Do(ctx, tx, "bill.made_up", ""); err != nil {
+				return err
+			}
+			_, _, err := s.MergeFromTill(ctx, tx, one, Same{Main: main, Unit: unit, Version: read(t, s, owner, main).version})
+			return err
+		}))
+	}
+	// asks compares why the next bill waits with what the page of the bill says of that.
+	asks := func(what, want string) {
+		t.Helper()
+		next := one
+		next.Line, next.Device = nil, 0
+		_, got := sent(t, s, till(1, 1), next)
+		its := new(TillProduct)
+		if err := s.db.Read(t.Context(), owner, func(ctx context.Context, r db.Reader) (err error) {
+			its, err = FindFromTill(ctx, r, one)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "POS-03/S235 "+what, got+fmt.Sprint(its.Whys), want+want)
+	}
+	page := func(who db.Actor, id, main, unit int64) string {
+		return merge(t, s, who, id, asSeen(t, s, id, main, unit))
+	}
+	made := func() int64 { return number(t, d, "select max(product_id)::text from catalog.till_product") }
+	of := func(id byte) FromTill {
+		in := fromTill(id, fmt.Sprint("ของสมมติ ", id))
+		in.Barcode, in.Line, in.Device = ptr(codeA), ptr(fmt.Sprint("sale.sale_line:", id)), 1
+		return in
+	}
+	const waits, sold = "[barcode_of_drug]", "[class_differs]"
+
+	one = of(1)
+	equal(t, "POS-03/S230 straight into another thing", bill(owner, other, otherBase), "pharmacist_only")
+	equal(t, "POS-03/S230 into the drug", bill(owner, drug, base), "<nil>")
+	asks("while it is that drug", sold)
+	first := made()
+	equal(t, "POS-03/S235 who pressed wrong splits them", apart(t, s, d, owner, first), "<nil>")
+	asks("split", waits)
+	equal(t, "POS-03/S235 then into another thing on its page", page(owner, first, other, otherBase), "pharmacist_only")
+	equal(t, "POS-03/S235 and into the drug again", page(owner, first, drug, base)+" "+apart(t, s, d, owner, first), "<nil> drug <nil>")
+	exec(t, d.Owner, "update catalog.product_barcode set removed_at = now(), removed_by = 1")
+	asks("the drug has it no more", waits)
+	equal(t, "POS-03/S235 the drug has it no more", page(owner, first, other, otherBase), "pharmacist_only")
+
+	one = of(2)
+	put(t, s, owner, drug, base, codeA)
+	equal(t, "POS-03/S230 who may classify drugs", bill(pharmacist, other, otherBase), "<nil>")
+	asks("they have looked", "[]")
+	second := made()
+	equal(t, "POS-03/S230 only they split it", apart(t, s, d, owner, second)+" "+apart(t, s, d, pharmacist, second), "pharmacist_only <nil>")
+	asks("a pharmacist split them", waits)
+	equal(t, "POS-03/S235 then somebody else", page(owner, second, other, otherBase), "pharmacist_only")
+	equal(t, "POS-03/S235 on its page too, only they split it", page(pharmacist, second, other, otherBase)+" "+apart(t, s, d, owner, second), "<nil> pharmacist_only")
 }

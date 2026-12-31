@@ -25,7 +25,7 @@ type FromTill struct {
 	At         *time.Time // by the clock of the till. Nil: not known
 	Drug       *TillDrug  // nil: the till says that it is no drug
 	Device     int64      // of the shop, that added it. 0: the one of the transaction
-	Line       *string    // of the bill from which a person makes it, such as sale.sale_line:17. Nil: it comes with the bill
+	Line       *string    // of the bill from which a person makes it, such as sale.sale_line:17. With one it does not get the barcode. Nil: it comes with the bill
 }
 
 // TillDrug is that somebody said at the till that it is a drug.
@@ -50,7 +50,7 @@ const (
 	TillBarcodeWrong     TillWhy = "barcode_wrong"     // with this one and the next two it has no barcode
 	TillBarcodeForbidden TillWhy = "barcode_forbidden" // it may be the number of an ID card
 	TillBarcodeTaken     TillWhy = "barcode_taken"
-	TillBarcodeOfDrug    TillWhy = "barcode_of_drug" // with TillBarcodeTaken: what has it is a drug, or may be one
+	TillBarcodeOfDrug    TillWhy = "barcode_of_drug" // what has it is a drug, or may be one. With TillBarcodeTaken, or alone for a product that a person made from a bill and that is merged into nothing
 )
 
 // AddedFromTill is the product and its base unit, or 0 when it cannot be made. Whys about the barcode come only the first time.
@@ -110,11 +110,17 @@ func (s *Service) AddFromTill(ctx context.Context, tx *db.Tx, in FromTill) (out 
 		return out, err
 	}
 	out.Unit = made[0].ID
-	barcode, whys, err := addTillBarcode(ctx, q, shop, out.Unit, in)
+	add.Product = out.Product
+	if in.Line != nil {
+		add.BarcodeDrug, err = in.drugOfBarcode(ctx, q, shop)
+	} else {
+		var whys []TillWhy
+		add.BarcodeID, whys, err = addTillBarcode(ctx, q, shop, out.Unit, in)
+		out.Whys = append(out.Whys, whys...)
+	}
 	if err != nil {
 		return out, err
 	}
-	out.Whys, add.BarcodeID, add.Product = append(out.Whys, whys...), barcode, out.Product
 	if add.SaidBy, add.SaidAt, err = saidHere(ctx, tx, in.By, in.At); err != nil {
 		return out, err
 	}
@@ -148,6 +154,9 @@ func (in FromTill) whysAgain(first catalogdb.FindTillProductRow) (whys []TillWhy
 	}
 	if first.NamedLikeDrug {
 		whys = append(whys, TillLikeDrug)
+	}
+	if first.BarcodeDrug != nil && first.MainID == nil { // into another thing than that drug only who may classify drugs merges it
+		whys = append(whys, TillBarcodeOfDrug)
 	}
 	return whys
 }
@@ -231,21 +240,22 @@ func mayBeDrug(its catalogdb.FindBarcodeRow) bool {
 	return its.Kind == nil || *its.Kind == drugKind || slices.Contains(its.CannotSell, string(catalogapi.NotConfirmed)) || slices.Contains(its.CannotSell, string(catalogapi.NamedLikeDrug))
 }
 
-// isOfOtherDrug: the barcode that came with it is that of another product than this one, which is a drug or may be one.
-func (in FromTill) isOfOtherDrug(ctx context.Context, tx *db.Tx, product int64) (bool, error) {
+// drugOfBarcode is the product that has the barcode that came with it, when that is a drug or may be one. Else nil.
+func (in FromTill) drugOfBarcode(ctx context.Context, q *catalogdb.Queries, shop int64) (*int64, error) {
 	if in.Barcode == nil {
-		return false, nil
+		return nil, nil
 	}
-	q := catalogdb.New(tx)
 	code, ok, err := barcodeIn(ctx, q, *in.Barcode)
 	if err != nil || !ok {
-		return false, err
+		return nil, err
 	}
-	its, err := q.FindBarcode(ctx, catalogdb.FindBarcodeParams{Shop: tx.Actor().Shop, Code: code})
+	its, err := q.FindBarcode(ctx, catalogdb.FindBarcodeParams{Shop: shop, Code: code})
 	if db.NoRow(err) {
-		return false, nil
+		return nil, nil
+	} else if err != nil || !mayBeDrug(its) {
+		return nil, err
 	}
-	return err == nil && its.ProductID != product && mayBeDrug(its), err
+	return &its.ProductID, nil
 }
 
 // likeCitizenID says whether a barcode may be the number of a Thai ID card: 13 digits, the first from 1 to 8, with its check
