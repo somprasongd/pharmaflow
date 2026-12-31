@@ -729,6 +729,9 @@ type BillQueueReason struct {
 	// ReturnNo It is about this return of the bill, that a device made without the server
 	ReturnNo *string `json:"returnNo,omitempty"`
 
+	// ReturnedCashSatang Of a return: what the customer got in cash for all of it, the same with each of its reasons. Not there with returnNo: not known
+	ReturnedCashSatang *int64 `json:"returnedCashSatang,omitempty"`
+
 	// Why A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too
 	Why string `json:"why"`
 }
@@ -755,6 +758,9 @@ type BillReturn struct {
 	DeviceId   int64      `json:"deviceId"`
 	DeviceName string     `json:"deviceName"`
 
+	// IsReasonUnknown true: it was made without the server, and has no reason that can be read. Only there then, and only for who has the right refund
+	IsReasonUnknown *bool `json:"isReasonUnknown,omitempty"`
+
 	// IsVoid The whole bill was cancelled
 	IsVoid bool               `json:"isVoid"`
 	Lines  []BillReturnedLine `json:"lines"`
@@ -763,7 +769,7 @@ type BillReturn struct {
 	No       string           `json:"no"`
 	Payments []BillReturnPaid `json:"payments"`
 
-	// Reason As somebody typed it, so it may say something about health. Not there without the right refund
+	// Reason As somebody typed it, so it may say something about health. Not there without the right refund, or see isReasonUnknown
 	Reason *string `json:"reason,omitempty"`
 
 	// ReceivedAt When the server got it. Only there when at is null
@@ -1231,6 +1237,9 @@ type LotMoveReturn struct {
 
 	// Condition A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold
 	Condition string `json:"condition"`
+
+	// IsReasonUnknown As in BillReturn
+	IsReasonUnknown *bool `json:"isReasonUnknown,omitempty"`
 
 	// No That of BillReturn
 	No string `json:"no"`

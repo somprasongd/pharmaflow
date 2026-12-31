@@ -445,7 +445,7 @@ paths:
       parameters:
         - { name: since, in: query, schema: { type: string, format: date-time }, description: From this moment on }
         - { name: until, in: query, schema: { type: string, format: date-time }, description: Before this moment }
-        - { name: staffId, in: query, schema: { type: integer, format: int64 }, description: Only what this person did }
+        - { name: staffId, in: query, schema: { type: integer, format: int64 }, description: "Only what this person did, also what they gave back to customers while there was no server" }
         - { name: about, in: query, schema: { $ref: "#/components/schemas/TraceKind" }, description: Only saves that changed this kind of thing. Each comes with all its rows }
         - { name: page, in: query, schema: { type: string, maxLength: 30 }, description: "next of the answer before, with the same filters" }
       responses:
@@ -3135,7 +3135,8 @@ components:
         deviceName: { type: string }
         isVoid: { type: boolean, description: The whole bill was cancelled }
         amountSatang: { type: [integer, "null"], format: int64, description: "What the customer got. Null: not known, and then why of BillReturns is bill_amount_unknown" }
-        reason: { type: string, description: "As somebody typed it, so it may say something about health. Not there without the right refund" }
+        reason: { type: string, description: "As somebody typed it, so it may say something about health. Not there without the right refund, or see isReasonUnknown" }
+        isReasonUnknown: { type: boolean, description: "true: it was made without the server, and has no reason that can be read. Only there then, and only for who has the right refund" }
         lines: { type: array, items: { $ref: "#/components/schemas/BillReturnedLine" } }
         payments: { type: array, items: { $ref: "#/components/schemas/BillReturnPaid" } }
     BillReturnPaid:
@@ -3295,6 +3296,7 @@ components:
         line: { type: integer, format: int32, description: "From 1. Not there: it is about the whole bill" }
         returnNo: { type: string, description: "It is about this return of the bill, that a device made without the server" }
         qty: { type: integer, format: int32, description: "Of a return: about how many of the line, in the base unit" }
+        returnedCashSatang: { type: integer, format: int64, description: "Of a return: what the customer got in cash for all of it, the same with each of its reasons. Not there with returnNo: not known" }
         why: { type: string, description: "A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too" }
     BillQueueReasonCount:
       type: object
@@ -5059,6 +5061,7 @@ components:
         no: { type: string, description: That of BillReturn }
         condition: { type: string, description: "A BillReturnedLineCondition: what was said when it came back. unchecked: nobody had looked. unsellable: it cannot be sold" }
         reason: { type: string, description: "As in BillReturn: not there without the right refund" }
+        isReasonUnknown: { type: boolean, description: As in BillReturn }
     LotMovePage:
       type: object
       required: [moves]

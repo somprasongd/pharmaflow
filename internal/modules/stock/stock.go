@@ -33,7 +33,9 @@ type CustomerReturn struct {
 	Bill          int64
 	BillNo        *string // nil: not known
 	No, Condition string
-	Reason        *string // nil: the caller may not see it
+	Reason        *string // nil: the caller may not see it, or it is unknown
+	// IsReasonUnknown is nil for who may not see the reason too.
+	IsReasonUnknown *bool
 }
 
 // Telling is the service that also tells of returns, which belong to a module that this one does not know.

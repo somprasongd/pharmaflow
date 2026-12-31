@@ -98,6 +98,14 @@ test('STK-05/S21 what a customer brought back says its bill and how it was, or t
   expect(location.pathname + location.search).toBe('/sale/bills?bill=41')
 })
 
+test('BIL-03/S87 a return without a reason that anybody knows says so, and one whose reason this person may not see says nothing', async () => {
+  const [unknown, unseen] = [back(9, 'unchecked'), back(8, 'unsellable')]
+  lots[''] = { lots: [{ ...held, moves: [{ ...unknown, customerReturn: { ...unknown.customerReturn!, isReasonUnknown: true } }, unseen] }] }
+  await open('/stock/held', ['adjust-stock', 'sell'])
+  expect(main()).toContain('สภาพที่ลงไว้: ยังไม่ตรวจ · เหตุผลในใบคืน: ไม่ทราบ')
+  expect(main()?.split('เหตุผลในใบคืน')).toHaveLength(2)
+})
+
 test('STK-05/S22 the other lots and the older moves come page by page, also after one that failed', async () => {
   lots = { '': { lots: [{ ...held, hasMoreMoves: true }], next: 'p2' }, p2: { lots: [{ ...held, id: 8, tradeName: 'Made-up B' }] } }
   await open('/stock/held', ['adjust-stock'])

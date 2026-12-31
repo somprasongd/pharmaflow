@@ -130,7 +130,11 @@ func (s *Service) queue(ctx context.Context, who viewer, page *string) (out sale
 		for _, c := range checks {
 			e := entries[thing{c.SaleID, 0}]
 			e.LineCount = max(e.LineCount, c.LineCount) // 0 with what is about the whole bill
-			e.Reasons = append(e.Reasons, saleapi.BillQueueReason{Line: c.Position, Why: c.Why, ReturnNo: c.ReturnNo, Qty: c.ReturnQty})
+			reason := saleapi.BillQueueReason{Line: c.Position, Why: c.Why, ReturnNo: c.ReturnNo, Qty: c.ReturnQty}
+			if c.ReturnCash >= 0 {
+				reason.ReturnedCashSatang = &c.ReturnCash
+			}
+			e.Reasons = append(e.Reasons, reason)
 			if c.Position != nil && !has[place{c.SaleID, *c.Position}] {
 				has[place{c.SaleID, *c.Position}] = true
 				e.Lines = append(e.Lines, saleapi.BillQueueLine{Line: *c.Position, Name: short(*c.PrintedName), UnitName: short(*c.UnitName), Qty: *c.Qty,

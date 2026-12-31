@@ -139,9 +139,17 @@ func ReturnsOf(ctx context.Context, r db.Reader, lines []int64) (map[int64]stock
 	rows, err := saledb.New(r).ReturnsOfLines(ctx, saledb.ReturnsOfLinesParams{Shop: me.Shop, Lines: lines, OnlyOf: viewing(me).asks().OnlyOf, SeesReason: me.May(org.Refund)})
 	all := map[int64]stock.CustomerReturn{}
 	for _, row := range rows {
-		all[row.ID] = stock.CustomerReturn{Bill: row.SaleID, BillNo: orNull(row.BillNo), No: row.ReturnNo, Condition: row.Condition, Reason: orNull(row.Reason)}
+		all[row.ID] = stock.CustomerReturn{Bill: row.SaleID, BillNo: orNull(row.BillNo), No: row.ReturnNo, Condition: row.Condition, Reason: orNull(row.Reason), IsReasonUnknown: isUnknown(row.IsReasonUnknown)}
 	}
 	return all, err
+}
+
+// isUnknown is there only when it is so.
+func isUnknown(is bool) *bool {
+	if !is {
+		return nil
+	}
+	return &is
 }
 
 // price fills in what the customer paid, and says why nobody can tell.
@@ -312,7 +320,7 @@ func (b returnable) cameBack(ctx context.Context, r db.Reader, bill int64, mayRe
 			all[i].ReceivedAt = &one.CreatedAt.Time
 		}
 		if mayRefund {
-			all[i].Reason = one.Reason
+			all[i].Reason, all[i].IsReasonUnknown = one.Reason, isUnknown(one.Reason == nil)
 		}
 		names[all[i].StaffId] = &all[i].StaffName
 		for _, c := range b.came {

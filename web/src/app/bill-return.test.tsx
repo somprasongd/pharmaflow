@@ -99,6 +99,15 @@ test('BIL-03/S67 a return of which nobody knows when, how or how much', async ()
   expect(begins()).toEqual([])
 })
 
+test.each<[string, object, string[]]>([
+  ['nobody knows it', { reason: undefined, isReasonUnknown: true }, ['เหตุผล: ไม่ทราบ']], ['this person may not see it', { reason: undefined }, []], ['typed', {}, ['เหตุผล: เหตุสมมติ']],
+])('BIL-03/S87 the reason of a return: %s', async (_, more, want) => {
+  back = of(2000, [can(1, 10, 2000, [lot(1, 10, { returnedQty: 5, leftQty: 5 })])], { returns: [{ ...before(1000), ...more }] })
+  await open()
+  await shows('RF-สมมติ-0')
+  expect([...document.querySelectorAll('li span')].flatMap(({ textContent }) => (textContent?.startsWith('เหตุผล') ? [textContent] : []))).toEqual(want)
+})
+
 test('BIL-03/S40 whoever sees the bill sees what came back, only who may give money back can begin, and without an answer nobody can', async () => {
   back = of(2000, [can(1, 10, 2000, [lot(1, 10, { returnedQty: 5, leftQty: 5 })])], { returns: [{ ...before(1000), lines: [{ line: 1, lotId: 1, qty: 5, condition: 'unchecked', amountSatang: 1000 }] }] })
   const close = await open({ mayRefund: false })

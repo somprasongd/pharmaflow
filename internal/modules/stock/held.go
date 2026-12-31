@@ -94,7 +94,7 @@ func (s *Service) movesOf(ctx context.Context, r db.Reader, lots []int64, before
 			one.ByName = known(names[*row.CreatedBy])
 		}
 		if c, ok := came[returnLine(row.Ref)]; ok {
-			one.CustomerReturn = &stockapi.LotMoveReturn{BillId: c.Bill, BillNo: c.BillNo, No: c.No, Condition: c.Condition, Reason: c.Reason}
+			one.CustomerReturn = &stockapi.LotMoveReturn{BillId: c.Bill, BillNo: c.BillNo, No: c.No, Condition: c.Condition, Reason: c.Reason, IsReasonUnknown: c.IsReasonUnknown}
 		}
 		all[row.LotID] = append(all[row.LotID], one)
 	}

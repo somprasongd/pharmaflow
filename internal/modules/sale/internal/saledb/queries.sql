@@ -246,7 +246,9 @@ kinds as (select w.sale_id, w.why, count(distinct w.line_id) as lines from waits
 ranked as (
   select w.sale_id, w.line_id, row_number() over (partition by w.sale_id order by min(k.lines), w.line_id) as nth, count(*) over (partition by w.sale_id) as line_count
   from waits w join kinds k on k.sale_id = w.sale_id and k.why = w.why where w.line_id is not null group by w.sale_id, w.line_id)
-select w.sale_id, w.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(r.line_count, 0)::bigint as line_count, b.return_no, w.qty as return_qty
+select w.sale_id, w.why, l.position, l.printed_name, l.unit_name, l.qty, l.total, l.discount, p.total as server_total, p.discount as server_discount, coalesce(r.line_count, 0)::bigint as line_count, b.return_no, w.qty as return_qty,
+  (select case when b.id is null or b.amount is distinct from 0 and count(*) = 0 or bool_or(m.method is null or m.method = 'cash' and m.amount is null) then -1 else coalesce(sum(m.amount) filter (where m.method = 'cash'), 0) end
+    from sale.sale_return_payment m where m.shop_id = sqlc.arg(shop)::bigint and m.return_id = b.id)::bigint as return_cash -- -1: not known
 from waits w left join ranked r on r.line_id = w.line_id left join sale.sale_return b on b.shop_id = sqlc.arg(shop)::bigint and b.id = w.return_id left join sale.sale_line l on l.shop_id = sqlc.arg(shop)::bigint and l.id = w.line_id
   left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where w.line_id is null or r.nth <= sqlc.arg(most)::integer order by w.id;
@@ -407,7 +409,7 @@ where r.shop_id = sqlc.arg(shop)::bigint and r.sale_id = sqlc.arg(sale) order by
 
 -- name: ReturnsOfLines :many
 -- The bill and the return of each of these lines. only_of: as in ListBills. The reason is empty for who may not see it, and an empty number of a bill is not known.
-select t.id, t.condition, r.return_no, r.sale_id, coalesce(s.bill_no, '')::text as bill_no, case when sqlc.arg(sees_reason)::boolean then coalesce(r.reason, '') else '' end::text as reason
+select t.id, t.condition, r.return_no, r.sale_id, coalesce(s.bill_no, '')::text as bill_no, case when sqlc.arg(sees_reason)::boolean then coalesce(r.reason, '') else '' end::text as reason, (sqlc.arg(sees_reason)::boolean and r.reason is null)::boolean as is_reason_unknown
 from sale.sale_return_line t join sale.sale_return r on r.shop_id = t.shop_id and r.id = t.return_id join sale.sale s on s.shop_id = r.shop_id and s.id = r.sale_id
 where t.shop_id = sqlc.arg(shop)::bigint and t.id = any (sqlc.arg(lines)::bigint[]) and (sqlc.narg(only_of)::bigint is null or s.seller_id = sqlc.narg(only_of)::bigint);
 

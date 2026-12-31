@@ -889,6 +889,8 @@ export interface BillQueueReason {
   returnNo?: string;
   /** Of a return: about how many of the line, in the base unit */
   qty?: number;
+  /** Of a return: what the customer got in cash for all of it, the same with each of its reasons. Not there with returnNo: not known */
+  returnedCashSatang?: number;
   /** A word from internal/modules/sale/sale.go or internal/modules/stock. A later version has more, so show one that you do not know too */
   why: string;
 }
@@ -1019,8 +1021,10 @@ export interface BillReturn {
      * @nullable
      */
   amountSatang: number | null;
-  /** As somebody typed it, so it may say something about health. Not there without the right refund */
+  /** As somebody typed it, so it may say something about health. Not there without the right refund, or see isReasonUnknown */
   reason?: string;
+  /** true: it was made without the server, and has no reason that can be read. Only there then, and only for who has the right refund */
+  isReasonUnknown?: boolean;
   lines: BillReturnedLine[];
   payments: BillReturnPaid[];
 }
@@ -3737,6 +3741,8 @@ export interface LotMoveReturn {
   condition: string;
   /** As in BillReturn: not there without the right refund */
   reason?: string;
+  /** As in BillReturn */
+  isReasonUnknown?: boolean;
 }
 
 /**
@@ -5218,7 +5224,7 @@ export type ListTraceParams = {
   since?: string;
   /** Before this moment */
   until?: string;
-  /** Only what this person did */
+  /** Only what this person did, also what they gave back to customers while there was no server */
   staffId?: number;
   /** Only saves that changed this kind of thing. Each comes with all its rows */
   about?: TraceKind;

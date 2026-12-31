@@ -303,3 +303,34 @@ test('BIL-01/S109 what a device calls something does not turn the amounts around
   await look('A1-1')
   expect(dialog()).toContain('กข 2 \u2068\u05d0\u2069 · เครื่อง 50.00')
 })
+
+const ofReturn = (returnNo: string, why: string, more = {}) => ({ why, returnNo, ...more })
+
+test('BIL-03/S88 each return of a bill stands once with its number, its cash and what it is about, and a reason of two returns is told once', async () => {
+  pages = [[bill(1, {
+    reasonCounts: [inLines('return_too_many', 1), whole('return_amount_other'), inLines('short', 1)], lines: [line], lineCount: 1,
+    reasons: [ofReturn('RF-1', 'return_too_many', { line: 1, qty: 1, returnedCashSatang: 2000 }), ofReturn('RF-1', 'return_amount_other', { returnedCashSatang: 2000 }), ofReturn('RF-2', 'return_too_many', { line: 1, qty: 3 }), { line: 1, why: 'short' }],
+  })]]
+  await open()
+  await look('A1-1')
+  const items = [...document.querySelectorAll('[role=dialog] li')].map(({ textContent }) => textContent)
+  expect(items.filter((each) => each?.startsWith('ใบคืน '))).toEqual([
+    'ใบคืน RF-1 · เงินสดที่จ่าย 20.00บรรทัดที่ 1 สินค้าสมมติ · คืนของเกินจำนวนที่เหลือให้คืน ส่วนที่เกินไม่ได้เข้าสต็อก · 1 หน่วยฐานเงินที่คืนลูกค้าไม่ตรงกับที่เซิร์ฟเวอร์คิด',
+    'ใบคืน RF-2 · เงินสดที่จ่าย ไม่ทราบบรรทัดที่ 1 สินค้าสมมติ · คืนของเกินจำนวนที่เหลือให้คืน ส่วนที่เกินไม่ได้เข้าสต็อก · 3 หน่วยฐาน',
+  ])
+  expect(items.filter((each) => each?.includes('นับของที่ชั้นจริง'))).toEqual([expect.stringContaining('ใบคืน RF-1, ใบคืน RF-2 · ')])
+  expect(items.filter((each) => each?.startsWith('บรรทัดที่ 1'))).toEqual([expect.stringMatching(/ส่วนที่ขาดเป็นค้างรับเข้า$/)])
+})
+
+test('BIL-03/S89 what is no return yet is not told as a bill, with its cash and what to do', async () => {
+  const its = kept('return_bill_elsewhere', { isReadable: true, no: 'A1-7', soldAt: '2026-12-01T03:00:00Z', sellerId: 2, sellerName: 'สมมติ สอง', totalSatang: 3000, returnedCashSatang: 2000 })
+  pages = [[bill(3, { billId: null, no: 'A1-7', totalSatang: 3000, serverTotalSatang: null, reasonCounts: [], kept: [its] }), { ...noBill, ref: 'made-up 4' }]]
+  await open()
+  for (const text of ['ใบคืนของบิล A1-7 ยังไม่เป็นใบคืน', 'คนคืน สมมติ สอง', 'ยอดที่คืน 30.00 · เงินสดที่จ่าย 20.00', 'บิล ไม่ทราบเลข ยังไม่เป็นบิล']) expect(main()).toContain(text)
+  await push('ดูรายการ ใบคืนของบิล A1-7')
+  for (const text of ['ยังไม่ได้บันทึกเป็นใบคืน', 'เงินที่จ่ายลูกค้าไปยังไม่อยู่ในยอดรอบขาย', 'ใบคืนของบิลที่เครื่องอื่นขาย', 'เงินสดที่จ่าย 20.00']) expect(dialog()).toContain(text)
+  for (const text of ['ยังไม่เป็นบิล', 'ไม่ได้เป็นบิล', 'ขายเมื่อ', 'คนขาย']) expect(dialog()).not.toContain(text)
+  await push('ยังไม่ปิด')
+  await look('ไม่ทราบเลข')
+  expect(dialog()).toContain('ยังไม่เป็นบิล และยังไม่ตัด Stock')
+})
