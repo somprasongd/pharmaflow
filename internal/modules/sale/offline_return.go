@@ -416,5 +416,5 @@ func (s *Service) takeOfflineReturn(ctx context.Context, tx *db.Tx, r offlineRet
 	return saleapi.ReturnOk, q.AddReturnChecks(ctx, checks)
 }
 
-// atMost is n, or the most that can be kept.
-func atMost(n int64) int32 { return int32(min(n, math.MaxInt32)) }
+// atMost is n, or the most that can be kept. It is never below 0.
+func atMost(n int64) int32 { return int32(max(0, min(n, math.MaxInt32))) }
