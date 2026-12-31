@@ -57,8 +57,12 @@ async function open() {
 
 test('PAY-08/S13 PAY-08/S16 times are added, changed, switched off and removed, and saved at once', async () => {
   await open()
-  for (const said of ['มีผลตั้งแต่ครั้งถัดไป ไม่ตัดย้อนหลัง', 'เงินในลิ้นชักต้องมีคนนับเสมอ', 'เครื่องขายยังไม่ตัดยอดและยังไม่เตือน', 'ไม่มีเวลาปิดยอดที่เปิดใช้']) expect(says()).toContain(said)
+  for (const said of ['มีผลตั้งแต่ครั้งถัดไป ไม่ตัดย้อนหลัง', 'เงินในลิ้นชักต้องมีคนนับเสมอ', 'เครื่องขายยังไม่ตัดยอดและยังไม่เตือน', 'การบอกเจ้าของเมื่อไม่นับเงินยังไม่เปิดใช้', 'ไม่มีเวลาปิดยอดที่เปิดใช้']) expect(says()).toContain(said)
   await push('เพิ่มเวลา')
+  expect(says()).toContain('ใส่เวลาและเลือกวันให้ครบก่อน')
+  await type(0, '๑๘๐๕')
+  await act(async () => card().querySelector('input')!.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
+  expect(typed()[0]).toBe('18:05')
   await type(0, '๑๘:๐๕')
   await push('อาทิตย์', 1)
   await push('เพิ่มเวลา')
@@ -84,7 +88,7 @@ test('PAY-08/S14 what is wrong is not sent, and each is said with its place', as
   await open()
   await push('จันทร์', 1)
   await push('เพิ่มเวลา')
-  for (const [time, minutes] of [['24:00', '4'], ['18', '721'], ['', '5.5'], ['12:60', '']] as const) {
+  for (const [time, minutes] of [['24:00', '4'], ['18', '721'], ['180', '4'], ['2460', '4'], ['', '5.5'], ['12:60', '']] as const) {
     await type(1, time)
     await type(-1, minutes)
     await save()
