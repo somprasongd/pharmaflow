@@ -1,12 +1,12 @@
 import { X } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import type { SalesScope } from '@/api/api.gen.schemas'
 import { codeOf, readNumber, type KeptBill } from '@/local/bill'
 import { watchQueue } from '@/local/bill-send'
 import { billStore, type Queue, type Sale } from '@/local/bill-store'
 import { saleClock, thaiDay } from '@/local/clock'
 import { newKey } from '@/local/new-key'
 import { openBills, type OpenBills } from '@/local/open-bill'
+import type { Viewer } from '@/local/return-here'
 import { isSameHere, type Here } from '@/local/origin'
 import { pictureStore } from '@/local/picture-store'
 import { picturesOf } from '@/local/pictures'
@@ -135,7 +135,7 @@ type TillPageProps = Pick<SalePageProps, 'person' | 'staffName' | 'bills' | 'che
   /** Whoever is here may give money back. */
   mayRefund?: boolean
   /** Whose bills this person sees. Missing: nobody knows. */
-  salesScope?: SalesScope | undefined
+  salesScope?: Viewer['salesScope']
   /** To the page of bills, at one that the server has when its number there is known. */
   onBills?: (id?: number) => void
   /** Whoever is here may add a product of the central data, and set its price. */

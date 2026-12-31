@@ -19,7 +19,9 @@ func TestBillReturnsThroughHTTP(t *testing.T) {
 		insert into sale.sale_return (shop_id, legal_entity_id, sale_id, n, return_no, event_id, content_hash, reason, amount, device_id) select 1, 1, n, 1, 'MADE-UP', gen_random_uuid(), '', 'typed-reason', 0, 1 from generate_series(1, 2) n`); err != nil {
 		t.Fatal(err)
 	}
-	if status, me := c.send(t, c.as(own), "GET", "/api/me", ""); status != 200 || !strings.Contains(me, `"salesScope":"own"`) {
+	atTill := c.as(own)
+	atTill.who.Device = 1
+	if status, me := c.send(t, atTill, "GET", "/api/me", ""); status != 200 || !strings.Contains(me, `"salesScope":"own"`) {
 		t.Errorf("BIL-03/S129 %d %s", status, me)
 	}
 	none := ""

@@ -65,7 +65,7 @@ const pass = async (ms: number) => { vi.advanceTimersByTime(ms); await settled()
 const opened = () => { const its = openStore({ name: `h${last}` }); stops.push(() => its.db.close()); return its }
 const start = (keep = keepSendingReturns) => stops.push(keep({ opened: openStore({ name: `h${last}` }) }))
 
-const all = { staffId: 4, salesScope: 'all' } as const
+const anybody = { staffId: 4, salesScope: 'all' } as const
 type Line = { net: number; qty: number; off?: number | null; product?: number; picked?: { lot: number; qty: number }[] | null }
 function tab() {
   const its = opened()
@@ -95,7 +95,7 @@ function tab() {
     return is.bill
   }
   const view = async () => { const is = await shifts.view(true); if ('is' in is) throw new Error(is.error); return is }
-  const look = async (n: number) => { const is = await returns.look(uuid(n), noon, all); if ('is' in is) throw new Error(JSON.stringify(is)); return is }
+  const look = async (n: number) => { const is = await returns.look(uuid(n), noon, anybody); if ('is' in is) throw new Error(JSON.stringify(is)); return is }
   const mark = (n: number, state: 'sent' | 'settled' = 'sent', at = noon, serverId?: number) => store.mark(here, uuid(n), state, at, { serverId })
   return { db: its.db, bills, rows, pull, number, staff, sell, view, look, mark, returns, online, shifts, row: async (n: number) => (await rows.get(uuid(n)))! }
 }
@@ -192,7 +192,7 @@ test('BIL-03/S111 BIL-03/S114 the list has the bills of this device, the last on
   says = () => null
   for (const n of [31, 32]) expect(await page.returns.giveBack(back(n, { bill: uuid(2) }))).toEqual(yes())
   await page.rows.update(uuid(31), { sentTo: 'a' })
-  const list = await page.returns.list(here, all)
+  const list = await page.returns.list(here, anybody)
   expect('is' in list || list.bills.map((b) => [b.bill.id, b.returnedSatang])).toEqual([[uuid(3), null], [uuid(2), 2000], [uuid(1), 1000]])
   expect((await page.look(2)).returns.map((r) => [r.isSent, r.payments])).toEqual([[true, cash(1000)], [false, cash(1000)]])
   expect([await page.returns.isKept(uuid(31)), await page.returns.isKept(uuid(33))]).toEqual([true, false])
@@ -213,7 +213,7 @@ test('BIL-03/S115 a bill has its number only from the server that is there now',
   for (const n of [1, 2, 3]) { await page.sell(n); await page.mark(n, 'sent', noon, 70 + n) }
   await page.bills.update(uuid(2), { epoch: 'b' })
   await page.bills.update(uuid(3), { state: 'again' })
-  const list = await page.returns.list(here, all)
+  const list = await page.returns.list(here, anybody)
   expect('is' in list || list.bills.map((b) => b.serverId)).toEqual([undefined, undefined, 71])
 })
 /** Asks the server for one piece of bill n, which it calls billId. */

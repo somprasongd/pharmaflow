@@ -100,7 +100,6 @@ function BillsDialog({ till, by, staffName, mayRefund, mayDispense, now, onBills
     keepFocus()
     looks.current++
     setSeen(undefined)
-    setDoing(undefined)
     setChosen(its)
     if (its) void look(its.bill.id)
   }

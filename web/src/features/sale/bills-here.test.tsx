@@ -120,13 +120,13 @@ test('BIL-03/S112 nothing is given back when the screen is locked after the pres
   await toBill()
   await go('ยกเลิกทั้งบิล')
   await go('ลูกค้าเปลี่ยนใจ')
-  const [first, asked] = [fetch, vi.fn<() => void>()]
-  let fail = () => {}
-  vi.stubGlobal('fetch', (async (url: string) => { if (url !== '/api/me') return first(url); asked(); await new Promise<void>((done) => { fail = done }); return new Response('', { status: 503 }) }) as typeof fetch)
+  const first = fetch
+  let fail: (() => void) | undefined
+  vi.stubGlobal('fetch', (async (url: string) => { if (url !== '/api/me') return first(url); await new Promise<void>((done) => { fail = done }); return new Response('', { status: 503 }) }) as typeof fetch)
   await go('ยกเลิกบิล คืนเงิน 45.00')
-  await shows(() => expect(asked).toHaveBeenCalled())
+  await shows(() => expect(fail).toBeDefined())
   await page.hide()
-  fail()
+  fail?.()
   await settled()
   expect(await page.returns()).toEqual([])
 })
