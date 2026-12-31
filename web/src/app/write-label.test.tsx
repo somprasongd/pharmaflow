@@ -13,7 +13,7 @@ import type { Right } from './menu'
 const line = (field: OwnLine['field'], text: string, rest: Partial<OwnLine> = {}): OwnLine => ({ field, text, phrase: null, numbers: [], ...rest })
 const phrase = { phrase: 'PHR-1', numbers: [{ mark: 'n', value: '½' }] }
 const text = (rest: Partial<OwnText> = {}): OwnText => ({ name: 'ฉลากร้านสมมติ', audience: 'adult', minAgeMonths: 144, maxAgeMonths: null, lines: [line('dose', 'ขนาดสมมติ ½', phrase), line('warning', 'เตือนสมมติ')], ...rest })
-const revision = (number: number, rest: Partial<OwnRevision> = {}): OwnRevision => ({ number, drugKey: 'k1', text: text(), isAccepted: true, isWithdrawn: false, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: null, decidedAt: '2026-12-28T03:00:00Z', decidedBy: null, ...rest })
+const revision = (number: number, rest: Partial<OwnRevision> = {}): OwnRevision => ({ number, drugKey: 'k1', text: text(), isAccepted: true, isWithdrawn: false, copied: null, reason: null, writtenAt: '2026-12-27T03:00:00Z', writtenBy: null, decidedAt: '2026-12-28T03:00:00Z', decidedBy: null, ...rest })
 const draft = (number: number, rest: Partial<OwnText> = {}) => revision(number, { isAccepted: null, decidedAt: null, text: text(rest) })
 const own = (id: number, version: number, ...revisions: OwnRevision[]): OwnLabel => ({ id, version, endedAt: null, endedBy: null, revisions })
 const label = (code: string, rest: Partial<DrugLabel> = {}): DrugLabel => ({

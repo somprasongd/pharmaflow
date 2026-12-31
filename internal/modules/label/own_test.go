@@ -174,7 +174,7 @@ func TestOwnLabels(t *testing.T) {
 		}
 	}
 	var up, down string
-	for _, name := range []string{"00097_label_own_label", "00098_label_choose_own_label"} { // the second one is on top of the first
+	for _, name := range []string{"00097_label_own_label", "00098_label_choose_own_label", "00113_label_own_warning"} { // each is on top of the one before
 		migration, err := fs.ReadFile(os.DirFS("../../../db/migrations"), name+".sql")
 		if err != nil {
 			t.Fatal(err)
@@ -673,7 +673,7 @@ func TestPhrasesToChoose(t *testing.T) {
 	exec(t, d, `update drugref.phrase p set part = v.part from (values ('PHR-3', 'heading'), ('PHR-4', 'unit'), ('PHR-5', 'notice'), ('PHR-6', 'storage')) v (code, part)
 		join drugref.content c using (code) where p.revision_id = c.current_revision_id`)
 	got, err := s.phrases(t.Context(), owner)
-	if want := `{[{PHR-1 [m n] usage สมมติ {m} ถึง {n} และ {m}} {PHR-6 [] storage เก็บสมมติ}]}`; err != nil || fmt.Sprint(got) != want {
+	if want := `{[{PHR-1 [m n] usage สมมติ {m} ถึง {n} และ {m}} {PHR-6 [] storage เก็บสมมติ}] []}`; err != nil || fmt.Sprint(got) != want {
 		t.Errorf("LBL-03/S93 got %v %v, want %s", got, err, want)
 	}
 }
