@@ -227,7 +227,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
                   <RadioField label="สำหรับ" options={Object.entries(people)} value={typed.audience} error={errors.audience} onChange={(audience) => put({ audience: audience as LabelAudience })} />
                   <div className="grid gap-4 sm:grid-cols-2">{ageField('from', 'อายุตั้งแต่')}{ageField('below', 'อายุต่ำกว่า')}</div>
                   {fields.map((field) => <div key={field} className="flex flex-col items-stretch gap-2">
-                    <TextField label={fieldWords[field]} hint={blank[field]} autoComplete="off" maxLength={300} value={typed.boxes[field]} error={errors[field]} onChange={(words) => put({ boxes: { ...typed.boxes, [field]: words } })} />
+                    <TextField label={fieldWords[field]} hint={blank[field]} autoComplete="off" value={typed.boxes[field]} error={errors[field]} onChange={(words) => put({ boxes: { ...typed.boxes, [field]: words } })} />
                     {(inBox(field).length > 1 || inBox(field)[0]?.phrase) && <ul aria-label={`ข้อความในช่อง ${fieldWords[field]}`} className="flex flex-col">
                       {inBox(field).map((line, at, all) => <li key={at} className="flex items-center gap-2">
                         {line.phrase ? <StatusBadge kind="done">สำเร็จรูป</StatusBadge> : <span className="text-sm text-muted-foreground">ของร้าน</span>}<span className="min-w-0 flex-1">{line.text}</span>
