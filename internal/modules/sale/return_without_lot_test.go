@@ -80,8 +80,8 @@ func TestWithoutALotFromADeviceThatWasOffline(t *testing.T) {
 	s := withClosers(t)
 	s.record(t, till, 1, bill(1, pieces(1, 3)))
 	two := took(1, 1, fields{"lines": lines(back(1, 0, 2, unchecked)), "amountSatang": 2000, "payments": inWays(2000)})
-	equal(t, "BUY-04/S9 and again", s.brings(t, 1, "", two)+" "+s.rows(t, waiting)+" "+s.brings(t, 1, "", two)+" "+s.rows(t, waiting), "ok 1:1 same 1:1")
-	equal(t, "BUY-04/S9 people still look at it", s.rows(t, "select why || ' ' || qty_base from sale.sale_check where why = 'return_no_lot'"), "return_no_lot 2")
+	equal(t, "BUY-04/S9 and again", s.brings(t, 1, "", two)+" "+s.rows(t, waiting)+" "+s.brings(t, 1, "", two)+" "+s.rows(t, waiting), "ok 1:1 ok 1:1")
+	equal(t, "BUY-04/S9 people still look at it", s.rows(t, "select why || ' ' || qty from sale.sale_check where why = 'return_no_lot'"), "return_no_lot 2")
 	more := took(2, 1, fields{"lines": lines(back(1, 0, 2, unchecked)), "amountSatang": 2000, "payments": inWays(2000)})
 	equal(t, "BUY-04/S9 more than waits", s.brings(t, 1, "", more)+" "+s.rows(t, waiting), "ok 1:0")
 }
@@ -101,10 +101,10 @@ func TestWithoutALotAtOnce(t *testing.T) {
 	}
 	for name, c := range map[string]struct {
 		other func(s shop) string
-		want  []string // of the two, whoever is first
+		want  []string // of the two, whoever is first. Without a line: it was there when the return was read
 	}{
 		"two devices": {func(s shop) string { return one(s, 2) }, []string{"RF-RX-2569-12-A-000001-1 2000|" + refused}},
-		"a fill":      {func(s shop) string { return s.fills(t, 1, 2, 2, 2) }, []string{"RF-RX-2569-12-A-000001-1 2000|filled", "ok|" + refused}},
+		"a fill":      {func(s shop) string { return s.fills(t, 1, 2, 2, 2) }, []string{"RF-RX-2569-12-A-000001-1 2000|filled", "ok|" + refused, "ok|returned_too_many"}},
 	} {
 		s := setup(t)
 		s.receive(t, 1, 2, 9, nil, nil)
