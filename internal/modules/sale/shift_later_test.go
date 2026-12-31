@@ -93,14 +93,15 @@ func TestCountedLater(t *testing.T) {
 	if err != nil || json.Unmarshal(file, &its) != nil || len(its.Cases) < 17 {
 		t.Fatal(err, len(its.Cases))
 	}
+	ready := setupCuts(t, setupReturns(t))
+	ready.run(t, rounds(1, 25, "2026-01-01Z"))
 	for _, c := range its.Cases {
 		all, late := c.sent()
 		whole := slices.Concat(all, late)
 		back := slices.Clone(whole)
 		slices.Reverse(back)
 		for order, each := range map[string][]any{"": whole, ", the last one first (S85)": back} {
-			s := setupCuts(t, setupReturns(t))
-			s.run(t, rounds(1, 25, "2026-01-01Z"))
+			s := ready.another(t)
 			for i, one := range each {
 				if n, is := one.(numbered); is {
 					s.comesBack(t, n)
