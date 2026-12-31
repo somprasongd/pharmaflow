@@ -58,6 +58,9 @@ const whyUnknown: Record<string, string> = {
 /** Also when nothing was sent. */
 export const whyNotKnown = ({ because }: Extract<Outcome, { is: 'unknown' }>) => whyUnknown[because] ?? 'ยังไม่ได้คำตอบจากเซิร์ฟเวอร์ ดูว่าต่อเซิร์ฟเวอร์ได้หรือไม่'
 
+/** Whose the cash of a return is, once its shift is over. */
+export const overWords = (over: Untold['over']) => over && (over === 'closed' ? 'เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว แจ้งคนที่นับเงินรอบนั้น' : 'เงินสดนี้เป็นของรอบขายที่ตัดยอดไปแล้ว ไม่ใช่ของรอบที่เปิดอยู่ แจ้งคนที่นับเงิน')
+
 type ToldProps = { its: Omit<Untold, 'id'>; isHere?: boolean | undefined; /** Whoever pressed is still here, so nobody can have given the money yet. */ isFresh?: boolean; onSeen: () => Promise<unknown> | undefined; children?: ReactNode }
 /** One return, and what to do with the money. children: more buttons. */
 export function Told({ its: { at, amountSatang, cashSatang, over, outcome }, isHere, isFresh, onSeen, children }: ToldProps) {
@@ -75,8 +78,7 @@ export function Told({ its: { at, amountSatang, cashSatang, over, outcome }, isH
     <Notice kind="warn" title={isFresh ? `คืนแล้ว ให้เงินลูกค้า ${bahtOf(amountSatang)} บาท` : `คืนแล้ว จ่ายเงินลูกค้า ${bahtOf(amountSatang)} บาทไปแล้วหรือยัง`} actions={actions('จ่ายแล้ว')}>
       {when}<p>{parts} · {about}</p>
       {!isFresh && <p>อาจจ่ายไปแล้ว ถามคนที่กดคืนก่อน ถ้ายังไม่ได้จ่าย ให้จ่ายแล้วจึงกด</p>}
-      {over && cashSatang > 0 && <p className="font-semibold">{over === 'closed' ? 'เงินสดนี้เป็นของรอบขายที่ปิดไปแล้ว แจ้งคนที่นับเงินรอบนั้น'
-        : 'เงินสดนี้เป็นของรอบขายที่ตัดยอดไปแล้ว ไม่ใช่ของรอบที่เปิดอยู่ แจ้งคนที่นับเงิน'}</p>}
+      {over && cashSatang > 0 && <p className="font-semibold">{overWords(over)}</p>}
     </Notice>
   )
 }

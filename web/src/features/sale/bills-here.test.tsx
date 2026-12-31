@@ -256,7 +256,7 @@ test('PAY-08/S69 while the server is away the time stands with the shift on a na
   expect(await wordsOf({})).toEqual([['max-sm:hidden', 'ใกล้ถึงเวลาปิดยอด 18:00 · '], ['sm:hidden', 'รอบขาย ปิดยอด 18:00'], ['max-sm:hidden', 'รอบขาย ยังไม่นับเงิน']])
   for (const more of [{ away: undefined }, { returns: 0 }, { cutoff: null }, { cutoff: 'ถึงเวลาปิดยอดแล้ว 18:00' }]) expect(await wordsOf(more)).toEqual([])
 })
-test('PAY-08/S67 PAY-08/S69 the line says the time and the returns, and a dialog that is open when the shift is cut gives back in the next one', async () => {
+test('PAY-08/S67 PAY-08/S69 BIL-03/S114 the line says the time and the returns, and a dialog that is open when the shift is cut gives back in the next one', async () => {
   let now = Date.parse(`${thaiDay(Date.now())}T17:50:00+07:00`)
   vi.spyOn(Date, 'now').mockImplementation(() => now)
   Object.assign(set.settings, { cutoffs: { mode: 'cut', times: [{ minute: 18 * 60, weekdays: [1, 2, 3, 4, 5, 6, 7], since: now - 86_400_000 }] } })
@@ -287,6 +287,9 @@ test('PAY-08/S67 PAY-08/S69 the line says the time and the returns, and a dialog
   expect(dialog()).not.toContain('ตัดยอด')
   const [first, before, cut, after] = await kinds()
   expect([before, after]).toEqual([['return', first![1]], ['return', cut![1]]])
+  await go('จ่ายแล้ว')
+  await shows(() => expect(dialog().match(/กดคืนโดย/g)).toHaveLength(2))
+  expect(dialog().match(/เงินสดนี้เป็นของรอบขายที่ตัดยอดไปแล้ว/g)).toHaveLength(1)
 })
 
 test('BIL-03/S114 BIL-03/S117 a page that went before anybody was told shows the return when it is opened again', async () => {
