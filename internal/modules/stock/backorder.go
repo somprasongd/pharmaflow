@@ -17,8 +17,9 @@ var ErrFilled = problem.New(problem.Conflict, "backorder_filled", "รายก�
 
 // Sold is what a line of a bill took from lots, also those that filled its backorders since.
 type Sold struct {
-	Lots  []SoldLot
-	Lacks int32 // what still waits for a lot
+	Lots    []SoldLot
+	Lacks   int32 // what still waits for a lot
+	Dropped int32 // what came back before it had one
 }
 
 type SoldLot struct {
@@ -34,7 +35,7 @@ func SoldBy(ctx context.Context, r db.Reader, refs []string) (map[string]Sold, e
 	for _, row := range rows {
 		one := all[row.Ref]
 		if row.LotID == 0 {
-			one.Lacks = row.Qty
+			one.Lacks, one.Dropped = row.Qty, row.Dropped
 		} else {
 			one.Lots = append(one.Lots, SoldLot{row.LotID, row.Qty, row.IsExpired})
 		}
@@ -72,7 +73,6 @@ func (s *Service) FillBackorder(ctx context.Context, tx *db.Tx, f Fill) (TakenLo
 	if rows, err = q.ReadBackorder(ctx, one); err != nil {
 		return TakenLot{}, err
 	}
-	open := b.Qty
 	for _, was := range rows {
 		if was.FilledBy == f.By {
 			if was.LotID != f.Lot || was.Filled != f.Qty {
@@ -80,9 +80,8 @@ func (s *Service) FillBackorder(ctx context.Context, tx *db.Tx, f Fill) (TakenLo
 			}
 			return TakenLot{f.Lot, f.Qty, known(was.UnitCost), Look(was.Look)}, nil
 		}
-		open -= was.Filled
 	}
-	if f.Qty > open {
+	if f.Qty > rows[0].Open {
 		return TakenLot{}, ErrFilled
 	}
 	lots, err := q.LotsToTake(ctx, stockdb.LotsToTakeParams{Shop: one.Shop, Products: []int64{b.ProductID}, Named: []int64{f.Lot}, SoldAt: b.SoldAt})
@@ -98,4 +97,58 @@ func (s *Service) FillBackorder(ctx context.Context, tx *db.Tx, f Fill) (TakenLo
 	look := known(lots[i].Look)
 	return TakenLot{f.Lot, f.Qty, known(lots[i].UnitCost), Look(lots[i].Look)},
 		q.AddSale(ctx, stockdb.AddSaleParams{Lot: f.Lot, Qty: f.Qty, Ref: b.Ref, InHand: true, Look: look, Backorder: &f.Backorder, FilledBy: &f.By, By: by(tx)})
+}
+
+// Unfilled is goods that came back of a line of a bill and never had a lot, so none moves.
+type Unfilled struct {
+	Ref string // the line of the bill, such as sale.sale_line:17
+	Qty int32
+}
+
+// TakeBack is Move for a return, which document names, such as sale.sale_return:17. Of the unfilled goods nothing waits for a lot any more. missing: so many of them
+// did not wait, as somebody filled them at the same moment. All that is locked is locked at once, so that two returns never wait for each other.
+func (s *Service) TakeBack(ctx context.Context, tx *db.Tx, document string, movements []Movement, unfilled []Unfilled) (missing int32, err error) {
+	if len(unfilled) == 0 {
+		return 0, s.Move(ctx, tx, movements)
+	}
+	q, lots, open := stockdb.New(tx), []int64{}, stockdb.OpenBackordersParams{Shop: tx.Actor().Shop}
+	for _, m := range movements {
+		lots = append(lots, m.Lot)
+	}
+	for _, u := range unfilled {
+		open.Refs = append(open.Refs, u.Ref)
+	}
+	of, err := q.ProductsOfLots(ctx, stockdb.ProductsOfLotsParams{Shop: open.Shop, Lots: lots})
+	if err != nil {
+		return 0, err
+	}
+	waits, err := q.OpenBackorders(ctx, open)
+	if err != nil {
+		return 0, err
+	}
+	products := []int64{}
+	for _, one := range of {
+		products = append(products, one.ProductID)
+	}
+	for _, one := range waits {
+		products = append(products, one.ProductID)
+	}
+	if err := Lock(ctx, tx, products); err != nil {
+		return 0, err
+	}
+	if waits, err = q.OpenBackorders(ctx, open); err != nil {
+		return 0, err
+	}
+	for _, u := range unfilled {
+		for _, b := range waits {
+			if some := min(u.Qty, b.Qty); b.Ref == u.Ref && some > 0 {
+				if err := q.DropBackorder(ctx, stockdb.DropBackorderParams{Backorder: b.ID, Qty: some, Ref: document, By: by(tx)}); err != nil {
+					return 0, err
+				}
+				u.Qty -= some
+			}
+		}
+		missing += u.Qty
+	}
+	return missing, s.Move(ctx, tx, movements)
 }

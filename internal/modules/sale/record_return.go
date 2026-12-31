@@ -77,12 +77,13 @@ func (b returnable) partsOf(asked []saleapi.BillReturnLine) (parts []part, err e
 		}
 		l, at := b.lines[a.Line-1], -1
 		switch {
-		case len(l.lots) == 0 && l.lacks > 0:
-			return nil, conflict(a.Line, goodsNotReceived, "ขายไปก่อนรับของเข้า จึงยังไม่รู้ล็อต รับของเข้าก่อนแล้วคืนอีกครั้ง")
-		case len(l.lots) == 0:
+		case l.isNotInStock():
 			return nil, conflict(a.Line, lineNotInStock, "ไม่เคยตัดสต็อก จึงคืนเข้าล็อตใดไม่ได้")
 		case a.LotId != nil:
 			at = slices.IndexFunc(l.lots, func(lot returnableLot) bool { return lot.Lot == *a.LotId })
+			if at < 0 && *a.LotId == 0 { // it had one when somebody asked
+				return nil, conflict(a.Line, returnedTooMany, nothingWaits)
+			}
 		case len(l.lots) == 1 && l.lacks == 0:
 			at = 0
 		}
@@ -101,7 +102,7 @@ func (b returnable) partsOf(asked []saleapi.BillReturnLine) (parts []part, err e
 			}
 		}
 		if a.Qty > left {
-			return nil, conflict(a.Line, "returned_too_many", fmt.Sprintf("คืนจากล็อตนี้ได้อีกไม่เกิน %d", left))
+			return nil, conflict(a.Line, returnedTooMany, fmt.Sprintf("คืนจากล็อตนี้ได้อีกไม่เกิน %d", left))
 		}
 		if lot.IsExpired && a.Condition == saleapi.ReturnedSellable {
 			return nil, conflict(a.Line, "lot_expired", "ล็อตนี้หมดอายุแล้ว ขายต่อไม่ได้ เลือก \"ขายต่อไม่ได้\" เพื่อส่งเข้าที่กัก")
@@ -123,9 +124,7 @@ func (b returnable) isAll(parts []part) error {
 			}
 		}
 		code, message := "bill_not_whole", "ยังเหลือของที่ไม่ได้อยู่ในรายการ"
-		if l.lacks > 0 {
-			code, message = goodsNotReceived, "มีของที่ขายไปก่อนรับเข้า รับของเข้าก่อน"
-		} else if len(l.lots) == 0 {
+		if l.isNotInStock() {
 			code, message = lineNotInStock, "ไม่เคยตัดสต็อก"
 		}
 		if l.back != l.qty {
@@ -278,30 +277,33 @@ func (s *Service) returnGoods(ctx context.Context, who db.Actor, bill int64, eve
 		if err := audit.Do(ctx, tx, goodsReturned, ""); err != nil { // the return has the reason
 			return err
 		}
-		added, err := s.addReturn(ctx, tx, b, saledb.AddReturnParams{Sale: bill, Event: id, ContentHash: hash[:], Reason: reason, Amount: &total, IsVoid: in.IsVoid, Series: in.Series, Seq: in.Seq}, payments, parts, each)
+		added, missing, err := s.addReturn(ctx, tx, b, saledb.AddReturnParams{Sale: bill, Event: id, ContentHash: hash[:], Reason: reason, Amount: &total, IsVoid: in.IsVoid, Series: in.Series, Seq: in.Seq}, payments, parts, nil, each)
+		if missing > 0 {
+			return conflict(0, returnedTooMany, nothingWaits)
+		}
 		out = saleapi.BillReturned{ReturnId: added.ID, No: added.ReturnNo, AmountSatang: total, At: added.CreatedAt.Time}
 		return err
 	})
 	return out, err
 }
 
-// addReturn writes a return of b and moves its goods. each is what each of the parts comes to, or nil when nobody knows. errReused: this shop has a return with this event.
-func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts []part, each []int64) (added saledb.AddReturnRow, err error) {
+// addReturn writes a return of b and moves its goods. without: what is in no line of the return, as it has no lot. each is what each of the parts comes to, or nil when nobody knows. missing: as stock.TakeBack. errReused: this shop has a return with this event.
+func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row saledb.AddReturnParams, payments []saledb.AddReturnPaymentParams, parts, without []part, each []int64) (added saledb.AddReturnRow, missing int32, err error) {
 	q := saledb.New(tx)
 	row.Shop, row.N = tx.Actor().Shop, int64(len(b.returns)+1)
 	added, err = q.AddReturn(ctx, row)
 	if db.NoRow(err) { // of another bill, at the same moment
-		return added, errReused
+		return added, 0, errReused
 	} else if err != nil {
-		return added, err
+		return added, 0, err
 	}
 	for _, p := range payments {
 		p.Return = added.ID
 		if err := q.AddReturnPayment(ctx, p); err != nil {
-			return added, err
+			return added, 0, err
 		}
 	}
-	moves := make([]stock.Movement, len(parts))
+	moves, unfilled := []stock.Movement{}, []stock.Unfilled{}
 	for i, p := range parts {
 		one := saledb.AddReturnLineParams{Return: added.ID, Line: b.lines[p.line].id, Lot: p.lot, Qty: p.qty, Condition: string(p.condition)}
 		if each != nil {
@@ -309,12 +311,28 @@ func (s *Service) addReturn(ctx context.Context, tx *db.Tx, b returnable, row sa
 		}
 		line, err := q.AddReturnLine(ctx, one)
 		if err != nil {
-			return added, err
+			return added, 0, err
+		} else if p.lot == 0 {
+			without = append(without, p)
+			continue
 		}
-		moves[i] = stock.Movement{Ref: fmt.Sprintf("sale.sale_return_line:%d", line), Type: stock.Return, Lot: p.lot, To: stock.Quarantined, Qty: p.qty, Reason: "ลูกค้าคืนสินค้า"}
+		m := stock.Movement{Ref: fmt.Sprintf("sale.sale_return_line:%d", line), Type: stock.Return, Lot: p.lot, To: stock.Quarantined, Qty: p.qty, Reason: "ลูกค้าคืนสินค้า"}
 		if p.condition == saleapi.ReturnedSellable {
-			moves[i].To = stock.Sellable
+			m.To = stock.Sellable
+		}
+		moves = append(moves, m)
+	}
+	for i, l := range b.lines {
+		one := stock.Unfilled{Ref: refOf(l.id)}
+		for _, p := range without {
+			if p.line == i {
+				one.Qty += p.qty
+			}
+		}
+		if one.Qty > 0 {
+			unfilled = append(unfilled, one)
 		}
 	}
-	return added, s.stock.Move(ctx, tx, moves)
+	missing, err = s.stock.TakeBack(ctx, tx, fmt.Sprintf("sale.sale_return:%d", added.ID), moves, unfilled)
+	return added, missing, err
 }

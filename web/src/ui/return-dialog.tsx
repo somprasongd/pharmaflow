@@ -17,6 +17,11 @@ const goesTo: Record<BillReturnedLineCondition, string> = {
   unchecked: 'ไปที่กักสินค้า ขายไม่ได้จนกว่าจะมีคนตรวจ', unsellable: 'ไปที่กักสินค้า รอทำลายหรือคืนผู้ขาย',
   sellable: 'กลับล็อตเดิมและขายได้ทันที · ยา หรือของที่อาจเป็นยา ต้องให้เภสัชกรของสาขาตรวจและกดคืนเอง',
 }
+/** Of goods without a lot, which are in no list of what is kept apart. */
+const staysOut: typeof goesTo = {
+  unchecked: 'แยกไว้ ห้ามขายจนกว่าจะมีคนตรวจ ไม่ต้องย้ายที่หน้ากักสินค้า', unsellable: 'แยกไว้ ห้ามขาย ไม่ต้องย้ายที่หน้ากักสินค้า',
+  sellable: 'วางขายได้ทันที · ยา หรือของที่อาจเป็นยา ต้องให้เภสัชกรของสาขาตรวจและกดคืนเอง',
+}
 type Lot = BillReturnable['lots'][number]
 interface Typed { text: string; isBase: boolean; condition: BillReturnedLineCondition }
 const keyOf = (line: number, { lotId }: Lot) => `${line}:${lotId}`
@@ -39,7 +44,8 @@ type ReturnDialogProps = {
 export function ReturnDialog({ billId, billNo, lines, payments, data, maySell, isVoid, giver, returns, onChanged, onClose, focusAfter, children }: ReturnDialogProps) {
   const left = restOf(data)
   const cannotSell = (line: number, lot: Lot) => lot.isExpired || maySell?.(line, lot.lotId) === false
-  const goTo = (condition: BillReturnedLineCondition) => (returns.isHere && condition === 'sellable' ? 'กลับล็อตเดิมเมื่อใบคืนถึงเซิร์ฟเวอร์' : goesTo[condition])
+  const goTo = (condition: BillReturnedLineCondition, those: readonly Lot[]) => (returns.isHere ? (condition === 'sellable' ? 'กลับล็อตเดิมเมื่อใบคืนถึงเซิร์ฟเวอร์' : goesTo[condition])
+    : [those.some((lot) => lot.lotId !== noLot) && goesTo[condition], those.some((lot) => lot.lotId === noLot) && `${those.length > 1 ? 'ของที่ไม่ทราบล็อต ' : ''}${staysOut[condition]}`].filter(Boolean).join(' · '))
   const goods = goodsOf(lines)
   const anew = (line: number, lot: Lot): Typed => ({ text: '', isBase: lot.leftQty < goods(line).unit.per, condition: 'unchecked' })
   const [typed, setTyped] = useState((): Record<string, Typed> => {
@@ -159,7 +165,7 @@ export function ReturnDialog({ billId, billNo, lines, payments, data, maySell, i
           <Button size="sm" variant="outline" onClick={() => { const isBase = its.isBase || lot.leftQty % unit.per > 0; change(line, lot, { ...its, isBase, text: `${lot.leftQty / (isBase ? 1 : unit.per)}` }) }}>ทั้งหมดที่เหลือ</Button>
           {unit.per > 1 && <Button size="sm" variant="outline" onClick={() => change(line, lot, { ...its, isBase: !its.isBase, text: '' })}>ใส่เป็น{its.isBase ? ` ${unit.name}` : base}</Button>}
         </div>
-        {!!qty && <RadioField label="สภาพของ" options={only} value={its.condition} hint={`${goTo(its.condition)}${lot.isExpired ? ' · ล็อตนี้หมดอายุแล้ว จึงขายต่อไม่ได้' : ''}`} onChange={(to) => change(line, lot, { ...its, condition: to as BillReturnedLineCondition })} />}
+        {!!qty && <RadioField label="สภาพของ" options={only} value={its.condition} hint={`${goTo(its.condition, [lot])}${lot.isExpired ? ' · ล็อตนี้หมดอายุแล้ว จึงขายต่อไม่ได้' : ''}`} onChange={(to) => change(line, lot, { ...its, condition: to as BillReturnedLineCondition })} />}
       </div>
     )
   }
@@ -178,16 +184,16 @@ export function ReturnDialog({ billId, billNo, lines, payments, data, maySell, i
               <p>ของทั้งหมดที่ยังไม่เคยคืนจะเข้าใบคืนใบเดียว บิลเดิมยังอยู่ให้ดูได้</p>
               <ul className="list-disc pl-5 wrap-anywhere">{rows.map(({ line, lot, unit, qty }) => <li key={keyOf(line, lot)}>{goods(line).name} {qtyWords(qty ?? 0, unit)} · {lotName(lot)}</li>)}</ul>
               {stuck.length > 0 && <Notice kind="block" title="ยกเลิกทั้งบิลยังไม่ได้"><ul className="list-disc pl-5">{stuck.map((its) => <li key={its.line}>{goods(its.line).name}: {whyStuck(its)}</li>)}</ul>ของอื่นในบิลใช้ปุ่มคืนสินค้าได้</Notice>}
-              {!stuck.length && <RadioField label="สภาพของทั้งบิล" options={conditions.filter(([each]) => each !== 'sellable' || left.some(({ line, lot }) => !maySell || !cannotSell(line, lot)))} value={all} hint={`${goTo(all)}${all !== 'sellable' ? '' : maySell && left.some(({ line, lot }) => cannotSell(line, lot)) ? ' · ของที่เครื่องนี้ให้ขายต่อไม่ได้เข้าที่กักสินค้าเป็น “ยังไม่ตรวจ”' : left.some(({ lot }) => lot.isExpired) ? ' · ล็อตที่หมดอายุแล้วไปที่กักสินค้า' : ''}`} onChange={(to) => setAll(to as BillReturnedLineCondition)} />}
+              {!stuck.length && <RadioField label="สภาพของทั้งบิล" options={conditions.filter(([each]) => each !== 'sellable' || left.some(({ line, lot }) => !maySell || !cannotSell(line, lot)))} value={all} hint={`${goTo(all, left.map(({ lot }) => lot))}${all !== 'sellable' ? '' : maySell && left.some(({ line, lot }) => cannotSell(line, lot)) ? ' · ของที่เครื่องนี้ให้ขายต่อไม่ได้เข้าที่กักสินค้าเป็น “ยังไม่ตรวจ”' : left.some(({ lot }) => lot.isExpired) ? ' · ล็อตที่หมดอายุแล้วไปที่กักสินค้า' : ''}`} onChange={(to) => setAll(to as BillReturnedLineCondition)} />}
             </> : data.lines.map((its) => {
               const mine = rows.filter(({ line }) => line === its.line)
-              const isMany = its.lots.length > 1 || stuckOf(its) > 0
+              const isMany = its.lots.length > 1
               return (
                 <section key={its.line} aria-label={goods(its.line).name} className="flex flex-col gap-3 not-first:border-t not-first:border-border not-first:pt-4">
                   <h3 className="font-semibold wrap-anywhere">{goods(its.line).name}</h3>
                   {stuckOf(its) > 0 && <p>{whyStuck(its)}</p>}
                   {!stuckOf(its) && !mine.length && <p>คืนครบแล้ว</p>}
-                  {isMany && mine.length > 0 && <p>ดู{returns.isHere ? 'วันหมดอายุ' : 'เลข Lot '}บนกล่องที่ลูกค้านำมา แล้วใส่จำนวนที่ Lot นั้น</p>}
+                  {isMany && mine.length > 0 && <p>ดู{returns.isHere ? 'วันหมดอายุ' : 'เลข Lot '}บนกล่องที่ลูกค้านำมา แล้วใส่จำนวนที่ Lot นั้น{mine.some(({ lot }) => lot.lotId === noLot) && ' ถ้าไม่ตรงกับ Lot ใด ใส่ที่ไม่ทราบล็อต'}</p>}
                   {mine.map(field)}
                 </section>
               )

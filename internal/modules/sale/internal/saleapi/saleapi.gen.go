@@ -804,7 +804,7 @@ type BillReturnLine struct {
 	// Line That of BillLine
 	Line int32 `json:"line"`
 
-	// LotId The lot that came back. Null only when all of the line was sold from one
+	// LotId The lot that came back. 0: what still waits for its goods, so no lot moves. Null only when all of the line was sold from one
 	LotId *int64 `json:"lotId"`
 
 	// Qty In the base unit
@@ -852,13 +852,13 @@ type BillReturnRequest struct {
 
 // BillReturnable defines model for BillReturnable.
 type BillReturnable struct {
-	// LacksQty What still has no lot, because it was sold before the goods came in. That cannot come back yet
+	// LacksQty What still has no lot, because it was sold before the goods came in, and did not come back. It is the lot 0 below
 	LacksQty int32 `json:"lacksQty"`
 
 	// Line That of BillLine
 	Line int32 `json:"line"`
 
-	// Lots Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back
+	// Lots Also those that filled it after the sale. lotId 0, the last one: what lacksQty says, of which nobody knows the lot. When there is more than one, somebody has to say which one came back
 	Lots []BillReturnableLot `json:"lots"`
 
 	// NetSatang What all of the line came to, after its part of the discount of the bill. After n came back in all, the customer has netSatang × n ÷ qtyBase of it, rounded down
@@ -867,10 +867,10 @@ type BillReturnable struct {
 	// QtyBase What was sold, in the base unit as every quantity here. Null: not known
 	QtyBase *int32 `json:"qtyBase"`
 
-	// ReturnedNoLotQty What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
+	// ReturnedNoLotQty What came back and never had a lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some
 	ReturnedNoLotQty *int32 `json:"returnedNoLotQty,omitempty"`
 
-	// Why Why nothing of this line can be returned: goods_not_received when it was sold before the goods came in, so receive them first, or line_not_in_stock when it never took anything from the stock. Null: it was sold from the lots below. Those say what is left, which may be nothing
+	// Why Why nothing more of this line can be returned: line_not_in_stock when it never took anything from the stock, and does not wait for goods. Null: it was sold from the lots below. Those say what is left, which may be nothing
 	Why *string `json:"why"`
 }
 
@@ -910,8 +910,10 @@ type BillReturnedLine struct {
 	// Condition sellable goes back to its lot. The others are kept apart from what can be sold
 	Condition BillReturnedLineCondition `json:"condition"`
 	Line      int32                     `json:"line"`
-	LotId     int64                     `json:"lotId"`
-	Qty       int32                     `json:"qty"`
+
+	// LotId 0: it never had one, so it moved nothing in the stock
+	LotId int64 `json:"lotId"`
+	Qty   int32 `json:"qty"`
 }
 
 // BillReturnedLineCondition sellable goes back to its lot. The others are kept apart from what can be sold

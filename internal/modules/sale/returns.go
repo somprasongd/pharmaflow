@@ -19,10 +19,14 @@ import (
 
 // Why something cannot come back. The codes of the answer.
 const (
-	amountUnknown    = "bill_amount_unknown" // these two: nobody can tell what a customer gets back, whatever they bring
-	amountWrong      = "bill_amount_wrong"
-	goodsNotReceived = "goods_not_received"
-	lineNotInStock   = "line_not_in_stock"
+	amountUnknown  = "bill_amount_unknown" // these two: nobody can tell what a customer gets back, whatever they bring
+	amountWrong    = "bill_amount_wrong"
+	lineNotInStock = "line_not_in_stock"
+)
+
+const (
+	returnedTooMany = "returned_too_many"
+	nothingWaits    = "ของส่วนที่ไม่ทราบล็อตมีคนคืนไปแล้ว หรือมีล็อตแล้ว ดูจำนวนใหม่แล้วลองอีกครั้ง"
 )
 
 // smallestCoin is what cash comes back in at a shop that does not round, in satang.
@@ -41,12 +45,12 @@ type returnable struct {
 type returnableLine struct {
 	id        int64
 	product   *int64
-	net       int64 // satang, after all discounts
-	qty, back int32 // sold, and came back
-	lots      []returnableLot
-	lacks     int32 // sold, and still without a lot
-	noLot     int32 // of back, what is in no lot
-	each      int64 // of qty, what one of the base unit is that the bill says: more than 1 when its product was merged into another one
+	net       int64           // satang, after all discounts
+	qty, back int32           // sold, and came back
+	lots      []returnableLot // the last one is lot 0 when something lacks one
+	lacks     int32           // sold and not back yet, and still without a lot
+	noLot     int32           // of back, what is in no lot
+	each      int64           // of qty, what one of the base unit is that the bill says: more than 1 when its product was merged into another one
 }
 
 type returnableLot struct {
@@ -56,8 +60,8 @@ type returnableLot struct {
 
 // part is some of one lot that comes back to a line.
 type part struct {
-	line      int // in returnable.lines
-	lot       int64
+	line      int   // in returnable.lines
+	lot       int64 // 0: it never had one
 	qty       int32
 	condition saleapi.BillReturnedLineCondition
 }
@@ -92,7 +96,7 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 		b.why = amountUnknown
 	}
 	for i, l := range rows {
-		one := returnableLine{id: l.ID, product: l.ProductID, lacks: sold[refs[i]].Lacks, each: 1}
+		one := returnableLine{id: l.ID, product: l.ProductID, each: 1}
 		if l.QtyBase == nil {
 			b.why = amountUnknown
 		} else {
@@ -124,16 +128,26 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 		b.why = b.price(said)
 	}
 	without, err := q.ReturnedWithoutLot(ctx, saledb.ReturnedWithoutLotParams{Shop: shop, Sale: bill, Why: ReturnNoLot})
-	for _, w := range without { // the customer has the money for these. What got a lot since cannot come back again
-		l := &b.lines[w.Position-1]
-		l.back += w.Qty
-		for i, since := 0, w.Qty-l.lacks; i < len(l.lots) && since > 0; i++ {
-			some := min(since, l.lots[i].Qty-l.lots[i].back)
-			l.lots[i].back, since = l.lots[i].back+some, since-some
+	for _, w := range without {
+		b.lines[w.Position-1].noLot = w.Qty
+	}
+	for _, c := range b.came {
+		if c.LotID == 0 {
+			b.lines[c.Position-1].noLot += c.QtyBase
 		}
-		l.noLot = l.back
-		for _, lot := range l.lots {
-			l.noLot -= lot.back
+	}
+	for i := range b.lines { // the customer has the money for all of these
+		l, its := &b.lines[i], sold[refs[i]]
+		l.back += l.noLot
+		// Those for which something still waits, as a return of before 00115 dropped nothing. What got a lot since cannot come back again.
+		since := l.noLot - its.Dropped
+		l.lacks, since = max(0, its.Lacks-max(0, since)), since-its.Lacks
+		for i := 0; i < len(l.lots) && since > 0; i++ {
+			some := min(since, l.lots[i].Qty-l.lots[i].back)
+			l.lots[i].back, since, l.noLot = l.lots[i].back+some, since-some, l.noLot-some
+		}
+		if l.lacks > 0 {
+			l.lots = append(l.lots, returnableLot{SoldLot: stock.SoldLot{Qty: l.lacks}})
 		}
 	}
 	return b, err
@@ -194,6 +208,11 @@ func (b *returnable) price(said Bill) (why string) {
 	}
 	b.paid = paid.Int64()
 	return ""
+}
+
+// isNotInStock says that some of the line never was in the stock, and waits for nothing.
+func (l returnableLine) isNotInStock() bool {
+	return len(l.lots) == 0 && (l.qty == 0 || l.back < l.qty)
 }
 
 // worth is what all that came back of the line comes to, rounded down.
@@ -301,11 +320,8 @@ func (b returnable) shown(ctx context.Context, r db.Reader) ([]saleapi.BillRetur
 		if l.noLot > 0 {
 			all[i].ReturnedNoLotQty = &l.noLot
 		}
-		if len(l.lots) == 0 {
+		if l.isNotInStock() {
 			all[i].Why = new(lineNotInStock)
-			if l.lacks > 0 {
-				all[i].Why = new(goodsNotReceived)
-			}
 		}
 		for k, lot := range l.lots {
 			is := lots[lot.Lot]
