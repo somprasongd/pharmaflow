@@ -23,6 +23,7 @@ type viewer struct {
 	db.Actor
 	seesCosts, onlyOwn bool
 	seesQueue          bool // for the bills, which others see too: they are not told what waits
+	seesPeople         bool // for whom a printed label was
 }
 
 func (h handlers) ListBillQueue(ctx context.Context, r saleapi.ListBillQueueRequestObject) (saleapi.ListBillQueueResponseObject, error) {

@@ -246,11 +246,10 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, ot
 	if err != nil {
 		return Recorded{}, err
 	}
-	var first, now Bill // as this program reads them, which may know more fields than the one that kept the first
-	if err := errors.Join(json.Unmarshal(was.Content, &first), json.Unmarshal(content, &now)); err != nil {
+	first, isOther, err := isOtherBill(was.Content, content)
+	if err != nil {
 		return Recorded{}, err
 	}
-	isOther := !reflect.DeepEqual(first, now)
 	if isOther {
 		parties, isAll := by.parties(others, content)
 		if err := q.AddOther(ctx, saledb.AddOtherParams{Sale: was.ID, Content: content, Parties: parties, HasAllParties: isAll}); err != nil {
@@ -260,6 +259,13 @@ func again(ctx context.Context, tx *db.Tx, event pgtype.UUID, content []byte, ot
 	out, err := read(ctx, tx, was.ID)
 	out.IsOther, out.others, out.hasApproval, out.byClassPIN = isOther, others, len(first.Approvals) > 0, first.linesByClassPIN()
 	return out, err
+}
+
+// isOtherBill compares two contents as this program reads them, which may know more fields than the one that kept the first.
+func isOtherBill(was, content []byte) (first Bill, isOther bool, err error) {
+	var now Bill
+	err = errors.Join(json.Unmarshal(was, &first), json.Unmarshal(content, &now))
+	return first, !reflect.DeepEqual(first, now), err
 }
 
 func read(ctx context.Context, r db.Reader, bill int64) (Recorded, error) {

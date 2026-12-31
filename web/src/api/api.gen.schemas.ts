@@ -1658,7 +1658,7 @@ export interface LabelPrintResults {
 }
 
 /**
- * For whom it was, as somebody entered it. Null: nobody entered anything, or isPersonRemoved
+ * For whom it was, as somebody entered it. Null: nobody entered anything, isPersonRemoved or isPersonHidden
  * @nullable
  */
 export type LabelPerson = {
@@ -1760,6 +1760,8 @@ export interface LabelPrint {
   person: LabelPerson | null;
   /** There was a name or an age, and it was removed since. Say so, and not that it is not known */
   isPersonRemoved: boolean;
+  /** There is a name or an age, and who asks may not see it: only who sells, or may see all health data. Say so */
+  isPersonHidden: boolean;
   labels: PrintedLabel[];
 }
 
