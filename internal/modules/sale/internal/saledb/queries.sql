@@ -327,7 +327,7 @@ where s.shop_id = sqlc.arg(shop)::bigint and s.listed_at >= sqlc.arg(since)::tim
   and (sqlc.narg(device)::bigint is null or s.device_id = sqlc.narg(device)::bigint)
   and (sqlc.narg(no)::text is null or starts_with(s.no_key, reverse(upper(sqlc.narg(no)::text))))
   and (sqlc.narg(printed)::text is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and strpos(lower(l.printed_name), lower(sqlc.narg(printed)::text)) > 0))
-  and (sqlc.narg(product)::bigint is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = sqlc.narg(product)::bigint))
+  and (sqlc.narg(products)::bigint[] is null or exists (select from sale.sale_line l where l.shop_id = s.shop_id and l.sale_id = s.id and l.product_id = any (sqlc.narg(products)::bigint[])))
   and (sqlc.narg(method)::text is null or exists (select from sale.sale_payment m where m.shop_id = s.shop_id and m.sale_id = s.id and m.method = sqlc.narg(method)::text))
   and (sqlc.narg(waiting)::boolean is null or sqlc.narg(waiting)::boolean = exists (select from sale.queue_thing t where t.shop_id = s.shop_id and t.bill_id = s.id and t.closing_id is null and t.why <> all (sqlc.arg(hidden)::text[])))
   and (sqlc.narg(before)::timestamptz is null or (s.listed_at, s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))

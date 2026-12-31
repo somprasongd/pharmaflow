@@ -274,7 +274,8 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
 
   const isStale = !isReader && (mustLook || !!error)
   const again = <Button variant="outline" busy={isFetching} onClick={() => void lookAgain()}>โหลดค่าตอนนี้</Button>
-  const { shop } = product ?? {}
+  const { shop, mergedInto } = product ?? {}
+  const own = mergedInto ? undefined : product // nobody changes one that was merged
   const isBusy = isStale || isFetching
   const missing = product && missingOf(product)
   // Only what was loaded after that says so. That the server took it says nothing.
@@ -319,11 +320,12 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
         </DialogHeader>
         <div ref={whole} className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="รายละเอียดสินค้า">
           {isNew && product && <NextSteps steps={steps(product)} isBusy={isBusy} />}
-          {product?.fromTill && <TillAdded product={product} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending || (canPrice && prices.isFetching)} price={tillPrice} onConfirm={(what) => confirmTill(product, what)} onOpen={openProduct} />}
+          {mergedInto && <Notice kind="warn" title={`รวมเข้ากับ ${productName(mergedInto)} แล้ว`} actions={<Button variant="outline" size="sm" busy={next.busy} onClick={() => void openNext(() => loadProduct(mergedInto.id, inTime()).then(rowOf))}>เปิดดูตัวนั้น</Button>}>ขายและนับสต็อกเป็นตัวนั้น สินค้านี้จึงแก้ไม่ได้ ถ้าข้อมูลผิด ให้แก้ที่ตัวนั้น</Notice>}
+          {product?.fromTill && !mergedInto && <TillAdded product={product} loadedAt={dataUpdatedAt} isBusy={isBusy || isLooking || isSending || (canPrice && prices.isFetching)} price={tillPrice} onConfirm={(what) => confirmTill(product, what)} onOpen={openProduct} />}
           <Facts price={price} priceFrom={priceFrom} onPrice={isNew || !canPrice ? undefined : toPrice} stock={stock} row={row} isCurrent={isCurrent} isOld={isStale && !!product} loading={isLooking || (isFetching && !product && !isCurrent) ? loading : undefined} product={product} picture={picture} missing={isReader ? 'เห็นได้เฉพาะคนที่แก้ทะเบียนสินค้าได้' : error ? 'โหลดไม่ได้' : 'กำลังโหลด…'}>
             {product?.units && <Units units={product.units} baseUnit={product.details.baseUnit} isBusy={isBusy} onAsk={ask} />}
           </Facts>
-          {!isReader && renderLabels?.(row.id, isStale || isLooking ? undefined : (product ?? row).version)}
+          {!isReader && !mergedInto && renderLabels?.(row.id, isStale || isLooking ? undefined : (product ?? row).version)}
           <PricesPart productId={row.id} mayPrice={mayPrice} mustLook={isPriceUnsure} onMustLook={setPriceUnsure} onSent={() => { hasPriced.current = true }} />
         </div>
         <div className="flex flex-col gap-2 px-5 not-empty:pb-3">
@@ -336,14 +338,14 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
           {!outcome && isStale && <Notice kind="warn" title={error?.message ?? 'โหลดค่าตอนนี้ไม่ได้'} actions={again}>{product ? 'ที่เห็นด้านบนอาจเป็นค่าเก่า' : 'โหลดรายละเอียดไม่ได้ เห็นเท่าที่รายการบอก'}</Notice>}
           {product && !product.units && !isStale && !isFetching && <Notice kind="unknown" title="ไม่ทราบหน่วยและบาร์โค้ดของสินค้านี้" actions={again}>โหลดไม่ได้ หรือมีคนแก้ระหว่างโหลด จึงยังแก้หน่วยและยืนยันไม่ได้</Notice>}
           <p ref={said} role="status" tabIndex={-1} className="rounded-sm text-sm text-muted-foreground empty:absolute">{[next.text, done?.text, confirmed, mustSeePicture && 'ดูรูปสินค้าด้านบนว่ายังตรง'].filter(Boolean).join(' · ')}</p>
-          {notConfirmed && <Notice kind="warn" title={notConfirmed}>{mayConfirm ? 'ดูให้แน่ก่อน แล้วกด “ยืนยันชนิดและประเภทยา” ด้านล่าง' : 'ให้เภสัชกรดูและยืนยัน'}</Notice>}
+          {notConfirmed && own && <Notice kind="warn" title={notConfirmed}>{mayConfirm ? 'ดูให้แน่ก่อน แล้วกด “ยืนยันชนิดและประเภทยา” ด้านล่าง' : 'ให้เภสัชกรดูและยืนยัน'}</Notice>}
         </div>
         <DialogFooter>
           {/* Busy and not gone, so the button that opened a form gets the focus back. */}
-          {product && <Button variant={shop ? 'outline' : 'default'} busy={isBusy} onClick={() => ask({ form: 'shop' })}>{shop ? 'แก้ข้อมูลของสาขานี้' : 'เปิดขายในสาขานี้'}</Button>}
-          {shop && <Button variant="outline" busy={isBusy} onClick={() => ask({ form: 'suspend' })}>{shop.suspendedBecause === null ? 'ระงับขาย' : 'เลิกระงับขาย'}</Button>}
-          {product && mayConfirm && !product.checkedAt && (missing ? <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>{missing}</Button> : <Button variant="outline" busy={isBusy} disabledReason={product.units ? undefined : 'ยังยืนยันไม่ได้ เพราะไม่ทราบหน่วยและตัวคูณ'} onClick={() => ask({ form: 'confirm' })}>ยืนยันชนิดและประเภทยา</Button>)}
-          {product && <Button variant="outline" busy={isBusy} onClick={() => edit(product)}>แก้ข้อมูลสินค้า</Button>}
+          {own && <Button variant={shop ? 'outline' : 'default'} busy={isBusy} onClick={() => ask({ form: 'shop' })}>{shop ? 'แก้ข้อมูลของสาขานี้' : 'เปิดขายในสาขานี้'}</Button>}
+          {own && shop && <Button variant="outline" busy={isBusy} onClick={() => ask({ form: 'suspend' })}>{shop.suspendedBecause === null ? 'ระงับขาย' : 'เลิกระงับขาย'}</Button>}
+          {own && mayConfirm && !own.checkedAt && (missing ? <Button variant="outline" busy={isBusy} onClick={() => edit(own)}>{missing}</Button> : <Button variant="outline" busy={isBusy} disabledReason={own.units ? undefined : 'ยังยืนยันไม่ได้ เพราะไม่ทราบหน่วยและตัวคูณ'} onClick={() => ask({ form: 'confirm' })}>ยืนยันชนิดและประเภทยา</Button>)}
+          {own && <Button variant="outline" busy={isBusy} onClick={() => edit(own)}>แก้ข้อมูลสินค้า</Button>}
           {onNext && <Button variant="outline" busy={isSending || next.busy} onClick={() => void openNext(onNext)}>ตัวถัดไปในงานค้าง</Button>}
           <Button variant="outline" onClick={onClose}>ปิด</Button>
         </DialogFooter>
@@ -367,7 +369,7 @@ function Facts({ price, priceFrom, onPrice, stock, row, isCurrent, isOld, loadin
   const isInShop = product ? !!shop : !row.cannotSellBecause.includes('not_in_shop')
   return (
     <>
-      {loading ? <p>{loading}</p> : !isOld && (product || isCurrent) ? <SellStatus product={product ?? row} price={price} priceFrom={priceFrom} isChecked={product ? !!product.checkedAt : row.isChecked} /> : <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ขายได้หรือไม่">{isOld ? 'รายละเอียดนี้อาจเป็นค่าเก่า โหลดค่าตอนนี้มาดูก่อน' : 'ที่เห็นด้านล่างอาจเป็นค่าเก่า ปิดแล้วค้นใหม่เพื่อดูค่าตอนนี้'}</Notice>}
+      {product?.mergedInto ? null : loading ? <p>{loading}</p> : !isOld && (product || isCurrent) ? <SellStatus product={product ?? row} price={price} priceFrom={priceFrom} isChecked={product ? !!product.checkedAt : row.isChecked} /> : <Notice kind="unknown" title="ไม่ทราบว่าตอนนี้ขายได้หรือไม่">{isOld ? 'รายละเอียดนี้อาจเป็นค่าเก่า โหลดค่าตอนนี้มาดูก่อน' : 'ที่เห็นด้านล่างอาจเป็นค่าเก่า ปิดแล้วค้นใหม่เพื่อดูค่าตอนนี้'}</Notice>}
       {price === 'none' && onPrice && <div><Button variant="outline" size="sm" onClick={onPrice}>ไปตั้งราคา</Button></div>}
       {stock}
       {product ? <Condition text={conditionText} /> : <p>เงื่อนไขของทะเบียน: {missing}</p>}
