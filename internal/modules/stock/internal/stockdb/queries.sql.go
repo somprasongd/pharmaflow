@@ -1258,7 +1258,7 @@ func (q *Queries) MovedBefore(ctx context.Context, arg MovedBeforeParams) ([]Mov
 }
 
 const namesOfLots = `-- name: NamesOfLots :many
-select l.id, l.product_id, l.lot_no, coalesce(l.exp_date::text, '')::text as expires from stock.lot l where l.shop_id = $1::bigint and l.id = any ($2::bigint[])
+select l.id, l.product_id, l.lot_no, coalesce(l.mfg_date::text, '')::text as made, coalesce(l.exp_date::text, '')::text as expires from stock.lot l where l.shop_id = $1::bigint and l.id = any ($2::bigint[])
 `
 
 type NamesOfLotsParams struct {
@@ -1270,6 +1270,7 @@ type NamesOfLotsRow struct {
 	ID        int64
 	ProductID int64
 	LotNo     *string
+	Made      string
 	Expires   string
 }
 
@@ -1287,6 +1288,7 @@ func (q *Queries) NamesOfLots(ctx context.Context, arg NamesOfLotsParams) ([]Nam
 			&i.ID,
 			&i.ProductID,
 			&i.LotNo,
+			&i.Made,
 			&i.Expires,
 		); err != nil {
 			return nil, err

@@ -158,7 +158,7 @@ func (r receipt) staysApart(ctx context.Context, tx *db.Tx, goods []stock.Receip
 	if err != nil {
 		return nil, "", err
 	}
-	apart, rest, err := stock.StaysApart(ctx, tx, was.refs(), still, goods)
+	apart, rest, err := stock.StaysApart(ctx, tx, came(was.lines), still, goods)
 	if err == nil && len(rest) > 0 {
 		add := purchasedb.AddUnkeptParams{Receipt: r.ID}
 		for _, k := range rest {
@@ -167,6 +167,14 @@ func (r receipt) staysApart(ctx context.Context, tx *db.Tx, goods []stock.Receip
 		err = purchasedb.New(tx).AddUnkept(ctx, add)
 	}
 	return apart, fmt.Sprintf("มาจากการแก้ใบรับ %s ซึ่งกักหรือรอทำลายไว้", *was.ReceiptNo), err
+}
+
+// came is what these lines of a confirmed receipt brought in, without its cost.
+func came(lines []purchasedb.ListReceiptLinesRow) (goods []stock.Receipt) {
+	for _, l := range lines {
+		goods = append(goods, goodsOf(l, nil))
+	}
+	return goods
 }
 
 func unkept(ctx context.Context, r db.Reader, id int64) (all []stock.Kept, err error) {
@@ -218,11 +226,7 @@ func KeptFrom(ctx context.Context, r db.Reader, lines []int64) (map[stock.Place]
 	}
 	corrections := []stock.Correction{}
 	for _, c := range rows {
-		one := stock.Correction{Refs: receipt{lines: linesOf[c.ReplacesID]}.refs(), Still: still[c.ReplacesID]}
-		for _, l := range linesOf[c.ID] {
-			one.Goods = append(one.Goods, goodsOf(l, nil))
-		}
-		corrections = append(corrections, one)
+		corrections = append(corrections, stock.Correction{Was: came(linesOf[c.ReplacesID]), Still: still[c.ReplacesID], Goods: came(linesOf[c.ID])})
 	}
 	return stock.SourcesOf(ctx, r, corrections)
 }

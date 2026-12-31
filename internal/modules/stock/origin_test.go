@@ -1,11 +1,14 @@
 package stock
 
 import (
+	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockapi"
+	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
 // went is a move of what is kept apart; "" is outside the shop. All of these are written the oldest first.
@@ -23,6 +26,10 @@ func went(id int64, from, to Status, qty int32) stockapi.LotMove {
 func ofReceipt(m stockapi.LotMove, line int) stockapi.LotMove {
 	m.Document = fmt.Sprintf("purchase.goods_receipt_line:%d", line)
 	return m
+}
+
+func knowing(sources map[Place]Source, moves map[int64][]stockapi.LotMove) *history {
+	return &history{sources: sources, moves: moves, known: map[Place]*stockapi.LotMoveOrigin{}}
 }
 
 func TestOriginOfOneLot(t *testing.T) {
@@ -49,7 +56,7 @@ func TestOriginOfOneLot(t *testing.T) {
 	} {
 		slices.Reverse(one.moves)
 		at := Place{5, one.part}
-		equal(t, "BUY-05/S50 BUY-05/S51 "+one.name, causesOf(history{map[Place]Source{at: {[]int64{1}, true}}, map[int64][]stockapi.LotMove{1: one.moves}}.origin(at)), one.want)
+		equal(t, "BUY-05/S50 BUY-05/S51 "+one.name, causesOf(knowing(map[Place]Source{at: {[]int64{1}, true}}, map[int64][]stockapi.LotMove{1: one.moves}).origin(at)), one.want)
 	}
 }
 
@@ -76,9 +83,46 @@ func TestOriginThroughTwoCorrections(t *testing.T) {
 		{"the first was not", map[Place]Source{at: {[]int64{2}, true}, before: {[]int64{1}, false}}, "[1] unsure"},
 		{"the last was not", map[Place]Source{at: {[]int64{2}, false}, before: {[]int64{1}, true}}, "[1] unsure"},
 		{"two lots in one", map[Place]Source{at: {[]int64{2, 3}, true}, before: {[]int64{1}, true}}, "[4 1] unsure"},
+		{"one hold in two ways", map[Place]Source{at: {[]int64{1, 2}, true}, before: {[]int64{1}, true}}, "[1] sure"},
 		{"nobody knows of the first", map[Place]Source{at: {[]int64{2}, true}}, "none"},
 		{"nobody knows of one of two", map[Place]Source{at: {[]int64{2, 3}, true}}, "[4] unsure and more"},
 	} {
-		equal(t, "BUY-05/S50 BUY-05/S51 "+one.name, causesOf(history{one.sources, hold}.origin(at)), one.want)
+		equal(t, "BUY-05/S50 BUY-05/S51 "+one.name, causesOf(knowing(one.sources, hold).origin(at)), one.want)
 	}
+}
+
+// Ten lines that may each be any of the ten before, ten times: 10,000,000,000 ways back to one move.
+func TestOriginIsWorkedOutOnce(t *testing.T) {
+	h := knowing(map[Place]Source{}, map[int64][]stockapi.LotMove{1: {went(1, Sellable, Quarantined, 1)}})
+	lots := []int64{1}
+	for times := range 10 {
+		next := []int64{}
+		for i := range 10 {
+			id := int64(100 + times*10 + i)
+			h.sources[Place{id, Quarantined}], h.moves[id] = Source{lots, false}, []stockapi.LotMove{ofReceipt(went(id, "", Quarantined, 1), int(id))}
+			next = append(next, id)
+		}
+		lots = next
+	}
+	for _, line := range lots {
+		equal(t, "BUY-05/S51 ten corrections", causesOf(h.origin(Place{line, Quarantined})), "[1] unsure")
+	}
+	equal(t, "BUY-05/S51 each place once", strconv.Itoa(h.worked), "100")
+	h = knowing(h.sources, h.moves)
+	h.worked = mostPlaces - 5
+	equal(t, "BUY-05/S51 it stops, and does not say that it is sure", causesOf(h.origin(Place{lots[0], Quarantined})), "none")
+	equal(t, "BUY-05/S51 it stops there", strconv.Itoa(h.worked), strconv.Itoa(mostPlaces))
+}
+
+// A made-up module that always knows of one more receipt before.
+func TestOriginStopsAsking(t *testing.T) {
+	s, pool := holding(t, in(1, 1, 10, nil))
+	run(t, pool, "insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref, reason) values (1, 1, 'quarantined', 1, 'quarantine_in', 'purchase.goods_receipt_line:9', 'x')")
+	asked := 0
+	s = s.Tracing(func(_ context.Context, _ db.Reader, lines []int64) (map[Place]Source, error) {
+		asked++
+		return map[Place]Source{{lines[0], Quarantined}: {[]int64{1}, true}, {int64(1000 + asked), Quarantined}: {}}, nil
+	})
+	_ = s.heldPage(t, owner, nil)
+	equal(t, "BUY-05/S51 how often it asks", strconv.Itoa(asked), strconv.Itoa(mostTimes))
 }

@@ -212,9 +212,10 @@ const corrected = (causes?: LotMove[], rest: { isSure?: boolean; hasMore?: boole
 const recall = move(3, { reason: 'ถูกเรียกคืน', byName: 'สมมติ คนกัก' })
 const damaged = move(4, { reason: 'เสียหาย' })
 
-test.each<[string, LotMove, string[], (string | RegExp)[]]>([
+test.each<[string, LotMove, string[], (string | RegExp)[], LotMove?]>([
   ['S50 S48 surely recalled', corrected([recall]), ['เหตุเดิมก่อนแก้ใบรับ', 'ถูกเรียกคืน', 'สมมติ คนกัก'], ['เคยแยกไว้ด้วยเหตุ “ถูกเรียกคืน”']],
   ['S50 S48 surely unsellable', corrected([back(3, 'unsellable')]), ['CN-1'], ['ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 2 เม็ด']],
+  ['S50 S48 one return in two parts', corrected([back(3, 'unsellable')]), ['CN-1'], ['ใบคืนลงสภาพไว้ว่าขายต่อไม่ได้: CN-1 2 เม็ด'], corrected([back(3, 'unsellable')])],
   ['S50 S48 surely unchecked', corrected([back(3, 'unchecked')]), ['CN-1'], ['ใบคืนลงสภาพไว้ว่ายังไม่ตรวจ: CN-1 2 เม็ด']],
   ['S50 S48 surely of a bill that this one may not open', corrected([back(3)]), [], [/ไม่ทราบสภาพ เพราะคุณเปิดบิลนั้นไม่ได้/]],
   ['S50 S48 surely damaged, as if nobody had corrected it', corrected([damaged]), ['เหตุเดิมก่อนแก้ใบรับ', 'เสียหาย'], []],
@@ -223,10 +224,11 @@ test.each<[string, LotMove, string[], (string | RegExp)[]]>([
   ['S51 S48 one that is known, and others', corrected([damaged, back(5)], { isSure: false, hasMore: true }), ['ไม่แน่ว่าเป็นข้อใด', 'ยังมีเหตุอื่นที่ไม่ได้แสดง'],
     ['แยกไว้ตั้งแต่ก่อนแก้ใบรับ ไม่แน่ว่าด้วยเหตุใด ที่อาจใช่: “เสียหาย”, ใบคืน สภาพที่ลงไว้: ไม่ทราบ, เหตุอื่นที่ไม่ได้แสดง ให้ดูของก่อน']],
   ['S50 S48 nobody knows', corrected(), ['ไม่ทราบเหตุเดิมก่อนแก้ใบรับ'], [/^แยกไว้ตั้งแต่ก่อนแก้ใบรับ ไม่ทราบเหตุเดิม .*เรียกคืน/]],
-])('BUY-05/%s: the history and the box say so', async (_, last, history, box) => {
-  lots[''] = { lots: [{ ...held, moves: [last] }] }
+])('BUY-05/%s: the history and the box say so', async (_, last, history, box, other) => {
+  lots[''] = { lots: [{ ...held, moves: [last, ...(other ? [{ ...other, id: 8 }] : [])] }] }
   await open('/stock/held', ['adjust-stock'], { isPharmacist: true })
   for (const said of ['แก้ใบรับ → กัก', ...history]) expect(main()).toContain(said)
+  if (last.origin) expect(document.querySelector('[aria-label="เหตุเดิม"]')?.textContent).toContain('28 ธ.ค. 2569 10:00')
   expect(main().includes('ไม่แน่')).toBe(last.origin?.isSure === false)
   await push('ปล่อยกลับไปขาย')
   expect(notes()).toEqual(box.map((each) => (typeof each === 'string' ? each : expect.stringMatching(each))))

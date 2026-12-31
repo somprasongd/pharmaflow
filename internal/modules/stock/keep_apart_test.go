@@ -67,31 +67,47 @@ func TestPlaceOfWhatStaysApart(t *testing.T) {
 	for _, one := range []struct{ what, was, now, want string }{
 		{"S43 its own lot", "A10:d2:q3 B10", "A10 B12", "A10:d2:q3 B12"},
 		{"S43 more of its own lot", "A10:q3 B10", "A12 B12", "A12:q3 B12"},
-		{"S43 one number on two lines", "A10:q10 A5:q2 B1", "A10 A5", "A10:q10 A5:q2"},
-		{"S43 nothing is changed, nobody knows a number", "-10:q3 -5 -5:d2", "-10 -5 -5", "-10:q3 -5 -5:d2"},
-		{"S43 nothing is changed, and all is kept apart", "-3:q3 -3:d3", "-3 -3", "-3:d3 -3:q3"},
+		{"S43 one number on two lines in the same order", "A10:q10 A5:q2 B1", "A10 A5", "A10:q10 A5:q2"},
+		{"S43 nothing is changed and in the same order, nobody knows a number", "-10:q3 -5 -5:d2", "-10 -5 -5", "-10:q3 -5 -5:d2"},
+		{"S43 nothing is changed and in the same order, and all is kept apart", "-3:q3 -3:d3", "-3 -3", "-3:d3 -3:q3"},
 		{"S44 another number", "B10 A10:q3 C10", "B10 X10 C10", "B10 C10 X10:q3"},
 		{"S44 another last day", "B10 A10:q3", "B10 A'10", "A'10:q3 B10"},
 		{"S44 the number of another lot", "B10 A10:q3 C10", "B10 C10 C10", "B10 C10:q3 C10:q3"},
-		{"S44 the number of another lot with some apart", "B10 A10:q3 C10:q4", "B10 C10 C10", "B10 C10:q3 C10:q7"},
+		{"S44 the number of another lot with some apart", "B10 A10:q3 C10:q4", "B10 C10 C10", "B10 C10:q7 C10:q7"},
 		{"S44 two in one new lot", "B10 A10:q3 C10:q4", "B10 X20", "B10 X20:q7"},
 		{"S44 two in one old lot", "B10 A10:q3 C10:q4", "B10 C20", "B10 C20:q7"},
 		{"S44 one in two", "B10 A10:d1:q3", "B10 X6 Y4", "B10 X6:d1:q3 Y4:d1:q3"},
 		{"S44 two in two", "A10:q3 B10:q4", "X10 Y10", "X10:q7 Y10:q7"},
 		{"S44 nobody knows a number", "-10:q3 -10 B10", "-10 -10 B9", "-10:q3 -10:q3 B9"},
+		{"S44 two quantities changed places", "-10:q3 -5", "-5 -10", "-10:q3 -5:q3"},
+		{"S44 two quantities of one number changed places", "A10:q3 A5", "A5 A10", "A10:q3 A5:q3"},
+		{"S44 two quantities changed places, each with some apart", "-10:q3 -5:d2", "-5 -10", "-10:d2:q3 -5:d2:q3"},
+		{"S44 one of two with one number got another", "A10:q3 A5", "X10 A5", "A5:q3 X10:q3"},
+		{"S44 the number of another lot on a second line", "A10:q3 B10", "A10 A10", "A10:q3 A10:q3"},
+		{"S43 two of one number in one line", "A10:q3 A5:q2", "A15", "A15:q5"},
 		{"S44 what is to be destroyed has its place first", "A6:d3:q3", "X3 Y3", "X3:d3 Y3:q3"},
 		{"S45 too little room for both", "A6:d3:q3", "X4 Y1", "X4:d3:q1 Y1:q1 without d0 q1"},
 		{"S45 fewer", "A10:d4:q3 B10", "A5 B10", "A5:d4:q1 B10 without d0 q2"},
 		{"S45 only surely another lot", "B10 A10:q3", "B10", "B10 without d0 q3"},
 		{"S45 another product", "A10:q3 2A5:q1", "2A5 2B5", "2A5:q1 2B5 without d0 q3"},
 	} {
-		for _, was := range []string{one.was, turned(one.was)} {
-			for _, now := range []string{one.now, turned(one.now)} {
-				equal(t, "BUY-05/"+one.what+", "+was+" and "+now, placed(t, was, now), one.want)
-			}
+		inOrder := [][2]string{{one.was, one.now}, {turned(one.was), turned(one.now)}}
+		if !strings.Contains(one.what, "in the same order") && !strings.Contains(one.what, "changed places") {
+			inOrder = append(inOrder, [2]string{one.was, turned(one.now)}, [2]string{turned(one.was), one.now})
+		}
+		for _, all := range inOrder {
+			equal(t, "BUY-05/"+one.what+", "+all[0]+" and "+all[1], placed(t, all[0], all[1]), one.want)
 		}
 		lines, _, _ := strings.Cut(one.want, " without")
-		equal(t, "BUY-05/S46 nothing is changed after: "+one.what, placed(t, lines, one.now), lines)
+		equal(t, "BUY-05/S46 nothing is changed after: "+one.what, placed(t, lines, regexp.MustCompile(`:[dq]\d+`).ReplaceAllString(lines, "")), lines)
+	}
+}
+
+func TestSourceOfTheOnlyLineWithoutANumber(t *testing.T) {
+	for now, want := range map[string]string{"-12": "map[{0 quarantined}:{[0] true}]", "-6 -4": "map[{0 quarantined}:{[0] false} {1 quarantined}:{[0] false}]", "X10": "map[{0 quarantined}:{[0] false}]"} {
+		_, before, held := linesOf(t, "-10:q3")
+		goods, _, _ := linesOf(t, now)
+		equal(t, "BUY-05/S50 BUY-05/S51 "+now, fmt.Sprint(placeFrom(held, before, goods).from), want)
 	}
 }
 

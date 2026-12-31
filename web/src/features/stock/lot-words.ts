@@ -44,7 +44,7 @@ const causeOf = (move: LotMove) => {
 /** What is known of a lot that speaks against selling it again, and what is not known. moves: all that were loaded, hasMore: there are others. */
 export function toReadFirst({ baseUnit, expiresOn, isExpired }: HeldLot, moves: LotMove[], hasMore: boolean) {
   // What is sure of goods from before a correction counts as if nobody had corrected the receipt.
-  const seen = moves.flatMap((move) => (move.origin?.isSure ? move.origin.causes : [move]))
+  const seen = [...new Map(moves.flatMap((move) => (move.origin?.isSure ? move.origin.causes : [move])).map((move) => [move.id, move])).values()]
   const unsure = seen.flatMap(({ origin }) => (origin ? [`แยกไว้ตั้งแต่ก่อนแก้ใบรับ ไม่แน่ว่าด้วยเหตุใด ที่อาจใช่: ${[...new Set(origin.causes.map(causeOf)), ...(origin.hasMore ? ['เหตุอื่นที่ไม่ได้แสดง'] : [])].join(', ')} ให้ดูของก่อน`] : []))
   const back = (['ขายต่อไม่ได้', UNKNOWN, 'ยังไม่ตรวจ'] as const).flatMap((words) => {
     const its = seen.flatMap(({ customerReturn: from, qty }) => (from && conditionOf(from.condition) === words ? [`${from.no} ${qty.toLocaleString('en-US')} ${baseUnit}`] : []))

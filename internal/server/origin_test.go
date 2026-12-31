@@ -49,28 +49,21 @@ func (r *receipts) lot(t *testing.T, receipt int64, line int) (id int64) {
 
 type typedLines []map[string]any
 
-// comes is a receipt of 10 of each of these lots. "": nobody knows its number.
-func (r *receipts) comes(t *testing.T, lots ...string) int64 {
+// typed is a line of tablets. "": nobody knows the number.
+func typed(no string, qty int, made any) map[string]any {
+	l := map[string]any{"productId": 1, "unitId": 1, "unitName": "เม็ด", "unitFactor": 1, "baseUnit": "เม็ด", "qty": qty, "freeQty": 0, "unitPrice": nil, "lineTotal": qty * 1000, "lineDiscount": 0, "lotNo": nil, "madeOn": made, "expiresOn": nil}
+	if no != "" {
+		l["lotNo"] = no
+	}
+	return l
+}
+
+// comes is a receipt of these lines.
+func (r *receipts) comes(t *testing.T, lines ...map[string]any) int64 {
 	t.Helper()
-	var details map[string]any
-	if err := json.Unmarshal([]byte(strings.Replace(madeUpBill, "MADE-UP 1", fmt.Sprint("MADE-UP ", r.keys), 1)), &details); err != nil {
-		t.Fatal(err)
-	}
-	line := details["lines"].([]any)[0].(map[string]any)
-	all := typedLines{}
-	for _, no := range lots {
-		one := map[string]any{"lotNo": nil}
-		for k, v := range line {
-			one[k] = v
-		}
-		if one["unitId"], one["unitName"], one["unitFactor"] = 1, "เม็ด", 1; no != "" {
-			one["lotNo"] = no
-		}
-		all = append(all, one)
-	}
-	details["lines"] = all
 	var made struct{ ID int64 }
-	r.ask(t, r.as(boss), "POST", "/goods-receipts", map[string]any{"details": details}, &made)
+	r.ask(t, r.as(boss), "POST", "/goods-receipts", map[string]any{"details": map[string]any{"supplierId": 1, "billNo": fmt.Sprint("MADE-UP ", r.keys), "receivedOn": "2026-01-31", "dueOn": nil, "taxMode": "none", "vatRate": nil,
+		"billDiscount": 0, "billTotal": nil, "lines": lines}}, &made)
 	r.ask(t, r.as(boss), "POST", fmt.Sprintf("/goods-receipts/%d/confirm", made.ID), map[string]any{"version": 1, "sameBills": []int{}}, nil)
 	return made.ID
 }
@@ -123,6 +116,7 @@ func (r *receipts) comesBack(t *testing.T, lot int64, condition string) {
 }
 
 type tracedMove struct {
+	At             string
 	To             *string
 	ByName         *string
 	Reason         string
@@ -180,6 +174,13 @@ func (r *receipts) told(t *testing.T, who *client, lot int64) string {
 	return text(one)
 }
 
+func (r *receipts) last(t *testing.T, lot int64) tracedMove {
+	t.Helper()
+	var page struct{ Moves []tracedMove }
+	r.ask(t, r.as(boss), "GET", fmt.Sprintf("/lots/%d/moves", lot), nil, &page)
+	return page.Moves[0]
+}
+
 func receiving(t *testing.T) *receipts {
 	t.Helper()
 	c, owner := start(t, api.Spec)
@@ -214,8 +215,9 @@ func TestWhyItWasKeptApart(t *testing.T) {
 				n        int
 				isThrown bool
 			}{{"not corrected", 0, false}, {"corrected", 1, false}, {"corrected twice", 2, false}, {"a draft thrown away", 1, true}} {
-				id := r.comes(t, no, "MADE-UP B")
+				id := r.comes(t, typed(no, 10, nil), typed("MADE-UP B", 10, nil))
 				cause.do(r.lot(t, id, 1))
+				first := r.last(t, r.lot(t, id, 1)).At
 				r.move(t, r.lot(t, id, 2), "sellable", "quarantined", 1, "ของอีกล็อต")
 				for range times.n {
 					id = r.again(t, id, times.isThrown, nil)
@@ -227,6 +229,9 @@ func TestWhyItWasKeptApart(t *testing.T) {
 				if got, beside := r.told(t, r.as(boss), r.lot(t, id, 1)), r.told(t, r.as(boss), r.lot(t, id, 2)); got != want || beside != other {
 					t.Errorf("BUY-05/S50 %s, lot %q, %s: %q and %q, want %q and %q", cause.name, no, times.name, got, beside, want, other)
 				}
+				if o := r.last(t, r.lot(t, id, 1)).Origin; times.n > 0 && (o == nil || len(o.Causes) != 1 || o.Causes[0].At != first) {
+					t.Errorf("BUY-05/S50 %s, %s: %v, want the time %s", cause.name, times.name, o, first)
+				}
 			}
 		}
 	}
@@ -234,11 +239,11 @@ func TestWhyItWasKeptApart(t *testing.T) {
 
 func TestWhyItMayHaveBeenKeptApart(t *testing.T) {
 	r := receiving(t)
-	id := r.comes(t, "MADE-UP A", "MADE-UP B")
+	id := r.comes(t, typed("MADE-UP A", 10, nil), typed("MADE-UP B", 10, nil))
 	r.move(t, r.lot(t, id, 1), "sellable", "quarantined", 3, "ถูกเรียกคืน")
 	r.comesBack(t, r.lot(t, id, 2), "unsellable")
 	id = r.again(t, id, false, func(l typedLines) typedLines { // two lots in one, of another number
-		l[0]["lotNo"], l[0]["qty"] = "MADE-UP C", 20
+		l[0] = typed("MADE-UP C", 20, nil)
 		return l[:1]
 	})
 	for range 2 {
@@ -258,5 +263,58 @@ func TestWhyItMayHaveBeenKeptApart(t *testing.T) {
 			t.Errorf("BUY-05/S50 the page of another shop: %d %s", status, body)
 		}
 		id = r.again(t, id, false, nil) // what was not sure stays so
+	}
+}
+
+func TestLinesThatNobodyCanTellApart(t *testing.T) {
+	r := receiving(t)
+	const recalled, damaged = "ถูกเรียกคืน", "เสียหาย"
+	swap := func(fields ...string) func(typedLines) typedLines {
+		return func(l typedLines) typedLines {
+			for _, k := range fields {
+				l[0][k], l[1][k] = l[1][k], l[0][k]
+			}
+			return l
+		}
+	}
+	for _, change := range []struct {
+		name       string
+		qty, other int
+		do         func(typedLines) typedLines // nil: nothing is changed
+	}{
+		{"two quantities changed places", 10, 5, swap("qty", "lineTotal")},
+		{"the days on which they were made changed places", 10, 10, swap("madeOn")},
+		{"the price of one", 10, 10, func(l typedLines) typedLines { l[1]["lineTotal"] = l[1]["lineTotal"].(float64) + 1; return l }},
+		{"one taken out and typed again after the other", 10, 10, func(l typedLines) typedLines { return typedLines{l[1], l[0]} }},
+		{"nothing", 10, 5, nil},
+	} {
+		for _, no := range []string{"", "MADE-UP A"} {
+			for _, isBoth := range []bool{false, true} {
+				what := fmt.Sprintf("%s, lot %q, both apart %v", change.name, no, isBoth)
+				id := r.comes(t, typed(no, change.qty, "2025-01-01"), typed(no, change.other, "2025-02-01"))
+				r.move(t, r.lot(t, id, 1), "sellable", "quarantined", 3, recalled)
+				if isBoth {
+					r.move(t, r.lot(t, id, 2), "sellable", "quarantined", 2, damaged)
+				}
+				for range 2 {
+					id = r.again(t, id, false, change.do)
+					for line := range 2 {
+						var qty int
+						lot := r.lot(t, id, line+1)
+						if err := r.owner.QueryRow(t.Context(), "select coalesce(sum(qty), 0) from stock.stock_balance where lot_id = $1 and status = 'quarantined'", lot).Scan(&qty); err != nil {
+							t.Fatal(err)
+						}
+						got := r.told(t, r.as(boss), lot)
+						if change.do == nil { // its own, and as much as before
+							if want := []int{3, map[bool]int{true: 2}[isBoth]}[line]; qty != want || want > 0 && (!strings.Contains(got, " sure [") || !strings.Contains(got, []string{recalled, damaged}[line])) {
+								t.Errorf("BUY-05/S43 BUY-05/S50 %s, line %d: %d %s, want %d", what, line+1, qty, got, want)
+							}
+						} else if least := 3 + map[bool]int{true: 2}[isBoth]; qty < least || !strings.Contains(got, " unsure") || !strings.Contains(got, recalled) || strings.Contains(got, damaged) != isBoth {
+							t.Errorf("BUY-05/S44 BUY-05/S51 %s, line %d: %d %s, want %d and every reason", what, line+1, qty, got, least)
+						}
+					}
+				}
+			}
+		}
 	}
 }

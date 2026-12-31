@@ -39,7 +39,12 @@ func SourcesOf(ctx context.Context, r db.Reader, corrections []Correction) (map[
 	return all, err
 }
 
-const mostCauses = 20
+// Nobody corrects a receipt so often. Past any of these it says that there may be other causes, or that nobody knows, and never takes longer.
+const (
+	mostCauses = 20   // that are told of one move
+	mostTimes  = 20   // corrections, one after the other
+	mostPlaces = 5000 // that are worked out for one answer
+)
 
 // receiptLine is the number of the line of a receipt that a movement came with. 0: another document.
 func receiptLine(ref string) int64 {
@@ -60,8 +65,8 @@ func (s *Service) explain(ctx context.Context, r db.Reader, moves map[int64][]st
 	if s.sources == nil {
 		return nil
 	}
-	h := history{map[Place]Source{}, map[int64][]stockapi.LotMove{}}
-	for next := moves; ; { // a receipt only comes in place of an older one, so this ends
+	h := history{sources: map[Place]Source{}, moves: map[int64][]stockapi.LotMove{}, known: map[Place]*stockapi.LotMoveOrigin{}}
+	for next, times := moves, 0; times < mostTimes && len(h.sources) < mostPlaces; times++ {
 		lines, lots := []int64{}, []int64{}
 		for _, its := range next {
 			for _, m := range its {
@@ -101,19 +106,29 @@ func (s *Service) explain(ctx context.Context, r db.Reader, moves map[int64][]st
 type history struct {
 	sources map[Place]Source
 	moves   map[int64][]stockapi.LotMove // the newest first
+	known   map[Place]*stockapi.LotMoveOrigin
+	worked  int // how many of those it worked out
 }
 
-// origin is every move that may have put there what came to this place. Nil: nobody knows of one.
-func (h history) origin(at Place) *stockapi.LotMoveOrigin {
+// origin is every move that may have put there what came to this place. Nil: nobody knows of one. Many lines may come from the same place, and it is
+// worked out once.
+func (h *history) origin(at Place) *stockapi.LotMoveOrigin {
+	out, is := h.known[at]
+	if !is && h.worked < mostPlaces {
+		h.worked++
+		out = h.find(at) // a receipt only comes in place of an older one, so this does not ask for the same again
+		h.known[at] = out
+	}
+	return out
+}
+
+func (h *history) find(at Place) *stockapi.LotMoveOrigin {
 	source := h.sources[at]
-	out, came := stockapi.LotMoveOrigin{IsSure: source.IsSure}, 0
+	out := stockapi.LotMoveOrigin{IsSure: source.IsSure}
 	for _, lot := range source.Lots {
 		its, isAll := stayed(h.moves[lot], at.Part)
 		out.HasMore = out.HasMore || !isAll
 		for _, m := range its {
-			if m.From == nil || *m.From == string(Sellable) {
-				came++
-			}
 			before := placeOf(m)
 			if before.Line == 0 {
 				out.Causes = append(out.Causes, m)
@@ -126,6 +141,12 @@ func (h history) origin(at Place) *stockapi.LotMoveOrigin {
 	}
 	slices.SortFunc(out.Causes, func(a, b stockapi.LotMove) int { return cmp.Compare(b.Id, a.Id) })
 	out.Causes = slices.CompactFunc(out.Causes, func(a, b stockapi.LotMove) bool { return a.Id == b.Id })
+	came := 0
+	for _, m := range out.Causes {
+		if m.From == nil || *m.From == string(Sellable) {
+			came++
+		}
+	}
 	if len(out.Causes) == 0 {
 		return nil
 	} else if len(out.Causes) > mostCauses {
