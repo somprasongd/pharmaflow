@@ -59,6 +59,9 @@ test('PAY-08/S13 PAY-08/S16 PAY-08/S105 times are added, changed, switched off a
   await open()
   for (const said of ['มีผลตั้งแต่ครั้งถัดไป ไม่ตัดย้อนหลัง', 'เงินในลิ้นชักต้องมีคนนับเสมอ', 'โปรแกรมยังไม่บอกเจ้าของเมื่อไม่นับเงิน', 'เครื่องขายเตือน ตัดยอด และนับเงินของรอบที่ตัดแล้วได้', 'ไม่มีเวลาปิดยอดที่เปิดใช้']) expect(says()).toContain(said)
   await push('เพิ่มเวลา')
+  expect(says()).toContain('ใส่เวลาและเลือกวันให้ครบก่อน')
+  await type(0, '๑๘๐๕')
+  expect(typed()[0]).toBe('18:05')
   await type(0, '๑๘:๐๕')
   await push('อาทิตย์', 1)
   await push('เพิ่มเวลา')
@@ -79,12 +82,34 @@ test('PAY-08/S13 PAY-08/S16 PAY-08/S105 times are added, changed, switched off a
   expect([sent[1], typed()]).toEqual([{ mode: 'remind', countMinutes: 45, times: [second], version: 1 }, ['00:00', '45']])
 })
 
+test('PAY-08/S13 Enter in the time says how the saving went, and a time that is removed from there stays away', async () => {
+  plan.times = [{ minute: 480, weekdays: [1], isOn: true }]
+  await open()
+  const enter = async (value: string) => {
+    await type(0, value)
+    const field = [...card().querySelectorAll('input')].find(({ inputMode }) => inputMode === 'numeric')!
+    await act(async () => { field.focus(); field.form!.requestSubmit() })
+    await settle()
+  }
+  await enter('8:0')
+  expect([typed()[0], card().querySelector('[role=alert]')?.textContent?.includes('ชุดที่ 1: ใส่เวลาแบบ 24 ชั่วโมง')]).toEqual(['8:0', true])
+  fates = ['dead']
+  await enter('0815')
+  expect(says()).toContain('ไม่ทราบว่าบันทึกแล้วหรือยัง')
+  await enter('0830')
+  expect([says().includes('บันทึกแล้ว'), says().includes('ไม่ทราบว่าบันทึกแล้วหรือยัง'), plan.times[0]?.minute]).toEqual([true, false, 510])
+  await type(0, '0900')
+  card().querySelector('input')!.focus()
+  await push('ลบชุดที่ 1', 1)
+  expect(card().querySelectorAll('fieldset')).toHaveLength(0)
+})
+
 test('PAY-08/S14 what is wrong is not sent, and each is said with its place', async () => {
   plan.times = [{ minute: 60, weekdays: [1], isOn: true }]
   await open()
   await push('จันทร์', 1)
   await push('เพิ่มเวลา')
-  for (const [time, minutes] of [['24:00', '4'], ['18', '721'], ['', '5.5'], ['12:60', '']] as const) {
+  for (const [time, minutes] of [['24:00', '4'], ['18', '721'], ['180', '4'], ['2460', '4'], ['', '5.5'], ['12:60', '']] as const) {
     await type(1, time)
     await type(-1, minutes)
     await save()

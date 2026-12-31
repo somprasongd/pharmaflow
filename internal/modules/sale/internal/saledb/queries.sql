@@ -437,7 +437,7 @@ from sale.shift_event e where e.shop_id = sqlc.arg(shop)::bigint and e.device_id
 -- name: ListShifts :many
 -- One page of shifts, those that began last first, or the one that has this event. id: of the first event that came, which never changes. began: when it was
 -- opened, and the last time if more than once, so that one with an old clock does not hide it. Or else the time of its first number. No other event moves it to another day. By the clock of the device, or when that came if it cannot be right: then by_clock is null. closed: null for both.
--- is_passed: no closing came, and nobody can close it any more, as the device opened another one after it, but not because it cut this one, or was revoked. waiting: whether it was cut and nobody closed it or counted it later, which is_closed tells of both. After it: by the order in which the server gave the series, and by the clock only when it did not give one of them. passed: not null for the pending work, which is those of one kind that nobody acknowledged, the oldest first, without one that goes on after a cut and has nothing in it. total: of all pages from here on.
+-- is_passed: no closing came, and nobody can close it any more, as the device opened another one after it, but not because it cut this one, or was revoked. waiting: whether it was cut and nobody closed it or counted it later, which is_closed tells of both. After it: by the order in which the server gave the series, and by the clock only when it did not give one of them. passed: not null for the pending work, which is those of one kind that nobody acknowledged, the oldest first, without one that goes on after a cut and has nothing in it by the rules of bill_in_shift and return_in_shift, or that somebody can close and that began on the last day before until. total: of all pages from here on.
 with s as (
   select min(e.id)::bigint as id, e.device_id, e.shift_id, bool_or(e.kind = 'close') or bool_or(e.kind = 'cut') and exists (select from sale.shift_event c where c.shop_id = sqlc.arg(shop)::bigint and c.device_id = e.device_id and e.shift_id = any (c.settled) and c.why is null) as is_closed, bool_or(e.kind = 'cut') as is_cut, count(*) as n,
     max(e.happened_at) filter (where e.kind = 'open' and e.happened_at <= e.created_at + interval '5 minutes') as opened,
@@ -454,9 +454,14 @@ from s join sale.shift_event f on f.shop_id = sqlc.arg(shop)::bigint and f.id = 
 where coalesce(t.by_clock, f.created_at) >= sqlc.arg(since)::timestamptz and coalesce(t.by_clock, f.created_at) < sqlc.arg(until)::timestamptz and (sqlc.narg(closed)::boolean is null or s.is_closed = sqlc.narg(closed)::boolean)
   and (sqlc.narg(before)::timestamptz is null or (coalesce(t.by_clock, f.created_at), s.id) < (sqlc.narg(before)::timestamptz, sqlc.arg(before_id)::bigint))
   and (sqlc.narg(waiting)::boolean is null or (s.is_cut and not s.is_closed) = sqlc.narg(waiting)::boolean)
-  and (sqlc.narg(passed)::boolean is null or p.is_passed = sqlc.narg(passed)::boolean and a.id is null and (f.kind <> 'open' or f.cut_at is null or s.n > 1
-    or exists (select from sale.sale_sent t where t.shop_id = f.shop_id and t.device_id = f.device_id and case when t.series is not distinct from f.series then t.device_seq > f.device_seq else t.created_at >= f.created_at end)
-    or exists (select from sale.sale_return r where r.shop_id = f.shop_id and r.device_id = f.device_id and case when r.series is not distinct from f.series then r.device_seq > f.device_seq else r.created_at >= f.created_at end)))
+  and (sqlc.narg(passed)::boolean is null or p.is_passed = sqlc.narg(passed)::boolean and a.id is null and case when f.kind <> 'open' or f.cut_at is null then true
+    when not p.is_passed and coalesce(t.by_clock, f.created_at) >= sqlc.arg(until)::timestamptz - interval '1 day' then false when s.n > 1 then true else (select
+      exists (select from sale.sale_sent b where b.shop_id = f.shop_id and b.device_id = f.device_id and b.series is not distinct from f.series and b.device_seq > f.device_seq and b.device_seq < x.seq)
+      or exists (select from sale.sale_return r where r.shop_id = f.shop_id and r.device_id = f.device_id and r.series is not distinct from f.series and r.device_seq > f.device_seq and r.device_seq < x.seq)
+      or exists (select from sale.bill_in_shift b where b.shop_id = f.shop_id and b.device_id = f.device_id and b.listed_at >= f.happened_at and b.listed_at < x.at and b.is_by_time and b.opened = f.id)
+      or exists (select from sale.return_in_shift r where r.shop_id = f.shop_id and r.device_id = f.device_id and r.created_at >= f.happened_at and r.created_at < x.at and r.is_by_time and r.opened = f.id)
+      from (select coalesce(min(o.device_seq) filter (where o.series is not distinct from f.series and o.device_seq > f.device_seq), 9223372036854775807) as seq, coalesce(min(o.happened_at) filter (where o.happened_at > f.happened_at), 'infinity') as at
+        from sale.shift_event o where o.shop_id = f.shop_id and o.device_id = f.device_id and o.kind = 'open' and o.why is null) x) end)
 order by case when sqlc.narg(passed)::boolean is not null then coalesce(t.by_clock, f.created_at) end, began desc, s.id desc limit sqlc.arg(most)::integer;
 
 -- name: EventsOfShifts :many

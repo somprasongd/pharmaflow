@@ -21,11 +21,14 @@ const everyDay = days.map((_, i) => i + 1)
 const cutoffModes: [CutoffMode, string][] = [['cut', 'ตัดยอดเอง (ค่าเริ่มต้น)'], ['remind', 'เตือนอย่างเดียว']]
 
 const clock = (minute: number) => [Math.floor(minute / 60), minute % 60].map((part) => `${part}`.padStart(2, '0')).join(':')
-/** The minute of the day. NaN: not a time. */
+/** The minute of the day. NaN: not a time. Four digits do too: a phone may show only digits. */
 function minuteOf(typed: string) {
-  const [, hour, minute] = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(withDigits(typed).trim()) ?? []
+  const [, hour, minute] = /^([01]?\d(?=[:.])|[01]\d|2[0-3])[:.]?([0-5]\d)$/.exec(withDigits(typed).trim()) ?? []
   return Number(hour) * 60 + Number(minute)
 }
+
+/** Four digits become 18:00 at once. Nothing else is changed, or nobody could take a digit out of 08:00. */
+const whole = (text: string) => (Number.isNaN(minuteOf(text)) || /[:.]/.test(text) ? text : clock(minuteOf(text)))
 
 export const storedCutoffs = ({ version, mode, countMinutes, times }: CutoffPlan) =>
   ({ version, value: JSON.stringify({ mode, countMinutes: `${countMinutes}`, times: times.map(({ minute, weekdays, isOn }) => ({ time: clock(minute), weekdays, isOn })) } satisfies Typed) })
@@ -62,7 +65,7 @@ export function CutoffFields({ value, onChange }: { value: string; onChange: (va
         return (
           <fieldset key={i} className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-3">
             <legend className="px-1 font-display font-semibold">ชุดที่ {i + 1}</legend>
-            <div className="w-32"><TextField label="เวลา (24 ชั่วโมง)" inputMode="numeric" autoComplete="off" placeholder="18:00" maxLength={5} value={time} onChange={(text) => change({ time: text })} /></div>
+            <div className="w-32"><TextField label="เวลา (24 ชั่วโมง)" inputMode="numeric" autoComplete="off" placeholder="18:00" maxLength={5} value={time} onChange={(text) => change({ time: whole(text) })} /></div>
             <div role="group" aria-label="วัน" className="flex flex-wrap gap-2">
               {days.map(([short, name], at) => dayButton(short, name, weekdays.includes(at + 1), () => toggle(at + 1)))}
               {dayButton('ทุกวัน', 'ทุกวัน', weekdays.length === 7, () => change({ weekdays: everyDay }))}
@@ -75,7 +78,7 @@ export function CutoffFields({ value, onChange }: { value: string; onChange: (va
         )
       })}
       <div><Button ref={add} variant="outline" busy={isSaving} disabledReason={typed.times.length >= 20 ? 'ตั้งได้ไม่เกิน 20 ชุด' : undefined} onClick={() => put({ times: [...typed.times, { time: '', weekdays: everyDay, isOn: true }] })}>เพิ่มเวลา</Button></div>
-      <p>{next === undefined ? 'ไม่มีเวลาปิดยอดที่เปิดใช้' : `ครั้งถัดไปตามที่ตั้งไว้ข้างบน: วัน${days[weekdayOf(next) - 1]?.[1]} ${formatDateTime(new Date(next).toISOString())}`}</p>
+      <p>{next === undefined ? typed.times.some(({ isOn }) => isOn) ? 'ใส่เวลาและเลือกวันให้ครบก่อน จึงบอกครั้งถัดไปได้' : 'ไม่มีเวลาปิดยอดที่เปิดใช้' : `ครั้งถัดไปตามที่ตั้งไว้ข้างบน: วัน${days[weekdayOf(next) - 1]?.[1]} ${formatDateTime(new Date(next).toISOString())}`}</p>
       <RadioField label="เมื่อถึงเวลา" hint="ตัดยอดเอง: เปิดรอบถัดไปต่อทันทีและขายต่อได้ รอบเดิมรอนับเงิน · เตือนอย่างเดียว: รอบเดิมเดินต่อจนกว่าคนกดปิด" options={cutoffModes} value={typed.mode} onChange={(mode) => put({ mode })} />
       <div className="max-w-sm"><TextField label="บอกเจ้าของเมื่อไม่นับเงินเกินกี่นาที" hint="5 ถึง 720 นาที ค่าเริ่มต้น 30" inputMode="numeric" autoComplete="off" value={typed.countMinutes} onChange={(countMinutes) => put({ countMinutes })} /></div>
     </>

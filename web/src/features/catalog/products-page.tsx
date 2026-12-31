@@ -20,7 +20,7 @@ import { justTyped, typedWords } from './central-copy'
 import { CentralItems } from './central-items'
 import { priceInList } from './price-words'
 import { ProductDialog, type Done } from './product-dialog'
-import { filtersIn, searchOf, type Filters } from './product-filters'
+import { filtersIn, openIn, searchOf, type Filters } from './product-filters'
 import { SellStatus } from './sell-status'
 import { inTime, kindOf, kinds, legalClassOf, loaded, problemOf, statuses } from './words'
 
@@ -92,6 +92,24 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, o
   const openRow = open && rows?.find(({ id }) => id === open.id)
   const isCurrent = !!openRow && !isRefetching && (!error || isFetchNextPageError)
 
+  // From one of the pending work: that one opens by itself, once, when it is known what still waits.
+  const toOpen = openIn(search ?? own)
+  const [tried, setTried] = useState(back && { id: toOpen, isGone: false })
+  if (toOpen && tried?.id !== toOpen && data && !isFetching && !isSearching && !error) {
+    const wanted = rows?.find(({ id }) => id === toOpen)
+    setTried({ id: toOpen, isGone: !wanted && !q })
+    if (!open && !isAdding) setOpen(wanted) // not over what somebody began meanwhile
+  }
+  /** Those after the open one in the order of the pending work, without what does not wait any more. */
+  const nextIn = (all?: ProductToSell[]) => {
+    const at = open ? filters.ids.indexOf(open.id) : -1
+    return fromTill && at >= 0 ? filters.ids.slice(at + 1).flatMap((id) => all?.find((row) => row.id === id) ?? [])[0] : undefined
+  }
+  async function findNext() {
+    const { data: now, isSuccess } = await refetch()
+    return isSuccess ? nextIn(now.pages.flatMap(({ products }) => products)) ?? 'ไม่มีตัวถัดไปที่ยังค้างแล้ว' : 'ยังไม่ได้เปิดตัวถัดไป เพราะไม่ทราบว่าตัวใดยังค้าง ลองอีกครั้ง'
+  }
+
   function show(row?: ProductToSell, toPrice = false) {
     // From another product: where the first one was opened.
     if (!open) {
@@ -116,6 +134,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, o
 
   return (
     <Page title={title}>
+      {toOpen && tried?.id === toOpen && tried.isGone && <Notice kind="warn" title="สินค้าที่กดมาไม่ค้างแล้ว">อาจมีคนยืนยันหรือแก้ไปก่อน{rows && rows.length > 0 && ' ตัวที่ยังค้างอยู่ในรายการด้านล่าง'}</Notice>}
       {mayEdit && <div><Button onClick={() => { opener.current = document.activeElement; setIsAdding(true) }}><Plus className="size-5" />เพิ่มสินค้า</Button></div>}
       <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_13rem_15rem]">
         <TextField label="ค้นด้วยชื่ออังกฤษ ชื่อไทย ชื่อสามัญ ตัวยา ความแรง หรือบาร์โค้ด" type="search" autoComplete="off" maxLength={100} value={typed} onChange={setTyped} error={wrongWords} onKeyDown={onKeyDown} />
@@ -143,7 +162,7 @@ export function ProductsPage({ title, mayEdit, mayClassify, mayPrice, maySend, o
         setOpen(justTyped(id, details))
         void client.invalidateQueries({ queryKey: getListProductsQueryKey() })
       }} />}
-      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} rowAt={openRow && dataUpdatedAt} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} maySend={maySend} onReceive={onReceive} renderLabels={renderLabels} isNew={!!added} atPrice={atPrice} stock={stock?.inDetails(openRow ?? open, among(open.id), typed)} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={(row) => show(row)} onClose={() => { setOpen(undefined); onSearch?.(searchOf(filters), true) }} />}
+      {open && <ProductDialog key={open.id} row={openRow ?? open} isCurrent={isCurrent} rowAt={openRow && dataUpdatedAt} mayEdit={mayEdit} mayClassify={mayClassify} mayPrice={mayPrice} maySend={maySend} onReceive={onReceive} renderLabels={renderLabels} isNew={!!added} atPrice={atPrice} stock={stock?.inDetails(openRow ?? open, among(open.id), typed)} begunWith={added} focusAfter={() => (opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : said.current)} onOpen={(row) => show(row)} onNext={nextIn(rows) && findNext} onClose={() => { setOpen(undefined); onSearch?.(searchOf(filters), true) }} />}
     </Page>
   )
 }

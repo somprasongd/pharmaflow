@@ -220,6 +220,14 @@ func TestACutAtAnotherTimeThanTheShopSet(t *testing.T) {
 		equal(t, one.scenario, s.takes(t, till, ofShift(1, 1, "open", ``), text), "ok ok")
 		equal(t, one.scenario, s.rows(t, "select concat_ws(' ', kind, array_to_string(checks, '+')) from sale.shift_event where device_seq = 2 order by id"), "cut "+one.checks+", open ")
 	}
+	early := strings.Replace(cut(1, 2, 2), tenOClock, "2026-07-31T10:00:00+07:00", 1)
+	for _, all := range [][]any{{ofShift(1, 1, "open", ``), early}, {early, ofShift(1, 1, "open", ``)}} {
+		s.forgets(t)
+		s.goes(t, all...)
+		equal(t, "PAY-08/S31 before it was opened", s.states(t, ofAugust), "10:02 open after 10:00 null, 10:01 waits 10:00 null cut_other")
+	}
+	s.goes(t, strings.Replace(cut(2, 3, 3), tenOClock, "2026-07-30T10:00:00+07:00", 1))
+	equal(t, "PAY-08/S31 before the cut that it goes on after", s.states(t, ofAugust), "10:03 open after 10:00 null, 10:02 waits 10:00 after 10:00 null cut_other, 10:01 waits 10:00 null cut_other")
 	equal(t, "PAY-08/S32 a clock that is ahead", s.takes(t, second, strings.Replace(cut(1, 2, 2), "2026-08-01T10:02", "2399-08-01T10:02", 1))+" "+s.rows(t, "select checks::text from sale.shift_event where device_id = 2 and kind = 'cut'"), "ok {time_wrong}")
 }
 
@@ -305,7 +313,7 @@ func TestWhoMovedCashUsedTheDevice(t *testing.T) {
 		{"PAY-08/S41 somebody else", "on3", "1", "5 " + StaffNotUnlocked},
 		{"PAY-08/S41 a wrong PIN", "off1/wrong", "1", "5 " + StaffPINWrong},
 		{"PAY-08/S41 during a pause", "off1/right/paused", "1", "5 " + StaffInPause},
-		{"PAY-08/S41 something did not come", "on1 idle gap", "1", "5 " + StaffUnproven},
+		{"PAY-08/S41 something did not come", "on1 idle gap", "1", "5 " + untilAllCame},
 		{"PAY-08/S42 it does not say who", "on3", "null", "5 " + StaffUnknown},
 		{"PAY-08/S42 nobody of this shop", "on3", "99", "5 " + StaffNotHere},
 	} {
@@ -332,4 +340,87 @@ func TestWhoMovedCashUsedTheDevice(t *testing.T) {
 		listed := slices.DeleteFunc(page.Shifts[0].Checks, func(why string) bool { return why == NotOpened })
 		equal(t, fmt.Sprintf("PAY-08/S42 who may see it: %t", sees), fmt.Sprint(listed, one.Events[0].Checks, one.Events[1].Checks), want)
 	}
+
+	looks := func(when, want string) { // what who may see the cash sees of the money, in the list and on its own
+		page, err := d.shifts(t.Context(), till, true, time.Now(), saleapi.ListShiftsParams{From: new(time.Now().AddDate(0, 0, -6).Format(time.DateOnly))})
+		if err != nil || len(page.Shifts) != 1 {
+			t.Fatal(err, body(page.Shifts))
+		}
+		one, err := d.shift(t.Context(), till, true, page.Shifts[0].Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, when, strings.Join(page.Shifts[0].Checks, " ")+", "+strings.Join(one.Events[0].Checks, " "), strings.TrimSpace(NotOpened+" "+want)+", "+want)
+	}
+	begun := time.Now().Add(-100 * time.Hour)
+	for _, c := range []struct{ first, second, want string }{{"off1/right", "b1", ""}, {"off1/right", "lock", StaffNotUnlocked}, {"off1/right", "off3/right", StaffNotUnlocked}, {"off1/wrong", "b1", StaffPINWrong}} {
+		for _, order := range orders([]string{"1", "2", "3"}) {
+			d.begin(t)
+			came, kept := c.first+" "+c.second+" "+strings.Join(order, ""), ""
+			for i, n := range order {
+				at, _ := strconv.Atoi(n)
+				d.seq, d.at = at-1, begun.Add(time.Duration(at)*time.Hour)
+				if n == "3" {
+					kept = sends("", cashOut, "1")
+				} else {
+					d.does(t, "0:"+map[string]string{"1": c.first, "2": c.second}[n])
+				}
+				if kept != "" && i < 2 && c.second == "b1" {
+					looks(fmt.Sprint("PAY-08/S41 not all came, ", i+1, " of ", came), StaffUnproven)
+				}
+			}
+			looks("PAY-08/S41 "+came, c.want)
+			equal(t, "PAY-08/S41 what is kept stays", d.rows(t, "select concat_ws(' ', amount, user_check) from sale.shift_event"), kept)
+			d.does(t, "series")
+			looks("PAY-08/S41 also with a new series, "+came, c.want)
+		}
+	}
+	d.begin(t)
+	d.does(t, "off1/right gap")
+	equal(t, "PAY-08/S43 not sure", sends(time.Now().Add(-time.Hour).Format(time.RFC3339), cashOut, "1"), "5 "+StaffUnproven)
+	d.seq = 1
+	d.does(t, "0:lock")
+	looks("PAY-08/S43 once a lock came", StaffUnproven)
+}
+
+func TestWhatIsInAShiftAfterACut(t *testing.T) {
+	s := setupCuts(t, setup(t))
+	const left, next = "1, หน้าร้าน (A) 2026-08-01 10:02 เปิดต่อจากการตัดยอด 10:00 | 0", "1, หน้าร้าน (A) 2026-08-01 10:06 คนเปิด: สมมติ เจ้าของ | 0"
+	open, itsCut, bill := ofShift(1, 1, "open", ``), cut(1, 2, 2), forCash(7, 70)
+	bill.series = "A2"
+	before := func() { s.placed(t, "A2", 8) }
+	for _, c := range []struct {
+		what string
+		all  []any
+		then func()
+		want string
+	}{
+		{"a bill of a new series that came before the cut", []any{bill, open, itsCut}, func() {}, left},
+		{"and after it", []any{open, itsCut, bill}, func() {}, left},
+		{"a return of a new series", []any{open, itsCut}, before, left},
+		{"a bill that nobody could read", []any{open, itsCut, ofBill{3, "A", "{"}}, func() {}, left},
+		{"what is in the next shift", []any{open, itsCut, fromSeries("A2", ofShift(3, 6, "open", ``)), bill}, before, next},
+		{"what is in the next shift of the series", []any{open, itsCut, ofShift(3, 6, "open", ``), bill, forCash(8, 70)}, func() { s.placed(t, "A", 9); before() }, next},
+	} {
+		s.forgets(t)
+		s.run(t, `truncate sale.bill_series cascade; insert into sale.bill_series (shop_id, device_id, n, name, store, epoch, created_at) select 1, 1, n, (array['A', 'A2'])[n], gen_random_uuid(), 'made up', '2026-01-02Z' from generate_series(1, 2) n`)
+		s.record(t, second, 9, sold(soaps(1, 1000))) // for the return
+		s.goes(t, c.all...)
+		c.then()
+		equal(t, "PAY-08/S39 "+c.what, s.openShifts(t, till), c.want)
+	}
+	s.forgets(t)
+	s.goes(t, ofShift(1, 1, "open", ``), forCash(2, 70))
+	on := func(day int) (n int64) {
+		if err := dbtest.Read(t, s.db, till, func(ctx context.Context, r db.Reader) (err error) {
+			_, n, err = OpenShifts(ctx, r, false, time.Date(2026, 8, day, 0, 0, 0, 0, thai))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	equal(t, "PAY-08/S39 that somebody opened", fmt.Sprint(on(1), on(2), on(3)), "0 1 1")
+	s.goes(t, cut(1, 2, 3), forCash(4, 70))
+	equal(t, "PAY-08/S39 that began yesterday, and before", fmt.Sprint(on(1), on(2), on(3)), "0 0 1")
 }
