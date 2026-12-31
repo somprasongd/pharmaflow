@@ -60,8 +60,8 @@ function linesIn(field: LabelLineField, typed: string, base: OwnLine[]): OwnLine
   const [upTo, since] = [(n: number) => plainText(joined(before.slice(0, n))), (n: number) => plainText(joined(before.slice(n)))]
   let [head, tail] = [0, before.length]
   for (let n = 1; n <= before.length && `${text} `.startsWith(`${upTo(n)} `); n++) head = n
-  const room = text.length - upTo(head).length
-  for (let n = before.length - 1; n >= head && ` ${text}`.endsWith(` ${since(n)}`) && (head === 0 || since(n).length < room); n--) tail = n
+  const [least, room] = [head, text.length - upTo(head).length + (head ? 0 : 1)]
+  for (let n = before.length - 1; n >= least && ` ${text}`.endsWith(` ${since(n)}`) && since(n).length < room; n--) tail = n
   const between = () => text.slice(upTo(head).length, text.length - since(tail).length).trim()
   // Words that stand at a phrase may turn it round, so it is no phrase any more.
   if (between() && head === tail) [head, tail] = [Math.max(0, head - 1), Math.min(before.length, tail + 1)]
