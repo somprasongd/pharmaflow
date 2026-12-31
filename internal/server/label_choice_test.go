@@ -56,9 +56,15 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 		does(1, "POST", "/api/products", "{"+details("5", fmt.Sprint("Made-up ", n)), http.StatusCreated)
 	}
 	exec("insert into catalog.shop_product (shop_id, product_id) select s, id from catalog.product, unnest(array[1, 2]) s")
+	// Somebody is at the screens all the time. On a busy machine this test takes longer than the two minutes after which they lock.
+	atTheScreens := func() {
+		t.Helper()
+		exec("update org.staff_unlock set active_at = now()")
+	}
 	version := 1
 	change := func(device int, strength, name string, more ...string) { // more: what to write in place of what
 		t.Helper()
+		atTheScreens()
 		body := details(strength, name)
 		if len(more) > 0 && !strings.Contains(body, more[0]) {
 			t.Fatal(more)
@@ -187,6 +193,7 @@ func TestChosenLabelOfAChangedDrug(t *testing.T) {
 	versions, legal := map[int]int{1: version, 2: 1}, map[int]int{}
 	saves := func(product int, name string, more ...string) {
 		t.Helper()
+		atTheScreens()
 		does(1, "POST", fmt.Sprintf("/api/products/%d/change", product), fmt.Sprintf(`{"version": %d, `, versions[product])+strings.NewReplacer(more...).Replace(details("5", name)), http.StatusNoContent)
 		versions[product]++
 	}
