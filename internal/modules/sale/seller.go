@@ -23,6 +23,7 @@ type proof struct {
 	duty  func(context.Context, db.Reader) (org.DutyState, error) // see onDuty. Nil: nobody asks, as nothing says from where the bill came
 	// isClockOther: the clock of the device was not that of the server when it sent the bill.
 	isClockOther bool
+	isUnknown    bool // nobody can tell who used it, or nobody asked: it does not say who, or when
 	isRestored   bool // the server was restored since the bill was sold, or nobody can tell
 }
 
@@ -31,9 +32,9 @@ type proof struct {
 func whoSold(ctx context.Context, tx *db.Tx, b Bill, with SoldWith, row saledb.AddSentParams, isClockOther bool) (proof, error) {
 	at, isMoment := moment(time.RFC3339, b.SoldAt)
 	if b.Seller == nil || !isMoment || at.After(time.Now().Add(fastClock)) { // each has a reason of its own
-		return proof{}, nil
+		return proof{isUnknown: true}, nil
 	}
-	unproven, use := proof{why: SellerUnproven}, org.Use{Device: tx.Actor().Device, Staff: *b.Seller, Series: row.Series, At: at, Slack: fastClock}
+	unproven, use := proof{why: SellerUnproven, isUnknown: true}, org.Use{Device: tx.Actor().Device, Staff: *b.Seller, Series: row.Series, At: at, Slack: fastClock}
 	if row.Seq != nil {
 		use.Seq = *row.Seq
 	}

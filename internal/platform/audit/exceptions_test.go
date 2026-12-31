@@ -480,6 +480,8 @@ var hidden = map[string]string{
 	"sale.sale_return.device_id":    "the entry has the device",
 	"sale.sale_return.content":      "every byte that a device sent, with the reason, which may say something about health. The server may not change it, and the row keeps it",
 	"sale.sale_return.happened_at":  "a time that a device said. The server may not change it, and the row keeps it",
+	"sale.sale_return.used_by":      "who used the device, when returned_by did not. It hangs on a PIN, so only the queue asks for it. The server may not change it, and the row keeps it",
+	"sale.sale_return.is_unproven":  "as used_by: nobody can tell who that was",
 	"sale.sale_return.listed_at":    "the database makes it from happened_at and created_at",
 	"sale.sale_return.series":       "a name of a counter. The server may not change it, and the row keeps it",
 	"sale.sale_return.device_seq":   "a number. The server may not change it, and the row keeps it",

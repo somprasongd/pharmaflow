@@ -46,6 +46,8 @@ import type {
   ListBillsParams,
   ListForOwnerParams,
   ListShiftsParams,
+  OfflineReturnResults,
+  OfflineReturns,
   OwnerListPage,
   ProblemResponse,
   SaleSet,
@@ -877,6 +879,107 @@ export const useSendLabelPrints = <TError = ProblemResponse,
         TContext
       > => {
       return useMutation(getSendLabelPrintsMutationOptions(options), queryClient);
+    }
+    export type sendOfflineReturnsResponse200 = {
+  data: OfflineReturnResults
+  status: 200
+}
+
+export type sendOfflineReturnsResponseDefault = {
+  data: ProblemResponse
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type sendOfflineReturnsResponseSuccess = (sendOfflineReturnsResponse200) & {
+  headers: Headers;
+};
+export type sendOfflineReturnsResponseError = (sendOfflineReturnsResponseDefault) & {
+  headers: Headers;
+};
+
+export type sendOfflineReturnsResponse = (sendOfflineReturnsResponseSuccess | sendOfflineReturnsResponseError)
+
+export const getSendOfflineReturnsUrl = () => {
+
+
+
+
+  return `/api/offline-returns`
+}
+
+/**
+ * Only of bills that this device sold. The customer has the money, so what a return says is no reason to refuse it: people get to see what cannot be right, and the device does not hear of that. Send the bills first. Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill. The shop and the device are those that signed in. After the server was restored send them again, after their bills.
+ * @summary Give the server the returns that this device made without it, also when it is locked
+ */
+export const sendOfflineReturns = async (offlineReturns: OfflineReturns, options?: RequestInit): Promise<sendOfflineReturnsResponse> => {
+
+  const res = await fetch(getSendOfflineReturnsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(offlineReturns)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: sendOfflineReturnsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as sendOfflineReturnsResponse
+}
+
+
+
+
+
+export const getSendOfflineReturnsMutationKey = () => ['sendOfflineReturns'] as const;
+
+export const getSendOfflineReturnsMutationOptions = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOfflineReturns>>, TError,SendOfflineReturnsMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof sendOfflineReturns>>, TError,SendOfflineReturnsMutationVariables, TContext> => {
+
+const mutationKey = getSendOfflineReturnsMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendOfflineReturns>>, SendOfflineReturnsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendOfflineReturns(data,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendOfflineReturnsMutationResult = NonNullable<Awaited<ReturnType<typeof sendOfflineReturns>>>
+    export type SendOfflineReturnsMutationBody = OfflineReturns
+    export type SendOfflineReturnsMutationError = ProblemResponse
+    export type SendOfflineReturnsMutationVariables = {data: OfflineReturns}
+
+    /**
+ * Only of bills that this device sold. The customer has the money, so what a return says is no reason to refuse it: people get to see what cannot be right, and the device does not hear of that. Send the bills first. Any order, and sent again each gets the same answer. 503 and 500: send all of them again later. 401 as for sendBill. The shop and the device are those that signed in. After the server was restored send them again, after their bills.
+ * @summary Give the server the returns that this device made without it, also when it is locked
+ */
+export const useSendOfflineReturns = <TError = ProblemResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendOfflineReturns>>, TError,SendOfflineReturnsMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendOfflineReturns>>,
+        TError,
+        SendOfflineReturnsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendOfflineReturnsMutationOptions(options), queryClient);
     }
     export type listBillQueueResponse200 = {
   data: BillQueuePage

@@ -174,9 +174,13 @@ func isSame(first, body []byte, why string) bool {
 
 // keep writes that something came, and refuses what would be too much. The caller holds the lock of the device.
 func keep(ctx context.Context, tx *db.Tx, row saledb.AddSentParams, others []int64) error {
+	row.Parties, row.HasAllParties = partiesBut(others, row.Body)
+	return addKept(ctx, tx, row)
+}
+
+func addKept(ctx context.Context, tx *db.Tx, row saledb.AddSentParams) error {
 	q := saledb.New(tx)
 	row.Shop, row.Device = tx.Actor().Shop, tx.Actor().Device
-	row.Parties, row.HasAllParties = partiesBut(others, row.Body)
 	if err := q.AddSent(ctx, row); err != nil {
 		return err
 	}

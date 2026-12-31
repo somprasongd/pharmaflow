@@ -1137,6 +1137,39 @@ func (q *Queries) LotsOfSale(ctx context.Context, arg LotsOfSaleParams) ([]LotsO
 	return items, nil
 }
 
+const lotsTakenOut = `-- name: LotsTakenOut :many
+select l.id from stock.lot l where l.shop_id = $1::bigint and l.product_id = any ($2::bigint[])
+  and (exists (select from stock.stock_balance b where b.shop_id = l.shop_id and b.lot_id = l.id and b.status <> 'sellable' and b.qty > 0)
+    or exists (select from stock.stock_movement m where m.shop_id = l.shop_id and m.lot_id = l.id and m.type in ('quarantine_in', 'to_destroy') and m.created_at >= $3::timestamptz))
+`
+
+type LotsTakenOutParams struct {
+	Shop     int64
+	Products []int64
+	Since    pgtype.Timestamptz
+}
+
+// The lots of these products of which some is apart or given up now, whenever and why, or somebody put some there from then on.
+func (q *Queries) LotsTakenOut(ctx context.Context, arg LotsTakenOutParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, lotsTakenOut, arg.Shop, arg.Products, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lotsToTake = `-- name: LotsToTake :many
 with locked as materialized (
   select l.id, l.product_id, l.exp_date, l.unit_cost from stock.lot l
