@@ -300,3 +300,12 @@ func TestWhatIsNoCountLater(t *testing.T) {
 		}
 	}
 }
+
+// The money of a return was there when somebody said what was in the drawer, and also when somebody counted.
+func TestAReturnFromBeforeWhatSomebodySaid(t *testing.T) {
+	s := setupCuts(t, setupReturns(t))
+	s.goes(t, ofShift(1, 3, "open", `,"amountSatang":5000`), cut(1, 2, 4), settles(2, 5, 5000, `,"isClosing":false,"unknownReturns":["`+event(2)+`"]`, 1))
+	s.comesBack(t, numbered{0, 2, "A", 2, asks(1000, back(1, 1, 1, unchecked))})
+	all := s.shiftsFor(t, true, ofAugust).Shifts
+	equal(t, "PAY-08/S72 PAY-08/S83 nothing was taken off, so nothing says so", body([]any{all[1].Cash.CountedSatang, all[1].Cash.DifferenceSatang, all[1].Cash.UnpaidSatang, all[0].Cash.FloatSatang}), "[5000,0,null,4000]")
+}

@@ -97,12 +97,14 @@ func TestShiftsThatNobodyKnowsOf(t *testing.T) {
 	const waits, unknown = "1 หน้าร้าน (A) 01 10:00 รอนับเงินหลังตัดยอด 1 รอบ", "unknown late: 1 หน้าร้าน (A) 01 10:00 ยังไม่ทราบว่านับแล้วหรือยัง เซิร์ฟเวอร์ไม่ได้ข่าวจากเครื่องตั้งแต่ 1 ส.ค. 2569 "
 	s.goes(t, ofShift(1, 1, "open", opens), cut(1, 2, 2))
 	s.heardAt(t, "10:02", 1)
-	equal(t, "PAY-08/S112 there is time still", s.toCount(t, till, "10:30:00"), "waits: "+waits)
+	equal(t, "PAY-08/S112 there is time still", s.toCount(t, till, "10:30:00"), "waits: "+waits+" ตามข่าวล่าสุดจากเครื่องเมื่อ 1 ส.ค. 2569 10:02")
 	equal(t, "PAY-08/S112 silent since before that was over", s.toCount(t, till, "10:31:00"), unknown+"10:02 · ตัดยอดแล้ว 1 รอบ")
 	whole, err := s.shift(t.Context(), till, false, 1)
 	equal(t, "PAY-08/S119 the list, in time and after it, and the shift", fmt.Sprint(s.unheard(t, "10:30:00"), s.unheard(t, "10:31:00"), whole.Shift.UnheardSince.In(thai).Format(" 15:04 "), err), "0 1 10:02 <nil>")
 	s.run(t, "update org.staff_unlock set active_at = '2026-08-01 10:30+07' where device_id = 1")
 	equal(t, "PAY-08/S112 somebody worked there after it", s.toCount(t, till, "10:31:00"), "late: "+waits)
+	page, err := s.shifts(t.Context(), till, false, time.Date(2026, 8, 1, 22, 0, 0, 0, thai), saleapi.ListShiftsParams{})
+	equal(t, "PAY-08/S112 PAY-08/S119 and it is silent since, so both say when that was", fmt.Sprint(s.toCount(t, till, "22:00:00"), page.Shifts[1].HeardAt.In(thai).Format(" 15:04 "), page.Shifts[1].UnheardSince, err), "late: "+waits+" ตามข่าวล่าสุดจากเครื่องเมื่อ 1 ส.ค. 2569 10:30 10:30 <nil> <nil>")
 	s.run(t, "update cash.shift_cutoff set minute = 635")
 	equal(t, "PAY-08/S112 PAY-08/S113 silent when the next cut was to come", s.toCount(t, till, "10:36:00"), unknown+"10:30 · ตัดยอดแล้ว 1 รอบ")
 
@@ -143,15 +145,33 @@ func TestShiftsThatNobodyKnowsOf(t *testing.T) {
 	s.goes(t, ofShift(1, 1, "open", opens))
 	s.heardAt(t, "09:00", 1)
 	equal(t, "PAY-08/S111 a shop without times", s.toCount(t, till, "12:00:00"), "")
+	s.goes(t, cut(1, 2, 2))
+	s.heardAt(t, "10:32", 1)
+	id = s.rows(t, "select min(id)::text from sale.shift_event")
+	equal(t, "PAY-08/S111 one that was cut before the times were gone", s.toCount(t, till, "10:30:00")+", "+s.toCount(t, till, "10:30:01"), strings.ReplaceAll("waits: "+waits+", late: "+waits, ": 1 ", ": "+id+" "))
+	s.forgets(t)
+	s.goes(t, ofShift(1, 1, "open", opens), strings.Replace(cut(1, 2, 2), tenOClock, "2099-01-01T10:00:00+07:00", 1))
+	s.heardAt(t, "10:02", 1)
+	if got := s.toCount(t, till, "10:06:00"); !strings.Contains(got, "01 10:02 รอนับเงิน") {
+		t.Errorf("PAY-08/S109 a clock that is years ahead counts from when it came: %s", got)
+	}
 }
 
 func TestACutShiftThatNobodyCanCount(t *testing.T) {
 	const why = "ข้อมูลในเครื่องหาย"
 	const cannot = "passed: 1 หน้าร้าน (A) 01 10:01 คนเปิด: สมมติ เจ้าของ"
-	for _, one := range []struct{ scenario, sql, want string }{
-		{"PAY-08/S114 the device has another store", "insert into sale.bill_series (shop_id, device_id, n, name, store) values (1, 1, 2, 'A2', gen_random_uuid())", cannot},
-		{"PAY-08/S114 another series of the same store", "insert into sale.bill_series (shop_id, device_id, n, name, store) select 1, 1, 2, 'A2', store from sale.bill_series where name = 'A' and shop_id = 1", ""},
-		{"PAY-08/S115 it was revoked", "update org.device set revoked_at = now(), revoked_by = 1, revoked_reason = 'สมมติ' where id = 1", cannot},
+	const again = "insert into sale.bill_series (shop_id, device_id, n, name, store) values (1, 1, 2, 'A2', gen_random_uuid()), (1, 1, 3, 'A3', gen_random_uuid())"
+	anew := func(series string) []any { return []any{fromSeries(series, ofShift(9, 8, "open", opens))} }
+	for _, one := range []struct {
+		scenario, sql string
+		then          []any
+		want          string
+	}{
+		{"PAY-08/S114 another store opened one", again, anew("A3"), cannot},
+		{"PAY-08/S114 the browser has another store, twice, and keeps its shifts", again, nil, ""},
+		{"PAY-08/S114 the same store opened one, as nobody could read the last", again, anew("A"), ""},
+		{"PAY-08/S114 the same store opened one after a count that was for later ones", again, append([]any{cut(2, 3, 3), settles(3, 4, 5, `,"isClosing":true`, 2)}, anew("A")...), ""},
+		{"PAY-08/S115 it was revoked", "update org.device set revoked_at = now(), revoked_by = 1, revoked_reason = 'สมมติ' where id = 1", nil, cannot},
 	} {
 		s := setupCuts(t, setup(t))
 		s.goes(t, ofShift(1, 1, "open", opens), cut(1, 2, 2))
@@ -160,6 +180,8 @@ func TestACutShiftThatNobodyCanCount(t *testing.T) {
 		equal(t, one.scenario+", before", s.toCount(t, till, "10:32:00"), waits)
 		equal(t, "PAY-08/S116 it can be counted", s.acks(t, till, 1, why), "shift_not_passed")
 		s.run(t, one.sql)
+		s.goes(t, one.then...)
+		s.heardAt(t, "10:31", 1)
 		if one.want == "" {
 			equal(t, one.scenario, s.toCount(t, till, "10:32:00")+" "+s.acks(t, till, 1, why), waits+" shift_not_passed")
 			continue
@@ -170,8 +192,14 @@ func TestACutShiftThatNobodyCanCount(t *testing.T) {
 		equal(t, one.scenario+" PAY-08/S35 PAY-08/S119 it waits no more", s.states(t, waiting), "")
 		equal(t, one.scenario+": with no reason, and with one", s.acks(t, till, 1, " ")+" "+s.acks(t, till, 1, why), "invalid ok")
 		equal(t, one.scenario+": it is gone", s.toCount(t, till, "10:32:00"), "")
-		if last := s.shiftPage(t, ofAugust).Shifts; !last[1].IsPassed || last[1].CutAt == nil || last[0].IsPassed != (one.scenario[8:11] == "115") {
+		last := s.shiftPage(t, ofAugust).Shifts
+		if first := last[len(last)-1]; !first.IsPassed || first.CutAt == nil || last[0].IsPassed != (one.then == nil) {
 			t.Errorf("%s: %s", one.scenario, body(last))
+		}
+		if one.then != nil {
+			equal(t, one.scenario+": the browser from before comes back, and somebody counts there", s.takes(t, till, settles(2, 3, 5, "", 1))+" "+s.states(t, waiting), "ok ")
+			last = s.shiftPage(t, ofAugust).Shifts
+			equal(t, one.scenario+": it is counted", fmt.Sprint(last[len(last)-1].IsClosed, last[len(last)-1].IsPassed), "true false")
 		}
 	}
 }

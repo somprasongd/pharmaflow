@@ -1,5 +1,5 @@
 // Package cash looks after when a shop wants its shifts cut (PAY-08). The shifts themselves and the money that goes in and out
-// belong to sale, as what a shift should have is worked out from its bills. No device cuts a shift yet.
+// belong to sale, as what a shift should have is worked out from its bills.
 package cash
 
 import (
@@ -45,6 +45,9 @@ func (t Time) Weekdays() []int32 {
 	}
 	return out
 }
+
+// DefaultToCount is ToCount of a shop that never said, as ReadPlan has it too.
+const DefaultToCount = 30 * time.Minute
 
 // Cutoffs are what a device has to know of the plan of its shop.
 type Cutoffs struct {

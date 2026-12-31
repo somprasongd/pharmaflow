@@ -399,7 +399,7 @@ test('PAY-08/S117 one that was cut and nobody can count any more says why, and n
   me.rights = ['view-expected-cash']
   one = (id) => ({ shift: shift(id, { ...waits, isPassed: true, cash: cash({ differenceSatang: null }) }), events: [] })
   await open('/sale/shifts?shift=1')
-  for (const words of ['ไม่ได้รับการนับเงินของรอบนี้ และนับที่เครื่องขายไม่ได้แล้ว', 'ข้อมูลของรอบนี้ไม่อยู่ในเครื่องนั้นแล้ว', 'ตัดยอดแล้ว ไม่ได้รับการนับ', 'ผลต่างไม่ทราบ']) expect(dialog()).toContain(words)
+  for (const words of ['ไม่ได้รับการนับเงินของรอบนี้ และนับที่เครื่องขายไม่ได้แล้ว', 'เครื่องเปิดรอบใหม่จากเบราว์เซอร์อื่นหรือหลังข้อมูลหาย', 'ตัดยอดแล้ว ไม่ได้รับการนับ', 'ผลต่างไม่ทราบ']) expect(dialog()).toContain(words)
   expect(dialog()).not.toMatch(/รอนับ|ยังไม่นับ|เครื่องเปิดรอบใหม่ไปแล้ว/)
 })
 test.each<[string, object, string]>([['was cut', { cutAt }, 'ตัดยอดแล้ว 28 ธ.ค. 2569 18:00'], ['should have been', {}, 'ถึงเวลาปิดยอด']])('PAY-08/S119 one that %s, and of whose device the server heard nothing since, is told as in the pending work', async (_what, more, words) => {
@@ -408,6 +408,11 @@ test.each<[string, object, string]>([['was cut', { cutAt }, 'ตัดยอด�
   await open('/sale/shifts?shift=1')
   for (const its of [`ยังไม่ทราบว่านับแล้วหรือยัง เซิร์ฟเวอร์ไม่ได้ข่าวจากเครื่องตั้งแต่ 28 ธ.ค. 2569 17:50 · ${words}`, 'ผลต่างไม่ทราบ']) expect(dialog()).toContain(its)
   expect(dialog()).not.toMatch(/รอนับ|ยังไม่นับ|ยังไม่ปิด|เปิดอยู่/)
+})
+test('PAY-08/S119 one that waits says of when that is, once the server heard nothing for a while', async () => {
+  one = (id) => ({ shift: shift(id, { ...waits, heardAt: '2026-12-28T11:40:00Z' }), events: [] })
+  await open('/sale/shifts?shift=1')
+  expect(dialog()).toContain('รอนับ ตัดยอด 28 ธ.ค. 2569 18:00 · ตามข่าวล่าสุดจากเครื่องเมื่อ 28 ธ.ค. 2569 18:40')
 })
 const goesOn = { ...opened, openedAt: '2026-12-28T11:20:00Z', openedAtCut: cutAt, openedById: null, openedByName: null, isByProgram: true, floatSatang: null }
 

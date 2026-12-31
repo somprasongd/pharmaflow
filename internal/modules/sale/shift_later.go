@@ -237,13 +237,14 @@ func (c laterCounts) compare(rows []saledb.ListShiftsRow, all []madeShift) {
 			continue // in another series than the opening, so nobody can tell what came before it
 		}
 		counted := *next.out.Cash.FloatSatang
+		var paid int64
 		if isSaid { // the money of a return from before that was in both, and the float of the next one is without it
-			paid, _ := next.stillIn(&saledb.EventsOfShiftsRow{}, append(chain[:first+1:first+1], c.after[key]), places)
+			paid, _ = next.stillIn(&saledb.EventsOfShiftsRow{}, append(chain[:first+1:first+1], c.after[key]), places)
 			counted += paid
 		}
 		to.CountedSatang = &counted
-		if next.counted.Unpaid > 0 {
-			to.UnpaidSatang = &next.counted.Unpaid
+		if unpaid := next.counted.Unpaid - paid; unpaid > 0 { // what was taken off
+			to.UnpaidSatang = &unpaid
 		}
 		if to.ExpectedSatang != nil {
 			to.DifferenceSatang = new(counted - *to.ExpectedSatang)

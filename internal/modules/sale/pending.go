@@ -83,8 +83,11 @@ type toCount struct {
 // cutShifts are those of the shop of r that wait for a count, by their devices, the one that waits longest first, and those that are open though the time to cut them went by unheard.
 func cutShifts(ctx context.Context, r db.Reader, now time.Time) (all []toCount, dues []saledb.ListShiftsRow, err error) {
 	plan, err := cash.CutoffsOf(ctx, r)
-	if err != nil || plan == nil { // no device ever heard of a time
+	if err != nil {
 		return nil, nil, err
+	}
+	if plan == nil { // after the server was restored a device may still send that it cut one
+		plan = &cash.Cutoffs{ToCount: cash.DefaultToCount}
 	}
 	rows, devices, err := listShifts(ctx, r, saledb.ListShiftsParams{Closed: new(false), Passed: new(false), Since: everyDay[0], Until: everyDay[1], Most: mostToCount})
 	if err != nil || len(rows) == 0 {
@@ -128,7 +131,10 @@ func cutShifts(ctx context.Context, r db.Reader, now time.Time) (all []toCount, 
 	return all, dues, err
 }
 
-// readUnheard is readShifts, and says of those that wait what the pending work says: since when nobody here can tell whether somebody counted.
+// isOld reports whether it is long since the server heard of the device, so that people have to know when that was.
+func (c *toCount) isOld(now time.Time) bool { return now.Sub(c.heard) > 5*time.Minute }
+
+// readUnheard is readShifts, and says of those that wait what the pending work says: since when nobody here can tell whether somebody counted, or of when it is that nobody did.
 func readUnheard(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, devices map[int64]org.Device, seesCash bool, now time.Time) ([]madeShift, error) {
 	all, err := readShifts(ctx, r, rows, devices, seesCash)
 	if err != nil || !slices.ContainsFunc(all, func(one madeShift) bool { return !one.out.IsClosed && !one.out.IsPassed }) {
@@ -137,8 +143,12 @@ func readUnheard(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow, 
 	waits, dues, err := cutShifts(ctx, r, now)
 	for i, row := range rows {
 		out, isDue := &all[i].out, slices.ContainsFunc(dues, func(due saledb.ListShiftsRow) bool { return due.ID == row.ID })
-		if at := slices.IndexFunc(waits, func(one toCount) bool { return one.isUnknown && one.first.DeviceID == row.DeviceID }); at >= 0 && (isDue || row.CutAt.Valid && !out.IsClosed && !out.IsPassed) {
+		at, isWaiting := slices.IndexFunc(waits, func(one toCount) bool { return one.first.DeviceID == row.DeviceID }), row.CutAt.Valid && !out.IsClosed && !out.IsPassed
+		switch {
+		case at >= 0 && waits[at].isUnknown && (isDue || isWaiting):
 			out.UnheardSince = &waits[at].heard
+		case at >= 0 && isWaiting && waits[at].isOld(now):
+			out.HeardAt = &waits[at].heard
 		}
 	}
 	return all, err
@@ -158,6 +168,9 @@ func ShiftsToCount(ctx context.Context, r db.Reader, late, unknown bool, now tim
 			continue
 		}
 		detail := fmt.Sprintf("รอนับเงินหลังตัดยอด %d รอบ", one.n)
+		if one.isOld(now) {
+			detail += " ตามข่าวล่าสุดจากเครื่องเมื่อ " + shortTime(one.heard)
+		}
 		if one.isUnknown {
 			detail = fmt.Sprintf("ยังไม่ทราบว่านับแล้วหรือยัง เซิร์ฟเวอร์ไม่ได้ข่าวจากเครื่องตั้งแต่ %s · ", shortTime(one.heard))
 			if one.n > 0 {

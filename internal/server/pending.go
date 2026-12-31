@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -117,7 +118,7 @@ func products(find func(context.Context, db.Reader) ([]string, error)) func(cont
 	}
 }
 
-const askDevice = "ต่อเน็ตที่เครื่องนั้นให้ส่งข้อมูล ยังไม่ได้นับก็นับเงินทั้งลิ้นชัก"
+const askDevice = "ไปดูที่เครื่องนั้น ยังไม่ได้นับก็นับเงินทั้งลิ้นชัก นับแล้วแต่เน็ตหลุดก็ต่อเน็ตให้ส่งข้อมูล"
 
 func shifts(passed bool) func(context.Context, db.Reader) (report.Listed, error) {
 	return listed(func(ctx context.Context, r db.Reader, now time.Time) ([]sale.OpenShift, int64, error) {
@@ -140,7 +141,7 @@ func listed(find func(context.Context, db.Reader, time.Time) ([]sale.OpenShift, 
 			out.Items = append(out.Items, report.Item{Title: one.Device, Detail: one.Detail, Since: one.Since, OpenAt: fmt.Sprintf("/sale/shifts?shift=%d", one.ID)})
 		}
 		if len(all) > 0 {
-			out.More = sale.DaysFrom(all[0].Day, now)
+			out.More = sale.DaysFrom(slices.MinFunc(all, func(a, b sale.OpenShift) int { return a.Day.Compare(b.Day) }).Day, now)
 		}
 		return out, err
 	}
