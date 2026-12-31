@@ -13,10 +13,11 @@ import (
 
 // Why people have to look at a shift that was counted after it was cut. As those of shifts.go, nothing keeps these.
 const (
-	CountedAgain  = "counted_again"  // the first one stays
-	CountSkipped  = "count_skipped"  // one before it waits
-	CountUnproven = "count_unproven" // nobody can tell what of the sum was its own
-	CountOther    = "count_other"    // somebody counted here for one that is not there, or that nobody cut
+	CountedAgain   = "counted_again"    // the first one stays
+	CountSkipped   = "count_skipped"    // one before it waits
+	CountUnproven  = "count_unproven"   // nobody can tell what of the sum was its own
+	CountNotBefore = "count_not_before" // closed with a count that left out the shift before, so nobody knows what was in the drawer at first
+	CountOther     = "count_other"      // somebody counted here for one that is not there, or that nobody cut
 )
 
 type shiftKey struct {
@@ -72,6 +73,15 @@ func countsLater(ctx context.Context, r db.Reader, rows []saledb.ListShiftsRow) 
 		at := shiftKey{one.DeviceID, one.ShiftID}
 		if before := (shiftKey{one.DeviceID, c.shifts[at].Before}); c.of[before] == one {
 			c.in[at] = one.ID
+		}
+	}
+	// Each of them is of the whole drawer, also one that left out the shift before. Once somebody counted that one from another shift, the first count here tells its sum.
+	for i := range c.all {
+		one := &c.all[i]
+		at := shiftKey{one.DeviceID, one.ShiftID}
+		before := shiftKey{one.DeviceID, c.shifts[at].Before}
+		if _, is := c.in[at]; !is && c.shifts[at].IsClosed && c.of[before] != nil {
+			c.in[at], c.of[before] = one.ID, one
 		}
 	}
 	return c, nil
@@ -147,6 +157,9 @@ func (c laterCounts) tell(one *madeShift, key shiftKey) {
 	}
 	if _, is := c.in[key]; is {
 		out.DifferenceIn = c.place(shiftKey{key.device, c.shifts[key].Before})
+		out.FloatFrom = out.DifferenceIn
+	} else {
+		look(one.begin != nil && one.end != nil && one.end.Settled != nil && out.FloatSatang == nil && one.counted == nil, CountNotBefore)
 	}
 	by := c.of[key]
 	if by == nil {

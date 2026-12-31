@@ -279,7 +279,7 @@ func (one *madeShift) arrange() {
 		}
 		look(isAfter(begin, e), BeforeOpen)
 		look(isAfter(e, end), AfterClose)
-		if (e.Kind == shiftCounted || e.Settled != nil) && one.counted == nil && isAfter(e, begin) && !isAfter(e, end) {
+		if e.Kind == shiftCounted && one.counted == nil && isAfter(e, begin) && !isAfter(e, end) {
 			one.counted = e
 		}
 		look(end != nil && e.Series != end.Series && !slices.Contains([]string{shiftOpened, shiftClosed, shiftCut, numberUnused}, e.Kind), OrderUnknown)

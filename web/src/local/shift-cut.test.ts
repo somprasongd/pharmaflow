@@ -259,9 +259,11 @@ async function waits() {
   await page.sell(2, at('18:05'))
   return { page, before }
 }
-interface Step { do: string; satang?: number; rounding?: number; for?: number[]; removed?: number; isClosing?: boolean; isUnknown?: boolean }
+interface Step { do: string; satang?: number; rounding?: number; for?: number[]; removed?: number; isClosing?: boolean; isUnknown?: boolean; isStillUnknown?: boolean }
 interface End { float?: number | null; expected?: number | null; counted?: number | null; difference?: number | null; unpaid?: number }
-test.each(counted.cases as { name: string; float: number | null; steps: Step[]; shifts: End[] }[])('PAY-08/S96 PAY-08/S97 PAY-08/S98 $name: the device says what the server does', async ({ float, steps, shifts }) => {
+// A device counts for all that wait, so it never does what isServerOnly has.
+const cases = (counted.cases as { name: string; float: number | null; steps: Step[]; shifts: End[]; isServerOnly?: boolean }[]).filter((c) => !c.isServerOnly)
+test.each(cases)('PAY-08/S96 PAY-08/S97 PAY-08/S98 PAY-08/S103 $name: the device says what the server does', async ({ float, steps, shifts }) => {
   const page = tab()
   const prices = steps.flatMap((s) => (s.do === 'sell' ? [s.satang! - (s.rounding ?? 0)] : []))
   await page.pull(atSix, prices.length ? prices : undefined)
@@ -293,7 +295,8 @@ test.each(counted.cases as { name: string; float: number | null; steps: Step[]; 
       if (cut.expected !== null) expect(satang - cutSatang! - netSatang!).toBe(cut.difference)
       const what = settle(satang, { isClosing: !!more.isClosing, ...(more.removed && { removedSatang: more.removed }), reason: 'สมมติ' })
       expect(await page.shifts.add({ till: here, id: uuid(900 + i), shiftId: (await page.open()).id, staffId: 3, at: now, what, seesExpected: true, mark })).toMatchObject({ is: 'added' })
-      for (const [n, amount] of unknown.splice(0)) await page.gives(n, now, amount, true)
+      expect(text((await page.rows()).findLast((r) => r.later))['unknownReturns'] ?? []).toHaveLength(unknown.length)
+      if (!more.isStillUnknown) for (const [n, amount] of unknown.splice(0)) await page.gives(n, now, amount, true)
     }
   }
   const { seen, uncounted, expectedSatang } = await page.view()

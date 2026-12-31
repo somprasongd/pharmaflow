@@ -14,7 +14,7 @@ import { satang } from '@/ui/said'
 import { UNKNOWN } from '@/ui/unknown'
 import { useFocusKept } from '@/ui/use-focus-kept'
 import { Acknowledge } from './acknowledge'
-import { ackWords, atClose, changedSince, count, countHelps, deviceOf, differenceOf, floatWords, kindOf, looksOf, lookWords, notesOf, openerOf, openNote, personOf, removedWords, returnedWords, stateOf, unsureWords, whenClosed } from './shift-words'
+import { ackWords, atClose, changedSince, count, countHelps, deviceOf, differenceOf, floatWords, kindOf, lacksFloat, looksOf, lookWords, notesOf, openerOf, openNote, personOf, removedWords, returnedWords, stateOf, unsureWords, whenClosed } from './shift-words'
 
 type ShiftDetailsProps = { id: number; /** What is loaded is for who has these rights. */ rights: string; mayAcknowledge: boolean; onNoRight: () => void; onClose: () => void; focusAfter: () => HTMLElement | null }
 
@@ -75,7 +75,7 @@ function Whole({ shift, events }: Details) {
             ['เงินสดสุทธิ', satang(cash.netSatang)], ['เงินที่ควรมี', satang(cash.expectedSatang)], ...(isLater && isOwn ? [['เงินของรอบนี้ตอนตัดยอด', satang(cash.countedSatang ?? null)] as [string, string]] : []),
             ...(cash.unpaidSatang ? [['ใบคืนที่ยังไม่จ่ายตอนนับ', `${satang(cash.unpaidSatang)} หักจากเงินที่นับก่อนเทียบแล้ว`] as [string, string]] : []), ['ผลต่าง', Object.values({ ...differenceOf(shift, cash), kind: '' }).join('')],
           ]} />
-          {cash.floatSatang === null && <Notice kind="unknown" title="ยังไม่รู้เงินเริ่มต้น">จึงบอกไม่ได้ว่าควรมีเงินเท่าใด และเงินขาดหรือเกิน{countHelps(shift) && ' · นับเงินที่เครื่องขายก่อนปิดรอบแล้วจะรู้'}</Notice>}
+          {lacksFloat(shift) && <Notice kind="unknown" title="ยังไม่รู้เงินเริ่มต้น">จึงบอกไม่ได้ว่าควรมีเงินเท่าใด และเงินขาดหรือเกิน{countHelps(shift) && ' · นับเงินที่เครื่องขายก่อนปิดรอบแล้วจะรู้'}</Notice>}
           {cash.unsure.length > 0 && <Notice kind="unknown" title="ยอดยังไม่แน่"><Reasons all={cash.unsure.map(unsureWords)} /><p>ยอดและผลต่างอาจเปลี่ยนได้อีก ยังไม่ได้แปลว่าคนปิดนับผิด</p></Notice>}
           {changed.length > 0 && <Notice kind="warn" title="ที่คิดได้ตอนนี้ไม่เท่ากับที่เครื่องแสดงตอนปิด"><ul className="list-disc pl-5">{changed.map((each) => <li key={each}>{each}</li>)}</ul><p>บิลหรือรายการที่มาถึงทีหลังทำให้ยอดเปลี่ยนได้ ไม่ได้แปลว่าคนปิดนับผิด</p></Notice>}
         </Part>

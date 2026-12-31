@@ -474,7 +474,7 @@ test.each([
   ['its own money, where the cash went out, and what was not paid yet', { countedSatang: 175000 }, { countedSatang: 145000, unpaidSatang: 10000, differenceSatang: -5000 },
     ['สถานะนับแล้ว', 'นับเมื่อ28 ธ.ค. 2569 19:00', 'คนนับสมมติ สาม', 'เงินที่นับทั้งลิ้นชัก1,750.00', 'เงินที่นำออกตอนนับ500.00 อยู่ในรอบถัดไปที่เปิดต่อจากการตัดยอดนี้', 'เงินของรอบนี้ตอนตัดยอด1,450.00', 'ใบคืนที่ยังไม่จ่ายตอนนับ100.00', 'ผลต่างขาด 50.00']],
   ['with which one it was counted', joined, { differenceSatang: null }, ['เงินที่นับทั้งลิ้นชักนับรวมกับรอบที่ตัดยอด 28 ธ.ค. 2569 18:00', 'เงินที่นำออกตอนนับนับรวมกับรอบ', 'ผลต่างนับรวมกับรอบ']],
-  ['that nobody can tell its own money', { checks: ['count_unproven'] }, { differenceSatang: null }, ['เงินของรอบนี้ตอนตัดยอดไม่ทราบ', 'ผลต่างไม่ทราบ', 'บอกไม่ได้ว่าเป็นเงินของรอบนี้เท่าไร']],
+  ['that nobody can tell its own money', { countedSatang: null, removedSatang: null, checks: ['count_unproven'] }, { differenceSatang: null }, ['เงินที่นับทั้งลิ้นชักไม่ทราบ', 'เงินที่นำออกตอนนับไม่ทราบ', 'เงินของรอบนี้ตอนตัดยอดไม่ทราบ', 'ผลต่างไม่ทราบ', 'บอกไม่ได้ว่าเป็นเงินของรอบนี้เท่าไร']],
 ])('PAY-08/S90 one that was counted later tells %s', async (_, more, its, all) => {
   me.rights = ['view-expected-cash']
   one = () => ({ shift: shift(2, { ...counted, ...more, cash: cash(its) }), events: [] })
@@ -489,6 +489,21 @@ test('PAY-08/S90 the shift in which somebody counted says where the difference i
   await open('/sale/shifts?shift=3')
   expect(dialog()).toContain('เงินเริ่มต้น1,450.00 มาจากการนับ ที่ขาดหรือเกินก่อนนับอยู่ที่รอบที่ตัดยอด 28 ธ.ค. 2569 18:00')
   expect([...document.querySelectorAll('[role=dialog] tbody tr')].map((row) => row.textContent)).toEqual([expect.stringMatching(/นับเงินของรอบที่ตัดแล้ว แล้วขายต่อ.*1,750\.00.*นำออก 1,300\.00.*สมมติว่าฝากธนาคาร/), expect.stringContaining('แล้วปิดร้าน')])
+})
+
+test('PAY-08/S90 one that somebody counted in, and that was counted with another later, names the shift before for the first', async () => {
+  me.rights = ['view-expected-cash']
+  one = () => ({ shift: shift(3, { ...joined, floatFrom: { id: 1, cutAt: '2026-12-27T11:00:00Z' }, cash: cash({ floatSatang: 145000, isFloatFromCount: true }) }), events: [] })
+  await open('/sale/shifts?shift=3')
+  expect(dialog()).toContain('ที่ขาดหรือเกินก่อนนับอยู่ที่รอบที่ตัดยอด 27 ธ.ค. 2569 18:00')
+})
+
+test.each([['with another', joined, false], ['on its own', counted, true]])('PAY-08/S90 that nobody knows what was there at first is told of one that was counted %s: %#', async (_, more, isTold) => {
+  me.rights = ['view-expected-cash']
+  const its = shift(2, { ...more, cash: cash({ floatSatang: null, expectedSatang: null, differenceSatang: null }) })
+  ;[list, one] = [() => of([its]), () => ({ shift: its, events: [] })]
+  await open('/sale/shifts?shift=2')
+  expect([rows()[0]!.join().includes('ยังไม่รู้เงินเริ่มต้น'), dialog()?.includes('ยังไม่รู้เงินเริ่มต้น')]).toEqual([isTold, isTold])
 })
 
 const type = async (label: string, value: string, n = 0) => { await choose([...document.querySelectorAll('label')].filter((each) => each.textContent === label).map((each) => document.getElementById(each.htmlFor))[n] as HTMLInputElement, value) }

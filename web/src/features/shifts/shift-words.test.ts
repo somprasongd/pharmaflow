@@ -7,7 +7,7 @@ const said = (name: string, rule: RegExp) => [...readFileSync(new URL(`../../../
 
 test('PAY-03/S108 PAY-03/S109 PAY-08/S31 PAY-08/S42 PAY-08/S90 every reason that the server has is told in Thai, and none that it has not', () => {
   const [ofEvents = [], ofShifts = [], ofLater = []] = ['shift_event.go', 'shifts.go', 'shift_later.go'].map((name) => said(name, /^\t[A-Z]\w+ += "(\w+)"/gm))
-  expect([ofEvents.length, ofShifts.length, ofLater.length]).toEqual([13, 7, 4])
+  expect([ofEvents.length, ofShifts.length, ofLater.length]).toEqual([13, 7, 5])
   expect(known.looks.toSorted()).toEqual([...ofEvents, ...ofShifts, ...ofLater, 'unknown_fields'].toSorted())
   expect([...known.unsure, ...ofShifts].toSorted()).toEqual(Object.values(ShiftUnsureWhy).toSorted())
   expect(known.kept.filter((why) => !said('sale.go', /"(\w+)"/g).includes(why))).toEqual([])
