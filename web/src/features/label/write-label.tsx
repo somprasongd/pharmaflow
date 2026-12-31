@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { DrugLabel, LabelAudience, OwnLabel, OwnLine, OwnRevision, OwnText, ProductLabels } from '@/api/api.gen.schemas'
+import type { DrugLabel, LabelAudience, OwnLabel, OwnLine, OwnRevision, OwnText, ProductDetails, ProductLabels } from '@/api/api.gen.schemas'
 import { getGetProductQueryKey, getProduct } from '@/api/catalog'
-import { getListProductLabelsQueryKey, listProductLabels, writeOwnLabel } from '@/api/label'
+import { getListLabelPhrasesQueryKey, getListProductLabelsQueryKey, listLabelPhrases, listProductLabels, writeOwnLabel } from '@/api/label'
 import { getGetShopQueryKey, getShop } from '@/api/org'
 import { getListPendingQueryKey } from '@/api/report'
 import { fieldWords, isOfShop, type LabelLineField } from '@/local/label-words'
@@ -16,25 +16,27 @@ import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { UNKNOWN } from '@/ui/unknown'
 import { people } from './choose-label'
+import { differences, drugWords, type Other } from './copy-other'
 import { draftOf, fields, lastAccepted, nameOf, printed, stateOf, tillsLater, WhatChanges, whomOf } from './own-labels'
-import { Texts } from './texts'
+import { PhrasePicker } from './phrase-picker'
+import { Texts, tooLong } from './texts'
 
 type Boxes = Record<LabelLineField, string>
 /** What the page that prints draws (features/sale), so what stands here is what comes out. size: null: it does not fit. */
 export type LabelPreviewer = (its: { shop: string; address: string; phone: string; drug: string; generic: string; strength: string; texts: Boxes; size: number | null; onFit: (size: number | null) => void }) => ReactNode
 
 /** seen: what the product had when somebody began. label: the one that gets another revision. Not there: it is a new one. from: what to begin with, and copied says of what it is a copy. of: the revision that it was, if it is of the shop. */
-export type Writing = { seen: ProductLabels; label?: OwnLabel | undefined; from?: OwnText; of?: OwnRevision | undefined; copied?: { title: string; about: string[] } }
+export type Writing = { seen: ProductLabels; label?: OwnLabel | undefined; from?: OwnText; of?: OwnRevision | undefined; copied?: { title: string; about: string[]; /** The other product that it is of, so everything has to be read anew. */ there?: ProductDetails } }
 
-/** A label of this product to begin another one with. What a phrase of the central data says goes on being that phrase. */
-export function copyOf(label: DrugLabel, { own, toChoose }: ProductLabels): Pick<Writing, 'from' | 'of' | 'copied'> {
+/** A label to begin another one with, of this product or of another one. What a phrase of the central data says goes on being that phrase. */
+export function copyOf(label: DrugLabel, { own, toChoose }: ProductLabels, there?: Other['details']): Pick<Writing, 'from' | 'of' | 'copied'> {
   const { code, release, name, audience, minAgeMonths, maxAgeMonths, note } = label
   const its = own.find(({ id }) => code === `OWN-${id}`)
   const of = its && lastAccepted(its)
   const lines = label.lines.map(({ field, text, phrase = null, numbers = [] }): OwnLine => ({ field, text, phrase, numbers }))
   return {
-    of, from: of?.text ?? { name, audience, minAgeMonths, maxAgeMonths, lines },
-    copied: { title: `คัดลอกจาก ${name} ของสินค้านี้`, about: [
+    ...(!there && { of }), from: of?.text ?? { name, audience, minAgeMonths, maxAgeMonths, lines },
+    copied: { ...(there && { there }), title: `คัดลอกจาก ${name} ของ${there ? ` ${drugWords(there)}` : 'สินค้านี้'}`, about: [
       `เลข ${code} · ${isOfShop(label) ? 'ฉบับที่' : 'ข้อมูลกลางรุ่น'} ${release} · บันทึกแล้วเป็นฉลากใหม่ ใบเดิมไม่เปลี่ยน`,
       toChoose.includes(label) ? 'ยังยืนยันความแรงไม่ได้ อ่านเทียบกับกล่องยาก่อนบันทึก' : '',
       label.hasUnsourced ? 'มีข้อความที่ไม่มีเอกสารอ้างอิง ตรวจก่อนบันทึก' : '', note ? `หมายเหตุของผู้ร่าง: ${note}` : '',
@@ -46,17 +48,29 @@ type Age = { count: string; unit: 'years' | 'months' }
 type Typed = { name: string; audience: LabelAudience | null; from: Age; below: Age; boxes: Boxes }
 const ageFrom = (months: number | null | undefined): Age => (months && months % 12 ? { count: `${months}`, unit: 'months' } : { count: months ? `${months / 12}` : '', unit: 'years' })
 /** In months. Null: left empty. Undefined: no age. */
-const monthsOf = ({ count, unit }: Age) => { const n = countOf(count); return n === null ? null : n ? n * (unit === 'years' ? 12 : 1) : undefined }
+const monthsOf = ({ count, unit }: Age) => { const n = countOf(count); return n === null ? null : n && n < 1000 ? n * (unit === 'years' ? 12 : 1) : undefined }
 const start = (text?: OwnText): Typed => ({
   name: text?.name ?? '', audience: text?.audience ?? null, from: ageFrom(text?.minAgeMonths), below: ageFrom(text?.maxAgeMonths),
   boxes: Object.fromEntries(fields.map((field) => [field, text ? printed(text, field) : ''])) as Boxes,
 })
-/** Where the words did not change they are still the lines that they were, with their phrase and its numbers. */
-const linesOf = (boxes: Boxes, base: OwnLine[]) => fields.flatMap((field): OwnLine[] => {
-  const [text, before] = [plainText(boxes[field]), base.filter((line) => line.field === field)]
-  return !text ? [] : text === plainText(before.map((line) => line.text).join(' ')) ? before.map((line) => (line.phrase ? line : { ...line, text: plainText(line.text) })) : [{ field, text, phrase: null, numbers: [] }]
-})
-const partsOf = ({ name, audience, minAgeMonths, maxAgeMonths, lines }: OwnText) => [name, audience, minAgeMonths, maxAgeMonths, lines.map(({ field, text, phrase, numbers }) => [field, text, phrase, numbers.map(({ mark, value }) => [mark, value])]).toSorted()]
+const joined = (lines: OwnLine[]) => lines.map(({ text }) => text).join(' ')
+/** Where the words did not change they are still the lines that they were, each with its phrase and its numbers. The words between those are of the shop. */
+function linesIn(field: LabelLineField, typed: string, base: OwnLine[]): OwnLine[] {
+  const text = plainText(typed)
+  const before = base.filter((line) => line.field === field).map((line) => (line.phrase ? line : { ...line, text: plainText(line.text) }))
+  const [upTo, since] = [(n: number) => plainText(joined(before.slice(0, n))), (n: number) => plainText(joined(before.slice(n)))]
+  let [head, tail] = [0, before.length]
+  for (let n = 1; n <= before.length && `${text} `.startsWith(`${upTo(n)} `); n++) head = n
+  const [least, room] = [head, text.length - upTo(head).length + (head ? 0 : 1)]
+  for (let n = before.length - 1; n >= least && ` ${text}`.endsWith(` ${since(n)}`) && since(n).length < room; n--) tail = n
+  const between = () => text.slice(upTo(head).length, text.length - since(tail).length).trim()
+  // Words that stand at a phrase may turn it round, so it is no phrase any more.
+  if (between() && head === tail) [head, tail] = [Math.max(0, head - 1), Math.min(before.length, tail + 1)]
+  // Also when they are joined to the end of the one before it.
+  else if (tail > 0 && between().includes(before[tail - 1]!.text) && !between().endsWith(before[tail - 1]!.text)) tail = Math.min(before.length, tail + 1)
+  return [...before.slice(0, head), ...(between() ? [{ field, text: between(), phrase: null, numbers: [] }] : []), ...before.slice(tail)]
+}
+const partsOf = ({ name, audience, minAgeMonths, maxAgeMonths, lines }: OwnText) => [name, audience, minAgeMonths, maxAgeMonths, lines.map(({ field, text, phrase, numbers }) => [field, text, phrase, numbers.map(({ mark, value }) => [mark, value])]).toSorted(([a], [b]) => fields.indexOf(a as LabelLineField) - fields.indexOf(b as LabelLineField))]
 /** The last time that the label says this, for this drug. */
 const sameIn = (label: OwnLabel | undefined, text: OwnText, drugKey: string) => label?.revisions.find((its) => its.drugKey === drugKey && isSame(its.text, text))
 const isSame = (a: OwnText, b: OwnText) => same(partsOf(a), partsOf(b))
@@ -67,8 +81,6 @@ const already = (text: OwnText, { own, drugKey }: ProductLabels, id: number | un
   return [!isPharmacist && draft, id !== undefined && draft ? undefined : used].some((its) => its && !its.isWithdrawn && its.drugKey === drugKey && isSame(its.text, text))
 })
 
-/** As mostPrinted in internal/modules/label/own.go. Nothing is cut off, because nobody would see what is not there any more. */
-const tooLong = (words: string) => { const n = [...plainText(words)].length; return n > 300 ? `ยาว ${n} ตัวอักษร เกินไป ${n - 300} ช่องนี้พิมพ์ได้ไม่เกิน 300` : undefined }
 /** What wrongPhrase in internal/modules/label/own.go says, and nothing else that can be wrong with a line. */
 const isGone = (why: string) => why.includes('ข้อความกลางเปลี่ยนไปแล้ว')
 /** What came of what was saved, by what stateOf says of it. */
@@ -84,7 +96,7 @@ const blank: Boxes = {
 }
 
 type Message = { kind: 'block' | 'warn' | 'unknown'; title: string; lines: string[]; /** The label as it is now, to compare with. */ now?: OwnLabel; /** Nothing is sent before what is there now was loaded. */ mustLook?: { isMoved: boolean } }
-type WriteLabelProps = { productId: number; writing: Writing; /** What they save is accepted at once. */ isPharmacist: boolean; renderPreview: LabelPreviewer; focusAfter: () => HTMLElement | null; onDone: (words: string) => void; onCancel: () => void }
+type WriteLabelProps = { productId: number; writing: Writing; /** What they save is accepted at once. */ isPharmacist: boolean; renderPreview: LabelPreviewer; focusAfter: () => HTMLElement | null; onDone: (words: string, /** The version of the product that they are true of. */ of: number | undefined) => void; onCancel: () => void }
 
 /** Writes a label of the shop, or another revision of one (test/scenarios/LBL-03.md, from S77 on). Every word is of somebody who typed it, or of the label that they copied. */
 export function WriteLabel({ productId, writing, isPharmacist, renderPreview, focusAfter, onDone, onCancel }: WriteLabelProps) {
@@ -92,6 +104,8 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
   const options = { gcTime: 0, retry: false, networkMode: 'always', refetchOnWindowFocus: false } as const
   const product = useQuery({ ...options, queryKey: [...getGetProductQueryKey(productId), 'label'], queryFn: () => loaded(getProduct(productId, { signal: inTime() })) })
   const shop = useQuery({ ...options, queryKey: [...getGetShopQueryKey(), 'label'], queryFn: () => loaded(getShop({ signal: inTime() })) })
+  const phrases = useQuery({ ...options, queryKey: getListLabelPhrasesQueryKey(), queryFn: () => loaded(listLabelPhrases({ signal: inTime() })) })
+  const [picking, setPicking] = useState<LabelLineField>()
   const [begun] = useState(() => start(writing.from))
   const [typed, setTyped] = useState(begun)
   const [base, setBase] = useState(writing.from?.lines ?? [])
@@ -121,7 +135,12 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
     return () => removeEventListener('beforeunload', ask)
   }, [isDirty])
 
-  const lines = linesOf(typed.boxes, base)
+  const lines = fields.flatMap((field) => linesIn(field, typed.boxes[field], base))
+  const inBox = (field: LabelLineField) => lines.filter((line) => line.field === field)
+  const setBox = (field: LabelLineField, its: OwnLine[]) => {
+    setBase([...base.filter((line) => line.field !== field), ...its])
+    put({ boxes: { ...typed.boxes, [field]: joined(its) } })
+  }
   const [from, below] = [monthsOf(typed.from), monthsOf(typed.below)]
   const text: OwnText | undefined = typed.audience && from !== undefined && below !== undefined ? { name: plainText(typed.name), audience: typed.audience, minAgeMonths: from, maxAgeMonths: below, lines } : undefined
   const put = (part: Partial<Typed>) => setTyped((old) => ({ ...old, ...part }))
@@ -146,7 +165,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
   function finish(now: ProductLabels | undefined, its: OwnLabel | undefined, sent: OwnText) {
     const revision = now && its && sameIn(its, sent, seen.drugKey)
     const [, state] = revision ? stateOf(its, revision, now.drugKey) : []
-    onDone(`บันทึกฉลาก ${sent.name} แล้ว · ${!state ? 'ไม่ทราบว่าใช้ได้แล้วหรือรอเภสัชกร ดูที่ประวัติก่อน' : came[state] ?? `ตอนนี้ไม่ได้ใช้ (${state}) ดูที่ประวัติ`}`)
+    onDone(`บันทึกฉลาก ${sent.name} แล้ว · ${!state ? 'ไม่ทราบว่าใช้ได้แล้วหรือรอเภสัชกร ดูที่ประวัติก่อน' : came[state] ?? `ตอนนี้ไม่ได้ใช้ (${state}) ดูที่ประวัติ`}`, now?.forVersion)
   }
 
   /** Loads what is there now after something went wrong, and leaves what is typed. Nothing is sent again by itself. */
@@ -170,7 +189,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
   const save = () => run(async () => {
     setMessage(undefined)
     const wrong = { ...(!plainText(typed.name) && { name: 'ใส่ชื่อฉลาก' }), ...(!typed.audience && { audience: 'เลือกว่าฉลากนี้สำหรับใคร' }), ...(from === undefined && { from: 'ใส่เลขตั้งแต่ 1 หรือเว้นว่าง' }), ...(below === undefined && { below: 'ใส่เลขตั้งแต่ 1 หรือเว้นว่าง' }), ...(!lines.length && { used_for: 'ใส่ข้อความอย่างน้อยหนึ่งช่อง' }) }
-    if (fields.some((field) => tooLong(typed.boxes[field]))) return form.current?.querySelector<HTMLElement>('input[aria-invalid]')?.focus()
+    if (tooLong(typed.name, 100) || fields.some((field) => tooLong(typed.boxes[field]))) return form.current?.querySelector<HTMLElement>('input[aria-invalid]')?.focus()
     setErrors(wrong)
     if (!text || Object.keys(wrong).length > 0) return
     if (already(text, seen, label?.id, isPharmacist)) return setMessage({ kind: 'warn', title: 'เหมือนที่บันทึกไว้แล้วทุกอย่าง จึงไม่ต้องบันทึกอีก', lines: [] })
@@ -185,14 +204,15 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
       return look('ไม่ทราบว่าบันทึกแล้วหรือยัง', text, false)
     }
     if (problem.code === 'changed' || problem.code === 'drug_changed') return look(`ยังไม่ได้บันทึก ${refusals[problem.code]}`, undefined, problem.code === 'drug_changed')
-    const gone = new Set<string>()
+    const gone = new Set<OwnLine>()
     const found = Object.fromEntries((problem.fields ?? []).toReversed().map(({ field, message: why }) => {
       const at = field.replace(/^text\./, '')
       const line = at.startsWith('lines.') ? lines[Number(at.slice(6))] : undefined
-      if (line?.phrase && isGone(why)) gone.add(line.field)
-      return line && gone.has(line.field) ? [line.field, 'ข้อความกลางของช่องนี้เปลี่ยนหรือถูกถอนแล้ว อ่านใหม่ก่อน ถ้ายังจะใช้คำนี้ กดบันทึกอีกครั้งจะเป็นข้อความของร้าน'] : [line?.field ?? { maxAgeMonths: 'below', lines: 'used_for' }[at] ?? at, why]
+      if (line?.phrase && isGone(why)) gone.add(line)
+      return line && [...gone].some((each) => each.field === line.field) ? [line.field, 'ข้อความกลางของช่องนี้เปลี่ยนหรือถูกถอนแล้ว อ่านใหม่ก่อน ถ้ายังจะใช้คำนี้ กดบันทึกอีกครั้งจะเป็นข้อความของร้าน'] : [line?.field ?? { maxAgeMonths: 'below', lines: 'used_for' }[at] ?? at, why]
     })) as Record<string, string>
-    setBase(base.filter((line) => !(line.phrase && gone.has(line.field))))
+    setBase(base.map((line) => (gone.has(line) ? { ...line, phrase: null, numbers: [] } : line)))
+    if (gone.size) void phrases.refetch()
     setErrors(found)
     if (!Object.keys(found).length) setMessage({ kind: 'block', title: `ยังไม่ได้บันทึก ${refusals[problem.code ?? ''] ?? problem.message}`, lines: ['ที่พิมพ์ไว้ยังอยู่'] })
   })
@@ -201,7 +221,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
   const { tradeName, genericName, strengthText } = product.data?.details ?? {}
   const ageField = (key: 'from' | 'below', words: string) => (
     <div className="grid grid-cols-2 items-start gap-2">
-      <TextField label={words} inputMode="numeric" autoComplete="off" maxLength={4} value={typed[key].count} error={errors[key]} onChange={(count) => put({ [key]: { ...typed[key], count } })} />
+      <TextField label={words} inputMode="numeric" autoComplete="off" value={typed[key].count} error={errors[key]} onChange={(count) => put({ [key]: { ...typed[key], count } })} />
       <SelectField label="หน่วย" aria-label={`หน่วยของ${words}`} options={[['years', 'ปี'], ['months', 'เดือน']]} value={typed[key].unit} onChange={(unit) => put({ [key]: { ...typed[key], unit: unit as Age['unit'] } })} />
     </div>
   )
@@ -220,19 +240,28 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
         <form ref={form} className="flex min-h-0 flex-col" onSubmit={(event) => { event.preventDefault(); void save() }}>
           <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 py-4 wrap-anywhere">
             <DialogDescription>{tradeName ? [tradeName, genericName, strengthText ?? `ความแรง${UNKNOWN}`].filter(Boolean).join(' · ') : product.isFetching ? 'กำลังโหลดชื่อยา…' : 'โหลดชื่อและความแรงของยาไม่ได้ ดูที่หน้าสินค้าก่อนเขียน'}</DialogDescription>
-            {writing.copied && <Notice quiet kind="warn" title={writing.copied.title}>{writing.copied.about.map((line) => <p key={line}>{line}</p>)}</Notice>}
+            {writing.copied && !writing.copied.there && <Notice quiet kind="warn" title={writing.copied.title}>{writing.copied.about.map((line) => <p key={line}>{line}</p>)}</Notice>}
             <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_auto]">
               <Saving value={busy}>
                 <div className="flex min-w-0 flex-col gap-4">
-                  <TextField label="ชื่อฉลาก (ไม่พิมพ์)" autoComplete="off" maxLength={100} value={typed.name} error={errors.name} onChange={(name) => put({ name })} />
+                  <TextField label="ชื่อฉลาก (ไม่พิมพ์)" autoComplete="off" value={typed.name} error={tooLong(typed.name, 100) ?? errors.name} onChange={(name) => put({ name })} />
                   <RadioField label="สำหรับ" options={Object.entries(people)} value={typed.audience} error={errors.audience} onChange={(audience) => put({ audience: audience as LabelAudience })} />
                   <div className="grid gap-4 sm:grid-cols-2">{ageField('from', 'อายุตั้งแต่')}{ageField('below', 'อายุต่ำกว่า')}</div>
-                  {fields.map((field) => <TextField key={field} label={fieldWords[field]} hint={blank[field]} autoComplete="off" value={typed.boxes[field]} error={tooLong(typed.boxes[field]) ?? errors[field]} onChange={(words) => put({ boxes: { ...typed.boxes, [field]: words } })} />)}
+                  {fields.map((field) => <div key={field} className="flex flex-col items-stretch gap-2">
+                    <TextField label={fieldWords[field]} hint={blank[field]} autoComplete="off" value={typed.boxes[field]} error={tooLong(typed.boxes[field]) ?? errors[field]} onChange={(words) => put({ boxes: { ...typed.boxes, [field]: words } })} />
+                    {(inBox(field).length > 1 || inBox(field)[0]?.phrase) && <ul aria-label={`ข้อความในช่อง ${fieldWords[field]}`} className="flex flex-col">
+                      {inBox(field).map((line, at, all) => <li key={at} className="flex items-center gap-2">
+                        <span className="text-sm text-muted-foreground">{line.phrase ? 'สำเร็จรูป' : 'ของร้าน'}</span><span className="min-w-0 flex-1">{line.text}</span>
+                        <IconButton label={`เอา ${line.text} ออก`} busy={busy} onClick={({ currentTarget }) => { currentTarget.closest('div')?.querySelector('input')?.focus(); setBox(field, all.filter((each) => each !== line)) }}><X className="size-4" /></IconButton>
+                      </li>)}
+                    </ul>}
+                    <Button variant="outline" size="sm" className="self-start" busy={busy} aria-label={`เลือกข้อความสำเร็จรูป ${fieldWords[field]}`} onClick={() => setPicking(field)}>เลือกข้อความสำเร็จรูป</Button>
+                  </div>)}
                 </div>
               </Saving>
               <div className="flex flex-col gap-2 md:sticky md:top-0 md:w-[72mm]">
                 {renderPreview({ shop: shop.data?.printed.name ?? '', address: shop.data?.printed.addressShort ?? '', phone: shop.data?.printed.phone ?? '', drug: tradeName ?? `ชื่อยา${UNKNOWN}`, generic: genericName ?? '', strength: strengthText ?? '', size, onFit: setSize,
-                  texts: Object.fromEntries(fields.map((field) => [field, plainText(typed.boxes[field])])) as Boxes })}
+                  texts: Object.fromEntries(fields.map((field) => [field, joined(inBox(field))])) as Boxes })}
                 <p className="text-sm text-muted-foreground">ตัวอย่าง 70×50 มม. · ส่วนที่รู้ตอนขายเว้นไว้{shop.error && ' · โหลดชื่อร้านไม่ได้'}</p>
                 {size === null && <Notice kind="warn" title="ข้อความยาวเกินดวง">ย่อตัวอักษรเล็กสุดแล้วยังไม่พอ บันทึกได้ แต่หน้าขายพิมพ์ไม่ได้จนกว่าจะตัดให้สั้นลง</Notice>}
               </div>
@@ -249,6 +278,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
             {isApart && !message?.mustLook && !product.isFetching && !busy && <Notice kind="block" title={product.data ? 'สินค้านี้ถูกแก้หลังเปิดฟอร์ม' : 'โหลดชื่อและความแรงของยาไม่ได้'} actions={<Button variant="outline" onClick={() => void run(() => look('ยังไม่ได้บันทึก', undefined, true))}>โหลดของตอนนี้</Button>}>จึงยังบันทึกไม่ได้ ที่พิมพ์ไว้ยังอยู่</Notice>}
             {isOfOldDrug && <Notice quiet kind="warn" title="ข้อความนี้เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน">ตรวจตัวยา ความแรง และขนาดยาใหม่ทั้งหมดก่อนบันทึก</Notice>}
             {writing.of?.isAccepted === false && <Notice quiet kind="warn" title={`เริ่มจากฉบับที่ ${writing.of.number} ที่เภสัชกรไม่รับ`}>เหตุผล: {writing.of.reason ?? UNKNOWN}</Notice>}
+            {writing.copied?.there && <Notice quiet kind="warn" title={writing.copied.title}>{[...differences(product.data?.details, writing.copied.there), 'ตรวจตัวยา ความแรง ขนาดยา และอายุใหม่ทั้งหมดก่อนบันทึก และแก้ชื่อฉลากที่ยังเป็นของยาต้นทาง', ...writing.copied.about].map((line) => <p key={line}>{line}</p>)}</Notice>}
             {waits && <Notice quiet kind="warn" title={`บันทึกแล้วแทนร่างฉบับที่ ${waits.number} ที่รอเภสัชกรอยู่`} />}
             {isPharmacist && label && <WhatChanges seen={seen} label={label} text={text} it="ฉบับนี้" />}
             <p>{isPharmacist ? `บันทึกแล้วถือว่าคุณรับข้อความนี้ ใช้ได้ทันทีทุกสาขาของนิติบุคคลนี้ · ${tillsLater}` : `บันทึกแล้วเป็นร่างรอเภสัชกรรับ ยังเลือกและพิมพ์ไม่ได้${label && lastAccepted(label) ? ' ฉบับที่ใช้อยู่ไม่เปลี่ยนจนกว่าเภสัชกรจะรับ' : ''}`}</p>
@@ -259,6 +289,8 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
             <Button type="submit" busy={busy} disabledReason={message?.mustLook ? 'โหลดของตอนนี้ก่อน' : isApart ? 'ยังไม่ได้ข้อมูลยาของตอนนี้' : undefined}>{isPharmacist ? 'บันทึกและใช้ทุกสาขา' : 'บันทึกเป็นร่าง'}</Button>
           </DialogFooter>
         </form>
+        {/* Not inside the form: what it sends would save the label. */}
+        {picking && <PhrasePicker field={picking} list={phrases} here={inBox(picking)} onCancel={() => setPicking(undefined)} onAdd={(more) => { setBox(picking, [...inBox(picking), ...more]); setPicking(undefined) }} />}
         {isLeaving && <ConfirmDialog title={unsure ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : 'ยังไม่ได้บันทึก'} description="ออกแล้วที่พิมพ์ไว้จะหาย" confirm="ทิ้งที่พิมพ์ไว้" cancel="กลับไปแก้ต่อ" onConfirm={onCancel} onCancel={() => setLeaving(false)} />}
       </DialogContent>
     </Dialog>
