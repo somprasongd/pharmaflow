@@ -14,6 +14,7 @@ import (
 
 // With the program as it is put together, as one module tells the other that a drug is another one now.
 func TestChosenLabelOfAChangedDrug(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	d := dbtest.New(t)
 	exec := func(sql string) {
 		t.Helper()

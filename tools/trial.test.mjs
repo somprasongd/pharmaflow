@@ -296,6 +296,13 @@ test('chores/S3 a database of its own, that only this machine reaches and only i
   assert.deepEqual(records(r), [])
 })
 
+test('chores/S28 its database starts as the one in compose.yaml does', async (t) => {
+  const r = withTools(t) // has the real one
+  const d = docker()
+  await trial(r.root, { ...quiet, db: true, docker: d }, async () => {})
+  assert.match(d.calls.find(([what]) => what === 'create').join(' '), / postgres:\d+ postgres -c max_connections=\d+ -c \S+/)
+})
+
 test('chores/S3 without a database of its own the command cannot use the shared one', async (t) => {
   const r = withTools(t)
   // Not a file that Docker takes, should anything get that far.

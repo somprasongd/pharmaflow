@@ -46,6 +46,7 @@ const looks: Record<string, Words> = {
   counted_again: ['มีคนนับเงินของรอบนี้ซ้ำหลังตัดยอด ใช้ยอดที่นับครั้งแรก', 'ถามคนที่นับว่ายอดใดถูก'],
   count_skipped: ['รอบก่อนหน้านี้ยังรอนับ เงินที่ควรมีของรอบนี้จึงรวมเงินของรอบนั้นด้วย', 'นับรอบที่ค้างที่เครื่องขาย จะนับรวมกับรอบนี้'],
   count_unproven: ['มีคนนับแล้ว แต่บอกไม่ได้ว่าเป็นเงินของรอบนี้เท่าไร', compare],
+  count_not_before: ['ปิดรอบนี้พร้อมนับเงินให้รอบอื่น ไม่ใช่รอบที่ตัดยอดก่อนหน้ารอบนี้ จึงไม่รู้เงินเริ่มต้นและผลต่างของรอบนี้', 'ถ้ารอบก่อนหน้ายังรอนับ ให้นับที่เครื่องขาย แล้วยอดจะคิดให้ใหม่ ถ้าไม่มีรอบรอนับ ให้ถามคนที่นับ'],
   count_other: ['มีการนับที่นี่ให้รอบที่เซิร์ฟเวอร์ไม่มี หรือยังไม่ได้รับว่าตัดยอด', waitForIt],
   unknown_fields: ['มีข้อมูลที่โปรแกรมบนเซิร์ฟเวอร์ไม่รู้จัก', 'ให้คนที่ดูแลระบบอัปเดตโปรแกรมให้เป็นรุ่นเดียวกัน'],
 }
@@ -83,10 +84,12 @@ export function openerOf({ openedById, openedByName, isByProgram, openedAtCut, c
   return isByProgram ? `โปรแกรมเปิดให้ตอน ${who} รับเงิน` : who
 }
 /** Without cash nobody here knows whether a count told it later, so this says no more than that. */
-export const floatWords = ({ floatSatang, openedAt, cash, differenceIn }: Shift) =>
-  cash ? `${satang(cash.floatSatang)}${cash.isFloatFromCount ? differenceIn ? ` มาจากการนับ ที่ขาดหรือเกินก่อนนับอยู่ที่${cutShift(differenceIn)}` : ' มาจากการนับระหว่างรอบ เงินที่ขาดหรือเกินก่อนนับจึงไม่เห็น' : ''}`
+export const floatWords = ({ floatSatang, openedAt, cash, differenceIn, floatFrom = differenceIn }: Shift) =>
+  cash ? `${satang(cash.floatSatang)}${cash.isFloatFromCount ? floatFrom ? ` มาจากการนับ ที่ขาดหรือเกินก่อนนับอยู่ที่${cutShift(floatFrom)}` : ' มาจากการนับระหว่างรอบ เงินที่ขาดหรือเกินก่อนนับจึงไม่เห็น' : ''}`
     : floatSatang === null && openedAt !== null ? `${UNKNOWN}ตอนเปิด` : satang(floatSatang)
 
+/** One that was counted with another says there what is not known. */
+export const lacksFloat = (shift: Shift) => shift.cash?.floatSatang === null && !countedWith(shift)
 const cutShift = ({ cutAt }: ShiftElsewhere) => `รอบที่ตัดยอด ${formatDateTime(cutAt)}`
 /** Counted together with another shift after it was cut, so it has no sum of its own. */
 export const countedWith = ({ countedInId, differenceIn }: Shift) => (countedInId && differenceIn ? `นับรวมกับ${cutShift(differenceIn)}` : undefined)
@@ -98,8 +101,8 @@ export const ackWords = ({ at, byId, byName, reason }: ShiftAck) => `${formatDat
 /** What was only known when somebody closed it. An open one is not unknown. */
 export const whenClosed = ({ isClosed, isPassed, cutAt }: Shift, words: string) => (isClosed || isPassed ? words : cutAt ? 'ยังไม่นับ' : 'ยังไม่ปิด')
 export const atClose = (shift: Shift, n: number | null) => countedWith(shift) ?? whenClosed(shift, satang(n))
-/** Whoever closes it may leave this empty, so null is what they did and not something that went missing. */
-export const removedWords = (shift: Shift) => countedWith(shift) ?? (shift.isClosed && shift.removedSatang === null ? 'ไม่ได้ใส่' : atClose(shift, shift.removedSatang))
+/** Whoever closes it may leave this empty, so null is what they did and not something that went missing. Of a count that nobody can tell the sum of, the event in the other shift has it. */
+export const removedWords = (shift: Shift) => countedWith(shift) ?? (shift.isClosed && shift.removedSatang === null ? (shift.countedInId && shift.checks.includes('count_unproven') ? UNKNOWN : 'ไม่ได้ใส่') : atClose(shift, shift.removedSatang))
 
 /** That it matches is only said when nothing may change it. kind: that of the badge. */
 export function differenceOf(shift: Shift, { differenceSatang: n, unsure: why }: NonNullable<Shift['cash']>): { kind?: 'done' | 'warn' | 'unknown'; words: string; now?: string } {

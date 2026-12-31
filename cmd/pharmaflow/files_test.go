@@ -28,6 +28,7 @@ import (
 
 // Every test here keeps files in a folder of its own run, whatever the settings of this machine or .env say.
 func TestMain(m *testing.M) {
+	dbtest.AllAlone("the program reads its settings from the environment, which all tests share")
 	dir, err := os.MkdirTemp("", "pharmaflow-files-") // for this account only
 	if err != nil {
 		panic(err)

@@ -17,7 +17,9 @@ export async function goResults(stream, log = console.log) {
     const { said, ends, began, took } = packages.get(e.Package)
     const isEnd = /^(pass|fail|skip)$/.test(e.Action)
     if (e.Action === 'output') said.push([e.Test, e.Output])
-    if (e.Action === 'run') began.set(e.Test, e.Time)
+    // One that waits for its turn beside the others takes no time, and go test does not count that wait either.
+    if (/^(run|cont)$/.test(e.Action)) began.set(e.Test, e.Time)
+    if (e.Action === 'pause') began.delete(e.Test)
     if (!isEnd) continue
     if (e.Test) { ends.set(e.Test, e.Action); took.set(e.Test, e.Elapsed); continue }
 
