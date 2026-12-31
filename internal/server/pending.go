@@ -58,7 +58,8 @@ var pending = []report.Source{
 
 // fromTill tells of each product, and which of them its address opens. The address has them all, so the page can go on to the next.
 func fromTill(ctx context.Context, r db.Reader) (out report.Listed, err error) {
-	all, n, isCompared, err := catalog.ListFromTill(ctx, r, 20)
+	found, err := catalog.ListFromTill(ctx, r, 20)
+	all, isAway := found.All, false
 	mayPrice, ids := org.CallerOf(ctx).May(org.EditPrices), make([]string, len(all))
 	for i, one := range all {
 		ids[i] = strconv.FormatInt(one.ID, 10)
@@ -70,7 +71,7 @@ func fromTill(ctx context.Context, r db.Reader) (out report.Listed, err error) {
 		} else if mayPrice {
 			says = append(says, fmt.Sprintf("ราคาปลีก %d.%02d บาท ต่อ 1 %s", *one.Satang/100, *one.Satang%100, one.Unit))
 		}
-		if one.IsElsewhere {
+		if isAway = isAway || one.IsElsewhere; one.IsElsewhere {
 			says = append(says, "เพิ่มที่สาขาอื่น")
 		} else {
 			says = append(says, "เครื่อง "+one.Device, "คนเพิ่ม ตามที่เครื่องบอก "+*cmp.Or(one.By, new("ไม่ทราบ")))
@@ -79,15 +80,21 @@ func fromTill(ctx context.Context, r db.Reader) (out report.Listed, err error) {
 			OpenAt: "/catalog/products?" + url.Values{"fromTill": {"true"}, "ids": ids, "open": ids[i : i+1]}.Encode()})
 	}
 	var notes []string
-	if !isCompared {
+	if !found.IsCompared {
 		notes = append(notes, "ยังเทียบชื่อยาไม่ได้ จึงเรียงตามที่ค้างนานที่สุด ดูเองก่อนยืนยันว่าเป็นยาหรือไม่")
 	} else if len(all) > 0 && all[0].Badge != "" {
 		notes = append(notes, "เรียงตัวที่ชื่อคล้ายยาก่อน แล้วตัวที่มีคำตรงกับชื่อยา แล้วตัวที่ค้างนานที่สุด")
 	}
-	if isCompared && n > catalog.MostCompared {
+	if isAway {
+		notes = append(notes, "ตัวที่เพิ่มที่สาขาอื่นอยู่ท้ายของแต่ละกลุ่ม")
+	}
+	if found.Cut > 0 {
+		notes = append(notes, fmt.Sprintf("มี %d ตัวที่ชื่อยาวมาก เทียบชื่อยาได้เฉพาะช่วงแรกของชื่อ", found.Cut))
+	}
+	if found.IsCompared && found.N > catalog.MostCompared {
 		notes = append(notes, fmt.Sprintf("เทียบชื่อยาเฉพาะ %d ตัวที่ค้างนานที่สุด ที่เหลือยังไม่ได้เทียบ", catalog.MostCompared))
 	}
-	out.N, out.Note = n, strings.Join(notes, " · ")
+	out.N, out.Note = found.N, strings.Join(notes, " · ")
 	return out, err
 }
 

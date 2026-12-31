@@ -13,7 +13,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
 
-// FromTill is a product of CountFromTill.
+// TillWaits is a product of CountFromTill.
 type TillWaits struct {
 	ID          int64
 	Name, Unit  string
@@ -28,16 +28,27 @@ type TillWaits struct {
 // MostCompared is how many of them are compared with the names of drugs: those that wait longest.
 const MostCompared = 200
 
-// ListFromTill gives the first of them: those named like a drug, those with an everyday word that is also in the name of one,
-// and then what waits longest. n is how many there are. isCompared: the names could be compared. Without that the longest is first.
-func ListFromTill(ctx context.Context, r db.Reader, most int) (all []TillWaits, n int64, isCompared bool, err error) {
+// toRead is the time that ListFromTill leaves for what else it reads, of what its caller gives it.
+const toRead = 500 * time.Millisecond
+
+// Waiting is the first of them, and N is how many there are.
+type Waiting struct {
+	All        []TillWaits
+	N          int64
+	IsCompared bool // the names could be compared
+	Cut        int  // how many have a name of which only the beginning was
+}
+
+// ListFromTill gives those named like a drug, those with an everyday word that is also in the name of one, and then the
+// others. In each group what waits longest is first, and what another shop added is last: where it stands says nothing of when.
+func ListFromTill(ctx context.Context, r db.Reader, most int) (out Waiting, err error) {
 	q, shop := catalogdb.New(r), r.Actor().Shop
-	if n, err = CountFromTill(ctx, r); err != nil || n == 0 {
-		return nil, n, true, err
+	if out.N, err = CountFromTill(ctx, r); err != nil || out.N == 0 {
+		return Waiting{N: out.N, IsCompared: true}, err
 	}
 	rows, err := q.ListFromTill(ctx, catalogdb.ListFromTillParams{Shop: shop, Most: MostCompared})
 	if err != nil {
-		return nil, 0, false, err
+		return out, err
 	}
 	names := make([][]*string, len(rows))
 	for i, row := range rows {
@@ -45,9 +56,19 @@ func ListFromTill(ctx context.Context, r db.Reader, most int) (all []TillWaits, 
 			names[i] = []*string{&row.TradeName, row.NameTh, row.GenericName}
 		}
 	}
-	like, err := compareNames(ctx, r, drugref.New(), "900ms", names) // report gives a source 1.5 seconds, and what is left has to be read in them too
+	limit := 900 * time.Millisecond
+	if end, ok := ctx.Deadline(); ok {
+		limit = min(limit, time.Until(end)-toRead)
+	}
+	like, cut, err := compareNames(ctx, r, drugref.New(), limit, names)
+	out.IsCompared = like != nil
+	for _, is := range cut {
+		if is {
+			out.Cut++
+		}
+	}
 	if err != nil {
-		return nil, 0, false, err
+		return out, err
 	}
 	type placed struct {
 		catalogdb.ListFromTillRow
@@ -59,6 +80,9 @@ func ListFromTill(ctx context.Context, r db.Reader, most int) (all []TillWaits, 
 		first[i] = placed{row, 2, ""}
 		if like != nil && len(like[i]) > 0 {
 			first[i].place, first[i].badge = badgeOf(like[i][0])
+		}
+		if first[i].place *= 2; !row.IsHere {
+			first[i].place++
 		}
 	}
 	slices.SortStableFunc(first, func(a, b placed) int { return cmp.Compare(a.place, b.place) })
@@ -72,19 +96,19 @@ func ListFromTill(ctx context.Context, r db.Reader, most int) (all []TillWaits, 
 	}
 	people, err := org.NamesHere(ctx, r, staff)
 	if err != nil {
-		return nil, 0, false, err
+		return out, err
 	}
 	devices, err := org.DeviceNames(ctx, r)
 	if err != nil {
-		return nil, 0, false, err
+		return out, err
 	}
 	now, err := q.Clock(ctx)
 	if err != nil {
-		return nil, 0, false, err
+		return out, err
 	}
 	from, err := q.PricesFrom(ctx, catalogdb.PricesFromParams{Shop: shop, Units: units, At: now})
 	if err != nil {
-		return nil, 0, false, err
+		return out, err
 	}
 	holds := prices(from).at(now.Time)
 	for _, row := range first {
@@ -98,9 +122,9 @@ func ListFromTill(ctx context.Context, r db.Reader, most int) (all []TillWaits, 
 				one.By = new(people[*row.SaidBy])
 			}
 		}
-		all = append(all, one)
+		out.All = append(out.All, one)
 	}
-	return all, n, like != nil, nil
+	return out, nil
 }
 
 // badgeOf says what a product is named like in the words of its page, and how far to the front it goes.

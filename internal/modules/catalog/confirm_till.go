@@ -95,7 +95,7 @@ func (s *Service) tillProduct(ctx context.Context, who db.Actor, id int64) (out 
 		if err != nil {
 			return err
 		}
-		out.LikeDrugs, err = s.likeDrugs(ctx, r, its.details)
+		out.LikeDrugs, out.IsNameCut, err = s.likeDrugs(ctx, r, its.details)
 		return err
 	})
 	return out, err

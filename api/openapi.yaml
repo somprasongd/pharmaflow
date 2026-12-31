@@ -4489,6 +4489,7 @@ components:
         hasMore: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: there are more adds than these" }
         barcodeAt: { $ref: "#/components/schemas/BarcodePlace" }
         likeDrugs: { type: array, items: { $ref: "#/components/schemas/LikeDrug" }, description: "Drugs whose whole name is in the name of the product, the nearest first. It stops nothing. Not there: the names could not be compared" }
+        isNameCut: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: a name of the product is so long that only its beginning was compared with those of drugs" }
     LikeDrug:
       type: object
       required: [name]

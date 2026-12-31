@@ -103,21 +103,22 @@ func TestTillProductsOneByOneThroughHTTP(t *testing.T) {
 			t.Errorf("%s: no %s in %s", scenario, want, body)
 		}
 	}
-	exec(`insert into org.device (shop_id, code, name, created_by) values (1, 'Y', 'made up one', 1), (2, 'Z', 'made up two', 1);
-		insert into catalog.product (organization_id, trade_name, kind, kind_at) select 1, 'ของสมมติ ' || n, 'other', now() from generate_series(1, 201) n;
+	exec(`insert into org.device (shop_id, code, name, created_by) values (1, 'Y', 'made up one', 1), (2, 'Z', 'made up two', 1); insert into drugref.ingredient (code, name_en) values ('ING-90001', 'Made-up Product A');
+		insert into catalog.product (organization_id, trade_name, kind, kind_at) select 1, case n when 3 then 'Made-up Product A' else 'ของสมมติ ' || n end, 'other', now() from generate_series(1, 201) n;
 		insert into catalog.product_unit (organization_id, product_id, name, factor, is_base) select 1, id, 'ชิ้น', 1, true from catalog.product;
 		insert into catalog.shop_product (shop_id, product_id) select 1, id from catalog.product;
 		insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) select 1, id, 'retail', 1, 2505, now(), 1 from catalog.product_unit where product_id = 1;
 		insert into catalog.till_product (organization_id, product_id, from_shop, from_device, till_id, name, unit_name, price_satang, said_by, said_at, created_at)
 			select 1, p.id, d.shop_id, d.id, gen_random_uuid(), 'ของสมมติ', 'ชิ้น', 100, 1, '2026-12-30T17:05:00Z', now() + p.id * interval '1 second' from catalog.product p join org.device d on d.code = case when p.id = 3 then 'Z' else 'Y' end`)
-	const mine = `เครื่อง made up one · คนเพิ่ม ตามที่เครื่องบอก สมมติ เจ้าของ","openAt":"/catalog/products?fromTill=true\u0026ids=1\u0026ids=2\u0026ids=3\u0026`
-	says("POS-03/S68 its price now, who, with what, and the address that opens it", `{"count":201,"isUrgent":false,"items":[{"detail":"ราคาปลีก 25.05 บาท ต่อ 1 ชิ้น · `+mine)
+	const mine = `เครื่อง made up one · คนเพิ่ม ตามที่เครื่องบอก สมมติ เจ้าของ","openAt":"/catalog/products?fromTill=true\u0026ids=3\u0026ids=1\u0026ids=2\u0026`
+	says("POS-03/S68 its price now, who, with what, and the address that opens it", `{"detail":"ราคาปลีก 25.05 บาท ต่อ 1 ชิ้น · `+mine)
 	says("POS-03/S68 each opens another one", `\u0026ids=20\u0026open=2","since":"`)
 	says("POS-03/S68 no price was set", `{"detail":"ยังไม่ได้ตั้งราคาปลีก · `+mine)
-	says("POS-03/S68 of another shop", `{"detail":"ยังไม่ได้ตั้งราคาปลีก · เพิ่มที่สาขาอื่น","isElsewhere":true,`)
-	says("POS-03/S121 more than are compared", `"note":"เทียบชื่อยาเฉพาะ 200 ตัวที่ค้างนานที่สุด ที่เหลือยังไม่ได้เทียบ"`)
-	exec("insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'edit-prices', false); revoke select on drugref.ingredient_alias from pharmaflow_app")
-	says("POS-03/S68 may not see prices", `"items":[{"detail":"`+mine)
-	says("POS-03/S68 of another shop, may not see prices", `{"detail":"เพิ่มที่สาขาอื่น","isElsewhere":true,`)
+	says("POS-03/S68 of another shop", `{"count":201,"isUrgent":false,"items":[{"badge":"ชื่อคล้ายยา Made-up Product A","detail":"ยังไม่ได้ตั้งราคาปลีก · เพิ่มที่สาขาอื่น","isElsewhere":true,`)
+	says("POS-03/S121 more than are compared", `แล้วตัวที่ค้างนานที่สุด · ตัวที่เพิ่มที่สาขาอื่นอยู่ท้ายของแต่ละกลุ่ม · เทียบชื่อยาเฉพาะ 200 ตัวที่ค้างนานที่สุด ที่เหลือยังไม่ได้เทียบ"`)
+	exec("insert into org.staff_permission (shop_id, staff_id, permission, allowed) values (1, 1, 'edit-prices', false)")
+	says("POS-03/S68 may not see prices", `{"detail":"`+mine)
+	says("POS-03/S68 of another shop, may not see prices", `"detail":"เพิ่มที่สาขาอื่น","isElsewhere":true,`)
+	exec("revoke select on drugref.ingredient_alias from pharmaflow_app")
 	says("POS-03/S121 the names cannot be compared", `"note":"ยังเทียบชื่อยาไม่ได้ จึงเรียงตามที่ค้างนานที่สุด ดูเองก่อนยืนยันว่าเป็นยาหรือไม่"`)
 }

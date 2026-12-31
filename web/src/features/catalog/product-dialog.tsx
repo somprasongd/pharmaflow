@@ -90,6 +90,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   const [done, setDone] = useState(begunWith)
   /** What came of asking for the next one. busy: nothing yet. */
   const [next, setNext] = useState<{ busy?: boolean; text?: string }>({})
+  const forgetNext = () => setNext(({ busy }) => ({ busy }))
   const [isSending, setIsSending] = useState(false)
   /** The server just did something, so what is here is old. */
   const [isLooking, setIsLooking] = useState(false)
@@ -166,6 +167,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
     } else void look()
     const noRight = problem.code === 'forbidden' || problem.code === 'pharmacist_only'
     if (noRight && verb === 'ยืนยัน') refuse()
+    forgetNext()
     if (isDone) setDone({ text: what, asConfirmed: verb === 'ยืนยัน' })
     else setOutcome({ isUnsure, typed, verb, noRight, title: isUnsure ? `ไม่ทราบว่า${verb}แล้วหรือยัง` : problem.code === 'changed' ? `มีคนแก้ข้อมูลนี้ไปก่อน ครั้งนี้จึงยังไม่ได้${verb}` : `ยังไม่ได้${verb} ${problem.message}` })
     // Together: a form that is still open with nothing on its way would say that nothing was saved.
@@ -205,7 +207,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
     return undefined
   }
 
-  /** Counts what was pressed. Another product does not come over something that was begun since. */
+  /** Counts what was pressed, but not what is off or busy. Another product does not come over something that was begun since. */
   const pressed = useRef(0)
   async function openLater(asked: Promise<ProductToSell | string>) {
     const mine = pressed.current
@@ -233,14 +235,12 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   function ask(what: Ask) {
     if (!product) return
     keepFocus()
-    setOutcome(undefined)
-    setDone(undefined)
+    startPicture()
     setAsking({ ...what, seen: product })
   }
 
   function edit(seen: ProductSeen) {
-    setOutcome(undefined)
-    setDone(undefined)
+    startPicture()
     setEditing(seen)
   }
 
@@ -248,6 +248,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   function startPicture() {
     setOutcome(undefined)
     setDone(undefined)
+    forgetNext()
   }
 
   function keepPicture({ version }: ProductSeen, pictureId: number) {
@@ -311,7 +312,7 @@ export function ProductDialog({ row: listed, isCurrent, rowAt = 0, mayEdit, mayC
   </>
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[46rem]" onClickCapture={() => { pressed.current += 1 }}>
+      <DialogContent startAtTop finalFocus={focusAfter} className="sm:max-w-[46rem]" onClickCapture={({ target }) => { if (!(target instanceof Element && target.closest('[data-disabled]'))) pressed.current += 1 }}>
         <DialogHeader>
           <DialogTitle className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{(product?.details ?? row).tradeName}</DialogTitle>
           <IconButton label="ปิด" onClick={onClose}><X className="size-5" /></IconButton>

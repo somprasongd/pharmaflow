@@ -3026,6 +3026,8 @@ export interface TillProduct {
   barcodeAt?: BarcodePlace;
   /** Drugs whose whole name is in the name of the product, the nearest first. It stops nothing. Not there: the names could not be compared */
   likeDrugs?: LikeDrug[];
+  /** true: a name of the product is so long that only its beginning was compared with those of drugs */
+  isNameCut?: boolean;
 }
 
 export interface TillProductConfirm {

@@ -59,20 +59,23 @@ type Part struct {
 // by chance, and is left out. A part has whole words. Thai has no spaces between those, so there one may also begin and end between
 // two letters that can stand apart. In less than three letters, or four in Thai, there is no name.
 func PartsOf(clean string, isKnown func(key string) bool) (parts []Part) {
-	text := []rune(clean)
+	text, key := []rune(clean), Key(clean)
 	var ends []int
+	at, letters := make([]int, len(text)+1), make([]int, len(text)+1) // how much of the key comes before each: bytes, and letters
 	for i := range len(text) + 1 {
 		if i == 0 || i == len(text) || mayEnd(text[i-1], text[i]) {
 			ends = append(ends, i)
 		}
+		if i < len(text) {
+			its := Key(string(text[i]))
+			at[i+1], letters[i+1] = at[i]+len(its), letters[i]+len([]rune(its))
+		}
 	}
 	for n, from := range ends {
 		for _, to := range ends[n+1:] {
-			part := string(text[from:to])
-			if to-from > 200 { // the names of drugs are shorter
-				break
-			} else if key := Key(part); strings.TrimSpace(part) == part && len([]rune(key)) >= 3 && (len([]rune(key)) > 3 || !strings.ContainsFunc(key, isThai)) && isKnown(key) {
-				parts = append(parts, Part{key, part, from, to})
+			its, n := key[at[from]:at[to]], letters[to]-letters[from]
+			if n >= 3 && (n > 3 || !strings.ContainsFunc(its, isThai)) && !unicode.IsSpace(text[from]) && !unicode.IsSpace(text[to-1]) && isKnown(its) {
+				parts = append(parts, Part{its, string(text[from:to]), from, to})
 			}
 		}
 	}
@@ -106,13 +109,13 @@ var besides = regexp.MustCompile(`\b(oxide|hydroxide|carbonate|chloride|citrate|
 
 var word = regexp.MustCompile(`[\pL\pM]{4}`)
 
-// With one of these in its name a product is never taken for an everyday thing.
+// With one of these in any of its names a product is never taken for an everyday thing.
 var injected = regexp.MustCompile(`injection|ฉีด`)
 
-// IsEveryday says that the text of a part of the clean name of a product is found in many names of what is no drug: it is
+// IsEveryday says that the text of a part of one of the clean names of a product is found in many names of what is no drug: it is
 // short, or has an everyday word and no other of four letters.
-func IsEveryday(text, name string) bool {
-	if injected.MatchString(name) {
+func IsEveryday(text, names string) bool {
+	if injected.MatchString(names) {
 		return false
 	} else if everyday.MatchString(text) {
 		return !word.MatchString(besides.ReplaceAllString(everyday.ReplaceAllString(text, " "), " "))

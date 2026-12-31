@@ -227,6 +227,10 @@ func TestNamedLikeADrugStopsNothing(t *testing.T) {
 	if err := other.Rollback(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	exec(t, d.Owner, fmt.Sprintf("insert into drugref.ingredient (code, name_en) values ('ING-90009', 'Zinc'); update catalog.product set trade_name = 'Zinc 10 ml', name_th = 'แบบฉีด' where id = %d", id))
+	if got := namedLike(whatTillsSaid(t, s, owner, id).LikeDrugs); got != "[like central|Zinc|-|-]" {
+		t.Errorf("POS-03/S120 the other name says it is an injection: %s", got)
+	}
 	if got := change(t, s, owner, id, false, func(d *details) { d.Kind = ptr("drug") }); got != "<nil>" {
 		t.Fatal(got)
 	}

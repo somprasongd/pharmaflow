@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
@@ -15,9 +16,12 @@ import (
 func listed(t *testing.T, s *Service, who db.Actor, most int) (lines string) {
 	t.Helper()
 	if err := dbtest.Read(t, s.db, who, func(ctx context.Context, r db.Reader) error {
-		all, n, isCompared, err := ListFromTill(ctx, r, most)
-		lines = fmt.Sprintf("%d, compared %t", n, isCompared)
-		for _, one := range all {
+		found, err := ListFromTill(ctx, r, most)
+		lines = fmt.Sprintf("%d, compared %t", found.N, found.IsCompared)
+		if found.Cut > 0 {
+			lines += fmt.Sprintf(", cut %d", found.Cut)
+		}
+		for _, one := range found.All {
 			price, at := "no price", "-"
 			if one.Satang != nil {
 				price = fmt.Sprint(*one.Satang)
@@ -69,8 +73,8 @@ func TestWhatWaitsFromTillsOneByOne(t *testing.T) {
 		"ครีมvitaminsหน้าใส 2502/ชิ้น two|สมมติ เภสัช|2026-12-30 17:05|มีคำที่ตรงกับชื่อการค้าของยา Vitamins",
 		thing + "ข 2500/ชิ้น one|-|-|",
 		thing + "ก 9900/ชิ้น " + by,
-		thing + "ค no price/ชิ้น |-|-||elsewhere",
 		"madeupol ยา 2506/ชิ้น " + by,
+		thing + "ค no price/ชิ้น |-|-||elsewhere",
 	}
 	if got, want := listed(t, s, owner, 20), "6, compared true\n"+strings.Join(first, "\n"); got != want {
 		t.Errorf("POS-03/S68 it says\n%s\nwant\n%s", got, want)
@@ -87,6 +91,51 @@ func TestWhatWaitsFromTillsOneByOne(t *testing.T) {
 	exec(t, d.Owner, fmt.Sprintf("update catalog.product_unit set name = 'ขวด' where product_id = %d; revoke select on drugref.ingredient_alias from pharmaflow_app", word))
 	if got := listed(t, s, owner, 20); !strings.HasPrefix(got, "5, compared false\n"+first[2]+"\n"+first[3]+"\nครีมvitaminsหน้าใส 2502/ขวด two|สมมติ เภสัช|2026-12-30 17:05|\n") || strings.Contains(got, "ใหญ่") {
 		t.Errorf("POS-03/S68 POS-03/S121 one was confirmed, and the names cannot be compared: %s", got)
+	}
+}
+
+// late waits before each question that has a limit. isMore: one had more than what those before it left of 900 ms.
+type late struct {
+	db.Reader
+	by     time.Duration
+	asked  int
+	isMore bool
+}
+
+func (s *late) TryWithin(ctx context.Context, most string, fn func() error) (failed, err error) {
+	limit, _ := time.ParseDuration(most)
+	s.isMore = s.isMore || limit > 900*time.Millisecond-time.Duration(s.asked)*s.by
+	s.asked++
+	time.Sleep(s.by)
+	return s.Reader.TryWithin(ctx, most, fn)
+}
+
+// hurried has little time left, and never ends.
+type hurried struct{ context.Context }
+
+func (hurried) Deadline() (time.Time, bool) { return time.Now().Add(toRead / 2), true }
+
+func TestComparingHasOneLimit(t *testing.T) {
+	s, d := setup(t)
+	exec(t, d.Owner, tills)
+	addedAt(t, s, till(1, 1), 1, "made-up product a "+strings.Repeat("น้ำ", 60), 1, codeA) // 180 letters, and more when it is clean
+	if got := listed(t, s, owner, 20); !strings.HasPrefix(got, "1, compared true, cut 1\n") || !strings.HasSuffix(got, "|ชื่อคล้ายยา Made-up Product A") {
+		t.Errorf("POS-03/S121 a very long name: %s", got)
+	}
+	for by, most := range map[time.Duration]int{0: 0, 400 * time.Millisecond: 3, time.Second: 1} {
+		if err := dbtest.Read(t, s.db, owner, func(ctx context.Context, r db.Reader) error {
+			slow := &late{Reader: r, by: by}
+			if by == 0 {
+				ctx = hurried{ctx}
+			}
+			got, err := ListFromTill(ctx, slow, 20)
+			if got.N != 1 || len(got.All) != 1 || got.IsCompared || slow.asked > most || slow.isMore {
+				t.Errorf("POS-03/S121 each question comes %v late: %+v, %+v", by, got, slow)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

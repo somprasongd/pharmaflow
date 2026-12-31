@@ -250,10 +250,14 @@ test('POS-03/S63 when it was confirmed it says nothing of confirming, and drugs 
   expect([...part()?.querySelectorAll('div') ?? []].filter((box) => !box.textContent)).toEqual([])
 })
 
-test('POS-03/S63 a name like no drug says nothing of drugs', async () => {
+test('POS-03/S63 POS-03/S121 a name like no drug says nothing of drugs, unless only its beginning was compared', async () => {
   said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null, likeDrugs: [] } satisfies TillProduct
   await open('Made-up one')
   expect(part()?.textContent).not.toMatch(/คล้ายยา|ชื่อยา|ชื่อตัวยา/)
+  await push('ปิด')
+  said[1] = { adds: [add(1)], lookedAt: null, lookedBy: null, likeDrugs: [], isNameCut: true } satisfies TillProduct
+  await open('Made-up one')
+  expect(part()?.textContent).toContain('ชื่อยาวมาก เทียบชื่อยาได้เฉพาะช่วงแรก')
 })
 
 /** From the pending work, in the order that it has there. */
@@ -264,7 +268,12 @@ const next = 'ตัวถัดไปในงานค้าง'
 test('POS-03/S68 POS-03/S75 the pressed one is open at once, and the next follow in the order of the pending work up to the last', async () => {
   await queue(2)
   expect(title()).toBe('Made-up two')
+  let come: (() => void) | undefined
+  holdList = new Promise((done) => { come = done })
   await push(next)
+  await push(next) // it is busy, so this begins nothing
+  come?.()
+  await settle()
   expect(title()).toBe('Made-up three')
   await push(next)
   expect([title(), button(next)]).toEqual(['Made-up one', undefined])
@@ -289,6 +298,8 @@ test('POS-03/S75 when none waits any more, or nobody knows, this one stays and i
   waits = [2]
   await push(next)
   expect([title(), dialog()?.textContent.includes('ไม่มีตัวถัดไปที่ยังค้างแล้ว'), button(next), dialog()?.contains(document.activeElement)]).toEqual(['Made-up two', true, undefined, true])
+  await push('ข้อมูลถูกแล้ว')
+  expect([dialog()?.textContent.includes('ยืนยันแล้วว่าข้อมูลถูก'), dialog()?.textContent.includes('ไม่มีตัวถัดไป')]).toEqual([true, false])
 })
 
 test('POS-03/S75 the next one does not come over what somebody began to type', async () => {
