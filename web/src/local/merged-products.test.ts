@@ -132,28 +132,28 @@ test('POS-03/S147 POS-03/S148 what may have been sold stays as it was seen and c
   expect([seen.mayPay, linesOf(ok), checkCart(ok, drug).stops.length > 0]).toEqual([false, linesOf(cart), true])
 })
 
+const as = (its: ProductInShop, more: Partial<ProductInShop['product']>): ProductInShop => ({ ...its, product: { ...its.product, ...more } })
+const [drug, herbal] = [{ kind: 'drug', legalClass: 'general', hasIngredient: true }, { kind: 'herbal', hasIngredient: null }] as const
 test.each([
-  ['a herbal', { kind: 'herbal' as const, hasIngredient: null }, { kind: 'herbal' as const, hasIngredient: null }, true], ['a supplement', { kind: 'supplement' as const, hasIngredient: null }, { kind: 'supplement' as const, hasIngredient: null }, true],
+  ['a herbal', herbal, herbal, true], ['a supplement', { kind: 'supplement' as const, hasIngredient: null }, { kind: 'supplement' as const, hasIngredient: null }, true],
   ['a drug of the class', { kind: 'drug' as const, legalClass: 'general' }, { kind: 'drug' as const, legalClass: 'general' }, true], ['a drug of another class', { kind: 'drug' as const, legalClass: 'general' }, { kind: 'drug' as const, legalClass: 'dangerous' }, false],
   ['a herbal that was a thing', {}, { kind: 'herbal' as const }, false], ['a drug that was a herbal', { kind: 'herbal' as const }, { kind: 'drug' as const, legalClass: 'general' }, false], ['what waits for a pharmacist', { kind: 'herbal' as const }, { kind: 'herbal' as const, needsPharmacist: true }, false],
   ['what has the name of a drug', { kind: 'supplement' as const, hasIngredient: null }, { kind: 'supplement' as const, hasIngredient: null, namedLikeDrug: true }, false], ['what nobody knows', { kind: 'herbal' as const }, { kind: null }, false],
 ])('POS-03/S212 a bill that may have been sold is stopped only when the main one is stricter: %s', (_, was, is, isSold) => {
-  const as = (its: ProductInShop, more: object) => ({ ...its, product: { ...its.product, ...more } })
   const cart = put(around([main, as(old, was)]), [20, 200, 1])
   const there = around([merged(as(main, is))], [])
   const day = standIns(cart, new Map([[20, 'ของสมมติ ก']]), there, there.mains)
   expect([checkCart(cart, day).changes.length === 0, day.products.get(20)!.cannotSellBecause]).toEqual([isSold, isSold ? [] : ['named_like_drug']])
 })
 
+const look = (products: ProductDrugs[], hasIngredient: boolean | null = true) => {
+  const { data } = drugSet()
+  const day = { ...around([merged(as(main, drug))], []), drugs: lookIn({ ...data!, patientTopics, products }) }
+  const { drugs, products: all } = standIns(put(around([main, as(old, { ...drug, hasIngredient })]), [20, 200, 1]), new Map(), day, day.mains)
+  return [drugs!.inProduct(20).ingredients.map(({ id }) => id), drugs!.ofTopic('madeup_topic', 20).warnings.length, drugs!.ofPatientTopic!('madeup_state', 20).warnings.length, all.get(20)!.product.needsPharmacist]
+}
 test('POS-03/S211 what is known of the main drug is said of the one that the data of drugs do not have any more, and nothing is taken for known', () => {
-  const drug = (its: ProductInShop, hasIngredient: boolean | null = true) => ({ ...its, product: { ...its.product, kind: 'drug' as const, legalClass: 'general', hasIngredient } })
   const of = { id: 1, ingredientsKnown: 'complete' as const, ingredientIds: [1], area: 'systemic', isChecked: true }
-  const look = (products: ProductDrugs[], hasIngredient: boolean | null = true) => {
-    const { data } = drugSet()
-    const day = { ...around([merged(drug(main))], []), drugs: lookIn({ ...data!, patientTopics, products }) }
-    const { drugs, products: all } = standIns(put(around([main, drug(old, hasIngredient)]), [20, 200, 1]), new Map(), day, day.mains)
-    return [drugs!.inProduct(20).ingredients.map(({ id }) => id), drugs!.ofTopic('madeup_topic', 20).warnings.length, drugs!.ofPatientTopic!('madeup_state', 20).warnings.length, all.get(20)!.product.needsPharmacist]
-  }
   expect(look([of])).toEqual([[1], 1, 2, false])
   // Its own, while the data still have it.
   expect(look([of, { ...of, id: 20, ingredientIds: [3] }])).toEqual([[3], 0, 0, false])
@@ -193,10 +193,9 @@ test('POS-03/S213 when all of it comes to another amount whoever sells accepts t
   const round = { ...old, units: [...old.units, { ...old.units[0]!, id: 201, name: 'ลัง', factor: 1_000, barcodes: [], prices: [price(4_900)] }] }
   const one = thing(1, 'Demo Alpha (สมมติ)', {}, [price(5)])
   const later = { ...thing(1, 'Demo Alpha (สมมติ)', {}, [price(4_500), price(5_000, { startsAt: now + 1_000_000 })]) }
-  const herbal = (its: ProductInShop): ProductInShop => ({ ...its, product: { ...its.product, kind: 'herbal', hasIngredient: null } })
   for (const [was, other, is, lines, from, to] of [
     [main, box, main, [[20, 200, 1], [20, 201, 1]], 58_000, 58_500], [main, { ...old, units: [box.units[0]!] }, later, [[1, 10, 1], [20, 200, 1]], 8_500, 9_000], [one, round, one, [[20, 201, 1]], 4_900, 5_000],
-    [one, { ...round, units: [round.units[0]!, { ...round.units[1]!, prices: [price(5_100)] }] }, one, [[20, 201, 1]], 5_100, 5_000], [herbal(main), herbal(box), herbal(main), [[20, 200, 1], [20, 201, 1]], 57_993, 58_500],
+    [one, { ...round, units: [round.units[0]!, { ...round.units[1]!, prices: [price(5_100)] }] }, one, [[20, 201, 1]], 5_100, 5_000], [as(main, herbal), as(box, herbal), as(main, herbal), [[20, 200, 1], [20, 201, 1]], 57_993, 58_500],
   ] as [ProductInShop, ProductInShop, ProductInShop, [number, number, number][], number, number][]) {
     const there = around([merged(is)])
     const { cart } = turn(put(around([was, other]), ...lines), there)

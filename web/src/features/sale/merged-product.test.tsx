@@ -74,8 +74,8 @@ test('POS-03/S146 the quick button of one that is the same as another by now sho
 test('POS-03/S214 more than a line can have is told with what it was, and is paid once somebody changed how many', async () => {
   const { show, onPay } = await selling([alpha, thing(20, 'Demo Same (สมมติ)')])
   await scan(codeOf(20, 2))
-  const count = () => document.querySelector<HTMLInputElement>('[data-line] input')!
-  const say = async (n: string) => { await act(async () => count().focus()); await choose(count(), n); await press('Enter'); await pass(20) }
+  const count = document.querySelector<HTMLInputElement>('[data-line] input')!
+  const say = async (n: string) => { await act(async () => count.focus()); await choose(count, n); await press('Enter'); await pass(20) }
   await say('1000')
   await show([same(alpha)])
   const told = 'Demo Same (สมมติ) 500 mg 1,000 กล่อง เท่ากับ 10,000 แผง'

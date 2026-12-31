@@ -4,7 +4,6 @@ import { IDBFactory } from 'fake-indexeddb'
 import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
-import type { ProductDrugs } from '@/api/api.gen.schemas'
 import type { BillContent, KeptBill } from '@/local/bill'
 import type { billStore } from '@/local/bill-store'
 import { drugSet, made } from '@/local/drug-sample'
@@ -38,6 +37,7 @@ vi.mock('@/local/bill-store', async (original) => {
 
 // Every name, price and number is made up (samples/sale.tsx).
 const till = { shopId: 1, deviceId: 1 }
+type ProductDrugs = NonNullable<ReturnType<typeof drugSet>['data']>['products'][number]
 const [codeA, codeB, codeC, codeD] = ['2000000000022', '2000000000039', '2000000000046', '2000000000053'] as const
 const names = { 1: 'Demo Alpha (สมมติ)', 2: 'Demo Beta (สมมติ)' }
 const server: { products: ReturnType<typeof thing>[]; isUp: boolean; hasDrugs: boolean; sets: number; drugs: ProductDrugs[] } = { products: [], isUp: true, hasDrugs: true, sets: 1, drugs: [] }
@@ -600,6 +600,7 @@ const general = { kind: 'drug', legalClass: 'general', hasIngredient: true } as 
 /** 20 is the same as 1 from now on, and the data of drugs do not have it any more. */
 const merge = (product: Parameters<typeof asA>[0], of: Partial<ProductDrugs> = {}) => { server.drugs = [{ ...allIn(1), ...of }]; return newer([{ ...asA(product, 1), replaces: [{ productId: 20, unitId: 10, factor: 1 }] }]) }
 const allIn = (id: number): ProductDrugs => ({ id, ingredientsKnown: 'complete', ingredientIds: [1], area: 'systemic', isChecked: true })
+const noneIn: Partial<ProductDrugs> = { ingredientsKnown: 'unknown', ingredientIds: [] }
 const shown = () => find('[data-line]').textContent
 
 const unsaid = (kind: 'herbal' | 'supplement') => ({ kind, hasIngredient: null })
@@ -607,13 +608,13 @@ test.each([['is being paid', true], ['has no known end', false]].flatMap(([what,
   { what, isPaying, of: 'a drug', was: general, is: general }, { what, isPaying, of: 'a herbal', was: unsaid('herbal'), is: unsaid('herbal') }, { what, isPaying, of: 'a supplement', was: unsaid('supplement'), is: unsaid('supplement') }, { what, isPaying, of: 'a thing that is a drug now', was: {}, is: general },
 ]))('POS-03/S210 POS-03/S212 a bill with $of that $what keeps the name that was seen, and the page stands still', async ({ isPaying, was, is }) => {
   server.products = [thing(1, names[1]), asA(was)]
-  server.drugs = [allIn(20)]
+  server.drugs = [{ ...allIn(20), ...(was !== general && noneIn) }]
   await open()
   await newer(server.products)
   await scan(codeOf(20))
   const [name, isSold] = [shown().slice(0, 30), 'kind' in was]
   if (isPaying) { await press('F4'); await shows(() => expect(dialog()).toContain('เงินสด')) } else await isLost()
-  await merge(is, is === general ? {} : { ingredientsKnown: 'unknown', ingredientIds: [] })
+  await merge(is, is === general ? {} : noneIn)
   if (!isPaying) expect([name.startsWith('Demo Same (สมมติ) 500 mg'), shown().slice(0, 30), shown().includes('ความแรง')]).toEqual([true, name, false])
   for (const key of isPaying ? ['Enter'] : isSold ? ['F4', 'Enter'] : ['F4']) await press(key)
   await shows(() => expect(dialog()).toContain(isSold ? 'เริ่มบิลใหม่' : 'อาจเป็นยา'))
@@ -635,10 +636,9 @@ test.each([['its ingredients are known', {}, null], ['nobody knows all that is i
   await pass(120)
   await click(find('[role=dialog] [role=option]'))
   await press('Escape')
-  const isWarned = () => text().includes('· พบคำเตือน ·')
-  expect(isWarned()).toBe(true)
+  expect(text()).toContain('· พบคำเตือน ·')
   await merge(general, of as Partial<ProductDrugs>)
-  if (!says) return expect([isWarned(), shown().startsWith('Demo Same')]).toEqual([true, true])
+  if (!says) return expect([text().includes('· พบคำเตือน ·'), shown().startsWith('Demo Same')]).toEqual([true, true])
   await press('F4')
   await shows(() => expect(dialog()).toContain(says))
 })

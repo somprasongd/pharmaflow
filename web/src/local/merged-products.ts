@@ -93,7 +93,9 @@ const asOfMain = (drugs: DrugFacts, mainOf: (id: number) => number): DrugFacts =
 /** For a bill that may have been sold, or is being paid, and so stays as it is: what the set does not have any more, as it was seen, with its lots. Nobody finds these. One that is a drug by now is not sold as something else, nor one of which nobody can tell any more what is in it. */
 export function standIns<Its extends { products: ReadonlyMap<number, ProductOnDay>; lots: readonly LotInShop[]; drugs?: DrugFacts | null | undefined }>(cart: Cart, names: ReadonlyMap<number, string>, day: Its, mains: Mains): Its {
   const { products, lots, drugs } = day
-  const mainOf = (id: number) => (!products.has(id) && drugs?.inProduct(id).known === 'not_here' ? mainIn(mains, id)?.product : undefined) ?? id
+  // Of what was seen as a thing without any drug in it nobody asked what is in it. When there may be one in the main one, that is stricter.
+  const plain = new Set(cart.seen.flatMap((s) => (isPlain(s.product) ? [s.productId] : [])))
+  const mainOf = (id: number) => (!products.has(id) && !plain.has(id) && drugs?.inProduct(id).known === 'not_here' ? mainIn(mains, id)?.product : undefined) ?? id
   const all = mains.size ? cart.seen.flatMap(({ productId: id, product, units }): ProductOnDay[] => {
     const main = products.has(id) ? undefined : products.get(mainIn(mains, id)?.product ?? 0)
     if (!main) return []
