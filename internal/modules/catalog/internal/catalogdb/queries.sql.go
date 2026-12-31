@@ -208,11 +208,13 @@ func (q *Queries) AddSentPicture(ctx context.Context, arg AddSentPictureParams) 
 }
 
 const addTillProduct = `-- name: AddTillProduct :exec
-insert into catalog.till_product (product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at, confirmed_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, case when $12::boolean then $11::timestamptz end)
+insert into catalog.till_product (from_device, made_for, product_id, till_id, name, unit_name, price_satang, barcode_id, said_by, said_at, class_said, class_by, class_at, confirmed_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, case when $14::boolean then $13::timestamptz end)
 `
 
 type AddTillProductParams struct {
+	Device      int64
+	MadeFor     *string
 	Product     int64
 	TillID      pgtype.UUID
 	Name        string
@@ -229,6 +231,8 @@ type AddTillProductParams struct {
 
 func (q *Queries) AddTillProduct(ctx context.Context, arg AddTillProductParams) error {
 	_, err := q.db.Exec(ctx, addTillProduct,
+		arg.Device,
+		arg.MadeFor,
 		arg.Product,
 		arg.TillID,
 		arg.Name,
@@ -1837,6 +1841,55 @@ func (q *Queries) ListTillAdds(ctx context.Context, arg ListTillAddsParams) ([]L
 			&i.ClassSaid,
 			&i.ClassBy,
 			&i.ClassAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTillProducts = `-- name: ListTillProducts :many
+select t.till_id, t.product_id, m.into_id, p.trade_name as into_name, u.name as into_unit, m.factor as into_factor
+from catalog.till_product t left join catalog.product_merge m on m.product_id = t.product_id and m.undone_at is null left join catalog.product p on p.id = m.into_id left join catalog.product_unit u on u.id = m.into_unit_id
+where t.from_shop = $1::bigint and t.from_device = $2::bigint and t.till_id = any ($3::uuid[])
+`
+
+type ListTillProductsParams struct {
+	Shop    int64
+	Device  int64
+	TillIds []pgtype.UUID
+}
+
+type ListTillProductsRow struct {
+	TillID     pgtype.UUID
+	ProductID  int64
+	IntoID     *int64
+	IntoName   *string
+	IntoUnit   *string
+	IntoFactor *int32
+}
+
+// Those of a till that are there, and what each counts as now.
+func (q *Queries) ListTillProducts(ctx context.Context, arg ListTillProductsParams) ([]ListTillProductsRow, error) {
+	rows, err := q.db.Query(ctx, listTillProducts, arg.Shop, arg.Device, arg.TillIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTillProductsRow
+	for rows.Next() {
+		var i ListTillProductsRow
+		if err := rows.Scan(
+			&i.TillID,
+			&i.ProductID,
+			&i.IntoID,
+			&i.IntoName,
+			&i.IntoUnit,
+			&i.IntoFactor,
 		); err != nil {
 			return nil, err
 		}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 	"github.com/somprasongd/pharmaflow/internal/platform/problem"
@@ -15,6 +17,33 @@ var errMerged = problem.New(problem.Conflict, "merged", "สินค้าน�
 type Main struct {
 	Product, Unit int64 // one base unit of the merged product is as much as one Unit of this one
 	Factor        int32 // of Unit
+}
+
+// TillProduct is a product from a till as it is now.
+type TillProduct struct {
+	Product          int64
+	Main             *Main // without Unit. Nil: it counts as itself
+	MainName, InUnit string
+}
+
+// TillProducts gives those of a device of this shop that are there, by the number that the till made.
+func TillProducts(ctx context.Context, r db.Reader, device int64, ids []pgtype.UUID) (map[pgtype.UUID]TillProduct, error) {
+	rows, err := catalogdb.New(r).ListTillProducts(ctx, catalogdb.ListTillProductsParams{Shop: r.Actor().Shop, Device: device, TillIds: ids})
+	all := make(map[pgtype.UUID]TillProduct, len(rows))
+	for _, t := range rows {
+		one := TillProduct{Product: t.ProductID}
+		if t.IntoID != nil {
+			one.Main, one.MainName, one.InUnit = &Main{Product: *t.IntoID, Factor: *t.IntoFactor}, *t.IntoName, *t.IntoUnit
+		}
+		all[t.TillID] = one
+	}
+	return all, err
+}
+
+// CanMake reports whether AddFromTill could make a product of this, but for its barcode.
+func (s *Service) CanMake(ctx context.Context, r db.Reader, in FromTill) (bool, error) {
+	whys, err := s.cannotMake(ctx, r, in)
+	return len(whys) == 0, err
 }
 
 // Replaced is a product that was merged, as a device that may still have it needs it.

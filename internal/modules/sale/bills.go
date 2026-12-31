@@ -243,14 +243,14 @@ func (s *Service) bill(ctx context.Context, who viewer, id int64) (out saleapi.B
 			}
 			out.Costs = &all
 		}
-		out.Lines, out.Asked, err = linesOf(ctx, r, id, out.Reasons)
+		out.Lines, out.Asked, err = s.linesOf(ctx, r, id, out.Bill.DeviceId, out.Reasons)
 		return err
 	})
 	return out, err
 }
 
-// linesOf reads the lines of a bill. reasons: why people look at it. Nil: whoever asks does not see the queue.
-func linesOf(ctx context.Context, r db.Reader, bill int64, reasons *[]saleapi.BillQueueReason) (all []saleapi.BillLine, asked *saleapi.BillDetailsAsked, err error) {
+// linesOf reads the lines of a bill that this device sent. reasons: why people look at it. Nil: whoever asks does not see the queue.
+func (s *Service) linesOf(ctx context.Context, r db.Reader, bill, device int64, reasons *[]saleapi.BillQueueReason) (all []saleapi.BillLine, asked *saleapi.BillDetailsAsked, err error) {
 	q, shop := saledb.New(r), r.Actor().Shop
 	rows, err := q.BillLines(ctx, saledb.BillLinesParams{Shop: shop, Sale: bill})
 	if err != nil {
@@ -268,7 +268,8 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, reasons *[]saleapi.Bi
 	var said Bill // only the prices that somebody set, how much was asked and what could not be compared go out: the rest of it may name a customer
 	all = make([]saleapi.BillLine, len(rows))
 	barcodes := map[int]string{} // by line, of what was added at the till and is no product
-	compared := map[int]int64{}  // by line, the product to say of what it is now
+	unmade := map[int]catalog.FromTill{}
+	compared := map[int]int64{} // by line, the product to say of what it is now
 	classers := map[*int64]**string{}
 	for i, l := range rows { // from line 1, and none is left out
 		if i == 0 && json.Unmarshal(l.Content, &said) != nil {
@@ -287,6 +288,9 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, reasons *[]saleapi.Bi
 				if its := said.newOf(i); its != nil && its.Barcode != nil {
 					barcodes[i] = *text(its.Barcode)
 				}
+			}
+			if in := said.unmade(i, l); in != nil {
+				unmade[i] = *in
 			}
 			if l.ProductID != nil && (l.IsOtherClass || i < len(said.Lines) && said.hasClass(i)) {
 				compared[i] = *l.ProductID
@@ -320,6 +324,9 @@ func linesOf(ctx context.Context, r db.Reader, bill int64, reasons *[]saleapi.Bi
 		for i, product := range compared {
 			all[i].Check.KindNow, all[i].Check.LegalClassNow = called[product].Kind, called[product].LegalClass
 		}
+	}
+	if len(unmade) > 0 && err == nil {
+		err = s.tellUnmade(ctx, r, device, unmade, all)
 	}
 	if err == nil {
 		err = nameEach(ctx, r, classers)

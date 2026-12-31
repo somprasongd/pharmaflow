@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog/internal/catalogapi"
@@ -22,6 +23,8 @@ var (
 	errMainNotReady   = problem.New(problem.Conflict, "main_not_ready", "มีสาขาที่ขายสินค้านี้อยู่ แต่ยังขายหน่วยที่เลือกของตัวหลักไม่ได้ เปิดขายและตั้งราคาหน่วยนั้นในสาขานั้นก่อน")
 	errBarcodeOnUnit  = problem.New(problem.Conflict, "barcode_on_unit", "สินค้านี้มีบาร์โค้ดอยู่บนหน่วยอื่นที่ไม่ใช่หน่วยฐาน ถอดออกก่อน แล้วรวมอีกครั้ง")
 	errMergeClassify  = problem.New(problem.Forbidden, "pharmacist_only", "ให้เภสัชกรที่มีเลขใบประกอบทำ เพราะสินค้านี้เป็นยา อาจเป็นยา หรือเป็นสมุนไพร และอีกตัวไม่ใช่ยาประเภทเดียวกันที่เภสัชกรยืนยันแล้ว หรือไม่ใช่สมุนไพร")
+	errCannotMake     = problem.New(problem.Conflict, "cannot_be_made", "ชื่อ หน่วย ราคา หรือประเภทยาที่บิลบอกใช้ไม่ได้ จึงสร้างสินค้าจากบิลนี้ไม่ได้")
+	errIsThere        = problem.New(problem.Conflict, "product_exists", "สินค้านี้มีในทะเบียนแล้ว เปิดหน้าสินค้านั้นแล้วรวมที่นั่น")
 	errNoMerge        = problem.New(problem.NotFound, "merge_not_found", "ไม่พบการรวมนี้")
 	errUnitMerged     = problem.New(problem.Conflict, "unit_in_use", "มีสินค้าอื่นรวมอยู่กับหน่วยนี้ จึงเลิกใช้หรือแก้จำนวนไม่ได้ แยกตัวนั้นออกก่อน")
 	errBaseUnitMerged = problem.New(problem.Conflict, "unit_in_use", "แก้ชื่อหน่วยไม่ได้ เพราะมีสินค้าอื่นรวมอยู่กับสินค้านี้ แยกตัวนั้นออกก่อน")
@@ -69,14 +72,18 @@ func needsClassifier(its, main catalogdb.ReadToMergeRow) bool {
 	return its.MayBeDrug && !isSameDrug || is("herbal", its) && !is("herbal", main)
 }
 
-// mergeProduct says that a product from a till is the same thing as another one. With a code refused says more about the error.
-func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in catalogapi.ProductMerge) (done catalogapi.ProductMerged, refused catalogapi.MergeRefused, err error) {
-	if id == in.IntoId {
-		return done, refused, errSameProduct
-	}
-	var shops []int64
-	err = s.db.Write(ctx, who, func(ctx context.Context, tx *db.Tx) error {
-		shops, refused = nil, catalogapi.MergeRefused{} // Write may run again
+// mergeDone is what a merge did, or what stops it: shops, as catalog.shops_not_ready gives them, or where a barcode is.
+type mergeDone struct {
+	isNowDrug bool
+	shops     []int64
+	at        *catalogapi.BarcodePlace
+}
+
+// merging is mergeProduct in a transaction. isTold: the caller has said with audit.Do what it does.
+func (s *Service) merging(id int64, in catalogapi.ProductMerge, isTold bool, did *mergeDone) func(context.Context, *db.Tx) error {
+	return func(ctx context.Context, tx *db.Tx) error {
+		*did = mergeDone{} // Write may run again
+		who := tx.Actor()
 		if err := org.LockRights(ctx, tx, org.EditGoods); err != nil {
 			return err
 		}
@@ -100,7 +107,7 @@ func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in c
 		} else if err != nil {
 			return err
 		}
-		done.IsNowDrug = !its.MayBeDrug && main.MayBeDrug
+		did.isNowDrug = !its.MayBeDrug && main.MayBeDrug
 		all, err := q.ListUnits(ctx, in.IntoId)
 		if err != nil {
 			return err
@@ -136,16 +143,18 @@ func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in c
 		if names, err := q.ListUnitsWithBarcode(ctx, id); err != nil {
 			return err
 		} else if len(names) > 0 {
-			refused.At = &catalogapi.BarcodePlace{ProductId: id, TradeName: its.TradeName, Unit: names[0]}
+			did.at = &catalogapi.BarcodePlace{ProductId: id, TradeName: its.TradeName, Unit: names[0]}
 			return errBarcodeOnUnit
 		}
-		if shops, err = q.ListShopsNotReady(ctx, catalogdb.ListShopsNotReadyParams{Product: id, Unit: in.UnitId}); err != nil {
+		if did.shops, err = q.ListShopsNotReady(ctx, catalogdb.ListShopsNotReadyParams{Product: id, Unit: in.UnitId}); err != nil {
 			return err
-		} else if len(shops) > 0 {
+		} else if len(did.shops) > 0 {
 			return errMainNotReady
 		}
-		if err := audit.Do(ctx, tx, productMerged, ""); err != nil {
-			return err
+		if !isTold {
+			if err := audit.Do(ctx, tx, productMerged, ""); err != nil {
+				return err
+			}
 		}
 		if err := q.MergeProduct(ctx, catalogdb.MergeProductParams{Product: id, IntoProduct: in.IntoId, Unit: in.UnitId, Factor: all[unit].Factor, NeedsClassifier: needs, By: who.Staff}); err != nil {
 			return err
@@ -156,24 +165,69 @@ func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in c
 			return err
 		}
 		return q.ConfirmBarcode(ctx, catalogdb.ConfirmBarcodeParams{ID: *from.BarcodeID, By: who.Staff})
-	})
-	for _, shop := range shops {
-		if shop == 0 {
-			refused.IsElsewhere = true
-		} else if readErr := s.db.Read(ctx, db.Actor{Shop: shop, Staff: who.Staff}, func(ctx context.Context, r db.Reader) error {
-			its, err := org.PrintedOf(ctx, r)
-			refused.Shops = append(refused.Shops, its.Name)
-			return err
-		}); readErr != nil {
-			return done, catalogapi.MergeRefused{}, readErr
+	}
+}
+
+// mergeProduct says that a product from a till is the same thing as another one. With a code refused says more about the error.
+func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in catalogapi.ProductMerge) (done catalogapi.ProductMerged, refused catalogapi.MergeRefused, err error) {
+	if id == in.IntoId {
+		return done, refused, errSameProduct
+	}
+	var did mergeDone
+	err = s.db.Write(ctx, who, s.merging(id, in, false, &did))
+	if did.at != nil {
+		refused = catalogapi.MergeRefused{Code: errBarcodeOnUnit.Code, Message: errBarcodeOnUnit.Message, At: did.at}
+	} else if len(did.shops) > 0 {
+		refused.Code, refused.Message = errMainNotReady.Code, errMainNotReady.Message
+		if refused.Shops, refused.IsElsewhere, err = s.NameShops(ctx, who, did.shops); err != nil {
+			return done, catalogapi.MergeRefused{}, err
 		}
 	}
-	if refused.At != nil {
-		refused.Code, refused.Message = errBarcodeOnUnit.Code, errBarcodeOnUnit.Message
-	} else if len(shops) > 0 {
-		refused.Code, refused.Message = errMainNotReady.Code, errMainNotReady.Message
+	return catalogapi.ProductMerged{IsNowDrug: did.isNowDrug}, refused, err
+}
+
+// NameShops names those that stop a merge. isElsewhere: also one that who may not enter.
+func (s *Service) NameShops(ctx context.Context, who db.Actor, shops []int64) (names []string, isElsewhere bool, err error) {
+	for _, shop := range shops {
+		if shop == 0 {
+			isElsewhere = true
+		} else if err := s.db.Read(ctx, db.Actor{Shop: shop, Staff: who.Staff}, func(ctx context.Context, r db.Reader) error {
+			its, err := org.PrintedOf(ctx, r)
+			names = append(names, its.Name)
+			return err
+		}); err != nil {
+			return nil, false, err
+		}
 	}
-	return done, refused, err
+	return names, isElsewhere, nil
+}
+
+// Same is what somebody says that a product from a till is: so much of the main one as is in Unit.
+type Same struct {
+	Main, Unit int64
+	Version    int32 // of the main one, as this person saw it
+}
+
+// MergeFromTill makes a product as AddFromTill does, without its barcode, and merges it with the rights and refusals of mergeProduct. shops: with the error, those that stop
+// it, for NameShops. With any error the caller lets go of the transaction, and nothing is left. The caller has said with audit.Do what it does.
+func (s *Service) MergeFromTill(ctx context.Context, tx *db.Tx, in FromTill, is Same) (isNowDrug bool, shops []int64, err error) {
+	in.Barcode = nil
+	made, err := s.AddFromTill(ctx, tx, in)
+	if err != nil {
+		return false, nil, err
+	} else if made.Product == 0 {
+		return false, nil, errCannotMake
+	}
+	seen := int32(0) // none has that, so one that was there is only found merged already
+	if made.IsNew {
+		seen = 1
+	}
+	var did mergeDone
+	err = s.merging(made.Product, catalogapi.ProductMerge{Version: seen, IntoId: is.Main, IntoVersion: is.Version, UnitId: is.Unit}, true, &did)(ctx, tx)
+	if !made.IsNew && errors.Is(err, errChanged) {
+		err = errIsThere
+	}
+	return did.isNowDrug, did.shops, err
 }
 
 // splitProduct ends one merge of a product. Whoever does it needs what who merged them needed.

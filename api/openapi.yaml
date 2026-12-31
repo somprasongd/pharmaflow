@@ -2224,6 +2224,36 @@ paths:
               schema: { $ref: "#/components/schemas/BillDetails" }
         default:
           $ref: "#/components/responses/Problem"
+  /api/bills/{id}/lines/{line}/merge:
+    post:
+      tags: [sale]
+      operationId: mergeBillLine
+      x-permission: edit-products
+      summary: Say from a bill that what a device added, and the server did not make, is the same thing as a product of the group
+      description: "For who may read the bill with getBill, and 404 as there. It makes the product of what the bill says, without its barcode, and merges it as mergeProduct, with the same rights. All of it or nothing. The bill stays as it was, with its reasons, and nothing of it leaves the stock. Send it again when no answer came"
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: line, in: path, required: true, schema: { type: integer, format: int32 }, description: "From 1, one with addedProduct" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillLineMerge" }
+      responses:
+        "200":
+          description: Merged, also when it was already into the same unit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductMerged" }
+        "409":
+          description: >-
+            As mergeProduct, about the main product. merged: into another one already. Or about the line: line_has_product, not_added (no device added what it sells), cannot_be_made (canMerge is false),
+            product_exists (merge it with mergeProduct) and bill_unreadable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeRefused" }
+        default:
+          $ref: "#/components/responses/Problem"
   /api/bills/{id}/returns:
     get:
       tags: [sale]
@@ -3186,6 +3216,24 @@ components:
         hasBarcode: { type: string, description: "The name of the product that has now the barcode of something that was added during the sale. So that was not made again, and nothing left the stock. Not there: it was made, or no other product has its barcode" }
         kindNow: { type: string, description: "What that product is now, or else what the product of the line is when classSaid is there or the line has new_class_differs, to compare. Not there: nothing to compare, or its kind is not known" }
         legalClassNow: { type: string, description: "The same of its legal class. Not there also when it is no drug" }
+        addedProduct: { $ref: "#/components/schemas/BillAddedProduct" }
+    BillAddedProduct:
+      type: object
+      description: "Only of a line that sells what a device added, when the bill was recorded without a product for it. So nothing of the line left the stock, and nothing ever does by itself: say so, also once it is merged"
+      required: [canMerge]
+      properties:
+        canMerge: { type: boolean, description: "mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product" }
+        productId: { type: integer, format: int64, description: "The product that it is now. Not there: there is none" }
+        mergedInto: { $ref: "#/components/schemas/BillMainProduct" }
+    BillMainProduct:
+      type: object
+      description: "What productId counts as. Not there: as itself"
+      required: [productId, tradeName, unitName, factor]
+      properties:
+        productId: { type: integer, format: int64 }
+        tradeName: { type: string }
+        unitName: { type: string, description: One that the device sold is as much as one of this unit }
+        factor: { type: integer, format: int32, description: How many of the base unit are in that }
     BillLot:
       type: object
       required: [lotId, lotNo, expiresOn, isCorrected, qty]
@@ -4674,6 +4722,14 @@ components:
         intoId: { type: integer, format: int64, description: The main product }
         intoVersion: { type: integer, format: int32, description: Of the main product }
         unitId: { type: integer, format: int64, description: "The unit of the main product that is as much as one base unit of this one. A person chooses it" }
+    BillLineMerge:
+      type: object
+      description: "Only which product it is. What was sold the server reads in the bill"
+      required: [intoId, intoVersion, unitId]
+      properties:
+        intoId: { type: integer, format: int64, description: The main product }
+        intoVersion: { type: integer, format: int32, description: "Of the main product, as this person saw it" }
+        unitId: { type: integer, format: int64, description: "The unit of the main product that is as much as one that the device sold. A person chooses it" }
     ProductMerged:
       type: object
       required: [isNowDrug]
