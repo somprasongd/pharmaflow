@@ -80,6 +80,24 @@ test('OFF-01/S403 pictures, quick buttons and whether the shop shows pictures ar
   expect(read({}, {}, { showPictures: 'on' }).data).toBeNull()
 })
 
+const withCutoffs = (its: unknown) => {
+  const { wrong, data } = readSent({ ...file.set, settings: { ...file.set.settings, cutoffs: its } })
+  // Read once more, as from what the device keeps.
+  expect(readSet(JSON.parse(JSON.stringify(data))).data?.settings.cutoffs).toEqual(data?.settings.cutoffs)
+  return [wrong, data?.products.length, data?.settings.cutoffs]
+}
+
+test('PAY-08/S12 when shifts are cut is what the server says, and what is missing or cannot be read is no such time without losing anything else', () => {
+  const { cutoffs } = file.set.settings
+  expect(withCutoffs(cutoffs)).toEqual([null, productCount, { ...cutoffs, times: cutoffs.times.map((each, i) => ({ ...each, since: Date.UTC(2026, 5, 1 + i, 3) })) }])
+  const time = { minute: 0, weekdays: [1], since: '2026-06-01T10:00:00.123456+07:00' }
+  expect(withCutoffs({ ...cutoffs, newer: 1, times: [{ ...time, newer: 1 }] })).toEqual([null, productCount, { mode: 'remind', times: [{ ...time, since: Date.UTC(2026, 5, 1, 3, 0, 0, 123) }] }])
+  for (const odd of [undefined, null, 'cut', [], {}, { ...cutoffs, mode: 'newer' }, { ...cutoffs, times: null },
+    ...[{ minute: 1440 }, { minute: -1 }, { minute: 1.5 }, { minute: '18:00' }, { weekdays: [] }, { weekdays: [0] }, { weekdays: [8] }, { weekdays: 1 }, { since: undefined }, { since: null }, { since: 'เมื่อวาน' }].map((wrong) => ({ ...cutoffs, times: [time, { ...time, ...wrong }] }))]) {
+    expect(withCutoffs(odd), JSON.stringify(odd)).toEqual([null, productCount, undefined])
+  }
+})
+
 const strict = (more: object) => {
   const { wrong, data } = readSent({ ...file.set, settings: { ...file.set.settings, ...more } })
   const day = onDay(data!, '2026-06-15')

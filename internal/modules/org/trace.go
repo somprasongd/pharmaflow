@@ -39,6 +39,9 @@ const (
 	methodField orgapi.TraceFieldType = "method" // the same with methodNames
 	postField   orgapi.TraceFieldType = "post"   // the same with postNames
 	satangField orgapi.TraceFieldType = "satang" // the answer has it in baht, as a text
+	clockField  orgapi.TraceFieldType = "clock"  // the minute of a day. The answer has 18:00, as a text
+	daysField   orgapi.TraceFieldType = "days"   // days of the week, added up as in cash.shift_cutoff. The answer has their Thai, as a text
+	cutoffField orgapi.TraceFieldType = "cutoff" // one of cutoffNames. The answer has the Thai, as a text
 	digitsField orgapi.TraceFieldType = "digits" // the end of a number that is not shown, and none is said as such
 )
 
@@ -54,6 +57,10 @@ var traced = map[string]tracedTable{
 	"org.pay_channel": {orgapi.TraceKindSettings, "ช่องทางรับเงิน", "id", []tracedField{
 		{"name", "ชื่อช่องทาง", orgapi.FieldText}, {"method", "วิธี", methodField}, {"promptpay_id", "เลขพร้อมเพย์", orgapi.FieldText}, {"promptpay_last4", "4 ตัวท้ายของเลขพร้อมเพย์", digitsField},
 		{"needs_reference", "ต้องใส่เลขอ้างอิง", orgapi.FieldYesNo}, {"retired_at", "เลิกใช้เมื่อ", orgapi.FieldTime}}},
+	"cash.cutoff_plan": {orgapi.TraceKindSettings, "การปิดยอด", "", []tracedField{
+		{"mode", "เมื่อถึงเวลา", cutoffField}, {"count_minutes", "บอกเจ้าของเมื่อไม่นับเงินเกินกี่นาที", orgapi.FieldText}}},
+	"cash.shift_cutoff": {orgapi.TraceKindSettings, "เวลาปิดยอด", "", []tracedField{
+		{"minute", "เวลา", clockField}, {"weekdays", "วัน", daysField}, {"is_on", "เปิดใช้", orgapi.FieldYesNo}}},
 	"org.staff_shop": {orgapi.TraceKindStaff, "บทบาทในสาขานี้", "staff_id", []tracedField{
 		{"role", "บทบาท", orgapi.FieldRole}, {"valid_until", "วันสุดท้าย", orgapi.FieldDay}}},
 	"org.staff_permission": {orgapi.TraceKindStaff, "สิทธิ์ที่ตั้งให้รายคน", "staff_id", []tracedField{
@@ -254,11 +261,20 @@ func (n names) row(e audit.Entry, staff int64) orgapi.TraceRow {
 		if f.kind == personField {
 			f.kind, before, after = orgapi.FieldText, called(n.people, number(before)), called(n.people, number(after))
 		}
-		if words := map[orgapi.TraceFieldType]map[string]string{answerField: answerNames, methodField: methodNames, postField: postNames}[f.kind]; words != nil {
+		if words := map[orgapi.TraceFieldType]map[string]string{answerField: answerNames, methodField: methodNames, postField: postNames, cutoffField: cutoffNames}[f.kind]; words != nil {
 			f.kind = orgapi.FieldText
 			for _, is := range []**string{&before, &after} {
 				if *is != nil {
 					*is = orNil(words[**is])
+				}
+			}
+		}
+		if f.kind == clockField || f.kind == daysField { // its rows are only added and removed
+			say := map[orgapi.TraceFieldType]func(int64) string{clockField: clockText, daysField: daysText}[f.kind]
+			f.kind = orgapi.FieldText
+			for _, is := range []**string{&before, &after} {
+				if *is != nil {
+					*is = new(say(number(*is)))
 				}
 			}
 		}
@@ -284,6 +300,23 @@ func (n names) row(e audit.Entry, staff int64) orgapi.TraceRow {
 		out.Fields = append(out.Fields, orgapi.TraceField{Label: f.label, Type: f.kind, IsKept: had || has, Before: before, After: after})
 	}
 	return out
+}
+
+var cutoffNames = map[string]string{"cut": "ตัดยอดเอง", "remind": "เตือนอย่างเดียว"}
+
+func clockText(minute int64) string { return fmt.Sprintf("%02d:%02d", minute/60, minute%60) }
+
+func daysText(days int64) string {
+	if days == 127 {
+		return "ทุกวัน"
+	}
+	var names []string
+	for i, name := range []string{"จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"} {
+		if days&(1<<i) != 0 {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, " ")
 }
 
 // subject is the name of the person, device or way to pay that a row is about. An update says only what changed, so the row itself

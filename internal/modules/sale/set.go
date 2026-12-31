@@ -5,6 +5,7 @@ import (
 
 	"github.com/oapi-codegen/runtime/types"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/cash"
 	"github.com/somprasongd/pharmaflow/internal/modules/catalog"
 	"github.com/somprasongd/pharmaflow/internal/modules/label"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
@@ -38,11 +39,11 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 			return err
 		}
 		out.DeviceAddedAt = added.UnixMicro()
-		for topic, is := range map[org.Topic]*bool{org.DrugBulkPrice: &out.Settings.DrugBulkPrice, org.DrugItemDiscount: &out.Settings.DrugItemDiscount, org.DrugBillDiscount: &out.Settings.DrugBillDiscount} {
-			if *is, err = org.IsOpen(ctx, r, topic); err != nil {
-				return err
-			}
+		open, err := org.OpenTopics(ctx, r)
+		if err != nil {
+			return err
 		}
+		out.Settings.DrugBulkPrice, out.Settings.DrugItemDiscount, out.Settings.DrugBillDiscount = open[org.DrugBulkPrice], open[org.DrugItemDiscount], open[org.DrugBillDiscount]
 		settings, err := org.SaleSettingsOf(ctx, r)
 		if err != nil {
 			return err
@@ -55,6 +56,16 @@ func (s *Service) set(ctx context.Context, who db.Actor) (out saleapi.SaleSet, e
 		}
 		for _, c := range channels {
 			out.Settings.PayChannels = append(out.Settings.PayChannels, saleapi.PayChannelInSet{Name: c.Name, Method: c.Method, NeedsReference: c.NeedsReference, PromptpayId: c.PromptpayID})
+		}
+		cutoffs, err := cash.CutoffsOf(ctx, r)
+		if err != nil {
+			return err
+		}
+		if cutoffs != nil {
+			out.Settings.Cutoffs = &saleapi.CutoffsInSet{Mode: cutoffs.Mode, Times: []saleapi.CutoffInSet{}}
+			for _, t := range cutoffs.Times {
+				out.Settings.Cutoffs.Times = append(out.Settings.Cutoffs.Times, saleapi.CutoffInSet{Minute: int32(t.Minute), Weekdays: t.Weekdays(), Since: t.Since})
+			}
 		}
 		its, err := org.PrintedOf(ctx, r)
 		if err != nil {

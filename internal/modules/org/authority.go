@@ -85,7 +85,20 @@ func lockHeld(ctx context.Context, tx *db.Tx, staff ...int64) (map[Right]lastDay
 	if err := lockCaller(ctx, tx, q, staff...); err != nil {
 		return nil, err
 	}
-	now, err := q.Working(ctx, tx.Actor().Staff)
+	return heldBy(ctx, q, tx.Actor().Staff)
+}
+
+// StillMay refuses a read of another module to a caller who lost this right after the guard let them in.
+func StillMay(ctx context.Context, r db.Reader, right Right) error {
+	held, err := heldBy(ctx, orgdb.New(r), r.Actor().Staff)
+	if err == nil && held[right] == "" {
+		err = ErrForbidden
+	}
+	return err
+}
+
+func heldBy(ctx context.Context, q *orgdb.Queries, staff int64) (map[Right]lastDay, error) {
+	now, err := q.Working(ctx, staff)
 	if db.NoRow(err) {
 		return nil, errSignedOut
 	} else if err != nil {
