@@ -84,6 +84,15 @@ func (e LotPart) Valid() bool {
 	}
 }
 
+// EmptyLotPage defines model for EmptyLotPage.
+type EmptyLotPage struct {
+	// Lots Each with nothing in any part, and without cost
+	Lots []ProductLot `json:"lots"`
+
+	// Next before of the page after this one. Not there: this was the last
+	Next *int64 `json:"next,omitempty"`
+}
+
 // ExpiringLot Quantities are in the base unit. Null: not known
 type ExpiringLot struct {
 	BaseUnit string `json:"baseUnit"`
@@ -503,6 +512,12 @@ type ListProductBalancesParams struct {
 	Ids string `form:"ids" json:"ids"`
 }
 
+// ListEmptyLotsParams defines parameters for ListEmptyLots.
+type ListEmptyLotsParams struct {
+	// Before next of the answer before
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+}
+
 // CorrectLotJSONRequestBody defines body for CorrectLot for application/json ContentType.
 type CorrectLotJSONRequestBody = LotCorrection
 
@@ -532,6 +547,9 @@ type ServerInterface interface {
 	// ListProductBalances How many this shop has of some products, such as those of one page of the list
 	// (GET /api/product-balances)
 	ListProductBalances(c fiber.Ctx, params ListProductBalancesParams) error
+	// ListEmptyLots The lots of a product in this shop that have nothing left, for what listLotMoves says about them. No cost, for nobody
+	// (GET /api/products/{id}/empty-lots)
+	ListEmptyLots(c fiber.Ctx, id Id, params ListEmptyLotsParams) error
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
 	// (GET /api/products/{id}/lots)
 	ListLots(c fiber.Ctx, id Id) error
@@ -836,6 +854,51 @@ func (siw *ServerInterfaceWrapper) ListProductBalances(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListEmptyLots operation middleware
+func (siw *ServerInterfaceWrapper) ListEmptyLots(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListEmptyLotsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", query, &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter before: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListEmptyLots(c, id, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ListLots operation middleware
 func (siw *ServerInterfaceWrapper) ListLots(c fiber.Ctx) error {
 
@@ -889,6 +952,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	}
 
 	router.Get(options.BaseURL+"/api/products/:id/lots", wrapper.ListLots)
+
+	router.Get(options.BaseURL+"/api/products/:id/empty-lots", wrapper.ListEmptyLots)
 
 	router.Get(options.BaseURL+"/api/product-balances", wrapper.ListProductBalances)
 
@@ -1134,6 +1199,36 @@ func (response ListProductBalancesdefaultJSONResponse) VisitListProductBalancesR
 	return ctx.JSON(&response.Body)
 }
 
+type ListEmptyLotsRequestObject struct {
+	Id     Id `json:"id"`
+	Params ListEmptyLotsParams
+}
+
+type ListEmptyLotsResponseObject interface {
+	VisitListEmptyLotsResponse(ctx fiber.Ctx) error
+}
+
+type ListEmptyLots200JSONResponse EmptyLotPage
+
+func (response ListEmptyLots200JSONResponse) VisitListEmptyLotsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListEmptyLotsdefaultJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListEmptyLotsdefaultJSONResponse) VisitListEmptyLotsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type ListLotsRequestObject struct {
 	Id Id `json:"id"`
 }
@@ -1186,6 +1281,9 @@ type StrictServerInterface interface {
 	// ListProductBalances How many this shop has of some products, such as those of one page of the list
 	// (GET /api/product-balances)
 	ListProductBalances(ctx context.Context, request ListProductBalancesRequestObject) (ListProductBalancesResponseObject, error)
+	// ListEmptyLots The lots of a product in this shop that have nothing left, for what listLotMoves says about them. No cost, for nobody
+	// (GET /api/products/{id}/empty-lots)
+	ListEmptyLots(ctx context.Context, request ListEmptyLotsRequestObject) (ListEmptyLotsResponseObject, error)
 	// ListLots The lots of a product in this shop that have something left, in the order in which they are taken
 	// (GET /api/products/{id}/lots)
 	ListLots(ctx context.Context, request ListLotsRequestObject) (ListLotsResponseObject, error)
@@ -1424,6 +1522,34 @@ func (sh *strictHandler) ListProductBalances(ctx fiber.Ctx, params ListProductBa
 		return err
 	} else if validResponse, ok := response.(ListProductBalancesResponseObject); ok {
 		if err := validResponse.VisitListProductBalancesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListEmptyLots operation middleware
+func (sh *strictHandler) ListEmptyLots(ctx fiber.Ctx, id Id, params ListEmptyLotsParams) error {
+	var request ListEmptyLotsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request any) (any, error) {
+		return sh.ssi.ListEmptyLots(ctx.Context(), request.(ListEmptyLotsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListEmptyLots")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListEmptyLotsResponseObject); ok {
+		if err := validResponse.VisitListEmptyLotsResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

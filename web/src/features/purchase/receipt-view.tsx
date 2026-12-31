@@ -70,12 +70,13 @@ type Row = GoodsReceiptLine & { index: number; name: string; cost?: number | nul
 
 /** A receipt that this person cannot change: it is confirmed, or it is the draft of somebody else. Of a confirmed one only the lots. */
 export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lotEditor?: LotEditor }) {
-  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings, lots } = receipt
+  const { status, receiptNo, details, isMoneyHidden, costs, checks, warnings, lots, unkept } = receipt
   const [open, setOpen] = useState<{ lotId: number; name: string }>()
   const [said, setSaid] = useState<string>()
   const place = useRef<HTMLParagraphElement>(null)
   const keepFocus = useFocusKept(place)
-  const { nameOf } = useProducts(details.lines.map(({ productId }) => productId))
+  // What has no place here may be of a product that the receipt does not name any more.
+  const { nameOf, productOf } = useProducts([...details.lines, ...unkept ?? []].map(({ productId }) => productId))
   const { data: supplier, error } = useSupplier(details.supplierId)
   const isDraft = status === 'draft'
   const rows = details.lines.map((line, index): Row => {
@@ -95,6 +96,13 @@ export function ReceiptView({ receipt, lotEditor }: { receipt: GoodsReceipt; lot
       {isDraft && <Warnings of={warnings} />}
       <PriceResults receipt={receipt} nameOf={nameOf} />
       <p ref={place} role="status" tabIndex={-1} className="self-start rounded-sm font-semibold wrap-anywhere empty:absolute">{said}</p>
+      {status === 'confirmed' && !!unkept?.length && (
+        <Notice kind="warn" title={`กักต่อไม่ได้ ${unkept.length} รายการ`}>
+          <p>เคยแยกไว้ในใบก่อนแก้ แต่ใบนี้มีสินค้านั้นไม่พอ หรือไม่มีบรรทัดที่อาจเป็น Lot นั้น</p>
+          <ul className="list-disc pl-5 wrap-anywhere">{unkept.map(({ productId, lotNo, expiresOn, part, qty }, i) => <li key={i}>{nameOf(productId)} · Lot {lotNo ?? UNKNOWN} · หมดอายุ {formatDate(expiresOn)} · {part === 'to_destroy' ? 'รอทำลาย' : 'กัก'} {qty.toLocaleString('en-US')} {productOf(productId)?.units[0]?.baseUnit ?? 'หน่วยฐาน'}</li>)}</ul>
+          <p>หาของจริงในร้านและตรวจจำนวนที่รับ ถ้าของยังอยู่ แยกไว้ไม่ให้ขาย แล้วกักที่หน้า Lot และวันหมดอายุ หรือแก้ใบนี้ถ้าจำนวนผิด</p>
+        </Notice>
+      )}
       {lacking.length > 0 && (
         <Notice kind="warn" title={`ขาดเลข Lot หรือวันหมดอายุ ${lacking.length} บรรทัด`} actions={lotEditor && lacking.map(({ index, name, onLot }) => <Button key={index} variant="outline" size="sm" aria-label={`เติมบรรทัด ${index + 1} · ${name}`} onClick={onLot}>เติมบรรทัด {index + 1}</Button>)}>ใบนี้อยู่ในงานค้างจนกว่าจะเติมครบ ดูที่กล่อง</Notice>
       )}

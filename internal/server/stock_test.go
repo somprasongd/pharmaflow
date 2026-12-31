@@ -61,6 +61,35 @@ func TestLotsThroughHTTP(t *testing.T) {
 	}
 }
 
+func TestEmptyLotsThroughHTTP(t *testing.T) {
+	c, owner := start(t, api.Spec)
+	if _, err := owner.Exec(t.Context(), madeUpLots+"; update stock.lot set unit_cost = 7654321 where id = 4"); err != nil {
+		t.Fatal(err)
+	}
+	const path, none = "/api/products/1/empty-lots", `{"lots":[]}`
+	for _, one := range []struct {
+		scenario string
+		who      *client
+		path     string
+		status   int
+		want     string
+	}{
+		// The whole answer, of who may see costs: there is none.
+		{"S43 S45 the owner", c.as(boss), path, http.StatusOK, `{"lots":[{"expiresOn":"2099-01-01","id":4,"isExpired":false,"lotNo":"MADE-UP-4","madeOn":null,"quarantined":0,"receivedAt":"2026-01-01T00:00:00Z","sellable":0,"toDestroy":0}]}`},
+		{"S44 before the last", c.as(boss), path + "?before=4", http.StatusOK, none},
+		{"S45 no such product", c.as(boss), "/api/products/99/empty-lots", http.StatusOK, none},
+		{"S45 another shop", in(2, 4), path, http.StatusOK, none},
+		{"S45 an assistant", c.as(helper), path, http.StatusForbidden, `"forbidden"`},
+		{"S45 a locked device", c.as(0), path, http.StatusUnauthorized, ""},
+	} {
+		status, body := c.send(t, one.who, "GET", one.path, "")
+		body = strings.NewReplacer("+07:00", "Z", "T07:00:00", "T00:00:00").Replace(strings.TrimSpace(body)) // the clock of the machine
+		if status != one.status || status == http.StatusOK && body != one.want || !strings.Contains(body, one.want) {
+			t.Errorf("STK-05/%s: %d\n%s, want\n%s", one.scenario, status, body, one.want)
+		}
+	}
+}
+
 func TestBalancesThroughHTTP(t *testing.T) {
 	c, owner := start(t, api.Spec)
 	if _, err := owner.Exec(t.Context(), madeUpLots+"; insert into stock.lot (shop_id, product_id, lot_no, unit_cost) values (1, 2, 'MADE-UP-6', 7654321); insert into stock.stock_movement (shop_id, lot_id, status, qty_delta, type, ref) values (1, 6, 'sellable', 8, 'receive', 'purchase.made_up:6')"); err != nil {

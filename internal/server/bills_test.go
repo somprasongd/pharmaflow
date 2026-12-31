@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/server"
@@ -24,7 +25,8 @@ func TestBillsOfADevice(t *testing.T) {
 	}
 	app := server.New("1.2.3", d.App, fstest.MapFS{}, nil)
 	const bills = "/api/bills?seq=1&shop=2&device=2&event=00000000-0000-4000-8000-00000000000"
-	bill := `{"no":"RX-1","soldAt":"2026-12-01T10:15:00+07:00","rulesVersion":1,"shop":{"name":"` + madeUp[0] + `"},"shopId":2,"deviceId":2}`
+	soldAt := time.Now().AddDate(0, 0, -7).Format(time.RFC3339) // more than 30 days ago is another reason to look at it
+	bill := `{"no":"RX-1","soldAt":"` + soldAt + `","rulesVersion":1,"shop":{"name":"` + madeUp[0] + `"},"shopId":2,"deviceId":2}`
 	change := func(*http.Request) {} // of the next one
 	asks := func(scenario, token, path, kind, body string, status int, want string) {
 		t.Helper()

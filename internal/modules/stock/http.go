@@ -45,6 +45,11 @@ func (h handlers) ListLots(ctx context.Context, r stockapi.ListLotsRequestObject
 	return stockapi.ListLots200JSONResponse(out), nil
 }
 
+func (h handlers) ListEmptyLots(ctx context.Context, r stockapi.ListEmptyLotsRequestObject) (stockapi.ListEmptyLotsResponseObject, error) {
+	out, err := h.s.emptyLots(ctx, org.CallerOf(ctx).Actor, r.Id, r.Params.Before)
+	return stockapi.ListEmptyLots200JSONResponse(out), err
+}
+
 func (h handlers) ListProductBalances(ctx context.Context, r stockapi.ListProductBalancesRequestObject) (stockapi.ListProductBalancesResponseObject, error) {
 	out, err := h.s.balances(ctx, org.CallerOf(ctx).Actor, r.Params.Ids)
 	return stockapi.ListProductBalances200JSONResponse(out), err

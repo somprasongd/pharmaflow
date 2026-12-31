@@ -6,9 +6,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockapi"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock/internal/stockdb"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
 )
+
+const emptyOnPage = 50
 
 // Lot is what a document shows about a lot that it brought in. Nil: not known.
 type Lot struct {
@@ -36,6 +39,24 @@ func LotsByID(ctx context.Context, r db.Reader, ids []int64) (map[int64]Lot, err
 		lots[row.ID] = Lot{row.ID, row.LotNo, known(row.Made), known(row.Expires), row.IsCorrected}
 	}
 	return lots, err
+}
+
+// emptyLots reads one page of the lots of a product with nothing left.
+func (s *Service) emptyLots(ctx context.Context, who db.Actor, product int64, before *int64) (out stockapi.EmptyLotPage, err error) {
+	var rows []stockdb.ListEmptyLotsRow
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) (err error) {
+		rows, err = stockdb.New(r).ListEmptyLots(ctx, stockdb.ListEmptyLotsParams{Shop: who.Shop, Product: product, Before: before, Most: emptyOnPage + 1})
+		return err
+	})
+	if len(rows) > emptyOnPage {
+		rows = rows[:emptyOnPage]
+		out.Next = &rows[emptyOnPage-1].ID
+	}
+	out.Lots = []stockapi.ProductLot{}
+	for _, l := range rows {
+		out.Lots = append(out.Lots, stockapi.ProductLot{Id: l.ID, LotNo: l.LotNo, MadeOn: known(l.Made), ExpiresOn: known(l.Expires), IsExpired: l.IsExpired, ReceivedAt: l.CreatedAt.Time})
+	}
+	return out, err
 }
 
 // AddedAfter gives those of these lots that this shop got after a time.

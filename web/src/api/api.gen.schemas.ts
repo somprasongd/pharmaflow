@@ -3452,6 +3452,13 @@ export interface ProductLots {
   lots: ProductLot[];
 }
 
+export interface EmptyLotPage {
+  /** Each with nothing in any part, and without cost */
+  lots: ProductLot[];
+  /** before of the page after this one. Not there: this was the last */
+  next?: number;
+}
+
 /**
  * All in the base unit. No cost
  */
@@ -5234,6 +5241,11 @@ export type FindCentralItemsParams = {
    * @maxLength 30
    */
   page?: string;
+};
+
+export type ListEmptyLotsParams = {
+  /** next of the answer before */
+  before?: number;
 };
 
 export type ListProductBalancesParams = {
