@@ -57,8 +57,8 @@ export function SettingsPage({ title, top }: { title: string; /** What this pers
   const storedOf = (key: string) => settings && keyIn(key)(settings)
   const rounding = storedOf('cash_rounding')
   const pictures = storedOf('show_pictures')
-  // A server without that setting does not know the ways to pay either.
-  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, cutoffs: !!shop, pictures: !!pictures, strict: strictSettings.some(({ key }) => storedOf(key)), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, storage: !!settings, topics: !!shop, trace: !!shop }
+  // A server without that setting does not know the ways to pay or when to cut either.
+  const has: Record<SettingId, boolean> = { shop: !mayNot, entity: !mayNot, logo: !mayNot, theme: !!storedOf('theme'), rounding: !!rounding, channels: !!rounding, cutoffs: !!rounding, pictures: !!pictures, strict: strictSettings.some(({ key }) => storedOf(key)), lock: lockTimes.some(({ key }) => storedOf(key)), devices: !!shop, password: !!shop, mode: !!settings, storage: !!settings, topics: !!shop, trace: !!shop }
   const shows = (id: SettingId) => has[id] && isFound(id, typed)
 
   const found = tabs.filter(({ holds }) => holds.some(shows))
@@ -88,7 +88,7 @@ export function SettingsPage({ title, top }: { title: string; /** What this pers
           </Card>
         )}
         {rounding && <Card title="ช่องทางรับเงิน" isHidden={!shows('channels')} about="ปุ่มที่หน้ารับเงินของสาขานี้ นอกจากเงินสดซึ่งมีเสมอ · เลิกใช้ได้แต่ลบไม่ได้ เพราะบิลเก่าใช้ชื่อนั้น"><PayChannels isOpen={current === 'sale'} onNoRight={() => void onReload()} /></Card>}
-        <Card title="เวลาปิดยอด" isHidden={!shows('cutoffs')} about="ใช้กับทุกเครื่องในสาขานี้ ตั้งได้หลายชุด · แก้แล้วมีผลตั้งแต่ครั้งถัดไป ไม่ตัดย้อนหลัง · โปรแกรมไม่ปิดรอบแทนคน เงินในลิ้นชักต้องมีคนนับเสมอ"><Cutoffs isOpen={current === 'sale'} /></Card>
+        {rounding && <Card title="เวลาปิดยอด" isHidden={!shows('cutoffs')} about="ใช้กับทุกเครื่องในสาขานี้ ตั้งได้หลายชุด · แก้แล้วมีผลตั้งแต่ครั้งถัดไป ไม่ตัดย้อนหลัง · โปรแกรมไม่ปิดรอบแทนคน เงินในลิ้นชักต้องมีคนนับเสมอ"><Cutoffs isOpen={current === 'sale'} onNoRight={() => void onReload()} /></Card>}
         {pictures && (
           <Card title="แสดงรูปบนหน้าขาย" isHidden={!shows('pictures')} about="ใช้กับทุกเครื่องในสาขานี้ รูปในผลค้นและตะกร้าช่วยเทียบกับกล่อง ปิดได้ถ้าร้านไม่ใช้รูปสินค้า">
             <SettingForm name="การแสดงรูปบนหน้าขาย" now={pictures} nameOf={(value) => textIn(pictureChoices, value)} later={tillsLater} save={(change) => changeSetting({ key: 'show_pictures', ...change }, inTime())} onReload={onReload} read={keyIn('show_pictures')}>
@@ -170,10 +170,14 @@ function Card({ title, about, isHidden, children }: { title: string; about: stri
   )
 }
 
-/** Only for who may manage the shop: the server refuses anybody else. isOpen: somebody looks at it. */
-function Cutoffs({ isOpen }: { isOpen: boolean }) {
+/** Only for who may manage the shop: the server refuses anybody else. isOpen: somebody looks at it. onNoRight: it said so to a save. */
+function Cutoffs({ isOpen, onNoRight }: { isOpen: boolean; onNoRight: () => void }) {
   const { data, error, isFetching, refetch } = useQuery({ queryKey: [...getGetCutoffPlanQueryKey(), 'form'], queryFn: () => loaded(getCutoffPlan(inTime())), retry: false, networkMode: 'always', enabled: isOpen })
-  const onReload = async () => { const { isSuccess, data: fresh } = await refetch(); return isSuccess ? fresh : undefined }
+  const onReload = async () => {
+    const { isSuccess, data: fresh, error: now } = await refetch()
+    if (now?.cause === 'forbidden') onNoRight()
+    return isSuccess ? fresh : undefined
+  }
   if (error?.cause === 'forbidden') return <NoRight />
   return (
     <>

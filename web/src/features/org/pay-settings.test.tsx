@@ -47,6 +47,7 @@ beforeEach(() => {
     const given = body ? JSON.parse(String(body)) as object : {}
     if (path === '/api/settings') return reply(200, { theme: 'mangosteen', colorMode: { value: 'light', isSet: false, version: 0 }, ...(mayManage && { shop: [{ key: 'cash_rounding', isSet: true, ...rounding }] }) })
     if (path === '/api/settings/change') { rounding = { value: (given as typeof rounding).value, version: rounding.version + 1 }; return reply(204) }
+    if (path === '/api/cutoff-plan') return reply(200, { mode: 'cut', countMinutes: 30, times: [], version: 0 })
     if (path === '/api/pay-channels' && !isListDead) return reply(200, channels)
     if (path !== '/api/pay-channels/save') throw new TypeError('Failed to fetch')
     sent.push(given)

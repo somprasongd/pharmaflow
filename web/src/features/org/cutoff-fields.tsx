@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { CutoffMode, CutoffPlan } from '@/api/api.gen.schemas'
 import { saveCutoffPlan } from '@/api/cash'
+import { nextCutoff, weekdayOf } from '@/local/cutoffs'
 import { countOf, withDigits } from '@/ui/answers'
 import { inTime } from '@/ui/attempt'
 import { Button } from '@/ui/button'
@@ -44,15 +45,6 @@ export async function saveCutoffs({ value, version }: { value: string; version: 
   return fields.length ? { status: 422, data: { code: 'invalid', message: 'ยังไม่ได้บันทึก แก้ส่วนที่ผิดก่อน', fields } } : saveCutoffPlan(plan, inTime())
 }
 
-const [aDay, thai] = [86_400_000, 7 * 3_600_000]
-/** The first time after now that is on. Thailand has no summer time. */
-export function nextCutoff(times: Typed['times'], now: number) {
-  const today = Math.floor((now + thai) / aDay)
-  const all = times.filter(({ isOn }) => isOn).flatMap(({ time, weekdays }) => Array.from({ length: 8 }, (_, ahead) => today + ahead)
-    .filter((day) => weekdays.includes((day + 3) % 7 + 1)).map((day) => day * aDay + minuteOf(time) * 60_000 - thai)) // day 0 was a Thursday
-  return all.filter((at) => at > now).toSorted((a, b) => a - b)[0]
-}
-
 export function CutoffFields({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const isSaving = useContext(Saving)
   const add = useRef<HTMLButtonElement>(null)
@@ -60,7 +52,7 @@ export function CutoffFields({ value, onChange }: { value: string; onChange: (va
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer) }, [])
   const typed = read(value)
   const put = (change: Partial<Typed>) => onChange(JSON.stringify({ ...typed, ...change }))
-  const next = nextCutoff(typed.times, now)
+  const next = nextCutoff(typed.times.filter(({ isOn }) => isOn).map(({ time, weekdays }) => ({ minute: minuteOf(time), weekdays })), now)
   return (
     <>
       {typed.times.map(({ time, weekdays, isOn }, i) => {
@@ -83,7 +75,7 @@ export function CutoffFields({ value, onChange }: { value: string; onChange: (va
         )
       })}
       <div><Button ref={add} variant="outline" busy={isSaving} disabledReason={typed.times.length >= 20 ? 'ตั้งได้ไม่เกิน 20 ชุด' : undefined} onClick={() => put({ times: [...typed.times, { time: '', weekdays: everyDay, isOn: true }] })}>เพิ่มเวลา</Button></div>
-      <p>{next === undefined ? 'ไม่มีเวลาปิดยอดที่เปิดใช้' : `ครั้งถัดไปตามที่ตั้งไว้ข้างบน: วัน${days[(Math.floor((next + thai) / aDay) + 3) % 7]?.[1]} ${formatDateTime(new Date(next).toISOString())}`}</p>
+      <p>{next === undefined ? 'ไม่มีเวลาปิดยอดที่เปิดใช้' : `ครั้งถัดไปตามที่ตั้งไว้ข้างบน: วัน${days[weekdayOf(next) - 1]?.[1]} ${formatDateTime(new Date(next).toISOString())}`}</p>
       <RadioField label="เมื่อถึงเวลา" hint="ตัดยอดเอง: เปิดรอบถัดไปต่อทันทีและขายต่อได้ รอบเดิมรอนับเงิน · เตือนอย่างเดียว: รอบเดิมเดินต่อจนกว่าคนกดปิด" options={cutoffModes} value={typed.mode} onChange={(mode) => put({ mode })} />
       <div className="max-w-sm"><TextField label="บอกเจ้าของเมื่อไม่นับเงินเกินกี่นาที" hint="5 ถึง 720 นาที ค่าเริ่มต้น 30" inputMode="numeric" autoComplete="off" value={typed.countMinutes} onChange={(countMinutes) => put({ countMinutes })} /></div>
     </>
