@@ -218,7 +218,7 @@ function Compared({ its, main, pricesOf: [ownPrices, mainPrices], balanceOf }: {
         return (
           <tbody key={topic}>
             <tr><th scope="rowgroup" colSpan={2} className="border-t border-border pt-2 text-sm text-muted-foreground">{topic} {isOther && <StatusBadge kind="warn">ต่างกัน</StatusBadge>}</th></tr>
-            <tr className={isOther ? 'bg-warn-surface' : ''}><td className={cells}>{a || UNKNOWN}</td><td className={cells}>{b || UNKNOWN}</td></tr>
+            <tr className={isOther ? 'font-semibold' : ''}><td className={cells}>{a || UNKNOWN}</td><td className={cells}>{b || UNKNOWN}</td></tr>
           </tbody>
         )
       })}

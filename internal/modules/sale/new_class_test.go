@@ -247,7 +247,7 @@ func TestTheGatesOfAStatedClass(t *testing.T) {
 		})
 		s.send(t, 1, event(i+1), fmt.Sprint(i+1), body(b))
 		want := strings.Fields(one.want)
-		got := s.rows(t, fmt.Sprintf("select why from sale.sale_check where sale_id = %d and why not in ('short', 'sold_long_ago', 'drug_rules_unchecked', 'history_unchecked') and (%t or why <> 'limit_unchecked') order by why", i+1, one.by == 3))
+		got := s.rows(t, fmt.Sprintf("select why from sale.sale_check where sale_id = (select id from sale.sale where bill_no = 'RX-2569-06-A-%06d') and why not in ('short', 'sold_long_ago', 'drug_rules_unchecked', 'history_unchecked') and (%t or why <> 'limit_unchecked') order by why", i+1, one.by == 3))
 		equal(t, "POS-03/S82 "+one.what, got, strings.Join(slices.Sorted(slices.Values(want)), ", "))
 	}
 }
