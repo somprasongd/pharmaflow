@@ -101,10 +101,6 @@ func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in c
 			return err
 		}
 		done.IsNowDrug = !its.MayBeDrug && main.MayBeDrug
-		isMain, err := q.IsMain(ctx, catalogdb.IsMainParams{ID: id})
-		if err != nil {
-			return err
-		}
 		all, err := q.ListUnits(ctx, in.IntoId)
 		if err != nil {
 			return err
@@ -119,7 +115,7 @@ func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in c
 			return errChanged
 		case !its.FromTill:
 			return errNotFromTill
-		case isMain:
+		case its.IsMain:
 			return errIsMain
 		case main.IntoID != nil:
 			return errMainMerged
@@ -137,10 +133,10 @@ func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in c
 		if needs && !isPharmacist {
 			return errMergeClassify
 		}
-		if at, err := barcodeOnUnit(ctx, q, who.Shop, id); err != nil {
+		if names, err := q.ListUnitsWithBarcode(ctx, id); err != nil {
 			return err
-		} else if at != "" {
-			refused.At = &catalogapi.BarcodePlace{ProductId: id, TradeName: its.TradeName, Unit: at}
+		} else if len(names) > 0 {
+			refused.At = &catalogapi.BarcodePlace{ProductId: id, TradeName: its.TradeName, Unit: names[0]}
 			return errBarcodeOnUnit
 		}
 		if shops, err = q.ListShopsNotReady(ctx, catalogdb.ListShopsNotReadyParams{Product: id, Unit: in.UnitId}); err != nil {
@@ -178,21 +174,6 @@ func (s *Service) mergeProduct(ctx context.Context, who db.Actor, id int64, in c
 		refused.Code, refused.Message = errMainNotReady.Code, errMainNotReady.Message
 	}
 	return done, refused, err
-}
-
-// barcodeOnUnit is what a unit of a product is called that has a barcode and is not the base unit: nobody says how much of the main one that is. "": none.
-func barcodeOnUnit(ctx context.Context, q *catalogdb.Queries, shop, product int64) (string, error) {
-	units, err := q.ListUnits(ctx, product)
-	if err != nil {
-		return "", err
-	}
-	barcodes, err := q.ListBarcodes(ctx, catalogdb.ListBarcodesParams{Shop: shop, Product: product})
-	for _, u := range units {
-		if !u.IsBase && slices.ContainsFunc(barcodes, func(b catalogdb.ListBarcodesRow) bool { return b.ProductUnitID == u.ID && !b.IsRemoved }) {
-			return u.Name, err
-		}
-	}
-	return "", err
 }
 
 // splitProduct ends one merge of a product. Whoever does it needs what who merged them needed.

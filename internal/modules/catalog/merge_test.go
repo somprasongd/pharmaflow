@@ -56,6 +56,20 @@ func apart(t *testing.T, s *Service, d dbtest.DB, who db.Actor, id int64) string
 	return said(s.splitProduct(t.Context(), who, id, number(t, d, fmt.Sprintf("select max(id)::text from catalog.product_merge where product_id = %d", id))))
 }
 
+func equal(t *testing.T, scenario, got, want string) {
+	t.Helper()
+	if got != want {
+		t.Errorf("%s got %q, want %q", scenario, got, want)
+	}
+}
+
+func works(t *testing.T, got string) {
+	t.Helper()
+	if got != "<nil>" {
+		t.Fatal(got)
+	}
+}
+
 func number(t *testing.T, d dbtest.DB, sql string) (n int64) {
 	t.Helper()
 	if _, err := fmt.Sscan(rows(t, d.Owner, sql), &n); err != nil {
@@ -68,9 +82,7 @@ func number(t *testing.T, d dbtest.DB, sql string) (n int64) {
 func forSale(t *testing.T, s *Service, name string) (product, base, box int64) {
 	t.Helper()
 	product, base, box = strip(t, s, name)
-	if got := set(t, s, owner, product, box, catalogapi.PriceRetail, 1, 5000); got != "<nil>" {
-		t.Fatal(got)
-	}
+	must(t, s, owner, product, box, catalogapi.PriceRetail, 1, 5000)
 	return product, base, box
 }
 
@@ -79,24 +91,17 @@ func TestMergeAndSplit(t *testing.T) {
 	main, base, box := forSale(t, s, "Made-up Main")
 	other, _, otherBox := forSale(t, s, "Made-up Other")
 	id := addedAt(t, s, till(1, 1), 1, "ของสมมติ ก", 1, codeA)
-	const both = "select p::text from catalog.product p order by id"
-	products, traces, seen := rows(t, d.Owner, both), rows(t, d.Owner, actions), asSeen(t, s, id, main, box)
-	since := func() string { return strings.TrimPrefix(rows(t, d.Owner, actions), traces) }
+	const both, at = "select p::text from catalog.product p order by id", "select updated_at::text from catalog.product order by id"
+	products, times, traces, seen := rows(t, d.Owner, both), rows(t, d.Owner, at), rows(t, d.Owner, actions), asSeen(t, s, id, main, box)
 
-	if got := merge(t, s, owner, id, seen); got != "<nil>" {
-		t.Fatalf("POS-03/S155 %s", got)
-	}
+	works(t, merge(t, s, owner, id, seen))
 	const once = "|1 product.merged catalog.product_merge|1 product.merged catalog.product_barcode"
-	trace := func() string { return strings.ReplaceAll(since(), "\n", "|") }
-	if got := trace(); got != once {
-		t.Errorf("POS-03/S155 POS-03/S161 trace %s", got)
+	trace := func() string {
+		return strings.ReplaceAll(strings.TrimPrefix(rows(t, d.Owner, actions), traces), "\n", "|")
 	}
-	if got := rows(t, d.Owner, "select concat_ws(' ', product_id, into_id, into_unit_id, factor, needs_classifier, created_by) from catalog.product_merge"); got != fmt.Sprint(id, " ", main, " ", box, " 10 f 1") {
-		t.Errorf("POS-03/S155 %s", got)
-	}
-	if rows(t, d.Owner, both) != products {
-		t.Error("POS-03/S155 a product is another one now, and a late bill would wait")
-	}
+	equal(t, "POS-03/S155 POS-03/S161 trace", trace(), once)
+	equal(t, "POS-03/S155", rows(t, d.Owner, "select concat_ws(' ', product_id, into_id, into_unit_id, factor, needs_classifier, created_by) from catalog.product_merge"), fmt.Sprint(id, " ", main, " ", box, " 10 f 1"))
+	equal(t, "POS-03/S155 both products as they were, or a late bill would wait", rows(t, d.Owner, both), products)
 	if got := sold(t, s, owner, codeA); !strings.HasPrefix(got, "Made-up Main แผง 10 true []") || strings.Contains(got, "unconfirmed") {
 		t.Errorf("POS-03/S161 %s", got)
 	}
@@ -104,48 +109,31 @@ func TestMergeAndSplit(t *testing.T) {
 		t.Errorf("POS-03/S156 again: %s, trace %s", got, trace())
 	}
 	for what, in := range map[string]catalogapi.ProductMerge{"another unit": asSeen(t, s, id, main, base), "another product": asSeen(t, s, id, other, otherBox)} {
-		if got := merge(t, s, owner, id, in); got != "merged" {
-			t.Errorf("POS-03/S156 %s: %s", what, got)
-		}
+		equal(t, "POS-03/S156 "+what, merge(t, s, owner, id, in), "merged")
 	}
-	if waits := waitsFromTill(t, s, owner); waits != 0 {
-		t.Errorf("POS-03/S165 %d wait while it is merged", waits)
-	}
+	equal(t, "POS-03/S165 it does not wait while it is merged", fmt.Sprint(waitsFromTill(t, s, owner)), "0")
 
-	when := rows(t, d.Owner, fmt.Sprintf("select updated_at::text from catalog.product where id = %d", id))
 	for range 2 {
 		if got := apart(t, s, d, owner, id); got != "<nil>" || trace() != once+"|1 product.split catalog.product_merge" {
 			t.Errorf("POS-03/S165 %s, trace %s", got, trace())
 		}
 	}
-	if rows(t, d.Owner, fmt.Sprintf("select updated_at::text from catalog.product where id = %d", id)) != when {
-		t.Error("POS-03/S165 it looks as if somebody changed it")
-	}
+	equal(t, "POS-03/S165 nobody changed them", rows(t, d.Owner, at), times)
 	if waits := waitsFromTill(t, s, owner); waits != 1 || read(t, s, owner, id).mergedInto != nil {
 		t.Errorf("POS-03/S165 %d wait", waits)
 	}
-	if got := merge(t, s, owner, id, seen); got != "changed" {
-		t.Errorf("POS-03/S156 from the page of before the split: %s", got)
-	}
+	equal(t, "POS-03/S156 from the page of before the split", merge(t, s, owner, id, seen), "changed")
 
 	seen = asSeen(t, s, id, main, box)
 	for _, one := range []int64{id, main} {
-		if got := change(t, s, owner, one, false, func(d *details) { d.TradeName = "Made-up changed" }); got != "<nil>" {
-			t.Fatal(got)
-		}
-		if got := merge(t, s, owner, id, seen); got != "changed" {
-			t.Errorf("POS-03/S156 somebody changed %d: %s", one, got)
-		}
+		works(t, change(t, s, owner, one, false, func(d *details) { d.TradeName = "Made-up changed" }))
+		equal(t, fmt.Sprint("POS-03/S156 somebody changed ", one), merge(t, s, owner, id, seen), "changed")
 		seen = asSeen(t, s, id, main, box)
 	}
-	if got := merge(t, s, owner, id, seen); got != "<nil>" {
-		t.Fatal(got)
-	}
+	works(t, merge(t, s, owner, id, seen))
 	latest := number(t, d, "select max(id)::text from catalog.product_merge")
 	for what, got := range map[string]error{"of another product": s.splitProduct(t.Context(), owner, other, latest), "of another group": s.splitProduct(t.Context(), stranger, id, latest), "never": s.splitProduct(t.Context(), owner, id, 99)} {
-		if said(got) != "merge_not_found" {
-			t.Errorf("POS-03/S165 %s: %v", what, got)
-		}
+		equal(t, "POS-03/S165 "+what, said(got), "merge_not_found")
 	}
 	if got := apart(t, s, d, owner, id); got != "<nil>" || waitsFromTill(t, s, owner) != 0 {
 		t.Errorf("POS-03/S165 somebody saved it before the merge: %s", got)
@@ -238,17 +226,11 @@ func TestWhatCannotBeMerged(t *testing.T) {
 		in := catalogapi.ProductMerge{IntoId: one.main, UnitId: one.unit}
 		_, _ = fmt.Sscan(rows(t, d.Owner, fmt.Sprintf("select version::text from catalog.product where id = %d", one.id)), &in.Version)
 		_, _ = fmt.Sscan(rows(t, d.Owner, fmt.Sprintf("select version::text from catalog.product where id = %d", one.main)), &in.IntoVersion)
-		if got := merge(t, s, owner, one.id, in); got != one.want {
-			t.Errorf("POS-03/%s: %s, want %s", what, got, one.want)
-		}
+		equal(t, "POS-03/"+what, merge(t, s, owner, one.id, in), one.want)
 	}
-	if got := merge(t, s, stranger, id, asSeen(t, s, id, main, box)); got != "not_found" {
-		t.Errorf("POS-03/S158 somebody of another group: %s", got)
-	}
+	equal(t, "POS-03/S158 somebody of another group", merge(t, s, stranger, id, asSeen(t, s, id, main, box)), "not_found")
 	exec(t, d.Owner, fmt.Sprintf("update catalog.product set named_like_drug = true where id = %d", main))
-	if got := merge(t, s, owner, id, asSeen(t, s, id, main, box)); got != "main_cannot_be_sold" {
-		t.Errorf("POS-03/S158 the main one cannot be sold: %s", got)
-	}
+	equal(t, "POS-03/S158 the main one cannot be sold", merge(t, s, owner, id, asSeen(t, s, id, main, box)), "main_cannot_be_sold")
 	if now := rows(t, d.Owner, actions); strings.Contains(strings.TrimPrefix(now, before), "product.merged") {
 		t.Errorf("POS-03/S157 something was saved: %s", now)
 	}
@@ -260,15 +242,10 @@ func TestEveryShopCanSellTheMainOne(t *testing.T) {
 	id := addedAt(t, s, till(1, 1), 1, "ของสมมติ ก", 1, codeA)
 	tries := func(want string) {
 		t.Helper()
-		if got := merge(t, s, owner, id, asSeen(t, s, id, main, box)); got != want {
-			t.Errorf("POS-03/S159 %q, want %q", got, want)
-		}
+		equal(t, "POS-03/S159", merge(t, s, owner, id, asSeen(t, s, id, main, box)), want)
 	}
 	price := func(who db.Actor, unit, satang int64, later ...time.Time) {
-		t.Helper()
-		if got := set(t, s, who, main, unit, catalogapi.PriceRetail, 1, satang, later...); got != "<nil>" {
-			t.Fatal(got)
-		}
+		must(t, s, who, main, unit, catalogapi.PriceRetail, 1, satang, later...)
 	}
 	price(owner, base, 500)
 	tries("main_not_ready one") // of another unit
@@ -286,22 +263,14 @@ func TestEveryShopCanSellTheMainOne(t *testing.T) {
 	inShop(t, s, branch, main)
 	tries("main_not_ready two")
 	price(branch, box, 4000)
-	if got := suspend(s, t, branch, main, 1, true, "สมมติ"); got != "<nil>" {
-		t.Fatal(got)
-	}
+	works(t, suspend(s, t, branch, main, 1, true, "สมมติ"))
 	tries("main_not_ready two")
-	if got := set(t, s, owner, main, box, catalogapi.PriceRetail, 1, 0); got != "<nil>" {
-		t.Fatal(got)
-	}
+	price(owner, box, 0)
 	tries("main_not_ready one two")
 	price(owner, box, 4500)
-	if got := suspend(s, t, branch, id, 1, true, "สมมติ"); got != "<nil>" { // that shop does not sell what is merged
-		t.Fatal(got)
-	}
+	works(t, suspend(s, t, branch, id, 1, true, "สมมติ")) // that shop does not sell what is merged
 	tries("<nil>")
-	if got := rows(t, d.Owner, fmt.Sprintf("select coalesce(string_agg(x::text, ' '), '') from catalog.shops_not_ready(%d, %d) x", id, box)); got != "" {
-		t.Errorf("POS-03/S159 without a group: %q", got)
-	}
+	equal(t, "POS-03/S159 without a group", rows(t, d.Owner, fmt.Sprintf("select coalesce(string_agg(x::text, ' '), '') from catalog.shops_not_ready(%d, %d) x", id, box)), "")
 }
 
 func TestWhoMayMergeADrug(t *testing.T) {
@@ -356,9 +325,7 @@ func TestWhoMayMergeADrug(t *testing.T) {
 				if got := apart(t, s, d, owner, id); got != "pharmacist_only" || read(t, s, owner, id).mergedInto == nil {
 					t.Errorf("POS-03/S160 split without the right: %s", got)
 				}
-				if got := apart(t, s, d, pharmacist, id); got != "<nil>" {
-					t.Errorf("POS-03/S160 split by the pharmacist: %s", got)
-				}
+				equal(t, "POS-03/S160 split by the pharmacist", apart(t, s, d, pharmacist, id), "<nil>")
 			} else if got := apart(t, s, d, owner, id); got != "<nil>" {
 				t.Errorf("POS-03/S160 split: %s", got)
 			}
@@ -376,36 +343,26 @@ func TestBarcodesOfAMergedProduct(t *testing.T) {
 		t.Fatal(got)
 	}
 	put(t, s, owner, id, unit, codeB)
-	if got := merge(t, s, owner, id, asSeen(t, s, id, main, box)); got != fmt.Sprint("barcode_on_unit ", id, " ของสมมติ ก ลังสมมติ") {
-		t.Errorf("POS-03/S161 %s", got)
-	}
+	equal(t, "POS-03/S161", merge(t, s, owner, id, asSeen(t, s, id, main, box)), fmt.Sprint("barcode_on_unit ", id, " ของสมมติ ก ลังสมมติ"))
 	if err := s.removeBarcode(t.Context(), owner, id, number(t, d, fmt.Sprintf("select id::text from catalog.product_barcode where barcode = '%s'", codeB)), read(t, s, owner, id).version); err != nil {
 		t.Fatal(err)
 	}
-	if got := merge(t, s, owner, id, asSeen(t, s, id, main, box)); got != "<nil>" {
-		t.Fatal(got)
-	}
-	if got := rows(t, d.Owner, fmt.Sprintf("select (confirmed_at is null)::text from catalog.product_barcode where barcode = '%s'", codeA)); got != "true" {
-		t.Errorf("POS-03/S161 nobody saw it on a pack, and it is confirmed: %s", got)
-	}
+	works(t, merge(t, s, owner, id, asSeen(t, s, id, main, box)))
+	equal(t, "POS-03/S161 nobody saw it on a pack, and it is confirmed", rows(t, d.Owner, fmt.Sprintf("select (confirmed_at is null)::text from catalog.product_barcode where barcode = '%s'", codeA)), "true")
 }
 
 func TestUnitOfAMergeStays(t *testing.T) {
 	s, d := merging(t)
 	main, _, box := forSale(t, s, "Made-up Main")
 	id := addedAt(t, s, till(1, 1), 1, "ของสมมติ ก", 1, codeA)
-	if got := merge(t, s, owner, id, asSeen(t, s, id, main, box)); got != "<nil>" {
-		t.Fatal(got)
-	}
+	works(t, merge(t, s, owner, id, asSeen(t, s, id, main, box)))
 	exec(t, d.Owner, "update catalog.product_price set price_satang = null where created_by is not null") // a price keeps the name of the base unit too
 	rename := func() string {
 		return change(t, s, owner, main, false, func(d *details) { d.BaseUnit = "ชิ้นสมมติ" })
 	}
 	factor := func() string { _, got := saveUnit(t, s, owner, main, box, "แผง", 12); return got }
 	for what, fn := range map[string]func() string{"another factor": factor, "retired": func() string { return retire(t, s, owner, main, box) }, "the base unit": rename} {
-		if got := fn(); got != "unit_in_use" {
-			t.Errorf("POS-03/S162 %s: %s", what, got)
-		}
+		equal(t, "POS-03/S162 "+what, fn(), "unit_in_use")
 	}
 	if _, got := saveUnit(t, s, owner, main, box, "แผงสมมติ", 10); got != "<nil>" {
 		t.Errorf("POS-03/S162 another name: %s", got)
@@ -414,9 +371,7 @@ func TestUnitOfAMergeStays(t *testing.T) {
 	if got != "<nil>" || retire(t, s, owner, main, unused) != "<nil>" {
 		t.Errorf("POS-03/S162 a unit that nothing is merged into: %s", got)
 	}
-	if got := apart(t, s, d, owner, id); got != "<nil>" {
-		t.Fatal(got)
-	}
+	works(t, apart(t, s, d, owner, id))
 	if a, b := rename(), factor(); a != "<nil>" || b != "<nil>" {
 		t.Errorf("POS-03/S162 split: %s, %s", a, b)
 	}

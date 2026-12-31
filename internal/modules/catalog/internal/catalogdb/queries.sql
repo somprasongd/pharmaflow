@@ -13,8 +13,13 @@ select exists (select from catalog.product_merge m where m.into_id = sqlc.arg(id
 -- may_be_drug: it is one, may be one, or somebody said once that it is. Only the first of those has a legal class that counts.
 select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, (p.checked_at is not null)::boolean as is_checked, (t.id is not null)::boolean as from_till,
   (p.kind is null or p.kind = 'drug' or p.was_drug or p.needs_pharmacist or p.named_like_drug or t.class_said is not null)::boolean as may_be_drug,
-  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}')::boolean as can_be_sold, m.into_id, m.into_unit_id
+  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}')::boolean as can_be_sold,
+  exists (select from catalog.product_merge o where o.into_id = p.id and o.undone_at is null)::boolean as is_main, m.into_id, m.into_unit_id
 from catalog.product p left join catalog.till_product t on t.product_id = p.id left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null where p.id = sqlc.arg(id);
+
+-- name: ListUnitsWithBarcode :many
+-- What each unit of a product is called that has a barcode and is not the base unit: nobody says how much of another product that is.
+select u.name from catalog.product_unit u where u.product_id = sqlc.arg(product) and not u.is_base and exists (select from catalog.product_barcode b where b.product_unit_id = u.id and b.removed_at is null) order by u.id;
 
 -- name: ListShopsNotReady :many
 select x.shop::bigint as shop from catalog.shops_not_ready(sqlc.arg(product), sqlc.arg(unit)) x (shop) order by x.shop;

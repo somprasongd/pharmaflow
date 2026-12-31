@@ -2070,6 +2070,31 @@ func (q *Queries) ListUnitsOf(ctx context.Context, products []int64) ([]ListUnit
 	return items, nil
 }
 
+const listUnitsWithBarcode = `-- name: ListUnitsWithBarcode :many
+select u.name from catalog.product_unit u where u.product_id = $1 and not u.is_base and exists (select from catalog.product_barcode b where b.product_unit_id = u.id and b.removed_at is null) order by u.id
+`
+
+// What each unit of a product is called that has a barcode and is not the base unit: nobody says how much of another product that is.
+func (q *Queries) ListUnitsWithBarcode(ctx context.Context, product int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUnitsWithBarcode, product)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWaitingPictures = `-- name: ListWaitingPictures :many
 select s.id, s.product_id, s.file_id, s.is_renamed, s.seen_file_id is distinct from p.picture_file_id as is_picture_changed, s.created_at, s.created_by,
   p.trade_name, p.name_th, p.generic_name, p.strength_text, p.picture_file_id, p.version
@@ -2654,7 +2679,8 @@ func (q *Queries) ReadTillProduct(ctx context.Context, arg ReadTillProductParams
 const readToMerge = `-- name: ReadToMerge :one
 select p.version, p.trade_name, p.kind, p.legal_class, t.class_said, (p.checked_at is not null)::boolean as is_checked, (t.id is not null)::boolean as from_till,
   (p.kind is null or p.kind = 'drug' or p.was_drug or p.needs_pharmacist or p.named_like_drug or t.class_said is not null)::boolean as may_be_drug,
-  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}')::boolean as can_be_sold, m.into_id, m.into_unit_id
+  (catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}')::boolean as can_be_sold,
+  exists (select from catalog.product_merge o where o.into_id = p.id and o.undone_at is null)::boolean as is_main, m.into_id, m.into_unit_id
 from catalog.product p left join catalog.till_product t on t.product_id = p.id left join catalog.product_merge m on m.product_id = p.id and m.undone_at is null where p.id = $1
 `
 
@@ -2668,6 +2694,7 @@ type ReadToMergeRow struct {
 	FromTill   bool
 	MayBeDrug  bool
 	CanBeSold  bool
+	IsMain     bool
 	IntoID     *int64
 	IntoUnitID *int64
 }
@@ -2686,6 +2713,7 @@ func (q *Queries) ReadToMerge(ctx context.Context, id int64) (ReadToMergeRow, er
 		&i.FromTill,
 		&i.MayBeDrug,
 		&i.CanBeSold,
+		&i.IsMain,
 		&i.IntoID,
 		&i.IntoUnitID,
 	)

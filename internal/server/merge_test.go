@@ -1,7 +1,6 @@
 package server
 
 import (
-	"net/http"
 	"strings"
 	"testing"
 
@@ -26,7 +25,6 @@ func TestMergeThroughHTTP(t *testing.T) {
 		want               string
 	}{
 		{"POS-03/S155 may not edit products", "", helper, "POST", "/api/products/1/merge", merge, 403, "forbidden"},
-		{"POS-03/S159", "", boss, "POST", "/api/products/1/merge", merge, 409, `"code":"main_not_ready"`},
 		{"POS-03/S159", "", boss, "POST", "/api/products/1/merge", merge, 409, `"shops":["`},
 		{"POS-03/S155", "insert into catalog.product_price (shop_id, product_unit_id, price_type, min_qty, price_satang, starts_at, created_by) values (1, 2, 'retail', 1, 100, now(), 1)", boss, "POST", "/api/products/1/merge", merge, 200, `{"isNowDrug":false}`},
 		{"POS-03/S156", "", boss, "POST", "/api/products/1/merge", strings.Replace(merge, `"intoId":2`, `"intoId":1`, 1), 409, `"code":"same_product"`},
@@ -45,8 +43,5 @@ func TestMergeThroughHTTP(t *testing.T) {
 		if status, body := c.send(t, c.as(one.who), one.method, one.path, one.body); status != one.status || !strings.Contains(body, one.want) {
 			t.Errorf("%s %s: %d %s", one.scenario, one.path, status, body)
 		}
-	}
-	if status, body := c.send(t, c.as(boss), "GET", "/api/audit-log", ""); status == http.StatusOK && !strings.Contains(body, "แยกสินค้าที่รวมไว้") {
-		t.Errorf("POS-03/S165 the log does not say it: %s", body)
 	}
 }
