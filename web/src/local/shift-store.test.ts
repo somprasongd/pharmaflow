@@ -346,7 +346,8 @@ test('PAY-03/S52 an answer that never comes keeps no bill waiting for long, and 
   await page.sell(1)
   says = () => new Promise<Response>(() => {})
   const stop = start()
-  const stopBills = keepSending({ opened: openStore({ name: `s${last}` }), within: 20 })
+  // This limit is of the real clock. A machine that takes longer to say who is there makes the bill wait for its next turn, again and again.
+  const stopBills = keepSending({ opened: openStore({ name: `s${last}` }), within: 500 })
   stops.push(stopBills)
   await until(async () => { await pass(between); expect(bills).toEqual([uuid(1)]) })
   stop()

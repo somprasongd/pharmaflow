@@ -795,7 +795,7 @@ export const getGetBillLabelsUrl = (id: number,) => {
 }
 
 /**
- * For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
+ * For who may read the bill with getBill, and 404 as there. A name or an age only for who may sell, or see all health data: when there is one in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
  * @summary The labels that were printed for one bill, as they were
  */
 export const getBillLabels = async (id: number, options?: RequestInit): Promise<getBillLabelsResponse> => {
@@ -851,7 +851,7 @@ export type GetBillLabelsQueryError = ProblemResponse
 
 
 /**
- * For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
+ * For who may read the bill with getBill, and 404 as there. A name or an age only for who may sell, or see all health data: when there is one in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
  * @summary The labels that were printed for one bill, as they were
  */
 export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels>>, TError = ProblemResponse>(
@@ -865,7 +865,7 @@ export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillLabels>>, TError> }
 /**
- * For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
+ * For who may read the bill with getBill, and 404 as there. A name or an age only for who may sell, or see all health data: when there is one in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
  * @summary The labels that were printed for one bill, as they were
  */
 export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels>>, TError = ProblemResponse>(
@@ -879,7 +879,7 @@ export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillLabels>>, TError> }
 /**
- * For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
+ * For who may read the bill with getBill, and 404 as there. A name or an age only for who may sell, or see all health data: when there is one in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
  * @summary The labels that were printed for one bill, as they were
  */
 export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels>>, TError = ProblemResponse>(
@@ -887,7 +887,7 @@ export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBillLabels>>, TError> }
 /**
- * For who may read the bill with getBill, and 404 as there. When there is a name or an age in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
+ * For who may read the bill with getBill, and 404 as there. A name or an age only for who may sell, or see all health data: when there is one in the answer, the trace says who looked. Empty does not say that none was printed: a device may not have sent it yet
  * @summary The labels that were printed for one bill, as they were
  */
 export function useGetBillLabels<TData = Awaited<ReturnType<typeof getBillLabels>>, TError = ProblemResponse>(

@@ -171,12 +171,14 @@ func takeLabelPrint(ctx context.Context, tx *db.Tx, said, whyClock string, now t
 		return "", err
 	} else if !bill.IsRecorded && !bill.HasCome {
 		return saleapi.LabelsNoBill, nil
-	} else if bill.IsRecorded && !bill.HasOther && slices.ContainsFunc(p.Labels, func(l printedLabel) bool { return l.Line != nil && *l.Line > bill.Lines }) {
+	}
+	hasOther := hasTwoContents(bill)
+	if bill.IsRecorded && !hasOther && slices.ContainsFunc(p.Labels, func(l printedLabel) bool { return l.Line != nil && *l.Line > bill.Lines }) {
 		return saleapi.LabelsRefused, nil
 	}
 	by := shiftEvent{Kind: labelsPrinted, Staff: p.Staff, Epoch: p.Epoch, SetAt: p.SetAt}
 	why, whyBill := StaffNotHere, ""
-	if bill.HasOther {
+	if hasOther {
 		whyBill = BillOther
 	}
 	if isStranger, err := by.namesStranger(ctx, tx); err != nil {
@@ -208,4 +210,18 @@ func takeLabelPrint(ctx context.Context, tx *db.Tx, said, whyClock string, now t
 		err = q.AddLabelPerson(ctx, saledb.AddLabelPersonParams{Print: id, Name: person.Name, Years: person.Years, Months: person.Months})
 	}
 	return saleapi.LabelsKept, err
+}
+
+// hasTwoContents reports whether more than one thing came under the number of a bill. One that failed and came again as the same bill is one thing.
+func hasTwoContents(b saledb.BillOfLabelsRow) bool {
+	if b.HasOther || !b.IsRecorded || b.Body == nil {
+		return b.HasOther
+	}
+	again, why := understand(b.Body)
+	if why != "" && why != UnknownFields {
+		return true
+	}
+	content, _ := json.Marshal(again) // of numbers and texts, which cannot fail
+	_, isOther, err := isOtherBill(b.Content, content)
+	return err != nil || isOther || !isSame(b.First, b.Body, why)
 }
