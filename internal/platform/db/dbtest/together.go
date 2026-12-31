@@ -11,8 +11,8 @@ import (
 
 // Almost all the time of a test goes to waiting for PostgreSQL, so those with a database run at the same time (gate/S65).
 // go test also tests as many packages at once as there are processors, and all share the connections of one
-// PostgreSQL: most tests have 2 or 3, and few have 8. These are the tests with a database in all packages, and in one.
-const inAll, inOne = 32, 4
+// PostgreSQL and the processors: most tests have 2 or 3, and few have 8. These are the tests with a database in all packages, and in one.
+const inAll, inOne = 24, 3
 
 func atOnce(processors int) int { return max(1, min(inOne, inAll/processors)) }
 
