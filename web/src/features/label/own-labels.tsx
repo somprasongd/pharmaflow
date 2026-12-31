@@ -48,7 +48,8 @@ function Compared({ draft, used, drugKey }: { draft: OwnRevision; used: OwnRevis
 const whyNot = ({ drugKey, isWithdrawn }: OwnRevision, all: ProductLabels) =>
   drugKey !== all.drugKey ? 'ร่างนี้เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน' : isWithdrawn ? 'ข้อความกลางในร่างนี้ถูกถอนแล้ว' : undefined
 
-function stateOf(label: OwnLabel, revision: OwnRevision, drugKey: string): [kind: 'done' | 'warn' | 'unknown', words: string] {
+/** What became of one revision of a label, now that drugKey is what the product is. */
+export function stateOf(label: OwnLabel, revision: OwnRevision, drugKey: string): [kind: 'done' | 'warn' | 'unknown', words: string] {
   if (revision.isAccepted === null) return revision === draftOf(label) ? ['unknown', 'รอเภสัชกร'] : ['unknown', 'ไม่มีคนตัดสิน']
   if (!revision.isAccepted) return ['warn', 'ไม่รับ']
   if (label.endedAt || revision !== lastAccepted(label)) return ['unknown', 'เคยใช้']
@@ -58,7 +59,7 @@ function stateOf(label: OwnLabel, revision: OwnRevision, drugKey: string): [kind
 export type Deciding = { seen: ProductLabels; label: OwnLabel; decision: OwnLabelDecision['decision'] }
 type OnDecide = (what: Omit<Deciding, 'seen'>) => void
 type OwnLabelsProps = { all: ProductLabels; some: OwnLabel[]; title: string; isBusy: boolean; /** Not there for who may only look. */ onDecide?: OnDecide; onWrite: OnWrite }
-type OnWrite = (what: { label: OwnLabel; from: OwnText }) => void
+type OnWrite = (what: { label: OwnLabel; from: OwnText; of: OwnRevision }) => void
 
 /** What the shop wrote, with every revision and who did what. */
 export const OwnLabels = ({ some, title, ...rest }: OwnLabelsProps) => some.length > 0 && (
@@ -94,7 +95,7 @@ function Own({ all, label, isBusy, onDecide, onWrite }: Omit<OwnLabelsProps, 'so
       </details>
       {!label.endedAt && <div className="flex flex-wrap gap-2">
         {onDecide && draft && !why && button('accept', 'รับร่าง', true)}
-        {last && <Button size="sm" variant="outline" busy={isBusy} aria-label={`แก้ต่อจากฉบับที่ ${last.number} ${name}`} onClick={() => onWrite({ label, from: last.text })}>แก้ต่อจากฉบับที่ {last.number}</Button>}
+        {last && <Button size="sm" variant="outline" busy={isBusy} aria-label={`แก้ต่อจากฉบับที่ ${last.number} ${name}`} onClick={() => onWrite({ label, from: last.text, of: last })}>แก้ต่อจากฉบับที่ {last.number}</Button>}
         {onDecide && draft && button('refuse', 'ไม่รับร่าง')}{onDecide && button('end', 'เลิกใช้ฉลาก')}
       </div>}
     </li>

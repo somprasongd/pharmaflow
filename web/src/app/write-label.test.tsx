@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { DrugLabel, MadeChoice, OwnLabel, OwnLabelWritten, OwnLine, OwnRevision, OwnText, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
 import { LabelPreview } from '@/features/sale/label-paper'
@@ -27,6 +28,10 @@ const shop = { printed: { name: 'ร้านสมมติ', addressShort: '1 
 let has: ProductLabels
 let version: number
 let isDown: boolean
+/** The product itself does not come. */
+let hasNoProduct: boolean
+/** What the box says of its strength. */
+let strength: string
 /** What the server says of whoever asks, whatever the page thinks. */
 let isPharmacist: boolean
 let sent: OwnLabelWritten[]
@@ -44,7 +49,7 @@ function keep({ id, text: its, drugKey }: OwnLabelWritten): Said {
 }
 beforeEach(() => {
   has = { forVersion: 1, labels: [label('OWN-5', { name: 'ฉลากร้านสมมติ', isChecked: true }), label('LBL-A')], toChoose: [label('LBL-B', { hasUnsourced: true, note: 'หมายเหตุสมมติ' })], noneBecause: null, drugKey: 'k1', chosen: [], toChooseAgain: [], choices: [], own: [own(5, 7, revision(1))], ended: [] }
-  ;[version, isDown, isPharmacist, sent, reply] = [1, false, true, [], undefined]
+  ;[version, isDown, hasNoProduct, strength, isPharmacist, sent, reply] = [1, false, false, '7 หน่วยสมมติ', true, [], undefined]
   vi.stubGlobal('fetch', async (path: string, { method, body }: RequestInit = {}) => {
     const { pathname } = new URL(path, 'http://localhost')
     let said: unknown
@@ -57,7 +62,7 @@ beforeEach(() => {
     }
     if (pathname === '/api/products') said = { products: [row] }
     else if (pathname === '/api/shop') said = shop
-    else if (pathname === '/api/products/12') said = { id: 12, version, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, details }
+    else if (pathname === '/api/products/12') said = !hasNoProduct && { id: 12, version, canSell: true, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, details: { ...details, strengthText: strength } }
     else if (pathname === '/api/products/12/labels') said = !isDown && { ...has, forVersion: version }
     return new Response(JSON.stringify(said || { code: 'busy', message: 'ไม่ว่าง' }), { status: said ? 200 : 503 })
   })
@@ -67,7 +72,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const nameOf = (each: Element) => each.getAttribute('aria-label') ?? each.textContent
 const button = (name: string) => until(() => {
   const one = [...document.querySelectorAll('button')].findLast((each) => nameOf(each).startsWith(name))
-  if (!one || one.getAttribute('aria-disabled') === 'true') throw new Error(`no button ${name}`)
+  if (!one || one.disabled || one.getAttribute('aria-disabled') === 'true') throw new Error(`no button ${name}`)
   return one
 })
 const push = async (name: string) => click(await button(name))
@@ -83,14 +88,18 @@ const words = ['ใช้สำหรับ', 'ขนาด', 'ความถ�
 const filled = () => [field('ชื่อฉลาก (ไม่พิมพ์)').value, form()!.querySelector('[role=radio][aria-checked=true]')?.textContent, field('อายุตั้งแต่').value, field('อายุต่ำกว่า').value, ...words.map((name) => field(name).value)]
 const whom = async (name: string) => click([...form()!.querySelectorAll<HTMLElement>('[role=radio]')].find((each) => each.textContent === name)!)
 const paper = () => form()!.querySelector('[role=group][aria-label^="ตัวอย่างฉลาก"]')!
+/** What the server says of a phrase that is not there any more, as it stands there. */
+const gone = /const wrongPhrase = "(.+)"/.exec(readFileSync(`${import.meta.dirname}/../../../internal/modules/label/own.go`, 'utf8'))![1]!
 const both: Right[] = ['edit-products', 'classify-drugs']
 const [save, saveDraft] = ['บันทึกและใช้ทุกสาขา', 'บันทึกเป็นร่าง']
-async function open(by: string, rights = both) {
+async function open(by: string, rights = both, before?: () => void) {
   history.replaceState(null, '', '/catalog/products?ids=12')
   await mount(<Round><App rights={new Set(rights)} shopId={1} /></Round>)
   await push('Made-up 12')
+  await button(by)
+  before?.()
   await push(by)
-  await says('7 หน่วยสมมติ')
+  if (!before) await says('7 หน่วยสมมติ')
 }
 const [write, edit, copy] = ['เขียนฉลากของร้าน', 'แก้ฉลาก ฉลากร้านสมมติ', 'คัดลอก ฉลากสมมติ LBL-A แล้วแก้']
 async function fill() {
@@ -139,7 +148,7 @@ test('LBL-03/S79 each field says what comes of leaving it empty, and what has to
   expect([sent, described(field('ชื่อฉลาก (ไม่พิมพ์)')), described(field('ใช้สำหรับ'))[0], described(form()!.querySelector('[role=radiogroup]')!)[0]]).toEqual([[], ['ใส่ชื่อฉลาก'], 'ใส่ข้อความอย่างน้อยหนึ่งช่อง', 'เลือกว่าฉลากนี้สำหรับใคร'])
 })
 
-test.each([[both, true, save, 'รับแล้ว ทุกสาขา'], [both, false, save, 'เป็นร่างรอเภสัชกร'], [['edit-products'] as Right[], false, saveDraft, 'เป็นร่างรอเภสัชกร']])('LBL-03/S80 it says before what saving does, and after it what the server kept: %s, %s', async (rights, is, by, after) => {
+test.each([[both, true, save, 'รับแล้ว ทุกสาขา'], [both, false, save, 'เป็นร่างรอเภสัชกร'], [['edit-products'] as Right[], false, saveDraft, 'เป็นร่างรอเภสัชกร'], [['edit-products'] as Right[], true, saveDraft, 'รับแล้ว ทุกสาขา']])('LBL-03/S80 it says before what saving does, and after it what the server kept: %s, %s', async (rights, is, by, after) => {
   isPharmacist = is
   await open(write, rights)
   const atOnce = rights === both
@@ -228,7 +237,7 @@ test('LBL-03/S86 of anybody else the one in use stays until a pharmacist accepts
 test('LBL-03/S87 LBL-03/S88 what is wrong stands at its field, and a phrase that is gone becomes words of the shop only when somebody saves again', async () => {
   await open(edit)
   await choose(field('ใช้สำหรับ'), 'ใช้สมมติ')
-  reply = () => ({ status: 422, code: 'invalid', message: 'x', fields: [{ field: 'text.maxAgeMonths', message: 'อายุผิดสมมติ' }, { field: 'text.lines.1', message: 'x' }, { field: 'text.lines.2', message: 'บรรทัดผิดสมมติ' }] })
+  reply = () => ({ status: 422, code: 'invalid', message: 'x', fields: [{ field: 'text.maxAgeMonths', message: 'อายุผิดสมมติ' }, { field: 'text.lines.1', message: gone }, { field: 'text.lines.2', message: 'บรรทัดผิดสมมติ' }] })
   await push(save)
   await until(() => expect(described(field('คำเตือน'))[0]).toBe('บรรทัดผิดสมมติ'))
   expect([described(field('อายุต่ำกว่า')), described(field('ขนาด'))[0], described(field('ใช้สำหรับ')).length, document.activeElement === field('อายุต่ำกว่า')]).toEqual([['อายุผิดสมมติ'], expect.stringContaining('ข้อความกลางของช่องนี้เปลี่ยนหรือถูกถอนแล้ว'), 1, true])
@@ -330,6 +339,98 @@ test('LBL-03/S90 what is typed after no answer changes the label that was made, 
   await push(save)
   await says('เหมือนที่บันทึกไว้แล้วทุกอย่าง')
   expect(sent.length).toBe(2)
+})
+
+test('LBL-03/S107 nothing is saved while the drug on the screen is not the one that the labels are of', async () => {
+  await open(edit)
+  await choose(field('ขนาด'), 'ของฉันสมมติ')
+  reply = () => { [version, has.drugKey, strength, hasNoProduct] = [2, 'k2', '14 หน่วยสมมติ', true]; return { status: 409, code: 'drug_changed', message: 'x' } }
+  await push(save)
+  await says('ชื่อและความแรงบนจออาจเป็นของเดิม')
+  field('ขนาด').focus()
+  await press('Enter')
+  await push('โหลดของตอนนี้')
+  await says('ชื่อและความแรงบนจออาจเป็นของเดิม')
+  ;[hasNoProduct, reply] = [false, undefined]
+  await push('โหลดของตอนนี้')
+  await says('14 หน่วยสมมติ', 'เทียบก่อน')
+  expect([sent.length, field('ขนาด').value]).toEqual([1, 'ของฉันสมมติ'])
+  await push(save)
+  await told('รับแล้ว')
+  expect(sent[1]!.drugKey).toBe('k2')
+})
+
+test.each([['does not come', () => { hasNoProduct = true }, 'โหลดชื่อและความแรงของยาไม่ได้'], ['is a newer one', () => { version = 2 }, 'สินค้านี้ถูกแก้หลังเปิดฟอร์ม']])('LBL-03/S107 the product %s when the form opens: it saves only after it was loaded', async (_, then, why) => {
+  await open(write, both, then)
+  await says(why, 'จึงยังบันทึกไม่ได้')
+  await fill()
+  field('ขนาด').focus()
+  await press('Enter')
+  hasNoProduct = false
+  await push('โหลดของตอนนี้')
+  await says('เทียบก่อน')
+  expect(sent).toEqual([])
+  await push(save)
+  await told('รับแล้ว')
+})
+
+test('LBL-03/S108 words of the drug as it was before say so until they are saved, and those of now do not', async () => {
+  const old = 'ข้อความนี้เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน'
+  has.own = [own(5, 7, revision(1)), own(6, 2, revision(3, { drugKey: 'old', isAccepted: false, reason: 'เหตุสมมติ', text: text({ name: 'เก่าสมมติ' }) })), own(7, 1, revision(1, { drugKey: 'old' }))]
+  has.labels = [...has.labels, label('OWN-7', { name: 'หยุดสมมติ' })]
+  await open(edit)
+  expect(form()!.textContent).not.toContain(old)
+  await push('ไม่บันทึก')
+  await push('คัดลอก หยุดสมมติ แล้วแก้')
+  await says(old)
+  await push('ไม่บันทึก')
+  await push('แก้ต่อจากฉบับที่ 3 เก่าสมมติ')
+  await choose(field('ชื่อฉลาก (ไม่พิมพ์)'), '')
+  await push(save)
+  await says(old, 'ตรวจตัวยา ความแรง และขนาดยาใหม่ทั้งหมด', 'เริ่มจากฉบับที่ 3 ที่เภสัชกรไม่รับ', 'เหตุสมมติ')
+})
+
+test.each<[string, (body: OwnLabelWritten) => Said | undefined, string]>([
+  ['a draft, next to one of the drug as it was', keep, 'เป็นร่างรอเภสัชกร'],
+  ['refused', (body) => { keep(body); has.own[1]!.revisions[0]!.isAccepted = false; return undefined }, 'เภสัชกรไม่รับ จึงไม่ได้ใช้'],
+  ['replaced', (body) => { keep(body); has.own[1]!.revisions.unshift(revision(3)); return undefined }, 'ตอนนี้ไม่ได้ใช้ (ไม่มีคนตัดสิน)'],
+  ['of another drug now', (body) => { isPharmacist = true; keep(body); has.drugKey = 'k2'; return undefined }, 'ตอนนี้ไม่ได้ใช้ (หยุดใช้)'],
+  ['not known', (body) => { isDown = true; return keep(body) }, 'ไม่ทราบว่าใช้ได้แล้วหรือรอเภสัชกร'],
+])('LBL-03/S109 it says what came of the very label that was sent: %s', async (_, then, said) => {
+  ;[isPharmacist, has.own] = [false, [own(5, 7, revision(1, { drugKey: 'old', text: fresh as OwnText }))]]
+  await open(write)
+  await fill()
+  reply = then
+  await push(save)
+  await told(said)
+  expect(boxes()[0]!.textContent).not.toContain('รับแล้ว ทุกสาขา')
+})
+
+test.each([true, false])('LBL-03/S110 a phrase of it was withdrawn: the same words can be saved as words of the shop (accepted: %s)', async (is) => {
+  ;[isPharmacist, has.own] = [is, [own(5, 7, revision(1, { isWithdrawn: true, isAccepted: is || null }))]]
+  await open('แก้ต่อจากฉบับที่ 1', is ? both : ['edit-products'])
+  reply = () => ({ status: 422, code: 'invalid', message: 'x', fields: [{ field: 'text.lines.0', message: sent[1] ? 'เหตุอื่นสมมติ' : gone }] })
+  await push(is ? save : saveDraft)
+  await says('ข้อความกลางของช่องนี้เปลี่ยนหรือถูกถอนแล้ว')
+  await push(is ? save : saveDraft)
+  await says('เหตุอื่นสมมติ')
+  expect(sent.map(({ text: { lines } }) => lines[0])).toEqual([line('dose', 'ขนาดสมมติ ½', phrase), line('dose', 'ขนาดสมมติ ½')])
+})
+
+test('LBL-03/S110 a line that is wrong for another reason stays the phrase, and too many letters all stay but are not sent', async () => {
+  await open(copy)
+  reply = () => ({ status: 422, code: 'invalid', message: 'x', fields: [{ field: 'text.lines.0', message: 'เหตุอื่นสมมติ' }] })
+  await push(save)
+  await until(() => expect(described(field('ขนาด'))[0]).toBe('เหตุอื่นสมมติ'))
+  await choose(field('คำเตือน'), 'ก'.repeat(312))
+  expect([field('คำเตือน').maxLength, described(field('คำเตือน'))[0]]).toEqual([-1, expect.stringContaining('ยาว 312 ตัวอักษร เกินไป 12')])
+  await push(save)
+  expect([sent.length, field('คำเตือน').value.length]).toEqual([1, 312])
+  await choose(field('คำเตือน'), 'ก'.repeat(300))
+  reply = undefined
+  await push(save)
+  await told('รับแล้ว')
+  expect(sent[1]!.text.lines[0]).toEqual(line('dose', 'ขนาดสมมติ ½', phrase))
 })
 
 const asksFirst = () => !dispatchEvent(new Event('beforeunload', { cancelable: true }))

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { DrugLabel, LabelPhrase, OwnLabel, OwnLabelWritten, OwnLine, ProductDetails, ProductIngredient, ProductLabels, ProductToSell } from '@/api/api.gen.schemas'
 import { Round } from '@/ui/round'
@@ -20,6 +21,8 @@ const drug = (strength: string | null, code = 'ING-X'): ProductIngredient => ({ 
 const details = (tradeName: string, rest: Partial<ProductDetails> = {}) => ({ tradeName, nameTh: null, genericName: null, strengthText: '7 หน่วยสมมติ', kind: 'drug', legalClass: null, dosageForm: 'tablet', bottleMl: null, route: 'oral', isKit: false, ingredientsKnown: 'complete', ingredients: [drug('7')], manufacturer: null, registrationNo: null, baseUnit: 'เม็ด', ...rest }) as ProductDetails
 const row = (id: number) => ({ id, version: 1, tradeName: `Made-up ${id}`, nameTh: null, genericName: null, strengthText: null, kind: 'drug', legalClass: null, baseUnit: 'เม็ด', storagePlace: null, canSell: true, cannotSellBecause: [], isChecked: false }) as unknown as ProductToSell
 
+/** What the server says of a phrase that is not there any more, as it stands there. */
+const gone = /const wrongPhrase = "(.+)"/.exec(readFileSync(`${import.meta.dirname}/../../../internal/modules/label/own.go`, 'utf8'))![1]!
 let has: Record<number, { details: ProductDetails; labels: ProductLabels | undefined }>
 let phrases: LabelPhrase[] | undefined
 let sent: OwnLabelWritten[]
@@ -49,7 +52,7 @@ afterEach(() => vi.unstubAllGlobals())
 const nameOf = (each: Element) => each.getAttribute('aria-label') ?? each.textContent
 const button = (name: string) => until(() => {
   const one = [...document.querySelectorAll('button')].findLast((each) => nameOf(each).startsWith(name))
-  if (!one || one.getAttribute('aria-disabled') === 'true') throw new Error(`no button ${name}`)
+  if (!one || one.disabled || one.getAttribute('aria-disabled') === 'true') throw new Error(`no button ${name}`)
   return one
 })
 const push = async (name: string) => click(await button(name))
@@ -209,7 +212,7 @@ test('LBL-03/S102 one phrase of a field is gone: only that one becomes words of 
   await push('บันทึกและใช้ทุกสาขา')
   await says('มีคนแก้ ตัดสิน หรือเลิกใช้ฉลากนี้ไปก่อน')
   expect(partsIn('คำเตือน')).toEqual(['สำเร็จรูปง่วงสมมติ', 'สำเร็จรูปแช่เย็นสมมติ'])
-  refused = { status: 422, code: 'invalid', message: 'x', fields: [{ field: 'text.lines.1', message: 'x' }] }
+  refused = { status: 422, code: 'invalid', message: 'x', fields: [{ field: 'text.lines.1', message: gone }] }
   await push('บันทึกและใช้ทุกสาขา')
   await says('ข้อความกลางของช่องนี้เปลี่ยนหรือถูกถอนแล้ว')
   expect([partsIn('คำเตือน'), sent.length]).toEqual([['ของร้านง่วงสมมติ', 'สำเร็จรูปแช่เย็นสมมติ'], 2])
@@ -225,7 +228,7 @@ test('LBL-03/S103 more than 300 letters in one field do not go, and it says so t
   await tick('แช่เย็นสมมติ')
   await put()
   await push('บันทึกและใช้ทุกสาขา')
-  await until(() => expect(described(field('คำเตือน'))[0]).toContain('เกิน 300 ตัวอักษร'))
+  await until(() => expect(described(field('คำเตือน'))[0]).toContain('เกินไป 3'))
   expect(sent).toEqual([])
 })
 
