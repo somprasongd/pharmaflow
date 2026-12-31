@@ -167,7 +167,7 @@ func TestACutOfADevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "PAY-08/S60", s.takes(t, till, its.Text), "ok")
-	equal(t, "PAY-08/S60 nothing is odd", s.rows(t, "select concat_ws(' ', kind, right(shift_id::text, 3), device_seq, to_char(cut_at at time zone 'Asia/Bangkok', 'MM-DD HH24:MI'), why, array_to_string(checks, '+')) from sale.shift_event order by id"),
+	equal(t, "PAY-08/S60 nothing is odd", s.rows(t, "select concat_ws(' ', kind, right(shift_id::text, 3), device_seq, to_char(cut_at at time zone 'Asia/Bangkok', 'MM-DD HH24:MI'), why, nullif(array_to_string(checks, '+'), '')) from sale.shift_event order by id"),
 		"cut 901 3 12-01 18:00, open 902 3 12-01 18:00")
 }
 
