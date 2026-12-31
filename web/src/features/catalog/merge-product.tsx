@@ -61,8 +61,8 @@ type MergeProductProps = {
   onOpen: (productId: number) => Promise<string | undefined>
   /** It is merged now. */
   onDone: (text: string) => void
-  /** mustLook: the page may not show how it is now, as when nobody knows whether the server did it. */
-  onCancel: (mustLook: boolean) => void
+  /** isOld: the page may not show how it is now, as when nobody knows whether the server did it. */
+  onCancel: (isOld: boolean) => void
 }
 
 /** Chooses nothing by itself: neither the main product nor how much of it one of this is. */

@@ -260,19 +260,20 @@ test('POS-03/S222 a cart that was put aside before anybody accepted the new amou
   expect(checkCart(kept(put(there, [1, 10, 2]), there), there).mayPay).toBe(true)
 })
 
+/** What is said of three that were merged: alone, beside three more, the same once it was kept, and alone again. */
+const besideMore = (is: ProductInShop, was: ProductInShop) => {
+  const there = around([merged(is)])
+  const { cart } = turn(put(around([is, was]), [20, 200, 3]), there)
+  const [line] = cart.lines
+  const two = { ...cart, nextKey: 3, lines: [line!, { key: 2, productId: 1, unitId: 10, quantity: 3, given: null, picked: null, newLotExpiresOn: '2027-01-31' }] }
+  return [said(cart, there), said(two, there), said(kept(two, there), there), said({ ...two, lines: [line!] }, there)]
+}
 test('POS-03/S223 a price that goes by how many there are is no change of the shop, also for a line that was merged', () => {
-  const more = (is: ProductInShop, was: ProductInShop) => {
-    const there = around([merged(is)])
-    const { cart } = turn(put(around([is, was]), [20, 200, 3]), there)
-    const [line] = cart.lines
-    const two = { ...cart, nextKey: 3, lines: [line!, { key: 2, productId: 1, unitId: 10, quantity: 3, given: null, picked: null, newLotExpiresOn: '2027-01-31' }] }
-    return [said(cart, there), said(two, there), said(kept(two, there), there), said({ ...two, lines: [line!] }, there)]
-  }
   const five = cost(main, price(5_000), price(4_000, { minQty: 5 }))
-  expect(more(five, cost(old, price(5_000)))).toEqual([[], [], [], []])
+  expect(besideMore(five, cost(old, price(5_000)))).toEqual([[], [], [], []])
   // That the merge changed it is still told, but nobody saw what it would have come to with so many.
   const [is, unsure] = [[[14_100, 15_000, false]], [[null, 12_000, true]]]
-  expect(more(five, cost(old, price(4_700)))).toEqual([is, unsure, unsure, is])
+  expect(besideMore(five, cost(old, price(4_700)))).toEqual([is, unsure, unsure, is])
 })
 
 test('POS-03/S224 accepting something else leaves what nobody was told yet of the lines beside a unit that is gone', () => {
