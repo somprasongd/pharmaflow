@@ -27,7 +27,7 @@ import { useStray } from './use-scans'
 import { WarningPicker } from './warning-picker'
 
 // The labels of a bill that was sold, on the screen and on paper, through the page to print on of the browser (test/scenarios/LBL-01.md). Also of a cart before the payment (cart-labels.tsx). What is typed
-// here is for this once: it changes no bill and no label. Before the payment it stays with the cart, in memory, and otherwise it goes with the dialog.
+// here is for this once: it changes no bill and no label. Before the payment it stays with the cart, in memory, and otherwise it goes with the dialog. Only what is printed is kept (label-print.ts).
 
 const unknownWords: Record<Extract<LabelsHere, { is: 'unknown' }>['because'], string> = {
   not_kept: 'เครื่องนี้ยังไม่ได้รับฉลากจากเซิร์ฟเวอร์',

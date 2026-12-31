@@ -102,7 +102,7 @@ async function ready() {
   }
   const ofCart = (cart: Cart, name?: string | null, which?: number[]) => printed(cart.id, spotsIn(cart.lines.map((l) => ({ product: l.productId, unit: l.unitId }))), true, name, which)
   const ofBill = (bill: KeptBill, name?: string | null, which?: number[]) => printed(bill.id, spotsOf(bill.content.lines), false, name, which)
-  return { opened, prints, rows, cartOf, sell, mark, ofCart, ofBill, pull, kept, around, sale, store }
+  return { opened, prints, rows, cartOf, sell, mark, printed, ofCart, ofBill, pull, kept, around, sale, store }
 }
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const seen = async (n: number) => { await until(() => expect(server.size).toBe(n)); await settled(); expect(server.size).toBe(n) }
@@ -211,6 +211,25 @@ test('LBL-04/S26 of a cart it waits for the sale and says which line it became, 
   await page.mark(bill.id)
   await seen(1)
   expect([...server.values()][0]).toMatchObject({ isBeforeSale: true, billEventId: bill.id, labels: [{ line: null, drug: 'ยาสมมติ ก' }, { line: 1, drug: 'ยาสมมติ ข' }] })
+})
+
+test('LBL-04/S25 LBL-04/S26 of a cart that was sold it stays also when that cart goes or the bill is not here any more, and names no line when two were the same', async () => {
+  const page = await ready()
+  const bill = await page.sell(page.cartOf(uuid(1), 1))
+  const [spot] = spotsOf(bill.content.lines)
+  await page.printed(bill.id, [spot!], true)
+  await page.printed(bill.id, [{ ...spot!, of: 2 }], true)
+  await page.prints.drop(bill.id)
+  expect(await page.rows()).toHaveLength(2)
+  says = () => null
+  await page.mark(bill.id)
+  start()
+  await until(() => expect(came.size).toBe(2))
+  await page.opened.db.table('bills').clear()
+  says = () => 'ok'
+  await pass(longest)
+  await seen(2)
+  expect([[...server.values()].map(({ labels }) => labels[0]!.line).toSorted(), [...came.values()].map((texts) => texts.size)]).toEqual([[1, null], [1, 1]])
 })
 
 test('LBL-04/S26 LBL-04/S29 what is not sold is never sent, and is gone with its cart, after a day, or with the device', async () => {
