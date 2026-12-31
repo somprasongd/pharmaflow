@@ -247,13 +247,13 @@ test.each(counted.cases as { name: string; float: number | null; steps: Step[]; 
       if (steps[i + 1]?.do === 'count') { now -= 60_000; continue }
       expect(await page.shifts.cut(now)).toEqual({ isCut: true })
     } else {
-      const last = shifts[Math.max(...more.for!) - 1]!
+      const cut = shifts[Math.max(...more.for!) - 1]!
       const { uncounted, netSatang, cutSatang, mark } = await page.view()
       // One of a shift that was cut, which the device did not know yet, is in the drawer and in what should be there.
-      const later = (last.unpaid ?? 0) && steps.findIndex((s) => s.isUnknown) < steps.findIndex((s) => s.do === 'cut') ? last.unpaid! : 0
-      expect([uncounted.length, cutSatang]).toEqual([more.for!.length, last.expected === null ? null : last.expected! + later])
-      expect(satang - netSatang!).toBe(last.counted! + later)
-      if (last.expected !== null) expect(satang - cutSatang! - netSatang!).toBe(last.difference)
+      const later = (cut.unpaid ?? 0) && steps.findIndex((s) => s.isUnknown) < steps.findIndex((s) => s.do === 'cut') ? cut.unpaid! : 0
+      expect([uncounted.length, cutSatang]).toEqual([more.for!.length, cut.expected === null ? null : cut.expected! + later])
+      expect(satang - netSatang!).toBe(cut.counted! + later)
+      if (cut.expected !== null) expect(satang - cutSatang! - netSatang!).toBe(cut.difference)
       const what = settle(satang, { isClosing: !!more.isClosing, ...(more.removed && { removedSatang: more.removed }), reason: 'สมมติ' })
       expect(await page.shifts.add({ till: here, id: uuid(900 + i), shiftId: (await page.open()).id, staffId: 3, at: now, what, seesExpected: true, mark })).toMatchObject({ is: 'added' })
       for (const [n, amount] of unknown.splice(0)) await page.gives(n, now, amount, true)
