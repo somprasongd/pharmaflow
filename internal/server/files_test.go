@@ -298,6 +298,7 @@ func TestFileThatCannotBeSent(t *testing.T) {
 
 // A module that adds a file only passes the error on, also one that went through a transaction.
 func TestStorageIsNotTheDatabase(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	at := db.New(withFiles(t).db.App)
 	s3, err := files.S3("http://127.0.0.1:1/made-up", "us-east-1", "made-up", "made-up") // nothing listens there
 	if err != nil {

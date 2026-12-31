@@ -24,15 +24,11 @@ func init() {
 }
 
 // how says of each test that has begun whether it runs alone, by its name. alone says why all of a package do.
-var (
-	how   sync.Map
-	alone string
-)
+var how, alone = new(sync.Map), ""
 
 // together lets the rest of the test run at the same time as that of others. It waits until those that run alone have
 // ended. A part of a test does as the test does.
 func together(t testing.TB) {
-	t.Helper()
 	one, ok := t.(*testing.T)
 	if !ok || alone != "" || strings.Contains(t.Name(), "/") {
 		return

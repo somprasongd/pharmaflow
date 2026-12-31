@@ -19,7 +19,6 @@ const nobody = "ลูกค้าสมมติ"
 // inLog returns what the log of the server holds about err.
 func inLog(t *testing.T, err error) string {
 	t.Helper()
-	dbtest.Alone(t, "it reads the log of the program")
 	if err == nil {
 		t.Fatal("it was not refused")
 	}

@@ -12,6 +12,7 @@ import (
 )
 
 func TestTheWorkerHasTheHeadersOfThePage(t *testing.T) {
+	dbtest.Alone(t, "each request has a second")
 	app := server.New("1.2.3", dbtest.New(t).App, built, nil)
 	ask := func(path string) (http.Header, string) {
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)

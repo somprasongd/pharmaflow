@@ -152,9 +152,8 @@ async function copy(root, { id, folder }, tree, log) {
 
 async function postgres(code, record, docker, note, signal) {
   const compose = join(code, 'compose.yaml')
-  const text = existsSync(compose) ? readFileSync(compose, 'utf8') : ''
-  const image = /^\s*image:\s*(postgres:\S+)/m.exec(text)?.[1] || refuse('โค้ดชุดนี้ไม่มี image ของ PostgreSQL ใน compose.yaml จึงใช้ DB=1 ไม่ได้')
-  const command = /^\s*command:\s*(postgres .+)$/m.exec(text)?.[1].trim().split(/\s+/) ?? [] // the tests need its number of connections
+  const image = (existsSync(compose) && /^\s*image:\s*(postgres:\S+)/m.exec(readFileSync(compose, 'utf8'))?.[1]) || refuse('โค้ดชุดนี้ไม่มี image ของ PostgreSQL ใน compose.yaml จึงใช้ DB=1 ไม่ได้')
+  const command = /^\s*command:\s*(postgres .+)$/m.exec(readFileSync(compose, 'utf8'))?.[1].trim().split(/\s+/) ?? [] // the tests need its number of connections
   const password = randomBytes(16).toString('hex')
   // null: Docker is making one, and it carries the number of this trial.
   note({ containers: [null] })

@@ -22,8 +22,6 @@ func meets(t *testing.T, here, other chan bool) {
 	}
 }
 
-func TestTogetherOne(t *testing.T) { meets(t, here1, here2) }
-
 func TestTogetherAlone(t *testing.T) {
 	if !inTogether {
 		return
@@ -36,10 +34,11 @@ func TestTogetherAlone(t *testing.T) {
 	}
 }
 
+func TestTogetherOne(t *testing.T) { meets(t, here1, here2) }
 func TestTogetherTwo(t *testing.T) { meets(t, here2, here1) }
 
 func TestTogether(t *testing.T) {
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTogether(One|Alone|Two)$", "-test.parallel=2", "-test.count=2", "-test.timeout=5m") //nolint:gosec // this program
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-count=2", "-parallel=2", "-timeout=5m", "-run=^TestTogether(One|Alone|Two)$", ".")
 	cmd.Env = append(os.Environ(), "PF_TEST_TOGETHER=yes")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("gate/S65 %v\n%s", err, out)
