@@ -270,6 +270,10 @@ var shown = map[string]string{
 	"label.own_revision.is_accepted":  "yes or no",
 	"label.own_revision.decided_at":   "when",
 	"label.own_revision.decided_by":   "a number: the pharmacist who decided",
+	"label.own_warning.added_at":      "when",
+	"label.own_warning.added_by":      "a number: the pharmacist who added it",
+	"label.own_warning.ended_at":      "when",
+	"label.own_warning.ended_by":      "a number: the pharmacist who ended it",
 
 	"label.product_label.product_id":   "a number",
 	"label.product_label.audience":     "adults, children or any",
@@ -437,6 +441,10 @@ var hidden = map[string]string{
 	"label.own_revision.min_age_months": "a part of the text of the label. The row keeps it, and the server may not change or delete it",
 	"label.own_revision.max_age_months": "a part of the text of the label. The row keeps it, and the server may not change or delete it",
 	"label.own_revision.reason":         "what somebody typed, which may repeat the text. The row keeps it. It is written once",
+	"label.own_revision.copied_from":    "says where the words came from. The row keeps it, and the server may not change or delete it",
+	"label.own_revision.copied_version": "as copied_from",
+	"label.own_revision.copied_details": "as copied_from. It has what the product was then",
+	"label.own_warning.text_th":         "what somebody typed. The row keeps it, and the server may not change or delete it",
 	"catalog.sent_picture.event_id":     "machinery: tells a picture that is sent again from another one. The row keeps it, and the server may not change it",
 
 	"catalog.shop_product.suspended_reason": "the row keeps it, and an entry has it as the reason, each time",

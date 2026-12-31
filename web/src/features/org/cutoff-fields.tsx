@@ -80,7 +80,7 @@ export function CutoffFields({ value, onChange }: { value: string; onChange: (va
       <div><Button ref={add} variant="outline" busy={isSaving} disabledReason={typed.times.length >= 20 ? 'ตั้งได้ไม่เกิน 20 ชุด' : undefined} onClick={() => put({ times: [...typed.times, { time: '', weekdays: everyDay, isOn: true }] })}>เพิ่มเวลา</Button></div>
       <p>{next === undefined ? typed.times.some(({ isOn }) => isOn) ? 'ใส่เวลาและเลือกวันให้ครบก่อน จึงบอกครั้งถัดไปได้' : 'ไม่มีเวลาปิดยอดที่เปิดใช้' : `ครั้งถัดไปตามที่ตั้งไว้ข้างบน: วัน${days[weekdayOf(next) - 1]?.[1]} ${formatDateTime(new Date(next).toISOString())}`}</p>
       <RadioField label="เมื่อถึงเวลา" hint="ตัดยอดเอง: เปิดรอบถัดไปต่อทันทีและขายต่อได้ รอบเดิมรอนับเงิน · เตือนอย่างเดียว: รอบเดิมเดินต่อจนกว่าคนกดปิด" options={cutoffModes} value={typed.mode} onChange={(mode) => put({ mode })} />
-      <div className="max-w-sm"><TextField label="บอกเจ้าของเมื่อไม่นับเงินเกินกี่นาที" hint="5 ถึง 720 นาที ค่าเริ่มต้น 30" inputMode="numeric" autoComplete="off" value={typed.countMinutes} onChange={(countMinutes) => put({ countMinutes })} /></div>
+      <div className="max-w-sm"><TextField label="บอกเจ้าของเมื่อไม่นับเงินเกินกี่นาที" hint="5 ถึง 720 นาที ค่าเริ่มต้น 30 · เกินแล้วขึ้นใน &quot;ทำวันนี้&quot; ของหน้างานค้าง" inputMode="numeric" autoComplete="off" value={typed.countMinutes} onChange={(countMinutes) => put({ countMinutes })} /></div>
     </>
   )
 }

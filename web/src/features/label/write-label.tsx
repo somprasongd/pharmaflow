@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { DrugLabel, LabelAudience, OwnLabel, OwnLine, OwnRevision, OwnText, ProductDetails, ProductLabels } from '@/api/api.gen.schemas'
+import type { DrugLabel, LabelAudience, OwnCopied, OwnLabel, OwnLine, OwnRevision, OwnText, ProductLabels } from '@/api/api.gen.schemas'
 import { getGetProductQueryKey, getProduct } from '@/api/catalog'
 import { getListLabelPhrasesQueryKey, getListProductLabelsQueryKey, listLabelPhrases, listProductLabels, writeOwnLabel } from '@/api/label'
 import { getGetShopQueryKey, getShop } from '@/api/org'
@@ -16,7 +16,7 @@ import { Notice } from '@/ui/notice'
 import { Saving } from '@/ui/saving'
 import { UNKNOWN } from '@/ui/unknown'
 import { people } from './choose-label'
-import { differences, drugWords, type Other } from './copy-other'
+import { drugWords, FromOther } from './copy-other'
 import { draftOf, fields, lastAccepted, nameOf, printed, stateOf, tillsLater, WhatChanges, whomOf } from './own-labels'
 import { PhrasePicker } from './phrase-picker'
 import { Texts, tooLong } from './texts'
@@ -26,17 +26,17 @@ type Boxes = Record<LabelLineField, string>
 export type LabelPreviewer = (its: { shop: string; address: string; phone: string; drug: string; generic: string; strength: string; texts: Boxes; size: number | null; onFit: (size: number | null) => void }) => ReactNode
 
 /** seen: what the product had when somebody began. label: the one that gets another revision. Not there: it is a new one. from: what to begin with, and copied says of what it is a copy. of: the revision that it was, if it is of the shop. */
-export type Writing = { seen: ProductLabels; label?: OwnLabel | undefined; from?: OwnText; of?: OwnRevision | undefined; copied?: { title: string; about: string[]; /** The other product that it is of, so everything has to be read anew. */ there?: ProductDetails } }
+export type Writing = { seen: ProductLabels; label?: OwnLabel | undefined; from?: OwnText; of?: OwnRevision | undefined; copied?: { title: string; about: string[]; /** The other product that it is of, so everything has to be read anew. */ there?: OwnCopied } }
 
 /** A label to begin another one with, of this product or of another one. What a phrase of the central data says goes on being that phrase. */
-export function copyOf(label: DrugLabel, { own, toChoose }: ProductLabels, there?: Other['details']): Pick<Writing, 'from' | 'of' | 'copied'> {
+export function copyOf(label: DrugLabel, { own, toChoose }: ProductLabels, there?: OwnCopied): Pick<Writing, 'from' | 'of' | 'copied'> {
   const { code, release, name, audience, minAgeMonths, maxAgeMonths, note } = label
   const its = own.find(({ id }) => code === `OWN-${id}`)
   const of = its && lastAccepted(its)
   const lines = label.lines.map(({ field, text, phrase = null, numbers = [] }): OwnLine => ({ field, text, phrase, numbers }))
   return {
     ...(!there && { of }), from: of?.text ?? { name, audience, minAgeMonths, maxAgeMonths, lines },
-    copied: { ...(there && { there }), title: `คัดลอกจาก ${name} ของ${there ? ` ${drugWords(there)}` : 'สินค้านี้'}`, about: [
+    copied: { ...(there && { there }), title: `คัดลอกจาก ${name} ของ${there ? ` ${drugWords(there.details)}` : 'สินค้านี้'}`, about: [
       `เลข ${code} · ${isOfShop(label) ? 'ฉบับที่' : 'ข้อมูลกลางรุ่น'} ${release} · บันทึกแล้วเป็นฉลากใหม่ ใบเดิมไม่เปลี่ยน`,
       toChoose.includes(label) ? 'ยังยืนยันความแรงไม่ได้ อ่านเทียบกับกล่องยาก่อนบันทึก' : '',
       label.hasUnsourced ? 'มีข้อความที่ไม่มีเอกสารอ้างอิง ตรวจก่อนบันทึก' : '', note ? `หมายเหตุของผู้ร่าง: ${note}` : '',
@@ -111,6 +111,8 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
   const [base, setBase] = useState(writing.from?.lines ?? [])
   const [seen, setSeen] = useState(writing.seen)
   const [label, setLabel] = useState(writing.label)
+  /** Another product that the words are of, until a pharmacist accepted them. */
+  const source = writing.copied?.there ?? (writing.of?.isAccepted ? undefined : writing.of?.copied)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<Message>()
   /** What was sent and got no answer. */
@@ -193,7 +195,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
     setErrors(wrong)
     if (!text || Object.keys(wrong).length > 0) return
     if (already(text, seen, label?.id, isPharmacist)) return setMessage({ kind: 'warn', title: 'เหมือนที่บันทึกไว้แล้วทุกอย่าง จึงไม่ต้องบันทึกอีก', lines: [] })
-    const answer = await writeOwnLabel(productId, { id: label?.id ?? null, version: label?.version ?? 0, drugKey: seen.drugKey, text }, { signal: inTime() }).catch(() => undefined)
+    const answer = await writeOwnLabel(productId, { id: label?.id ?? null, version: label?.version ?? 0, drugKey: seen.drugKey, text, ...(source && { copied: { productId: source.productId, version: source.version } }) }, { signal: inTime() }).catch(() => undefined)
     const { isDone, isUnsure, problem } = resultOf(answer)
     if (isDone) {
       const now = await load()
@@ -204,6 +206,8 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
       return look('ไม่ทราบว่าบันทึกแล้วหรือยัง', text, false)
     }
     if (problem.code === 'changed' || problem.code === 'drug_changed') return look(`ยังไม่ได้บันทึก ${refusals[problem.code]}`, undefined, problem.code === 'drug_changed')
+    // The words are of the drug as it was, so they are never saved as of what it is now.
+    if (problem.code === 'source_changed') return setMessage({ kind: 'block', title: 'ยังไม่ได้บันทึก ยาต้นทางถูกแก้หลังคัดลอก', lines: ['ฉลากนี้คัดลอกจากข้อมูลก่อนแก้ จึงบันทึกไม่ได้ ปิดแล้วคัดลอกจากยานั้นใหม่', 'ที่พิมพ์ไว้ยังอยู่จนกว่าจะปิด'] })
     const gone = new Set<OwnLine>()
     const found = Object.fromEntries((problem.fields ?? []).toReversed().map(({ field, message: why }) => {
       const at = field.replace(/^text\./, '')
@@ -278,7 +282,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
             {isApart && !message?.mustLook && !product.isFetching && !busy && <Notice kind="block" title={product.data ? 'สินค้านี้ถูกแก้หลังเปิดฟอร์ม' : 'โหลดชื่อและความแรงของยาไม่ได้'} actions={<Button variant="outline" onClick={() => void run(() => look('ยังไม่ได้บันทึก', undefined, true))}>โหลดของตอนนี้</Button>}>จึงยังบันทึกไม่ได้ ที่พิมพ์ไว้ยังอยู่</Notice>}
             {isOfOldDrug && <Notice quiet kind="warn" title="ข้อความนี้เขียนไว้ก่อนข้อมูลยาของสินค้าเปลี่ยน">ตรวจตัวยา ความแรง และขนาดยาใหม่ทั้งหมดก่อนบันทึก</Notice>}
             {writing.of?.isAccepted === false && <Notice quiet kind="warn" title={`เริ่มจากฉบับที่ ${writing.of.number} ที่เภสัชกรไม่รับ`}>เหตุผล: {writing.of.reason ?? UNKNOWN}</Notice>}
-            {writing.copied?.there && <Notice quiet kind="warn" title={writing.copied.title}>{[...differences(product.data?.details, writing.copied.there), 'ตรวจตัวยา ความแรง ขนาดยา และอายุใหม่ทั้งหมดก่อนบันทึก และแก้ชื่อฉลากที่ยังเป็นของยาต้นทาง', ...writing.copied.about].map((line) => <p key={line}>{line}</p>)}</Notice>}
+            {source && <FromOther here={product.data?.details} there={source.details} title={writing.copied?.title} more={['ตรวจตัวยา ความแรง ขนาดยา และอายุใหม่ทั้งหมดก่อนบันทึก และแก้ชื่อฉลากที่ยังเป็นของยาต้นทาง', ...(writing.copied?.about ?? [])]} />}
             {waits && <Notice quiet kind="warn" title={`บันทึกแล้วแทนร่างฉบับที่ ${waits.number} ที่รอเภสัชกรอยู่`} />}
             {isPharmacist && label && <WhatChanges seen={seen} label={label} text={text} it="ฉบับนี้" />}
             <p>{isPharmacist ? `บันทึกแล้วถือว่าคุณรับข้อความนี้ ใช้ได้ทันทีทุกสาขาของนิติบุคคลนี้ · ${tillsLater}` : `บันทึกแล้วเป็นร่างรอเภสัชกรรับ ยังเลือกและพิมพ์ไม่ได้${label && lastAccepted(label) ? ' ฉบับที่ใช้อยู่ไม่เปลี่ยนจนกว่าเภสัชกรจะรับ' : ''}`}</p>
@@ -290,7 +294,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
           </DialogFooter>
         </form>
         {/* Not inside the form: what it sends would save the label. */}
-        {picking && <PhrasePicker field={picking} list={phrases} here={inBox(picking)} onCancel={() => setPicking(undefined)} onAdd={(more) => { setBox(picking, [...inBox(picking), ...more]); setPicking(undefined) }} />}
+        {picking && <PhrasePicker field={picking} isPharmacist={isPharmacist} list={phrases} here={inBox(picking)} onCancel={() => setPicking(undefined)} onAdd={(more) => { setBox(picking, [...inBox(picking), ...more]); setPicking(undefined) }} />}
         {isLeaving && <ConfirmDialog title={unsure ? 'ไม่ทราบว่าบันทึกแล้วหรือยัง' : 'ยังไม่ได้บันทึก'} description="ออกแล้วที่พิมพ์ไว้จะหาย" confirm="ทิ้งที่พิมพ์ไว้" cancel="กลับไปแก้ต่อ" onConfirm={onCancel} onCancel={() => setLeaving(false)} />}
       </DialogContent>
     </Dialog>

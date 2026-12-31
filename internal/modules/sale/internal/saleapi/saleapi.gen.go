@@ -1862,13 +1862,16 @@ type Shift struct {
 
 	// FloatSatang What was in the drawer, as whoever opened it said. Null: not known, never 0
 	FloatSatang *int64 `json:"floatSatang"`
-	Id          int64  `json:"id"`
+
+	// HeardAt Only of one that waits for a count, without unheardSince: the server last heard of the device then, over 5 minutes ago, so that is how old it is that nobody counted
+	HeardAt *time.Time `json:"heardAt,omitempty"`
+	Id      int64      `json:"id"`
 
 	// IsByProgram true: the program opened it with the first bill, so nobody counted
 	IsByProgram *bool `json:"isByProgram"`
 	IsClosed    bool  `json:"isClosed"`
 
-	// IsPassed No closing came and nobody can close it any more: the device opened another one after it, though it had not cut this one, or was revoked. It may have been closed there
+	// IsPassed No closing came and nobody can close it any more: the device opened another one after it, or was revoked. One with cutAt: the device was revoked, or a shift was opened there from another browser, or after it lost what it kept, which knew of nothing to count. It may have been closed or counted there, and is not passed once the server hears of that
 	IsPassed bool       `json:"isPassed"`
 	OpenedAt *time.Time `json:"openedAt"`
 
@@ -1877,6 +1880,9 @@ type Shift struct {
 	OpenedById    *int64     `json:"openedById"`
 	OpenedByName  *string    `json:"openedByName"`
 	RemovedSatang *int64     `json:"removedSatang"`
+
+	// UnheardSince Only of one without isClosed: the server last heard of the device then, so nobody here can tell whether it was cut, closed or counted there since. Not there: it can
+	UnheardSince *time.Time `json:"unheardSince,omitempty"`
 }
 
 // ShiftAck Who looked at a shift while it had isPassed, also when a closing came later. Not there: nobody did
@@ -1990,7 +1996,7 @@ type ShiftEvents struct {
 	// Clock As clock of sendBill
 	Clock *string `json:"clock"`
 
-	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused, cut or settle. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and it has no staffId and no amount. Nobody opens nextShiftId again. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return that returnGoods did not answer yet, so its cash was still in what was counted: of whatever shift, also one that was closed or counted before, but not from before somebody opened a shift and said what was in the drawer, as that had it. settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
+	// Events Each is a text, so that one that is wrong does not keep the others out: the JSON of an object of at most 8000 bytes, the very same text each time that it is sent. Always: eventId and shiftId, UUIDs that the device gave. series and seq: as of sendBill, from the same counter as the bills, series null while the store has none. kind: open, count, cash_in, cash_out, close, unused, cut or settle. at: when, by the clock of the device, as 2026-12-31T10:15:00+07:00. staffId: who did it. amountSatang: for open what was in the drawer, null when nobody knows, never 0 for that. For count and close what was counted. For the others what went in or out, over 0. Only for open, isByProgram: the program did it with the first bill. For cash_in, cash_out and close, reason. For count and close, pieces: each with valueSatang and qty, null when it was not counted so. unused says that seq went to a return which returnGoods refused, so that nothing is missing there. It has no amount, and shiftId is null when no shift was open. cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and it has no staffId and no amount. Nobody opens nextShiftId again. Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return that returnGoods did not answer yet, so its cash was still in what was counted: of whatever shift, also one that was closed or counted before, or from before somebody opened a shift and said what was in the drawer. settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before. Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored. Only for close and settle, removedSatang: taken out of what was counted. shownExpectedSatang and shownCashSatang: what the device showed that there should be, and the cash of the shift without the float, null when it showed none, which only close has
 	Events []string `json:"events"`
 }
 
@@ -2205,7 +2211,7 @@ type ListShiftsParams struct {
 	// Closed false: only those that nobody closed
 	Closed *bool `form:"closed,omitempty" json:"closed,omitempty"`
 
-	// Waiting true: only those that were cut and that nobody closed, and false only the others
+	// Waiting true: only those that were cut, that nobody closed or counted and that somebody can still count, and false only the others
 	Waiting *bool `form:"waiting,omitempty" json:"waiting,omitempty"`
 
 	// Page next of the answer before, with the same filters and with from and to of that answer

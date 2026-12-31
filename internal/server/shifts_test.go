@@ -91,4 +91,17 @@ func TestShiftsThroughHTTP(t *testing.T) {
 			t.Errorf("PAY-03/S22 shift %d of another shop: %d %s", id, status, body)
 		}
 	}
+
+	// Each shop has one that was cut, longer ago than it gives to count.
+	if _, err := owner.Exec(t.Context(), `truncate sale.shift_event cascade; insert into cash.cutoff_plan (shop_id, mode, count_minutes, updated_by) select n, 'cut', 30, 1 from generate_series(1, 3) n;
+		insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, happened_at, amount) select n, n, 'x', gen_random_uuid(), ('00000000-0000-4000-8000-00000000000' || n)::uuid, 1, 'open', '2026-12-01Z', 98765 from generate_series(1, 3) n;
+		insert into sale.shift_event (shop_id, device_id, content, event_id, shift_id, device_seq, kind, happened_at, cut_at) select n, n, 'x', gen_random_uuid(), ('00000000-0000-4000-8000-00000000000' || n)::uuid, 2, 'cut', '2026-12-01T11:00Z', '2026-12-01T11:00Z' from generate_series(1, 3) n`); err != nil {
+		t.Fatal(err)
+	}
+	for who, want := range map[int64]int{boss: 1, helper: 1, cashOnly: 1, seesOnly: 0, neither: 0, accountant: 0} {
+		body := pending(who)
+		if strings.Count(body, `"openAt":"/sale/shifts?shift=`) != want || strings.Count(body, `"kind":"shift.`) != want || strings.Count(body, `"isUrgent":true,"items":[{"detail":"รอนับเงินหลังตัดยอด 1 รอบ"`) != want || strings.Contains(body, "98765") {
+			t.Errorf("PAY-08/S106 PAY-08/S109 PAY-08/S110 the pending work of %d: %s", who, body)
+		}
+	}
 }

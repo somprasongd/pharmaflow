@@ -2446,7 +2446,7 @@ paths:
         - { name: to, in: query, schema: { type: string, maxLength: 10 } }
         - { name: deviceId, in: query, schema: { type: integer, format: int64 } }
         - { name: closed, in: query, schema: { type: boolean }, description: "false: only those that nobody closed" }
-        - { name: waiting, in: query, schema: { type: boolean }, description: "true: only those that were cut and that nobody closed, and false only the others" }
+        - { name: waiting, in: query, schema: { type: boolean }, description: "true: only those that were cut, that nobody closed or counted and that somebody can still count, and false only the others" }
         - { name: page, in: query, schema: { type: string, maxLength: 60 }, description: "next of the answer before, with the same filters and with from and to of that answer" }
       responses:
         "200":
@@ -2658,13 +2658,52 @@ paths:
       tags: [label]
       operationId: listLabelPhrases
       x-permission: edit-products
-      summary: The phrases of the central data that somebody can put on a label
+      summary: The phrases of the central data, and the warnings of the shop, that somebody can put on a label
       responses:
         "200":
           description: Those that are in use, as they are now
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LabelPhrases" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/label-warnings:
+    post:
+      tags: [label]
+      operationId: addLabelWarning
+      x-permission: classify-drugs
+      summary: Keep a warning to put on labels again, for every shop of the legal entity
+      description: "It needs edit-products too, as decideOwnLabel. The same words once more add nothing. To change the words, retire it and add another one"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LabelWarningTyped" }
+      responses:
+        "200":
+          description: It is in the list now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LabelWarningAdded" }
+        default:
+          $ref: "#/components/responses/Problem"
+  /api/label-warnings/{id}/retire:
+    post:
+      tags: [label]
+      operationId: retireLabelWarning
+      x-permission: classify-drugs
+      summary: Take a warning of the shop off the list for good. No label changes
+      description: "It needs edit-products too"
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Nothing" }
+      responses:
+        "204":
+          description: Retired, also when it was already
         default:
           $ref: "#/components/responses/Problem"
   /api/products/{id}/chosen-label:
@@ -2692,7 +2731,7 @@ paths:
       operationId: writeOwnLabel
       x-permission: edit-products
       summary: Write a label for a product, or a new revision of one, for every shop of the legal entity
-      description: "Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel"
+      description: "Of somebody with the right classify-drugs it is accepted at once, and of anybody else it is a draft that waits for a pharmacist. The same text again changes nothing, unless a pharmacist has to accept it. 409 changed: a new label has the words of one that was refused, replaced or ended. After the product changed, a pharmacist saves the label again to confirm it. 409 drug_changed and changed: as in chooseProductLabel. 409 source_changed: the product in copied is another one than when the person read it"
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -3556,12 +3595,14 @@ components:
         deviceCode: { type: string, description: "Two devices may have one name when one of them was revoked, but never one code" }
         beganAt: { type: [string, "null"], format: date-time, description: "openedAt, the last one if it was opened more than once, or the time of its first number while nobody opened it. The order and the dates go by it. Null: its clock cannot be right, and they go by when it came" }
         isClosed: { type: boolean }
-        isPassed: { type: boolean, description: "No closing came and nobody can close it any more: the device opened another one after it, though it had not cut this one, or was revoked. It may have been closed there" }
+        isPassed: { type: boolean, description: "No closing came and nobody can close it any more: the device opened another one after it, or was revoked. One with cutAt: the device was revoked, or a shift was opened there from another browser, or after it lost what it kept, which knew of nothing to count. It may have been closed or counted there, and is not passed once the server hears of that" }
         acknowledged: { $ref: "#/components/schemas/ShiftAck" }
         cutAt: { type: string, format: date-time, description: "The time of the shop at which the device cut it. Without isClosed it waits for somebody to count. With countedInId somebody did, and closedAt and closedById tell when and who. Not there: it was not cut, or closed before that" }
         countedInId: { type: integer, format: int64, description: "The shift that was open when somebody counted this one after it was cut. countedSatang is then all that was in the drawer, with the cash of that shift, and removedSatang went out of that shift. Not there: nobody did" }
         differenceIn: { $ref: "#/components/schemas/ShiftElsewhere" }
         floatFrom: { $ref: "#/components/schemas/ShiftElsewhere" }
+        unheardSince: { type: string, format: date-time, description: "Only of one without isClosed: the server last heard of the device then, so nobody here can tell whether it was cut, closed or counted there since. Not there: it can" }
+        heardAt: { type: string, format: date-time, description: "Only of one that waits for a count, without unheardSince: the server last heard of the device then, over 5 minutes ago, so that is how old it is that nobody counted" }
         openedAtCut: { type: string, format: date-time, description: "cutAt of the shift before, when this one went on after that. Nobody opened it, and floatSatang is not known. Not there: it was opened otherwise" }
         openedAt: { type: [string, "null"], format: date-time }
         openedById: { type: [integer, "null"], format: int64 }
@@ -3794,7 +3835,7 @@ components:
             cut says that the device cut shiftId at a time of the shop, and went on with nextShiftId, another UUID, at once. It has seq before anything that was done after cutAt, the time that the shop set. at is when the device did it. isByProgram is true, and
             it has no staffId and no amount. Nobody opens nextShiftId again.
             Only for count, unknownReturns: the eventId, which is the Idempotency-Key, of each return that returnGoods did not answer yet, so its cash was still in what was counted: of whatever shift,
-            also one that was closed or counted before, but not from before somebody opened a shift and said what was in the drawer, as that had it.
+            also one that was closed or counted before, or from before somebody opened a shift and said what was in the drawer.
             settle says that somebody counted the whole drawer while shiftId was open, for shifts that were cut before: settles has the shiftId of each, at least one, and never the one that is open. isClosing: true when that person closes shiftId with it, and
             false when it goes on. Then removedSatang goes out of shiftId with it. amountSatang, pieces and reason are as for close, unknownReturns as for count. Nothing was shown. For more than 100 shifts it is for the last 100, and the next count is for those before.
             Also, as for sendBill, epoch and setAt of the SaleSet that the device had, so that staffId is nobody else after the server was restored.
@@ -6103,7 +6144,7 @@ components:
         revisions: { type: array, items: { $ref: "#/components/schemas/OwnRevision" }, description: "The last one first. One with another drugKey than ProductLabels has was written for the product as it was before" }
     OwnRevision:
       type: object
-      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, writtenBy, decidedAt, decidedBy]
+      required: [number, drugKey, text, isAccepted, isWithdrawn, reason, writtenAt, writtenBy, decidedAt, decidedBy, copied]
       properties:
         writtenBy: { type: [string, "null"], description: "Null: nobody knows here, such as for somebody of another shop" }
         decidedBy: { type: [string, "null"], description: "Null: no pharmacist decided, or nobody knows here who did" }
@@ -6115,6 +6156,20 @@ components:
         reason: { type: [string, "null"], description: Why it was refused }
         writtenAt: { type: string, format: date-time }
         decidedAt: { type: [string, "null"], format: date-time }
+        copied: { oneOf: [{ $ref: "#/components/schemas/OwnCopied" }, { type: "null" }], description: "Null: nobody said that it is of another product" }
+    OwnCopied:
+      type: object
+      required: [productId, version, details]
+      properties:
+        productId: { type: integer, format: int64 }
+        version: { type: integer, format: int32 }
+        details: { $ref: "#/components/schemas/ProductDetails", description: "As that product was when the words were saved. It does not change with it" }
+    CopiedFrom:
+      type: object
+      required: [productId, version]
+      properties:
+        productId: { type: integer, format: int64 }
+        version: { type: integer, format: int32, description: "As the person saw it, or as in OwnCopied of a revision of the same label" }
     OwnText:
       type: object
       required: [name, audience, minAgeMonths, maxAgeMonths, lines]
@@ -6134,9 +6189,28 @@ components:
         numbers: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/OwnNumber" }, description: "One for each mark of the phrase, and none without a phrase" }
     LabelPhrases:
       type: object
-      required: [phrases]
+      required: [phrases, warnings]
       properties:
         phrases: { type: array, items: { $ref: "#/components/schemas/LabelPhrase" } }
+        warnings: { type: array, items: { $ref: "#/components/schemas/LabelWarning" }, description: "What the pharmacists of the legal entity keep. On a label they are words of the shop, without a phrase" }
+    LabelWarning:
+      type: object
+      required: [id, text]
+      properties:
+        id: { type: integer, format: int64, description: Only to retire it }
+        text: { type: string }
+    LabelWarningTyped:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, description: "At most 300 characters. 422 also when the central data has the same warning" }
+    LabelWarningAdded:
+      type: object
+      required: [id, text, isNew]
+      properties:
+        id: { type: integer, format: int64 }
+        text: { type: string, description: As it is kept }
+        isNew: { type: boolean, description: "false: it was there already" }
     LabelPhrase:
       type: object
       required: [code, part, text, marks]
@@ -6159,6 +6233,7 @@ components:
         version: { type: integer, format: int32, description: "As it was in OwnLabel when the person looked. 0 for a new one" }
         drugKey: { type: string, description: As it was in ProductLabels when the person looked }
         text: { $ref: "#/components/schemas/OwnText" }
+        copied: { $ref: "#/components/schemas/CopiedFrom", description: "The other product that the words were copied from. Missing: none" }
     OwnLabelDecision:
       type: object
       required: [id, version, decision, reason]

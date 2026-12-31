@@ -41,7 +41,7 @@ export function ProductLabels({ productId, version, mayChoose, renderPreview, fi
       <div><Button variant="outline" aria-expanded={isOpen} onClick={() => { setIsOpen(!isOpen); setCame({}) }}>{isOpen ? 'ซ่อนฉลาก' : 'ดูฉลากจากฐานกลาง'}</Button></div>
       {isOpen && (version === undefined ? <Notice kind="unknown" title="ยังไม่รู้ว่าฉลากใดตรงกับสินค้านี้">ยังไม่ได้ข้อมูลตอนนี้ของสินค้า จึงไม่แสดงฉลาก เมื่อโหลดได้แล้วจะแสดงเอง</Notice> : <Labels productId={productId} version={version} mayChoose={isPharmacist} mustGoRef={mustGoRef} isMoved={isMoved} onMoved={setMoved} onNoRight={() => setHasNoRight(true)} came={version > (came.of ?? version) ? nothing : came} onCame={setCame} saidRef={saidRef} backRef={backRef} onWrite={setWriting} onOther={setCopying} />)}
       {/* Here, because the labels go while the product is loaded again, and what somebody typed stays. */}
-      {copying && <CopyOther productId={productId} finder={finder} onCancel={() => setCopying(undefined)} onPick={(label, { details, labels }) => { setCopying(undefined); setWriting({ seen: copying, ...copyOf(label, labels, details) }) }} />}
+      {copying && <CopyOther productId={productId} finder={finder} onCancel={() => setCopying(undefined)} onPick={(label, { labels, ...its }) => { setCopying(undefined); setWriting({ seen: copying, ...copyOf(label, labels, its) }) }} />}
       {writing && <WriteLabel productId={productId} writing={writing} isPharmacist={isPharmacist} renderPreview={renderPreview} focusAfter={() => backRef.current} onCancel={() => setWriting(undefined)}
         onDone={(done, of) => { backRef.current = saidRef.current; setCame({ done, of }); setWriting(undefined) }} />}
     </Part>
@@ -135,7 +135,7 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
       {error && <Notice kind="warn" title={error.message} actions={<Button variant="outline" busy={isFetching} onClick={() => { keepFocus(); void refetch() }}>ลองใหม่</Button>}>{data ? 'ที่เห็นด้านล่างอาจเป็นค่าเก่า โหลดใหม่ก่อน จึงจะเลือกฉลากได้' : 'โหลดฉลากไม่ได้ จึงยังไม่รู้ว่ายานี้มีฉลากหรือไม่'}</Notice>}
       {came.title && <Notice kind={came.isUnsure ? 'unknown' : 'block'} title={came.title}>{isBusy ? 'ยังไม่ได้โหลดค่าตอนนี้' : !mayChoose ? 'ให้เจ้าของปรับสิทธิ์ที่หน้าพนักงาน' : came.isUnsure ? 'ที่เห็นด้านล่างคือค่าตอนนี้ ดูก่อนว่าเป็นอย่างที่ต้องการแล้วหรือยัง ถ้ายัง ให้กดใหม่' : 'ที่เห็นด้านล่างคือค่าตอนนี้ ดูใหม่แล้วกดอีกครั้งถ้ายังต้องการ'}</Notice>}
       {isMoved && <Notice kind="warn" title="สินค้านี้ถูกแก้หลังจากที่คุณเปิดหน้านี้">{isOther ? 'กำลังโหลดข้อมูลใหม่ของสินค้า' : 'ด้านบนเป็นข้อมูลใหม่แล้ว ดูชื่อและความแรงอีกครั้งก่อนเลือกฉลาก'}</Notice>}
-      {data && <OwnLabels title="ร่างรอเภสัชกร" all={data} some={data.own.filter(draftOf)} isBusy={isBusy} onDecide={onDecide} onWrite={write} />}
+      {data && <OwnLabels productId={productId} title="ร่างรอเภสัชกร" all={data} some={data.own.filter(draftOf)} isBusy={isBusy} onDecide={onDecide} onWrite={write} />}
       {data && <Choices all={data} isBusy={isBusy} onAsk={onAsk} />}
       {noneBecause && <Notice kind="unknown" title={noLabelWords[noneBecause][0]}>{noLabelWords[noneBecause][1]}</Notice>}
       {data && <div className="flex flex-wrap gap-2"><Button variant="outline" busy={isBusy} onClick={() => write()}>เขียนฉลากของร้าน</Button><Button variant="outline" busy={isBusy} onClick={() => { begin(); onOther(data) }}>คัดลอกจากยาอื่น</Button></div>}
@@ -144,9 +144,9 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
         <Notice kind="warn" title={`ตรงตัวยา แต่ยังยืนยันความแรงไม่ได้ ${toChoose.length} ฉบับ`}>แต่ละฉบับอาจเป็นของคนละความแรงและขนาดยาไม่เท่ากัน อ่านชื่อฉลากเทียบกับกล่องแล้วเลือกเอง · อาจมีฉบับอื่นที่เทียบหน่วยของความแรงไม่ได้และไม่ได้แสดงไว้ · เรียงตามเลขเนื้อหา ไม่ได้แนะนำฉบับใด</Notice>
         <Cards {...cards} labels={toChoose} isUnsure />
       </>}
-      {data && <OwnLabels title="ประวัติฉลากของร้าน" all={data} some={[...data.own.filter((each) => !draftOf(each)), ...data.ended]} isBusy={isBusy} onDecide={onDecide} onWrite={write} />}
+      {data && <OwnLabels productId={productId} title="ประวัติฉลากของร้าน" all={data} some={[...data.own.filter((each) => !draftOf(each)), ...data.ended]} isBusy={isBusy} onDecide={onDecide} onWrite={write} />}
       {asking && <AskChoice asking={asking} focusAfter={() => backRef.current} onSend={choose} onCancel={() => setAsking(undefined)} />}
-      {deciding && <AskDecision asking={deciding} focusAfter={() => backRef.current} onSend={decide(deciding)} onCancel={() => setDeciding(undefined)} />}
+      {deciding && <AskDecision productId={productId} asking={deciding} focusAfter={() => backRef.current} onSend={decide(deciding)} onCancel={() => setDeciding(undefined)} />}
     </>
   )
 }
