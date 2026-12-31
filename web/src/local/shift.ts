@@ -20,14 +20,16 @@ export type What =
 /** What is here of a return (return-store.ts). asks and unused: what the server is asked, and what it hears once it refused that. Neither is there any more when it is over, and with them what somebody typed and what came
  *  back. no: of the return, once the server has it. because: why it does not. isSeen: somebody was told which of the two. */
 export interface Back { billId: number; amountSatang: number; asks?: BillReturnRequest; unused?: string; no?: string; because?: Refusal; isSeen?: true }
+/** What is here of a return that this device made without a server (return-here.ts). bill: its id here. lines: what came back, until the bill goes. text of the row is what is sent. */
+export interface Gave { bill: string; amountSatang: number; isVoid: boolean; lines: { line: number; lotId: number | null; qty: number }[] }
 /** code: as the server says it, or why this device did not ask. */
 export type Refusal = { code: string } & Partial<BillReturnConflict> & Pick<Problem, 'fields'>
-/** text: what is sent, always the very same. Empty for a return, which is sent in another way. A return has in amountSatang what of it was cash, and sentTo once the server has it. When that refuses it the row becomes unused. sentTo: the epoch of the server that has it. After a restore that is another one, so it goes again.
+/** text: what is sent, always the very same. Empty for a return that the server decides, which is sent in another way. A return has in amountSatang what of it was cash, and sentTo once the server has it. When that refuses it the row becomes unused. sentTo: the epoch of the server that has it. After a restore that is another one, so it goes again.
  *  isLeft: somebody was told that the server that is there now never takes it.
  *  nth: only of open, which shift of this device it is, as another series may be a lower one than that before. over: only of open, the rows that nobody could read when somebody began anew: they do not count any more. has: only of open, how many bills and events the shift has, so that one that is gone or damaged is missed. floatSatang: only of a count while the float was not
  *  known, what it was then. */
 export interface ShiftRow extends Here {
-  id: string; shiftId: string; series: string; seq: number; epoch: string; at: number; staffId: number; kind: What['kind'] | 'return' | 'unused'; back?: Back; amountSatang: number | null; isByProgram?: true
+  id: string; shiftId: string; series: string; seq: number; epoch: string; at: number; staffId: number; kind: What['kind'] | 'return' | 'unused'; back?: Back; gave?: Gave; amountSatang: number | null; isByProgram?: true
   text: string; sentTo?: string; isLeft?: true; nth?: number; over?: string[]; has?: number; floatSatang?: number | null
 }
 /** The server keeps no longer one. In bytes. */
@@ -36,8 +38,9 @@ const kinds: readonly unknown[] = ['open', 'count', 'cash_in', 'cash_out', 'clos
 
 export const shiftsOf = (db: Dexie) => db.table<ShiftRow, string>('shifts')
 
+const isGave = (x: unknown) => isObject(x) && typeof x.bill === 'string' && isWhole(x.amountSatang, 0) && Array.isArray(x.lines) && x.lines.every((l) => isObject(l) && isWhole(l.line, 1) && isWhole(l.qty, 1))
 const isRow = (x: unknown): boolean => isObject(x) && [x.id, x.shiftId, x.series, x.text].every((each) => typeof each === 'string') && isWhole(x.seq, 1) && isTime(x.at) &&
-  kinds.includes(x.kind) && (x.kind !== 'return' || isObject(x.back)) && (x.kind !== 'open' || (isWhole(x.nth, 1) && (x.over === undefined || Array.isArray(x.over)))) && (isWhole(x.amountSatang, 0) || (x.kind === 'open' && x.amountSatang === null))
+  kinds.includes(x.kind) && (x.kind !== 'return' || isObject(x.back) || isGave(x.gave)) && (x.kind !== 'open' || (isWhole(x.nth, 1) && (x.over === undefined || Array.isArray(x.over)))) && (isWhole(x.amountSatang, 0) || (x.kind === 'open' && x.amountSatang === null))
 /** Now, and the data to sell with that is here: which database the server had, and its time then (soldWith of a bill). */
 export type HereNow = Here & { epoch: string; setAt: number }
 /** After another epoch it is the same server, restored, only when both of these are known. Otherwise nobody can tell (OFF-01/S151). */
@@ -88,8 +91,8 @@ export const isApart = (db: Dexie, { id }: KeptBill) => apartOf(db).get(`apart $
 /** Together with a bill that no shift counts: once that is damaged or gone nobody else would miss it. The table is that of origin.ts. */
 export const noteApart = (db: Dexie, { shopId, deviceId, installation, deviceAddedAt }: Here, { id, series, seq }: KeptBill) =>
   apartOf(db).put({ key: `apart ${id}`, id, shopId, deviceId, installation, deviceAddedAt, ...(series !== undefined && { series }), seq })
-/** Nobody knows yet whether the server has this return. */
-export const isUnknown = ({ kind, sentTo }: ShiftRow) => kind === 'return' && sentTo === undefined
+/** Nobody knows yet whether the server has this return, so nobody gave the money. */
+export const isUnknown = ({ kind, sentTo, gave }: ShiftRow) => kind === 'return' && sentTo === undefined && !gave
 /** satang: the cash of an open shift without the float. Null: something of it is gone, also as it was old, or cannot be read, so nobody knows. mark: another one whenever there is
  *  something more in the shift, or less. It says nothing of how much, so it is also for whoever may not see that. */
 export async function netOf(db: Dexie, rows: readonly ShiftRow[], open: ShiftRow) {

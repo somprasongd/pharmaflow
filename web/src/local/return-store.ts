@@ -1,6 +1,7 @@
 import type { BillReturnRequest, Problem } from '@/api/api.gen.schemas'
 import { getReturnGoodsUrl } from '@/api/sale'
 import { askServer, json } from './ask'
+import type { KeptBill } from './bill'
 import { isObject, isWhole } from './cart'
 import { isTime, thaiTime } from './clock'
 import type { Till } from './sale-data'
@@ -20,7 +21,7 @@ const lock = 'pharmaflow-return'
 
 /** id: a UUID (newKey), and the same one when somebody presses again, so that it is there once. With anything else than before it is another return, and gets another. asks: what whoever is here saw and wants. */
 export interface ToReturn { till: Till; id: string; billId: number; staffId: number; at: number; asks: Omit<BillReturnRequest, 'series' | 'seq' | 'staffId' | 'epoch'> }
-/** returned: the money may be given now, amountSatang of it, and not before. refused: nothing came back, and nothing is asked any more. look_first: untold has another return of this bill. unknown: nobody knows, so give no money. It is asked again by itself, and at once when somebody presses again.
+/** returned: the money may be given now, amountSatang of it, and not before. refused: nothing came back, and nothing is asked any more. look_first: untold has another return of this bill. still_sending: this device gave some of it back without the server (return-here.ts), which does not know yet. unknown: nobody knows, so give no money. It is asked again by itself, and at once when somebody presses again.
  *  because: no_answer. not_in: nobody whom the server knows is here. server_error. not_told: the server said something that leaves it open. Or the store of this device cannot be used, and then it may not be asked again. */
 export type Outcome = { is: 'returned'; no: string; amountSatang: number } | { is: 'refused'; because: Refusal } | { is: 'unknown'; because: 'no_answer' | 'not_in' | 'server_error' | 'not_told' | Failed['because'] }
 /** One whose outcome nobody was told of. cashSatang: what of amountSatang is cash. isShiftOver: that cash is of a shift that somebody closed since. */
@@ -58,6 +59,10 @@ export function returnStore({ db, inOne, watch }: Store) {
     if (!here || !isSame(here, till)) return refused('other_till')
     // Or somebody who opened the page again would give the money for the same goods twice.
     if (rows.some((r) => r.kind === 'return' && r.back?.billId === billId && !r.back.isSeen)) return refused('look_first')
+    // The server does not know of those yet, and would let the same goods come back twice.
+    const sending = rows.flatMap((r) => (r.gave && r.sentTo !== here.epoch ? [r.gave.bill] : []))
+    const sold = await db.table<KeptBill, string>('bills').bulkGet(sending)
+    if (sold.some((b) => b && (b.serverId === undefined ? b.state !== 'waiting' : b.serverId === billId))) return refused('still_sending')
     const place = await nextPlace(db, numbers, here)
     if (!place) return refused('number_unknown')
     const { setAt, ...device } = here

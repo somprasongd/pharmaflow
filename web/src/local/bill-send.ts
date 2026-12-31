@@ -3,7 +3,7 @@ import { getSendBillUrl } from '@/api/files'
 import { askServer, bill as sentAs } from './ask'
 import type { KeptBill, Stuck } from './bill'
 import { billStore, type Queue } from './bill-store'
-import { isObject } from './cart'
+import { isObject, isWhole } from './cart'
 import { thaiTime } from './clock'
 import { eventsFirst } from './event-first'
 import type { Trouble } from './origin'
@@ -25,13 +25,14 @@ export const [rest, look] = [10 * 60_000, 60_000]
 const lock = 'pharmaflow-send-bills'
 
 /** isThere: the server had it already. */
-type Answer = { is: 'sent'; isThere: boolean } | { is: 'stuck'; why: Stuck } | { is: 'trouble'; because: Trouble }
+type Answer = { is: 'sent'; isThere: boolean; serverId?: number } | { is: 'stuck'; why: Stuck } | { is: 'trouble'; because: Trouble }
 const trouble = (because: Trouble) => ({ is: 'trouble' as const, because })
 /** What of the shop and the device is in the bill is not sent, as the server only goes by who signed in. So isNext has to be asked first. */
 async function send({ id, series, seq, soldWith, content }: KeptBill, signal: AbortSignal): Promise<Answer> {
   const { status, data } = await askServer(getSendBillUrl({ event: id, seq: `${seq}`, ...(series !== undefined && { series }), ...(soldWith && { epoch: soldWith.epoch, setAt: new Date(soldWith.at).toISOString() }), clock: thaiTime(Date.now()) }), { ...sentAs(content), cache: 'no-store', signal })
   const [{ code }, result] = [(data ?? {}) as Partial<Problem>, isObject(data) && data.result]
-  if (status === 200 && (result === 'recorded' || result === 'same')) return { is: 'sent', isThere: result === 'same' }
+  const serverId = isObject(data) && isWhole(data.billId, 1) ? data.billId : undefined
+  if (status === 200 && (result === 'recorded' || result === 'same')) return { is: 'sent', isThere: result === 'same', ...(serverId !== undefined && { serverId }) }
   if (status === 200 && (result === 'kept' || result === 'other')) return { is: 'stuck', why: result }
   if (status === 409 && code === 'bill_not_kept') return { is: 'stuck', why: 'not_kept' }
   if (status === 401 && (code === 'signed_out' || code === 'device_revoked')) return trouble(code === 'signed_out' ? 'signed_out' : 'revoked')
@@ -93,7 +94,7 @@ export function keepSending({ opened = openStore(), within = patience }: { opene
     const { epoch } = bill
     const kept = its.is === 'stuck' ? await store.mark(bill, bill.id, 'stuck', at, { why: its.why, epoch })
       // It was off the lots before the server was restored, and the server still had it. So it is off those that came since.
-      : await store.mark(bill, bill.id, bill.state === 'again' && its.isThere ? 'settled' : 'sent', at, { epoch })
+      : await store.mark(bill, bill.id, bill.state === 'again' && its.isThere ? 'settled' : 'sent', at, { epoch, serverId: its.serverId })
     if (kept.is === 'failed') { miss(bill); return 'storage' }
     failed.delete(bill.id)
     failures = 0

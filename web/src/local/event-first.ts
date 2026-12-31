@@ -21,18 +21,20 @@ const most = 20
 const holds = 3
 
 type Placed = Pick<KeptBill, 'series' | 'seq'>
+/** A bill, or a return that this device made (return-here.ts). */
+type Going = Placed & { content: Pick<KeptBill['content'], 'approvals'> }
 /** done: nothing has to go before the bill any more. calm: something does, and nobody waits for it now. some: not all got through. none: nothing did. busy: nor did it, and the server said that it cannot now. */
 type Went = 'done' | 'calm' | 'some' | 'none' | 'busy'
 
 /** What happened to the screen, or to the shifts: when one does not get through the other one still goes. */
-function kindOf<Its extends One & Placed>(url: string, store: Events<Its>, isFor: (its: Its, bill: KeptBill) => boolean = () => true) {
+function kindOf<Its extends One & Placed>(url: string, store: Events<Its>, isFor: (its: Its, bill: Going) => boolean = () => true) {
   /** Those that the server did not want, each until then. */
   const refused = new Map<string, number>()
   /** What a bill went without, and until when no other one waits, as long as none of it got through. */
   let [missed, silent] = [[] as string[], undefined as { ids: string[]; until: number } | undefined]
   return {
     /** limit: for the first answer. The others have their own. */
-    async send(bill: KeptBill, limit: () => AbortSignal, stopped: AbortSignal): Promise<Went> {
+    async send(bill: Going, limit: () => AbortSignal, stopped: AbortSignal): Promise<Went> {
       for (let went: Went = 'none'; ; went = 'some') {
         missed = []
         const [its, now] = [await store.toSend(), performance.now()]
@@ -71,7 +73,7 @@ export function eventsFirst(opened: Store, stopped: AbortSignal, within: number)
   return {
     trouble,
     /** Null: the bill may go. Otherwise the server is in trouble, and it waits. */
-    async before(bill: KeptBill): Promise<Trouble | null> {
+    async before(bill: Going): Promise<Trouble | null> {
       for (;;) {
         const went = await Promise.all(kinds.map((kind) => kind.send(bill, inTime, stopped)))
         const again = kinds.filter((_, i) => went[i] !== 'done' && went[i] !== 'calm')
