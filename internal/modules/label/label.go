@@ -74,6 +74,18 @@ func (s *Service) ofProduct(ctx context.Context, who db.Actor, id int64) (all la
 	return all, err
 }
 
+func (s *Service) phrases(ctx context.Context, who db.Actor) (out labelapi.LabelPhrases, err error) {
+	err = s.db.Read(ctx, who, func(ctx context.Context, r db.Reader) error {
+		all, err := s.drugs.PhrasesToChoose(ctx, r)
+		out.Phrases = make([]labelapi.LabelPhrase, 0, len(all)) // it may run again
+		for _, p := range all {
+			out.Phrases = append(out.Phrases, labelapi.LabelPhrase{Code: p.Code, Part: labelapi.LabelPhrasePart(p.Part), Text: p.Text, Marks: p.Marks})
+		}
+		return err
+	})
+	return out, err
+}
+
 // cannotLook is why no label can be looked for, or "". A label is for a whole drug, so what is known in part finds none.
 func cannotLook(its catalog.ToLabel) labelapi.NoLabel {
 	switch {
