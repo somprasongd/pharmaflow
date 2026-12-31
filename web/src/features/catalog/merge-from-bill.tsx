@@ -29,8 +29,8 @@ type MergeFromBillProps = {
 /** The server makes a product of what the bill says and merges it at once (mergeLine in same_product.go). Until then it has no number, and this is what it will be. */
 const asProduct = ({ name, unitName, classSaid, check }: BillLine): ProductSeen => ({
   id: 0, version: 0, details: { ...emptyDetails, kind: classSaid ? 'drug' : 'other', legalClass: classSaid?.legalClass ?? null, tradeName: called(name), baseUnit: called(unitName) },
-  canSell: false, cannotSellBecause: [], needsPharmacist: false, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, units: undefined,
-  fromTill: { saidAt: null, saidBy: null, ...(classSaid && { classSaid }) },
+  canSell: false, cannotSellBecause: [], needsPharmacist: !!check?.addedProduct?.isBarcodeOfDrug, checkedAt: null, checkedBy: null, conditionText: null, classConflict: null, pictureId: null, pictureToCheck: false, shop: null, units: undefined,
+  fromTill: { saidAt: null, saidBy: null, isBarcodeOfDrug: check?.addedProduct?.isBarcodeOfDrug, ...(classSaid && { classSaid }) },
   ...(check?.addedProduct?.mergedInto && { mergedInto: { id: check.addedProduct.mergedInto.productId, tradeName: check.addedProduct.mergedInto.tradeName, strengthText: null } }),
 })
 /** Another main product does not help with these: they are about the line, or about who asks. */

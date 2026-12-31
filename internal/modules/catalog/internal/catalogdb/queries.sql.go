@@ -1266,7 +1266,7 @@ func (q *Queries) ListMergedForDevice(ctx context.Context, arg ListMergedForDevi
 }
 
 const listMergedInto = `-- name: ListMergedInto :many
-select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.needs_classifier,
+select m.id, m.product_id, m.into_id, m.factor, u.name as unit, p.trade_name, p.strength_text, m.needs_classifier, p.needs_pharmacist,
   (p.kind <> 'drug' and catalog.cannot_sell(p.kind, p.legal_class, p.needs_pharmacist, p.named_like_drug, false) = '{}')::boolean as is_no_drug, m.created_at, m.created_by
 from catalog.product_merge m join catalog.product_unit u on u.id = m.into_unit_id join catalog.product p on p.id = m.product_id
 where m.into_id = any ($1::bigint[]) and m.undone_at is null order by m.id
@@ -1281,6 +1281,7 @@ type ListMergedIntoRow struct {
 	TradeName       string
 	StrengthText    *string
 	NeedsClassifier bool
+	NeedsPharmacist bool
 	IsNoDrug        bool
 	CreatedAt       pgtype.Timestamptz
 	CreatedBy       int64
@@ -1305,6 +1306,7 @@ func (q *Queries) ListMergedInto(ctx context.Context, products []int64) ([]ListM
 			&i.TradeName,
 			&i.StrengthText,
 			&i.NeedsClassifier,
+			&i.NeedsPharmacist,
 			&i.IsNoDrug,
 			&i.CreatedAt,
 			&i.CreatedBy,
@@ -1358,7 +1360,8 @@ func (q *Queries) ListNamesByBarcode(ctx context.Context, codes []string) ([]Lis
 }
 
 const listNamesOf = `-- name: ListNamesOf :many
-select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id, p.kind, p.legal_class from catalog.product p where p.id = any ($1::bigint[]) order by p.id
+select p.id, p.version, p.trade_name, p.strength_text, p.picture_file_id, p.kind, p.legal_class, d.trade_name as barcode_of
+from catalog.product p left join catalog.till_product t on t.product_id = p.id left join catalog.product d on d.id = t.barcode_drug where p.id = any ($1::bigint[]) order by p.id
 `
 
 type ListNamesOfRow struct {
@@ -1369,8 +1372,10 @@ type ListNamesOfRow struct {
 	PictureFileID *int64
 	Kind          *string
 	LegalClass    *string
+	BarcodeOf     *string
 }
 
+// barcode_of: the drug that had the barcode that a bill sent for it.
 func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListNamesOfRow, error) {
 	rows, err := q.db.Query(ctx, listNamesOf, products)
 	if err != nil {
@@ -1388,6 +1393,7 @@ func (q *Queries) ListNamesOf(ctx context.Context, products []int64) ([]ListName
 			&i.PictureFileID,
 			&i.Kind,
 			&i.LegalClass,
+			&i.BarcodeOf,
 		); err != nil {
 			return nil, err
 		}

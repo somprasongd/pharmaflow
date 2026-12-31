@@ -128,12 +128,18 @@ test.each([
   expect([says().includes(words), not.test(says()), button(merge) !== undefined, sent]).toEqual([true, false, true, []])
 })
 
-test('POS-03/S204 POS-03/S205 POS-03/S235 one that is there without being merged leads to its page, and one that cannot be made says what to do', async () => {
-  lines = [line(1, { canMerge: false, nextWhys: [] }), line(2, { canMerge: false, nextWhys: ['new_class_differs', 'new_barcode_of_drug'], productId: 4 }), line(3, { ...into, nextWhys: ['new_class_no_right', 'new_class_unproven'] })]
+test.each([true, false])('POS-03/S236 who may not classify drugs merges it into the drug, and reads that it waits once it is split: %s', async (isBarcodeOfDrug) => {
+  lines = [line(2, { ...free, isBarcodeOfDrug })]
+  await pick(3)
+  await take(31)
+  expect([button(merge) !== undefined, says().includes('ตัวนี้จะขายไม่ได้จนกว่าเภสัชกรยืนยัน')]).toEqual([true, isBarcodeOfDrug])
+})
+test('POS-03/S204 POS-03/S205 POS-03/S235 POS-03/S236 one that is there without being merged leads to its page, and one that cannot be made says what to do', async () => {
+  lines = [line(1, { canMerge: false, nextWhys: [] }), line(2, { canMerge: false, nextWhys: ['new_class_differs', 'new_barcode_of_drug'], productId: 4 }, { check: { serverTotalSatang: null, serverDiscountSatang: null, barcodeOfDrug: 'Made-up drug', addedProduct: { canMerge: false, nextWhys: ['new_class_differs', 'new_barcode_of_drug'], productId: 4 } } }), line(3, { ...into, nextWhys: ['new_class_no_right', 'new_class_unproven'] })]
   await open()
   expect([rows()[0]!.textContent.includes('ให้เพิ่มสินค้าเองที่หน้าสินค้า'), rows()[1]!.textContent.includes('ให้รวมที่หน้าสินค้า'), button(ask)]).toEqual([true, true, undefined])
   const tells = (words: string) => rows().map((row) => row.textContent.includes(words))
-  expect([tells('ขายไม่ตรงกับประเภทยา'), tells('บาร์โค้ดที่เครื่องส่งเป็นของยา'), tells('ยังไม่มีเภสัชกรยืนยันประเภทยา')]).toEqual([[false, true, false], [false, true, false], [false, false, true]])
+  expect([tells('ขายไม่ตรงกับประเภทยา'), tells('บาร์โค้ดที่เครื่องส่งเป็นของยา'), tells('ตอนเพิ่มสินค้านี้เป็นของ Made-up drug'), tells('ยังไม่มีเภสัชกรยืนยันประเภทยา')]).toEqual([[false, true, false], [false, true, false], [false, true, false], [false, false, true]])
   await push('เปิดดูสินค้านี้')
   expect([location.pathname, says().startsWith('Made-up main case')]).toEqual(['/catalog/products', true])
 })
