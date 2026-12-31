@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
+import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { openBills } from '@/local/open-bill'
 import type { ProductInShop } from '@/local/sale-data'
 import { clock, codeOf, drug, goods, lot, people, pharmacy, rightPin, setOf, staffName, thing } from '@/samples/sale'
-import { click, mount, pass, press, scan } from '@/ui/testing'
+import { choose, click, mount, pass, press, scan } from '@/ui/testing'
 import { SalePage } from './sale-page'
 
 // Every name, price and number is made up. 20 is the same thing as another one of the shop from some time on.
@@ -11,13 +12,14 @@ beforeEach(() => { localStorage.clear(); vi.useFakeTimers({ toFake: ['setInterva
 afterEach(() => { vi.useRealTimers() })
 const [alpha] = goods as [ProductInShop]
 const same = (its: ProductInShop, unit = 0): ProductInShop => ({ ...its, replaces: [{ productId: 20, unitId: its.units[unit]!.id, factor: its.units[unit]!.factor }] })
+const asked: number[] = []
 const panel = () => document.querySelector('[role=dialog]')?.textContent ?? ''
 const button = (name: string) => [...document.querySelectorAll('button')].find((each) => each.textContent.startsWith(name))
 const quick = () => document.querySelector<HTMLElement>('[data-slot=quick-buttons]')!
 const bill = () => [...document.querySelectorAll('[data-line]')].map((line) => `${line.querySelector('.font-semibold')!.textContent.split(' (')[0]} ${line.querySelector('input')!.value}`)
 async function selling(first: ProductInShop[]) {
   const [bills, onPay] = [openBills(), vi.fn(async () => 'back' as const)]
-  const page = (products: ProductInShop[]) => <SalePage set={setOf(products, [lot(1, 1), lot(10, 10)])} shop={pharmacy} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} checkPin={rightPin} bills={bills} onPay={onPay} />
+  const page = (products: ProductInShop[]) => <SalePage set={setOf(products, [lot(1, 1), lot(10, 10)])} shop={pharmacy} person={people[0]!} clock={clock} billId="bill-1" staffName={staffName} checkPin={rightPin} bills={bills} onPay={onPay} pictures={(id) => { asked.push(id); return undefined }} />
   const show = await mount(page(first))
   return { onPay, show: (products: ProductInShop[]) => show(page(products)) }
 }
@@ -64,7 +66,25 @@ test('POS-03/S146 the quick button of one that is the same as another by now sho
   await pass(1)
   await show([same(alpha, 1)])
   const [its] = quick().querySelectorAll('button')
-  expect(its!.textContent).toContain('Demo Alpha')
+  expect([its!.textContent.includes('Demo Alpha'), its!.textContent.includes('400.00 ต่อกล่อง'), its!.textContent.includes('แผง'), asked.at(-1)]).toEqual([true, true, false, 1])
   await click(its!)
   expect([bill(), document.querySelector('[data-line]')!.textContent.includes('400.00')]).toEqual([['Demo Alpha 1'], true])
+})
+
+test('POS-03/S214 more than a line can have is told with what it was, and is paid once somebody changed how many', async () => {
+  const { show, onPay } = await selling([alpha, thing(20, 'Demo Same (สมมติ)')])
+  await scan(codeOf(20, 2))
+  const count = document.querySelector<HTMLInputElement>('[data-line] input')!
+  const say = async (n: string) => { await act(async () => count.focus()); await choose(count, n); await press('Enter'); await pass(20) }
+  await say('1000')
+  await show([same(alpha)])
+  const told = 'Demo Same (สมมติ) 500 mg 1,000 กล่อง เท่ากับ 10,000 แผง'
+  expect([bill(), document.body.textContent.includes(told)]).toEqual([['Demo Same 1000'], true])
+  await press('F4')
+  await pass(750)
+  expect([onPay.mock.calls.length, panel().includes('ยังรับเงินไม่ได้')]).toEqual([0, true])
+  await press('Escape')
+  await say('999')
+  await show([same(alpha), thing(2, 'Demo Beta (สมมติ)')])
+  expect([bill(), document.body.textContent.includes(told)]).toEqual([['Demo Alpha 9990'], false])
 })

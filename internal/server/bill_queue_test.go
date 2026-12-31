@@ -6,9 +6,11 @@ import (
 	"testing"
 
 	"github.com/somprasongd/pharmaflow/api"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 func TestBillQueueThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
 	c, owner := start(t, api.Spec)
 	const noCosts, own, noRefund, path = 5, 6, 7, "/api/bill-queue"
 	if _, err := owner.Exec(t.Context(), `insert into org.staff (organization_id, name, sales_scope) values (1, 'สมมติ ไม่เห็นทุน', 'all'), (1, 'สมมติ เห็นบิลตัวเอง', 'own'), (1, 'สมมติ คืนเงินไม่ได้', 'all');

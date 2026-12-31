@@ -1,9 +1,9 @@
-import type { BillInList, BillLine, BillLot, BillPayment, BillPayMethod } from '@/api/api.gen.schemas'
+import type { BillInList, BillLine, BillLot, BillPayment } from '@/api/api.gen.schemas'
 import { withDigits } from '@/ui/answers'
 import { formatDate, formatDateTime, isReady } from '@/ui/dates'
 import { bahtOf } from '@/ui/money'
 import { kinds, legalClasses, type Options } from '@/ui/product-words'
-import { called, satang } from '@/ui/said'
+import { called, count, methods, satang } from '@/ui/said'
 import { isNumber } from '@/ui/scan'
 import { UNKNOWN } from '@/ui/unknown'
 
@@ -18,7 +18,6 @@ export function likely(q: string, isCode: boolean): LookFor {
   return isCode || isNumber(text) ? 'barcode' : 'product'
 }
 
-export const methods: [BillPayMethod, string][] = [['cash', 'เงินสด'], ['promptpay', 'พร้อมเพย์'], ['transfer', 'โอน'], ['card', 'บัตร'], ['other', 'อื่น ๆ']]
 const methodOf = (method: string | null) => methods.find(([each]) => each === method)?.[1] ?? `วิธี${UNKNOWN}`
 export const paidBy = ({ methods: all }: BillInList) => all.map(methodOf).join(' + ')
 
@@ -39,7 +38,6 @@ export function filtersIn(search: string, { mayRefund, mayManage }: { mayRefund:
 }
 export const searchOf = (filters: Filters) => { const its = `${new URLSearchParams(Object.entries(filters).filter(([, value]) => value))}`; return its && `?${its}` }
 
-export const count = (n: number) => n.toLocaleString('en-US')
 export const unitOf = ({ unitName }: Pick<BillLine, 'unitName'>) => called(unitName) || `หน่วย${UNKNOWN}`
 /** Without a price that somebody set, the price is what the total is for the quantity. */
 export function priceOf({ setPriceSatang: set, totalSatang: total, qty, unitName }: BillLine) {

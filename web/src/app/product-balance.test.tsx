@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ProductBalance, ProductToSell } from '@/api/api.gen.schemas'
 import { Round } from '@/ui/round'
-import { choose, click, find, mount } from '@/ui/testing'
+import { choose, click, find, mount, until } from '@/ui/testing'
 import { App } from './app'
 import type { Right } from './menu'
 
@@ -68,8 +68,12 @@ test('STK-05/S40 the list is there before the balances, and without them it stil
   await settle()
   expect(lines().map((each) => [each.includes('ยอดยังไม่ทราบ'), /มี \d|ไม่เหลือ|ไม่เคยรับ/.test(each)])).toEqual([[true, false], [true, false], [true, false]])
   await push('Made-up 1')
-  wait = new Promise((done) => { setTimeout(done, 20) })
+  // The button goes while it loads. That is seen before the answer comes, however slow the machine is.
+  wait = new Promise((done) => { gate.addEventListener('open', () => done()) })
   await push('โหลดยอดใหม่') // the one in the details, and again without an answer
+  await until(() => expect(details()).toContain('กำลังโหลดยอด…'))
+  gate.dispatchEvent(new Event('open'))
+  await until(() => expect(details()).toContain('ยอดยังไม่ทราบ'))
   expect([details().includes('ยอดยังไม่ทราบ'), focused()]).toEqual([true, ''])
   await push('ปิด')
   balances = there

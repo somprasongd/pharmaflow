@@ -59,6 +59,8 @@ const words: Record<Kind, { label: string; save: string; done: string; reasons: 
   close: { label: 'เงินที่นับได้ (บาท)', save: 'นับเสร็จแล้ว', done: 'ปิดรอบแล้ว', reasons: ['ทอนเงินผิด', 'ลืมบันทึกเงินเข้า–ออก', 'เลือกวิธีชำระผิด', 'หาสาเหตุไม่พบ'] },
 }
 const changed = { kind: 'warn' as const, title: 'รอบขายเปลี่ยนไปแล้ว ยังไม่ได้บันทึก', text: 'อาจขายหรือทำจากอีกแท็บ ดูรอบข้างล่าง แล้วใส่ใหม่ถ้ายังต้องทำ' }
+/** For the shift that they had before them. */
+const wasCut = { kind: 'warn' as const, title: 'ถึงเวลาปิดยอดแล้ว โปรแกรมตัดยอดและเปิดรอบใหม่ให้', text: 'สิ่งที่พิมพ์ไว้ยังไม่ได้บันทึก รอบเดิมรอนับเงิน ใส่ใหม่ในรอบนี้ถ้ายังต้องทำ' }
 /** The same for whoever may not see how much there should be, whatever came and whether that was cash. */
 const isMore = { kind: 'warn' as const, title: 'มีรายการใหม่หลังนับเงิน ยังไม่ได้ปิดรอบ', text: 'อาจขาย คืนเงินลูกค้า หรือมีเงินเข้า–ออกจากอีกแท็บ หรือเพิ่งรู้ผลการคืนของ ถ้าเงินในลิ้นชักไม่เท่าที่นับไว้ ให้กลับไปนับใหม่ แล้วจึงปิดรอบ' }
 function whyNotKept(is: Exclude<Added, { is: 'added' }>) {
@@ -122,7 +124,7 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
   const [done, setDone] = useState<{ kind: Kind; satang: number | null; expected: number | null; removed: number | null }>()
   const [isSaving, setSaving] = useState(false)
   // What was typed is for the shift that somebody saw, and for what they may do.
-  if (!isSaving && !done && form.at !== at) { setForm(anew(at)); if (form.at) setNote(changed) }
+  if (!isSaving && !done && form.at !== at) { setForm(anew(at)); if (form.at) setNote(seen?.is === 'open' && seen.shift.cut?.shiftId === form.at ? wasCut : changed) }
   else if (!mayMoveCash && form.kind.startsWith('cash')) setForm(anew(at))
   const box = useRef<HTMLDivElement>(null)
   const keepFocus = useFocusKept(box)
@@ -196,6 +198,12 @@ export function ShiftDialog({ first, shifts, till, staffId, mayMoveCash, seesExp
         {seen?.is === 'none' && <p>ยังไม่เปิดรอบขาย ถ้าไม่เปิดเอง โปรแกรมเปิดให้ตอนรับเงินบิลแรก</p>}
         {seen?.is === 'left_out' && <p>โปรแกรมเปิดรอบให้ตอนขายบิลล่าสุดไม่ได้ เปิดเองได้ที่นี่ หรือขายต่อได้</p>}
         {view && seen?.is === 'open' && <Summary view={view} shift={seen.shift} seesExpected={seesExpected} counted={kind !== 'close' || done ? undefined : isSummed ? satang : null} who={who} />}
+        {!done && !!view?.uncounted.length && (
+          <section aria-label="รอบที่ตัดยอดแล้วรอนับ" className="flex flex-col gap-1 text-sm">
+            <h3 className="font-semibold">รอนับเงิน {view.uncounted.length.toLocaleString('en-US')} รอบ · ขายต่อได้</h3>
+            <ul>{view.uncounted.map(({ id, openedAt, cutAt }) => <li key={id}>ตัดยอด {timeOf(cutAt)} · เปิดเมื่อ {openedAt === null ? UNKNOWN : timeOf(openedAt)}</li>)}</ul>
+          </section>
+        )}
         {!done && !!view?.unknownReturns && <Notice kind="warn" title={`มีการคืนของ ${view.unknownReturns.toLocaleString('en-US')} ครั้งที่ยังไม่รู้ผล`}>ยังไม่อยู่ในยอดของรอบ อย่าเพิ่งจ่ายเงินคืนจนกว่าจะรู้ผล โปรแกรมถามเซิร์ฟเวอร์เองเมื่อต่อได้{seen?.is === 'open' && ' · ปิดรอบได้'}</Notice>}
         {seen && !done && isSummed && <>
           {seesExpected && <p className="text-lg font-semibold">{offWords({ satang, expected: expectedSatang })}</p>}
@@ -251,7 +259,7 @@ function Summary({ view: { moved, isShort, isCounted, netSatang = null, returned
     <>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 tabular-nums *:even:text-right *:even:wrap-anywhere">
         <dt>เปิดเมื่อ</dt><dd>{timeOf(shift.openedAt)}</dd>
-        <dt>เปิดโดย</dt><dd>{shift.isByProgram ? `โปรแกรมเปิดให้ ตอน ${who(shift.staffId)} รับเงิน` : who(shift.staffId)}</dd>
+        <dt>เปิดโดย</dt><dd>{shift.cut ? `เปิดต่อจากการตัดยอด ${timeOf(shift.cut.at)}` : shift.isByProgram ? `โปรแกรมเปิดให้ ตอน ${who(shift.staffId!)} รับเงิน` : who(shift.staffId!)}</dd>
         <dt>เงินเริ่มต้น</dt><dd>{isCounted && !seesExpected ? 'ไม่แสดง' : float === null ? UNKNOWN : `${signed(float)}${isCounted ? ' (คิดจากการนับ)' : ''}`}</dd>
         {typeof counted === 'number' && <>
           {seesExpected && <><dt>เงินสดสุทธิของรอบ</dt><dd>{netSatang === null ? UNKNOWN : signed(netSatang)}</dd></>}

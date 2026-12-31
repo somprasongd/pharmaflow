@@ -6,7 +6,8 @@ import { isTime, thaiTime } from './clock'
 import type { Till } from './sale-data'
 import { isSame } from './sale-store'
 import { keepNumber, nextPlace, seriesTables } from './series-store'
-import { addRow, isUnknown, join, openOf, rowsOf, shiftsOf, type Refusal, type ShiftRow } from './shift'
+import { addRow, isUnknown, join, overOf, rowsOf, shiftsOf, type Refusal, type ShiftRow } from './shift'
+import { cutFirst } from './shift-cut'
 import { hereNow } from './shift-store'
 import type { Failed, Store } from './store'
 
@@ -18,13 +19,13 @@ const patience = 30_000
 /** One at a time in this browser, or what the server said of one could be noted after what it said later. */
 const lock = 'pharmaflow-return'
 
-/** id: a UUID (newKey), and the same one when somebody presses again, so that it is there once. With anything else than before it is another return, and gets another. asks: what whoever is here saw and wants. */
-export interface ToReturn { till: Till; id: string; billId: number; staffId: number; at: number; asks: Omit<BillReturnRequest, 'series' | 'seq' | 'staffId' | 'epoch'> }
-/** returned: the money may be given now, amountSatang of it, and not before. refused: nothing came back, and nothing is asked any more. look_first: untold has another return of this bill. unknown: nobody knows, so give no money. It is asked again by itself, and at once when somebody presses again.
+/** id: a UUID (newKey), and the same one when somebody presses again, so that it is there once. With anything else than before it is another return, and gets another. billNo: null when the bill has none. isLooked: somebody was told that people still have to look at another return of this bill (waits_for_people). asks: what whoever is here saw and wants. */
+export interface ToReturn { till: Till; id: string; billId: number; billNo: string | null; isLooked?: boolean; staffId: number; at: number; asks: Omit<BillReturnRequest, 'series' | 'seq' | 'staffId' | 'epoch'> }
+/** returned: the money may be given now, amountSatang of it, and not before. refused: nothing came back, and nothing is asked any more. look_first: untold has another return of this bill. still_sending: this device gave some of it back without the server (return-here.ts), which does not know yet. waits_for_people: or which could not record it. unknown: nobody knows, so give no money. It is asked again by itself, and at once when somebody presses again.
  *  because: no_answer. not_in: nobody whom the server knows is here. server_error. not_told: the server said something that leaves it open. Or the store of this device cannot be used, and then it may not be asked again. */
 export type Outcome = { is: 'returned'; no: string; amountSatang: number } | { is: 'refused'; because: Refusal } | { is: 'unknown'; because: 'no_answer' | 'not_in' | 'server_error' | 'not_told' | Failed['because'] }
-/** One whose outcome nobody was told of. cashSatang: what of amountSatang is cash. isShiftOver: that cash is of a shift that somebody closed since. */
-export interface Untold extends Pick<ShiftRow, 'id' | 'at' | 'staffId'> { billId: number; amountSatang: number; cashSatang: number; isShiftOver: boolean; outcome: Outcome }
+/** One whose outcome nobody was told of. cashSatang: what of amountSatang is cash. over: that cash is of a shift that somebody closed since, or that was cut. */
+export interface Untold extends Pick<ShiftRow, 'id' | 'at'> { staffId: number; billId: number; billNo?: string | null; amountSatang: number; cashSatang: number; over: 'closed' | 'cut' | null; outcome: Outcome }
 
 const unknown = (because: Extract<Outcome, { is: 'unknown' }>['because']) => ({ is: 'unknown' as const, because })
 const refused = (code: string) => ({ is: 'refused' as const, because: { code } })
@@ -48,23 +49,28 @@ function read(status: number, data: unknown): Outcome {
 export function returnStore({ db, inOne, watch }: Store) {
   const [numbers, shifts] = [seriesTables(db), shiftsOf(db)]
   const all = [db.table('sale'), db.table('bills'), shifts, db.table('server'), numbers.held, numbers.numbers, db.table('events')]
-  const mine = async () => { const here = await hereNow(db); return { here, rows: here ? (await rowsOf(db, here)).rows : [] } }
+  const mine = async () => { const here = await hereNow(db); return { here, ...(here ? await rowsOf(db, here) : { rows: [], damaged: [] }) } }
 
   const keep = (its: ToReturn) => inOne('rw', all, async (): Promise<{ is: 'kept' } | Outcome> => {
-    const { till, id, billId, staffId, at, asks } = its
-    const [{ here, rows }, before] = [await mine(), await shifts.get(id)]
+    const { till, id, billId, billNo, isLooked, staffId, at, asks } = its
+    const [{ here, ...kept }, before] = [await mine(), await shifts.get(id)]
+    const { rows } = kept
     if (before) return { is: 'kept' }
     if (!isRight(its)) return refused('wrong')
     if (!here || !isSame(here, till)) return refused('other_till')
     // Or somebody who opened the page again would give the money for the same goods twice.
-    if (rows.some((r) => r.kind === 'return' && r.back?.billId === billId && !r.back.isSeen)) return refused('look_first')
-    const place = await nextPlace(db, numbers, here)
-    if (!place) return refused('number_unknown')
+    if (rows.some((r) => r.kind === 'return' && r.back && !r.back.isSeen && (r.back.billNo && billNo ? r.back.billNo === billNo : r.back.billId === billId))) return refused('look_first')
+    // The server does not know of those yet, and would let the same goods come back twice.
+    const alone = rows.filter((r) => r.gave && (r.gave.no ?? billNo) === (billNo ?? r.gave.no))
+    if (alone.some((r) => r.sentTo !== here.epoch)) return refused('still_sending')
+    if (!isLooked && alone.some((r) => r.isKept)) return refused('waits_for_people')
+    const given = await nextPlace(db, numbers, here)
+    if (!given) return refused('number_unknown')
+    const { open, place } = await cutFirst(db, here, kept, given, at)
     const { setAt, ...device } = here
-    const open = openOf(rows)
     const of = { ...place.next, staffId, epoch: here.epoch }
     const unused = JSON.stringify({ eventId: id, shiftId: open?.shiftId ?? null, ...of, kind: 'unused', at: thaiTime(at), setAt: new Date(setAt).toISOString() })
-    await addRow(db, rows, { ...device, ...of, id, shiftId: open?.shiftId ?? '', at, kind: 'return', amountSatang: cashIn(asks), text: '', back: { billId, amountSatang: asks.amountSatang, asks: { ...asks, ...of }, unused } })
+    await addRow(db, rows, { ...device, ...of, id, shiftId: open?.shiftId ?? '', at, kind: 'return', amountSatang: cashIn(asks), text: '', back: { billId, billNo, amountSatang: asks.amountSatang, asks: { ...asks, ...of }, unused } })
     if (open) await join(db, open)
     await keepNumber(numbers, here, { ...place.last, ...place.next })
     return { is: 'kept' }
@@ -102,8 +108,7 @@ export function returnStore({ db, inOne, watch }: Store) {
     /** What nobody was told of yet, or nobody knows, the first one first. For a page that was closed meanwhile. */
     untold: () => inOne('r', all, async () => {
       const { rows } = await mine()
-      const over = new Set(rows.flatMap((r) => (r.kind === 'close' ? [r.shiftId] : [])))
-      return rows.flatMap((r): Untold[] => (r.back && !r.back.isSeen ? [{ id: r.id, at: r.at, staffId: r.staffId, billId: r.back.billId, amountSatang: r.back.amountSatang, cashSatang: r.amountSatang ?? 0, isShiftOver: over.has(r.shiftId), outcome: outcomeOf(r) }] : []))
+      return rows.flatMap((r): Untold[] => (r.back && !r.back.isSeen ? [{ id: r.id, at: r.at, staffId: r.staffId!, billId: r.back.billId, billNo: r.back.billNo, amountSatang: r.back.amountSatang, cashSatang: r.amountSatang ?? 0, over: overOf(rows, r), outcome: outcomeOf(r) }] : []))
     }),
     /** For whoever begins a return. Null: nobody knows which till this browser is now. */
     till: () => inOne('r', all, async (): Promise<Till | null> => { const here = await hereNow(db); return here && { shopId: here.shopId, deviceId: here.deviceId } }),

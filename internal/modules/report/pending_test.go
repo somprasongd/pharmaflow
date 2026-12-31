@@ -30,6 +30,7 @@ func asks(sql string) func(context.Context, db.Reader) (int64, error) {
 }
 
 func TestPending(t *testing.T) {
+	dbtest.Alone(t, "it reads the log and changes how long others may take")
 	d := dbtest.New(t)
 	if _, err := d.Owner.Exec(t.Context(), people); err != nil {
 		t.Fatal(err)

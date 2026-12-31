@@ -492,7 +492,7 @@ export interface PatientTopic {
 }
 
 export interface DrugData {
-  /** Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one */
+  /** Each that this shop sells and has not suspended. One that is the same as another product by now is here too, with what is in that one. One that is not here cannot be checked: the set to sell with may be newer than this one */
   products: ProductDrugs[];
   /** All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one */
   ingredients: IngredientInSet[];
@@ -2691,6 +2691,8 @@ export interface Me {
   /** An id in design-system/tokens.mjs */
   theme: string;
   colorMode: ColorMode;
+  /** Whose bills this person sees. Not there: nobody knows, and only their own are shown */
+  salesScope?: SalesScope;
 }
 
 export interface DeviceEvents {
@@ -2761,6 +2763,8 @@ export interface OfflinePerson {
   rights: OfflineRight[];
   /** As in Me */
   idleSeconds: number;
+  /** As in Me. Not there: the server is of a version before this */
+  salesScope?: SalesScope;
   /** Null: this person has not set a PIN, and cannot unlock */
   pinCheck: PinCheck | null;
 }

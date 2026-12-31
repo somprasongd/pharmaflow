@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { Me, Problem } from '@/api/api.gen.schemas'
 import { getSendBillUrl } from '@/api/files'
 import { getChangeColorModeUrl, getChangeMyPinUrl, getChangeSettingUrl, getChangeShopUrl, getGetLockScreenUrl, getGetMeUrl, getListPharmacistPostsUrl, getLockDeviceUrl, getMe, getSendDeviceEventsUrl, getSetPinUrl, getUnlockDeviceUrl, lockDevice, unlockDevice } from '@/api/org'
-import { getGetBillSeriesUrl, getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl, getSendShiftEventsUrl } from '@/api/sale'
+import { getGetBillSeriesUrl, getGetDrugSetUrl, getGetSaleSetChangesUrl, getGetSaleSetUrl, getSendOfflineReturnsUrl, getSendShiftEventsUrl } from '@/api/sale'
 import { HoldSignIn } from '@/features/org/devices'
 import { UnlessNoShop } from '@/features/org/no-shop'
 import { SignIn } from '@/features/org/sign-in'
@@ -11,7 +11,7 @@ import type { Leaving } from '@/features/org/who'
 import { UnsentBills } from '@/features/sale/unsent-bills'
 import { keepReady } from '@/local/bill-ready'
 import { keepSending } from '@/local/bill-send'
-import { keepAskingForReturns, keepSendingEvents, keepSendingShifts, sendLast } from '@/local/event-send'
+import { keepAskingForReturns, keepSendingEvents, keepSendingReturns, keepSendingShifts, sendLast } from '@/local/event-send'
 import { keepForgetting } from '@/local/forget'
 import { keepPictures } from '@/local/picture-pull'
 import { openStore } from '@/local/store'
@@ -62,7 +62,7 @@ const mayLeave = 15_000
 /** All that may go while the server does not know who is here: what is of the device, whoever has its screen. Everything else in /api would be done in the name of
  *  whoever unlocked it last. */
 const ofDevice = new Set([
-  ['GET', getGetMeUrl()], ['POST', getLockDeviceUrl()], ['POST', getUnlockDeviceUrl()], ['GET', getGetLockScreenUrl()], ['POST', getSendDeviceEventsUrl()], ['POST', getSendBillUrl({ event: '', seq: '' })], ['POST', getSendShiftEventsUrl()],
+  ['GET', getGetMeUrl()], ['POST', getLockDeviceUrl()], ['POST', getUnlockDeviceUrl()], ['GET', getGetLockScreenUrl()], ['POST', getSendDeviceEventsUrl()], ['POST', getSendBillUrl({ event: '', seq: '' })], ['POST', getSendShiftEventsUrl()], ['POST', getSendOfflineReturnsUrl()],
   ['POST', getGetBillSeriesUrl()], ['GET', getGetSaleSetUrl()], ['POST', getGetSaleSetChangesUrl()], ['GET', getGetDrugSetUrl()],
 ].map(([method, url = '']) => `${method} ${url.split('?')[0]}`))
 const isOfPerson = (its: RequestInfo | URL, { method = its instanceof Request ? its.method : 'GET' }: RequestInit = {}) => {
@@ -320,6 +320,7 @@ export function Gate({ children }: { children: (me: Me, lock: () => void, server
   useEffect(() => (isDevice ? keepSending() : undefined), [isDevice])
   useEffect(() => (isDevice ? keepSendingEvents() : undefined), [isDevice])
   useEffect(() => (isDevice ? keepSendingShifts() : undefined), [isDevice])
+  useEffect(() => (isDevice ? keepSendingReturns() : undefined), [isDevice])
   // The server gives it to whoever unlocked there.
   const isOpen = state.at === 'open' && !isOwn
   useEffect(() => (isOpen ? keepUnlockData() : undefined), [isOpen])

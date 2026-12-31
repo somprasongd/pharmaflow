@@ -153,10 +153,11 @@ async function copy(root, { id, folder }, tree, log) {
 async function postgres(code, record, docker, note, signal) {
   const compose = join(code, 'compose.yaml')
   const image = (existsSync(compose) && /^\s*image:\s*(postgres:\S+)/m.exec(readFileSync(compose, 'utf8'))?.[1]) || refuse('โค้ดชุดนี้ไม่มี image ของ PostgreSQL ใน compose.yaml จึงใช้ DB=1 ไม่ได้')
+  const command = /^\s*command:\s*(postgres .+)$/m.exec(readFileSync(compose, 'utf8'))?.[1].trim().split(/\s+/) ?? [] // the tests need its number of connections
   const password = randomBytes(16).toString('hex')
   // null: Docker is making one, and it carries the number of this trial.
   note({ containers: [null] })
-  const said = await docker(['create', '--quiet', '--name', `pf-trial-${record.id}`, '--label', `${label}=${record.id}`, '--publish', '127.0.0.1::5432', '--env', 'POSTGRES_PASSWORD', image], { POSTGRES_PASSWORD: password })
+  const said = await docker(['create', '--quiet', '--name', `pf-trial-${record.id}`, '--label', `${label}=${record.id}`, '--publish', '127.0.0.1::5432', '--env', 'POSTGRES_PASSWORD', image, ...command], { POSTGRES_PASSWORD: password })
   const id = /^[0-9a-f]{64}$/m.exec(said)?.[0] ?? refuse(`docker create ไม่ได้บอกเลข container:\n${said}`)
   note({ containers: [id] })
   await docker(['start', id])

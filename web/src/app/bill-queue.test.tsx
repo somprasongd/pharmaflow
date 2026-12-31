@@ -347,6 +347,21 @@ test('BIL-03/S89 a return with the same number as a recorded one has to be compa
   for (const text of no) expect(dialog()).not.toContain(text)
 })
 
+test('BIL-03/S89 a bill that came with the number of a return keeps its own words', async () => {
+  pages = [[{ ...noBill, kept: [kept('unreadable'), kept('return_other')] }, { ...noBill, ref: 'made-up 4', no: 'A1-4' }]]
+  await open()
+  expect(main()).toContain('ไม่ทราบเลข ยังไม่เป็นบิล')
+  expect(main()).not.toContain('ต้องเทียบ')
+  const told: (string | undefined)[] = []
+  for (const no of ['ไม่ทราบเลข', 'A1-4']) {
+    await look(no)
+    expect(dialog()).toContain('ยังไม่เป็นบิล และยังไม่ตัด Stock')
+    told.push(document.querySelector('[role=dialog] li p + p')?.textContent)
+    await push('ยังไม่ปิด')
+  }
+  expect(told[0]).toBe(told[1])
+})
+
 test('BIL-03/S88 a bill with more lines than are shown says how many, and that there may be another return', async () => {
   const reasons = [ofReturn('RF-1', 'return_no_lot', { line: 1, qty: 1, returnedCashSatang: 2000 }), ofReturn('RF-2', 'return_no_lot', { line: 1, qty: 1 })]
   const big = (id: number, lines: number, more = {}) => bill(id, { reasonCounts: [inLines('return_no_lot', lines)], reasons, lines: [line], lineCount: lines, ...more })

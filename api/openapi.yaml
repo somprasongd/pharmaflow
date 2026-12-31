@@ -284,7 +284,7 @@ paths:
       tags: [cash]
       operationId: getCutoffPlan
       x-permission: manage-shop
-      summary: When this shop wants its shifts cut. No till does that yet
+      summary: When this shop wants its shifts cut, or people told to close them. Each till does that by itself
       responses:
         "200":
           description: The times by the hour, also those that are off. A shop that never saved one has version 0 and no times
@@ -2816,7 +2816,7 @@ components:
       type: object
       required: [products, ingredients, allergyTopics, knowsGroupMembers, conditions, interactions, patientTopics]
       properties:
-        products: { type: array, items: { $ref: "#/components/schemas/ProductDrugs" }, description: "Each that this shop sells and has not suspended. One that is not here cannot be checked: the set to sell with may be newer than this one" }
+        products: { type: array, items: { $ref: "#/components/schemas/ProductDrugs" }, description: "Each that this shop sells and has not suspended. One that is the same as another product by now is here too, with what is in that one. One that is not here cannot be checked: the set to sell with may be newer than this one" }
         ingredients: { type: array, items: { $ref: "#/components/schemas/IngredientInSet" }, description: "All of the register, also what the shop does not sell. One that was merged is here only in mergedIds and otherNames of its main one" }
         allergyTopics: { type: array, items: { $ref: "#/components/schemas/AllergyTopic" } }
         knowsGroupMembers: { type: boolean, description: "False: there is no data about which ingredients are of one group. So for somebody who is allergic to an ingredient nobody can say whether another one crosses over: that cannot be checked, and is not nothing found" }
@@ -4383,6 +4383,9 @@ components:
         idleSeconds: { type: integer, format: int32, description: The page locks itself after this long without a key or a touch }
         theme: { type: string, description: An id in design-system/tokens.mjs }
         colorMode: { $ref: "#/components/schemas/ColorMode" }
+        salesScope:
+          description: "Whose bills this person sees. Not there: nobody knows, and only their own are shown"
+          allOf: [{ $ref: "#/components/schemas/SalesScope" }]
     DeviceEvents:
       type: object
       required: [events]
@@ -4456,6 +4459,9 @@ components:
           description: What this person may do in this shop now
           items: { $ref: "#/components/schemas/OfflineRight" }
         idleSeconds: { type: integer, format: int32, description: As in Me }
+        salesScope:
+          description: "As in Me. Not there: the server is of a version before this"
+          allOf: [{ $ref: "#/components/schemas/SalesScope" }]
         pinCheck:
           description: "Null: this person has not set a PIN, and cannot unlock"
           oneOf:
