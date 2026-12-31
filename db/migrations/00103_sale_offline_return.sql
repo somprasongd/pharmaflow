@@ -48,7 +48,7 @@ create or replace view sale.return_in_shift with (security_invoker = true) as
     exists (select from sale.bill_series g where g.shop_id = r.shop_id and g.device_id = r.device_id and g.name = r.series) as is_given,
     case when o.id is not null then (select o.id where not exists (select from sale.shift_event c where c.shop_id = r.shop_id and c.device_id = r.device_id and c.shift_id = o.shift_id and c.kind = 'close' and c.why is null
         and c.series = r.series and c.device_seq > o.device_seq and c.device_seq < r.device_seq))
-      when r.device_seq is not null then (select w.id from (select e.* from sale.shift_event e where e.shop_id = r.shop_id and e.device_id = r.device_id and e.kind = 'open' and e.why is null
+      when r.device_seq is not null then (select w.id from (select e.id, e.shift_id from sale.shift_event e where e.shop_id = r.shop_id and e.device_id = r.device_id and e.kind = 'open' and e.why is null
           and e.series is distinct from r.series and e.happened_at <= r.listed_at order by e.happened_at desc, e.event_id desc limit 1) w
         where not exists (select from sale.shift_event c where c.shop_id = r.shop_id and c.device_id = r.device_id and c.shift_id = w.shift_id
           and c.kind = 'close' and c.why is null and case when c.series = r.series then c.device_seq < r.device_seq else c.happened_at <= r.listed_at end)) end as opened
@@ -70,7 +70,7 @@ create view sale.return_in_shift with (security_invoker = true) as
     exists (select from sale.bill_series g where g.shop_id = r.shop_id and g.device_id = r.device_id and g.name = r.series) as is_given,
     case when o.id is not null then (select o.id where not exists (select from sale.shift_event c where c.shop_id = r.shop_id and c.device_id = r.device_id and c.shift_id = o.shift_id and c.kind = 'close' and c.why is null
         and c.series = r.series and c.device_seq > o.device_seq and c.device_seq < r.device_seq))
-      when r.device_seq is not null then (select w.id from (select e.* from sale.shift_event e where e.shop_id = r.shop_id and e.device_id = r.device_id and e.kind = 'open' and e.why is null
+      when r.device_seq is not null then (select w.id from (select e.id, e.shift_id from sale.shift_event e where e.shop_id = r.shop_id and e.device_id = r.device_id and e.kind = 'open' and e.why is null
           and e.series is distinct from r.series and e.happened_at <= r.created_at order by e.happened_at desc, e.event_id desc limit 1) w
         where not exists (select from sale.shift_event c where c.shop_id = r.shop_id and c.device_id = r.device_id and c.shift_id = w.shift_id
           and c.kind = 'close' and c.why is null and case when c.series = r.series then c.device_seq < r.device_seq else c.happened_at <= r.created_at end)) end as opened
