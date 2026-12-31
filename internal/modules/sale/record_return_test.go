@@ -34,6 +34,13 @@ func back(line int32, lot int64, qty int32, condition saleapi.BillReturnedLineCo
 	return l
 }
 
+// without is some that never had a lot.
+func without(line, qty int32, condition saleapi.BillReturnedLineCondition) saleapi.BillReturnLine {
+	l := back(line, 0, qty, condition)
+	l.LotId = new(int64)
+	return l
+}
+
 // asks is a request for that much in cash.
 func asks(satang int64, lines ...saleapi.BillReturnLine) saleapi.BillReturnRequest {
 	r := saleapi.BillReturnRequest{Reason: "typed-reason", AmountSatang: satang, Lines: lines}
@@ -336,8 +343,8 @@ func TestCancelBill(t *testing.T) {
 		{"BIL-03/S27 one is not there", 1, voids(asks(1650, soap, back(2, 0, 2, sellable))), "bill_not_whole 1"},
 		{"BIL-03/S26", 1, voids(asks(2650, back(1, 0, 2, sellable), back(2, 0, 2, unchecked))), "RF-RX-2569-12-A-000001-2 2650"},
 		{"BIL-03/S26 twice", 1, voids(asks(0, soap)), "returned_too_many 1"},
-		{"BIL-03/S27 it waits for goods", 2, voids(asks(1000, soap)), "goods_not_received 2"},
-		{"BIL-03/S21 it waits for goods", 2, asks(2000, back(2, 0, 2, unchecked)), "goods_not_received 2"},
+		{"BIL-03/S27 it waits for goods", 2, voids(asks(1000, soap)), "bill_not_whole 2"},
+		{"BIL-03/S21 nobody said that it never had a lot", 2, asks(2000, back(2, 0, 2, unchecked)), "lines.0.lotId"},
 		{"BIL-03/S27 not in the stock", 3, voids(asks(1000, soap)), "line_not_in_stock 2"},
 		{"BIL-03/S21 not in the stock", 3, asks(1000, back(2, 0, 1, unchecked)), "line_not_in_stock 2"},
 		{"BIL-03/S27 the other line", 3, asks(1000, soap), "RF-RX-2569-12-A-000003-1 1000"},

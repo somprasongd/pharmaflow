@@ -27,16 +27,16 @@ export interface Returns { isHere?: true; store: () => Store | undefined; untold
 
 const wayOf = ({ method, channel }: BillReturnPaid) => called(channel) || (methods.find(([each]) => each === method)?.[1] ?? `วิธี${UNKNOWN}`)
 export const waysOf = (payments: BillReturnPaid[]) => payments.map((each) => `${wayOf(each)} ${satang(each.amountSatang)}`).join(' + ')
-/** Of a lot that this device does not know, which no other has the number of. */
+/** Of a lot that nobody knows, or not this device. No other has the number. */
 export const noLot = 0
-export const lotName = ({ lotId, lotNo, expiresOn, isExpired }: BillReturnable['lots'][number]) => lotId === noLot ? `${UNKNOWN}ล็อต` : `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)}${isExpired ? ' (หมดอายุแล้ว)' : ''}`
+export const lotName = ({ lotId, lotNo, expiresOn, isExpired }: BillReturnable['lots'][number]) => lotId === noLot ? `${UNKNOWN}ล็อต${isExpired ? ` หมดอายุ ${formatDate(expiresOn)} ตามที่คนขายบอก (หมดอายุแล้ว)` : ''}` : `Lot ${called(lotNo) || UNKNOWN} หมดอายุ ${formatDate(expiresOn)}${isExpired ? ' (หมดอายุแล้ว)' : ''}`
 export const conditions: [BillReturnedLineCondition, string][] = [['unchecked', 'ยังไม่ตรวจ'], ['sellable', 'ขายต่อได้'], ['unsellable', 'ขายต่อไม่ได้']]
 /** One return of before. */
 export function Before({ its: { no, at, receivedAt, staffId, staffName, amountSatang, isVoid, reason, isReasonUnknown, lines, payments }, goods, lotOf }: { its: BillReturn; goods: (line: number) => { name: string; unit: Unit }; lotOf: (line: number, lotId: number) => BillReturnable['lots'][number] | undefined }) {
   return (
     <li>
       <span className="font-semibold">{no}{isVoid && ' (ยกเลิกทั้งบิล)'}</span> · {at ? formatDateTime(at) : `${UNKNOWN}เวลาที่คืน (เซิร์ฟเวอร์ได้รับ ${receivedAt ? formatDateTime(receivedAt) : UNKNOWN})`} · {called(staffName) || (staffId === null ? `${UNKNOWN}คนคืน` : `${UNKNOWN}ชื่อ (เลข ${staffId})`)} · คืนเงิน {satang(amountSatang)}{payments.length > 0 && ` (${waysOf(payments)})`}
-      {lines.map(({ line, lotId, qty, condition }, i) => { const [{ name, unit }, lot] = [goods(line), lotOf(line, lotId)]; return <span key={i} className="block text-sm">{name} {qtyWords(qty, unit)} · {lot ? lotName(lot) : `Lot ${UNKNOWN}`} · {conditions.find(([each]) => each === condition)?.[1] ?? UNKNOWN}</span> })}
+      {lines.map(({ line, lotId, qty, condition }, i) => { const [{ name, unit }, lot] = [goods(line), lotOf(line, lotId)]; return <span key={i} className="block text-sm">{name} {qtyWords(qty, unit)} · {lot ? lotName(lot) : lotId === noLot ? `${UNKNOWN}ล็อต` : `Lot ${UNKNOWN}`} · {conditions.find(([each]) => each === condition)?.[1] ?? UNKNOWN}</span> })}
       {(reason || isReasonUnknown) && <span className="block text-sm">เหตุผล: {called(reason ?? '') || UNKNOWN}</span>}
     </li>
   )

@@ -2265,8 +2265,8 @@ paths:
               schema: { $ref: "#/components/schemas/BillReturned" }
         "409":
           description: >-
-            Nothing was saved. amount_changed: amountSatang is neither what the server makes of the goods nor that with its cash raised as cashStepSatang of BillReturns says, and the answer has the first. returned_too_many: more than was sold from the lot and did not come back yet. goods_not_received: the line was
-            sold before the goods were received, so receive them first. lot_expired: the day of the lot is over, so it cannot be sellable. line_not_in_stock: the line never took anything from the stock, or not all when isVoid. bill_not_whole: isVoid, and something is left. bill_amount_unknown: the bill does not say every quantity and amount. bill_amount_wrong: its amounts do
+            Nothing was saved. amount_changed: amountSatang is neither what the server makes of the goods nor that with its cash raised as cashStepSatang of BillReturns says, and the answer has the first. returned_too_many: more than was sold from the lot and did not come back yet, or of lot 0 more than still
+            waits for its goods. lot_expired: the day of the lot is over, or of lot 0 a day that the seller said, so it cannot be sellable. line_not_in_stock: the line never took anything from the stock, or not all when isVoid. bill_not_whole: isVoid, and something is left. bill_amount_unknown: the bill does not say every quantity and amount. bill_amount_wrong: its amounts do
             not add up. request_reused: the key is of another request. asked_before: nothing is recorded with this key, and who asked for it is somebody else (staffId), or it was before the server was restored (epoch), or the device said since that it is unused (ShiftEvents)
           content:
             application/json:
@@ -3275,19 +3275,19 @@ components:
       required: [line, why, qtyBase, netSatang, lacksQty, lots]
       properties:
         line: { type: integer, format: int32, description: That of BillLine }
-        why: { type: [string, "null"], description: "Why nothing of this line can be returned: goods_not_received when it was sold before the goods came in, so receive them first, or line_not_in_stock when it never took anything from the stock. Null: it was sold from the lots below. Those say what is left, which may be nothing" }
+        why: { type: [string, "null"], description: "Why nothing more of this line can be returned: line_not_in_stock when it never took anything from the stock, and does not wait for goods. Null: it was sold from the lots below. Those say what is left, which may be nothing" }
         qtyBase: { type: [integer, "null"], format: int32, description: "What was sold, in the base unit as every quantity here. Null: not known" }
         netSatang: { type: [integer, "null"], format: int64, description: "What all of the line came to, after its part of the discount of the bill. After n came back in all, the customer has netSatang × n ÷ qtyBase of it, rounded down" }
-        lacksQty: { type: integer, format: int32, description: "What still has no lot, because it was sold before the goods came in. That cannot come back yet" }
-        returnedNoLotQty: { type: integer, format: int32, minimum: 1, description: "What came back without the server and still has no lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some" }
-        lots: { type: array, items: { $ref: "#/components/schemas/BillReturnableLot" }, description: "Also those that filled it after the sale. When there is more than one, or lacksQty is above 0, somebody has to say which one came back" }
+        lacksQty: { type: integer, format: int32, description: "What still has no lot, because it was sold before the goods came in, and did not come back. It is the lot 0 below" }
+        returnedNoLotQty: { type: integer, format: int32, minimum: 1, description: "What came back and never had a lot, so it is in none of the lots below. The customer has the money for it. Only there when there is some" }
+        lots: { type: array, items: { $ref: "#/components/schemas/BillReturnableLot" }, description: "Also those that filled it after the sale. lotId 0, the last one: what lacksQty says, of which nobody knows the lot. When there is more than one, somebody has to say which one came back" }
     BillReturnableLot:
       type: object
       required: [lotId, lotNo, expiresOn, isExpired, soldQty, returnedQty, leftQty]
       properties:
         lotId: { type: integer, format: int64 }
         lotNo: { type: [string, "null"], description: "As on the box, as it is now. Null: not known" }
-        expiresOn: { type: [string, "null"], description: "As it is now, such as 2026-12-31. Null: not known" }
+        expiresOn: { type: [string, "null"], description: "As it is now, such as 2026-12-31. Null: not known. Of lot 0 the first day that the seller said: the one on the box, or that of the lot they named" }
         isExpired: { type: boolean, description: "That day is over, so it cannot be sold again. False also when the day is not known" }
         soldQty: { type: integer, format: int32 }
         returnedQty: { type: integer, format: int32 }
@@ -3323,7 +3323,7 @@ components:
       required: [line, lotId, qty, condition, amountSatang]
       properties:
         line: { type: integer, format: int32 }
-        lotId: { type: integer, format: int64 }
+        lotId: { type: integer, format: int64, description: "0: it never had one, so it moved nothing in the stock" }
         qty: { type: integer, format: int32 }
         condition: { $ref: "#/components/schemas/BillReturnedLineCondition" }
         amountSatang: { type: [integer, "null"], format: int64, description: "Its part of netSatang. Together they may differ from what the customer got by what the bill was rounded by when it was paid, and by what the cash was raised by, see cashStepSatang of BillReturns. Null: not known" }
@@ -3352,7 +3352,7 @@ components:
       required: [line, lotId, qty, condition]
       properties:
         line: { type: integer, format: int32, description: That of BillLine }
-        lotId: { type: [integer, "null"], format: int64, description: "The lot that came back. Null only when all of the line was sold from one" }
+        lotId: { type: [integer, "null"], format: int64, description: "The lot that came back. 0: what still waits for its goods, so no lot moves. Null only when all of the line was sold from one" }
         qty: { type: integer, format: int32, description: In the base unit }
         condition: { $ref: "#/components/schemas/BillReturnedLineCondition" }
     BillReturned:
