@@ -32,19 +32,25 @@ var (
 // sold again: of a drug, or what may be one, only a pharmacist of the shop with a licence number may (GPP 11,
 // docs/design/04-legal.md). 0 is a product that nobody knows. Whether a lot has expired is for the caller to check.
 func LockSellAgain(ctx context.Context, tx *db.Tx, products []int64) error {
-	units, err := catalog.UnitsOf(ctx, tx, products)
-	if err != nil {
+	isDrug, err := MayBeDrug(ctx, tx, products)
+	if err != nil || !isDrug {
 		return err
+	}
+	return org.LockRights(ctx, tx, org.Dispense)
+}
+
+// MayBeDrug says whether one of these products is a drug, or may be one, as LockSellAgain takes them.
+func MayBeDrug(ctx context.Context, r db.Reader, products []int64) (bool, error) {
+	units, err := catalog.UnitsOf(ctx, r, products)
+	if err != nil {
+		return false, err
 	}
 	of, ids := map[int64]int64{}, []int64{} // a unit of each
 	for _, u := range units {
 		of[u.Product], ids = u.ID, append(ids, u.ID)
 	}
-	is, err := catalog.UnitsToPrice(ctx, tx, time.Now(), ids)
-	if err != nil || !slices.ContainsFunc(products, func(p int64) bool { return is[of[p]].AsDrug() }) { // one that is not there has no kind either
-		return err
-	}
-	return org.LockRights(ctx, tx, org.Dispense)
+	is, err := catalog.UnitsToPrice(ctx, r, time.Now(), ids)
+	return slices.ContainsFunc(products, func(p int64) bool { return is[of[p]].AsDrug() }), err // one that is not there has no kind either
 }
 
 // moveLot moves some of a lot because somebody says so. Locks: the caller, the product, and then the lot. With a *ShortError it has less.

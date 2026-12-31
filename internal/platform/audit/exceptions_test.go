@@ -339,10 +339,11 @@ var shown = map[string]string{
 	"sale.queue_closing.entry":       "the number that a device made up for a bill, or a number of the server. It says nothing about the bill",
 	"sale.queue_closing.is_by_party": "yes, no or not known",
 
-	"sale.sale_return.sale_id": "a number",
-	"sale.sale_return.n":       "a number: the first return of the bill is 1",
-	"sale.sale_return.amount":  "what the customer got back, which everybody who may read the bill sees. No cost",
-	"sale.sale_return.is_void": "yes or no",
+	"sale.sale_return.sale_id":     "a number",
+	"sale.sale_return.n":           "a number: the first return of the bill is 1",
+	"sale.sale_return.amount":      "what the customer got back, which everybody who may read the bill sees. No cost",
+	"sale.sale_return.is_void":     "yes or no",
+	"sale.sale_return.returned_by": "the number of somebody, who gave the money while the device had no server",
 
 	"stock.lot.product_id":          "a number",
 	"stock.lot.lot_no":              "the number on a pack, not about a person",
@@ -469,6 +470,9 @@ var hidden = map[string]string{
 	"sale.sale_return.event_id":     "a number that a device made up. The server may not change it, and the row keeps it",
 	"sale.sale_return.content_hash": "tells whether the same was asked twice. It is made from the reason too, so nobody may try to guess that",
 	"sale.sale_return.device_id":    "the entry has the device",
+	"sale.sale_return.content":      "every byte that a device sent, with the reason, which may say something about health. The server may not change it, and the row keeps it",
+	"sale.sale_return.happened_at":  "a time that a device said. The server may not change it, and the row keeps it",
+	"sale.sale_return.listed_at":    "the database makes it from happened_at and created_at",
 	"sale.sale_return.series":       "a name of a counter. The server may not change it, and the row keeps it",
 	"sale.sale_return.device_seq":   "a number. The server may not change it, and the row keeps it",
 

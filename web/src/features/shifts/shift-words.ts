@@ -13,7 +13,7 @@ export const deviceOf = ({ deviceName, deviceCode }: Pick<Shift, 'deviceName' | 
 
 const backBy: Record<BillPayMethod, string> = { cash: 'เงินสด', promptpay: 'พร้อมเพย์', transfer: 'โอน', card: 'บัตร', other: 'อื่น ๆ' }
 /** What customers got back, each way by itself, as only cash is of the drawer. */
-export const returnedWords = ({ count: n, paid }: ShiftReturns) => `${paid.map(({ method, amountSatang }) => `${backBy[method] ?? `วิธี${UNKNOWN}`} ${satang(amountSatang)}`).join(' · ') || 'ไม่มีเงินคืน'} (${count(n)} ใบคืน)`
+export const returnedWords = ({ count: n, unknownCount = 0, paid }: ShiftReturns) => `${paid.map(({ method, amountSatang }) => `${backBy[method] ?? `วิธี${UNKNOWN}`} ${satang(amountSatang)}`).join(' · ') || (unknownCount ? `${UNKNOWN}ยอดเงิน` : 'ไม่มีเงินคืน')} (${count(n)} ใบคืน${unknownCount ? ` ไม่ทราบเงินที่คืนครบ ${count(unknownCount)} ใบ` : ''})`
 
 type Words = [what: string, next: string]
 const askThem = 'ถามคนที่ใช้เครื่องนั้นตามเวลาที่บันทึก'

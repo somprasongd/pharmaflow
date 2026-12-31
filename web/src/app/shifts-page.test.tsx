@@ -246,6 +246,17 @@ test('PAY-03/S142 what customers got back is told apart from the sales, and what
   expect(main()).not.toContain('ใบคืน')
 })
 
+test('BIL-03/S65 returns of which nobody knows all of the money do not count as nothing', async () => {
+  me.rights = ['view-expected-cash']
+  const its = shift(1, { cash: cash({ returns: { count: 2, unknownCount: 1, paid: [{ method: 'cash', amountSatang: 12500 }] } }) })
+  list = () => of([its], { outside: { billCount: 0, unknownCount: 0, cashSatang: 0, returns: { count: 1, unknownCount: 1, paid: [] } } })
+  one = () => ({ shift: its, events: [] })
+  await open()
+  expect(main()).toContain('ไม่ทราบยอดเงิน (1 ใบคืน ไม่ทราบเงินที่คืนครบ 1 ใบ)')
+  await openRow(0)
+  expect(dialog()).toContain('เงินสด 125.00 (2 ใบคืน ไม่ทราบเงินที่คืนครบ 1 ใบ)')
+})
+
 test('PAY-03/S110 one shift tells all that happened in the order of the server, and closing it goes back to its row', async () => {
   me.rights = ['view-expected-cash']
   one = (id) => ({ shift: shift(id, { cash: cash() }), events: [
