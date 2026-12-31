@@ -714,23 +714,28 @@ type BillQueueReasonCount struct {
 
 // BillReturn defines model for BillReturn.
 type BillReturn struct {
-	// AmountSatang What the customer got
-	AmountSatang int64     `json:"amountSatang"`
-	At           time.Time `json:"at"`
-	DeviceId     int64     `json:"deviceId"`
-	DeviceName   string    `json:"deviceName"`
+	// AmountSatang What the customer got. Null: not known, and then why of BillReturns is bill_amount_unknown
+	AmountSatang *int64 `json:"amountSatang"`
+
+	// At When the customer got the money. Null: it was made without the server, and nobody knows when
+	At         *time.Time `json:"at"`
+	DeviceId   int64      `json:"deviceId"`
+	DeviceName string     `json:"deviceName"`
 
 	// IsVoid The whole bill was cancelled
 	IsVoid bool               `json:"isVoid"`
 	Lines  []BillReturnedLine `json:"lines"`
 
 	// No Such as RF-RX-2569-12-A-000001-1
-	No       string                `json:"no"`
-	Payments []BillReturnedPayment `json:"payments"`
+	No       string           `json:"no"`
+	Payments []BillReturnPaid `json:"payments"`
 
 	// Reason As somebody typed it, so it may say something about health. Not there without the right refund
-	Reason   *string `json:"reason,omitempty"`
-	ReturnId int64   `json:"returnId"`
+	Reason *string `json:"reason,omitempty"`
+
+	// ReceivedAt When the server got it. Only there when at is null
+	ReceivedAt *time.Time `json:"receivedAt,omitempty"`
+	ReturnId   int64      `json:"returnId"`
 
 	// StaffId Null: it was made without the server, and nobody knows by whom
 	StaffId   *int64  `json:"staffId"`
@@ -765,6 +770,15 @@ type BillReturnLine struct {
 
 	// Qty In the base unit
 	Qty int32 `json:"qty"`
+}
+
+// BillReturnPaid One way that money went back. Null is not known, only when it was made without the server
+type BillReturnPaid struct {
+	AmountSatang *int64 `json:"amountSatang"`
+
+	// Channel What the shop called it
+	Channel *string        `json:"channel"`
+	Method  *BillPayMethod `json:"method"`
 }
 
 // BillReturnRequest defines model for BillReturnRequest.
@@ -1802,8 +1816,11 @@ type ShiftReturnPaid struct {
 type ShiftReturns struct {
 	Count int64 `json:"count"`
 
-	// Paid Each way that money went back once. Empty: there was none to give back. Only cash changes netSatang
+	// Paid Each way that money went back once. Empty: there was none to give back, or see unknownCount. Only cash changes netSatang
 	Paid []ShiftReturnPaid `json:"paid"`
+
+	// UnknownCount Those of which nobody can tell every way and amount, so there may be more than paid says. cash_unknown counts them too. Not there: none
+	UnknownCount *int64 `json:"unknownCount,omitempty"`
 }
 
 // ShiftShown What the device showed to whoever closed the shift, which the server did not check. Not there for close: this person may not see it (view-expected-cash). Null: the device did not say
@@ -1822,11 +1839,11 @@ type ShiftShown struct {
 type ShiftUnsure struct {
 	Count int64 `json:"count"`
 
-	// Why missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only the time of the server does. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+	// Why missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills, returns and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only a time does: that of the server, or of the device for one that it made without the server. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
 	Why ShiftUnsureWhy `json:"why"`
 }
 
-// ShiftUnsureWhy missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only the time of the server does. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+// ShiftUnsureWhy missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills, returns and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only a time does: that of the server, or of the device for one that it made without the server. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
 type ShiftUnsureWhy string
 
 // ShopInSet What receipts and tax documents show, under the names that a bill has for it (sale.Shop). Null: not known, or not shown

@@ -218,19 +218,29 @@ func TestEveryColumnIsDecided(t *testing.T) {
 
 func TestTraceOfAReturn(t *testing.T) {
 	n := names{people: map[int64]string{3: "สมมติ สาม"}}
-	said := func(by *string) string {
-		row := n.row(audit.Entry{Change: "insert", Row: audit.Row{Table: "sale.sale_return", ID: 1}, After: audit.Values{"sale_id": new("1"), "n": new("1"), "amount": new("1000"), "is_void": new("false"), "returned_by": by}})
+	said := func(staff int64, by, amount *string) string {
+		row := n.row(audit.Entry{Change: "insert", Row: audit.Row{Table: "sale.sale_return", ID: 1}, After: audit.Values{"sale_id": new("1"), "n": new("1"), "amount": amount, "is_void": new("false"), "returned_by": by}}, staff)
 		labels := []string{}
 		for _, f := range row.Fields {
+			if f.After == nil {
+				f.After = new("-") // the page says that nobody knows
+			}
 			labels = append(labels, f.Label+" "+*f.After)
 		}
 		return strings.Join(labels, ", ")
 	}
 	const all = "เลขภายในของบิล 1, ลำดับใบคืนของบิล 1, คืนเงิน 10.00 บาท, ยกเลิกทั้งบิล false"
-	if got := said(nil); got != all {
+	if got := said(1, nil, new("1000")); got != all {
 		t.Errorf("BIL-03/S67 with the server it says nothing more: %s", got)
 	}
-	if got := said(new("3")); got != all+", คนที่คืนตอนไม่มีเซิร์ฟเวอร์ สมมติ สาม" {
+	if got := said(0, new("3"), new("1000")); got != all+", คนที่คืนตอนไม่มีเซิร์ฟเวอร์ สมมติ สาม" {
 		t.Errorf("BIL-03/S67 %s", got)
+	}
+	if got := said(0, nil, nil); got != strings.Replace(all, "10.00 บาท", "-", 1)+", คนที่คืนตอนไม่มีเซิร์ฟเวอร์ -" {
+		t.Errorf("BIL-03/S67 nobody knows who, or how much: %s", got)
+	}
+	gone := n.row(audit.Entry{Change: "delete", Row: audit.Row{Table: "sale.sale_return", ID: 1}, Before: audit.Values{"returned_by": new("3")}}, 1)
+	if len(gone.Fields) != 1 || *gone.Fields[0].Before != "สมมติ สาม" {
+		t.Errorf("BIL-03/S67 a row that is gone: %v", gone.Fields)
 	}
 }

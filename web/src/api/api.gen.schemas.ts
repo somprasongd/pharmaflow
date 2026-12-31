@@ -974,21 +974,31 @@ export interface BillReturnedLine {
   amountSatang: number | null;
 }
 
-export interface BillReturnedPayment {
-  method: BillPayMethod;
+/**
+ * One way that money went back. Null is not known, only when it was made without the server
+ */
+export interface BillReturnPaid {
+  method: BillPayMethod | null;
   /**
      * What the shop called it
      * @nullable
      */
   channel: string | null;
-  amountSatang: number;
+  /** @nullable */
+  amountSatang: number | null;
 }
 
 export interface BillReturn {
   returnId: number;
   /** Such as RF-RX-2569-12-A-000001-1 */
   no: string;
-  at: string;
+  /**
+     * When the customer got the money. Null: it was made without the server, and nobody knows when
+     * @nullable
+     */
+  at: string | null;
+  /** When the server got it. Only there when at is null */
+  receivedAt?: string;
   /**
      * Null: it was made without the server, and nobody knows by whom
      * @nullable
@@ -1000,12 +1010,15 @@ export interface BillReturn {
   deviceName: string;
   /** The whole bill was cancelled */
   isVoid: boolean;
-  /** What the customer got */
-  amountSatang: number;
+  /**
+     * What the customer got. Null: not known, and then why of BillReturns is bill_amount_unknown
+     * @nullable
+     */
+  amountSatang: number | null;
   /** As somebody typed it, so it may say something about health. Not there without the right refund */
   reason?: string;
   lines: BillReturnedLine[];
-  payments: BillReturnedPayment[];
+  payments: BillReturnPaid[];
 }
 
 export interface BillReturns {
@@ -1029,6 +1042,16 @@ export interface BillReturns {
   lines: BillReturnable[];
   /** The first one first */
   returns: BillReturn[];
+}
+
+export interface BillReturnedPayment {
+  method: BillPayMethod;
+  /**
+     * What the shop called it
+     * @nullable
+     */
+  channel: string | null;
+  amountSatang: number;
 }
 
 export interface BillReturnLine {
@@ -1263,12 +1286,14 @@ export interface ShiftReturnPaid {
  */
 export interface ShiftReturns {
   count: number;
-  /** Each way that money went back once. Empty: there was none to give back. Only cash changes netSatang */
+  /** Those of which nobody can tell every way and amount, so there may be more than paid says. cash_unknown counts them too. Not there: none */
+  unknownCount?: number;
+  /** Each way that money went back once. Empty: there was none to give back, or see unknownCount. Only cash changes netSatang */
   paid: ShiftReturnPaid[];
 }
 
 /**
- * missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only the time of the server does. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
+ * missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills, returns and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only a time does: that of the server, or of the device for one that it made without the server. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0
  */
 export type ShiftUnsureWhy = typeof ShiftUnsureWhy[keyof typeof ShiftUnsureWhy];
 
@@ -1290,7 +1315,7 @@ export const ShiftUnsureWhy = {
 } as const;
 
 export interface ShiftUnsure {
-  /** missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only the time of the server does. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0 */
+  /** missing: numbers of which nothing came, so a bill or a return may still come. An unlock or a lock is not missing. unread: bills and events that came and could not be read, or came again as something else, from this device or another, and bills whose cash is known but whose payments, rounding or change cannot be right. clash: numbers that the device used for more than one thing. series_not_given: bills, returns and events of a series that the server never gave to this device. cash_unknown: bills, returns and events that do not say how much cash, or cannot be right. by_time: bills that only the clock of the device puts here, and returns that only a time does: that of the server, or of the device for one that it made without the server. 0: the device got or used another series than that of the opening, or sent a bill or an event without its number, and nobody can tell what of it belongs here. The others: as in checks, with 0 */
   why: ShiftUnsureWhy;
   count: number;
 }

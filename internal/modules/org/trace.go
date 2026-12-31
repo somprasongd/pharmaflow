@@ -222,13 +222,14 @@ func (n names) save(s audit.Save) orgapi.TraceSave {
 			out.Did = append(out.Did, did)
 		}
 		if e.Table != "" {
-			out.Rows = append(out.Rows, n.row(e))
+			out.Rows = append(out.Rows, n.row(e, s.Staff))
 		}
 	}
 	return out
 }
 
-func (n names) row(e audit.Entry) orgapi.TraceRow {
+// staff: who did it. 0: a job of the server.
+func (n names) row(e audit.Entry, staff int64) orgapi.TraceRow {
 	about := traced[e.Table]
 	out := orgapi.TraceRow{Kind: about.kind, Label: about.label, Name: n.subject(e), Change: orgapi.TraceRowChange(e.Change), Fields: []orgapi.TraceField{}}
 	for _, f := range about.fields {
@@ -237,7 +238,7 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 		if !had && !has && !slices.Contains(e.Other, f.column) {
 			continue
 		}
-		if f.column == "returned_by" && after == nil { // with the server, and then the save says who, or nobody knows
+		if f.column == "returned_by" && before == nil && after == nil && staff != 0 { // with the server, and the save says who
 			continue
 		}
 		if e.Table == "org.pharmacist_post" { // its rows are only added
@@ -262,8 +263,11 @@ func (n names) row(e audit.Entry) orgapi.TraceRow {
 			}
 		}
 		if f.kind == satangField { // its rows are only added
-			satang := number(after)
-			f.kind, after = orgapi.FieldText, new(fmt.Sprintf("%d.%02d บาท", satang/100, satang%100))
+			f.kind = orgapi.FieldText
+			if after != nil {
+				satang := number(after)
+				after = new(fmt.Sprintf("%d.%02d บาท", satang/100, satang%100))
+			}
 		}
 		if f.kind == digitsField {
 			f.kind = orgapi.FieldText

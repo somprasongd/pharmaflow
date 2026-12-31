@@ -379,8 +379,8 @@ values (sqlc.arg(return), sqlc.arg(line), sqlc.arg(lot), sqlc.arg(qty), sqlc.arg
 insert into sale.sale_return_payment (return_id, method, channel, amount) values (sqlc.arg(return), sqlc.arg(method), sqlc.narg(channel), sqlc.arg(amount));
 
 -- name: BillReturns :many
--- staff_id: who gave the money. Null: nobody knows. listed_at: when.
-select r.id, r.return_no, r.reason, r.amount, r.is_void, r.device_id, r.listed_at, coalesce(r.created_by, r.returned_by) as staff_id from sale.sale_return r
+-- staff_id: who gave the money. at: when. Null: nobody knows.
+select r.id, r.return_no, r.reason, r.amount, r.is_void, r.device_id, r.created_at, (case when r.content is null then r.created_at else r.happened_at end)::timestamptz as at, coalesce(r.created_by, r.returned_by) as staff_id from sale.sale_return r
 where r.shop_id = sqlc.arg(shop)::bigint and r.sale_id = sqlc.arg(sale) order by r.n;
 
 -- name: BillReturnLines :many
@@ -531,14 +531,14 @@ select count(*) as bills, count(*) filter (where o.satang is null) as unknown, c
   where v.shop_id = sqlc.arg(shop)::bigint and v.listed_at >= sqlc.arg(since)::timestamptz and v.listed_at < sqlc.arg(until)::timestamptz and (sqlc.narg(device)::bigint is null or v.device_id = sqlc.narg(device)::bigint) and v.opened is null) o;
 
 -- name: ReturnsOfShifts :many
--- As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_before: that count came after it, and did not say that its cash was still there.
+-- As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_unknown: nobody can tell this way or its amount, or any. is_before: that count came after it, and did not say that its cash was still there.
 with x as materialized (
   select (sqlc.arg(places)::bigint[])[i] as place, o.id, o.device_id, o.series, o.device_seq as seq, o.happened_at as at, c.device_seq as count_seq, c.happened_at as count_at, coalesce(c.unanswered, '{}') as unanswered,
     coalesce((select min(n.device_seq) from sale.shift_event n where n.shop_id = o.shop_id and n.device_id = o.device_id and n.series is not distinct from o.series and n.kind = 'open' and n.why is null and n.device_seq > o.device_seq), 9007199254740992) as next_seq
   from generate_subscripts(sqlc.arg(openings)::bigint[], 1) i join sale.shift_event o on o.shop_id = sqlc.arg(shop)::bigint and o.id = (sqlc.arg(openings)::bigint[])[i]
     left join sale.shift_event c on c.shop_id = o.shop_id and c.id = (sqlc.arg(counts)::bigint[])[i])
 select x.place::bigint as place, v.return_id, v.is_by_time::boolean as is_by_time, v.is_given::boolean as is_given, (coalesce(case when v.is_by_time then v.created_at < x.count_at else v.device_seq < x.count_seq end, false)
-  and not exists (select from sale.sale_return r where r.shop_id = sqlc.arg(shop)::bigint and r.id = v.return_id and r.event_id = any (x.unanswered)))::boolean as is_before, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+  and not exists (select from sale.sale_return r where r.shop_id = sqlc.arg(shop)::bigint and r.id = v.return_id and r.event_id = any (x.unanswered)))::boolean as is_before, (case when p.id is null then v.amount is distinct from 0 else num_nulls(p.method, p.amount) > 0 end)::boolean as is_unknown, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
 from x cross join lateral (
   select a.* from sale.return_in_shift a where a.shop_id = sqlc.arg(shop)::bigint and a.device_id = x.device_id and a.device_seq > x.seq and a.device_seq < x.next_seq and not a.is_by_time
   union all select a.* from sale.return_in_shift a where a.shop_id = sqlc.arg(shop)::bigint and a.device_id = x.device_id and a.device_seq is not null and a.series <> coalesce(x.series, '') and a.created_at >= x.at and a.is_by_time offset 0) v
@@ -547,7 +547,7 @@ where v.opened = x.id order by v.return_id, p.id;
 
 -- name: ReturnsOutside :many
 -- Returns of these days that are in no shift, in rows as of ReturnsOfShifts.
-select v.return_id, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+select v.return_id, (case when p.id is null then v.amount is distinct from 0 else num_nulls(p.method, p.amount) > 0 end)::boolean as is_unknown, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
 from sale.return_in_shift v left join sale.sale_return_payment p on p.shop_id = v.shop_id and p.return_id = v.return_id
 where v.shop_id = sqlc.arg(shop)::bigint and v.created_at >= sqlc.arg(since)::timestamptz and v.created_at < sqlc.arg(until)::timestamptz and (sqlc.narg(device)::bigint is null or v.device_id = sqlc.narg(device)::bigint) and v.opened is null
 order by v.return_id, p.id;

@@ -81,9 +81,6 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 	if b.came, err = q.BillReturnLines(ctx, saledb.BillReturnLinesParams{Shop: shop, Sale: bill}); err != nil {
 		return b, err
 	}
-	for _, one := range b.returns {
-		b.refunded += one.Amount
-	}
 	if b.step, err = org.CashRoundingOf(ctx, r); err != nil {
 		return b, err
 	}
@@ -110,6 +107,13 @@ func readReturnable(ctx context.Context, r db.Reader, bill int64) (b returnable,
 			one.lots = append(one.lots, returnableLot{lot, back})
 		}
 		b.lines = append(b.lines, one)
+	}
+	for _, one := range b.returns {
+		if one.Amount == nil { // then nobody can tell what is left of the money either
+			b.why = amountUnknown
+		} else {
+			b.refunded += *one.Amount
+		}
 	}
 	if b.why == "" {
 		b.why = b.price(said)
@@ -293,8 +297,11 @@ func (b returnable) cameBack(ctx context.Context, r db.Reader, bill int64, mayRe
 	}
 	all, names := make([]saleapi.BillReturn, len(b.returns)), map[*int64]**string{}
 	for i, one := range b.returns {
-		all[i] = saleapi.BillReturn{ReturnId: one.ID, No: one.ReturnNo, At: one.ListedAt.Time, StaffId: one.StaffID, DeviceId: one.DeviceID, DeviceName: devices[one.DeviceID], IsVoid: one.IsVoid, AmountSatang: one.Amount,
-			Lines: []saleapi.BillReturnedLine{}, Payments: []saleapi.BillReturnedPayment{}}
+		all[i] = saleapi.BillReturn{ReturnId: one.ID, No: one.ReturnNo, At: when(one.At), StaffId: one.StaffID, DeviceId: one.DeviceID, DeviceName: devices[one.DeviceID], IsVoid: one.IsVoid, AmountSatang: one.Amount,
+			Lines: []saleapi.BillReturnedLine{}, Payments: []saleapi.BillReturnPaid{}}
+		if all[i].At == nil {
+			all[i].ReceivedAt = &one.CreatedAt.Time
+		}
 		if mayRefund {
 			all[i].Reason = one.Reason
 		}
@@ -306,7 +313,7 @@ func (b returnable) cameBack(ctx context.Context, r db.Reader, bill int64, mayRe
 		}
 		for _, p := range paid {
 			if p.ReturnID == one.ID {
-				all[i].Payments = append(all[i].Payments, saleapi.BillReturnedPayment{Method: saleapi.BillPayMethod(p.Method), Channel: p.Channel, AmountSatang: p.Amount})
+				all[i].Payments = append(all[i].Payments, saleapi.BillReturnPaid{Method: (*saleapi.BillPayMethod)(p.Method), Channel: p.Channel, AmountSatang: p.Amount})
 			}
 		}
 	}

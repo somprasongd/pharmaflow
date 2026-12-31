@@ -411,7 +411,7 @@ type AddReturnParams struct {
 	Event       pgtype.UUID
 	ContentHash []byte
 	Reason      *string
-	Amount      int64
+	Amount      *int64
 	IsVoid      bool
 	Series      *string
 	Seq         *int64
@@ -478,9 +478,9 @@ insert into sale.sale_return_payment (return_id, method, channel, amount) values
 
 type AddReturnPaymentParams struct {
 	Return  int64
-	Method  string
+	Method  *string
 	Channel *string
-	Amount  int64
+	Amount  *int64
 }
 
 func (q *Queries) AddReturnPayment(ctx context.Context, arg AddReturnPaymentParams) error {
@@ -906,9 +906,9 @@ type BillReturnPaymentsParams struct {
 
 type BillReturnPaymentsRow struct {
 	ReturnID int64
-	Method   string
+	Method   *string
 	Channel  *string
-	Amount   int64
+	Amount   *int64
 }
 
 func (q *Queries) BillReturnPayments(ctx context.Context, arg BillReturnPaymentsParams) ([]BillReturnPaymentsRow, error) {
@@ -937,7 +937,7 @@ func (q *Queries) BillReturnPayments(ctx context.Context, arg BillReturnPayments
 }
 
 const billReturns = `-- name: BillReturns :many
-select r.id, r.return_no, r.reason, r.amount, r.is_void, r.device_id, r.listed_at, coalesce(r.created_by, r.returned_by) as staff_id from sale.sale_return r
+select r.id, r.return_no, r.reason, r.amount, r.is_void, r.device_id, r.created_at, (case when r.content is null then r.created_at else r.happened_at end)::timestamptz as at, coalesce(r.created_by, r.returned_by) as staff_id from sale.sale_return r
 where r.shop_id = $1::bigint and r.sale_id = $2 order by r.n
 `
 
@@ -947,17 +947,18 @@ type BillReturnsParams struct {
 }
 
 type BillReturnsRow struct {
-	ID       int64
-	ReturnNo string
-	Reason   *string
-	Amount   int64
-	IsVoid   bool
-	DeviceID int64
-	ListedAt pgtype.Timestamptz
-	StaffID  *int64
+	ID        int64
+	ReturnNo  string
+	Reason    *string
+	Amount    *int64
+	IsVoid    bool
+	DeviceID  int64
+	CreatedAt pgtype.Timestamptz
+	At        pgtype.Timestamptz
+	StaffID   *int64
 }
 
-// staff_id: who gave the money. Null: nobody knows. listed_at: when.
+// staff_id: who gave the money. at: when. Null: nobody knows.
 func (q *Queries) BillReturns(ctx context.Context, arg BillReturnsParams) ([]BillReturnsRow, error) {
 	rows, err := q.db.Query(ctx, billReturns, arg.Shop, arg.Sale)
 	if err != nil {
@@ -974,7 +975,8 @@ func (q *Queries) BillReturns(ctx context.Context, arg BillReturnsParams) ([]Bil
 			&i.Amount,
 			&i.IsVoid,
 			&i.DeviceID,
-			&i.ListedAt,
+			&i.CreatedAt,
+			&i.At,
 			&i.StaffID,
 		); err != nil {
 			return nil, err
@@ -1379,7 +1381,7 @@ type FindReturnRow struct {
 	SaleID      int64
 	ReturnNo    string
 	ContentHash []byte
-	Amount      int64
+	Amount      *int64
 	CreatedAt   pgtype.Timestamptz
 }
 
@@ -2736,10 +2738,10 @@ with x as materialized (
   from generate_subscripts($2::bigint[], 1) i join sale.shift_event o on o.shop_id = $3::bigint and o.id = ($2::bigint[])[i]
     left join sale.shift_event c on c.shop_id = o.shop_id and c.id = ($4::bigint[])[i])
 select x.place::bigint as place, v.return_id, v.is_by_time::boolean as is_by_time, v.is_given::boolean as is_given, (coalesce(case when v.is_by_time then v.created_at < x.count_at else v.device_seq < x.count_seq end, false)
-  and not exists (select from sale.sale_return r where r.shop_id = $3::bigint and r.id = v.return_id and r.event_id = any (x.unanswered)))::boolean as is_before, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+  and not exists (select from sale.sale_return r where r.shop_id = $3::bigint and r.id = v.return_id and r.event_id = any (x.unanswered)))::boolean as is_before, (case when p.id is null then v.amount is distinct from 0 else num_nulls(p.method, p.amount) > 0 end)::boolean as is_unknown, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
 from x cross join lateral (
-  select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq > x.seq and a.device_seq < x.next_seq and not a.is_by_time
-  union all select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq is not null and a.series <> coalesce(x.series, '') and a.created_at >= x.at and a.is_by_time offset 0) v
+  select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened, a.amount from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq > x.seq and a.device_seq < x.next_seq and not a.is_by_time
+  union all select a.shop_id, a.device_id, a.return_id, a.created_at, a.series, a.device_seq, a.is_by_time, a.is_given, a.opened, a.amount from sale.return_in_shift a where a.shop_id = $3::bigint and a.device_id = x.device_id and a.device_seq is not null and a.series <> coalesce(x.series, '') and a.created_at >= x.at and a.is_by_time offset 0) v
   left join sale.sale_return_payment p on p.shop_id = $3::bigint and p.return_id = v.return_id
 where v.opened = x.id order by v.return_id, p.id
 `
@@ -2752,16 +2754,17 @@ type ReturnsOfShiftsParams struct {
 }
 
 type ReturnsOfShiftsRow struct {
-	Place    int64
-	ReturnID int64
-	IsByTime bool
-	IsGiven  bool
-	IsBefore bool
-	Method   string
-	Amount   int64
+	Place     int64
+	ReturnID  int64
+	IsByTime  bool
+	IsGiven   bool
+	IsBefore  bool
+	IsUnknown bool
+	Method    string
+	Amount    int64
 }
 
-// As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_before: that count came after it, and did not say that its cash was still there.
+// As of BillsOfShifts, one row for each way that the money of a return went back, or one without a method. is_unknown: nobody can tell this way or its amount, or any. is_before: that count came after it, and did not say that its cash was still there.
 func (q *Queries) ReturnsOfShifts(ctx context.Context, arg ReturnsOfShiftsParams) ([]ReturnsOfShiftsRow, error) {
 	rows, err := q.db.Query(ctx, returnsOfShifts,
 		arg.Places,
@@ -2782,6 +2785,7 @@ func (q *Queries) ReturnsOfShifts(ctx context.Context, arg ReturnsOfShiftsParams
 			&i.IsByTime,
 			&i.IsGiven,
 			&i.IsBefore,
+			&i.IsUnknown,
 			&i.Method,
 			&i.Amount,
 		); err != nil {
@@ -2796,7 +2800,7 @@ func (q *Queries) ReturnsOfShifts(ctx context.Context, arg ReturnsOfShiftsParams
 }
 
 const returnsOutside = `-- name: ReturnsOutside :many
-select v.return_id, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
+select v.return_id, (case when p.id is null then v.amount is distinct from 0 else num_nulls(p.method, p.amount) > 0 end)::boolean as is_unknown, coalesce(p.method, '')::text as method, coalesce(p.amount, 0)::bigint as amount
 from sale.return_in_shift v left join sale.sale_return_payment p on p.shop_id = v.shop_id and p.return_id = v.return_id
 where v.shop_id = $1::bigint and v.created_at >= $2::timestamptz and v.created_at < $3::timestamptz and ($4::bigint is null or v.device_id = $4::bigint) and v.opened is null
 order by v.return_id, p.id
@@ -2810,9 +2814,10 @@ type ReturnsOutsideParams struct {
 }
 
 type ReturnsOutsideRow struct {
-	ReturnID int64
-	Method   string
-	Amount   int64
+	ReturnID  int64
+	IsUnknown bool
+	Method    string
+	Amount    int64
 }
 
 // Returns of these days that are in no shift, in rows as of ReturnsOfShifts.
@@ -2830,7 +2835,12 @@ func (q *Queries) ReturnsOutside(ctx context.Context, arg ReturnsOutsideParams) 
 	var items []ReturnsOutsideRow
 	for rows.Next() {
 		var i ReturnsOutsideRow
-		if err := rows.Scan(&i.ReturnID, &i.Method, &i.Amount); err != nil {
+		if err := rows.Scan(
+			&i.ReturnID,
+			&i.IsUnknown,
+			&i.Method,
+			&i.Amount,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
