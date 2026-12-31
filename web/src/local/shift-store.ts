@@ -42,7 +42,7 @@ function reasonIn(text: string) {
   try { const its: unknown = JSON.parse(text); return isObject(its) && typeof its.reason === 'string' ? its.reason : null } catch { return null }
 }
 /** What goes to the server that is there now, also what is damaged here: its text may not be. */
-const goingOf = ({ rows, damaged }: { rows: ShiftRow[]; damaged: ShiftRow[] }, here: HereNow | null) => (here ? [...rows, ...damaged.filter((r) => isSame(r, here) && typeof r.text === 'string')].filter((r) => r.text && r.sentTo !== here.epoch) : [])
+export const goingOf = ({ rows, damaged }: { rows: ShiftRow[]; damaged: ShiftRow[] }, here: HereNow | null) => (here ? [...rows, ...damaged.filter((r) => isSame(r, here) && typeof r.text === 'string')].filter((r) => r.text && r.sentTo !== here.epoch) : [])
 /** In a transaction with sale and server. Null: nobody knows whose browser this is now. Not async, as in origin.ts. */
 export const hereNow = (db: Dexie) => Promise.all([db.table<TillRow, string>('sale').get('till'), db.table<SetInfo, string>('sale').get(formKey), originOf(originTables(db))]).then(([till, info, from]): HereNow | null =>
   (!till || !info || !from || from.isOut ? null : { shopId: till.shopId, deviceId: till.deviceId, installation: from.installation, deviceAddedAt: from.deviceAddedAt, epoch: info.epoch, setAt: info.serverTime }))
@@ -143,7 +143,7 @@ export function shiftStore({ db, inOne, watch }: Store) {
     toSend: () => inOne('r', all, async () => {
       const here = await whose()
       if (!here || !(await isAnswered(numbers, here, here.epoch))) return []
-      return goingOf(await rowsOf(db, here), here).map(({ id, series, seq, text }) => ({ id, series, seq, text, epoch: here.epoch }))
+      return goingOf(await rowsOf(db, here), here).filter((r) => r.kind !== 'return').map(({ id, series, seq, text }) => ({ id, series, seq, text, epoch: here.epoch }))
     }),
     /** results: what the server said of each of sent. Gives those that it does not have. All of them stay here, as the server may be restored. */
     answered: (sent: readonly { id: string; epoch: string }[], results: readonly unknown[]) => inOne('rw', [shifts], async () => {
