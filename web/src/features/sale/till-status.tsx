@@ -6,7 +6,7 @@ import { Button } from '@/ui/button'
 import { StatusBadge } from '@/ui/notice'
 import { shiftWords, timeOf, type Told } from './till-words'
 
-// The one line over the page to sell on: whether the server is there, how many bills wait to be sent, how old the data is, and whether a shift is open (OFF-02,
+// The one line over the page to sell on: whether the server is there, how many bills and returns wait to be sent, how old the data is, and whether a shift is open (OFF-02,
 // test/scenarios/OFF-01.md, from S213 on, and PAY-03.md, S55). It is always as high, so nothing moves under a hand that is about to press.
 
 /** What is over sooner is not told: a bill is sent in a moment, and is tried again after five seconds. In milliseconds. */
@@ -23,13 +23,14 @@ function useLasting(is: boolean) {
   return is && lasts
 }
 
-/** Whether the server is away, by whoever heard of it last: the data to sell with, asked for every few minutes, or a bill, sent when it is sold.
+/** returns: how many wait. The last of these: whether they have for a while.
+ *  Whether the server is away, by whoever heard of it last: the data to sell with, asked for every few minutes, or a bill, sent when it is sold.
  *  A bill that does not get through is no more than a doubt until it lasts. isWaiting: bills have been waiting for a while. */
-export function useServer(pull: Held['pull'], queue: Queue | undefined) {
+export function useServer(pull: Held['pull'], queue: Queue | undefined, returns = 0) {
   const [last, setLast] = useState<{ pull: Held['pull']; queue: Queue | undefined; is: 'there' | 'doubt' | 'away' }>({ pull, queue, is: 'there' })
   if (last.pull !== pull || last.queue !== queue) setLast({ pull, queue, is: last.pull !== pull ? (pull?.is === 'no_answer' ? 'away' : 'there') : byBills(last, queue) })
   const isLong = useLasting(last.is === 'doubt')
-  return { isAway: last.is === 'away' || isLong, isWaiting: useLasting((queue?.waiting ?? 0) > 0) }
+  return { isAway: last.is === 'away' || isLong, isWaiting: useLasting((queue?.waiting ?? 0) > 0), areReturnsWaiting: useLasting(returns > 0) }
 }
 function byBills({ queue: was, is }: { queue: Queue | undefined; is: 'there' | 'doubt' | 'away' }, now: Queue | undefined) {
   // What the store says at first may be from yesterday.
@@ -40,12 +41,12 @@ function byBills({ queue: was, is }: { queue: Queue | undefined; is: 'there' | '
   return now.because === 'storage' ? is : 'there'
 }
 
-/** away: why, when the server is away. waiting: how many bills, once that is worth telling. It is not read out by itself: the page reads the title of away, once.
+/** away: why, when the server is away. waiting: how many bills, once that is worth telling, and returns: how many of those. It is not read out by itself: the page reads the title of away, once.
  *  onShift: opens what there is to do with the shift. Missing: nothing can be sold here yet. */
-export function TillStatus({ away, isAsked, waiting, shift, at, onShift }: { onShift?: (() => void) | undefined; away: Told | undefined; isAsked: boolean; waiting: number; shift: ShiftSeen | undefined; at: number }) {
+export function TillStatus({ away, isAsked, waiting, returns = 0, shift, at, onShift }: { onShift?: (() => void) | undefined; away: Told | undefined; isAsked: boolean; waiting: number; returns?: number; shift: ShiftSeen | undefined; at: number }) {
   const ofShift = shiftWords(shift)
   const words = [
-    !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', waiting > 0 && `รอส่ง ${waiting.toLocaleString('en-US')} บิล`, `ข้อมูลขายล่าสุด ${timeOf(at)}`, away?.text,
+    !away && isAsked && 'ต่อเซิร์ฟเวอร์ได้', (waiting > 0 || returns > 0) && `รอส่ง ${[waiting > 0 && `${waiting.toLocaleString('en-US')} บิล`, returns > 0 && `ใบคืน ${returns.toLocaleString('en-US')} ใบ`].filter(Boolean).join(' และ ')}`, `ข้อมูลขายล่าสุด ${timeOf(at)}`, away?.text,
   ].filter(Boolean).join(' · ')
   // Always as high. When the page is narrow only the end of words is cut, and never what is said of the shift.
   return (
