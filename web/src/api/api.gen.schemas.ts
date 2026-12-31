@@ -807,8 +807,10 @@ export interface BillMainProduct {
 export interface BillAddedProduct {
   /** mergeBillLine can make it. false: it is there now, or what the bill says of it cannot be a product */
   canMerge: boolean;
-  /** The product that it is now. Not there: there is none */
+  /** The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it */
   productId?: number;
+  /** Why the next bills that say the same of this product may still wait for people, in the words of BillQueueReason. new_class_differs: mergedInto is or may be a drug, and not what the device says, until it has the new sale set. new_class_no_right and new_class_unproven: no pharmacist has confirmed the product or mergedInto, so each bill waits that does not prove who said the class. Empty: none of these, or there is no product yet */
+  nextWhys: string[];
   mergedInto?: BillMainProduct;
 }
 

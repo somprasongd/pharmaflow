@@ -24,6 +24,8 @@ type TillProduct struct {
 	Product          int64
 	Main             *Main // without Unit. Nil: it counts as itself
 	MainName, InUnit string
+	WasChecked       bool // as in AddedFromTill
+	mainIs           struct{ kind, class *string }
 }
 
 // TillProducts gives those of a device of this shop that are there, by the number that the till made.
@@ -31,13 +33,24 @@ func TillProducts(ctx context.Context, r db.Reader, device int64, ids []pgtype.U
 	rows, err := catalogdb.New(r).ListTillProducts(ctx, catalogdb.ListTillProductsParams{Shop: r.Actor().Shop, Device: device, TillIds: ids})
 	all := make(map[pgtype.UUID]TillProduct, len(rows))
 	for _, t := range rows {
-		one := TillProduct{Product: t.ProductID}
+		one := TillProduct{Product: t.ProductID, WasChecked: t.WasChecked}
 		if t.IntoID != nil {
 			one.Main, one.MainName, one.InUnit = &Main{Product: *t.IntoID, Factor: *t.IntoFactor}, *t.IntoName, *t.IntoUnit
+			one.mainIs.kind, one.mainIs.class = t.IntoKind, t.IntoClass
 		}
 		all[t.TillID] = one
 	}
 	return all, err
+}
+
+// Differs reports whether bills that say this of its class wait, as it counts as something else: TillClassDiffers.
+func (t TillProduct) Differs(said *TillDrug) bool {
+	return t.Main != nil && isOtherDrug(t.mainIs.kind, t.mainIs.class, said)
+}
+
+// isOtherDrug: the main one is or may be a drug, and the till sold it as something else. Sold as a drug nothing was left out when that is none.
+func isOtherDrug(kind, class *string, said *TillDrug) bool {
+	return (kind == nil || *kind == drugKind) && (said == nil || !said.is(kind, class))
 }
 
 // CanMake reports whether AddFromTill could make a product of this, but for its barcode.

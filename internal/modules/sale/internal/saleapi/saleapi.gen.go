@@ -429,7 +429,10 @@ type BillAddedProduct struct {
 	// MergedInto What productId counts as. Not there: as itself
 	MergedInto *BillMainProduct `json:"mergedInto,omitempty"`
 
-	// ProductId The product that it is now. Not there: there is none
+	// NextWhys Why the next bills that say the same of this product may still wait for people, in the words of BillQueueReason. new_class_differs: mergedInto is or may be a drug, and not what the device says, until it has the new sale set. new_class_no_right and new_class_unproven: no pharmacist has confirmed the product or mergedInto, so each bill waits that does not prove who said the class. Empty: none of these, or there is no product yet
+	NextWhys []string `json:"nextWhys"`
+
+	// ProductId The product that it is now. Not there: there is none. Without mergedInto it counts as itself, and the page of that product is where to merge it
 	ProductId *int64 `json:"productId,omitempty"`
 }
 
