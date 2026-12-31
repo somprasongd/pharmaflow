@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { BillQueueEntry } from '@/api/api.gen.schemas'
 import { closeBillQueueEntry } from '@/api/sale'
 import { inTime, resultOf } from '@/ui/answers'
+import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
 import { TextField } from '@/ui/form-fields'
@@ -23,6 +24,7 @@ type Props = {
   entry: BillQueueEntry
   seesCosts: boolean
   mayClose: boolean
+  onBill: ((id: number) => void) | undefined
   /** Null: it is not there any more. Undefined: it could not be loaded. */
   onFind: (was: BillQueueEntry) => Promise<BillQueueEntry | null | undefined>
   onOnlyOwn: () => void
@@ -32,7 +34,7 @@ type Props = {
 }
 
 /** Closes only what stands here when somebody presses. What came since is shown first, and never closed by itself. */
-export function CloseEntry({ entry, seesCosts, mayClose, onFind, onOnlyOwn, onNoRight, onClose, focusAfter }: Props) {
+export function CloseEntry({ entry, seesCosts, mayClose, onBill, onFind, onOnlyOwn, onNoRight, onClose, focusAfter }: Props) {
   const [shown, setShown] = useState(entry)
   const [added, setAdded] = useState<string[]>()
   const [reason, setReason] = useState('')
@@ -80,7 +82,7 @@ export function CloseEntry({ entry, seesCosts, mayClose, onFind, onOnlyOwn, onNo
   const cancel = () => onClose(isUnsure ? { kind: 'unknown', title: `ไม่ทราบว่าปิดรายการ ${name} แล้วหรือยัง`, text: 'ถ้ายังอยู่ในคิวที่โหลดใหม่ แปลว่ายังมีเรื่องที่ไม่ได้ปิด' }
     : isMissing ? { kind: 'warn', title: notClosed, text: 'รายการเปลี่ยนไปแล้ว ให้ดูใหม่ในคิว ถ้าไม่เห็นให้กดดูเพิ่ม' } : undefined)
 
-  const { lastClosing, kept, lines, reasons } = shown
+  const { billId, lastClosing, kept, lines, reasons } = shown
   const unseen = shown.lineCount - lines.length
   const [isReturn, isRecorded, returns] = [isOnlyReturns(shown), hasRecorded(shown), returnsIn(shown)]
   const ofBill = lines.map((each) => ({ ...each, whys: reasons.filter(({ line, returnNo }) => line === each.line && !returnNo).map(({ why }) => why) })).filter(({ line: at, whys }) => whys.length > 0 || !reasons.some(({ line }) => line === at))
@@ -96,6 +98,7 @@ export function CloseEntry({ entry, seesCosts, mayClose, onFind, onOnlyOwn, onNo
       {isReturn && !isRecorded && <Notice kind="warn" title="ยังไม่ได้บันทึกเป็นใบคืน">ของยังไม่เข้า Stock และเงินที่จ่ายลูกค้าไปยังไม่อยู่ในยอดรอบขาย การปิดรายการไม่ทำให้เป็นใบคืน</Notice>}
       {shown.billId === null && !isReturn && <Notice kind="warn" title="ยังไม่เป็นบิล และยังไม่ตัด Stock">เซิร์ฟเวอร์เก็บของที่เครื่องส่งมาไว้ให้ดูเท่านั้น การปิดรายการไม่ทำให้เป็นบิล และไม่ตัด Stock ให้</Notice>}
       <List rows={[...factsOf(shown), ['เซิร์ฟเวอร์ได้รับ', formatDateTime(shown.receivedAt)]]} />
+      {billId !== null && onBill && <div><Button variant="outline" size="sm" onClick={() => onBill(billId)}>เปิดบิลนี้</Button></div>}
       {lastClosing && <Notice kind="warn" title={`เคยปิดเมื่อ ${formatDateTime(lastClosing.at)} โดย ${lastClosing.by ?? UNKNOWN}`}>{partyWords(lastClosing.isByParty)} · ที่เห็นตอนนี้คือส่วนที่ครั้งนั้นไม่ได้ปิด{seesCosts && ' อาจมาเพิ่มทีหลัง หรือเป็นเรื่องทุนที่คนปิดไม่มีสิทธิ์เห็น'}</Notice>}
       <Part title="เรื่องที่ต้องดู การปิดจะปิดทั้งหมดนี้">
         <ul className="flex flex-col gap-3">
