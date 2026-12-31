@@ -57,7 +57,7 @@ function useApprovers(pins: Pins) {
     const barred = all.flatMap(({ name, mayExceedDiscount, shut }) => (mayExceedDiscount && shut ? [`${name}: ${whyNoPin({ is: shut })}`] : []))
     const why = !its || can.some((p) => p.mayExceedDiscount) ? undefined : its.why ? whyNoPin(its.why) : barred.join(' · ') || noRight
     const pharmacists = all.flatMap(({ id, name, mayDispense, shut }) => (mayDispense ? [{ id, name, why: shut ? whyNoPin({ is: shut }) : undefined }] : []))
-    return { can, pharmacists, whyNobody: its?.why ? whyNoPin(its.why) : undefined, names: new Map(all.map(({ id, name }) => [id, name])), pins: { of: can.map(({ id }) => id), whyNobody: why } }
+    return { can, pharmacists, whyNobody: its?.why ? whyNoPin(its.why) : undefined, names: new Map(all.map(({ id, name }) => [id, name])), pins: { of: can.map(({ id }) => id), whyNobody: why, classify: can.flatMap(({ id, name, mayClassify }) => (mayClassify ? [{ id, name }] : [])) } }
   }, [its])
 }
 

@@ -174,9 +174,9 @@ export function saleStore({ db, inOne, watch }: Store) {
     }),
 
     /** One that somebody added while they sold. here: the set that they sold from. */
-    add: ({ id, name, unit, satang, barcode, by, at }: NewProduct, { shopId, deviceId, installation, deviceAddedAt }: Here) => inOne('rw', [rows, added], async (): Promise<Saved> => {
+    add: ({ id, name, unit, satang, barcode, by, at, drug }: NewProduct, { shopId, deviceId, installation, deviceAddedAt }: Here) => inOne('rw', [rows, added], async (): Promise<Saved> => {
       if (!isSame(await till(), { shopId, deviceId })) return refused('other_till')
-      await added.add({ shopId, deviceId, installation, deviceAddedAt, id, name, unit, satang, barcode, by, at })
+      await added.add({ shopId, deviceId, installation, deviceAddedAt, id, name, unit, satang, barcode, by, at, ...(drug && { drug }) })
       return { is: 'saved' }
     }),
 

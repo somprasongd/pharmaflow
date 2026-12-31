@@ -6,7 +6,8 @@ import { asProduct, drugNames, isLikeDrug, shownOf, withAdded, withReal, withWas
 import { approvedText } from './approval'
 import { addProduct, newCart, type Around } from './cart'
 import { checkCart } from './cart-check'
-import { barcodeIn, isNew, newId, numbersFor, numbersIn, uuidOf, type NewProduct } from './new-product'
+import bills from '../../../test/cases/sent-bill.json'
+import { barcodeIn, classesToState, classText, isAdded, isNew, newId, numbersFor, numbersIn, sentOf, uuidOf, type NewProduct } from './new-product'
 import { onDay, type ProductInShop } from './sale-data'
 
 // Every name and number is made up.
@@ -132,4 +133,43 @@ test('POS-03/S58 the barcode says which one it is before the name does', () => {
   const around = aroundOf(withAdded([ofServer(2, { tradeName: 'Demo Soap', units: [{ ...ofServer(2).units[0]!, id: 20, barcodes: [{ barcode: right.barcode!, isConfirmed: false }] }] })], [near, right]))
   const before = [near, right].reduce((now, { id }) => addProduct(now, around, id, id, 1).cart, newCart('made-up', around))
   expect(withWas(addProduct(before, around, 2, 20).cart, before, around.products, true).lines.map(({ was }) => was)).toEqual([undefined, undefined, right.id])
+})
+
+/** What test/cases/sent-bill.json says of a product whose class somebody stated. Its times have no part of a second, and those of this device always do. Its id is none that a device gives. */
+const example = () => {
+  const { newDrug: { class: legalClass, by, at }, newDrugProof: proof, newDrugHash, newProducts: [sent] } = bills
+  const its = one({ id: numbersIn({ product: 0, unit: 0, newProduct: sent!.id }).product, name: sent!.name, unit: sent!.unit, satang: sent!.satang, barcode: sent!.barcode, by: sent!.by, at: Date.parse(sent!.at) })
+  return { its, drug: { class: legalClass, by, at: Date.parse(at) }, proof, newDrugHash }
+}
+const asThere = (text: string) => text.replaceAll('.000+07:00', '+07:00').replaceAll(uuidOf(example().its.id), bills.newProducts[0]!.id)
+test('POS-03/S108 what this device seals, and what the bill says of it, is the example that the server reads', async () => {
+  const { its, drug, proof, newDrugHash } = example()
+  const content = classText(its, drug)
+  expect([asThere(content), Buffer.from(await crypto.subtle.digest('SHA-256', Buffer.from(proof.content))).toString('hex')]).toEqual([proof.content, newDrugHash])
+  const sent = sentOf({ ...its, drug: { ...drug, proof: { ...proof, content } } })
+  expect(JSON.parse(asThere(JSON.stringify(sent.drug)))).toEqual({ ...bills.newDrug, proof })
+  expect('drug' in sentOf(its)).toBe(false)
+})
+
+test('POS-03/S109 a class that nobody can say, or that is not what was sealed, is damaged and never no drug', () => {
+  const { its, drug, proof } = example()
+  const row = { ...its, drug: { ...drug, proof: { event: proof.event, content: classText(its, drug) } } }
+  const sealed = (more: object) => { const other = { ...row.drug, ...more }; return { ...row, drug: { ...other, proof: { ...other.proof, content: classText(row, other) } } } }
+  expect([row, sealed({ class: 'special' }), its].map(isAdded)).toEqual([true, true, true])
+  const bad = [
+    sealed({ class: 'unknown' }), sealed({ class: 'made_up' }), sealed({ by: null }), { ...row, drug: null }, { ...row, drug: {} }, { ...row, drug: { ...row.drug, proof: undefined } },
+    { ...row, drug: { ...row.drug, class: 'general' } }, { ...row, drug: { ...row.drug, by: 2 } }, { ...row, drug: { ...row.drug, at: row.drug.at + 1 } },
+    { ...row, id: row.id + 1 }, { ...row, name: 'ของสมมติ ข' }, { ...row, unit: 'กล่อง' }, { ...row, barcode: null },
+  ]
+  for (const each of bad) expect([each, isAdded(each), withAdded([], [each])]).toEqual([each, false, []])
+  expect(withAdded([], [row])[0]!.product).toMatchObject({ kind: 'drug', legalClass: 'dangerous', hasIngredient: null })
+  expect(classesToState.map(([code]) => code)).not.toContain('unknown')
+})
+
+test('POS-03/S111 the drug that the server made of it does not stop the one of this device, and any other does', () => {
+  const { its, drug, proof } = example()
+  const row = { ...its, drug: { ...drug, proof: { event: proof.event, content: classText(its, drug) } } }
+  const real = (more: Partial<ProductInShop['product']> = {}, tillId = uuidOf(row.id)) => { const here = asProduct(row); return { ...ofServer(17), tillId, product: { ...here.product, ...more }, units: [{ ...here.units[0]!, id: 170 }] } }
+  const stops = (product: ProductInShop) => withAdded([product], [row]).find(({ id }) => id === row.id)!.cannotSellBecause.length > 0
+  expect([real(), real({ needsPharmacist: true }), real({ namedLikeDrug: true }), real({ legalClass: 'special' }), real({}, uuidOf(newId()))].map(stops)).toEqual([false, true, true, true, true])
 })

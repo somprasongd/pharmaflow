@@ -628,7 +628,8 @@ func (q *Queries) AddShiftEvent(ctx context.Context, arg AddShiftEventParams) er
 
 const billLines = `-- name: BillLines :many
 select l.id, l.position, l.product_id, l.printed_name, l.unit_name, l.qty, l.qty_base, l.total, l.discount, p.total as server_total, p.discount as server_discount, s.created_at, s.parties, coalesce(case when l.position = 1 then s.content end, 'null')::json as content,
-  exists (select from sale.sale_check c where c.shop_id = l.shop_id and c.sale_id = l.sale_id and c.why in ('gates_unreadable', 'rules_other')) as is_doubted
+  exists (select from sale.sale_check c where c.shop_id = l.shop_id and c.sale_id = l.sale_id and c.why in ('gates_unreadable', 'rules_other')) as is_doubted,
+  exists (select from sale.sale_check c where c.shop_id = l.shop_id and c.sale_id = l.sale_id and c.line_id = l.id and c.why = 'new_class_differs') as is_other_class
 from sale.sale_line l join sale.sale s on s.shop_id = l.shop_id and s.id = l.sale_id left join sale.sale_priced p on p.shop_id = l.shop_id and p.sale_id = l.sale_id and p.line_id = l.id
 where l.shop_id = $1::bigint and l.sale_id = $2 order by l.position
 `
@@ -654,9 +655,10 @@ type BillLinesRow struct {
 	Parties        []int64
 	Content        []byte
 	IsDoubted      bool
+	IsOtherClass   bool
 }
 
-// content: that of the bill, with the first line only. is_doubted: what it says that the terminal looked at was not believed.
+// content: that of the bill, with the first line only. is_doubted: what it says that the terminal looked at was not believed. is_other_class: the product was no drug of the class that the bill says, also once nobody has to look at that any more.
 func (q *Queries) BillLines(ctx context.Context, arg BillLinesParams) ([]BillLinesRow, error) {
 	rows, err := q.db.Query(ctx, billLines, arg.Shop, arg.Sale)
 	if err != nil {
@@ -682,6 +684,7 @@ func (q *Queries) BillLines(ctx context.Context, arg BillLinesParams) ([]BillLin
 			&i.Parties,
 			&i.Content,
 			&i.IsDoubted,
+			&i.IsOtherClass,
 		); err != nil {
 			return nil, err
 		}
