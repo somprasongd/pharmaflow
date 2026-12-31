@@ -86,7 +86,10 @@ export function NewProductDialog({ sale, start: { name: first, code: scannedBefo
   const name = nameIn(typed.name)
   // As the search reads it: with the keyboard in Thai, or with the gaps that are on the box.
   const code = withDigits(codeOf(typed.code)).replace(/\s/g, '')
-  const drug = picked?.name === name ? picked.drug : undefined
+  const mayAsk = !!checkPin && staters.length > 0
+  const chosen = picked?.name === name ? picked.drug : undefined
+  /** Without the server it cannot be added from the central data. It is still a drug, and somebody may say of which class. */
+  const drug = central || made || !mayAsk ? chosen : undefined
   const isDoubted = doubt?.name === name && !doubt.isSure
   const byName = useMemo(() => {
     const all = new Map<string, SaleProduct[]>()
@@ -97,10 +100,11 @@ export function NewProductDialog({ sale, start: { name: first, code: scannedBefo
   const same = useMemo(() => {
     const scanned = code ? catalogue.scan(code) : null
     if (scanned && scanned.is !== 'unknown') return (scanned.is === 'choose' ? scanned.places : [scanned.place]).map(({ product, unit, because }) => ({ product, unit, because }))
-    if (drug) return [around.products.get(drug.productId ?? 0)].flatMap((product) => (product ? [{ product, unit: undefined, because: [] }] : []))
+    const own = around.products.get(chosen?.productId ?? 0)
+    if (own || drug) return own ? [{ product: own, unit: undefined, because: [] }] : []
     const [key] = nameKeys(name)
     return ((key && byName.get(key)) || []).slice(0, 3).map((product) => ({ product, unit: undefined, because: [] }))
-  }, [catalogue, byName, around.products, code, name, drug])
+  }, [catalogue, byName, around.products, code, name, drug, chosen])
   /** Those that the shop may have added by itself, before the one that was picked: with its name, and no other strength as far as that is known. It may be of another maker, so nobody has to take it. */
   const alike = useMemo(() => {
     const names = drug && !same.length ? [drug.tradeName, drug.nameTh ?? ''].flatMap((its) => [`${its} ${drug.strengthText ?? ''}`, its]) : []
@@ -112,8 +116,8 @@ export function NewProductDialog({ sale, start: { name: first, code: scannedBefo
   const price = readAmount(typed.price, 'price')
   const barcode = code ? barcodeIn(code) : null
   /** Then it is no thing that anybody may add. */
-  const isAsDrug = !drug && (likeDrug || (kind !== null && kind !== 'no'))
-  const canState = isAsDrug && !same.length && !!checkPin && staters.length > 0
+  const isAsDrug = !drug && (likeDrug || !!chosen || (kind !== null && kind !== 'no'))
+  const canState = isAsDrug && !same.length && mayAsk
   const wrong = {
     name: wrongText(typed.name, longestName, 'ชื่อสินค้า'), unit: wrongText(typed.unit, longestUnit, 'หน่วย'),
     price: 'wrong' in price ? (price.wrong ?? 'ใส่ราคาขาย') : price.n > mostSatang ? 'ต้องไม่เกิน 1,000,000 บาท' : null,
@@ -132,6 +136,7 @@ export function NewProductDialog({ sale, start: { name: first, code: scannedBefo
   }
   function pick(its: CentralDrug) {
     setPicked({ name, drug: its, from: found?.its })
+    if (its.productId && !around.products.has(its.productId)) central?.pull()
     // Nobody guesses what the smallest unit of a drug is, and what was typed for another unit, such as a box, is not its price. Nor is that of another drug.
     if (central?.mayAdd) setTyped((before) => ({ ...before, unit: its.baseUnit ?? '', price: (!drug || drug.id === its.id) && its.baseUnit === before.unit ? before.price : '' }))
   }
@@ -161,10 +166,11 @@ export function NewProductDialog({ sale, start: { name: first, code: scannedBefo
     tried.current = stater.id
     setAsked({ stater, its: typedOne(price.n), legalClass: legalClass! })
   }
-  async function keep(its: NewProduct, isDrug = Promise.resolve(false)) {
+  async function keep(its: NewProduct, isDrug = Promise.resolve(false), signal?: AbortSignal) {
     const saved = await save(its, isDrug)
     if (saved.is === 'drug') return setDoubt({ name, isSure: false })
-    if (saved.is === 'saved') return setMade({ product: its.id, satang: its.satang })
+    // Somebody went back meanwhile. It is offered as what was added here, and does not go in the bill by itself.
+    if (saved.is === 'saved') return signal?.aborted ? undefined : setMade({ product: its.id, satang: its.satang })
     const { title, text } = saved.is === 'failed' ? failures[saved.because] : { title: 'ข้อมูลขายของเครื่องนี้เพิ่งเปลี่ยน', text: 'ปิดกล่องนี้ แล้วลองใหม่' }
     setFailed({ title: `ยังไม่ได้เพิ่ม ${title}`, text })
     // What is changed after this is for another PIN.
@@ -188,7 +194,7 @@ export function NewProductDialog({ sale, start: { name: first, code: scannedBefo
   if (asked && checkPin) return (
     <ConfirmDialog title="ระบุประเภทยาของสินค้าใหม่" cancel="ย้อนกลับ" focusAfter={focusAfter} onConfirm={() => {}} onCancel={() => setAsked(undefined)}>
       {children}
-      <StateClass {...asked} isMade={!!made} attempt={attempt} checkPin={checkPin} now={now} keep={keep} />
+      <StateClass {...asked} isMade={!!made} attempt={attempt} checkPin={checkPin} now={now} keep={(stated, signal) => keep(stated, undefined, signal)} />
     </ConfirmDialog>
   )
 
@@ -203,7 +209,7 @@ export function NewProductDialog({ sale, start: { name: first, code: scannedBefo
       {found?.name === name && !waits && (!drug || picked?.from !== found.its) && <FoundList its={found.its} onPick={pick} />}
       {drug && !same.length && !waits && (central?.mayAdd
         ? <Notice kind="warn" title={`จะเพิ่มยา ${productName(drug)}`}><p className="wrap-anywhere">{factsOf(drug)}</p></Notice>
-        : <Notice kind="block" title={`พบ ${productName(drug)} เป็นยา จึงเพิ่มเป็นของทั่วไปไม่ได้`}>{central && drug.productId ? `ร้านมียานี้แล้ว แต่สาขานี้ยังไม่ได้เปิดขาย ${toOpen}` : central ? 'เรียกเภสัชกร หรือคนที่แก้สินค้าและราคาได้ มาเพิ่มที่เครื่องนี้แล้วจึงขาย' : 'ติดต่อเซิร์ฟเวอร์ไม่ได้ จึงยังเพิ่มยาไม่ได้'}</Notice>)}
+        : <Notice kind="block" title={`พบ ${productName(drug)} เป็นยา จึงเพิ่มเป็นของทั่วไปไม่ได้`}>{central && drug.productId ? 'ร้านมียานี้แล้ว แต่ข้อมูลในเครื่องนี้ยังไม่ใหม่ กำลังรับข้อมูล ถ้ายังไม่ขึ้น ปิดกล่องนี้แล้วยิงหรือค้นอีกครั้ง' : central ? 'เรียกเภสัชกร หรือคนที่แก้สินค้าและราคาได้ มาเพิ่มที่เครื่องนี้แล้วจึงขาย' : 'ติดต่อเซิร์ฟเวอร์ไม่ได้ จึงยังเพิ่มยาไม่ได้'}</Notice>)}
       {waits && !isOther && <Told><Notice kind="warn" title="เพิ่มยาแล้ว กำลังรับข้อมูลเข้าเครื่องนี้">ได้ข้อมูลแล้วจะใส่ในบิลให้เอง</Notice></Told>}
       {!scannedBefore && !drug && <TextField label="Barcode (ถ้ามี)" inputMode="numeric" autoComplete="off" data-takes-code value={typed.code} onChange={type('code')} onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }} />}
       {offered.length > 0 && <Notice kind={isOther || same.length ? 'block' : 'warn'} title={isOther ? 'เพิ่มยาแล้ว แต่ยังไม่ได้ใส่ในบิล ดูราคาหรือเหตุก่อน' : same.length ? 'ร้านมีสินค้านี้แล้ว ใช้ตัวเดิม' : 'ร้านมียาชื่อนี้อยู่แล้ว ถ้าเป็นตัวเดียวกันให้ใช้ตัวเดิม'}><ul className="flex flex-col items-start gap-2">{offered.map(({ product, unit, because }) => {
@@ -221,7 +227,7 @@ export function NewProductDialog({ sale, start: { name: first, code: scannedBefo
       {!drug && <RadioField label="เป็นยาหรือไม่" options={[['no', 'ไม่ใช่ยา'], ['drug', 'เป็นยา'], ['unsure', 'ไม่แน่ใจ']]} value={kind} onChange={setKind} error={(isPressed && wrong.kind) || undefined} />}
       {!drug && !canState && kind !== null && kind !== 'no' && <Notice kind="block" title="ยาและของที่ไม่แน่ใจ เพิ่มจากหน้าขายไม่ได้">{byPharmacist}</Notice>}
       {canState && <Told><div className="flex flex-col items-start gap-3">
-        <p>{likeDrug ? 'ชื่อนี้ตรงกับชื่อตัวยา ' : ''}ให้เภสัชกรดูของจริง เลือกประเภท แล้วใส่ PIN ของตัวเอง จึงขายต่อในบิลนี้ได้</p>
+        <p>{chosen ? 'ติดต่อเซิร์ฟเวอร์ไม่ได้ จึงเพิ่มจากข้อมูลยากลางไม่ได้ ' : likeDrug ? 'ชื่อนี้ตรงกับชื่อตัวยา ' : ''}ให้เภสัชกรดูของจริง เลือกประเภท แล้วใส่ PIN ของตัวเอง จึงขายต่อในบิลนี้ได้</p>
         <SelectField label="ประเภทตามกฎหมาย" hint="ดูจากฉลากหรือทะเบียนยา" options={classesToState} value={legalClass} onChange={setLegalClass} error={(isPressed && wrong.legalClass) || undefined} />
         <div className="flex flex-wrap gap-2">{staters.map((each) => <Button key={each.id} className="h-auto! min-h-control py-1.5 whitespace-normal! wrap-anywhere" onClick={() => ask(each)}>ใส่ PIN ของ {each.name}</Button>)}</div>
       </div></Told>}
@@ -230,7 +236,7 @@ export function NewProductDialog({ sale, start: { name: first, code: scannedBefo
   )
 }
 
-interface StateClassProps { stater: Stater; its: NewProduct; legalClass: string; isMade: boolean; attempt: Attempt; checkPin: CheckPin; now: () => number; keep: (its: NewProduct) => Promise<void> }
+interface StateClassProps { stater: Stater; its: NewProduct; legalClass: string; isMade: boolean; attempt: Attempt; checkPin: CheckPin; now: () => number; keep: (its: NewProduct, signal: AbortSignal) => Promise<void> }
 /** The PIN is for just what is shown. Nothing of it stays here, and only with its proof is anything kept. */
 function StateClass({ stater, its, legalClass, isMade, attempt, checkPin, now, keep }: StateClassProps) {
   const send = usePinCheck(attempt, async (pin, signal) => {
@@ -240,7 +246,7 @@ function StateClass({ stater, its, legalClass, isMade, attempt, checkPin, now, k
     // Somebody went back, or the screen was locked.
     if (!answer.proof || signal.aborted) return 'cannot'
     const { event, content } = answer.proof
-    await keep({ ...its, drug: { ...drug, proof: { event, content } } })
+    await keep({ ...its, drug: { ...drug, proof: { event, content } } }, signal)
     return answer
   }, () => {})
   return (

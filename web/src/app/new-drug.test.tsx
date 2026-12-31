@@ -51,6 +51,7 @@ function answer(path: string, body: string): unknown {
   if (path === '/api/device/events') { const { events } = JSON.parse(body) as { events: string[] }; for (const each of events.map((text) => JSON.parse(text) as Heard)) { server.events.push(each); server.got.push(each.eventId) } return { results: events.map(() => 'ok') } }
   if (path === '/api/sale-set') return saleSet()
   if (path.startsWith('/api/sale-set/drugs')) return drugSet({ ...till, data: { ...drugSet().data!, allergyTopics: [], ingredients: [made(1), made(99, { nameEn: 'Fakecillin' })], products: [] } })
+  if (path.startsWith('/api/central-items?')) return { items: [{ id: 4, kind: 'drug', tradeName: `${name} กลาง`, nameTh: null, genericName: null, strengthText: null, dosageForm: null, route: null, manufacturer: null, registrationNo: null, legalClass: 'dangerous', registeredClass: null, labelClass: null, classSources: 'unknown', conditionText: null, ingredientsKnown: 'unknown', baseUnit: 'เม็ด', productId: null }], namesDrug: false }
   if (path === '/api/bill-series') return { ...till, series: 'A', isLast: true }
   if (path === '/api/shift-events') return { results: (JSON.parse(body) as { events: string[] }).events.map(() => 'ok') }
   if (path.startsWith('/api/bills?')) { server.got.push(`bill ${body}`); return { result: 'recorded', billId: 1, checks: 0 } }
@@ -333,6 +334,114 @@ test('POS-03/S111 a bill that nobody knows the end of goes on with the drug of t
   await newer(ofServer(row!, 17))
   await pay()
   expect((await bills()).map(({ newProducts, lines }) => [newProducts?.map(({ drug }) => drug?.class), lines.map(({ newProduct }) => newProduct)])).toEqual([[['general'], [uuidOf(row!.id)]]])
+})
+
+const shopHas = 'Demo Household (สมมติ)'
+const plain = async (id = 17): Promise<(typeof server.products)[number]> => ({ ...ofServer((await added())[0]!, id, { kind: 'household', legalClass: null }), tillId: undefined, isQuick: true, tradeName: shopHas })
+/** It waits for what a drug of that class needs, and the screen says what the shop has, with nothing to press. */
+async function isStillDrug(legalClass: string) {
+  await shows(() => expect(text()).toContain(`ร้านมี ${shopHas} เป็นของทั่วไป`))
+  expect([find('[data-line]').textContent.includes(name), document.querySelectorAll('[data-line]').length, text().includes('ข้อมูลเปลี่ยนระหว่างขาย')]).toEqual([true, 1, false])
+  await press('F4')
+  await shows(() => expect(dialog()).toContain(legalClass === 'special' ? 'ใบสั่ง' : 'ต้องให้เภสัชกรยืนยัน'))
+  expect(dialog()).not.toContain('รับเงินสด')
+  await press('Escape')
+}
+const empty = async () => { await click(find(`[data-line] [aria-label^="เอา ${name}"]`)); await shows(() => expect(quantities()).toEqual([])) }
+
+test.each(['dangerous', 'special'].flatMap((legalClass) => ['the bill is open', 'the bill waits', 'before the next bill', 'the net is lost'].map((when) => [legalClass, when] as const)))('POS-03/S116 a stated drug (%s) is still sold as that when the shop has its barcode as no drug, and that comes while %s', async (legalClass, when) => {
+  const show = await open()
+  await create(legalClass)
+  if (when === 'the net is lost') await net(false)
+  if (when === 'the bill waits') { await push('พักบิล'); await shows(() => expect(quantities()).toEqual([])) }
+  if (when === 'before the next bill') await empty()
+  await newer(await plain())
+  if (when === 'the bill waits') { await push('ที่พัก'); await push('เรียกกลับ') }
+  if (when === 'before the next bill') await scan(codeA)
+  await isIn('1')
+  await isStillDrug(legalClass)
+  expect(button(shopHas)).toBeUndefined()
+  await empty()
+  await choose(find<HTMLInputElement>('[role=combobox]'), shopHas.slice(0, 9))
+  await pass(500)
+  expect([...document.querySelectorAll('[role=option]')].filter((each) => each.textContent.includes(shopHas))).toEqual([])
+  await choose(find<HTMLInputElement>('[role=combobox]'), '')
+  await scan(codeA)
+  await isIn('1')
+  await isStillDrug(legalClass)
+  if (when === 'the net is lost') await net(true) // the page is opened again with the PIN of who uses it otherwise
+  await show(null)
+  await open()
+  await isIn('1')
+  await isStillDrug(legalClass)
+})
+
+test('POS-03/S116 that bill has the class and the proof, and so has the next one', async () => {
+  await open()
+  await create('general')
+  await newer(await plain())
+  await pay()
+  await scan(codeA)
+  await isIn('1')
+  await pay()
+  const [row] = await added()
+  expect((await bills()).map(({ lines, newProducts }) => [lines.map(({ newProduct }) => newProduct), newProducts!.map(({ drug }) => [drug?.class, drug?.proof])])).toEqual([1, 2].map(() => [[uuidOf(row!.id)], [['general', row!.drug!.proof]]]))
+})
+
+test('POS-03/S117 it is over when the shop makes that a drug, and starts again when that is none any more', async () => {
+  await open()
+  await create('general')
+  await newer(await plain())
+  await shows(() => expect(text()).toContain(shopHas))
+  const its = await plain()
+  server.products = server.products.filter(({ id }) => id !== 17)
+  await newer({ ...its, product: { ...its.product, kind: 'drug', legalClass: 'special' } })
+  await shows(() => expect(find('[data-line]').textContent).toContain(shopHas))
+  expect(text()).not.toContain('เป็นของทั่วไป')
+  await press('F4')
+  await act(settled)
+  expect(dialog()).not.toContain('รับเงินสด')
+  await press('Escape')
+  server.products = server.products.filter(({ id }) => id !== 17)
+  await newer(its)
+  await shows(() => expect(find('[data-line]').textContent).toContain(name))
+  expect(text()).toContain(`ร้านมี ${shopHas} เป็นของทั่วไป`)
+})
+
+test('POS-03/S118 going back while it is being kept puts nothing in the bill, and it can be put there after', async () => {
+  await open()
+  await begin()
+  await says('dangerous')
+  const real = IDBObjectStore.prototype.add
+  let isKeeping = false
+  vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, ...its) {
+    if (this.name === 'added' && !isKeeping) { isKeeping = true; button('ย้อนกลับ')!.click() }
+    return real.apply(this, its)
+  })
+  await enter()
+  await shows(async () => expect(await added()).toHaveLength(1))
+  await pass(1_000)
+  await act(settled)
+  expect([isKeeping, quantities(), dialog().includes('เพิ่มสินค้าใหม่ในบิล')]).toEqual([true, [], true])
+  await push('ไม่เพิ่ม')
+  await scan(codeA)
+  await isIn('1')
+})
+
+test('POS-03/S119 a drug of the central data gets its class with a PIN when the net is lost, under the same name', async () => {
+  await open()
+  await begin({ kind: null })
+  await push('ค้นในข้อมูลยากลาง')
+  await push(`${name} กลาง`)
+  await net(false)
+  await pass(60_000)
+  await shows(() => expect(dialog()).toContain('ติดต่อเซิร์ฟเวอร์ไม่ได้'))
+  expect(button('เพิ่มแล้วใส่')).toBeUndefined()
+  await choose(field('ราคาขาย'), '15')
+  await says('dangerous')
+  await enter()
+  await isIn('1')
+  expect((await added()).map((its) => [its.name, its.drug?.class])).toEqual([[name, 'dangerous']])
 })
 
 test('POS-03/S39 POS-03/S104 what is no drug is added as before: no class, no PIN and no more in the bill', async () => {

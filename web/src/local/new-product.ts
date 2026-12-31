@@ -13,8 +13,9 @@ export interface StatedClass { class: string; by: number; at: number; proof: { e
 export interface NewProduct { id: number; name: string; unit: string; satang: number; barcode: string | null; by: number | null; at: number; drug?: StatedClass }
 export type AddedRow = Here & NewProduct
 /** real: the one that is sold in its place now. Null: there is none yet. hides: the same thing in other shops of the owner, which this one does not sell.
- *  drugs: those with its barcode that are or may be a drug, also when nobody confirmed the barcode, and real when it is one. With one of them it is not sold. */
-export type Added = NewProduct & { real: InShop | null; hides: readonly number[]; drugs: readonly InShop[] }
+ *  drugs: those with its barcode that are or may be a drug, also when nobody confirmed the barcode, and real when it is one. With one of them it is not sold.
+ *  plain: those with its barcode that are surely no drug, when somebody said with their PIN that this is one. Nothing takes them for it, and it is sold as the drug. */
+export type Added = NewProduct & { real: InShop | null; hides: readonly number[]; drugs: readonly InShop[]; plain: readonly number[] }
 export interface InShop { product: number; unit: number }
 /** In a bill, as the server reads it (internal/modules/sale/new_product.go). */
 export interface SentProduct { id: string; name: string; unit: string; satang: number; barcode: string | null; by: number | null; at: string; drug?: Omit<StatedClass, 'at'> & { at: string } }

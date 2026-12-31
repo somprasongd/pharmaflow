@@ -295,6 +295,12 @@ func TestAProofWhereNoProductCanBeRead(t *testing.T) {
 		{"no list", `"newProducts":[`, `"newProducts":{"0":{"drug":{"Proof":` + proof + `}}},"was":[`},
 		{"a list as the drug", `"drug":{`, `"drug":[{"proof":` + proof + `}],"was":{`},
 		{"a list as the drug, and a name twice", `"drug":{`, `"drug":[{"proof":` + proof + `,"proof":1}],"was":{`},
+		{"of the product", `"drug":{`, `"proof":` + proof + `,"drug":{`},
+		{"in another field of the drug", `"drug":{`, `"drug":{"made_up":{"proof":` + proof + `},`},
+		{"as the class", `"class":"dangerous"`, `"class":{"proof":` + proof + `}`},
+		{"no more than its content", `"drug":{`, `"drug":{"content":"` + secret + `",`},
+		{"a text as the drug", `"drug":{`, `"drug":"` + secret + `","was":{`},
+		{"the name of a field", `"drug":{`, `"drug":{"made_up":{"` + secret + `":1},`},
 	} {
 		n := i + 1
 		text := strings.Replace(body(adds([]NewProduct{fresh(n, "").as("dangerous", 11, stated)}, fresh(n, "").of(1))), c.old, c.new, 1)
@@ -353,4 +359,18 @@ func TestWhatToCompareAfterTheQueueIsClosed(t *testing.T) {
 		}
 	}
 	equal(t, "POS-03/S112 after it was closed", compared(), want)
+}
+
+func TestAStatedDrugThatTheShopHasAsNone(t *testing.T) {
+	for i, class := range []string{"dangerous", "special"} {
+		s := setup(t)
+		s.run(t, classers+"; insert into catalog.product_barcode (organization_id, product_unit_id, barcode, created_by) values (1, 3, '2000000000039', 1)")
+		n := i + 1
+		p := s.pinned(t, 1, fresh(n, "2000000000039").as(class, 11, stated)) // of Made-up B, which is no drug
+		s.send(t, 1, event(n), fmt.Sprint(n), body(adds([]NewProduct{p}, p.of(1))))
+		equal(t, "POS-03/S116 "+class, s.classed(t, n), "|new_barcode_taken new_class_differs product_unknown")
+		line := s.details(t, manager, 1).Lines[0]
+		equal(t, "POS-03/S116 what the bill says", body([]*string{&line.ClassSaid.LegalClass, line.Check.HasBarcode, line.Check.KindNow}), `["`+class+`","Made-up B","household"]`)
+		equal(t, "POS-03/S116 the product of the shop", s.rows(t, "select kind || coalesce(legal_class, '') from catalog.product where id = 2"), "household")
+	}
 }

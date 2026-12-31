@@ -174,7 +174,9 @@ test('POS-03/S115 a drug that this shop does not sell yet says where to open it,
   await ask(codeB, 'Demo Central')
   await search()
   await click(button('Demo Central B')!)
-  expect([dialog().includes('ร้านมียานี้แล้ว แต่สาขานี้ยังไม่ได้เปิดขาย'), dialog().includes(where)]).toEqual([true, true])
+  expect([dialog().includes('ร้านมียานี้แล้ว แต่ข้อมูลในเครื่องนี้ยังไม่ใหม่'), dialog().includes(where)]).toEqual([true, false])
+  server.products = [...server.products, thing(77, 'Demo Central B (สมมติ)')]
+  await shows(() => expect(!!button('ใส่ 1 Demo Central B')).toBe(true)) // the device has asked for it
 })
 
 test.each<[Partial<CentralDrug>, string[], string[]]>([
