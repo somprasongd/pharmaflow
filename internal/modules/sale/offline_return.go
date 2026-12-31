@@ -102,6 +102,17 @@ func (r offlineReturn) money() (total *int64, ways []saledb.AddReturnPaymentPara
 	return total, ways, cash, isOther
 }
 
+// cash is what went back in cash, or nil when nobody knows, as return_cash of QueueChecks is for one that was recorded.
+func (r offlineReturn) cash() *int64 {
+	total, ways, cash, _ := r.money()
+	if len(ways) == 0 && (total == nil || *total != 0) || slices.ContainsFunc(ways, func(w saledb.AddReturnPaymentParams) bool {
+		return w.Method == nil || *w.Method == inCash && w.Amount == nil
+	}) {
+		return nil
+	}
+	return &cash
+}
+
 func (h handlers) SendOfflineReturns(ctx context.Context, r saleapi.SendOfflineReturnsRequestObject) (saleapi.SendOfflineReturnsResponseObject, error) {
 	all, err := h.s.takeOfflineReturns(ctx, org.CallerOf(ctx).Actor, *cmp.Or(r.Body.Clock, new("")), r.Body.Returns)
 	return saleapi.SendOfflineReturns200JSONResponse{Results: all}, err

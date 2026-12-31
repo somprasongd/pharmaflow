@@ -3,7 +3,7 @@
 -- of the one shift, and an open with cut_at of the next. So whoever asks for the last opening before a number finds the next shift, as after every other opening.
 alter table sale.shift_event
   add column cut_at timestamptz, -- the time that the shop set, as the device knew it. happened_at is when the device did it, which is later when it was off. Null: not of a cut
-  add column user_check text check (user_check in ('staff_not_unlocked', 'staff_pin_wrong', 'staff_in_pause', 'staff_unproven')), -- cash_in and cash_out: why the unlocks of the device do not say that it was staff_id. It hangs on a PIN, so not all who see checks see it
+  add column user_check text check (user_check in ('staff_not_unlocked', 'staff_pin_wrong', 'staff_in_pause', 'staff_unproven', 'waits')), -- cash_in and cash_out: why the unlocks of the device do not say that it was staff_id. waits: not all came that the device numbered before, so whoever reads it looks again. It hangs on a PIN, so not all who see checks see it
   drop constraint shift_event_kind_check,
   add constraint shift_event_kind_check check (kind in ('open', 'count', 'cash_in', 'cash_out', 'close', 'unused', 'cut')),
   drop constraint shift_event_amount,

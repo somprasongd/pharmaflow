@@ -56,6 +56,8 @@ const (
 	StaffPINWrong    = "staff_pin_wrong"
 	StaffInPause     = "staff_in_pause"
 	StaffUnproven    = "staff_unproven"
+
+	untilAllCame = "waits" // only in user_check: whoMovedCash says it
 )
 
 var seriesForm = regexp.MustCompile(`^[0-9A-Za-z]{1,20}$`)
@@ -236,12 +238,36 @@ func takeShiftEvent(ctx context.Context, tx *db.Tx, said string, isClockOther bo
 			if err != nil {
 				return "", err
 			}
-			if by.why != "" {
-				row.UserCheck = new("staff_" + strings.TrimPrefix(by.why, "seller_"))
+			switch {
+			case by.isWaiting:
+				row.UserCheck = new(untilAllCame)
+			case by.isUnsure: // no other reason of this event says that
+				row.UserCheck = new(StaffUnproven)
+			case by.why != "":
+				row.UserCheck = new(ofStaff(by))
 			}
 		}
 	}
 	return saleapi.Ok, addShiftEvent(ctx, q, row)
+}
+
+func ofStaff(by proof) string { return "staff_" + strings.TrimPrefix(by.why, "seller_") }
+
+// whoMovedCash is why the unlocks of the device do not say that it was the person of e, or nothing, by all that came until now.
+func whoMovedCash(ctx context.Context, r db.Reader, e saledb.EventsOfShiftsRow) (string, error) {
+	if *e.UserCheck != untilAllCame {
+		return *e.UserCheck, nil
+	}
+	use := org.Use{Device: e.DeviceID, Staff: *e.StaffID, Series: &e.Series, Seq: e.Seq, At: e.HappenedAt.Time, Slack: fastClock}
+	is, err := org.WhoUsed(ctx, r, use)
+	if err != nil {
+		return "", err
+	}
+	by, err := byNow(ctx, r, use, is)
+	if err != nil || by.why == "" {
+		return "", err
+	}
+	return ofStaff(by), nil
 }
 
 // cutShift keeps that the device cut a shift and went on with the next, of which nobody knows what was in the drawer. Whatever is wrong with the time, the numbers tell what is in which.

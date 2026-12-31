@@ -454,6 +454,12 @@ update catalog.till_product t set looked_at = now(), looked_by = sqlc.arg(by)::b
 select count(*) from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = sqlc.arg(shop)::bigint left join catalog.product_barcode b on b.id = t.barcode_id
 where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null;
 
+-- name: ListFromTill :many
+-- Those of CountFromTill, what waits longest first. is_here: a till of this shop added it.
+select p.id, p.trade_name, p.name_th, p.generic_name, coalesce(p.kind = 'drug', false)::boolean as is_drug, u.id as unit_id, u.name as unit, t.from_device, t.said_by, t.said_at, (t.from_shop = s.shop_id)::boolean as is_here
+from catalog.till_product t join catalog.shop_product s on s.product_id = t.product_id and s.shop_id = sqlc.arg(shop)::bigint join catalog.product p on p.id = t.product_id join catalog.product_unit u on u.product_id = p.id and u.is_base left join catalog.product_barcode b on b.id = t.barcode_id
+where t.looked_at is null or b.confirmed_at is null and b.removed_at is null and b.id is not null order by t.created_at, t.id limit sqlc.arg(most)::integer;
+
 -- name: ListNamesOfDrugs :many
 -- The names of the drugs that this shop has. The first of names is generic_name.
 select p.id, p.trade_name, p.generic_name, p.strength_text, array[coalesce(p.generic_name, ''), p.trade_name, coalesce(p.name_th, '')]::text[] as names from catalog.product p join catalog.shop_product s on s.product_id = p.id and s.shop_id = sqlc.arg(shop)::bigint where p.kind = 'drug' order by p.id;
