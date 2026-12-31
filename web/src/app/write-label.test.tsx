@@ -406,6 +406,18 @@ test.each<[string, (body: OwnLabelWritten) => Said | undefined, string]>([
   expect(boxes()[0]!.textContent).not.toContain('รับแล้ว ทุกสาขา')
 })
 
+test('LBL-03/S109 what came of it is not said any more after another change of the product', async () => {
+  await open(edit)
+  await choose(field('ขนาด'), 'ใหม่สมมติ')
+  await push(save)
+  await told('รับแล้ว ทุกสาขา')
+  await push('โหลดค่าตอนนี้') // of the units, which loads the product too
+  await told('รับแล้ว ทุกสาขา')
+  version = 2
+  await push('โหลดค่าตอนนี้')
+  await until(() => expect(boxes()[0]!.textContent).not.toContain('รับแล้ว ทุกสาขา'))
+})
+
 test.each([true, false])('LBL-03/S110 a phrase of it was withdrawn: the same words can be saved as words of the shop (accepted: %s)', async (is) => {
   ;[isPharmacist, has.own] = [is, [own(5, 7, revision(1, { isWithdrawn: true, isAccepted: is || null }))]]
   await open('แก้ต่อจากฉบับที่ 1', is ? both : ['edit-products'])

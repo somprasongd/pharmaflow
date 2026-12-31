@@ -96,7 +96,7 @@ const blank: Boxes = {
 }
 
 type Message = { kind: 'block' | 'warn' | 'unknown'; title: string; lines: string[]; /** The label as it is now, to compare with. */ now?: OwnLabel; /** Nothing is sent before what is there now was loaded. */ mustLook?: { isMoved: boolean } }
-type WriteLabelProps = { productId: number; writing: Writing; /** What they save is accepted at once. */ isPharmacist: boolean; renderPreview: LabelPreviewer; focusAfter: () => HTMLElement | null; onDone: (words: string) => void; onCancel: () => void }
+type WriteLabelProps = { productId: number; writing: Writing; /** What they save is accepted at once. */ isPharmacist: boolean; renderPreview: LabelPreviewer; focusAfter: () => HTMLElement | null; onDone: (words: string, /** The version of the product that they are true of. */ of: number | undefined) => void; onCancel: () => void }
 
 /** Writes a label of the shop, or another revision of one (test/scenarios/LBL-03.md, from S77 on). Every word is of somebody who typed it, or of the label that they copied. */
 export function WriteLabel({ productId, writing, isPharmacist, renderPreview, focusAfter, onDone, onCancel }: WriteLabelProps) {
@@ -165,7 +165,7 @@ export function WriteLabel({ productId, writing, isPharmacist, renderPreview, fo
   function finish(now: ProductLabels | undefined, its: OwnLabel | undefined, sent: OwnText) {
     const revision = now && its && sameIn(its, sent, seen.drugKey)
     const [, state] = revision ? stateOf(its, revision, now.drugKey) : []
-    onDone(`บันทึกฉลาก ${sent.name} แล้ว · ${!state ? 'ไม่ทราบว่าใช้ได้แล้วหรือรอเภสัชกร ดูที่ประวัติก่อน' : came[state] ?? `ตอนนี้ไม่ได้ใช้ (${state}) ดูที่ประวัติ`}`)
+    onDone(`บันทึกฉลาก ${sent.name} แล้ว · ${!state ? 'ไม่ทราบว่าใช้ได้แล้วหรือรอเภสัชกร ดูที่ประวัติก่อน' : came[state] ?? `ตอนนี้ไม่ได้ใช้ (${state}) ดูที่ประวัติ`}`, now?.forVersion)
   }
 
   /** Loads what is there now after something went wrong, and leaves what is typed. Nothing is sent again by itself. */

@@ -39,11 +39,11 @@ export function ProductLabels({ productId, version, mayChoose, renderPreview, fi
   return (
     <Part title="ฉลากยา">
       <div><Button variant="outline" aria-expanded={isOpen} onClick={() => { setIsOpen(!isOpen); setCame({}) }}>{isOpen ? 'ซ่อนฉลาก' : 'ดูฉลากจากฐานกลาง'}</Button></div>
-      {isOpen && (version === undefined ? <Notice kind="unknown" title="ยังไม่รู้ว่าฉลากใดตรงกับสินค้านี้">ยังไม่ได้ข้อมูลตอนนี้ของสินค้า จึงไม่แสดงฉลาก เมื่อโหลดได้แล้วจะแสดงเอง</Notice> : <Labels productId={productId} version={version} mayChoose={isPharmacist} mustGoRef={mustGoRef} isMoved={isMoved} onMoved={setMoved} onNoRight={() => setHasNoRight(true)} came={came} onCame={setCame} saidRef={saidRef} backRef={backRef} onWrite={setWriting} onOther={setCopying} />)}
+      {isOpen && (version === undefined ? <Notice kind="unknown" title="ยังไม่รู้ว่าฉลากใดตรงกับสินค้านี้">ยังไม่ได้ข้อมูลตอนนี้ของสินค้า จึงไม่แสดงฉลาก เมื่อโหลดได้แล้วจะแสดงเอง</Notice> : <Labels productId={productId} version={version} mayChoose={isPharmacist} mustGoRef={mustGoRef} isMoved={isMoved} onMoved={setMoved} onNoRight={() => setHasNoRight(true)} came={version > (came.of ?? version) ? nothing : came} onCame={setCame} saidRef={saidRef} backRef={backRef} onWrite={setWriting} onOther={setCopying} />)}
       {/* Here, because the labels go while the product is loaded again, and what somebody typed stays. */}
       {copying && <CopyOther productId={productId} finder={finder} onCancel={() => setCopying(undefined)} onPick={(label, { details, labels }) => { setCopying(undefined); setWriting({ seen: copying, ...copyOf(label, labels, details) }) }} />}
       {writing && <WriteLabel productId={productId} writing={writing} isPharmacist={isPharmacist} renderPreview={renderPreview} focusAfter={() => backRef.current} onCancel={() => setWriting(undefined)}
-        onDone={(done) => { backRef.current = saidRef.current; setCame({ done }); setWriting(undefined) }} />}
+        onDone={(done, of) => { backRef.current = saidRef.current; setCame({ done, of }); setWriting(undefined) }} />}
     </Part>
   )
 }
@@ -60,7 +60,9 @@ const refusedDecisions: Record<string, string> = {
   phrase_changed: 'ข้อความกลางในร่างนี้เปลี่ยนไปหรือถูกถอนแล้ว ต้องเขียนร่างใหม่',
 }
 
-type Came = { done?: string; title?: string; isUnsure?: boolean }
+const nothing: Came = {}
+/** of: the version of the product that it is true of. After another change it may not be. */
+type Came = { of?: number | undefined; done?: string; title?: string; isUnsure?: boolean }
 type LabelsProps = { productId: number; version: number; mayChoose: boolean; mustGoRef: RefObject<boolean>; isMoved: boolean; onMoved: (is: boolean) => void; onNoRight: () => void; came: Came; onCame: (its: Came) => void; saidRef: RefObject<HTMLParagraphElement | null>; backRef: RefObject<HTMLElement | null>; onWrite: (what: Writing) => void; onOther: (seen: Seen) => void }
 
 function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, onNoRight, came, onCame: setCame, saidRef, backRef, onWrite, onOther }: LabelsProps) {
@@ -102,7 +104,7 @@ function Labels({ productId, version, mayChoose, mustGoRef, isMoved, onMoved, on
     if (typed?.length) return typed
     if (problem.code === 'forbidden') onNoRight()
     if (isDone) onMoved(false)
-    setCame(isDone ? { done: [`${what}แล้ว ทุกสาขา`, after].filter(Boolean).join(' · ') }
+    setCame(isDone ? { of: version, done: [`${what}แล้ว ทุกสาขา`, after].filter(Boolean).join(' · ') }
       : isUnsure ? { isUnsure, title: `ไม่ทราบว่า${what}แล้วหรือยัง` }
       : { title: `ยังไม่ได้${not} ${words[problem.code ?? ''] ?? problem.fields?.[0]?.message ?? problem.message}` })
     backRef.current = saidRef.current
