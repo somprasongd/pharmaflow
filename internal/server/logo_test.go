@@ -25,6 +25,7 @@ import (
 	"github.com/somprasongd/pharmaflow/internal/modules/sale"
 	"github.com/somprasongd/pharmaflow/internal/modules/stock"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 	"github.com/somprasongd/pharmaflow/internal/platform/files"
 )
 
@@ -172,6 +173,7 @@ func TestWhatIsNoLogo(t *testing.T) {
 
 // A line that carries only the beginning of a picture. The library calls nobody before the first 8 KB are there.
 func TestLogoThatDoesNotArrive(t *testing.T) {
+	dbtest.Alone(t, "the server gives up after 300 ms")
 	f := withLogos(t)
 	begin := func(from *client, address string) (int, string) {
 		t.Helper()

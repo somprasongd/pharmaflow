@@ -104,6 +104,7 @@ func TestIsThereNoShopYet(t *testing.T) {
 
 // The way of a new shop, from an empty database to somebody who works, through the program as it runs.
 func TestFromFirstShopToWork(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	dir := t.TempDir()
 	closeLog := log.Open(dir)
 	d := dbtest.New(t)

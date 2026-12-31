@@ -50,6 +50,7 @@ func (a *asksTooMuch) Unwrap() error { return a.inner }
 // written there and to stderr.
 func logged(t *testing.T) func() string {
 	t.Helper()
+	dbtest.Alone(t, "it reads the log of the program")
 	dir := t.TempDir()
 	screen, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
 	if err != nil {
@@ -127,6 +128,7 @@ func send(t *testing.T, app *fiber.App, req *http.Request) (int, http.Header, st
 }
 
 func TestLogKeepsCustomersOut(t *testing.T) {
+	dbtest.Alone(t, "it reads the log of the program")
 	data := dbtest.New(t)
 
 	t.Run("log/S7 a page breaks while the address holds customer data", func(t *testing.T) {

@@ -307,7 +307,7 @@ func TestScopeComesFromTheRow(t *testing.T) {
 func TestMustSayWhat(t *testing.T) {
 	_, pools := setup(t)
 	conf := pools.App.Config()
-	conf.MaxConns = 1 // so that every transaction gets the same connection
+	conf.MaxConns, conf.MaxConnIdleTime = 1, time.Hour // so that every transaction gets the same connection
 	pool, err := pgxpool.NewWithConfig(t.Context(), conf)
 	if err != nil {
 		t.Fatal(err)
@@ -759,8 +759,8 @@ func TestOwnerRunsNoPlantedCode(t *testing.T) {
 	exec(t, pools.Owner, `create function stock.careless() returns void language plpgsql security definer set search_path = '' as $$ declare x text := 'x'; begin end $$;
 		grant execute on function stock.careless() to pharmaflow_app`)
 	conf := pools.App.Config()
-	conf.MaxConns = 1                             // what is planted stays on the connection, which another shop uses next
-	connect := func(t *testing.T) *pgxpool.Pool { // a new one: a function that already ran on it knows its types
+	conf.MaxConns, conf.MaxConnIdleTime = 1, time.Hour // what is planted stays on the connection, which another shop uses next
+	connect := func(t *testing.T) *pgxpool.Pool {      // a new one: a function that already ran on it knows its types
 		pool, err := pgxpool.NewWithConfig(t.Context(), conf)
 		if err != nil {
 			t.Fatal(err)

@@ -9,9 +9,11 @@ import (
 	"github.com/somprasongd/pharmaflow/api"
 	"github.com/somprasongd/pharmaflow/internal/modules/org"
 	"github.com/somprasongd/pharmaflow/internal/platform/db"
+	"github.com/somprasongd/pharmaflow/internal/platform/db/dbtest"
 )
 
 func TestProductFromTillThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "each source of the pending work has 1.5 seconds")
 	c, owner := start(t, api.Spec)
 	const id = "00000000-0000-4000-8000-000000000001"
 	if _, err := owner.Exec(t.Context(), `insert into org.device (shop_id, code, name, created_by) values (1, 'Y', 'made up one', 1), (1, 'Z', 'made up two', 1);
@@ -90,6 +92,7 @@ func TestConfirmProductFromTillThroughHTTP(t *testing.T) {
 }
 
 func TestTillProductsOneByOneThroughHTTP(t *testing.T) {
+	dbtest.Alone(t, "comparing names has 0.9 seconds")
 	c, owner := start(t, api.Spec)
 	exec := func(sql string) {
 		t.Helper()
