@@ -542,7 +542,8 @@ func (q *Queries) ListLabelAims(ctx context.Context, codes []string) ([]ListLabe
 }
 
 const listLabelLines = `-- name: ListLabelLines :many
-select n.revision_id, n.field, coalesce(n.text_th, p.text_th)::text as text_th, n.numbers from drugref.label_line n left join drugref.phrase p on p.revision_id = n.phrase_revision_id
+select n.revision_id, n.field, coalesce(n.text_th, p.text_th)::text as text_th, n.numbers, coalesce(c.code, '')::text as phrase
+from drugref.label_line n left join drugref.phrase p on p.revision_id = n.phrase_revision_id left join drugref.content_revision r on r.id = p.revision_id left join drugref.content c on c.id = r.content_id
 where n.revision_id = any ($1::bigint[]) order by n.revision_id, n.position
 `
 
@@ -551,6 +552,7 @@ type ListLabelLinesRow struct {
 	Field      string
 	TextTh     string
 	Numbers    []byte
+	Phrase     string
 }
 
 // What is printed. The numbers of a phrase are apart from its text.
@@ -568,6 +570,7 @@ func (q *Queries) ListLabelLines(ctx context.Context, revisions []int64) ([]List
 			&i.Field,
 			&i.TextTh,
 			&i.Numbers,
+			&i.Phrase,
 		); err != nil {
 			return nil, err
 		}
