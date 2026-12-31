@@ -716,6 +716,9 @@ type ProductFromTill struct {
 	// ClassSaid Somebody said at a till that a new product is a drug. As the till says: only checkedAt of Product tells whether a pharmacist has confirmed it. Not there: nobody said so, or it was in another shop of the group
 	ClassSaid *ClassSaid `json:"classSaid,omitempty"`
 
+	// IsBarcodeOfDrug true: somebody made it from a bill with the barcode of a drug, or of what may be one. So it waits for a pharmacist, and who may not classify drugs may merge it only into that one
+	IsBarcodeOfDrug bool `json:"isBarcodeOfDrug,omitempty"`
+
 	// IsElsewhere true: another shop of the group added it, so both are null here though that shop knows them
 	IsElsewhere bool `json:"isElsewhere,omitempty"`
 

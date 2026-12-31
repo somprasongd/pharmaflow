@@ -4749,6 +4749,7 @@ components:
         saidAt: { type: [string, "null"], format: date-time, description: "When, by the clock of the till. Null: not known" }
         saidBy: { type: [string, "null"], description: "The name of who added it. Null: not known" }
         isElsewhere: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: another shop of the group added it, so both are null here though that shop knows them" }
+        isBarcodeOfDrug: { type: boolean, x-go-type-skip-optional-pointer: true, description: "true: somebody made it from a bill with the barcode of a drug, or of what may be one. So it waits for a pharmacist, and who may not classify drugs may merge it only into that one" }
         classSaid: { $ref: "#/components/schemas/ClassSaid" }
     ClassSaid:
       type: object

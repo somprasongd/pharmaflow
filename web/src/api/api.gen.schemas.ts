@@ -3024,6 +3024,8 @@ export interface ProductFromTill {
   saidBy: string | null;
   /** true: another shop of the group added it, so both are null here though that shop knows them */
   isElsewhere?: boolean;
+  /** true: somebody made it from a bill with the barcode of a drug, or of what may be one. So it waits for a pharmacist, and who may not classify drugs may merge it only into that one */
+  isBarcodeOfDrug?: boolean;
   classSaid?: ClassSaid;
 }
 
