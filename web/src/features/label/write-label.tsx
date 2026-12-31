@@ -7,7 +7,7 @@ import { getListLabelPhrasesQueryKey, getListProductLabelsQueryKey, listLabelPhr
 import { getGetShopQueryKey, getShop } from '@/api/org'
 import { getListPendingQueryKey } from '@/api/report'
 import { fieldWords, isOfShop, type LabelLineField } from '@/local/label-words'
-import { countOf, inTime, loaded, plainText, resultOf, same } from '@/ui/answers'
+import { countOf, inTime, loaded, plainText, resultOf, same, tooLong } from '@/ui/answers'
 import { Button, IconButton } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -19,7 +19,7 @@ import { people } from './choose-label'
 import { drugWords, FromOther } from './copy-other'
 import { draftOf, fields, lastAccepted, nameOf, printed, stateOf, tillsLater, WhatChanges, whomOf } from './own-labels'
 import { PhrasePicker } from './phrase-picker'
-import { Texts, tooLong } from './texts'
+import { Texts } from './texts'
 
 type Boxes = Record<LabelLineField, string>
 /** What the page that prints draws (features/sale), so what stands here is what comes out. size: null: it does not fit. */

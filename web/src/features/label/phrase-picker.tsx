@@ -1,54 +1,36 @@
-import { X } from 'lucide-react'
-import { Fragment, useState } from 'react'
-import type { LabelPhrase, LabelPhrasePart, LabelPhrases, LabelWarning, OwnLine } from '@/api/api.gen.schemas'
+import { useState } from 'react'
+import type { LabelPhrasePart, LabelPhrases, OwnLine } from '@/api/api.gen.schemas'
 import { addLabelWarning, retireLabelWarning } from '@/api/label'
 import { fieldWords, type LabelLineField } from '@/local/label-words'
-import { inTime, plainText, resultOf, withDigits } from '@/ui/answers'
-import { Button, IconButton } from '@/ui/button'
+import { inTime, plainText, resultOf, tooLong } from '@/ui/answers'
+import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
-import { CheckboxField, TextField } from '@/ui/form-fields'
+import { TextField } from '@/ui/form-fields'
 import { Notice } from '@/ui/notice'
-import { tooLong } from './texts'
+import { isFilled, numberOf, ofShop, Phrases, textOf, type Phrase, type Ticked } from '@/ui/phrases'
 
 /** Nobody says of a usage whether it is how much or how often, so both fields have all of them. */
 const partsOf: Record<LabelLineField, LabelPhrasePart[]> = { used_for: ['indication'], dose: ['usage'], frequency: ['usage'], meal: ['time'], warning: ['warning', 'storage'] }
-/** As the server takes it (number in internal/modules/drugref/labels.go). */
-const isNumber = (typed: string) => /^[0-9¼-¾⅐-⅞]+([./–-][0-9¼-¾⅐-⅞]+)*$/.test(typed)
-const numberOf = (typed = '') => withDigits(typed.trim())
-const shown = ({ text }: LabelPhrase) => text.replace(/\{[a-z_]+\}/g, '…')
-
-/** What can be ticked. id: a warning that the shop keeps, which is words of the shop on the label. Not there: a phrase of the central data. */
-type Offered = LabelPhrase & { id?: number }
-const ofShop = ({ id, text }: LabelWarning): Offered => ({ code: `SHOP-${id}`, id, part: 'warning', text, marks: [] })
-
 /** list: undefined while it is not there. here: what the field has already. */
 type PhrasePickerProps = { field: LabelLineField; /** May keep a warning for the shop, and take it off the list. */ isPharmacist: boolean; list: { data: LabelPhrases | undefined; error: Error | null; isFetching: boolean; refetch: () => unknown }; here: OwnLine[]; onAdd: (lines: OwnLine[]) => void; onCancel: () => void }
 
 /** Phrases of the central data for one field, in the order in which somebody ticks them (test/scenarios/LBL-03.md, from S93 on). It ticks none, and fills in no number. */
 export function PhrasePicker({ field, isPharmacist, list, here, onAdd, onCancel }: PhrasePickerProps) {
-  const [q, setQ] = useState('')
   const [own, setOwn] = useState('')
-  const [picked, setPicked] = useState<{ phrase: Offered; numbers: Record<string, string> }[]>([])
+  const [picked, setPicked] = useState<Ticked[]>([])
   const [isTried, setTried] = useState(false)
   /** What came of keeping a warning or taking it off. isWrong: it stands at the field. */
   const [came, setCame] = useState<{ words: string; isWrong?: boolean }>()
-  const [ending, setEnding] = useState<Offered>()
+  const [ending, setEnding] = useState<Phrase>()
   const [isBusy, setBusy] = useState(false)
-  const words = plainText(q).split(' ')
-  const listed: Offered[] = [...(list.data?.warnings ?? []).map(ofShop), ...(list.data?.phrases ?? [])].filter(({ part }) => partsOf[field].includes(part))
-  // What is ticked goes in, also when somebody took it off the list meanwhile.
-  const offered = [...picked.map(({ phrase }) => phrase).filter(({ code }) => !listed.some((each) => each.code === code)), ...listed]
-  const pickOf = ({ code }: LabelPhrase) => picked.find(({ phrase }) => phrase.code === code)
-  const found = offered.filter((each) => pickOf(each) || words.every((word) => shown(each).includes(word)))
-  const groups = [true, false].map((isOfShop) => found.filter(({ id }) => (id !== undefined) === isOfShop))
+  const listed: Phrase[] = [...(list.data?.warnings ?? []).map(ofShop), ...(list.data?.phrases ?? [])].filter(({ part }) => partsOf[field].includes(part))
   const isEmpty = !picked.length && !plainText(own)
 
   async function add() {
     setTried(true)
-    if (isEmpty || tooLong(own) || picked.some(({ phrase: { marks }, numbers }) => !marks.every((mark) => isNumber(numberOf(numbers[mark]))))) return
-    onAdd([...picked.map(({ phrase: { id, code, text, marks }, numbers }): OwnLine => ({
-      field, phrase: id === undefined ? code : null, numbers: marks.map((mark) => ({ mark, value: numberOf(numbers[mark]) })).toSorted((a, b) => (a.mark < b.mark ? -1 : 1)),
-      text: marks.reduce((all, mark) => all.replaceAll(`{${mark}}`, numberOf(numbers[mark])), text),
+    if (isEmpty || tooLong(own) || !picked.every(isFilled)) return
+    onAdd([...picked.map((its): OwnLine => ({
+      field, phrase: its.phrase.id === undefined ? its.phrase.code : null, numbers: its.phrase.marks.map((mark) => ({ mark, value: numberOf(its.numbers[mark]) })).toSorted((x, y) => (x.mark < y.mark ? -1 : 1)), text: textOf(its),
     })), ...(plainText(own) ? [{ field, text: plainText(own), phrase: null, numbers: [] }] : [])])
   }
   /** Sends once. The same once more changes nothing, so nobody has to look first after no answer. */
@@ -69,7 +51,7 @@ export function PhrasePicker({ field, isPharmacist, list, here, onAdd, onCancel 
     setOwn((now) => (now === own ? '' : now)) // somebody may type on meanwhile
     return isNew ? 'เก็บเป็นคำเตือนของร้านแล้ว ใช้ได้ทุกสาขา' : 'ร้านมีคำเตือนนี้อยู่แล้ว ไม่ได้เพิ่มซ้ำ'
   })
-  const retire = (its: Offered) => send(retireLabelWarning(its.id!, {}, { signal: inTime() }), 'เลิกใช้คำเตือน', () => {
+  const retire = (its: Phrase) => send(retireLabelWarning(its.id!, {}, { signal: inTime() }), 'เลิกใช้คำเตือน', () => {
     setPicked((old) => old.filter(({ phrase }) => phrase.code !== its.code))
     return `เลิกใช้คำเตือน “${its.text}” แล้ว`
   }).then(() => setEnding(undefined))
@@ -78,26 +60,9 @@ export function PhrasePicker({ field, isPharmacist, list, here, onAdd, onCancel 
   return (
     <ConfirmDialog title={`เลือกข้อความ: ${fieldWords[field]}`} confirm="ใส่ในช่อง" cancel="ไม่ใส่" onCancel={onCancel} onConfirm={add}>
       {list.error && <Notice kind="warn" title={list.error.message} actions={<Button variant="outline" size="sm" busy={list.isFetching} onClick={() => void list.refetch()}>ลองใหม่</Button>}>โหลดข้อความสำเร็จรูปไม่ได้ ยังพิมพ์เองได้</Notice>}
-      {!list.error && <TextField label="ค้นข้อความสำเร็จรูป" type="search" autoComplete="off" maxLength={100} value={q} onChange={setQ} />}
-      <p role="status" className="text-sm text-muted-foreground empty:absolute">{list.error ? '' : !list.data ? 'กำลังโหลดข้อความ…' : found.length === 0 && 'ไม่พบข้อความนี้ พิมพ์เองได้ด้านล่าง'}</p>
-      {offered.length > 0 && <div className="flex max-h-[40dvh] flex-col gap-2 overflow-y-auto p-1">{groups.map((some, isCentral) => some.length > 0 && <Fragment key={isCentral}>
-        {isCentral ? <Notice quiet kind="unknown" title="ข้อความสำเร็จรูปยังไม่ตรวจ">ข้อความกลาง ยังไม่มีเภสัชกรตรวจ อ่านเทียบกับยานี้ก่อนใช้</Notice> : <p className="text-sm font-semibold">คำเตือนของร้าน เภสัชกรใส่เอง</p>}
-        <ul aria-label={isCentral ? 'ข้อความสำเร็จรูป' : 'คำเตือนของร้าน'} className="flex flex-col gap-1">{some.map((each) => {
-          const its = pickOf(each)
-          const isHere = here.some(({ phrase, text }) => (each.id === undefined ? phrase === each.code : !phrase && text === each.text))
-          return (
-            <li key={each.code} className={each.id === undefined ? 'flex flex-col gap-2' : 'flex items-start justify-between gap-2'}>
-              <CheckboxField label={shown(each)} checked={!!its} disabled={isHere} {...(isHere && { hint: 'อยู่ในช่องนี้แล้ว' })} onChange={(is) => setPicked((old) => (is ? [...old, { phrase: each, numbers: {} }] : old.filter((one) => one !== its)))} />
-              {its && each.marks.map((mark, at) => {
-                const typed = its.numbers[mark] ?? ''
-                return <TextField key={mark} label={each.marks.length > 1 ? `ตัวเลขที่ ${at + 1}` : 'ตัวเลข'} aria-label={`ตัวเลข${each.marks.length > 1 ? `ที่ ${at + 1} ` : ''}ของ ${shown(each)}`} autoFocus={at === 0} autoComplete="off" value={typed}
-                  error={isTried && !isNumber(numberOf(typed)) ? 'ใส่ตัวเลข เศษส่วนอย่าง ½ หรือช่วงอย่าง 4-6 ก็ได้' : undefined} onChange={(number) => setPicked((old) => old.map((one) => (one.phrase.code === each.code ? { ...one, numbers: { ...one.numbers, [mark]: number } } : one)))} />
-              })}
-              {isPharmacist && each.id !== undefined && <IconButton label={`เลิกใช้คำเตือน ${each.text}`} busy={isBusy} onClick={() => setEnding(each)}><X className="size-4" /></IconButton>}
-            </li>
-          )
-        })}</ul>
-      </Fragment>)}</div>}
+      <Phrases listed={listed} wait={list.error ? '' : list.data ? undefined : 'กำลังโหลดข้อความ…'} picked={picked} onPick={setPicked} isTried={isTried}
+        isHere={({ id, code, text: words }) => here.some(({ phrase, text }) => (id === undefined ? phrase === code : !phrase && text === words))}
+        isBusy={isBusy} onEnd={isPharmacist ? setEnding : undefined} />
       <TextField label="พิมพ์เอง" hint="ใส่ต่อท้าย เป็นข้อความของร้าน" autoComplete="off" value={own} onChange={(typed) => { setOwn(typed); setCame(undefined) }} error={tooLong(own) ?? (came?.isWrong ? came.words : undefined) ?? (isTried && isEmpty ? 'ติ๊กหรือพิมพ์ข้อความก่อน' : undefined)} />
       {field === 'warning' && isPharmacist && <Button variant="outline" size="sm" className="self-start" busy={isBusy} onClick={() => { if (!plainText(own)) setCame({ words: 'พิมพ์คำเตือนก่อน', isWrong: true }); else if (!tooLong(own)) void keep() }}>เก็บเป็นคำเตือนของร้านไว้ใช้ครั้งต่อไป</Button>}
       <p role="status" className="text-sm empty:absolute">{!came?.isWrong && came?.words}</p>

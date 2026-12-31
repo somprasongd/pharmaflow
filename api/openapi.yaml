@@ -6151,7 +6151,7 @@ components:
         version: { type: integer, format: int32, description: "As it was in chosen or toChooseAgain for this audience and symptom when the person looked. 0: nothing was chosen" }
     LabelSet:
       type: object
-      required: [shopId, deviceId, textsVersion, texts, productsVersion, products]
+      required: [shopId, deviceId, textsVersion, texts, productsVersion, products, toTick]
       properties:
         shopId: { type: integer, format: int64 }
         deviceId: { type: integer, format: int64 }
@@ -6159,6 +6159,7 @@ components:
         texts: { type: [array, "null"], items: { $ref: "#/components/schemas/DrugLabel" }, description: "Every label of the central data that is in use, the same in every shop, and those that the shop wrote and that may be used. Null: the device has this version" }
         productsVersion: { type: string, description: "The same for products" }
         products: { type: [array, "null"], items: { $ref: "#/components/schemas/LabelsOfProduct" }, description: "What ProductLabels says of each that this shop sells and has not suspended, with the code of a label in place of the label. Of one that is not here nothing is known. Null: the device has this version" }
+        toTick: { $ref: "#/components/schemas/LabelPhrases", description: "What somebody can put in the field for warnings as they print, as in GET /api/label-phrases and only for that field. Always here, as it is small" }
     LabelsOfProduct:
       type: object
       required: [id, labelKey, labels, toChoose, noneBecause, chosen, isToChooseAgain]

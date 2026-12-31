@@ -3,7 +3,7 @@ import { useId, useState } from 'react'
 import type { FieldProblem, OwnLabel, OwnLabelDecision, OwnRevision, OwnText, ProductLabels } from '@/api/api.gen.schemas'
 import { getGetProductQueryKey, getProduct } from '@/api/catalog'
 import { fieldWords, whoFor, type LabelLineField } from '@/local/label-words'
-import { inTime, loaded } from '@/ui/answers'
+import { inTime, loaded, tooLong } from '@/ui/answers'
 import { Button } from '@/ui/button'
 import { ConfirmDialog } from '@/ui/confirm-dialog'
 import { formatDateTime } from '@/ui/dates'
@@ -12,7 +12,7 @@ import { Notice, StatusBadge } from '@/ui/notice'
 import { UNKNOWN } from '@/ui/unknown'
 import { chosenFor, revisionChosen } from './choose-label'
 import { drugWords, FromOther } from './copy-other'
-import { Texts, tooLong } from './texts'
+import { Texts } from './texts'
 
 export const lastAccepted = ({ revisions }: OwnLabel) => revisions.find(({ isAccepted }) => isAccepted)
 /** The last revision, while it waits for a pharmacist. */
