@@ -399,10 +399,10 @@ func (q *Queries) AddPrintedLabel(ctx context.Context, arg AddPrintedLabelParams
 }
 
 const addReturn = `-- name: AddReturn :one
-insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void, series, device_seq, content, happened_at, returned_by)
-select s.id, $1::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || $1::bigint, $2, $3, $4, $5, $6, $7, $8::bigint, $9, $10, $11
+insert into sale.sale_return (sale_id, n, return_no, event_id, content_hash, reason, amount, is_void, series, device_seq, content, happened_at, returned_by, used_by, is_unproven)
+select s.id, $1::bigint, 'RF-' || coalesce(nullif(s.bill_no, ''), s.id::text) || '-' || $1::bigint, $2, $3, $4, $5, $6, $7, $8::bigint, $9, $10, $11, coalesce($12::bigint[], '{}'), $13
 from sale.sale s
-where s.shop_id = $12::bigint and s.id = $13
+where s.shop_id = $14::bigint and s.id = $15
 on conflict (shop_id, event_id) do nothing returning id, return_no, created_at
 `
 
@@ -418,6 +418,8 @@ type AddReturnParams struct {
 	Content     []byte
 	HappenedAt  pgtype.Timestamptz
 	ReturnedBy  *int64
+	UsedBy      []int64
+	IsUnproven  bool
 	Shop        int64
 	Sale        int64
 }
@@ -442,6 +444,8 @@ func (q *Queries) AddReturn(ctx context.Context, arg AddReturnParams) (AddReturn
 		arg.Content,
 		arg.HappenedAt,
 		arg.ReturnedBy,
+		arg.UsedBy,
+		arg.IsUnproven,
 		arg.Shop,
 		arg.Sale,
 	)
@@ -1164,7 +1168,7 @@ said as (
   select w.entry, unnest(s.parties) as staff from waits w join sale.sale s on s.shop_id = $2::bigint and s.id = w.bill
   union select w.entry, unnest(o.parties) from waits w join sale.sale_other o on o.shop_id = $2::bigint and o.sale_id = w.bill
   union select w.entry, unnest(t.parties) from waits w join sale.sale_sent t on t.shop_id = $2::bigint and coalesce(t.event_id::text, t.id::text) = w.entry and t.body is not null
-  union select w.entry, r.returned_by from waits w join sale.sale_return r on r.shop_id = $2::bigint and r.sale_id = w.bill and r.returned_by is not null)
+  union select w.entry, unnest(array_remove(r.used_by || r.returned_by, null)) from waits w join sale.sale_return r on r.shop_id = $2::bigint and r.sale_id = w.bill)
 select e.parties::bigint[] as parties, e.only_costs::boolean as only_costs, count(*) as entries from (
   select w.only_costs, coalesce(array_agg(p.staff order by p.staff) filter (where p.staff is not null), '{}') as parties
   from waits w left join said p on p.entry = w.entry group by w.entry, w.only_costs) e
@@ -1206,7 +1210,7 @@ func (q *Queries) CountEntries(ctx context.Context, arg CountEntriesParams) ([]C
 
 const countKept = `-- name: CountKept :one
 select ((select count(*) from sale.sale_sent t where t.shop_id = $1::bigint and t.device_id = $2 and t.why <> 'unknown_fields'
-    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id))
+    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id) and not exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id and r.content = t.body))
   + (select count(*) from sale.sale_other o where o.shop_id = $1::bigint and o.device_id = $2
     and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id)))::bigint as kept
 `
@@ -1217,7 +1221,7 @@ type CountKeptParams struct {
 }
 
 // What the server holds of a device for people to look at, apart from its bills and what they closed. Not what came with a bill that is recorded:
-// a device with a newer program would soon have too much of it.
+// a device with a newer program would soon have too much of it. Nor what came again and is a return now, here and in all that follows.
 func (q *Queries) CountKept(ctx context.Context, arg CountKeptParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countKept, arg.Shop, arg.Device)
 	var kept int64
@@ -1229,7 +1233,7 @@ const entryParties = `-- name: EntryParties :many
 select s.parties, s.has_all_parties from sale.sale s where s.shop_id = $1::bigint and s.id = $2
 union all select o.parties, o.has_all_parties from sale.sale_other o where o.shop_id = $1::bigint and o.sale_id = $2
 union all select t.parties, t.has_all_parties from sale.sale_sent t where t.shop_id = $1::bigint and coalesce(t.event_id::text, t.id::text) = $3::text and t.body is not null
-union all select array_remove(array[r.returned_by], null), r.returned_by is not null from sale.sale_return r where r.shop_id = $1::bigint and r.sale_id = $2 and r.content is not null
+union all select array_remove(r.used_by || r.returned_by, null), r.returned_by is not null and not r.is_unproven from sale.sale_return r where r.shop_id = $1::bigint and r.sale_id = $2 and r.content is not null
 `
 
 type EntryPartiesParams struct {
@@ -2288,6 +2292,7 @@ used as (
         or exists (select from sale.sale_check c where c.shop_id = b.shop_id and c.sale_id = b.id and c.why in ('paid_other', 'payment_wrong', 'rounding_wrong', 'change_other')) and sale.cash_of(b.shop_id, b.id) is not null
       from sale.sale b where b.shop_id = t.shop_id and b.event_id = t.event_id), t.why is not null) then coalesce(t.event_id::text, t.id::text) end as unread
     from sale.sale_sent t where t.shop_id = $6::bigint and t.device_id = x.device and coalesce(t.series, '') = x.series and t.device_seq between x.seq and x.until
+      and not exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id and r.content = t.body)
     union all select e.device_seq, e.event_id::text, null from sale.shift_event e where e.shop_id = $6::bigint and e.device_id = x.device and coalesce(e.series, '') = x.series and e.why is null and e.device_seq between x.seq and x.until
     union all select r.device_seq, 'return ' || r.id, null from sale.sale_return r where r.shop_id = $6::bigint and r.device_id = x.device and r.series = x.series and r.device_seq between x.seq and x.until offset 0) t
   union all select x.at, k.n, k.thing, k.unread from x join (
@@ -2637,11 +2642,12 @@ func (q *Queries) QueueClosings(ctx context.Context, arg QueueClosingsParams) ([
 
 const queueKept = `-- name: QueueKept :many
 with kept as (
-  select coalesce(b.id, 0) as bill, case when b.id is null then coalesce((select min(f.id) from sale.sale_sent f where f.shop_id = t.shop_id and f.event_id = t.event_id and f.why is not null), t.id) else 0 end as sent,
+  select coalesce(b.id, 0) as bill, case when b.id is null then coalesce((select min(f.id) from sale.sale_sent f where f.shop_id = t.shop_id and f.event_id = t.event_id and f.why is not null
+      and (exists (select from sale.queue_closed d where d.shop_id = f.shop_id and d.sent_id = f.id) or not exists (select from sale.sale_return r where r.shop_id = f.shop_id and r.event_id = f.event_id and r.content = f.body))), t.id) else 0 end as sent,
     case when exists (select from sale.sale_other o where o.shop_id = t.shop_id and o.sale_id = b.id and o.device_id = t.device_id and o.created_at = t.created_at) then 'other_content' else t.why end as why,
     t.created_at, t.device_id, coalesce(t.series, '') as series, t.device_seq, t.body
   from sale.sale_sent t left join sale.sale b on b.shop_id = t.shop_id and b.event_id = t.event_id where t.shop_id = $1::bigint and t.why <> 'unknown_fields'
-    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id)
+    and not exists (select from sale.queue_closed d where d.shop_id = t.shop_id and d.sent_id = t.id) and not exists (select from sale.sale_return r where r.shop_id = t.shop_id and r.event_id = t.event_id and r.content = t.body)
   union all select o.sale_id, 0, 'other_content', o.created_at, o.device_id, '', null, convert_to(o.content::text, 'UTF8') from sale.sale_other o join sale.sale b on b.shop_id = o.shop_id and b.id = o.sale_id
   where o.shop_id = $1::bigint and not exists (select from sale.queue_closed d where d.shop_id = o.shop_id and d.other_id = o.id) and not exists (select from sale.sale_sent t where t.shop_id = o.shop_id and t.event_id = b.event_id and t.device_id = o.device_id and t.created_at = o.created_at and t.why in ('other_fields', 'other_content')))
 select k.bill::bigint as bill, k.sent::bigint as sent, k.why::text as why, k.created_at, k.device_id, k.series::text as series, k.device_seq, octet_length(k.body)::bigint as bytes,
